@@ -92,6 +92,11 @@ func (b moduleBinder) exportTargets(p, name string, seen map[exportKey]bool) ([]
 }
 
 func (b moduleBinder) useTargets(f analysis.Facts, name, receiver string, span analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
+	return b.useImportTargets(f, name, receiver, span, analysis.Span{})
+}
+
+// importSite selects the import statement when a lexical binding identifies it.
+func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, span, importSite analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -99,6 +104,9 @@ func (b moduleBinder) useTargets(f analysis.Facts, name, receiver string, span a
 	var out []bindingTarget
 	matched := false
 	for _, imp := range f.Imports {
+		if importSite.End > importSite.Start && imp.Span != importSite {
+			continue
+		}
 		for _, binding := range imp.Bindings {
 			if binding.ReExport || binding.Local != local || binding.Namespace != (receiver != "") && receiver != "" {
 				continue

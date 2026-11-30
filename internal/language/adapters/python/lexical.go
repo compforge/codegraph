@@ -9,6 +9,14 @@ import (
 func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.SymbolTable {
 	l := analysis.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
+	typedParameters := make(map[uint32]gts.ParameterFact)
+	for _, signature := range facts.Signatures {
+		for _, p := range signature.Parameters {
+			if p.Type != "" && !p.Variadic {
+				typedParameters[p.NameStartByte] = p
+			}
+		}
+	}
 	var bind func(*gts.Node, *gts.Node, int, string)
 	bind = func(n, owner *gts.Node, scope int, kind string) {
 		if n == nil {
@@ -16,6 +24,14 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 		}
 		switch n.Type(lang) {
 		case "identifier":
+			if kind == "parameter" {
+				if p, ok := typedParameters[n.StartByte()]; ok {
+					if hint, ok := parameterReceiver(p, owner, lang, f.Source); ok {
+						l.Add(analysis.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []analysis.CallTarget{hint}})
+						return
+					}
+				}
+			}
 			if kind == "local" {
 				bindings := l.Lookup(n.Text(f.Source), syntax.NodeSpan(n))
 				if len(bindings) == 1 && bindings[0].Scope == scope && bindings[0].Kind == "local" && bindings[0].Target >= 0 {

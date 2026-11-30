@@ -107,3 +107,60 @@ func TestPythonDefaultCallsAndBodyShadowing(t *testing.T) {
 		}
 	}
 }
+
+// +case=An annotated receiver binds at the signature, including imported aliases; absent external classes do not borrow same-named local methods.
+func TestPythonAnnotatedReceiverCalls(t *testing.T) {
+	const local = "class Clock:\n    def tick(self): pass\nclass Gauge:\n    def tick(self): pass\n"
+	for _, tc := range []struct{ name, source, target string }{
+		{"local", "def poll(c: Clock):\n    c.tick()", "app.py:Clock.tick"},
+		{"other local", "def poll(c: Gauge):\n    c.tick()", "app.py:Gauge.tick"},
+		{"default", "def poll(c: Clock = None):\n    c.tick()", "app.py:Clock.tick"},
+		{"imported alias", "from clocks import Clock as Timer\ndef poll(c: Timer):\n    c.tick()", "clocks.py:Clock.tick"},
+		{"multiple imports", "import missing as unused, clocks as lib\ndef poll(c: lib.Clock):\n    c.tick()", "clocks.py:Clock.tick"},
+		{"same-name external import", "from external import Clock\ndef poll(c: Clock):\n    c.tick()", ""},
+		{"namespace import", "import clocks as lib\ndef poll(c: lib.Clock):\n    c.tick()", "clocks.py:Clock.tick"},
+		{"external namespace", "import external as lib\ndef poll(c: lib.Clock):\n    c.tick()", ""},
+		{"external alias", "from external import Clock as Timer\ndef poll(c: Timer):\n    c.tick()", ""},
+		{"body import", "def poll(c: Clock):\n    from external import Clock\n    c.tick()", "app.py:Clock.tick"},
+		{"parameter shadows class", "def poll(Clock: Clock):\n    Clock.tick()", "app.py:Clock.tick"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := []codegraph.Document{
+				{Path: "app.py", Content: []byte(local + tc.source + "\n")},
+				{Path: "clocks.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
+				{Path: ".venv/lib/site-packages/external.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
+			}
+			g, report, err := codegraph.Build(context.Background(), "annotations", docs, codegraph.Options{Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := query(t, g, `MATCH (:Function {name:'poll'})-[r:calls]->(target:Method {name:'tick'}) RETURN target,r`, nil)
+			if tc.target == "" {
+				if len(rows) != 0 || !hasDiagnostic(report, "dynamic_call") {
+					t.Fatalf("expected an unresolved call; rows=%v diagnostics=%v", rows, report.Diagnostics)
+				}
+				return
+			}
+			if len(rows) != 1 {
+				t.Fatalf("want only %s, got %v", tc.target, rows)
+			}
+			target := rows[0]["target"].(codegraph.Node)
+			if target.Location.Path+":"+target.QualifiedName != tc.target || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+				t.Fatalf("want scoped %s, got %v", tc.target, rows)
+			}
+		})
+	}
+}
+
+// +case=A rebound parameter cannot provide scoped evidence for the incoming class.
+func TestPythonReassignedReceiver(t *testing.T) {
+	source := "class Clock:\n    def tick(self): pass\ndef poll(c: Clock, unknown):\n    c = unknown\n    c.tick()\n"
+	g, _, err := codegraph.Build(context.Background(), "rebound", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := query(t, g, `MATCH (:Function {name:'poll'})-[r:calls]->(:Method {name:'tick'}) RETURN r`, nil)
+	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.NameOnly {
+		t.Fatal(rows)
+	}
+}
