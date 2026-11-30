@@ -77,6 +77,7 @@ func TestExtractStrictParseRoutes(t *testing.T) {
 		source string
 	}{
 		{"main.go", "package main\nfunc main() {}\n"},
+		{"types.go", "package p; type T struct { X int }"},
 		{"main.c", "int main(void) { return 0; }\n"},
 	} {
 		t.Run(tt.path, func(t *testing.T) {
@@ -89,7 +90,7 @@ func TestExtractStrictParseRoutes(t *testing.T) {
 			}
 		})
 	}
-	_, err := Extract(context.Background(), "broken.go", []byte("package main\nfunc broken( {\n"), time.Second)
+	_, err := Extract(context.Background(), "broken.go", []byte("package main\nfunc broken( {"), time.Second)
 	if err == nil || !strings.Contains(err.Error(), "incomplete syntax tree") {
 		t.Fatalf("Extract() error = %v, want incomplete syntax tree", err)
 	}

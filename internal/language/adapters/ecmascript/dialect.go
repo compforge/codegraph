@@ -1,11 +1,12 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 type Dialect struct{}
@@ -44,25 +45,10 @@ func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 			recordExport(f, "default", "", syntax.NodeSpan(n), analysis.Span{}, false)
 			f.Issues = append(f.Issues, analysis.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: syntax.NodeSpan(n)})
 		}
-		for j := 0; j < n.NamedChildCount(); j++ {
-			clause := n.NamedChild(j)
-			if clause.Type(lang) != "export_clause" {
-				continue
-			}
-			syntax.Walk(clause, func(spec *gts.Node) {
-				if spec.Type(lang) != "export_specifier" {
-					return
-				}
-				name := spec.ChildByFieldName("name", lang)
-				alias := spec.ChildByFieldName("alias", lang)
-				if name != nil {
-					public := name.Text(f.Source)
-					if alias != nil {
-						public = alias.Text(f.Source)
-					}
-					recordExport(f, public, name.Text(f.Source), syntax.NodeSpan(spec), bindingNameSpan(name, alias), strings.HasPrefix(strings.TrimSpace(n.Text(f.Source)), "export type ") || strings.HasPrefix(spec.Text(f.Source), "type "))
-				}
-			})
+		for _, item := range grammars.LocalExportItems(n, lang) {
+			local := string(f.Source[item.LocalRange.StartByte:item.LocalRange.EndByte])
+			exported := string(f.Source[item.ExportedRange.StartByte:item.ExportedRange.EndByte])
+			recordExport(f, exported, local, syntax.ByteSpan(item.Range), syntax.ByteSpan(item.ExportedRange), item.TypeOnly)
 		}
 	})
 

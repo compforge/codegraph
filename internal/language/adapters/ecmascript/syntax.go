@@ -67,10 +67,3 @@ func addStaticImport(f *Facts, n *gts.Node, lang *gts.Language) {
 		imp.Names = nil
 	}
 }
-
-func bindingNameSpan(name, alias *gts.Node) analysis.Span {
-	if alias != nil {
-		return syntax.NodeSpan(alias)
-	}
-	return syntax.NodeSpan(name)
-}
