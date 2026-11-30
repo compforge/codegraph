@@ -48,8 +48,16 @@ func (x ModuleExtractor) moduleReceiverHints(f *Facts, tree *gts.Tree, use Span,
 		}
 	}
 	var hints []CallTarget
-	for _, binding := range x.lexical.Lookup(receiver, use) {
-		hints = append(hints, binding.Hints...)
+	bindings := x.lexical.Lookup(receiver, use)
+	for _, binding := range bindings {
+		for _, hint := range binding.Hints {
+			// A parameter's annotation describes the incoming value. Rebinding the
+			// name needs flow evidence to retain a specific receiver class.
+			if len(bindings) > 1 && hint.Annotation.End > hint.Annotation.Start {
+				return nil
+			}
+			hints = append(hints, hint)
+		}
 	}
 	return hints
 }

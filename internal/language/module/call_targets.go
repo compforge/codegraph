@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
@@ -28,7 +29,13 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			typeName = hint.Name
 		}
 		var classes []bindingTarget
-		if typeName != "" {
+		if hint.Annotation.End > hint.Annotation.Start {
+			var err error
+			classes, err = binder.annotationClasses(f, hint)
+			if err != nil {
+				return nil, err
+			}
+		} else if typeName != "" {
 			// self/this denotes its lexical class, including nested classes that do
 			// not bind as a top-level name in this module.
 			if hint.Basis == "lexical_receiver" {
@@ -98,4 +105,31 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 	}
 	return edges, nil
+}
+
+// Resolve the written annotation at its own site. An absent import cannot
+// acquire the identity of a same-named class in this document or another one.
+func (b moduleBinder) annotationClasses(f analysis.Facts, hint analysis.CallTarget) ([]bindingTarget, error) {
+	name := hint.ReceiverType
+	if hint.Module != "" {
+		name = hint.Module
+	}
+	visible := f.Lexical.Lookup(name, hint.Annotation)
+	if len(visible) != 1 {
+		return nil, nil
+	}
+	binding := visible[0]
+	if binding.Kind != "import" {
+		if hint.Module == "" && binding.Target >= 0 && f.Declarations[binding.Target].Kind == "class" {
+			return []bindingTarget{{Ref: analysis.DeclarationRef(f.Path, binding.Target), Confidence: analysis.Exact}}, nil
+		}
+		return nil, nil
+	}
+	targets, _, err := b.useImportTargets(f, hint.ReceiverType, hint.Module, hint.Annotation, binding.Span)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(targets, func(target bindingTarget) bool {
+		return !target.IsDeclaration() || b.files[target.Path].Declarations[target.Declaration].Kind != "class"
+	}), nil
 }
