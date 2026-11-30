@@ -95,7 +95,7 @@ func TestSourceImportExportChain(t *testing.T) {
 }
 
 func TestSourceModuleFormsAndTypeOnly(t *testing.T) {
-	source := `import './side'; import type { A as B, C } from './types'; import * as ns from './lib'; export * from './lib'; export * as publicNS from './lib'; export { B as PublicB };`
+	source := `import './side'; import type { A as B, C } from './types'; import * as ns from './lib'; export * from './lib'; export * as publicNS from './lib'; export /* public API */ type { B as PublicB };`
 	g, _, err := Build(context.Background(), "forms", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +110,11 @@ func TestSourceModuleFormsAndTypeOnly(t *testing.T) {
 		t.Fatal(rows)
 	}
 	ex := sourceItem(t, g, Export, "a.ts", "PublicB")
+	if ex.Binding == nil || !ex.Binding.TypeOnly || ex.NameLocation == nil ||
+		source[ex.NameLocation.StartByte:ex.NameLocation.EndByte] != "PublicB" ||
+		source[ex.Location.StartByte:ex.Location.EndByte] != "B as PublicB" {
+		t.Fatalf("unexpected local export: %+v", ex)
+	}
 	edgeTo(t, g, ex, b, Aliases)
 	for _, n := range g.Nodes() {
 		if n.Binding == nil {
