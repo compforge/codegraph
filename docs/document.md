@@ -43,6 +43,16 @@ CodeGraph 负责执行分类规则并在节点上保存标签；如何分类、�
 `TagRule{Name, Pattern, Languages}` 按规范化路径应用 Go 正则；规则可以匹配 Document 和 Directory。
 可选 `Languages` 以现有 `Language(path)` 的 grammar 名称限制匹配，空列表不限制；它只识别路径，不加载 parser。
 内置 `BuiltinTagRules()` 是可替换的默认策略，覆盖清单、常见生成文件、测试素材、依赖、构建输出、缓存、压缩资源、仓库配置及开发工具材料。
+
+Directory 和 Document 共享四种信号。Confirm 表示证据足以确认，Veto 表示证据足以排除。
+Support 和 Oppose 分别提供支持与反对的依据，具体组合由每个 tag 的 Resolve 决定。硬证据冲突或依据不足时返回 unknown。
+只有 yes 加入直接标签。Kind 只限定规则的适用对象。普通路径规则命中即确认，Decision 可以查询依据。
+目录过滤读取祖先自己的标签，Document 自身保留直接分类。
+
+规则通过 TagMaterial.Lookup 查询调用方提供的稳定快照路径信息。Build 自动索引本批 Document 的路径，
+增量 Builder 可通过 Options.TagLookup 提供整个快照的视图。目录名 target 单独只能提供支持信号。
+相邻 Cargo 或 Maven 清单及其对应产物布局可以共同确认 build_output。缺失的快照材料不产生反对信号。
+
 `GeneratedTag`（`generated`）使用明确的生成产物命名约定：
 
 | 范围 | 内置路径规则 |

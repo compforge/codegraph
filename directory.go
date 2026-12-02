@@ -25,7 +25,7 @@ func (a *graphAssembler) publishDocumentStructure(ctx context.Context, failures 
 	a.stage = "directory"
 	documents := map[string]Document{}
 	for p, f := range a.files {
-		documents[p] = Document{Path: p, Gitlink: f.Gitlink, Symlink: f.Symlink}
+		documents[p] = Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink}
 	}
 	for p, d := range failures {
 		if d.Code == "parse_error" {
@@ -52,7 +52,7 @@ func (a *graphAssembler) publishDocumentStructure(ctx context.Context, failures 
 			id := DirectoryID(parent)
 			_, exists := a.nodes[id]
 			if !exists {
-				if err := a.addNode(Node{ID: id, Kind: DirectoryNodeKind, Name: path.Base(parent), Path: parent, Tags: a.tags.Match(parent)}); err != nil {
+				if err := a.addNode(Node{ID: id, Kind: DirectoryNodeKind, Name: path.Base(parent), Path: parent, Tags: a.tags.DirectoryTags(parent)}); err != nil {
 					return err
 				}
 			}

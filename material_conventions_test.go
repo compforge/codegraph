@@ -26,7 +26,7 @@ func TestSharedMaterialConventions(t *testing.T) {
 		{"backend/.venv/lib/a.py", cg.DependencyTag}, {"ios/Pods/Lib/a.swift", cg.DependencyTag},
 		{"oh_modules/lib/a.ets", cg.DependencyTag}, {".yarn/cache/a.js", cg.DependencyTag},
 		{".yarn/unplugged/a.js", cg.DependencyTag}, {".pnp.cjs", cg.DependencyTag}, {"foo.egg-info/PKG-INFO", cg.DependencyTag},
-		{"web/.nuxt/app.js", cg.BuildOutputTag}, {"target/a.go", cg.BuildOutputTag}, {"obj/a.cs", cg.BuildOutputTag},
+		{"web/.nuxt/app.js", cg.BuildOutputTag}, {"obj/a.cs", cg.BuildOutputTag},
 		{"coverage/lcov-report/index.html", cg.BuildOutputTag},
 		{"infra/.terraform/modules/a.tf", cg.CacheTag}, {".turbo/state.json", cg.CacheTag},
 		{".gradle/cache.bin", cg.CacheTag}, {".tox/a.py", cg.CacheTag}, {".svn/entries", cg.ToolingTag},
@@ -38,7 +38,7 @@ func TestSharedMaterialConventions(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"rpm/source.go", "pkgs/source.go", "_packages/source.go", ".yarn/patches/fix.patch", ".yarn/custom/app.js", "src/generated/app.go", "src/vendor_client.go"} {
+	for _, name := range []string{"target/a.go", "cli/src/infra/target/index.ts", "rpm/source.go", "pkgs/source.go", "_packages/source.go", ".yarn/patches/fix.patch", ".yarn/custom/app.js", "src/generated/app.go", "src/vendor_client.go"} {
 		tags := matcher.DocumentTags(cg.Document{Path: name})
 		for _, tag := range []cg.Tag{cg.GeneratedTag, cg.DependencyTag, cg.BuildOutputTag} {
 			if slices.Contains(tags, tag) {

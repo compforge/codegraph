@@ -1,11 +1,12 @@
 package codegraph
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
 	"slices"
-	"sort"
+
 	"strings"
 
 	"github.com/compforge/codegraph/internal/language"
@@ -40,11 +41,18 @@ const (
 // the root is ".". Patterns use Go regular expressions (unanchored unless specified).
 // Languages optionally restricts matches to grammar names recognized from the path;
 // an empty list adds no language restriction. It never loads parsers or source bytes.
-// +spec=All matching rules accumulate by name, with no precedence or inheritance.
+// +spec=Plain path matches confirm their tag. Contextual rules resolve evidence per material and tag.
 type TagRule struct {
 	Name      Tag
 	Pattern   string
 	Languages []string
+	// Kind optionally restricts this rule to DocumentNodeKind or DirectoryNodeKind.
+	Kind NodeKind `json:",omitempty"`
+	// Observe returns evidence when the path filter matches. Nil confirms a matching pattern.
+	// Callbacks must be deterministic, concurrency safe and treat the input as read-only.
+	Observe func(TagMaterial) []TagEvidence `json:",omitempty"`
+	// Resolve optionally combines soft evidence for Name. At most one rule may set it per tag.
+	Resolve func([]TagEvidence) TagDecision `json:",omitempty"`
 }
 
 // BuiltinTagRules returns a fresh rule set for common repository material.
@@ -78,7 +86,8 @@ func BuiltinTagRules() []TagRule {
 		{Name: TestFixtureTag, Pattern: `(^|/)(testdata|fixtures|snapshots|__snapshots__)(/|$)`},
 		{Name: DependencyTag, Pattern: `(?i)(^|/)(vendor|node_modules|oh_modules|bower_components|\.pnpm-store|\.bundle|\.venv|venv|site-packages|pods|carthage)(/|$)`},
 		{Name: DependencyTag, Pattern: `(?i)(^|/)\.yarn/(cache|unplugged|releases|sdks)(/|$)|(^|/)\.pnp\.(cjs|loader\.mjs)$|(^|/)[^/]*\.egg-info(/|$)`},
-		{Name: BuildOutputTag, Pattern: `(?i)(^|/)(dist|\.next|\.nuxt|\.svelte-kit|\.astro|\.docusaurus|target|\.build|obj)(/|$)|(^|/)coverage/lcov-report(/|$)`},
+		{Name: BuildOutputTag, Pattern: `(?i)(^|/)(dist|\.next|\.nuxt|\.svelte-kit|\.astro|\.docusaurus|\.build|obj)(/|$)|(^|/)coverage/lcov-report(/|$)`},
+		{Name: BuildOutputTag, Kind: DirectoryNodeKind, Pattern: `(?i)(^|/)target$`, Observe: targetEvidence, Resolve: resolveTarget},
 		{Name: CacheTag, Pattern: `(?i)(^|/)(\.cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.happypack|\.turbo|\.angular|\.parcel-cache|\.gradle|\.tox|\.dart_tool|\.terraform|\.stack-work)(/|$)`},
 		{Name: MinifiedTag, Pattern: `(?i)\.min\.(js|css)$`},
 		{Name: ToolingTag, Pattern: `(^|/)(\.git|\.svn|\.idea|\.vscode|\.codebase|\.devloop|\.codex|\.claude|\.agents|\.cursor)(/|$)`},
@@ -91,13 +100,17 @@ type compiledTagRule struct {
 	name      Tag
 	pattern   *regexp.Regexp
 	languages []string
+	kind      NodeKind
+	observe   func(TagMaterial) []TagEvidence
 }
 
 // TagMatcher applies compiled path rules without reading files or constructing a graph.
 // It is immutable after construction and safe for concurrent Match calls.
 // The zero value has no path rules; DocumentTags still classifies formats.
 type TagMatcher struct {
-	rules []compiledTagRule
+	rules     []compiledTagRule
+	resolvers map[Tag]func([]TagEvidence) TagDecision
+	lookup    TagLookup
 }
 
 // NewTagMatcher validates and compiles rules. Nil selects BuiltinTagRules;
@@ -108,6 +121,7 @@ func NewTagMatcher(rules []TagRule) (*TagMatcher, error) {
 	if rules == nil {
 		rules = BuiltinTagRules()
 	}
+	resolvers := map[Tag]func([]TagEvidence) TagDecision{}
 	out := make([]compiledTagRule, 0, len(rules))
 	for i, rule := range rules {
 		if strings.TrimSpace(string(rule.Name)) == "" {
@@ -117,9 +131,18 @@ func NewTagMatcher(rules []TagRule) (*TagMatcher, error) {
 		if err != nil {
 			return nil, fmt.Errorf("tag rule %d (%q): %w", i, rule.Name, err)
 		}
-		out = append(out, compiledTagRule{name: rule.Name, pattern: pattern, languages: slices.Clone(rule.Languages)})
+		if rule.Kind != "" && rule.Kind != DirectoryNodeKind && rule.Kind != DocumentNodeKind {
+			return nil, fmt.Errorf("tag rule %d: unsupported material kind %q", i, rule.Kind)
+		}
+		if rule.Resolve != nil {
+			if resolvers[rule.Name] != nil {
+				return nil, fmt.Errorf("tag rule %d: duplicate resolver for %q", i, rule.Name)
+			}
+			resolvers[rule.Name] = rule.Resolve
+		}
+		out = append(out, compiledTagRule{kind: rule.Kind, observe: rule.Observe, name: rule.Name, pattern: pattern, languages: slices.Clone(rule.Languages)})
 	}
-	return &TagMatcher{rules: out}, nil
+	return &TagMatcher{rules: out, resolvers: resolvers}, nil
 }
 
 // Match returns all matching tags, deduplicated and sorted by name, or nil if none match.
@@ -127,48 +150,96 @@ func NewTagMatcher(rules []TagRule) (*TagMatcher, error) {
 // paths have no trailing slash and the root is ".". Match does not normalize paths.
 // The returned slice belongs to the caller. Tags are not inherited from ancestors.
 func (m *TagMatcher) Match(path string) []Tag {
+	return m.tags(TagMaterial{Path: path}, false)
+}
+
+// DirectoryTags classifies a directory with the same evidence protocol as DocumentTags.
+func (m *TagMatcher) DirectoryTags(name string) []Tag {
+	return m.tags(TagMaterial{Kind: DirectoryNodeKind, Path: name}, false)
+}
+
+func (m *TagMatcher) DocumentTags(d Document) []Tag {
+	return m.tags(TagMaterial{Kind: DocumentNodeKind, Path: d.Path, Content: d.Content, Gitlink: d.Gitlink, Symlink: d.Symlink}, true)
+}
+
+func (m *TagMatcher) tags(subject TagMaterial, fallback bool) []Tag {
+	observations := m.observe(subject, "")
 	var tags []Tag
-	seen := map[Tag]bool{}
-	for _, rule := range m.rules {
-		if seen[rule.name] || !rule.pattern.MatchString(path) {
-			continue
+	for tag, evidence := range observations {
+		if m.resolve(tag, evidence) == TagYes {
+			tags = append(tags, tag)
 		}
-		if len(rule.languages) > 0 && !slices.Contains(rule.languages, Language(path)) {
-			continue
-		}
-		seen[rule.name] = true
-		tags = append(tags, rule.name)
 	}
-	sort.Slice(tags, func(i, j int) bool { return tags[i] < tags[j] })
+	if fallback && len(tags) == 0 {
+		return []Tag{UnknownTag}
+	}
+	slices.Sort(tags)
 	return tags
 }
 
-// DocumentTags combines format classification with direct path tags without parsing
-// content. Links use material tags and skip format classification, even at source paths.
-// Empty TagRules disables path rules, not format classification or the unknown fallback.
-// +spec=Documents with no format or direct path tags receive UnknownTag; Match and Directory tags have no fallback.
-// +why=Consumers can count unclassified materials using the same tag vocabulary as classified documents.
-// +link=component://docs/document.md
-// +case=unknown_document_tags
-func (m *TagMatcher) DocumentTags(d Document) []Tag {
-	tags := m.Match(d.Path)
-	var tag Tag
+// Decision explains the direct classification of one tag, before the unknown document fallback.
+func (m *TagMatcher) Decision(subject TagMaterial, tag Tag) (TagDecision, []TagEvidence) {
+	evidence := m.observe(subject, tag)[tag]
+	return m.resolve(tag, evidence), evidence
+}
+
+func (m *TagMatcher) observe(subject TagMaterial, only Tag) map[Tag][]TagEvidence {
+	subject.Lookup = m.lookup
+	evidence := map[Tag][]TagEvidence{}
+	for _, rule := range m.rules {
+		if (only != "" && rule.name != only) || (rule.kind != "" && subject.Kind != rule.kind) || !rule.pattern.MatchString(subject.Path) {
+			continue
+		}
+		if len(rule.languages) > 0 && !slices.Contains(rule.languages, Language(subject.Path)) {
+			continue
+		}
+		if rule.observe == nil {
+			evidence[rule.name] = append(evidence[rule.name], TagEvidence{Confirm, rule.pattern.String()})
+		} else if seen := rule.observe(subject); len(seen) > 0 {
+			evidence[rule.name] = append(evidence[rule.name], seen...)
+		}
+	}
+	if subject.Kind == DocumentNodeKind {
+		var tag Tag
+		switch {
+		case subject.Symlink != "":
+			tag = SymlinkTag
+		case subject.Gitlink != "":
+			tag = GitlinkTag
+		default:
+			tag = Tag(language.MaterialTag(subject.Path))
+		}
+		if tag != "" && (only == "" || only == tag) {
+			evidence[tag] = append(evidence[tag], TagEvidence{Confirm, "document format or link"})
+		}
+	}
+	return evidence
+}
+
+func (m *TagMatcher) resolve(tag Tag, evidence []TagEvidence) TagDecision {
+	slices.SortFunc(evidence, func(a, b TagEvidence) int {
+		if c := cmp.Compare(a.Signal, b.Signal); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Reason, b.Reason)
+	})
+	var confirmed, vetoed bool
+	for _, e := range evidence {
+		confirmed = confirmed || e.Signal == Confirm
+		vetoed = vetoed || e.Signal == Veto
+	}
 	switch {
-	case d.Symlink != "":
-		tag = SymlinkTag
-	case d.Gitlink != "":
-		tag = GitlinkTag
-	default:
-		tag = Tag(language.MaterialTag(d.Path))
+	case confirmed && vetoed:
+		return TagUndecided
+	case confirmed:
+		return TagYes
+	case vetoed:
+		return TagNo
 	}
-	if tag != "" && !slices.Contains(tags, tag) {
-		tags = append(tags, tag)
-		slices.Sort(tags)
+	if resolve := m.resolvers[tag]; len(evidence) > 0 && resolve != nil {
+		return resolve(slices.Compact(slices.Clone(evidence)))
 	}
-	if len(tags) == 0 {
-		return []Tag{UnknownTag}
-	}
-	return tags
+	return TagUndecided
 }
 
 // ExcludedBy returns the first matching exclusion tag on the document or an
@@ -185,7 +256,7 @@ func (m *TagMatcher) ExcludedBy(d Document, excluded []Tag) Tag {
 		}
 	}
 	for current := path.Dir(d.Path); ; current = path.Dir(current) {
-		for _, tag := range m.Match(current) {
+		for _, tag := range m.DirectoryTags(current) {
 			if slices.Contains(excluded, tag) {
 				return tag
 			}
