@@ -56,6 +56,8 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	}
 	opts.ResourceReferences = append([]ResourceReferenceRule(nil), opts.ResourceReferences...)
 	opts.Admission = cloneAdmission(opts.Admission)
+	tagMatcher = tagMatcher.WithLookup(opts.TagLookup)
+	opts.TagLookup = nil
 	opts.TagRules = nil // Only the detached compiled rules are used after construction.
 	opts.ResolutionContext = ResolutionContext{}
 	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]analysis.Facts{}, failures: map[string]Diagnostic{}}
@@ -210,7 +212,9 @@ type Options struct {
 	Admission *AdmissionPolicy
 	// TagRules classifies Document and Directory paths without controlling parsing.
 	// Nil selects BuiltinTagRules; an explicit empty slice disables all tags.
-	TagRules          []TagRule
+	TagRules []TagRule
+	// TagLookup supplies stable snapshot path facts during admission and publication.
+	TagLookup         TagLookup
 	ResolutionContext ResolutionContext
 	// ResourceReferences supplies explicit API semantics; nil enables none.
 	ResourceReferences []ResourceReferenceRule
