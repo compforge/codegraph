@@ -320,7 +320,7 @@ func Entry(){ callback:=func(){ Work[int]() }; callback() }
 		t.Fatal(err)
 	}
 	if len(r.Diagnostics) == 0 {
-		t.Fatal("closure gap hidden")
+		t.Fatal("missing diagnostic for the unbound callback invocation")
 	}
 	rows := query(t, g, `MATCH (n:Method {qualifiedName:'Box.Run'}) RETURN n`, nil)
 	if len(rows) != 1 || len(rows[0]["n"].(Node).Markers) != 1 {
@@ -331,6 +331,43 @@ func Entry(){ callback:=func(){ Work[int]() }; callback() }
 	}
 	if len(query(t, g, `MATCH (:Function {name:'Entry'})-[:calls]->(n) RETURN n`, nil)) != 0 {
 		t.Fatal("closure body attributed to outer function")
+	}
+}
+
+// +case=Two sibling function literals and a nested literal own distinct call sites even when their names coincide.
+func TestGoClosureCallSites(t *testing.T) {
+	source := fstest.MapFS{"app.go": {Data: []byte(`package app
+func inspect() {}
+func withCallback(f func()) { f() }
+func run() {
+	inspect()
+	withCallback(func() { inspect(); withCallback(func() { inspect() }) })
+	withCallback(func() { inspect() })
+}`)}}
+	g, report, err := Build(context.Background(), "rev", documents(source, "app.go"), Options{Admission: AnalysisAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := g.Find("app.go", Function, "inspect")
+	if len(target) != 1 {
+		t.Fatal(target)
+	}
+	// Each expected source is anchored at its declaration name or func keyword.
+	want := map[[2]int][2]int{
+		{5, 2}: {4, 6}, {6, 24}: {6, 15}, {6, 57}: {6, 48}, {7, 24}: {7, 15},
+	}
+	for _, edge := range g.RelationsTo(target[0].ID, Calls) {
+		site := [2]int{edge.Location.Line, edge.Location.Column}
+		caller, ok := g.Node(edge.Source)
+		anchor, expected := want[site]
+		if !ok || !expected || caller.Kind != Function || caller.NameLocation == nil ||
+			[2]int{caller.NameLocation.Line, caller.NameLocation.Column} != anchor {
+			t.Fatalf("unexpected caller at %v: %+v", site, caller)
+		}
+		delete(want, site)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing calls %v; diagnostics %+v", want, report.Diagnostics)
 	}
 }
 
