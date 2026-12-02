@@ -25,8 +25,6 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 		return f, err
 	}
 	f.Declarations = append(f.Declarations, blanks.Declarations...)
-	syntax.Declarations(&f, facts)
-	syntax.CaptureSignatures(&f, tree)
 	for _, c := range facts.Calls {
 		f.Calls = append(f.Calls, Call{Name: c.Name, Receiver: c.Receiver, Span: Span{Start: int(c.StartByte), End: int(c.EndByte)}})
 	}
@@ -41,7 +39,7 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 	if bytes.Contains(f.Source, []byte("//go:embed")) {
 		f.Issues = append(f.Issues, Issue{Code: "unsupported_resource", Message: "go:embed dependencies are not resolved", Subject: "resources", Span: Span{End: len(f.Source)}})
 	}
-	if err := enrichGo(&f, facts); err != nil {
+	if err := enrichGo(&f, tree, facts); err != nil {
 		return f, err
 	}
 	markGoEntrypoints(&f, facts.Signatures)

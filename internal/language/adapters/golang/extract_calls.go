@@ -166,17 +166,11 @@ func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, a
 	return nil
 }
 
-func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, closures []Span, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType, arguments []gts.CallArgumentFact, expressions map[Span]ast.Expr) {
+func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType, arguments []gts.CallArgumentFact, expressions map[Span]ast.Expr) {
 	byCall := syntax.ArgumentsByCall(arguments)
 	for i := range f.Calls {
 		call := &f.Calls[i]
-		hidden := false
-		for _, span := range closures {
-			if span.Start <= call.Start && span.End >= call.End {
-				hidden = true
-			}
-		}
-		if hidden || call.Builtin {
+		if call.Builtin {
 			continue
 		}
 		node := nodes[call.Span]

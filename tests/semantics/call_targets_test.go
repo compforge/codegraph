@@ -149,6 +149,12 @@ func TestCallTargetsPreserveClosureAndCallbackGaps(t *testing.T) {
 				t.Fatal(report, err)
 			}
 			rows := query(t, g.Result(), `MATCH (source)-[:calls]->(target) RETURN source,target`, nil)
+			if tc.path == "app.go" {
+				if len(rows) != 1 || rows[0]["source"].(codegraph.Node).Name != "func" || rows[0]["target"].(codegraph.Node).Name != "Run" {
+					t.Fatalf("expected only the closure's receiver call, got %v", rows)
+				}
+				return
+			}
 			if len(rows) != 0 {
 				t.Fatal(rows)
 			}
