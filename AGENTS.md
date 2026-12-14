@@ -29,7 +29,8 @@ Directory 表达路径层级，package 和 module 归属遵循语言语义。Com
   单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
 
 根包组合生命周期与机制；公共值定义于 pkg，internal 不依赖根包。
-internal/analysis 拥有事实和阶段契约，pipeline 编排语言适配器，graphstore 封装图引擎及查询预算。
+internal/analysis 拥有事实和阶段契约，pipeline 编排语言适配器，graphstore 封装属性图和 Cypher 查询预算。
+internal/community 从调用方选定的节点与关系端点发现社区，独立于查询索引。
 AST 与引擎对象不穿透公共 API；材料获取、工程 Component、影响判断、评审及执行策略属于消费者。
 
 ## 代码地图与核心模块
@@ -60,7 +61,8 @@ internal/
       manifest/                          # 清单格式识别、元数据提取与模块声明
       generic/                          # 通用 grammar 兜底适配器
     syntax/、module/                     # 共享语法提取及模块绑定算法
-  graphstore/                           # GoGraph 引擎、查询限制及引擎值转换
+  graphstore/                           # GoGraph 属性图、Cypher 查询限制及引擎值转换
+  community/                            # 关系投影、社区发现算法、归属限制与划分调整
 *_test.go                              # 按核心对象组织的机制测试、公共契约与可执行示例
 tests/semantics/                         # 通过公共 API 验证语言绑定、关系与多阶段语义回归
 tests/corpus/                            # 独立 Go 测试模块：固定仓库、Go / Python / TypeScript 独立参照、覆盖测量与差异证据

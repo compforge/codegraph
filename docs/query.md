@@ -27,9 +27,62 @@
 
 查询后将候选节点 ID 和筛选过的关系端点交给 `DiscoverCommunities(ctx, ids, links)`。调用方可用节点 ID，也可以先把端点映射为同一空间中的业务 ID。所选 ID 限定子图，未入选的端点、自环和重复的无向边不参与计算。原始方向、置信度和证据仍从查询结果读取。
 
-GoGraph 在无权图上执行 Leiden。每个 ID 恰好出现一次，孤立点各自成组。每个社区返回按 ID 排序的成员、内部边数、跨社区边数和内部邻居最多的代表节点。并列时取 ID 最小者，单点的代表为空。代表节点可作为阅读入口，调用方向仍须查原始关系。
+默认调用 GoGraph 在无权图上执行 Leiden。此时每个 ID 恰好出现一次，孤立点各自成组。每个社区返回按 ID 排序的成员、内部边数、跨社区边数和内部邻居最多的代表节点。并列时取 ID 最小者，单点的代表为空。代表节点可作为阅读入口，调用方向仍须查原始关系。
 
 对目录路径使用 `DirectoryLevels(dirs)` 可以逐层收缩。每轮返回原目录到当前祖先的映射，最深的一层先上浮，直到根目录 `.`。将节点和边的两端按同一份映射投影，再运行社区发现。调用方选择停止条件和工程边界。
+
+### 选择互斥或重叠社区
+
+`DiscoverCommunitiesWithOptions` 与默认入口共享同一份无向投影规则。算法只处理调用方选定的 ID 和关系端点，发现结果独立于 Graph。`CommunityResult.Memberships()` 将每个 ID 映射到本次结果中所有包含它的社区下标。代表节点可以重复，不能用来标识社区。
+
+| `Algorithm` | 分组对象 | 节点归属 | 算法参数 |
+|---|---|---|---|
+| `Leiden{}`（默认） | 节点 | 恰好一个社区 | 使用无权图默认参数 |
+| `LinkCommunities{}` | 去重后的无向边 | 继承所有相邻边的社区，孤立点独立成组 | `MinSimilarity` |
+
+例如，两个三角形 `a-b-x` 和 `c-d-x` 只共享节点 `x`。下列调用返回两个社区，`x` 同时属于两组。
+
+```go
+result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
+    Algorithm: codegraph.LinkCommunities{MinSimilarity: 0.5},
+    Policy:    codegraph.CommunityPolicy{MaxMemberships: 2},
+})
+```
+
+[Link Communities](https://doi.org/10.1038/nature09182) 在这里使用固定阈值的单链接聚类。对共享端点 k 的两条边 (i,k)、(j,k)，分别取 i、j 的邻居集合并加入各自自身。两集合的交集大小除以并集大小即 Jaccard 相似度。相似度达到阈值的边归入同一组，沿此规则传递合并。阈值越大，分组越细。`MinSimilarity` 取 (0,1]，零值使用 0.5。调用方选择阈值，库不搜索最优切分层级。邻居多的节点会产生大量相邻边对，可先筛选关系并用 context 限时。
+
+`AssignedLinks` 给出该组实际分到的无向边，端点按 ID 升序排列，每条边在全部社区中恰好归属一次。`InternalEdges` 和 `BoundaryEdges` 仍按成员集合计算。两端均为共享成员的边可以在多个社区内出现，核对唯一归属时应读取 `AssignedLinks`。
+
+### 限制单个节点的重叠程度
+
+`CommunityPolicy.MaxMemberships` 直接限制每个节点所属的社区数。零值不限制，负数返回错误。
+例如上面的 `2` 表示节点 `x` 可以参与两个社区。`MinSimilarity` 控制初始分组，不能单独保证归属数。
+
+Link Communities 按 ID 顺序处理超限节点，在其相邻边中优先合并端点相似度最高的组，直到满足上限。
+此时允许合并低于初始阈值的组。合并保留所有边，每条边仍只归属一次。限制越紧，单个社区可能越大。
+设为 `1` 时，共享端点的所有边都必须在同一组，结果对应连通分量。若希望每个节点只属于一个社区，
+同时在同一连通分量内继续细分，可选 Leiden。它天然满足任何正数上限。
+
+### 在互斥划分上应用策略
+
+同一批节点和关系可以有多种划分。例如，某个节点在两个社区各有一个邻居。调用方可以把倾向于留在一起的节点集合（超边，net）交给 `DiscoverCommunitiesWithOptions`，在 Leiden 初始划分上调整边界。`CommunityPolicy` 只调整本次发现的结果，Graph 和参与统计的关系保持不变。单节点移动要求唯一的原社区，因此 `LinkCommunities` 收到非空移动策略时会返回错误。
+
+```go
+result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
+    Algorithm: codegraph.Leiden{},
+    Policy: codegraph.CommunityPolicy{
+        Nets: [][]string{{"a", "x"}, {"d", "e", "f"}},
+        AllowMove: func(id string, destination []string) bool {
+            return len(destination) < 8
+        },
+    },
+})
+```
+
+- **偏好**。每个集合按入选 ID 去重，忽略空集合。一个集合触及 λ 个社区时产生 λ−1 的成本。可传入多个相互重叠的集合，每个集合独立计分。`InitialConnectivityCost` 和 `ConnectivityCost` 分别给出调整前后的成本总和。
+- **限制**。只考虑沿原有边移入相邻社区的单节点移动。移动须降低总成本，保持原社区连通，且不增加跨社区边数。孤立点仍然单独成组。代表节点和边数按最终划分计算。
+- **选择**。按节点 ID 顺序扫描一轮，优先选择成本降幅最大的目标，然后比较目标中的邻居数，最后取相邻节点 ID 最小的目标。`AllowMove` 收到移动前按 ID 排序的目标成员，可否决候选，继续尝试下一个。回调应给出确定的判断。
+- **边界**。示例回调只阻止新增第 9 个成员，初始社区可能已超过 8 个成员。调整保留社区数量，不能保证全局最优或满足硬容量限制。未提供 `Nets` 时沿用原始 Leiden 结果，回调不会执行。
 
 ### 选择路径的粒度
 
