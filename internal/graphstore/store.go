@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/FlavioCFOliveira/GoGraph/cypher"
+	"github.com/FlavioCFOliveira/GoGraph/cypher/exec"
 	"github.com/FlavioCFOliveira/GoGraph/cypher/expr"
 	"github.com/FlavioCFOliveira/GoGraph/graph"
 	"github.com/FlavioCFOliveira/GoGraph/graph/adjlist"
@@ -146,7 +147,7 @@ func queryError(err error) error {
 	if errors.Is(err, cypher.ErrWriteInReadOnlyTx) {
 		return fmt.Errorf("%w: %v", ErrReadOnly, err)
 	}
-	if errors.Is(err, cypher.ErrResultRowsExceeded) || errors.Is(err, cypher.ErrResultBytesExceeded) {
+	if errors.Is(err, cypher.ErrResultRowsExceeded) || errors.Is(err, cypher.ErrResultBytesExceeded) || errors.Is(err, exec.ErrProjectionRowTooLarge) {
 		return fmt.Errorf("%w: %v", ErrBudget, err)
 	}
 	return err

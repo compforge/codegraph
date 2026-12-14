@@ -136,6 +136,8 @@ const (
 	// InDirectory connects a Document or Directory to its direct parent Directory.
 	// It is path structure, independent of language namespace membership.
 	InDirectory RelationKind = "in_directory"
+	// DependsOn is the aggregated dependency between documents or directories in Cypher.
+	DependsOn RelationKind = "depends_on"
 	// InNamespace connects a Document to its language-defined organization root.
 	// It is independent of source contributions and does not make documents members.
 	InNamespace RelationKind = "in_namespace"
@@ -173,16 +175,19 @@ type Evidence struct {
 	Location   *Location  `json:"location,omitempty"`
 }
 
-// Relation identifies one relation at one source location, including parallel calls.
+// Relation represents a source fact or a dependency aggregated by ordered endpoints.
 type Relation struct {
 	ID     string       `json:"id"`
 	Source string       `json:"source"`
 	Target string       `json:"target"`
 	Kind   RelationKind `json:"kind"`
-	// Confidence is the strongest independent Evidence confidence when published.
+	// Confidence is the strongest independent evidence or source relation confidence.
 	Confidence Confidence `json:"confidence"`
 	Evidence   []Evidence `json:"evidence"`
 	Location   Location   `json:"location"`
+	// SourceRelationIDs identifies every original relation supporting a depends_on
+	// edge. The aggregate has no single source location or evidence record.
+	SourceRelationIDs []string `json:"sourceRelationIds,omitempty"`
 }
 
 // Path lists nodes in traversal order; Relations retain their stored direction.

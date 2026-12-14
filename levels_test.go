@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -48,11 +49,8 @@ func TestBuildPublishesGraphLevels(t *testing.T) {
 		if g.store != nil {
 			t.Fatal("building direct edges initialized Cypher")
 		}
-		if v, err := g.DocumentGraph(t.Context(), ProjectionOptions{}); !errors.Is(err, ErrQueryBudget) || v != nil {
-			t.Fatalf("query limit: %v %v", v, err)
-		}
-		if g.store != nil {
-			t.Fatal("typed query initialized Cypher")
+		if rows, err := g.Query(t.Context(), `MATCH (:Document)-[d:depends_on]->(:Document) RETURN d`, nil); !errors.Is(err, ErrQueryBudget) || rows != nil {
+			t.Fatalf("query limit: %v %v", rows, err)
 		}
 	}
 }
@@ -67,18 +65,19 @@ func TestLevelsAcrossPublications(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := b.Result()
-	opts := ProjectionOptions{SourceKinds: []RelationKind{Calls}}
-	old := projectForTest(t, before, before.DocumentGraph, opts)
+	const files = `MATCH (:Document)-[d:depends_on]->(:Document) WHERE 'calls' IN d.sourceKinds RETURN d ORDER BY d.id`
+	const dirs = `MATCH (:Directory)-[d:depends_on]->(:Directory) WHERE 'calls' IN d.sourceKinds RETURN d`
+	old := query(t, before, files, nil)
 	if _, err = b.addDocumentsSync(t.Context(), documents(fixture(), "lib/work.go")...); err != nil {
 		t.Fatal(err)
 	}
 	after := b.Result()
 	if len(after.levels.symbols.nodes) <= len(before.levels.symbols.nodes) ||
-		len(projectForTest(t, after, after.DocumentGraph, opts).Edges) != len(old.Edges)+1 ||
-		len(projectForTest(t, after, after.DirectoryGraph, opts).Edges) != 1 {
+		len(query(t, after, files, nil)) != len(old)+1 ||
+		len(query(t, after, dirs, nil)) != 1 {
 		t.Fatal("incomplete second publication")
 	}
-	if !reflect.DeepEqual(old, projectForTest(t, before, before.DocumentGraph, opts)) || len(projectForTest(t, before, before.DirectoryGraph, opts).Edges) != 0 {
+	if !reflect.DeepEqual(old, query(t, before, files, nil)) || len(query(t, before, dirs, nil)) != 0 {
 		t.Fatal("earlier publication was changed")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -102,13 +101,17 @@ func TestIndexedDirectAndIndirectEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := ProjectionOptions{Endpoints: []string{DirectoryID("."), DirectoryID("c")}, SourceKinds: []RelationKind{Calls}, MaxHops: 3}
-	v := projectForTest(t, g, g.DirectoryGraph, opts)
-	if len(v.Edges) != 1 || len(v.Edges[0].Paths) != 2 || len(v.Edges[0].Paths[0]) != 1 || len(v.Edges[0].Paths[1]) != 3 {
-		t.Fatalf("unexpected proofs: %+v", v)
+	rows := query(t, g, `MATCH p=(:Function {name:'Start'})-[:calls*1..3]->(:Function {name:'C'}) RETURN p`, nil)
+	if len(rows) != 2 {
+		t.Fatal(rows)
 	}
-	opts.MaxHops = 1
-	if v := projectForTest(t, g, g.DirectoryGraph, opts); len(v.Edges) != 1 || len(v.Edges[0].Paths) != 1 {
-		t.Fatalf("query mutated direct edges: %+v", v)
+	lengths := []int{len(rows[0]["p"].(Path).Relations), len(rows[1]["p"].(Path).Relations)}
+	slices.Sort(lengths)
+	if !slices.Equal(lengths, []int{1, 3}) {
+		t.Fatal(lengths)
+	}
+	direct := query(t, g, `MATCH (:Directory {path:'.'})-[r:depends_on]->(:Directory {path:'c'}) RETURN r`, nil)
+	if len(direct) != 1 || len(direct[0]["r"].(Relation).SourceRelationIDs) != 1 {
+		t.Fatal(direct)
 	}
 }

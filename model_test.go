@@ -40,7 +40,7 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 	if len(found) != 4 {
 		t.Fatal(found)
 	}
-	rows, err := g.Query(ctx, "MATCH ()-[r]->() RETURN r, r.confidence AS confidence, r.evidenceData AS evidence", nil)
+	rows, err := g.Query(ctx, "MATCH ()-[r]->() WHERE r.kind <> 'depends_on' RETURN r, r.confidence AS confidence, r.evidenceData AS evidence", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	rows, err = g.Query(ctx, "MATCH ()-[r]->() WHERE r.confidence IN ['exact', 'scoped'] RETURN r", nil)
+	rows, err = g.Query(ctx, "MATCH ()-[r]->() WHERE r.kind <> 'depends_on' AND r.confidence IN ['exact', 'scoped'] RETURN r", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

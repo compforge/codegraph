@@ -5,74 +5,74 @@
 
 ## 查询三层图
 
-`SymbolGraph`、`DocumentGraph` 和 `DirectoryGraph` 共用 `ProjectionOptions`。
-传入空配置可读取预算内的本层全部直接关系。每个入口返回独立结果，节点 ID 可交给 `g.Node`
-读取名称、声明位置和标签。筛选端点时直接读取对应节点的出边索引。
+三层共用 `g.Query(ctx, cypher, params)`。调用方按以下顺序把业务问题映射到查询。
 
-例如要了解两个文件是否通过已加载的第三个文件产生调用依赖，可以把两个文件指定为端点。
+1. **选层级**。需要连续调用链时选 Symbol，关注文件或目录之间是否可达时选 Document 或 Directory。
+2. **选 Kind**。根据下表确定这一层的节点类别和关系类型。跨层取证时显式写出各端点的类别。
+3. **写 Cypher**。用参数绑定起点或候选集合，用箭头确定方向，用路径上限控制跳数。排序、权重和分组策略由调用方决定。
+
+每个节点仍用具体的 NodeKind 作标签。层内节点的 `level` 标识观察层次，`levelKind` 对应这一层的节点枚举。
+层内关系也带 `level`，关系类型使用 Cypher 边标签或 `r.kind`。
+
+| level | 节点标签与 levelKind | 可查询的直接关系 |
+|---|---|---|
+| `symbol` | `Function`、`Method`、`Class` 等具体声明，levelKind 与标签一致 | `calls`、`reads`、`writes`、`uses_type`、`captures`、`extends`、`implements`、`overrides`、`contains`、`encloses` |
+| `document` | `Document`，按材料分为 `file`、`symlink`、`gitlink` | `depends_on`、`links_to` |
+| `directory` | `Directory`，levelKind 为 `Directory` | `depends_on`、`in_directory` |
+
+跨层关系和未进入三层的其他原始事实仍可查询，省略 `level`。例如 `Document` 到父目录的
+`in_directory` 是跨层关系，两个目录之间的 `in_directory` 才属于目录层。
+
+### 选择路径的粒度
+
+查询给定文件之间两跳以内的依赖路径。端点由调用方指定，中间文件只需已在同一快照中发布。
 
 ```go
-view, err := g.DocumentGraph(ctx, codegraph.ProjectionOptions{
-    Endpoints: []string{codegraph.DocumentID("api.go"), codegraph.DocumentID("store.go")},
-    SourceKinds: []codegraph.RelationKind{codegraph.Calls},
-    MaxHops: 2,
-})
+rows, err := g.Query(ctx, `
+    MATCH p=(a:Document)-[:depends_on*1..2]->(b:Document)
+    WHERE a.path IN $paths AND b.path IN $paths
+    RETURN p`, map[string]any{"paths": []string{"a.go", "c.go"}})
 if err != nil { return err }
-for _, edge := range view.Edges {
-    for _, path := range edge.Paths {
-        fmt.Println(edge.Source, edge.Kind, edge.Target, len(path), path[0].Location)
+for _, row := range rows {
+    path := row["p"].(codegraph.Path)
+    for _, edge := range path.Relations {
+        fmt.Println(edge.Source, edge.Target, edge.SourceRelationIDs)
     }
 }
 ```
 
-- `Endpoints` 省略时选择当前层全部节点，显式空切片返回空图。未知 ID 或层次不符返回错误。
-  孤立节点保留。查询只遍历当前快照已发布的材料，不会加载额外文件。
-- `SourceKinds` 按原图的 RelationKind 筛选证据。省略时包含该视图支持的全部关系。
-  直接依赖取自 `IsDependency()`，符号层限声明之间的依赖。原生结构边只在两端都属于本层时保留。
-  例如 Document 指向 Directory 的链接仍可在原图查询。跨层归属、链接和包含关系不参与多跳推导。
-- `MaxHops` 默认一跳。每条路径沿原始有向依赖前进，只穿过未选中端点所对应的声明，
-  遇到选定端点即停止。若 `A.f → B.g` 和 `B.h → C.k` 缺少中间连接，选择 A、C 不会得到两跳路径。
-  Symbol 保留递归，文件和目录视图省略同一节点内部的依赖。目录取文件的直接父目录，独立于语言 namespace。
-- 按起点、终点和关系类型聚合，同一对目录可以同时有父子关系和代码依赖。
-  `Paths` 按跳数、原始关系 ID 排序，每条路径保留各步的位置、置信度和 Evidence。修改结果不影响原图。
-- 受 `QueryTimeout`、`MaxQueryHops`、`MaxResultRows`（按证据路径计）和 `MaxResultBytes` 约束。
-  超出跳数、路径数量或字节预算返回 `ErrQueryBudget`，失败不返回部分图。
+若 `a.go` 的 Entry 调用 `b.go` 的 Other，而 `b.go` 的 Forward 调用 `c.go` 的 Save，
+这条文件路径成立。要证明 Entry 能调用到 Save，必须沿同一声明继续。下面的查询从目标反查
+两跳内的调用方，文件内的调用也占一跳。
 
-### 路径为什么要回到原始声明
-
-如果 `api.go` 调用 `middle.go` 中的 `Forward`，而 `Forward` 调用 `store.go` 中的 `Save`，
-在上例中会得到一条两跳路径。若调用 `Save` 的是 `middle.go` 中另一个无关函数，文件间两条
-直接依赖仍成立，查询不会把它们拼成一条调用路径。中间声明之间真实存在的文件内调用也占一跳。
-
-## 从种子发现依赖邻域
-
-`SymbolNeighborhood`、`DocumentNeighborhood` 和 `DirectoryNeighborhood` 从种子出发查找邻居。
-Symbol 是代码依赖的基本粒度。查询文件或目录时，返回的端点使用相应层次的 ID，路径仍保留每一步的原始关系。
-
-例如给定一个已定位到的变更函数，找两跳内依赖它的文件：
-
-```go
-view, err := g.DocumentNeighborhood(ctx, codegraph.NeighborhoodOptions{
-    Seeds: []string{changed.ID},
-    Direction: codegraph.Dependents,
-    SourceKinds: []codegraph.RelationKind{codegraph.Calls},
-    MaxHops: 2,
-})
-if err != nil { return err }
-for _, edge := range view.Edges {
-    fmt.Println(edge.Source, "depends on", edge.Target, edge.Paths)
-}
+```cypher
+MATCH p=(caller)-[:calls*1..2]->(target {id:$id})
+WHERE caller.level = 'symbol'
+RETURN caller.path, p
 ```
 
-- `Seeds` 接受当前层的节点 ID。文件和目录查询也接受 Symbol ID，从具体声明开始遍历。
-  文件或目录作为种子会查看它的跨文件或跨目录依赖。同一文件或目录同时作为种子传入时，以该层种子为准。
-  空种子返回空图，未知 ID 返回错误，孤立种子保留。
-- 默认查种子所依赖的对象。`Dependents` 沿入边查依赖种子的对象，结果中的每条边与证据路径仍按依赖方向排列。
-  可以按原始关系类型选调用、读写、类型依赖、继承、实现或覆写。目录父子、文件链接和词法归属可通过三层图的端点查询读取。
-- `MaxHops` 默认一跳，按原始关系计数。同文件调用也消耗一跳。路径到达一个已发现的节点后仍可继续，
-  文件或目录结果可以为同一对端点保留不同的声明路径。跳数上限限制遍历深度，查询超时或结果预算用尽时返回错误。
-- 查询只使用当前快照。通过 `g.Report()` 查看构图覆盖范围和诊断。需要扩充快照时，先准备候选材料并构图。
-  消费方可以将这些路径用作 diff impact 或分组证据。
+查询直接依赖某目录的目录，并要求至少有一条调用证据。
+
+```cypher
+MATCH p=(:Directory {path:$path})<-[d:depends_on]-(:Directory)
+WHERE 'calls' IN d.sourceKinds
+RETURN d, p, d.level AS level
+```
+
+### 回查聚合证据
+
+`depends_on` 每对有向端点只有一条直接边。其 `sourceKinds` 是去重排序的原始关系类型，
+`sourceRelationIds` 是按 ID 排序的全部原始关系标识。两者不能按下标配对。
+`confidence` 取所有独立证明中的最强值。需要某一类证据的位置或精度时，使用
+`edge.SourceRelationIDs` 作为参数 `ids` 在同一快照回查原始关系。
+
+```cypher
+MATCH ()-[r]->() WHERE r.id IN $ids RETURN r ORDER BY r.id
+```
+
+聚合边没有单一的发生位置，返回的 Relation.Location 为零值，Evidence 见原始关系。
+无类型限制的 Cypher 关系匹配也会包含聚合边。只统计原始关系可使用
+`WHERE r.kind <> 'depends_on'` 或 `g.Relations()`。发布报告、直接 Go 邻接访问器只统计或返回原始事实。
 
 ## 查询 namespace 归属
 
@@ -262,7 +262,8 @@ Path 的节点顺序表示遍历方向，关系保留存储方向。返回值与
 | Gitlink Document | gitlink，表示父仓固定的子仓 commit |
 | Documentation | documentation 为原文列表，documentationData 为含源码位置的完整结构 JSON；RETURN n 返回 Node.Documentation |
 | Marker | markers 为种类列表，spec/case/rule/link/doc 为内容列表，markerData 为完整结构 JSON |
-| Relation | id、kind、source、target、confidence、bases、evidenceData 及发生位置 |
+| 原始关系 | id、kind、source、target、confidence、bases、evidenceData 及发生位置 |
+| 聚合关系 | id、kind、source、target、level、confidence、sourceKinds、sourceRelationIds |
 
 Node.Kind 对应具体标签。完整类别见 [NodeKind](../model.go)，某语言实际支持的类别见 Capabilities。
 复杂结构提供便于筛选的属性与完整 JSON，返回实体时还原为结构化值。

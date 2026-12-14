@@ -37,7 +37,7 @@ func (k NodeKind) IsPublic() bool {
 
 func (k RelationKind) IsPublic() bool {
 	switch k {
-	case InDirectory, InNamespace, Encloses, Contains, Declares, Imports, Calls,
+	case DependsOn, InDirectory, InNamespace, Encloses, Contains, Declares, Imports, Calls,
 		Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides, OccursIn,
 		Aliases, LinksTo, Exports, Decorates, BindsTo:
 		return true
@@ -48,7 +48,7 @@ func (k RelationKind) IsPublic() bool {
 // IsDependency includes static contracts. A dependency alone does not prove runtime dispatch.
 func (k RelationKind) IsDependency() bool {
 	switch k {
-	case Calls, Reads, Writes, UsesType, Captures, UsesResource, Aliases, Extends, Implements, Overrides:
+	case DependsOn, Calls, Reads, Writes, UsesType, Captures, UsesResource, Aliases, Extends, Implements, Overrides:
 		return true
 	}
 	return false

@@ -26,9 +26,9 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 逻辑组织。Document 提供材料边界，Symbol 提供声明身份，Relation 把源码组织与语义联系接起来；
 章节式的大纲是这些事实的一种读取方式。
 
-[三层图投影](graph.md) 为 Symbol、Document、Directory 分别定义节点和边的枚举，
-见 [投影值模型](../pkg/projection.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
-每次调用的 `calls` 仍保留在原始路径中。派生关系不写回公开图的 RelationKind 词表。
+[三层图](graph.md) 为 Symbol、Document、Directory 分别定义节点和边的枚举，
+见 [分层枚举](../pkg/levels.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
+每次调用的 `calls` 仍保留在原始路径中。Cypher 使用 `DependsOn` 返回这些聚合边，原始事实集合保持不变。
 
 ## NodeKind 与 RelationKind
 
@@ -54,6 +54,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 | 联系 | 当前 RelationKind 与方向 | 保留的区别 |
 |---|---|---|
+| 聚合依赖 | `Document ─depends_on→ Document`、`Directory ─depends_on→ Directory` | 由直接依赖聚合，保留原始关系 ID |
 | 路径归属 | `Document / Directory ─in_directory→ Directory` | 直接父目录，与 namespace 归属独立 |
 | 源码贡献 | `Document ─declares→ 声明或组织` | 哪份材料贡献了该实体 |
 | 词法嵌套 | `Document / 声明 ─encloses→ 声明` | 同一文件内最近的已保留声明层级 |

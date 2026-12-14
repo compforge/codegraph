@@ -101,6 +101,7 @@ const (
 	Encloses    = pkg.Encloses
 	Contains    = pkg.Contains
 	Declares    = pkg.Declares
+	DependsOn   = pkg.DependsOn
 	Imports     = pkg.Imports
 	Calls       = pkg.Calls
 	References  = pkg.References
@@ -133,6 +134,7 @@ type Subgraph = pkg.Subgraph
 
 // cloneRelation detaches both the proof list and optional supporting locations.
 func cloneRelation(r Relation) Relation {
+	r.SourceRelationIDs = append([]string(nil), r.SourceRelationIDs...)
 	r.Evidence = append([]Evidence(nil), r.Evidence...)
 	for i := range r.Evidence {
 		if r.Evidence[i].Location != nil {

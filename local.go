@@ -3,6 +3,7 @@ package codegraph
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 )
@@ -121,7 +122,7 @@ func (expand *DocumentExpansion) normalize(opts Options) error {
 		return fmt.Errorf("unknown document expansion policy %q", expand.Policy)
 	}
 	for _, kind := range expand.SourceKinds {
-		if !kind.IsDependency() {
+		if kind == DependsOn || !kind.IsDependency() {
 			return fmt.Errorf("document expansion: %q is not a dependency", kind)
 		}
 	}
@@ -183,65 +184,120 @@ func selectExpansion(paths []expansionPath, limit int) (added, omitted []string)
 	return added, omitted
 }
 
+// +spec=Only eligible dependencies crossing the seed boundary count toward the exploration budget. A bridge must follow the same intermediate declaration.
+// +link=component://docs/build.md
 func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expand DocumentExpansion) ([]expansionPath, error) {
-	seedIDs := make([]string, 0, len(seeds))
-	for id := range seeds {
-		if g.levels.documents.nodes[id] != "" {
-			seedIDs = append(seedIDs, id)
-		}
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	if expand.MaxHops > g.limits.Hops {
+		return nil, fmt.Errorf("document expansion hops: %w", ErrQueryBudget)
 	}
-	var view *DocumentGraph
-	var err error
-	if expand.Policy == BetweenSeeds {
-		view, err = g.DocumentGraph(ctx, ProjectionOptions{
-			Endpoints: seedIDs, SourceKinds: expand.SourceKinds, MaxHops: expand.MaxHops,
-		})
-	} else {
-		direction := Dependencies
-		if expand.Policy == DirectDependents {
-			direction = Dependents
-		}
-		view, err = g.DocumentNeighborhood(ctx, NeighborhoodOptions{
-			Seeds: seedIDs, Direction: direction, SourceKinds: expand.SourceKinds,
-		})
-	}
-	if err != nil {
-		return nil, err
+	accepts := func(kind RelationKind) bool {
+		return len(expand.SourceKinds) == 0 || slices.Contains(expand.SourceKinds, kind)
 	}
 	var paths []expansionPath
-	for _, edge := range view.Edges {
-		if edge.Kind != DocumentDependsOn {
-			continue
+	var used int64
+	record := func(files []string, proof []Relation) error {
+		if len(paths) >= g.limits.Rows {
+			return fmt.Errorf("document expansion paths: %w", ErrQueryBudget)
 		}
-		for _, proof := range edge.Paths {
-			var files []string
-			switch expand.Policy {
-			case BetweenSeeds:
-				// Only declarations can be intermediate steps. Their locations
-				// identify their files even across multiple calls within one file.
-				for _, r := range proof[1:] {
-					files = append(files, g.nodes[r.Source].Location.Path)
-				}
-				slices.Sort(files)
-				files = slices.Compact(files)
-			case DirectDependencies:
-				if seeds[edge.Source] && !seeds[edge.Target] {
-					files = []string{g.nodes[edge.Target].Path}
-				}
-			case DirectDependents:
-				if seeds[edge.Target] && !seeds[edge.Source] {
-					files = []string{g.nodes[edge.Source].Path}
-				}
+		data, err := json.Marshal(proof)
+		if err != nil {
+			return err
+		}
+		used += int64(len(data)) + 1
+		if used > g.limits.Bytes {
+			return fmt.Errorf("document expansion bytes: %w", ErrQueryBudget)
+		}
+		confidence := Exact
+		for _, r := range proof {
+			confidence = confidence.Weaker(r.Confidence)
+		}
+		paths = append(paths, expansionPath{files: files, hops: len(proof), confidence: confidence})
+		return nil
+	}
+
+	// Document edges provide the first hop. Only bridge selection needs an
+	// index of the original subsequent steps, including within-file calls.
+	next := map[string][]string{}
+	if expand.Policy == BetweenSeeds {
+		for id, r := range g.relations {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-			if len(files) == 0 {
-				continue
+			if r.Kind.IsDependency() && accepts(r.Kind) {
+				next[r.Source] = append(next[r.Source], id)
 			}
-			confidence := Exact
-			for _, r := range proof {
-				confidence = confidence.Weaker(r.Confidence)
-			}
-			paths = append(paths, expansionPath{files: files, hops: len(proof), confidence: confidence})
 		}
 	}
-	return paths, nil
+	var bridge func(string, []Relation) error
+	bridge = func(start string, proof []Relation) error {
+		current := proof[len(proof)-1].Target
+		if g.levels.symbols.nodes[current] == "" {
+			return nil
+		}
+		for _, id := range next[current] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			r := g.relations[id]
+			target := g.documentEndpoint(r.Target)
+			if seeds[target] {
+				if target == start {
+					continue
+				}
+				files := make([]string, 0, len(proof))
+				for _, step := range proof {
+					files = append(files, g.nodes[step.Target].Location.Path)
+				}
+				slices.Sort(files)
+				if err := record(slices.Compact(files), append(proof, r)); err != nil {
+					return err
+				}
+				continue
+			}
+			if len(proof)+1 >= expand.MaxHops || slices.ContainsFunc(proof, func(step Relation) bool { return step.Target == r.Target }) {
+				continue
+			}
+			if err := bridge(start, append(proof, r)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	for source, edges := range g.levels.documents.outgoing {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for edge, ids := range edges {
+			if edge.kind != DocumentDependsOn {
+				continue
+			}
+			seed, candidate := source, edge.target
+			if expand.Policy == DirectDependents {
+				seed, candidate = candidate, seed
+			}
+			if !seeds[seed] || seeds[candidate] {
+				continue
+			}
+			for _, id := range ids {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				r := g.relations[id]
+				if !accepts(r.Kind) {
+					continue
+				}
+				if expand.Policy == BetweenSeeds {
+					if err := bridge(seed, []Relation{r}); err != nil {
+						return nil, err
+					}
+				} else if err := record([]string{g.nodes[candidate].Path}, []Relation{r}); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return paths, ctx.Err()
 }
