@@ -14,7 +14,8 @@ import (
 // one entry per membership, without expanding its members into a clique.
 type netCounts map[int]int
 
-func refineCommunities(ctx context.Context, nodes []string, index map[string]int, adj [][]graph.NodeID, labels []int, policy pkg.CommunityPolicy) (int, int, error) {
+func refineCommunities(ctx context.Context, nodes []string, index map[string]int, g projection, labels []int, policy pkg.CommunityPolicy) (int, int, error) {
+	adj := g.adj
 	incident := make([][]netCounts, len(nodes))
 	seen := make([]int, len(nodes))
 	initial := 0
@@ -58,7 +59,7 @@ func refineCommunities(ctx context.Context, nodes []string, index map[string]int
 			continue
 		}
 		from := labels[i]
-		moves := candidateMoves(adj[i], labels, from, nets)
+		moves := g.candidateMoves(i, labels, from, nets)
 		if len(moves) == 0 || !canRemove(ctx, i, adj, labels) {
 			continue
 		}
@@ -86,18 +87,19 @@ func refineCommunities(ctx context.Context, nodes []string, index map[string]int
 }
 
 type communityMove struct {
-	to, gain, links int
+	to, gain int
+	strength float64
 }
 
-func candidateMoves(row []graph.NodeID, labels []int, from int, nets []netCounts) []communityMove {
-	degree := map[int]int{}
+func (g projection) candidateMoves(i int, labels []int, from int, nets []netCounts) []communityMove {
+	degree := map[int]float64{}
 	var targets []int
-	for _, j := range row {
+	for _, j := range g.adj[i] {
 		to := labels[j]
 		if to != from && degree[to] == 0 {
 			targets = append(targets, to)
 		}
-		degree[to]++
+		degree[to] += g.relativeWeight(i, j)
 	}
 	var moves []communityMove
 	for _, to := range targets {
@@ -116,7 +118,7 @@ func candidateMoves(row []graph.NodeID, labels []int, from int, nets []netCounts
 			}
 		}
 		if gain > 0 {
-			moves = append(moves, communityMove{to: to, gain: gain, links: degree[to]})
+			moves = append(moves, communityMove{to: to, gain: gain, strength: degree[to]})
 		}
 	}
 	// The sorted adjacency breaks remaining ties by smallest neighbouring ID.
@@ -124,7 +126,7 @@ func candidateMoves(row []graph.NodeID, labels []int, from int, nets []netCounts
 		if a.gain != b.gain {
 			return cmp.Compare(b.gain, a.gain)
 		}
-		return cmp.Compare(b.links, a.links)
+		return cmp.Compare(b.strength, a.strength)
 	})
 	return moves
 }
