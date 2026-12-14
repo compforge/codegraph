@@ -65,6 +65,9 @@ func bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index,
 			}
 		}
 		for importIndex, imp := range f.Imports {
+			if f.External != nil && f.External.Import(importIndex) {
+				continue
+			}
 			targets := namespaces.GoImportFiles(imp.Path)
 			var gitlinks []string
 			if dir, ok := namespaces.Resolution.GoImportDir(imp.Path); ok {

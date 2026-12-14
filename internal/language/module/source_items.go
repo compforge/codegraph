@@ -42,6 +42,9 @@ func sourceItemEdges(ctx context.Context, f analysis.Facts, namespaces *Namespac
 			}
 			continue
 		}
+		if f.External != nil && f.External.Import(item.Import) {
+			continue
+		}
 		imp := f.Imports[item.Import]
 		paths := namespaces.ModulePaths(f, imp)
 		c := namespaces.ImportConfidence(f, imp, len(paths))

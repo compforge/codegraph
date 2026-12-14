@@ -13,6 +13,32 @@ const (
 	ReadWriteUse pkg.RelationKind = "read_write_use"
 )
 
+// +spec=The use budget and language resolvers consume the same in-scope candidates.
+// +link=component://docs/kinds.md
+func (f Facts) CandidateCalls(yield func(Call) bool) {
+	for _, c := range f.Calls {
+		if (f.External == nil || !f.External.Call(c)) && !yield(c) {
+			return
+		}
+	}
+}
+
+func (f Facts) CandidateReferences(yield func(Reference) bool) {
+	for _, r := range f.References {
+		if r.Candidate(f) && (f.External == nil || !f.External.Reference(r)) && !yield(r) {
+			return
+		}
+	}
+}
+
+func (f Facts) CandidateTypes(yield func(TypeRelation) bool) {
+	for _, h := range f.TypeRelations {
+		if (f.External == nil || !f.External.TypeRelation(h)) && !yield(h) {
+			return
+		}
+	}
+}
+
 // Candidate excludes known shadow-only bindings. The
 // original records remain available to call resolution and shadowing checks.
 func (r Reference) Candidate(f Facts) bool {

@@ -17,7 +17,7 @@ func resolveCalls(ctx context.Context, f analysis.Facts, files map[string]analys
 		return nil
 	}
 	binder := moduleBinder{ctx, files, limit, methods.namespaces}
-	for _, call := range f.Calls {
+	for call := range f.CandidateCalls {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}

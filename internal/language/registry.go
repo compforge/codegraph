@@ -28,11 +28,6 @@ var registrations = []registration{
 	{"json", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 }
 
-// Resolution interprets supplied language metadata before cross-document phases.
-func Resolution(scope analysis.BuildScope) (analysis.ResolutionContext, []analysis.Gap) {
-	return golang.ManifestResolution(scope)
-}
-
 func ecmascriptAdapter() analysis.Adapter {
 	return analysis.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Binder: ecmascript.Adapter{}, Describe: ecmascript.Describe}
 }
