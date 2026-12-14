@@ -202,7 +202,9 @@ func TestLinkCommunities(t *testing.T) {
 
 func TestCommunityAlgorithmOptions(t *testing.T) {
 	for _, opts := range []cg.CommunityOptions{
-		{Policy: cg.CommunityPolicy{MaxMemberships: -1}},
+		{Policy: cg.CommunityPolicy{MaxOverlapRatio: -1}},
+		{Policy: cg.CommunityPolicy{MaxOverlapRatio: 1.1}},
+		{Policy: cg.CommunityPolicy{MaxOverlapRatio: math.NaN()}},
 		{Algorithm: (*cg.Leiden)(nil)},
 		{Algorithm: (*cg.LinkCommunities)(nil)},
 		{Algorithm: cg.LinkCommunities{MinSimilarity: math.NaN()}},
@@ -224,48 +226,116 @@ func TestCommunityAlgorithmOptions(t *testing.T) {
 	}
 }
 
-// +case=Bound overlap without discarding weak links or attaching isolated nodes.
-func TestCommunityMembershipLimit(t *testing.T) {
-	ids := []string{"a", "b", "c", "d", "h", "z"}
-	links := []cg.CommunityLink{
-		{Source: "a", Target: "h"}, {Source: "b", Target: "h"}, {Source: "c", Target: "h"},
-		{Source: "b", Target: "d"}, {Source: "c", Target: "d"},
-	}
-	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 0.8}}
-	for _, limit := range []int{0, 2, 1} {
-		opts.Policy.MaxMemberships = limit
+// +case=A shared hub can belong to many groups when no pair exceeds the limit.
+func TestCommunityOverlap(t *testing.T) {
+	ids := []string{"a", "b", "c", "h", "z"}
+	links := []cg.CommunityLink{{Source: "a", Target: "h"}, {Source: "b", Target: "h"}, {Source: "c", Target: "h"}}
+	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{}}
+	for _, tc := range []struct {
+		limit float64
+		want  int
+	}{{0, 3}, {1, 3}, {0.5, 3}, {0.49, 1}} {
+		opts.Policy.MaxOverlapRatio = tc.limit
 		got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || len(got.Communities) != tc.want+1 || len(got.Memberships()["h"]) != tc.want || len(got.Memberships()) != len(ids) {
+			t.Fatal(tc, got, err)
 		}
-		ms := got.Memberships()
-		want := limit
-		if limit == 0 {
-			want = 3
-		}
-		if len(ms) != len(ids) || len(ms["h"]) != want || len(ms["z"]) != 1 {
-			t.Fatalf("limit=%d memberships=%v", limit, ms)
-		}
-		if limit == 2 && !slices.Equal(got.Communities[ms["h"][1]].Members, []string{"b", "c", "h"}) {
-			t.Fatalf("the two links sharing the most neighbours should merge: %+v", got)
-		}
-		var assigned int
+		var assigned []cg.CommunityLink
 		for _, c := range got.Communities {
-			assigned += len(c.AssignedLinks)
+			assigned = append(assigned, c.AssignedLinks...)
 		}
-		if assigned != len(links) || len(got.Communities[ms["z"][0]].Members) != 1 {
-			t.Fatalf("limit=%d cover=%+v", limit, got)
+		if !slices.Equal(assigned, links) || !slices.Equal(got.Communities[tc.want].Members, []string{"z"}) {
+			t.Fatal(got)
 		}
-		for id, positions := range ms {
-			if limit > 0 && len(positions) > limit {
-				t.Fatalf("limit=%d node=%s communities=%v", limit, id, positions)
-			}
-		}
-		slices.Reverse(ids)
-		slices.Reverse(links)
-		again, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
+		reversed := slices.Clone(links)
+		slices.Reverse(reversed)
+		again, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, reversed, opts)
 		if err != nil || !reflect.DeepEqual(got, again) {
 			t.Fatal(again, err)
+		}
+	}
+}
+
+// +case=Swapping the strong sides of a cycle changes the partition without changing topology.
+func TestCommunityWeightedLeiden(t *testing.T) {
+	ids := []string{"a", "b", "c", "d"}
+	for _, tc := range []struct {
+		ab, ad float64
+		want   string
+	}{{4, 1, "b"}, {1, 4, "d"}} {
+		links := []cg.CommunityLink{
+			{Source: "a", Target: "b", Weight: tc.ab}, {Source: "c", Target: "d", Weight: tc.ab},
+			{Source: "a", Target: "d", Weight: tc.ad}, {Source: "b", Target: "c", Weight: tc.ad},
+		}
+		got, err := cg.DiscoverCommunities(t.Context(), ids, links)
+		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"a", tc.want}) || got[0].InternalEdges != 1 || got[0].BoundaryEdges != 2 {
+			t.Fatal(tc, got, err)
+		}
+		for i := range links {
+			if links[i].Weight == 1 {
+				links[i].Confidence = cg.Heuristic
+			}
+			links[i].Weight = 4
+		}
+		viaConfidence, err := cg.DiscoverCommunities(t.Context(), ids, links)
+		if err != nil || !reflect.DeepEqual(got, viaConfidence) {
+			t.Fatal(tc, viaConfidence, err)
+		}
+	}
+}
+
+func TestCommunityLinkWeight(t *testing.T) {
+	for confidence, want := range map[cg.Confidence]float64{"": 4, cg.Exact: 4, cg.Scoped: 3, cg.NameOnly: 2, cg.Heuristic: 1} {
+		e := cg.CommunityLink{Weight: 4, Confidence: confidence}
+		if e.EffectiveWeight() != want {
+			t.Fatal(e)
+		}
+	}
+	ids := []string{"a", "b", "h"}
+	links := []cg.CommunityLink{
+		{Source: "a", Target: "h", Weight: 4, Confidence: cg.Heuristic},
+		{Source: "h", Target: "a", Weight: 3, Confidence: cg.Scoped},
+		{Source: "b", Target: "h"},
+	}
+	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 0.3}}
+	for range 2 {
+		got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
+		if err != nil || len(got.Communities) != 2 || !slices.Equal(got.Communities[0].AssignedLinks, []cg.CommunityLink{{Source: "a", Target: "h", Weight: 2.25}}) {
+			t.Fatal(got, err)
+		}
+		slices.Reverse(links)
+	}
+	equal, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, []cg.CommunityLink{links[0], links[2]}, opts)
+	if err != nil || len(equal.Communities) != 1 {
+		t.Fatal(equal, err)
+	}
+	for _, e := range []cg.CommunityLink{{Weight: -1}, {Weight: math.NaN()}, {Weight: math.Inf(1)}, {Confidence: "invalid"}} {
+		e.Source, e.Target = "a", "b"
+		if got, err := cg.DiscoverCommunities(t.Context(), ids, []cg.CommunityLink{e}); err == nil || got != nil {
+			t.Fatal(e, got, err)
+		}
+	}
+}
+
+func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
+	ids := []string{"a", "b", "h"}
+	links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: math.Pi}, {Source: "b", Target: "h"}}
+	if got, err := cg.DiscoverCommunities(t.Context(), ids, links); err == nil || got != nil {
+		t.Fatal(got, err)
+	}
+	if _, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, cg.CommunityOptions{Algorithm: cg.LinkCommunities{}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommunityUniformScale(t *testing.T) {
+	ids := []string{"a", "b", "h"}
+	for _, weight := range []float64{math.SmallestNonzeroFloat64, math.MaxFloat64} {
+		links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: weight}, {Source: "b", Target: "h", Weight: weight}}
+		opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 1.0 / 3}}
+		got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
+		if err != nil || len(got.Communities) != 1 || !slices.Equal(got.Communities[0].AssignedLinks, links) {
+			t.Fatal(weight, got, err)
 		}
 	}
 }

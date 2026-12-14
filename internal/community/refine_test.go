@@ -15,12 +15,12 @@ func TestRefinementKeepsSourceConnected(t *testing.T) {
 	adj := [][]graph.NodeID{{1}, {0, 2, 3, 4}, {1}, {1, 4}, {1, 3}}
 	labels := []int{0, 0, 0, 1, 1}
 	policy := pkg.CommunityPolicy{Nets: [][]string{{"b", "d", "e"}}}
-	before, after, err := refineCommunities(t.Context(), nodes, index, adj, labels, policy)
+	before, after, err := refineCommunities(t.Context(), nodes, index, unitProjection(adj), labels, policy)
 	if err != nil || before != 1 || after != 1 || labels[1] != 0 {
 		t.Fatal(labels, before, after, err)
 	}
 	adj[0], adj[2] = []graph.NodeID{1, 2}, []graph.NodeID{0, 1}
-	before, after, err = refineCommunities(t.Context(), nodes, index, adj, labels, policy)
+	before, after, err = refineCommunities(t.Context(), nodes, index, unitProjection(adj), labels, policy)
 	if err != nil || before != 1 || after != 0 || labels[1] != 1 {
 		t.Fatal(labels, before, after, err)
 	}
@@ -41,8 +41,27 @@ func TestRefinementRanksMovesAndUpdatesMembership(t *testing.T) {
 			return slices.Contains(dest, "e")
 		},
 	}
-	before, after, err := refineCommunities(t.Context(), nodes, index, adj, labels, policy)
+	before, after, err := refineCommunities(t.Context(), nodes, index, unitProjection(adj), labels, policy)
 	if err != nil || before != 6 || after != 3 || !slices.Equal(labels, []int{2, 2, 0, 1, 2, 1, 1}) || !slices.Equal(proposals, []string{"a:d", "a:e", "b:a"}) {
 		t.Fatal(labels, proposals, before, after, err)
+	}
+}
+
+func unitProjection(adj [][]graph.NodeID) projection {
+	g := projection{adj: adj, largest: 1, weights: map[linkPair]float64{}}
+	for i, row := range adj {
+		for _, j := range row {
+			g.weights[linkAt(i, j)] = 1
+		}
+	}
+	return g
+}
+
+func TestRefinementPreservesStrongLink(t *testing.T) {
+	g := unitProjection([][]graph.NodeID{{1, 2, 3}, {0}, {0, 3}, {0, 2}})
+	g.weights[linkAt(0, 1)] = 3
+	g.largest = 3
+	if got := g.candidateMoves(0, []int{0, 0, 1, 1}, 0, []netCounts{{0: 1, 1: 2}}); len(got) != 0 {
+		t.Fatal("two weak links must not displace a stronger internal link", got)
 	}
 }

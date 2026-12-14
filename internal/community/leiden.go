@@ -2,6 +2,8 @@ package community
 
 import (
 	"context"
+	"fmt"
+	"math"
 
 	"github.com/FlavioCFOliveira/GoGraph/graph"
 	"github.com/FlavioCFOliveira/GoGraph/graph/csr"
@@ -9,11 +11,28 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func leidenLabels(ctx context.Context, adj [][]graph.NodeID) ([]int, error) {
+func leidenLabels(ctx context.Context, projected projection) ([]int, error) {
+	adj := projected.adj
+	copies, err := projected.arcScale(ctx)
+	if err != nil {
+		return nil, err
+	}
 	offsets := make([]uint64, len(adj)+1)
-	var edges []graph.NodeID
+	edges := make([]graph.NodeID, 0, 2*len(projected.weights))
 	for i, row := range adj {
-		edges = append(edges, row...)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if copies == 1 {
+			edges = append(edges, row...)
+		} else {
+			for _, j := range row {
+				n := int(math.Round(projected.relativeWeight(i, j) * float64(copies)))
+				for range n {
+					edges = append(edges, j)
+				}
+			}
+		}
 		offsets[i+1] = uint64(len(edges))
 	}
 	if len(edges) == 0 {
@@ -27,9 +46,34 @@ func leidenLabels(ctx context.Context, adj [][]graph.NodeID) ([]int, error) {
 	return p.Community, nil
 }
 
-// +spec=A refinement must reduce net connectivity cost, preserve source connectivity and never increase the number of cut links. Nets do not create links.
+// +tmp=GoGraph ignores CSR weights until FlavioCFOliveira/GoGraph#38 lands.
+// Replace parallel arcs with WeightedLeidenCtx when available. Use the
+// smallest exact integer ratio when possible and bound CSR expansion.
+func (g projection) arcScale(ctx context.Context) (int, error) {
+	const maxCopies = 256
+	for copies := 1; copies <= maxCopies; copies++ {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		exact := true
+		for _, w := range g.weights {
+			x := w / g.largest * float64(copies)
+			if x < 0.5 || math.Abs(x-math.Round(x)) > 1e-14*x {
+				exact = false
+				break
+			}
+		}
+		if exact {
+			return copies, nil
+		}
+	}
+	return 0, fmt.Errorf("Leiden requires effective weights proportional to integers in [1, %d] with this GoGraph version", maxCopies)
+}
+
+// +spec=A refinement must reduce net connectivity cost, preserve source connectivity and never increase the weight of cut links. Nets do not create links.
 // +link=component://docs/query.md
-func vertexCommunities(ctx context.Context, nodes []string, index map[string]int, adj [][]graph.NodeID, labels []int, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
+func vertexCommunities(ctx context.Context, nodes []string, index map[string]int, g projection, labels []int, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
+	adj := g.adj
 	var result pkg.CommunityResult
 	if len(policy.Nets) > 0 {
 		if len(labels) == 0 {
@@ -41,7 +85,7 @@ func vertexCommunities(ctx context.Context, nodes []string, index map[string]int
 				labels[i] = -1 - i
 			}
 		}
-		before, after, err := refineCommunities(ctx, nodes, index, adj, labels, policy)
+		before, after, err := refineCommunities(ctx, nodes, index, g, labels, policy)
 		if err != nil {
 			return pkg.CommunityResult{}, err
 		}

@@ -2,7 +2,26 @@ package pkg
 
 // CommunityLink connects two selected IDs. Direction and multiplicity are
 // discarded for discovery only. Keep the original relations for evidence.
-type CommunityLink struct{ Source, Target string }
+type CommunityLink struct {
+	Source, Target string
+	// Weight is the caller's positive relation strength. Zero defaults to 1.
+	Weight float64 `json:",omitempty"`
+	// Confidence is optional. Omit it for an already adjusted weight.
+	Confidence Confidence `json:",omitempty"`
+}
+
+// EffectiveWeight discounts the base weight by evidence rank for discovery.
+// The multiplier is a grouping preference, not an estimated probability.
+func (e CommunityLink) EffectiveWeight() float64 {
+	w := e.Weight
+	if w == 0 {
+		w = 1
+	}
+	if e.Confidence == "" {
+		return w
+	}
+	return w * (float64(e.Confidence.rank()) / float64(Exact.rank()))
+}
 
 // CommunityAlgorithm selects a built-in discovery algorithm and holds
 // only its own parameters. The zero CommunityOptions uses Leiden.
@@ -10,13 +29,15 @@ type CommunityAlgorithm interface {
 	communityAlgorithm()
 }
 
-// Leiden finds disjoint vertex communities on the unweighted projection.
+// Leiden finds disjoint vertex communities on the weighted projection.
+// Until GoGraph supports native weighted Leiden, effective weights must
+// be proportional to integers from 1 through 256.
 type Leiden struct{}
 
 // LinkCommunities partitions links by single linkage. The endpoints of
 // links in different communities can have multiple memberships.
 type LinkCommunities struct {
-	// MinSimilarity is the inclusive Jaccard threshold. Zero selects 0.5.
+	// MinSimilarity is the inclusive weighted Jaccard threshold. Zero selects 0.5.
 	// Explicit values must be in (0, 1].
 	MinSimilarity float64
 }
@@ -33,7 +54,7 @@ type Community struct {
 	BoundaryEdges  int
 
 	// AssignedLinks contains the pairs assigned to this link community,
-	// in canonical endpoint order. It is nil for vertex partitions.
+	// in canonical endpoint order with effective weights (zero denotes 1). It is nil for vertex partitions.
 	AssignedLinks []CommunityLink `json:",omitempty"`
 }
 
@@ -45,10 +66,9 @@ type CommunityOptions struct {
 
 // CommunityPolicy constrains the result of discovery.
 type CommunityPolicy struct {
-	// MaxMemberships bounds the number of communities per node. Zero
-	// leaves overlap unrestricted. A disjoint partition already meets
-	// every positive limit.
-	MaxMemberships int
+	// MaxOverlapRatio bounds the fraction of the smaller community shared
+	// by a pair. Zero disables merging. Valid values are in [0, 1].
+	MaxOverlapRatio float64
 
 	// Nets guide moves in a disjoint partition toward fewer communities per set.
 	// Sets may overlap. Repeated IDs within a set and unselected IDs are ignored.

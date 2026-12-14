@@ -12,16 +12,10 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-type linkPair struct{ a, b int }
-
-func linkAt(i int, j graph.NodeID) linkPair {
-	return linkPair{min(i, int(j)), max(i, int(j))}
-}
-
 // A fixed cut of the single-linkage hierarchy of Ahn, Bagrow & Lehmann
 // (doi:10.1038/nature09182). Union qualifying incident pairs directly so a
 // high-degree node does not require materializing a quadratic line graph.
-func linkCommunities(ctx context.Context, nodes []string, adj [][]graph.NodeID, algorithm pkg.LinkCommunities, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
+func linkCommunities(ctx context.Context, nodes []string, g projection, algorithm pkg.LinkCommunities, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
 	if len(policy.Nets) != 0 || policy.AllowMove != nil {
 		return pkg.CommunityResult{}, fmt.Errorf("community refinement requires a disjoint vertex partition")
 	}
@@ -34,74 +28,31 @@ func linkCommunities(ctx context.Context, nodes []string, adj [][]graph.NodeID, 
 	}
 
 	sets := ds.New[linkPair]()
-	for i, row := range adj {
+	rows := closedNeighborhoods(g)
+	for i, row := range g.adj {
 		for k, a := range row {
 			if err := ctx.Err(); err != nil {
 				return pkg.CommunityResult{}, err
 			}
 			left := linkAt(i, a)
-			// Keeping every edge with a single membership per node forces
-			// connected components, independent of the similarity threshold.
-			if policy.MaxMemberships == 1 {
-				sets.Union(left, linkAt(i, row[0]))
-				continue
-			}
 			for _, b := range row[:k] {
 				right := linkAt(i, b)
-				if !sets.Connected(left, right) && endpointSimilarity(adj, a, b) >= threshold {
+				if !sets.Connected(left, right) && endpointSimilarity(rows[a], rows[b]) >= threshold {
 					sets.Union(left, right)
 				}
 			}
 		}
 	}
 
-	if policy.MaxMemberships > 1 {
-		if err := limitMemberships(ctx, adj, sets, policy.MaxMemberships); err != nil {
-			return pkg.CommunityResult{}, err
-		}
-	}
-	return linkCover(ctx, nodes, adj, sets)
+	return linkCover(ctx, nodes, g, sets, policy.MaxOverlapRatio)
 }
 
-// Merging incident groups only decreases memberships, so previously
-// processed nodes stay within the limit.
-// +spec=A positive membership cap is enforced by joining groups, never by dropping links or members.
-// +link=component://docs/query.md
-func limitMemberships(ctx context.Context, adj [][]graph.NodeID, sets *ds.UnionFind[linkPair], limit int) error {
-	for i, row := range adj {
-		if len(row) <= limit {
-			continue
-		}
-		roots := make(map[linkPair]struct{})
-		for _, j := range row {
-			roots[sets.Find(linkAt(i, j))] = struct{}{}
-		}
-		excess := len(roots) - limit
-		if excess <= 0 {
-			continue
-		}
-		joins, err := incidentJoins(ctx, adj, row)
-		if err != nil {
-			return err
-		}
-		for _, join := range joins {
-			if sets.Union(linkAt(i, join.a), linkAt(i, join.b)) {
-				excess--
-				if excess == 0 {
-					break
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func linkCover(ctx context.Context, nodes []string, adj [][]graph.NodeID, sets *ds.UnionFind[linkPair]) (pkg.CommunityResult, error) {
+func linkCover(ctx context.Context, nodes []string, g projection, sets *ds.UnionFind[linkPair], limit float64) (pkg.CommunityResult, error) {
 	// Visit each pair once in endpoint order. A node can be incident to
 	// several groups, including groups with the same representative.
 	var groups []pkg.Community
 	positions := map[linkPair]int{}
-	for i, row := range adj {
+	for i, row := range g.adj {
 		if err := ctx.Err(); err != nil {
 			return pkg.CommunityResult{}, err
 		}
@@ -120,7 +71,11 @@ func linkCover(ctx context.Context, nodes []string, adj [][]graph.NodeID, sets *
 				groups = append(groups, pkg.Community{})
 			}
 			c := &groups[pos]
-			c.AssignedLinks = append(c.AssignedLinks, pkg.CommunityLink{Source: nodes[i], Target: nodes[j]})
+			link := pkg.CommunityLink{Source: nodes[i], Target: nodes[j]}
+			if w := g.weight(i, j); w != 1 {
+				link.Weight = w
+			}
+			c.AssignedLinks = append(c.AssignedLinks, link)
 			c.Members = append(c.Members, nodes[i], nodes[j])
 		}
 	}
@@ -131,6 +86,16 @@ func linkCover(ctx context.Context, nodes []string, adj [][]graph.NodeID, sets *
 		c := &groups[i]
 		slices.Sort(c.Members)
 		c.Members = slices.Compact(c.Members)
+	}
+	if limit > 0 && limit < 1 {
+		var err error
+		groups, err = mergeOverlaps(ctx, groups, limit)
+		if err != nil {
+			return pkg.CommunityResult{}, err
+		}
+	}
+	for i := range groups {
+		c := &groups[i]
 		// Topology is induced by the members. A link between two shared
 		// members can be internal here but assigned to a different group.
 		best := 0
@@ -140,13 +105,13 @@ func linkCover(ctx context.Context, nodes []string, adj [][]graph.NodeID, sets *
 			}
 			idx, _ := slices.BinarySearch(nodes, id)
 			degree := 0
-			for _, j := range adj[idx] {
+			for _, j := range g.adj[idx] {
 				if _, ok := slices.BinarySearch(c.Members, nodes[j]); ok {
 					degree++
 				}
 			}
 			c.InternalEdges += degree
-			c.BoundaryEdges += len(adj[idx]) - degree
+			c.BoundaryEdges += len(g.adj[idx]) - degree
 			if degree > best {
 				best, c.Representative = degree, id
 			}
@@ -156,61 +121,114 @@ func linkCover(ctx context.Context, nodes []string, adj [][]graph.NodeID, sets *
 	return pkg.CommunityResult{Communities: groups}, nil
 }
 
-// Compare the closed neighbourhoods of the two non-shared endpoints.
-// The rows exclude self, so a direct a-b link contributes both a and b.
-func endpointSimilarity(adj [][]graph.NodeID, a, b graph.NodeID) float64 {
-	x, y := adj[a], adj[b]
-	common := 0
-	if _, linked := slices.BinarySearch(x, b); linked {
-		common = 2
+type neighbor struct {
+	id     graph.NodeID
+	weight float64
+}
+
+// The diagonal uses the mean incident weight. Unit weights recover ordinary
+// closed neighborhoods, and scaling every link leaves similarity unchanged.
+func closedNeighborhoods(g projection) [][]neighbor {
+	rows := make([][]neighbor, len(g.adj))
+	for i, row := range g.adj {
+		if len(row) == 0 {
+			continue
+		}
+		r := make([]neighbor, len(row)+1)
+		self, _ := slices.BinarySearch(row, graph.NodeID(i))
+		var mean float64
+		for k, j := range row {
+			w := g.relativeWeight(i, j)
+			mean += (w - mean) / float64(k+1)
+			if k >= self {
+				k++
+			}
+			r[k] = neighbor{j, w}
+		}
+		r[self] = neighbor{graph.NodeID(i), mean}
+		rows[i] = r
 	}
-	for i, j := 0, 0; i < len(x) && j < len(y); {
+	return rows
+}
+
+// Weighted Jaccard on the non-shared endpoints of incident links.
+func endpointSimilarity(x, y []neighbor) float64 {
+	var common, union float64
+	for len(x) > 0 || len(y) > 0 {
 		switch {
-		case x[i] < y[j]:
-			i++
-		case x[i] > y[j]:
-			j++
+		case len(y) == 0 || len(x) > 0 && x[0].id < y[0].id:
+			union += x[0].weight
+			x = x[1:]
+		case len(x) == 0 || y[0].id < x[0].id:
+			union += y[0].weight
+			y = y[1:]
 		default:
-			common++
-			i++
-			j++
+			common += min(x[0].weight, y[0].weight)
+			union += max(x[0].weight, y[0].weight)
+			x, y = x[1:], y[1:]
 		}
 	}
-	return float64(common) / float64(len(x)+len(y)+2-common)
+	return common / union
 }
 
-type linkJoin struct {
-	a, b  graph.NodeID
-	score float64
-}
-
-// A maximum spanning tree preserves the connected components at every
-// single-linkage threshold. Prim's algorithm needs only linear scratch
-// space even when a hub has quadratically many pairs of incident edges.
-func incidentJoins(ctx context.Context, adj [][]graph.NodeID, row []graph.NodeID) ([]linkJoin, error) {
-	best := make([]linkJoin, len(row))
-	joins := make([]linkJoin, 0, len(row)-1)
-	current := 0
-	for len(joins) < len(row)-1 {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+// +spec=Merge only above the overlap limit. Recheck the union against all
+// previous groups because each may share different members with the union.
+// +link=component://docs/query.md
+func mergeOverlaps(ctx context.Context, groups []pkg.Community, limit float64) ([]pkg.Community, error) {
+	// Process groups in canonical link order. Only earlier groups that share
+	// a member can be candidates. No pairwise similarity matrix is needed.
+	index := make(map[string]map[int]struct{})
+	for i := range groups {
+		c := &groups[i]
+		if len(c.AssignedLinks) == 0 {
+			continue
 		}
-		best[current].score = -1 // already in the tree
-		next := -1
-		for j, b := range row {
-			if best[j].score < 0 {
-				continue
+		merged := false
+		for {
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-			if score := endpointSimilarity(adj, row[current], b); score > best[j].score {
-				best[j] = linkJoin{row[current], b, score}
+			counts := make(map[int]int)
+			for _, id := range c.Members {
+				for j := range index[id] {
+					counts[j]++
+				}
 			}
-			if next < 0 || best[j].score > best[next].score {
-				next = j
+			best, score := -1, limit
+			for j, n := range counts {
+				ratio := float64(n) / float64(min(len(c.Members), len(groups[j].Members)))
+				if ratio > limit && (ratio > score || ratio == score && j < best) {
+					best, score = j, ratio
+				}
 			}
+			if best < 0 {
+				break
+			}
+			other := &groups[best]
+			for _, id := range other.Members {
+				delete(index[id], best)
+			}
+			c.Members = append(c.Members, other.Members...)
+			slices.Sort(c.Members)
+			c.Members = slices.Compact(c.Members)
+			c.AssignedLinks = append(c.AssignedLinks, other.AssignedLinks...)
+			*other = pkg.Community{}
+			merged = true
 		}
-		joins = append(joins, best[next])
-		current = next
+		if merged {
+			slices.SortFunc(c.AssignedLinks, func(a, b pkg.CommunityLink) int {
+				if a.Source != b.Source {
+					return cmp.Compare(a.Source, b.Source)
+				}
+				return cmp.Compare(a.Target, b.Target)
+			})
+		}
+		for _, id := range c.Members {
+			if index[id] == nil {
+				index[id] = map[int]struct{}{}
+			}
+			index[id][i] = struct{}{}
+		}
 	}
-	slices.SortStableFunc(joins, func(a, b linkJoin) int { return cmp.Compare(b.score, a.score) })
-	return joins, nil
+	return slices.DeleteFunc(groups, func(c pkg.Community) bool { return len(c.Members) == 0 }), nil
 }

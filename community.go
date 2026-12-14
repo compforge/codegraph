@@ -19,8 +19,8 @@ type Leiden = pkg.Leiden
 type LinkCommunities = pkg.LinkCommunities
 type CommunityPolicy = pkg.CommunityPolicy
 
-// DiscoverCommunities runs unweighted Leiden on the subgraph induced by ids.
-// The caller selects relation kinds and confidence before projecting endpoints.
+// DiscoverCommunities runs Leiden on the subgraph induced by ids.
+// The caller assigns base weights. Repeated pairs keep the strongest effective weight.
 // Members are sorted. The representative has the most distinct internal
 // neighbours, with ties resolved by ID. Singletons have no representative.
 // +spec=Each selected ID occurs once, including isolates. Reverse and repeated links contribute only one undirected pair.
