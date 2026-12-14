@@ -64,7 +64,7 @@ type ProjectedNode[N ~string] struct {
 }
 
 // ProjectedEdge groups proofs by ordered endpoints and relation kind.
-// Each path contains the original relations in traversal order.
+// Each path contains the original relations in source-to-target order.
 type ProjectedEdge[R ~string] struct {
 	Source string       `json:"source"`
 	Target string       `json:"target"`

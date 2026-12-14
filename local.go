@@ -184,16 +184,27 @@ func selectExpansion(paths []expansionPath, limit int) (added, omitted []string)
 }
 
 func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expand DocumentExpansion) ([]expansionPath, error) {
-	opts := ProjectionOptions{SourceKinds: expand.SourceKinds, MaxHops: expand.MaxHops}
-	if expand.Policy == BetweenSeeds {
-		opts.Endpoints = make([]string, 0, len(seeds))
-		for id := range seeds {
-			if _, ok := g.nodes[id]; ok {
-				opts.Endpoints = append(opts.Endpoints, id)
-			}
+	seedIDs := make([]string, 0, len(seeds))
+	for id := range seeds {
+		if g.levels.documents.nodes[id] != "" {
+			seedIDs = append(seedIDs, id)
 		}
 	}
-	view, err := g.DocumentGraph(ctx, opts)
+	var view *DocumentGraph
+	var err error
+	if expand.Policy == BetweenSeeds {
+		view, err = g.DocumentGraph(ctx, ProjectionOptions{
+			Endpoints: seedIDs, SourceKinds: expand.SourceKinds, MaxHops: expand.MaxHops,
+		})
+	} else {
+		direction := Dependencies
+		if expand.Policy == DirectDependents {
+			direction = Dependents
+		}
+		view, err = g.DocumentNeighborhood(ctx, NeighborhoodOptions{
+			Seeds: seedIDs, Direction: direction, SourceKinds: expand.SourceKinds,
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
