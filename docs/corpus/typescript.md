@@ -2,11 +2,11 @@
 
 首个语料为 [compforge/doctor](https://github.com/compforge/doctor)。它包含 CLI、Plugin SDK、
 Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、类成员、泛型及异步调用。
-固定 commit 和压缩包 SHA-256 见 [repos.json](../tests/corpus/typescript/repos.json)，
-源码范围见 [doctor.json](../tests/corpus/typescript/doctor.json)。首次测量见
-[测量记录](../tests/corpus/typescript/first-run.md)，循环与 catch 声明修复的复测见
-[控制语句绑定复测](../tests/corpus/typescript/control-bindings.md)，剩余声明缺口的修复见
-[生成器与私有方法声明复测](../tests/corpus/typescript/callable-declarations.md)。
+固定 commit 和压缩包 SHA-256 见 [repos.json](../../tests/corpus/typescript/repos.json)，
+源码范围见 [doctor.json](../../tests/corpus/typescript/doctor.json)。首次测量见
+[测量记录](../../tests/corpus/typescript/first-run.md)，循环与 catch 声明修复的复测见
+[控制语句绑定复测](../../tests/corpus/typescript/control-bindings.md)，剩余声明缺口的修复见
+[生成器与私有方法声明复测](../../tests/corpus/typescript/callable-declarations.md)。
 
 ## 输入与独立参照
 
@@ -38,7 +38,7 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 | 调用目标 | 可唯一定位的命名函数直接调用或类构造；方法与回调运行时分派保持未评估 |
 
 总量分母独立于 CodeGraph 输出，不能通过少输出声明来减少期望目标。exact 正确/错误、非 exact
-命中/其他目标、最大候选数、未评估及局部诊断/静默缺口沿用[统一评分](corpus.md)。
+命中/其他目标、最大候选数、未评估及局部诊断/静默缺口沿用[统一评分](../corpus.md)。
 额外语法事实需要逐项审定，不自动等同于错误绑定。方法签名可解析不代表已经证明实际运行时目标。
 
 Module 身份、declares/contains、内部关系的来源与位置、编译器解析的源码模块 imports 单独评分。
@@ -67,4 +67,4 @@ make test-typescript-corpus \
 
 
 组织身份、源码贡献、直接成员以及可由当前 profile 确定的源码模块导入，现由公共 corpus 评分器
-单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](corpus.md)。
+单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](../corpus.md)。

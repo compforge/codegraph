@@ -66,7 +66,7 @@ Go race 测试、错误目标注入和全部六仓测量。本轮结果为 measu
 
 Doctor 再次运行并显式比较本轮首份报告，通过相同快照、工具链、评测器和输入清单的回归门禁，
 各项指标一致。评测器身份已扩展，不能将此前不同摘要的报告直接作为同身份回归基线。
-复现命令及评分边界见 [TypeScript 评测说明](../../../docs/typescript-corpus.md)。
+复现命令及评分边界见 [TypeScript 评测说明](../../../docs/corpus/typescript.md)。
 原始 JSON 不纳入 Git；执行后通过产物 summary.md 访问完整参照、实际图与差异位置。
 
 循环与 catch 变量声明修复的结果见 [控制语句绑定复测](control-bindings.md)。

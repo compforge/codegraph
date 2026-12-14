@@ -22,90 +22,22 @@ type ProjectionOptions struct {
 // SymbolGraph shows declarations, their direct relationships and recursion.
 // A multi-hop path proves a dependency, never a direct call or type contract.
 func (g *Graph) SymbolGraph(ctx context.Context, opts ProjectionOptions) (*SymbolGraph, error) {
-	return projectGraph(ctx, g, opts, projectionSchema[SymbolKind, SymbolRelationKind]{
-		node: func(n Node) SymbolKind {
-			if isSymbol(n) {
-				return SymbolKind(n.Kind)
-			}
-			return ""
-		},
-		native:     map[RelationKind]SymbolRelationKind{Encloses: SymbolEncloses, Contains: SymbolContains},
-		dependency: SymbolDependsOn,
-		level:      symbolLevel,
-	})
+	return projectGraph(ctx, g, opts, &g.levels.symbols)
 }
 
-// DocumentGraph groups dependencies by source file and includes direct symlink
-// references between documents. Links to directories remain in the source graph.
+// DocumentGraph returns cross-file dependencies and file-to-file symlinks.
 func (g *Graph) DocumentGraph(ctx context.Context, opts ProjectionOptions) (*DocumentGraph, error) {
-	return projectGraph(ctx, g, opts, projectionSchema[DocumentKind, DocumentRelationKind]{
-		node: func(n Node) DocumentKind {
-			switch {
-			case n.Kind != DocumentNodeKind:
-				return ""
-			case n.Symlink != "":
-				return DocumentSymlink
-			case n.Gitlink != "":
-				return DocumentGitlink
-			default:
-				return DocumentFile
-			}
-		},
-		native:     map[RelationKind]DocumentRelationKind{LinksTo: DocumentLinksTo},
-		dependency: DocumentDependsOn,
-		level:      documentLevel,
-	})
+	return projectGraph(ctx, g, opts, &g.levels.documents)
 }
 
-// DirectoryGraph uses immediate directory membership, independently of language
-// namespaces. Parent edges and dependencies remain distinct.
+// DirectoryGraph separates directory dependency and parent edges.
 func (g *Graph) DirectoryGraph(ctx context.Context, opts ProjectionOptions) (*DirectoryGraph, error) {
-	return projectGraph(ctx, g, opts, projectionSchema[DirectoryKind, DirectoryRelationKind]{
-		node: func(n Node) DirectoryKind {
-			if n.Kind == DirectoryNodeKind {
-				return DirectoryVertex
-			}
-			return ""
-		},
-		native:     map[RelationKind]DirectoryRelationKind{InDirectory: DirectoryInDirectory},
-		dependency: DirectoryDependsOn,
-		level:      directoryLevel,
-	})
-}
-
-type projectionLevel uint8
-
-const (
-	symbolLevel projectionLevel = iota
-	documentLevel
-	directoryLevel
-)
-
-type projectionSchema[N, R ~string] struct {
-	node       func(Node) N
-	native     map[RelationKind]R
-	dependency R
-	level      projectionLevel
-}
-
-func (s projectionSchema[N, R]) accepts(kind RelationKind) bool {
-	if s.native[kind] != "" {
-		return true
-	}
-	if s.level == symbolLevel {
-		// Alias chains and resource links require a binding item or document endpoint.
-		switch kind {
-		case Calls, Reads, Writes, UsesType, Captures, Extends, Implements, Overrides:
-			return true
-		}
-		return false
-	}
-	return kind.IsDependency()
+	return projectGraph(ctx, g, opts, &g.levels.directories)
 }
 
 // +spec=Only continuous source dependencies prove a path. Sharing a document or directory cannot connect unrelated symbols.
-// +link=component://docs/usage.md
-func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOptions, schema projectionSchema[N, R]) (*pkg.Projection[N, R], error) {
+// +link=component://docs/query.md
+func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOptions, index *graphLevel[N, R]) (*pkg.Projection[N, R], error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -118,35 +50,37 @@ func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOp
 		return nil, fmt.Errorf("projection hops: %w", ErrQueryBudget)
 	}
 	for _, kind := range opts.SourceKinds {
-		if !schema.accepts(kind) {
+		if !index.level.accepts(kind) {
 			return nil, fmt.Errorf("projection: unsupported relation %q at this level", kind)
 		}
 	}
-	selected := make(map[string]bool)
-	for _, id := range opts.Endpoints {
-		if n, ok := g.nodes[id]; !ok || schema.node(n) == "" {
-			return nil, fmt.Errorf("projection: unknown endpoint %q at this level", id)
-		}
-		selected[id] = true
-	}
 	view := &pkg.Projection[N, R]{Snapshot: g.snapshot}
-	for id, n := range g.nodes {
-		if kind := schema.node(n); kind != "" && (opts.Endpoints == nil || selected[id]) {
+	selected := make(map[string]bool, len(opts.Endpoints))
+	if opts.Endpoints == nil {
+		for id, kind := range index.nodes {
 			view.Nodes = append(view.Nodes, pkg.ProjectedNode[N]{ID: id, Kind: kind})
-			selected[id] = true
+		}
+	} else {
+		for _, id := range opts.Endpoints {
+			kind, ok := index.nodes[id]
+			if !ok {
+				return nil, fmt.Errorf("projection: unknown endpoint %q at this level", id)
+			}
+			if !selected[id] {
+				selected[id] = true
+				view.Nodes = append(view.Nodes, pkg.ProjectedNode[N]{ID: id, Kind: kind})
+			}
 		}
 	}
 	slices.SortFunc(view.Nodes, func(a, b pkg.ProjectedNode[N]) int { return cmp.Compare(a.ID, b.ID) })
-	q := projectionQuery[N, R]{
-		graph: g, opts: opts, schema: schema, selected: selected,
-		outgoing: make(map[string][]string), parent: make(map[string]string),
-		edges: make(map[projectionKey[R]]*pkg.ProjectedEdge[R]),
-	}
+	q := projectionQuery[N, R]{graph: g, opts: opts, index: index, selected: selected, edges: make(map[projectionKey[R]]*pkg.ProjectedEdge[R])}
 	if err := q.charge(view); err != nil {
 		return nil, err
 	}
-	if err := q.collect(ctx); err != nil {
-		return nil, err
+	for _, node := range view.Nodes {
+		if err := q.collect(ctx, node.ID); err != nil {
+			return nil, err
+		}
 	}
 	for _, e := range q.edges {
 		slices.SortFunc(e.Paths, compareProofs)
@@ -176,39 +110,39 @@ type projectionKey[R ~string] struct {
 type projectionQuery[N, R ~string] struct {
 	graph    *Graph
 	opts     ProjectionOptions
-	schema   projectionSchema[N, R]
+	index    *graphLevel[N, R]
 	selected map[string]bool
-	outgoing map[string][]string
-	parent   map[string]string
 	edges    map[projectionKey[R]]*pkg.ProjectedEdge[R]
 	count    int
 	size     int64
 }
 
-func (q *projectionQuery[N, R]) collect(ctx context.Context) error {
-	for id, r := range q.graph.relations {
+func (q *projectionQuery[N, R]) accepts(kind RelationKind) bool {
+	return len(q.opts.SourceKinds) == 0 || slices.Contains(q.opts.SourceKinds, kind)
+}
+
+func (q *projectionQuery[N, R]) collect(ctx context.Context, source string) error {
+	for edge, ids := range q.index.outgoing[source] {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// Membership is needed to locate dependencies even when filtered from output.
-		if q.schema.level == directoryLevel && r.Kind == InDirectory {
-			q.parent[r.Source] = r.Target
-		}
-		if !q.schema.accepts(r.Kind) || (len(q.opts.SourceKinds) > 0 && !slices.Contains(q.opts.SourceKinds, r.Kind)) {
+		direct := q.opts.Endpoints == nil || q.selected[edge.target]
+		if !direct && q.opts.MaxHops < 2 {
 			continue
 		}
-		if r.Kind.IsDependency() {
-			q.outgoing[r.Source] = append(q.outgoing[r.Source], id)
-		} else if kind := q.schema.native[r.Kind]; kind != "" && q.selected[r.Source] && q.selected[r.Target] {
-			if err := q.add(r.Source, r.Target, kind, []Relation{r}); err != nil {
-				return err
+		for _, id := range ids {
+			r := q.graph.relations[id]
+			if !q.accepts(r.Kind) {
+				continue
 			}
-		}
-	}
-	for id := range q.outgoing {
-		if source := q.endpoint(id); q.selected[source] {
-			if err := q.walk(ctx, source, id, nil); err != nil {
-				return err
+			if direct {
+				if err := q.add(source, edge.target, edge.kind, []Relation{r}); err != nil {
+					return err
+				}
+			} else if r.Kind.IsDependency() && q.graph.levels.symbols.nodes[r.Target] != "" {
+				if err := q.walk(ctx, source, r.Target, []Relation{r}); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -216,45 +150,37 @@ func (q *projectionQuery[N, R]) collect(ctx context.Context) error {
 }
 
 func (q *projectionQuery[N, R]) endpoint(id string) string {
-	if q.schema.level == symbolLevel {
+	switch q.index.level {
+	case symbolLevel:
 		return id
+	case directoryLevel:
+		return q.graph.levels.parent[q.graph.documentEndpoint(id)]
+	default:
+		return q.graph.documentEndpoint(id)
 	}
-	n := q.graph.nodes[id]
-	if n.Kind != DocumentNodeKind {
-		if n.Location == nil {
-			return ""
-		}
-		id = DocumentID(n.Location.Path)
-	}
-	if q.schema.level == directoryLevel {
-		return q.parent[id]
-	}
-	return id
 }
 
-// Stop at the first selected endpoint. Only unselected declarations can extend
-// a path. Native links and containment never become dependency hops.
+// Continue only along original dependencies from the actual intermediate
+// declaration. A coarse edge alone cannot establish a second hop.
 func (q *projectionQuery[N, R]) walk(ctx context.Context, source, current string, path []Relation) error {
-	for _, rid := range q.outgoing[current] {
+	for _, rid := range q.graph.levels.dependencies[current] {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		r := q.graph.relations[rid]
+		if !q.index.level.accepts(r.Kind) || !q.accepts(r.Kind) {
+			continue
+		}
 		target := q.endpoint(r.Target)
 		if q.selected[target] {
-			if source == target && q.schema.level != symbolLevel {
-				continue
-			}
-			kind := q.schema.dependency
-			if q.schema.level == symbolLevel && len(path) == 0 {
-				kind = R(r.Kind)
-			}
-			if err := q.add(source, target, kind, append(path, r)); err != nil {
-				return err
+			if source != target || q.index.level == symbolLevel {
+				if err := q.add(source, target, q.index.dependency, append(path, r)); err != nil {
+					return err
+				}
 			}
 			continue
 		}
-		if len(path)+1 >= q.opts.MaxHops || !isSymbol(q.graph.nodes[r.Target]) {
+		if len(path)+1 >= q.opts.MaxHops || q.graph.levels.symbols.nodes[r.Target] == "" {
 			continue
 		}
 		if r.Target == current || slices.ContainsFunc(path, func(step Relation) bool { return step.Source == r.Target }) {

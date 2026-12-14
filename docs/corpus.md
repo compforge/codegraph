@@ -6,8 +6,8 @@
 
 ## Go 语料与参照
 
-Python 与 TypeScript 的独立参照分别见 [Python 仓库评测](python-corpus.md) 和
-[TypeScript 仓库评测](typescript-corpus.md)，与 Go 共用快照、图观察、评分和基线机制。
+Python 与 TypeScript 的独立参照分别见 [Python 仓库评测](corpus/python.md) 和
+[TypeScript 仓库评测](corpus/typescript.md)，与 Go 共用快照、图观察、评分和基线机制。
 
 `tests/corpus/repos.json` 固定 go-stdx、agentgo、repocli 的完整 commit 和源码压缩包 SHA-256。
 下载内容必须通过校验；缓存只保存压缩包，每次运行解压到独立临时目录。源码保留原始许可证。

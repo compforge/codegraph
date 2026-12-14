@@ -2,7 +2,7 @@
 
 ## Relation 与 Evidence
 
-Relation 表达一次有向代码关系，分类与方向见 [图模型](semantic-kinds.md#nodekind-与-relationkind)。
+Relation 表达一次有向代码关系，分类与方向见 [图模型](kinds.md#nodekind-与-relationkind)。
 身份由 Source、Target、Kind 与发生位置组成，位置使用路径及字节范围。
 相同端点之间的不同关系或不同调用位置保留为独立边，也允许自递归。
 
@@ -51,7 +51,7 @@ confidence 不是概率，exact 也不承诺运行时行为或完整编译器类
 资源的 `Resource.Expression` 保留路径表达式，`Resource.Path` 保留可证明的快照相对路径。
 补料后 ResourceUse 通过 `binds_to` 连接 Document，所属声明通过 `uses_resource` 连接同一目标。
 它不证明读取、写入或执行文件。核心不内置平台 API 名称，规则由调用方显式提供。
-详见 [资源引用](resource-references.md)。
+详见 [资源引用](resources.md)。
 
 Import / Export 保存每项的名称、位置和 ModuleBinding：specifier、importedName、localName、
 exportedName、form、typeOnly。属性描述该源码项；aliases 表达它连接谁。specifier 不是已解析路径，
@@ -66,7 +66,7 @@ handler 等业务角色。显式 extends / implements 子句保留独立 TypeUse
 
 方法级 overrides 和 implements 从派生类或实现类型的方法指向契约方法。关系位置指向源方法名，
 Evidence.Location 指向目标方法名。它们属于静态依赖（IsDependency），不产生额外的 TypeUse 或 Calls。
-同一对类型的显式关系和方法对应关系各自保留证据与精度。匹配规则见[语言能力](language-support.md)。
+同一对类型的显式关系和方法对应关系各自保留证据与精度。匹配规则见[语言能力](languages.md)。
 
 使用和模块项不是声明，不进入 declares / encloses / contains 构成的声明结构，因而不污染 outline。
 源码存在和目标可绑定相互独立；同一个绑定链中的局部 binds_to 可以是 exact，而跨模块 aliases

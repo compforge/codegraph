@@ -11,7 +11,7 @@
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
 新增材料可以修订已有目标和证据。构建失败或取消时，调用方仍可读取上一份成功发布的 Graph。
-阶段职责与调用示例见[构图流程](build-pipeline.md)。
+阶段职责与调用示例见[构图流程](build.md)。
 
 ## 材料准入
 
@@ -44,7 +44,7 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 .gitignore 的解释属于快照拥有者：调用方依据对应版本的规则选材，CodeGraph 不读取工作区、Git 配置
 或磁盘目录。材料与符号的语义准入不扩大调用方的 Component、Testset 或 Workset 范围。
 
-## 节点与关系投影
+## 发布实体选择
 
 `NodeKinds` 选择初始节点，为 nil 表示所有类别，空集合表示不发布节点；bridge 规则可以补入其它候选类别。分析预设保留：
 
@@ -110,7 +110,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 | `MaxNodes`、`MaxRelations`、`MaxEvidence` | 实际生成的公开节点、关系和证据。省略 CallSite 等节点可以降低发布成本，对应的调用事实仍计入分析额度。 |
 
 BuildReport 的 Materials、Analysis、Selection 和 Publication 分别记录各阶段的规模，Nodes 和 Relations 是最终发布数量。
-查询另有独立额度。预算字段与用法见[使用指南](usage.md#v016-构建预算迁移)，RawUses 和 Uses 的口径见[图模型与 lowering](semantic-kinds.md)。
+查询另有独立额度。预算字段与用法见[构图流程](build.md#v016-构建预算迁移)，RawUses 和 Uses 的口径见[图模型与 lowering](kinds.md)。
 
 ## 验证边界
 

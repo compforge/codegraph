@@ -2,8 +2,8 @@
 
 [English](README.md) | 简体中文
 
-CodeGraph 是可嵌入 Go 程序的多语言代码分析库。你提供一组源码文件，它通过静态分析构造符号及其
-关系图，让代码评审、影响分析和源码导航工具能够查询代码之间的关联，以及建立这些关联的依据。
+CodeGraph 是可嵌入 Go 程序的多语言静态分析库。提供同一快照的全部或部分文件，一次构建即可
+从符号、文件和目录三个层次查询依赖，并追溯到原始调用位置或声明。
 它运行在调用方进程内，无需独立数据库服务，也不要求源码落盘。
 语法解析基于 [gotreesitter](https://github.com/odvcencio/gotreesitter)，一个纯 Go 实现的 tree-sitter 运行时。
 
@@ -21,14 +21,18 @@ CodeGraph 负责解析和组织代码事实，提供可查询的符号、关系�
 ## 输入与结果
 
 ```text
-源码文件（路径 + 内容） → 静态分析 → 符号关系图 → 查询关联与证据
+Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 ```
 
 **Document 是输入材料。** 通常由一个逻辑路径和完整源码组成，可来自内存、工作区或 Git 中的某个
 版本。路径不必在磁盘存在，但同一张图的材料必须属于同一份快照。调用方负责选择并读取材料，
 CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 
-**Graph 是分析结果。** 函数、类型、字段等声明构成符号节点，调用、引用、成员归属、导入及类型关系
+**一次构建，三层查询。** `Build` 接受已选定的材料，`BuildLocal` 还可以从候选材料中补入
+两个种子文件之间的中间文件或直接上下游。Graph 在发布前建立三层直接关系索引，多跳路径按需查询。
+见[构图与补料](docs/build.md)、[三层模型](docs/graph.md)和[查询示例](docs/query.md)。
+
+函数、类型、字段等声明构成符号节点，调用、引用、成员归属、导入及类型关系
 连接这些节点。图也保留文件和包、模块等组织信息。例如 `Entry()` 调用 `Work()`，会形成
 `Entry → calls → Work`，既可以从 Entry 找被调用方，也可以从 Work 反查调用方。
 通过 Go 访问器或只读 Cypher 查询，得到节点、关系及其源码位置。
@@ -41,7 +45,7 @@ CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 因此，查到候选值得进一步核实，未查到关系也不能直接解释为仓库中没有关联。
 
 Go、Python、JavaScript、TypeScript、TSX 提供专有的名称绑定与关系解析；其他已注册语法的语言
-主要提供声明结构。不同语言和代码形态的覆盖不同，详见 [语言能力与限制](docs/language-support.md)。
+主要提供声明结构。不同语言和代码形态的覆盖不同，详见 [语言能力与限制](docs/languages.md)。
 提供 go.mod、pyproject.toml、package.json 可查询清单元数据，go.mod 还参与 Go 模块组织。
 材料路径自动形成 Directory 节点；可配置 TagRule 为文件和目录添加 manifest、generated、dependency
 等多个标签，供消费者选择处理策略。使用方式见 [目录与标签](docs/document.md#directory-与路径标签)。
@@ -109,11 +113,11 @@ import 和源码使用节点不发布。
 进行独立参照评测。评分表分别呈现符号、调用／引用目标和 namespace 组织结构，保留缺失与未评估项。
 环境准备、指标口径和证据入口见[真实仓库评测](docs/corpus.md)。
 
-通过显式 API 语义规则，路径表达式可沿 `uses_resource` 关联文件 Document；Node.js 规则由独立适配包提供。见[资源引用](docs/resource-references.md)。
+通过显式 API 语义规则，路径表达式可沿 `uses_resource` 关联文件 Document；Node.js 规则由独立适配包提供。见[资源引用](docs/resources.md)。
 
 ## 深入使用
 
 - [使用指南](docs/usage.md)：分批补充材料、复用分析结果、源码定位与更多关系查询，以及从图生成文件大纲。
 - [Document 契约](docs/document.md)：材料身份、快照一致性及 Git 子模块边界。
 - [开发约定](AGENTS.md)：扩展或参与开发时，先了解全局模型、主流程与职责边界。
-- [图模型与 lowering](docs/semantic-kinds.md)、[关系与证据](docs/relations.md)：深入理解图词汇、源码绑定及证据。
+- [图模型与 lowering](docs/kinds.md)、[关系与证据](docs/relations.md)：深入理解图词汇、源码绑定及证据。

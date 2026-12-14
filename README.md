@@ -2,9 +2,9 @@
 
 English | [简体中文](README.zh-CN.md)
 
-CodeGraph is a multilingual code analysis library you can embed in a Go program. Supply a set of source
-files, and it statically builds a graph of symbols and their relationships. Code review, impact analysis,
-and source navigation tools can query those connections and inspect the evidence behind them.
+CodeGraph is a multilingual static analysis library for Go programs. Supply all or part of a source
+snapshot and build once to query dependencies between symbols, documents and directories.
+Each edge retains the evidence behind it, down to individual call sites and declarations.
 It runs in your process, without a separate database service or a requirement to write source files to disk.
 Syntax parsing is powered by [gotreesitter](https://github.com/odvcencio/gotreesitter), a pure Go tree-sitter runtime.
 
@@ -15,7 +15,7 @@ Code tools often start from a change or a symbol and need to find code worth exa
 - **Calls and references:** Who calls this function? Which declarations reference this type?
 - **Structure and dependencies:** What members belong to a type? Which modules does a file import?
   Which types declare inheritance or implementation relationships?
-- **File references:** Which expressions refer to supplied files under explicitly configured API semantics? See [resource references](docs/resource-references.md).
+- **File references:** Which expressions refer to supplied files under explicitly configured API semantics? See [resource references](docs/resources.md).
 - **Evidence:** Where does a connection occur in the source? Is its target established or only a candidate?
   Which locations remain unresolved?
 
@@ -26,7 +26,7 @@ while CCR determines review scope and assembles review context.
 ## Inputs and results
 
 ```text
-Source files (path + content) → Static analysis → Symbol graph → Relationship and evidence queries
+Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 ```
 
 **A Document is an input material.** It usually contains a logical path and complete source content,
@@ -34,7 +34,12 @@ obtained from memory, a working tree, or a Git revision. The path need not exist
 in one graph must belong to the same snapshot. You select and read the materials; CodeGraph analyzes
 the supplied scope without scanning repositories or downloading dependencies.
 
-**A Graph is the analysis result.** Declarations such as functions, types, and fields form symbol nodes.
+**Build once and query at three levels.** `Build` accepts an explicit set of documents.
+`BuildLocal` can add intermediate files or direct neighbors from supplied candidates.
+Each publication includes three direct edge indexes. Queries follow the original dependencies for
+multi-hop paths. See [building](docs/build.md), [the graph model](docs/graph.md) and [queries](docs/query.md).
+
+Declarations such as functions, types, and fields form symbol nodes.
 Calls, references, membership, imports, and type relationships connect them. The graph also retains
 files and organizational entities such as packages and modules. For example, when `Entry()` calls
 `Work()`, the graph records `Entry → calls → Work`: you can find callees from Entry or callers from Work.
@@ -63,7 +68,7 @@ Import items and source-use nodes are omitted; original relationships survive wh
 Leaving Admission unset preserves the complete graph. See [admission semantics](docs/admission.md).
 
 Other registered grammars primarily provide declaration structure. Coverage varies by language and code
-construct; see [language support and limitations](docs/language-support.md) (in Chinese).
+construct; see [language support and limitations](docs/languages.md) (in Chinese).
 CodeGraph does not perform compiler type checking or guarantee complete runtime dispatch analysis.
 
 ## Quick start
@@ -126,4 +131,4 @@ The following guides are in Chinese:
 - [Usage guide](docs/usage.md): add materials in batches, reuse analysis results, locate source, query relationships, and derive file outlines from the graph.
 - [Document contract](docs/document.md): material identity, snapshot consistency, and Git submodule boundaries.
 - [Contributor guide](AGENTS.md): global model, analysis flow, and ownership boundaries.
-- [Graph model and lowering](docs/semantic-kinds.md), [relations and evidence](docs/relations.md): graph vocabulary, source bindings, and evidence contracts.
+- [Graph model and lowering](docs/kinds.md), [relations and evidence](docs/relations.md): graph vocabulary, source bindings, and evidence contracts.

@@ -2,28 +2,31 @@
 
 ## 项目定位与边界
 
-CodeGraph 是解析和组织代码事实的 Go 库，首要目标是对输入 Documents 做静态分析，构造符号及其关系图。
-Graph 是已接纳 Documents 范围内静态代码的结构化表示，可以是局部图。
-解析事实先完整参与绑定；显式 AdmissionPolicy 再决定发布图的节点粒度，关系随端点保留。NodeKind 与 RelationKind
-定义对象和联系的映射范围，源码结构与跨文件语义关系支持派生文件 outline、成员视图和关系路径。
-Graph 消费侧以 Node + Relation 为唯一代码事实来源，outline、成员列表等结果均由图派生。
-Outline 只在生产侧辅助提取声明关系；声明文档、位置和证据随节点或关系提供。
-本库拥有代码事实与通用查询；repocli 据此确定改动和测试范围，CCR 据此确定 review 范围。
-本库拥有可配置的标签机制与通用材料命名约定；消费者追加领域标签，并负责分析准入、仓库读取、影响判定、评审组织与执行策略。
-使用入口见 [README](README.zh-CN.md)；本文件维护全局模型与开发约束，具体机制由下方 topic 文档维护。
+CodeGraph 是可嵌入 Go 程序的多语言静态分析库。调用方提供同一快照的 Document，
+CodeGraph 在一次构建中发布 Symbol、Document、Directory 三层直接关系及其证据。
+快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
+
+仓库读取和候选发现由调用方负责。CodeGraph 支持通用的材料选择、构图和查询。
+Directory 表达路径层级，package 和 module 归属遵循语言语义。Component、Repository 的工程边界、
+变更影响、测试选择和评审单元划分由消费者负责。
 
 ## 核心模型与主流程
 
-Document 提供快照材料；Extractor 有界解析并生成可跨快照复用、脱离 AST 的 Facts。
-Builder 接纳 Facts 和调用方提供的 ResolutionContext；Graph 是一次成功构建的不可变读模型。
-Symbol 与 Namespace 是节点的逻辑角色，分别表达声明与名称组织；Scope/Binding 独立表达可见性。
-Relation 保存一次有向关系，Evidence 保存该关系的依据；材料缺失与分析能力限制通过局部诊断表达。
+```text
+同一快照的 Document ──▶ Extract ──▶ Facts ──▶ 组织、绑定、解析关系 ──▶ 选择与装配
+                                                                       ↓
+                                        Graph（一次发布，三层直接关系及证据）
+                                          ├─ Symbol Graph
+                                          ├─ Document Graph
+                                          └─ Directory Graph
+```
 
-主流程：材料准入 → Extract → Organize → Bind → Resolve/lower → Select → Assemble/Publish。
-全部实体登记后才绑定，全部语言完成 Bind 后才 Resolve；完整事实先参与分析，再按 AdmissionPolicy
-选择公开实体与关系。Builder 校验端点及预算后原子发布，失败保留上一结果。
-消费侧从 Node + Relation 派生 outline、成员和路径，BuildReport 只说明范围及覆盖条件。
-生产侧可用 Facts 探索依赖，同一应用以 Graph 发布作为生产与消费的事实交接点。
+- **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
+  Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
+- **粒度**。三层使用各自的节点和关系枚举，直接关系索引在发布前建立。查询按端点、关系类型、
+  跳数和预算返回独立结果。多跳依赖必须沿连续的原始关系取证。
+- **证据**。消费侧以已发布的 Node 和 Relation 为事实源。聚合边保留原始关系身份和 Evidence。
+  单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
 
 根包组合生命周期与机制；公共值定义于 pkg，internal 不依赖根包。
 internal/analysis 拥有事实和阶段契约，pipeline 编排语言适配器，graphstore 封装图引擎及查询预算。
@@ -39,6 +42,9 @@ document.go、document_node.go、facts.go # 输入材料、类型化 Document �
 directory.go、tags.go                   # Directory 路径结构与开放 Tag 分类规则
 extractor.go                           # 生产侧有界提取、任务与缓存
 builder.go、graph.go                    # 接纳、构图发布及只读查询结果
+local.go                               # 按种子和候选构建局部图
+levels.go、pkg/projection.go             # 三层直接关系索引与各层公开值模型
+projection.go、projection_kinds.go      # 三层查询、路径预算及根包类型别名
 compilation.go、build_limits.go          # 单轮构建协调、独立分析额度及失败原子性
 selection.go、assembly.go                # 内部实体选择与按需公共图装配
 resource_semantics.go、semantics/       # 通用资源引用机制与显式启用的平台语义包
@@ -77,14 +83,8 @@ docs/                                   # 按主题维护模型、构建、关�
 
 ## References
 
-- [资源引用](docs/resource-references.md) — 通用引用关系、显式 API 语义与平台适配边界。
-- [使用指南](docs/usage.md) — 构建、补料、源码导航、Cypher 与诊断读取。
-- [图模型与 lowering](docs/semantic-kinds.md) — 节点/关系词汇、映射标准及分析到公开模型的转换。
-- [关系与证据](docs/relations.md) — 关系身份、Confidence、源码使用及 import/export 绑定链。
-- [材料准入与发布范围](docs/admission.md) — 材料准入、bridge 规则与分析及发布预算。
-- [Document 契约](docs/document.md) — 源码、symlink 和 gitlink 材料、身份、接纳及图中表达。
-- [命名空间组织](docs/namespaces.md) — 成员、嵌套、身份与源码贡献。
-- [语言能力](docs/language-support.md) — 各语言的静态证据与限制。
-- [构图流程](docs/build-pipeline.md) — 阶段职责、共享索引与适配器接入。
-- [真实仓库评测](docs/corpus.md) — Go 独立参照、统一评分、工具准备及验证入口。
-- [Python 仓库评测](docs/python-corpus.md)、[TypeScript 仓库评测](docs/typescript-corpus.md) — 各语言参照及动态语义边界。
+- [使用指南](docs/usage.md) · [三层图模型](docs/graph.md) · [图查询](docs/query.md)
+- [构图、局部扩展与补料](docs/build.md) · [准入与预算](docs/admission.md) · [材料契约](docs/document.md)
+- [Kind 与 lowering](docs/kinds.md) · [关系与证据](docs/relations.md) · [命名空间](docs/namespaces.md)
+- [语言能力](docs/languages.md) · [资源引用](docs/resources.md)
+- [真实仓库评测](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md)

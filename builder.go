@@ -63,8 +63,8 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]analysis.Facts{}, failures: map[string]Diagnostic{}}
 	b.resolution = resolution
 	b.tagMatcher = tagMatcher
-	b.result = newGraph(snapshot, opts, map[string]Node{}, map[string]Relation{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
-	return b, nil
+	b.result, err = newGraph(context.Background(), snapshot, opts, map[string]Node{}, map[string]Relation{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
+	return b, err
 }
 
 // Add atomically admits extracted material. No parser or query engine runs here.
@@ -184,18 +184,17 @@ func (b *Builder) Build(ctx context.Context) (*Graph, BuildReport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, b.Report(), err
 	}
-	nodes, relations, report, err := b.assemble(ctx, b.documents, b.failures)
+	result, err := b.assemble(ctx, b.documents, b.failures)
 	if err != nil {
 		return nil, b.Report(), err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, b.Report(), err
 	}
-	result := newGraph(b.snapshot, b.opts, nodes, relations, report)
 	b.mu.Lock()
 	b.result = result
 	b.mu.Unlock()
-	return result, cloneReport(report), nil
+	return result, result.Report(), nil
 }
 
 // Result is the last successful publication (initially an empty graph).

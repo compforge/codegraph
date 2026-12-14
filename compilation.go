@@ -14,7 +14,7 @@ import (
 
 // compilation owns one build attempt; only Builder may publish its completed result.
 // +spec=Failure or cancellation discards this attempt without changing the last Graph.
-// +link=component://docs/build-pipeline.md
+// +link=component://docs/build.md
 type compilation struct {
 	snapshot    string
 	opts        Options
@@ -25,11 +25,11 @@ type compilation struct {
 	diagnostics []Diagnostic
 }
 
-func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Relation, BuildReport, error) {
+func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
 	files, err := applyResourceRules(ctx, c.files, c.opts.ResourceReferences)
 	if err != nil {
-		return nil, nil, report, err
+		return nil, err
 	}
 	c.files = files
 	report.Materials.Submitted = len(c.files) + len(c.failures) + len(c.diagnostics)
@@ -59,7 +59,7 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 		f := c.files[p]
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
 		if raw > c.opts.Analysis.RawUses-report.Analysis.RawUses {
-			return nil, nil, report, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
 		}
 		report.Analysis.RawUses += raw
 		uses := len(f.Calls) + len(f.TypeRelations) + len(f.ResourceReferences)
@@ -69,7 +69,7 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 			}
 		}
 		if uses > c.opts.Analysis.Uses-report.Analysis.Uses {
-			return nil, nil, report, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: c.opts.Analysis.Uses}
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: c.opts.Analysis.Uses}
 		}
 		report.Analysis.Uses += uses
 		for _, issue := range f.Issues {
@@ -91,16 +91,16 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 		if errors.Is(err, analysis.ErrEvidenceLimit) {
 			err = &BuildBudgetError{Stage: "analysis", Resource: "Evidence", Used: c.opts.Analysis.Evidence, Adding: 1, Limit: c.opts.Analysis.Evidence}
 		}
-		return nil, nil, report, err
+		return nil, err
 	}
 	for _, edge := range index.Edges {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, report, err
+			return nil, err
 		}
 		_, source := index.Entities[edge.Source]
 		_, target := index.Entities[edge.Target]
 		if !source || !target {
-			return nil, nil, report, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
+			return nil, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
 		}
 	}
 	report.Analysis.Entities = len(index.Entities)
@@ -128,7 +128,7 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 	report.Selection.Duration = time.Since(started)
 	report.Selection.Steps = selector.steps
 	if err != nil {
-		return nil, nil, report, err
+		return nil, err
 	}
 	for _, reason := range selected {
 		switch reason {
@@ -143,10 +143,9 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 	started = time.Now()
 	assembler := newGraphAssembler(index, selected, c.opts, c.tags)
 	if err := assembler.Assemble(ctx, selected, failures); err != nil {
-		return nil, nil, report, err
+		return nil, err
 	}
 	report.Diagnostics = append(report.Diagnostics, assembler.diagnostics...)
-	report.Publication.Duration = time.Since(started)
 	report.Publication.References = assembler.references
 	sort.Slice(report.Diagnostics, func(i, j int) bool {
 		a, b := report.Diagnostics[i], report.Diagnostics[j]
@@ -162,10 +161,15 @@ func (c *compilation) Run(ctx context.Context) (map[string]Node, map[string]Rela
 		return a.Message < b.Message
 	})
 	report.Nodes, report.Relations = len(assembler.nodes), len(assembler.relations)
-	return assembler.nodes, assembler.relations, report, nil
+	g, err := newGraph(ctx, c.snapshot, c.opts, assembler.nodes, assembler.relations, report)
+	if err != nil {
+		return nil, err
+	}
+	g.report.Publication.Duration = time.Since(started)
+	return g, nil
 }
 
-func (b *Builder) assemble(ctx context.Context, files map[string]analysis.Facts, failures map[string]Diagnostic) (map[string]Node, map[string]Relation, BuildReport, error) {
+func (b *Builder) assemble(ctx context.Context, files map[string]analysis.Facts, failures map[string]Diagnostic) (*Graph, error) {
 	files, excluded := b.admittedFiles(files)
 	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	return work.Run(ctx)
