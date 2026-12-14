@@ -22,7 +22,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, 
 			return nil, nil, err
 		}
 		f := files[p]
-		for _, hint := range f.TypeRelations {
+		for hint := range f.CandidateTypes {
 			if hint.Blocked {
 				continue
 			}

@@ -22,7 +22,7 @@ func resolveInterfaceCalls(ctx context.Context, files map[string]analysis.Facts,
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for _, call := range f.Calls {
+		for call := range f.CandidateCalls {
 			hints := usage(call.Extension).Arguments
 			for _, hint := range hints {
 				if hint != nil {

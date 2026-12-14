@@ -126,9 +126,15 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 精简图不创建发生点，依赖关系无需借助中间节点才能成立。
 
 预算分开计量：RawUses 默认 4,000,000，约束全部语法 use；Uses 默认 1,000,000，约束可参与语义解析的
-候选（包括尚未绑定的名字，不包括已知仅遮蔽的局部名字）；Relations / Evidence 约束降低后的内部关系
+候选（包括尚未绑定的名字，排除仅遮蔽的局部名字和已识别的外部依赖）；Relations / Evidence 约束降低后的内部关系
 和证据，MaxNodes / MaxRelations / MaxEvidence 约束实际发布。额度有限且失败原子，拒绝材料或不发布
 发生点均不会关闭分析预算。BuildReport.Analysis 同时报告 RawUses 和 Uses。
+
+在绑定前，Go 按本次提供的全部 module 路径判断归属。存在 package.json 时，JS/TS 保留相对路径、
+仓内 package 名和显式映射，跳过外部包。Python 在 pyproject.toml 范围内保留相对导入和快照中
+可见的模块或包。缺少项目上下文时保留不确定的导入，显式的 `node:` 内建模块除外。
+外部 Import 和源码发生点仍可导航，原始语法 use 计入 RawUses。能归属到外部的调用、引用和类型关系
+不消耗 Uses，也不报告未解析目标。局部遮蔽、仓内实参、显式资源语义独立处理。补料后重新判断归属。
 
 迁移时将旧 `references` 查询按目的改为具体语义关系，源码导航改用 BindsTo。旧 Reference / References
 常量保留以兼容编译，但 Builder 不再产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。

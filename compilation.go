@@ -55,18 +55,25 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
+	scope := analysis.NewBuildScope(c.files, c.opts.ModulePath)
+	scope.Resolution = c.resolution
+	scope, issues := language.Prepare(scope)
 	for _, p := range report.Documents {
-		f := c.files[p]
+		f := scope.Files[p]
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
 		if raw > c.opts.Analysis.RawUses-report.Analysis.RawUses {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
 		}
 		report.Analysis.RawUses += raw
-		uses := len(f.Calls) + len(f.TypeRelations) + len(f.ResourceReferences)
-		for _, ref := range f.References {
-			if ref.Candidate(f) {
-				uses++
-			}
+		uses := len(f.ResourceReferences)
+		for range f.CandidateCalls {
+			uses++
+		}
+		for range f.CandidateTypes {
+			uses++
+		}
+		for range f.CandidateReferences {
+			uses++
 		}
 		if uses > c.opts.Analysis.Uses-report.Analysis.Uses {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: c.opts.Analysis.Uses}
@@ -76,11 +83,10 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
 		}
 	}
-	scope := analysis.NewBuildScope(c.files, c.opts.ModulePath)
-	scope.Resolution = c.resolution
 	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence}, Lookup: language.Lookup}
 	started := time.Now()
-	index, issues, err := analyzer.Analyze(ctx, scope)
+	index, gaps, err := analyzer.Analyze(ctx, scope)
+	issues = append(issues, gaps...)
 
 	report.Analysis.Duration = time.Since(started)
 	if err != nil {

@@ -140,7 +140,21 @@ type ResourceReference struct {
 	Owner int
 }
 
+// ExternalUses belongs to one build. Source facts remain available for navigation
+// and can be rebound when the caller supplies more modules.
+type ExternalUses interface {
+	Import(int) bool
+	Call(Call) bool
+	Reference(Reference) bool
+	TypeRelation(TypeRelation) bool
+}
+
+type ExternalImports map[int]bool
+
+func (imports ExternalImports) Import(i int) bool { return imports[i] }
+
 type Facts struct {
+	External                ExternalUses
 	Path, Package, Language string
 	Symlink                 string
 	Gitlink                 string

@@ -16,7 +16,10 @@ func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysi
 		edges = append(edges, e)
 		return nil
 	}
-	for _, imp := range f.Imports {
+	for i, imp := range f.Imports {
+		if f.External != nil && f.External.Import(i) {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}

@@ -1,0 +1,127 @@
+package golang
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/compforge/codegraph/internal/analysis"
+)
+
+// ImportScope preserves actual local package names when an external path
+// has the same basename but a different package declaration.
+type ImportScope map[string][]string
+
+func NewImportScope(files map[string]analysis.Facts) ImportScope {
+	packages := ImportScope{}
+
+	for p, f := range files {
+		if f.Language == "go" && f.Package != "" && !strings.HasSuffix(p, "_test.go") {
+			dir := path.Dir(p)
+			if !slices.Contains(packages[dir], f.Package) {
+				packages[dir] = append(packages[dir], f.Package)
+			}
+		}
+	}
+	return packages
+}
+
+type externalUses struct {
+	analysis.ExternalImports
+	names map[string]bool
+}
+
+// +spec=All supplied Go modules participate, including modules other than the importing file's owner.
+// +link=component://docs/kinds.md
+func (packages ImportScope) ExternalUses(f Facts, resolution analysis.ResolutionContext) analysis.ExternalUses {
+	if _, _, known := resolution.GoModule(path.Dir(f.Path)); !known {
+		return nil
+	}
+	ext := externalUses{analysis.ExternalImports{}, map[string]bool{}}
+	local := map[string]bool{}
+	for i, imp := range f.Imports {
+		name := imp.Alias
+		if name == "" {
+			name = path.Base(imp.Path)
+		}
+		if dir, ok := resolution.GoImportDir(imp.Path); ok {
+			local[name] = true
+			if imp.Alias == "" {
+				for _, pkg := range packages[dir] {
+					local[pkg] = true
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(imp.Path, ".") || imp.Path == "" || belongsToModule(imp.Path, resolution) {
+			continue
+		}
+		ext.ExternalImports[i] = true
+		if name != "." && name != "_" {
+			ext.names[name] = true
+		}
+	}
+	if len(ext.ExternalImports) == 0 {
+		return nil
+	}
+	for name := range local {
+		delete(ext.names, name)
+	}
+	return ext
+}
+
+// A path under a repository module may fail GoImportDir when it crosses
+// another module's root. Keep that misconfiguration visible.
+func belongsToModule(imported string, resolution analysis.ResolutionContext) bool {
+	for _, name := range resolution.GoModules {
+		if _, ok := ImportDir(name, imported); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// A mixed set of possible receiver types may still resolve inside the snapshot.
+func (e externalUses) receivers(types []*GoType) bool {
+	for _, t := range types {
+		if t == nil || !e.names[t.Module] && !e.receivers(t.Inputs) {
+			return false
+		}
+	}
+	return len(types) > 0
+}
+
+func (e externalUses) Call(c analysis.Call) bool {
+	if !c.Blocked {
+		return e.names[c.Receiver]
+	}
+	for _, target := range c.Targets {
+		if !e.names[target.Module] {
+			return false
+		}
+	}
+	receivers := usage(c.Extension).Receivers
+	if len(receivers) > 0 {
+		return e.receivers(receivers)
+	}
+	return len(c.Targets) > 0
+}
+
+func (e externalUses) Reference(r analysis.Reference) bool {
+	hints := usage(r.Extension)
+	if r.Member {
+		return e.receivers(hints.Receivers)
+	}
+	if hints.Key != nil {
+		return e.names[hints.Key.Module]
+	}
+	if r.Bound {
+		return false
+	}
+	if r.Receiver != "" {
+		return e.names[r.Receiver]
+	}
+	return e.names[r.Name]
+}
+
+func (e externalUses) TypeRelation(h analysis.TypeRelation) bool { return e.names[h.Module] }

@@ -13,10 +13,7 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 	var issues []Gap
 	for _, name := range names {
 		f := files[name]
-		for _, r := range f.References {
-			if !r.Candidate(f) {
-				continue
-			}
+		for r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}

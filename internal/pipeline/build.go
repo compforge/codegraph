@@ -26,7 +26,6 @@ type Analyzer struct {
 func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*analysis.Index, []analysis.Gap, error) {
 	defer func() { a.groups = nil; a.adapters = nil; a.bindings = nil }()
 	var issues []analysis.Gap
-	scope.Resolution, issues = language.Resolution(scope)
 	index := analysis.NewBoundedIndex(scope.Files, a.Limits)
 	index.Resolution = scope.Resolution
 	if err := index.AddSources(ctx, scope.Names); err != nil {
@@ -145,7 +144,9 @@ func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*ana
 
 func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.Index, []analysis.Gap, error) {
 	a := Analyzer{Limits: analysis.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
-	return a.Analyze(ctx, scope)
+	scope, issues := language.Prepare(scope)
+	index, gaps, err := a.Analyze(ctx, scope)
+	return index, append(issues, gaps...), err
 }
 
 var ErrNodeLimit = analysis.ErrEntityLimit

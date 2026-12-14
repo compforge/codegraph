@@ -31,7 +31,7 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) 
 		}
 		f := files[name]
 		imports := importedFiles(f, namespaces, module)
-		for _, call := range f.Calls {
+		for call := range f.CandidateCalls {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}

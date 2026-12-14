@@ -159,7 +159,10 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 func (b moduleBinder) importEdges(f analysis.Facts) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
-	for _, imp := range f.Imports {
+	for i, imp := range f.Imports {
+		if f.External != nil && f.External.Import(i) {
+			continue
+		}
 		for _, binding := range imp.Bindings {
 			if binding.Namespace || binding.Name == "*" {
 				continue

@@ -12,12 +12,9 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 	for _, name := range names {
 		f := files[name]
 		binder := moduleBinder{ctx, files, limit - len(edges), methods.namespaces}
-		for _, r := range f.References {
+		for r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
-			}
-			if !r.Candidate(f) {
-				continue
 			}
 			kind := r.UseKind()
 			targets, confidence := lexicalReferenceTargets(f, r)
