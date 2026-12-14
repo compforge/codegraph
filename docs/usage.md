@@ -50,6 +50,90 @@ Facts 内部持有完整只读材料，公开字段用于检查；修改字段�
 跨快照共享 Extractor，并通过其 `ExtractionOptions.Cache` 配置有界缓存；
 也可直接复用已持有的 Facts。两种方式都不复用绑定关系，不绕过构图预算。
 
+## 按种子 Document 构建局部图
+
+`Build` 已支持仅提交部分 Document。需要从一批候选材料中挑选补充文件时，用 `BuildLocal`。
+例如调用方掌握同一快照的 doc1、doc2 和一些可能相关的文件，想保留两者之间的调用路径。
+
+```go
+g, report, err := codegraph.BuildLocal(ctx, snapshot, []codegraph.Document{doc1, doc2},
+    codegraph.DocumentExpansion{
+        Policy: codegraph.BetweenSeeds,
+        Candidates: candidates,
+        SourceKinds: []codegraph.RelationKind{codegraph.Calls},
+        MaxHops: 2,
+        MaxAdded: 8,
+    }, codegraph.Options{})
+if err != nil { return err }
+fmt.Println(report.Added, report.Omitted, g.Report().Documents)
+```
+
+| Policy | 补入哪些 Document | 适用场景 |
+|---|---|---|
+| `SeedsOnly`（默认） | 无，忽略候选 | 已明确分析范围 |
+| `BetweenSeeds` | 不同种子之间连续有向依赖路径上的中间文件，默认最多两跳 | 解释多处改动如何协作 |
+| `DirectDependencies` | 种子直接依赖的文件 | 检查下游实现和契约 |
+| `DirectDependents` | 直接依赖种子的文件 | 检查上游调用方 |
+
+例如 `doc1.A → doc3.B → doc2.C` 使 doc3 入选。若两端只共同调用 doc3 中的函数，
+`DirectDependencies` 会选择 doc3，`BetweenSeeds` 不会。路径在下一个种子处结束。
+`SourceKinds` 默认接受 `IsDependency()` 涵盖的语义依赖，目录归属、同名和同目录都不构成路径。
+
+**补充上限。** `MaxAdded` 限制最终补入的不同文件数，种子不占额度，共享文件只计一次。
+零值沿用构图预算，不额外限制数量。要禁用补充，选择 `SeedsOnly`。负数无效。
+额度有限时优先短路径，再比较路径中最弱一条边的置信度，最后按文件路径稳定排序。
+只有剩余额度容得下整条路径所缺的文件时才补入，否则继续考察其他路径。
+`report.Omitted` 列出因额度未入选的相关文件，排除无关候选。该上限不减少探索阶段的输入。
+
+**范围与成本。** 调用方提供同一快照的种子和有界候选集。可以利用导入解析、包成员清单或反向索引
+准备候选。CodeGraph 不读取磁盘，未提供的文件无法补入。未发现上游仅说明本轮材料中缺少证据。
+探索阶段对种子和候选一起构图，所有准入候选都可能被解析，候选集不宜直接使用整个仓库。
+无需探索时直接走 `Build`。如调用方已有覆盖这些文件的图，可以直接使用下节的端点查询。
+
+**证据与预算。** `report.Exploration` 记录探索图的范围和诊断，`Added` 记录按策略选中的非种子路径。
+缩小范围后复用提取缓存并重新绑定，最终关系以返回的 Graph 为准。两次构图分别遵守相同的准入和预算，
+查询预算限制路径探索。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.BuildReport`。
+
+## 三层图投影
+
+同一份已发布的 Graph 可以按声明、文件或目录查询。三个入口共享 `ProjectionOptions`，
+各自返回独立的节点和关系枚举。节点 ID 可交给原图的 `Node` 读取名称、位置和标签。
+
+| 入口 | 节点类型 | 关系类型 | 视图中的关系 |
+|---|---|---|---|
+| `g.SymbolGraph` | `SymbolKind`，与 `Find` 一致的声明 | `SymbolRelationKind` | 直接调用、读写、类型使用、捕获、继承、实现、覆写、成员和词法嵌套，多跳依赖用 `SymbolDependsOn` |
+| `g.DocumentGraph` | `DocumentKind`，普通文件、symlink、gitlink | `DocumentRelationKind` | 跨文件依赖 `DocumentDependsOn`、文件链接 `DocumentLinksTo` |
+| `g.DirectoryGraph` | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryInDirectory` |
+
+例如要了解两个文件是否通过已加载的第三个文件产生调用依赖，可以把两个文件指定为端点。
+
+```go
+view, err := g.DocumentGraph(ctx, codegraph.ProjectionOptions{
+    Endpoints: []string{codegraph.DocumentID("api.go"), codegraph.DocumentID("store.go")},
+    SourceKinds: []codegraph.RelationKind{codegraph.Calls},
+    MaxHops: 2,
+})
+if err != nil { return err }
+for _, edge := range view.Edges {
+    for _, path := range edge.Paths {
+        fmt.Println(edge.Source, edge.Kind, edge.Target, len(path), path[0].Location)
+    }
+}
+```
+
+- `Endpoints` 省略时选择当前层全部节点，显式空切片返回空图。未知 ID 或层次不符返回错误。
+  孤立节点保留。查询只遍历当前快照已发布的材料，不会加载额外文件。
+- `SourceKinds` 按原图的 RelationKind 筛选证据。省略时包含该视图支持的全部关系。
+  直接依赖取自 `IsDependency()`，符号层限声明之间的依赖。原生结构边只在两端都属于本层时保留。
+  例如 Document 指向 Directory 的链接仍可在原图查询。跨层归属、链接和包含关系不参与多跳推导。
+- `MaxHops` 默认一跳。每条路径沿原始有向依赖前进，只穿过未选中端点所对应的声明，
+  遇到选定端点即停止。若 `A.f → B.g` 和 `B.h → C.k` 缺少中间连接，选择 A、C 不会得到两跳路径。
+  Symbol 保留递归，文件和目录视图省略同一节点内部的依赖。目录取文件的直接父目录，独立于语言 namespace。
+- 按起点、终点和关系类型聚合，同一对目录可以同时有父子关系和代码依赖。
+  `Paths` 按跳数、原始关系 ID 排序，每条路径保留各步的位置、置信度和 Evidence。修改结果不影响原图。
+- 受 `QueryTimeout`、`MaxQueryHops`、`MaxResultRows`（按证据路径计）和 `MaxResultBytes` 约束。
+  超出跳数、路径数量或字节预算返回 `ErrQueryBudget`，失败不返回部分图。
+
 ## 查询 namespace 归属
 
 对输入文件或声明，可查询其所在的 Package、Module、Namespace 等组织，以及多个节点的共同祖先。

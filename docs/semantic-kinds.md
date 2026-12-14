@@ -26,6 +26,10 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 逻辑组织。Document 提供材料边界，Symbol 提供声明身份，Relation 把源码组织与语义联系接起来；
 章节式的大纲是这些事实的一种读取方式。
 
+[三层图投影](usage.md#三层图投影) 为 Symbol、Document、Directory 分别定义节点和边的枚举，
+见 [投影值模型](../pkg/projection.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
+每次调用的 `calls` 仍保留在原始路径中。派生关系不写回公开图的 RelationKind 词表。
+
 ## NodeKind 与 RelationKind
 
 NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留哪些事实。评估模型时，既要检查

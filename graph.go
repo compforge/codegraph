@@ -52,6 +52,10 @@ func (g *Graph) Report() BuildReport {
 	return cloneReport(g.report)
 }
 
+func isSymbol(n Node) bool {
+	return n.Location != nil && n.Kind != DocumentNodeKind && !n.Kind.IsOccurrence() && n.Kind != Import && n.Kind != Export
+}
+
 // Find returns declaration nodes in source order. An empty kind matches every
 // declaration kind; an empty qualifiedName matches every name. Source uses,
 // Documents and organizations without a single Location are excluded. Follow declares from a
@@ -60,7 +64,7 @@ func (g *Graph) Report() BuildReport {
 func (g *Graph) Find(path string, kind NodeKind, qualifiedName string) []Node {
 	out := make([]Node, 0)
 	for _, node := range g.nodes {
-		if node.Kind == DocumentNodeKind || node.Kind.IsOccurrence() || node.Kind == Import || node.Kind == Export || node.Location == nil || node.Location.Path != path {
+		if !isSymbol(node) || node.Location.Path != path {
 			continue
 		}
 		if kind != "" && node.Kind != kind {
