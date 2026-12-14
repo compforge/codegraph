@@ -1,4 +1,4 @@
-package graphstore
+package community
 
 import (
 	"slices"

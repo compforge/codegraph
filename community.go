@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/graphstore"
+	"github.com/compforge/codegraph/internal/graphstore/community"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -35,7 +35,7 @@ func DiscoverCommunities(ctx context.Context, ids []string, links []CommunityLin
 // +spec=Each selected pair is assigned to one link community. Each endpoint belongs to every community of its incident links. Isolates remain singletons.
 // +link=component://docs/query.md
 func DiscoverCommunitiesWithOptions(ctx context.Context, ids []string, links []CommunityLink, opts CommunityOptions) (CommunityResult, error) {
-	return graphstore.Communities(ctx, ids, links, opts)
+	return community.Discover(ctx, ids, links, opts)
 }
 
 // DirectoryLevels yields cuts of the directory tree, starting at the selected

@@ -61,6 +61,7 @@ internal/
       generic/                          # 通用 grammar 兜底适配器
     syntax/、module/                     # 共享语法提取及模块绑定算法
   graphstore/                           # GoGraph 引擎、查询限制及引擎值转换
+    community/                          # 关系投影、社区发现算法、归属限制与划分调整
 *_test.go                              # 按核心对象组织的机制测试、公共契约与可执行示例
 tests/semantics/                         # 通过公共 API 验证语言绑定、关系与多阶段语义回归
 tests/corpus/                            # 独立 Go 测试模块：固定仓库、Go / Python / TypeScript 独立参照、覆盖测量与差异证据
