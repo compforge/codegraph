@@ -24,7 +24,7 @@ Directory 表达路径层级，package 和 module 归属遵循语言语义。Com
 - **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
   Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
 - **粒度**。三层使用各自的节点和关系枚举，直接关系索引在发布前建立。查询按端点、关系类型、
-  跳数和预算返回独立结果。多跳依赖必须沿连续的原始关系取证。
+  跳数和预算返回独立结果。调用方把业务问题映射为参数化 Cypher。文件或目录可达性与连续的声明路径分别取证。
 - **证据**。消费侧以已发布的 Node 和 Relation 为事实源。聚合边保留原始关系身份和 Evidence。
   单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
 
@@ -43,8 +43,8 @@ directory.go、tags.go                   # Directory 路径结构与开放 Tag �
 extractor.go                           # 生产侧有界提取、任务与缓存
 builder.go、graph.go                    # 接纳、构图发布及只读查询结果
 local.go                               # 按种子和候选构建局部图
-levels.go、pkg/projection.go             # 三层直接关系索引与各层公开值模型
-projection.go、projection_kinds.go      # 三层查询、路径预算及根包类型别名
+levels.go、pkg/levels.go、level_kinds.go # 三层直接关系索引与各层节点和关系枚举
+cypher.go                              # 三层 Cypher 索引和聚合依赖证据
 compilation.go、build_limits.go          # 单轮构建协调、独立分析额度及失败原子性
 selection.go、assembly.go                # 内部实体选择与按需公共图装配
 resource_semantics.go、semantics/       # 通用资源引用机制与显式启用的平台语义包

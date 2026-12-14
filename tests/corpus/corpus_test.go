@@ -284,14 +284,14 @@ func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (
 		}
 		a.Facts = append(a.Facts, facts)
 	}
-	// Check that query projection delivers the same published evidence as the
-	// direct accessors. This verifies transport, not semantic ground truth.
+	// Compare every original fact with the direct accessors. Cypher also exposes
+	// document and directory dependencies derived from those same facts.
 	for _, check := range []struct {
 		query, key string
 		values     map[string]any
 	}{
 		{"MATCH (n) RETURN n", "n", nodeValues(a.Nodes)},
-		{"MATCH ()-[r]->() RETURN r", "r", relationValues(a.Relations)},
+		{"MATCH ()-[r]->() WHERE r.kind <> 'depends_on' RETURN r", "r", relationValues(a.Relations)},
 	} {
 		rows, err := g.Query(ctx, check.query, nil)
 		if err != nil {

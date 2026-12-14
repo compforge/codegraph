@@ -40,7 +40,6 @@ const (
 	SymbolOverrides      = pkg.SymbolOverrides
 	SymbolContains       = pkg.SymbolContains
 	SymbolEncloses       = pkg.SymbolEncloses
-	SymbolDependsOn      = pkg.SymbolDependsOn
 	DocumentFile         = pkg.DocumentFile
 	DocumentGitlink      = pkg.DocumentGitlink
 	DocumentSymlink      = pkg.DocumentSymlink
@@ -50,7 +49,3 @@ const (
 	DirectoryDependsOn   = pkg.DirectoryDependsOn
 	DirectoryInDirectory = pkg.DirectoryInDirectory
 )
-
-type SymbolGraph = pkg.Projection[SymbolKind, SymbolRelationKind]
-type DocumentGraph = pkg.Projection[DocumentKind, DocumentRelationKind]
-type DirectoryGraph = pkg.Projection[DirectoryKind, DirectoryRelationKind]

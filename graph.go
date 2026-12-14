@@ -23,7 +23,7 @@ type Graph struct {
 	limits         graphstore.Limits
 	timeout        time.Duration
 	storeMu        sync.Mutex
-	store          *graphstore.Store
+	store          *queryIndex
 	namespaceMu    sync.Mutex
 	namespaceIndex *namespaceIndex
 }
@@ -131,7 +131,9 @@ func (g *Graph) adjacent(id string, incoming bool, kinds ...RelationKind) []Rela
 	return relations
 }
 
-// Query returns detached Go values: Node, Relation, Path, scalar values,
+// Query runs read-only Cypher across source facts and aggregated document
+// and directory dependencies. Use sourceRelationIds to recover the original facts.
+// It returns detached Go values: Node, Relation, Path, scalar values,
 // []any and map[string]any. Integer scalars are int64. No partial rows are
 // returned when execution fails. Variable paths require explicit upper bounds.
 // +rule=`Query entities must use source identities; Cypher id(n) is opaque and not portable between batches`
@@ -175,6 +177,9 @@ func (g *Graph) project(v any) (any, error) {
 	case graphstore.Entity:
 		if v.Relation {
 			r, ok := g.relations[v.ID]
+			if !ok {
+				r, ok = g.store.dependencies[v.ID]
+			}
 			if !ok {
 				return nil, fmt.Errorf("unknown relation %s", v.ID)
 			}
@@ -225,13 +230,16 @@ func (g *Graph) project(v any) (any, error) {
 	}
 }
 
-func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relations map[string]Relation) (*graphstore.Store, error) {
-	s := graphstore.New(g.limits)
+func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relations map[string]Relation) (*queryIndex, error) {
+	s := &queryIndex{Store: graphstore.New(g.limits), dependencies: make(map[string]Relation)}
 	for _, n := range nodes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		props := map[string]any{"id": n.ID, "kind": string(n.Kind), "name": n.Name, "qualifiedName": n.QualifiedName, "language": n.Language, "snapshot": g.snapshot, "entrypoint": n.Entrypoint}
+		if level, kind := g.levels.nodeKind(n.ID); level != "" {
+			props["level"], props["levelKind"] = level, kind
+		}
 		if n.Kind.IsOccurrence() {
 			props["receiver"] = n.Receiver
 			props["referenceKind"] = string(n.ReferenceKind)
@@ -327,9 +335,18 @@ func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relation
 			return nil, err
 		}
 		props := map[string]any{"id": r.ID, "kind": string(r.Kind), "source": r.Source, "target": r.Target, "confidence": string(r.Confidence), "bases": evidenceBases(r), "evidenceData": evidenceJSON(r), "path": r.Location.Path, "line": r.Location.Line, "column": r.Location.Column, "startByte": r.Location.StartByte, "endByte": r.Location.EndByte}
+		if level := g.levels.relationLevel(r); level != "" {
+			props["level"] = level
+		}
 		if err := s.AddEdge(r.Source, r.Target, string(r.Kind), props); err != nil {
 			return nil, err
 		}
+	}
+	if err := indexDependencies(ctx, s, g.levels.documents, relations, "document"); err != nil {
+		return nil, err
+	}
+	if err := indexDependencies(ctx, s, g.levels.directories, relations, "directory"); err != nil {
+		return nil, err
 	}
 	return s, nil
 }

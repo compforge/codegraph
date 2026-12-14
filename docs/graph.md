@@ -15,14 +15,17 @@ Directory Graph     . ────depends_on──────▶ lib
 
 ## 节点与关系
 
-| 入口 | 节点类型 | 关系类型 | 视图中的关系 |
+三层共享只读 [Cypher 查询](query.md#查询三层图)。各层索引确定直接关系，调用方选择遍历的关系与路径长度。
+`depends_on` 只连接文件对或目录对。Symbol 路径保留每一步的具体关系。
+
+| 层级 | 节点类型 | 关系类型 | 直接关系 |
 |---|---|---|---|
-| `g.SymbolGraph` | `SymbolKind`，与 `Find` 一致的声明 | `SymbolRelationKind` | 直接调用、读写、类型使用、捕获、继承、实现、覆写、成员和词法嵌套，多跳依赖用 `SymbolDependsOn` |
-| `g.DocumentGraph` | `DocumentKind`，普通文件、symlink、gitlink | `DocumentRelationKind` | 跨文件依赖 `DocumentDependsOn`、文件链接 `DocumentLinksTo` |
-| `g.DirectoryGraph` | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryInDirectory` |
+| Symbol | `SymbolKind`，与 `Find` 一致的声明 | `SymbolRelationKind` | 直接调用、读写、类型使用、捕获、继承、实现、覆写、成员和词法嵌套 |
+| Document | `DocumentKind`，普通文件、symlink、gitlink | `DocumentRelationKind` | 跨文件依赖 `DocumentDependsOn`、文件链接 `DocumentLinksTo` |
+| Directory | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryInDirectory` |
 
 
-三个层次使用[独立的枚举](../pkg/projection.go)，节点沿用 Graph 的 ID。Symbol 取可定位的声明，
+三个层次使用[独立的枚举](../pkg/levels.go)，节点沿用 Graph 的 ID。Symbol 取可定位的声明，
 保留函数、类型和成员等具体类别。导入项、使用位置和没有唯一源码位置的合成组织节点可从原图读取。
 Document 按材料身份区分普通文件、符号链接和 gitlink，材料分类仍读 Tags。
 Directory 取已提供材料的祖先目录，根目录为 `.`。包和模块的语言含义见[命名空间](namespaces.md)。

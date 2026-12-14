@@ -29,7 +29,8 @@ Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 
 **一次构建，三层查询。** `Build` 接受已选定的材料，`BuildLocal` 还可以从候选材料中补入
-两个种子文件之间的中间文件或直接上下游。Graph 在发布前建立三层直接关系索引，多跳路径按需查询。
+两个种子文件之间的中间文件或直接上下游。通过只读 Cypher 查询声明的调用、继承和实现，或沿 `depends_on` 查询文件与目录依赖。
+聚合边保留原始关系 ID，可回查每个发生位置。
 见[构图与补料](docs/build.md)、[三层模型](docs/graph.md)和[查询示例](docs/query.md)。
 
 函数、类型、字段等声明构成符号节点，调用、引用、成员归属、导入及类型关系

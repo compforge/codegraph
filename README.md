@@ -36,8 +36,8 @@ the supplied scope without scanning repositories or downloading dependencies.
 
 **Build once and query at three levels.** `Build` accepts an explicit set of documents.
 `BuildLocal` can add intermediate files or direct neighbors from supplied candidates.
-Each publication includes three direct edge indexes. Queries follow the original dependencies for
-multi-hop paths. See [building](docs/build.md), [the graph model](docs/graph.md) and [queries](docs/query.md).
+Read-only Cypher queries can follow symbol relationships or traverse `depends_on` between
+files or directories. Each aggregate edge points back to the original relationship IDs. See [building](docs/build.md), [the graph model](docs/graph.md) and [queries](docs/query.md).
 
 Declarations such as functions, types, and fields form symbol nodes.
 Calls, references, membership, imports, and type relationships connect them. The graph also retains

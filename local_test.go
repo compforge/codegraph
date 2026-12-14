@@ -50,9 +50,9 @@ func TestLocalDocumentPolicies(t *testing.T) {
 				t.Fatal("unrelated candidate leaked into publication")
 			}
 			if tc.policy == BetweenSeeds {
-				v := projectForTest(t, g, g.DocumentGraph, ProjectionOptions{Endpoints: []string{seeds[0].ID(), seeds[1].ID()}, SourceKinds: []RelationKind{Calls}, MaxHops: 2})
-				if len(v.Edges) != 1 || len(v.Edges[0].Paths) != 1 || len(v.Edges[0].Paths[0]) != 2 {
-					t.Fatalf("final proof missing: %+v", v)
+				rows := query(t, g, `MATCH p=(:Function {name:'A'})-[:calls*1..2]->(:Function {name:'C'}) RETURN p`, nil)
+				if len(rows) != 1 || len(rows[0]["p"].(Path).Relations) != 2 {
+					t.Fatalf("final proof missing: %v", rows)
 				}
 			}
 		})
@@ -182,5 +182,18 @@ func TestLocalDirectExpansionIgnoresUnrelatedEdges(t *testing.T) {
 	}, Options{MaxResultRows: 1})
 	if err != nil || !slices.Equal(report.Added, []string{"b.go"}) {
 		t.Fatalf("direct expansion: %+v, %v", report.Added, err)
+	}
+}
+
+func TestLocalExpansionProofBudget(t *testing.T) {
+	seeds := []Document{{Path: "a.go", Content: []byte("package p;func A(){B();B()}")}, {Path: "c.go", Content: []byte("package p;func C(){}")}}
+	candidates := []Document{{Path: "b.go", Content: []byte("package p;func B(){C()}")}}
+	for _, policy := range []ExpansionPolicy{DirectDependencies, BetweenSeeds} {
+		for _, opts := range []Options{{MaxResultRows: 1}, {MaxResultBytes: 1}} {
+			g, _, err := BuildLocal(t.Context(), "budget", seeds, DocumentExpansion{Policy: policy, Candidates: candidates}, opts)
+			if g != nil || !errors.Is(err, ErrQueryBudget) {
+				t.Fatalf("%s: %v, %v", policy, g, err)
+			}
+		}
 	}
 }
