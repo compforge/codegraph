@@ -1,5 +1,5 @@
-// Package graphstore owns the GoGraph boundary; its public-to-parent types are
-// detached references and Go values, never syntax or graph-engine objects.
+// Package graphstore wraps the GoGraph property graph and Cypher engine.
+// Query results contain detached references and Go values.
 package graphstore
 
 import (

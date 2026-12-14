@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/graphstore/community"
+	"github.com/compforge/codegraph/internal/community"
 	"github.com/compforge/codegraph/pkg"
 )
 
