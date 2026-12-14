@@ -1,6 +1,9 @@
 package analysis
 
-import "github.com/compforge/codegraph/pkg"
+import (
+	"github.com/compforge/codegraph/pkg"
+	gts "github.com/odvcencio/gotreesitter"
+)
 
 type Span struct{ Start, End int }
 type Declaration struct {
@@ -14,6 +17,8 @@ type Declaration struct {
 	NameSpan Span
 	// SignatureSpan is the declaration header without its implementation body.
 	SignatureSpan Span
+	// Method retains detached signature facts for method contract resolution.
+	Method *gts.SignatureFact
 	// Parent is the enclosing declaration index, or -1 for a file-level declaration.
 	Parent int
 	// Receiver is an explicit nonlexical member owner, bound by the language adapter.

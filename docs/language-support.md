@@ -52,7 +52,7 @@ Capabilities.References 声明可提取角色，SourceItems 声明 Import / Expo
 |---|---|---|
 | Go | calls、references、extends | Import 保存显式别名及未解析路径；隐式本地名依赖已加载包名；无独立 Export 语法节点 |
 | Python | calls、references、extends、decorates | Import 保留每项名称和 alias；decorator 应用连接已保留声明；不以 Export 伪造隐式公开名称或动态 `__all__` |
-| JS / TS / TSX | calls、references、extends、decorates；TS / TSX 另有 implements | Import / Export 保留具名、default、namespace、通配、侧效应项及 typeOnly；支持嵌套具名 namespace 的显式导出 |
+| JS / TS / TSX | calls、references、extends、decorates；TS / TSX 另有 implements、overrides | Import / Export 保留具名、default、namespace、通配、侧效应项及 typeOnly；支持嵌套具名 namespace 的显式导出 |
 | 其他 grammar | 未提供 | 声明支持不自动获得源码使用、导入项或修饰应用能力 |
 
 动态基类表达式保留角色与原文，不求值；未解析基类/接口的角色不依赖目标是否入图。
@@ -131,8 +131,14 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 泛型替换、变参接口、嵌入接口方法及方法/回调的参数传递不扩展实现候选。
 
 interface 嵌入形成 extends，struct 嵌入表达组合。
-同包具名类型的直接方法名集合可提出 heuristic / method_name_set 的 implements；
-该证据不验证签名、值/指针方法集或类型约束。空接口、嵌入接口和类型项接口不参与推断，提升方法不展开。
+同包具名类型按接口的全部直接方法匹配。比较参数和结果的顺序、数量、类型身份及变参标记，
+忽略参数与结果名。支持预声明类型（含 byte / uint8 等别名）和同包唯一绑定的具名类型。
+任一必需方法缺失或签名明确冲突时，整个接口都不建立实现关系。类型身份未确定时，
+例如涉及未解析的导入或复合类型，仅保留 heuristic / method_name_set 类型候选。
+
+全部匹配时，类型和对应方法各自发布 scoped 的 implements。类型边的 value_method_set 表示
+值方法集已满足契约，pointer_method_set 表示至少一个必需方法使用指针接收者，只有指针方法集满足契约。
+两者都以具名类型为端点。方法边使用 method_signature。空接口、嵌入接口和类型项接口不参与推断，提升方法不展开。
 
 不评估 build tags、第三方模块或编译器类型检查；//go:embed 记录 unsupported_resource，不读取嵌入资源。
 能力测量与独立参照见 [Go 仓库评测](corpus.md)。
@@ -196,7 +202,12 @@ this、显式类型、局部实例初始化及显式导入的类可提供候选�
 接收者未知时只在同模块提出同名方法候选。
 
 具名基类和显式接口关系形成 extends / implements；唯一语法绑定为 exact，多个目标保持 scoped。
-继承方法查找复用已绑定类型关系，运行时分派仍未证明。
+TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类方法（overrides / base_method），
+沿显式 implements 查找接口方法及其继承的契约（implements / interface_method）。
+只关联唯一候选，比较已声明的参数、可选性、变参和返回类型，允许实现忽略尾部参数。
+构造器、以 `#` 开头的私有名称、重载歧义和带方法类型参数的签名不参与匹配。
+方法边的精度最高为 scoped，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
+泛型替换或完整的结构类型兼容性。显式类型引用的 exact 只说明目标绑定已确定。
 独立编译器参照与未评估范围见 [TypeScript 仓库评测](typescript-corpus.md)。
 
 ### 调用参数与资源引用

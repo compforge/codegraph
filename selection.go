@@ -131,9 +131,9 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 		if !(anchors[r.Source] || candidates[r.Source]) || !(anchors[r.Target] || candidates[r.Target]) {
 			continue
 		}
-		switch RelationKind(r.Kind) {
-		case Calls, Reads, Writes, UsesType, Captures, UsesResource, Aliases, Extends, Implements:
-		case Encloses, Contains:
+		switch {
+		case r.Kind.IsDependency():
+		case r.Kind == Encloses || r.Kind == Contains:
 			if !anchors[r.Source] || !candidates[r.Target] {
 				continue
 			}

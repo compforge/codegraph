@@ -151,6 +151,8 @@ const (
 	References RelationKind = "references"
 	Extends    RelationKind = "extends"
 	Implements RelationKind = "implements"
+	// Overrides connects a derived method to the base method it replaces.
+	Overrides RelationKind = "overrides"
 	// OccursIn connects a source-use node to its nearest retained declaration,
 	// or its Document when no declaration encloses the use.
 	OccursIn RelationKind = "occurs_in"

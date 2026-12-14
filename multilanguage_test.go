@@ -237,6 +237,9 @@ func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
 		if cap.Language == "go" || cap.Language == "typescript" || cap.Language == "tsx" {
 			relations = append(relations, Implements)
 		}
+		if cap.Language == "typescript" || cap.Language == "tsx" {
+			relations = append(relations, Overrides)
+		}
 		relations = append([]RelationKind{InNamespace}, relations...)
 		if len(cap.Declarations) == 0 || !reflect.DeepEqual(cap.Relations, relations) || len(cap.Markers) != 5 {
 			t.Fatal(cap)

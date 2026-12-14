@@ -2,8 +2,6 @@ package golang
 
 import (
 	"context"
-	"path"
-	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/pkg"
@@ -96,68 +94,6 @@ func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, 
 			for _, target := range eligible {
 				if err := add(Edge{Source: analysis.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
 					return nil, nil, err
-				}
-			}
-		}
-		if f.Language != "go" {
-			continue
-		}
-		for i, d := range f.Declarations {
-			if d.Parent != -1 || d.Kind != "struct" && d.Kind != "type" {
-				continue
-			}
-			methods := map[string]bool{}
-			for _, q := range names {
-				other := files[q]
-				if other.Language != "go" || path.Dir(q) != path.Dir(p) || other.Package != f.Package || strings.HasSuffix(q, "_test.go") && !strings.HasSuffix(p, "_test.go") {
-					continue
-				}
-				for _, m := range other.Declarations {
-					if m.Kind == "method" && m.Receiver == d.Name {
-						methods[m.Name] = true
-					}
-				}
-			}
-			for _, q := range names {
-				other := files[q]
-				if other.Language != "go" || path.Dir(q) != path.Dir(p) || other.Package != f.Package || strings.HasSuffix(q, "_test.go") && !strings.HasSuffix(p, "_test.go") {
-					continue
-				}
-				for j, iface := range other.Declarations {
-					if err := ctx.Err(); err != nil {
-						return nil, nil, err
-					}
-					if iface.Kind != "interface" || iface.Parent != -1 {
-						continue
-					}
-					// Empty interfaces and embedded/type-term interfaces would yield overly
-					// broad matches from this direct-method vocabulary; exclude them from inference.
-					complete := true
-					for _, h := range other.TypeRelations {
-						if h.Owner == j {
-							complete = false
-						}
-					}
-					for _, issue := range other.Issues {
-						if issue.Relation == "extends" && issue.Start >= iface.Start && issue.End <= iface.End {
-							complete = false
-						}
-					}
-					count := 0
-					for _, m := range other.Declarations {
-						if m.Kind == "method" && m.Parent == j {
-							count++
-							if !methods[m.Name] {
-								complete = false
-							}
-						}
-					}
-					if !complete || count == 0 {
-						continue
-					}
-					if err := add(Edge{Source: analysis.SourceRef(p, i), Target: analysis.SourceRef(q, j), Kind: "implements", Confidence: analysis.Heuristic, Basis: "method_name_set", Path: p, Span: d.Span}); err != nil {
-						return nil, nil, err
-					}
 				}
 			}
 		}

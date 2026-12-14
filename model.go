@@ -106,6 +106,7 @@ const (
 	References  = pkg.References
 	Extends     = pkg.Extends
 	Implements  = pkg.Implements
+	Overrides   = pkg.Overrides
 	OccursIn    = pkg.OccursIn
 	Aliases     = pkg.Aliases
 	LinksTo     = pkg.LinksTo
