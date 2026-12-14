@@ -15,7 +15,7 @@ import (
 func TestCommunityProjection(t *testing.T) {
 	ids := []string{"z", "a", "hub", "b", "a", "solo"}
 	links := []cg.CommunityLink{{Source: "a", Target: "hub"}, {Source: "hub", Target: "a"}, {Source: "b", Target: "hub"}, {Source: "b", Target: "hub"}, {Source: "z", Target: "z"}, {Source: "z", Target: "outside"}}
-	want := []cg.Community{{Members: []string{"a", "b", "hub"}, Representative: "hub", InternalEdges: 2}, {Members: []string{"solo"}}, {Members: []string{"z"}}}
+	want := []cg.Community{{Members: []string{"a", "b", "hub"}, Representative: "hub", InternalEdges: 2, InternalWeight: 2}, {Members: []string{"solo"}}, {Members: []string{"z"}}}
 	for range 2 {
 		got, err := cg.DiscoverCommunities(t.Context(), ids, links)
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -92,9 +92,11 @@ func TestCommunityConnectivity(t *testing.T) {
 		if slices.Contains(c.Members, "x") {
 			want[i].Members = slices.DeleteFunc(slices.Clone(c.Members), func(s string) bool { return s == "x" })
 			want[i].InternalEdges--
+			want[i].InternalWeight--
 		} else {
 			want[i].Members = append(slices.Clone(c.Members), "x")
 			want[i].InternalEdges++
+			want[i].InternalWeight++
 		}
 	}
 	for range 2 {
@@ -164,9 +166,9 @@ func TestLinkCommunities(t *testing.T) {
 		link("x", "a"), link("a", "b"), link("x", "x"), link("z", "outside"),
 	}
 	want := []cg.Community{
-		{Members: []string{"a", "b", "x"}, Representative: "a", InternalEdges: 3, BoundaryEdges: 2,
+		{Members: []string{"a", "b", "x"}, Representative: "a", InternalEdges: 3, BoundaryEdges: 2, InternalWeight: 3, BoundaryWeight: 2,
 			AssignedLinks: []cg.CommunityLink{link("a", "b"), link("a", "x"), link("b", "x")}},
-		{Members: []string{"c", "d", "x"}, Representative: "c", InternalEdges: 3, BoundaryEdges: 2,
+		{Members: []string{"c", "d", "x"}, Representative: "c", InternalEdges: 3, BoundaryEdges: 2, InternalWeight: 3, BoundaryWeight: 2,
 			AssignedLinks: []cg.CommunityLink{link("c", "d"), link("c", "x"), link("d", "x")}},
 		{Members: []string{"z"}},
 	}
@@ -195,7 +197,7 @@ func TestLinkCommunities(t *testing.T) {
 		t.Fatal(split, err)
 	}
 	// At this cut the base pair is internal to the triangle but owned separately.
-	if split.Communities[1].InternalEdges != 3 || len(split.Communities[1].AssignedLinks) != 2 {
+	if split.Communities[1].InternalEdges != 3 || split.Communities[1].InternalWeight != 3 || len(split.Communities[1].AssignedLinks) != 2 {
 		t.Fatal(split)
 	}
 }
@@ -268,7 +270,7 @@ func TestCommunityWeightedLeiden(t *testing.T) {
 			{Source: "a", Target: "d", Weight: tc.ad}, {Source: "b", Target: "c", Weight: tc.ad},
 		}
 		got, err := cg.DiscoverCommunities(t.Context(), ids, links)
-		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"a", tc.want}) || got[0].InternalEdges != 1 || got[0].BoundaryEdges != 2 {
+		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"a", tc.want}) || got[0].InternalEdges != 1 || got[0].BoundaryEdges != 2 || got[0].InternalWeight != 4 || got[0].BoundaryWeight != 2 {
 			t.Fatal(tc, got, err)
 		}
 		for i := range links {
@@ -330,12 +332,81 @@ func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
 
 func TestCommunityUniformScale(t *testing.T) {
 	ids := []string{"a", "b", "h"}
-	for _, weight := range []float64{math.SmallestNonzeroFloat64, math.MaxFloat64} {
+	for _, weight := range []float64{math.SmallestNonzeroFloat64, math.MaxFloat64 / 2} {
 		links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: weight}, {Source: "b", Target: "h", Weight: weight}}
 		opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 1.0 / 3}}
 		got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
-		if err != nil || len(got.Communities) != 1 || !slices.Equal(got.Communities[0].AssignedLinks, links) {
+		if err != nil || len(got.Communities) != 1 || got.Communities[0].InternalWeight != 2*weight || !slices.Equal(got.Communities[0].AssignedLinks, links) {
 			t.Fatal(weight, got, err)
 		}
+	}
+}
+
+// +case=Each vertex has two neighbors. Only the strongest internal pair
+// determines the two candidates for representative. The lower ID wins.
+func TestCommunityWeightedRepresentative(t *testing.T) {
+	ids := []string{"c", "b", "a"}
+	links := []cg.CommunityLink{
+		{Source: "a", Target: "b"},
+		{Source: "c", Target: "a"},
+		{Source: "c", Target: "b", Weight: 4, Confidence: cg.Scoped},
+		{Source: "b", Target: "c", Weight: 8, Confidence: cg.Heuristic},
+	}
+	for _, alg := range []cg.CommunityAlgorithm{cg.Leiden{}, cg.LinkCommunities{MinSimilarity: 0.1}} {
+		result, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, cg.CommunityOptions{Algorithm: alg})
+		if err != nil || len(result.Communities) != 1 {
+			t.Fatal(alg, result, err)
+		}
+		c := result.Communities[0]
+		if c.InternalEdges != 3 || c.InternalWeight != 5 || c.BoundaryWeight != 0 || c.Representative != "b" {
+			t.Fatal(alg, c)
+		}
+	}
+}
+
+// +case=Repeated evidence for one pair contributes once, while two distinct
+// pairs contribute additively to a contracted edge.
+func TestContractCommunities(t *testing.T) {
+	owner := map[string]string{"a": "Y", "b": "X", "c": "X", "d": "Y", "e": "Z", "f": "I"}
+	links := []cg.CommunityLink{
+		{Source: "a", Target: "b", Weight: 4, Confidence: cg.Scoped},
+		{Source: "b", Target: "a", Weight: 8, Confidence: cg.Heuristic},
+		{Source: "c", Target: "d", Weight: 2},
+		{Source: "e", Target: "a", Confidence: cg.NameOnly},
+		{Source: "b", Target: "c", Weight: 20},
+		{Source: "f", Target: "f"}, {Source: "f", Target: "outside"},
+	}
+	want := []cg.CommunityLink{{Source: "X", Target: "Y", Weight: 5}, {Source: "Y", Target: "Z", Weight: 0.5}}
+	for range 2 {
+		ids, edges, err := cg.ContractCommunities(t.Context(), owner, links)
+		if err != nil || !slices.Equal(ids, []string{"I", "X", "Y", "Z"}) || !slices.Equal(edges, want) {
+			t.Fatal(ids, edges, err)
+		}
+		got, err := cg.DiscoverCommunities(t.Context(), ids, edges)
+		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"I"}) || got[1].InternalWeight != 5.5 || got[1].Representative != "Y" {
+			t.Fatal(got, err)
+		}
+		slices.Reverse(links)
+	}
+}
+
+func TestCommunityWeightErrors(t *testing.T) {
+	ids := []string{"a", "b", "h"}
+	owner := map[string]string{"a": "X", "b": "X", "h": "Y"}
+	links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: math.MaxFloat64}, {Source: "b", Target: "h", Weight: math.MaxFloat64}}
+	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 1.0 / 3}}
+	if got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts); err == nil || got.Communities != nil {
+		t.Fatal(got, err)
+	}
+	for _, w := range []float64{math.MaxFloat64, math.NaN(), -1} {
+		links[0].Weight = w
+		if ids, out, err := cg.ContractCommunities(t.Context(), owner, links); err == nil || ids != nil || out != nil {
+			t.Fatal(ids, out, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if ids, out, err := cg.ContractCommunities(ctx, owner, nil); !errors.Is(err, context.Canceled) || ids != nil || out != nil {
+		t.Fatal(ids, out, err)
 	}
 }

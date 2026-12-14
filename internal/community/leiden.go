@@ -72,7 +72,7 @@ func (g projection) arcScale(ctx context.Context) (int, error) {
 
 // +spec=A refinement must reduce net connectivity cost, preserve source connectivity and never increase the weight of cut links. Nets do not create links.
 // +link=component://docs/query.md
-func vertexCommunities(ctx context.Context, nodes []string, index map[string]int, g projection, labels []int, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
+func vertexCommunities(ctx context.Context, nodes []string, g projection, labels []int, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
 	adj := g.adj
 	var result pkg.CommunityResult
 	if len(policy.Nets) > 0 {
@@ -85,7 +85,7 @@ func vertexCommunities(ctx context.Context, nodes []string, index map[string]int
 				labels[i] = -1 - i
 			}
 		}
-		before, after, err := refineCommunities(ctx, nodes, index, g, labels, policy)
+		before, after, err := refineCommunities(ctx, nodes, g.index, g, labels, policy)
 		if err != nil {
 			return pkg.CommunityResult{}, err
 		}
@@ -95,7 +95,6 @@ func vertexCommunities(ctx context.Context, nodes []string, index map[string]int
 	// must survive as its own member, even for an entirely edgeless projection.
 	var out []pkg.Community
 	groups := map[int]int{}
-	best := map[int]int{}
 	for i, id := range nodes {
 		if err := ctx.Err(); err != nil {
 			return pkg.CommunityResult{}, err
@@ -113,21 +112,6 @@ func vertexCommunities(ctx context.Context, nodes []string, index map[string]int
 		}
 		c := &out[pos]
 		c.Members = append(c.Members, id)
-		degree := 0
-		for _, j := range adj[i] {
-			if labels[j] != label {
-				c.BoundaryEdges++
-				continue
-			}
-			degree++
-			if i < int(j) {
-				c.InternalEdges++
-			}
-		}
-		if degree > best[label] {
-			best[label] = degree
-			c.Representative = id
-		}
 	}
 	result.Communities = out
 	return result, nil

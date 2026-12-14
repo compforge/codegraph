@@ -46,12 +46,16 @@ func (Leiden) communityAlgorithm()          {}
 func (LinkCommunities) communityAlgorithm() {}
 
 // Community includes each undirected internal pair once. BoundaryEdges counts
-// the pairs with one endpoint outside this community.
+// the pairs with one endpoint outside this community. The two weights sum
+// effective link strengths over those same pairs, regardless of assignment.
+// Representative maximizes internal weighted degree, breaking ties by ID.
 type Community struct {
 	Members        []string
 	Representative string
 	InternalEdges  int
 	BoundaryEdges  int
+	InternalWeight float64
+	BoundaryWeight float64
 
 	// AssignedLinks contains the pairs assigned to this link community,
 	// in canonical endpoint order with effective weights (zero denotes 1). It is nil for vertex partitions.

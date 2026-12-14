@@ -24,14 +24,39 @@ func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts
 	nodes := slices.Clone(ids)
 	slices.Sort(nodes)
 	nodes = slices.Compact(nodes)
+	g, err := project(ctx, nodes, links)
+	if err != nil {
+		return pkg.CommunityResult{}, err
+	}
+	// Rescale only arithmetic. AssignedLinks retains the caller's units.
+	if g.largest > 1 {
+		for _, w := range g.weights {
+			if w/g.largest == 0 {
+				return pkg.CommunityResult{}, fmt.Errorf("community weight %g underflows relative to %g", w, g.largest)
+			}
+		}
+	}
+	result, err := g.partition(ctx, nodes, opts)
+	if err != nil {
+		return pkg.CommunityResult{}, err
+	}
+	if err := g.summarize(ctx, result.Communities); err != nil {
+		return pkg.CommunityResult{}, err
+	}
+	return result, nil
+}
+
+// Both discovery and contraction deduplicate original pairs before grouping.
+// The caller supplies sorted, unique node IDs.
+func project(ctx context.Context, nodes []string, links []pkg.CommunityLink) (projection, error) {
 	index := make(map[string]int, len(nodes))
 	for i, id := range nodes {
 		index[id] = i
 	}
-	g := projection{adj: make([][]graph.NodeID, len(nodes)), weights: make(map[linkPair]float64)}
+	g := projection{index: index, adj: make([][]graph.NodeID, len(nodes)), weights: make(map[linkPair]float64)}
 	for _, e := range links {
 		if err := ctx.Err(); err != nil {
-			return pkg.CommunityResult{}, err
+			return projection{}, err
 		}
 		a, ok := index[e.Source]
 		b, found := index[e.Target]
@@ -40,7 +65,7 @@ func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts
 		}
 		w := e.EffectiveWeight()
 		if !(w > 0) || math.IsInf(w, 0) {
-			return pkg.CommunityResult{}, fmt.Errorf("invalid community link %q-%q: weight %g, confidence %q", e.Source, e.Target, e.Weight, e.Confidence)
+			return projection{}, fmt.Errorf("invalid community link %q-%q: weight %g, confidence %q", e.Source, e.Target, e.Weight, e.Confidence)
 		}
 		g.largest = max(w, g.largest)
 		pair := linkAt(a, graph.NodeID(b))
@@ -52,17 +77,13 @@ func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts
 		g.adj[a] = append(g.adj[a], graph.NodeID(b))
 		g.adj[b] = append(g.adj[b], graph.NodeID(a))
 	}
-	// Rescale only arithmetic. AssignedLinks retains the caller's units.
-	if g.largest > 1 {
-		for _, w := range g.weights {
-			if w/g.largest == 0 {
-				return pkg.CommunityResult{}, fmt.Errorf("community weight %g underflows relative to %g", w, g.largest)
-			}
-		}
-	}
 	for _, row := range g.adj {
 		slices.Sort(row)
 	}
+	return g, nil
+}
+
+func (g projection) partition(ctx context.Context, nodes []string, opts pkg.CommunityOptions) (pkg.CommunityResult, error) {
 	switch algorithm := opts.Algorithm.(type) {
 	case nil, pkg.Leiden:
 	case *pkg.Leiden:
@@ -84,10 +105,11 @@ func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts
 	if err != nil {
 		return pkg.CommunityResult{}, err
 	}
-	return vertexCommunities(ctx, nodes, index, g, labels, opts.Policy)
+	return vertexCommunities(ctx, nodes, g, labels, opts.Policy)
 }
 
 type projection struct {
+	index   map[string]int
 	adj     [][]graph.NodeID
 	weights map[linkPair]float64
 	largest float64
@@ -105,4 +127,47 @@ func (g projection) weight(i int, j graph.NodeID) float64 {
 
 func (g projection) relativeWeight(i int, j graph.NodeID) float64 {
 	return g.weight(i, j) / g.largest
+}
+
+// +spec=Measure the subgraph induced by the final members, even if an
+// internal link is assigned to another overlapping community.
+// +link=component://docs/query.md
+func (g projection) summarize(ctx context.Context, groups []pkg.Community) error {
+	// Stamp membership once per group without clearing a full bitmap.
+	membership := make([]int, len(g.adj))
+	for k := range groups {
+		c := &groups[k]
+		for _, id := range c.Members {
+			membership[g.index[id]] = k + 1
+		}
+		var best float64
+		for _, id := range c.Members {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			i := g.index[id]
+			var strength float64
+			for _, j := range g.adj[i] {
+				w := g.weight(i, j)
+				if membership[j] != k+1 {
+					c.BoundaryEdges++
+					c.BoundaryWeight += w
+					continue
+				}
+				strength += w
+				if i < int(j) {
+					c.InternalEdges++
+					c.InternalWeight += w
+				}
+			}
+			// Members are sorted, so the first maximum wins ties.
+			if strength > best {
+				best, c.Representative = strength, id
+			}
+		}
+		if math.IsInf(c.InternalWeight, 1) || math.IsInf(c.BoundaryWeight, 1) {
+			return fmt.Errorf("community containing %q: weight sum overflows float64", c.Members[0])
+		}
+	}
+	return ctx.Err()
 }
