@@ -13,7 +13,7 @@ CodeGraph 只分析显式提供的材料，使相同输入的结果不受本机 
 ## 材料类别与语法格式
 
 Document、Directory 在图中分别使用 `Document`、`Directory` NodeKind，联系由 RelationKind 表达。
-物料分类统一保存于 Tags，不另设 DocumentKind 或 DirectoryKind。Language 描述 grammar，Gitlink
+物料分类统一保存于 Tags。[图投影](usage.md#三层图投影) 的 DocumentKind 和 DirectoryKind 只描述视图节点。Language 描述 grammar，Gitlink
 保存调用方提供的子模块 commit，Symlink 保存原始目标路径。两种链接分别带 gitlink / symlink 标签，
 跳过格式分类和语法解析，不因路径类似源码而带 source 标签；直接路径角色标签仍然累加。
 
