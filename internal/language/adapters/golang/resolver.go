@@ -13,7 +13,10 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) 
 	files, names, module := s.scope.Files, s.scope.Names, s.scope.Module
 	methods := &methodIndex{newNamespaces(index), names, analysis.NewMethodIndex(index)}
 	namespaces := methods.namespaces
-	var edges []Edge
+	edges, err := resolveImplementations(ctx, index, names, limit)
+	if err != nil {
+		return nil, nil, err
+	}
 	var issues []Gap
 	add := func(e Edge) error {
 		if len(edges) >= limit {

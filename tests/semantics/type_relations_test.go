@@ -26,6 +26,10 @@ func TestExplicitTypeRelations(t *testing.T) {
 			counts := map[codegraph.RelationKind]int{}
 			for _, r := range g.Relations() {
 				if r.Kind == codegraph.Extends || r.Kind == codegraph.Implements {
+					source, _ := g.Node(r.Source)
+					if source.Kind == codegraph.Method {
+						continue
+					}
 					counts[r.Kind]++
 					if tc.path != "main.go" && r.Confidence != codegraph.Exact {
 						t.Fatal(r)
@@ -106,29 +110,154 @@ func TestTypeRelationGapsAndDetachedFacts(t *testing.T) {
 	}
 }
 
+// +case=`A same-name method with a different parameter type cannot satisfy the interface.`
 func TestGoMethodSetCandidates(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "go-methods", []codegraph.Document{
+	checkContracts(t, []codegraph.Document{
 		{Path: "types.go", Content: []byte(`package app;type I interface{Run(int)};type Empty interface{};type Embedded interface{I};type A struct{};type B struct{};type C struct{A}`)},
 		{Path: "methods.go", Content: []byte(`package app;func (*A) Run(string){};func (B) Stop(){}`)},
 		{Path: "other/types.go", Content: []byte(`package other;type I interface{Run()}`)},
-	}, codegraph.Options{})
+	}, nil)
+}
+
+func checkContracts(t *testing.T, docs []codegraph.Document, want map[string]string) {
+	t.Helper()
+	g, _, err := codegraph.Build(context.Background(), "contracts", docs, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Kind != codegraph.Implements && r.Kind != codegraph.Overrides {
+			continue
+		}
+		a, _ := g.Node(r.Source)
+		b, _ := g.Node(r.Target)
+		if a.Kind == codegraph.Class || a.Kind == codegraph.Interface {
+			continue
+		}
+		key := a.QualifiedName + " " + string(r.Kind) + " " + b.QualifiedName
+		basis, ok := want[key]
+		if !ok || !r.Kind.IsDependency() || r.Confidence != codegraph.Scoped || len(r.Evidence) != 1 ||
+			r.Evidence[0].Basis != basis || r.Evidence[0].Location == nil || r.Evidence[0].Location.Path != b.Location.Path ||
+			r.Location.Path != a.Location.Path || (a.Kind == codegraph.Method && b.Kind != codegraph.Method) {
+			t.Errorf("unexpected %s: %s %+v", key, r.Confidence, r.Evidence)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing %v", want)
+	}
+}
+
+func TestGoMethodContracts(t *testing.T) {
+	checkContracts(t, []codegraph.Document{
+		{Path: "store.go", Content: []byte(`package app
+type Store interface { Fetch(key string, opts ...int) (string, error); Close() }
+type Cache struct{}
+type Bad struct{}
+type Wrong struct{}
+type Partial struct{}
+type Local struct{}
+type Reader interface { Read() byte }
+func (Local) Read() uint8 {return 0}
+`)},
+		{Path: "methods.go", Content: []byte(`package app
+func (*Cache) Fetch(k string, flags ...int) (v string, err error) {return}
+func (Cache) Close() {}
+func (Bad) Fetch(string, ...int) (int,error) {return 0,nil}
+func (Bad) Close() {}
+func (Wrong) Fetch(string, int) (string,error) {return "",nil}
+func (Wrong) Close() {}
+func (Partial) Fetch(string, ...int) (string,error) {return "",nil}
+`)},
+		{Path: "methods_test.go", Content: []byte("package app; func (Partial) Close(){}")},
+	}, map[string]string{
+		"Cache implements Store":             "pointer_method_set",
+		"Cache.Fetch implements Store.Fetch": "method_signature",
+		"Cache.Close implements Store.Close": "method_signature",
+		"Local implements Reader":            "value_method_set",
+		"Local.Read implements Reader.Read":  "method_signature",
+	})
+}
+
+func TestGoNamedMethodTypes(t *testing.T) {
+	checkContracts(t, []codegraph.Document{{Path: "a.go", Content: []byte(`package app
+type Key string
+type Other string
+type Reader interface { Get(Key) string }
+type uint8 string
+type Bytes interface { Byte() byte }
+type Shadowed struct{}
+func (Shadowed) Byte() uint8 {return ""}
+type Match struct{}
+func (Match) Get(Key) string {return ""}
+type Wrong struct{}
+func (Wrong) Get(Other) string {return ""}
+`)}}, map[string]string{"Match implements Reader": "value_method_set", "Match.Get implements Reader.Get": "method_signature"})
+}
+
+func TestGoUnresolvedMethodTypesStayHeuristic(t *testing.T) {
+	g, _, err := codegraph.Build(context.Background(), "unknown", []codegraph.Document{{Path: "a.go", Content: []byte(`package app
+type Sink interface { Write(Missing) }
+type T struct{}
+func (T) Write(Missing) {}
+`)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	count := 0
 	for _, r := range g.Relations() {
-		if r.Kind == codegraph.Implements {
-			count++
-			a, _ := g.Node(r.Source)
-			b, _ := g.Node(r.Target)
-			if a.Name != "A" || b.Name != "I" || b.Location.Path != "types.go" || r.Confidence != codegraph.Heuristic || r.Evidence[0].Basis != "method_name_set" {
-				t.Fatal(r, a, b)
-			}
+		if r.Kind != codegraph.Implements {
+			continue
+		}
+		count++
+		from, _ := g.Node(r.Source)
+		if from.Name != "T" || r.Confidence != codegraph.Heuristic || r.Evidence[0].Basis != "method_name_set" {
+			t.Fatal(r)
 		}
 	}
 	if count != 1 {
-		t.Fatal(g.Relations())
+		t.Fatal(count)
 	}
+}
+
+func TestTypeScriptMethodContracts(t *testing.T) {
+	for _, file := range []string{"app.ts", "app.tsx"} {
+		t.Run(file, func(t *testing.T) {
+			checkContracts(t, []codegraph.Document{
+				{Path: "base.ts", Content: []byte(`export interface Store { fetch(key: string): string }
+export interface Extended extends Store {}
+export class Base { constructor() {} getValue(): number {return 1} }
+export class Mid extends Base {}`)},
+				{Path: file, Content: []byte(`import { Mid, Extended } from "./base";
+class Child extends Mid implements Extended {
+  constructor(){super()}
+  override getValue(): number {return 2}
+  fetch(key: string): string {return key}
+}
+class Bad extends Mid implements Extended {
+  getValue(x: string): string {return x}
+  fetch(key: number): number {return key}
+}
+class Other { fetch(key: string): string {return key} }`)},
+			}, map[string]string{
+				"Child.getValue overrides Base.getValue": "base_method",
+				"Child.fetch implements Store.fetch":     "interface_method",
+			})
+		})
+	}
+}
+
+func TestTypeScriptNearestContract(t *testing.T) {
+	checkContracts(t, []codegraph.Document{{Path: "a.ts", Content: []byte(`class Root { run(): void {} }
+class Mid extends Root { run(): void {} }
+class Leaf extends Mid { run(): void {} }
+class Parent { read(x:string):string; read(x:number):number; read(x:any){return x} }
+class Overloads extends Parent { read(x:any){return x} }
+class A extends B { cycle(){} }
+class B extends A {}
+class Private { #hidden(){} }
+class Secret extends Private { #hidden(){} }
+`)}}, map[string]string{"Mid.run overrides Root.run": "base_method", "Leaf.run overrides Mid.run": "base_method"})
 }
 
 func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {

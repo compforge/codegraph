@@ -124,8 +124,12 @@ func Declarations(f *Facts, facts gts.FactSet) {
 			if s.NodeType == "variable_declarator" && s.Kind == "function" {
 				f.Declarations[i].Callable = true
 			}
-			if s.Kind == "method" && len(s.Receiver) > 0 {
-				f.Declarations[i].Receiver = s.Container
+			if s.Kind == "method" {
+				signature := s
+				f.Declarations[i].Method = &signature
+				if len(s.Receiver) > 0 {
+					f.Declarations[i].Receiver = s.Container
+				}
 			}
 			// Signature rows correct legacy method captures in modifier grammars.
 			f.Declarations[i].Name = s.Name

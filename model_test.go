@@ -15,7 +15,7 @@ import (
 func TestConfidencePublicationAndQuery(t *testing.T) {
 	ctx := context.Background()
 	g, _, err := Build(ctx, "tiers", []Document{
-		{Path: "a.go", Content: []byte("package a;type I interface { Run() };type Box struct{};func(Box) Run(){};func work(){};func entry(b Box){work();b.Run()}")},
+		{Path: "a.go", Content: []byte("package a;type I interface { Run(Missing) };type Box struct{};func(Box) Run(Missing){};func work(){};func entry(b Box){work();b.Run(nil)}")},
 		{Path: "a.ts", Content: []byte("class Box { run() {} };function entry(x: any) { x.run(); }")},
 	}, Options{})
 	if err != nil {

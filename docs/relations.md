@@ -61,8 +61,12 @@ Go 未显式命名的 import 只有获得唯一包身份后才补出 localName�
 
 修饰应用使用 DecoratorUse，decorates 指向被修饰声明，binds_to
 指向修饰器定义或导入绑定；即使修饰器不在图内，应用关系仍为源码事实。它不自动推导路由或
-handler 等业务角色。extends / implements 使用也保留独立 TypeUse，动态基类表达式保留
+handler 等业务角色。显式 extends / implements 子句保留独立 TypeUse，动态基类表达式保留
 源码及角色，但不将表达式中被调用的函数误连成基类。
+
+方法级 overrides 和 implements 从派生类或实现类型的方法指向契约方法。关系位置指向源方法名，
+Evidence.Location 指向目标方法名。它们属于静态依赖（IsDependency），不产生额外的 TypeUse 或 Calls。
+同一对类型的显式关系和方法对应关系各自保留证据与精度。匹配规则见[语言能力](language-support.md)。
 
 使用和模块项不是声明，不进入 declares / encloses / contains 构成的声明结构，因而不污染 outline。
 源码存在和目标可绑定相互独立；同一个绑定链中的局部 binds_to 可以是 exact，而跨模块 aliases

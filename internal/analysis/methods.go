@@ -1,6 +1,17 @@
 package analysis
 
-import "context"
+import (
+	"context"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// ContractEdge anchors the relation at the implementing name and its proof at the contract.
+func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis string, confidence Confidence) Edge {
+	return Edge{Source: source, Target: target, Kind: kind, Basis: basis, Confidence: confidence,
+		Path: source.Path, Span: x.Files[source.Path].Declarations[source.Declaration].NameSpan,
+		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Entities[target].NameLocation}}}
+}
 
 type MethodIndex struct {
 	index *Index

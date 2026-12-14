@@ -33,6 +33,10 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 	files, ids, nodes := a.files, a.ids, a.nodes
 	bindings := map[referenceKey][]analysis.Edge{}
 	for _, e := range a.index.Edges {
+		if e.Kind == Implements && a.index.Entities[e.Source].Kind == Method {
+			// A derived method contract has no explicit type-use occurrence.
+			continue
+		}
 		switch RelationKind(e.Kind) {
 		case Calls, Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Decorates:
 			key := referenceKey{e.Source, RelationKind(e.Kind), e.Path, e.Span.Start, e.Span.End}

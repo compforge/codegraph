@@ -35,5 +35,5 @@ func (Adapter) ExportName(f Facts, name string) (string, bool) {
 }
 func (Adapter) NestedImport(imp analysis.Import) bool { return false }
 func (a Adapter) Bind(ctx context.Context, s analysis.BuildScope, index *analysis.Index, limit int) (analysis.BindResult, error) {
-	return (module.Binder{Policy: a}).Bind(ctx, s, index, limit)
+	return (module.Binder{Policy: a, ResolveMethods: methodRelations}).Bind(ctx, s, index, limit)
 }

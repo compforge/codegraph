@@ -58,6 +58,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 | 导入依赖 | `Document / 声明 / Import / Export ─imports→ 导入目标` | 源码项连接目标模块；Document / 声明还保留模块或声明依赖的派生边 |
 | 调用与引用 | `声明 / Document ─calls / reads / writes / uses_type / captures→ 目标` | 对象之间的使用关系，保留每次发生的位置 |
 | 类型契约 | `类型 ─extends / implements→ 类型` | 继承与实现的不同角色 |
+| 方法契约 | `Method ─overrides→ 基类方法`、`Method ─implements→ 接口方法` | 方法声明间的静态对应关系，不能据此推断调用 |
 | 使用归属 | `Occurrence / Import / Export ─occurs_in→ 声明 / Document` | 使用存在于源码中的位置与归属 |
 | 使用目标 | `Occurrence ─binds_to→ 直接目标或 Import` | 当前材料与证据支持的绑定，允许没有目标或多个候选 |
 | 名称别名 | `Import / Export ─aliases→ Export / Import / 声明 / 组织` | 保留直接绑定与转导出链；不只保存最终声明 |
@@ -85,7 +86,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 全面性是持续检查程序结构覆盖的方向，不承诺保存完整 AST 或精确模拟运行时。
 图保留导入项、导出及转导出、修饰应用、未解析基类与接口位置。参数、类型参数、枚举成员的
-独立身份，以及 type_of、returns、instantiates、overrides 等关系仍属覆盖检查项；签名文本不能
+独立身份，以及 type_of、returns、instantiates 等关系仍属覆盖检查项；签名文本不能
 替代这些关系，也不能将尚未实现的类别列为当前能力。具体语法支持由语言注册项和测试约束。
 
 ## 分析事实与 lowering
