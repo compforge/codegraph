@@ -79,7 +79,7 @@ docs/                                   # 按主题维护模型、构建、关�
 5. **模型与策略分层**：NodeKind/RelationKind 位于 pkg，internal 可扩展中间 Kind，lowering 后只发布公共词表。Document/Directory 的物料分类使用开放式 Tags；直接格式与路径标签累加，祖先标签不复制。Admission 决定解析及图准入；清单语义属于格式适配器，工程边界属于消费者。
 6. **领域效果显式接入**：库/平台 API 的资源语义由 semantics 包或调用方提供，语言适配器和核心不写平台 API 名称特判。uses_resource 表达文件关联，不推断读写或执行行为；语言原生入口由适配器识别，消费者决定分析与执行策略。
 7. **失败、缺口与预算可区分**：执行失败通过 error 表达，预算失败不返回伪完整结果，局部诊断不否定无关事实。grammar 可用、声明可提取、引用可绑定是不同能力，新增语言能力同步更新注册声明及契约测试。消费者自行验证影响结论、回退与执行行为。
-8. **验证与版本**：根包验证公共契约，internal 验证机制，tests/semantics 验证跨阶段语义，固定 corpus 用独立参照测量覆盖。入口为 `make lint test build`（含 race），`make eval` 单独评测；准备命令见 [评测入口](docs/corpus.md#执行与证据)。依赖及工具链版本以 go.mod 为准。代码文件变更（含测试、增删和重命名）在同一提交递增 `VERSION` 的 patch；纯文档变更无需 bump。
+8. **验证与版本**：根包验证公共契约，internal 验证机制，tests/semantics 验证跨阶段语义，固定 corpus 用独立参照测量覆盖。入口为 `make lint test build`（含 race），`make eval` 单独评测；准备命令见 [评测入口](docs/corpus.md#执行与证据)。依赖及工具链版本以 go.mod 为准。代码改动需在同一提交更新 `VERSION`。
 
 ## References
 

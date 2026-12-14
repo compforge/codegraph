@@ -7,6 +7,7 @@ import "context"
 type graphLevel[N, R ~string] struct {
 	nodes      map[string]N
 	outgoing   map[string]map[directEdge[R]][]string
+	incoming   map[string][]string
 	dependency R
 	level      projectionLevel
 }
@@ -17,7 +18,10 @@ type directEdge[R ~string] struct {
 }
 
 func newLevel[N, R ~string](level projectionLevel, dependency R) graphLevel[N, R] {
-	return graphLevel[N, R]{nodes: make(map[string]N), outgoing: make(map[string]map[directEdge[R]][]string), dependency: dependency, level: level}
+	return graphLevel[N, R]{
+		nodes: make(map[string]N), outgoing: make(map[string]map[directEdge[R]][]string),
+		incoming: make(map[string][]string), dependency: dependency, level: level,
+	}
 }
 
 func (l *graphLevel[N, R]) link(source, target string, kind R, id string) {
@@ -29,6 +33,7 @@ func (l *graphLevel[N, R]) link(source, target string, kind R, id string) {
 	}
 	edge := directEdge[R]{target, kind}
 	l.outgoing[source][edge] = append(l.outgoing[source][edge], id)
+	l.incoming[target] = append(l.incoming[target], id)
 }
 
 type graphLevels struct {
@@ -37,6 +42,7 @@ type graphLevels struct {
 	directories graphLevel[DirectoryKind, DirectoryRelationKind]
 	// Only original dependencies can extend a path across an unselected symbol.
 	dependencies map[string][]string
+	dependents   map[string][]string
 	parent       map[string]string
 }
 
@@ -82,7 +88,9 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 		symbols:      newLevel[SymbolKind](symbolLevel, SymbolDependsOn),
 		documents:    newLevel[DocumentKind](documentLevel, DocumentDependsOn),
 		directories:  newLevel[DirectoryKind](directoryLevel, DirectoryDependsOn),
-		dependencies: make(map[string][]string), parent: make(map[string]string),
+		dependencies: make(map[string][]string),
+		dependents:   make(map[string][]string),
+		parent:       make(map[string]string),
 	}
 	for id, n := range g.nodes {
 		if err := ctx.Err(); err != nil {
@@ -117,6 +125,7 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 				continue
 			}
 			l.dependencies[r.Source] = append(l.dependencies[r.Source], id)
+			l.dependents[r.Target] = append(l.dependents[r.Target], id)
 			a, b := g.documentEndpoint(r.Source), g.documentEndpoint(r.Target)
 			if a != b {
 				l.documents.link(a, b, DocumentDependsOn, id)

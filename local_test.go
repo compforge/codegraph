@@ -167,3 +167,20 @@ func TestSelectExpansionSharedFiles(t *testing.T) {
 		t.Fatal(added, omitted)
 	}
 }
+
+// +case=Direct local expansion only spends the result budget on seed neighbors.
+// +link=component://docs/build.md
+func TestLocalDirectExpansionIgnoresUnrelatedEdges(t *testing.T) {
+	seeds := []Document{{Path: "a.go", Content: []byte("package p\nfunc A(){ B() }")}}
+	candidates := []Document{
+		{Path: "b.go", Content: []byte("package p\nfunc B(){}")},
+		{Path: "c.go", Content: []byte("package p\nfunc C(){ D() }")},
+		{Path: "d.go", Content: []byte("package p\nfunc D(){}")},
+	}
+	_, report, err := BuildLocal(t.Context(), "local", seeds, DocumentExpansion{
+		Policy: DirectDependencies, Candidates: candidates, SourceKinds: []RelationKind{Calls},
+	}, Options{MaxResultRows: 1})
+	if err != nil || !slices.Equal(report.Added, []string{"b.go"}) {
+		t.Fatalf("direct expansion: %+v, %v", report.Added, err)
+	}
+}

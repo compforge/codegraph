@@ -43,16 +43,8 @@ func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOp
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if opts.MaxHops < 0 {
-		return nil, fmt.Errorf("projection: negative hop limit")
-	}
-	if opts.MaxHops > g.limits.Hops {
-		return nil, fmt.Errorf("projection hops: %w", ErrQueryBudget)
-	}
-	for _, kind := range opts.SourceKinds {
-		if !index.level.accepts(kind) {
-			return nil, fmt.Errorf("projection: unsupported relation %q at this level", kind)
-		}
+	if err := g.validateProjection(index.level, opts.SourceKinds, opts.MaxHops); err != nil {
+		return nil, err
 	}
 	view := &pkg.Projection[N, R]{Snapshot: g.snapshot}
 	selected := make(map[string]bool, len(opts.Endpoints))
@@ -72,7 +64,6 @@ func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOp
 			}
 		}
 	}
-	slices.SortFunc(view.Nodes, func(a, b pkg.ProjectedNode[N]) int { return cmp.Compare(a.ID, b.ID) })
 	q := projectionQuery[N, R]{graph: g, opts: opts, index: index, selected: selected, edges: make(map[projectionKey[R]]*pkg.ProjectedEdge[R])}
 	if err := q.charge(view); err != nil {
 		return nil, err
@@ -82,6 +73,26 @@ func projectGraph[N, R ~string](ctx context.Context, g *Graph, opts ProjectionOp
 			return nil, err
 		}
 	}
+	return q.finish(ctx, view)
+}
+
+func (g *Graph) validateProjection(level projectionLevel, kinds []RelationKind, hops int) error {
+	if hops < 0 {
+		return fmt.Errorf("projection: negative hop limit")
+	}
+	if hops > g.limits.Hops {
+		return fmt.Errorf("projection hops: %w", ErrQueryBudget)
+	}
+	for _, kind := range kinds {
+		if !level.accepts(kind) {
+			return fmt.Errorf("projection: unsupported relation %q at this level", kind)
+		}
+	}
+	return nil
+}
+
+func (q *projectionQuery[N, R]) finish(ctx context.Context, view *pkg.Projection[N, R]) (*pkg.Projection[N, R], error) {
+	slices.SortFunc(view.Nodes, func(a, b pkg.ProjectedNode[N]) int { return cmp.Compare(a.ID, b.ID) })
 	for _, e := range q.edges {
 		slices.SortFunc(e.Paths, compareProofs)
 		view.Edges = append(view.Edges, *e)

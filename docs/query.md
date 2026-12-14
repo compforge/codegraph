@@ -44,6 +44,36 @@ for _, edge := range view.Edges {
 在上例中会得到一条两跳路径。若调用 `Save` 的是 `middle.go` 中另一个无关函数，文件间两条
 直接依赖仍成立，查询不会把它们拼成一条调用路径。中间声明之间真实存在的文件内调用也占一跳。
 
+## 从种子发现依赖邻域
+
+`SymbolNeighborhood`、`DocumentNeighborhood` 和 `DirectoryNeighborhood` 从种子出发查找邻居。
+Symbol 是代码依赖的基本粒度。查询文件或目录时，返回的端点使用相应层次的 ID，路径仍保留每一步的原始关系。
+
+例如给定一个已定位到的变更函数，找两跳内依赖它的文件：
+
+```go
+view, err := g.DocumentNeighborhood(ctx, codegraph.NeighborhoodOptions{
+    Seeds: []string{changed.ID},
+    Direction: codegraph.Dependents,
+    SourceKinds: []codegraph.RelationKind{codegraph.Calls},
+    MaxHops: 2,
+})
+if err != nil { return err }
+for _, edge := range view.Edges {
+    fmt.Println(edge.Source, "depends on", edge.Target, edge.Paths)
+}
+```
+
+- `Seeds` 接受当前层的节点 ID。文件和目录查询也接受 Symbol ID，从具体声明开始遍历。
+  文件或目录作为种子会查看它的跨文件或跨目录依赖。同一文件或目录同时作为种子传入时，以该层种子为准。
+  空种子返回空图，未知 ID 返回错误，孤立种子保留。
+- 默认查种子所依赖的对象。`Dependents` 沿入边查依赖种子的对象，结果中的每条边与证据路径仍按依赖方向排列。
+  可以按原始关系类型选调用、读写、类型依赖、继承、实现或覆写。目录父子、文件链接和词法归属可通过三层图的端点查询读取。
+- `MaxHops` 默认一跳，按原始关系计数。同文件调用也消耗一跳。路径到达一个已发现的节点后仍可继续，
+  文件或目录结果可以为同一对端点保留不同的声明路径。跳数上限限制遍历深度，查询超时或结果预算用尽时返回错误。
+- 查询只使用当前快照。通过 `g.Report()` 查看构图覆盖范围和诊断。需要扩充快照时，先准备候选材料并构图。
+  消费方可以将这些路径用作 diff impact 或分组证据。
+
 ## 查询 namespace 归属
 
 对输入文件或声明，可查询其所在的 Package、Module、Namespace 等组织，以及多个节点的共同祖先。
