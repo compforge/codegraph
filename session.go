@@ -593,7 +593,7 @@ func (g *session) addPrepared(ctx context.Context, parseFailures map[string]erro
 	if err := g.stageDocuments(ctx, documents, staged, failures, total, parseFailures, prepared); err != nil {
 		return g.Report(), err
 	}
-	nodes, relations, report, err := g.assemble(ctx, staged, failures)
+	result, err := g.assemble(ctx, staged, failures)
 	if err != nil {
 		return g.Report(), err
 	}
@@ -608,6 +608,6 @@ func (g *session) addPrepared(ctx context.Context, parseFailures map[string]erro
 	for _, f := range staged {
 		g.sourceBytes += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
 	}
-	g.result = newGraph(g.snapshot, g.opts, nodes, relations, report)
-	return cloneReport(report), nil
+	g.result = result
+	return result.Report(), nil
 }

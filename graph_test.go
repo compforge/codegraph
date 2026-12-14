@@ -502,5 +502,9 @@ func TestSnapshotLazyQueryIndex(t *testing.T) {
 }
 
 func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report BuildReport, limits graphstore.Limits, timeout time.Duration) *Graph {
-	return newGraph(snapshot, Options{MaxResultRows: limits.Rows, MaxResultBytes: limits.Bytes, MaxQueryHops: limits.Hops, QueryTimeout: timeout}, nodes, relations, report)
+	g, err := newGraph(context.Background(), snapshot, Options{MaxResultRows: limits.Rows, MaxResultBytes: limits.Bytes, MaxQueryHops: limits.Hops, QueryTimeout: timeout}, nodes, relations, report)
+	if err != nil {
+		panic(err)
+	}
+	return g
 }

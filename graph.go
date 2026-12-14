@@ -16,6 +16,7 @@ import (
 // +spec=Node and Relation values are the sole code-fact source for graph consumers; derived views never read extraction artifacts.
 type Graph struct {
 	snapshot       string
+	levels         graphLevels
 	nodes          map[string]Node
 	relations      map[string]Relation
 	report         BuildReport
@@ -348,6 +349,14 @@ func evidenceBases(r Relation) []string {
 func evidenceJSON(r Relation) string { b, _ := json.Marshal(r.Evidence); return string(b) }
 
 // newGraph takes ownership of the completed values; callers must not mutate them.
-func newGraph(snapshot string, opts Options, nodes map[string]Node, relations map[string]Relation, report BuildReport) *Graph {
-	return &Graph{snapshot: snapshot, nodes: nodes, relations: relations, report: report, limits: graphstore.Limits{Rows: opts.MaxResultRows, Bytes: opts.MaxResultBytes, Hops: opts.MaxQueryHops}, timeout: opts.QueryTimeout}
+func newGraph(ctx context.Context, snapshot string, opts Options, nodes map[string]Node, relations map[string]Relation, report BuildReport) (*Graph, error) {
+	g := &Graph{
+		snapshot: snapshot, nodes: nodes, relations: relations, report: report,
+		limits:  graphstore.Limits{Rows: opts.MaxResultRows, Bytes: opts.MaxResultBytes, Hops: opts.MaxQueryHops},
+		timeout: opts.QueryTimeout,
+	}
+	if err := g.buildLevels(ctx); err != nil {
+		return nil, err
+	}
+	return g, nil
 }

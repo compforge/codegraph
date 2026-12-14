@@ -1,7 +1,7 @@
 # 语言能力与限制
 
 本篇说明语言适配器能从已提供源码中建立哪些证据，以及哪些行为仍缺少静态依据。
-组织身份见 [命名空间组织](namespaces.md)，实现接入见 [构图流程](build-pipeline.md)。
+组织身份见 [命名空间组织](namespaces.md)，实现接入见 [构图流程](build.md)。
 
 ## 查询能力
 
@@ -18,7 +18,7 @@ grammar 可用不表示语义完整。具体类别与语言覆盖以实际注册
 ## 文件结构
 
 Graph 通过 encloses 和声明位置保留词法嵌套，通过 contains 保留语义成员归属。
-消费侧从节点和关系生成文件 outline，见 [从 Graph 读取文件结构](usage.md#从-graph-读取文件结构)。
+消费侧从节点和关系生成文件 outline，见 [从 Graph 读取文件结构](query.md#从-graph-读取文件结构)。
 
 Go、Python 和 JS/TS 消费 gotreesitter 的声明、签名与调用参数 facts，并投影名称和成员归属。
 通用适配器复用注册的声明 query 与 Outline；上游尚未覆盖的范围保留有界补充。
@@ -36,7 +36,7 @@ Go、Python 和 JS/TS 消费 gotreesitter 的声明、签名与调用参数 fact
 | JS / TS / TSX | 已提取声明紧邻的独立 JSDoc 块，支持 export、ambient 和单项变量声明包装；排除空行分隔、行尾及多项变量语句的共享注释 |
 | 其他 grammar | 尚未提供普通文档提取，Documentation 为 false |
 
-源码原文及坐标契约见 [使用指南](usage.md#读取声明文档)。空列表表示当前提取规则没有得到文档，
+源码原文及坐标契约见 [使用指南](query.md#读取声明文档)。空列表表示当前提取规则没有得到文档，
 不能据此判断源码在所有文档约定下都没有说明。
 
 ## 共同证据规则
@@ -180,7 +180,7 @@ Facts.Statements 保留语句顺序、作用域和受限表达式词汇，供生
 参数目标只保留绑定名，默认值独立保留在函数 prelude；注释和普通字符串内部文本不消耗上下文展开预算，
 字符串插值仍保留可执行表达式。达到语句、表达式或深度预算时保留 `context_limit` 诊断。
 import 事实保存绑定名及语句挂靠。结构是语言中立的，当前只有 Python 捕获，未实现的语言为空。
-图消费侧读取绑定后的节点与关系。测量边界见 [Python 仓库评测](python-corpus.md)。
+图消费侧读取绑定后的节点与关系。测量边界见 [Python 仓库评测](corpus/python.md)。
 
 ## JavaScript / TypeScript / TSX
 
@@ -208,7 +208,7 @@ TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类�
 构造器、以 `#` 开头的私有名称、重载歧义和带方法类型参数的签名不参与匹配。
 方法边的精度最高为 scoped，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
 泛型替换或完整的结构类型兼容性。显式类型引用的 exact 只说明目标绑定已确定。
-独立编译器参照与未评估范围见 [TypeScript 仓库评测](typescript-corpus.md)。
+独立编译器参照与未评估范围见 [TypeScript 仓库评测](corpus/typescript.md)。
 
 ### 调用参数与资源引用
 
@@ -219,7 +219,7 @@ JS / TS / TSX 复用 gotreesitter 的调用参数事实，提取函数调用与�
 
 语言适配器不识别文件读取 API，也不自动把字符串视为文件路径。
 显式 `Options.ResourceReferences` 可将符合规则的表达式绑定到文件 Document，沿用
-`references` 关系；规则与补料行为见 [资源引用](resource-references.md)。
+`references` 关系；规则与补料行为见 [资源引用](resources.md)。
 
 ## Manifest 格式
 
@@ -237,7 +237,7 @@ grammar 明确提供 body 边界时，声明节点也保留签名。未知声明
 
 Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示例见
 [TestRegisteredExtension](../api_test.go)。完整组织与绑定规则需要实现内部阶段接口，
-见 [构图流程](build-pipeline.md)。
+见 [构图流程](build.md)。
 
 ## 声明到图的覆盖契约
 

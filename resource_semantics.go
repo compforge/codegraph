@@ -16,7 +16,7 @@ import (
 // Module empty matches an unshadowed global; otherwise it is an import specifier.
 // Rules are opt-in, copied at construction, and never affect extraction caches.
 // +spec=Core resource references require explicit semantics and never infer file dependencies from path-like strings alone.
-// +link=component://docs/resource-references.md
+// +link=component://docs/resources.md
 type ResourceReferenceRule struct {
 	Callable
 	Constructor                bool

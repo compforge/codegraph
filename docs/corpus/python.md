@@ -54,12 +54,12 @@ make test-python-corpus CORPUS_BASELINE_DIR=/path/to/reviewed-reports
 普通测试验证语法参照、UTF-8 位置、注释范围、源码筛选、审定清单失效，以及错误边注入、删除事实后分母
 不变和动态调用未评估；真实语料仍显式选择执行。
 
-基线比较复用[公共机制](corpus.md#回归与语料维护)。Python 脚本、契约测试、固定仓库清单和审定绑定
+基线比较复用[公共机制](../corpus.md#回归与语料维护)。Python 脚本、契约测试、固定仓库清单和审定绑定
 共同进入评测器摘要。改动参照或扩大绑定清单后需要新建基线，不能将分母变化解释为解析质量变化。
 
-固定快照的首次测量与已核对缺口见[首轮记录](../tests/corpus/python/first-run.md)。
+固定快照的首次测量与已核对缺口见[首轮记录](../../tests/corpus/python/first-run.md)。
 
-参数注解与遮蔽修复的同基线结果见[注解绑定复测](../tests/corpus/python/annotation-bindings.md)。
+参数注解与遮蔽修复的同基线结果见[注解绑定复测](../../tests/corpus/python/annotation-bindings.md)。
 
 组织身份、源码贡献、直接成员以及可由当前 profile 确定的源码模块导入，现由公共 corpus 评分器
-单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](corpus.md)。
+单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](../corpus.md)。

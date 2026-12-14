@@ -16,7 +16,7 @@ type interfaceContract struct {
 }
 
 // +spec=`Only non-empty direct method sets are complete here. Embeddings and type terms require more than a local method comparison.`
-// +link=component://docs/language-support.md
+// +link=component://docs/languages.md
 func directContracts(f Facts) []interfaceContract {
 	excluded := map[int]bool{}
 	for _, h := range f.TypeRelations {

@@ -45,7 +45,7 @@ func (r Reference) UseKind() pkg.RelationKind {
 // Lower resolves intermediate operations only after every language has bound
 // its names. Intermediate operations never enter the semantic relation index.
 // +spec=Binding-only records do not consume relation or graph-object budgets.
-// +link=component://docs/semantic-kinds.md
+// +link=component://docs/kinds.md
 func (x *Index) Lower(e Edge) {
 	kind := e.Kind
 	switch kind {
