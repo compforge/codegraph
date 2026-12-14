@@ -94,30 +94,6 @@ func linkCover(ctx context.Context, nodes []string, g projection, sets *ds.Union
 			return pkg.CommunityResult{}, err
 		}
 	}
-	for i := range groups {
-		c := &groups[i]
-		// Topology is induced by the members. A link between two shared
-		// members can be internal here but assigned to a different group.
-		best := 0
-		for _, id := range c.Members {
-			if err := ctx.Err(); err != nil {
-				return pkg.CommunityResult{}, err
-			}
-			idx, _ := slices.BinarySearch(nodes, id)
-			degree := 0
-			for _, j := range g.adj[idx] {
-				if _, ok := slices.BinarySearch(c.Members, nodes[j]); ok {
-					degree++
-				}
-			}
-			c.InternalEdges += degree
-			c.BoundaryEdges += len(g.adj[idx]) - degree
-			if degree > best {
-				best, c.Representative = degree, id
-			}
-		}
-		c.InternalEdges /= 2
-	}
 	return pkg.CommunityResult{Communities: groups}, nil
 }
 

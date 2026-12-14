@@ -21,8 +21,8 @@ type CommunityPolicy = pkg.CommunityPolicy
 
 // DiscoverCommunities runs Leiden on the subgraph induced by ids.
 // The caller assigns base weights. Repeated pairs keep the strongest effective weight.
-// Members are sorted. The representative has the most distinct internal
-// neighbours, with ties resolved by ID. Singletons have no representative.
+// Members are sorted. The representative has the highest internal
+// weighted degree, with ties resolved by ID. Singletons have no representative.
 // +spec=Each selected ID occurs once, including isolates. Reverse and repeated links contribute only one undirected pair.
 // +link=component://docs/query.md
 func DiscoverCommunities(ctx context.Context, ids []string, links []CommunityLink) ([]Community, error) {
@@ -36,6 +36,16 @@ func DiscoverCommunities(ctx context.Context, ids []string, links []CommunityLin
 // +link=component://docs/query.md
 func DiscoverCommunitiesWithOptions(ctx context.Context, ids []string, links []CommunityLink, opts CommunityOptions) (CommunityResult, error) {
 	return community.Discover(ctx, ids, links, opts)
+}
+
+// ContractCommunities returns sorted group IDs and the weighted links between
+// them. Each selected node has one owner. Unmapped endpoints and internal
+// links are omitted. Groups with no external links remain in the ID list.
+// +spec=Take the strongest effective weight per original undirected pair,
+// then sum distinct pairs between groups. The result needs no further discount.
+// +link=component://docs/query.md
+func ContractCommunities(ctx context.Context, owner map[string]string, links []CommunityLink) ([]string, []CommunityLink, error) {
+	return community.Contract(ctx, owner, links)
 }
 
 // DirectoryLevels yields cuts of the directory tree, starting at the selected
