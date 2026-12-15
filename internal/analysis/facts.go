@@ -75,7 +75,7 @@ type Import struct {
 
 // CallTarget is a detached syntax hypothesis, not a runtime dispatch result.
 type CallTarget struct {
-	// Annotation locates the type name in the signature's enclosing scope.
+	// Annotation locates the source of the receiver type, such as a parameter type or constructor.
 	Annotation                 Span
 	Name, ReceiverType, Module string
 	Kind, Basis                string

@@ -17,6 +17,14 @@ func ByteSpan(r gts.Range) Span {
 	return Span{Start: int(r.StartByte), End: int(r.EndByte)}
 }
 
+// InitializerSite keeps the expression span used by constructor facts and type flow.
+func InitializerSite(value *gts.Node, lang *gts.Language) Span {
+	for value != nil && value.Type(lang) == "parenthesized_expression" && value.NamedChildCount() == 1 {
+		value = value.NamedChild(0)
+	}
+	return NodeSpan(value)
+}
+
 // AddLexicalBinding records only identifier leaves selected by the adapter.
 func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
 	if name == nil {
@@ -30,12 +38,27 @@ func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope 
 			break
 		}
 	}
+	lang := tree.Language()
 	for _, field := range []string{"type", "value", "right"} {
-		value := owner.ChildByFieldName(field, tree.Language())
+		value := owner.ChildByFieldName(field, lang)
 		if value == nil {
 			continue
 		}
-		name, module := moduleTypeName(value, tree.Language(), f.Source, constructors)
+		// Resolve constructor hints at the initializer. Retrying just the
+		// name at a later method call would bypass lexical shadowing.
+		if (f.Language == "typescript" || f.Language == "tsx") && field == "value" {
+			site := InitializerSite(value, lang)
+			if ref, ok := constructors[site]; ok {
+				// A destructured name does not denote the whole constructed object.
+				hint := CallTarget{Kind: "method", Basis: "receiver_binding"}
+				if owner.ChildByFieldName("type", lang) == nil && NodeSpan(owner.ChildByFieldName("name", lang)) == at {
+					hint.ReceiverType, hint.Annotation = ref.Name, site
+				}
+				b.Hints = append(b.Hints, hint)
+				continue
+			}
+		}
+		name, module := moduleTypeName(value, lang, f.Source, constructors)
 		if name != "" {
 			b.Hints = append(b.Hints, CallTarget{ReceiverType: name, Module: module, Kind: "method", Basis: "receiver_binding"})
 		}

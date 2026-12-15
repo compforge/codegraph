@@ -525,3 +525,109 @@ func TestCallbackMemberDependencies(t *testing.T) {
 		t.Errorf("missing dependencies: %v", want)
 	}
 }
+
+// +case=A readonly field and a const resolve their constructors at the initializer, across module and re-export boundaries.
+func TestConstructorValueFlow(t *testing.T) {
+	const source = `import { Session } from "./session"
+import * as api from "../model"
+class Store { list() {} }
+export function read(s: Session) {
+    const local = new api.Store()
+    const alias = local
+    s.store.list()
+    alias.list()
+    return [s.store.size, local.size]
+}`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			g, report, err := cg.Build(t.Context(), "constructors", []cg.Document{
+				{Path: "model/index.ts", Content: []byte(`export { Store } from "./store"`)},
+				{Path: "model/store.ts", Content: []byte(`export class Store { size = 0; list() {} }`)},
+				{Path: "app/session.ts", Content: []byte(`import {Store as Cache} from "../model"
+export class Session { public readonly store = (new Cache()) }`)},
+				{Path: "app/use" + ext, Content: []byte(source)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]string{
+				strings.Index(source, "s.store.list()"): "Store.list",
+				strings.Index(source, "alias.list()"):   "Store.list",
+				strings.Index(source, "size"):           "Store.size",
+				strings.LastIndex(source, "size"):       "Store.size",
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != "app/use"+ext || r.Kind != cg.Calls && r.Kind != cg.Reads {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Name != "list" && n.Name != "size" {
+					continue
+				}
+				at := r.Location.StartByte
+				if n.Location.Path != "model/store.ts" || n.QualifiedName != want[at] || r.Confidence != cg.Constrained || (r.Kind == cg.Calls) != (n.Name == "list") {
+					t.Errorf("unexpected %s -> %s at %d (%s)", r.Kind, n.QualifiedName, at, r.Confidence)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+			}
+			rows := query(t, g, "MATCH (:Document {path:'app/use"+ext+"'})-[:depends_on]->(:Document {path:'model/store.ts'}) RETURN 1 AS hit", nil)
+			if len(rows) != 1 {
+				t.Fatal(rows)
+			}
+		})
+	}
+}
+
+// +case=An initializer cannot override an explicit type or prove a mutable field, shadowed constructor or computed target.
+func TestConstructorValueBoundaries(t *testing.T) {
+	const source = `import { Store } from "./store"
+interface View { size: number }
+class Unrelated { list() {} }
+class Session {
+    mutable = new Store()
+    static readonly shared = new Store()
+    readonly declared: View = new Store()
+    readonly opaque: unknown = new Store()
+}
+function read(s: Session, table: any, key: string) {
+    const opaque: unknown = new Store()
+    opaque.list()
+    const dynamic = new table[key]()
+    dynamic.list()
+    const {part} = new Store()
+    part.list()
+    return [s.mutable.size, s.shared.size, s.declared.size, s.opaque.size, opaque.size, dynamic.size]
+}
+function shadow(Store: any) {
+    const other = (new Store())
+    other.list()
+    return other.size
+}`
+	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+		{Path: "app.ts", Content: []byte(source)},
+		{Path: "store.ts", Content: []byte(`export class Store { size = 0; part: any; list() {} }`)},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Location.Path != "app.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.Name != "size" && n.Name != "list" {
+			continue
+		}
+		if n.QualifiedName != "View.size" || r.Location.StartByte != strings.Index(source, "s.declared.size")+len("s.declared.") {
+			t.Errorf("unexpected %s -> %s at %d", r.Kind, n.QualifiedName, r.Location.StartByte)
+		}
+		hits++
+	}
+	if hits != 1 {
+		t.Fatalf("got %d member targets, want only the explicit View.size", hits)
+	}
+}
