@@ -77,6 +77,8 @@ type CallTarget struct {
 }
 
 type Call struct {
+	// NameSpan is the callee token supplied by the parser, including for nested calls.
+	NameSpan       Span
 	Name, Receiver string
 	Span
 	// Blocked excludes the static-function path; Targets may still carry dispatch candidates.
@@ -94,6 +96,9 @@ type Reference struct {
 	Kind           pkg.RelationKind
 	Decorated      int
 	Name, Receiver string
+	// BindingRoot identifies a lexical root for compound expressions whose
+	// source occurrence has no simple name and receiver.
+	BindingRoot string
 	// Extension carries language-owned evidence for this use.
 	Extension Extension
 	// Member distinguishes selectors from bare identifiers, even without type hints.

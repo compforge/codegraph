@@ -136,6 +136,10 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 外部 Import 和源码发生点仍可导航，原始语法 use 计入 RawUses。能归属到外部的调用、引用和类型关系
 不消耗 Uses，也不报告未解析目标。局部遮蔽、仓内实参、显式资源语义独立处理。补料后重新判断归属。
 
+调用和被调名称都未解析时，使用解析器提供的名称字节范围合并同一个调用点的诊断。
+接收者、实参和内部调用的独立缺口仍会报告。Python 和 ECMAScript 的标准内建名称按词法作用域
+检查，局部声明和显式导入优先。语法发生点仍保留在完整图中。
+
 迁移时将旧 `references` 查询按目的改为具体语义关系，源码导航改用 BindsTo。旧 Reference / References
 常量保留以兼容编译，但 Builder 不再产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。
 依赖消费者应覆盖所有语义依赖；可使用 `RelationKind.IsDependency()`。BindsTo 不属于声明依赖。

@@ -4,7 +4,9 @@ import (
 	"maps"
 
 	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
+	"github.com/compforge/codegraph/internal/language/adapters/python"
 	"github.com/compforge/codegraph/internal/language/module"
 )
 
@@ -16,14 +18,16 @@ func Prepare(scope analysis.BuildScope) (analysis.BuildScope, []analysis.Gap) {
 	modules := module.NewImportScope(scope.Files)
 	scope.Files = maps.Clone(scope.Files)
 	for p, f := range scope.Files {
-		if len(f.Imports) == 0 {
-			continue
-		}
 		switch f.Language {
 		case "go":
+			if len(f.Imports) == 0 {
+				continue
+			}
 			f.External = packages.ExternalUses(f, scope.Resolution)
-		case "javascript", "typescript", "tsx", "python":
-			f.External = modules.ExternalUses(f, scope.Resolution)
+		case "javascript", "typescript", "tsx":
+			f.External = modules.ExternalUses(f, scope.Resolution, ecmascript.Builtin)
+		case "python":
+			f.External = modules.ExternalUses(f, scope.Resolution, python.Builtin)
 		}
 		scope.Files[p] = f
 	}

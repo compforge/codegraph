@@ -101,6 +101,8 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 
 ### 引用与类型线索
 
+外部 Go 包缺少别名时，可用版本后缀和 go- 前缀约定识别可能的包名。
+仓内声明的实际包名和显式别名优先，这些命名约定不会创建绑定关系。
 同文件可证明的词法引用为 exact，同包跨文件和 import 名称匹配的引用为 scoped。
 同组多名称 var/const 的引用按各自声明绑定，局部同名声明遵循词法遮蔽。
 复合字面量的字段键按已加载类型及别名提出 scoped / composite_field；map、数组键保留词法引用。
@@ -153,7 +155,8 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
 
 绝对 import 缺少运行时搜索路径证据，即使只有一个本地目标也保持 scoped。
-路径候选来自快照根，以及与导入首段同名的当前文件祖先目录，支持源码子目录和嵌套 SDK 布局。
+路径候选来自快照根、与导入首段同名的当前文件祖先目录，以及最近的 pyproject.toml 所在目录
+和它的 src 子目录。这样同项目的 tests 目录可以引用旁边的包。
 无关目录不会自动成为搜索根。普通包、类型桩及 namespace package 边界见 [命名空间组织](namespaces.md)。
 
 不执行包初始化或动态搜索路径；星号导入、未起 alias 的多段模块属性及动态属性查找保留未解析事实。
@@ -190,7 +193,8 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 文件以 Module 组织顶层声明；具名、default、namespace import 及显式 re-export 链连接已加载目标。
 显式导出优先于星号转导出，星号转导出不传播 default；循环按路径和公开名称检测。
 
-相对路径支持 index 文件；多个匹配来源保留 scoped。
+相对路径支持 index 文件。TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
+.ts 或 .tsx、.mts、.cts 源文件。显式映射和现有文件优先，多个匹配来源保留 scoped。
 不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 

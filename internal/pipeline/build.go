@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/compforge/codegraph/internal/analysis"
@@ -129,7 +130,7 @@ func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*ana
 		for _, e := range edges {
 			index.Lower(e)
 		}
-		issues = append(issues, gaps...)
+		issues = append(issues, distinctCallGaps(scope.Files, gaps)...)
 	}
 	if err := check(); err != nil {
 		return nil, nil, err
@@ -140,6 +141,33 @@ func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*ana
 	}
 	issues = append(issues, resourceIssues...)
 	return index, append(issues, index.Conflicts()...), nil
+}
+
+// +spec=Report a failed call once, preserving separate gaps on its receiver and arguments.
+// +link=component://docs/kinds.md
+func distinctCallGaps(files map[string]analysis.Facts, gaps []analysis.Gap) []analysis.Gap {
+	sites := map[string]map[analysis.Span]bool{}
+	for _, gap := range gaps {
+		if gap.Code != "unresolved_call" && gap.Code != "dynamic_call" {
+			continue
+		}
+		if sites[gap.Path] == nil {
+			sites[gap.Path] = map[analysis.Span]bool{}
+		}
+		sites[gap.Path][gap.Span] = true
+	}
+	for p, spans := range sites {
+		names := map[analysis.Span]bool{}
+		for _, c := range files[p].Calls {
+			if spans[c.Span] && c.NameSpan.End > c.NameSpan.Start {
+				names[c.NameSpan] = true
+			}
+		}
+		sites[p] = names
+	}
+	return slices.DeleteFunc(gaps, func(g analysis.Gap) bool {
+		return g.Code == "unresolved_reference" && sites[g.Path][g.Span]
+	})
 }
 
 func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.Index, []analysis.Gap, error) {
