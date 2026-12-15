@@ -146,6 +146,16 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 			organizationNodes[n.ID] = true
 		}
 	}
+	importMetric := func(r semanticRelation) *measurement {
+		paths := o.Organizations[r.Target].Contributions
+		if len(paths) != 1 {
+			return nil
+		}
+		for path := range paths {
+			return e.metric("boundary/" + o.boundary(r.Site.Path, path) + "/imports")
+		}
+		return nil
+	}
 	truth := map[string]semanticRelation{}
 	for _, r := range o.Relations {
 		truth[semanticKey(r)] = r
@@ -188,6 +198,9 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 		if r.Kind == cg.Imports {
 			for _, w := range o.Relations {
 				if w.Kind == r.Kind && w.Site.Path == at.Path && w.Site.Start <= at.End && w.Site.End >= at.Start {
+					if m := importMetric(w); m != nil {
+						m.Unexpected++
+					}
 					assessed = true
 				}
 			}
@@ -207,6 +220,14 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 		}
 	}
 	for key, r := range truth {
+		if r.Kind == cg.Imports {
+			if m := importMetric(r); m != nil {
+				m.Expected++
+				if found[key] {
+					m.Found++
+				}
+			}
+		}
 		m := e.metric("relation_occurrences/" + string(r.Kind))
 		m.Expected++
 		if found[key] {

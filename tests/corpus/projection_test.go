@@ -42,8 +42,7 @@ func crossFileUses(nodes []cg.Node, relations []cg.Relation) map[dependencySite]
 	return uses
 }
 
-func measureProjection(ctx context.Context, module, snapshot string, a observed) (*projectionReport, error) {
-	opts := corpusOptions(module)
+func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a observed) (*projectionReport, error) {
 	opts.Admission = cg.AnalysisAdmission()
 	// Hold materials constant to isolate symbol publication from file exclusions.
 	opts.Admission.ParseTags = nil
@@ -83,7 +82,7 @@ export function render(){ const row=load(); const text=row.label; return text }`
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := measureProjection(ctx, "", "sites", a)
+	p, err := measureProjection(ctx, corpusOptions(""), "sites", a)
 	if err != nil {
 		t.Fatal(err)
 	}

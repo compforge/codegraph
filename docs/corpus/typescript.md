@@ -25,6 +25,13 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 `.d.ts` 作为编译器支持材料，不作为图输入。源码 package.json 的 workspace 名称链接到临时快照中，
 模块 exports、路径和条件由 TypeScript 自己解析。
 
+CodeGraph 对同一批已提取材料构图两次。纯源码对照组不提供模块候选，主评测从 profile 列出的
+workspace 读取 `package.json`，只将包名和明确指向已纳入源码的无条件根入口（`exports` 字符串
+或 `exports["."]` 字符串）通过 `ResolutionContext` 提供给构图及裁剪评测。子路径与条件导出不作猜测。
+这一步不读取编译器的绑定答案，生产库仍由调用方提供工程上下文。
+[依赖覆盖](../corpus.md#依赖覆盖)在主评测和 `source_only/` 对照中分别计分。
+`graph.json` 保存主评测图，重评时只使用保留的图。
+
 这是**源码限定 profile**：不安装 Doctor 的第三方依赖、不运行其脚本、测试或业务代码。
 缺少外部类型信息可能影响推断。语义诊断完整记录在 oracle.json；只有已加载且能唯一定位的源码
 声明才进入内部目标评分，不能解析或存在多个声明的绑定保留 unknown 原因，不猜测答案。

@@ -47,6 +47,7 @@ type semanticRelation struct {
 }
 
 type oracle struct {
+	Workspaces         map[string]string       `json:"workspaces,omitempty"`
 	Organizations      map[string]organization `json:"organizations,omitempty"`
 	Owners             map[string]string       `json:"owners,omitempty"`
 	Relations          []semanticRelation      `json:"relations,omitempty"`

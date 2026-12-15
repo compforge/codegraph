@@ -475,3 +475,53 @@ const handle=()=>work()
 		}
 	}
 }
+
+// +case=An object callback borrows its parameter type from a unique interface member. Type arguments belong to the annotation's scope.
+func TestCallbackMemberDependencies(t *testing.T) {
+	lib := `export class Store { save(){} }
+ export interface Context { store: Store }
+ export interface Task<T> { run(this:void,arg:T): void; stop: (arg:T) => void }
+ export interface Options<T> { start(ctx:Context,arg:T): void }
+ export function define<T>(opts:Options<T>){return opts}
+ export interface Ambiguous { start(arg:Context):void; start(arg:Store):void }
+ export interface Generic { start<Context>(arg:Context):void }
+ export class Service { get store():Store {throw 0}; method():Store {throw 0} }`
+	src := `import {Context as C,Task,define,Ambiguous,Generic,Service} from "./lib"
+ interface Context { store: number }
+ export function task():Task<C>{
+   return { run: async (ctx)=>ctx.store.save(), stop: item=>item.store.save() }
+ }
+ define<string>({start: (c,arg)=>c.store.save()})
+ export function explicit():Task<C>{return {run:(y:Context)=>y.store.save(),stop:()=>{}}}
+ export function multi():Ambiguous{return {start:z=>z.store.save()}}
+ export function shadow():Generic{return {start:a=>a.store.save()}}
+ export function read(s:Service){s.store.save(); s.method.save(); s.store()}`
+	g, _, err := cg.Build(context.Background(), "callbacks", []cg.Document{{Path: "app.ts", Content: []byte(src)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]cg.RelationKind{
+		strings.Index(src, "ctx.store.save") + len("ctx.store."):   cg.Reads,
+		strings.Index(src, "item.store.save") + len("item.store."): cg.Reads,
+		strings.Index(src, "c.store.save") + len("c.store."):       cg.Reads,
+		strings.Index(src, "s.store.save"):                         cg.Calls,
+		strings.Index(src, "s.store.save") + len("s."):             cg.Reads,
+	}
+	for _, r := range g.Relations() {
+		if r.Location.Path != "app.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.QualifiedName != "Store.save" && n.QualifiedName != "Service.store" {
+			continue
+		}
+		at := r.Location.StartByte
+		if r.Confidence != cg.Constrained || want[at] != r.Kind || n.Location.Path != "lib.ts" {
+			t.Errorf("unexpected %s %s at %d (%s)", r.Kind, n.QualifiedName, at, r.Confidence)
+		}
+		delete(want, at)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing dependencies: %v", want)
+	}
+}
