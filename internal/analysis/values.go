@@ -10,8 +10,10 @@ type ValueFlow struct {
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
 	// Contextual typing of object literal callbacks, keyed by declaration name.
-	Callbacks      map[Span]CallbackParameter
-	Parameters     map[Span][]TypeApplication
+	Callbacks  map[Span]CallbackParameter
+	Parameters map[Span][]ValueExpr
+	// Type arguments are keyed by the written type name, including in alias definitions.
+	TypeArguments  map[Span][]ValueExpr
 	TypeParameters map[Span][]string
 }
 
@@ -55,14 +57,8 @@ const (
 	ContextualElement
 )
 
-// TypeApplication retains the argument sites of a named interface annotation.
-type TypeApplication struct {
-	Type      ValueExpr
-	Arguments []ValueExpr
-}
-
 type CallbackParameter struct {
-	Contract TypeApplication
+	Contract ValueExpr
 	Callee   ValueExpr
 	Argument int
 	Member   string

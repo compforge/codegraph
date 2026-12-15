@@ -16,26 +16,21 @@ func isThisParameter(root *gts.Node, lang *gts.Language, p canopy.ParameterFact)
 	return pattern != nil && pattern.Type(lang) == "this"
 }
 
-func application(f *Facts, lang *gts.Language, n *gts.Node) analysis.TypeApplication {
-	if n != nil && n.Type(lang) == "type_annotation" {
-		n = n.NamedChild(0)
-	}
-	var result analysis.TypeApplication
-	if n != nil && n.Type(lang) == "generic_type" {
-		args := n.ChildByFieldName("type_arguments", lang)
-		if args == nil {
-			return result
+// +spec=A callback contract can be named by a non-generic alias. Keep its arguments at the definition, even if a consumer imports the alias under another name.
+// +link=component://docs/languages.md
+func application(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
+	return valueType(f, lang, n, f.Values.TypeArguments)
+}
+
+func typeArguments(f *Facts, lang *gts.Language, args *gts.Node) []analysis.ValueExpr {
+	var values []analysis.ValueExpr
+	for i := 0; i < args.NamedChildCount(); i++ {
+		arg := args.NamedChild(i)
+		if arg.Type(lang) != "comment" {
+			values = append(values, namedValueType(f, lang, arg))
 		}
-		for i := 0; i < args.NamedChildCount(); i++ {
-			arg := args.NamedChild(i)
-			if arg.Type(lang) != "comment" {
-				result.Arguments = append(result.Arguments, namedValueType(f, lang, arg))
-			}
-		}
-		n = n.ChildByFieldName("name", lang)
 	}
-	result.Type = namedValueType(f, lang, n)
-	return result
+	return values
 }
 
 // Function-valued properties have a type annotation rather than a method signature.
@@ -58,11 +53,15 @@ func recordCallbackSignature(f *Facts, lang *gts.Language, n *gts.Node) {
 		if param.Type(lang) == "comment" {
 			continue
 		}
-		if pattern := param.ChildByFieldName("pattern", lang); pattern == nil || pattern.Type(lang) != "identifier" {
+		pattern := param.ChildByFieldName("pattern", lang)
+		if pattern != nil && pattern.Type(lang) == "this" {
+			continue
+		}
+		if pattern == nil || pattern.Type(lang) != "identifier" {
 			break
 		}
 		typ := namedValueType(f, lang, param.ChildByFieldName("type", lang))
-		f.Values.Parameters[at] = append(f.Values.Parameters[at], analysis.TypeApplication{Type: typ})
+		f.Values.Parameters[at] = append(f.Values.Parameters[at], typ)
 	}
 }
 
@@ -105,16 +104,27 @@ func recordCallbacks(f *Facts, lang *gts.Language, obj *gts.Node, args map[Span]
 			}
 		}
 	}
-	if hint.Contract.Type.Op != analysis.NamedType && hint.Callee.Op == 0 {
+	if hint.Contract.Op != analysis.NamedType && hint.Callee.Op == 0 {
 		return
 	}
 	for i := 0; i < obj.NamedChildCount(); i++ {
-		pair := obj.NamedChild(i)
-		if pair.Type(lang) != "pair" {
+		member := obj.NamedChild(i)
+		var key, fn *gts.Node
+		switch member.Type(lang) {
+		case "pair":
+			key, fn = member.ChildByFieldName("key", lang), member.ChildByFieldName("value", lang)
+			if fn == nil || fn.Type(lang) != "arrow_function" {
+				continue
+			}
+		case "method_definition":
+			key, fn = member.ChildByFieldName("name", lang), member
+			if first := member.Child(0); first != nil && (first.Type(lang) == "get" || first.Type(lang) == "set") {
+				continue
+			}
+		default:
 			continue
 		}
-		key, fn := pair.ChildByFieldName("key", lang), pair.ChildByFieldName("value", lang)
-		if key == nil || key.Type(lang) != "property_identifier" || fn == nil || fn.Type(lang) != "arrow_function" || fn.ChildByFieldName("type_parameters", lang) != nil {
+		if key == nil || key.Type(lang) != "property_identifier" || fn.ChildByFieldName("type_parameters", lang) != nil {
 			continue
 		}
 		hint.Member = key.Text(f.Source)

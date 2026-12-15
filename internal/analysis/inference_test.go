@@ -57,3 +57,14 @@ func TestUnknownCycleAndAtomicTypeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// +case=Applications of the same interface in different files can carry different type arguments at identical offsets.
+func TestTypeSetKeepsApplicationSites(t *testing.T) {
+	task := Type{Symbol: SymbolID{DeclarationRef("api", 0)}, Application: ExpressionKey{Path: "one"}, Confidence: Constrained}
+	other := task
+	other.Application.Path = "two"
+	var set TypeSet
+	if !set.merge(task) || !set.merge(other) || set.merge(task) || len(set) != 2 {
+		t.Fatalf("unexpected type applications: %+v", set)
+	}
+}

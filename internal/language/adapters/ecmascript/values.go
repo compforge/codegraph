@@ -16,7 +16,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang, root := tree.Language(), tree.RootNode()
 	flow := &analysis.ValueFlow{
 		Values: map[Span]analysis.ValueExpr{}, Results: map[Span]analysis.ValueExpr{}, Receivers: map[Span]Span{},
-		Callbacks: map[Span]analysis.CallbackParameter{}, Parameters: map[Span][]analysis.TypeApplication{}, TypeParameters: map[Span][]string{},
+		Callbacks: map[Span]analysis.CallbackParameter{}, Parameters: map[Span][]analysis.ValueExpr{},
+		TypeParameters: map[Span][]string{}, TypeArguments: map[Span][]analysis.ValueExpr{},
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -45,7 +46,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				continue
 			}
 			if contextual {
-				var param analysis.TypeApplication
+				var param analysis.ValueExpr
 				if p.Type != "" && !p.Variadic {
 					param = application(f, lang, syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte))
 				}
@@ -114,7 +115,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			recordCallbacks(f, lang, n, arguments)
 		case "type_alias_declaration":
 			if field("type_parameters") == nil {
-				flow.Values[syntax.NodeSpan(field("name"))] = namedValueType(f, lang, field("value"))
+				flow.Values[syntax.NodeSpan(field("name"))] = application(f, lang, field("value"))
 			}
 		case "object_type":
 			// Neighbouring parameters and nested types can declare the same name.
@@ -298,8 +299,13 @@ func nullableMemberType(union *gts.Node, lang *gts.Language) *gts.Node {
 	return member
 }
 
-// The built-in containers are meaningful only when their names are visible.
 func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
+	return valueType(f, lang, n, nil)
+}
+
+// Only callback contracts need the outer type arguments. Argument types themselves
+// use ordinary member lookup without recursively expanding nested generics.
+func valueType(f *Facts, lang *gts.Language, n *gts.Node, arguments map[Span][]analysis.ValueExpr) analysis.ValueExpr {
 	var v analysis.ValueExpr
 	for n != nil {
 		switch n.Type(lang) {
@@ -325,6 +331,9 @@ func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExp
 			default:
 				// +spec=Member lookup only needs the declared class or interface. Do not infer a member's type from the receiver's arguments.
 				// +link=component://docs/languages.md
+				if arguments != nil && len(v.Layers) == 0 {
+					arguments[at] = typeArguments(f, lang, args)
+				}
 				v.Generic = true
 				n = name
 				continue
@@ -407,10 +416,12 @@ func forEachUntypedParameter(fn *gts.Node, lang *gts.Language, bind func(*gts.No
 		if param.Type(lang) == "comment" {
 			continue
 		}
-		if param.Type(lang) == "required_parameter" && param.ChildByFieldName("type", lang) == nil && param.ChildByFieldName("value", lang) == nil {
-			if name := param.ChildByFieldName("pattern", lang); name != nil {
-				bind(name, index)
-			}
+		pattern := param.ChildByFieldName("pattern", lang)
+		if pattern != nil && pattern.Type(lang) == "this" {
+			continue
+		}
+		if param.Type(lang) == "required_parameter" && param.ChildByFieldName("type", lang) == nil && param.ChildByFieldName("value", lang) == nil && pattern != nil {
+			bind(pattern, index)
 		}
 		index++
 	}
