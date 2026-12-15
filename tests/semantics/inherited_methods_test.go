@@ -31,7 +31,7 @@ func TestInheritedMethodCalls(t *testing.T) {
 					continue
 				}
 				count++
-				if r.Confidence != codegraph.Scoped || r.Evidence[0].Basis != "inherited_method" || target.QualifiedName != "Base.run" && target.QualifiedName != "Base.Run" {
+				if r.Confidence != codegraph.Constrained || r.Evidence[0].Basis != "inherited_method" || target.QualifiedName != "Base.run" && target.QualifiedName != "Base.Run" {
 					t.Fatal(r, target)
 				}
 			}
@@ -61,7 +61,7 @@ func TestInheritedMethodOverrideAndMultipleBases(t *testing.T) {
 			if r.Kind == codegraph.Calls {
 				target, _ := g.Node(r.Target)
 				if target.Kind == codegraph.Method {
-					if r.Evidence[0].Basis != tc.basis || r.Confidence != codegraph.Scoped {
+					if r.Evidence[0].Basis != tc.basis || r.Confidence != codegraph.Constrained {
 						t.Fatal(r)
 					}
 					found[target.QualifiedName] = true

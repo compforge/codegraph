@@ -118,10 +118,9 @@ const (
 type Confidence = pkg.Confidence
 
 const (
-	Exact     = pkg.Exact
-	Scoped    = pkg.Scoped
-	NameOnly  = pkg.NameOnly
-	Heuristic = pkg.Heuristic
+	Exact       = pkg.Exact
+	Constrained = pkg.Constrained
+	Speculative = pkg.Speculative
 )
 
 type Evidence = pkg.Evidence

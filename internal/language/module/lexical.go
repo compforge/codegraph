@@ -27,5 +27,5 @@ func lexicalReferenceTargets(f analysis.Facts, r analysis.Reference) ([]Ref, ana
 			seen[b.Target] = true
 		}
 	}
-	return targets, analysis.Scoped
+	return targets, analysis.Constrained
 }

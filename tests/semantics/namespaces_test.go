@@ -126,7 +126,7 @@ func TestNamespaceSameNamesAndStubCandidates(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, r := range rows {
-		if r["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if r["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(r)
 		}
 	}

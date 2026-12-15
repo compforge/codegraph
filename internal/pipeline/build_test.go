@@ -59,7 +59,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 						t.Fatalf("receiver member unavailable: %v", got)
 					}
 					if name == "alpha" {
-						return []analysis.Edge{{Source: owner, Target: member, Kind: "calls", Path: "a.probe", Confidence: "scoped", Basis: "probe_binding"}}, nil, nil
+						return []analysis.Edge{{Source: owner, Target: member, Kind: "calls", Path: "a.probe", Confidence: "constrained", Basis: "probe_binding"}}, nil, nil
 					}
 					return nil, nil, nil
 				})}
@@ -208,7 +208,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			if limit < 2 {
 				return analysis.BindResult{}, analysis.ErrEvidenceLimit
 			}
-			e := analysis.Edge{Source: analysis.DocumentRef("a"), Target: analysis.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "scoped"}
+			e := analysis.Edge{Source: analysis.DocumentRef("a"), Target: analysis.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
 			other := e
 			other.Basis = "second"
 			return analysis.BindResult{Edges: []analysis.Edge{e, other}}, nil

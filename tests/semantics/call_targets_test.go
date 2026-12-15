@@ -27,7 +27,7 @@ func TestGoReceiverAndCallableCandidates(t *testing.T) {
 	counts := map[string]int{}
 	for _, row := range rows {
 		edge := row["r"].(codegraph.Relation)
-		if edge.Confidence != codegraph.Scoped {
+		if edge.Confidence != codegraph.Constrained {
 			t.Fatal(edge)
 		}
 		counts[row["target"].(codegraph.Node).Name]++
@@ -68,7 +68,7 @@ func TestGoCrossFileImportedReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := query(t, g.Result(), `MATCH (:Function {name:'Entry'})-[r:calls]->(m:Method {name:'Run'}) RETURN r,m`, nil)
-	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped || rows[0]["m"].(codegraph.Node).Location.Path != "lib/method.go" {
+	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained || rows[0]["m"].(codegraph.Node).Location.Path != "lib/method.go" {
 		t.Fatal(rows, g.Report())
 	}
 }
@@ -88,7 +88,7 @@ func TestModuleReceiverCandidates(t *testing.T) {
 				t.Fatal(err)
 			}
 			rows := query(t, g, `MATCH (source {name:'entry'})-[r:calls]->(target:Method {name:'run'}) RETURN r,target`, nil)
-			if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+			if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 				t.Fatal(rows, g.Report())
 			}
 		})
@@ -110,7 +110,7 @@ func TestImportedClassConstructorAndMethod(t *testing.T) {
 				t.Fatal(rows, g.Report())
 			}
 			for _, row := range rows {
-				if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+				if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 					t.Fatal(row)
 				}
 			}
@@ -131,7 +131,7 @@ func TestUnknownReceiverRetainsCandidatesAndIsolation(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.NameOnly || row["target"].(codegraph.Node).Location.Path != "app.ts" {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Speculative || row["target"].(codegraph.Node).Location.Path != "app.ts" {
 			t.Fatal(row)
 		}
 	}
@@ -182,7 +182,7 @@ func TestGoCallableReassignmentCandidates(t *testing.T) {
 		t.Fatal(rows, g.Report())
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(row)
 		}
 	}
@@ -216,7 +216,7 @@ func TestGoMethodExpressionsAndUnqualifiedPackageName(t *testing.T) {
 	}
 	for _, name := range []string{"Entry", "Imported"} {
 		rows := query(t, g, `MATCH (:Function {name:$name})-[r:calls]->(:Method {name:'Run'}) RETURN r`, map[string]any{"name": name})
-		if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(name, rows, g.Report())
 		}
 	}
@@ -232,7 +232,7 @@ func TestGoUnknownReceiverMethodCandidates(t *testing.T) {
 		t.Fatal(rows, g.Report())
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.NameOnly || row["r"].(codegraph.Relation).Evidence[0].Basis != "method_name" {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Speculative || row["r"].(codegraph.Relation).Evidence[0].Basis != "method_name" {
 			t.Fatal(row)
 		}
 	}

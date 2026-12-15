@@ -61,7 +61,7 @@ func TestGoMemberTypePropagation(t *testing.T) {
 					continue
 				}
 				count++
-				if n.QualifiedName != tc.target || e.Confidence != codegraph.Scoped {
+				if n.QualifiedName != tc.target || e.Confidence != codegraph.Constrained {
 					t.Fatalf("wrong propagation: %+v", row)
 				}
 			}
@@ -161,7 +161,7 @@ func TestGoGenericMethodExpressionAcrossFiles(t *testing.T) {
 		t.Fatal(rows, g.Report())
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(row)
 		}
 	}

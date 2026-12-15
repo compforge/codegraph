@@ -38,7 +38,7 @@ testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所�
 `found / expected` 表达召回；`unexpected` 保留无法对应参照的输出。声明整体口径与契约口径同时
 展示，避免缩小支持范围掩盖真实缺口。关系的目标命中率也不代表所有这些绑定形式都已被库承诺支持。
 
-关系按 exact、scoped、name_only、heuristic 分别记录命中、其他目标和未评估数量。
+关系按 exact、constrained、speculative 分别记录命中、其他目标和未评估数量。
 exact 的其他目标属于错误绑定，维持严格失败门禁；较低档的其他目标需结合规则审定。
 目标集合最大大小覆盖所有档位，独立于 confidence，防止通过扩大集合掩盖质量退化。
 比较实现变更时分别核对节点、端点、种类与 occurrence 的变化，以及相同关系的分级变化；
@@ -182,14 +182,14 @@ make test-corpus CORPUS_BASELINE_DIR=/path/to/reevaluated-report \
 重评仍校验输入身份，并重新生成独立 oracle；不重新运行旧版 CodeGraph。
 新报告沿用原 SubjectIdentity，记录原 graph/report 的 SHA-256。schema 1 的单 Basis 只在评测器
 读取旧产物时转换为一条 Evidence；库 API 不保留兼容字段。原报告与原图保持不变。
-schema 1/2 的 candidate 仅在评测器中保留为历史未分级档，不根据 Basis 强行映射到新四档；
+schema 1/2 的 candidate 仅在评测器中保留为历史未分级档，不根据 Basis 强行映射到新三档；
 本版重新构建的图只产生四个当前值；schema 3 的重评报告需保留来源才能继续读取历史档位。
-四档统计不会混入历史 candidate。
+三档统计不会混入历史 candidate。
 跨 schema 基线必须显式重评；总目标命中、其他目标和目标集合规模仍可比较。
 新评测器引入了原图不含的信息时，相应指标只能描述可重评范围，不能补造历史证据。
 
 关系与组织模型的六仓比较见 [0.8 评测记录](../tests/corpus/semantic-contracts.md)；
-四档 confidence 的拓扑与分级对照见 [0.9 评测记录](../tests/corpus/confidence-tiers.md)。
+历史四档 confidence 的拓扑与分级对照见 [0.9 评测记录](../tests/corpus/confidence-tiers.md)。
 
 ## 固定 Doctor 语料的发布成本
 

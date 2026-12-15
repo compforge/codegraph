@@ -64,7 +64,7 @@ func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysi
 		for _, parent := range parents {
 			confidence := analysis.Exact
 			if len(parents) > 1 {
-				confidence = "scoped"
+				confidence = analysis.Constrained
 			}
 			edges = append(edges, analysis.Edge{Source: analysis.SyntheticRef(parent), Target: analysis.SyntheticRef(key), Kind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: analysis.Span{End: len(f.Source)}})
 		}

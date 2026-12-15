@@ -333,7 +333,7 @@ func TestAdmissionDependencyBridges(t *testing.T) {
 	relations := map[string]Relation{}
 	add := func(source, target string, kind RelationKind) {
 		id := source + "/" + target
-		relations[id] = Relation{ID: id, Source: source, Target: target, Kind: kind, Confidence: Heuristic, Evidence: []Evidence{{Basis: "original", Confidence: Heuristic}}}
+		relations[id] = Relation{ID: id, Source: source, Target: target, Kind: kind, Confidence: Speculative, Evidence: []Evidence{{Basis: "original", Confidence: Speculative}}}
 	}
 	add("a", "local", Encloses)
 	add("local", "next", Reads)

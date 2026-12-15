@@ -187,7 +187,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, row := range rows {
-		if row["r"].(Relation).Confidence != Scoped {
+		if row["r"].(Relation).Confidence != Constrained {
 			t.Fatal(row)
 		}
 	}

@@ -24,9 +24,9 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 func (Adapter) Compatible(lang string) bool { return lang == "python" }
 func (Adapter) ImportConfidence(imp analysis.Import, n int) analysis.Confidence {
 	if n > 1 || imp.Relative == 0 {
-		return "scoped"
+		return analysis.Constrained
 	}
-	return "exact"
+	return analysis.Exact
 }
 func (Adapter) ExportName(f Facts, name string) (string, bool) { return name, true }
 func (Adapter) NestedImport(imp analysis.Import) bool {

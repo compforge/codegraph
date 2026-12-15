@@ -65,7 +65,7 @@ func methodRelations(ctx context.Context, index *analysis.Index, methods *analys
 				if parent.Kind == pkg.Implements {
 					kind, basis = pkg.Implements, "interface_method"
 				}
-				edges = append(edges, index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(analysis.Scoped)))
+				edges = append(edges, index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(analysis.Constrained)))
 			}
 		}
 	}

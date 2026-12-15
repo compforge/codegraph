@@ -37,7 +37,7 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 		found[r.Confidence] = true
 		originals[r.ID] = r
 	}
-	if len(found) != 4 {
+	if len(found) != 3 || !found[Exact] || !found[Constrained] || !found[Speculative] {
 		t.Fatal(found)
 	}
 	rows, err := g.Query(ctx, "MATCH ()-[r]->() WHERE r.kind <> 'depends_on' RETURN r, r.confidence AS confidence, r.evidenceData AS evidence", nil)
@@ -54,13 +54,13 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	rows, err = g.Query(ctx, "MATCH ()-[r]->() WHERE r.kind <> 'depends_on' AND r.confidence IN ['exact', 'scoped'] RETURN r", nil)
+	rows, err = g.Query(ctx, "MATCH ()-[r]->() WHERE r.kind <> 'depends_on' AND r.confidence IN ['exact', 'constrained'] RETURN r", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := 0
 	for _, r := range originals {
-		if r.Confidence.AtLeast(Scoped) {
+		if r.Confidence.AtLeast(Constrained) {
 			want++
 		}
 	}
@@ -68,7 +68,7 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 		t.Fatalf("threshold query: got %d want %d", len(rows), want)
 	}
 	for _, row := range rows {
-		if !row["r"].(Relation).Confidence.AtLeast(Scoped) {
+		if !row["r"].(Relation).Confidence.AtLeast(Constrained) {
 			t.Fatal(row)
 		}
 	}
@@ -181,7 +181,7 @@ func TestOutlineGapPreservesUsableFacts(t *testing.T) {
 	}
 }
 
-// +case=`Scoped edges coexist with exact edges and locally unresolved references`
+// +case=`Constrained edges coexist with exact edges and locally unresolved references`
 func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 	source := "import './lib';\nimport './missing';\nfunction target() {}\nfunction entry() { target(); unknown(); }\n"
 	g, report, err := Build(context.Background(), "rev", []Document{
@@ -215,7 +215,7 @@ func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 		t.Fatal(imports)
 	}
 	for _, edge := range imports {
-		if edge.Confidence != Scoped || edge.Evidence[0].Basis == "" {
+		if edge.Confidence != Constrained || edge.Evidence[0].Basis == "" {
 			t.Fatal(edge)
 		}
 	}

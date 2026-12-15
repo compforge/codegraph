@@ -7,7 +7,7 @@ import (
 
 func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	source, target := DocumentRef("a"), DocumentRef("b")
-	edge := Edge{Source: source, Target: target, Kind: "calls", Path: "a", Span: Span{1, 3}, Confidence: "scoped", Basis: "name"}
+	edge := Edge{Source: source, Target: target, Kind: "calls", Path: "a", Span: Span{1, 3}, Confidence: "constrained", Basis: "name"}
 	exact := edge
 	exact.Confidence = "exact"
 	exact.Basis = "binding"
@@ -33,7 +33,7 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	next := edge
 	next.Basis = "another_candidate"
 	c := run([]Edge{edge, next})
-	if c.Edges[0].Confidence != "scoped" {
+	if c.Edges[0].Confidence != "constrained" {
 		t.Fatal(c.Edges)
 	}
 	conflict := exact
@@ -45,23 +45,23 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 }
 
 func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
-	for _, best := range []Confidence{Heuristic, NameOnly, Scoped, Exact} {
+	for _, best := range []Confidence{Speculative, Constrained, Exact} {
 		x := NewIndex(nil)
 		e := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Confidence: Exact,
-			Evidence: []Evidence{{Basis: "same_rule", Confidence: Heuristic}, {Basis: "same_rule", Confidence: best}}}
+			Evidence: []Evidence{{Basis: "same_rule", Confidence: Speculative}, {Basis: "same_rule", Confidence: best}}}
 		x.Add(e)
 		// An explicit proof list is authoritative even if the edge field disagrees.
 		if x.Edges[0].Confidence != best {
 			t.Fatal(x.Edges)
 		}
-		e.Evidence = []Evidence{{Basis: "other_rule", Confidence: Heuristic}}
+		e.Evidence = []Evidence{{Basis: "other_rule", Confidence: Speculative}}
 		x.Add(e)
 		if len(x.Edges) != 1 || x.Edges[0].Confidence != best {
 			t.Fatal(x.Edges)
 		}
 		alternative := e
 		alternative.Target = DocumentRef("c")
-		alternative.Evidence = []Evidence{{Basis: "bounded", Confidence: Scoped}}
+		alternative.Evidence = []Evidence{{Basis: "bounded", Confidence: Constrained}}
 		x.Add(alternative)
 		if len(x.Conflicts()) != 0 {
 			t.Fatal("lower-tier alternative was a conflict")
@@ -71,15 +71,15 @@ func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 
 func TestBindingRoutesAndAmbiguity(t *testing.T) {
 	a, b := DocumentRef("a"), DocumentRef("b")
-	got := UniqueBindingTargets([]BindingTarget{{a, NameOnly}, {a, Exact}})
+	got := UniqueBindingTargets([]BindingTarget{{a, Speculative}, {a, Exact}})
 	if len(got) != 1 || got[0].Confidence != Exact {
 		t.Fatal(got)
 	}
-	got = UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Heuristic}})
-	if len(got) != 2 || got[0].Confidence != Scoped || got[1].Confidence != Heuristic {
+	got = UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Speculative}})
+	if len(got) != 2 || got[0].Confidence != Constrained || got[1].Confidence != Speculative {
 		t.Fatal(got)
 	}
-	for _, c := range []Confidence{Scoped, NameOnly, Heuristic} {
+	for _, c := range []Confidence{Constrained, Speculative} {
 		if TargetState([]BindingTarget{{a, c}}) != Candidates {
 			t.Fatal(c)
 		}

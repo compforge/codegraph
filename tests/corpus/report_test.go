@@ -52,7 +52,7 @@ func renderSummary(r runReport) string {
 		}
 		b.WriteString("\n| Relation | Confidence | Hit | Other target | Unassessed |\n|---|---|---:|---:|---:|\n")
 		for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
-			for _, c := range []cg.Confidence{cg.Exact, cg.Scoped, cg.NameOnly, cg.Heuristic, legacyCandidate} {
+			for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative, legacyCandidate} {
 				v := e.Bindings[kind].ByConfidence[c]
 				if v != nil {
 					fmt.Fprintf(&b, "| %s | %s | %d | %d | %d |\n", kind, c, v.Hit, v.Other, v.Unassessed)

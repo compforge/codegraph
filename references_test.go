@@ -164,7 +164,7 @@ func TestSourceUseOwnershipAndBindingEvidence(t *testing.T) {
 			t.Fatalf("binding has %d source uses: %+v", matched, r)
 		}
 	}
-	if !seen[Exact] || !seen[Scoped] || !seen[NameOnly] {
+	if !seen[Exact] || !seen[Constrained] || !seen[Speculative] {
 		t.Fatal("fixture did not exercise evidence tiers", seen)
 	}
 }
@@ -210,7 +210,7 @@ func TestSourceUsesRebindOnAddedDocuments(t *testing.T) {
 	}
 	retainedID := false
 	for _, r := range rebound {
-		if r.Confidence != Scoped {
+		if r.Confidence != Constrained {
 			t.Fatal("stale exact proof", r)
 		}
 		if r.ID == bound[0].ID {
@@ -222,7 +222,7 @@ func TestSourceUsesRebindOnAddedDocuments(t *testing.T) {
 	}
 	owner := third.RelationsFrom(id, OccursIn)[0].Target
 	calls := third.RelationsFrom(owner, Calls)
-	if len(calls) != 2 || calls[0].Confidence != Scoped || calls[1].Confidence != Scoped {
+	if len(calls) != 2 || calls[0].Confidence != Constrained || calls[1].Confidence != Constrained {
 		t.Fatal(calls)
 	}
 	if len(first.RelationsFrom(id, BindsTo)) != 0 || !reflect.DeepEqual(second.Nodes(), secondNodes) || !reflect.DeepEqual(second.Relations(), secondEdges) {

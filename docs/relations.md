@@ -12,11 +12,10 @@ Evidence 记录建立关系的依据：Basis 说明推导规则，Confidence 说
 | Confidence | 证据语义 |
 |---|---|
 | `exact` | 在给定材料与已支持的静态语义下，绑定或结构关系已确定 |
-| `scoped` | 已有词法绑定、导入、接收者或类型等实际约束，但尚不足以确定绑定 |
-| `name_only` | 主要依据名称匹配，未证明名称在该位置的绑定 |
-| `heuristic` | 依赖约定、模式或不完整的结构相似性 |
+| `constrained` | 已有词法绑定、导入、接收者或类型等实际约束，但尚不足以确定绑定 |
+| `speculative` | 仅有名称匹配、约定、模式或不完整的结构相似性 |
 
-精度顺序为 `heuristic < name_only < scoped < exact`，不按字符串排序。
+精度顺序为 `speculative < constrained < exact`，不按字符串排序。
 目标数量与精度相互独立：只有一个同名目标也不能自动升级；多个合理目标继续保留。
 Basis 描述“如何得到这条证据”，Confidence 描述“这条证据能证明到什么程度”；
 同一种 Basis 可以因材料和约束不同而得到不同档位，不建立 Basis 到 Confidence 的固定映射表。
@@ -28,8 +27,8 @@ Basis 描述“如何得到这条证据”，Confidence 描述“这条证据能
 - Confidence 不参与关系身份，调整分级不会制造另一条同位置关系。
 - 同一调用或引用位置出现不同目标的 exact 断言时，保留关系并报告 `conflicting_binding`；较低档的备选目标不构成该冲突。
 
-例如，同一调用关系有 name_only 的名称证据和 scoped 的接收者证据，关系投影为 scoped；
-导入为 scoped、转导出为 exact 的必要推导链，最终证据仍为 scoped。
+例如，同一调用关系有 speculative 的名称证据和 constrained 的接收者证据，关系投影为 constrained；
+导入为 constrained、转导出为 exact 的必要推导链，最终证据仍为 constrained。
 无法提出目标的引用保留使用节点及适用的诊断，不虚构关系端点。
 未解析表示当前材料无法建立目标关系，不参与 Confidence 排序。模块语言的
 `unresolved_reference` 通过 `Diagnostic.Reason` 区分 `name_not_bound`（名称未绑定）、
@@ -74,7 +73,7 @@ Evidence.Location 指向目标方法名。它们属于静态依赖（IsDependenc
 
 使用和模块项不是声明，不进入 declares / encloses / contains 构成的声明结构，因而不污染 outline。
 源码存在和目标可绑定相互独立；同一个绑定链中的局部 binds_to 可以是 exact，而跨模块 aliases
-仍是 scoped。每条边保留本环节的证据，消费者不能把局部确定性当作整条链的确定性。
+仍是 constrained。每条边保留本环节的证据，消费者不能把局部确定性当作整条链的确定性。
 
 图只组织显式接纳的 Document 及其代码事实，不获取外部源码，也不为缺失目标制造占位符号。
 没有 binds_to / aliases 可能来自材料缺失、动态行为或分析能力限制，结合诊断与语言能力判断。

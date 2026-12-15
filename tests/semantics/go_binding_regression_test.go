@@ -51,7 +51,7 @@ func TestGoChainedCallIdentity(t *testing.T) {
 		if text == "Make()" && target.Name == "Make" && edge.Confidence == codegraph.Exact {
 			found[text] = true
 		}
-		if text == "maker()" && target.Name == "Make" && edge.Confidence == codegraph.Scoped {
+		if text == "maker()" && target.Name == "Make" && edge.Confidence == codegraph.Constrained {
 			found[text] = true
 		}
 		if text == "(Box{}).Next()" && target.Name == "Next" {
@@ -129,7 +129,7 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 					if n.Kind != tc.kind || n.Name != tc.target {
 						t.Fatalf("wrong key binding: %+v", row)
 					}
-					if n.Kind == codegraph.Field && (e.Confidence != codegraph.Scoped || e.Evidence[0].Basis != "composite_field") {
+					if n.Kind == codegraph.Field && (e.Confidence != codegraph.Constrained || e.Evidence[0].Basis != "composite_field") {
 						t.Fatal(e)
 					}
 				case valueStart:

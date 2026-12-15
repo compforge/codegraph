@@ -430,7 +430,7 @@ func TestSharedExtractionCacheBoundsDoNotChangeGraphBudgets(t *testing.T) {
 			if _, err := g.Wait(context.Background()); !errors.Is(err, ErrBuildBudget) {
 				t.Fatalf("cache bypassed source budget: %v", err)
 			}
-			g, err = newTestSession("scoped", Options{ExtractionCache: cache, Scope: []string{"other"}})
+			g, err = newTestSession("constrained", Options{ExtractionCache: cache, Scope: []string{"other"}})
 			if err != nil {
 				t.Fatal(err)
 			}

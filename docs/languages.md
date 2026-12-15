@@ -66,8 +66,8 @@ imports 连接语言组织单元，具名导入及显式转导出还可连接最
 
 Facts.Calls.Targets 保存语法提出的名称、接收者类型、模块限定及依据，不表示运行时分派结果。
 候选方法可以沿已绑定的 extends 查找；直接同名方法停止该分支，多个基类保留候选，重复祖先去重。
-继承调用使用 scoped / inherited_method，并受导入与 extends 必要环节的精度上限约束；implements 不作为继承依据。
-已知接收者或类型的调用采用 scoped；缺少接收者约束、仅按方法名提出的目标采用 name_only，
+继承调用使用 constrained / inherited_method，并受导入与 extends 必要环节的精度上限约束；implements 不作为继承依据。
+已知接收者或类型的调用采用 constrained；缺少接收者约束、仅按方法名提出的目标采用 speculative，
 即使只有一个同名方法也不升级。具体分级由已有语义证据决定，不由 Basis 名称直接决定。
 动态实现选择、运行时方法修改、未知回调及未建模闭包保留缺口。
 
@@ -103,9 +103,9 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 
 外部 Go 包缺少别名时，可用版本后缀和 go- 前缀约定识别可能的包名。
 仓内声明的实际包名和显式别名优先，这些命名约定不会创建绑定关系。
-同文件可证明的词法引用为 exact，同包跨文件和 import 名称匹配的引用为 scoped。
+同文件可证明的词法引用为 exact，同包跨文件和 import 名称匹配的引用为 constrained。
 同组多名称 var/const 的引用按各自声明绑定，局部同名声明遵循词法遮蔽。
-复合字面量的字段键按已加载类型及别名提出 scoped / composite_field；map、数组键保留词法引用。
+复合字面量的字段键按已加载类型及别名提出 constrained / composite_field；map、数组键保留词法引用。
 未知类型、匿名或省略类型的字段键保留缺口，不连接偶然同名的变量或类型。
 
 成员引用与调用共用接收者类型传播：
@@ -126,7 +126,7 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 重赋值保留可能目标，不作语句流判定。接收者未知时仅在同包按方法名提出候选，不匹配普通函数。
 
 已解析静态函数调用中，传给具名接口形参的 `T{}` / `&T{}` 提供接口调用实现候选，
-支持跨包构造函数注入。保留原接口方法目标，新增 calls 使用 heuristic / interface_argument；
+支持跨包构造函数注入。保留原接口方法目标，新增 calls 使用 speculative / interface_argument；
 按接口声明身份连接，不把其他同名实现加入候选，测试文件注入不扩散到生产文件调用。
 这不是对象级数据流证明：不同实例共享同一接口候选集合，不验证方法签名或值/指针方法集。
 首轮仅处理直接命名形参、具名具体类型字面量及接口直接导出方法；变量实参、类型别名、
@@ -136,9 +136,9 @@ interface 嵌入形成 extends，struct 嵌入表达组合。
 同包具名类型按接口的全部直接方法匹配。比较参数和结果的顺序、数量、类型身份及变参标记，
 忽略参数与结果名。支持预声明类型（含 byte / uint8 等别名）和同包唯一绑定的具名类型。
 任一必需方法缺失或签名明确冲突时，整个接口都不建立实现关系。类型身份未确定时，
-例如涉及未解析的导入或复合类型，仅保留 heuristic / method_name_set 类型候选。
+例如涉及未解析的导入或复合类型，仅保留 speculative / method_name_set 类型候选。
 
-全部匹配时，类型和对应方法各自发布 scoped 的 implements。类型边的 value_method_set 表示
+全部匹配时，类型和对应方法各自发布 constrained 的 implements。类型边的 value_method_set 表示
 值方法集已满足契约，pointer_method_set 表示至少一个必需方法使用指针接收者，只有指针方法集满足契约。
 两者都以具名类型为端点。方法边使用 method_signature。空接口、嵌入接口和类型项接口不参与推断，提升方法不展开。
 
@@ -154,7 +154,7 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 函数内 import 不泄漏到其他函数；显式导入的类可以参与构造与方法绑定。
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
 
-绝对 import 缺少运行时搜索路径证据，即使只有一个本地目标也保持 scoped。
+绝对 import 缺少运行时搜索路径证据，即使只有一个本地目标也保持 constrained。
 路径候选来自快照根、与导入首段同名的当前文件祖先目录，以及最近的 pyproject.toml 所在目录
 和它的 src 子目录。这样同项目的 tests 目录可以引用旁边的包。
 无关目录不会自动成为搜索根。普通包、类型桩及 namespace package 边界见 [命名空间组织](namespaces.md)。
@@ -176,7 +176,7 @@ Lambda 默认值调用属于创建函数时的表达式，函数体调用仍保�
 函数形参的具名类型在签名位置绑定，可引用本地类、导入别名或模块别名下的类；缺少该类的源码时保留调用诊断。
 接收者未知时仅在同模块按方法名提出候选，运行时 MRO 不在查找模型内。
 
-具名基类复用模块绑定，唯一可证明目标为 exact，绝对导入或多个来源仍为 scoped；
+具名基类复用模块绑定，唯一可证明目标为 exact，绝对导入或多个来源仍为 constrained；
 动态基类表达式和缺少目标产生局部诊断。
 
 ### 单文件语句事实
@@ -196,7 +196,7 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 显式导出优先于星号转导出，星号转导出不传播 default；循环按路径和公开名称检测。
 
 相对路径支持 index 文件。TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
-.ts 或 .tsx、.mts、.cts 源文件。显式映射和现有文件优先，多个匹配来源保留 scoped。
+.ts 或 .tsx、.mts、.cts 源文件。显式映射和现有文件优先，多个匹配来源保留 constrained。
 不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
@@ -207,20 +207,28 @@ Scope/Binding 区分函数、块、catch 与循环作用域，var 归最近函�
 对象字面量的普通键定义属性，简写和计算属性中的值表达式贡献引用。解构的属性名独立于局部绑定。
 
 TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具名函数返回值的显式类型。
-支持 const 别名、直接函数调用、数组数字下标以及连续的属性访问。类型名在注解所在的作用域绑定，
-可沿导入及转导出定位。泛型形参只遮蔽类型名。同一作用域内的同名接口声明可以共同提供成员。
-唯一的直接接口或对象类型属性在所有前提都确定时为 `exact`，继承、类字段及多候选最多为 `scoped`。
+类型名在注解所在的作用域绑定，可沿导入及转导出定位。同一作用域内的同名接口声明可以共同提供成员。
+支持 `const` 别名、直接函数调用、实例方法的显式返回类型，以及属性中内联的对象类型。
+按外层到内层记录数组（包括 `readonly`、`Array`、`ReadonlyArray`）和 `Promise`、`PromiseLike`。
+例如 `Promise<Item[]>` 先 `await` 再取下标，`Promise<Item>[]` 则先取下标再 `await`。
+同名声明或泛型形参遮蔽内建容器名时，停止这条推导。
+
+只有已知数组能为 `map`、`filter` 等内联回调提供元素类型。`sort` 的两个比较参数均为元素，
+`reduce` 只取第二个参数。`filter` 保留数组类型，`find` 和 `at` 取元素类型，
+`map` 的输出取决于回调返回值，不能沿用输入元素类型。
+唯一的直接接口或对象类型属性在所有前提都确定时为 `exact`。
+继承、类字段、多候选、方法返回值和数组回调推导的证据最多为 `constrained`。
 `typed_member` 表示这条推导路径。缺失类型、未支持的泛型替换与联合类型分支收窄不会触发同名属性搜索。
 
 this、显式类型、局部实例初始化及显式导入的类可提供候选方法，构造调用指向 Class。
 接收者未知时只在同模块提出同名方法候选。
 
-具名基类和显式接口关系形成 extends / implements；唯一语法绑定为 exact，多个目标保持 scoped。
+具名基类和显式接口关系形成 extends / implements；唯一语法绑定为 exact，多个目标保持 constrained。
 TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类方法（overrides / base_method），
 沿显式 implements 查找接口方法及其继承的契约（implements / interface_method）。
 只关联唯一候选，比较已声明的参数、可选性、变参和返回类型，允许实现忽略尾部参数。
 构造器、以 `#` 开头的私有名称、重载歧义和带方法类型参数的签名不参与匹配。
-方法边的精度最高为 scoped，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
+方法边的精度最高为 constrained，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
 泛型替换或完整的结构类型兼容性。显式类型引用的 exact 只说明目标绑定已确定。
 独立编译器参照与未评估范围见 [TypeScript 仓库评测](corpus/typescript.md)。
 
@@ -267,7 +275,7 @@ Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示
 | JS/TS 类字段、TS 接口属性与方法 | Field / Property / Method，词法和成员关系 | 未支持的计算名称、解构和签名形态记录 unsupported_declaration |
 | TS/TSX 具名 namespace | Namespace、encloses、contains；内部绑定与显式导出访问 | 合并声明记录 unsupported_namespace_merge；点分声明、ambient module 保留缺口并隔离其子声明 |
 
-普通函数 calls 与对应 references 使用同一词法证明，多个已保留绑定提供 scoped 候选；
+普通函数 calls 与对应 references 使用同一词法证明，多个已保留绑定提供 constrained 候选；
 未知绑定遮蔽同名函数。未支持的容器不把子声明提升为文件顶层声明。
 词法父级必须在同一文件严格包含子声明范围，因此每个已保留声明有唯一、无环的 encloses 路径。
 

@@ -23,9 +23,9 @@ func namespaceQueryGraph() *Graph {
 	}
 	for _, r := range []Relation{
 		{ID: "ra", Source: "root", Target: "a", Kind: Contains, Confidence: Exact},
-		{ID: "rb", Source: "root", Target: "b", Kind: Contains, Confidence: Scoped},
+		{ID: "rb", Source: "root", Target: "b", Kind: Contains, Confidence: Constrained},
 		{ID: "ac", Source: "a", Target: "class", Kind: Contains, Confidence: Exact},
-		{ID: "bc", Source: "b", Target: "class", Kind: Contains, Confidence: Scoped},
+		{ID: "bc", Source: "b", Target: "class", Kind: Contains, Confidence: Constrained},
 		{ID: "cf", Source: "class", Target: "f", Kind: Contains, Confidence: Exact},
 		{ID: "ag", Source: "a", Target: "g", Kind: Contains, Confidence: Exact},
 	} {
@@ -46,7 +46,7 @@ func TestNamespaceQueriesConfidenceIdentityAndDetachment(t *testing.T) {
 	if g.nodes["class"].Location.Path != "a.ts" || g.nodes["class"].Markers[0].Text != "original" {
 		t.Fatal("query aliases graph")
 	}
-	got, err = g.NamespaceAncestors(ctx, "f", NamespaceOptions{MinConfidence: Scoped})
+	got, err = g.NamespaceAncestors(ctx, "f", NamespaceOptions{MinConfidence: Constrained})
 	if err != nil || len(got) != 4 || got[1].Node.ID != "a" || got[2].Node.ID != "b" {
 		t.Fatal(got, err)
 	}
@@ -137,13 +137,13 @@ func TestNamespaceProofConfidenceAndCache(t *testing.T) {
 	g := namespaceQueryGraph()
 	// A weaker direct route is shorter than the exact route via a. The result
 	// must explain the selected route, not borrow confidence from a longer one.
-	g.relations["shortcut"] = Relation{ID: "shortcut", Source: "root", Target: "class", Kind: Contains, Confidence: Scoped}
+	g.relations["shortcut"] = Relation{ID: "shortcut", Source: "root", Target: "class", Kind: Contains, Confidence: Constrained}
 	ctx := context.Background()
 	for _, tc := range []struct {
 		minimum    Confidence
 		depth      int
 		confidence Confidence
-	}{{Exact, 3, Exact}, {Scoped, 2, Scoped}} {
+	}{{Exact, 3, Exact}, {Constrained, 2, Constrained}} {
 		matches, err := g.CommonNamespaces(ctx, []string{"f", "g"}, NamespaceOptions{MinConfidence: tc.minimum, Kinds: []NodeKind{Module}})
 		if err != nil || len(matches) != 1 || matches[0].Depth != tc.depth || matches[0].Confidence != tc.confidence || len(matches[0].Paths) != 2 {
 			t.Fatal(matches, err)
@@ -174,7 +174,7 @@ func TestNamespaceProofConfidenceAndCache(t *testing.T) {
 func TestNamespaceEqualDistanceUsesStrongerProof(t *testing.T) {
 	g := namespaceQueryGraph()
 	// Both paths from class to root have two hops. Only the path through a is exact.
-	matches, err := g.NamespaceAncestors(context.Background(), "class", NamespaceOptions{MinConfidence: Scoped, Kinds: []NodeKind{Module}})
+	matches, err := g.NamespaceAncestors(context.Background(), "class", NamespaceOptions{MinConfidence: Constrained, Kinds: []NodeKind{Module}})
 	if err != nil || len(matches) != 1 || matches[0].Confidence != Exact || matches[0].Paths[0].Nodes[1].ID != "a" {
 		t.Fatal(matches, err)
 	}

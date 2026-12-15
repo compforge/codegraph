@@ -154,7 +154,7 @@ func TestLocalMaxAdded(t *testing.T) {
 
 func TestSelectExpansionSharedFiles(t *testing.T) {
 	paths := []expansionPath{
-		{[]string{"a"}, 2, Scoped},
+		{[]string{"a"}, 2, Constrained},
 		{[]string{"b"}, 2, Exact},
 		{[]string{"b", "c"}, 3, Exact},
 	}

@@ -17,8 +17,8 @@ func TestModuleSymbolBindings(t *testing.T) {
 		{"js_default", "app.js", "import run from './lib.js';\nexport function entry(){ return run(); }", "lib.js", "export default function work() {}", codegraph.Exact},
 		{"ts_namespace", "app.ts", "import * as lib from './lib';\nexport function entry(){ return lib.work(); }", "lib.ts", "export function work() {}", codegraph.Exact},
 		{"py_relative", "pkg/app.py", "from .lib import work as run\ndef entry():\n    return run()\n", "pkg/lib.py", "def work():\n    pass\n", codegraph.Exact},
-		{"py_absolute", "app.py", "from lib import work as run\ndef entry():\n    return run()\n", "lib.py", "def work():\n    pass\n", codegraph.Scoped},
-		{"py_namespace", "app.py", "import lib as helper\ndef entry():\n    return helper.work()\n", "lib.py", "def work():\n    pass\n", codegraph.Scoped},
+		{"py_absolute", "app.py", "from lib import work as run\ndef entry():\n    return run()\n", "lib.py", "def work():\n    pass\n", codegraph.Constrained},
+		{"py_namespace", "app.py", "import lib as helper\ndef entry():\n    return helper.work()\n", "lib.py", "def work():\n    pass\n", codegraph.Constrained},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _, err := codegraph.Build(context.Background(), "bindings", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
@@ -104,7 +104,7 @@ func TestModuleBindingCandidatesCyclesAndIncremental(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(row)
 		}
 	}
@@ -175,7 +175,7 @@ func TestExplicitExportOverridesStarAndPreservesNamespace(t *testing.T) {
 	}
 }
 
-func TestPythonScopedImportAndReExport(t *testing.T) {
+func TestPythonConstrainedImportAndReExport(t *testing.T) {
 	g, _, err := codegraph.Build(context.Background(), "python", []codegraph.Document{
 		{Path: "pkg/app.py", Content: []byte("def entry():\n    from .barrel import public as run\n    return run()\ndef unrelated():\n    return run()\n")},
 		{Path: "pkg/barrel.py", Content: []byte("from .lib import work as public\n")},

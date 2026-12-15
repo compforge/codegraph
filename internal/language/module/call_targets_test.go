@@ -35,7 +35,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		}
 		for _, e := range x.Edges {
 			if e.Kind == "calls" {
-				if e.Confidence != analysis.Scoped || len(e.Evidence) != 2 {
+				if e.Confidence != analysis.Constrained || len(e.Evidence) != 2 {
 					t.Fatal(e)
 				}
 				return e

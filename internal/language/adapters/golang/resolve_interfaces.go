@@ -11,7 +11,7 @@ import (
 // interface calls. The join is by interface identity, not object identity: it
 // supplies possible targets, never proof that a particular instance flows to a
 // particular call. Keep the interface target and mark the additional evidence
-// heuristic; same-named methods without an observed argument are not candidates.
+// speculative; same-named methods without an observed argument are not candidates.
 func resolveInterfaceCalls(ctx context.Context, files map[string]analysis.Facts, calls []Edge, module string, methods *methodIndex, limit int) ([]Edge, error) {
 	type site struct {
 		path string
@@ -134,7 +134,7 @@ func resolveInterfaceCalls(ctx context.Context, files map[string]analysis.Facts,
 				return nil, ErrEdgeLimit
 			}
 			seen[key] = true
-			out = append(out, Edge{Source: call.Source, Target: candidate.method, Kind: "calls", Confidence: analysis.Heuristic, Basis: "interface_argument", Path: call.Path, Span: call.Span, Evidence: []analysis.Evidence{{Basis: "interface_argument", Confidence: analysis.Heuristic, Location: &candidate.injection}}})
+			out = append(out, Edge{Source: call.Source, Target: candidate.method, Kind: "calls", Confidence: analysis.Speculative, Basis: "interface_argument", Path: call.Path, Span: call.Span, Evidence: []analysis.Evidence{{Basis: "interface_argument", Confidence: analysis.Speculative, Location: &candidate.injection}}})
 		}
 	}
 	return out, nil
