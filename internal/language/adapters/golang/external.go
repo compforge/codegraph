@@ -3,6 +3,7 @@ package golang
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
@@ -59,6 +60,9 @@ func (packages ImportScope) ExternalUses(f Facts, resolution analysis.Resolution
 		ext.ExternalImports[i] = true
 		if name != "." && name != "_" {
 			ext.names[name] = true
+			if imp.Alias == "" {
+				ext.names[packageName(imp.Path)] = true
+			}
 		}
 	}
 	if len(ext.ExternalImports) == 0 {
@@ -67,7 +71,27 @@ func (packages ImportScope) ExternalUses(f Facts, resolution analysis.Resolution
 	for name := range local {
 		delete(ext.names, name)
 	}
+	delete(ext.names, "")
 	return ext
+}
+
+// Conventional path spellings are hints only for paths already outside the
+// repository. Supplied package names and explicit aliases take precedence.
+func packageName(imported string) string {
+	name := path.Base(imported)
+	if v, ok := strings.CutPrefix(name, "v"); ok {
+		if major, err := strconv.Atoi(v); err == nil && major >= 2 {
+			name = path.Base(path.Dir(imported))
+		}
+	}
+	if strings.HasPrefix(imported, "gopkg.in/") {
+		if base, v, ok := strings.Cut(name, ".v"); ok {
+			if _, err := strconv.Atoi(v); err == nil {
+				name = base
+			}
+		}
+	}
+	return strings.TrimPrefix(name, "go-")
 }
 
 // A path under a repository module may fail GoImportDir when it crosses

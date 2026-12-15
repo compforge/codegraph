@@ -34,6 +34,12 @@ func (x ModuleExtractor) extractDecorators(f *Facts, tree *gts.Tree) {
 				r := analysis.Reference{Kind: "decorates", Name: name, Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Target: -1, Decorated: owner}
 				if name == "" {
 					r.Name = n.Text(f.Source)
+					for target != nil && (target.Type(lang) == "attribute" || target.Type(lang) == "member_expression") {
+						target = target.ChildByFieldName("object", lang)
+					}
+					if target != nil && target.Type(lang) == "identifier" {
+						r.BindingRoot = target.Text(f.Source)
+					}
 					r.Bound = true
 				} else if receiver == "" {
 					bs := x.lexical.Lookup(name, span)

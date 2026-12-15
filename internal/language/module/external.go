@@ -52,12 +52,13 @@ func (s ImportScope) project(f analysis.Facts) bool {
 type externalUses struct {
 	analysis.ExternalImports
 	lexical  *analysis.SymbolTable
+	builtin  func(string) bool
 	bindings map[string]map[analysis.Span]bool
 }
 
-func (s ImportScope) ExternalUses(f analysis.Facts, resolution analysis.ResolutionContext) analysis.ExternalUses {
+func (s ImportScope) ExternalUses(f analysis.Facts, resolution analysis.ResolutionContext, builtin func(string) bool) analysis.ExternalUses {
 	project := s.project(f)
-	ext := externalUses{analysis.ExternalImports{}, f.Lexical, map[string]map[analysis.Span]bool{}}
+	ext := externalUses{ExternalImports: analysis.ExternalImports{}, lexical: f.Lexical, builtin: builtin, bindings: map[string]map[analysis.Span]bool{}}
 	for i, imp := range f.Imports {
 		if _, mapped := resolution.Import(f, imp); mapped || !s.outside(f, imp, project) {
 			continue
@@ -72,9 +73,6 @@ func (s ImportScope) ExternalUses(f analysis.Facts, resolution analysis.Resoluti
 			}
 			ext.bindings[b.Local][b.Span] = true
 		}
-	}
-	if len(ext.ExternalImports) == 0 {
-		return nil
 	}
 	return ext
 }
@@ -108,26 +106,32 @@ func (s ImportScope) outside(f analysis.Facts, imp analysis.Import, project bool
 	return !s.packages[root]
 }
 
-func (e externalUses) imported(name, receiver string, span analysis.Span) bool {
+func (e externalUses) outside(name, receiver string, span analysis.Span) bool {
 	if receiver != "" {
-		name = receiver
+		name, _, _ = strings.Cut(receiver, ".")
 	}
 	sites := e.bindings[name]
-	if sites == nil || e.lexical == nil {
+	if e.lexical == nil || sites == nil && !e.builtin(name) {
 		return false
 	}
 	visible := e.lexical.Lookup(name, span)
+	if len(visible) == 0 {
+		return e.builtin(name)
+	}
 	return len(visible) == 1 && visible[0].Kind == "import" && sites[visible[0].Span]
 }
 
 func (e externalUses) Call(c analysis.Call) bool {
-	return e.imported(c.Name, c.Receiver, c.Span)
+	return e.outside(c.Name, c.Receiver, c.Span)
 }
 
 func (e externalUses) Reference(r analysis.Reference) bool {
-	return (!r.Member || r.Receiver != "") && e.imported(r.Name, r.Receiver, r.Span)
+	if r.BindingRoot != "" {
+		return e.outside(r.BindingRoot, "", r.Span)
+	}
+	return (!r.Member || r.Receiver != "") && e.outside(r.Name, r.Receiver, r.Span)
 }
 
 func (e externalUses) TypeRelation(h analysis.TypeRelation) bool {
-	return e.imported(h.Name, h.Module, h.Span)
+	return e.outside(h.Name, h.Module, h.Span)
 }

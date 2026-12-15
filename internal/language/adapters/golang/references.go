@@ -13,6 +13,7 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 	var issues []Gap
 	for _, name := range names {
 		f := files[name]
+		imports := importedFiles(f, methods.namespaces, module)
 		for r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
@@ -58,24 +59,10 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 					confidence, basis = "exact", "lexical_binding"
 				}
 			} else if r.Receiver != "" && f.Language == "go" {
-				for _, imp := range f.Imports {
-					dir, local := methods.namespaces.Resolution.GoImportDir(imp.Path)
-					if !local {
-						continue
-					}
-					for _, targetPath := range methods.namespaces.GoImportFiles(imp.Path) {
-						target := files[targetPath]
-						alias := imp.Alias
-						if alias == "" {
-							alias = target.Package
-						}
-						if target.Language != "go" || path.Dir(targetPath) != dir || alias != r.Receiver || strings.HasSuffix(targetPath, "_test.go") {
-							continue
-						}
-						for i, d := range target.Declarations {
-							if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
-								targets = append(targets, analysis.SourceRef(targetPath, i))
-							}
+				for _, targetPath := range imports[r.Receiver] {
+					for i, d := range files[targetPath].Declarations {
+						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
+							targets = append(targets, analysis.SourceRef(targetPath, i))
 						}
 					}
 				}
@@ -102,7 +89,7 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 				edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target, Kind: r.UseKind(), Confidence: confidence, Basis: basis, Path: name, Span: r.Span})
 			}
 			// Imported module identifiers are not declaration references themselves.
-			moduleName := false
+			moduleName := r.Receiver == "" && len(imports[r.Name]) > 0
 			if f.Language == "go" && r.Receiver == "" {
 				for _, imp := range f.Imports {
 					alias := imp.Alias

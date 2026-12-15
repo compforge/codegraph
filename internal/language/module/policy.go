@@ -5,7 +5,7 @@ import (
 )
 
 type Policy interface {
-	ImportPaths(analysis.Facts, analysis.Import) []string
+	ImportPaths(analysis.Facts, analysis.Import, map[string]analysis.Facts) []string
 	Compatible(string) bool
 	ImportConfidence(analysis.Import, int) analysis.Confidence
 	ExportName(analysis.Facts, string) (string, bool)
@@ -34,7 +34,7 @@ func (x *NamespaceIndex) ImportPaths(f analysis.Facts, imp analysis.Import) []st
 	if resolved, ok := x.Resolution.Import(f, imp); ok {
 		return resolved.Targets
 	}
-	return x.policy.ImportPaths(f, imp)
+	return x.policy.ImportPaths(f, imp, x.Files)
 }
 func (x *NamespaceIndex) ImportConfidence(f analysis.Facts, imp analysis.Import, count int) analysis.Confidence {
 	resolved, ok := x.Resolution.Import(f, imp)

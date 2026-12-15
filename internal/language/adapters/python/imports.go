@@ -3,12 +3,13 @@ package python
 import (
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import) []string {
+func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import, files map[string]analysis.Facts) []string {
 	var paths []string
 	module := imp.Path
 	if imp.From != "" {
@@ -29,12 +30,27 @@ func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import) []string {
 	if imp.Relative > 0 {
 		bases = []string{base}
 	} else {
+		// A sibling test directory can import the project package. Only
+		// the closest declared project can contribute these search roots.
+		for dir := path.Dir(f.Path); ; dir = path.Dir(dir) {
+			if m := files[path.Join(dir, "pyproject.toml")].Manifest; m != nil && m.Format == "pyproject" {
+				for _, base := range []string{dir, path.Join(dir, "src")} {
+					if !slices.Contains(bases, base) {
+						bases = append(bases, base)
+					}
+				}
+				break
+			}
+			if dir == "." {
+				break
+			}
+		}
 		// The importing file can anchor its own top-level package below a
 		// source/SDK directory. This proposes layouts, not sys.path: keep
 		// the snapshot-root candidate and never search unrelated files.
 		first, _, _ := strings.Cut(module, ".")
 		for dir := path.Dir(f.Path); dir != "."; dir = path.Dir(dir) {
-			if path.Base(dir) == first && path.Dir(dir) != "." {
+			if path.Base(dir) == first && !slices.Contains(bases, path.Dir(dir)) {
 				bases = append(bases, path.Dir(dir))
 			}
 		}

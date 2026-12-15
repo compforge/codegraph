@@ -26,7 +26,7 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 	}
 	f.Declarations = append(f.Declarations, blanks.Declarations...)
 	for _, c := range facts.Calls {
-		f.Calls = append(f.Calls, Call{Name: c.Name, Receiver: c.Receiver, Span: Span{Start: int(c.StartByte), End: int(c.EndByte)}})
+		f.Calls = append(f.Calls, Call{Name: c.Name, NameSpan: Span{Start: int(c.NameStartByte), End: int(c.NameEndByte)}, Receiver: c.Receiver, Span: Span{Start: int(c.StartByte), End: int(c.EndByte)}})
 	}
 	for _, i := range facts.Imports {
 		if i.Kind == "package" {

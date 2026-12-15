@@ -73,7 +73,7 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, refs []gts
 	})
 	for _, ref := range refs {
 		span := Span{Start: int(ref.StartByte), End: int(ref.EndByte)}
-		f.Calls = append(f.Calls, Call{Name: ref.Name, Receiver: ref.Receiver, Span: span, Blocked: true})
+		f.Calls = append(f.Calls, Call{Name: ref.Name, NameSpan: Span{Start: int(ref.NameStartByte), End: int(ref.NameEndByte)}, Receiver: ref.Receiver, Span: span, Blocked: true})
 		call := &f.Calls[len(f.Calls)-1]
 		if slices.ContainsFunc(closures, func(c Span) bool { return c.Start <= span.Start && c.End >= span.End }) {
 			continue

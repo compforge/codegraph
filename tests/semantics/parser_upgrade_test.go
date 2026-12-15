@@ -77,3 +77,25 @@ func TestTypeScriptGenericExpressions(t *testing.T) {
 		}
 	}
 }
+
+// +link=https://github.com/odvcencio/gotreesitter/pull/2097
+// +case:id=go-new-expression,expect=`Go 1.26 new expressions preserve calls to local functions`
+func TestGoNewExpression(t *testing.T) {
+	const source = `package app
+var n = new(42)
+func value() int { return 1 }
+func entry() *int { return new(value()) }
+`
+	g, report, err := codegraph.Build(context.Background(), "new-expression", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range report.Diagnostics {
+		if d.Code == "parse_error" {
+			t.Fatal(d)
+		}
+	}
+	if len(query(t, g, `MATCH (:Function {name:'entry'})-[:calls]->(f:Function {name:'value'}) RETURN f`, nil)) != 1 {
+		t.Fatal("missing call to value inside new(value())")
+	}
+}
