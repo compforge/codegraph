@@ -16,6 +16,7 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 	f, extracted, err := (syntax.ModuleExtractor{Dialect: Dialect{}}).Extract(ctx, f, tree, entry)
 	if err == nil {
 		bindNamespaceUses(&f, tree)
+		extractValues(&f, tree, extracted)
 		err = extractInvocations(ctx, &f, tree, extracted)
 	}
 	return f, err

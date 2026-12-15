@@ -38,6 +38,13 @@ func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.Sy
 	var visit func(*gts.Node, int, int)
 	visit = func(n *gts.Node, scope, fn int) {
 		typ := n.Type(lang)
+		if params := n.ChildByFieldName("type_parameters", lang); params != nil {
+			for i := 0; i < params.NamedChildCount(); i++ {
+				if id := params.NamedChild(i).ChildByFieldName("name", lang); id != nil {
+					l.AddTypeParameter(id.Text(f.Source), syntax.NodeSpan(n), syntax.NodeSpan(id))
+				}
+			}
+		}
 		switch typ {
 		case "function_declaration", "generator_function_declaration", "class_declaration", "interface_declaration", "enum_declaration", "type_alias_declaration", "internal_module":
 			pattern(n.ChildByFieldName("name", lang), n, scope, "declaration")

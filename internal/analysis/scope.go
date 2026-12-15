@@ -22,10 +22,12 @@ type Binding struct {
 // +spec=Bindings without declaration targets still shadow outer names; snapshot binding results never enter this table.
 // +link=component://docs/build.md
 type SymbolTable struct {
-	Scopes   []Scope
-	Bindings []Binding
-	names    map[int]map[string][]int
-	syntax   map[Span]bool
+	Scopes         []Scope
+	Bindings       []Binding
+	names          map[int]map[string][]int
+	syntax         map[Span]bool
+	redirects      map[int]map[string]int
+	typeParameters map[string][]Span
 }
 
 func NewSymbolTable(size int) *SymbolTable {
@@ -61,10 +63,46 @@ func (l *SymbolTable) ScopeAt(span Span) int {
 	}
 	return best
 }
+
+// Type parameters shadow types only. They do not hide a callable or a
+// variable with the same spelling in the value namespace.
+func (l *SymbolTable) AddTypeParameter(name string, scope, site Span) {
+	if l.typeParameters == nil {
+		l.typeParameters = map[string][]Span{}
+	}
+	l.typeParameters[name] = append(l.typeParameters[name], scope)
+	l.MarkSyntax(site)
+}
+func (l *SymbolTable) TypeParameterAt(name string, use Span) bool {
+	for _, scope := range l.typeParameters[name] {
+		if scope.Start <= use.Start && use.End <= scope.End {
+			return true
+		}
+	}
+	return false
+}
+
+// Redirect routes lookup to an enclosing scope. A negative destination
+// blocks fallback when a directive has no valid enclosing binding.
+func (l *SymbolTable) Redirect(scope int, name string, destination int) {
+	if l.redirects == nil {
+		l.redirects = make(map[int]map[string]int)
+	}
+	if l.redirects[scope] == nil {
+		l.redirects[scope] = make(map[string]int)
+	}
+	l.redirects[scope][name] = destination
+}
+
 func (l *SymbolTable) Lookup(name string, use Span) []Binding {
-	for scope := l.ScopeAt(use); scope >= 0; scope = l.Scopes[scope].Parent {
+	for scope := l.ScopeAt(use); scope >= 0; {
+		if destination, ok := l.redirects[scope][name]; ok {
+			scope = destination
+			continue
+		}
 		ids := l.names[scope][name]
 		if len(ids) == 0 {
+			scope = l.Scopes[scope].Parent
 			continue
 		}
 		result := make([]Binding, 0, len(ids))

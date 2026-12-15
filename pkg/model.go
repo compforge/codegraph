@@ -217,6 +217,8 @@ const (
 // already carry their uncertainty in Confidence and Basis.
 // Location covers the whole document when the producer cannot localize the gap.
 type Diagnostic struct {
+	// Reason distinguishes a missing receiver type from a failed member lookup.
+	Reason   string            `json:"reason,omitempty"`
 	Code     string            `json:"code"`
 	Message  string            `json:"message"`
 	Subject  DiagnosticSubject `json:"subject"`

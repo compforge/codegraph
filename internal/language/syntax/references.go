@@ -29,7 +29,14 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			member := false
 			if parent != nil {
 				pt := parent.Type(lang)
-				if pt == "pair_pattern" || pt == "pair" {
+				// A literal key defines a property. Computed keys and shorthand
+				// values still contribute uses, as do Python dictionary expressions.
+				if pt == "pair" && typ == "property_identifier" {
+					if key := parent.ChildByFieldName("key", lang); key != nil && NodeSpan(key) == NodeSpan(n) {
+						return
+					}
+				}
+				if pt == "pair_pattern" {
 					if key := parent.ChildByFieldName("key", lang); key != nil && NodeSpan(key) == NodeSpan(n) {
 						member = true
 					}
@@ -63,7 +70,9 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			if !binding {
 				span := Span{Start: int(n.StartByte()), End: int(n.EndByte())}
 				ref := Reference{Kind: role, Member: member, Name: n.Text(f.Source), Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Target: -1}
-				if receiver == "" && !member {
+				if role == pkg.UsesType && x.lexical.TypeParameterAt(ref.Name, span) {
+					ref.Bound = true
+				} else if receiver == "" && !member {
 					bindings := x.lexical.Lookup(ref.Name, span)
 					if len(bindings) > 0 {
 						imported := len(bindings) == 1 && bindings[0].Kind == "import"

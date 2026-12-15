@@ -58,7 +58,7 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) 
 		edges = append(edges, found...)
 		issues = append(issues, gaps...)
 	}
-	found, gaps, err := resolveReferences(ctx, s.scope.Files, s.scope.Names, s.scope.Module, methods, limit-len(edges))
+	found, gaps, err := resolveReferences(ctx, s.scope.Files, s.scope.Names, methods, limit-len(edges))
 	if err != nil {
 		return nil, nil, err
 	}
