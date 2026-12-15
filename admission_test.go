@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -283,9 +284,10 @@ func TestAdmissionSupplementAndFacts(t *testing.T) {
 	if !admissionReaches(g, caller[0].ID, target[0].ID) {
 		t.Fatal("missing rebound dependency path")
 	}
-	locals := g.Find("app.ts", Variable, "handle.local")
-	if len(locals) != 1 {
-		t.Fatal("missing bridge", g.Nodes())
+	if len(g.Find("app.ts", Variable, "handle.local")) != 0 || !slices.ContainsFunc(g.RelationsFrom(caller[0].ID, Calls), func(r Relation) bool {
+		return r.Target == target[0].ID && r.Location.Path == "app.ts" && r.Confidence == Exact && len(r.Evidence) > 0
+	}) {
+		t.Fatal("initializer call should belong to handle", g.Relations())
 	}
 	if len(old.Find("app.ts", Variable, "handle.local")) != 0 {
 		t.Fatal("unresolved dependency must not admit a bridge")
@@ -473,4 +475,99 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]Node, relatio
 		}
 	}
 	return nil
+}
+
+// +case=Plain locals stay in binding facts while a changed dependency still reaches the nearest method by its original use site.
+func TestLocalInitializerDependencies(t *testing.T) {
+	source := `import { Item, fetchItem, count } from "./model"
+const i = 10
+class View {
+ render() {
+  const i: number = count()
+  const item: Item = fetchItem()
+  return i + item.size
+ }
+}`
+	defs := `export interface Item { size: number }
+export function fetchItem(): Item { throw 0 }
+export function count(): number { return 1 }`
+	docs := []Document{{Path: "view.ts", Content: []byte(source)}, {Path: "model.ts", Content: []byte(defs)}}
+	g, _, err := Build(context.Background(), "uses", docs, Options{Admission: AnalysisAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range g.Nodes() {
+		if n.Kind != Variable && n.Kind != Constant {
+			continue
+		}
+		if n.QualifiedName != "i" {
+			t.Errorf("local escaped: %s", n.QualifiedName)
+		}
+		if len(g.RelationsTo(n.ID, Reads)) > 0 {
+			t.Error("omitted local must still shadow the global")
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		kind     NodeKind
+		relation RelationKind
+		at       string
+	}{
+		{"Item", Interface, UsesType, "Item = "}, {"fetchItem", Function, Calls, "fetchItem()"}, {"count", Function, Calls, "count()"},
+	} {
+		target := g.Find("model.ts", tc.kind, tc.name)
+		if len(target) != 1 {
+			t.Fatal(tc.name, g.Nodes())
+		}
+		if !slices.ContainsFunc(g.RelationsTo(target[0].ID, tc.relation), func(r Relation) bool {
+			caller, _ := g.Node(r.Source)
+			return caller.QualifiedName == "View.render" && r.Location.StartByte == strings.Index(source, tc.at) && r.Confidence == Exact && len(r.Evidence) > 0
+		}) {
+			t.Errorf("missing %s to %s from View.render: %+v", tc.relation, tc.name, g.RelationsTo(target[0].ID))
+		}
+	}
+}
+
+// +case=Primitive members used across declarations retain the actual access site. A sibling without uses stays out of the impact view.
+func TestAdmissionDirectMemberUses(t *testing.T) {
+	docs := []Document{
+		{Path: "model.ts", Content: []byte(`export interface Entry {label:string; unused:number}
+export class Counter {value=0; spare=0}`)},
+		{Path: "app.ts", Content: []byte(`import {Entry,Counter} from "./model"
+export function render(row:Entry, c:Counter){const text=row.label; c.value=1; return text}`)},
+	}
+	full, _, err := Build(context.Background(), "members", docs, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, _, err := Build(context.Background(), "members", docs, Options{Admission: AnalysisAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kind NodeKind
+		name string
+		use  RelationKind
+	}{
+		{Property, "Entry.label", Reads}, {Field, "Counter.value", Writes},
+	} {
+		targets := g.Find("model.ts", tc.kind, tc.name)
+		if len(targets) != 1 {
+			t.Fatal(tc.name, g.Nodes())
+		}
+		id := targets[0].ID
+		got, want := g.RelationsTo(id, tc.use), full.RelationsTo(id, tc.use)
+		if len(got) != 1 || len(want) != 1 {
+			t.Fatal(tc.name, got, want)
+		}
+		owner, _ := g.Node(got[0].Source)
+		if owner.Name != "render" || got[0].Location != want[0].Location || got[0].Confidence != want[0].Confidence || !reflect.DeepEqual(got[0].Evidence, want[0].Evidence) {
+			t.Error(got, want)
+		}
+	}
+	for _, n := range g.Nodes() {
+		if n.Name == "unused" || n.Name == "spare" || n.Name == "text" {
+			t.Errorf("unexpected node %v", n)
+		}
+	}
 }

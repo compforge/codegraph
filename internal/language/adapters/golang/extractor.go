@@ -7,12 +7,13 @@ import (
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type Adapter struct{}
 
 func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	program, err := syntax.FactProgram(tree.Language(), gts.FactDefinitions|gts.FactDeclarations|gts.FactSignatures|gts.FactCallArguments|gts.FactCalls|gts.FactImports, entry)
+	program, err := syntax.FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactCalls|canopy.FactImports, entry)
 	if err != nil {
 		return f, err
 	}

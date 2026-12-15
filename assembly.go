@@ -12,6 +12,7 @@ import (
 // +spec=Only selected entities are materialized; every relation has published endpoints.
 // +link=component://docs/build.md
 type graphAssembler struct {
+	owners               dependencyOwners
 	index                *analysis.Index
 	files                map[string]analysis.Facts
 	opts                 Options
@@ -24,9 +25,10 @@ type graphAssembler struct {
 	stage                string
 }
 
-func newGraphAssembler(index *analysis.Index, selected selection, opts Options, tags *TagMatcher) *graphAssembler {
-	a := &graphAssembler{stage: "publication", index: index, files: index.Files, opts: opts, tags: tags, ids: map[analysis.Ref]string{}, nodes: map[string]Node{}, relations: map[string]Relation{}}
-	for ref := range selected {
+func newGraphAssembler(selector *entitySelector, opts Options, tags *TagMatcher) *graphAssembler {
+	index := selector.index
+	a := &graphAssembler{owners: selector.owners, stage: "publication", index: index, files: index.Files, opts: opts, tags: tags, ids: map[analysis.Ref]string{}, nodes: map[string]Node{}, relations: map[string]Relation{}}
+	for ref := range selector.selected {
 		e := index.Entities[ref]
 		switch {
 		case ref.IsDocument():
@@ -87,8 +89,8 @@ func (a *graphAssembler) relation(e analysis.Edge) Relation {
 	}
 	return r
 }
-func (a *graphAssembler) Assemble(ctx context.Context, selected selection, failures map[string]Diagnostic) error {
-	for ref := range selected {
+func (a *graphAssembler) Assemble(ctx context.Context, failures map[string]Diagnostic) error {
+	for ref := range a.ids {
 		e := a.index.Entities[ref]
 		if err := ctx.Err(); err != nil {
 			return err
@@ -145,10 +147,13 @@ func (a *graphAssembler) Assemble(ctx context.Context, selected selection, failu
 		if e.Kind == Decorates {
 			continue
 		}
-		if _, ok := selected[e.Source]; !ok {
+		if e.Kind.IsDependency() {
+			e.Source = a.owners.source(e.Source)
+		}
+		if _, ok := a.ids[e.Source]; !ok {
 			continue
 		}
-		if _, ok := selected[e.Target]; !ok {
+		if _, ok := a.ids[e.Target]; !ok {
 			continue
 		}
 		if err := a.addRelation(a.relation(e)); err != nil {

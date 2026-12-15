@@ -106,7 +106,7 @@ func TestSemanticFixtures(t *testing.T) {
 			}
 			if language == "typescript" {
 				m := e.Measurements["property_targets/all"]
-				if m == nil || m.Expected != 5 || m.Found != 5 || m.Unexpected != 0 {
+				if m == nil || m.Expected != 9 || m.Found != 9 || m.Unexpected != 0 {
 					t.Errorf("compiler property targets: %+v", m)
 				}
 			}

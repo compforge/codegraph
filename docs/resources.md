@@ -56,7 +56,7 @@ opts := codegraph.Options{
 目标尚未提供产生 `resource_not_loaded`；路径未知产生 `unresolved_resource`。
 不存在的目标不会被虚构；后续 `AddDocuments` / `Wait` 绑定同一个引用，旧图保持不变。
 
-`AnalysisAdmission` 不发布 ResourceUse，但保留声明到文件的关系及必要的局部变量桥接。
+`AnalysisAdmission` 省略 ResourceUse，普通局部变量初始化中的文件依赖归属到所在函数，详见[局部绑定与依赖归属](admission.md#局部绑定与依赖归属)。
 是否沿引用传播影响、如何选择测试，由 repocli 等消费者决定。
 
 ## 提取与构建隔离

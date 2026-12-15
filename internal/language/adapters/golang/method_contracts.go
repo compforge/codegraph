@@ -7,7 +7,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/pkg"
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type interfaceContract struct {
@@ -136,7 +136,7 @@ func (c interfaceContract) match(ctx context.Context, index *analysis.Index, own
 }
 
 // A missing type binding leaves a candidate. Only a proved conflict rules it out.
-func compareSignature(index *analysis.Index, scope analysis.Namespace, got, want *gts.SignatureFact) analysis.Confidence {
+func compareSignature(index *analysis.Index, scope analysis.Namespace, got, want *canopy.SignatureFact) analysis.Confidence {
 	if got == nil || want == nil || len(got.Receiver) != 1 {
 		return analysis.Speculative
 	}
@@ -144,7 +144,7 @@ func compareSignature(index *analysis.Index, scope analysis.Namespace, got, want
 		return ""
 	}
 	result := analysis.Constrained
-	for _, pair := range [][2][]gts.ParameterFact{{got.Parameters, want.Parameters}, {got.Results, want.Results}} {
+	for _, pair := range [][2][]canopy.ParameterFact{{got.Parameters, want.Parameters}, {got.Results, want.Results}} {
 		for i, a := range pair[0] {
 			b := pair[1][i]
 			if a.Variadic != b.Variadic {

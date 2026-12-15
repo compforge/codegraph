@@ -55,6 +55,7 @@ type runReport struct {
 	Documents         int               `json:"documents"`
 	OracleDiagnostics int               `json:"oracleDiagnostics,omitempty"`
 	Regressions       []string          `json:"regressions,omitempty"`
+	Projection        *projectionReport `json:"projection,omitempty"`
 	Evaluation        *evaluation       `json:"evaluation,omitempty"`
 }
 
@@ -186,6 +187,9 @@ func TestRepositories(t *testing.T) {
 				a, r.Subject, r.ReevaluatedFrom, err = readObservation(filepath.Join(*reevaluateDir, repo.Name), r.Input)
 			} else {
 				a, err = observe(ctx, o.Module, repo.Commit, docs)
+				if err == nil {
+					r.Projection, err = measureProjection(ctx, o.Module, repo.Commit, a)
+				}
 			}
 			if err != nil {
 				r.Error = err.Error()
@@ -248,12 +252,14 @@ func writeJSON(t *testing.T, name string, v any) {
 	}
 }
 
-func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (observed, error) {
+func corpusOptions(module string) cg.Options {
 	// The pinned TypeScript corpus alone has about 90k reference sites plus
 	// declarations and other source items. Budget the published graph, not just
 	// declarations; these evaluation limits do not change library defaults.
-	opts := cg.Options{ModulePath: module, MaxDocuments: 2000, MaxNodes: 250000, MaxRelations: 500000, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
-	builder, err := cg.NewBuilder(snapshot, opts)
+	return cg.Options{ModulePath: module, MaxDocuments: 2000, MaxNodes: 250000, MaxRelations: 500000, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
+}
+func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (observed, error) {
+	builder, err := cg.NewBuilder(snapshot, corpusOptions(module))
 	if err != nil {
 		return observed{}, err
 	}

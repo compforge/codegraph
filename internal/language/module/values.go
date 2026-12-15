@@ -1,6 +1,10 @@
 package module
 
-import "github.com/compforge/codegraph/internal/analysis"
+import (
+	"slices"
+
+	"github.com/compforge/codegraph/internal/analysis"
+)
 
 type valueResolver struct {
 	moduleBinder
@@ -31,7 +35,13 @@ func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analy
 	return targets, nil
 }
 
-func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr) (analysis.Type, error) {
+func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read analysis.ReadType) (analysis.Type, error) {
+	if expr.Op == analysis.ObjectType {
+		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: analysis.Exact}, nil
+	}
+	if expr.Op != analysis.NamedType {
+		return analysis.Type{}, nil
+	}
 	if expr.Qualifier == "" && f.Lexical.TypeParameterAt(expr.Name, expr.Input) {
 		return analysis.Type{}, nil
 	}
@@ -45,8 +55,18 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr) (ana
 			return analysis.Type{}, nil
 		}
 		d := v.files[target.Path].Declarations[target.Declaration]
-		flow := v.files[target.Path].Values
-		if d.Kind != "interface" && d.Kind != "class" && (d.Kind != "type_alias" || flow == nil || !flow.ObjectAliases[d.NameSpan]) {
+		if d.Kind == "type_alias" && len(targets) == 1 {
+			// Read the alias at its definition. Cyclic aliases have no seed.
+			types := read(analysis.ExpressionKey{Path: target.Path, Span: d.NameSpan})
+			if len(types) != 1 {
+				return analysis.Type{}, nil
+			}
+			t := types[0]
+			t.Layers = slices.Concat(expr.Layers, t.Layers)
+			t.Confidence = t.Confidence.Weaker(target.Confidence)
+			return t, nil
+		}
+		if d.Kind != "interface" && d.Kind != "class" {
 			return analysis.Type{}, nil
 		}
 		id := v.namespaces.SymbolOf(target.Ref).ID
@@ -63,7 +83,21 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr) (ana
 // An instance property can override an inherited method and vice versa.
 // Resolve shadowing before selecting which kinds can supply the next type.
 func (v *valueResolver) instanceMembers(t analysis.Type, name string) ([]analysis.MethodTarget, error) {
-	if len(t.Layers) != 0 || !t.Symbol.Anchor.IsDeclaration() {
+	if len(t.Layers) != 0 {
+		return nil, nil
+	}
+	if path := t.Structural.Path; path != "" {
+		indices := v.files[path].Values.Objects[t.Structural.Span][name]
+		if len(indices) > v.limit {
+			return nil, analysis.ErrEdgeLimit
+		}
+		var matches []analysis.MethodTarget
+		for _, i := range indices {
+			matches = append(matches, analysis.MethodTarget{BindingTarget: bindingTarget{Ref: analysis.DeclarationRef(path, i), Confidence: t.Confidence}})
+		}
+		return matches, nil
+	}
+	if !t.Symbol.Anchor.IsDeclaration() {
 		return nil, nil
 	}
 	roots := []bindingTarget{{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}
@@ -74,24 +108,39 @@ func (v *valueResolver) instanceMembers(t analysis.Type, name string) ([]analysi
 	}, v.limit)
 }
 
-func (v *valueResolver) fields(t analysis.Type, name string) ([]bindingTarget, error) {
-	matches, err := v.instanceMembers(t, name)
-	if err != nil {
-		return nil, err
+// +spec=A known receiver rules out unrelated same-name methods, even when it has no such member.
+// +link=component://docs/languages.md
+func (v *valueResolver) receiverMembers(f analysis.Facts, at analysis.Span, name string) ([]analysis.MethodTarget, bool, error) {
+	if f.Values == nil {
+		return nil, false, nil
 	}
+	span, ok := f.Values.Receivers[at]
+	if !ok {
+		return nil, false, nil
+	}
+	types, err := v.types.TypeOf(v.ctx, analysis.ExpressionKey{Path: f.Path, Span: span}, v.infer)
+	if err != nil || len(types) != 1 {
+		return nil, false, err
+	}
+	matches, err := v.instanceMembers(types[0], name)
+	return matches, true, err
+}
+
+// Name lookup resolves shadowing before the operation selects methods or data.
+func (v *valueResolver) memberBindings(matches []analysis.MethodTarget, includeMethods bool) []bindingTarget {
 	var targets []bindingTarget
 	for _, match := range matches {
 		target := match.BindingTarget
 		kind := v.files[match.Path].Declarations[match.Declaration].Kind
-		if kind == "method" {
+		if kind == "method" && !includeMethods {
 			continue
 		}
-		if match.Inherited || len(matches) > 1 || kind == "field" {
+		if match.Inherited || len(matches) > 1 || kind == "field" || kind == "method" {
 			target.Confidence = target.Confidence.Weaker(analysis.Constrained)
 		}
 		targets = append(targets, target)
 	}
-	return targets, nil
+	return targets
 }
 
 // Both annotated call receivers and member reads ask for the type at
@@ -110,15 +159,15 @@ func (v *valueResolver) infer(site analysis.ExpressionKey, read analysis.ReadTyp
 			return nil, nil
 		}
 		return read(analysis.ExpressionKey{Path: site.Path, Span: bs[0].NameSite}), nil
-	case analysis.AliasValue, analysis.ElementValue, analysis.MemberValue, analysis.MethodResult, analysis.AwaitValue, analysis.CallbackElement:
+	case analysis.AliasValue, analysis.ElementValue, analysis.MemberValue, analysis.MethodResult, analysis.AwaitValue, analysis.ContextualElement:
 		inputs := read(analysis.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) != 1 {
 			return nil, nil
 		}
 		input = inputs[0]
 	}
-	t, err := v.apply(f, expr, input)
-	if err != nil || !t.Symbol.Anchor.IsDeclaration() {
+	t, err := v.apply(f, expr, input, read)
+	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
 		return nil, err
 	}
 	return analysis.TypeSet{t}, nil
@@ -136,15 +185,15 @@ func element(t analysis.Type) analysis.Type {
 	return t
 }
 
-func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input analysis.Type) (analysis.Type, error) {
+func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input analysis.Type, read analysis.ReadType) (analysis.Type, error) {
 	switch expr.Op {
-	case analysis.NamedType:
-		return v.declared(f, expr)
+	case analysis.NamedType, analysis.ObjectType:
+		return v.declared(f, expr, read)
 	case analysis.AliasValue:
 		return input, nil
-	case analysis.ElementValue, analysis.CallbackElement:
+	case analysis.ElementValue, analysis.ContextualElement:
 		t := element(input)
-		if expr.Op == analysis.CallbackElement {
+		if expr.Op == analysis.ContextualElement {
 			t.Confidence = t.Confidence.Weaker(analysis.Constrained)
 		}
 		return t, nil
@@ -157,24 +206,24 @@ func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input a
 		}
 		return input, nil
 	case analysis.MethodResult:
-		return v.methodResult(input, expr)
+		return v.methodResult(input, expr, read)
 	case analysis.CallResult:
 		targets, err := v.named(f, expr.Name, "", expr.Input)
 		if err != nil {
 			return analysis.Type{}, err
 		}
-		return v.resultType(targets, expr.Op)
+		return v.resultType(targets, expr.Op, read)
 	case analysis.MemberValue:
-		targets, err := v.fields(input, expr.Name)
+		matches, err := v.instanceMembers(input, expr.Name)
 		if err != nil {
 			return analysis.Type{}, err
 		}
-		return v.resultType(targets, expr.Op)
+		return v.resultType(v.memberBindings(matches, false), expr.Op, read)
 	}
 	return analysis.Type{}, nil
 }
 
-func (v *valueResolver) methodResult(input analysis.Type, expr analysis.ValueExpr) (analysis.Type, error) {
+func (v *valueResolver) methodResult(input analysis.Type, expr analysis.ValueExpr, read analysis.ReadType) (analysis.Type, error) {
 	if wrappedBy(input, analysis.ArrayLayer) {
 		input.Confidence = input.Confidence.Weaker(analysis.Constrained)
 		switch expr.ArrayResult {
@@ -194,10 +243,10 @@ func (v *valueResolver) methodResult(input analysis.Type, expr analysis.ValueExp
 	}
 	// An annotated method describes the return contract, not runtime dispatch.
 	target.Confidence = target.Confidence.Weaker(analysis.Constrained)
-	return v.resultType([]bindingTarget{target}, expr.Op)
+	return v.resultType([]bindingTarget{target}, expr.Op, read)
 }
 
-func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp) (analysis.Type, error) {
+func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp, read analysis.ReadType) (analysis.Type, error) {
 	if len(targets) != 1 || !targets[0].IsDeclaration() {
 		return analysis.Type{}, nil
 	}
@@ -211,15 +260,7 @@ func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp)
 	if op == analysis.CallResult || op == analysis.MethodResult {
 		seed = owner.Values.Results[at]
 	}
-	// A property with an inline object type contributes the namespace
-	// of its nested members. Do not flatten arbitrary function bodies.
-	if op == analysis.MemberValue && seed.Op == analysis.ObjectType {
-		return analysis.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence, Layers: seed.Layers}, nil
-	}
-	if seed.Op != analysis.NamedType {
-		return analysis.Type{}, nil
-	}
-	t, err := v.declared(owner, seed)
+	t, err := v.declared(owner, seed, read)
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err
 }

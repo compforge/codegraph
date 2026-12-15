@@ -33,7 +33,7 @@ func resolveCalls(ctx context.Context, f analysis.Facts, files map[string]analys
 			bound, precision := lexicalReferenceTargets(f, ref)
 			confidence = precision
 			for _, target := range bound {
-				if f.Declarations[target.Declaration].Kind == "function" {
+				if decl := f.Declarations[target.Declaration]; decl.Kind == "function" || decl.Callable {
 					targets = append(targets, target)
 				}
 			}
@@ -54,7 +54,11 @@ func resolveCalls(ctx context.Context, f analysis.Facts, files map[string]analys
 			}
 			found := false
 			for _, target := range imported {
-				if !target.IsDeclaration() || files[target.Path].Declarations[target.Declaration].Kind != "function" {
+				if !target.IsDeclaration() {
+					continue
+				}
+				decl := files[target.Path].Declarations[target.Declaration]
+				if decl.Kind != "function" && !decl.Callable {
 					continue
 				}
 				found = true

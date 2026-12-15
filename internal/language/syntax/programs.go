@@ -6,11 +6,12 @@ import (
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type factProgramKey struct {
 	language *gts.Language
-	kinds    gts.FactKind
+	kinds    canopy.FactKind
 	name     string
 }
 
@@ -27,20 +28,20 @@ var outlinePrograms sync.Map
 // FactProgram reuses an immutable program for the exact grammar, rule owner and fact kinds.
 // The grammar pointer matters: upstream rejects trees from another Language,
 // even when the languages have the same name.
-func FactProgram(lang *gts.Language, kinds gts.FactKind, entry grammars.LangEntry) (*gts.FactProgram, error) {
+func FactProgram(lang *gts.Language, kinds canopy.FactKind, entry grammars.LangEntry) (*canopy.FactProgram, error) {
 	key := factProgramKey{lang, kinds, entry.Name}
 	if cached, ok := factPrograms.Load(key); ok {
-		return cached.(func() (*gts.FactProgram, error))()
+		return cached.(func() (*canopy.FactProgram, error))()
 	}
-	compile := sync.OnceValues(func() (*gts.FactProgram, error) {
+	compile := sync.OnceValues(func() (*canopy.FactProgram, error) {
 		entry.Language = func() *gts.Language { return lang }
-		return gts.NewFactProgramWithOptions(lang, kinds,
-			gts.WithDeclarationRules(declarationRules(entry)),
-			gts.WithSignatureRules(signatureRules(entry)),
-			gts.WithCallArgumentRules(grammars.CallArgumentRules(entry)))
+		return canopy.NewFactProgramWithOptions(lang, kinds,
+			canopy.WithDeclarationRules(declarationRules(entry)),
+			canopy.WithSignatureRules(signatureRules(entry)),
+			canopy.WithCallArgumentRules(canopy.CallArgumentRules(entry)))
 	})
 	cached, _ := factPrograms.LoadOrStore(key, compile)
-	return cached.(func() (*gts.FactProgram, error))()
+	return cached.(func() (*canopy.FactProgram, error))()
 }
 
 func outlineProgram(lang *gts.Language, entry grammars.LangEntry) (*gts.Outliner, error) {
@@ -59,8 +60,8 @@ func outlineProgram(lang *gts.Language, entry grammars.LangEntry) (*gts.Outliner
 }
 
 // Signature rows use the same lexical scope coverage as declaration rows.
-func signatureRules(entry grammars.LangEntry) []gts.SignatureRule {
-	rules := grammars.SignatureRules(entry)
+func signatureRules(entry grammars.LangEntry) []canopy.SignatureRule {
+	rules := canopy.SignatureRules(entry)
 	switch entry.Name {
 	case "javascript", "typescript", "tsx":
 		for _, rule := range rules {

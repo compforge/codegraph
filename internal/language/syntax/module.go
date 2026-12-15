@@ -6,12 +6,13 @@ import (
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, gts.FactSet, error) {
-	program, err := FactProgram(tree.Language(), gts.FactDefinitions|gts.FactDeclarations|gts.FactSignatures|gts.FactCallArguments|gts.FactImports|gts.FactCalls|gts.FactConstructorCalls|gts.FactHeritage, entry)
+func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, canopy.FactSet, error) {
+	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactHeritage, entry)
 	if err != nil {
-		return f, gts.FactSet{}, err
+		return f, canopy.FactSet{}, err
 	}
 	facts := program.Extract(tree)
 	Declarations(&f, facts)
@@ -32,12 +33,12 @@ func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, e
 	x.extractModuleReferences(&f, tree)
 	x.extractDecorators(&f, tree)
 	x.bindModuleReferences(&f)
-	x.extractModuleCalls(&f, tree, facts.Calls)
+	x.extractModuleCalls(&f, tree, facts)
 	x.extractModuleTypeRelations(&f, tree, facts.Heritage)
 	return f, facts, ctx.Err()
 }
 
-func (x ModuleExtractor) enrichModuleSyntax(f *Facts, tree *gts.Tree, facts gts.FactSet) {
+func (x ModuleExtractor) enrichModuleSyntax(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang := tree.Language()
 	x.Dialect.Enrich(f, tree, facts)
 	var comments []Comment

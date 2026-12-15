@@ -80,7 +80,7 @@ func (x *Index) Lower(e Edge) {
 		default:
 			kind = pkg.Reads
 		}
-		if e.Kind == CallTargetUse && (target == pkg.Function || target == pkg.Method || target == pkg.Constructor) {
+		if e.Kind == CallTargetUse && e.Target.IsDeclaration() && x.Files[e.Target.Path].Declarations[e.Target.Declaration].IsCallable() {
 			// Calls already establish this dependency. Unsupported dynamic calls still
 			// retain a value dependency rather than silently losing a resolved target.
 			for _, call := range x.callSites[e.Source] {
@@ -110,7 +110,7 @@ func (x *Index) isCapture(e Edge) bool {
 	owner := func(i int) int {
 		for i >= 0 {
 			d := f.Declarations[i]
-			if d.Kind == "function" || d.Kind == "method" {
+			if d.IsCallable() {
 				return i
 			}
 			i = d.Parent

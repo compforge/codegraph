@@ -17,6 +17,9 @@ func renderSummary(r runReport) string {
 	if r.Error != "" {
 		fmt.Fprintf(&b, "\nError: %s\n", r.Error)
 	}
+	if p := r.Projection; p != nil {
+		fmt.Fprintf(&b, "\nAnalysis admission retains %d of %d cross-file calls, reads, writes and type uses. Nodes: %d of %d.\n", p.Retained, p.Total, p.Nodes, p.FullNodes)
+	}
 	if r.Evaluation != nil {
 		e := r.Evaluation
 		fmt.Fprintf(&b, "- Verdict: **%s** (measurement is not completeness certification)\n- Included source documents: %d\n\n", e.Verdict, r.Documents)

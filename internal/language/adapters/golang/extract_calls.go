@@ -5,7 +5,7 @@ import (
 	"go/token"
 
 	"github.com/compforge/codegraph/internal/language/syntax"
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 func goTypeHint(e ast.Expr) (string, string) {
@@ -166,7 +166,7 @@ func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, a
 	return nil
 }
 
-func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType, arguments []gts.CallArgumentFact, expressions map[Span]ast.Expr) {
+func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) {
 	byCall := syntax.ArgumentsByCall(arguments)
 	for i := range f.Calls {
 		call := &f.Calls[i]

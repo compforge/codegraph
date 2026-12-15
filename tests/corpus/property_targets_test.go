@@ -17,18 +17,6 @@ func comparePropertyTargets(e *evaluation, o *oracle, a observed, nodeKeys map[s
 	}
 	m := e.metric("property_targets/all")
 	m.Expected = len(expected)
-	// TypeScript includes trailing punctuation in a property declaration.
-	// Only binding identity uses the name token. Keep declaration scoring
-	// above strict about both kind and full span.
-	for _, n := range a.Nodes {
-		if (n.Kind != cg.Property && n.Kind != cg.Field) || n.NameLocation == nil {
-			continue
-		}
-		key := location(*n.NameLocation).key()
-		if d, ok := o.Declarations[key]; ok && d.Kind == cg.Property && d.Reason == "property" && n.Name == d.Name {
-			nodeKeys[n.ID] = key
-		}
-	}
 	found := map[string]bool{}
 	for _, r := range a.Relations {
 		if r.Kind != cg.References {
@@ -45,6 +33,29 @@ func comparePropertyTargets(e *evaluation, o *oracle, a observed, nodeKeys map[s
 		} else if !found[key] {
 			m.Found++
 			found[key] = true
+		}
+	}
+}
+
+func indexMemberSites(o *oracle, a observed, nodeKeys map[string]string) {
+	// TypeScript includes trailing punctuation in property and method
+	// signatures. Compare the declared name token only for reference identity.
+	// Full declaration kind and span scoring remain strict.
+	for _, n := range a.Nodes {
+		if n.NameLocation == nil || (n.Kind != cg.Property && n.Kind != cg.Field && n.Kind != cg.Method) {
+			continue
+		}
+		key := location(*n.NameLocation).key()
+		d, ok := o.Declarations[key]
+		if !ok || n.Name != d.Name {
+			continue
+		}
+		if n.Kind == cg.Method {
+			if d.Kind == cg.Method && d.Reason == "method_signature" {
+				nodeKeys[n.ID] = key
+			}
+		} else if d.Kind == cg.Property && d.Reason == "property" {
+			nodeKeys[n.ID] = key
 		}
 	}
 }

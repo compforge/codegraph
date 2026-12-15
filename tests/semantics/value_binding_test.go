@@ -311,3 +311,167 @@ func TestMergedInterfaceOverridesBaseAcrossDeclarations(t *testing.T) {
 		}
 	}
 }
+
+// +case=An imported array alias, loop binding and nested patterns retain the external member's declaration site.
+func TestTypedBindingSites(t *testing.T) {
+	defs := `export interface Entry { label: string }
+export interface Row { entry: Entry }
+export type Rows = ReadonlyArray<Row>
+export type Batch = Rows`
+	source := `import { Batch, Entry, Row } from "./model"
+interface Other { label: number }
+function render(rows: Batch, a: {item:Entry}, b: {item:Other}) {
+ for (const row of rows) {
+   const {entry: local} = row
+   local.label
+ }
+ for (const {entry} of rows) entry.label
+ const [{entry: first}] = rows
+ return [first.label, a.item.label, b.item.label]
+}
+function read({entry: selected}: Row) { return selected.label }
+function nested(rows: Batch) { return rows.map(({entry: value})=>value.label) }
+function unsupported(rows: Batch, x: Row, alternate:Other) {
+ for (const key in rows) key.label
+ const {entry: maybe = alternate} = x
+ return maybe.label
+}
+type A=B[]
+type B=A
+function cycle(x:A){return x[0].label}
+`
+	for _, ext := range []string{".ts", ".tsx"} {
+		g, report, err := cg.Build(context.Background(), "binding", []cg.Document{{Path: "use" + ext, Content: []byte(source)}, {Path: "model.ts", Content: []byte(defs)}}, cg.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := map[int]string{}
+		for _, name := range []string{"local", "entry", "first", "a.item", "b.item", "selected", "value"} {
+			expected[strings.Index(source, name+".label")+len(name)+1] = name
+		}
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Reads {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.Name != "label" {
+				continue
+			}
+			at := r.Location.StartByte
+			expr := expected[at]
+			want := "Entry.label"
+			if expr == "b.item" {
+				want = "Other.label"
+			}
+			confidence := cg.Exact
+			if expr == "local" || expr == "entry" || expr == "value" {
+				confidence = cg.Constrained
+			}
+			if expr == "" || n.QualifiedName != want || r.Confidence != confidence {
+				t.Errorf("%s %s at %d: %s %s", ext, expr, at, n.QualifiedName, r.Confidence)
+			}
+			delete(expected, at)
+		}
+		if len(expected) > 0 {
+			t.Errorf("%s missing %v, diagnostics %+v", ext, expected, report.Diagnostics)
+		}
+	}
+}
+
+// +case=Selectors on an array element, a type alias or a callback parameter resolve to the same external declaration.
+func TestTypedMethodDependencies(t *testing.T) {
+	defs := `export class Row { label=""; save() {} }
+export type Rows = ReadonlyArray<Row>
+export interface Input { row: Row }
+export function load(): Row { throw 0 }
+`
+	src := `import { Rows, Input, load } from "./model"
+class Other { save(){}; absent(){} }
+export function render(rows: Rows, input: Input) {
+ for(const r of rows){ r.save(); r.label }
+ const {row} = input
+ const {row: alias} = input
+ row.save()
+ alias.save()
+ rows.forEach(item => item.save())
+ load().save()
+ row.absent()
+}
+`
+	for _, ext := range []string{".ts", ".tsx"} {
+		g, report, err := cg.Build(context.Background(), "members", []cg.Document{{Path: "model.ts", Content: []byte(defs)}, {Path: "use" + ext, Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int]string{}
+		for _, expr := range []string{"r.save()", "row.save()", "alias.save()", "item.save()", "load().save()"} {
+			want[strings.Index(src, expr)] = "Row.save"
+		}
+		for _, pattern := range []string{"{row}", "{row:"} {
+			want[strings.Index(src, pattern)+1] = "Input.row"
+		}
+		want[strings.Index(src, "r.label")+2] = "Row.label"
+		for _, r := range g.Relations() {
+			if r.Location.Path != "use"+ext || (r.Kind != cg.Calls && r.Kind != cg.Reads) {
+				continue
+			}
+			target, _ := g.Node(r.Target)
+			if target.Kind != cg.Method && target.Kind != cg.Property && target.Kind != cg.Field {
+				continue
+			}
+			site := r.Location.StartByte
+			if want[site] != target.QualifiedName || target.Location.Path != "model.ts" || (target.Kind == cg.Method && (r.Kind != cg.Calls || r.Confidence != cg.Constrained)) {
+				t.Errorf("%s unexpected %v to %s at %d", ext, r.Kind, target.QualifiedName, site)
+			}
+			delete(want, site)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s missing %v; gaps %+v", ext, want, report.Diagnostics)
+		}
+		for _, d := range report.Diagnostics {
+			if d.Message == "save" {
+				t.Errorf("resolved selector still reported: %+v", d)
+			}
+		}
+	}
+}
+
+// +case=Inline callbacks retain visible calls, shadows block imports and returning a function does not execute its body.
+func TestCallbackDependencyOwnership(t *testing.T) {
+	for _, ext := range []string{".ts", ".js"} {
+		src := `import {work} from "./lib"
+test("top",()=>work())
+test("shadow",work=>work())
+function run(){ queue(function(){work()}) }
+function deferred(){return ()=>work()}
+function build(){const saved=work(); const inner=()=>saved;return inner()}
+const handle=()=>work()
+`
+		g, _, err := cg.Build(context.Background(), "callbacks", []cg.Document{{Path: "app" + ext, Content: []byte(src)}, {Path: "lib" + ext, Content: []byte("export function work(){return 1}")}}, cg.Options{Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owners := map[string]bool{"": true, "run": true, "build.saved": true, "handle": true}
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Calls {
+				continue
+			}
+			target, _ := g.Node(r.Target)
+			if target.Name != "work" {
+				continue
+			}
+			caller, _ := g.Node(r.Source)
+			if !owners[caller.QualifiedName] {
+				t.Errorf("%s unexpected caller %+v", ext, caller)
+			}
+			delete(owners, caller.QualifiedName)
+		}
+		if len(owners) > 0 {
+			t.Errorf("%s missing callers %v", ext, owners)
+		}
+		inner := g.Find("app"+ext, cg.Variable, "build.inner")
+		if len(inner) != 1 || len(g.RelationsFrom(inner[0].ID, cg.Captures)) != 1 || len(g.RelationsTo(inner[0].ID, cg.Calls)) != 1 {
+			t.Errorf("%s lost inner callable or its captured value", ext)
+		}
+	}
+}

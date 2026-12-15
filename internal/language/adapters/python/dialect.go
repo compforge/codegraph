@@ -6,11 +6,12 @@ import (
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type Dialect struct{}
 
-func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts gts.FactSet) {
+func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	attachDocumentation(f, tree)
 	// Both upstream views enumerate the items of a statement in source order.
 	var statement Span
@@ -53,7 +54,7 @@ func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 		imp.Bindings = []ImportBinding{b}
 	}
 }
-func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []gts.SignatureFact) (names []*gts.Node, expressions []syntax.ParameterExpression, handled bool) {
+func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []canopy.SignatureFact) (names []*gts.Node, expressions []syntax.ParameterExpression, handled bool) {
 	if n.Type(lang) != "parameters" && n.Type(lang) != "lambda_parameters" {
 		return
 	}
@@ -85,7 +86,7 @@ func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []gts.Sign
 	}
 	return names, expressions, true
 }
-func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []gts.SignatureFact) bool {
+func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []canopy.SignatureFact) bool {
 	d := f.Declarations[owner]
 	for _, s := range signatures {
 		if int(s.NameStartByte) == d.NameSpan.Start && len(s.Parameters) > 0 {

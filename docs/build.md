@@ -73,7 +73,8 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 CodeGraph 从同一快照的 Document 提取事实，由语言规则建立组织与绑定，再发布带源码证据的图。
 | 能力 | 职责 |
 | --- | --- |
-| gotreesitter | 识别 grammar、解析和遍历语法树，提供声明、声明头范围、调用与参数等单文件语法事实。 |
+| gotreesitter | 识别 grammar，解析和遍历语法树，提供声明头范围、outline、导入项等语法信息。 |
+| Canopy `pkg/facts` | 在 gotreesitter 语法树上提取声明、签名、调用、参数等单文件语法事实。 |
 | CodeGraph | 把单文件事实与本轮材料、模块上下文结合，绑定目标、登记证据，再按准入策略选择并发布节点与关系。 |
 | GoGraph | 存储供查询的属性图并执行 Cypher。CodeGraph 的 graphstore 转换图值，并落实只读查询和预算契约。 |
 
@@ -152,11 +153,9 @@ Go 的成员、下标、range 和调用结果保留结构类型及定义文件�
 
 以 `function handle() { const local = run(); }` 为例，Facts 保留 handle、local、run 的使用位置与作用域；
 绑定确定 run 的目标，语义层保留已有的 `handle ─encloses→ local ─calls→ run` 及证据。
-分析策略若判定 local 连接两个核心实体，就把它选为 bridge，再生成三个节点和两条原始关系。
-若完整策略还要求使用位置，则另外从调用事实生成 CallSite；分析策略无需先造这个节点再删除。
-
-这里不会因希望图更紧凑就把路径改写为 `handle calls run`。声明归属与调用的组合并不自动证明
-一条新的直接调用；语义派生需要语言规则及证据，与对象生成是不同职责。
+`AnalysisAdmission()` 将普通局部变量初始化中的调用归属到所在函数，发布 `handle ─calls→ run`。
+这条关系使用 `run()` 原位置的绑定结果。归属规则只适用于有明确外层 callable 的局部绑定，
+不对任意 `encloses` 路径做传递推断。完整图保留原始声明归属和 CallSite。
 
 选择理由与预算见[材料准入与发布范围](admission.md)。
 
@@ -201,7 +200,7 @@ grammar 识别、清单文件名和扩展名别名由 gotreesitter 注册表统�
 
 Go、Python、ECMAScript 各自拥有语义规则；共享算法由它们显式调用：
 
-- gotreesitter 的 FactProgram 提供声明、结构化签名与调用参数。JS/TS 的构造调用来自 `FactConstructorCalls`，适配器结合词法作用域、导入项和接收者线索绑定目标。
+- Canopy 的 FactProgram 提供声明、结构化签名与调用参数。JS/TS 的构造调用来自 `FactConstructorCalls`，适配器结合词法作用域、导入项和接收者线索绑定目标。
 - `grammars.HeaderRange` 提供声明头的字节范围。CodeGraph 将范围关联到声明，供 Node.Signature 与 SignatureLocation 使用。同一个语法节点可以对应多个声明，例如 Go 的 `var a, b int`。
 - 通过 FactProgram 补充规则登记局部声明和 namespace 内的绑定。通用 outline 使用上游 Outliner，命名节点遍历复用上游 Walk。
 - Python 和 JS/TS 共享模块绑定、转导出及候选汇总算法。导入项及别名位置来自 `grammars.ImportItems`，JS/TS 的本地具名导出项来自 `grammars.LocalExportItems`，继承表达式及范围来自 `FactHeritage`。适配器结合词法作用域、导入路径和导出规则绑定跨文件目标，动态基类保留诊断。

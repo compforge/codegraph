@@ -199,8 +199,16 @@ export function analyze(root, profile) {
         if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) {
           const at = site(sf, node.getStart(sf), node.end), id = key(at);
           const isLabel = ts.isLabeledStatement(node.parent) || ts.isBreakStatement(node.parent) || ts.isContinueStatement(node.parent);
-          if (!declarationNames.has(id) && !isLabel) {
-            const symbol = ts.isShorthandPropertyAssignment(node.parent) ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+          // An object binding shorthand also reads a property. The symbol at
+          // the identifier itself denotes the new local, not the source property.
+          const binding = node.parent;
+          const shorthand = ts.isBindingElement(binding) && !binding.propertyName && !binding.dotDotDotToken &&
+            ts.isObjectBindingPattern(binding.parent) && binding.name === node;
+          if ((!declarationNames.has(id) || shorthand) && !isLabel) {
+            let symbol;
+            if (shorthand) symbol = checker.getPropertyOfType(checker.getTypeAtLocation(binding.parent), node.text);
+            else if (ts.isShorthandPropertyAssignment(binding)) symbol = checker.getShorthandAssignmentValueSymbol(binding);
+            else symbol = checker.getSymbolAtLocation(node);
             const occurrence = { site: at, name: node.text, ...targetOf(symbol) };
             if (occurrence.class === "module") oracle.excludedReferences[id] = occurrence;
             else oracle.references[id] = occurrence;

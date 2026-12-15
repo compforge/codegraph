@@ -22,17 +22,13 @@ func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (a
 		}
 	}
 	if r.Receiver != "" || r.Member {
-		if f.Values != nil {
-			if recv, ok := f.Values.Receivers[r.Span]; ok {
-				t, err := v.types.TypeOf(v.ctx, analysis.ExpressionKey{Path: f.Path, Span: recv}, v.infer)
-				if err != nil {
-					return analysis.ReferenceBinding{}, err
-				}
-				if len(t) == 1 {
-					targets, err := v.fields(t[0], r.Name)
-					return analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}, err
-				}
-			}
+		matches, known, err := v.receiverMembers(f, r.Span, r.Name)
+		if err != nil {
+			return analysis.ReferenceBinding{}, err
+		}
+		if known {
+			targets := v.memberBindings(matches, r.Kind == analysis.CallTargetUse)
+			return analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}, nil
 		}
 		return analysis.ReferenceBinding{Reason: "receiver_type_unknown"}, nil
 	}

@@ -9,6 +9,27 @@ import (
 func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]Edge, error) {
 	var edges []Edge
 	source := analysis.SourceRef(f.Path, enclosingDeclaration(f, call.Span))
+	// Use the same selector span and type proof as the member reference.
+	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
+		resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.types}
+		matches, known, err := resolver.receiverMembers(f, call.NameSpan, call.Name)
+		if err != nil {
+			return nil, err
+		}
+		if known {
+			for _, match := range matches {
+				if files[match.Path].Declarations[match.Declaration].Kind != "method" {
+					continue
+				}
+				basis := "receiver_binding"
+				if match.Inherited {
+					basis = "inherited_method"
+				}
+				edges = append(edges, Edge{Source: source, Target: match.Ref, Kind: "calls", Confidence: match.Confidence.Weaker(analysis.Constrained), Basis: basis, Path: f.Path, Span: call.Span})
+			}
+			return edges, nil
+		}
+	}
 	type proofKey struct {
 		Target     Ref
 		Basis      string
@@ -79,7 +100,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				targets = append(targets, target.BindingTarget)
 				inherited[target.Ref] = target.Inherited
 			}
-		} else if hint.ReceiverType == "" {
+		} else if hint.Basis == "method_name" {
 			for i, d := range f.Declarations {
 				if d.Kind == "method" && d.Name == hint.Name {
 					targets = append(targets, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.Speculative})

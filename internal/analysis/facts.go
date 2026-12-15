@@ -2,7 +2,7 @@ package analysis
 
 import (
 	"github.com/compforge/codegraph/pkg"
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type Span struct{ Start, End int }
@@ -18,7 +18,7 @@ type Declaration struct {
 	// SignatureSpan is the declaration header without its implementation body.
 	SignatureSpan Span
 	// Method retains detached signature facts for method contract resolution.
-	Method *gts.SignatureFact
+	Method *canopy.SignatureFact
 	// Parent is the enclosing declaration index, or -1 for a file-level declaration.
 	Parent int
 	// Receiver is an explicit nonlexical member owner, bound by the language adapter.
@@ -32,6 +32,11 @@ type Declaration struct {
 	Span
 	Comments      []Comment
 	Documentation []Documentation
+}
+
+// IsCallable identifies declaration boundaries shared by capture analysis and publication.
+func (d Declaration) IsCallable() bool {
+	return d.Callable || d.Kind == "function" || d.Kind == "method" || d.Kind == "constructor"
 }
 
 // Documentation is an exact source fragment attached to a declaration.

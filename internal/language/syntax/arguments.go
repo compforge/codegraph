@@ -1,9 +1,12 @@
 package syntax
 
-import gts "github.com/odvcencio/gotreesitter"
+import (
+	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
+)
 
-func ArgumentsByCall(arguments []gts.CallArgumentFact) map[Span][]gts.CallArgumentFact {
-	calls := map[Span][]gts.CallArgumentFact{}
+func ArgumentsByCall(arguments []canopy.CallArgumentFact) map[Span][]canopy.CallArgumentFact {
+	calls := map[Span][]canopy.CallArgumentFact{}
 	for _, arg := range arguments {
 		span := Span{Start: int(arg.CallStartByte), End: int(arg.CallEndByte)}
 		calls[span] = append(calls[span], arg)

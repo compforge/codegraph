@@ -4,19 +4,20 @@ import (
 	"sort"
 
 	"github.com/compforge/codegraph/internal/analysis"
-	gts "github.com/odvcencio/gotreesitter"
+
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // +why=Grammar-owned facts own syntax extraction; adapter rows only supply scopes absent from the upstream defaults.
 // +link=component://docs/build.md
-func declarationRules(entry grammars.LangEntry) []gts.DeclarationRule {
-	rules := grammars.DeclarationRules(entry)
+func declarationRules(entry grammars.LangEntry) []canopy.DeclarationRule {
+	rules := canopy.DeclarationRules(entry)
 	switch entry.Name {
 	case "go":
 		rules = append(rules,
-			gts.DeclarationRule{NodeType: "var_spec", Kind: "variable", NameField: "name", NameNodeType: "identifier"},
-			gts.DeclarationRule{NodeType: "const_spec", Kind: "constant", NameField: "name", NameNodeType: "identifier"})
+			canopy.DeclarationRule{NodeType: "var_spec", Kind: "variable", NameField: "name", NameNodeType: "identifier"},
+			canopy.DeclarationRule{NodeType: "const_spec", Kind: "constant", NameField: "name", NameNodeType: "identifier"})
 	case "javascript", "typescript", "tsx":
 		// Preserve local and namespace bindings with the same upstream selectors.
 		for _, rule := range rules {
@@ -34,12 +35,12 @@ func declarationRules(entry grammars.LangEntry) []gts.DeclarationRule {
 			}
 			rules = append(rules, rule)
 		}
-		rules = append(rules, gts.DeclarationRule{NodeType: "catch_clause", Kind: "variable", NameField: "parameter", NameNodeType: "identifier"})
+		rules = append(rules, canopy.DeclarationRule{NodeType: "catch_clause", Kind: "variable", NameField: "parameter", NameNodeType: "identifier"})
 		for _, token := range []string{"var", "let", "const"} {
-			rules = append(rules, gts.DeclarationRule{NodeType: "for_in_statement", Kind: "variable", NameField: "left", NameNodeType: "identifier", TypeField: "kind", TypeNodeType: token})
+			rules = append(rules, canopy.DeclarationRule{NodeType: "for_in_statement", Kind: "variable", NameField: "left", NameNodeType: "identifier", TypeField: "kind", TypeNodeType: token})
 		}
 		if entry.Name != "javascript" {
-			rules = append(rules, gts.DeclarationRule{NodeType: "internal_module", Kind: "namespace", NameField: "name", NameNodeType: "identifier"})
+			rules = append(rules, canopy.DeclarationRule{NodeType: "internal_module", Kind: "namespace", NameField: "name", NameNodeType: "identifier"})
 		}
 	}
 	return rules
@@ -69,7 +70,7 @@ func declarationKind(kind, nodeType, shape string) string {
 
 // Declarations projects syntax facts into graph declarations. Name captures
 // distinguish sibling identities even when their construct ranges coincide.
-func Declarations(f *Facts, facts gts.FactSet) {
+func Declarations(f *Facts, facts canopy.FactSet) {
 	type identity struct {
 		name      Span
 		container string

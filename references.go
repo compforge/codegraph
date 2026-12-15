@@ -64,7 +64,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 		}
 
 		ownerRef := analysis.SourceRef(f.Path, owner)
-		parent := ids[ownerRef]
+		parent := ids[a.owners.source(ownerRef)]
 		if _, exists := a.index.Entities[ownerRef]; !exists {
 			return fmt.Errorf("unpublished source-use owner: %s at %d", f.Path, span.Start)
 		}

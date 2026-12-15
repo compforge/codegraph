@@ -5,9 +5,10 @@ import (
 
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func pythonProgram(f *Facts, tree *gts.Tree, facts gts.FactSet) []Statement {
+func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 	lang := tree.Language()
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
 	imports := map[int][]Import{}

@@ -5,7 +5,8 @@ go 1.26.0
 require (
 	github.com/FlavioCFOliveira/GoGraph v0.17.3-0.20261123091815-186c4c48e5ea
 	github.com/alitto/pond/v2 v2.7.1
-	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215060953-4a9f5b5c8683
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215070208-418592b3a946
+	m31labs.dev/canopy v0.19.1-0.20261215064032-d919ada90582
 )
 
 require (

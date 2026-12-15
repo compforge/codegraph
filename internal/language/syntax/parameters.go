@@ -1,9 +1,12 @@
 package syntax
 
-import gts "github.com/odvcencio/gotreesitter"
+import (
+	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
+)
 
 // SignatureParameters joins a parameter list to its innermost named callable.
-func SignatureParameters(signatures []gts.SignatureFact, parameters *gts.Node, lang *gts.Language) ([]gts.ParameterFact, bool) {
+func SignatureParameters(signatures []canopy.SignatureFact, parameters *gts.Node, lang *gts.Language) ([]canopy.ParameterFact, bool) {
 	span := NodeSpan(parameters)
 	nonempty := false
 	for i := 0; i < parameters.NamedChildCount(); i++ {
@@ -12,7 +15,7 @@ func SignatureParameters(signatures []gts.SignatureFact, parameters *gts.Node, l
 			break
 		}
 	}
-	var found *gts.SignatureFact
+	var found *canopy.SignatureFact
 	for i := range signatures {
 		s := &signatures[i]
 		// An outer empty signature must not erase an unbound callable's names.

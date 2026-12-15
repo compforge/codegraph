@@ -3,19 +3,20 @@ package syntax
 import (
 	"github.com/compforge/codegraph/internal/analysis"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type ModuleDialect interface {
-	Enrich(*Facts, *gts.Tree, gts.FactSet)
-	Lexical(*Facts, *gts.Tree, gts.FactSet) *analysis.SymbolTable
-	Parameters(*gts.Node, *gts.Language, []gts.SignatureFact) (names []*gts.Node, expressions []ParameterExpression, handled bool)
-	Self(*Facts, *gts.Tree, int, string, []gts.SignatureFact) bool
+	Enrich(*Facts, *gts.Tree, canopy.FactSet)
+	Lexical(*Facts, *gts.Tree, canopy.FactSet) *analysis.SymbolTable
+	Parameters(*gts.Node, *gts.Language, []canopy.SignatureFact) (names []*gts.Node, expressions []ParameterExpression, handled bool)
+	Self(*Facts, *gts.Tree, int, string, []canopy.SignatureFact) bool
 	Closure(*gts.Node, *gts.Language) Span
 }
 type ModuleExtractor struct {
 	Dialect    ModuleDialect
 	lexical    *analysis.SymbolTable
-	signatures []gts.SignatureFact
+	signatures []canopy.SignatureFact
 }
 
 func NodeContains(outer, inner *gts.Node) bool {

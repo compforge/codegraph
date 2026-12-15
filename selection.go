@@ -17,11 +17,20 @@ const (
 
 type selection map[analysis.Ref]selectionReason
 
-// entitySelector selects semantic entities without constructing public Nodes.
-// +spec=Selection never changes binding facts or synthesizes dependency edges.
-// +why=Bridge reachability is admission policy over semantic Refs, not another graph query engine.
+// +spec=An initializer's dependencies retain their original site and target when attributed to its enclosing function.
 // +link=component://docs/admission.md
+type dependencyOwners map[analysis.Ref]analysis.Ref
+
+func (owners dependencyOwners) source(ref analysis.Ref) analysis.Ref {
+	if owner, ok := owners[ref]; ok {
+		return owner
+	}
+	return ref
+}
+
+// entitySelector selects semantic entities without constructing public Nodes.
 type entitySelector struct {
+	owners       dependencyOwners
 	index        *analysis.Index
 	policy       *AdmissionPolicy
 	selected     selection
@@ -88,6 +97,8 @@ func (s *entitySelector) Select(ctx context.Context) (selection, error) {
 	return s.selected, nil
 }
 
+// +why=Bridge reachability uses the same dependency sources as publication.
+// +link=component://docs/admission.md
 // bridges retains the existing bounded two-label admission algorithm over Refs.
 // Structural ownership can enter a candidate; only dependency edges can leave it.
 func (s *entitySelector) bridges(ctx context.Context) error {
@@ -103,11 +114,37 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			candidates[id] = true
 		}
 	}
+	// Local initializers execute inside their nearest callable. Keep captured
+	// bindings distinct because another callable depends on their identity.
+	if s.policy != nil && s.policy.GlobalVariablesOnly {
+		s.owners = dependencyOwners{}
+		for ref := range s.local {
+			if err := s.step(ctx); err != nil {
+				return err
+			}
+			decls := s.index.Files[ref.Path].Declarations
+			parent := decls[ref.Declaration].Parent
+			if parent < 0 {
+				continue
+			}
+			owner := analysis.DeclarationRef(ref.Path, parent)
+			if !anchors[owner] {
+				continue
+			}
+			d := decls[parent]
+			if d.IsCallable() {
+				s.owners[ref] = owner
+			}
+		}
+	}
 	// A resource Document is a dependency endpoint for a local resource initializer.
 	// Other document context remains outside dependency bridge admission.
 	for _, edge := range s.index.Edges {
 		if err := s.step(ctx); err != nil {
 			return err
+		}
+		if edge.Kind == Captures {
+			delete(s.owners, edge.Target)
 		}
 		if edge.Kind == UsesResource && edge.Target.IsDocument() {
 			if _, kept := s.selected[edge.Target]; kept {
@@ -115,18 +152,23 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			}
 		}
 	}
-	for _, edge := range s.index.Edges {
-		if err := s.step(ctx); err != nil {
-			return err
-		}
-		if edge.Kind == Captures && anchors[edge.Source] && candidates[edge.Target] {
-			s.selected[edge.Target] = bridgeSelection
-		}
+	for ref := range s.owners {
+		delete(candidates, ref)
 	}
 	forward, backward := map[analysis.Ref][]analysis.Ref{}, map[analysis.Ref][]analysis.Ref{}
 	for _, r := range s.index.Edges {
 		if err := s.step(ctx); err != nil {
 			return err
+		}
+		if r.Kind.IsDependency() {
+			r.Source = s.owners.source(r.Source)
+		}
+		// +spec=A directly used member is an impact endpoint even when its type has no outgoing dependency.
+		if anchors[r.Source] && candidates[r.Target] {
+			kind := s.index.Entities[r.Target].Kind
+			if r.Kind == Captures || (r.Kind == Reads || r.Kind == Writes) && (kind == Field || kind == Property) {
+				s.selected[r.Target] = bridgeSelection
+			}
 		}
 		if !(anchors[r.Source] || candidates[r.Source]) || !(anchors[r.Target] || candidates[r.Target]) {
 			continue

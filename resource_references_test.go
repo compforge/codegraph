@@ -216,9 +216,9 @@ func TestResourceReferenceAdmissionAndBudgets(t *testing.T) {
 	if len(resourceUses(g)) != 0 {
 		t.Fatal("Reference leaked through admission")
 	}
-	values := g.Find("src/view.ts", Variable, "render.content")
+	values := g.Find("src/view.ts", Function, "render")
 	if len(values) != 1 || !slices.ContainsFunc(g.RelationsFrom(values[0].ID, UsesResource), func(r Relation) bool { return r.Target == DocumentID("src/template.html") }) {
-		t.Fatal("lost bridge", g.Nodes())
+		t.Fatal("lost resource dependency", g.Nodes())
 	}
 	full, report, err := Build(context.Background(), "full", docs, assetOptions())
 	if err != nil {
