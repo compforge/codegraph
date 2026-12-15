@@ -306,21 +306,27 @@ func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExp
 			v.Layers = append(v.Layers, analysis.ArrayLayer)
 		case "generic_type":
 			name, args := n.ChildByFieldName("name", lang), n.ChildByFieldName("type_arguments", lang)
-			if name == nil || args == nil || args.NamedChildCount() != 1 {
+			if name == nil || args == nil {
 				return analysis.ValueExpr{}
 			}
 			text, at := name.Text(f.Source), syntax.NodeSpan(name)
+			var layer analysis.TypeLayer
+			switch text {
+			case "Array", "ReadonlyArray":
+				layer = analysis.ArrayLayer
+			case "Promise", "PromiseLike":
+				layer = analysis.PromiseLayer
+			default:
+				// +spec=Member lookup only needs the declared class or interface. Do not infer a member's type from the receiver's arguments.
+				// +link=component://docs/languages.md
+				v.Generic = true
+				n = name
+				continue
+			}
 			if f.Lexical.TypeParameterAt(text, at) || len(f.Lexical.Lookup(text, at)) > 0 {
 				return analysis.ValueExpr{}
 			}
-			switch text {
-			case "Array", "ReadonlyArray":
-				v.Layers = append(v.Layers, analysis.ArrayLayer)
-			case "Promise", "PromiseLike":
-				v.Layers = append(v.Layers, analysis.PromiseLayer)
-			default:
-				return analysis.ValueExpr{}
-			}
+			v.Layers = append(v.Layers, layer)
 			n = args
 		case "object_type":
 			v.Op, v.Input = analysis.ObjectType, syntax.NodeSpan(n)

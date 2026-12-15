@@ -38,7 +38,7 @@ func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analy
 
 func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read analysis.ReadType) (analysis.Type, error) {
 	confidence := analysis.Exact
-	if expr.Nullable {
+	if expr.Nullable || expr.Generic {
 		confidence = analysis.Constrained
 	}
 	if expr.Op == analysis.ObjectType {
@@ -64,7 +64,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 		}
 		target.Confidence = target.Confidence.Weaker(confidence)
 		d := v.files[target.Path].Declarations[target.Declaration]
-		if d.Kind == "type_alias" && len(targets) == 1 {
+		if d.Kind == "type_alias" && !expr.Generic && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
 			types := read(analysis.ExpressionKey{Path: target.Path, Span: d.NameSpan})
 			if len(types) != 1 {
