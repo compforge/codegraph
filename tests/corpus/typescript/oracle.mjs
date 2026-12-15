@@ -227,8 +227,11 @@ export function analyze(root, profile) {
           const binding = direct || target.class === "unknown" || target.class === "external" ? target : { class: "runtime_dispatch" };
           oracle.calls[key(at)] = { site: at, name: location.getText(sf), ...binding };
         }
-        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-          const m = node.moduleSpecifier, at = site(sf, m.getStart(sf), m.end);
+        const m = ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+          ? node.argument.literal
+          : (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ? node.moduleSpecifier : undefined;
+        if (m && ts.isStringLiteral(m)) {
+          const at = site(sf, m.getStart(sf), m.end);
           oracle.imports[key(at)] = { site: at, name: m.text, class: "source" };
           const moduleSymbol = checker.getSymbolAtLocation(m);
           const files = (moduleSymbol?.declarations ?? []).filter(ts.isSourceFile).filter(f => included.has(path.resolve(f.fileName)));

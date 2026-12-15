@@ -126,6 +126,9 @@ func (e externalUses) Call(c analysis.Call) bool {
 }
 
 func (e externalUses) Reference(r analysis.Reference, _ bool) bool {
+	if item, ok := e.lexical.InlineImport(r.Span); ok {
+		return e.Import(item.Import)
+	}
 	if r.BindingRoot != "" {
 		return e.outside(r.BindingRoot, "", r.Span)
 	}

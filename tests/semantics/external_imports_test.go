@@ -20,7 +20,7 @@ type Reader interface{dep.Reader}
 func run(t *testing.T){ os.Exit(dep.Code); t.Fatal(dep.New().Value) }
 `, "go.mod", "module example.org/app\n"},
 		{"app.py", "import os as sysos\nfrom vendor import start as run\ndef entry():\n    run(sysos.getcwd())\n", "pyproject.toml", "[project]\nname = 'sample'\n"},
-		{"app.ts", "import * as p from 'node:path'; import {run as start} from '@vendor/sdk'; function entry(){ start(p.resolve()); }", "package.json", `{"name":"sample"}`},
+		{"app.ts", "import * as p from 'node:path'; import {run as start} from '@vendor/sdk'; function entry(arg: import('@vendor/sdk').Options){ start(p.resolve()); }", "package.json", `{"name":"sample"}`},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			docs := []codegraph.Document{{Path: tc.file, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}

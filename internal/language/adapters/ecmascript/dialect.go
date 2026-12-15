@@ -58,6 +58,9 @@ func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		if typ == "import_statement" || typ == "export_statement" {
 			addStaticImport(f, n, lang)
 		}
+		if typ == "import_type" {
+			addTypeImport(f, n, lang)
+		}
 		if typ == "call_expression" {
 			fn := n.ChildByFieldName("function", lang)
 			if fn == nil {

@@ -7,6 +7,10 @@ import (
 )
 
 func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (analysis.ReferenceBinding, error) {
+	if item, ok := f.Lexical.InlineImport(r.Span); ok {
+		targets, err := v.importTargets(f, f.Imports[item.Import], r.Name, map[exportKey]bool{})
+		return analysis.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
+	}
 	refs, confidence := lexicalReferenceTargets(f, r)
 	if len(refs) > 0 {
 		result := analysis.ReferenceBinding{Basis: "lexical_binding"}

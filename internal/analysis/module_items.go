@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -81,7 +82,7 @@ func ModuleItems(f Facts) []ModuleItem {
 			} else if b.Name == "*" {
 				form = "wildcard"
 			}
-			item := ModuleItem{Ref: ImportItemRef(f.Path, i, j), Kind: "Import", Name: b.Local, Span: span, NameSpan: b.NameSpan,
+			item := ModuleItem{Ref: ImportItemRef(f.Path, i, j), Kind: "Import", Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
 				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: form, TypeOnly: b.TypeOnly}, Import: i, BindingIndex: j, Owner: EnclosingDeclaration(f, b.Span)}
 			if b.ReExport {
 				item.Kind = "Export"
@@ -132,9 +133,12 @@ func (x *Index) attachExports(f Facts) {
 	}
 }
 
-// LocalImport identifies a proven bare import binding, never a member selected
-// from it. obj.member refers to the member, not to the obj import itself.
+// LocalImport identifies the source item for an inline import or a visible
+// import binding. Selecting obj.member does not bind member to the obj import.
 func LocalImport(f Facts, name string, span Span) (Ref, bool) {
+	if item, ok := f.Lexical.InlineImport(span); ok {
+		return ImportItemRef(f.Path, item.Import, item.Binding), true
+	}
 	if f.Lexical == nil {
 		return Ref{}, false
 	}

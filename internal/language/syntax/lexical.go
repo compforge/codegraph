@@ -43,10 +43,15 @@ func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope 
 	l.Add(b)
 }
 func AddLexicalImports(l *analysis.SymbolTable, f *Facts) {
-	for _, imp := range f.Imports {
-		for _, b := range imp.Bindings {
-			if !b.ReExport {
+	for i, imp := range f.Imports {
+		for j, b := range imp.Bindings {
+			if b.ReExport {
+				continue
+			}
+			if b.Local != "" {
 				l.Add(analysis.Binding{Name: b.Local, Kind: "import", Scope: l.ScopeAt(b.Span), Target: -1, Span: b.Span})
+			} else if b.Name != "" {
+				l.AddInlineImport(b.NameSpan, i, j)
 			}
 		}
 	}

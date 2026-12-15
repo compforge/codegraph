@@ -3,6 +3,7 @@ package semantics_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/compforge/codegraph"
@@ -249,6 +250,64 @@ func TestDirectoryIndexImports(t *testing.T) {
 			}
 			if len(rows) != 1 || rows[0]["target"] != tc.entry || rows[0]["confidence"] != "exact" {
 				t.Fatalf("want %s, got %v", tc.entry, rows)
+			}
+		})
+	}
+}
+
+// +case=An inline import selects its own export even with a same-named lexical binding and never introduces a bare name.
+func TestInlineTypeImport(t *testing.T) {
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			g, _, err := codegraph.Build(context.Background(), "inline", []codegraph.Document{
+				{Path: "app/use" + ext, Content: []byte(`
+					import type {Profile} from "../other";
+					export function run<Profile>(p?: import("../lib").Profile) {}
+					export function local(p: Profile) {}
+					export function missing(p: import("../missing").Profile) {}
+					export function unexported(p: import("../lib/types").Profile) {}
+					export function read(p: readonly import("../lib/types").Item<string>[]) {}
+					export function outside(p: Item<string>) {}
+					export function nested(p: import("../lib").Models.Profile) {}
+					export type Library = typeof import("../lib");
+				`)},
+				{Path: "lib/index.ts", Content: []byte(`export type {Account as Profile} from "./types";`)},
+				{Path: "lib/types.ts", Content: []byte(`export interface Account {} export interface Item<T> {}`)},
+				{Path: "other.ts", Content: []byte(`export interface Profile {}`)},
+			}, codegraph.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !hasDiagnostic(g.Report(), "unsupported_import_qualifier") {
+				t.Fatal("nested import qualifier was not reported")
+			}
+			for _, match := range []string{
+				"(:Function {name:'run'})-[:uses_type]->(:Interface {name:'Account'})",
+				"(:Function {name:'local'})-[:uses_type]->(:Interface {name:'Profile'})",
+				"(:Function {name:'read'})-[:uses_type]->(:Interface {name:'Item'})",
+				"(:Document {path:'app/use" + ext + "'})-[:depends_on]->(:Document {path:'lib/types.ts'})",
+				"(:Directory {path:'app'})-[:depends_on]->(:Directory {path:'lib'})",
+			} {
+				if rows := query(t, g, "MATCH "+match+" RETURN 1 AS hit", nil); len(rows) != 1 {
+					t.Fatalf("%s: %v diagnostics=%+v", match, rows, g.Report())
+				}
+			}
+			for _, name := range []string{"outside", "missing", "unexported", "nested"} {
+				if rows := query(t, g, "MATCH (:Function {name:'"+name+"'})-[:uses_type]->(target) RETURN target", nil); len(rows) != 0 {
+					t.Fatalf("%s leaked a binding: %v", name, rows)
+				}
+			}
+			rows := query(t, g, `MATCH (:TypeUse {name:'Profile'})-[:binds_to]->(i:Import) RETURN i`, nil)
+			seen := map[string]string{}
+			for _, row := range rows {
+				b := row["i"].(codegraph.Node).Binding
+				if b == nil || !b.TypeOnly || b.ImportedName != "Profile" {
+					t.Fatal(row)
+				}
+				seen[b.Specifier] = b.LocalName
+			}
+			if len(rows) != 4 || !maps.Equal(seen, map[string]string{"../lib": "", "../missing": "", "../lib/types": "", "../other": "Profile"}) {
+				t.Fatalf("import sites: %v", seen)
 			}
 		})
 	}
