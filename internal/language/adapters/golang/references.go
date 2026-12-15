@@ -6,56 +6,57 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveReferences(ctx context.Context, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) ([]Edge, []Gap, error) {
-	var edges []Edge
-	var issues []Gap
+func resolveReferences(ctx context.Context, result *analysis.Resolution, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) error {
+	bind := func(path string, ordinal int, targets []Ref, c analysis.Confidence, basis string, kind pkg.RelationKind) error {
+		if len(targets) > result.Remaining(limit) {
+			return ErrEdgeLimit
+		}
+		b := analysis.ReferenceBinding{Basis: basis, Operation: kind}
+		for _, target := range targets {
+			b.Targets = append(b.Targets, bindingTarget{Ref: target, Confidence: c})
+		}
+		return result.Bind(path, ordinal, b, limit)
+	}
 	for _, name := range names {
 		f := files[name]
 		imports := importedFiles(f, methods.namespaces, module)
-		for r := range f.CandidateReferences {
+		for ordinal, r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
-				return nil, nil, err
+				return err
 			}
 			targets := []Ref{}
 			confidence, basis := analysis.Constrained, "lexical_name"
 			if usage(r.Extension).Key != nil {
 				var ordinary bool
 				var err error
-				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, methods.namespaces, module, limit-len(edges))
+				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, methods.namespaces, module, result.Remaining(limit))
 				if err != nil {
-					return nil, nil, err
+					return err
 				}
 				if !ordinary {
-					for _, target := range targets {
-						if len(edges) >= limit {
-							return nil, nil, ErrEdgeLimit
-						}
-						edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target, Kind: "writes", Confidence: analysis.Constrained, Basis: "composite_field", Path: name, Span: r.Span})
-					}
-					if len(targets) == 0 {
-						issues = append(issues, Gap{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span})
+					if err := bind(name, ordinal, targets, analysis.Constrained, "composite_field", "writes"); err != nil {
+						return err
 					}
 					continue
 				}
 			}
 			if r.Member {
-				found, err := goMemberReferenceTargets(ctx, f, r, files, module, methods, limit-len(edges))
+				found, err := goMemberReferenceTargets(ctx, f, r, files, module, methods, result.Remaining(limit))
 				if err != nil {
-					return nil, nil, err
+					return err
 				}
-				for _, target := range found {
-					edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target, Kind: r.UseKind(), Confidence: analysis.Constrained, Basis: "receiver_type", Path: name, Span: r.Span})
-				}
-				if len(found) == 0 {
-					issues = append(issues, Gap{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span})
+				if err := bind(name, ordinal, found, analysis.Constrained, "receiver_type", r.UseKind()); err != nil {
+					return err
 				}
 				continue
 			}
-			if state := r.BindingState(); state != analysis.NotApplicable {
+			target, state := f.Local(r)
+			if state != analysis.NotApplicable {
 				if state == analysis.Bound {
-					targets = append(targets, analysis.SourceRef(name, r.Target))
+					targets = append(targets, analysis.SourceRef(name, target))
 					confidence, basis = "exact", "lexical_binding"
 				}
 			} else if r.Receiver != "" && f.Language == "go" {
@@ -82,12 +83,6 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 					}
 				}
 			}
-			for _, target := range targets {
-				if len(edges) >= limit {
-					return nil, nil, ErrEdgeLimit
-				}
-				edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target, Kind: r.UseKind(), Confidence: confidence, Basis: basis, Path: name, Span: r.Span})
-			}
 			// Imported module identifiers are not declaration references themselves.
 			moduleName := r.Receiver == "" && len(imports[r.Name]) > 0
 			if f.Language == "go" && r.Receiver == "" {
@@ -101,10 +96,12 @@ func resolveReferences(ctx context.Context, files map[string]analysis.Facts, nam
 					}
 				}
 			}
-			if len(targets) == 0 && !r.Bound && !moduleName {
-				issues = append(issues, Gap{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span})
+			if len(targets) > 0 || (state == analysis.NotApplicable && !moduleName) {
+				if err := bind(name, ordinal, targets, confidence, basis, r.UseKind()); err != nil {
+					return err
+				}
 			}
 		}
 	}
-	return edges, issues, nil
+	return nil
 }

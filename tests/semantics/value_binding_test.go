@@ -280,3 +280,34 @@ function g<Array>(xs:Array){ xs.map(x=>x.label) }
 		}
 	}
 }
+
+// +case=A merged interface checks all direct members before walking any inherited members.
+func TestMergedInterfaceOverridesBaseAcrossDeclarations(t *testing.T) {
+	for _, decls := range []string{
+		"interface Item extends Base {}\ninterface Item { title: 'new' }",
+		"interface Item { title: 'new' }\ninterface Item extends Base {}",
+	} {
+		src := "interface Base { title:string; id:string }\n" + decls + "\nfunction f(v:Item){return [v.title,v.id]}"
+		graph, _, err := cg.Build(t.Context(), "merged", []cg.Document{{Path: "item.ts", Content: []byte(src)}}, cg.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]cg.Confidence{"Item.title": cg.Exact, "Base.id": cg.Constrained}
+		for _, edge := range graph.Relations() {
+			if edge.Kind != cg.Reads {
+				continue
+			}
+			target, _ := graph.Node(edge.Target)
+			if target.Name != "title" && target.Name != "id" {
+				continue
+			}
+			if want[target.QualifiedName] != edge.Confidence {
+				t.Errorf("unexpected %s %s", target.QualifiedName, edge.Confidence)
+			}
+			delete(want, target.QualifiedName)
+		}
+		if len(want) != 0 {
+			t.Errorf("missing members: %v", want)
+		}
+	}
+}

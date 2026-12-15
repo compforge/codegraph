@@ -83,9 +83,9 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
 		}
 	}
-	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence}, Lookup: language.Lookup}
+	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence, TypeSteps: c.opts.Analysis.TypeSteps}, Lookup: language.Lookup}
 	started := time.Now()
-	index, gaps, err := analyzer.Analyze(ctx, scope)
+	model, gaps, err := analyzer.Analyze(ctx, scope)
 	issues = append(issues, gaps...)
 
 	report.Analysis.Duration = time.Since(started)
@@ -99,6 +99,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		}
 		return nil, err
 	}
+	index := model.Index
 	for _, edge := range index.Edges {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -112,6 +113,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report.Analysis.Entities = len(index.Entities)
 	report.Analysis.Relations = len(index.Edges)
 	report.Analysis.Evidence = index.EvidenceCount
+	report.Analysis.TypeSteps = model.Types.Steps
 	for _, i := range issues {
 		kind := RelationKind(i.Relation)
 		if !kind.IsPublic() {

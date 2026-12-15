@@ -6,70 +6,56 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-type referenceBinding struct {
-	targets []bindingTarget
-	basis   string
-	reason  string
-}
-
-func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (referenceBinding, error) {
+func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (analysis.ReferenceBinding, error) {
 	refs, confidence := lexicalReferenceTargets(f, r)
 	if len(refs) > 0 {
-		result := referenceBinding{basis: "lexical_binding"}
+		result := analysis.ReferenceBinding{Basis: "lexical_binding"}
 		for _, ref := range refs {
-			result.targets = append(result.targets, bindingTarget{Ref: ref, Confidence: confidence})
+			result.Targets = append(result.Targets, bindingTarget{Ref: ref, Confidence: confidence})
 		}
 		return result, nil
 	}
-	if r.BindingState() == analysis.NotApplicable {
+	if _, state := f.Local(r); state == analysis.NotApplicable {
 		targets, state, err := v.useTargets(f, r.Name, r.Receiver, r.Span)
 		if err != nil || state != analysis.NotApplicable {
-			return referenceBinding{targets: targets, basis: "imported_binding", reason: "import_target_unknown"}, err
+			return analysis.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 		}
 	}
 	if r.Receiver != "" || r.Member {
 		if f.Values != nil {
 			if recv, ok := f.Values.Receivers[r.Span]; ok {
-				t, err := v.resolve(valueSite{f.Path, recv})
+				t, err := v.types.TypeOf(v.ctx, analysis.ExpressionKey{Path: f.Path, Span: recv}, v.infer)
 				if err != nil {
-					return referenceBinding{}, err
+					return analysis.ReferenceBinding{}, err
 				}
-				if len(t.declarations) > 0 {
-					targets, err := v.fields(t, r.Name)
-					return referenceBinding{targets: targets, basis: "typed_member", reason: "member_not_bound"}, err
+				if len(t) == 1 {
+					targets, err := v.fields(t[0], r.Name)
+					return analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}, err
 				}
 			}
 		}
-		return referenceBinding{reason: "receiver_type_unknown"}, nil
+		return analysis.ReferenceBinding{Reason: "receiver_type_unknown"}, nil
 	}
-	return referenceBinding{reason: "name_not_bound"}, nil
+	return analysis.ReferenceBinding{Reason: "name_not_bound"}, nil
 }
 
-func resolveReferences(ctx context.Context, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) ([]Edge, []Issue, error) {
-	var edges []Edge
-	var issues []Issue
-	resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, map[valueSite]valueType{}}
+func resolveReferences(ctx context.Context, result *analysis.Resolution, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) error {
+	resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, result.Types}
 	for _, name := range names {
 		f := files[name]
-		for r := range f.CandidateReferences {
+		for i, r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
-				return nil, nil, err
+				return err
 			}
-			resolver.limit = limit - len(edges)
-			binding, err := resolver.bindReference(f, r)
+			resolver.limit = result.Remaining(limit)
+			b, err := resolver.bindReference(f, r)
 			if err != nil {
-				return nil, nil, err
+				return err
 			}
-			if len(binding.targets) > resolver.limit {
-				return nil, nil, ErrEdgeLimit
-			}
-			for _, target := range binding.targets {
-				edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target.Ref, Kind: r.UseKind(), Confidence: target.Confidence, Basis: binding.basis, Path: name, Span: r.Span})
-			}
-			if len(binding.targets) == 0 {
-				issues = append(issues, Issue{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: binding.reason})
+			if err := result.Bind(name, i, b, limit); err != nil {
+				return err
 			}
 		}
 	}
-	return edges, issues, nil
+	return nil
 }

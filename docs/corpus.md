@@ -10,6 +10,7 @@ Python 与 TypeScript 的独立参照分别见 [Python 仓库评测](corpus/pyth
 [TypeScript 仓库评测](corpus/typescript.md)，与 Go 共用快照、图观察、评分和基线机制。
 
 `tests/corpus/repos.json` 固定 go-stdx、agentgo、repocli 的完整 commit 和源码压缩包 SHA-256。
+`repocli` 语料沿用原提交和评测名称，归档地址与校验值使用仓库更名后的 `repokit` 前缀。
 下载内容必须通过校验；缓存只保存压缩包，每次运行解压到独立临时目录。源码保留原始许可证。
 依赖解析使用原仓库的 go.mod/go.sum 与只读 module 模式，不使用本机 go.work。
 

@@ -54,6 +54,7 @@ func NewBuildScope(files map[string]Facts, module string) BuildScope {
 // Index owns all entities and relation evidence for one build. Namespace views
 // and source contributions are projections of these same relations.
 type Index struct {
+	groups        map[Ref]*Symbol
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
@@ -123,6 +124,7 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			return err
 		}
 		f := x.Files[p]
+		x.declareSymbols(f)
 		x.addModuleItems(f)
 		ref := DocumentRef(p)
 		if f.Gitlink != "" {

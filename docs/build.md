@@ -108,12 +108,20 @@ Builder 接纳 Facts 和快照专属 ResolutionContext；后者承载调用方�
 
 ## 阶段与数据流
 
+一次分析产生一个内部 `SemanticModel`。它保存本次材料上的符号、引用绑定、表达式类型与关系证据。
+选择和发布阶段只需读取其中的 `Index`。调用方仍通过 Graph 查询三层关系，不依赖分析器的临时状态。
+
+以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
+各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
+这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
+
 | 阶段 | Core 责任 | 语言接口与产物 |
 |---|---|---|
 | Extract | 公共 Extractor 管理并发、缓存和解析期限 | `language.Extract` 借用语法树调用适配器，返回脱离 AST 的单文件 Facts |
 | Organize | 登记全部实体后统一建立成员索引 | Organizer 返回实体、Document 的语义根及关系证据 |
 | Bind | 汇总绑定结果，补齐成员和类型关系 | Binder 返回导入、类型、接收者关系及本轮 Resolver |
-| Resolve | 汇总关系证据和局部缺口 | RelationResolver 使用完成绑定的索引解析引用与调用 |
+| Resolve | 按需推导类型，收集引用绑定、调用及契约证据 | RelationResolver 使用完成绑定的索引和本轮类型查询 |
+| Derive | 从引用绑定生成读写、类型依赖、捕获和未解析原因 | 已有调用证据用于避免重复发布 callee 读取 |
 | Select | entitySelector 按准入策略选择内部实体与 bridges | 由 Core 执行 |
 | Assemble / Publish | 装配公共值、检查发布预算、建立三层直接关系索引，Builder 原子发布 | 由 Core 执行 |
 
@@ -124,9 +132,21 @@ Builder 接纳 Facts 和快照专属 ResolutionContext；后者承载调用方�
 语言实现只消费调用方提供的源码材料和当前批次索引，不读取仓库、安装依赖或操作图存储。
 Binder 与 Resolver 将输入索引视为只读，其关系结果由 Core 登记；失败或取消返回错误，整个批次不发布。
 候选目标保留 confidence 与 basis，已识别的遮蔽阻止同名回退，未解析引用保留局部诊断。
-单文档 ValueFlow 只记录表达式依赖与类型注解位置。Resolve 以当前材料中的声明和成员归属为准，
-按需追溯接收者，按文件和表达式位置缓存本轮结果。循环缺少独立类型依据时停止推导。
-补料后重新绑定，旧图及可复用的单文档事实不变。
+
+### 引用绑定与类型传播
+
+`Reference` 保留源码操作、接收者、所属声明和位置。词法表记录局部声明、遮蔽和作用域指令。
+`ReferenceBinding` 以路径和文档内的引用序号关联源码，记录本轮找到的候选、证据规则及未解析原因。
+补料后可以复用同一份源码事实，绑定与类型由新快照重新计算。
+
+`TypeFlow.TypeOf` 从需要查询的表达式出发。规则读取输入时登记依赖。发现新候选或更强证据时，
+工作队列重新计算依赖它的表达式，直到不再变化。没有独立类型依据的环收敛为空集。
+只有收敛的结果才在本轮复用，失败或取消不能发布部分结果。`Analysis.TypeSteps` 限制求值及候选处理次数，
+`BuildReport.Analysis.TypeSteps` 记录实际消耗。
+
+TS / TSX 的 `ValueFlow` 提供表达式操作及显式类型来源，Python 参数注解按其书写位置解析。
+Go 的成员、下标、range 和调用结果保留结构类型及定义文件，按 Go 规则解释。
+这些规则共用类型候选集和工作队列。语言适配器决定何时允许传播，例如 TS 缺少联合类型收窄依据时停止。
 
 ### 一次调用如何流经各层
 
@@ -321,7 +341,7 @@ opts := codegraph.Options{
     Analysis: codegraph.AnalysisLimits{
         Entities: 250000, RawUses: 4000000, Uses: 1000000,
         Relations: 1000000, Evidence: 2000000,
-        SelectionSteps: 10000000,
+        TypeSteps: 4000000, SelectionSteps: 10000000,
     },
 }
 ```

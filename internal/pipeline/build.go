@@ -24,10 +24,11 @@ type Analyzer struct {
 	bindings []analysis.BindResult
 }
 
-func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*analysis.Index, []analysis.Gap, error) {
+func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*analysis.SemanticModel, []analysis.Gap, error) {
 	defer func() { a.groups = nil; a.adapters = nil; a.bindings = nil }()
 	var issues []analysis.Gap
 	index := analysis.NewBoundedIndex(scope.Files, a.Limits)
+	model := &analysis.SemanticModel{Index: index, Types: analysis.NewTypeFlow(a.Limits.TypeSteps)}
 	index.Resolution = scope.Resolution
 	if err := index.AddSources(ctx, scope.Names); err != nil {
 		return nil, nil, err
@@ -123,14 +124,19 @@ func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*ana
 		if b.Resolver == nil {
 			continue
 		}
-		edges, gaps, err := b.Resolver.Resolve(ctx, index, a.Limits.Evidence-index.EvidenceCount)
+		result := analysis.Resolution{Types: &model.Types}
+		edges, gaps, err := b.Resolver.Resolve(ctx, index, &result, a.Limits.Evidence-index.EvidenceCount)
 		if err != nil {
 			return nil, nil, a.contributionError(index, err)
 		}
 		for _, e := range edges {
 			index.Lower(e)
 		}
-		issues = append(issues, distinctCallGaps(scope.Files, gaps)...)
+		missing, err := model.Derive(ctx, result)
+		if err != nil {
+			return nil, nil, err
+		}
+		issues = append(issues, distinctCallGaps(scope.Files, append(gaps, missing...))...)
 	}
 	if err := check(); err != nil {
 		return nil, nil, err
@@ -140,7 +146,7 @@ func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*ana
 		return nil, nil, err
 	}
 	issues = append(issues, resourceIssues...)
-	return index, append(issues, index.Conflicts()...), nil
+	return model, append(issues, index.Conflicts()...), nil
 }
 
 // +spec=Report a failed call once, preserving separate gaps on its receiver and arguments.
@@ -170,7 +176,7 @@ func distinctCallGaps(files map[string]analysis.Facts, gaps []analysis.Gap) []an
 	})
 }
 
-func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.Index, []analysis.Gap, error) {
+func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.SemanticModel, []analysis.Gap, error) {
 	a := Analyzer{Limits: analysis.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
 	scope, issues := language.Prepare(scope)
 	index, gaps, err := a.Analyze(ctx, scope)
@@ -179,11 +185,11 @@ func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidenc
 
 var ErrNodeLimit = analysis.ErrEntityLimit
 
-func Builtins(ctx context.Context, files map[string]analysis.Facts, module string, nodes, edges, evidence int) (*analysis.Index, []analysis.Gap, error) {
+func Builtins(ctx context.Context, files map[string]analysis.Facts, module string, nodes, edges, evidence int) (*analysis.SemanticModel, []analysis.Gap, error) {
 	return Build(ctx, analysis.NewBuildScope(files, module), nodes, edges, evidence, language.Lookup)
 }
 
-func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts, module string, resolution analysis.ResolutionContext, nodes, edges, evidence int) (*analysis.Index, []analysis.Gap, error) {
+func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts, module string, resolution analysis.ResolutionContext, nodes, edges, evidence int) (*analysis.SemanticModel, []analysis.Gap, error) {
 	scope := analysis.NewBuildScope(files, module)
 	scope.Resolution = resolution
 	return Build(ctx, scope, nodes, edges, evidence, language.Lookup)

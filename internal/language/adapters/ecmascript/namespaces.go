@@ -52,7 +52,6 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 		if f.Declarations[target].Kind != "namespace" {
 			continue
 		}
-		r.Bound, r.Target = true, -1
 		for _, name := range append(parts[1:], r.Name) {
 			if f.Declarations[target].Kind != "namespace" {
 				target = -1
@@ -63,7 +62,7 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 				break
 			}
 		}
-		r.Target = target
+		f.RecordLocal(r.Span, target)
 	}
 	for i := range f.Calls {
 		c := &f.Calls[i]
@@ -74,7 +73,7 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 			if r.Start < c.Start || r.End > c.End || r.Name != c.Name || r.Receiver != c.Receiver {
 				continue
 			}
-			if r.BindingState() == analysis.Bound && f.Declarations[r.Target].Kind == "function" {
+			if target, state := f.Local(r); state == analysis.Bound && f.Declarations[target].Kind == "function" {
 				c.Blocked = false
 				for _, span := range closures {
 					if span.Start <= c.Start && span.End >= c.End {
@@ -84,6 +83,42 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 				c.Targets = nil // namespace membership is not a receiver-dispatch hypothesis
 			}
 			break
+		}
+	}
+}
+
+// Only interface declarations in the same lexical scope may contribute
+// to this symbol. Identical qualified names alone do not prove merging.
+func groupInterfaces(f *Facts) {
+	if f.Language == "javascript" {
+		return
+	}
+	type key struct {
+		scope, parent int
+		name          string
+	}
+	groups := map[key]int{}
+	var ordered [][]int
+	for _, b := range f.Lexical.Bindings {
+		if b.Target < 0 {
+			continue
+		}
+		d := f.Declarations[b.Target]
+		if d.Kind != "interface" {
+			continue
+		}
+		k := key{b.Scope, d.Parent, d.Name}
+		i, ok := groups[k]
+		if !ok {
+			i = len(ordered)
+			groups[k] = i
+			ordered = append(ordered, nil)
+		}
+		ordered[i] = append(ordered[i], b.Target)
+	}
+	for _, group := range ordered {
+		if len(group) > 1 {
+			f.DeclarationGroups = append(f.DeclarationGroups, group)
 		}
 	}
 }

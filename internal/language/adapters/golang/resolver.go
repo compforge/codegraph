@@ -9,9 +9,9 @@ import (
 
 type session struct{ scope analysis.BuildScope }
 
-func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) ([]Edge, []Gap, error) {
+func (s session) Resolve(ctx context.Context, index *analysis.Index, result *analysis.Resolution, limit int) ([]Edge, []Gap, error) {
 	files, names, module := s.scope.Files, s.scope.Names, s.scope.Module
-	methods := &methodIndex{newNamespaces(index), names, analysis.NewMethodIndex(index)}
+	methods := &methodIndex{newNamespaces(index), names, analysis.NewMethodIndex(index), result.Types, nil}
 	namespaces := methods.namespaces
 	edges, err := resolveImplementations(ctx, index, names, limit)
 	if err != nil {
@@ -105,11 +105,6 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) 
 		return nil, nil, err
 	}
 	edges = append(edges, dispatch...)
-	references, gaps, err := resolveReferences(ctx, files, names, module, methods, limit-len(edges))
-	if err != nil {
-		return nil, nil, err
-	}
-	edges = append(edges, references...)
-	issues = append(issues, gaps...)
-	return edges, issues, nil
+	err = resolveReferences(ctx, result, files, names, module, methods, limit-len(edges))
+	return edges, issues, err
 }

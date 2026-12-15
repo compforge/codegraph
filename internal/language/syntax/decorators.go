@@ -31,7 +31,7 @@ func (x ModuleExtractor) extractDecorators(f *Facts, tree *gts.Tree) {
 				}
 				name, receiver := moduleTypeName(target, lang, f.Source, nil)
 				span := NodeSpan(n)
-				r := analysis.Reference{Kind: "decorates", Name: name, Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Target: -1, Decorated: owner}
+				r := analysis.Reference{Kind: "decorates", Name: name, Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Decorated: owner}
 				if name == "" {
 					r.Name = n.Text(f.Source)
 					for target != nil && (target.Type(lang) == "attribute" || target.Type(lang) == "member_expression") {
@@ -40,15 +40,7 @@ func (x ModuleExtractor) extractDecorators(f *Facts, tree *gts.Tree) {
 					if target != nil && target.Type(lang) == "identifier" {
 						r.BindingRoot = target.Text(f.Source)
 					}
-					r.Bound = true
-				} else if receiver == "" {
-					bs := x.lexical.Lookup(name, span)
-					if len(bs) > 0 && !(len(bs) == 1 && bs[0].Kind == "import") {
-						r.Bound = true
-						if len(bs) == 1 {
-							r.Target = bs[0].Target
-						}
-					}
+					f.RecordLocal(r.Span, -1)
 				}
 				f.References = append(f.References, r)
 			}

@@ -20,7 +20,7 @@ func retainCapturedLocals(f *Facts) {
 		slots[b.NameSite] = i
 	}
 	for _, r := range f.References {
-		if !r.Bound || r.Target >= 0 || r.Receiver != "" || r.Member {
+		if _, state := f.Local(r); state != analysis.Shadowed || r.Receiver != "" || r.Member {
 			continue
 		}
 		bindings := f.Lexical.Lookup(r.Name, r.Span)
@@ -49,15 +49,5 @@ func retainCapturedLocals(f *Facts) {
 		target := len(f.Declarations)
 		f.Declarations = append(f.Declarations, analysis.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
 		f.Lexical.Bindings[slots[b.NameSite]].Target = target
-	}
-	for i := range f.References {
-		r := &f.References[i]
-		if !r.Bound || r.Target >= 0 || r.Receiver != "" || r.Member {
-			continue
-		}
-		bindings := f.Lexical.Lookup(r.Name, r.Span)
-		if len(bindings) == 1 && bindings[0].Target >= 0 {
-			r.Target = bindings[0].Target
-		}
 	}
 }

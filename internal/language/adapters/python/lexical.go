@@ -30,6 +30,10 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 			if kind == "parameter" {
 				if p, ok := typedParameters[n.StartByte()]; ok {
 					if hint, ok := parameterReceiver(p, owner, lang, f.Source); ok {
+						if f.Values == nil {
+							f.Values = &analysis.ValueFlow{Values: map[analysis.Span]analysis.ValueExpr{}}
+						}
+						f.Values.Values[hint.Annotation] = analysis.ValueExpr{Op: analysis.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
 						l.Add(analysis.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []analysis.CallTarget{hint}})
 						return
 					}

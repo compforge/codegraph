@@ -1,5 +1,7 @@
 package analysis
 
+import "github.com/compforge/codegraph/pkg"
+
 // MatchState separates a missing rule from a proven shadow that forbids fallback.
 type MatchState uint8
 
@@ -11,15 +13,49 @@ const (
 	Shadowed
 )
 
-func (r Reference) BindingState() MatchState {
-	if !r.Bound {
-		return NotApplicable
+// RecordLocal records syntax-specific lexical constraints (Go object identity,
+// explicit namespace access or blocked fallback) outside the source occurrence.
+// A negative declaration denotes a name hidden from outer lookup.
+func (f *Facts) RecordLocal(at Span, declaration int) {
+	if f.localNames == nil {
+		f.localNames = make(map[Span]int)
 	}
-	if r.Target < 0 {
-		return Shadowed
-	}
-	return Bound
+	f.localNames[at] = declaration
 }
+
+// Local resolves ordinary names from the final lexical table. No cross-file
+// result is cached in document facts, even when expanding a local build.
+func (f Facts) Local(r Reference) (int, MatchState) {
+	if target, ok := f.localNames[r.Span]; ok {
+		if target < 0 {
+			return -1, Shadowed
+		}
+		return target, Bound
+	}
+	if f.Lexical == nil {
+		return -1, NotApplicable
+	}
+	if r.Kind == pkg.UsesType && f.Lexical.TypeParameterAt(r.Name, r.Span) {
+		return -1, Shadowed
+	}
+	if r.Receiver != "" || r.Member {
+		return -1, NotApplicable
+	}
+	bs := f.Lexical.Lookup(r.Name, r.Span)
+	if len(bs) == 0 || len(bs) == 1 && bs[0].Kind == "import" {
+		return -1, NotApplicable
+	}
+	for _, b := range bs {
+		if b.Target < 0 {
+			return -1, Shadowed
+		}
+	}
+	if len(bs) > 1 {
+		return -1, Candidates
+	}
+	return bs[0].Target, Bound
+}
+
 func TargetState(targets []BindingTarget) MatchState {
 	if len(targets) == 0 {
 		return Unresolved

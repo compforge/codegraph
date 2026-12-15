@@ -2,7 +2,6 @@ package module
 
 import (
 	"context"
-	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
@@ -30,10 +29,16 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 		var classes []bindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			var err error
-			classes, err = binder.annotationClasses(f, hint)
+			resolver := valueResolver{binder, methods.shared, methods.types}
+			types, err := methods.types.TypeOf(ctx, analysis.ExpressionKey{Path: f.Path, Span: hint.Annotation}, resolver.infer)
 			if err != nil {
 				return nil, err
+			}
+			for _, typ := range types {
+				target := typ.Symbol.Anchor
+				if files[target.Path].Declarations[target.Declaration].Kind == "class" {
+					classes = append(classes, bindingTarget{Ref: target, Confidence: typ.Confidence})
+				}
 			}
 		} else if typeName != "" {
 			// self/this denotes its lexical class, including nested classes that do
@@ -105,31 +110,4 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 	}
 	return edges, nil
-}
-
-// Resolve the written annotation at its own site. An absent import cannot
-// acquire the identity of a same-named class in this document or another one.
-func (b moduleBinder) annotationClasses(f analysis.Facts, hint analysis.CallTarget) ([]bindingTarget, error) {
-	name := hint.ReceiverType
-	if hint.Module != "" {
-		name = hint.Module
-	}
-	visible := f.Lexical.Lookup(name, hint.Annotation)
-	if len(visible) != 1 {
-		return nil, nil
-	}
-	binding := visible[0]
-	if binding.Kind != "import" {
-		if hint.Module == "" && binding.Target >= 0 && f.Declarations[binding.Target].Kind == "class" {
-			return []bindingTarget{{Ref: analysis.DeclarationRef(f.Path, binding.Target), Confidence: analysis.Exact}}, nil
-		}
-		return nil, nil
-	}
-	targets, _, err := b.useImportTargets(f, hint.ReceiverType, hint.Module, hint.Annotation, binding.Span)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(targets, func(target bindingTarget) bool {
-		return !target.IsDeclaration() || b.files[target.Path].Declarations[target.Declaration].Kind != "class"
-	}), nil
 }

@@ -13,8 +13,8 @@
   },
   {
     "name": "repocli",
-    "repository": "https://github.com/compforge/repocli",
+    "repository": "https://github.com/compforge/repokit",
     "commit": "5eaedb2a39bcc4d02eb2a198d560dd6830c40e06",
-    "archiveSHA256": "3c20eaa2944262ac487d180e96fd6eb088321221fd08de19413fb08f90e7f689"
+    "archiveSHA256": "c1721c20e9a601daeab0597ff3408b76056d2adc9ea64a1061e60aedc94bd395"
   }
 ]

@@ -131,7 +131,7 @@ func (e externalUses) Call(c analysis.Call) bool {
 	return len(c.Targets) > 0
 }
 
-func (e externalUses) Reference(r analysis.Reference) bool {
+func (e externalUses) Reference(r analysis.Reference, local bool) bool {
 	hints := usage(r.Extension)
 	if r.Member {
 		return e.receivers(hints.Receivers)
@@ -139,7 +139,7 @@ func (e externalUses) Reference(r analysis.Reference) bool {
 	if hints.Key != nil {
 		return e.names[hints.Key.Module]
 	}
-	if r.Bound {
+	if local {
 		return false
 	}
 	if r.Receiver != "" {
