@@ -5,28 +5,28 @@ package pkg
 type Confidence string
 
 const (
-	Exact     Confidence = "exact"
-	Scoped    Confidence = "scoped"
-	NameOnly  Confidence = "name_only"
-	Heuristic Confidence = "heuristic"
+	// Exact identifies a relation established under the supported static semantics.
+	Exact Confidence = "exact"
+	// Constrained has lexical, import, receiver or type evidence that narrows the candidates.
+	Constrained Confidence = "constrained"
+	// Speculative relies on spelling, conventions or partial structural matches.
+	Speculative Confidence = "speculative"
 )
 
 func (c Confidence) rank() int {
 	switch c {
 	case Exact:
-		return 4
-	case Scoped:
 		return 3
-	case NameOnly:
+	case Constrained:
 		return 2
-	case Heuristic:
+	case Speculative:
 		return 1
 	default:
 		return 0
 	}
 }
 
-// Valid reports whether c is one of the four supported evidence tiers.
+// Valid reports whether c is one of the three supported evidence tiers.
 func (c Confidence) Valid() bool { return c.rank() != 0 }
 
 // AtLeast compares evidence precision; unknown values never satisfy a threshold.

@@ -42,7 +42,7 @@ func TestPythonSignatureReferences(t *testing.T) {
 				confidence := codegraph.Exact
 				if imported {
 					prelude = "from pkg.models import Model\n"
-					confidence = codegraph.Scoped
+					confidence = codegraph.Constrained
 					docs = append(docs, codegraph.Document{Path: "pkg/models.py", Content: []byte("class Model: pass\n")})
 				}
 				docs = append(docs, codegraph.Document{Path: "pkg/app.py", Content: []byte(prelude + tc.source)})
@@ -102,7 +102,7 @@ func TestPythonDefaultCallsAndBodyShadowing(t *testing.T) {
 			t.Fatal(err)
 		}
 		rows := query(t, g, `MATCH ()-[r:calls]->(:Function {name:'target'}) RETURN r`, nil)
-		if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatalf("source=%s calls=%v diagnostics=%v", source, rows, g.Report().Diagnostics)
 		}
 	}
@@ -145,14 +145,14 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 				t.Fatalf("want only %s, got %v", tc.target, rows)
 			}
 			target := rows[0]["target"].(codegraph.Node)
-			if target.Location.Path+":"+target.QualifiedName != tc.target || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
-				t.Fatalf("want scoped %s, got %v", tc.target, rows)
+			if target.Location.Path+":"+target.QualifiedName != tc.target || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
+				t.Fatalf("want constrained %s, got %v", tc.target, rows)
 			}
 		})
 	}
 }
 
-// +case=A rebound parameter cannot provide scoped evidence for the incoming class.
+// +case=A rebound parameter cannot provide constrained evidence for the incoming class.
 func TestPythonReassignedReceiver(t *testing.T) {
 	source := "class Clock:\n    def tick(self): pass\ndef poll(c: Clock, unknown):\n    c = unknown\n    c.tick()\n"
 	g, _, err := codegraph.Build(context.Background(), "rebound", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
@@ -160,7 +160,7 @@ func TestPythonReassignedReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := query(t, g, `MATCH (:Function {name:'poll'})-[r:calls]->(:Method {name:'tick'}) RETURN r`, nil)
-	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.NameOnly {
+	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Speculative {
 		t.Fatal(rows)
 	}
 }

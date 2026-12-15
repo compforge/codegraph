@@ -49,7 +49,7 @@ func TestImportedTypeRelationsAndIncrementalBinding(t *testing.T) {
 		confidence                   codegraph.Confidence
 	}{
 		{"app.go", `package app; import "example.org/lib"; type Child interface{lib.Base}`, "lib/base.go", `package lib;type Base interface{Run()}`, codegraph.Exact},
-		{"app.py", "from base import Base as Parent\nclass Child(Parent): pass\n", "base.py", "class Base: pass\n", codegraph.Scoped},
+		{"app.py", "from base import Base as Parent\nclass Child(Parent): pass\n", "base.py", "class Base: pass\n", codegraph.Constrained},
 		{"app.ts", "import {Parent} from './barrel';class Child extends Parent {}", "barrel.ts", "export {Base as Parent} from './base'", codegraph.Exact},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
@@ -136,7 +136,7 @@ func checkContracts(t *testing.T, docs []codegraph.Document, want map[string]str
 		}
 		key := a.QualifiedName + " " + string(r.Kind) + " " + b.QualifiedName
 		basis, ok := want[key]
-		if !ok || !r.Kind.IsDependency() || r.Confidence != codegraph.Scoped || len(r.Evidence) != 1 ||
+		if !ok || !r.Kind.IsDependency() || r.Confidence != codegraph.Constrained || len(r.Evidence) != 1 ||
 			r.Evidence[0].Basis != basis || r.Evidence[0].Location == nil || r.Evidence[0].Location.Path != b.Location.Path ||
 			r.Location.Path != a.Location.Path || (a.Kind == codegraph.Method && b.Kind != codegraph.Method) {
 			t.Errorf("unexpected %s: %s %+v", key, r.Confidence, r.Evidence)
@@ -195,7 +195,7 @@ func (Wrong) Get(Other) string {return ""}
 `)}}, map[string]string{"Match implements Reader": "value_method_set", "Match.Get implements Reader.Get": "method_signature"})
 }
 
-func TestGoUnresolvedMethodTypesStayHeuristic(t *testing.T) {
+func TestGoUnresolvedMethodTypesStaySpeculative(t *testing.T) {
 	g, _, err := codegraph.Build(context.Background(), "unknown", []codegraph.Document{{Path: "a.go", Content: []byte(`package app
 type Sink interface { Write(Missing) }
 type T struct{}
@@ -211,7 +211,7 @@ func (T) Write(Missing) {}
 		}
 		count++
 		from, _ := g.Node(r.Source)
-		if from.Name != "T" || r.Confidence != codegraph.Heuristic || r.Evidence[0].Basis != "method_name_set" {
+		if from.Name != "T" || r.Confidence != codegraph.Speculative || r.Evidence[0].Basis != "method_name_set" {
 			t.Fatal(r)
 		}
 	}

@@ -25,7 +25,7 @@ func TestPythonAbsoluteImportsBelowSnapshotRoot(t *testing.T) {
 				t.Fatalf("calls=%v diagnostics=%v", rows, g.Report().Diagnostics)
 			}
 			for _, row := range rows {
-				if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped || row["target"].(codegraph.Node).Location.Path != prefix+"pkg/lib.py" {
+				if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained || row["target"].(codegraph.Node).Location.Path != prefix+"pkg/lib.py" {
 					t.Fatal(row)
 				}
 			}
@@ -37,7 +37,7 @@ func TestPythonAbsoluteImportsBelowSnapshotRoot(t *testing.T) {
 				t.Fatal(refs)
 			}
 			for _, row := range refs {
-				if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+				if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 					t.Fatal(row)
 				}
 			}
@@ -61,7 +61,7 @@ func TestPythonPackageLayoutReExportAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := query(t, g.Result(), `MATCH (:Function {name:'entry'})-[r:calls]->(target:Function {name:'work'}) RETURN r,target`, nil)
-	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped || rows[0]["target"].(codegraph.Node).Location.Path != "sdk/pkg/lib.py" {
+	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained || rows[0]["target"].(codegraph.Node).Location.Path != "sdk/pkg/lib.py" {
 		t.Fatal(rows)
 	}
 }
@@ -82,7 +82,7 @@ func TestPythonPackageLayoutAmbiguityAndBoundaries(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped || strings.HasPrefix(row["target"].(codegraph.Node).Location.Path, "elsewhere/") {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained || strings.HasPrefix(row["target"].(codegraph.Node).Location.Path, "elsewhere/") {
 			t.Fatal(row)
 		}
 	}
@@ -109,7 +109,7 @@ func TestPythonPackageLayoutStubsAndRelativeImports(t *testing.T) {
 			for _, row := range rows {
 				counts[row["r"].(codegraph.Relation).Confidence]++
 			}
-			if counts[codegraph.Exact] != 1 || counts[codegraph.Scoped] != 1 {
+			if counts[codegraph.Exact] != 1 || counts[codegraph.Constrained] != 1 {
 				t.Fatal(counts)
 			}
 		})

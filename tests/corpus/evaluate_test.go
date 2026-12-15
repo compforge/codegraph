@@ -167,7 +167,7 @@ func compareFacts(e *evaluation, name string, truth map[string]occurrence, actua
 
 func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occurrence, nodeKeys map[string]string, a observed) {
 	b := &bindings{}
-	for _, c := range []cg.Confidence{cg.Exact, cg.Scoped, cg.NameOnly, cg.Heuristic} {
+	for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative} {
 		b.tier(c)
 	}
 	e.Bindings[kind] = b

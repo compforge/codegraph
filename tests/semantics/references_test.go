@@ -70,7 +70,7 @@ func TestReferenceCandidatesAndUnresolved(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for _, row := range rows {
-		if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(row)
 		}
 	}
@@ -133,7 +133,7 @@ func TestReferenceImportedNameAndShadowedReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := query(t, g, `MATCH (:Function {name:'use'})-[r:reads]->(:Constant {name:'Value'}) RETURN r`, nil)
-	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Scoped || rows[0]["r"].(codegraph.Relation).Evidence[0].Basis != "imported_name" {
+	if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained || rows[0]["r"].(codegraph.Relation).Evidence[0].Basis != "imported_name" {
 		t.Fatal(rows)
 	}
 	rows = query(t, g, `MATCH (:Function {name:'shadow'})-[:reads]->(:Constant {name:'Value'}) RETURN 1`, nil)

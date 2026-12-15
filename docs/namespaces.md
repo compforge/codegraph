@@ -64,7 +64,7 @@ RETURN member
 - Go Module 由模块根与 import path 锚定；显式 go.mod 声明或已接纳 Go 源码的模块上下文可以贡献节点，两者共用身份。
 - Python Module 由文件路径锚定，普通 Package 由初始化文件所在目录及源码/类型桩形式锚定。
 - JS/TS 文件 Module 由语言与源码路径锚定，限定名使用去扩展名的逻辑路径。
-- `.py` / `.pyi` 是不同来源候选，不通过同名自动合并；导入存在多个来源时保留 scoped。
+- `.py` / `.pyi` 是不同来源候选，不通过同名自动合并；导入存在多个来源时保留 constrained。
 - Python 限定名只拼接已证明的普通包祖先。补入父包可以丰富显示名，既有节点 ID 不变。
   快照根目录的初始化文件没有已知包名时，以 `.` 表达源码锚点，不猜测运行时导入名。
 
@@ -102,12 +102,12 @@ CodeGraph 不读取 go.mod，也不根据路径前缀虚构 module 或仓库根�
 
 Python 根据已加载的 `__init__.py` / `__init__.pyi` 建立普通包与直接子包、子模块的 contains。
 目录向上收敛，组织层级无环。没有初始化材料时保留文件 Module，不把普通目录猜成 Package；
-namespace package 的跨来源合并和动态搜索路径未解析。绝对导入仍保留 scoped。
+namespace package 的跨来源合并和动态搜索路径未解析。绝对导入仍保留 constrained。
 
 JS/TS 文件 Module 表达所提供源码单元的静态组织，不证明 ESM/CommonJS 加载模式，也不合并
 脚本的运行时全局名称。扩展名候选、导出与再导出仍遵循语言绑定策略；同名不同路径不合并。
 
-明确的源码贡献与直接归属使用 exact；多个包/模块候选使用 scoped。exact 表达已加载范围的
+明确的源码贡献与直接归属使用 exact；多个包/模块候选使用 constrained。exact 表达已加载范围的
 源码证据，不证明运行时导入配置或包成员完整性。缺少导入目标保留局部诊断，不虚构外部依赖节点。
 组织关系用于查询代码事实，是否沿它扩大影响范围由消费者决定。
 
@@ -122,7 +122,7 @@ Class 等 namespace 类别及图中实际拥有成员的节点都可返回，例
 namespace 自身位于深度零。查询不规定 Module、Package、Namespace 的排列顺序。
 这些查询只读 Node + Relation，不按文件路径猜父级，也不沿 aliases 转移到目标的 namespace。
 
-默认只使用 exact 关系，可用 MinConfidence 纳入 scoped 等候选。Kinds 只筛选返回类别，
+默认只使用 exact 关系，可用 MinConfidence 纳入 constrained 等候选。Kinds 只筛选返回类别，
 不阻断中间的 Class 等成员所有者。结果按最短关系距离排序；共同祖先按各输入距离的最大值排序，
 同距离按节点 ID 排序。所有共同祖先都会返回，由消费方选择分组边界。
 

@@ -77,15 +77,15 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		} else if hint.ReceiverType == "" {
 			for i, d := range f.Declarations {
 				if d.Kind == "method" && d.Name == hint.Name {
-					targets = append(targets, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.NameOnly})
+					targets = append(targets, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.Speculative})
 				}
 			}
 		}
 		for _, target := range targets {
 			basis := hint.Basis
-			confidence := analysis.Scoped
+			confidence := analysis.Constrained
 			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = analysis.NameOnly
+				confidence = analysis.Speculative
 			}
 			if inherited[target.Ref] {
 				basis = "inherited_method"

@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph"
 )
 
-// +spec=An observed concrete argument to an interface parameter supplies heuristic dispatch candidates across packages.
+// +spec=An observed concrete argument to an interface parameter supplies speculative dispatch candidates across packages.
 func TestGoInterfaceArgumentCalls(t *testing.T) {
 	for _, tc := range []struct {
 		name, argument, setupPath string
@@ -61,7 +61,7 @@ func TestGoInterfaceArgumentCalls(t *testing.T) {
 					if edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != tc.setupPath {
 						t.Fatalf("missing injection location: %+v", edge)
 					}
-					if edge.Confidence != codegraph.Heuristic || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "interface_argument" {
+					if edge.Confidence != codegraph.Speculative || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "interface_argument" {
 						t.Fatalf("unexpected evidence: %+v", edge)
 					}
 				}

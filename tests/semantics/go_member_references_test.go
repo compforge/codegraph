@@ -60,7 +60,7 @@ func TestGoMemberReferenceReceivers(t *testing.T) {
 					continue
 				}
 				count++
-				if target.QualifiedName != tc.target || edge.Confidence != codegraph.Scoped || edge.Evidence[0].Basis != "receiver_type" {
+				if target.QualifiedName != tc.target || edge.Confidence != codegraph.Constrained || edge.Evidence[0].Basis != "receiver_type" {
 					t.Fatalf("unexpected member binding: %+v", row)
 				}
 			}
@@ -103,7 +103,7 @@ func TestGoMemberReferencesImportedReload(t *testing.T) {
 			e, n := row["r"].(codegraph.Relation), row["target"].(codegraph.Node)
 			if e.Location.Path == "app.go" && (n.Kind == codegraph.Field || n.Kind == codegraph.Method) {
 				count++
-				if e.Confidence != codegraph.Scoped || !strings.HasPrefix(n.Location.Path, "types/") {
+				if e.Confidence != codegraph.Constrained || !strings.HasPrefix(n.Location.Path, "types/") {
 					t.Fatal(row)
 				}
 			}
@@ -141,7 +141,7 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 	}
 	for _, row := range rows {
 		e, n := row["r"].(codegraph.Relation), row["target"].(codegraph.Node)
-		if e.Confidence != codegraph.Scoped || (n.Location.Path != "a.go" && n.Location.Path != "b.go") {
+		if e.Confidence != codegraph.Constrained || (n.Location.Path != "a.go" && n.Location.Path != "b.go") {
 			t.Fatal(row)
 		}
 	}

@@ -9,10 +9,9 @@ import (
 type Confidence = pkg.Confidence
 
 const (
-	Exact     = pkg.Exact
-	Scoped    = pkg.Scoped
-	NameOnly  = pkg.NameOnly
-	Heuristic = pkg.Heuristic
+	Exact       = pkg.Exact
+	Constrained = pkg.Constrained
+	Speculative = pkg.Speculative
 )
 
 var ErrEvidenceLimit = errors.New("evidence limit reached")

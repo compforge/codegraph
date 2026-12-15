@@ -186,7 +186,7 @@ func TestReceiverOwnershipUncertainty(t *testing.T) {
 				t.Fatal(rows)
 			}
 			for _, row := range rows {
-				if row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+				if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 					t.Fatal("ambiguous receiver marked exact", row)
 				}
 			}

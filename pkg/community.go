@@ -17,10 +17,17 @@ func (e CommunityLink) EffectiveWeight() float64 {
 	if w == 0 {
 		w = 1
 	}
-	if e.Confidence == "" {
+	// Grouping discounts are independent of the ordinal evidence scale.
+	switch e.Confidence {
+	case "", Exact:
 		return w
+	case Constrained:
+		return w * 0.75
+	case Speculative:
+		return w * 0.25
+	default:
+		return 0
 	}
-	return w * (float64(e.Confidence.rank()) / float64(Exact.rank()))
 }
 
 // CommunityAlgorithm selects a built-in discovery algorithm and holds

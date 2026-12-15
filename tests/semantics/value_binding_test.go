@@ -40,7 +40,7 @@ export function run(xs: Items, m: Merged, b: Box) {
 		{"first.title", "lib.ts", "Leaf.title", cg.Writes, cg.Exact},
 		{"get().items", "lib.ts", "List.items", cg.Reads, cg.Exact},
 		{"get().items[0].title", "lib.ts", "Leaf.title", cg.Reads, cg.Exact},
-		{"first.id", "lib.ts", "Base.id", cg.Reads, cg.Scoped},
+		{"first.id", "lib.ts", "Base.id", cg.Reads, cg.Constrained},
 		{"m.second", "app.ts", "Merged.second", cg.Reads, cg.Exact},
 		{"b.value.title", "app.ts", "Leaf.title", cg.Reads, cg.Exact},
 		{"b.value", "app.ts", "Box.value", cg.Reads, cg.Exact},
@@ -179,6 +179,104 @@ def outer():
 	for line, m := range count {
 		if m[cg.Reads] != 1 || m[cg.Writes] != 1 || line == 6 && m[cg.Captures] != 0 || line == 9 && m[cg.Captures] != 2 {
 			t.Fatal(count)
+		}
+	}
+}
+
+// +case=Promise and array layers are consumed in order, with contextual evidence limited to the correct parameter.
+// +case=Only proven array receivers supply element types to callback parameters. Each selector preserves its weakest premise.
+func TestContextualMemberFlow(t *testing.T) {
+	defs := `export interface Item { label: string }
+export interface Group { items: ReadonlyArray<Item>; meta: { entries: Item[] } }
+export interface Store { fetch(): Promise<Group> }
+export async function load(): Promise<readonly Group[]> { throw 0 }
+`
+	for _, ext := range []string{"ts", "tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			for _, tc := range []struct {
+				expr       string
+				count      int
+				confidence cg.Confidence
+			}{
+				{"(await load())[0].items[0].label", 1, cg.Exact},
+				{"groups[0].meta.entries[0].label", 1, cg.Exact},
+				{"groups.map(g => g.meta.entries[0].label)", 1, cg.Constrained},
+				{"(await store.fetch()).items[0].label", 1, cg.Constrained},
+				{"(await pending[0]).label", 1, cg.Exact},
+				{"(await load()).map(g => g.items[0].label)", 1, cg.Constrained},
+				{"groups.filter(g => true).flatMap(g => g.items.map(i => i.label))", 1, cg.Constrained},
+				{"groups.find(g => true)?.items.at(0)?.label", 1, cg.Constrained},
+				{"items.sort((a,b) => a.label.localeCompare(b.label))", 2, cg.Constrained},
+				{"items.reduce((acc,item) => acc + item.label, '')", 1, cg.Constrained},
+				{"items.map(function(item){return item.label})", 1, cg.Constrained},
+				{"items.map(item => { const alias = item; return alias.label })", 1, cg.Constrained},
+				{"items.map((item,index) => index.label)", 0, ""},
+				{"items.map((item:any) => item.label)", 0, ""},
+				{"items.map(item => { const f=(item:any)=>item.label; return f })", 0, ""},
+				{"items.map(item => item.label).map(s => s.label)", 1, cg.Constrained},
+				{"items.reduce((acc,item) => acc.label, {})", 0, ""},
+				{"pending[0].label", 0, ""},
+				{"load()[0].items[0].label", 0, ""},
+				{"opaque.map(item => item.label)", 0, ""},
+			} {
+				t.Run(tc.expr, func(t *testing.T) {
+					src := `import { Item, Group, Store, load } from "./lib"
+async function f(items: Array<Item>, groups: Group[], store: Store, pending: Promise<Item>[], opaque:any) {
+    return ` + tc.expr + `
+}`
+					g, report, err := cg.Build(t.Context(), "flow", []cg.Document{{Path: "lib.ts", Content: []byte(defs)}, {Path: "app." + ext, Content: []byte(src)}}, cg.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					count := 0
+					for _, r := range g.Relations() {
+						if r.Kind != cg.Reads {
+							continue
+						}
+						n, _ := g.Node(r.Target)
+						if n.Name != "label" {
+							continue
+						}
+						count++
+						if n.QualifiedName != "Item.label" || n.Location.Path != "lib.ts" || r.Confidence != tc.confidence {
+							t.Errorf("%s %s", n.QualifiedName, r.Confidence)
+						}
+					}
+					if count != tc.count {
+						t.Errorf("label targets %d want %d, diagnostics %+v", count, tc.count, report.Diagnostics)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestShadowedContainerAndUnsupportedAnnotations(t *testing.T) {
+	src := `interface Item { label:string }
+interface FactoryBase { create(): Item }
+interface SpecialItem extends Item { label: "custom" }
+interface CustomFactory extends FactoryBase { create: () => SpecialItem }
+function shadowed(f: CustomFactory) { return f.create().label }
+class Factory { static create(): Item { throw 0 } }
+function wrongReceiver(f:Factory) { return f.create().label }
+interface Promise<T> { other:T }
+interface Array<T> { map(fn:unknown): void }
+async function f(p:Promise<Item>, a:Array<Item>, x:Item) {
+    const y: unknown = x
+    a.map(item => item.label)
+    return [(await p).label, y.label]
+}
+function g<Array>(xs:Array){ xs.map(x=>x.label) }
+`
+	g, _, err := cg.Build(t.Context(), "shadow", []cg.Document{{Path: "a.ts", Content: []byte(src)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Kind == cg.Reads || r.Kind == cg.BindsTo {
+			if n, _ := g.Node(r.Target); n.Name == "label" {
+				t.Errorf("unproven target %+v", r)
+			}
 		}
 	}
 }

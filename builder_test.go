@@ -140,7 +140,7 @@ func TestFactsResolutionContextIsSnapshotOwned(t *testing.T) {
 	one := extractTestFacts(t, e, "v1.py", "def run():\n    pass\n")
 	two := extractTestFacts(t, e, "v2.py", "def run():\n    pass\n")
 	contextFor := func(target string) ResolutionContext {
-		return ResolutionContext{Imports: []ImportResolution{{Document: "caller.py", Import: caller.Imports[0], Targets: []string{target}, Confidence: NameOnly, Basis: "catalog_candidate"}}}
+		return ResolutionContext{Imports: []ImportResolution{{Document: "caller.py", Import: caller.Imports[0], Targets: []string{target}, Confidence: Speculative, Basis: "catalog_candidate"}}}
 	}
 	resolution := contextFor("v1.py")
 	builder, err := NewBuilder("before", Options{ResolutionContext: resolution})
@@ -162,7 +162,7 @@ func TestFactsResolutionContextIsSnapshotOwned(t *testing.T) {
 			t.Fatalf("calls: %+v; gaps: %+v", calls, g.Report().Diagnostics)
 		}
 		target, _ := g.Node(calls[0].Target)
-		if target.Location.Path != path || calls[0].Confidence != NameOnly {
+		if target.Location.Path != path || calls[0].Confidence != Speculative {
 			t.Fatalf("lost context or confidence: %+v %+v", target, calls[0])
 		}
 	}

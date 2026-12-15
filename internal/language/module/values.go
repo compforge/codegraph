@@ -3,10 +3,12 @@ package module
 import "github.com/compforge/codegraph/internal/analysis"
 
 // Type identity is a set of contributing declarations, never a spelling.
-// Arrays track the number of element operations required before member lookup.
+// Outer layers must be consumed before member lookup. A constrained
+// step caps all subsequent proofs without weakening a cached receiver.
 type valueType struct {
 	declarations []bindingTarget
-	arrays       int
+	layers       []analysis.TypeLayer
+	constrained  bool
 }
 type valueSite struct {
 	path string
@@ -64,26 +66,36 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr) (val
 			return valueType{}, nil
 		}
 	}
-	return valueType{targets, expr.Arrays}, nil
+	return valueType{declarations: targets, layers: expr.Layers}, nil
+}
+
+// An instance property can override an inherited method and vice versa.
+// Resolve shadowing before selecting which kinds can supply the next type.
+func (v *valueResolver) instanceMembers(t valueType, name string) ([]analysis.MethodTarget, error) {
+	if len(t.layers) != 0 || len(t.declarations) == 0 {
+		return nil, nil
+	}
+	return v.members.LookupMember(v.ctx, t.declarations, name, func(r Ref) bool {
+		f := v.files[r.Path]
+		d := f.Declarations[r.Declaration]
+		return d.Kind == "property" || (d.Kind == "field" || d.Kind == "method") && f.Values != nil && !f.Values.Static[d.NameSpan]
+	}, v.limit)
 }
 
 func (v *valueResolver) fields(t valueType, name string) ([]bindingTarget, error) {
-	if t.arrays != 0 || len(t.declarations) == 0 {
-		return nil, nil
-	}
-	matches, err := v.members.LookupMember(v.ctx, t.declarations, name, func(r Ref) bool {
-		f := v.files[r.Path]
-		d := f.Declarations[r.Declaration]
-		return d.Kind == "property" || d.Kind == "field" && f.Values != nil && !f.Values.Static[d.NameSpan]
-	}, v.limit)
+	matches, err := v.instanceMembers(t, name)
 	if err != nil {
 		return nil, err
 	}
 	var targets []bindingTarget
 	for _, match := range matches {
 		target := match.BindingTarget
-		if match.Inherited || len(matches) > 1 || v.files[match.Path].Declarations[match.Declaration].Kind == "field" {
-			target.Confidence = target.Confidence.Weaker(analysis.Scoped)
+		kind := v.files[match.Path].Declarations[match.Declaration].Kind
+		if kind == "method" {
+			continue
+		}
+		if t.constrained || match.Inherited || len(matches) > 1 || kind == "field" {
+			target.Confidence = target.Confidence.Weaker(analysis.Constrained)
 		}
 		targets = append(targets, target)
 	}
@@ -116,7 +128,7 @@ func (v *valueResolver) resolve(site valueSite) (valueType, error) {
 				break
 			}
 			site.span = bs[0].NameSite
-		case analysis.AliasValue, analysis.ElementValue, analysis.MemberValue:
+		case analysis.AliasValue, analysis.ElementValue, analysis.MemberValue, analysis.MethodResult, analysis.AwaitValue, analysis.CallbackElement:
 			site.span = expr.Input
 		default:
 			ok = true
@@ -129,33 +141,90 @@ func (v *valueResolver) resolve(site valueSite) (valueType, error) {
 		key := pending[i]
 		f := v.files[key.path]
 		expr := f.Values.Values[key.span]
-		var err error
-		switch expr.Op {
-		case analysis.NamedType:
-			t, err = v.declared(f, expr)
-		case analysis.ElementValue:
-			if t.arrays > 0 {
-				t.arrays--
-			} else {
-				t = valueType{}
-			}
-		case analysis.CallResult, analysis.MemberValue:
-			var targets []bindingTarget
-			if expr.Op == analysis.CallResult {
-				targets, err = v.named(f, expr.Name, "", expr.Input)
-			} else {
-				targets, err = v.fields(t, expr.Name)
-			}
-			if err == nil {
-				t, err = v.resultType(targets, expr.Op)
-			}
+		if err := v.ctx.Err(); err != nil {
+			return valueType{}, err
 		}
+		next, err := v.apply(f, expr, t)
 		if err != nil {
 			return valueType{}, err
 		}
+		t = next
 		v.known[key] = t
 	}
 	return t, nil
+}
+
+func (t valueType) wrappedBy(layer analysis.TypeLayer) bool {
+	return len(t.layers) > 0 && t.layers[0] == layer
+}
+
+func (t valueType) element() valueType {
+	if !t.wrappedBy(analysis.ArrayLayer) {
+		return valueType{}
+	}
+	t.layers = t.layers[1:]
+	return t
+}
+
+func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input valueType) (valueType, error) {
+	switch expr.Op {
+	case analysis.NamedType:
+		return v.declared(f, expr)
+	case analysis.ValueName, analysis.AliasValue:
+		return input, nil
+	case analysis.ElementValue, analysis.CallbackElement:
+		t := input.element()
+		if expr.Op == analysis.CallbackElement {
+			t.constrained = true
+		}
+		return t, nil
+	case analysis.AwaitValue:
+		if !input.wrappedBy(analysis.PromiseLayer) {
+			return valueType{}, nil
+		}
+		for input.wrappedBy(analysis.PromiseLayer) {
+			input.layers = input.layers[1:]
+		}
+		return input, nil
+	case analysis.MethodResult:
+		return v.methodResult(input, expr)
+	case analysis.CallResult:
+		targets, err := v.named(f, expr.Name, "", expr.Input)
+		if err != nil {
+			return valueType{}, err
+		}
+		return v.resultType(targets, expr.Op)
+	case analysis.MemberValue:
+		targets, err := v.fields(input, expr.Name)
+		if err != nil {
+			return valueType{}, err
+		}
+		return v.resultType(targets, expr.Op)
+	}
+	return valueType{}, nil
+}
+
+func (v *valueResolver) methodResult(input valueType, expr analysis.ValueExpr) (valueType, error) {
+	if input.wrappedBy(analysis.ArrayLayer) {
+		input.constrained = true
+		switch expr.ArrayResult {
+		case analysis.AliasValue:
+			return input, nil
+		case analysis.ElementValue:
+			return input.element(), nil
+		}
+	}
+	matches, err := v.instanceMembers(input, expr.Name)
+	if err != nil || len(matches) != 1 {
+		return valueType{}, err
+	}
+	target := matches[0].BindingTarget
+	if v.files[target.Path].Declarations[target.Declaration].Kind != "method" {
+		return valueType{}, nil
+	}
+	// An annotated method describes the return contract, not runtime dispatch.
+	target.Confidence = target.Confidence.Weaker(analysis.Constrained)
+	return v.resultType([]bindingTarget{target}, expr.Op)
 }
 
 func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp) (valueType, error) {
@@ -169,8 +238,13 @@ func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp)
 	}
 	at := owner.Declarations[target.Declaration].NameSpan
 	seed := owner.Values.Values[at]
-	if op == analysis.CallResult {
+	if op == analysis.CallResult || op == analysis.MethodResult {
 		seed = owner.Values.Results[at]
+	}
+	// A property with an inline object type contributes the namespace
+	// of its nested members. Do not flatten arbitrary function bodies.
+	if op == analysis.MemberValue && seed.Op == analysis.ObjectType {
+		return valueType{declarations: targets, layers: seed.Layers}, nil
 	}
 	if seed.Op != analysis.NamedType {
 		return valueType{}, nil

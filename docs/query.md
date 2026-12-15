@@ -27,7 +27,7 @@
 
 查询后将候选节点 ID 和筛选过的关系端点交给 `DiscoverCommunities(ctx, ids, links)`。调用方可用节点 ID，也可以先把端点映射为同一空间中的业务 ID。所选 ID 限定子图，忽略未入选的端点和自环。同一对端点的重复或反向关系只保留最大的有效权重。原始方向、置信度和证据仍从查询结果读取。
 
-调用方按关系类型设置 `CommunityLink.Weight`，再传入原始关系的 `Confidence`。有效权重为基础权重乘以证据系数。基础权重须为有限正数，零值默认为 1。未传置信度时系数为 1。四档系数按证据精度排序，分别为 `Exact` 1、`Scoped` 0.75、`NameOnly` 0.5、`Heuristic` 0.25。这是社区发现的偏好，静态分析的置信度没有经过概率校准。
+调用方按关系类型设置 `CommunityLink.Weight`，再传入原始关系的 `Confidence`。有效权重为基础权重乘以证据系数。基础权重须为有限正数，零值默认为 1。未传置信度时系数为 1。三档系数按证据精度排序，分别为 `Exact` 1、`Constrained` 0.75、`Speculative` 0.25。这是社区发现的偏好，静态分析的置信度没有经过概率校准。
 
 ```go
 // weights 由调用方按 RelationKind 选择。已折算过置信度时省略 Confidence。
@@ -111,7 +111,7 @@ result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegra
 ```go
 owner := map[string]string{"a": "X", "b": "X", "c": "Y", "d": "Z"}
 ids, links, err := codegraph.ContractCommunities(ctx, owner, []codegraph.CommunityLink{
-    {Source: "a", Target: "c", Weight: 4, Confidence: codegraph.Scoped},
+    {Source: "a", Target: "c", Weight: 4, Confidence: codegraph.Constrained},
     {Source: "c", Target: "a", Weight: 2},
     {Source: "b", Target: "c", Weight: 2},
 })
@@ -374,13 +374,13 @@ RETURN r
 ```
 
 `Relation.Confidence` 由 `Evidence[].Confidence` 推导，取独立证据中的最高档；
-证据自身的必要推导链取最低档，候选或证据数量增加不会升级。四档从高到低为
-`exact`、`scoped`、`name_only`、`heuristic`，不使用字符串大小判断强弱。
-Go 调用方可用 `r.Confidence.AtLeast(Scoped)`；Cypher 显式列出所需档位：
+证据自身的必要推导链取最低档，候选或证据数量增加不会升级。三档从高到低为
+`exact`、`constrained`、`speculative`，不使用字符串大小判断强弱。
+Go 调用方可用 `r.Confidence.AtLeast(Constrained)`；Cypher 显式列出所需档位：
 
 ```cypher
 MATCH ()-[r:calls]->()
-WHERE r.confidence IN ['exact', 'scoped']
+WHERE r.confidence IN ['exact', 'constrained']
 RETURN r
 ```
 

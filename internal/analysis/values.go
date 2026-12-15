@@ -16,16 +16,31 @@ type ValueExpr struct {
 	Op              ValueOp
 	Input           Span
 	Name, Qualifier string
-	Arrays          int
+	// Layers are ordered from outermost to innermost, so promises
+	// of arrays and arrays of promises require different operations.
+	Layers []TypeLayer
+	// ArrayResult is the operation of an array method, if applicable.
+	ArrayResult ValueOp
 }
+
+type TypeLayer uint8
+
+const (
+	ArrayLayer TypeLayer = iota + 1
+	PromiseLayer
+)
 
 type ValueOp uint8
 
 const (
 	NamedType ValueOp = iota + 1
+	ObjectType
 	ValueName
 	AliasValue
 	CallResult
 	ElementValue
 	MemberValue
+	MethodResult
+	AwaitValue
+	CallbackElement
 )

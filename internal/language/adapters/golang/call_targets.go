@@ -27,7 +27,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		if len(targets) > 0 {
 			for _, target := range targets {
 				if files[target.Path].Declarations[target.Declaration].Kind == "method" {
-					edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: "scoped", Basis: "receiver_type", Path: f.Path, Span: call.Span})
+					edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: analysis.Constrained, Basis: "receiver_type", Path: f.Path, Span: call.Span})
 				}
 			}
 			return edges, nil
@@ -107,9 +107,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 		for _, target := range targets {
 			basis := hint.Basis
-			confidence := analysis.Scoped
+			confidence := analysis.Constrained
 			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = analysis.NameOnly
+				confidence = analysis.Speculative
 			}
 			if inherited[target] {
 				basis = "inherited_method"

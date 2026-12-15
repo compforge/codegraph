@@ -26,9 +26,9 @@ func (Adapter) Compatible(lang string) bool {
 }
 func (Adapter) ImportConfidence(imp analysis.Import, n int) analysis.Confidence {
 	if n > 1 {
-		return "scoped"
+		return analysis.Constrained
 	}
-	return "exact"
+	return analysis.Exact
 }
 func (Adapter) ExportName(f Facts, name string) (string, bool) {
 	s, ok := f.Exports[name]

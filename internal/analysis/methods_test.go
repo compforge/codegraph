@@ -16,8 +16,8 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	// Two routes converge; the stronger one is deliberately visited second.
 	for _, e := range []Edge{
 		{Source: a, Target: b, Kind: "extends", Confidence: Exact},
-		{Source: b, Target: d, Kind: "extends", Confidence: NameOnly},
-		{Source: a, Target: c, Kind: "extends", Confidence: Scoped},
+		{Source: b, Target: d, Kind: "extends", Confidence: Speculative},
+		{Source: a, Target: c, Kind: "extends", Confidence: Constrained},
 		{Source: c, Target: d, Kind: "extends", Confidence: Exact},
 		{Source: d, Target: a, Kind: "extends", Confidence: Exact},
 	} {
@@ -33,14 +33,14 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 		return got
 	}
 	first := lookup([]BindingTarget{{a, Exact}})
-	if first[0].Confidence != Scoped {
+	if first[0].Confidence != Constrained {
 		t.Fatal(first)
 	}
 	m.Bases[a][0], m.Bases[a][1] = m.Bases[a][1], m.Bases[a][0]
 	if got := lookup([]BindingTarget{{a, Exact}}); !reflect.DeepEqual(first, got) {
 		t.Fatal(first, got)
 	}
-	if got := lookup([]BindingTarget{{a, Heuristic}}); got[0].Confidence != Heuristic {
+	if got := lookup([]BindingTarget{{a, Speculative}}); got[0].Confidence != Speculative {
 		t.Fatal(got)
 	}
 }

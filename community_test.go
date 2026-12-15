@@ -275,7 +275,7 @@ func TestCommunityWeightedLeiden(t *testing.T) {
 		}
 		for i := range links {
 			if links[i].Weight == 1 {
-				links[i].Confidence = cg.Heuristic
+				links[i].Confidence = cg.Speculative
 			}
 			links[i].Weight = 4
 		}
@@ -287,7 +287,7 @@ func TestCommunityWeightedLeiden(t *testing.T) {
 }
 
 func TestCommunityLinkWeight(t *testing.T) {
-	for confidence, want := range map[cg.Confidence]float64{"": 4, cg.Exact: 4, cg.Scoped: 3, cg.NameOnly: 2, cg.Heuristic: 1} {
+	for confidence, want := range map[cg.Confidence]float64{"": 4, cg.Exact: 4, cg.Constrained: 3, cg.Speculative: 1} {
 		e := cg.CommunityLink{Weight: 4, Confidence: confidence}
 		if e.EffectiveWeight() != want {
 			t.Fatal(e)
@@ -295,8 +295,8 @@ func TestCommunityLinkWeight(t *testing.T) {
 	}
 	ids := []string{"a", "b", "h"}
 	links := []cg.CommunityLink{
-		{Source: "a", Target: "h", Weight: 4, Confidence: cg.Heuristic},
-		{Source: "h", Target: "a", Weight: 3, Confidence: cg.Scoped},
+		{Source: "a", Target: "h", Weight: 4, Confidence: cg.Speculative},
+		{Source: "h", Target: "a", Weight: 3, Confidence: cg.Constrained},
 		{Source: "b", Target: "h"},
 	}
 	opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 0.3}}
@@ -349,8 +349,8 @@ func TestCommunityWeightedRepresentative(t *testing.T) {
 	links := []cg.CommunityLink{
 		{Source: "a", Target: "b"},
 		{Source: "c", Target: "a"},
-		{Source: "c", Target: "b", Weight: 4, Confidence: cg.Scoped},
-		{Source: "b", Target: "c", Weight: 8, Confidence: cg.Heuristic},
+		{Source: "c", Target: "b", Weight: 4, Confidence: cg.Constrained},
+		{Source: "b", Target: "c", Weight: 8, Confidence: cg.Speculative},
 	}
 	for _, alg := range []cg.CommunityAlgorithm{cg.Leiden{}, cg.LinkCommunities{MinSimilarity: 0.1}} {
 		result, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, cg.CommunityOptions{Algorithm: alg})
@@ -369,21 +369,21 @@ func TestCommunityWeightedRepresentative(t *testing.T) {
 func TestContractCommunities(t *testing.T) {
 	owner := map[string]string{"a": "Y", "b": "X", "c": "X", "d": "Y", "e": "Z", "f": "I"}
 	links := []cg.CommunityLink{
-		{Source: "a", Target: "b", Weight: 4, Confidence: cg.Scoped},
-		{Source: "b", Target: "a", Weight: 8, Confidence: cg.Heuristic},
+		{Source: "a", Target: "b", Weight: 4, Confidence: cg.Constrained},
+		{Source: "b", Target: "a", Weight: 8, Confidence: cg.Speculative},
 		{Source: "c", Target: "d", Weight: 2},
-		{Source: "e", Target: "a", Confidence: cg.NameOnly},
+		{Source: "e", Target: "a", Confidence: cg.Speculative},
 		{Source: "b", Target: "c", Weight: 20},
 		{Source: "f", Target: "f"}, {Source: "f", Target: "outside"},
 	}
-	want := []cg.CommunityLink{{Source: "X", Target: "Y", Weight: 5}, {Source: "Y", Target: "Z", Weight: 0.5}}
+	want := []cg.CommunityLink{{Source: "X", Target: "Y", Weight: 5}, {Source: "Y", Target: "Z", Weight: 0.25}}
 	for range 2 {
 		ids, edges, err := cg.ContractCommunities(t.Context(), owner, links)
 		if err != nil || !slices.Equal(ids, []string{"I", "X", "Y", "Z"}) || !slices.Equal(edges, want) {
 			t.Fatal(ids, edges, err)
 		}
 		got, err := cg.DiscoverCommunities(t.Context(), ids, edges)
-		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"I"}) || got[1].InternalWeight != 5.5 || got[1].Representative != "Y" {
+		if err != nil || len(got) != 2 || !slices.Equal(got[0].Members, []string{"I"}) || got[1].InternalWeight != 5.25 || got[1].Representative != "Y" {
 			t.Fatal(got, err)
 		}
 		slices.Reverse(links)

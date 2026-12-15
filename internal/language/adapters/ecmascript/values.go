@@ -18,43 +18,31 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 		ObjectAliases: map[Span]bool{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
-	annotation := func(n *gts.Node) analysis.ValueExpr {
-		var v analysis.ValueExpr
-		for n != nil {
-			switch n.Type(lang) {
-			case "array_type":
-				v.Arrays++
-			case "type_annotation", "parenthesized_type":
-			case "type_identifier":
-				v.Op, v.Name, v.Input = analysis.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
-				return v
-			case "nested_type_identifier":
-				module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
-				if module != nil && module.Type(lang) == "identifier" && name != nil {
-					v.Op, v.Name, v.Qualifier, v.Input = analysis.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
-				}
-				return v
-			default:
-				return v
-			}
-			if n.NamedChildCount() != 1 {
-				break
-			}
-			n = n.NamedChild(0)
+	annotation := func(start, end uint32) analysis.ValueExpr {
+		return namedValueType(f, lang, syntax.NodeAtExactRange(root, start, end))
+	}
+	for _, d := range facts.Declarations {
+		if d.Type != "" {
+			at := Span{Start: int(d.NameStartByte), End: int(d.NameEndByte)}
+			flow.Values[at] = annotation(d.TypeStartByte, d.TypeEndByte)
 		}
-		return v
 	}
 	for _, s := range facts.Signatures {
 		for _, p := range s.Parameters {
 			if p.Type != "" && p.Name != "" && !p.Variadic {
 				at := Span{Start: int(p.NameStartByte), End: int(p.NameEndByte)}
-				flow.Values[at] = annotation(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte))
+				flow.Values[at] = annotation(p.TypeStartByte, p.TypeEndByte)
+			}
+		}
+		at := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
+		for _, modifier := range s.Modifiers {
+			if modifier.NodeType == "static" {
+				flow.Static[at] = true
 			}
 		}
 		if len(s.Results) == 1 && s.Name != "" {
 			r := s.Results[0]
-			at := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
-			flow.Results[at] = annotation(syntax.NodeAtExactRange(root, r.TypeStartByte, r.TypeEndByte))
+			flow.Results[at] = annotation(r.TypeStartByte, r.TypeEndByte)
 		}
 	}
 	operand := func(n *gts.Node) Span {
@@ -64,6 +52,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 		}
 		return span
 	}
+	arguments := syntax.ArgumentsByCall(facts.CallArguments)
 	syntax.Walk(root, func(n *gts.Node) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
@@ -73,22 +62,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 			if value := field("value"); value != nil && value.Type(lang) == "object_type" {
 				flow.ObjectAliases[syntax.NodeSpan(field("name"))] = true
 			}
-		case "variable_declarator", "property_signature", "public_field_definition":
-			// Temporary adapter for declaration type ranges pending gotreesitter #2106.
-			// Drop this field lookup once DeclarationFact supplies TypeStart/EndByte.
-			name := field("name")
-			if name == nil || (name.Type(lang) != "identifier" && name.Type(lang) != "property_identifier") {
-				return
-			}
-			if n.Type(lang) == "public_field_definition" {
-				for i := 0; i < n.ChildCount(); i++ {
-					if n.Child(i).Type(lang) == "static" {
-						flow.Static[syntax.NodeSpan(name)] = true
-					}
+		case "public_field_definition":
+			for i := 0; i < n.ChildCount(); i++ {
+				if n.Child(i).Type(lang) == "static" {
+					flow.Static[syntax.NodeSpan(field("name"))] = true
+					break
 				}
-			}
-			if t := field("type"); t != nil {
-				flow.Values[syntax.NodeSpan(name)] = annotation(t)
 			}
 		case "lexical_declaration":
 			if k := field("kind"); k != nil && k.Text(f.Source) == "const" {
@@ -96,7 +75,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 					d := n.NamedChild(i)
 					name, value := d.ChildByFieldName("name", lang), d.ChildByFieldName("value", lang)
 					if name != nil && name.Type(lang) == "identifier" && value != nil {
-						flow.Values[syntax.NodeSpan(name)] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(value)}
+						// A written annotation, even an unsupported one, takes precedence.
+						at := syntax.NodeSpan(name)
+						if _, typed := flow.Values[at]; !typed {
+							flow.Values[at] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(value)}
+						}
 					}
 				}
 			}
@@ -104,9 +87,31 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 			if n.NamedChildCount() == 1 {
 				flow.Values[span] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(n.NamedChild(0))}
 			}
+		case "await_expression":
+			if n.NamedChildCount() == 1 {
+				flow.Values[span] = analysis.ValueExpr{Op: analysis.AwaitValue, Input: operand(n.NamedChild(0))}
+			}
 		case "call_expression":
-			if fn := field("function"); fn != nil && fn.Type(lang) == "identifier" {
+			fn := field("function")
+			if fn == nil {
+				return
+			}
+			switch fn.Type(lang) {
+			case "identifier":
 				flow.Values[span] = analysis.ValueExpr{Op: analysis.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
+			case "member_expression":
+				object, prop := fn.ChildByFieldName("object", lang), fn.ChildByFieldName("property", lang)
+				if object == nil || prop == nil || prop.Type(lang) != "property_identifier" {
+					return
+				}
+				name, recv := prop.Text(f.Source), operand(object)
+				flow.Values[span] = analysis.ValueExpr{Op: analysis.MethodResult, Input: recv, Name: name, ArrayResult: arrayResult(name)}
+				for _, arg := range arguments[span] {
+					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
+						callback := syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte)
+						bindArrayCallback(flow, lang, callback, name, recv)
+					}
+				}
 			}
 		case "member_expression":
 			recv, prop := field("object"), field("property")
@@ -120,4 +125,108 @@ func extractValues(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 			}
 		}
 	})
+}
+
+// The built-in containers are meaningful only when their names are visible.
+// User-defined generics and unions require substitution or narrowing.
+func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
+	var v analysis.ValueExpr
+	for n != nil {
+		switch n.Type(lang) {
+		case "readonly_type", "parenthesized_type", "type_annotation":
+		case "array_type":
+			v.Layers = append(v.Layers, analysis.ArrayLayer)
+		case "generic_type":
+			name, args := n.ChildByFieldName("name", lang), n.ChildByFieldName("type_arguments", lang)
+			if name == nil || args == nil || args.NamedChildCount() != 1 {
+				return analysis.ValueExpr{}
+			}
+			text, at := name.Text(f.Source), syntax.NodeSpan(name)
+			if f.Lexical.TypeParameterAt(text, at) || len(f.Lexical.Lookup(text, at)) > 0 {
+				return analysis.ValueExpr{}
+			}
+			switch text {
+			case "Array", "ReadonlyArray":
+				v.Layers = append(v.Layers, analysis.ArrayLayer)
+			case "Promise", "PromiseLike":
+				v.Layers = append(v.Layers, analysis.PromiseLayer)
+			default:
+				return analysis.ValueExpr{}
+			}
+			n = args
+		case "object_type":
+			v.Op = analysis.ObjectType
+			return v
+		case "type_identifier":
+			v.Op, v.Name, v.Input = analysis.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
+			return v
+		case "nested_type_identifier":
+			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
+			if module != nil && module.Type(lang) == "identifier" && name != nil {
+				v.Op, v.Name, v.Qualifier, v.Input = analysis.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
+			}
+			return v
+		default:
+			return analysis.ValueExpr{}
+		}
+		if n.NamedChildCount() != 1 {
+			break
+		}
+		n = n.NamedChild(0)
+	}
+	return analysis.ValueExpr{}
+}
+
+// These operations only apply to a receiver proven to be an array during binding.
+func arrayResult(name string) analysis.ValueOp {
+	switch name {
+	case "filter", "slice", "sort", "toSorted", "reverse", "toReversed":
+		return analysis.AliasValue
+	case "find", "findLast", "at", "pop", "shift":
+		return analysis.ElementValue
+	}
+	return 0
+}
+
+func bindArrayCallback(flow *analysis.ValueFlow, lang *gts.Language, fn *gts.Node, method string, recv Span) {
+	if fn == nil {
+		return
+	}
+	first, last := 0, 0
+	switch method {
+	case "map", "flatMap", "filter", "find", "findLast", "findIndex", "findLastIndex", "every", "some", "forEach":
+	case "sort", "toSorted":
+		last = 1
+	case "reduce", "reduceRight":
+		first, last = 1, 1
+	default:
+		return
+	}
+	bind := func(name *gts.Node) {
+		if name == nil || name.Type(lang) != "identifier" {
+			return
+		}
+		site := syntax.NodeSpan(name)
+		if _, typed := flow.Values[site]; !typed {
+			flow.Values[site] = analysis.ValueExpr{Op: analysis.CallbackElement, Input: recv}
+		}
+	}
+	if first == 0 {
+		bind(fn.ChildByFieldName("parameter", lang))
+	}
+	params := fn.ChildByFieldName("parameters", lang)
+	if params == nil {
+		return
+	}
+	index := 0
+	for i := 0; i < params.NamedChildCount() && index <= last; i++ {
+		param := params.NamedChild(i)
+		if param.Type(lang) == "comment" {
+			continue
+		}
+		if index >= first && param.Type(lang) == "required_parameter" && param.ChildByFieldName("type", lang) == nil && param.ChildByFieldName("value", lang) == nil {
+			bind(param.ChildByFieldName("pattern", lang))
+		}
+		index++
+	}
 }

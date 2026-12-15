@@ -6,7 +6,7 @@ import (
 )
 
 func TestTierScoringAndIndependentTargetSet(t *testing.T) {
-	for _, tier := range []cg.Confidence{cg.Exact, cg.Scoped, cg.NameOnly, cg.Heuristic, legacyCandidate} {
+	for _, tier := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative, legacyCandidate} {
 		e := evaluation{Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
 		loc := cg.Location{Path: "a", StartByte: 10, EndByte: 12}
 		truth := map[string]occurrence{location(loc).key(): {Site: location(loc), Target: "good", Class: "internal"}}
@@ -30,7 +30,7 @@ func TestTierScoringAndIndependentTargetSet(t *testing.T) {
 func TestReclassificationDoesNotCreateBaselineRegression(t *testing.T) {
 	prior := runReport{SchemaVersion: 3, Status: "measured", Evaluation: &evaluation{Bindings: map[cg.RelationKind]*bindings{cg.Calls: {Expected: 1, Hit: 1, MaxTargets: 2, ByConfidence: map[cg.Confidence]*tierBindings{legacyCandidate: {Hit: 1, Other: 1}}}}}}
 	now := prior
-	now.Evaluation = &evaluation{Bindings: map[cg.RelationKind]*bindings{cg.Calls: {Expected: 1, Hit: 1, MaxTargets: 2, ByConfidence: map[cg.Confidence]*tierBindings{cg.Scoped: {Hit: 1}, cg.NameOnly: {Other: 1}}}}}
+	now.Evaluation = &evaluation{Bindings: map[cg.RelationKind]*bindings{cg.Calls: {Expected: 1, Hit: 1, MaxTargets: 2, ByConfidence: map[cg.Confidence]*tierBindings{cg.Constrained: {Hit: 1}, cg.Speculative: {Other: 1}}}}}
 	if regressions, err := compareBaseline(prior, now); err != nil || len(regressions) != 0 {
 		t.Fatal(regressions, err)
 	}

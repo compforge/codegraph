@@ -46,7 +46,7 @@ func (r Reference) Candidate(f Facts) bool {
 		return true
 	}
 	// Target=-1 can mean multiple retained lexical candidates, not only an
-	// unrepresented local. Preserve those candidates and their scoped confidence.
+	// unrepresented local. Preserve those candidates and their constrained confidence.
 	if f.Lexical != nil {
 		bindings := f.Lexical.Lookup(r.Name, r.Span)
 		if len(bindings) > 1 {

@@ -72,7 +72,7 @@ func TestGoDeclaredResultTypes(t *testing.T) {
 					continue
 				}
 				count++
-				if n.QualifiedName != tc.target || e.Confidence != codegraph.Scoped {
+				if n.QualifiedName != tc.target || e.Confidence != codegraph.Constrained {
 					t.Fatalf("wrong result binding: %+v", row)
 				}
 			}
@@ -118,7 +118,7 @@ func TestGoResultTypeCallTargets(t *testing.T) {
 		t.Fatal(rows, g.Report())
 	}
 	for _, row := range rows {
-		if row["target"].(codegraph.Node).QualifiedName != "Leaf.Run" || row["r"].(codegraph.Relation).Confidence != codegraph.Scoped {
+		if row["target"].(codegraph.Node).QualifiedName != "Leaf.Run" || row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
 			t.Fatal(row)
 		}
 	}

@@ -86,7 +86,7 @@ func (c interfaceContract) match(ctx context.Context, index *analysis.Index, own
 	members := index.Namespace(owner)
 	scope := index.Namespace(index.Roots[owner.Path])
 	includeTests := strings.HasSuffix(owner.Path, "_test.go")
-	confidence, basis := analysis.Scoped, "value_method_set"
+	confidence, basis := analysis.Constrained, "value_method_set"
 	var matches []Ref
 	for _, required := range c.methods {
 		if err := ctx.Err(); err != nil {
@@ -121,7 +121,7 @@ func (c interfaceContract) match(ctx context.Context, index *analysis.Index, own
 		}
 		matches = append(matches, found)
 	}
-	if confidence == analysis.Heuristic {
+	if confidence == analysis.Speculative {
 		basis = "method_name_set"
 		matches = nil
 	}
@@ -138,12 +138,12 @@ func (c interfaceContract) match(ctx context.Context, index *analysis.Index, own
 // A missing type binding leaves a candidate. Only a proved conflict rules it out.
 func compareSignature(index *analysis.Index, scope analysis.Namespace, got, want *gts.SignatureFact) analysis.Confidence {
 	if got == nil || want == nil || len(got.Receiver) != 1 {
-		return analysis.Heuristic
+		return analysis.Speculative
 	}
 	if len(got.Parameters) != len(want.Parameters) || len(got.Results) != len(want.Results) {
 		return ""
 	}
-	result := analysis.Scoped
+	result := analysis.Constrained
 	for _, pair := range [][2][]gts.ParameterFact{{got.Parameters, want.Parameters}, {got.Results, want.Results}} {
 		for i, a := range pair[0] {
 			b := pair[1][i]
@@ -154,7 +154,7 @@ func compareSignature(index *analysis.Index, scope analysis.Namespace, got, want
 			right, builtinB := signatureType(index, scope, b.Type)
 			switch {
 			case !left.IsDeclaration() && builtinA == nil, !right.IsDeclaration() && builtinB == nil:
-				result = analysis.Heuristic
+				result = analysis.Speculative
 			case left != right, builtinA != nil && !types.Identical(builtinA, builtinB):
 				return ""
 			}
