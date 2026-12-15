@@ -333,10 +333,10 @@ func observeSources(ctx context.Context, builder *cg.Builder, docs []cg.Document
 		}
 		a.Facts = append(a.Facts, facts)
 	}
-	return a, checkQueries(ctx, g, a)
+	return observeQueries(ctx, g, a)
 }
 
-func checkQueries(ctx context.Context, g *cg.Graph, a observed) error {
+func observeQueries(ctx context.Context, g *cg.Graph, a observed) (observed, error) {
 	// Compare every original fact with the direct accessors. Cypher also exposes
 	// document and directory dependencies derived from those same facts.
 	for _, check := range []struct {
@@ -348,10 +348,10 @@ func checkQueries(ctx context.Context, g *cg.Graph, a observed) error {
 	} {
 		rows, err := g.Query(ctx, check.query, nil)
 		if err != nil {
-			return err
+			return observed{}, err
 		}
 		if len(rows) != len(check.values) {
-			return fmt.Errorf("query projection count: %s", check.query)
+			return observed{}, fmt.Errorf("query projection count: %s", check.query)
 		}
 		seen := map[string]bool{}
 		for _, row := range rows {
@@ -364,12 +364,26 @@ func checkQueries(ctx context.Context, g *cg.Graph, a observed) error {
 				id = v.ID
 			}
 			if seen[id] || !reflect.DeepEqual(check.values[id], value) {
-				return fmt.Errorf("query projection differs: %s", id)
+				return observed{}, fmt.Errorf("query projection differs: %s", id)
 			}
 			seen[id] = true
 		}
 	}
-	return nil
+	// Keep published endpoints so re-evaluation never reconstructs old levels with a new projector.
+	rows, err := g.Query(ctx, "MATCH (s)-[:depends_on]->(t) RETURN s.id AS src, t.id AS dst ORDER BY s.id, t.id", nil)
+	if err != nil {
+		return observed{}, fmt.Errorf("observe dependency levels: %w", err)
+	}
+	a.Dependencies = make([]dependencyEdge, 0, len(rows))
+	for _, row := range rows {
+		src, okS := row["src"].(string)
+		dst, okT := row["dst"].(string)
+		if !okS || !okT || src == "" || dst == "" {
+			return observed{}, fmt.Errorf("missing dependency endpoints: %v", row)
+		}
+		a.Dependencies = append(a.Dependencies, dependencyEdge{src, dst})
+	}
+	return a, nil
 }
 
 func nodeValues(nodes []cg.Node) map[string]any {

@@ -195,7 +195,9 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 文件以 Module 组织顶层声明；具名、default、namespace import 及显式 re-export 链连接已加载目标。
 显式导出优先于星号转导出，星号转导出不传播 default；循环按路径和公开名称检测。
 
-相对路径支持 index 文件。TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
+相对路径支持 index 文件。没有显式映射时，单独的 `.` 和 `..` 分别查找当前目录和父目录的 index 文件。
+例如 `pkg/view.ts` 从 `.` 导入时可以解析到 `pkg/index.ts`，不会误连到同名的 `pkg.ts`。
+TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 .ts 或 .tsx、.mts、.cts 源文件。显式映射和现有文件优先，多个匹配来源保留 constrained。
 不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。

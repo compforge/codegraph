@@ -9,10 +9,12 @@ import (
 )
 
 type observed struct {
-	Nodes     []cg.Node      `json:"nodes"`
-	Relations []cg.Relation  `json:"relations"`
-	Facts     []cg.Facts     `json:"facts"`
-	Report    cg.BuildReport `json:"report"`
+	// nil means the retained graph predates collection of projected dependencies.
+	Dependencies []dependencyEdge `json:"dependencies"`
+	Nodes        []cg.Node        `json:"nodes"`
+	Relations    []cg.Relation    `json:"relations"`
+	Facts        []cg.Facts       `json:"facts"`
+	Report       cg.BuildReport   `json:"report"`
 }
 
 // +spec=`Corpus scoring uses independent source identities and preserves unknown ground truth`
@@ -79,6 +81,7 @@ func evaluate(o *oracle, a observed) evaluation {
 		}
 	}
 	compareOrganizations(&e, o, a, nodeKeys)
+	indexMemberSites(o, a, nodeKeys)
 	compareSemanticRelations(&e, o, a, nodeKeys)
 	compareOrganizationStructure(&e, o, a, nodeKeys)
 	references, calls, imports := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -116,11 +119,10 @@ func evaluate(o *oracle, a observed) evaluation {
 	compareFacts(&e, "reference_facts", o.References, references)
 	compareFacts(&e, "call_expressions", o.Calls, calls)
 	compareFacts(&e, "import_facts", o.Imports, imports)
-	indexMemberSites(o, a, nodeKeys)
 	comparePropertyTargets(&e, o, a, nodeKeys)
 	refs := compareBindings(&e, cg.References, o.References, nodeKeys, a)
 	callScores := compareBindings(&e, cg.Calls, o.Calls, nodeKeys, a)
-	measureBoundaries(&e, o, refs, callScores)
+	measureBoundaries(&e, o, refs, callScores, a.Dependencies)
 	// Imports, containment and type edges stay in the raw graph. Their semantic
 	// comparison is not implemented by this profile and cannot count as passes.
 	for _, r := range a.Relations {

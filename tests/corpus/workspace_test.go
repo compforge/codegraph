@@ -88,7 +88,7 @@ func observeWorkspace(ctx context.Context, b *cg.Builder, a observed, rc cg.Reso
 		return observed{}, err
 	}
 	result := observed{Nodes: g.Nodes(), Relations: g.Relations(), Report: report, Facts: a.Facts}
-	return result, checkQueries(ctx, g, result)
+	return observeQueries(ctx, g, result)
 }
 
 func TestWorkspaceResolution(t *testing.T) {
