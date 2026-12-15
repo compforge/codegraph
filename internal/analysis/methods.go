@@ -35,6 +35,13 @@ type MethodTarget struct {
 
 // +why=`Direct methods stop lookup on that inheritance branch; multiple base branches remain candidates without runtime MRO proof`
 func (index *MethodIndex) Lookup(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
+	return index.LookupMember(ctx, roots, name, func(r Ref) bool {
+		return index.index.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
+	}, limit)
+}
+
+// LookupMember follows bound bases, stopping at a matching declaration on each branch.
+func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
 	type visit struct {
 		owner     BindingTarget
 		inherited bool
@@ -58,7 +65,7 @@ func (index *MethodIndex) Lookup(ctx context.Context, roots []BindingTarget, nam
 
 		found := false
 		for _, target := range index.index.Namespace(item.owner.Ref).Members(name) {
-			if !target.IsDeclaration() || index.index.Files[target.Path].Declarations[target.Declaration].Kind != "method" || !eligible(target) {
+			if !target.IsDeclaration() || !eligible(target) {
 				continue
 			}
 			found = true

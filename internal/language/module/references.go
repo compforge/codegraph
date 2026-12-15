@@ -6,45 +6,68 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func resolveReferences(ctx context.Context, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) ([]Edge, []Issue, error) {
+type referenceBinding struct {
+	targets []bindingTarget
+	basis   string
+	reason  string
+}
+
+func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (referenceBinding, error) {
+	refs, confidence := lexicalReferenceTargets(f, r)
+	if len(refs) > 0 {
+		result := referenceBinding{basis: "lexical_binding"}
+		for _, ref := range refs {
+			result.targets = append(result.targets, bindingTarget{Ref: ref, Confidence: confidence})
+		}
+		return result, nil
+	}
+	if r.BindingState() == analysis.NotApplicable {
+		targets, state, err := v.useTargets(f, r.Name, r.Receiver, r.Span)
+		if err != nil || state != analysis.NotApplicable {
+			return referenceBinding{targets: targets, basis: "imported_binding", reason: "import_target_unknown"}, err
+		}
+	}
+	if r.Receiver != "" || r.Member {
+		if f.Values != nil {
+			if recv, ok := f.Values.Receivers[r.Span]; ok {
+				t, err := v.resolve(valueSite{f.Path, recv})
+				if err != nil {
+					return referenceBinding{}, err
+				}
+				if len(t.declarations) > 0 {
+					targets, err := v.fields(t, r.Name)
+					return referenceBinding{targets: targets, basis: "typed_member", reason: "member_not_bound"}, err
+				}
+			}
+		}
+		return referenceBinding{reason: "receiver_type_unknown"}, nil
+	}
+	return referenceBinding{reason: "name_not_bound"}, nil
+}
+
+func resolveReferences(ctx context.Context, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
+	resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, map[valueSite]valueType{}}
 	for _, name := range names {
 		f := files[name]
-		binder := moduleBinder{ctx, files, limit - len(edges), methods.namespaces}
 		for r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
-			kind := r.UseKind()
-			targets, confidence := lexicalReferenceTargets(f, r)
-			basis := "lexical_binding"
-			if r.BindingState() == analysis.NotApplicable {
-				imported, matched, err := binder.useTargets(f, r.Name, r.Receiver, r.Span)
-				if err != nil {
-					return nil, nil, err
-				}
-				if matched != analysis.NotApplicable {
-					for _, target := range imported {
-						if len(edges) >= limit {
-							return nil, nil, ErrEdgeLimit
-						}
-						edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target.Ref, Kind: kind, Confidence: target.Confidence, Basis: "imported_binding", Path: name, Span: r.Span})
-					}
-					if len(imported) == 0 {
-						issues = append(issues, Issue{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(kind), Span: r.Span})
-					}
-					continue
-				}
+			resolver.limit = limit - len(edges)
+			binding, err := resolver.bindReference(f, r)
+			if err != nil {
+				return nil, nil, err
 			}
-			for _, target := range targets {
-				if len(edges) >= limit {
-					return nil, nil, ErrEdgeLimit
-				}
-				edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target, Kind: kind, Confidence: confidence, Basis: basis, Path: name, Span: r.Span})
+			if len(binding.targets) > resolver.limit {
+				return nil, nil, ErrEdgeLimit
 			}
-			if len(targets) == 0 {
-				issues = append(issues, Issue{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(kind), Span: r.Span})
+			for _, target := range binding.targets {
+				edges = append(edges, Edge{Source: analysis.SourceRef(name, r.Owner), Target: target.Ref, Kind: r.UseKind(), Confidence: target.Confidence, Basis: binding.basis, Path: name, Span: r.Span})
+			}
+			if len(binding.targets) == 0 {
+				issues = append(issues, Issue{Path: name, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: binding.reason})
 			}
 		}
 	}

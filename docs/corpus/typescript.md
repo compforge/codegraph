@@ -8,6 +8,13 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 [控制语句绑定复测](../../tests/corpus/typescript/control-bindings.md)，剩余声明缺口的修复见
 [生成器与私有方法声明复测](../../tests/corpus/typescript/callable-declarations.md)。
 
+## 成员目标
+
+`report.json` 的 `evaluation.measurements["property_targets/all"]` 单独度量编译器能唯一定位到
+源码属性声明的引用。`expected` 来自编译器，`found` 按引用位置去重，`unexpected` 记录指向其他声明的边。
+属性绑定按引用和目标标识符的文件、UTF-8 字节范围核对。这样声明末尾的分隔符不会改变绑定身份。
+声明完整范围仍独立评分。无法确定唯一目标的引用不计入这个分母。错误的 exact 目标仍会使评测失败。
+
 ## 输入与独立参照
 
 参照使用官方 TypeScript 5.6.3 Compiler API，版本及 npm 完整性摘要由独立 package-lock 固定，

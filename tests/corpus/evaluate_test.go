@@ -116,6 +116,7 @@ func evaluate(o *oracle, a observed) evaluation {
 	compareFacts(&e, "reference_facts", o.References, references)
 	compareFacts(&e, "call_expressions", o.Calls, calls)
 	compareFacts(&e, "import_facts", o.Imports, imports)
+	comparePropertyTargets(&e, o, a, nodeKeys)
 	compareBindings(&e, cg.References, o.References, nodeKeys, a)
 	compareBindings(&e, cg.Calls, o.Calls, nodeKeys, a)
 	// Imports, containment and type edges stay in the raw graph. Their semantic

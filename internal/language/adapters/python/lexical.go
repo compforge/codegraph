@@ -17,6 +17,9 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 			}
 		}
 	}
+	// Python directives select storage for the entire block. Resolve
+	// nonlocal names after traversal, including later enclosing definitions.
+	directives := map[int]map[string]string{}
 	var bind func(*gts.Node, *gts.Node, int, string)
 	bind = func(n, owner *gts.Node, scope int, kind string) {
 		if n == nil {
@@ -33,6 +36,9 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 				}
 			}
 			if kind == "local" {
+				if directives[scope][n.Text(f.Source)] != "" {
+					return
+				}
 				bindings := l.Lookup(n.Text(f.Source), syntax.NodeSpan(n))
 				if len(bindings) == 1 && bindings[0].Scope == scope && bindings[0].Kind == "local" && bindings[0].Target >= 0 {
 					return
@@ -102,9 +108,19 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 			bind(n.ChildByFieldName("left", lang), n, scope, "local")
 		case "as_pattern":
 			bind(n.ChildByFieldName("alias", lang), n, scope, "local")
-		case "global_statement", "nonlocal_statement", "delete_statement":
-			// Redirection/deletion needs execution evidence. Retain a shadowing binding
-			// instead of inventing a unique target in the surrounding module.
+		case "global_statement", "nonlocal_statement":
+			if scope > 0 && directives[scope] == nil {
+				directives[scope] = map[string]string{}
+			}
+			for i := 0; i < n.NamedChildCount(); i++ {
+				id := n.NamedChild(i)
+				l.MarkSyntax(syntax.NodeSpan(id))
+				if scope > 0 {
+					directives[scope][id.Text(f.Source)] = typ
+				}
+			}
+			return
+		case "delete_statement":
 			for i := 0; i < n.NamedChildCount(); i++ {
 				bind(n.NamedChild(i), n, scope, "redirect")
 			}
@@ -117,5 +133,35 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.
 	}
 	visit(tree.RootNode(), 0)
 	syntax.AddLexicalImports(l, f)
+	if len(directives) == 0 {
+		return l
+	}
+	local := map[int]map[string]bool{}
+	for _, b := range l.Bindings {
+		if l.Scopes[b.Scope].Kind == "function" {
+			if local[b.Scope] == nil {
+				local[b.Scope] = map[string]bool{}
+			}
+			local[b.Scope][b.Name] = true
+		}
+	}
+	for scope, names := range directives {
+		for name, directive := range names {
+			dest := 0
+			if directive == "nonlocal_statement" {
+				dest = -1
+				for i := l.Scopes[scope].Parent; i > 0; i = l.Scopes[i].Parent {
+					if directives[i][name] == "global_statement" {
+						break
+					}
+					if local[i][name] {
+						dest = i
+						break
+					}
+				}
+			}
+			l.Redirect(scope, name, dest)
+		}
+	}
 	return l
 }

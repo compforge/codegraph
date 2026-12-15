@@ -31,6 +31,10 @@ Basis 描述“如何得到这条证据”，Confidence 描述“这条证据能
 例如，同一调用关系有 name_only 的名称证据和 scoped 的接收者证据，关系投影为 scoped；
 导入为 scoped、转导出为 exact 的必要推导链，最终证据仍为 scoped。
 无法提出目标的引用保留使用节点及适用的诊断，不虚构关系端点。
+未解析表示当前材料无法建立目标关系，不参与 Confidence 排序。模块语言的
+`unresolved_reference` 通过 `Diagnostic.Reason` 区分 `name_not_bound`（名称未绑定）、
+`import_target_unknown`（导入目标未知）、`receiver_type_unknown`（接收者类型未知）和
+`member_not_bound`（已有接收者类型，成员仍未绑定）。
 
 confidence 不是概率，exact 也不承诺运行时行为或完整编译器类型检查。
 符号间的距离取决于所选关系：词法共同祖先、语义共同所有者和调用路径分别表达不同结构。

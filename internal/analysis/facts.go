@@ -165,6 +165,7 @@ type Facts struct {
 	Gitlink                 string
 	Manifest                *Manifest
 	Lexical                 *SymbolTable
+	Values                  *ValueFlow
 	PackageSpan             Span
 	Source                  []byte
 	LineStarts              []int

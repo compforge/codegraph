@@ -126,7 +126,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 				kind = ""
 			}
 		}
-		report.Diagnostics = append(report.Diagnostics, Diagnostic{Code: i.Code, Message: i.Reference, Subject: RelationsSubject, Relation: kind, Location: location(c.files[i.Path], i.Span)})
+		report.Diagnostics = append(report.Diagnostics, Diagnostic{Code: i.Code, Message: i.Reference, Reason: i.Reason, Subject: RelationsSubject, Relation: kind, Location: location(c.files[i.Path], i.Span)})
 	}
 	selector := entitySelector{index: index, policy: c.opts.Admission, limit: c.opts.Analysis.SelectionSteps}
 	started = time.Now()

@@ -71,8 +71,8 @@ type Edge struct {
 	Span           Span
 }
 type Gap struct {
-	Path, Code, Reference, Relation string
-	Span                            Span
+	Path, Code, Reference, Relation, Reason string
+	Span                                    Span
 }
 
 func EnclosingDeclaration(f Facts, span Span) int {
