@@ -20,7 +20,7 @@ type Binder interface {
 	Bind(context.Context, BuildScope, *Index, int) (BindResult, error)
 }
 type RelationResolver interface {
-	Resolve(context.Context, *Index, int) ([]Edge, []Gap, error)
+	Resolve(context.Context, *Index, *Resolution, int) ([]Edge, []Gap, error)
 }
 type BindResult struct {
 	Edges    []Edge

@@ -50,7 +50,7 @@ func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarge
 	for _, root := range roots {
 		queue = append(queue, visit{owner: root})
 	}
-	seen := map[Ref]Confidence{}
+	seen := map[SymbolID]Confidence{}
 	targets := map[Ref]int{}
 	var out []MethodTarget
 	for head := 0; head < len(queue); head++ {
@@ -58,35 +58,42 @@ func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarge
 			return nil, err
 		}
 		item := queue[head]
-		if prior, ok := seen[item.owner.Ref]; ok && prior.AtLeast(item.owner.Confidence) {
+		symbol := index.index.SymbolOf(item.owner.Ref)
+		if prior, ok := seen[symbol.ID]; ok && prior.AtLeast(item.owner.Confidence) {
 			continue
 		}
-		seen[item.owner.Ref] = item.owner.Confidence
+		seen[symbol.ID] = item.owner.Confidence
 
 		found := false
-		for _, target := range index.index.Namespace(item.owner.Ref).Members(name) {
-			if !target.IsDeclaration() || !eligible(target) {
-				continue
+		// A direct member in any contributing declaration shadows the bases
+		// of the entire symbol, including bases declared in a different part.
+		for _, part := range symbol.Declarations {
+			for _, target := range index.index.Namespace(part).Members(name) {
+				if !target.IsDeclaration() || !eligible(target) {
+					continue
+				}
+				found = true
+				if i, ok := targets[target]; ok {
+					out[i].Inherited = out[i].Inherited && item.inherited
+					out[i].Confidence = out[i].Confidence.Stronger(item.owner.Confidence)
+					continue
+				}
+				if len(out) >= limit {
+					return nil, ErrEdgeLimit
+				}
+				targets[target] = len(out)
+				out = append(out, MethodTarget{BindingTarget: BindingTarget{Ref: target, Confidence: item.owner.Confidence}, Inherited: item.inherited})
 			}
-			found = true
-			if i, ok := targets[target]; ok {
-				out[i].Inherited = out[i].Inherited && item.inherited
-				out[i].Confidence = out[i].Confidence.Stronger(item.owner.Confidence)
-				continue
-			}
-			if len(out) >= limit {
-				return nil, ErrEdgeLimit
-			}
-			targets[target] = len(out)
-			out = append(out, MethodTarget{BindingTarget: BindingTarget{Ref: target, Confidence: item.owner.Confidence}, Inherited: item.inherited})
 		}
 		if found {
 			continue
 		}
 
-		for _, base := range index.Bases[item.owner.Ref] {
-			base.Confidence = base.Confidence.Weaker(item.owner.Confidence)
-			queue = append(queue, visit{base, true})
+		for _, part := range symbol.Declarations {
+			for _, base := range index.Bases[part] {
+				base.Confidence = base.Confidence.Weaker(item.owner.Confidence)
+				queue = append(queue, visit{base, true})
+			}
 		}
 	}
 	return out, nil

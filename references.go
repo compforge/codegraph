@@ -116,7 +116,8 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 			}
 		}
 		for _, ref := range f.References {
-			if !ref.Candidate(f) {
+			_, local := f.Local(ref)
+			if !ref.Candidate(local) {
 				continue
 			}
 			var kinds []RelationKind
@@ -145,7 +146,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 				if kind == Decorates {
 					decorated = ref.Decorated
 				}
-				if err := addReference(f, kind, ref.Name, ref.Receiver, ref.Span, ref.Owner, directImport(a.index, f, ref.Name, ref.Receiver, ref.Span, !ref.Bound), decorated, nil); err != nil {
+				if err := addReference(f, kind, ref.Name, ref.Receiver, ref.Span, ref.Owner, directImport(a.index, f, ref.Name, ref.Receiver, ref.Span, local == analysis.NotApplicable), decorated, nil); err != nil {
 					return err
 				}
 			}

@@ -95,7 +95,7 @@ func (b moduleBinder) useTargets(f analysis.Facts, name, receiver string, span a
 	return b.useImportTargets(f, name, receiver, span, analysis.Span{})
 }
 
-// importSite selects the import statement when a lexical binding identifies it.
+// A named import may cover only a single specifier inside a larger statement.
 func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, span, importSite analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
 	local := name
 	if receiver != "" {
@@ -104,10 +104,10 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 	var out []bindingTarget
 	matched := false
 	for _, imp := range f.Imports {
-		if importSite.End > importSite.Start && imp.Span != importSite {
-			continue
-		}
 		for _, binding := range imp.Bindings {
+			if importSite.End > importSite.Start && binding.Span != importSite {
+				continue
+			}
 			if binding.ReExport || binding.Local != local || binding.Namespace != (receiver != "") && receiver != "" {
 				continue
 			}

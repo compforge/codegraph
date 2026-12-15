@@ -24,8 +24,7 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 	for i := range f.References {
 		r := &f.References[i]
 		if r.Member && r.Receiver == "" {
-			r.Bound = true
-			r.Target = -1
+			f.RecordLocal(r.Span, -1)
 			continue
 		}
 		receiver := r.Receiver
@@ -41,8 +40,7 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 		if receiver != "" {
 			visible := x.lexical.Lookup(receiver, r.Span)
 			if len(visible) > 0 && (len(visible) != 1 || visible[0].Kind != "import") {
-				r.Bound = true
-				r.Target = -1
+				f.RecordLocal(r.Span, -1)
 				continue
 			}
 		}
@@ -51,8 +49,7 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 			continue
 		}
 		if x.hasBindingConflict(r.Span, b.Span, b.Local) {
-			r.Bound = true
-			r.Target = -1
+			f.RecordLocal(r.Span, -1)
 		}
 	}
 }

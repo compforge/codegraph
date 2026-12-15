@@ -125,7 +125,7 @@ func (e externalUses) Call(c analysis.Call) bool {
 	return e.outside(c.Name, c.Receiver, c.Span)
 }
 
-func (e externalUses) Reference(r analysis.Reference) bool {
+func (e externalUses) Reference(r analysis.Reference, _ bool) bool {
 	if r.BindingRoot != "" {
 		return e.outside(r.BindingRoot, "", r.Span)
 	}

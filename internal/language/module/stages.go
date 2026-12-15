@@ -39,8 +39,8 @@ func (b Binder) Bind(ctx context.Context, scope analysis.BuildScope, index *anal
 	}
 	return analysis.BindResult{Edges: edges, Issues: issues, Resolver: session{scope, b, heritage}}, nil
 }
-func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) ([]Edge, []Issue, error) {
-	methods := &methodIndex{&NamespaceIndex{index, s.binder.Policy}, s.scope.Names, analysis.NewMethodIndex(index)}
+func (s session) Resolve(ctx context.Context, index *analysis.Index, result *analysis.Resolution, limit int) ([]Edge, []Issue, error) {
+	methods := &methodIndex{&NamespaceIndex{index, s.binder.Policy}, s.scope.Names, analysis.NewMethodIndex(index), result.Types}
 	var edges []Edge
 	if s.binder.ResolveMethods != nil && len(s.heritage) > 0 {
 		var err error
@@ -58,9 +58,6 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, limit int) 
 		edges = append(edges, found...)
 		issues = append(issues, gaps...)
 	}
-	found, gaps, err := resolveReferences(ctx, s.scope.Files, s.scope.Names, methods, limit-len(edges))
-	if err != nil {
-		return nil, nil, err
-	}
-	return append(edges, found...), append(issues, gaps...), nil
+	err := resolveReferences(ctx, result, s.scope.Files, s.scope.Names, methods, limit-len(edges))
+	return edges, issues, err
 }

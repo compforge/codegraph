@@ -69,21 +69,7 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			}
 			if !binding {
 				span := Span{Start: int(n.StartByte()), End: int(n.EndByte())}
-				ref := Reference{Kind: role, Member: member, Name: n.Text(f.Source), Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Target: -1}
-				if role == pkg.UsesType && x.lexical.TypeParameterAt(ref.Name, span) {
-					ref.Bound = true
-				} else if receiver == "" && !member {
-					bindings := x.lexical.Lookup(ref.Name, span)
-					if len(bindings) > 0 {
-						imported := len(bindings) == 1 && bindings[0].Kind == "import"
-						if !imported {
-							ref.Bound = true
-							if len(bindings) == 1 {
-								ref.Target = bindings[0].Target
-							}
-						}
-					}
-				}
+				ref := Reference{Kind: role, Member: member, Name: n.Text(f.Source), Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span)}
 				f.References = append(f.References, ref)
 			}
 		}

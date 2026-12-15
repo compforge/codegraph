@@ -66,7 +66,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 			return true
 		}
 		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
-		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span), Target: -1}
+		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
 		if keys[id] != nil {
 			ref.Kind = analysis.CompositeKeyUse
 		}
@@ -75,7 +75,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 			ref.Extension = usageHints{Key: keys[id], Receivers: hints}
 		}
 		if id.Obj != nil && !ref.Member {
-			ref.Bound = true
+			target := -1
 			start := -1
 			switch decl := id.Obj.Decl.(type) {
 			case *ast.FuncDecl:
@@ -95,10 +95,11 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 
 			for i, d := range f.Declarations {
 				if d.Name == id.Name && d.Start == start {
-					ref.Target = i
+					target = i
 					break
 				}
 			}
+			f.RecordLocal(span, target)
 		}
 		f.References = append(f.References, ref)
 		return true

@@ -40,7 +40,7 @@ func TestPublicationBudgetExcludesUnselectedUses(t *testing.T) {
 
 // +case:id=analysis_budget_atomicity,desc=`Every analysis and selection budget fails without replacing a previous graph`
 func TestAnalysisBudgetsPreservePublication(t *testing.T) {
-	doc := Document{Path: "app.ts", Content: []byte("function run(){}\nfunction handle(){const local=run();run();return local;}\n")}
+	doc := Document{Path: "app.ts", Content: []byte("function run(){}\nfunction handle(){const local=run();run();return local.field;}\n")}
 	for _, tc := range []struct {
 		name   string
 		limits AnalysisLimits
@@ -50,6 +50,7 @@ func TestAnalysisBudgetsPreservePublication(t *testing.T) {
 		{"Uses", AnalysisLimits{Uses: 1}, "analysis"},
 		{"Relations", AnalysisLimits{Relations: 1}, "analysis"},
 		{"Evidence", AnalysisLimits{Evidence: 1}, "analysis"},
+		{"TypeSteps", AnalysisLimits{TypeSteps: 1}, "analysis"},
 		{"SelectionSteps", AnalysisLimits{SelectionSteps: 1}, "selection"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,10 +77,11 @@ func TestSelectorAndAssemblerLeaveSemanticFactsUnchanged(t *testing.T) {
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
 	scope := analysis.NewBuildScope(map[string]analysis.Facts{"app.ts": *facts.raw}, "")
 	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-	index, _, err := analyzer.Analyze(ctx, scope)
+	model, _, err := analyzer.Analyze(ctx, scope)
 	if err != nil {
 		t.Fatal(err)
 	}
+	index := model.Index
 	entities := make(map[analysis.Ref]analysis.Entity)
 	for k, v := range index.Entities {
 		entities[k] = v
@@ -301,5 +303,95 @@ func TestResolverBudgetPreservesClassification(t *testing.T) {
 	}
 	if b.Result() != previous {
 		t.Fatal("failed resolver replaced graph")
+	}
+}
+
+// +case=Rebinding the same reference with more material leaves the first snapshot unchanged.
+func TestSemanticSnapshotRebinding(t *testing.T) {
+	extractor := newTestExtractor(t, nil)
+	src := extractTestFacts(t, extractor, "use.ts", `import { Item } from "./lib"
+function get(v:Item){return v.second}`)
+	lib := extractTestFacts(t, extractor, "lib.ts", `export interface Item { first:string }
+export interface Item { second:number }
+function local(){ interface Item { other:string } }`)
+	build := func(withLib bool) *analysis.SemanticModel {
+		t.Helper()
+		files := map[string]analysis.Facts{"use.ts": *src.raw}
+		if withLib {
+			files["lib.ts"] = *lib.raw
+		}
+		model, _, err := pipeline.Builtins(t.Context(), files, "", 1000, 1000, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return model
+	}
+	find := func(m *analysis.SemanticModel) analysis.ReferenceBinding {
+		t.Helper()
+		for _, b := range m.Bindings {
+			if b.Path == "use.ts" && src.raw.References[b.Reference].Name == "second" {
+				return b
+			}
+		}
+		t.Fatal("missing member occurrence")
+		return analysis.ReferenceBinding{}
+	}
+	old := build(false)
+	current := build(true)
+	before, after := find(old), find(current)
+	if before.Reference != after.Reference || before.State != analysis.Unresolved || before.Reason != "receiver_type_unknown" || len(before.Targets) != 0 {
+		t.Fatalf("old %+v", before)
+	}
+	if len(after.Targets) != 1 || after.Basis != "typed_member" || after.Reason != "" || after.State != analysis.Candidates && after.State != analysis.Bound {
+		t.Fatalf("new %+v", after)
+	}
+	target := after.Targets[0]
+	if target.Path != "lib.ts" || lib.raw.Declarations[target.Declaration].Name != "second" {
+		t.Fatal(target)
+	}
+	var symbols []analysis.Symbol
+	for i, d := range lib.raw.Declarations {
+		if d.Name == "Item" {
+			symbols = append(symbols, current.Index.SymbolOf(analysis.DeclarationRef("lib.ts", i)))
+		}
+	}
+	if len(symbols) != 3 || symbols[0].ID != symbols[1].ID || symbols[0].ID == symbols[2].ID || len(symbols[0].Declarations) != 2 || len(symbols[2].Declarations) != 1 {
+		t.Fatalf("declaration groups: %+v", symbols)
+	}
+}
+
+// +case=Each language charges the same inference budget, even when it owns the type rule.
+func TestLanguageTypeFlowBudget(t *testing.T) {
+	for _, tc := range []struct{ path, source string }{
+		{"model.go", `package model
+ type Item struct { Title string }
+ func Load() Item { return Item{} }
+ func Title() string { return Load().Title }
+ `},
+		{"model.ts", `interface Item { title:string }
+ function title(v:Item){return v.title}`},
+		{"model.py", `class Item:
+    def title(self):
+        return "x"
+def title(v: Item):
+    return v.title()
+`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			docs := []Document{{Path: tc.path, Content: []byte(tc.source)}}
+			_, report, err := Build(t.Context(), "types", docs, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := report.Analysis.TypeSteps
+			if steps < 2 {
+				t.Fatalf("no inferred candidate: %d steps", steps)
+			}
+			_, _, err = Build(t.Context(), "types", docs, Options{Analysis: AnalysisLimits{TypeSteps: steps - 1}})
+			var budget *BuildBudgetError
+			if !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
+				t.Fatalf("expected type budget exhaustion: %v", err)
+			}
+		})
 	}
 }

@@ -23,7 +23,7 @@ func (f binderFunc) Bind(c context.Context, s analysis.BuildScope, i *analysis.I
 
 type resolverFunc func(context.Context, *analysis.Index, int) ([]analysis.Edge, []analysis.Gap, error)
 
-func (f resolverFunc) Resolve(c context.Context, i *analysis.Index, n int) ([]analysis.Edge, []analysis.Gap, error) {
+func (f resolverFunc) Resolve(c context.Context, i *analysis.Index, _ *analysis.Resolution, n int) ([]analysis.Edge, []analysis.Gap, error) {
 	return f(c, i, n)
 }
 
@@ -70,10 +70,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			}),
 		}
 	}
-	index, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 20, 20, 100, lookup)
+	model, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 20, 20, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
+	index := model.Index
 	want := []string{"organize:alpha", "organize:beta", "bind:alpha", "bind:beta", "resolve:alpha", "resolve:beta"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("phase barriers: %v", events)
@@ -167,10 +168,11 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 			}}, nil
 		})}
 	}
-	index, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 5, 9, 100, lookup)
+	model, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 5, 9, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
+	index := model.Index
 	if len(index.Entities) != 5 {
 		t.Fatalf("namespace view duplicated entities: %v", index.Entities)
 	}
@@ -214,9 +216,9 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			return analysis.BindResult{Edges: []analysis.Edge{e, other}}, nil
 		})}
 	}
-	index, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 2, 1, 2, lookup)
-	if err != nil || len(index.Edges) != 1 || index.EvidenceCount != 2 {
-		t.Fatal(index, err)
+	model, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 2, 1, 2, lookup)
+	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
+		t.Fatal(model, err)
 	}
 	if _, _, err := Build(context.Background(), analysis.NewBuildScope(files, ""), 2, 1, 1, lookup); err == nil {
 		t.Fatal("evidence budget ignored")

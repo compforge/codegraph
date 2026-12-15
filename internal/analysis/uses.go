@@ -23,9 +23,13 @@ func (f Facts) CandidateCalls(yield func(Call) bool) {
 	}
 }
 
-func (f Facts) CandidateReferences(yield func(Reference) bool) {
-	for _, r := range f.References {
-		if r.Candidate(f) && (f.External == nil || !f.External.Reference(r)) && !yield(r) {
+func (f Facts) CandidateReferences(yield func(int, Reference) bool) {
+	for i, r := range f.References {
+		_, state := f.Local(r)
+		if !r.Candidate(state) || f.External != nil && f.External.Reference(r, state != NotApplicable) {
+			continue
+		}
+		if !yield(i, r) {
 			return
 		}
 	}
@@ -41,24 +45,8 @@ func (f Facts) CandidateTypes(yield func(TypeRelation) bool) {
 
 // Candidate excludes known shadow-only bindings. The
 // original records remain available to call resolution and shadowing checks.
-func (r Reference) Candidate(f Facts) bool {
-	if r.Kind == CompositeKeyUse || r.Kind == pkg.Decorates || r.Member || r.Receiver != "" || r.BindingState() != Shadowed {
-		return true
-	}
-	// Target=-1 can mean multiple retained lexical candidates, not only an
-	// unrepresented local. Preserve those candidates and their constrained confidence.
-	if f.Lexical != nil {
-		bindings := f.Lexical.Lookup(r.Name, r.Span)
-		if len(bindings) > 1 {
-			for _, b := range bindings {
-				if b.Target < 0 {
-					return false
-				}
-			}
-			return true
-		}
-	}
-	return false
+func (r Reference) Candidate(state MatchState) bool {
+	return state != Shadowed || r.Kind == CompositeKeyUse || r.Kind == pkg.Decorates || r.Member || r.Receiver != ""
 }
 
 func (r Reference) UseKind() pkg.RelationKind {

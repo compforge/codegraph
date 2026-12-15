@@ -22,6 +22,7 @@ type methodIndex struct {
 	namespaces *NamespaceIndex
 	names      []string
 	shared     *analysis.MethodIndex
+	types      *analysis.TypeFlow
 }
 
 func (m *methodIndex) lookup(ctx context.Context, roots []bindingTarget, name string, limit int) ([]analysis.MethodTarget, error) {

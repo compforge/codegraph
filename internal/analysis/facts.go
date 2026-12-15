@@ -104,9 +104,7 @@ type Reference struct {
 	// Member distinguishes selectors from bare identifiers, even without type hints.
 	Member bool
 	Span
-	Owner  int  // enclosing declaration, -1 for the file
-	Target int  // same-file declaration when syntax proves binding, -1 otherwise
-	Bound  bool // a lexical binding exists; do not substitute a same-named declaration
+	Owner int // enclosing declaration, -1 for the file
 }
 
 // TypeRelation records an explicit base/interface name before scope binding.
@@ -150,7 +148,7 @@ type ResourceReference struct {
 type ExternalUses interface {
 	Import(int) bool
 	Call(Call) bool
-	Reference(Reference) bool
+	Reference(Reference, bool) bool
 	TypeRelation(TypeRelation) bool
 }
 
@@ -170,9 +168,11 @@ type Facts struct {
 	Source                  []byte
 	LineStarts              []int
 	Declarations            []Declaration
+	DeclarationGroups       [][]int
 	Imports                 []Import
 	Calls                   []Call
 	References              []Reference
+	localNames              map[Span]int
 	TypeRelations           []TypeRelation
 	ResourceReferences      []ResourceReference
 	Invocations             []Invocation

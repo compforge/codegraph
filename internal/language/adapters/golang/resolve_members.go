@@ -45,7 +45,7 @@ func goMemberReferenceTargets(ctx context.Context, f analysis.Facts, ref analysi
 				return err
 			}
 			for _, value := range values {
-				if err := walk(value.source, value.hint, withMethods); err != nil {
+				if err := walk(files[value.Structural.Path], typeShape(value.Structural.Shape), withMethods); err != nil {
 					return err
 				}
 			}

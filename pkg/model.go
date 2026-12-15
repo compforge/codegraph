@@ -294,8 +294,8 @@ type BuildReport struct {
 type MaterialReport struct{ Submitted, Accepted, Excluded, Failed int }
 
 type AnalysisReport struct {
-	Entities, RawUses, Uses, Relations, Evidence int
-	Duration                                     time.Duration
+	Entities, RawUses, Uses, Relations, Evidence, TypeSteps int
+	Duration                                                time.Duration
 }
 
 type SelectionReport struct {
