@@ -219,6 +219,11 @@ TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具�
 类型名在注解所在的作用域绑定，可沿导入及转导出定位。同一作用域内的同名接口声明可以共同提供成员。
 支持 `const` 别名、直接函数调用及实例方法的显式返回类型。读取实例 getter 时，可沿其返回类型继续查找成员。非泛型类型别名按定义位置展开，循环引用没有类型依据时停止。
 
+当联合类型去掉 `null` 和 `undefined` 后只剩一个类型时，可以沿该类型查找成员。
+例如 `current()` 返回 `Catalog | undefined`，`current()?.find()` 可以依赖 `Catalog.find`。
+这条路径的置信度最高为 `constrained`，不判断运行时是否为空或调用是否发生。
+在解析类型名之前先检查所有分支。`A | Missing | null` 即使只能解析出 `A`，也不会据此选定 `A`。
+
 对于 `const store = new Store()` 和类中的 `readonly store = new Store()`，在初始化位置解析构造器。
 只有唯一定位到 Class 时，才沿实例类型继续查找成员，置信度最高为 `constrained`。
 例如其他文件里的 `session.store.list()` 可以据此关联到 `Store.list`。

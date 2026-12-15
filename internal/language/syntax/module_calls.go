@@ -98,12 +98,10 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 		span := Span{Start: int(ref.StartByte), End: int(ref.EndByte)}
 		f.Calls = append(f.Calls, Call{Name: ref.Name, NameSpan: Span{Start: int(ref.NameStartByte), End: int(ref.NameEndByte)}, Receiver: ref.Receiver, Span: span, Blocked: true})
 		call := &f.Calls[len(f.Calls)-1]
-		if slices.ContainsFunc(closures, func(c Span) bool { return c.Start <= span.Start && c.End >= span.End }) {
-			continue
-		}
+		inClosure := slices.ContainsFunc(closures, func(c Span) bool { return c.Start <= span.Start && c.End >= span.End })
 		if ref.Kind == "constructor" {
 			// A dynamic constructor still contributes a site, without a target.
-			if ref.Name != "" && x.moduleConstructorAllowed(f, span, ref.Name, ref.Receiver) {
+			if !inClosure && ref.Name != "" && x.moduleConstructorAllowed(f, span, ref.Name, ref.Receiver) {
 				call.Targets = append(call.Targets, CallTarget{Name: ref.Name, Module: ref.Receiver, Kind: "constructor", Basis: "constructor_syntax"})
 			}
 			continue
@@ -113,6 +111,17 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 			continue
 		}
 		fn := node.ChildByFieldName("function", lang)
+		var object *gts.Node
+		if fn != nil && fn.Type(lang) == "member_expression" {
+			object = fn.ChildByFieldName("object", lang)
+			// +tmp:text=`Use the same receiver span as the member reference`,until=`Canopy excludes the optional access operator from CallRef.Receiver`
+			if object != nil && NodeSpan(fn.ChildByFieldName("property", lang)) == call.NameSpan {
+				call.Receiver = object.Text(f.Source)
+			}
+		}
+		if inClosure {
+			continue
+		}
 		if fn != nil && fn.Type(lang) == "identifier" {
 			call.Blocked = false
 			var targets []Declaration
@@ -125,7 +134,7 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 				call.Blocked = x.hasBindingConflict(span, targets[0].Span, ref.Name)
 			}
 		}
-		if b, ok := x.importBindingForUse(f, ref.Name, ref.Receiver, span); ok && !x.hasBindingConflict(span, b.Span, b.Local) {
+		if b, ok := x.importBindingForUse(f, call.Name, call.Receiver, span); ok && !x.hasBindingConflict(span, b.Span, b.Local) {
 			call.Imported, call.Blocked = true, false
 		}
 		if call.Receiver != "" && !call.Imported {
@@ -133,10 +142,8 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 			if len(hints) == 0 {
 				// A selector chain needs evidence about its final receiver.
 				basis := "method_name"
-				if fn != nil && fn.Type(lang) == "member_expression" {
-					if obj := fn.ChildByFieldName("object", lang); obj != nil && obj.Type(lang) != "identifier" {
-						basis = "receiver_binding"
-					}
+				if object != nil && object.Type(lang) != "identifier" {
+					basis = "receiver_binding"
 				}
 				hints = []CallTarget{{Kind: "method", Basis: basis}}
 			}

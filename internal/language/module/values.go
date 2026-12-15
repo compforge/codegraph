@@ -37,8 +37,12 @@ func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analy
 }
 
 func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read analysis.ReadType) (analysis.Type, error) {
+	confidence := analysis.Exact
+	if expr.Nullable {
+		confidence = analysis.Constrained
+	}
 	if expr.Op == analysis.ObjectType {
-		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: analysis.Exact}, nil
+		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: confidence}, nil
 	}
 	if expr.Op == analysis.ConstructedType {
 		return v.constructed(f, expr)
@@ -58,6 +62,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 		if !target.IsDeclaration() {
 			return analysis.Type{}, nil
 		}
+		target.Confidence = target.Confidence.Weaker(confidence)
 		d := v.files[target.Path].Declarations[target.Declaration]
 		if d.Kind == "type_alias" && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
