@@ -202,6 +202,12 @@ TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
+对于 `const {run: start} = await import("./api")`，在解构键 `run` 的位置沿模块导出和转导出查找声明。
+`start` 保留为局部绑定。模块命名空间可以先保存在 `const` 中，再通过静态键解构。
+例如 `const [, api] = await Promise.all([other, import("./api")])` 后的 `const {run} = api` 也能定位到同一声明。
+只按未被遮蔽的 `Promise.all` 和数组字面量的已知位置建立关联。空位占用下标，展开项及其后续位置不推断。
+非字面量路径、可变别名、计算键、默认值和剩余绑定不提供这种依据。
+
 TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择模块导出的 `Profile`，
 可以沿转导出找到声明，不在当前作用域引入同名绑定。模块或导出缺失时保留导入与使用位置。
 `typeof import("./api")` 保留模块依赖；对 `import("./api").Models.Profile` 这样的多级限定名，

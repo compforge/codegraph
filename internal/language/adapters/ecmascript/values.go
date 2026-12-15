@@ -226,6 +226,19 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	})
 }
 
+func patternProperty(n *gts.Node, lang *gts.Language) (key, value *gts.Node) {
+	switch n.Type(lang) {
+	case "shorthand_property_identifier_pattern":
+		return n, n
+	case "pair_pattern":
+		key, value = n.ChildByFieldName("key", lang), n.ChildByFieldName("value", lang)
+		if key != nil && key.Type(lang) == "property_identifier" && value != nil {
+			return key, value
+		}
+	}
+	return nil, nil
+}
+
 // +spec=Only a static key or array element projects a type into a nested binding. Defaults, computed keys and rest bindings need separate proofs.
 func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 	input := syntax.NodeSpan(n)
@@ -234,16 +247,9 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 		value := child
 		expr := analysis.ValueExpr{Op: analysis.ElementValue, Input: input}
 		if n.Type(lang) == "object_pattern" {
-			key := child
-			switch child.Type(lang) {
-			case "shorthand_property_identifier_pattern":
-			case "pair_pattern":
-				key = child.ChildByFieldName("key", lang)
-				value = child.ChildByFieldName("value", lang)
-				if key == nil || key.Type(lang) != "property_identifier" || value == nil {
-					continue
-				}
-			default:
+			var key *gts.Node
+			key, value = patternProperty(child, lang)
+			if key == nil {
 				continue
 			}
 			f.Values.Receivers[syntax.NodeSpan(key)] = input

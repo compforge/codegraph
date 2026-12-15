@@ -13,7 +13,7 @@ import (
 type Adapter struct{}
 
 func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	f, extracted, err := (syntax.ModuleExtractor{Dialect: Dialect{}}).Extract(ctx, f, tree, entry)
+	f, extracted, err := (syntax.ModuleExtractor{Dialect: &Dialect{}}).Extract(ctx, f, tree, entry)
 	if err == nil {
 		bindNamespaceUses(&f, tree)
 		groupInterfaces(&f)
