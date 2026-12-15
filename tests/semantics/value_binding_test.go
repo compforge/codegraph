@@ -737,3 +737,66 @@ func TestOptionalCallReceiver(t *testing.T) {
 		}
 	}
 }
+
+// +case=The receiver declaration determines the member even when its type arguments are unknown. A result typed by a parameter cannot borrow a same-named declaration.
+func TestGenericReceiverBinding(t *testing.T) {
+	const model = `interface T { hidden: string }
+export interface Meta { title: string }
+export interface Page<K, V> { key: K; meta: Meta; value: V }
+export class Catalog<T> { find(): T { throw 0 } }
+export function open<T extends readonly unknown[]>(items: T): Catalog<T[number]> { throw 0 }`
+	const use = `import { open, Page } from "./model"
+import * as lib from "./model"
+interface Row { hidden: string }
+type Alias<T> = Page<string, T>
+export async function read(page: Page<string, Row>, pages: Promise<lib.Page<string, Row>[]>, row: Row, alias: Alias<Row>) {
+    const catalog = open([row])
+    page.key = "key"
+    const first = (await pages)[0]
+    return [catalog.find().hidden, page.value.hidden, page.meta.title, first.meta.title, alias.meta]
+}`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "use" + ext
+			g, report, err := cg.Build(t.Context(), "generic", []cg.Document{
+				{Path: "model.ts", Content: []byte(model)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]struct {
+				name string
+				kind cg.RelationKind
+			}{
+				strings.Index(use, "catalog.find"):               {"Catalog.find", cg.Calls},
+				strings.Index(use, "key ="):                      {"Page.key", cg.Writes},
+				strings.Index(use, "value.hidden"):               {"Page.value", cg.Reads},
+				strings.Index(use, "page.meta") + len("page."):   {"Page.meta", cg.Reads},
+				strings.Index(use, "first.meta") + len("first."): {"Page.meta", cg.Reads},
+				strings.Index(use, "title"):                      {"Meta.title", cg.Reads},
+				strings.LastIndex(use, "title"):                  {"Meta.title", cg.Reads},
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != path || r.Kind != cg.Reads && r.Kind != cg.Writes && r.Kind != cg.Calls {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				switch n.Name {
+				case "find", "key", "value", "meta", "title", "hidden":
+				default:
+					continue
+				}
+				at := r.Location.StartByte
+				expected := want[at]
+				if n.Location.Path != "model.ts" || n.QualifiedName != expected.name || r.Kind != expected.kind || r.Confidence != cg.Constrained {
+					t.Errorf("unexpected %s %s at %d (%s), want %+v", r.Kind, n.QualifiedName, at, r.Confidence, expected)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+			}
+		})
+	}
+}

@@ -20,7 +20,9 @@ type ValueFlow struct {
 type ValueExpr struct {
 	Op ValueOp
 	// Nullable marks a type path through a union with null or undefined.
-	Nullable        bool
+	Nullable bool
+	// Generic retains the declared type name without substituting its arguments.
+	Generic         bool
 	Input           Span
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
