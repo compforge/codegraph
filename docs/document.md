@@ -19,6 +19,9 @@ Document、Directory 在图中分别使用 `Document`、`Directory` NodeKind，�
 
 Document 的标签由格式分类和路径规则累加：已识别代码格式带 source，Markdown/RST 带 documentation，
 已识别数据、清单、样式及图片等资源格式带 resource。格式和直接路径规则都没有标签时，Document 使用 UnknownTag（unknown）；分类不依赖解析成功。
+常见二进制格式带 binary，压缩包和归档同时带 archive 和 binary。PNG 同时带 resource 和 binary，SVG 只带 resource。
+分类结合扩展名和前 512 字节中的格式签名或 NUL 字节，能识别无扩展名的 ELF、Mach-O 等文件。
+文件大小、可执行权限和所在目录不能单独证明二进制格式。调用方通过 AdmissionPolicy.ExcludedTags 选择排除哪些材料。
 manifest、generated、dependency、tooling 等角色通过可配置路径规则追加，同一材料可以有多个标签。
 Directory 没有文件格式分类，仅应用路径规则，也不追加 unknown 兜底。祖先标签不复制到子节点，但准入检查会检查祖先目录。
 
@@ -38,7 +41,7 @@ Document 和子 Directory 通过 `in_directory` 指向直接父 Directory。它�
 Directory 不具有源码 Location，其路径可通过 Node.Path 或 Cypher 的 path 属性查询。
 
 `Tag` 是以 string 为底层类型的开放枚举，内置 UnknownTag、ManifestTag、LockfileTag、VersionTag、GeneratedTag、TestFixtureTag、
-TestTag、DependencyTag、BuildOutputTag、CacheTag、MinifiedTag、ToolingTag、ConfigTag，以及 SourceTag、DocumentationTag、ResourceTag、SymlinkTag、GitlinkTag，也允许调用方定义新值。
+TestTag、DependencyTag、BuildOutputTag、CacheTag、MinifiedTag、ToolingTag、ConfigTag，以及 SourceTag、DocumentationTag、ResourceTag、BinaryTag、ArchiveTag、SymlinkTag、GitlinkTag，也允许调用方定义新值。
 CodeGraph 负责执行分类规则并在节点上保存标签；如何分类、标签在业务中意味着什么，以及如何处理已标记材料，由调用方决定。
 `TagRule{Name, Pattern, Languages}` 按规范化路径应用 Go 正则；规则可以匹配 Document 和 Directory。
 可选 `Languages` 以现有 `Language(path)` 的 grammar 名称限制匹配，空列表不限制；它只识别路径，不加载 parser。
@@ -113,7 +116,8 @@ tags := matcher.Match("tests/input.pb.go")
 `NewTagMatcher` 校验并编译规则，nil、空集合和替换规则的含义与 Builder 一致。
 匹配器创建后固定，可以并发复用；调用方后续修改规则或返回的标签不会影响它。
 `Match` 接收规范化的快照相对路径，使用 `/` 分隔、目录无末尾斜杠、根目录为 `.`。
-`DocumentTags(Document)` 在直接路径匹配上补入材料或格式标签，不需要 Content 或解析树。
+`DocumentTags(Document)` 在直接路径匹配上补入材料或格式标签。只传路径时仅使用路径证据；
+单独分类可传入文件头，Observe 也只会看到所给字节。提交构图时仍需提供完整内容。
 若最终标签为空则返回 `[unknown]`；gitlink / symlink 自带材料标签，不使用 unknown 兜底。
 禁用路径规则和零值 matcher 仍保留材料、格式标签及 unknown 兜底。
 一旦格式或路径规则提供标签，就不自动追加 unknown。它只表示当前分类未识别，不表示解析失败或影响分析不完整。

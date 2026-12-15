@@ -12,6 +12,38 @@ import (
 	cg "github.com/compforge/codegraph"
 )
 
+// +case=Binary format evidence applies before the document budget even with path rules disabled.
+func TestBinaryMaterialAdmission(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "assets/runner", Content: []byte("\x7fELF")},
+		{Path: "bundle", Content: []byte("\x1f\x8b\x08")},
+		{Path: "assets/script.py", Content: []byte("print(1)")},
+	}
+	g, report, err := cg.Build(t.Context(), "formats", docs, cg.Options{
+		TagRules: []cg.TagRule{}, MaxDocuments: 1,
+		Admission: &cg.AdmissionPolicy{ExcludedTags: []cg.Tag{cg.BinaryTag}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := g.Document("assets/script.py"); !ok || !slices.Equal(report.Documents, []string{"assets/script.py"}) {
+		t.Fatal(report)
+	}
+	// Consumers can keep binary documents as context and exclude only archives.
+	g, _, err = cg.Build(t.Context(), "formats", docs, cg.Options{
+		Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{cg.SourceTag}, ExcludedTags: []cg.Tag{cg.ArchiveTag}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner, ok := g.Document("assets/runner"); !ok || !slices.Contains(runner.Tags, cg.BinaryTag) {
+		t.Fatal("missing binary context", runner)
+	}
+	if _, ok := g.Document("bundle"); ok {
+		t.Fatal("gzip signature did not exclude extensionless archive")
+	}
+}
+
 func TestTagMatcherRulesAndGraphParity(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -123,7 +155,17 @@ func TestDocumentMaterialTags(t *testing.T) {
 		{cg.Document{Path: "main.pb.go"}, []cg.Tag{cg.GeneratedTag, cg.SourceTag}},
 		{cg.Document{Path: "README.md"}, []cg.Tag{cg.DocumentationTag}},
 		{cg.Document{Path: "settings.json"}, []cg.Tag{cg.ResourceTag}},
-		{cg.Document{Path: "logo.png"}, []cg.Tag{cg.ResourceTag}},
+		{cg.Document{Path: "logo.png"}, []cg.Tag{cg.BinaryTag, cg.ResourceTag}},
+		{cg.Document{Path: "logo.svg"}, []cg.Tag{cg.ResourceTag}},
+		{cg.Document{Path: "lib.WASM"}, []cg.Tag{cg.BinaryTag}},
+		{cg.Document{Path: "assets/app", Content: []byte("\x7fELF")}, []cg.Tag{cg.BinaryTag}},
+		{cg.Document{Path: "bin/run", Content: []byte("\xcf\xfa\xed\xfe")}, []cg.Tag{cg.BinaryTag}},
+		{cg.Document{Path: "bin/script", Content: []byte("#!/bin/sh\n")}, []cg.Tag{cg.UnknownTag}},
+		{cg.Document{Path: "bundle.tar.GZ"}, []cg.Tag{cg.ArchiveTag, cg.BinaryTag}},
+		{cg.Document{Path: "bundle", Content: []byte("PK\x03\x04")}, []cg.Tag{cg.ArchiveTag, cg.BinaryTag}},
+		{cg.Document{Path: "blob", Content: []byte("a\x00b")}, []cg.Tag{cg.BinaryTag}},
+		{cg.Document{Path: "blob", Content: []byte(strings.Repeat("a", 512) + "\x00")}, []cg.Tag{cg.UnknownTag}},
+		{cg.Document{Path: "link.zip", Symlink: "file"}, []cg.Tag{cg.SymlinkTag}},
 		{cg.Document{Path: "unknown.xyz"}, []cg.Tag{cg.UnknownTag}},
 		{cg.Document{Path: "submodule.go", Gitlink: strings.Repeat("a", 40)}, []cg.Tag{cg.GitlinkTag}},
 	} {

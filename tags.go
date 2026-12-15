@@ -23,6 +23,8 @@ const (
 	DocumentationTag = pkg.DocumentationTag
 	VersionTag       = pkg.VersionTag
 	ResourceTag      = pkg.ResourceTag
+	BinaryTag        = pkg.BinaryTag
+	ArchiveTag       = pkg.ArchiveTag
 	ToolingTag       = pkg.ToolingTag
 	ConfigTag        = pkg.ConfigTag
 	ManifestTag      = pkg.ManifestTag
@@ -158,6 +160,8 @@ func (m *TagMatcher) DirectoryTags(name string) []Tag {
 	return m.tags(TagMaterial{Kind: DirectoryNodeKind, Path: name}, false)
 }
 
+// DocumentTags accepts a content prefix for classification alone. Building a
+// graph still requires complete documents. Custom rules see the supplied bytes.
 func (m *TagMatcher) DocumentTags(d Document) []Tag {
 	return m.tags(TagMaterial{Kind: DocumentNodeKind, Path: d.Path, Content: d.Content, Gitlink: d.Gitlink, Symlink: d.Symlink}, true)
 }
@@ -200,17 +204,25 @@ func (m *TagMatcher) observe(subject TagMaterial, only Tag) map[Tag][]TagEvidenc
 		}
 	}
 	if subject.Kind == DocumentNodeKind {
-		var tag Tag
+		confirm := func(tag Tag) {
+			if tag != "" && (only == "" || only == tag) {
+				evidence[tag] = append(evidence[tag], TagEvidence{Confirm, "document format or link"})
+			}
+		}
 		switch {
 		case subject.Symlink != "":
-			tag = SymlinkTag
+			confirm(SymlinkTag)
 		case subject.Gitlink != "":
-			tag = GitlinkTag
+			confirm(GitlinkTag)
 		default:
-			tag = Tag(language.MaterialTag(subject.Path))
-		}
-		if tag != "" && (only == "" || only == tag) {
-			evidence[tag] = append(evidence[tag], TagEvidence{Confirm, "document format or link"})
+			confirm(Tag(language.MaterialTag(subject.Path)))
+			binary, archive := language.BinaryFormat(subject.Path, subject.Content)
+			if binary {
+				confirm(BinaryTag)
+			}
+			if archive {
+				confirm(ArchiveTag)
+			}
 		}
 	}
 	return evidence

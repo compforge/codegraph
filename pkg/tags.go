@@ -13,6 +13,8 @@ const (
 	DocumentationTag Tag = "documentation"
 	VersionTag       Tag = "version"
 	ResourceTag      Tag = "resource"
+	BinaryTag        Tag = "binary"
+	ArchiveTag       Tag = "archive"
 	ToolingTag       Tag = "tooling"
 	ConfigTag        Tag = "config"
 	ManifestTag      Tag = "manifest"
