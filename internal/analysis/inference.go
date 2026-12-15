@@ -19,7 +19,9 @@ type Type struct {
 	Symbol     SymbolID
 	Layers     []TypeLayer
 	Structural ExpressionKey
-	Confidence Confidence
+	// Application identifies the type arguments at their original lexical site.
+	Application ExpressionKey
+	Confidence  Confidence
 }
 
 type TypeSet []Type
@@ -49,7 +51,8 @@ func (f *TypeFlow) charge(count int) error {
 
 func (set *TypeSet) merge(next Type) bool {
 	for i, old := range *set {
-		if old.Symbol != next.Symbol || !slices.Equal(old.Layers, next.Layers) || old.Structural != next.Structural {
+		if old.Symbol != next.Symbol || old.Structural != next.Structural ||
+			old.Application != next.Application || !slices.Equal(old.Layers, next.Layers) {
 			continue
 		}
 		if old.Confidence.Stronger(next.Confidence) == old.Confidence {

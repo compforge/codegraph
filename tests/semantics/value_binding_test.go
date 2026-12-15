@@ -800,3 +800,89 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 		})
 	}
 }
+
+// +case=An object method and an arrow use the same interface contract. Resolve alias arguments at their written site and keep each callable's dependency ownership.
+func TestContextualObjectMethods(t *testing.T) {
+	const api = `export interface Task<K, T> { run: (this: void, item: T, key: K) => void }
+export class Store { save() {} }
+export interface Row { store: Store }`
+	const aliases = `import { Task, Row as Entry } from "./api"
+type Job = Task<string, Entry>
+export type JobAlias = Job
+export type OptionalJob = Task<string, Entry> | undefined
+export function register(job: JobAlias) {}`
+	const use = `import { Task, Row } from "./api"
+import { JobAlias, OptionalJob, register } from "./jobs"
+interface Entry { store: number }
+const first: Task<string, Row> = { async run(a) { a.store.save() } }
+const second: JobAlias = { run: b => b.store.save() }
+function build(): JobAlias { return { run(this: void, c) { c.store.save() } } }
+const optional: OptionalJob = { run(e) { e.store.save() } }
+register({ run(d) { d.store.save() } })`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "use" + ext
+			g, report, err := cg.Build(t.Context(), "tasks", []cg.Document{
+				{Path: "api.ts", Content: []byte(api)},
+				{Path: "jobs.ts", Content: []byte(aliases)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]cg.RelationKind{
+				strings.Index(use, "a.store.save"):                   cg.Calls,
+				strings.Index(use, "b.store.save") + len("b.store."): cg.Reads,
+				strings.Index(use, "c.store.save"):                   cg.Calls,
+				strings.Index(use, "e.store.save"):                   cg.Calls,
+				strings.Index(use, "d.store.save"):                   cg.Calls,
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != path || r.Kind != cg.Reads && r.Kind != cg.Calls {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Name != "save" {
+					continue
+				}
+				at := r.Location.StartByte
+				if n.Location.Path != "api.ts" || n.QualifiedName != "Store.save" || want[at] != r.Kind || r.Confidence != cg.Constrained {
+					t.Errorf("unexpected %s to %s at %d (%s)", r.Kind, n.QualifiedName, at, r.Confidence)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+			}
+		})
+	}
+}
+
+// +case=Explicit types, type parameters, accessors and ambiguous contracts do not supply an implicit callback parameter.
+func TestContextualObjectMethodBoundaries(t *testing.T) {
+	const src = `interface Row { title: string }
+interface Task<T> { run(row: T): void }
+interface Choice { run(row: Row): void; run(row: string): void }
+type Concrete = Task<Row>
+type Generic<T> = Task<T>
+type A = B
+type B = A
+const explicit: Concrete = { run(x: unknown) { x.title } }
+const generic: Concrete = { run<T>(x) { x.title } }
+const setter: Concrete = { set run(x) { x.title } }
+const computed: Concrete = { ["run"](x) { x.title } }
+const overload: Choice = { run(x) { x.title } }
+const unresolved: Generic<Row> = { run(x) { x.title } }
+const cycle: A = { run(x) { x.title } }`
+	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Kind == cg.Reads || r.Kind == cg.BindsTo {
+			if n, _ := g.Node(r.Target); n.Name == "title" {
+				t.Errorf("unexpected contextual binding at line %d", r.Location.Line)
+			}
+		}
+	}
+}

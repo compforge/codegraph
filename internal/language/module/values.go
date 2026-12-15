@@ -83,6 +83,9 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 			return analysis.Type{}, nil
 		}
 		result.Symbol = id
+		if expr.Generic && len(f.Values.TypeArguments[expr.Input]) != 0 {
+			result.Application = analysis.ExpressionKey{Path: f.Path, Span: expr.Input}
+		}
 		result.Layers = expr.Layers
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
@@ -328,10 +331,10 @@ func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackPar
 		contract = params[hint.Argument]
 		confidence = confidence.Weaker(target.Confidence)
 	}
-	if contract.Type.Op != analysis.NamedType {
+	if contract.Op != analysis.NamedType {
 		return nil, nil
 	}
-	owner, err := v.declared(f, contract.Type, read)
+	owner, err := v.declared(f, contract, read)
 	if err != nil || !owner.Symbol.Anchor.IsDeclaration() || len(owner.Layers) != 0 {
 		return nil, err
 	}
@@ -350,18 +353,22 @@ func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackPar
 	if parent.Kind != "interface" || hint.Position >= len(params) {
 		return nil, nil
 	}
-	param := params[hint.Position]
-	if len(param.Arguments) != 0 {
+	typ := params[hint.Position]
+	if typ.Generic {
 		return nil, nil
 	}
-	typ := param.Type
 	if typ.Op == analysis.NamedType && typ.Qualifier == "" {
 		if i := slices.Index(source.Values.TypeParameters[parent.NameSpan], typ.Name); i >= 0 {
-			if i >= len(contract.Arguments) || len(typ.Layers) != 0 {
+			site := owner.Application
+			if site.Path == "" || len(typ.Layers) != 0 {
 				return nil, nil
 			}
-			typ = contract.Arguments[i]
-			source = f
+			source = v.files[site.Path]
+			args := source.Values.TypeArguments[site.Span]
+			if i >= len(args) {
+				return nil, nil
+			}
+			typ = args[i]
 		}
 	}
 	t, err := v.declared(source, typ, read)
