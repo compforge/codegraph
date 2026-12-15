@@ -8,9 +8,10 @@ import (
 
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func enrichGo(f *Facts, tree *gts.Tree, facts gts.FactSet) error {
+func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, f.Path, f.Source, parser.ParseComments)
 	if err != nil {

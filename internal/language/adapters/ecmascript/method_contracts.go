@@ -6,7 +6,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/pkg"
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // Start at each bound parent, not at the declaring class, where the new method
@@ -74,7 +74,7 @@ func methodRelations(ctx context.Context, index *analysis.Index, methods *analys
 
 // Structural candidates only. TypeScript allows a method to ignore trailing
 // arguments. Generic substitution and structural assignability require type checking.
-func compatibleMethods(impl, base *gts.SignatureFact) bool {
+func compatibleMethods(impl, base *canopy.SignatureFact) bool {
 	if base == nil || len(impl.TypeParameters) != 0 || len(base.TypeParameters) != 0 {
 		return false
 	}

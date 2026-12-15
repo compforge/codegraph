@@ -7,11 +7,12 @@ import (
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type Dialect struct{}
 
-func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts gts.FactSet) {
+func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	recordDeclarationCoverage(f, tree)
 	attachDocumentation(f, tree)
 	lang := tree.Language()
@@ -74,10 +75,10 @@ func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts gts.FactSet) {
 	})
 }
 
-func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []gts.SignatureFact) ([]*gts.Node, []syntax.ParameterExpression, bool) {
+func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []canopy.SignatureFact) ([]*gts.Node, []syntax.ParameterExpression, bool) {
 	return nil, nil, false
 }
-func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []gts.SignatureFact) bool {
+func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []canopy.SignatureFact) bool {
 	return receiver == "this"
 }
 func (Dialect) Closure(n *gts.Node, lang *gts.Language) Span {

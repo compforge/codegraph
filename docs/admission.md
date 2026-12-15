@@ -7,7 +7,7 @@
 1. Builder 按材料和祖先目录的标签决定排除、保留 Document 或提取源码 Facts。
 2. 对本轮接纳的材料统一执行 Organize、Bind、Resolve。局部变量、字段和导入项都可以参与绑定。
 3. 在绑定后的内部 Index 上选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
-4. 装配入选的公开节点、两端入选的原始关系及所需的源码使用位置。校验端点和发布预算后，Builder 原子发布只读 Graph。
+4. 按发布时的依赖归属装配公开节点、两端入选的关系及所需的源码使用位置。校验端点和发布预算后，Builder 原子发布只读 Graph。
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
 新增材料可以修订已有目标和证据。构建失败或取消时，调用方仍可读取上一份成功发布的 Graph。
@@ -56,7 +56,25 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 `GlobalVariablesOnly` 使用生产侧词法绑定和声明归属，将局部及类型内部的数据声明排除在初始选择之外，
 包含匿名函数内部和块级变量。上游 signature 明确识别的函数值声明仍可保留其原有 Variable 类别。
 Import、Export、occurrence 在预设图中不发布，但完整参与前面的解析与绑定。
-局部 Variable / Constant 及 Field / Property 默认不作为核心节点，只有符合 bridge 规则时补入。
+局部 Variable / Constant 及 Field / Property 默认不作为核心节点。
+
+### 局部绑定与依赖归属
+
+判断局部绑定是否值得单独建模，关键在于**它的影响能否跨越声明边界**。
+如果外部只能通过所在函数观察到变化，影响分析可以从函数开始。若另一个函数直接捕获该绑定，
+绑定本身就构成了跨声明依赖。两种情况都需要局部绑定参与语义分析。
+
+`AnalysisAdmission()` 同时开启
+`GlobalVariablesOnly` 和 `IncludeDependencyBridges`，在选择 bridge 前确定依赖归属。
+
+- 仅用于函数内部计算的基本类型局部变量和临时值留在词法绑定与值流分析中。保留它们的作用域和遮蔽信息，避免误绑定同名全局声明。
+- 对于直接归属已选函数、方法、构造器或函数值声明的普通局部变量和常量，初始化表达式中的依赖归属到该 callable。此规则也覆盖对象类型的局部变量，无需先证明其类型是基本类型。
+- 被闭包捕获的存储有独立身份。上游签名识别的箭头函数变量也形成声明边界，可以捕获外层绑定。未开启上述组合时沿用原始声明归属。
+
+例如 `function handle() { const i: number = count(); }` 的完整图包含 `handle ─encloses→ i ─calls→ count`。
+分析预设发布 `handle ─calls→ count`，反查 `count` 就能找到直接调用者。`const item: Item = load()`
+同样保留所在函数对 `Item` 的类型依赖及对 `load` 的调用。只改变已绑定依赖的来源，保留其目标、
+种类、发生位置、置信度及证据。关系 ID 随来源变化。无目标的调用不会因为局部变量被省略而获得目标。
 
 ### Dependency bridge 规则
 
@@ -71,17 +89,14 @@ Bridge 表示实体在当前节点选择策略中的连接角色，不是新的 
 3. 语义步骤使用 calls、reads、writes、uses_type、captures、uses_resource、aliases、extends、implements。encloses / contains
    只允许从核心声明进入其实现节点，不能单独触发补入，也不反向遍历或借目录连接无关代码。
 
-直接由核心实体通过 `captures` 捕获的候选也会保留，即使捕获路径只有这一个核心端点。
+两类直接依赖即使只有一个核心端点，也计入 bridge。核心声明通过 `captures` 捕获的绑定，
+以及通过 `reads` 或 `writes` 访问的 Field / Property 都可以独立影响该声明。
+判断时使用局部初始化依赖调整后的来源。
 
-例如 `function handle() { const local = run(); }` 的已有关系为：
-
-```text
-handle ──encloses──▶ local ──calls──▶ run
-```
-
-当 run 可绑定时，local 随这条路径保留；只有 `const local = 1` 时，单独的 encloses 不使它入图。
-同理，`A → field → B` 中的 field 可以保留，但 `A → field` 没有其它核心终点时不会仅因一次引用补入。
-这里表达静态代码依赖，不声称存在完整 def-use 数据流或运行时因果链，也不凭连通性制造 handle → run 调用。
+例如 `function render(item: Item) { const text = item.label; return text }` 中，
+即使 `label` 的类型是 `string`，修改该属性也可能影响 `render`。
+分析图保留 `render ─reads→ Item.label`，同一类型下未使用的其他属性不会随之入选。
+这里表达静态代码依赖，不声称存在完整 def-use 数据流或运行时因果链。
 
 实现按正向和反向可达性选取依赖通道，每个候选只需传播至多两个不同核心端点标签，时间和辅助空间
 受内部 Index 的实体、关系数量线性约束。循环不会导致无限遍历；连在通道上的循环也可能保留。这不是求最小

@@ -99,12 +99,11 @@ func TestSelectorAndAssemblerLeaveSemanticFactsUnchanged(t *testing.T) {
 	var previous SelectionReport
 	for i := 0; i < 10; i++ {
 		selector := entitySelector{index: index, policy: opts.Admission, limit: opts.Analysis.SelectionSteps}
-		selected, err := selector.Select(ctx)
-		if err != nil {
+		if _, err := selector.Select(ctx); err != nil {
 			t.Fatal(err)
 		}
-		assembler := newGraphAssembler(index, selected, opts, tags)
-		if err := assembler.Assemble(ctx, selected, nil); err != nil {
+		assembler := newGraphAssembler(&selector, opts, tags)
+		if err := assembler.Assemble(ctx, nil); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(index.Entities, entities) || !reflect.DeepEqual(index.Edges, edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {

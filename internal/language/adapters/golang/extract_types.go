@@ -4,10 +4,10 @@ import (
 	"go/ast"
 	"go/token"
 
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func extractGoTypeRelations(f *Facts, declarations []gts.DeclarationFact, file *ast.File, fset *token.FileSet, expressions map[Span]ast.Expr) {
+func extractGoTypeRelations(f *Facts, declarations []canopy.DeclarationFact, file *ast.File, fset *token.FileSet, expressions map[Span]ast.Expr) {
 	covered := map[Span]bool{}
 	for _, d := range declarations {
 		if d.Kind != "embed" {

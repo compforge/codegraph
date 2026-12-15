@@ -4,6 +4,7 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 func pythonLambdaParameterName(parameter *gts.Node, lang *gts.Language) *gts.Node {
@@ -40,7 +41,7 @@ func nodeContains(outer, inner *gts.Node) bool {
 
 // A signature supplies the annotation range. Only a bare class name or one
 // namespace qualifier supplies receiver identity; a union or expression does not.
-func parameterReceiver(p gts.ParameterFact, owner *gts.Node, lang *gts.Language, source []byte) (analysis.CallTarget, bool) {
+func parameterReceiver(p canopy.ParameterFact, owner *gts.Node, lang *gts.Language, source []byte) (analysis.CallTarget, bool) {
 	n := syntax.NodeAtExactRange(owner, p.TypeStartByte, p.TypeEndByte)
 	if n != nil && n.Type(lang) == "type" && n.NamedChildCount() == 1 {
 		n = n.NamedChild(0)

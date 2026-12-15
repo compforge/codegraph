@@ -3,6 +3,7 @@ package syntax
 import (
 	"github.com/compforge/codegraph/internal/analysis"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 func NodeSpan(n *gts.Node) Span {
@@ -17,7 +18,7 @@ func ByteSpan(r gts.Range) Span {
 }
 
 // AddLexicalBinding records only identifier leaves selected by the adapter.
-func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]gts.CallRef) {
+func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
 	if name == nil {
 		return
 	}

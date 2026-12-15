@@ -4,9 +4,10 @@ import (
 	"slices"
 
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func moduleTypeName(n *gts.Node, lang *gts.Language, source []byte, constructors map[Span]gts.CallRef) (string, string) {
+func moduleTypeName(n *gts.Node, lang *gts.Language, source []byte, constructors map[Span]canopy.CallRef) (string, string) {
 	if n == nil {
 		return "", ""
 	}
@@ -62,16 +63,38 @@ func (x ModuleExtractor) moduleReceiverHints(f *Facts, tree *gts.Tree, use Span,
 	return hints
 }
 
-func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, refs []gts.CallRef) {
+func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang := tree.Language()
+	// Inline callbacks contribute static dependencies at the enclosing use.
+	// A named function value owns its own body. Returned anonymous functions
+	// and object literal callbacks still have no separate declaration.
+	boundBodies := map[Span]bool{}
+	for _, arg := range facts.CallArguments {
+		if arg.Kind == "func_literal" && !arg.Spread && arg.NodeType != "lambda" {
+			boundBodies[Span{Start: int(arg.StartByte), End: int(arg.EndByte)}] = true
+		}
+	}
+	for _, s := range facts.Signatures {
+		if s.NodeType != "variable_declarator" || s.Kind != "function" {
+			continue
+		}
+		decl := NodeAtExactRange(tree.RootNode(), s.StartByte, s.EndByte)
+		if decl != nil {
+			if value := decl.ChildByFieldName("value", lang); value != nil {
+				boundBodies[NodeSpan(value)] = true
+			}
+		}
+	}
 	var closures []Span
 	Walk(tree.RootNode(), func(n *gts.Node) {
 		switch n.Type(lang) {
 		case "lambda", "arrow_function", "function_expression", "generator_function":
-			closures = append(closures, x.Dialect.Closure(n, lang))
+			if !boundBodies[NodeSpan(n)] {
+				closures = append(closures, x.Dialect.Closure(n, lang))
+			}
 		}
 	})
-	for _, ref := range refs {
+	for _, ref := range facts.Calls {
 		span := Span{Start: int(ref.StartByte), End: int(ref.EndByte)}
 		f.Calls = append(f.Calls, Call{Name: ref.Name, NameSpan: Span{Start: int(ref.NameStartByte), End: int(ref.NameEndByte)}, Receiver: ref.Receiver, Span: span, Blocked: true})
 		call := &f.Calls[len(f.Calls)-1]
@@ -89,7 +112,8 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, refs []gts
 		if node == nil {
 			continue
 		}
-		if fn := node.ChildByFieldName("function", lang); fn != nil && fn.Type(lang) == "identifier" {
+		fn := node.ChildByFieldName("function", lang)
+		if fn != nil && fn.Type(lang) == "identifier" {
 			call.Blocked = false
 			var targets []Declaration
 			for _, d := range f.Declarations {
@@ -107,7 +131,14 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, refs []gts
 		if call.Receiver != "" && !call.Imported {
 			hints := x.moduleReceiverHints(f, tree, span, call.Receiver)
 			if len(hints) == 0 {
-				hints = []CallTarget{{Kind: "method", Basis: "method_name"}}
+				// A selector chain needs evidence about its final receiver.
+				basis := "method_name"
+				if fn != nil && fn.Type(lang) == "member_expression" {
+					if obj := fn.ChildByFieldName("object", lang); obj != nil && obj.Type(lang) != "identifier" {
+						basis = "receiver_binding"
+					}
+				}
+				hints = []CallTarget{{Kind: "method", Basis: basis}}
 			}
 			for _, hint := range hints {
 				hint.Name = call.Name

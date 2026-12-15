@@ -6,6 +6,11 @@ CodeGraph 是可嵌入 Go 程序的多语言静态分析库。调用方提供同
 CodeGraph 在一次构建中发布 Symbol、Document、Directory 三层直接关系及其证据。
 快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
 
+CodeGraph 提供静态代码的**符号依赖视图**。一般而言，Symbol 的作用域越大，潜在影响范围越广。
+扩展分析能力时，优先保证跨 package、跨 module 和跨 Document 的依赖关系准确、完整。
+判断局部绑定是否值得独立建模，关键看**它的影响能否跨越声明边界**。仅用于函数内部计算的临时值
+按需参与绑定和类型推导，重点保留所在函数对外部声明的依赖。具体规则见[局部绑定与依赖归属](docs/admission.md#局部绑定与依赖归属)。
+
 仓库读取和候选发现由调用方负责。CodeGraph 支持通用的材料选择、构图和查询。
 Directory 表达路径层级，package 和 module 归属遵循语言语义。Component、Repository 的工程边界、
 变更影响、测试选择和评审单元划分由消费者负责。
@@ -71,9 +76,9 @@ docs/                                   # 按主题维护模型、构建、关�
 
 ## 关键约定
 
-1. **上游已有能力直接复用**：所有仅依赖单份源码语法结构就能提取的事实，原则上都属于 gotreesitter。
-   例如，方法签名和 `override` 修饰符由 gotreesitter 提取，具体覆写了哪个方法由 CodeGraph 绑定，即使两个方法在同一文件中也遵循这一分工。
-   解析和语法树遍历复用 gotreesitter，图存储及通用查询复用 GoGraph，有界调度复用 pond。
+1. **上游已有能力直接复用**。gotreesitter 负责语法解析与语法树遍历，Canopy 的 `pkg/facts` 提取声明、签名、调用等单文件语法事实。
+   CodeGraph 根据语言语义判断哪些事实构成符号依赖。例如，上游提取方法签名和 `override` 修饰符，CodeGraph 绑定具体覆写目标，即使两个方法在同一文件中也遵循这一分工。
+   图存储及通用查询复用 GoGraph，有界调度复用 pond。
    先核对当前依赖输出；可扩展规则时优先补规则，上游已覆盖的实现必须删除。语法缺口先给最小复现，优先提交上游修复；临时适配写清缺口及退出条件。CodeGraph 负责语义绑定、证据、准入和发布，不建设平行解析器或图引擎。
 2. **一种代码事实来源**：消费侧只读 Node + Relation，缺少信息时补图表达。Node 使用具体类别，declares、encloses、contains 与 Scope/Binding 分别表达源码贡献、声明嵌套、成员归属和可见性；Directory 路径层级不代替 Namespace。
 3. **保留身份及不确定性**：源码使用、Import/Export 独立于目标是否已绑定而存在，不虚构外部目标。关系身份包含端点、种类和发生位置；独立 Evidence 取最高档，必要推导链取最低档，Confidence 不是概率。身份不依赖任务完成顺序或引擎内部编号。

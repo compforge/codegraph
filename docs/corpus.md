@@ -112,6 +112,15 @@ Go 生产适配器本身也使用 AST，因此这是 CodeGraph 表达与独立�
 错误 exact 目标使 verdict 为 `failed` 并使测试退出非零。没有错误 exact 也不能推出“完备”，
 必须同时阅读召回与未评估范围。失败报告及原始证据仍保留。
 
+## 跨文件依赖保留率
+
+重新构图时，评测用同一份 Facts 比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
+各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`，
+以及完整图跨文件依赖数 `total` 和分析图保留数 `retained`。重评历史产物时不补算这项指标。
+
+统计 `calls`、`reads`、`writes` 和 `uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重并匹配。
+局部初始化依赖可以改由外围函数发出。该比例衡量裁剪保留了多少已有依赖，目标是否正确仍由独立参照核对。
+
 ## 固定语义场景
 
 `make eval` 同时执行 `TestSemanticFixtures`，把 Go 多 module、Python 包与转导出、TS 和独立 JS

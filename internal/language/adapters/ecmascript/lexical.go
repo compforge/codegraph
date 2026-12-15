@@ -4,12 +4,13 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.SymbolTable {
+func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
 	l := analysis.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
-	constructors := make(map[syntax.Span]gts.CallRef)
+	constructors := make(map[syntax.Span]canopy.CallRef)
 	for _, ref := range facts.Calls {
 		if ref.Kind == "constructor" {
 			constructors[syntax.Span{Start: int(ref.StartByte), End: int(ref.EndByte)}] = ref

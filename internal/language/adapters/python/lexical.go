@@ -4,12 +4,13 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts gts.FactSet) *analysis.SymbolTable {
+func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
 	l := analysis.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
-	typedParameters := make(map[uint32]gts.ParameterFact)
+	typedParameters := make(map[uint32]canopy.ParameterFact)
 	for _, signature := range facts.Signatures {
 		for _, p := range signature.Parameters {
 			if p.Type != "" && !p.Variadic {

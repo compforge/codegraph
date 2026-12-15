@@ -2,9 +2,10 @@ package syntax
 
 import (
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (x ModuleExtractor) extractModuleTypeRelations(f *Facts, tree *gts.Tree, refs []gts.HeritageRef) {
+func (x ModuleExtractor) extractModuleTypeRelations(f *Facts, tree *gts.Tree, refs []canopy.HeritageRef) {
 	if len(refs) == 0 {
 		return
 	}

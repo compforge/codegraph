@@ -8,6 +8,7 @@ import (
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 	grammarblobs "github.com/odvcencio/gotreesitter/grammars/grammar_blobs"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 func programTree(t *testing.T, lang *gts.Language, source string) *gts.Tree {
@@ -27,11 +28,11 @@ func TestSharedProgramsConcurrent(t *testing.T) {
 	lang := freshGoGrammar(t)
 	entry.Language = func() *gts.Language { return lang }
 	entry.TagsQuery = `(function_declaration name: (identifier) @name) @definition.function`
-	kinds := gts.FactDefinitions | gts.FactCalls | gts.FactImports | gts.FactDeclarations | gts.FactSignatures | gts.FactCallArguments
-	freshFacts, err := gts.NewFactProgramWithOptions(lang, kinds,
-		gts.WithDeclarationRules(declarationRules(entry)),
-		gts.WithSignatureRules(grammars.SignatureRules(entry)),
-		gts.WithCallArgumentRules(grammars.CallArgumentRules(entry)))
+	kinds := canopy.FactDefinitions | canopy.FactCalls | canopy.FactImports | canopy.FactDeclarations | canopy.FactSignatures | canopy.FactCallArguments
+	freshFacts, err := canopy.NewFactProgramWithOptions(lang, kinds,
+		canopy.WithDeclarationRules(declarationRules(entry)),
+		canopy.WithSignatureRules(canopy.SignatureRules(entry)),
+		canopy.WithCallArgumentRules(canopy.CallArgumentRules(entry)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestSharedProgramsConcurrent(t *testing.T) {
 	}
 	type expected struct {
 		tree    *gts.Tree
-		facts   gts.FactSet
+		facts   canopy.FactSet
 		outline []gts.OutlineSymbol
 		report  gts.OutlineReport
 	}
@@ -98,11 +99,11 @@ func TestSharedProgramConfiguration(t *testing.T) {
 	entry := *grammars.DetectLanguageByName("go")
 	lang := entry.Language()
 	tree := programTree(t, lang, "package p\ntype Box struct{}\nfunc (b Box) Work() {}\nfunc Entry() { Target() }\n")
-	definitions, err := FactProgram(lang, gts.FactDefinitions, entry)
+	definitions, err := FactProgram(lang, canopy.FactDefinitions, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls, err := FactProgram(lang, gts.FactCalls, entry)
+	calls, err := FactProgram(lang, canopy.FactCalls, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,13 +113,13 @@ func TestSharedProgramConfiguration(t *testing.T) {
 	if facts := calls.Extract(tree); len(facts.Calls) != 1 || len(facts.Definitions) != 0 {
 		t.Fatal(facts)
 	}
-	rich, err := FactProgram(lang, gts.FactDeclarations|gts.FactSignatures, entry)
+	rich, err := FactProgram(lang, canopy.FactDeclarations|canopy.FactSignatures, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	alias := entry
 	alias.Name = "program-test-alias"
-	unsupported, err := FactProgram(lang, gts.FactDeclarations|gts.FactSignatures, alias)
+	unsupported, err := FactProgram(lang, canopy.FactDeclarations|canopy.FactSignatures, alias)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func TestSharedProgramConfiguration(t *testing.T) {
 	}
 	otherLang := freshGoGrammar(t)
 	otherTree := programTree(t, otherLang, "package p\nfunc Other() {}\n")
-	other, err := FactProgram(otherLang, gts.FactDefinitions, entry)
+	other, err := FactProgram(otherLang, canopy.FactDefinitions, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

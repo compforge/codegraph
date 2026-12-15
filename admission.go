@@ -25,8 +25,10 @@ type AdmissionPolicy struct {
 	// scopes, except function values identified by upstream signatures. It does
 	// not change their kind or remove their binding facts.
 	GlobalVariablesOnly bool
-	// IncludeDependencyBridges retains local values and fields that connect
-	// distinct selected code entities through supported dependency relations.
+	// IncludeDependencyBridges retains captured storage, members directly read
+	// or written by selected declarations, and paths between selected declarations.
+	// With GlobalVariablesOnly, dependencies of uncaptured local initializers
+	// are attributed to their directly enclosing selected callable.
 	IncludeDependencyBridges bool
 }
 

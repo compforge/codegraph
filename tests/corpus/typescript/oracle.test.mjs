@@ -116,3 +116,12 @@ test("JavaScript sources require an explicit profile and retain compiler binding
  assert.equal(js.oracle.declarations[call.target].span.path,"src/lib.js");
  assert.equal(js.inputs.filter(i=>i.state==="included").length,3);
 });
+
+test("a shorthand binding reads the source property and introduces a distinct local", (t) => {
+  const source = "interface Item { key: string } function read(item: Item) { const { key, ...rest } = item; return key; }";
+  const root = fixture(t, { "tsconfig.json": config, "src/main.ts": source });
+  const { oracle: o } = analyze(root, profile);
+  const keys = occurrences(o, "references", "key");
+  assert.deepEqual(keys.map((use) => o.declarations[use.target].kind), ["Property", "Variable"]);
+  assert.equal(occurrences(o, "references", "rest").length, 0);
+});

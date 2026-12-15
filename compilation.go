@@ -149,8 +149,8 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		}
 	}
 	started = time.Now()
-	assembler := newGraphAssembler(index, selected, c.opts, c.tags)
-	if err := assembler.Assemble(ctx, selected, failures); err != nil {
+	assembler := newGraphAssembler(&selector, c.opts, c.tags)
+	if err := assembler.Assemble(ctx, failures); err != nil {
 		return nil, err
 	}
 	report.Diagnostics = append(report.Diagnostics, assembler.diagnostics...)

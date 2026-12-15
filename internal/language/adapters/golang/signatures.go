@@ -3,12 +3,12 @@ package golang
 import (
 	"go/ast"
 
-	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // Signature facts own parameter ordering and grouped-name expansion; this
 // projection binds their type syntax to the same AST identities as references.
-func applyGoSignatures(f *Facts, signatures []gts.SignatureFact, expressions map[Span]ast.Expr, describe func(ast.Expr) *GoType) {
+func applyGoSignatures(f *Facts, signatures []canopy.SignatureFact, expressions map[Span]ast.Expr, describe func(ast.Expr) *GoType) {
 	byName := map[int][]int{}
 	for i, d := range f.Declarations {
 		byName[d.NameSpan.Start] = append(byName[d.NameSpan.Start], i)

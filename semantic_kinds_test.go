@@ -70,6 +70,8 @@ func TestSemanticUseKinds(t *testing.T) {
 func TestCapturedValueDependency(t *testing.T) {
 	for _, tc := range []struct{ path, source string }{
 		{"a.ts", "function outer(){ const value=1; function inner(){ return value; } return inner; }"},
+		{"arrow.ts", "function outer(){ const value=1; const inner=()=>value; return inner; }"},
+		{"nested.ts", "const outer=()=>{ const value=1; const inner=()=>value; return inner; }"},
 		{"a.py", "def outer():\n    value = 1\n    def inner():\n        return value\n    return inner\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

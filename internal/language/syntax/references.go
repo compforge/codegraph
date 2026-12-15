@@ -23,10 +23,12 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			return
 		}
 
-		if typ == "identifier" || typ == "property_identifier" || typ == "type_identifier" || typ == "shorthand_property_identifier" {
-			binding := x.lexical.IsSyntax(NodeSpan(n))
+		// A shorthand binding both introduces a local and reads the property at the same token.
+		shorthand := typ == "shorthand_property_identifier_pattern" && parent != nil && parent.Type(lang) == "object_pattern"
+		if shorthand || typ == "identifier" || typ == "property_identifier" || typ == "type_identifier" || typ == "shorthand_property_identifier" {
+			binding := !shorthand && x.lexical.IsSyntax(NodeSpan(n))
 			receiver := ""
-			member := false
+			member := shorthand
 			if parent != nil {
 				pt := parent.Type(lang)
 				// A literal key defines a property. Computed keys and shorthand

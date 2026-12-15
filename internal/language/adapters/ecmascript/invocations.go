@@ -7,11 +7,12 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // extractInvocations preserves syntax and binding facts without library-specific effects.
 // +spec=Invocation facts do not depend on configured resource rules and are safe to cache across consumers.
-func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted gts.FactSet) error {
+func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted canopy.FactSet) error {
 	arguments := syntax.ArgumentsByCall(extracted.CallArguments)
 	// All argument spellings share one immutable string, including nested calls.
 	source := string(f.Source)

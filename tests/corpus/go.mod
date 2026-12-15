@@ -15,10 +15,11 @@ require (
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/bits-and-blooms/bitset v1.25.0 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
-	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215060953-4a9f5b5c8683 // indirect
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215070208-418592b3a946 // indirect
 	golang.org/x/exp v0.0.0-20240506185415-9bf2ced13842 // indirect
-	golang.org/x/sync v0.21.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
+	m31labs.dev/canopy v0.19.1-0.20261215064032-d919ada90582 // indirect
 )
 
 replace github.com/compforge/codegraph => ../..

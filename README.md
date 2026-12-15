@@ -5,6 +5,13 @@ English | [简体中文](README.zh-CN.md)
 CodeGraph is a multilingual static analysis library for Go programs. Supply all or part of a source
 snapshot and build once to query dependencies between symbols, documents and directories.
 Each edge retains the evidence behind it, down to individual call sites and declarations.
+
+CodeGraph provides a **static view of symbol dependencies**. In the [analysis preset](docs/admission.md),
+the key question for a local binding is whether its impact crosses a declaration boundary.
+A local such as `i` in `const i = count()` participates in scope and type analysis. The graph records
+the call from the enclosing function to `count`. A captured local can retain its own node because its
+identity matters across function boundaries.
+
 It runs in your process, without a separate database service or a requirement to write source files to disk.
 Syntax parsing is powered by [gotreesitter](https://github.com/odvcencio/gotreesitter), a pure Go tree-sitter runtime.
 
