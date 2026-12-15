@@ -631,3 +631,109 @@ function shadow(Store: any) {
 		t.Fatalf("got %d member targets, want only the explicit View.size", hits)
 	}
 }
+
+// +case=The nullable receiver weakens member evidence across aliases, calls and containers without weakening the declaration itself.
+func TestNullableMemberBinding(t *testing.T) {
+	const model = `export interface Item { label: string }
+export class Catalog { item: Item; find() {} }
+export type Maybe = null | (Catalog | undefined)
+export function current(): Catalog | undefined { throw 0 }
+export function load(): Promise<(Item | null)[]> { throw 0 }`
+	const use = `import { current, load, Maybe, Item, Catalog } from "../model"
+export async function read(m: Maybe, c: Catalog | null, i: undefined | /* absent */ Item, plain: Item) {
+    const active = current()
+    if (active) active.find()
+    if (c) c.item.label
+    return [m?.item.label, i?.label, (await load())[0]?.label, plain.label]
+}`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "app/use" + ext
+			g, report, err := cg.Build(t.Context(), "nullable", []cg.Document{
+				{Path: "model.ts", Content: []byte(model)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]cg.Confidence{strings.Index(use, "active.find()"): cg.Constrained}
+			for _, expr := range []string{"c.item.label", "m?.item.label", "i?.label", "(await load())[0]?.label", "plain.label"} {
+				at := strings.Index(use, expr) + len(expr) - len("label")
+				want[at] = cg.Constrained
+				if expr == "plain.label" {
+					want[at] = cg.Exact
+				}
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != path || r.Kind != cg.Reads && r.Kind != cg.Calls {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Name != "label" && n.Name != "find" {
+					continue
+				}
+				at := r.Location.StartByte
+				if n.Location.Path != "model.ts" || want[at] != r.Confidence || (r.Kind == cg.Calls) != (n.Name == "find") {
+					t.Errorf("unexpected %s -> %s at %d (%s)", r.Kind, n.QualifiedName, at, r.Confidence)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+			}
+		})
+	}
+}
+
+// +case=Unsupported or unbound alternatives still count as alternatives. A string literal is not a nullish type.
+func TestNullableMemberBoundaries(t *testing.T) {
+	const source = `interface A { label: string }
+interface B { label: string }
+function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A | void, e: null | undefined) {
+    return [a?.label, b?.label, c.label, d?.label, e?.label]
+}`
+	g, report, err := cg.Build(t.Context(), "unions", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Kind == cg.Reads || r.Kind == cg.BindsTo {
+			if n, _ := g.Node(r.Target); n.Name == "label" {
+				t.Errorf("unproven target %+v", r)
+			}
+		}
+	}
+	gaps := 0
+	for _, d := range report.Diagnostics {
+		if d.Message == "label" && d.Reason == "receiver_type_unknown" {
+			gaps++
+		}
+	}
+	if gaps != 5 {
+		t.Fatalf("expected five unresolved receivers, got %+v", report.Diagnostics)
+	}
+}
+
+// +case=The optional access operator belongs to the selector, not the receiver spelling used for binding.
+func TestOptionalCallReceiver(t *testing.T) {
+	const source = `function run(client: Client | null) {
+    client?.send()
+    return () => client?.send()
+}`
+	b, err := cg.NewBuilder("optional", cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := b.Extract(t.Context(), cg.Document{Path: "app.ts", Content: []byte(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Calls) != 2 {
+		t.Fatal(facts.Calls)
+	}
+	for _, call := range facts.Calls {
+		if call.Name != "send" || call.Receiver != "client" {
+			t.Errorf("unexpected callee %q on %q", call.Name, call.Receiver)
+		}
+	}
+}

@@ -18,7 +18,9 @@ type ValueFlow struct {
 // Each supported operation has at most one prerequisite. Unsupported
 // expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
-	Op              ValueOp
+	Op ValueOp
+	// Nullable marks a type path through a union with null or undefined.
+	Nullable        bool
 	Input           Span
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises

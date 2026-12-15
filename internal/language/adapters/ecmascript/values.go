@@ -256,12 +256,51 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 	}
 }
 
+// +spec=Count all non-nullish alternatives before binding. An unknown type cannot be discarded to make another target unique.
+// +link=component://docs/languages.md
+func nullableMemberType(union *gts.Node, lang *gts.Language) *gts.Node {
+	var member *gts.Node
+	nullish := false
+	gts.Walk(union, func(n *gts.Node, _ int) gts.WalkAction {
+		if !n.IsNamed() {
+			return gts.WalkSkipChildren
+		}
+		switch n.Type(lang) {
+		case "union_type", "parenthesized_type":
+			return gts.WalkContinue
+		case "comment":
+			return gts.WalkSkipChildren
+		case "literal_type":
+			if n.NamedChildCount() == 1 {
+				switch n.NamedChild(0).Type(lang) {
+				case "null", "undefined":
+					nullish = true
+					return gts.WalkSkipChildren
+				}
+			}
+		}
+		if member != nil {
+			member = nil
+			return gts.WalkStop
+		}
+		member = n
+		return gts.WalkSkipChildren
+	})
+	if !nullish {
+		return nil
+	}
+	return member
+}
+
 // The built-in containers are meaningful only when their names are visible.
-// User-defined generics and unions require substitution or narrowing.
 func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
 	var v analysis.ValueExpr
 	for n != nil {
 		switch n.Type(lang) {
+		case "union_type":
+			n = nullableMemberType(n, lang)
+			v.Nullable = true
+			continue
 		case "readonly_type", "parenthesized_type", "type_annotation":
 		case "array_type":
 			v.Layers = append(v.Layers, analysis.ArrayLayer)
