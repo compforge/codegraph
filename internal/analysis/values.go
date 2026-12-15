@@ -40,6 +40,7 @@ type ValueOp uint8
 const (
 	NamedType ValueOp = iota + 1
 	ObjectType
+	ConstructedType
 	ValueName
 	AliasValue
 	CallResult

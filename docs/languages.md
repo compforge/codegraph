@@ -218,6 +218,13 @@ Scope/Binding 区分函数、块、catch 与循环作用域，var 归最近函�
 TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具名函数返回值的显式类型。
 类型名在注解所在的作用域绑定，可沿导入及转导出定位。同一作用域内的同名接口声明可以共同提供成员。
 支持 `const` 别名、直接函数调用及实例方法的显式返回类型。读取实例 getter 时，可沿其返回类型继续查找成员。非泛型类型别名按定义位置展开，循环引用没有类型依据时停止。
+
+对于 `const store = new Store()` 和类中的 `readonly store = new Store()`，在初始化位置解析构造器。
+只有唯一定位到 Class 时，才沿实例类型继续查找成员，置信度最高为 `constrained`。
+例如其他文件里的 `session.store.list()` 可以据此关联到 `Store.list`。
+显式类型注解优先，即使注解暂时无法解析，也不使用初始化表达式覆盖它。
+可变字段和静态字段不通过初始化值推导实例成员。
+
 参数、属性和返回值中的内联对象类型以定义文件和语法范围区分，只有直接成员参与查找。
 按外层到内层记录数组（包括 `readonly`、`Array`、`ReadonlyArray`）和 `Promise`、`PromiseLike`。
 例如 `Promise<Item[]>` 先 `await` 再取下标，`Promise<Item>[]` 则先取下标再 `await`。

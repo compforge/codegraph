@@ -84,6 +84,16 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 		return span
 	}
+	// Canopy records the complete new expression and the constructor name separately.
+	for _, call := range facts.Calls {
+		if call.Kind == "constructor" && call.Name != "" {
+			site := Span{Start: int(call.StartByte), End: int(call.EndByte)}
+			flow.Values[site] = analysis.ValueExpr{
+				Op: analysis.ConstructedType, Name: call.Name, Qualifier: call.Receiver,
+				Input: Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)},
+			}
+		}
+	}
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
 	syntax.Walk(root, func(n *gts.Node) {
 		span := syntax.NodeSpan(n)
@@ -136,10 +146,19 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				bindPattern(f, lang, n)
 			}
 		case "public_field_definition":
+			at := syntax.NodeSpan(field("name"))
+			readonly := false
 			for i := 0; i < n.ChildCount(); i++ {
-				if n.Child(i).Type(lang) == "static" {
-					flow.Static[syntax.NodeSpan(field("name"))] = true
-					break
+				switch n.Child(i).Type(lang) {
+				case "static":
+					flow.Static[at] = true
+				case "readonly":
+					readonly = true
+				}
+			}
+			if readonly && !flow.Static[at] && field("type") == nil {
+				if seed := flow.Values[syntax.InitializerSite(field("value"), lang)]; seed.Op == analysis.ConstructedType {
+					flow.Values[at] = seed
 				}
 			}
 		case "lexical_declaration":

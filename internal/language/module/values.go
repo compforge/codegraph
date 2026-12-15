@@ -40,6 +40,9 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 	if expr.Op == analysis.ObjectType {
 		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: analysis.Exact}, nil
 	}
+	if expr.Op == analysis.ConstructedType {
+		return v.constructed(f, expr)
+	}
 	if expr.Op != analysis.NamedType {
 		return analysis.Type{}, nil
 	}
@@ -79,6 +82,20 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
 	return result, nil
+}
+
+// +spec=Only a unique class at the construction site can supply an inferred instance type.
+// +link=component://docs/languages.md
+func (v *valueResolver) constructed(f analysis.Facts, expr analysis.ValueExpr) (analysis.Type, error) {
+	targets, err := v.named(f, expr.Name, expr.Qualifier, expr.Input)
+	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
+		return analysis.Type{}, err
+	}
+	target := targets[0]
+	if v.files[target.Path].Declarations[target.Declaration].Kind != "class" {
+		return analysis.Type{}, nil
+	}
+	return analysis.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence.Weaker(analysis.Constrained)}, nil
 }
 
 // An instance property can override an inherited method and vice versa.
@@ -205,7 +222,7 @@ func element(t analysis.Type) analysis.Type {
 
 func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input analysis.Type, read analysis.ReadType) (analysis.Type, error) {
 	switch expr.Op {
-	case analysis.NamedType, analysis.ObjectType:
+	case analysis.NamedType, analysis.ObjectType, analysis.ConstructedType:
 		return v.declared(f, expr, read)
 	case analysis.AliasValue:
 		return input, nil
