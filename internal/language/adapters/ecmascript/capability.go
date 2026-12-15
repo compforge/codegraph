@@ -15,6 +15,7 @@ func Describe(entry grammars.LangEntry) analysis.Capability {
 		cap.Limitations = append(cap.Limitations, "member reads and writes follow explicit types, const aliases, array elements and callbacks, awaited results and member chains; union narrowing and arbitrary generic substitution are not evaluated")
 		cap.Limitations = append(cap.Limitations, "class methods link to unique base and interface methods by signature shape; visibility, static members and generic substitution are not checked")
 		cap.References = append(cap.References, "implements")
+		cap.Limitations = append(cap.Limitations, "inline type imports resolve a single exported name; nested namespace qualifiers retain only the module dependency")
 		cap.Limitations = append(cap.Limitations, "declarations include interface properties/methods and local named namespaces with lexical scope and explicit exports; unsupported signature forms are reported when encountered; namespace merging, dotted declarations and ambient modules are not resolved")
 	}
 	return cap

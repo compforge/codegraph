@@ -118,7 +118,7 @@ const (
 )
 
 // ModuleBinding preserves a source import/export item. Empty local/exported names
-// are meaningful for side-effect imports and wildcard exports. Specifier is source
+// are meaningful for inline type imports, side effects and wildcard exports. Specifier is source
 // spelling, not a resolved path. Form is named, default, namespace, wildcard,
 // side_effect or dynamic. Dynamic specifiers retain unevaluated source text.
 type ModuleBinding struct {

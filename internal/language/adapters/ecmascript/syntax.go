@@ -22,6 +22,33 @@ func addModuleImport(f *Facts, n *gts.Node, lang *gts.Language) *analysis.Import
 	return &f.Imports[len(f.Imports)-1]
 }
 
+// +spec=An inline type import selects an export at this use only. It introduces no name in the enclosing scope.
+// +link=component://docs/languages.md
+func addTypeImport(f *Facts, n *gts.Node, lang *gts.Language) {
+	source := n.ChildByFieldName("argument", lang)
+	if source == nil {
+		return
+	}
+	imp := addModuleImport(f, source, lang)
+	qualifier := n.ChildByFieldName("qualifier", lang)
+	b := analysis.ImportBinding{TypeOnly: true, Span: syntax.NodeSpan(n)}
+	if qualifier != nil && qualifier.Type(lang) == "type_identifier" {
+		b.Name, b.NameSpan = qualifier.Text(f.Source), syntax.NodeSpan(qualifier)
+		imp.Names = []string{b.Name}
+	} else {
+		b.Namespace = true
+		if qualifier != nil {
+			// A qualified path belongs to the imported namespace. None of its
+			// segments can refer to a same-named declaration in this file.
+			syntax.Walk(qualifier, func(part *gts.Node) {
+				f.RecordLocal(syntax.NodeSpan(part), -1)
+			})
+			f.Issues = append(f.Issues, analysis.Issue{Code: "unsupported_import_qualifier", Subject: "relations", Relation: "uses_type", Span: syntax.NodeSpan(qualifier), Message: qualifier.Text(f.Source)})
+		}
+	}
+	imp.Bindings = []analysis.ImportBinding{b}
+}
+
 // Static imports keep the module specifier separately from the source items it binds.
 func addStaticImport(f *Facts, n *gts.Node, lang *gts.Language) {
 	source := n.ChildByFieldName("source", lang)

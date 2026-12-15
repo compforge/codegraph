@@ -28,11 +28,33 @@ type SymbolTable struct {
 	syntax         map[Span]bool
 	redirects      map[int]map[string]int
 	typeParameters map[string][]Span
+	inlineImports  map[Span]importItemIndex
 }
 
 func NewSymbolTable(size int) *SymbolTable {
 	return &SymbolTable{Scopes: []Scope{{Span: Span{End: size}, Parent: -1, Kind: "module"}}, names: map[int]map[string][]int{}, syntax: map[Span]bool{}}
 }
+
+type importItemIndex struct {
+	Import, Binding int
+}
+
+// Inline imports bind a single source token, independently of lexical names.
+func (l *SymbolTable) AddInlineImport(site Span, imp, binding int) {
+	if l.inlineImports == nil {
+		l.inlineImports = make(map[Span]importItemIndex)
+	}
+	l.inlineImports[site] = importItemIndex{imp, binding}
+}
+
+func (l *SymbolTable) InlineImport(site Span) (importItemIndex, bool) {
+	if l == nil {
+		return importItemIndex{}, false
+	}
+	item, ok := l.inlineImports[site]
+	return item, ok
+}
+
 func (l *SymbolTable) AddScope(span Span, parent int, kind string) int {
 	l.Scopes = append(l.Scopes, Scope{span, parent, kind})
 	return len(l.Scopes) - 1

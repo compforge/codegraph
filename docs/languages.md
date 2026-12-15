@@ -202,6 +202,11 @@ TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
+TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择模块导出的 `Profile`，
+可以沿转导出找到声明，不在当前作用域引入同名绑定。模块或导出缺失时保留导入与使用位置。
+`typeof import("./api")` 保留模块依赖；对 `import("./api").Models.Profile` 这样的多级限定名，
+保留模块依赖并报告未支持的限定名，避免误连到当前文件的同名声明。
+
 ### 可见性与类型关系
 
 Scope/Binding 区分函数、块、catch 与循环作用域，var 归最近函数。

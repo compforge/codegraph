@@ -125,3 +125,16 @@ test("a shorthand binding reads the source property and introduces a distinct lo
   assert.deepEqual(keys.map((use) => o.declarations[use.target].kind), ["Property", "Variable"]);
   assert.equal(occurrences(o, "references", "rest").length, 0);
 });
+
+test("inline type imports retain the compiler module and declaration separately", (t) => {
+  const root = fixture(t, {
+    "tsconfig.json": config,
+    "src/use.ts": 'type T = import("./lib").Item; const load = () => import("./lib");',
+    "src/lib.ts": "export interface Item {}",
+  });
+  const { oracle: o } = analyze(root, profile);
+  const imports = occurrences(o, "imports", "./lib");
+  assert.equal(imports.length, 1);
+  assert.equal(imports[0].target, "unit:src/lib.ts");
+  assert.equal(o.declarations[occurrences(o, "references", "Item")[0].target].name, "Item");
+});

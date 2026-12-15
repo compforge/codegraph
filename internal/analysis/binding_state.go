@@ -26,6 +26,9 @@ func (f *Facts) RecordLocal(at Span, declaration int) {
 // Local resolves ordinary names from the final lexical table. No cross-file
 // result is cached in document facts, even when expanding a local build.
 func (f Facts) Local(r Reference) (int, MatchState) {
+	if _, ok := f.Lexical.InlineImport(r.Span); ok {
+		return -1, NotApplicable
+	}
 	if target, ok := f.localNames[r.Span]; ok {
 		if target < 0 {
 			return -1, Shadowed
