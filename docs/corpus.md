@@ -4,6 +4,19 @@
 仓库材料、参照生成、评分与回归门禁由 `tests/corpus` 独立测试模块负责，通过 CodeGraph 公共 API
 消费事实。它不改变运行时图模型，也不向 BuildReport 增加全局完整性结论。
 
+## 依赖覆盖
+
+按声明边界从外向内检查仓内依赖。参照提供 workspace 归属时，跨文件分为跨 workspace 和同一
+workspace 内跨文件。其他语料统一列出跨文件。文件内部单列。workspace 归属只用于评测分组。
+模块导入按目标组织唯一对应的源码文件分组，多文件 package 继续按组织关系评分。
+
+`summary.md` 先展示使用方 Document 到目标 Symbol 的覆盖。对同一文件的引用与调用按目标声明去重，
+任一位置命中正确目标即计为已找到该依赖。各类使用位置的命中数、额外目标仍独立计分。
+这些指标只涵盖参照可判断的仓内目标，不能直接证明运行时调用或测试覆盖。
+`report.json` 的 `evaluation.measurements` 以 `boundary/` 分组并参与基线比较。
+`missing_dependency/` 记录整份文件都未命中的跨文件依赖，可按边界和声明类别定位。
+Analysis admission 保留率另行比较完整图与裁剪图，不参与参照命中率计算。
+
 ## Go 语料与参照
 
 Python 与 TypeScript 的独立参照分别见 [Python 仓库评测](corpus/python.md) 和

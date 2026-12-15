@@ -9,6 +9,10 @@ type ValueFlow struct {
 	// Objects indexes only direct members of each written object type.
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
+	// Contextual typing of object literal callbacks, keyed by declaration name.
+	Callbacks      map[Span]CallbackParameter
+	Parameters     map[Span][]TypeApplication
+	TypeParameters map[Span][]string
 }
 
 // Each supported operation has at most one prerequisite. Unsupported
@@ -45,3 +49,17 @@ const (
 	AwaitValue
 	ContextualElement
 )
+
+// TypeApplication retains the argument sites of a named interface annotation.
+type TypeApplication struct {
+	Type      ValueExpr
+	Arguments []ValueExpr
+}
+
+type CallbackParameter struct {
+	Contract TypeApplication
+	Callee   ValueExpr
+	Argument int
+	Member   string
+	Position int
+}

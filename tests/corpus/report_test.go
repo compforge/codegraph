@@ -23,6 +23,7 @@ func renderSummary(r runReport) string {
 	if r.Evaluation != nil {
 		e := r.Evaluation
 		fmt.Fprintf(&b, "- Verdict: **%s** (measurement is not completeness certification)\n- Included source documents: %d\n\n", e.Verdict, r.Documents)
+		renderBoundaries(&b, e)
 		b.WriteString("| Fact | Found / expected | Unexpected |\n|---|---:|---:|\n")
 		var declared measurement
 		for k, m := range e.Measurements {

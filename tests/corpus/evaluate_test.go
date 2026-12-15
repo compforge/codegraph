@@ -118,8 +118,9 @@ func evaluate(o *oracle, a observed) evaluation {
 	compareFacts(&e, "import_facts", o.Imports, imports)
 	indexMemberSites(o, a, nodeKeys)
 	comparePropertyTargets(&e, o, a, nodeKeys)
-	compareBindings(&e, cg.References, o.References, nodeKeys, a)
-	compareBindings(&e, cg.Calls, o.Calls, nodeKeys, a)
+	refs := compareBindings(&e, cg.References, o.References, nodeKeys, a)
+	callScores := compareBindings(&e, cg.Calls, o.Calls, nodeKeys, a)
+	measureBoundaries(&e, o, refs, callScores)
 	// Imports, containment and type edges stay in the raw graph. Their semantic
 	// comparison is not implemented by this profile and cannot count as passes.
 	for _, r := range a.Relations {
@@ -140,7 +141,10 @@ func evaluate(o *oracle, a observed) evaluation {
 		if a.Category != b.Category {
 			return a.Category < b.Category
 		}
-		return a.Actual < b.Actual
+		if a.Actual != b.Actual {
+			return a.Actual < b.Actual
+		}
+		return a.Expected < b.Expected
 	})
 	return e
 }
@@ -166,13 +170,13 @@ func compareFacts(e *evaluation, name string, truth map[string]occurrence, actua
 	}
 }
 
-func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occurrence, nodeKeys map[string]string, a observed) {
+func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occurrence, nodeKeys map[string]string, a observed) map[string]targetScore {
 	b := &bindings{}
 	for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative} {
 		b.tier(c)
 	}
 	e.Bindings[kind] = b
-	hits, candidates := map[string]bool{}, map[string]map[string]bool{}
+	scores, candidates := map[string]targetScore{}, map[string]map[string]bool{}
 	sourceUses := map[string]bool{}
 	for _, n := range a.Nodes {
 		if n.Kind.IsOccurrence() {
@@ -201,14 +205,15 @@ func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occur
 		}
 		actual := nodeKeys[edge.Target]
 		correct := actual != "" && actual == want.Target
+		score := scores[key]
 		if correct {
-			hits[key] = true
-		}
-		if correct {
+			score.hit = true
 			tier.Hit++
 		} else {
+			score.other++
 			tier.Other++
 		}
+		scores[key] = score
 		if !correct {
 			e.Findings = append(e.Findings, finding{Category: "target_difference/" + string(kind), Site: want.Site, Expected: want.Target, Actual: edge.Target, Confidence: edge.Confidence, Evidence: edge.Evidence})
 		}
@@ -222,7 +227,7 @@ func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occur
 			continue
 		}
 		b.Expected++
-		if hits[k] {
+		if scores[k].hit {
 			b.Hit++
 			continue
 		}
@@ -237,6 +242,7 @@ func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occur
 		}
 		e.Findings = append(e.Findings, finding{Category: "missing_target/" + string(kind) + "/" + g, Site: r.Site, Expected: r.Target})
 	}
+	return scores
 }
 
 func gap(diagnostics []cg.Diagnostic, s site, kind cg.RelationKind) string {

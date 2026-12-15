@@ -140,7 +140,7 @@ func TestRepositories(t *testing.T) {
 				r.Input.Profile = "CPython AST; reviewed bindings; UTF-8; source root=" + repo.SourceRoot
 			}
 			if repo.Language == "typescript" {
-				r.Input.Profile = "TypeScript AST and static source bindings; original tsconfig; source workspaces only; no third-party packages; profile=typescript/" + repo.Name + ".json"
+				r.Input.Profile = "TypeScript AST and static source bindings; original tsconfig; source workspaces only; no third-party packages; workspace root exports; profile=typescript/" + repo.Name + ".json"
 			}
 			if info, ok := debug.ReadBuildInfo(); ok {
 				r.Subject.BuildInfo = info.String()
@@ -164,13 +164,18 @@ func TestRepositories(t *testing.T) {
 			var o *oracle
 			var docs []cg.Document
 			var inventory []inputFile
+			var entries map[string]string
 			if repo.Language == "python" {
 				var version string
 				o, docs, inventory, version, err = loadPythonOracle(ctx, root, repo.SourceRoot, "python/"+repo.Name+".json")
 				r.Evaluator.Toolchain += "; CPython " + version
 			} else if repo.Language == "typescript" {
 				var version string
-				o, docs, inventory, version, err = loadTypeScriptOracle(ctx, root, "typescript/"+repo.Name+".json")
+				profile := "typescript/" + repo.Name + ".json"
+				o, docs, inventory, version, err = loadTypeScriptOracle(ctx, root, profile)
+				if err == nil {
+					o.Workspaces, entries, err = workspaceEntries(root, profile, docs)
+				}
 				r.Evaluator.Toolchain += "; " + version
 			} else {
 				o, docs, inventory, err = loadOracle(ctx, root)
@@ -183,13 +188,11 @@ func TestRepositories(t *testing.T) {
 			r.OracleDiagnostics = len(o.Diagnostics)
 			writeJSON(t, filepath.Join(dir, "oracle.json"), o)
 			var a observed
+			var control *evaluation
 			if *reevaluateDir != "" {
 				a, r.Subject, r.ReevaluatedFrom, err = readObservation(filepath.Join(*reevaluateDir, repo.Name), r.Input)
 			} else {
-				a, err = observe(ctx, o.Module, repo.Commit, docs)
-				if err == nil {
-					r.Projection, err = measureProjection(ctx, o.Module, repo.Commit, a)
-				}
+				a, control, r.Projection, err = observeRepository(ctx, o, repo.Commit, docs, entries)
 			}
 			if err != nil {
 				r.Error = err.Error()
@@ -197,6 +200,17 @@ func TestRepositories(t *testing.T) {
 			}
 			writeJSON(t, filepath.Join(dir, "graph.json"), a)
 			e := evaluate(o, a)
+			if control != nil {
+				if control.Verdict == "failed" {
+					e.Verdict = "failed"
+					t.Error("source-only control failed")
+				}
+				for k, m := range control.Measurements {
+					if strings.HasPrefix(k, "boundary/") {
+						e.Measurements["source_only/"+k] = m
+					}
+				}
+			}
 			r.Status, r.Evaluation = "measured", &e
 			if *baselineDir != "" {
 				data, err := os.ReadFile(filepath.Join(*baselineDir, repo.Name, "report.json"))
@@ -258,11 +272,40 @@ func corpusOptions(module string) cg.Options {
 	// declarations; these evaluation limits do not change library defaults.
 	return cg.Options{ModulePath: module, MaxDocuments: 2000, MaxNodes: 250000, MaxRelations: 500000, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
 }
+
+func observeRepository(ctx context.Context, o *oracle, snapshot string, docs []cg.Document, entries map[string]string) (observed, *evaluation, *projectionReport, error) {
+	opts := corpusOptions(o.Module)
+	b, err := cg.NewBuilder(snapshot, opts)
+	if err != nil {
+		return observed{}, nil, nil, err
+	}
+	a, err := observeSources(ctx, b, docs)
+	if err != nil {
+		return observed{}, nil, nil, err
+	}
+	var control *evaluation
+	if len(entries) > 0 {
+		source := evaluate(o, a)
+		control = &source
+		opts.ResolutionContext = workspaceResolution(entries, a.Facts)
+		a, err = observeWorkspace(ctx, b, a, opts.ResolutionContext)
+		if err != nil {
+			return observed{}, nil, nil, err
+		}
+	}
+	projection, err := measureProjection(ctx, opts, snapshot, a)
+	return a, control, projection, err
+}
+
 func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (observed, error) {
 	builder, err := cg.NewBuilder(snapshot, corpusOptions(module))
 	if err != nil {
 		return observed{}, err
 	}
+	return observeSources(ctx, builder, docs)
+}
+
+func observeSources(ctx context.Context, builder *cg.Builder, docs []cg.Document) (observed, error) {
 	if err := builder.AddDocuments(ctx, docs...); err != nil {
 		return observed{}, err
 	}
@@ -290,6 +333,10 @@ func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (
 		}
 		a.Facts = append(a.Facts, facts)
 	}
+	return a, checkQueries(ctx, g, a)
+}
+
+func checkQueries(ctx context.Context, g *cg.Graph, a observed) error {
 	// Compare every original fact with the direct accessors. Cypher also exposes
 	// document and directory dependencies derived from those same facts.
 	for _, check := range []struct {
@@ -301,10 +348,10 @@ func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (
 	} {
 		rows, err := g.Query(ctx, check.query, nil)
 		if err != nil {
-			return a, err
+			return err
 		}
 		if len(rows) != len(check.values) {
-			return a, fmt.Errorf("query projection count: %s", check.query)
+			return fmt.Errorf("query projection count: %s", check.query)
 		}
 		seen := map[string]bool{}
 		for _, row := range rows {
@@ -317,12 +364,12 @@ func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (
 				id = v.ID
 			}
 			if seen[id] || !reflect.DeepEqual(check.values[id], value) {
-				return a, fmt.Errorf("query projection differs: %s", id)
+				return fmt.Errorf("query projection differs: %s", id)
 			}
 			seen[id] = true
 		}
 	}
-	return a, nil
+	return nil
 }
 
 func nodeValues(nodes []cg.Node) map[string]any {

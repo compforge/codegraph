@@ -18,7 +18,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 		if known {
 			for _, match := range matches {
-				if files[match.Path].Declarations[match.Declaration].Kind != "method" {
+				if d := files[match.Path].Declarations[match.Declaration]; d.Kind != "method" || accessor(d) != "" {
 					continue
 				}
 				basis := "receiver_binding"
@@ -108,6 +108,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			}
 		}
 		for _, target := range targets {
+			if target.IsDeclaration() && accessor(files[target.Path].Declarations[target.Declaration]) != "" {
+				continue
+			}
 			basis := hint.Basis
 			confidence := analysis.Constrained
 			if hint.Kind == "method" && hint.ReceiverType == "" {

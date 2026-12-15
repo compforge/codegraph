@@ -64,7 +64,10 @@ func signatureRules(entry grammars.LangEntry) []canopy.SignatureRule {
 	rules := canopy.SignatureRules(entry)
 	switch entry.Name {
 	case "javascript", "typescript", "tsx":
-		for _, rule := range rules {
+		for i, rule := range rules {
+			if entry.Name != "javascript" && rule.NodeType == "method_definition" {
+				rules[i].ModifierNodeTypes = append(rule.ModifierNodeTypes, "get", "set")
+			}
 			if rule.NodeType == "variable_declarator" {
 				rule.Ancestors = nil
 				rules = append(rules, rule)

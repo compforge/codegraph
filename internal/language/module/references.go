@@ -27,7 +27,7 @@ func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (a
 			return analysis.ReferenceBinding{}, err
 		}
 		if known {
-			targets := v.memberBindings(matches, r.Kind == analysis.CallTargetUse)
+			targets := v.memberBindings(matches, r.Kind)
 			return analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}, nil
 		}
 		return analysis.ReferenceBinding{Reason: "receiver_type_unknown"}, nil

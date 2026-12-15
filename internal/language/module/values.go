@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/pkg"
 )
 
 type valueResolver struct {
@@ -127,13 +128,27 @@ func (v *valueResolver) receiverMembers(f analysis.Facts, at analysis.Span, name
 }
 
 // Name lookup resolves shadowing before the operation selects methods or data.
-func (v *valueResolver) memberBindings(matches []analysis.MethodTarget, includeMethods bool) []bindingTarget {
+func (v *valueResolver) memberBindings(matches []analysis.MethodTarget, use pkg.RelationKind) []bindingTarget {
 	var targets []bindingTarget
 	for _, match := range matches {
 		target := match.BindingTarget
-		kind := v.files[match.Path].Declarations[match.Declaration].Kind
-		if kind == "method" && !includeMethods {
-			continue
+		d := v.files[match.Path].Declarations[match.Declaration]
+		kind := d.Kind
+		if kind == "method" {
+			switch accessor(d) {
+			case "get":
+				if use == pkg.Writes || use == analysis.ReadWriteUse || use == analysis.CallTargetUse {
+					continue
+				}
+			case "set":
+				if use != pkg.Writes {
+					continue
+				}
+			default:
+				if use != analysis.CallTargetUse {
+					continue
+				}
+			}
 		}
 		if match.Inherited || len(matches) > 1 || kind == "field" || kind == "method" {
 			target.Confidence = target.Confidence.Weaker(analysis.Constrained)
@@ -151,6 +166,9 @@ func (v *valueResolver) infer(site analysis.ExpressionKey, read analysis.ReadTyp
 		return nil, nil
 	}
 	expr := f.Values.Values[site.Span]
+	if callback, ok := f.Values.Callbacks[site.Span]; ok && expr.Op == 0 {
+		return v.callbackType(f, callback, read)
+	}
 	var input analysis.Type
 	switch expr.Op {
 	case analysis.ValueName:
@@ -218,7 +236,7 @@ func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input a
 		if err != nil {
 			return analysis.Type{}, err
 		}
-		return v.resultType(v.memberBindings(matches, false), expr.Op, read)
+		return v.resultType(v.memberBindings(matches, pkg.Reads), expr.Op, read)
 	}
 	return analysis.Type{}, nil
 }
@@ -238,7 +256,7 @@ func (v *valueResolver) methodResult(input analysis.Type, expr analysis.ValueExp
 		return analysis.Type{}, err
 	}
 	target := matches[0].BindingTarget
-	if v.files[target.Path].Declarations[target.Declaration].Kind != "method" {
+	if d := v.files[target.Path].Declarations[target.Declaration]; d.Kind != "method" || accessor(d) != "" {
 		return analysis.Type{}, nil
 	}
 	// An annotated method describes the return contract, not runtime dispatch.
@@ -257,10 +275,88 @@ func (v *valueResolver) resultType(targets []bindingTarget, op analysis.ValueOp,
 	}
 	at := owner.Declarations[target.Declaration].NameSpan
 	seed := owner.Values.Values[at]
-	if op == analysis.CallResult || op == analysis.MethodResult {
+	if op == analysis.CallResult || op == analysis.MethodResult || accessor(owner.Declarations[target.Declaration]) == "get" {
 		seed = owner.Values.Results[at]
 	}
 	t, err := v.declared(owner, seed, read)
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err
+}
+
+// +spec=Contextual callback types require a unique interface member. Resolve type arguments at the application site and concrete parameter types at the declaration site.
+// +link=component://docs/languages.md
+func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackParameter, read analysis.ReadType) (analysis.TypeSet, error) {
+	contract := hint.Contract
+	confidence := analysis.Constrained
+	if hint.Callee.Op != 0 {
+		targets, err := v.named(f, hint.Callee.Name, "", hint.Callee.Input)
+		if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
+			return nil, err
+		}
+		target := targets[0]
+		f = v.files[target.Path]
+		decl := f.Declarations[target.Declaration]
+		if f.Values == nil || decl.Kind != "function" && !decl.Callable {
+			return nil, nil
+		}
+		params := f.Values.Parameters[decl.NameSpan]
+		if hint.Argument >= len(params) {
+			return nil, nil
+		}
+		contract = params[hint.Argument]
+		confidence = confidence.Weaker(target.Confidence)
+	}
+	if contract.Type.Op != analysis.NamedType {
+		return nil, nil
+	}
+	owner, err := v.declared(f, contract.Type, read)
+	if err != nil || !owner.Symbol.Anchor.IsDeclaration() || len(owner.Layers) != 0 {
+		return nil, err
+	}
+	matches, err := v.instanceMembers(owner, hint.Member)
+	if err != nil || len(matches) != 1 || matches[0].Inherited {
+		return nil, err
+	}
+	m := matches[0]
+	source := v.files[m.Path]
+	decl := source.Declarations[m.Declaration]
+	if decl.Parent < 0 || source.Values == nil {
+		return nil, nil
+	}
+	parent := source.Declarations[decl.Parent]
+	params := source.Values.Parameters[decl.NameSpan]
+	if parent.Kind != "interface" || hint.Position >= len(params) {
+		return nil, nil
+	}
+	param := params[hint.Position]
+	if len(param.Arguments) != 0 {
+		return nil, nil
+	}
+	typ := param.Type
+	if typ.Op == analysis.NamedType && typ.Qualifier == "" {
+		if i := slices.Index(source.Values.TypeParameters[parent.NameSpan], typ.Name); i >= 0 {
+			if i >= len(contract.Arguments) || len(typ.Layers) != 0 {
+				return nil, nil
+			}
+			typ = contract.Arguments[i]
+			source = f
+		}
+	}
+	t, err := v.declared(source, typ, read)
+	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+		return nil, err
+	}
+	t.Confidence = t.Confidence.Weaker(confidence).Weaker(m.Confidence)
+	return analysis.TypeSet{t}, nil
+}
+
+func accessor(d analysis.Declaration) string {
+	if d.Method != nil {
+		for _, m := range d.Method.Modifiers {
+			if m.NodeType == "get" || m.NodeType == "set" {
+				return m.NodeType
+			}
+		}
+	}
+	return ""
 }

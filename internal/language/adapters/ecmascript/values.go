@@ -16,6 +16,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang, root := tree.Language(), tree.RootNode()
 	flow := &analysis.ValueFlow{
 		Values: map[Span]analysis.ValueExpr{}, Results: map[Span]analysis.ValueExpr{}, Receivers: map[Span]Span{},
+		Callbacks: map[Span]analysis.CallbackParameter{}, Parameters: map[Span][]analysis.TypeApplication{}, TypeParameters: map[Span][]string{},
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -35,7 +36,21 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 	}
 	for _, s := range facts.Signatures {
+		signature := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
+		// A generic method may shadow its interface's type parameters.
+		contextual := s.NodeType == "method_signature" && len(s.TypeParameters) == 0 || s.Kind == "function"
 		for _, p := range s.Parameters {
+			// TypeScript's explicit this parameter has no argument position.
+			if p.Name == "this" || p.Name == "" && p.Type != "" && isThisParameter(root, lang, p) {
+				continue
+			}
+			if contextual {
+				var param analysis.TypeApplication
+				if p.Type != "" && !p.Variadic {
+					param = application(f, lang, syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte))
+				}
+				flow.Parameters[signature] = append(flow.Parameters[signature], param)
+			}
 			if p.Type == "" || p.Variadic {
 				continue
 			}
@@ -52,15 +67,14 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			flow.Values[at] = annotation(p.TypeStartByte, p.TypeEndByte)
 		}
-		at := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
 		for _, modifier := range s.Modifiers {
 			if modifier.NodeType == "static" {
-				flow.Static[at] = true
+				flow.Static[signature] = true
 			}
 		}
 		if len(s.Results) == 1 && s.Name != "" {
 			r := s.Results[0]
-			flow.Results[at] = annotation(r.TypeStartByte, r.TypeEndByte)
+			flow.Results[signature] = annotation(r.TypeStartByte, r.TypeEndByte)
 		}
 	}
 	operand := func(n *gts.Node) Span {
@@ -75,6 +89,19 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		switch n.Type(lang) {
+		case "interface_declaration":
+			if params := field("type_parameters"); params != nil {
+				at := syntax.NodeSpan(field("name"))
+				for i := 0; i < params.NamedChildCount(); i++ {
+					if name := params.NamedChild(i).ChildByFieldName("name", lang); name != nil {
+						flow.TypeParameters[at] = append(flow.TypeParameters[at], name.Text(f.Source))
+					}
+				}
+			}
+		case "property_signature":
+			recordCallbackSignature(f, lang, n)
+		case "object":
+			recordCallbacks(f, lang, n, arguments)
 		case "type_alias_declaration":
 			if field("type_parameters") == nil {
 				flow.Values[syntax.NodeSpan(field("name"))] = namedValueType(f, lang, field("value"))
@@ -285,30 +312,35 @@ func bindArrayCallback(flow *analysis.ValueFlow, lang *gts.Language, fn *gts.Nod
 	default:
 		return
 	}
-	bind := func(name *gts.Node) {
-		if name == nil {
+	forEachUntypedParameter(fn, lang, func(name *gts.Node, index int) {
+		if index < first || index > last {
 			return
 		}
 		site := syntax.NodeSpan(name)
 		if _, typed := flow.Values[site]; !typed {
 			flow.Values[site] = analysis.ValueExpr{Op: analysis.ContextualElement, Input: recv}
 		}
-	}
-	if first == 0 {
-		bind(fn.ChildByFieldName("parameter", lang))
+	})
+}
+
+func forEachUntypedParameter(fn *gts.Node, lang *gts.Language, bind func(*gts.Node, int)) {
+	if name := fn.ChildByFieldName("parameter", lang); name != nil {
+		bind(name, 0)
 	}
 	params := fn.ChildByFieldName("parameters", lang)
 	if params == nil {
 		return
 	}
 	index := 0
-	for i := 0; i < params.NamedChildCount() && index <= last; i++ {
+	for i := 0; i < params.NamedChildCount(); i++ {
 		param := params.NamedChild(i)
 		if param.Type(lang) == "comment" {
 			continue
 		}
-		if index >= first && param.Type(lang) == "required_parameter" && param.ChildByFieldName("type", lang) == nil && param.ChildByFieldName("value", lang) == nil {
-			bind(param.ChildByFieldName("pattern", lang))
+		if param.Type(lang) == "required_parameter" && param.ChildByFieldName("type", lang) == nil && param.ChildByFieldName("value", lang) == nil {
+			if name := param.ChildByFieldName("pattern", lang); name != nil {
+				bind(name, index)
+			}
 		}
 		index++
 	}
