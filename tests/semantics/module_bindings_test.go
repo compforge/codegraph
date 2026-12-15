@@ -216,3 +216,40 @@ func TestStarDoesNotForwardDefaultOrNamespaceMembers(t *testing.T) {
 		}
 	}
 }
+
+// +case=Bare relative directory imports use only the directory index, including the snapshot root and dotted directory names.
+func TestDirectoryIndexImports(t *testing.T) {
+	for _, tc := range []struct{ file, specifier, entry, decoy string }{
+		{"app.ts", ".", "index.ts", "..ts"},
+		{"child/view.js", "..", "index.js", "child/index.js"},
+		{"pkg/view.ts", ".", "pkg/index.ts", "pkg.ts"},
+		{"pkg/child/view.ts", "..", "pkg/index.ts", "pkg.ts"},
+		{"v1.js/view.ts", ".", "v1.js/index.ts", "v1.ts"},
+		{"pkg/view.ts", ".", "", "pkg.ts"},
+		{"app.ts", "..", "", "index.ts"},
+		{"app.ts", ".hidden", "", "index.ts"},
+	} {
+		t.Run(tc.file+"_"+tc.specifier+"_"+tc.entry, func(t *testing.T) {
+			docs := []codegraph.Document{{Path: tc.file, Content: []byte("import { work } from '" + tc.specifier + "'; export function entry(){work()}")}}
+			for _, name := range []string{tc.entry, tc.decoy} {
+				if name != "" {
+					docs = append(docs, codegraph.Document{Path: name, Content: []byte("export function work(){}")})
+				}
+			}
+			g, _, err := codegraph.Build(t.Context(), "directory-import", docs, codegraph.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := query(t, g, `MATCH (:Function {name:'entry'})-[r:calls]->(w:Function {name:'work'}) RETURN w.path AS target, r.confidence AS confidence`, nil)
+			if tc.entry == "" {
+				if len(rows) != 0 {
+					t.Fatal("unexpected fallback", rows)
+				}
+				return
+			}
+			if len(rows) != 1 || rows[0]["target"] != tc.entry || rows[0]["confidence"] != "exact" {
+				t.Fatalf("want %s, got %v", tc.entry, rows)
+			}
+		})
+	}
+}

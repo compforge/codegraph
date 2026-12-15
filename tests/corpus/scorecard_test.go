@@ -171,6 +171,11 @@ func renderScorecard(s corpusScorecard) string {
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d |\n", l.Language, name, percentage(m.Found, m.Found+m.Unexpected), percentage(m.Found, m.Expected), m.Unexpected)
 		}
 	}
+	b.WriteString("\n## Direct dependency coverage\n\nDistinct directed pairs implied by internal references and calls. Other dependency kinds can also support a pair.\n\n| Language | Document recall | Directory recall |\n|---|---:|---:|\n")
+	for _, l := range s.Languages {
+		docs, dirs := l.Facts["boundary/document_pairs"], l.Facts["boundary/directory_pairs"]
+		fmt.Fprintf(&b, "| %s | %s | %s |\n", l.Language, percentage(docs.Found, docs.Expected), percentage(dirs.Found, dirs.Expected))
+	}
 	b.WriteString("\n## Code organization\n\nNamespace identity includes kind, name, qualified name and contributing documents. Namespace nesting is scored separately from declaration membership; edge kinds, endpoints and source occurrences must match.\n\n")
 	b.WriteString("| Language | Structure | Oracle-match precision | Recall | Unexpected |\n|---|---|---:|---:|---:|\n")
 	for _, l := range s.Languages {

@@ -107,3 +107,47 @@ func TestTypeScriptOracleScoring(t *testing.T) {
 		t.Fatal("accepted compiler parse failure")
 	}
 }
+
+// +case=A type imported through a directory index is used by the property in an inline return type, even when declaration spans disagree on the semicolon.
+func TestDirectoryImportPropertyOwner(t *testing.T) {
+	root := fixtureRoot(t, map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"module":"ESNext","moduleResolution":"bundler"},"include":["src"]}`,
+		"src/index.ts":  `export interface Token { id:string }`,
+		"src/use.ts":    `import type {Token} from "."; export function read(): { token: Token; } { throw 0 }`,
+	})
+	profile := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(profile, []byte(`{"projects":[{"config":"tsconfig.json","sourceRoot":"src"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	o, docs, _, _, err := loadTypeScriptOracle(t.Context(), root, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := observe(t.Context(), "", "directory", docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "relation_occurrences/references"
+	e := evaluate(o, a)
+	if m := e.Measurements[key]; m == nil || m.Expected != 1 || m.Found != 1 || m.Unexpected != 0 {
+		t.Fatalf("property type reference: %+v; %v", m, e.Findings)
+	}
+	var fn string
+	for _, n := range a.Nodes {
+		if n.Kind == cg.Function && n.Name == "read" {
+			fn = n.ID
+		}
+	}
+	if fn == "" {
+		t.Fatal("missing enclosing function")
+	}
+	for i, r := range a.Relations {
+		if r.Kind == cg.UsesType {
+			a.Relations[i].Source = fn
+		}
+	}
+	bad := evaluate(o, a)
+	if m := bad.Measurements[key]; m.Found != 0 || m.Unexpected != 1 {
+		t.Fatalf("wrong source accepted: %+v", m)
+	}
+}

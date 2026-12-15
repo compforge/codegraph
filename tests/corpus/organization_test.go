@@ -62,7 +62,10 @@ func completeOrganizations(o *oracle, docs []cg.Document) {
 			source := "file:" + u.Site.Path
 			size := int(^uint(0) >> 1)
 			for k, d := range o.Declarations {
-				if d.Supported && d.Span.Path == u.Site.Path && d.Span.Start <= u.Site.Start && d.Span.End >= u.Site.End && d.Span.End-d.Span.Start < size {
+				// A TypeScript property can own a reference inside its written type
+				// even though full property declarations are scored outside the contract.
+				ownsUse := d.Supported || d.Kind == cg.Property && d.Reason == "property"
+				if ownsUse && d.Span.Path == u.Site.Path && d.Span.Start <= u.Site.Start && d.Span.End >= u.Site.End && d.Span.End-d.Span.Start < size {
 					source = k
 					size = d.Span.End - d.Span.Start
 				}
