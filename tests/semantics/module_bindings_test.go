@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/compforge/codegraph"
@@ -310,5 +311,93 @@ func TestInlineTypeImport(t *testing.T) {
 				t.Fatalf("import sites: %v", seen)
 			}
 		})
+	}
+}
+
+// +case=An awaited module supplies the export at the destructuring key. Its local name can differ or shadow another declaration.
+func TestDynamicImportBindings(t *testing.T) {
+	const source = `export async function run() {
+    const { start: launch } = await import("./index")
+    const [, mod, { stop }] = await Promise.all([import("./other"), /* first */ import("./lib"), import("./other")])
+    const { start, stop: finish } = mod
+    return [start, launch, finish, stop]
+}`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			g, report, err := codegraph.Build(t.Context(), "dynamic", []codegraph.Document{
+				{Path: "use" + ext, Content: []byte(source)},
+				{Path: "index.js", Content: []byte(`export { begin as start } from "./impl"`)},
+				{Path: "impl.js", Content: []byte(`export function begin() {}`)},
+				{Path: "lib.js", Content: []byte(`export function start() {} export function stop() {}`)},
+				{Path: "other.js", Content: []byte(`export function start() {} export function stop() {}`)},
+			}, codegraph.Options{Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]string{
+				strings.Index(source, "start: launch"): "impl.js/begin",
+				strings.Index(source, "stop }"):        "other.js/stop",
+				strings.Index(source, "start, stop"):   "lib.js/start",
+				strings.Index(source, "stop: finish"):  "lib.js/stop",
+			}
+			for _, r := range g.Relations() {
+				if r.Kind != codegraph.Reads || r.Location.Path != "use"+ext {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Location.Path == r.Location.Path {
+					continue
+				}
+				at := r.Location.StartByte
+				if got := n.Location.Path + "/" + n.Name; want[at] != got {
+					t.Errorf("unexpected read at %d: %s", at, got)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing reads %v, diagnostics %+v", want, report.Diagnostics)
+			}
+		})
+	}
+}
+
+// +case=Unproven positions, shadowed names and mutable namespace aliases cannot identify an export.
+func TestDynamicImportBoundaries(t *testing.T) {
+	const source = `async function run(path, xs) {
+    const { start: pending } = import("./lib")
+    const { start: dynamic } = await import(path)
+    const [, loose] = await Promise.all([...xs, import("./lib")])
+    const { start: spread } = loose
+    let mutable = await import("./lib")
+    const { start: changed } = mutable
+    const ns = await import("./lib")
+    { const ns = {}; const { start: hidden } = ns }
+    const { start: fallback = null } = ns
+    const { start: valid } = ns
+}
+async function other(Promise) {
+    const [mod] = await Promise.all([import("./lib")])
+    const { start } = mod
+}`
+	g, _, err := codegraph.Build(t.Context(), "dynamic", []codegraph.Document{
+		{Path: "use.ts", Content: []byte(source)},
+		{Path: "lib.ts", Content: []byte("export function start() {}")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Location.Path == "use.ts" && r.Kind == codegraph.Reads {
+			if n, _ := g.Node(r.Target); n.Name == "start" {
+				if r.Location.StartByte != strings.Index(source, "start: valid") {
+					t.Errorf("unproven export at %d", r.Location.StartByte)
+				}
+				hits++
+			}
+		}
+	}
+	if hits != 1 {
+		t.Fatalf("got %d reads, want only the outer namespace", hits)
 	}
 }

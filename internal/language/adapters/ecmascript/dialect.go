@@ -10,9 +10,12 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-type Dialect struct{}
+// Each extraction keeps the call-to-import index only until lexical binding.
+type Dialect struct {
+	dynamicImports map[Span]int
+}
 
-func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
+func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	recordDeclarationCoverage(f, tree)
 	attachDocumentation(f, tree)
 	lang := tree.Language()
@@ -61,18 +64,27 @@ func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		if typ == "import_type" {
 			addTypeImport(f, n, lang)
 		}
-		if typ == "call_expression" {
-			fn := n.ChildByFieldName("function", lang)
-			if fn == nil {
+		if typ != "call_expression" {
+			return
+		}
+		fn := n.ChildByFieldName("function", lang)
+		if fn == nil {
+			return
+		}
+		switch fn.Text(f.Source) {
+		case "import", "require", "require.resolve":
+			site := syntax.NodeSpan(n)
+			args := arguments[site]
+			if len(args) != 1 {
 				return
 			}
-			switch fn.Text(f.Source) {
-			case "import", "require", "require.resolve":
-				args := arguments[syntax.NodeSpan(n)]
-				if len(args) == 1 {
-					arg := args[0]
-					addModuleImport(f, syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte), lang)
+			arg := args[0]
+			imp := addModuleImport(f, syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte), lang)
+			if fn.Type(lang) == "import" && !imp.Dynamic {
+				if d.dynamicImports == nil {
+					d.dynamicImports = make(map[Span]int)
 				}
+				d.dynamicImports[site] = len(f.Imports) - 1
 			}
 		}
 	})

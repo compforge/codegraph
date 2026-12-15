@@ -7,7 +7,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
+func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
 	l := analysis.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
 	constructors := make(map[syntax.Span]canopy.CallRef)
@@ -36,6 +36,7 @@ func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis
 			pattern(n.NamedChild(i), owner, scope, kind)
 		}
 	}
+	var constants []*gts.Node
 	var visit func(*gts.Node, int, int)
 	visit = func(n *gts.Node, scope, fn int) {
 		typ := n.Type(lang)
@@ -73,9 +74,14 @@ func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis
 			if typ == "variable_declaration" {
 				target = fn
 			}
+			kind := n.ChildByFieldName("kind", lang)
+			track := len(d.dynamicImports) > 0 && kind != nil && kind.Text(f.Source) == "const"
 			for i := 0; i < n.NamedChildCount(); i++ {
 				c := n.NamedChild(i)
 				if c.Type(lang) == "variable_declarator" {
+					if track {
+						constants = append(constants, c)
+					}
 					pattern(c.ChildByFieldName("name", lang), c, target, "local")
 				}
 			}
@@ -149,5 +155,6 @@ func (Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis
 	}
 	visit(tree.RootNode(), 0, 0)
 	syntax.AddLexicalImports(l, f)
+	d.bindDynamicImports(f, l, lang, constants)
 	return l
 }
