@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"iter"
 
 	"github.com/compforge/codegraph/pkg"
 )
@@ -13,19 +14,36 @@ func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis st
 		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Entities[target].NameLocation}}}
 }
 
-type MethodIndex struct {
-	index *Index
-	Bases map[Ref][]BindingTarget
+// TypeHierarchy indexes only explicit type clauses. Later method contracts
+// can also produce implements edges, but never become bases for lookup.
+// +link=component://docs/build.md
+type TypeHierarchy struct {
+	index   *Index
+	clauses map[Ref][]int
 }
 
-func NewMethodIndex(index *Index) *MethodIndex {
-	m := &MethodIndex{index: index, Bases: map[Ref][]BindingTarget{}}
-	for _, e := range index.Edges {
-		if e.Kind == "extends" {
-			m.Bases[e.Source] = append(m.Bases[e.Source], BindingTarget{Ref: e.Target, Confidence: e.Confidence})
+func (g *SemanticGraph) IndexHierarchy(ctx context.Context) error {
+	h := &TypeHierarchy{index: g.Index, clauses: map[Ref][]int{}}
+	for i, e := range g.Index.Edges {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if e.Kind == pkg.Extends || e.Kind == pkg.Implements {
+			h.clauses[e.Source] = append(h.clauses[e.Source], i)
 		}
 	}
-	return m
+	g.Hierarchy = h
+	return nil
+}
+
+func (h *TypeHierarchy) Clauses(owner Ref) iter.Seq2[int, Edge] {
+	return func(yield func(int, Edge) bool) {
+		for _, id := range h.clauses[owner] {
+			if !yield(id, h.index.Edges[id]) {
+				return
+			}
+		}
+	}
 }
 
 type MethodTarget struct {
@@ -34,14 +52,14 @@ type MethodTarget struct {
 }
 
 // +why=`Direct methods stop lookup on that inheritance branch; multiple base branches remain candidates without runtime MRO proof`
-func (index *MethodIndex) Lookup(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
-	return index.LookupMember(ctx, roots, name, func(r Ref) bool {
-		return index.index.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
+func (h *TypeHierarchy) Lookup(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
+	return h.LookupMember(ctx, roots, name, func(r Ref) bool {
+		return h.index.Files[r.Path].Declarations[r.Declaration].Kind == "method" && eligible(r)
 	}, limit)
 }
 
 // LookupMember follows bound bases, stopping at a matching declaration on each branch.
-func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
+func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget, name string, eligible func(Ref) bool, limit int) ([]MethodTarget, error) {
 	type visit struct {
 		owner     BindingTarget
 		inherited bool
@@ -58,7 +76,7 @@ func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarge
 			return nil, err
 		}
 		item := queue[head]
-		symbol := index.index.SymbolOf(item.owner.Ref)
+		symbol := h.index.SymbolOf(item.owner.Ref)
 		if prior, ok := seen[symbol.ID]; ok && prior.AtLeast(item.owner.Confidence) {
 			continue
 		}
@@ -68,7 +86,7 @@ func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarge
 		// A direct member in any contributing declaration shadows the bases
 		// of the entire symbol, including bases declared in a different part.
 		for _, part := range symbol.Declarations {
-			for _, target := range index.index.Namespace(part).Members(name) {
+			for _, target := range h.index.Namespace(part).Members(name) {
 				if !target.IsDeclaration() || !eligible(target) {
 					continue
 				}
@@ -90,7 +108,11 @@ func (index *MethodIndex) LookupMember(ctx context.Context, roots []BindingTarge
 		}
 
 		for _, part := range symbol.Declarations {
-			for _, base := range index.Bases[part] {
+			for _, e := range h.Clauses(part) {
+				if e.Kind != pkg.Extends {
+					continue
+				}
+				base := BindingTarget{Ref: e.Target, Confidence: e.Confidence}
 				base.Confidence = base.Confidence.Weaker(item.owner.Confidence)
 				queue = append(queue, visit{base, true})
 			}

@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
+func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
 	var proofs []analysis.TargetProof
 
 	type proofKey struct {
@@ -31,7 +31,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 	// result propagation. Failed selection must not fall back to a namesake.
 	var fallback []CallTarget
 	bindMethod := func(selector methodSelector) error {
-		members, known, err := goMembers(ctx, f, selector.name, selector.receivers, files, module, methods, limit)
+		members, known, err := goMembers(ctx, f, selector.name, selector.receivers, files, methods, limit)
 		if err != nil {
 			return err
 		}
@@ -71,7 +71,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 
 		paths := methods.namespaces.ScopeFiles(f)
 		if hint.Module != "" {
-			paths = importedFiles(f, methods.namespaces, module)[hint.Module]
+			paths = methods.namespaces.importedFiles(f)[hint.Module]
 			if len(paths) == 0 {
 				// A same-package type expression is syntactically indistinguishable
 				// from an imported function until the package namespace is available.

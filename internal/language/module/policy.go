@@ -1,6 +1,8 @@
 package module
 
 import (
+	"context"
+
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
@@ -31,26 +33,52 @@ type NamespaceIndex struct {
 	policy Policy
 }
 
-func (x *NamespaceIndex) ModulePaths(f analysis.Facts, imp analysis.Import) []string {
-	var out []string
-	for _, p := range x.ImportPaths(f, imp) {
-		if target, ok := x.Files[p]; ok && x.policy.Compatible(target.Language) {
-			out = append(out, p)
+// +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
+// +link=component://docs/build.md
+func (r rules) moduleTargets(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	x := g.Index
+	if x.Modules == nil {
+		x.Modules = make(map[analysis.ImportKey]analysis.ModuleMatch)
+	}
+	for _, path := range paths {
+		f := x.Files[path]
+		for i, imp := range f.Imports {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if imp.Dynamic || f.External != nil && f.External.Import(i) {
+				continue
+			}
+			key := imp.Key(path)
+			resolved, supplied := x.Resolution.Import(f, imp)
+			candidates := resolved.Targets
+			if !supplied {
+				candidates = r.policy.ImportPaths(f, imp, x.Files)
+			}
+			match := analysis.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
+			limit -= len(match.Gitlinks)
+			if limit < 0 {
+				return analysis.ErrEvidenceLimit
+			}
+			for _, p := range candidates {
+				if target, ok := x.Files[p]; ok && r.policy.Compatible(target.Language) {
+					if limit == 0 {
+						return analysis.ErrEvidenceLimit
+					}
+					limit--
+					match.Documents = append(match.Documents, p)
+				}
+			}
+			x.Modules[key] = match
 		}
 	}
-	return out
+	return nil
 }
-func (x *NamespaceIndex) ScopeFiles(f analysis.Facts) []string { return []string{f.Path} }
 
-func (x *NamespaceIndex) ImportPaths(f analysis.Facts, imp analysis.Import) []string {
-	if imp.Dynamic {
-		return nil
-	}
-	if resolved, ok := x.Resolution.Import(f, imp); ok {
-		return resolved.Targets
-	}
-	return x.policy.ImportPaths(f, imp, x.Files)
+func (x *NamespaceIndex) ModulePaths(f analysis.Facts, imp analysis.Import) []string {
+	return x.Modules[imp.Key(f.Path)].Documents
 }
+
 func (x *NamespaceIndex) ImportConfidence(f analysis.Facts, imp analysis.Import, count int) analysis.Confidence {
 	resolved, ok := x.Resolution.Import(f, imp)
 	if ok {

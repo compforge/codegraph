@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func goCompositeKeyTargets(ctx context.Context, f analysis.Facts, ref analysis.Reference, files map[string]analysis.Facts, namespaces *NamespaceIndex, module string, limit int) ([]Ref, bool, error) {
+func goCompositeKeyTargets(ctx context.Context, f analysis.Facts, ref analysis.Reference, files map[string]analysis.Facts, namespaces *NamespaceIndex, limit int) ([]Ref, bool, error) {
 	var fields []Ref
 	seen := map[Ref]bool{}
 	unique := map[Ref]bool{}
@@ -46,7 +46,7 @@ func goCompositeKeyTargets(ctx context.Context, f analysis.Facts, ref analysis.R
 				targets = append(targets, analysis.SourceRef(source.Path, hint.Target))
 			}
 		} else if hint.Name != "" {
-			for _, target := range goTypeTargets(source, hint.Name, hint.Module, files, namespaces, module) {
+			for _, target := range goTypeTargets(source, hint.Name, hint.Module, files, namespaces) {
 				targets = append(targets, target.Ref)
 			}
 		}

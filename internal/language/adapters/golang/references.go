@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) error {
+func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) error {
 	bind := func(path string, ordinal int, targets []Ref, c analysis.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
 			return ErrEdgeLimit
@@ -27,7 +27,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 	}
 	for _, name := range names {
 		f := files[name]
-		imports := importedFiles(f, methods.namespaces, module)
+		imports := methods.namespaces.importedFiles(f)
 		for ordinal, r := range f.CandidateReferences {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -37,7 +37,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 			if usage(r.Extension).Key != nil {
 				var ordinary bool
 				var err error
-				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, methods.namespaces, module, result.Remaining(limit))
+				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, methods.namespaces, result.Remaining(limit))
 				if err != nil {
 					return err
 				}
@@ -53,7 +53,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 				receivers = []*GoType{{Name: r.Receiver}}
 			}
 			if r.Member || len(receivers) > 0 {
-				found, _, err := goMembers(ctx, f, r.Name, receivers, files, module, methods, result.Remaining(limit))
+				found, _, err := goMembers(ctx, f, r.Name, receivers, files, methods, result.Remaining(limit))
 				if err != nil {
 					return err
 				}

@@ -15,30 +15,26 @@ type Organizer interface {
 	Organize(context.Context, BuildScope) (Organization, error)
 }
 
-// Binder completes names, types and receiver ownership before any resolver runs.
-type Binder interface {
-	Bind(context.Context, BuildScope, *Index, int) (BindResult, error)
-}
-
 type Phase string
 
 const (
-	References Phase = "references"
-	Calls      Phase = "calls"
-	Arguments  Phase = "arguments"
-	Dispatch   Phase = "dispatch"
+	ModuleTargets Phase = "module targets"
+	Imports       Phase = "imports"
+	Receivers     Phase = "receivers"
+	Heritage      Phase = "heritage"
+	Contracts     Phase = "contracts"
+	References    Phase = "references"
+	Calls         Phase = "calls"
+	Arguments     Phase = "arguments"
+	Dispatch      Phase = "dispatch"
 )
 
-type Pass func(context.Context, *SemanticGraph, int) error
-
-// Each pass sees the completed output of its predecessors across all languages.
-// Type queries share a snapshot worklist, including during member resolution.
-type BindResult struct {
-	Edges     []Edge
-	Issues    []Gap
-	Contracts func(context.Context, *SemanticGraph, int) ([]Edge, error)
-	Passes    map[Phase]Pass
-}
+// Pass receives the whole snapshot, the documents owned by this language,
+// and the remaining evidence allowance. Rules are registered before compilation.
+// +spec=Cross-pass state belongs to the semantic graph. Adapters are shared across builds.
+// +link=component://docs/build.md
+type Pass func(ctx context.Context, graph *SemanticGraph, paths []string, limit int) error
+type Passes map[Phase]Pass
 
 type Capability struct {
 	Entrypoints                                                                           bool
@@ -49,6 +45,6 @@ type Capability struct {
 type Adapter struct {
 	Extractor Extractor
 	Organizer Organizer
-	Binder    Binder
+	Passes    Passes
 	Describe  func(grammars.LangEntry) Capability
 }

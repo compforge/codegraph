@@ -15,14 +15,14 @@ type goSelection struct {
 	fieldsOnly  bool // selections through a defined pointer type cannot denote methods
 }
 
-func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, files map[string]Facts, module string, methods *methodIndex, limit int) ([]goSelection, bool, error) {
-	lookup := goSelector{use: &f, name: name, files: files, module: module, methods: methods, limit: limit}
+func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, files map[string]Facts, methods *methodIndex, limit int) ([]goSelection, bool, error) {
+	lookup := goSelector{use: &f, name: name, files: files, methods: methods, limit: limit}
 	// A known receiver with no legal selector must never trigger a bare-name search.
 	var known bool
 	var roots []goSelection
 	add := func(source Facts, shape *GoType, addressable bool) {
 		known = true
-		for _, root := range goNamedTypeRefs(source, shape, files, module, methods) {
+		for _, root := range goNamedTypeRefs(source, shape, files, methods.namespaces) {
 			roots = append(roots, goSelection{Ref: root, addressable: addressable || shape.Pointer || shape.Addressable})
 		}
 	}
@@ -31,7 +31,7 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 			add(f, hint, false)
 			continue
 		}
-		values, err := goReceiverValues(ctx, f, hint, files, module, methods, limit)
+		values, err := goReceiverValues(ctx, f, hint, files, methods, limit)
 		if err != nil {
 			return nil, false, err
 		}
@@ -73,10 +73,10 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 }
 
 type goSelector struct {
-	use     *Facts
-	name    string
-	files   map[string]Facts
-	module  string
+	use   *Facts
+	name  string
+	files map[string]Facts
+
 	methods *methodIndex
 	limit   int
 }
@@ -171,11 +171,11 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 			continue
 		}
 		for _, embed := range shape.Embedded {
-			for _, child := range goNamedTypeRefs(owner, embed, s.files, s.module, s.methods) {
+			for _, child := range goNamedTypeRefs(owner, embed, s.files, s.methods.namespaces) {
 				embedded = append(embedded, goSelection{Ref: child, addressable: item.addressable || embed.Pointer, fieldsOnly: item.fieldsOnly})
 			}
 		}
-		for _, underlying := range goNamedTypeRefs(owner, shape, s.files, s.module, s.methods) {
+		for _, underlying := range goNamedTypeRefs(owner, shape, s.files, s.methods.namespaces) {
 			next := goSelection{Ref: underlying, addressable: item.addressable || shape.Pointer, fieldsOnly: item.fieldsOnly || shape.Pointer && (decl.Kind != "type_alias" || !item.withMethods)}
 			queue = append(queue, step{next, item.withMethods && decl.Kind == "type_alias"})
 		}

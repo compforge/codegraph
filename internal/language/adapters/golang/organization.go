@@ -33,21 +33,7 @@ func exported(name string) bool {
 
 type NamespaceIndex struct {
 	*analysis.Index
-	directories map[string][]string
-}
-
-func newNamespaces(index *analysis.Index) *NamespaceIndex {
-	x := &NamespaceIndex{Index: index, directories: map[string][]string{}}
-	for p, f := range index.Files {
-		if f.Language == "go" {
-			dir := path.Dir(p)
-			x.directories[dir] = append(x.directories[dir], p)
-		}
-	}
-	for _, paths := range x.directories {
-		sort.Strings(paths)
-	}
-	return x
+	byFile map[string]map[string][]string
 }
 
 func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysis.Organization, error) {
@@ -113,40 +99,32 @@ func (x *NamespaceIndex) ScopeFiles(f analysis.Facts) []string {
 	return out
 }
 
-func (x *NamespaceIndex) GoImportFiles(imported string) []string {
-	dir, ok := x.Resolution.GoImportDir(imported)
-	if !ok {
-		return nil
+// +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
+// +link=component://docs/build.md
+func (x *NamespaceIndex) importedFiles(f analysis.Facts) map[string][]string {
+	if imports, ok := x.byFile[f.Path]; ok {
+		return imports
 	}
-	var out []string
-	for _, p := range x.directories[dir] {
-		if !strings.HasSuffix(p, "_test.go") {
-			out = append(out, p)
-		}
+	if x.byFile == nil {
+		x.byFile = make(map[string]map[string][]string)
 	}
-	return out
-}
-
-func importedFiles(f analysis.Facts, namespaces *NamespaceIndex, module string) map[string][]string {
 	imports := map[string][]string{}
-	for _, imp := range f.Imports {
-		for _, p := range namespaces.GoImportFiles(imp.Path) {
+	x.byFile[f.Path] = imports
+	for i, imp := range f.Imports {
+		for _, target := range x.ImportTargets(analysis.ImportItemRef(f.Path, i, -1)) {
+			if x.Entities[target].Kind != "Package" {
+				continue
+			}
 			alias := imp.Alias
 			if alias == "" {
-				alias = namespaces.Files[p].Package
+				alias = x.Entities[target].Name
 			}
-			imports[alias] = append(imports[alias], p)
+			for _, e := range x.Namespace(target).Contributions() {
+				if !strings.HasSuffix(e.Path, "_test.go") {
+					imports[alias] = append(imports[alias], e.Path)
+				}
+			}
 		}
 	}
 	return imports
-}
-
-func (x *NamespaceIndex) PackageCount(paths []string) int {
-	seen := map[analysis.Ref]bool{}
-	for _, p := range paths {
-		if root, ok := x.Roots[p]; ok {
-			seen[root] = true
-		}
-	}
-	return len(seen)
 }

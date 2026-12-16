@@ -267,25 +267,9 @@ func (g *SemanticGraph) Project(ctx context.Context) error {
 	return nil
 }
 
-// Explicit type clauses are structural edges from Bind. Derived method
+// Explicit type clauses are structural edges from the heritage pass. Derived method
 // contracts do not introduce a new source occurrence.
 func (g *SemanticGraph) RecordTypeUses(ctx context.Context) error {
-	type clause struct {
-		owner Ref
-		kind  pkg.RelationKind
-		span  Span
-	}
-	edges := map[clause][]int{}
-	for i, e := range g.Index.Edges {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if e.Kind != pkg.Extends && e.Kind != pkg.Implements {
-			continue
-		}
-		k := clause{e.Source, e.Kind, e.Span}
-		edges[k] = append(edges[k], i)
-	}
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]
 		for i, h := range f.TypeRelations {
@@ -293,7 +277,12 @@ func (g *SemanticGraph) RecordTypeUses(ctx context.Context) error {
 				return err
 			}
 			kind := pkg.RelationKind(h.Kind)
-			ids := edges[clause{SourceRef(path, h.Owner), kind, h.Span}]
+			var ids []int
+			for id, e := range g.Hierarchy.Clauses(SourceRef(path, h.Owner)) {
+				if e.Kind == kind && e.Span == h.Span {
+					ids = append(ids, id)
+				}
+			}
 			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, !h.Blocked)
 			g.Operations[path] = append(g.Operations[path], Operation{Use: Use{Kind: kind, Ordinal: i, Owner: h.Owner, Direct: direct, Edges: ids}})
 		}

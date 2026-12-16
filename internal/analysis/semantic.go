@@ -9,6 +9,7 @@ import "github.com/compforge/codegraph/pkg"
 type SemanticGraph struct {
 	Scope      BuildScope
 	Index      *Index
+	Hierarchy  *TypeHierarchy
 	Types      *TypeFlow
 	Bindings   []ReferenceBinding
 	Calls      map[string][]CallSite
@@ -24,6 +25,21 @@ func NewSemanticGraph(scope BuildScope, limits Limits) *SemanticGraph {
 	index.Resolution = scope.Resolution
 	types := NewTypeFlow(limits.TypeSteps)
 	return &SemanticGraph{Scope: scope, Index: index, Types: &types, Calls: make(map[string][]CallSite), Operations: make(map[string][]Operation)}
+}
+
+// RecordRelations installs a language pass's structural facts in the shared index.
+func (g *SemanticGraph) RecordRelations(edges []Edge, gaps []Gap, err error) error {
+	if err != nil {
+		return err
+	}
+	for _, edge := range edges {
+		g.Index.Add(edge)
+		if err := g.Index.Err(); err != nil {
+			return err
+		}
+	}
+	g.Gaps = append(g.Gaps, gaps...)
+	return nil
 }
 
 // ArgumentBinding records observed concrete input to an interface slot.

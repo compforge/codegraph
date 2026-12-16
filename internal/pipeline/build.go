@@ -22,7 +22,6 @@ type languageUnit struct {
 	name    string
 	scope   analysis.BuildScope
 	adapter analysis.Adapter
-	binding analysis.BindResult
 }
 
 type compilation struct {
@@ -43,9 +42,13 @@ func (c *compilation) passes() []pass {
 		{"declarations", c.declare},
 		{"organization", c.organize},
 		{"structure", c.structure},
-		{"bindings", c.bind},
+		c.languagePass(analysis.ModuleTargets),
+		c.languagePass(analysis.Imports),
+		c.languagePass(analysis.Receivers),
+		c.languagePass(analysis.Heritage),
+		{"hierarchy", c.IndexHierarchy},
 		{"type uses", c.RecordTypeUses},
-		{"contracts", c.contracts},
+		c.languagePass(analysis.Contracts),
 		c.languagePass(analysis.References),
 		{"classify applications", c.Classify},
 		c.languagePass(analysis.Calls),
@@ -141,55 +144,14 @@ func (c *compilation) structure(ctx context.Context) error {
 	return c.Index.AttachDeclarations(ctx, c.Scope.Names)
 }
 
-func (c *compilation) bind(ctx context.Context) error {
-	for i := range c.units {
-		u := &c.units[i]
-		if u.adapter.Binder == nil {
-			continue
-		}
-		b, err := u.adapter.Binder.Bind(ctx, u.scope, c.Index, c.limits.Evidence-c.Index.EvidenceCount)
-		if err != nil {
-			return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
-		}
-		for _, e := range b.Edges {
-			c.Index.Add(e)
-		}
-		c.Gaps = append(c.Gaps, b.Issues...)
-		u.binding = b
-		if err := c.check(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (c *compilation) contracts(ctx context.Context) error {
-	for _, u := range c.units {
-		if u.binding.Contracts == nil {
-			continue
-		}
-		edges, err := u.binding.Contracts(ctx, c.SemanticGraph, c.limits.Evidence-c.Index.EvidenceCount)
-		if err != nil {
-			return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
-		}
-		for _, e := range edges {
-			c.Index.Add(e)
-		}
-		if err := c.check(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (c *compilation) languagePass(phase analysis.Phase) pass {
 	return pass{string(phase), func(ctx context.Context) error {
 		for _, u := range c.units {
-			run := u.binding.Passes[phase]
+			run := u.adapter.Passes[phase]
 			if run == nil {
 				continue
 			}
-			if err := run(ctx, c.SemanticGraph, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+			if err := run(ctx, c.SemanticGraph, u.scope.Names, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
 				return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
 			}
 		}
@@ -220,6 +182,10 @@ func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts
 // candidate expansion. Their sentinel denotes exceeding that allowance.
 func (c *compilation) contributionError(err error) error {
 	index := c.Index
+	var budget *analysis.LimitError
+	if errors.As(err, &budget) {
+		return err
+	}
 	if errors.Is(err, analysis.ErrEdgeLimit) || errors.Is(err, analysis.ErrEvidenceLimit) {
 		return &analysis.LimitError{Resource: "Evidence", Used: index.EvidenceCount, Adding: c.limits.Evidence - index.EvidenceCount + 1, Limit: c.limits.Evidence}
 	}

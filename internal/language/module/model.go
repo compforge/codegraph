@@ -16,7 +16,7 @@ func enclosingDeclaration(f analysis.Facts, s analysis.Span) int {
 
 type methodIndex struct {
 	namespaces *NamespaceIndex
-	names      []string
-	shared     *analysis.MethodIndex
-	types      *analysis.TypeFlow
+
+	shared *analysis.TypeHierarchy
+	types  *analysis.TypeFlow
 }

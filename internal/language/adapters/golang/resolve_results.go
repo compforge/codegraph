@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) (analysis.TypeSet, error) {
+func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, files map[string]analysis.Facts, methods *methodIndex, limit int) (analysis.TypeSet, error) {
 	var out analysis.TypeSet
 	seen := map[Ref]bool{}
 	var signature func(analysis.Facts, *GoType) error
@@ -38,7 +38,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 				}
 				return nil
 			}
-			proofs, err := resolveCallTargets(ctx, source, analysis.Call{Targets: []analysis.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, module, methods, limit)
+			proofs, err := resolveCallTargets(ctx, source, analysis.Call{Targets: []analysis.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, methods, limit)
 			if err != nil {
 				return err
 			}
@@ -49,7 +49,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 			}
 			return nil
 		case "member":
-			members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, module, methods, limit)
+			members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, methods, limit)
 			if err != nil {
 				return err
 			}
@@ -60,7 +60,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 			}
 			return nil
 		}
-		values, err := goReceiverValues(ctx, source, hint, files, module, methods, limit)
+		values, err := goReceiverValues(ctx, source, hint, files, methods, limit)
 		if err != nil {
 			return err
 		}
@@ -81,7 +81,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 					}
 				}
 			} else if typ.Name != "" {
-				for _, target := range goTypeTargets(origin, typ.Name, typ.Module, files, methods.namespaces, module) {
+				for _, target := range goTypeTargets(origin, typ.Name, typ.Module, files, methods.namespaces) {
 					if err := declaration(target.Ref); err != nil {
 						return err
 					}

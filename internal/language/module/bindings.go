@@ -134,16 +134,10 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 			matched = true
 			if binding.Namespace && receiver == "" {
 				paths := b.namespaces.ModulePaths(f, imp)
-				var modules []bindingTarget
+				confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
 				for _, p := range paths {
-					if target, ok := b.files[p]; ok && b.namespaces.policy.Compatible(target.Language) {
-						modules = append(modules, bindingTarget{Ref: b.namespaces.Roots[p], Confidence: "exact"})
-					}
+					out = append(out, bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence})
 				}
-				for i := range modules {
-					modules[i].Confidence = modules[i].Confidence.Weaker(b.namespaces.ImportConfidence(f, imp, len(modules)))
-				}
-				out = append(out, modules...)
 				continue
 			}
 			imported := binding.Name
