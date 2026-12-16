@@ -10,6 +10,3 @@ type bindingTarget = semantic.BindingTarget
 var ErrEdgeLimit = semantic.ErrEdgeLimit
 
 func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return semantic.UniqueBindingTargets(t) }
-func enclosingDeclaration(f semantic.Facts, s semantic.Span) int {
-	return semantic.EnclosingDeclaration(f, s)
-}

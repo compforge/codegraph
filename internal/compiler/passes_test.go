@@ -225,8 +225,13 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(b.Items) != 1 || b.Items[0].Ref != semantic.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || !slices.Equal(b.Declarations, b.Values) {
 				t.Fatalf("navigation and terminal: %+v", b)
 			}
-			if len(c.Index.ImportTargets(semantic.DocumentRef("app.js"))) != 0 {
+			if len(c.Index.BoundImports) != 0 || len(c.Index.ImportTargets(semantic.DocumentRef("app.js"))) != 0 {
 				t.Fatal("linking already published an import")
+			}
+		case "imports":
+			b := c.Index.BoundImports[semantic.ImportItemRef("app.js", 0, 0)]
+			if len(b.Items) != 1 || b.Items[0].Ref != semantic.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Names) != 0 {
+				t.Fatalf("expected bound item before name resolution: %+v", b)
 			}
 		case "calls":
 			sites := c.Calls["app.js"]

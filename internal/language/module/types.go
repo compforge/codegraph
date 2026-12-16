@@ -29,34 +29,17 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
-			var targets []bindingTarget
 			binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
 			lookup := typeDeclarations
 			if hint.Space == semantic.ValueSpace {
 				lookup = valueDeclarations
 			}
-			imported, matched, err := binder.useImportTargets(f, hint.Name, hint.Module, hint.Span, semantic.Span{}, lookup)
+			binding, err := binder.resolveName(f, hint.Name, hint.Module, hint.Span, lookup)
 			if err != nil {
 				return nil, nil, err
 			}
-			targets = imported
-			if matched == semantic.NotApplicable && hint.Module == "" {
-				// A nested base declaration must be visible from the derived type's scope.
-				scope := f.Declarations[hint.Owner].Parent
-				for scope >= -1 {
-					for i, d := range f.Declarations {
-						if d.Parent == scope && d.Name == hint.Name && (d.Kind == "class" || d.Kind == "interface") {
-							targets = append(targets, bindingTarget{Ref: semantic.SourceRef(p, i), Confidence: "exact"})
-						}
-					}
-					if len(targets) > 0 || scope == -1 {
-						break
-					}
-					scope = f.Declarations[scope].Parent
-				}
-			}
 			var eligible []bindingTarget
-			for _, target := range targets {
+			for _, target := range binding.Targets {
 				if !target.IsDeclaration() {
 					continue
 				}

@@ -13,6 +13,8 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		{Name: "Box", Kind: "class", Parent: -1, Span: semantic.Span{End: 30}},
 		{Name: "run", Kind: "method", Parent: 0, Span: semantic.Span{Start: 2, End: 8}},
 	}}
+	f.Lexical = semantic.NewScopeFacts(30).BeginAnalysis()
+	f.Lexical.Add(semantic.Binding{Name: "Box", Target: 0, Span: f.Declarations[0].Span})
 	files := map[string]semantic.Facts{f.Path: f}
 	build := func(hints []semantic.CallTarget) semantic.Edge {
 		t.Helper()

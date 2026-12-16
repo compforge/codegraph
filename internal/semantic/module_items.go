@@ -8,7 +8,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// ModuleBinding contains source spelling only; resolution lives in edges.
+// ModuleBinding contains source spelling only. BoundImport belongs to a single compilation.
 type ModuleBinding struct {
 	Specifier, ImportedName, LocalName, ExportedName, Form string
 	TypeOnly                                               bool
@@ -137,22 +137,21 @@ func (x *Index) attachExports(f Facts) {
 // LocalImport identifies the source item for an inline import or a visible
 // import binding. Selecting obj.member does not bind member to the obj import.
 func LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool) {
-	if item, ok := f.Lexical.InlineImport(span); ok {
-		return ImportItemRef(f.Path, item.Import, item.Binding), true
-	}
-	if f.Lexical == nil {
+	item, ok := f.Lexical.ImportAt(name, span, space)
+	if !ok {
 		return Ref{}, false
 	}
-	visible := f.Lexical.LookupIn(name, span, space)
-	if len(visible) != 1 || visible[0].Kind != "import" {
-		return Ref{}, false
-	}
-	for i, imp := range f.Imports {
-		for j, b := range imp.Bindings {
-			if !b.ReExport && b.Local == name && b.Span == visible[0].Span {
-				return ImportItemRef(f.Path, i, j), true
-			}
-		}
-	}
-	return Ref{}, false
+	return ImportItemRef(f.Path, item.Import, item.Binding), true
+}
+
+// BoundImport keeps the immediate navigation targets and the declarations
+// reachable through one source item. Namespace members are queried on demand.
+// +spec=Compilation never writes resolved endpoints back into cached file facts.
+// +link=component://docs/compiler.md
+type BoundImport struct {
+	ExportBinding
+	Namespace     bool
+	MemberModules []string
+	Confidence    Confidence
+	TypeOnly      bool
 }

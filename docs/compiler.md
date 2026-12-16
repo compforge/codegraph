@@ -184,7 +184,7 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
-| imports | 组织根、模块目标、导出表或 Go 包路径 | 导入目标、别名和重导出关系 |
+| imports | 组织根、模块目标、导出表或 Go 包路径 | 按源码项绑定的导入目标、别名和重导出关系 |
 | receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
 | heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
@@ -273,11 +273,28 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 [编译阶段测试](../internal/compiler/passes_test.go)检查导入绑定开始前的表内容，
 [链接测试](../internal/semantic/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
 
+## 从导入项到使用位置
+
+单文件作用域分析用 `ImportSite` 记录导入语句和语句内的项序号。即使两个局部名称相同，
+或者多个名称共享一段语句范围，每个绑定仍能指回自己的源码项。单文件 Facts 不保存跨文件目标。
+
+[imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
+上例中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
+命名空间导入保留目标模块，在看到具体成员名时查询其导出表。纯类型导入不提供运行时的值。
+
+引用、继承和调用先在使用位置查找可见绑定，再按该项读取所需的目标。假如 Python 文件顶层写了
+`from first import run`，函数内又写了 `from second import run`，该函数内的 `run()`
+只使用后一个导入项。局部参数遮蔽导入时也不会回退到外层同名声明。
+[作用域回归用例](../tests/semantics/import_identity_test.go)检查这些跨文件目标。
+
+Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释目标的来源，
+调用者查询无需经过这些源码项。发布范围见[实体选择](admission.md#发布实体选择)。
+
 ## 共享索引
 
 `BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
-`Index.ImportTargets` 按来源返回已绑定的导入目标。
+模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
 `semantic.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
 普通函数调用复用名称绑定结果；未提取到词法父级不证明顶层可见。

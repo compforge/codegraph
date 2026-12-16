@@ -20,30 +20,46 @@ const (
 	typeDeclarations
 	queriedValues
 	valueDeclarations
+	sourceItems
 )
 
-// Importers keep their own confidence. Never mutate the exported evidence
-// shared with other modules and later passes.
-func (b moduleBinder) importTargets(f semantic.Facts, imp semantic.Import, name string, space lookupSpace) ([]bindingTarget, error) {
-	paths := b.namespaces.ModulePaths(f, imp)
-	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
+func (space lookupSpace) meaning() semantic.BindingSpace {
+	if space == typeDeclarations {
+		return semantic.TypeSpace
+	}
+	return semantic.ValueSpace
+}
+
+func (space lookupSpace) selectTargets(binding semantic.ExportBinding) []bindingTarget {
+	switch space {
+	case sourceItems:
+		return binding.Items
+	case queriedValues:
+		return binding.QueriedValues
+	case typeDeclarations:
+		return binding.Types
+	case valueDeclarations:
+		return binding.Values
+	default:
+		return binding.Declarations
+	}
+}
+
+// A module's export evidence is shared by all importers. Weaken a private
+// copy only when the import route requires it.
+func (b moduleBinder) lookupExports(paths []string, confidence semantic.Confidence, name string, space lookupSpace) ([]bindingTarget, error) {
 	var out []bindingTarget
-	for _, p := range paths {
+	for _, path := range paths {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		binding := b.namespaces.Exports[semantic.ExportKey{Path: p, Name: name}]
-		targets := binding.Declarations
-		switch space {
-		case queriedValues:
-			targets = binding.QueriedValues
-		case typeDeclarations:
-			targets = binding.Types
-		case valueDeclarations:
-			targets = binding.Values
-		}
+		binding := b.namespaces.Exports[semantic.ExportKey{Path: path, Name: name}]
+		targets := space.selectTargets(binding)
 		if len(targets) > b.limit-len(out) {
 			return nil, ErrEdgeLimit
+		}
+		if len(paths) == 1 && confidence == semantic.Exact {
+			return targets, nil
 		}
 		for _, target := range targets {
 			target.Confidence = target.Confidence.Weaker(confidence)
@@ -53,89 +69,115 @@ func (b moduleBinder) importTargets(f semantic.Facts, imp semantic.Import, name 
 	return uniqueBindingTargets(out), nil
 }
 
-// A named import may cover only a single specifier inside a larger statement.
-func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span, importSite semantic.Span, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+// +spec=Select the visible source item before looking through its linked exports.
+// +case=component://tests/semantics/import_identity_test.go
+// +link=component://docs/compiler.md
+func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span semantic.Span, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
 	}
-	var out []bindingTarget
-	matched := false
-	for _, imp := range f.Imports {
-		for _, binding := range imp.Bindings {
-			if importSite.End > importSite.Start && binding.Span != importSite {
-				continue
-			}
-			if binding.ReExport || binding.Local != local || receiver != "" && !binding.Namespace || space == valueDeclarations && binding.TypeOnly {
-				continue
-			}
-			owner := enclosingDeclaration(f, binding.Span)
-			if owner >= 0 && (f.Declarations[owner].Start > span.Start || f.Declarations[owner].End < span.End) {
-				continue
-			}
-			matched = true
-			if binding.Namespace && receiver == "" {
-				paths := b.namespaces.ModulePaths(f, imp)
-				confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
-				for _, p := range paths {
-					out = append(out, bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence})
-				}
-				continue
-			}
-			imported := binding.Name
-			if binding.Namespace {
-				imported = name
-			}
-			// Unaliased Python dotted imports bind their first segment, not the
-			// full module. Do not infer nested runtime attributes from that binding.
-			if binding.Namespace && b.namespaces.policy.NestedImport(imp) {
-				continue
-			}
-			targets, err := b.importTargets(f, imp, imported, space)
-			if err != nil {
-				return nil, semantic.Unresolved, err
-			}
-			out = append(out, targets...)
-			if len(out) > b.limit {
-				return nil, semantic.Unresolved, ErrEdgeLimit
-			}
+	ref, ok := semantic.LocalImport(f, local, span, space.meaning())
+	if !ok {
+		return nil, semantic.NotApplicable, nil
+	}
+	return b.itemTargets(ref, name, receiver != "", space)
+}
+
+func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+	bound, ok := b.namespaces.BoundImports[ref]
+	if !ok || space == valueDeclarations && bound.TypeOnly {
+		return nil, semantic.Unresolved, nil
+	}
+	targets := space.selectTargets(bound.ExportBinding)
+	if qualified {
+		if !bound.Namespace {
+			return nil, semantic.NotApplicable, nil
+		}
+		var err error
+		targets, err = b.lookupExports(bound.MemberModules, bound.Confidence, name, space)
+		if err != nil {
+			return nil, semantic.Unresolved, err
 		}
 	}
-	out = uniqueBindingTargets(out)
-	if !matched {
-		return out, semantic.NotApplicable, nil
+	return targets, semantic.TargetState(targets), nil
+}
+
+func (b moduleBinder) bindImport(f semantic.Facts, item semantic.ModuleItem) (semantic.BoundImport, error) {
+	imp := f.Imports[item.Import]
+	paths := b.namespaces.ModulePaths(f, imp)
+	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
+	bound := semantic.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
+	if item.Binding.Form == "namespace" {
+		bound.Namespace = true
+		// Python import a.b loads a.b but binds a. The loaded module
+		// proves neither the identity of a nor the members of a.
+		if b.namespaces.policy.NestedImport(imp) {
+			return bound, nil
+		}
+		bound.MemberModules = paths
+		if len(paths) > b.limit {
+			return bound, ErrEdgeLimit
+		}
+		for _, p := range paths {
+			bound.Declarations = append(bound.Declarations, bindingTarget{Ref: b.namespaces.Roots[p], Confidence: confidence})
+		}
+		bound.Types, bound.QueriedValues = bound.Declarations, bound.Declarations
+		if !bound.TypeOnly {
+			bound.Values = bound.Declarations
+		}
+		return bound, nil
 	}
-	return out, semantic.TargetState(out), nil
+	for _, view := range []struct {
+		space lookupSpace
+		dest  *[]bindingTarget
+	}{
+		{allDeclarations, &bound.Declarations}, {typeDeclarations, &bound.Types},
+		{queriedValues, &bound.QueriedValues}, {valueDeclarations, &bound.Values}, {sourceItems, &bound.Items},
+	} {
+		if bound.TypeOnly && view.space == valueDeclarations {
+			continue
+		}
+		targets, err := b.lookupExports(paths, confidence, item.Binding.ImportedName, view.space)
+		if err != nil {
+			return bound, err
+		}
+		*view.dest = targets
+	}
+	return bound, nil
 }
 
 func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
-	for i, imp := range f.Imports {
-		if f.External != nil && f.External.Import(i) {
+	for _, item := range b.namespaces.ModuleItems[f.Path] {
+		if err := b.ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if item.BindingIndex < 0 || item.Binding.Form == "wildcard" || f.External != nil && f.External.Import(item.Import) {
 			continue
 		}
-		for _, binding := range imp.Bindings {
-			if binding.Namespace || binding.Name == "*" {
-				continue
+		bound, err := b.bindImport(f, item)
+		if err != nil {
+			return nil, nil, err
+		}
+		b.namespaces.BoundImports[item.Ref] = bound
+		if item.Binding.Form == "namespace" {
+			continue
+		}
+		span := f.Imports[item.Import].Bindings[item.BindingIndex].Span
+		if len(bound.Declarations) == 0 {
+			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import_binding", Reference: item.Binding.ImportedName, Relation: "imports", Span: span})
+		}
+		basis := "named_import"
+		if item.Kind == "Export" {
+			basis = "re_export"
+		}
+		for _, target := range bound.Declarations {
+			if len(edges) >= b.limit {
+				return nil, nil, ErrEdgeLimit
 			}
-			targets, err := b.importTargets(f, imp, binding.Name, allDeclarations)
-			if err != nil {
-				return nil, nil, err
-			}
-			if len(targets) == 0 {
-				issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import_binding", Reference: binding.Name, Relation: "imports", Span: binding.Span})
-			}
-			for _, target := range targets {
-				if len(edges) >= b.limit {
-					return nil, nil, ErrEdgeLimit
-				}
-				basis := "named_import"
-				if binding.ReExport {
-					basis = "re_export"
-				}
-				edges = append(edges, Edge{Source: semantic.SourceRef(f.Path, enclosingDeclaration(f, binding.Span)), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: binding.Span})
-			}
+			edges = append(edges, Edge{Source: semantic.SourceRef(f.Path, item.Owner), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
 		}
 	}
 	return edges, issues, nil
