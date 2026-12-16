@@ -18,6 +18,7 @@ func (r Rules) BasePasses() pass.Set {
 		pass.Imports:       r.imports,
 		pass.Heritage:      r.heritage,
 		pass.Names:         r.names,
+		pass.Callables:     r.callables,
 		pass.References:    r.references,
 		pass.Calls:         r.calls,
 	}

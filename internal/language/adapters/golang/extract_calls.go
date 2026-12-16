@@ -130,7 +130,7 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 		switch e := goUnwrapInstantiation(expr).(type) {
 		case *ast.Ident:
 			if e.Obj == nil || e.Obj.Kind == ast.Fun {
-				targets = append(targets, CallTarget{Name: e.Name, Kind: "function", Basis: "callable_binding"})
+				targets = append(targets, CallTarget{NameSpan: assignments.at(e), Name: e.Name, Kind: "function", Basis: "callable_binding"})
 				return
 			}
 			if seen[e.Obj] {

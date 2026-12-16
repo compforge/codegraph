@@ -53,46 +53,80 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 				return err
 			}
 		}
-		if f.Values == nil {
-			continue
+		if f.Values != nil {
+			if err := binder.bindOperands(g, f, limit); err != nil {
+				return err
+			}
 		}
-		// Expression operands include private lexical sites that have no
-		// publishable reference. Type-only imports cannot supply a value.
-		record := func(site semantic.Span, expr semantic.ValueExpr) error {
+		// Some calls have no expression result to type, including module
+		// qualifiers. Complete their operand bindings from this phase's references.
+		for call := range f.CandidateCalls {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			at := semantic.SourceLocation{Path: path, Span: site}
-			if _, exists := g.Names[at]; exists {
-				return nil
-			}
-			b, err := binder.resolveName(f, expr.Name, expr.Qualifier, site, exportSearch{valuesOnly: true})
-			if err != nil {
-				return err
-			}
-			return g.BindName(at, b, limit)
-		}
-		for span, expr := range f.Values.Values {
-			switch expr.Op {
-			case semantic.CallResult, semantic.ConstructedType:
-				span = expr.Input
-			case semantic.ValueName:
-			default:
+			at := semantic.SourceLocation{Path: path, Span: call.NameSpan}
+			if _, ok := g.Names[at]; ok || call.Blocked {
 				continue
 			}
-			if err := record(span, expr); err != nil {
-				return err
+			var targets []bindingTarget
+			if call.Imported {
+				binder.limit = g.Remaining(limit)
+				var err error
+				targets, _, err = binder.useImportTargets(f, call.Name, call.Receiver, call.Span, semantic.Span{}, exportSearch{valuesOnly: true})
+				if err != nil {
+					return err
+				}
+			} else if ref := g.CalleeAt(path, call.NameSpan); ref != nil && ref.Basis == "lexical_binding" {
+				targets = ref.Targets
 			}
-		}
-		for _, hint := range f.Values.Callbacks {
-			if hint.Callee.Op != 0 {
-				if err := record(hint.Callee.Input, hint.Callee); err != nil {
+			if len(targets) > 0 {
+				if err := g.BindName(at, semantic.NameBinding{Targets: targets}, limit); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	return ctx.Err()
+}
+
+func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, limit int) error {
+	// Expression operands include private lexical sites that have no
+	// publishable reference. Type-only imports cannot supply a value.
+	record := func(site semantic.Span, expr semantic.ValueExpr) error {
+		if err := binder.ctx.Err(); err != nil {
+			return err
+		}
+		at := semantic.SourceLocation{Path: f.Path, Span: site}
+		if _, exists := g.Names[at]; exists {
+			return nil
+		}
+		binder.limit = g.Remaining(limit)
+		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, site, exportSearch{valuesOnly: true})
+		if err != nil {
+			return err
+		}
+		return g.BindName(at, b, limit)
+	}
+	for span, expr := range f.Values.Values {
+		switch expr.Op {
+		case semantic.CallResult, semantic.ConstructedType:
+			span = expr.Input
+		case semantic.ValueName:
+		default:
+			continue
+		}
+		if err := record(span, expr); err != nil {
+			return err
+		}
+	}
+	for _, hint := range f.Values.Callbacks {
+		if hint.Callee.Op != 0 {
+			if err := record(hint.Callee.Input, hint.Callee); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at semantic.Span, search exportSearch) (semantic.NameBinding, error) {

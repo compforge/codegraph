@@ -29,6 +29,7 @@ func (c *compilation) passes() []step {
 		c.languagePass(pass.Contracts),
 		c.languagePass(pass.Names),
 		c.languagePass(pass.Signatures),
+		c.languagePass(pass.Callables),
 		c.languagePass(pass.Expressions),
 		c.languagePass(pass.References),
 		{"classify applications", c.Classify},

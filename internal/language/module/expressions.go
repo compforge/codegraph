@@ -149,7 +149,7 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 	case semantic.MethodResult:
 		return v.methodResult(f, input, expr, read)
 	case semantic.CallResult:
-		targets := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
+		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 		return v.resultType(targets, expr.Op, read)
 	case semantic.MemberValue:
 		matches, err := v.selectMember(semantic.SourceLocation{Path: f.Path, Span: expr.Selector}, input, expr.Name)

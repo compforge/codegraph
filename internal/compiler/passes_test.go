@@ -227,11 +227,11 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the phases it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Names, pass.References, pass.Calls}
-	python := slices.Insert(slices.Clone(shared), 4, pass.Expressions)
-	typed := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Expressions, pass.References, pass.Calls}
+	shared := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
+	python := slices.Insert(slices.Clone(shared), 5, pass.Expressions)
+	typed := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.Phase{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Expressions, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
+		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -425,4 +425,56 @@ func startProgram(t *testing.T, sources map[string]string) *compilation {
 	}
 	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
 	return Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+}
+
+// +case=A local alias keeps its own identity while its callable supplies the result signature.
+// +link=component://docs/compiler.md
+func TestCallableBeforeResultSelection(t *testing.T) {
+	const src = "import { fetchItem } from './model'; export function run() { const load = fetchItem; load().save() }"
+	const model = "export class Item { save() {} } export function fetchItem(): Item { throw 0 }"
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": model})
+	site := func(token string) semantic.SourceLocation {
+		start := strings.LastIndex(src, token)
+		return semantic.SourceLocation{Path: "app.ts", Span: semantic.Span{Start: start, End: start + len(token)}}
+	}
+	load := site("load")
+	var fn semantic.Ref
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "names":
+			b := c.Names[load]
+			if b.Local.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
+				t.Fatalf("local binding: %+v", b)
+			}
+		case "callables":
+			b := c.Callables[load]
+			if len(b.Targets) != 1 || b.Basis != "callable_binding" || len(c.Selections) != 0 || len(c.Calls) != 0 {
+				t.Fatalf("callable: %+v", b)
+			}
+			fn = b.Targets[0].Ref
+			if fn.Path != "model.ts" || c.Scope.Files[fn.Path].Declarations[fn.Declaration].Name != "fetchItem" {
+				t.Fatalf("wrong target: %+v", fn)
+			}
+		case "expressions":
+			sel := c.Selections[site("save")]
+			if len(sel.Members) != 1 || sel.Receiver.Symbol != c.Signatures[fn].Results[0].Symbol || len(c.Calls) != 0 {
+				t.Fatalf("result selector: %+v", sel)
+			}
+		case "calls":
+			for call, expr := range c.CandidateCalls(c.Scope.Files[load.Path]) {
+				if expr.NameSpan != load.Span {
+					continue
+				}
+				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target != fn {
+					t.Fatalf("callee and function: %+v", call)
+				}
+				return
+			}
+			t.Fatal("alias call missing")
+		}
+	}
+	t.Fatal("calls pass missing")
 }

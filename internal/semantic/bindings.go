@@ -93,3 +93,37 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	out.proofs += len(b.Targets)
 	return nil
 }
+
+// CallableBinding identifies the function values available at a callee token.
+// +spec=The lexical binding survives even when an alias invokes another declaration.
+// +link=component://docs/compiler.md
+type CallableBinding struct {
+	Targets []BindingTarget
+	Basis   string
+}
+
+func (g *Graph) BindCallable(at SourceLocation, b CallableBinding, limit int) error {
+	if len(b.Targets) == 0 {
+		return nil
+	}
+	if _, exists := g.Callables[at]; exists {
+		return nil
+	}
+	if len(b.Targets) > g.Remaining(limit) {
+		return ErrEvidenceLimit
+	}
+	g.Callables[at] = b
+	g.proofs += len(b.Targets)
+	return nil
+}
+
+func (b CallableBinding) Proofs() []TargetProof {
+	if len(b.Targets) == 0 {
+		return nil
+	}
+	proofs := make([]TargetProof, 0, len(b.Targets))
+	for _, t := range b.Targets {
+		proofs = append(proofs, TargetProof{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis})
+	}
+	return proofs
+}

@@ -14,16 +14,12 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 	var err error
 	confidence := semantic.Constrained
 	if hint.Callee.Op != 0 {
-		targets := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: hint.Callee.Input}].Targets
-		if len(targets) != 1 || !targets[0].IsDeclaration() {
+		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: hint.Callee.Input}].Targets
+		if len(targets) != 1 {
 			return nil, nil
 		}
 		target := targets[0]
 		f = v.files[target.Path]
-		decl := f.Declarations[target.Declaration]
-		if f.Values == nil || decl.Kind != "function" && !decl.Callable {
-			return nil, nil
-		}
 		params := v.graph.Signatures[target.Ref].Parameters
 		if hint.Argument >= len(params) {
 			return nil, nil

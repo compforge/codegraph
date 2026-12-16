@@ -2,6 +2,9 @@ package corpus_test
 
 import (
 	"fmt"
+	"slices"
+	"testing"
+
 	cg "github.com/compforge/codegraph"
 )
 
@@ -34,6 +37,12 @@ func bindingObservation(a observed) observed {
 			add(r)
 		case cg.Calls:
 			add(r)
+			// An alias call proves invocation of the function, while the
+			// identifier denotes the variable. Its own read supplies that
+			// binding, even when the variable is not published.
+			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool { return e.Basis != "callable_binding" }) {
+				continue
+			}
 			// The oracle inventories the callee token separately from its call
 			// expression. Reuse syntax spans, never infer a target from a name.
 			for _, ref := range refs[r.Location.Path] {
@@ -67,4 +76,23 @@ func bindingObservation(a observed) observed {
 		}
 	}
 	return out
+}
+
+// +case=The binding metric must not invent a second lexical target for an indirect call.
+// +link=component://docs/corpus.md
+func TestCallableObservation(t *testing.T) {
+	token := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 14}
+	expr := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 16}
+	f := cg.Facts{Path: expr.Path, References: []cg.FactReference{{Name: "load", Location: token}}, Calls: []cg.FactCall{{Name: "load", Location: expr}}}
+	call := cg.Relation{Kind: cg.Calls, Location: expr, Target: "function", Evidence: []cg.Evidence{{Basis: "callable_binding"}}}
+	read := cg.Relation{Kind: cg.Reads, Location: token, Target: "alias"}
+	out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}})
+	if len(out.Relations) != 2 || out.Relations[0].Kind != cg.Calls || out.Relations[0].Target != "function" || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "alias" {
+		t.Fatal(out.Relations)
+	}
+	call.Evidence = []cg.Evidence{{Basis: "imported_binding"}}
+	out = bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
+	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
+		t.Fatal(out.Relations)
+	}
 }

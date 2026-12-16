@@ -97,16 +97,14 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 				}
 			}
 		}
-		for call := range f.CandidateCalls {
-			if err := ctx.Err(); err != nil {
-				return err
+		bindFunction := func(at Span, symbol, qualifier string) error {
+			site := semantic.SourceLocation{Path: name, Span: at}
+			if _, ok := result.Names[site]; ok {
+				return nil
 			}
-			if call.Blocked || call.Receiver != "" && len(imports[call.Receiver]) == 0 {
-				continue
-			}
-			refs := functionTargets(f, result.CalleeAt(name, call.NameSpan), call, imports, ns)
+			refs := functionTargets(f, result.CalleeAt(name, at), symbol, qualifier, imports, ns)
 			if len(refs) == 0 {
-				continue
+				return nil
 			}
 			confidence := semantic.Exact
 			if len(refs) > 1 {
@@ -116,8 +114,24 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 			for _, ref := range refs {
 				b.Targets = append(b.Targets, bindingTarget{Ref: ref, Confidence: confidence})
 			}
-			if err := result.BindName(semantic.SourceLocation{Path: name, Span: call.NameSpan}, b, limit); err != nil {
+			return result.BindName(site, b, limit)
+		}
+		for call := range f.CandidateCalls {
+			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if !call.Blocked {
+				if err := bindFunction(call.NameSpan, call.Name, call.Receiver); err != nil {
+					return err
+				}
+				continue
+			}
+			for _, hint := range call.Targets {
+				if hint.Kind == "function" {
+					if err := bindFunction(hint.NameSpan, hint.Name, hint.Module); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}
@@ -126,7 +140,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 
 // A file-local binding can identify a package function while other files
 // contribute competing declarations. Consume the complete namespace membership.
-func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, call semantic.Call, imports map[string][]string, ns *NamespaceIndex) []Ref {
+func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, symbol, qualifier string, imports map[string][]string, ns *NamespaceIndex) []Ref {
 	var targets []Ref
 	seen := map[Ref]bool{}
 	add := func(ref Ref) {
@@ -139,8 +153,8 @@ func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, call s
 		seen[ref] = true
 		targets = append(targets, ref)
 	}
-	if call.Receiver == "" {
-		for _, ref := range ns.Namespace(ns.Roots[f.Path]).Members(call.Name) {
+	if qualifier == "" {
+		for _, ref := range ns.Namespace(ns.Roots[f.Path]).Members(symbol) {
 			add(ref)
 		}
 	} else if callee != nil && callee.Basis == "imported_name" {
@@ -149,13 +163,13 @@ func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, call s
 		}
 		return targets
 	}
-	if exported(call.Name) {
-		alias := call.Receiver
+	if exported(symbol) {
+		alias := qualifier
 		if alias == "" {
 			alias = "."
 		}
 		for _, p := range imports[alias] {
-			for _, ref := range ns.Namespace(ns.Roots[p]).Members(call.Name) {
+			for _, ref := range ns.Namespace(ns.Roots[p]).Members(symbol) {
 				add(ref)
 			}
 		}

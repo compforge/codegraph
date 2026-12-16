@@ -492,6 +492,8 @@ func TestCallbackMemberDependencies(t *testing.T) {
    return { run: async (ctx)=>ctx.store.save(), stop: item=>item.store.save() }
  }
  define<string>({start: (c,arg)=>c.store.save()})
+ const alias = define
+ alias<string>({start: (row,arg)=>row.store.save()})
  export function explicit():Task<C>{return {run:(y:Context)=>y.store.save(),stop:()=>{}}}
  export function multi():Ambiguous{return {start:z=>z.store.save()}}
  export function shadow():Generic{return {start:a=>a.store.save()}}
@@ -504,6 +506,7 @@ func TestCallbackMemberDependencies(t *testing.T) {
 		strings.Index(src, "ctx.store.save") + len("ctx.store."):   cg.Reads,
 		strings.Index(src, "item.store.save") + len("item.store."): cg.Reads,
 		strings.Index(src, "c.store.save") + len("c.store."):       cg.Reads,
+		strings.Index(src, "row.store.save") + len("row.store."):   cg.Reads,
 		strings.Index(src, "s.store.save"):                         cg.Calls,
 		strings.Index(src, "s.store.save") + len("s."):             cg.Reads,
 	}

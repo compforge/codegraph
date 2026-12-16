@@ -125,10 +125,12 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		var inputs []*GoType
 		switch fn := callee.(type) {
 		case *ast.Ident:
-			if fn.Obj == nil {
-				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn), Name: fn.Name, Target: -1}}
-			} else {
-				inputs = value(fn)
+			// The operand site links both direct calls and aliases to their
+			// callable binding. Typed variables can also supply a signature
+			// without a known function declaration.
+			inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn), Name: fn.Name, Target: -1}}
+			if fn.Obj != nil && fn.Obj.Kind != ast.Fun {
+				inputs = append(inputs, value(fn)...)
 			}
 		case *ast.SelectorExpr:
 			if qualifier, ok := fn.X.(*ast.Ident); ok && qualifier.Obj == nil {
