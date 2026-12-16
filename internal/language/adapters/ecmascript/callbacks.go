@@ -16,30 +16,14 @@ func isThisParameter(root *gts.Node, lang *gts.Language, p canopy.ParameterFact)
 	return pattern != nil && pattern.Type(lang) == "this"
 }
 
-// +spec=Resolve arguments written in a callback contract at the definition of its alias. An alias parameter cannot borrow a declaration at the use site.
-// +link=component://docs/languages.md
-func application(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
-	return valueType(f, lang, n, f.Values.TypeArguments)
-}
-
-func typeArguments(f *Facts, lang *gts.Language, args *gts.Node) []analysis.ValueExpr {
-	var values []analysis.ValueExpr
-	for i := 0; i < args.NamedChildCount(); i++ {
-		arg := args.NamedChild(i)
-		if arg.Type(lang) != "comment" {
-			values = append(values, namedValueType(f, lang, arg))
-		}
-	}
-	return values
-}
-
 // Function-valued properties have a type annotation rather than a method signature.
-func recordCallbackSignature(f *Facts, lang *gts.Language, n *gts.Node) {
-	ann := n.ChildByFieldName("type", lang)
-	if ann == nil {
+func (r *typeReader) recordCallbackSignature(n *gts.Node) {
+	f, lang := r.f, r.lang
+	ann := r.expressions[syntax.NodeSpan(n.ChildByFieldName("type", lang))]
+	if ann == nil || ann.Incomplete || len(ann.Operands) != 1 {
 		return
 	}
-	fn := ann.NamedChild(0)
+	fn := r.node(ann.Operands[0])
 	if fn == nil || fn.Type(lang) != "function_type" || fn.ChildByFieldName("type_parameters", lang) != nil {
 		return
 	}
@@ -60,12 +44,13 @@ func recordCallbackSignature(f *Facts, lang *gts.Language, n *gts.Node) {
 		if pattern == nil || pattern.Type(lang) != "identifier" {
 			break
 		}
-		typ := namedValueType(f, lang, param.ChildByFieldName("type", lang))
+		typ := r.valueType(param.ChildByFieldName("type", lang), false)
 		f.Values.Parameters[at] = append(f.Values.Parameters[at], typ)
 	}
 }
 
-func recordCallbacks(f *Facts, lang *gts.Language, obj *gts.Node, args map[Span][]canopy.CallArgumentFact) {
+func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallArgumentFact) {
+	f, lang := r.f, r.lang
 	parent := obj.Parent()
 	if parent == nil {
 		return
@@ -76,14 +61,14 @@ func recordCallbacks(f *Facts, lang *gts.Language, obj *gts.Node, args map[Span]
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
 			switch owner.Type(lang) {
 			case "function_declaration", "method_definition", "arrow_function", "function_expression":
-				hint.Contract = application(f, lang, owner.ChildByFieldName("return_type", lang))
+				hint.Contract = r.valueType(owner.ChildByFieldName("return_type", lang), true)
 			case "statement_block", "if_statement", "else_clause", "switch_case", "switch_body", "switch_statement":
 				continue
 			}
 			break
 		}
 	case "variable_declarator":
-		hint.Contract = application(f, lang, parent.ChildByFieldName("type", lang))
+		hint.Contract = r.valueType(parent.ChildByFieldName("type", lang), true)
 	case "arguments":
 		call := parent.Parent()
 		if call == nil || call.Type(lang) != "call_expression" {

@@ -21,6 +21,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
+	types := typeReader{f: f, lang: lang, root: root, expressions: make(map[Span]*canopy.TypeExpressionFact, len(facts.TypeExpressions))}
+	for i := range facts.TypeExpressions {
+		fact := &facts.TypeExpressions[i]
+		types.expressions[Span{Start: int(fact.StartByte), End: int(fact.EndByte)}] = fact
+	}
+	for _, fact := range facts.TypeExpressions {
+		if fact.NodeType == "type_alias_declaration" && !fact.Incomplete && len(fact.Operands) == 1 {
+			owner := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
+			flow.Values[owner] = types.valueType(types.node(fact.Operands[0]), true)
+		}
+	}
 	members := map[Span]int{}
 	for i, d := range f.Declarations {
 		if d.Kind == "property" || d.Kind == "method" {
@@ -28,7 +39,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 	}
 	annotation := func(start, end uint32) analysis.ValueExpr {
-		return namedValueType(f, lang, syntax.NodeAtExactRange(root, start, end))
+		return types.valueType(syntax.NodeAtExactRange(root, start, end), false)
 	}
 	for _, d := range facts.Declarations {
 		if d.Type != "" {
@@ -48,7 +59,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			if contextual {
 				var param analysis.ValueExpr
 				if p.Type != "" && !p.Variadic {
-					param = application(f, lang, syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte))
+					param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte), true)
 				}
 				flow.Parameters[signature] = append(flow.Parameters[signature], param)
 			}
@@ -116,12 +127,9 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				}
 			}
 		case "property_signature":
-			recordCallbackSignature(f, lang, n)
+			types.recordCallbackSignature(n)
 		case "object":
-			recordCallbacks(f, lang, n, arguments)
-		case "type_alias_declaration":
-			// The alias target can identify members even when some arguments are unknown.
-			flow.Values[syntax.NodeSpan(field("name"))] = application(f, lang, field("value"))
+			types.recordCallbacks(n, arguments)
 		case "object_type":
 			// Neighbouring parameters and nested types can declare the same name.
 			for i := 0; i < n.NamedChildCount(); i++ {
@@ -183,7 +191,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					continue
 				}
 				if ann := d.ChildByFieldName("type", lang); ann != nil {
-					flow.Values[at] = namedValueType(f, lang, ann)
+					flow.Values[at] = types.valueType(ann, false)
 				} else {
 					flow.Values[at] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(value)}
 				}
@@ -260,109 +268,6 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 			f.Values.Values[syntax.NodeSpan(value)] = expr
 		}
 	}
-}
-
-// +spec=Count all non-nullish alternatives before binding. An unknown type cannot be discarded to make another target unique.
-// +link=component://docs/languages.md
-func nullableMemberType(union *gts.Node, lang *gts.Language) *gts.Node {
-	var member *gts.Node
-	nullish := false
-	gts.Walk(union, func(n *gts.Node, _ int) gts.WalkAction {
-		if !n.IsNamed() {
-			return gts.WalkSkipChildren
-		}
-		switch n.Type(lang) {
-		case "union_type", "parenthesized_type":
-			return gts.WalkContinue
-		case "comment":
-			return gts.WalkSkipChildren
-		case "literal_type":
-			if n.NamedChildCount() == 1 {
-				switch n.NamedChild(0).Type(lang) {
-				case "null", "undefined":
-					nullish = true
-					return gts.WalkSkipChildren
-				}
-			}
-		}
-		if member != nil {
-			member = nil
-			return gts.WalkStop
-		}
-		member = n
-		return gts.WalkSkipChildren
-	})
-	if !nullish {
-		return nil
-	}
-	return member
-}
-
-func namedValueType(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
-	return valueType(f, lang, n, nil)
-}
-
-// Only callback contracts need the outer type arguments. Argument types themselves
-// use ordinary member lookup without recursively expanding nested generics.
-func valueType(f *Facts, lang *gts.Language, n *gts.Node, arguments map[Span][]analysis.ValueExpr) analysis.ValueExpr {
-	var v analysis.ValueExpr
-	for n != nil {
-		switch n.Type(lang) {
-		case "union_type":
-			n = nullableMemberType(n, lang)
-			v.Nullable = true
-			continue
-		case "readonly_type", "parenthesized_type", "type_annotation":
-		case "array_type":
-			v.Layers = append(v.Layers, analysis.ArrayLayer)
-		case "generic_type":
-			name, args := n.ChildByFieldName("name", lang), n.ChildByFieldName("type_arguments", lang)
-			if name == nil || args == nil {
-				return analysis.ValueExpr{}
-			}
-			text, at := name.Text(f.Source), syntax.NodeSpan(name)
-			var layer analysis.TypeLayer
-			switch text {
-			case "Array", "ReadonlyArray":
-				layer = analysis.ArrayLayer
-			case "Promise", "PromiseLike":
-				layer = analysis.PromiseLayer
-			default:
-				// +spec=Member lookup only needs the declared class or interface. Do not infer a member's type from the receiver's arguments.
-				// +link=component://docs/languages.md
-				if arguments != nil && len(v.Layers) == 0 {
-					arguments[at] = typeArguments(f, lang, args)
-				}
-				v.Generic = true
-				n = name
-				continue
-			}
-			if f.Lexical.TypeParameterAt(text, at) || len(f.Lexical.Lookup(text, at)) > 0 {
-				return analysis.ValueExpr{}
-			}
-			v.Layers = append(v.Layers, layer)
-			n = args
-		case "object_type":
-			v.Op, v.Input = analysis.ObjectType, syntax.NodeSpan(n)
-			return v
-		case "type_identifier":
-			v.Op, v.Name, v.Input = analysis.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
-			return v
-		case "nested_type_identifier":
-			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
-			if module != nil && module.Type(lang) == "identifier" && name != nil {
-				v.Op, v.Name, v.Qualifier, v.Input = analysis.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
-			}
-			return v
-		default:
-			return analysis.ValueExpr{}
-		}
-		if n.NamedChildCount() != 1 {
-			break
-		}
-		n = n.NamedChild(0)
-	}
-	return analysis.ValueExpr{}
 }
 
 // These operations only apply to a receiver proven to be an array during binding.

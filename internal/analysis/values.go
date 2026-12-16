@@ -1,5 +1,7 @@
 package analysis
 
+import "slices"
+
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
@@ -16,6 +18,17 @@ type ValueFlow struct {
 	TypeParameters map[Span][]string
 }
 
+// MemberFilter is an immutable restriction at one written type application.
+// All restrictions along an alias chain must admit the selected member.
+type MemberFilter struct {
+	Include bool
+	Names   []string
+}
+
+func (f MemberFilter) equal(other MemberFilter) bool {
+	return f.Include == other.Include && slices.Equal(f.Names, other.Names)
+}
+
 // Each supported operation has at most one prerequisite. Unsupported
 // expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
@@ -28,7 +41,8 @@ type ValueExpr struct {
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
 	// of arrays and arrays of promises require different operations.
-	Layers []TypeLayer
+	Layers  []TypeLayer
+	Filters []MemberFilter
 	// ArrayResult is the operation of an array method, if applicable.
 	ArrayResult ValueOp
 }

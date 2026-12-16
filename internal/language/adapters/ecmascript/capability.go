@@ -17,7 +17,7 @@ func Describe(entry grammars.LangEntry) analysis.Capability {
 		cap.Limitations = append(cap.Limitations, "class values resolve static members separately from instances and propagate explicit method return types through aliases and await")
 		cap.Limitations = append(cap.Limitations, "generic receivers support instance member lookup on the declared class or interface without substituting type arguments")
 		cap.Limitations = append(cap.Limitations, "object methods and arrow properties infer untyped parameters from a unique direct interface signature, including through aliases when the parameter type is known at the definition")
-		cap.Limitations = append(cap.Limitations, "generic aliases retain known members without substituting type parameters or evaluating mapped types")
+		cap.Limitations = append(cap.Limitations, "generic aliases retain known members without substituting type parameters. Unshadowed Pick and Omit support only complete unions of plain string keys or a single plain string key")
 		cap.Limitations = append(cap.Limitations, "nullable unions support member lookup when exactly one alternative remains after excluding null and undefined; control-flow narrowing is not evaluated")
 		cap.Limitations = append(cap.Limitations, "override and implementation links match unique methods by signature shape; visibility, static members and generic substitution are not checked")
 		cap.References = append(cap.References, "implements")
