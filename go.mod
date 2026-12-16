@@ -5,8 +5,8 @@ go 1.26.0
 require (
 	github.com/FlavioCFOliveira/GoGraph v0.17.3-0.20261123091815-186c4c48e5ea
 	github.com/alitto/pond/v2 v2.7.1
-	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215070208-418592b3a946
-	m31labs.dev/canopy v0.19.1-0.20261215064032-d919ada90582
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216004453-93d00007d68f
+	m31labs.dev/canopy v0.19.1-0.20261215214114-9394f61ba93f
 )
 
 require (
@@ -15,5 +15,5 @@ require (
 	github.com/bits-and-blooms/bitset v1.25.0 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	golang.org/x/exp v0.0.0-20240506185415-9bf2ced13842 // indirect
-	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )

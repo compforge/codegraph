@@ -16,7 +16,7 @@ func isThisParameter(root *gts.Node, lang *gts.Language, p canopy.ParameterFact)
 	return pattern != nil && pattern.Type(lang) == "this"
 }
 
-// +spec=A callback contract can be named by a non-generic alias. Keep its arguments at the definition, even if a consumer imports the alias under another name.
+// +spec=Resolve arguments written in a callback contract at the definition of its alias. An alias parameter cannot borrow a declaration at the use site.
 // +link=component://docs/languages.md
 func application(f *Facts, lang *gts.Language, n *gts.Node) analysis.ValueExpr {
 	return valueType(f, lang, n, f.Values.TypeArguments)

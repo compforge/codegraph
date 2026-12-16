@@ -112,12 +112,9 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 		}
 		fn := node.ChildByFieldName("function", lang)
 		var object *gts.Node
-		if fn != nil && fn.Type(lang) == "member_expression" {
-			object = fn.ChildByFieldName("object", lang)
-			// +tmp:text=`Use the same receiver span as the member reference`,until=`Canopy excludes the optional access operator from CallRef.Receiver`
-			if object != nil && NodeSpan(fn.ChildByFieldName("property", lang)) == call.NameSpan {
-				call.Receiver = object.Text(f.Source)
-			}
+		if recv, ok := f.MemberReceivers[call.NameSpan]; ok {
+			call.Receiver = string(f.Source[recv.Start:recv.End])
+			object = NodeAtExactRange(node, uint32(recv.Start), uint32(recv.End))
 		}
 		if inClosure {
 			continue

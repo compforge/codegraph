@@ -10,13 +10,19 @@ import (
 )
 
 func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, canopy.FactSet, error) {
-	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactHeritage, entry)
+	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactMemberReferences|canopy.FactHeritage, entry)
 	if err != nil {
 		return f, canopy.FactSet{}, err
 	}
 	facts := program.Extract(tree)
 	Declarations(&f, facts)
 	x.signatures = facts.Signatures
+	// A single receiver range serves references, calls and type flow, including optional chains.
+	f.MemberReceivers = make(map[Span]Span, len(facts.MemberReferences))
+	for _, m := range facts.MemberReferences {
+		name := Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}
+		f.MemberReceivers[name] = Span{Start: int(m.ReceiverStartByte), End: int(m.ReceiverEndByte)}
+	}
 	for _, imp := range facts.Imports {
 		recorded := Import{Alias: imp.Alias, Path: imp.Path, From: imp.From, Relative: imp.Relative, Binding: imp.Name, Span: Span{Start: int(imp.StartByte), End: int(imp.EndByte)}}
 		// A from-import names the imported symbol; everything else pulls the

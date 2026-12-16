@@ -54,15 +54,15 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 				switch pt {
 				case "parameters", "formal_parameters", "lambda_parameters", "enum_body":
 					binding = true
-				case "attribute", "member_expression":
-					for _, field := range []string{"attribute", "property"} {
-						if child := parent.ChildByFieldName(field, lang); child != nil && child.StartByte() == n.StartByte() {
-							for _, owner := range []string{"object"} {
-								if recv := parent.ChildByFieldName(owner, lang); recv != nil {
-									receiver = recv.Text(f.Source)
-								}
-							}
+				case "attribute":
+					if child := parent.ChildByFieldName("attribute", lang); child != nil && NodeSpan(child) == NodeSpan(n) {
+						if recv := parent.ChildByFieldName("object", lang); recv != nil {
+							receiver = recv.Text(f.Source)
 						}
+					}
+				case "member_expression":
+					if recv, ok := f.MemberReceivers[NodeSpan(n)]; ok {
+						receiver = string(f.Source[recv.Start:recv.End])
 					}
 				}
 			}

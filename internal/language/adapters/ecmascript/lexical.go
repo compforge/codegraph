@@ -82,7 +82,14 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analy
 					if track {
 						constants = append(constants, c)
 					}
-					pattern(c.ChildByFieldName("name", lang), c, target, "local")
+					if bindings := d.patterns[syntax.NodeSpan(c)]; len(bindings) != 0 {
+						for _, site := range bindings {
+							name := syntax.NodeAtExactRange(c, uint32(site.Start), uint32(site.End))
+							syntax.AddLexicalBinding(l, f, tree, target, name, c, "local", constructors)
+						}
+					} else {
+						pattern(c.ChildByFieldName("name", lang), c, target, "local")
+					}
 				}
 			}
 		case "formal_parameters":

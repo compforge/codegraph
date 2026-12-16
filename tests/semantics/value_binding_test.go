@@ -773,6 +773,7 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 				strings.Index(use, "key ="):                      {"Page.key", cg.Writes},
 				strings.Index(use, "value.hidden"):               {"Page.value", cg.Reads},
 				strings.Index(use, "page.meta") + len("page."):   {"Page.meta", cg.Reads},
+				strings.Index(use, "alias.meta") + len("alias."): {"Page.meta", cg.Reads},
 				strings.Index(use, "first.meta") + len("first."): {"Page.meta", cg.Reads},
 				strings.Index(use, "title"):                      {"Meta.title", cg.Reads},
 				strings.LastIndex(use, "title"):                  {"Meta.title", cg.Reads},
@@ -1031,5 +1032,87 @@ class Child extends Base {
 	}
 	if len(want) > 0 {
 		t.Fatalf("missing calls %v", want)
+	}
+}
+
+// +case=A generic alias preserves concrete callback parameters. Unsubstituted parameters stay unknown.
+func TestGenericAliasCallback(t *testing.T) {
+	const model = `export interface Context { label: string }
+export interface Job<T> { run(context: Context, value: T): void }
+export type View<T> = Job<T>`
+	const use = `import type { View } from "./model"
+interface T { label: string }
+export function build<T>(): View<T> {
+    return {run(ctx, value) { return [ctx.label, value.label] }}
+}`
+	g, _, err := cg.Build(t.Context(), "aliases", []cg.Document{
+		{Path: "model.ts", Content: []byte(model)},
+		{Path: "use.ts", Content: []byte(use)},
+	}, cg.Options{Admission: cg.AnalysisAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Location.Path != "use.ts" || r.Kind != cg.Reads {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.Name != "label" {
+			continue
+		}
+		if n.Location.Path != "model.ts" || r.Location.StartByte != strings.Index(use, "ctx.label")+len("ctx.") || r.Confidence != cg.Constrained {
+			t.Errorf("unexpected label binding at %+v -> %s", r.Location, n.QualifiedName)
+		}
+		hits++
+	}
+	if hits != 1 {
+		t.Fatalf("got %d reads, want only ctx.label", hits)
+	}
+}
+
+// +case=Sibling pattern names share one initializer. They shadow outer names without taking ownership of the call.
+func TestDestructuringKeepsInitializerOwner(t *testing.T) {
+	const use = `import { load } from "./source"
+function outer() {}
+export function run() {
+    const { value: outer, nested: [item] } = load()
+    outer()
+    return item
+}`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "use" + ext
+			g, report, err := cg.Build(t.Context(), "bindings", []cg.Document{
+				{Path: "source" + ext, Content: []byte("export function load() { throw 0 }")},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if hasDiagnostic(report, "unsupported_declaration") {
+				t.Fatal(report.Diagnostics)
+			}
+			for _, n := range g.Nodes() {
+				if n.Kind == cg.Variable && (n.Name == "outer" || n.Name == "item") {
+					t.Errorf("unexpected variable %s", n.Name)
+				}
+			}
+			calls := 0
+			for _, r := range g.Relations() {
+				if r.Kind != cg.Calls || r.Location.Path != path {
+					continue
+				}
+				from, _ := g.Node(r.Source)
+				to, _ := g.Node(r.Target)
+				if from.Name != "run" || to.Name != "load" || to.Location.Path != "source"+ext {
+					t.Errorf("unexpected call %s -> %s", from.QualifiedName, to.QualifiedName)
+				}
+				calls++
+			}
+			if calls != 1 {
+				t.Fatalf("got %d calls, want run -> load", calls)
+			}
+		})
 	}
 }

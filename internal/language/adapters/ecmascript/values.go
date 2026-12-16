@@ -15,7 +15,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	lang, root := tree.Language(), tree.RootNode()
 	flow := &analysis.ValueFlow{
-		Values: map[Span]analysis.ValueExpr{}, Results: map[Span]analysis.ValueExpr{}, Receivers: map[Span]Span{},
+		Values: map[Span]analysis.ValueExpr{}, Results: map[Span]analysis.ValueExpr{},
 		Callbacks: map[Span]analysis.CallbackParameter{}, Parameters: map[Span][]analysis.ValueExpr{},
 		TypeParameters: map[Span][]string{}, TypeArguments: map[Span][]analysis.ValueExpr{},
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
@@ -85,6 +85,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 		return span
 	}
+	for _, m := range facts.MemberReferences {
+		site := Span{Start: int(m.StartByte), End: int(m.EndByte)}
+		recv := f.MemberReceivers[Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}]
+		flow.Values[site] = analysis.ValueExpr{Op: analysis.MemberValue, Input: recv, Name: m.Name}
+		operand(syntax.NodeAtExactRange(root, m.ReceiverStartByte, m.ReceiverEndByte))
+	}
 	// Canopy records the complete new expression and the constructor name separately.
 	for _, call := range facts.Calls {
 		if call.Kind == "constructor" && call.Name != "" {
@@ -114,9 +120,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "object":
 			recordCallbacks(f, lang, n, arguments)
 		case "type_alias_declaration":
-			if field("type_parameters") == nil {
-				flow.Values[syntax.NodeSpan(field("name"))] = application(f, lang, field("value"))
-			}
+			// The alias target can identify members even when some arguments are unknown.
+			flow.Values[syntax.NodeSpan(field("name"))] = application(f, lang, field("value"))
 		case "object_type":
 			// Neighbouring parameters and nested types can declare the same name.
 			for i := 0; i < n.NamedChildCount(); i++ {
@@ -200,11 +205,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			case "identifier":
 				flow.Values[span] = analysis.ValueExpr{Op: analysis.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
 			case "member_expression":
-				object, prop := fn.ChildByFieldName("object", lang), fn.ChildByFieldName("property", lang)
-				if object == nil || prop == nil || prop.Type(lang) != "property_identifier" {
+				member := flow.Values[syntax.NodeSpan(fn)]
+				if member.Op != analysis.MemberValue {
 					return
 				}
-				name, recv := prop.Text(f.Source), operand(object)
+				name, recv := member.Name, member.Input
 				flow.Values[span] = analysis.ValueExpr{Op: analysis.MethodResult, Input: recv, Name: name, ArrayResult: arrayResult(name)}
 				for _, arg := range arguments[span] {
 					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
@@ -212,12 +217,6 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 						bindArrayCallback(flow, lang, callback, name, recv)
 					}
 				}
-			}
-		case "member_expression":
-			recv, prop := field("object"), field("property")
-			if recv != nil && prop != nil && prop.Type(lang) == "property_identifier" {
-				flow.Receivers[syntax.NodeSpan(prop)] = syntax.NodeSpan(recv)
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.MemberValue, Input: operand(recv), Name: prop.Text(f.Source)}
 			}
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && idx.Type(lang) == "number" {
@@ -253,7 +252,7 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 			if key == nil {
 				continue
 			}
-			f.Values.Receivers[syntax.NodeSpan(key)] = input
+			f.MemberReceivers[syntax.NodeSpan(key)] = input
 			expr.Op, expr.Name = analysis.MemberValue, key.Text(f.Source)
 		}
 		switch value.Type(lang) {

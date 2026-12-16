@@ -169,6 +169,7 @@ type Facts struct {
 	Manifest                *Manifest
 	Lexical                 *SymbolTable
 	Values                  *ValueFlow
+	MemberReceivers         map[Span]Span // Member name token to its immediate receiver.
 	PackageSpan             Span
 	Source                  []byte
 	LineStarts              []int

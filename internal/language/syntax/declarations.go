@@ -9,6 +9,9 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
+// BindingPattern marks a lexical binding produced by Canopy's pattern rules.
+const BindingPattern = "binding_pattern"
+
 // +why=Grammar-owned facts own syntax extraction; adapter rows only supply scopes absent from the upstream defaults.
 // +link=component://docs/build.md
 func declarationRules(entry grammars.LangEntry) []canopy.DeclarationRule {
@@ -20,10 +23,15 @@ func declarationRules(entry grammars.LangEntry) []canopy.DeclarationRule {
 			canopy.DeclarationRule{NodeType: "const_spec", Kind: "constant", NameField: "name", NameNodeType: "identifier"})
 	case "javascript", "typescript", "tsx":
 		// Preserve local and namespace bindings with the same upstream selectors.
-		for _, rule := range rules {
+		for i, rule := range rules {
 			switch rule.NodeType {
 			case "variable_declarator":
 				rule.Ancestors = rule.Ancestors[:1]
+				// Canopy uses the first rule that emits a name. Give direct names
+				// precedence, then label bindings reached by its pattern selectors.
+				rules[i] = rule
+				rules[i].NameWrappers, rules[i].NamePaths = nil, nil
+				rule.Kind = BindingPattern
 			case "property_signature", "method_signature", "public_field_definition", "field_definition", "method_definition",
 				"class_declaration", "interface_declaration", "type_alias_declaration", "enum_declaration":
 				// Local/namespaced declarations and anonymous object-type members
