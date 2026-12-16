@@ -21,6 +21,14 @@ type TargetProof struct {
 	Location   *SourceLocation
 }
 
+// CalleeAt exposes the name binding before applications are classified.
+func (g *Graph) CalleeAt(path string, at Span) *ReferenceBinding {
+	if i, ok := g.callees[SourceLocation{Path: path, Span: at}]; ok {
+		return &g.Bindings[i]
+	}
+	return nil
+}
+
 // +spec=Only an application's own callee binding can reclassify it as a conversion.
 // +link=component://docs/compiler.md
 func (g *Graph) Classify(ctx context.Context) error {
@@ -31,16 +39,13 @@ func (g *Graph) Classify(ctx context.Context) error {
 				return err
 			}
 			site := CallSite{Ordinal: i, Owner: EnclosingDeclaration(f, c.Span)}
-			if n, ok := g.callees[SourceLocation{path, c.NameSpan}]; ok {
-				site.Callee = &g.Bindings[n]
-				if site.Callee.Operation == TypeConversion {
-					continue
-				}
+			site.Callee = g.CalleeAt(path, c.NameSpan)
+			if site.Callee != nil && site.Callee.Operation == TypeConversion {
+				continue
 			}
 			g.Calls[path] = append(g.Calls[path], site)
 		}
 	}
-	g.callees = nil
 	return nil
 }
 

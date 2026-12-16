@@ -4,6 +4,8 @@ import (
 	"context"
 	"path"
 	"strings"
+
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // A selector may implicitly take the address of a variable or follow a pointer
@@ -13,6 +15,24 @@ type goSelection struct {
 	addressable bool
 	inherited   bool
 	fieldsOnly  bool // selections through a defined pointer type cannot denote methods
+}
+
+// Selections are keyed by the selector token, including method values
+// reached through aliases. A worklist evaluation may read a final selection
+// but must not publish a provisional receiver.
+func (m *methodIndex) selectMember(ctx context.Context, f Facts, at Span, name string, hints []*GoType, limit int) (semantic.Selection, error) {
+	if s, ok := m.graph.Selections[semantic.SourceLocation{Path: f.Path, Span: at}]; ok {
+		return s, nil
+	}
+	matches, known, err := goMembers(ctx, f, name, hints, m.graph.Scope.Files, m, limit)
+	if err != nil {
+		return semantic.Selection{}, err
+	}
+	selected := semantic.Selection{Known: known}
+	for _, match := range matches {
+		selected.Members = append(selected.Members, semantic.MethodTarget{BindingTarget: bindingTarget{Ref: match.Ref, Confidence: semantic.Constrained}, Inherited: match.inherited})
+	}
+	return selected, nil
 }
 
 func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, files map[string]Facts, methods *methodIndex, limit int) ([]goSelection, bool, error) {

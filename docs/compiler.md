@@ -29,24 +29,34 @@ Document → language.Extract → Facts
 ## 追踪一次方法调用
 
 ```ts
-// client.ts
-export class Client { send() {} }
+// model.ts
+export class Session { save() {} }
+export class Factory {
+  static async open(): Promise<Session> { return new Session() }
+}
 
 // app.ts
-import { Client } from './client'
-export function run(client: Client) {
-  const alias = client
-  alias.send()
+import { Factory } from './model'
+class Session {}
+export async function run() {
+  const item = await Factory.open()
+  item.save()
 }
 ```
 
-1. 提取器记录两个文件的声明、词法作用域、类型注解和调用位置。此时还不知道导入的 `Client` 对应哪个声明。
-2. 模块解析找到 `client.ts`，导入绑定把 `Client` 关联到导出的类，成员索引记录类的 `send` 方法。
-3. `values` 从调用接收者 `alias` 出发。词法绑定找到局部声明，初始化表达式指向参数 `client`，参数注解提供 `Client` 类型。图保留沿途读取的表达式和推导出的类型。
-4. `references` 读取接收者类型并查找 `send`，`calls` 使用已绑定的方法。两步都只读已求出的类型。
-5. `operations` 记录调用位置、所属声明和目标依据。投影输出 `run ─calls→ Client.send`，导航与依赖共用同一份证据。
+调用方和声明方都有一个 `Session`。要证明 `save` 指向哪个方法，必须保留每个名称出现的作用域和声明身份。
 
-[对应测试](../internal/compiler/passes_test.go) 分别检查接收者的输入、跨文件类型、方法绑定和调用目标，并确认求值步数在 `values` 之后保持不变。
+| 阶段 | 写入 Semantic Graph 的事实 | 下一步如何使用 |
+|---|---|---|
+| names | `Factory` 在值位置指向 `model.ts` 导出的类，`item` 指向局部声明 | 推导静态接收者和局部变量的类型 |
+| signatures | 在 `model.ts` 解析 `open` 的返回值，得到包裹 `model.Session` 的 Promise | 调用点按方法声明读取返回类型，即使本地有同名类 |
+| expressions | 在类上选中静态方法 `Factory.open`，`await` 取出实例类型，再选中 `Session.save` | 同一成员位置的引用与调用共享选择结果 |
+| references | 按位置和使用方式确定成员引用目标，保留未解析原因 | 识别调用位置的 callee，区分调用与类型转换 |
+| calls | 记录 `open` 和 `save` 两处直接调用及证据 | 后续可以补充分派候选并生成语义操作 |
+| projection | 直接依赖 `run → Factory.open` 和 `run → Session.save` 与导航位置共用证据 | 按准入策略装配公共图 |
+
+[阶段测试](../internal/compiler/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
+返回值按位置保存，忽略第一个结果仍然要从第二个槽位取类型。接收者的类型、选中的成员和调用的可能实现各有自己的证据。
 
 ## 表达式、值、类型与绑定
 
@@ -56,21 +66,46 @@ export function run(client: Client) {
 | [Value](../internal/semantic/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
 | [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
+| [NameBinding](../internal/semantic/bindings.go) | 值操作数对应的局部定义位置或候选声明。仅在类型位置有效的导入不能提供类值。 |
+| [Signature](../internal/semantic/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
+| [Selection](../internal/semantic/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/semantic/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 提取阶段的 [ValueFlow](../internal/semantic/expressions.go) 只描述单文件内的表达式操作与注解。
 求值规则沿词法绑定、导入和类型层次推导候选。值之间的依赖只表达类型计算读过哪些输入，
 不能证明运行时对象流向，也不会自动生成公共依赖边。
 
-[ValueGraph.Solve](../internal/semantic/inference.go) 只求解候选接收者和调用注解可达的表达式。
+[ValueGraph.Solve](../internal/semantic/inference.go) 求解声明签名所需的类型别名、候选接收者和调用注解可达的表达式。
 当输入增加候选或证据变强时，工作队列重新计算依赖它的表达式，直到收敛。
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 限制求值和候选处理次数，`BuildReport.Analysis.TypeSteps` 记录实际消耗。
 
-[Go](../internal/language/adapters/golang/values.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
-[模块语言](../internal/language/module/values.go) 读取 TS / TSX 的表达式操作及 Python 参数注解。
+[Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
+[模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作及 Python 参数注解。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
+
+### 成员选择与调用
+
+名称绑定先处理不依赖接收者类型的引用，按文档把需要接收者的引用序号保存在 `MemberUses`。
+在 Go 中，`pkg.F` 可能引用导入包的函数，`Box.Copy` 也可能是跨文件类型的方法表达式。
+先检查已绑定的包身份，再决定走名称绑定或成员选择。Go 的 [签名提取](../internal/language/adapters/golang/extract_signatures.go)
+保留上游给出的顺序，[签名解析](../internal/language/adapters/golang/signatures.go)在本轮材料中确定类型身份。
+
+TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定义位置解释。
+成员选择可能是计算下一个表达式类型的前提，因此它和表达式类型在同一阶段求解。
+接收者类型或置信度发生变化时重新选择成员。读取属性、写入属性、调用方法各自过滤合法目标。
+当语言只有构造器、参数注解或动态调用线索时，调用阶段仍由语言规则解释这些线索。
+
+### 设计依据
+
+- *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。
+  CodeGraph 使用声明身份和定义位置区分同名实体，保留原始源码名称。循环推导参考 §6.2 的工作队列。
+- [Go 编译器指南](https://go.dev/src/cmd/compile/README) 将类型检查和后续 IR 构建分开。
+  [types2.Info](https://go.dev/src/cmd/compile/internal/types2/api.go) 分别记录名称使用、成员选择和表达式类型。
+  CodeGraph 在同一轮图中分别索引这些事实，允许材料不完整时保留未知项。
+- *Java Language Specification, Java SE 25* §6.5 根据上下文解释名称，§15.12.2.6 和 §15.12.4.4 区分调用类型与运行时方法定位。
+  CodeGraph 将静态声明和分派候选分开记录。该区分适用于多种语言，具体重载与分派规则由适配器决定。
 
 ## 编译顺序
 
@@ -89,8 +124,10 @@ export function run(client: Client) {
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
-| values | 候选接收者、参数注解、词法绑定、类型层次 | 表达式的直接输入及收敛后的类型集合 |
-| references | 作用域、值的候选类型、成员索引 | 引用目标、操作类别、未解析原因 |
+| names | 词法作用域、包成员、已绑定的导入 | 普通引用、值名称绑定、待选择的成员位置 |
+| signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型 |
+| expressions | 名称、签名、接收者、类型层次 | 表达式的直接输入、收敛后的类型集合及成员选择 |
+| references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 调用位置、引用证明、接收者类型 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
@@ -116,10 +153,10 @@ export function run(client: Client) {
 
 | 语言 | 参与的语言 Pass |
 |---|---|
-| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、values、references、calls、arguments、dispatch |
-| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、references、calls |
-| [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，另在 values 求解参数注解 |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现，在 values 求解表达式类型 |
+| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、expressions、references、calls、arguments、dispatch |
+| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、references、calls |
+| [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，另在 expressions 求解参数注解 |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现，在 signatures 解析签名，在 expressions 推导类型和选择成员 |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 例如，`app.js` 通过 `bridge.ts` 重导出使用 `impl.tsx` 的函数。三个语言单元先完成 module targets，
@@ -136,7 +173,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 `semantic.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 Python/ECMAScript 的 dialect 在单文件提取中登记脱离 AST 的 SymbolTable，后续引用、调用和
 接收者类型线索共享其查找结果；语言实现负责声明位置、父级跳转、参数和块等规则。
-普通函数调用复用标识符引用的绑定结果；未提取到词法父级不证明顶层可见。
+普通函数调用复用名称绑定结果；未提取到词法父级不证明顶层可见。
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
 
 显式资源语义先从通用调用参数事实产生本轮路径引用；资源 Pass 将其绑定到

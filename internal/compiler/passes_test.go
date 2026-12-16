@@ -227,11 +227,11 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the phases it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.References, pass.Calls}
-	python := slices.Insert(slices.Clone(shared), 3, pass.Values)
-	typed := slices.Insert(slices.Clone(shared), 3, pass.Contracts, pass.Values)
+	shared := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Names, pass.References, pass.Calls}
+	python := slices.Insert(slices.Clone(shared), 4, pass.Expressions)
+	typed := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Expressions, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.Phase{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Values, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
+		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Expressions, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -256,16 +256,8 @@ func TestLanguagePassPlans(t *testing.T) {
 // +link=component://docs/compiler.md
 func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 	const src = "import { Client } from './client'; export function run(client: Client) { const alias = client; alias.send() }"
-	files := map[string]semantic.Facts{}
-	for path, source := range map[string]string{"app.ts": src, "client.ts": "export class Client { send() {} }"} {
-		f, err := language.Extract(t.Context(), path, []byte(source), time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[path] = f
-	}
-	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
-	c := Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	c := startProgram(t, map[string]string{"app.ts": src, "client.ts": "export class Client { send() {} }"})
+	files := c.Scope.Files
 	key := func(at int, name string) semantic.ExpressionKey {
 		return semantic.ExpressionKey{Path: "app.ts", Span: semantic.Span{Start: at, End: at + len(name)}}
 	}
@@ -281,10 +273,10 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 			t.Fatalf("%s restarted inference", step.name)
 		}
 		switch step.name {
-		case "values":
+		case "expressions":
 			steps = c.Values.Steps
 			v, ok := c.Values.Lookup(use)
-			if !ok || steps == 0 || len(c.Bindings) != 0 || !slices.Equal(v.Inputs, []semantic.ExpressionKey{decl}) || len(v.Types) != 1 {
+			if !ok || steps == 0 || !slices.Equal(v.Inputs, []semantic.ExpressionKey{decl}) || len(v.Types) != 1 {
 				t.Fatalf("receiver before binding: %+v steps=%d bindings=%d", v, steps, len(c.Bindings))
 			}
 			if typ := v.Types[0].Symbol.Anchor; typ.Path != "client.ts" || c.Index.Entities[typ].Name != "Client" {
@@ -311,4 +303,126 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 	}) {
 		t.Fatal("missing projected call from run to Client.send")
 	}
+}
+
+// +case=An imported static factory can return a type shadowed by a class in the caller.
+// +link=component://docs/compiler.md
+func TestFactorySelectionAndSignature(t *testing.T) {
+	const src = "import { Factory } from './model'; class Session {} export async function run(){ const item = await Factory.open(); item.save() }"
+	const model = "export class Session { save() {} } export class Factory { static async open(): Promise<Session> { throw 0 } }"
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": model})
+	site := func(name string) semantic.SourceLocation {
+		start := strings.LastIndex(src, name)
+		return semantic.SourceLocation{Path: "app.ts", Span: semantic.Span{Start: start, End: start + len(name)}}
+	}
+	var factory, open, session, save semantic.Ref
+	for i, d := range c.Scope.Files["model.ts"].Declarations {
+		ref := semantic.DeclarationRef("model.ts", i)
+		switch d.Name {
+		case "Factory":
+			factory = ref
+		case "Session":
+			session = ref
+		case "open":
+			open = ref
+		case "save":
+			save = ref
+		}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "names":
+			b := c.Names[site("Factory")]
+			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Signatures) != 0 {
+				t.Fatalf("factory binding: %+v", b)
+			}
+		case "signatures":
+			results := c.Signatures[open].Results
+			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []semantic.TypeLayer{semantic.PromiseLayer}) {
+				t.Fatalf("declared return: %+v", results)
+			}
+		case "expressions":
+			for token, want := range map[string]semantic.Ref{"open": open, "save": save} {
+				sel := c.Selections[site(token)]
+				if !sel.Known || len(sel.Members) != 1 || sel.Members[0].Ref != want {
+					t.Fatalf("%s: %+v", token, sel)
+				}
+			}
+			if c.Selections[site("save")].Receiver.Symbol.Anchor != session || len(c.Calls) != 0 {
+				t.Fatal("receiver must be known before call resolution")
+			}
+		case "references":
+			for token, want := range map[string]semantic.Ref{"open": open, "save": save} {
+				b := c.CalleeAt("app.ts", site(token).Span)
+				if b == nil || len(b.Targets) != 1 || b.Targets[0].Ref != want {
+					t.Fatalf("%s: %+v", token, b)
+				}
+			}
+		case "calls":
+			calls := c.Calls["app.ts"]
+			if len(calls) != 2 {
+				t.Fatalf("calls: %+v", calls)
+			}
+			for _, site := range calls {
+				if site.Callee == nil || len(site.Callee.Targets) != 1 || len(site.Targets) != 1 || site.Targets[0].Target != site.Callee.Targets[0].Ref {
+					t.Fatalf("call lost selection: %+v", site)
+				}
+			}
+		}
+	}
+}
+
+// +case=Go result projection follows the callee declaration and the selected result slot, even when the caller sorts first.
+func TestGoSignatureResultSlot(t *testing.T) {
+	const src = "package p; func run(){ _, item := Load(); item.Save() }"
+	c := startProgram(t, map[string]string{"app.go": src, "lib.go": "package p; type Item struct{}; func (Item) Save(){}; func Load()(int, Item){return 1,Item{}}"})
+	site := func(name string) semantic.Span {
+		start := strings.Index(src, name)
+		return semantic.Span{Start: start, End: start + len(name)}
+	}
+	var load semantic.Ref
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "names":
+			b := c.CalleeAt("app.go", site("Load"))
+			if b == nil || len(b.Targets) != 1 || b.Targets[0].Path != "lib.go" {
+				t.Fatalf("function: %+v", b)
+			}
+			load = b.Targets[0].Ref
+			binding := c.Names[semantic.SourceLocation{Path: "app.go", Span: site("Load")}]
+			if len(binding.Targets) != 1 || binding.Targets[0].Ref != load {
+				t.Fatalf("callable: %+v", binding)
+			}
+		case "signatures":
+			out := c.Signatures[load].Results
+			if len(out) != 2 || c.Index.Entities[out[1].Symbol.Anchor].Name != "Item" {
+				t.Fatalf("slots: %+v", out)
+			}
+		case "expressions":
+			s := c.Selections[semantic.SourceLocation{Path: "app.go", Span: site("Save")}]
+			if !s.Known || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
+				t.Fatalf("selector: %+v", s)
+			}
+		}
+	}
+}
+
+func startProgram(t *testing.T, sources map[string]string) *compilation {
+	t.Helper()
+	files := map[string]semantic.Facts{}
+	for path, src := range sources {
+		f, err := language.Extract(t.Context(), path, []byte(src), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = f
+	}
+	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
+	return Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 }

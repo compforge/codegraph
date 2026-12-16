@@ -22,6 +22,41 @@ func UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 	return out
 }
 
+// NameBinding links a value operand to its lexical definition or the
+// declarations visible through a value import. A local can lack a public Ref.
+type NameBinding struct {
+	Local   Span
+	Targets []BindingTarget
+}
+
+// BindName charges each retained operand once, including ambiguous targets.
+func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
+	if _, exists := g.Names[at]; exists {
+		return nil
+	}
+	if len(b.Targets) > g.Remaining(limit) {
+		return ErrEvidenceLimit
+	}
+	g.Names[at] = b
+	g.proofs += len(b.Targets)
+	return nil
+}
+
+// Selection records lookup before filtering by read, write or invocation.
+// +spec=A known receiver with no legal member blocks speculative name fallback.
+// +link=component://docs/compiler.md
+type Selection struct {
+	Receiver Type
+	Members  []MethodTarget
+	Known    bool
+}
+
+// DeferSelector leaves a reference for type-directed lookup. Qualified
+// imports have already been handled by name binding.
+func (g *Graph) DeferSelector(path string, ordinal int) {
+	g.MemberUses[path] = append(g.MemberUses[path], ordinal)
+}
+
 // ReferenceBinding identifies an occurrence by document and ordinal. A
 // failed proof retains the occurrence and reason without inventing a target.
 type ReferenceBinding struct {
@@ -29,7 +64,6 @@ type ReferenceBinding struct {
 	Reference     int
 	Operation     pkg.RelationKind
 	Targets       []BindingTarget
-	Members       []MethodTarget // Preserve inherited lookup evidence for dispatch.
 	Basis, Reason string
 	State         MatchState
 }

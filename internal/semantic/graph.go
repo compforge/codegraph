@@ -9,7 +9,11 @@ type Graph struct {
 	Scope      BuildScope
 	Index      *Index
 	Hierarchy  *TypeHierarchy
+	Names      map[SourceLocation]NameBinding
+	MemberUses map[string][]int // reference ordinals requiring type-directed selection
+	Signatures map[Ref]Signature
 	Values     ValueGraph
+	Selections map[SourceLocation]Selection
 	Bindings   []ReferenceBinding
 	Calls      map[string][]CallSite
 	Arguments  []ArgumentBinding
@@ -22,7 +26,12 @@ type Graph struct {
 func NewGraph(scope BuildScope, limits Limits) *Graph {
 	index := NewBoundedIndex(scope.Files, limits)
 	index.Resolution = scope.Resolution
-	return &Graph{Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps), Calls: make(map[string][]CallSite), Operations: make(map[string][]Operation)}
+	return &Graph{
+		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
+		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
+		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
+		Calls: make(map[string][]CallSite), Operations: make(map[string][]Operation),
+	}
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.

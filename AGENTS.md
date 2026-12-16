@@ -63,7 +63,8 @@ internal/
   compiler/                             # 单轮编译、Pass 顺序和跨语言阶段屏障
     pass/                               # 语言 Pass 的名称、函数签名和注册表类型
   semantic/                             # 单文件事实和本轮 Semantic Graph
-    graph.go、entities.go、bindings.go    # 编译状态、实体索引和引用证明
+    graph.go、entities.go                 # 编译状态与实体索引
+    bindings.go、signatures.go            # 名称绑定、成员选择、引用证据与声明签名
     expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解
     calls.go、operations.go、projection.go # 调用候选、语义操作及公共依赖投影
   language/                             # 内置语言注册、单文件解析提取及能力声明
@@ -71,7 +72,7 @@ internal/
       golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则
       project/                           # 项目清单与构建配置的格式识别、事实提取及模块声明
       generic/                          # 通用 grammar 兜底适配器
-    syntax/、module/                     # 共享语法提取及模块绑定算法
+    syntax/、module/                     # 共享语法提取、模块绑定、签名与表达式规则
   graphstore/                           # GoGraph 属性图、Cypher 查询限制及引擎值转换
   community/                            # 关系投影、社区发现算法、重叠度限制与划分调整
 *_test.go                              # 按核心对象组织的机制测试、公共契约与可执行示例

@@ -26,9 +26,8 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 				if call.Basis != "imported_function" && call.Basis != "package_function" {
 					continue
 				}
-				callee := g.Scope.Files[call.Target.Path]
-				signature := typeShape(callee.Declarations[call.Target.Declaration].Extension)
-				if signature == nil || len(signature.Parameters) != len(args) {
+				signature := g.Signatures[call.Target]
+				if len(signature.Parameters) != len(args) {
 					continue
 				}
 				for slot, arg := range args {
@@ -47,9 +46,12 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 	return nil
 }
 
-func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding, param, arg *GoType, limit int) error {
+func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding, param semantic.Type, arg *GoType, limit int) error {
 	files := g.Scope.Files
-	parameters := goNamedTypeRefs(files[b.Callee.Path], param, files, ns)
+	parameters := []Ref{param.Symbol.Anchor}
+	if !param.Symbol.Anchor.IsDeclaration() {
+		parameters = goNamedTypeRefs(files[b.Callee.Path], typeShape(param.Structural.Shape), files, ns)
+	}
 	for _, p := range parameters {
 		if files[p.Path].Declarations[p.Declaration].Kind != "interface" {
 			continue

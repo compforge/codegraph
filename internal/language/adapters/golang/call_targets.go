@@ -31,19 +31,16 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 	// result propagation. Failed selection must not fall back to a namesake.
 	var fallback []CallTarget
 	bindMethod := func(selector methodSelector) error {
-		members, known, err := goMembers(ctx, f, selector.name, selector.receivers, files, methods, limit)
-		if err != nil {
-			return err
-		}
-		if !known && selector.allowName {
+		selection := methods.graph.Selections[semantic.SourceLocation{Path: f.Path, Span: selector.at}]
+		if !selection.Known && selector.allowName {
 			fallback = append(fallback, CallTarget{Name: selector.name, Kind: "method", Basis: "method_name"})
 		}
-		for _, m := range members {
+		for _, m := range selection.Members {
 			if files[m.Path].Declarations[m.Declaration].Kind != "method" {
 				continue
 			}
 			basis := "receiver_type"
-			if m.inherited {
+			if m.Inherited {
 				basis = "inherited_method"
 			}
 			if err := add(m.Ref, basis, semantic.Constrained); err != nil {
@@ -51,6 +48,11 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			}
 		}
 		return nil
+	}
+	if !call.Blocked && call.Receiver != "" {
+		if err := bindMethod(methodSelector{at: call.NameSpan, name: call.Name}); err != nil {
+			return nil, err
+		}
 	}
 	for _, selector := range usage(call.Extension).Methods {
 		if err := bindMethod(selector); err != nil {
@@ -75,7 +77,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			if len(paths) == 0 {
 				// A same-package type expression is syntactically indistinguishable
 				// from an imported function until the package namespace is available.
-				if err := bindMethod(methodSelector{name: hint.Name, receivers: []*GoType{{Name: hint.Module}}}); err != nil {
+				if err := bindMethod(methodSelector{at: hint.NameSpan, name: hint.Name}); err != nil {
 					return nil, err
 				}
 				continue

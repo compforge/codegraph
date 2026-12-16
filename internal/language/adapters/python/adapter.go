@@ -36,6 +36,6 @@ func (Adapter) NestedImport(imp semantic.Import) bool {
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
-	passes[pass.Values] = rules.Values
+	passes[pass.Expressions] = rules.Expressions
 	return passes
 }

@@ -8,14 +8,14 @@ import (
 
 func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
 	files := g.Scope.Files
-	methods := r.methods(g)
+	ns := &NamespaceIndex{g.Index, r.Policy}
 	for _, path := range paths {
 		f := files[path]
 		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			proofs, err := resolveCallTargets(ctx, f, call, files, site, methods, g.Remaining(limit))
+			proofs, err := resolveCallTargets(ctx, f, call, g, site, ns, g.Remaining(limit))
 			if err != nil {
 				return err
 			}
@@ -33,7 +33,7 @@ func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, lim
 			if site.Callee != nil && site.Callee.Basis == basis {
 				targets = site.Callee.Targets
 			} else if call.Imported {
-				binder := moduleBinder{ctx, files, g.Remaining(limit), methods.namespaces}
+				binder := moduleBinder{ctx, files, g.Remaining(limit), ns}
 				targets, _, err = binder.useTargets(f, call.Name, call.Receiver, call.Span)
 				if err != nil {
 					return err

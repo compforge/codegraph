@@ -75,6 +75,7 @@ type Import struct {
 
 // CallTarget is a detached syntax hypothesis, not a runtime dispatch result.
 type CallTarget struct {
+	NameSpan Span // original name of a callable reached through an alias
 	// Annotation locates the source of the receiver type, such as a parameter type or constructor.
 	Annotation                 Span
 	Name, ReceiverType, Module string

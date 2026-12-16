@@ -10,11 +10,13 @@ import (
 // +link=component://docs/languages.md
 func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackParameter, read semantic.ReadType) (semantic.TypeSet, error) {
 	contract := hint.Contract
+	var owner semantic.Type
+	var err error
 	confidence := semantic.Constrained
 	if hint.Callee.Op != 0 {
-		targets, err := v.named(f, hint.Callee.Name, "", hint.Callee.Input, exportSearch{valuesOnly: true})
-		if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
-			return nil, err
+		targets := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: hint.Callee.Input}].Targets
+		if len(targets) != 1 || !targets[0].IsDeclaration() {
+			return nil, nil
 		}
 		target := targets[0]
 		f = v.files[target.Path]
@@ -22,17 +24,18 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 		if f.Values == nil || decl.Kind != "function" && !decl.Callable {
 			return nil, nil
 		}
-		params := f.Values.Parameters[decl.NameSpan]
+		params := v.graph.Signatures[target.Ref].Parameters
 		if hint.Argument >= len(params) {
 			return nil, nil
 		}
-		contract = params[hint.Argument]
+		owner = params[hint.Argument]
 		confidence = confidence.Weaker(target.Confidence)
+	} else {
+		if contract.Op != semantic.NamedType {
+			return nil, nil
+		}
+		owner, err = v.declared(f, contract, read)
 	}
-	if contract.Op != semantic.NamedType {
-		return nil, nil
-	}
-	owner, err := v.declared(f, contract, read)
 	if err != nil || !owner.Symbol.Anchor.IsDeclaration() || len(owner.Layers) != 0 {
 		return nil, err
 	}
@@ -43,18 +46,20 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 	m := matches[0]
 	source := v.files[m.Path]
 	decl := source.Declarations[m.Declaration]
-	if decl.Parent < 0 || source.Values == nil {
+	if decl.Parent < 0 || source.Values == nil || decl.Method != nil && len(decl.Method.TypeParameters) > 0 {
 		return nil, nil
 	}
 	parent := source.Declarations[decl.Parent]
 	params := source.Values.Parameters[decl.NameSpan]
-	if parent.Kind != "interface" || hint.Position >= len(params) {
+	resolved := v.graph.Signatures[m.Ref].Parameters
+	if parent.Kind != "interface" || hint.Position >= len(params) || hint.Position >= len(resolved) {
 		return nil, nil
 	}
 	typ := params[hint.Position]
 	if typ.Generic {
 		return nil, nil
 	}
+	t := resolved[hint.Position]
 	if typ.Op == semantic.NamedType && typ.Qualifier == "" {
 		if i := slices.Index(source.Values.TypeParameters[parent.NameSpan], typ.Name); i >= 0 {
 			site := owner.Application
@@ -66,10 +71,9 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 			if i >= len(args) {
 				return nil, nil
 			}
-			typ = args[i]
+			t, err = v.declared(source, args[i], read)
 		}
 	}
-	t, err := v.declared(source, typ, read)
 	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
 		return nil, err
 	}

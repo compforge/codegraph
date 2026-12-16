@@ -17,6 +17,7 @@ func (r Rules) BasePasses() pass.Set {
 		pass.ModuleTargets: r.moduleTargets,
 		pass.Imports:       r.imports,
 		pass.Heritage:      r.heritage,
+		pass.Names:         r.names,
 		pass.References:    r.references,
 		pass.Calls:         r.calls,
 	}
@@ -44,12 +45,4 @@ func (r Rules) imports(ctx context.Context, g *semantic.Graph, paths []string, l
 
 func (r Rules) heritage(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
 	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))
-}
-
-func (r Rules) methods(g *semantic.Graph) *methodIndex {
-	return &methodIndex{namespaces: &NamespaceIndex{g.Index, r.Policy}, shared: g.Hierarchy, read: g.Values.Read}
-}
-
-func (r Rules) references(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
-	return resolveReferences(ctx, g, g.Scope.Files, paths, r.methods(g), limit)
 }

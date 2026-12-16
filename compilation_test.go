@@ -362,7 +362,7 @@ function local(){ interface Item { other:string } }`)
 }
 
 // +case=Each language charges the same inference budget, even when it owns the type rule.
-func TestLanguageTypeFlowBudget(t *testing.T) {
+func TestLanguageInferenceBudget(t *testing.T) {
 	for _, tc := range []struct{ path, source string }{
 		{"model.go", `package model
  type Item struct { Title string }

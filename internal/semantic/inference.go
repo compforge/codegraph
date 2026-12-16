@@ -18,11 +18,14 @@ func (f *ValueGraph) charge(count int) error {
 	return nil
 }
 
+func (old Type) SameType(next Type) bool {
+	return old.Symbol == next.Symbol && old.Structural == next.Structural && old.Application == next.Application &&
+		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)
+}
+
 func (set *TypeSet) merge(next Type) bool {
 	for i, old := range *set {
-		if old.Symbol != next.Symbol || old.Structural != next.Structural ||
-			old.Application != next.Application || !slices.Equal(old.Layers, next.Layers) ||
-			!slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal) {
+		if !old.SameType(next) {
 			continue
 		}
 		if old.Confidence.Stronger(next.Confidence) == old.Confidence {

@@ -34,7 +34,7 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 		return nil, nil
 	}
 	roots := []bindingTarget{{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}
-	return v.members.LookupMember(v.ctx, roots, name, func(r Ref) bool {
+	return v.graph.Hierarchy.LookupMember(v.ctx, roots, name, func(r Ref) bool {
 		f := v.files[r.Path]
 		d := f.Declarations[r.Declaration]
 		if d.Kind == "property" {
@@ -44,30 +44,25 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 	}, v.limit)
 }
 
-// +spec=A known receiver rules out unrelated same-name methods, even when it has no such member.
-// +link=component://docs/languages.md
-func (v *valueResolver) receiverMembers(f semantic.Facts, at semantic.Span, name string) ([]semantic.MethodTarget, bool, error) {
-	if f.Values == nil {
-		return nil, false, nil
+// The worklist may improve the receiver proof. Reuse a selection only
+// while the exact input, including confidence, remains unchanged.
+func (v *valueResolver) selectMember(at semantic.SourceLocation, input semantic.Type, name string) ([]semantic.MethodTarget, error) {
+	if s := v.graph.Selections[at]; s.Known && s.Receiver.SameType(input) && s.Receiver.Confidence == input.Confidence {
+		return s.Members, nil
 	}
-	span, ok := f.MemberReceivers[at]
-	if !ok {
-		return nil, false, nil
+	members, err := v.lookupMembers(input, name)
+	if err == nil && at.End > at.Start {
+		v.graph.Selections[at] = semantic.Selection{Receiver: input, Known: true, Members: members}
 	}
-	types := v.read(semantic.ExpressionKey{Path: f.Path, Span: span})
-	if len(types) != 1 {
-		return nil, false, nil
-	}
-	matches, err := v.lookupMembers(types[0], name)
-	return matches, true, err
+	return members, err
 }
 
 // Name lookup resolves shadowing before the operation selects methods or data.
-func (v *valueResolver) memberBindings(matches []semantic.MethodTarget, use pkg.RelationKind) []bindingTarget {
+func memberBindings(files map[string]semantic.Facts, matches []semantic.MethodTarget, use pkg.RelationKind) []bindingTarget {
 	var targets []bindingTarget
 	for _, match := range matches {
 		target := match.BindingTarget
-		d := v.files[match.Path].Declarations[match.Declaration]
+		d := files[match.Path].Declarations[match.Declaration]
 		kind := d.Kind
 		if kind == "method" {
 			switch accessor(d) {

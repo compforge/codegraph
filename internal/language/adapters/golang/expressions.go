@@ -29,7 +29,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 // A shape is immutable and belongs to its defining document. Only projections
 // need the worklist. Direct named receivers already carry their type.
 // +link=component://docs/compiler.md
-func values(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func expressions(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
@@ -51,14 +51,47 @@ func values(ctx context.Context, g *semantic.Graph, paths []string, limit int) e
 			}
 			return ctx.Err()
 		}
-		for _, ref := range f.CandidateReferences {
-			if err := solve(usage(ref.Extension).Receivers); err != nil {
+		// Only record selections after their operands have converged.
+		selectAt := func(at Span, name string, receivers []*GoType) error {
+			if _, ok := g.Selections[semantic.SourceLocation{Path: path, Span: at}]; ok {
+				return ctx.Err()
+			}
+			if err := solve(receivers); err != nil {
+				return err
+			}
+			selection, err := methods.selectMember(ctx, f, at, name, receivers, limit)
+			if err != nil {
+				return err
+			}
+			g.Selections[semantic.SourceLocation{Path: path, Span: at}] = selection
+			return nil
+		}
+		for _, i := range g.MemberUses[path] {
+			ref := f.References[i]
+			receivers := usage(ref.Extension).Receivers
+			if !ref.Member && ref.Receiver != "" {
+				receivers = []*GoType{{Name: ref.Receiver}}
+			}
+			if err := selectAt(ref.Span, ref.Name, receivers); err != nil {
 				return err
 			}
 		}
+		imports := methods.namespaces.importedFiles(f)
 		for call := range f.CandidateCalls {
+			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
+				if err := selectAt(call.NameSpan, call.Name, []*GoType{{Name: call.Receiver}}); err != nil {
+					return err
+				}
+			}
+			for _, hint := range call.Targets {
+				if hint.Module != "" && hint.NameSpan.End > hint.NameSpan.Start && len(imports[hint.Module]) == 0 {
+					if err := selectAt(hint.NameSpan, hint.Name, []*GoType{{Name: hint.Module}}); err != nil {
+						return err
+					}
+				}
+			}
 			for _, sel := range usage(call.Extension).Methods {
-				if err := solve(sel.receivers); err != nil {
+				if err := selectAt(sel.at, sel.name, sel.receivers); err != nil {
 					return err
 				}
 			}

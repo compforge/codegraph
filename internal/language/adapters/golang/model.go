@@ -17,8 +17,8 @@ var ErrEdgeLimit = semantic.ErrEdgeLimit
 func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return semantic.UniqueBindingTargets(t) }
 
 type methodIndex struct {
+	graph      *semantic.Graph
 	namespaces *NamespaceIndex
-	shared     *semantic.TypeHierarchy
 
 	read        semantic.ReadType
 	addressable map[*GoType]*GoType
@@ -29,9 +29,9 @@ func (m *methodIndex) lookup(ctx context.Context, roots []Ref, name string, incl
 	for _, root := range roots {
 		bindings = append(bindings, semantic.BindingTarget{Ref: root, Confidence: semantic.Constrained})
 	}
-	return m.shared.Lookup(ctx, bindings, name, func(r Ref) bool { return includeTests || !strings.HasSuffix(r.Path, "_test.go") }, limit)
+	return m.graph.Hierarchy.Lookup(ctx, bindings, name, func(r Ref) bool { return includeTests || !strings.HasSuffix(r.Path, "_test.go") }, limit)
 }
 
 func methodsFor(g *semantic.Graph) *methodIndex {
-	return &methodIndex{namespaces: &NamespaceIndex{Index: g.Index}, shared: g.Hierarchy, read: g.Values.Read}
+	return &methodIndex{graph: g, namespaces: &NamespaceIndex{Index: g.Index}, read: g.Values.Read}
 }

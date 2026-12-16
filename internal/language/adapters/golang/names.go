@@ -1,0 +1,164 @@
+package golang
+
+import (
+	"context"
+	"path"
+	"strings"
+
+	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/pkg"
+)
+
+func names(ctx context.Context, result *semantic.Graph, names []string, limit int) error {
+	files, ns := result.Scope.Files, &NamespaceIndex{Index: result.Index}
+	bind := func(path string, ordinal int, targets []Ref, c semantic.Confidence, basis string, kind pkg.RelationKind) error {
+		if len(targets) > result.Remaining(limit) {
+			return ErrEdgeLimit
+		}
+		b := semantic.ReferenceBinding{Basis: basis, Operation: kind}
+		for _, target := range targets {
+			b.Targets = append(b.Targets, bindingTarget{Ref: target, Confidence: c})
+		}
+		return result.Bind(files[path], ordinal, b, limit)
+	}
+	for _, name := range names {
+		f := files[name]
+		imports := ns.importedFiles(f)
+		for ordinal, r := range f.CandidateReferences {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			targets := []Ref{}
+			confidence, basis := semantic.Constrained, "lexical_name"
+			if usage(r.Extension).Key != nil {
+				var ordinary bool
+				var err error
+				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, ns, result.Remaining(limit))
+				if err != nil {
+					return err
+				}
+				if !ordinary {
+					if err := bind(name, ordinal, targets, semantic.Constrained, "composite_field", "writes"); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if r.Member || len(usage(r.Extension).Receivers) > 0 || r.Receiver != "" && len(imports[r.Receiver]) == 0 {
+				result.DeferSelector(name, ordinal)
+				continue
+			}
+			target, state := f.Local(r)
+			if state != semantic.NotApplicable {
+				if state == semantic.Bound {
+					targets = append(targets, semantic.SourceRef(name, target))
+					confidence, basis = "exact", "lexical_binding"
+				}
+			} else if r.Receiver != "" && f.Language == "go" {
+				for _, targetPath := range imports[r.Receiver] {
+					for i, d := range files[targetPath].Declarations {
+						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
+							targets = append(targets, semantic.SourceRef(targetPath, i))
+						}
+					}
+				}
+				basis = "imported_name"
+			} else if r.Receiver == "" {
+				for _, targetPath := range ns.ScopeFiles(f) {
+					target := files[targetPath]
+					// Go package scope can cross files. Other languages stay file-local until
+					// explicit module bindings are resolved; never pair across languages.
+					if targetPath != name && (f.Language != "go" || target.Language != "go" || path.Dir(targetPath) != path.Dir(name) || target.Package != f.Package || strings.HasSuffix(targetPath, "_test.go") && !strings.HasSuffix(name, "_test.go")) {
+						continue
+					}
+					for i, d := range target.Declarations {
+						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name {
+							targets = append(targets, semantic.SourceRef(targetPath, i))
+						}
+					}
+				}
+			}
+			// Imported module identifiers are not declaration references themselves.
+			moduleName := r.Receiver == "" && len(imports[r.Name]) > 0
+			if f.Language == "go" && r.Receiver == "" {
+				for _, imp := range f.Imports {
+					alias := imp.Alias
+					if alias == "" {
+						alias = path.Base(imp.Path)
+					}
+					if alias == r.Name {
+						moduleName = true
+					}
+				}
+			}
+			if len(targets) > 0 || (state == semantic.NotApplicable && !moduleName) {
+				if err := bind(name, ordinal, targets, confidence, basis, r.UseKind()); err != nil {
+					return err
+				}
+			}
+		}
+		for call := range f.CandidateCalls {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if call.Blocked || call.Receiver != "" && len(imports[call.Receiver]) == 0 {
+				continue
+			}
+			refs := functionTargets(f, result.CalleeAt(name, call.NameSpan), call, imports, ns)
+			if len(refs) == 0 {
+				continue
+			}
+			confidence := semantic.Exact
+			if len(refs) > 1 {
+				confidence = semantic.Constrained
+			}
+			b := semantic.NameBinding{}
+			for _, ref := range refs {
+				b.Targets = append(b.Targets, bindingTarget{Ref: ref, Confidence: confidence})
+			}
+			if err := result.BindName(semantic.SourceLocation{Path: name, Span: call.NameSpan}, b, limit); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// A file-local binding can identify a package function while other files
+// contribute competing declarations. Consume the complete namespace membership.
+func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, call semantic.Call, imports map[string][]string, ns *NamespaceIndex) []Ref {
+	var targets []Ref
+	seen := map[Ref]bool{}
+	add := func(ref Ref) {
+		if !ref.IsDeclaration() || seen[ref] || ns.Files[ref.Path].Declarations[ref.Declaration].Kind != "function" {
+			return
+		}
+		if strings.HasSuffix(ref.Path, "_test.go") && !strings.HasSuffix(f.Path, "_test.go") {
+			return
+		}
+		seen[ref] = true
+		targets = append(targets, ref)
+	}
+	if call.Receiver == "" {
+		for _, ref := range ns.Namespace(ns.Roots[f.Path]).Members(call.Name) {
+			add(ref)
+		}
+	} else if callee != nil && callee.Basis == "imported_name" {
+		for _, t := range callee.Targets {
+			add(t.Ref)
+		}
+		return targets
+	}
+	if exported(call.Name) {
+		alias := call.Receiver
+		if alias == "" {
+			alias = "."
+		}
+		for _, p := range imports[alias] {
+			for _, ref := range ns.Namespace(ns.Roots[p]).Members(call.Name) {
+				add(ref)
+			}
+		}
+	}
+	return targets
+}

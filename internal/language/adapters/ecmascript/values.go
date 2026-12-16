@@ -56,13 +56,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			if p.Name == "this" || p.Name == "" && p.Type != "" && isThisParameter(root, lang, p) {
 				continue
 			}
-			if contextual {
-				var param semantic.ValueExpr
-				if p.Type != "" && !p.Variadic {
-					param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte), true)
-				}
-				flow.Parameters[signature] = append(flow.Parameters[signature], param)
+			var param semantic.ValueExpr
+			if p.Type != "" && !p.Variadic {
+				param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte), contextual)
 			}
+			flow.Parameters[signature] = append(flow.Parameters[signature], param)
 			if p.Type == "" || p.Variadic {
 				continue
 			}
@@ -77,7 +75,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					continue
 				}
 			}
-			flow.Values[at] = annotation(p.TypeStartByte, p.TypeEndByte)
+			flow.Values[at] = param
 		}
 		for _, modifier := range s.Modifiers {
 			if modifier.NodeType == "static" {
@@ -98,8 +96,9 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	for _, m := range facts.MemberReferences {
 		site := Span{Start: int(m.StartByte), End: int(m.EndByte)}
-		recv := f.MemberReceivers[Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}]
-		flow.Values[site] = semantic.ValueExpr{Op: semantic.MemberValue, Input: recv, Name: m.Name}
+		selector := Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}
+		recv := f.MemberReceivers[selector]
+		flow.Values[site] = semantic.ValueExpr{Op: semantic.MemberValue, Selector: selector, Input: recv, Name: m.Name}
 		operand(syntax.NodeAtExactRange(root, m.ReceiverStartByte, m.ReceiverEndByte))
 	}
 	// Canopy records the complete new expression and the constructor name separately.
@@ -218,7 +217,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					return
 				}
 				name, recv := member.Name, member.Input
-				flow.Values[span] = semantic.ValueExpr{Op: semantic.MethodResult, Input: recv, Name: name, ArrayResult: arrayResult(name)}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.MethodResult, Selector: member.Selector, Input: recv, Name: name, ArrayResult: arrayResult(name)}
 				for _, arg := range arguments[span] {
 					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
 						callback := syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte)
