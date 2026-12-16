@@ -13,7 +13,7 @@ func lexicalReferenceTargets(f semantic.Facts, r semantic.Reference) ([]Ref, sem
 	if state != semantic.Candidates {
 		return nil, semantic.Exact
 	}
-	bindings := f.Lexical.Lookup(r.Name, r.Span)
+	bindings := f.Lexical.LookupIn(r.Name, r.Span, r.Space())
 	var targets []Ref
 	seen := map[int]bool{}
 	for _, b := range bindings {

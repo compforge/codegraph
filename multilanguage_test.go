@@ -97,7 +97,7 @@ func TestModuleUncertainty(t *testing.T) {
 	for _, tc := range []struct{ path, source string }{
 		{"app.py", "def work():\n    pass\ndef entry(work):\n    work()\n"},
 		{"app.js", "function work(){} function entry(work){work()}"},
-		{"app.ts", "function work(){} function entry(){const work=()=>{}; work()}"},
+		{"app.ts", "function work(){} function entry(work: () => void){work()}"},
 		{"app.py", "def work():\n    pass\ndef entry():\n    obj.work()\n"},
 		{"app.py", "def work():\n    pass\ndef entry():\n    return lambda: work()\n"},
 		{"app.js", "function work(){} function entry(){return () => work()}"},

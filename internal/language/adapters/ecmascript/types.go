@@ -147,7 +147,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 	args := fact.Operands
 	shadowed := func() bool {
 		l := r.f.Lexical
-		return l.TypeParameterAt(text, at) || len(l.Lookup(text, at)) != 0
+		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, semantic.TypeSpace)) != 0
 	}
 	switch text {
 	case "Pick", "Omit":

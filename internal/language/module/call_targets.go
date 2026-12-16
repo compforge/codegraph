@@ -72,7 +72,11 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 					classes = append(classes, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Exact})
 				}
 			}
-			imported, _, err := binder.useImportTargets(f, typeName, hint.Module, call.Span, semantic.Span{}, exportSearch{valuesOnly: hint.Kind == "constructor"})
+			space := allDeclarations
+			if hint.Kind == "constructor" {
+				space = valueDeclarations
+			}
+			imported, _, err := binder.useImportTargets(f, typeName, hint.Module, call.Span, semantic.Span{}, space)
 			if err != nil {
 				return nil, err
 			}

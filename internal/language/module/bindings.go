@@ -12,107 +12,49 @@ type moduleBinder struct {
 	limit      int
 	namespaces *NamespaceIndex
 }
-type exportKey struct{ Path, Name string }
 
-// Type-only links remain valid for annotations, but cannot supply a value.
-type exportSearch struct {
-	seen       map[exportKey]bool
-	valuesOnly bool
-}
+type lookupSpace uint8
 
-func (b moduleBinder) importTargets(f semantic.Facts, imp semantic.Import, name string, search exportSearch) ([]bindingTarget, error) {
-	if search.seen == nil {
-		search.seen = make(map[exportKey]bool)
-	}
+const (
+	allDeclarations lookupSpace = iota
+	typeDeclarations
+	queriedValues
+	valueDeclarations
+)
+
+// Importers keep their own confidence. Never mutate the exported evidence
+// shared with other modules and later passes.
+func (b moduleBinder) importTargets(f semantic.Facts, imp semantic.Import, name string, space lookupSpace) ([]bindingTarget, error) {
 	paths := b.namespaces.ModulePaths(f, imp)
+	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
 	var out []bindingTarget
 	for _, p := range paths {
-		targets, err := b.exportTargets(p, name, search)
-		if err != nil {
+		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
+		binding := b.namespaces.Exports[semantic.ExportKey{Path: p, Name: name}]
+		targets := binding.Declarations
+		switch space {
+		case queriedValues:
+			targets = binding.QueriedValues
+		case typeDeclarations:
+			targets = binding.Types
+		case valueDeclarations:
+			targets = binding.Values
+		}
+		if len(targets) > b.limit-len(out) {
+			return nil, ErrEdgeLimit
+		}
 		for _, target := range targets {
-			target.Confidence = target.Confidence.Weaker(b.namespaces.ImportConfidence(f, imp, len(paths)))
+			target.Confidence = target.Confidence.Weaker(confidence)
 			out = append(out, target)
-			if len(out) > b.limit {
-				return nil, ErrEdgeLimit
-			}
 		}
 	}
 	return uniqueBindingTargets(out), nil
-}
-
-// +why=`Export aliases must resolve through the supplied module chain rather than same-name repository search`
-func (b moduleBinder) exportTargets(p, name string, search exportSearch) ([]bindingTarget, error) {
-	if err := b.ctx.Err(); err != nil {
-		return nil, err
-	}
-	key := exportKey{p, name}
-	if search.seen[key] {
-		return nil, nil
-	}
-	search.seen[key] = true
-	defer delete(search.seen, key)
-	f := b.files[p]
-	local, explicit := b.namespaces.policy.ExportName(f, name)
-	var out []bindingTarget
-	direct := explicit
-	for _, imp := range f.Imports {
-		for _, binding := range imp.Bindings {
-			if binding.ReExport && !binding.Namespace && binding.Local == name && binding.Name != "*" {
-				direct = true
-			}
-		}
-	}
-	if explicit && search.valuesOnly {
-		for _, item := range f.ExportItems {
-			if item.TypeOnly && item.Name == name && item.Local == local && enclosingDeclaration(f, item.Span) == -1 {
-				return nil, nil
-			}
-		}
-	}
-	if explicit {
-		for _, ref := range b.namespaces.Namespace(b.namespaces.Roots[p]).Members(local) {
-			out = append(out, bindingTarget{Ref: ref, Confidence: "exact"})
-		}
-	}
-
-	for _, imp := range f.Imports {
-		for _, binding := range imp.Bindings {
-			wanted := ""
-			if binding.ReExport && !binding.Namespace && binding.Local == name {
-				wanted = binding.Name
-			}
-			if binding.ReExport && !binding.Namespace && binding.Name == "*" && name != "default" && !direct {
-				wanted = name
-			}
-			// A local export can forward a previously imported binding. Python
-			// module-level imports are also accessible through the module namespace.
-			if explicit && !binding.ReExport && !binding.Namespace && binding.Local == local && enclosingDeclaration(f, binding.Span) == -1 {
-				wanted = binding.Name
-			}
-			if wanted == "" || search.valuesOnly && binding.TypeOnly {
-				continue
-			}
-			targets, err := b.importTargets(f, imp, wanted, search)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, targets...)
-			if len(out) > b.limit {
-				return nil, ErrEdgeLimit
-			}
-		}
-	}
-	return uniqueBindingTargets(out), nil
-}
-
-func (b moduleBinder) useTargets(f semantic.Facts, name, receiver string, span semantic.Span) ([]bindingTarget, semantic.MatchState, error) {
-	return b.useImportTargets(f, name, receiver, span, semantic.Span{}, exportSearch{})
 }
 
 // A named import may cover only a single specifier inside a larger statement.
-func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span, importSite semantic.Span, search exportSearch) ([]bindingTarget, semantic.MatchState, error) {
+func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span, importSite semantic.Span, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -124,7 +66,7 @@ func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, 
 			if importSite.End > importSite.Start && binding.Span != importSite {
 				continue
 			}
-			if binding.ReExport || binding.Local != local || receiver != "" && !binding.Namespace || search.valuesOnly && binding.TypeOnly {
+			if binding.ReExport || binding.Local != local || receiver != "" && !binding.Namespace || space == valueDeclarations && binding.TypeOnly {
 				continue
 			}
 			owner := enclosingDeclaration(f, binding.Span)
@@ -149,7 +91,7 @@ func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, 
 			if binding.Namespace && b.namespaces.policy.NestedImport(imp) {
 				continue
 			}
-			targets, err := b.importTargets(f, imp, imported, search)
+			targets, err := b.importTargets(f, imp, imported, space)
 			if err != nil {
 				return nil, semantic.Unresolved, err
 			}
@@ -177,7 +119,7 @@ func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 			if binding.Namespace || binding.Name == "*" {
 				continue
 			}
-			targets, err := b.importTargets(f, imp, binding.Name, exportSearch{})
+			targets, err := b.importTargets(f, imp, binding.Name, allDeclarations)
 			if err != nil {
 				return nil, nil, err
 			}

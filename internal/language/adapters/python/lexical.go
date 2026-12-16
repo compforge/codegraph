@@ -7,8 +7,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semantic.SymbolTable {
-	l := semantic.NewSymbolTable(len(f.Source))
+func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *semantic.ScopeFacts) {
 	lang := tree.Language()
 	typedParameters := make(map[uint32]canopy.ParameterFact)
 	for _, signature := range facts.Signatures {
@@ -18,9 +17,6 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 			}
 		}
 	}
-	// Python directives select storage for the entire block. Resolve
-	// nonlocal names after traversal, including later enclosing definitions.
-	directives := map[int]map[string]string{}
 	var bind func(*gts.Node, *gts.Node, int, string)
 	bind = func(n, owner *gts.Node, scope int, kind string) {
 		if n == nil {
@@ -31,22 +27,10 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 			if kind == "parameter" {
 				if p, ok := typedParameters[n.StartByte()]; ok {
 					if hint, ok := parameterReceiver(p, owner, lang, f.Source); ok {
-						if f.Values == nil {
-							f.Values = &semantic.ValueFlow{Values: map[semantic.Span]semantic.ValueExpr{}}
-						}
-						f.Values.Values[hint.Annotation] = semantic.ValueExpr{Op: semantic.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
+						valueFlow(f).Values[hint.Annotation] = semantic.ValueExpr{Op: semantic.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
 						l.Add(semantic.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []semantic.CallTarget{hint}})
 						return
 					}
-				}
-			}
-			if kind == "local" {
-				if directives[scope][n.Text(f.Source)] != "" {
-					return
-				}
-				bindings := l.Lookup(n.Text(f.Source), syntax.NodeSpan(n))
-				if len(bindings) == 1 && bindings[0].Scope == scope && bindings[0].Kind == "local" && bindings[0].Target >= 0 {
-					return
 				}
 			}
 			syntax.AddLexicalBinding(l, f, tree, scope, n, owner, kind, nil)
@@ -60,6 +44,9 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 	}
 	var visit func(*gts.Node, int)
 	visit = func(n *gts.Node, scope int) {
+		if outer := l.Scopes[scope].OuterExpression; outer.End > 0 && outer == syntax.NodeSpan(n) {
+			scope = l.Scopes[scope].Parent
+		}
 		typ := n.Type(lang)
 		if typ == "function_definition" || typ == "class_definition" || typ == "lambda" {
 			bind(n.ChildByFieldName("name", lang), n, scope, "declaration")
@@ -67,15 +54,11 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 			if body == nil {
 				return
 			}
-			parent := scope
-			if typ != "class_definition" && l.Scopes[parent].Kind == "class" {
-				parent = l.Scopes[parent].Parent
-			}
 			kind := "function"
 			if typ == "class_definition" {
 				kind = "class"
 			}
-			inner := l.AddScope(syntax.NodeSpan(body), parent, kind)
+			inner := l.AddScope(syntax.NodeSpan(body), scope, kind)
 			if params := n.ChildByFieldName("parameters", lang); params != nil {
 				names, expressions, _ := d.Parameters(params, lang, facts.Signatures)
 				for _, id := range names {
@@ -105,23 +88,38 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 		}
 		switch typ {
 		case "list_comprehension", "dictionary_comprehension", "set_comprehension", "generator_expression":
-			scope = l.AddScope(syntax.NodeSpan(n), scope, "comprehension")
-		case "assignment", "augmented_assignment", "named_expression":
+			kind := "comprehension"
+			if typ == "generator_expression" {
+				kind = "generator"
+			}
+			scope = l.AddScope(syntax.NodeSpan(n), scope, kind)
+			for i := 0; i < n.NamedChildCount(); i++ {
+				clause := n.NamedChild(i)
+				if clause.Type(lang) == "for_in_clause" {
+					l.Scopes[scope].OuterExpression = syntax.NodeSpan(clause.ChildByFieldName("right", lang))
+					break
+				}
+			}
+		case "assignment", "augmented_assignment":
 			bind(n.ChildByFieldName("left", lang), n, scope, "local")
-			bind(n.ChildByFieldName("name", lang), n, scope, "local")
+		case "named_expression":
+			name, value := n.ChildByFieldName("name", lang), n.ChildByFieldName("value", lang)
+			bind(name, n, scope, typ)
+			if name != nil && value != nil && value.Type(lang) == "identifier" {
+				if d.namedValues == nil {
+					d.namedValues = make(map[Span]Span)
+				}
+				d.namedValues[syntax.NodeSpan(name)] = syntax.NodeSpan(value)
+			}
 		case "for_statement", "for_in_clause":
 			bind(n.ChildByFieldName("left", lang), n, scope, "local")
 		case "as_pattern":
 			bind(n.ChildByFieldName("alias", lang), n, scope, "local")
 		case "global_statement", "nonlocal_statement":
-			if scope > 0 && directives[scope] == nil {
-				directives[scope] = map[string]string{}
-			}
 			for i := 0; i < n.NamedChildCount(); i++ {
 				id := n.NamedChild(i)
-				l.MarkSyntax(syntax.NodeSpan(id))
-				if scope > 0 {
-					directives[scope][id.Text(f.Source)] = typ
+				if id.Type(lang) == "identifier" {
+					l.Add(semantic.Binding{Name: id.Text(f.Source), Scope: scope, Kind: typ, NameSite: syntax.NodeSpan(id), Span: syntax.NodeSpan(n), Target: -1})
 				}
 			}
 			return
@@ -137,36 +135,4 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semant
 		}
 	}
 	visit(tree.RootNode(), 0)
-	syntax.AddLexicalImports(l, f)
-	if len(directives) == 0 {
-		return l
-	}
-	local := map[int]map[string]bool{}
-	for _, b := range l.Bindings {
-		if l.Scopes[b.Scope].Kind == "function" {
-			if local[b.Scope] == nil {
-				local[b.Scope] = map[string]bool{}
-			}
-			local[b.Scope][b.Name] = true
-		}
-	}
-	for scope, names := range directives {
-		for name, directive := range names {
-			dest := 0
-			if directive == "nonlocal_statement" {
-				dest = -1
-				for i := l.Scopes[scope].Parent; i > 0; i = l.Scopes[i].Parent {
-					if directives[i][name] == "global_statement" {
-						break
-					}
-					if local[i][name] {
-						dest = i
-						break
-					}
-				}
-			}
-			l.Redirect(scope, name, dest)
-		}
-	}
-	return l
 }

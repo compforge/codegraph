@@ -14,8 +14,10 @@ import (
 type Adapter struct{}
 
 func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	f, extracted, err := (syntax.ModuleExtractor{Dialect: &Dialect{}}).Extract(ctx, f, tree, entry)
+	dialect := &Dialect{}
+	f, extracted, err := (syntax.ModuleExtractor{Dialect: dialect}).Extract(ctx, f, tree, entry)
 	if err == nil {
+		dialect.bindDynamicImports(&f, tree.Language())
 		bindNamespaceUses(&f, tree)
 		groupInterfaces(&f)
 		extractValues(&f, tree, extracted)
@@ -32,14 +34,11 @@ func (Adapter) ImportConfidence(imp semantic.Import, n int) semantic.Confidence 
 	}
 	return semantic.Exact
 }
-func (Adapter) ExportName(f Facts, name string) (string, bool) {
-	s, ok := f.Exports[name]
-	return s, ok
-}
 func (Adapter) NestedImport(imp semantic.Import) bool { return false }
 func Passes(language string) pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
+	passes[pass.Exports] = exports
 	if language == "typescript" || language == "tsx" {
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures

@@ -8,7 +8,8 @@ import (
 
 type ModuleDialect interface {
 	Enrich(*Facts, *gts.Tree, canopy.FactSet)
-	Lexical(*Facts, *gts.Tree, canopy.FactSet) *semantic.SymbolTable
+	CollectScopes(*Facts, *gts.Tree, canopy.FactSet, *semantic.ScopeFacts)
+	AnalyzeScopes(*semantic.ScopeFacts) *semantic.SymbolTable
 	Parameters(*gts.Node, *gts.Language, []canopy.SignatureFact) (names []*gts.Node, expressions []ParameterExpression, handled bool)
 	Self(*Facts, *gts.Tree, int, string, []canopy.SignatureFact) bool
 	Closure(*gts.Node, *gts.Language) Span

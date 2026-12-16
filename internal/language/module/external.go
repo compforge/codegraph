@@ -53,7 +53,7 @@ func ExternalUses(scope semantic.BuildScope, f semantic.Facts, manifest string, 
 	return ext
 }
 
-func (e externalUses) isExternal(name, receiver string, span semantic.Span) bool {
+func (e externalUses) isExternal(name, receiver string, span semantic.Span, space semantic.BindingSpace) bool {
 	if receiver != "" {
 		name, _, _ = strings.Cut(receiver, ".")
 	}
@@ -61,7 +61,7 @@ func (e externalUses) isExternal(name, receiver string, span semantic.Span) bool
 	if e.lexical == nil || sites == nil && !e.builtin(name) {
 		return false
 	}
-	visible := e.lexical.Lookup(name, span)
+	visible := e.lexical.LookupIn(name, span, space)
 	if len(visible) == 0 {
 		return e.builtin(name)
 	}
@@ -69,7 +69,7 @@ func (e externalUses) isExternal(name, receiver string, span semantic.Span) bool
 }
 
 func (e externalUses) Call(c semantic.Call) bool {
-	return e.isExternal(c.Name, c.Receiver, c.Span)
+	return e.isExternal(c.Name, c.Receiver, c.Span, semantic.ValueSpace)
 }
 
 func (e externalUses) Reference(r semantic.Reference, _ bool) bool {
@@ -77,11 +77,11 @@ func (e externalUses) Reference(r semantic.Reference, _ bool) bool {
 		return e.Import(item.Import)
 	}
 	if r.BindingRoot != "" {
-		return e.isExternal(r.BindingRoot, "", r.Span)
+		return e.isExternal(r.BindingRoot, "", r.Span, r.Space())
 	}
-	return (!r.Member || r.Receiver != "") && e.isExternal(r.Name, r.Receiver, r.Span)
+	return (!r.Member || r.Receiver != "") && e.isExternal(r.Name, r.Receiver, r.Span, r.Space())
 }
 
 func (e externalUses) TypeRelation(h semantic.TypeRelation) bool {
-	return e.isExternal(h.Name, h.Module, h.Span)
+	return e.isExternal(h.Name, h.Module, h.Span, h.Space)
 }

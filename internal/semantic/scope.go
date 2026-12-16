@@ -6,33 +6,74 @@ type Scope struct {
 	Span
 	Parent int
 	Kind   string
+	// OuterExpression is evaluated in the enclosing environment even though
+	// its source range lies inside this scope.
+	OuterExpression Span
 }
+
+// BindingSpace selects the meaning of a name in both lexical and export lookup.
+type BindingSpace uint8
+
+const (
+	TypeSpace BindingSpace = 1 << iota
+	ValueSpace
+	BothSpaces = TypeSpace | ValueSpace
+)
 
 // Binding keeps a name's declaration and hints in its owning lexical scope.
 // Target=-1 means a binding exists without a supported graph declaration.
 type Binding struct {
 	Name, Kind    string
 	Scope, Target int
+	Space         BindingSpace
 	Span
 	NameSite Span
 	Hints    []CallTarget
 }
 
-// SymbolTable is detached, immutable after extraction, and shared by every use pass.
-// +spec=Bindings without declaration targets still shadow outer names; snapshot binding results never enter this table.
-// +link=component://docs/compiler.md
-type SymbolTable struct {
+// ScopeLayout records lexical regions and syntax sites shared by both passes.
+type ScopeLayout struct {
 	Scopes         []Scope
-	Bindings       []Binding
-	names          map[int]map[string][]int
 	syntax         map[Span]bool
-	redirects      map[int]map[string]int
 	typeParameters map[string][]Span
 	inlineImports  map[Span]importItemIndex
 }
 
-func NewSymbolTable(size int) *SymbolTable {
-	return &SymbolTable{Scopes: []Scope{{Span: Span{End: size}, Parent: -1, Kind: "module"}}, names: map[int]map[string][]int{}, syntax: map[Span]bool{}}
+// ScopeFacts records binding sites in their written scopes. Collection cannot
+// look names up in a partial table. Only analysis assigns binding ownership.
+// +link=component://docs/compiler.md
+type ScopeFacts struct {
+	ScopeLayout
+	Sites []Binding
+}
+
+func NewScopeFacts(size int) *ScopeFacts {
+	return &ScopeFacts{ScopeLayout: ScopeLayout{
+		Scopes: []Scope{{Span: Span{End: size}, Parent: -1, Kind: "module"}},
+		syntax: map[Span]bool{},
+	}}
+}
+
+func (f *ScopeFacts) Add(b Binding) { f.Sites = append(f.Sites, b) }
+
+// SymbolTable is detached, immutable after extraction, and shared by every use pass.
+// +spec=Bindings without declaration targets still shadow outer names; snapshot binding results never enter this table.
+// +link=component://docs/compiler.md
+type SymbolTable struct {
+	ScopeLayout
+	Bindings  []Binding
+	names     map[int]map[string][]int
+	redirects map[int]map[string]int
+}
+
+// BeginAnalysis transfers the single-file layout to the table. The dialect
+// can now set lookup parents and install bindings from the complete site list.
+func (f *ScopeFacts) BeginAnalysis() *SymbolTable {
+	return &SymbolTable{
+		ScopeLayout: f.ScopeLayout,
+		names:       map[int]map[string][]int{},
+		Bindings:    make([]Binding, 0, len(f.Sites)),
+	}
 }
 
 type importItemIndex struct {
@@ -40,7 +81,7 @@ type importItemIndex struct {
 }
 
 // Inline imports bind a single source token, independently of lexical names.
-func (l *SymbolTable) AddInlineImport(site Span, imp, binding int) {
+func (l *ScopeLayout) AddInlineImport(site Span, imp, binding int) {
 	if l.inlineImports == nil {
 		l.inlineImports = make(map[Span]importItemIndex)
 	}
@@ -55,11 +96,14 @@ func (l *SymbolTable) InlineImport(site Span) (importItemIndex, bool) {
 	return item, ok
 }
 
-func (l *SymbolTable) AddScope(span Span, parent int, kind string) int {
-	l.Scopes = append(l.Scopes, Scope{span, parent, kind})
+func (l *ScopeFacts) AddScope(span Span, parent int, kind string) int {
+	l.Scopes = append(l.Scopes, Scope{Span: span, Parent: parent, Kind: kind})
 	return len(l.Scopes) - 1
 }
 func (l *SymbolTable) Add(b Binding) {
+	if b.Space == 0 {
+		b.Space = BothSpaces
+	}
 	if l.names[b.Scope] == nil {
 		l.names[b.Scope] = map[string][]int{}
 	}
@@ -73,11 +117,14 @@ func (l *SymbolTable) Add(b Binding) {
 	l.Bindings = append(l.Bindings, b)
 	l.MarkSyntax(b.NameSite)
 }
-func (l *SymbolTable) MarkSyntax(span Span)    { l.syntax[span] = true }
+func (l *ScopeLayout) MarkSyntax(span Span)    { l.syntax[span] = true }
 func (l *SymbolTable) IsSyntax(span Span) bool { return l.syntax[span] }
-func (l *SymbolTable) ScopeAt(span Span) int {
+func (l *ScopeLayout) ScopeAt(span Span) int {
 	best := 0
 	for i, s := range l.Scopes {
+		if outer := s.OuterExpression; outer.End > 0 && outer.Start <= span.Start && span.End <= outer.End {
+			continue
+		}
 		b := l.Scopes[best]
 		if s.Start <= span.Start && s.End >= span.End && s.End-s.Start <= b.End-b.Start {
 			best = i
@@ -88,7 +135,7 @@ func (l *SymbolTable) ScopeAt(span Span) int {
 
 // Type parameters shadow types only. They do not hide a callable or a
 // variable with the same spelling in the value namespace.
-func (l *SymbolTable) AddTypeParameter(name string, scope, site Span) {
+func (l *ScopeLayout) AddTypeParameter(name string, scope, site Span) {
 	if l.typeParameters == nil {
 		l.typeParameters = map[string][]Span{}
 	}
@@ -116,22 +163,37 @@ func (l *SymbolTable) Redirect(scope int, name string, destination int) {
 	l.redirects[scope][name] = destination
 }
 
+// Declared reads only this scope, ignoring redirects and outer bindings.
+func (l *SymbolTable) Declared(scope int, name string, space BindingSpace) []Binding {
+	ids := l.names[scope][name]
+	if len(ids) == 0 {
+		return nil
+	}
+	result := make([]Binding, 0, len(ids))
+	for _, i := range ids {
+		if b := l.Bindings[i]; b.Space&space != 0 {
+			result = append(result, b)
+		}
+	}
+	return result
+}
+
 func (l *SymbolTable) Lookup(name string, use Span) []Binding {
+	return l.LookupIn(name, use, ValueSpace)
+}
+
+// +spec=Only bindings in the requested space shadow outer declarations.
+// +link=component://docs/compiler.md
+func (l *SymbolTable) LookupIn(name string, use Span, space BindingSpace) []Binding {
 	for scope := l.ScopeAt(use); scope >= 0; {
 		if destination, ok := l.redirects[scope][name]; ok {
 			scope = destination
 			continue
 		}
-		ids := l.names[scope][name]
-		if len(ids) == 0 {
-			scope = l.Scopes[scope].Parent
-			continue
+		if bindings := l.Declared(scope, name, space); len(bindings) > 0 {
+			return bindings
 		}
-		result := make([]Binding, 0, len(ids))
-		for _, i := range ids {
-			result = append(result, l.Bindings[i])
-		}
-		return result
+		scope = l.Scopes[scope].Parent
 	}
 	return nil
 }

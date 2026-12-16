@@ -1,6 +1,8 @@
 package syntax
 
-func (x ModuleExtractor) importBindingForUse(f *Facts, name, receiver string, span Span) (ImportBinding, bool) {
+import "github.com/compforge/codegraph/internal/semantic"
+
+func (x ModuleExtractor) hasVisibleImport(f *Facts, name, receiver string, span Span, space semantic.BindingSpace) bool {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -10,14 +12,14 @@ func (x ModuleExtractor) importBindingForUse(f *Facts, name, receiver string, sp
 			if b.ReExport || b.Local != local || b.Namespace != (receiver != "") {
 				continue
 			}
-			visible := x.lexical.Lookup(local, span)
+			visible := x.lexical.LookupIn(local, span, space)
 			if len(visible) != 1 || visible[0].Kind != "import" || visible[0].Span != b.Span {
 				continue
 			}
-			return b, true
+			return true
 		}
 	}
-	return ImportBinding{}, false
+	return false
 }
 
 func (x ModuleExtractor) bindModuleReferences(f *Facts) {
@@ -38,18 +40,10 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 			}
 		}
 		if receiver != "" {
-			visible := x.lexical.Lookup(receiver, r.Span)
+			visible := x.lexical.LookupIn(receiver, r.Span, r.Space())
 			if len(visible) > 0 && (len(visible) != 1 || visible[0].Kind != "import") {
 				f.RecordLocal(r.Span, -1)
-				continue
 			}
-		}
-		b, ok := x.importBindingForUse(f, r.Name, receiver, r.Span)
-		if !ok {
-			continue
-		}
-		if x.hasBindingConflict(r.Span, b.Span, b.Local) {
-			f.RecordLocal(r.Span, -1)
 		}
 	}
 }

@@ -38,13 +38,13 @@ func (f Facts) Local(r Reference) (int, MatchState) {
 	if f.Lexical == nil {
 		return -1, NotApplicable
 	}
-	if r.Kind == pkg.UsesType && f.Lexical.TypeParameterAt(r.Name, r.Span) {
+	if r.Space() == TypeSpace && f.Lexical.TypeParameterAt(r.Name, r.Span) {
 		return -1, Shadowed
 	}
 	if r.Receiver != "" || r.Member {
 		return -1, NotApplicable
 	}
-	bs := f.Lexical.Lookup(r.Name, r.Span)
+	bs := f.Lexical.LookupIn(r.Name, r.Span, r.Space())
 	if len(bs) == 0 || len(bs) == 1 && bs[0].Kind == "import" {
 		return -1, NotApplicable
 	}
@@ -57,6 +57,14 @@ func (f Facts) Local(r Reference) (int, MatchState) {
 		return -1, Candidates
 	}
 	return bs[0].Target, Bound
+}
+
+// typeof occurs in a type expression but queries the value declaration.
+func (r Reference) Space() BindingSpace {
+	if r.Kind == pkg.UsesType && !r.TypeQuery {
+		return TypeSpace
+	}
+	return ValueSpace
 }
 
 func TargetState(targets []BindingTarget) MatchState {

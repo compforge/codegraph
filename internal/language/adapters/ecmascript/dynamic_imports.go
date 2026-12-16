@@ -8,8 +8,9 @@ import (
 
 // +spec=An awaited literal import supplies a namespace. Only a statically selected key reads an export; the destructured local keeps its lexical identity.
 // +link=component://docs/languages.md
-func (d *Dialect) bindDynamicImports(f *Facts, l *semantic.SymbolTable, lang *gts.Language, declarations []*gts.Node) {
-	if len(declarations) == 0 {
+func (d *Dialect) bindDynamicImports(f *Facts, lang *gts.Language) {
+	l := f.Lexical
+	if len(d.constants) == 0 {
 		return
 	}
 	namespaces := make(map[Span]int)
@@ -30,7 +31,7 @@ func (d *Dialect) bindDynamicImports(f *Facts, l *semantic.SymbolTable, lang *gt
 			}
 		}
 	}
-	for _, decl := range declarations {
+	for _, decl := range d.constants {
 		pattern, value := decl.ChildByFieldName("name", lang), decl.ChildByFieldName("value", lang)
 		if pattern == nil || value == nil {
 			continue

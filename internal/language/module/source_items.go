@@ -10,7 +10,6 @@ import (
 // sourceItemEdges uses the same namespace and export policy as terminal binding,
 // retaining the intermediate source names instead of flattening them away.
 func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
-	b := moduleBinder{ctx, namespaces.Files, limit, namespaces}
 	var edges []Edge
 	add := func(item semantic.ModuleItem, target semantic.Ref, kind string, c semantic.Confidence, basis string) error {
 		if len(edges) >= limit {
@@ -19,14 +18,14 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 		edges = append(edges, Edge{Source: item.Ref, Target: target, Kind: pkg.RelationKind(kind), Confidence: c, Basis: basis, Path: f.Path, Span: item.Span})
 		return nil
 	}
-	for _, item := range semantic.ModuleItems(f) {
+	for _, item := range namespaces.ModuleItems[f.Path] {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if item.Import < 0 {
 			targets := []bindingTarget{}
 			// Exporting an imported local name preserves that binding in the chain.
-			if ref, ok := semantic.LocalImport(f, item.Binding.LocalName, item.Span); ok {
+			if ref, ok := semantic.LocalImport(f, item.Binding.LocalName, item.Span, semantic.BothSpaces); ok {
 				targets = append(targets, bindingTarget{Ref: ref, Confidence: semantic.Exact})
 			} else {
 				for i, d := range f.Declarations {
@@ -75,9 +74,9 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 		}
 		var targets []bindingTarget
 		for _, p := range paths {
-			found, err := b.exportItems(p, item.Binding.ImportedName, map[exportKey]bool{})
-			if err != nil {
-				return nil, err
+			found := namespaces.Exports[semantic.ExportKey{Path: p, Name: item.Binding.ImportedName}].Items
+			if len(found) > limit-len(targets) {
+				return nil, ErrEdgeLimit
 			}
 			targets = append(targets, found...)
 		}
@@ -88,72 +87,4 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 		}
 	}
 	return edges, nil
-}
-
-// exportItems stops at an explicit public binding. Wildcard rules select public
-// names from their source modules; they are not aliases for the module itself.
-func (b moduleBinder) exportItems(p, name string, seen map[exportKey]bool) ([]bindingTarget, error) {
-	if err := b.ctx.Err(); err != nil {
-		return nil, err
-	}
-	key := exportKey{p, name}
-	if seen[key] {
-		return nil, nil
-	}
-	seen[key] = true
-	defer delete(seen, key)
-	f := b.files[p]
-	var out []bindingTarget
-	for _, item := range semantic.ModuleItems(f) {
-		if item.Kind == "Export" && item.Owner < 0 && item.Binding.ExportedName == name {
-			out = append(out, bindingTarget{Ref: item.Ref, Confidence: semantic.Exact})
-		}
-	}
-	if len(out) > 0 {
-		return uniqueBindingTargets(out), nil
-	}
-	// Languages without explicit export syntax still expose language-defined names.
-	local, visible := b.namespaces.policy.ExportName(f, name)
-	if visible {
-		for _, ref := range b.namespaces.Namespace(b.namespaces.Roots[p]).Members(local) {
-			out = append(out, bindingTarget{Ref: ref, Confidence: semantic.Exact})
-		}
-		for _, item := range semantic.ModuleItems(f) {
-			if item.Kind == "Import" && item.Owner < 0 && item.Binding.LocalName == local {
-				out = append(out, bindingTarget{Ref: item.Ref, Confidence: semantic.Exact})
-			}
-		}
-	}
-	if len(out) > 0 {
-		return uniqueBindingTargets(out), nil
-	}
-	if name == "default" {
-		return nil, nil
-	}
-	for _, imp := range f.Imports {
-		wildcard := false
-		for _, binding := range imp.Bindings {
-			if binding.ReExport && !binding.Namespace && binding.Name == "*" {
-				wildcard = true
-			}
-		}
-		if !wildcard {
-			continue
-		}
-		paths := b.namespaces.ModulePaths(f, imp)
-		for _, path := range paths {
-			found, err := b.exportItems(path, name, seen)
-			if err != nil {
-				return nil, err
-			}
-			for _, target := range found {
-				target.Confidence = target.Confidence.Weaker(b.namespaces.ImportConfidence(f, imp, len(paths)))
-				out = append(out, target)
-				if len(out) > b.limit {
-					return nil, ErrEdgeLimit
-				}
-			}
-		}
-	}
-	return uniqueBindingTargets(out), nil
 }

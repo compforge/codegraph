@@ -1,6 +1,7 @@
 package syntax
 
 import (
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -40,11 +41,17 @@ func (x ModuleExtractor) extractModuleTypeRelations(f *Facts, tree *gts.Tree, re
 			f.Issues = append(f.Issues, Issue{Code: "unsupported_type_relation", Message: "base type expression is not a named binding", Subject: "relations", Relation: kind, Span: span})
 			name = ref.Parent
 		}
-		allowed := !blocked && x.moduleTypeRelationAllowed(f, span, owner, name, module)
+		// A class evaluates its base at runtime. Interface heritage and
+		// implements clauses only refer to the type meaning.
+		space := semantic.TypeSpace
+		if kind == "extends" && f.Declarations[owner].Kind == "class" {
+			space = semantic.ValueSpace
+		}
+		allowed := !blocked && x.moduleTypeRelationAllowed(f, span, owner, name, module, space)
 		if !allowed && !blocked {
 			f.Issues = append(f.Issues, Issue{Code: "shadowed_type_relation", Message: "base type name has a conflicting lexical binding", Subject: "relations", Relation: kind, Span: span})
 		}
-		f.TypeRelations = append(f.TypeRelations, TypeRelation{Blocked: !allowed, Owner: owner, Name: name, Module: module, Kind: kind, Basis: "explicit_" + kind, Span: span})
+		f.TypeRelations = append(f.TypeRelations, TypeRelation{Space: space, Blocked: !allowed, Owner: owner, Name: name, Module: module, Kind: kind, Basis: "explicit_" + kind, Span: span})
 	}
 }
 
@@ -61,9 +68,9 @@ func (x ModuleExtractor) relationTypeName(n *gts.Node, lang *gts.Language, sourc
 	return moduleTypeName(n, lang, source, nil)
 }
 
-func (x ModuleExtractor) moduleTypeRelationAllowed(f *Facts, span Span, owner int, name, module string) bool {
-	if binding, ok := x.importBindingForUse(f, name, module, span); ok {
-		return !x.hasBindingConflict(span, binding.Span, binding.Local)
+func (x ModuleExtractor) moduleTypeRelationAllowed(f *Facts, span Span, owner int, name, module string, space semantic.BindingSpace) bool {
+	if x.hasVisibleImport(f, name, module, span, space) {
+		return true
 	}
 	if module != "" {
 		return true
@@ -74,7 +81,7 @@ func (x ModuleExtractor) moduleTypeRelationAllowed(f *Facts, span Span, owner in
 		for _, d := range f.Declarations {
 			if d.Parent == scope && d.Name == name && (d.Kind == "class" || d.Kind == "interface") {
 				found = true
-				if x.hasBindingConflict(span, d.Span, name) {
+				if x.hasBindingConflict(span, d.Span, name, space) {
 					return false
 				}
 			}

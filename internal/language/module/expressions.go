@@ -94,7 +94,7 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 		inputs := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) == 0 && expr.Op == semantic.MemberValue {
 			if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
-				binding, err := v.resolveName(f, expr.Name, base.Name, expr.Input, exportSearch{valuesOnly: true})
+				binding, err := v.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
 				targets := binding.Targets
 				if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {
 					return nil, err

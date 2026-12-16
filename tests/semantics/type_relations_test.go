@@ -268,7 +268,10 @@ func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {
 		{"app.ts", `import * as lib from './base';class Child extends lib.Base<string> implements lib.Contract {}`, `export class Base<T> {} export interface Contract {}`, 2},
 		{"app.py", "import base as lib\nclass Child(lib.Base): pass\n", "class Base: pass\n", 1},
 		{"app.js", `class Base {} function make(Base) { class Child extends Base {} }`, "", 0},
-		{"app.ts", `interface Base {} function make(Base:any) { class Child implements Base {} }`, "", 0},
+		// A parameter shadows a value used by extends, but not an interface used by implements.
+		{"app.ts", `interface Base {} function make(Base:any) { class Child implements Base {} }`, "", 1},
+		{"app.ts", `class Base {} function make(Base:any) { class Child extends Base {} }`, "", 0},
+		{"app.ts", `import type {Base} from './base'; class Child extends Base {}`, `export class Base {}`, 0},
 	} {
 		t.Run(tc.path+tc.source[:8], func(t *testing.T) {
 			dep := "base.ts"

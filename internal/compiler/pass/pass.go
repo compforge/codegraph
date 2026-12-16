@@ -11,6 +11,7 @@ type Phase string
 
 const (
 	ModuleTargets Phase = "module targets"
+	Exports       Phase = "exports"
 	Imports       Phase = "imports"
 	Receivers     Phase = "receivers"
 	Heritage      Phase = "heritage"
