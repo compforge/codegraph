@@ -239,7 +239,14 @@ TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具�
 
 泛型别名也可以提供与类型参数无关的成员。例如 `type View<T> = Job<T>` 保留 `Job.run` 的签名。
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，
-精度最高为 `constrained`。`value` 仍依赖类型参数，本路径不替换它。暂不展开 `Pick`、`Omit` 等映射类型。
+精度最高为 `constrained`。`value` 仍依赖类型参数，本路径不替换它。
+
+Canopy 提供类型别名、泛型实参、联合类型分支及字符串字面量。CodeGraph 在类型书写处绑定名称。
+
+未被遮蔽的 `Pick` 和 `Omit` 可以按成员名限制查找。例如 `type Public<T> = Omit<Job<T>, "reset">`
+保留 `Job.run` 的契约，排除 `reset`。跨文件别名链上的每一层限制都要满足，置信度最高为 `constrained`。
+键必须是无转义的字符串字面量或完全由这类字面量组成的联合类型。遇到 `"run" | K`、`keyof T`、
+不完整语法或其他未知键时停止这条推导。局部同名声明仍按普通类型绑定。
 
 当联合类型去掉 `null` 和 `undefined` 后只剩一个类型时，可以沿该类型查找成员。
 例如 `current()` 返回 `Catalog | undefined`，`current()?.find()` 可以依赖 `Catalog.find`。

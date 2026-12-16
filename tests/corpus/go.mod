@@ -23,3 +23,6 @@ require (
 )
 
 replace github.com/compforge/codegraph => ../..
+
+// Temporary until odvcencio/canopy#45 lands. Remove both module overrides together.
+replace m31labs.dev/canopy => github.com/qiankunli/canopy v0.19.1-0.20261216020123-277dacd61c69

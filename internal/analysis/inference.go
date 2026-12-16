@@ -18,6 +18,7 @@ type ExpressionKey struct {
 type Type struct {
 	Symbol     SymbolID
 	Layers     []TypeLayer
+	Filters    []MemberFilter
 	Structural ExpressionKey
 	// Application identifies the type arguments at their original lexical site.
 	Application ExpressionKey
@@ -52,7 +53,8 @@ func (f *TypeFlow) charge(count int) error {
 func (set *TypeSet) merge(next Type) bool {
 	for i, old := range *set {
 		if old.Symbol != next.Symbol || old.Structural != next.Structural ||
-			old.Application != next.Application || !slices.Equal(old.Layers, next.Layers) {
+			old.Application != next.Application || !slices.Equal(old.Layers, next.Layers) ||
+			!slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal) {
 			continue
 		}
 		if old.Confidence.Stronger(next.Confidence) == old.Confidence {

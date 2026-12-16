@@ -20,6 +20,8 @@ github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216004453-93d00007d68f h1:y
 github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216004453-93d00007d68f/go.mod h1:hBVkghd0paaYAVwd2087vfwdeU984bQbMo9LvpE0moo=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
+github.com/qiankunli/canopy v0.19.1-0.20261216020123-277dacd61c69 h1:bojFTZsF2hXcH8+4M5iu1/VotDEgrFetfhuRus9rHB8=
+github.com/qiankunli/canopy v0.19.1-0.20261216020123-277dacd61c69/go.mod h1:R1hyzQzodJkFBCHk2FlmfJfCDth0XoIX73kyeYYMnts=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
@@ -30,7 +32,5 @@ golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
-m31labs.dev/canopy v0.19.1-0.20261215214114-9394f61ba93f h1:OhhJ6Lf91IV7Uu1Ila4w0vF1To4ThlhRvWLK/gfJpE0=
-m31labs.dev/canopy v0.19.1-0.20261215214114-9394f61ba93f/go.mod h1:R1hyzQzodJkFBCHk2FlmfJfCDth0XoIX73kyeYYMnts=
 pgregory.net/rapid v1.3.0 h1:vBvO0VSqti75J1jjYqpgPNBLKMd1+gxa9fYo7vk/Exc=
 pgregory.net/rapid v1.3.0/go.mod h1:dPlE4OBBxgXPqkP79flB6sJL1dx5azpI7HQ9MY9Z7uk=

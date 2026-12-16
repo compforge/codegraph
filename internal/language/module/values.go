@@ -38,11 +38,11 @@ func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analy
 
 func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read analysis.ReadType) (analysis.Type, error) {
 	confidence := analysis.Exact
-	if expr.Nullable || expr.Generic {
+	if expr.Nullable || expr.Generic || len(expr.Filters) != 0 {
 		confidence = analysis.Constrained
 	}
 	if expr.Op == analysis.ObjectType {
-		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: confidence}, nil
+		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}, nil
 	}
 	if expr.Op == analysis.ConstructedType {
 		return v.classType(f, expr.Name, expr.Qualifier, expr.Input)
@@ -71,6 +71,11 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 				return analysis.Type{}, nil
 			}
 			t := types[0]
+			// Filtering the container itself says nothing about its elements.
+			if len(expr.Filters) != 0 && len(t.Layers) != 0 {
+				return analysis.Type{}, nil
+			}
+			t.Filters = slices.Concat(expr.Filters, t.Filters)
 			t.Layers = slices.Concat(expr.Layers, t.Layers)
 			t.Confidence = t.Confidence.Weaker(target.Confidence)
 			return t, nil
@@ -87,6 +92,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 			result.Application = analysis.ExpressionKey{Path: f.Path, Span: expr.Input}
 		}
 		result.Layers = expr.Layers
+		result.Filters = expr.Filters
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
 	return result, nil
@@ -118,6 +124,11 @@ func (v *valueResolver) classValue(f analysis.Facts, name, qualifier string, at 
 // Static and instance members shadow inherited names independently.
 // Resolve shadowing before selecting which kinds can supply the next type.
 func (v *valueResolver) lookupMembers(t analysis.Type, name string) ([]analysis.MethodTarget, error) {
+	for _, filter := range t.Filters {
+		if slices.Contains(filter.Names, name) != filter.Include {
+			return nil, nil
+		}
+	}
 	static := wrappedBy(t, analysis.ClassValueLayer)
 	if len(t.Layers) != 0 && !static {
 		return nil, nil
@@ -385,7 +396,7 @@ func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackPar
 	if typ.Op == analysis.NamedType && typ.Qualifier == "" {
 		if i := slices.Index(source.Values.TypeParameters[parent.NameSpan], typ.Name); i >= 0 {
 			site := owner.Application
-			if site.Path == "" || len(typ.Layers) != 0 {
+			if site.Path == "" || len(typ.Layers) != 0 || len(typ.Filters) != 0 {
 				return nil, nil
 			}
 			source = v.files[site.Path]

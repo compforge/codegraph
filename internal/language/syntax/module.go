@@ -10,7 +10,7 @@ import (
 )
 
 func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, canopy.FactSet, error) {
-	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactMemberReferences|canopy.FactHeritage, entry)
+	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactMemberReferences|canopy.FactTypeExpressions|canopy.FactHeritage, entry)
 	if err != nil {
 		return f, canopy.FactSet{}, err
 	}

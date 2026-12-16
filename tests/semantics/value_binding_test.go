@@ -1116,3 +1116,136 @@ export function run() {
 		})
 	}
 }
+
+// +case=Projected callback contracts keep the concrete parameter declared on the interface across generic aliases and imports.
+func TestProjectedMemberBindings(t *testing.T) {
+	const model = `export class Store { save() {} }
+export interface Context { store: Store }
+export interface Job<T> {
+    run(context: Context, input: T): void
+    skip(context: Context): void
+    info: Context
+}`
+	const aliases = `import type { Job } from "./model"
+export type Public<T> = Omit<Job<T>, "skip">
+export type Info = Pick<Public<number>, ('info' | /* retained */ 'run')>`
+	const use = `import type { Public, Info } from "./aliases"
+interface Context { store: never }
+interface T { store: never }
+export function build<T>(): Public<T> {
+    return {
+        run: (ctx, input) => { ctx.store.save(); input.store },
+        skip(ctx) { ctx.store },
+    }
+}
+export function use(info: Info, narrow: Pick<Info, "info">, more: Omit<Info, "info" | "run">) {
+    info.info.store.save()
+    narrow.info.store.save()
+    more.info.store.save()
+}
+const methods: Pick<Info, "run"> = { run(ctx) { ctx.store.save() } }
+const excluded: Omit<Info, "run"> = { run(ctx) { ctx.store.save() } }`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "use" + ext
+			g, _, err := cg.Build(t.Context(), "projections", []cg.Document{
+				{Path: "model.ts", Content: []byte(model)},
+				{Path: "aliases.ts", Content: []byte(aliases)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]cg.RelationKind{
+				strings.Index(use, "ctx.store.save();") + len("ctx.store."): cg.Reads,
+				strings.Index(use, "info.info.store.save()"):                cg.Calls,
+				strings.Index(use, "narrow.info.store.save()"):              cg.Calls,
+				strings.Index(use, "ctx.store.save() } }"):                  cg.Calls,
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != path || r.Kind != cg.Calls && r.Kind != cg.Reads {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Name == "store" && (n.Location.Path != "model.ts" || r.Confidence != cg.Constrained) {
+					t.Errorf("unexpected store at %+v -> %s", r.Location, n.QualifiedName)
+				}
+				if n.Name != "save" {
+					continue
+				}
+				at := r.Location.StartByte
+				if want[at] != r.Kind || n.Location.Path != "model.ts" || r.Confidence != cg.Constrained {
+					t.Errorf("unexpected save at %+v -> %s (%s)", r.Location, n.QualifiedName, r.Confidence)
+				}
+				delete(want, at)
+			}
+			if len(want) != 0 {
+				t.Errorf("missing projected dependencies at %v", want)
+			}
+		})
+	}
+}
+
+// +case=Unknown keys, shadowed utilities and cyclic aliases cannot grant access to an underlying member.
+func TestProjectedMemberBoundaries(t *testing.T) {
+	const source = `interface Model { visible: string; hidden: string }
+type A<T> = Omit<B<T>, "hidden">
+type B<T> = A<T>
+function check<K extends keyof Model>(a: Omit<Model, K | "hidden">, b: Pick<Model, K>, c: A<number>) {
+    return [a.visible, b.visible, c.visible]
+}
+function escaped(x: Omit<Model, "h\u0069dden">, y: Omit<Model, keyof Model>) {
+    return [x.visible, y.visible]
+}
+function mixed<K>(x: Omit<Model, "hidden" | K>, y: Pick<Model, "visible" | keyof K>) {
+    return [x.visible, y.visible]
+}
+function shadow<Omit>(x: Omit<Model, "hidden">) { return x.visible }
+namespace inner {
+    type Pick<T,K> = { different: string }
+    function shadow(x: Pick<Model, "visible">) { return x.visible }
+}`
+	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(source)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Kind != cg.Reads && r.Kind != cg.BindsTo {
+			continue
+		}
+		if n, _ := g.Node(r.Target); n.Name == "visible" {
+			t.Errorf("unexpected projection at %+v", r.Location)
+		}
+	}
+}
+
+// +case=An imported declaration named Pick supplies its own members even when its arguments resemble the built-in utility.
+func TestProjectedMemberShadowedImport(t *testing.T) {
+	const model = `export interface Pick<T,K> { own: string }
+export interface Model { visible: string }`
+	const use = `import type { Pick, Model } from "./model"
+function read(input: Pick<Model, "visible">) { return [input.own, input.visible] }`
+	g, _, err := cg.Build(t.Context(), "shadowed", []cg.Document{
+		{Path: "model.ts", Content: []byte(model)},
+		{Path: "use.ts", Content: []byte(use)},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Location.Path != "use.ts" || r.Kind != cg.Reads {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.Name == "visible" {
+			t.Errorf("unexpected utility binding at %+v", r.Location)
+		}
+		if n.Name == "own" && n.Location.Path == "model.ts" {
+			hits++
+		}
+	}
+	if hits != 1 {
+		t.Fatalf("got %d reads of Pick.own, want one", hits)
+	}
+}

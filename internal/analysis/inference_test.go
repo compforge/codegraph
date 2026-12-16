@@ -68,3 +68,14 @@ func TestTypeSetKeepsApplicationSites(t *testing.T) {
 		t.Fatalf("unexpected type applications: %+v", set)
 	}
 }
+
+// +case=Filters are part of the inferred type. Repeated extraction of a restriction must not create an extra candidate.
+func TestTypeSetKeepsMemberFilters(t *testing.T) {
+	var set TypeSet
+	with := func(include bool, name string) Type {
+		return Type{Symbol: SymbolID{DeclarationRef("api", 0)}, Filters: []MemberFilter{{Include: include, Names: []string{name}}}, Confidence: Constrained}
+	}
+	if !set.merge(with(true, "run")) || set.merge(with(true, "run")) || !set.merge(with(false, "run")) || !set.merge(with(true, "stop")) || len(set) != 3 {
+		t.Fatalf("unexpected member filters: %+v", set)
+	}
+}

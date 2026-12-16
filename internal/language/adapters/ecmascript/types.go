@@ -1,0 +1,189 @@
+package ecmascript
+
+import (
+	"slices"
+
+	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/language/syntax"
+	gts "github.com/odvcencio/gotreesitter"
+	canopy "m31labs.dev/canopy/pkg/facts"
+)
+
+// The index belongs to one extraction. Only detached value expressions reach binding.
+type typeReader struct {
+	f           *Facts
+	lang        *gts.Language
+	root        *gts.Node
+	expressions map[Span]*canopy.TypeExpressionFact
+}
+
+func (r *typeReader) node(op canopy.TypeOperand) *gts.Node {
+	return syntax.NodeAtExactRange(r.root, op.StartByte, op.EndByte)
+}
+
+// Follow only direct union branches and parentheses. An unsupported leaf is
+// still an alternative, even when other branches have known literal values.
+func (r *typeReader) alternatives(operands ...canopy.TypeOperand) []canopy.TypeOperand {
+	stack := slices.Clone(operands)
+	var leaves []canopy.TypeOperand
+	for len(stack) != 0 {
+		last := len(stack) - 1
+		next := stack[last]
+		stack = stack[:last]
+		if next.NodeType != "union_type" && next.NodeType != "parenthesized_type" {
+			leaves = append(leaves, next)
+			continue
+		}
+		fact := r.expressions[Span{Start: int(next.StartByte), End: int(next.EndByte)}]
+		if fact == nil || fact.Incomplete {
+			return nil
+		}
+		stack = append(stack, fact.Operands...)
+	}
+	return leaves
+}
+
+// +spec=Count all non-nullish alternatives before binding. An unknown type cannot be discarded to make another target unique.
+// +link=component://docs/languages.md
+func (r *typeReader) nullableMemberType(fact *canopy.TypeExpressionFact) *gts.Node {
+	var member canopy.TypeOperand
+	nullish := false
+	for _, op := range r.alternatives(fact.Operands...) {
+		if op.NodeType == "literal_type" {
+			switch string(r.f.Source[op.StartByte:op.EndByte]) {
+			case "null", "undefined":
+				nullish = true
+				continue
+			}
+		}
+		if member.NodeType != "" {
+			return nil
+		}
+		member = op
+	}
+	if !nullish || member.NodeType == "" {
+		return nil
+	}
+	return r.node(member)
+}
+
+// +spec=Unknown keys can change both inclusion and exclusion. Only a complete literal set provides a member restriction.
+// +link=component://docs/languages.md
+func (r *typeReader) memberKeys(op canopy.TypeOperand) []string {
+	var names []string
+	for _, leaf := range r.alternatives(op) {
+		if leaf.StringValue == nil {
+			return nil
+		}
+		names = append(names, *leaf.StringValue)
+	}
+	return names
+}
+
+// Only callback contracts need the outer type arguments. Argument types themselves
+// use ordinary member lookup without recursively expanding nested generics.
+func (r *typeReader) valueType(n *gts.Node, captureArguments bool) analysis.ValueExpr {
+	var v analysis.ValueExpr
+	f, lang := r.f, r.lang
+	for n != nil {
+		fact := r.expressions[syntax.NodeSpan(n)]
+		if fact != nil && fact.Incomplete {
+			return analysis.ValueExpr{}
+		}
+		switch n.Type(lang) {
+		case "union_type":
+			if fact == nil {
+				return analysis.ValueExpr{}
+			}
+			n = r.nullableMemberType(fact)
+			v.Nullable = true
+			continue
+		case "parenthesized_type", "type_annotation":
+			if fact == nil || len(fact.Operands) != 1 {
+				return analysis.ValueExpr{}
+			}
+			n = r.node(fact.Operands[0])
+			continue
+		case "readonly_type":
+		case "array_type":
+			if len(v.Filters) != 0 {
+				return analysis.ValueExpr{}
+			}
+			v.Layers = append(v.Layers, analysis.ArrayLayer)
+		case "generic_type":
+			n = r.generic(fact, &v, captureArguments)
+			continue
+		case "object_type":
+			v.Op, v.Input = analysis.ObjectType, syntax.NodeSpan(n)
+			return v
+		case "type_identifier":
+			v.Op, v.Name, v.Input = analysis.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
+			return v
+		case "nested_type_identifier":
+			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
+			if module != nil && module.Type(lang) == "identifier" && name != nil {
+				v.Op, v.Name, v.Qualifier, v.Input = analysis.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
+			}
+			return v
+		default:
+			return analysis.ValueExpr{}
+		}
+		if n.NamedChildCount() != 1 {
+			break
+		}
+		n = n.NamedChild(0)
+	}
+	return analysis.ValueExpr{}
+}
+
+// A lexical declaration named Pick or Omit still has its own members.
+// Only the unshadowed utility types constrain the underlying member set.
+func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *analysis.ValueExpr, captureArguments bool) *gts.Node {
+	if fact == nil {
+		return nil
+	}
+	at := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
+	text := string(r.f.Source[at.Start:at.End])
+	args := fact.Operands
+	shadowed := func() bool {
+		l := r.f.Lexical
+		return l.TypeParameterAt(text, at) || len(l.Lookup(text, at)) != 0
+	}
+	switch text {
+	case "Pick", "Omit":
+		if shadowed() {
+			break
+		}
+		if len(args) != 2 {
+			return nil
+		}
+		names := r.memberKeys(args[1])
+		if len(names) == 0 {
+			return nil
+		}
+		v.Filters = append(v.Filters, analysis.MemberFilter{Include: text == "Pick", Names: names})
+		return r.node(args[0])
+	case "Array", "ReadonlyArray", "Promise", "PromiseLike":
+		if len(args) != 1 || len(v.Filters) != 0 || shadowed() {
+			return nil
+		}
+		layer := analysis.ArrayLayer
+		if text == "Promise" || text == "PromiseLike" {
+			layer = analysis.PromiseLayer
+		}
+		v.Layers = append(v.Layers, layer)
+		return r.node(args[0])
+	}
+
+	// +spec=Resolve callback arguments at the written generic application, including inside imported aliases.
+	// +link=component://docs/languages.md
+	if captureArguments && len(v.Layers) == 0 {
+		values := make([]analysis.ValueExpr, len(args))
+		for i, arg := range args {
+			values[i] = r.valueType(r.node(arg), false)
+		}
+		r.f.Values.TypeArguments[at] = values
+	}
+	v.Generic = true
+	return syntax.NodeAtExactRange(r.root, fact.NameStartByte, fact.NameEndByte)
+}
