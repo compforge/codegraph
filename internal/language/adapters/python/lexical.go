@@ -1,14 +1,14 @@
 package python
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
-	l := analysis.NewSymbolTable(len(f.Source))
+func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semantic.SymbolTable {
+	l := semantic.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
 	typedParameters := make(map[uint32]canopy.ParameterFact)
 	for _, signature := range facts.Signatures {
@@ -32,10 +32,10 @@ func (d Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analys
 				if p, ok := typedParameters[n.StartByte()]; ok {
 					if hint, ok := parameterReceiver(p, owner, lang, f.Source); ok {
 						if f.Values == nil {
-							f.Values = &analysis.ValueFlow{Values: map[analysis.Span]analysis.ValueExpr{}}
+							f.Values = &semantic.ValueFlow{Values: map[semantic.Span]semantic.ValueExpr{}}
 						}
-						f.Values.Values[hint.Annotation] = analysis.ValueExpr{Op: analysis.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
-						l.Add(analysis.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []analysis.CallTarget{hint}})
+						f.Values.Values[hint.Annotation] = semantic.ValueExpr{Op: semantic.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
+						l.Add(semantic.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []semantic.CallTarget{hint}})
 						return
 					}
 				}

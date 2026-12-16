@@ -3,9 +3,10 @@ package ecmascript
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/compiler/pass"
 	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
@@ -25,21 +26,23 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 func (Adapter) Compatible(lang string) bool {
 	return lang == "javascript" || lang == "typescript" || lang == "tsx"
 }
-func (Adapter) ImportConfidence(imp analysis.Import, n int) analysis.Confidence {
+func (Adapter) ImportConfidence(imp semantic.Import, n int) semantic.Confidence {
 	if n > 1 {
-		return analysis.Constrained
+		return semantic.Constrained
 	}
-	return analysis.Exact
+	return semantic.Exact
 }
 func (Adapter) ExportName(f Facts, name string) (string, bool) {
 	s, ok := f.Exports[name]
 	return s, ok
 }
-func (Adapter) NestedImport(imp analysis.Import) bool { return false }
-func Passes(language string) analysis.Passes {
-	passes := module.Passes(Adapter{})
+func (Adapter) NestedImport(imp semantic.Import) bool { return false }
+func Passes(language string) pass.Set {
+	rules := module.Rules{Policy: Adapter{}}
+	passes := rules.BasePasses()
 	if language == "typescript" || language == "tsx" {
-		passes[analysis.Contracts] = methodRelations
+		passes[pass.Contracts] = methodRelations
+		passes[pass.Values] = rules.Values
 	}
 	return passes
 }

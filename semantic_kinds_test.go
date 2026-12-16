@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -100,7 +100,7 @@ func TestInternalKindsCannotPublish(t *testing.T) {
 	if err := a.addNode(Node{Kind: pkg.NodeKind("binding_candidate")}); err == nil {
 		t.Fatal("internal node accepted")
 	}
-	if err := a.addRelation(Relation{Kind: analysis.NameUse}); err == nil {
+	if err := a.addRelation(Relation{Kind: semantic.NameUse}); err == nil {
 		t.Fatal("internal relation accepted")
 	}
 }

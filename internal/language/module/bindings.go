@@ -3,12 +3,12 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 type moduleBinder struct {
 	ctx        context.Context
-	files      map[string]analysis.Facts
+	files      map[string]semantic.Facts
 	limit      int
 	namespaces *NamespaceIndex
 }
@@ -20,7 +20,7 @@ type exportSearch struct {
 	valuesOnly bool
 }
 
-func (b moduleBinder) importTargets(f analysis.Facts, imp analysis.Import, name string, search exportSearch) ([]bindingTarget, error) {
+func (b moduleBinder) importTargets(f semantic.Facts, imp semantic.Import, name string, search exportSearch) ([]bindingTarget, error) {
 	if search.seen == nil {
 		search.seen = make(map[exportKey]bool)
 	}
@@ -107,12 +107,12 @@ func (b moduleBinder) exportTargets(p, name string, search exportSearch) ([]bind
 	return uniqueBindingTargets(out), nil
 }
 
-func (b moduleBinder) useTargets(f analysis.Facts, name, receiver string, span analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
-	return b.useImportTargets(f, name, receiver, span, analysis.Span{}, exportSearch{})
+func (b moduleBinder) useTargets(f semantic.Facts, name, receiver string, span semantic.Span) ([]bindingTarget, semantic.MatchState, error) {
+	return b.useImportTargets(f, name, receiver, span, semantic.Span{}, exportSearch{})
 }
 
 // A named import may cover only a single specifier inside a larger statement.
-func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, span, importSite analysis.Span, search exportSearch) ([]bindingTarget, analysis.MatchState, error) {
+func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span, importSite semantic.Span, search exportSearch) ([]bindingTarget, semantic.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -151,22 +151,22 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 			}
 			targets, err := b.importTargets(f, imp, imported, search)
 			if err != nil {
-				return nil, analysis.Unresolved, err
+				return nil, semantic.Unresolved, err
 			}
 			out = append(out, targets...)
 			if len(out) > b.limit {
-				return nil, analysis.Unresolved, ErrEdgeLimit
+				return nil, semantic.Unresolved, ErrEdgeLimit
 			}
 		}
 	}
 	out = uniqueBindingTargets(out)
 	if !matched {
-		return out, analysis.NotApplicable, nil
+		return out, semantic.NotApplicable, nil
 	}
-	return out, analysis.TargetState(out), nil
+	return out, semantic.TargetState(out), nil
 }
 
-func (b moduleBinder) importEdges(f analysis.Facts) ([]Edge, []Issue, error) {
+func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	for i, imp := range f.Imports {
@@ -192,7 +192,7 @@ func (b moduleBinder) importEdges(f analysis.Facts) ([]Edge, []Issue, error) {
 				if binding.ReExport {
 					basis = "re_export"
 				}
-				edges = append(edges, Edge{Source: analysis.SourceRef(f.Path, enclosingDeclaration(f, binding.Span)), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: binding.Span})
+				edges = append(edges, Edge{Source: semantic.SourceRef(f.Path, enclosingDeclaration(f, binding.Span)), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: binding.Span})
 			}
 		}
 	}

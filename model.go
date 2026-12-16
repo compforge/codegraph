@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -73,7 +73,7 @@ func cloneNode(n Node) Node {
 }
 
 func declarationKind(kind string) (NodeKind, error) {
-	if concrete := analysis.ConcreteKind(kind); concrete != "" {
+	if concrete := semantic.ConcreteKind(kind); concrete != "" {
 		return NodeKind(concrete), nil
 	}
 	return "", fmt.Errorf("unsupported declaration kind %q", kind)
@@ -158,7 +158,7 @@ type Diagnostic = pkg.Diagnostic
 
 type OutlineCoverage = pkg.OutlineCoverage
 
-func extractionDiagnostic(f analysis.Facts, issue analysis.Issue) Diagnostic {
+func extractionDiagnostic(f semantic.Facts, issue semantic.Issue) Diagnostic {
 	d := Diagnostic{Code: issue.Code, Message: issue.Message, Subject: DiagnosticSubject(issue.Subject),
 		Relation: RelationKind(issue.Relation), Location: location(f, issue.Span)}
 	if issue.Outline != nil {
@@ -223,7 +223,7 @@ func identity(parts ...any) string {
 	return fmt.Sprintf("%x", h[:])
 }
 
-func location(f analysis.Facts, span analysis.Span) Location {
+func location(f semantic.Facts, span semantic.Span) Location {
 	line := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.Start })
 	endLine := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.End })
 	if endLine == 0 {
@@ -232,7 +232,7 @@ func location(f analysis.Facts, span analysis.Span) Location {
 	return Location{Path: f.Path, StartByte: span.Start, EndByte: span.End, Line: line, Column: span.Start - f.LineStarts[line-1] + 1, EndLine: endLine, EndColumn: span.End - f.LineStarts[endLine-1] + 1}
 }
 
-func locationPtr(f analysis.Facts, span analysis.Span) *Location {
+func locationPtr(f semantic.Facts, span semantic.Span) *Location {
 	loc := location(f, span)
 	return &loc
 }

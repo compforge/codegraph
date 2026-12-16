@@ -1,7 +1,7 @@
 package syntax
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 )
 
@@ -31,7 +31,7 @@ func (x ModuleExtractor) extractDecorators(f *Facts, tree *gts.Tree) {
 				}
 				name, receiver := moduleTypeName(target, lang, f.Source, nil)
 				span := NodeSpan(n)
-				r := analysis.Reference{Kind: "decorates", Name: name, Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Decorated: owner}
+				r := semantic.Reference{Kind: "decorates", Name: name, Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span), Decorated: owner}
 				if name == "" {
 					r.Name = n.Text(f.Source)
 					for target != nil && (target.Type(lang) == "attribute" || target.Type(lang) == "member_expression") {

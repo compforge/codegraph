@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // graphAssembler owns public object registration and publication budgets.
@@ -13,11 +13,11 @@ import (
 // +link=component://docs/build.md
 type graphAssembler struct {
 	owners               dependencyOwners
-	index                *analysis.Index
-	files                map[string]analysis.Facts
+	index                *semantic.Index
+	files                map[string]semantic.Facts
 	opts                 Options
 	tags                 *TagMatcher
-	ids                  map[analysis.Ref]string
+	ids                  map[semantic.Ref]string
 	nodes                map[string]Node
 	relations            map[string]Relation
 	evidence, references int
@@ -27,7 +27,7 @@ type graphAssembler struct {
 
 func newGraphAssembler(selector *entitySelector, opts Options, tags *TagMatcher) *graphAssembler {
 	index := selector.index
-	a := &graphAssembler{owners: selector.owners, stage: "publication", index: index, files: index.Files, opts: opts, tags: tags, ids: map[analysis.Ref]string{}, nodes: map[string]Node{}, relations: map[string]Relation{}}
+	a := &graphAssembler{owners: selector.owners, stage: "publication", index: index, files: index.Files, opts: opts, tags: tags, ids: map[semantic.Ref]string{}, nodes: map[string]Node{}, relations: map[string]Relation{}}
 	for ref := range selector.selected {
 		e := index.Entities[ref]
 		switch {
@@ -77,7 +77,7 @@ func (a *graphAssembler) addRelation(r Relation) error {
 	a.evidence += len(r.Evidence)
 	return nil
 }
-func (a *graphAssembler) relation(e analysis.Edge) Relation {
+func (a *graphAssembler) relation(e semantic.Edge) Relation {
 	loc := location(a.files[e.Path], e.Span)
 	r := Relation{ID: identity(a.ids[e.Source], a.ids[e.Target], e.Kind, loc.Path, loc.StartByte, loc.EndByte), Source: a.ids[e.Source], Target: a.ids[e.Target], Kind: RelationKind(e.Kind), Confidence: Confidence(e.Confidence), Location: loc}
 	for _, proof := range e.Evidence {

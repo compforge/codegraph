@@ -3,8 +3,8 @@ package ecmascript
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 	canopy "m31labs.dev/canopy/pkg/facts"
@@ -41,7 +41,7 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			return
 		}
 		before := len(f.ExportItems)
-		owner := analysis.EnclosingDeclaration(*f, syntax.NodeSpan(n))
+		owner := semantic.EnclosingDeclaration(*f, syntax.NodeSpan(n))
 		for _, field := range []string{"declaration", "value"} {
 			if d := n.ChildByFieldName(field, lang); d != nil {
 				for _, decl := range f.Declarations {
@@ -59,8 +59,8 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		}
 		if len(f.ExportItems) == before && strings.HasPrefix(strings.TrimSpace(n.Text(f.Source)), "export default") {
-			recordExport(f, "default", "", syntax.NodeSpan(n), analysis.Span{}, false)
-			f.Issues = append(f.Issues, analysis.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: syntax.NodeSpan(n)})
+			recordExport(f, "default", "", syntax.NodeSpan(n), semantic.Span{}, false)
+			f.Issues = append(f.Issues, semantic.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: syntax.NodeSpan(n)})
 		}
 		for _, item := range grammars.LocalExportItems(n, lang) {
 			local := string(f.Source[item.LocalRange.StartByte:item.LocalRange.EndByte])
@@ -114,8 +114,8 @@ func (Dialect) Closure(n *gts.Node, lang *gts.Language) Span {
 }
 
 // Export records own source positions; the map is only a resolver lookup index.
-func recordExport(f *Facts, name, local string, span, nameSpan analysis.Span, typeOnly bool) {
-	if analysis.EnclosingDeclaration(*f, span) < 0 {
+func recordExport(f *Facts, name, local string, span, nameSpan semantic.Span, typeOnly bool) {
+	if semantic.EnclosingDeclaration(*f, span) < 0 {
 		f.Exports[name] = local
 	}
 	for _, e := range f.ExportItems {
@@ -123,5 +123,5 @@ func recordExport(f *Facts, name, local string, span, nameSpan analysis.Span, ty
 			return
 		}
 	}
-	f.ExportItems = append(f.ExportItems, analysis.ExportItem{Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
+	f.ExportItems = append(f.ExportItems, semantic.ExportItem{Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
 }

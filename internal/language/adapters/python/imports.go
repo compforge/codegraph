@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import, files map[string]analysis.Facts) []string {
+func (Adapter) ImportPaths(f semantic.Facts, imp semantic.Import, files map[string]semantic.Facts) []string {
 	var paths []string
 	module := imp.Path
 	if imp.From != "" {
@@ -87,7 +87,7 @@ func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import, files map[stri
 
 // +spec=`A standalone script can load a sibling as a top-level module. A package member needs an explicit relative import or a known search root.`
 // +link=component://docs/languages.md#python
-func siblingModule(importer, module string, candidates []string, files map[string]analysis.Facts) string {
+func siblingModule(importer, module string, candidates []string, files map[string]semantic.Facts) string {
 	dir := path.Dir(importer)
 	if dir == "." || module == "" || module == "__init__" {
 		return ""

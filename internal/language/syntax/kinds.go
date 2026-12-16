@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
@@ -14,7 +14,7 @@ func DeclarationKinds(entry grammars.LangEntry) []string {
 	seen := map[string]bool{}
 	for _, row := range declarationRules(entry) {
 		kind := declarationKind(row.Kind, row.NodeType, row.Shape)
-		if concrete := analysis.ConcreteKind(kind); concrete != "" {
+		if concrete := semantic.ConcreteKind(kind); concrete != "" {
 			seen[string(concrete)] = true
 		}
 	}
@@ -22,7 +22,7 @@ func DeclarationKinds(entry grammars.LangEntry) []string {
 	if entry.Language != nil && entry.TagsQuery != "" {
 		if outline, err := outlineProgram(entry.Language(), entry); err == nil {
 			for _, captured := range outline.DefinitionKinds() {
-				if kind := analysis.ConcreteKind(captured); kind != "" {
+				if kind := semantic.ConcreteKind(captured); kind != "" {
 					seen[string(kind)] = true
 				}
 			}

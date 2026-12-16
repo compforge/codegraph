@@ -3,7 +3,7 @@ package syntax
 import (
 	"sort"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 	gts "github.com/odvcencio/gotreesitter"
 )
@@ -66,7 +66,7 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 					}
 				}
 			}
-			if (role == pkg.Writes || role == analysis.ReadWriteUse) && !x.lexical.IsSyntax(NodeSpan(n)) {
+			if (role == pkg.Writes || role == semantic.ReadWriteUse) && !x.lexical.IsSyntax(NodeSpan(n)) {
 				binding = false
 			}
 			if !binding {
@@ -80,7 +80,7 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			visit(child, n, moduleUseRole(child, n, lang, role))
 		}
 	}
-	visit(tree.RootNode(), nil, analysis.NameUse)
+	visit(tree.RootNode(), nil, semantic.NameUse)
 	sort.Slice(f.References, func(i, j int) bool { return f.References[i].Start < f.References[j].Start })
 }
 
@@ -96,30 +96,30 @@ func moduleUseRole(n, parent *gts.Node, lang *gts.Language, inherited pkg.Relati
 	switch typ {
 	case "call", "call_expression", "new_expression":
 		if field("function") || field("constructor") {
-			return analysis.CallTargetUse
+			return semantic.CallTargetUse
 		}
-		return analysis.NameUse
+		return semantic.NameUse
 	case "attribute", "member_expression":
 		if field("object") {
-			return analysis.NameUse
+			return semantic.NameUse
 		}
 	case "subscript", "subscript_expression":
 		if inherited == pkg.UsesType {
 			return inherited
 		}
-		return analysis.NameUse
+		return semantic.NameUse
 	case "assignment", "assignment_expression":
 		if field("left") {
 			return pkg.Writes
 		}
-		return analysis.NameUse
+		return semantic.NameUse
 	case "augmented_assignment", "augmented_assignment_expression":
 		if field("left") {
-			return analysis.ReadWriteUse
+			return semantic.ReadWriteUse
 		}
-		return analysis.NameUse
+		return semantic.NameUse
 	case "update_expression":
-		return analysis.ReadWriteUse
+		return semantic.ReadWriteUse
 	case "type_annotation", "generic_type", "type_arguments", "type_parameters", "union_type", "intersection_type", "extends_type_clause", "implements_clause":
 		return pkg.UsesType
 	}

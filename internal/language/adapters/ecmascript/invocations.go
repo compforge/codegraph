@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -21,8 +21,8 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		call := analysis.Invocation{
-			Span: analysis.Span{Start: int(ref.StartByte), End: int(ref.EndByte)},
+		call := semantic.Invocation{
+			Span: semantic.Span{Start: int(ref.StartByte), End: int(ref.EndByte)},
 			Name: ref.Name, Receiver: ref.Receiver, Constructor: ref.Kind == "constructor",
 		}
 		if call.Constructor {
@@ -52,11 +52,11 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 				continue
 			}
 		}
-		call.Owner = analysis.EnclosingDeclaration(*f, call.Span)
+		call.Owner = semantic.EnclosingDeclaration(*f, call.Span)
 		call.Target = invocationTarget(*f, call.Name, call.Receiver, call.Span)
 		for _, arg := range arguments[call.Span] {
-			span := analysis.Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
-			value := analysis.Argument{Spread: arg.Spread, Text: source[span.Start:span.End], Span: span}
+			span := semantic.Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
+			value := semantic.Argument{Spread: arg.Spread, Text: source[span.Start:span.End], Span: span}
 			if !arg.Spread {
 				value.ModuleURL = value.Text == "import.meta.url"
 				// Preserve unsupported forms as text; do not pretend to evaluate JS escapes.
@@ -74,28 +74,28 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 
 // Imported identities follow lexical bindings. Unbound bare names are explicit
 // global candidates; only caller-provided rules can assign effects to them.
-func invocationTarget(f Facts, name, receiver string, use analysis.Span) *analysis.Callable {
+func invocationTarget(f Facts, name, receiver string, use semantic.Span) *semantic.Callable {
 	local := name
 	if receiver != "" {
 		local = receiver
 	}
-	ref, ok := analysis.LocalImport(f, local, use)
+	ref, ok := semantic.LocalImport(f, local, use)
 	if !ok {
 		if receiver == "" && len(f.Lexical.Lookup(name, use)) == 0 {
-			return &analysis.Callable{Name: name}
+			return &semantic.Callable{Name: name}
 		}
 		return nil
 	}
-	for _, item := range analysis.ModuleItems(f) {
+	for _, item := range semantic.ModuleItems(f) {
 		b := item.Binding
 		if item.Ref != ref || b.TypeOnly {
 			continue
 		}
 		if receiver == "" && (b.Form == "named" || b.Form == "default") {
-			return &analysis.Callable{Module: b.Specifier, Name: b.ImportedName}
+			return &semantic.Callable{Module: b.Specifier, Name: b.ImportedName}
 		}
 		if receiver != "" && (b.Form == "namespace" || b.Form == "default") {
-			return &analysis.Callable{Module: b.Specifier, Name: name}
+			return &semantic.Callable{Module: b.Specifier, Name: name}
 		}
 	}
 	return nil

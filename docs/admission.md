@@ -125,7 +125,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 | `MaxNodes`、`MaxRelations`、`MaxEvidence` | 实际生成的公开节点、关系和证据。省略 CallSite 等节点可以降低发布成本，对应的调用事实仍计入分析额度。 |
 
 BuildReport 的 Materials、Analysis、Selection 和 Publication 分别记录各阶段的规模，Nodes 和 Relations 是最终发布数量。
-查询另有独立额度。预算字段与用法见[构图流程](build.md#v016-构建预算迁移)，RawUses 和 Uses 的口径见[图模型与 lowering](kinds.md)。
+查询另有独立额度。预算字段与用法见[构图流程](build.md#构建预算)，RawUses 和 Uses 的口径见[图模型与 lowering](kinds.md)。
 
 ## 验证边界
 

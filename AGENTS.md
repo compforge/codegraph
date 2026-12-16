@@ -25,8 +25,8 @@ Document → Extract → Facts → Semantic Graph → Projection → Select → 
                                                     Symbol / Document / Directory
 ```
 
-- **演进**。先明确下一步需要哪种语义事实。缺少独立的推导步骤时增加一个 [Pass](docs/build.md#增加一个-pass)，
-  将产物写入语义图，后续阶段直接消费。语言适配器[预先登记参与的阶段](docs/build.md#语言如何选择-pass)，
+- **演进**。先明确下一步需要哪种语义事实。缺少独立的推导步骤时增加一个 [Pass](docs/compiler.md#增加一个-pass)，
+  将产物写入语义图，后续阶段直接消费。语言适配器[预先登记参与的阶段](docs/compiler.md#语言如何选择-pass)，
   跨阶段事实由本轮语义图持有。装配只负责公共表示、准入和预算。
 - **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
   Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
@@ -36,7 +36,7 @@ Document → Extract → Facts → Semantic Graph → Projection → Select → 
   单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
 
 根包组合生命周期与机制；公共值定义于 pkg，internal 不依赖根包。
-internal/analysis 拥有事实和阶段契约，pipeline 编排语言适配器，graphstore 封装属性图和 Cypher 查询预算。
+compiler 编排 Pass，semantic 持有单轮语义事实，language 提供语言规则。graphstore 封装属性图和 Cypher 查询预算。
 internal/community 从调用方选定的节点与关系端点发现社区，独立于查询索引。
 AST 与引擎对象不穿透公共 API；材料获取、工程 Component、影响判断、评审及执行策略属于消费者。
 
@@ -60,8 +60,12 @@ namespaces.go、namespace_index.go       # 从图派生带证据的 namespace �
 references.go                          # 将源码使用位置及其候选目标发布为图事实
 session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
 internal/
-  analysis/                             # 实体、Namespace、Scope/Binding、Relation/Evidence 登记及阶段契约
-  pipeline/                             # 语义图编译顺序与跨语言 Pass 屏障
+  compiler/                             # 单轮编译、Pass 顺序和跨语言阶段屏障
+    pass/                               # 语言 Pass 的名称、函数签名和注册表类型
+  semantic/                             # 单文件事实和本轮 Semantic Graph
+    graph.go、entities.go、bindings.go    # 编译状态、实体索引和引用证明
+    expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解
+    calls.go、operations.go、projection.go # 调用候选、语义操作及公共依赖投影
   language/                             # 内置语言注册、单文件解析提取及能力声明
     adapters/                           # 阶段接口的具体实现
       golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则
@@ -92,7 +96,7 @@ docs/                                   # 按主题维护模型、构建、关�
 
 ## References
 
-- [使用指南](docs/usage.md) · [三层图模型](docs/graph.md) · [图查询](docs/query.md)
+- [语义编译与阶段契约](docs/compiler.md) · [使用指南](docs/usage.md) · [三层图模型](docs/graph.md) · [图查询](docs/query.md)
 - [构图、局部扩展与补料](docs/build.md) · [准入与预算](docs/admission.md) · [材料契约](docs/document.md)
 - [Kind 与 lowering](docs/kinds.md) · [关系与证据](docs/relations.md) · [命名空间](docs/namespaces.md)
 - [语言能力](docs/languages.md) · [资源引用](docs/resources.md)

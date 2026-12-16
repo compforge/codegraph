@@ -3,7 +3,7 @@ package codegraph
 import (
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // Facts owns the complete immutable extraction artifact for one document
@@ -14,7 +14,7 @@ import (
 // changing them does not change what Builder.Add consumes. Use View for a fresh
 // projection. Only extraction APIs can produce valid Facts.
 type Facts struct {
-	raw                     *analysis.Facts
+	raw                     *semantic.Facts
 	Path, Package, Language string
 	// Symlink and Gitlink retain the raw target or pinned commit for link documents.
 	Symlink       string
@@ -157,7 +157,7 @@ type FactCall struct {
 	Targets          []FactCallTarget
 }
 
-func projectFacts(f analysis.Facts) (Facts, error) {
+func projectFacts(f semantic.Facts) (Facts, error) {
 	out := Facts{raw: &f, Path: f.Path, Package: f.Package, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Manifest: projectManifest(f)}
 	for _, d := range f.Declarations {
 		kind, err := declarationKind(d.Kind)
@@ -260,7 +260,7 @@ func projectFacts(f analysis.Facts) (Facts, error) {
 	return out, nil
 }
 
-func projectDocumentation(f analysis.Facts, docs []analysis.Documentation) []Documentation {
+func projectDocumentation(f semantic.Facts, docs []semantic.Documentation) []Documentation {
 	var out []Documentation
 	for _, doc := range docs {
 		out = append(out, Documentation{Text: doc.Text, Location: location(f, doc.Span)})
@@ -268,7 +268,7 @@ func projectDocumentation(f analysis.Facts, docs []analysis.Documentation) []Doc
 	return out
 }
 
-func projectExpression(e analysis.Expression) Expression {
+func projectExpression(e semantic.Expression) Expression {
 	out := Expression{Kind: e.Kind, Text: e.Text}
 	for _, child := range e.Children {
 		out.Children = append(out.Children, projectExpression(child))
@@ -276,7 +276,7 @@ func projectExpression(e analysis.Expression) Expression {
 	return out
 }
 
-func projectStatement(s analysis.Statement, imports []FactImport, byStart map[int][]int) Statement {
+func projectStatement(s semantic.Statement, imports []FactImport, byStart map[int][]int) Statement {
 	out := Statement{Kind: s.Kind, Name: s.Name, Line: s.Line, Target: projectExpression(s.Target), Value: projectExpression(s.Value)}
 	// One statement can hold several imports sharing its start offset; attach
 	// each projected import once.

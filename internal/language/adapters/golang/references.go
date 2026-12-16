@@ -5,23 +5,23 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) error {
-	bind := func(path string, ordinal int, targets []Ref, c analysis.Confidence, basis string, kind pkg.RelationKind) error {
+func resolveReferences(ctx context.Context, result *semantic.Graph, files map[string]semantic.Facts, names []string, methods *methodIndex, limit int) error {
+	bind := func(path string, ordinal int, targets []Ref, c semantic.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
 			return ErrEdgeLimit
 		}
-		b := analysis.ReferenceBinding{Basis: basis, Operation: kind}
+		b := semantic.ReferenceBinding{Basis: basis, Operation: kind}
 		for _, target := range targets {
 			b.Targets = append(b.Targets, bindingTarget{Ref: target, Confidence: c})
 		}
 		// +spec=A Go callee bound to a single type declaration is a conversion, including imported names and aliases.
 		// +link=component://docs/languages.md#go
-		if kind == analysis.CallTargetUse && len(targets) == 1 && methods.namespaces.Entities[targets[0]].IsType() {
-			b.Operation = analysis.TypeConversion
+		if kind == semantic.CallTargetUse && len(targets) == 1 && methods.namespaces.Entities[targets[0]].IsType() {
+			b.Operation = semantic.TypeConversion
 		}
 		return result.Bind(files[path], ordinal, b, limit)
 	}
@@ -33,7 +33,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 				return err
 			}
 			targets := []Ref{}
-			confidence, basis := analysis.Constrained, "lexical_name"
+			confidence, basis := semantic.Constrained, "lexical_name"
 			if usage(r.Extension).Key != nil {
 				var ordinary bool
 				var err error
@@ -42,7 +42,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 					return err
 				}
 				if !ordinary {
-					if err := bind(name, ordinal, targets, analysis.Constrained, "composite_field", "writes"); err != nil {
+					if err := bind(name, ordinal, targets, semantic.Constrained, "composite_field", "writes"); err != nil {
 						return err
 					}
 					continue
@@ -60,22 +60,22 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 				for _, member := range found {
 					targets = append(targets, member.Ref)
 				}
-				if err := bind(name, ordinal, targets, analysis.Constrained, "receiver_type", r.UseKind()); err != nil {
+				if err := bind(name, ordinal, targets, semantic.Constrained, "receiver_type", r.UseKind()); err != nil {
 					return err
 				}
 				continue
 			}
 			target, state := f.Local(r)
-			if state != analysis.NotApplicable {
-				if state == analysis.Bound {
-					targets = append(targets, analysis.SourceRef(name, target))
+			if state != semantic.NotApplicable {
+				if state == semantic.Bound {
+					targets = append(targets, semantic.SourceRef(name, target))
 					confidence, basis = "exact", "lexical_binding"
 				}
 			} else if r.Receiver != "" && f.Language == "go" {
 				for _, targetPath := range imports[r.Receiver] {
 					for i, d := range files[targetPath].Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
-							targets = append(targets, analysis.SourceRef(targetPath, i))
+							targets = append(targets, semantic.SourceRef(targetPath, i))
 						}
 					}
 				}
@@ -90,7 +90,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 					}
 					for i, d := range target.Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name {
-							targets = append(targets, analysis.SourceRef(targetPath, i))
+							targets = append(targets, semantic.SourceRef(targetPath, i))
 						}
 					}
 				}
@@ -108,7 +108,7 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 					}
 				}
 			}
-			if len(targets) > 0 || (state == analysis.NotApplicable && !moduleName) {
+			if len(targets) > 0 || (state == semantic.NotApplicable && !moduleName) {
 				if err := bind(name, ordinal, targets, confidence, basis, r.UseKind()); err != nil {
 					return err
 				}
@@ -116,4 +116,8 @@ func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, file
 		}
 	}
 	return nil
+}
+
+func references(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	return resolveReferences(ctx, g, g.Scope.Files, paths, methodsFor(g), limit)
 }

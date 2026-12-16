@@ -33,7 +33,7 @@
 - 同名不同路径模块不合并，空模块有独立身份，增量批次与一次构建的完整图相等。
 - 新组织节点和关系计入预算；超限保持上次已发布图。
 
-这些场景分别由 `internal/pipeline/build_test.go`、`namespace_ecmascript_test.go` 及现有语言契约覆盖。
+这些场景分别由 `internal/compiler/compiler_test.go`、`namespace_ecmascript_test.go` 及现有语言契约覆盖。
 五仓语料只覆盖 Go/Python，ECMAScript 的变化由明确源码场景验证；不宣称获得了 JS/TS 真实仓库 oracle，
 也不证明运行时加载模式、动态 namespace package 或静态解析完备性。
 

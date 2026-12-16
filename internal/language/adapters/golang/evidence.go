@@ -1,7 +1,7 @@
 package golang
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 type GoType struct {
@@ -31,7 +31,7 @@ func (t *GoType) projected() bool {
 }
 
 func (*GoType) Language() string             { return "go" }
-func typeShape(e analysis.Extension) *GoType { t, _ := e.(*GoType); return t }
+func typeShape(e semantic.Extension) *GoType { t, _ := e.(*GoType); return t }
 
 type methodSelector struct {
 	name      string
@@ -47,4 +47,4 @@ type usageHints struct {
 }
 
 func (usageHints) Language() string         { return "go" }
-func usage(e analysis.Extension) usageHints { h, _ := e.(usageHints); return h }
+func usage(e semantic.Extension) usageHints { h, _ := e.(usageHints); return h }

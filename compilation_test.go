@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/compiler"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/pipeline"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // +case:id=publication_budget,desc=`Many source uses fit a small selected graph without allocating Reference nodes`
@@ -75,19 +75,19 @@ func TestSelectorAndAssemblerLeaveSemanticFactsUnchanged(t *testing.T) {
 	ctx := context.Background()
 	extractor := newTestExtractor(t, nil)
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
-	scope := analysis.NewBuildScope(map[string]analysis.Facts{"app.ts": *facts.raw}, "")
-	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-	model, _, err := analyzer.Analyze(ctx, scope)
+	scope := semantic.NewBuildScope(map[string]semantic.Facts{"app.ts": *facts.raw}, "")
+	config := compiler.Config{Limits: semantic.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
+	model, err := config.Compile(ctx, scope)
 	if err != nil {
 		t.Fatal(err)
 	}
 	index := model.Index
-	entities := make(map[analysis.Ref]analysis.Entity)
+	entities := make(map[semantic.Ref]semantic.Entity)
 	for k, v := range index.Entities {
 		entities[k] = v
 	}
-	edges := append([]analysis.Edge(nil), index.Edges...)
-	bindings := append([]analysis.Binding(nil), facts.raw.Lexical.Bindings...)
+	edges := append([]semantic.Edge(nil), index.Edges...)
+	bindings := append([]semantic.Binding(nil), facts.raw.Lexical.Bindings...)
 	opts := Options{Admission: AnalysisAdmission()}
 	if err := defaults(&opts); err != nil {
 		t.Fatal(err)
@@ -313,19 +313,21 @@ function get(v:Item){return v.second}`)
 	lib := extractTestFacts(t, extractor, "lib.ts", `export interface Item { first:string }
 export interface Item { second:number }
 function local(){ interface Item { other:string } }`)
-	build := func(withLib bool) *analysis.SemanticGraph {
+	build := func(withLib bool) *semantic.Graph {
 		t.Helper()
-		files := map[string]analysis.Facts{"use.ts": *src.raw}
+		files := map[string]semantic.Facts{"use.ts": *src.raw}
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		model, _, err := pipeline.Builtins(t.Context(), files, "", 1000, 1000, 1000)
+		scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
+		config := compiler.Config{Limits: semantic.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
+		model, err := config.Compile(t.Context(), scope)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return model
 	}
-	find := func(m *analysis.SemanticGraph) analysis.ReferenceBinding {
+	find := func(m *semantic.Graph) semantic.ReferenceBinding {
 		t.Helper()
 		for _, b := range m.Bindings {
 			if b.Path == "use.ts" && src.raw.References[b.Reference].Name == "second" {
@@ -333,25 +335,25 @@ function local(){ interface Item { other:string } }`)
 			}
 		}
 		t.Fatal("missing member occurrence")
-		return analysis.ReferenceBinding{}
+		return semantic.ReferenceBinding{}
 	}
 	old := build(false)
 	current := build(true)
 	before, after := find(old), find(current)
-	if before.Reference != after.Reference || before.State != analysis.Unresolved || before.Reason != "receiver_type_unknown" || len(before.Targets) != 0 {
+	if before.Reference != after.Reference || before.State != semantic.Unresolved || before.Reason != "receiver_type_unknown" || len(before.Targets) != 0 {
 		t.Fatalf("old %+v", before)
 	}
-	if len(after.Targets) != 1 || after.Basis != "typed_member" || after.Reason != "" || after.State != analysis.Candidates && after.State != analysis.Bound {
+	if len(after.Targets) != 1 || after.Basis != "typed_member" || after.Reason != "" || after.State != semantic.Candidates && after.State != semantic.Bound {
 		t.Fatalf("new %+v", after)
 	}
 	target := after.Targets[0]
 	if target.Path != "lib.ts" || lib.raw.Declarations[target.Declaration].Name != "second" {
 		t.Fatal(target)
 	}
-	var symbols []analysis.Symbol
+	var symbols []semantic.Symbol
 	for i, d := range lib.raw.Declarations {
 		if d.Name == "Item" {
-			symbols = append(symbols, current.Index.SymbolOf(analysis.DeclarationRef("lib.ts", i)))
+			symbols = append(symbols, current.Index.SymbolOf(semantic.DeclarationRef("lib.ts", i)))
 		}
 	}
 	if len(symbols) != 3 || symbols[0].ID != symbols[1].ID || symbols[0].ID == symbols[2].ID || len(symbols[0].Declarations) != 2 || len(symbols[2].Declarations) != 1 {

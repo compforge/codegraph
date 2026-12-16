@@ -3,11 +3,11 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {
@@ -36,13 +36,13 @@ func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, 
 				return nil, nil, err
 			}
 			targets = imported
-			if matched == analysis.NotApplicable && hint.Module == "" {
+			if matched == semantic.NotApplicable && hint.Module == "" {
 				// A nested base declaration must be visible from the derived type's scope.
 				scope := f.Declarations[hint.Owner].Parent
 				for scope >= -1 {
 					for i, d := range f.Declarations {
 						if d.Parent == scope && d.Name == hint.Name && (d.Kind == "class" || d.Kind == "interface") {
-							targets = append(targets, bindingTarget{Ref: analysis.SourceRef(p, i), Confidence: "exact"})
+							targets = append(targets, bindingTarget{Ref: semantic.SourceRef(p, i), Confidence: "exact"})
 						}
 					}
 					if len(targets) > 0 || scope == -1 {
@@ -71,7 +71,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, 
 				issues = append(issues, Issue{Path: p, Code: "unresolved_type_relation", Reference: hint.Name, Relation: hint.Kind, Span: hint.Span})
 			}
 			for _, target := range eligible {
-				if err := add(Edge{Source: analysis.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
+				if err := add(Edge{Source: semantic.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
 					return nil, nil, err
 				}
 			}

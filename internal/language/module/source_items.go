@@ -3,35 +3,35 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // sourceItemEdges uses the same namespace and export policy as terminal binding,
 // retaining the intermediate source names instead of flattening them away.
-func sourceItemEdges(ctx context.Context, f analysis.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
+func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
 	b := moduleBinder{ctx, namespaces.Files, limit, namespaces}
 	var edges []Edge
-	add := func(item analysis.ModuleItem, target analysis.Ref, kind string, c analysis.Confidence, basis string) error {
+	add := func(item semantic.ModuleItem, target semantic.Ref, kind string, c semantic.Confidence, basis string) error {
 		if len(edges) >= limit {
 			return ErrEdgeLimit
 		}
 		edges = append(edges, Edge{Source: item.Ref, Target: target, Kind: pkg.RelationKind(kind), Confidence: c, Basis: basis, Path: f.Path, Span: item.Span})
 		return nil
 	}
-	for _, item := range analysis.ModuleItems(f) {
+	for _, item := range semantic.ModuleItems(f) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if item.Import < 0 {
 			targets := []bindingTarget{}
 			// Exporting an imported local name preserves that binding in the chain.
-			if ref, ok := analysis.LocalImport(f, item.Binding.LocalName, item.Span); ok {
-				targets = append(targets, bindingTarget{Ref: ref, Confidence: analysis.Exact})
+			if ref, ok := semantic.LocalImport(f, item.Binding.LocalName, item.Span); ok {
+				targets = append(targets, bindingTarget{Ref: ref, Confidence: semantic.Exact})
 			} else {
 				for i, d := range f.Declarations {
 					if d.Name == item.Binding.LocalName && d.Parent == item.Owner {
-						targets = append(targets, bindingTarget{Ref: analysis.DeclarationRef(f.Path, i), Confidence: analysis.Exact})
+						targets = append(targets, bindingTarget{Ref: semantic.DeclarationRef(f.Path, i), Confidence: semantic.Exact})
 					}
 				}
 			}
@@ -54,7 +54,7 @@ func sourceItemEdges(ctx context.Context, f analysis.Facts, namespaces *Namespac
 			}
 		}
 		for _, p := range namespaces.Modules[imp.Key(f.Path)].Gitlinks {
-			if err := add(item, analysis.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
+			if err := add(item, semantic.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
 				return nil, err
 			}
 		}
@@ -104,9 +104,9 @@ func (b moduleBinder) exportItems(p, name string, seen map[exportKey]bool) ([]bi
 	defer delete(seen, key)
 	f := b.files[p]
 	var out []bindingTarget
-	for _, item := range analysis.ModuleItems(f) {
+	for _, item := range semantic.ModuleItems(f) {
 		if item.Kind == "Export" && item.Owner < 0 && item.Binding.ExportedName == name {
-			out = append(out, bindingTarget{Ref: item.Ref, Confidence: analysis.Exact})
+			out = append(out, bindingTarget{Ref: item.Ref, Confidence: semantic.Exact})
 		}
 	}
 	if len(out) > 0 {
@@ -116,11 +116,11 @@ func (b moduleBinder) exportItems(p, name string, seen map[exportKey]bool) ([]bi
 	local, visible := b.namespaces.policy.ExportName(f, name)
 	if visible {
 		for _, ref := range b.namespaces.Namespace(b.namespaces.Roots[p]).Members(local) {
-			out = append(out, bindingTarget{Ref: ref, Confidence: analysis.Exact})
+			out = append(out, bindingTarget{Ref: ref, Confidence: semantic.Exact})
 		}
-		for _, item := range analysis.ModuleItems(f) {
+		for _, item := range semantic.ModuleItems(f) {
 			if item.Kind == "Import" && item.Owner < 0 && item.Binding.LocalName == local {
-				out = append(out, bindingTarget{Ref: item.Ref, Confidence: analysis.Exact})
+				out = append(out, bindingTarget{Ref: item.Ref, Confidence: semantic.Exact})
 			}
 		}
 	}

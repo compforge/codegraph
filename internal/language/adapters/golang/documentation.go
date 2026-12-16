@@ -5,7 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 func attachGoDocumentation(f *Facts, file *ast.File, fset *token.FileSet) {
@@ -61,7 +61,7 @@ func attachGoDocumentation(f *Facts, file *ast.File, fset *token.FileSet) {
 	})
 }
 
-func documentation(f *Facts, group *ast.CommentGroup, fset *token.FileSet) []analysis.Documentation {
+func documentation(f *Facts, group *ast.CommentGroup, fset *token.FileSet) []semantic.Documentation {
 	if group == nil {
 		return nil
 	}
@@ -81,7 +81,7 @@ func documentation(f *Facts, group *ast.CommentGroup, fset *token.FileSet) []ana
 		}
 	}
 	span := Span{Start: fset.Position(group.Pos()).Offset, End: last + end}
-	return []analysis.Documentation{{Text: string(f.Source[span.Start:span.End]), Span: span}}
+	return []semantic.Documentation{{Text: string(f.Source[span.Start:span.End]), Span: span}}
 }
 
 func declarationDoc(spec, group *ast.CommentGroup, groupSize int) *ast.CommentGroup {

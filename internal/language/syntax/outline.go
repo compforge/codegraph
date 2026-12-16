@@ -2,7 +2,7 @@ package syntax
 
 import (
 	"context"
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
@@ -43,7 +43,7 @@ func Outline(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEn
 					kind = "method"
 				}
 				span := Span{Start: int(item.Range.StartByte), End: int(item.Range.EndByte)}
-				if analysis.ConcreteKind(kind) == "" {
+				if semantic.ConcreteKind(kind) == "" {
 					f.Issues = append(f.Issues, Issue{Code: "unsupported_declaration", Message: kind, Subject: "declarations", Span: span})
 					// A missing owner cannot establish top-level membership for its children.
 					continue

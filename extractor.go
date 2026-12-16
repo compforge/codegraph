@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // ExtractionOptions controls parser work independently of any graph snapshot.
@@ -64,9 +64,9 @@ func (e *Extractor) acquire(ctx context.Context, doc Document) error {
 	}
 }
 
-func (e *Extractor) extract(ctx context.Context, doc Document) (analysis.Facts, error) {
+func (e *Extractor) extract(ctx context.Context, doc Document) (semantic.Facts, error) {
 	if err := e.acquire(ctx, doc); err != nil {
-		return analysis.Facts{}, err
+		return semantic.Facts{}, err
 	}
 	defer func() { <-e.slots }()
 	return e.extractMaterial(ctx, doc)
@@ -82,7 +82,7 @@ func (e *Extractor) Extract(ctx context.Context, doc Document) (Facts, error) {
 
 type extractionTask struct {
 	done chan struct{}
-	raw  analysis.Facts
+	raw  semantic.Facts
 	err  error
 }
 
@@ -121,7 +121,7 @@ func (e *Extractor) Submit(ctx context.Context, doc Document) pond.ResultTask[Fa
 // heap usage. A full cache skips new entries without changing build behavior.
 type ExtractionCache struct {
 	mu                          sync.Mutex
-	entries                     map[extractionKey]analysis.Facts
+	entries                     map[extractionKey]semantic.Facts
 	maxDocuments                int
 	maxSourceBytes, sourceBytes int64
 }
@@ -143,12 +143,12 @@ func NewExtractionCache(maxDocuments int, maxSourceBytes int64) (*ExtractionCach
 	if maxSourceBytes == 0 {
 		maxSourceBytes = 32 << 20
 	}
-	return &ExtractionCache{entries: map[extractionKey]analysis.Facts{}, maxDocuments: maxDocuments, maxSourceBytes: maxSourceBytes}, nil
+	return &ExtractionCache{entries: map[extractionKey]semantic.Facts{}, maxDocuments: maxDocuments, maxSourceBytes: maxSourceBytes}, nil
 }
 
-func (c *ExtractionCache) get(key extractionKey) (analysis.Facts, bool) {
+func (c *ExtractionCache) get(key extractionKey) (semantic.Facts, bool) {
 	if c == nil {
-		return analysis.Facts{}, false
+		return semantic.Facts{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -156,7 +156,7 @@ func (c *ExtractionCache) get(key extractionKey) (analysis.Facts, bool) {
 	return facts, ok
 }
 
-func (c *ExtractionCache) put(key extractionKey, facts analysis.Facts) {
+func (c *ExtractionCache) put(key extractionKey, facts semantic.Facts) {
 	if c == nil {
 		return
 	}
@@ -177,9 +177,9 @@ func (c *ExtractionCache) put(key extractionKey, facts analysis.Facts) {
 
 // extractMaterial owns classification and raw extraction only. Callers own
 // admission, scheduling, and atomic publication.
-func (g *Extractor) extractMaterial(ctx context.Context, document Document) (analysis.Facts, error) {
+func (g *Extractor) extractMaterial(ctx context.Context, document Document) (semantic.Facts, error) {
 	if err := ctx.Err(); err != nil {
-		return analysis.Facts{}, err
+		return semantic.Facts{}, err
 	}
 	var key extractionKey
 	if g.opts.Cache != nil {
@@ -188,12 +188,12 @@ func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ana
 			return facts, ctx.Err()
 		}
 	}
-	var facts analysis.Facts
+	var facts semantic.Facts
 	if document.isLink() {
 		facts = documentFacts(document)
 	} else if language.Detect(document.Path) == nil {
 		facts = language.DocumentOnly(document.Path, bytes.Clone(document.Content))
-		facts.Issues = append(facts.Issues, analysis.Issue{Code: "unsupported_language", Message: "no registered grammar for file", Subject: "document", Span: analysis.Span{End: len(document.Content)}})
+		facts.Issues = append(facts.Issues, semantic.Issue{Code: "unsupported_language", Message: "no registered grammar for file", Subject: "document", Span: semantic.Span{End: len(document.Content)}})
 	} else {
 		if parseObserver != nil {
 			parseObserver(document.Path)
@@ -201,11 +201,11 @@ func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ana
 		var err error
 		facts, err = language.Extract(ctx, document.Path, bytes.Clone(document.Content), g.opts.ParseTimeout)
 		if err != nil {
-			return analysis.Facts{}, err
+			return semantic.Facts{}, err
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return analysis.Facts{}, err
+		return semantic.Facts{}, err
 	}
 	g.opts.Cache.put(key, facts)
 	return facts, nil

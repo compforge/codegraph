@@ -3,10 +3,10 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysis.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func bindImports(ctx context.Context, f semantic.Facts, files map[string]semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {
@@ -30,12 +30,12 @@ func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysi
 			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
 		}
 		for _, target := range gitlinks {
-			if err := add(Edge{Source: analysis.DocumentRef(f.Path), Target: analysis.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(Edge{Source: semantic.DocumentRef(f.Path), Target: semantic.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
 			}
 		}
 		for _, target := range targets {
-			if err := add(Edge{Source: analysis.SourceRef(f.Path, -1), Target: namespaces.Roots[target], Kind: "imports", Confidence: confidence, Basis: namespaces.ImportBasis(f, imp), Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(Edge{Source: semantic.SourceRef(f.Path, -1), Target: namespaces.Roots[target], Kind: "imports", Confidence: confidence, Basis: namespaces.ImportBasis(f, imp), Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
 			}
 		}

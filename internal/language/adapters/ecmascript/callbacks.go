@@ -1,8 +1,8 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -55,7 +55,7 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 	if parent == nil {
 		return
 	}
-	var hint analysis.CallbackParameter
+	var hint semantic.CallbackParameter
 	switch parent.Type(lang) {
 	case "return_statement":
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
@@ -83,13 +83,13 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 				return
 			}
 			if arg.StartByte == obj.StartByte() && arg.EndByte == obj.EndByte() {
-				hint.Callee = analysis.ValueExpr{Op: analysis.ValueName, Input: syntax.NodeSpan(fn), Name: fn.Text(f.Source)}
+				hint.Callee = semantic.ValueExpr{Op: semantic.ValueName, Input: syntax.NodeSpan(fn), Name: fn.Text(f.Source)}
 				hint.Argument = arg.Index
 				break
 			}
 		}
 	}
-	if hint.Contract.Op != analysis.NamedType && hint.Callee.Op == 0 {
+	if hint.Contract.Op != semantic.NamedType && hint.Callee.Op == 0 {
 		return
 	}
 	for i := 0; i < obj.NamedChildCount(); i++ {

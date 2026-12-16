@@ -3,8 +3,8 @@ package python
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 )
 
@@ -12,7 +12,7 @@ import (
 // share names, and decorators can change the outline's declaration span.
 func attachDocumentation(f *Facts, tree *gts.Tree) {
 	lang := tree.Language()
-	docs := map[Span]analysis.Documentation{}
+	docs := map[Span]semantic.Documentation{}
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
 		definition := n
 		if n.Type(lang) == "decorated_definition" {
@@ -45,14 +45,14 @@ func attachDocumentation(f *Facts, tree *gts.Tree) {
 				return
 			}
 			span := Span{Start: int(value.StartByte()), End: int(value.EndByte())}
-			docs[Span{Start: int(n.StartByte()), End: int(n.EndByte())}] = analysis.Documentation{Text: value.Text(f.Source), Span: span}
+			docs[Span{Start: int(n.StartByte()), End: int(n.EndByte())}] = semantic.Documentation{Text: value.Text(f.Source), Span: span}
 			return
 		}
 	})
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
 		if doc, ok := docs[d.Span]; ok {
-			d.Documentation = []analysis.Documentation{doc}
+			d.Documentation = []semantic.Documentation{doc}
 		}
 	}
 }

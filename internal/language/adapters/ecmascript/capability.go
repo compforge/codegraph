@@ -1,14 +1,14 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/syntax"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
-func Describe(entry grammars.LangEntry) analysis.Capability {
+func Describe(entry grammars.LangEntry) adapters.Capability {
 	entry.TagsQuery = grammars.ResolveTagsQuery(entry)
-	cap := analysis.Capability{Documentation: true, SourceItems: []string{"Import", "Export"}, Language: entry.Name, Organizations: []string{"Module"}, Declarations: syntax.DeclarationKinds(entry), References: []string{"calls", "reads", "writes", "uses_type", "captures", "extends", "decorates"}, Relations: []string{"in_namespace", "occurs_in", "binds_to", "aliases", "exports", "decorates", "declares", "contains", "encloses", "imports", "calls", "reads", "writes", "uses_type", "captures", "extends"}, Markers: []string{"spec", "case", "rule", "link", "doc"}, Limitations: []string{"documentation preserves immediately leading standalone JSDoc comments on supported declarations, including export wrappers and single variable declarations; detached and trailing comments are excluded", "declarations include class fields; unsupported destructuring and computed members are reported when encountered"}}
+	cap := adapters.Capability{Documentation: true, SourceItems: []string{"Import", "Export"}, Language: entry.Name, Organizations: []string{"Module"}, Declarations: syntax.DeclarationKinds(entry), References: []string{"calls", "reads", "writes", "uses_type", "captures", "extends", "decorates"}, Relations: []string{"in_namespace", "occurs_in", "binds_to", "aliases", "exports", "decorates", "declares", "contains", "encloses", "imports", "calls", "reads", "writes", "uses_type", "captures", "extends"}, Markers: []string{"spec", "case", "rule", "link", "doc"}, Limitations: []string{"documentation preserves immediately leading standalone JSDoc comments on supported declarations, including export wrappers and single variable declarations; detached and trailing comments are excluded", "declarations include class fields; unsupported destructuring and computed members are reported when encountered"}}
 	cap.Limitations = append(cap.Limitations, "invocations retain lexical import/global identity and shallow argument facts; resource semantics are explicitly supplied by callers, not inferred from API names", "named base types bind extends; TS/TSX explicit interfaces bind implements; inherited methods follow bound extends edges as constrained targets; runtime MRO and dynamic base expressions are not evaluated", "calls resolve to unshadowed local/imported functions; class constructors and receiver methods have syntax-based candidates; arbitrary runtime dispatch remains unresolved", "imports follow supplied sources, static package entries and explicit tsconfig rootDir/outDir; conditional exports, runtime paths and third-party modules are not evaluated")
 	cap.Limitations = append(cap.Limitations, "const destructuring reads exports from awaited literal imports, including known positions in an unshadowed Promise.all array; computed module paths and runtime dispatch are not evaluated")
 	if entry.Name == "typescript" || entry.Name == "tsx" {

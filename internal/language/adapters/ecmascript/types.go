@@ -3,8 +3,8 @@ package ecmascript
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -82,63 +82,63 @@ func (r *typeReader) memberKeys(op canopy.TypeOperand) []string {
 
 // Only callback contracts need the outer type arguments. Argument types themselves
 // use ordinary member lookup without recursively expanding nested generics.
-func (r *typeReader) valueType(n *gts.Node, captureArguments bool) analysis.ValueExpr {
-	var v analysis.ValueExpr
+func (r *typeReader) valueType(n *gts.Node, captureArguments bool) semantic.ValueExpr {
+	var v semantic.ValueExpr
 	f, lang := r.f, r.lang
 	for n != nil {
 		fact := r.expressions[syntax.NodeSpan(n)]
 		if fact != nil && fact.Incomplete {
-			return analysis.ValueExpr{}
+			return semantic.ValueExpr{}
 		}
 		switch n.Type(lang) {
 		case "union_type":
 			if fact == nil {
-				return analysis.ValueExpr{}
+				return semantic.ValueExpr{}
 			}
 			n = r.nullableMemberType(fact)
 			v.Nullable = true
 			continue
 		case "parenthesized_type", "type_annotation":
 			if fact == nil || len(fact.Operands) != 1 {
-				return analysis.ValueExpr{}
+				return semantic.ValueExpr{}
 			}
 			n = r.node(fact.Operands[0])
 			continue
 		case "readonly_type":
 		case "array_type":
 			if len(v.Filters) != 0 {
-				return analysis.ValueExpr{}
+				return semantic.ValueExpr{}
 			}
-			v.Layers = append(v.Layers, analysis.ArrayLayer)
+			v.Layers = append(v.Layers, semantic.ArrayLayer)
 		case "generic_type":
 			n = r.generic(fact, &v, captureArguments)
 			continue
 		case "object_type":
-			v.Op, v.Input = analysis.ObjectType, syntax.NodeSpan(n)
+			v.Op, v.Input = semantic.ObjectType, syntax.NodeSpan(n)
 			return v
 		case "type_identifier":
-			v.Op, v.Name, v.Input = analysis.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
+			v.Op, v.Name, v.Input = semantic.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
 			return v
 		case "nested_type_identifier":
 			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
 			if module != nil && module.Type(lang) == "identifier" && name != nil {
-				v.Op, v.Name, v.Qualifier, v.Input = analysis.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
+				v.Op, v.Name, v.Qualifier, v.Input = semantic.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
 			}
 			return v
 		default:
-			return analysis.ValueExpr{}
+			return semantic.ValueExpr{}
 		}
 		if n.NamedChildCount() != 1 {
 			break
 		}
 		n = n.NamedChild(0)
 	}
-	return analysis.ValueExpr{}
+	return semantic.ValueExpr{}
 }
 
 // A lexical declaration named Pick or Omit still has its own members.
 // Only the unshadowed utility types constrain the underlying member set.
-func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *analysis.ValueExpr, captureArguments bool) *gts.Node {
+func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueExpr, captureArguments bool) *gts.Node {
 	if fact == nil {
 		return nil
 	}
@@ -161,15 +161,15 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *analysis.ValueE
 		if len(names) == 0 {
 			return nil
 		}
-		v.Filters = append(v.Filters, analysis.MemberFilter{Include: text == "Pick", Names: names})
+		v.Filters = append(v.Filters, semantic.MemberFilter{Include: text == "Pick", Names: names})
 		return r.node(args[0])
 	case "Array", "ReadonlyArray", "Promise", "PromiseLike":
 		if len(args) != 1 || len(v.Filters) != 0 || shadowed() {
 			return nil
 		}
-		layer := analysis.ArrayLayer
+		layer := semantic.ArrayLayer
 		if text == "Promise" || text == "PromiseLike" {
-			layer = analysis.PromiseLayer
+			layer = semantic.PromiseLayer
 		}
 		v.Layers = append(v.Layers, layer)
 		return r.node(args[0])
@@ -178,7 +178,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *analysis.ValueE
 	// +spec=Resolve callback arguments at the written generic application, including inside imported aliases.
 	// +link=component://docs/languages.md
 	if captureArguments && len(v.Layers) == 0 {
-		values := make([]analysis.ValueExpr, len(args))
+		values := make([]semantic.ValueExpr, len(args))
 		for i, arg := range args {
 			values[i] = r.valueType(r.node(arg), false)
 		}

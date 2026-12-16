@@ -31,11 +31,7 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 			add(f, hint, false)
 			continue
 		}
-		values, err := goReceiverValues(ctx, f, hint, files, methods, limit)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, value := range values {
+		for _, value := range methods.receiverValues(f.Path, hint) {
 			add(files[value.Structural.Path], typeShape(value.Structural.Shape), hint.Addressable || hint.Pointer)
 		}
 	}

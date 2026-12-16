@@ -1,22 +1,21 @@
 package module
 
-import "github.com/compforge/codegraph/internal/analysis"
+import "github.com/compforge/codegraph/internal/semantic"
 
-type Ref = analysis.Ref
-type Edge = analysis.Edge
-type Issue = analysis.Gap
-type bindingTarget = analysis.BindingTarget
+type Ref = semantic.Ref
+type Edge = semantic.Edge
+type Issue = semantic.Gap
+type bindingTarget = semantic.BindingTarget
 
-var ErrEdgeLimit = analysis.ErrEdgeLimit
+var ErrEdgeLimit = semantic.ErrEdgeLimit
 
-func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return analysis.UniqueBindingTargets(t) }
-func enclosingDeclaration(f analysis.Facts, s analysis.Span) int {
-	return analysis.EnclosingDeclaration(f, s)
+func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return semantic.UniqueBindingTargets(t) }
+func enclosingDeclaration(f semantic.Facts, s semantic.Span) int {
+	return semantic.EnclosingDeclaration(f, s)
 }
 
 type methodIndex struct {
 	namespaces *NamespaceIndex
-
-	shared *analysis.TypeHierarchy
-	types  *analysis.TypeFlow
+	shared     *semantic.TypeHierarchy
+	read       semantic.ReadType
 }

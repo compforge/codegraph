@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // publishReferences projects classified operations and their canonical evidence.
@@ -23,7 +23,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 	a.stage = "source-use"
 	files, ids, nodes := a.files, a.ids, a.nodes
 	addRelation := a.addRelation
-	publish := func(f analysis.Facts, use analysis.Use) error {
+	publish := func(f semantic.Facts, use semantic.Use) error {
 		kind, owner := use.Kind, use.Owner
 		name, receiver, span := use.Syntax(f)
 		if err := ctx.Err(); err != nil {
@@ -47,7 +47,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 			return nil
 		}
 
-		ownerRef := analysis.SourceRef(f.Path, owner)
+		ownerRef := semantic.SourceRef(f.Path, owner)
 		parent := ids[a.owners.source(ownerRef)]
 		if _, exists := a.index.Entities[ownerRef]; !exists {
 			return fmt.Errorf("unpublished source-use owner: %s at %d", f.Path, span.Start)
@@ -62,7 +62,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 			return err
 		}
 		if decorated := use.Decorated; kind == Decorates && decorated >= 0 {
-			if err := addRelation(Relation{Source: id, Target: ids[analysis.DeclarationRef(f.Path, decorated)], Kind: Decorates, Location: loc, Confidence: Exact, Evidence: []Evidence{{Basis: "source_modifier", Confidence: Exact}}}); err != nil {
+			if err := addRelation(Relation{Source: id, Target: ids[semantic.DeclarationRef(f.Path, decorated)], Kind: Decorates, Location: loc, Confidence: Exact, Evidence: []Evidence{{Basis: "source_modifier", Confidence: Exact}}}); err != nil {
 				return err
 			}
 		}

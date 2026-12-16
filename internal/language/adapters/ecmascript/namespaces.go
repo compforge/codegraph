@@ -1,8 +1,8 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"strings"
 )
@@ -11,7 +11,7 @@ import (
 // It is never a global search for a same-spelled declaration.
 func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 	exported := map[int]bool{}
-	var closures []analysis.Span
+	var closures []semantic.Span
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
 		switch n.Type(tree.Language()) {
 		case "arrow_function", "function_expression", "generator_function":
@@ -73,7 +73,7 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 			if r.Start < c.Start || r.End > c.End || r.Name != c.Name || r.Receiver != c.Receiver {
 				continue
 			}
-			if target, state := f.Local(r); state == analysis.Bound && f.Declarations[target].Kind == "function" {
+			if target, state := f.Local(r); state == semantic.Bound && f.Declarations[target].Kind == "function" {
 				c.Blocked = false
 				for _, span := range closures {
 					if span.Start <= c.Start && span.End >= c.End {

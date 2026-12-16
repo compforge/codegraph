@@ -5,21 +5,21 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // ModuleResolver indexes declarations in one snapshot. A duplicate provider
 // keeps the name local while preventing an arbitrary choice of target.
 type ModuleResolver struct {
 	lookup   func(string) (string, bool)
-	configs  map[string]analysis.Extension
+	configs  map[string]semantic.Extension
 	packages map[string]string
 	outputs  map[string]string
 }
 
 func NewModuleResolver(lookup func(string) (string, bool)) ModuleResolver {
-	return ModuleResolver{lookup: lookup, configs: map[string]analysis.Extension{}, packages: map[string]string{}, outputs: map[string]string{}}
+	return ModuleResolver{lookup: lookup, configs: map[string]semantic.Extension{}, packages: map[string]string{}, outputs: map[string]string{}}
 }
 
 func uniqueProvider(index map[string]string, key, file string) {
@@ -29,7 +29,7 @@ func uniqueProvider(index map[string]string, key, file string) {
 	index[key] = file
 }
 
-func (s ModuleResolver) AddImportConfig(f analysis.Facts) {
+func (s ModuleResolver) AddImportConfig(f semantic.Facts) {
 	if m := f.Manifest; m != nil && m.Format == "package_json" && m.Name != "" {
 		uniqueProvider(s.packages, m.Name, f.Path)
 		s.configs[f.Path] = f.ImportConfig
@@ -71,12 +71,12 @@ func (s ModuleResolver) IsExternal(name string, hasProject bool) bool {
 
 // Resolve proposes only configuration-derived targets. Ordinary relative
 // imports and caller decisions retain their existing precedence.
-func (s ModuleResolver) Resolve(from, spec string) (analysis.ImportResolution, bool) {
+func (s ModuleResolver) Resolve(from, spec string) (semantic.ImportResolution, bool) {
 	target, basis := s.resolve(from, spec)
 	if target == "" {
-		return analysis.ImportResolution{}, false
+		return semantic.ImportResolution{}, false
 	}
-	return analysis.ImportResolution{Targets: []string{target}, Confidence: analysis.Constrained, Basis: basis}, true
+	return semantic.ImportResolution{Targets: []string{target}, Confidence: semantic.Constrained, Basis: basis}, true
 }
 
 func (s ModuleResolver) resolve(from, spec string) (string, string) {
