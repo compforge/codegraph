@@ -60,7 +60,7 @@ func AddLexicalBinding(l *semantic.ScopeFacts, f *Facts, tree *gts.Tree, scope i
 		}
 		name, module := moduleTypeName(value, lang, f.Source, constructors)
 		if name != "" {
-			b.Hints = append(b.Hints, CallTarget{ReceiverType: name, Module: module, Kind: "method", Basis: "receiver_binding"})
+			b.Hints = append(b.Hints, CallTarget{NameSpan: NodeSpan(value), ReceiverType: name, Module: module, Kind: "method", Basis: "receiver_binding"})
 		}
 	}
 	l.Add(b)
@@ -72,7 +72,7 @@ func collectLexicalImports(l *semantic.ScopeFacts, f *Facts) {
 				continue
 			}
 			if b.Local != "" {
-				l.Add(semantic.Binding{Name: b.Local, Kind: "import", Scope: l.ScopeAt(b.Span), Target: -1, Span: b.Span})
+				l.Add(semantic.Binding{Name: b.Local, Kind: "import", Item: semantic.ImportSite{Import: i, Binding: j}, Scope: l.ScopeAt(b.Span), Target: -1, Span: b.Span})
 			} else if b.Name != "" {
 				l.AddInlineImport(b.NameSpan, i, j)
 			}

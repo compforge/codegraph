@@ -26,6 +26,7 @@ type Binding struct {
 	Name, Kind    string
 	Scope, Target int
 	Space         BindingSpace
+	Item          ImportSite // valid for import bindings
 	Span
 	NameSite Span
 	Hints    []CallTarget
@@ -36,7 +37,7 @@ type ScopeLayout struct {
 	Scopes         []Scope
 	syntax         map[Span]bool
 	typeParameters map[string][]Span
-	inlineImports  map[Span]importItemIndex
+	inlineImports  map[Span]ImportSite
 }
 
 // ScopeFacts records binding sites in their written scopes. Collection cannot
@@ -76,21 +77,23 @@ func (f *ScopeFacts) BeginAnalysis() *SymbolTable {
 	}
 }
 
-type importItemIndex struct {
+// ImportSite identifies a single producer item within a file. Distinct
+// specifiers can share a statement span, and scoped imports can share a name.
+type ImportSite struct {
 	Import, Binding int
 }
 
 // Inline imports bind a single source token, independently of lexical names.
 func (l *ScopeLayout) AddInlineImport(site Span, imp, binding int) {
 	if l.inlineImports == nil {
-		l.inlineImports = make(map[Span]importItemIndex)
+		l.inlineImports = make(map[Span]ImportSite)
 	}
-	l.inlineImports[site] = importItemIndex{imp, binding}
+	l.inlineImports[site] = ImportSite{imp, binding}
 }
 
-func (l *SymbolTable) InlineImport(site Span) (importItemIndex, bool) {
+func (l *SymbolTable) InlineImport(site Span) (ImportSite, bool) {
 	if l == nil {
-		return importItemIndex{}, false
+		return ImportSite{}, false
 	}
 	item, ok := l.inlineImports[site]
 	return item, ok
@@ -109,7 +112,7 @@ func (l *SymbolTable) Add(b Binding) {
 	}
 	for _, i := range l.names[b.Scope][b.Name] {
 		old := l.Bindings[i]
-		if old.Span == b.Span && old.NameSite == b.NameSite {
+		if old.Span == b.Span && old.NameSite == b.NameSite && old.Item == b.Item {
 			return
 		}
 	}
@@ -196,4 +199,18 @@ func (l *SymbolTable) LookupIn(name string, use Span, space BindingSpace) []Bind
 		scope = l.Scopes[scope].Parent
 	}
 	return nil
+}
+
+// ImportAt follows the same lookup parents and redirects as a local declaration.
+func (l *SymbolTable) ImportAt(name string, use Span, space BindingSpace) (ImportSite, bool) {
+	if item, ok := l.InlineImport(use); ok {
+		return item, true
+	}
+	if l != nil {
+		visible := l.LookupIn(name, use, space)
+		if len(visible) == 1 && visible[0].Kind == "import" {
+			return visible[0].Item, true
+		}
+	}
+	return ImportSite{}, false
 }

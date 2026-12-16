@@ -65,24 +65,19 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 						break
 					}
 				}
-			}
-			lexicalClass := len(classes) > 0
-			for i, d := range f.Declarations {
-				if !lexicalClass && hint.Module == "" && d.Parent == -1 && d.Name == typeName && d.Kind == "class" {
-					classes = append(classes, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Exact})
+			} else {
+				at := call.Span
+				if hint.NameSpan.End > hint.NameSpan.Start {
+					at = hint.NameSpan
 				}
-			}
-			space := allDeclarations
-			if hint.Kind == "constructor" {
-				space = valueDeclarations
-			}
-			imported, _, err := binder.useImportTargets(f, typeName, hint.Module, call.Span, semantic.Span{}, space)
-			if err != nil {
-				return nil, err
-			}
-			for _, target := range imported {
-				if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
-					classes = append(classes, target)
+				binding, err := binder.resolveName(f, typeName, hint.Module, at, valueDeclarations)
+				if err != nil {
+					return nil, err
+				}
+				for _, target := range binding.Targets {
+					if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
+						classes = append(classes, target)
+					}
 				}
 			}
 		}

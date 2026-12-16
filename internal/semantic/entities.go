@@ -61,6 +61,7 @@ type Index struct {
 	ModuleItems   map[string][]ModuleItem
 	Modules       map[ImportKey]ModuleMatch
 	Exports       map[ExportKey]ExportBinding
+	BoundImports  map[Ref]BoundImport
 	Files         map[string]Facts
 	Entities      map[Ref]Entity
 	Roots         map[string]Ref

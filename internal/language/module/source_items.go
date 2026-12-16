@@ -57,31 +57,17 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 				return nil, err
 			}
 		}
-		if item.Binding.Form == "namespace" {
-			// An unaliased Python a.b import binds a, not the loaded a.b module.
-			if namespaces.policy.NestedImport(imp) {
-				continue
-			}
-			for _, p := range paths {
-				if err := add(item, namespaces.Roots[p], "aliases", c, "namespace_import"); err != nil {
+		bound := namespaces.BoundImports[item.Ref]
+		if bound.Namespace {
+			for _, target := range bound.Declarations {
+				if err := add(item, target.Ref, "aliases", target.Confidence, "namespace_import"); err != nil {
 					return nil, err
 				}
 			}
 			continue
 		}
-		if item.Binding.Form == "wildcard" || item.Binding.Form == "side_effect" {
-			continue
-		}
-		var targets []bindingTarget
-		for _, p := range paths {
-			found := namespaces.Exports[semantic.ExportKey{Path: p, Name: item.Binding.ImportedName}].Items
-			if len(found) > limit-len(targets) {
-				return nil, ErrEdgeLimit
-			}
-			targets = append(targets, found...)
-		}
-		for _, target := range uniqueBindingTargets(targets) {
-			if err := add(item, target.Ref, "aliases", target.Confidence.Weaker(c), "imported_export"); err != nil {
+		for _, target := range bound.Items {
+			if err := add(item, target.Ref, "aliases", target.Confidence, "imported_export"); err != nil {
 				return nil, err
 			}
 		}

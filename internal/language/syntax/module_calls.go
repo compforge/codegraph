@@ -102,7 +102,7 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 		inClosure := slices.ContainsFunc(closures, func(c Span) bool { return c.Start <= span.Start && c.End >= span.End })
 		if ref.Kind == "constructor" {
 			// A dynamic constructor still contributes a site, without a target.
-			if !inClosure && ref.Name != "" && x.moduleConstructorAllowed(f, span, ref.Name, ref.Receiver) {
+			if !inClosure && ref.Name != "" {
 				call.Targets = append(call.Targets, CallTarget{Name: ref.Name, Module: ref.Receiver, Kind: "constructor", Basis: "constructor_syntax"})
 			}
 			continue
@@ -143,30 +143,14 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 				call.Targets = append(call.Targets, hint)
 			}
 		}
-		knownClass := call.Imported
-		for _, d := range f.Declarations {
-			if d.Parent == -1 && d.Kind == "class" && d.Name == call.Name {
-				knownClass = true
-			}
-		}
-		if call.Receiver == "" && knownClass && (!call.Blocked || call.Imported) && x.moduleConstructorAllowed(f, span, call.Name, "") {
-			// Python class calls share the ordinary call syntax. Resolve a class only
-			// when that name denotes one in the supplied local/imported declarations.
-			call.Targets = append(call.Targets, CallTarget{Name: call.Name, Kind: "constructor", Basis: "class_call"})
-		}
-	}
-}
-
-func (x ModuleExtractor) moduleConstructorAllowed(f *Facts, span Span, name, module string) bool {
-	if x.hasVisibleImport(f, name, module, span, semantic.ValueSpace) {
-		return true
-	}
-	if module == "" {
-		for _, d := range f.Declarations {
-			if d.Kind == "class" && d.Name == name && d.Parent == -1 {
-				return !x.hasBindingConflict(span, d.Span, name, semantic.ValueSpace)
+		if call.Receiver == "" && !call.Blocked {
+			// Python class calls share ordinary call syntax. Only the visible
+			// binding can supply a local class or an imported constructor.
+			visible := x.lexical.Lookup(call.Name, span)
+			localClass := len(visible) == 1 && visible[0].Target >= 0 && f.Declarations[visible[0].Target].Kind == "class"
+			if call.Imported || localClass {
+				call.Targets = append(call.Targets, CallTarget{Name: call.Name, Kind: "constructor", Basis: "class_call"})
 			}
 		}
 	}
-	return true
 }

@@ -79,24 +79,23 @@ func invocationTarget(f Facts, name, receiver string, use semantic.Span) *semant
 	if receiver != "" {
 		local = receiver
 	}
-	ref, ok := semantic.LocalImport(f, local, use, semantic.ValueSpace)
+	site, ok := f.Lexical.ImportAt(local, use, semantic.ValueSpace)
 	if !ok {
 		if receiver == "" && len(f.Lexical.Lookup(name, use)) == 0 {
 			return &semantic.Callable{Name: name}
 		}
 		return nil
 	}
-	for _, item := range semantic.ModuleItems(f) {
-		b := item.Binding
-		if item.Ref != ref || b.TypeOnly {
-			continue
-		}
-		if receiver == "" && (b.Form == "named" || b.Form == "default") {
-			return &semantic.Callable{Module: b.Specifier, Name: b.ImportedName}
-		}
-		if receiver != "" && (b.Form == "namespace" || b.Form == "default") {
-			return &semantic.Callable{Module: b.Specifier, Name: name}
-		}
+	imp := f.Imports[site.Import]
+	b := imp.Bindings[site.Binding]
+	if b.TypeOnly {
+		return nil
+	}
+	if receiver == "" && !b.Namespace && b.Name != "*" {
+		return &semantic.Callable{Module: imp.Path, Name: b.Name}
+	}
+	if receiver != "" && (b.Namespace || b.Name == "default") {
+		return &semantic.Callable{Module: imp.Path, Name: name}
 	}
 	return nil
 }
