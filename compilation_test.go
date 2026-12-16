@@ -313,7 +313,7 @@ function get(v:Item){return v.second}`)
 	lib := extractTestFacts(t, extractor, "lib.ts", `export interface Item { first:string }
 export interface Item { second:number }
 function local(){ interface Item { other:string } }`)
-	build := func(withLib bool) *analysis.SemanticModel {
+	build := func(withLib bool) *analysis.SemanticGraph {
 		t.Helper()
 		files := map[string]analysis.Facts{"use.ts": *src.raw}
 		if withLib {
@@ -325,7 +325,7 @@ function local(){ interface Item { other:string } }`)
 		}
 		return model
 	}
-	find := func(m *analysis.SemanticModel) analysis.ReferenceBinding {
+	find := func(m *analysis.SemanticGraph) analysis.ReferenceBinding {
 		t.Helper()
 		for _, b := range m.Bindings {
 			if b.Path == "use.ts" && src.raw.References[b.Reference].Name == "second" {

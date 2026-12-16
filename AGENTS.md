@@ -2,8 +2,8 @@
 
 ## 项目定位与边界
 
-CodeGraph 是可嵌入 Go 程序的多语言静态分析库。调用方提供同一快照的 Document，
-CodeGraph 在一次构建中发布 Symbol、Document、Directory 三层直接关系及其证据。
+CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它用一组 Pass 逐步构建内部 Semantic Graph，
+再将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
 快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
 
 CodeGraph 提供静态代码的**符号依赖视图**。Symbol 的建模价值取决于其影响能跨越多大的声明边界。
@@ -19,14 +19,14 @@ Directory 表达路径层级，package 和 module 归属遵循语言语义。Com
 ## 核心模型与主流程
 
 ```text
-同一快照的 Document ──▶ Extract ──▶ Facts ──▶ 组织、绑定、解析关系 ──▶ 选择与装配
-                                                                       ↓
-                                        Graph（一次发布，三层直接关系及证据）
-                                          ├─ Symbol Graph
-                                          ├─ Document Graph
-                                          └─ Directory Graph
+Document → Extract → Facts → Semantic Graph → Projection → Select → Assemble
+                                  ↑     │                            │
+                                  └ Pass┘                            ▼
+                                                    Symbol / Document / Directory
 ```
 
+- **演进**。先明确下一步需要哪种语义事实。缺少独立的推导步骤时增加一个 [Pass](docs/build.md#增加一个-pass)，
+  将产物写入语义图，后续阶段直接消费。装配只负责公共表示、准入和预算。
 - **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
   Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
 - **粒度**。三层使用各自的节点和关系枚举，直接关系索引在发布前建立。查询按端点、关系类型、
@@ -60,7 +60,7 @@ references.go                          # 将源码使用位置及其候选目标
 session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
 internal/
   analysis/                             # 实体、Namespace、Scope/Binding、Relation/Evidence 登记及阶段契约
-  pipeline/                             # 跨文件分析与 Organize → Bind → Resolve 阶段屏障
+  pipeline/                             # 语义图编译顺序与跨语言 Pass 屏障
   language/                             # 内置语言注册、单文件解析提取及能力声明
     adapters/                           # 阶段接口的具体实现
       golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则

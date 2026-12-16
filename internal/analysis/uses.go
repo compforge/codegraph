@@ -7,6 +7,7 @@ import "github.com/compforge/codegraph/pkg"
 // visibility, never capitalization of serialized values.
 const (
 	CompositeKeyUse pkg.RelationKind = "composite_key_use"
+	TypeConversion  pkg.RelationKind = "type_conversion"
 	NameUse         pkg.RelationKind = "name_use"
 	CallTargetUse   pkg.RelationKind = "call_target_use"
 
@@ -64,61 +65,12 @@ func (e Entity) IsType() bool {
 	return false
 }
 
-// A conversion belongs to the current binding, never to reusable syntax facts.
-// Key by the callee token so nested expressions keep their own operations.
-func (x *Index) RecordConversion(path string, name Span) {
-	if x.conversions == nil {
-		x.conversions = map[SourceLocation]bool{}
-	}
-	x.conversions[SourceLocation{Path: path, Span: name}] = true
-}
-
-func (x *Index) IsConversion(path string, call Call) bool {
-	return x.conversions[SourceLocation{Path: path, Span: call.NameSpan}]
-}
-
-// Lower resolves intermediate operations only after every language has bound
-// its names. Intermediate operations never enter the semantic relation index.
-// +spec=Binding-only records do not consume relation or graph-object budgets.
-// +link=component://docs/kinds.md
-func (x *Index) Lower(e Edge) {
-	kind := e.Kind
-	switch kind {
-	case ReadWriteUse:
-		e.Kind = pkg.Reads
-		x.Lower(e)
-		e.Kind = pkg.Writes
-		x.Lower(e)
-		return
-	case NameUse, CallTargetUse, CompositeKeyUse:
-		kind = pkg.Reads
-		if x.Entities[e.Target].IsType() && (e.Kind == CallTargetUse || x.Files[e.Path].Language == "go") {
-			kind = pkg.UsesType
-		}
-		if e.Kind == CallTargetUse && e.Target.IsDeclaration() && x.Files[e.Target.Path].Declarations[e.Target.Declaration].IsCallable() {
-			// Calls already establish this dependency. Unsupported dynamic calls still
-			// retain a value dependency rather than silently losing a resolved target.
-			for _, call := range x.callSites[e.Source] {
-				if call.Target == e.Target && call.Path == e.Path && call.Span.Start <= e.Span.Start && call.Span.End >= e.Span.End {
-					return
-				}
-			}
-		}
-	}
-	e.Kind = kind
-	x.Add(e)
-	if (kind == pkg.Reads || kind == pkg.Writes) && x.isCapture(e) {
-		e.Kind = pkg.Captures
-		x.Add(e)
-	}
-}
-
-func (x *Index) isCapture(e Edge) bool {
-	if !e.Source.IsDeclaration() || !e.Target.IsDeclaration() || e.Source.Path != e.Target.Path {
+func (x *Index) isCapture(source, destination Ref) bool {
+	if !source.IsDeclaration() || !destination.IsDeclaration() || source.Path != destination.Path {
 		return false
 	}
-	f := x.Files[e.Source.Path]
-	target := f.Declarations[e.Target.Declaration]
+	f := x.Files[source.Path]
+	target := f.Declarations[destination.Declaration]
 	if target.Kind != "variable" && target.Kind != "constant" {
 		return false
 	}
@@ -132,7 +84,7 @@ func (x *Index) isCapture(e Edge) bool {
 		}
 		return -1
 	}
-	sourceOwner, targetOwner := owner(e.Source.Declaration), owner(target.Parent)
+	sourceOwner, targetOwner := owner(source.Declaration), owner(target.Parent)
 	if sourceOwner < 0 || targetOwner < 0 || sourceOwner == targetOwner {
 		return false
 	}

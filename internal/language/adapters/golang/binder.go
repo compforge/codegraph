@@ -12,7 +12,13 @@ func (Adapter) Bind(ctx context.Context, scope analysis.BuildScope, index *analy
 	if err != nil {
 		return analysis.BindResult{}, err
 	}
-	return analysis.BindResult{Edges: edges, Issues: issues, Resolver: session{scope}}, nil
+	s := session{scope: scope}
+	return analysis.BindResult{Edges: edges, Issues: issues, Contracts: s.contracts, Passes: map[analysis.Phase]analysis.Pass{
+		analysis.References: s.references,
+		analysis.Calls:      s.calls,
+		analysis.Arguments:  s.arguments,
+		analysis.Dispatch:   s.dispatch,
+	}}, nil
 }
 func bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index, limit int) ([]Edge, []Gap, error) {
 	files, names, module := scope.Files, scope.Names, scope.Module

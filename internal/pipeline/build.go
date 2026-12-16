@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/compforge/codegraph/internal/analysis"
@@ -13,170 +12,192 @@ import (
 
 type Lookup func(string) analysis.Adapter
 
-// Analyzer owns one analysis run and its language phase barriers.
-// +spec=Every language binds before any resolver runs; only this run registers contributions.
-// +link=component://docs/build.md
+// Analyzer configures the compiler. All mutable state belongs to a single run.
 type Analyzer struct {
-	Limits   analysis.Limits
-	Lookup   Lookup
-	groups   map[string]analysis.BuildScope
-	adapters map[string]analysis.Adapter
-	bindings []analysis.BindResult
+	Limits analysis.Limits
+	Lookup Lookup
 }
 
-func (a *Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*analysis.SemanticModel, []analysis.Gap, error) {
-	defer func() { a.groups = nil; a.adapters = nil; a.bindings = nil }()
-	var issues []analysis.Gap
-	index := analysis.NewBoundedIndex(scope.Files, a.Limits)
-	model := &analysis.SemanticModel{Index: index, Types: analysis.NewTypeFlow(a.Limits.TypeSteps)}
-	index.Resolution = scope.Resolution
-	if err := index.AddSources(ctx, scope.Names); err != nil {
-		return nil, nil, err
+type languageUnit struct {
+	name    string
+	scope   analysis.BuildScope
+	adapter analysis.Adapter
+	binding analysis.BindResult
+}
+
+type compilation struct {
+	*analysis.SemanticGraph
+	limits analysis.Limits
+	units  []languageUnit
+}
+
+type pass struct {
+	name string
+	run  func(context.Context) error
+}
+
+// +spec=Every language finishes a pass before any consumes its output.
+// +link=component://docs/build.md
+func (c *compilation) passes() []pass {
+	return []pass{
+		{"declarations", c.declare},
+		{"organization", c.organize},
+		{"structure", c.structure},
+		{"bindings", c.bind},
+		{"type uses", c.RecordTypeUses},
+		{"contracts", c.contracts},
+		c.languagePass(analysis.References),
+		{"classify applications", c.Classify},
+		c.languagePass(analysis.Calls),
+		c.languagePass(analysis.Arguments),
+		c.languagePass(analysis.Dispatch),
+		{"operations", c.RecordOperations},
+		{"resources", c.BindResources},
+		{"projection", c.Project},
 	}
-	a.groups = map[string]analysis.BuildScope{}
-	groups := a.groups
+}
+
+func (a Analyzer) compile(scope analysis.BuildScope) *compilation {
+	c := &compilation{SemanticGraph: analysis.NewSemanticGraph(scope, a.Limits), limits: a.Limits}
+	groups := map[string][]string{}
 	for _, p := range scope.Names {
-		f := scope.Files[p]
-		s := groups[f.Language]
-		s.Files, s.Module, s.Resolution = scope.Files, scope.Module, scope.Resolution
-		s.Names = append(s.Names, p)
-		groups[f.Language] = s
+		lang := scope.Files[p].Language
+		groups[lang] = append(groups[lang], p)
 	}
 	names := make([]string, 0, len(groups))
-	for n := range groups {
-		names = append(names, n)
+	for name := range groups {
+		names = append(names, name)
 	}
 	sort.Strings(names)
-	check := func() error {
-		if err := index.Err(); err != nil {
-			return err
-		}
+	for _, name := range names {
+		local := scope
+		local.Names = groups[name]
+		c.units = append(c.units, languageUnit{name: name, scope: local, adapter: a.Lookup(name)})
+	}
+	return c
+}
+
+func (a Analyzer) Analyze(ctx context.Context, scope analysis.BuildScope) (*analysis.SemanticGraph, []analysis.Gap, error) {
+	c := a.compile(scope)
+	for _, p := range c.passes() {
 		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if err := p.run(ctx); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", p.name, err)
+		}
+		if err := c.check(ctx); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", p.name, err)
+		}
+	}
+	c.Gaps = append(c.Gaps, c.Index.Conflicts()...)
+	return c.SemanticGraph, c.Gaps, nil
+}
+
+func (c *compilation) check(ctx context.Context) error {
+	if err := c.Index.Err(); err != nil {
+		return err
+	}
+	if len(c.Index.Entities) > c.limits.Entities {
+		return ErrNodeLimit
+	}
+	if c.Index.EvidenceCount > c.limits.Evidence {
+		return analysis.ErrEvidenceLimit
+	}
+	if len(c.Index.Edges) > c.limits.Relations {
+		return analysis.ErrEdgeLimit
+	}
+	return ctx.Err()
+}
+
+func (c *compilation) declare(ctx context.Context) error {
+	return c.Index.AddSources(ctx, c.Scope.Names)
+}
+
+func (c *compilation) organize(ctx context.Context) error {
+	var edges []analysis.Edge
+	for _, u := range c.units {
+		if u.adapter.Organizer == nil {
+			continue
+		}
+		org, err := u.adapter.Organizer.Organize(ctx, u.scope)
+		if err != nil {
+			return fmt.Errorf("%s: %w", u.name, err)
+		}
+		c.Index.RegisterEntities(org)
+		edges = append(edges, org.Edges...)
+	}
+	// All member endpoints must exist before indexing contains by name.
+	for _, e := range edges {
+		c.Index.Add(e)
+	}
+	return nil
+}
+
+func (c *compilation) structure(ctx context.Context) error {
+	if err := c.Index.AttachNamespaces(ctx, c.Scope.Names); err != nil {
+		return err
+	}
+	return c.Index.AttachDeclarations(ctx, c.Scope.Names)
+}
+
+func (c *compilation) bind(ctx context.Context) error {
+	for i := range c.units {
+		u := &c.units[i]
+		if u.adapter.Binder == nil {
+			continue
+		}
+		b, err := u.adapter.Binder.Bind(ctx, u.scope, c.Index, c.limits.Evidence-c.Index.EvidenceCount)
+		if err != nil {
+			return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
+		}
+		for _, e := range b.Edges {
+			c.Index.Add(e)
+		}
+		c.Gaps = append(c.Gaps, b.Issues...)
+		u.binding = b
+		if err := c.check(ctx); err != nil {
 			return err
 		}
-		if index.EvidenceCount > a.Limits.Evidence {
-			return analysis.ErrEvidenceLimit
-		}
-		if len(index.Edges) > a.Limits.Relations {
-			return analysis.ErrEdgeLimit
-		}
-		return nil
 	}
-	a.adapters = map[string]analysis.Adapter{}
-	adapters := a.adapters
-	var organizationEdges []analysis.Edge
-	for _, name := range names {
-		if err := check(); err != nil {
-			return nil, nil, err
-		}
-		adapter := a.Lookup(name)
-		adapters[name] = adapter
-		if adapter.Organizer == nil {
+	return nil
+}
+
+func (c *compilation) contracts(ctx context.Context) error {
+	for _, u := range c.units {
+		if u.binding.Contracts == nil {
 			continue
 		}
-		organization, err := adapter.Organizer.Organize(ctx, groups[name])
+		edges, err := u.binding.Contracts(ctx, c.SemanticGraph, c.limits.Evidence-c.Index.EvidenceCount)
 		if err != nil {
-			return nil, nil, fmt.Errorf("organize %s: %w", name, err)
-		}
-		index.RegisterEntities(organization)
-		organizationEdges = append(organizationEdges, organization.Edges...)
-	}
-	// All endpoints must exist before contains is indexed by the target name.
-	for _, e := range organizationEdges {
-		index.Add(e)
-	}
-	nodes := len(index.Entities)
-	if nodes > a.Limits.Entities {
-		return nil, nil, ErrNodeLimit
-	}
-	if err := index.AttachNamespaces(ctx, scope.Names); err != nil {
-		return nil, nil, err
-	}
-	if err := index.AttachDeclarations(ctx, scope.Names); err != nil {
-		return nil, nil, err
-	}
-	if err := check(); err != nil {
-		return nil, nil, err
-	}
-	a.bindings = nil
-	for _, name := range names {
-		if err := check(); err != nil {
-			return nil, nil, err
-		}
-		b := adapters[name].Binder
-		if b == nil {
-			continue
-		}
-		bound, err := b.Bind(ctx, groups[name], index, a.Limits.Evidence-index.EvidenceCount)
-		if err != nil {
-			return nil, nil, fmt.Errorf("bind %s: %w", name, a.contributionError(index, err))
-		}
-		for _, e := range bound.Edges {
-			index.Add(e)
-		}
-		issues = append(issues, bound.Issues...)
-		a.bindings = append(a.bindings, bound)
-	}
-	for _, b := range a.bindings {
-		if err := check(); err != nil {
-			return nil, nil, err
-		}
-		if b.Resolver == nil {
-			continue
-		}
-		result := analysis.Resolution{Types: &model.Types}
-		edges, gaps, err := b.Resolver.Resolve(ctx, index, &result, a.Limits.Evidence-index.EvidenceCount)
-		if err != nil {
-			return nil, nil, a.contributionError(index, err)
+			return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
 		}
 		for _, e := range edges {
-			index.Lower(e)
+			c.Index.Add(e)
 		}
-		missing, err := model.Derive(ctx, result)
-		if err != nil {
-			return nil, nil, err
+		if err := c.check(ctx); err != nil {
+			return err
 		}
-		issues = append(issues, distinctCallGaps(scope.Files, append(gaps, missing...))...)
 	}
-	if err := check(); err != nil {
-		return nil, nil, err
-	}
-	resourceIssues, err := index.BindResourceReferences(ctx, scope.Names)
-	if err != nil {
-		return nil, nil, err
-	}
-	issues = append(issues, resourceIssues...)
-	return model, append(issues, index.Conflicts()...), nil
+	return nil
 }
 
-// +spec=Report a failed call once, preserving separate gaps on its receiver and arguments.
-// +link=component://docs/kinds.md
-func distinctCallGaps(files map[string]analysis.Facts, gaps []analysis.Gap) []analysis.Gap {
-	sites := map[string]map[analysis.Span]bool{}
-	for _, gap := range gaps {
-		if gap.Code != "unresolved_call" && gap.Code != "dynamic_call" {
-			continue
-		}
-		if sites[gap.Path] == nil {
-			sites[gap.Path] = map[analysis.Span]bool{}
-		}
-		sites[gap.Path][gap.Span] = true
-	}
-	for p, spans := range sites {
-		names := map[analysis.Span]bool{}
-		for _, c := range files[p].Calls {
-			if spans[c.Span] && c.NameSpan.End > c.NameSpan.Start {
-				names[c.NameSpan] = true
+func (c *compilation) languagePass(phase analysis.Phase) pass {
+	return pass{string(phase), func(ctx context.Context) error {
+		for _, u := range c.units {
+			run := u.binding.Passes[phase]
+			if run == nil {
+				continue
+			}
+			if err := run(ctx, c.SemanticGraph, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+				return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
 			}
 		}
-		sites[p] = names
-	}
-	return slices.DeleteFunc(gaps, func(g analysis.Gap) bool {
-		return g.Code == "unresolved_reference" && sites[g.Path][g.Span]
-	})
+		return nil
+	}}
 }
 
-func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.SemanticModel, []analysis.Gap, error) {
+func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidence int, lookup Lookup) (*analysis.SemanticGraph, []analysis.Gap, error) {
 	a := Analyzer{Limits: analysis.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
 	scope, issues := language.Prepare(scope)
 	index, gaps, err := a.Analyze(ctx, scope)
@@ -185,11 +206,11 @@ func Build(ctx context.Context, scope analysis.BuildScope, nodes, edges, evidenc
 
 var ErrNodeLimit = analysis.ErrEntityLimit
 
-func Builtins(ctx context.Context, files map[string]analysis.Facts, module string, nodes, edges, evidence int) (*analysis.SemanticModel, []analysis.Gap, error) {
+func Builtins(ctx context.Context, files map[string]analysis.Facts, module string, nodes, edges, evidence int) (*analysis.SemanticGraph, []analysis.Gap, error) {
 	return Build(ctx, analysis.NewBuildScope(files, module), nodes, edges, evidence, language.Lookup)
 }
 
-func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts, module string, resolution analysis.ResolutionContext, nodes, edges, evidence int) (*analysis.SemanticModel, []analysis.Gap, error) {
+func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts, module string, resolution analysis.ResolutionContext, nodes, edges, evidence int) (*analysis.SemanticGraph, []analysis.Gap, error) {
 	scope := analysis.NewBuildScope(files, module)
 	scope.Resolution = resolution
 	return Build(ctx, scope, nodes, edges, evidence, language.Lookup)
@@ -197,9 +218,10 @@ func BuiltinsWithResolution(ctx context.Context, files map[string]analysis.Facts
 
 // Language adapters receive the remaining evidence allowance for bounded
 // candidate expansion. Their sentinel denotes exceeding that allowance.
-func (a *Analyzer) contributionError(index *analysis.Index, err error) error {
+func (c *compilation) contributionError(err error) error {
+	index := c.Index
 	if errors.Is(err, analysis.ErrEdgeLimit) || errors.Is(err, analysis.ErrEvidenceLimit) {
-		return &analysis.LimitError{Resource: "Evidence", Used: index.EvidenceCount, Adding: a.Limits.Evidence - index.EvidenceCount + 1, Limit: a.Limits.Evidence}
+		return &analysis.LimitError{Resource: "Evidence", Used: index.EvidenceCount, Adding: c.limits.Evidence - index.EvidenceCount + 1, Limit: c.limits.Evidence}
 	}
 	return err
 }

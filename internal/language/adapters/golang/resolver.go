@@ -2,102 +2,66 @@ package golang
 
 import (
 	"context"
-	"path"
+	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-type session struct{ scope analysis.BuildScope }
+type session struct {
+	scope   analysis.BuildScope
+	methods *methodIndex
+}
 
-func (s session) Resolve(ctx context.Context, index *analysis.Index, result *analysis.Resolution, limit int) ([]Edge, []Gap, error) {
+func (s *session) contracts(ctx context.Context, g *analysis.SemanticGraph, limit int) ([]Edge, error) {
+	return resolveImplementations(ctx, g.Index, s.scope.Names, limit)
+}
+func (s *session) references(ctx context.Context, result *analysis.SemanticGraph, limit int) error {
+	index := result.Index
+	s.methods = &methodIndex{namespaces: newNamespaces(index), shared: analysis.NewMethodIndex(index), types: result.Types, addressable: map[*GoType]*GoType{}}
+	return resolveReferences(ctx, result, s.scope.Files, s.scope.Names, s.scope.Module, s.methods, limit)
+}
+
+func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit int) error {
 	files, names, module := s.scope.Files, s.scope.Names, s.scope.Module
-	methods := &methodIndex{namespaces: newNamespaces(index), shared: analysis.NewMethodIndex(index), types: result.Types, addressable: map[*GoType]*GoType{}}
+	methods := s.methods
 	namespaces := methods.namespaces
-	edges, err := resolveImplementations(ctx, index, names, limit)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := resolveReferences(ctx, result, files, names, module, methods, limit-len(edges)); err != nil {
-		return nil, nil, err
-	}
-	limit = result.Remaining(limit)
-	var issues []Gap
-	add := func(e Edge) error {
-		if len(edges) >= limit {
-			return ErrEdgeLimit
-		}
-		edges = append(edges, e)
-		return nil
-	}
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return err
 		}
 		f := files[name]
 		imports := importedFiles(f, namespaces, module)
-		for call := range f.CandidateCalls {
+		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			if index.IsConversion(name, call) {
-				continue
-			}
-			source := analysis.SourceRef(name, -1)
-			best := len(f.Source) + 1
-			for i, d := range f.Declarations {
-				if d.Start <= call.Start && d.End >= call.End && d.End-d.Start < best {
-					source = analysis.DeclarationRef(name, i)
-					best = d.End - d.Start
-				}
-			}
-			refname := call.Name
-			if call.Receiver != "" {
-				refname = call.Receiver + "." + call.Name
+				return err
 			}
 			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
 				hints := usage(call.Extension)
 				hints.Methods = []methodSelector{{name: call.Name, receivers: []*GoType{{Name: call.Receiver}}}}
 				call.Extension = hints
 			}
-			supplement, err := resolveCallTargets(ctx, f, call, files, module, methods, limit-len(edges))
+			supplement, err := resolveCallTargets(ctx, f, call, files, module, methods, g.Remaining(limit))
 			if err != nil {
-				return nil, nil, err
+				return err
 			}
 			if len(supplement) > 0 {
-				edges = append(edges, supplement...)
+				if err := g.BindCall(site, limit, supplement...); err != nil {
+					return err
+				}
 				continue
 			}
 			if call.Blocked {
-				issues = append(issues, Gap{Path: name, Code: "dynamic_call", Reference: refname, Relation: "calls", Span: call.Span})
+				site.Gap = "dynamic_call"
 				continue
 			}
-			var candidates []Ref
-			candidateFiles := imports[call.Receiver]
 			basis := "imported_function"
 			if call.Receiver == "" {
 				basis = "package_function"
-				candidateFiles = namespaces.ScopeFiles(f)
-				candidateFiles = append(candidateFiles, imports["."]...)
 			}
-			seen := map[Ref]bool{}
-			for _, n := range candidateFiles {
-				for i, d := range files[n].Declarations {
-					if d.Name != call.Name || d.Kind != "function" {
-						continue
-					}
-					if n != name && path.Dir(n) != path.Dir(name) && !exported(d.Name) {
-						continue
-					}
-					r := analysis.SourceRef(n, i)
-					if !seen[r] {
-						candidates = append(candidates, r)
-						seen[r] = true
-					}
-				}
-			}
+			candidates := functionTargets(f, site, call, imports, namespaces)
 			if len(candidates) == 0 {
 				if !call.Builtin {
-					issues = append(issues, Gap{Path: name, Code: "unresolved_call", Reference: refname, Relation: "calls", Span: call.Span})
+					site.Gap = "unresolved_call"
 				}
 				continue
 			}
@@ -106,15 +70,50 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, result *ana
 				confidence = analysis.Constrained
 			}
 			for _, target := range candidates {
-				if err := add(Edge{Source: source, Target: target, Kind: "calls", Confidence: confidence, Basis: basis, Path: name, Span: call.Span}); err != nil {
-					return nil, nil, err
+				if err := g.BindCall(site, limit, analysis.TargetProof{Target: target, Confidence: confidence, Basis: basis}); err != nil {
+					return err
 				}
 			}
 		}
 	}
-	dispatch, err := resolveInterfaceCalls(ctx, files, edges, module, methods, limit-len(edges))
-	if err != nil {
-		return nil, nil, err
+	return nil
+}
+
+// A file-local binding can identify a package function while other files
+// contribute competing declarations. Consume the complete namespace membership.
+func functionTargets(f analysis.Facts, site *analysis.CallSite, call analysis.Call, imports map[string][]string, ns *NamespaceIndex) []Ref {
+	var targets []Ref
+	seen := map[Ref]bool{}
+	add := func(ref Ref) {
+		if !ref.IsDeclaration() || seen[ref] || ns.Files[ref.Path].Declarations[ref.Declaration].Kind != "function" {
+			return
+		}
+		if strings.HasSuffix(ref.Path, "_test.go") && !strings.HasSuffix(f.Path, "_test.go") {
+			return
+		}
+		seen[ref] = true
+		targets = append(targets, ref)
 	}
-	return append(edges, dispatch...), issues, nil
+	if call.Receiver == "" {
+		for _, ref := range ns.Namespace(ns.Roots[f.Path]).Members(call.Name) {
+			add(ref)
+		}
+	} else if site.Callee != nil && site.Callee.Basis == "imported_name" {
+		for _, t := range site.Callee.Targets {
+			add(t.Ref)
+		}
+		return targets
+	}
+	if exported(call.Name) {
+		alias := call.Receiver
+		if alias == "" {
+			alias = "."
+		}
+		for _, p := range imports[alias] {
+			for _, ref := range ns.Namespace(ns.Roots[p]).Members(call.Name) {
+				add(ref)
+			}
+		}
+	}
+	return targets
 }

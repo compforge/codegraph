@@ -6,9 +6,9 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]Edge, error) {
-	var edges []Edge
-	source := analysis.SourceRef(f.Path, enclosingDeclaration(f, call.Span))
+func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
+	var proofs []analysis.TargetProof
+
 	type proofKey struct {
 		Target     Ref
 		Basis      string
@@ -20,11 +20,11 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		if seen[proof] {
 			return nil
 		}
-		if len(edges) >= limit {
+		if len(proofs) >= limit {
 			return ErrEdgeLimit
 		}
 		seen[proof] = true
-		edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: confidence, Basis: basis, Path: f.Path, Span: call.Span})
+		proofs = append(proofs, analysis.TargetProof{Target: target, Confidence: confidence, Basis: basis})
 		return nil
 	}
 	// A typed selector uses the same lookup for calls, method values and
@@ -95,5 +95,5 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			}
 		}
 	}
-	return edges, nil
+	return proofs, nil
 }

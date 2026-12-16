@@ -38,12 +38,12 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 				}
 				return nil
 			}
-			edges, err := resolveCallTargets(ctx, source, analysis.Call{Targets: []analysis.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, module, methods, limit)
+			proofs, err := resolveCallTargets(ctx, source, analysis.Call{Targets: []analysis.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, module, methods, limit)
 			if err != nil {
 				return err
 			}
-			for _, edge := range edges {
-				if err := declaration(edge.Target); err != nil {
+			for _, proof := range proofs {
+				if err := declaration(proof.Target); err != nil {
 					return err
 				}
 			}

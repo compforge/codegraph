@@ -1,19 +1,38 @@
 package analysis
 
-import (
-	"context"
+import "github.com/compforge/codegraph/pkg"
 
-	"github.com/compforge/codegraph/pkg"
-)
-
-// SemanticModel owns a single analysis snapshot. Only the derived index is
-// needed for graph selection. Source facts can outlive the model.
-// +spec=Bindings and inferred types belong to one build, including failed lookups.
+// SemanticGraph is the working IR for one build. Binding, classification and
+// dispatch add facts to it before projection creates the public graph.
+// +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/build.md
-type SemanticModel struct {
-	Index    *Index
-	Types    TypeFlow
-	Bindings []ReferenceBinding
+type SemanticGraph struct {
+	Scope      BuildScope
+	Index      *Index
+	Types      *TypeFlow
+	Bindings   []ReferenceBinding
+	Calls      map[string][]CallSite
+	Arguments  []ArgumentBinding
+	Operations map[string][]Operation
+	Gaps       []Gap
+	proofs     int
+	callees    map[SourceLocation]int
+}
+
+func NewSemanticGraph(scope BuildScope, limits Limits) *SemanticGraph {
+	index := NewBoundedIndex(scope.Files, limits)
+	index.Resolution = scope.Resolution
+	types := NewTypeFlow(limits.TypeSteps)
+	return &SemanticGraph{Scope: scope, Index: index, Types: &types, Calls: make(map[string][]CallSite), Operations: make(map[string][]Operation)}
+}
+
+// ArgumentBinding records observed concrete input to an interface slot.
+// Dispatch can use this evidence without reinterpreting call syntax.
+type ArgumentBinding struct {
+	Site                        SourceLocation
+	Callee                      Ref
+	Slot                        int
+	ParameterType, ArgumentType Ref
 }
 
 // SymbolID identifies a logical symbol inside a snapshot. Its anchor is a
@@ -57,24 +76,28 @@ type ReferenceBinding struct {
 	Reference     int
 	Operation     pkg.RelationKind
 	Targets       []BindingTarget
+	Members       []MethodTarget // Preserve inherited lookup evidence for dispatch.
 	Basis, Reason string
 	State         MatchState
 }
 
-// Resolution collects one language's type and name proofs before lowering.
-// The same bound applies to expansion of reference and call evidence.
-type Resolution struct {
-	Types    *TypeFlow
-	Bindings []ReferenceBinding
-	proofs   int
-}
+func (out *SemanticGraph) Remaining(limit int) int { return limit - out.proofs }
 
-func (out *Resolution) Remaining(limit int) int { return limit - out.proofs }
-func (out *Resolution) Bind(path string, ordinal int, b ReferenceBinding, limit int) error {
+func (out *SemanticGraph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) error {
 	if len(b.Targets) > out.Remaining(limit) {
 		return ErrEdgeLimit
 	}
-	b.Path, b.Reference = path, ordinal
+	b.Path, b.Reference = f.Path, ordinal
+	r := f.References[ordinal]
+	if b.Operation == "" {
+		b.Operation = r.UseKind()
+	}
+	if r.UseKind() == CallTargetUse {
+		if out.callees == nil {
+			out.callees = map[SourceLocation]int{}
+		}
+		out.callees[SourceLocation{Path: f.Path, Span: r.Span}] = len(out.Bindings)
+	}
 	b.State = TargetState(b.Targets)
 	if b.State != Unresolved {
 		b.Reason = ""
@@ -82,37 +105,4 @@ func (out *Resolution) Bind(path string, ordinal int, b ReferenceBinding, limit 
 	out.Bindings = append(out.Bindings, b)
 	out.proofs += len(b.Targets)
 	return nil
-}
-
-// Derive runs after call binding so the callee and a name read are not
-// counted twice. Only this stage turns a reference proof into dependencies.
-func (m *SemanticModel) Derive(ctx context.Context, result Resolution) ([]Gap, error) {
-	var gaps []Gap
-	base := len(m.Bindings)
-	if base == 0 {
-		m.Bindings = result.Bindings
-	} else {
-		m.Bindings = append(m.Bindings, result.Bindings...)
-	}
-	for i := base; i < len(m.Bindings); i++ {
-		b := &m.Bindings[i]
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		r := m.Index.Files[b.Path].References[b.Reference]
-		if b.Operation == "" {
-			b.Operation = r.UseKind()
-		}
-		if b.State == Unresolved {
-			gaps = append(gaps, Gap{Path: b.Path, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: b.Reason})
-			continue
-		}
-		for _, t := range b.Targets {
-			m.Index.Lower(Edge{Source: SourceRef(b.Path, r.Owner), Target: t.Ref, Kind: b.Operation, Confidence: t.Confidence, Basis: b.Basis, Path: b.Path, Span: r.Span})
-			if err := m.Index.Err(); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return gaps, nil
 }

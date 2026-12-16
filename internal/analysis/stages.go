@@ -19,14 +19,27 @@ type Organizer interface {
 type Binder interface {
 	Bind(context.Context, BuildScope, *Index, int) (BindResult, error)
 }
-type RelationResolver interface {
-	Resolve(context.Context, *Index, *Resolution, int) ([]Edge, []Gap, error)
-}
+
+type Phase string
+
+const (
+	References Phase = "references"
+	Calls      Phase = "calls"
+	Arguments  Phase = "arguments"
+	Dispatch   Phase = "dispatch"
+)
+
+type Pass func(context.Context, *SemanticGraph, int) error
+
+// Each pass sees the completed output of its predecessors across all languages.
+// Type queries share a snapshot worklist, including during member resolution.
 type BindResult struct {
-	Edges    []Edge
-	Issues   []Gap
-	Resolver RelationResolver
+	Edges     []Edge
+	Issues    []Gap
+	Contracts func(context.Context, *SemanticGraph, int) ([]Edge, error)
+	Passes    map[Phase]Pass
 }
+
 type Capability struct {
 	Entrypoints                                                                           bool
 	Documentation                                                                         bool

@@ -15,9 +15,6 @@ type bindingTarget = analysis.BindingTarget
 var ErrEdgeLimit = analysis.ErrEdgeLimit
 
 func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return analysis.UniqueBindingTargets(t) }
-func enclosingDeclaration(f analysis.Facts, s analysis.Span) int {
-	return analysis.EnclosingDeclaration(f, s)
-}
 
 type methodIndex struct {
 	namespaces  *NamespaceIndex

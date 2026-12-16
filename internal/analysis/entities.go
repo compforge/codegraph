@@ -67,8 +67,7 @@ type Index struct {
 	EvidenceCount int
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
-	callSites     map[Ref][]Edge
-	conversions   map[SourceLocation]bool
+	Uses          map[string][]Use
 }
 
 func NewIndex(files map[string]Facts) *Index {
@@ -94,11 +93,6 @@ func (x *Index) Add(e Edge) {
 	}
 	e = x.Edges[len(x.Edges)-1]
 	switch e.Kind {
-	case "calls":
-		if x.callSites == nil {
-			x.callSites = map[Ref][]Edge{}
-		}
-		x.callSites[e.Source] = append(x.callSites[e.Source], e)
 	case "declares":
 		x.contributions[e.Target] = append(x.contributions[e.Target], len(x.Edges)-1)
 	case "contains":

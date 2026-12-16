@@ -21,12 +21,6 @@ func (f binderFunc) Bind(c context.Context, s analysis.BuildScope, i *analysis.I
 	return f(c, s, i, n)
 }
 
-type resolverFunc func(context.Context, *analysis.Index, int) ([]analysis.Edge, []analysis.Gap, error)
-
-func (f resolverFunc) Resolve(c context.Context, i *analysis.Index, _ *analysis.Resolution, n int) ([]analysis.Edge, []analysis.Gap, error) {
-	return f(c, i, n)
-}
-
 // A synthetic language participates through the same contracts as built-ins.
 // Its out-of-line member requires Bind; its call requires both languages' bindings.
 func TestLanguageStagesAndSharedMembership(t *testing.T) {
@@ -53,16 +47,22 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 				if len(index.Roots) != 2 {
 					t.Fatal("bind ran before all organizations were available")
 				}
-				result := analysis.BindResult{Resolver: resolverFunc(func(ctx context.Context, index *analysis.Index, limit int) ([]analysis.Edge, []analysis.Gap, error) {
-					events = append(events, "resolve:"+name)
-					if got := index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []analysis.Ref{member}) {
-						t.Fatalf("receiver member unavailable: %v", got)
+				result := analysis.BindResult{
+					Contracts: func(_ context.Context, g *analysis.SemanticGraph, _ int) ([]analysis.Edge, error) {
+						events = append(events, "contracts:"+name)
+						if got := g.Index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []analysis.Ref{member}) {
+							t.Fatalf("receiver member unavailable: %v", got)
+						}
+						return nil, nil
+					},
+					Passes: map[analysis.Phase]analysis.Pass{},
+				}
+				for _, phase := range []analysis.Phase{analysis.References, analysis.Calls, analysis.Arguments, analysis.Dispatch} {
+					result.Passes[phase] = func(context.Context, *analysis.SemanticGraph, int) error {
+						events = append(events, string(phase)+":"+name)
+						return nil
 					}
-					if name == "alpha" {
-						return []analysis.Edge{{Source: owner, Target: member, Kind: "calls", Path: "a.probe", Confidence: "constrained", Basis: "probe_binding"}}, nil, nil
-					}
-					return nil, nil, nil
-				})}
+				}
 				if name == "beta" {
 					result.Edges = []analysis.Edge{{Source: owner, Target: member, Kind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"}}
 				}
@@ -75,7 +75,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := model.Index
-	want := []string{"organize:alpha", "organize:beta", "bind:alpha", "bind:beta", "resolve:alpha", "resolve:beta"}
+	want := []string{"organize:alpha", "organize:beta", "bind:alpha", "bind:beta", "contracts:alpha", "contracts:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("phase barriers: %v", events)
 	}
@@ -99,7 +99,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]analysis.Facts{"x": {Path: "x", Language: "probe", Declarations: []analysis.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
-	for _, phase := range []string{"organize", "bind", "resolve", "cancel", "nodes", "edges"} {
+	for _, phase := range []string{"organize", "bind", "contracts", "references", "calls", "arguments", "dispatch", "cancel", "nodes", "edges"} {
 		t.Run(phase, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -129,12 +129,20 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 						if phase == "bind" {
 							return analysis.BindResult{}, failure
 						}
-						return analysis.BindResult{Resolver: resolverFunc(func(context.Context, *analysis.Index, int) ([]analysis.Edge, []analysis.Gap, error) {
-							if phase == "resolve" {
-								return nil, nil, failure
+						fail := func(name string) analysis.Pass {
+							return func(context.Context, *analysis.SemanticGraph, int) error {
+								if phase == name {
+									return failure
+								}
+								return nil
 							}
-							return nil, nil, nil
-						})}, nil
+						}
+						return analysis.BindResult{
+							Contracts: func(ctx context.Context, g *analysis.SemanticGraph, n int) ([]analysis.Edge, error) {
+								return nil, fail("contracts")(ctx, g, n)
+							},
+							Passes: map[analysis.Phase]analysis.Pass{analysis.References: fail("references"), analysis.Calls: fail("calls"), analysis.Arguments: fail("arguments"), analysis.Dispatch: fail("dispatch")},
+						}, nil
 					}),
 				}
 			}

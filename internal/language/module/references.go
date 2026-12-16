@@ -32,14 +32,18 @@ func (v *valueResolver) bindReference(f analysis.Facts, r analysis.Reference) (a
 		}
 		if known {
 			targets := v.memberBindings(matches, r.Kind)
-			return analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}, nil
+			b := analysis.ReferenceBinding{Targets: targets, Basis: "typed_member", Reason: "member_not_bound"}
+			if r.Kind == analysis.CallTargetUse {
+				b.Members = matches
+			}
+			return b, nil
 		}
 		return analysis.ReferenceBinding{Reason: "receiver_type_unknown"}, nil
 	}
 	return analysis.ReferenceBinding{Reason: "name_not_bound"}, nil
 }
 
-func resolveReferences(ctx context.Context, result *analysis.Resolution, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) error {
+func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, files map[string]analysis.Facts, names []string, methods *methodIndex, limit int) error {
 	resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, result.Types}
 	for _, name := range names {
 		f := files[name]
@@ -52,7 +56,7 @@ func resolveReferences(ctx context.Context, result *analysis.Resolution, files m
 			if err != nil {
 				return err
 			}
-			if err := result.Bind(name, i, b, limit); err != nil {
+			if err := result.Bind(f, i, b, limit); err != nil {
 				return err
 			}
 		}

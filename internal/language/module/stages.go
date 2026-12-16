@@ -15,6 +15,7 @@ type session struct {
 	scope    analysis.BuildScope
 	binder   Binder
 	heritage []Edge
+	methods  *methodIndex
 }
 
 func (b Binder) Bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index, limit int) (analysis.BindResult, error) {
@@ -37,27 +38,22 @@ func (b Binder) Bind(ctx context.Context, scope analysis.BuildScope, index *anal
 		edges = append(edges, items...)
 		issues = append(issues, gaps...)
 	}
-	return analysis.BindResult{Edges: edges, Issues: issues, Resolver: session{scope, b, heritage}}, nil
+	s := session{scope: scope, binder: b, heritage: heritage}
+	return analysis.BindResult{Edges: edges, Issues: issues, Contracts: s.contracts, Passes: map[analysis.Phase]analysis.Pass{
+		analysis.References: s.references,
+		analysis.Calls:      s.calls,
+	}}, nil
 }
-func (s session) Resolve(ctx context.Context, index *analysis.Index, result *analysis.Resolution, limit int) ([]Edge, []Issue, error) {
-	methods := &methodIndex{&NamespaceIndex{index, s.binder.Policy}, s.scope.Names, analysis.NewMethodIndex(index), result.Types}
-	var edges []Edge
-	if s.binder.ResolveMethods != nil && len(s.heritage) > 0 {
-		var err error
-		edges, err = s.binder.ResolveMethods(ctx, index, methods.shared, s.heritage, limit)
-		if err != nil {
-			return nil, nil, err
-		}
+func (s *session) contracts(ctx context.Context, g *analysis.SemanticGraph, limit int) ([]Edge, error) {
+	index := g.Index
+	if s.binder.ResolveMethods == nil || len(s.heritage) == 0 {
+		return nil, nil
 	}
-	var issues []Issue
-	for _, p := range s.scope.Names {
-		found, gaps, err := resolveCalls(ctx, s.scope.Files[p], s.scope.Files, methods, limit-len(edges))
-		if err != nil {
-			return nil, nil, err
-		}
-		edges = append(edges, found...)
-		issues = append(issues, gaps...)
-	}
-	err := resolveReferences(ctx, result, s.scope.Files, s.scope.Names, methods, limit-len(edges))
-	return edges, issues, err
+	return s.binder.ResolveMethods(ctx, index, analysis.NewMethodIndex(index), s.heritage, limit)
+}
+
+func (s *session) references(ctx context.Context, result *analysis.SemanticGraph, limit int) error {
+	index := result.Index
+	s.methods = &methodIndex{&NamespaceIndex{index, s.binder.Policy}, s.scope.Names, analysis.NewMethodIndex(index), result.Types}
+	return resolveReferences(ctx, result, s.scope.Files, s.scope.Names, s.methods, limit)
 }
