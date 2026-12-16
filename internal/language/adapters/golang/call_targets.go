@@ -2,8 +2,6 @@ package golang
 
 import (
 	"context"
-	"path"
-	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
@@ -11,120 +9,90 @@ import (
 func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]Edge, error) {
 	var edges []Edge
 	source := analysis.SourceRef(f.Path, enclosingDeclaration(f, call.Span))
-	// Preserve named-type evidence; projections supplement it only when needed.
-	projected := false
-	for _, hint := range usage(call.Extension).Receivers {
-		if hint.projected() {
-			projected = true
-			break
-		}
-	}
-	if projected {
-		targets, err := goMemberReferenceTargets(ctx, f, analysis.Reference{Name: call.Name, Extension: usageHints{Receivers: usage(call.Extension).Receivers}}, files, module, methods, limit)
-		if err != nil {
-			return nil, err
-		}
-		if len(targets) > 0 {
-			for _, target := range targets {
-				if files[target.Path].Declarations[target.Declaration].Kind == "method" {
-					edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: analysis.Constrained, Basis: "receiver_type", Path: f.Path, Span: call.Span})
-				}
-			}
-			return edges, nil
-		}
-	}
 	type proofKey struct {
 		Target     Ref
 		Basis      string
 		Confidence analysis.Confidence
 	}
 	seen := map[proofKey]bool{}
-	for _, hint := range call.Targets {
+	add := func(target Ref, basis string, confidence analysis.Confidence) error {
+		proof := proofKey{target, basis, confidence}
+		if seen[proof] {
+			return nil
+		}
+		if len(edges) >= limit {
+			return ErrEdgeLimit
+		}
+		seen[proof] = true
+		edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: confidence, Basis: basis, Path: f.Path, Span: call.Span})
+		return nil
+	}
+	// A typed selector uses the same lookup for calls, method values and
+	// result propagation. Failed selection must not fall back to a namesake.
+	var fallback []CallTarget
+	bindMethod := func(selector methodSelector) error {
+		members, known, err := goMembers(ctx, f, selector.name, selector.receivers, files, module, methods, limit)
+		if err != nil {
+			return err
+		}
+		if !known && selector.allowName {
+			fallback = append(fallback, CallTarget{Name: selector.name, Kind: "method", Basis: "method_name"})
+		}
+		for _, m := range members {
+			if files[m.Path].Declarations[m.Declaration].Kind != "method" {
+				continue
+			}
+			basis := "receiver_type"
+			if m.inherited {
+				basis = "inherited_method"
+			}
+			if err := add(m.Ref, basis, analysis.Constrained); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, selector := range usage(call.Extension).Methods {
+		if err := bindMethod(selector); err != nil {
+			return nil, err
+		}
+	}
+	for _, hint := range append(fallback, call.Targets...) {
+		if hint.Kind == "method" && hint.ReceiverType != "" {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		var targets []Ref
-		inherited := map[Ref]bool{}
+		confidence := analysis.Constrained
+		if hint.Kind == "method" {
+			confidence = analysis.Speculative
+		}
 
-		dir := path.Dir(f.Path)
+		paths := methods.namespaces.ScopeFiles(f)
 		if hint.Module != "" {
-			dir = ""
-			for _, imp := range f.Imports {
-				alias := imp.Alias
-				if alias == "" {
-					alias = path.Base(imp.Path)
-					if imported, ok := methods.namespaces.Resolution.GoImportDir(imp.Path); ok {
-						for p, target := range files {
-							if path.Dir(p) == imported && target.Language == "go" && target.Package == hint.Module {
-								alias = hint.Module
-							}
-						}
-					}
+			paths = importedFiles(f, methods.namespaces, module)[hint.Module]
+			if len(paths) == 0 {
+				// A same-package type expression is syntactically indistinguishable
+				// from an imported function until the package namespace is available.
+				if err := bindMethod(methodSelector{name: hint.Name, receivers: []*GoType{{Name: hint.Module}}}); err != nil {
+					return nil, err
 				}
-				if alias == hint.Module {
-					if imported, ok := methods.namespaces.Resolution.GoImportDir(imp.Path); ok {
-						dir = imported
-					}
-				}
-			}
-		}
-		for name, target := range files {
-			if dir == "" || target.Language != "go" || path.Dir(name) != dir || hint.Module == "" && target.Package != f.Package || strings.HasSuffix(name, "_test.go") && !strings.HasSuffix(f.Path, "_test.go") {
 				continue
 			}
-			for i, d := range target.Declarations {
-				if d.Name != hint.Name {
-					continue
-				}
-				if hint.Module != "" && !exported(d.Name) {
-					continue
-				}
-				if hint.Kind == "function" && d.Kind == "function" && d.Parent == -1 {
-					targets = append(targets, analysis.SourceRef(name, i))
-				}
-				if hint.Kind == "method" && d.Kind == "method" && (hint.ReceiverType == "" || d.Receiver == hint.ReceiverType || d.Parent >= 0 && target.Declarations[d.Parent].Name == hint.ReceiverType) {
-					targets = append(targets, analysis.SourceRef(name, i))
-				}
-			}
-		}
-
-		if hint.Kind == "method" && hint.ReceiverType != "" {
-			var roots []Ref
-			for _, target := range goTypeTargets(f, hint.ReceiverType, hint.Module, files, methods.namespaces, module) {
-				roots = append(roots, target.Ref)
-			}
-			found, err := methods.lookup(ctx, roots, hint.Name, strings.HasSuffix(f.Path, "_test.go"), limit-len(edges))
-			if err != nil {
-				return nil, err
-			}
-			for _, target := range found {
-				if hint.Module != "" && !exported(hint.Name) {
-					continue
-				}
-				targets = append(targets, target.Ref)
-				inherited[target.Ref] = target.Inherited
-			}
-		}
-		for _, target := range targets {
-			basis := hint.Basis
-			confidence := analysis.Constrained
-			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = analysis.Speculative
-			}
-			if inherited[target] {
-				basis = "inherited_method"
-			}
-			// Deduplicate proofs, not targets: a later hint may supply stronger evidence.
-			proof := proofKey{target, basis, confidence}
-			if seen[proof] {
+			if !exported(hint.Name) {
 				continue
 			}
-			if len(edges) >= limit {
-				return nil, ErrEdgeLimit
+		}
+		for _, name := range paths {
+			for i, d := range files[name].Declarations {
+				if d.Name != hint.Name || d.Kind != hint.Kind || d.Kind == "function" && d.Parent != -1 {
+					continue
+				}
+				if err := add(analysis.SourceRef(name, i), hint.Basis, confidence); err != nil {
+					return nil, err
+				}
 			}
-			seen[proof] = true
-
-			edges = append(edges, Edge{Source: source, Target: target, Kind: "calls", Confidence: confidence, Basis: basis, Path: f.Path, Span: call.Span})
 		}
 	}
 	return edges, nil

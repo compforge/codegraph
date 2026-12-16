@@ -90,7 +90,7 @@ func TestGoMemberReferencesImportedReload(t *testing.T) {
 	ctx := context.Background()
 	source := `package app
  import alias "example.org/types"
- func Entry(box *alias.Box){ _ = box.Value; _ = box.Work; _ = alias.Box.Work }
+ func Entry(box *alias.Box){ _ = box.Value; _ = box.Work; _ = (*alias.Box).Work; _ = alias.Box.Work }
  `
 	g, _, err := buildTestBuilder(ctx, "member-reload", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{ModulePath: "example.org"})
 	if err != nil {
@@ -103,7 +103,7 @@ func TestGoMemberReferencesImportedReload(t *testing.T) {
 			e, n := row["r"].(codegraph.Relation), row["target"].(codegraph.Node)
 			if e.Location.Path == "app.go" && (n.Kind == codegraph.Field || n.Kind == codegraph.Method) {
 				count++
-				if e.Confidence != codegraph.Constrained || !strings.HasPrefix(n.Location.Path, "types/") {
+				if e.Location.StartByte == strings.LastIndex(source, "Work") || e.Confidence != codegraph.Constrained || !strings.HasPrefix(n.Location.Path, "types/") {
 					t.Fatal(row)
 				}
 			}

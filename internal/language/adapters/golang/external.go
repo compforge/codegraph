@@ -124,11 +124,13 @@ func (e externalUses) Call(c analysis.Call) bool {
 			return false
 		}
 	}
-	receivers := usage(c.Extension).Receivers
-	if len(receivers) > 0 {
-		return e.receivers(receivers)
+	selectors := usage(c.Extension).Methods
+	for _, selector := range selectors {
+		if !e.receivers(selector.receivers) {
+			return false
+		}
 	}
-	return len(c.Targets) > 0
+	return len(c.Targets) > 0 || len(selectors) > 0
 }
 
 func (e externalUses) Reference(r analysis.Reference, local bool) bool {

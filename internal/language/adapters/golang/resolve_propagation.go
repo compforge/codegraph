@@ -12,6 +12,20 @@ func structuralType(path string, shape *GoType) analysis.Type {
 	return analysis.Type{Structural: analysis.ExpressionKey{Path: path, Shape: shape}, Confidence: analysis.Constrained}
 }
 
+// TypeFlow keys use shape identity. Reuse one addressable view per shape
+// across fixed-point iterations without mutating extracted facts.
+func (m *methodIndex) projectedValue(path string, shape *GoType, addressable bool) analysis.Type {
+	if !addressable || shape.Addressable || shape.Pointer {
+		return structuralType(path, shape)
+	}
+	if m.addressable[shape] == nil {
+		view := *shape
+		view.Addressable = true
+		m.addressable[shape] = &view
+	}
+	return structuralType(path, m.addressable[shape])
+}
+
 func goReceiverValues(ctx context.Context, source analysis.Facts, hint *GoType, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) (analysis.TypeSet, error) {
 	if hint == nil {
 		return nil, nil
@@ -32,7 +46,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 		return goCallResultTypes(ctx, source, hint, files, module, methods, limit)
 	}
 	if hint.Kind == "member" {
-		members, err := goMemberReferenceTargets(ctx, source, analysis.Reference{Name: hint.Name, Extension: usageHints{Receivers: hint.Inputs}}, files, module, methods, limit)
+		members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, module, methods, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -41,7 +55,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 			owner := files[member.Path]
 			d := owner.Declarations[member.Declaration]
 			if d.Kind == "field" && typeShape(d.Extension) != nil {
-				out = append(out, structuralType(owner.Path, typeShape(d.Extension)))
+				out = append(out, methods.projectedValue(owner.Path, typeShape(d.Extension), member.addressable))
 			}
 		}
 		return out, nil
@@ -50,9 +64,13 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 		return analysis.TypeSet{structuralType(source.Path, hint)}, nil
 	}
 	var out analysis.TypeSet
-	seen := map[Ref]bool{}
-	var project func(analysis.Facts, *GoType) error
-	project = func(owner analysis.Facts, typ *GoType) error {
+	type container struct {
+		Ref
+		addressable bool
+	}
+	seen := map[container]bool{}
+	var project func(analysis.Facts, *GoType, bool) error
+	project = func(owner analysis.Facts, typ *GoType, addressable bool) error {
 		values, err := goReceiverValues(ctx, owner, typ, files, module, methods, limit)
 		if err != nil {
 			return err
@@ -60,6 +78,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 		for _, value := range values {
 			shape := typeShape(value.Structural.Shape)
 			origin := files[value.Structural.Path]
+			canAddress := addressable || shape.Pointer || shape.Addressable || typ.Addressable
 			var element *GoType
 			switch shape.Kind {
 			case "map":
@@ -77,26 +96,17 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 				}
 			}
 			if element != nil {
-				out = append(out, structuralType(origin.Path, element))
+				out = append(out, methods.projectedValue(origin.Path, element, shape.Kind == "array" && (shape.Slice || canAddress)))
 				continue
 			}
-			var roots []Ref
-			if shape.Bound {
-				if shape.Target >= 0 {
-					roots = append(roots, analysis.SourceRef(origin.Path, shape.Target))
-				}
-			} else if shape.Name != "" {
-				for _, target := range goTypeTargets(origin, shape.Name, shape.Module, files, methods.namespaces, module) {
-					roots = append(roots, target.Ref)
-				}
-			}
-			for _, root := range roots {
-				if seen[root] {
+			for _, root := range goNamedTypeRefs(origin, shape, files, module, methods) {
+				key := container{root, canAddress}
+				if seen[key] {
 					continue
 				}
-				seen[root] = true
+				seen[key] = true
 				owner := files[root.Path]
-				if err := project(owner, typeShape(owner.Declarations[root.Declaration].Extension)); err != nil {
+				if err := project(owner, typeShape(owner.Declarations[root.Declaration].Extension), canAddress); err != nil {
 					return err
 				}
 			}
@@ -104,7 +114,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 		return nil
 	}
 	for _, input := range hint.Inputs {
-		if err := project(source, input); err != nil {
+		if err := project(source, input, false); err != nil {
 			return nil, err
 		}
 	}

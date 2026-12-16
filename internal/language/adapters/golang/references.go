@@ -43,12 +43,19 @@ func resolveReferences(ctx context.Context, result *analysis.Resolution, files m
 					continue
 				}
 			}
-			if r.Member {
-				found, err := goMemberReferenceTargets(ctx, f, r, files, module, methods, result.Remaining(limit))
+			receivers := usage(r.Extension).Receivers
+			if !r.Member && r.Receiver != "" && len(imports[r.Receiver]) == 0 {
+				receivers = []*GoType{{Name: r.Receiver}}
+			}
+			if r.Member || len(receivers) > 0 {
+				found, _, err := goMembers(ctx, f, r.Name, receivers, files, module, methods, result.Remaining(limit))
 				if err != nil {
 					return err
 				}
-				if err := bind(name, ordinal, found, analysis.Constrained, "receiver_type", r.UseKind()); err != nil {
+				for _, member := range found {
+					targets = append(targets, member.Ref)
+				}
+				if err := bind(name, ordinal, targets, analysis.Constrained, "receiver_type", r.UseKind()); err != nil {
 					return err
 				}
 				continue

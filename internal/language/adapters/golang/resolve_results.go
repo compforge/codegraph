@@ -49,12 +49,12 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 			}
 			return nil
 		case "member":
-			members, err := goMemberReferenceTargets(ctx, source, analysis.Reference{Name: hint.Name, Extension: usageHints{Receivers: hint.Inputs}}, files, module, methods, limit)
+			members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, module, methods, limit)
 			if err != nil {
 				return err
 			}
 			for _, member := range members {
-				if err := declaration(member); err != nil {
+				if err := declaration(member.Ref); err != nil {
 					return err
 				}
 			}

@@ -11,7 +11,7 @@ type session struct{ scope analysis.BuildScope }
 
 func (s session) Resolve(ctx context.Context, index *analysis.Index, result *analysis.Resolution, limit int) ([]Edge, []Gap, error) {
 	files, names, module := s.scope.Files, s.scope.Names, s.scope.Module
-	methods := &methodIndex{newNamespaces(index), names, analysis.NewMethodIndex(index), result.Types, nil}
+	methods := &methodIndex{namespaces: newNamespaces(index), shared: analysis.NewMethodIndex(index), types: result.Types, addressable: map[*GoType]*GoType{}}
 	namespaces := methods.namespaces
 	edges, err := resolveImplementations(ctx, index, names, limit)
 	if err != nil {
@@ -46,6 +46,11 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, result *ana
 			refname := call.Name
 			if call.Receiver != "" {
 				refname = call.Receiver + "." + call.Name
+			}
+			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
+				hints := usage(call.Extension)
+				hints.Methods = []methodSelector{{name: call.Name, receivers: []*GoType{{Name: call.Receiver}}}}
+				call.Extension = hints
 			}
 			supplement, err := resolveCallTargets(ctx, f, call, files, module, methods, limit-len(edges))
 			if err != nil {
