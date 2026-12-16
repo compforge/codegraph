@@ -66,32 +66,23 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		confidence := semantic.Constrained
-		if hint.Kind == "method" {
-			confidence = semantic.Speculative
-		}
-
-		paths := methods.namespaces.ScopeFiles(f)
-		if hint.Module != "" {
-			paths = methods.namespaces.importedFiles(f)[hint.Module]
-			if len(paths) == 0 {
-				// A same-package type expression is syntactically indistinguishable
-				// from an imported function until the package namespace is available.
+		if hint.Kind == "function" {
+			// A package-local method expression looks like an imported function
+			// until name binding has established the package namespace.
+			if hint.Module != "" && len(methods.namespaces.importedFiles(f)[hint.Module]) == 0 {
 				if err := bindMethod(methodSelector{at: hint.NameSpan, name: hint.Name}); err != nil {
 					return nil, err
 				}
-				continue
 			}
-			if !exported(hint.Name) {
-				continue
-			}
+			continue
 		}
+		paths := methods.namespaces.ScopeFiles(f)
 		for _, name := range paths {
 			for i, d := range files[name].Declarations {
-				if d.Name != hint.Name || d.Kind != hint.Kind || d.Kind == "function" && d.Parent != -1 {
+				if d.Name != hint.Name || d.Kind != hint.Kind {
 					continue
 				}
-				if err := add(semantic.SourceRef(name, i), hint.Basis, confidence); err != nil {
+				if err := add(semantic.SourceRef(name, i), hint.Basis, semantic.Speculative); err != nil {
 					return nil, err
 				}
 			}

@@ -22,31 +22,18 @@ func calls(ctx context.Context, g *semantic.Graph, names []string, limit int) er
 			if err != nil {
 				return err
 			}
+			b := g.Callables[semantic.SourceLocation{Path: name, Span: call.NameSpan}]
+			if call.Blocked || len(supplement) == 0 {
+				supplement = append(supplement, b.Proofs()...)
+			}
 			if len(supplement) > 0 {
 				if err := g.BindCall(site, limit, supplement...); err != nil {
 					return err
 				}
-				continue
-			}
-			if call.Blocked {
+			} else if call.Blocked {
 				site.Gap = "dynamic_call"
-				continue
-			}
-			basis := "imported_function"
-			if call.Receiver == "" {
-				basis = "package_function"
-			}
-			candidates := g.Names[semantic.SourceLocation{Path: f.Path, Span: call.NameSpan}].Targets
-			if len(candidates) == 0 {
-				if !call.Builtin {
-					site.Gap = "unresolved_call"
-				}
-				continue
-			}
-			for _, target := range candidates {
-				if err := g.BindCall(site, limit, semantic.TargetProof{Target: target.Ref, Confidence: target.Confidence, Basis: basis}); err != nil {
-					return err
-				}
+			} else if !call.Builtin {
+				site.Gap = "unresolved_call"
 			}
 		}
 	}

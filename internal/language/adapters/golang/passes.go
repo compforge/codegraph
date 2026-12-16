@@ -10,6 +10,7 @@ func Passes() pass.Set {
 		pass.Contracts:   contracts,
 		pass.Names:       names,
 		pass.Signatures:  signatures,
+		pass.Callables:   callables,
 		pass.Expressions: expressions,
 		pass.References:  references,
 		pass.Calls:       calls,

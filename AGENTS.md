@@ -64,7 +64,7 @@ internal/
     pass/                               # 语言 Pass 的名称、函数签名和注册表类型
   semantic/                             # 单文件事实和本轮 Semantic Graph
     graph.go、entities.go                 # 编译状态与实体索引
-    bindings.go、signatures.go            # 名称绑定、成员选择、引用证据与声明签名
+    bindings.go、signatures.go            # 名称与函数值绑定、成员选择、引用证据与声明签名
     expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解
     calls.go、operations.go、projection.go # 调用候选、语义操作及公共依赖投影
   language/                             # 内置语言注册、单文件解析提取及能力声明

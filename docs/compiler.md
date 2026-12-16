@@ -67,6 +67,7 @@ export async function run() {
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
 | [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [NameBinding](../internal/semantic/bindings.go) | 值操作数对应的局部定义位置或候选声明。仅在类型位置有效的导入不能提供类值。 |
+| [CallableBinding](../internal/semantic/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
 | [Signature](../internal/semantic/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
 | [Selection](../internal/semantic/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/semantic/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
@@ -85,6 +86,33 @@ export async function run() {
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作及 Python 参数注解。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
 
+### 函数值绑定
+
+```ts
+// model.ts
+export class Item { save() {} }
+export function fetchItem(): Item { return new Item() }
+
+// app.ts
+import { fetchItem } from './model'
+export function run() {
+  const load = fetchItem
+  load().save()
+}
+```
+
+`load()` 中的标识符指向局部变量，调用目标是另一个文件的函数。两条事实各自保留源码位置和依据。
+
+1. `names` 把 `load` 绑定到局部声明，把初始化表达式中的 `fetchItem` 绑定到导入的函数。
+2. `callables` 沿这两个绑定找到函数声明。函数的 `Signature` 已在定义环境中解析。
+3. `expressions` 用函数声明查返回类型，得到 `Item`，继而选择 `Item.save`。
+4. `calls` 分别消费函数值绑定和成员选择。投影后，`run` 读取 `load`，调用 `fetchItem` 和 `Item.save`。
+
+[模块语言](../internal/language/module/callables.go)按位置追踪不可变别名，遇到循环或无法证明的来源就停止。
+[Go](../internal/language/adapters/golang/callables.go)保留多次赋值提供的候选。
+需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
+[阶段测试](../internal/compiler/passes_test.go)在生成调用边前检查函数候选与结果类型。
+
 ### 成员选择与调用
 
 名称绑定先处理不依赖接收者类型的引用，按文档把需要接收者的引用序号保存在 `MemberUses`。
@@ -99,6 +127,11 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 ### 设计依据
 
+- *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
+  CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
+  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里用全局顺序和语言登记表表达执行计划，阶段测试验证事实何时可用。
+- Douglas Thain 的 *Introduction to Compilers and Language Design* 第二版 §7.5–7.6 在名称解析后沿符号链接检查表达式。
+  CodeGraph 把链接保存在本轮语义图中，求值时可直接读取，单文件 Facts 可跨轮复用。
 - *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。
   CodeGraph 使用声明身份和定义位置区分同名实体，保留原始源码名称。循环推导参考 §6.2 的工作队列。
 - [Go 编译器指南](https://go.dev/src/cmd/compile/README) 将类型检查和后续 IR 构建分开。
@@ -126,10 +159,11 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | contracts | 方法集、继承和签名 | 方法对应关系 |
 | names | 词法作用域、包成员、已绑定的导入 | 普通引用、值名称绑定、待选择的成员位置 |
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型 |
-| expressions | 名称、签名、接收者、类型层次 | 表达式的直接输入、收敛后的类型集合及成员选择 |
+| callables | 值名称绑定、函数声明、赋值与别名 | 按调用位置索引的函数候选及绑定依据 |
+| expressions | 名称、函数候选、签名、接收者、类型层次 | 表达式的直接输入、收敛后的类型集合及成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
-| calls | 调用位置、引用证明、接收者类型 | 直接调用目标、依据和缺口 |
+| calls | 调用位置、函数值绑定、成员选择、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
 | dispatch | 实参绑定、方法集和接口调用 | 保留接口目标，补充可能的实现及其来源 |
 | operations | 绑定和分派结果 | 语义操作和局部诊断，同一 token 可读、写并被捕获 |
@@ -153,8 +187,8 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 | 语言 | 参与的语言 Pass |
 |---|---|
-| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、expressions、references、calls、arguments、dispatch |
-| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、references、calls |
+| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、expressions、references、calls、arguments、dispatch |
+| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls |
 | [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，另在 expressions 求解参数注解 |
 | [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现，在 signatures 解析签名，在 expressions 推导类型和选择成员 |
 

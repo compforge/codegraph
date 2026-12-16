@@ -17,6 +17,7 @@ const (
 	Contracts     Phase = "contracts"
 	Names         Phase = "names"
 	Signatures    Phase = "signatures"
+	Callables     Phase = "callables"
 	Expressions   Phase = "expressions"
 	References    Phase = "references"
 	Calls         Phase = "calls"

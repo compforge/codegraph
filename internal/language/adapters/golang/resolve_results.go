@@ -45,7 +45,7 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 				return nil
 			}
 			at := semantic.SourceLocation{Path: source.Path, Span: hint.Site}
-			if b, ok := methods.graph.Names[at]; ok {
+			if b, ok := methods.graph.Callables[at]; ok {
 				for _, target := range b.Targets {
 					if err := declaration(target.Ref); err != nil {
 						return err
