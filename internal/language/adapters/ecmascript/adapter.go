@@ -36,6 +36,10 @@ func (Adapter) ExportName(f Facts, name string) (string, bool) {
 	return s, ok
 }
 func (Adapter) NestedImport(imp analysis.Import) bool { return false }
-func (a Adapter) Bind(ctx context.Context, s analysis.BuildScope, index *analysis.Index, limit int) (analysis.BindResult, error) {
-	return (module.Binder{Policy: a, ResolveMethods: methodRelations}).Bind(ctx, s, index, limit)
+func Passes(language string) analysis.Passes {
+	passes := module.Passes(Adapter{})
+	if language == "typescript" || language == "tsx" {
+		passes[analysis.Contracts] = methodRelations
+	}
+	return passes
 }

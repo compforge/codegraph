@@ -24,7 +24,11 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		if err := x.AttachDeclarations(context.Background(), []string{f.Path}); err != nil {
 			t.Fatal(err)
 		}
-		methods := &methodIndex{namespaces: &NamespaceIndex{Index: x}, shared: analysis.NewMethodIndex(x)}
+		g := &analysis.SemanticGraph{Index: x}
+		if err := g.IndexHierarchy(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		methods := (rules{}).methods(g)
 		call := analysis.Call{Name: "run", Span: analysis.Span{Start: 10, End: 20}, Targets: hints}
 		proofs, err := resolveCallTargets(context.Background(), f, call, files, &analysis.CallSite{Owner: 0}, methods, 10)
 		if err != nil || len(proofs) != 2 {

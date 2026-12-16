@@ -7,30 +7,29 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-type session struct {
-	scope   analysis.BuildScope
-	methods *methodIndex
+func methodsFor(g *analysis.SemanticGraph) *methodIndex {
+	return &methodIndex{namespaces: &NamespaceIndex{Index: g.Index}, shared: g.Hierarchy, types: g.Types, addressable: map[*GoType]*GoType{}}
 }
 
-func (s *session) contracts(ctx context.Context, g *analysis.SemanticGraph, limit int) ([]Edge, error) {
-	return resolveImplementations(ctx, g.Index, s.scope.Names, limit)
-}
-func (s *session) references(ctx context.Context, result *analysis.SemanticGraph, limit int) error {
-	index := result.Index
-	s.methods = &methodIndex{namespaces: newNamespaces(index), shared: analysis.NewMethodIndex(index), types: result.Types, addressable: map[*GoType]*GoType{}}
-	return resolveReferences(ctx, result, s.scope.Files, s.scope.Names, s.scope.Module, s.methods, limit)
+func contracts(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	edges, err := resolveImplementations(ctx, g.Index, paths, limit)
+	return g.RecordRelations(edges, nil, err)
 }
 
-func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit int) error {
-	files, names, module := s.scope.Files, s.scope.Names, s.scope.Module
-	methods := s.methods
+func references(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	return resolveReferences(ctx, g, g.Scope.Files, paths, methodsFor(g), limit)
+}
+
+func calls(ctx context.Context, g *analysis.SemanticGraph, names []string, limit int) error {
+	files := g.Scope.Files
+	methods := methodsFor(g)
 	namespaces := methods.namespaces
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		f := files[name]
-		imports := importedFiles(f, namespaces, module)
+		imports := namespaces.importedFiles(f)
 		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -40,7 +39,7 @@ func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit in
 				hints.Methods = []methodSelector{{name: call.Name, receivers: []*GoType{{Name: call.Receiver}}}}
 				call.Extension = hints
 			}
-			supplement, err := resolveCallTargets(ctx, f, call, files, module, methods, g.Remaining(limit))
+			supplement, err := resolveCallTargets(ctx, f, call, files, methods, g.Remaining(limit))
 			if err != nil {
 				return err
 			}

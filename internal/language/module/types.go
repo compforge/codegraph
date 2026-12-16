@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, names []string, module string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {

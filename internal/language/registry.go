@@ -18,18 +18,18 @@ type registration struct {
 
 // The registry is built once; mutable analysis state belongs to a Build session.
 var registrations = []registration{
-	{"go", analysis.Adapter{Extractor: golang.Adapter{}, Organizer: golang.Adapter{}, Binder: golang.Adapter{}, Describe: golang.Describe}},
-	{"python", analysis.Adapter{Extractor: python.Adapter{}, Organizer: python.Adapter{}, Binder: python.Adapter{}, Describe: python.Describe}},
-	{"javascript", ecmascriptAdapter()},
-	{"typescript", ecmascriptAdapter()},
-	{"tsx", ecmascriptAdapter()},
+	{"go", analysis.Adapter{Extractor: golang.Adapter{}, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
+	{"python", analysis.Adapter{Extractor: python.Adapter{}, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
+	ecmascriptRegistration("javascript"),
+	ecmascriptRegistration("typescript"),
+	ecmascriptRegistration("tsx"),
 	{"gomod", analysis.Adapter{Extractor: project.Adapter{}, Organizer: project.Adapter{}, Describe: project.Describe}},
 	{"toml", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 	{"json", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 }
 
-func ecmascriptAdapter() analysis.Adapter {
-	return analysis.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Binder: ecmascript.Adapter{}, Describe: ecmascript.Describe}
+func ecmascriptRegistration(language string) registration {
+	return registration{language, analysis.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
 }
 func Lookup(name string) analysis.Adapter {
 	for _, r := range registrations {

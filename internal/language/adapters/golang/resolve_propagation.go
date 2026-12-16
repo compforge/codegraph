@@ -26,7 +26,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 	return structuralType(path, m.addressable[shape])
 }
 
-func goReceiverValues(ctx context.Context, source analysis.Facts, hint *GoType, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) (analysis.TypeSet, error) {
+func goReceiverValues(ctx context.Context, source analysis.Facts, hint *GoType, files map[string]analysis.Facts, methods *methodIndex, limit int) (analysis.TypeSet, error) {
 	if hint == nil {
 		return nil, nil
 	}
@@ -37,16 +37,16 @@ func goReceiverValues(ctx context.Context, source analysis.Facts, hint *GoType, 
 	return methods.types.TypeOf(ctx, site, func(site analysis.ExpressionKey, read analysis.ReadType) (analysis.TypeSet, error) {
 		step := *methods
 		step.read = read
-		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, module, &step, limit)
+		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, &step, limit)
 	})
 }
 
-func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) (analysis.TypeSet, error) {
+func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, files map[string]analysis.Facts, methods *methodIndex, limit int) (analysis.TypeSet, error) {
 	if hint.Kind == "result" {
-		return goCallResultTypes(ctx, source, hint, files, module, methods, limit)
+		return goCallResultTypes(ctx, source, hint, files, methods, limit)
 	}
 	if hint.Kind == "member" {
-		members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, module, methods, limit)
+		members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, methods, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -71,7 +71,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 	seen := map[container]bool{}
 	var project func(analysis.Facts, *GoType, bool) error
 	project = func(owner analysis.Facts, typ *GoType, addressable bool) error {
-		values, err := goReceiverValues(ctx, owner, typ, files, module, methods, limit)
+		values, err := goReceiverValues(ctx, owner, typ, files, methods, limit)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func inferReceiver(ctx context.Context, source analysis.Facts, hint *GoType, fil
 				out = append(out, methods.projectedValue(origin.Path, element, shape.Kind == "array" && (shape.Slice || canAddress)))
 				continue
 			}
-			for _, root := range goNamedTypeRefs(origin, shape, files, module, methods) {
+			for _, root := range goNamedTypeRefs(origin, shape, files, methods.namespaces) {
 				key := container{root, canAddress}
 				if seen[key] {
 					continue

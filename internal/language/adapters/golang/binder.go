@@ -2,53 +2,46 @@ package golang
 
 import (
 	"context"
+	"path"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func (Adapter) Bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index, limit int) (analysis.BindResult, error) {
-	edges, issues, err := bind(ctx, scope, index, limit)
-	if err != nil {
-		return analysis.BindResult{}, err
+func Passes() analysis.Passes {
+	return analysis.Passes{
+		analysis.Imports:    bindImports,
+		analysis.Receivers:  bindReceivers,
+		analysis.Heritage:   bindHeritage,
+		analysis.Contracts:  contracts,
+		analysis.References: references,
+		analysis.Calls:      calls,
+		analysis.Arguments:  arguments,
+		analysis.Dispatch:   dispatch,
 	}
-	s := session{scope: scope}
-	return analysis.BindResult{Edges: edges, Issues: issues, Contracts: s.contracts, Passes: map[analysis.Phase]analysis.Pass{
-		analysis.References: s.references,
-		analysis.Calls:      s.calls,
-		analysis.Arguments:  s.arguments,
-		analysis.Dispatch:   s.dispatch,
-	}}, nil
 }
-func bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index, limit int) ([]Edge, []Gap, error) {
-	files, names, module := scope.Files, scope.Names, scope.Module
-	namespaces := newNamespaces(index)
-	edges, issues, err := resolveTypeRelations(ctx, files, names, module, namespaces, limit)
-	if err != nil {
-		return nil, nil, err
-	}
-	add := func(e Edge) error {
-		if len(edges) >= limit {
-			return ErrEdgeLimit
-		}
-		edges = append(edges, e)
-		return nil
-	}
-	for _, name := range names {
+
+func bindHeritage(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{Index: g.Index}, limit))
+}
+
+func bindReceivers(ctx context.Context, g *analysis.SemanticGraph, paths []string, _ int) error {
+	index := g.Index
+	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return err
 		}
-		f := files[name]
+		f := index.Files[name]
 		for i, d := range f.Declarations {
 			if d.Receiver == "" {
 				continue
 			}
 			var targets []Ref
-			for _, target := range namespaces.Namespace(namespaces.Roots[name]).Members(d.Receiver) {
+			for _, target := range index.Namespace(index.Roots[name]).Members(d.Receiver) {
 				if !target.IsDeclaration() {
 					continue
 				}
-				switch files[target.Path].Declarations[target.Declaration].Kind {
+				switch index.Files[target.Path].Declarations[target.Declaration].Kind {
 				case "struct", "interface", "type", "type_alias":
 				default:
 					continue
@@ -60,79 +53,89 @@ func bind(ctx context.Context, scope analysis.BuildScope, index *analysis.Index,
 			}
 			confidence := analysis.Exact
 			if len(targets) == 0 {
-				issues = append(issues, Gap{Path: name, Code: "unresolved_receiver", Reference: d.Receiver, Relation: "contains", Span: d.Span})
+				g.Gaps = append(g.Gaps, Gap{Path: name, Code: "unresolved_receiver", Reference: d.Receiver, Relation: "contains", Span: d.Span})
 			} else if len(targets) > 1 {
 				confidence = analysis.Constrained
 			}
 			for _, owner := range targets {
-				if err := add(Edge{Source: owner, Target: analysis.SourceRef(name, i), Kind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span}); err != nil {
-					return nil, nil, err
+				index.Add(Edge{Source: owner, Target: analysis.SourceRef(name, i), Kind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
+				if err := index.Err(); err != nil {
+					return err
 				}
 			}
 		}
-		for importIndex, imp := range f.Imports {
-			if f.External != nil && f.External.Import(importIndex) {
+
+	}
+	return nil
+}
+
+func bindImports(ctx context.Context, g *analysis.SemanticGraph, paths []string, _ int) error {
+	x := g.Index
+	packages := map[string][]Ref{}
+	seen := map[Ref]bool{}
+	for _, p := range paths {
+		root, ok := x.Roots[p]
+		if !ok || seen[root] || strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		seen[root] = true
+		dir := path.Dir(p)
+		packages[dir] = append(packages[dir], root)
+	}
+	for _, name := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		f := x.Files[name]
+		for i, imp := range f.Imports {
+			if f.External != nil && f.External.Import(i) {
 				continue
 			}
-			targets := namespaces.GoImportFiles(imp.Path)
-			var gitlinks []string
-			if dir, ok := namespaces.Resolution.GoImportDir(imp.Path); ok {
-				gitlinks = index.GitlinkPaths([]string{dir})
+			var targets []Ref
+			var links []string
+			if dir, ok := x.Resolution.GoImportDir(imp.Path); ok {
+				targets = packages[dir]
+				links = x.GitlinkPaths([]string{dir})
 			}
-			for _, target := range gitlinks {
-				if err := add(Edge{Source: analysis.DocumentRef(name), Target: analysis.DocumentRef(target), Kind: "imports", Confidence: "exact", Basis: "gitlink_boundary", Path: name, Span: imp.Span}); err != nil {
-					return nil, nil, err
+			if len(targets)+len(links) == 0 {
+				g.Gaps = append(g.Gaps, Gap{Path: name, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
+				continue
+			}
+			item := analysis.ImportItemRef(name, i, -1)
+			entity := x.Entities[item]
+			if imp.Alias == "" && len(targets) == 1 {
+				binding := *entity.Binding
+				binding.LocalName = x.Entities[targets[0]].Name
+				entity.Name, entity.Binding = binding.LocalName, &binding
+				x.Entities[item] = entity
+			}
+			// The document and source occurrence share a single resolution.
+			add := func(target Ref, basis string, confidence analysis.Confidence) error {
+				edge := Edge{Source: analysis.DocumentRef(name), Target: target, Kind: "imports", Confidence: confidence, Basis: basis, Path: name, Span: imp.Span}
+				x.Add(edge)
+				edge.Source = item
+				x.Add(edge)
+				if entity.Binding.Form == "namespace" && !target.IsDocument() {
+					edge.Kind = "aliases"
+					x.Add(edge)
 				}
+				return x.Err()
 			}
-			if len(targets)+len(gitlinks) == 0 {
-				issues = append(issues, Gap{Path: name, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
+			for _, link := range links {
+				if err := add(analysis.DocumentRef(link), "gitlink_boundary", analysis.Exact); err != nil {
+					return err
+				}
 			}
 			confidence := analysis.Exact
-			if namespaces.PackageCount(targets) > 1 {
+			if len(targets) > 1 {
 				confidence = analysis.Constrained
 			}
-			if imp.Alias == "" && len(targets) > 0 && namespaces.PackageCount(targets) == 1 {
-				ref := analysis.ImportItemRef(name, importIndex, -1)
-				entity := index.Entities[ref]
-				binding := *entity.Binding
-				binding.LocalName = files[targets[0]].Package
-				entity.Name, entity.Binding = binding.LocalName, &binding
-				index.Entities[ref] = entity
-			}
-			seenPackages := map[analysis.Ref]bool{}
 			for _, target := range targets {
-				key := namespaces.Roots[target]
-				if !seenPackages[key] {
-					if err := add(Edge{Source: analysis.SourceRef(name, -1), Target: key, Kind: "imports", Confidence: confidence, Basis: "package_import", Path: name, Span: imp.Span}); err != nil {
-						return nil, nil, err
-					}
-					seenPackages[key] = true
-				}
-
-			}
-		}
-
-	}
-	// Source imports share the resolver's package evidence, including gitlink boundaries.
-	originals := append([]Edge(nil), edges...)
-	for _, name := range names {
-		for _, item := range analysis.ModuleItems(files[name]) {
-			for _, edge := range originals {
-				if edge.Kind != "imports" || edge.Path != name || edge.Span != item.Span {
-					continue
-				}
-				edge.Source = item.Ref
-				if err := add(edge); err != nil {
-					return nil, nil, err
-				}
-				if item.Binding.Form == "namespace" && !edge.Target.IsDocument() {
-					edge.Kind = "aliases"
-					if err := add(edge); err != nil {
-						return nil, nil, err
-					}
+				if err := add(target, "package_import", confidence); err != nil {
+					return err
 				}
 			}
 		}
 	}
-	return edges, issues, nil
+	return nil
 }

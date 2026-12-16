@@ -23,7 +23,11 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	} {
 		x.Add(e)
 	}
-	m := NewMethodIndex(x)
+	g := &SemanticGraph{Index: x}
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	m := g.Hierarchy
 	lookup := func(roots []BindingTarget) []MethodTarget {
 		t.Helper()
 		got, err := m.Lookup(context.Background(), roots, "run", func(Ref) bool { return true }, 10)
@@ -36,11 +40,31 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	if first[0].Confidence != Constrained {
 		t.Fatal(first)
 	}
-	m.Bases[a][0], m.Bases[a][1] = m.Bases[a][1], m.Bases[a][0]
+	m.clauses[a][0], m.clauses[a][1] = m.clauses[a][1], m.clauses[a][0]
 	if got := lookup([]BindingTarget{{a, Exact}}); !reflect.DeepEqual(first, got) {
 		t.Fatal(first, got)
 	}
 	if got := lookup([]BindingTarget{{a, Speculative}}); got[0].Confidence != Speculative {
 		t.Fatal(got)
+	}
+}
+
+// +case=Only extends permits inherited member lookup. Contracts derived later cannot change the hierarchy.
+func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
+	g := NewSemanticGraph(NewBuildScope(map[string]Facts{}, ""), Limits{})
+	class, contract, method := SyntheticRef("C"), SyntheticRef("I"), SyntheticRef("send")
+	g.Index.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "send"}}})
+	g.Index.Add(Edge{Source: contract, Target: method, Kind: "contains", Confidence: Exact})
+	g.Index.Add(Edge{Source: class, Target: contract, Kind: "implements", Confidence: Exact})
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	g.Index.Add(Edge{Source: method, Target: contract, Kind: "implements", Confidence: Constrained})
+	for range g.Hierarchy.Clauses(method) {
+		t.Fatal("derived contract became a type clause")
+	}
+	found, err := g.Hierarchy.LookupMember(t.Context(), []BindingTarget{{class, Exact}}, "send", func(Ref) bool { return true }, 10)
+	if err != nil || len(found) != 0 {
+		t.Fatalf("implements exposed an inherited member: %v %v", found, err)
 	}
 }

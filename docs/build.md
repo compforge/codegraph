@@ -157,7 +157,11 @@ CodeGraph 把源码编译成可查询的静态依赖图。每次构建创建一�
 | declarations | Document 和声明事实 | 实体身份、声明组、声明来源 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| bindings | 作用域、成员和导入 | 导入导出、继承、接收者归属 |
+| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
+| imports | 组织根、模块目标或 Go 包路径、导入和导出项 | 导入目标、别名和重导出关系 |
+| receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
+| heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
+| hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
 | references | 作用域、类型查询、成员索引 | 引用目标、操作类别、未解析原因 |
@@ -178,11 +182,32 @@ CodeGraph 把源码编译成可查询的静态依赖图。每次构建创建一�
 这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
 [阶段测试](../internal/pipeline/passes_test.go) 在投影前分别检查这些中间事实。
 
+### 语言如何选择 Pass
+
+[语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
+[Pipeline](../internal/pipeline/build.go) 规定全局顺序，语言按需登记其中的阶段。
+每次调用只传入本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序以上表为准。
+
+| 语言 | 参与的语言 Pass |
+|---|---|
+| [Go](../internal/language/adapters/golang/binder.go) | imports、receivers、heritage、contracts、references、calls、arguments、dispatch |
+| [Python](../internal/language/adapters/python/adapter.go)、JavaScript | [共享模块规则](../internal/language/module/stages.go)提供 module targets、imports、heritage、references、calls |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现 |
+
+语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
+例如，`app.js` 通过 `bridge.ts` 重导出使用 `impl.tsx` 的函数。三个语言单元先完成 module targets，
+所以即使 imports 先处理 JavaScript，也能读取 TypeScript 已解析的模块目标。
+Go 在 imports 绑定到 Package，后续类型及调用解析按包身份读取成员和来源文件。
+
+共用的 hierarchy 阶段在 contracts 前索引显式类型关系。方法查找只沿 extends 继承，
+contracts 可以同时读取 extends 和 implements。后续推导出的方法实现关系不会被当作新的源码类型子句。
+
 ### 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `SemanticGraph`。语言专有规则由适配器在
-`BindResult.Passes` 中登记，由 `compilation.passes` 统一排序。未参与的语言可以省略该阶段。
+第一个消费者运行前插入 Pass。通用规则直接操作 `SemanticGraph`。语言专有规则若符合已有阶段的输入和产物，
+只在适配器的 `Passes` 中登记。需要新阶段时，在 [Phase](../internal/analysis/stages.go) 定义名称，
+在 `compilation.passes` 中指定位置，并更新[阶段测试](../internal/pipeline/passes_test.go)。
 存在循环依赖的类型推导使用下文的工作队列。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
 验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
 
@@ -226,7 +251,8 @@ Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
 ## 共享索引
 
 `BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`BindResult` 返回关系贡献、诊断及本轮各语言 Pass。
+`Index.Modules` 保存逐条导入的模块匹配结果，`Index.ImportTargets` 按来源返回已绑定的导入目标。
+`SemanticGraph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 Python/ECMAScript 的 dialect 在单文件提取中登记脱离 AST 的 SymbolTable，后续引用、调用和
 接收者类型线索共享其查找结果；语言实现负责声明位置、父级跳转、参数和块等规则。
 普通函数调用复用标识符引用的绑定结果；未提取到词法父级不证明顶层可见。

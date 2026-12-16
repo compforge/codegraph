@@ -58,6 +58,7 @@ type Index struct {
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
+	Modules       map[ImportKey]ModuleMatch
 	Files         map[string]Facts
 	Entities      map[Ref]Entity
 	Roots         map[string]Ref
@@ -67,6 +68,7 @@ type Index struct {
 	EvidenceCount int
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
+	imports       map[Ref][]Ref
 	Uses          map[string][]Use
 }
 
@@ -93,6 +95,11 @@ func (x *Index) Add(e Edge) {
 	}
 	e = x.Edges[len(x.Edges)-1]
 	switch e.Kind {
+	case "imports":
+		if x.imports == nil {
+			x.imports = make(map[Ref][]Ref)
+		}
+		x.imports[e.Source] = append(x.imports[e.Source], e.Target)
 	case "declares":
 		x.contributions[e.Target] = append(x.contributions[e.Target], len(x.Edges)-1)
 	case "contains":
@@ -108,6 +115,9 @@ func (x *Index) Add(e Edge) {
 		x.members[e.Source][name] = append(x.members[e.Source][name], e.Target)
 	}
 }
+
+// ImportTargets returns the resolved endpoints of one source item or document.
+func (x *Index) ImportTargets(source Ref) []Ref { return x.imports[source] }
 
 // AddSources registers source entities before any organization or membership.
 func (x *Index) AddSources(ctx context.Context, names []string) error {

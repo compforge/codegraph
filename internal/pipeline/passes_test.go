@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -173,6 +174,74 @@ func TestCompositeKeyNeedsBinding(t *testing.T) {
 		}
 		if ops := g.Operations[f.Path]; len(ops) != 1 || ops[0].Kind != want {
 			t.Fatalf("resolved=%v operations=%v", resolved, ops)
+		}
+	}
+}
+
+// +case=The JS importer runs before the TS re-export, yet both see the complete module graph.
+// +link=component://docs/build.md
+func TestModuleTargetsAcrossLanguages(t *testing.T) {
+	files := map[string]analysis.Facts{}
+	for path, src := range map[string]string{
+		"app.js":    "import { run } from './bridge'; export function start(){ run() }",
+		"bridge.ts": "export { run } from './impl'",
+		"impl.tsx":  "export function run() {}",
+	} {
+		f, err := language.Extract(t.Context(), path, []byte(src), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = f
+	}
+	scope, _ := language.Prepare(analysis.NewBuildScope(files, ""))
+	c := Analyzer{Lookup: language.Lookup, Limits: analysis.Limits{Entities: 100, Relations: 200, Evidence: 300}}.compile(scope)
+	for _, pass := range c.passes() {
+		if err := pass.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", pass.name, err)
+		}
+		switch pass.name {
+		case "module targets":
+			for path, want := range map[string]string{"app.js": "bridge.ts", "bridge.ts": "impl.tsx"} {
+				f := files[path]
+				if len(f.Imports) != 1 {
+					t.Fatalf("%s: %v", path, f.Imports)
+				}
+				match := c.Index.Modules[f.Imports[0].Key(path)]
+				if !slices.Equal(match.Documents, []string{want}) {
+					t.Fatalf("%s: %+v", path, match)
+				}
+			}
+			if len(c.Index.ImportTargets(analysis.DocumentRef("app.js"))) != 0 {
+				t.Fatal("module resolution already published an import")
+			}
+		case "calls":
+			sites := c.Calls["app.js"]
+			if len(sites) != 1 || len(sites[0].Targets) != 1 || sites[0].Targets[0].Target.Path != "impl.tsx" {
+				t.Fatalf("call did not follow re-export: %+v", sites)
+			}
+		}
+	}
+}
+
+// +case=Each built-in declares the phases it participates in before any files are bound.
+func TestLanguagePassPlans(t *testing.T) {
+	shared := []analysis.Phase{analysis.ModuleTargets, analysis.Imports, analysis.Heritage, analysis.References, analysis.Calls}
+	typed := slices.Insert(slices.Clone(shared), 3, analysis.Contracts)
+	for lang, want := range map[string][]analysis.Phase{
+		"go":     {analysis.Imports, analysis.Receivers, analysis.Heritage, analysis.Contracts, analysis.References, analysis.Calls, analysis.Arguments, analysis.Dispatch},
+		"python": shared, "javascript": shared, "typescript": typed, "tsx": typed,
+		"gomod": nil,
+	} {
+		adapter := language.Lookup(lang)
+		var got []analysis.Phase
+		for _, pass := range (&compilation{SemanticGraph: &analysis.SemanticGraph{}}).passes() {
+			phase := analysis.Phase(pass.name)
+			if adapter.Passes[phase] != nil {
+				got = append(got, phase)
+			}
+		}
+		if !slices.Equal(got, want) || len(got) != len(adapter.Passes) {
+			t.Errorf("%s registered %d, ran in order %v, want %v", lang, len(adapter.Passes), got, want)
 		}
 	}
 }

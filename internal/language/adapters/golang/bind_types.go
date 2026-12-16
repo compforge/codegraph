@@ -7,21 +7,12 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func goTypeTargets(f analysis.Facts, name, qualifier string, files map[string]analysis.Facts, namespaces *NamespaceIndex, module string) []bindingTarget {
-	paths := namespaces.ScopeFiles(f)
+func goTypeTargets(f analysis.Facts, name, qualifier string, files map[string]analysis.Facts, namespaces *NamespaceIndex) []bindingTarget {
+	var paths []string
 	if qualifier != "" {
-		paths = nil
-		for _, imp := range f.Imports {
-			for _, p := range namespaces.GoImportFiles(imp.Path) {
-				alias := imp.Alias
-				if alias == "" {
-					alias = files[p].Package
-				}
-				if alias == qualifier {
-					paths = append(paths, p)
-				}
-			}
-		}
+		paths = namespaces.importedFiles(f)[qualifier]
+	} else {
+		paths = namespaces.ScopeFiles(f)
 	}
 	allowed := map[string]bool{}
 	for _, p := range paths {
@@ -48,7 +39,7 @@ func goTypeTargets(f analysis.Facts, name, qualifier string, files map[string]an
 	return uniqueBindingTargets(out)
 }
 
-func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, names []string, module string, namespaces *NamespaceIndex, limit int) ([]Edge, []Gap, error) {
+func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Gap, error) {
 	var edges []Edge
 	var issues []Gap
 	add := func(e Edge) error {
@@ -71,7 +62,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]analysis.Facts, 
 				return nil, nil, err
 			}
 			var targets []bindingTarget
-			targets = goTypeTargets(f, hint.Name, hint.Module, files, namespaces, module)
+			targets = goTypeTargets(f, hint.Name, hint.Module, files, namespaces)
 			var eligible []bindingTarget
 			for _, target := range targets {
 				if !target.IsDeclaration() {

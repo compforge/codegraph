@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysis.Facts, methods *methodIndex, limit int) ([]Edge, []Issue, error) {
+func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysis.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {
@@ -23,9 +23,9 @@ func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysi
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		targets := methods.namespaces.ModulePaths(f, imp)
-		gitlinks := methods.namespaces.GitlinkPaths(methods.namespaces.ImportPaths(f, imp))
-		confidence := methods.namespaces.ImportConfidence(f, imp, len(targets)+len(gitlinks))
+		targets := namespaces.ModulePaths(f, imp)
+		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
+		confidence := namespaces.ImportConfidence(f, imp, len(targets)+len(gitlinks))
 		if len(targets)+len(gitlinks) == 0 {
 			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
 		}
@@ -35,12 +35,12 @@ func bindImports(ctx context.Context, f analysis.Facts, files map[string]analysi
 			}
 		}
 		for _, target := range targets {
-			if err := add(Edge{Source: analysis.SourceRef(f.Path, -1), Target: methods.namespaces.Roots[target], Kind: "imports", Confidence: confidence, Basis: methods.namespaces.ImportBasis(f, imp), Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(Edge{Source: analysis.SourceRef(f.Path, -1), Target: namespaces.Roots[target], Kind: "imports", Confidence: confidence, Basis: namespaces.ImportBasis(f, imp), Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
 			}
 		}
 	}
-	binder := moduleBinder{ctx, files, limit - len(edges), methods.namespaces}
+	binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
 	symbolEdges, gaps, err := binder.importEdges(f)
 	if err != nil {
 		return nil, nil, err

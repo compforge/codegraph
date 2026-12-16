@@ -15,6 +15,14 @@ type ImportResolution struct {
 	Confidence Confidence
 	Basis      string
 }
+
+// ModuleMatch contains only targets present in the snapshot. An explicit
+// resolution may have candidate paths outside it, which still affect confidence.
+type ModuleMatch struct {
+	Documents []string
+	Gitlinks  []string
+}
+
 type ResolutionContext struct {
 	GoModules map[string]string
 	Imports   map[ImportKey]ImportResolution

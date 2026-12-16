@@ -6,15 +6,16 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit int) error {
-	files := s.scope.Files
-	for _, path := range s.scope.Names {
+func (r rules) calls(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	files := g.Scope.Files
+	methods := r.methods(g)
+	for _, path := range paths {
 		f := files[path]
 		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			proofs, err := resolveCallTargets(ctx, f, call, files, site, s.methods, g.Remaining(limit))
+			proofs, err := resolveCallTargets(ctx, f, call, files, site, methods, g.Remaining(limit))
 			if err != nil {
 				return err
 			}
@@ -32,7 +33,7 @@ func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit in
 			if site.Callee != nil && site.Callee.Basis == basis {
 				targets = site.Callee.Targets
 			} else if call.Imported {
-				binder := moduleBinder{ctx, files, g.Remaining(limit), s.methods.namespaces}
+				binder := moduleBinder{ctx, files, g.Remaining(limit), methods.namespaces}
 				targets, _, err = binder.useTargets(f, call.Name, call.Receiver, call.Span)
 				if err != nil {
 					return err

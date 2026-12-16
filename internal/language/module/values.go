@@ -9,7 +9,7 @@ import (
 
 type valueResolver struct {
 	moduleBinder
-	members *analysis.MethodIndex
+	members *analysis.TypeHierarchy
 	types   *analysis.TypeFlow
 }
 

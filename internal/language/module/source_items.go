@@ -53,7 +53,7 @@ func sourceItemEdges(ctx context.Context, f analysis.Facts, namespaces *Namespac
 				return nil, err
 			}
 		}
-		for _, p := range namespaces.GitlinkPaths(namespaces.ImportPaths(f, imp)) {
+		for _, p := range namespaces.Modules[imp.Key(f.Path)].Gitlinks {
 			if err := add(item, analysis.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
 				return nil, err
 			}

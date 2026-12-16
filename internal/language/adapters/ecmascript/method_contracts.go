@@ -11,47 +11,31 @@ import (
 
 // Start at each bound parent, not at the declaring class, where the new method
 // would shadow the very declaration we want to find.
-func methodRelations(ctx context.Context, index *analysis.Index, methods *analysis.MethodIndex, heritage []analysis.Edge, limit int) ([]analysis.Edge, error) {
-	parents := map[analysis.Ref][]analysis.Edge{}
-	var paths []string
-	seen := map[string]bool{}
-	for _, e := range heritage {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		f := index.Files[e.Source.Path]
-		if f.Language != "typescript" && f.Language != "tsx" || e.Source == e.Target || index.Entities[e.Source].Kind != pkg.Class {
-			continue
-		}
-		if e.Kind == pkg.Extends && index.Entities[e.Target].Kind != pkg.Class {
-			continue
-		}
-		parents[e.Source] = append(parents[e.Source], e)
-		if !seen[f.Path] {
-			paths = append(paths, f.Path)
-			seen[f.Path] = true
-		}
-	}
+func methodRelations(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+	index := g.Index
 	var edges []analysis.Edge
 	for _, path := range paths {
 		f := index.Files[path]
 		for i, d := range f.Declarations {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return err
 			}
 			if d.Parent < 0 || d.Kind != "method" || d.Method == nil || d.Name == "constructor" || strings.HasPrefix(d.Name, "#") {
 				continue
 			}
 			owner := analysis.DeclarationRef(path, d.Parent)
-			if len(parents[owner]) == 0 || len(index.Namespace(owner).Members(d.Name)) != 1 {
+			if index.Entities[owner].Kind != pkg.Class || len(index.Namespace(owner).Members(d.Name)) != 1 {
 				continue
 			}
 			source := analysis.DeclarationRef(path, i)
-			for _, parent := range parents[owner] {
+			for _, parent := range g.Hierarchy.Clauses(owner) {
+				if parent.Source == parent.Target || parent.Kind == pkg.Extends && index.Entities[parent.Target].Kind != pkg.Class {
+					continue
+				}
 				root := analysis.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
-				targets, err := methods.Lookup(ctx, []analysis.BindingTarget{root}, d.Name, func(analysis.Ref) bool { return true }, limit-len(edges))
+				targets, err := g.Hierarchy.Lookup(ctx, []analysis.BindingTarget{root}, d.Name, func(analysis.Ref) bool { return true }, limit-len(edges))
 				if err != nil {
-					return nil, err
+					return err
 				}
 				if len(targets) != 1 || targets[0].Ref == source {
 					continue
@@ -69,7 +53,7 @@ func methodRelations(ctx context.Context, index *analysis.Index, methods *analys
 			}
 		}
 	}
-	return edges, nil
+	return g.RecordRelations(edges, nil, nil)
 }
 
 // Structural candidates only. TypeScript allows a method to ignore trailing

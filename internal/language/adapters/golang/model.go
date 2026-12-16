@@ -18,7 +18,7 @@ func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return analysis.U
 
 type methodIndex struct {
 	namespaces  *NamespaceIndex
-	shared      *analysis.MethodIndex
+	shared      *analysis.TypeHierarchy
 	types       *analysis.TypeFlow
 	read        analysis.ReadType
 	addressable map[*GoType]*GoType
