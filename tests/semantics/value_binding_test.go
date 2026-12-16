@@ -886,3 +886,150 @@ const cycle: A = { run(x) { x.title } }`
 		}
 	}
 }
+
+// +case=A static factory supplies its declared result across imports, aliases and await. Instance methods on the result use the same type proof.
+func TestStaticMethodBinding(t *testing.T) {
+	const model = `export class Session { ready = true; save() {} }
+export class Factory {
+    static async open<T>(arg: T): Promise<Session> { throw 0 }
+    static current(): Session { throw 0 }
+    static active: Session
+    current(): number { return 0 }
+}`
+	const use = `import { Source as Maker } from "./index"
+import * as api from "./model"
+import type { Factory as Contract } from "./model"
+class Session { save() {} }
+class Local extends Maker {}
+export async function run(instance: Contract) {
+    const Alias = Maker
+    const item = await Maker.open(1)
+    item.save()
+    Alias.current().save()
+    Alias.active.save()
+    api.Factory.current().save()
+    Local.current().save()
+    instance.current()
+    return item.ready
+}`
+	for _, ext := range []string{".ts", ".tsx"} {
+		t.Run(ext, func(t *testing.T) {
+			path := "use" + ext
+			g, report, err := cg.Build(t.Context(), "static", []cg.Document{
+				{Path: "model.ts", Content: []byte(model)},
+				{Path: "index.ts", Content: []byte(`export { Factory as Source } from "./model"`)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]int{
+				"Maker.open(1)":       strings.Index(model, "open<T>"),
+				"instance.current()":  strings.Index(model, "current(): number"),
+				"ready":               strings.Index(model, "ready ="),
+				"active":              strings.Index(model, "active: Session"),
+				"Alias.active.save()": strings.Index(model, "save()"),
+				"item.save()":         strings.Index(model, "save()"),
+			}
+			for _, recv := range []string{"Alias", "api.Factory", "Local"} {
+				want[recv+".current()"] = strings.Index(model, "current(): Session")
+				want[recv+".current().save()"] = strings.Index(model, "save()")
+			}
+			for _, r := range g.Relations() {
+				if r.Location.Path != path || r.Kind != cg.Calls && r.Kind != cg.Reads {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Kind != cg.Method && n.Kind != cg.Field {
+					continue
+				}
+				expr := use[r.Location.StartByte:r.Location.EndByte]
+				at, ok := want[expr]
+				if !ok || n.Location.Path != "model.ts" || n.NameLocation.StartByte != at || r.Confidence != cg.Constrained {
+					t.Errorf("unexpected %s %s -> %s at %+v (%s)", r.Kind, expr, n.QualifiedName, n.NameLocation, r.Confidence)
+				}
+				delete(want, expr)
+			}
+			if len(want) != 0 {
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+			}
+		})
+	}
+}
+
+// +case=Class values and instances have separate members. Shadowing and type-only imports cannot establish a static factory.
+func TestStaticMethodBoundaries(t *testing.T) {
+	const use = `import { Factory } from "./model"
+import type { Factory as TypeOnly } from "./model"
+import { Hidden, LocalType } from "./types"
+class Local { static build() {} work() {} }
+function check(obj: Factory, local: Local) {
+    obj.create()
+    Factory.close()
+    Local.work()
+    local.build()
+    TypeOnly.create()
+    Hidden.create()
+    LocalType.create()
+    let value = new Local()
+    value.build()
+    return Factory.create().ready
+}
+function shadow(Factory: unknown, Local: unknown) { Factory.create(); Local.build() }`
+	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+		{Path: "use.ts", Content: []byte(use)},
+		{Path: "model.ts", Content: []byte(`export class Factory { static create(): Promise<Factory> { throw 0 }; close() {}; ready = true }`)},
+		{Path: "types.ts", Content: []byte(`export type { Factory as Hidden } from "./model"
+import { Factory } from "./model"
+export type { Factory as LocalType }`)},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Location.Path != "use.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.Kind != cg.Method && n.Kind != cg.Field {
+			continue
+		}
+		if n.QualifiedName != "Factory.create" || r.Location.StartByte != strings.Index(use, "Factory.create().ready") || r.Kind != cg.Calls {
+			t.Errorf("unexpected %s to %s on line %d", r.Kind, n.QualifiedName, r.Location.Line)
+		}
+		hits++
+	}
+	if hits != 1 {
+		t.Fatalf("got %d targets, want only the unshadowed static call", hits)
+	}
+}
+
+// +case=The lexical receiver of a static method looks up the static side, including inherited methods.
+func TestStaticMethodLexicalReceiver(t *testing.T) {
+	const src = `class Base { static pick() {} }
+class Child extends Base {
+    pick() {}
+    static fromClass() { this.pick() }
+    fromInstance() { this.pick() }
+}`
+	g, _, err := cg.Build(t.Context(), "lexical", []cg.Document{{Path: "entry.ts", Content: []byte(src)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"Child.fromClass": "Base.pick", "Child.fromInstance": "Child.pick"}
+	for _, r := range g.Relations() {
+		if r.Kind != cg.Calls {
+			continue
+		}
+		from, _ := g.Node(r.Source)
+		to, _ := g.Node(r.Target)
+		if want[from.QualifiedName] != to.QualifiedName || r.Confidence != cg.Constrained {
+			t.Errorf("unexpected call %s -> %s (%s)", from.QualifiedName, to.QualifiedName, r.Confidence)
+		}
+		delete(want, from.QualifiedName)
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing calls %v", want)
+	}
+}

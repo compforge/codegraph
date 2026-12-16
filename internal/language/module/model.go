@@ -1,10 +1,6 @@
 package module
 
-import (
-	"context"
-
-	"github.com/compforge/codegraph/internal/analysis"
-)
+import "github.com/compforge/codegraph/internal/analysis"
 
 type Ref = analysis.Ref
 type Edge = analysis.Edge
@@ -23,8 +19,4 @@ type methodIndex struct {
 	names      []string
 	shared     *analysis.MethodIndex
 	types      *analysis.TypeFlow
-}
-
-func (m *methodIndex) lookup(ctx context.Context, roots []bindingTarget, name string, limit int) ([]analysis.MethodTarget, error) {
-	return m.shared.Lookup(ctx, roots, name, func(r Ref) bool { return true }, limit)
 }

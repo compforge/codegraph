@@ -92,7 +92,13 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		if hint.Kind == "constructor" {
 			targets = append(targets, classes...)
 		} else if len(classes) > 0 {
-			found, err := methods.lookup(ctx, classes, hint.Name, limit-len(edges))
+			// A lexical this in a static member denotes the class. Other
+			// receiver hints describe instances (annotations or new).
+			static := hint.Basis == "lexical_receiver" && source.IsDeclaration() && isStatic(f, f.Declarations[source.Declaration])
+			found, err := methods.shared.Lookup(ctx, classes, hint.Name, func(r Ref) bool {
+				target := files[r.Path]
+				return isStatic(target, target.Declarations[r.Declaration]) == static
+			}, limit-len(edges))
 			if err != nil {
 				return nil, err
 			}
@@ -102,7 +108,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			}
 		} else if hint.Basis == "method_name" {
 			for i, d := range f.Declarations {
-				if d.Kind == "method" && d.Name == hint.Name {
+				if d.Kind == "method" && d.Name == hint.Name && !isStatic(f, d) {
 					targets = append(targets, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.Speculative})
 				}
 			}
@@ -134,4 +140,8 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 	}
 	return edges, nil
+}
+
+func isStatic(f analysis.Facts, d analysis.Declaration) bool {
+	return f.Values != nil && f.Values.Static[d.NameSpan]
 }
