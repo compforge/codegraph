@@ -172,6 +172,12 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 和它的 src 子目录。这样同项目的 tests 目录可以引用旁边的包。
 无关目录不会自动成为搜索根。普通包、类型桩及 namespace package 边界见 [命名空间组织](namespaces.md)。
 
+独立脚本的目录可能出现在 Python 搜索路径中。当上述根都未命中，且导入文件所在目录没有
+`__init__.py` 或 `__init__.pyi` 时，`from jobs import work` 和 `import jobs as api`
+可以指向同目录唯一的 `jobs.py` 或 `jobs.pyi`。此规则只适用于单段绝对模块名，
+保留 `constrained` 置信度。同名包、源码与类型桩并存、gitlink 边界或调用方显式指定的
+空目标都会阻止这项推断。分批构图补入包初始化文件后，重新判断已有导入和调用。
+
 不执行包初始化或动态搜索路径；星号导入、未起 alias 的多段模块属性及动态属性查找保留未解析事实。
 
 ### 词法绑定与调用
