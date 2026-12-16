@@ -7,8 +7,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semantic.SymbolTable {
-	l := semantic.NewSymbolTable(len(f.Source))
+func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *semantic.ScopeFacts) {
 	lang := tree.Language()
 	constructors := make(map[syntax.Span]canopy.CallRef)
 	for _, ref := range facts.Calls {
@@ -36,9 +35,8 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *seman
 			pattern(n.NamedChild(i), owner, scope, kind)
 		}
 	}
-	var constants []*gts.Node
-	var visit func(*gts.Node, int, int)
-	visit = func(n *gts.Node, scope, fn int) {
+	var visit func(*gts.Node, int)
+	visit = func(n *gts.Node, scope int) {
 		typ := n.Type(lang)
 		if params := n.ChildByFieldName("type_parameters", lang); params != nil {
 			for i := 0; i < params.NamedChildCount(); i++ {
@@ -49,30 +47,29 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *seman
 		}
 		switch typ {
 		case "function_declaration", "generator_function_declaration", "class_declaration", "interface_declaration", "enum_declaration", "type_alias_declaration", "internal_module":
-			pattern(n.ChildByFieldName("name", lang), n, scope, "declaration")
+			pattern(n.ChildByFieldName("name", lang), n, scope, typ)
 		}
 		switch typ {
 		case "function_declaration", "generator_function_declaration", "function_expression", "generator_function", "arrow_function", "method_definition":
 			scope = l.AddScope(syntax.NodeSpan(n), scope, "function")
-			fn = scope
 			if typ == "function_expression" || typ == "generator_function" {
 				pattern(n.ChildByFieldName("name", lang), n, scope, "declaration")
 			}
 			pattern(n.ChildByFieldName("parameter", lang), n, scope, "parameter")
 		case "internal_module":
 			scope = l.AddScope(syntax.NodeSpan(n), scope, "namespace")
-			fn = scope
 		case "class_declaration", "class":
 			scope = l.AddScope(syntax.NodeSpan(n), scope, "class")
+		case "class_static_block":
+			scope = l.AddScope(syntax.NodeSpan(n), scope, "static")
 		case "statement_block", "for_in_statement", "for_statement", "catch_clause", "switch_body":
 			scope = l.AddScope(syntax.NodeSpan(n), scope, "block")
 		}
 		switch typ {
 		case "variable_declaration", "lexical_declaration":
-			// var binds to the nearest function, including declarations inside loops.
-			target := scope
+			binding := "local"
 			if typ == "variable_declaration" {
-				target = fn
+				binding = "var"
 			}
 			kind := n.ChildByFieldName("kind", lang)
 			track := len(d.dynamicImports) > 0 && kind != nil && kind.Text(f.Source) == "const"
@@ -80,15 +77,15 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *seman
 				c := n.NamedChild(i)
 				if c.Type(lang) == "variable_declarator" {
 					if track {
-						constants = append(constants, c)
+						d.constants = append(d.constants, c)
 					}
 					if bindings := d.patterns[syntax.NodeSpan(c)]; len(bindings) != 0 {
 						for _, site := range bindings {
 							name := syntax.NodeAtExactRange(c, uint32(site.Start), uint32(site.End))
-							syntax.AddLexicalBinding(l, f, tree, target, name, c, "local", constructors)
+							syntax.AddLexicalBinding(l, f, tree, scope, name, c, binding, constructors)
 						}
 					} else {
-						pattern(c.ChildByFieldName("name", lang), c, target, "local")
+						pattern(c.ChildByFieldName("name", lang), c, scope, binding)
 					}
 				}
 			}
@@ -121,12 +118,12 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *seman
 			}
 		case "for_in_statement":
 			if kind := n.ChildByFieldName("kind", lang); kind != nil {
-				target := scope
+				binding := "local"
 				if kind.Text(f.Source) == "var" {
-					target = fn
+					binding = "var"
 				}
 				name := n.ChildByFieldName("left", lang)
-				pattern(name, name, target, "local")
+				pattern(name, name, scope, binding)
 			}
 		case "catch_clause":
 			name := n.ChildByFieldName("parameter", lang)
@@ -157,11 +154,8 @@ func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *seman
 			return
 		}
 		for i := 0; i < n.NamedChildCount(); i++ {
-			visit(n.NamedChild(i), scope, fn)
+			visit(n.NamedChild(i), scope)
 		}
 	}
-	visit(tree.RootNode(), 0, 0)
-	syntax.AddLexicalImports(l, f)
-	d.bindDynamicImports(f, l, lang, constants)
-	return l
+	visit(tree.RootNode(), 0)
 }

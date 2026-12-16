@@ -10,7 +10,6 @@ type Policy interface {
 	ImportPaths(semantic.Facts, semantic.Import, map[string]semantic.Facts) []string
 	Compatible(string) bool
 	ImportConfidence(semantic.Import, int) semantic.Confidence
-	ExportName(semantic.Facts, string) (string, bool)
 	NestedImport(semantic.Import) bool
 }
 

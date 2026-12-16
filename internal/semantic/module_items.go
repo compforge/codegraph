@@ -107,7 +107,8 @@ func ModuleItems(f Facts) []ModuleItem {
 }
 
 func (x *Index) addModuleItems(f Facts) {
-	for _, item := range ModuleItems(f) {
+	x.ModuleItems[f.Path] = ModuleItems(f)
+	for _, item := range x.ModuleItems[f.Path] {
 		binding := item.Binding
 		e := Entity{Ref: item.Ref, Kind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: &binding}
 		if item.NameSpan.End > item.NameSpan.Start {
@@ -118,7 +119,7 @@ func (x *Index) addModuleItems(f Facts) {
 	}
 }
 func (x *Index) attachExports(f Facts) {
-	for _, item := range ModuleItems(f) {
+	for _, item := range x.ModuleItems[f.Path] {
 		if item.Kind != "Export" {
 			continue
 		}
@@ -135,14 +136,14 @@ func (x *Index) attachExports(f Facts) {
 
 // LocalImport identifies the source item for an inline import or a visible
 // import binding. Selecting obj.member does not bind member to the obj import.
-func LocalImport(f Facts, name string, span Span) (Ref, bool) {
+func LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool) {
 	if item, ok := f.Lexical.InlineImport(span); ok {
 		return ImportItemRef(f.Path, item.Import, item.Binding), true
 	}
 	if f.Lexical == nil {
 		return Ref{}, false
 	}
-	visible := f.Lexical.Lookup(name, span)
+	visible := f.Lexical.LookupIn(name, span, space)
 	if len(visible) != 1 || visible[0].Kind != "import" {
 		return Ref{}, false
 	}

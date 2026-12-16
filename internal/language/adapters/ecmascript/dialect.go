@@ -13,6 +13,7 @@ import (
 // Each extraction keeps these indexes only until lexical binding.
 type Dialect struct {
 	dynamicImports map[Span]int
+	constants      []*gts.Node
 	patterns       map[Span][]Span
 }
 
@@ -33,9 +34,6 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	attachDocumentation(f, tree)
 	lang := tree.Language()
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
-	if f.Exports == nil {
-		f.Exports = map[string]string{}
-	}
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
 		if n.Type(lang) != "export_statement" || n.ChildByFieldName("source", lang) != nil {
 			return
@@ -113,11 +111,7 @@ func (Dialect) Closure(n *gts.Node, lang *gts.Language) Span {
 	return Span{Start: int(n.StartByte()), End: int(n.EndByte())}
 }
 
-// Export records own source positions; the map is only a resolver lookup index.
 func recordExport(f *Facts, name, local string, span, nameSpan semantic.Span, typeOnly bool) {
-	if semantic.EnclosingDeclaration(*f, span) < 0 {
-		f.Exports[name] = local
-	}
 	for _, e := range f.ExportItems {
 		if e.Name == name && e.Span == span {
 			return

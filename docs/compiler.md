@@ -58,6 +58,31 @@ export async function run() {
 [阶段测试](../internal/compiler/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
 返回值按位置保存，忽略第一个结果仍然要从第二个槽位取类型。接收者的类型、选中的成员和调用的可能实现各有自己的证据。
 
+## 单文件作用域分析
+
+在 Python 表达式 `[run() for run in run()]` 中，最右侧调用读取外层的 `run`，左侧调用读取循环变量。
+同一段语法内的名称可以有不同的求值环境，绑定也可能由后面的语句决定。
+Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)的两个 Pass。
+
+| Pass | 输入 | 产物 |
+|---|---|---|
+| `CollectScopes` | 语法树、声明、签名、导入项 | [ScopeFacts](../internal/semantic/scope.go) 记录作用域范围、语法嵌套、绑定位置和语言指令 |
+| `AnalyzeScopes` | 当前文件的完整 ScopeFacts | [SymbolTable](../internal/semantic/scope.go) 按名称和所属作用域索引绑定，确定查找父级和重定向 |
+
+收集阶段记录绑定出现的位置，完整的符号表由分析阶段生成。[Python](../internal/language/adapters/python/scopes.go) 处理类体可见性、
+推导式和 `global`、`nonlocal`，[ECMAScript](../internal/language/adapters/ecmascript/scopes.go) 确定
+`var` 的归属。作用域分析只读取收集到的事实，无需再次遍历语法树。
+
+引用、调用和继承提取都要使用这张表，因此它随 `Facts.Lexical` 缓存。补料时可直接复用单文件结果。
+跨文件的 `names` 结合本轮导入目标解析名称，`callables` 再判断该绑定可能持有哪些函数。
+例如局部箭头函数可以遮蔽同名模块函数并成为调用目标。未能确定值的局部绑定仍阻止同名回退，
+调用诊断为 `dynamic_call`。见[作用域回归测试](../tests/semantics/scope_analysis_test.go)。
+
+`BindingSpace` 在词法作用域和模块导出表中区分类型和值。查找沿父级逐层进行，只有能提供所需含义的
+绑定才会遮蔽外层名称。同一层的 `interface load` 和 `const load = fetch` 分别提供类型和值。
+`arg: load` 读取接口，`load()` 和 `typeof load` 读取变量。后两者的导入限制不同，
+类型查询可以查看仅通过类型导入可见的值，运行时调用需要可执行的值路径。
+
 ## 表达式、值、类型与绑定
 
 | 概念 | 身份与作用 |
@@ -127,6 +152,12 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 ### 设计依据
 
+- CPython 的 [symtable.c](https://github.com/python/cpython/blob/main/Python/symtable.c) 先收集名称事实，再分析各个代码块。
+  [TypeScript Transformer Handbook](https://github.com/itsdouges/typescript-transformer-handbook#check-if-two-identifiers-refer-to-the-same-symbol)
+  用同名标识符说明 Symbol 身份。CodeGraph 的单文件符号表保留绑定身份，跨文件解析沿绑定寻找目标。
+- *TypeScript Compiler Notes* 的 [Binder](https://github.com/microsoft/TypeScript-Compiler-Notes/blob/main/codebase/src/compiler/binder.md)
+  解释了作用域容器、同名声明可以提供的含义以及单文件绑定的边界。CodeGraph 在单文件阶段区分类型和值，
+  跨文件的可见性由本轮模块导出表确定。
 - *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
   CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
   [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里用全局顺序和语言登记表表达执行计划，阶段测试验证事实何时可用。
@@ -147,11 +178,13 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 | Pass | 读取 | 产生 |
 |---|---|---|
-| declarations | Document 和声明事实 | 实体身份、声明组、声明来源 |
+| declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
-| imports | 组织根、模块目标或 Go 包路径、导入和导出项 | 导入目标、别名和重导出关系 |
+| exports | 直接成员、导入导出项、已定位的模块 | 每种语言登记的公开名称、局部声明与转导出规则 |
+| link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
+| imports | 组织根、模块目标、导出表或 Go 包路径 | 导入目标、别名和重导出关系 |
 | receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
 | heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
@@ -188,25 +221,65 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | 语言 | 参与的语言 Pass |
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、expressions、references、calls、arguments、dispatch |
-| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls |
-| [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，另在 expressions 求解参数注解 |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现，在 signatures 解析签名，在 expressions 推导类型和选择成员 |
+| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
+| [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，在 exports 登记模块成员和顶层导入，在 expressions 求解参数注解 |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另在 contracts 推导方法覆写和实现，在 signatures 解析签名，在 expressions 推导类型和选择成员 |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
-例如，`app.js` 通过 `bridge.ts` 重导出使用 `impl.tsx` 的函数。三个语言单元先完成 module targets，
-所以即使 imports 先处理 JavaScript，也能读取 TypeScript 已解析的模块目标。
+模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](#模块导出表)。
 Go 在 imports 绑定到 Package，后续类型及调用解析按包身份读取成员和来源文件。
 
 共用的 hierarchy 阶段在 contracts 前索引显式类型关系。方法查找只沿 extends 继承，
 contracts 可以同时读取 extends 和 implements。后续推导出的方法实现关系不会被当作新的源码类型子句。
 
+## 模块导出表
+
+```ts
+// impl.tsx
+export function fetchItem() { return 1 }
+
+// bridge.ts
+export { fetchItem as load } from './impl'
+
+// app.js
+import { load } from './bridge'
+export function run() { return load() }
+```
+
+`module targets` 先找到 `bridge.ts` 和 `impl.tsx`。[ECMAScript](../internal/language/adapters/ecmascript/exports.go)
+在 `exports` 登记公开名 `load` 的源码位置，以及它从 `impl.tsx` 转发 `fetchItem` 的规则。
+[Python](../internal/language/adapters/python/exports.go) 从模块直接成员和顶层导入生成规则。
+两者共用本轮的 `Index.ModuleItems`。声明归属始终留在定义处。
+
+每个适配器在定义处标记声明可以出现在哪些位置。例如 TypeScript 的 interface 只用于类型位置，
+class 同时提供类型和值。Python 的模块变量既能被读取，也能出现在注解里。
+转导出保留定义语言给出的分类，`export type` 进一步限制该路径上可用于求值的目标。
+
+[link exports](../internal/semantic/exports.go) 对每个公开名称保留几种查询结果。以 `bridge.ts` 的 `load` 为例，
+导航沿 `aliases` 到达 `bridge.ts` 中的 Export，调用则直接使用 `impl.tsx` 中的函数声明。
+
+| 查询 | 消费者与语义 |
+|---|---|
+| Items | 导航需要的公开源码项。具名转导出保留自己的位置，星号转导出沿用来源项 |
+| Declarations | 具名导入可关联的最终目标 |
+| Types | 类型注解、基类和接口使用的类型候选 |
+| QueriedValues | `typeof load` 查询值的类型，可经过纯类型导入 |
+| Values | 值位置的候选，必须存在一条允许传值的路径 |
+
+工作队列从已知目标出发，沿转导出规则向使用方传播。相同目标只有在首次发现或证据变强时才入队。
+显式名称优先于星号，未绑定的显式导出也会遮蔽同名星号目标。没有声明来源的循环保留源码项和缺口。
+多条路径指向同一目标时保留最强证明，各查询在自己的候选集合内判断歧义。
+规则和新增证明受 Evidence 预算约束，取消或超限时不安装部分导出表。
+[编译阶段测试](../internal/compiler/passes_test.go)检查导入绑定开始前的表内容，
+[链接测试](../internal/semantic/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
+
 ## 共享索引
 
 `BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`Index.Modules` 保存逐条导入的模块匹配结果，`Index.ImportTargets` 按来源返回已绑定的导入目标。
+`Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
+`Index.ImportTargets` 按来源返回已绑定的导入目标。
 `semantic.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
-Python/ECMAScript 的 dialect 在单文件提取中登记脱离 AST 的 SymbolTable，后续引用、调用和
-接收者类型线索共享其查找结果；语言实现负责声明位置、父级跳转、参数和块等规则。
+[单文件作用域分析](#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
 普通函数调用复用名称绑定结果；未提取到词法父级不证明顶层可见。
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
 

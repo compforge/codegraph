@@ -3,6 +3,7 @@ package syntax
 import (
 	"slices"
 
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -120,18 +121,11 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 			continue
 		}
 		if fn != nil && fn.Type(lang) == "identifier" {
+			// The visible binding may itself hold a callable. The names pass
+			// decides which declaration it denotes, including under shadowing.
 			call.Blocked = false
-			var targets []Declaration
-			for _, d := range f.Declarations {
-				if d.Parent == -1 && d.Kind == "function" && d.Name == ref.Name {
-					targets = append(targets, d)
-				}
-			}
-			if len(targets) == 1 {
-				call.Blocked = x.hasBindingConflict(span, targets[0].Span, ref.Name)
-			}
 		}
-		if b, ok := x.importBindingForUse(f, call.Name, call.Receiver, span); ok && !x.hasBindingConflict(span, b.Span, b.Local) {
+		if x.hasVisibleImport(f, call.Name, call.Receiver, span, semantic.ValueSpace) {
 			call.Imported, call.Blocked = true, false
 		}
 		if call.Receiver != "" && !call.Imported {
@@ -164,13 +158,13 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 }
 
 func (x ModuleExtractor) moduleConstructorAllowed(f *Facts, span Span, name, module string) bool {
-	if binding, ok := x.importBindingForUse(f, name, module, span); ok {
-		return !x.hasBindingConflict(span, binding.Span, binding.Local)
+	if x.hasVisibleImport(f, name, module, span, semantic.ValueSpace) {
+		return true
 	}
 	if module == "" {
 		for _, d := range f.Declarations {
 			if d.Kind == "class" && d.Name == name && d.Parent == -1 {
-				return !x.hasBindingConflict(span, d.Span, name)
+				return !x.hasBindingConflict(span, d.Span, name, semantic.ValueSpace)
 			}
 		}
 	}

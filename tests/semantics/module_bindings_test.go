@@ -401,3 +401,84 @@ async function other(Promise) {
 		t.Fatalf("got %d reads, want only the outer namespace", hits)
 	}
 }
+
+// +case=A value and a type can share a public spelling through a cyclic barrel.
+// +link=component://docs/compiler.md
+func TestExportSpacesAcrossCycle(t *testing.T) {
+	g, _, err := codegraph.Build(t.Context(), "exports", []codegraph.Document{
+		{Path: "app.ts", Content: []byte("import {load} from './a'; export function run(arg:load){load().save(); return arg.title}")},
+		{Path: "a.ts", Content: []byte("export * from './b'; export * from './model'")},
+		{Path: "b.ts", Content: []byte("export * from './a'; export * from './model'")},
+		{Path: "model.ts", Content: []byte("export interface load { title:string } export class Item { save(){} } function fetch():Item {return new Item()} export const load = fetch")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]codegraph.RelationKind{"fetch": codegraph.Calls, "Item.save": codegraph.Calls, "load.title": codegraph.Reads}
+	for _, r := range g.Relations() {
+		if r.Location.Path != "app.ts" {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if want[n.QualifiedName] == r.Kind && n.Location.Path == "model.ts" {
+			delete(want, n.QualifiedName)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing %v", want)
+	}
+}
+
+// +case=typeof resolves the value side of a public name even through a type-only import.
+// +link=component://docs/compiler.md
+func TestImportedTypeQuery(t *testing.T) {
+	const src = "import type {load} from './lib'; export type Args = Parameters<typeof load>; export function bad(){ load() }"
+	g, _, err := codegraph.Build(t.Context(), "type-query", []codegraph.Document{
+		{Path: "lib.ts", Content: []byte("export interface load { id:string } export function load(id:string){}")},
+		{Path: "app.ts", Content: []byte(src)},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range g.Relations() {
+		if r.Location.Path != "app.ts" {
+			continue
+		}
+		if r.Kind == codegraph.Calls {
+			t.Errorf("type-only import supplied a call: %+v", r)
+		}
+		if r.Kind != codegraph.UsesType || r.Location.StartByte != strings.Index(src, "load>") {
+			continue
+		}
+		target, _ := g.Node(r.Target)
+		if target.Kind != codegraph.Function || target.Name != "load" {
+			t.Fatalf("wrong type query target: %+v", target)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("missing type query target")
+	}
+}
+
+// +case=Python module variables remain valid annotation targets through a re-export.
+func TestPythonAnnotationViaReExport(t *testing.T) {
+	g, _, err := codegraph.Build(t.Context(), "annotation", []codegraph.Document{
+		{Path: "pkg/model.py", Content: []byte("from typing import TypeVar\nT = TypeVar('T')\n")},
+		{Path: "pkg/bridge.py", Content: []byte("from .model import T as Item\n")},
+		{Path: "pkg/app.py", Content: []byte("from .bridge import Item\ndef use(value: Item):\n    return value\n")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Location.Path == "pkg/app.py" && r.Kind == codegraph.UsesType {
+			n, _ := g.Node(r.Target)
+			if n.Name == "T" && n.Location.Path == "pkg/model.py" {
+				return
+			}
+		}
+	}
+	t.Fatal("missing annotation reference to T")
+}

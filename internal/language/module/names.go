@@ -4,11 +4,12 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func (v moduleBinder) bindName(f semantic.Facts, r semantic.Reference) (semantic.ReferenceBinding, error) {
 	if item, ok := f.Lexical.InlineImport(r.Span); ok {
-		targets, err := v.importTargets(f, f.Imports[item.Import], r.Name, exportSearch{})
+		targets, err := v.importTargets(f, f.Imports[item.Import], r.Name, allDeclarations)
 		return semantic.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
 	refs, confidence := lexicalReferenceTargets(f, r)
@@ -20,7 +21,14 @@ func (v moduleBinder) bindName(f semantic.Facts, r semantic.Reference) (semantic
 		return result, nil
 	}
 	if _, state := f.Local(r); state == semantic.NotApplicable {
-		targets, state, err := v.useTargets(f, r.Name, r.Receiver, r.Span)
+		space := valueDeclarations
+		if r.UseKind() == pkg.UsesType {
+			space = typeDeclarations
+			if r.TypeQuery {
+				space = queriedValues
+			}
+		}
+		targets, state, err := v.useImportTargets(f, r.Name, r.Receiver, r.Span, semantic.Span{}, space)
 		if err != nil || state != semantic.NotApplicable {
 			return semantic.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 		}
@@ -72,7 +80,7 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 			if call.Imported {
 				binder.limit = g.Remaining(limit)
 				var err error
-				targets, _, err = binder.useImportTargets(f, call.Name, call.Receiver, call.Span, semantic.Span{}, exportSearch{valuesOnly: true})
+				targets, _, err = binder.useImportTargets(f, call.Name, call.Receiver, call.Span, semantic.Span{}, valueDeclarations)
 				if err != nil {
 					return err
 				}
@@ -101,7 +109,7 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 			return nil
 		}
 		binder.limit = g.Remaining(limit)
-		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, site, exportSearch{valuesOnly: true})
+		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, site, valueDeclarations)
 		if err != nil {
 			return err
 		}
@@ -129,14 +137,18 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 	return nil
 }
 
-func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at semantic.Span, search exportSearch) (semantic.NameBinding, error) {
+func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at semantic.Span, space lookupSpace) (semantic.NameBinding, error) {
 	local := name
 	if qualifier != "" {
 		local = qualifier
 	}
-	bs := f.Lexical.Lookup(local, at)
+	meaning := semantic.ValueSpace
+	if space == typeDeclarations {
+		meaning = semantic.TypeSpace
+	}
+	bs := f.Lexical.LookupIn(local, at, meaning)
 	if len(bs) == 1 && bs[0].Kind == "import" {
-		targets, _, err := v.useImportTargets(f, name, qualifier, at, bs[0].Span, search)
+		targets, _, err := v.useImportTargets(f, name, qualifier, at, bs[0].Span, space)
 		return semantic.NameBinding{Targets: targets}, err
 	}
 	var b semantic.NameBinding

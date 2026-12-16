@@ -107,6 +107,8 @@ type Reference struct {
 	BindingRoot string
 	// Extension carries language-owned evidence for this use.
 	Extension Extension
+	// TypeQuery looks up a value in a type position, as in TypeScript typeof f.
+	TypeQuery bool
 	// Member distinguishes selectors from bare identifiers, even without type hints.
 	Member bool
 	Span
@@ -115,6 +117,7 @@ type Reference struct {
 
 // TypeRelation records an explicit base/interface name before scope binding.
 type TypeRelation struct {
+	Space                     BindingSpace
 	Owner                     int
 	Blocked                   bool
 	Name, Module, Kind, Basis string
@@ -185,10 +188,7 @@ type Facts struct {
 	ResourceReferences      []ResourceReference
 	Invocations             []Invocation
 	Issues                  []Issue
-	// Exports maps a public alias to its local name for explicit export
-	// aliases; extraction records them for producer-side module resolution.
-	Exports     map[string]string
-	ExportItems []ExportItem
+	ExportItems             []ExportItem
 	// Statements preserve statement order and scope; their
 	// bounded expression vocabulary supports producer-side dependency exploration.
 	Statements []Statement

@@ -29,7 +29,7 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 	if expr.Qualifier == "" && f.Lexical.TypeParameterAt(expr.Name, expr.Input) {
 		return semantic.Type{}, nil
 	}
-	binding, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, exportSearch{})
+	binding, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
 	targets := binding.Targets
 	if err != nil {
 		return semantic.Type{}, err

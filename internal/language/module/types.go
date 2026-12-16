@@ -31,7 +31,11 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 			}
 			var targets []bindingTarget
 			binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
-			imported, matched, err := binder.useTargets(f, hint.Name, hint.Module, hint.Span)
+			lookup := typeDeclarations
+			if hint.Space == semantic.ValueSpace {
+				lookup = valueDeclarations
+			}
+			imported, matched, err := binder.useImportTargets(f, hint.Name, hint.Module, hint.Span, semantic.Span{}, lookup)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -57,9 +61,8 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 					continue
 				}
 				kind := files[target.Path].Declarations[target.Declaration].Kind
-				sourceKind := f.Declarations[hint.Owner].Kind
-				allowed := kind == "class" || kind == "interface"
-				if hint.Kind == "implements" || sourceKind == "interface" {
+				allowed := kind == "class"
+				if hint.Space == semantic.TypeSpace {
 					allowed = kind == "interface"
 				}
 				if allowed {

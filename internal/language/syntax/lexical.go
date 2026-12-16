@@ -26,7 +26,7 @@ func InitializerSite(value *gts.Node, lang *gts.Language) Span {
 }
 
 // AddLexicalBinding records only identifier leaves selected by the adapter.
-func AddLexicalBinding(l *semantic.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
+func AddLexicalBinding(l *semantic.ScopeFacts, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
 	if name == nil {
 		return
 	}
@@ -65,7 +65,7 @@ func AddLexicalBinding(l *semantic.SymbolTable, f *Facts, tree *gts.Tree, scope 
 	}
 	l.Add(b)
 }
-func AddLexicalImports(l *semantic.SymbolTable, f *Facts) {
+func collectLexicalImports(l *semantic.ScopeFacts, f *Facts) {
 	for i, imp := range f.Imports {
 		for j, b := range imp.Bindings {
 			if b.ReExport {

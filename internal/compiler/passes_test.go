@@ -216,6 +216,18 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(c.Index.ImportTargets(semantic.DocumentRef("app.js"))) != 0 {
 				t.Fatal("module resolution already published an import")
 			}
+		case "exports":
+			if len(c.ExportRules) == 0 || len(c.Index.Exports) != 0 {
+				t.Fatalf("expected unlinked rules: %+v", c.ExportRules)
+			}
+		case "link exports":
+			b := c.Index.Exports[semantic.ExportKey{Path: "bridge.ts", Name: "run"}]
+			if len(b.Items) != 1 || b.Items[0].Ref != semantic.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || !slices.Equal(b.Declarations, b.Values) {
+				t.Fatalf("navigation and terminal: %+v", b)
+			}
+			if len(c.Index.ImportTargets(semantic.DocumentRef("app.js"))) != 0 {
+				t.Fatal("linking already published an import")
+			}
 		case "calls":
 			sites := c.Calls["app.js"]
 			if len(sites) != 1 || len(sites[0].Targets) != 1 || sites[0].Targets[0].Target.Path != "impl.tsx" {
@@ -227,9 +239,9 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the phases it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := slices.Insert(slices.Clone(shared), 5, pass.Expressions)
-	typed := []pass.Phase{pass.ModuleTargets, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls}
+	shared := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
+	python := slices.Insert(slices.Clone(shared), 6, pass.Expressions)
+	typed := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.Phase{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,

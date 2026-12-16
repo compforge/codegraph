@@ -199,13 +199,13 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 	for _, s := range f.Statements {
 		out.Statements = append(out.Statements, projectStatement(s, imports, byStart))
 	}
-	for public, local := range f.Exports {
-		if out.Exports == nil {
-			out.Exports = map[string]string{}
-		}
-		out.Exports[public] = local
-	}
 	for _, e := range f.ExportItems {
+		if semantic.EnclosingDeclaration(f, e.Span) < 0 {
+			if out.Exports == nil {
+				out.Exports = map[string]string{}
+			}
+			out.Exports[e.Name] = e.Local
+		}
 		item := FactExport{Name: e.Name, Local: e.Local, Location: location(f, e.Span), TypeOnly: e.TypeOnly}
 		if e.NameSpan.End > e.NameSpan.Start {
 			item.NameLocation = locationPtr(f, e.NameSpan)

@@ -30,7 +30,10 @@ func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, lim
 			}
 
 			site.Gap = "unresolved_call"
-			if !call.Imported && (call.Blocked || call.Receiver != "") {
+			// A shadowing local may hold a proven callable. Classify an
+			// unknown local value only after checking callable evidence.
+			_, state := f.Local(semantic.Reference{Name: call.Name, Span: call.NameSpan, Kind: semantic.CallTargetUse})
+			if !call.Imported && (call.Blocked || call.Receiver != "" || state == semantic.Shadowed) {
 				site.Gap = "dynamic_call"
 			}
 		}

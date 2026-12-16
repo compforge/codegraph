@@ -15,9 +15,11 @@ import (
 type Adapter struct{}
 
 func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	f, facts, err := (syntax.ModuleExtractor{Dialect: Dialect{}}).Extract(ctx, f, tree, entry)
+	dialect := &Dialect{}
+	f, facts, err := (syntax.ModuleExtractor{Dialect: dialect}).Extract(ctx, f, tree, entry)
 	if err == nil {
 		retainCapturedLocals(&f)
+		dialect.bindNamedValues(&f)
 		f.Statements = pythonProgram(&f, tree, facts)
 	}
 	return f, err
@@ -29,13 +31,13 @@ func (Adapter) ImportConfidence(imp semantic.Import, n int) semantic.Confidence 
 	}
 	return semantic.Exact
 }
-func (Adapter) ExportName(f Facts, name string) (string, bool) { return name, true }
 func (Adapter) NestedImport(imp semantic.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
+	passes[pass.Exports] = exports
 	passes[pass.Expressions] = rules.Expressions
 	return passes
 }

@@ -72,6 +72,13 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			if !binding {
 				span := Span{Start: int(n.StartByte()), End: int(n.EndByte())}
 				ref := Reference{Kind: role, Member: member, Name: n.Text(f.Source), Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span)}
+				if role == pkg.UsesType && parent != nil {
+					p := parent
+					if p.Type(lang) == "member_expression" {
+						p = p.Parent()
+					}
+					ref.TypeQuery = p != nil && p.Type(lang) == "type_query"
+				}
 				f.References = append(f.References, ref)
 			}
 		}
@@ -108,8 +115,8 @@ func moduleUseRole(n, parent *gts.Node, lang *gts.Language, inherited pkg.Relati
 			return inherited
 		}
 		return semantic.NameUse
-	case "assignment", "assignment_expression":
-		if field("left") {
+	case "assignment", "assignment_expression", "named_expression":
+		if field("left") || field("name") {
 			return pkg.Writes
 		}
 		return semantic.NameUse
@@ -120,6 +127,12 @@ func moduleUseRole(n, parent *gts.Node, lang *gts.Language, inherited pkg.Relati
 		return semantic.NameUse
 	case "update_expression":
 		return semantic.ReadWriteUse
+	case "type_predicate":
+		// In "item is Item", only the right operand names a type.
+		if field("name") {
+			return semantic.NameUse
+		}
+		return pkg.UsesType
 	case "type_annotation", "generic_type", "type_arguments", "type_parameters", "union_type", "intersection_type", "extends_type_clause", "implements_clause":
 		return pkg.UsesType
 	}

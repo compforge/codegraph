@@ -62,7 +62,7 @@ func (g *Graph) RecordOperations(ctx context.Context) error {
 			if c.NameSpan.End > c.NameSpan.Start {
 				calls[c.NameSpan] = site
 			}
-			direct := directImport(g.Index, f, c.Name, c.Receiver, c.Span, c.Imported)
+			direct := directImport(g.Index, f, c.Name, c.Receiver, c.Span, ValueSpace, c.Imported)
 			g.Operations[path] = append(g.Operations[path], Operation{
 				Use:     Use{Kind: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct},
 				Targets: site.Targets,
@@ -98,7 +98,7 @@ func (g *Graph) RecordOperations(ctx context.Context) error {
 // +link=component://docs/compiler.md
 func (g *Graph) reference(f Facts, i int, b *ReferenceBinding, call *CallSite, local MatchState) {
 	r := f.References[i]
-	direct := directImport(g.Index, f, r.Name, r.Receiver, r.Span, local == NotApplicable)
+	direct := directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space(), local == NotApplicable)
 	ops := g.Operations[f.Path]
 	first := len(ops)
 	add := func(kind pkg.RelationKind, proof TargetProof) {
@@ -180,16 +180,16 @@ func (g *Graph) RecordTypeUses(ctx context.Context) error {
 					ids = append(ids, id)
 				}
 			}
-			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, !h.Blocked)
+			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
 			g.Operations[path] = append(g.Operations[path], Operation{Use: Use{Kind: kind, Ordinal: i, Owner: h.Owner, Direct: direct, Edges: ids}})
 		}
 	}
 	return nil
 }
 
-func directImport(index *Index, f Facts, name, receiver string, span Span, allowed bool) *Ref {
+func directImport(index *Index, f Facts, name, receiver string, span Span, space BindingSpace, allowed bool) *Ref {
 	if allowed && receiver == "" {
-		if ref, ok := LocalImport(f, name, span); ok {
+		if ref, ok := LocalImport(f, name, span, space); ok {
 			return &ref
 		}
 		if f.Language == "go" {

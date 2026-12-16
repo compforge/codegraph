@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 	canopy "m31labs.dev/canopy/pkg/facts"
@@ -34,7 +35,10 @@ func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, e
 	}
 	x.enrichModuleSyntax(&f, tree, facts)
 	CaptureSignatures(&f, tree)
-	x.lexical = x.Dialect.Lexical(&f, tree, facts)
+	scopes := semantic.NewScopeFacts(len(f.Source))
+	x.Dialect.CollectScopes(&f, tree, facts, scopes)
+	collectLexicalImports(scopes, &f)
+	x.lexical = x.Dialect.AnalyzeScopes(scopes)
 	f.Lexical = x.lexical
 	x.extractModuleReferences(&f, tree)
 	x.extractDecorators(&f, tree)

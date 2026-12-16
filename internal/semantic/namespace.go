@@ -1,6 +1,10 @@
 package semantic
 
-import "context"
+import (
+	"context"
+	"maps"
+	"slices"
+)
 
 // Namespace is an entity's logical member-organizing view, not a node kind or
 // a second entity. The same view works for packages, modules and declarations.
@@ -12,6 +16,18 @@ type Namespace struct {
 
 func (x *Index) Namespace(owner Ref) Namespace { return Namespace{Owner: owner, index: x} }
 func (n Namespace) Members(name string) []Ref  { return n.index.members[n.Owner][name] }
+
+// AllMembers includes child namespaces as well as declarations, in stable name order.
+func (n Namespace) AllMembers(yield func(string, Ref) bool) {
+	members := n.index.members[n.Owner]
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		for _, ref := range members[name] {
+			if !yield(name, ref) {
+				return
+			}
+		}
+	}
+}
 
 // Contributions preserves each source location, including repeated contributions
 // from one document. It does not infer provenance from membership descendants.

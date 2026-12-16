@@ -9,7 +9,9 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-type Dialect struct{}
+type Dialect struct {
+	namedValues map[Span]Span
+}
 
 func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	attachDocumentation(f, tree)

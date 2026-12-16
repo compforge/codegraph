@@ -79,7 +79,7 @@ func invocationTarget(f Facts, name, receiver string, use semantic.Span) *semant
 	if receiver != "" {
 		local = receiver
 	}
-	ref, ok := semantic.LocalImport(f, local, use)
+	ref, ok := semantic.LocalImport(f, local, use, semantic.ValueSpace)
 	if !ok {
 		if receiver == "" && len(f.Lexical.Lookup(name, use)) == 0 {
 			return &semantic.Callable{Name: name}

@@ -58,7 +58,9 @@ type Index struct {
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
+	ModuleItems   map[string][]ModuleItem
 	Modules       map[ImportKey]ModuleMatch
+	Exports       map[ExportKey]ExportBinding
 	Files         map[string]Facts
 	Entities      map[Ref]Entity
 	Roots         map[string]Ref
@@ -73,7 +75,7 @@ type Index struct {
 }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds

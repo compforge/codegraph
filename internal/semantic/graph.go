@@ -6,22 +6,23 @@ package semantic
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/compiler.md
 type Graph struct {
-	Scope      BuildScope
-	Index      *Index
-	Hierarchy  *TypeHierarchy
-	Names      map[SourceLocation]NameBinding
-	Callables  map[SourceLocation]CallableBinding
-	MemberUses map[string][]int // reference ordinals requiring type-directed selection
-	Signatures map[Ref]Signature
-	Values     ValueGraph
-	Selections map[SourceLocation]Selection
-	Bindings   []ReferenceBinding
-	Calls      map[string][]CallSite
-	Arguments  []ArgumentBinding
-	Operations map[string][]Operation
-	Gaps       []Gap
-	proofs     int
-	callees    map[SourceLocation]int
+	Scope       BuildScope
+	Index       *Index
+	Hierarchy   *TypeHierarchy
+	ExportRules []ExportRule
+	Names       map[SourceLocation]NameBinding
+	Callables   map[SourceLocation]CallableBinding
+	MemberUses  map[string][]int // reference ordinals requiring type-directed selection
+	Signatures  map[Ref]Signature
+	Values      ValueGraph
+	Selections  map[SourceLocation]Selection
+	Bindings    []ReferenceBinding
+	Calls       map[string][]CallSite
+	Arguments   []ArgumentBinding
+	Operations  map[string][]Operation
+	Gaps        []Gap
+	proofs      int
+	callees     map[SourceLocation]int
 }
 
 func NewGraph(scope BuildScope, limits Limits) *Graph {

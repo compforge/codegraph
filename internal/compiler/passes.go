@@ -21,6 +21,8 @@ func (c *compilation) passes() []step {
 		{"organization", c.organize},
 		{"structure", c.structure},
 		c.languagePass(pass.ModuleTargets),
+		c.languagePass(pass.Exports),
+		{"link exports", c.linkExports},
 		c.languagePass(pass.Imports),
 		c.languagePass(pass.Receivers),
 		c.languagePass(pass.Heritage),
@@ -40,6 +42,13 @@ func (c *compilation) passes() []step {
 		{"resources", c.BindResources},
 		{"projection", c.Project},
 	}
+}
+
+func (c *compilation) linkExports(ctx context.Context) error {
+	if err := c.LinkExports(ctx, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+		return c.contributionError(err)
+	}
+	return nil
 }
 
 func (c *compilation) declare(ctx context.Context) error {

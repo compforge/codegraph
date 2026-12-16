@@ -14,6 +14,10 @@ func UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 			out = append(out, target)
 		}
 	}
+	return constrainAmbiguous(out)
+}
+
+func constrainAmbiguous(out []BindingTarget) []BindingTarget {
 	if len(out) > 1 {
 		for i := range out {
 			out[i].Confidence = out[i].Confidence.Weaker(Constrained)
