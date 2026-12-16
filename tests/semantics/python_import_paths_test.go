@@ -132,3 +132,99 @@ func TestPythonPackageLayoutBudgetIsAtomic(t *testing.T) {
 		t.Fatal(err, g.Result().Nodes(), g.Result().Relations())
 	}
 }
+
+// +case:id=python-sibling-binding,expect=`Standalone modules bind explicit imports to sibling declarations and preserve lexical shadowing`
+func TestPythonSiblingBindings(t *testing.T) {
+	const app = "tools/client.py"
+	g, _, err := codegraph.Build(t.Context(), "siblings", []codegraph.Document{
+		{Path: app, Content: []byte("from jobs import work as run\nimport jobs as api\ndef entry():\n    run()\n    api.work()\ndef shadow(run): return run()\n")},
+		{Path: "tools/jobs.py", Content: []byte("def work(): pass\n")},
+		{Path: "other/jobs.py", Content: []byte("def work(): pass\n")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := query(t, g, `MATCH (f:Function)-[r:calls]->(target:Function {name:'work'}) RETURN f, r, target`, nil)
+	if len(calls) != 2 {
+		t.Fatalf("calls=%v diagnostics=%v", calls, g.Report().Diagnostics)
+	}
+	for _, row := range calls {
+		if row["f"].(codegraph.Node).Name != "entry" || row["target"].(codegraph.Node).Location.Path != "tools/jobs.py" || row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
+			t.Fatal(row)
+		}
+	}
+	uses := query(t, g, `MATCH (:Function {name:'entry'})<-[:occurs_in]-(site)-[r:binds_to]->(:Function {name:'work'}) RETURN r`, nil)
+	aliases := query(t, g, `MATCH (:Function {name:'entry'})<-[:occurs_in]-(site)-[:binds_to]->(:Import)-[r:aliases]->(:Function {name:'work'}) RETURN r`, nil)
+	if len(uses) != 1 || len(aliases) != 1 || aliases[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
+		t.Fatalf("direct=%v via import=%v", uses, aliases)
+	}
+}
+
+// +case:id=python-sibling-boundaries,expect=`Package boundaries, competing providers and caller decisions limit standalone sibling lookup`
+func TestPythonSiblingBoundaries(t *testing.T) {
+	const source = "from jobs import work\ndef entry(): return work()\n"
+	for _, tc := range []struct{ name, extra, want string }{
+		{"package", "tools/__init__.py", ""},
+		{"stub package", "tools/__init__.pyi", ""},
+		{"competing stub", "tools/jobs.pyi", ""},
+		{"competing package", "tools/jobs/__init__.py", ""},
+		{"root module", "jobs.py", "jobs.py"},
+		{"gitlink", "jobs", ""},
+		{"explicit empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := []codegraph.Document{{Path: "tools/client.py", Content: []byte(source)}, {Path: "tools/jobs.py", Content: []byte("def work(): pass\n")}}
+			var opts codegraph.Options
+			if tc.extra == "jobs" {
+				docs = append(docs, codegraph.Document{Path: tc.extra, Gitlink: "0123456789012345678901234567890123456789"})
+			} else if tc.extra != "" {
+				docs = append(docs, codegraph.Document{Path: tc.extra, Content: []byte("def work(): pass\n")})
+			} else {
+				e, err := codegraph.NewExtractor(codegraph.ExtractionOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				facts, err := e.Extract(t.Context(), docs[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts.ResolutionContext.Imports = []codegraph.ImportResolution{{Document: facts.Path, Import: facts.Imports[0], Confidence: codegraph.Exact}}
+			}
+			g, _, err := codegraph.Build(t.Context(), "boundary", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := query(t, g, `MATCH (:Function {name:'entry'})-[:calls]->(target:Function) RETURN target`, nil)
+			if tc.want == "" {
+				if len(calls) != 0 {
+					t.Fatal(calls)
+				}
+			} else if len(calls) != 1 || calls[0]["target"].(codegraph.Node).Location.Path != tc.want {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func TestPythonSiblingRebindAfterPackageAdmission(t *testing.T) {
+	ctx := t.Context()
+	b, _, err := buildTestBuilder(ctx, "batch", []codegraph.Document{
+		{Path: "tools/client.py", Content: []byte("from jobs import work\ndef entry(): return work()\n")},
+		{Path: "tools/jobs.py", Content: []byte("def work(): pass\n")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := b.Result()
+	if err := b.AddDocuments(ctx, codegraph.Document{Path: "tools/__init__.py", Content: []byte("# package\n")}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := b.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const calls = `MATCH (:Function {name:'entry'})-[:calls]->(:Function {name:'work'}) RETURN 1`
+	if len(query(t, before, calls, nil)) != 1 || len(query(t, b.Result(), calls, nil)) != 0 || !hasDiagnostic(report, "unresolved_import") {
+		t.Fatalf("package boundary did not revise the binding: %v", report.Diagnostics)
+	}
+}
