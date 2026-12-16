@@ -2,9 +2,10 @@
 
 English | [简体中文](README.zh-CN.md)
 
-CodeGraph is a multilingual static analysis library for Go programs. Supply all or part of a source
-snapshot and build once to query dependencies between symbols, documents and directories.
-Each edge retains the evidence behind it, down to individual call sites and declarations.
+CodeGraph is a multilingual static semantic analyzer embedded in Go programs. Each
+[compiler pass](docs/build.md) reads the semantic graph and adds facts for subsequent passes.
+The final projection exposes symbol dependencies, their source locations and supporting evidence.
+Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 
 CodeGraph provides a **static view of symbol dependencies**. In the [analysis preset](docs/admission.md),
 the key question for a local binding is whether its impact crosses a declaration boundary.

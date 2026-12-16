@@ -134,30 +134,57 @@ Builder 接纳 Facts 和快照专属 ResolutionContext；后者承载调用方�
 
 ## 阶段与数据流
 
-一次分析产生一个内部 `SemanticModel`。它保存本次材料上的符号、引用绑定、表达式类型与关系证据。
-选择和发布阶段只需读取其中的 `Index`。调用方仍通过 Graph 查询三层关系，不依赖分析器的临时状态。
+CodeGraph 把源码编译成可查询的静态依赖图。每次构建创建一个内部 **Semantic Graph**（`analysis.SemanticGraph`）。
+声明与组织构成第一批节点。后续 Pass 读取已有节点、关系和推导证据，把新事实写回这张图。
+例如，一个调用位置能同时指向接口方法和实现候选。两者的证据独立保留，投影时分别生成依赖。
+
+`SemanticGraph` 是有类型的中间表示。`Index` 持有实体、结构关系和成员索引，`Bindings` 保存引用证明，
+`Types` 保存按需收敛的类型，`Calls` 保存分类后的调用及候选，`Arguments` 保存实参和形参的类型对应，
+`Operations` 描述调用、读写、捕获和类型使用。投影后，选择和装配只读 `Index`。
+消费者通过公共 Graph 查询 Symbol、Document 和 Directory 三层关系。
 
 以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
 各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
 这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
 
-| 阶段 | Core 责任 | 语言接口与产物 |
+### 编译顺序
+
+单文件提取产生脱离 AST 的 Facts。跨文件的 [Pass 列表](../internal/pipeline/build.go) 明确规定执行顺序。
+同一阶段的所有语言完成后，下一阶段才能读取其产物。表中的每行对应一个 Pass。
+
+| Pass | 读取 | 产生 |
 |---|---|---|
-| Extract | 公共 Extractor 管理并发、缓存和解析期限 | `language.Extract` 借用语法树调用适配器，返回脱离 AST 的单文件 Facts |
-| Organize | 登记全部实体后统一建立成员索引 | Organizer 返回实体、Document 的语义根及关系证据 |
-| Bind | 汇总绑定结果，补齐成员和类型关系 | Binder 返回导入、类型、接收者关系及本轮 Resolver |
-| Resolve | 按需推导类型，收集引用绑定、调用及契约证据 | RelationResolver 使用完成绑定的索引和本轮类型查询 |
-| Derive | 从引用绑定生成读写、类型依赖、捕获和未解析原因 | 已有调用证据用于避免重复发布 callee 读取 |
-| Select | entitySelector 按准入策略选择内部实体与 bridges | 由 Core 执行 |
-| Assemble / Publish | 装配公共值、检查发布预算、建立三层直接关系索引，Builder 原子发布 | 由 Core 执行 |
+| declarations | Document 和声明事实 | 实体身份、声明组、声明来源 |
+| organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
+| structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
+| bindings | 作用域、成员和导入 | 导入导出、继承、接收者归属 |
+| type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
+| contracts | 方法集、继承和签名 | 方法对应关系 |
+| references | 作用域、类型查询、成员索引 | 引用目标、操作类别、未解析原因 |
+| classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
+| calls | 调用位置、引用证明、接收者类型 | 直接调用目标、依据和缺口 |
+| arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
+| dispatch | 实参绑定、方法集和接口调用 | 保留接口目标，补充可能的实现及其来源 |
+| operations | 绑定和分派结果 | 语义操作和局部诊断，同一 token 可读、写并被捕获 |
+| resources | 显式启用的资源规则与 Document | 有目标或缺少目标的资源操作 |
+| projection | 语义操作、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
 
-`pipeline.Analyzer` 协调本轮材料的语义分析。所有语言完成 Organize 后才开始 Bind，所有 Bind 完成后才开始 Resolve。
-这使晚加入的基类、接收者类型以及混合 JS/TS 文件能够参与同一轮关系解析。
-语言内部可进行有界类型传播；它不能提前发布结果或自行启动另一轮构建。
+以 Go 的 `ID(Input())` 为例。语法提取保留内外两个表达式。当 `ID` 绑定到类型时，外层操作是
+`TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成
+`calls` 和 `CallSite`。补料改变绑定时重建本轮语义图，先前发布的 Graph 保持不变。
 
-语言实现只消费调用方提供的源码材料和当前批次索引，不读取仓库、安装依赖或操作图存储。
-Binder 与 Resolver 将输入索引视为只读，其关系结果由 Core 登记；失败或取消返回错误，整个批次不发布。
-候选目标保留 confidence 与 basis，已识别的遮蔽阻止同名回退，未解析引用保留局部诊断。
+对于 `Run(Client{})`，若 `Run` 的参数是接口 `Sink`，实参 Pass 记录 `Client → Sink` 的实参证据。
+分派 Pass 根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
+这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
+[阶段测试](../internal/pipeline/passes_test.go) 在投影前分别检查这些中间事实。
+
+### 增加一个 Pass
+
+从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
+第一个消费者运行前插入 Pass。通用规则直接操作 `SemanticGraph`。语言专有规则由适配器在
+`BindResult.Passes` 中登记，由 `compilation.passes` 统一排序。未参与的语言可以省略该阶段。
+存在循环依赖的类型推导使用下文的工作队列。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
+验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
 
 ### 引用绑定与类型传播
 
@@ -199,14 +226,14 @@ Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
 ## 共享索引
 
 `BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`BindResult` 返回关系贡献、诊断及本轮 Resolver。
+`BindResult` 返回关系贡献、诊断及本轮各语言 Pass。
 Python/ECMAScript 的 dialect 在单文件提取中登记脱离 AST 的 SymbolTable，后续引用、调用和
 接收者类型线索共享其查找结果；语言实现负责声明位置、父级跳转、参数和块等规则。
 普通函数调用复用标识符引用的绑定结果；未提取到词法父级不证明顶层可见。
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
 
-显式资源语义先从通用调用参数事实产生本轮路径引用；所有语言关系解析后，Analyzer 将其绑定到
-已接纳的 Document，再将 Index 交给选择/发布阶段。规则不进入提取缓存，也不修改已发布的 Index。
+显式资源语义先从通用调用参数事实产生本轮路径引用；资源 Pass 将其绑定到
+已接纳的 Document，再由投影阶段写入 Index。规则不进入提取缓存，也不修改已发布的 Index。
 
 所有阶段贡献进入 `Index.Add`：按 Source/Target/Kind/源码位置登记 occurrence，合并、去重、排序
 Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespace，根可为源码声明
@@ -235,7 +262,7 @@ Go、Python、ECMAScript 各自拥有语义规则；共享算法由它们显式�
 CodeGraph 提供仅覆盖解析阶段的 context 预算，释放返回树，并按事实接纳要求拒绝不完整语法树。
 
 注册项不保存跨快照可变状态。Extract 只能在调用期间借用语法树，返回的事实及语言扩展证据必须
-脱离 parser 且只读；Binder 返回的 Resolver 状态属于本轮构建。公共索引始终由当前源码快照重建。
+脱离 parser 且只读；语言 Pass 的中间状态属于本轮构建。公共索引始终由当前源码快照重建。
 
 语法层按 grammar 实例、语言规则和提取配置复用只读的 FactProgram 与 Outliner，避免逐文件重复编译。
 编译结果随进程复用，不持有源码、AST 或提取结果；并发提取各自拥有结果缓冲。

@@ -6,15 +6,22 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, module string, methods *methodIndex, limit int) ([]Edge, error) {
-	var edges []Edge
-	source := analysis.SourceRef(f.Path, enclosingDeclaration(f, call.Span))
+func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, site *analysis.CallSite, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
+	var proofs []analysis.TargetProof
+	source := analysis.SourceRef(f.Path, site.Owner)
 	// Use the same selector span and type proof as the member reference.
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
-		resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.types}
-		matches, known, err := resolver.receiverMembers(f, call.NameSpan, call.Name)
-		if err != nil {
-			return nil, err
+		var matches []analysis.MethodTarget
+		known := site.Callee != nil && site.Callee.Basis == "typed_member"
+		if known {
+			matches = site.Callee.Members
+		} else if site.Callee == nil || site.Callee.Reason != "receiver_type_unknown" {
+			resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.types}
+			var err error
+			matches, known, err = resolver.receiverMembers(f, call.NameSpan, call.Name)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if known {
 			for _, match := range matches {
@@ -25,9 +32,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				if match.Inherited {
 					basis = "inherited_method"
 				}
-				edges = append(edges, Edge{Source: source, Target: match.Ref, Kind: "calls", Confidence: match.Confidence.Weaker(analysis.Constrained), Basis: basis, Path: f.Path, Span: call.Span})
+				proofs = append(proofs, analysis.TargetProof{Target: match.Ref, Confidence: match.Confidence.Weaker(analysis.Constrained), Basis: basis})
 			}
-			return edges, nil
+			return proofs, nil
 		}
 	}
 	type proofKey struct {
@@ -43,7 +50,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		var targets []bindingTarget
 		inherited := map[Ref]bool{}
 
-		binder := moduleBinder{ctx, files, limit - len(edges), methods.namespaces}
+		binder := moduleBinder{ctx, files, limit - len(proofs), methods.namespaces}
 		typeName := hint.ReceiverType
 		if hint.Kind == "constructor" {
 			typeName = hint.Name
@@ -65,7 +72,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			// self/this denotes its lexical class, including nested classes that do
 			// not bind as a top-level name in this module.
 			if hint.Basis == "lexical_receiver" {
-				for owner := enclosingDeclaration(f, call.Span); owner >= 0; owner = f.Declarations[owner].Parent {
+				for owner := site.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
 					d := f.Declarations[owner]
 					if d.Kind == "class" && d.Name == typeName {
 						classes = append(classes, bindingTarget{Ref: analysis.SourceRef(f.Path, owner), Confidence: analysis.Exact})
@@ -98,7 +105,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			found, err := methods.shared.Lookup(ctx, classes, hint.Name, func(r Ref) bool {
 				target := files[r.Path]
 				return isStatic(target, target.Declarations[r.Declaration]) == static
-			}, limit-len(edges))
+			}, limit-len(proofs))
 			if err != nil {
 				return nil, err
 			}
@@ -131,15 +138,15 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			if seen[proof] {
 				continue
 			}
-			if len(edges) >= limit {
+			if len(proofs) >= limit {
 				return nil, ErrEdgeLimit
 			}
 			seen[proof] = true
 
-			edges = append(edges, Edge{Source: source, Target: target.Ref, Kind: "calls", Confidence: confidence, Basis: basis, Path: f.Path, Span: call.Span})
+			proofs = append(proofs, analysis.TargetProof{Target: target.Ref, Confidence: confidence, Basis: basis})
 		}
 	}
-	return edges, nil
+	return proofs, nil
 }
 
 func isStatic(f analysis.Facts, d analysis.Declaration) bool {

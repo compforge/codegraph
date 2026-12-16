@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveReferences(ctx context.Context, result *analysis.Resolution, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) error {
+func resolveReferences(ctx context.Context, result *analysis.SemanticGraph, files map[string]analysis.Facts, names []string, module string, methods *methodIndex, limit int) error {
 	bind := func(path string, ordinal int, targets []Ref, c analysis.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
 			return ErrEdgeLimit
@@ -21,9 +21,9 @@ func resolveReferences(ctx context.Context, result *analysis.Resolution, files m
 		// +spec=A Go callee bound to a single type declaration is a conversion, including imported names and aliases.
 		// +link=component://docs/languages.md#go
 		if kind == analysis.CallTargetUse && len(targets) == 1 && methods.namespaces.Entities[targets[0]].IsType() {
-			methods.namespaces.RecordConversion(path, files[path].References[ordinal].Span)
+			b.Operation = analysis.TypeConversion
 		}
-		return result.Bind(path, ordinal, b, limit)
+		return result.Bind(files[path], ordinal, b, limit)
 	}
 	for _, name := range names {
 		f := files[name]

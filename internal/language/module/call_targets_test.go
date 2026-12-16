@@ -26,12 +26,12 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		}
 		methods := &methodIndex{namespaces: &NamespaceIndex{Index: x}, shared: analysis.NewMethodIndex(x)}
 		call := analysis.Call{Name: "run", Span: analysis.Span{Start: 10, End: 20}, Targets: hints}
-		edges, err := resolveCallTargets(context.Background(), f, call, files, "", methods, 10)
-		if err != nil || len(edges) != 2 {
-			t.Fatal(edges, err)
+		proofs, err := resolveCallTargets(context.Background(), f, call, files, &analysis.CallSite{Owner: 0}, methods, 10)
+		if err != nil || len(proofs) != 2 {
+			t.Fatal(proofs, err)
 		}
-		for _, e := range edges {
-			x.Add(e)
+		for _, e := range proofs {
+			x.Add(Edge{Source: analysis.DeclarationRef(f.Path, 0), Target: e.Target, Kind: "calls", Path: f.Path, Span: call.Span, Basis: e.Basis, Confidence: e.Confidence})
 		}
 		for _, e := range x.Edges {
 			if e.Kind == "calls" {

@@ -97,11 +97,11 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 ## 分析事实与 lowering
 
 ```text
-source facts → lexical binding / resolution → lowering → admission → graph
-                  intermediate operations       semantic relations
+Facts → Semantic Graph (bindings → calls → arguments → dispatch → operations)
+      → projection → selection → public Graph
 ```
 
-NameUse、CallTargetUse、CompositeKeyUse、ReadWriteUse 等中间操作参与解析，不直接成为图的 Kind。
+NameUse、CallTargetUse、TypeConversion、CompositeKeyUse、ReadWriteUse 等中间操作参与解析，不直接成为图的 Kind。
 遮蔽记录即使没有声明目标，也必须保留，防止错误绑定同名外层声明；多个已保留的词法候选仍参与解析。
 
 | RelationKind | 含义 | 例子 |

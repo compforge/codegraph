@@ -6,84 +6,61 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-func resolveCalls(ctx context.Context, f analysis.Facts, files map[string]analysis.Facts, methods *methodIndex, limit int) ([]Edge, []Issue, error) {
-	var edges []Edge
-	var issues []Issue
-	add := func(e Edge) error {
-		if len(edges) >= limit {
-			return ErrEdgeLimit
-		}
-		edges = append(edges, e)
-		return nil
-	}
-	binder := moduleBinder{ctx, files, limit, methods.namespaces}
-	for call := range f.CandidateCalls {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		source := analysis.SourceRef(f.Path, analysis.EnclosingDeclaration(f, call.Span))
-		var targets []Ref
-		confidence := analysis.Exact
-		// Calls and references share the same lexical proof. Missing retained
-		// parents or a same-spelled module member cannot establish visibility.
-		for _, ref := range f.References {
-			if ref.Start < call.Start || ref.End > call.End || ref.Name != call.Name || ref.Receiver != call.Receiver {
+func (s *session) calls(ctx context.Context, g *analysis.SemanticGraph, limit int) error {
+	files := s.scope.Files
+	for _, path := range s.scope.Names {
+		f := files[path]
+		for site, call := range g.CandidateCalls(f) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			proofs, err := resolveCallTargets(ctx, f, call, files, site, s.methods, g.Remaining(limit))
+			if err != nil {
+				return err
+			}
+			if len(proofs) > 0 {
+				if err := g.BindCall(site, limit, proofs...); err != nil {
+					return err
+				}
 				continue
 			}
-			bound, precision := lexicalReferenceTargets(f, ref)
-			confidence = precision
-			for _, target := range bound {
-				if decl := f.Declarations[target.Declaration]; decl.Kind == "function" || decl.Callable {
-					targets = append(targets, target)
+			basis := "lexical_binding"
+			if call.Imported {
+				basis = "imported_binding"
+			}
+			var targets []bindingTarget
+			if site.Callee != nil && site.Callee.Basis == basis {
+				targets = site.Callee.Targets
+			} else if call.Imported {
+				binder := moduleBinder{ctx, files, g.Remaining(limit), s.methods.namespaces}
+				targets, _, err = binder.useTargets(f, call.Name, call.Receiver, call.Span)
+				if err != nil {
+					return err
 				}
 			}
-			break
-		}
-		supplement, err := resolveCallTargets(ctx, f, call, files, "", methods, limit-len(edges))
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(supplement) > 0 {
-			edges = append(edges, supplement...)
-			continue
-		}
-		if call.Imported {
-			imported, _, err := binder.useTargets(f, call.Name, call.Receiver, call.Span)
-			if err != nil {
-				return nil, nil, err
+			if !call.Imported && call.Blocked {
+				site.Gap = "dynamic_call"
+				continue
 			}
-			found := false
-			for _, target := range imported {
-				if !target.IsDeclaration() {
+			for _, t := range targets {
+				if !t.IsDeclaration() {
 					continue
 				}
-				decl := files[target.Path].Declarations[target.Declaration]
-				if decl.Kind != "function" && !decl.Callable {
+				d := files[t.Path].Declarations[t.Declaration]
+				if d.Kind != "function" && !d.Callable {
 					continue
 				}
-				found = true
-				if err := add(Edge{Source: source, Target: target.Ref, Kind: "calls", Confidence: target.Confidence, Basis: "imported_binding", Path: f.Path, Span: call.Span}); err != nil {
-					return nil, nil, err
+				if err := g.BindCall(site, limit, analysis.TargetProof{Target: t.Ref, Confidence: t.Confidence, Basis: basis}); err != nil {
+					return err
 				}
 			}
-			if !found {
-				issues = append(issues, Issue{Path: f.Path, Code: "unresolved_call", Reference: call.Name, Relation: "calls", Span: call.Span})
-			}
-			continue
-		}
-		if call.Blocked || call.Receiver != "" && len(targets) == 0 {
-			issues = append(issues, Issue{Path: f.Path, Code: "dynamic_call", Reference: call.Name, Relation: "calls", Span: call.Span})
-			continue
-		}
-		if len(targets) == 0 {
-			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_call", Reference: call.Name, Relation: "calls", Span: call.Span})
-			continue
-		}
-		for _, target := range targets {
-			if err := add(Edge{Source: source, Target: target, Kind: "calls", Confidence: confidence, Basis: "lexical_binding", Path: f.Path, Span: call.Span}); err != nil {
-				return nil, nil, err
+			if len(site.Targets) == 0 {
+				site.Gap = "unresolved_call"
+				if !call.Imported && call.Receiver != "" {
+					site.Gap = "dynamic_call"
+				}
 			}
 		}
 	}
-	return edges, issues, nil
+	return nil
 }
