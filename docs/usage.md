@@ -24,4 +24,5 @@ for _, row := range rows {
 | 导航到声明、调用位置、使用位置和文档 | [源码查询](query.md#从-graph-读取文件结构) |
 | 编写只读 Cypher 查询 | [查询关系与证据](query.md#查询关系与证据) |
 | 检查分析范围、材料过滤和各阶段预算 | [准入](admission.md) · [材料契约](document.md) |
+| 了解源码如何编译成语义图、如何扩展语言 Pass | [语义编译](compiler.md) |
 | 确认某种语言支持哪些关系 | [语言能力](languages.md) · [绑定证据](relations.md) |

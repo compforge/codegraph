@@ -3,13 +3,13 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, files map[string]analysis.Facts, methods *methodIndex, limit int) (analysis.TypeSet, error) {
-	var out analysis.TypeSet
+func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, files map[string]semantic.Facts, methods *methodIndex, limit int) (semantic.TypeSet, error) {
+	var out semantic.TypeSet
 	seen := map[Ref]bool{}
-	var signature func(analysis.Facts, *GoType) error
+	var signature func(semantic.Facts, *GoType) error
 	declaration := func(target Ref) error {
 		if seen[target] {
 			return nil
@@ -18,7 +18,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 		owner := files[target.Path]
 		return signature(owner, typeShape(owner.Declarations[target.Declaration].Extension))
 	}
-	signature = func(source analysis.Facts, hint *GoType) error {
+	signature = func(source semantic.Facts, hint *GoType) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -34,11 +34,11 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 		case "function_ref":
 			if hint.Bound {
 				if hint.Target >= 0 {
-					return declaration(analysis.SourceRef(source.Path, hint.Target))
+					return declaration(semantic.SourceRef(source.Path, hint.Target))
 				}
 				return nil
 			}
-			proofs, err := resolveCallTargets(ctx, source, analysis.Call{Targets: []analysis.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, methods, limit)
+			proofs, err := resolveCallTargets(ctx, source, semantic.Call{Targets: []semantic.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, methods, limit)
 			if err != nil {
 				return err
 			}
@@ -60,11 +60,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 			}
 			return nil
 		}
-		values, err := goReceiverValues(ctx, source, hint, files, methods, limit)
-		if err != nil {
-			return err
-		}
-		for _, value := range values {
+		for _, value := range methods.receiverValues(source.Path, hint) {
 			typ := typeShape(value.Structural.Shape)
 			origin := files[value.Structural.Path]
 			if typ.Kind == "function" || typ.Kind == "function_ref" {
@@ -76,7 +72,7 @@ func goCallResultTypes(ctx context.Context, f analysis.Facts, result *GoType, fi
 
 			if typ.Bound {
 				if typ.Target >= 0 {
-					if err := declaration(analysis.SourceRef(origin.Path, typ.Target)); err != nil {
+					if err := declaration(semantic.SourceRef(origin.Path, typ.Target)); err != nil {
 						return err
 					}
 				}

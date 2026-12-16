@@ -1,8 +1,8 @@
 package python
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -41,26 +41,26 @@ func nodeContains(outer, inner *gts.Node) bool {
 
 // A signature supplies the annotation range. Only a bare class name or one
 // namespace qualifier supplies receiver identity; a union or expression does not.
-func parameterReceiver(p canopy.ParameterFact, owner *gts.Node, lang *gts.Language, source []byte) (analysis.CallTarget, bool) {
+func parameterReceiver(p canopy.ParameterFact, owner *gts.Node, lang *gts.Language, source []byte) (semantic.CallTarget, bool) {
 	n := syntax.NodeAtExactRange(owner, p.TypeStartByte, p.TypeEndByte)
 	if n != nil && n.Type(lang) == "type" && n.NamedChildCount() == 1 {
 		n = n.NamedChild(0)
 	}
 	if n == nil {
-		return analysis.CallTarget{}, false
+		return semantic.CallTarget{}, false
 	}
-	hint := analysis.CallTarget{Kind: "method", Basis: "receiver_binding", Annotation: syntax.NodeSpan(n)}
+	hint := semantic.CallTarget{Kind: "method", Basis: "receiver_binding", Annotation: syntax.NodeSpan(n)}
 	switch n.Type(lang) {
 	case "identifier":
 		hint.ReceiverType = p.Type
 	case "attribute":
 		base, member := n.ChildByFieldName("object", lang), n.ChildByFieldName("attribute", lang)
 		if base == nil || base.Type(lang) != "identifier" || member == nil {
-			return analysis.CallTarget{}, false
+			return semantic.CallTarget{}, false
 		}
 		hint.Module, hint.ReceiverType = base.Text(source), member.Text(source)
 	default:
-		return analysis.CallTarget{}, false
+		return semantic.CallTarget{}, false
 	}
 	return hint, true
 }

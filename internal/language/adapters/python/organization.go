@@ -6,24 +6,24 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysis.Organization, error) {
+func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semantic.Organization, error) {
 	files := scope.Files
-	units := map[string]analysis.Entity{}
+	units := map[string]semantic.Entity{}
 	roots := map[string]string{}
-	var edges []analysis.Edge
+	var edges []semantic.Edge
 	names := scope.Names
 	pythonPackages := map[string][]string{}
 	for _, p := range names {
 		if err := ctx.Err(); err != nil {
-			return analysis.Organization{}, err
+			return semantic.Organization{}, err
 		}
 		f := files[p]
 		kind, name, anchor, qualified := "", "", "", ""
-		span := analysis.Span{End: len(f.Source)}
+		span := semantic.Span{End: len(f.Source)}
 		kind, name, anchor = "Module", strings.TrimSuffix(path.Base(p), path.Ext(p)), p
 		if name == "__init__" {
 			kind, name, anchor = "Package", path.Base(path.Dir(p)), path.Dir(p)+"/"+path.Ext(p)
@@ -33,11 +33,11 @@ func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysi
 		key := string(data)
 		unit := units[key]
 		if unit.Kind == "" {
-			unit = analysis.Entity{Ref: analysis.SyntheticRef(key), Kind: pkg.NodeKind(kind), Name: name, QualifiedName: qualified, Language: f.Language}
+			unit = semantic.Entity{Ref: semantic.SyntheticRef(key), Kind: pkg.NodeKind(kind), Name: name, QualifiedName: qualified, Language: f.Language}
 		}
 		units[key] = unit
 		roots[p] = key
-		edges = append(edges, analysis.Edge{Source: analysis.SourceRef(p, -1), Target: analysis.SyntheticRef(key), Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: span})
+		edges = append(edges, semantic.Edge{Source: semantic.SourceRef(p, -1), Target: semantic.SyntheticRef(key), Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: span})
 		if f.Language == "python" && kind == "Package" {
 			pythonPackages[path.Dir(p)] = append(pythonPackages[path.Dir(p)], key)
 		}
@@ -46,7 +46,7 @@ func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysi
 	// nesting. .py/.pyi remain separate source candidates until a typing policy exists.
 	for _, p := range names {
 		if err := ctx.Err(); err != nil {
-			return analysis.Organization{}, err
+			return semantic.Organization{}, err
 		}
 		f := files[p]
 		key := roots[p]
@@ -62,11 +62,11 @@ func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysi
 		}
 		parents := pythonPackages[dir]
 		for _, parent := range parents {
-			confidence := analysis.Exact
+			confidence := semantic.Exact
 			if len(parents) > 1 {
-				confidence = analysis.Constrained
+				confidence = semantic.Constrained
 			}
-			edges = append(edges, analysis.Edge{Source: analysis.SyntheticRef(parent), Target: analysis.SyntheticRef(key), Kind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: analysis.Span{End: len(f.Source)}})
+			edges = append(edges, semantic.Edge{Source: semantic.SyntheticRef(parent), Target: semantic.SyntheticRef(key), Kind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: semantic.Span{End: len(f.Source)}})
 		}
 		// QualifiedName is display context, not identity. Loading a parent may enrich
 		// it while the module ID and all existing declaration IDs remain stable.
@@ -79,7 +79,7 @@ func (Adapter) Organize(ctx context.Context, scope analysis.BuildScope) (analysi
 		unit.QualifiedName = strings.Join(parts, ".")
 		units[key] = unit
 	}
-	result := analysis.Organization{Roots: map[string]analysis.Ref{}, Edges: edges}
+	result := semantic.Organization{Roots: map[string]semantic.Ref{}, Edges: edges}
 	for _, p := range names {
 		unit := units[roots[p]]
 		result.Entities = append(result.Entities, unit)

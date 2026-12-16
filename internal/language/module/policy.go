@@ -3,21 +3,21 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 type Policy interface {
-	ImportPaths(analysis.Facts, analysis.Import, map[string]analysis.Facts) []string
+	ImportPaths(semantic.Facts, semantic.Import, map[string]semantic.Facts) []string
 	Compatible(string) bool
-	ImportConfidence(analysis.Import, int) analysis.Confidence
-	ExportName(analysis.Facts, string) (string, bool)
-	NestedImport(analysis.Import) bool
+	ImportConfidence(semantic.Import, int) semantic.Confidence
+	ExportName(semantic.Facts, string) (string, bool)
+	NestedImport(semantic.Import) bool
 }
 
 // ResolveImports supplements the isolated build context before external-use
 // classification. Explicit caller entries, including empty targets, win.
-// +link=component://docs/build.md
-func ResolveImports(f analysis.Facts, resolution analysis.ResolutionContext, resolve func(string, string) (analysis.ImportResolution, bool)) {
+// +link=component://docs/compiler.md
+func ResolveImports(f semantic.Facts, resolution semantic.ResolutionContext, resolve func(string, string) (semantic.ImportResolution, bool)) {
 	for _, imp := range f.Imports {
 		if _, supplied := resolution.Import(f, imp); supplied || imp.Dynamic {
 			continue
@@ -29,16 +29,16 @@ func ResolveImports(f analysis.Facts, resolution analysis.ResolutionContext, res
 }
 
 type NamespaceIndex struct {
-	*analysis.Index
+	*semantic.Index
 	policy Policy
 }
 
 // +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
-// +link=component://docs/build.md
-func (r rules) moduleTargets(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+// +link=component://docs/compiler.md
+func (r Rules) moduleTargets(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
 	x := g.Index
 	if x.Modules == nil {
-		x.Modules = make(map[analysis.ImportKey]analysis.ModuleMatch)
+		x.Modules = make(map[semantic.ImportKey]semantic.ModuleMatch)
 	}
 	for _, path := range paths {
 		f := x.Files[path]
@@ -53,17 +53,17 @@ func (r rules) moduleTargets(ctx context.Context, g *analysis.SemanticGraph, pat
 			resolved, supplied := x.Resolution.Import(f, imp)
 			candidates := resolved.Targets
 			if !supplied {
-				candidates = r.policy.ImportPaths(f, imp, x.Files)
+				candidates = r.Policy.ImportPaths(f, imp, x.Files)
 			}
-			match := analysis.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
+			match := semantic.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
 			limit -= len(match.Gitlinks)
 			if limit < 0 {
-				return analysis.ErrEvidenceLimit
+				return semantic.ErrEvidenceLimit
 			}
 			for _, p := range candidates {
-				if target, ok := x.Files[p]; ok && r.policy.Compatible(target.Language) {
+				if target, ok := x.Files[p]; ok && r.Policy.Compatible(target.Language) {
 					if limit == 0 {
-						return analysis.ErrEvidenceLimit
+						return semantic.ErrEvidenceLimit
 					}
 					limit--
 					match.Documents = append(match.Documents, p)
@@ -75,11 +75,11 @@ func (r rules) moduleTargets(ctx context.Context, g *analysis.SemanticGraph, pat
 	return nil
 }
 
-func (x *NamespaceIndex) ModulePaths(f analysis.Facts, imp analysis.Import) []string {
+func (x *NamespaceIndex) ModulePaths(f semantic.Facts, imp semantic.Import) []string {
 	return x.Modules[imp.Key(f.Path)].Documents
 }
 
-func (x *NamespaceIndex) ImportConfidence(f analysis.Facts, imp analysis.Import, count int) analysis.Confidence {
+func (x *NamespaceIndex) ImportConfidence(f semantic.Facts, imp semantic.Import, count int) semantic.Confidence {
 	resolved, ok := x.Resolution.Import(f, imp)
 	if ok {
 		count = max(count, len(resolved.Targets))
@@ -90,7 +90,7 @@ func (x *NamespaceIndex) ImportConfidence(f analysis.Facts, imp analysis.Import,
 	}
 	return confidence
 }
-func (x *NamespaceIndex) ImportBasis(f analysis.Facts, imp analysis.Import) string {
+func (x *NamespaceIndex) ImportBasis(f semantic.Facts, imp semantic.Import) string {
 	if resolved, ok := x.Resolution.Import(f, imp); ok && resolved.Basis != "" {
 		return resolved.Basis
 	}

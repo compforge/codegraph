@@ -3,20 +3,20 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, site *analysis.CallSite, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
-	var proofs []analysis.TargetProof
-	source := analysis.SourceRef(f.Path, site.Owner)
+func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, files map[string]semantic.Facts, site *semantic.CallSite, methods *methodIndex, limit int) ([]semantic.TargetProof, error) {
+	var proofs []semantic.TargetProof
+	source := semantic.SourceRef(f.Path, site.Owner)
 	// Use the same selector span and type proof as the member reference.
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
-		var matches []analysis.MethodTarget
+		var matches []semantic.MethodTarget
 		known := site.Callee != nil && site.Callee.Basis == "typed_member"
 		if known {
 			matches = site.Callee.Members
 		} else if site.Callee == nil || site.Callee.Reason != "receiver_type_unknown" {
-			resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.types}
+			resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.read}
 			var err error
 			matches, known, err = resolver.receiverMembers(f, call.NameSpan, call.Name)
 			if err != nil {
@@ -32,7 +32,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				if match.Inherited {
 					basis = "inherited_method"
 				}
-				proofs = append(proofs, analysis.TargetProof{Target: match.Ref, Confidence: match.Confidence.Weaker(analysis.Constrained), Basis: basis})
+				proofs = append(proofs, semantic.TargetProof{Target: match.Ref, Confidence: match.Confidence.Weaker(semantic.Constrained), Basis: basis})
 			}
 			return proofs, nil
 		}
@@ -40,7 +40,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 	type proofKey struct {
 		Target     Ref
 		Basis      string
-		Confidence analysis.Confidence
+		Confidence semantic.Confidence
 	}
 	seen := map[proofKey]bool{}
 	for _, hint := range call.Targets {
@@ -57,14 +57,10 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		}
 		var classes []bindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			resolver := valueResolver{binder, methods.shared, methods.types}
-			types, err := methods.types.TypeOf(ctx, analysis.ExpressionKey{Path: f.Path, Span: hint.Annotation}, resolver.infer)
-			if err != nil {
-				return nil, err
-			}
+			types := methods.read(semantic.ExpressionKey{Path: f.Path, Span: hint.Annotation})
 			for _, typ := range types {
 				target := typ.Symbol.Anchor
-				if files[target.Path].Declarations[target.Declaration].Kind == "class" {
+				if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
 					classes = append(classes, bindingTarget{Ref: target, Confidence: typ.Confidence})
 				}
 			}
@@ -75,7 +71,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				for owner := site.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
 					d := f.Declarations[owner]
 					if d.Kind == "class" && d.Name == typeName {
-						classes = append(classes, bindingTarget{Ref: analysis.SourceRef(f.Path, owner), Confidence: analysis.Exact})
+						classes = append(classes, bindingTarget{Ref: semantic.SourceRef(f.Path, owner), Confidence: semantic.Exact})
 						break
 					}
 				}
@@ -83,7 +79,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			lexicalClass := len(classes) > 0
 			for i, d := range f.Declarations {
 				if !lexicalClass && hint.Module == "" && d.Parent == -1 && d.Name == typeName && d.Kind == "class" {
-					classes = append(classes, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.Exact})
+					classes = append(classes, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Exact})
 				}
 			}
 			imported, _, err := binder.useTargets(f, typeName, hint.Module, call.Span)
@@ -116,7 +112,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		} else if hint.Basis == "method_name" {
 			for i, d := range f.Declarations {
 				if d.Kind == "method" && d.Name == hint.Name && !isStatic(f, d) {
-					targets = append(targets, bindingTarget{Ref: analysis.SourceRef(f.Path, i), Confidence: analysis.Speculative})
+					targets = append(targets, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Speculative})
 				}
 			}
 		}
@@ -125,9 +121,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				continue
 			}
 			basis := hint.Basis
-			confidence := analysis.Constrained
+			confidence := semantic.Constrained
 			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = analysis.Speculative
+				confidence = semantic.Speculative
 			}
 			if inherited[target.Ref] {
 				basis = "inherited_method"
@@ -143,12 +139,12 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			}
 			seen[proof] = true
 
-			proofs = append(proofs, analysis.TargetProof{Target: target.Ref, Confidence: confidence, Basis: basis})
+			proofs = append(proofs, semantic.TargetProof{Target: target.Ref, Confidence: confidence, Basis: basis})
 		}
 	}
 	return proofs, nil
 }
 
-func isStatic(f analysis.Facts, d analysis.Declaration) bool {
+func isStatic(f semantic.Facts, d semantic.Declaration) bool {
 	return f.Values != nil && f.Values.Static[d.NameSpan]
 }

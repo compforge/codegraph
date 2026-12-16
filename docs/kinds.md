@@ -97,7 +97,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 ## 分析事实与 lowering
 
 ```text
-Facts → Semantic Graph (imports → hierarchy → references → calls → arguments → dispatch → operations)
+Facts → Semantic Graph (imports → hierarchy → values → references → calls → arguments → dispatch → operations)
       → projection → selection → public Graph
 ```
 
@@ -140,29 +140,12 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 接收者、实参和内部调用的独立缺口仍会报告。Python 和 ECMAScript 的标准内建名称按词法作用域
 检查，局部声明和显式导入优先。语法发生点仍保留在完整图中。
 
-迁移时将旧 `references` 查询按目的改为具体语义关系，源码导航改用 BindsTo。旧 Reference / References
-常量保留以兼容编译，但 Builder 不再产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。
+查询依赖时使用具体语义关系，源码导航使用 BindsTo。Reference / References
+常量仅供编译兼容，Builder 不产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。
 依赖消费者应覆盖所有语义依赖；可使用 `RelationKind.IsDependency()`。BindsTo 不属于声明依赖。
 
 Corpus 的历史 oracle 统计 identifier binding，测试对照层将细分边映射到这一评测口径，并用原始 callee
 位置对照 Calls；原始观察产物保留新 Kind。该口径验证目标与位置，不验证操作分类；操作分类由独立语义
 fixture 验证，不能把两类指标混为一谈。
 
-## 固定基线验证
-
-对 gotreesitter `ba95e4ea1b33276c6aa5f1174338adcab39be039` 使用相同输入和 AnalysisAdmission，
-比较改动前后首个快照的分析、发布及依赖集合。原版仅临时提高 Uses 才能完成测量；新版使用默认额度。
-
-| 指标 | 原版 | 新版 |
-|---|---:|---:|
-| 原始 use | 1,552,054 | 1,552,099 |
-| 语义候选 use | 与原始 use 混计，超过 1,000,000 | 961,668 |
-| 内部关系 | 833,621 | 704,470 |
-| 公开节点 | 48,512 | 48,513 |
-| 公开关系 | 650,594 | 518,105 |
-| Calls | 146,280 | 146,280 |
-
-Calls 的端点、类型、文件及 byte span 集合完全一致。旧版全部 502,105 条 calls / references，
-均可在新版同端点、同位置语义关系中找到，或由同端点且覆盖 callee 位置的 Calls 承接，无依赖丢失。
-公开关系减少约 20.4%；新增节点是捕获所需的局部存储，并产生 4 条 Captures。
-该测量验证语义与额度，不是峰值内存或性能基准。
+历史测量见[源码使用关系的固定基线验证](../tests/corpus/occurrence-baseline.md)。

@@ -7,8 +7,8 @@ import (
 	"sync"
 
 	"github.com/alitto/pond/v2"
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // session coordinates Builder document submission. Facts-only builders never
@@ -238,7 +238,7 @@ func (g *session) buildAvailable() (BuildReport, error, []*buildWork) {
 	var documents []Document
 	var works []*buildWork
 	parseFailures := make(map[string]error)
-	prepared := make(map[string]analysis.Facts)
+	prepared := make(map[string]semantic.Facts)
 	var canceled error
 	var ctx context.Context
 	var cancel context.CancelFunc
@@ -367,7 +367,7 @@ func (g *session) AddDocuments(ctx context.Context, documents ...Document) error
 // cannot confuse two different sources sharing one logical path.
 type factCacheEntry struct {
 	hash  [32]byte
-	facts analysis.Facts
+	facts semantic.Facts
 }
 
 // Extract returns detached source facts for one document without publishing
@@ -423,12 +423,12 @@ func (g *session) Extract(ctx context.Context, document Document) (Facts, error)
 // cachedFacts returns a cached extraction for identical content and consumes
 // the entry: once staged, the graph's retained facts become the authoritative
 // copy, so the cache stays bounded to explored-but-not-yet-added documents.
-func (g *session) cachedFacts(document Document) (analysis.Facts, bool) {
+func (g *session) cachedFacts(document Document) (semantic.Facts, bool) {
 	g.factCacheMu.Lock()
 	defer g.factCacheMu.Unlock()
 	entry, ok := g.factCache[document.Path]
 	if !ok || entry.hash != document.digest() {
-		return analysis.Facts{}, false
+		return semantic.Facts{}, false
 	}
 	delete(g.factCache, document.Path)
 	return entry.facts, true
@@ -441,7 +441,7 @@ func (g *session) cachedFacts(document Document) (analysis.Facts, bool) {
 // parsing; the file still enters the graph and the coverage gap stays visible
 // as an unsupported_language issue on that file.
 // +spec=`Workers own independent extraction results and never mutate graph maps`
-func (g *session) stageDocuments(ctx context.Context, documents []Document, staged map[string]analysis.Facts, failures map[string]Diagnostic, total int64, parseFailures map[string]error, prepared map[string]analysis.Facts) error {
+func (g *session) stageDocuments(ctx context.Context, documents []Document, staged map[string]semantic.Facts, failures map[string]Diagnostic, total int64, parseFailures map[string]error, prepared map[string]semantic.Facts) error {
 	for next := 0; next < len(documents); {
 		batch := make([]Document, 0, min(g.opts.BuildConcurrency, len(documents)-next))
 		var reserved int64
@@ -453,7 +453,7 @@ func (g *session) stageDocuments(ctx context.Context, documents []Document, stag
 			name, data := document.Path, document.Content
 			issue := func(code, message string) {
 				failures[name] = Diagnostic{Code: code, Message: message, Subject: DocumentSubject,
-					Location: location(language.DocumentOnly(name, data), analysis.Span{End: len(data)})}
+					Location: location(language.DocumentOnly(name, data), semantic.Span{End: len(data)})}
 			}
 			if !g.allowed(name) {
 				issue("out_of_scope", "file is outside allowed scope")
@@ -522,7 +522,7 @@ func (g *session) stageDocuments(ctx context.Context, documents []Document, stag
 			name := batch[i].Path
 			if result.err != nil {
 				failures[name] = Diagnostic{Code: "parse_error", Message: result.err.Error(), Subject: DocumentSubject,
-					Location: location(language.DocumentOnly(name, batch[i].Content), analysis.Span{End: len(batch[i].Content)})}
+					Location: location(language.DocumentOnly(name, batch[i].Content), semantic.Span{End: len(batch[i].Content)})}
 				continue
 			}
 			staged[name] = result.facts
@@ -534,7 +534,7 @@ func (g *session) stageDocuments(ctx context.Context, documents []Document, stag
 }
 
 type extractionResult struct {
-	facts analysis.Facts
+	facts semantic.Facts
 	err   error
 }
 
@@ -569,7 +569,7 @@ func (g *session) extractBatch(ctx context.Context, documents []Document) []extr
 // addPrepared publishes one explicit document batch atomically. Successful
 // asynchronous extractions are supplied explicitly; parse failures are
 // supplied separately so the background builder does not retry them.
-func (g *session) addPrepared(ctx context.Context, parseFailures map[string]error, prepared map[string]analysis.Facts, documents ...Document) (BuildReport, error) {
+func (g *session) addPrepared(ctx context.Context, parseFailures map[string]error, prepared map[string]semantic.Facts, documents ...Document) (BuildReport, error) {
 	g.buildMu.Lock()
 	defer g.buildMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -580,7 +580,7 @@ func (g *session) addPrepared(ctx context.Context, parseFailures map[string]erro
 			return g.Report(), err
 		}
 	}
-	staged := make(map[string]analysis.Facts, len(g.documents))
+	staged := make(map[string]semantic.Facts, len(g.documents))
 	var total int64
 	for p, f := range g.documents {
 		staged[p] = f

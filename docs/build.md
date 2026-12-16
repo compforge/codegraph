@@ -7,8 +7,7 @@
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Builder.Build`](#独立提取与构图) |
 | 分批提交材料并查看最新结果 | [`AddDocuments` 与 `Wait`](#异步构建与补料) |
 
-所有入口共用同一套发布流程。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](graph.md)。
-
+所有入口共用同一套[语义编译流程](compiler.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](graph.md)。
 
 ## 准备材料
 
@@ -93,24 +92,6 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 缩小范围后复用提取缓存并重新绑定，最终关系以返回的 Graph 为准。两次构图分别遵守相同的准入和预算，
 探索时跳数按原始关系计算，行数按符合条件的证据路径计算，字节数按路径的 JSON 大小计量。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.BuildReport`。
 
-## 模型与职责
-
-CodeGraph 从同一快照的 Document 提取事实，由语言规则建立组织与绑定，再发布带源码证据的图。
-| 能力 | 职责 |
-| --- | --- |
-| gotreesitter | 识别 grammar，解析和遍历语法树，提供声明头范围、outline、导入项等语法信息。 |
-| Canopy `pkg/facts` | 在 gotreesitter 语法树上提取声明、签名、调用、参数等单文件语法事实。 |
-| CodeGraph | 把单文件事实与本轮材料、模块上下文结合，绑定目标、登记证据，再按准入策略选择并发布节点与关系。 |
-| GoGraph | 存储供查询的属性图并执行 Cypher。CodeGraph 的 graphstore 转换图值，并落实只读查询和预算契约。 |
-
-全局职责与发布不变量见 [开发约定](../AGENTS.md)，语言覆盖见 [语言能力](languages.md)。
-
-公共分析层以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
-Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
-Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码贡献；跨文件接收者归属
-在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
-词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
-
 ## 提取、缓存与快照发布
 
 Document 提供逻辑路径及内容或 gitlink；材料身份、标签与清单契约见 [Document](document.md)。
@@ -132,110 +113,6 @@ Builder 接纳 Facts 和快照专属 ResolutionContext；后者承载调用方�
 异步补料由 Builder 按需创建的私有 session 协调；Wait 只等待既有工作，取消等待不会取消构建。
 包级 Build 与 Builder.Build 返回相同的不可变结果；调用示例见[异步构建与补料](#异步构建与补料)。
 
-## 阶段与数据流
-
-CodeGraph 把源码编译成可查询的静态依赖图。每次构建创建一个内部 **Semantic Graph**（`analysis.SemanticGraph`）。
-声明与组织构成第一批节点。后续 Pass 读取已有节点、关系和推导证据，把新事实写回这张图。
-例如，一个调用位置能同时指向接口方法和实现候选。两者的证据独立保留，投影时分别生成依赖。
-
-`SemanticGraph` 是有类型的中间表示。`Index` 持有实体、结构关系和成员索引，`Bindings` 保存引用证明，
-`Types` 保存按需收敛的类型，`Calls` 保存分类后的调用及候选，`Arguments` 保存实参和形参的类型对应，
-`Operations` 描述调用、读写、捕获和类型使用。投影后，选择和装配只读 `Index`。
-消费者通过公共 Graph 查询 Symbol、Document 和 Directory 三层关系。
-
-以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
-各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
-这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
-
-### 编译顺序
-
-单文件提取产生脱离 AST 的 Facts。跨文件的 [Pass 列表](../internal/pipeline/build.go) 明确规定执行顺序。
-同一阶段的所有语言完成后，下一阶段才能读取其产物。表中的每行对应一个 Pass。
-
-| Pass | 读取 | 产生 |
-|---|---|---|
-| declarations | Document 和声明事实 | 实体身份、声明组、声明来源 |
-| organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
-| structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
-| imports | 组织根、模块目标或 Go 包路径、导入和导出项 | 导入目标、别名和重导出关系 |
-| receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
-| heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
-| hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
-| type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
-| contracts | 方法集、继承和签名 | 方法对应关系 |
-| references | 作用域、类型查询、成员索引 | 引用目标、操作类别、未解析原因 |
-| classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
-| calls | 调用位置、引用证明、接收者类型 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
-| dispatch | 实参绑定、方法集和接口调用 | 保留接口目标，补充可能的实现及其来源 |
-| operations | 绑定和分派结果 | 语义操作和局部诊断，同一 token 可读、写并被捕获 |
-| resources | 显式启用的资源规则与 Document | 有目标或缺少目标的资源操作 |
-| projection | 语义操作、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
-
-以 Go 的 `ID(Input())` 为例。语法提取保留内外两个表达式。当 `ID` 绑定到类型时，外层操作是
-`TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成
-`calls` 和 `CallSite`。补料改变绑定时重建本轮语义图，先前发布的 Graph 保持不变。
-
-对于 `Run(Client{})`，若 `Run` 的参数是接口 `Sink`，实参 Pass 记录 `Client → Sink` 的实参证据。
-分派 Pass 根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
-这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
-[阶段测试](../internal/pipeline/passes_test.go) 在投影前分别检查这些中间事实。
-
-### 语言如何选择 Pass
-
-[语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
-[Pipeline](../internal/pipeline/build.go) 规定全局顺序，语言按需登记其中的阶段。
-每次调用只传入本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序以上表为准。
-
-| 语言 | 参与的语言 Pass |
-|---|---|
-| [Go](../internal/language/adapters/golang/binder.go) | imports、receivers、heritage、contracts、references、calls、arguments、dispatch |
-| [Python](../internal/language/adapters/python/adapter.go)、JavaScript | [共享模块规则](../internal/language/module/stages.go)提供 module targets、imports、heritage、references、calls |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 共享模块规则，另在 contracts 推导方法覆写和实现 |
-
-语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
-例如，`app.js` 通过 `bridge.ts` 重导出使用 `impl.tsx` 的函数。三个语言单元先完成 module targets，
-所以即使 imports 先处理 JavaScript，也能读取 TypeScript 已解析的模块目标。
-Go 在 imports 绑定到 Package，后续类型及调用解析按包身份读取成员和来源文件。
-
-共用的 hierarchy 阶段在 contracts 前索引显式类型关系。方法查找只沿 extends 继承，
-contracts 可以同时读取 extends 和 implements。后续推导出的方法实现关系不会被当作新的源码类型子句。
-
-### 增加一个 Pass
-
-从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `SemanticGraph`。语言专有规则若符合已有阶段的输入和产物，
-只在适配器的 `Passes` 中登记。需要新阶段时，在 [Phase](../internal/analysis/stages.go) 定义名称，
-在 `compilation.passes` 中指定位置，并更新[阶段测试](../internal/pipeline/passes_test.go)。
-存在循环依赖的类型推导使用下文的工作队列。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
-验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
-
-### 引用绑定与类型传播
-
-`Reference` 保留源码操作、接收者、所属声明和位置。词法表记录局部声明、遮蔽和作用域指令。
-`ReferenceBinding` 以路径和文档内的引用序号关联源码，记录本轮找到的候选、证据规则及未解析原因。
-补料后可以复用同一份源码事实，绑定与类型由新快照重新计算。
-
-`TypeFlow.TypeOf` 从需要查询的表达式出发。规则读取输入时登记依赖。发现新候选或更强证据时，
-工作队列重新计算依赖它的表达式，直到不再变化。没有独立类型依据的环收敛为空集。
-只有收敛的结果才在本轮复用，失败或取消不能发布部分结果。`Analysis.TypeSteps` 限制求值及候选处理次数，
-`BuildReport.Analysis.TypeSteps` 记录实际消耗。
-
-TS / TSX 的 `ValueFlow` 提供表达式操作及显式类型来源，Python 参数注解按其书写位置解析。
-Go 的成员、下标、range 和调用结果保留结构类型及定义文件，按 Go 规则解释。
-这些规则共用类型候选集和工作队列。语言适配器决定何时允许传播，例如 TS 缺少联合类型收窄依据时停止。
-
-### 一次调用如何流经各层
-
-以 `function handle() { const local = run(); }` 为例，Facts 保留 handle、local、run 的使用位置与作用域；
-绑定确定 run 的目标，语义层保留已有的 `handle ─encloses→ local ─calls→ run` 及证据。
-`AnalysisAdmission()` 将普通局部变量初始化中的调用归属到所在函数，发布 `handle ─calls→ run`。
-这条关系使用 `run()` 原位置的绑定结果。归属规则只适用于有明确外层 callable 的局部绑定，
-不对任意 `encloses` 路径做传递推断。完整图保留原始声明归属和 CallSite。
-
-选择理由与预算见[材料准入与发布范围](admission.md)。
-
 ## 统一发布三层图
 
 `compilation.Run` 在完成绑定、实体选择和公共图装配后创建 Graph。发布前，`buildLevels`
@@ -247,51 +124,6 @@ Go 的成员、下标、range 和调用结果保留结构类型及定义文件�
 取消、预算失败和材料冲突保留上一次成功结果。`BuildReport.Publication.Duration` 包含建立三层索引的耗时。
 Nodes 和 Relations 统计原始发布对象，索引不重复计数。查询的路径数和字节上限在读取时生效。
 Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
-
-## 共享索引
-
-`BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`Index.Modules` 保存逐条导入的模块匹配结果，`Index.ImportTargets` 按来源返回已绑定的导入目标。
-`SemanticGraph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
-Python/ECMAScript 的 dialect 在单文件提取中登记脱离 AST 的 SymbolTable，后续引用、调用和
-接收者类型线索共享其查找结果；语言实现负责声明位置、父级跳转、参数和块等规则。
-普通函数调用复用标识符引用的绑定结果；未提取到词法父级不证明顶层可见。
-未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
-
-显式资源语义先从通用调用参数事实产生本轮路径引用；资源 Pass 将其绑定到
-已接纳的 Document，再由投影阶段写入 Index。规则不进入提取缓存，也不修改已发布的 Index。
-
-所有阶段贡献进入 `Index.Add`：按 Source/Target/Kind/源码位置登记 occurrence，合并、去重、排序
-Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespace，根可为源码声明
-或合成实体；路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
-不同 Kind 或源码位置不能去重；来源不同的证据不能最后写入覆盖。语言阶段提供单条贡献时可用
-内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
-
-## 语言接入
-
-`internal/analysis/stages.go` 定义阶段接口，`internal/language` 统一注册实现与能力说明。
-具体阶段实现集中在 `language/adapters/`；适配器复用的语法与绑定算法位于 `language/syntax/`、
-`language/module/`，共享组件依赖分析契约，由各适配器提供语言策略。
-新增语言选择需要实现的阶段，并把实际能力和限制放入同一个注册项；Core 的阶段编排不识别具体语言名。
-grammar 识别、清单文件名和扩展名别名由 gotreesitter 注册表统一决定；CodeGraph 注册表只选择语义适配器。
-仅注册 grammar 的语言继续使用通用 outline，报告关系解析覆盖缺口。
-
-Go、Python、ECMAScript 各自拥有语义规则；共享算法由它们显式调用：
-
-- Canopy 的 FactProgram 提供声明、结构化签名与调用参数。JS/TS 的构造调用来自 `FactConstructorCalls`，适配器结合词法作用域、导入项和接收者线索绑定目标。
-- `grammars.HeaderRange` 提供声明头的字节范围。CodeGraph 将范围关联到声明，供 Node.Signature 与 SignatureLocation 使用。同一个语法节点可以对应多个声明，例如 Go 的 `var a, b int`。
-- 通过 FactProgram 补充规则登记局部声明和 namespace 内的绑定。通用 outline 使用上游 Outliner，命名节点遍历复用上游 Walk。
-- Python 和 JS/TS 共享模块绑定、转导出及候选汇总算法。导入项及别名位置来自 `grammars.ImportItems`，JS/TS 的本地具名导出项来自 `grammars.LocalExportItems`，继承表达式及范围来自 `FactHeritage`。适配器结合词法作用域、导入路径和导出规则绑定跨文件目标，动态基类保留诊断。
-- 文档、marker 与声明的归属由语言适配器确定。Go 入口识别复用已有语法树，Go 类型传播所需的证据由 Extension 携带。
-
-解析直接使用 LangEntry.ParseStrict，由上游处理 token source 和 cooperative cancellation；
-CodeGraph 提供仅覆盖解析阶段的 context 预算，释放返回树，并按事实接纳要求拒绝不完整语法树。
-
-注册项不保存跨快照可变状态。Extract 只能在调用期间借用语法树，返回的事实及语言扩展证据必须
-脱离 parser 且只读；语言 Pass 的中间状态属于本轮构建。公共索引始终由当前源码快照重建。
-
-语法层按 grammar 实例、语言规则和提取配置复用只读的 FactProgram 与 Outliner，避免逐文件重复编译。
-编译结果随进程复用，不持有源码、AST 或提取结果；并发提取各自拥有结果缓冲。
 
 ## 独立提取与构图
 
@@ -404,10 +236,9 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播影响或扩大检查范围由消费者决定。
 判断语言能力时同时阅读 [语言能力](languages.md) 与本次报告，不能只看诊断总数。
 
+## 构建预算
 
-## v0.16 构建预算迁移
-
-v0.16 将 MaxNodes / MaxRelations / MaxEvidence 限定为实际发布的节点、关系和证据数量。
+MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
 AnalysisAdmission 在装配前选择实体，省略的 occurrence 不再消耗发布额度；语言绑定仍处理完整事实。
 需要继续限制生产侧工作量的调用方应显式配置 Options.Analysis，不能把 MaxNodes 当作分析规模上限。
 
@@ -430,12 +261,3 @@ opts := codegraph.Options{
 BuildReport.Materials / Analysis / Selection / Publication 区分材料、分析规模、选择理由与公开对象。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、
 诊断及规模计数。查询额度独立于构图预算。
-
-## 验证边界
-
-接入需要验证阶段依赖、源码身份、语言隔离、取消与预算，并为实际新增的语义建立契约。
-测试适配器验证无需修改 Core 即可接入组织、绑定和关系解析；现有真实语言契约验证 grammar 兜底及语义规则。
-结构调整应比较固定语料的完整图、诊断和独立评测结果，而不只比较节点数量。
-
-这些接口是内部实现边界，公共 API 仍为 Graph、Document、Facts、Node、Relation 和查询能力。
-影响传播、排序、测试选择及执行策略属于消费者。

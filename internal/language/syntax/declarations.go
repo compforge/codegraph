@@ -3,7 +3,7 @@ package syntax
 import (
 	"sort"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 
 	"github.com/odvcencio/gotreesitter/grammars"
 	canopy "m31labs.dev/canopy/pkg/facts"
@@ -13,7 +13,7 @@ import (
 const BindingPattern = "binding_pattern"
 
 // +why=Grammar-owned facts own syntax extraction; adapter rows only supply scopes absent from the upstream defaults.
-// +link=component://docs/build.md
+// +link=component://docs/compiler.md
 func declarationRules(entry grammars.LangEntry) []canopy.DeclarationRule {
 	rules := canopy.DeclarationRules(entry)
 	switch entry.Name {
@@ -101,7 +101,7 @@ func Declarations(f *Facts, facts canopy.FactSet) {
 			continue
 		}
 		kind := declarationKind(d.Kind, d.NodeType, d.Shape)
-		if analysis.ConcreteKind(kind) == "" {
+		if semantic.ConcreteKind(kind) == "" {
 			continue
 		}
 		span := Span{Start: int(d.StartByte), End: int(d.EndByte)}
@@ -112,7 +112,7 @@ func Declarations(f *Facts, facts canopy.FactSet) {
 	}
 	for _, d := range facts.Definitions {
 		span := Span{Start: int(d.StartByte), End: int(d.EndByte)}
-		if covered[span] || analysis.ConcreteKind(d.Kind) == "" {
+		if covered[span] || semantic.ConcreteKind(d.Kind) == "" {
 			continue
 		}
 		// Legacy method spans accept computed expressions as names. Rich rows

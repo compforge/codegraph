@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/analysis"
+import "github.com/compforge/codegraph/internal/semantic"
 
 // retainCapturedLocals promotes only lexical storage needed by a nested callable.
 // Ordinary unsupported locals remain binding evidence; a capture needs a stable
@@ -9,18 +9,18 @@ import "github.com/compforge/codegraph/internal/analysis"
 // +spec=Captured locals from the same assignment remain siblings regardless of reference order.
 // +why=Newly promoted storage is not a lexical container for later promotions.
 // +case=component://tests/semantics/python_capture_parent_test.go
-// +link=component://docs/build.md
+// +link=component://docs/compiler.md
 func retainCapturedLocals(f *Facts) {
 	if f.Lexical == nil {
 		return
 	}
 	owners := *f // Keep the original declaration slice length while promotions append to f.
-	slots := map[analysis.Span]int{}
+	slots := map[semantic.Span]int{}
 	for i, b := range f.Lexical.Bindings {
 		slots[b.NameSite] = i
 	}
 	for _, r := range f.References {
-		if _, state := f.Local(r); state != analysis.Shadowed || r.Receiver != "" || r.Member {
+		if _, state := f.Local(r); state != semantic.Shadowed || r.Receiver != "" || r.Member {
 			continue
 		}
 		bindings := f.Lexical.Lookup(r.Name, r.Span)
@@ -42,12 +42,12 @@ func retainCapturedLocals(f *Facts) {
 		if scope != b.Scope || !crossed {
 			continue
 		}
-		parent := analysis.EnclosingDeclaration(owners, b.Span)
+		parent := semantic.EnclosingDeclaration(owners, b.Span)
 		if parent < 0 {
 			continue
 		}
 		target := len(f.Declarations)
-		f.Declarations = append(f.Declarations, analysis.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
+		f.Declarations = append(f.Declarations, semantic.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
 		f.Lexical.Bindings[slots[b.NameSite]].Target = target
 	}
 }

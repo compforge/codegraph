@@ -1,7 +1,7 @@
 package codegraph
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -20,7 +20,7 @@ func (g *Graph) Document(path string) (DocumentNode, bool) {
 	return DocumentNode{Node: n}, true
 }
 
-func projectManifest(f analysis.Facts) *Manifest {
+func projectManifest(f semantic.Facts) *Manifest {
 	if f.Manifest == nil {
 		return nil
 	}

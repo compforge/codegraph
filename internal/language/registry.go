@@ -2,7 +2,7 @@
 package language
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/generic"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
@@ -13,31 +13,31 @@ import (
 
 type registration struct {
 	name    string
-	adapter analysis.Adapter
+	adapter adapters.Adapter
 }
 
-// The registry is built once; mutable analysis state belongs to a Build session.
+// A compilation owns all mutable state. Adapters are shared across snapshots.
 var registrations = []registration{
-	{"go", analysis.Adapter{Extractor: golang.Adapter{}, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
-	{"python", analysis.Adapter{Extractor: python.Adapter{}, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
+	{"go", adapters.Adapter{Extractor: golang.Adapter{}, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
+	{"python", adapters.Adapter{Extractor: python.Adapter{}, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
 	ecmascriptRegistration("tsx"),
-	{"gomod", analysis.Adapter{Extractor: project.Adapter{}, Organizer: project.Adapter{}, Describe: project.Describe}},
-	{"toml", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
-	{"json", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
+	{"gomod", adapters.Adapter{Extractor: project.Adapter{}, Organizer: project.Adapter{}, Describe: project.Describe}},
+	{"toml", adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
+	{"json", adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 }
 
 func ecmascriptRegistration(language string) registration {
-	return registration{language, analysis.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
+	return registration{language, adapters.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
 }
-func Lookup(name string) analysis.Adapter {
+func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
 		if r.name == name {
 			return r.adapter
 		}
 	}
-	return analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}
+	return adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}
 }
 func Registered() []string {
 	var names []string

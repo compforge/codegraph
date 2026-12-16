@@ -3,19 +3,19 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Call, files map[string]analysis.Facts, methods *methodIndex, limit int) ([]analysis.TargetProof, error) {
-	var proofs []analysis.TargetProof
+func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, files map[string]semantic.Facts, methods *methodIndex, limit int) ([]semantic.TargetProof, error) {
+	var proofs []semantic.TargetProof
 
 	type proofKey struct {
 		Target     Ref
 		Basis      string
-		Confidence analysis.Confidence
+		Confidence semantic.Confidence
 	}
 	seen := map[proofKey]bool{}
-	add := func(target Ref, basis string, confidence analysis.Confidence) error {
+	add := func(target Ref, basis string, confidence semantic.Confidence) error {
 		proof := proofKey{target, basis, confidence}
 		if seen[proof] {
 			return nil
@@ -24,7 +24,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			return ErrEdgeLimit
 		}
 		seen[proof] = true
-		proofs = append(proofs, analysis.TargetProof{Target: target, Confidence: confidence, Basis: basis})
+		proofs = append(proofs, semantic.TargetProof{Target: target, Confidence: confidence, Basis: basis})
 		return nil
 	}
 	// A typed selector uses the same lookup for calls, method values and
@@ -46,7 +46,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 			if m.inherited {
 				basis = "inherited_method"
 			}
-			if err := add(m.Ref, basis, analysis.Constrained); err != nil {
+			if err := add(m.Ref, basis, semantic.Constrained); err != nil {
 				return err
 			}
 		}
@@ -64,9 +64,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		confidence := analysis.Constrained
+		confidence := semantic.Constrained
 		if hint.Kind == "method" {
-			confidence = analysis.Speculative
+			confidence = semantic.Speculative
 		}
 
 		paths := methods.namespaces.ScopeFiles(f)
@@ -89,7 +89,7 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 				if d.Name != hint.Name || d.Kind != hint.Kind || d.Kind == "function" && d.Parent != -1 {
 					continue
 				}
-				if err := add(analysis.SourceRef(name, i), hint.Basis, confidence); err != nil {
+				if err := add(semantic.SourceRef(name, i), hint.Basis, confidence); err != nil {
 					return nil, err
 				}
 			}

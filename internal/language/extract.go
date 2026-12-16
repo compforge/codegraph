@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 func lineStarts(source []byte) []int {
@@ -19,8 +19,8 @@ func lineStarts(source []byte) []int {
 }
 
 // DocumentOnly records source locations for a document without parsing it.
-func DocumentOnly(name string, source []byte) analysis.Facts {
-	return analysis.Facts{Path: name, Source: source, LineStarts: lineStarts(source)}
+func DocumentOnly(name string, source []byte) semantic.Facts {
+	return semantic.Facts{Path: name, Source: source, LineStarts: lineStarts(source)}
 }
 
 // Extract releases the syntax tree before returning detached facts. Language
@@ -29,7 +29,7 @@ func DocumentOnly(name string, source []byte) analysis.Facts {
 //
 // +spec=`Parsing observes caller cancellation and the per-document timeout; incomplete syntax trees are rejected.`
 // +why=`The parse budget ends before fact extraction, which continues under the caller context.`
-func Extract(ctx context.Context, name string, source []byte, timeout time.Duration) (analysis.Facts, error) {
+func Extract(ctx context.Context, name string, source []byte, timeout time.Duration) (semantic.Facts, error) {
 	f := DocumentOnly(name, source)
 	if err := ctx.Err(); err != nil {
 		return f, err

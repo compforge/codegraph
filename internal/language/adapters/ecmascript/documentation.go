@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"sort"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 )
 
 func attachDocumentation(f *Facts, tree *gts.Tree) {
 	lang := tree.Language()
-	var comments []analysis.Documentation
+	var comments []semantic.Documentation
 	wrappers := map[int]int{}
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
 		switch n.Type(lang) {
@@ -39,8 +39,8 @@ func attachDocumentation(f *Facts, tree *gts.Tree) {
 		case "comment":
 			raw := n.Text(f.Source)
 			if len(raw) >= 5 && raw[:3] == "/**" {
-				span := analysis.Span{Start: int(n.StartByte()), End: int(n.EndByte())}
-				comments = append(comments, analysis.Documentation{Text: raw, Span: span})
+				span := semantic.Span{Start: int(n.StartByte()), End: int(n.EndByte())}
+				comments = append(comments, semantic.Documentation{Text: raw, Span: span})
 			}
 		}
 	})
@@ -64,7 +64,7 @@ func attachDocumentation(f *Facts, tree *gts.Tree) {
 			if len(bytes.TrimSpace(f.Source[lineStart:doc.Start])) != 0 {
 				break
 			}
-			d.Documentation = []analysis.Documentation{doc}
+			d.Documentation = []semantic.Documentation{doc}
 			break
 		}
 	}

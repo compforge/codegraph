@@ -1,7 +1,7 @@
 package syntax
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -26,12 +26,12 @@ func InitializerSite(value *gts.Node, lang *gts.Language) Span {
 }
 
 // AddLexicalBinding records only identifier leaves selected by the adapter.
-func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
+func AddLexicalBinding(l *semantic.SymbolTable, f *Facts, tree *gts.Tree, scope int, name, owner *gts.Node, kind string, constructors map[Span]canopy.CallRef) {
 	if name == nil {
 		return
 	}
 	span, at := NodeSpan(owner), NodeSpan(name)
-	b := analysis.Binding{Name: name.Text(f.Source), Kind: kind, Scope: scope, Target: -1, Span: span, NameSite: at}
+	b := semantic.Binding{Name: name.Text(f.Source), Kind: kind, Scope: scope, Target: -1, Span: span, NameSite: at}
 	for i, d := range f.Declarations {
 		if d.Name == b.Name && (d.Span == span || d.Start == at.Start) {
 			b.Target = i
@@ -65,14 +65,14 @@ func AddLexicalBinding(l *analysis.SymbolTable, f *Facts, tree *gts.Tree, scope 
 	}
 	l.Add(b)
 }
-func AddLexicalImports(l *analysis.SymbolTable, f *Facts) {
+func AddLexicalImports(l *semantic.SymbolTable, f *Facts) {
 	for i, imp := range f.Imports {
 		for j, b := range imp.Bindings {
 			if b.ReExport {
 				continue
 			}
 			if b.Local != "" {
-				l.Add(analysis.Binding{Name: b.Local, Kind: "import", Scope: l.ScopeAt(b.Span), Target: -1, Span: b.Span})
+				l.Add(semantic.Binding{Name: b.Local, Kind: "import", Scope: l.ScopeAt(b.Span), Target: -1, Span: b.Span})
 			} else if b.Name != "" {
 				l.AddInlineImport(b.NameSpan, i, j)
 			}

@@ -6,14 +6,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // PackageIndex preserves actual local package names when an external path
 // has the same basename but a different package declaration.
 type PackageIndex map[string][]string
 
-func NewPackageIndex(files map[string]analysis.Facts) PackageIndex {
+func NewPackageIndex(files map[string]semantic.Facts) PackageIndex {
 	packages := PackageIndex{}
 
 	for p, f := range files {
@@ -28,17 +28,17 @@ func NewPackageIndex(files map[string]analysis.Facts) PackageIndex {
 }
 
 type externalUses struct {
-	analysis.ExternalImports
+	semantic.ExternalImports
 	names map[string]bool
 }
 
 // +spec=All supplied Go modules participate, including modules other than the importing file's owner.
 // +link=component://docs/kinds.md
-func (packages PackageIndex) ExternalUses(f Facts, resolution analysis.ResolutionContext) analysis.ExternalUses {
+func (packages PackageIndex) ExternalUses(f Facts, resolution semantic.ResolutionContext) semantic.ExternalUses {
 	if _, _, known := resolution.GoModule(path.Dir(f.Path)); !known {
 		return nil
 	}
-	ext := externalUses{analysis.ExternalImports{}, map[string]bool{}}
+	ext := externalUses{semantic.ExternalImports{}, map[string]bool{}}
 	local := map[string]bool{}
 	for i, imp := range f.Imports {
 		name := imp.Alias
@@ -96,7 +96,7 @@ func packageName(imported string) string {
 
 // A path under a repository module may fail GoImportDir when it crosses
 // another module's root. Keep that misconfiguration visible.
-func belongsToModule(imported string, resolution analysis.ResolutionContext) bool {
+func belongsToModule(imported string, resolution semantic.ResolutionContext) bool {
 	for _, name := range resolution.GoModules {
 		if _, ok := ImportDir(name, imported); ok {
 			return true
@@ -115,7 +115,7 @@ func (e externalUses) receivers(types []*GoType) bool {
 	return len(types) > 0
 }
 
-func (e externalUses) Call(c analysis.Call) bool {
+func (e externalUses) Call(c semantic.Call) bool {
 	if !c.Blocked {
 		return e.names[c.Receiver]
 	}
@@ -133,7 +133,7 @@ func (e externalUses) Call(c analysis.Call) bool {
 	return len(c.Targets) > 0 || len(selectors) > 0
 }
 
-func (e externalUses) Reference(r analysis.Reference, local bool) bool {
+func (e externalUses) Reference(r semantic.Reference, local bool) bool {
 	hints := usage(r.Extension)
 	if r.Member {
 		return e.receivers(hints.Receivers)
@@ -150,4 +150,4 @@ func (e externalUses) Reference(r analysis.Reference, local bool) bool {
 	return e.names[r.Name]
 }
 
-func (e externalUses) TypeRelation(h analysis.TypeRelation) bool { return e.names[h.Module] }
+func (e externalUses) TypeRelation(h semantic.TypeRelation) bool { return e.names[h.Module] }

@@ -4,16 +4,16 @@ import (
 	"context"
 	"path"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func goCompositeKeyTargets(ctx context.Context, f analysis.Facts, ref analysis.Reference, files map[string]analysis.Facts, namespaces *NamespaceIndex, limit int) ([]Ref, bool, error) {
+func goCompositeKeyTargets(ctx context.Context, f semantic.Facts, ref semantic.Reference, files map[string]semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Ref, bool, error) {
 	var fields []Ref
 	seen := map[Ref]bool{}
 	unique := map[Ref]bool{}
 	resolved := map[Ref]bool{}
-	var visit func(analysis.Facts, *GoType, *Ref) (bool, error)
-	visit = func(source analysis.Facts, hint *GoType, owner *Ref) (bool, error) {
+	var visit func(semantic.Facts, *GoType, *Ref) (bool, error)
+	visit = func(source semantic.Facts, hint *GoType, owner *Ref) (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
@@ -43,7 +43,7 @@ func goCompositeKeyTargets(ctx context.Context, f analysis.Facts, ref analysis.R
 		var targets []Ref
 		if hint.Bound {
 			if hint.Target >= 0 {
-				targets = append(targets, analysis.SourceRef(source.Path, hint.Target))
+				targets = append(targets, semantic.SourceRef(source.Path, hint.Target))
 			}
 		} else if hint.Name != "" {
 			for _, target := range goTypeTargets(source, hint.Name, hint.Module, files, namespaces) {

@@ -1,8 +1,8 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
@@ -14,10 +14,10 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		return
 	}
 	lang, root := tree.Language(), tree.RootNode()
-	flow := &analysis.ValueFlow{
-		Values: map[Span]analysis.ValueExpr{}, Results: map[Span]analysis.ValueExpr{},
-		Callbacks: map[Span]analysis.CallbackParameter{}, Parameters: map[Span][]analysis.ValueExpr{},
-		TypeParameters: map[Span][]string{}, TypeArguments: map[Span][]analysis.ValueExpr{},
+	flow := &semantic.ValueFlow{
+		Values: map[Span]semantic.ValueExpr{}, Results: map[Span]semantic.ValueExpr{},
+		Callbacks: map[Span]semantic.CallbackParameter{}, Parameters: map[Span][]semantic.ValueExpr{},
+		TypeParameters: map[Span][]string{}, TypeArguments: map[Span][]semantic.ValueExpr{},
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -38,7 +38,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			members[d.NameSpan] = i
 		}
 	}
-	annotation := func(start, end uint32) analysis.ValueExpr {
+	annotation := func(start, end uint32) semantic.ValueExpr {
 		return types.valueType(syntax.NodeAtExactRange(root, start, end), false)
 	}
 	for _, d := range facts.Declarations {
@@ -57,7 +57,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				continue
 			}
 			if contextual {
-				var param analysis.ValueExpr
+				var param semantic.ValueExpr
 				if p.Type != "" && !p.Variadic {
 					param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte), true)
 				}
@@ -92,22 +92,22 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	operand := func(n *gts.Node) Span {
 		span := syntax.NodeSpan(n)
 		if n != nil && n.Type(lang) == "identifier" {
-			flow.Values[span] = analysis.ValueExpr{Op: analysis.ValueName, Name: n.Text(f.Source)}
+			flow.Values[span] = semantic.ValueExpr{Op: semantic.ValueName, Name: n.Text(f.Source)}
 		}
 		return span
 	}
 	for _, m := range facts.MemberReferences {
 		site := Span{Start: int(m.StartByte), End: int(m.EndByte)}
 		recv := f.MemberReceivers[Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}]
-		flow.Values[site] = analysis.ValueExpr{Op: analysis.MemberValue, Input: recv, Name: m.Name}
+		flow.Values[site] = semantic.ValueExpr{Op: semantic.MemberValue, Input: recv, Name: m.Name}
 		operand(syntax.NodeAtExactRange(root, m.ReceiverStartByte, m.ReceiverEndByte))
 	}
 	// Canopy records the complete new expression and the constructor name separately.
 	for _, call := range facts.Calls {
 		if call.Kind == "constructor" && call.Name != "" {
 			site := Span{Start: int(call.StartByte), End: int(call.EndByte)}
-			flow.Values[site] = analysis.ValueExpr{
-				Op: analysis.ConstructedType, Name: call.Name, Qualifier: call.Receiver,
+			flow.Values[site] = semantic.ValueExpr{
+				Op: semantic.ConstructedType, Name: call.Name, Qualifier: call.Receiver,
 				Input: Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)},
 			}
 		}
@@ -153,7 +153,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 						return
 					}
 				}
-				flow.Values[syntax.NodeSpan(left)] = analysis.ValueExpr{Op: analysis.ContextualElement, Input: operand(right)}
+				flow.Values[syntax.NodeSpan(left)] = semantic.ValueExpr{Op: semantic.ContextualElement, Input: operand(right)}
 			}
 		case "object_pattern", "array_pattern":
 			if _, ok := flow.Values[span]; ok {
@@ -171,7 +171,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				}
 			}
 			if readonly && !flow.Static[at] && field("type") == nil {
-				if seed := flow.Values[syntax.InitializerSite(field("value"), lang)]; seed.Op == analysis.ConstructedType {
+				if seed := flow.Values[syntax.InitializerSite(field("value"), lang)]; seed.Op == semantic.ConstructedType {
 					flow.Values[at] = seed
 				}
 			}
@@ -193,16 +193,16 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				if ann := d.ChildByFieldName("type", lang); ann != nil {
 					flow.Values[at] = types.valueType(ann, false)
 				} else {
-					flow.Values[at] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(value)}
+					flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(value)}
 				}
 			}
 		case "parenthesized_expression", "non_null_expression":
 			if n.NamedChildCount() == 1 {
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.AliasValue, Input: operand(n.NamedChild(0))}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(n.NamedChild(0))}
 			}
 		case "await_expression":
 			if n.NamedChildCount() == 1 {
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.AwaitValue, Input: operand(n.NamedChild(0))}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.AwaitValue, Input: operand(n.NamedChild(0))}
 			}
 		case "call_expression":
 			fn := field("function")
@@ -211,14 +211,14 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			switch fn.Type(lang) {
 			case "identifier":
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
 			case "member_expression":
 				member := flow.Values[syntax.NodeSpan(fn)]
-				if member.Op != analysis.MemberValue {
+				if member.Op != semantic.MemberValue {
 					return
 				}
 				name, recv := member.Name, member.Input
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.MethodResult, Input: recv, Name: name, ArrayResult: arrayResult(name)}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.MethodResult, Input: recv, Name: name, ArrayResult: arrayResult(name)}
 				for _, arg := range arguments[span] {
 					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
 						callback := syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte)
@@ -228,7 +228,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && idx.Type(lang) == "number" {
-				flow.Values[span] = analysis.ValueExpr{Op: analysis.ElementValue, Input: operand(field("object"))}
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.ElementValue, Input: operand(field("object"))}
 			}
 		}
 	})
@@ -253,7 +253,7 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 	for i := 0; i < n.NamedChildCount(); i++ {
 		child := n.NamedChild(i)
 		value := child
-		expr := analysis.ValueExpr{Op: analysis.ElementValue, Input: input}
+		expr := semantic.ValueExpr{Op: semantic.ElementValue, Input: input}
 		if n.Type(lang) == "object_pattern" {
 			var key *gts.Node
 			key, value = patternProperty(child, lang)
@@ -261,7 +261,7 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 				continue
 			}
 			f.MemberReceivers[syntax.NodeSpan(key)] = input
-			expr.Op, expr.Name = analysis.MemberValue, key.Text(f.Source)
+			expr.Op, expr.Name = semantic.MemberValue, key.Text(f.Source)
 		}
 		switch value.Type(lang) {
 		case "identifier", "shorthand_property_identifier_pattern", "array_pattern", "object_pattern":
@@ -271,17 +271,17 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 }
 
 // These operations only apply to a receiver proven to be an array during binding.
-func arrayResult(name string) analysis.ValueOp {
+func arrayResult(name string) semantic.ValueOp {
 	switch name {
 	case "filter", "slice", "sort", "toSorted", "reverse", "toReversed":
-		return analysis.AliasValue
+		return semantic.AliasValue
 	case "find", "findLast", "at", "pop", "shift":
-		return analysis.ElementValue
+		return semantic.ElementValue
 	}
 	return 0
 }
 
-func bindArrayCallback(flow *analysis.ValueFlow, lang *gts.Language, fn *gts.Node, method string, recv Span) {
+func bindArrayCallback(flow *semantic.ValueFlow, lang *gts.Language, fn *gts.Node, method string, recv Span) {
 	if fn == nil {
 		return
 	}
@@ -301,7 +301,7 @@ func bindArrayCallback(flow *analysis.ValueFlow, lang *gts.Language, fn *gts.Nod
 		}
 		site := syntax.NodeSpan(name)
 		if _, typed := flow.Values[site]; !typed {
-			flow.Values[site] = analysis.ValueExpr{Op: analysis.ContextualElement, Input: recv}
+			flow.Values[site] = semantic.ValueExpr{Op: semantic.ContextualElement, Input: recv}
 		}
 	})
 }

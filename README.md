@@ -3,7 +3,7 @@
 English | [简体中文](README.zh-CN.md)
 
 CodeGraph is a multilingual static semantic analyzer embedded in Go programs. Each
-[compiler pass](docs/build.md) reads the semantic graph and adds facts for subsequent passes.
+[compiler pass](docs/compiler.md) reads the semantic graph and adds facts for subsequent passes.
 The final projection exposes symbol dependencies, their source locations and supporting evidence.
 Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 
@@ -138,5 +138,6 @@ The following guides are in Chinese:
 
 - [Usage guide](docs/usage.md): add materials in batches, reuse analysis results, locate source, query relationships, and derive file outlines from the graph.
 - [Document contract](docs/document.md): material identity, snapshot consistency, and Git submodule boundaries.
+- [Semantic compiler](docs/compiler.md) follows a method call through the intermediate representation, language passes, and projection.
 - [Contributor guide](AGENTS.md): global model, analysis flow, and ownership boundaries.
 - [Graph model and lowering](docs/kinds.md), [relations and evidence](docs/relations.md): graph vocabulary, source bindings, and evidence contracts.

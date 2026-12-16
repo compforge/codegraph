@@ -1,14 +1,14 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 )
 
 // +spec=An awaited literal import supplies a namespace. Only a statically selected key reads an export; the destructured local keeps its lexical identity.
 // +link=component://docs/languages.md
-func (d *Dialect) bindDynamicImports(f *Facts, l *analysis.SymbolTable, lang *gts.Language, declarations []*gts.Node) {
+func (d *Dialect) bindDynamicImports(f *Facts, l *semantic.SymbolTable, lang *gts.Language, declarations []*gts.Node) {
 	if len(declarations) == 0 {
 		return
 	}
@@ -26,7 +26,7 @@ func (d *Dialect) bindDynamicImports(f *Facts, l *analysis.SymbolTable, lang *gt
 				}
 				at := syntax.NodeSpan(key)
 				l.AddInlineImport(at, i, len(imp.Bindings))
-				imp.Bindings = append(imp.Bindings, analysis.ImportBinding{Name: key.Text(f.Source), NameSpan: at, Span: at})
+				imp.Bindings = append(imp.Bindings, semantic.ImportBinding{Name: key.Text(f.Source), NameSpan: at, Span: at})
 			}
 		}
 	}
@@ -70,7 +70,7 @@ func (d *Dialect) bindDynamicImports(f *Facts, l *analysis.SymbolTable, lang *gt
 	}
 }
 
-func promiseAllItems(f *Facts, l *analysis.SymbolTable, call *gts.Node, lang *gts.Language) []*gts.Node {
+func promiseAllItems(f *Facts, l *semantic.SymbolTable, call *gts.Node, lang *gts.Language) []*gts.Node {
 	fn, args := call.ChildByFieldName("function", lang), call.ChildByFieldName("arguments", lang)
 	if fn == nil || fn.Type(lang) != "member_expression" || args == nil || args.NamedChildCount() != 1 {
 		return nil

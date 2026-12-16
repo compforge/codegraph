@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它通过[多个 Pass](docs/build.md#编译顺序)
+CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它通过[多个 Pass](docs/compiler.md#编译顺序)
 逐步构建 Semantic Graph，再将语义事实投影为 Symbol Graph。提供同一快照的全部或部分文件，
 即可从符号、文件和目录三个层次查询依赖，追溯到原始调用位置或声明。
 
@@ -127,5 +127,6 @@ import 和源码使用节点不发布。
 
 - [使用指南](docs/usage.md)：分批补充材料、复用分析结果、源码定位与更多关系查询，以及从图生成文件大纲。
 - [Document 契约](docs/document.md)：材料身份、快照一致性及 Git 子模块边界。
+- [语义编译](docs/compiler.md) 从一次方法调用讲解中间表示、语言 Pass 和投影。
 - [开发约定](AGENTS.md)：扩展或参与开发时，先了解全局模型、主流程与职责边界。
 - [图模型与 lowering](docs/kinds.md)、[关系与证据](docs/relations.md)：深入理解图词汇、源码绑定及证据。

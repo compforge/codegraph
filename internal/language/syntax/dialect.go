@@ -1,21 +1,21 @@
 package syntax
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type ModuleDialect interface {
 	Enrich(*Facts, *gts.Tree, canopy.FactSet)
-	Lexical(*Facts, *gts.Tree, canopy.FactSet) *analysis.SymbolTable
+	Lexical(*Facts, *gts.Tree, canopy.FactSet) *semantic.SymbolTable
 	Parameters(*gts.Node, *gts.Language, []canopy.SignatureFact) (names []*gts.Node, expressions []ParameterExpression, handled bool)
 	Self(*Facts, *gts.Tree, int, string, []canopy.SignatureFact) bool
 	Closure(*gts.Node, *gts.Language) Span
 }
 type ModuleExtractor struct {
 	Dialect    ModuleDialect
-	lexical    *analysis.SymbolTable
+	lexical    *semantic.SymbolTable
 	signatures []canopy.SignatureFact
 }
 

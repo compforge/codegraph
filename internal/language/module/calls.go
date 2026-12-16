@@ -3,10 +3,10 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func (r rules) calls(ctx context.Context, g *analysis.SemanticGraph, paths []string, limit int) error {
+func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
 	files := g.Scope.Files
 	methods := r.methods(g)
 	for _, path := range paths {
@@ -51,7 +51,7 @@ func (r rules) calls(ctx context.Context, g *analysis.SemanticGraph, paths []str
 				if d.Kind != "function" && !d.Callable {
 					continue
 				}
-				if err := g.BindCall(site, limit, analysis.TargetProof{Target: t.Ref, Confidence: t.Confidence, Basis: basis}); err != nil {
+				if err := g.BindCall(site, limit, semantic.TargetProof{Target: t.Ref, Confidence: t.Confidence, Basis: basis}); err != nil {
 					return err
 				}
 			}

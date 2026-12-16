@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 type selectionReason uint8
@@ -15,13 +15,13 @@ const (
 	contextSelection
 )
 
-type selection map[analysis.Ref]selectionReason
+type selection map[semantic.Ref]selectionReason
 
 // +spec=An initializer's dependencies retain their original site and target when attributed to its enclosing function.
 // +link=component://docs/admission.md
-type dependencyOwners map[analysis.Ref]analysis.Ref
+type dependencyOwners map[semantic.Ref]semantic.Ref
 
-func (owners dependencyOwners) source(ref analysis.Ref) analysis.Ref {
+func (owners dependencyOwners) source(ref semantic.Ref) semantic.Ref {
 	if owner, ok := owners[ref]; ok {
 		return owner
 	}
@@ -31,10 +31,10 @@ func (owners dependencyOwners) source(ref analysis.Ref) analysis.Ref {
 // entitySelector selects semantic entities without constructing public Nodes.
 type entitySelector struct {
 	owners       dependencyOwners
-	index        *analysis.Index
+	index        *semantic.Index
 	policy       *AdmissionPolicy
 	selected     selection
-	local        map[analysis.Ref]bool
+	local        map[semantic.Ref]bool
 	steps, limit int
 }
 
@@ -53,7 +53,7 @@ func (s *entitySelector) step(ctx context.Context) error {
 }
 func (s *entitySelector) Select(ctx context.Context) (selection, error) {
 	s.selected = selection{}
-	s.local = map[analysis.Ref]bool{}
+	s.local = map[semantic.Ref]bool{}
 	if s.policy != nil && (s.policy.GlobalVariablesOnly || s.policy.IncludeDependencyBridges) {
 		for name, f := range s.index.Files {
 			scopes := map[int]int{}
@@ -68,9 +68,9 @@ func (s *entitySelector) Select(ctx context.Context) (selection, error) {
 				if err := s.step(ctx); err != nil {
 					return nil, err
 				}
-				kind := NodeKind(analysis.ConcreteKind(d.Kind))
+				kind := NodeKind(semantic.ConcreteKind(d.Kind))
 				if (kind == Variable || kind == Constant) && !d.Callable && !globalDeclaration(f, i, scopes) {
-					s.local[analysis.DeclarationRef(name, i)] = true
+					s.local[semantic.DeclarationRef(name, i)] = true
 				}
 			}
 		}
@@ -102,7 +102,7 @@ func (s *entitySelector) Select(ctx context.Context) (selection, error) {
 // bridges retains the existing bounded two-label admission algorithm over Refs.
 // Structural ownership can enter a candidate; only dependency edges can leave it.
 func (s *entitySelector) bridges(ctx context.Context) error {
-	anchors, candidates := map[analysis.Ref]bool{}, map[analysis.Ref]bool{}
+	anchors, candidates := map[semantic.Ref]bool{}, map[semantic.Ref]bool{}
 	for id, n := range s.index.Entities {
 		if _, ok := s.selected[id]; ok {
 			switch NodeKind(n.Kind) {
@@ -127,7 +127,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			if parent < 0 {
 				continue
 			}
-			owner := analysis.DeclarationRef(ref.Path, parent)
+			owner := semantic.DeclarationRef(ref.Path, parent)
 			if !anchors[owner] {
 				continue
 			}
@@ -155,7 +155,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 	for ref := range s.owners {
 		delete(candidates, ref)
 	}
-	forward, backward := map[analysis.Ref][]analysis.Ref{}, map[analysis.Ref][]analysis.Ref{}
+	forward, backward := map[semantic.Ref][]semantic.Ref{}, map[semantic.Ref][]semantic.Ref{}
 	for _, r := range s.index.Edges {
 		if err := s.step(ctx); err != nil {
 			return err
@@ -187,11 +187,11 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 	}
 	// Two distinct labels suffice to establish different endpoints. Each candidate
 	// propagates at most twice in each direction, including in cyclic graphs.
-	reach := func(adjacency map[analysis.Ref][]analysis.Ref) (map[analysis.Ref][]analysis.Ref, error) {
-		type step struct{ node, anchor analysis.Ref }
-		labels := map[analysis.Ref][]analysis.Ref{}
+	reach := func(adjacency map[semantic.Ref][]semantic.Ref) (map[semantic.Ref][]semantic.Ref, error) {
+		type step struct{ node, anchor semantic.Ref }
+		labels := map[semantic.Ref][]semantic.Ref{}
 		var queue []step
-		add := func(node, anchor analysis.Ref) {
+		add := func(node, anchor semantic.Ref) {
 			if candidates[node] && len(labels[node]) < 2 && !slices.Contains(labels[node], anchor) {
 				labels[node] = append(labels[node], anchor)
 				queue = append(queue, step{node, anchor})

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // +case:id=admission_binding,desc=`Imports and local bindings resolve before graph projection`,expect=`Retained callers still reach retained targets`
@@ -453,24 +453,24 @@ func TestAdmissionParseTags(t *testing.T) {
 }
 
 func selectDependencyBridges(ctx context.Context, nodes map[string]Node, relations map[string]Relation, selected map[string]Node, local map[string]bool) error {
-	index := analysis.NewIndex(nil)
-	selector := entitySelector{index: index, selected: selection{}, local: map[analysis.Ref]bool{}, limit: 100000}
+	index := semantic.NewIndex(nil)
+	selector := entitySelector{index: index, selected: selection{}, local: map[semantic.Ref]bool{}, limit: 100000}
 	for id, n := range nodes {
-		ref := analysis.SyntheticRef(id)
-		index.RegisterEntities(analysis.Organization{Entities: []analysis.Entity{{Ref: ref, Kind: n.Kind}}})
+		ref := semantic.SyntheticRef(id)
+		index.RegisterEntities(semantic.Organization{Entities: []semantic.Entity{{Ref: ref, Kind: n.Kind}}})
 		if _, ok := selected[id]; ok {
 			selector.selected[ref] = coreSelection
 		}
 		selector.local[ref] = local[id]
 	}
 	for _, e := range relations {
-		index.Add(analysis.Edge{Source: analysis.SyntheticRef(e.Source), Target: analysis.SyntheticRef(e.Target), Kind: e.Kind})
+		index.Add(semantic.Edge{Source: semantic.SyntheticRef(e.Source), Target: semantic.SyntheticRef(e.Target), Kind: e.Kind})
 	}
 	if err := selector.bridges(ctx); err != nil {
 		return err
 	}
 	for id, n := range nodes {
-		if _, ok := selector.selected[analysis.SyntheticRef(id)]; ok {
+		if _, ok := selector.selected[semantic.SyntheticRef(id)]; ok {
 			selected[id] = n
 		}
 	}

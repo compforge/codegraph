@@ -1,6 +1,6 @@
 package ecmascript
 
-import "github.com/compforge/codegraph/internal/analysis"
+import "github.com/compforge/codegraph/internal/semantic"
 
-type Span = analysis.Span
-type Facts = analysis.Facts
+type Span = semantic.Span
+type Facts = semantic.Facts

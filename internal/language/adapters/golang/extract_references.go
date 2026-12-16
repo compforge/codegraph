@@ -5,8 +5,8 @@ import (
 	"go/token"
 	"go/types"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -68,7 +68,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
 		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
 		if keys[id] != nil {
-			ref.Kind = analysis.CompositeKeyUse
+			ref.Kind = semantic.CompositeKeyUse
 		}
 		if hints, member := members[id]; member {
 			ref.Member = true
@@ -120,11 +120,11 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 		case *ast.ParenExpr:
 			mark(e.X, kind)
 		case *ast.IndexExpr:
-			if kind == analysis.CallTargetUse {
+			if kind == semantic.CallTargetUse {
 				mark(e.X, kind)
 			}
 		case *ast.IndexListExpr:
-			if kind == analysis.CallTargetUse {
+			if kind == semantic.CallTargetUse {
 				mark(e.X, kind)
 			}
 		}
@@ -184,7 +184,7 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 				}
 			}
 		case *ast.CallExpr:
-			mark(n.Fun, analysis.CallTargetUse)
+			mark(n.Fun, semantic.CallTargetUse)
 			switch fun := n.Fun.(type) {
 			case *ast.IndexExpr:
 				markType(fun.Index)
@@ -199,13 +199,13 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 		case *ast.AssignStmt:
 			kind := pkg.Writes
 			if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
-				kind = analysis.ReadWriteUse
+				kind = semantic.ReadWriteUse
 			}
 			for _, lhs := range n.Lhs {
 				mark(lhs, kind)
 			}
 		case *ast.IncDecStmt:
-			mark(n.X, analysis.ReadWriteUse)
+			mark(n.X, semantic.ReadWriteUse)
 		case *ast.RangeStmt:
 			if n.Tok == token.ASSIGN {
 				mark(n.Key, pkg.Writes)

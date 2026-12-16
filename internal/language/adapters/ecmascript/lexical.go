@@ -1,14 +1,14 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *analysis.SymbolTable {
-	l := analysis.NewSymbolTable(len(f.Source))
+func (d *Dialect) Lexical(f *Facts, tree *gts.Tree, facts canopy.FactSet) *semantic.SymbolTable {
+	l := semantic.NewSymbolTable(len(f.Source))
 	lang := tree.Language()
 	constructors := make(map[syntax.Span]canopy.CallRef)
 	for _, ref := range facts.Calls {

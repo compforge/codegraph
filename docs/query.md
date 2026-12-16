@@ -233,7 +233,7 @@ RETURN use, owner, binding, target
 
 `g.RelationsFrom(useID, codegraph.BindsTo)` 返回候选目标及其证据；裸导入名先绑定 Import，
 沿 `aliases` 可继续导航。声明依赖查询使用 Calls / Reads / Writes / UsesType / Captures / UsesResource，
-不会把 occurrence 绑定重复计入 Calls。具体词表与迁移说明见 [Kind 与 lowering](kinds.md)。
+不会把 occurrence 绑定重复计入 Calls。具体词表与语义说明见 [Kind 与 lowering](kinds.md)。
 
 没有 binds_to 不保证存在 unresolved 诊断，例如语言内建对象或未发布的局部绑定也可能没有目标。
 关系查询为空时，结合材料范围、Capabilities 和局部诊断判断原因。使用节点覆盖已提取的源码结构，

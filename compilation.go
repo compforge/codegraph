@@ -7,9 +7,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/compforge/codegraph/internal/analysis"
+	"github.com/compforge/codegraph/internal/compiler"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/pipeline"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // compilation owns one build attempt; only Builder may publish its completed result.
@@ -18,9 +18,9 @@ import (
 type compilation struct {
 	snapshot    string
 	opts        Options
-	resolution  analysis.ResolutionContext
+	resolution  semantic.ResolutionContext
 	tags        *TagMatcher
-	files       map[string]analysis.Facts
+	files       map[string]semantic.Facts
 	failures    map[string]Diagnostic
 	diagnostics []Diagnostic
 }
@@ -55,7 +55,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := analysis.NewBuildScope(c.files, c.opts.ModulePath)
+	scope := semantic.NewBuildScope(c.files, c.opts.ModulePath)
 	scope.Resolution = c.resolution
 	scope, issues := language.Prepare(scope)
 	for _, p := range report.Documents {
@@ -83,22 +83,22 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
 		}
 	}
-	analyzer := pipeline.Analyzer{Limits: analysis.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence, TypeSteps: c.opts.Analysis.TypeSteps}, Lookup: language.Lookup}
+	config := compiler.Config{Limits: semantic.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence, TypeSteps: c.opts.Analysis.TypeSteps}, Lookup: language.Lookup}
 	started := time.Now()
-	model, gaps, err := analyzer.Analyze(ctx, scope)
-	issues = append(issues, gaps...)
+	model, err := config.Compile(ctx, scope)
 
 	report.Analysis.Duration = time.Since(started)
 	if err != nil {
-		var limit *analysis.LimitError
+		var limit *semantic.LimitError
 		if errors.As(err, &limit) {
 			err = &BuildBudgetError{Stage: "analysis", Resource: limit.Resource, Used: limit.Used, Adding: limit.Adding, Limit: limit.Limit}
 		}
-		if errors.Is(err, analysis.ErrEvidenceLimit) {
+		if errors.Is(err, semantic.ErrEvidenceLimit) {
 			err = &BuildBudgetError{Stage: "analysis", Resource: "Evidence", Used: c.opts.Analysis.Evidence, Adding: 1, Limit: c.opts.Analysis.Evidence}
 		}
 		return nil, err
 	}
+	issues = append(issues, model.Gaps...)
 	index := model.Index
 	for _, edge := range index.Edges {
 		if err := ctx.Err(); err != nil {
@@ -113,16 +113,16 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report.Analysis.Entities = len(index.Entities)
 	report.Analysis.Relations = len(index.Edges)
 	report.Analysis.Evidence = index.EvidenceCount
-	report.Analysis.TypeSteps = model.Types.Steps
+	report.Analysis.TypeSteps = model.Values.Steps
 	for _, i := range issues {
 		kind := RelationKind(i.Relation)
 		if !kind.IsPublic() {
 			switch kind {
-			case analysis.CallTargetUse:
+			case semantic.CallTargetUse:
 				kind = Calls
-			case analysis.NameUse, analysis.CompositeKeyUse:
+			case semantic.NameUse, semantic.CompositeKeyUse:
 				kind = Reads
-			case analysis.ReadWriteUse:
+			case semantic.ReadWriteUse:
 				kind = Writes
 			default:
 				kind = ""
@@ -177,7 +177,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	return g, nil
 }
 
-func (b *Builder) assemble(ctx context.Context, files map[string]analysis.Facts, failures map[string]Diagnostic) (*Graph, error) {
+func (b *Builder) assemble(ctx context.Context, files map[string]semantic.Facts, failures map[string]Diagnostic) (*Graph, error) {
 	files, excluded := b.admittedFiles(files)
 	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	return work.Run(ctx)

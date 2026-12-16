@@ -3,16 +3,16 @@ package language
 import (
 	"maps"
 
-	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
 	"github.com/compforge/codegraph/internal/language/module"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // Prepare attaches snapshot-specific binding decisions without changing cached facts.
-func Prepare(scope analysis.BuildScope) (analysis.BuildScope, []analysis.Gap) {
-	var gaps []analysis.Gap
+func Prepare(scope semantic.BuildScope) (semantic.BuildScope, []semantic.Gap) {
+	var gaps []semantic.Gap
 	scope.Resolution, gaps = golang.ManifestResolution(scope)
 	packages := golang.NewPackageIndex(scope.Files)
 	py := python.NewModuleIndex(scope.Files)
@@ -27,7 +27,7 @@ func Prepare(scope analysis.BuildScope) (analysis.BuildScope, []analysis.Gap) {
 	}
 	scope.Resolution.Imports = maps.Clone(scope.Resolution.Imports)
 	if scope.Resolution.Imports == nil {
-		scope.Resolution.Imports = map[analysis.ImportKey]analysis.ImportResolution{}
+		scope.Resolution.Imports = map[semantic.ImportKey]semantic.ImportResolution{}
 	}
 	scope.Files = maps.Clone(scope.Files)
 	for p, f := range scope.Files {
