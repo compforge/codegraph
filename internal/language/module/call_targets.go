@@ -6,25 +6,15 @@ import (
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, files map[string]semantic.Facts, site *semantic.CallSite, methods *methodIndex, limit int) ([]semantic.TargetProof, error) {
+func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, g *semantic.Graph, site *semantic.CallSite, ns *NamespaceIndex, limit int) ([]semantic.TargetProof, error) {
+	files := g.Scope.Files
 	var proofs []semantic.TargetProof
 	source := semantic.SourceRef(f.Path, site.Owner)
 	// Use the same selector span and type proof as the member reference.
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
-		var matches []semantic.MethodTarget
-		known := site.Callee != nil && site.Callee.Basis == "typed_member"
-		if known {
-			matches = site.Callee.Members
-		} else if site.Callee == nil || site.Callee.Reason != "receiver_type_unknown" {
-			resolver := valueResolver{moduleBinder{ctx, files, limit, methods.namespaces}, methods.shared, methods.read}
-			var err error
-			matches, known, err = resolver.receiverMembers(f, call.NameSpan, call.Name)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if known {
-			for _, match := range matches {
+		selection := g.Selections[semantic.SourceLocation{Path: f.Path, Span: call.NameSpan}]
+		if selection.Known {
+			for _, match := range selection.Members {
 				if d := files[match.Path].Declarations[match.Declaration]; d.Kind != "method" || accessor(d) != "" {
 					continue
 				}
@@ -50,14 +40,14 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 		var targets []bindingTarget
 		inherited := map[Ref]bool{}
 
-		binder := moduleBinder{ctx, files, limit - len(proofs), methods.namespaces}
+		binder := moduleBinder{ctx, files, limit - len(proofs), ns}
 		typeName := hint.ReceiverType
 		if hint.Kind == "constructor" {
 			typeName = hint.Name
 		}
 		var classes []bindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			types := methods.read(semantic.ExpressionKey{Path: f.Path, Span: hint.Annotation})
+			types := g.Values.Read(semantic.ExpressionKey{Path: f.Path, Span: hint.Annotation})
 			for _, typ := range types {
 				target := typ.Symbol.Anchor
 				if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
@@ -98,7 +88,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			// A lexical this in a static member denotes the class. Other
 			// receiver hints describe instances (annotations or new).
 			static := hint.Basis == "lexical_receiver" && source.IsDeclaration() && isStatic(f, f.Declarations[source.Declaration])
-			found, err := methods.shared.Lookup(ctx, classes, hint.Name, func(r Ref) bool {
+			found, err := g.Hierarchy.Lookup(ctx, classes, hint.Name, func(r Ref) bool {
 				target := files[r.Path]
 				return isStatic(target, target.Declarations[r.Declaration]) == static
 			}, limit-len(proofs))

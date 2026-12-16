@@ -24,13 +24,13 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		if err := x.AttachDeclarations(context.Background(), []string{f.Path}); err != nil {
 			t.Fatal(err)
 		}
-		g := &semantic.Graph{Index: x}
+		g := &semantic.Graph{Index: x, Scope: semantic.NewBuildScope(files, "")}
 		if err := g.IndexHierarchy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		methods := (Rules{}).methods(g)
+		ns := &NamespaceIndex{Index: x}
 		call := semantic.Call{Name: "run", Span: semantic.Span{Start: 10, End: 20}, Targets: hints}
-		proofs, err := resolveCallTargets(context.Background(), f, call, files, &semantic.CallSite{Owner: 0}, methods, 10)
+		proofs, err := resolveCallTargets(context.Background(), f, call, g, &semantic.CallSite{Owner: 0}, ns, 10)
 		if err != nil || len(proofs) != 2 {
 			t.Fatal(proofs, err)
 		}

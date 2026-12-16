@@ -5,6 +5,7 @@ import (
 )
 
 type GoType struct {
+	Site               Span // identifier of a function or member operand
 	Kind, Name, Module string
 	Pointer            bool      // pointer type or explicit address expression
 	Addressable        bool      // value can supply an implicit pointer receiver
@@ -34,6 +35,7 @@ func (*GoType) Language() string             { return "go" }
 func typeShape(e semantic.Extension) *GoType { t, _ := e.(*GoType); return t }
 
 type methodSelector struct {
+	at        Span
 	name      string
 	receivers []*GoType
 	allowName bool // only simple variables with no inferred type admit speculative candidates

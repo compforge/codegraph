@@ -38,6 +38,7 @@ type ValueExpr struct {
 	// Generic retains the declared type name without substituting its arguments.
 	Generic         bool
 	Input           Span
+	Selector        Span // member token shared by a member read and its application
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
 	// of arrays and arrays of promises require different operations.

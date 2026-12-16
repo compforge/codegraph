@@ -126,15 +126,18 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		switch fn := callee.(type) {
 		case *ast.Ident:
 			if fn.Obj == nil {
-				inputs = []*GoType{{Kind: "function_ref", Name: fn.Name, Target: -1}}
+				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn), Name: fn.Name, Target: -1}}
 			} else {
 				inputs = value(fn)
 			}
 		case *ast.SelectorExpr:
 			if qualifier, ok := fn.X.(*ast.Ident); ok && qualifier.Obj == nil {
-				inputs = []*GoType{{Kind: "function_ref", Name: fn.Sel.Name, Module: qualifier.Name, Target: -1}}
+				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Module: qualifier.Name, Target: -1}}
 			} else {
 				inputs = project("member", fn.Sel.Name, value(fn.X))
+				if len(inputs) > 0 {
+					inputs[0].Site = assignments.at(fn.Sel)
+				}
 			}
 		default:
 			inputs = value(callee)

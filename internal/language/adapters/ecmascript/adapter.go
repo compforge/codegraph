@@ -42,7 +42,8 @@ func Passes(language string) pass.Set {
 	passes := rules.BasePasses()
 	if language == "typescript" || language == "tsx" {
 		passes[pass.Contracts] = methodRelations
-		passes[pass.Values] = rules.Values
+		passes[pass.Signatures] = rules.Signatures
+		passes[pass.Expressions] = rules.Expressions
 	}
 	return passes
 }

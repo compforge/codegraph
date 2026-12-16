@@ -15,6 +15,12 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 			return nil
 		}
 		seen[target] = true
+		if sig, ok := methods.graph.Signatures[target]; ok {
+			if result.Result < len(sig.Results) && sig.Results[result.Result].Structural.Shape != nil {
+				out = append(out, sig.Results[result.Result])
+			}
+			return nil
+		}
 		owner := files[target.Path]
 		return signature(owner, typeShape(owner.Declarations[target.Declaration].Extension))
 	}
@@ -38,22 +44,31 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 				}
 				return nil
 			}
-			proofs, err := resolveCallTargets(ctx, source, semantic.Call{Targets: []semantic.CallTarget{{Kind: "function", Name: hint.Name, Module: hint.Module}}}, files, methods, limit)
-			if err != nil {
-				return err
-			}
-			for _, proof := range proofs {
-				if err := declaration(proof.Target); err != nil {
-					return err
+			at := semantic.SourceLocation{Path: source.Path, Span: hint.Site}
+			if b, ok := methods.graph.Names[at]; ok {
+				for _, target := range b.Targets {
+					if err := declaration(target.Ref); err != nil {
+						return err
+					}
 				}
+				return nil
 			}
-			return nil
+			if hint.Module == "" || len(methods.namespaces.importedFiles(source)[hint.Module]) != 0 {
+				return nil
+			}
+			// A qualified identifier can also denote a method expression
+			// on a type declared in another file of this package.
+			fallthrough
 		case "member":
-			members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, methods, limit)
+			inputs := hint.Inputs
+			if hint.Kind == "function_ref" {
+				inputs = []*GoType{{Name: hint.Module}}
+			}
+			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)
 			if err != nil {
 				return err
 			}
-			for _, member := range members {
+			for _, member := range selection.Members {
 				if err := declaration(member.Ref); err != nil {
 					return err
 				}

@@ -1,37 +1,42 @@
 package golang
 
 import (
-	"go/ast"
+	"context"
 
-	canopy "m31labs.dev/canopy/pkg/facts"
+	"github.com/compforge/codegraph/internal/semantic"
 )
 
-// Signature facts own parameter ordering and grouped-name expansion; this
-// projection binds their type syntax to the same AST identities as references.
-func applyGoSignatures(f *Facts, signatures []canopy.SignatureFact, expressions map[Span]ast.Expr, describe func(ast.Expr) *GoType) {
-	byName := map[int][]int{}
-	for i, d := range f.Declarations {
-		byName[d.NameSpan.Start] = append(byName[d.NameSpan.Start], i)
-	}
-	for _, s := range signatures {
-		shape := &GoType{Kind: "function", Target: -1}
-		for _, p := range s.Parameters {
-			expr := expressions[Span{Start: int(p.TypeStartByte), End: int(p.TypeEndByte)}]
-			var typ *GoType
-			if !p.Variadic {
-				switch expr.(type) {
-				case *ast.Ident, *ast.SelectorExpr:
-					typ = describe(expr)
-				}
+// Go preserves the position of every result, including unsupported slots.
+// The structural type retains container shape, pointer and addressability.
+func signatures(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	ns := &NamespaceIndex{Index: g.Index}
+	for _, path := range paths {
+		f := g.Scope.Files[path]
+		slots := func(shapes []*GoType) []semantic.Type {
+			if len(shapes) == 0 {
+				return nil
 			}
-			shape.Parameters = append(shape.Parameters, typ)
+			out := make([]semantic.Type, len(shapes))
+			for i, shape := range shapes {
+				if shape == nil {
+					continue
+				}
+				t := structuralType(path, shape)
+				if refs := goNamedTypeRefs(f, shape, g.Scope.Files, ns); len(refs) == 1 {
+					t.Symbol = g.Index.SymbolOf(refs[0]).ID
+				}
+				out[i] = t
+			}
+			return out
 		}
-		for _, p := range s.Results {
-			expr := expressions[Span{Start: int(p.TypeStartByte), End: int(p.TypeEndByte)}]
-			shape.Results = append(shape.Results, describe(expr))
-		}
-		for _, i := range byName[int(s.NameStartByte)] {
-			f.Declarations[i].Extension = shape
+		for i, d := range f.Declarations {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if shape := typeShape(d.Extension); shape != nil && shape.Kind == "function" {
+				g.Signatures[semantic.DeclarationRef(path, i)] = semantic.Signature{Parameters: slots(shape.Parameters), Results: slots(shape.Results)}
+			}
 		}
 	}
+	return ctx.Err()
 }

@@ -39,6 +39,7 @@ func goTypeHint(e ast.Expr) (string, string) {
 // Keep type syntax distinct from value syntax: T[K] may instantiate a type,
 // while values[K] selects an element. Range variables are explicit projections.
 type goBindings struct {
+	fset   *token.FileSet
 	values map[*ast.Object][]goAssignment
 	guards map[*ast.Object]*ast.TypeSwitchStmt
 }
@@ -143,7 +144,7 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 			}
 		case *ast.SelectorExpr:
 			if id, ok := e.X.(*ast.Ident); ok && id.Obj == nil {
-				targets = append(targets, CallTarget{Name: e.Sel.Name, Module: id.Name, Kind: "function", Basis: "callable_binding"})
+				targets = append(targets, CallTarget{NameSpan: assignments.at(e.Sel), Name: e.Sel.Name, Module: id.Name, Kind: "function", Basis: "callable_binding"})
 				return
 			}
 			receivers := goMemberReceiverTypes(e.X, assignments, describe)
@@ -159,7 +160,7 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 			}
 			_, variable := e.X.(*ast.Ident)
 			if len(typed) > 0 {
-				hints.Methods = append(hints.Methods, methodSelector{name: e.Sel.Name, receivers: typed, allowName: variable})
+				hints.Methods = append(hints.Methods, methodSelector{at: assignments.at(e.Sel), name: e.Sel.Name, receivers: typed, allowName: variable})
 			} else if variable {
 				targets = append(targets, CallTarget{Name: e.Sel.Name, Kind: "method", Basis: "method_name"})
 			}
@@ -207,8 +208,12 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 	}
 }
 
-func goAssignments(file *ast.File) goBindings {
-	assignments := goBindings{values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
+func (b goBindings) at(id *ast.Ident) Span {
+	return Span{Start: b.fset.Position(id.Pos()).Offset, End: b.fset.Position(id.End()).Offset}
+}
+
+func goAssignments(file *ast.File, fset *token.FileSet) goBindings {
+	assignments := goBindings{fset: fset, values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
 	record := func(names []ast.Expr, values []ast.Expr) {
 		tuple := false
 		if len(values) == 1 && len(names) > 1 {

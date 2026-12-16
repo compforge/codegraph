@@ -13,9 +13,3 @@ func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return semantic.U
 func enclosingDeclaration(f semantic.Facts, s semantic.Span) int {
 	return semantic.EnclosingDeclaration(f, s)
 }
-
-type methodIndex struct {
-	namespaces *NamespaceIndex
-	shared     *semantic.TypeHierarchy
-	read       semantic.ReadType
-}
