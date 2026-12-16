@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/generic"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
-	"github.com/compforge/codegraph/internal/language/adapters/manifest"
+	"github.com/compforge/codegraph/internal/language/adapters/project"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
@@ -23,7 +23,7 @@ var registrations = []registration{
 	{"javascript", ecmascriptAdapter()},
 	{"typescript", ecmascriptAdapter()},
 	{"tsx", ecmascriptAdapter()},
-	{"gomod", analysis.Adapter{Extractor: manifest.Adapter{}, Organizer: manifest.Adapter{}, Describe: manifest.Describe}},
+	{"gomod", analysis.Adapter{Extractor: project.Adapter{}, Organizer: project.Adapter{}, Describe: project.Describe}},
 	{"toml", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 	{"json", analysis.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
 }

@@ -20,8 +20,12 @@ type ResolutionContext struct {
 	Imports   map[ImportKey]ImportResolution
 }
 
+func (i Import) Key(document string) ImportKey {
+	return ImportKey{Document: document, Start: i.Span.Start, Path: i.Path, From: i.From, Binding: i.Binding}
+}
+
 func (r ResolutionContext) Import(f Facts, i Import) (ImportResolution, bool) {
-	v, ok := r.Imports[ImportKey{Document: f.Path, Start: i.Span.Start, Path: i.Path, From: i.From, Binding: i.Binding}]
+	v, ok := r.Imports[i.Key(f.Path)]
 	return v, ok
 }
 

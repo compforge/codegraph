@@ -11,6 +11,21 @@ type Policy interface {
 	ExportName(analysis.Facts, string) (string, bool)
 	NestedImport(analysis.Import) bool
 }
+
+// ResolveImports supplements the isolated build context before external-use
+// classification. Explicit caller entries, including empty targets, win.
+// +link=component://docs/build.md
+func ResolveImports(f analysis.Facts, resolution analysis.ResolutionContext, resolve func(string, string) (analysis.ImportResolution, bool)) {
+	for _, imp := range f.Imports {
+		if _, supplied := resolution.Import(f, imp); supplied || imp.Dynamic {
+			continue
+		}
+		if match, ok := resolve(f.Path, imp.Path); ok {
+			resolution.Imports[imp.Key(f.Path)] = match
+		}
+	}
+}
+
 type NamespaceIndex struct {
 	*analysis.Index
 	policy Policy

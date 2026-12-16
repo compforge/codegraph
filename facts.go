@@ -19,7 +19,7 @@ type Facts struct {
 	// Symlink and Gitlink retain the raw target or pinned commit for link documents.
 	Symlink       string
 	Gitlink       string
-	Manifest      *ManifestMetadata
+	Manifest      *Manifest
 	Declarations  []FactDeclaration
 	Imports       []FactImport
 	Calls         []FactCall

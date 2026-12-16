@@ -212,10 +212,10 @@ func TestRepositoryMaterialTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, prefix := range []string{"", "component/"} {
-		for _, name := range []string{".dockerignore", ".gitignore", ".ignore", ".gitattributes", ".editorconfig", ".env", ".env.example", ".env.local"} {
+		for _, name := range []string{"tsconfig.json", ".dockerignore", ".gitignore", ".ignore", ".gitattributes", ".editorconfig", ".env", ".env.example", ".env.local"} {
 			doc := cg.Document{Path: prefix + name}
 			want := []cg.Tag{cg.ConfigTag}
-			if name == ".editorconfig" {
+			if name == ".editorconfig" || name == "tsconfig.json" {
 				want = append(want, cg.ResourceTag)
 			}
 			if got := builtin.DocumentTags(doc); !reflect.DeepEqual(got, want) {

@@ -1,0 +1,103 @@
+package codegraph
+
+import "testing"
+
+// +case=`Only admitted documents become endpoints of imports proposed during exploration.`
+// +link=component://docs/build.md
+func TestSourceMappingExploration(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	use := extractTestFacts(t, e, "ui/tests/use.mjs", "import {work} from '../out/index.js'; export function run(){work()}")
+	config := extractTestFacts(t, e, "ui/tsconfig.json", `{"compilerOptions":{"rootDir":"src","outDir":"out"}}`)
+	paths := []string{"ui/src/index.ts"}
+	resolver, err := NewImportResolver(paths, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths[0] = "ui/out/index.js"
+	imp := use.Imports[0]
+	match, ok := resolver.Resolve(use.Path, imp)
+	if !ok || match.Document != use.Path || match.Confidence != Constrained || match.Basis != "typescript_output" || len(match.Targets) != 1 || match.Targets[0] != "ui/src/index.ts" {
+		t.Fatal(match)
+	}
+	imp.Dynamic = true
+	if _, ok := resolver.Resolve(use.Path, imp); ok {
+		t.Fatal("evaluated dynamic import")
+	}
+	if _, ok := resolver.Resolve("use.py", use.Imports[0]); ok {
+		t.Fatal("cross-language mapping")
+	}
+	if _, err := NewImportResolver([]string{"../outside.ts"}, config); err == nil {
+		t.Fatal("accepted path outside snapshot")
+	}
+	if _, err := NewImportResolver(paths, config, config); err == nil {
+		t.Fatal("duplicate configuration")
+	}
+	if _, err := NewImportResolver(paths, Facts{}); err == nil {
+		t.Fatal("fabricated facts")
+	}
+	// Candidate names alone cannot provide graph endpoints.
+	b, err := NewBuilder("sparse", Options{ResolutionContext: ResolutionContext{Imports: []ImportResolution{match}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(use); err != nil {
+		t.Fatal(err)
+	}
+	before, _, err := b.Build(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := extractTestFacts(t, e, "ui/src/index.ts", "export function work(){}")
+	if err := b.Add(src); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := b.Build(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := before.Find(use.Path, Function, "run")[0]
+	if len(before.RelationsFrom(run.ID, Calls)) != 0 || len(after.RelationsFrom(run.ID, Calls)) != 1 {
+		t.Fatal("candidate bound outside admitted snapshot or failed to rebind")
+	}
+}
+
+// +case=`A newly supplied config rebinds cached imports, and a real emitted file takes precedence on later publication.`
+func TestSourceMappingRebuild(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	b, err := NewBuilder("same", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := extractTestFacts(t, e, "use.mjs", "import {work} from './out/index.js'; export function run(){work()}")
+	src := extractTestFacts(t, e, "src/index.ts", "export function work(){}")
+	config := extractTestFacts(t, e, "tsconfig.json", `{"compilerOptions":{"rootDir":"src","outDir":"out"}}`)
+	js := extractTestFacts(t, e, "out/index.js", "export function work(){}")
+	build := func(facts ...Facts) *Graph {
+		t.Helper()
+		if err := b.Add(facts...); err != nil {
+			t.Fatal(err)
+		}
+		g, _, err := b.Build(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	before := build(use, src)
+	mapped := build(config)
+	direct := build(js)
+	run := before.Find(use.Path, Function, "run")[0]
+	if len(before.RelationsFrom(run.ID, Calls)) != 0 {
+		t.Fatal("inferred layout without config")
+	}
+	for g, want := range map[*Graph]string{mapped: src.Path, direct: js.Path} {
+		edges := g.RelationsFrom(run.ID, Calls)
+		if len(edges) != 1 {
+			t.Fatalf("expected unique call: %+v", edges)
+		}
+		target, ok := g.Node(edges[0].Target)
+		if !ok || target.Location.Path != want {
+			t.Fatalf("expected %s got %+v", want, target)
+		}
+	}
+}

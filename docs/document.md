@@ -76,7 +76,8 @@ Support 和 Oppose 分别提供支持与反对的依据，具体组合由每个 
 `.claude`、`.agents`、`.cursor` 路径段，包含嵌套目录及其后代材料。
 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 在任意目录下带 tooling 标签，并保留 Markdown 的 documentation 标签。
 `ConfigTag`（`config`）覆盖 `.dockerignore`、`.gitignore`、`.ignore`、`.gitattributes`、`.editorconfig`、
-`.env` 和 `.env.*`；配置角色由路径规则标注，不因此参与符号解析。
+`.env`、`.env.*` 和 `tsconfig.json`。配置标签描述文件角色。TypeScript 适配器还使用
+`tsconfig.json` 中的静态输出配置参与[模块绑定](languages.md#模块绑定)，不会建立项目身份。
 `ManifestTag`（`manifest`）覆盖 `go.mod`、`go.work`、`pyproject.toml` 和 `package.json`。
 `go.work` 在这里仅按路径标注为 workspace 清单，不因此解析 `use` / `replace` 或加载本地模块。
 `LockfileTag`（`lockfile`）标注依赖解析结果：`go.sum` / `go.work.sum`、`uv.lock` / `poetry.lock` /

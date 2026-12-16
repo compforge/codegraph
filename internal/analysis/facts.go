@@ -167,6 +167,7 @@ type Facts struct {
 	Symlink                 string
 	Gitlink                 string
 	Manifest                *Manifest
+	ImportConfig            Extension // Format-specific facts used to resolve imports in a snapshot.
 	Lexical                 *SymbolTable
 	Values                  *ValueFlow
 	MemberReceivers         map[Span]Span // Member name token to its immediate receiver.
