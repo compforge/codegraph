@@ -10,7 +10,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments map[*ast.Object][]goAssignment) {
+func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments goBindings) {
 	keys := goCompositeKeys(f, file, fset)
 	roles := goUseRoles(file)
 	excluded := map[*ast.Ident]bool{file.Name: true}
@@ -177,6 +177,12 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 			markType(n.Type)
 		case *ast.TypeAssertExpr:
 			markType(n.Type)
+		case *ast.TypeSwitchStmt:
+			for _, stmt := range n.Body.List {
+				for _, typ := range stmt.(*ast.CaseClause).List {
+					markType(typ)
+				}
+			}
 		case *ast.CallExpr:
 			mark(n.Fun, analysis.CallTargetUse)
 			switch fun := n.Fun.(type) {

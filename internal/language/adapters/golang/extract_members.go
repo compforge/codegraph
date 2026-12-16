@@ -5,7 +5,7 @@ import (
 	"go/token"
 )
 
-func goMemberReceiverTypes(expr ast.Expr, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType) []*GoType {
+func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(ast.Expr) *GoType) []*GoType {
 	seen := map[*ast.Object]bool{}
 	var value func(ast.Expr) []*GoType
 	var result func(*ast.CallExpr, int) []*GoType

@@ -141,7 +141,7 @@ func resolveInterfaceCalls(ctx context.Context, files map[string]analysis.Facts,
 }
 
 func goNamedTypeRefs(source analysis.Facts, hint *GoType, files map[string]analysis.Facts, module string, methods *methodIndex) []Ref {
-	if hint == nil {
+	if hint == nil || hint.Name == "" {
 		return nil
 	}
 	if hint.Bound {

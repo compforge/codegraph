@@ -14,9 +14,9 @@ func resolveCallTargets(ctx context.Context, f analysis.Facts, call analysis.Cal
 	// Preserve named-type evidence; projections supplement it only when needed.
 	projected := false
 	for _, hint := range usage(call.Extension).Receivers {
-		switch hint.Kind {
-		case "result", "member", "element", "range_key", "range_value":
+		if hint.projected() {
 			projected = true
+			break
 		}
 	}
 	if projected {

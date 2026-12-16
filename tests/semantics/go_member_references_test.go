@@ -156,3 +156,103 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 		t.Fatalf("member relations must respect atomic budget: %v", err)
 	}
 }
+
+// +case=Only a unique shortest embedding path binds a selector, even when two paths lead to the same declaration.
+// +link=component://docs/languages.md
+func TestGoPromotedFieldSelection(t *testing.T) {
+	for _, tc := range []struct{ name, fields, target string }{
+		{"pointer", "*Base", "Base.Value"},
+		{"direct", "Base; Value int", "Box.Value"},
+		{"shallow", "Deep; Other", "Other.Value"},
+		{"tie", "Base; Other", ""},
+		{"diamond", "Left; Right", ""},
+		{"aliases", "Base; Alias", ""},
+		{"method-tie", "Base; WithMethod", ""},
+		{"recursive", "*Box; Left", "Base.Value"},
+		{"named", "Child Base", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := `package app
+type Base struct { Value int }
+type Alias = Base
+type Other struct { Value int }
+type Left struct { Base }
+type Right struct { *Base }
+type Deep struct { Left }
+type WithMethod struct {}
+func (WithMethod) Value() {}
+type Box struct { ` + tc.fields + ` }
+func Entry(b Box) { _ = b.Value }
+`
+			g, _, err := codegraph.Build(context.Background(), "embedding", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := query(t, g, `MATCH (:Function {name:'Entry'})-[r:reads]->(target) RETURN r,target`, nil)
+			if tc.target == "" {
+				if len(rows) != 0 {
+					t.Fatal(rows)
+				}
+				for _, d := range g.Report().Diagnostics {
+					if d.Code == "unresolved_reference" && d.Location.StartByte == strings.LastIndex(source, "Value") {
+						return
+					}
+				}
+				t.Fatal("missing selector diagnostic", g.Report())
+			}
+			if len(rows) != 1 || rows[0]["target"].(codegraph.Node).QualifiedName != tc.target {
+				t.Fatal(rows, g.Report())
+			}
+		})
+	}
+}
+
+// +case=A type switch narrows only the guard binding in a single non-nil case. Promoted fields retain their defining package and type.
+func TestGoTypeSwitchPromotedFields(t *testing.T) {
+	source := `package app
+import m "example.org/model"
+func Entry(x any) {
+	switch v := x.(type) {
+	case *m.Alias:
+		alias := v
+		alias.Child.Value = 1
+		_ = v.private
+		{ v := m.Other{}; _ = v.Child }
+		_ = v.Child
+	case m.Other:
+		_ = v.Child
+	case m.Box, m.Third:
+		_ = v.Child
+	case nil:
+		_ = v.Child
+	default:
+		_ = v.Child
+	}
+	_ = m.Box{Child: 0}
+}
+`
+	g, _, err := codegraph.Build(context.Background(), "switch", []codegraph.Document{
+		{Path: "app.go", Content: []byte(source)},
+		{Path: "model/base.go", Content: []byte("package model; type hidden struct { Child Leaf; private int }; type Leaf struct { Value int }")},
+		{Path: "model/types.go", Content: []byte("package model; type Box struct { *hidden }; type Alias = Box; type Other struct { Child int }; type Third struct { Child int }")},
+	}, codegraph.Options{ModulePath: "example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[int]string{
+		"reads":  {7: "hidden.Child", 9: "Other.Child", 10: "hidden.Child", 12: "Other.Child"},
+		"writes": {7: "Leaf.Value"},
+	}
+	for kind, lines := range want {
+		for _, row := range query(t, g, `MATCH (:Function {name:'Entry'})-[r:`+kind+`]->(target:Field) RETURN r,target`, nil) {
+			e, n := row["r"].(codegraph.Relation), row["target"].(codegraph.Node)
+			if lines[e.Location.Line] != n.QualifiedName || e.Confidence != codegraph.Constrained {
+				t.Errorf("unexpected %s at line %d to %s", kind, e.Location.Line, n.QualifiedName)
+			}
+			delete(lines, e.Location.Line)
+		}
+		if len(lines) != 0 {
+			t.Errorf("missing %s at %v", kind, lines)
+		}
+	}
+}
