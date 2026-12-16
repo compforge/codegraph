@@ -18,6 +18,11 @@ func resolveReferences(ctx context.Context, result *analysis.Resolution, files m
 		for _, target := range targets {
 			b.Targets = append(b.Targets, bindingTarget{Ref: target, Confidence: c})
 		}
+		// +spec=A Go callee bound to a single type declaration is a conversion, including imported names and aliases.
+		// +link=component://docs/languages.md#go
+		if kind == analysis.CallTargetUse && len(targets) == 1 && methods.namespaces.Entities[targets[0]].IsType() {
+			methods.namespaces.RecordConversion(path, files[path].References[ordinal].Span)
+		}
 		return result.Bind(path, ordinal, b, limit)
 	}
 	for _, name := range names {
