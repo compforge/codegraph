@@ -64,7 +64,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 		}
 		target.Confidence = target.Confidence.Weaker(confidence)
 		d := v.files[target.Path].Declarations[target.Declaration]
-		if d.Kind == "type_alias" && !expr.Generic && len(targets) == 1 {
+		if d.Kind == "type_alias" && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
 			types := read(analysis.ExpressionKey{Path: target.Path, Span: d.NameSpan})
 			if len(types) != 1 {
@@ -153,7 +153,7 @@ func (v *valueResolver) receiverMembers(f analysis.Facts, at analysis.Span, name
 	if f.Values == nil {
 		return nil, false, nil
 	}
-	span, ok := f.Values.Receivers[at]
+	span, ok := f.MemberReceivers[at]
 	if !ok {
 		return nil, false, nil
 	}

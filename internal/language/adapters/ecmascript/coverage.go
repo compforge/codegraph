@@ -8,7 +8,7 @@ import (
 
 // Queries only report candidates they matched. Recognize declaration syntax
 // independently so an unhandled shape remains visible in this build's report.
-func recordDeclarationCoverage(f *Facts, tree *gts.Tree) {
+func (d *Dialect) recordDeclarationCoverage(f *Facts, tree *gts.Tree) {
 	var omitted []analysis.Span
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
 		switch n.Type(tree.Language()) {
@@ -19,6 +19,9 @@ func recordDeclarationCoverage(f *Facts, tree *gts.Tree) {
 			return
 		}
 		span := syntax.NodeSpan(n)
+		if len(d.patterns[span]) != 0 {
+			return
+		}
 		for _, d := range f.Declarations {
 			if d.Span == span {
 				return

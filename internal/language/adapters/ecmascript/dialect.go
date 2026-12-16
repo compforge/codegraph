@@ -10,13 +10,26 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
-// Each extraction keeps the call-to-import index only until lexical binding.
+// Each extraction keeps these indexes only until lexical binding.
 type Dialect struct {
 	dynamicImports map[Span]int
+	patterns       map[Span][]Span
 }
 
 func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
-	recordDeclarationCoverage(f, tree)
+	// +spec=Destructuring introduces lexical bindings. The enclosing declaration owns dependencies of the shared initializer.
+	// +link=component://docs/languages.md
+	for _, decl := range facts.Declarations {
+		if decl.Kind != syntax.BindingPattern {
+			continue
+		}
+		if d.patterns == nil {
+			d.patterns = make(map[Span][]Span)
+		}
+		owner := Span{Start: int(decl.StartByte), End: int(decl.EndByte)}
+		d.patterns[owner] = append(d.patterns[owner], Span{Start: int(decl.NameStartByte), End: int(decl.NameEndByte)})
+	}
+	d.recordDeclarationCoverage(f, tree)
 	attachDocumentation(f, tree)
 	lang := tree.Language()
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
