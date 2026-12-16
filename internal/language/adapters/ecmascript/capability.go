@@ -14,10 +14,11 @@ func Describe(entry grammars.LangEntry) analysis.Capability {
 	if entry.Name == "typescript" || entry.Name == "tsx" {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
 		cap.Limitations = append(cap.Limitations, "member reads and writes follow explicit types, const aliases, new expressions with one known class, readonly instance field initializers using new, array elements and callbacks, awaited results and member chains")
+		cap.Limitations = append(cap.Limitations, "class values resolve static members separately from instances and propagate explicit method return types through aliases and await")
 		cap.Limitations = append(cap.Limitations, "generic receivers support instance member lookup on the declared class or interface without substituting type arguments")
 		cap.Limitations = append(cap.Limitations, "object methods and arrow properties infer untyped parameters from a unique direct interface signature, including through non-generic aliases")
 		cap.Limitations = append(cap.Limitations, "nullable unions support member lookup when exactly one alternative remains after excluding null and undefined; control-flow narrowing is not evaluated")
-		cap.Limitations = append(cap.Limitations, "class methods link to unique base and interface methods by signature shape; visibility, static members and generic substitution are not checked")
+		cap.Limitations = append(cap.Limitations, "override and implementation links match unique methods by signature shape; visibility, static members and generic substitution are not checked")
 		cap.References = append(cap.References, "implements")
 		cap.Limitations = append(cap.Limitations, "inline type imports resolve a single exported name; nested namespace qualifiers retain only the module dependency")
 		cap.Limitations = append(cap.Limitations, "declarations include interface properties/methods and local named namespaces with lexical scope and explicit exports; unsupported signature forms are reported when encountered; namespace merging, dotted declarations and ambient modules are not resolved")

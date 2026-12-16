@@ -39,6 +39,7 @@ type TypeLayer uint8
 const (
 	ArrayLayer TypeLayer = iota + 1
 	PromiseLayer
+	ClassValueLayer // The class itself exposes static members, distinct from its instances.
 )
 
 type ValueOp uint8

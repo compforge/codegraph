@@ -14,11 +14,20 @@ type moduleBinder struct {
 }
 type exportKey struct{ Path, Name string }
 
-func (b moduleBinder) importTargets(f analysis.Facts, imp analysis.Import, name string, seen map[exportKey]bool) ([]bindingTarget, error) {
+// Type-only links remain valid for annotations, but cannot supply a value.
+type exportSearch struct {
+	seen       map[exportKey]bool
+	valuesOnly bool
+}
+
+func (b moduleBinder) importTargets(f analysis.Facts, imp analysis.Import, name string, search exportSearch) ([]bindingTarget, error) {
+	if search.seen == nil {
+		search.seen = make(map[exportKey]bool)
+	}
 	paths := b.namespaces.ModulePaths(f, imp)
 	var out []bindingTarget
 	for _, p := range paths {
-		targets, err := b.exportTargets(p, name, seen)
+		targets, err := b.exportTargets(p, name, search)
 		if err != nil {
 			return nil, err
 		}
@@ -34,16 +43,16 @@ func (b moduleBinder) importTargets(f analysis.Facts, imp analysis.Import, name 
 }
 
 // +why=`Export aliases must resolve through the supplied module chain rather than same-name repository search`
-func (b moduleBinder) exportTargets(p, name string, seen map[exportKey]bool) ([]bindingTarget, error) {
+func (b moduleBinder) exportTargets(p, name string, search exportSearch) ([]bindingTarget, error) {
 	if err := b.ctx.Err(); err != nil {
 		return nil, err
 	}
 	key := exportKey{p, name}
-	if seen[key] {
+	if search.seen[key] {
 		return nil, nil
 	}
-	seen[key] = true
-	defer delete(seen, key)
+	search.seen[key] = true
+	defer delete(search.seen, key)
 	f := b.files[p]
 	local, explicit := b.namespaces.policy.ExportName(f, name)
 	var out []bindingTarget
@@ -52,6 +61,13 @@ func (b moduleBinder) exportTargets(p, name string, seen map[exportKey]bool) ([]
 		for _, binding := range imp.Bindings {
 			if binding.ReExport && !binding.Namespace && binding.Local == name && binding.Name != "*" {
 				direct = true
+			}
+		}
+	}
+	if explicit && search.valuesOnly {
+		for _, item := range f.ExportItems {
+			if item.TypeOnly && item.Name == name && item.Local == local && enclosingDeclaration(f, item.Span) == -1 {
+				return nil, nil
 			}
 		}
 	}
@@ -75,10 +91,10 @@ func (b moduleBinder) exportTargets(p, name string, seen map[exportKey]bool) ([]
 			if explicit && !binding.ReExport && !binding.Namespace && binding.Local == local && enclosingDeclaration(f, binding.Span) == -1 {
 				wanted = binding.Name
 			}
-			if wanted == "" {
+			if wanted == "" || search.valuesOnly && binding.TypeOnly {
 				continue
 			}
-			targets, err := b.importTargets(f, imp, wanted, seen)
+			targets, err := b.importTargets(f, imp, wanted, search)
 			if err != nil {
 				return nil, err
 			}
@@ -92,11 +108,11 @@ func (b moduleBinder) exportTargets(p, name string, seen map[exportKey]bool) ([]
 }
 
 func (b moduleBinder) useTargets(f analysis.Facts, name, receiver string, span analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
-	return b.useImportTargets(f, name, receiver, span, analysis.Span{})
+	return b.useImportTargets(f, name, receiver, span, analysis.Span{}, exportSearch{})
 }
 
 // A named import may cover only a single specifier inside a larger statement.
-func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, span, importSite analysis.Span) ([]bindingTarget, analysis.MatchState, error) {
+func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, span, importSite analysis.Span, search exportSearch) ([]bindingTarget, analysis.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -108,7 +124,7 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 			if importSite.End > importSite.Start && binding.Span != importSite {
 				continue
 			}
-			if binding.ReExport || binding.Local != local || binding.Namespace != (receiver != "") && receiver != "" {
+			if binding.ReExport || binding.Local != local || receiver != "" && !binding.Namespace || search.valuesOnly && binding.TypeOnly {
 				continue
 			}
 			owner := enclosingDeclaration(f, binding.Span)
@@ -139,7 +155,7 @@ func (b moduleBinder) useImportTargets(f analysis.Facts, name, receiver string, 
 			if binding.Namespace && b.namespaces.policy.NestedImport(imp) {
 				continue
 			}
-			targets, err := b.importTargets(f, imp, imported, map[exportKey]bool{})
+			targets, err := b.importTargets(f, imp, imported, search)
 			if err != nil {
 				return nil, analysis.Unresolved, err
 			}
@@ -167,7 +183,7 @@ func (b moduleBinder) importEdges(f analysis.Facts) ([]Edge, []Issue, error) {
 			if binding.Namespace || binding.Name == "*" {
 				continue
 			}
-			targets, err := b.importTargets(f, imp, binding.Name, map[exportKey]bool{})
+			targets, err := b.importTargets(f, imp, binding.Name, exportSearch{})
 			if err != nil {
 				return nil, nil, err
 			}

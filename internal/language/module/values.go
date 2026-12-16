@@ -13,14 +13,14 @@ type valueResolver struct {
 	types   *analysis.TypeFlow
 }
 
-func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analysis.Span) ([]bindingTarget, error) {
+func (v *valueResolver) named(f analysis.Facts, name, qualifier string, at analysis.Span, search exportSearch) ([]bindingTarget, error) {
 	local := name
 	if qualifier != "" {
 		local = qualifier
 	}
 	bs := f.Lexical.Lookup(local, at)
 	if len(bs) == 1 && bs[0].Kind == "import" {
-		targets, _, err := v.useImportTargets(f, name, qualifier, at, bs[0].Span)
+		targets, _, err := v.useImportTargets(f, name, qualifier, at, bs[0].Span, search)
 		return targets, err
 	}
 	if qualifier != "" {
@@ -45,7 +45,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 		return analysis.Type{Structural: analysis.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Confidence: confidence}, nil
 	}
 	if expr.Op == analysis.ConstructedType {
-		return v.constructed(f, expr)
+		return v.classType(f, expr.Name, expr.Qualifier, expr.Input)
 	}
 	if expr.Op != analysis.NamedType {
 		return analysis.Type{}, nil
@@ -53,7 +53,7 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 	if expr.Qualifier == "" && f.Lexical.TypeParameterAt(expr.Name, expr.Input) {
 		return analysis.Type{}, nil
 	}
-	targets, err := v.named(f, expr.Name, expr.Qualifier, expr.Input)
+	targets, err := v.named(f, expr.Name, expr.Qualifier, expr.Input, exportSearch{})
 	if err != nil {
 		return analysis.Type{}, err
 	}
@@ -92,10 +92,10 @@ func (v *valueResolver) declared(f analysis.Facts, expr analysis.ValueExpr, read
 	return result, nil
 }
 
-// +spec=Only a unique class at the construction site can supply an inferred instance type.
+// +spec=A constructor and a static receiver require one class declaration reachable through value bindings.
 // +link=component://docs/languages.md
-func (v *valueResolver) constructed(f analysis.Facts, expr analysis.ValueExpr) (analysis.Type, error) {
-	targets, err := v.named(f, expr.Name, expr.Qualifier, expr.Input)
+func (v *valueResolver) classType(f analysis.Facts, name, qualifier string, at analysis.Span) (analysis.Type, error) {
+	targets, err := v.named(f, name, qualifier, at, exportSearch{valuesOnly: true})
 	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
 		return analysis.Type{}, err
 	}
@@ -106,10 +106,20 @@ func (v *valueResolver) constructed(f analysis.Facts, expr analysis.ValueExpr) (
 	return analysis.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence.Weaker(analysis.Constrained)}, nil
 }
 
-// An instance property can override an inherited method and vice versa.
+func (v *valueResolver) classValue(f analysis.Facts, name, qualifier string, at analysis.Span) (analysis.TypeSet, error) {
+	t, err := v.classType(f, name, qualifier, at)
+	if err != nil || !t.Symbol.Anchor.IsDeclaration() {
+		return nil, err
+	}
+	t.Layers = []analysis.TypeLayer{analysis.ClassValueLayer}
+	return analysis.TypeSet{t}, nil
+}
+
+// Static and instance members shadow inherited names independently.
 // Resolve shadowing before selecting which kinds can supply the next type.
-func (v *valueResolver) instanceMembers(t analysis.Type, name string) ([]analysis.MethodTarget, error) {
-	if len(t.Layers) != 0 {
+func (v *valueResolver) lookupMembers(t analysis.Type, name string) ([]analysis.MethodTarget, error) {
+	static := wrappedBy(t, analysis.ClassValueLayer)
+	if len(t.Layers) != 0 && !static {
 		return nil, nil
 	}
 	if path := t.Structural.Path; path != "" {
@@ -130,7 +140,10 @@ func (v *valueResolver) instanceMembers(t analysis.Type, name string) ([]analysi
 	return v.members.LookupMember(v.ctx, roots, name, func(r Ref) bool {
 		f := v.files[r.Path]
 		d := f.Declarations[r.Declaration]
-		return d.Kind == "property" || (d.Kind == "field" || d.Kind == "method") && f.Values != nil && !f.Values.Static[d.NameSpan]
+		if d.Kind == "property" {
+			return !static
+		}
+		return (d.Kind == "field" || d.Kind == "method") && f.Values != nil && f.Values.Static[d.NameSpan] == static
 	}, v.limit)
 }
 
@@ -148,7 +161,7 @@ func (v *valueResolver) receiverMembers(f analysis.Facts, at analysis.Span, name
 	if err != nil || len(types) != 1 {
 		return nil, false, err
 	}
-	matches, err := v.instanceMembers(types[0], name)
+	matches, err := v.lookupMembers(types[0], name)
 	return matches, true, err
 }
 
@@ -198,12 +211,24 @@ func (v *valueResolver) infer(site analysis.ExpressionKey, read analysis.ReadTyp
 	switch expr.Op {
 	case analysis.ValueName:
 		bs := f.Lexical.Lookup(expr.Name, site.Span)
-		if len(bs) != 1 || bs[0].NameSite.End == 0 {
+		if len(bs) != 1 {
 			return nil, nil
 		}
-		return read(analysis.ExpressionKey{Path: site.Path, Span: bs[0].NameSite}), nil
+		b := bs[0]
+		if b.Kind == "import" || b.Target >= 0 && f.Declarations[b.Target].Kind == "class" {
+			return v.classValue(f, expr.Name, "", site.Span)
+		}
+		if b.NameSite.End == 0 {
+			return nil, nil
+		}
+		return read(analysis.ExpressionKey{Path: site.Path, Span: b.NameSite}), nil
 	case analysis.AliasValue, analysis.ElementValue, analysis.MemberValue, analysis.MethodResult, analysis.AwaitValue, analysis.ContextualElement:
 		inputs := read(analysis.ExpressionKey{Path: site.Path, Span: expr.Input})
+		if len(inputs) == 0 && expr.Op == analysis.MemberValue {
+			if base := f.Values.Values[expr.Input]; base.Op == analysis.ValueName {
+				return v.classValue(f, expr.Name, base.Name, expr.Input)
+			}
+		}
 		if len(inputs) != 1 {
 			return nil, nil
 		}
@@ -251,13 +276,13 @@ func (v *valueResolver) apply(f analysis.Facts, expr analysis.ValueExpr, input a
 	case analysis.MethodResult:
 		return v.methodResult(input, expr, read)
 	case analysis.CallResult:
-		targets, err := v.named(f, expr.Name, "", expr.Input)
+		targets, err := v.named(f, expr.Name, "", expr.Input, exportSearch{valuesOnly: true})
 		if err != nil {
 			return analysis.Type{}, err
 		}
 		return v.resultType(targets, expr.Op, read)
 	case analysis.MemberValue:
-		matches, err := v.instanceMembers(input, expr.Name)
+		matches, err := v.lookupMembers(input, expr.Name)
 		if err != nil {
 			return analysis.Type{}, err
 		}
@@ -276,7 +301,7 @@ func (v *valueResolver) methodResult(input analysis.Type, expr analysis.ValueExp
 			return element(input), nil
 		}
 	}
-	matches, err := v.instanceMembers(input, expr.Name)
+	matches, err := v.lookupMembers(input, expr.Name)
 	if err != nil || len(matches) != 1 {
 		return analysis.Type{}, err
 	}
@@ -314,7 +339,7 @@ func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackPar
 	contract := hint.Contract
 	confidence := analysis.Constrained
 	if hint.Callee.Op != 0 {
-		targets, err := v.named(f, hint.Callee.Name, "", hint.Callee.Input)
+		targets, err := v.named(f, hint.Callee.Name, "", hint.Callee.Input, exportSearch{valuesOnly: true})
 		if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
 			return nil, err
 		}
@@ -338,7 +363,7 @@ func (v *valueResolver) callbackType(f analysis.Facts, hint analysis.CallbackPar
 	if err != nil || !owner.Symbol.Anchor.IsDeclaration() || len(owner.Layers) != 0 {
 		return nil, err
 	}
-	matches, err := v.instanceMembers(owner, hint.Member)
+	matches, err := v.lookupMembers(owner, hint.Member)
 	if err != nil || len(matches) != 1 || matches[0].Inherited {
 		return nil, err
 	}
