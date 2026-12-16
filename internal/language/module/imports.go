@@ -35,7 +35,14 @@ func bindImports(ctx context.Context, f semantic.Facts, files map[string]semanti
 			}
 		}
 		for _, target := range targets {
-			if err := add(Edge{Source: semantic.SourceRef(f.Path, -1), Target: namespaces.Roots[target], Kind: "imports", Confidence: confidence, Basis: namespaces.ImportBasis(f, imp), Path: f.Path, Span: imp.Span}); err != nil {
+			// Only module resolution knows the target file. A namespace may
+			// have no declaration location or be shared by several documents.
+			proof := semantic.Evidence{
+				Basis: namespaces.ImportBasis(f, imp), Confidence: confidence,
+				Location: namespaces.Entities[semantic.DocumentRef(target)].Location,
+			}
+			if err := add(Edge{Source: semantic.DocumentRef(f.Path), Target: namespaces.Roots[target], Kind: "imports",
+				Path: f.Path, Span: imp.Span, Evidence: []semantic.Evidence{proof}}); err != nil {
 				return nil, nil, err
 			}
 		}

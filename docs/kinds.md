@@ -144,7 +144,8 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 
 查询依赖时使用具体语义关系，源码导航使用 BindsTo。Reference / References
 常量仅供编译兼容，Builder 不产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。
-依赖消费者应覆盖所有语义依赖；可使用 `RelationKind.IsDependency()`。BindsTo 不属于声明依赖。
+`RelationKind.IsDependency()` 标识语义使用、静态契约和聚合依赖。`BindsTo`、`Aliases` 用于导航。
+文件依赖还包括已定位到文件的导入，查询时使用 [Document 层](graph.md#模块导入和声明使用)的 `depends_on`。
 
 Corpus 的历史 oracle 统计 identifier binding，测试对照层将细分边映射到这一评测口径，并用原始 callee
 位置对照 Calls；原始观察产物保留新 Kind。该口径验证目标与位置，不验证操作分类；操作分类由独立语义

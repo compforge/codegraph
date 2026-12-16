@@ -75,7 +75,9 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 
 例如 `doc1.A → doc3.B → doc2.C` 使 doc3 入选。若两端只共同调用 doc3 中的函数，
 `DirectDependencies` 会选择 doc3，`BetweenSeeds` 不会。路径在下一个种子处结束。
-`SourceKinds` 默认接受 `IsDependency()` 涵盖的语义依赖，目录归属、同名和同目录都不构成路径。
+直接补料的 `SourceKinds` 默认接受语义依赖和已定位到文件的导入，可用 `[]codegraph.RelationKind{codegraph.Imports}`
+只选直接导入。`BetweenSeeds` 要求中间声明连续，导入和别名不能拼成声明路径。
+`Aliases` 用于导航，不作为补料条件。
 
 **补充上限。** `MaxAdded` 限制最终补入的不同文件数，种子不占额度，共享文件只计一次。
 零值沿用构图预算，不额外限制数量。要禁用补充，选择 `SeedsOnly`。负数无效。

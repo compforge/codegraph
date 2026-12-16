@@ -21,7 +21,8 @@ const (
 
 // DocumentExpansion describes exploration within one snapshot. BetweenSeeds
 // defaults to two hops. Direct policies allow one. Empty SourceKinds accepts
-// all semantic dependencies. Each candidate may be parsed during exploration.
+// semantic dependencies and resolved file imports. Only continuous symbol
+// paths can bridge seeds. Each candidate may be parsed during exploration.
 type DocumentExpansion struct {
 	Policy      ExpansionPolicy
 	Candidates  []Document
@@ -122,7 +123,7 @@ func (expand *DocumentExpansion) normalize(opts Options) error {
 		return fmt.Errorf("unknown document expansion policy %q", expand.Policy)
 	}
 	for _, kind := range expand.SourceKinds {
-		if kind == DependsOn || !kind.IsDependency() {
+		if kind == DependsOn || kind != Imports && !kind.IsDependency() {
 			return fmt.Errorf("document expansion: %q is not a dependency", kind)
 		}
 	}

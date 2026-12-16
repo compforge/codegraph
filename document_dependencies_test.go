@@ -1,0 +1,138 @@
+package codegraph
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+// +case=Navigation through a re-export and a direct call to its implementation prove different file edges.
+// +link=component://docs/graph.md
+func TestDocumentImportProjection(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte("import { run } from '../api/index'; export function start() { run() }")},
+		{Path: "api/index.ts", Content: []byte("export { work as run } from '../lib/work'")},
+		{Path: "lib/work.ts", Content: []byte("export function work() {}")},
+	}
+	var first map[string]Relation
+	for _, admission := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
+		g, _, err := Build(t.Context(), "imports", docs, Options{Admission: admission})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]RelationKind{"app/use.ts -> api/index.ts": Imports, "api/index.ts -> lib/work.ts": Imports, "app/use.ts -> lib/work.ts": Calls}
+		rows := query(t, g, "MATCH (a:Document)-[d:depends_on]->(b:Document) RETURN a.path AS a,b.path AS b,d", nil)
+		got := map[string]Relation{}
+		for _, row := range rows {
+			pair := row["a"].(string) + " -> " + row["b"].(string)
+			edge := row["d"].(Relation)
+			got[pair] = edge
+			if len(edge.SourceRelationIDs) != 1 || g.relations[edge.SourceRelationIDs[0]].Kind != want[pair] {
+				t.Errorf("%s: expected one %s proof, got %v", pair, want[pair], edge.SourceRelationIDs)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("document edges %v, want %v", got, want)
+		}
+		if first == nil {
+			first = got
+		} else if !reflect.DeepEqual(first, got) {
+			t.Error("navigation admission changed document evidence")
+		}
+		if n := len(query(t, g, "MATCH (:Directory)-[d:depends_on]->(:Directory) RETURN d", nil)); n != 3 {
+			t.Errorf("directory edges = %d", n)
+		}
+		if n := len(query(t, g, "MATCH (:Function {name:'start'})-[c:calls {level:'symbol'}]->(:Function {name:'work'}) RETURN c", nil)); n != 1 {
+			t.Errorf("symbol calls = %d", n)
+		}
+	}
+}
+
+// +case=File imports can prove a static dependency without a use. A Go package alone cannot identify a source file.
+func TestDocumentImportEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, src, target, body string
+		confidence                    Confidence
+	}{
+		{"side effect", "app.ts", "import './lib'", "lib.ts", "export const x = 1", Exact},
+		{"unused", "app.ts", "import {x,y} from './lib'", "lib.ts", "export const x = 1, y = 2", Exact},
+		{"type only", "app.ts", "import type {T} from './lib'", "lib.ts", "export interface T {}", Exact},
+		{"star", "app.js", "export * from './lib'", "lib.js", "export function f() {}", Exact},
+		{"package", "app.py", "import lib\n", "lib/__init__.py", "x = 1\n", Constrained},
+		{"self", "app.js", "import './app'", "lib.js", "export function f() {}", ""},
+		{"unresolved", "app.js", "import './absent'", "lib.js", "export function run() {}", ""},
+		{"package only", "app.go", "package app\nimport _ \"example.org/app/lib\"", "lib/lib.go", "package lib\nfunc init() {}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, a := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
+				g, _, err := Build(t.Context(), "evidence", []Document{{Path: tc.path, Content: []byte(tc.src)}, {Path: tc.target, Content: []byte(tc.body)}}, Options{Admission: a, ModulePath: "example.org/app"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows := query(t, g, "MATCH (a:Document)-[d:depends_on]->(b:Document) RETURN d", nil)
+				if tc.confidence == "" {
+					if len(rows) != 0 {
+						t.Fatal("invented dependency", rows)
+					}
+					continue
+				}
+				if len(rows) != 1 {
+					t.Fatalf("expected one dependency, got %v", rows)
+				}
+				d := rows[0]["d"].(Relation)
+				if d.Source != DocumentID(tc.path) || d.Target != DocumentID(tc.target) || d.Confidence != tc.confidence || len(d.SourceRelationIDs) != 1 {
+					t.Fatal(d)
+				}
+				proof := g.relations[d.SourceRelationIDs[0]]
+				if proof.Source != d.Source || proof.Kind != Imports || proof.Location.Path != tc.path ||
+					len(proof.Evidence) != 1 || proof.Evidence[0].Location == nil || proof.Evidence[0].Location.Path != tc.target {
+					t.Fatal(proof)
+				}
+			}
+		})
+	}
+}
+
+// +case=Direct expansion follows module imports. A module edge cannot complete a continuous declaration path.
+func TestLocalImportExpansion(t *testing.T) {
+	app := Document{Path: "app.js", Content: []byte("import './bridge'")}
+	bridge := Document{Path: "bridge.js", Content: []byte("export * from './lib'")}
+	lib := Document{Path: "lib.js", Content: []byte("export function work() {}")}
+	for _, tc := range []struct {
+		policy ExpansionPolicy
+		seeds  []Document
+		want   []string
+	}{
+		{DirectDependencies, []Document{app}, []string{bridge.Path}},
+		{DirectDependents, []Document{lib}, []string{bridge.Path}},
+		{BetweenSeeds, []Document{app, lib}, nil},
+	} {
+		_, report, err := BuildLocal(t.Context(), "local", tc.seeds, DocumentExpansion{Policy: tc.policy, Candidates: []Document{bridge}, SourceKinds: []RelationKind{Imports}}, Options{Admission: AnalysisAdmission()})
+		if err != nil || !slices.Equal(report.Added, tc.want) {
+			t.Fatalf("%s: added %v, err %v", tc.policy, report.Added, err)
+		}
+	}
+}
+
+// +case=Calls and imports support one file edge. Removing the call retains only the direct module proof.
+func TestDocumentMixedImportProofs(t *testing.T) {
+	for _, tc := range []struct {
+		suffix string
+		kinds  []any
+	}{
+		{"", []any{"imports"}},
+		{"export function start(){run()}", []any{"calls", "imports"}},
+	} {
+		g, _, err := Build(t.Context(), "mixed", []Document{
+			{Path: "app.ts", Content: []byte("import {run} from './lib';" + tc.suffix)},
+			{Path: "lib.ts", Content: []byte("export function run() {}")},
+		}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := query(t, g, "MATCH (:Document)-[d:depends_on]->(:Document) RETURN d.sourceKinds AS kinds, d", nil)
+		if len(rows) != 1 || !reflect.DeepEqual(rows[0]["kinds"], tc.kinds) || len(rows[0]["d"].(Relation).SourceRelationIDs) != len(tc.kinds) {
+			t.Fatalf("expected %v, got %v", tc.kinds, rows)
+		}
+	}
+}

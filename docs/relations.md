@@ -62,6 +62,10 @@ exportedName、form、typeOnly。属性描述该源码项；aliases 表达它连
 选取来源的具名 Export 或声明；不会把 `*` 伪装成模块别名。显式导出优先，default 不经通配传播。
 Go 未显式命名的 import 只有获得唯一包身份后才补出 localName，不能从路径末段猜包名。
 
+`Document ─imports→ Module / Package` 的 `Relation.Location` 保留导入位置。模块解析能确定来源文件时，
+`Evidence.Location` 指向该目标 Document 的范围。每个候选文件保留自身的解析依据与精度。
+导入 gitlink 直接以 Document 为目标。文件投影只消费这两类[模块解析证据](graph.md#模块导入和声明使用)。
+
 修饰应用使用 DecoratorUse，decorates 指向被修饰声明，binds_to
 指向修饰器定义或导入绑定；即使修饰器不在图内，应用关系仍为源码事实。它不自动推导路由或
 handler 等业务角色。显式 extends / implements 子句保留独立 TypeUse，动态基类表达式保留
