@@ -17,6 +17,10 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, result *ana
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := resolveReferences(ctx, result, files, names, module, methods, limit-len(edges)); err != nil {
+		return nil, nil, err
+	}
+	limit = result.Remaining(limit)
 	var issues []Gap
 	add := func(e Edge) error {
 		if len(edges) >= limit {
@@ -34,6 +38,9 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, result *ana
 		for call := range f.CandidateCalls {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
+			}
+			if index.IsConversion(name, call) {
+				continue
 			}
 			source := analysis.SourceRef(name, -1)
 			best := len(f.Source) + 1
@@ -109,7 +116,5 @@ func (s session) Resolve(ctx context.Context, index *analysis.Index, result *ana
 	if err != nil {
 		return nil, nil, err
 	}
-	edges = append(edges, dispatch...)
-	err = resolveReferences(ctx, result, files, names, module, methods, limit-len(edges))
-	return edges, issues, err
+	return append(edges, dispatch...), issues, nil
 }

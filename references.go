@@ -111,6 +111,9 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 			}
 		}
 		for _, call := range f.Calls {
+			if a.index.IsConversion(path, call) {
+				continue
+			}
 			if err := addReference(f, Calls, call.Name, call.Receiver, call.Span, analysis.EnclosingDeclaration(f, call.Span), directImport(a.index, f, call.Name, call.Receiver, call.Span, call.Imported), -1, nil); err != nil {
 				return err
 			}

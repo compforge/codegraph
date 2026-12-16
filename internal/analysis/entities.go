@@ -68,6 +68,7 @@ type Index struct {
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
 	callSites     map[Ref][]Edge
+	conversions   map[SourceLocation]bool
 }
 
 func NewIndex(files map[string]Facts) *Index {

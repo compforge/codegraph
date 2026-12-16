@@ -56,6 +56,27 @@ func (r Reference) UseKind() pkg.RelationKind {
 	return r.Kind
 }
 
+func (e Entity) IsType() bool {
+	switch e.Kind {
+	case pkg.Struct, pkg.Interface, pkg.Class, pkg.Type, pkg.TypeAlias, pkg.Enum, pkg.Record, pkg.Trait, pkg.Union:
+		return true
+	}
+	return false
+}
+
+// A conversion belongs to the current binding, never to reusable syntax facts.
+// Key by the callee token so nested expressions keep their own operations.
+func (x *Index) RecordConversion(path string, name Span) {
+	if x.conversions == nil {
+		x.conversions = map[SourceLocation]bool{}
+	}
+	x.conversions[SourceLocation{Path: path, Span: name}] = true
+}
+
+func (x *Index) IsConversion(path string, call Call) bool {
+	return x.conversions[SourceLocation{Path: path, Span: call.NameSpan}]
+}
+
 // Lower resolves intermediate operations only after every language has bound
 // its names. Intermediate operations never enter the semantic relation index.
 // +spec=Binding-only records do not consume relation or graph-object budgets.
@@ -70,15 +91,9 @@ func (x *Index) Lower(e Edge) {
 		x.Lower(e)
 		return
 	case NameUse, CallTargetUse, CompositeKeyUse:
-		target := x.Entities[e.Target].Kind
-		switch target {
-		case pkg.Struct, pkg.Interface, pkg.Class, pkg.Type, pkg.TypeAlias, pkg.Enum, pkg.Record, pkg.Trait, pkg.Union:
-			kind = pkg.Reads
-			if e.Kind == CallTargetUse || x.Files[e.Path].Language == "go" {
-				kind = pkg.UsesType
-			}
-		default:
-			kind = pkg.Reads
+		kind = pkg.Reads
+		if x.Entities[e.Target].IsType() && (e.Kind == CallTargetUse || x.Files[e.Path].Language == "go") {
+			kind = pkg.UsesType
 		}
 		if e.Kind == CallTargetUse && e.Target.IsDeclaration() && x.Files[e.Target.Path].Declarations[e.Target.Declaration].IsCallable() {
 			// Calls already establish this dependency. Unsupported dynamic calls still
