@@ -38,6 +38,11 @@ func goTypeHint(e ast.Expr) (string, string) {
 
 // Keep type syntax distinct from value syntax: T[K] may instantiate a type,
 // while values[K] selects an element. Range variables are explicit projections.
+type goBindings struct {
+	values map[*ast.Object][]goAssignment
+	guards map[*ast.Object]*ast.TypeSwitchStmt
+}
+
 type goAssignment struct {
 	Expr   ast.Expr
 	Result int
@@ -50,8 +55,24 @@ type goTypeExpression struct {
 	Result     int
 }
 
-func goObjectTypeExpressions(id *ast.Ident, assignments map[*ast.Object][]goAssignment, seen map[*ast.Object]bool) []goTypeExpression {
+func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*ast.Object]bool) []goTypeExpression {
 	if id.Obj == nil || seen[id.Obj] {
+		return nil
+	}
+	// go/parser shares one guard object across the switch. Go gives each
+	// clause its own binding, so even assignments cannot flow between cases.
+	if sw := assignments.guards[id.Obj]; sw != nil {
+		for _, stmt := range sw.Body.List {
+			clause := stmt.(*ast.CaseClause)
+			if id.Pos() <= clause.Colon || id.Pos() >= clause.End() || len(clause.List) != 1 {
+				continue
+			}
+			typ := clause.List[0]
+			if name, ok := typ.(*ast.Ident); ok && name.Name == "nil" {
+				return nil
+			}
+			return []goTypeExpression{{Expr: typ, IsType: true}}
+		}
 		return nil
 	}
 	seen[id.Obj] = true
@@ -73,7 +94,7 @@ func goObjectTypeExpressions(id *ast.Ident, assignments map[*ast.Object][]goAssi
 		if decl.Type != nil {
 			add(decl.Type, true, 0)
 		} else {
-			for _, expr := range assignments[id.Obj] {
+			for _, expr := range assignments.values[id.Obj] {
 				add(expr.Expr, false, expr.Result)
 			}
 		}
@@ -93,14 +114,14 @@ func goObjectTypeExpressions(id *ast.Ident, assignments map[*ast.Object][]goAssi
 				}
 			}
 		}
-		for _, expr := range assignments[id.Obj] {
+		for _, expr := range assignments.values[id.Obj] {
 			add(expr.Expr, false, expr.Result)
 		}
 	}
 	return types
 }
 
-func goObjectTypes(id *ast.Ident, assignments map[*ast.Object][]goAssignment, seen map[*ast.Object]bool) []CallTarget {
+func goObjectTypes(id *ast.Ident, assignments goBindings, seen map[*ast.Object]bool) []CallTarget {
 	var hints []CallTarget
 	for _, expr := range goObjectTypeExpressions(id, assignments, seen) {
 		if expr.Projection != "" || expr.Result != 0 {
@@ -114,7 +135,7 @@ func goObjectTypes(id *ast.Ident, assignments map[*ast.Object][]goAssignment, se
 	return hints
 }
 
-func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, assignments map[*ast.Object][]goAssignment) []CallTarget {
+func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, assignments goBindings) []CallTarget {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
 		return goCallableTargets(e.X, basis, seen, assignments)
@@ -134,7 +155,7 @@ func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, a
 		if _, ok := e.Obj.Decl.(*ast.FuncDecl); ok {
 			return []CallTarget{{Name: e.Name, Kind: "function", Basis: basis}}
 		}
-		values := assignments[e.Obj]
+		values := assignments.values[e.Obj]
 		var out []CallTarget
 		for _, value := range values {
 			if value.Result == 0 {
@@ -166,7 +187,7 @@ func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, a
 	return nil
 }
 
-func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments map[*ast.Object][]goAssignment, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) {
+func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) {
 	byCall := syntax.ArgumentsByCall(arguments)
 	for i := range f.Calls {
 		call := &f.Calls[i]
@@ -211,8 +232,8 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments map
 	}
 }
 
-func goAssignments(file *ast.File) map[*ast.Object][]goAssignment {
-	assignments := map[*ast.Object][]goAssignment{}
+func goAssignments(file *ast.File) goBindings {
+	assignments := goBindings{values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
 	record := func(names []ast.Expr, values []ast.Expr) {
 		tuple := false
 		if len(values) == 1 && len(names) > 1 {
@@ -220,18 +241,24 @@ func goAssignments(file *ast.File) map[*ast.Object][]goAssignment {
 		}
 		for i, lhs := range names {
 			id, ok := lhs.(*ast.Ident)
-			if !ok || id.Obj == nil {
+			if !ok || id.Obj == nil || assignments.guards[id.Obj] != nil {
 				continue
 			}
 			if tuple {
-				assignments[id.Obj] = append(assignments[id.Obj], goAssignment{values[0], i})
+				assignments.values[id.Obj] = append(assignments.values[id.Obj], goAssignment{values[0], i})
 			} else if i < len(values) {
-				assignments[id.Obj] = append(assignments[id.Obj], goAssignment{values[i], 0})
+				assignments.values[id.Obj] = append(assignments.values[id.Obj], goAssignment{values[i], 0})
 			}
 		}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.TypeSwitchStmt:
+			if guard, ok := n.Assign.(*ast.AssignStmt); ok && guard.Tok == token.DEFINE && len(guard.Lhs) == 1 {
+				if id, ok := guard.Lhs[0].(*ast.Ident); ok && id.Obj != nil {
+					assignments.guards[id.Obj] = n
+				}
+			}
 		case *ast.AssignStmt:
 			record(n.Lhs, n.Rhs)
 		case *ast.ValueSpec:

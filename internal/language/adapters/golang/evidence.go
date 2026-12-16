@@ -6,6 +6,7 @@ import (
 
 type GoType struct {
 	Kind, Name, Module string
+	Embedded           []*GoType // direct struct embeddings, in the declaring document
 	Parameters         []*GoType // direct named parameter types; nil for unsupported syntax
 	Results            []*GoType // declared result types in signature order
 	Result             int       // selected result of a call projection
@@ -13,6 +14,17 @@ type GoType struct {
 	Inputs             []*GoType // operands of member, container and call-result projections
 	Target             int       // same-file declaration, -1 when not represented
 	Bound              bool      // a lexical binding shadows package-level names
+}
+
+func (t *GoType) projected() bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case "result", "member", "element", "range_key", "range_value":
+		return true
+	}
+	return false
 }
 
 func (*GoType) Language() string             { return "go" }

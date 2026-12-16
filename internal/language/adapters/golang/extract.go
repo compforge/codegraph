@@ -97,6 +97,23 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	applyGoSignatures(f, facts.Signatures, expressions, describe)
 	enrichGoCallTargets(f, callNodes, assignments, describe, facts.CallArguments, expressions)
 	extractGoReferences(f, file, fset, assignments)
+	// Attach Canopy's embedded fields to their declaring struct, keeping
+	// the same bound type shape used for explicit field access.
+	if len(embedded) > 0 {
+		structs := map[Span]*GoType{}
+		for _, d := range f.Declarations {
+			if shape := typeShape(d.Extension); shape != nil && shape.Kind == "struct" {
+				structs[d.Span] = shape
+			}
+		}
+		for _, d := range f.Declarations {
+			if d.Kind == "field" && embedded[d.NameSpan.Start] {
+				if owner := structs[d.ContainerSpan]; owner != nil {
+					owner.Embedded = append(owner.Embedded, typeShape(d.Extension))
+				}
+			}
+		}
+	}
 	extractGoTypeRelations(f, facts.Declarations, file, fset, expressions)
 	return nil
 }
