@@ -212,7 +212,16 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 例如 `pkg/view.ts` 从 `.` 导入时可以解析到 `pkg/index.ts`，不会误连到同名的 `pkg.ts`。
 TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 .ts 或 .tsx、.mts、.cts 源文件。显式映射和现有文件优先，多个匹配来源保留 constrained。
-不求值 package metadata、tsconfig alias、CommonJS 导出表达式和动态属性，
+提供 package.json 时，用唯一包名查找自引用、跨包导入和子路径。优先使用 exports 字符串或
+精确子路径的字符串入口。未声明 exports 时支持 main、module、缺省 index 和包内子路径。
+同名多包、条件分支、未公开的子路径和包外路径不选择目标。静态入口映射的依据为 `package_entry`。
+
+提供严格 JSON 格式的 tsconfig.json 并明确 rootDir 和 outDir 时，可以把缺失的输出路径映射回源码。
+例如 `tests/a.mjs` 导入 `../dist/index.js`，在 rootDir 为 src、outDir 为 dist 的项目中可绑定
+`src/index.ts`。支持 files、目录及常见的单段递归 include/exclude 模式。已有文件优先，
+多个候选、noEmit、仅输出声明、合并输出或继承配置时不推断。依据为 `typescript_output`。
+两类映射的置信度上限均为 constrained，沿重导出传递。显式导入映射优先于自动推断。
+不求值 tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
 对于 `const {run: start} = await import("./api")`，在解构键 `run` 的位置沿模块导出和转导出查找声明。

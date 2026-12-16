@@ -21,7 +21,7 @@ func TestManifestNativeOracles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := manifestMetadata(t, "go.mod", source)
+		got := readManifest(t, "go.mod", source)
 		if got.Name != expected.Module.Mod.Path {
 			t.Fatalf("got %q, native parser %q", got.Name, expected.Module.Mod.Path)
 		}
@@ -44,7 +44,7 @@ func TestManifestNativeOracles(t *testing.T) {
 		if err := json.Unmarshal(out, &expected); err != nil {
 			t.Fatal(err)
 		}
-		got := manifestMetadata(t, "pyproject.toml", source)
+		got := readManifest(t, "pyproject.toml", source)
 		if got.Name != expected.Name || got.Version != expected.Version {
 			t.Fatalf("got %+v, tomllib %+v", got, expected)
 		}
@@ -54,13 +54,13 @@ func TestManifestNativeOracles(t *testing.T) {
 	if err := json.Unmarshal([]byte(source), &expected); err != nil {
 		t.Fatal(err)
 	}
-	got := manifestMetadata(t, "package.json", source)
+	got := readManifest(t, "package.json", source)
 	if got.Name != expected.Name || got.Version != expected.Version {
 		t.Fatalf("got %+v, JSON oracle %+v", got, expected)
 	}
 }
 
-func manifestMetadata(t *testing.T, path, source string) *cg.ManifestMetadata {
+func readManifest(t *testing.T, path, source string) *cg.Manifest {
 	t.Helper()
 	g, r, err := cg.Build(context.Background(), "oracle", []cg.Document{{Path: path, Content: []byte(source)}}, cg.Options{})
 	if err != nil || len(r.Diagnostics) != 0 {

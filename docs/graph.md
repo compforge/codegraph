@@ -1,8 +1,14 @@
 # Graph 与三个观察层次
 
-一次成功构建发布一个只读 Graph，包含同一快照的代码事实和三个层次的直接关系索引。
-Symbol Graph 保留最细粒度的声明和代码依赖。同一份依赖证据可聚合为 Document Graph 和 Directory Graph，
-分别回答文件之间和目录之间的关系。文件链接和目录归属也可在各自的层次查询。
+> 构图时尽可能保留细节，使用时允许逐层忽略细节，需要时能够重新找回细节。
+
+CodeGraph 用一张 **Multilevel Graph（多层次图）** 表达同一快照中不同粒度的代码关系。
+一次成功构建发布一个只读 Graph，包含 Symbol、Document、Directory 三层直接关系索引。
+
+从细到粗聚合依赖的过程称为 **Graph Coarsening（图粗化）**。例如，把跨文件调用的两端投影到
+各自的文件，再把跨目录的文件依赖投影到各自的直接父目录。同一对端点上的多条依赖合并为一条边，
+这条边保留支撑它的原始关系 ID。文件链接和目录归属也可在各自的层次查询。
+
 全仓材料和局部材料共用这个模型。材料覆盖范围决定能证明哪些关系，层次决定用什么对象表达端点。
 
 ```text
@@ -12,6 +18,9 @@ Document Graph   api.go ──depends_on──▶ lib/work.go
                     │                       │
 Directory Graph     . ────depends_on──────▶ lib
 ```
+
+读图时可以从目录依赖 `. → lib` 找到文件依赖 `api.go → lib/work.go`，
+再用 `SourceRelationIDs` [回查聚合证据](query.md#回查聚合证据)，定位 `Entry` 调用 `Work` 的源码位置。
 
 ## 由外向内理解依赖
 

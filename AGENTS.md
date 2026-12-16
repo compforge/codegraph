@@ -64,7 +64,7 @@ internal/
   language/                             # 内置语言注册、单文件解析提取及能力声明
     adapters/                           # 阶段接口的具体实现
       golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则
-      manifest/                          # 清单格式识别、元数据提取与模块声明
+      project/                           # 项目清单与构建配置的格式识别、事实提取及模块声明
       generic/                          # 通用 grammar 兜底适配器
     syntax/、module/                     # 共享语法提取及模块绑定算法
   graphstore/                           # GoGraph 属性图、Cypher 查询限制及引擎值转换

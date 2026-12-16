@@ -5,7 +5,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-type ManifestMetadata = pkg.ManifestMetadata
+type Manifest = pkg.Manifest
 
 // DocumentNode is a typed view of the same Node stored in Graph. Declaration
 // membership and outlines come from relations, never a second object hierarchy.
@@ -20,12 +20,12 @@ func (g *Graph) Document(path string) (DocumentNode, bool) {
 	return DocumentNode{Node: n}, true
 }
 
-func projectManifest(f analysis.Facts) *ManifestMetadata {
+func projectManifest(f analysis.Facts) *Manifest {
 	if f.Manifest == nil {
 		return nil
 	}
 	m := f.Manifest
-	out := &ManifestMetadata{Format: m.Format, Name: m.Name, Version: m.Version, Project: m.Project, BuildSystem: m.BuildSystem, Workspace: m.Workspace}
+	out := &Manifest{Format: m.Format, Name: m.Name, Version: m.Version, Project: m.Project, BuildSystem: m.BuildSystem, Workspace: m.Workspace}
 	if m.NameSpan.End > m.NameSpan.Start {
 		out.NameLocation = locationPtr(f, m.NameSpan)
 	}
@@ -35,7 +35,7 @@ func projectManifest(f analysis.Facts) *ManifestMetadata {
 	return out
 }
 
-func cloneManifest(m *ManifestMetadata) *ManifestMetadata {
+func cloneManifest(m *Manifest) *Manifest {
 	if m == nil {
 		return nil
 	}

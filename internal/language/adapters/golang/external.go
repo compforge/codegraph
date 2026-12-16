@@ -9,12 +9,12 @@ import (
 	"github.com/compforge/codegraph/internal/analysis"
 )
 
-// ImportScope preserves actual local package names when an external path
+// PackageIndex preserves actual local package names when an external path
 // has the same basename but a different package declaration.
-type ImportScope map[string][]string
+type PackageIndex map[string][]string
 
-func NewImportScope(files map[string]analysis.Facts) ImportScope {
-	packages := ImportScope{}
+func NewPackageIndex(files map[string]analysis.Facts) PackageIndex {
+	packages := PackageIndex{}
 
 	for p, f := range files {
 		if f.Language == "go" && f.Package != "" && !strings.HasSuffix(p, "_test.go") {
@@ -34,7 +34,7 @@ type externalUses struct {
 
 // +spec=All supplied Go modules participate, including modules other than the importing file's owner.
 // +link=component://docs/kinds.md
-func (packages ImportScope) ExternalUses(f Facts, resolution analysis.ResolutionContext) analysis.ExternalUses {
+func (packages PackageIndex) ExternalUses(f Facts, resolution analysis.ResolutionContext) analysis.ExternalUses {
 	if _, _, known := resolution.GoModule(path.Dir(f.Path)); !known {
 		return nil
 	}

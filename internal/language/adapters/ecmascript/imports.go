@@ -16,12 +16,17 @@ func (Adapter) ImportPaths(f analysis.Facts, imp analysis.Import, files map[stri
 		return nil
 	}
 	name := path.Join(path.Dir(f.Path), imp.Path)
+	_, present := files[name]
+	return sourcePaths(name, directory, !present && (f.Language == "typescript" || f.Language == "tsx"))
+}
+
+func sourcePaths(name string, directory, typescript bool) []string {
 	var paths []string
 	if !directory {
 		paths = append(paths, name)
 		// A TypeScript import can spell the emitted JavaScript path. Never
 		// replace an existing source or an explicit caller resolution.
-		if _, present := files[name]; !present && (f.Language == "typescript" || f.Language == "tsx") {
+		if typescript {
 			base := strings.TrimSuffix(name, path.Ext(name))
 			switch path.Ext(name) {
 			case ".js":

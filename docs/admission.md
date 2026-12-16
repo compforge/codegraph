@@ -17,7 +17,7 @@
 
 `Options.Admission` 配置准入，nil 保留完整材料与节点词汇；配置在 Builder 创建时复制。
 `ParseTags` 控制符号提取：命中任一标签才解析，nil 不限制，空集合跳过所有普通材料的语法提取。
-已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，供模块绑定使用。
+已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，tsconfig.json 也保留构图所需的输出配置。
 未解析的普通材料保留 Document 与目录结构，不产生符号或 unsupported_language 诊断。
 
 Document、Directory 的物料分类统一使用 Tags；图中仍分别是 Document、Directory NodeKind，

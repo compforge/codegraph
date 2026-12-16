@@ -66,7 +66,7 @@ type Node struct {
 	Path string `json:"path,omitempty"`
 	Tags []Tag  `json:"tags,omitempty"`
 	// Manifest is present only on Document nodes.
-	Manifest *ManifestMetadata `json:"manifest,omitempty"`
+	Manifest *Manifest `json:"manifest,omitempty"`
 	// Symlink and Gitlink retain the raw target or commit on link Documents, never symbols.
 	Symlink       string   `json:"symlink,omitempty"`
 	Gitlink       string   `json:"gitlink,omitempty"`

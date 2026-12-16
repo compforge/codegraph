@@ -7,7 +7,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/language/adapters/manifest"
+	"github.com/compforge/codegraph/internal/language/adapters/project"
 )
 
 // AdmissionPolicy separates material selection from graph publication. NodeKinds
@@ -74,7 +74,7 @@ func (b *Builder) parsesDocument(d Document) bool {
 		return false
 	}
 	p := b.opts.Admission
-	if p == nil || p.ParseTags == nil || manifest.Format(d.Path) != "" {
+	if p == nil || p.ParseTags == nil || project.Format(d.Path) != "" {
 		return true
 	}
 	return slices.ContainsFunc(b.tagMatcher.DocumentTags(d), func(tag Tag) bool { return slices.Contains(p.ParseTags, tag) })

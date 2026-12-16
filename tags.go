@@ -93,7 +93,7 @@ func BuiltinTagRules() []TagRule {
 		{Name: CacheTag, Pattern: `(?i)(^|/)(\.cache|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.happypack|\.turbo|\.angular|\.parcel-cache|\.gradle|\.tox|\.dart_tool|\.terraform|\.stack-work)(/|$)`},
 		{Name: MinifiedTag, Pattern: `(?i)\.min\.(js|css)$`},
 		{Name: ToolingTag, Pattern: `(^|/)(\.git|\.svn|\.idea|\.vscode|\.codebase|\.devloop|\.codex|\.claude|\.agents|\.cursor)(/|$)`},
-		{Name: ConfigTag, Pattern: `(^|/)(\.dockerignore|\.gitignore|\.ignore|\.gitattributes|\.editorconfig|\.env(\.[^/]+)?)$`},
+		{Name: ConfigTag, Pattern: `(^|/)(tsconfig\.json|\.dockerignore|\.gitignore|\.ignore|\.gitattributes|\.editorconfig|\.env(\.[^/]+)?)$`},
 		{Name: ToolingTag, Pattern: `(^|/)(AGENTS|CLAUDE|GEMINI)\.md$`},
 	}
 }

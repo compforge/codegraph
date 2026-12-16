@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestManifestMetadata(t *testing.T) {
+func TestManifest(t *testing.T) {
 	for _, tc := range []struct {
 		path, source, format, name, version string
 		project, build, workspace           bool
