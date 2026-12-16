@@ -6,6 +6,9 @@ import (
 
 type GoType struct {
 	Kind, Name, Module string
+	Pointer            bool      // pointer type or explicit address expression
+	Addressable        bool      // value can supply an implicit pointer receiver
+	Slice              bool      // a slice element remains addressable even for a temporary slice
 	Embedded           []*GoType // direct struct embeddings, in the declaring document
 	Parameters         []*GoType // direct named parameter types; nil for unsupported syntax
 	Results            []*GoType // declared result types in signature order
@@ -30,10 +33,17 @@ func (t *GoType) projected() bool {
 func (*GoType) Language() string             { return "go" }
 func typeShape(e analysis.Extension) *GoType { t, _ := e.(*GoType); return t }
 
+type methodSelector struct {
+	name      string
+	receivers []*GoType
+	allowName bool // only simple variables with no inferred type admit speculative candidates
+}
+
 type usageHints struct {
 	Key       *GoType
 	Receivers []*GoType
-	Arguments []*GoType // named composite literals in argument order; nil for other expressions
+	Methods   []methodSelector // method selectors, including those reached through local callables
+	Arguments []*GoType        // named composite literals in argument order; nil for other expressions
 }
 
 func (usageHints) Language() string         { return "go" }

@@ -84,6 +84,7 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 			case *ast.ParenExpr:
 				expr = n.X
 			case *ast.StarExpr:
+				hint.Pointer = true
 				expr = n.X
 			case *ast.IndexExpr:
 				expr = n.X
@@ -122,6 +123,7 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 			hint.Key, hint.Element = describe(n.Key), describe(n.Value)
 		case *ast.ArrayType:
 			hint.Kind = "array"
+			hint.Slice = n.Len == nil
 			hint.Element = describe(n.Elt)
 		case *ast.ChanType:
 			hint.Kind = "channel"

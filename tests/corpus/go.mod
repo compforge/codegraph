@@ -19,10 +19,7 @@ require (
 	golang.org/x/exp v0.0.0-20240506185415-9bf2ced13842 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	m31labs.dev/canopy v0.19.1-0.20261215214114-9394f61ba93f // indirect
+	m31labs.dev/canopy v0.19.1-0.20261216083526-c3b52934b998 // indirect
 )
 
 replace github.com/compforge/codegraph => ../..
-
-// Temporary until odvcencio/canopy#45 lands. Remove both module overrides together.
-replace m31labs.dev/canopy => github.com/qiankunli/canopy v0.19.1-0.20261216020123-277dacd61c69

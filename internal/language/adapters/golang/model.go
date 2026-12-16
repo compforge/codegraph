@@ -20,11 +20,11 @@ func enclosingDeclaration(f analysis.Facts, s analysis.Span) int {
 }
 
 type methodIndex struct {
-	namespaces *NamespaceIndex
-	names      []string
-	shared     *analysis.MethodIndex
-	types      *analysis.TypeFlow
-	read       analysis.ReadType
+	namespaces  *NamespaceIndex
+	shared      *analysis.MethodIndex
+	types       *analysis.TypeFlow
+	read        analysis.ReadType
+	addressable map[*GoType]*GoType
 }
 
 func (m *methodIndex) lookup(ctx context.Context, roots []Ref, name string, includeTests bool, limit int) ([]analysis.MethodTarget, error) {

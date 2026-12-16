@@ -121,70 +121,52 @@ func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*as
 	return types
 }
 
-func goObjectTypes(id *ast.Ident, assignments goBindings, seen map[*ast.Object]bool) []CallTarget {
-	var hints []CallTarget
-	for _, expr := range goObjectTypeExpressions(id, assignments, seen) {
-		if expr.Projection != "" || expr.Result != 0 {
-			continue
-		}
-		name, module := goTypeHint(expr.Expr)
-		if name != "" {
-			hints = append(hints, CallTarget{ReceiverType: name, Module: module})
+func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.Expr) *GoType, hints *usageHints) []CallTarget {
+	var targets []CallTarget
+	seen := map[*ast.Object]bool{}
+	var visit func(ast.Expr)
+	visit = func(expr ast.Expr) {
+		switch e := goUnwrapInstantiation(expr).(type) {
+		case *ast.Ident:
+			if e.Obj == nil || e.Obj.Kind == ast.Fun {
+				targets = append(targets, CallTarget{Name: e.Name, Kind: "function", Basis: "callable_binding"})
+				return
+			}
+			if seen[e.Obj] {
+				return
+			}
+			seen[e.Obj] = true
+			for _, v := range assignments.values[e.Obj] {
+				if v.Result == 0 {
+					visit(v.Expr)
+				}
+			}
+		case *ast.SelectorExpr:
+			if id, ok := e.X.(*ast.Ident); ok && id.Obj == nil {
+				targets = append(targets, CallTarget{Name: e.Sel.Name, Module: id.Name, Kind: "function", Basis: "callable_binding"})
+				return
+			}
+			receivers := goMemberReceiverTypes(e.X, assignments, describe)
+			var typed []*GoType
+			for _, recv := range receivers {
+				if recv.Name == "" && !recv.projected() {
+					continue
+				}
+				typed = append(typed, recv)
+				if !recv.projected() {
+					targets = append(targets, CallTarget{Name: e.Sel.Name, Kind: "method", ReceiverType: recv.Name, Module: recv.Module, Basis: "receiver_type"})
+				}
+			}
+			_, variable := e.X.(*ast.Ident)
+			if len(typed) > 0 {
+				hints.Methods = append(hints.Methods, methodSelector{name: e.Sel.Name, receivers: typed, allowName: variable})
+			} else if variable {
+				targets = append(targets, CallTarget{Name: e.Sel.Name, Kind: "method", Basis: "method_name"})
+			}
 		}
 	}
-	return hints
-}
-
-func goCallableTargets(expr ast.Expr, basis string, seen map[*ast.Object]bool, assignments goBindings) []CallTarget {
-	switch e := expr.(type) {
-	case *ast.ParenExpr:
-		return goCallableTargets(e.X, basis, seen, assignments)
-	case *ast.IndexExpr:
-		return goCallableTargets(e.X, basis, seen, assignments)
-	case *ast.IndexListExpr:
-		return goCallableTargets(e.X, basis, seen, assignments)
-	case *ast.Ident:
-		if e.Obj == nil {
-			return []CallTarget{{Name: e.Name, Kind: "function", Basis: basis}}
-		}
-		if seen[e.Obj] {
-			return nil
-		}
-		seen[e.Obj] = true
-		defer delete(seen, e.Obj)
-		if _, ok := e.Obj.Decl.(*ast.FuncDecl); ok {
-			return []CallTarget{{Name: e.Name, Kind: "function", Basis: basis}}
-		}
-		values := assignments.values[e.Obj]
-		var out []CallTarget
-		for _, value := range values {
-			if value.Result == 0 {
-				out = append(out, goCallableTargets(value.Expr, "callable_binding", seen, assignments)...)
-			}
-		}
-		return out
-	case *ast.SelectorExpr:
-		if id, ok := e.X.(*ast.Ident); ok {
-			if id.Obj == nil {
-				return []CallTarget{{Name: e.Sel.Name, Module: id.Name, Kind: "function", Basis: basis}}
-			}
-			types := goObjectTypes(id, assignments, map[*ast.Object]bool{})
-			if len(types) == 0 {
-				return []CallTarget{{Name: e.Sel.Name, Kind: "method", Basis: "method_name"}}
-			}
-			for i := range types {
-				types[i].Name = e.Sel.Name
-				types[i].Kind = "method"
-				types[i].Basis = "receiver_type"
-			}
-			return types
-		}
-		typ, module := goTypeHint(e.X)
-		if typ != "" {
-			return []CallTarget{{Name: e.Sel.Name, ReceiverType: typ, Module: module, Kind: "method", Basis: "receiver_initialization"}}
-		}
-	}
-	return nil
+	visit(expr)
+	return targets
 }
 
 func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) {
@@ -218,17 +200,10 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 				}
 			}
 		}
+		if call.Blocked {
+			call.Targets = goCallableTargets(node.Fun, assignments, describe, &hints)
+		}
 		call.Extension = hints
-		// Keep the existing static-function path. Only supplement dispatch it could
-		// not represent, preserving lexical binding instead of bare-name guessing.
-		if !call.Blocked {
-			continue
-		}
-		call.Targets = goCallableTargets(node.Fun, "callable_binding", map[*ast.Object]bool{}, assignments)
-		if selector, ok := goUnwrapInstantiation(node.Fun).(*ast.SelectorExpr); ok {
-			hints.Receivers = goMemberReceiverTypes(selector.X, assignments, describe)
-			call.Extension = hints
-		}
 	}
 }
 

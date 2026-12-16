@@ -20,13 +20,27 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		case *ast.ParenExpr:
 			return value(e.X)
 		case *ast.StarExpr:
-			return value(e.X)
+			if id, ok := e.X.(*ast.Ident); ok && id.Obj == nil {
+				// A method expression can name a type declared in another file.
+				return []*GoType{describe(e)}
+			}
+			types := value(e.X)
+			for _, t := range types {
+				t.Addressable = true
+			}
+			return types
 		case *ast.UnaryExpr:
 			// Receiving is not a reference to the channel itself.
 			if e.Op == token.ARROW {
 				return nil
 			}
-			return value(e.X)
+			types := value(e.X)
+			if e.Op == token.AND {
+				for _, t := range types {
+					t.Pointer = true
+				}
+			}
+			return types
 		case *ast.Ident:
 			if e.Obj == nil || seen[e.Obj] {
 				return nil
@@ -46,6 +60,11 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 					} else {
 						out = append(out, value(typ.Expr)...)
 					}
+				}
+			}
+			if e.Obj.Kind == ast.Var {
+				for _, t := range out {
+					t.Addressable = true
 				}
 			}
 			return out
@@ -87,7 +106,11 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
 				switch id.Name {
 				case "new", "make":
-					return []*GoType{describe(call.Args[0])}
+					t := describe(call.Args[0])
+					if id.Name == "new" {
+						t.Pointer = true
+					}
+					return []*GoType{t}
 				case "append":
 					return value(call.Args[0])
 				}
