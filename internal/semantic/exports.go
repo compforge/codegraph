@@ -1,6 +1,10 @@
 package semantic
 
-import "context"
+import (
+	"context"
+
+	"github.com/compforge/codegraph/internal/analysis/fixpoint"
+)
 
 // ExportKey identifies a public name in one document. An empty name
 // represents a wildcard only in a forwarding rule.
@@ -50,22 +54,36 @@ type exportFact struct {
 	target Ref
 }
 
-type exportWorklist struct {
-	best  map[exportFact]Confidence
-	queue []exportFact
-	limit int
+type exportProof struct {
+	fact       exportFact
+	confidence Confidence
 }
 
-func (w *exportWorklist) offer(f exportFact, c Confidence) error {
-	if old, ok := w.best[f]; ok {
-		if old.Stronger(c) == old {
+// First discovery fixes candidate order. A stronger proof updates the same
+// task even if the earlier proof has already propagated.
+type exportClosure struct {
+	byFact map[exportFact]*fixpoint.Task[exportProof]
+	order  []*exportProof
+	work   fixpoint.Worklist[exportProof]
+	limit  int
+}
+
+func (c *exportClosure) offer(f exportFact, confidence Confidence) error {
+	t := c.byFact[f]
+	if t == nil {
+		if len(c.order) >= c.limit {
+			return ErrEvidenceLimit
+		}
+		t = &fixpoint.Task[exportProof]{State: exportProof{f, confidence}}
+		c.byFact[f] = t
+		c.order = append(c.order, &t.State)
+	} else {
+		if t.State.confidence.Stronger(confidence) == t.State.confidence {
 			return nil
 		}
-	} else if len(w.best) >= w.limit {
-		return ErrEvidenceLimit
+		t.State.confidence = confidence
 	}
-	w.best[f] = c
-	w.queue = append(w.queue, f)
+	c.work.Schedule(t)
 	return nil
 }
 
@@ -77,7 +95,7 @@ func (g *Graph) LinkExports(ctx context.Context, limit int) error {
 	}
 	explicit := map[ExportKey]bool{}
 	routes := map[ExportKey][]ExportRule{}
-	work := exportWorklist{best: map[exportFact]Confidence{}, limit: g.Remaining(limit)}
+	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: g.Remaining(limit)}
 	for _, r := range g.ExportRules {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -89,26 +107,23 @@ func (g *Graph) LinkExports(ctx context.Context, limit int) error {
 			routes[r.From] = append(routes[r.From], r)
 		}
 		if r.Item != (Ref{}) {
-			if err := work.offer(exportFact{key: r.Key, kind: exportItem, target: r.Item}, Exact); err != nil {
+			if err := closure.offer(exportFact{key: r.Key, kind: exportItem, target: r.Item}, Exact); err != nil {
 				return err
 			}
 		}
 		if r.Declaration != (Ref{}) {
-			if err := work.offer(exportFact{key: r.Key, kind: exportDeclaration, target: r.Declaration, space: r.Space}, Exact); err != nil {
+			if err := closure.offer(exportFact{key: r.Key, kind: exportDeclaration, target: r.Declaration, space: r.Space}, Exact); err != nil {
 				return err
 			}
 			if !r.TypeOnly && r.Space&ValueSpace != 0 {
-				if err := work.offer(exportFact{key: r.Key, kind: exportValue, target: r.Declaration}, Exact); err != nil {
+				if err := closure.offer(exportFact{key: r.Key, kind: exportValue, target: r.Declaration}, Exact); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	for i := 0; i < len(work.queue); i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		f := work.queue[i]
+	err := closure.work.Solve(ctx, func(t *fixpoint.Task[exportProof]) error {
+		f := t.State.fact
 		// Named re-exports have their own navigation node. A wildcard
 		// forwards the source item itself unless a local export wins.
 		for _, source := range []ExportKey{f.key, {Path: f.key.Path}} {
@@ -130,37 +145,35 @@ func (g *Graph) LinkExports(ctx context.Context, limit int) error {
 				}
 				next := f
 				next.key = dest
-				if err := work.offer(next, work.best[f].Weaker(r.Confidence)); err != nil {
+				if err := closure.offer(next, t.State.confidence.Weaker(r.Confidence)); err != nil {
 					return err
 				}
 			}
 		}
-	}
-	retained := len(work.best)
-	table, err := work.bindings(ctx)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	g.proofs += retained
+	table, err := closure.bindings(ctx)
+	if err != nil {
+		return err
+	}
+	g.proofs += len(closure.order)
 	g.Index.Exports = table
 	return nil
 }
 
-// Consume the queue in registration order. Count ambiguity within each
-// lookup space only, after combining duplicate paths to the same target.
-func (w *exportWorklist) bindings(ctx context.Context) (map[ExportKey]ExportBinding, error) {
+// Count ambiguity within each lookup space only after convergence.
+func (c *exportClosure) bindings(ctx context.Context) (map[ExportKey]ExportBinding, error) {
 	table := make(map[ExportKey]ExportBinding)
-	for _, f := range w.queue {
+	for _, proof := range c.order {
+		f := proof.fact
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		c, ok := w.best[f]
-		if !ok {
-			continue
-		}
-		delete(w.best, f)
 		b := table[f.key]
-		t := BindingTarget{Ref: f.target, Confidence: c}
+		t := BindingTarget{Ref: f.target, Confidence: proof.confidence}
 		switch f.kind {
 		case exportItem:
 			b.Items = append(b.Items, t)

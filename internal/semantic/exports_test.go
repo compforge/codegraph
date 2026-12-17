@@ -68,3 +68,40 @@ func TestExportBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// +case=A later, stronger route revisits an already propagated export
+// without paying for a second copy of the fact or moving the candidate.
+// +link=component://docs/compiler.md#固定点求解
+func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
+	first, second := DeclarationRef("lib", 0), DeclarationRef("lib", 1)
+	source := ExportKey{"lib", "f"}
+	mid := ExportKey{"mid", "f"}
+	bridge := ExportKey{"bridge", "f"}
+	api := ExportKey{"api", "f"}
+	rules := []ExportRule{
+		{Key: source, Declaration: first, Space: TypeSpace},
+		{Key: source, Declaration: second, Space: TypeSpace},
+		{Key: bridge, From: source, Confidence: Speculative},
+		{Key: mid, From: source, Confidence: Exact},
+		{Key: bridge, From: mid, Confidence: Exact},
+		{Key: api, From: bridge, Confidence: Exact},
+	}
+	const facts = 4 * 2 // Two targets for each of four keys.
+	limit := len(rules) + facts
+	g := NewGraph(BuildScope{}, Limits{})
+	for _, r := range rules {
+		if err := g.AddExport(r, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.LinkExports(t.Context(), limit-1); !errors.Is(err, ErrEvidenceLimit) || g.Index.Exports != nil || g.proofs != len(rules) {
+		t.Fatal(err, g.proofs)
+	}
+	if err := g.LinkExports(t.Context(), limit); err != nil {
+		t.Fatal(err)
+	}
+	want := []BindingTarget{{Ref: first, Confidence: Constrained}, {Ref: second, Confidence: Constrained}}
+	if got := g.Index.Exports[api].Types; !slices.Equal(got, want) || g.proofs != limit {
+		t.Fatalf("types=%v proofs=%d", got, g.proofs)
+	}
+}

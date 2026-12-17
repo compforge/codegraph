@@ -113,6 +113,8 @@ Document、Directory 的图身份由 NodeKind 表达，物料分类统一使用 
 按任务选择能提供所需事实的最低分析级别。例如根据文件依赖[查找受改动影响的候选测试](docs/usage.md#从改动文件查找候选测试)，
 可从 `Options{Level: codegraph.O1}` 开始。
 它保留调用和成员解析需要的局部推导，省去部分局部读写和使用位置导航。
+部分文件内名称可以只确定依赖目标，保留为 `uses`。用 `g.RelationsFrom(id, codegraph.Uses)`
+[查询直接依赖](docs/query.md#按依赖查询)时，已细化的调用、读写等关系也会返回。
 仅查看声明结构时使用 `codegraph.O0`。默认 `codegraph.O2` 执行全部支持的分析。
 各级别的范围见[分析目标与执行计划](docs/compiler.md#分析目标与执行计划)。
 

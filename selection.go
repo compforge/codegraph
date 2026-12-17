@@ -166,7 +166,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 		// +spec=A directly used member is an impact endpoint even when its type has no outgoing dependency.
 		if anchors[r.Source] && candidates[r.Target] {
 			kind := s.index.Entities[r.Target].Kind
-			if r.Kind == Captures || (r.Kind == Reads || r.Kind == Writes) && (kind == Field || kind == Property) {
+			if r.Kind == Captures || (r.Kind == Uses || r.Kind == Reads || r.Kind == Writes) && (kind == Field || kind == Property) {
 				s.selected[r.Target] = bridgeSelection
 			}
 		}

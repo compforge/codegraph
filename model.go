@@ -247,6 +247,8 @@ func locationPtr(f semantic.Facts, span semantic.Span) *Location {
 }
 
 const (
+	Uses = pkg.Uses
+
 	Reads = pkg.Reads
 
 	Writes = pkg.Writes

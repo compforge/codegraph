@@ -37,3 +37,25 @@ func references(ctx context.Context, g *semantic.Graph, paths []string, limit in
 	}
 	return ctx.Err()
 }
+
+// A type declaration in Go cannot provide a runtime value. Other languages
+// can use the same declaration as both a type and a value.
+func typeRoles(ctx context.Context, g *semantic.Graph, paths []string, _ int) error {
+	for _, path := range paths {
+		for _, u := range g.Uses[path] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if (u.Form != semantic.NameUse && u.Form != semantic.CompositeKeyUse) || g.Plan.DeferName(path, u) {
+				continue
+			}
+			for i := range u.Bindings {
+				b := &u.Bindings[i]
+				if b.Roles == 0 && g.Index.Entities[b.Target].IsType() {
+					b.Roles = semantic.RoleType
+				}
+			}
+		}
+	}
+	return nil
+}

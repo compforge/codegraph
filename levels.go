@@ -48,7 +48,7 @@ func (l *graphLevels) documentDependency(source, target, id string) {
 
 func isSymbolRelation(kind RelationKind) bool {
 	switch kind {
-	case Calls, Reads, Writes, UsesType, Captures, Extends, Implements, Overrides, Contains, Encloses:
+	case Uses, Calls, Reads, Writes, UsesType, Captures, Extends, Implements, Overrides, Contains, Encloses:
 		return true
 	}
 	return false

@@ -17,5 +17,6 @@ func Passes() pass.Set {
 		pass.Calls:       calls,
 		pass.Arguments:   arguments,
 		pass.Dispatch:    dispatch,
+		pass.TypeRoles:   typeRoles,
 	}
 }

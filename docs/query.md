@@ -16,12 +16,30 @@
 
 | level | 节点标签与 levelKind | 可查询的直接关系 |
 |---|---|---|
-| `symbol` | `Function`、`Method`、`Class` 等具体声明，levelKind 与标签一致 | `calls`、`reads`、`writes`、`uses_type`、`captures`、`extends`、`implements`、`overrides`、`contains`、`encloses` |
+| `symbol` | `Function`、`Method`、`Class` 等具体声明，levelKind 与标签一致 | `uses`、`calls`、`reads`、`writes`、`uses_type`、`captures`、`extends`、`implements`、`overrides`、`contains`、`encloses` |
 | `document` | `Document`，按材料分为 `file`、`symlink`、`gitlink` | `depends_on`、`links_to` |
 | `directory` | `Directory`，levelKind 为 `Directory` | `depends_on`、`in_directory` |
 
 跨层关系和未进入三层的其他原始事实仍可查询，省略 `level`。例如 `Document` 到父目录的
 `in_directory` 是跨层关系，两个目录之间的 `in_directory` 才属于目录层。
+
+### 按依赖查询
+
+当任务只关心直接语义依赖，可以用 `g.RelationsFrom(id, codegraph.Uses)` 查使用目标，
+或用 `g.RelationsTo(id, codegraph.Uses)` 反查使用方。两者都保留实际的关系种类和证据。
+`Uses` 与 `Calls` 一起传入时，每条匹配的关系也只返回一次。
+
+```cypher
+MATCH (s)-[r]->(t)
+WHERE r.uses = true
+RETURN s, r, t
+```
+
+`r.uses = true` 与 Go 的 `r.Kind.IsUse()` 对应，涵盖 `uses`、调用、读写、类型使用、捕获、资源使用和类型或方法契约。
+只关注声明间依赖时再加 `AND r.level = 'symbol'`。仅凭导入也可建立的文件依赖用 `depends_on` 查询。
+
+精确匹配 `[:uses]` 或 `r.kind = 'uses'` 只返回尚未细化的依赖。若要查调用，直接使用 `[:calls]`。
+[关系细化](compiler.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
 
 ### 从选定关系发现社区
 
@@ -235,7 +253,7 @@ RETURN use, owner, binding, target
 ```
 
 `g.RelationsFrom(useID, codegraph.BindsTo)` 返回候选目标及其证据；裸导入名先绑定 Import，
-沿 `aliases` 可继续导航。声明依赖查询使用 Calls / Reads / Writes / UsesType / Captures / UsesResource，
+沿 `aliases` 可继续导航。声明依赖可以[按依赖查询](#按依赖查询)或选择 Calls 等具体种类，
 不会把 occurrence 绑定重复计入 Calls。具体词表与语义说明见 [Kind 与 lowering](kinds.md)。
 
 没有 binds_to 不保证存在 unresolved 诊断，例如语言内建对象或未发布的局部绑定也可能没有目标。

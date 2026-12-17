@@ -121,13 +121,13 @@ func (g *Graph) BindCallable(at SourceLocation, b CallableBinding, limit int) er
 	return nil
 }
 
-func (b CallableBinding) Proofs() []TargetProof {
+func (b CallableBinding) Proofs() []UseBinding {
 	if len(b.Targets) == 0 {
 		return nil
 	}
-	proofs := make([]TargetProof, 0, len(b.Targets))
+	proofs := make([]UseBinding, 0, len(b.Targets))
 	for _, t := range b.Targets {
-		proofs = append(proofs, TargetProof{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis})
+		proofs = append(proofs, UseBinding{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis})
 	}
 	return proofs
 }

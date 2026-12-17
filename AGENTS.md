@@ -4,7 +4,8 @@
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。多种语言以 Semantic Graph 为共享 IR，
 共用一条按语义目标划分 Phase、按事实依赖排列 Pass 的 [Semantic Analysis Pipeline](docs/compiler.md#编译顺序)。
-语言适配器登记规则，编译器按 [Analysis Level](docs/compiler.md#分析目标与执行计划) 制定本轮执行计划，
+各 Pass 逐步发现、细化和传播语义事实。消费者决定所需事实，语言适配器登记参与的 Pass 和语义规则。
+编译器按 [Analysis Level](docs/compiler.md#分析目标与执行计划) 制定本轮执行计划，
 将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
 快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
 
@@ -38,7 +39,7 @@ Document → Extract → Facts → Semantic Graph → Projection → Select → 
   单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
 
 根包组合生命周期与机制；公共值定义于 pkg，internal 不依赖根包。
-compiler 编排 Pass，semantic 持有单轮语义事实，language 提供语言规则。graphstore 封装属性图和 Cypher 查询预算。
+compiler 编排 Pass，analysis 提供语言无关的求解算法，semantic 持有单轮语义事实，language 提供语言规则。graphstore 封装属性图和 Cypher 查询预算。
 internal/community 从调用方选定的节点与关系端点发现社区，独立于查询索引。
 AST 与引擎对象不穿透公共 API；材料获取、工程 Component、影响判断、评审及执行策略属于消费者。
 
@@ -62,7 +63,9 @@ namespaces.go、namespace_index.go       # 从图派生带证据的 namespace �
 references.go                          # 将源码使用位置及其候选目标发布为图事实
 session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
 internal/
+  analysis/fixpoint/                    # 共享固定点调度，按变化唤醒任务并处理取消
   compiler/                             # 分析目标、执行计划、Phase 编排和跨语言 Pass 屏障
+    pipeline.go                         # 按分析计划和语言登记生成执行序列
     pass/                               # 语言 Pass 的标识、函数签名和注册表类型
   semantic/                             # 单文件事实和本轮 Semantic Graph
     plan.go                             # 各 Pass 对候选、数据流和导航记录的选择
@@ -72,8 +75,10 @@ internal/
     reaching.go、narrowing.go           # 到达定义与使用位置的类型收窄
     module_items.go、exports.go          # 导入导出项、转导出规则和按公开名称索引的导出表
     bindings.go、signatures.go            # 名称与函数值绑定、成员选择、引用证据与声明签名
-    expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解
-    calls.go、operations.go、projection.go # 调用候选、语义操作及公共依赖投影
+    expressions.go、values.go、inference.go # 表达式操作、值与类型、按需推导
+    calls.go、candidates.go              # 调用候选和待绑定引用
+    use.go、discovery.go、refinement.go    # 使用位置、候选证据及各自的角色
+    projection.go                       # 直接依赖和引用同一证据的导航记录
   language/                             # 内置语言注册、单文件解析提取及能力声明
     adapters/                           # 阶段接口的具体实现
       golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则

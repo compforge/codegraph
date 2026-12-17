@@ -6,9 +6,9 @@ import (
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, g *semantic.Graph, site *semantic.CallSite, ns *NamespaceIndex, limit int) ([]semantic.TargetProof, error) {
+func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, g *semantic.Graph, site *semantic.CallSite, ns *NamespaceIndex, limit int) ([]semantic.UseBinding, error) {
 	files := g.Scope.Files
-	var proofs []semantic.TargetProof
+	var proofs []semantic.UseBinding
 	source := semantic.SourceRef(f.Path, site.Owner)
 	// Use the same selector span and type proof as the member reference.
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
@@ -22,7 +22,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 				if match.Inherited {
 					basis = "inherited_method"
 				}
-				proofs = append(proofs, semantic.TargetProof{Target: match.Ref, Confidence: match.Confidence.Weaker(semantic.Constrained), Basis: basis})
+				proofs = append(proofs, semantic.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(semantic.Constrained), Basis: basis})
 			}
 			return proofs, nil
 		}
@@ -128,7 +128,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			}
 			seen[proof] = true
 
-			proofs = append(proofs, semantic.TargetProof{Target: target.Ref, Confidence: confidence, Basis: basis})
+			proofs = append(proofs, semantic.UseBinding{Target: target.Ref, Confidence: confidence, Basis: basis})
 		}
 	}
 	return proofs, nil

@@ -2,7 +2,10 @@ package pkg
 
 // Relation kinds describe semantic operations and occurrence binding.
 const (
-	BindsTo      RelationKind = "binds_to"
+	BindsTo RelationKind = "binds_to"
+	// Uses denotes a proven dependency whose operation has not been refined.
+	// As a filter it also selects the concrete kinds recognized by IsUse.
+	Uses         RelationKind = "uses"
 	Reads        RelationKind = "reads"
 	Writes       RelationKind = "writes"
 	UsesType     RelationKind = "uses_type"
@@ -37,7 +40,7 @@ func (k NodeKind) IsPublic() bool {
 
 func (k RelationKind) IsPublic() bool {
 	switch k {
-	case DependsOn, InDirectory, InNamespace, Encloses, Contains, Declares, Imports, Calls,
+	case Uses, DependsOn, InDirectory, InNamespace, Encloses, Contains, Declares, Imports, Calls,
 		Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides, OccursIn,
 		Aliases, LinksTo, Exports, Decorates, BindsTo:
 		return true
@@ -45,12 +48,17 @@ func (k RelationKind) IsPublic() bool {
 	return false
 }
 
-// IsDependency identifies semantic uses, contracts and their aggregates.
-// Imports require a resolved file before they can prove a document dependency.
-// Aliases describe navigation only.
+// IsDependency includes aggregated edges. An import requires a resolved
+// file before it can establish a document dependency.
 func (k RelationKind) IsDependency() bool {
+	return k == DependsOn || k.IsUse()
+}
+
+// IsUse reports a direct semantic dependency, including a refined operation
+// or contract. Module navigation and aggregate edges are separate.
+func (k RelationKind) IsUse() bool {
 	switch k {
-	case DependsOn, Calls, Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides:
+	case Uses, Calls, Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides:
 		return true
 	}
 	return false

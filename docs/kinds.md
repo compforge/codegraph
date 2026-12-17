@@ -61,7 +61,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 | 文件组织上下文 | `Document ─in_namespace→ 组织根` | 语言确定的 document 组织归属，根可以是源码声明或合成节点 |
 | 语义归属 | `组织 / 类型等所有者 ─contains→ 成员` | 成员可以来自其他文件，与词法嵌套独立 |
 | 导入依赖 | `Document / 声明 / Import / Export ─imports→ 导入目标` | 源码项连接目标模块；Document / 声明还保留模块或声明依赖的派生边 |
-| 调用与引用 | `声明 / Document ─calls / reads / writes / uses_type / captures→ 目标` | 对象之间的使用关系，保留每次发生的位置 |
+| 调用与引用 | `声明 / Document ─uses / calls / reads / writes / uses_type / captures→ 目标` | 对象之间的使用关系，保留每次发生的位置 |
 | 类型契约 | `类型 ─extends / implements→ 类型` | 继承与实现的不同角色 |
 | 方法契约 | `Method ─overrides→ 基类方法`、`Method ─implements→ 接口方法` | 方法声明间的静态对应关系，不能据此推断调用 |
 | 使用归属 | `Occurrence / Import / Export ─occurs_in→ 声明 / Document` | 使用存在于源码中的位置与归属 |
@@ -97,11 +97,12 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 ## 分析事实与 lowering
 
 ```text
-Facts → Semantic Graph (module targets → control flow → reaching definitions
+Facts → Semantic Graph (control flow → reaching definitions → module targets
                         → exports → link exports → imports → hierarchy
                         → names → signatures → callables → expressions
                         → type narrowing → members → references
-                        → calls → arguments → dispatch → operations)
+                        → calls → arguments → dispatch
+                        → dependency discovery → dependency refinement)
       → projection → selection → public Graph
 ```
 
@@ -110,6 +111,7 @@ NameUse、CallTargetUse、TypeConversion、CompositeKeyUse、ReadWriteUse 等中
 
 | RelationKind | 含义 | 例子 |
 |---|---|---|
+| Uses | 目标已有依据，角色尚未细化 | O1 对本文件内普通名称的依赖 |
 | Calls | 调用目标 | `handler()` |
 | Reads | 读取值或传递函数值 | `register(handler)` 的 handler |
 | Writes | 写入可解析存储 | `state.value = x` |

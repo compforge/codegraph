@@ -164,3 +164,38 @@ func TestPythonReassignedReceiver(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+// +case=Resolving an import does not establish the receiver of an unrelated dynamic call.
+// +link=component://docs/compiler.md#从源码到图
+func TestPythonPartialKnowledge(t *testing.T) {
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, annotation := range []string{"", ": Clock"} {
+			docs := []codegraph.Document{
+				{Path: "app.py", Content: []byte("from clocks import Clock\ndef poll(c" + annotation + "):\n    c.tick()\n")},
+				{Path: "clocks.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
+			}
+			g, report, err := codegraph.Build(t.Context(), "partial", docs, codegraph.Options{Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := query(t, g, `MATCH (:Document {path:'app.py'})-[r:depends_on]->(:Document {path:'clocks.py'}) RETURN r`, nil)
+			methods := query(t, g, `MATCH (:Function {name:'poll'})-[r]->(:Method {name:'tick'}) WHERE r.uses = true RETURN r`, nil)
+			if len(files) != 1 {
+				t.Fatalf("%s %q lost import dependency: %v", level, annotation, report.Diagnostics)
+			}
+			if annotation == "" {
+				if len(methods) != 0 || !hasDiagnostic(report, "dynamic_call") {
+					t.Fatalf("%s invented a target or lost the gap: %v %v", level, methods, report.Diagnostics)
+				}
+				continue
+			}
+			if len(methods) != 1 {
+				t.Fatalf("%s missing call: %v %v", level, methods, report.Diagnostics)
+			}
+			r := methods[0]["r"].(codegraph.Relation)
+			if r.Kind != codegraph.Calls || r.Confidence != codegraph.Constrained {
+				t.Fatal(r)
+			}
+		}
+	}
+}
