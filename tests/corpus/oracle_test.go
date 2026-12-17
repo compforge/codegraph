@@ -180,6 +180,11 @@ func collectDeclarations(o *oracle, p *packages.Package, file *ast.File, root st
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.FuncLit:
+			// The func token identifies this literal even when a sibling
+			// has the same signature. Its body owns uses in the oracle.
+			at := sourceSite(p.Fset, root, x.Type.Func, x.Type.Func+token.Pos(len("func")))
+			o.Declarations[at.key()] = declaration{Name: "func", Kind: cg.Function, NameSite: at, Span: sourceSite(p.Fset, root, x.Pos(), x.End()), Supported: true}
 		case *ast.FuncDecl:
 			kind := cg.Function
 			if x.Recv != nil {

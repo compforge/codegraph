@@ -83,6 +83,8 @@ type CallTarget struct {
 }
 
 type Call struct {
+	// TypeArguments holds source ranges of explicit type operands, before substitution.
+	TypeArguments []Span
 	// NameSpan is the callee token supplied by the parser, including for nested calls.
 	NameSpan       Span
 	Name, Receiver string

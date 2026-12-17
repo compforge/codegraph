@@ -25,6 +25,9 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 			Span: semantic.Span{Start: int(ref.StartByte), End: int(ref.EndByte)},
 			Name: ref.Name, Receiver: ref.Receiver, Constructor: ref.Kind == "constructor",
 		}
+		// Canopy keys arguments by the original parser span, including
+		// an await prefix that may be outside the semantic call.
+		args := arguments[call.Span]
 		if call.Constructor {
 			if call.Name == "" {
 				continue
@@ -36,12 +39,14 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 			if n == nil {
 				continue
 			}
-			callee := n.ChildByFieldName("function", lang)
+			callee, span := syntax.CallExpression(n, lang)
+			call.Span = span
 			if callee == nil {
 				continue
 			}
 			switch callee.Type(lang) {
 			case "identifier":
+				call.Receiver = ""
 			case "member_expression":
 				object, property := callee.ChildByFieldName("object", lang), callee.ChildByFieldName("property", lang)
 				if object == nil || property == nil || object.Type(lang) != "identifier" || property.Type(lang) != "property_identifier" {
@@ -54,7 +59,7 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 		}
 		call.Owner = semantic.EnclosingDeclaration(*f, call.Span)
 		call.Target = invocationTarget(*f, call.Name, call.Receiver, call.Span)
-		for _, arg := range arguments[call.Span] {
+		for _, arg := range args {
 			span := semantic.Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
 			value := semantic.Argument{Spread: arg.Spread, Text: source[span.Start:span.End], Span: span}
 			if !arg.Spread {

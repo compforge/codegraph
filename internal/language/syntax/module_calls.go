@@ -64,6 +64,40 @@ func (x ModuleExtractor) moduleReceiverHints(f *Facts, tree *gts.Tree, use Span,
 	return hints
 }
 
+// +tmp=Until gotreesitter groups await f<T>() as await(call), recover
+// the same call and operand spans from call(await(f), type_arguments).
+// Parenthesized (await f)<T>() has a different callee and must stay intact.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func CallExpression(n *gts.Node, lang *gts.Language) (*gts.Node, Span) {
+	fn, at := n.ChildByFieldName("function", lang), NodeSpan(n)
+	if fn != nil && fn.Type(lang) == "await_expression" && n.ChildByFieldName("type_arguments", lang) != nil {
+		operand := fn.NamedChild(fn.NamedChildCount() - 1)
+		if operand != nil && (operand.Type(lang) == "identifier" || operand.Type(lang) == "member_expression") {
+			at.Start = int(operand.StartByte())
+			return operand, at
+		}
+	}
+	return fn, at
+}
+
+func callTypeArguments(n *gts.Node, lang *gts.Language) []Span {
+	if n == nil {
+		return nil
+	}
+	args := n.ChildByFieldName("type_arguments", lang)
+	if args == nil {
+		return nil
+	}
+	var sites []Span
+	for i := 0; i < args.NamedChildCount(); i++ {
+		arg := args.NamedChild(i)
+		if arg.Type(lang) != "comment" {
+			sites = append(sites, NodeSpan(arg))
+		}
+	}
+	return sites
+}
+
 func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang := tree.Language()
 	closures := x.Dialect.UnownedBodies()
@@ -72,6 +106,8 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 		f.Calls = append(f.Calls, Call{Name: ref.Name, NameSpan: Span{Start: int(ref.NameStartByte), End: int(ref.NameEndByte)}, Receiver: ref.Receiver, Span: span, Blocked: true})
 		call := &f.Calls[len(f.Calls)-1]
 		inClosure := slices.ContainsFunc(closures, func(c Span) bool { return c.Start <= span.Start && c.End >= span.End })
+		node := NodeAtExactRange(tree.RootNode(), ref.StartByte, ref.EndByte)
+		call.TypeArguments = callTypeArguments(node, lang)
 		if ref.Kind == "constructor" {
 			// A dynamic constructor still contributes a site, without a target.
 			if !inClosure && ref.Name != "" {
@@ -79,11 +115,14 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 			}
 			continue
 		}
-		node := NodeAtExactRange(tree.RootNode(), ref.StartByte, ref.EndByte)
 		if node == nil {
 			continue
 		}
-		fn := node.ChildByFieldName("function", lang)
+		fn, span := CallExpression(node, lang)
+		if span != call.Span {
+			call.Span = span
+			call.Receiver = ""
+		}
 		var object *gts.Node
 		if recv, ok := f.MemberReceivers[call.NameSpan]; ok {
 			call.Receiver = string(f.Source[recv.Start:recv.End])
