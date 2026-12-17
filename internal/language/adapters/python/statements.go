@@ -34,7 +34,7 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 			exhausted = true
 			return Expression{Kind: "unknown"}
 		}
-		e := Expression{Kind: n.Type(lang)}
+		e := Expression{Kind: n.Type(lang), Span: syntax.NodeSpan(n)}
 		switch e.Kind {
 		case "identifier", "integer", "true", "false", "none":
 			e.Text = n.Text(f.Source)
@@ -56,6 +56,11 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 		case "attribute":
 			if attr := n.ChildByFieldName("attribute", lang); attr != nil {
 				e.Text = attr.Text(f.Source)
+				// Canopy MemberReferences currently covers ECMAScript. Use the
+				// existing Python attribute operand until it supplies Python spans.
+				if obj := n.ChildByFieldName("object", lang); obj != nil && obj.Type(lang) == "identifier" {
+					f.MemberReceivers[syntax.NodeSpan(attr)] = syntax.NodeSpan(obj)
+				}
 			}
 			e.Children = []Expression{expr(n.ChildByFieldName("object", lang), depth+1)}
 		case "binary_operator":
@@ -102,7 +107,22 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 			s.Kind = "if"
 			s.Value = expr(n.ChildByFieldName("condition", lang), 0)
 			s.Body = statements(n.ChildByFieldName("consequence", lang), depth+1)
-			s.Else = statements(n.ChildByFieldName("alternative", lang), depth+1)
+			// The grammar repeats the alternative field. Each elif test runs
+			// only along the preceding false edge.
+			tail := &s.Else
+			for i := 0; i < n.NamedChildCount(); i++ {
+				child := n.NamedChild(i)
+				switch child.Type(lang) {
+				case "elif_clause":
+					arm := statements(child, depth+1)
+					if len(arm) == 1 {
+						*tail = arm
+						tail = &arm[0].Else
+					}
+				case "else_clause":
+					*tail = statements(child, depth+1)
+				}
+			}
 		case "for_statement":
 			s.Target = expr(n.ChildByFieldName("left", lang), 0)
 			s.Value = expr(n.ChildByFieldName("right", lang), 0)

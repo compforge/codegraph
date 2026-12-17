@@ -229,6 +229,7 @@ type Statement struct {
 }
 
 type Expression struct {
+	Span
 	Kind, Text string
 	Children   []Expression
 }

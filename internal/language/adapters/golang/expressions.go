@@ -38,66 +38,17 @@ func expressions(ctx context.Context, g *semantic.Graph, paths []string, limit i
 		step.read = read
 		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, &step, limit)
 	}
-	for _, path := range paths {
-		f := files[path]
-		solve := func(hints []*GoType) error {
-			for _, hint := range hints {
-				if !hint.projected() {
-					continue
-				}
-				if err := g.Values.Solve(ctx, semantic.ExpressionKey{Path: path, Shape: hint}, rule); err != nil {
-					return err
-				}
+	return methods.visitSelectors(ctx, paths, func(f Facts, _ Span, _ string, hints []*GoType) error {
+		for _, hint := range hints {
+			if !hint.projected() {
+				continue
 			}
-			return ctx.Err()
-		}
-		// Only record selections after their operands have converged.
-		selectAt := func(at Span, name string, receivers []*GoType) error {
-			if _, ok := g.Selections[semantic.SourceLocation{Path: path, Span: at}]; ok {
-				return ctx.Err()
-			}
-			if err := solve(receivers); err != nil {
-				return err
-			}
-			selection, err := methods.selectMember(ctx, f, at, name, receivers, limit)
-			if err != nil {
-				return err
-			}
-			g.Selections[semantic.SourceLocation{Path: path, Span: at}] = selection
-			return nil
-		}
-		for _, i := range g.MemberUses[path] {
-			ref := f.References[i]
-			receivers := usage(ref.Extension).Receivers
-			if !ref.Member && ref.Receiver != "" {
-				receivers = []*GoType{{Name: ref.Receiver}}
-			}
-			if err := selectAt(ref.Span, ref.Name, receivers); err != nil {
+			if err := g.Values.Solve(ctx, semantic.ExpressionKey{Path: f.Path, Shape: hint}, rule); err != nil {
 				return err
 			}
 		}
-		imports := methods.namespaces.importedFiles(f)
-		for call := range f.CandidateCalls {
-			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
-				if err := selectAt(call.NameSpan, call.Name, []*GoType{{Name: call.Receiver}}); err != nil {
-					return err
-				}
-			}
-			for _, hint := range call.Targets {
-				if hint.Module != "" && hint.NameSpan.End > hint.NameSpan.Start && len(imports[hint.Module]) == 0 {
-					if err := selectAt(hint.NameSpan, hint.Name, []*GoType{{Name: hint.Module}}); err != nil {
-						return err
-					}
-				}
-			}
-			for _, sel := range usage(call.Extension).Methods {
-				if err := selectAt(sel.at, sel.name, sel.receivers); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return ctx.Err()
+		return ctx.Err()
+	})
 }
 
 func (m *methodIndex) receiverValues(path string, hint *GoType) semantic.TypeSet {

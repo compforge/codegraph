@@ -17,6 +17,69 @@ type goSelection struct {
 	fieldsOnly  bool // selections through a defined pointer type cannot denote methods
 }
 
+// Inference and final selection must enumerate exactly the same receiver sites.
+func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consume func(Facts, Span, string, []*GoType) error) error {
+	for _, path := range paths {
+		f := m.graph.Scope.Files[path]
+		// References and applications can carry different shape objects
+		// for one selector. Solve and select the same occurrence once.
+		seen := make(map[Span]bool)
+		visit := func(at Span, name string, hints []*GoType) error {
+			if seen[at] {
+				return ctx.Err()
+			}
+			seen[at] = true
+			return consume(f, at, name, hints)
+		}
+		for _, i := range m.graph.MemberUses[path] {
+			ref := f.References[i]
+			receivers := usage(ref.Extension).Receivers
+			if !ref.Member && ref.Receiver != "" {
+				receivers = []*GoType{{Name: ref.Receiver}}
+			}
+			if err := visit(ref.Span, ref.Name, receivers); err != nil {
+				return err
+			}
+		}
+		imports := m.namespaces.importedFiles(f)
+		for call := range f.CandidateCalls {
+			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
+				if err := visit(call.NameSpan, call.Name, []*GoType{{Name: call.Receiver}}); err != nil {
+					return err
+				}
+			}
+			for _, hint := range call.Targets {
+				if hint.Module != "" && hint.NameSpan.End > hint.NameSpan.Start && len(imports[hint.Module]) == 0 {
+					if err := visit(hint.NameSpan, hint.Name, []*GoType{{Name: hint.Module}}); err != nil {
+						return err
+					}
+				}
+			}
+			for _, sel := range usage(call.Extension).Methods {
+				if err := visit(sel.at, sel.name, sel.receivers); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func members(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	methods := methodsFor(g)
+	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, name string, receivers []*GoType) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		selection, err := methods.selectMember(ctx, f, at, name, receivers, limit)
+		if err != nil {
+			return err
+		}
+		g.Selections[semantic.SourceLocation{Path: f.Path, Span: at}] = selection
+		return nil
+	})
+}
+
 // Selections are keyed by the selector token, including method values
 // reached through aliases. A worklist evaluation may read a final selection
 // but must not publish a provisional receiver.

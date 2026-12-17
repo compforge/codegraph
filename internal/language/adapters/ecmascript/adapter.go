@@ -43,6 +43,7 @@ func Passes(language string) pass.Set {
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures
 		passes[pass.Expressions] = rules.Expressions
+		passes[pass.Members] = rules.Members
 	}
 	return passes
 }

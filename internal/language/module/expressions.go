@@ -15,37 +15,36 @@ func (r Rules) Expressions(ctx context.Context, g *semantic.Graph, paths []strin
 	v := valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, ns}, graph: g}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		if f.Values == nil {
-			continue
-		}
 		solve := func(span semantic.Span) error {
 			return g.Values.Solve(ctx, semantic.ExpressionKey{Path: path, Span: span}, v.infer)
 		}
-		selectAt := func(token semantic.Span, name string) error {
+		for site := range g.Flow[path].Operands {
+			if err := solve(site); err != nil {
+				return err
+			}
+		}
+		if f.Values == nil {
+			continue
+		}
+		solveReceiver := func(token semantic.Span) error {
 			span, ok := f.MemberReceivers[token]
 			if !ok {
 				return nil
 			}
-			if err := solve(span); err != nil {
-				return err
+			if _, ok := f.Values.Values[span]; !ok {
+				if _, callback := f.Values.Callbacks[span]; !callback {
+					return nil
+				}
 			}
-			types := g.Values.Read(semantic.ExpressionKey{Path: path, Span: span})
-			at := semantic.SourceLocation{Path: path, Span: token}
-			if len(types) != 1 {
-				delete(g.Selections, at)
-				return nil
-			}
-			_, err := v.selectMember(at, types[0], name)
-			return err
+			return solve(span)
 		}
 		for _, i := range g.MemberUses[path] {
-			ref := f.References[i]
-			if err := selectAt(ref.Span, ref.Name); err != nil {
+			if err := solveReceiver(f.References[i].Span); err != nil {
 				return err
 			}
 		}
 		for call := range f.CandidateCalls {
-			if err := selectAt(call.NameSpan, call.Name); err != nil {
+			if err := solveReceiver(call.NameSpan); err != nil {
 				return err
 			}
 			for _, hint := range call.Targets {
@@ -69,12 +68,15 @@ type valueResolver struct {
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType) (semantic.TypeSet, error) {
 	f := v.files[site.Path]
-	if f.Values == nil {
-		return nil, nil
-	}
-	expr := f.Values.Values[site.Span]
-	if callback, ok := f.Values.Callbacks[site.Span]; ok && expr.Op == 0 {
-		return v.callbackType(f, callback, read)
+	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
+	if !guard {
+		if f.Values == nil {
+			return nil, nil
+		}
+		expr = f.Values.Values[site.Span]
+		if callback, ok := f.Values.Callbacks[site.Span]; ok && expr.Op == 0 {
+			return v.callbackType(f, callback, read)
+		}
 	}
 	var input semantic.Type
 	switch expr.Op {
