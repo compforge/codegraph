@@ -248,8 +248,8 @@ export function run() { return load() }
 
 `module targets` 先找到 `bridge.ts` 和 `impl.tsx`。[ECMAScript](../internal/language/adapters/ecmascript/exports.go)
 在 `exports` 登记公开名 `load` 的源码位置，以及它从 `impl.tsx` 转发 `fetchItem` 的规则。
-[Python](../internal/language/adapters/python/exports.go) 从模块直接成员和顶层导入生成规则。
-两者共用本轮的 `Index.ModuleItems`。声明归属始终留在定义处。
+[Python](../internal/language/adapters/python/exports.go) 从模块直接成员和符号表中的模块级导入绑定生成规则。
+两种适配器都用 `ImportSite` 指定转导出的来源项，声明归属始终留在定义处。
 
 每个适配器在定义处标记声明可以出现在哪些位置。例如 TypeScript 的 interface 只用于类型位置，
 class 同时提供类型和值。Python 的模块变量既能被读取，也能出现在注解里。
@@ -278,8 +278,14 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 单文件作用域分析用 `ImportSite` 记录导入语句和语句内的项序号。即使两个局部名称相同，
 或者多个名称共享一段语句范围，每个绑定仍能指回自己的源码项。单文件 Facts 不保存跨文件目标。
 
+Python 按源码顺序处理同一条导入语句中的各项。以 `from lib import run as x, other as x` 为例，
+`CollectScopes` 记录两个写入位置，`AnalyzeScopes` 将最后写入的导入项登记为该语句对 `x` 的绑定。
+[exports](../internal/language/adapters/python/exports.go) 从符号表读取模块作用域中的导入绑定，
+因此本地调用与下游模块经 `x` 访问的都是 `other`。即使暂时找不到 `other`，也不会回退到 `run`。
+完整图仍保留两个 Import 节点与各自的来源，见[导入绑定测试](../tests/semantics/python_import_bindings_test.go)。
+
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
-上例中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
+在[模块导出表](#模块导出表)的例子中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
 命名空间导入保留目标模块，在看到具体成员名时查询其导出表。纯类型导入不提供运行时的值。
 
 引用、继承和调用先在使用位置查找可见绑定，再按该项读取所需的目标。假如 Python 文件顶层写了

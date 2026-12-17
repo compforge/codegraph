@@ -26,8 +26,14 @@ type ModuleItem struct {
 	Name           string
 	Span, NameSpan Span
 	Binding        ModuleBinding
-	// Import and BindingIndex address producer records; -1 means a local export.
-	Import, BindingIndex, Owner int
+	Owner          int
+	// Local exports have no import site. A statement without a binding
+	// has a valid import index and a negative binding index.
+	Site ImportSite
+}
+
+func (site ImportSite) Ref(path string) Ref {
+	return ImportItemRef(path, site.Import, site.Binding)
 }
 
 func ImportItemRef(path string, imp, binding int) Ref {
@@ -65,8 +71,9 @@ func ModuleItems(f Facts) []ModuleItem {
 			if imp.Dynamic {
 				form = "dynamic"
 			}
-			out = append(out, ModuleItem{Ref: ImportItemRef(f.Path, i, -1), Kind: "Import", Name: specifier, Span: imp.Span,
-				Binding: ModuleBinding{Specifier: specifier, LocalName: local, Form: form}, Import: i, BindingIndex: -1, Owner: EnclosingDeclaration(f, imp.Span)})
+			site := ImportSite{Import: i, Binding: -1}
+			out = append(out, ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: specifier, Span: imp.Span,
+				Binding: ModuleBinding{Specifier: specifier, LocalName: local, Form: form}, Site: site, Owner: EnclosingDeclaration(f, imp.Span)})
 		}
 		for j, b := range imp.Bindings {
 			span := b.ItemSpan
@@ -82,8 +89,9 @@ func ModuleItems(f Facts) []ModuleItem {
 			} else if b.Name == "*" {
 				form = "wildcard"
 			}
-			item := ModuleItem{Ref: ImportItemRef(f.Path, i, j), Kind: "Import", Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
-				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: form, TypeOnly: b.TypeOnly}, Import: i, BindingIndex: j, Owner: EnclosingDeclaration(f, b.Span)}
+			site := ImportSite{Import: i, Binding: j}
+			item := ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
+				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: form, TypeOnly: b.TypeOnly}, Site: site, Owner: EnclosingDeclaration(f, b.Span)}
 			if b.ReExport {
 				item.Kind = "Export"
 				item.Binding.LocalName = ""
@@ -101,7 +109,7 @@ func ModuleItems(f Facts) []ModuleItem {
 			form = "default"
 		}
 		out = append(out, ModuleItem{Ref: ExportItemRef(f.Path, i), Kind: "Export", Name: e.Name, Span: e.Span, NameSpan: e.NameSpan,
-			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: form, TypeOnly: e.TypeOnly}, Import: -1, BindingIndex: -1, Owner: EnclosingDeclaration(f, e.Span)})
+			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: EnclosingDeclaration(f, e.Span)})
 	}
 	return out
 }
@@ -141,7 +149,7 @@ func LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool
 	if !ok {
 		return Ref{}, false
 	}
-	return ImportItemRef(f.Path, item.Import, item.Binding), true
+	return item.Ref(f.Path), true
 }
 
 // BoundImport keeps the immediate navigation targets and the declarations

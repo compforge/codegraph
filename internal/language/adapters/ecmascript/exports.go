@@ -18,10 +18,10 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 		}
 		scope := g.Index.Namespace(g.Index.Roots[path])
 		items := g.Index.ModuleItems[path]
-		imports := map[string][]semantic.ModuleItem{}
+		imports := map[string][]semantic.ImportSite{}
 		for _, item := range items {
 			if item.Owner < 0 && item.Kind == "Import" && item.Binding.LocalName != "" {
-				imports[item.Binding.LocalName] = append(imports[item.Binding.LocalName], item)
+				imports[item.Binding.LocalName] = append(imports[item.Binding.LocalName], item.Site)
 			}
 		}
 		for _, item := range items {
@@ -38,8 +38,8 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 					return err
 				}
 			}
-			if item.Import >= 0 {
-				if err := rules.ForwardExport(g, key, item, false, limit); err != nil {
+			if item.Site.Import >= 0 {
+				if err := rules.ForwardExport(g, key, item.Site, false, limit); err != nil {
 					return err
 				}
 				continue
