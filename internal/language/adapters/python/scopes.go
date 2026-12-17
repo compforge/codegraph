@@ -16,7 +16,6 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 		}
 	}
 	// +spec=Within one Python import statement the last store to a name wins.
-	// Separate statements may execute along different control-flow paths.
 	// +case=component://tests/semantics/python_import_bindings_test.go
 	// +link=component://docs/compiler.md
 	type importName struct {
@@ -75,6 +74,10 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 			table.Redirect(scope, name, dest)
 		}
 	}
+	// +spec=Only unconditional import stores to the same lexical name can supersede one another across statements.
+	// +case=component://tests/semantics/python_import_bindings_test.go
+	// +link=component://docs/compiler.md
+	table.AnalyzeSequentialStores(facts.DirectStores)
 	return table
 }
 

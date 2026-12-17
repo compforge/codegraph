@@ -9,6 +9,7 @@ import (
 
 func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *semantic.ScopeFacts) {
 	lang := tree.Language()
+	l.DirectStores = make(map[Span]bool, len(f.Imports))
 	typedParameters := make(map[uint32]canopy.ParameterFact)
 	for _, signature := range facts.Signatures {
 		for _, p := range signature.Parameters {
@@ -42,8 +43,8 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			bind(n.NamedChild(i), owner, scope, kind)
 		}
 	}
-	var visit func(*gts.Node, int)
-	visit = func(n *gts.Node, scope int) {
+	var visit func(*gts.Node, int, bool)
+	visit = func(n *gts.Node, scope int, direct bool) {
 		if outer := l.Scopes[scope].OuterExpression; outer.End > 0 && outer == syntax.NodeSpan(n) {
 			scope = l.Scopes[scope].Parent
 		}
@@ -73,15 +74,15 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 					bind(id, owner, inner, "parameter")
 				}
 				for _, expr := range expressions {
-					visit(expr.Node, scope)
+					visit(expr.Node, scope, false)
 				}
 			}
 			for i := 0; i < n.NamedChildCount(); i++ {
 				c := n.NamedChild(i)
 				if c == body {
-					visit(c, inner)
+					visit(c, inner, false)
 				} else if c != n.ChildByFieldName("parameters", lang) && c != n.ChildByFieldName("name", lang) {
-					visit(c, scope)
+					visit(c, scope, false)
 				}
 			}
 			return
@@ -128,11 +129,16 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 				bind(n.NamedChild(i), n, scope, "redirect")
 			}
 		case "import_statement", "import_from_statement":
+			if direct {
+				l.DirectStores[syntax.NodeSpan(n)] = true
+			}
 			return
 		}
+		// A branch, loop or handler introduces a block without a lexical scope.
+		body := typ == "module" || typ == "block" && syntax.NodeSpan(n) == l.Scopes[scope].Span
 		for i := 0; i < n.NamedChildCount(); i++ {
-			visit(n.NamedChild(i), scope)
+			visit(n.NamedChild(i), scope, body)
 		}
 	}
-	visit(tree.RootNode(), 0)
+	visit(tree.RootNode(), 0, false)
 }

@@ -73,6 +73,13 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 推导式和 `global`、`nonlocal`，[ECMAScript](../internal/language/adapters/ecmascript/scopes.go) 确定
 `var` 的归属。作用域分析只读取收集到的事实，无需再次遍历语法树。
 
+作用域分析确定名称归属，例如函数体内的 `x` 是局部名称还是模块名称。
+到达定义分析（reaching definitions）判断执行到使用位置时哪些写入仍然有效。Python 在收集时用 `ScopeFacts.DirectStores` 标记直接位于
+模块、函数体或类体的导入语句。符号表确定名称归属后，`AnalyzeSequentialStores` 检查同一名称的全部绑定。
+仅当这些写入都可按顺序处理时，才把下一次写入完成的位置记为前一项的 `Binding.ReplacedAt`。
+在函数内，首次直接导入前的读取受局部名称遮蔽，不能指向后面的导入项或外层同名声明。
+这一步只依赖单文件事实。跨文件目标即使尚未加载，也能先确定该读哪一项。
+
 引用、调用和继承提取都要使用这张表，因此它随 `Facts.Lexical` 缓存。补料时可直接复用单文件结果。
 跨文件的 `names` 结合本轮导入目标解析名称，`callables` 再判断该绑定可能持有哪些函数。
 例如局部箭头函数可以遮蔽同名模块函数并成为调用目标。未能确定值的局部绑定仍阻止同名回退，
@@ -155,6 +162,9 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 - CPython 的 [symtable.c](https://github.com/python/cpython/blob/main/Python/symtable.c) 先收集名称事实，再分析各个代码块。
   [TypeScript Transformer Handbook](https://github.com/itsdouges/typescript-transformer-handbook#check-if-two-identifiers-refer-to-the-same-symbol)
   用同名标识符说明 Symbol 身份。CodeGraph 的单文件符号表保留绑定身份，跨文件解析沿绑定寻找目标。
+- CPython 的 [codegen_from_import](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/codegen.c#L3040-L3056)
+  按顺序写入导入项。[scan_block_for_locals](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/flowgraph.c#L3212-L3262)
+  沿控制流传播局部变量可能未初始化的状态。CodeGraph 还需要知道具体的写入来源，以便将使用位置关联到对应的导入项。
 - *TypeScript Compiler Notes* 的 [Binder](https://github.com/microsoft/TypeScript-Compiler-Notes/blob/main/codebase/src/compiler/binder.md)
   解释了作用域容器、同名声明可以提供的含义以及单文件绑定的边界。CodeGraph 在单文件阶段区分类型和值，
   跨文件的可见性由本轮模块导出表确定。
@@ -283,6 +293,19 @@ Python 按源码顺序处理同一条导入语句中的各项。以 `from lib im
 [exports](../internal/language/adapters/python/exports.go) 从符号表读取模块作用域中的导入绑定，
 因此本地调用与下游模块经 `x` 访问的都是 `other`。即使暂时找不到 `other`，也不会回退到 `run`。
 完整图仍保留两个 Import 节点与各自的来源，见[导入绑定测试](../tests/semantics/python_import_bindings_test.go)。
+
+同名导入分散在多条语句时，需要区分使用位置和模块出口。
+
+```python
+from first import run as x
+x()                         # first.run
+from second import run as x
+x()                         # second.run
+```
+
+符号表的 `LookupIn` 按使用位置选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
+因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
+分支、循环、异常处理中的导入，以及混有其他赋值的同名绑定，保留词法候选。
 
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
 在[模块导出表](#模块导出表)的例子中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
