@@ -145,9 +145,41 @@ Go 生产适配器本身也使用 AST，因此这是 CodeGraph 表达与独立�
 
 ## 跨文件依赖保留率
 
-重新构图时，评测用同一份 Facts 比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
+重新构图时，评测复用同一份 Facts 和解析上下文，分别检查分析范围和发布范围。重评历史产物时不补算这些指标。
+
+**分析目标**。保持准入策略不变，对照 `O2` 与 `O1`。
+从 Symbol Graph 中提取跨文件语义依赖，按关系 ID 逐条核对两端、类型、位置、置信度和全部证据。
+新增、缺失或变更都会使评测失败。`report.json` 的 `projection.matchedRelations` 记录匹配数，
+`projection.levels.O1` 和 `projection.levels.O2` 分别记录 Uses、FlowSteps、TypeSteps、节点和关系数量。
+评测还通过同一条 Cypher 查询比较两个级别发布的全部 Document 和 Directory 有向 `depends_on` 端点对。
+这一步覆盖只有导入、没有显式符号使用的文件依赖。`projection.matchedDocumentPairs` 单独记录匹配的文件对数。
+一致性只能证明这个语料上的依赖得到保留，目标正确性仍需独立参照验证。
+
+在准备好 TypeScript 参照后，以下命令用固定的 Doctor 材料比较三个分析级别的成本。
+
+```sh
+go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$' -benchtime=3x -benchmem -count=3 -corpus=doctor
+```
+
+计时从创建 Builder、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
+`B/op` 计每次构图的累计分配字节数。材料准备、解析、独立参照和查询均在计时范围外。
+
+1.13.13 在 Doctor `2c6dd6edaf045ce126f3ad176d5036e68407561c` 的 578 份文档上使用相同的 workspace 解析上下文，
+不设置 Admission。下表为 Apple M4 Pro、Go 1.26.0 上三组测量的中位数，每组构图三次。
+
+| 级别 | 构图与发布 | 其中编译器执行 | 累计分配 |
+|---|---:|---:|---:|
+| O0 | 173 ms | 45 ms | 203 MB |
+| O1 | 555 ms | 263 ms | 656 MB |
+| O2 | 798 ms | 309 ms | 939 MB |
+
+该样本的 15,182 条跨文件语义依赖在 `O2` 和 `O1` 中逐条一致。从 `O2` 切换到 `O1` 后，FlowSteps 从 796,373 降至 74,419，
+TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播和导航记录装配的工作，类型推导的范围基本不变。
+上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
+
+**发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
 各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`，
-以及完整图跨文件依赖数 `total` 和分析图保留数 `retained`。重评历史产物时不补算这项指标。
+以及完整图跨文件依赖数 `total` 和分析图保留数 `retained`。
 
 统计 `calls`、`reads`、`writes` 和 `uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重并匹配。
 局部初始化依赖可以改由外围函数发出。该比例衡量裁剪保留了多少已有依赖，目标是否正确仍由独立参照核对。

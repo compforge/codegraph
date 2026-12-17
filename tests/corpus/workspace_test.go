@@ -116,7 +116,7 @@ func TestWorkspaceResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(crossFileUses(a.Nodes, a.Relations)) != 0 || len(crossFileUses(b.Nodes, b.Relations)) == 0 {
+	if len(crossFileRelations(a.Nodes, a.Relations)) != 0 || len(crossFileRelations(b.Nodes, b.Relations)) == 0 {
 		t.Fatal("expected dependency through explicit workspace entry only")
 	}
 }

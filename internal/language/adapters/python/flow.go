@@ -21,7 +21,7 @@ func controlFlow(ctx context.Context, g *semantic.Graph, paths []string, limit i
 		}
 		b := flowBuilder{lexical: f.Lexical}
 		b.Exit = b.statements(b.Entry(), f.Statements, nil)
-		g.Flow[path] = b.ControlFlow
+		g.SetControlFlow(path, b.ControlFlow)
 	}
 	return ctx.Err()
 }

@@ -206,8 +206,10 @@ func (b *Builder) Report() BuildReport { return b.Result().Report() }
 // Scope contains snapshot-relative, slash-separated document paths or directory prefixes.
 // Empty Scope allows any relative path; documents are only analyzed when supplied.
 type Options struct {
+	// Level selects the analysis depth. An empty value selects O2.
+	Level AnalysisLevel
 	// Admission optionally selects parsed material and the published graph.
-	// Nil preserves all supplied material and the complete node vocabulary.
+	// Nil preserves all supplied material and nodes produced by the chosen level.
 	Admission *AdmissionPolicy
 	// TagRules classifies Document and Directory paths without controlling parsing.
 	// Nil selects BuiltinTagRules; an explicit empty slice disables all tags.
@@ -240,6 +242,13 @@ type Options struct {
 }
 
 func defaults(o *Options) error {
+	switch o.Level {
+	case "":
+		o.Level = O2
+	case O0, O1, O2:
+	default:
+		return fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", o.Level)
+	}
 	if err := o.Analysis.defaults(); err != nil {
 		return err
 	}

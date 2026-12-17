@@ -24,7 +24,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 	for _, name := range names {
 		f := files[name]
 		imports := ns.importedFiles(f)
-		for ordinal, r := range f.CandidateReferences {
+		for ordinal, r := range result.Plan.CandidateReferences(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

@@ -9,12 +9,26 @@ import (
 
 	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/pkg"
 )
 
 type Lookup func(string) adapters.Adapter
 
+// Plan selects the work required by the analysis level. Budgets remain hard limits.
+func Plan(level pkg.AnalysisLevel) semantic.AnalysisPlan {
+	switch level {
+	case pkg.O0:
+		return semantic.AnalysisPlan{StructureOnly: true}
+	case pkg.O1:
+		return semantic.AnalysisPlan{DemandDriven: true}
+	default:
+		return semantic.AnalysisPlan{}
+	}
+}
+
 // Config configures the compiler. All mutable state belongs to a single run.
 type Config struct {
+	Plan   semantic.AnalysisPlan
 	Limits semantic.Limits
 	Lookup Lookup
 }
@@ -33,6 +47,7 @@ type compilation struct {
 
 func (a Config) start(scope semantic.BuildScope) *compilation {
 	c := &compilation{Graph: semantic.NewGraph(scope, a.Limits), limits: a.Limits}
+	c.Plan = a.Plan
 	groups := map[string][]string{}
 	for _, p := range scope.Names {
 		lang := scope.Files[p].Language

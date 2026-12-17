@@ -9,7 +9,7 @@ import "fmt"
 type AnalysisLimits struct {
 	Entities       int // Documents, declarations and language-owned synthetic entities.
 	RawUses        int // All source-use records, including binding-only identifiers.
-	Uses           int // Potential semantic uses after known shadow-only uses are excluded.
+	Uses           int // Semantic candidates selected by the plan after scope filtering.
 	Relations      int // Distinct internal relation occurrences.
 	Evidence       int // Internal proofs; remaining capacity also bounds candidate expansion.
 	TypeSteps      int // Expression evaluations and candidate processing.

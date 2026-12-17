@@ -293,7 +293,23 @@ type BuildReport struct {
 // +spec=Submitted equals Accepted plus Excluded plus Failed.
 type MaterialReport struct{ Submitted, Accepted, Excluded, Failed int }
 
+// AnalysisLevel selects the depth of semantic analysis independently of
+// admission and resource limits. An unspecified level defaults to O2.
+type AnalysisLevel string
+
+const (
+	// O0 builds declaration structure without resolving uses.
+	O0 AnalysisLevel = "O0"
+	// O1 prioritizes cross-document dependencies. Local references and
+	// source occurrence navigation may be incomplete.
+	O1 AnalysisLevel = "O1"
+	// O2 derives all supported dependencies and source occurrences.
+	O2 AnalysisLevel = "O2"
+)
+
 type AnalysisReport struct {
+	Level AnalysisLevel
+
 	Entities, RawUses, Uses, Relations, Evidence, TypeSteps, FlowSteps int
 	Duration                                                           time.Duration
 }

@@ -4,7 +4,7 @@
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。多种语言以 Semantic Graph 为共享 IR，
 共用一条[语义分析流水线](docs/compiler.md#编译顺序)。每个 Phase 按语义目标组织一组 Pass，
-各语言适配器声明参与哪些 Pass、提供哪些规则。最终将语义事实投影为 Symbol Graph。提供同一快照的全部或部分文件，
+各语言适配器声明参与哪些 Pass、提供哪些规则。编译器按调用方的分析目标制定执行计划，将语义事实投影为 Symbol Graph。提供同一快照的全部或部分文件，
 即可从符号、文件和目录三个层次查询依赖，追溯到原始调用位置或声明。
 
 CodeGraph 提供静态代码的**符号依赖视图**，重点描述声明之间的关系及其依据。
@@ -108,12 +108,18 @@ func main() {
 
 Document、Directory 的图身份由 NodeKind 表达，物料分类统一使用 Tags；Language 与 Gitlink 分别保存语法格式和子模块引用。
 
-## 分析图准入
+## 分析目标与图准入
 
-面向代码阅读和影响分析时，可设置 `Options{Admission: codegraph.AnalysisAdmission()}`：
-源码完整参与绑定，发布图保留类型、函数、全局数据声明及结构上下文，并补入连接核心实体的局部变量或字段。
+按任务选择能提供所需事实的最低分析级别。例如根据文件依赖[查找受改动影响的候选测试](docs/usage.md#从改动文件查找候选测试)，
+可从 `Options{Level: codegraph.O1}` 开始。
+它保留调用和成员解析需要的局部推导，省去部分局部读写和使用位置导航。
+仅查看声明结构时使用 `codegraph.O0`。默认 `codegraph.O2` 执行全部支持的分析。
+各级别的范围见[分析目标与执行计划](docs/compiler.md#分析目标与执行计划)。
+
+面向代码阅读和影响分析时，还可设置 `Options{Admission: codegraph.AnalysisAdmission()}`。
+发布图保留类型、函数、全局数据声明及结构上下文，并补入连接核心实体的局部变量或字段。
 import 和源码使用节点不发布。
-材料分类在解析前生效，关系随入选端点保留。默认不设置 Admission 时发布完整事实图。
+材料分类在解析前生效，关系随入选端点保留。默认不设置 Admission 时发布所选级别产生的图。
 配置、证据与预算边界见 [分析材料与图准入](docs/admission.md)。
 
 ## 评估覆盖

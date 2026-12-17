@@ -22,12 +22,16 @@ type phase struct {
 // +why=Phases group related outputs. Adapters participate at individual pass boundaries.
 // +link=component://docs/compiler.md#编译顺序
 func (c *compilation) pipeline() []phase {
+	declarations := phase{"declaration analysis", []step{
+		{"declarations", c.declare},
+		{"organization", c.organize},
+		{"structure", c.structure},
+	}}
+	if c.Plan.StructureOnly {
+		return []phase{declarations}
+	}
 	return []phase{
-		{"declaration analysis", []step{
-			{"declarations", c.declare},
-			{"organization", c.organize},
-			{"structure", c.structure},
-		}},
+		declarations,
 		{"flow analysis", []step{
 			c.languagePass(pass.ControlFlow),
 			c.languagePass(pass.ReachingDefinitions),

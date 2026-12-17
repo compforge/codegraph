@@ -44,7 +44,7 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 	binder := moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		for i, ref := range f.CandidateReferences {
+		for i, ref := range g.Plan.CandidateReferences(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

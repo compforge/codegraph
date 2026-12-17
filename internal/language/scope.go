@@ -11,9 +11,12 @@ import (
 )
 
 // Prepare attaches snapshot-specific binding decisions without changing cached facts.
-func Prepare(scope semantic.BuildScope) (semantic.BuildScope, []semantic.Gap) {
+func Prepare(scope semantic.BuildScope, plan semantic.AnalysisPlan) (semantic.BuildScope, []semantic.Gap) {
 	var gaps []semantic.Gap
 	scope.Resolution, gaps = golang.ManifestResolution(scope)
+	if plan.StructureOnly {
+		return scope, gaps
+	}
 	packages := golang.NewPackageIndex(scope.Files)
 	py := python.NewModuleIndex(scope.Files)
 	js := ecmascript.NewModuleResolver(func(path string) (string, bool) {

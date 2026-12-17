@@ -9,6 +9,32 @@
 
 所有入口共用同一套[语义编译流程](compiler.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](graph.md)。
 
+## 选择分析目标
+
+`Options.Level` 在创建 Builder 时确定。省略该字段或使用空字符串时，默认执行 `O2` 完整分析。
+按消费方所需的事实选择分析级别。三个级别都会发布三层图，各层可查询的事实取决于本轮分析。
+
+| 消费目标 | 建议起点 | 需要的事实 |
+|---|---|---|
+| 展示文件大纲 | `O0` | 声明、归属和嵌套 |
+| [从改动文件查找候选测试](usage.md#从改动文件查找候选测试) | `O1` | Document 之间的有向 `depends_on`，包括导入和跨文件符号依赖 |
+| 导航到文件内的读写和调用位置 | `O2` | 完整的局部关系和源码使用节点 |
+
+例如优先分析跨文件依赖时，可使用下列配置。
+
+```go
+graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Options{
+    Level: codegraph.O1,
+})
+```
+
+构建成功后，`report.Analysis.Level` 记录实际使用的级别。`O1` 会省略一部分局部读写和导航节点，
+仍会推导跨文件调用所依赖的局部接收者和函数值。只需改变计算范围时可保持 `Admission` 为空。
+若还要排除部分输入或只发布部分声明，再配置 [Admission](admission.md)，此时跨文件关系也可能随端点被过滤。
+
+三个级别共享提取过程。比较计划时可向不同 Builder 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
+详见[分析目标与执行计划](compiler.md#分析目标与执行计划)。
+
 ## 准备材料
 
 调用方负责获取同一快照的材料，将完整源码放入 Document.Content，并提供快照内的逻辑路径。
@@ -241,8 +267,9 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 ## 构建预算
 
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
-AnalysisAdmission 在装配前选择实体，省略的 occurrence 不再消耗发布额度；语言绑定仍处理完整事实。
-需要继续限制生产侧工作量的调用方应显式配置 Options.Analysis，不能把 MaxNodes 当作分析规模上限。
+`AnalysisAdmission()` 在装配前选择实体，省略的 occurrence 不再消耗发布额度。
+`Options.Analysis` 独立限制本轮计划的工作量，超过上限时构建失败，保留上一次发布的结果。
+即使使用 `O0`，提取到的原始使用记录仍占用 `RawUses` 额度。此时 `Uses`、`TypeSteps` 和 `FlowSteps` 均为零。
 
 ```go
 opts := codegraph.Options{

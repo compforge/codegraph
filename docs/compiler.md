@@ -1,8 +1,8 @@
 # 从源码到 Symbol Graph
 
-**CodeGraph 以 Semantic Graph 为共享 IR，多种语言共用一条默认的 Semantic Analysis Pipeline。
-Pipeline 按语义目标划分为若干 Phase，每个 Phase 由一组有序的 Pass 组成。
-语言适配器声明参与哪些 Pass，并提供语言特有的语义规则。**
+**CodeGraph 以 Semantic Graph 为共享 IR，多种语言共用一条由 Phase 和 Pass 组成的默认 Semantic Analysis Pipeline。
+语言适配器声明参与哪些 Pass、提供哪些规则。调用方通过 Analysis Level 选择分析深度，通过 Analysis Limits 设定计算预算。
+编译器据此制定执行计划，按需推导语义事实，最终投影为 Symbol Graph。**
 
 每次编译创建一张 [Semantic Graph](../internal/semantic/graph.go)。各 Pass 直接读取已有事实，把新事实和推导依据写回同一张图。
 最终[投影](../internal/semantic/projection.go)产生符号依赖和导航记录，调用方按准入策略得到可查询的 Symbol Graph。
@@ -12,8 +12,9 @@ Document
     ↓  gotreesitter                              词法与语法分析
 Syntax Tree
     ↓  Canopy pkg/facts + Language Adapter       单文件提取与作用域分析
-Facts
-    ↓  Semantic Analysis Pipeline
+Facts                              Analysis Level
+    │                                     ↓
+    ↓  Semantic Analysis Pipeline ← Analysis Plan
     │    Phase → Phase → … → Projection
     │      └─ Pass → Pass → …
     │          ↕      ↕
@@ -37,6 +38,39 @@ Symbol Graph → Document Graph → Directory Graph
 | 某种语言如何参与编译 | [语言注册表](../internal/language/registry.go) 与 [适配器契约](../internal/language/adapters/adapter.go) |
 | 哪些事实成为公共节点与关系 | [Kind 与 lowering](kinds.md) 和 [准入](admission.md) |
 | 如何提供材料和控制构建 | [构建与局部材料扩展](build.md) |
+
+## 分析目标与执行计划
+
+Phase 按语义目标分组，Pass 按事实依赖排序。[编译器](../internal/compiler/compiler.go)把一次构建的 `Options.Level`
+转换为 [Analysis Plan](../internal/semantic/plan.go)。计划先决定执行哪些 Phase，再决定各 Pass 需要处理哪些事实。
+语言适配器仍按同一份登记表提供规则。计划只影响本轮编译，提取缓存和单文件 Facts 可供不同目标复用。
+
+`AnalysisLevel` 用大写字母 O 和数字表示分析深度。级别越高，要求推导的语义事实越多。
+调用方通过 `Options{Level: codegraph.O1}` 选择级别，省略该字段时默认使用 `O2`。
+
+| 级别 | 分析范围 | 适用场景 |
+|---|---|---|
+| `O0` 声明结构 | 只运行 Declaration Analysis，建立声明、组织和结构。保留导入导出语法项，跳过使用解析和资源匹配 | 展示声明大纲和层级 |
+| `O1` 符号依赖 | 在声明结构上优先推导跨 Document 依赖。运行完整阶段序列，省略部分局部读写和导航记录 | 查找跨文件调用者、分析文件与目录依赖 |
+| `O2` 完整分析（默认） | 执行全部阶段，保留支持的依赖和源码使用位置，包括未绑定的位置 | 逐个使用点导航、文件内依赖分析 |
+
+消费方按任务选择能提供所需事实的最低级别。比如[查找受改动影响的候选测试](usage.md#从改动文件查找候选测试)时，
+若只需要 Document 之间的依赖路径，可以从 `O1` 开始。三个级别都发布三层图，`O0` 跳过依赖解析，无法支持这类反查。
+单条关系的证据强度由 `Confidence` 表达，计算上限由 `AnalysisLimits` 约束。
+
+例如 `const c = createClient(); c.send()` 中，`c` 在本文件声明，`send` 可能定义在另一个文件。
+如果按变量的声明文件直接裁掉整个表达式，调用目标也会丢失。`O1` 在三个位置分别选择工作。
+
+1. **数据流**。到达定义保留模块出口、导入、歧义绑定和调用目标需要的名字。类型收窄保留有成员接收者读取的受保护变量。
+   对保留的名字跟踪写入、删除、失效和循环回边，维持控制流的可达性。无法区分同名变量时保留各作用域的读写。
+2. **绑定**。仅跳过已经证明指向当前 callable 自身局部变量或常量的普通读写。调用目标、成员、捕获及尚未确定归属的引用继续解析。
+   表达式和函数值仍可读取单文件操作数事实，所以 `createClient` 的返回类型可以参与 `send` 的选择。
+3. **投影**。保留跨文件目标所在操作的导航记录和该操作的全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
+   其他操作可省略使用节点，已推导的局部依赖仍可连接声明。缺少使用节点不能推出源码没有该使用。
+
+`Options.Analysis` 限制计划实际执行的工作量。预算耗尽时构建失败，编译器不会自动切换到较低精度。
+[Admission](admission.md) 在提取前选择材料，在分析后决定可见端点。需要对比两个计划时，保持材料、解析上下文和准入策略一致。
+[语料评测](corpus.md#跨文件依赖保留率)逐条核对跨文件依赖，独立参照另行检验目标是否正确。
 
 ## 追踪一次方法调用
 
@@ -261,7 +295,7 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
   说明了运行时类检查如何影响分支内的类型。CodeGraph 目前只在证明匹配的路径上记录实例类型。
 - *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
   CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
-  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里用全局顺序和语言登记表表达执行计划，阶段测试验证事实何时可用。
+  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里由分析目标选择工作范围，全局顺序和语言登记表确定执行顺序与参与者，阶段测试验证事实何时可用。
 - Douglas Thain 的 *Introduction to Compilers and Language Design* 第二版 §7.5–7.6 在名称解析后沿符号链接检查表达式。
   CodeGraph 把链接保存在本轮语义图中，求值时可直接读取，单文件 Facts 可跨轮复用。
 - *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。

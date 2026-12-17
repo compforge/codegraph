@@ -1,6 +1,10 @@
 package semantic
 
-import "github.com/compforge/codegraph/pkg"
+import (
+	"iter"
+
+	"github.com/compforge/codegraph/pkg"
+)
 
 // These kinds belong to binding and lowering, not the public graph vocabulary.
 // They share the open enum with public operations; package boundaries establish
@@ -24,14 +28,16 @@ func (f Facts) CandidateCalls(yield func(Call) bool) {
 	}
 }
 
-func (f Facts) CandidateReferences(yield func(int, Reference) bool) {
-	for i, r := range f.References {
-		_, state := f.Local(r)
-		if !r.Candidate(state) || f.External != nil && f.External.Reference(r, state != NotApplicable) {
-			continue
-		}
-		if !yield(i, r) {
-			return
+func (p AnalysisPlan) CandidateReferences(f Facts) iter.Seq2[int, Reference] {
+	return func(yield func(int, Reference) bool) {
+		for i, r := range f.References {
+			target, state := f.Local(r)
+			if !r.Candidate(state) || p.omitReference(f, r, target, state) || f.External != nil && f.External.Reference(r, state != NotApplicable) {
+				continue
+			}
+			if !yield(i, r) {
+				return
+			}
 		}
 	}
 }

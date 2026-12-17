@@ -2,11 +2,15 @@
 
 `Options.Admission` 决定哪些材料参与分析，以及哪些节点和关系对调用方可见。前一个决定影响可用的绑定证据，后一个决定控制图的粒度。
 
+[Analysis Level](compiler.md#分析目标与执行计划) 决定在获准材料上推导哪些事实。
+例如 `O1` 可提前省略部分局部引用的绑定，而 `AnalysisAdmission()` 决定哪些声明和使用位置进入公开图。
+两者可组合。只想降低分析成本并保持跨文件依赖端点可见时，先单独使用 `O1`。
+
 ## 主流程
 
 1. Builder 按材料和祖先目录的标签决定排除、保留 Document 或提取源码 Facts。
-2. 对本轮接纳的材料统一执行 Organize、Bind、Resolve。局部变量、字段和导入项都可以参与绑定。
-3. 在绑定后的内部 Index 上选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
+2. 对接纳的材料按本轮执行计划推导语义事实。局部变量、字段和导入项都可以参与绑定。
+3. 在计划产生的内部 Index 上选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
 4. 按发布时的依赖归属装配公开节点、两端入选的关系及所需的源码使用位置。校验端点和发布预算后，Builder 原子发布只读 Graph。
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
@@ -15,7 +19,7 @@
 
 ## 材料准入
 
-`Options.Admission` 配置准入，nil 保留完整材料与节点词汇；配置在 Builder 创建时复制。
+`Options.Admission` 配置准入，nil 接纳全部材料并保留计划产生的全部节点。配置在 Builder 创建时复制。
 `ParseTags` 控制符号提取：命中任一标签才解析，nil 不限制，空集合跳过所有普通材料的语法提取。
 已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，tsconfig.json 也保留构图所需的输出配置。
 未解析的普通材料保留 Document 与目录结构，不产生符号或 unsupported_language 诊断。
@@ -55,7 +59,7 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 
 `GlobalVariablesOnly` 使用生产侧词法绑定和声明归属，将局部及类型内部的数据声明排除在初始选择之外，
 包含匿名函数内部和块级变量。上游 signature 明确识别的函数值声明仍可保留其原有 Variable 类别。
-Import、Export、occurrence 在预设图中不发布，但完整参与前面的解析与绑定。
+Import、Export、occurrence 在预设图中不发布，仍按当前计划参与解析与绑定。
 局部 Variable / Constant 及 Field / Property 默认不作为核心节点。
 
 ### 局部绑定与依赖归属
