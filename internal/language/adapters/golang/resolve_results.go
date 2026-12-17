@@ -62,7 +62,7 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 		case "member":
 			inputs := hint.Inputs
 			if hint.Kind == "function_ref" {
-				inputs = []*GoType{{Name: hint.Module}}
+				inputs = qualifierReceiver(hint.Module)
 			}
 			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)
 			if err != nil {

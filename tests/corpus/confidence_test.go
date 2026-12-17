@@ -15,7 +15,7 @@ func TestTierScoringAndIndependentTargetSet(t *testing.T) {
 			{Kind: cg.Calls, Target: "other", Location: loc, Confidence: tier},
 			{Kind: cg.Calls, Target: "unknown", Location: cg.Location{Path: "b"}, Confidence: tier},
 		}
-		compareBindings(&e, cg.Calls, truth, map[string]string{"good": "good"}, observed{Relations: relations})
+		compareBindings(&e, cg.Calls, &oracle{Calls: truth}, map[string]string{"good": "good"}, observed{Relations: relations})
 		b := e.Bindings[cg.Calls]
 		v := b.tier(tier)
 		if v.Hit != 1 || v.Other != 1 || v.Unassessed != 1 || b.MaxTargets != 2 || b.Hit != 1 || b.Expected != 1 {

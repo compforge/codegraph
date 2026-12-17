@@ -14,7 +14,7 @@ func Describe(entry grammars.LangEntry) adapters.Capability {
 	if entry.Name == "typescript" || entry.Name == "tsx" {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
 		cap.Limitations = append(cap.Limitations, "module exports distinguish type and value uses through named and wildcard re-exports; namespace exports retain their own identity")
-		cap.Limitations = append(cap.Limitations, "member reads and writes follow explicit types, const aliases, new expressions with one known class, readonly instance field initializers using new, array elements and callbacks, awaited results and member chains")
+		cap.Limitations = append(cap.Limitations, "member reads and writes follow explicit types including returned arrow parameters, inferred defaults of unannotated identifier parameters, const aliases, new expressions with one known class, readonly instance field initializers using new, array elements and callbacks, awaited results and member chains")
 		cap.Limitations = append(cap.Limitations, "function copies use reaching writes across acyclic branches and early exits; loops, exception handlers and deferred bodies do not inherit flow evidence")
 		cap.Limitations = append(cap.Limitations, "class values resolve static members separately from instances and propagate explicit method return types through aliases and await")
 		cap.Limitations = append(cap.Limitations, "generic receivers support instance member lookup on the declared class or interface without substituting type arguments")

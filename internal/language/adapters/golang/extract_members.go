@@ -101,7 +101,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		return nil
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
-		callee, _ := goTypeApplication(ast.Unparen(call.Fun))
+		callee, args := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
 				switch id.Name {
@@ -134,6 +134,18 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			}
 		case *ast.SelectorExpr:
 			if qualifier, ok := fn.X.(*ast.Ident); ok && qualifier.Obj == nil {
+				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
+				// +link=component://docs/languages.md#go
+				if fn.Sel.Name == "Clone" && slot == 0 && len(call.Args) == 1 && assignments.importsSlices(qualifier.Name) {
+					if len(args) > 0 {
+						return []*GoType{describe(args[0])}
+					}
+					types := value(call.Args[0])
+					for _, typ := range types {
+						typ.Addressable = false
+					}
+					return types
+				}
 				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Module: qualifier.Name, Target: -1}}
 			} else {
 				inputs = project("member", fn.Sel.Name, value(fn.X))
@@ -150,4 +162,13 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
 	}
 	return value(expr)
+}
+
+func (b goBindings) importsSlices(name string) bool {
+	for _, imp := range b.imports {
+		if imp.Path == "slices" && (imp.Alias == name || imp.Alias == "" && name == "slices") {
+			return true
+		}
+	}
+	return false
 }

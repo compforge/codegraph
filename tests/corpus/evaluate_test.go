@@ -121,8 +121,8 @@ func evaluate(o *oracle, a observed) evaluation {
 	compareFacts(&e, "call_expressions", o.Calls, calls)
 	compareFacts(&e, "import_facts", o.Imports, imports)
 	comparePropertyTargets(&e, o, a, nodeKeys)
-	refs := compareBindings(&e, cg.References, o.References, nodeKeys, a)
-	callScores := compareBindings(&e, cg.Calls, o.Calls, nodeKeys, a)
+	refs := compareBindings(&e, cg.References, o, nodeKeys, a)
+	callScores := compareBindings(&e, cg.Calls, o, nodeKeys, a)
 	measureBoundaries(&e, o, refs, callScores, directUses(raw, nodeKeys), a.Dependencies)
 	// Imports, containment and type edges stay in the raw graph. Their semantic
 	// comparison is not implemented by this profile and cannot count as passes.
@@ -173,7 +173,11 @@ func compareFacts(e *evaluation, name string, truth map[string]occurrence, actua
 	}
 }
 
-func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occurrence, nodeKeys map[string]string, a observed) map[string]targetScore {
+func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle, nodeKeys map[string]string, a observed) map[string]targetScore {
+	truth := o.References
+	if kind == cg.Calls {
+		truth = o.Calls
+	}
 	b := &bindings{}
 	for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative} {
 		b.tier(c)
@@ -244,7 +248,11 @@ func compareBindings(e *evaluation, kind cg.RelationKind, truth map[string]occur
 		default:
 			b.SilentMissing++
 		}
-		e.Findings = append(e.Findings, finding{Category: "missing_target/" + string(kind) + "/" + g, Site: r.Site, Expected: r.Target})
+		missing := finding{Category: "missing_target/" + string(kind) + "/" + g, Site: r.Site, Expected: r.Target}
+		if path := o.Declarations[r.Target].Span.Path; path != "" {
+			missing.Boundary = o.boundary(r.Site.Path, path)
+		}
+		e.Findings = append(e.Findings, missing)
 	}
 	return scores
 }

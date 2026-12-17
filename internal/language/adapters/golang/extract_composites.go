@@ -26,6 +26,19 @@ func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet) map[*ast.Ide
 			if typ := describe(n.Name); typ.Target >= 0 {
 				f.Declarations[typ.Target].Extension = describe(n.Type)
 			}
+		case *ast.ValueSpec:
+			for j, name := range n.Names {
+				if name.Obj == nil || name.Obj.Kind != ast.Var || file.Scope.Lookup(name.Name) != name.Obj {
+					continue
+				}
+				for _, i := range declarations[fset.Position(name.Pos()).Offset] {
+					if f.Declarations[i].Kind == "variable" {
+						if shape := packageVariableType(n, j, describe); shape != nil {
+							f.Declarations[i].Extension = shape
+						}
+					}
+				}
+			}
 		case *ast.Field:
 			for _, name := range n.Names {
 				for _, i := range declarations[fset.Position(name.Pos()).Offset] {
@@ -183,4 +196,28 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 		return hint
 	}
 	return describe
+}
+
+// A selector in another file has no AST object for this variable. Preserve
+// its type syntax in the declaring file, including that file's import aliases.
+func packageVariableType(spec *ast.ValueSpec, slot int, describe func(ast.Expr) *GoType) *GoType {
+	if spec.Type != nil {
+		return describe(spec.Type)
+	}
+	if slot >= len(spec.Values) {
+		return nil
+	}
+	expr := ast.Unparen(spec.Values[slot])
+	addr, ok := expr.(*ast.UnaryExpr)
+	pointer := ok && addr.Op == token.AND
+	if pointer {
+		expr = ast.Unparen(addr.X)
+	}
+	lit, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return nil
+	}
+	shape := describe(lit.Type)
+	shape.Pointer = pointer
+	return shape
 }

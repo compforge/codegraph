@@ -113,7 +113,7 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 			c.Blocked = true
 		}
 	}
-	assignments := goAssignments(file, fset)
+	assignments := goAssignments(file, fset, f.Imports)
 	describe := goTypeDescriber(f, fset)
 	applyGoSignatures(f, facts.Signatures, expressions, describe)
 	enrichGoCallTargets(f, callNodes, assignments, describe, facts.CallArguments, expressions)

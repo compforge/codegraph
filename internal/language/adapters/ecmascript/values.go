@@ -125,6 +125,22 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					}
 				}
 			}
+		case "required_parameter", "optional_parameter":
+			// A returned arrow need not have a named signature. Keep the
+			// parameter's own annotation even when its type is unsupported.
+			name := field("pattern")
+			if name == nil || name.Type(lang) != "identifier" {
+				return
+			}
+			at := syntax.NodeSpan(name)
+			if _, typed := flow.Values[at]; typed {
+				return
+			}
+			if ann := field("type"); ann != nil {
+				flow.Values[at] = types.valueType(ann, false)
+			} else if init := field("value"); init != nil {
+				flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(init)}
+			}
 		case "property_signature":
 			types.recordCallbackSignature(n)
 		case "object":

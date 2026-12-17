@@ -109,7 +109,28 @@ func compareBaseline(base, current runReport) ([]string, error) {
 	if !reflect.DeepEqual(base.Evaluator, current.Evaluator) {
 		return nil, fmt.Errorf("baseline evaluator identity mismatch")
 	}
+	// +spec=Another recovered reference must not cancel a lost use site.
+	// +link=component://docs/corpus.md#回归与语料维护
+	type reference struct {
+		site   site
+		target string
+	}
+	missing := func(e *evaluation) map[reference]bool {
+		out := map[reference]bool{}
+		for _, f := range e.Findings {
+			if f.Boundary != "" && f.Boundary != "same_document" && strings.HasPrefix(f.Category, "missing_target/references/") {
+				out[reference{f.Site, f.Expected}] = true
+			}
+		}
+		return out
+	}
 	var regressions []string
+	priorMissing := missing(base.Evaluation)
+	for use := range missing(current.Evaluation) {
+		if !priorMissing[use] {
+			regressions = append(regressions, fmt.Sprintf("lost cross-document reference %s -> %s", use.site.key(), use.target))
+		}
+	}
 	for key, prior := range base.Evaluation.Measurements {
 		now := current.Evaluation.Measurements[key]
 		// +spec=Call evidence is conditional on a correct call. The call
@@ -190,5 +211,28 @@ func TestBaselineTracksEvidenceForRecoveredCalls(t *testing.T) {
 		if _, err := compareBaseline(base, bad); err == nil {
 			t.Fatal("accepted a changed population")
 		}
+	}
+}
+
+// +case=Swap two references to one declaration without changing the recall or document dependency.
+func TestBaselineDetectsLostReferenceSite(t *testing.T) {
+	first, second := site{"view.ts", 1, 5}, site{"view.ts", 17, 21}
+	o := &oracle{Declarations: map[string]declaration{"item": {Span: site{Path: "model.ts"}}}, References: map[string]occurrence{}}
+	for _, s := range []site{first, second} {
+		o.References[s.key()] = occurrence{Site: s, Target: "item", Class: "internal"}
+	}
+	report := func(hit site) runReport {
+		a := observed{Relations: []cg.Relation{{Kind: cg.References, Location: cg.Location{Path: hit.Path, StartByte: hit.Start, EndByte: hit.End}, Target: "node", Confidence: cg.Exact}}}
+		e := &evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
+		refs := compareBindings(e, cg.References, o, map[string]string{"node": "item"}, a)
+		measureBoundaries(e, o, refs, nil, map[dependency]bool{{hit.Path, "item"}: true}, nil)
+		return runReport{Status: "measured", Evaluation: e}
+	}
+	before, after := report(first), report(second)
+	if got, err := compareBaseline(before, before); err != nil || len(got) > 0 {
+		t.Fatal(got, err)
+	}
+	if got, err := compareBaseline(before, after); err != nil || len(got) != 1 || !strings.Contains(got[0], first.key()) {
+		t.Fatal(got, err)
 	}
 }
