@@ -303,7 +303,7 @@ func TestDependencyClassificationAndEvidence(t *testing.T) {
 		r := cg.Relation{Kind: tc.kind, Location: at, Target: "target", Confidence: cg.Exact, Evidence: []cg.Evidence{{Basis: "test", Confidence: tc.proof}}}
 		e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
 		a := observed{Relations: []cg.Relation{r}}
-		calls := compareBindings(&e, cg.Calls, o.Calls, keys, a)
+		calls := compareBindings(&e, cg.Calls, &o, keys, a)
 		measureBoundaries(&e, &o, nil, calls, directUses(a.Relations, keys), nil)
 		check := func(name string, hit, total int) {
 			t.Helper()

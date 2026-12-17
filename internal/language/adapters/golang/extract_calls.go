@@ -75,9 +75,10 @@ func goTypeHint(e ast.Expr) (string, string) {
 // Keep type syntax distinct from value syntax: T[K] may instantiate a type,
 // while values[K] selects an element. Range variables are explicit projections.
 type goBindings struct {
-	fset   *token.FileSet
-	values map[*ast.Object][]goAssignment
-	guards map[*ast.Object]*ast.TypeSwitchStmt
+	imports []Import
+	fset    *token.FileSet
+	values  map[*ast.Object][]goAssignment
+	guards  map[*ast.Object]*ast.TypeSwitchStmt
 }
 
 type goAssignment struct {
@@ -249,8 +250,8 @@ func (b goBindings) at(id *ast.Ident) Span {
 	return Span{Start: b.fset.Position(id.Pos()).Offset, End: b.fset.Position(id.End()).Offset}
 }
 
-func goAssignments(file *ast.File, fset *token.FileSet) goBindings {
-	assignments := goBindings{fset: fset, values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
+func goAssignments(file *ast.File, fset *token.FileSet, imports []Import) goBindings {
+	assignments := goBindings{fset: fset, imports: imports, values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
 	record := func(names []ast.Expr, values []ast.Expr) {
 		tuple := false
 		if len(values) == 1 && len(names) > 1 {

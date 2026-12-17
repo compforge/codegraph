@@ -17,6 +17,12 @@ type goSelection struct {
 	fieldsOnly  bool // selections through a defined pointer type cannot denote methods
 }
 
+// The parser cannot distinguish a package variable from a type in a
+// different file. Both can be the operand of a selector.
+func qualifierReceiver(name string) []*GoType {
+	return []*GoType{{Kind: "qualifier", Name: name}}
+}
+
 // Inference and final selection must enumerate exactly the same receiver sites.
 func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consume func(Facts, Span, string, []*GoType) error) error {
 	for _, path := range paths {
@@ -35,7 +41,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 			ref := f.References[i]
 			receivers := usage(ref.Extension).Receivers
 			if !ref.Member && ref.Receiver != "" {
-				receivers = []*GoType{{Name: ref.Receiver}}
+				receivers = qualifierReceiver(ref.Receiver)
 			}
 			if err := visit(ref.Span, ref.Name, receivers); err != nil {
 				return err
@@ -44,13 +50,13 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 		imports := m.namespaces.importedFiles(f)
 		for call := range f.CandidateCalls {
 			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
-				if err := visit(call.NameSpan, call.Name, []*GoType{{Name: call.Receiver}}); err != nil {
+				if err := visit(call.NameSpan, call.Name, qualifierReceiver(call.Receiver)); err != nil {
 					return err
 				}
 			}
 			for _, hint := range call.Targets {
 				if hint.Module != "" && hint.NameSpan.End > hint.NameSpan.Start && len(imports[hint.Module]) == 0 {
-					if err := visit(hint.NameSpan, hint.Name, []*GoType{{Name: hint.Module}}); err != nil {
+					if err := visit(hint.NameSpan, hint.Name, qualifierReceiver(hint.Module)); err != nil {
 						return err
 					}
 				}
@@ -110,6 +116,18 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 		}
 	}
 	for _, hint := range receivers {
+		if hint.Kind == "qualifier" {
+			for _, ref := range methods.namespaces.Namespace(methods.namespaces.Roots[f.Path]).Members(hint.Name) {
+				if !ref.IsDeclaration() || strings.HasSuffix(ref.Path, "_test.go") && !strings.HasSuffix(f.Path, "_test.go") {
+					continue
+				}
+				owner := files[ref.Path]
+				d := owner.Declarations[ref.Declaration]
+				if d.Kind == "variable" && d.Parent < 0 {
+					add(owner, typeShape(d.Extension), true)
+				}
+			}
+		}
 		if !hint.projected() {
 			add(f, hint, false)
 			continue

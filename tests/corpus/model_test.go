@@ -78,6 +78,7 @@ type bindings struct {
 }
 
 type finding struct {
+	Boundary   string        `json:"boundary,omitempty"`
 	Category   string        `json:"category"`
 	Site       site          `json:"site"`
 	Expected   string        `json:"expected,omitempty"`

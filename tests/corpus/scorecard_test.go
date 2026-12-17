@@ -176,7 +176,7 @@ func renderScorecard(s corpusScorecard) string {
 		docs, dirs := l.Facts["boundary/document_pairs"], l.Facts["boundary/directory_pairs"]
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", l.Language, percentage(docs.Found, docs.Expected), percentage(dirs.Found, dirs.Expected))
 	}
-	b.WriteString("\n## Symbol dependencies and calls\n\nDependency recall counts distinct document-to-declaration pairs. Call recall requires the target at the exact call expression. Target precision counts matching and extra targets at internal call and reference sites. Evidence completeness is measured on matched calls.\n\n| Language | Scope | Dependency recall | Call recall | Target precision | Complete call evidence |\n|---|---|---:|---:|---:|---:|\n")
+	b.WriteString("\n## Symbol dependencies and calls\n\nDependency recall counts distinct document-to-declaration pairs. Reference recall checks the target at each identifier. Call recall checks it at the full call expression. Target precision counts matching and extra targets at internal call and reference sites. Evidence completeness is measured on matched calls.\n\n| Language | Scope | Dependency recall | Reference recall | Call recall | Target precision | Complete call evidence |\n|---|---|---:|---:|---:|---:|---:|\n")
 	for _, l := range s.Languages {
 		for _, scope := range []string{"cross_document", "same_document"} {
 			tiers := []string{scope}
@@ -197,7 +197,7 @@ func renderScorecard(s corpusScorecard) string {
 			deps, calls := count("dependencies"), count("calls")
 			refs, evidence := count("references"), count("call_evidence")
 			hits := refs.Found + calls.Found
-			fmt.Fprintf(&b, " %s | %s | %s | %s |\n", percentage(deps.Found, deps.Expected), percentage(calls.Found, calls.Expected),
+			fmt.Fprintf(&b, " %s | %s | %s | %s | %s |\n", percentage(deps.Found, deps.Expected), percentage(refs.Found, refs.Expected), percentage(calls.Found, calls.Expected),
 				percentage(hits, hits+refs.Unexpected+calls.Unexpected), percentage(evidence.Found, evidence.Expected))
 		}
 	}

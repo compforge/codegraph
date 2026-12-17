@@ -67,7 +67,7 @@ func TestScorecardSymbolBoundaries(t *testing.T) {
 		"boundary/same_document/calls":            {Expected: 5, Found: 4},
 	}}
 	text := renderScorecard(summarizeLanguages([]runReport{{Status: "measured", Evaluation: &e}}, time.Time{}, true))
-	if !strings.Contains(text, "| go | cross_document | 66.67% (2/3) | 33.33% (1/3) | 75.00% (3/4) | 100.00% (1/1) |") {
+	if !strings.Contains(text, "| go | cross_document | 66.67% (2/3) | 100.00% (2/2) | 33.33% (1/3) | 75.00% (3/4) | 100.00% (1/1) |") {
 		t.Fatal(text)
 	}
 }
