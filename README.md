@@ -5,6 +5,7 @@ English | [简体中文](README.zh-CN.md)
 CodeGraph is a multilingual static semantic analyzer embedded in Go programs. Languages share a
 [semantic analysis pipeline](docs/compiler.md#编译顺序) and use the Semantic Graph as their intermediate representation.
 Each phase groups passes by semantic goal. Language adapters register the passes they participate in and supply language-specific rules.
+The compiler selects the work for each build from its [analysis level](docs/compiler.md#分析目标与执行计划).
 The final projection exposes symbol dependencies, their source locations and supporting evidence.
 Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 
@@ -70,11 +71,17 @@ Document paths also produce Directory nodes. Both retain their NodeKind; materia
 Recognized formats contribute source, documentation or resource tags. Configurable TagRule patterns add tags such as
 manifest, generated, and dependency to documents and directories; tags classify paths independently of admission policy.
 See [directory and tag semantics](docs/document.md#directory-与路径标签) for customization.
+
+Choose the lowest analysis level that supplies the facts your task needs.
+For example, start with `Options{Level: codegraph.O1}` to [find candidate tests](docs/usage.md#从改动文件查找候选测试) through document dependencies.
+It retains local inference needed to resolve calls and members while omitting some local reads, writes and navigation records.
+Select `codegraph.O0` for declaration structure alone. The default `codegraph.O2` runs all supported analyses.
+
 For a focused analysis graph, set `Options{Admission: codegraph.AnalysisAdmission()}`.
-Binding uses complete source facts, then publication selects types, functions, global data declarations
+Publication selects types, functions, global data declarations
 and structural context, plus local values or fields connecting distinct core entities.
 Import items and source-use nodes are omitted; original relationships survive when both endpoints are selected. Material admission runs before parsing.
-Leaving Admission unset preserves the complete graph. See [admission semantics](docs/admission.md).
+Leaving Admission unset publishes the graph produced by the selected analysis level. See [admission semantics](docs/admission.md).
 
 Other registered grammars primarily provide declaration structure. Coverage varies by language and code
 construct; see [language support and limitations](docs/languages.md) (in Chinese).

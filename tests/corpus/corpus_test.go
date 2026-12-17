@@ -369,21 +369,30 @@ func observeQueries(ctx context.Context, g *cg.Graph, a observed) (observed, err
 			seen[id] = true
 		}
 	}
-	// Keep published endpoints so re-evaluation never reconstructs old levels with a new projector.
+	edges, err := observeDependencies(ctx, g)
+	if err != nil {
+		return observed{}, err
+	}
+	a.Dependencies = edges
+	return a, nil
+}
+
+// Keep published endpoints so re-evaluation never reconstructs old levels with a new projector.
+func observeDependencies(ctx context.Context, g *cg.Graph) ([]dependencyEdge, error) {
 	rows, err := g.Query(ctx, "MATCH (s)-[:depends_on]->(t) RETURN s.id AS src, t.id AS dst ORDER BY s.id, t.id", nil)
 	if err != nil {
-		return observed{}, fmt.Errorf("observe dependency levels: %w", err)
+		return nil, fmt.Errorf("observe dependency levels: %w", err)
 	}
-	a.Dependencies = make([]dependencyEdge, 0, len(rows))
+	edges := make([]dependencyEdge, 0, len(rows))
 	for _, row := range rows {
 		src, okS := row["src"].(string)
 		dst, okT := row["dst"].(string)
 		if !okS || !okT || src == "" || dst == "" {
-			return observed{}, fmt.Errorf("missing dependency endpoints: %v", row)
+			return nil, fmt.Errorf("missing dependency endpoints: %v", row)
 		}
-		a.Dependencies = append(a.Dependencies, dependencyEdge{src, dst})
+		edges = append(edges, dependencyEdge{src, dst})
 	}
-	return a, nil
+	return edges, nil
 }
 
 func nodeValues(nodes []cg.Node) map[string]any {

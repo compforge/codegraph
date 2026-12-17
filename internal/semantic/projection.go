@@ -16,6 +16,7 @@ func (g *Graph) Project(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			navigation := g.Plan.navigation(path, op)
 			u := op.Use
 			_, _, at := u.Syntax(f)
 			for _, p := range op.Targets {
@@ -25,12 +26,17 @@ func (g *Graph) Project(ctx context.Context) error {
 				if err := x.Err(); err != nil {
 					return err
 				}
+				if !navigation {
+					continue
+				}
 				id := x.edgeIDs[edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}]
 				if !slices.Contains(u.Edges, id) {
 					u.Edges = append(u.Edges, id)
 				}
 			}
-			x.Uses[path] = append(x.Uses[path], u)
+			if navigation {
+				x.Uses[path] = append(x.Uses[path], u)
+			}
 		}
 	}
 	return nil

@@ -27,11 +27,15 @@ type compilation struct {
 
 func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
-	files, err := applyResourceRules(ctx, c.files, c.opts.ResourceReferences)
-	if err != nil {
-		return nil, err
+	plan := compiler.Plan(c.opts.Level)
+	report.Analysis.Level = c.opts.Level
+	if !plan.StructureOnly {
+		files, err := applyResourceRules(ctx, c.files, c.opts.ResourceReferences)
+		if err != nil {
+			return nil, err
+		}
+		c.files = files
 	}
-	c.files = files
 	report.Materials.Submitted = len(c.files) + len(c.failures) + len(c.diagnostics)
 	report.Materials.Accepted = len(c.files)
 	report.Materials.Excluded = len(c.diagnostics)
@@ -57,7 +61,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	}
 	scope := semantic.NewBuildScope(c.files, c.opts.ModulePath)
 	scope.Resolution = c.resolution
-	scope, issues := language.Prepare(scope)
+	scope, issues := language.Prepare(scope, plan)
 	for _, p := range report.Documents {
 		f := scope.Files[p]
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
@@ -65,6 +69,12 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
 		}
 		report.Analysis.RawUses += raw
+		for _, issue := range f.Issues {
+			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
+		}
+		if plan.StructureOnly {
+			continue
+		}
 		uses := len(f.ResourceReferences)
 		for range f.CandidateCalls {
 			uses++
@@ -72,20 +82,18 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		for range f.CandidateTypes {
 			uses++
 		}
-		for range f.CandidateReferences {
+		for range plan.CandidateReferences(f) {
 			uses++
 		}
 		if uses > c.opts.Analysis.Uses-report.Analysis.Uses {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: c.opts.Analysis.Uses}
 		}
 		report.Analysis.Uses += uses
-		for _, issue := range f.Issues {
-			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
-		}
 	}
 	limits := c.opts.Analysis
 	config := compiler.Config{
 		Lookup: language.Lookup,
+		Plan:   plan,
 		Limits: semantic.Limits{
 			Entities: limits.Entities, Relations: limits.Relations, Evidence: limits.Evidence,
 			TypeSteps: limits.TypeSteps, FlowSteps: limits.FlowSteps,

@@ -319,7 +319,7 @@ function local(){ interface Item { other:string } }`)
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
+		scope, _ := language.Prepare(semantic.NewBuildScope(files, ""), semantic.AnalysisPlan{})
 		config := compiler.Config{Limits: semantic.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
 		model, err := config.Compile(t.Context(), scope)
 		if err != nil {

@@ -15,6 +15,14 @@ import (
 // +case=An interface argument adds a possible target only after calls bind. Projection preserves both proofs.
 // +link=component://docs/compiler.md
 func TestSemanticGraphPasses(t *testing.T) {
+	for _, level := range []pkg.AnalysisLevel{pkg.O2, pkg.O1} {
+		t.Run(string(level), func(t *testing.T) {
+			checkSemanticGraphPasses(t, Plan(level))
+		})
+	}
+}
+
+func checkSemanticGraphPasses(t *testing.T, plan semantic.AnalysisPlan) {
 	ctx := t.Context()
 	files := map[string]semantic.Facts{}
 	for path, src := range map[string]string{
@@ -27,8 +35,8 @@ func TestSemanticGraphPasses(t *testing.T) {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
-	c := Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""), plan)
+	c := Config{Lookup: language.Lookup, Plan: plan, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 	var projected bool
 	for _, p := range c.passes() {
 		if err := p.run(ctx); err != nil {
@@ -195,7 +203,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
+	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""), semantic.AnalysisPlan{})
 	c := Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
@@ -440,7 +448,7 @@ func startProgram(t *testing.T, sources map[string]string) *compilation {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""))
+	scope, _ := language.Prepare(semantic.NewBuildScope(files, ""), semantic.AnalysisPlan{})
 	return Config{Lookup: language.Lookup, Limits: semantic.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 }
 

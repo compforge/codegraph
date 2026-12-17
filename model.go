@@ -197,6 +197,15 @@ type BuildReport = pkg.BuildReport
 
 type MaterialReport = pkg.MaterialReport
 
+// AnalysisLevel controls how much semantic information a build derives.
+type AnalysisLevel = pkg.AnalysisLevel
+
+const (
+	O0 = pkg.O0 // Declaration structure.
+	O1 = pkg.O1 // Dependencies, prioritizing cross-document targets.
+	O2 = pkg.O2 // Full analysis and navigation (default).
+)
+
 type AnalysisReport = pkg.AnalysisReport
 
 type SelectionReport = pkg.SelectionReport

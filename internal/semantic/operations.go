@@ -84,8 +84,8 @@ func (g *Graph) RecordOperations(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			_, local := f.Local(r)
-			if !r.Candidate(local) {
+			target, local := f.Local(r)
+			if !r.Candidate(local) || g.Plan.omitReference(f, r, target, local) {
 				continue
 			}
 			g.reference(f, i, bound[i], calls[r.Span], local)

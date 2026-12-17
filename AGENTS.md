@@ -3,8 +3,9 @@
 ## 项目定位与边界
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。多种语言以 Semantic Graph 为共享 IR，
-共用一条按语义目标划分 Phase、按事实依赖排列 Pass 的 [Semantic Analysis Pipeline](docs/compiler.md#编译顺序)，
-再将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
+共用一条按语义目标划分 Phase、按事实依赖排列 Pass 的 [Semantic Analysis Pipeline](docs/compiler.md#编译顺序)。
+语言适配器登记规则，编译器按 [Analysis Level](docs/compiler.md#分析目标与执行计划) 制定本轮执行计划，
+将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
 快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
 
 CodeGraph 提供静态代码的**符号依赖视图**。Symbol 的建模价值取决于其影响能跨越多大的声明边界。
@@ -30,7 +31,7 @@ Document → Extract → Facts → Semantic Graph → Projection → Select → 
   将产物写入语义图，后续阶段直接消费。语言适配器[预先登记参与的阶段](docs/compiler.md#语言如何选择-pass)，
   跨阶段事实由本轮语义图持有。装配只负责公共表示、准入和预算。
 - **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
-  Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
+  AnalysisLevel 选择分析深度，AnalysisLimits 限制计算量，Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
 - **粒度**。三层使用各自的节点和关系枚举，直接关系索引在发布前建立。查询按端点、关系类型、
   跳数和预算返回独立结果。调用方把业务问题映射为参数化 Cypher。文件或目录可达性与连续的声明路径分别取证。
 - **证据**。消费侧以已发布的 Node 和 Relation 为事实源。聚合边保留原始关系身份和 Evidence。
@@ -61,9 +62,10 @@ namespaces.go、namespace_index.go       # 从图派生带证据的 namespace �
 references.go                          # 将源码使用位置及其候选目标发布为图事实
 session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
 internal/
-  compiler/                             # 单轮编译、Phase 编排和跨语言 Pass 屏障
+  compiler/                             # 分析目标、执行计划、Phase 编排和跨语言 Pass 屏障
     pass/                               # 语言 Pass 的标识、函数签名和注册表类型
   semantic/                             # 单文件事实和本轮 Semantic Graph
+    plan.go                             # 各 Pass 对候选、数据流和导航记录的选择
     graph.go、entities.go                 # 编译状态与实体索引
     scope.go                            # 单文件作用域事实、名称归属与符号表查找
     flow.go、dataflow.go                 # 控制流图和共享的前向数据流求解器

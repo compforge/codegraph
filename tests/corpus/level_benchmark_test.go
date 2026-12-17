@@ -1,0 +1,72 @@
+package corpus_test
+
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
+
+// Compare compilation and publication over one set of detached facts.
+// Exclude archive loading, parsing, oracle generation and query execution.
+func BenchmarkAnalysisLevels(b *testing.B) {
+	if *corpusNames != "doctor" {
+		b.Skip("requires -corpus=doctor")
+	}
+	repos, err := readRepositories("typescript/repos.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+	var repo repository
+	for _, r := range repos {
+		if r.Name == "doctor" {
+			repo = r
+			break
+		}
+	}
+	if repo.Name == "" {
+		b.Fatal("doctor missing from corpus")
+	}
+	ctx, root := b.Context(), b.TempDir()
+	if err := prepare(ctx, repo, root); err != nil {
+		b.Fatal(err)
+	}
+	const profile = "typescript/doctor.json"
+	o, docs, _, _, err := loadTypeScriptOracle(ctx, root, profile)
+	if err != nil {
+		b.Fatal(err)
+	}
+	_, entries, err := workspaceEntries(root, profile, docs)
+	if err != nil {
+		b.Fatal(err)
+	}
+	opts := corpusOptions(o.Module)
+	extractor, err := cg.NewBuilder(repo.Commit, opts)
+	if err != nil {
+		b.Fatal(err)
+	}
+	var facts []cg.Facts
+	for _, doc := range docs {
+		f, err := extractor.Extract(ctx, doc)
+		if err != nil {
+			b.Fatal(err)
+		}
+		facts = append(facts, f)
+	}
+	opts.ResolutionContext = workspaceResolution(entries, facts)
+	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+		b.Run(string(level), func(b *testing.B) {
+			config := opts
+			config.Level = level
+			b.ReportAllocs()
+			var analysis int64
+			for b.Loop() {
+				_, r, err := buildFacts(ctx, config, repo.Commit, facts)
+				if err != nil {
+					b.Fatal(err)
+				}
+				analysis += r.Analysis.Duration.Nanoseconds()
+			}
+			b.ReportMetric(float64(analysis)/float64(b.N), "analysis-ns/op")
+		})
+	}
+}

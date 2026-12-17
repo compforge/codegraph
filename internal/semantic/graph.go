@@ -6,6 +6,7 @@ package semantic
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/compiler.md
 type Graph struct {
+	Plan        AnalysisPlan
 	Scope       BuildScope
 	Index       *Index
 	Hierarchy   *TypeHierarchy

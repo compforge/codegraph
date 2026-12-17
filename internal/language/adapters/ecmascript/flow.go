@@ -83,7 +83,7 @@ func controlFlow(ctx context.Context, g *semantic.Graph, paths []string, limit i
 				flow.Exit = end
 			}
 		}
-		g.Flow[path] = flow
+		g.SetControlFlow(path, flow)
 	}
 	return ctx.Err()
 }
