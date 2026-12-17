@@ -305,8 +305,10 @@ TS / TSX 对无显式注解的 `const` 函数别名沿初始化位置追踪，�
 
 TS / TSX 的 [控制流分析](compiler.md#控制流与类型收窄)覆盖 `if`、三元表达式、`&&` 和 `||` 的短路路径，以及 `return` 和 `throw`。
 局部变量或参数通过 `instanceof` 检查后，可在匹配路径读取实例字段或调用方法。重新赋值会使旧类型证据失效。
+在 `if (x instanceof Holder) { const h = x; h.job.Run() }` 中，`h` 继承该读取位置的类型。
+若 `Holder.job` 的声明类型为 `Job`，[联合推导](compiler.md#固定点求解)可沿字段或有返回注解的方法找到跨文件的 `Job.Run`。
 同名的块级变量独立追踪。`while`、`do … while`、`for`、`for … in` 和 `for … of` 支持循环回边与无标签的 `break`、`continue`。
-带标签的语句、异常处理和延迟执行的函数体不继承路径证据。普通 JavaScript 跳过这三个 Pass。
+带标签的语句、异常处理和延迟执行的函数体不继承路径证据。普通 JavaScript 跳过控制流和类型推导相关的 Pass。
 见[分支、函数候选与 JSX 用例](../tests/semantics/typescript_flow_test.go)。
 
 类名通过当前作用域、值导入或命名空间导入唯一定位到 Class 时，可以沿转导出和 `const` 别名查找静态成员。

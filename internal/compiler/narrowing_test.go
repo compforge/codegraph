@@ -35,7 +35,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 			if targets := c.Names[guard].Targets; len(targets) != 1 || targets[0].Ref != class {
 				t.Fatalf("test operand: %+v", targets)
 			}
-		case "expressions":
+		case "guard operands":
 			types := c.Values.Read(semantic.ExpressionKey{Path: guard.Path, Span: guard.Span})
 			if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != semantic.ClassValueLayer || len(c.Narrowed) != 0 {
 				t.Fatalf("guard type: %+v", types)
@@ -45,7 +45,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 			if typ.Symbol.Anchor != class || len(typ.Layers) != 0 || len(c.Selections) != 0 {
 				t.Fatalf("instance: %+v", typ)
 			}
-		case "members":
+		case "inference":
 			sel := c.Selections[member]
 			if len(sel.Members) != 1 || sel.Members[0].Ref != method || len(c.Calls) != 0 {
 				t.Fatalf("selector: %+v", sel)

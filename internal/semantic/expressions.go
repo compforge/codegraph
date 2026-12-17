@@ -20,6 +20,16 @@ type ValueFlow struct {
 	TypeParameters map[Span][]string
 }
 
+// HasOperand reports whether detached syntax can seed receiver inference.
+func (v *ValueFlow) HasOperand(site Span) bool {
+	if v == nil {
+		return false
+	}
+	_, expr := v.Values[site]
+	_, callback := v.Callbacks[site]
+	return expr || callback
+}
+
 func (v *ValueFlow) RecordCopy(site, input Span, name string) {
 	if v.Copies == nil {
 		v.Copies = make(map[Span]Span)

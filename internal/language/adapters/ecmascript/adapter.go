@@ -45,11 +45,11 @@ func Passes(language string) pass.Set {
 	if language == "typescript" || language == "tsx" {
 		passes[pass.ControlFlow] = controlFlow
 		passes[pass.ReachingDefinitions] = semantic.FindReachingDefinitions
+		passes[pass.GuardOperands] = rules.GuardOperands
 		passes[pass.TypeNarrowing] = semantic.NarrowTypes
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures
-		passes[pass.Expressions] = rules.Expressions
-		passes[pass.Members] = rules.Members
+		passes[pass.Inference] = rules.Inference
 	}
 	return passes
 }

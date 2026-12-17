@@ -12,7 +12,7 @@ type AnalysisLimits struct {
 	Uses           int // Semantic candidates selected by the plan after scope filtering.
 	Relations      int // Distinct internal relation occurrences.
 	Evidence       int // Internal proofs; remaining capacity also bounds candidate expansion.
-	TypeSteps      int // Expression evaluations and candidate processing.
+	TypeSteps      int // Expression and member analysis visits and candidates.
 	FlowSteps      int // CFG transfers and propagation of definitions and type proofs.
 	SelectionSteps int // Entity selection and bridge propagation work.
 }
