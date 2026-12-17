@@ -1,8 +1,6 @@
 package module
 
 import (
-	"slices"
-
 	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -10,10 +8,8 @@ import (
 // Static and instance members shadow inherited names independently.
 // Resolve shadowing before selecting which kinds can supply the next type.
 func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.MethodTarget, error) {
-	for _, filter := range t.Filters {
-		if slices.Contains(filter.Names, name) != filter.Include {
-			return nil, nil
-		}
+	if !t.AllowsMember(name) {
+		return nil, nil
 	}
 	static := wrappedBy(t, semantic.ClassValueLayer)
 	enum := wrappedBy(t, semantic.EnumValueLayer)
@@ -48,20 +44,29 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 	}, v.limit)
 }
 
-// Name lookup resolves shadowing before the operation selects methods or data.
-func memberBindings(files map[string]semantic.Facts, matches []semantic.MethodTarget, use pkg.RelationKind) []bindingTarget {
-	var targets []bindingTarget
-	for _, match := range matches {
-		target := match.BindingTarget
+// +spec=Check the operation before combining branches. A name shared by a
+// field and a method does not establish a callable on a union.
+// +link=component://docs/languages.md
+func selectUse(files map[string]semantic.Facts, selection semantic.Selection, use pkg.RelationKind) semantic.Selection {
+	if len(selection.Parts) > 0 {
+		return selectCompoundUse(files, selection, use)
+	}
+	out := semantic.Selection{Receiver: selection.Receiver, Known: selection.Known}
+	for _, match := range selection.Members {
 		d := files[match.Path].Declarations[match.Declaration]
 		kind := d.Kind
+		// A callee token may read a function-valued field. Only method
+		// declarations supply dispatch targets for the call itself.
+		if use == pkg.Calls && kind != "method" {
+			continue
+		}
 		if kind == "constant" && use != semantic.NameUse && use != pkg.Reads {
 			continue
 		}
 		if kind == "method" {
 			switch accessor(d) {
 			case "get":
-				if use == pkg.Writes || use == semantic.ReadWriteUse || use == semantic.CallTargetUse {
+				if use == pkg.Writes || use == semantic.ReadWriteUse || use == semantic.CallTargetUse || use == pkg.Calls {
 					continue
 				}
 			case "set":
@@ -69,17 +74,41 @@ func memberBindings(files map[string]semantic.Facts, matches []semantic.MethodTa
 					continue
 				}
 			default:
-				if use != semantic.CallTargetUse {
+				if use != semantic.CallTargetUse && use != pkg.Calls {
 					continue
 				}
 			}
 		}
-		if match.Inherited || len(matches) > 1 || kind == "field" || kind == "method" {
-			target.Confidence = target.Confidence.Weaker(semantic.Constrained)
+		if match.Inherited || len(selection.Members) > 1 || kind == "field" || kind == "method" {
+			match.Confidence = match.Confidence.Weaker(semantic.Constrained)
 		}
-		targets = append(targets, target)
+		out.Members = append(out.Members, match)
 	}
-	return targets
+	return out
+}
+
+func selectCompoundUse(files map[string]semantic.Facts, selection semantic.Selection, use pkg.RelationKind) semantic.Selection {
+	out := semantic.Selection{Receiver: selection.Receiver, Known: selection.Known}
+	seen := map[Ref]bool{}
+	for _, part := range selection.Parts {
+		selected := selectUse(files, part, use)
+		if len(selected.Members) == 0 {
+			if selection.Receiver.Compound.Kind == semantic.Union {
+				return semantic.Selection{}
+			}
+			continue
+		}
+		// Keep each receiver for result inference even when two paths
+		// share a declaration instantiated with different type arguments.
+		out.Parts = append(out.Parts, selected)
+		for _, m := range selected.Members {
+			if !seen[m.Ref] {
+				seen[m.Ref] = true
+				out.Members = append(out.Members, m)
+			}
+		}
+	}
+	return out
 }
 
 func accessor(d semantic.Declaration) string {

@@ -13,7 +13,8 @@ import (
 type ReadType func(ExpressionKey) TypeSet
 type TypeRule func(ExpressionKey, ReadType) (TypeSet, error)
 
-func (f *ValueGraph) charge(count int) error {
+// Charge accounts for type work done by a language rule or a solver task.
+func (f *ValueGraph) Charge(count int) error {
 	if f.limit > 0 && count > f.limit-f.Steps {
 		return &LimitError{"TypeSteps", f.Steps, count, f.limit}
 	}
@@ -22,6 +23,12 @@ func (f *ValueGraph) charge(count int) error {
 }
 
 func (old Type) SameType(next Type) bool {
+	if old.Compound != next.Compound {
+		if old.Compound == nil || next.Compound == nil || old.Compound.Kind != next.Compound.Kind ||
+			!slices.EqualFunc(old.Compound.Parts, next.Compound.Parts, Type.SameType) {
+			return false
+		}
+	}
 	return old.Symbol == next.Symbol && old.Structural == next.Structural && old.Application == next.Application &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)
 }
@@ -151,7 +158,7 @@ func (r *inferenceRun) readMember(key MemberKey) Selection {
 }
 
 func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
-	if err := r.Values.charge(1); err != nil {
+	if err := r.Values.Charge(1); err != nil {
 		return false, err
 	}
 	read := func(key ExpressionKey) TypeSet {
@@ -164,7 +171,7 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := r.Values.charge(len(produced)); err != nil {
+	if err := r.Values.Charge(len(produced)); err != nil {
 		return false, err
 	}
 	changed := false
@@ -177,7 +184,7 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 }
 
 func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
-	if err := r.Values.charge(1); err != nil {
+	if err := r.Values.Charge(1); err != nil {
 		return false, err
 	}
 	types := r.readType(f.key.Receiver)
@@ -191,14 +198,11 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 	if f.selection.Known && f.selection.Receiver.Confidence == t.Confidence {
 		return false, nil
 	}
-	members, err := r.Member(t, f.key.Name)
+	selection, err := r.lookup(t, f.key.Name)
 	if err != nil {
 		return false, err
 	}
-	if err := r.Values.charge(len(members)); err != nil {
-		return false, err
-	}
-	f.selection = Selection{Receiver: t, Known: true, Members: members}
+	f.selection = selection
 	return true, nil
 }
 

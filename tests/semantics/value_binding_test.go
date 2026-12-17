@@ -65,7 +65,7 @@ export function run(xs: Items, m: Merged, b: Box) {
 
 func TestUnknownReceiversDoNotBorrowMembers(t *testing.T) {
 	source := `interface Item { title: string }
-type Choice = {title: string} | {title: number}
+type Choice = {title: string} | {other: number}
 class Holder {static title: string}
 function unknown(x:any) {return x.title}
 function shadow<Item>(x:Item) {return x.title}
@@ -93,7 +93,7 @@ function cycle() {const x=y, y=x;return x.title}
 	}
 	for line := 4; line <= 9; line++ {
 		reason := "receiver_type_unknown"
-		if line == 7 || line == 8 {
+		if line == 6 || line == 7 || line == 8 {
 			reason = "member_not_bound"
 		}
 		if reasons[line] != reason {
@@ -703,7 +703,7 @@ export async function read(m: Maybe, c: Catalog | null, i: undefined | /* absent
 // +case=Unsupported or unbound alternatives still count as alternatives. A string literal is not a nullish type.
 func TestNullableMemberBoundaries(t *testing.T) {
 	const source = `interface A { label: string }
-interface B { label: string }
+interface B { other: string }
 function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A | void, e: null | undefined) {
     return [a?.label, b?.label, c.label, d?.label, e?.label]
 }`
@@ -718,14 +718,14 @@ function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A |
 			}
 		}
 	}
-	gaps := 0
+	reasons := map[string]int{}
 	for _, d := range report.Diagnostics {
-		if d.Message == "label" && d.Reason == "receiver_type_unknown" {
-			gaps++
+		if d.Message == "label" {
+			reasons[d.Reason]++
 		}
 	}
-	if gaps != 5 {
-		t.Fatalf("expected five unresolved receivers, got %+v", report.Diagnostics)
+	if reasons["member_not_bound"] != 1 || reasons["receiver_type_unknown"] != 4 {
+		t.Fatalf("expected one missing shared member and four unknown receivers, got %+v", report.Diagnostics)
 	}
 }
 

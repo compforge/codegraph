@@ -227,6 +227,19 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 为表达式和成员分析的每次任务执行及每个产出候选计费，`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`BuildReport.Analysis` 分别记录实际消耗。
 
+#### 复合类型与候选集合
+
+`TypeSet` 记录一次求值发现的候选。`Type` 表示其中一个类型，可以带有联合或交叉结构。
+例如 `A | B` 是一个接收者。将它拆成两个独立候选会丢失“所有分支都必须支持本次操作”这一前提，
+也会让某一分支先收敛时产生的成员边难以撤回。
+
+1. 语言前端用 `Composition[ValueExpr]` 保留操作符和书写位置。绑定后得到
+   `Composition[Type]`，每个组成类型独立保留声明、泛型应用位置和成员过滤条件。
+2. 成员查找按原结构保存各分支的 `Selection`，分支访问和候选均计入 `TypeSteps`。
+   求解器只调度有依赖的事实，整个接收者及其成员选择一起提交。
+3. 语言规则按操作组合查找结果。继续求值需要每条路径的类型信息，投影到 Symbol Graph 时按目标声明去重。
+   复合类型自身不增加公共节点。详见 [TypeScript 成员规则](languages.md#联合与交叉类型)。
+
 [Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。

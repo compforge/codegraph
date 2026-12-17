@@ -50,6 +50,8 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
+	// Parts mirror a compound receiver until the language checks the requested operation.
+	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
 	Known    bool
@@ -130,4 +132,34 @@ func (b CallableBinding) Proofs() []UseBinding {
 		proofs = append(proofs, UseBinding{Target: t.Ref, Confidence: t.Confidence, Basis: b.Basis})
 	}
 	return proofs
+}
+
+// +spec=Every constituent lookup consumes the same type budget as a plain receiver.
+// A failed lookup cannot publish a partial set of branches.
+// +link=component://docs/analysis.md#固定点求解
+func (r Inference) lookup(t Type, name string) (Selection, error) {
+	s := Selection{Receiver: t, Known: true}
+	if t.Compound == nil {
+		members, err := r.Member(t, name)
+		if err != nil {
+			return Selection{}, err
+		}
+		s.Members = members
+		return s, r.Values.Charge(len(members))
+	}
+	if len(t.Layers) != 0 || !t.AllowsMember(name) {
+		return s, nil
+	}
+	if err := r.Values.Charge(len(t.Compound.Parts)); err != nil {
+		return Selection{}, err
+	}
+	for _, part := range t.Compound.Parts {
+		part.Confidence = part.Confidence.Weaker(t.Confidence)
+		child, err := r.lookup(part, name)
+		if err != nil {
+			return Selection{}, err
+		}
+		s.Parts = append(s.Parts, child)
+	}
+	return s, nil
 }

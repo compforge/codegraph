@@ -12,6 +12,30 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 {
 		confidence = semantic.Constrained
 	}
+	if expr.Op == semantic.CompoundType {
+		if err := v.graph.Values.Charge(len(expr.Compound.Parts)); err != nil {
+			return semantic.Type{}, err
+		}
+		parts := make([]semantic.Type, 0, len(expr.Compound.Parts))
+		for _, part := range expr.Compound.Parts {
+			if err := v.ctx.Err(); err != nil {
+				return semantic.Type{}, err
+			}
+			t, err := v.declared(f, part, read)
+			if err != nil {
+				return semantic.Type{}, err
+			}
+			if t.Known() {
+				parts = append(parts, t)
+			}
+		}
+		// Record every dependency before deciding whether this application
+		// can be published. A missing branch may acquire a type on the next solve.
+		if len(parts) < 2 || len(parts) != len(expr.Compound.Parts) {
+			return semantic.Type{}, nil
+		}
+		return wrapType(compoundType(expr.Compound.Kind, parts), expr, semantic.Constrained), nil
+	}
 	if expr.Op == semantic.ObjectType {
 		return semantic.Type{Structural: semantic.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}, nil
 	}
@@ -137,4 +161,23 @@ func (v *valueResolver) memberArgument(receiver semantic.Type, member Ref, expr 
 	}
 	t, err := v.declared(source, source.Values.TypeArguments[site.Span][i], read)
 	return wrapType(t, expr, semantic.Constrained), err
+}
+
+// Take ownership of the newly resolved parts. Common array and promise
+// layers are consumed before looking up a member on the element or result.
+func compoundType(kind semantic.CompositionKind, parts []semantic.Type) semantic.Type {
+	confidence := semantic.Constrained
+	common := parts[0].Layers
+	for _, part := range parts {
+		confidence = confidence.Weaker(part.Confidence)
+		n := 0
+		for n < len(common) && n < len(part.Layers) && common[n] == part.Layers[n] {
+			n++
+		}
+		common = common[:n]
+	}
+	for i := range parts {
+		parts[i].Layers = parts[i].Layers[len(common):]
+	}
+	return semantic.Type{Compound: &semantic.Composition[semantic.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
 }

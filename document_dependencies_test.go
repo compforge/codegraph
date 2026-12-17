@@ -173,3 +173,45 @@ func TestAppliedTypeDependency(t *testing.T) {
 		}
 	}
 }
+
+// +case=Both projections retain the two declarations behind one union read.
+// A branch-only field contributes no evidence.
+// +link=component://docs/languages.md
+func TestCompoundTypeDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte("import { Item } from '../api/item'; function read(x: Item) { return [x.label, x.extra] }")},
+		{Path: "api/item.ts", Content: []byte("import { A, B } from '../data/models'; export type Item = A | B")},
+		{Path: "data/models.ts", Content: []byte("export interface A {label: string; extra: string} export interface B {label: number}")},
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		g, _, err := Build(t.Context(), "compound", docs, Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`MATCH (:Document {path:'app/use.ts'})-[d:depends_on]->(:Document {path:'data/models.ts'}) RETURN d`,
+			`MATCH (:Directory {path:'app'})-[d:depends_on]->(:Directory {path:'data'}) RETURN d`,
+		} {
+			rows := query(t, g, q, nil)
+			if level == O0 && len(rows) == 0 {
+				continue
+			}
+			if level == O0 || len(rows) != 1 {
+				t.Fatalf("%s %s: %v", level, q, rows)
+			}
+			var names []string
+			for _, id := range rows[0]["d"].(Relation).SourceRelationIDs {
+				proof := g.relations[id]
+				target, _ := g.Node(proof.Target)
+				if proof.Kind != Reads || proof.Confidence != Constrained || proof.Location.Path != "app/use.ts" || len(proof.Evidence) == 0 || proof.Evidence[0].Basis != "typed_member" {
+					t.Fatalf("%s unexpected proof: %+v", level, proof)
+				}
+				names = append(names, target.QualifiedName)
+			}
+			slices.Sort(names)
+			if !slices.Equal(names, []string{"A.label", "B.label"}) {
+				t.Errorf("%s %s: %v", level, q, names)
+			}
+		}
+	}
+}

@@ -45,13 +45,23 @@ type MemberFilter struct {
 	Names   []string
 }
 
+func (t Type) AllowsMember(name string) bool {
+	for _, filter := range t.Filters {
+		if slices.Contains(filter.Names, name) != filter.Include {
+			return false
+		}
+	}
+	return true
+}
+
 func (f MemberFilter) equal(other MemberFilter) bool {
 	return f.Include == other.Include && slices.Equal(f.Names, other.Names)
 }
 
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
-	Op ValueOp
+	Op       ValueOp
+	Compound *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
 	// Application spans the named type and its explicit arguments. Input locates the name.
@@ -82,6 +92,7 @@ type ValueOp uint8
 const (
 	NamedType ValueOp = iota + 1
 	ObjectType
+	CompoundType
 	ConstructedType
 	InstanceType  // an instance of a proven class value
 	ReceiverValue // Input is the declaring class name, Layers distinguishes static access.
