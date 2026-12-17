@@ -1,8 +1,6 @@
 package module
 
 import (
-	"slices"
-
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
@@ -52,23 +50,12 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 		return nil, nil
 	}
 	typ := params[hint.Position]
-	if typ.Generic {
+	if typ.Application.End != 0 {
 		return nil, nil
 	}
 	t := resolved[hint.Position]
-	if typ.Op == semantic.NamedType && typ.Qualifier == "" {
-		if i := slices.Index(source.Values.TypeParameters[parent.NameSpan], typ.Name); i >= 0 {
-			site := owner.Application
-			if site.Path == "" || len(typ.Layers) != 0 || len(typ.Filters) != 0 {
-				return nil, nil
-			}
-			source = v.files[site.Path]
-			args := source.Values.TypeArguments[site.Span]
-			if i >= len(args) {
-				return nil, nil
-			}
-			t, err = v.declared(source, args[i], read)
-		}
+	if !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+		t, err = v.memberArgument(owner, m.Ref, typ, read)
 	}
 	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
 		return nil, err

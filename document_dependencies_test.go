@@ -136,3 +136,40 @@ func TestDocumentMixedImportProofs(t *testing.T) {
 		}
 	}
 }
+
+// +case=A concrete type argument can prove a dependency absent from the consumer's imports.
+// +link=component://docs/languages.md
+func TestAppliedTypeDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/read.ts", Content: []byte("import type { Result } from '../api/result'; export function read(r: Result) { return r.item.title }")},
+		{Path: "api/result.ts", Content: []byte("import type { Row } from '../data/row'; interface Box<T> { item: T }; export type Result = Box<Row>")},
+		{Path: "data/row.ts", Content: []byte("export interface Row { title: string }")},
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		g, _, err := Build(t.Context(), "applied", docs, Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`MATCH (:Document {path:'app/read.ts'})-[d:depends_on]->(:Document {path:'data/row.ts'}) RETURN d`,
+			`MATCH (:Directory {path:'app'})-[d:depends_on]->(:Directory {path:'data'}) RETURN d`,
+		} {
+			rows := query(t, g, q, nil)
+			if level == O0 && len(rows) == 0 {
+				continue
+			}
+			if level == O0 || len(rows) != 1 {
+				t.Fatalf("%s %s: %v", level, q, rows)
+			}
+			ids := rows[0]["d"].(Relation).SourceRelationIDs
+			if len(ids) != 1 {
+				t.Fatalf("%s source relations: %v", level, ids)
+			}
+			proof := g.relations[ids[0]]
+			target, _ := g.Node(proof.Target)
+			if proof.Kind != Reads || proof.Confidence != Constrained || proof.Location.Path != "app/read.ts" || target.QualifiedName != "Row.title" || len(proof.Evidence) == 0 || proof.Evidence[0].Basis != "typed_member" {
+				t.Fatalf("%s unexpected proof: %+v", level, proof)
+			}
+		}
+	}
+}

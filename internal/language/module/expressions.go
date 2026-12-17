@@ -100,8 +100,8 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 		b := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: site.Span}]
 		if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
 			target := b.Targets[0]
-			if v.files[target.Path].Declarations[target.Declaration].Kind == "class" {
-				return semantic.TypeSet{v.classType(target)}, nil
+			if t, ok := v.staticType(target); ok {
+				return semantic.TypeSet{t}, nil
 			}
 		}
 		if b.Local.End == 0 {
@@ -133,7 +133,7 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 	case semantic.AliasValue, semantic.ElementValue, semantic.MemberValue, semantic.MethodResult, semantic.AwaitValue, semantic.ContextualElement:
 		inputs := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) == 0 && expr.Op == semantic.MemberValue {
-			return v.importedClass(f, expr)
+			return v.importedValue(f, expr)
 		}
 		if len(inputs) != 1 {
 			return nil, nil
@@ -148,8 +148,8 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 }
 
 // A module namespace has no instance type. A statically selected export
-// can still supply a class value, including a destructured dynamic import.
-func (v *valueResolver) importedClass(f semantic.Facts, expr semantic.ValueExpr) (semantic.TypeSet, error) {
+// can still supply a class or enum value, including a destructured dynamic import.
+func (v *valueResolver) importedValue(f semantic.Facts, expr semantic.ValueExpr) (semantic.TypeSet, error) {
 	var targets []bindingTarget
 	var err error
 	if item, ok := f.Lexical.InlineImport(expr.Selector); ok {
@@ -159,10 +159,13 @@ func (v *valueResolver) importedClass(f semantic.Facts, expr semantic.ValueExpr)
 		binding, err = v.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
 		targets = binding.Targets
 	}
-	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {
+	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
 		return nil, err
 	}
-	return semantic.TypeSet{v.classType(targets[0])}, nil
+	if t, ok := v.staticType(targets[0]); ok {
+		return semantic.TypeSet{t}, nil
+	}
+	return nil, nil
 }
 
 func wrappedBy(t semantic.Type, layer semantic.TypeLayer) bool {
@@ -211,10 +214,10 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 		return v.methodResult(f, input, expr, read, member)
 	case semantic.CallResult:
 		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
-		return v.resultType(targets, expr.Op, read)
+		return v.resultType(targets, input, expr.Op, read)
 	case semantic.MemberValue:
 		matches := member(memberKey(f, expr)).Members
-		return v.resultType(memberBindings(v.files, matches, pkg.Reads), expr.Op, read)
+		return v.resultType(memberBindings(v.files, matches, pkg.Reads), input, expr.Op, read)
 	}
 	return semantic.Type{}, nil
 }
@@ -243,10 +246,10 @@ func (v *valueResolver) methodResult(f semantic.Facts, input semantic.Type, expr
 	}
 	// An annotated method describes the return contract, not runtime dispatch.
 	target.Confidence = target.Confidence.Weaker(semantic.Constrained)
-	return v.resultType([]bindingTarget{target}, expr.Op, read)
+	return v.resultType([]bindingTarget{target}, input, expr.Op, read)
 }
 
-func (v *valueResolver) resultType(targets []bindingTarget, op semantic.ValueOp, read semantic.ReadType) (semantic.Type, error) {
+func (v *valueResolver) resultType(targets []bindingTarget, receiver semantic.Type, op semantic.ValueOp, read semantic.ReadType) (semantic.Type, error) {
 	if len(targets) != 1 || !targets[0].IsDeclaration() {
 		return semantic.Type{}, nil
 	}
@@ -255,17 +258,23 @@ func (v *valueResolver) resultType(targets []bindingTarget, op semantic.ValueOp,
 	if owner.Values == nil {
 		return semantic.Type{}, nil
 	}
-	at := owner.Declarations[target.Declaration].NameSpan
-	if op == semantic.CallResult || op == semantic.MethodResult || accessor(owner.Declarations[target.Declaration]) == "get" {
+	d := owner.Declarations[target.Declaration]
+	annotation := owner.Values.Values[d.NameSpan]
+	var t semantic.Type
+	var err error
+	if op == semantic.CallResult || op == semantic.MethodResult || accessor(d) == "get" {
 		results := v.graph.Signatures[target.Ref].Results
 		if len(results) != 1 {
 			return semantic.Type{}, nil
 		}
-		t := results[0]
-		t.Confidence = t.Confidence.Weaker(target.Confidence)
-		return t, nil
+		t = results[0]
+		annotation = owner.Values.Results[d.NameSpan]
+	} else {
+		t, err = v.declared(owner, annotation, read)
 	}
-	t, err := v.declared(owner, owner.Values.Values[at], read)
+	if err == nil && receiver.Symbol.Anchor.IsDeclaration() && !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+		t, err = v.memberArgument(receiver, target.Ref, annotation, read)
+	}
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err
 }

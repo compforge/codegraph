@@ -27,9 +27,23 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		types.expressions[Span{Start: int(fact.StartByte), End: int(fact.EndByte)}] = fact
 	}
 	for _, fact := range facts.TypeExpressions {
-		if fact.NodeType == "type_alias_declaration" && !fact.Incomplete && len(fact.Operands) == 1 {
-			owner := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
-			flow.Values[owner] = types.valueType(types.node(fact.Operands[0]), true)
+		if fact.Incomplete || len(fact.Operands) == 0 {
+			continue
+		}
+		at := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
+		switch fact.NodeType {
+		case "type_alias_declaration":
+			if len(fact.Operands) == 1 {
+				flow.Values[at] = types.valueType(types.node(fact.Operands[0]))
+			}
+		case "generic_type":
+			// Each application owns its operands. Nested applications are indexed
+			// independently, without recursively expanding their arguments.
+			args := make([]semantic.ValueExpr, len(fact.Operands))
+			for i, arg := range fact.Operands {
+				args[i] = types.valueType(types.node(arg))
+			}
+			flow.TypeArguments[Span{Start: int(fact.StartByte), End: int(fact.EndByte)}] = args
 		}
 	}
 	members := map[Span]int{}
@@ -39,7 +53,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 	}
 	annotation := func(start, end uint32) semantic.ValueExpr {
-		return types.valueType(syntax.NodeAtExactRange(root, start, end), false)
+		return types.valueType(syntax.NodeAtExactRange(root, start, end))
 	}
 	for _, d := range facts.Declarations {
 		if d.Type != "" {
@@ -49,8 +63,6 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	for _, s := range facts.Signatures {
 		signature := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
-		// A generic method may shadow its interface's type parameters.
-		contextual := s.NodeType == "method_signature" && len(s.TypeParameters) == 0 || s.Kind == "function"
 		for _, p := range s.Parameters {
 			// TypeScript's explicit this parameter has no argument position.
 			if p.Name == "this" || p.Name == "" && p.Type != "" && isThisParameter(root, lang, p) {
@@ -58,7 +70,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			var param semantic.ValueExpr
 			if p.Type != "" && !p.Variadic {
-				param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte), contextual)
+				param = types.valueType(syntax.NodeAtExactRange(root, p.TypeStartByte, p.TypeEndByte))
 			}
 			flow.Parameters[signature] = append(flow.Parameters[signature], param)
 			if p.Type == "" || p.Variadic {
@@ -116,7 +128,20 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		switch n.Type(lang) {
-		case "interface_declaration":
+		case "extends_clause":
+			// Class heritage spells the base value and type arguments as siblings.
+			base, args := field("value"), field("type_arguments")
+			if base == nil || args == nil || args.HasError() {
+				return
+			}
+			at := Span{Start: int(base.StartByte()), End: int(args.EndByte())}
+			for i := 0; i < args.NamedChildCount(); i++ {
+				arg := args.NamedChild(i)
+				if arg.Type(lang) != "comment" {
+					flow.TypeArguments[at] = append(flow.TypeArguments[at], types.valueType(arg))
+				}
+			}
+		case "interface_declaration", "class_declaration":
 			if params := field("type_parameters"); params != nil {
 				at := syntax.NodeSpan(field("name"))
 				for i := 0; i < params.NamedChildCount(); i++ {
@@ -137,7 +162,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				return
 			}
 			if ann := field("type"); ann != nil {
-				flow.Values[at] = types.valueType(ann, false)
+				flow.Values[at] = types.valueType(ann)
 			} else if init := field("value"); init != nil {
 				flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(init)}
 			}
@@ -206,7 +231,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					continue
 				}
 				if ann := d.ChildByFieldName("type", lang); ann != nil {
-					flow.Values[at] = types.valueType(ann, false)
+					flow.Values[at] = types.valueType(ann)
 				} else {
 					flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(value)}
 				}

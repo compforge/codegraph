@@ -101,7 +101,7 @@ func (r *typeReader) recordCallbackSignature(n *gts.Node) {
 		if pattern == nil || pattern.Type(lang) != "identifier" {
 			break
 		}
-		typ := r.valueType(param.ChildByFieldName("type", lang), false)
+		typ := r.valueType(param.ChildByFieldName("type", lang))
 		f.Values.Parameters[at] = append(f.Values.Parameters[at], typ)
 	}
 }
@@ -118,7 +118,7 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
 			switch owner.Type(lang) {
 			case "function_declaration", "method_definition", "arrow_function", "function_expression":
-				hint.Contract = r.valueType(owner.ChildByFieldName("return_type", lang), true)
+				hint.Contract = r.valueType(owner.ChildByFieldName("return_type", lang))
 				// An async return expression supplies the fulfilled value.
 				if len(hint.Contract.Layers) > 0 && hint.Contract.Layers[0] == semantic.PromiseLayer {
 					for i := 0; i < owner.ChildCount(); i++ {
@@ -134,7 +134,7 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 			break
 		}
 	case "variable_declarator":
-		hint.Contract = r.valueType(parent.ChildByFieldName("type", lang), true)
+		hint.Contract = r.valueType(parent.ChildByFieldName("type", lang))
 	case "arguments":
 		call := parent.Parent()
 		if call == nil || call.Type(lang) != "call_expression" {

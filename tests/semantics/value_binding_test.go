@@ -787,6 +787,7 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 				strings.Index(use, "catalog.find"):               {"Catalog.find", cg.Calls},
 				strings.Index(use, "key ="):                      {"Page.key", cg.Writes},
 				strings.Index(use, "value.hidden"):               {"Page.value", cg.Reads},
+				strings.LastIndex(use, "hidden"):                 {"Row.hidden", cg.Reads},
 				strings.Index(use, "page.meta") + len("page."):   {"Page.meta", cg.Reads},
 				strings.Index(use, "alias.meta") + len("alias."): {"Page.meta", cg.Reads},
 				strings.Index(use, "first.meta") + len("first."): {"Page.meta", cg.Reads},
@@ -805,7 +806,11 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 				}
 				at := r.Location.StartByte
 				expected := want[at]
-				if n.Location.Path != "model.ts" || n.QualifiedName != expected.name || r.Kind != expected.kind || r.Confidence != cg.Constrained {
+				targetPath := "model.ts"
+				if expected.name == "Row.hidden" {
+					targetPath = path
+				}
+				if n.Location.Path != targetPath || n.QualifiedName != expected.name || r.Kind != expected.kind || r.Confidence != cg.Constrained {
 					t.Errorf("unexpected %s %s at %d (%s), want %+v", r.Kind, n.QualifiedName, at, r.Confidence, expected)
 				}
 				delete(want, at)
@@ -1456,5 +1461,79 @@ export default () => 1`
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing exports %v", want)
+	}
+}
+
+// +case=An applied type can supply a member type across documents. A shadowing method parameter or unknown argument cannot.
+// +link=component://docs/languages.md
+func TestAppliedMemberTypes(t *testing.T) {
+	const model = `export interface Row { title: string }
+export interface Box<T> { payload: T; rows: T[] }
+export interface Page extends Box<Row> {}
+export type Result = Box<Page>
+export class Store<T> {
+    get current(): T { throw 0 }
+    load(): Promise<T> { throw 0 }
+    other<T>(): T { throw 0 }
+}`
+	const use = `import { Box, Store, Result, Row } from "./model"
+import * as lib from "./model"
+export async function read(r: Result, b: Box<Box<Row>>, s: Store<Row>, q: lib.Box<Row>, unknown: Box<unknown>) {
+    r.payload.rows.map(row => row.title)
+    return [b.payload.payload.title, s.current.title, (await s.load()).title, q.payload.title,
+            s.other().title, unknown.payload.title]
+}`
+	checkMemberReads(t, model, use, "title", map[string]string{
+		"row.title": "Row.title", "b.payload.payload.title": "Row.title",
+		"s.current.title": "Row.title", "(await s.load()).title": "Row.title", "q.payload.title": "Row.title",
+	}, cg.Constrained)
+}
+
+// +case=Only a value binding to the enum object can prove a constant read.
+// +link=component://docs/languages.md
+func TestEnumMemberReads(t *testing.T) {
+	const model = `export enum State { Idle, Ready = "ready" }`
+	const use = `import { State as S } from "./model"
+import * as lib from "./model"
+import type { State } from "./model"
+const alias = S
+function read() { return [S.Ready, lib.State.Ready, alias.Ready, S.Idle] }
+function shadow(S: unknown) { return S.Ready }
+function invalid(s: State) { S.Ready = 0; S.Ready(); return [State.Ready, s.Ready] }`
+	checkMemberReads(t, model, use, "Ready", map[string]string{
+		"S.Ready": "State.Ready", "lib.State.Ready": "State.Ready", "alias.Ready": "State.Ready",
+	}, cg.Exact)
+	checkMemberReads(t, model, use, "Idle", map[string]string{"S.Idle": "State.Idle"}, cg.Exact)
+}
+
+func checkMemberReads(t *testing.T, model, use, name string, expressions map[string]string, confidence cg.Confidence) {
+	t.Helper()
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		docs := []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}
+		g, report, err := cg.Build(t.Context(), "members", docs, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int]string{}
+		for expr, target := range expressions {
+			want[strings.Index(use, expr)+len(expr)-len(name)] = target
+		}
+		for _, r := range g.Relations() {
+			if r.Location.Path != "use.ts" || r.Kind != cg.Reads && r.Kind != cg.Writes && r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.Name != name {
+				continue
+			}
+			at := r.Location.StartByte
+			if n.Location.Path != "model.ts" || n.QualifiedName != want[at] || r.Kind != cg.Reads || r.Confidence != confidence || len(r.Evidence) == 0 || r.Evidence[0].Basis != "typed_member" {
+				t.Errorf("%s at %d unexpected %s %s %s %v", level, at, r.Kind, n.QualifiedName, r.Confidence, r.Evidence)
+			}
+			delete(want, at)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s missing %v, diagnostics %+v", level, want, report.Diagnostics)
+		}
 	}
 }
