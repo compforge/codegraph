@@ -571,3 +571,61 @@ export function render(row:Entry, c:Counter){const text=row.label; c.value=1; re
 		}
 	}
 }
+
+// +case=Cross-file dependencies can have two non-core endpoints or start inside an anonymous type.
+// +link=component://docs/admission.md
+func TestAdmissionCrossDocumentEndpoints(t *testing.T) {
+	docs := []Document{
+		{Path: "lib/model.ts", Content: []byte(`export interface Entry { value: number; spare: number }
+export interface Detail {name:string}`)},
+		{Path: "app/view.ts", Content: []byte(`import {Entry, Detail} from "../lib/model"
+export function render(row: Entry) {
+ const value = row.value
+ const unused = 1
+ return () => value
+}
+export function encode(input: {args: {detail: Detail}}) {return 0}`)},
+	}
+	full, _, err := Build(context.Background(), "endpoints", docs, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			g, _, err := Build(context.Background(), "endpoints", docs, Options{Admission: AnalysisAdmission(), Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				target string
+				kind   NodeKind
+				use    RelationKind
+				source NodeKind
+			}{
+				{"Entry.value", Property, Reads, Variable},
+				{"Detail", Interface, UsesType, Property},
+			} {
+				targets := full.Find("lib/model.ts", tc.kind, tc.target)
+				if len(targets) != 1 {
+					t.Fatal(tc.target, targets)
+				}
+				want := full.RelationsTo(targets[0].ID, tc.use)
+				if len(want) != 1 {
+					t.Fatal(tc.target, want)
+				}
+				source, _ := full.Node(want[0].Source)
+				if source.Kind != tc.source {
+					t.Errorf("%s: source=%s %s", tc.target, source.Kind, source.QualifiedName)
+				}
+				if got := g.RelationsTo(targets[0].ID, tc.use); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: got %+v, want %+v", tc.target, got, want)
+				}
+			}
+			for _, n := range g.Nodes() {
+				if n.Name == "spare" || n.Name == "unused" {
+					t.Errorf("unrelated node %s", n.QualifiedName)
+				}
+			}
+		})
+	}
+}

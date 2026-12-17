@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"slices"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -23,13 +22,14 @@ func work(r cg.BuildReport) levelWork {
 }
 
 type projectionReport struct {
-	Levels               map[cg.AnalysisLevel]levelWork `json:"levels"`
-	MatchedDocumentPairs int                            `json:"matchedDocumentPairs"`
-	MatchedRelations     int                            `json:"matchedRelations"`
-	FullNodes            int                            `json:"fullNodes"`
-	Nodes                int                            `json:"nodes"`
-	Total                int                            `json:"total"`
-	Retained             int                            `json:"retained"`
+	Levels                map[cg.AnalysisLevel]levelWork `json:"levels"`
+	MatchedDocumentPairs  int                            `json:"matchedDocumentPairs"`
+	MatchedDirectoryPairs int                            `json:"matchedDirectoryPairs"`
+	MatchedRelations      int                            `json:"matchedRelations"`
+	FullNodes             int                            `json:"fullNodes"`
+	Nodes                 int                            `json:"nodes"`
+	Total                 int                            `json:"total"`
+	Retained              int                            `json:"retained"`
 }
 
 // Initializer ownership can move to an enclosing callable. Match the actual
@@ -75,6 +75,87 @@ func crossFileUses(edges map[string]cg.Relation) map[dependencySite]bool {
 	return uses
 }
 
+// The public graph records lexical parents and captures independently of
+// the selection algorithm. A removed binding cannot move to a sibling or
+// skip over its direct parent, even if both callers use the same target.
+func initializerOwners(full observed, nodes []cg.Node) map[string]string {
+	retained := make(map[string]cg.NodeKind, len(nodes))
+	for _, n := range nodes {
+		retained[n.ID] = n.Kind
+	}
+	omitted := map[string]bool{}
+	for _, n := range full.Nodes {
+		if retained[n.ID] == "" && (n.Kind == cg.Variable || n.Kind == cg.Constant) {
+			omitted[n.ID] = true
+		}
+	}
+	parents := map[string]string{}
+	for _, r := range full.Relations {
+		if !omitted[r.Target] {
+			continue
+		}
+		switch r.Kind {
+		case cg.Encloses:
+			switch retained[r.Source] {
+			case cg.Function, cg.Method, cg.Constructor, cg.Variable, cg.Constant, cg.Property:
+				parents[r.Target] = r.Source
+			}
+		case cg.Captures:
+			delete(omitted, r.Target)
+			delete(parents, r.Target)
+		}
+	}
+	return parents
+}
+
+// +spec=Only an omitted local initializer may move to its direct owner.
+// +link=component://docs/admission.md
+func checkAdmission(full observed, want, got map[string]cg.Relation, nodes []cg.Node) error {
+	owners := initializerOwners(full, nodes)
+	type use struct {
+		source, target string
+		kind           cg.RelationKind
+		at             cg.Location
+	}
+	published := make(map[use]cg.Relation, len(got))
+	for _, r := range got {
+		published[use{r.Source, r.Target, r.Kind, r.Location}] = r
+	}
+	for _, r := range want {
+		source := r.Source
+		if owner, ok := owners[source]; ok {
+			source = owner
+		}
+		key := use{source, r.Target, r.Kind, r.Location}
+		edge, ok := published[key]
+		if !ok || (source == r.Source && edge.ID != r.ID) || edge.Confidence != r.Confidence || !reflect.DeepEqual(edge.Evidence, r.Evidence) {
+			return fmt.Errorf("analysis admission changed %s at %s:%d:%d: expected source %s, original %+v, got %+v", r.Kind, r.Location.Path, r.Location.Line, r.Location.Column, source, r, edge)
+		}
+		delete(published, key)
+	}
+	if len(published) > 0 {
+		return fmt.Errorf("analysis admission introduced %d cross-file relations", len(published))
+	}
+	return nil
+}
+
+// Both levels share the ordered depends_on query. Compare the actual pairs,
+// including imports without a symbol use, independently of relation counts.
+func checkDependencyPairs(label string, want, got []dependencyEdge) error {
+	for i, edge := range got {
+		if i >= len(want) {
+			return fmt.Errorf("%s added depends_on pair %+v", label, edge)
+		}
+		if edge != want[i] {
+			return fmt.Errorf("%s changed depends_on pair %d: want %+v, got %+v", label, i, want[i], edge)
+		}
+	}
+	if len(got) < len(want) {
+		return fmt.Errorf("%s missing depends_on pair %+v", label, want[len(got)])
+	}
+	return nil
+}
+
 func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []cg.Facts) (*cg.Graph, cg.BuildReport, error) {
 	b, err := cg.NewBuilder(snapshot, opts)
 	if err != nil {
@@ -110,13 +191,8 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Equal(edges, a.Dependencies) {
-		for i, edge := range edges {
-			if i >= len(a.Dependencies) || edge != a.Dependencies[i] {
-				return nil, fmt.Errorf("O1 changed ordered depends_on pairs at index %d: got %+v", i, edge)
-			}
-		}
-		return nil, fmt.Errorf("O1 missing depends_on pair %+v", a.Dependencies[len(edges)])
+	if err := checkDependencyPairs("O1", a.Dependencies, edges); err != nil {
+		return nil, err
 	}
 	documents := make(map[string]bool, len(a.Report.Documents))
 	for _, path := range a.Report.Documents {
@@ -138,11 +214,27 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 		return nil, err
 	}
 	full := crossFileUses(want)
-	selected := crossFileUses(crossFileRelations(g.Nodes(), g.Relations()))
+	nodes := g.Nodes()
+	admitted := crossFileRelations(nodes, g.Relations())
+	if err := checkAdmission(a, want, admitted, nodes); err != nil {
+		return nil, err
+	}
+	pairs, err := observeDependencies(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDependencyPairs("analysis admission", a.Dependencies, pairs); err != nil {
+		return nil, err
+	}
+	selected := crossFileUses(admitted)
 	p := &projectionReport{
-		Levels:               map[cg.AnalysisLevel]levelWork{a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
-		MatchedDocumentPairs: documentPairs,
-		MatchedRelations:     len(want), FullNodes: len(a.Nodes), Nodes: r.Nodes, Total: len(full),
+		Levels:                map[cg.AnalysisLevel]levelWork{a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
+		MatchedDocumentPairs:  documentPairs,
+		MatchedDirectoryPairs: len(edges) - documentPairs,
+		MatchedRelations:      len(want),
+		FullNodes:             len(a.Nodes),
+		Nodes:                 r.Nodes,
+		Total:                 len(full),
 	}
 	for k := range full {
 		if selected[k] {
@@ -158,7 +250,7 @@ func TestImpactProjection(t *testing.T) {
 	docs := []cg.Document{
 		{Path: "model.ts", Content: []byte(`export interface Item { label:string }
 export function load():Item {throw 0}`)},
-		{Path: "view.ts", Content: []byte(`import {load} from "./model"
+		{Path: "ui/view.ts", Content: []byte(`import {load} from "../model"
 export function render(){ const row=load(); const text=row.label; return text }`)},
 	}
 	a, err := observe(ctx, "", "sites", docs)
@@ -169,7 +261,47 @@ export function render(){ const row=load(); const text=row.label; return text }`
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Levels[cg.O2].Nodes != p.FullNodes || p.Levels[cg.O1].Nodes == 0 || p.MatchedDocumentPairs != 1 || p.MatchedRelations != 2 || p.Total != 2 || p.Retained != p.Total || p.Nodes >= p.FullNodes {
+	if p.Levels[cg.O2].Nodes != p.FullNodes || p.Levels[cg.O1].Nodes == 0 || p.MatchedDocumentPairs != 1 || p.MatchedDirectoryPairs != 1 || p.MatchedRelations != 2 || p.Total != 2 || p.Retained != p.Total || p.Nodes >= p.FullNodes {
 		t.Fatalf("projection: %+v", p)
+	}
+}
+
+// +case=Equal totals cannot hide a changed owner, evidence or directed pair.
+func TestProjectionRejectsSubstitution(t *testing.T) {
+	full := observed{
+		Nodes:     []cg.Node{{ID: "v", Kind: cg.Variable}},
+		Relations: []cg.Relation{{Source: "handle", Target: "v", Kind: cg.Encloses}},
+	}
+	nodes := []cg.Node{{ID: "handle", Kind: cg.Function}, {ID: "other", Kind: cg.Function}}
+	original := cg.Relation{ID: "call", Source: "v", Target: "load", Kind: cg.Calls, Confidence: cg.Exact, Evidence: []cg.Evidence{{Basis: "binding", Confidence: cg.Exact}}}
+	want := map[string]cg.Relation{original.ID: original}
+	moved := original
+	moved.ID, moved.Source = "projected", "handle"
+	check := func(edge cg.Relation) error {
+		return checkAdmission(full, want, map[string]cg.Relation{edge.ID: edge}, nodes)
+	}
+	if err := check(moved); err != nil {
+		t.Fatal(err)
+	}
+	wrong := moved
+	wrong.Source = "other"
+	if check(wrong) == nil {
+		t.Fatal("accepted another function as caller")
+	}
+	wrong = moved
+	wrong.Evidence = nil
+	if check(wrong) == nil {
+		t.Fatal("accepted missing evidence")
+	}
+	full.Relations = append(full.Relations, cg.Relation{Source: "other", Target: "v", Kind: cg.Captures})
+	if check(moved) == nil {
+		t.Fatal("accepted reassignment of a captured binding")
+	}
+	for _, level := range []string{"document", "directory"} {
+		pairs := []dependencyEdge{{Source: level + ":a", Target: level + ":b"}}
+		reversed := []dependencyEdge{{Source: level + ":b", Target: level + ":a"}}
+		if checkDependencyPairs(level, pairs, reversed) == nil {
+			t.Errorf("accepted reversed %s dependency", level)
+		}
 	}
 }
