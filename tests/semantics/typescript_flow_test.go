@@ -30,7 +30,15 @@ func TestTypeScriptFlow(t *testing.T) {
 			{"independent body", "if (x instanceof Event) { function later() { x.send() } x.send() }", []int{1}},
 			{"type only", "if (x instanceof OnlyType) x.send()", nil},
 			{"shadow class", "{ let Event: any; if(x instanceof Event) x.send() }", nil},
-			{"unknown flow", "if(x instanceof Event) {while(flag){x = y} x.send()}", nil},
+			{"guard on every iteration", "while (x instanceof Event) { x.send(); x = y } x.send()", []int{0}},
+			{"loop invariant", "if(x instanceof Event) { for (const item of items) x.send(); x.send() }", []int{0, 1}},
+			{"loop carried write", "if(x instanceof Event) { while(flag) { x.send(); x = y } }", nil},
+			{"loop carried guard", "do { x.send() } while (x instanceof Event)", nil},
+			{"exit guard", "while (!(x instanceof Event)) { x = y } x.send()", []int{0}},
+			{"break bypasses guard", "while (!(x instanceof Event)) { break } x.send()", nil},
+			{"loop target", "if(x instanceof Event) { for (x of items) x.send(); x.send() }", nil},
+			{"opaque break", "while (!(x instanceof Event)) { try { break } finally {} } x.send()", nil},
+			{"loop write", "if(x instanceof Event) {while(flag){x = y} x.send()}", nil},
 			{"both arms", "if(flag) { if(!(x instanceof Event)) return } else if (!(x instanceof Event)) return; x.send()", []int{0}},
 		} {
 			t.Run(ext+"/"+tc.name, func(t *testing.T) {
@@ -77,7 +85,17 @@ func TestTypeScriptReachingCalls(t *testing.T) {
 		{"shadow", "let f = a; { let f = b; f() } f()", []string{"0:b", "1:a"}},
 		{"unknown path", "let f = a; if(flag) f = unknown; f()", nil},
 		{"uninitialized", "let f; if(flag) f = a; f()", nil},
-		{"unmodeled loop", "let f = a; while(flag) { f = b } f()", nil},
+		{"zero or more", "let f = a; while(flag) { f = b } f()", []string{"0:a", "0:b"}},
+		{"back edge", "let f = a; while(flag) { f(); f = b }", []string{"0:a", "0:b"}},
+		{"never entered", "let f = a; while(false) { f = b } f()", []string{"0:a"}},
+		{"exactly once", "let f = a; do { f(); f = b } while(false); f()", []string{"0:a", "1:b"}},
+		{"do while", "let f = a; do { f = b } while(flag); f()", []string{"0:b"}},
+		{"do continue", "let f = a; do { f = b; continue } while(flag); f()", []string{"0:b"}},
+		{"for update", "let f; for (f = a; flag; f = b) { f(); continue } f()", []string{"0:a", "0:b", "1:a", "1:b"}},
+		{"break skips update", "let f = a; for (;; f = a) { f = b; break } f()", []string{"0:b"}},
+		{"for of", "let f = a; for (const x of items) { f = b } f()", []string{"0:a", "0:b"}},
+		{"for in", "let f = a; for (const x in items) { f = b } f()", []string{"0:a", "0:b"}},
+		{"nested break", "let f = a; while(true) { while (flag) { break } f = b; break } f()", []string{"0:b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const head = "import {a,b} from './model'; export function use(flag:boolean) { "

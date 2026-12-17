@@ -396,3 +396,21 @@ def title(v: Item):
 		})
 	}
 }
+
+// +case=Flow work is bounded separately from expression evaluation.
+func TestFlowBudget(t *testing.T) {
+	docs := []Document{{Path: "app.ts", Content: []byte("function use(x: unknown, flag: boolean) { while (flag) { x = flag } return x }")}}
+	_, report, err := Build(t.Context(), "flow", docs, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := report.Analysis.FlowSteps
+	if steps < 2 {
+		t.Fatalf("missing flow work: %d", steps)
+	}
+	graph, _, err := Build(t.Context(), "flow", docs, Options{Analysis: AnalysisLimits{FlowSteps: steps - 1}})
+	var budget *BuildBudgetError
+	if graph != nil || !errors.As(err, &budget) || budget.Resource != "FlowSteps" {
+		t.Fatalf("expected flow budget exhaustion without publication, got %v, %v", graph, err)
+	}
+}

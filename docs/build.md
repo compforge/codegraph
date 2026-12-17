@@ -251,7 +251,7 @@ opts := codegraph.Options{
     Analysis: codegraph.AnalysisLimits{
         Entities: 250000, RawUses: 4000000, Uses: 1000000,
         Relations: 1000000, Evidence: 2000000,
-        TypeSteps: 4000000, SelectionSteps: 10000000,
+        TypeSteps: 4000000, FlowSteps: 4000000, SelectionSteps: 10000000,
     },
 }
 ```

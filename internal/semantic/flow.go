@@ -1,27 +1,35 @@
 package semantic
 
 // ControlFlow contains independent entries for the module and its nested
-// definitions. Predecessors precede their successors in this acyclic graph.
-// A block with no incoming edges starts with no inherited facts.
+// definitions. Block numbers carry no execution order.
 type ControlFlow struct {
+	Entries  []int
 	Blocks   []BasicBlock
 	Exit     int                // normal file exit, or -1 when all paths terminate
 	Operands map[Span]ValueExpr // runtime operands required by guards
 }
 
 type BasicBlock struct {
-	Incoming []FlowEdge
-	Accesses []FlowAccess
-	// Unmodeled transfers invalidate guards. Only names that may have
-	// been written lose their reaching definitions.
-	Opaque        bool
+	Successors []FlowEdge
+	Accesses   []FlowAccess
+	// Unknown transfers always clear guards. A known write set limits
+	// the invalidation of definitions to those names.
+	Barrier       FlowBarrier
 	UnknownWrites []FlowVariable
 }
+
+type FlowBarrier uint8
+
+const (
+	NoBarrier FlowBarrier = iota
+	InvalidateWrites
+	InvalidateAll
+)
 
 // A guard attaches to the outcome that proves it, including the false
 // edge of a negated test. An empty condition is an unconditional transfer.
 type FlowEdge struct {
-	From      int
+	To        int
 	Condition Span
 	Guard     *TypeGuard
 	Truth     bool
@@ -56,21 +64,40 @@ const (
 	DeleteName
 )
 
-func (f *ControlFlow) Block(in ...FlowEdge) int {
-	f.Blocks = append(f.Blocks, BasicBlock{Incoming: in})
+func (f *ControlFlow) Entry() int {
+	at := f.block()
+	f.Entries = append(f.Entries, at)
+	return at
+}
+
+func (f *ControlFlow) block() int {
+	f.Blocks = append(f.Blocks, BasicBlock{})
 	return len(f.Blocks) - 1
+}
+
+func (f *ControlFlow) Next(from int) int {
+	to := f.block()
+	f.Connect(from, to)
+	return to
+}
+
+func (f *ControlFlow) Connect(from, to int) {
+	if from >= 0 {
+		f.Blocks[from].Successors = append(f.Blocks[from].Successors, FlowEdge{To: to})
+	}
 }
 
 // Split attaches the proof only to the edge on which the test succeeds.
 func (f *ControlFlow) Split(at int, condition Span, guard *TypeGuard, positive bool) (int, int) {
-	yes := FlowEdge{From: at, Condition: condition, Truth: true}
-	no := FlowEdge{From: at, Condition: condition}
+	yes := FlowEdge{To: f.block(), Condition: condition, Truth: true}
+	no := FlowEdge{To: f.block(), Condition: condition}
 	if positive {
 		yes.Guard = guard
 	} else {
 		no.Guard = guard
 	}
-	return f.Block(yes), f.Block(no)
+	f.Blocks[at].Successors = append(f.Blocks[at].Successors, yes, no)
+	return yes.To, no.To
 }
 
 // A terminated arm (-1) does not contribute an incoming path.
@@ -81,10 +108,48 @@ func (f *ControlFlow) Join(left, right int) int {
 	if right < 0 {
 		return left
 	}
-	return f.Block(FlowEdge{From: left}, FlowEdge{From: right})
+	to := f.Next(left)
+	f.Connect(right, to)
+	return to
+}
+
+// LoopJumps collects abrupt exits for the innermost loop. The language
+// decides where to resume iteration and which path executes a loop else.
+type LoopJumps struct {
+	breaks, continues []int
+}
+
+func (l *LoopJumps) Break(at int)    { l.breaks = append(l.breaks, at) }
+func (l *LoopJumps) Continue(at int) { l.continues = append(l.continues, at) }
+
+func (l *LoopJumps) Resume(f *ControlFlow, fallthroughBlock int) int {
+	return f.merge(fallthroughBlock, l.continues)
+}
+
+func (l *LoopJumps) Exit(f *ControlFlow, normal int) int {
+	return f.merge(normal, l.breaks)
+}
+
+func (f *ControlFlow) merge(at int, jumps []int) int {
+	if len(jumps) == 0 {
+		return at
+	}
+	to := f.Next(at)
+	for _, from := range jumps {
+		f.Connect(from, to)
+	}
+	return to
 }
 
 func (f *ControlFlow) Access(at int, variable FlowVariable, site Span, kind AccessKind) {
 	block := &f.Blocks[at]
 	block.Accesses = append(block.Accesses, FlowAccess{Variable: variable, Span: site, Kind: kind})
+}
+
+// Unknown keeps all possible continuations when an opaque statement may
+// jump out of the loop or skip the rest of its body.
+func (l *LoopJumps) Unknown(f *ControlFlow, at int) int {
+	l.Break(at)
+	l.Continue(at)
+	return f.Next(at)
 }

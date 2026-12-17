@@ -2,7 +2,7 @@ package semantic
 
 import "fmt"
 
-type Limits struct{ Entities, Relations, Evidence, TypeSteps int }
+type Limits struct{ Entities, Relations, Evidence, TypeSteps, FlowSteps int }
 type LimitError struct {
 	Resource            string
 	Used, Adding, Limit int

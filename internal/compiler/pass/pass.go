@@ -7,27 +7,28 @@ import (
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
-type Phase string
+// ID identifies a pass. The constants below are language contribution points.
+type ID string
 
 const (
-	ModuleTargets       Phase = "module targets"
-	ControlFlow         Phase = "control flow"
-	ReachingDefinitions Phase = "reaching definitions"
-	Exports             Phase = "exports"
-	Imports             Phase = "imports"
-	Receivers           Phase = "receivers"
-	Heritage            Phase = "heritage"
-	Contracts           Phase = "contracts"
-	Names               Phase = "names"
-	Signatures          Phase = "signatures"
-	Callables           Phase = "callables"
-	Expressions         Phase = "expressions"
-	TypeNarrowing       Phase = "type narrowing"
-	Members             Phase = "members"
-	References          Phase = "references"
-	Calls               Phase = "calls"
-	Arguments           Phase = "arguments"
-	Dispatch            Phase = "dispatch"
+	ModuleTargets       ID = "module targets"
+	ControlFlow         ID = "control flow"
+	ReachingDefinitions ID = "reaching definitions"
+	Exports             ID = "exports"
+	Imports             ID = "imports"
+	Receivers           ID = "receivers"
+	Heritage            ID = "heritage"
+	Contracts           ID = "contracts"
+	Names               ID = "names"
+	Signatures          ID = "signatures"
+	Callables           ID = "callables"
+	Expressions         ID = "expressions"
+	TypeNarrowing       ID = "type narrowing"
+	Members             ID = "members"
+	References          ID = "references"
+	Calls               ID = "calls"
+	Arguments           ID = "arguments"
+	Dispatch            ID = "dispatch"
 )
 
 // Func receives the whole snapshot, the documents owned by this language,
@@ -35,4 +36,4 @@ const (
 // +spec=Cross-pass state belongs to the semantic graph. Adapters are shared across builds.
 // +link=component://docs/compiler.md
 type Func func(ctx context.Context, graph *semantic.Graph, paths []string, limit int) error
-type Set map[Phase]Func
+type Set map[ID]Func

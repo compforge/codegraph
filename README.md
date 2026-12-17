@@ -2,8 +2,9 @@
 
 English | [简体中文](README.zh-CN.md)
 
-CodeGraph is a multilingual static semantic analyzer embedded in Go programs. Each
-[compiler pass](docs/compiler.md) reads the semantic graph and adds facts for subsequent passes.
+CodeGraph is a multilingual static semantic analyzer embedded in Go programs. Languages share a
+[semantic analysis pipeline](docs/compiler.md#编译顺序) and use the Semantic Graph as their intermediate representation.
+Each phase groups passes by semantic goal. Language adapters register the passes they participate in and supply language-specific rules.
 The final projection exposes symbol dependencies, their source locations and supporting evidence.
 Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 

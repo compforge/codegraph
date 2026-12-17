@@ -1,11 +1,8 @@
 package semantic
 
-import (
-	"context"
-	"maps"
-)
+import "context"
 
-// NarrowTypes propagates branch-local types over an acyclic control-flow graph.
+// NarrowTypes propagates branch-local types over reachable control-flow edges.
 // +spec=A proof survives a join only if every continuing predecessor supplies the same type.
 // +why=A return or raise has no successor at the join. A write invalidates the previous proof.
 // +link=component://docs/compiler.md
@@ -16,74 +13,74 @@ func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error
 		if len(flow.Operands) == 0 {
 			continue
 		}
-		exits := make([]typeEnvironment, len(flow.Blocks))
-		for i, block := range flow.Blocks {
+		inputs, err := solveForward(ctx, g, flow, forwardAnalysis[typeEnvironment]{
+			transfer: func(s typeEnvironment, b BasicBlock) { s.apply(b, nil) },
+			guard: func(s typeEnvironment, guard *TypeGuard) {
+				s.refine(guard.Variable, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
+			},
+			join: typeEnvironment.intersect,
+		})
+		if err != nil {
+			return err
+		}
+		proofs := make(map[Span]Type)
+		for at, state := range inputs {
+			if state == nil {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			var state typeEnvironment
-			for j, edge := range block.Incoming {
-				if block.Opaque {
-					break
-				}
-				in := exits[edge.From]
-				if err := g.Values.charge(len(in)); err != nil {
-					return err
-				}
-				next := maps.Clone(in)
-				if guard := edge.Guard; guard != nil {
-					next = next.refine(guard.Variable, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
-				}
-				if j == 0 {
-					state = next
-				} else {
-					state.intersect(next)
-				}
+			state.apply(flow.Blocks[at], proofs)
+			if len(proofs) > g.Remaining(limit) {
+				return ErrEvidenceLimit
 			}
-			for _, a := range block.Accesses {
-				if a.Kind != LoadName {
-					delete(state, a.Variable)
-					continue
-				}
-				if t, ok := state[a.Variable]; ok {
-					if err := g.narrow(path, a.Span, t, limit); err != nil {
-						return err
-					}
-				}
-			}
-			exits[i] = state
 		}
+		g.proofs += len(proofs)
+		g.Narrowed[path] = proofs
 	}
 	return ctx.Err()
 }
 
-// Names belong to one execution scope. Nested scopes start at independent entries.
 type typeEnvironment map[FlowVariable]Type
 
-func (env typeEnvironment) refine(name FlowVariable, types TypeSet) typeEnvironment {
-	if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ClassValueLayer {
-		return env
+func (env typeEnvironment) apply(block BasicBlock, proofs map[Span]Type) {
+	if block.Barrier != NoBarrier {
+		clear(env)
 	}
-	if env == nil {
-		env = make(typeEnvironment)
+	for _, a := range block.Accesses {
+		if a.Kind != LoadName {
+			delete(env, a.Variable)
+		} else if t, ok := env[a.Variable]; ok && proofs != nil {
+			proofs[a.Span] = t
+		}
+	}
+}
+
+func (env typeEnvironment) refine(name FlowVariable, types TypeSet) {
+	if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ClassValueLayer {
+		return
 	}
 	instance := types[0]
 	instance.Layers = nil
 	instance.Confidence = instance.Confidence.Weaker(Constrained)
 	env[name] = instance
-	return env
 }
 
-func (env typeEnvironment) intersect(other typeEnvironment) {
+func (env typeEnvironment) intersect(other typeEnvironment, _ *Graph) (bool, error) {
+	changed := false
 	for name, t := range env {
 		u, ok := other[name]
 		if !ok || !t.SameType(u) {
 			delete(env, name)
-			continue
+			changed = true
+		} else if weaker := t.Confidence.Weaker(u.Confidence); weaker != t.Confidence {
+			t.Confidence = weaker
+			env[name] = t
+			changed = true
 		}
-		t.Confidence = t.Confidence.Weaker(u.Confidence)
-		env[name] = t
 	}
+	return changed, nil
 }
 
 // TypeAt selects the proof at one source use, leaving the inferred value intact.
@@ -96,18 +93,4 @@ func (g *Graph) TypeAt(path string, span Span) (Type, bool) {
 		return Type{}, false
 	}
 	return types[0], true
-}
-
-// narrow records a proof at one expression, never on the declaration.
-// +link=component://docs/compiler.md
-func (g *Graph) narrow(path string, site Span, typ Type, limit int) error {
-	if g.Remaining(limit) < 1 {
-		return ErrEvidenceLimit
-	}
-	if g.Narrowed[path] == nil {
-		g.Narrowed[path] = make(map[Span]Type)
-	}
-	g.Narrowed[path][site] = typ
-	g.proofs++
-	return nil
 }

@@ -41,7 +41,7 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 			if b.Kind != "import" || b.Scope != 0 {
 				continue
 			}
-			if defs, ok := exit[b.Name]; ok && (defs.MayBeUnbound || !defs.Contains(b)) {
+			if defs := exit[b.Name]; exit != nil && (defs.MayBeUnbound || !defs.Contains(b)) {
 				continue
 			}
 			key := semantic.ExportKey{Path: path, Name: b.Name}

@@ -1,26 +1,34 @@
 # 从源码到 Symbol Graph
 
-CodeGraph 用一组 Pass 把源码编译成静态依赖图。每次编译都创建一张 [Semantic Graph](../internal/semantic/graph.go)。
-它保存声明、引用、值、类型和推导依据。每个 Pass 读取已知事实，把新事实写回图。
-[投影](../internal/semantic/projection.go)将语义操作转换为直接依赖和导航记录。调用方按准入策略得到可查询的 Symbol Graph。
+**CodeGraph 以 Semantic Graph 为共享 IR，多种语言共用一条默认的 Semantic Analysis Pipeline。
+Pipeline 按语义目标划分为若干 Phase，每个 Phase 由一组有序的 Pass 组成。
+语言适配器声明参与哪些 Pass，并提供语言特有的语义规则。**
 
-**CodeGraph 以 Semantic Graph 为共享 IR，让多种语言共用一条默认的 Semantic Analysis Pipeline，由各语言适配器声明参与哪些 Pass、提供哪些语义规则。**
-
-[编译器](../internal/compiler/passes.go)统一安排事实的生产和消费顺序。[语言适配器](#语言如何选择-pass)可以复用共享实现，也可以为同一阶段提供语言专用的实现。没有登记某个阶段的语言直接跳过它。
+每次编译创建一张 [Semantic Graph](../internal/semantic/graph.go)。各 Pass 直接读取已有事实，把新事实和推导依据写回同一张图。
+最终[投影](../internal/semantic/projection.go)产生符号依赖和导航记录，调用方按准入策略得到可查询的 Symbol Graph。
 
 ```text
-Document → language.Extract → Facts
-                                ↓
-                      compiler.Config.Compile
-                                ↓
-         semantic.Graph → Pass → 更多语义事实
-                ↑                     │
-                └─────────────────────┘
-                                ↓
-                     Projection → Index
-                                ↓
-              Selection → Assembly → Graph
+Document
+    ↓  gotreesitter                              词法与语法分析
+Syntax Tree
+    ↓  Canopy pkg/facts + Language Adapter       单文件提取与作用域分析
+Facts
+    ↓  Semantic Analysis Pipeline
+    │    Phase → Phase → … → Projection
+    │      └─ Pass → Pass → …
+    │          ↕      ↕
+    │         Semantic Graph
+    ↓  Selection → Assembly
+Symbol Graph → Document Graph → Directory Graph
 ```
+
+以 `f()` 为例，gotreesitter 识别调用表达式，Canopy 的[语法事实提取](../internal/language/syntax/module.go)提供被调名称、位置和实参等信息。
+语言适配器结合语法树补充作用域、读写和分支等事实。提取结束后只保留脱离语法树的 Facts。
+同一个 `f()` 在不同路径上可能调用不同的函数，目标由本轮编译结合到达定义、导入绑定和函数值确定。
+
+[编译器](../internal/compiler/passes.go)按事实依赖安排 Pass。每个 Pass 在所有参与语言上完成后，下一步才能消费其产物。
+[语言适配器](#语言如何选择-pass)按 Pass 登记规则，可以采用共享实现或专用实现。
+算法可以跨 Phase 复用，例如到达定义和类型收窄分别运行在两个 Phase 中，共用[数据流求解器](#数据流求解)。
 
 | 要回答的问题 | 从哪里读 |
 |---|---|
@@ -112,7 +120,7 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 当输入增加候选或证据变强时，工作队列重新计算依赖它的表达式，直到收敛。
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
-`Analysis.TypeSteps` 限制求值、数据流传播和候选处理次数，`BuildReport.Analysis.TypeSteps` 记录实际消耗。
+`Analysis.TypeSteps` 限制表达式求值和候选处理，`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`BuildReport.Analysis` 分别记录实际消耗。
 
 [Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
@@ -168,8 +176,35 @@ def encode(x):
 右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
 [阶段测试](../internal/compiler/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
 
-这两个数据流分析共用同一张 CFG。到达定义保留任一路径可能提供的写入，类型收窄只保留所有到达路径都支持的类型证据。
-目前的控制流图覆盖无环分支和提前退出。循环回边、异常处理和延迟执行的函数体不继承尚未证明的路径条件。
+### 数据流求解
+
+[共享求解器](../internal/semantic/dataflow.go)沿 CFG 向前传播。每个执行入口从空环境开始，其余基本块初始不可达。
+不可达的前驱不参与合并。已经到达但没有类型证据的路径会使汇合处失去该证据。
+
+| Pass | 基本块内的变化 | 到达同一位置的多条路径如何合并 |
+|---|---|---|
+| Reaching Definitions | 写入替换旧定义，删除置为未绑定 | 取定义位置的并集，保留任何一条路径上的未绑定可能 |
+| Type Narrowing | 条件边可证明类型，写入使旧证明失效 | 只保留所有路径支持的相同类型，取较弱的证据精度 |
+
+```python
+f = a
+while ready:
+    f()
+    f = b
+```
+
+首次进入循环时 `f()` 读取 `a`。回边把 `f = b` 送回循环头，下一次分析得到 `{a, b}`。
+即使循环体末尾仍然只有 `f = b`，本次读取的结果也必须更新。
+每当基本块首次可达或入口状态改变，求解器将它加入工作队列。可达定义来自有限个源码位置，
+类型证据在合并时只能减弱或消失。队列清空时达到固定点，此时各 Pass 按稳定的块入口状态重放有序读写，
+只为最终结果记录证据。取消或耗尽预算时整轮编译失败。
+
+循环的执行顺序由前端翻译为边。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
+TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` 先执行循环体再检查条件。
+两者都把 `break` 和 `continue` 连接到所属循环，嵌套函数体拥有独立入口。
+`try` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
+[固定点测试](../internal/semantic/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
+和 [TS / TSX 用例](../tests/semantics/typescript_flow_test.go)分别检查中间证据与最终调用目标。
 
 ### 函数值绑定
 
@@ -230,7 +265,7 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 - Douglas Thain 的 *Introduction to Compilers and Language Design* 第二版 §7.5–7.6 在名称解析后沿符号链接检查表达式。
   CodeGraph 把链接保存在本轮语义图中，求值时可直接读取，单文件 Facts 可跨轮复用。
 - *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。
-  CodeGraph 使用声明身份和定义位置区分同名实体，保留原始源码名称。循环推导参考 §6.2 的工作队列。
+  CodeGraph 使用声明身份和定义位置区分同名实体，保留原始源码名称。[数据流求解](#数据流求解)参考 §6.2 图 6.5 的工作队列算法。
 - [Go 编译器指南](https://go.dev/src/cmd/compile/README) 将类型检查和后续 IR 构建分开。
   [types2.Info](https://go.dev/src/cmd/compile/internal/types2/api.go) 分别记录名称使用、成员选择和表达式类型。
   CodeGraph 在同一轮图中分别索引这些事实，允许材料不完整时保留未知项。
@@ -239,17 +274,30 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 ## 编译顺序
 
-单文件提取产生脱离 AST 的 Facts。跨文件的 [Pass 列表](../internal/compiler/passes.go) 明确规定执行顺序。
-同一阶段的所有语言完成后，下一阶段才能读取其产物。表中的每行对应一个 Pass。
+[默认 Pipeline](../internal/compiler/passes.go) 的八个 Phase 各自回答一个语义问题。下表按执行顺序列出每个 Phase 的产物。
+
+| Phase | Pass 执行顺序 | 交付的语义事实 |
+|---|---|---|
+| Declaration Analysis | declarations → organization → structure | 声明身份、组织根、名称空间和成员索引 |
+| Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
+| Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
+| Type System Construction | receivers → heritage → hierarchy → type uses → contracts | 接收者归属、继承层次和方法对应关系 |
+| Binding and Inference | names → signatures → callables → expressions → type narrowing | 名称绑定、签名、函数候选、表达式类型和使用位置的类型证明 |
+| Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
+| Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
+| Projection | operations → resources → projection | 语义操作、带有证据的符号依赖及导航记录 |
+
+下面每一行是一个 Pass。先计算到达定义，Python 的导出规则才能按模块正常出口选择可见名称。
+类型收窄需要读取运行时类值，因此排在表达式求值之后。
 
 | Pass | 读取 | 产生 |
 |---|---|---|
 | declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | control flow | 语句、条件表达式、词法作用域 | 基本块、分支与汇合、名称读写和类型测试操作数 |
 | reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合、可能未赋值的路径 |
+| module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
 | imports | 组织根、模块目标、导出表或 Go 包路径 | 按源码项绑定的导入目标、别名和重导出关系 |
@@ -285,7 +333,7 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 ## 语言如何选择 Pass
 
 [语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
-[编译器](../internal/compiler/passes.go) 规定全局顺序，语言按需登记其中的阶段。
+[编译器](../internal/compiler/passes.go) 规定全局顺序，语言按需登记其中的 Pass。
 每个语言 Pass 接收上下文、本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序以上表为准。
 
 | 语言 | 参与的语言 Pass |
@@ -365,7 +413,7 @@ x()                         # second.run
 
 `Index.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
 因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
-循环和异常处理缺少完整的控制流边。Python 适配器将这些区域标为 `Opaque`，并用 `UnknownWrites` 记录其中可能改写的名称。
+对于异常处理等缺少完整控制流边的区域，Python 适配器将其标为 `InvalidateWrites`，并用 `UnknownWrites` 记录其中可能改写的名称。
 类型收窄在此丢弃路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
 
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
@@ -417,9 +465,10 @@ Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespa
 ## 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `semantic.Graph`。语言专有规则若符合已有阶段的输入和产物，
-只在适配器的 `Passes` 中登记。需要新阶段时，在 [Phase](../internal/compiler/pass/pass.go) 定义名称，
-在 `compilation.passes` 中指定位置，并更新[阶段测试](../internal/compiler/passes_test.go)。
+第一个消费者运行前插入 Pass。通用规则直接操作 `semantic.Graph`。语言专有规则若符合已有 Pass 的输入和产物，
+只在适配器的 `Passes` 中登记。增加语言 Pass 时，在 [pass.ID](../internal/compiler/pass/pass.go) 定义名称，
+在 `compilation.pipeline` 的对应 Phase 中指定位置，并更新[阶段测试](../internal/compiler/passes_test.go)。
+只有独立的语义目标才需要新增 Phase。多个 Pass 使用相同的计算过程时，在 `semantic` 中共享算法。
 存在循环依赖的类型推导使用[值求解工作队列](#表达式值类型与绑定)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
 验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
 

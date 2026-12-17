@@ -83,9 +83,18 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 		}
 		*out = append(*out, flowAction{kind: terminate})
 		return
-	case "try_statement", "for_statement", "for_in_statement", "do_statement", "while_statement", "switch_statement", "with_statement":
-		// Unknown transfer order cannot prove a later definition or guard.
-		*out = append(*out, flowAction{kind: barrier})
+	case "for_statement", "for_in_statement", "do_statement", "while_statement":
+		r.loop(n, out)
+		return
+	case "break_statement":
+		*out = append(*out, flowAction{kind: breakLoop})
+		return
+	case "continue_statement":
+		*out = append(*out, flowAction{kind: continueLoop})
+		return
+	case "try_statement", "labeled_statement", "switch_statement", "with_statement":
+		// A compound statement may also hide an abrupt loop transfer.
+		*out = append(*out, flowAction{kind: unknownControl})
 		return
 	case "identifier":
 		if v, ok := r.variable(n); ok {
@@ -173,4 +182,39 @@ func (r flowReader) test(n *gts.Node) *instanceTest {
 		return nil
 	}
 	return &instanceTest{variable: v, class: syntax.NodeSpan(typ), operand: operand, positive: positive}
+}
+
+func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
+	field := func(key string) *gts.Node { return n.ChildByFieldName(key, r.lang) }
+	kind := n.Type(r.lang)
+	loop := &flowLoop{postTest: kind == "do_statement"}
+	condition := field("condition")
+	if kind == "for_in_statement" {
+		// Evaluate the iterable once. The target is written only on success.
+		condition = field("right")
+		r.walk(condition, out)
+		left := field("left")
+		if v, ok := r.variable(left); ok {
+			loop.body = append(loop.body, flowAction{kind: writeName, variable: v, site: syntax.NodeSpan(left)})
+		} else if left != nil && left.Type(r.lang) != "identifier" {
+			loop.body = append(loop.body, flowAction{kind: barrier})
+		}
+	} else {
+		r.walk(field("initializer"), out)
+		r.walk(condition, &loop.condition)
+		loop.test = r.test(condition)
+		test := condition
+		for test != nil && test.Type(r.lang) == "parenthesized_expression" && test.NamedChildCount() == 1 {
+			test = test.NamedChild(0)
+		}
+		switch {
+		case test == nil || test.Type(r.lang) == "empty_statement" || test.Type(r.lang) == "true":
+			loop.mode = always
+		case test.Type(r.lang) == "false":
+			loop.mode = never
+		}
+		r.walk(field("increment"), &loop.update)
+	}
+	r.walk(field("body"), &loop.body)
+	*out = append(*out, flowAction{kind: iterate, site: syntax.NodeSpan(condition), loop: loop})
 }
