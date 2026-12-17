@@ -65,7 +65,7 @@ internal/
   semantic/                             # 单文件事实和本轮 Semantic Graph
     graph.go、entities.go                 # 编译状态与实体索引
     scope.go                            # 单文件作用域事实、名称归属与符号表查找
-    flow.go、narrowing.go                # 基本块、条件边、写入与使用位置的类型收窄
+    flow.go、reaching.go、narrowing.go   # 控制流、到达定义与使用位置的类型收窄
     module_items.go、exports.go          # 导入导出项、转导出规则和按公开名称索引的导出表
     bindings.go、signatures.go            # 名称与函数值绑定、成员选择、引用证据与声明签名
     expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解

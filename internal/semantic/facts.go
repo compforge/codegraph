@@ -173,6 +173,7 @@ type Facts struct {
 	Manifest                *Manifest
 	ImportConfig            Extension // Format-specific facts used to resolve imports in a snapshot.
 	Lexical                 *SymbolTable
+	FlowSyntax              Extension // detached language syntax for the control flow pass
 	Values                  *ValueFlow
 	MemberReceivers         map[Span]Span // Member name token to its immediate receiver.
 	PackageSpan             Span
@@ -220,7 +221,9 @@ type OutlineCoverage struct {
 // Extension is immutable evidence interpreted only by its owning language adapter.
 type Extension interface{ Language() string }
 type Statement struct {
+	Span
 	Kind, Name    string
+	NameSpan      Span
 	Line          int
 	Imports       []Import
 	Target, Value Expression

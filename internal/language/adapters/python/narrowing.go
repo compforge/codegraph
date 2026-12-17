@@ -30,6 +30,7 @@ func (b *flowBuilder) instanceTest(e *Expression) (*semantic.TypeGuard, bool) {
 			return nil, false
 		}
 		operand.Qualifier = typ.Children[0].Text
+		operand.Input = typ.Children[0].Span
 	default:
 		return nil, false
 	}
@@ -37,5 +38,5 @@ func (b *flowBuilder) instanceTest(e *Expression) (*semantic.TypeGuard, bool) {
 		b.Operands = make(map[Span]semantic.ValueExpr)
 	}
 	b.Operands[typ.Span] = operand
-	return &semantic.TypeGuard{Name: obj.Text, Class: typ.Span}, positive
+	return &semantic.TypeGuard{Variable: semantic.FlowVariable{Name: obj.Text}, Class: typ.Span}, positive
 }

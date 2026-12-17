@@ -12,7 +12,7 @@ func (v moduleBinder) bindName(f semantic.Facts, r semantic.Reference) (semantic
 		targets, _, err := v.useImportTargets(f, r.Name, "", r.Span, allDeclarations)
 		return semantic.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
-	refs, confidence := lexicalReferenceTargets(f, r)
+	refs, confidence := v.lexicalReferenceTargets(f, r)
 	if len(refs) > 0 {
 		result := semantic.ReferenceBinding{Basis: "lexical_binding"}
 		for _, ref := range refs {
@@ -77,15 +77,15 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 				continue
 			}
 			var targets []bindingTarget
-			if call.Imported {
+			if ref := g.CalleeAt(path, call.NameSpan); ref != nil && (ref.Basis == "lexical_binding" || ref.Basis == "imported_binding") {
+				targets = ref.Targets
+			} else if call.Imported {
 				binder.limit = g.Remaining(limit)
 				var err error
-				targets, _, err = binder.useImportTargets(f, call.Name, call.Receiver, call.Span, valueDeclarations)
+				targets, _, err = binder.useImportTargets(f, call.Name, call.Receiver, call.NameSpan, valueDeclarations)
 				if err != nil {
 					return err
 				}
-			} else if ref := g.CalleeAt(path, call.NameSpan); ref != nil && ref.Basis == "lexical_binding" {
-				targets = ref.Targets
 			}
 			if len(targets) > 0 {
 				if err := g.BindName(at, semantic.NameBinding{Targets: targets}, limit); err != nil {
@@ -109,7 +109,11 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 			return nil
 		}
 		binder.limit = g.Remaining(limit)
-		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, site, valueDeclarations)
+		lookup := site
+		if _, guard := g.Flow[f.Path].Operands[site]; guard {
+			lookup = expr.Input
+		}
+		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, lookup, valueDeclarations)
 		if err != nil {
 			return err
 		}
@@ -150,10 +154,8 @@ func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at s
 	if qualifier != "" {
 		local = qualifier
 	}
-	bs := f.Lexical.LookupIn(local, at, space.meaning())
-	if len(bs) == 1 && bs[0].Kind == "import" {
-		site := bs[0].Item
-		targets, _, err := v.itemTargets(site.Ref(f.Path), name, qualifier != "", space)
+	bs := v.namespaces.VisibleBindings(f, local, at, space.meaning())
+	if targets, state, err := v.importTargets(f, bs, name, qualifier != "", space); err != nil || state != semantic.NotApplicable {
 		return semantic.NameBinding{Targets: targets}, err
 	}
 	var b semantic.NameBinding

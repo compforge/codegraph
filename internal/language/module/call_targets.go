@@ -66,7 +66,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 					}
 				}
 			} else {
-				at := call.Span
+				at := call.NameSpan
 				if hint.NameSpan.End > hint.NameSpan.Start {
 					at = hint.NameSpan
 				}

@@ -90,7 +90,7 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 			return nil
 		}
 		kind := n.Type(lang)
-		s := Statement{Kind: kind, Line: int(n.StartPoint().Row) + 1}
+		s := Statement{Span: syntax.NodeSpan(n), Kind: kind, Line: int(n.StartPoint().Row) + 1}
 		switch kind {
 		case "module", "block", "expression_statement", "else_clause", "finally_clause":
 			var out []Statement
@@ -103,6 +103,9 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 		case "assignment", "augmented_assignment":
 			s.Target = expr(n.ChildByFieldName("left", lang), 0)
 			s.Value = expr(n.ChildByFieldName("right", lang), 0)
+			if kind == "assignment" && s.Target.Kind == "identifier" && s.Value.Kind == "identifier" {
+				valueFlow(f).RecordCopy(s.Target.Span, s.Value.Span, s.Value.Text)
+			}
 		case "if_statement", "elif_clause":
 			s.Kind = "if"
 			s.Value = expr(n.ChildByFieldName("condition", lang), 0)
@@ -131,6 +134,7 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 		case "function_definition", "class_definition":
 			if name := n.ChildByFieldName("name", lang); name != nil {
 				s.Name = name.Text(f.Source)
+				s.NameSpan = syntax.NodeSpan(name)
 			}
 			params := n.ChildByFieldName("parameters", lang)
 			if params != nil {
@@ -172,6 +176,9 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 			}
 		case "delete_statement":
 			s.Target = expr(n, 0)
+			if len(s.Target.Children) == 1 {
+				s.Target = s.Target.Children[0]
+			}
 		default:
 			s.Value = expr(n, 0)
 		}

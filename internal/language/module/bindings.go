@@ -77,11 +77,42 @@ func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, 
 	if receiver != "" {
 		local = receiver
 	}
-	ref, ok := semantic.LocalImport(f, local, span, space.meaning())
-	if !ok {
+	if item, ok := f.Lexical.InlineImport(span); ok {
+		return b.itemTargets(item.Ref(f.Path), name, receiver != "", space)
+	}
+	if recv, ok := f.MemberReceivers[span]; receiver != "" && ok {
+		span = recv
+	}
+	bs := b.namespaces.VisibleBindings(f, local, span, space.meaning())
+	return b.importTargets(f, bs, name, receiver != "", space)
+}
+
+func (b moduleBinder) importTargets(f semantic.Facts, bs []semantic.Binding, name string, qualified bool, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+	if len(bs) == 0 || len(bs) > 1 && b.namespaces.Reaching[f.Path].Uses == nil {
 		return nil, semantic.NotApplicable, nil
 	}
-	return b.itemTargets(ref, name, receiver != "", space)
+	if len(bs) == 1 && bs[0].Kind == "import" {
+		return b.itemTargets(bs[0].Item.Ref(f.Path), name, qualified, space)
+	}
+	var out []bindingTarget
+	for _, binding := range bs {
+		if binding.Kind != "import" {
+			return nil, semantic.NotApplicable, nil
+		}
+		targets, state, err := b.itemTargets(binding.Item.Ref(f.Path), name, qualified, space)
+		if err != nil || state == semantic.NotApplicable {
+			return nil, state, err
+		}
+		if len(targets) > b.limit-len(out) {
+			return nil, semantic.Unresolved, ErrEdgeLimit
+		}
+		for _, t := range targets {
+			t.Confidence = t.Confidence.Weaker(semantic.Constrained)
+			out = append(out, t)
+		}
+	}
+	out = uniqueBindingTargets(out)
+	return out, semantic.TargetState(out), nil
 }
 
 func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {

@@ -62,7 +62,7 @@ func (g *Graph) RecordOperations(ctx context.Context) error {
 			if c.NameSpan.End > c.NameSpan.Start {
 				calls[c.NameSpan] = site
 			}
-			direct := directImport(g.Index, f, c.Name, c.Receiver, c.Span, ValueSpace, c.Imported)
+			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ValueSpace, c.Imported)
 			g.Operations[path] = append(g.Operations[path], Operation{
 				Use:     Use{Kind: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct},
 				Targets: site.Targets,
@@ -189,7 +189,7 @@ func (g *Graph) RecordTypeUses(ctx context.Context) error {
 
 func directImport(index *Index, f Facts, name, receiver string, span Span, space BindingSpace, allowed bool) *Ref {
 	if allowed && receiver == "" {
-		if ref, ok := LocalImport(f, name, span, space); ok {
+		if ref, ok := index.LocalImport(f, name, span, space); ok {
 			return &ref
 		}
 		if f.Language == "go" {

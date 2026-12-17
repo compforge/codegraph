@@ -25,7 +25,7 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 		if item.Site.Import < 0 {
 			targets := []bindingTarget{}
 			// Exporting an imported local name preserves that binding in the chain.
-			if ref, ok := semantic.LocalImport(f, item.Binding.LocalName, item.Span, semantic.BothSpaces); ok {
+			if ref, ok := namespaces.LocalImport(f, item.Binding.LocalName, item.Span, semantic.BothSpaces); ok {
 				targets = append(targets, bindingTarget{Ref: ref, Confidence: semantic.Exact})
 			} else {
 				for i, d := range f.Declarations {

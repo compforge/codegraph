@@ -12,7 +12,7 @@ type AnalysisLimits struct {
 	Uses           int // Potential semantic uses after known shadow-only uses are excluded.
 	Relations      int // Distinct internal relation occurrences.
 	Evidence       int // Internal proofs; remaining capacity also bounds candidate expansion.
-	TypeSteps      int // Expression evaluations and propagated candidates.
+	TypeSteps      int // Expression evaluations, data-flow propagation and candidate processing.
 	SelectionSteps int // Entity selection and bridge propagation work.
 }
 
