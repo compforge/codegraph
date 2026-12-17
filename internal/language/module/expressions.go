@@ -7,53 +7,66 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// +spec=Materialize receiver and annotation types before binding references. Only
-// operands reachable from selected uses participate in the fixed point.
-// +link=component://docs/compiler.md
-func (r Rules) Expressions(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
-	ns := &NamespaceIndex{g.Index, r.Policy}
-	v := valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, ns}, graph: g}
+func (r Rules) values(ctx context.Context, g *semantic.Graph, limit int) *valueResolver {
+	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g}
+}
+
+func (v *valueResolver) inference() semantic.Inference {
+	return semantic.Inference{
+		Values: &v.graph.Values, Selections: v.graph.Selections,
+		Expression: v.infer, Member: v.lookupMembers,
+	}
+}
+
+func (r Rules) GuardOperands(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	inference := r.values(ctx, g, limit).inference()
+	for _, path := range paths {
+		for site := range g.Flow[path].Operands {
+			if err := inference.Solve(ctx, semantic.ExpressionKey{Path: path, Span: site}); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+// +spec=Only selected uses and annotations seed joint inference. A selector
+// and its enclosing expression share the same receiver proof at the use.
+// +link=component://docs/compiler.md#固定点求解
+func (r Rules) Inference(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	inference := r.values(ctx, g, limit).inference()
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		solve := func(span semantic.Span) error {
-			return g.Values.Solve(ctx, semantic.ExpressionKey{Path: path, Span: span}, v.infer)
-		}
-		for site := range g.Flow[path].Operands {
-			if err := solve(site); err != nil {
-				return err
-			}
-		}
-		if f.Values == nil {
+		if f.Values == nil && len(g.Narrowed[path]) == 0 {
 			continue
 		}
-		solveReceiver := func(token semantic.Span) error {
+		var roots []semantic.MemberKey
+		demand := func(token semantic.Span, name string) {
 			span, ok := f.MemberReceivers[token]
 			if !ok {
-				return nil
+				return
 			}
-			if _, ok := f.Values.Values[span]; !ok {
-				if _, callback := f.Values.Callbacks[span]; !callback {
-					return nil
-				}
+			if _, narrowed := g.Narrowed[path][span]; !narrowed && !f.Values.HasOperand(span) {
+				return
 			}
-			return solve(span)
+			roots = append(roots, semantic.MemberKey{Receiver: semantic.ExpressionKey{Path: path, Span: span}, Selector: token, Name: name})
 		}
 		for _, i := range g.MemberUses[path] {
-			if err := solveReceiver(f.References[i].Span); err != nil {
-				return err
-			}
+			ref := f.References[i]
+			demand(ref.Span, ref.Name)
 		}
 		for call := range f.CandidateCalls {
-			if err := solveReceiver(call.NameSpan); err != nil {
-				return err
-			}
+			demand(call.NameSpan, call.Name)
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {
-					if err := solve(hint.Annotation); err != nil {
+					if err := inference.Solve(ctx, semantic.ExpressionKey{Path: path, Span: hint.Annotation}); err != nil {
 						return err
 					}
 				}
 			}
+		}
+		if err := inference.SolveMembers(ctx, roots); err != nil {
+			return err
 		}
 	}
 	return ctx.Err()
@@ -66,7 +79,10 @@ type valueResolver struct {
 
 // Both annotated call receivers and member reads ask for the type at
 // the source of the expression. The shared worklist records dependencies.
-func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType) (semantic.TypeSet, error) {
+func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
+	if t, ok := v.graph.Narrowed[site.Path][site.Span]; ok {
+		return semantic.TypeSet{t}, nil
+	}
 	f := v.files[site.Path]
 	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
 	if !guard {
@@ -124,7 +140,7 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 		}
 		input = inputs[0]
 	}
-	t, err := v.apply(f, expr, input, read)
+	t, err := v.apply(f, expr, input, read, member)
 	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
 		return nil, err
 	}
@@ -161,7 +177,7 @@ func element(t semantic.Type) semantic.Type {
 	return t
 }
 
-func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input semantic.Type, read semantic.ReadType) (semantic.Type, error) {
+func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input semantic.Type, read semantic.ReadType, member semantic.ReadMember) (semantic.Type, error) {
 	switch expr.Op {
 	case semantic.NamedType, semantic.ObjectType, semantic.ConstructedType:
 		return v.declared(f, expr, read)
@@ -192,21 +208,22 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 		}
 		return input, nil
 	case semantic.MethodResult:
-		return v.methodResult(f, input, expr, read)
+		return v.methodResult(f, input, expr, read, member)
 	case semantic.CallResult:
 		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 		return v.resultType(targets, expr.Op, read)
 	case semantic.MemberValue:
-		matches, err := v.selectMember(semantic.SourceLocation{Path: f.Path, Span: expr.Selector}, input, expr.Name)
-		if err != nil {
-			return semantic.Type{}, err
-		}
+		matches := member(memberKey(f, expr)).Members
 		return v.resultType(memberBindings(v.files, matches, pkg.Reads), expr.Op, read)
 	}
 	return semantic.Type{}, nil
 }
 
-func (v *valueResolver) methodResult(f semantic.Facts, input semantic.Type, expr semantic.ValueExpr, read semantic.ReadType) (semantic.Type, error) {
+func memberKey(f semantic.Facts, expr semantic.ValueExpr) semantic.MemberKey {
+	return semantic.MemberKey{Receiver: semantic.ExpressionKey{Path: f.Path, Span: expr.Input}, Selector: expr.Selector, Name: expr.Name}
+}
+
+func (v *valueResolver) methodResult(f semantic.Facts, input semantic.Type, expr semantic.ValueExpr, read semantic.ReadType, member semantic.ReadMember) (semantic.Type, error) {
 	if wrappedBy(input, semantic.ArrayLayer) {
 		input.Confidence = input.Confidence.Weaker(semantic.Constrained)
 		switch expr.ArrayResult {
@@ -216,9 +233,9 @@ func (v *valueResolver) methodResult(f semantic.Facts, input semantic.Type, expr
 			return element(input), nil
 		}
 	}
-	matches, err := v.selectMember(semantic.SourceLocation{Path: f.Path, Span: expr.Selector}, input, expr.Name)
-	if err != nil || len(matches) != 1 {
-		return semantic.Type{}, err
+	matches := member(memberKey(f, expr)).Members
+	if len(matches) != 1 {
+		return semantic.Type{}, nil
 	}
 	target := matches[0].BindingTarget
 	if d := v.files[target.Path].Declarations[target.Declaration]; d.Kind != "method" || accessor(d) != "" {

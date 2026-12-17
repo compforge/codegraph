@@ -45,8 +45,8 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 			// Read the alias at its definition. Cyclic aliases have no seed.
 			site := semantic.ExpressionKey{Path: target.Path, Span: d.NameSpan}
 			if read == nil {
-				// Signatures may refer to aliases before the expressions pass.
-				if err := v.graph.Values.Solve(v.ctx, site, v.infer); err != nil {
+				// Signatures may refer to aliases before the inference pass.
+				if err := v.inference().Solve(v.ctx, site); err != nil {
 					return semantic.Type{}, err
 				}
 				read = v.graph.Values.Read

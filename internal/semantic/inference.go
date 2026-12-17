@@ -2,6 +2,7 @@ package semantic
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis/fixpoint"
@@ -40,78 +41,181 @@ func (set *TypeSet) merge(next Type) bool {
 	return true
 }
 
-// Solve evaluates only the dependencies reachable from root. A cycle with no
-// seed settles at empty. Commit even empty answers only at the fixed point.
-// +spec=A candidate or stronger proof wakes dependents. A failed solve publishes no partial types.
-// +link=component://docs/compiler.md
+// MemberKey identifies a lookup before filtering by read, write or call.
+// A synthetic selector has no token to publish, but still has a receiver and name.
+type MemberKey struct {
+	Receiver ExpressionKey
+	Selector Span
+	Name     string
+}
+
+func (m MemberKey) site() SourceLocation {
+	return SourceLocation{Path: m.Receiver.Path, Span: m.Selector}
+}
+
+type ReadMember func(MemberKey) Selection
+
+// Inference couples expression and member analyses over the same snapshot.
+// A member rule needs a single receiver whose proof may strengthen. Languages
+// supporting multiple receiver types can run expression inference alone.
+type Inference struct {
+	Values     *ValueGraph
+	Selections map[SourceLocation]Selection
+	Expression func(ExpressionKey, ReadType, ReadMember) (TypeSet, error)
+	Member     func(Type, string) ([]MethodTarget, error)
+}
+
 func (f *ValueGraph) Solve(ctx context.Context, root ExpressionKey, rule TypeRule) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	return Inference{Values: f, Expression: func(key ExpressionKey, read ReadType, _ ReadMember) (TypeSet, error) {
+		return rule(key, read)
+	}}.Solve(ctx, root)
+}
+
+type expressionFact struct {
+	key   ExpressionKey
+	value Value
+}
+
+type memberFact struct {
+	key       MemberKey
+	selection Selection
+}
+
+type inferenceRun struct {
+	Inference
+	solver  fixpoint.Solver
+	values  map[ExpressionKey]*fixpoint.Fact[expressionFact]
+	members map[MemberKey]*fixpoint.Fact[memberFact]
+}
+
+func (i Inference) Solve(ctx context.Context, root ExpressionKey) error {
+	if _, ok := i.Values.Lookup(root); ok {
+		return ctx.Err()
 	}
-	if _, ok := f.Lookup(root); ok {
-		return nil
-	}
-	type expression struct {
-		expr  ExpressionKey
-		value Value
-		users []*fixpoint.Task[expression]
-	}
-	var work fixpoint.Worklist[expression]
-	pending := map[ExpressionKey]*fixpoint.Task[expression]{}
-	discover := func(e ExpressionKey) *fixpoint.Task[expression] {
-		if t := pending[e]; t != nil {
-			return t
-		}
-		t := &fixpoint.Task[expression]{State: expression{expr: e}}
-		pending[e] = t
-		work.Schedule(t)
-		return t
-	}
-	discover(root)
-	err := work.Solve(ctx, func(task *fixpoint.Task[expression]) error {
-		if err := f.charge(1); err != nil {
+	run := inferenceRun{Inference: i}
+	run.expression(root)
+	return run.solve(ctx)
+}
+
+// SolveMembers shares pending facts across the selected uses of a document.
+// A reference and a call at the same selector seed just one analysis.
+func (i Inference) SolveMembers(ctx context.Context, roots []MemberKey) error {
+	run := inferenceRun{Inference: i}
+	for _, root := range roots {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		current := &task.State
-		read := func(e ExpressionKey) TypeSet {
-			first := !slices.Contains(current.value.Inputs, e)
-			if first {
-				current.value.Inputs = append(current.value.Inputs, e)
-			}
-			if t, ok := f.Lookup(e); ok {
-				return t.Types
-			}
-			input := &discover(e).State
-			if first {
-				input.users = append(input.users, task)
-			}
-			return input.value.Types
+		if !i.Selections[root.site()].Known {
+			run.member(root)
 		}
-		produced, err := rule(current.expr, read)
-		if err != nil {
-			return err
+	}
+	return run.solve(ctx)
+}
+
+func (r *inferenceRun) expression(key ExpressionKey) *fixpoint.Fact[expressionFact] {
+	if f := r.values[key]; f != nil {
+		return f
+	}
+	if r.values == nil {
+		r.values = make(map[ExpressionKey]*fixpoint.Fact[expressionFact])
+	}
+	f := fixpoint.Seed(&r.solver, expressionFact{key: key}, r.evaluate)
+	r.values[key] = f
+	return f
+}
+
+func (r *inferenceRun) member(key MemberKey) *fixpoint.Fact[memberFact] {
+	if f := r.members[key]; f != nil {
+		return f
+	}
+	if r.members == nil {
+		r.members = make(map[MemberKey]*fixpoint.Fact[memberFact])
+	}
+	f := fixpoint.Seed(&r.solver, memberFact{key: key}, r.selectMember)
+	r.members[key] = f
+	return f
+}
+
+func (r *inferenceRun) readType(key ExpressionKey) TypeSet {
+	if v, ok := r.Values.Lookup(key); ok {
+		return v.Types
+	}
+	return r.expression(key).Read(&r.solver).value.Types
+}
+
+func (r *inferenceRun) readMember(key MemberKey) Selection {
+	if s := r.Selections[key.site()]; s.Known {
+		return s
+	}
+	return r.member(key).Read(&r.solver).selection
+}
+
+func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
+	if err := r.Values.charge(1); err != nil {
+		return false, err
+	}
+	read := func(key ExpressionKey) TypeSet {
+		if !slices.Contains(f.value.Inputs, key) {
+			f.value.Inputs = append(f.value.Inputs, key)
 		}
-		if err := f.charge(len(produced)); err != nil {
-			return err
-		}
-		changed := false
-		for _, candidate := range produced {
-			if current.value.Types.merge(candidate) {
-				changed = true
-			}
-		}
-		if changed {
-			for _, dependent := range current.users {
-				work.Schedule(dependent)
-			}
-		}
-		return nil
-	})
+		return r.readType(key)
+	}
+	produced, err := r.Expression(f.key, read, r.readMember)
 	if err != nil {
+		return false, err
+	}
+	if err := r.Values.charge(len(produced)); err != nil {
+		return false, err
+	}
+	changed := false
+	for _, candidate := range produced {
+		if f.value.Types.merge(candidate) {
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
+	if err := r.Values.charge(1); err != nil {
+		return false, err
+	}
+	types := r.readType(f.key.Receiver)
+	if len(types) == 0 {
+		return false, nil
+	}
+	if len(types) != 1 {
+		return false, fmt.Errorf("member %v requires a single monotone receiver", f.key)
+	}
+	t := types[0]
+	if f.selection.Known && f.selection.Receiver.Confidence == t.Confidence {
+		return false, nil
+	}
+	members, err := r.Member(t, f.key.Name)
+	if err != nil {
+		return false, err
+	}
+	if err := r.Values.charge(len(members)); err != nil {
+		return false, err
+	}
+	f.selection = Selection{Receiver: t, Known: true, Members: members}
+	return true, nil
+}
+
+// +spec=Publish the entire dependency closure only after both analyses converge.
+// +why=A partial selection can suppress fallback or leak a stale call target.
+// +link=component://docs/compiler.md#固定点求解
+func (r *inferenceRun) solve(ctx context.Context) error {
+	if err := r.solver.Solve(ctx); err != nil {
 		return err
 	}
-	for key, t := range pending {
-		f.known[key] = t.State.value
+	for key, f := range r.values {
+		r.Values.known[key] = f.Value.value
+	}
+	for key, f := range r.members {
+		if s := f.Value.selection; s.Known && key.Selector.End > key.Selector.Start {
+			r.Selections[key.site()] = s
+		}
 	}
 	return nil
 }

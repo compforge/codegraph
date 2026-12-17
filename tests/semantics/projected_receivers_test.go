@@ -10,11 +10,18 @@ import (
 // +link=component://docs/compiler.md#固定点求解
 func TestProjectedReceivers(t *testing.T) {
 	const jobClass = "export class Job {Run(){}}"
+	const holder = jobClass + " export class Holder { job: Job; getJob(): Job { return this.job } }"
+	const guarded = "import {Holder} from './lib'; function f(x: unknown) { if (x instanceof Holder) "
 	const imported = "import {Job} from './lib'; "
 	for _, tc := range []struct {
 		name, file, lib, src string
 		want                 bool
 	}{
+		{"guarded-field", "ts", holder, guarded + "{x.job.Run()} }", true},
+		{"guarded-result", "tsx", holder, guarded + "{const j=x.getJob(); j.Run()} }", true},
+		{"guarded-alias", "ts", holder, guarded + "{const h=x; h.job.Run()} }", true},
+		{"guard-invalidated", "ts", holder, guarded + "{x=null; x.job.Run()} }", false},
+		{"guard-join", "ts", holder, guarded + "{} x.job.Run() }", false},
 		{"range", "go", "package p; type Job interface { Run() }", "package p; func f(jobs ...Job) { for _,job := range jobs { job.Run() } }", true},
 		{"anonymous", "go", "package p; type Job struct{}; func (Job) Run() {}", "package p; func f(){ for _,v:=range []struct{ item Job }{{Job{}}} {v.item.Run()} }", true},
 		{"return", "go", "package p; type Job struct{}; func (Job) Run() {}; func (j Job) Next() *Job {return &j}", "package p; func f(v struct{ item Job }){ v.item.Next().Run() }", true},

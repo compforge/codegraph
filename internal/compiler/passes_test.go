@@ -256,10 +256,10 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
-	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
+	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
+	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.GuardOperands, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.ID{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
+		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -304,7 +304,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 			t.Fatalf("%s restarted inference", step.name)
 		}
 		switch step.name {
-		case "expressions":
+		case "inference":
 			steps = c.Values.Steps
 			v, ok := c.Values.Lookup(use)
 			if !ok || steps == 0 || !slices.Equal(v.Inputs, []semantic.ExpressionKey{decl}) || len(v.Types) != 1 {
@@ -375,7 +375,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []semantic.TypeLayer{semantic.PromiseLayer}) {
 				t.Fatalf("declared return: %+v", results)
 			}
-		case "members":
+		case "inference":
 			for token, want := range map[string]semantic.Ref{"open": open, "save": save} {
 				sel := c.Selections[site(token)]
 				if !sel.Known || len(sel.Members) != 1 || sel.Members[0].Ref != want {
@@ -489,7 +489,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 			if fn.Path != "model.ts" || c.Scope.Files[fn.Path].Declarations[fn.Declaration].Name != "fetchItem" {
 				t.Fatalf("wrong target: %+v", fn)
 			}
-		case "members":
+		case "inference":
 			sel := c.Selections[site("save")]
 			if len(sel.Members) != 1 || sel.Receiver.Symbol != c.Signatures[fn].Results[0].Symbol || len(c.Calls) != 0 {
 				t.Fatalf("result selector: %+v", sel)

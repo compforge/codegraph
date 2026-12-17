@@ -10,7 +10,7 @@ import (
 // the signature even if it shadows every type name in that document.
 // +link=component://docs/compiler.md
 func (r Rules) Signatures(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
-	v := valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g}
+	v := r.values(ctx, g, limit)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {

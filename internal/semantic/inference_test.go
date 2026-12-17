@@ -124,3 +124,87 @@ func TestValueGraphCancellationAtConvergence(t *testing.T) {
 		t.Fatal(known, err)
 	}
 }
+
+// +case=The receiver supplies a weak seed, then its member proves a stronger
+// type for the receiver. No unrelated expression runs a second time.
+// +link=component://docs/compiler.md#固定点求解
+func TestJointInferenceCycle(t *testing.T) {
+	receiver, other := ExpressionKey{Path: "app"}, ExpressionKey{Path: "other"}
+	key := MemberKey{Receiver: receiver, Selector: Span{Start: 3, End: 6}, Name: "run"}
+	seed := Type{Symbol: SymbolID{DeclarationRef("lib", 0)}, Confidence: Speculative}
+	values := NewValueGraph(32)
+	selections := map[SourceLocation]Selection{}
+	var lookups []Confidence
+	unrelated := 0
+	i := Inference{Values: &values, Selections: selections,
+		Expression: func(site ExpressionKey, read ReadType, selectAt ReadMember) (TypeSet, error) {
+			if site == other {
+				unrelated++
+				return nil, nil
+			}
+			read(other)
+			t := seed
+			if selected := selectAt(key); selected.Known {
+				t.Confidence = selected.Members[0].Confidence
+			}
+			return TypeSet{t}, nil
+		},
+		Member: func(t Type, name string) ([]MethodTarget, error) {
+			lookups = append(lookups, t.Confidence)
+			return []MethodTarget{{BindingTarget: BindingTarget{Ref: DeclarationRef("lib", 1), Confidence: Exact}}}, nil
+		},
+	}
+	if err := i.Solve(t.Context(), receiver); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lookups, []Confidence{Speculative, Exact}) || unrelated != 1 || selections[key.site()].Receiver.Confidence != Exact || values.Read(receiver)[0].Confidence != Exact {
+		t.Fatalf("lookups=%v unrelated=%d selection=%+v types=%v", lookups, unrelated, selections, values.Read(receiver))
+	}
+	steps := values.Steps
+	if err := i.SolveMembers(t.Context(), []MemberKey{key}); err != nil || values.Steps != steps {
+		t.Fatalf("repeated selector: %v, steps=%d want %d", err, values.Steps, steps)
+	}
+}
+
+// +case=The last member candidate or cancellation can fail a solve after the
+// receiver converged. Neither analysis may leave behind a cache entry.
+// +link=component://docs/compiler.md#固定点求解
+func TestJointInferenceAtomicity(t *testing.T) {
+	key := MemberKey{Receiver: ExpressionKey{Path: "app"}, Selector: Span{End: 1}, Name: "m"}
+	for _, cause := range []string{"budget", "cancel", "empty"} {
+		t.Run(cause, func(t *testing.T) {
+			values := NewValueGraph(4)
+			selections := map[SourceLocation]Selection{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			i := Inference{Values: &values, Selections: selections,
+				Expression: func(ExpressionKey, ReadType, ReadMember) (TypeSet, error) {
+					return TypeSet{{Symbol: SymbolID{DeclarationRef("lib", 0)}, Confidence: Exact}}, nil
+				},
+				Member: func(Type, string) ([]MethodTarget, error) {
+					switch cause {
+					case "budget":
+						return []MethodTarget{{}}, nil
+					case "cancel":
+						cancel()
+					}
+					return nil, nil
+				},
+			}
+			err := i.SolveMembers(ctx, []MemberKey{key, key})
+			if cause == "empty" {
+				if s := selections[key.site()]; err != nil || !s.Known || len(s.Members) != 0 {
+					t.Fatalf("known absence: %v %+v", err, s)
+				}
+				return
+			}
+			var limit *LimitError
+			if cause == "budget" && (!errors.As(err, &limit) || limit.Resource != "TypeSteps") || cause == "cancel" && !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			if len(values.known) != 0 || len(selections) != 0 {
+				t.Fatal("partial inference escaped")
+			}
+		})
+	}
+}

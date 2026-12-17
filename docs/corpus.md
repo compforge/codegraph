@@ -191,6 +191,10 @@ go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$' -benchtime=
 TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播和导航记录装配的工作，类型推导的范围基本不变。
 上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
 
+从 1.13.16 起，`TypeSteps` 也包含[联合推导](compiler.md#固定点求解)中的成员分析任务和成员候选。
+升级时，若设置了自定义上限，应在同一批材料上重新测量 `BuildReport.Analysis.TypeSteps`。
+跨版本比较耗时请使用上面的基准命令。
+
 **发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
 各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`，
 以及完整图跨文件依赖数 `total` 和分析图保留数 `retained`。

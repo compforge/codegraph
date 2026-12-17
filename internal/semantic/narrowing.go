@@ -82,15 +82,3 @@ func (env typeEnvironment) intersect(other typeEnvironment, _ *Graph) (bool, err
 	}
 	return changed, nil
 }
-
-// TypeAt selects the proof at one source use, leaving the inferred value intact.
-func (g *Graph) TypeAt(path string, span Span) (Type, bool) {
-	if t, ok := g.Narrowed[path][span]; ok {
-		return t, true
-	}
-	types := g.Values.Read(ExpressionKey{Path: path, Span: span})
-	if len(types) != 1 {
-		return Type{}, false
-	}
-	return types[0], true
-}

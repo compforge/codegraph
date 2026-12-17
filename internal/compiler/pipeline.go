@@ -83,8 +83,9 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.Names),
 		b.languagePass(pass.Signatures),
 		b.languagePass(pass.Callables),
-		b.languagePass(pass.Expressions),
-		b.languagePass(pass.TypeNarrowing))
+		b.languagePass(pass.GuardOperands),
+		b.languagePass(pass.TypeNarrowing),
+		b.languagePass(pass.Inference))
 	b.add("reference resolution",
 		b.languagePass(pass.Members),
 		b.languagePass(pass.References))

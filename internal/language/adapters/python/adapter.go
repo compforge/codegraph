@@ -40,8 +40,8 @@ func Passes() pass.Set {
 	passes[pass.ControlFlow] = controlFlow
 	passes[pass.ReachingDefinitions] = semantic.FindReachingDefinitions
 	passes[pass.Exports] = exports
+	passes[pass.GuardOperands] = rules.GuardOperands
 	passes[pass.TypeNarrowing] = semantic.NarrowTypes
-	passes[pass.Members] = rules.Members
-	passes[pass.Expressions] = rules.Expressions
+	passes[pass.Inference] = rules.Inference
 	return passes
 }
