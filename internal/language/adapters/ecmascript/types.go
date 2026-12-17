@@ -80,9 +80,7 @@ func (r *typeReader) memberKeys(op canopy.TypeOperand) []string {
 	return names
 }
 
-// Only callback contracts need the outer type arguments. Argument types themselves
-// use ordinary member lookup without recursively expanding nested generics.
-func (r *typeReader) valueType(n *gts.Node, captureArguments bool) semantic.ValueExpr {
+func (r *typeReader) valueType(n *gts.Node) semantic.ValueExpr {
 	var v semantic.ValueExpr
 	f, lang := r.f, r.lang
 	for n != nil {
@@ -111,7 +109,7 @@ func (r *typeReader) valueType(n *gts.Node, captureArguments bool) semantic.Valu
 			}
 			v.Layers = append(v.Layers, semantic.ArrayLayer)
 		case "generic_type":
-			n = r.generic(fact, &v, captureArguments)
+			n = r.generic(fact, &v)
 			if v.Op == semantic.InstanceType {
 				return v
 			}
@@ -141,7 +139,7 @@ func (r *typeReader) valueType(n *gts.Node, captureArguments bool) semantic.Valu
 
 // A lexical declaration named Pick or Omit still has its own members.
 // Only the unshadowed utility types constrain the underlying member set.
-func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueExpr, captureArguments bool) *gts.Node {
+func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueExpr) *gts.Node {
 	if fact == nil {
 		return nil
 	}
@@ -196,15 +194,6 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 		return r.node(args[0])
 	}
 
-	// +spec=Resolve callback arguments at the written generic application, including inside imported aliases.
-	// +link=component://docs/languages.md
-	if captureArguments && (len(v.Layers) == 0 || len(v.Layers) == 1 && v.Layers[0] == semantic.PromiseLayer) {
-		values := make([]semantic.ValueExpr, len(args))
-		for i, arg := range args {
-			values[i] = r.valueType(r.node(arg), false)
-		}
-		r.f.Values.TypeArguments[at] = values
-	}
-	v.Generic = true
+	v.Application = Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
 	return syntax.NodeAtExactRange(r.root, fact.NameStartByte, fact.NameEndByte)
 }

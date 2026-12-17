@@ -339,7 +339,19 @@ TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`�
 对 `Catalog<T>` 这样的泛型接收者，先按注解所在作用域定位 Class 或 Interface，再查找实例成员。
 例如 `open()` 返回 `Catalog<T[number]>`，可以记录 `open().find()` 对 `Catalog.find` 的依赖，
 这条路径的置信度最高为 `constrained`。成员有独立的显式类型时可以继续追踪。
-如果 `find()` 返回类的类型参数 `T`，则在这里停止，不替换泛型实参，也不把 `T` 绑定到外部同名声明。
+若 `find()` 返回类的类型参数 `T`，只有能从接收者取得明确实参时才能继续。这里的 `T[number]`
+依赖函数调用时的类型推导，分析到 `find()` 为止。
+
+对于 `interface Box<T> { item: T }` 和 `type Result = Box<Row>`，读取 `result.item.title`
+会先定位 `Box.item`，再按形参位置取出 `Row`，在书写 `Box<Row>` 的文件内解析它，最后绑定到
+`Row.title`。即使使用方没有导入 `Row`，这次读取仍能为文件和目录依赖提供证据。
+类和接口的实例字段、属性、getter 及方法返回值共用这条规则。直接继承的成员可以从
+`extends Box<Row>` 取得实参。数组、Promise 等外层结构按顺序保留，推导结果最高为 `constrained`。
+实参缺失、类型参数仍未确定或方法引入自己的类型参数时，停止该路径，避免借用外部同名声明。
+
+枚举在值位置暴露具名常量。例如 `State.Ready` 可以通过导入别名、模块命名空间或
+`const` 别名定位到 `Ready` 的声明。只记录读取，不推断反向数字索引、计算键、写入或调用。
+仅有类型导入、枚举实例或被遮蔽的值名都不能证明这条依赖。
 
 泛型别名也可以提供与类型参数无关的成员。例如 `type View<T> = Job<T>` 保留 `Job.run` 的签名。
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，

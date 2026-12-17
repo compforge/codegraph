@@ -15,7 +15,7 @@ type ValueFlow struct {
 	// Contextual typing of object literal callbacks, keyed by declaration name.
 	Callbacks  map[Span]CallbackParameter
 	Parameters map[Span][]ValueExpr
-	// Type arguments are keyed by the written type name, including in alias definitions.
+	// Type arguments are keyed by the full application span, including in alias definitions.
 	TypeArguments  map[Span][]ValueExpr
 	TypeParameters map[Span][]string
 }
@@ -54,8 +54,8 @@ type ValueExpr struct {
 	Op ValueOp
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
-	// Generic retains the declared type name without substituting its arguments.
-	Generic         bool
+	// Application spans the named type and its explicit arguments. Input locates the name.
+	Application     Span
 	Input           Span
 	Alternative     Span // second operand of a ChoiceValue
 	Selector        Span // member token shared by a member read and its application
@@ -73,6 +73,7 @@ type TypeLayer uint8
 const (
 	ArrayLayer TypeLayer = iota + 1
 	PromiseLayer
+	EnumValueLayer  // The enum object has read-only constant members.
 	ClassValueLayer // The class itself exposes static members, distinct from its instances.
 )
 

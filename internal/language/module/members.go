@@ -16,7 +16,8 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 		}
 	}
 	static := wrappedBy(t, semantic.ClassValueLayer)
-	if len(t.Layers) != 0 && !static {
+	enum := wrappedBy(t, semantic.EnumValueLayer)
+	if len(t.Layers) != 0 && !static && !enum {
 		return nil, nil
 	}
 	if path := t.Structural.Path; path != "" {
@@ -37,6 +38,9 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 	return v.graph.Hierarchy.LookupMember(v.ctx, roots, name, func(r Ref) bool {
 		f := v.files[r.Path]
 		d := f.Declarations[r.Declaration]
+		if enum {
+			return d.Kind == "constant" && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "enum"
+		}
 		if d.Kind == "property" {
 			return !static
 		}
@@ -51,6 +55,9 @@ func memberBindings(files map[string]semantic.Facts, matches []semantic.MethodTa
 		target := match.BindingTarget
 		d := files[match.Path].Declarations[match.Declaration]
 		kind := d.Kind
+		if kind == "constant" && use != semantic.NameUse && use != pkg.Reads {
+			continue
+		}
 		if kind == "method" {
 			switch accessor(d) {
 			case "get":
