@@ -28,7 +28,7 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if b.Kind != "import" || b.Scope != 0 {
+			if b.Kind != "import" || b.Scope != 0 || b.ReplacedAt != 0 {
 				continue
 			}
 			key := semantic.ExportKey{Path: path, Name: b.Name}
