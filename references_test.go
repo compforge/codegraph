@@ -316,6 +316,9 @@ func TestSourceUseCapabilities(t *testing.T) {
 			}
 			continue
 		}
+		if !slices.Contains(c.Relations, Uses) || slices.Contains(c.References, ReferenceKind(Uses)) {
+			t.Fatal("uses belongs to relations only", c)
+		}
 		if !slices.Contains(c.References, CallReference) || !slices.Contains(c.References, ReferenceKind(Reads)) || !slices.Contains(c.Relations, OccursIn) || !slices.Contains(c.Relations, BindsTo) {
 			t.Fatal(c)
 		}

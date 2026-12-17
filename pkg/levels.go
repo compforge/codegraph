@@ -30,6 +30,7 @@ const (
 	SymbolTrait       = SymbolKind(Trait)
 	SymbolMacro       = SymbolKind(Macro)
 	SymbolUnion       = SymbolKind(Union)
+	SymbolUses        = SymbolRelationKind(Uses)
 	SymbolCalls       = SymbolRelationKind(Calls)
 	SymbolReads       = SymbolRelationKind(Reads)
 	SymbolWrites      = SymbolRelationKind(Writes)

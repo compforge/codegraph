@@ -3,6 +3,8 @@ package semantic
 import (
 	"context"
 	"slices"
+
+	"github.com/compforge/codegraph/internal/analysis/fixpoint"
 )
 
 // A rule reads the current approximation of its inputs. It must be monotone
@@ -49,39 +51,28 @@ func (f *ValueGraph) Solve(ctx context.Context, root ExpressionKey, rule TypeRul
 	if _, ok := f.Lookup(root); ok {
 		return nil
 	}
-	type task struct {
-		expr   ExpressionKey
-		value  Value
-		queued bool
-		users  []*task
+	type expression struct {
+		expr  ExpressionKey
+		value Value
+		users []*fixpoint.Task[expression]
 	}
-	pending := map[ExpressionKey]*task{}
-	queue := make([]*task, 0, 8)
-	enqueue := func(t *task) {
-		if !t.queued {
-			t.queued = true
-			queue = append(queue, t)
-		}
-	}
-	discover := func(e ExpressionKey) *task {
+	var work fixpoint.Worklist[expression]
+	pending := map[ExpressionKey]*fixpoint.Task[expression]{}
+	discover := func(e ExpressionKey) *fixpoint.Task[expression] {
 		if t := pending[e]; t != nil {
 			return t
 		}
-		t := &task{expr: e}
+		t := &fixpoint.Task[expression]{State: expression{expr: e}}
 		pending[e] = t
-		enqueue(t)
+		work.Schedule(t)
 		return t
 	}
 	discover(root)
-	for head := 0; head < len(queue); head++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	err := work.Solve(ctx, func(task *fixpoint.Task[expression]) error {
 		if err := f.charge(1); err != nil {
 			return err
 		}
-		current := queue[head]
-		current.queued = false
+		current := &task.State
 		read := func(e ExpressionKey) TypeSet {
 			first := !slices.Contains(current.value.Inputs, e)
 			if first {
@@ -90,9 +81,9 @@ func (f *ValueGraph) Solve(ctx context.Context, root ExpressionKey, rule TypeRul
 			if t, ok := f.Lookup(e); ok {
 				return t.Types
 			}
-			input := discover(e)
+			input := &discover(e).State
 			if first {
-				input.users = append(input.users, current)
+				input.users = append(input.users, task)
 			}
 			return input.value.Types
 		}
@@ -103,19 +94,24 @@ func (f *ValueGraph) Solve(ctx context.Context, root ExpressionKey, rule TypeRul
 		if err := f.charge(len(produced)); err != nil {
 			return err
 		}
+		changed := false
 		for _, candidate := range produced {
 			if current.value.Types.merge(candidate) {
-				for _, dependent := range current.users {
-					enqueue(dependent)
-				}
+				changed = true
 			}
 		}
-	}
-	if err := ctx.Err(); err != nil {
+		if changed {
+			for _, dependent := range current.users {
+				work.Schedule(dependent)
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	for e, t := range pending {
-		f.known[e] = t.value
+	for key, t := range pending {
+		f.known[key] = t.State.value
 	}
 	return nil
 }

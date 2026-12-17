@@ -99,16 +99,14 @@ func (flow *ControlFlow) restrictToConsumers(f Facts) {
 	}
 }
 
+// +spec=Refine all candidates together when any target crosses a document.
+// +link=component://docs/compiler.md#依赖发现与细化
+func (p AnalysisPlan) DeferName(path string, u Use) bool {
+	return p.DemandDriven && u.Form == NameUse && !u.crossesDocument(path)
+}
+
 // Keep the entire target set at a boundary site. Local declarations can
 // share a call site with cross-document dispatch candidates.
-func (p AnalysisPlan) navigation(path string, op Operation) bool {
-	if !p.DemandDriven || op.Kind == pkg.UsesResource || op.Kind == pkg.Extends || op.Kind == pkg.Implements {
-		return true
-	}
-	for _, proof := range op.Targets {
-		if proof.Target.Path != "" && proof.Target.Path != path {
-			return true
-		}
-	}
-	return false
+func (p AnalysisPlan) navigation(path string, u Use) bool {
+	return !p.DemandDriven || u.Form == pkg.UsesResource || u.crossesDocument(path)
 }

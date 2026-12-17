@@ -3,6 +3,8 @@ package semantic
 import (
 	"context"
 	"maps"
+
+	"github.com/compforge/codegraph/internal/analysis/fixpoint"
 )
 
 func (g *Graph) chargeFlow(n int) error {
@@ -28,34 +30,26 @@ type forwardAnalysis[S any] struct {
 // +link=component://docs/compiler.md#数据流求解
 func solveForward[V any, S ~map[FlowVariable]V](ctx context.Context, g *Graph, flow ControlFlow, analysis forwardAnalysis[S]) ([]S, error) {
 	inputs := make([]S, len(flow.Blocks))
-	queued := make([]bool, len(flow.Blocks))
-	queue := make([]int, 0, len(flow.Blocks))
-	enqueue := func(at int) {
-		if !queued[at] {
-			queued[at] = true
-			queue = append(queue, at)
-		}
+	var work fixpoint.Worklist[int]
+	blocks := make([]fixpoint.Task[int], len(flow.Blocks))
+	for i := range blocks {
+		blocks[i].State = i
 	}
 	for _, at := range flow.Entries {
 		inputs[at] = make(S)
-		enqueue(at)
+		work.Schedule(&blocks[at])
 	}
-	for len(queue) > 0 {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		at := queue[0]
-		queue = queue[1:]
-		queued[at] = false
+	err := work.Solve(ctx, func(task *fixpoint.Task[int]) error {
+		at := task.State
 		block := flow.Blocks[at]
 		if err := g.chargeFlow(1 + len(inputs[at]) + len(block.Accesses) + len(block.UnknownWrites)); err != nil {
-			return nil, err
+			return err
 		}
 		out := maps.Clone(inputs[at])
 		analysis.transfer(out, block)
 		for _, edge := range block.Successors {
 			if err := g.chargeFlow(1 + len(out) + len(inputs[edge.To])); err != nil {
-				return nil, err
+				return err
 			}
 			incoming := out
 			guarded := edge.Guard != nil && analysis.guard != nil
@@ -69,17 +63,21 @@ func solveForward[V any, S ~map[FlowVariable]V](ctx context.Context, g *Graph, f
 					incoming = maps.Clone(incoming)
 				}
 				inputs[edge.To] = incoming
-				enqueue(edge.To)
+				work.Schedule(&blocks[edge.To])
 				continue
 			}
 			changed, err := analysis.join(current, incoming, g)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if changed {
-				enqueue(edge.To)
+				work.Schedule(&blocks[edge.To])
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return inputs, ctx.Err()
+	return inputs, nil
 }

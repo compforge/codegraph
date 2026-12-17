@@ -1,13 +1,16 @@
 package semantic
 
-import "context"
+import (
+	"context"
+	"github.com/compforge/codegraph/pkg"
+)
 
-// BindResources adds operations for explicitly supplied resource semantics.
+// BindResources discovers uses for explicitly supplied resource semantics.
 func (g *Graph) BindResources(ctx context.Context) error {
 	for _, name := range g.Scope.Names {
 		f := g.Scope.Files[name]
 		for i, ref := range f.ResourceReferences {
-			op := Operation{Use: Use{Kind: "uses_resource", Ordinal: i, Owner: ref.Owner}}
+			u := Use{UseSite: UseSite{Form: pkg.UsesResource, Ordinal: i, Owner: ref.Owner}}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -20,9 +23,9 @@ func (g *Graph) BindResources(ctx context.Context) error {
 				}
 				g.Gaps = append(g.Gaps, Gap{Code: code, Reference: detail, Relation: "uses_resource", Path: f.Path, Span: ref.Span})
 			} else {
-				op.Targets = []TargetProof{{Target: target, Confidence: Exact, Basis: ref.Basis}}
+				u.Bindings = []UseBinding{{Target: target, Roles: RoleResource, Confidence: Exact, Basis: ref.Basis}}
 			}
-			g.Operations[name] = append(g.Operations[name], op)
+			g.Uses[name] = append(g.Uses[name], u)
 		}
 	}
 	return nil

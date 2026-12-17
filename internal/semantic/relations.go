@@ -105,7 +105,7 @@ func (x *Index) Conflicts() []Gap {
 	reported := map[site]bool{}
 	var gaps []Gap
 	for _, e := range x.Edges {
-		if e.Confidence != "exact" || (e.Kind != pkg.Calls && e.Kind != pkg.Reads && e.Kind != pkg.Writes && e.Kind != pkg.UsesType) {
+		if e.Confidence != "exact" || (e.Kind != pkg.Uses && e.Kind != pkg.Calls && e.Kind != pkg.Reads && e.Kind != pkg.Writes && e.Kind != pkg.UsesType) {
 			continue
 		}
 		k := site{e.Source, e.Kind, e.Path, e.Span}

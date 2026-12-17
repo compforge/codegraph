@@ -23,7 +23,7 @@ type Graph struct {
 	Bindings    []ReferenceBinding
 	Calls       map[string][]CallSite
 	Arguments   []ArgumentBinding
-	Operations  map[string][]Operation
+	Uses        map[string][]Use
 	Gaps        []Gap
 	proofs      int
 	callees     map[SourceLocation]int
@@ -38,7 +38,7 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 		Callables:  make(map[SourceLocation]CallableBinding),
 		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
-		Calls: make(map[string][]CallSite), Operations: make(map[string][]Operation),
+		Calls: make(map[string][]CallSite), Uses: make(map[string][]Use),
 	}
 }
 

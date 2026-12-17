@@ -10,15 +10,8 @@ import (
 type CallSite struct {
 	Ordinal, Owner int
 	Callee         *ReferenceBinding
-	Targets        []TargetProof
+	Targets        []UseBinding
 	Gap            string
-}
-
-type TargetProof struct {
-	Target     Ref
-	Basis      string
-	Confidence Confidence
-	Location   *SourceLocation
 }
 
 // CalleeAt exposes the name binding before applications are classified.
@@ -61,12 +54,15 @@ func (g *Graph) CandidateCalls(f Facts) iter.Seq2[*CallSite, Call] {
 	}
 }
 
-func (g *Graph) BindCall(site *CallSite, limit int, proofs ...TargetProof) error {
+func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error {
 	if len(proofs) > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
 	g.proofs += len(proofs)
-	site.Targets = append(site.Targets, proofs...)
+	for _, proof := range proofs {
+		proof.Roles = RoleCall
+		site.Targets = append(site.Targets, proof)
+	}
 	return nil
 }
 

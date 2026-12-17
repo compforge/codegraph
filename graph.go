@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -95,7 +96,8 @@ func (g *Graph) Node(id string) (Node, bool) {
 }
 
 // RelationsFrom and RelationsTo expose bounded adjacency without requiring a
-// consumer to parse Cypher. If kinds is empty, all relation kinds are returned.
+// consumer to parse Cypher. Uses matches all direct dependencies, preserving
+// their concrete kinds. An empty filter returns all relations.
 func (g *Graph) RelationsFrom(id string, kinds ...RelationKind) []Relation {
 	return g.adjacent(id, false, kinds...)
 }
@@ -104,17 +106,17 @@ func (g *Graph) RelationsTo(id string, kinds ...RelationKind) []Relation {
 	return g.adjacent(id, true, kinds...)
 }
 
+func matchesRelation(k RelationKind, kinds []RelationKind) bool {
+	return len(kinds) == 0 || slices.Contains(kinds, k) || k.IsUse() && slices.Contains(kinds, Uses)
+}
+
 func (g *Graph) adjacent(id string, incoming bool, kinds ...RelationKind) []Relation {
-	allowed := make(map[RelationKind]bool, len(kinds))
-	for _, kind := range kinds {
-		allowed[kind] = true
-	}
 	var relations []Relation
 	for _, relation := range g.relations {
 		if incoming && relation.Target != id || !incoming && relation.Source != id {
 			continue
 		}
-		if len(allowed) > 0 && !allowed[relation.Kind] {
+		if !matchesRelation(relation.Kind, kinds) {
 			continue
 		}
 		relations = append(relations, cloneRelation(relation))
@@ -335,6 +337,9 @@ func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relation
 			return nil, err
 		}
 		props := map[string]any{"id": r.ID, "kind": string(r.Kind), "source": r.Source, "target": r.Target, "confidence": string(r.Confidence), "bases": evidenceBases(r), "evidenceData": evidenceJSON(r), "path": r.Location.Path, "line": r.Location.Line, "column": r.Location.Column, "startByte": r.Location.StartByte, "endByte": r.Location.EndByte}
+		if r.Kind.IsUse() {
+			props["uses"] = true
+		}
 		if level := g.levels.relationLevel(r); level != "" {
 			props["level"] = level
 		}

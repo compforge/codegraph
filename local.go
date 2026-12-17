@@ -20,7 +20,8 @@ const (
 )
 
 // DocumentExpansion describes exploration within one snapshot. BetweenSeeds
-// defaults to two hops. Direct policies allow one. Empty SourceKinds accepts
+// defaults to two hops. Direct policies allow one. Uses includes every direct semantic dependency.
+// Empty SourceKinds accepts
 // semantic dependencies and resolved file imports. Only continuous symbol
 // paths can bridge seeds. Each candidate may be parsed during exploration.
 type DocumentExpansion struct {
@@ -194,7 +195,7 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 		return nil, fmt.Errorf("document expansion hops: %w", ErrQueryBudget)
 	}
 	accepts := func(kind RelationKind) bool {
-		return len(expand.SourceKinds) == 0 || slices.Contains(expand.SourceKinds, kind)
+		return matchesRelation(kind, expand.SourceKinds)
 	}
 	var paths []expansionPath
 	var used int64

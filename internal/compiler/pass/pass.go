@@ -29,6 +29,7 @@ const (
 	Calls               ID = "calls"
 	Arguments           ID = "arguments"
 	Dispatch            ID = "dispatch"
+	TypeRoles           ID = "type roles"
 )
 
 // Func receives the whole snapshot, the documents owned by this language,

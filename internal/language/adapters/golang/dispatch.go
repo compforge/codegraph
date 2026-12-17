@@ -124,7 +124,7 @@ func dispatch(ctx context.Context, g *semantic.Graph, paths []string, limit int)
 						continue
 					}
 					seen[c.method] = true
-					proof := semantic.TargetProof{Target: c.method, Confidence: semantic.Speculative, Basis: "interface_argument", Location: &c.injection}
+					proof := semantic.UseBinding{Target: c.method, Confidence: semantic.Speculative, Basis: "interface_argument", Location: &c.injection}
 					if err := g.BindCall(site, limit, proof); err != nil {
 						return err
 					}

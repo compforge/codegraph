@@ -108,3 +108,19 @@ func TestValueDependenciesSurviveCacheHits(t *testing.T) {
 		t.Fatal("unvisited value became a fact")
 	}
 }
+
+// +case=Cancellation in the last rule must not turn a tentative result into a cache hit.
+// +link=component://docs/compiler.md#固定点求解
+func TestValueGraphCancellationAtConvergence(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	root := ExpressionKey{Path: "main"}
+	graph := NewValueGraph(10)
+	err := graph.Solve(ctx, root, func(ExpressionKey, ReadType) (TypeSet, error) {
+		cancel()
+		return TypeSet{{Symbol: SymbolID{DeclarationRef("lib", 0)}, Confidence: Exact}}, nil
+	})
+	if _, known := graph.Lookup(root); known || !errors.Is(err, context.Canceled) {
+		t.Fatal(known, err)
+	}
+}

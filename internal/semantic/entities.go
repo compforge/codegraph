@@ -73,11 +73,11 @@ type Index struct {
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
 	imports       map[Ref][]Ref
-	Uses          map[string][]Use
+	Occurrences   map[string][]Occurrence
 }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{Occurrences: make(map[string][]Occurrence), ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds
@@ -200,4 +200,12 @@ func (x *Index) AttachDeclarations(ctx context.Context, names []string) error {
 		}
 	}
 	return nil
+}
+
+func (e Entity) IsType() bool {
+	switch e.Kind {
+	case pkg.Struct, pkg.Interface, pkg.Class, pkg.Type, pkg.TypeAlias, pkg.Enum, pkg.Record, pkg.Trait, pkg.Union:
+		return true
+	}
+	return false
 }

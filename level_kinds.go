@@ -30,6 +30,7 @@ const (
 	SymbolTrait          = pkg.SymbolTrait
 	SymbolMacro          = pkg.SymbolMacro
 	SymbolUnion          = pkg.SymbolUnion
+	SymbolUses           = pkg.SymbolUses
 	SymbolCalls          = pkg.SymbolCalls
 	SymbolReads          = pkg.SymbolReads
 	SymbolWrites         = pkg.SymbolWrites

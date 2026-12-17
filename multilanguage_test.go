@@ -228,7 +228,7 @@ func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
 			}
 			continue
 		}
-		relations := []RelationKind{OccursIn, BindsTo, Aliases, Declares, Contains, Encloses, Imports, Calls, Reads, Writes, UsesType, Captures, Extends}
+		relations := []RelationKind{OccursIn, BindsTo, Aliases, Declares, Contains, Encloses, Imports, Uses, Calls, Reads, Writes, UsesType, Captures, Extends}
 		if cap.Language == "python" {
 			relations = append([]RelationKind{OccursIn, BindsTo, Aliases, Decorates}, relations[3:]...)
 		} else if cap.Language != "go" {

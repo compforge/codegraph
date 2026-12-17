@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
-// publishReferences projects classified operations and their canonical evidence.
+// publishReferences projects role-specific occurrences and their canonical evidence.
 // +spec=Unpublished owners and import items do not change occurrence identity or binding.
 func (a *graphAssembler) publishReferences(ctx context.Context) error {
 	wanted := false
@@ -23,7 +23,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 	a.stage = "source-use"
 	files, ids, nodes := a.files, a.ids, a.nodes
 	addRelation := a.addRelation
-	publish := func(f semantic.Facts, use semantic.Use) error {
+	publish := func(f semantic.Facts, use semantic.Occurrence) error {
 		kind, owner := use.Kind, use.Owner
 		name, receiver, span := use.Syntax(f)
 		if err := ctx.Err(); err != nil {
@@ -84,7 +84,7 @@ func (a *graphAssembler) publishReferences(ctx context.Context) error {
 		return nil
 	}
 	for _, path := range sortedFiles(files) {
-		for _, use := range a.index.Uses[path] {
+		for _, use := range a.index.Occurrences[path] {
 			if err := publish(files[path], use); err != nil {
 				return err
 			}

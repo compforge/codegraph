@@ -84,18 +84,18 @@ func checkSemanticGraphPasses(t *testing.T, plan semantic.AnalysisPlan) {
 			if len(got) != 2 || got[1].Target.Path != "client.go" || got[1].Confidence != semantic.Speculative || got[1].Location == nil || *got[1].Location != c.Arguments[0].Site {
 				t.Fatalf("dispatch: %v", got)
 			}
-		case "operations":
+		case "discover uses":
 			var found bool
-			for _, op := range c.Operations["api.go"] {
-				if op.Kind == pkg.Calls && len(op.Targets) == 2 {
+			for _, u := range c.Uses["api.go"] {
+				if u.Form == pkg.Calls && len(u.Bindings) == 2 && u.Bindings[1].Roles == semantic.RoleCall {
 					found = true
 				}
 			}
 			if !found {
-				t.Fatal("operation lost the interface or the implementation")
+				t.Fatal("use lost the interface or the implementation")
 			}
 		case "projection":
-			for _, u := range c.Index.Uses["api.go"] {
+			for _, u := range c.Index.Occurrences["api.go"] {
 				if u.Kind != pkg.Calls {
 					continue
 				}
@@ -128,7 +128,7 @@ func TestProofBudgetAcrossPasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := &graph.Calls["a"][0]
-	if err := graph.BindCall(site, 1, semantic.TargetProof{Target: target}); err != semantic.ErrEvidenceLimit || len(site.Targets) != 0 {
+	if err := graph.BindCall(site, 1, semantic.UseBinding{Target: target}); err != semantic.ErrEvidenceLimit || len(site.Targets) != 0 {
 		t.Fatal(site, err)
 	}
 }
@@ -148,14 +148,14 @@ func TestCallAndReferenceGaps(t *testing.T) {
 		site := &g.Calls["a"][0]
 		want := "dynamic_call"
 		if candidate {
-			if err := g.BindCall(site, 2, semantic.TargetProof{Target: semantic.DocumentRef("b"), Confidence: semantic.Speculative}); err != nil {
+			if err := g.BindCall(site, 2, semantic.UseBinding{Target: semantic.DocumentRef("b"), Confidence: semantic.Speculative}); err != nil {
 				t.Fatal(err)
 			}
 			want = "unresolved_reference"
 		} else {
 			site.Gap = want
 		}
-		if err := g.RecordOperations(t.Context()); err != nil {
+		if err := g.DiscoverUses(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if len(g.Gaps) != 1 || g.Gaps[0].Code != want {
@@ -179,11 +179,14 @@ func TestCompositeKeyNeedsBinding(t *testing.T) {
 		if err := g.Bind(f, 0, b, 1); err != nil {
 			t.Fatal(err)
 		}
-		if err := g.RecordOperations(t.Context()); err != nil {
+		if err := g.DiscoverUses(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if ops := g.Operations[f.Path]; len(ops) != 1 || ops[0].Kind != want {
-			t.Fatalf("resolved=%v operations=%v", resolved, ops)
+		if err := g.Project(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if ops := g.Index.Occurrences[f.Path]; len(ops) != 1 || ops[0].Kind != want {
+			t.Fatalf("resolved=%v occurrences=%v", resolved, ops)
 		}
 	}
 }
@@ -256,7 +259,7 @@ func TestLanguagePassPlans(t *testing.T) {
 	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
 	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.ID{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
+		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -265,8 +268,11 @@ func TestLanguagePassPlans(t *testing.T) {
 	} {
 		adapter := language.Lookup(lang)
 		var got []pass.ID
-		for _, step := range (&compilation{Graph: &semantic.Graph{}}).passes() {
+		for _, step := range (&compilation{Graph: &semantic.Graph{}, units: []languageUnit{{name: lang, adapter: adapter}}}).passes() {
 			id := step.name
+			if id == pass.TypeRoles && lang != "go" {
+				t.Fatalf("unregistered pass in %s plan", lang)
+			}
 			if adapter.Passes[id] != nil {
 				got = append(got, id)
 			}
@@ -511,4 +517,49 @@ func (c *compilation) passes() []step {
 		steps = append(steps, phase.passes...)
 	}
 	return steps
+}
+
+// +case=Binding establishes both targets before the plan selects role precision.
+// +link=component://docs/compiler.md#依赖发现与细化
+func TestUseRefinementPasses(t *testing.T) {
+	for _, level := range []pkg.AnalysisLevel{pkg.O0, pkg.O1, pkg.O2} {
+		c := startProgram(t, map[string]string{"a.go": "package p\nvar local = 0\nfunc get() int {return local + remote}", "b.go": "package p\nvar remote = 1"})
+		c.Plan = Plan(level)
+		var phases []string
+		for _, phase := range c.pipeline() {
+			phases = append(phases, phase.name)
+			for _, step := range phase.passes {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatalf("%s: %v", step.name, err)
+				}
+			}
+			if phase.name != "dependency discovery" && phase.name != "dependency refinement" {
+				continue
+			}
+			uses := c.Uses["a.go"]
+			if len(uses) != 2 {
+				t.Fatal(uses)
+			}
+			for _, u := range uses {
+				if len(u.Bindings) != 1 {
+					t.Fatal(u)
+				}
+				b := u.Bindings[0]
+				var want semantic.Role
+				if phase.name == "dependency refinement" && (level == pkg.O2 || b.Target.Path == "b.go") {
+					want = semantic.RoleRead
+				}
+				if b.Roles != want || len(c.Index.Occurrences) != 0 {
+					t.Fatal(level, phase.name, u)
+				}
+			}
+		}
+		if level == pkg.O0 {
+			if !slices.Equal(phases, []string{"declaration analysis"}) {
+				t.Fatal(phases)
+			}
+		} else if !slices.Equal(phases[len(phases)-3:], []string{"dependency discovery", "dependency refinement", "projection"}) {
+			t.Fatal(phases)
+		}
+	}
 }

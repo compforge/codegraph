@@ -1,9 +1,34 @@
 # 从源码到 Symbol Graph
 
-**CodeGraph 以 Semantic Graph 为共享 IR，多种语言共用一条由 Phase 和 Pass 组成的默认 Semantic Analysis Pipeline。
-语言适配器声明参与哪些 Pass、提供哪些规则。调用方通过 Analysis Level 选择分析深度，通过 Analysis Limits 设定计算预算。
-编译器据此制定执行计划，按需推导语义事实，最终投影为 Symbol Graph。**
+**CodeGraph 将源码编译为可查询的图。Semantic Graph 是逐步发现、细化和传播语义事实的共享 IR。
+Pipeline 定义分析过程，AnalysisLevel 定义分析深度，语言适配器提供语义规则，消费者决定需要哪些事实。**
 
+## 从源码到图
+
+以原生编译工具链为例，编译器前端要识别声明、绑定名称、理解类型和控制流，后端据此生成目标代码，链接器把目标文件组合成可执行文件。
+CodeGraph 与编译器前端有许多共同问题。产物的用途决定要把哪些问题解到什么程度。
+
+| 消费者要回答的问题 | 足够的事实 | 可以保留的未知 |
+|---|---|---|
+| 这个文件有哪些声明 | 声明、位置和归属 | 函数体中的调用目标 |
+| 改动后哪些测试文件值得检查 | 文件间有向依赖及来源 | 与文件依赖无关的局部读写 |
+| 哪些声明调用了某个方法 | 调用位置、目标声明及绑定证据 | 运行时实际选中的实现 |
+
+**分析可以停在已有证据能支持的位置。** 例如 Python 文件 `app.py` 中有以下代码。
+
+```python
+from clocks import Clock
+
+def poll(c):
+    c.tick()
+```
+
+只要导入能够定位到 `clocks.py`，就已经知道两个文件有依赖。仅凭这个导入无法认定 `c` 是 `Clock` 的实例。
+此时保留 `dynamic_call` 诊断。把参数写成 `c: Clock` 后，类型证据可以支持 `poll → Clock.tick` 的 `calls` 候选，
+置信度为 `constrained`。[回归测试](../tests/semantics/python_annotation_bindings_test.go)在 O1 和 O2 都检查这两种结果。
+同一份输入上，要求更深的分析也不能替代缺失的运行时信息。
+
+多语言共享一条默认的 Semantic Analysis Pipeline。语言适配器声明参与哪些 Pass、各自提供什么规则。
 每次编译创建一张 [Semantic Graph](../internal/semantic/graph.go)。各 Pass 直接读取已有事实，把新事实和推导依据写回同一张图。
 最终[投影](../internal/semantic/projection.go)产生符号依赖和导航记录，调用方按准入策略得到可查询的 Symbol Graph。
 
@@ -27,13 +52,14 @@ Symbol Graph → Document Graph → Directory Graph
 语言适配器结合语法树补充作用域、读写和分支等事实。提取结束后只保留脱离语法树的 Facts。
 同一个 `f()` 在不同路径上可能调用不同的函数，目标由本轮编译结合到达定义、导入绑定和函数值确定。
 
-[编译器](../internal/compiler/passes.go)按事实依赖安排 Pass。每个 Pass 在所有参与语言上完成后，下一步才能消费其产物。
+[编译器](../internal/compiler/pipeline.go)按事实依赖安排 Pass。每个 Pass 在所有参与语言上完成后，下一步才能消费其产物。
 [语言适配器](#语言如何选择-pass)按 Pass 登记规则，可以采用共享实现或专用实现。
-算法可以跨 Phase 复用，例如到达定义和类型收窄分别运行在两个 Phase 中，共用[数据流求解器](#数据流求解)。
+算法可以跨 Phase 复用。到达定义和类型收窄共享[前向数据流分析](#数据流求解)，
+它们与表达式类型推导、模块转导出共用[固定点求解](#固定点求解)的调度机制。
 
 | 要回答的问题 | 从哪里读 |
 |---|---|
-| 哪一步需要哪些事实 | [执行顺序](../internal/compiler/passes.go) 与 [阶段测试](../internal/compiler/passes_test.go) |
+| 哪一步需要哪些事实 | [执行顺序](../internal/compiler/pipeline.go) 与 [阶段测试](../internal/compiler/passes_test.go) |
 | 事实如何标识、查询和复用 | [语义图](../internal/semantic) 与 [共享索引](#共享索引) |
 | 某种语言如何参与编译 | [语言注册表](../internal/language/registry.go) 与 [适配器契约](../internal/language/adapters/adapter.go) |
 | 哪些事实成为公共节点与关系 | [Kind 与 lowering](kinds.md) 和 [准入](admission.md) |
@@ -51,7 +77,7 @@ Phase 按语义目标分组，Pass 按事实依赖排序。[编译器](../intern
 | 级别 | 分析范围 | 适用场景 |
 |---|---|---|
 | `O0` 声明结构 | 只运行 Declaration Analysis，建立声明、组织和结构。保留导入导出语法项，跳过使用解析和资源匹配 | 展示声明大纲和层级 |
-| `O1` 符号依赖 | 在声明结构上优先推导跨 Document 依赖。运行完整阶段序列，省略部分局部读写和导航记录 | 查找跨文件调用者、分析文件与目录依赖 |
+| `O1` 符号依赖 | 在声明结构上优先推导跨 Document 依赖。保留必要的局部推导，部分文件内依赖只确定目标 | 查找跨文件调用者、分析文件与目录依赖 |
 | `O2` 完整分析（默认） | 执行全部阶段，保留支持的依赖和源码使用位置，包括未绑定的位置 | 逐个使用点导航、文件内依赖分析 |
 
 消费方按任务选择能提供所需事实的最低级别。比如[查找受改动影响的候选测试](usage.md#从改动文件查找候选测试)时，
@@ -59,18 +85,48 @@ Phase 按语义目标分组，Pass 按事实依赖排序。[编译器](../intern
 单条关系的证据强度由 `Confidence` 表达，计算上限由 `AnalysisLimits` 约束。
 
 例如 `const c = createClient(); c.send()` 中，`c` 在本文件声明，`send` 可能定义在另一个文件。
-如果按变量的声明文件直接裁掉整个表达式，调用目标也会丢失。`O1` 在三个位置分别选择工作。
+如果按变量的声明文件直接裁掉整个表达式，调用目标也会丢失。`O1` 在四个位置分别选择工作。
 
 1. **数据流**。到达定义保留模块出口、导入、歧义绑定和调用目标需要的名字。类型收窄保留有成员接收者读取的受保护变量。
    对保留的名字跟踪写入、删除、失效和循环回边，维持控制流的可达性。无法区分同名变量时保留各作用域的读写。
 2. **绑定**。仅跳过已经证明指向当前 callable 自身局部变量或常量的普通读写。调用目标、成员、捕获及尚未确定归属的引用继续解析。
    表达式和函数值仍可读取单文件操作数事实，所以 `createClient` 的返回类型可以参与 `send` 的选择。
-3. **投影**。保留跨文件目标所在操作的导航记录和该操作的全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
+3. **细化**。同一使用位置只要有一个跨文件目标，就细化整个候选集。仅指向本文件的普通名称可停在 `uses`。显式读写、类型转换和闭包捕获仍保留。
+4. **投影**。保留跨文件目标所在位置的导航记录和全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
    其他操作可省略使用节点，已推导的局部依赖仍可连接声明。缺少使用节点不能推出源码没有该使用。
 
 `Options.Analysis` 限制计划实际执行的工作量。预算耗尽时构建失败，编译器不会自动切换到较低精度。
 [Admission](admission.md) 在提取前选择材料，在分析后决定可见端点。需要对比两个计划时，保持材料、解析上下文和准入策略一致。
 [语料评测](corpus.md#跨文件依赖保留率)逐条核对跨文件依赖，独立参照另行检验目标是否正确。
+
+## 依赖发现与细化
+
+一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。三个 Phase 通过同一份[使用与绑定模型](../internal/semantic/use.go)传递结果。
+
+1. [Dependency Discovery](../internal/semantic/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
+   `UseSite` 记录语法来源、序号、所属声明和直接导入项。每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
+   空候选集表示尚未找到目标。已确定的调用角色和复合赋值的读写角色随绑定保留。
+2. [Dependency Refinement](../internal/semantic/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
+   通用规则补充隐式读取和词法捕获。不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
+3. [Projection](../internal/semantic/projection.go) 把每个已知角色投影为具体关系。已有目标、角色尚未细化时才发布 `uses`。
+   无目标时只能保留适用的导航位置和诊断。`Occurrence` 是按角色组织的导航视图，复用依赖边的证据。
+   源码中的继承和实现子句沿用类型层次已有的边，推导出来的方法契约不产生新的源码位置。
+
+例如 `run` 读取同文件的全局变量 `limit`，又调用另一个文件里的 `send`。
+
+```text
+                           O1                  O2
+run → limit                uses                reads
+run → send                 calls               calls
+```
+
+两次构建都能[按依赖查询](query.md#按依赖查询)这两个目标。具体的角色一旦明确，就无需额外发布一条 `uses`。
+关系种类参与公共 ID 的计算，跨级别对照时用源码位置和端点识别同一处使用。
+`AnalysisLevel` 决定推导哪些事实，`Role` 区分使用方式，`Confidence` 则描述每份证据的强度。三者相互独立。
+
+这一设计借鉴了 Clang 索引中可组合的 [SymbolRole](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/include/clang/Index/IndexSymbol.h#L105-L111)
+和 LLVM [LazyCallGraph](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/Analysis/LazyCallGraph.h#L117-L123)
+中调用蕴含引用的关系。CodeGraph 把这个查询原则扩展到读写、类型、资源及契约依赖。
 
 ## 追踪一次方法调用
 
@@ -99,7 +155,7 @@ export async function run() {
 | expressions | 求值时查找静态方法 `Factory.open`，`await` 取出实例类型 | 确定 `item` 的类型 |
 | members | 根据接收者类型选中 `Factory.open` 和 `Session.save` | 同一成员位置的引用与调用共享选择结果 |
 | references | 按位置和使用方式确定成员引用目标，保留未解析原因 | 识别调用位置的 callee，区分调用与类型转换 |
-| calls | 记录 `open` 和 `save` 两处直接调用及证据 | 后续可以补充分派候选并生成语义操作 |
+| calls | 记录 `open` 和 `save` 两处直接调用及证据 | 后续可以补充分派候选并按使用位置汇集证据 |
 | projection | 直接依赖 `run → Factory.open` 和 `run → Session.save` 与导航位置共用证据 | 按准入策略装配公共图 |
 
 [阶段测试](../internal/compiler/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
@@ -210,6 +266,30 @@ def encode(x):
 右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
 [阶段测试](../internal/compiler/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
 
+### 固定点求解
+
+符号之间的依赖可以成环。循环体的一次赋值会改变下一轮循环头的输入，两个文件也可能相互转导出。
+在 Pass 内部，每当事实变化时，只重新处理可能受影响的任务。所有相关任务都已读取最新输入时，分析达到固定点。
+此时仍可能存在没有证据的目标。
+
+[Worklist](../internal/analysis/fixpoint/worklist.go) 负责按首次入队顺序调度、合并重复通知、检查取消和传递错误。
+每次求解使用独立的队列。相同基本块、表达式或导出事实复用同一个任务，任务直接携带本轮状态。
+分析自行维护事实、决定何时唤醒消费者，并按实际工作量计费。
+
+| 分析 | 任务及初始来源 | 再次调度的条件 | 预算 |
+|---|---|---|---|
+| [前向数据流](../internal/semantic/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
+| [类型推导](../internal/semantic/inference.go) | 从请求的表达式开始，求值时发现输入 | 输入增加候选类型或获得更强的证明，唤醒读取它的表达式 | TypeSteps |
+| [导出链接](../internal/semantic/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
+
+一个任务等待执行时可以收到多次通知。它执行时直接读取最新状态，所以只需排队一次。
+执行前先移除待处理标记，这样即使一个基本块的后继是它自己，回边带来的变化也能触发下一轮。
+导出表的候选顺序取决于事实的首次发现顺序，证据增强只更新原位置。
+
+每种分析都需要说明变化如何收敛。例如转导出的目标来自有限的声明，每份证据只能向更高的置信度移动。
+调度器在队列清空时再检查一次取消。分析成功后才能将结果交给后续 Pass，失败时丢弃本次求解的临时状态。
+[调度测试](../internal/analysis/fixpoint/worklist_test.go)覆盖队列顺序、循环回边和失败中止。
+
 ### 数据流求解
 
 [共享求解器](../internal/semantic/dataflow.go)沿 CFG 向前传播。每个执行入口从空环境开始，其余基本块初始不可达。
@@ -308,18 +388,25 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 
 ## 编译顺序
 
-[默认 Pipeline](../internal/compiler/passes.go) 的八个 Phase 各自回答一个语义问题。下表按执行顺序列出每个 Phase 的产物。
+[Pipeline Builder](../internal/compiler/pipeline.go) 根据 Analysis Plan 与当前材料中的语言组合生成执行序列。
+这里借鉴 LLVM [PassBuilder](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/lib/Passes/PassBuilderPipelines.cpp#L1660-L1667)
+按级别构造默认流程的做法。CodeGraph 用级别控制语义分析的深度。
+`O0` 在声明阶段结束。语言 Pass 只调度已登记的适配器，没有参与者的语言 Pass 和空 Phase 会被省略。
+例如只有 Go 材料时会跳过 Flow Analysis，只有 Python 材料时会跳过 Go 的 type roles。
+下表按执行顺序列出默认 Pipeline 的各个 Phase。
 
 | Phase | Pass 执行顺序 | 交付的语义事实 |
 |---|---|---|
 | Declaration Analysis | declarations → organization → structure | 声明身份、组织根、名称空间和成员索引 |
 | Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
-| Type System Construction | receivers → heritage → hierarchy → type uses → contracts | 接收者归属、继承层次和方法对应关系 |
+| Type System Construction | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
 | Binding and Inference | names → signatures → callables → expressions → type narrowing | 名称绑定、签名、函数候选、表达式类型和使用位置的类型证明 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
-| Projection | operations → resources → projection | 语义操作、带有证据的符号依赖及导航记录 |
+| Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
+| Dependency Refinement | type roles → roles | 按绑定细化的类型、读写和捕获角色 |
+| Projection | type uses → projection | 有证据的符号依赖及导航记录 |
 
 下面每一行是一个 Pass。先计算到达定义，Python 的导出规则才能按模块正常出口选择可见名称。
 类型收窄需要读取运行时类值，因此排在表达式求值之后。
@@ -338,7 +425,6 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
 | heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
-| type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
 | names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定、待选择的成员位置 |
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型 |
@@ -351,9 +437,12 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | calls | 调用位置、函数值绑定、成员选择、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
 | dispatch | 实参绑定、方法集和接口调用 | 保留接口目标，补充可能的实现及其来源 |
-| operations | 绑定和分派结果 | 语义操作和局部诊断，同一 token 可读、写并被捕获 |
-| resources | 显式启用的资源规则与 Document | 有目标或缺少目标的资源操作 |
-| projection | 语义操作、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
+| discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
+| resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
+| type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |
+| roles | 使用、候选、已有角色与词法嵌套 | 隐式读取、类型用途和捕获 |
+| type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
+| projection | 细化后的绑定、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
 
 以 Go 的 `ID(Input())` 为例。语法提取保留内外两个表达式。当 `ID` 绑定到类型时，外层操作是
 `TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成
@@ -367,12 +456,12 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 ## 语言如何选择 Pass
 
 [语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
-[编译器](../internal/compiler/passes.go) 规定全局顺序，语言按需登记其中的 Pass。
+[编译器](../internal/compiler/pipeline.go) 规定全局顺序，语言按需登记其中的 Pass。
 每个语言 Pass 接收上下文、本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序以上表为准。
 
 | 语言 | 参与的语言 Pass |
 |---|---|
-| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、expressions、members、references、calls、arguments、dispatch |
+| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、expressions、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 在 control flow 解释分支与读写，复用 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、expressions、type narrowing 和 members |
 | [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 control flow 解释分支与块级绑定，复用 reaching definitions 和 type narrowing，另参与 contracts、signatures、expressions 和 members |
@@ -503,7 +592,7 @@ Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespa
 只在适配器的 `Passes` 中登记。增加语言 Pass 时，在 [pass.ID](../internal/compiler/pass/pass.go) 定义名称，
 在 `compilation.pipeline` 的对应 Phase 中指定位置，并更新[阶段测试](../internal/compiler/passes_test.go)。
 只有独立的语义目标才需要新增 Phase。多个 Pass 使用相同的计算过程时，在 `semantic` 中共享算法。
-存在循环依赖的类型推导使用[值求解工作队列](#表达式值类型与绑定)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
+存在循环依赖的分析先确定任务、合并规则和收敛条件，再使用[固定点求解](#固定点求解)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
 验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
 
 ## 语言接入
@@ -531,6 +620,20 @@ CodeGraph 提供仅覆盖解析阶段的 context 预算，释放返回树，并�
 
 语法层按 grammar 实例、语言规则和提取配置复用只读的 FactProgram 与 Outliner，避免逐文件重复编译。
 编译结果随进程复用，不持有源码、AST 或提取结果；并发提取各自拥有结果缓冲。
+
+### 复用编译器库
+
+缺少某类事实时，先看已有依赖或用 Go 实现的编译器库能否直接提供。复用的单位可以小到一个 Pass。
+库的实现语言和它分析的源码语言彼此独立。语言专有的前端由适配器调用，通用算法可以在共享分析阶段复用。
+
+以 Python 的作用域分析为例，编译器符号表可以区分局部名称、全局名称和闭包自由变量。
+适配器还需要把这些分类关联到源码中的声明与使用位置。后续 Pass 才能读取具体的写入、到达定义和导入来源。
+同一名称在函数内属于局部变量，仍不足以确定某次读取能到达哪一次赋值。
+
+选择实现时，先核对库接受的输入和返回的事实。能直接复用当前语法树时，优先共享同一轮解析。
+库需要独立 AST 时，对照固定语料验证位置映射、缺失依赖时能保留的事实，以及解析时间和内存开销。
+适配器将结果转换为脱离库对象的事实，保留证据和未知项。跨文档查询只使用调用方提供的快照。
+同一类事实由一个实现负责，避免两个解析器对同一位置给出互相冲突的绑定。
 
 ## 模型与职责
 

@@ -6,8 +6,8 @@ import (
 	"github.com/compforge/codegraph/internal/semantic"
 )
 
-func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, files map[string]semantic.Facts, methods *methodIndex, limit int) ([]semantic.TargetProof, error) {
-	var proofs []semantic.TargetProof
+func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, files map[string]semantic.Facts, methods *methodIndex, limit int) ([]semantic.UseBinding, error) {
+	var proofs []semantic.UseBinding
 
 	type proofKey struct {
 		Target     Ref
@@ -24,7 +24,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			return ErrEdgeLimit
 		}
 		seen[proof] = true
-		proofs = append(proofs, semantic.TargetProof{Target: target, Confidence: confidence, Basis: basis})
+		proofs = append(proofs, semantic.UseBinding{Target: target, Confidence: confidence, Basis: basis})
 		return nil
 	}
 	// A typed selector uses the same lookup for calls, method values and
