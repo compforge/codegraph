@@ -150,6 +150,9 @@ type FactArgument struct {
 }
 
 type FactCall struct {
+	// TypeArguments are written argument ranges in source order. Go's single
+	// bracket operand can still be an index until the callee is bound.
+	TypeArguments []Location
 	// NameLocation identifies the callee token within the whole call expression.
 	NameLocation   *Location
 	Name, Receiver string
@@ -244,6 +247,9 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
 		if c.NameSpan.End > c.NameSpan.Start {
 			call.NameLocation = locationPtr(f, c.NameSpan)
+		}
+		for _, arg := range c.TypeArguments {
+			call.TypeArguments = append(call.TypeArguments, location(f, arg))
 		}
 		out.Calls = append(out.Calls, call)
 	}

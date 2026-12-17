@@ -119,14 +119,6 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 			roles[e.Sel] = kind
 		case *ast.ParenExpr:
 			mark(e.X, kind)
-		case *ast.IndexExpr:
-			if kind == semantic.CallTargetUse {
-				mark(e.X, kind)
-			}
-		case *ast.IndexListExpr:
-			if kind == semantic.CallTargetUse {
-				mark(e.X, kind)
-			}
 		}
 	}
 
@@ -184,14 +176,10 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 				}
 			}
 		case *ast.CallExpr:
-			mark(n.Fun, semantic.CallTargetUse)
-			switch fun := n.Fun.(type) {
-			case *ast.IndexExpr:
-				markType(fun.Index)
-			case *ast.IndexListExpr:
-				for _, arg := range fun.Indices {
-					markType(arg)
-				}
+			fun, args := goTypeApplication(n.Fun)
+			mark(fun, semantic.CallTargetUse)
+			for _, arg := range args {
+				markType(arg)
 			}
 			if id, ok := n.Fun.(*ast.Ident); ok && id.Obj == nil && (id.Name == "make" || id.Name == "new") && len(n.Args) > 0 {
 				markType(n.Args[0])

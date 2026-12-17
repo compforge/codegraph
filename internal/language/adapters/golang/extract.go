@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
@@ -19,7 +20,11 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	}
 	offset := func(p token.Pos) int { return fset.Position(p).Offset }
 	// Nested calls may share a start offset; their full spans identify them.
-	callNodes := map[Span]*ast.CallExpr{}
+	callNodes := make(map[Span]*ast.CallExpr, len(f.Calls))
+	for _, call := range f.Calls {
+		callNodes[call.Span] = nil
+	}
+	before := len(f.Calls)
 	expressions := map[Span]ast.Expr{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		if e, ok := n.(ast.Expr); ok {
@@ -35,10 +40,28 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 			})
 		}
 		if c, ok := n.(*ast.CallExpr); ok {
-			callNodes[Span{Start: offset(c.Pos()), End: offset(c.End())}] = c
+			at := Span{Start: offset(c.Pos()), End: offset(c.End())}
+			// +tmp=Canopy skips single-argument Go applications parsed as
+			// conversions in value position. Retire this join once FactCalls
+			// emits those ambiguous applications. Binding decides their role.
+			// +link=component://docs/languages.md#go
+			if _, present := callNodes[at]; !present {
+				if _, args := goTypeApplication(c.Fun); len(args) > 0 {
+					f.Calls = append(f.Calls, Call{Span: at})
+				}
+			}
+			callNodes[at] = c
 		}
 		return true
 	})
+	if len(f.Calls) != before {
+		slices.SortStableFunc(f.Calls, func(a, b Call) int {
+			if a.Start != b.Start {
+				return a.Start - b.Start
+			}
+			return b.End - a.End
+		})
+	}
 	syntax.Declarations(f, facts)
 	syntax.CaptureSignatures(f, tree)
 	attachGoDocumentation(f, file, fset)
@@ -62,16 +85,13 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 			c.Blocked = true
 			continue
 		}
-		fun := n.Fun
-		// Generic instantiations keep the identity of the called declaration.
-		switch x := fun.(type) {
-		case *ast.IndexExpr:
-			fun = x.X
-		case *ast.IndexListExpr:
-			fun = x.X
+		fun, args := goTypeApplication(n.Fun)
+		for _, arg := range args {
+			c.TypeArguments = append(c.TypeArguments, Span{Start: offset(arg.Pos()), End: offset(arg.End())})
 		}
 		switch x := fun.(type) {
 		case *ast.Ident:
+			c.NameSpan = Span{Start: offset(x.Pos()), End: offset(x.End())}
 			c.Name = x.Name
 			c.Receiver = ""
 			if x.Obj != nil {
@@ -81,6 +101,7 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 				c.Builtin = true
 			}
 		case *ast.SelectorExpr:
+			c.NameSpan = Span{Start: offset(x.Sel.Pos()), End: offset(x.Sel.End())}
 			c.Name = x.Sel.Name
 			if recv, ok := x.X.(*ast.Ident); ok {
 				c.Receiver = recv.Name

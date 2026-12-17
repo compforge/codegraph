@@ -96,6 +96,48 @@ var A,B = 1,2
 	}
 }
 
+// +case=Each Go literal owns its own generic call. Swapping the callers
+// must fail occurrence matching even if target recall stays perfect.
+// +link=component://docs/corpus.md#go-评分口径
+func TestGoLiteralCallOwners(t *testing.T) {
+	root := fixtureRoot(t, map[string]string{
+		"target.go": "package corpus\nfunc convert[T any](x T) T {return x}",
+		"user.go": `package corpus
+func build() []func() int {
+ return []func() int{
+  func() int { return convert[int](1) },
+  func() int { return convert[int](2) },
+ }
+}`,
+	})
+	o, docs, _, err := loadOracle(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := observe(t.Context(), o.Module, "literal", docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []int
+	for i, r := range a.Relations {
+		if r.Kind == cg.Calls {
+			calls = append(calls, i)
+		}
+	}
+	if len(calls) != 2 {
+		t.Fatal(calls)
+	}
+	const key = "relation_occurrences/calls"
+	if m := evaluate(o, a).Measurements[key]; m == nil || m.Expected != 2 || m.Found != 2 || m.Unexpected != 0 {
+		t.Fatal(m)
+	}
+	x, y := &a.Relations[calls[0]], &a.Relations[calls[1]]
+	x.Source, y.Source = y.Source, x.Source
+	if m := evaluate(o, a).Measurements[key]; m.Found != 0 || m.Unexpected != 2 {
+		t.Fatal(m)
+	}
+}
+
 func TestOracleLoadFailureIsNotEmptyGroundTruth(t *testing.T) {
 	root := fixtureRoot(t, map[string]string{"p.go": "package corpus\nfunc Broken(){ missing() }\n"})
 	if _, _, _, err := loadOracle(context.Background(), root); err == nil {

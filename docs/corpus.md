@@ -75,11 +75,14 @@ testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所�
 | 测量 | 分母和比较内容 |
 |---|---|
 | declarations/all | 非空白、非 import 别名和标签的源码定义；包含参数、短变量声明等图契约外绑定 |
-| declarations/contract/* | 当前声明契约内的函数、类型、显式单名称 var/const、命名类型成员；比较名称、类别与完整范围 |
+| declarations/contract/* | 当前声明契约内的函数、函数字面量、类型、显式单名称 var/const、命名类型成员；比较名称、类别与完整范围 |
 | reference_facts | 类型检查器识别的标识符使用位置；内建名称及包限定符单列排除 |
 | call_expressions | AST 调用表达式位置；分别报告普通调用、动态调用、内建函数与类型转换 |
 | import_facts | import 路径与源码发生位置 |
 | references/calls target hits | 可静态确定且目标为已纳入图声明类别的内部使用位置，正确目标出现在图边中即命中 |
+
+Go 函数字面量由参照侧的 `ast.FuncLit` 确定范围，用 `func` 关键字定位。两个闭包即使调用相同目标，
+各自的调用关系也必须匹配对应的闭包声明和调用位置。仅命中目标不足以证明调用者正确。
 
 `found / expected` 表达召回；`unexpected` 保留无法对应参照的输出。声明整体口径与契约口径同时
 展示，避免缩小支持范围掩盖真实缺口。关系的目标命中率也不代表所有这些绑定形式都已被库承诺支持。

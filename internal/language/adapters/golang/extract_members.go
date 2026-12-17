@@ -101,7 +101,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		return nil
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
-		callee := goUnwrapInstantiation(call.Fun)
+		callee, _ := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
 				switch id.Name {

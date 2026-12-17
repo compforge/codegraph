@@ -227,20 +227,23 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[span] = semantic.ValueExpr{Op: semantic.AwaitValue, Input: operand(n.NamedChild(0))}
 			}
 		case "call_expression":
-			fn := field("function")
+			fn, site := syntax.CallExpression(n, lang)
 			if fn == nil {
 				return
 			}
+			if site != span {
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.AwaitValue, Input: site}
+			}
 			switch fn.Type(lang) {
 			case "identifier":
-				flow.Values[span] = semantic.ValueExpr{Op: semantic.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
+				flow.Values[site] = semantic.ValueExpr{Op: semantic.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
 			case "member_expression":
 				member := flow.Values[syntax.NodeSpan(fn)]
 				if member.Op != semantic.MemberValue {
 					return
 				}
 				name, recv := member.Name, member.Input
-				flow.Values[span] = semantic.ValueExpr{Op: semantic.MethodResult, Selector: member.Selector, Input: recv, Name: name, ArrayResult: arrayResult(name)}
+				flow.Values[site] = semantic.ValueExpr{Op: semantic.MethodResult, Selector: member.Selector, Input: recv, Name: name, ArrayResult: arrayResult(name)}
 				for _, arg := range arguments[span] {
 					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
 						callback := syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte)

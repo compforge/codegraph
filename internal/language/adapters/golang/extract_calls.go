@@ -8,6 +8,42 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
+// A bracket on a known value selects an element. Only a name or a
+// package-qualified name can denote an instantiated Go function or type.
+func goTypeApplication(expr ast.Expr) (ast.Expr, []ast.Expr) {
+	var base ast.Expr
+	var args []ast.Expr
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.IndexExpr:
+		// An explicit value index rules out instantiation even if the
+		// container is declared in a different file.
+		switch index := ast.Unparen(x.Index).(type) {
+		case *ast.BasicLit:
+			return expr, nil
+		case *ast.Ident:
+			if index.Obj != nil && index.Obj.Kind != ast.Typ {
+				return expr, nil
+			}
+		}
+		base, args = x.X, []ast.Expr{x.Index}
+	case *ast.IndexListExpr:
+		base, args = x.X, x.Indices
+	default:
+		return expr, nil
+	}
+	switch x := base.(type) {
+	case *ast.Ident:
+		if x.Obj == nil || x.Obj.Kind == ast.Fun || x.Obj.Kind == ast.Typ {
+			return base, args
+		}
+	case *ast.SelectorExpr:
+		if pkg, ok := x.X.(*ast.Ident); ok && pkg.Obj == nil {
+			return base, args
+		}
+	}
+	return expr, nil
+}
+
 func goTypeHint(e ast.Expr) (string, string) {
 	switch e := e.(type) {
 	case *ast.Ident:
@@ -127,7 +163,8 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 	seen := map[*ast.Object]bool{}
 	var visit func(ast.Expr)
 	visit = func(expr ast.Expr) {
-		switch e := goUnwrapInstantiation(expr).(type) {
+		callee, _ := goTypeApplication(ast.Unparen(expr))
+		switch e := callee.(type) {
 		case *ast.Ident:
 			if e.Obj == nil || e.Obj.Kind == ast.Fun {
 				targets = append(targets, CallTarget{NameSpan: assignments.at(e), Name: e.Name, Kind: "function", Basis: "callable_binding"})
@@ -251,19 +288,4 @@ func goAssignments(file *ast.File, fset *token.FileSet) goBindings {
 		return true
 	})
 	return assignments
-}
-
-func goUnwrapInstantiation(expr ast.Expr) ast.Expr {
-	for {
-		switch e := expr.(type) {
-		case *ast.ParenExpr:
-			expr = e.X
-		case *ast.IndexExpr:
-			expr = e.X
-		case *ast.IndexListExpr:
-			expr = e.X
-		default:
-			return expr
-		}
-	}
 }
