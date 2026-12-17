@@ -169,7 +169,8 @@ Go 生产适配器本身也使用 AST，因此这是 CodeGraph 表达与独立�
 新增、缺失或变更都会使评测失败。`report.json` 的 `projection.matchedRelations` 记录匹配数，
 `projection.levels.O1` 和 `projection.levels.O2` 分别记录 Uses、FlowSteps、TypeSteps、节点和关系数量。
 评测还通过同一条 Cypher 查询比较两个级别发布的全部 Document 和 Directory 有向 `depends_on` 端点对。
-这一步覆盖只有导入、没有显式符号使用的文件依赖。`projection.matchedDocumentPairs` 单独记录匹配的文件对数。
+这一步覆盖只有导入、没有显式符号使用的文件依赖。`projection.matchedDocumentPairs` 和
+`projection.matchedDirectoryPairs` 分别记录匹配的文件对数和目录对数。
 一致性只能证明这个语料上的依赖得到保留，目标正确性仍需独立参照验证。
 
 在准备好 TypeScript 参照后，以下命令用固定的 Doctor 材料比较三个分析级别的成本。
@@ -199,11 +200,13 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 跨版本比较耗时请使用上面的基准命令。
 
 **发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
-各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`，
-以及完整图跨文件依赖数 `total` 和分析图保留数 `retained`。
+评测逐条核对跨文件语义依赖，保留目标、操作、位置、置信度和全部证据。被省略的普通局部变量或常量
+可以把初始化依赖交给直接外层声明，被捕获的绑定仍需独立保留。对 Document 和 Directory 再比较全部
+有向 `depends_on` 端点对。任一层新增、丢失或错配都会让评测失败。
 
-统计 `calls`、`reads`、`writes` 和 `uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重并匹配。
-局部初始化依赖可以改由外围函数发出。该比例衡量裁剪保留了多少已有依赖，目标是否正确仍由独立参照核对。
+各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`。
+为便于比较使用位置的保留率，`total` 和 `retained` 单独统计 `uses`、`calls`、`reads`、`writes` 和
+`uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重。逐条检查还覆盖继承和覆写等其他直接依赖。
 
 ## 固定语义场景
 

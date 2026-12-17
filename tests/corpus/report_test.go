@@ -18,13 +18,13 @@ func renderSummary(r runReport) string {
 		fmt.Fprintf(&b, "\nError: %s\n", r.Error)
 	}
 	if p := r.Projection; p != nil {
-		fmt.Fprintf(&b, "\nO1 matched %d cross-file relations including both endpoints and evidence, and %d directed document pairs.\n\n", p.MatchedRelations, p.MatchedDocumentPairs)
+		fmt.Fprintf(&b, "\nO1 and analysis admission preserved %d cross-file dependencies with evidence, %d directed document pairs and %d directed directory pairs.\n\n", p.MatchedRelations, p.MatchedDocumentPairs, p.MatchedDirectoryPairs)
 		b.WriteString("| Analysis level | Uses | Flow steps | Type steps | Nodes | Relations |\n|---|---:|---:|---:|---:|---:|\n")
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			c := p.Levels[level]
 			fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d |\n", level, c.Uses, c.FlowSteps, c.TypeSteps, c.Nodes, c.Relations)
 		}
-		fmt.Fprintf(&b, "\nAnalysis admission retains %d of %d cross-file calls, reads, writes and type uses. Nodes: %d of %d.\n", p.Retained, p.Total, p.Nodes, p.FullNodes)
+		fmt.Fprintf(&b, "\nAnalysis admission retains %d of %d cross-file sites (uses, calls, reads, writes and type uses). Nodes: %d of %d.\n", p.Retained, p.Total, p.Nodes, p.FullNodes)
 	}
 	if r.Evaluation != nil {
 		e := r.Evaluation

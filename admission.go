@@ -27,6 +27,8 @@ type AdmissionPolicy struct {
 	GlobalVariablesOnly bool
 	// IncludeDependencyBridges retains captured storage, members directly read
 	// or written by selected declarations, and paths between selected declarations.
+	// Between published documents, direct uses also retain the local bindings
+	// and members needed as endpoints after initializer attribution.
 	// With GlobalVariablesOnly, dependencies of uncaptured local initializers
 	// are attributed to their directly enclosing selected callable.
 	IncludeDependencyBridges bool

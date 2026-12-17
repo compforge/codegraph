@@ -616,7 +616,9 @@ Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespa
 这条关系使用 `run()` 原位置的绑定结果。归属规则只适用于有明确外层 callable 的局部绑定，
 不对任意 `encloses` 路径做传递推断。完整图保留原始声明归属和 CallSite。
 
-选择理由与预算见[材料准入与发布范围](admission.md)。
+投影使用已绑定的语义事实。选择阶段在确定依赖归属后，保留[跨文件依赖所需的端点](admission.md#跨文件依赖保留)。
+装配阶段沿用同一归属和原始证据，Document 与 Directory 从实际发布的关系聚合。
+[三层图一致性检查](corpus.md#跨文件依赖保留率)分别验证分析深度和发布范围变化对依赖的影响。
 
 ## 增加一个 Pass
 

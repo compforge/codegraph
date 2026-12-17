@@ -97,6 +97,36 @@ func (s *entitySelector) Select(ctx context.Context) (selection, error) {
 	return s.selected, nil
 }
 
+// +spec=An existing use between published documents needs both endpoints,
+// even when neither endpoint belongs to a path between core declarations.
+// +link=component://docs/admission.md
+func (s *entitySelector) retainCrossDocumentUse(source, target semantic.Ref, candidates map[semantic.Ref]bool) {
+	if source.Path == target.Path || source.Path == "" || target.Path == "" {
+		return
+	}
+	if !candidates[source] && !candidates[target] {
+		return
+	}
+	_, from := s.selected[semantic.DocumentRef(source.Path)]
+	_, to := s.selected[semantic.DocumentRef(target.Path)]
+	if !from || !to {
+		return
+	}
+	// Respect custom kind filters. A bridge cannot resurrect an excluded core
+	// declaration, and retaining an endpoint must not make it a new anchor.
+	_, hasSource := s.selected[source]
+	_, hasTarget := s.selected[target]
+	if (!hasSource && !candidates[source]) || (!hasTarget && !candidates[target]) {
+		return
+	}
+	if candidates[source] {
+		s.selected[source] = bridgeSelection
+	}
+	if candidates[target] {
+		s.selected[target] = bridgeSelection
+	}
+}
+
 // +why=Bridge reachability uses the same dependency sources as publication.
 // +link=component://docs/admission.md
 // bridges retains the existing bounded two-label admission algorithm over Refs.
@@ -167,6 +197,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 		}
 		if r.Kind.IsDependency() {
 			r.Source = s.owners.source(r.Source)
+			s.retainCrossDocumentUse(r.Source, r.Target, candidates)
 		}
 		// +spec=A directly used member is an impact endpoint even when its type has no outgoing dependency.
 		if anchors[r.Source] && candidates[r.Target] {
