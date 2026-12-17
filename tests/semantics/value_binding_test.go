@@ -491,6 +491,12 @@ func TestCallbackMemberDependencies(t *testing.T) {
  export function task():Task<C>{
    return { run: async (ctx)=>ctx.store.save(), stop: item=>item.store.save() }
  }
+ export async function later():Promise<Task<C>>{
+   return { run: rowAsync=>rowAsync.store.save(), stop:()=>{} }
+ }
+ export function invalid():Promise<Task<C>>{
+   return { run: rowSync=>rowSync.store.save(), stop:()=>{} }
+ }
  define<string>({start: (c,arg)=>c.store.save()})
  const alias = define
  alias<string>({start: (row,arg)=>row.store.save()})
@@ -503,12 +509,13 @@ func TestCallbackMemberDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[int]cg.RelationKind{
-		strings.Index(src, "ctx.store.save") + len("ctx.store."):   cg.Reads,
-		strings.Index(src, "item.store.save") + len("item.store."): cg.Reads,
-		strings.Index(src, "c.store.save") + len("c.store."):       cg.Reads,
-		strings.Index(src, "row.store.save") + len("row.store."):   cg.Reads,
-		strings.Index(src, "s.store.save"):                         cg.Calls,
-		strings.Index(src, "s.store.save") + len("s."):             cg.Reads,
+		strings.Index(src, "rowAsync.store.save") + len("rowAsync.store."): cg.Reads,
+		strings.Index(src, "ctx.store.save") + len("ctx.store."):           cg.Reads,
+		strings.Index(src, "item.store.save") + len("item.store."):         cg.Reads,
+		strings.Index(src, "=>c.store.save") + len("=>c.store."):           cg.Reads,
+		strings.Index(src, "row.store.save") + len("row.store."):           cg.Reads,
+		strings.Index(src, "s.store.save"):                                 cg.Calls,
+		strings.Index(src, "s.store.save") + len("s."):                     cg.Reads,
 	}
 	for _, r := range g.Relations() {
 		if r.Location.Path != "app.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {

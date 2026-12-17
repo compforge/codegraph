@@ -176,7 +176,7 @@ func collectDeclarations(o *oracle, p *packages.Package, file *ast.File, root st
 			return
 		}
 		n := sourceSite(p.Fset, root, id.Pos(), id.End())
-		o.Declarations[n.key()] = declaration{id.Name, kind, n, sourceSite(p.Fset, root, start, end), supported, reason}
+		o.Declarations[n.key()] = declaration{Name: id.Name, Kind: kind, NameSite: n, Span: sourceSite(p.Fset, root, start, end), Supported: supported, Reason: reason}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {

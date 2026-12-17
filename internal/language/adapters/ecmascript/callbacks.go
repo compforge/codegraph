@@ -62,6 +62,15 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 			switch owner.Type(lang) {
 			case "function_declaration", "method_definition", "arrow_function", "function_expression":
 				hint.Contract = r.valueType(owner.ChildByFieldName("return_type", lang), true)
+				// An async return expression supplies the fulfilled value.
+				if len(hint.Contract.Layers) > 0 && hint.Contract.Layers[0] == semantic.PromiseLayer {
+					for i := 0; i < owner.ChildCount(); i++ {
+						if owner.Child(i).Type(lang) == "async" {
+							hint.Contract.Layers = hint.Contract.Layers[1:]
+							break
+						}
+					}
+				}
 			case "statement_block", "if_statement", "else_clause", "switch_case", "switch_body", "switch_statement":
 				continue
 			}

@@ -3,6 +3,7 @@ package corpus_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -26,13 +27,10 @@ func bindingObservation(a observed) observed {
 		}
 		out.Relations = append(out.Relations, r)
 	}
-	refs := map[string][]cg.FactReference{}
-	for _, f := range a.Facts {
-		refs[f.Path] = f.References
-	}
+	names := calleeLocations(a.Facts)
 	for _, r := range a.Relations {
 		switch r.Kind {
-		case cg.Reads, cg.Writes, cg.UsesType:
+		case cg.Uses, cg.Reads, cg.Writes, cg.UsesType:
 			r.Kind = cg.References
 			add(r)
 		case cg.Calls:
@@ -43,25 +41,10 @@ func bindingObservation(a observed) observed {
 			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool { return e.Basis != "callable_binding" }) {
 				continue
 			}
-			// The oracle inventories the callee token separately from its call
-			// expression. Reuse syntax spans, never infer a target from a name.
-			for _, ref := range refs[r.Location.Path] {
-				at := ref.Location
-				if at.StartByte >= r.Location.StartByte && at.EndByte <= r.Location.EndByte {
-					for _, f := range a.Facts {
-						if f.Path != at.Path {
-							continue
-						}
-						for _, call := range f.Calls {
-							if call.Location == r.Location && call.Name == ref.Name && call.Receiver == ref.Receiver {
-								binding := r
-								binding.Kind = cg.References
-								binding.Location = at
-								add(binding)
-							}
-						}
-					}
-				}
+			if at, ok := names[r.Location]; ok {
+				r.Kind = cg.References
+				r.Location = at
+				add(r)
 			}
 		case cg.Captures: // Additional lexical-lifetime evidence, not another identifier occurrence.
 		default:
@@ -76,6 +59,35 @@ func bindingObservation(a observed) observed {
 		}
 	}
 	return out
+}
+
+// +spec=Only the callee token denotes the invocation target. Receiver text
+// can be absent on a reference, and arguments may repeat the same name.
+// +link=component://docs/corpus.md#依赖覆盖
+func calleeLocations(files []cg.Facts) map[cg.Location]cg.Location {
+	names := make(map[cg.Location]cg.Location)
+	for _, f := range files {
+		for _, c := range f.Calls {
+			if c.NameLocation != nil {
+				names[c.Location] = *c.NameLocation
+				continue
+			}
+			// Retained observations may predate NameLocation. Only a unique
+			// lexical match can be used for those calls.
+			for _, ref := range f.References {
+				at := ref.Location
+				if at.StartByte < c.Location.StartByte || at.EndByte > c.Location.EndByte || c.Name != ref.Name || c.Receiver != ref.Receiver {
+					continue
+				}
+				if _, exists := names[c.Location]; exists {
+					delete(names, c.Location)
+					break
+				}
+				names[c.Location] = at
+			}
+		}
+	}
+	return names
 }
 
 // +case=The binding metric must not invent a second lexical target for an indirect call.
@@ -95,4 +107,50 @@ func TestCallableObservation(t *testing.T) {
 	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
 		t.Fatal(out.Relations)
 	}
+}
+
+// +case=The selector in obj.reader.load(load) and its argument have distinct bindings.
+func TestSelectorObservation(t *testing.T) {
+	call := cg.Location{Path: "a.go", StartByte: 10, EndByte: 31}
+	name := cg.Location{Path: "a.go", StartByte: 21, EndByte: 25}
+	arg := cg.Location{Path: "a.go", StartByte: 26, EndByte: 30}
+	f := cg.Facts{Path: call.Path, Calls: []cg.FactCall{{Name: "load", Receiver: "obj.reader", Location: call, NameLocation: &name}},
+		References: []cg.FactReference{{Name: "load", Location: name}, {Name: "load", Location: arg}}}
+	a := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{{Kind: cg.Calls, Location: call, Target: "method"}, {Kind: cg.Uses, Location: arg, Target: "variable"}}})
+	if len(a.Relations) != 3 || a.Relations[1].Kind != cg.References || a.Relations[1].Location != name || a.Relations[1].Target != "method" || a.Relations[2].Kind != cg.References || a.Relations[2].Target != "variable" {
+		t.Fatal(a.Relations)
+	}
+}
+
+// +case=An interface call has a statically named member even when the
+// implementation is selected at runtime. Compare both source ranges.
+// +link=component://docs/corpus.md#依赖覆盖
+func TestChainedCalleeToken(t *testing.T) {
+	const src = `package p
+type Reader interface{Load()}
+type Job struct{reader Reader}
+func run(job Job){job.reader.Load()}`
+	a, err := observe(t.Context(), "", "callee", []cg.Document{{Path: "app.go", Content: []byte(src)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.LastIndex(src, "Load")
+	want := site{"app.go", start, start + len("Load")}
+	if len(a.Facts) != 1 || len(a.Facts[0].Calls) != 1 {
+		t.Fatalf("unexpected facts: %v", a.Facts)
+	}
+	call := a.Facts[0].Calls[0]
+	if call.NameLocation == nil || location(*call.NameLocation) != want || call.Location.StartByte >= start {
+		t.Fatalf("missing token in %+v", call)
+	}
+	for _, r := range bindingObservation(a).Relations {
+		if r.Kind == cg.References && location(r.Location) == want {
+			for _, n := range a.Nodes {
+				if n.ID == r.Target && n.QualifiedName == "Reader.Load" {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("selector did not retain its interface declaration")
 }

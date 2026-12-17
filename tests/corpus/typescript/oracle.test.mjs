@@ -138,3 +138,19 @@ test("inline type imports retain the compiler module and declaration separately"
   assert.equal(imports[0].target, "unit:src/lib.ts");
   assert.equal(o.declarations[occurrences(o, "references", "Item")[0].target].name, "Item");
 });
+
+test("a parameter property exposes a member, an ordinary constructor argument does not", (t) => {
+  const root = fixture(t, {
+    "tsconfig.json": config,
+    "src/main.ts": "class Worker { constructor(private readonly job: string, other: string) { console.log(job, other); } read(){ return this.job; } }",
+  });
+  const { oracle: o } = analyze(root, profile);
+  const jobs = occurrences(o, "references", "job");
+  assert.equal(jobs.length, 2);
+  assert.equal(jobs[0].target, jobs[1].target);
+  assert.equal(o.declarations[jobs[0].target].kind, "Parameter");
+  assert.equal(o.declarations[jobs[0].target].parameterProperty, true);
+  const other = o.declarations[occurrences(o, "references", "other")[0].target];
+  assert.equal(other.kind, "Parameter");
+  assert.equal(other.parameterProperty, undefined);
+});

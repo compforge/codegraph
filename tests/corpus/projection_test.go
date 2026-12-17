@@ -68,7 +68,7 @@ func crossFileUses(edges map[string]cg.Relation) map[dependencySite]bool {
 	uses := make(map[dependencySite]bool, len(edges))
 	for _, r := range edges {
 		switch r.Kind {
-		case cg.Calls, cg.Reads, cg.Writes, cg.UsesType:
+		case cg.Uses, cg.Calls, cg.Reads, cg.Writes, cg.UsesType:
 			uses[dependencySite{location(r.Location), r.Target, r.Kind, r.Confidence}] = true
 		}
 	}

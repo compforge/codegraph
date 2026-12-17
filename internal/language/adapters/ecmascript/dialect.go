@@ -31,6 +31,9 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		d.patterns[owner] = append(d.patterns[owner], Span{Start: int(decl.NameStartByte), End: int(decl.NameEndByte)})
 	}
 	d.recordDeclarationCoverage(f, tree)
+	if f.Language != "javascript" {
+		parameterProperties(f, tree, facts.Signatures)
+	}
 	attachDocumentation(f, tree)
 	lang := tree.Language()
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)

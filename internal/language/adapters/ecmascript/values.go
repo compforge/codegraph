@@ -195,6 +195,29 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(value)}
 				}
 			}
+		case "this":
+			if receiver, ok := classReceiver(n, lang); ok {
+				flow.Values[span] = receiver
+			}
+		case "ternary_expression", "binary_expression":
+			yes, no := field("consequence"), field("alternative")
+			if n.Type(lang) == "binary_expression" {
+				if op := field("operator"); op == nil || op.Text(f.Source) != "??" {
+					return
+				}
+				yes, no = field("left"), field("right")
+			}
+			if yes == nil || no == nil {
+				return
+			}
+			if nullish(f, lang, yes) {
+				yes, no = no, yes
+			}
+			if nullish(f, lang, no) {
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(yes), Nullable: true}
+			} else {
+				flow.Values[span] = semantic.ValueExpr{Op: semantic.ChoiceValue, Input: operand(yes), Alternative: operand(no)}
+			}
 		case "parenthesized_expression", "non_null_expression":
 			if n.NamedChildCount() == 1 {
 				flow.Values[span] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(n.NamedChild(0))}
@@ -260,7 +283,7 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 				continue
 			}
 			f.MemberReceivers[syntax.NodeSpan(key)] = input
-			expr.Op, expr.Name = semantic.MemberValue, key.Text(f.Source)
+			expr.Op, expr.Name, expr.Selector = semantic.MemberValue, key.Text(f.Source), syntax.NodeSpan(key)
 		}
 		switch value.Type(lang) {
 		case "identifier", "shorthand_property_identifier_pattern", "array_pattern", "object_pattern":

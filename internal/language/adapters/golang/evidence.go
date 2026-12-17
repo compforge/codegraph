@@ -7,17 +7,18 @@ import (
 type GoType struct {
 	Site               Span // identifier of a function or member operand
 	Kind, Name, Module string
-	Pointer            bool      // pointer type or explicit address expression
-	Addressable        bool      // value can supply an implicit pointer receiver
-	Slice              bool      // a slice element remains addressable even for a temporary slice
-	Embedded           []*GoType // direct struct embeddings, in the declaring document
-	Parameters         []*GoType // direct named parameter types; nil for unsupported syntax
-	Results            []*GoType // declared result types in signature order
-	Result             int       // selected result of a call projection
-	Element, Key       *GoType   // container element and map key types
-	Inputs             []*GoType // operands of member, container and call-result projections
-	Target             int       // same-file declaration, -1 when not represented
-	Bound              bool      // a lexical binding shadows package-level names
+	Pointer            bool               // pointer type or explicit address expression
+	Addressable        bool               // value can supply an implicit pointer receiver
+	Slice              bool               // a slice element remains addressable even for a temporary slice
+	Fields             map[string]*GoType // field types of a structural receiver
+	Embedded           []*GoType          // direct struct embeddings, in the declaring document
+	Parameters         []*GoType          // direct named parameter types; nil for unsupported syntax
+	Results            []*GoType          // declared result types in signature order
+	Result             int                // selected result of a call projection
+	Element, Key       *GoType            // container element and map key types
+	Inputs             []*GoType          // operands of member, container and call-result projections
+	Target             int                // same-file declaration, -1 when not represented
+	Bound              bool               // a lexical binding shadows package-level names
 }
 
 func (t *GoType) projected() bool {

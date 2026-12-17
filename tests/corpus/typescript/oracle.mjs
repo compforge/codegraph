@@ -159,6 +159,8 @@ export function analyze(root, profile) {
         if (ts.isComputedPropertyName(declarationName)) { supported = false; reason = "computed_name"; }
         const name = declarationName.text ?? declarationName.getText(sf);
         oracle.declarations[key(nameSite)] = { name, kind, nameSite, span: site(sf, declarationStart(node, sf), node.end), supported, ...(supported ? {} : { reason }) };
+        // The parameter and the class member share the declaration token.
+        if (ts.isParameterPropertyDeclaration(node, node.parent)) oracle.declarations[key(nameSite)].parameterProperty = true;
         if (!ts.isShorthandPropertyAssignment(node)) declarationNames.add(key(nameSite));
       }
       if (ts.isImportDeclaration(node) || ts.isImportEqualsDeclaration(node) || ts.isExportDeclaration(node)) {

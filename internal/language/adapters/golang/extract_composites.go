@@ -12,6 +12,14 @@ func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet) map[*ast.Ide
 		declarations[d.Start] = append(declarations[d.Start], i)
 	}
 	keys := map[*ast.Ident]*GoType{}
+	// A nested literal may omit its type when the container explicitly
+	// supplies the element or key type. Preserve the original type syntax.
+	elided := map[*ast.CompositeLit]*GoType{}
+	inherit := func(expr ast.Expr, typ *GoType) {
+		if lit, ok := expr.(*ast.CompositeLit); ok && lit.Type == nil && typ != nil {
+			elided[lit] = typ
+		}
+	}
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch n := node.(type) {
 		case *ast.TypeSpec:
@@ -34,13 +42,19 @@ func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet) map[*ast.Ide
 				}
 			}
 		case *ast.CompositeLit:
-			hint := describe(n.Type)
+			hint := elided[n]
+			if hint == nil {
+				hint = describe(n.Type)
+			}
 			for _, element := range n.Elts {
 				if pair, ok := element.(*ast.KeyValueExpr); ok {
+					inherit(pair.Key, hint.Key)
+					element = pair.Value
 					if key, ok := pair.Key.(*ast.Ident); ok {
 						keys[key] = hint
 					}
 				}
+				inherit(element, hint.Element)
 			}
 		}
 		return true
@@ -116,8 +130,25 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 					}
 				}
 			}
+		case *ast.Ellipsis:
+			// Within the function a variadic parameter has slice type.
+			hint.Kind, hint.Slice, hint.Element = "array", true, describe(n.Elt)
 		case *ast.StructType:
 			hint.Kind = "struct"
+			if n.Fields != nil {
+				hint.Fields = make(map[string]*GoType)
+				for _, field := range n.Fields.List {
+					if len(field.Names) == 0 {
+						continue
+					}
+					shape := describe(field.Type)
+					for _, id := range field.Names {
+						if id.Name != "_" {
+							hint.Fields[id.Name] = shape
+						}
+					}
+				}
+			}
 		case *ast.MapType:
 			hint.Kind = "map"
 			hint.Key, hint.Element = describe(n.Key), describe(n.Value)
