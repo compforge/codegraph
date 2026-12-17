@@ -26,14 +26,10 @@ type Binding struct {
 	Name, Kind    string
 	Scope, Target int
 	Space         BindingSpace
-	Sequential    bool       // all stores to this name execute in order within the scope
 	Item          ImportSite // valid for import bindings
 	Span
 	NameSite Span
 	Hints    []CallTarget
-	// ReplacedAt is the end of the next definite store, or zero when
-	// this binding can still reach scope exit.
-	ReplacedAt int
 }
 
 // ScopeLayout records lexical regions and syntax sites shared by both passes.
@@ -50,9 +46,6 @@ type ScopeLayout struct {
 type ScopeFacts struct {
 	ScopeLayout
 	Sites []Binding
-	// DirectStores marks statements the dialect can order in their owning
-	// scope. Nested control flow does not establish a definite overwrite.
-	DirectStores map[Span]bool
 }
 
 func NewScopeFacts(size int) *ScopeFacts {
@@ -82,6 +75,16 @@ func (f *ScopeFacts) BeginAnalysis() *SymbolTable {
 		names:       map[int]map[string][]int{},
 		Bindings:    make([]Binding, 0, len(f.Sites)),
 	}
+}
+
+// HasImport leaves the source item selection to the binding pass.
+func HasImport(bindings []Binding) bool {
+	for _, b := range bindings {
+		if b.Kind == "import" {
+			return true
+		}
+	}
+	return false
 }
 
 // ImportSite identifies a single producer item within a file. Distinct
@@ -173,43 +176,6 @@ func (l *SymbolTable) Redirect(scope int, name string, destination int) {
 	l.redirects[scope][name] = destination
 }
 
-// AnalyzeSequentialStores records overwrites only when every binding of
-// the name participates in one ordered sequence in its own scope.
-// +link=component://docs/compiler.md
-func (l *SymbolTable) AnalyzeSequentialStores(direct map[Span]bool) {
-	for scope, names := range l.names {
-		for name, ids := range names {
-			if _, redirected := l.redirects[scope][name]; redirected {
-				continue
-			}
-			if !l.sequential(ids, direct) {
-				continue
-			}
-			for i, id := range ids {
-				l.Bindings[id].Sequential = true
-				if i+1 < len(ids) {
-					l.Bindings[id].ReplacedAt = l.Bindings[ids[i+1]].End
-				}
-			}
-		}
-	}
-}
-
-func (l *SymbolTable) sequential(ids []int, direct map[Span]bool) bool {
-	prev := l.Bindings[ids[0]]
-	if !direct[prev.Span] {
-		return false
-	}
-	for _, id := range ids[1:] {
-		b := l.Bindings[id]
-		if !direct[b.Span] || b.Space != prev.Space || b.Start < prev.End {
-			return false
-		}
-		prev = b
-	}
-	return true
-}
-
 // Declared reads only this scope, ignoring redirects and outer bindings.
 func (l *SymbolTable) Declared(scope int, name string, space BindingSpace) []Binding {
 	ids := l.names[scope][name]
@@ -232,35 +198,16 @@ func (l *SymbolTable) Lookup(name string, use Span) []Binding {
 // +spec=Only bindings in the requested space shadow outer declarations.
 // +link=component://docs/compiler.md
 func (l *SymbolTable) LookupIn(name string, use Span, space BindingSpace) []Binding {
-	origin := l.ScopeAt(use)
-	for scope := origin; scope >= 0; {
+	for scope := l.ScopeAt(use); scope >= 0; {
 		if destination, ok := l.redirects[scope][name]; ok {
 			scope = destination
 			continue
 		}
 		if bindings := l.Declared(scope, name, space); len(bindings) > 0 {
-			return reachingBindings(bindings, origin, use)
+			return bindings
 		}
 		scope = l.Scopes[scope].Parent
 	}
-	return nil
-}
-
-func reachingBindings(bindings []Binding, origin int, use Span) []Binding {
-	if !bindings[0].Sequential {
-		return bindings
-	}
-	// A nested callable may run after a later store. Its source position
-	// alone cannot select an intermediate value.
-	if origin != bindings[0].Scope && use.Start < bindings[len(bindings)-1].End {
-		return bindings
-	}
-	for i, b := range bindings {
-		if b.End <= use.Start && (b.ReplacedAt == 0 || use.Start < b.ReplacedAt) {
-			return bindings[i : i+1]
-		}
-	}
-	// The local name shadows outer bindings before its first store.
 	return nil
 }
 

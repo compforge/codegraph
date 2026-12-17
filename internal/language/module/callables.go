@@ -17,17 +17,34 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 			}
 			at := semantic.SourceLocation{Path: path, Span: call.NameSpan}
 			basis := "lexical_binding"
-			if call.Imported {
+			if ref := g.CalleeAt(path, call.NameSpan); ref != nil && (ref.Basis == "imported_binding" || ref.Basis == "lexical_binding") {
+				basis = ref.Basis
+			} else if call.Imported {
 				basis = "imported_binding"
 			}
 			b, known := g.Names[at]
-			if !known {
-				continue
-			}
 			targets := functions(g, b)
 			if len(targets) == 0 {
-				targets = aliasFunctions(ctx, g, at, b, aliases)
 				basis = "callable_binding"
+				defs := g.Index.Reaching[path].Uses[call.NameSpan]
+				if !call.Blocked && !defs.MayBeUnbound && len(defs.Sites) > 0 && g.Scope.Files[path].Values != nil {
+					// Read a copy at its own assignment, even if its source
+					// has since been rebound. A partial set cannot prove a call.
+					for _, site := range defs.Sites {
+						copies := copiedFunctions(ctx, g, at.Path, site, aliases)
+						if len(copies) == 0 {
+							targets = nil
+							break
+						}
+						if len(copies) > g.Remaining(limit)-len(targets) {
+							return semantic.ErrEvidenceLimit
+						}
+						targets = append(targets, copies...)
+					}
+					targets = uniqueBindingTargets(targets)
+				} else if known {
+					targets = aliasFunctions(ctx, g, at, b, aliases)
+				}
 			}
 			if err := g.BindCallable(at, semantic.CallableBinding{Targets: targets, Basis: basis}, limit); err != nil {
 				return err
@@ -49,6 +66,24 @@ func functions(g *semantic.Graph, b semantic.NameBinding) []bindingTarget {
 		}
 	}
 	return targets
+}
+
+// Use the value at the right-hand side of this particular store. An
+// immutable alias can then be followed independently of subsequent stores.
+func copiedFunctions(ctx context.Context, g *semantic.Graph, path string, site semantic.Span, cache map[semantic.SourceLocation][]bindingTarget) []bindingTarget {
+	at := semantic.SourceLocation{Path: path, Span: site}
+	if input, ok := g.Scope.Files[path].Values.Copies[site]; ok {
+		at.Span = input
+		b := g.Names[at]
+		if targets := functions(g, b); len(targets) > 0 {
+			for i := range targets {
+				targets[i].Confidence = targets[i].Confidence.Weaker(semantic.Constrained)
+			}
+			return targets
+		}
+		return aliasFunctions(ctx, g, at, b, cache)
+	}
+	return aliasFunctions(ctx, g, at, semantic.NameBinding{Local: site}, cache)
 }
 
 // Follow only immutable value copies. Cache each definition, including

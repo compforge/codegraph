@@ -245,8 +245,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 // +case=Each built-in declares the phases it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.ControlFlow, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
-	typed := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls}
+	python := []pass.Phase{pass.ModuleTargets, pass.ControlFlow, pass.ReachingDefinitions, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
+	typed := []pass.Phase{pass.ModuleTargets, pass.ControlFlow, pass.ReachingDefinitions, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.Phase{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,

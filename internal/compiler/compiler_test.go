@@ -32,7 +32,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	var events []string
 	lookup := func(name string) adapters.Adapter {
 		passes := pass.Set{}
-		for _, phase := range []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.ControlFlow, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch} {
+		for _, phase := range []pass.Phase{pass.ModuleTargets, pass.ControlFlow, pass.ReachingDefinitions, pass.Exports, pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch} {
 			passes[phase] = func(_ context.Context, g *semantic.Graph, paths []string, _ int) error {
 				events = append(events, string(phase)+":"+name)
 				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
@@ -64,7 +64,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := model.Index
-	want := []string{"organize:alpha", "organize:beta", "module targets:alpha", "module targets:beta", "exports:alpha", "exports:beta", "imports:alpha", "imports:beta", "receivers:alpha", "receivers:beta", "heritage:alpha", "heritage:beta", "contracts:alpha", "contracts:beta", "control flow:alpha", "control flow:beta", "names:alpha", "names:beta", "signatures:alpha", "signatures:beta", "callables:alpha", "callables:beta", "expressions:alpha", "expressions:beta", "type narrowing:alpha", "type narrowing:beta", "members:alpha", "members:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta"}
+	want := []string{"organize:alpha", "organize:beta", "module targets:alpha", "module targets:beta", "control flow:alpha", "control flow:beta", "reaching definitions:alpha", "reaching definitions:beta", "exports:alpha", "exports:beta", "imports:alpha", "imports:beta", "receivers:alpha", "receivers:beta", "heritage:alpha", "heritage:beta", "contracts:alpha", "contracts:beta", "names:alpha", "names:beta", "signatures:alpha", "signatures:beta", "callables:alpha", "callables:beta", "expressions:alpha", "expressions:beta", "type narrowing:alpha", "type narrowing:beta", "members:alpha", "members:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("phase barriers: %v", events)
 	}
@@ -88,7 +88,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]semantic.Facts{"x": {Path: "x", Language: "probe", Declarations: []semantic.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
-	for _, phase := range []string{"organize", "module targets", "exports", "imports", "receivers", "heritage", "contracts", "control flow", "names", "signatures", "callables", "expressions", "type narrowing", "members", "references", "calls", "arguments", "dispatch", "cancel", "nodes", "edges"} {
+	for _, phase := range []string{"organize", "module targets", "control flow", "reaching definitions", "exports", "imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "expressions", "type narrowing", "members", "references", "calls", "arguments", "dispatch", "cancel", "nodes", "edges"} {
 		t.Run(phase, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

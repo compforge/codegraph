@@ -78,13 +78,7 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 推导式和 `global`、`nonlocal`，[ECMAScript](../internal/language/adapters/ecmascript/scopes.go) 确定
 `var` 的归属。作用域分析只读取收集到的事实，无需再次遍历语法树。
 
-作用域分析确定名称归属，例如函数体内的 `x` 是局部名称还是模块名称。
-到达定义分析（reaching definitions）判断执行到使用位置时哪些写入仍然有效。Python 在收集时用 `ScopeFacts.DirectStores` 标记直接位于
-模块、函数体或类体的导入语句。符号表确定名称归属后，`AnalyzeSequentialStores` 检查同一名称的全部绑定。
-仅当这些写入都可按顺序处理时，才把下一次写入完成的位置记为前一项的 `Binding.ReplacedAt`。
-在函数内，首次直接导入前的读取受局部名称遮蔽，不能指向后面的导入项或外层同名声明。
-这一步只依赖单文件事实。跨文件目标即使尚未加载，也能先确定该读哪一项。
-
+作用域分析确定名称归属，例如函数体内的 `x` 是局部名称还是模块名称。[到达定义](#到达定义)再判断哪些写入可能影响每次读取。
 引用、调用和继承提取都要使用这张表，因此它随 `Facts.Lexical` 缓存。补料时可直接复用单文件结果。
 跨文件的 `names` 结合本轮导入目标解析名称，`callables` 再判断该绑定可能持有哪些函数。
 例如局部箭头函数可以遮蔽同名模块函数并成为调用目标。未能确定值的局部绑定仍阻止同名回退，
@@ -103,6 +97,7 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 | [Value](../internal/semantic/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
 | [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
+| [DefinitionSet](../internal/semantic/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/semantic/bindings.go) | 值操作数对应的局部定义位置或候选声明。仅在类型位置有效的导入不能提供类值。 |
 | [CallableBinding](../internal/semantic/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
 | [Signature](../internal/semantic/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
@@ -117,11 +112,37 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 当输入增加候选或证据变强时，工作队列重新计算依赖它的表达式，直到收敛。
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
-`Analysis.TypeSteps` 限制求值和候选处理次数，`BuildReport.Analysis.TypeSteps` 记录实际消耗。
+`Analysis.TypeSteps` 限制求值、数据流传播和候选处理次数，`BuildReport.Analysis.TypeSteps` 记录实际消耗。
 
 [Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
+
+### 到达定义
+
+`control flow` 将语句转换为[控制流图](../internal/semantic/flow.go)（CFG）。语言适配器按实际求值顺序登记读取、写入和删除。
+Python 用独立入口隔离函数和类体。TS / TSX 在同一函数中还需要区分块级绑定，因此 `FlowVariable` 同时记录名称和所属作用域。
+两种前端都用 `Split` 将条件和类型证据附到分支上，再用 `Join` 连接仍会执行后续语句的路径。
+[Reaching Definitions](../internal/semantic/reaching.go) 在 CFG 上向前传播每个名称可能来自的写入位置。写入产生一个新定义并替换旧定义，
+删除使名称失去当前值。汇合处取可达前驱的并集，`return` 和 `raise` 结束的路径不参与后续汇合。
+
+```python
+def choose(flag):
+    from first import run as f
+    if flag:
+        from second import run as f
+        f()                     # second.run
+    f()                         # first.run 或 second.run
+```
+
+`Index.Reaching[path].Uses` 按读取位置记录定义集合，`Exit` 按名称记录模块正常结束时的定义集合。
+上例第一次调用只读到第二个导入项，第二次调用可以读到两个。若去掉第一次导入，`flag` 为假时 `f` 尚未赋值。
+汇合结果用 `MayBeUnbound` 保留这一信息，名称解析不会据此认定 `second.run` 是确定目标。
+
+`reaching definitions` 只需要文件内的位置和路径，因此可以先于 `exports` 运行。
+`exports` 用模块出口选择可转发的名称，`names` 将每次读取关联到已链接的导入项或局部声明。
+对于 `saved = f`，`callables` 读取赋值当时的 `f`，后面对 `f` 的重新赋值不会改变 `saved` 已经取得的函数。
+见[阶段测试](../internal/compiler/reaching_test.go)和[调用与导出用例](../tests/semantics/python_reaching_test.go)。
 
 ### 控制流与类型收窄
 
@@ -142,7 +163,12 @@ def encode(x):
 结果按文档和使用位置写入 `Graph.Narrowed`。`members` 在该位置选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
 [阶段测试](../internal/compiler/narrowing_test.go)验证类对象、实例和方法声明的身份，公有图只发布可用的引用与依赖。
 
-作用域确定名称归属，[顺序导入分析](#单文件作用域分析)确定哪个导入项能到达读取位置，控制流描述哪些路径可以到达这里。
+[TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go)把 `instanceof` 转成同一种 `TypeGuard`。
+例如 `if (!(x instanceof Message)) throw error` 的继续路径上，`x` 可以使用 `Message` 的实例成员。
+右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
+[阶段测试](../internal/compiler/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
+
+这两个数据流分析共用同一张 CFG。到达定义保留任一路径可能提供的写入，类型收窄只保留所有到达路径都支持的类型证据。
 目前的控制流图覆盖无环分支和提前退出。循环回边、异常处理和延迟执行的函数体不继承尚未证明的路径条件。
 
 ### 函数值绑定
@@ -167,7 +193,8 @@ export function run() {
 3. `expressions` 用函数声明查返回类型，得到 `Item`，`members` 据此选择 `Item.save`。
 4. `calls` 分别消费函数值绑定和成员选择。投影后，`run` 读取 `load`，调用 `fetchItem` 和 `Item.save`。
 
-[模块语言](../internal/language/module/callables.go)按位置追踪不可变别名，遇到循环或无法证明的来源就停止。
+[模块语言](../internal/language/module/callables.go)按位置追踪不可变别名。对于可能重新赋值的函数变量，先从调用位置找到到达定义，
+再按 `ValueFlow.Copies` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
 [Go](../internal/language/adapters/golang/callables.go)保留多次赋值提供的候选。
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
 [阶段测试](../internal/compiler/passes_test.go)在生成调用边前检查函数候选与结果类型。
@@ -195,7 +222,8 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
   沿控制流传播局部变量可能未初始化的状态。CodeGraph 还需要知道具体的写入来源，以便将使用位置关联到对应的导入项。
 - *TypeScript Compiler Notes* 的 [Binder](https://github.com/microsoft/TypeScript-Compiler-Notes/blob/main/codebase/src/compiler/binder.md)
   解释了作用域容器、同名声明可以提供的含义以及单文件绑定的边界。CodeGraph 在单文件阶段区分类型和值，
-  跨文件的可见性由本轮模块导出表确定。
+  跨文件的可见性由本轮模块导出表确定。[Instanceof Narrowing](https://github.com/microsoft/TypeScript-Compiler-Notes/blob/main/codebase/src/compiler/checker-widening-narrowing.md#instanceof-narrowing)
+  说明了运行时类检查如何影响分支内的类型。CodeGraph 目前只在证明匹配的路径上记录实例类型。
 - *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
   CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
   [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里用全局顺序和语言登记表表达执行计划，阶段测试验证事实何时可用。
@@ -220,7 +248,9 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
-| exports | 直接成员、导入导出项、已定位的模块 | 每种语言登记的公开名称、局部声明与转导出规则 |
+| control flow | 语句、条件表达式、词法作用域 | 基本块、分支与汇合、名称读写和类型测试操作数 |
+| reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合、可能未赋值的路径 |
+| exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
 | imports | 组织根、模块目标、导出表或 Go 包路径 | 按源码项绑定的导入目标、别名和重导出关系 |
 | receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
@@ -228,10 +258,9 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
-| control flow | 语句、条件表达式、词法作用域 | 基本块、分支与汇合、写入和类型测试操作数 |
-| names | 词法作用域、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定、待选择的成员位置 |
+| names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定、待选择的成员位置 |
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型 |
-| callables | 值名称绑定、函数声明、赋值与别名 | 按调用位置索引的函数候选及绑定依据 |
+| callables | 值名称绑定、函数声明、到达定义与别名 | 按调用位置索引的函数候选及绑定依据 |
 | expressions | 名称、函数候选、签名、接收者、类型层次 | 表达式的直接输入与收敛后的类型集合 |
 | type narrowing | 控制流、写入和类型测试的求值结果 | 只在特定使用位置成立的类型 |
 | members | 接收者类型、按位置收窄的类型、成员及继承索引 | 供引用和调用共享的成员选择 |
@@ -263,8 +292,8 @@ TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、expressions、members、references、calls、arguments、dispatch |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
-| [Python](../internal/language/adapters/python/adapter.go) | 共享模块规则，在 exports 登记模块成员与导入，在 control flow 解释分支，复用 expressions、type narrowing 和 members |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另在 contracts 推导方法覆写和实现，在 signatures 解析签名，在 expressions 推导类型，在 members 确定成员 |
+| [Python](../internal/language/adapters/python/adapter.go) | 在 control flow 解释分支与读写，复用 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、expressions、type narrowing 和 members |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 control flow 解释分支与块级绑定，复用 reaching definitions 和 type narrowing，另参与 contracts、signatures、expressions 和 members |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](#模块导出表)。
@@ -289,7 +318,7 @@ export function run() { return load() }
 
 `module targets` 先找到 `bridge.ts` 和 `impl.tsx`。[ECMAScript](../internal/language/adapters/ecmascript/exports.go)
 在 `exports` 登记公开名 `load` 的源码位置，以及它从 `impl.tsx` 转发 `fetchItem` 的规则。
-[Python](../internal/language/adapters/python/exports.go) 从模块直接成员和符号表中的模块级导入绑定生成规则。
+[Python](../internal/language/adapters/python/exports.go) 按正常出口的定义筛选模块直接成员和模块级导入绑定。
 两种适配器都用 `ImportSite` 指定转导出的来源项，声明归属始终留在定义处。
 
 每个适配器在定义处标记声明可以出现在哪些位置。例如 TypeScript 的 interface 只用于类型位置，
@@ -320,8 +349,8 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 或者多个名称共享一段语句范围，每个绑定仍能指回自己的源码项。单文件 Facts 不保存跨文件目标。
 
 Python 按源码顺序处理同一条导入语句中的各项。以 `from lib import run as x, other as x` 为例，
-`CollectScopes` 记录两个写入位置，`AnalyzeScopes` 将最后写入的导入项登记为该语句对 `x` 的绑定。
-[exports](../internal/language/adapters/python/exports.go) 从符号表读取模块作用域中的导入绑定，
+符号表保留两个绑定。控制流记录两次写入，第二次覆盖第一次。
+[exports](../internal/language/adapters/python/exports.go) 读取模块出口的定义，
 因此本地调用与下游模块经 `x` 访问的都是 `other`。即使暂时找不到 `other`，也不会回退到 `run`。
 完整图仍保留两个 Import 节点与各自的来源，见[导入绑定测试](../tests/semantics/python_import_bindings_test.go)。
 
@@ -334,9 +363,10 @@ from second import run as x
 x()                         # second.run
 ```
 
-符号表的 `LookupIn` 按使用位置选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
+`Index.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
 因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
-分支、循环、异常处理中的导入，以及混有其他赋值的同名绑定，保留词法候选。
+循环和异常处理缺少完整的控制流边。Python 适配器将这些区域标为 `Opaque`，并用 `UnknownWrites` 记录其中可能改写的名称。
+类型收窄在此丢弃路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
 
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
 在[模块导出表](#模块导出表)的例子中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
@@ -353,6 +383,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 ## 共享索引
 
 `BuildScope` 是本轮材料集合；`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
+`Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
 `semantic.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。

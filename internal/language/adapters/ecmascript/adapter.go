@@ -21,6 +21,9 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 		bindNamespaceUses(&f, tree)
 		groupInterfaces(&f)
 		extractValues(&f, tree, extracted)
+		if f.Language == "typescript" || f.Language == "tsx" {
+			f.FlowSyntax = extractFlow(&f, tree)
+		}
 		err = extractInvocations(ctx, &f, tree, extracted)
 	}
 	return f, err
@@ -40,6 +43,9 @@ func Passes(language string) pass.Set {
 	passes := rules.BasePasses()
 	passes[pass.Exports] = exports
 	if language == "typescript" || language == "tsx" {
+		passes[pass.ControlFlow] = controlFlow
+		passes[pass.ReachingDefinitions] = semantic.FindReachingDefinitions
+		passes[pass.TypeNarrowing] = semantic.NarrowTypes
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures
 		passes[pass.Expressions] = rules.Expressions

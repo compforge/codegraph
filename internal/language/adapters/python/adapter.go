@@ -37,8 +37,9 @@ func (Adapter) NestedImport(imp semantic.Import) bool {
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
-	passes[pass.Exports] = exports
 	passes[pass.ControlFlow] = controlFlow
+	passes[pass.ReachingDefinitions] = semantic.FindReachingDefinitions
+	passes[pass.Exports] = exports
 	passes[pass.TypeNarrowing] = semantic.NarrowTypes
 	passes[pass.Members] = rules.Members
 	passes[pass.Expressions] = rules.Expressions

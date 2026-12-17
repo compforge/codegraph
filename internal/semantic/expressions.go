@@ -5,6 +5,8 @@ import "slices"
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
+	// Copies maps a write to its source operand. It applies only where the write reaches a read.
+	Copies  map[Span]Span
 	Values  map[Span]ValueExpr
 	Results map[Span]ValueExpr
 	// Objects indexes only direct members of each written object type.
@@ -16,6 +18,14 @@ type ValueFlow struct {
 	// Type arguments are keyed by the written type name, including in alias definitions.
 	TypeArguments  map[Span][]ValueExpr
 	TypeParameters map[Span][]string
+}
+
+func (v *ValueFlow) RecordCopy(site, input Span, name string) {
+	if v.Copies == nil {
+		v.Copies = make(map[Span]Span)
+	}
+	v.Copies[site] = input
+	v.Values[input] = ValueExpr{Op: ValueName, Name: name}
 }
 
 // MemberFilter is an immutable restriction at one written type application.

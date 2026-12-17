@@ -1,6 +1,7 @@
 package semantics_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,11 +91,11 @@ func TestPythonUnresolvedFinalImport(t *testing.T) {
 func TestPythonImportStatementBoundary(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"same statement", "import first as lib, second as lib", "second.py"},
-		{"conditional", "import first as lib\n    if flag:\n        import second as lib", ""},
+		{"conditional", "import first as lib\n    if flag:\n        import second as lib", "first.py,second.py"},
 		{"loop", "import first as lib\n    for _ in flag:\n        import second as lib", ""},
 		{"handler", "try:\n        import first as lib\n    except ImportError:\n        import second as lib", ""},
-		{"mixed stores", "import first as lib\n    lib = flag\n    import second as lib", ""},
-		{"different branches", "if flag:\n        import first as lib\n    else:\n        import second as lib", ""},
+		{"mixed stores", "import first as lib\n    lib = flag\n    import second as lib", "second.py"},
+		{"different branches", "if flag:\n        import first as lib\n    else:\n        import second as lib", "first.py,second.py"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, _, err := cg.Build(t.Context(), "imports", []cg.Document{
@@ -106,11 +107,13 @@ func TestPythonImportStatementBoundary(t *testing.T) {
 				t.Fatal(err)
 			}
 			rows := query(t, g, "MATCH (:Function {name:'choose'})-[:calls]->(target:Function) RETURN target.path AS path", nil)
-			if tc.want == "" && len(rows) == 0 {
-				return
+			var paths []string
+			for _, row := range rows {
+				paths = append(paths, row["path"].(string))
 			}
-			if len(rows) != 1 || rows[0]["path"] != tc.want {
-				t.Fatalf("lib.run() targets %v, want %q", rows, tc.want)
+			slices.Sort(paths)
+			if strings.Join(paths, ",") != tc.want {
+				t.Fatalf("lib.run() targets %v, want %q", paths, tc.want)
 			}
 		})
 	}

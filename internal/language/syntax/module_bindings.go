@@ -7,12 +7,18 @@ func (x ModuleExtractor) hasVisibleImport(f *Facts, name, receiver string, span 
 	if receiver != "" {
 		local = receiver
 	}
-	site, ok := x.lexical.ImportAt(local, span, space)
-	if !ok {
-		return false
+	// Extraction records possible import syntax. Linking to a specific item
+	// requires the later reaching definitions pass.
+	if site, ok := x.lexical.InlineImport(span); ok {
+		b := f.Imports[site.Import].Bindings[site.Binding]
+		return b.Namespace == (receiver != "") && b.Local == local
 	}
-	b := f.Imports[site.Import].Bindings[site.Binding]
-	return b.Namespace == (receiver != "") && b.Local == local
+	for _, b := range x.lexical.LookupIn(local, span, space) {
+		if b.Kind == "import" && f.Imports[b.Item.Import].Bindings[b.Item.Binding].Namespace == (receiver != "") {
+			return true
+		}
+	}
+	return false
 }
 
 func (x ModuleExtractor) bindModuleReferences(f *Facts) {
@@ -24,7 +30,7 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 		}
 		if r.Receiver != "" {
 			visible := x.lexical.LookupIn(r.Receiver, r.Span, r.Space())
-			if len(visible) > 0 && (len(visible) != 1 || visible[0].Kind != "import") {
+			if len(visible) > 0 && !semantic.HasImport(visible) {
 				f.RecordLocal(r.Span, -1)
 			}
 		}

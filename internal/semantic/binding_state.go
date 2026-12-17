@@ -45,7 +45,7 @@ func (f Facts) Local(r Reference) (int, MatchState) {
 		return -1, NotApplicable
 	}
 	bs := f.Lexical.LookupIn(r.Name, r.Span, r.Space())
-	if len(bs) == 0 || len(bs) == 1 && bs[0].Kind == "import" {
+	if len(bs) == 0 || HasImport(bs) {
 		return -1, NotApplicable
 	}
 	for _, b := range bs {

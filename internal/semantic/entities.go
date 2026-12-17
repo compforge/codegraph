@@ -58,6 +58,7 @@ type Index struct {
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
+	Reaching      map[string]ReachingDefinitions
 	ModuleItems   map[string][]ModuleItem
 	Modules       map[ImportKey]ModuleMatch
 	Exports       map[ExportKey]ExportBinding

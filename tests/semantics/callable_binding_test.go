@@ -71,12 +71,12 @@ func (Item) Save() {}`, "Make", "Item.Save"},
 	}
 }
 
-// +case=Mutable values, shadowed names, cycles and type-only imports do not prove a function target.
+// +case=Unknown writes, shadowed names, cycles and type-only imports do not prove a function target.
 func TestUnknownCallable(t *testing.T) {
 	src := `import type { fetchItem, Box } from './model'
 function fetch() {}
 function run(fetch: () => void) { const local = fetch; local() }
-let mutable = fetch; mutable()
+let mutable = fetch; mutable = unknown; mutable()
 const first = second, second = first; second()
 const missing = fetchItem; missing()
 fetchItem(); new Box()`

@@ -23,13 +23,16 @@ func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error
 			}
 			var state typeEnvironment
 			for j, edge := range block.Incoming {
+				if block.Opaque {
+					break
+				}
 				in := exits[edge.From]
 				if err := g.Values.charge(len(in)); err != nil {
 					return err
 				}
 				next := maps.Clone(in)
 				if guard := edge.Guard; guard != nil {
-					next = next.refine(guard.Name, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
+					next = next.refine(guard.Variable, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
 				}
 				if j == 0 {
 					state = next
@@ -38,11 +41,11 @@ func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error
 				}
 			}
 			for _, a := range block.Accesses {
-				if a.Write {
-					delete(state, a.Name)
+				if a.Kind != LoadName {
+					delete(state, a.Variable)
 					continue
 				}
-				if t, ok := state[a.Name]; ok {
+				if t, ok := state[a.Variable]; ok {
 					if err := g.narrow(path, a.Span, t, limit); err != nil {
 						return err
 					}
@@ -55,9 +58,9 @@ func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error
 }
 
 // Names belong to one execution scope. Nested scopes start at independent entries.
-type typeEnvironment map[string]Type
+type typeEnvironment map[FlowVariable]Type
 
-func (env typeEnvironment) refine(name string, types TypeSet) typeEnvironment {
+func (env typeEnvironment) refine(name FlowVariable, types TypeSet) typeEnvironment {
 	if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ClassValueLayer {
 		return env
 	}

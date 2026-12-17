@@ -1,0 +1,176 @@
+package ecmascript
+
+import (
+	"github.com/compforge/codegraph/internal/language/syntax"
+	"github.com/compforge/codegraph/internal/semantic"
+	gts "github.com/odvcencio/gotreesitter"
+)
+
+type flowReader struct {
+	file       *Facts
+	lang       *gts.Language
+	program    *flowSyntax
+	parameters map[Span][]flowAction
+}
+
+func extractFlow(f *Facts, tree *gts.Tree) *flowSyntax {
+	program := &flowSyntax{language: f.Language, bodies: [][]flowAction{nil}}
+	r := flowReader{file: f, lang: tree.Language(), program: program, parameters: map[Span][]flowAction{}}
+	// Parameters enter the function already initialized, before block locals.
+	for _, b := range f.Lexical.Bindings {
+		if b.Kind != "parameter" || f.Lexical.Scopes[b.Scope].Kind != "function" {
+			continue
+		}
+		owner := f.Lexical.Scopes[b.Scope].Span
+		r.parameters[owner] = append(r.parameters[owner], flowAction{kind: writeName, site: b.NameSite, variable: semantic.FlowVariable{Name: b.Name, Scope: b.Scope}})
+	}
+	var module []flowAction
+	r.walk(tree.RootNode(), &module)
+	program.bodies[0] = module
+	return program
+}
+
+// Imports and hoisted declarations already have stable lexical identities.
+// Only local storage participates in flow-sensitive writes and guards.
+func (r flowReader) variable(n *gts.Node) (semantic.FlowVariable, bool) {
+	if n != nil && n.Type(r.lang) == "identifier" {
+		name := n.Text(r.file.Source)
+		bs := r.file.Lexical.Lookup(name, syntax.NodeSpan(n))
+		if len(bs) == 1 && (bs[0].Kind == "local" || bs[0].Kind == "parameter") {
+			return semantic.FlowVariable{Name: name, Scope: bs[0].Scope}, true
+		}
+	}
+	return semantic.FlowVariable{}, false
+}
+
+func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
+	if n == nil {
+		return
+	}
+	field := func(key string) *gts.Node { return n.ChildByFieldName(key, r.lang) }
+	kind := n.Type(r.lang)
+	switch kind {
+	case "import_statement", "type_annotation", "type_alias_declaration", "interface_declaration", "type_arguments", "type_parameters", "comment":
+		return
+	case "function_declaration", "generator_function_declaration", "function_expression", "generator_function", "arrow_function", "method_definition":
+		body := r.parameters[syntax.NodeSpan(n)]
+		r.walk(field("body"), &body)
+		if len(body) > 0 {
+			r.program.bodies = append(r.program.bodies, body)
+		}
+		return
+	case "if_statement", "ternary_expression":
+		r.split(field("condition"), field("consequence"), field("alternative"), out)
+		return
+	case "binary_expression":
+		if op := field("operator"); op != nil {
+			switch op.Text(r.file.Source) {
+			case "&&":
+				r.split(field("left"), field("right"), nil, out)
+				return
+			case "||":
+				r.split(field("left"), nil, field("right"), out)
+				return
+			case "??":
+				r.walk(field("left"), out)
+				*out = append(*out, flowAction{kind: barrier})
+				return
+			}
+		}
+	case "return_statement", "throw_statement":
+		for i := 0; i < n.NamedChildCount(); i++ {
+			r.walk(n.NamedChild(i), out)
+		}
+		*out = append(*out, flowAction{kind: terminate})
+		return
+	case "try_statement", "for_statement", "for_in_statement", "do_statement", "while_statement", "switch_statement", "with_statement":
+		// Unknown transfer order cannot prove a later definition or guard.
+		*out = append(*out, flowAction{kind: barrier})
+		return
+	case "identifier":
+		if v, ok := r.variable(n); ok {
+			*out = append(*out, flowAction{kind: readName, variable: v, site: syntax.NodeSpan(n)})
+		}
+		return
+	case "variable_declarator", "assignment_expression", "augmented_assignment_expression", "update_expression":
+		left, right := field("left"), field("right")
+		if kind == "variable_declarator" {
+			left, right = field("name"), field("value")
+		}
+		if kind == "update_expression" {
+			left = field("argument")
+		}
+		if left != nil && left.Type(r.lang) != "identifier" {
+			r.walk(left, out)
+		}
+		r.walk(right, out)
+		if v, ok := r.variable(left); ok {
+			site := syntax.NodeSpan(left)
+			*out = append(*out, flowAction{kind: writeName, variable: v, site: site})
+			// Immutable aliases already have an initializer in ValueFlow.
+			copyValue := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != semantic.AliasValue
+			if copyValue && right != nil && right.Type(r.lang) == "identifier" {
+				r.file.Values.RecordCopy(site, syntax.NodeSpan(right), right.Text(r.file.Source))
+			}
+		} else if left != nil && (left.Type(r.lang) == "array_pattern" || left.Type(r.lang) == "object_pattern") {
+			*out = append(*out, flowAction{kind: barrier})
+		}
+		return
+	}
+	for i := 0; i < n.NamedChildCount(); i++ {
+		r.walk(n.NamedChild(i), out)
+	}
+}
+
+func (r flowReader) split(condition, yes, no *gts.Node, out *[]flowAction) {
+	r.walk(condition, out)
+	arms := &flowBranch{test: r.test(condition)}
+	r.walk(yes, &arms.yes)
+	r.walk(no, &arms.no)
+	*out = append(*out, flowAction{kind: branch, site: syntax.NodeSpan(condition), branch: arms})
+}
+
+func (r flowReader) test(n *gts.Node) *instanceTest {
+	positive := true
+	for n != nil && n.NamedChildCount() == 1 {
+		switch n.Type(r.lang) {
+		case "parenthesized_expression":
+		case "unary_expression":
+			op := n.ChildByFieldName("operator", r.lang)
+			if op == nil || op.Text(r.file.Source) != "!" {
+				return nil
+			}
+			positive = !positive
+		default:
+			return nil
+		}
+		n = n.NamedChild(0)
+	}
+	if n == nil || n.Type(r.lang) != "binary_expression" {
+		return nil
+	}
+	op := n.ChildByFieldName("operator", r.lang)
+	if op == nil || op.Text(r.file.Source) != "instanceof" {
+		return nil
+	}
+	v, ok := r.variable(n.ChildByFieldName("left", r.lang))
+	typ := n.ChildByFieldName("right", r.lang)
+	if !ok || typ == nil {
+		return nil
+	}
+	operand := semantic.ValueExpr{Op: semantic.ValueName, Input: syntax.NodeSpan(typ)}
+	switch typ.Type(r.lang) {
+	case "identifier":
+		operand.Name = typ.Text(r.file.Source)
+	case "member_expression":
+		obj, prop := typ.ChildByFieldName("object", r.lang), typ.ChildByFieldName("property", r.lang)
+		if obj == nil || obj.Type(r.lang) != "identifier" || prop == nil {
+			return nil
+		}
+		operand.Qualifier, operand.Name = obj.Text(r.file.Source), prop.Text(r.file.Source)
+		operand.Input = syntax.NodeSpan(obj)
+	default:
+		return nil
+	}
+	return &instanceTest{variable: v, class: syntax.NodeSpan(typ), operand: operand, positive: positive}
+}
