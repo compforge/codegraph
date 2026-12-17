@@ -370,6 +370,14 @@ func TestGitlinkImports(t *testing.T) {
 			if count != 1 {
 				t.Fatal("missing gitlink edge", g.Relations(), report)
 			}
+			rows := query(t, g, "MATCH (:Document)-[d:depends_on]->(:Document {levelKind:'gitlink'}) RETURN d", nil)
+			if len(rows) != 1 {
+				t.Fatalf("expected one dependency at the gitlink boundary, got %v", rows)
+			}
+			d := rows[0]["d"].(Relation)
+			if d.Source != source.ID() || d.Target != gitlink.ID() || d.Confidence != tc.confidence || len(d.SourceRelationIDs) != 1 {
+				t.Fatal(d)
+			}
 			for _, node := range g.Nodes() {
 				if node.Location != nil && strings.HasPrefix(node.Location.Path, tc.root+"/") {
 					t.Fatal("invented child source", node)

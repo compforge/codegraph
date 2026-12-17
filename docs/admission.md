@@ -86,7 +86,7 @@ Bridge 表示实体在当前节点选择策略中的连接角色，不是新的 
 
 1. 是未入选的局部 Variable / Constant 或 Field / Property；import binding 和源码使用位置不作为候选。
 2. 在允许的方向上，从一个核心节点可达，并能到达另一个不同的核心节点；搜索遇到核心节点即停止。
-3. 语义步骤使用 calls、reads、writes、uses_type、captures、uses_resource、aliases、extends、implements。encloses / contains
+3. 语义步骤使用 calls、reads、writes、uses_type、captures、uses_resource、extends、implements、overrides。encloses / contains
    只允许从核心声明进入其实现节点，不能单独触发补入，也不反向遍历或借目录连接无关代码。
 
 两类直接依赖即使只有一个核心端点，也计入 bridge。核心声明通过 `captures` 捕获的绑定，

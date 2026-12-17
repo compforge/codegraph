@@ -45,10 +45,12 @@ func (k RelationKind) IsPublic() bool {
 	return false
 }
 
-// IsDependency includes static contracts. A dependency alone does not prove runtime dispatch.
+// IsDependency identifies semantic uses, contracts and their aggregates.
+// Imports require a resolved file before they can prove a document dependency.
+// Aliases describe navigation only.
 func (k RelationKind) IsDependency() bool {
 	switch k {
-	case DependsOn, Calls, Reads, Writes, UsesType, Captures, UsesResource, Aliases, Extends, Implements, Overrides:
+	case DependsOn, Calls, Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides:
 		return true
 	}
 	return false

@@ -37,6 +37,15 @@ type graphLevels struct {
 	directories graphLevel[DirectoryKind, DirectoryRelationKind]
 }
 
+// +spec=Document dependencies preserve the original proof and exclude self edges.
+// +case=component://document_dependencies_test.go
+// +link=component://docs/graph.md
+func (l *graphLevels) documentDependency(source, target, id string) {
+	if source != target {
+		l.documents.link(source, target, DocumentDependsOn, id)
+	}
+}
+
 func isSymbolRelation(kind RelationKind) bool {
 	switch kind {
 	case Calls, Reads, Writes, UsesType, Captures, Extends, Implements, Overrides, Contains, Encloses:
@@ -88,6 +97,22 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 		case InDirectory:
 			parent[r.Source] = r.Target
 			l.directories.link(r.Source, r.Target, DirectoryInDirectory, id)
+		case Imports:
+			// Only the document's direct module resolution can prove a file
+			// dependency. Item navigation and terminal names are separate facts.
+			if l.documents.nodes[r.Source] == "" {
+				continue
+			}
+			switch g.nodes[r.Target].Kind {
+			case DocumentNodeKind:
+				l.documentDependency(r.Source, r.Target, id)
+			case Module, Package:
+				for _, proof := range r.Evidence {
+					if proof.Location != nil {
+						l.documentDependency(r.Source, DocumentID(proof.Location.Path), id)
+					}
+				}
+			}
 		case LinksTo:
 			l.documents.link(r.Source, r.Target, DocumentLinksTo, id)
 		default:
@@ -97,10 +122,7 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			if !r.Kind.IsDependency() {
 				continue
 			}
-			a, b := g.documentEndpoint(r.Source), g.documentEndpoint(r.Target)
-			if a != b {
-				l.documents.link(a, b, DocumentDependsOn, id)
-			}
+			l.documentDependency(g.documentEndpoint(r.Source), g.documentEndpoint(r.Target), id)
 		}
 	}
 	// Aggregate after all memberships are known. Only code dependencies roll

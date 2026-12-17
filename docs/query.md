@@ -166,6 +166,9 @@ RETURN d, p, d.level AS level
 MATCH ()-[r]->() WHERE r.id IN $ids RETURN r ORDER BY r.id
 ```
 
+查询直接导入的文件时，使用 `WHERE 'imports' IN d.sourceKinds`。同一对文件可能同时有 `calls` 和
+`imports` 证据。导入项间的 `aliases` 只用于[源码导航](#读取导入导出与修饰关系)。
+
 聚合边没有单一的发生位置，返回的 Relation.Location 为零值，Evidence 见原始关系。
 无类型限制的 Cypher 关系匹配也会包含聚合边。只统计原始关系可使用
 `WHERE r.kind <> 'depends_on'` 或 `g.Relations()`。发布报告、直接 Go 邻接访问器只统计或返回原始事实。
