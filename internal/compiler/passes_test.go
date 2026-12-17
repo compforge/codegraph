@@ -245,10 +245,10 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 // +case=Each built-in declares the phases it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := slices.Insert(slices.Clone(shared), 6, pass.Expressions)
-	typed := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls}
+	python := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.ControlFlow, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
+	typed := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.Phase{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
+		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -361,7 +361,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []semantic.TypeLayer{semantic.PromiseLayer}) {
 				t.Fatalf("declared return: %+v", results)
 			}
-		case "expressions":
+		case "members":
 			for token, want := range map[string]semantic.Ref{"open": open, "save": save} {
 				sel := c.Selections[site(token)]
 				if !sel.Known || len(sel.Members) != 1 || sel.Members[0].Ref != want {
@@ -421,7 +421,7 @@ func TestGoSignatureResultSlot(t *testing.T) {
 			if len(out) != 2 || c.Index.Entities[out[1].Symbol.Anchor].Name != "Item" {
 				t.Fatalf("slots: %+v", out)
 			}
-		case "expressions":
+		case "members":
 			s := c.Selections[semantic.SourceLocation{Path: "app.go", Span: site("Save")}]
 			if !s.Known || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
@@ -475,7 +475,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 			if fn.Path != "model.ts" || c.Scope.Files[fn.Path].Declarations[fn.Declaration].Name != "fetchItem" {
 				t.Fatalf("wrong target: %+v", fn)
 			}
-		case "expressions":
+		case "members":
 			sel := c.Selections[site("save")]
 			if len(sel.Members) != 1 || sel.Receiver.Symbol != c.Signatures[fn].Results[0].Symbol || len(c.Calls) != 0 {
 				t.Fatalf("result selector: %+v", sel)

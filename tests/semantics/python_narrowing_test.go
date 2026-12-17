@@ -1,0 +1,70 @@
+package semantics_test
+
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
+
+// +case=A runtime guard constrains only paths on which it holds, even without annotations.
+// +link=component://docs/compiler.md
+func TestPythonNarrowing(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		lines      []int
+	}{
+		{"ternary", "def send(x: str | Event): return x.encode() if isinstance(x, Event) else x", []int{3}},
+		{"alias", "def send(x):\n    if isinstance(x, Event):\n        return x.encode()", []int{5}},
+		{"qualified", "def send(x):\n    if isinstance(x, lib.Message):\n        x.encode()\n    else:\n        x.encode()\n    x.encode()", []int{5}},
+		{"raise", "def send(x):\n    if not isinstance(x, Event):\n        raise ValueError()\n    x.encode()", []int{6}},
+		{"elif", "def send(x, flag):\n    if flag: return\n    elif not isinstance(x, Event): return\n    else: x.encode()", []int{6}},
+		{"loop boundary", "def send(x, items):\n    if isinstance(x, Event):\n        for x in items: pass\n        x.encode()", nil},
+		{"shadowed function", "def isinstance(x, cls): return True\ndef send(x):\n    if isinstance(x, Event): x.encode()", nil},
+		{"chained assignment", "def send(x):\n    if isinstance(x, Event):\n        y = x = None\n        x.encode()", nil},
+		{"guard clause", "def send(x):\n    if not isinstance(x, Event):\n        return\n    x.encode()", []int{6}},
+		{"negative", "def send(x):\n    if not isinstance(x, Event):\n        x.encode()\n    else:\n        x.encode()", []int{7}},
+		{"reassignment", "def send(x):\n    if isinstance(x, Event):\n        x.encode()\n        x = None\n        x.encode()", []int{5}},
+		{"nested", "def send(x, flag):\n    if isinstance(x, Event):\n        if flag:\n            x.encode()\n        x.encode()\n    x.encode()", []int{6, 7}},
+		{"join", "def send(x, flag):\n    if isinstance(x, Event):\n        if flag:\n            x = None\n        x.encode()", nil},
+		{"closure", "def send(x):\n    if isinstance(x, Event):\n        def later(): return x.encode()\n        return later", nil},
+		{"shadowed builtin", "def send(x, isinstance):\n    if isinstance(x, Event): return x.encode()", nil},
+		{"shadowed class", "def send(x, Event):\n    if isinstance(x, Event): return x.encode()", nil},
+		{"unknown class", "def send(x):\n    if isinstance(x, Missing): return x.encode()", nil},
+		{"same spelling in two scopes", "def send(x):\n    if isinstance(x, Event): x.encode()\ndef other(x): x.encode()", []int{4}},
+		{"different receiver", "def send(x, y):\n    if isinstance(x, Event): return y.encode()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "from lib import Message as Event\nimport lib\n" + tc.body + "\n"
+			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
+				g, _, err := cg.Build(t.Context(), "guards", []cg.Document{
+					{Path: "app.py", Content: []byte(src)},
+					{Path: "lib.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
+					{Path: "other.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
+				}, cg.Options{Admission: policy})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[int]bool{}
+				for _, line := range tc.lines {
+					want[line] = true
+				}
+				for _, e := range g.Relations() {
+					if e.Kind != cg.Calls {
+						continue
+					}
+					target, _ := g.Node(e.Target)
+					if target.Name != "encode" {
+						continue
+					}
+					if target.Location.Path != "lib.py" || !want[e.Location.Line] || e.Confidence != cg.Constrained {
+						t.Errorf("unexpected call at line %d to %s (%s)", e.Location.Line, target.QualifiedName, e.Confidence)
+					}
+					delete(want, e.Location.Line)
+				}
+				if len(want) > 0 {
+					t.Errorf("missing calls on lines %v", want)
+				}
+			}
+		})
+	}
+}

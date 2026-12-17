@@ -12,6 +12,7 @@ func Passes() pass.Set {
 		pass.Signatures:  signatures,
 		pass.Callables:   callables,
 		pass.Expressions: expressions,
+		pass.Members:     members,
 		pass.References:  references,
 		pass.Calls:       calls,
 		pass.Arguments:   arguments,

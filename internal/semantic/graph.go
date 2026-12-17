@@ -14,6 +14,8 @@ type Graph struct {
 	Callables   map[SourceLocation]CallableBinding
 	MemberUses  map[string][]int // reference ordinals requiring type-directed selection
 	Signatures  map[Ref]Signature
+	Flow        map[string]ControlFlow
+	Narrowed    map[string]map[Span]Type
 	Values      ValueGraph
 	Selections  map[SourceLocation]Selection
 	Bindings    []ReferenceBinding
@@ -30,6 +32,7 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 	index.Resolution = scope.Resolution
 	return &Graph{
 		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
+		Flow: make(map[string]ControlFlow), Narrowed: make(map[string]map[Span]Type),
 		Callables:  make(map[SourceLocation]CallableBinding),
 		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),

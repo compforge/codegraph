@@ -1,11 +1,54 @@
 package module
 
 import (
+	"context"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
+
+// Members finalizes selections at source uses. Intermediate member reads
+// needed to infer a chained expression stay inside the fixed point.
+func (r Rules) Members(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+	ns := &NamespaceIndex{g.Index, r.Policy}
+	v := valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, ns}, graph: g}
+	for _, path := range paths {
+		f := g.Scope.Files[path]
+		if f.Values == nil && len(g.Narrowed[path]) == 0 {
+			continue
+		}
+		selectAt := func(token semantic.Span, name string) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			span, ok := f.MemberReceivers[token]
+			if !ok {
+				return nil
+			}
+			at := semantic.SourceLocation{Path: path, Span: token}
+			t, ok := g.TypeAt(path, span)
+			if !ok {
+				delete(g.Selections, at)
+				return nil
+			}
+			_, err := v.selectMember(at, t, name)
+			return err
+		}
+		for _, i := range g.MemberUses[path] {
+			ref := f.References[i]
+			if err := selectAt(ref.Span, ref.Name); err != nil {
+				return err
+			}
+		}
+		for call := range f.CandidateCalls {
+			if err := selectAt(call.NameSpan, call.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
 
 // Static and instance members shadow inherited names independently.
 // Resolve shadowing before selecting which kinds can supply the next type.
@@ -40,7 +83,7 @@ func (v *valueResolver) lookupMembers(t semantic.Type, name string) ([]semantic.
 		if d.Kind == "property" {
 			return !static
 		}
-		return (d.Kind == "field" || d.Kind == "method") && f.Values != nil && f.Values.Static[d.NameSpan] == static
+		return (d.Kind == "field" || d.Kind == "method") && isStatic(f, d) == static
 	}, v.limit)
 }
 

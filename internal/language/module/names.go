@@ -61,7 +61,7 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 				return err
 			}
 		}
-		if f.Values != nil {
+		if f.Values != nil || len(g.Flow[path].Operands) > 0 {
 			if err := binder.bindOperands(g, f, limit); err != nil {
 				return err
 			}
@@ -114,6 +114,14 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 			return err
 		}
 		return g.BindName(at, b, limit)
+	}
+	for span, expr := range g.Flow[f.Path].Operands {
+		if err := record(span, expr); err != nil {
+			return err
+		}
+	}
+	if f.Values == nil {
+		return nil
 	}
 	for span, expr := range f.Values.Values {
 		switch expr.Op {

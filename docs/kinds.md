@@ -98,7 +98,8 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 ```text
 Facts → Semantic Graph (module targets → exports → link exports → imports → hierarchy
-                        → names → signatures → callables → expressions → references
+                        → control flow → names → signatures → callables → expressions
+                        → type narrowing → members → references
                         → calls → arguments → dispatch → operations)
       → projection → selection → public Graph
 ```
