@@ -141,7 +141,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 
 // +case=A consumer looking for affected tests can follow Document dependencies
 // at O1, including a test's side-effect import with no symbol reference.
-// +link=component://docs/usage.md
+// +link=component://docs/query.md#从改动文件查找候选测试
 func TestAnalysisLevelDocumentDependents(t *testing.T) {
 	docs := []Document{
 		{Path: "math.ts", Content: []byte("export function add() {}")},

@@ -1,7 +1,7 @@
 # 语言能力与限制
 
 本篇说明语言适配器能从已提供源码中建立哪些证据，以及哪些行为仍缺少静态依据。
-组织身份见 [命名空间组织](namespaces.md)，实现接入见 [构图流程](build.md)。
+组织身份见 [命名空间组织](namespaces.md)，接入新语言见[语言 Pass 登记](compiler.md#语言如何选择-pass)。
 
 ## 查询能力
 
@@ -36,24 +36,28 @@ Go、Python 和 JS/TS 消费 Canopy `pkg/facts` 的声明、签名与调用参�
 | JS / TS / TSX | 已提取声明紧邻的独立 JSDoc 块，支持 export、ambient 和单项变量声明包装；排除空行分隔、行尾及多项变量语句的共享注释 |
 | 其他 grammar | 尚未提供普通文档提取，Documentation 为 false |
 
-源码原文及坐标契约见 [使用指南](query.md#读取声明文档)。空列表表示当前提取规则没有得到文档，
+源码原文及坐标契约见 [查询示例](query.md#读取声明文档)。空列表表示当前提取规则没有得到文档，
 不能据此判断源码在所有文档约定下都没有说明。
 
 ## 共同证据规则
 
-Go、Python、JS/TS 保留标识符使用位置及其最内层声明归属；声明名、注释和字符串不作为引用。
-Graph 的 Reference 节点以 referenceKind 保留使用角色，occurs_in 连接最内层已保留声明或 Document。
-references 连接直接目标或本地 Import；Import / Export 的 aliases 保留名称链。声明间的 calls /
-references 继续连接最终目标，共用语言解析规则；它们与源码位置边是不同的查询粒度。
-未知目标保留源码节点，已知遮蔽阻止同名回退，不为内建对象或未保留局部声明制造目标。
-Capabilities.References 声明可提取角色，SourceItems 声明 Import / Export 支持。
+对同一个 `start()`，使用方可以问两个问题。哪条声明依赖 `start`，看 `calls` 的两端。
+源码在何处使用这个名字、是否经过本地别名，看 `CallSite`、`binds_to` 和 `aliases`。
+[源码导航](relations.md#源码使用与目标绑定)与直接依赖共享证据。作用域遮蔽会阻止错误的同名回退。
 
-| 语言 | Reference 角色 | 模块项与修饰覆盖 |
+`Capability.References` 列出适配器支持的使用角色，`SourceItems` 描述模块项，`Relations` 描述关系。
+Go、Python、JS / TS / TSX 共同登记 `calls`、`reads`、`writes`、`uses_type`、`captures`、`extends`。
+实际能绑定的语法范围见各语言章节。`overrides` 等推导出的契约关系可以没有独立的使用位置。
+
+| 语言 | 其他使用角色 | 模块项与修饰覆盖 |
 |---|---|---|
-| Go | calls、references、extends | Import 保存显式别名及未解析路径；隐式本地名依赖已加载包名；无独立 Export 语法节点 |
-| Python | calls、references、extends、decorates | Import 保留每项名称和 alias；decorator 应用连接已保留声明；不以 Export 伪造隐式公开名称或动态 `__all__` |
-| JS / TS / TSX | calls、references、extends、decorates；TS / TSX 另有 implements、overrides | Import / Export 保留具名、default、namespace、通配、侧效应项及 typeOnly；支持嵌套具名 namespace 的显式导出 |
-| 其他 grammar | 未提供 | 声明支持不自动获得源码使用、导入项或修饰应用能力 |
+| [Go](../internal/language/adapters/golang/capability.go) | 无 | Import 保存显式别名及未解析路径，隐式本地名依赖已加载包名 |
+| [Python](../internal/language/adapters/python/capability.go) | `decorates` | Import 保留每项名称和别名，修饰应用连接已保留声明，隐式公开名称不生成 Export |
+| [JS / TS / TSX](../internal/language/adapters/ecmascript/capability.go) | `decorates`，TS / TSX 另有 `implements` | Import / Export 保留具名、default、namespace、通配、侧效应项及 typeOnly，支持嵌套具名 namespace 的显式导出 |
+
+使用位置按[分析级别](compiler.md#分析目标与执行计划)和[发布范围](admission.md#发布实体选择)保留。
+`referenceKind` 表示使用角色，`occurs_in` 指向所属声明或 Document。
+目标未知时可保留位置。识别为[外部依赖](build.md#仓内目标与外部依赖)时，无需创建外部符号。
 
 动态基类表达式保留角色与原文，不求值；未解析基类/接口的角色不依赖目标是否入图。
 非字面量动态导入保存 dynamic 项和原文；默认导出表达式没有已保留声明时保存 Export 和诊断。
@@ -80,7 +84,6 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 
 同目录同 package 名的源码贡献 Package；提供 go.mod 或 ModulePath / GoModules 时，Module
 通过 contains 组织所辖 Package。最具体模块根决定归属，目录嵌套不推导父子包或父子模块。
-
 
 ### 声明与组织
 
@@ -186,10 +189,10 @@ interface 嵌入形成 extends，struct 嵌入表达组合。
 
 提取函数、类、模块/类赋值声明、源码导入、显式模块绑定、局部函数调用和前置注释 marker。
 import 指向 Module / Package，from-import 与 alias 可连接已加载声明。
-函数内的同名 import 遮蔽外层导入，其他函数仍使用各自可见的[导入项](compiler.md#从导入项到使用位置)。显式导入的类可以参与构造与方法绑定。
-同名导入与简单赋值按[到达定义](compiler.md#到达定义)解析。分支内读取本路径的写入，汇合处合并仍可达的候选，
+函数内的同名 import 遮蔽外层导入，其他函数仍使用各自可见的[导入项](analysis.md#从导入项到使用位置)。显式导入的类可以参与构造与方法绑定。
+同名导入与简单赋值按[到达定义](analysis.md#到达定义)解析。分支内读取本路径的写入，汇合处合并仍可达的候选，
 模块转导出读取正常出口的绑定。直接复制函数值时，目标取决于赋值当时的来源。删除或未赋值的路径会阻止确定的导入绑定。
-`for` 和 `while` 的回边参与[数据流求解](compiler.md#数据流求解)，`break` 跳过循环的 `else`，`continue` 回到下一次迭代。
+`for` 和 `while` 的回边参与[数据流求解](analysis.md#数据流求解)，`break` 跳过循环的 `else`，`continue` 回到下一次迭代。
 异常处理等未建模区域的写入按未知处理，其他名称保留原有定义。延迟执行的函数体不根据定义位置推断外层写入的先后顺序。
 模块作用域里的普通绑定也能用于注解，例如 `T = TypeVar('T')` 经包转导出后，`value: T` 仍指向原声明。
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
@@ -211,7 +214,7 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 
 `if` 和条件表达式中的内建 `isinstance(x, C)` 可以约束分支内的接收者，支持 `not` 和 `return`、`raise` 提前退出。
 `x` 可以没有类型注解，`C` 需要解析到唯一类。支持导入别名及单层模块限定名。循环条件在每次测试成功的路径上提供证据。多类元组和自定义谓词不提供该证据。
-见[控制流与类型收窄](compiler.md#控制流与类型收窄)。
+见[控制流与类型收窄](analysis.md#控制流与类型收窄)。
 
 Scope/Binding 区分签名表达式与函数体：参数类型、默认值、返回注解在外层作用域读取，
 参数名及函数体局部赋值仅影响函数体。嵌套签名仍受外层函数的真实绑定约束。
@@ -249,7 +252,7 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 
 提取声明、源码 import、局部函数调用及前置注释 marker，包含 export 包装和 enum 成员。
 文件以 Module 组织顶层声明；具名、default、namespace import 及显式 re-export 链连接已加载目标。
-显式导出优先于星号转导出，星号转导出不传播 default。循环和重复路径由[模块导出表](compiler.md#模块导出表)统一求解。
+显式导出优先于星号转导出，星号转导出不传播 default。循环和重复路径由[模块导出表](analysis.md#模块导出表)统一求解。
 TypeScript 允许类型和值共用一个导出名。例如导出 `interface load` 和 `const load = fetch` 时，
 导入方的 `arg: load` 使用接口，`load()` 经函数别名调用 `fetch`。`Parameters<typeof load>` 查询值的类型，
 保留指向值声明的 uses_type。纯类型导入允许这种查询，不能为调用提供函数值。
@@ -283,7 +286,7 @@ TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择�
 
 ### 可见性与类型关系
 
-[作用域分析](compiler.md#单文件作用域分析)区分函数、块、catch 与循环作用域。
+[作用域分析](analysis.md#单文件作用域分析)区分函数、块、catch 与循环作用域。
 `let` 和 `const` 保留所在块的绑定，`var` 跨过普通块和循环，止于函数、类静态块、命名空间或模块。
 引用与调用共用绑定索引。局部箭头函数能成为调用目标，即使模块内还有同名函数。
 TypeScript 的接口和类型别名提供类型，函数、变量和参数提供值，类和枚举可同时提供两种含义。
@@ -318,12 +321,12 @@ TS / TSX 对无显式注解的 `const` 函数别名沿初始化位置追踪，�
 例如 `const load = fetchItem` 后的 `load()` 读取局部变量，同时以 `callable_binding` 为依据调用原函数，
 精度最高为 `constrained`。对于 `let f = a; if (flag) f = b; f()`，最后的调用合并两次赋值到达的函数候选。
 未赋值的路径、未知写入、缺少来源的参数、纯类型导入和循环别名无法提供完整的函数目标证据。
-[函数值绑定](compiler.md#函数值绑定)说明返回类型与调用关系怎样共享目标。
+[函数值绑定](analysis.md#函数值绑定)说明返回类型与调用关系怎样共享目标。
 
-TS / TSX 的 [控制流分析](compiler.md#控制流与类型收窄)覆盖 `if`、三元表达式、`&&` 和 `||` 的短路路径，以及 `return` 和 `throw`。
+TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`、三元表达式、`&&` 和 `||` 的短路路径，以及 `return` 和 `throw`。
 局部变量或参数通过 `instanceof` 检查后，可在匹配路径读取实例字段或调用方法。重新赋值会使旧类型证据失效。
 在 `if (x instanceof Holder) { const h = x; h.job.Run() }` 中，`h` 继承该读取位置的类型。
-若 `Holder.job` 的声明类型为 `Job`，[联合推导](compiler.md#固定点求解)可沿字段或有返回注解的方法找到跨文件的 `Job.Run`。
+若 `Holder.job` 的声明类型为 `Job`，[联合推导](analysis.md#固定点求解)可沿字段或有返回注解的方法找到跨文件的 `Job.Run`。
 同名的块级变量独立追踪。`while`、`do … while`、`for`、`for … in` 和 `for … of` 支持循环回边与无标签的 `break`、`continue`。
 带标签的语句、异常处理和延迟执行的函数体不继承路径证据。普通 JavaScript 跳过控制流和类型推导相关的 Pass。
 见[分支、函数候选与 JSX 用例](../tests/semantics/typescript_flow_test.go)。
@@ -421,8 +424,8 @@ JS / TS / TSX 复用 Canopy 的调用参数事实，提取函数调用与构造�
 参数保留原文、无转义字符串值、spread 标记和当前模块 URL 语法，不递归执行或求值。
 
 语言适配器不识别文件读取 API，也不自动把字符串视为文件路径。
-显式 `Options.ResourceReferences` 可将符合规则的表达式绑定到文件 Document，沿用
-`references` 关系；规则与补料行为见 [资源引用](resources.md)。
+启用 `Options.ResourceReferences` 后，所属声明或文件通过 `uses_resource` 连接目标 Document。
+发布 `ResourceUse` 时可沿 `binds_to` 查看同一目标。规则与补料行为见[资源引用](resources.md)。
 
 ## Manifest 格式
 
@@ -440,7 +443,7 @@ grammar 明确提供 body 边界时，声明节点也保留签名。未知声明
 
 Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示例见
 [TestRegisteredExtension](../api_test.go)。完整组织与绑定规则需要实现内部阶段接口，
-见 [构图流程](build.md)。
+见[语言接入](compiler.md#语言接入)。
 
 ## 声明到图的覆盖契约
 
@@ -456,7 +459,7 @@ Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示
 | JS/TS 类字段、TS 接口属性与方法 | Field / Property / Method，词法和成员关系 | 未支持的计算名称、解构和签名形态记录 unsupported_declaration |
 | TS/TSX 具名 namespace | Namespace、encloses、contains；内部绑定与显式导出访问 | 合并声明记录 unsupported_namespace_merge；点分声明、ambient module 保留缺口并隔离其子声明 |
 
-普通函数 calls 与对应 references 使用同一词法证明，多个已保留绑定提供 constrained 候选；
+普通函数的 `calls` 与对应 `CallSite` 的导航绑定共享词法依据。多个已保留绑定可提供 `constrained` 候选。
 未知绑定遮蔽同名函数。未支持的容器不把子声明提升为文件顶层声明。
 词法父级必须在同一文件严格包含子声明范围，因此每个已保留声明有唯一、无环的 encloses 路径。
 

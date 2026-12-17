@@ -1,7 +1,14 @@
 # 查询 Graph
 
 所有查询读取一次成功发布的快照。需要其他材料时，先通过 [Builder 补料](build.md#异步构建与补料)，
-再从新结果查询。语义依赖和原生关系的区别见[三层图模型](graph.md)。
+再从新结果查询。[分析级别](build.md#选择分析目标)控制推导深度，[图层](graph.md)决定查询的端点和关系。
+
+| 想查什么 | 从哪里开始 |
+|---|---|
+| 哪些声明依赖目标，哪些测试文件可能受影响 | [按依赖查询](#按依赖查询) · [反查候选测试](#从改动文件查找候选测试) |
+| 文件或目录之间为何存在依赖 | [选择路径粒度](#选择路径的粒度) · [回查聚合证据](#回查聚合证据) |
+| 声明属于哪个组织、在何处使用 | [共同归属](#查询-namespace-归属) · [文件结构](#从-graph-读取文件结构) · [源码导航](#读取调用与引用位置) |
+| 如何解释查询结果或进一步分组 | [证据和属性](#查询关系与证据) · [社区发现](#从选定关系发现社区) |
 
 ## 查询三层图
 
@@ -41,101 +48,32 @@ RETURN s, r, t
 精确匹配 `[:uses]` 或 `r.kind = 'uses'` 只返回尚未细化的依赖。若要查调用，直接使用 `[:calls]`。
 [关系细化](compiler.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
 
-### 从选定关系发现社区
+### 从改动文件查找候选测试
 
-查询后将候选节点 ID 和筛选过的关系端点交给 `DiscoverCommunities(ctx, ids, links)`。调用方可用节点 ID，也可以先把端点映射为同一空间中的业务 ID。所选 ID 限定子图，忽略未入选的端点和自环。同一对端点的重复或反向关系只保留最大的有效权重。原始方向、置信度和证据仍从查询结果读取。
-
-调用方按关系类型设置 `CommunityLink.Weight`，再传入原始关系的 `Confidence`。有效权重为基础权重乘以证据系数。基础权重须为有限正数，零值默认为 1。未传置信度时系数为 1。三档系数按证据精度排序，分别为 `Exact` 1、`Constrained` 0.75、`Speculative` 0.25。这是社区发现的偏好，静态分析的置信度没有经过概率校准。
+如果上游只要列举测试文件，可直接用项目的测试发现规则。若要找出**哪些测试可能受这次改动影响**，
+可以从 `O1` 开始。在同一快照中提供实现、测试及中间依赖文件，沿 Document Graph 的 `depends_on` 入边反查。
+下面以两跳为例，`isTestFile` 由调用方提供。
 
 ```go
-// weights 由调用方按 RelationKind 选择。已折算过置信度时省略 Confidence。
-link := codegraph.CommunityLink{
-    Source: r.Source, Target: r.Target,
-    Weight: weights[r.Kind], Confidence: r.Confidence,
+g, _, err := codegraph.Build(ctx, snapshot, documents, codegraph.Options{Level: codegraph.O1})
+if err != nil { return err }
+rows, err := g.Query(ctx, `
+    MATCH (dependent:Document)-[:depends_on*1..2]->(:Document {path:$path})
+    RETURN DISTINCT dependent.path AS path ORDER BY path`, map[string]any{"path": "math.ts"})
+if err != nil { return err }
+for _, row := range rows {
+    path := row["path"].(string)
+    if isTestFile(path) {
+        fmt.Println(path)
+    }
 }
-strength := link.EffectiveWeight()
 ```
 
-默认调用 GoGraph 执行 Leiden。当前依赖忽略 CSR 权重，在 [GoGraph #38](https://github.com/FlavioCFOliveira/GoGraph/pull/38) 合入前，适配层用平行边表示权重比例。有效权重需要能同比例化为 1 到 256 的整数，无法表示时返回错误。这个限制只适用于 Leiden。未指定权重和置信度时沿用等权划分。
+例如 `add.test.ts → helper.ts → math.ts`。先反查再筛选，才能经过普通源码文件 `helper.ts` 找到测试。
+[回归用例](../analysis_level_test.go)覆盖了测试只通过副作用导入依赖辅助文件的情况。
 
-Leiden 划分中每个 ID 恰好出现一次，孤立点各自成组。两种算法都按最终成员统计社区。内部加权度为一个节点与组内邻居之间的有效边权之和。`Representative` 取内部加权度最高的节点，并列时取 ID 最小者，单点的代表为空。等权时这一规则与按内部邻居数选择一致。
-
-| 边的范围 | 无向边数 | 有效权重之和 |
-|---|---|---|
-| 两端都在组内 | `InternalEdges` | `InternalWeight` |
-| 只有一端在组内 | `BoundaryEdges` | `BoundaryWeight` |
-
-每条内部边只计一次。统计保留调用方的权重尺度，权重总和溢出 `float64` 时返回错误。
-
-对目录路径使用 `DirectoryLevels(dirs)` 可以逐层收缩。每轮返回原目录到当前祖先的映射，最深的一层先上浮，直到根目录 `.`。将节点和边的两端按同一份映射投影，再运行社区发现。调用方选择停止条件和工程边界。
-
-### 选择互斥或重叠社区
-
-`DiscoverCommunitiesWithOptions` 与默认入口共享同一份无向投影规则。算法只处理调用方选定的 ID 和关系端点，发现结果独立于 Graph。`CommunityResult.Memberships()` 将每个 ID 映射到本次结果中所有包含它的社区下标。代表节点可以重复，不能用来标识社区。
-
-| `Algorithm` | 分组对象 | 节点归属 | 算法参数 |
-|---|---|---|---|
-| `Leiden{}`（默认） | 节点 | 恰好一个社区 | 按有效权重计算模块度 |
-| `LinkCommunities{}` | 去重后的无向边 | 继承所有相邻边的社区，孤立点独立成组 | `MinSimilarity` |
-
-例如，两个三角形 `a-b-x` 和 `c-d-x` 只共享节点 `x`。下列调用返回两个社区，`x` 同时属于两组。
-
-```go
-result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
-    Algorithm: codegraph.LinkCommunities{MinSimilarity: 0.5},
-    Policy:    codegraph.CommunityPolicy{MaxOverlapRatio: 0.4},
-})
-```
-
-[Link Communities](https://doi.org/10.1038/nature09182) 在这里使用固定阈值的单链接聚类。对共享端点 k 的两条边 (i,k)、(j,k)，分别取 i、j 的邻居集合并加入各自自身。每个邻居使用相应的有效边权，自身取相邻边权的平均值。加权 Jaccard 相似度取各坐标最小值之和除以最大值之和，缺失坐标按零计算。等权时即普通 Jaccard 相似度。相似度达到阈值的边归入同一组，沿此规则传递合并。阈值越大，分组越细。`MinSimilarity` 取 (0,1]，零值使用 0.5。调用方选择阈值，库不搜索最优切分层级。邻居多的节点会产生大量相邻边对，可先筛选关系并用 context 限时。
-
-`AssignedLinks` 给出该组实际分到的无向边，端点按 ID 升序排列，权重已折算置信度，单位权重沿用零值。每条边在全部社区中恰好归属一次。边数和权重均按成员集合计算。两端均为共享成员的边可以在多个社区内出现，核对唯一归属时应读取 `AssignedLinks`。
-
-### 限制两个社区的重叠度
-
-`CommunityPolicy.MaxOverlapRatio` 取值范围为 [0, 1]。零值关闭限制，1 允许完全重叠。
-重叠度等于共享节点数除以较小社区的节点数。上例中两个三角形的重叠度为 1/3，
-上限为 0.4 时保留两组，设为 0.3 时合并。单个节点可以参与任意多个社区。
-
-`MinSimilarity` 决定初始边分组。随后按每组首条边的端点顺序处理各组，在先前组中选择重叠度
-最高且严格超过上限的一组合并，并对并集重新检查，直到所有社区对满足限制。
-合并保留全部边及孤立点。Leiden 返回互斥划分，天然满足重叠度限制。
-
-### 在互斥划分上应用策略
-
-同一批节点和关系可以有多种划分。例如，某个节点在两个社区各有一个邻居。调用方可以把倾向于留在一起的节点集合（超边，net）交给 `DiscoverCommunitiesWithOptions`，在 Leiden 初始划分上调整边界。`CommunityPolicy` 只调整本次发现的结果，Graph 和参与统计的关系保持不变。单节点移动要求唯一的原社区，因此 `LinkCommunities` 收到非空移动策略时会返回错误。
-
-```go
-result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
-    Algorithm: codegraph.Leiden{},
-    Policy: codegraph.CommunityPolicy{
-        Nets: [][]string{{"a", "x"}, {"d", "e", "f"}},
-        AllowMove: func(id string, destination []string) bool {
-            return len(destination) < 8
-        },
-    },
-})
-```
-
-- **偏好**。每个集合按入选 ID 去重，忽略空集合。一个集合触及 λ 个社区时产生 λ−1 的成本。可传入多个相互重叠的集合，每个集合独立计分。`InitialConnectivityCost` 和 `ConnectivityCost` 分别给出调整前后的成本总和。
-- **限制**。只考虑沿原有边移入相邻社区的单节点移动。移动须降低总成本，保持原社区连通，且不增加跨社区边的有效权重总和。孤立点仍然单独成组。代表节点和边数按最终划分计算。
-- **选择**。按节点 ID 顺序扫描一轮，优先选择成本降幅最大的目标，然后比较与目标相连的有效权重总和，最后取相邻节点 ID 最小的目标。`AllowMove` 收到移动前按 ID 排序的目标成员，可否决候选，继续尝试下一个。回调应给出确定的判断。
-- **边界**。示例回调只阻止新增第 9 个成员，初始社区可能已超过 8 个成员。调整保留社区数量，不能保证全局最优或满足硬容量限制。未提供 `Nets` 时沿用原始 Leiden 结果，回调不会执行。
-
-### 收缩已确定的分组
-
-调用方确定每个入选节点唯一的归属后，可将每组收缩为一个节点，再发现组间社区。若上轮社区重叠，调用方需先确定共享节点的归属。
-
-```go
-owner := map[string]string{"a": "X", "b": "X", "c": "Y", "d": "Z"}
-ids, links, err := codegraph.ContractCommunities(ctx, owner, []codegraph.CommunityLink{
-    {Source: "a", Target: "c", Weight: 4, Confidence: codegraph.Constrained},
-    {Source: "c", Target: "a", Weight: 2},
-    {Source: "b", Target: "c", Weight: 2},
-})
-```
-
-`a-c` 的两份证据取较强的 3，另一对 `b-c` 贡献 2，因此 `X-Y` 的权重为 5。组内边、未映射的端点和自环不会生成组间边。结果按 ID 排序，孤立组 `Z` 仍在 `ids` 中。成功后可直接调用 `DiscoverCommunities(ctx, ids, links)`。输出边已经折算过置信度，下一轮无需再折算。若使用 Leiden，收缩后的权重仍受上述整数比例限制。
+调用方根据项目选择跳数和测试发现规则。文件路径只证明静态依赖，无法保证覆盖所有运行时行为。
+需要检查同一文件内的符号使用点时再选 `O2`。缺少测试文件或中间依赖时应先补充材料。
 
 ### 选择路径的粒度
 
@@ -446,3 +384,99 @@ RETURN use.resourceExpression, use.resourcePath, file.path
 目标未提供时，查询 ResourceUse 的 `resourcePath`，由调用方获取材料并 `AddDocuments` / `Wait`。
 未知路径为空；CodeGraph 不自行读取文件。精简图保留声明到文件的 uses_resource。
 规则、支持范围和自定义 API 示例见 [资源引用](resources.md)。
+
+## 从选定关系发现社区
+
+查询后将候选节点 ID 和筛选过的关系端点交给 `DiscoverCommunities(ctx, ids, links)`。调用方可用节点 ID，也可以先把端点映射为同一空间中的业务 ID。所选 ID 限定子图，忽略未入选的端点和自环。同一对端点的重复或反向关系只保留最大的有效权重。原始方向、置信度和证据仍从查询结果读取。
+
+调用方按关系类型设置 `CommunityLink.Weight`，再传入原始关系的 `Confidence`。有效权重为基础权重乘以证据系数。基础权重须为有限正数，零值默认为 1。未传置信度时系数为 1。三档系数按证据精度排序，分别为 `Exact` 1、`Constrained` 0.75、`Speculative` 0.25。这是社区发现的偏好，静态分析的置信度没有经过概率校准。
+
+```go
+// weights 由调用方按 RelationKind 选择。已折算过置信度时省略 Confidence。
+link := codegraph.CommunityLink{
+    Source: r.Source, Target: r.Target,
+    Weight: weights[r.Kind], Confidence: r.Confidence,
+}
+strength := link.EffectiveWeight()
+```
+
+默认调用 GoGraph 执行 Leiden。当前依赖忽略 CSR 权重，在 [GoGraph #38](https://github.com/FlavioCFOliveira/GoGraph/pull/38) 合入前，适配层用平行边表示权重比例。有效权重需要能同比例化为 1 到 256 的整数，无法表示时返回错误。这个限制只适用于 Leiden。未指定权重和置信度时沿用等权划分。
+
+Leiden 划分中每个 ID 恰好出现一次，孤立点各自成组。两种算法都按最终成员统计社区。内部加权度为一个节点与组内邻居之间的有效边权之和。`Representative` 取内部加权度最高的节点，并列时取 ID 最小者，单点的代表为空。等权时这一规则与按内部邻居数选择一致。
+
+| 边的范围 | 无向边数 | 有效权重之和 |
+|---|---|---|
+| 两端都在组内 | `InternalEdges` | `InternalWeight` |
+| 只有一端在组内 | `BoundaryEdges` | `BoundaryWeight` |
+
+每条内部边只计一次。统计保留调用方的权重尺度，权重总和溢出 `float64` 时返回错误。
+
+对目录路径使用 `DirectoryLevels(dirs)` 可以逐层收缩。每轮返回原目录到当前祖先的映射，最深的一层先上浮，直到根目录 `.`。将节点和边的两端按同一份映射投影，再运行社区发现。调用方选择停止条件和工程边界。
+
+### 选择互斥或重叠社区
+
+`DiscoverCommunitiesWithOptions` 与默认入口共享同一份无向投影规则。算法只处理调用方选定的 ID 和关系端点，发现结果独立于 Graph。`CommunityResult.Memberships()` 将每个 ID 映射到本次结果中所有包含它的社区下标。代表节点可以重复，不能用来标识社区。
+
+| `Algorithm` | 分组对象 | 节点归属 | 算法参数 |
+|---|---|---|---|
+| `Leiden{}`（默认） | 节点 | 恰好一个社区 | 按有效权重计算模块度 |
+| `LinkCommunities{}` | 去重后的无向边 | 继承所有相邻边的社区，孤立点独立成组 | `MinSimilarity` |
+
+例如，两个三角形 `a-b-x` 和 `c-d-x` 只共享节点 `x`。下列调用返回两个社区，`x` 同时属于两组。
+
+```go
+result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
+    Algorithm: codegraph.LinkCommunities{MinSimilarity: 0.5},
+    Policy:    codegraph.CommunityPolicy{MaxOverlapRatio: 0.4},
+})
+```
+
+[Link Communities](https://doi.org/10.1038/nature09182) 在这里使用固定阈值的单链接聚类。对共享端点 k 的两条边 (i,k)、(j,k)，分别取 i、j 的邻居集合并加入各自自身。每个邻居使用相应的有效边权，自身取相邻边权的平均值。加权 Jaccard 相似度取各坐标最小值之和除以最大值之和，缺失坐标按零计算。等权时即普通 Jaccard 相似度。相似度达到阈值的边归入同一组，沿此规则传递合并。阈值越大，分组越细。`MinSimilarity` 取 (0,1]，零值使用 0.5。调用方选择阈值，库不搜索最优切分层级。邻居多的节点会产生大量相邻边对，可先筛选关系并用 context 限时。
+
+`AssignedLinks` 给出该组实际分到的无向边，端点按 ID 升序排列，权重已折算置信度，单位权重沿用零值。每条边在全部社区中恰好归属一次。边数和权重均按成员集合计算。两端均为共享成员的边可以在多个社区内出现，核对唯一归属时应读取 `AssignedLinks`。
+
+### 限制两个社区的重叠度
+
+`CommunityPolicy.MaxOverlapRatio` 取值范围为 [0, 1]。零值关闭限制，1 允许完全重叠。
+重叠度等于共享节点数除以较小社区的节点数。上例中两个三角形的重叠度为 1/3，
+上限为 0.4 时保留两组，设为 0.3 时合并。单个节点可以参与任意多个社区。
+
+`MinSimilarity` 决定初始边分组。随后按每组首条边的端点顺序处理各组，在先前组中选择重叠度
+最高且严格超过上限的一组合并，并对并集重新检查，直到所有社区对满足限制。
+合并保留全部边及孤立点。Leiden 返回互斥划分，天然满足重叠度限制。
+
+### 在互斥划分上应用策略
+
+同一批节点和关系可以有多种划分。例如，某个节点在两个社区各有一个邻居。调用方可以把倾向于留在一起的节点集合（超边，net）交给 `DiscoverCommunitiesWithOptions`，在 Leiden 初始划分上调整边界。`CommunityPolicy` 只调整本次发现的结果，Graph 和参与统计的关系保持不变。单节点移动要求唯一的原社区，因此 `LinkCommunities` 收到非空移动策略时会返回错误。
+
+```go
+result, err := codegraph.DiscoverCommunitiesWithOptions(ctx, ids, links, codegraph.CommunityOptions{
+    Algorithm: codegraph.Leiden{},
+    Policy: codegraph.CommunityPolicy{
+        Nets: [][]string{{"a", "x"}, {"d", "e", "f"}},
+        AllowMove: func(id string, destination []string) bool {
+            return len(destination) < 8
+        },
+    },
+})
+```
+
+- **偏好**。每个集合按入选 ID 去重，忽略空集合。一个集合触及 λ 个社区时产生 λ−1 的成本。可传入多个相互重叠的集合，每个集合独立计分。`InitialConnectivityCost` 和 `ConnectivityCost` 分别给出调整前后的成本总和。
+- **限制**。只考虑沿原有边移入相邻社区的单节点移动。移动须降低总成本，保持原社区连通，且不增加跨社区边的有效权重总和。孤立点仍然单独成组。代表节点和边数按最终划分计算。
+- **选择**。按节点 ID 顺序扫描一轮，优先选择成本降幅最大的目标，然后比较与目标相连的有效权重总和，最后取相邻节点 ID 最小的目标。`AllowMove` 收到移动前按 ID 排序的目标成员，可否决候选，继续尝试下一个。回调应给出确定的判断。
+- **边界**。示例回调只阻止新增第 9 个成员，初始社区可能已超过 8 个成员。调整保留社区数量，不能保证全局最优或满足硬容量限制。未提供 `Nets` 时沿用原始 Leiden 结果，回调不会执行。
+
+### 收缩已确定的分组
+
+调用方确定每个入选节点唯一的归属后，可将每组收缩为一个节点，再发现组间社区。若上轮社区重叠，调用方需先确定共享节点的归属。
+
+```go
+owner := map[string]string{"a": "X", "b": "X", "c": "Y", "d": "Z"}
+ids, links, err := codegraph.ContractCommunities(ctx, owner, []codegraph.CommunityLink{
+    {Source: "a", Target: "c", Weight: 4, Confidence: codegraph.Constrained},
+    {Source: "c", Target: "a", Weight: 2},
+    {Source: "b", Target: "c", Weight: 2},
+})
+```
+
+`a-c` 的两份证据取较强的 3，另一对 `b-c` 贡献 2，因此 `X-Y` 的权重为 5。组内边、未映射的端点和自环不会生成组间边。结果按 ID 排序，孤立组 `Z` 仍在 `ids` 中。成功后可直接调用 `DiscoverCommunities(ctx, ids, links)`。输出边已经折算过置信度，下一轮无需再折算。若使用 Leiden，收缩后的权重仍受上述整数比例限制。

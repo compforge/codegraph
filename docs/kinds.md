@@ -5,7 +5,6 @@ Tag、Confidence 和报告。根包通过 alias 保留导入兼容；`pkg` 不�
 两个 Kind 都是 string 定义的开放 enum。internal 可以定义相同类型的常量，只有发布入口检查公共词表。
 Go 标识符大小写控制包可见性，序列化字符串的大小写不承担阶段或权限语义。
 
-
 ## 静态代码与图的对应
 
 Graph 是输入代码在给定快照和分析范围内的静态表示。可以用下面的对应理解它保留的对象与联系：
@@ -28,7 +27,7 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 
 [三层图](graph.md) 为 Symbol、Document、Directory 分别定义节点和边的枚举，
 见 [分层枚举](../pkg/levels.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
-每次调用的 `calls` 仍保留在原始路径中。Cypher 使用 `DependsOn` 返回这些聚合边，原始事实集合保持不变。
+每次调用的 `calls` 仍保留在原始路径中。Cypher 使用 `depends_on` 返回这些聚合边，原始事实集合保持不变。
 
 ## NodeKind 与 RelationKind
 
@@ -37,7 +36,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 所需的程序结构，能否区分含义不同的联系。消费需求暴露的信息缺口应回到这一层审视。
 
 当前节点按所表达的代码对象分组如下；分组用于解释语义，不增加图标签或新的节点身份。
-完整枚举的代码定义见 [pkg/kinds.go](../pkg/kinds.go)，各语言实际提取范围见 [语言能力](languages.md)。
+完整枚举见 [pkg/model.go](../pkg/model.go) 和[公共词表](../pkg/kinds.go)，各语言实际提取范围见 [语言能力](languages.md)。
 
 | 对象 | 当前 NodeKind | 分类依据 |
 |---|---|---|
@@ -96,15 +95,9 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 ## 分析事实与 lowering
 
-```text
-Facts → Semantic Graph (control flow → reaching definitions → module targets
-                        → exports → link exports → imports → hierarchy
-                        → names → signatures → callables → guard operands
-                        → type narrowing → inference → members → references
-                        → calls → arguments → dispatch
-                        → dependency discovery → dependency refinement)
-      → projection → selection → public Graph
-```
+Lowering 将[语义图上的绑定和角色](compiler.md#依赖发现与细化)转换为公共图词汇。
+以 Go 的 `ID(Input())` 为例，若 `ID` 绑定到类型，外层表达式贡献 `uses_type`，内层贡献 `calls`。
+发布导航信息时还会得到 `TypeUse` 和 `CallSite`。每个角色都有自己的证据，语法上的括号不足以决定关系。
 
 NameUse、CallTargetUse、TypeConversion、CompositeKeyUse、ReadWriteUse 等中间操作参与解析，不直接成为图的 Kind。
 遮蔽记录即使没有声明目标，也必须保留，防止错误绑定同名外层声明；多个已保留的词法候选仍参与解析。
@@ -132,28 +125,16 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 `O2` 可保留没有目标的发生点，`O1` 优先保留有跨文件目标的发生点，`O0` 跳过使用解析。
 `AnalysisAdmission()` 进一步省略发生点，依赖关系无需借助中间节点才能成立。
 
-预算分开计量：RawUses 默认 4,000,000，约束全部语法 use；Uses 默认 1,000,000，约束[分析计划](compiler.md#分析目标与执行计划)选中的语义解析
-候选（包括尚未绑定的名字，排除仅遮蔽的局部名字和已识别的外部依赖）；Relations / Evidence 约束降低后的内部关系
-和证据，MaxNodes / MaxRelations / MaxEvidence 约束实际发布。额度有限且失败原子，拒绝材料或不发布
-发生点均不会关闭分析预算。BuildReport.Analysis 同时报告 RawUses 和 Uses。
-
-在绑定前，Go 按本次提供的全部 module 路径判断归属。存在 package.json 时，JS/TS 保留相对路径、
-仓内 package 名和显式映射，跳过外部包。Python 在 pyproject.toml 范围内保留相对导入和快照中
-可见的模块或包。缺少项目上下文时保留不确定的导入，显式的 `node:` 内建模块除外。
-默认完整图中的外部 Import 和源码发生点仍可导航，原始语法 use 计入 RawUses。能归属到外部的调用、引用和类型关系
-不消耗 Uses，也不报告未解析目标。局部遮蔽、仓内实参、显式资源语义独立处理。补料后重新判断归属。
+[语义候选](../internal/semantic/candidates.go)由分析计划和[仓内范围](build.md#仓内目标与外部依赖)共同确定。
+语法记录、参与绑定的候选和发布对象分别计费，见[构建预算](build.md#构建预算)。
 
 调用和被调名称都未解析时，使用解析器提供的名称字节范围合并同一个调用点的诊断。
 接收者、实参和内部调用的独立缺口仍会报告。Python 和 ECMAScript 的标准内建名称按词法作用域
 检查，局部声明和显式导入优先。语法发生点仍保留在完整图中。
 
-查询依赖时使用具体语义关系，源码导航使用 BindsTo。Reference / References
-常量仅供编译兼容，Builder 不产生这两种图对象。`ReferenceKind` 字段仍可读取 occurrence 的角色。
-`RelationKind.IsDependency()` 标识语义使用、静态契约和聚合依赖。`BindsTo`、`Aliases` 用于导航。
-文件依赖还包括已定位到文件的导入，查询时使用 [Document 层](graph.md#模块导入和声明使用)的 `depends_on`。
+查询语义依赖时使用 `RelationKind.IsUse()` 或[通用依赖筛选](query.md#按依赖查询)。
+`IsDependency()` 还包含 `depends_on`。文件依赖可以来自已定位到文件的导入，见[模块导入和声明使用](graph.md#模块导入和声明使用)。
+源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。兼容常量 `Reference` 和 `References` 不在[公共词表](../pkg/kinds.go)中。
 
-Corpus 的历史 oracle 统计 identifier binding，测试对照层将细分边映射到这一评测口径，并用原始 callee
-位置对照 Calls；原始观察产物保留新 Kind。该口径验证目标与位置，不验证操作分类；操作分类由独立语义
-fixture 验证，不能把两类指标混为一谈。
-
+[依赖覆盖](corpus.md#依赖覆盖)按使用位置和目标检验绑定，具体角色由[语义用例](../tests/semantics)核对。
 历史测量见[源码使用关系的固定基线验证](../tests/corpus/occurrence-baseline.md)。

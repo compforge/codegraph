@@ -34,9 +34,9 @@ Document 可以与类型不同。方法通过 contains 归属接收者类型，�
 语言 Organizer 解释源码和 document path，给出实体、Document 的语义根以及组织关系。
 公共构图层把语义根发布为 in_namespace，全部实体登记后形成成员视图，
 Go 的 receivers Pass 补充跨文件接收者归属。组织与 Class 共用成员查询入口，源码贡献从 declares 读取。
-成员索引和已绑定的 extends 供后续引用与调用解析使用，阶段接口见 [构图流程](build.md)。
+成员索引和已绑定的 extends 供后续引用与调用解析使用，阶段接口见[编译顺序](compiler.md#编译顺序)。
 
-encloses 负责声明的源码嵌套，词法 Scope/Binding 负责可见性与遮蔽，contains 负责成员归属；词法查找见 [语义图的共享索引](compiler.md#共享索引)。
+encloses 负责声明的源码嵌套，词法 Scope/Binding 负责可见性与遮蔽，contains 负责成员归属；词法查找见 [语义图的共享索引](analysis.md#共享索引)。
 
 Go imports 指向 Package，每条导入语句对一个包只建立一条边。Python imports 指向 Module /
 Package，具名导入另保留最终声明目标；模块名称引用也指向相应组织节点。调用与声明引用仍直接
@@ -106,7 +106,7 @@ namespace package 的跨来源合并和动态搜索路径未解析。绝对导�
 
 JS/TS 文件 Module 表达所提供源码单元的静态组织，不证明 ESM/CommonJS 加载模式，也不合并
 脚本的运行时全局名称。扩展名候选、导出与再导出仍遵循语言绑定策略；同名不同路径不合并。
-[模块导出表](compiler.md#模块导出表)关联公开名称、导航项和最终声明。转导出不改变声明的 contains 归属。
+[模块导出表](analysis.md#模块导出表)关联公开名称、导航项和最终声明。转导出不改变声明的 contains 归属。
 
 明确的源码贡献与直接归属使用 exact；多个包/模块候选使用 constrained。exact 表达已加载范围的
 源码证据，不证明运行时导入配置或包成员完整性。缺少导入目标保留局部诊断，不虚构外部依赖节点。
@@ -118,7 +118,7 @@ JS/TS 文件 Module 表达所提供源码单元的静态组织，不证明 ESM/C
 
 `NamespaceAncestors` 从节点沿语义归属查询祖先，`CommonNamespaces` 求多个节点的共同祖先。
 Document 通过 in_namespace 找到语言确定的组织根，再沿入向 contains 向上；
-普通声明沿 contains 向上，Reference、Import、Export 经 occurs_in 找到源码所在上下文。
+普通声明沿 `contains` 向上。`CallSite` 等发生点以及 `Import`、`Export` 经 `occurs_in` 找到源码所在上下文。
 Class 等 namespace 类别及图中实际拥有成员的节点都可返回，例如包含局部声明的函数；
 namespace 自身位于深度零。查询不规定 Module、Package、Namespace 的排列顺序。
 这些查询只读 Node + Relation，不按文件路径猜父级，也不沿 aliases 转移到目标的 namespace。

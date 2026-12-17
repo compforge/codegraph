@@ -1,10 +1,17 @@
 # 材料准入与发布范围
 
-`Options.Admission` 决定哪些材料参与分析，以及哪些节点和关系对调用方可见。前一个决定影响可用的绑定证据，后一个决定控制图的粒度。
+同一个局部变量可以参与接收者类型推导，又在发布时把初始化中的调用归给所在函数。
+`Options.Admission` 分两次生效。提取前选材料，语义分析后选发布实体。`nil` 接纳全部提交材料并发布所选计划产生的全部图对象。
 
-[Analysis Level](compiler.md#分析目标与执行计划) 决定在获准材料上推导哪些事实。
-例如 `O1` 可提前省略部分局部引用的绑定，而 `AnalysisAdmission()` 决定哪些声明和使用位置进入公开图。
-两者可组合。只想降低分析成本并保持跨文件依赖端点可见时，先单独使用 `O1`。
+| 想改变什么 | 使用哪个选项 | 对结果的影响 |
+|---|---|---|
+| 排除文件或只保留文件身份 | [`ExcludedTags`、`ParseTags`](#材料准入) | 改变本轮可用的绑定依据 |
+| 减少局部语义推导 | [`Options.Level`](compiler.md#分析目标与执行计划) | `O1` 优先求出跨文件目标，保留必要的局部推导 |
+| 精简节点并保留依赖 | [`NodeKinds`、局部归属和 bridge 规则](#发布实体选择) | 从计划已有的依赖中选择来源和可见端点 |
+| 设置工作量上限 | [构建预算](build.md#构建预算) | 超限时本轮构建失败 |
+
+`AnalysisAdmission()` 同时配置材料过滤和实体选择，可以与任何分析级别组合。
+仅需降低跨文件分析成本时，先单独试 `O1`。
 
 ## 主流程
 
@@ -19,7 +26,7 @@
 
 ## 材料准入
 
-`Options.Admission` 配置准入，nil 接纳全部材料并保留计划产生的全部节点。配置在 Builder 创建时复制。
+Builder 创建时复制准入配置。
 `ParseTags` 控制符号提取：命中任一标签才解析，nil 不限制，空集合跳过所有普通材料的语法提取。
 已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，tsconfig.json 也保留构图所需的输出配置。
 未解析的普通材料保留 Document 与目录结构，不产生符号或 unsupported_language 诊断。
@@ -139,14 +146,10 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 消费者可修改返回的预设，例如保留生成代码时从 ExcludedTags 移除 GeneratedTag。
 同一份完整 Facts 可以供不同 Builder 发布不同节点集合；已发布 Graph 不随补料或策略对象修改而改变。
 
-| 额度 | 计量范围 |
-| --- | --- |
-| 材料与提取 | 接纳文档数、单文件及总字节、解析并发和单文件解析期限。 |
-| `Options.Analysis` | 本轮内部实体、原始使用记录、候选使用、关系及证据。`TypeSteps` 限制表达式与成员联合推导中的任务执行和候选处理次数。`FlowSteps` 限制基本块访问、读写、边传播和状态合并的工作量。`SelectionSteps` 限制选择与 bridge 传播的工作量。 |
-| `MaxNodes`、`MaxRelations`、`MaxEvidence` | 实际生成的公开节点、关系和证据。省略 CallSite 等节点可以降低发布成本，对应的调用事实仍计入分析额度。 |
-
-BuildReport 的 Materials、Analysis、Selection 和 Publication 分别记录各阶段的规模，Nodes 和 Relations 是最终发布数量。
-查询另有独立额度。预算字段与用法见[构图流程](build.md#构建预算)，RawUses 和 Uses 的口径见[图模型与 lowering](kinds.md)。
+比较两种发布策略时，先核对 `BuildReport.Materials` 和 `Analysis`，确认可用材料与推导结果相同。
+再用 `Selection` 解释核心实体、上下文和 bridge 的数量，用 `Publication` 核对发布成本。
+例如省略 `CallSite` 可以降低发布成本，分析调用目标的工作仍计入[构建预算](build.md#构建预算)。
+[跨文件依赖保留率](corpus.md#跨文件依赖保留率)按原始证据检查这些选择对三层结果的影响。
 
 ## 验证边界
 
