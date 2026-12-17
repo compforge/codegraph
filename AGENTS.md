@@ -1,117 +1,64 @@
-# AGENTS.md
+# 在 CodeGraph 中开发
 
-## 项目定位与边界
+CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一快照的代码编译为可查询的依赖图。
+多语言以 **Semantic Graph 为共享 IR**，共用一条默认的 Semantic Analysis Pipeline。
+语言适配器预先声明参与哪些 Pass、提供哪些规则。每个 Pass 读取已有事实，把下一步需要的事实写回图中。
 
-CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。多种语言以 Semantic Graph 为共享 IR，
-共用一条按语义目标划分 Phase、按事实依赖排列 Pass 的 [Semantic Analysis Pipeline](docs/compiler.md#编译顺序)。
-各 Pass 逐步发现、细化和传播语义事实。相互依赖的 Analysis 在一个 Pass 内[联合求解](docs/compiler.md#固定点求解)，
-事实变化时只重新调度读取它的任务。消费者决定所需事实，语言适配器登记参与的 Pass 和语义规则。
-编译器按 [Analysis Level](docs/compiler.md#分析目标与执行计划) 制定本轮执行计划，
-将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
-快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
+优先保证**仓内跨 Document 的 Symbol 依赖**，尤其是跨 package 或 module 的依赖。
+例如 `client.Send()` 的目标在另一份文件中，就要追踪局部变量 `client` 的来源。
+先判断局部细节是否影响跨声明依赖，再决定分析深度和是否发布独立节点。
+快速上手见 [README](README.zh-CN.md)，完整例子见[追踪一次方法调用](docs/compiler.md#追踪一次方法调用)。
 
-CodeGraph 提供静态代码的**符号依赖视图**。Symbol 的建模价值取决于其影响能跨越多大的声明边界。
-扩展分析能力时遵循[由外向内](docs/graph.md#由外向内理解依赖)的原则。优先保证仓内跨 Document 的 Symbol 依赖准确、完整，
-尤其关注跨 package 或 module 的依赖。这些关系是推导文件和目录依赖的重要依据。
-局部绑定按需参与类型推导。判断是否值得深入局部细节，先看缺少这一步是否会漏掉或误判跨声明的依赖。
-是否独立发布局部声明见[局部绑定与依赖归属](docs/admission.md#局部绑定与依赖归属)。
+## 一次构建
 
-仓库读取和候选发现由调用方负责。CodeGraph 支持通用的材料选择、构图和查询。
-Directory 表达路径层级，package 和 module 归属遵循语言语义。Component、Repository 的工程边界、
-变更影响、测试选择和评审单元划分由消费者负责。
+| 边界 | 负责的工作 | 代码入口 |
+|---|---|---|
+| 调用方 → Document | 获取同一快照的仓内源码、清单和配置，指定候选范围及可用的解析上下文 | [材料契约](docs/document.md) · [局部构图](local.go) |
+| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [语言注册](internal/language/registry.go) |
+| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/compiler/pipeline.go) · [IR](internal/semantic/graph.go) |
+| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [投影](internal/semantic/projection.go) · [选择](selection.go) · [装配](assembly.go) · [分层](levels.go) |
+| Graph → 消费者 | 查询 Symbol、Document、Directory 依赖及原始证据 | [只读图](graph.go) · [Cypher](cypher.go) · [社区发现](internal/community) |
 
-## 核心模型与主流程
+Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
+取消、执行失败和预算超限保留上一次成功结果。局部缺口通过诊断表达，已发布的 Graph 保持只读。
 
-```text
-Document → Extract → Facts → Semantic Graph → Projection → Select → Assemble
-                                  ↑     │                            │
-                                  └ Pass┘                            ▼
-                                                    Symbol / Document / Directory
-```
+## 修改前先定位缺口
 
-- **演进**。先明确下一步需要哪种语义事实。缺少独立的推导步骤时增加一个 [Pass](docs/compiler.md#增加一个-pass)，
-  将产物写入语义图，后续阶段直接消费。语言适配器[预先登记参与的阶段](docs/compiler.md#语言如何选择-pass)，
-  跨阶段事实由本轮语义图持有。装配只负责公共表示、准入和预算。
-- **范围**。全仓和局部材料使用同一模型。BuildLocal 在给定候选中选择补充材料，
-  AnalysisLevel 选择分析深度，AnalysisLimits 限制计算量，Admission 决定材料准入和发布实体。补料时可复用单文件 Facts，重新绑定本轮材料。
-- **粒度**。三层使用各自的节点和关系枚举，直接关系索引在发布前建立。查询按端点、关系类型、
-  跳数和预算返回独立结果。调用方把业务问题映射为参数化 Cypher。文件或目录可达性与连续的声明路径分别取证。
-- **证据**。消费侧以已发布的 Node 和 Relation 为事实源。聚合边保留原始关系身份和 Evidence。
-  单次构建只在三层就绪后替换 Graph，执行失败保留上一次发布，局部诊断标明覆盖缺口。
+从一个具体使用位置和预期目标开始，沿数据流找出**最早缺失或出错的事实**。
 
-根包组合生命周期与机制；公共值定义于 pkg，internal 不依赖根包。
-compiler 编排 Pass，analysis 提供语言无关的求解算法，semantic 持有单轮语义事实，language 提供语言规则。graphstore 封装属性图和 Cypher 查询预算。
-internal/community 从调用方选定的节点与关系端点发现社区，独立于查询索引。
-AST 与引擎对象不穿透公共 API；材料获取、工程 Component、影响判断、评审及执行策略属于消费者。
+| 要检查的问题 | 责任边界与专题 |
+|---|---|
+| 目标文件及所属模块是否参与本轮构建 | [构建与补料](docs/build.md) · [外部依赖](docs/build.md#仓内目标与外部依赖) · [材料准入](docs/admission.md#材料准入) |
+| 语法事实是否齐全，语言规则是否适用 | [语言能力](docs/languages.md) · [适配器](internal/language/adapters) · [语言接入](docs/compiler.md#语言接入) |
+| 推导所需的事实何时可用 | [编译顺序](docs/compiler.md#编译顺序) · [共享索引](docs/analysis.md#共享索引) · [固定点求解](docs/analysis.md#固定点求解) |
+| 绑定已有目标，为什么没有期望的边 | [Kind 与 lowering](docs/kinds.md) · [证据](docs/relations.md) · [发布范围](docs/admission.md#发布实体选择) |
+| 声明依赖如何支持文件、目录或组织查询 | [三层图](docs/graph.md) · [命名空间](docs/namespaces.md) · [资源引用](docs/resources.md) |
+| 如何核对消费者看到的结果 | [查询与回查](docs/query.md) · [真实仓库评测](docs/corpus.md) |
 
-## 代码地图与核心模块
+## 开发约定
 
-```text
-VERSION                                # 项目版本
-pkg/                                   # 公共 Kind、图值类型、诊断、报告与证据精度
-model.go                               # 根包兼容别名及装配辅助函数
-document.go、document_node.go、facts.go # 输入材料、类型化 Document 节点与 Facts 检查视图
-directory.go、tags.go                   # Directory 路径结构与开放 Tag 分类规则
-extractor.go                           # 生产侧有界提取、任务与缓存
-builder.go、graph.go                    # 接纳、构图发布及只读查询结果
-local.go                               # 按种子和候选构建局部图
-levels.go、pkg/levels.go、level_kinds.go # 三层直接关系索引与各层节点和关系枚举
-cypher.go                              # 三层 Cypher 索引和聚合依赖证据
-compilation.go、build_limits.go          # 单轮构建协调、独立分析额度及失败原子性
-selection.go、assembly.go                # 内部实体选择与按需公共图装配
-resource_semantics.go、semantics/       # 通用资源引用机制与显式启用的平台语义包
-namespaces.go、namespace_index.go       # 从图派生带证据的 namespace 祖先与共同归属
-references.go                          # 将源码使用位置及其候选目标发布为图事实
-session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
-internal/
-  analysis/fixpoint/                    # 工作队列、事实订阅和固定点求解
-  compiler/                             # 分析目标、执行计划、Phase 编排和跨语言 Pass 屏障
-    pipeline.go                         # 按分析计划和语言登记生成执行序列
-    pass/                               # 语言 Pass 的标识、函数签名和注册表类型
-  semantic/                             # 单文件事实和本轮 Semantic Graph
-    plan.go                             # 各 Pass 对候选、数据流和导航记录的选择
-    graph.go、entities.go                 # 编译状态与实体索引
-    scope.go                            # 单文件作用域事实、名称归属与符号表查找
-    flow.go、dataflow.go                 # 控制流图和共享的前向数据流求解器
-    reaching.go、narrowing.go           # 到达定义与使用位置的类型收窄
-    module_items.go、exports.go          # 导入导出项、转导出规则和按公开名称索引的导出表
-    bindings.go、signatures.go            # 名称与函数值绑定、成员选择、引用证据与声明签名
-    expressions.go、values.go、inference.go # 表达式操作、值与类型、表达式与成员联合推导
-    calls.go、candidates.go              # 调用候选和待绑定引用
-    use.go、discovery.go、refinement.go    # 使用位置、候选证据及各自的角色
-    projection.go                       # 直接依赖和引用同一证据的导航记录
-  language/                             # 内置语言注册、单文件解析提取及能力声明
-    adapters/                           # 阶段接口的具体实现
-      golang/、python/、ecmascript/       # 语言专有提取、组织、绑定与关系规则
-      project/                           # 项目清单与构建配置的格式识别、事实提取及模块声明
-      generic/                          # 通用 grammar 兜底适配器
-    syntax/、module/                     # 共享语法提取、模块绑定、签名与表达式规则
-  graphstore/                           # GoGraph 属性图、Cypher 查询限制及引擎值转换
-  community/                            # 关系投影、社区发现算法、重叠度限制与划分调整
-*_test.go                              # 按核心对象组织的机制测试、公共契约与可执行示例
-tests/semantics/                         # 通过公共 API 验证语言绑定、关系与多阶段语义回归
-tests/corpus/                            # 独立 Go 测试模块：固定仓库、Go / Python / TypeScript 独立参照、覆盖测量与差异证据
-docs/                                   # 按主题维护模型、构建、关系、材料与查询机制
-```
+- **沿事实依赖扩展。** 已有 Pass 能表达输入与产物时，给相应适配器补规则。缺少独立推导时[增加 Pass](docs/compiler.md#增加一个-pass)。
+  Phase 按语义目标分组。相互依赖的 Analysis 可在一个 Pass 内用 [fixpoint](internal/analysis/fixpoint) 联合求解，按事实变化调度。
+- **先检查上游。** gotreesitter 负责语法解析和遍历，Canopy `pkg/facts` 提取声明、签名和调用等语法事实。
+  优先复用上游规则，语法缺口给出最小复现并优先在上游修复。临时适配注明缺口和退出条件，上游覆盖后删除。
+  图存储和查询复用 GoGraph，有界调度复用 pond。
+- **守住输入边界。** 只解析显式接纳的材料，清单用于识别仓内模块和解释导入。无需抓取或建模第三方库和标准库的声明。
+  保留有依据的仓内候选、遮蔽和独立实参。适配器不读工作区、不操作图存储。库与平台的资源规则由 `semantics/` 或调用方显式提供。
+- **区分四个选择。** 材料准入决定可用证据，`AnalysisLevel` 决定推导深度，发布策略决定可见实体，预算限制工作量。
+  预算超限返回错误。发布节点的裁剪不能代替分析计划，降低分析级别也不能补足缺失材料。
+- **保持公共模型独立。** 公共值和 Kind 定义在 [pkg](pkg)，根包组合生命周期，`internal` 不依赖根包。
+  中间 Kind 在发布前映射到公共词表。AST 与引擎对象留在实现内部。消费者从 Node 和 Relation 读取事实。
+- **区分身份和组织。** `declares`、`encloses`、`contains` 分别表达源码贡献、词法嵌套和成员归属。
+  Scope 与 Binding 决定可见性。Directory 表达路径，Namespace 遵循语言规则。材料用可叠加的 Tags 分类，祖先标签不复制。
+- **保留不确定性。** 源码项有独立身份，缺少目标时不造占位符号。关系身份包含端点、种类和发生位置，与执行顺序及引擎编号无关。
+  独立证据取最高档，必要推导链取最低档。Confidence 表达静态证据强度。
+- **让调用方决定策略。** 文件可达性与连续声明路径分别取证。工程边界、变更影响、测试选择、评审单元及执行策略由消费者决定。
 
-## 关键约定
+## 验证与版本
 
-1. **上游已有能力直接复用**。gotreesitter 负责语法解析与语法树遍历，Canopy 的 `pkg/facts` 提取声明、签名、调用等单文件语法事实。
-   CodeGraph 根据语言语义判断哪些事实构成符号依赖。例如，上游提取方法签名和 `override` 修饰符，CodeGraph 绑定具体覆写目标，即使两个方法在同一文件中也遵循这一分工。
-   图存储及通用查询复用 GoGraph，有界调度复用 pond。
-   先核对当前依赖输出；可扩展规则时优先补规则，上游已覆盖的实现必须删除。语法缺口先给最小复现，优先提交上游修复；临时适配写清缺口及退出条件。CodeGraph 负责语义绑定、证据、准入和发布，不建设平行解析器或图引擎。
-2. **一种代码事实来源**：消费侧只读 Node + Relation，缺少信息时补图表达。Node 使用具体类别，declares、encloses、contains 与 Scope/Binding 分别表达源码贡献、声明嵌套、成员归属和可见性；Directory 路径层级不代替 Namespace。
-3. **保留身份及不确定性**：源码使用、Import/Export 独立于目标是否已绑定而存在，不虚构外部目标。关系身份包含端点、种类和发生位置；独立 Evidence 取最高档，必要推导链取最低档，Confidence 不是概率。身份不依赖任务完成顺序或引擎内部编号。
-4. **快照与生命周期分离**：Extractor 拥有解析和缓存，Builder 拥有材料、预算与原子发布，Graph 只读。补料重新组织和绑定，可以修订已有目标和证据，旧结果不变。语言适配器只消费显式材料和阶段索引，不获取文件或操作图存储。
-5. **模型与策略分层**：NodeKind/RelationKind 位于 pkg，internal 可扩展中间 Kind，lowering 后只发布公共词表。Document/Directory 的物料分类使用开放式 Tags；直接格式与路径标签累加，祖先标签不复制。Admission 决定解析及图准入；清单语义属于格式适配器，工程边界属于消费者。
-6. **领域效果显式接入**：库/平台 API 的资源语义由 semantics 包或调用方提供，语言适配器和核心不写平台 API 名称特判。uses_resource 表达文件关联，不推断读写或执行行为；语言原生入口由适配器识别，消费者决定分析与执行策略。
-7. **失败、缺口与预算可区分**：执行失败通过 error 表达，预算失败不返回伪完整结果，局部诊断不否定无关事实。grammar 可用、声明可提取、引用可绑定是不同能力，新增语言能力同步更新注册声明及契约测试。消费者自行验证影响结论、回退与执行行为。
-8. **验证与版本**：根包验证公共契约，internal 验证机制，tests/semantics 验证跨阶段语义，固定 corpus 用独立参照测量覆盖。入口为 `make lint test build`（含 race），`make eval` 单独评测；准备命令见 [评测入口](docs/corpus.md#执行与证据)。依赖及工具链版本以 go.mod 为准。代码改动需在同一提交更新 `VERSION`。
-
-## References
-
-- [语义编译与阶段契约](docs/compiler.md) · [使用指南](docs/usage.md) · [三层图模型](docs/graph.md) · [图查询](docs/query.md)
-- [构图、局部扩展与补料](docs/build.md) · [准入与预算](docs/admission.md) · [材料契约](docs/document.md)
-- [Kind 与 lowering](docs/kinds.md) · [关系与证据](docs/relations.md) · [命名空间](docs/namespaces.md)
-- [语言能力](docs/languages.md) · [资源引用](docs/resources.md)
-- [真实仓库评测](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md)
+1. 在 `internal` 验证中间事实与阶段顺序，在 [tests/semantics](tests/semantics) 用公共 API 验证跨阶段结果。
+   语言能力变化同步更新注册声明与契约测试，区分 grammar、声明提取和引用绑定。
+2. 根包验证公共模型、补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
+3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。
+   固定语料的独立评测运行 `make eval`，见[环境准备与证据](docs/corpus.md#执行与证据)。
+4. 代码改动在同一提交更新 [VERSION](VERSION)。专题契约放在对应的 `docs/` 文档，保留源码 marker 引用的章节锚点。

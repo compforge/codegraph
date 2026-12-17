@@ -1,9 +1,11 @@
 # Graph 与三个观察层次
 
-> 按任务选择分析深度，保留结论所依据的证据。聚合后的依赖可以追溯到已发布的原始关系。
+一次构建发布一张只读 Graph。原始 Node 和 Relation 保存声明、组织、源码项、依赖及证据。
+Symbol、Document、Directory 是这张图上的三层直接关系索引。查询可以在一层内遍历，也可以回到原始关系核对依据。
 
-CodeGraph 用一张 **Multilevel Graph（多层次图）** 表达同一快照中不同粒度的代码关系。
-一次成功构建发布一个只读 Graph，包含 Symbol、Document、Directory 三层直接关系索引。
+[Semantic Graph](compiler.md#从源码到图) 在编译期间保存推导所需的作用域、值和候选。
+Symbol Graph 只索引已发布声明之间的关系。例如导入项参与名称绑定，调用者通过 `calls` 直接连接目标声明。
+[能定位到文件的导入](#模块导入和声明使用)还可以独立贡献文件依赖。
 
 从细到粗聚合依赖的过程称为 **Graph Coarsening（图粗化）**。例如，把跨文件调用的两端投影到
 各自的文件，再把跨目录的文件依赖投影到各自的直接父目录。同一对端点上的多条依赖合并为一条边，
@@ -39,7 +41,7 @@ Symbol 的建模价值取决于其影响能跨越多大的声明边界。跨文�
 
 **保留证据能够支持的最细粒度。** 能定位声明时，保留使用位置、目标及[绑定依据](relations.md)。
 若只能确定目标文件，保留文件层面的依赖证据。若只能定位到模块，保留模块关系，
-不把依赖分摊到模块中的每个文件。目标仍有歧义时，保留候选及其置信度。没有候选时，保留使用位置与未解析原因。
+不把依赖分摊到模块中的每个文件。目标仍有歧义时，保留候选及其置信度。没有候选时，按分析计划和发布策略保留使用位置与适用的诊断。
 
 同一对文件间可能有多条独立证据。上例中，即使 `Entry → Work` 漏掉，`api.go` 对
 `lib/work.go` 中另一个类型的引用仍能支撑文件边。反过来，若漏掉唯一一条跨文件依赖，
@@ -67,7 +69,6 @@ Symbol 的建模价值取决于其影响能跨越多大的声明边界。跨文�
 | Symbol | `SymbolKind`，与 `Find` 一致的声明 | `SymbolRelationKind` | 直接调用、读写、类型使用、捕获、继承、实现、覆写、成员和词法嵌套 |
 | Document | `DocumentKind`，普通文件、symlink、gitlink | `DocumentRelationKind` | 跨文件依赖 `DocumentDependsOn`、文件链接 `DocumentLinksTo` |
 | Directory | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryInDirectory` |
-
 
 三个层次使用[独立的枚举](../pkg/levels.go)，节点沿用 Graph 的 ID。Symbol 取可定位的声明，
 保留函数、类型和成员等具体类别。导入项、使用位置和没有唯一源码位置的合成组织节点可从原图读取。

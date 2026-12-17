@@ -169,6 +169,11 @@ LinksTo 不属于源码语义的 IsDependency 集合，材料依赖消费者显�
 
 ## Manifest 材料
 
+调用方以带有 `Path` 和 `Content` 的 `Document` 提交清单，和源码共用快照、路径及冲突规则。
+文件中的显式声明可随 Document 发布。用于解析导入的入口和输出布局由本轮编译消费。
+例如 `package.json` 提供项目名和入口，`tsconfig.json` 可以提供输出布局。`manifest` 标签只描述路径分类。
+清单如何影响绑定与外部依赖判断见[构图上下文](build.md#清单与构图上下文)。
+
 `go.mod`、`pyproject.toml` 和 `package.json` 分别复用 gotreesitter 的 gomod、toml、json grammar。
 格式适配器从语法树提取脱离 parser 的元数据，发布到 Document 的 Manifest 属性，保留名称与版本的
 源码位置。直接声明的项目名、版本及 project、build-system、workspace 结构存在性可查询；
@@ -216,7 +221,7 @@ codegraph.Document{
 
 Extractor 统一分类与提取材料，返回可独立传给 Builder 的 Facts。
 Facts 保留完整只读构图材料，可跨快照复用；公开字段用于生产侧检查与依赖探索。
-消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [使用指南](query.md#从-graph-读取文件结构)。
+消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [查询示例](query.md#从-graph-读取文件结构)。
 
 调用方可用 `ExtractionOptions.Cache` 在共享 Extractor 内复用单文件事实，
 Builder 的材料提交接口也支持 `Options.ExtractionCache`。缓存身份包含逻辑路径、
@@ -285,7 +290,7 @@ RETURN source.path, gitlink.path, gitlink.gitlink, r.confidence
 
 材料接纳和构建受有限预算约束。gitlink commit 字节计入材料容量，Document 和 Node 数量
 沿用构建预算；Directory、in_directory 及其证据也计入节点、关系与证据预算，不增加 Document 计数。
-不会触发额外读取或下载。失败批次不发布部分图，构建与等待的取消语义见 [使用指南](usage.md)。
+不会触发额外读取或下载。失败批次不发布部分图，构建与等待的取消语义见[取消与容量](build.md#取消与容量)。
 
 ## 图中表达
 

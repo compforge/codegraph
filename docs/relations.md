@@ -1,5 +1,14 @@
 # 关系、证据与源码绑定
 
+读一条边时，先确定两个端点和关系方向，再看发生位置与证据。
+例如 `run` 调用了通过别名导入的 `work`，可以从三条路径核对同一次使用。
+
+| 要查的事实 | 读取方式 |
+|---|---|
+| 哪个声明直接使用了目标 | `run ─calls→ work`，关系位置指向调用表达式 |
+| 源码使用的是哪个名字 | 已发布的 `CallSite ─binds_to→ Import`，再沿 `aliases` 查目标 |
+| 哪两个文件因此产生依赖 | 从 `depends_on` 的 `SourceRelationIDs` [回查原始关系](query.md#回查聚合证据) |
+
 ## Relation 与 Evidence
 
 Relation 表达一次有向代码关系，分类与方向见 [图模型](kinds.md#nodekind-与-relationkind)。

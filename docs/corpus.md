@@ -1,8 +1,26 @@
 # 真实仓库评测
 
-评测回答两个问题：给定源码范围中哪些事实被提取出来，哪些引用和调用被连接到了正确目标。
-仓库材料、参照生成、评分与回归门禁由 `tests/corpus` 独立测试模块负责，通过 CodeGraph 公共 API
-消费事实。它不改变运行时图模型，也不向 BuildReport 增加全局完整性结论。
+先核对跨文件 Symbol 依赖，再核对文件对与目录对。评测从两个方向检查结果。
+
+- [依赖覆盖](#依赖覆盖)用独立参照检查使用位置和目标。目标漏绑时，同一对文件间的其他证据仍可能支撑聚合边。
+- [依赖保留](#跨文件依赖保留率)在相同材料上比较分析级别和发布策略。即使保留率达到 100%，两次构建也可能漏掉同一条依赖。
+
+[评测模块](../tests/corpus)通过公共 API 观察结果。运行方式、门禁与产物见[执行与证据](#执行与证据)。
+
+## 仓库输入与评测范围
+
+固定仓库评测只为有参照的仓内目标计分。区分参照工具读取的配置和实际提交给 CodeGraph 的材料，
+才能解释缺少绑定的原因。
+
+| 语料 | CodeGraph 的输入 | 独立参照 |
+|---|---|---|
+| [Go](#go-语料与参照) | 所选 Go 源码和 `ModulePath` | Go 工具链使用原仓库的模块配置 |
+| [Python](corpus/python.md) | 指定源码根下的 Python 源码 | CPython AST 和人工审定的有限绑定清单 |
+| [TypeScript](corpus/typescript.md#输入与独立参照) | 源码和从 workspace 清单提取的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
+
+[仓库评测入口](../tests/corpus/corpus_test.go)没有统一把原始清单作为 Document 提交。
+清单字段由[格式参照](../tests/corpus/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../tests/semantics/external_imports_test.go)验证。
+排查 `unresolved_import` 时先核对实际提供的[项目上下文](build.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
 
 ## 依赖覆盖
 
@@ -47,9 +65,6 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 Analysis admission 保留率另行比较完整图与裁剪图，不参与参照命中率计算。
 
 ## Go 语料与参照
-
-Python 与 TypeScript 的独立参照分别见 [Python 仓库评测](corpus/python.md) 和
-[TypeScript 仓库评测](corpus/typescript.md)，与 Go 共用快照、图观察、评分和基线机制。
 
 `tests/corpus/repos.json` 固定 go-stdx、agentgo、repocli 的完整 commit 和源码压缩包 SHA-256。
 `repocli` 语料沿用原提交和评测名称，归档地址与校验值使用仓库更名后的 `repokit` 前缀。
@@ -196,7 +211,7 @@ go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$' -benchtime=
 TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播和导航记录装配的工作，类型推导的范围基本不变。
 上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
 
-从 1.13.16 起，`TypeSteps` 也包含[联合推导](compiler.md#固定点求解)中的成员分析任务和成员候选。
+从 1.13.16 起，`TypeSteps` 也包含[联合推导](analysis.md#固定点求解)中的成员分析任务和成员候选。
 升级时，若设置了自定义上限，应在同一批材料上重新测量 `BuildReport.Analysis.TypeSteps`。
 跨版本比较耗时请使用上面的基准命令。
 

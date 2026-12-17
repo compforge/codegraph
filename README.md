@@ -41,28 +41,27 @@ Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 
 **A Document is an input material.** It usually contains a logical path and complete source content,
 obtained from memory, a working tree, or a Git revision. The path need not exist on disk, but all materials
-in one graph must belong to the same snapshot. You select and read the materials; CodeGraph analyzes
-the supplied scope without scanning repositories or downloading dependencies.
+in one graph must belong to the same snapshot. You supply the files. CodeGraph analyzes them without scanning
+repositories or downloading dependencies. Include manifests and configuration files to resolve
+[imports across local modules](docs/build.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
 
 **Build once and query at three levels.** `Build` accepts an explicit set of documents.
 `BuildLocal` can add intermediate files or direct neighbors from supplied candidates.
 Read-only Cypher queries can follow symbol relationships or traverse `depends_on` between
 files or directories. Each aggregate edge points back to the original relationship IDs. See [building](docs/build.md), [the graph model](docs/graph.md) and [queries](docs/query.md).
 
-Declarations such as functions, types, and fields form symbol nodes.
-Calls, references, membership, imports, and type relationships connect them. The graph also retains
-files and organizational entities such as packages and modules. For example, when `Entry()` calls
-`Work()`, the graph records `Entry → calls → Work`: you can find callees from Entry or callers from Work.
-Go accessors and read-only Cypher queries return nodes, relationships, and their source locations.
-Consumer views derive their code facts exclusively from these nodes and relationships.
-Extracted calls and identifier uses also have their own source nodes, even when their targets are absent
-from the supplied files. Adding documents produces a new graph with recomputed targets and evidence;
-previous candidate relationships can be revised as well as new ones added.
+Functions, types, and fields are symbol nodes. When `Entry()` calls `Work()`, follow `Entry ─calls→ Work`
+in either direction to find callees or callers. Imports help bind names and can independently establish
+[document dependencies](docs/graph.md#模块导入和声明使用) when they resolve to files.
+
+The default configuration also publishes source locations such as `CallSite`. You can locate a call
+even if the supplied files omit its target. Adding documents recomputes targets and evidence in a new
+graph. Previously returned graphs stay unchanged.
 
 **Evidence and diagnostics tell you what conclusions a result supports.** Each relationship retains its
 derivation and confidence. Some targets are established within the supplied materials; others are
-candidates constrained by names, imports, or type information. Missing targets and unsupported analysis
-leave local diagnostics. A candidate may warrant further inspection, and an absent relationship does
+candidates constrained by names, imports, or type information. Local diagnostics can identify unresolved internal targets
+and gaps in language support. A candidate may warrant further inspection, and an absent relationship does
 not prove that no connection exists elsewhere in the repository.
 
 Go, Python, JavaScript, TypeScript, and TSX have language-specific name binding and relationship analysis.
@@ -73,7 +72,7 @@ manifest, generated, and dependency to documents and directories; tags classify 
 See [directory and tag semantics](docs/document.md#directory-与路径标签) for customization.
 
 Choose the lowest analysis level that supplies the facts your task needs.
-For example, start with `Options{Level: codegraph.O1}` to [find candidate tests](docs/usage.md#从改动文件查找候选测试) through document dependencies.
+For example, start with `Options{Level: codegraph.O1}` to [find candidate tests](docs/query.md#从改动文件查找候选测试) through document dependencies.
 It retains local inference needed to resolve calls and members while omitting some local reads, writes and navigation records.
 A local name may yield a `uses` edge when its target is known but its role is still open.
 Query `g.RelationsFrom(id, codegraph.Uses)` for direct dependencies at any level of refinement.
@@ -144,10 +143,13 @@ targets and namespace organization, retaining missing and unassessed facts. See
 
 ## Further reading
 
-The following guides are in Chinese:
+The topic guides are in Chinese.
 
-- [Usage guide](docs/usage.md): add materials in batches, reuse analysis results, locate source, query relationships, and derive file outlines from the graph.
-- [Document contract](docs/document.md): material identity, snapshot consistency, and Git submodule boundaries.
-- [Semantic compiler](docs/compiler.md) follows a method call through the intermediate representation, language passes, and projection.
-- [Contributor guide](AGENTS.md): global model, analysis flow, and ownership boundaries.
-- [Graph model and lowering](docs/kinds.md), [relations and evidence](docs/relations.md): graph vocabulary, source bindings, and evidence contracts.
+| Task | Guides |
+|---|---|
+| Supply source and manifests, choose an analysis level, or add files in batches | [Documents](docs/document.md) · [Build](docs/build.md) · [Admission](docs/admission.md) |
+| Query dependencies and trace them to source locations | [Graph levels](docs/graph.md) · [Queries](docs/query.md) · [Namespaces](docs/namespaces.md) |
+| Interpret an edge and its evidence | [Kinds and lowering](docs/kinds.md) · [Relations and evidence](docs/relations.md) |
+| Check language coverage or configure file references for a library | [Languages](docs/languages.md) · [Resources](docs/resources.md) |
+| Trace a method call or extend a pass or language adapter | [Compiler](docs/compiler.md) · [Binding and inference](docs/analysis.md) · [Contributor guide](AGENTS.md) |
+| Measure cross-file binding accuracy and dependency retention | [Evaluation](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md) |
