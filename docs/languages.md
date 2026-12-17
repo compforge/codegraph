@@ -173,6 +173,8 @@ interface 嵌入形成 extends，struct 嵌入表达组合。
 提取函数、类、模块/类赋值声明、源码导入、显式模块绑定、局部函数调用和前置注释 marker。
 import 指向 Module / Package，from-import 与 alias 可连接已加载声明。
 函数内的同名 import 遮蔽外层导入，其他函数仍使用各自可见的[导入项](compiler.md#从导入项到使用位置)。显式导入的类可以参与构造与方法绑定。
+一条导入语句多次绑定同一名称时，最后一项决定该名称的目标。不同语句可能分属不同控制流路径，
+不跨语句按文本顺序覆盖同名导入。
 模块作用域里的普通绑定也能用于注解，例如 `T = TypeVar('T')` 经包转导出后，`value: T` 仍指向原声明。
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
 

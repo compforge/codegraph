@@ -145,7 +145,7 @@ func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at s
 	bs := f.Lexical.LookupIn(local, at, space.meaning())
 	if len(bs) == 1 && bs[0].Kind == "import" {
 		site := bs[0].Item
-		targets, _, err := v.itemTargets(semantic.ImportItemRef(f.Path, site.Import, site.Binding), name, qualifier != "", space)
+		targets, _, err := v.itemTargets(site.Ref(f.Path), name, qualifier != "", space)
 		return semantic.NameBinding{Targets: targets}, err
 	}
 	var b semantic.NameBinding

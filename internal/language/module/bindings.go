@@ -104,7 +104,7 @@ func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lo
 }
 
 func (b moduleBinder) bindImport(f semantic.Facts, item semantic.ModuleItem) (semantic.BoundImport, error) {
-	imp := f.Imports[item.Import]
+	imp := f.Imports[item.Site.Import]
 	paths := b.namespaces.ModulePaths(f, imp)
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
 	bound := semantic.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
@@ -154,7 +154,7 @@ func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 		if err := b.ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if item.BindingIndex < 0 || item.Binding.Form == "wildcard" || f.External != nil && f.External.Import(item.Import) {
+		if item.Site.Binding < 0 || item.Binding.Form == "wildcard" || f.External != nil && f.External.Import(item.Site.Import) {
 			continue
 		}
 		bound, err := b.bindImport(f, item)
@@ -165,7 +165,7 @@ func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 		if item.Binding.Form == "namespace" {
 			continue
 		}
-		span := f.Imports[item.Import].Bindings[item.BindingIndex].Span
+		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
 		if len(bound.Declarations) == 0 {
 			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import_binding", Reference: item.Binding.ImportedName, Relation: "imports", Span: span})
 		}

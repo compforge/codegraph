@@ -22,18 +22,20 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 				return err
 			}
 		}
-		for _, item := range g.Index.ModuleItems[path] {
+		// Module items retain every written import. Only the bindings
+		// selected by scope analysis contribute names to the module.
+		for _, b := range g.Scope.Files[path].Lexical.Bindings {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if item.Kind != "Import" || item.Owner >= 0 || item.Binding.LocalName == "" {
+			if b.Kind != "import" || b.Scope != 0 {
 				continue
 			}
-			key := semantic.ExportKey{Path: path, Name: item.Binding.LocalName}
-			if err := g.AddExport(semantic.ExportRule{Key: key, Item: item.Ref}, limit); err != nil {
+			key := semantic.ExportKey{Path: path, Name: b.Name}
+			if err := g.AddExport(semantic.ExportRule{Key: key, Item: b.Item.Ref(path)}, limit); err != nil {
 				return err
 			}
-			if err := rules.ForwardExport(g, key, item, false, limit); err != nil {
+			if err := rules.ForwardExport(g, key, b.Item, false, limit); err != nil {
 				return err
 			}
 		}

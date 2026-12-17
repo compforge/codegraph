@@ -15,8 +15,21 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 			table.Scopes[i].Parent = table.Scopes[scope.Parent].Parent
 		}
 	}
+	// +spec=Within one Python import statement the last store to a name wins.
+	// Separate statements may execute along different control-flow paths.
+	// +case=component://tests/semantics/python_import_bindings_test.go
+	// +link=component://docs/compiler.md
+	type importName struct {
+		statement Span
+		name      string
+	}
+	lastImport := map[importName]semantic.ImportSite{}
 	directives := scopeDirectives{}
 	for _, b := range facts.Sites {
+		if b.Kind == "import" {
+			lastImport[importName{b.Span, b.Name}] = b.Item
+			continue
+		}
 		if b.Kind != "global_statement" && b.Kind != "nonlocal_statement" {
 			continue
 		}
@@ -33,6 +46,10 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 		switch b.Kind {
 		case "global_statement", "nonlocal_statement":
 			continue
+		case "import":
+			if lastImport[importName{b.Span, b.Name}] != b.Item {
+				continue
+			}
 		case "named_expression":
 			for isComprehension(table.Scopes[b.Scope]) {
 				b.Scope = table.Scopes[b.Scope].Parent
