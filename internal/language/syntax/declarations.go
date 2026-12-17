@@ -143,7 +143,7 @@ func Declarations(f *Facts, facts canopy.FactSet) {
 			// Signature rows correct legacy method captures in modifier grammars.
 			f.Declarations[i].Name = s.Name
 		} else if s.NodeType != "variable_declarator" && !(f.Language == "go" && s.NodeType == "method_elem" && s.Container == "") {
-			add(Declaration{Name: s.Name, Kind: s.Kind, Parent: -1, NameSpan: name,
+			add(Declaration{Name: s.Name, Kind: s.Kind, Callable: s.NodeType == "pair", Parent: -1, NameSpan: name,
 				Span: Span{Start: int(s.StartByte), End: int(s.EndByte)}})
 		}
 	}

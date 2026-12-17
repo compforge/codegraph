@@ -66,35 +66,7 @@ func (x ModuleExtractor) moduleReceiverHints(f *Facts, tree *gts.Tree, use Span,
 
 func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang := tree.Language()
-	// Inline callbacks contribute static dependencies at the enclosing use.
-	// A named function value owns its own body. Returned anonymous functions
-	// and object literal callbacks still have no separate declaration.
-	boundBodies := map[Span]bool{}
-	for _, arg := range facts.CallArguments {
-		if arg.Kind == "func_literal" && !arg.Spread && arg.NodeType != "lambda" {
-			boundBodies[Span{Start: int(arg.StartByte), End: int(arg.EndByte)}] = true
-		}
-	}
-	for _, s := range facts.Signatures {
-		if s.NodeType != "variable_declarator" || s.Kind != "function" {
-			continue
-		}
-		decl := NodeAtExactRange(tree.RootNode(), s.StartByte, s.EndByte)
-		if decl != nil {
-			if value := decl.ChildByFieldName("value", lang); value != nil {
-				boundBodies[NodeSpan(value)] = true
-			}
-		}
-	}
-	var closures []Span
-	Walk(tree.RootNode(), func(n *gts.Node) {
-		switch n.Type(lang) {
-		case "lambda", "arrow_function", "function_expression", "generator_function":
-			if !boundBodies[NodeSpan(n)] {
-				closures = append(closures, x.Dialect.Closure(n, lang))
-			}
-		}
-	})
+	closures := x.Dialect.UnownedBodies()
 	for _, ref := range facts.Calls {
 		span := Span{Start: int(ref.StartByte), End: int(ref.EndByte)}
 		f.Calls = append(f.Calls, Call{Name: ref.Name, NameSpan: Span{Start: int(ref.NameStartByte), End: int(ref.NameEndByte)}, Receiver: ref.Receiver, Span: span, Blocked: true})

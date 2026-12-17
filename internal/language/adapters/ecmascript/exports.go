@@ -45,7 +45,12 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 				continue
 			}
 			for _, ref := range scope.Members(b.LocalName) {
-				if !ref.IsDeclaration() {
+				if !ref.IsDeclaration() || g.Index.Entities[ref].Kind == pkg.Property {
+					continue
+				}
+				// Only an explicit export of this expression can publish a literal.
+				decl := g.Index.Files[path].Declarations[ref.Declaration]
+				if _, literal := decl.Extension.(functionLiteral); literal && decl.NameSpan != item.NameSpan {
 					continue
 				}
 				entity := g.Index.Entities[ref]

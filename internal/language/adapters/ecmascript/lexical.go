@@ -90,25 +90,19 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 				}
 			}
 		case "formal_parameters":
-			// Canopy can omit a legal binding token such as undefined. A
-			// partial signature cannot establish that a global is unshadowed.
-			if parameters, ok := syntax.SignatureParameters(facts.Signatures, n, lang); ok && len(parameters) == n.NamedChildCount() {
-				for _, p := range parameters {
-					owner := syntax.NodeAtExactRange(n, p.StartByte, p.EndByte)
-					if name := syntax.NodeAtExactRange(n, p.NameStartByte, p.NameEndByte); name != nil {
-						pattern(name, owner, scope, "parameter")
-					} else if owner != nil {
-						// Anonymous destructured/this parameters retain only their pattern binding.
-						name := owner.ChildByFieldName("pattern", lang)
-						if name != nil {
-							pattern(name, owner, scope, "parameter")
-						}
-					}
-				}
-				break
-			}
+			params, complete := syntax.SignatureParameters(facts.Signatures, n, lang)
 			for i := 0; i < n.NamedChildCount(); i++ {
 				c := n.NamedChild(i)
+				if complete && len(params) == n.NamedChildCount() && params[i].Name != "" {
+					p := params[i]
+					if name := syntax.NodeAtExactRange(c, p.NameStartByte, p.NameEndByte); name != nil {
+						pattern(name, c, scope, "parameter")
+						continue
+					}
+				}
+				// +spec=A destructured parameter shadows outer names even when the
+				// parameter wrapper and its pattern share the same byte range.
+				// +link=component://docs/languages.md#javascript--typescript--tsx
 				name := c
 				if c.Type(lang) == "required_parameter" || c.Type(lang) == "optional_parameter" {
 					name = c.ChildByFieldName("pattern", lang)

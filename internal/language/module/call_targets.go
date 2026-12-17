@@ -100,7 +100,9 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			}
 		} else if hint.Basis == "method_name" {
 			for i, d := range f.Declarations {
-				if d.Kind == "method" && d.Name == hint.Name && !isStatic(f, d) {
+				// A signature or an unrelated object literal cannot supply
+				// an implementation by spelling alone.
+				if d.Kind == "method" && d.Name == hint.Name && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "class" && !isStatic(f, d) {
 					targets = append(targets, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Speculative})
 				}
 			}

@@ -94,7 +94,7 @@ fetchItem(); new Box()`
 	}
 }
 
-// +case=A result used inside an unowned closure still supplies member types.
+// +case=A returned function owns its calls and reads of typed results.
 func TestClosureResultBinding(t *testing.T) {
 	const src = "import { load } from './model'; export function run() { return () => load().title }"
 	const model = "export interface Item {title: string} export function load(): Item { throw 0 }"
@@ -104,20 +104,24 @@ func TestClosureResultBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	var call, read bool
 	for _, r := range g.Relations() {
 		if r.Location.Path != "app.ts" {
 			continue
 		}
 		target, _ := g.Node(r.Target)
 		if r.Kind == cg.Calls && target.Name == "load" {
-			t.Errorf("unowned closure leaked call %+v", r)
+			call = true
+		} else if r.Kind == cg.Reads && target.QualifiedName == "Item.title" {
+			read = true
+		} else {
+			continue
 		}
-		if r.Kind == cg.Reads && target.QualifiedName == "Item.title" {
-			found = true
+		if owner, _ := g.Node(r.Source); owner.QualifiedName != "run.=>" {
+			t.Errorf("unexpected closure owner %s", owner.QualifiedName)
 		}
 	}
-	if !found {
-		t.Fatal("missing typed property read inside closure")
+	if !call || !read {
+		t.Fatalf("closure dependencies: call=%t read=%t", call, read)
 	}
 }

@@ -100,8 +100,8 @@ func TestModuleUncertainty(t *testing.T) {
 		{"app.ts", "function work(){} function entry(work: () => void){work()}"},
 		{"app.py", "def work():\n    pass\ndef entry():\n    obj.work()\n"},
 		{"app.py", "def work():\n    pass\ndef entry():\n    return lambda: work()\n"},
-		{"app.js", "function work(){} function entry(){return () => work()}"},
-		{"app.ts", "function work(){} function entry(){return function(){work()}}"},
+		{"app.js", "function work(){} function entry(){return work => work()}"},
+		{"app.ts", "function work(){} function entry(){return function(work: () => void){work()}}"},
 	} {
 		g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 		if err != nil || (len(r.Diagnostics) == 0) || !hasDiagnostic(r, "dynamic_call") {

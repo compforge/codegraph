@@ -21,7 +21,7 @@ func TestNamespaceBindingsAndCoverage(t *testing.T) {
 		{"private", `namespace N { function f() {} } function g(){ N.f(); }`, 0, "dynamic_call"},
 		{"shadow", `namespace N { export function f() {} } function g(N: any){ N.f(); }`, 0, "dynamic_call"},
 		{"nested", `namespace N { export namespace M { export function f() {} } } function g(){ N.M.f(); }`, 1, ""},
-		{"closure", `namespace N { export function f() {} } function g(){ return () => N.f(); }`, 0, "dynamic_call"},
+		{"closure", `namespace N { export function f() {} } function g(){ return () => N.f(); }`, 1, ""},
 		{"merged", `namespace N { export function f() {} } namespace N { export function g() {} } function h(){ N.f(); }`, 0, "unsupported_namespace_merge"},
 		{"ambient", `declare module "pkg" { export function f(): void; } function g(){ f(); }`, 0, "unsupported_declaration"},
 		{"dotted", `namespace N.M { export function f() {} } function g(){ f(); }`, 0, "unsupported_declaration"},

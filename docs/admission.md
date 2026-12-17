@@ -61,6 +61,8 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 包含匿名函数内部和块级变量。上游 signature 明确识别的函数值声明仍可保留其原有 Variable 类别。
 Import、Export、occurrence 在预设图中不发布，仍按当前计划参与解析与绑定。
 局部 Variable / Constant 及 Field / Property 默认不作为核心节点。
+启用 `IncludeDependencyBridges` 且允许 Function 时，函数值属性保留 `Property` 身份，独立承载函数体依赖。
+例如 `{ run: () => work() }` 中的 `run` 仍可作为调用者，即使保存该对象的局部变量被裁掉。
 
 ### 局部绑定与依赖归属
 

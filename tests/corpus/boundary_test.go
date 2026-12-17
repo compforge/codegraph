@@ -91,8 +91,11 @@ func measureBoundaries(e *evaluation, o *oracle, refs, calls map[string]targetSc
 			m.Unexpected += score.other
 			pair := dependency{use.Site.Path, use.Target}
 			pairs[pair] = uses[pair]
-			if group.kind == cg.Calls && score.hit {
+			if group.kind == cg.Calls {
 				proof := e.metric("boundary/" + tier + "/call_evidence")
+				if !score.hit {
+					continue
+				}
 				proof.Expected++
 				if score.supported {
 					proof.Found++

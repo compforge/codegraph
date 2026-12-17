@@ -10,7 +10,8 @@ import (
 )
 
 type Dialect struct {
-	namedValues map[Span]Span
+	namedValues  map[Span]Span
+	lambdaBodies []Span
 }
 
 func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
@@ -97,9 +98,4 @@ func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signat
 	}
 	return false
 }
-func (Dialect) Closure(n *gts.Node, lang *gts.Language) Span {
-	if n.Type(lang) == "lambda" {
-		n = n.ChildByFieldName("body", lang)
-	}
-	return Span{Start: int(n.StartByte()), End: int(n.EndByte())}
-}
+func (d *Dialect) UnownedBodies() []Span { return d.lambdaBodies }

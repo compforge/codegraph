@@ -54,6 +54,9 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			if body == nil {
 				return
 			}
+			if typ == "lambda" {
+				d.lambdaBodies = append(d.lambdaBodies, syntax.NodeSpan(body))
+			}
 			kind := "function"
 			if typ == "class_definition" {
 				kind = "class"

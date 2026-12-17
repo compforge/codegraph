@@ -138,17 +138,26 @@ func TestUnknownReceiverRetainsCandidatesAndIsolation(t *testing.T) {
 }
 
 func TestCallTargetsPreserveClosureAndCallbackGaps(t *testing.T) {
-	for _, tc := range []struct{ path, source string }{
-		{"app.go", "package app\ntype Box struct{}\nfunc (b *Box) Run(){}\nfunc Work(){}\nfunc Entry(Work func(),b *Box){ Work(); _ = func(){b.Run()} }"},
-		{"app.ts", "class Box {run(){}} function entry(box: Box){return ()=>box.run();}"},
-		{"app.py", "class Box:\n    def run(self):\n        pass\ndef entry(box: Box):\n    return lambda: box.run()\n"},
+	for _, tc := range []struct {
+		path, source string
+		dynamic      bool
+	}{
+		{"app.go", "package app\ntype Box struct{}\nfunc (b *Box) Run(){}\nfunc Work(){}\nfunc Entry(Work func(),b *Box){ Work(); _ = func(){b.Run()} }", true},
+		{"app.ts", "class Box {run(){}} function entry(box: Box){return ()=>box.run();}", false},
+		{"app.py", "class Box:\n    def run(self):\n        pass\ndef entry(box: Box):\n    return lambda: box.run()\n", true},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			g, report, err := buildTestBuilder(context.Background(), "gap", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
-			if err != nil || !hasDiagnostic(report, "dynamic_call") {
+			if err != nil || hasDiagnostic(report, "dynamic_call") != tc.dynamic {
 				t.Fatal(report, err)
 			}
 			rows := query(t, g.Result(), `MATCH (source)-[:calls]->(target) RETURN source,target`, nil)
+			if tc.path == "app.ts" {
+				if len(rows) != 1 || rows[0]["source"].(codegraph.Node).QualifiedName != "entry.=>" || rows[0]["target"].(codegraph.Node).QualifiedName != "Box.run" {
+					t.Fatalf("expected a call owned by the returned arrow, got %v", rows)
+				}
+				return
+			}
 			if tc.path == "app.go" {
 				if len(rows) != 1 || rows[0]["source"].(codegraph.Node).Name != "func" || rows[0]["target"].(codegraph.Node).Name != "Run" {
 					t.Fatalf("expected only the closure's receiver call, got %v", rows)
