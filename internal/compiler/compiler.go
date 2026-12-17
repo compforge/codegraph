@@ -53,15 +53,17 @@ func (a Config) start(scope semantic.BuildScope) *compilation {
 
 func (a Config) Compile(ctx context.Context, scope semantic.BuildScope) (*semantic.Graph, error) {
 	c := a.start(scope)
-	for _, p := range c.passes() {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if err := p.run(ctx); err != nil {
-			return nil, fmt.Errorf("%s: %w", p.name, err)
-		}
-		if err := c.check(ctx); err != nil {
-			return nil, fmt.Errorf("%s: %w", p.name, err)
+	for _, phase := range c.pipeline() {
+		for _, p := range phase.passes {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if err := p.run(ctx); err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+			}
+			if err := c.check(ctx); err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+			}
 		}
 	}
 	c.Gaps = append(c.Gaps, c.Index.Conflicts()...)

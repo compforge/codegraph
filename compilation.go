@@ -83,7 +83,14 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
 		}
 	}
-	config := compiler.Config{Limits: semantic.Limits{Entities: c.opts.Analysis.Entities, Relations: c.opts.Analysis.Relations, Evidence: c.opts.Analysis.Evidence, TypeSteps: c.opts.Analysis.TypeSteps}, Lookup: language.Lookup}
+	limits := c.opts.Analysis
+	config := compiler.Config{
+		Lookup: language.Lookup,
+		Limits: semantic.Limits{
+			Entities: limits.Entities, Relations: limits.Relations, Evidence: limits.Evidence,
+			TypeSteps: limits.TypeSteps, FlowSteps: limits.FlowSteps,
+		},
+	}
 	started := time.Now()
 	model, err := config.Compile(ctx, scope)
 
@@ -114,6 +121,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report.Analysis.Relations = len(index.Edges)
 	report.Analysis.Evidence = index.EvidenceCount
 	report.Analysis.TypeSteps = model.Values.Steps
+	report.Analysis.FlowSteps = model.FlowSteps
 	for _, i := range issues {
 		kind := RelationKind(i.Relation)
 		if !kind.IsPublic() {

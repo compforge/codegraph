@@ -126,6 +126,10 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 					*tail = statements(child, depth+1)
 				}
 			}
+		case "while_statement":
+			s.Value = expr(n.ChildByFieldName("condition", lang), 0)
+			s.Body = statements(n.ChildByFieldName("body", lang), depth+1)
+			s.Else = statements(n.ChildByFieldName("alternative", lang), depth+1)
 		case "for_statement":
 			s.Target = expr(n.ChildByFieldName("left", lang), 0)
 			s.Value = expr(n.ChildByFieldName("right", lang), 0)
@@ -169,7 +173,7 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 				}
 			}
 			return append(out, statements(n.ChildByFieldName("definition", lang), depth+1)...)
-		case "try_statement", "while_statement", "with_statement", "match_statement", "except_clause", "case_clause":
+		case "try_statement", "with_statement", "match_statement", "except_clause", "case_clause":
 			s.Kind = "opaque"
 			for i := 0; i < n.NamedChildCount(); i++ {
 				s.Body = append(s.Body, statements(n.NamedChild(i), depth+1)...)

@@ -242,12 +242,12 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 	}
 }
 
-// +case=Each built-in declares the phases it participates in before any files are bound.
+// +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []pass.Phase{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := []pass.Phase{pass.ModuleTargets, pass.ControlFlow, pass.ReachingDefinitions, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
-	typed := []pass.Phase{pass.ModuleTargets, pass.ControlFlow, pass.ReachingDefinitions, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
-	for lang, want := range map[string][]pass.Phase{
+	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
+	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
+	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.TypeNarrowing, pass.Members, pass.References, pass.Calls}
+	for lang, want := range map[string][]pass.ID{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Expressions, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch},
 		"python":     python,
 		"javascript": shared,
@@ -256,11 +256,11 @@ func TestLanguagePassPlans(t *testing.T) {
 		"gomod":      nil,
 	} {
 		adapter := language.Lookup(lang)
-		var got []pass.Phase
+		var got []pass.ID
 		for _, step := range (&compilation{Graph: &semantic.Graph{}}).passes() {
-			phase := pass.Phase(step.name)
-			if adapter.Passes[phase] != nil {
-				got = append(got, phase)
+			id := step.name
+			if adapter.Passes[id] != nil {
+				got = append(got, id)
 			}
 		}
 		if !slices.Equal(got, want) || len(got) != len(adapter.Passes) {
@@ -494,4 +494,13 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		}
 	}
 	t.Fatal("calls pass missing")
+}
+
+// Tests inspect intermediate facts at every pass boundary, including within phases.
+func (c *compilation) passes() []step {
+	var steps []step
+	for _, phase := range c.pipeline() {
+		steps = append(steps, phase.passes...)
+	}
+	return steps
 }

@@ -9,42 +9,64 @@ import (
 )
 
 type step struct {
-	name string
+	name pass.ID
 	run  func(context.Context) error
 }
 
-// +spec=Every language finishes a pass before any consumes its output.
-// +link=component://docs/compiler.md
-func (c *compilation) passes() []step {
-	return []step{
-		{"declarations", c.declare},
-		{"organization", c.organize},
-		{"structure", c.structure},
-		c.languagePass(pass.ModuleTargets),
-		c.languagePass(pass.ControlFlow),
-		c.languagePass(pass.ReachingDefinitions),
-		c.languagePass(pass.Exports),
-		{"link exports", c.linkExports},
-		c.languagePass(pass.Imports),
-		c.languagePass(pass.Receivers),
-		c.languagePass(pass.Heritage),
-		{"hierarchy", c.IndexHierarchy},
-		{"type uses", c.RecordTypeUses},
-		c.languagePass(pass.Contracts),
-		c.languagePass(pass.Names),
-		c.languagePass(pass.Signatures),
-		c.languagePass(pass.Callables),
-		c.languagePass(pass.Expressions),
-		c.languagePass(pass.TypeNarrowing),
-		c.languagePass(pass.Members),
-		c.languagePass(pass.References),
-		{"classify applications", c.Classify},
-		c.languagePass(pass.Calls),
-		c.languagePass(pass.Arguments),
-		c.languagePass(pass.Dispatch),
-		{"operations", c.RecordOperations},
-		{"resources", c.BindResources},
-		{"projection", c.Project},
+type phase struct {
+	name   string
+	passes []step
+}
+
+// +spec=Each pass finishes across all languages before the next consumes its facts.
+// +why=Phases group related outputs. Adapters participate at individual pass boundaries.
+// +link=component://docs/compiler.md#编译顺序
+func (c *compilation) pipeline() []phase {
+	return []phase{
+		{"declaration analysis", []step{
+			{"declarations", c.declare},
+			{"organization", c.organize},
+			{"structure", c.structure},
+		}},
+		{"flow analysis", []step{
+			c.languagePass(pass.ControlFlow),
+			c.languagePass(pass.ReachingDefinitions),
+		}},
+		{"module resolution", []step{
+			c.languagePass(pass.ModuleTargets),
+			c.languagePass(pass.Exports),
+			{"link exports", c.linkExports},
+			c.languagePass(pass.Imports),
+		}},
+		{"type system construction", []step{
+			c.languagePass(pass.Receivers),
+			c.languagePass(pass.Heritage),
+			{"hierarchy", c.IndexHierarchy},
+			{"type uses", c.RecordTypeUses},
+			c.languagePass(pass.Contracts),
+		}},
+		{"binding and inference", []step{
+			c.languagePass(pass.Names),
+			c.languagePass(pass.Signatures),
+			c.languagePass(pass.Callables),
+			c.languagePass(pass.Expressions),
+			c.languagePass(pass.TypeNarrowing),
+		}},
+		{"reference resolution", []step{
+			c.languagePass(pass.Members),
+			c.languagePass(pass.References),
+		}},
+		{"call resolution", []step{
+			{"classify applications", c.Classify},
+			c.languagePass(pass.Calls),
+			c.languagePass(pass.Arguments),
+			c.languagePass(pass.Dispatch),
+		}},
+		{"projection", []step{
+			{"operations", c.RecordOperations},
+			{"resources", c.BindResources},
+			{"projection", c.Project},
+		}},
 	}
 }
 
@@ -86,10 +108,10 @@ func (c *compilation) structure(ctx context.Context) error {
 	return c.Index.AttachDeclarations(ctx, c.Scope.Names)
 }
 
-func (c *compilation) languagePass(phase pass.Phase) step {
-	return step{string(phase), func(ctx context.Context) error {
+func (c *compilation) languagePass(id pass.ID) step {
+	return step{id, func(ctx context.Context) error {
 		for _, u := range c.units {
-			run := u.adapter.Passes[phase]
+			run := u.adapter.Passes[id]
 			if run == nil {
 				continue
 			}

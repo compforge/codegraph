@@ -121,7 +121,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 | 额度 | 计量范围 |
 | --- | --- |
 | 材料与提取 | 接纳文档数、单文件及总字节、解析并发和单文件解析期限。 |
-| `Options.Analysis` | 本轮内部实体、原始使用记录、候选使用、关系及证据。`TypeSteps` 限制表达式求值、数据流传播和候选处理次数。`SelectionSteps` 限制选择与 bridge 传播的工作量。 |
+| `Options.Analysis` | 本轮内部实体、原始使用记录、候选使用、关系及证据。`TypeSteps` 限制表达式求值和候选处理次数。`FlowSteps` 限制基本块访问、读写、边传播和状态合并的工作量。`SelectionSteps` 限制选择与 bridge 传播的工作量。 |
 | `MaxNodes`、`MaxRelations`、`MaxEvidence` | 实际生成的公开节点、关系和证据。省略 CallSite 等节点可以降低发布成本，对应的调用事实仍计入分析额度。 |
 
 BuildReport 的 Materials、Analysis、Selection 和 Publication 分别记录各阶段的规模，Nodes 和 Relations 是最终发布数量。

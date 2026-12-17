@@ -2,7 +2,8 @@
 
 ## 项目定位与边界
 
-CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它用一组 Pass 逐步构建内部 Semantic Graph，
+CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。多种语言以 Semantic Graph 为共享 IR，
+共用一条按语义目标划分 Phase、按事实依赖排列 Pass 的 [Semantic Analysis Pipeline](docs/compiler.md#编译顺序)，
 再将语义事实投影为面向消费者的 Symbol Graph，聚合文件和目录依赖，最后一次性发布三层索引。
 快速上手见 [README](README.zh-CN.md)。本文件说明全局模型和开发约束，机制和用法按下方专题维护。
 
@@ -60,12 +61,13 @@ namespaces.go、namespace_index.go       # 从图派生带证据的 namespace �
 references.go                          # 将源码使用位置及其候选目标发布为图事实
 session.go、builder_documents.go        # Builder 的异步材料提交与构建调度
 internal/
-  compiler/                             # 单轮编译、Pass 顺序和跨语言阶段屏障
-    pass/                               # 语言 Pass 的名称、函数签名和注册表类型
+  compiler/                             # 单轮编译、Phase 编排和跨语言 Pass 屏障
+    pass/                               # 语言 Pass 的标识、函数签名和注册表类型
   semantic/                             # 单文件事实和本轮 Semantic Graph
     graph.go、entities.go                 # 编译状态与实体索引
     scope.go                            # 单文件作用域事实、名称归属与符号表查找
-    flow.go、reaching.go、narrowing.go   # 控制流、到达定义与使用位置的类型收窄
+    flow.go、dataflow.go                 # 控制流图和共享的前向数据流求解器
+    reaching.go、narrowing.go           # 到达定义与使用位置的类型收窄
     module_items.go、exports.go          # 导入导出项、转导出规则和按公开名称索引的导出表
     bindings.go、signatures.go            # 名称与函数值绑定、成员选择、引用证据与声明签名
     expressions.go、values.go、inference.go # 表达式操作、值与类型、固定点求解

@@ -15,6 +15,7 @@ type Graph struct {
 	MemberUses  map[string][]int // reference ordinals requiring type-directed selection
 	Signatures  map[Ref]Signature
 	Flow        map[string]ControlFlow
+	FlowSteps   int
 	Narrowed    map[string]map[Span]Type
 	Values      ValueGraph
 	Selections  map[SourceLocation]Selection

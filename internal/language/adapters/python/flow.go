@@ -20,7 +20,7 @@ func controlFlow(ctx context.Context, g *semantic.Graph, paths []string, limit i
 			continue
 		}
 		b := flowBuilder{lexical: f.Lexical}
-		b.Exit = b.statements(b.Block(), f.Statements)
+		b.Exit = b.statements(b.Entry(), f.Statements, nil)
 		g.Flow[path] = b.ControlFlow
 	}
 	return ctx.Err()
@@ -36,7 +36,9 @@ type flowBuilder struct {
 // +case=component://tests/semantics/python_reaching_test.go
 func (b *flowBuilder) barrier(at int, region Span) int {
 	if region.End == 0 {
-		return b.Block()
+		next := b.Next(at)
+		b.Blocks[next].Barrier = semantic.InvalidateAll
+		return next
 	}
 	// Bindings include imports collected separately from local stores. Keep
 	// a source-ordered view without changing the cached symbol table.
@@ -47,9 +49,9 @@ func (b *flowBuilder) barrier(at int, region Span) int {
 		}
 		sort.Slice(b.stores, func(i, j int) bool { return b.stores[i].Start < b.stores[j].Start })
 	}
-	next := b.Block(semantic.FlowEdge{From: at})
+	next := b.Next(at)
 	block := &b.Blocks[next]
-	block.Opaque = true
+	block.Barrier = semantic.InvalidateWrites
 	scope := b.lexical.ScopeAt(region)
 	start := sort.Search(len(b.stores), func(i int) bool { return b.stores[i].Start >= region.Start })
 	for _, binding := range b.stores[start:] {
@@ -73,7 +75,7 @@ func (b *flowBuilder) access(at int, name string, span Span, kind semantic.Acces
 	b.Access(at, semantic.FlowVariable{Name: name}, span, kind)
 }
 
-func (b *flowBuilder) statements(at int, statements []Statement) int {
+func (b *flowBuilder) statements(at int, statements []Statement, loop *semantic.LoopJumps) int {
 	for i := range statements {
 		if at < 0 {
 			break
@@ -82,26 +84,39 @@ func (b *flowBuilder) statements(at int, statements []Statement) int {
 		switch s.Kind {
 		case "if":
 			yes, no := b.branch(at, &s.Value)
-			at = b.Join(b.statements(yes, s.Body), b.statements(no, s.Else))
+			at = b.Join(b.statements(yes, s.Body, loop), b.statements(no, s.Else, loop))
 		case "function_definition", "class_definition":
 			for i := range s.Prelude {
 				at = b.expression(at, &s.Prelude[i])
 			}
-			entry := b.Block()
+			entry := b.Entry()
 			for _, p := range s.Target.Children {
 				if p.Kind == "identifier" {
 					b.access(entry, p.Text, p.Span, semantic.StoreName)
 				}
 			}
-			b.statements(entry, s.Body)
+			b.statements(entry, s.Body, nil)
 			b.access(at, s.Name, s.NameSpan, semantic.StoreName)
 		case "return_statement", "raise_statement":
 			b.expression(at, &s.Value)
 			return -1
-		case "opaque", "for_statement":
-			// Loops and exceptional transfers require additional edges.
-			// Do not carry a condition across an unmodeled path.
+		case "for_statement", "while_statement":
+			at = b.loop(at, s, loop)
+		case "break_statement", "continue_statement":
+			if loop == nil {
+				return -1
+			}
+			if s.Kind == "break_statement" {
+				loop.Break(at)
+			} else {
+				loop.Continue(at)
+			}
+			return -1
+		case "opaque":
 			at = b.barrier(at, s.Span)
+			if loop != nil && mayJump(s.Body) {
+				at = loop.Unknown(&b.ControlFlow, at)
+			}
 		case "assignment", "augmented_assignment", "delete_statement":
 			at = b.expression(at, &s.Value)
 			if s.Target.Kind != "identifier" {
@@ -152,4 +167,56 @@ func (b *flowBuilder) expression(at int, e *Expression) int {
 		at = b.expression(at, &e.Children[i])
 	}
 	return at
+}
+
+// +spec=Evaluate the iterable once. Only normal exhaustion reaches else,
+// and a jump inside else belongs to the surrounding loop.
+// +case=component://tests/semantics/python_reaching_test.go
+func (b *flowBuilder) loop(at int, s *Statement, outer *semantic.LoopJumps) int {
+	if s.Kind == "while_statement" && s.Value.Kind == "false" {
+		return b.statements(at, s.Else, outer)
+	}
+	if s.Kind == "for_statement" {
+		at = b.expression(at, &s.Value)
+	}
+	head := b.Next(at)
+	var body, normal int
+	if s.Kind == "for_statement" {
+		body, normal = b.Split(head, s.Value.Span, nil, true)
+		if s.Target.Kind == "identifier" {
+			b.access(body, s.Target.Text, s.Target.Span, semantic.StoreName)
+		} else {
+			body = b.barrier(body, s.Target.Span)
+		}
+	} else if s.Value.Kind == "true" {
+		body, normal = b.Next(head), -1
+	} else {
+		body, normal = b.branch(head, &s.Value)
+	}
+	var jumps semantic.LoopJumps
+	end := b.statements(body, s.Body, &jumps)
+	b.Connect(jumps.Resume(&b.ControlFlow, end), head)
+	normal = b.statements(normal, s.Else, outer)
+	return jumps.Exit(&b.ControlFlow, normal)
+}
+
+// Only jumps targeting the enclosing loop can escape an opaque statement.
+func mayJump(body []Statement) bool {
+	for _, s := range body {
+		switch s.Kind {
+		case "break_statement", "continue_statement":
+			return true
+		case "function_definition", "class_definition":
+			continue
+		case "for_statement", "while_statement":
+			if mayJump(s.Else) {
+				return true
+			}
+		default:
+			if mayJump(s.Body) || mayJump(s.Else) {
+				return true
+			}
+		}
+	}
+	return false
 }

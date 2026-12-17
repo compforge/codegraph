@@ -2,7 +2,6 @@ package semantic
 
 import (
 	"context"
-	"maps"
 	"slices"
 )
 
@@ -36,70 +35,78 @@ func FindReachingDefinitions(ctx context.Context, g *Graph, paths []string, limi
 		if len(flow.Blocks) == 0 {
 			continue
 		}
+		inputs, err := solveForward(ctx, g, flow, forwardAnalysis[definitionState]{
+			transfer: func(s definitionState, b BasicBlock) { s.apply(b, nil) },
+			join:     definitionState.join,
+		})
+		if err != nil {
+			return err
+		}
 		result := ReachingDefinitions{Uses: make(map[Span]DefinitionSet)}
-		exits := make([]definitionState, len(flow.Blocks))
-		for i, block := range flow.Blocks {
+		remaining := g.Remaining(limit)
+		proofs := 0
+		for at, state := range inputs {
+			if state == nil {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			state := definitionState{}
-			for j, edge := range block.Incoming {
-				in := exits[edge.From]
-				if err := g.Values.charge(len(in)); err != nil {
-					return err
-				}
-				if j == 0 {
-					state = maps.Clone(in)
-				} else {
-					if err := state.join(in, &g.Values); err != nil {
-						return err
+			state.apply(flow.Blocks[at], result.Uses)
+			if at == flow.Exit {
+				result.Exit = make(map[string]DefinitionSet)
+				for variable, defs := range state {
+					if variable.Scope == 0 {
+						result.Exit[variable.Name] = defs
 					}
 				}
 			}
-			for _, name := range block.UnknownWrites {
-				state[name] = DefinitionSet{MayBeUnbound: true}
-			}
-			for _, access := range block.Accesses {
-				if access.Kind != LoadName {
-					if access.Kind == DeleteName {
-						state[access.Variable] = DefinitionSet{MayBeUnbound: true}
-					} else {
-						state[access.Variable] = DefinitionSet{Sites: []Span{access.Span}}
-					}
-					continue
-				}
-				defs, ok := state[access.Variable]
-				if !ok {
-					defs.MayBeUnbound = true
-				}
-				if len(defs.Sites) > g.Remaining(limit) {
-					return ErrEvidenceLimit
-				}
-				g.proofs += len(defs.Sites)
-				result.Uses[access.Span] = defs
-			}
-			exits[i] = state
 		}
-		if flow.Exit >= 0 {
-			result.Exit = make(map[string]DefinitionSet)
-			for variable, defs := range exits[flow.Exit] {
-				if variable.Scope == 0 {
-					result.Exit[variable.Name] = defs
-				}
+		for _, defs := range result.Uses {
+			proofs += len(defs.Sites)
+			if proofs > remaining {
+				return ErrEvidenceLimit
 			}
-		} else {
-			result.NoNormalExit = true
 		}
+		result.NoNormalExit = result.Exit == nil
+		g.proofs += proofs
 		g.Index.Reaching[path] = result
 	}
 	return ctx.Err()
 }
 
-func (s definitionState) join(other definitionState, budget *ValueGraph) error {
+func (s definitionState) apply(block BasicBlock, uses map[Span]DefinitionSet) {
+	if block.Barrier == InvalidateAll {
+		clear(s)
+	}
+	for _, name := range block.UnknownWrites {
+		s[name] = DefinitionSet{MayBeUnbound: true}
+	}
+	for _, a := range block.Accesses {
+		switch a.Kind {
+		case StoreName:
+			s[a.Variable] = DefinitionSet{Sites: []Span{a.Span}}
+		case DeleteName:
+			s[a.Variable] = DefinitionSet{MayBeUnbound: true}
+		case LoadName:
+			if uses != nil {
+				defs, ok := s[a.Variable]
+				if !ok {
+					defs.MayBeUnbound = true
+				}
+				uses[a.Span] = defs
+			}
+		}
+	}
+}
+
+func (s definitionState) join(other definitionState, g *Graph) (bool, error) {
+	changed := false
 	for name, defs := range s {
-		if _, ok := other[name]; !ok {
+		if _, ok := other[name]; !ok && !defs.MayBeUnbound {
 			defs.MayBeUnbound = true
 			s[name] = defs
+			changed = true
 		}
 	}
 	for name, right := range other {
@@ -107,26 +114,36 @@ func (s definitionState) join(other definitionState, budget *ValueGraph) error {
 		if !ok {
 			right.MayBeUnbound = true
 			s[name] = right
+			changed = true
 			continue
 		}
-		left.MayBeUnbound = left.MayBeUnbound || right.MayBeUnbound
-		if !slices.Equal(left.Sites, right.Sites) {
-			if err := budget.charge(len(left.Sites) + len(right.Sites)); err != nil {
-				return err
+		if right.MayBeUnbound && !left.MayBeUnbound {
+			left.MayBeUnbound = true
+			changed = true
+		}
+		if len(right.Sites) > 0 {
+			if err := g.chargeFlow(len(left.Sites) + len(right.Sites)); err != nil {
+				return false, err
 			}
-			// The inputs are also retained at earlier reads and sibling blocks.
-			sites := slices.Concat(left.Sites, right.Sites)
-			slices.SortFunc(sites, func(a, b Span) int {
-				if a.Start != b.Start {
-					return a.Start - b.Start
+			if !slices.Equal(left.Sites, right.Sites) {
+				// Other blocks can still share either input slice.
+				sites := slices.Concat(left.Sites, right.Sites)
+				slices.SortFunc(sites, func(a, b Span) int {
+					if a.Start != b.Start {
+						return a.Start - b.Start
+					}
+					return a.End - b.End
+				})
+				sites = slices.Compact(sites)
+				if len(sites) > len(left.Sites) {
+					left.Sites = sites
+					changed = true
 				}
-				return a.End - b.End
-			})
-			left.Sites = slices.Compact(sites)
+			}
 		}
 		s[name] = left
 	}
-	return nil
+	return changed, nil
 }
 
 // Contains matches a source definition even when the grammar gives only
