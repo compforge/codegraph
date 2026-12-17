@@ -112,6 +112,9 @@ func (r *typeReader) valueType(n *gts.Node, captureArguments bool) semantic.Valu
 			v.Layers = append(v.Layers, semantic.ArrayLayer)
 		case "generic_type":
 			n = r.generic(fact, &v, captureArguments)
+			if v.Op == semantic.InstanceType {
+				return v
+			}
 			continue
 		case "object_type":
 			v.Op, v.Input = semantic.ObjectType, syntax.NodeSpan(n)
@@ -150,6 +153,24 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, semantic.TypeSpace)) != 0
 	}
 	switch text {
+	case "InstanceType":
+		if shadowed() {
+			break
+		}
+		if len(args) != 1 {
+			return nil
+		}
+		query := r.node(args[0])
+		if query == nil || query.Type(r.lang) != "type_query" || query.NamedChildCount() != 1 {
+			return nil
+		}
+		name := query.NamedChild(0)
+		if name.Type(r.lang) != "identifier" {
+			return nil
+		}
+		v.Op, v.Input = semantic.InstanceType, syntax.NodeSpan(name)
+		r.f.Values.Values[v.Input] = semantic.ValueExpr{Op: semantic.ValueName, Name: name.Text(r.f.Source)}
+		return nil
 	case "Pick", "Omit":
 		if shadowed() {
 			break
@@ -177,7 +198,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 
 	// +spec=Resolve callback arguments at the written generic application, including inside imported aliases.
 	// +link=component://docs/languages.md
-	if captureArguments && len(v.Layers) == 0 {
+	if captureArguments && (len(v.Layers) == 0 || len(v.Layers) == 1 && v.Layers[0] == semantic.PromiseLayer) {
 		values := make([]semantic.ValueExpr, len(args))
 		for i, arg := range args {
 			values[i] = r.valueType(r.node(arg), false)

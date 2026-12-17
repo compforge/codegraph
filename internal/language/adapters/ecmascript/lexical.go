@@ -21,7 +21,7 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			return
 		}
 		switch n.Type(lang) {
-		case "identifier", "type_identifier", "shorthand_property_identifier_pattern":
+		case "identifier", "undefined", "type_identifier", "shorthand_property_identifier_pattern":
 			syntax.AddLexicalBinding(l, f, tree, scope, n, owner, kind, constructors)
 			return
 		case "pair_pattern":
@@ -90,7 +90,9 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 				}
 			}
 		case "formal_parameters":
-			if parameters, ok := syntax.SignatureParameters(facts.Signatures, n, lang); ok {
+			// Canopy can omit a legal binding token such as undefined. A
+			// partial signature cannot establish that a global is unshadowed.
+			if parameters, ok := syntax.SignatureParameters(facts.Signatures, n, lang); ok && len(parameters) == n.NamedChildCount() {
 				for _, p := range parameters {
 					owner := syntax.NodeAtExactRange(n, p.StartByte, p.EndByte)
 					if name := syntax.NodeAtExactRange(n, p.NameStartByte, p.NameEndByte); name != nil {

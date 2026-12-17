@@ -68,6 +68,20 @@ func inferReceiver(ctx context.Context, source semantic.Facts, hint *GoType, fil
 			return nil, err
 		}
 		var out semantic.TypeSet
+		// +spec=An anonymous struct needs no declaration identity to supply
+		// the type of its next selector. Keep the declaring file for imports.
+		// +link=component://docs/compiler.md#固定点求解
+		for _, input := range hint.Inputs {
+			if !input.projected() && input.Kind != "struct" {
+				continue
+			}
+			for _, value := range methods.receiverValues(source.Path, input) {
+				shape := typeShape(value.Structural.Shape)
+				if field := shape.Fields[hint.Name]; field != nil {
+					out = append(out, methods.projectedValue(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer))
+				}
+			}
+		}
 		for _, member := range members {
 			owner := files[member.Path]
 			d := owner.Declarations[member.Declaration]

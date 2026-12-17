@@ -16,12 +16,13 @@ type site struct {
 func (s site) key() string { return fmt.Sprintf("%s:%d:%d", s.Path, s.Start, s.End) }
 
 type declaration struct {
-	Name      string      `json:"name"`
-	Kind      cg.NodeKind `json:"kind"`
-	NameSite  site        `json:"nameSite"`
-	Span      site        `json:"span"`
-	Supported bool        `json:"supported"`
-	Reason    string      `json:"reason,omitempty"`
+	ParameterProperty bool        `json:"parameterProperty,omitempty"`
+	Name              string      `json:"name"`
+	Kind              cg.NodeKind `json:"kind"`
+	NameSite          site        `json:"nameSite"`
+	Span              site        `json:"span"`
+	Supported         bool        `json:"supported"`
+	Reason            string      `json:"reason,omitempty"`
 }
 
 type occurrence struct {

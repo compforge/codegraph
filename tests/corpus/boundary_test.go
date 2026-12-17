@@ -15,8 +15,39 @@ type dependencyEdge struct {
 }
 
 type targetScore struct {
-	hit   bool
-	other int
+	hit, supported bool
+	other          int
+}
+
+type dependency struct{ document, target string }
+
+// +spec=Any direct use establishes the document-to-declaration dependency.
+// A navigation edge or an import alone never supplies this proof.
+// +link=component://docs/corpus.md#依赖覆盖
+func directUses(relations []cg.Relation, nodeKeys map[string]string) map[dependency]bool {
+	uses := map[dependency]bool{}
+	for _, r := range relations {
+		if target := nodeKeys[r.Target]; target != "" && (r.Kind.IsUse() || r.Kind == cg.References) {
+			uses[dependency{r.Location.Path, target}] = true
+		}
+	}
+	return uses
+}
+
+// The oracle grades the occurrence and target. Evidence checks only the
+// completeness of the explanation, not the truth of each premise.
+func supportedEvidence(r cg.Relation) bool {
+	var strongest cg.Confidence
+	for _, proof := range r.Evidence {
+		if at := proof.Location; at != nil && (at.Path == "" || at.StartByte < 0 || at.EndByte <= at.StartByte) {
+			return false
+		}
+		if proof.Basis == "" || !proof.Confidence.Valid() {
+			return false
+		}
+		strongest = strongest.Stronger(proof.Confidence)
+	}
+	return strongest.Valid() && strongest == r.Confidence
 }
 
 func (o *oracle) boundary(from, to string) string {
@@ -35,8 +66,7 @@ func (o *oracle) boundary(from, to string) string {
 
 // +spec=One correct use establishes a document's dependency on a declaration. Calls and references share this denominator.
 // +link=component://docs/corpus/typescript.md
-func measureBoundaries(e *evaluation, o *oracle, refs, calls map[string]targetScore, edges []dependencyEdge) {
-	type dependency struct{ document, target string }
+func measureBoundaries(e *evaluation, o *oracle, refs, calls map[string]targetScore, uses map[dependency]bool, edges []dependencyEdge) {
 	pairs := map[dependency]bool{}
 	for _, group := range []struct {
 		kind   cg.RelationKind
@@ -60,7 +90,16 @@ func measureBoundaries(e *evaluation, o *oracle, refs, calls map[string]targetSc
 			}
 			m.Unexpected += score.other
 			pair := dependency{use.Site.Path, use.Target}
-			pairs[pair] = pairs[pair] || score.hit
+			pairs[pair] = uses[pair]
+			if group.kind == cg.Calls && score.hit {
+				proof := e.metric("boundary/" + tier + "/call_evidence")
+				proof.Expected++
+				if score.supported {
+					proof.Found++
+				} else {
+					e.Findings = append(e.Findings, finding{Category: "incomplete_call_evidence", Site: use.Site, Expected: use.Target})
+				}
+			}
 		}
 	}
 	documents := map[dependencyEdge]bool{}
@@ -178,7 +217,7 @@ func TestBoundaryCoverage(t *testing.T) {
 	o.Calls["call"] = o.References["app/a.ts:0:1"]
 	o.Calls["dispatch"] = occurrence{Class: "runtime_dispatch"}
 	e := evaluation{Measurements: map[string]*measurement{}}
-	measureBoundaries(&e, &o, map[string]targetScore{"app/a.ts:1:2": {hit: true, other: 1}}, nil, nil)
+	measureBoundaries(&e, &o, map[string]targetScore{"app/a.ts:1:2": {hit: true, other: 1}}, nil, map[dependency]bool{{"app/a.ts", "a"}: true}, nil)
 	for key, want := range map[string]measurement{
 		"cross_workspace/dependencies": {Expected: 1, Found: 1}, "cross_workspace/references": {Expected: 2, Found: 1, Unexpected: 1},
 		"cross_workspace/calls": {Expected: 1}, "within_workspace/dependencies": {Expected: 1},
@@ -216,7 +255,7 @@ func TestDirectDependencyCoverage(t *testing.T) {
 	o.Calls["call"] = o.References["app.ts:0:1"]
 	score := func(edges []dependencyEdge) *evaluation {
 		e := &evaluation{Measurements: map[string]*measurement{}}
-		measureBoundaries(e, &o, nil, nil, edges)
+		measureBoundaries(e, &o, nil, nil, nil, edges)
 		return e
 	}
 	// Even with no matched symbol sites, the query can prove the coarser edges.
@@ -237,5 +276,40 @@ func TestDirectDependencyCoverage(t *testing.T) {
 	empty := score([]dependencyEdge{})
 	if m := empty.Measurements["boundary/document_pairs"]; m == nil || m.Expected != 2 || m.Found != 0 {
 		t.Fatal("empty publication must count as missing")
+	}
+}
+
+// +case=An unclassified use can prove a dependency without proving a call.
+// A classified call must still explain the confidence of the matched target.
+func TestDependencyClassificationAndEvidence(t *testing.T) {
+	at := cg.Location{Path: "app.ts", StartByte: 1, EndByte: 6}
+	s := location(at)
+	o := oracle{Declarations: map[string]declaration{"decl": {Span: site{Path: "lib.ts"}}},
+		Calls: map[string]occurrence{s.key(): {Class: "internal", Target: "decl", Site: s}}}
+	keys := map[string]string{"target": "decl"}
+	for _, tc := range []struct {
+		kind                 cg.RelationKind
+		proof                cg.Confidence
+		use, call, supported int
+	}{
+		{cg.BindsTo, cg.Exact, 0, 0, 0},
+		{cg.Uses, cg.Exact, 1, 0, 0},
+		{cg.Calls, cg.Constrained, 1, 1, 0},
+		{cg.Calls, cg.Exact, 1, 1, 1},
+	} {
+		r := cg.Relation{Kind: tc.kind, Location: at, Target: "target", Confidence: cg.Exact, Evidence: []cg.Evidence{{Basis: "test", Confidence: tc.proof}}}
+		e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
+		a := observed{Relations: []cg.Relation{r}}
+		calls := compareBindings(&e, cg.Calls, o.Calls, keys, a)
+		measureBoundaries(&e, &o, nil, calls, directUses(a.Relations, keys), nil)
+		check := func(name string, hit, total int) {
+			t.Helper()
+			if got := e.metric("boundary/cross_document/" + name); got.Found != hit || got.Expected != total {
+				t.Fatalf("%v %s: %+v", tc, name, got)
+			}
+		}
+		check("dependencies", tc.use, 1)
+		check("calls", tc.call, 1)
+		check("call_evidence", tc.supported, tc.call)
 	}
 }

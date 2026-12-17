@@ -150,6 +150,8 @@ type FactArgument struct {
 }
 
 type FactCall struct {
+	// NameLocation identifies the callee token within the whole call expression.
+	NameLocation   *Location
 	Name, Receiver string
 	Location       Location
 	// Blocked excludes the static-function path; Targets may still carry dispatch candidates.
@@ -239,7 +241,11 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 			}
 			targets = append(targets, FactCallTarget{Name: target.Name, ReceiverType: target.ReceiverType, Module: target.Module, Kind: kind, Basis: target.Basis})
 		}
-		out.Calls = append(out.Calls, FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin})
+		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
+		if c.NameSpan.End > c.NameSpan.Start {
+			call.NameLocation = locationPtr(f, c.NameSpan)
+		}
+		out.Calls = append(out.Calls, call)
 	}
 	for _, r := range f.References {
 		kind, decorated := SymbolReference, -1

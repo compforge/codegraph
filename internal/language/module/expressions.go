@@ -92,17 +92,32 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 			return nil, nil
 		}
 		return read(semantic.ExpressionKey{Path: site.Path, Span: b.Local}), nil
+	case semantic.InstanceType:
+		classes := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
+		if len(classes) != 1 || !wrappedBy(classes[0], semantic.ClassValueLayer) {
+			return nil, nil
+		}
+		instance := classes[0]
+		instance.Layers = expr.Layers
+		instance.Filters = expr.Filters
+		instance.Confidence = instance.Confidence.Weaker(semantic.Constrained)
+		return semantic.TypeSet{instance}, nil
+	case semantic.ChoiceValue:
+		// +spec=A branch with no proof cannot be discarded. A common receiver
+		// requires both branches to resolve to the same type.
+		// +link=component://docs/compiler.md#固定点求解
+		left := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
+		right := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Alternative})
+		if len(left) != 1 || len(right) != 1 || !left[0].SameType(right[0]) {
+			return nil, nil
+		}
+		common := left[0]
+		common.Confidence = common.Confidence.Weaker(right[0].Confidence).Weaker(semantic.Constrained)
+		return semantic.TypeSet{common}, nil
 	case semantic.AliasValue, semantic.ElementValue, semantic.MemberValue, semantic.MethodResult, semantic.AwaitValue, semantic.ContextualElement:
 		inputs := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) == 0 && expr.Op == semantic.MemberValue {
-			if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
-				binding, err := v.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
-				targets := binding.Targets
-				if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {
-					return nil, err
-				}
-				return semantic.TypeSet{v.classType(targets[0])}, nil
-			}
+			return v.importedClass(f, expr)
 		}
 		if len(inputs) != 1 {
 			return nil, nil
@@ -114,6 +129,24 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 		return nil, err
 	}
 	return semantic.TypeSet{t}, nil
+}
+
+// A module namespace has no instance type. A statically selected export
+// can still supply a class value, including a destructured dynamic import.
+func (v *valueResolver) importedClass(f semantic.Facts, expr semantic.ValueExpr) (semantic.TypeSet, error) {
+	var targets []bindingTarget
+	var err error
+	if item, ok := f.Lexical.InlineImport(expr.Selector); ok {
+		targets, _, err = v.itemTargets(item.Ref(f.Path), expr.Name, false, valueDeclarations)
+	} else if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
+		var binding semantic.NameBinding
+		binding, err = v.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
+		targets = binding.Targets
+	}
+	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {
+		return nil, err
+	}
+	return semantic.TypeSet{v.classType(targets[0])}, nil
 }
 
 func wrappedBy(t semantic.Type, layer semantic.TypeLayer) bool {
@@ -132,7 +165,17 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 	switch expr.Op {
 	case semantic.NamedType, semantic.ObjectType, semantic.ConstructedType:
 		return v.declared(f, expr, read)
+	case semantic.ReceiverValue:
+		owner := semantic.EnclosingDeclaration(f, expr.Input)
+		if owner < 0 || f.Declarations[owner].Kind != "class" || f.Declarations[owner].NameSpan != expr.Input {
+			return semantic.Type{}, nil
+		}
+		class := semantic.DeclarationRef(f.Path, owner)
+		return semantic.Type{Symbol: v.namespaces.SymbolOf(class).ID, Confidence: semantic.Constrained, Layers: expr.Layers}, nil
 	case semantic.AliasValue:
+		if expr.Nullable {
+			input.Confidence = input.Confidence.Weaker(semantic.Constrained)
+		}
 		return input, nil
 	case semantic.ElementValue, semantic.ContextualElement:
 		t := element(input)

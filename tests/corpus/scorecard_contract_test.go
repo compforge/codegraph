@@ -54,3 +54,20 @@ func TestScorecardEmptyDenominatorsAreNull(t *testing.T) {
 		t.Fatal("invented contract precision denominator")
 	}
 }
+
+// +case=Workspace boundaries contribute to the cross-document totals only.
+// +link=component://docs/corpus.md#依赖覆盖
+func TestScorecardSymbolBoundaries(t *testing.T) {
+	e := evaluation{Measurements: map[string]*measurement{
+		"boundary/cross_workspace/dependencies":   {Expected: 2, Found: 1},
+		"boundary/within_workspace/dependencies":  {Expected: 1, Found: 1},
+		"boundary/within_workspace/calls":         {Expected: 3, Found: 1, Unexpected: 1},
+		"boundary/within_workspace/call_evidence": {Expected: 1, Found: 1},
+		"boundary/cross_workspace/references":     {Expected: 2, Found: 2},
+		"boundary/same_document/calls":            {Expected: 5, Found: 4},
+	}}
+	text := renderScorecard(summarizeLanguages([]runReport{{Status: "measured", Evaluation: &e}}, time.Time{}, true))
+	if !strings.Contains(text, "| go | cross_document | 66.67% (2/3) | 33.33% (1/3) | 75.00% (3/4) | 100.00% (1/1) |") {
+		t.Fatal(text)
+	}
+}

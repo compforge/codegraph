@@ -39,8 +39,7 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 	return f.Include == other.Include && slices.Equal(f.Names, other.Names)
 }
 
-// Each supported operation has at most one prerequisite. Unsupported
-// expressions have no entry, so a missing type never becomes a name search.
+// Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
 	Op ValueOp
 	// Nullable marks a type path through a union with null or undefined.
@@ -48,6 +47,7 @@ type ValueExpr struct {
 	// Generic retains the declared type name without substituting its arguments.
 	Generic         bool
 	Input           Span
+	Alternative     Span // second operand of a ChoiceValue
 	Selector        Span // member token shared by a member read and its application
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
@@ -72,8 +72,11 @@ const (
 	NamedType ValueOp = iota + 1
 	ObjectType
 	ConstructedType
+	InstanceType  // an instance of a proven class value
+	ReceiverValue // Input is the declaring class name, Layers distinguishes static access.
 	ValueName
 	AliasValue
+	ChoiceValue
 	CallResult
 	ElementValue
 	MemberValue

@@ -54,7 +54,7 @@ func indexMemberSites(o *oracle, a observed, nodeKeys map[string]string) {
 			if d.Kind == cg.Method && d.Reason == "method_signature" {
 				nodeKeys[n.ID] = key
 			}
-		} else if d.Kind == cg.Property && d.Reason == "property" {
+		} else if (d.Kind == cg.Property && d.Reason == "property") || (n.Kind == cg.Field && d.ParameterProperty) {
 			nodeKeys[n.ID] = key
 		}
 	}
