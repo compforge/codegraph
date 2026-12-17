@@ -112,7 +112,18 @@ func compareBaseline(base, current runReport) ([]string, error) {
 	var regressions []string
 	for key, prior := range base.Evaluation.Measurements {
 		now := current.Evaluation.Measurements[key]
-		if now == nil || now.Expected != prior.Expected {
+		// +spec=Call evidence is conditional on a correct call. The call
+		// denominator stays fixed, but newly recovered calls need evidence too.
+		// +link=component://docs/corpus.md#回归与语料维护
+		if prefix, ok := strings.CutSuffix(key, "/call_evidence"); ok {
+			before, after := base.Evaluation.Measurements[prefix+"/calls"], current.Evaluation.Measurements[prefix+"/calls"]
+			if before == nil || after == nil || now == nil || prior.Expected != before.Found || now.Expected != after.Found || prior.Found > prior.Expected || now.Found > now.Expected {
+				return nil, fmt.Errorf("call evidence population mismatch: %s", key)
+			}
+			if now.Expected-now.Found > prior.Expected-prior.Found {
+				regressions = append(regressions, key+": more calls without complete evidence")
+			}
+		} else if now == nil || now.Expected != prior.Expected {
 			return nil, fmt.Errorf("oracle denominator changed: %s", key)
 		}
 		if now.Found < prior.Found {
@@ -155,5 +166,29 @@ func TestBaselineRejectsDriftAndDetectsLoss(t *testing.T) {
 	current.Evaluator.SourceSHA256 = "different"
 	if _, err := compareBaseline(base, current); err == nil {
 		t.Fatal("accepted a different oracle")
+	}
+}
+
+func TestBaselineTracksEvidenceForRecoveredCalls(t *testing.T) {
+	report := func(expected, hits, total, supported int) runReport {
+		return runReport{Status: "measured", Evaluation: &evaluation{Measurements: map[string]*measurement{
+			"boundary/cross_workspace/calls":         {Expected: expected, Found: hits},
+			"boundary/cross_workspace/call_evidence": {Expected: total, Found: supported},
+		}}}
+	}
+	if r, err := compareBaseline(report(1, 0, 0, 0), report(1, 1, 1, 0)); err != nil || len(r) == 0 {
+		t.Fatal(r, err)
+	}
+	base := report(3, 1, 1, 1)
+	if r, err := compareBaseline(base, report(3, 2, 2, 2)); err != nil || len(r) > 0 {
+		t.Fatal(r, err)
+	}
+	if r, err := compareBaseline(base, report(3, 2, 2, 1)); err != nil || len(r) == 0 {
+		t.Fatal(r, err)
+	}
+	for _, bad := range []runReport{report(3, 2, 1, 1), report(4, 2, 2, 2)} {
+		if _, err := compareBaseline(base, bad); err == nil {
+			t.Fatal("accepted a changed population")
+		}
 	}
 }

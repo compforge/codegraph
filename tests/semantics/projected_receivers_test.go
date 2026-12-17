@@ -30,7 +30,7 @@ func TestProjectedReceivers(t *testing.T) {
 		{"parameter-only", "ts", jobClass, imported + "class Worker { constructor(job: Job){} start(){ this.job.Run() }}", false},
 		{"private", "ts", jobClass, imported + "class Worker { readonly #job: Job; start(){ this.#job.Run() }}", true},
 		{"arrow", "ts", jobClass, imported + "class Worker { job: Job; start(){ const run = () => this.job.Run(); return run }}", true},
-		{"returned-closure", "ts", jobClass, imported + "class Worker { job: Job; start(){ return () => this.job.Run() }}", false},
+		{"returned-closure", "ts", jobClass, imported + "class Worker { job: Job; start(){ return () => this.job.Run() }}", true},
 		{"rebound", "ts", jobClass, imported + "class Worker { job: Job; start(){ return function nested(this: unknown){ this.job.Run() } }}", false},
 		{"static", "ts", jobClass, imported + "class Worker { job: Job; static start(){ this.job.Run() }}", false},
 		{"optional", "ts", jobClass, imported + "function f(flag:boolean){const job=flag ? new Job() : undefined; job?.Run()}", true},

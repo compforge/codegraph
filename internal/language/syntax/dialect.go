@@ -12,7 +12,8 @@ type ModuleDialect interface {
 	AnalyzeScopes(*semantic.ScopeFacts) *semantic.SymbolTable
 	Parameters(*gts.Node, *gts.Language, []canopy.SignatureFact) (names []*gts.Node, expressions []ParameterExpression, handled bool)
 	Self(*Facts, *gts.Tree, int, string, []canopy.SignatureFact) bool
-	Closure(*gts.Node, *gts.Language) Span
+	// UnownedBodies excludes deferred calls without a declaration to own them.
+	UnownedBodies() []Span
 }
 type ModuleExtractor struct {
 	Dialect    ModuleDialect

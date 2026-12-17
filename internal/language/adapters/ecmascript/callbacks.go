@@ -7,6 +7,63 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
+// A literal's name (if any) is private to its own body.
+type functionLiteral string
+
+func (l functionLiteral) Language() string { return string(l) }
+
+// +spec=Named initializers and direct callback arguments already have owners.
+// Other function values own their deferred bodies at a distinct source token.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func (d *Dialect) functionLiterals(f *Facts, tree *gts.Tree, arguments []canopy.CallArgumentFact) {
+	lang := tree.Language()
+	owned := map[Span]bool{}
+	for _, arg := range arguments {
+		if arg.Kind == "func_literal" && !arg.Spread {
+			owned[Span{Start: int(arg.StartByte), End: int(arg.EndByte)}] = true
+		}
+	}
+	for _, decl := range f.Declarations {
+		if decl.Callable {
+			if n := syntax.NodeAtExactRange(tree.RootNode(), uint32(decl.Start), uint32(decl.End)); n != nil {
+				owned[syntax.NodeSpan(n.ChildByFieldName("value", lang))] = true
+			}
+		}
+	}
+	before := len(f.Declarations)
+	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
+		switch n.Type(lang) {
+		case "arrow_function", "function_expression", "generator_function":
+		default:
+			return
+		}
+		span := syntax.NodeSpan(n)
+		if owned[span] {
+			return
+		}
+		name := n.ChildByFieldName("name", lang)
+		if name == nil {
+			for i := 0; i < n.ChildCount(); i++ {
+				token := n.Child(i)
+				if token.Type(lang) == "=>" || token.Type(lang) == "function" {
+					name = token
+					break
+				}
+			}
+		}
+		if name == nil || name.IsMissing() {
+			d.unowned = append(d.unowned, span)
+			return
+		}
+		f.Declarations = append(f.Declarations, semantic.Declaration{
+			Kind: "function", Name: name.Text(f.Source), NameSpan: syntax.NodeSpan(name), Span: span, Extension: functionLiteral(f.Language),
+		})
+	})
+	if len(f.Declarations) != before {
+		syntax.AssignDeclarationParents(f.Declarations, f.Language)
+	}
+}
+
 func isThisParameter(root *gts.Node, lang *gts.Language, p canopy.ParameterFact) bool {
 	n := syntax.NodeAtExactRange(root, p.StartByte, p.EndByte)
 	if n == nil {

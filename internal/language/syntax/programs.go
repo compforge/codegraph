@@ -64,6 +64,7 @@ func signatureRules(entry grammars.LangEntry) []canopy.SignatureRule {
 	rules := canopy.SignatureRules(entry)
 	switch entry.Name {
 	case "javascript", "typescript", "tsx":
+		propertyAdded := false
 		for i, rule := range rules {
 			if entry.Name != "javascript" && rule.NodeType == "method_definition" {
 				rules[i].ModifierNodeTypes = append(rule.ModifierNodeTypes, "get", "set")
@@ -71,6 +72,15 @@ func signatureRules(entry grammars.LangEntry) []canopy.SignatureRule {
 			if rule.NodeType == "variable_declarator" {
 				rule.Ancestors = nil
 				rules = append(rules, rule)
+				// Reuse Canopy's delegated function shapes and parameter rules.
+				// A property gets its name from the key and its signature from the value.
+				if !propertyAdded {
+					rule.NodeType, rule.Kind = "pair", "property"
+					rule.NameField, rule.NameNodeType = "key", "property_identifier"
+					rule.ParentChildField, rule.ParentChildNodeType = "", ""
+					rules = append(rules, rule)
+					propertyAdded = true
+				}
 			}
 		}
 	}

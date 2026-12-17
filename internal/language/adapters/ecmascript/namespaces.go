@@ -11,17 +11,14 @@ import (
 // It is never a global search for a same-spelled declaration.
 func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 	exported := map[int]bool{}
-	var closures []semantic.Span
 	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
-		switch n.Type(tree.Language()) {
-		case "arrow_function", "function_expression", "generator_function":
-			closures = append(closures, syntax.NodeSpan(n))
-		case "export_statement":
-			if child := n.ChildByFieldName("declaration", tree.Language()); child != nil {
-				for i, d := range f.Declarations {
-					if d.Start == int(child.StartByte()) {
-						exported[i] = true
-					}
+		if n.Type(tree.Language()) != "export_statement" {
+			return
+		}
+		if child := n.ChildByFieldName("declaration", tree.Language()); child != nil {
+			for i, d := range f.Declarations {
+				if d.Start == int(child.StartByte()) {
+					exported[i] = true
 				}
 			}
 		}
@@ -66,7 +63,8 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 	}
 	for i := range f.Calls {
 		c := &f.Calls[i]
-		if c.Receiver == "" {
+		// An unowned body has neither a static call nor a receiver candidate.
+		if c.Receiver == "" || c.Blocked && len(c.Targets) == 0 {
 			continue
 		}
 		for _, r := range f.References {
@@ -75,11 +73,6 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 			}
 			if target, state := f.Local(r); state == semantic.Bound && f.Declarations[target].Kind == "function" {
 				c.Blocked = false
-				for _, span := range closures {
-					if span.Start <= c.Start && span.End >= c.End {
-						c.Blocked = true
-					}
-				}
 				c.Targets = nil // namespace membership is not a receiver-dispatch hypothesis
 			}
 			break

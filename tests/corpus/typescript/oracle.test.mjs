@@ -154,3 +154,23 @@ test("a parameter property exposes a member, an ordinary constructor argument do
   assert.equal(other.kind, "Parameter");
   assert.equal(other.parameterProperty, undefined);
 });
+
+test("function-valued keys own their bodies independently of runtime dispatch", (t) => {
+  const source = 'function work() {} const key = "dynamic"; const obj = { run: () => work(), read: function(){work()}, plain: work, [key]: () => work() }; obj.run();';
+  const root = fixture(t, { "tsconfig.json": config, "src/main.ts": source });
+  const { oracle: o } = analyze(root, profile);
+  const keys = Object.values(o.declarations).filter(d => d.kind === "Property" && d.supported);
+  assert.deepEqual(keys.map(d => d.name).sort(), ["read", "run"]);
+  assert.equal(occurrences(o, "calls", "run")[0].class, "runtime_dispatch");
+  assert.equal(occurrences(o, "calls", "work").filter(c => c.class === "internal").length, 3);
+});
+
+test("deferred functions have independent anchors without duplicating named or inline owners", (t) => {
+  const source = "const a = () => 1; each(() => 2); const b = { run: () => 3 }; const xs = [() => 4, function* () { yield 5 }]; function make(){ return () => 6 }";
+  const root = fixture(t, { "tsconfig.json": config, "src/main.ts": source });
+  const { oracle: o } = analyze(root, profile);
+  const anchors = Object.values(o.declarations).filter(d => d.kind === "Function" && d.supported);
+  assert.deepEqual(anchors.map(d => d.name), ["=>", "function", "make", "=>"]);
+  assert.equal(anchors[0].nameSite.start, source.indexOf("=> 4"));
+  assert.equal(anchors[3].nameSite.start, source.indexOf("=> 6"));
+});

@@ -15,6 +15,7 @@ type Dialect struct {
 	dynamicImports map[Span]int
 	constants      []*gts.Node
 	patterns       map[Span][]Span
+	unowned        []Span
 }
 
 func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
@@ -30,6 +31,7 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		owner := Span{Start: int(decl.StartByte), End: int(decl.EndByte)}
 		d.patterns[owner] = append(d.patterns[owner], Span{Start: int(decl.NameStartByte), End: int(decl.NameEndByte)})
 	}
+	d.functionLiterals(f, tree, facts.CallArguments)
 	d.recordDeclarationCoverage(f, tree)
 	if f.Language != "javascript" {
 		parameterProperties(f, tree, facts.Signatures)
@@ -46,7 +48,10 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		for _, field := range []string{"declaration", "value"} {
 			if d := n.ChildByFieldName(field, lang); d != nil {
 				for _, decl := range f.Declarations {
-					if decl.Parent == owner && int(d.StartByte()) <= decl.Start && int(d.EndByte()) >= decl.End {
+					if field == "value" && decl.Span != syntax.NodeSpan(d) {
+						continue
+					}
+					if decl.Kind != "property" && decl.Parent == owner && int(d.StartByte()) <= decl.Start && int(d.EndByte()) >= decl.End {
 						name := decl.Name
 						if strings.HasPrefix(strings.TrimSpace(n.Text(f.Source)), "export default") {
 							name = "default"
@@ -110,9 +115,7 @@ func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []canopy.S
 func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []canopy.SignatureFact) bool {
 	return receiver == "this"
 }
-func (Dialect) Closure(n *gts.Node, lang *gts.Language) Span {
-	return Span{Start: int(n.StartByte()), End: int(n.EndByte())}
-}
+func (d *Dialect) UnownedBodies() []Span { return d.unowned }
 
 func recordExport(f *Facts, name, local string, span, nameSpan semantic.Span, typeOnly bool) {
 	for _, e := range f.ExportItems {

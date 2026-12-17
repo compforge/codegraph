@@ -451,7 +451,7 @@ const handle=()=>work()
 		if err != nil {
 			t.Fatal(err)
 		}
-		owners := map[string]bool{"": true, "run": true, "build.saved": true, "handle": true}
+		owners := map[string]bool{"": true, "run": true, "build.saved": true, "handle": true, "deferred.=>": true}
 		for _, r := range g.Relations() {
 			if r.Kind != cg.Calls {
 				continue
@@ -509,13 +509,13 @@ func TestCallbackMemberDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[int]cg.RelationKind{
-		strings.Index(src, "rowAsync.store.save") + len("rowAsync.store."): cg.Reads,
-		strings.Index(src, "ctx.store.save") + len("ctx.store."):           cg.Reads,
-		strings.Index(src, "item.store.save") + len("item.store."):         cg.Reads,
-		strings.Index(src, "=>c.store.save") + len("=>c.store."):           cg.Reads,
-		strings.Index(src, "row.store.save") + len("row.store."):           cg.Reads,
-		strings.Index(src, "s.store.save"):                                 cg.Calls,
-		strings.Index(src, "s.store.save") + len("s."):                     cg.Reads,
+		strings.Index(src, "rowAsync.store.save"):        cg.Calls,
+		strings.Index(src, "ctx.store.save"):             cg.Calls,
+		strings.Index(src, "item.store.save"):            cg.Calls,
+		strings.Index(src, "=>c.store.save") + len("=>"): cg.Calls,
+		strings.Index(src, "row.store.save"):             cg.Calls,
+		strings.Index(src, "s.store.save"):               cg.Calls,
+		strings.Index(src, "s.store.save") + len("s."):   cg.Reads,
 	}
 	for _, r := range g.Relations() {
 		if r.Location.Path != "app.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {
@@ -526,6 +526,11 @@ func TestCallbackMemberDependencies(t *testing.T) {
 			continue
 		}
 		at := r.Location.StartByte
+		if n.QualifiedName == "Store.save" && at != strings.Index(src, "s.store.save") {
+			if owner, _ := g.Node(r.Source); owner.Kind != cg.Property {
+				t.Errorf("call at %d attributed to %s", at, owner.QualifiedName)
+			}
+		}
 		if r.Confidence != cg.Constrained || want[at] != r.Kind || n.Location.Path != "lib.ts" {
 			t.Errorf("unexpected %s %s at %d (%s)", r.Kind, n.QualifiedName, at, r.Confidence)
 		}
@@ -842,11 +847,11 @@ register({ run(d) { d.store.save() } })`
 				t.Fatal(err)
 			}
 			want := map[int]cg.RelationKind{
-				strings.Index(use, "a.store.save"):                   cg.Calls,
-				strings.Index(use, "b.store.save") + len("b.store."): cg.Reads,
-				strings.Index(use, "c.store.save"):                   cg.Calls,
-				strings.Index(use, "e.store.save"):                   cg.Calls,
-				strings.Index(use, "d.store.save"):                   cg.Calls,
+				strings.Index(use, "a.store.save"): cg.Calls,
+				strings.Index(use, "b.store.save"): cg.Calls,
+				strings.Index(use, "c.store.save"): cg.Calls,
+				strings.Index(use, "e.store.save"): cg.Calls,
+				strings.Index(use, "d.store.save"): cg.Calls,
 			}
 			for _, r := range g.Relations() {
 				if r.Location.Path != path || r.Kind != cg.Reads && r.Kind != cg.Calls {
@@ -1167,10 +1172,10 @@ const excluded: Omit<Info, "run"> = { run(ctx) { ctx.store.save() } }`
 				t.Fatal(err)
 			}
 			want := map[int]cg.RelationKind{
-				strings.Index(use, "ctx.store.save();") + len("ctx.store."): cg.Reads,
-				strings.Index(use, "info.info.store.save()"):                cg.Calls,
-				strings.Index(use, "narrow.info.store.save()"):              cg.Calls,
-				strings.Index(use, "ctx.store.save() } }"):                  cg.Calls,
+				strings.Index(use, "ctx.store.save();"):        cg.Calls,
+				strings.Index(use, "info.info.store.save()"):   cg.Calls,
+				strings.Index(use, "narrow.info.store.save()"): cg.Calls,
+				strings.Index(use, "ctx.store.save() } }"):     cg.Calls,
 			}
 			for _, r := range g.Relations() {
 				if r.Location.Path != path || r.Kind != cg.Calls && r.Kind != cg.Reads {
@@ -1257,5 +1262,199 @@ function read(input: Pick<Model, "visible">) { return [input.own, input.visible]
 	}
 	if hits != 1 {
 		t.Fatalf("got %d reads of Pick.own, want one", hits)
+	}
+}
+
+// +case=A function-valued property owns its body without declaring its key as a lexical name.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func TestObjectCallbackOwners(t *testing.T) {
+	const src = `import {work, Job} from "./lib"
+export function make() {
+  return {
+    run: async () => work(),
+    create: function () { return new Job() },
+    stream: function* () { yield work() },
+    shadow: work => work(),
+    later: () => () => work(),
+    [key]: () => work(),
+    plain: work,
+  }
+}
+function outside(){run()}
+`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
+				g, _, err := cg.Build(t.Context(), "callbacks", []cg.Document{
+					{Path: "app" + ext, Content: []byte(src)},
+					{Path: "lib" + ext, Content: []byte("export function work(){} export class Job {}")},
+				}, cg.Options{Level: level, Admission: policy})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]string{"make.run": "work", "make.create": "Job", "make.stream": "work", "make.later.=>": "work", "make.=>": "work"}
+				for _, edge := range g.Relations() {
+					if edge.Kind != cg.Calls {
+						continue
+					}
+					owner, _ := g.Node(edge.Source)
+					target, _ := g.Node(edge.Target)
+					kind := cg.Property
+					if owner.Name == "=>" {
+						kind = cg.Function
+					}
+					if owner.Kind != kind || want[owner.QualifiedName] != target.Name || target.Location.Path != "lib"+ext {
+						t.Errorf("%s %s unexpected call %s -> %s", ext, level, owner.QualifiedName, target.QualifiedName)
+					}
+					delete(want, owner.QualifiedName)
+				}
+				if len(want) > 0 {
+					t.Errorf("%s %s admission=%t missing calls %v", ext, level, policy != nil, want)
+				}
+			}
+		}
+	}
+}
+
+// +case=Destructured callback parameters hide both imports and outer variables.
+// Method signatures and unrelated literal methods do not implement an unknown receiver.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func TestCallbackBindingBoundaries(t *testing.T) {
+	const source = `import {work} from "./lib"
+interface Other { push(x: unknown): void }
+const unrelated = { send() {} }
+export const hooks = {
+  run: ({ work, item: local, ...rest }) => {
+    work()
+    local()
+    rest.send()
+    rest.push(1)
+  },
+}
+const local = work
+`
+	g, _, err := cg.Build(t.Context(), "shadows", []cg.Document{
+		{Path: "app.ts", Content: []byte(source)},
+		{Path: "lib.ts", Content: []byte("export function work(){}")},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var callback cg.Node
+	for _, n := range g.Nodes() {
+		if n.QualifiedName == "hooks.run" && n.Kind == cg.Property {
+			callback = n
+			break
+		}
+	}
+	if callback.Kind != cg.Property {
+		t.Fatal("missing hooks.run property")
+	}
+	for _, r := range g.Relations() {
+		if r.Source == callback.ID && r.Kind.IsDependency() {
+			t.Errorf("callback inherited an unrelated binding: %+v", r)
+		}
+	}
+}
+
+// +case=An object key does not join the export set for a same-named function.
+func TestCallbackExportIsolation(t *testing.T) {
+	const source = `export function run() {}
+export default {run: () => run()}
+`
+	g, _, err := cg.Build(t.Context(), "exports", []cg.Document{
+		{Path: "app.ts", Content: []byte("import {run} from './lib'; run()")},
+		{Path: "lib.ts", Content: []byte(source)},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := 0
+	for _, r := range g.Relations() {
+		if r.Kind != cg.Calls {
+			continue
+		}
+		target, _ := g.Node(r.Target)
+		if target.Kind != cg.Function || target.Name != "run" {
+			t.Fatal(target)
+		}
+		hits++
+	}
+	if hits != 2 {
+		t.Fatalf("got %d calls to exported function", hits)
+	}
+}
+
+// +case=Sibling literals have distinct source identities. Defining a deferred function never implies calling it.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func TestDeferredFunctionOwners(t *testing.T) {
+	const src = `import {work} from "./lib"
+export function make() {
+  const actions = [() => work(), () => work(), function* () { yield work() }]
+  let callback
+  callback = (async () => work())
+  return () => () => work()
+}
+`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			g, _, err := cg.Build(t.Context(), "deferred", []cg.Document{
+				{Path: "app" + ext, Content: []byte(src)},
+				{Path: "lib" + ext, Content: []byte("export function work(){}")},
+			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			owners := map[string]bool{}
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls {
+					continue
+				}
+				owner, _ := g.Node(edge.Source)
+				target, _ := g.Node(edge.Target)
+				at := edge.Location.StartByte
+				token := "=>"
+				if strings.HasSuffix(src[:at], "yield ") {
+					token = "function"
+				}
+				if owner.Kind != cg.Function || owner.Name != token || owner.NameLocation == nil || owner.NameLocation.StartByte != strings.LastIndex(src[:at], token) || target.Name != "work" || target.Location.Path != "lib"+ext {
+					t.Fatalf("%s %s unexpected call %+v to %s", ext, level, owner, target.QualifiedName)
+				}
+				owners[owner.ID] = true
+			}
+			if len(owners) != 5 {
+				t.Fatalf("%s %s got %d distinct callers", ext, level, len(owners))
+			}
+		}
+	}
+}
+
+// +case=A default export selects its own expression, even with other literals at module scope.
+func TestLiteralExportIdentity(t *testing.T) {
+	const lib = `let other
+other = () => 0
+other = function run() {}
+export function run() {}
+export default () => 1`
+	g, _, err := cg.Build(t.Context(), "exports", []cg.Document{
+		{Path: "lib.ts", Content: []byte(lib)},
+		{Path: "app.ts", Content: []byte("import fn, {run} from './lib'; fn(); run()")},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]bool{strings.LastIndex(lib, "=>"): true, strings.LastIndex(lib, "run"): true}
+	for _, r := range g.Relations() {
+		if r.Kind != cg.Calls || r.Location.Path != "app.ts" {
+			continue
+		}
+		n, _ := g.Node(r.Target)
+		if n.NameLocation == nil || !want[n.NameLocation.StartByte] || r.Confidence != cg.Exact {
+			t.Fatalf("unexpected exported function %v, call %v", n, r)
+		}
+		delete(want, n.NameLocation.StartByte)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing exports %v", want)
 	}
 }

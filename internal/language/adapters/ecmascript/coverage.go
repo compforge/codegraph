@@ -32,6 +32,7 @@ func (d *Dialect) recordDeclarationCoverage(f *Facts, tree *gts.Tree) {
 			omitted = append(omitted, span)
 		}
 	})
+	d.unowned = append(d.unowned, omitted...)
 	// Preserve the owner's gap, rather than promoting descendants to module members.
 	remap := map[int]int{}
 	kept := make([]semantic.Declaration, 0, len(f.Declarations))

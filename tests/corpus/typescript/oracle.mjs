@@ -43,6 +43,17 @@ function linkWorkspaces(root, workspaces) {
   }
 }
 
+// Select the source token independently of the graph's declaration inventory.
+function literalAnchor(node, sf) {
+  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
+  const parent = node.parent;
+  if ((ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent)) &&
+      ts.isIdentifier(parent.name) && parent.initializer === node) return;
+  if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.arguments?.includes(node)) return;
+  return ts.isArrowFunction(node) ? node.equalsGreaterThanToken :
+    node.name ?? node.getChildren(sf).find(child => child.kind === ts.SyntaxKind.FunctionKeyword);
+}
+
 function declarationShape(node) {
   if (ts.isFunctionDeclaration(node)) return ["Function", !!node.body, "overload_or_ambient"];
   if (ts.isClassDeclaration(node)) return ["Class", true, ""];
@@ -60,6 +71,9 @@ function declarationShape(node) {
   if (ts.isParameter(node)) return ["Parameter", false, "parameter"];
   if (ts.isTypeParameterDeclaration(node)) return ["TypeParameter", false, "type_parameter"];
   if (ts.isBindingElement(node)) return ["Variable", false, "destructuring"];
+  // A static key owns the function body. Calling obj.key still requires runtime dispatch.
+  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) return ["Property", true, ""];
   if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) return ["Property", false, "object_property"];
   if (ts.isFunctionExpression(node) || ts.isClassExpression(node)) return ["ExpressionName", false, "expression_name"];
   return null;
@@ -151,8 +165,9 @@ export function analyze(root, profile) {
     const relative = slash(path.relative(root, name));
     oracle.organizations[`unit:${relative}`] = {kind:"Module", name:path.basename(name, path.extname(name)), qualifiedName:relative.slice(0,-path.extname(name).length), contributions:{[relative]:site(sf,0,sf.text.length)}};
     const visit = (node) => {
-      const shape = declarationShape(node);
-      const declarationName = ts.isConstructorDeclaration(node) ? node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ConstructorKeyword) : node.name;
+      const anchor = literalAnchor(node, sf);
+      const shape = anchor ? ["Function", true, ""] : declarationShape(node);
+      const declarationName = anchor ?? (ts.isConstructorDeclaration(node) ? node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ConstructorKeyword) : node.name);
       if (shape && declarationName && !ts.isObjectBindingPattern(declarationName) && !ts.isArrayBindingPattern(declarationName)) {
         const nameSite = site(sf, declarationName.getStart(sf), declarationName.end);
         let [kind, supported, reason] = shape;

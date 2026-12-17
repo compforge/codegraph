@@ -19,6 +19,11 @@ func DeclarationKinds(entry grammars.LangEntry) []string {
 		}
 	}
 
+	for _, row := range signatureRules(entry) {
+		if row.NodeType == "pair" {
+			seen[string(semantic.ConcreteKind(row.Kind))] = true
+		}
+	}
 	if entry.Language != nil && entry.TagsQuery != "" {
 		if outline, err := outlineProgram(entry.Language(), entry); err == nil {
 			for _, captured := range outline.DefinitionKinds() {
