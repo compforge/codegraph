@@ -237,7 +237,7 @@ create<Item>(item).current.save()
 ```
 
 1. 名称绑定用声明位置和槽位标识[类型形参](../internal/ir/values.go)。`Box`、`View` 和 `create` 可以使用同名形参，内层绑定优先。
-2. 读取函数返回签名时，[调用点](../internal/language/module/instantiation.go)提供显式实参，别名保留它自身的应用位置。
+2. 读取函数返回签名时，[调用点](../internal/language/module/instantiation.go)提供显式或推导出的类型实参，别名保留它自身的应用位置。
    `Box.current` 仍是同一份声明。成员查找沿 `T → U → V → Item` 逐层取实参，每一步都在实参书写处解释名称。
 3. [Substitute](../internal/analysis/types/substitution.go) 按需读取 `TypeArgument` 事实，保留数组、Promise、成员限制和复合类型的结构。
    不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
@@ -246,6 +246,32 @@ create<Item>(item).current.save()
 
 [类型运算测试](../internal/analysis/types/substitution_test.go)覆盖延迟读取和预算，
 [跨文件测试](../tests/semantics/typescript_instantiation_test.go)覆盖多个实例、遮蔽、回调及三层图的证据。
+
+### 泛型实参推导
+
+```ts
+function visit<T>(items: readonly T[], fn: (item: T) => void) {}
+declare const rows: Row[]
+visit(rows, row => row.save())
+```
+
+这里要解析 `row.save()`，需要先知道回调参数 `row` 的类型。`visit` 的调用边此时还没有生成。
+
+1. `signatures` 在声明环境中把 `items: readonly T[]` 编译成[签名约束](../internal/ir/signatures.go)。
+   要求解 `T`，读取第一个值实参并去掉一层数组。对于 `Box<T[]>`，先核对 `Box` 的声明身份，
+   再读取它的第一个类型实参，最后去掉数组层。别名沿定义环境展开，重复的应用位置终止当前路径。
+2. `inference` 通过[调用点](../internal/language/module/arguments.go)找到唯一的函数或方法候选。
+   需要回调的期望类型时，求解器读取该调用点的 `TypeArgument` 槽位。显式类型实参优先，
+   即使无法解析也不会回退到值实参推导。
+3. [InferArgument](../internal/analysis/types/arguments.go) 读取 `rows` 的类型 `Row[]`，得到 `T = Row`。
+   同一槽位的约束必须全部满足且结果一致。缺失、未知或冲突时该槽位保持未知。
+   约束构建和匹配消耗 `TypeSteps`，推导结果的置信度最高为 `constrained`。
+4. 返回值、成员和回调复用相同的替换规则。求解器记录槽位对表达式的依赖，输入变化时重新求解。
+   共享签名中的 `T` 始终保留。最终 `row.save()` 指向 `Row.save`，这条关系可以为文件和目录依赖提供证据。
+
+[求解测试](../internal/analysis/types/arguments_test.go)覆盖冲突和预算，
+[流水线测试](../internal/pass/pipeline/arguments_test.go)检查调用分类之前的事实，
+[跨文件测试](../tests/semantics/type_arguments_test.go)检查 O1、O2 的目标与依赖证据。
 
 ### 函数值绑定
 

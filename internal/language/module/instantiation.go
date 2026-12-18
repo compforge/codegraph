@@ -37,7 +37,7 @@ func (v *valueResolver) bindings(receiver ir.Type, target Ref, call ir.SourceLoc
 	f := v.files[target.Path]
 	d := f.Declarations[target.Declaration]
 	var frames []ir.Substitution
-	if call.End != 0 {
+	if call.End != 0 && f.Lexical.Generic(d.NameSpan) {
 		frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, Application: call})
 	}
 	root := receiver.Symbol.Anchor

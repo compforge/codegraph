@@ -33,6 +33,12 @@ func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limi
 				}
 				sig.Parameters = append(sig.Parameters, t)
 			}
+			if f.Lexical.Generic(d.NameSpan) {
+				owner := ir.SourceLocation{Path: path, Span: d.NameSpan}
+				if err := v.collectConstraints(&sig, owner); err != nil {
+					return err
+				}
+			}
 			if hasResult {
 				t, err := v.declared(f, result, nil)
 				if err != nil {

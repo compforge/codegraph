@@ -1,0 +1,97 @@
+package types
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +case=Missing, inconsistent or over-budget evidence cannot publish a partial solution.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestInferArgumentAgreement(t *testing.T) {
+	args := []ir.Span{{Start: 3, End: 4}, {Start: 6, End: 7}}
+	constraints := []ir.TypeConstraint{{Argument: 0}, {Argument: 1}}
+	item := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
+	other := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 1)}, Confidence: ir.Exact}
+	weak := item
+	weak.Confidence = ir.Speculative
+	for _, tc := range []struct {
+		name   string
+		second ir.Type
+		want   ir.Confidence
+	}{
+		{"agree", item, ir.Constrained},
+		{"weaker", weak, ir.Speculative},
+		{"conflict", other, ""},
+		{"unknown", ir.Type{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budget := ir.NewValueGraph(2)
+			read := func(key ir.ExpressionKey) (ir.Type, error) {
+				if key.Span == args[0] {
+					return item, nil
+				}
+				return tc.second, nil
+			}
+			got, err := InferArgument("app", args, constraints, read, budget.Charge)
+			if err != nil || got.Confidence != tc.want || got.Known() != (tc.want != "") || got.Known() && !got.SameType(item) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+
+	budget := ir.NewValueGraph(1)
+	reads := 0
+	got, err := InferArgument("app", args, constraints, func(ir.ExpressionKey) (ir.Type, error) {
+		reads++
+		return item, nil
+	}, budget.Charge)
+	var limit *ir.LimitError
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || reads != 1 || got.Known() {
+		t.Fatal(got, err, reads)
+	}
+}
+
+// +case=Only the matching generic constructor and wrapper expose a nested operand.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestInferArgumentProjection(t *testing.T) {
+	box := ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}
+	layers := []ir.TypeLayer{ir.ArrayLayer}
+	path := []ir.TypeProjection{{Layers: layers, Symbol: box, Slot: 1}}
+	constraints := []ir.TypeConstraint{{Path: path, Layers: []ir.TypeLayer{ir.PromiseLayer}}}
+	app := ir.SourceLocation{Path: "lib", Span: ir.Span{Start: 1, End: 9}}
+	actual := ir.Type{Symbol: box, Layers: layers, Application: app, Confidence: ir.Speculative}
+	inner := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Layers: []ir.TypeLayer{ir.PromiseLayer, ir.ArrayLayer}, Confidence: ir.Exact}
+	reads := 0
+	read := func(k ir.ExpressionKey) (ir.Type, error) {
+		if k.Role == ir.ExpressionType {
+			return actual, nil
+		}
+		reads++
+		if k != (ir.ExpressionKey{Path: app.Path, Span: app.Span, Role: ir.TypeArgument, Slot: 1}) {
+			t.Fatal(k)
+		}
+		return inner, nil
+	}
+	infer := func() ir.Type {
+		budget := ir.NewValueGraph(8)
+		got, err := InferArgument("app", []ir.Span{{Start: 2, End: 3}}, constraints, read, budget.Charge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := infer(); got.Symbol != inner.Symbol || got.Confidence != ir.Speculative || len(got.Layers) != 1 || got.Layers[0] != ir.ArrayLayer || len(inner.Layers) != 2 {
+		t.Fatal(got, inner)
+	}
+	actual.Layers = nil
+	if got := infer(); got.Known() || reads != 1 {
+		t.Fatal(got, reads)
+	}
+	actual.Layers = layers
+	actual.Symbol.Anchor = ir.DeclarationRef("other", 0)
+	if got := infer(); got.Known() || reads != 1 {
+		t.Fatal(got, reads)
+	}
+}

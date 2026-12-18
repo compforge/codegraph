@@ -3,7 +3,6 @@ package module
 import (
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // +spec=An expected type depends on the selected callee and its signature.
@@ -18,23 +17,13 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 		contract, err = v.declared(f, source.Annotation, read)
 	} else {
 		call := f.Values.Values[source.Call]
-		targets := v.directCallees(f, call)
-		switch {
-		case len(targets) == 1:
-			target = targets[0]
-		case len(targets) == 0 && call.Op == ir.MethodResult:
-			selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)
-			receiver = selected.Receiver
-			if param.ArrayElement && wrappedBy(receiver, ir.ArrayLayer) {
-				t := element(receiver)
-				t.Confidence = t.Confidence.Weaker(ir.Constrained)
-				return ir.TypeSet{t}, nil
-			}
-			if len(selected.Parts) != 0 || len(selected.Members) != 1 {
-				return nil, nil
-			}
-			target = selected.Members[0].BindingTarget
-		default:
+		target, receiver = v.callBinding(f, call, member)
+		if param.ArrayElement && wrappedBy(receiver, ir.ArrayLayer) {
+			t := element(receiver)
+			t.Confidence = t.Confidence.Weaker(ir.Constrained)
+			return ir.TypeSet{t}, nil
+		}
+		if !target.IsDeclaration() {
 			return nil, nil
 		}
 		binding := ir.ArgumentBinding{Site: ir.SourceLocation{Path: f.Path, Span: source.Call}, Callee: target.Ref, Slot: source.Slot}

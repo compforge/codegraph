@@ -1,0 +1,121 @@
+package module
+
+import (
+	"slices"
+
+	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// Only a parameter bound by this signature can be inferred at its call.
+// Resolve aliases in their declaration environment and cut recursive paths
+// at a repeated application, without discarding independent arguments.
+// +link=component://docs/analysis.md#泛型实参推导
+func (v *valueResolver) collectConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
+	active := map[ir.SourceLocation]bool{}
+	var path []ir.TypeProjection
+	var visit func(int, ir.Type) error
+	visit = func(index int, t ir.Type) error {
+		if len(t.Filters) != 0 {
+			return nil
+		}
+		if t.Parameter.Owner == owner {
+			if err := v.graph.Values.Charge(1 + len(path)); err != nil {
+				return err
+			}
+			if sig.Constraints == nil {
+				sig.Constraints = map[int][]ir.TypeConstraint{}
+			}
+			slot := t.Parameter.Slot
+			sig.Constraints[slot] = append(sig.Constraints[slot], ir.TypeConstraint{Argument: index, Path: slices.Clone(path), Layers: t.Layers})
+			return nil
+		}
+		at := t.Application
+		if at.Path == "" || !t.Symbol.Anchor.IsDeclaration() || active[at] {
+			return nil
+		}
+		active[at] = true
+		defer delete(active, at)
+		f := v.files[at.Path]
+		args := f.Values.TypeArguments[at.Span]
+		if err := v.graph.Values.Charge(len(args)); err != nil {
+			return err
+		}
+		for slot, expr := range args {
+			if expr.Op != ir.NamedType {
+				continue
+			}
+			if err := v.ctx.Err(); err != nil {
+				return err
+			}
+			operand, err := v.declared(f, expr, nil)
+			if err != nil {
+				return err
+			}
+			operand, err = v.instantiate(operand, t.Bindings, nil)
+			if err != nil {
+				return err
+			}
+			path = append(path, ir.TypeProjection{Layers: t.Layers, Symbol: t.Symbol, Slot: slot})
+			if err := visit(index, operand); err != nil {
+				return err
+			}
+			path = path[:len(path)-1]
+		}
+		return nil
+	}
+	for index, param := range sig.Parameters {
+		if err := visit(index, param); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Type arguments and contextually typed callbacks use the same pre-dispatch
+// callee. Neither can depend on a published call edge.
+func (v *valueResolver) callBinding(f ir.Facts, call ir.ValueExpr, member inference.ReadMember) (bindingTarget, ir.Type) {
+	targets := v.directCallees(f, call)
+	if len(targets) == 1 {
+		return targets[0], ir.Type{}
+	}
+	if len(targets) == 0 && call.Op == ir.MethodResult {
+		selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)
+		if len(selected.Parts) == 0 && len(selected.Members) == 1 {
+			return selected.Members[0].BindingTarget, selected.Receiver
+		}
+		return bindingTarget{}, selected.Receiver
+	}
+	return bindingTarget{}, ir.Type{}
+}
+
+// +spec=Written type arguments take precedence even when unsupported.
+// Both inferred and explicit operands use the same per-application slot.
+// +link=component://docs/analysis.md#泛型实参推导
+func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
+	f := v.files[site.Path]
+	if f.Values == nil || site.Slot < 0 {
+		return nil, nil
+	}
+	var t ir.Type
+	var err error
+	if args, written := f.Values.TypeArguments[site.Span]; written {
+		if site.Slot >= len(args) {
+			return nil, nil
+		}
+		t, err = v.declared(f, args[site.Slot], read)
+	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
+		call := f.Values.Values[site.Span]
+		target, _ := v.callBinding(f, call, member)
+		constraints := v.graph.Signatures[target.Ref].Constraints[site.Slot]
+		t, err = types.InferArgument(site.Path, operands, constraints, func(key ir.ExpressionKey) (ir.Type, error) {
+			return v.readType(key, read)
+		}, v.graph.Values.Charge)
+	}
+	if err != nil || !t.Known() {
+		return nil, err
+	}
+	return ir.TypeSet{t}, nil
+}

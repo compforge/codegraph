@@ -54,7 +54,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
 | [CallableBinding](../internal/ir/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
-| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
+| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参、结果类型和按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。保留声明环境、参数顺序和未知槽位。 |
 | [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
