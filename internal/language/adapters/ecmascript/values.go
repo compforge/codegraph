@@ -77,6 +77,15 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	for _, s := range facts.Signatures {
 		signature := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
+		for _, p := range s.TypeParameters {
+			if p.Type == "" {
+				continue
+			}
+			at := Span{Start: int(p.NameStartByte), End: int(p.NameEndByte)}
+			if param, ok := f.Lexical.Parameter(p.Name, at); ok {
+				types.recordBound(param, annotation(p.TypeStartByte, p.TypeEndByte))
+			}
+		}
 		for _, p := range s.Parameters {
 			// TypeScript's explicit this parameter has no argument position.
 			if p.Name == "this" || p.Name == "" && p.Type != "" && isThisParameter(root, lang, p) {
@@ -150,6 +159,27 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		switch n.Type(lang) {
+		case "type_parameter":
+			// Canopy signatures cover callables. Classes, interfaces and
+			// type aliases share the same lexical parameter table.
+			name, clause := field("name"), field("constraint")
+			if name == nil || clause == nil || clause.HasError() {
+				return
+			}
+			param, ok := f.Lexical.Parameter(name.Text(f.Source), syntax.NodeSpan(name))
+			if !ok {
+				return
+			}
+			if _, exists := flow.TypeBounds[param.BoundKey()]; exists {
+				return
+			}
+			for i := 0; i < clause.NamedChildCount(); i++ {
+				child := clause.NamedChild(i)
+				if child.Type(lang) != "comment" {
+					types.recordBound(param, types.valueType(child))
+					break
+				}
+			}
 		case "extends_clause":
 			// Class heritage spells the base value and type arguments as siblings.
 			base, args := field("value"), field("type_arguments")

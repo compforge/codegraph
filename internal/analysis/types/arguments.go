@@ -9,7 +9,7 @@ import (
 // +spec=All participating arguments must agree before a slot can produce
 // a proof. An incomplete solve must not publish a transient first match.
 // +link=component://docs/analysis.md#泛型实参推导
-func InferArgument(path string, args []ir.Span, constraints []ir.TypeConstraint, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+func InferArgument(path string, args []ir.Span, constraints []ir.InferenceConstraint, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
 	var result ir.Type
 	for _, c := range constraints {
 		if err := charge(1 + len(c.Path)); err != nil {

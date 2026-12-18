@@ -18,6 +18,14 @@ type typeReader struct {
 	expressions map[Span]*canopy.TypeExpressionFact
 }
 
+func (r *typeReader) recordBound(p ir.TypeParameter, bound ir.ValueExpr) {
+	flow := r.f.Values
+	if flow.TypeBounds == nil {
+		flow.TypeBounds = map[ir.ExpressionKey]ir.ValueExpr{}
+	}
+	flow.TypeBounds[p.BoundKey()] = bound
+}
+
 func (r *typeReader) node(op canopy.TypeOperand) *gts.Node {
 	return syntax.NodeAtExactRange(r.root, op.StartByte, op.EndByte)
 }
@@ -143,6 +151,25 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 				return v
 			}
 			continue
+		case "type_query":
+			// Keep the value operand of typeof separate from ordinary type names.
+			if n.HasError() || n.NamedChildCount() != 1 {
+				return ir.ValueExpr{}
+			}
+			name := n.NamedChild(0)
+			v.Input = syntax.NodeSpan(name)
+			if name.Type(lang) == "member_expression" {
+				base := name.ChildByFieldName("object", lang)
+				name = name.ChildByFieldName("property", lang)
+				if base == nil || base.Type(lang) != "identifier" || name == nil || name.Type(lang) != "property_identifier" {
+					return ir.ValueExpr{}
+				}
+				v.Qualifier = base.Text(f.Source)
+			} else if name.Type(lang) != "identifier" {
+				return ir.ValueExpr{}
+			}
+			v.Op, v.Name = ir.TypeQuery, name.Text(f.Source)
+			return v
 		case "function_type":
 			v.Op, v.Input = ir.FunctionType, syntax.NodeSpan(n)
 			return v

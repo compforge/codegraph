@@ -54,11 +54,7 @@ type ArgumentBinding struct {
 }
 
 func (b ArgumentBinding) Parameter(g *Graph) Type {
-	params := g.Signatures[b.Callee].Parameters
-	if b.Slot < 0 || b.Slot >= len(params) {
-		return Type{}
-	}
-	return params[b.Slot]
+	return g.Signatures[b.Callee].Parameter(b.Slot)
 }
 
 // InterfaceArgument adds concrete dispatch evidence to a bound argument.

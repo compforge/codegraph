@@ -113,7 +113,7 @@ func aliasFunctions(ctx context.Context, g *ir.Graph, at ir.SourceLocation, cach
 			break
 		}
 		expr := values.Values[at.Span]
-		if expr.Op != ir.AliasValue {
+		if expr.Op != ir.AliasValue && expr.Op != ir.MemberValue {
 			break
 		}
 		cache[at] = nil
@@ -122,7 +122,9 @@ func aliasFunctions(ctx context.Context, g *ir.Graph, at ir.SourceLocation, cach
 			at.Span = expr.Input
 			expr = values.Values[at.Span]
 		}
-		if expr.Op != ir.ValueName {
+		// Only a statically bound module member (including a destructured
+		// import) has a name proof here. Instance members await inference.
+		if expr.Op != ir.ValueName && expr.Op != ir.MemberValue {
 			break
 		}
 		b := g.Names[at]

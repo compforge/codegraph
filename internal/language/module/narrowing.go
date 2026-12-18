@@ -7,19 +7,15 @@ import (
 
 // +spec=Apply predicates only to the tested lexical root and receiver path.
 // +link=component://docs/analysis.md#控制流与类型收窄
-func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.TypeSet, error) {
+func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error) {
 	flow := v.files[site.Path].Values
 	if flow == nil {
-		return ir.TypeSet{t}, nil
+		return t, nil
 	}
 	root, path := flow.AccessPath(site.Span)
 	conditions := v.graph.Conditions[site.Path][root]
 	rule := types.Refinement{Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties}
-	narrowed, err := rule.Apply(t, path, conditions)
-	if err != nil {
-		return nil, err
-	}
-	return ir.TypeSet{narrowed}, nil
+	return rule.Apply(t, path, conditions)
 }
 
 func (v *valueResolver) properties(t ir.Type) map[string]bool {

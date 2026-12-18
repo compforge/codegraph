@@ -280,6 +280,36 @@ create<Item>(item).current.save()
 [类型运算测试](../internal/analysis/types/substitution_test.go)覆盖延迟读取和预算，
 [跨文件测试](../tests/semantics/typescript_instantiation_test.go)覆盖多个实例、遮蔽、回调及三层图的证据。
 
+### 泛型上界与成员查找
+
+```ts
+interface Entity { save(): void }
+class Row { save() {} }
+function keep<T extends Entity>(x: T): T {
+  x.save()
+  return x
+}
+keep(new Row()).save()
+```
+
+函数体内的 `x.save()` 指向 `Entity.save`，调用点的 `.save()` 指向 `Row.save`。
+要同时保留这两条依赖，需区分三种事实。
+
+| 事实 | 身份 | 在例子中的用途 |
+|---|---|---|
+| 类型参数上界 `TypeBound` | 声明位置和类型参数槽位 | 在 `keep` 的词法环境中解析 `Entity` |
+| 查找成员时的类型 `ApparentType` | 由当前接收者和使用位置求得 | 用 `Entity` 查找 `save`，签名与 `x` 自身仍保留 `T` |
+| 调用点实参 `TypeArgument` | 应用位置和类型参数槽位 | 将返回类型 `T` 实例化为 `Row` |
+
+[上界求解](../internal/language/module/bounds.go)与表达式、成员选择共用 `inference` 的工作队列。
+`U extends T` 让 `U` 的上界依赖 `T` 的上界。没有独立证据的循环保持未知。
+[ApparentType](../internal/analysis/types/bounds.go) 保留具名应用的实参，遇到 `T[]` 先保留数组层，
+取出元素后再按需读取 `T` 的上界。联合上界沿用成员访问处的路径条件。
+上界查找计入 `TypeSteps`，经上界推导的目标置信度最高为 `constrained`。
+
+上界不填补缺失的调用实参，也不触发子类型兼容性检查。
+[跨文件测试](../tests/semantics/type_bounds_test.go)覆盖成员、数组元素、分支收窄、遮蔽和三层图证据。
+
 ### 泛型实参推导
 
 ```ts
@@ -349,6 +379,21 @@ export function run() {
    如果 `store()` 的返回类型尚未确定，求解器等待成员选择产生证据，再调度读取它的任务。
 4. 未使用的回调形参不触发求解。期望类型与普通表达式共享 `TypeSteps` 预算。
    只有回调体内有证据的使用才产生相应的 Symbol 依赖，传入回调本身不证明它已被调用。
+
+回调契约也可以引用另一个函数的签名。
+
+```ts
+interface Choice { name: string }
+function choose<T extends Choice>(input: { choices: readonly T[] }) {}
+function run(prompt: typeof choose) {}
+run(input => input.choices.map(choice => choice.name))
+```
+
+`signatures` 在 `run` 的声明环境中把 `typeof choose` 绑定到函数符号。此时只需知道引用的是哪个函数，
+即使 `choose` 在另一个文件中稍后才编译，结果也与文件顺序无关。
+`inference` 读取 `choose` 的第一个形参作为 `input` 的期望类型。数组回调拿到的元素类型仍是 `T`，
+访问 `choice.name` 时才沿[泛型上界](#泛型上界与成员查找)找到 `Choice.name`。
+`typeof choose` 只提供签名，调用边仍需实际调用的证据。
 
 [阶段测试](../internal/pass/pipeline/passes_test.go)检查期望类型的输入与求解时机。
 [跨文件用例](../tests/semantics/typescript_context_test.go)覆盖同名遮蔽、类型别名、泛型接收者和未知槽位。

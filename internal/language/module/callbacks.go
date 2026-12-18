@@ -54,8 +54,17 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 }
 
 func (v *valueResolver) functionParameter(contract ir.Type, position int, read inference.ReadType) (ir.Type, error) {
+	if len(contract.Layers) != 0 || len(contract.Filters) != 0 {
+		return ir.Type{}, nil
+	}
+	// +spec=A queried function supplies its own signature. Reading a slot
+	// must neither invoke it nor specialize its generic parameters.
+	// +link=component://docs/analysis.md#上下文类型
+	if ref := contract.Symbol.Anchor; ref.IsDeclaration() {
+		return v.graph.Signatures[ref].Parameter(position), nil
+	}
 	site := contract.Structural
-	if site.Path == "" || len(contract.Layers) != 0 {
+	if site.Path == "" {
 		return ir.Type{}, nil
 	}
 	f := v.files[site.Path]
@@ -96,11 +105,8 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 		}
 		return v.functionParameter(contract, param.Position, read)
 	}
-	params := v.graph.Signatures[m.Ref].Parameters
-	if param.Position >= len(params) {
-		return ir.Type{}, nil
-	}
-	return v.instantiate(params[param.Position], v.bindings(owner, m.Ref, ir.SourceLocation{}), read)
+	t := v.graph.Signatures[m.Ref].Parameter(param.Position)
+	return v.instantiate(t, v.bindings(owner, m.Ref, ir.SourceLocation{}), read)
 }
 
 // +spec=Array transformations depend on the callback result, never on a

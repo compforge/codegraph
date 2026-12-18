@@ -67,22 +67,6 @@ export async function run(i: number, key: string, flag: boolean, missing: unknow
 	}
 }
 
-func checkArrayEvidence(t *testing.T, g *cg.Graph, proof string) {
-	t.Helper()
-	for _, label := range []string{"Document", "Directory"} {
-		rows := query(t, g, "MATCH (:"+label+")-[d:depends_on]->(:"+label+") RETURN d", nil)
-		found := 0
-		for _, row := range rows {
-			if slices.Contains(row["d"].(cg.Relation).SourceRelationIDs, proof) {
-				found++
-			}
-		}
-		if found != 1 {
-			t.Fatalf("%s projections of %s: %d", label, proof, found)
-		}
-	}
-}
-
 // +case=Mapping preserves the callback's output, including async and nested
 // array layers. An unknown result must never fall back to the input element.
 // +link=component://docs/analysis.md#回调返回类型
@@ -175,7 +159,7 @@ func checkArrayCalls(t *testing.T, model, api, use string, want []string) {
 					t.Fatalf("%s %s unexpected target %s %s", level, path, target.QualifiedName, rel.Confidence)
 				}
 				got = append(got, target.QualifiedName)
-				checkArrayEvidence(t, g, rel.ID)
+				checkDependencyEvidence(t, g, rel.ID)
 			}
 			slices.Sort(got)
 			if !slices.Equal(got, want) {
