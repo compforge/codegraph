@@ -151,3 +151,39 @@ export function handle<T extends Row>(input: T) {}`,
 	}
 	t.Fatal("inference pass missing")
 }
+
+// +case=Skipping a key in a Map entry demands only the value slot.
+// +link=component://docs/analysis.md#迭代与位置投影
+func TestIterationInputs(t *testing.T) {
+	const src = `import type { Item } from "./model"
+export function run(xs: Map<unknown, Item>) {
+  for (const [, item] of xs.entries()) item.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export interface Item { save(): void }"})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		const application = "Map<unknown, Item>"
+		start := strings.Index(src, application)
+		slot := ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(application)}, Role: ir.TypeArgument}
+		if _, ok := c.Values.Lookup(slot); ok {
+			t.Fatal("read skipped map key")
+		}
+		slot.Slot = 1
+		value, ok := c.Values.Lookup(slot)
+		if !ok || len(value.Types) != 1 || value.Types[0].Symbol.Anchor.Path != "model.ts" {
+			t.Fatalf("value slot: %+v", value)
+		}
+		start = strings.Index(src, "item]")
+		item, ok := c.Values.Lookup(ir.DeclarationTypeKey("app.ts", ir.Span{Start: start, End: start + len("item")}))
+		if !ok || !slices.Contains(item.Inputs, slot) {
+			t.Fatalf("binding inputs: %+v", item.Inputs)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}

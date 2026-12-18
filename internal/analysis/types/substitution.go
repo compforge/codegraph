@@ -14,7 +14,7 @@ func Substitute(t ir.Type, frames []ir.Substitution, read func(ir.ExpressionKey)
 	if len(frames) == 0 || !t.Known() {
 		return t, nil
 	}
-	if t.Parameter.Owner.Path == "" && t.Compound == nil && t.Application.Path == "" && t.Structural.Path == "" {
+	if t.Parameter.Owner.Path == "" && t.Compound == nil && t.Application.Path == "" && t.Structural.Path == "" && len(t.Operands) == 0 {
 		return t, nil
 	}
 	if err := charge(1 + len(frames) + len(t.Bindings)); err != nil {
@@ -53,7 +53,7 @@ func Substitute(t ir.Type, frames []ir.Substitution, read func(ir.ExpressionKey)
 		}
 		return Wrap(Compose(t.Compound.Kind, parts), ir.ValueExpr{Layers: t.Layers, Filters: t.Filters}, t.Confidence), nil
 	}
-	// Named applications and structural members can still mention outer
+	// Applications, synthesized tuples and structural members can still mention outer
 	// parameters. Keep their operands lazy until a particular member is read.
 	t.Bindings = slices.Concat(t.Bindings, frames)
 	return t, nil

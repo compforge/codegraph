@@ -38,7 +38,7 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 
 // ArrayLiteral consumes one type per operand, ignoring only proven empty
 // spreads. All other spreads must have an element type.
-func ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type) ir.Type {
+func (p Projection) ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type) (ir.Type, error) {
 	confidence := ir.Constrained
 	parts := operands[:0]
 	for i, t := range operands {
@@ -47,22 +47,23 @@ func ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type) ir.Type {
 				confidence = confidence.Weaker(t.Confidence)
 				continue
 			}
-			if len(t.Layers) == 0 || t.Layers[0] != ir.ArrayLayer {
-				return ir.Type{}
+			var err error
+			t, err = p.Element(t)
+			if err != nil || !t.Known() {
+				return ir.Type{}, err
 			}
-			t.Layers = t.Layers[1:]
 		}
 		parts = append(parts, t)
 	}
 	if len(parts) == 0 {
-		return ir.Type{Intrinsic: ir.EmptyArray, Confidence: confidence}
+		return ir.Type{Intrinsic: ir.EmptyArray, Confidence: confidence}, nil
 	}
 	t := Join(parts)
 	if !t.Known() {
-		return ir.Type{}
+		return ir.Type{}, nil
 	}
 	t.Confidence = t.Confidence.Weaker(confidence)
-	return ArrayOf(t)
+	return ArrayOf(t), nil
 }
 
 func ArrayOf(t ir.Type) ir.Type {

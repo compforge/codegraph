@@ -139,6 +139,12 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			}
 			n = r.node(fact.Operands[0])
 			continue
+		case "tuple_type":
+			if n.HasError() {
+				return ir.ValueExpr{}
+			}
+			v.Op, v.Intrinsic, v.Application = ir.IntrinsicValue, ir.Tuple, syntax.NodeSpan(n)
+			return v
 		case "readonly_type":
 		case "array_type":
 			if len(v.Filters) != 0 {
@@ -147,7 +153,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			v.Layers = append(v.Layers, ir.ArrayLayer)
 		case "generic_type":
 			n = r.generic(fact, &v)
-			if v.Op == ir.InstanceType {
+			if v.Op != 0 {
 				return v
 			}
 			continue
@@ -180,7 +186,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			if n.Text(f.Source) != "number" {
 				return ir.ValueExpr{}
 			}
-			v.Op = ir.NumberType
+			v.Op, v.Intrinsic = ir.IntrinsicValue, ir.Number
 			return v
 		case "type_identifier":
 			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
@@ -202,8 +208,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 	return ir.ValueExpr{}
 }
 
-// A lexical declaration named Pick or Omit still has its own members.
-// Only the unshadowed utility types constrain the underlying member set.
+// Lexical declarations take precedence over library types of the same name.
 func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *gts.Node {
 	if fact == nil {
 		return nil
@@ -216,6 +221,15 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, ir.TypeSpace)) != 0
 	}
 	switch text {
+	case "Map", "ReadonlyMap":
+		if shadowed() {
+			break
+		}
+		if len(args) != 2 {
+			return nil
+		}
+		v.Op, v.Intrinsic, v.Application = ir.IntrinsicValue, mapType, Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
+		return nil
 	case "InstanceType":
 		if shadowed() {
 			break
@@ -247,12 +261,18 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		}
 		v.Filters = append(v.Filters, ir.MemberFilter{Include: text == "Pick", Names: names})
 		return r.node(args[0])
-	case "Array", "ReadonlyArray", "Promise", "PromiseLike":
-		if len(args) != 1 || len(v.Filters) != 0 || shadowed() {
+	case "Array", "ReadonlyArray", "Promise", "PromiseLike", "Iterable", "IterableIterator", "ArrayIterator", "MapIterator":
+		if shadowed() {
+			break
+		}
+		if len(args) != 1 || len(v.Filters) != 0 {
 			return nil
 		}
-		layer := ir.ArrayLayer
-		if text == "Promise" || text == "PromiseLike" {
+		layer := ir.IterableLayer
+		switch text {
+		case "Array", "ReadonlyArray":
+			layer = ir.ArrayLayer
+		case "Promise", "PromiseLike":
 			layer = ir.PromiseLayer
 		}
 		v.Layers = append(v.Layers, layer)
@@ -261,4 +281,31 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 
 	v.Application = Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
 	return syntax.NodeAtExactRange(r.root, fact.NameStartByte, fact.NameEndByte)
+}
+
+// Canopy does not expose the slots of tuple_type. Detach each fixed
+// position, including unsupported types, before the syntax tree is released.
+func (r *typeReader) recordTuple(n *gts.Node) {
+	if n.HasError() {
+		return
+	}
+	slots := make([]ir.ValueExpr, 0, n.NamedChildCount())
+	for i := 0; i < n.NamedChildCount(); i++ {
+		item := n.NamedChild(i)
+		switch item.Type(r.lang) {
+		case "comment":
+			continue
+		case "rest_type":
+			return
+		case "required_parameter", "optional_parameter":
+			if pattern := item.ChildByFieldName("pattern", r.lang); pattern != nil && pattern.Type(r.lang) == "rest_pattern" {
+				return
+			}
+			item = item.ChildByFieldName("type", r.lang)
+		case "optional_type":
+			item = item.NamedChild(0)
+		}
+		slots = append(slots, r.valueType(item))
+	}
+	r.f.Values.TypeArguments[syntax.NodeSpan(n)] = slots
 }

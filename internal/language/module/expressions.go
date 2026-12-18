@@ -11,7 +11,7 @@ import (
 )
 
 func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolver {
-	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g}
+	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g, builtins: r.Builtins}
 }
 
 func (v *valueResolver) inference() inference.Analysis {
@@ -92,7 +92,15 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 	return ctx.Err()
 }
 
+// Builtins supplies language-owned signatures for receivers without a
+// repository declaration. The implementation must prove the receiver kind.
+type Builtins interface {
+	IterationElement(ir.Type) ir.Type
+	MethodResult(ir.Type, string, types.Projection) (ir.Type, error)
+}
+
 type valueResolver struct {
+	builtins Builtins
 	moduleBinder
 	graph *ir.Graph
 }
@@ -182,7 +190,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
 		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, false, read)
-	case ir.AliasValue, ir.ElementValue, ir.MemberValue, ir.MethodResult, ir.AwaitValue, ir.ContextualElement:
+	case ir.AliasValue, ir.ElementValue, ir.MemberValue, ir.MethodResult, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
 		inputs := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) != 1 {
 			return nil, nil
@@ -208,11 +216,18 @@ func (v *valueResolver) arrayValue(path string, elements []ir.ArrayElement, read
 		candidates := read(ir.ExpressionKey{Path: path, Span: item.Span})
 		if len(candidates) == 1 {
 			parts[i] = candidates[0]
+			if item.Spread {
+				t, err := v.apparentType(parts[i], read)
+				if err != nil {
+					return nil, err
+				}
+				parts[i] = t
+			}
 		}
 	}
-	t := types.ArrayLiteral(elements, parts)
-	if !t.Known() {
-		return nil, nil
+	t, err := v.projection(read).ArrayLiteral(elements, parts)
+	if err != nil || !t.Known() {
+		return nil, err
 	}
 	return ir.TypeSet{t}, nil
 }
@@ -221,17 +236,21 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 	return len(t.Layers) > 0 && t.Layers[0] == layer
 }
 
-func element(t ir.Type) ir.Type {
-	if !wrappedBy(t, ir.ArrayLayer) {
-		return ir.Type{}
+func (v *valueResolver) projection(read inference.ReadType) types.Projection {
+	p := types.Projection{
+		Read:   func(key ir.ExpressionKey) (ir.Type, error) { return v.readType(key, read) },
+		Charge: v.graph.Values.Charge,
+		Arity:  func(site ir.SourceLocation) int { return len(v.files[site.Path].Values.TypeArguments[site.Span]) },
 	}
-	t.Layers = t.Layers[1:]
-	return t
+	if v.builtins != nil {
+		p.Iterate = v.builtins.IterationElement
+	}
+	return p
 }
 
 func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	switch expr.Op {
-	case ir.NumberType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
+	case ir.IntrinsicValue, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
 		return v.declared(f, expr, read)
 	case ir.ReceiverValue:
 		owner := ir.EnclosingDeclaration(f, expr.Input)
@@ -245,23 +264,26 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		}
 		return input, nil
-	case ir.ElementValue, ir.ContextualElement:
+	case ir.ElementValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
 		input, err := v.apparentType(input, read)
 		if err != nil {
 			return ir.Type{}, err
 		}
-		t := element(input)
-		if t.Known() && expr.Selector.End != 0 {
-			index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
-			if len(index) != 1 || index[0].Intrinsic != ir.Number || len(index[0].Layers) != 0 {
-				return ir.Type{}, nil
-			}
-			t.Confidence = t.Confidence.Weaker(index[0].Confidence)
+		p := v.projection(read)
+		switch expr.Op {
+		case ir.IterationValue:
+			return p.Element(input)
+		case ir.BindingElement:
+			return p.Binding(input, expr.Position)
+		case ir.IndexedValue:
+			return p.Index(input, expr.Position)
 		}
-		if expr.Op == ir.ContextualElement {
-			t.Confidence = t.Confidence.Weaker(ir.Constrained)
+		index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
+		if len(index) != 1 || index[0].Intrinsic != ir.Number || len(index[0].Layers) != 0 {
+			return ir.Type{}, nil
 		}
-		return t, nil
+		input.Confidence = input.Confidence.Weaker(index[0].Confidence)
+		return types.ArrayElement(input), nil
 	case ir.AwaitValue:
 		if !wrappedBy(input, ir.PromiseLayer) {
 			return ir.Type{}, nil
@@ -271,7 +293,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		}
 		return input, nil
 	case ir.MethodResult:
-		if expr.ArrayResult != 0 {
+		if expr.ArrayResult != 0 || v.builtins != nil && input.Parameter.Owner.Path != "" {
 			apparent, err := v.apparentType(input, read)
 			if err != nil {
 				return ir.Type{}, err
@@ -310,10 +332,16 @@ func (v *valueResolver) methodResult(f ir.Facts, input ir.Type, expr ir.ValueExp
 		case ir.PreserveArray:
 			return input, nil
 		case ir.SelectElement:
-			return element(input), nil
+			return types.ArrayElement(input), nil
 		case ir.MapArray, ir.FlatMapArray:
 			result, err := v.mappedArray(f, expr, read)
 			result.Confidence = result.Confidence.Weaker(input.Confidence)
+			return result, err
+		}
+	}
+	if v.builtins != nil {
+		result, err := v.builtins.MethodResult(input, expr.Name, v.projection(read))
+		if err != nil || result.Known() {
 			return result, err
 		}
 	}

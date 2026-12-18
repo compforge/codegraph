@@ -41,7 +41,7 @@ type ValueFlow struct {
 	Elements map[Span][]ArrayElement
 }
 
-// A spread contributes the elements of its operand, one array layer down.
+// A spread contributes the type yielded by its operand.
 type ArrayElement struct {
 	Span
 	Spread bool
@@ -109,11 +109,13 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
-	Op       ValueOp
-	Compound *Composition[ValueExpr]
+	Op        ValueOp
+	Intrinsic IntrinsicType
+	Position  int // zero-based literal index or destructuring slot
+	Compound  *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
-	// Application identifies the named type or call that supplies type arguments.
+	// Application identifies the type expression or call that supplies ordered arguments.
 	Application     Span
 	Input           Span
 	Alternative     Span // second operand of a ChoiceValue
@@ -142,6 +144,7 @@ type TypeLayer uint8
 const (
 	ArrayLayer TypeLayer = iota + 1
 	PromiseLayer
+	IterableLayer   // Carries a yielded type without granting indexed access.
 	EnumValueLayer  // The enum object has read-only constant members.
 	ClassValueLayer // The class itself exposes static members, distinct from its instances.
 )
@@ -150,7 +153,7 @@ type ValueOp uint8
 
 const (
 	NamedType ValueOp = iota + 1
-	NumberType
+	IntrinsicValue
 	ArrayValue
 	ObjectType
 	FunctionType
@@ -167,7 +170,9 @@ const (
 	MemberValue
 	MethodResult
 	AwaitValue
-	ContextualElement
+	IterationValue // for-of uses the iteration protocol.
+	BindingElement // A fixed position in a destructuring pattern.
+	IndexedValue   // A literal index, distinct from a computed ElementValue.
 )
 
 // A TypeContext comes from a written annotation or a positional argument

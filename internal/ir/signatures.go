@@ -25,10 +25,11 @@ type InferenceConstraint struct {
 	Layers   []TypeLayer
 }
 
-// TypeProjection selects an operand of a named generic application.
-// Its symbol must match before the operand slot has meaning.
+// TypeProjection selects a slot only after the declaration or intrinsic
+// identity and surrounding layers match the signature.
 type TypeProjection struct {
-	Layers []TypeLayer
-	Symbol SymbolID
-	Slot   int
+	Layers    []TypeLayer
+	Symbol    SymbolID
+	Intrinsic IntrinsicType
+	Slot      int
 }

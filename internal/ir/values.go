@@ -57,17 +57,21 @@ type Substitution struct {
 }
 
 // IntrinsicType identifies facts that have no declaration in the build.
-type IntrinsicType uint8
+type IntrinsicType string
 
 const (
-	Number     IntrinsicType = iota + 1
-	EmptyArray               // An empty literal provides no element candidate at a join.
+	Number     IntrinsicType = "number"
+	EmptyArray IntrinsicType = "empty_array"
+	Tuple      IntrinsicType = "tuple"
 )
 
 // Type preserves symbolic parameters, named and structural types, and
 // compositions. A known type need not have a concrete member scope yet.
 type Type struct {
-	Intrinsic  IntrinsicType
+	Intrinsic IntrinsicType
+	// Written applications refer to lazy slots at Application. Synthesized
+	// tuples have no source site and carry their ordered operands directly.
+	Operands   []Type
 	Parameter  TypeParameter
 	Bindings   []Substitution
 	Symbol     SymbolID
@@ -96,7 +100,7 @@ const (
 )
 
 func (t Type) Known() bool {
-	return t.Intrinsic != 0 || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
+	return t.Intrinsic != "" || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
 }
 
 type TypeSet []Type
@@ -145,7 +149,8 @@ func (old Type) SameType(next Type) bool {
 			return false
 		}
 	}
-	return old.Intrinsic == next.Intrinsic && old.Parameter == next.Parameter && slices.Equal(old.Bindings, next.Bindings) &&
+	return old.Intrinsic == next.Intrinsic && slices.EqualFunc(old.Operands, next.Operands, Type.SameType) &&
+		old.Parameter == next.Parameter && slices.Equal(old.Bindings, next.Bindings) &&
 		old.Symbol == next.Symbol && old.Structural == next.Structural && old.Application == next.Application &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)
 }
