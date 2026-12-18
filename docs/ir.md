@@ -14,6 +14,16 @@
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
 
+## 分支与路径条件
+
+[Guard](../internal/ir/flow.go) 把词法绑定与[Predicate](../internal/ir/conditions.go) 关联起来。
+`FlowEdge.Truth` 表示分支对应的条件结果，`Predicate.Positive` 表示该边肯定还是否定谓词。
+例如 `x.kind !== "a"` 的真边否定 `LiteralEquality`。每条边独立持有 Guard，绑定类操作数不会修改可复用的单文件 Facts。
+
+`FlowCondition` 是同一读取位置已知成立的谓词合取。它可以先于接收者类型存在。
+`Graph.Conditions` 保存这些事实，[类型收窄](analysis.md#控制流与类型收窄)按需读取，
+公共图仅发布能据此确定的目标与证据。
+
 ## 共享索引
 
 语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。

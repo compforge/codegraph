@@ -24,9 +24,26 @@ func (v *valueResolver) inference() inference.Analysis {
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	solver := r.values(ctx, g, limit).inference()
 	for _, path := range paths {
+		if len(g.Flow[path].Operands) == 0 {
+			continue
+		}
 		for site := range g.Flow[path].Operands {
 			if err := solver.Solve(ctx, ir.ExpressionKey{Path: path, Span: site}); err != nil {
 				return err
+			}
+		}
+		// Bind before joining paths. Two different spellings or source sites
+		// may test the same class, while a shadowed name may not.
+		for _, block := range g.Flow[path].Blocks {
+			for _, edge := range block.Successors {
+				guard := edge.Guard
+				if guard == nil || guard.Kind != ir.InstanceOf {
+					continue
+				}
+				values := g.Values.Read(ir.ExpressionKey{Path: path, Span: guard.Operand})
+				if len(values) == 1 && len(values[0].Layers) == 1 && wrappedBy(values[0], ir.ClassValueLayer) {
+					guard.Class = &values[0]
+				}
 			}
 		}
 	}
@@ -106,11 +123,11 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 		fn := v.graph.Flow[site.Path].Functions[site.Span]
 		return v.joinValueTypes(site.Path, fn.Returns, fn.Async, read)
 	}
-	if t := v.graph.Narrowed[site.Path][site.Span].Instance; t.Known() {
+	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
 		return ir.TypeSet{t}, nil
 	}
 	types, err := v.inferValue(site, read, member)
-	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Narrowed[site.Path]) == 0 {
+	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Conditions[site.Path]) == 0 {
 		return types, err
 	}
 	return v.narrow(site, types[0])

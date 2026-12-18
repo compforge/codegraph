@@ -4,7 +4,7 @@ import "github.com/compforge/codegraph/internal/ir"
 
 // An unshadowed isinstance tests a value against a runtime class. The class
 // operand still needs ordinary name binding and expression inference.
-func (b *flowBuilder) instanceTest(e *Expression) (*ir.TypeGuard, bool) {
+func (b *flowBuilder) instanceTest(e *Expression) (*ir.Guard, bool) {
 	positive := true
 	for len(e.Children) == 1 && (e.Kind == "parenthesized_expression" || e.Kind == "not_operator") {
 		if e.Kind == "not_operator" {
@@ -38,5 +38,5 @@ func (b *flowBuilder) instanceTest(e *Expression) (*ir.TypeGuard, bool) {
 		b.Operands = make(map[Span]ir.ValueExpr)
 	}
 	b.Operands[typ.Span] = operand
-	return &ir.TypeGuard{Variable: ir.FlowVariable{Name: obj.Text}, Class: typ.Span}, positive
+	return &ir.Guard{Variable: ir.FlowVariable{Name: obj.Text}, Operand: typ.Span, Predicate: ir.Predicate{Kind: ir.InstanceOf}}, positive
 }

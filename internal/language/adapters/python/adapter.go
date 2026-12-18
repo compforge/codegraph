@@ -8,6 +8,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/compforge/codegraph/internal/analysis/flow"
+	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
@@ -43,7 +44,8 @@ func Passes() pass.Set {
 	passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
 	passes[pass.Exports] = exports
 	passes[pass.GuardOperands] = rules.GuardOperands
-	passes[pass.TypeNarrowing] = flow.NarrowTypes
+	passes[pass.FlowConditions] = flow.FindConditions
+	passes[pass.TypeNarrowing] = types.NarrowInstances
 	passes[pass.Inference] = rules.Inference
 	return passes
 }

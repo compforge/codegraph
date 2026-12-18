@@ -12,7 +12,7 @@ import (
 // analysis or weakens a must analysis and reports whether the input changed.
 type forwardAnalysis[S any] struct {
 	transfer func(S, ir.BasicBlock)
-	guard    func(S, *ir.TypeGuard)
+	guard    func(S, *ir.Guard, *ir.Graph) error
 	join     func(S, S, *ir.Graph) (bool, error)
 }
 
@@ -48,7 +48,9 @@ func solveForward[V any, S ~map[ir.FlowVariable]V](ctx context.Context, g *ir.Gr
 			guarded := edge.Guard != nil && analysis.guard != nil
 			if guarded {
 				incoming = maps.Clone(out)
-				analysis.guard(incoming, edge.Guard)
+				if err := analysis.guard(incoming, edge.Guard, g); err != nil {
+					return err
+				}
 			}
 			current := inputs[edge.To]
 			if current == nil {

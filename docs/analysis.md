@@ -7,6 +7,7 @@
 |---|---|---|
 | `item` 对应哪个局部绑定 | `Facts.Lexical` | [作用域与遮蔽](frontend.md#单文件作用域分析) |
 | 哪些写入可能到达这里 | `Index.Reaching` | [到达定义](#到达定义)与[控制流](#控制流与类型收窄) |
+| 此处每一条到达路径都能证明什么 | `Conditions` | [路径条件与类型收窄](#控制流与类型收窄) |
 | `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.Modules`、`Index.Exports`、`Index.BoundImports` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
 | `await Factory.open()` 的结果是什么类型 | `Signatures`、`Values` | [表达式与类型](#表达式值类型与绑定) |
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
@@ -18,14 +19,14 @@
 ## 控制流与绑定
 
 词法作用域确定名称归属。控制流分析进一步区分同一名称在不同路径上的取值。
-到达定义为模块导出和名称绑定提供输入。类型收窄还需要引用已经绑定的类值，因此安排在 `guard operands` 之后。
-两者共用[前向数据流算法](#数据流求解)。
+到达定义和路径条件共用[前向数据流算法](#数据流求解)。到达定义为模块导出和名称绑定提供输入。
+路径条件要能识别两处测试中的同一个类，因此在 `guard operands` 绑定类对象后传播。
 
 ### 到达定义
 
 `control flow` 将语句转换为[控制流图](../internal/ir/flow.go)（CFG）。语言适配器按实际求值顺序登记读取、写入和删除。
 Python 用独立入口隔离函数和类体。TS / TSX 在同一函数中还需要区分块级绑定，因此 `FlowVariable` 同时记录名称和所属作用域。
-两种前端都用 `Split` 将条件和类型证据附到分支上，再用 `Join` 连接仍会执行后续语句的路径。
+两种前端都用 `Split` 将谓词和真假方向附到分支上，再用 `Join` 连接仍会执行后续语句的路径。
 [Reaching Definitions](../internal/analysis/flow/reaching.go) 在 CFG 上向前传播每个名称可能来自的写入位置。写入产生一个新定义并替换旧定义，
 删除使名称失去当前值。汇合处取可达前驱的并集，`return` 和 `raise` 结束的路径不参与后续汇合。
 
@@ -58,27 +59,28 @@ def encode(x):
     return x.to_json()
 ```
 
-[Python 适配器](../internal/language/adapters/python/flow.go) 将语句和条件表达式转换为[基本块与控制流边](../internal/ir/flow.go)。
-上例中，条件为真时函数返回，假边携带 `TypeGuard`，说明沿这条路径的 `x` 是被测类的实例。
-`names` 解析 `Message` 的声明，`guard operands` 求出它的类对象类型。此时仍不需要给参数 `x` 指定一个全局类型。
+[Python 适配器](../internal/language/adapters/python/flow.go) 将 `isinstance` 降为 `InstanceOf` 谓词。
+上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
+[TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go) 对 `instanceof` 使用相同的谓词。
+`guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
 
-[类型收窄](../internal/analysis/flow/narrowing.go)沿可达路径传播证据。写入使旧证据失效，汇合处仅保留每条到达路径都支持的相同类型。
-结果按文档和使用位置写入 `Graph.Narrowed`。`inference` 在该位置选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
-[阶段测试](../internal/pass/pipeline/narrowing_test.go)验证类对象、实例和方法声明的身份，公有图只发布可用的引用与依赖。
+[Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
+汇合处取所有可达前驱的交集。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
+重新赋值或删除使该绑定的条件失效，写入成员清除该根上的成员条件。短路求值只在实际经过测试的路径上引入条件。
+收敛后，`Graph.Conditions` 按读取位置记录该处成立的条件。空集合表示没有共同证明，不能据此断定路径不可达。
 
-[TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go)把 `instanceof` 转成同一种 `TypeGuard`。
-例如 `if (!(x instanceof Message)) throw error` 的继续路径上，`x` 可以使用 `Message` 的实例成员。
-右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
-[阶段测试](../internal/pass/pipeline/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
+[类型系统](../internal/analysis/types/narrowing.go) 分两步消费这些条件。
 
-判别联合类型需要等到接收者类型可用后才能筛选候选。适配器记录必选成员的字面量集合，
-并为 `x.current.kind === "a"` 的真、假边分别提供相等和排除条件。
-[类型收窄](../internal/analysis/flow/narrowing.go)按词法绑定传播条件，在汇合处取交集。
-重赋值清除该绑定的证据，写入成员清除该根上的判别条件。短路表达式只合并结果相同的路径。
+1. `type narrowing` 可直接从肯定的实例测试得出实例类型，按位置写入 `Graph.Narrowed`。
+   上例中 `inference` 据此选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
+2. 成员条件需要等到 `inference` 求出联合类型，再[在读取处筛选候选](../internal/language/module/narrowing.go)。
+   例如 `if (x.current.ok)` 的测试本身仍读取全部候选。若两个分支的 `ok` 分别为字面量 `true` 和 `false`，
+   真边上的 `x.current` 只保留前者。`x.other` 和声明类型都不受影响。
+   同一步也处理字面量比较和[属性存在性测试](languages.md#联合类型的条件收窄)。
 
-`inference` 求出该位置的接收者类型后，[按路径应用条件](../internal/language/module/discriminants.go)。
-例如 `x.current` 的条件不会改变 `x.other`。比较本身保留所有可能的成员目标。
-筛选沿用类型分析预算，后续成员选择和依赖投影使用同一份结果。
+路径传播消耗 `FlowSteps`，类型筛选消耗 `TypeSteps`。条件只保留有限的共同事实，复杂析取在汇合后可能丢失精度。
+[阶段测试](../internal/pass/pipeline/narrowing_test.go)验证绑定、条件、实例和成员选择的先后关系，
+[路径测试](../internal/analysis/flow/conditions_test.go)验证写入失效和预算边界。
 
 ## 模块导出表
 
@@ -144,7 +146,7 @@ x()                         # second.run
 `Index.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
 因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
 对于异常处理等缺少完整控制流边的区域，Python 适配器将其标为 `InvalidateWrites`，并用 `UnknownWrites` 记录其中可能改写的名称。
-类型收窄在此丢弃路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
+Flow Conditions 在此清空路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
 
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
 在[模块导出表](#模块导出表)的例子中，`app.js` 的导入项同时保留供导航使用的 `bridge.ts` 转导出项和可调用的 `impl.tsx` 声明。
@@ -426,7 +428,9 @@ list().map(entry => entry.row).forEach(row => row.save())
 以 `if (x instanceof Holder) x.job.Run()` 为例，`Holder.job` 的声明类型为 `Job`。
 
 ```text
-guard operands → type narrowing
+guard operands → flow conditions
+                       ↓
+                  type narrowing
                        ↓
 inference         type(x) = Holder
                        ↓
@@ -471,7 +475,7 @@ references → calls → discover uses → roles → lower dependencies
 | Pass | 基本块内的变化 | 到达同一位置的多条路径如何合并 |
 |---|---|---|
 | Reaching Definitions | 写入替换旧定义，删除置为未绑定 | 取定义位置的并集，保留任何一条路径上的未绑定可能 |
-| Type Narrowing | 条件边可证明类型，写入使旧证明失效 | 保留所有路径共同支持的实例类型和判别条件，取较弱的证据精度 |
+| Flow Conditions | 分支边引入带方向的谓词，写入使相关条件失效 | 取共同谓词的交集，类对象取较弱的证据精度 |
 
 ```python
 f = a

@@ -35,6 +35,50 @@ func literal(n *gts.Node, lang *gts.Language, src []byte) (ir.Literal, bool) {
 	return ir.Literal{Kind: kind, Value: text}, true
 }
 
+func hasBase(decl *gts.Node, lang *gts.Language) bool {
+	for i := 0; i < decl.NamedChildCount(); i++ {
+		if decl.NamedChild(i).Type(lang) == "extends_type_clause" {
+			return true
+		}
+	}
+	return false
+}
+
+// +spec=Absence is evidence only for a fully understood property list.
+// +why=An index signature, computed key or unresolved base can supply other names.
+// +link=component://docs/languages.md
+func (r *typeReader) recordProperties(site, body *gts.Node) {
+	if site == nil || body == nil || body.HasError() {
+		return
+	}
+	props := map[string]bool{}
+	for i := 0; i < body.NamedChildCount(); i++ {
+		m := body.NamedChild(i)
+		switch m.Type(r.lang) {
+		case "comment":
+			continue
+		case "property_signature", "method_signature":
+		default:
+			return
+		}
+		name := m.ChildByFieldName("name", r.lang)
+		if name == nil || name.Type(r.lang) != "property_identifier" {
+			return
+		}
+		props[name.Text(r.f.Source)] = !optionalMember(m, r.lang)
+	}
+	r.f.Values.Properties[syntax.NodeSpan(site)] = props
+}
+
+func optionalMember(n *gts.Node, lang *gts.Language) bool {
+	for i := 0; i < n.ChildCount(); i++ {
+		if n.Child(i).Type(lang) == "?" {
+			return true
+		}
+	}
+	return false
+}
+
 // Optional or open-ended tags cannot exclude a constituent. Preserve only
 // complete literal domains, including unions of multiple literal values.
 func (r *typeReader) recordLiterals(n *gts.Node) {
@@ -42,10 +86,8 @@ func (r *typeReader) recordLiterals(n *gts.Node) {
 	if name == nil || ann == nil {
 		return
 	}
-	for i := 0; i < n.ChildCount(); i++ {
-		if n.Child(i).Type(r.lang) == "?" {
-			return
-		}
+	if optionalMember(n, r.lang) {
+		return
 	}
 	r.recordDomain(syntax.NodeSpan(name), r.expressions[syntax.NodeSpan(ann)])
 }
@@ -99,21 +141,36 @@ func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *branchT
 	if !ok {
 		return nil
 	}
+	return r.memberTest(access, ir.Predicate{Kind: ir.LiteralEquality, Value: tag}, exclude)
+}
+
+func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *branchTest {
 	selector := access.ChildByFieldName("property", r.lang)
-	receiver := access.ChildByFieldName("object", r.lang)
-	if receiver == nil || selector == nil || selector.Type(r.lang) != "property_identifier" {
+	if selector == nil || selector.Type(r.lang) != "property_identifier" {
 		return nil
 	}
-	root, path := r.file.Values.AccessPath(syntax.NodeSpan(receiver))
-	if root.End == 0 {
+	p.Member = selector.Text(r.file.Source)
+	return r.receiverTest(access.ChildByFieldName("object", r.lang), p, negate)
+}
+
+func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool) *branchTest {
+	if receiver == nil {
 		return nil
 	}
-	v, ok := r.variable(syntax.NodeAtExactRange(access, uint32(root.Start), uint32(root.End)))
+	root := receiver
+	if receiver.Type(r.lang) != "identifier" {
+		site, path := r.file.Values.AccessPath(syntax.NodeSpan(receiver))
+		if site.End == 0 {
+			return nil
+		}
+		root = syntax.NodeAtExactRange(receiver, uint32(site.Start), uint32(site.End))
+		p.Path = path
+	}
+	v, ok := r.variable(root)
 	if !ok {
 		return nil
 	}
-	test := ir.Discriminant{Path: path, Member: selector.Text(r.file.Source), Value: tag, Exclude: exclude}
-	return &branchTest{variable: v, discriminant: test}
+	return &branchTest{guard: ir.Guard{Variable: v, Predicate: p}, negate: negate}
 }
 
 func (r flowReader) memberWrite(n *gts.Node, out *[]flowAction) {

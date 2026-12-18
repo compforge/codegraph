@@ -29,7 +29,7 @@
 例如 `const c = createClient(); c.send()` 中，`c` 在本文件声明，`send` 可能定义在另一个文件。
 如果按变量的声明文件直接裁掉整个表达式，调用目标也会丢失。`O1` 在四个位置分别选择工作。
 
-1. **数据流**。到达定义保留模块出口、导入、歧义绑定、调用目标和具名回调需要的名字。类型收窄保留可能作为接收者或通过别名、分支操作数参与推导的受保护变量。
+1. **数据流**。到达定义保留模块出口、导入、歧义绑定、调用目标和具名回调需要的名字。路径条件分析保留可能作为接收者或通过别名、分支操作数参与推导的受保护变量。
    对保留的名字跟踪写入、删除、失效和循环回边，维持控制流的可达性。无法区分同名变量时保留各作用域的读写。
 2. **绑定**。仅跳过已经证明指向当前 callable 自身局部变量或常量的普通读写。调用目标、成员、捕获及尚未确定归属的引用继续解析。
    表达式和函数值仍可读取单文件操作数事实，所以 `createClient` 的返回类型可以参与 `send` 的选择。
@@ -82,7 +82,7 @@ def poll(c):
 | Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
 | Type Hierarchy | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
-| Binding and Inference | names → signatures → callables → guard operands → type narrowing → inference | 名称绑定、签名、函数候选、声明类型、使用位置的类型证明、表达式类型和联合求解的成员选择 |
+| Binding and Inference | names → signatures → callables → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
@@ -99,8 +99,8 @@ def poll(c):
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
-| [Python](../internal/language/adapters/python/adapter.go) | 在 control flow 解释分支与读写，复用 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 control flow 解释分支与块级绑定，复用 reaching definitions、guard operands、type narrowing 和 inference，另参与 contracts 和 signatures |
+| [Python](../internal/language/adapters/python/adapter.go) | 在 control flow 解释分支与读写，复用 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 control flow 解释分支与块级绑定，复用 reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts 和 signatures |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -114,7 +114,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 各 Pass 的中间状态都属于本轮 Semantic Graph。[共享索引](ir.md#共享索引)记录事实如何标识和查找。
 
 [默认顺序](#编译顺序)由事实何时可用决定。先计算到达定义，Python 的导出规则才能按模块正常出口选择可见名称。
-类型收窄只需要先求出类型测试中的类值。完整的接收者推导在收窄之后启动，让链式表达式从第一次读取起就使用该位置的类型。
+先绑定测试中的类值，再沿 CFG 传播路径条件。实例类型可以立即收窄，成员条件则等到接收者推导时使用。
 
 | Pass | 读取 | 产生 |
 |---|---|---|
@@ -135,8 +135,9 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型、泛型实参推导约束 |
 | callables | 值名称绑定、函数声明、到达定义与别名 | 按调用位置或回调实参位置索引的函数候选及绑定依据 |
 | guard operands | 控制流中的类型测试、名称和导入绑定 | 类型测试使用的类值 |
-| type narrowing | 控制流、写入和类型测试的求值结果 | 只在特定使用位置成立的类型 |
-| inference | 名称、函数候选、签名、实参位置、返回表达式、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[泛型实参](analysis.md#泛型实参推导)、[回调形参的期望类型](analysis.md#上下文类型)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
+| flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
+| type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的实例类型 |
+| inference | 名称、函数候选、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[泛型实参](analysis.md#泛型实参推导)、[回调形参的期望类型](analysis.md#上下文类型)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |

@@ -40,8 +40,13 @@ func TestPythonNarrowingStages(t *testing.T) {
 			if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ir.ClassValueLayer || len(c.Narrowed) != 0 {
 				t.Fatalf("guard type: %+v", types)
 			}
+		case "flow conditions":
+			cond := c.Conditions["app.py"][receiver]
+			if len(cond) != 1 || !cond[0].Positive || cond[0].Kind != ir.InstanceOf || cond[0].Class == nil || cond[0].Class.Symbol.Anchor != class || len(c.Narrowed) != 0 {
+				t.Fatalf("expected bound condition before narrowing: %+v", cond)
+			}
 		case "type narrowing":
-			typ := c.Narrowed["app.py"][receiver].Instance
+			typ := c.Narrowed["app.py"][receiver]
 			if typ.Symbol.Anchor != class || len(typ.Layers) != 0 || len(c.Selections) != 0 {
 				t.Fatalf("instance: %+v", typ)
 			}
@@ -88,7 +93,7 @@ export type Both = A | B`
 			var guards int
 			for _, block := range flow.Blocks {
 				for _, edge := range block.Successors {
-					if edge.Guard != nil && edge.Guard.Test.Member == "kind" && edge.Guard.Test.Exclude != edge.Truth {
+					if edge.Guard != nil && edge.Guard.Kind == ir.LiteralEquality && edge.Guard.Member == "kind" && edge.Guard.Positive == edge.Truth {
 						guards++
 					}
 				}
@@ -96,12 +101,12 @@ export type Both = A | B`
 			if len(domains) != 2 || guards != 2 || len(flow.Operands) != 0 {
 				t.Fatalf("domains %v, flow %+v", domains, flow)
 			}
-		case "type narrowing":
+		case "flow conditions":
 			for _, name := range []string{"left", "right"} {
 				x := strings.Index(src, "x."+name)
 				root := ir.Span{Start: x, End: x + 1}
-				got := c.Narrowed["read.ts"][root].Tests
-				want := ir.Discriminant{Member: "kind", Value: ir.Literal{Kind: "string", Value: "a"}, Exclude: name == "right"}
+				got := c.Conditions["read.ts"][root]
+				want := ir.Predicate{Kind: ir.LiteralEquality, Member: "kind", Value: ir.Literal{Kind: "string", Value: "a"}, Positive: name == "left"}
 				if len(got) != 1 || got[0] != want {
 					t.Fatalf("%s: %v", name, got)
 				}

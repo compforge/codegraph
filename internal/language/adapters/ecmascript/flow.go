@@ -80,13 +80,11 @@ const (
 )
 
 type branchTest struct {
-	variable     ir.FlowVariable
-	discriminant ir.Discriminant
-	class        Span
-	operand      ir.ValueExpr
+	guard   ir.Guard
+	negate  bool
+	operand ir.ValueExpr
 }
 
-// +spec=Only an instanceof outcome proving membership carries a class guard.
 // +case=component://tests/semantics/typescript_flow_test.go
 // +link=component://docs/compiler.md
 func controlFlow(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -187,17 +185,16 @@ func (c *flowCondition) split(flow *flowBuilder, at int) (int, int) {
 	}
 	at = lowerFlow(flow, at, c.actions, nil)
 	test := c.test
-	var guard *ir.TypeGuard
-	if test != nil && test.discriminant.Member != "" {
-		guard = &ir.TypeGuard{Variable: test.variable, Test: test.discriminant}
-	} else if test != nil {
+	if test == nil {
+		return flow.Split(at, c.site, nil, true)
+	}
+	if test.guard.Kind == ir.InstanceOf {
 		if flow.Operands == nil {
 			flow.Operands = map[Span]ir.ValueExpr{}
 		}
-		flow.Operands[test.class] = test.operand
-		guard = &ir.TypeGuard{Variable: test.variable, Class: test.class}
+		flow.Operands[test.guard.Operand] = test.operand
 	}
-	return flow.Split(at, c.site, guard, true)
+	return flow.Split(at, c.site, &test.guard, !test.negate)
 }
 
 // +spec=Continue runs a for increment before the next test. A do body

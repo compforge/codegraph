@@ -56,7 +56,7 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 						needed[guard.Variable.Name] = true
 					} else {
 						block.Successors[i].Guard = nil
-						delete(flow.Operands, guard.Class)
+						delete(flow.Operands, guard.Operand)
 					}
 				}
 			}

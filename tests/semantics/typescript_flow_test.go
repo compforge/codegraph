@@ -186,6 +186,26 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		{"negation", `if (!(x.kind === "a")) throw 0; x.run().onlyA`, []string{"A.onlyA", "A.run"}},
 		{"number", `return x.code === 2 ? x.onlyB : x.onlyA`, []string{"A.onlyA", "B.onlyB"}},
 		{"bool", `return x.ok === false || x.onlyA`, []string{"A.onlyA"}},
+		{"optional on both paths", "function f(a:A|{onlyA?:string}){if('onlyA' in a)a.run()}", nil},
+		{"optional truth", "function f(a:A|{ok?:false}){if(a.ok)a.onlyA}", nil},
+		{"open truth", "function f(a:A|{ok:boolean}){if(a.ok)a.onlyA}", nil},
+		{"extends", "interface C extends Missing {other:string} function f(a:A|C){if('onlyA' in a)a.onlyA}", nil},
+		{"unlisted property", "function f(a: A | { [k:string]: string; extra:string }){if('missing' in a)a.extra}", nil},
+		{"unknown shape only", "interface Extra extends Missing { extra:string } function f(a: A | Extra){if('missing' in a)a.extra}", nil},
+		{"dynamic key", "const key='onlyA';if(key in x)x.onlyA", nil},
+		{"member join", "if(x.ok && flag)x.onlyA;else x.onlyB; x.onlyA", []string{"A.onlyA"}},
+		{"presence exit", "if(!('onlyA' in x))return; x.run().onlyA", []string{"A.onlyA", "A.run"}},
+		{"short presence", "return 'onlyA' in x && x.onlyA", []string{"A.onlyA"}},
+		{"truth", "if(x.ok) return x.onlyA; x.onlyB", []string{"A.onlyA", "B.onlyB"}},
+		{"negate truth", "return !x.ok ? x.onlyB : x.onlyA", []string{"A.onlyA", "B.onlyB"}},
+		{"presence", "if ('onlyA' in x) x.onlyA; else x.onlyB", []string{"A.onlyA", "B.onlyB"}},
+		{"nested presence", "if ('onlyA' in pair.current) {pair.current.onlyA;pair.other.onlyA}", []string{"A.onlyA"}},
+		{"nested truth", "if (!pair.current.ok) return;pair.current.onlyA", []string{"A.onlyA"}},
+		{"optional presence", "function f(a: A | {maybe?: string}){if(!('maybe' in a))a.onlyA}", nil},
+		{"open presence", "function f(a: A | {[k:string]: string}){if('onlyA' in a)a.onlyA}", nil},
+		{"unknown truth", "function f(a: A | {ok: string}){if(a.ok)a.onlyA}", nil},
+		{"invalidate", "if('onlyA' in x){x=y;x.onlyA}", nil},
+		{"mutate", "if(x.ok){x.ok=false;x.onlyA}", nil},
 		{"short", `return x.kind === "a" && x.onlyA`, []string{"A.onlyA"}},
 		{"conjunction", `if(x.kind==="a" && flag) x.onlyA; else x.onlyB`, []string{"A.onlyA"}},
 		{"disjunction", `if(x.kind!=="a" || flag) return; x.onlyA`, []string{"A.onlyA"}},
@@ -223,7 +243,7 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 						}
 						n, _ := g.Node(r.Target)
 						switch n.Name {
-						case "onlyA", "onlyB", "label", "run":
+						case "onlyA", "onlyB", "label", "run", "extra":
 							if n.Location.Path != "model.ts" || r.Confidence != cg.Constrained || (n.Name == "run") != (r.Kind == cg.Calls) {
 								t.Fatalf("unexpected proof: %v", r)
 							}
