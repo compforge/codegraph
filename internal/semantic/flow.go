@@ -3,10 +3,18 @@ package semantic
 // ControlFlow contains independent entries for the module and its nested
 // definitions. Block numbers carry no execution order.
 type ControlFlow struct {
-	Entries  []int
-	Blocks   []BasicBlock
-	Exit     int                // normal file exit, or -1 when all paths terminate
-	Operands map[Span]ValueExpr // runtime operands required by guards
+	Functions map[Span]FunctionSummary // callable name → reachable result operands
+	Entries   []int
+	Blocks    []BasicBlock
+	Exit      int                // normal file exit, or -1 when all paths terminate
+	Operands  map[Span]ValueExpr // runtime operands required by guards
+}
+
+// FunctionSummary describes value-producing exits for one callable. Inference
+// solves their joint type at ResultKey, independently of the callable value.
+type FunctionSummary struct {
+	Returns []Span
+	Async   bool
 }
 
 type BasicBlock struct {

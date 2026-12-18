@@ -80,6 +80,10 @@ type valueResolver struct {
 // Both annotated call receivers and member reads ask for the type at
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
+	if site.Result {
+		fn := v.graph.Flow[site.Path].Functions[site.Span]
+		return v.joinValueTypes(site.Path, fn.Returns, fn.Async, read)
+	}
 	if t := v.graph.Narrowed[site.Path][site.Span].Instance; t.Known() {
 		return semantic.TypeSet{t}, nil
 	}
@@ -127,17 +131,7 @@ func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.Re
 		instance.Confidence = instance.Confidence.Weaker(semantic.Constrained)
 		return semantic.TypeSet{instance}, nil
 	case semantic.ChoiceValue:
-		// +spec=A branch with no proof cannot be discarded. A common receiver
-		// requires both branches to resolve to the same type.
-		// +link=component://docs/compiler.md#固定点求解
-		left := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
-		right := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Alternative})
-		if len(left) != 1 || len(right) != 1 || !left[0].SameType(right[0]) {
-			return nil, nil
-		}
-		common := left[0]
-		common.Confidence = common.Confidence.Weaker(right[0].Confidence).Weaker(semantic.Constrained)
-		return semantic.TypeSet{common}, nil
+		return v.joinValueTypes(site.Path, []semantic.Span{expr.Input, expr.Alternative}, false, read)
 	case semantic.AliasValue, semantic.ElementValue, semantic.MemberValue, semantic.MethodResult, semantic.AwaitValue, semantic.ContextualElement:
 		inputs := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) == 0 && expr.Op == semantic.MemberValue {
@@ -285,11 +279,21 @@ func (v *valueResolver) resultType(targets []bindingTarget, receiver semantic.Ty
 	var err error
 	if op == semantic.CallResult || op == semantic.MethodResult || accessor(d) == "get" {
 		results := v.graph.Signatures[target.Ref].Results
-		if len(results) != 1 {
-			return semantic.Type{}, nil
+		if len(results) == 1 {
+			t = results[0]
+			annotation = owner.Values.Results[d.NameSpan]
+		} else {
+			if _, ok := v.graph.Flow[target.Path].Functions[d.NameSpan]; !ok {
+				return semantic.Type{}, nil
+			}
+			types := read(semantic.ResultKey(target.Path, d.NameSpan))
+			if len(types) != 1 {
+				return semantic.Type{}, nil
+			}
+			result := types[0]
+			result.Confidence = result.Confidence.Weaker(target.Confidence)
+			return result, nil
 		}
-		t = results[0]
-		annotation = owner.Values.Results[d.NameSpan]
 	} else {
 		t, err = v.declared(owner, annotation, read)
 	}

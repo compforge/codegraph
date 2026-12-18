@@ -7,14 +7,15 @@ import (
 )
 
 type flowReader struct {
-	file       *Facts
-	lang       *gts.Language
-	program    *flowSyntax
-	parameters map[Span][]flowAction
+	file           *Facts
+	lang           *gts.Language
+	program        *flowSyntax
+	parameters     map[Span][]flowAction
+	collectReturns bool
 }
 
 func extractFlow(f *Facts, tree *gts.Tree) *flowSyntax {
-	program := &flowSyntax{language: f.Language, bodies: [][]flowAction{nil}}
+	program := &flowSyntax{language: f.Language, bodies: []flowBody{{}}}
 	r := flowReader{file: f, lang: tree.Language(), program: program, parameters: map[Span][]flowAction{}}
 	// Parameters enter the function already initialized, before block locals.
 	for _, b := range f.Lexical.Bindings {
@@ -26,7 +27,7 @@ func extractFlow(f *Facts, tree *gts.Tree) *flowSyntax {
 	}
 	var module []flowAction
 	r.walk(tree.RootNode(), &module)
-	program.bodies[0] = module
+	program.bodies[0].actions = module
 	return program
 }
 
@@ -53,11 +54,7 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 	case "import_statement", "type_annotation", "type_alias_declaration", "interface_declaration", "type_arguments", "type_parameters", "comment":
 		return
 	case "function_declaration", "generator_function_declaration", "function_expression", "generator_function", "arrow_function", "method_definition":
-		body := r.parameters[syntax.NodeSpan(n)]
-		r.walk(field("body"), &body)
-		if len(body) > 0 {
-			r.program.bodies = append(r.program.bodies, body)
-		}
+		r.function(n, field("body"))
 		return
 	case "if_statement", "ternary_expression":
 		r.split(field("condition"), field("consequence"), field("alternative"), out)
@@ -77,7 +74,17 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 				return
 			}
 		}
-	case "return_statement", "throw_statement":
+	case "return_statement":
+		var value *gts.Node
+		for i := 0; i < n.NamedChildCount(); i++ {
+			if child := n.NamedChild(i); child.Type(r.lang) != "comment" {
+				value = child
+				break
+			}
+		}
+		r.returnValue(value, out)
+		return
+	case "throw_statement":
 		for i := 0; i < n.NamedChildCount(); i++ {
 			r.walk(n.NamedChild(i), out)
 		}
@@ -252,4 +259,67 @@ func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
 	}
 	r.walk(field("body"), &loop.body)
 	*out = append(*out, flowAction{kind: iterate, loop: loop})
+}
+
+func (r flowReader) function(n, body *gts.Node) {
+	if body == nil {
+		return
+	}
+	fn := flowBody{actions: r.parameters[syntax.NodeSpan(n)]}
+	fn.name, fn.async = r.resultOwner(n)
+	r.collectReturns = fn.name.End != 0
+	if n.Type(r.lang) == "arrow_function" && body.Type(r.lang) != "statement_block" {
+		r.returnValue(body, &fn.actions)
+	} else {
+		r.walk(body, &fn.actions)
+	}
+	if len(fn.actions) > 0 {
+		r.program.bodies = append(r.program.bodies, fn)
+	}
+}
+
+// An annotation owns the contract even if its type cannot be resolved.
+// Generator calls return iterators, not the value of a return statement.
+func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
+	if n.HasError() || n.ChildByFieldName("return_type", r.lang) != nil {
+		return Span{}, false
+	}
+	var async bool
+	for i := 0; i < n.ChildCount(); i++ {
+		switch n.Child(i).Type(r.lang) {
+		case "async":
+			async = true
+		case "*":
+			return Span{}, false
+		}
+	}
+	var name *gts.Node
+	switch n.Type(r.lang) {
+	case "method_definition", "function_declaration":
+		name = n.ChildByFieldName("name", r.lang)
+	case "function_expression", "arrow_function":
+		p := n.Parent()
+		if p == nil || p.ChildByFieldName("type", r.lang) != nil {
+			return Span{}, false
+		}
+		switch p.Type(r.lang) {
+		case "variable_declarator":
+			name = p.ChildByFieldName("name", r.lang)
+		case "pair":
+			name = p.ChildByFieldName("key", r.lang)
+		}
+	}
+	return syntax.NodeSpan(name), async
+}
+
+func (r flowReader) returnValue(value *gts.Node, out *[]flowAction) {
+	r.walk(value, out)
+	exit := flowAction{kind: terminate}
+	if r.collectReturns && value != nil && !nullish(r.file, r.lang, value) {
+		exit.site = syntax.NodeSpan(value)
+		if value.Type(r.lang) == "identifier" {
+			r.file.Values.Values[exit.site] = semantic.ValueExpr{Op: semantic.ValueName, Name: value.Text(r.file.Source)}
+		}
+	}
+	*out = append(*out, exit)
 }
