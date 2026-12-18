@@ -36,7 +36,7 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 		}
 		return wrapType(compoundType(expr.Compound.Kind, parts), expr, semantic.Constrained), nil
 	}
-	if expr.Op == semantic.ObjectType {
+	if expr.Op == semantic.ObjectType || expr.Op == semantic.FunctionType {
 		return semantic.Type{Structural: semantic.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}, nil
 	}
 	if expr.Op == semantic.ConstructedType {

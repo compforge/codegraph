@@ -139,13 +139,6 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 			return err
 		}
 	}
-	for _, hint := range f.Values.Callbacks {
-		if hint.Callee.Op != 0 {
-			if err := record(hint.Callee.Input, hint.Callee); err != nil {
-				return err
-			}
-		}
-	}
 	return nil
 }
 

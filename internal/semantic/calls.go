@@ -66,12 +66,25 @@ func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error 
 	return nil
 }
 
-// ArgumentBinding records observed concrete input to an interface slot.
-// Dispatch can use this evidence without reinterpreting call syntax.
+// ArgumentBinding connects a positional argument to one declared parameter.
+// Both contextual typing and dispatch can use it once the callee is known.
 type ArgumentBinding struct {
-	Site                        SourceLocation
-	Callee                      Ref
-	Slot                        int
+	Site   SourceLocation
+	Callee Ref
+	Slot   int
+}
+
+func (b ArgumentBinding) Parameter(g *Graph) Type {
+	params := g.Signatures[b.Callee].Parameters
+	if b.Slot < 0 || b.Slot >= len(params) {
+		return Type{}
+	}
+	return params[b.Slot]
+}
+
+// InterfaceArgument adds concrete dispatch evidence to a bound argument.
+type InterfaceArgument struct {
+	ArgumentBinding
 	ParameterType, ArgumentType Ref
 }
 

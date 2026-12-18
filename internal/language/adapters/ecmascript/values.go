@@ -16,7 +16,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang, root := tree.Language(), tree.RootNode()
 	flow := &semantic.ValueFlow{
 		Values: map[Span]semantic.ValueExpr{}, Results: map[Span]semantic.ValueExpr{},
-		Callbacks: map[Span]semantic.CallbackParameter{}, Parameters: map[Span][]semantic.ValueExpr{},
+		Contexts: map[Span]semantic.ParameterContext{}, Parameters: map[Span][]semantic.ValueExpr{},
 		TypeParameters: map[Span][]string{}, TypeArguments: map[Span][]semantic.ValueExpr{},
 		Objects: map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
@@ -124,6 +124,14 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		}
 	}
+	// An overload implementation types its own body. Callers can only use
+	// the overload declarations, which require separate signature selection.
+	type overload struct {
+		scope  Span
+		name   string
+		static bool
+	}
+	overloads := map[overload]bool{}
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
 	syntax.Walk(root, func(n *gts.Node) {
 		span := syntax.NodeSpan(n)
@@ -151,6 +159,26 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 					}
 				}
 			}
+		case "function_signature", "method_signature", "function_declaration", "method_definition":
+			scope, name := n.Parent(), field("name")
+			if scope == nil || name == nil {
+				return
+			}
+			if n.Type(lang) == "method_signature" && scope.Type(lang) != "class_body" {
+				return
+			}
+			if scope.Type(lang) == "export_statement" {
+				scope = scope.Parent()
+			}
+			key := overload{syntax.NodeSpan(scope), name.Text(f.Source), flow.Static[syntax.NodeSpan(name)]}
+			switch n.Type(lang) {
+			case "function_signature", "method_signature":
+				overloads[key] = true
+			default:
+				if overloads[key] {
+					delete(flow.Parameters, syntax.NodeSpan(name))
+				}
+			}
 		case "required_parameter", "optional_parameter":
 			// A returned arrow need not have a named signature. Keep the
 			// parameter's own annotation even when its type is unsupported.
@@ -169,9 +197,10 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		case "property_signature":
 			types.recordLiterals(n)
-			types.recordCallbackSignature(n)
-		case "object":
-			types.recordCallbacks(n, arguments)
+		case "function_type":
+			types.recordFunctionType(n)
+		case "object", "arrow_function", "function_expression":
+			types.recordAnnotatedContext(n)
 		case "object_type":
 			// Neighbouring parameters and nested types can declare the same name.
 			for i := 0; i < n.NamedChildCount(); i++ {
@@ -198,7 +227,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[syntax.NodeSpan(left)] = semantic.ValueExpr{Op: semantic.ContextualElement, Input: operand(right)}
 			}
 		case "object_pattern", "array_pattern":
-			if _, ok := flow.Values[span]; ok {
+			if flow.HasOperand(span) {
 				bindPattern(f, lang, n)
 			}
 		case "public_field_definition":
@@ -288,13 +317,10 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				}
 				name, recv := member.Name, member.Input
 				flow.Values[site] = semantic.ValueExpr{Op: semantic.MethodResult, Selector: member.Selector, Input: recv, Name: name, ArrayResult: arrayResult(name)}
-				for _, arg := range arguments[span] {
-					if arg.Index == 0 && arg.Kind == "func_literal" && !arg.Spread {
-						callback := syntax.NodeAtExactRange(n, arg.StartByte, arg.EndByte)
-						bindArrayCallback(flow, lang, callback, name, recv)
-					}
-				}
+			default:
+				return
 			}
+			types.recordArguments(n, site, arguments[span])
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && idx.Type(lang) == "number" {
 				flow.Values[span] = semantic.ValueExpr{Op: semantic.ElementValue, Input: operand(field("object"))}
@@ -348,31 +374,6 @@ func arrayResult(name string) semantic.ValueOp {
 		return semantic.ElementValue
 	}
 	return 0
-}
-
-func bindArrayCallback(flow *semantic.ValueFlow, lang *gts.Language, fn *gts.Node, method string, recv Span) {
-	if fn == nil {
-		return
-	}
-	first, last := 0, 0
-	switch method {
-	case "map", "flatMap", "filter", "find", "findLast", "findIndex", "findLastIndex", "every", "some", "forEach":
-	case "sort", "toSorted":
-		last = 1
-	case "reduce", "reduceRight":
-		first, last = 1, 1
-	default:
-		return
-	}
-	forEachUntypedParameter(fn, lang, func(name *gts.Node, index int) {
-		if index < first || index > last {
-			return
-		}
-		site := syntax.NodeSpan(name)
-		if _, typed := flow.Values[site]; !typed {
-			flow.Values[site] = semantic.ValueExpr{Op: semantic.ContextualElement, Input: recv}
-		}
-	})
 }
 
 func forEachUntypedParameter(fn *gts.Node, lang *gts.Language, bind func(*gts.Node, int)) {

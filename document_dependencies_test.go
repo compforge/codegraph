@@ -210,6 +210,18 @@ func TestReturnInferenceDependency(t *testing.T) {
 	checkCompoundDependencies(t, docs, []string{"Item.label"})
 }
 
+// +case=The callback's contextual parameter reaches a model outside the
+// caller's imports, preserving member evidence at both projection levels.
+// +link=component://docs/analysis.md#上下文类型
+func TestContextualDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte(`import { visit } from "../api/item"; export function read() { visit(row => row.label) }`)},
+		{Path: "api/item.ts", Content: []byte(`import { Item } from "../data/models"; export function visit(cb: (x: Item) => void) {}`)},
+		{Path: "data/models.ts", Content: []byte(`export class Item { label: string }`)},
+	}
+	checkCompoundDependencies(t, docs, []string{"Item.label"})
+}
+
 func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 	t.Helper()
 	for _, level := range []AnalysisLevel{O0, O1, O2} {

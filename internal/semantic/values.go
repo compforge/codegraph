@@ -1,16 +1,29 @@
 package semantic
 
+// The same span can supply independent facts in the inference worklist.
+type ExpressionRole uint8
+
+const (
+	ExpressionType ExpressionRole = iota
+	FunctionResult
+	ExpectedType
+)
+
 // ExpressionKey identifies a detached operand, either a source span or a
 // language-owned pointer to an immutable shape (including synthetic operands).
 type ExpressionKey struct {
 	Path string
 	Span
-	Shape  Extension
-	Result bool // the callable result, distinct from a load of its name
+	Shape Extension
+	Role  ExpressionRole
 }
 
 func ResultKey(path string, name Span) ExpressionKey {
-	return ExpressionKey{Path: path, Span: name, Result: true}
+	return ExpressionKey{Path: path, Span: name, Role: FunctionResult}
+}
+
+func ExpectedTypeKey(path string, at Span) ExpressionKey {
+	return ExpressionKey{Path: path, Span: at, Role: ExpectedType}
 }
 
 // Type identifies a named or anonymous symbol with ordered outer layers,
