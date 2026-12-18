@@ -1,7 +1,7 @@
 # 语言能力与限制
 
 本篇说明语言适配器能从已提供源码中建立哪些证据，以及哪些行为仍缺少静态依据。
-组织身份见 [命名空间组织](namespaces.md)，接入新语言见[语言 Pass 登记](compiler.md#语言如何选择-pass)。
+组织身份见 [命名空间组织](namespaces.md)，接入新语言见[适配器契约](#语言接入)和[语言 Pass 登记](pass.md#语言如何选择-pass)。
 
 ## 查询能力
 
@@ -55,7 +55,7 @@ Go、Python、JS / TS / TSX 共同登记 `calls`、`reads`、`writes`、`uses_ty
 | [Python](../internal/language/adapters/python/capability.go) | `decorates` | Import 保留每项名称和别名，修饰应用连接已保留声明，隐式公开名称不生成 Export |
 | [JS / TS / TSX](../internal/language/adapters/ecmascript/capability.go) | `decorates`，TS / TSX 另有 `implements` | Import / Export 保留具名、default、namespace、通配、侧效应项及 typeOnly，支持嵌套具名 namespace 的显式导出 |
 
-使用位置按[分析级别](compiler.md#分析目标与执行计划)和[发布范围](admission.md#发布实体选择)保留。
+使用位置按[分析级别](pass.md#分析目标与执行计划)和[发布范围](admission.md#发布实体选择)保留。
 `referenceKind` 表示使用角色，`occurs_in` 指向所属声明或 Document。
 目标未知时可保留位置。识别为[外部依赖](build.md#仓内目标与外部依赖)时，无需创建外部符号。
 
@@ -286,7 +286,7 @@ TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择�
 
 ### 可见性与类型关系
 
-[作用域分析](analysis.md#单文件作用域分析)区分函数、块、catch 与循环作用域。
+[作用域分析](frontend.md#单文件作用域分析)区分函数、块、catch 与循环作用域。
 `let` 和 `const` 保留所在块的绑定，`var` 跨过普通块和循环，止于函数、类静态块、命名空间或模块。
 引用与调用共用绑定索引。局部箭头函数能成为调用目标，即使模块内还有同名函数。
 TypeScript 的接口和类型别名提供类型，函数、变量和参数提供值，类和枚举可同时提供两种含义。
@@ -507,7 +507,7 @@ grammar 明确提供 body 边界时，声明节点也保留签名。未知声明
 
 Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示例见
 [TestRegisteredExtension](../api_test.go)。完整组织与绑定规则需要实现内部阶段接口，
-见[语言接入](compiler.md#语言接入)。
+见[语言接入](#语言接入)。
 
 ## 声明到图的覆盖契约
 
@@ -528,3 +528,28 @@ Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示
 词法父级必须在同一文件严格包含子声明范围，因此每个已保留声明有唯一、无环的 encloses 路径。
 
 已知缺口检测不等于全语言完备性：尚未建模的语法仍需由能力说明、语料对照和新增契约测试发现。
+
+## 语言接入
+
+[pass.Func](../internal/pass/pass.go) 定义语言 Pass 的输入，[Adapter](../internal/language/adapters/adapter.go) 组合提取、组织、阶段规则与能力说明。
+具体语言规则集中在 [language/adapters](../internal/language/adapters)。
+共用的语法提取在 [frontend/syntax](../internal/frontend/syntax)，模块绑定在 [language/module](../internal/language/module)。
+[注册项](../internal/language/registry.go)声明实际能力、限制和[参与的 Pass](pass.md#语言如何选择-pass)，
+不保存跨快照可变状态。适配器在[提取](frontend.md)时借用语法树，分析时将结果写入本轮 [IR](ir.md)。
+
+grammar 识别、清单文件名和扩展名别名由 gotreesitter 注册表统一决定。CodeGraph 注册表只选择语义适配器。
+仅注册 grammar 的语言继续使用通用 outline，报告关系解析覆盖缺口。
+
+### 复用编译器库
+
+缺少某类事实时，先看已有依赖或用 Go 实现的编译器库能否直接提供。复用的单位可以小到一个 Pass。
+库的实现语言和它分析的源码语言彼此独立。语言专有的前端由适配器调用，通用算法可以在共享分析阶段复用。
+
+以 Python 的作用域分析为例，编译器符号表可以区分局部名称、全局名称和闭包自由变量。
+适配器还需要把这些分类关联到源码中的声明与使用位置。后续 Pass 才能读取具体的写入、到达定义和导入来源。
+同一名称在函数内属于局部变量，仍不足以确定某次读取能到达哪一次赋值。
+
+选择实现时，先核对库接受的输入和返回的事实。能直接复用当前语法树时，优先共享同一轮解析。
+库需要独立 AST 时，对照固定语料验证位置映射、缺失依赖时能保留的事实，以及解析时间和内存开销。
+适配器将结果转换为脱离库对象的事实，保留证据和未知项。跨文档查询只使用调用方提供的快照。
+同一类事实由一个实现负责，避免两个解析器对同一位置给出互相冲突的绑定。

@@ -3,9 +3,9 @@
 [English](README.md) | 简体中文
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器，将源码快照编译为可查询的依赖图。
-[前端](internal/frontend)逐份提取可复用的单文件事实。多语言以 Semantic Graph 为共享 IR，共用一条默认的[语义分析流水线](docs/compiler.md#编译顺序)。
-语言适配器声明参与哪些 Pass、提供哪些规则。编译器按[分析级别](docs/compiler.md#分析目标与执行计划)逐步细化语义事实。
-[后端](internal/backend)将绑定转换为依赖，选择实体，生成带有源码证据的节点和关系。
+[前端](docs/frontend.md)逐份提取可复用的单文件事实。多语言以 Semantic Graph 为[共享 IR](docs/ir.md)，共用一条默认的[语义分析流水线](docs/pass.md#编译顺序)。
+语言适配器声明参与哪些 Pass、提供哪些规则。编译器按[分析级别](docs/pass.md#分析目标与执行计划)逐步细化语义事实。
+[后端](docs/backend.md)将绑定转换为依赖，选择实体，生成带有源码证据的节点和关系。
 提供同一快照的全部或部分文件，即可从符号、文件和目录三个层次查询依赖，追溯到原始调用位置或声明。
 
 CodeGraph 提供静态代码的**符号依赖视图**，重点描述声明之间的关系及其依据。
@@ -116,7 +116,7 @@ Document、Directory 的图身份由 NodeKind 表达，物料分类统一使用 
 部分文件内名称可以只确定依赖目标，保留为 `uses`。用 `g.RelationsFrom(id, codegraph.Uses)`
 [查询直接依赖](docs/query.md#按依赖查询)时，已细化的调用、读写等关系也会返回。
 仅查看声明结构时使用 `codegraph.O0`。默认 `codegraph.O2` 执行全部支持的分析。
-各级别的范围见[分析目标与执行计划](docs/compiler.md#分析目标与执行计划)。
+各级别的范围见[分析目标与执行计划](docs/pass.md#分析目标与执行计划)。
 
 面向代码阅读和影响分析时，还可设置 `Options{Admission: codegraph.AnalysisAdmission()}`。
 发布图保留类型、函数、全局数据声明及结构上下文，并补入连接核心实体的局部变量或字段。
@@ -138,5 +138,6 @@ import 和源码使用节点不发布。
 | 查询声明、文件和目录的依赖，回查源码位置 | [三层图](docs/graph.md) · [查询示例](docs/query.md) · [命名空间](docs/namespaces.md) |
 | 判断一条边表达什么、依据有多强 | [Kind 与 lowering](docs/kinds.md) · [关系与证据](docs/relations.md) |
 | 理解各语言覆盖范围，为库或平台配置文件引用 | [语言能力](docs/languages.md) · [资源引用](docs/resources.md) |
-| 跟踪一次方法调用，扩展 Pass 或语言规则 | [语义编译](docs/compiler.md) · [绑定与推导](docs/analysis.md) · [开发约定](AGENTS.md) |
+| 跟踪一次方法调用 | [编译总览](docs/compiler.md) · [前端](docs/frontend.md) · [语义分析](docs/analysis.md) · [后端](docs/backend.md) |
+| 增加 Pass 或接入语言 | [IR](docs/ir.md) · [Pass 与 Pipeline](docs/pass.md) · [语言适配器](docs/languages.md#语言接入) · [开发约定](AGENTS.md) |
 | 检查跨文件绑定的正确性和三层依赖保留情况 | [评测方法](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md) |

@@ -1,72 +1,19 @@
-# Semantic Graph 上的绑定与推导
+# Semantic Analysis · 绑定与推导
 
-[编译流程](compiler.md#编译顺序)规定事实何时可用。本篇解释这些事实如何得出，以及材料不足时能保留哪些结论。
+[编译流程](pass.md#编译顺序)规定事实何时可用。本篇解释这些事实如何得出，以及材料不足时能保留哪些结论。
 从 [`item.save()`](compiler.md#追踪一次方法调用) 出发，可以沿一次调用所需的证据逐步查找。
 
 | 问题 | 读取的事实 | 推导规则 |
 |---|---|---|
-| `item` 对应哪个局部绑定 | `Facts.Lexical` | [作用域与遮蔽](#单文件作用域分析) |
+| `item` 对应哪个局部绑定 | `Facts.Lexical` | [作用域与遮蔽](frontend.md#单文件作用域分析) |
 | 哪些写入可能到达这里 | `Index.Reaching` | [到达定义](#到达定义)与[控制流](#控制流与类型收窄) |
 | `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.Modules`、`Index.Exports`、`Index.BoundImports` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
 | `await Factory.open()` 的结果是什么类型 | `Signatures`、`Values` | [表达式与类型](#表达式值类型与绑定) |
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
 | 表达式类型与成员选择相互依赖时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
 
-## 共享索引
-
-语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
-Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
-Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码贡献；跨文件接收者归属
-在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
-词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
-
-`BuildScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
-`Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
-`Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
-模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
-`ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
-[单文件作用域分析](#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
-普通函数调用复用名称绑定结果；未提取到词法父级不证明顶层可见。
-未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
-
-显式资源语义先从通用调用参数事实产生本轮路径引用；资源 Pass 将其绑定到
-已接纳的 Document，再由投影阶段写入 Index。规则不进入提取缓存，也不修改已发布的 Index。
-
-需要写入结构关系或投影边的阶段调用 `Index.Add`：按 Source/Target/Kind/源码位置登记 occurrence，合并、去重、排序
-Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespace，根可为源码声明
-或合成实体；路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
-不同 Kind 或源码位置不能去重；来源不同的证据不能最后写入覆盖。语言阶段提供单条贡献时可用
-内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
-
-以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
-各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
-这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
-
-## 单文件作用域分析
-
-在 Python 表达式 `[run() for run in run()]` 中，最右侧调用读取外层的 `run`，左侧调用读取循环变量。
-同一段语法内的名称可以有不同的求值环境，绑定也可能由后面的语句决定。
-Python 和 JS/TS 共用[单文件前端](../internal/frontend/syntax/module.go)的两个 Pass。
-
-| Pass | 输入 | 产物 |
-|---|---|---|
-| `CollectScopes` | 语法树、声明、签名、导入项 | [ScopeFacts](../internal/ir/scope.go) 记录作用域范围、语法嵌套、绑定位置和语言指令 |
-| `AnalyzeScopes` | 当前文件的完整 ScopeFacts | [SymbolTable](../internal/ir/scope.go) 按名称和所属作用域索引绑定，确定查找父级和重定向 |
-
-收集阶段记录绑定出现的位置，完整的符号表由分析阶段生成。[Python](../internal/language/adapters/python/scopes.go) 处理类体可见性、
-推导式和 `global`、`nonlocal`，[ECMAScript](../internal/language/adapters/ecmascript/scopes.go) 确定
-`var` 的归属。作用域分析只读取收集到的事实，无需再次遍历语法树。
-
-作用域分析确定名称归属，例如函数体内的 `x` 是局部名称还是模块名称。[到达定义](#到达定义)再判断哪些写入可能影响每次读取。
-引用、调用和继承提取都要使用这张表，因此它随 `Facts.Lexical` 缓存。补料时可直接复用单文件结果。
-跨文件的 `names` 结合本轮导入目标解析名称，`callables` 再判断该绑定可能持有哪些函数。
-例如局部箭头函数可以遮蔽同名模块函数并成为调用目标。未能确定值的局部绑定仍阻止同名回退，
-调用诊断为 `dynamic_call`。见[作用域回归测试](../tests/semantics/scope_analysis_test.go)。
-
-`BindingSpace` 在词法作用域和模块导出表中区分类型和值。查找沿父级逐层进行，只有能提供所需含义的
-绑定才会遮蔽外层名称。同一层的 `interface load` 和 `const load = fetch` 分别提供类型和值。
-`arg: load` 读取接口，`load()` 和 `typeof load` 读取变量。后两者的导入限制不同，
-类型查询可以查看仅通过类型导入可见的值，运行时调用需要可执行的值路径。
+[共享索引](ir.md#共享索引)给出各类事实的身份与生命周期。分析规则只读取本轮材料与已有证据。
+[依赖发现与细化](#依赖发现与细化)按使用位置汇集候选，分别判断每个目标的使用角色。
 
 ## 控制流与绑定
 
@@ -213,18 +160,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 ## 表达式、值、类型与绑定
 
-| 概念 | 身份与作用 |
-|---|---|
-| [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
-| [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
-| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
-| [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
-| [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
-| [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
-| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
-| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
-| [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
+名称绑定、成员选择、签名和表达式值分别索引，字段与身份见 [IR](ir.md#表达式值类型与绑定)。
 
 提取阶段的 [ValueFlow](../internal/ir/expressions.go) 只描述单文件内的表达式操作与注解。
 求值规则沿词法绑定、导入和类型层次推导候选。值之间的依赖只表达类型计算读过哪些输入，
@@ -236,7 +172,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 为表达式和成员分析的每次任务执行及每个产出候选计费，`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`BuildReport.Analysis` 分别记录实际消耗。
 
-#### 复合类型与候选集合
+### 复合类型与候选集合
 
 `TypeSet` 记录一次求值发现的候选。`Type` 表示其中一个类型，可以带有联合或交叉结构。
 例如 `A | B` 是一个接收者。将它拆成两个独立候选会丢失“所有分支都必须支持本次操作”这一前提，
@@ -461,20 +397,29 @@ while ready:
 类型证据在合并时只能减弱或消失。队列清空时达到固定点，此时各 Pass 按稳定的块入口状态重放有序读写，
 只为最终结果记录证据。取消或耗尽预算时整轮编译失败。
 
-循环的执行顺序由前端翻译为边。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
+语言适配器在 `control flow` Pass 中将循环的执行顺序翻译为边。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
 TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` 先执行循环体再检查条件。
 两者都把 `break` 和 `continue` 连接到所属循环，嵌套函数体拥有独立入口。
 `try` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
 [固定点测试](../internal/analysis/flow/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
 和 [TS / TSX 用例](../tests/semantics/typescript_flow_test.go)分别检查中间证据与最终调用目标。
 
-推导出的候选、证据与缺口由[依赖发现与细化](compiler.md#依赖发现与细化)按使用位置汇集。
+## 依赖发现与细化
+
+一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。两个分析阶段通过同一份[使用与绑定模型](ir.md#使用位置与候选证据)把结果交给后端。
+
+1. [Dependency Discovery](../internal/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
+   `UseSite` 记录语法来源、序号、所属声明和直接导入项。每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
+   空候选集表示尚未找到目标。已确定的调用角色和复合赋值的读写角色随绑定保留。
+2. [Dependency Refinement](../internal/analysis/dependency/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
+   通用规则补充隐式读取和词法捕获。不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
+
+例如 `item.save()` 可能既有接口方法目标，也有满足实参证据的实现候选。
+每个候选独立携带置信度。`O1` 下只要其中一个目标跨文件，就保留整个使用位置的候选集参与细化。
+[后端 Lowering](backend.md#lowering) 根据各自的角色生成依赖和导航记录。
 
 ## 设计依据
 
-- CPython 的 [symtable.c](https://github.com/python/cpython/blob/main/Python/symtable.c) 先收集名称事实，再分析各个代码块。
-  [TypeScript Transformer Handbook](https://github.com/itsdouges/typescript-transformer-handbook#check-if-two-identifiers-refer-to-the-same-symbol)
-  用同名标识符说明 Symbol 身份。CodeGraph 的单文件符号表保留绑定身份，跨文件解析沿绑定寻找目标。
 - CPython 的 [codegen_from_import](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/codegen.c#L3040-L3056)
   按顺序写入导入项。[scan_block_for_locals](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/flowgraph.c#L3212-L3262)
   沿控制流传播局部变量可能未初始化的状态。CodeGraph 还需要知道具体的写入来源，以便将使用位置关联到对应的导入项。
@@ -494,3 +439,5 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
   CodeGraph 在同一轮图中分别索引这些事实，允许材料不完整时保留未知项。
 - *Java Language Specification, Java SE 25* §6.5 根据上下文解释名称，§15.12.2.6 和 §15.12.4.4 区分调用类型与运行时方法定位。
   CodeGraph 将静态声明和分派候选分开记录。该区分适用于多种语言，具体重载与分派规则由适配器决定。
+
+- MLIR 的 [DataFlowSolver](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/mlir/include/mlir/Analysis/DataFlowFramework.h#L307-L318) 允许分析共享状态并按依赖调度。[SCCP](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/mlir/lib/Transforms/SCCP.cpp#L120-L129) 将可执行路径分析和稀疏常量传播放在同一次求解中。CodeGraph 借鉴这一调度方式，用本轮 Semantic Graph 表达事实。

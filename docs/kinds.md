@@ -95,7 +95,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 ## 分析事实与 lowering
 
-Lowering 将[语义图上的绑定和角色](compiler.md#依赖发现与细化)转换为公共图词汇。
+Lowering 将[语义图上的绑定和角色](analysis.md#依赖发现与细化)转换为公共图词汇。
 以 Go 的 `ID(Input())` 为例，若 `ID` 绑定到类型，外层表达式贡献 `uses_type`，内层贡献 `calls`。
 发布导航信息时还会得到 `TypeUse` 和 `CallSite`。每个角色都有自己的证据，语法上的括号不足以决定关系。
 

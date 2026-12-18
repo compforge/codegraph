@@ -1,0 +1,71 @@
+# IR · Semantic Graph
+
+[IR](../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](pass.md) 约定何时能读取这些事实，
+[Analysis](analysis.md) 负责推导，[Backend](backend.md) 决定哪些事实进入公共图。
+
+## 事实的生命周期
+
+| 持有者 | 保存的内容 | 复用边界 |
+|---|---|---|
+| [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
+| [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
+| [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
+
+以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
+补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
+
+## 共享索引
+
+语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
+Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
+Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码贡献。跨文件接收者归属
+在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
+词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
+
+`BuildScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
+`Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
+`Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
+模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
+`ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
+[单文件作用域分析](frontend.md#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
+普通函数调用复用名称绑定结果。即使未提取到词法父级，也不能据此推断名称在顶层可见。
+未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
+
+[资源规则](resources.md)从单文件调用参数中提取本轮路径引用。资源 Pass 将引用绑定到已接纳的 Document，
+再由 Lowering 写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
+
+`Index.Add` 按来源、目标、关系种类与源码位置登记边，合并并排序去重后的证据，再由证据推导置信度。Organizer 的 document 根发布为 `in_namespace`，根可为源码声明
+或合成实体。路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
+不同种类或源码位置的边分别保留。同一条边可以有多份独立证据。语言阶段提供单条贡献时可用
+内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
+
+以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
+各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
+这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
+
+## 表达式、值、类型与绑定
+
+| 概念 | 身份与作用 |
+|---|---|
+| [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
+| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
+| [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
+| [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
+| [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
+| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
+| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
+
+## 使用位置与候选证据
+
+[`UseSite`](../internal/ir/use.go) 通过所属文件、语法形式和原始序号找回源码位置。`Direct` 可以指向本地导入项。
+同一次使用的 `Use.Bindings` 保存零个或多个目标。每个 `UseBinding` 独立记录目标、角色集合、依据、置信度和证据位置。
+
+例如 `x += y` 只出现一次 `x`，同一目标同时有读和写两个角色。若只有目标证据，角色集合可以为空。
+若连目标也没有，仍然可以记录使用位置，供诊断和导航使用。
+[Lowering](backend.md#lowering) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
+
+`ir.Selection` 表达一次成员选择的结果。[后端的 Selection](backend.md#selection) 决定哪些实体在公共图中可见。
+一个参与成员解析的局部声明可以保留在 IR 中，最终图只发布它所帮助确定的跨文件依赖。

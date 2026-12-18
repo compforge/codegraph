@@ -3,10 +3,10 @@
 English | [简体中文](README.zh-CN.md)
 
 CodeGraph is a multilingual static semantic analyzer for Go applications. It compiles a source snapshot into a queryable dependency graph.
-The [frontend](internal/frontend) extracts reusable facts from each document. Languages share a Semantic Graph as their intermediate
-representation and a default [semantic analysis pipeline](docs/compiler.md#编译顺序). Adapters register the passes they participate in
-and supply language-specific rules. The [analysis level](docs/compiler.md#分析目标与执行计划) determines how far to refine the facts.
-The [backend](internal/backend) turns bindings into dependencies, selects entities and emits graph nodes and relations with source evidence.
+The [frontend](docs/frontend.md) extracts reusable facts from each document. Languages share a [Semantic Graph](docs/ir.md) as their intermediate
+representation and a default [semantic analysis pipeline](docs/pass.md#编译顺序). Adapters register the passes they participate in
+and supply language-specific rules. The [analysis level](docs/pass.md#分析目标与执行计划) determines how far to refine the facts.
+The [backend](docs/backend.md) turns bindings into dependencies, selects entities and emits graph nodes and relations with source evidence.
 Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 
 CodeGraph provides a **static view of symbol dependencies**. In the [analysis preset](docs/admission.md),
@@ -151,5 +151,6 @@ The topic guides are in Chinese.
 | Query dependencies and trace them to source locations | [Graph levels](docs/graph.md) · [Queries](docs/query.md) · [Namespaces](docs/namespaces.md) |
 | Interpret an edge and its evidence | [Kinds and lowering](docs/kinds.md) · [Relations and evidence](docs/relations.md) |
 | Check language coverage or configure file references for a library | [Languages](docs/languages.md) · [Resources](docs/resources.md) |
-| Trace a method call or extend a pass or language adapter | [Compiler](docs/compiler.md) · [Binding and inference](docs/analysis.md) · [Contributor guide](AGENTS.md) |
+| Trace a method call | [Compiler overview](docs/compiler.md) · [Frontend](docs/frontend.md) · [Semantic analysis](docs/analysis.md) · [Backend](docs/backend.md) |
+| Add a pass or a language adapter | [IR](docs/ir.md) · [Passes and pipeline](docs/pass.md) · [Language adapters](docs/languages.md#语言接入) · [Contributor guide](AGENTS.md) |
 | Measure cross-file binding accuracy and dependency retention | [Evaluation](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md) |

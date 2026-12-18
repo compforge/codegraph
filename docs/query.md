@@ -46,7 +46,7 @@ RETURN s, r, t
 只关注声明间依赖时再加 `AND r.level = 'symbol'`。仅凭导入也可建立的文件依赖用 `depends_on` 查询。
 
 精确匹配 `[:uses]` 或 `r.kind = 'uses'` 只返回尚未细化的依赖。若要查调用，直接使用 `[:calls]`。
-[关系细化](compiler.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
+[关系细化](analysis.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
 
 ### 从改动文件查找候选测试
 
