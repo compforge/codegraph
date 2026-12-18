@@ -59,7 +59,9 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
-| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。[内建类型](analysis.md#数组元素类型) `Number`、`EmptyArray` 无需仓内声明。内建类型、外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
+| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、外层顺序、成员限制、应用位置和有序操作数。 |
+| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
+| [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。外层结构和声明身份或内建类型身份匹配后，才读取指定槽位。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |

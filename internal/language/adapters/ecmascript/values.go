@@ -1,6 +1,7 @@
 package ecmascript
 
 import (
+	"strconv"
 	"strings"
 
 	gts "github.com/odvcencio/gotreesitter"
@@ -140,10 +141,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	for _, call := range facts.Calls {
 		if call.Kind == "constructor" && call.Name != "" {
 			site := Span{Start: int(call.StartByte), End: int(call.EndByte)}
-			flow.Values[site] = ir.ValueExpr{
-				Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver,
-				Input: Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)},
+			at := Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)}
+			if call.Name == "Map" && call.Receiver == "" && len(flow.TypeArguments[site]) == 2 && len(f.Lexical.LookupIn("Map", at, ir.ValueSpace)) == 0 {
+				flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: mapType, Application: site}
+				continue
 			}
+			flow.Values[site] = ir.ValueExpr{Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver, Input: at}
 		}
 	}
 	// An overload implementation types its own body. Callers can only use
@@ -159,6 +162,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		switch n.Type(lang) {
+		case "tuple_type":
+			types.recordTuple(n)
 		case "type_parameter":
 			// Canopy signatures cover callables. Classes, interfaces and
 			// type aliases share the same lexical parameter table.
@@ -263,7 +268,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 						return
 					}
 				}
-				flow.Values[syntax.NodeSpan(left)] = ir.ValueExpr{Op: ir.ContextualElement, Input: operand(right)}
+				flow.Values[syntax.NodeSpan(left)] = ir.ValueExpr{Op: ir.IterationValue, Input: operand(right)}
 			}
 		case "object_pattern", "array_pattern":
 			if flow.HasOperand(span) {
@@ -372,11 +377,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		case "number":
 			if !strings.HasSuffix(n.Text(f.Source), "n") {
-				flow.Values[span] = ir.ValueExpr{Op: ir.NumberType}
+				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.Number}
 			}
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && !n.HasError() {
-				flow.Values[span] = ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object")), Selector: operand(idx)}
+				expr := ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object")), Selector: operand(idx)}
+				if idx.Type(lang) == "number" {
+					if pos, err := strconv.Atoi(idx.Text(f.Source)); err == nil && pos >= 0 {
+						expr.Op, expr.Position = ir.IndexedValue, pos
+					}
+				}
+				flow.Values[span] = expr
 			}
 		}
 	})
@@ -435,23 +446,27 @@ func patternProperty(n *gts.Node, lang *gts.Language) (key, value *gts.Node) {
 // +spec=Only a static key or array element projects a type into a nested binding. Defaults, computed keys and rest bindings need separate proofs.
 func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 	input := syntax.NodeSpan(n)
-	for i := 0; i < n.NamedChildCount(); i++ {
-		child := n.NamedChild(i)
-		value := child
-		expr := ir.ValueExpr{Op: ir.ElementValue, Input: input}
-		if n.Type(lang) == "object_pattern" {
-			var key *gts.Node
-			key, value = patternProperty(child, lang)
-			if key == nil {
-				continue
-			}
-			f.MemberReceivers[syntax.NodeSpan(key)] = input
-			expr.Op, expr.Name, expr.Selector = ir.MemberValue, key.Text(f.Source), syntax.NodeSpan(key)
-		}
+	bind := func(value *gts.Node, expr ir.ValueExpr) {
 		switch value.Type(lang) {
 		case "identifier", "shorthand_property_identifier_pattern", "array_pattern", "object_pattern":
 			f.Values.Values[syntax.NodeSpan(value)] = expr
 		}
+	}
+	if n.Type(lang) == "array_pattern" {
+		for slot, value := range arrayPositions(n, lang) {
+			if value != nil {
+				bind(value, ir.ValueExpr{Op: ir.BindingElement, Input: input, Position: slot})
+			}
+		}
+		return
+	}
+	for i := 0; i < n.NamedChildCount(); i++ {
+		key, value := patternProperty(n.NamedChild(i), lang)
+		if key == nil {
+			continue
+		}
+		f.MemberReceivers[syntax.NodeSpan(key)] = input
+		bind(value, ir.ValueExpr{Op: ir.MemberValue, Name: key.Text(f.Source), Selector: syntax.NodeSpan(key), Input: input})
 	}
 }
 

@@ -23,7 +23,7 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 			confidence := receiver.Confidence.Weaker(ir.Constrained)
 			switch param.ArrayRole {
 			case ir.ElementParameter:
-				t := element(receiver)
+				t := types.ArrayElement(receiver)
 				t.Confidence = confidence
 				return ir.TypeSet{t}, nil
 			case ir.IndexParameter:

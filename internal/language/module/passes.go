@@ -9,7 +9,10 @@ import (
 
 // Rules capture only the language policy. Each invocation receives the graph
 // for its own snapshot, including facts produced by other languages.
-type Rules struct{ Policy Policy }
+type Rules struct {
+	Policy   Policy
+	Builtins Builtins
+}
 
 // BasePasses binds imports, heritage, references and calls for module languages.
 func (r Rules) BasePasses() pass.Set {

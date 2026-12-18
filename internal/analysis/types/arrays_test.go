@@ -52,11 +52,13 @@ func TestArraySpread(t *testing.T) {
 	items := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Layers: []ir.TypeLayer{ir.ArrayLayer, ir.PromiseLayer}, Confidence: ir.Exact}
 	empty := ir.Type{Intrinsic: ir.EmptyArray, Confidence: ir.Constrained}
 	spread := ir.ArrayElement{Spread: true}
-	got := ArrayLiteral([]ir.ArrayElement{spread, spread}, []ir.Type{empty, items})
-	if !got.SameType(items) || len(items.Layers) != 2 {
+	budget := ir.NewValueGraph(8)
+	p := Projection{Charge: budget.Charge}
+	got, err := p.ArrayLiteral([]ir.ArrayElement{spread, spread}, []ir.Type{empty, items})
+	if err != nil || !got.SameType(items) || len(items.Layers) != 2 {
 		t.Fatal(got, items)
 	}
-	if tpe := ArrayLiteral([]ir.ArrayElement{{}, spread}, []ir.Type{items, {Intrinsic: ir.Number}}); tpe.Known() {
+	if tpe, err := p.ArrayLiteral([]ir.ArrayElement{{}, spread}, []ir.Type{items, {Intrinsic: ir.Number}}); err != nil || tpe.Known() {
 		t.Fatal(tpe)
 	}
 }

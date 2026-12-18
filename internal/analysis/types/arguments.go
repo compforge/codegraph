@@ -23,15 +23,10 @@ func InferArgument(path string, args []ir.Span, constraints []ir.InferenceConstr
 			return ir.Type{}, err
 		}
 		for _, step := range c.Path {
-			if !slices.Equal(t.Layers, step.Layers) || t.Symbol != step.Symbol || t.Application.Path == "" || len(t.Filters) != 0 {
+			if !slices.Equal(t.Layers, step.Layers) || t.Symbol != step.Symbol || t.Intrinsic != step.Intrinsic || len(t.Filters) != 0 {
 				return ir.Type{}, nil
 			}
-			a, err := read(ir.ExpressionKey{Path: t.Application.Path, Span: t.Application.Span, Role: ir.TypeArgument, Slot: step.Slot})
-			if err != nil || !a.Known() {
-				return ir.Type{}, err
-			}
-			a.Confidence = a.Confidence.Weaker(t.Confidence)
-			t, err = Substitute(a, t.Bindings, read, charge)
+			t, err = projectOperand(t, step.Slot, read, charge)
 			if err != nil || !t.Known() {
 				return ir.Type{}, err
 			}

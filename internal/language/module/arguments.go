@@ -33,7 +33,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			return nil
 		}
 		at := t.Application
-		if at.Path == "" || !t.Symbol.Anchor.IsDeclaration() || active[at] {
+		if at.Path == "" || (!t.Symbol.Anchor.IsDeclaration() && t.Intrinsic == "") || active[at] {
 			return nil
 		}
 		active[at] = true
@@ -44,7 +44,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			return err
 		}
 		for slot, expr := range args {
-			if expr.Op != ir.NamedType {
+			if expr.Op != ir.NamedType && expr.Op != ir.IntrinsicValue {
 				continue
 			}
 			if err := v.ctx.Err(); err != nil {
@@ -58,7 +58,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			if err != nil {
 				return err
 			}
-			path = append(path, ir.TypeProjection{Layers: t.Layers, Symbol: t.Symbol, Slot: slot})
+			path = append(path, ir.TypeProjection{Layers: t.Layers, Symbol: t.Symbol, Intrinsic: t.Intrinsic, Slot: slot})
 			if err := visit(index, operand); err != nil {
 				return err
 			}

@@ -210,7 +210,7 @@ items.forEach((item, i) => items[i]?.save())
 1. [前端](../internal/language/adapters/ecmascript/values.go)保留数组字面量中每个元素的位置和展开标记，
    下标读取保留接收者与索引表达式。空数组有自己的类型事实 `EmptyArray`。稀疏数组缺少完整的元素证据。
 2. [ArrayLiteral 和 Join](../internal/analysis/types/composition.go) 统一合并元素、条件分支和函数返回值。
-   展开数组时先取一层元素。`Item[]` 与 `[]` 合并得到 `Item[]`，不同的数组类型保留共同的数组层和元素的联合类型。
+   展开时先取一层[迭代元素](#迭代与位置投影)。`Item[]` 与 `[]` 合并得到 `Item[]`，不同的数组类型保留共同的数组层和元素的联合类型。
    全为空时仍得到空数组。非数组分支不能按空数组消去，未知分支会阻止推导。
 3. [表达式求值](../internal/language/module/expressions.go)按需读取数组和索引。已知数组的 `forEach`
    回调第二个参数是 `number`，所以 `items[i]` 可取得 `Item`。这只证明可能的元素类型，无法证明索引在界内。
@@ -221,6 +221,34 @@ items.forEach((item, i) => items[i]?.save())
 [类型运算测试](../internal/analysis/types/arrays_test.go)覆盖空数组与未知值的区别，
 [依赖测试](../internal/analysis/inference/inference_test.go)覆盖重复读取和预算，
 [端到端测试](../tests/semantics/typescript_arrays_test.go)验证跨文件调用和三层图的证据。
+
+### 迭代与位置投影
+
+```ts
+// api.ts
+import type { Item } from "./model"
+export function inventory(): ReadonlyMap<string, Item> { throw 0 }
+
+// use.ts
+import { inventory } from "./api"
+for (const [, item] of inventory().entries()) item.save()
+```
+
+`use.ts` 只导入 `inventory`。要把 `item.save()` 连到 `model.ts` 的 `Item.save`，
+[语言适配器](../internal/language/adapters/ecmascript/collections.go)先确定 `entries()` 的接收者，
+给出可迭代的 `[string, Item]`。Map 的两个类型实参可以直接复用为这个元组的两个槽位。
+[共享类型运算](../internal/analysis/types/projection.go)在 `inference` 中按使用方式读取事实。
+
+| 使用方式 | 读取的事实 |
+|---|---|
+| `for…of` 和数组展开 | 消费一层迭代，得到本例的整个元组。直接迭代元组时才需要合并所有槽位的类型。 |
+| `const [, item]` | 空位占据位置 0。只求解位置 1 的 `TypeArgument`，在原声明环境应用泛型替换。 |
+| `pair[1]` 与 `rows[i]` | 元组需要确定的位置，数组需要数字下标。仅有迭代证据时无法推出下标访问。 |
+
+[求解器测试](../internal/pass/pipeline/arguments_test.go)验证跳过的槽位未被读取。
+每次投影计入 `TypeSteps`，合并全部槽位前先检查预算。所需槽位未知时停止当前推导。
+内建签名只提供类型事实，[跨文件测试](../tests/semantics/typescript_iteration_test.go)验证
+`Item.save` 的调用和对应的文件、目录依赖。
 
 ### 声明类型
 

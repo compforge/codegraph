@@ -12,8 +12,12 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 {
 		confidence = ir.Constrained
 	}
-	if expr.Op == ir.NumberType {
-		return ir.Type{Intrinsic: ir.Number, Layers: expr.Layers, Confidence: confidence}, nil
+	if expr.Op == ir.IntrinsicValue {
+		t := ir.Type{Intrinsic: expr.Intrinsic, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}
+		if expr.Application.End != 0 {
+			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
+		}
+		return t, nil
 	}
 	if expr.Op == ir.CompoundType {
 		if err := v.graph.Values.Charge(len(expr.Compound.Parts)); err != nil {
