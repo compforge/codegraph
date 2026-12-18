@@ -14,9 +14,10 @@ type ValueFlow struct {
 	// Indexes are attached to the owning declaration or structural site.
 	Indexes map[Span][]IndexSignature
 	// Copies maps a write to its source operand. It applies only where the write reaches a read.
-	Copies  map[Span]Span
-	Values  map[Span]ValueExpr
-	Results map[Span]ValueExpr
+	Copies     map[Span]Span
+	Values     map[Span]ValueExpr
+	Results    map[Span]ValueExpr
+	Predicates map[Span]TypePredicate
 	// Objects indexes only direct members of each written object type.
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
@@ -176,7 +177,9 @@ type ValueExpr struct {
 	Literal    *Literal
 	Expression *TypeExpression
 	Intrinsic  IntrinsicType
-	Position   int // zero-based literal index or destructuring slot
+	Iteration  IterationMode
+	Spread     bool // A spread terminates the proven positional arguments of a call.
+	Position   int  // zero-based literal index or destructuring slot
 	Compound   *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
@@ -198,9 +201,10 @@ type TypeLayer uint8
 const (
 	ArrayLayer TypeLayer = iota + 1
 	PromiseLayer
-	IterableLayer   // Carries a yielded type without granting indexed access.
-	EnumValueLayer  // The enum object has read-only constant members.
-	ClassValueLayer // The class itself exposes static members, distinct from its instances.
+	IterableLayer      // Carries a yielded type without granting indexed access.
+	AsyncIterableLayer // Requires an asynchronous iteration step.
+	EnumValueLayer     // The enum object has read-only constant members.
+	ClassValueLayer    // The class itself exposes static members, distinct from its instances.
 )
 
 type ValueOp uint8

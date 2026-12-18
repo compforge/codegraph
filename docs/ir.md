@@ -78,7 +78,10 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。实例化结果保留所需环境，原声明可复用。 |
 | [IndexSignature](analysis.md#索引签名) | 在结构或声明位置保存键域、有限键名与值类型的求值位置。 |
 | [Library](analysis.md#库签名实例化) | 语言适配器声明的内建接收者、方法签名、回调签名和迭代类型。模型形参使用局部槽位，无需源码声明。 |
-| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
+| [LibraryCallback](../internal/ir/signatures.go) | `Argument` 是回调在调用表达式中的位置，`Parameters` 提供回调内的形参类型。`ElementParameter` 指定谓词要测试的形参。所有位置从零开始。 |
+| [Iteration](../internal/ir/iteration.go) | `IterationMode` 表达消费方式。`IterableLayer`、`AsyncIterableLayer` 表达来源能提供的迭代协议，`ArrayLayer` 还支持数字下标。`IterationTransform` 描述普通签名替换之外的元素变换，`IterationState` 关联初值与回调的状态参数，并声明初值省略时可用的迭代协议。 |
+| [TypePredicate](analysis.md#库签名实例化) | 在声明处保存被测试的参数位置和断言类型，供选择元素的操作读取。谓词的返回值和断言类型各自独立。 |
+| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。 |
 | [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，`Pick` 与 `Omit` 的槽位 1 提供键集合。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
 | [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，按键域读取索引签名的值类型，或投影返回函数的形参与结果。每一步都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |

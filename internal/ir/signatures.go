@@ -61,12 +61,21 @@ type LibraryType struct {
 	Iteration Type
 }
 
-// Callback describes the first argument in the receiver's environment.
-// Constraints bind method parameters independently of receiver parameters.
+// A library callback receives its context from the receiver. Its result
+// may independently constrain a method type argument.
 type LibraryMethod struct {
 	Signature
-	Callback Signature
-	Flatten  bool
+	Callback LibraryCallback
+}
+
+// Argument locates the callback in the outer call. ElementParameter and
+// IterationState.Parameter refer to positions inside that callback.
+type LibraryCallback struct {
+	Argument         int
+	Parameters       []Type
+	Transform        IterationTransform
+	ElementParameter int // tested position for RefineElement
+	State            *IterationState
 }
 
 // IndexSignature retains the value type at its definition. A finite

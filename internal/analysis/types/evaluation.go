@@ -129,7 +129,7 @@ func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {
 		return e.Index(t, op.Index)
 	case ir.NumericIndexType:
 		if len(t.Layers) == 0 && t.Intrinsic == ir.Tuple {
-			return e.Element(t)
+			return e.Yield(t, ir.SyncIteration)
 		}
 		return e.Key(t, ir.Number)
 	case ir.StringIndexType:

@@ -89,7 +89,7 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 		return ir.Type{}, err
 	}
 	if model, ok := v.libraryMethod(receiver, call.Name); ok {
-		return v.libraryResult(f, receiver, call, model, read)
+		return libraryCall(f, receiver, call, model).Result(v.evaluation(read), v.predicateType)
 	}
 	if receiver.Compound != nil {
 		selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)

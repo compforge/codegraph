@@ -22,7 +22,7 @@ func collectionLibrary() ir.Library {
 		return ir.Type{Parameter: ir.TypeParameter{Model: true, Slot: slot}, Confidence: ir.Constrained}
 	}
 	method := func(result ir.Type, callback ...ir.Type) ir.LibraryMethod {
-		m := ir.LibraryMethod{Callback: ir.Signature{Parameters: callback}}
+		m := ir.LibraryMethod{Callback: ir.LibraryCallback{Argument: 0, Parameters: callback}}
 		if result.Known() {
 			m.Results = []ir.Type{result}
 		}
@@ -36,13 +36,17 @@ func collectionLibrary() ir.Library {
 	text := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
 	element := param(0)
 	array := types.ArrayOf(element)
-	mapping := generic(method(types.ArrayOf(param(0)), element, number, array), ir.InferenceConstraint{CallbackResult: true})
+	mapping := method(types.ArrayOf(param(0)), element, number, array)
+	mapping.Callback.Transform = ir.MapElements
 	flatten := mapping
-	flatten.Flatten = true
+	flatten.Callback.Transform = ir.FlattenArrays
+	filter := method(array, element, number, array)
+	filter.Callback.Transform = ir.RefineElement
+	filter.Callback.ElementParameter = 0
 	arrays := map[string]ir.LibraryMethod{
 		"map":     mapping,
 		"flatMap": flatten,
-		"filter":  method(array, element, number, array),
+		"filter":  filter,
 		"entries": method(types.IterableOf(types.TupleOf(number, element))),
 		"keys":    method(types.IterableOf(number)),
 		"values":  method(types.IterableOf(element)),
@@ -54,7 +58,9 @@ func collectionLibrary() ir.Library {
 		arrays[name] = method(array, element, element)
 	}
 	for _, name := range []string{"find", "findLast"} {
-		arrays[name] = method(element, element, number, array)
+		find := method(element)
+		find.Callback = filter.Callback
+		arrays[name] = find
 	}
 	for _, name := range []string{"at", "pop", "shift"} {
 		arrays[name] = method(element)
@@ -63,7 +69,9 @@ func collectionLibrary() ir.Library {
 		arrays[name] = method(ir.Type{}, element, number, array)
 	}
 	for _, name := range []string{"reduce", "reduceRight"} {
-		arrays[name] = method(ir.Type{}, ir.Type{}, element, number, array)
+		fold := method(param(0), ir.Type{}, element, number, array)
+		fold.Callback.State = &ir.IterationState{InitialArgument: 1, Parameter: 0, WhenOmitted: ir.SyncIteration}
+		arrays[name] = fold
 	}
 	key, value := param(0), param(1)
 	entry := types.TupleOf(key, value)

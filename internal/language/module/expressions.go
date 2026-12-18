@@ -222,7 +222,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 }
 
 // +spec=Read all elements as solver dependencies, including those after an
-// unknown element. A spread must supply an array in its own right.
+// unknown element. A spread must prove synchronous iteration.
 // +link=component://docs/analysis.md#数组元素类型
 func (v *valueResolver) arrayValue(path string, elements []ir.ArrayElement, read inference.ReadType) (ir.TypeSet, error) {
 	if err := v.graph.Values.Charge(len(elements)); err != nil {
@@ -266,7 +266,7 @@ func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	}
 	p.Iterate = func(t ir.Type) (ir.Type, error) {
 		model := v.library.Types[t.Intrinsic]
-		return v.instantiate(model.Iteration, libraryBindings(t), read)
+		return v.instantiate(model.Iteration, types.LibraryBindings(t), read)
 	}
 	return p
 }
@@ -295,7 +295,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		p := v.projection(read)
 		switch expr.Op {
 		case ir.IterationValue:
-			return p.Element(input)
+			return p.Yield(input, expr.Iteration)
 		case ir.BindingElement:
 			return p.Binding(input, expr.Position)
 		case ir.IndexedValue:

@@ -117,6 +117,8 @@ func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) 
 	}
 	for _, arg := range args {
 		if arg.Spread {
+			expr.Spread = true
+			flow.Values[site] = expr
 			break
 		}
 		at := Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
@@ -262,5 +264,47 @@ func (r *typeReader) returnContext(value *gts.Node) {
 			}
 			return
 		}
+	}
+}
+
+// Keep the tested slot in declaration order. A this parameter has no
+// runtime position and an assertion signature has no positive test result.
+func (r *typeReader) recordPredicate(annotation *gts.Node) {
+	lang, fn := r.lang, annotation.Parent()
+	if annotation.HasError() || annotation.NamedChildCount() != 1 || fn == nil || fn.ChildByFieldName("type_parameters", lang) != nil {
+		return
+	}
+	predicate := annotation.NamedChild(0)
+	name := predicate.ChildByFieldName("name", lang)
+	params := fn.ChildByFieldName("parameters", lang)
+	if name == nil || name.Type(lang) != "identifier" || params == nil {
+		return
+	}
+	var at Span
+	switch fn.Type(lang) {
+	case "function_declaration":
+		at = syntax.NodeSpan(fn.ChildByFieldName("name", lang))
+	case "function_expression", "arrow_function":
+		at = syntax.NodeSpan(fn)
+		if parent := fn.Parent(); parent != nil && parent.Type(lang) == "variable_declarator" {
+			at = syntax.NodeSpan(parent.ChildByFieldName("name", lang))
+		}
+	default:
+		return
+	}
+	for i, slot := 0, 0; i < params.NamedChildCount(); i++ {
+		param := params.NamedChild(i)
+		pattern := param.ChildByFieldName("pattern", lang)
+		if param.Type(lang) == "comment" || pattern != nil && pattern.Type(lang) == "this" {
+			continue
+		}
+		if pattern != nil && pattern.Type(lang) == "identifier" && pattern.Text(r.f.Source) == name.Text(r.f.Source) {
+			if r.f.Values.Predicates == nil {
+				r.f.Values.Predicates = map[Span]ir.TypePredicate{}
+			}
+			r.f.Values.Predicates[at] = ir.TypePredicate{Parameter: slot, Type: r.valueType(predicate.ChildByFieldName("type", lang))}
+			return
+		}
+		slot++
 	}
 }

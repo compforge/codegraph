@@ -175,6 +175,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		switch n.Type(lang) {
 		case "as_expression", "type_assertion", "satisfies_expression":
 			types.recordAssertion(n, operand, contexts)
+		case "type_predicate_annotation":
+			types.recordPredicate(n)
 		case "tuple_type":
 			types.recordTuple(n)
 		case "type_parameter":
@@ -274,12 +276,14 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "for_in_statement":
 			k, op, left, right := field("kind"), field("operator"), field("left"), field("right")
 			if k != nil && k.Text(f.Source) == "const" && op != nil && op.Text(f.Source) == "of" && left != nil && right != nil {
+				iteration := ir.SyncIteration
 				for i := 0; i < n.ChildCount() && n.Child(i).StartByte() < k.StartByte(); i++ {
 					if n.Child(i).Type(lang) == "await" {
-						return
+						iteration = ir.SyncIteration | ir.AsyncIteration | ir.AwaitYield
+						break
 					}
 				}
-				flow.Values[syntax.NodeSpan(left)] = ir.ValueExpr{Op: ir.IterationValue, Input: operand(right)}
+				flow.Values[syntax.NodeSpan(left)] = ir.ValueExpr{Op: ir.IterationValue, Iteration: iteration, Input: operand(right)}
 			}
 		case "object_pattern", "array_pattern":
 			if flow.HasOperand(span) {

@@ -169,11 +169,10 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		}
 		ref := commonSignature(callee)
 		signature := v.graph.Signatures[ref]
-		if model, ok := v.libraryMethod(receiver, call.Name); ok {
-			signature = model.Signature
-		}
 		// Choose by the declared source, never by which worklist fact arrives first.
-		if constraints := signature.InferenceConstraints[site.Slot]; len(constraints) > 0 {
+		if model, ok := v.libraryMethod(receiver, call.Name); ok {
+			t, err = libraryCall(f, receiver, call, model).InferArgument(v.projection(read), site.Slot)
+		} else if constraints := signature.InferenceConstraints[site.Slot]; len(constraints) > 0 {
 			t, err = v.projection(read).InferArgument(site.Path, operands, constraints)
 		} else if f.Values.Contexts[site.Span].Kind != 0 {
 			constraints := signature.ResultConstraints[site.Slot]

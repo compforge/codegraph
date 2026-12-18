@@ -316,6 +316,13 @@ items.forEach((item, i) => items[i]?.save())
 
 ### 迭代与位置投影
 
+迭代有两个独立的问题。**每轮产出什么**由来源类型与消费方式共同决定，**跨轮传递什么**由循环或回调的状态约束决定。
+[共享 IR](../internal/ir/iteration.go) 把这两类事实与控制流分开。控制流决定哪些路径可达，类型分析只在使用点需要时求解元素或状态。
+适配器识别语言协议与库签名，分析器不根据方法名推测接收者的行为。
+
+[Yield](../internal/analysis/types/projection.go) 每次消费一层。来源是联合类型时，每条分支都必须支持请求的协议，结果再合并。
+适配器分别声明允许的来源（同步、异步或两者）以及是否对产出的值应用 `Awaited`。例如 TypeScript 的 `for await…of` 允许两种来源，并等待每轮产出的值。生成器退出时的返回值不参与循环变量推导。
+
 ```ts
 // api.ts
 import type { Item } from "./model"
@@ -334,6 +341,7 @@ for (const [, item] of inventory().entries()) item.save()
 | 使用方式 | 读取的事实 |
 |---|---|
 | `for…of` 和数组展开 | 消费一层迭代，得到本例的整个元组。直接迭代元组时才需要合并所有槽位的类型。 |
+| `for await…of` | 从异步来源或同步来源取一个元素，再解开元素上的 Promise 层。 |
 | `const [, item]` | 空位占据位置 0。只求解位置 1 的 `TypeArgument`，在原声明环境应用泛型替换。 |
 | `pair[1]` 与 `rows[i]` | 元组需要确定的位置，数组需要数字下标。仅有迭代证据时无法推出下标访问。 |
 
@@ -399,7 +407,7 @@ export function start() { client.run() }
 `MemberRules` 在实例化时同时保留两种信息。成员过滤逐层叠加，可选性由最外层显式修饰决定。
 例如 `Required<Partial<Box<Row>>>` 中的 `item` 是必选成员，其声明仍在 `Box` 中，读取结果仍为 `Row`。
 
-- [对象展开](../internal/analysis/types/objects.go)只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失，分析无法唯一确定来源。
+- [对象展开](../internal/analysis/types/objects.go)只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失。如果它是唯一可能的来源，仍可将读取连到声明。若它可能覆盖先前的写入，来源保持未知。
 - [分支收窄](../internal/analysis/types/narrowing.go)在每个联合分支上读取当前使用点的可选性。
   `"key" in x` 为假时，可选成员仍有可能。只有必选标签的完整字面量集合才可用来排除分支。
 - [实例化](../internal/analysis/types/composition.go)与[类型判等](../internal/ir/values.go)保留这些差异，避免使用点之间相互影响。
@@ -559,8 +567,24 @@ visit(rows, row => row.save())
 1. 语言适配器提供[库模型](../internal/language/adapters/ecmascript/collections.go)。接收者的内建身份或数组层确定可用的签名，同名仓内方法使用自身声明。
 2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
 3. 仓内签名和库签名共享调用点的 `TypeArgument`、[实参求解](../internal/analysis/types/arguments.go)与[类型替换](../internal/analysis/types/substitution.go)。
-   [库签名实例化](../internal/language/module/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
+   [库签名实例化](../internal/analysis/types/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
 4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入 Symbol Graph 以及文件、目录依赖。
+
+[模块绑定](../internal/language/module/library.go)根据接收者选出模型，并在谓词的声明作用域解析目标类型。
+共享分析把模型与调用点组合为 `LibraryCall`。回调上下文和回调结果推导都读取 `LibraryCallback.Argument`。
+例如 `xs.select(options, (index, item) => …)` 的回调位于实参 1，元素位于回调形参 1。
+若只改变实参顺序，谓词测试的形参位置仍然有效。[模型测试](../internal/analysis/types/library_test.go)覆盖这些位置独立变化的情况。
+
+对于集合链，前一次调用的输出直接作为下一次调用的接收者。以 `rows.filter(isRow).map(f).flatMap(g).sort(compare)` 为例，
+只有唯一绑定或直接传入的谓词明确测试元素参数时，才用它声明的类型收窄输出。普通布尔回调和无法解析的谓词保留原元素类型。
+`map` 传递回调结果，`flatMap` 展开一层数组，`sort` 把最终元素类型提供给两个比较参数。
+
+`rows.reduce<State>((state, row) => step(state, row), initial)` 的状态与元素可以有不同的类型。
+`IterationState` 将初值实参和回调状态参数关联起来。状态参数与最终结果读取同一个调用点的 `TypeArgument`。
+显式类型实参优先，其次使用初值类型。只有确定省略初值，且模型通过 `WhenOmitted` 声明了可用的迭代协议时，才从接收者取首个产出值的类型。
+默认要求提供初值。初值未知或被展开实参遮住时，仍可独立推导 `row` 和索引。
+这里按签名约束状态类型在各轮保持一致，未模拟每次回调对状态值的修改。
+[集合与迭代测试](../tests/semantics/typescript_collections_test.go)验证跨文件目标和文件、目录依赖。
 
 [跨文件测试](../tests/semantics/typescript_signatures_test.go)覆盖类型形参的作用域、索引选择、回调结果和同名遮蔽。
 

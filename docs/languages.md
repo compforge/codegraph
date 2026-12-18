@@ -528,8 +528,10 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 字符串键、`bigint` 和未知下标不提供这份证据。当前不跟踪数组后续写入对元素类型的影响。
 
 同步 `for (const x of xs)` 和数组展开共享[迭代规则](analysis.md#迭代与位置投影)。
-支持数组、定长元组、`Iterable<T>`、`IterableIterator<T>`、`ArrayIterator<T>` 和 `MapIterator<T>`。
-`for…in`、`for await…of` 和自定义迭代协议不使用这条规则。
+支持数组、定长元组、`Iterable`、`IterableIterator`、`IteratorObject`、`Generator`、`ArrayIterator` 和 `MapIterator`。
+`for await (const x of xs)` 还支持 `AsyncIterable`、`AsyncIterableIterator`、`AsyncIteratorObject` 和 `AsyncGenerator`。
+生成器使用显式注解的第一个类型实参，忽略返回值与输入槽位。同步来源的 Promise 元素也会被等待。
+`for…in`、生成器函数体的产出类型推导和自定义迭代协议不在此范围内。
 参数、`const`、循环及回调中的解构可沿静态属性名、迭代元素或元组位置逐层追踪。
 元组支持标签、`readonly` 和非负十进制整数下标。动态下标、变长元组、默认值、计算键和剩余绑定保持未知。
 
@@ -541,9 +543,13 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 `new Map<K, V>()` 使用显式类型实参。`get(key)` 以 `V` 查找可能的成员，无法证明键存在。
 同名词法声明优先。内建签名不会创建标准库 Symbol。
 
-已知数组的 `map`、`filter`、`forEach` 等回调的前两个参数分别为元素与数字索引。
+ECMAScript 适配器将下列数组方法的回调声明在第一个实参位置。
+`map`、`filter`、`forEach` 等回调的前两个参数分别为元素与数字索引。
 `sort` 的两个比较参数均为元素，`reduce` 和 `reduceRight` 的第二、三个参数分别为元素与数字索引。
-`filter` 保留数组类型，`find` 和 `at` 取元素类型。
+`reduce` 和 `reduceRight` 的累加器与返回值共享[状态类型](analysis.md#库签名实例化)，由显式实参、初值或省略初值时的元素类型提供。
+`filter` 返回数组，`find`、`findLast` 和 `at` 取元素类型。
+`filter`、`find` 和 `findLast` 支持测试回调第一个参数的非泛型 `value is T` 谓词，可以传入具名函数或内联回调。
+这些方法只收窄输出元素，不根据回调函数体推测谓词，也不对输入集合做收窄。
 `map` 和 `flatMap` 通过[回调返回类型](analysis.md#回调返回类型)推导输出数组。
 支持直接传入的非泛型箭头函数、函数表达式、具名函数和方法值。`flatMap` 只展开一层数组。
 显式 `map<T>` 和 `flatMap<T>` 都将 `T` 作为输出元素类型。多个可达回调的返回类型全部已知时取联合类型，否则保持未知。
