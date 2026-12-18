@@ -110,10 +110,9 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.CallArgumentFact) {
 	flow := r.f.Values
 	var operands []Span
-	op := flow.Values[site].ArrayResult
-	mapping := op == ir.MapArray || op == ir.FlatMapArray
+	expr := flow.Values[site]
 	explicit := len(flow.TypeArguments[site]) != 0
-	if len(args) > 0 && !args[0].Spread && (!explicit || mapping) {
+	if len(args) > 0 && !args[0].Spread && (!explicit || expr.Op == ir.MethodResult) {
 		operands = make([]Span, 0, len(args))
 	}
 	for _, arg := range args {
@@ -128,7 +127,7 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 			operands = append(operands, at)
 			if arg.NodeType == "identifier" {
 				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
-				if mapping && arg.Index == 0 && !explicit {
+				if !explicit {
 					flow.CallbackNames = append(flow.CallbackNames, at)
 				}
 			}
@@ -187,7 +186,6 @@ func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
 
 func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 	f, lang := r.f, r.lang
-	call := f.Values.Values[source.Call]
 	bind := func(fn *gts.Node, member string) {
 		if fn.ChildByFieldName("type_parameters", lang) != nil {
 			return
@@ -197,9 +195,6 @@ func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 				return
 			}
 			param := ir.ParameterContext{Source: &source, Member: member, Position: index}
-			if member == "" && call.Op == ir.MethodResult && source.Slot == 0 {
-				param.ArrayRole = arrayParameter(call.Name, index)
-			}
 			f.Values.Contexts[syntax.NodeSpan(name)] = param
 		})
 	}
@@ -228,30 +223,4 @@ func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 			bind(fn, key.Text(f.Source))
 		}
 	}
-}
-
-// The resolver must still prove an array receiver. User-defined methods
-// with these names get their parameter types from the selected declaration.
-func arrayParameter(method string, index int) ir.ArrayParameterRole {
-	switch method {
-	case "map", "flatMap", "filter", "find", "findLast", "findIndex", "findLastIndex", "every", "some", "forEach":
-		switch index {
-		case 0:
-			return ir.ElementParameter
-		case 1:
-			return ir.IndexParameter
-		}
-	case "sort", "toSorted":
-		if index < 2 {
-			return ir.ElementParameter
-		}
-	case "reduce", "reduceRight":
-		switch index {
-		case 1:
-			return ir.ElementParameter
-		case 2:
-			return ir.IndexParameter
-		}
-	}
-	return 0
 }

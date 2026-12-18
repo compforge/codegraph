@@ -458,6 +458,7 @@ TypeScript 和 TSX 将对象表达式交给[结构类型的成员查找](analysi
 
 #### 其他接收者类型
 
+显式构造实参随实例传递，`new Repo<Row>()` 的成员可以在 `Row` 的绑定下继续实例化。
 对于 `const store = new Store()` 和类中的 `readonly store = new Store()`，在初始化位置解析构造器。
 只有唯一定位到 Class 时，才沿实例类型继续查找成员，置信度最高为 `constrained`。
 例如其他文件里的 `session.store.list()` 可以据此关联到 `Store.list`。
@@ -468,6 +469,19 @@ TypeScript 和 TSX 将对象表达式交给[结构类型的成员查找](analysi
 按外层到内层记录数组（包括 `readonly`、`Array`、`ReadonlyArray`）和 `Promise`、`PromiseLike`。
 例如 `Promise<Item[]>` 先 `await` 再取下标，`Promise<Item>[]` 则先取下标再 `await`。
 同名声明或泛型形参遮蔽内建容器名时，停止这条推导。
+
+#### 索引签名
+
+TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]: T` 或 `[key: number]: T`。
+未被遮蔽的 `Record<string, T>`、`Record<number, T>` 与完整的字符串字面量键集合也会生成[索引签名](analysis.md#索引签名)。
+`Readonly` 可以保留内部类型。`Record<"a" | "b", Row>` 可通过 `.a`、`["b"]` 或枚举取得 `Row`，任意 `string` 下标无法证明键属于该集合。
+当前要求键域匹配，不执行数字与字符串之间的隐式转换，也不展开任意映射类型。
+
+#### 标准库类型模型
+
+[模型](../internal/language/adapters/ecmascript/collections.go)提供本次分析所需的签名，无需加载标准库或第三方声明。
+对有唯一索引值类型 `T` 或元素类型 `T` 的数组，未被遮蔽的 `Object.values`、`Object.entries` 和 `Object.keys`
+分别给出 `T[]`、`[string, T][]` 和 `string[]`。枚举结果不能证明某个特定键一定存在。
 
 [数组字面量](analysis.md#数组元素类型)按元素类型合并，支持嵌套数组和展开已知可迭代对象。
 `rows ?? []` 及 `flag ? rows : []` 都能保留已知数组的元素类型。未知元素、稀疏数组或缺少迭代证据的展开值会停止推导。

@@ -5,22 +5,23 @@ import "github.com/compforge/codegraph/internal/ir"
 // +spec=An unknown sibling does not shift a tuple slot. Written operands
 // resolve in the original application before any outer substitutions.
 // +link=component://docs/analysis.md#迭代与位置投影
-func projectOperand(t ir.Type, slot int, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+func argument(ref ir.TypeReference, slot int, read func(ir.ExpressionKey) (ir.Type, error)) (ir.Type, error) {
 	if slot < 0 {
 		return ir.Type{}, nil
 	}
-	var operand ir.Type
-	if at := t.Application; at.Path != "" {
-		var err error
-		operand, err = read(ir.ExpressionKey{Path: at.Path, Span: at.Span, Role: ir.TypeArgument, Slot: slot})
-		if err != nil {
-			return ir.Type{}, err
-		}
-	} else if slot < len(t.Operands) {
-		operand = t.Operands[slot]
+	if at := ref.Application; at.Path != "" {
+		return read(ir.ExpressionKey{Path: at.Path, Span: at.Span, Role: ir.TypeArgument, Slot: slot})
 	}
-	if !operand.Known() {
-		return ir.Type{}, nil
+	if slot < len(ref.Operands) {
+		return ref.Operands[slot], nil
+	}
+	return ir.Type{}, nil
+}
+
+func projectOperand(t ir.Type, slot int, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+	operand, err := argument(t.TypeReference, slot, read)
+	if err != nil || !operand.Known() {
+		return ir.Type{}, err
 	}
 	operand.Confidence = operand.Confidence.Weaker(t.Confidence)
 	return Substitute(operand, t.Bindings, read, charge)
@@ -34,7 +35,7 @@ func TupleOf(items ...ir.Type) ir.Type {
 			confidence = confidence.Weaker(item.Confidence)
 		}
 	}
-	return ir.Type{Intrinsic: ir.Tuple, Operands: items, Confidence: confidence}
+	return ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Operands: items}, Confidence: confidence}
 }
 
 func IterableOf(t ir.Type) ir.Type {
@@ -49,10 +50,12 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
-	Read    func(ir.ExpressionKey) (ir.Type, error)
-	Charge  func(int) error
-	Arity   func(ir.SourceLocation) int
-	Iterate func(ir.Type) ir.Type
+	CallbackResult func(ir.ExpressionKey) (ir.Type, error)
+	Read           func(ir.ExpressionKey) (ir.Type, error)
+	Charge         func(int) error
+	IndexValue     func(ir.Type, ir.IntrinsicType) (ir.Type, error)
+	Arity          func(ir.SourceLocation) int
+	Iterate        func(ir.Type) (ir.Type, error)
 }
 
 func (p Projection) Argument(t ir.Type, slot int) (ir.Type, error) {
@@ -81,6 +84,16 @@ func (p Projection) Index(t ir.Type, slot int) (ir.Type, error) {
 	}
 	if t.Intrinsic == ir.Tuple && len(t.Filters) == 0 {
 		return p.Argument(t, slot)
+	}
+	return p.Key(t, ir.Number)
+}
+
+func (p Projection) Key(t ir.Type, key ir.IntrinsicType) (ir.Type, error) {
+	if key == ir.Number && len(t.Layers) > 0 {
+		return ArrayElement(t), nil
+	}
+	if p.IndexValue != nil && (len(t.Layers) == 0 || key == "") {
+		return p.IndexValue(t, key)
 	}
 	return ir.Type{}, nil
 }
@@ -135,7 +148,7 @@ func (p Projection) Element(t ir.Type) (ir.Type, error) {
 		return Join(parts), nil
 	}
 	if p.Iterate != nil {
-		return p.Iterate(t), nil
+		return p.Iterate(t)
 	}
 	return ir.Type{}, nil
 }

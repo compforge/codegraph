@@ -65,6 +65,9 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			return ir.Type{}, nil
 		}
 		t := v.classType(targets[0])
+		if expr.Application.End != 0 {
+			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
+		}
 		t.Layers = nil
 		return t, nil
 	}
@@ -100,8 +103,8 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			}
 			t := template
 			if expr.Application.End != 0 {
-				frame := ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, Application: ir.SourceLocation{Path: f.Path, Span: expr.Application}}
-				t, err = v.instantiate(t, []ir.Substitution{frame}, read)
+				frame := ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: f.Path, Span: expr.Application}}}
+				t, err = v.instantiate(t, ir.TypeMapper{frame}, read)
 				if err != nil || !t.Known() {
 					return ir.Type{}, err
 				}

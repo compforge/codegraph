@@ -195,10 +195,15 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			v.Op, v.Input = ir.ObjectType, syntax.NodeSpan(n)
 			return v
 		case "predefined_type":
-			if n.Text(f.Source) != "number" {
+			switch n.Text(f.Source) {
+			case "number":
+				v.Intrinsic = ir.Number
+			case "string":
+				v.Intrinsic = ir.String
+			default:
 				return ir.ValueExpr{}
 			}
-			v.Op, v.Intrinsic = ir.IntrinsicValue, ir.Number
+			v.Op = ir.IntrinsicValue
 			return v
 		case "type_identifier":
 			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
@@ -241,6 +246,22 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		return nil
 	}
 	switch text {
+	case "Record":
+		if shadowed() {
+			break
+		}
+		if len(args) == 2 {
+			r.recordIndex(fact, v)
+		}
+		return nil
+	case "Readonly":
+		if shadowed() {
+			break
+		}
+		if len(args) != 1 {
+			return nil
+		}
+		return r.node(args[0])
 	case "Map", "ReadonlyMap":
 		if shadowed() {
 			break
@@ -367,8 +388,13 @@ func indexedType(n *gts.Node, lang *gts.Language, src []byte) (*gts.Node, *ir.Ty
 	if index == nil {
 		return nil, nil
 	}
-	if index.Type(lang) == "predefined_type" && index.Text(src) == "number" {
-		return base, &ir.TypeExpression{Operator: ir.NumericIndexType}
+	if index.Type(lang) == "predefined_type" {
+		switch index.Text(src) {
+		case "number":
+			return base, &ir.TypeExpression{Operator: ir.NumericIndexType}
+		case "string":
+			return base, &ir.TypeExpression{Operator: ir.StringIndexType}
+		}
 	}
 	if index.Type(lang) != "literal_type" || index.NamedChildCount() != 1 {
 		return nil, nil

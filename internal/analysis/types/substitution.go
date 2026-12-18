@@ -10,26 +10,26 @@ import (
 // +spec=Read an argument at its application site, then interpret it under
 // the remaining outer bindings. Never specialize the shared declaration.
 // +link=component://docs/analysis.md#泛型实例化
-func Substitute(t ir.Type, frames []ir.Substitution, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
 	if len(frames) == 0 || !t.Known() {
 		return t, nil
 	}
-	if t.Parameter.Owner.Path == "" && t.Compound == nil && t.Application.Path == "" && t.Structural.Path == "" && len(t.Operands) == 0 {
+	if !t.Parameter.Valid() && t.Compound == nil && t.Application.Path == "" && t.Structural.Path == "" && len(t.Operands) == 0 {
 		return t, nil
 	}
 	if err := charge(1 + len(frames) + len(t.Bindings)); err != nil {
 		return ir.Type{}, err
 	}
-	if t.Parameter.Owner.Path != "" {
+	if t.Parameter.Valid() {
 		for i, b := range frames {
 			if b.Owner != t.Parameter.Owner {
 				continue
 			}
-			argument, err := read(ir.ExpressionKey{Path: b.Application.Path, Span: b.Application.Span, Role: ir.TypeArgument, Slot: t.Parameter.Slot})
-			if err != nil || !argument.Known() {
+			operand, err := argument(b.TypeReference, t.Parameter.Slot, read)
+			if err != nil || !operand.Known() {
 				return ir.Type{}, err
 			}
-			arg, err := Substitute(argument, frames[i+1:], read, charge)
+			arg, err := Substitute(operand, frames[i+1:], read, charge)
 			if err != nil || !arg.Known() {
 				return ir.Type{}, err
 			}

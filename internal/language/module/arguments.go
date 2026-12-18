@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
-	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -16,6 +15,7 @@ import (
 func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
 	active := map[ir.SourceLocation]bool{}
 	var path []ir.TypeProjection
+	var callback bool
 	var visit func(int, ir.Type) error
 	visit = func(index int, t ir.Type) error {
 		if len(t.Filters) != 0 {
@@ -29,8 +29,48 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 				sig.InferenceConstraints = map[int][]ir.InferenceConstraint{}
 			}
 			slot := t.Parameter.Slot
-			sig.InferenceConstraints[slot] = append(sig.InferenceConstraints[slot], ir.InferenceConstraint{Argument: index, Path: slices.Clone(path), Layers: t.Layers})
+			sig.InferenceConstraints[slot] = append(sig.InferenceConstraints[slot], ir.InferenceConstraint{Argument: index, CallbackResult: callback, Path: slices.Clone(path), Layers: t.Layers})
 			return nil
+		}
+		if site := t.Structural; site.Path != "" {
+			f := v.files[site.Path]
+			at := ir.SourceLocation{Path: site.Path, Span: site.Span}
+			if active[at] {
+				return nil
+			}
+			active[at] = true
+			defer delete(active, at)
+			if result, ok := f.Values.Results[site.Span]; ok && !callback && len(path) == 0 && len(t.Layers) == 0 {
+				operand, err := v.declared(f, result, nil)
+				if err != nil {
+					return err
+				}
+				operand, err = v.instantiate(operand, t.Bindings, nil)
+				if err != nil {
+					return err
+				}
+				callback = true
+				err = visit(index, operand)
+				callback = false
+				return err
+			}
+			indexes := f.Values.Indexes[site.Span]
+			if len(indexes) != 1 || len(indexes[0].Names) != 0 {
+				return nil
+			}
+			sig := indexes[0]
+			operand, err := v.readType(sig.Value, nil)
+			if err != nil {
+				return err
+			}
+			operand, err = v.instantiate(operand, t.Bindings, nil)
+			if err != nil {
+				return err
+			}
+			path = append(path, ir.TypeProjection{Layers: t.Layers, Index: true, Key: sig.Key})
+			err = visit(index, operand)
+			path = path[:len(path)-1]
+			return err
 		}
 		at := t.Application
 		if at.Path == "" || (!t.Symbol.Anchor.IsDeclaration() && t.Intrinsic == "") || active[at] {
@@ -44,7 +84,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			return err
 		}
 		for slot, expr := range args {
-			if expr.Op != ir.NamedType && expr.Op != ir.IntrinsicValue {
+			if expr.Op != ir.NamedType && expr.Op != ir.IntrinsicValue && expr.Op != ir.ObjectType {
 				continue
 			}
 			if err := v.ctx.Err(); err != nil {
@@ -108,11 +148,13 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		t, err = v.declared(f, args[site.Slot], read)
 	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
 		call := f.Values.Values[site.Span]
-		target, _ := v.callBinding(f, call, member)
-		constraints := v.graph.Signatures[target.Ref].InferenceConstraints[site.Slot]
-		t, err = types.InferArgument(site.Path, operands, constraints, func(key ir.ExpressionKey) (ir.Type, error) {
-			return v.readType(key, read)
-		}, v.graph.Values.Charge)
+		target, receiver := v.callBinding(f, call, member)
+		signature := v.graph.Signatures[target.Ref]
+		if model, ok := v.libraryMethod(receiver, call.Name); ok {
+			signature = model.Signature
+		}
+		constraints := signature.InferenceConstraints[site.Slot]
+		t, err = v.projection(read).InferArgument(site.Path, operands, constraints)
 	}
 	if err != nil || !t.Known() {
 		return nil, err

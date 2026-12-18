@@ -14,9 +14,9 @@ import (
 func TestSubstitution(t *testing.T) {
 	outer := ir.SourceLocation{Path: "api"}
 	inner := ir.SourceLocation{Path: "lib"}
-	frames := []ir.Substitution{
-		{Owner: inner, Application: ir.SourceLocation{Path: "api"}},
-		{Owner: outer, Application: ir.SourceLocation{Path: "app"}},
+	frames := ir.TypeMapper{
+		{Owner: inner, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "api"}}},
+		{Owner: outer, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "app"}}},
 	}
 	template := ir.Type{Parameter: ir.TypeParameter{Owner: inner, Slot: 1}, Layers: []ir.TypeLayer{ir.PromiseLayer}, Confidence: ir.Exact}
 	var reads []ir.ExpressionKey
@@ -44,7 +44,7 @@ func TestSubstitution(t *testing.T) {
 		t.Fatal(template)
 	}
 	reads = nil
-	box := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Application: inner}
+	box := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, TypeReference: ir.TypeReference{Application: inner}}
 	a, err := Substitute(box, frames, read, budget.Charge)
 	if err != nil || len(reads) != 0 || a.SameType(box) || len(box.Bindings) != 0 {
 		t.Fatal(a, reads, err)

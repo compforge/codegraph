@@ -66,7 +66,7 @@ func TestUnknownCycleAndAtomicTypeBudget(t *testing.T) {
 
 // +case=Applications of the same interface in different files can carry different type arguments at identical offsets.
 func TestTypeSetKeepsApplicationSites(t *testing.T) {
-	task := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, Application: ir.SourceLocation{Path: "one"}, Confidence: ir.Constrained}
+	task := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "one"}}, Confidence: ir.Constrained}
 	other := task
 	other.Application.Path = "two"
 	var set ir.TypeSet

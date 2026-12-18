@@ -61,9 +61,13 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、外层顺序、成员限制、应用位置和有序操作数。 |
 | [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的值位置或成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。 |
+| [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。读取者按槽位取值。 |
+| [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。实例化结果保留所需环境，原声明可复用。 |
+| [IndexSignature](analysis.md#索引签名) | 在结构或声明位置保存键域、有限键名与值类型的求值位置。 |
+| [Library](analysis.md#库签名实例化) | 语言适配器声明的内建接收者、方法签名、回调签名和迭代类型。模型形参使用局部槽位，无需源码声明。 |
 | [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
 | [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
-| [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。外层结构和声明身份或内建类型身份匹配后，才读取指定槽位。 |
+| [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，或按键域读取索引签名的值类型。两种路径都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |

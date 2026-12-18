@@ -18,12 +18,17 @@ func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error
 	return rule.Apply(t, path, conditions)
 }
 
-func (v *valueResolver) properties(t ir.Type) map[string]bool {
+func (v *valueResolver) shapeSite(t ir.Type) ir.ExpressionKey {
 	key := t.Structural
 	if ref := t.Symbol.Anchor; ref.IsDeclaration() {
 		key.Path = ref.Path
 		key.Span = v.files[ref.Path].Declarations[ref.Declaration].NameSpan
 	}
+	return key
+}
+
+func (v *valueResolver) properties(t ir.Type) map[string]bool {
+	key := v.shapeSite(t)
 	if flow := v.files[key.Path].Values; flow != nil {
 		return flow.Properties[key.Span]
 	}

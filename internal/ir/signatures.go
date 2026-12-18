@@ -20,16 +20,56 @@ func (s Signature) Parameter(slot int) Type {
 // InferenceConstraint describes how one positional argument supplies a type.
 // For xs: Box<T[]>[], follow the array of Box, then remove the inner array.
 type InferenceConstraint struct {
-	Argument int
-	Path     []TypeProjection
-	Layers   []TypeLayer
+	Argument       int
+	CallbackResult bool
+	Path           []TypeProjection
+	Layers         []TypeLayer
 }
 
 // TypeProjection selects a slot only after the declaration or intrinsic
 // identity and surrounding layers match the signature.
 type TypeProjection struct {
+	// Index selects the value of a matching index signature. An empty
+	// key domain requests the value type shared by enumerated entries.
+	Index     bool
+	Key       IntrinsicType
 	Layers    []TypeLayer
 	Symbol    SymbolID
 	Intrinsic IntrinsicType
 	Slot      int
+}
+
+// Result preserves the distinction between one result and no usable contract.
+func (s Signature) Result() Type {
+	if len(s.Results) == 1 {
+		return s.Results[0]
+	}
+	return Type{}
+}
+
+// Library supplies type evidence without introducing declarations into the build.
+type Library struct {
+	Array LibraryType
+	Types map[IntrinsicType]LibraryType
+}
+
+type LibraryType struct {
+	Methods   map[string]LibraryMethod
+	Iteration Type
+}
+
+// Callback describes the first argument in the receiver's environment.
+// Constraints bind method parameters independently of receiver parameters.
+type LibraryMethod struct {
+	Signature
+	Callback Signature
+	Flatten  bool
+}
+
+// IndexSignature retains the value type at its definition. A finite
+// domain admits just its named keys, never an arbitrary string.
+type IndexSignature struct {
+	Key   IntrinsicType
+	Names []string
+	Value ExpressionKey
 }

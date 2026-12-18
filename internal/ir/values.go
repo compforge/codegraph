@@ -40,6 +40,8 @@ func ExpectedTypeKey(path string, at Span) ExpressionKey {
 
 // TypeParameter identifies a lexical binder independently of its spelling.
 type TypeParameter struct {
+	// A library signature has local slots but no source declaration.
+	Model bool
 	Owner SourceLocation
 	Slot  int
 }
@@ -50,10 +52,32 @@ func (p TypeParameter) BoundKey() ExpressionKey {
 	return ExpressionKey{Path: p.Owner.Path, Span: p.Owner.Span, Role: TypeBound, Slot: p.Slot}
 }
 
-// A substitution maps the slots of one declaration to operands at
-// one use. Frames run from the innermost application to the outermost.
+func (p TypeParameter) Valid() bool { return p.Model || p.Owner.Path != "" }
+
+// TypeReference locates ordered arguments of an application. Written
+// arguments are solver facts. Synthesized applications supply operands.
+type TypeReference struct {
+	Application SourceLocation
+	Operands    []Type
+}
+
+func (r TypeReference) equal(other TypeReference) bool {
+	return r.Application == other.Application && slices.EqualFunc(r.Operands, other.Operands, Type.SameType)
+}
+
+// TypeMapper binds slots from the innermost application outwards. A
+// source-less owner belongs to the current library signature only.
+type TypeMapper []Substitution
+
 type Substitution struct {
-	Owner, Application SourceLocation
+	Owner SourceLocation
+	TypeReference
+}
+
+func (m TypeMapper) Equal(other TypeMapper) bool {
+	return slices.EqualFunc(m, other, func(a, b Substitution) bool {
+		return a.Owner == b.Owner && a.TypeReference.equal(b.TypeReference)
+	})
 }
 
 // IntrinsicType identifies facts that have no declaration in the build.
@@ -61,6 +85,7 @@ type IntrinsicType string
 
 const (
 	Number     IntrinsicType = "number"
+	String     IntrinsicType = "string"
 	EmptyArray IntrinsicType = "empty_array"
 	Tuple      IntrinsicType = "tuple"
 )
@@ -71,19 +96,15 @@ type Type struct {
 	Intrinsic IntrinsicType
 	// An expression is a symbolic type until a use supplies its bindings.
 	Expression *TypeExpression
-	// Written applications refer to lazy slots at Application. Synthesized
-	// tuples have no source site and carry their ordered operands directly.
-	Operands   []Type
+	TypeReference
 	Parameter  TypeParameter
-	Bindings   []Substitution
+	Bindings   TypeMapper
 	Symbol     SymbolID
 	Layers     []TypeLayer
 	Filters    []MemberFilter
 	Structural ExpressionKey
 	Compound   *Composition[Type]
-	// Application identifies the type arguments at their original lexical site.
-	Application SourceLocation
-	Confidence  Confidence
+	Confidence Confidence
 }
 
 // Composition preserves the same operator from written operands to resolved
@@ -102,7 +123,7 @@ const (
 )
 
 func (t Type) Known() bool {
-	return t.Expression != nil || t.Intrinsic != "" || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
+	return t.Expression != nil || t.Intrinsic != "" || t.Parameter.Valid() || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
 }
 
 type TypeSet []Type
@@ -154,9 +175,9 @@ func (old Type) SameType(next Type) bool {
 			return false
 		}
 	}
-	return old.Intrinsic == next.Intrinsic && slices.EqualFunc(old.Operands, next.Operands, Type.SameType) &&
-		old.Parameter == next.Parameter && slices.Equal(old.Bindings, next.Bindings) &&
-		old.Symbol == next.Symbol && old.Structural == next.Structural && old.Application == next.Application &&
+	return old.Intrinsic == next.Intrinsic && old.TypeReference.equal(next.TypeReference) &&
+		old.Parameter == next.Parameter && old.Bindings.Equal(next.Bindings) &&
+		old.Symbol == next.Symbol && old.Structural == next.Structural &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)
 }
 
