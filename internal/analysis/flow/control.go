@@ -2,15 +2,6 @@ package flow
 
 import "github.com/compforge/codegraph/internal/ir"
 
-// Record takes ownership of a freshly lowered CFG. Only this
-// compilation's graph may be sliced, never the adapter's detached facts.
-func Record(g *ir.Graph, path string, flow ir.ControlFlow) {
-	if g.Plan.DemandDriven {
-		restrictToConsumers(&flow, g.Scope.Files[path])
-	}
-	g.Flow[path] = flow
-}
-
 // +spec=Keep every write, deletion and invalidation of a demanded name,
 // even if it occurs after the read on a loop back edge.
 // +why=VisibleBindings asks for imports and ambiguous bindings, exports

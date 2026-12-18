@@ -25,7 +25,7 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 		groupInterfaces(&f)
 		extractValues(&f, tree, extracted)
 		if f.Language == "typescript" || f.Language == "tsx" {
-			f.FlowSyntax = extractFlow(&f, tree)
+			f.StructuredFlow = extractFlow(&f, tree)
 		}
 		err = extractInvocations(ctx, &f, tree, extracted)
 	}
@@ -46,7 +46,7 @@ func Passes(language string) pass.Set {
 	passes := rules.BasePasses()
 	passes[pass.Exports] = exports
 	if language == "typescript" || language == "tsx" {
-		passes[pass.ControlFlow] = controlFlow
+		passes[pass.ControlFlow] = flow.Lower
 		passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
 		passes[pass.GuardOperands] = rules.GuardOperands
 		passes[pass.FlowConditions] = flow.FindConditions

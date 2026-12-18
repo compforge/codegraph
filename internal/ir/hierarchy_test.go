@@ -68,3 +68,47 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 		t.Fatalf("implements exposed an inherited member: %v %v", found, err)
 	}
 }
+
+// +case=Only an unambiguous extends path supplies type arguments, in
+// base-to-receiver order. Budget exhaustion cannot yield a partial path.
+// +link=component://docs/analysis.md#泛型实例化
+func TestGenericBasePath(t *testing.T) {
+	child, left, right, base := SyntheticRef("child"), SyntheticRef("left"), SyntheticRef("right"), SyntheticRef("base")
+	for _, tc := range []struct {
+		name   string
+		extra  []Edge
+		unique bool
+	}{
+		{"single", []Edge{{Source: child, Target: base, Kind: "implements"}}, true},
+		{"diamond", []Edge{{Source: child, Target: right, Kind: "extends"}, {Source: right, Target: base, Kind: "extends"}}, false},
+		{"cycle", []Edge{{Source: left, Target: child, Kind: "extends"}}, false},
+		{"unrelated base", []Edge{{Source: child, Target: right, Kind: "extends"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewGraph(NewBuildScope(map[string]Facts{}, ""), Limits{})
+			outer := Edge{Source: child, Target: left, Kind: "extends"}
+			inner := Edge{Source: left, Target: base, Kind: "extends"}
+			g.Index.Add(outer)
+			g.Index.Add(inner)
+			for _, edge := range tc.extra {
+				g.Index.Add(edge)
+			}
+			if err := g.IndexHierarchy(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			budget := NewValueGraph(1)
+			if got, err := g.Hierarchy.BasePath(t.Context(), child, base, budget.Charge); err == nil || got != nil {
+				t.Fatal(got, err)
+			}
+			budget = NewValueGraph(8)
+			got, err := g.Hierarchy.BasePath(t.Context(), child, base, budget.Charge)
+			var want []Edge
+			if tc.unique {
+				want = []Edge{g.Index.Edges[1], g.Index.Edges[0]}
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}

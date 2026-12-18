@@ -22,11 +22,31 @@
 到达定义和路径条件共用[前向数据流算法](#数据流求解)。到达定义为模块导出和名称绑定提供输入。
 路径条件要能识别两处测试中的同一个类，因此在 `guard operands` 绑定类对象后传播。
 
+### 结构化控制流
+
+在循环内遇到 `switch` 时，`break` 可以退出选择语句，`continue` 却要继续外层循环。
+[语言适配器](languages.md#语言接入)按求值顺序记录[结构化控制流](../internal/ir/structured_flow.go)，
+用读写位置、条件、循环体和各分支的贯穿规则表达源语言语义。
+`control flow` Pass 通过[共享 Lowering](../internal/analysis/flow/lower.go)生成本轮[控制流图](../internal/ir/flow.go)（CFG）。
+每个函数体都有独立入口。`FlowVariable` 同时记录名称和所属作用域，区分同一函数内的块级绑定。
+
+| 结构 | 如何连接基本块 |
+|---|---|
+| 分支 | `Split` 把谓词和真假方向附到两条边上。短路时只在需要的路径计算右侧。`Join` 只合并仍可继续的路径。 |
+| 循环 | 正常完成循环体和 `continue` 都经过更新步骤。回边连接到下一次测试或后测循环的入口。正常耗尽时可以执行 `else`，`break` 绕过它。 |
+| 多路选择 | [分派](../internal/analysis/flow/switch.go)决定首先命中的入口，贯穿边从上一个分支末尾进入本分支。两种路径在执行分支体前汇合。 |
+| 跳转 | 循环接管 `break` 和 `continue`，选择语句只接管 `break`。`return` 记录可达返回值，抛出异常的路径没有正常结果。 |
+
+例如 `switch (item.kind)` 的 `case "a"` 和 `case "b"` 连续且共用一段代码时，一条边携带允许集合 `{"a", "b"}`。
+若第一个分支执行了写入再贯穿到第二个，后者要合并直接命中和写入后的状态。贯穿时不能再次套用 `kind === "b"`。
+未命中的边排除全部已列出的字面量，通向 `default` 或选择语句之后。计算型标签的求值可能改写原变量，
+此时沿未命中路径依次计算标签，保留读写和跳转，放弃标签收窄。
+
+建图和传播共用 `FlowSteps` 预算。按需裁剪只作用于本次编译的 CFG。
+[共享测试](../internal/analysis/flow/lower_test.go)覆盖贯穿策略、缓存事实复用、取消与预算耗尽。
+
 ### 到达定义
 
-`control flow` 将语句转换为[控制流图](../internal/ir/flow.go)（CFG）。语言适配器按实际求值顺序登记读取、写入和删除。
-Python 用独立入口隔离函数和类体。TS / TSX 在同一函数中还需要区分块级绑定，因此 `FlowVariable` 同时记录名称和所属作用域。
-两种前端都用 `Split` 将谓词和真假方向附到分支上，再用 `Join` 连接仍会执行后续语句的路径。
 [Reaching Definitions](../internal/analysis/flow/reaching.go) 在 CFG 上向前传播每个名称可能来自的写入位置。写入产生一个新定义并替换旧定义，
 删除使名称失去当前值。汇合处取可达前驱的并集，`return` 和 `raise` 结束的路径不参与后续汇合。
 
@@ -59,7 +79,7 @@ def encode(x):
     return x.to_json()
 ```
 
-[Python 适配器](../internal/language/adapters/python/flow.go) 将 `isinstance` 降为 `InstanceOf` 谓词。
+[Python 适配器](../internal/language/adapters/python/narrowing.go) 将 `isinstance` 降为 `InstanceOf` 谓词。
 上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
 [TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go) 对 `instanceof` 使用相同的谓词。
 `guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
@@ -82,6 +102,12 @@ def encode(x):
    例如 `if (x.current.ok)` 的测试本身仍读取全部候选。若两个分支的 `ok` 分别为字面量 `true` 和 `false`，
    真边上的 `x.current` 只保留前者。`x.other` 和声明类型都不受影响。
    同一步也处理字面量比较和[属性存在性测试](languages.md#联合类型的条件收窄)。
+
+[判别字段的取值范围](../internal/language/module/narrowing.go)从当前分支实例化后的成员类型推导。
+例如 `Tag<K>` 声明 `kind: K`，`Tag<"a" | "b">` 的 `kind` 允许两个值。排除 `"a"` 后，`"b"` 仍可能成立。
+字段、别名和显式实参共用[类型替换](#泛型实例化)。只有每个候选值都已确定，才能用比较结果排除这个分支。
+为避免把求解中的部分结果当成完整集合，取值范围只读取本轮不可变的类型注解和显式实参。
+尚需推导的实参、循环别名或含空值的类型都保留其分支。
 
 路径传播消耗 `FlowSteps`，类型筛选消耗 `TypeSteps`。条件只保留有限的共同事实，复杂析取在汇合后可能丢失精度。
 [阶段测试](../internal/pass/pipeline/narrowing_test.go)验证绑定、条件、实例和成员选择的先后关系，
@@ -373,6 +399,12 @@ create<Item>(item).current.save()
    不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
 4. 只有能确定目标的路径才继续解析。缺少实参、无法解释的类型或无独立依据的递归可以保留部分知识。
    投影保留 `Box.current` 和 `Item.save` 等源码中的目标。实例化环境仅在本次编译中使用。
+
+继承成员分两步解析。先按成员名找到声明，再沿[唯一的继承路径](../internal/ir/hierarchy.go)从声明所在的基类回到接收者。
+例如 `Pair<T, U> extends Box<U>` 且 `Rows extends Pair<number, Item>`，读取 `Rows.current` 时，
+`Box` 的第一个形参指向 `Pair` 的第二个形参，后者在 `Rows` 的基类子句中绑定为 `Item`。
+多条路径即使指向同一声明，也可能提供不同实参。此时保留成员身份，停止依赖该路径的类型替换。
+[跨层回归测试](../tests/semantics/typescript_discriminants_test.go)覆盖字段、方法返回值和判别条件。
 
 [类型运算测试](../internal/analysis/types/substitution_test.go)覆盖延迟读取和预算，
 [跨文件测试](../tests/semantics/typescript_instantiation_test.go)覆盖多个实例、遮蔽、回调及三层图的证据。
@@ -729,9 +761,9 @@ while ready:
 类型证据在合并时只能减弱或消失。队列清空时达到固定点，此时各 Pass 按稳定的块入口状态重放有序读写，
 只为最终结果记录证据。取消或耗尽预算时整轮编译失败。
 
-语言适配器在 `control flow` Pass 中将循环的执行顺序翻译为边。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
+[结构化控制流](#结构化控制流)保留各语言的求值顺序。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
 TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` 先执行循环体再检查条件。
-两者都把 `break` 和 `continue` 连接到所属循环，嵌套函数体拥有独立入口。
+建图时按嵌套层次分别确定 `break` 和 `continue` 的目标。
 `try` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
 [固定点测试](../internal/analysis/flow/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
 和 [TS / TSX 用例](../tests/semantics/typescript_flow_test.go)分别检查中间证据与最终调用目标。

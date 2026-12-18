@@ -1,45 +1,32 @@
 package python
 
 import (
-	"context"
 	"sort"
 
-	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// +spec=Only reachable predecessors contribute at a join. A nested definition starts a new flow.
-// +case=component://tests/semantics/python_narrowing_test.go
-// +link=component://docs/compiler.md
-func controlFlow(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		f := g.Scope.Files[path]
-		if len(f.Statements) == 0 {
-			continue
-		}
-		b := flowBuilder{lexical: f.Lexical}
-		b.Exit = b.statements(b.Entry(), f.Statements, nil)
-		flow.Record(g, path, b.ControlFlow)
-	}
-	return ctx.Err()
-}
-
-type flowBuilder struct {
-	ir.ControlFlow
+type flowReader struct {
 	lexical *ir.SymbolTable
 	stores  []*ir.Binding
+	bodies  ir.StructuredFlow
+}
+
+func extractFlow(f *Facts) ir.StructuredFlow {
+	if len(f.Statements) == 0 {
+		return nil
+	}
+	b := flowReader{lexical: f.Lexical, bodies: ir.StructuredFlow{{}}}
+	module := b.statements(f.Statements)
+	b.bodies[0].Actions = module
+	return b.bodies
 }
 
 // +spec=An unmodeled region cannot restore a definition killed before it.
 // +case=component://tests/semantics/python_reaching_test.go
-func (b *flowBuilder) barrier(at int, region Span) int {
+func (b *flowReader) barrier(region Span) ir.FlowInvalidation {
 	if region.End == 0 {
-		next := b.Next(at)
-		b.Blocks[next].Barrier = ir.InvalidateAll
-		return next
+		return ir.FlowInvalidation{Barrier: ir.InvalidateAll}
 	}
 	// Bindings include imports collected separately from local stores. Keep
 	// a source-ordered view without changing the cached symbol table.
@@ -50,9 +37,8 @@ func (b *flowBuilder) barrier(at int, region Span) int {
 		}
 		sort.Slice(b.stores, func(i, j int) bool { return b.stores[i].Start < b.stores[j].Start })
 	}
-	next := b.Next(at)
-	block := &b.Blocks[next]
-	block.Barrier = ir.InvalidateWrites
+
+	a := ir.FlowInvalidation{Barrier: ir.InvalidateWrites}
 	scope := b.lexical.ScopeAt(region)
 	start := sort.Search(len(b.stores), func(i int) bool { return b.stores[i].Start >= region.Start })
 	for _, binding := range b.stores[start:] {
@@ -60,145 +46,133 @@ func (b *flowBuilder) barrier(at int, region Span) int {
 			break
 		}
 		if binding.Scope == scope && binding.End <= region.End {
-			block.UnknownWrites = append(block.UnknownWrites, ir.FlowVariable{Name: binding.Name})
+			a.Writes = append(a.Writes, ir.FlowVariable{Name: binding.Name})
 		}
 	}
-	return next
+
+	return a
 }
 
-func (b *flowBuilder) branch(at int, condition *Expression) (int, int) {
-	at = b.expression(at, condition)
-	test, positive := b.instanceTest(condition)
-	return b.Split(at, condition.Span, test, positive)
+func (b *flowReader) condition(e *Expression) *ir.BranchCondition {
+	return &ir.BranchCondition{Site: e.Span, Actions: b.expression(nil, e), Test: b.instanceTest(e)}
 }
 
-func (b *flowBuilder) access(at int, name string, span Span, kind ir.AccessKind) {
-	b.Access(at, ir.FlowVariable{Name: name}, span, kind)
+func access(name string, span Span, kind ir.AccessKind) ir.FlowAccess {
+	return ir.FlowAccess{Variable: ir.FlowVariable{Name: name}, Span: span, Kind: kind}
 }
 
-func (b *flowBuilder) statements(at int, statements []Statement, loop *ir.LoopJumps) int {
+func (b *flowReader) statements(statements []Statement) []ir.FlowAction {
+	var out []ir.FlowAction
 	for i := range statements {
-		if at < 0 {
-			break
-		}
 		s := &statements[i]
 		switch s.Kind {
 		case "if":
-			yes, no := b.branch(at, &s.Value)
-			at = b.Join(b.statements(yes, s.Body, loop), b.statements(no, s.Else, loop))
+			out = append(out, &ir.FlowBranch{Condition: b.condition(&s.Value), Yes: b.statements(s.Body), No: b.statements(s.Else)})
 		case "function_definition", "class_definition":
 			for i := range s.Prelude {
-				at = b.expression(at, &s.Prelude[i])
+				out = b.expression(out, &s.Prelude[i])
 			}
-			entry := b.Entry()
+			var body ir.FlowBody
 			for _, p := range s.Target.Children {
 				if p.Kind == "identifier" {
-					b.access(entry, p.Text, p.Span, ir.StoreName)
+					body.Actions = append(body.Actions, access(p.Text, p.Span, ir.StoreName))
 				}
 			}
-			b.statements(entry, s.Body, nil)
-			b.access(at, s.Name, s.NameSpan, ir.StoreName)
+			body.Actions = append(body.Actions, b.statements(s.Body)...)
+			b.bodies = append(b.bodies, body)
+			out = append(out, access(s.Name, s.NameSpan, ir.StoreName))
 		case "return_statement", "raise_statement":
-			b.expression(at, &s.Value)
-			return -1
+			out = b.expression(out, &s.Value)
+			kind := ir.Return
+			if s.Kind == "raise_statement" {
+				kind = ir.Throw
+			}
+			out = append(out, ir.FlowJump{Kind: kind})
 		case "for_statement", "while_statement":
-			at = b.loop(at, s, loop)
-		case "break_statement", "continue_statement":
-			if loop == nil {
-				return -1
-			}
-			if s.Kind == "break_statement" {
-				loop.Break(at)
-			} else {
-				loop.Continue(at)
-			}
-			return -1
+			out = b.loop(out, s)
+		case "break_statement":
+			out = append(out, ir.FlowJump{Kind: ir.Break})
+		case "continue_statement":
+			out = append(out, ir.FlowJump{Kind: ir.Continue})
 		case "opaque":
-			at = b.barrier(at, s.Span)
-			if loop != nil && mayJump(s.Body) {
-				at = loop.Unknown(&b.ControlFlow, at)
-			}
+			a := b.barrier(s.Span)
+			a.MayJump = mayJump(s.Body)
+			out = append(out, a)
 		case "assignment", "augmented_assignment", "delete_statement":
-			at = b.expression(at, &s.Value)
+			out = b.expression(out, &s.Value)
 			if s.Target.Kind != "identifier" {
-				at = b.barrier(at, s.Span)
+				out = append(out, b.barrier(s.Span))
 				continue
 			}
 			kind := ir.StoreName
 			if s.Kind == "delete_statement" {
 				kind = ir.DeleteName
 			}
-			b.access(at, s.Target.Text, s.Target.Span, kind)
-		case "import_statement", "import_from_statement", "future_import_statement":
+			out = append(out, access(s.Target.Text, s.Target.Span, kind))
+		case "import_statement", "import_from_statement":
 			for _, imp := range s.Imports {
 				for _, item := range imp.Bindings {
 					site := item.NameSpan
 					if site.End == 0 {
 						site = item.Span
 					}
-					b.access(at, item.Local, site, ir.StoreName)
+					out = append(out, access(item.Local, site, ir.StoreName))
 				}
 			}
+		case "future_import_statement":
+			continue
 		default:
-			at = b.expression(at, &s.Value)
+			out = b.expression(out, &s.Value)
 		}
 	}
-	return at
+	return out
 }
 
-func (b *flowBuilder) expression(at int, e *Expression) int {
+func (b *flowReader) expression(out []ir.FlowAction, e *Expression) []ir.FlowAction {
 	switch e.Kind {
 	case "conditional_expression":
-		// Python writes the true arm before the condition, but evaluates
-		// the condition first.
+		// Python writes the true arm before the condition.
 		if len(e.Children) != 3 {
-			return b.barrier(at, e.Span)
+			return append(out, b.barrier(e.Span))
 		}
-		yes, no := b.branch(at, &e.Children[1])
-		return b.Join(b.expression(yes, &e.Children[0]), b.expression(no, &e.Children[2]))
+		return append(out, &ir.FlowBranch{Condition: b.condition(&e.Children[1]), Yes: b.expression(nil, &e.Children[0]), No: b.expression(nil, &e.Children[2])})
 	case "identifier":
-		b.access(at, e.Text, e.Span, ir.LoadName)
-		return at
+		return append(out, access(e.Text, e.Span, ir.LoadName))
 	case "lambda", "generator_expression":
-		return at
+		return out
 	case "assignment", "named_expression", "list_comprehension", "dictionary_comprehension", "set_comprehension", "unknown":
-		return b.barrier(at, e.Span)
+		return append(out, b.barrier(e.Span))
 	}
 	for i := range e.Children {
-		at = b.expression(at, &e.Children[i])
+		out = b.expression(out, &e.Children[i])
 	}
-	return at
+	return out
 }
 
 // +spec=Evaluate the iterable once. Only normal exhaustion reaches else,
 // and a jump inside else belongs to the surrounding loop.
 // +case=component://tests/semantics/python_reaching_test.go
-func (b *flowBuilder) loop(at int, s *Statement, outer *ir.LoopJumps) int {
-	if s.Kind == "while_statement" && s.Value.Kind == "false" {
-		return b.statements(at, s.Else, outer)
-	}
-	if s.Kind == "for_statement" {
-		at = b.expression(at, &s.Value)
-	}
-	head := b.Next(at)
-	var body, normal int
-	if s.Kind == "for_statement" {
-		body, normal = b.Split(head, s.Value.Span, nil, true)
+func (b *flowReader) loop(out []ir.FlowAction, s *Statement) []ir.FlowAction {
+	l := &ir.FlowLoop{}
+	switch {
+	case s.Kind == "for_statement":
+		out = b.expression(out, &s.Value)
+		l.Condition = &ir.BranchCondition{Site: s.Value.Span}
 		if s.Target.Kind == "identifier" {
-			b.access(body, s.Target.Text, s.Target.Span, ir.StoreName)
+			l.Body = append(l.Body, access(s.Target.Text, s.Target.Span, ir.StoreName))
 		} else {
-			body = b.barrier(body, s.Target.Span)
+			l.Body = append(l.Body, b.barrier(s.Target.Span))
 		}
-	} else if s.Value.Kind == "true" {
-		body, normal = b.Next(head), -1
-	} else {
-		body, normal = b.branch(head, &s.Value)
+	case s.Value.Kind == "true":
+		l.Mode = ir.AlwaysLoop
+	case s.Value.Kind == "false":
+		l.Mode = ir.NeverLoop
+	default:
+		l.Condition = b.condition(&s.Value)
 	}
-	var jumps ir.LoopJumps
-	end := b.statements(body, s.Body, &jumps)
-	b.Connect(jumps.Resume(&b.ControlFlow, end), head)
-	normal = b.statements(normal, s.Else, outer)
-	return jumps.Exit(&b.ControlFlow, normal)
+	l.Body = append(l.Body, b.statements(s.Body)...)
+	l.Else = b.statements(s.Else)
+	return append(out, l)
 }
 
 // Only jumps targeting the enclosing loop can escape an opaque statement.

@@ -14,7 +14,7 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 		target := b.Targets[0]
 		d := v.files[target.Path].Declarations[target.Declaration]
 		if d.Kind == "function" || d.Callable {
-			return ir.TypeSet{v.functionType(target, ir.Type{})}
+			return ir.TypeSet{v.functionType(target, nil)}
 		}
 		switch d.Kind {
 		case "class":

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	gts "github.com/odvcencio/gotreesitter"
-	canopy "m31labs.dev/canopy/pkg/facts"
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
@@ -79,58 +78,7 @@ func optionalMember(n *gts.Node, lang *gts.Language) bool {
 	return false
 }
 
-// Preserve the domain separately from optionality. A use can require
-// a normally optional tag without changing the shared declaration.
-func (r *typeReader) recordLiterals(n *gts.Node) {
-	name, ann := n.ChildByFieldName("name", r.lang), n.ChildByFieldName("type", r.lang)
-	if name == nil || ann == nil {
-		return
-	}
-	r.recordDomain(syntax.NodeSpan(name), r.expressions[syntax.NodeSpan(ann)], optionalMember(n, r.lang))
-}
-
-func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact, optional bool) {
-	if fact == nil || fact.Incomplete {
-		return
-	}
-	domain := ir.LiteralDomain{Optional: optional}
-	parts := r.alternatives(fact.Operands...)
-	for _, op := range parts {
-		if len(parts) == 1 && (op.NodeType == "type_identifier" || op.NodeType == "nested_type_identifier") {
-			alias := r.valueType(r.node(op))
-			if alias.Op != ir.NamedType {
-				return
-			}
-			domain.Alias = &alias
-			break
-		}
-		if op.NodeType != "literal_type" {
-			return
-		}
-		if op.StringValue != nil {
-			domain.Values = append(domain.Values, ir.Literal{Kind: "string", Value: *op.StringValue})
-			continue
-		}
-		node := r.node(op)
-		if node != nil && node.Type(r.lang) == "literal_type" && node.NamedChildCount() == 1 {
-			node = node.NamedChild(0)
-		}
-		value, ok := literal(node, r.lang, r.f.Source)
-		if !ok {
-			return
-		}
-		domain.Values = append(domain.Values, value)
-	}
-	if len(parts) == 0 {
-		return
-	}
-	if r.f.Values.LiteralDomains == nil {
-		r.f.Values.LiteralDomains = map[Span]ir.LiteralDomain{}
-	}
-	r.f.Values.LiteralDomains[site] = domain
-}
-
-func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *branchTest {
+func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *ir.BranchTest {
 	if access == nil || access.Type(r.lang) != "member_expression" {
 		return nil
 	}
@@ -141,7 +89,7 @@ func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *branchT
 	return r.memberTest(access, ir.Predicate{Kind: ir.LiteralMatch, Values: ir.LiteralSet{tag: {}}}, exclude)
 }
 
-func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *branchTest {
+func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *ir.BranchTest {
 	selector := access.ChildByFieldName("property", r.lang)
 	if selector == nil || selector.Type(r.lang) != "property_identifier" {
 		return nil
@@ -150,7 +98,7 @@ func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *b
 	return r.receiverTest(access.ChildByFieldName("object", r.lang), p, negate)
 }
 
-func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool) *branchTest {
+func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool) *ir.BranchTest {
 	if receiver == nil {
 		return nil
 	}
@@ -167,14 +115,14 @@ func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool
 	if !ok {
 		return nil
 	}
-	return &branchTest{guard: ir.Guard{Variable: v, Predicate: p}, negate: negate}
+	return &ir.BranchTest{Guard: ir.Guard{Variable: v, Predicate: p}, Negate: negate}
 }
 
-func (r flowReader) memberWrite(n *gts.Node, out *[]flowAction) {
+func (r flowReader) memberWrite(n *gts.Node, out *[]ir.FlowAction) {
 	for n != nil && (n.Type(r.lang) == "member_expression" || n.Type(r.lang) == "subscript_expression") {
 		n = n.ChildByFieldName("object", r.lang)
 	}
 	if variable, ok := r.variable(n); ok {
-		*out = append(*out, flowAction{kind: writeMember, variable: variable, site: syntax.NodeSpan(n)})
+		*out = append(*out, ir.FlowAccess{Kind: ir.StoreMember, Variable: variable, Span: syntax.NodeSpan(n)})
 	}
 }

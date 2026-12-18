@@ -62,7 +62,7 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 	if err != nil || !result.Known() {
 		return ir.Type{}, err
 	}
-	return Wrap(result, ir.ValueExpr{Layers: t.Layers, MemberRules: t.MemberRules}, t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
+	return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
 }
 
 func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
@@ -89,7 +89,7 @@ func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
 	if parts == nil {
 		return t, nil
 	}
-	return Wrap(Compose(t.Compound.Kind, parts), ir.ValueExpr{Layers: t.Layers, MemberRules: t.MemberRules}, t.Confidence), nil
+	return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
 }
 
 func (e *Evaluation) apply(op ir.TypeExpression, t ir.Type) (ir.Type, error) {
@@ -113,7 +113,7 @@ func (e *Evaluation) apply(op ir.TypeExpression, t ir.Type) (ir.Type, error) {
 	case ir.AwaitedType:
 		return Awaited(t, e.Charge)
 	case ir.NonNullableType:
-		// Nullish alternatives have already been excluded from member evidence.
+		t.Nullable = false
 		return t, nil
 	}
 	return ir.Type{}, nil
@@ -139,5 +139,5 @@ func Awaited(t ir.Type, charge func(int) error) (ir.Type, error) {
 		}
 		parts[i] = next
 	}
-	return Wrap(Join(parts), ir.ValueExpr{MemberRules: t.MemberRules}, t.Confidence), nil
+	return Wrap(Join(parts), modifiers(t), t.Confidence), nil
 }

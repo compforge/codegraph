@@ -6,6 +6,12 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// Rebuilding a type after substitution, projection or bound lookup must
+// retain the same outer modifiers as the original annotation.
+func modifiers(t ir.Type) ir.ValueExpr {
+	return ir.ValueExpr{Nullable: t.Nullable, Layers: t.Layers, MemberRules: t.MemberRules}
+}
+
 func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
 	// Filtering the container itself says nothing about its elements.
 	if (len(expr.Filters) != 0 || expr.Presence != ir.DeclaredPresence) && len(t.Layers) != 0 {
@@ -14,6 +20,7 @@ func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
 	if expr.Presence != ir.DeclaredPresence {
 		t.Presence = expr.Presence
 	}
+	t.Nullable = t.Nullable || expr.Nullable
 	t.Filters = slices.Concat(expr.Filters, t.Filters)
 	t.Layers = slices.Concat(expr.Layers, t.Layers)
 	t.Confidence = t.Confidence.Weaker(confidence)

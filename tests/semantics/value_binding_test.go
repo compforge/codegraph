@@ -737,8 +737,9 @@ function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A |
 			reasons[d.Reason]++
 		}
 	}
-	if reasons["member_not_bound"] != 1 || reasons["receiver_type_unknown"] != 4 {
-		t.Fatalf("expected one missing shared member and four unknown receivers, got %+v", report.Diagnostics)
+	// Both A | B and "null" | A have known alternatives without a shared label.
+	if reasons["member_not_bound"] != 2 || reasons["receiver_type_unknown"] != 3 {
+		t.Fatalf("expected two missing shared members and three unknown receivers, got %+v", report.Diagnostics)
 	}
 }
 

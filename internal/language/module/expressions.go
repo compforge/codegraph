@@ -100,6 +100,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
+	written map[ir.ExpressionKey]ir.Type
 	library ir.Library
 	moduleBinder
 	graph *ir.Graph
@@ -300,7 +301,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return p.Index(input, expr.Position)
 		}
 		index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
-		if len(index) != 1 || (index[0].Intrinsic != ir.Number && index[0].Intrinsic != ir.String) || len(index[0].Layers) != 0 {
+		if len(index) != 1 || index[0].Nullable || (index[0].Intrinsic != ir.Number && index[0].Intrinsic != ir.String) || len(index[0].Layers) != 0 {
 			return ir.Type{}, nil
 		}
 		input.Confidence = input.Confidence.Weaker(index[0].Confidence)
@@ -375,13 +376,16 @@ func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir
 		return ir.Type{}, nil
 	}
 	d := owner.Declarations[target.Declaration]
+	frames, err := v.receiverBindings(receiver, target.Ref)
+	if err != nil {
+		return ir.Type{}, err
+	}
 	getter := accessor(d) == "get"
 	if op != ir.MethodResult && !getter && (d.Kind == "method" || d.Callable) {
-		return v.functionType(target, receiver), nil
+		return v.functionType(target, frames), nil
 	}
-	frames := v.bindings(receiver, target.Ref, call)
+	frames = append(v.callBindings(target.Ref, call), frames...)
 	var t ir.Type
-	var err error
 	if op == ir.MethodResult || getter {
 		t, err = v.functionResult(target.Ref, frames, read)
 	} else if value := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(value) == 1 {

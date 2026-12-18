@@ -120,3 +120,46 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 	}
 	return out, nil
 }
+
+// +spec=Generic arguments require one path to the declaring base. A
+// shared member identity does not make two applications interchangeable.
+// +link=component://docs/analysis.md#泛型实例化
+func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge func(int) error) ([]Edge, error) {
+	// Track predecessors instead of enumerating paths through a diamond.
+	// A second incoming clause invalidates that step and every path using it.
+	parents := map[Ref]int{}
+	queue := []Ref{root}
+	for head := 0; head < len(queue); head++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for id, e := range h.Clauses(queue[head]) {
+			if e.Kind != pkg.Extends {
+				continue
+			}
+			if err := charge(1); err != nil {
+				return nil, err
+			}
+			if e.Target == root {
+				return nil, nil
+			}
+			if _, seen := parents[e.Target]; seen {
+				parents[e.Target] = -1
+				continue
+			}
+			parents[e.Target] = id
+			queue = append(queue, e.Target)
+		}
+	}
+	var path []Edge
+	for base != root {
+		id, ok := parents[base]
+		if !ok || id < 0 {
+			return nil, nil
+		}
+		e := h.index.Edges[id]
+		path = append(path, e)
+		base = e.Source
+	}
+	return path, nil
+}

@@ -90,7 +90,15 @@ export type Both = A | B`
 		switch step.name {
 		case "control flow":
 			flow := c.Flow["read.ts"]
-			domains := c.Scope.Files["model.ts"].Values.LiteralDomains
+			var tags []ir.Literal
+			f := c.Scope.Files["model.ts"]
+			for _, d := range f.Declarations {
+				if d.Name == "kind" {
+					if lit := f.Values.Values[d.NameSpan].Literal; lit != nil {
+						tags = append(tags, *lit)
+					}
+				}
+			}
 			var guards int
 			for _, block := range flow.Blocks {
 				for _, edge := range block.Successors {
@@ -99,8 +107,8 @@ export type Both = A | B`
 					}
 				}
 			}
-			if len(domains) != 2 || guards != 2 || len(flow.Operands) != 0 {
-				t.Fatalf("domains %v, flow %+v", domains, flow)
+			if !reflect.DeepEqual(tags, []ir.Literal{{Kind: "string", Value: "a"}, {Kind: "string", Value: "b"}}) || guards != 2 || len(flow.Operands) != 0 {
+				t.Fatalf("tags %v, flow %+v", tags, flow)
 			}
 		case "flow conditions":
 			for _, name := range []string{"left", "right"} {
@@ -127,4 +135,40 @@ export type Both = A | B`
 			}
 		}
 	}
+}
+
+// +case=Both branches share the tag declaration. Only the receiver at a
+// guarded load selects a concrete instantiation.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestInheritedDiscriminantStages(t *testing.T) {
+	const model = `export interface Tag<K> {kind: K}
+interface Base<T> extends Tag<T> {}
+interface A extends Base<"a"> {message: string}
+interface B extends Base<"b"> {message: string}
+export type Result = A | B`
+	const use = `import type { Result } from "./model"
+function run(r: Result) { if (r.kind === "a") return r.message; return r.message }`
+	c := startProgram(t, map[string]string{"model.ts": model, "use.ts": use})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		for offset, want := range map[int]string{strings.Index(use, "r.message"): "A", strings.LastIndex(use, "r.message"): "B"} {
+			key := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: offset, End: offset + 1}}
+			values := c.Values.Read(key)
+			if len(values) != 1 || !values[0].Symbol.Anchor.IsDeclaration() || c.Index.Entities[values[0].Symbol.Anchor].Name != want {
+				t.Fatalf("load %v got %v, want %s", key, values, want)
+			}
+		}
+		root := strings.Index(use, "r.kind")
+		before := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: root, End: root + 1}})
+		if len(before) != 1 || before[0].Compound == nil || len(before[0].Compound.Parts) != 2 {
+			t.Fatalf("comparison lost alternatives: %v", before)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
 }

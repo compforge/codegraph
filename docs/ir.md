@@ -16,9 +16,15 @@
 
 ## 分支与路径条件
 
+[StructuredFlow](../internal/ir/structured_flow.go) 属于 `Facts`。第一项是模块，后续各项是独立执行的函数或类体。
+每项按求值顺序保存读写、分支、循环、多路选择、跳转和失效操作。`SwitchCase` 分开保存标签求值与分支体，
+`Fallthrough` 指定正常完成后是否继续执行下一段代码。
+[ControlFlow](../internal/ir/flow.go) 属于本轮 `Graph`。共享的[建图算法](analysis.md#结构化控制流)为这些操作分配基本块，
+按执行路径连接边，并保存可达的返回值位置。后续分析只读取 CFG。
+
 [Guard](../internal/ir/flow.go) 把词法绑定与[Predicate](../internal/ir/conditions.go) 关联起来。
 `FlowEdge.Truth` 表示分支对应的条件结果，`Predicate.Positive` 表示该边肯定还是否定谓词。
-例如 `x.kind !== "a"` 的真边否定 `LiteralMatch`。单次比较提供一个字面量，
+例如 `x.kind !== "a"` 的真边否定 `LiteralMatch`。单次比较提供一个字面量，多路分派可以一次允许或排除一组字面量，
 汇合后的正向匹配可以保留同一成员的多个允许值。每条边独立持有 Guard，字面量集合按不可变值共享。
 
 `FlowCondition` 是同一读取位置已知成立的谓词合取。它可以先于接收者类型存在。
@@ -60,7 +66,8 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
-| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、外层顺序、成员限制、应用位置和有序操作数。 |
+| Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |
+| [Literal](analysis.md#控制流与类型收窄) | `ValueExpr.Literal` 和 `Type.Literal` 保存字面量的种类和值。多个取值用联合类型表示。字段可否缺席由 `ValueExpr.Optional` 和使用点的 `Presence` 决定，`Nullable` 则表示类型路径包含空值。 |
 | [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
 | [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
 | [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的值位置或成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。 |
