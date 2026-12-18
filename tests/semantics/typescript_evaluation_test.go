@@ -90,6 +90,6 @@ export function run(rows:Box<Row>, keys:Box<Key>) {
 		{"recursive", `const x: Cycle = missing; x.save()`, nil},
 		{"recursive generic", `const x: Loop<Row> = missing; x.save()`, nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkArrayCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }

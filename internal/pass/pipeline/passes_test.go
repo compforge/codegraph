@@ -710,3 +710,44 @@ export function use() { remote.run(); api.client.run() }`
 	}
 	t.Fatal("inference pass missing")
 }
+
+// +case=Demand one property through a spread. Sibling values and writes
+// hidden by a later direct field stay outside the inference closure.
+// +link=component://docs/analysis.md#对象字面量
+func TestObjectPropertyDemand(t *testing.T) {
+	const api = `class Row { save() {} }
+export function make() {
+  const row = new Row()
+  return { ...missing, item: discarded, ...{item: row, idle: unused} }
+}`
+	const use = `import { make } from "./api"; make().item.save()`
+	c := startProgram(t, map[string]string{"api.ts": api, "use.ts": use})
+	site := func(src, token string) ir.Span {
+		start := strings.LastIndex(src, token)
+		return ir.Span{Start: start, End: start + len(token)}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		selected := c.Selections[ir.SourceLocation{Path: "use.ts", Span: site(use, "item")}]
+		want := ir.ExpressionKey{Path: "api.ts", Span: site(api, "row")}
+		if !selected.Known || selected.Operand != want || len(selected.Members) != 0 {
+			t.Fatalf("item selection: %+v", selected)
+		}
+		value, ok := c.Values.Lookup(ir.ExpressionKey{Path: "use.ts", Span: site(use, "make().item")})
+		if !ok || len(value.Types) != 1 || !slices.Contains(value.Inputs, want) {
+			t.Fatalf("projected value: %+v", value)
+		}
+		for _, token := range []string{"missing", "discarded", "unused"} {
+			if _, ok := c.Values.Lookup(ir.ExpressionKey{Path: "api.ts", Span: site(api, token)}); ok {
+				t.Fatalf("evaluated %s", token)
+			}
+		}
+		return
+	}
+	t.Fatal("inference pass missing")
+}

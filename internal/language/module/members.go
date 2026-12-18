@@ -1,9 +1,22 @@
 package module
 
 import (
+	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
+
+func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
+	lookup := types.ObjectLookup{
+		Projection: v.projection(read), Properties: v.properties, Members: v.lookupMembers,
+		Literal: func(site ir.ExpressionKey) (ir.ObjectLiteral, bool) {
+			obj, ok := v.files[site.Path].Values.Literals[site.Span]
+			return obj, ok
+		},
+	}
+	return lookup.Select(t, name)
+}
 
 // Static and instance members shadow inherited names independently.
 // Resolve shadowing before selecting which kinds can supply the next type.
@@ -52,6 +65,9 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 		return selectCompoundUse(files, selection, use)
 	}
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
+	if use == pkg.Reads || use == pkg.UsesType {
+		out.Operand = selection.Operand
+	}
 	for _, match := range selection.Members {
 		d := files[match.Path].Declarations[match.Declaration]
 		kind := d.Kind
@@ -92,7 +108,7 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 	seen := map[Ref]bool{}
 	for _, part := range selection.Parts {
 		selected := selectUse(files, part, use)
-		if len(selected.Members) == 0 {
+		if !selected.HasResult() {
 			if selection.Receiver.Compound.Kind == ir.Union {
 				return ir.Selection{}
 			}

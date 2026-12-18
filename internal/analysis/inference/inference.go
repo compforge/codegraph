@@ -36,7 +36,9 @@ type Analysis struct {
 	Expression func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error)
 	// Apparent resolves the member scope without changing the expression fact.
 	Apparent func(ir.ExpressionKey, ir.Type, ReadType) (ir.Type, error)
-	Member   func(ir.Type, string) ([]ir.MethodTarget, error)
+	// A member may depend on additional operands. Leave Known false while
+	// any required input is pending so the worklist can retry the lookup.
+	Member func(ir.Type, string, ReadType) (ir.Selection, error)
 }
 
 func Solve(ctx context.Context, f *ir.ValueGraph, root ir.ExpressionKey, rule TypeRule) error {
@@ -171,12 +173,13 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 	if t.Parameter.Owner.Path != "" && len(t.Layers) == 0 {
 		return false, nil
 	}
-	if f.selection.Known && f.selection.Receiver.Confidence == t.Confidence {
-		return false, nil
-	}
-	selection, err := r.Lookup(t, f.key.Name)
-	if err != nil {
+	selection, err := r.Lookup(t, f.key.Name, r.readType)
+	if err != nil || !selection.Known {
 		return false, err
+	}
+	// A spread can strengthen independently of the original receiver.
+	if f.selection.Known && f.selection.Receiver.Confidence == selection.Receiver.Confidence {
+		return false, nil
 	}
 	f.selection = selection
 	return true, nil
@@ -203,15 +206,14 @@ func (r *inferenceRun) solve(ctx context.Context) error {
 // +spec=Every constituent lookup consumes the same type budget as a plain receiver.
 // A failed lookup cannot publish a partial set of branches.
 // +link=component://docs/analysis.md#固定点求解
-func (r Analysis) Lookup(t ir.Type, name string) (ir.Selection, error) {
+func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, error) {
 	s := ir.Selection{Receiver: t, Known: true}
 	if t.Compound == nil {
-		members, err := r.Member(t, name)
+		selected, err := r.Member(t, name, read)
 		if err != nil {
 			return ir.Selection{}, err
 		}
-		s.Members = members
-		return s, r.Values.Charge(len(members))
+		return selected, r.Values.Charge(len(selected.Members))
 	}
 	if len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return s, nil
@@ -221,8 +223,8 @@ func (r Analysis) Lookup(t ir.Type, name string) (ir.Selection, error) {
 	}
 	for _, part := range t.Compound.Parts {
 		part.Confidence = part.Confidence.Weaker(t.Confidence)
-		child, err := r.Lookup(part, name)
-		if err != nil {
+		child, err := r.Lookup(part, name, read)
+		if err != nil || !child.Known {
 			return ir.Selection{}, err
 		}
 		s.Parts = append(s.Parts, child)

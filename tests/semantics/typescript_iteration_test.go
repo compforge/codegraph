@@ -75,6 +75,6 @@ export function run(key: Key, i: number, pair: Pair<Item>, store: Store) {
 		{"index is not item", "for (const [k] of xs.entries()) k.save()", nil},
 		{"unknown iteration", "for (const x of missing.values()) x.save()", nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkArrayCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }

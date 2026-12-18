@@ -17,7 +17,7 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 func (v *valueResolver) inference() inference.Analysis {
 	return inference.Analysis{
 		Values: &v.graph.Values, Selections: v.graph.Selections,
-		Expression: v.infer, Member: v.lookupMembers, Apparent: v.apparentReceiver,
+		Expression: v.infer, Member: v.selectProperty, Apparent: v.apparentReceiver,
 	}
 }
 
@@ -196,6 +196,8 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		instance.Filters = expr.Filters
 		instance.Confidence = instance.Confidence.Weaker(ir.Constrained)
 		return ir.TypeSet{instance}, nil
+	case ir.ObjectValue:
+		return ir.TypeSet{{Structural: ir.ExpressionKey{Path: site.Path, Span: expr.Input}, Confidence: ir.Constrained}}, nil
 	case ir.ArrayValue:
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
@@ -360,6 +362,15 @@ func (v *valueResolver) methodResult(f ir.Facts, input ir.Type, expr ir.ValueExp
 // +link=component://docs/languages.md
 func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {
 	if len(selected.Parts) == 0 {
+		if selected.Operand.Path != "" {
+			t, err := v.readType(selected.Operand, read)
+			if err != nil {
+				return ir.Type{}, err
+			}
+			t, err = v.instantiate(t, selected.Receiver.Bindings, read)
+			t.Confidence = t.Confidence.Weaker(selected.Receiver.Confidence)
+			return t, err
+		}
 		if len(selected.Members) != 1 {
 			return ir.Type{}, nil
 		}

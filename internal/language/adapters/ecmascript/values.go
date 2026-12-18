@@ -24,6 +24,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		TypeArguments: map[Span][]ir.ValueExpr{},
 		Arguments:     map[Span][]Span{},
 		Elements:      map[Span][]ir.ArrayElement{},
+		Literals:      map[Span]ir.ObjectLiteral{},
 		Properties:    map[Span]map[string]bool{},
 		Objects:       map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
@@ -125,7 +126,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	operand := func(n *gts.Node) Span {
 		span := syntax.NodeSpan(n)
-		if n != nil && n.Type(lang) == "identifier" {
+		if n != nil && (n.Type(lang) == "identifier" || n.Type(lang) == "shorthand_property_identifier") {
 			flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
 		}
 		return span
@@ -240,6 +241,10 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			types.recordFunctionType(n)
 		case "object", "arrow_function", "function_expression":
 			types.recordAnnotatedContext(n)
+			if n.Type(lang) == "object" && !n.HasError() {
+				flow.Literals[span] = types.objectLiteral(n, members, operand)
+				flow.Values[span] = ir.ValueExpr{Op: ir.ObjectValue, Input: span}
+			}
 		case "interface_declaration":
 			if body := field("body"); body != nil && !n.HasError() && !hasBase(n, lang) {
 				types.recordProperties(field("name"), body)
