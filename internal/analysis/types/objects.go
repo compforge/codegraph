@@ -108,6 +108,9 @@ func directField(t ir.Type, field ir.ObjectField, present bool) ir.Selection {
 		s.Members = []ir.MethodTarget{{BindingTarget: target}}
 	case field.Value.End != 0:
 		s.Operand = ir.ExpressionKey{Path: path, Span: field.Value}
+		if field.Key.End != 0 {
+			s.Property = &ir.SourceLocation{Path: path, Span: field.Key}
+		}
 	default:
 		return ir.Selection{}
 	}

@@ -187,3 +187,45 @@ export function run(xs: Map<unknown, Item>) {
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=A call's expected result can specialize a nested callback before
+// dispatch. The enclosing object, call and parameter have separate facts.
+// +link=component://docs/analysis.md#上下文类型
+func TestExpectedResultBeforeDispatch(t *testing.T) {
+	const src = `import { Row, Spec, wrap } from "./api"
+const cfg:Spec<Row> = { run: wrap(row => row.save()) }`
+	const api = `export class Row { save():string {return ""} }
+export interface Spec<T>{run:(item:T)=>string}
+export function wrap<T>(fn:(item:T)=>string):(item:T)=>string {return fn}`
+	c := startProgram(t, map[string]string{"app.ts": src, "api.ts": api})
+	at := func(expr string) ir.ExpressionKey {
+		start := strings.Index(src, expr)
+		return ir.ExpectedTypeKey("app.ts", ir.Span{Start: start, End: start + len(expr)})
+	}
+	call := at("wrap(row => row.save())")
+	object := at("{ run: wrap(row => row.save()) }")
+	param := at("row")
+	fn := at("row => row.save()")
+	slot := call
+	slot.Role = ir.TypeArgument
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		for _, edge := range [][2]ir.ExpressionKey{{call, object}, {slot, call}, {param, fn}, {param, slot}} {
+			value, ok := c.Values.Lookup(edge[0])
+			if !ok || len(value.Types) != 1 || !slices.Contains(value.Inputs, edge[1]) {
+				t.Fatalf("missing dependency %+v -> %+v, inputs %+v", edge[0], edge[1], value.Inputs)
+			}
+		}
+		arg := c.Values.Read(slot)[0]
+		if arg.Symbol.Anchor.Path != "api.ts" || !arg.SameType(c.Values.Read(param)[0]) || len(c.Calls) != 0 {
+			t.Fatalf("slot %+v, parameter %+v, calls %d", arg, c.Values.Read(param), len(c.Calls))
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}

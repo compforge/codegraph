@@ -7,6 +7,8 @@ type Signature struct {
 	Results    []Type
 	// InferenceConstraints are grouped by the declaration's type parameter slot.
 	InferenceConstraints map[int][]InferenceConstraint
+	// ResultConstraints project the expected result only for slots without input evidence.
+	ResultConstraints map[int][]InferenceConstraint
 }
 
 // Parameter preserves unknown slots for both call arguments and callback contracts.
@@ -17,7 +19,7 @@ func (s Signature) Parameter(slot int) Type {
 	return s.Parameters[slot]
 }
 
-// InferenceConstraint describes how one positional argument supplies a type.
+// InferenceConstraint projects a slot from a positional argument or the expected result.
 // For xs: Box<T[]>[], follow the array of Box, then remove the inner array.
 type InferenceConstraint struct {
 	Argument       int
@@ -31,6 +33,7 @@ type InferenceConstraint struct {
 type TypeProjection struct {
 	// Index selects the value of a matching index signature. An empty
 	// key domain requests the value type shared by enumerated entries.
+	Signature TypeOperator // ParameterTypes or ReturnType on a returned function
 	Index     bool
 	Key       IntrinsicType
 	Layers    []TypeLayer

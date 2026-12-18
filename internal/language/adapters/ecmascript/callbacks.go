@@ -107,7 +107,7 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 
 // +spec=An argument after a spread has no proven positional slot.
 // +link=component://docs/analysis.md#上下文类型
-func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.CallArgumentFact) {
+func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) {
 	flow := r.f.Values
 	var operands []Span
 	expr := flow.Values[site]
@@ -119,11 +119,11 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 		if arg.Spread {
 			break
 		}
+		at := Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
 		if operands != nil {
 			if len(operands) != arg.Index {
 				break
 			}
-			at := Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
 			operands = append(operands, at)
 			if arg.NodeType == "identifier" {
 				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
@@ -132,11 +132,8 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 				}
 			}
 		}
-		switch arg.NodeType {
-		case "object", "arrow_function", "function_expression":
-			if value := syntax.NodeAtExactRange(call, arg.StartByte, arg.EndByte); value != nil {
-				r.recordContext(value, ir.TypeContext{Call: site, Slot: arg.Index})
-			}
+		if acceptsContext(arg.NodeType) {
+			flow.Contexts[at] = ir.TypeContext{Kind: ir.ArgumentContext, Parent: site, Slot: arg.Index}
 		}
 	}
 	if len(operands) != 0 {
@@ -144,83 +141,126 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 	}
 }
 
-func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
-	lang, parent := r.lang, value.Parent()
+func acceptsContext(kind string) bool {
+	switch kind {
+	case "object", "array", "arrow_function", "function_expression", "method_definition", "call_expression", "parenthesized_expression", "ternary_expression", "non_null_expression":
+		return true
+	}
+	return false
+}
+
+// +spec=Record one edge at a time in the pre-order walk. A parameter can
+// consume an expected type without assigning it to the expression's value.
+// +link=component://docs/analysis.md#上下文类型
+func (r *typeReader) recordExpressionContext(n *gts.Node) {
+	lang, flow := r.lang, r.f.Values
+	kind := n.Type(lang)
+	if !acceptsContext(kind) {
+		return
+	}
+	at := syntax.NodeSpan(n)
+	parent := n.Parent()
 	if parent == nil {
 		return
 	}
-	var source ir.TypeContext
 	switch parent.Type(lang) {
-	case "arguments":
-		// Inline callbacks use the same site for annotations and body summaries.
-		if ann := value.ChildByFieldName("return_type", lang); ann != nil && !value.HasError() && value.ChildByFieldName("type_parameters", lang) == nil {
-			r.f.Values.Results[syntax.NodeSpan(value)] = r.valueType(ann)
+	case "variable_declarator", "public_field_definition":
+		if typ := parent.ChildByFieldName("type", lang); typ != nil {
+			ann := r.valueType(typ)
+			flow.Contexts[at] = ir.TypeContext{Kind: ir.AnnotationContext, Annotation: &ann}
 		}
+	case "return_statement", "arrow_function":
+		r.returnContext(n)
+	case "arguments":
+		if ann := n.ChildByFieldName("return_type", lang); ann != nil && !n.HasError() && n.ChildByFieldName("type_parameters", lang) == nil {
+			flow.Results[at] = r.valueType(ann)
+		}
+	}
+	if flow.Contexts[at].Kind == 0 {
 		return
-	case "return_statement":
-		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
-			switch owner.Type(lang) {
-			case "function_declaration", "method_definition", "arrow_function", "function_expression":
-				source.Annotation = r.valueType(owner.ChildByFieldName("return_type", lang))
-				// An async return expression supplies the fulfilled value.
-				if len(source.Annotation.Layers) > 0 && source.Annotation.Layers[0] == ir.PromiseLayer {
-					for i := 0; i < owner.ChildCount(); i++ {
-						if owner.Child(i).Type(lang) == "async" {
-							source.Annotation.Layers = source.Annotation.Layers[1:]
-							break
-						}
-					}
+	}
+	link := func(child *gts.Node, edge ir.TypeContext) {
+		if child != nil && acceptsContext(child.Type(lang)) {
+			edge.Parent = at
+			flow.Contexts[syntax.NodeSpan(child)] = edge
+		}
+	}
+	switch kind {
+	case "parenthesized_expression", "non_null_expression":
+		if n.NamedChildCount() == 1 {
+			link(n.NamedChild(0), ir.TypeContext{Kind: ir.TransparentContext})
+		}
+	case "ternary_expression":
+		for _, name := range []string{"consequence", "alternative"} {
+			link(n.ChildByFieldName(name, lang), ir.TypeContext{Kind: ir.TransparentContext})
+		}
+	case "array":
+		slot := 0
+		for i := 0; i < n.ChildCount(); i++ {
+			child := n.Child(i)
+			switch child.Type(lang) {
+			case "spread_element":
+				return
+			case ",":
+				slot++
+			default:
+				link(child, ir.TypeContext{Kind: ir.ElementContext, Slot: slot})
+			}
+		}
+	case "object":
+		for i := 0; i < n.NamedChildCount(); i++ {
+			m := n.NamedChild(i)
+			var key, value *gts.Node
+			switch m.Type(lang) {
+			case "pair":
+				key, value = m.ChildByFieldName("key", lang), m.ChildByFieldName("value", lang)
+			case "method_definition":
+				if first := m.Child(0); first != nil && (first.Type(lang) == "get" || first.Type(lang) == "set") {
+					continue
 				}
-			case "statement_block", "if_statement", "else_clause", "switch_case", "switch_body", "switch_statement":
+				key, value = m.ChildByFieldName("name", lang), m
+			default:
 				continue
 			}
-			break
+			if name, ok := r.objectKey(key); ok && name != "__proto__" {
+				link(value, ir.TypeContext{Kind: ir.MemberContext, Member: name})
+			}
 		}
-	case "variable_declarator":
-		source.Annotation = r.valueType(parent.ChildByFieldName("type", lang))
-	}
-	if source.Annotation.Op != 0 {
-		r.recordContext(value, source)
+	case "arrow_function", "function_expression", "method_definition":
+		if n.ChildByFieldName("type_parameters", lang) != nil {
+			return
+		}
+		forEachUntypedParameter(n, lang, func(name *gts.Node, index int) {
+			if name.Type(lang) != "rest_pattern" {
+				flow.Contexts[syntax.NodeSpan(name)] = ir.TypeContext{Kind: ir.ParameterContext, Parent: at, Slot: index}
+			}
+		})
 	}
 }
 
-func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
-	f, lang := r.f, r.lang
-	bind := func(fn *gts.Node, member string) {
-		if fn.ChildByFieldName("type_parameters", lang) != nil {
+func (r *typeReader) returnContext(value *gts.Node) {
+	lang, flow, at := r.lang, r.f.Values, syntax.NodeSpan(value)
+	for owner := value.Parent(); owner != nil; owner = owner.Parent() {
+		switch owner.Type(lang) {
+		case "function_declaration", "method_definition", "arrow_function", "function_expression":
+			typ := owner.ChildByFieldName("return_type", lang)
+			async := false
+			for i := 0; i < owner.ChildCount(); i++ {
+				if owner.Child(i).Type(lang) == "async" {
+					async = true
+					break
+				}
+			}
+			if typ != nil {
+				ann := r.valueType(typ)
+				if async && len(ann.Layers) > 0 && ann.Layers[0] == ir.PromiseLayer {
+					ann.Layers = ann.Layers[1:]
+				}
+				flow.Contexts[at] = ir.TypeContext{Kind: ir.AnnotationContext, Annotation: &ann}
+			} else if !async && flow.Contexts[syntax.NodeSpan(owner)].Kind != 0 {
+				flow.Contexts[at] = ir.TypeContext{Kind: ir.ReturnContext, Parent: syntax.NodeSpan(owner)}
+			}
 			return
-		}
-		forEachUntypedParameter(fn, lang, func(name *gts.Node, index int) {
-			if name.Type(lang) == "rest_pattern" {
-				return
-			}
-			param := ir.ParameterContext{Source: &source, Member: member, Position: index}
-			f.Values.Contexts[syntax.NodeSpan(name)] = param
-		})
-	}
-	if value.Type(lang) != "object" {
-		bind(value, "")
-		return
-	}
-	for i := 0; i < value.NamedChildCount(); i++ {
-		member := value.NamedChild(i)
-		var key, fn *gts.Node
-		switch member.Type(lang) {
-		case "pair":
-			key, fn = member.ChildByFieldName("key", lang), member.ChildByFieldName("value", lang)
-			if fn == nil || fn.Type(lang) != "arrow_function" && fn.Type(lang) != "function_expression" {
-				continue
-			}
-		case "method_definition":
-			key, fn = member.ChildByFieldName("name", lang), member
-			if first := member.Child(0); first != nil && (first.Type(lang) == "get" || first.Type(lang) == "set") {
-				continue
-			}
-		default:
-			continue
-		}
-		if key != nil && key.Type(lang) == "property_identifier" {
-			bind(fn, key.Text(f.Source))
 		}
 	}
 }

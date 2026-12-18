@@ -20,8 +20,8 @@ type ValueFlow struct {
 	// Objects indexes only direct members of each written object type.
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
-	// Contexts maps an unannotated binding to its source of expected type.
-	Contexts   map[Span]ParameterContext
+	// Contexts maps expressions and unannotated parameters to their immediate contexts.
+	Contexts   map[Span]TypeContext
 	Parameters map[Span][]ValueExpr
 	// Bounds are written on lexical parameters. Defaults are not bounds.
 	TypeBounds map[ExpressionKey]ValueExpr
@@ -47,6 +47,7 @@ type ObjectLiteral struct {
 }
 
 type ObjectField struct {
+	Key          Span // source of the property, independent of its value expression
 	Value        Span
 	Declaration  int // -1 for a value without a member declaration
 	AfterSpreads int
@@ -86,8 +87,7 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 		return false
 	}
 	_, expr := v.Values[site]
-	_, contextual := v.Contexts[site]
-	return expr || contextual
+	return expr || v.Contexts[site].Kind == ParameterContext
 }
 
 // CopySource returns the operand at a reaching write. An immutable
@@ -146,8 +146,8 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 	return f.Include == other.Include && slices.Equal(f.Names, other.Names)
 }
 
-// TypeExpression describes an operation on slot zero of the written
-// application. The application site supplies lexical scope and identity.
+// TypeExpression operates on slot zero of the written application.
+// Pick and Omit also read the key domain from slot one in the same scope.
 // +link=component://docs/analysis.md#类型求值
 type TypeExpression struct {
 	Operator TypeOperator
@@ -166,6 +166,8 @@ const (
 	ReturnType
 	AwaitedType
 	NonNullableType
+	PickType
+	OmitType
 )
 
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
@@ -231,18 +233,24 @@ const (
 	IndexedValue   // A literal index, distinct from a computed ElementValue.
 )
 
-// A TypeContext comes from a written annotation or a positional argument
-// of a call expression. Call identifies the same operand used for result inference.
+// TypeContext describes one step from an expression to its expected type.
+// Parent belongs to the same file. Only an annotation carries written syntax.
 type TypeContext struct {
-	Annotation ValueExpr
-	Call       Span
+	Kind       ContextKind
+	Parent     Span
+	Annotation *ValueExpr
+	Member     string
 	Slot       int
 }
 
-// ParameterContext projects one parameter from the expected signature of
-// a function literal or of a method on an object literal.
-type ParameterContext struct {
-	Source   *TypeContext
-	Member   string
-	Position int
-}
+type ContextKind uint8
+
+const (
+	AnnotationContext ContextKind = iota + 1
+	ArgumentContext
+	MemberContext
+	ElementContext
+	ParameterContext
+	ReturnContext
+	TransparentContext
+)

@@ -6,10 +6,9 @@ import "github.com/compforge/codegraph/internal/ir"
 // Member and signature lookup need the declaring module's indexes.
 type Evaluation struct {
 	Projection
-	Apparent  func(ir.Type) (ir.Type, error)
-	Member    func(ir.Type, string) (ir.Type, error)
-	Signature func(ir.Type, ir.TypeOperator) (ir.Type, error)
-	active    map[evaluationKey]bool
+	Apparent func(ir.Type) (ir.Type, error)
+	Member   func(ir.Type, string) (ir.Type, error)
+	active   map[evaluationKey]bool
 }
 
 type evaluationKey struct {
@@ -54,7 +53,7 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 			return ir.Type{}, err
 		}
 	}
-	result, err := e.apply(*t.Expression, base)
+	result, err := e.apply(t, base)
 	if err != nil || !result.Known() {
 		return ir.Type{}, err
 	}
@@ -63,6 +62,33 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 		return ir.Type{}, err
 	}
 	return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
+}
+
+// +spec=Resolve the entire key domain under the same substitutions as the
+// object. An unknown key can change both inclusion and exclusion.
+// +link=component://docs/analysis.md#类型求值
+func (e *Evaluation) filterMembers(application, base ir.Type) (ir.Type, error) {
+	keys, err := e.Argument(application, 1)
+	if err != nil || !keys.Known() {
+		return ir.Type{}, err
+	}
+	keys, err = e.Resolve(keys)
+	if err != nil || !keys.Known() {
+		return ir.Type{}, err
+	}
+	domain, err := LiteralDomain(keys, e.Charge)
+	if err != nil || len(domain) == 0 {
+		return ir.Type{}, err
+	}
+	filter := ir.MemberFilter{Include: application.Expression.Operator == ir.PickType, Names: make([]string, 0, len(domain))}
+	for _, key := range domain {
+		if key.Kind != "string" {
+			return ir.Type{}, nil
+		}
+		filter.Names = append(filter.Names, key.Value)
+	}
+	rules := ir.MemberRules{Filters: []ir.MemberFilter{filter}}
+	return Wrap(base, ir.ValueExpr{MemberRules: rules}, keys.Confidence), nil
 }
 
 func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
@@ -92,8 +118,11 @@ func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
 	return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
 }
 
-func (e *Evaluation) apply(op ir.TypeExpression, t ir.Type) (ir.Type, error) {
+func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {
+	op := application.Expression
 	switch op.Operator {
+	case ir.PickType, ir.OmitType:
+		return e.filterMembers(application, t)
 	case ir.MemberType:
 		return e.Member(t, op.Member)
 	case ir.PositionType:

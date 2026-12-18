@@ -160,6 +160,22 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 	return nil
 }
 
+// LiteralProperty interns a selected source key without introducing a lexical
+// binding or adding a member to the surrounding function or module.
+// +link=component://docs/analysis.md#对象字面量
+func (x *Index) LiteralProperty(at SourceLocation, name string) Ref {
+	ref := Ref{Path: at.Path, Declaration: -1, kind: syntheticEntity, key: fmt.Sprintf("literal-property:%q:%d", at.Path, at.Start)}
+	if _, ok := x.Entities[ref]; ok {
+		return ref
+	}
+	f := x.Files[at.Path]
+	parent := SourceRef(at.Path, EnclosingDeclaration(f, at.Span))
+	x.registerEntity(Entity{Ref: ref, Kind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at, NameLocation: &at})
+	x.Add(Edge{Source: DocumentRef(at.Path), Target: ref, Kind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
+	x.Add(Edge{Source: parent, Target: ref, Kind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
+	return ref
+}
+
 // AttachDeclarations records lexical nesting independently of semantic ownership.
 // +spec=Every retained declaration has one encloses parent in its own document; binding never reparents that lexical edge.
 // +why=`Source provenance cannot substitute for an absent semantic owner`

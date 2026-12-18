@@ -67,27 +67,28 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | 概念 | 身份与作用 |
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [TypeContext](analysis.md#上下文类型) | 每个表达式只记录到直接上下文的一步。`ExpectedTypeKey` 按需求出期望类型，与同一位置的表达式值分开缓存。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |
 | [Literal](analysis.md#控制流与类型收窄) | `ValueExpr.Literal` 和 `Type.Literal` 保存字面量的种类和值。多个取值用联合类型表示。字段可否缺席由 `ValueExpr.Optional` 和使用点的 `Presence` 决定，`Nullable` 则表示类型路径包含空值。 |
 | [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
 | [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
-| [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的值位置或成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。 |
+| [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的键和值位置或已有成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。 |
 | [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。读取者按槽位取值。 |
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。实例化结果保留所需环境，原声明可复用。 |
 | [IndexSignature](analysis.md#索引签名) | 在结构或声明位置保存键域、有限键名与值类型的求值位置。 |
 | [Library](analysis.md#库签名实例化) | 语言适配器声明的内建接收者、方法签名、回调签名和迭代类型。模型形参使用局部槽位，无需源码声明。 |
 | [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
-| [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
-| [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，或按键域读取索引签名的值类型。两种路径都需要匹配外层结构。 |
+| [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，`Pick` 与 `Omit` 的槽位 1 提供键集合。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
+| [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，按键域读取索引签名的值类型，或投影返回函数的形参与结果。每一步都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
 | [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置记录[函数值来源](analysis.md#函数值绑定)。`Targets` 保存已知函数声明，`Operands` 保存各路径上仍需成员选择的原始表达式。两类来源分别计入证据预算。参数的 `DefaultValue` 可以提供签名，无法证明调用目标。 |
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。`ValueFlow.TypeBounds` 保留书写的[上界](analysis.md#泛型上界与成员查找)表达式，`BoundKey()` 索引本轮求解结果。调用点的 `TypeArgument` 独立索引。 |
-| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参、结果类型和按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。保留声明环境、参数顺序和未知槽位。 |
-| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。匿名字段用 `Operand` 标识值来源，`Receiver` 保留其泛型环境。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参、结果类型和按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。`InferenceConstraints` 来自值实参，`ResultConstraints` 来自调用位置的期望结果。保留声明环境、参数顺序和未知槽位。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 ## 使用位置与候选证据

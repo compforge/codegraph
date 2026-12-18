@@ -159,7 +159,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "readonly_type":
 		case "array_type":
-			if len(v.Filters) != 0 || v.Presence != ir.DeclaredPresence {
+			if v.Presence != ir.DeclaredPresence {
 				return ir.ValueExpr{}
 			}
 			v.Layers = append(v.Layers, ir.ArrayLayer)
@@ -266,8 +266,8 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		l := r.f.Lexical
 		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, ir.TypeSpace)) != 0
 	}
-	if op := typeOperator(text); op != 0 && !shadowed() {
-		if len(args) != 1 {
+	if op, arity := typeOperator(text); op != 0 && !shadowed() {
+		if len(args) != arity {
 			return nil
 		}
 		v.Op, v.Expression = ir.ComputedType, &ir.TypeExpression{Operator: op}
@@ -326,24 +326,11 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		v.Op, v.Input = ir.InstanceType, syntax.NodeSpan(name)
 		r.f.Values.Values[v.Input] = ir.ValueExpr{Op: ir.ValueName, Name: name.Text(r.f.Source)}
 		return nil
-	case "Pick", "Omit":
-		if shadowed() {
-			break
-		}
-		if len(args) != 2 {
-			return nil
-		}
-		names := r.memberKeys(args[1])
-		if len(names) == 0 {
-			return nil
-		}
-		v.Filters = append(v.Filters, ir.MemberFilter{Include: text == "Pick", Names: names})
-		return r.node(args[0])
 	case "Array", "ReadonlyArray", "Promise", "PromiseLike", "Iterable", "IterableIterator", "ArrayIterator", "MapIterator":
 		if shadowed() {
 			break
 		}
-		if len(args) != 1 || len(v.Filters) != 0 || v.Presence != ir.DeclaredPresence {
+		if len(args) != 1 || v.Presence != ir.DeclaredPresence {
 			return nil
 		}
 		layer := ir.IterableLayer
@@ -404,18 +391,22 @@ func (r *typeReader) recordTuple(n *gts.Node) {
 	r.f.Values.TypeArguments[syntax.NodeSpan(n)] = slots
 }
 
-func typeOperator(name string) ir.TypeOperator {
+func typeOperator(name string) (ir.TypeOperator, int) {
 	switch name {
+	case "Pick":
+		return ir.PickType, 2
+	case "Omit":
+		return ir.OmitType, 2
 	case "Parameters":
-		return ir.ParameterTypes
+		return ir.ParameterTypes, 1
 	case "ReturnType":
-		return ir.ReturnType
+		return ir.ReturnType, 1
 	case "Awaited":
-		return ir.AwaitedType
+		return ir.AwaitedType, 1
 	case "NonNullable":
-		return ir.NonNullableType
+		return ir.NonNullableType, 1
 	}
-	return 0
+	return 0, 0
 }
 
 // Canopy exposes the enclosing annotation but not lookup_type operands.

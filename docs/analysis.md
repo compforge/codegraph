@@ -263,7 +263,12 @@ make(row).nested.row.save()
 2. 展开源提供该键时，保留源对象的类型和替换环境。只有确认缺少这个键才继续往前找。
    同一次查找可复用相同实例的缺失结论。遇到循环、未知键或可能覆盖的可选成员时保留未知。
 3. 展开源类型尚未就绪时，成员查找订阅它的变化。求解器等输入更新后重试，收敛前不发布临时目标。
-4. 普通属性值和类型位置的索引访问共享查找规则。匿名字段能传递类型，只有可定位的声明才提供 Symbol Graph 目标。
+4. 普通属性值和类型位置的索引访问共享查找规则。键的位置决定引用目标，值的位置用于推导后续成员的类型。
+
+在上例中，`nested` 和 `row` 的读取分别指向对应的属性键，`save()` 仍指向 `Row` 的方法。
+成员绑定先检查操作是否适用于每个联合分支，再为实际选中的键复用已有声明或按源码位置建立 `Property`。
+同一键经过多次展开或泛型实例化仍是一个目标。不同分支的同名键保留各自的候选位置。
+键有源码贡献和词法父节点，不会因此成为外围函数或模块的成员。
 
 [跨文件用例](../tests/semantics/typescript_objects_test.go)覆盖返回值、展开顺序、嵌套泛型和调用证据。
 
@@ -462,9 +467,21 @@ export function save(item: Item) { item.save() }
 - **依赖分析事实。** 缺少返回值、成员类型或其他操作数时，当前使用点等待已有[工作队列](#固定点求解)调度。
   类型运算沿用 `TypeSteps` 预算。同一表达式和直接应用位置在当前递归路径上重复出现时停止展开。
 
+成员过滤需要同时求出对象类型和键集合。
+
+```ts
+function submit(input: { token: string; secret: string; item: Row }) {}
+type Hidden = "token" | "secret"
+type Public = Omit<Parameters<typeof submit>[0], Hidden> & { page: number }
+```
+
+`Omit` 的槽位 0 读取 `submit` 的首个形参类型，槽位 1 在同一替换环境中求出完整的字符串字面量集合。两个操作数都就绪后才建立成员限制。
+`Public` 保留 `item` 和右侧的 `page`。缺失、循环或开放的键集合都不能证明某个键应当保留。
+过滤仅作用于当前类型实例，原声明仍可用于其他位置。
+
 [模块规则](../internal/language/module/evaluation.go)复用成员查找与函数签名。
 查询方法类型会保留接收者的泛型绑定，查询形参会保留未知槽位。
-类型求值不产生运行时的读取或调用证据。本例的跨文件调用来自 `item.save()`。
+类型求值不产生运行时的读取或调用证据。前例的跨文件调用来自 `item.save()`。
 
 [阶段测试](../internal/pass/pipeline/evaluation_test.go)验证延迟读取和求解器输入，
 [类型运算测试](../internal/analysis/types/evaluation_test.go)覆盖替换、循环和预算，
@@ -525,6 +542,11 @@ visit(rows, row => row.save())
 形参还可以从索引签名或回调结果提供约束。`collect<T>(xs: Record<string, T>)` 从实参的字符串索引读出 `T`。
 `select<U>(fn: (row: T) => U)` 则从实参函数的返回值读出 `U`。在 `new Repo<Row>().select(convert)` 中，
 类的 `T` 来自构造表达式，方法的 `U` 来自 `convert`。两个位置的槽位 0 各有自己的声明身份。
+
+某个槽位没有值实参约束时，求解器还可以将声明的返回类型与调用点的[期望类型](#上下文类型)匹配。
+显式实参、值实参约束、期望结果的优先级由签名和调用语法决定。高优先级输入未就绪或互相冲突时，
+保留未知，避免较早到达的低优先级事实污染求解结果。返回类型可以直接引用 `T`，也可以通过
+`Box<T>` 的同名义类型实参或返回函数的参数和结果槽位提供证据。
 
 [求解测试](../internal/analysis/types/arguments_test.go)覆盖冲突和预算，
 [流水线测试](../internal/pass/pipeline/arguments_test.go)检查调用分类之前的事实，
@@ -618,7 +640,8 @@ saved().save()
 `row` 的期望类型（Expected Type）则从 `visit` 的形参签名流向实参中的回调。
 两个方向在同一轮 [Inference](../internal/analysis/inference/inference.go) 中按需求解。
 
-1. 语言适配器记录调用表达式的位置、实参序号和回调形参序号。变量注解和显式返回注解也可以直接提供上下文。
+1. 语言适配器为表达式记录一条通往直接上下文的 `TypeContext`。注解提供起点，调用实参、属性、
+   数组元素、形参和返回表达式各自保留一步投影。括号与条件分支沿用外层期望类型。
 2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
    [ArgumentBinding](../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
    此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存接口派发需要的具体实参证据。
@@ -627,6 +650,19 @@ saved().save()
    如果 `store()` 的返回类型尚未确定，求解器等待成员选择产生证据，再调度读取它的任务。
 4. 未使用的回调形参不触发求解。期望类型与普通表达式共享 `TypeSteps` 预算。
    只有回调体内有证据的使用才产生相应的 Symbol 依赖，传入回调本身不证明它已被调用。
+
+例如，嵌套调用可以从外部接收类型约束。
+
+```ts
+interface Spec<T> { run: (item: T) => string }
+function wrap<T>(fn: (item: T) => string): (item: T) => string { return fn }
+const config: Spec<Row> = { run: wrap(row => row.save()) }
+```
+
+`row` 依赖箭头函数的期望签名，签名中的 `T` 依赖 `wrap` 调用的期望类型。
+求解器按 `run` 从 `Spec<Row>` 取出 `(item: Row) => string`，匹配 `wrap` 返回函数的第一个形参，
+得到该调用点的 `T = Row`。调用的实际返回值不参与这条推导。相同函数在另一个位置可以获得不同绑定。
+若只有 `const f = wrap(row => row.save())`，没有外部证据，求解器不会根据 `save` 的拼写猜测 `Row`。
 
 回调契约也可以引用另一个函数的签名。
 

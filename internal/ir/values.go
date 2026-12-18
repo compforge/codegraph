@@ -86,6 +86,7 @@ type IntrinsicType string
 const (
 	Number     IntrinsicType = "number"
 	String     IntrinsicType = "string"
+	Callback   IntrinsicType = "callback" // modeled parameter slots without a source declaration
 	EmptyArray IntrinsicType = "empty_array"
 	Tuple      IntrinsicType = "tuple"
 )

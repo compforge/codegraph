@@ -99,9 +99,8 @@ func (r *typeReader) recordAssertion(n *gts.Node, operand func(*gts.Node) Span, 
 		if satisfies && ann.Intrinsic == ir.Tuple && len(ann.Layers) == 0 {
 			contexts[syntax.NodeSpan(value)] = tupleContext
 		}
-	case "object", "arrow_function", "function_expression":
-		r.recordContext(value, ir.TypeContext{Annotation: ann})
 	}
+	r.f.Values.Contexts[syntax.NodeSpan(value)] = ir.TypeContext{Kind: ir.AnnotationContext, Annotation: &ann}
 }
 
 // A const context extends into literal fields and array items, never

@@ -50,6 +50,7 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
+	Signature      func(ir.Type, ir.TypeOperator) (ir.Type, error)
 	CallbackResult func(ir.ExpressionKey) (ir.Type, error)
 	Read           func(ir.ExpressionKey) (ir.Type, error)
 	Charge         func(int) error
