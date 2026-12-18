@@ -116,15 +116,21 @@ func (f *ControlFlow) Connect(from, to int) {
 // Split records both polarities, including when the source negates the test.
 // Each edge owns its guard so binding never mutates detached file facts.
 func (f *ControlFlow) Split(at int, condition Span, guard *Guard, positive bool) (int, int) {
-	yes := FlowEdge{To: f.block(), Condition: condition, Truth: true}
-	no := FlowEdge{To: f.block(), Condition: condition}
+	yes := FlowEdge{Condition: condition, Truth: true}
+	no := FlowEdge{Condition: condition}
 	if guard != nil {
 		left, right := *guard, *guard
 		left.Positive, right.Positive = positive, !positive
 		yes.Guard, no.Guard = &left, &right
 	}
-	f.Blocks[at].Successors = append(f.Blocks[at].Successors, yes, no)
-	return yes.To, no.To
+	return f.Branch(at, yes), f.Branch(at, no)
+}
+
+// Branch creates a distinct successor for a single dispatch edge.
+func (f *ControlFlow) Branch(at int, edge FlowEdge) int {
+	edge.To = f.block()
+	f.Blocks[at].Successors = append(f.Blocks[at].Successors, edge)
+	return edge.To
 }
 
 // A terminated arm (-1) does not contribute an incoming path.
@@ -140,45 +146,9 @@ func (f *ControlFlow) Join(left, right int) int {
 	return to
 }
 
-// LoopJumps collects abrupt exits for the innermost loop. The language
-// decides where to resume iteration and which path executes a loop else.
-type LoopJumps struct {
-	breaks, continues []int
-}
-
-func (l *LoopJumps) Break(at int)    { l.breaks = append(l.breaks, at) }
-func (l *LoopJumps) Continue(at int) { l.continues = append(l.continues, at) }
-
-func (l *LoopJumps) Resume(f *ControlFlow, fallthroughBlock int) int {
-	return f.merge(fallthroughBlock, l.continues)
-}
-
-func (l *LoopJumps) Exit(f *ControlFlow, normal int) int {
-	return f.merge(normal, l.breaks)
-}
-
-func (f *ControlFlow) merge(at int, jumps []int) int {
-	if len(jumps) == 0 {
-		return at
-	}
-	to := f.Next(at)
-	for _, from := range jumps {
-		f.Connect(from, to)
-	}
-	return to
-}
-
 func (f *ControlFlow) Access(at int, variable FlowVariable, site Span, kind AccessKind) {
 	block := &f.Blocks[at]
 	block.Accesses = append(block.Accesses, FlowAccess{Variable: variable, Span: site, Kind: kind})
-}
-
-// Unknown keeps all possible continuations when an opaque statement may
-// jump out of the loop or skip the rest of its body.
-func (l *LoopJumps) Unknown(f *ControlFlow, at int) int {
-	l.Break(at)
-	l.Continue(at)
-	return f.Next(at)
 }
 
 func (g *Graph) ChargeFlow(n int) error {

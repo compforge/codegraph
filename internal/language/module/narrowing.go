@@ -52,40 +52,23 @@ func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, er
 	if err != nil || len(matches) != 1 {
 		return nil, err
 	}
-	return v.literalDomain(matches[0].Ref, t.Presence)
-}
-
-// Only an unambiguous chain of type aliases can prove a closed domain.
-func (v *valueResolver) literalDomain(ref ir.Ref, presence ir.PresenceMode) ([]ir.Literal, error) {
-	seen := map[ir.Ref]bool{}
-	for !seen[ref] {
-		f := v.files[ref.Path]
-		if f.Values == nil {
-			return nil, nil
-		}
-		domain := f.Values.LiteralDomains[f.Declarations[ref.Declaration].NameSpan]
-		if domain.Optional && presence != ir.RequiredMembers {
-			return nil, nil
-		}
-		if domain.Alias == nil {
-			return domain.Values, nil
-		}
-		seen[ref] = true
-		if err := v.graph.Values.Charge(1); err != nil {
-			return nil, err
-		}
-		a := domain.Alias
-		if a.Qualifier == "" && f.Lexical.TypeParameterAt(a.Name, a.Input) {
-			return nil, nil
-		}
-		binding, err := v.resolveName(f, a.Name, a.Qualifier, a.Input, typeDeclarations)
-		if err != nil || len(binding.Targets) != 1 {
-			return nil, err
-		}
-		ref = binding.Targets[0].Ref
-		if !ref.IsDeclaration() || v.files[ref.Path].Declarations[ref.Declaration].Kind != "type_alias" {
-			return nil, nil
-		}
+	ref := matches[0].Ref
+	f := v.files[ref.Path]
+	d := f.Declarations[ref.Declaration]
+	if f.Values == nil || !t.Presence.Required(!f.Values.Values[d.NameSpan].Optional) {
+		return nil, nil
 	}
-	return nil, nil
+	field, err := v.writtenType(ir.DeclarationTypeKey(ref.Path, d.NameSpan))
+	if err != nil || !field.Known() {
+		return nil, err
+	}
+	frames, err := v.receiverBindings(t, ref)
+	if err != nil {
+		return nil, err
+	}
+	field, err = types.Substitute(field, frames, v.writtenType, v.graph.Values.Charge)
+	if err != nil {
+		return nil, err
+	}
+	return types.LiteralDomain(field, v.graph.Values.Charge)
 }

@@ -5,18 +5,9 @@ import (
 	"strings"
 )
 
-// A tag can give its literal set directly or by a named type.
-// Bind the latter in the declaring file, after module exports are known.
-type LiteralDomain struct {
-	Optional bool
-	Values   []Literal
-	Alias    *ValueExpr
-}
-
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
-	LiteralDomains map[Span]LiteralDomain
 	// Properties records complete written shapes only. A present key is
 	// true for required members, false for optional ones. No map means unknown.
 	Properties map[Span]map[string]bool
@@ -187,6 +178,7 @@ type ValueExpr struct {
 	Compound   *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
+	Optional bool // The declaring member can be absent independently of its value type.
 	// Application identifies the type expression or call that supplies ordered arguments.
 	Application     Span
 	Input           Span

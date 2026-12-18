@@ -8,12 +8,18 @@ import (
 )
 
 func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.ReadType) (ir.Type, error) {
+	return v.annotation(f, expr, func(key ir.ExpressionKey) (ir.Type, error) {
+		return v.readType(key, read)
+	})
+}
+
+func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.ExpressionKey) (ir.Type, error)) (ir.Type, error) {
 	confidence := ir.Exact
 	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 || expr.Presence != ir.DeclaredPresence {
 		confidence = ir.Constrained
 	}
 	if expr.Op == ir.IntrinsicValue || expr.Op == ir.ComputedType {
-		t := ir.Type{Intrinsic: expr.Intrinsic, Literal: expr.Literal, Expression: expr.Expression, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}
+		t := ir.Type{Nullable: expr.Nullable, Intrinsic: expr.Intrinsic, Literal: expr.Literal, Expression: expr.Expression, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}
 		if expr.Application.End != 0 {
 			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
 		}
@@ -28,7 +34,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			if err := v.ctx.Err(); err != nil {
 				return ir.Type{}, err
 			}
-			t, err := v.declared(f, part, read)
+			t, err := v.annotation(f, part, read)
 			if err != nil {
 				return ir.Type{}, err
 			}
@@ -44,7 +50,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		return types.Wrap(types.Compose(expr.Compound.Kind, parts), expr, ir.Constrained), nil
 	}
 	if expr.Op == ir.ObjectType || expr.Op == ir.FunctionType {
-		return ir.Type{Structural: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}, nil
+		return ir.Type{Nullable: expr.Nullable, Structural: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}, nil
 	}
 	if expr.Op == ir.TypeQuery {
 		// The referenced signature may be compiled later in this pass.
@@ -57,7 +63,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		if !target.IsDeclaration() || !v.files[target.Path].Declarations[target.Declaration].IsCallable() {
 			return ir.Type{}, nil
 		}
-		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: target.Confidence.Weaker(confidence)}, nil
+		return ir.Type{Nullable: expr.Nullable, Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: target.Confidence.Weaker(confidence)}, nil
 	}
 	if expr.Op == ir.ConstructedType {
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
@@ -65,6 +71,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			return ir.Type{}, nil
 		}
 		t := v.classType(targets[0])
+		t.Nullable = expr.Nullable
 		if expr.Application.End != 0 {
 			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
 		}
@@ -87,7 +94,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			if expr.Application.End != 0 {
 				return ir.Type{}, nil
 			}
-			return ir.Type{Parameter: parameter, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: ir.Constrained}, nil
+			return ir.Type{Nullable: expr.Nullable, Parameter: parameter, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: ir.Constrained}, nil
 		}
 		binding, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
 		if err != nil {
@@ -105,14 +112,14 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		if d.Kind == "type_alias" && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
 			site := ir.DeclarationTypeKey(target.Path, d.NameSpan)
-			template, err := v.readType(site, read)
+			template, err := read(site)
 			if err != nil || !template.Known() {
 				return ir.Type{}, err
 			}
 			t := template
 			if expr.Application.End != 0 {
-				frame := ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: f.Path, Span: expr.Application}}}
-				t, err = v.instantiate(t, ir.TypeMapper{frame}, read)
+				frame := v.substitution(target.Ref, ir.SourceLocation{Path: f.Path, Span: expr.Application})
+				t, err = types.Substitute(t, ir.TypeMapper{frame}, read, v.graph.Values.Charge)
 				if err != nil || !t.Known() {
 					return ir.Type{}, err
 				}
@@ -126,6 +133,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		if result.Symbol.Anchor.IsDeclaration() && result.Symbol != id {
 			return ir.Type{}, nil
 		}
+		result.Nullable = expr.Nullable
 		result.Symbol = id
 		if expr.Application.End != 0 {
 			result.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
@@ -140,4 +148,45 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 // A class in value position exposes static members. Construction produces an instance.
 func (v *valueResolver) classType(target bindingTarget) ir.Type {
 	return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence.Weaker(ir.Constrained), Layers: []ir.TypeLayer{ir.ClassValueLayer}}
+}
+
+// A negative predicate needs a complete domain before publishing a receiver.
+// Read only immutable annotations and explicit arguments here. An inferred
+// argument could still change during the current fixed-point solve.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func (v *valueResolver) writtenType(key ir.ExpressionKey) (ir.Type, error) {
+	if t, ok := v.written[key]; ok {
+		return t, nil
+	}
+	if err := v.ctx.Err(); err != nil {
+		return ir.Type{}, err
+	}
+	if err := v.graph.Values.Charge(1); err != nil {
+		return ir.Type{}, err
+	}
+	f := v.files[key.Path]
+	if f.Values == nil {
+		return ir.Type{}, nil
+	}
+	var expr ir.ValueExpr
+	switch key.Role {
+	case ir.DeclarationType:
+		expr = f.Values.Values[key.Span]
+	case ir.TypeArgument:
+		args := f.Values.TypeArguments[key.Span]
+		if key.Slot < 0 || key.Slot >= len(args) {
+			return ir.Type{}, nil
+		}
+		expr = args[key.Slot]
+	default:
+		return ir.Type{}, nil
+	}
+	if v.written == nil {
+		v.written = make(map[ir.ExpressionKey]ir.Type)
+	}
+	// A cyclic alias cannot establish a finite set.
+	v.written[key] = ir.Type{}
+	t, err := v.annotation(f, expr, v.writtenType)
+	v.written[key] = t
+	return t, err
 }

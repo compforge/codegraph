@@ -99,8 +99,8 @@ def poll(c):
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
-| [Python](../internal/language/adapters/python/adapter.go) | 在 control flow 解释分支与读写，复用 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 control flow 解释分支与块级绑定，复用 reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts 和 signatures |
+| [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts 和 signatures |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -121,7 +121,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| control flow | 语句、条件表达式、词法作用域 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
+| control flow | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支和跳转 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
 | reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合、可能未赋值的路径 |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |

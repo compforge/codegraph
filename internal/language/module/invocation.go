@@ -9,10 +9,10 @@ import (
 
 // A method value closes over the receiver's type arguments. Its own
 // generic parameters remain free until a particular invocation.
-func (v *valueResolver) functionType(target bindingTarget, receiver ir.Type) ir.Type {
+func (v *valueResolver) functionType(target bindingTarget, frames ir.TypeMapper) ir.Type {
 	return ir.Type{
 		Symbol:     v.namespaces.SymbolOf(target.Ref).ID,
-		Bindings:   v.bindings(receiver, target.Ref, ir.SourceLocation{}),
+		Bindings:   frames,
 		Confidence: target.Confidence,
 	}
 }
@@ -26,14 +26,14 @@ func (v *valueResolver) operandSignature(f ir.Facts, at ir.Span, read inference.
 		return t, err
 	}
 	if count == 1 && len(binding.Targets) == 1 {
-		return v.functionType(binding.Targets[0], ir.Type{}), nil
+		return v.functionType(binding.Targets[0], nil), nil
 	}
 	if err := v.graph.Values.Charge(count); err != nil {
 		return ir.Type{}, err
 	}
 	parts := make([]ir.Type, 0, count)
 	for _, target := range binding.Targets {
-		parts = append(parts, v.functionType(target, ir.Type{}))
+		parts = append(parts, v.functionType(target, nil))
 	}
 	for _, source := range binding.Operands {
 		t, err := v.readType(ir.ExpressionKey{Path: source.Path, Span: source.Span}, read)
@@ -78,7 +78,7 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 // Receiver bindings stay local to the branch that supplied them.
 func (v *valueResolver) atCall(t ir.Type, site ir.SourceLocation) ir.Type {
 	if ref := t.Symbol.Anchor; ref.IsDeclaration() && site.End != 0 {
-		t.Bindings = append(v.bindings(ir.Type{}, ref, site), t.Bindings...)
+		t.Bindings = append(v.callBindings(ref, site), t.Bindings...)
 	}
 	return t
 }

@@ -4,7 +4,6 @@ import (
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // Signatures can demand an alias or argument before joint inference starts.
@@ -28,42 +27,45 @@ func (v *valueResolver) instantiate(t ir.Type, frames ir.TypeMapper, read infere
 	}, v.graph.Values.Charge)
 }
 
-// A method can bind its own parameters as well as the enclosing receiver's.
-// An inherited member takes its operands from the declaring base clause.
-func (v *valueResolver) bindings(receiver ir.Type, target Ref, call ir.SourceLocation) ir.TypeMapper {
-	if !target.IsDeclaration() {
+func (v *valueResolver) substitution(ref Ref, site ir.SourceLocation) ir.Substitution {
+	name := v.files[ref.Path].Declarations[ref.Declaration].NameSpan
+	return ir.Substitution{Owner: ir.SourceLocation{Path: ref.Path, Span: name}, TypeReference: ir.TypeReference{Application: site}}
+}
+
+func (v *valueResolver) callBindings(target Ref, call ir.SourceLocation) ir.TypeMapper {
+	if call.End == 0 || !target.IsDeclaration() {
 		return nil
 	}
 	f := v.files[target.Path]
+	if !f.Lexical.Generic(f.Declarations[target.Declaration].NameSpan) {
+		return nil
+	}
+	return ir.TypeMapper{v.substitution(target, call)}
+}
+
+// Bind the declaring base first. Each argument is interpreted in the
+// next derived declaration, ending at the concrete receiver application.
+func (v *valueResolver) receiverBindings(receiver ir.Type, target Ref) (ir.TypeMapper, error) {
+	f := v.files[target.Path]
 	d := f.Declarations[target.Declaration]
-	var frames ir.TypeMapper
-	if call.End != 0 && f.Lexical.Generic(d.NameSpan) {
-		frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, TypeReference: ir.TypeReference{Application: call}})
-	}
 	root := receiver.Symbol.Anchor
-	if root.IsDeclaration() && d.Parent >= 0 && !isStatic(f, d) {
-		owner := ir.DeclarationRef(target.Path, d.Parent)
-		if v.namespaces.SymbolOf(owner).ID != receiver.Symbol {
-			var base ir.SourceLocation
-			for _, edge := range v.graph.Hierarchy.Clauses(root) {
-				if edge.Kind != pkg.Extends || edge.Target != owner {
-					continue
-				}
-				if base.Path != "" {
-					return frames
-				}
-				base = ir.SourceLocation{Path: edge.Path, Span: edge.Span}
-			}
-			if base.Path == "" {
-				return frames
-			}
-			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: f.Declarations[d.Parent].NameSpan}, TypeReference: ir.TypeReference{Application: base}})
-			owner = root
-		}
-		if receiver.Application.Path != "" {
-			name := v.files[owner.Path].Declarations[owner.Declaration].NameSpan
-			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: owner.Path, Span: name}, TypeReference: ir.TypeReference{Application: receiver.Application}})
-		}
+	if !root.IsDeclaration() || d.Parent < 0 || isStatic(f, d) || !f.Lexical.Generic(f.Declarations[d.Parent].NameSpan) {
+		return receiver.Bindings, nil
 	}
-	return append(frames, receiver.Bindings...)
+	owner := ir.DeclarationRef(target.Path, d.Parent)
+	var frames ir.TypeMapper
+	if v.namespaces.SymbolOf(owner).ID != receiver.Symbol {
+		path, err := v.graph.Hierarchy.BasePath(v.ctx, root, owner, v.graph.Values.Charge)
+		if err != nil || len(path) == 0 {
+			return nil, err
+		}
+		for _, edge := range path {
+			frames = append(frames, v.substitution(edge.Target, ir.SourceLocation{Path: edge.Path, Span: edge.Span}))
+		}
+		owner = root
+	}
+	if receiver.Application.Path != "" {
+		frames = append(frames, v.substitution(owner, receiver.Application))
+	}
+	return append(frames, receiver.Bindings...), nil
 }

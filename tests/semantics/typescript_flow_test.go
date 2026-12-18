@@ -95,6 +95,14 @@ func TestTypeScriptReachingCalls(t *testing.T) {
 		{"break skips update", "let f = a; for (;; f = a) { f = b; break } f()", []string{"0:b"}},
 		{"for of", "let f = a; for (const x of items) { f = b } f()", []string{"0:a", "0:b"}},
 		{"for in", "let f = a; for (const x in items) { f = b } f()", []string{"0:a", "0:b"}},
+		{"switch break", "let f = a; switch(flag){case true: f=b; break; default: return} f()", []string{"0:b"}},
+		{"switch duplicate label", "let f=a; switch(flag){case true: break; case true:f=b; break} f()", []string{"0:a"}},
+		{"switch update on continue", "let f=a; for(;flag;f=b){f(); switch(flag){case true:continue;default:break} break}", []string{"0:a", "0:b"}},
+		{"switch bypass", "let f = a; switch(flag){case true: f=b; break} f()", []string{"0:a", "0:b"}},
+		{"switch fallthrough", "let f = a; switch(flag){case true: f=b; default: f()}", []string{"0:a", "0:b"}},
+		{"switch in loop", "let f = a; for(;;f=a){switch(flag){case true: f=b; break; default: continue} f(); break}", []string{"0:b"}},
+		{"loop in switch", "let f = a; switch(flag){case true: while(true){f=b;break} f();break;default:return}", []string{"0:b"}},
+		{"computed case order", "let f=a; switch(flag){case true: break; case (f=b): f(); break; default:f()}", []string{"0:b", "1:b"}},
 		{"nested break", "let f = a; while(true) { while (flag) { break } f = b; break } f()", []string{"0:b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -179,6 +187,19 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		name, body string
 		want       []string
 	}{
+		{"switch", `switch(x.kind){ case "a": x.onlyA; break; case "b": case "c": x.onlyB; break }`, []string{"A.onlyA", "B.onlyB"}},
+		{"switch middle default", `switch(x.kind){case "b":return; default:x.onlyA; break; case "c":x.onlyB}`, []string{"A.onlyA", "B.onlyB"}},
+		{"switch bypass", `switch(x.kind){case "c": case "b":return} x.onlyA`, []string{"A.onlyA"}},
+		{"switch partial exclusion", `switch(x.kind){case "b":return} x.onlyA`, nil},
+		{"switch fallthrough", `switch(x.kind){case "a": x.onlyA; case "b": x.onlyB; x.label; break}`, []string{"A.label", "A.onlyA", "B.label"}},
+		{"switch default fallthrough", `switch(x.kind){case "a": x.onlyA; default:x.onlyB}`, []string{"A.onlyA"}},
+		{"switch write", `switch(x.kind){case "a": x=y; x.onlyA; break; default: x.kind="a"; x.onlyB}`, nil},
+		{"switch nested", `switch(pair.current.kind){case "a":pair.current.onlyA;pair.other.onlyA;break;default:pair.current.onlyB}`, []string{"A.onlyA", "B.onlyB"}},
+		{"switch numeric", `switch(x.code){case 1:x.onlyA;break;default:x.onlyB}`, []string{"A.onlyA", "B.onlyB"}},
+		{"switch boolean", `switch(x.ok){case false:x.onlyB;break;default:x.onlyA}`, []string{"A.onlyA", "B.onlyB"}},
+		{"switch computed write", `switch(x.kind){case (x=y).kind:break; case "a":x.onlyA;break; default:x.onlyB}`, nil},
+		{"switch loop exits", `for (;flag;) {switch(x.kind){case "a":continue;default:break} x.onlyB}`, []string{"B.onlyB"}},
+		{"switch shadow", `switch(x.kind){case "a": {const x=y; x.onlyA} break; default: x.onlyB}`, []string{"B.onlyB"}},
 		{"branches", `if (x.kind === "a") x.onlyA; else x.onlyB`, []string{"A.onlyA", "B.onlyB"}},
 		{"reverse", `if ('a' !== x.kind) return; x.onlyA`, []string{"A.onlyA"}},
 		{"same tag alternatives", `if(x.kind==="b" || x.kind==="c") x.onlyB`, []string{"B.onlyB"}},

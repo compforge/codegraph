@@ -24,6 +24,7 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 		retainCapturedLocals(&f)
 		dialect.bindNamedValues(&f)
 		f.Statements = pythonProgram(&f, tree, facts)
+		f.StructuredFlow = extractFlow(&f)
 	}
 	return f, err
 }
@@ -40,7 +41,7 @@ func (Adapter) NestedImport(imp ir.Import) bool {
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
-	passes[pass.ControlFlow] = controlFlow
+	passes[pass.ControlFlow] = flow.Lower
 	passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
 	passes[pass.Exports] = exports
 	passes[pass.GuardOperands] = rules.GuardOperands

@@ -33,7 +33,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 			if err != nil || !arg.Known() {
 				return ir.Type{}, err
 			}
-			return Wrap(arg, ir.ValueExpr{Layers: t.Layers, MemberRules: t.MemberRules}, t.Confidence.Weaker(ir.Constrained)), nil
+			return Wrap(arg, modifiers(t), t.Confidence.Weaker(ir.Constrained)), nil
 		}
 		return t, nil
 	}
@@ -51,7 +51,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 		if len(parts) != len(t.Compound.Parts) {
 			return ir.Type{}, nil
 		}
-		return Wrap(Compose(t.Compound.Kind, parts), ir.ValueExpr{Layers: t.Layers, MemberRules: t.MemberRules}, t.Confidence), nil
+		return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
 	}
 	// Applications, synthesized tuples and structural members can still mention outer
 	// parameters. Keep their operands lazy until a particular member is read.

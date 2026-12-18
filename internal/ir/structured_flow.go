@@ -1,0 +1,94 @@
+package ir
+
+// StructuredFlow retains evaluation order without parser nodes or CFG block IDs.
+// The first body is the module. Other bodies have independent entries.
+// +link=component://docs/analysis.md#结构化控制流
+type StructuredFlow []FlowBody
+
+type FlowBody struct {
+	Actions    []FlowAction
+	ResultSite Span
+	Async      bool
+}
+
+type FlowAction interface{ flowAction() }
+
+func (FlowAccess) flowAction()       {}
+func (*FlowBranch) flowAction()      {}
+func (*FlowLoop) flowAction()        {}
+func (*FlowSwitch) flowAction()      {}
+func (FlowJump) flowAction()         {}
+func (FlowInvalidation) flowAction() {}
+
+type FlowBranch struct {
+	Condition *BranchCondition
+	Yes, No   []FlowAction
+}
+
+// A leaf evaluates its actions before the test. A compound condition
+// evaluates its right operand only along the non-short-circuit path.
+type BranchCondition struct {
+	Site        Span
+	Actions     []FlowAction
+	Test        *BranchTest
+	Left, Right *BranchCondition
+	Or, Negate  bool
+}
+
+type BranchTest struct {
+	Guard   Guard
+	Negate  bool
+	Operand ValueExpr
+}
+
+type FlowLoop struct {
+	Body, Update, Else []FlowAction
+	Condition          *BranchCondition
+	PostTest           bool
+	Mode               LoopMode
+}
+
+type LoopMode uint8
+
+const (
+	ConditionalLoop LoopMode = iota
+	AlwaysLoop
+	NeverLoop
+)
+
+// The selector is evaluated once before dispatch. Tag identifies the
+// tested storage. Only literal dispatch can safely refine that storage.
+type FlowSwitch struct {
+	Site  Span
+	Tag   *Guard
+	Cases []SwitchCase
+}
+
+// A non-default case with no literal is a computed test. Its effects
+// run only if the previous tests missed. Fallthrough is a language rule.
+type SwitchCase struct {
+	Site                 Span
+	Value                Literal
+	Evaluate, Body       []FlowAction
+	Default, Fallthrough bool
+}
+
+type JumpKind uint8
+
+const (
+	Break JumpKind = iota
+	Continue
+	Return
+	Throw
+)
+
+type FlowJump struct {
+	Kind   JumpKind
+	Result Span
+}
+
+type FlowInvalidation struct {
+	Barrier FlowBarrier
+	Writes  []FlowVariable
+	MayJump bool
+}

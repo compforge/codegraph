@@ -170,6 +170,7 @@ func (r Refinement) restrict(t ir.Type, tests []ir.Predicate, presence ir.Presen
 	if presence != ir.DeclaredPresence {
 		out.Presence = presence
 	}
+	out.Nullable = t.Nullable || out.Nullable
 	out.Filters = slices.Concat(t.Filters, out.Filters)
 	out.Confidence = out.Confidence.Weaker(t.Confidence)
 	return out, nil
@@ -215,4 +216,32 @@ func excludes(p ir.Predicate, value ir.Literal) bool {
 		return value.Kind == "boolean" && (value.Value == "true") != p.Positive
 	}
 	return false
+}
+
+// +spec=Every alternative must be a literal. Partial knowledge cannot
+// exclude an otherwise possible branch.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func LiteralDomain(t ir.Type, charge func(int) error) ([]ir.Literal, error) {
+	var domain []ir.Literal
+	stack := []ir.Type{t}
+	for len(stack) > 0 {
+		last := len(stack) - 1
+		current := stack[last]
+		stack = stack[:last]
+		if err := charge(1); err != nil {
+			return nil, err
+		}
+		if current.Nullable || len(current.Layers) != 0 || len(current.Filters) != 0 {
+			return nil, nil
+		}
+		switch {
+		case current.Literal != nil:
+			domain = append(domain, *current.Literal)
+		case current.Compound != nil && current.Compound.Kind == ir.Union:
+			stack = append(stack, current.Compound.Parts...)
+		default:
+			return nil, nil
+		}
+	}
+	return domain, nil
 }

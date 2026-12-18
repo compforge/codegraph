@@ -240,7 +240,7 @@ Lambda 默认值调用属于创建函数时的表达式，函数体调用仍保�
 
 ### 单文件语句事实
 
-Facts.Statements 保留语句顺序、作用域和受限表达式词汇，供控制流分析和搜索路径解析使用。
+`Facts.Statements` 保留语句顺序、作用域和受限表达式词汇。前端据此生成 `StructuredFlow`，调用方仍可读取语句来解析搜索路径。
 参数目标只保留绑定名，默认值独立保留在函数 prelude；注释和普通字符串内部文本不消耗上下文展开预算，
 字符串插值仍保留可执行表达式。达到语句、表达式或深度预算时保留 `context_limit` 诊断。
 import 事实保存绑定名及语句挂靠。结构是语言中立的，当前只有 Python 捕获，未实现的语言为空。
@@ -352,8 +352,8 @@ TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`�
 对于 `interface Box<T> { item: T }` 和 `type Result = Box<Row>`，读取 `result.item.title`
 会先定位 `Box.item`，再按形参位置取出 `Row`，在书写 `Box<Row>` 的文件内解析它，最后绑定到
 `Row.title`。即使使用方没有导入 `Row`，这次读取仍能为文件和目录依赖提供证据。
-类和接口的实例字段、属性、getter 及方法返回值共用这条规则。直接继承的成员可以从
-`extends Box<Row>` 取得实参。数组、Promise 等外层结构按顺序保留，推导结果最高为 `constrained`。
+类和接口的实例字段、属性、getter 及方法返回值共用这条规则。继承的成员沿唯一的 `extends` 链逐层替换实参，支持中间类型调整形参顺序。
+数组、Promise 等外层结构按顺序保留，推导结果最高为 `constrained`。
 显式调用 `create<Row>(value)`、泛型方法和别名链使用同一套[形参替换](analysis.md#泛型实例化)。
 方法自身的类型参数优先绑定自己的显式实参。参数仍未确定时，仅停止依赖该参数的推导。
 TypeScript 和 TSX 的 `T extends Entity` 为成员访问提供[类型参数上界](analysis.md#泛型上界与成员查找)。
@@ -442,7 +442,15 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 若右侧换成无关条件，`A` 也可能到达该分支。
 
 支持局部变量或参数上的静态成员路径、`===` 和 `!==`，可比较普通字符串、布尔值和十进制非负安全整数。
-只有必选成员的完整字面量集合能排除分支，可沿唯一绑定的类型别名跨文件查找。可选字段、开放类型、宽松相等及 `switch` 不提供这份证明。
+只有必选成员的完整字面量集合能排除分支。标签类型可以来自跨文件别名、显式泛型实参或继承成员。
+例如 `Tag<"ok"> & { row: Row }` 中的 `kind` 声明在 `Tag<K>` 上，比较时按该分支的 `K` 取值。
+可选字段、开放类型、含 `null` 或 `undefined` 的标签及宽松相等不提供这份证明。
+
+[`switch`](../internal/language/adapters/ecmascript/switch.go) 只求值一次选择表达式。
+当所有 `case` 都是受支持的字面量时，`switch (x.kind)` 按标签收窄当前分支。
+`default` 可以写在中间，直接进入它的路径排除前后所有标签。没有 `default` 时保留未命中的出口，
+即使当前类型看起来已被所有分支覆盖。遇到计算型标签时保留求值顺序和贯穿行为，暂停本次分派的标签收窄。
+见[分支、循环与跳转](../tests/semantics/typescript_flow_test.go)及[跨文件返回值](../tests/semantics/typescript_discriminants_test.go)。
 
 `if (r.ok)` 产生 `Truthiness` 条件。对必选的布尔字面量标签，真路径排除 `false`，假路径排除 `true`。
 宽泛的 `boolean`、可选成员及非布尔值保留可能性。取反、短路、提前退出都沿用共享的路径条件。

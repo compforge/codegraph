@@ -28,6 +28,7 @@ gotreesitter 负责识别 grammar、解析和遍历语法树。`LangEntry.ParseS
 - `grammars.HeaderRange` 提供声明头的字节范围。CodeGraph 将范围关联到声明，供 Node.Signature 与 SignatureLocation 使用。同一个语法节点可以对应多个声明，例如 Go 的 `var a, b int`。
 - 通过 FactProgram 补充规则登记局部声明和 namespace 内的绑定。通用 outline 使用上游 Outliner，命名节点遍历复用上游 Walk。
 - Python 和 JS/TS 共享模块绑定、转导出及候选汇总算法。导入项及别名位置来自 `grammars.ImportItems`，JS/TS 的本地具名导出项来自 `grammars.LocalExportItems`，继承表达式及范围来自 `FactHeritage`。后续分析结合词法作用域、导入路径和导出规则绑定跨文件目标，动态基类保留诊断。
+- Python、TS 和 TSX 按求值顺序提取 [StructuredFlow](ir.md#分支与路径条件)。语言适配器记录条件、循环更新、跳转和选择分支的贯穿规则，基本块由后续的 `control flow` Pass 创建。
 - 文档、marker 与声明的归属由语言适配器确定。Go 入口识别复用已有语法树，Go 类型传播所需的证据由 Extension 携带。
 
 ## 单文件作用域分析

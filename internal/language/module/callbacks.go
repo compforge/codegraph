@@ -79,12 +79,16 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 	if owner.Structural.Path == "" && (decl.Parent < 0 || source.Declarations[decl.Parent].Kind != "interface") {
 		return ir.Type{}, nil
 	}
+	frames, err := v.receiverBindings(owner, m.Ref)
+	if err != nil {
+		return ir.Type{}, err
+	}
 	if decl.Kind == "property" {
 		types := read(ir.DeclarationTypeKey(m.Path, decl.NameSpan))
 		if len(types) != 1 {
 			return ir.Type{}, nil
 		}
-		contract, err := v.instantiate(types[0], v.bindings(owner, m.Ref, ir.SourceLocation{}), read)
+		contract, err := v.instantiate(types[0], frames, read)
 		if err != nil {
 			return ir.Type{}, err
 		}
@@ -95,7 +99,7 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 		return v.functionParameter(contract, param.Position, read)
 	}
 	t := v.graph.Signatures[m.Ref].Parameter(param.Position)
-	return v.instantiate(t, v.bindings(owner, m.Ref, ir.SourceLocation{}), read)
+	return v.instantiate(t, frames, read)
 }
 
 func (v *valueResolver) callbackResult(f ir.Facts, at ir.Span, read inference.ReadType) (ir.Type, error) {
