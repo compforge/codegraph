@@ -108,7 +108,24 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	case "switch_statement":
 		r.selection(n, out)
 		return
-	case "try_statement", "labeled_statement", "with_statement":
+	case "try_statement":
+		region := &ir.FlowTry{}
+		r.walk(field("body"), &region.Body)
+		if clause := field("handler"); clause != nil {
+			handler := ir.FlowHandler{CatchAll: true}
+			param := clause.ChildByFieldName("parameter", r.lang)
+			if v, ok := r.variable(param); ok {
+				handler.Body = append(handler.Body, ir.FlowAccess{Kind: ir.StoreName, Variable: v, Span: syntax.NodeSpan(param)})
+			} else if param != nil {
+				r.walk(param, &handler.Body)
+			}
+			r.walk(clause.ChildByFieldName("body", r.lang), &handler.Body)
+			region.Handlers = append(region.Handlers, handler)
+		}
+		r.walk(field("finalizer"), &region.Finally)
+		*out = append(*out, region)
+		return
+	case "labeled_statement", "with_statement":
 		// A compound statement may also hide an abrupt loop transfer.
 		*out = append(*out, ir.FlowInvalidation{Barrier: ir.InvalidateAll, MayJump: true})
 		return

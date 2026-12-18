@@ -13,9 +13,11 @@ type FlowBody struct {
 
 type FlowAction interface{ flowAction() }
 
+func (FlowAssume) flowAction()       {}
 func (FlowAccess) flowAction()       {}
 func (*FlowBranch) flowAction()      {}
 func (*FlowLoop) flowAction()        {}
+func (*FlowTry) flowAction()         {}
 func (*FlowSwitch) flowAction()      {}
 func (FlowJump) flowAction()         {}
 func (FlowInvalidation) flowAction() {}
@@ -40,6 +42,10 @@ type BranchTest struct {
 	Negate  bool
 	Operand ValueExpr
 }
+
+// FlowAssume introduces a fact on a path already selected by dispatch.
+// The source operand was evaluated before the new binding was installed.
+type FlowAssume struct{ Test BranchTest }
 
 type FlowLoop struct {
 	Body, Update, Else []FlowAction
@@ -71,6 +77,19 @@ type SwitchCase struct {
 	Value                Literal
 	Evaluate, Body       []FlowAction
 	Default, Fallthrough bool
+}
+
+// Else runs only on normal completion of Body. Handlers are ordered.
+// A typed filter may miss even when evaluating it requires no actions.
+type FlowTry struct {
+	Body, Else, Finally []FlowAction
+	Handlers            []FlowHandler
+	MatchSubgroups      bool // several handlers can run for disjoint parts of one exception
+}
+
+type FlowHandler struct {
+	Filter, Body []FlowAction
+	CatchAll     bool
 }
 
 type JumpKind uint8

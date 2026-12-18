@@ -121,7 +121,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| control flow | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支和跳转 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
+| control flow | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
 | reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合、可能未赋值的路径 |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |

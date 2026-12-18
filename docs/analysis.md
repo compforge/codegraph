@@ -35,6 +35,7 @@
 | 分支 | `Split` 把谓词和真假方向附到两条边上。短路时只在需要的路径计算右侧。`Join` 只合并仍可继续的路径。 |
 | 循环 | 正常完成循环体和 `continue` 都经过更新步骤。回边连接到下一次测试或后测循环的入口。正常耗尽时可以执行 `else`，`break` 绕过它。 |
 | 多路选择 | [分派](../internal/analysis/flow/switch.go)决定首先命中的入口，贯穿边从上一个分支末尾进入本分支。两种路径在执行分支体前汇合。 |
+| 异常处理 | [异常边](#异常控制流)连接受保护代码和处理分支。离开区域前执行清理，保留各条路径原定的去向。 |
 | 跳转 | 循环接管 `break` 和 `continue`，选择语句只接管 `break`。`return` 记录可达返回值，抛出异常的路径没有正常结果。 |
 
 例如 `switch (item.kind)` 的 `case "a"` 和 `case "b"` 连续且共用一段代码时，一条边携带允许集合 `{"a", "b"}`。
@@ -44,6 +45,27 @@
 
 建图和传播共用 `FlowSteps` 预算。按需裁剪只作用于本次编译的 CFG。
 [共享测试](../internal/analysis/flow/lower_test.go)覆盖贯穿策略、缓存事实复用、取消与预算耗尽。
+
+### 异常控制流
+
+假设函数先把变量 `f` 绑定到主实现，再在 `try` 中切换到备用实现。若切换前后都可能抛出异常，
+处理分支中的 `f()` 就有两个候选。[共享建图算法](../internal/analysis/flow/exception.go)在进入保护区域和每次写入、
+删除或失效后保留可能的异常路径。显式抛出直接进入异常路径。这样可以覆盖两次写入之间的失败，无需为每次读取增加异常边。
+
+只有保护体抛出的异常才进入本组处理分支，正常完成保护体时才进入 `else`。
+普通处理分支按源码顺序选择首个匹配项。未匹配的异常、处理分支或 `else` 抛出的异常都向外传播。
+在 `except E as err` 中，筛选表达式先求值，匹配后写入别名，再通过 `FlowAssume` 记录实例条件。
+[绑定与收窄](../tests/semantics/python_narrowing_test.go)仍需证明 `E` 唯一指向一个类。
+
+处理异常组时，一个分支可以只处理一部分异常。建图时分开跟踪尚未命中、已经命中和处理时又抛出异常的路径。
+第三类路径的写入仍能到达后面的处理分支，但最终必须向外传播异常。只有已经命中且没有待传播异常的路径可以正常离开。
+由于不推断运行时子组的完整组成，命中后仍保留剩余异常向外传播的可能。
+
+`finally` 中的读取汇合所有入口的事实。清理正常完成时，分别恢复原定的正常执行、返回、抛出、跳出或继续循环。
+例如返回路径上的写入可以影响清理时的读取，不能影响 `try` 之后的普通语句。
+若清理自身跳转，新跳转取代原去向。函数摘要只保留最终能离开函数的返回值，表达式仍在原返回位置求值。
+嵌套清理中，相同的异常或跳转目标可以共用清理入口。展开和传播均计入 `FlowSteps`。
+见[到达定义与嵌套清理测试](../internal/analysis/flow/exception_test.go)及[跨文件函数值测试](../tests/semantics/callable_values_test.go)。
 
 ### 到达定义
 
@@ -176,7 +198,7 @@ x()                         # second.run
 
 `Index.VisibleBindings` 用[到达定义](#到达定义)从词法候选中选择生效的导入项。下游的 `from bridge import x` 读取模块出口，
 因此只转发第二项。若两次导入之间定义了一个函数，函数体可能稍后才执行，不能仅凭定义位置推断它读取第一项。
-对于异常处理等缺少完整控制流边的区域，Python 适配器将其标为 `InvalidateWrites`，并用 `UnknownWrites` 记录其中可能改写的名称。
+对于 `with`、`match` 等缺少完整控制流边的区域，Python 适配器将其标为 `InvalidateWrites`，并用 `UnknownWrites` 记录其中可能改写的名称。
 Flow Conditions 在此清空路径条件。到达定义只对可能改写的名称放弃原有结论，因此无关的循环不会让已被覆盖的导入重新生效。
 
 [imports](../internal/language/module/bindings.go) 在本轮 `Index.BoundImports` 中按源码项保存绑定。
@@ -764,7 +786,7 @@ while ready:
 [结构化控制流](#结构化控制流)保留各语言的求值顺序。Python 的 `for` 只在取到元素时写入目标，正常耗尽进入 `else`，`break` 绕过它。
 TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` 先执行循环体再检查条件。
 建图时按嵌套层次分别确定 `break` 和 `continue` 的目标。
-`try` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
+`with` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
 [固定点测试](../internal/analysis/flow/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
 和 [TS / TSX 用例](../tests/semantics/typescript_flow_test.go)分别检查中间证据与最终调用目标。
 
@@ -783,6 +805,15 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 [后端 Lowering](backend.md#lowering) 根据各自的角色生成依赖和导航记录。
 
 ## 设计依据
+
+- Clang 的 [emitCatchDispatchBlock](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/CodeGen/CGException.cpp#L981-L1044)
+  依次测试处理分支，[EmitBranchThroughCleanup](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/CodeGen/CGCleanup.cpp#L1119-L1175)
+  记录跳转穿过清理作用域后的目的地。CodeGraph 在建图时区分处理分支与清理路径。
+- TypeScript 的 [bindTryStatement](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/binder/binder.go#L2043-L2119)
+  从入口和写入收集异常前驱，检查器按 [ReduceLabel](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/flow.go#L181-L219)
+  选择对应出口的前驱。CodeGraph 使用前向数据流，按去向分开传播，在同一源码读取处汇合证据。
+- CPython 的 [codegen_try_star_except](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/codegen.c#L2650-L2858)
+  将未处理的子组传给后续分支，暂存分支中抛出的异常，最后决定是否重新抛出。CodeGraph 只追踪这些路径的可达性和写入。
 
 - CPython 的 [codegen_from_import](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/codegen.c#L3040-L3056)
   按顺序写入导入项。[scan_block_for_locals](https://github.com/python/cpython/blob/3fc4d1f9b38e6a5fbb9daa5296d04e3247783af4/Python/flowgraph.c#L3212-L3262)

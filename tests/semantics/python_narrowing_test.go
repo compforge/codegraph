@@ -73,3 +73,51 @@ func TestPythonNarrowing(t *testing.T) {
 		})
 	}
 }
+
+// +case=A handler binds an instance only for an ordinary, uniquely resolved
+// exception filter. Reassignment, cleanup and subgroup dispatch exclude it.
+// +link=component://docs/analysis.md#异常控制流
+func TestPythonExceptionAlias(t *testing.T) {
+	const head = "from errors import Failure as E\nimport errors\n"
+	for _, tc := range []struct {
+		name, body string
+		line       int
+	}{
+		{"typed", "def use():\n    try: work()\n    except E as err:\n        err.log()\n    err.log()", 6},
+		{"qualified", "def use():\n    try: work()\n    except errors.Failure as err:\n        err.log()", 6},
+		{"reassigned", "def use(other):\n    try: work()\n    except E as err:\n        err = other\n        err.log()", 0},
+		{"shadowed", "def use(E):\n    try: work()\n    except E as err:\n        err.log()", 0},
+		{"tuple", "def use():\n    try: work()\n    except (E, ValueError) as err:\n        err.log()", 0},
+		{"subgroup", "def use():\n    try: work()\n    except* E as err:\n        err.log()", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				g, _, err := cg.Build(t.Context(), "handlers", []cg.Document{
+					{Path: "app.py", Content: []byte(head + tc.body + "\n")},
+					{Path: "errors.py", Content: []byte("class Failure(Exception):\n    def log(self): pass\n")},
+					{Path: "other.py", Content: []byte("class Failure(Exception):\n    def log(self): pass\n")},
+				}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, r := range g.Relations() {
+					if r.Kind != cg.Calls {
+						continue
+					}
+					n, _ := g.Node(r.Target)
+					if n.Name != "log" {
+						continue
+					}
+					if found || r.Location.Line != tc.line || n.Location.Path != "errors.py" || r.Confidence != cg.Constrained {
+						t.Fatalf("%s unexpected call %v to %v", level, r, n)
+					}
+					found = true
+				}
+				if !found && tc.line != 0 {
+					t.Errorf("%s missing handler call at %d", level, tc.line)
+				}
+			}
+		})
+	}
+}

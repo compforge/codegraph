@@ -38,7 +38,7 @@ except ImportError:
 	for _, s := range facts.Statements {
 		kinds = append(kinds, s.Kind)
 	}
-	want := []string{"import_statement", "import_from_statement", "assignment", "call", "if", "for_statement", "expression", "function_definition", "opaque"}
+	want := []string{"import_statement", "import_from_statement", "assignment", "call", "if", "for_statement", "expression", "function_definition", "try_statement"}
 	if !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("statement kinds = %v, want %v", kinds, want)
 	}
@@ -72,9 +72,9 @@ except ImportError:
 	if len(fn.Body) != 1 || fn.Body[0].Kind != "assignment" {
 		t.Fatalf("function body = %+v", fn.Body)
 	}
-	opaque := facts.Statements[8]
-	if len(opaque.Body) == 0 {
-		t.Fatalf("opaque body = %+v", opaque)
+	clauses := facts.Statements[8].Body
+	if len(clauses) != 2 || clauses[0].Kind != "block" || clauses[1].Kind != "except_clause" || clauses[1].Value.Text != "ImportError" {
+		t.Fatalf("try clauses = %+v", clauses)
 	}
 }
 

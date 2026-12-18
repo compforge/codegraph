@@ -175,7 +175,37 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 				}
 			}
 			return append(out, statements(n.ChildByFieldName("definition", lang), depth+1)...)
-		case "try_statement", "with_statement", "match_statement", "except_clause", "case_clause":
+		case "try_statement":
+			for i := 0; i < n.NamedChildCount(); i++ {
+				child := n.NamedChild(i)
+				clause := Statement{Kind: child.Type(lang), Span: syntax.NodeSpan(child), Line: int(child.StartPoint().Row) + 1}
+				switch clause.Kind {
+				case "block", "else_clause", "finally_clause":
+					clause.Body = statements(child, depth+1)
+				case "except_clause":
+					for j := 0; j < child.ChildCount(); j++ {
+						part := child.Child(j)
+						switch part.Type(lang) {
+						case "*":
+							clause.Kind = "except_group_clause"
+						case "block":
+							clause.Body = statements(part, depth+1)
+						}
+					}
+					value := child.ChildByFieldName("value", lang)
+					if value != nil && value.Type(lang) == "as_pattern" {
+						if alias := value.ChildByFieldName("alias", lang); alias != nil {
+							clause.Target = expr(alias.NamedChild(0), 0)
+						}
+						value = value.NamedChild(0)
+					}
+					clause.Value = expr(value, 0)
+				default:
+					continue
+				}
+				s.Body = append(s.Body, clause)
+			}
+		case "with_statement", "match_statement", "case_clause":
 			s.Kind = "opaque"
 			for i := 0; i < n.NamedChildCount(); i++ {
 				s.Body = append(s.Body, statements(n.NamedChild(i), depth+1)...)

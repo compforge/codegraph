@@ -14,12 +14,13 @@ func (b *builder) selection(at int, s *ir.FlowSwitch, outer targets) int {
 		return -1
 	}
 	entries := make([]int, len(s.Cases))
-	unmatched := b.dispatch(at, s, entries)
+	unmatched := b.dispatch(at, s, entries, outer)
 	if b.err != nil {
 		return -1
 	}
 	var exits jumps
-	dst := targets{breaks: &exits, continues: outer.continues}
+	dst := outer
+	dst.breaks = &exits
 	previous := -1
 	for i, c := range s.Cases {
 		entry := entries[i]
@@ -40,7 +41,7 @@ func (b *builder) selection(at int, s *ir.FlowSwitch, outer targets) int {
 
 // Literal dispatch carries a set on the unmatched edge. A computed label
 // instead runs on the unmatched path, in source order, even after default.
-func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int) int {
+func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets) int {
 	ordered := slices.ContainsFunc(s.Cases, func(c ir.SwitchCase) bool { return !c.Default && c.Value.Kind == "" })
 	seen := ir.LiteralSet{}
 	var group ir.LiteralSet
@@ -57,7 +58,7 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int) int {
 			if duplicate {
 				continue
 			}
-			at = b.sequence(at, c.Evaluate, targets{})
+			at = b.sequence(at, c.Evaluate, dst)
 			if at < 0 {
 				return -1
 			}
