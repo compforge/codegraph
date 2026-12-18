@@ -107,7 +107,7 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	return nil
 }
 
-// CallableBinding identifies the function values available at a callee token.
+// CallableBinding identifies the function values available at a callee or callback token.
 // +spec=The lexical binding survives even when an alias invokes another declaration.
 // +link=component://docs/compiler.md
 type CallableBinding struct {

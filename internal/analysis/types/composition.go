@@ -35,3 +35,106 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	}
 	return ir.Type{Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
 }
+
+// ArrayLiteral consumes one type per operand, ignoring only proven empty
+// spreads. All other spreads must have an element type.
+func ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type) ir.Type {
+	confidence := ir.Constrained
+	parts := operands[:0]
+	for i, t := range operands {
+		if elements[i].Spread {
+			if emptyArray(t) {
+				confidence = confidence.Weaker(t.Confidence)
+				continue
+			}
+			if len(t.Layers) == 0 || t.Layers[0] != ir.ArrayLayer {
+				return ir.Type{}
+			}
+			t.Layers = t.Layers[1:]
+		}
+		parts = append(parts, t)
+	}
+	if len(parts) == 0 {
+		return ir.Type{Intrinsic: ir.EmptyArray, Confidence: confidence}
+	}
+	t := Join(parts)
+	if !t.Known() {
+		return ir.Type{}
+	}
+	t.Confidence = t.Confidence.Weaker(confidence)
+	return ArrayOf(t)
+}
+
+func ArrayOf(t ir.Type) ir.Type {
+	t.Layers = append([]ir.TypeLayer{ir.ArrayLayer}, t.Layers...)
+	return t
+}
+
+// +spec=Flatten exactly one array layer per alternative. A promise is a
+// scalar here, even if it will eventually resolve to an array.
+// +link=component://docs/analysis.md#回调返回类型
+func FlatMapResult(t ir.Type, charge func(int) error) (ir.Type, error) {
+	if !t.Known() {
+		return ir.Type{}, nil
+	}
+	if emptyArray(t) || len(t.Layers) > 0 && t.Layers[0] == ir.ArrayLayer {
+		return t, nil
+	}
+	if len(t.Layers) != 0 || t.Compound == nil || t.Compound.Kind != ir.Union {
+		return ArrayOf(t), nil
+	}
+	if err := charge(len(t.Compound.Parts)); err != nil {
+		return ir.Type{}, err
+	}
+	parts := make([]ir.Type, 0, len(t.Compound.Parts))
+	for _, part := range t.Compound.Parts {
+		mapped, err := FlatMapResult(part, charge)
+		if err != nil || !mapped.Known() {
+			return ir.Type{}, err
+		}
+		parts = append(parts, mapped)
+	}
+	result := Join(parts)
+	result.Confidence = result.Confidence.Weaker(t.Confidence)
+	return result, nil
+}
+
+// +spec=Join consumes resolved alternatives. An empty literal contributes
+// no element when all other branches are arrays. An unknown branch still
+// blocks inference, and a non-array branch remains part of the union.
+// +link=component://docs/analysis.md#数组元素类型
+func Join(parts []ir.Type) ir.Type {
+	if len(parts) == 0 {
+		return ir.Type{}
+	}
+	confidence := ir.Constrained
+	arrays := true
+	for _, t := range parts {
+		if !t.Known() {
+			return ir.Type{}
+		}
+		confidence = confidence.Weaker(t.Confidence)
+		if !emptyArray(t) && (len(t.Layers) == 0 || t.Layers[0] != ir.ArrayLayer) {
+			arrays = false
+		}
+	}
+	if arrays {
+		parts = slices.DeleteFunc(parts, emptyArray)
+		if len(parts) == 0 {
+			return ir.Type{Intrinsic: ir.EmptyArray, Confidence: confidence}
+		}
+	}
+	result := parts[0]
+	for _, t := range parts[1:] {
+		if !result.SameType(t) {
+			result = Compose(ir.Union, parts)
+			break
+		}
+	}
+	result.Confidence = confidence
+	return result
+}
+
+func emptyArray(t ir.Type) bool {
+	return t.Intrinsic == ir.EmptyArray && len(t.Layers) == 0
+}

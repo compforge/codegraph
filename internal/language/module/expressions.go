@@ -93,6 +93,16 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 		f := v.files[site.Path]
 		return v.expectedType(f, f.Values.Contexts[site.Span], read, member)
 	case ir.FunctionResult:
+		f := v.files[site.Path]
+		if f.Values != nil {
+			if ann, written := f.Values.Results[site.Span]; written {
+				t, err := v.declared(f, ann, read)
+				if err != nil || !t.Known() {
+					return nil, err
+				}
+				return ir.TypeSet{t}, nil
+			}
+		}
 		fn := v.graph.Flow[site.Path].Functions[site.Span]
 		return v.joinValueTypes(site.Path, fn.Returns, fn.Async, read)
 	}
@@ -145,6 +155,8 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		instance.Filters = expr.Filters
 		instance.Confidence = instance.Confidence.Weaker(ir.Constrained)
 		return ir.TypeSet{instance}, nil
+	case ir.ArrayValue:
+		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
 		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, false, read)
 	case ir.AliasValue, ir.ElementValue, ir.MemberValue, ir.MethodResult, ir.AwaitValue, ir.ContextualElement:
@@ -157,6 +169,27 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 	t, err := v.apply(f, expr, input, read, member)
 	if err != nil || !t.Known() {
 		return nil, err
+	}
+	return ir.TypeSet{t}, nil
+}
+
+// +spec=Read all elements as solver dependencies, including those after an
+// unknown element. A spread must supply an array in its own right.
+// +link=component://docs/analysis.md#数组元素类型
+func (v *valueResolver) arrayValue(path string, elements []ir.ArrayElement, read inference.ReadType) (ir.TypeSet, error) {
+	if err := v.graph.Values.Charge(len(elements)); err != nil {
+		return nil, err
+	}
+	parts := make([]ir.Type, len(elements))
+	for i, item := range elements {
+		candidates := read(ir.ExpressionKey{Path: path, Span: item.Span})
+		if len(candidates) == 1 {
+			parts[i] = candidates[0]
+		}
+	}
+	t := types.ArrayLiteral(elements, parts)
+	if !t.Known() {
+		return nil, nil
 	}
 	return ir.TypeSet{t}, nil
 }
@@ -175,7 +208,7 @@ func element(t ir.Type) ir.Type {
 
 func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	switch expr.Op {
-	case ir.NamedType, ir.ObjectType, ir.FunctionType, ir.ConstructedType, ir.CompoundType:
+	case ir.NumberType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.ConstructedType, ir.CompoundType:
 		return v.declared(f, expr, read)
 	case ir.ReceiverValue:
 		owner := ir.EnclosingDeclaration(f, expr.Input)
@@ -191,6 +224,13 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		return input, nil
 	case ir.ElementValue, ir.ContextualElement:
 		t := element(input)
+		if t.Known() && expr.Selector.End != 0 {
+			index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
+			if len(index) != 1 || index[0].Intrinsic != ir.Number || len(index[0].Layers) != 0 {
+				return ir.Type{}, nil
+			}
+			t.Confidence = t.Confidence.Weaker(index[0].Confidence)
+		}
 		if expr.Op == ir.ContextualElement {
 			t.Confidence = t.Confidence.Weaker(ir.Constrained)
 		}
@@ -233,10 +273,14 @@ func (v *valueResolver) methodResult(f ir.Facts, input ir.Type, expr ir.ValueExp
 	if wrappedBy(input, ir.ArrayLayer) {
 		input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		switch expr.ArrayResult {
-		case ir.AliasValue:
+		case ir.PreserveArray:
 			return input, nil
-		case ir.ElementValue:
+		case ir.SelectElement:
 			return element(input), nil
+		case ir.MapArray, ir.FlatMapArray:
+			result, err := v.mappedArray(f, expr, read)
+			result.Confidence = result.Confidence.Weaker(input.Confidence)
+			return result, err
 		}
 	}
 	return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Calls), expr.Op, ir.SourceLocation{Path: f.Path, Span: expr.Application}, read)

@@ -32,11 +32,10 @@ func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, async bool,
 	if len(parts) == 0 || len(parts) != len(sites) {
 		return nil, nil
 	}
-	result := joinAlternatives(parts)
+	result := types.Join(parts)
 	if async {
 		result.Layers = append([]ir.TypeLayer{ir.PromiseLayer}, result.Layers...)
 	}
-	result.Confidence = result.Confidence.Weaker(ir.Constrained)
 	return ir.TypeSet{result}, nil
 }
 
@@ -60,18 +59,7 @@ func (v *valueResolver) asyncResult(t ir.Type) (ir.Type, error) {
 		}
 		parts = append(parts, part)
 	}
-	result := joinAlternatives(parts)
+	result := types.Join(parts)
 	result.Confidence = result.Confidence.Weaker(t.Confidence)
 	return result, nil
-}
-
-func joinAlternatives(parts []ir.Type) ir.Type {
-	result := parts[0]
-	for _, part := range parts[1:] {
-		if !result.SameType(part) {
-			return types.Compose(ir.Union, parts)
-		}
-		result.Confidence = result.Confidence.Weaker(part.Confidence)
-	}
-	return result
 }

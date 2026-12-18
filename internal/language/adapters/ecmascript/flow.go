@@ -17,9 +17,9 @@ type flowSyntax struct {
 func (s *flowSyntax) Language() string { return s.language }
 
 type flowBody struct {
-	actions []flowAction
-	name    Span
-	async   bool
+	actions    []flowAction
+	resultSite Span
+	async      bool
 }
 
 type flowBuilder struct {
@@ -103,11 +103,11 @@ func controlFlow(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 			builder.summary = ir.FunctionSummary{Async: body.async}
 			builder.incomplete = false
 			end := lowerFlow(&builder, builder.Entry(), body.actions, nil)
-			if body.name.End != 0 && !builder.incomplete && len(builder.summary.Returns) > 0 {
+			if body.resultSite.End != 0 && !builder.incomplete && len(builder.summary.Returns) > 0 {
 				if builder.Functions == nil {
 					builder.Functions = map[Span]ir.FunctionSummary{}
 				}
-				builder.Functions[body.name] = builder.summary
+				builder.Functions[body.resultSite] = builder.summary
 			}
 			if i == 0 {
 				builder.Exit = end

@@ -189,6 +189,37 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
 
+### 数组元素类型
+
+```ts
+// api/list.ts
+import { Item } from "../model/item"
+export declare function list(): readonly Item[] | undefined
+
+// app/use.ts
+import { list } from "../api/list"
+const items = list() ?? []
+items.forEach((item, i) => items[i]?.save())
+```
+
+`app/use.ts` 只导入了 `list`。要定位 `Item.save`，求解器需要从返回类型得到数组元素，
+再从回调签名得到索引类型，两份证据缺一不可。
+
+1. [前端](../internal/language/adapters/ecmascript/values.go)保留数组字面量中每个元素的位置和展开标记，
+   下标读取保留接收者与索引表达式。空数组有自己的类型事实 `EmptyArray`。稀疏数组缺少完整的元素证据。
+2. [ArrayLiteral 和 Join](../internal/analysis/types/composition.go) 统一合并元素、条件分支和函数返回值。
+   展开数组时先取一层元素。`Item[]` 与 `[]` 合并得到 `Item[]`，不同的数组类型保留共同的数组层和元素的联合类型。
+   全为空时仍得到空数组。非数组分支不能按空数组消去，未知分支会阻止推导。
+3. [表达式求值](../internal/language/module/expressions.go)按需读取数组和索引。已知数组的 `forEach`
+   回调第二个参数是 `number`，所以 `items[i]` 可取得 `Item`。这只证明可能的元素类型，无法证明索引在界内。
+   `Number` 和 `EmptyArray` 都留在 IR 中。`Item.save` 的调用证据进入文件和目录依赖。
+4. 数组元素消耗 `TypeSteps`。求解器按首次读取顺序保留直接输入，输入较多时用索引去重。
+   任一求解超出预算，整轮结果不发布。
+
+[类型运算测试](../internal/analysis/types/arrays_test.go)覆盖空数组与未知值的区别，
+[依赖测试](../internal/analysis/inference/inference_test.go)覆盖重复读取和预算，
+[端到端测试](../tests/semantics/typescript_arrays_test.go)验证跨文件调用和三层图的证据。
+
 ### 声明类型
 
 声明承载语义事实，绑定把使用位置连接到声明。求解器按需推导声明的类型，
@@ -344,6 +375,38 @@ TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函�
 例如分支分别返回 `Item` 和 `Promise<Item>` 时，async 函数的结果是 `Promise<Item>`。
 循环调用中缺少返回证据时，结果保持未知。
 由返回摘要得到的成员依赖仍使用原来的读取或调用关系。
+
+### 回调返回类型
+
+```ts
+// api.ts
+import type { Entry } from "./model"
+export declare function list(): Entry[]
+
+// use.ts
+import { list } from "./api"
+list().map(entry => entry.row).forEach(row => row.save())
+```
+
+假设 `Entry.row` 的类型是 `Row`。要定位 `Row.save`，求解器先从 `forEach` 的形参反向请求
+`map` 的结果。`map` 需要知道回调的返回值，而 `entry.row` 又依赖 `entry` 的[期望类型](#上下文类型)。
+`list()` 提供的 `Entry[]` 足以让这条依赖链开始求解。
+
+- `control flow` 给直接传入的内联回调建立独立的返回摘要，用整个函数表达式的源码范围标识它。
+  这份事实只供分析使用，公开图中的调用仍归属外围声明。
+- `callables` 处理 `items.map(project)` 中的具名回调。它和普通调用共用名称绑定、别名与到达定义，
+  因此 O1 也会保留影响 `project` 的写入。传入函数值本身不会产生直接调用边。
+- `inference` 先证明接收者是数组，再[读取回调结果](../internal/language/module/callbacks.go)。
+  显式输出类型实参优先，之后按回调的返回注解或可达返回表达式求值。未知结果不会回退到输入元素类型。
+  未消费的返回摘要无需执行类型推导。
+
+[数组类型运算](../internal/analysis/types/composition.go)对 `map` 的回调结果增加一层数组。
+`flatMap` 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
+例如回调返回 `Row[][]` 时，`map` 得到 `Row[][][]`，`flatMap` 得到 `Row[][]`。
+回调返回 `Promise<Row[]>` 时，两者都得到 `Promise<Row[]>[]`。
+
+[流水线测试](../internal/pass/pipeline/array_callbacks_test.go)检查求解依赖和调用归属，
+[跨文件测试](../tests/semantics/typescript_arrays_test.go)核对 O1、O2 的结果和三层图证据。
 
 ## 固定点求解
 

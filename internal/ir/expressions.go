@@ -30,6 +30,16 @@ type ValueFlow struct {
 	TypeArguments map[Span][]ValueExpr
 	// Arguments keeps positional expression sites only until the first spread.
 	Arguments map[Span][]Span
+	// CallbackNames identifies function operands for the callables pass.
+	CallbackNames []Span
+	// Elements preserves the operand sites of complete array literals.
+	Elements map[Span][]ArrayElement
+}
+
+// A spread contributes the elements of its operand, one array layer down.
+type ArrayElement struct {
+	Span
+	Spread bool
 }
 
 // AccessPath identifies a chain of static member reads by its root load and
@@ -102,15 +112,25 @@ type ValueExpr struct {
 	Application     Span
 	Input           Span
 	Alternative     Span // second operand of a ChoiceValue
-	Selector        Span // member token shared by a member read and its application
+	Selector        Span // member token or the index expression of an element read
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
 	// of arrays and arrays of promises require different operations.
-	Layers  []TypeLayer
-	Filters []MemberFilter
-	// ArrayResult is the operation of an array method, if applicable.
-	ArrayResult ValueOp
+	Layers      []TypeLayer
+	Filters     []MemberFilter
+	ArrayResult ArrayOperation
 }
+
+// ArrayOperation describes a method result only after the receiver has
+// been proven to be an array. The adapter supplies the language spelling.
+type ArrayOperation uint8
+
+const (
+	PreserveArray ArrayOperation = iota + 1
+	SelectElement
+	MapArray
+	FlatMapArray
+)
 
 type TypeLayer uint8
 
@@ -125,6 +145,8 @@ type ValueOp uint8
 
 const (
 	NamedType ValueOp = iota + 1
+	NumberType
+	ArrayValue
 	ObjectType
 	FunctionType
 	CompoundType
@@ -150,11 +172,19 @@ type TypeContext struct {
 	Slot       int
 }
 
+// ArrayParameterRole applies only when the receiver is a proven array.
+type ArrayParameterRole uint8
+
+const (
+	ElementParameter ArrayParameterRole = iota + 1
+	IndexParameter
+)
+
 // ParameterContext projects one parameter from the expected signature of
 // a function literal or of a method on an object literal.
 type ParameterContext struct {
-	Source       *TypeContext
-	Member       string
-	Position     int
-	ArrayElement bool
+	Source    *TypeContext
+	Member    string
+	Position  int
+	ArrayRole ArrayParameterRole
 }

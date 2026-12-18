@@ -248,3 +248,35 @@ func TestCompoundInferenceBudget(t *testing.T) {
 		t.Fatalf("partial publication: %v %v %v", partial, selected, err)
 	}
 }
+
+// +case=Repeated reads of a large array retain each input once and in source order.
+// A budget failure leaves both the array and its individual operands unpublished.
+// +link=component://docs/analysis.md#数组元素类型
+func TestArrayDependencies(t *testing.T) {
+	root := ir.ExpressionKey{Path: "app.ts"}
+	var inputs []ir.ExpressionKey
+	for i := 1; i <= 64; i++ {
+		inputs = append(inputs, ir.ExpressionKey{Path: root.Path, Span: ir.Span{Start: i, End: i + 1}})
+	}
+	rule := func(key ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		if key != root {
+			return ir.TypeSet{{Intrinsic: ir.Number, Confidence: ir.Exact}}, nil
+		}
+		for _, input := range inputs {
+			read(input)
+		}
+		return read(inputs[0]), nil
+	}
+	g := ir.NewValueGraph(0)
+	if err := Solve(t.Context(), &g, root, rule); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := g.Lookup(root); !ok || !slices.Equal(v.Inputs, inputs) || len(v.Types) != 1 {
+		t.Fatal(v)
+	}
+	limited := ir.NewValueGraph(g.Steps - 1)
+	var limit *ir.LimitError
+	if err := Solve(t.Context(), &limited, root, rule); !errors.As(err, &limit) || limit.Resource != "TypeSteps" || limited.Len() != 0 {
+		t.Fatal(err, limited.Len())
+	}
+}
