@@ -10,10 +10,22 @@ import (
 // Each body starts independently, including a nested arrow or method.
 type flowSyntax struct {
 	language string
-	bodies   [][]flowAction
+	bodies   []flowBody
 }
 
 func (s *flowSyntax) Language() string { return s.language }
+
+type flowBody struct {
+	actions []flowAction
+	name    Span
+	async   bool
+}
+
+type flowBuilder struct {
+	semantic.ControlFlow
+	summary    semantic.FunctionSummary
+	incomplete bool
+}
 
 type flowAction struct {
 	kind     flowKind
@@ -82,22 +94,30 @@ func controlFlow(ctx context.Context, g *semantic.Graph, paths []string, limit i
 		if !ok {
 			continue
 		}
-		var flow semantic.ControlFlow
+		var flow flowBuilder
 		for i, body := range program.bodies {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			end := lowerFlow(&flow, flow.Entry(), body, nil)
+			flow.summary = semantic.FunctionSummary{Async: body.async}
+			flow.incomplete = false
+			end := lowerFlow(&flow, flow.Entry(), body.actions, nil)
+			if body.name.End != 0 && !flow.incomplete && len(flow.summary.Returns) > 0 {
+				if flow.Functions == nil {
+					flow.Functions = map[Span]semantic.FunctionSummary{}
+				}
+				flow.Functions[body.name] = flow.summary
+			}
 			if i == 0 {
 				flow.Exit = end
 			}
 		}
-		g.SetControlFlow(path, flow)
+		g.SetControlFlow(path, flow.ControlFlow)
 	}
 	return ctx.Err()
 }
 
-func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *semantic.LoopJumps) int {
+func lowerFlow(flow *flowBuilder, at int, actions []flowAction, loop *semantic.LoopJumps) int {
 	for _, a := range actions {
 		switch a.kind {
 		case readName:
@@ -107,12 +127,19 @@ func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *s
 		case writeMember:
 			flow.Access(at, a.variable, a.site, semantic.StoreMember)
 		case terminate:
+			if a.site.End != 0 {
+				flow.summary.Returns = append(flow.summary.Returns, a.site)
+			}
 			return -1
 		case barrier, unknownControl:
 			at = flow.Next(at)
 			flow.Blocks[at].Barrier = semantic.InvalidateAll
+			// Opaque transfers may hide another return or override a prior one.
+			if a.kind == unknownControl {
+				flow.incomplete = true
+			}
 			if loop != nil && a.kind == unknownControl {
-				at = loop.Unknown(flow, at)
+				at = loop.Unknown(&flow.ControlFlow, at)
 			}
 		case breakLoop, continueLoop:
 			if loop == nil {
@@ -139,7 +166,7 @@ func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *s
 
 // Join only outcomes with the same truth value. For a && b the true
 // continuation carries both proofs, even when b itself proves nothing.
-func (c *flowCondition) lower(flow *semantic.ControlFlow, at int) (int, int) {
+func (c *flowCondition) lower(flow *flowBuilder, at int) (int, int) {
 	yes, no := c.split(flow, at)
 	if c.negate {
 		return no, yes
@@ -147,7 +174,7 @@ func (c *flowCondition) lower(flow *semantic.ControlFlow, at int) (int, int) {
 	return yes, no
 }
 
-func (c *flowCondition) split(flow *semantic.ControlFlow, at int) (int, int) {
+func (c *flowCondition) split(flow *flowBuilder, at int) (int, int) {
 	if c.left != nil {
 		yes, no := c.left.lower(flow, at)
 		if c.or {
@@ -175,7 +202,7 @@ func (c *flowCondition) split(flow *semantic.ControlFlow, at int) (int, int) {
 // +spec=Continue runs a for increment before the next test. A do body
 // executes before its first test. Break bypasses both increment and test.
 // +case=component://tests/semantics/typescript_flow_test.go
-func (l *flowLoop) lower(flow *semantic.ControlFlow, at int) int {
+func (l *flowLoop) lower(flow *flowBuilder, at int) int {
 	if !l.postTest && l.mode == never {
 		return at
 	}
@@ -186,16 +213,16 @@ func (l *flowLoop) lower(flow *semantic.ControlFlow, at int) int {
 	}
 	var jumps semantic.LoopJumps
 	end := lowerFlow(flow, body, l.body, &jumps)
-	resume := jumps.Resume(flow, end)
+	resume := jumps.Resume(&flow.ControlFlow, end)
 	if resume >= 0 {
 		resume = lowerFlow(flow, resume, l.update, nil)
 		if l.postTest && l.mode == never {
-			return jumps.Exit(flow, resume)
+			return jumps.Exit(&flow.ControlFlow, resume)
 		}
 		if l.postTest && l.mode == conditional {
 			resume, normal = l.condition.lower(flow, resume)
 		}
 		flow.Connect(resume, head)
 	}
-	return jumps.Exit(flow, normal)
+	return jumps.Exit(&flow.ControlFlow, normal)
 }

@@ -198,6 +198,18 @@ func TestDiscriminantDependency(t *testing.T) {
 	checkCompoundDependencies(t, docs, []string{"A.kind", "A.label", "B.kind"})
 }
 
+// +case=A caller without a model import depends on the returned model's
+// member at both projection levels.
+// +link=component://docs/analysis.md#函数摘要
+func TestReturnInferenceDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte(`import { load } from "../api/item"; export function read() { return load().label }`)},
+		{Path: "api/item.ts", Content: []byte(`import { Item } from "../data/models"; export function load() { return new Item() }`)},
+		{Path: "data/models.ts", Content: []byte(`export class Item { label: string }`)},
+	}
+	checkCompoundDependencies(t, docs, []string{"Item.label"})
+}
+
 func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 	t.Helper()
 	for _, level := range []AnalysisLevel{O0, O1, O2} {

@@ -371,6 +371,9 @@ func TestLanguageInferenceBudget(t *testing.T) {
  `},
 		{"model.ts", `interface Item { title:string }
  function title(v:Item){return v.title}`},
+		{"summary.ts", `class Item { title:string }
+ function load(flag:boolean){if(flag)return new Item();return new Item()}
+ function title(){return load(true).title}`},
 		{"model.py", `class Item:
     def title(self):
         return "x"

@@ -5,7 +5,12 @@ package semantic
 type ExpressionKey struct {
 	Path string
 	Span
-	Shape Extension
+	Shape  Extension
+	Result bool // the callable result, distinct from a load of its name
+}
+
+func ResultKey(path string, name Span) ExpressionKey {
+	return ExpressionKey{Path: path, Span: name, Result: true}
 }
 
 // Type identifies a named or anonymous symbol with ordered outer layers,

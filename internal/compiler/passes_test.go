@@ -510,6 +510,49 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 	t.Fatal("calls pass missing")
 }
 
+// +case=Control flow supplies reachable return operands. Inference solves the
+// result only when a caller needs its type.
+// +link=component://docs/analysis.md#函数摘要
+func TestFunctionSummary(t *testing.T) {
+	const factory = `import { Item } from "./item"
+export function load() { return new Item(); return unknown() }
+export function unused() { return new Item() }`
+	const use = `import { load } from "./factory"; export function use() { load().save() }`
+	c := startProgram(t, map[string]string{"factory.ts": factory, "use.ts": use, "item.ts": "export class Item { save() {} }"})
+	token := func(src, name string) semantic.Span {
+		start := strings.Index(src, name)
+		return semantic.Span{Start: start, End: start + len(name)}
+	}
+	load := token(factory, "load")
+	result := semantic.ResultKey("factory.ts", load)
+	unused := semantic.ResultKey("factory.ts", token(factory, "unused"))
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "control flow":
+			summary := c.Flow["factory.ts"].Functions[load]
+			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
+				t.Fatalf("summary: %+v", summary)
+			}
+		case "inference":
+			value, ok := c.Values.Lookup(result)
+			_, used := c.Values.Lookup(unused)
+			if !ok || used || len(value.Inputs) != 1 || value.Inputs[0].Span != token(factory, "new Item()") {
+				t.Fatalf("demanded result: %+v, unused evaluated: %t", value, used)
+			}
+			types := value.Types
+			selected := c.Selections[semantic.SourceLocation{Path: "use.ts", Span: token(use, "save")}]
+			if len(types) != 1 || types[0].Symbol.Anchor.Path != "item.ts" || len(selected.Members) != 1 || selected.Receiver.Symbol != types[0].Symbol {
+				t.Fatalf("result: %+v, selection: %+v", types, selected)
+			}
+			return
+		}
+	}
+	t.Fatal("inference pass missing")
+}
+
 // Tests inspect intermediate facts at every pass boundary, including within phases.
 func (c *compilation) passes() []step {
 	var steps []step
