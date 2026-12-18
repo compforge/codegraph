@@ -43,7 +43,7 @@ type TypeParameter struct {
 	Slot  int
 }
 
-// A substitution maps the slots of one declaration to operands written at
+// A substitution maps the slots of one declaration to operands at
 // one use. Frames run from the innermost application to the outermost.
 type Substitution struct {
 	Owner, Application SourceLocation

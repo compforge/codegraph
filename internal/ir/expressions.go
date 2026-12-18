@@ -28,6 +28,8 @@ type ValueFlow struct {
 	Parameters map[Span][]ValueExpr
 	// Type arguments are keyed by the full application span, including in alias definitions.
 	TypeArguments map[Span][]ValueExpr
+	// Arguments keeps positional expression sites only until the first spread.
+	Arguments map[Span][]Span
 }
 
 // AccessPath identifies a chain of static member reads by its root load and
@@ -96,7 +98,7 @@ type ValueExpr struct {
 	Compound *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
-	// Application spans the named type and its explicit arguments. Input locates the name.
+	// Application identifies the named type or call that supplies type arguments.
 	Application     Span
 	Input           Span
 	Alternative     Span // second operand of a ChoiceValue

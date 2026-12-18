@@ -37,6 +37,7 @@ type ScopeLayout struct {
 	Scopes         []Scope
 	syntax         map[Span]bool
 	typeParameters map[string][]parameterBinding
+	genericOwners  map[Span]bool
 	inlineImports  map[Span]ImportSite
 }
 
@@ -156,10 +157,15 @@ type parameterBinding struct {
 func (l *ScopeLayout) AddTypeParameter(name string, scope, site Span, param TypeParameter) {
 	if l.typeParameters == nil {
 		l.typeParameters = map[string][]parameterBinding{}
+		l.genericOwners = map[Span]bool{}
 	}
+	l.genericOwners[param.Owner.Span] = true
 	l.typeParameters[name] = append(l.typeParameters[name], parameterBinding{scope, param})
 	l.MarkSyntax(site)
 }
+
+// Generic reports whether this declaration binds its own type parameters.
+func (l *SymbolTable) Generic(name Span) bool { return l != nil && l.genericOwners[name] }
 
 // Parameter resolves shadowing before any type argument is read.
 func (l *SymbolTable) Parameter(name string, use Span) (TypeParameter, bool) {

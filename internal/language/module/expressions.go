@@ -85,19 +85,7 @@ type valueResolver struct {
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
 	switch site.Role {
 	case ir.TypeArgument:
-		f := v.files[site.Path]
-		if f.Values == nil {
-			return nil, nil
-		}
-		args := f.Values.TypeArguments[site.Span]
-		if site.Slot < 0 || site.Slot >= len(args) {
-			return nil, nil
-		}
-		t, err := v.declared(f, args[site.Slot], read)
-		if err != nil || !t.Known() {
-			return nil, err
-		}
-		return ir.TypeSet{t}, nil
+		return v.typeArgument(site, read, member)
 	case ir.DeclarationType:
 		// Flow guards refine a load, never the shared declaration.
 		return v.inferValue(site, read, member)

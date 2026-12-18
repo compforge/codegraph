@@ -106,9 +106,24 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 // +spec=An argument after a spread has no proven positional slot.
 // +link=component://docs/analysis.md#上下文类型
 func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.CallArgumentFact) {
+	flow := r.f.Values
+	var operands []Span
+	if len(args) > 0 && !args[0].Spread && len(flow.TypeArguments[site]) == 0 {
+		operands = make([]Span, 0, len(args))
+	}
 	for _, arg := range args {
 		if arg.Spread {
 			break
+		}
+		if operands != nil {
+			if len(operands) != arg.Index {
+				break
+			}
+			at := Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
+			operands = append(operands, at)
+			if arg.NodeType == "identifier" {
+				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
+			}
 		}
 		switch arg.NodeType {
 		case "object", "arrow_function", "function_expression":
@@ -116,6 +131,9 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 				r.recordContext(value, ir.TypeContext{Call: site, Slot: arg.Index})
 			}
 		}
+	}
+	if len(operands) != 0 {
+		flow.Arguments[site] = operands
 	}
 }
 

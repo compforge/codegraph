@@ -19,6 +19,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		Values: map[Span]ir.ValueExpr{}, Results: map[Span]ir.ValueExpr{},
 		Contexts: map[Span]ir.ParameterContext{}, Parameters: map[Span][]ir.ValueExpr{},
 		TypeArguments: map[Span][]ir.ValueExpr{},
+		Arguments:     map[Span][]Span{},
 		Objects:       map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -319,12 +320,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			default:
 				return
 			}
-			if len(flow.TypeArguments[site]) != 0 {
+			types.recordArguments(n, site, arguments[span])
+			if len(flow.TypeArguments[site]) != 0 || len(flow.Arguments[site]) != 0 {
 				call := flow.Values[site]
 				call.Application = site
 				flow.Values[site] = call
 			}
-			types.recordArguments(n, site, arguments[span])
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && idx.Type(lang) == "number" {
 				flow.Values[span] = ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object"))}
