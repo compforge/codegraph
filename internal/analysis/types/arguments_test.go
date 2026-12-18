@@ -34,7 +34,7 @@ func TestInferArgumentAgreement(t *testing.T) {
 				}
 				return tc.second, nil
 			}
-			got, err := InferArgument("app", args, constraints, read, budget.Charge)
+			got, err := (Projection{Read: read, Charge: budget.Charge}).InferArgument("app", args, constraints)
 			if err != nil || got.Confidence != tc.want || got.Known() != (tc.want != "") || got.Known() && !got.SameType(item) {
 				t.Fatal(got, err)
 			}
@@ -43,10 +43,10 @@ func TestInferArgumentAgreement(t *testing.T) {
 
 	budget := ir.NewValueGraph(1)
 	reads := 0
-	got, err := InferArgument("app", args, constraints, func(ir.ExpressionKey) (ir.Type, error) {
+	got, err := (Projection{Charge: budget.Charge, Read: func(ir.ExpressionKey) (ir.Type, error) {
 		reads++
 		return item, nil
-	}, budget.Charge)
+	}}).InferArgument("app", args, constraints)
 	var limit *ir.LimitError
 	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || reads != 1 || got.Known() {
 		t.Fatal(got, err, reads)
@@ -61,7 +61,7 @@ func TestInferArgumentProjection(t *testing.T) {
 	path := []ir.TypeProjection{{Layers: layers, Symbol: box, Slot: 1}}
 	constraints := []ir.InferenceConstraint{{Path: path, Layers: []ir.TypeLayer{ir.PromiseLayer}}}
 	app := ir.SourceLocation{Path: "lib", Span: ir.Span{Start: 1, End: 9}}
-	actual := ir.Type{Symbol: box, Layers: layers, Application: app, Confidence: ir.Speculative}
+	actual := ir.Type{Symbol: box, Layers: layers, TypeReference: ir.TypeReference{Application: app}, Confidence: ir.Speculative}
 	inner := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Layers: []ir.TypeLayer{ir.PromiseLayer, ir.ArrayLayer}, Confidence: ir.Exact}
 	reads := 0
 	read := func(k ir.ExpressionKey) (ir.Type, error) {
@@ -76,7 +76,7 @@ func TestInferArgumentProjection(t *testing.T) {
 	}
 	infer := func() ir.Type {
 		budget := ir.NewValueGraph(8)
-		got, err := InferArgument("app", []ir.Span{{Start: 2, End: 3}}, constraints, read, budget.Charge)
+		got, err := (Projection{Read: read, Charge: budget.Charge}).InferArgument("app", []ir.Span{{Start: 2, End: 3}}, constraints)
 		if err != nil {
 			t.Fatal(err)
 		}

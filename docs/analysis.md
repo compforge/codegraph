@@ -214,6 +214,17 @@ make(row).nested.row.save()
 
 [跨文件用例](../tests/semantics/typescript_objects_test.go)覆盖返回值、展开顺序、嵌套泛型和调用证据。
 
+### 索引签名
+
+`table[key].save()` 需要两份独立的证据。`key` 的类型确定适用的索引签名，签名中的值类型再决定 `save` 的接收者。
+例如 `type Table<T> = Record<string, T>` 在定义处保留值类型 `T`，只有读取 `Table<Row>` 时才代入 `Row`。
+
+- [成员查找](../internal/language/module/members.go)优先使用具名成员。确定没有对应声明时，才按名字查索引签名。
+- [选择索引签名](../internal/analysis/types/indexes.go)要求唯一匹配。有限键集合允许读取其中的静态名字，动态键需要开放的键域。
+  枚举整个集合可以读取统一的值类型，多个候选或证据不完整时保持未知。
+- [求值](../internal/language/module/indexes.go)回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
+  键匹配与值读取消耗 `TypeSteps`。索引签名可以传递类型，不能凭空增加一个字段声明。
+
 ### 数组元素类型
 
 ```ts
@@ -311,6 +322,7 @@ export function start() { client.run() }
 类型知识可以逐步补齐。即使只有 `Box<T>`，也能定位 `Box.current` 的声明。
 只有要解析 `current.save()` 时，才需要进一步确定 `T`。类型系统按需对类型表达式做替换，
 每一份推导结果仍保存在本轮 Semantic Graph 中。
+`TypeReference` 统一表示按位置求解的书写实参和直接给出的合成实参。`TypeMapper` 保留从方法到接收者、再到外层声明的绑定。
 
 ```ts
 interface Box<T> { current: T }
@@ -422,9 +434,25 @@ visit(rows, row => row.save())
 4. 返回值、成员和回调复用相同的替换规则。求解器记录槽位对表达式的依赖，输入变化时重新求解。
    共享签名中的 `T` 始终保留。最终 `row.save()` 指向 `Row.save`，这条关系可以为文件和目录依赖提供证据。
 
+形参还可以从索引签名或回调结果提供约束。`collect<T>(xs: Record<string, T>)` 从实参的字符串索引读出 `T`。
+`select<U>(fn: (row: T) => U)` 则从实参函数的返回值读出 `U`。在 `new Repo<Row>().select(convert)` 中，
+类的 `T` 来自构造表达式，方法的 `U` 来自 `convert`。两个位置的槽位 0 各有自己的声明身份。
+
 [求解测试](../internal/analysis/types/arguments_test.go)覆盖冲突和预算，
 [流水线测试](../internal/pass/pipeline/arguments_test.go)检查调用分类之前的事实，
 [跨文件测试](../tests/semantics/type_arguments_test.go)检查 O1、O2 的目标与依赖证据。
+
+### 库签名实例化
+
+`Object.values(table).map(convert)[0].save()` 可以把一个仓内类型传给另一个仓内函数，最终定位到第三个文件里的方法。
+
+1. 语言适配器提供[库模型](../internal/language/adapters/ecmascript/collections.go)。接收者的内建身份或数组层确定可用的签名，同名仓内方法使用自身声明。
+2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
+3. 仓内签名和库签名共享调用点的 `TypeArgument`、[实参求解](../internal/analysis/types/arguments.go)与[类型替换](../internal/analysis/types/substitution.go)。
+   [库签名实例化](../internal/language/module/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
+4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入 Symbol Graph 以及文件、目录依赖。
+
+[跨文件测试](../tests/semantics/typescript_signatures_test.go)覆盖类型形参的作用域、索引选择、回调结果和同名遮蔽。
 
 ### 函数值绑定
 
@@ -533,12 +561,12 @@ list().map(entry => entry.row).forEach(row => row.save())
   这份事实只供分析使用，公开图中的调用仍归属外围声明。
 - `callables` 处理 `items.map(project)` 中的具名回调。它和普通调用共用名称绑定、别名与到达定义，
   因此 O1 也会保留影响 `project` 的写入。传入函数值本身不会产生直接调用边。
-- `inference` 先证明接收者是数组，再[读取回调结果](../internal/language/module/callbacks.go)。
+- `inference` 选定签名后，调用结果依赖调用点的类型实参，实参按签名约束[读取回调结果](../internal/language/module/callbacks.go)。
   显式输出类型实参优先，之后按回调的返回注解或可达返回表达式求值。未知结果不会回退到输入元素类型。
   未消费的返回摘要无需执行类型推导。
 
-[数组类型运算](../internal/analysis/types/composition.go)对 `map` 的回调结果增加一层数组。
-`flatMap` 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
+[库签名](#库签名实例化)对 `map` 的回调结果增加一层数组。
+[flatMap](../internal/analysis/types/composition.go) 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
 例如回调返回 `Row[][]` 时，`map` 得到 `Row[][][]`，`flatMap` 得到 `Row[][]`。
 回调返回 `Promise<Row[]>` 时，两者都得到 `Promise<Row[]>[]`。
 

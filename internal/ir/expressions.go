@@ -19,6 +19,8 @@ type ValueFlow struct {
 	// Properties records complete written shapes only. A present key is
 	// true for required members, false for optional ones. No map means unknown.
 	Properties map[Span]map[string]bool
+	// Indexes are attached to the owning declaration or structural site.
+	Indexes map[Span][]IndexSignature
 	// Copies maps a write to its source operand. It applies only where the write reaches a read.
 	Copies  map[Span]Span
 	Values  map[Span]ValueExpr
@@ -138,6 +140,7 @@ const (
 	MemberType TypeOperator = iota + 1
 	PositionType
 	NumericIndexType
+	StringIndexType
 	ParameterTypes
 	ReturnType
 	AwaitedType
@@ -161,21 +164,9 @@ type ValueExpr struct {
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
 	// of arrays and arrays of promises require different operations.
-	Layers      []TypeLayer
-	Filters     []MemberFilter
-	ArrayResult ArrayOperation
+	Layers  []TypeLayer
+	Filters []MemberFilter
 }
-
-// ArrayOperation describes a method result only after the receiver has
-// been proven to be an array. The adapter supplies the language spelling.
-type ArrayOperation uint8
-
-const (
-	PreserveArray ArrayOperation = iota + 1
-	SelectElement
-	MapArray
-	FlatMapArray
-)
 
 type TypeLayer uint8
 
@@ -223,19 +214,10 @@ type TypeContext struct {
 	Slot       int
 }
 
-// ArrayParameterRole applies only when the receiver is a proven array.
-type ArrayParameterRole uint8
-
-const (
-	ElementParameter ArrayParameterRole = iota + 1
-	IndexParameter
-)
-
 // ParameterContext projects one parameter from the expected signature of
 // a function literal or of a method on an object literal.
 type ParameterContext struct {
-	Source    *TypeContext
-	Member    string
-	Position  int
-	ArrayRole ArrayParameterRole
+	Source   *TypeContext
+	Member   string
+	Position int
 }

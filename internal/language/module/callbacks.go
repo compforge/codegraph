@@ -2,7 +2,6 @@ package module
 
 import (
 	"github.com/compforge/codegraph/internal/analysis/inference"
-	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -19,16 +18,13 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 	} else {
 		call := f.Values.Values[source.Call]
 		target, receiver = v.callBinding(f, call, member)
-		if wrappedBy(receiver, ir.ArrayLayer) {
-			confidence := receiver.Confidence.Weaker(ir.Constrained)
-			switch param.ArrayRole {
-			case ir.ElementParameter:
-				t := types.ArrayElement(receiver)
-				t.Confidence = confidence
-				return ir.TypeSet{t}, nil
-			case ir.IndexParameter:
-				return ir.TypeSet{{Intrinsic: ir.Number, Confidence: confidence}}, nil
+		if model, ok := v.libraryMethod(receiver, call.Name); ok && source.Slot == 0 && param.Member == "" {
+			t, err := v.instantiate(model.Callback.Parameter(param.Position), libraryBindings(receiver), read)
+			if err != nil || !t.Known() {
+				return nil, err
 			}
+			t.Confidence = t.Confidence.Weaker(receiver.Confidence).Weaker(ir.Constrained)
+			return ir.TypeSet{t}, nil
 		}
 		if !target.IsDeclaration() {
 			return nil, nil
@@ -101,35 +97,6 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 	}
 	t := v.graph.Signatures[m.Ref].Parameter(param.Position)
 	return v.instantiate(t, v.bindings(owner, m.Ref, ir.SourceLocation{}), read)
-}
-
-// +spec=Array transformations depend on the callback result, never on a
-// published call edge. A written type argument specifies the output element
-// directly, including when flatMap is given an array as its type argument.
-// +link=component://docs/analysis.md#回调返回类型
-func (v *valueResolver) mappedArray(f ir.Facts, call ir.ValueExpr, read inference.ReadType) (ir.Type, error) {
-	args := f.Values.Arguments[call.Application]
-	if len(args) == 0 {
-		return ir.Type{}, nil
-	}
-	if len(f.Values.TypeArguments[call.Application]) != 0 {
-		t, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: call.Application, Role: ir.TypeArgument}, read)
-		if err == nil {
-			t, err = v.evaluate(t, read)
-		}
-		if err != nil || !t.Known() {
-			return ir.Type{}, err
-		}
-		return types.ArrayOf(t), nil
-	}
-	result, err := v.callbackResult(f, args[0], read)
-	if err != nil || !result.Known() {
-		return ir.Type{}, err
-	}
-	if call.ArrayResult == ir.FlatMapArray {
-		return types.FlatMapResult(result, v.graph.Values.Charge)
-	}
-	return types.ArrayOf(result), nil
 }
 
 func (v *valueResolver) callbackResult(f ir.Facts, at ir.Span, read inference.ReadType) (ir.Type, error) {

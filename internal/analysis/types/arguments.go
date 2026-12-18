@@ -9,24 +9,36 @@ import (
 // +spec=All participating arguments must agree before a slot can produce
 // a proof. An incomplete solve must not publish a transient first match.
 // +link=component://docs/analysis.md#泛型实参推导
-func InferArgument(path string, args []ir.Span, constraints []ir.InferenceConstraint, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+func (p Projection) InferArgument(path string, args []ir.Span, constraints []ir.InferenceConstraint) (ir.Type, error) {
 	var result ir.Type
 	for _, c := range constraints {
-		if err := charge(1 + len(c.Path)); err != nil {
+		if err := p.Charge(1 + len(c.Path)); err != nil {
 			return ir.Type{}, err
 		}
 		if c.Argument < 0 || c.Argument >= len(args) {
 			return ir.Type{}, nil
+		}
+		read := p.Read
+		if c.CallbackResult {
+			read = p.CallbackResult
 		}
 		t, err := read(ir.ExpressionKey{Path: path, Span: args[c.Argument]})
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}
 		for _, step := range c.Path {
-			if !slices.Equal(t.Layers, step.Layers) || t.Symbol != step.Symbol || t.Intrinsic != step.Intrinsic || len(t.Filters) != 0 {
-				return ir.Type{}, nil
+			if step.Index {
+				if len(t.Layers) < len(step.Layers) || !slices.Equal(t.Layers[:len(step.Layers)], step.Layers) {
+					return ir.Type{}, nil
+				}
+				t.Layers = t.Layers[len(step.Layers):]
+				t, err = p.Key(t, step.Key)
+			} else {
+				if !slices.Equal(t.Layers, step.Layers) || t.Symbol != step.Symbol || t.Intrinsic != step.Intrinsic || len(t.Filters) != 0 {
+					return ir.Type{}, nil
+				}
+				t, err = projectOperand(t, step.Slot, p.Read, p.Charge)
 			}
-			t, err = projectOperand(t, step.Slot, read, charge)
 			if err != nil || !t.Known() {
 				return ir.Type{}, err
 			}

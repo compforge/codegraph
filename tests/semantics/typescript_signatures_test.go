@@ -1,0 +1,79 @@
+package semantics_test
+
+import "testing"
+
+// +case=Repository signatures and library signatures preserve the selected
+// type through the same nested applications, with no library declarations.
+// +link=component://docs/analysis.md#库签名实例化
+func TestTypeScriptSignatures(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }`
+	const api = `import { Row, Other } from "../model/items"
+export type { Row, Other }
+export type Table<T> = Readonly<Record<string, T>>
+export interface Dict<T> { readonly [key: string]: T }
+export type Positions<T> = { [key: number]: T }
+export class Repo<T> {
+  find(key: string): T { throw 0 }
+  select<U>(fn: (row: T) => U): U { throw 0 }
+}
+export function repo() { return new Repo<Row>() }
+export function rows(): Table<Row> { throw 0 }
+export function named(): Record<"a" | "b", Row> { throw 0 }
+export function dict(): Dict<Other> { throw 0 }
+export function positions(): Positions<Other> { throw 0 }
+export function pairs(): Map<Other,Row> { throw 0 }
+export function get<T>(xs: Record<string,T>, key: string): T {return xs[key]}
+export function collect<T>(xs: {[key:string]: T}): T[] {throw 0}
+export function convert(row: Row): Other {throw 0}`
+	const head = `import {rows, named, dict, positions, repo, pairs, get, collect, convert, Repo, Table} from "../api/list"
+import type { Row, Other } from "../api/list"
+export function run(key:string, index:number, opaque:unknown) {
+	const table=rows();
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"class", "repo().find(key).save()", row},
+		{"method scopes", "repo().select<Other>(r => {r.save();return convert(r)}).save()", []string{"Other.save", "Row.save"}},
+		{"inferred method", "repo().select(r => convert(r)).save()", other},
+		{"named callback", "repo().select(convert).save()", other},
+		{"identity callback", "repo().select(r=>r).save()", row},
+		{"unknown callback", "repo().select(r=>opaque).save()", nil},
+		{"map", "pairs().get(dict()[key])?.save()", row},
+		{"open", "table[key].save()", row},
+		{"dot", "table.someName.save()", row},
+		{"literal", "table['item'].save()", row},
+		{"inline", "const x:{[key:string]: Row} = missing; x[key].save()", row},
+		{"interface", "dict()[key].save()", other},
+		{"explicit member", "const x:{[key:string]:Row | Other; a:Row}=missing; x.a.save()", row},
+		{"number", "positions()[index].save()", other},
+		{"literal number", "positions()[0].save()", other},
+		{"wrong key", "positions()[key].save()", nil},
+		{"missing key", "table[opaque].save()", nil},
+		{"finite", "named().a.save()", row},
+		{"finite other", "named()['other'].save()", nil},
+		{"finite dynamic", "named()[key].save()", nil},
+		{"type index", "const item:Table<Row>[string]=missing; item.save()", row},
+		{"type literal", "const item:Table<Row>['a']=missing; item.save()", row},
+		{"type number", "const item:Record<number, Row>[number]=missing; item.save()", row},
+		{"values", "for (const item of Object.values(table)) item.save()", row},
+		{"values alias", "Object.values(dict()).map(x=>x.save())", other},
+		{"find", "Object.values(table).find(x=>true)?.save()", row},
+		{"finite values", "Object.values(named())[0].save()", row},
+		{"entries", "for (const [k,item] of Object.entries(table)) {item.save(); table[k].save()}", []string{"Row.save", "Row.save"}},
+		{"keys", "for (const k of Object.keys(table)) table[k].save()", row},
+		{"nested", "Object.entries(table).map(([,r])=>convert(r))[0].save()", other},
+		{"library nested generic", "const xs:Map<string,Table<Row>>=missing; Object.values(xs.get(key)!)[0].save()", row},
+		{"custom get", "get(table,key).save()", row},
+		{"custom collect", "collect(dict())[0].save()", other},
+		{"unknown", "Object.values(opaque)[0].save()", nil},
+		{"shadowed global", "{ const Object = missing; Object.values(table)[0].save() }", nil},
+		{"shadowed record", "{ type Record<K,V>={other:Other}; const d:Record<string,Row>=missing; d[key].save() }", nil},
+		{"array third parameter", "Object.values(table).map((x,i,all)=>all[i].save())", row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

@@ -11,7 +11,7 @@ import (
 )
 
 func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolver {
-	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g, builtins: r.Builtins}
+	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g, library: r.Library}
 }
 
 func (v *valueResolver) inference() inference.Analysis {
@@ -92,15 +92,8 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 	return ctx.Err()
 }
 
-// Builtins supplies language-owned signatures for receivers without a
-// repository declaration. The implementation must prove the receiver kind.
-type Builtins interface {
-	IterationElement(ir.Type) ir.Type
-	MethodResult(ir.Type, string, types.Projection) (ir.Type, error)
-}
-
 type valueResolver struct {
-	builtins Builtins
+	library ir.Library
 	moduleBinder
 	graph *ir.Graph
 }
@@ -250,12 +243,17 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
-		Read:   func(key ir.ExpressionKey) (ir.Type, error) { return v.readType(key, read) },
-		Charge: v.graph.Values.Charge,
-		Arity:  func(site ir.SourceLocation) int { return len(v.files[site.Path].Values.TypeArguments[site.Span]) },
+		CallbackResult: func(key ir.ExpressionKey) (ir.Type, error) {
+			return v.callbackResult(v.files[key.Path], key.Span, read)
+		},
+		IndexValue: func(t ir.Type, key ir.IntrinsicType) (ir.Type, error) { return v.indexValue(t, key, read) },
+		Read:       func(key ir.ExpressionKey) (ir.Type, error) { return v.readType(key, read) },
+		Charge:     v.graph.Values.Charge,
+		Arity:      func(site ir.SourceLocation) int { return len(v.files[site.Path].Values.TypeArguments[site.Span]) },
 	}
-	if v.builtins != nil {
-		p.Iterate = v.builtins.IterationElement
+	p.Iterate = func(t ir.Type) (ir.Type, error) {
+		model := v.library.Types[t.Intrinsic]
+		return v.instantiate(model.Iteration, libraryBindings(t), read)
 	}
 	return p
 }
@@ -291,18 +289,18 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return p.Index(input, expr.Position)
 		}
 		index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
-		if len(index) != 1 || index[0].Intrinsic != ir.Number || len(index[0].Layers) != 0 {
+		if len(index) != 1 || (index[0].Intrinsic != ir.Number && index[0].Intrinsic != ir.String) || len(index[0].Layers) != 0 {
 			return ir.Type{}, nil
 		}
 		input.Confidence = input.Confidence.Weaker(index[0].Confidence)
-		return types.ArrayElement(input), nil
+		return p.Key(input, index[0].Intrinsic)
 	case ir.AwaitValue:
 		if !wrappedBy(input, ir.PromiseLayer) {
 			return ir.Type{}, nil
 		}
 		return types.Awaited(input, v.graph.Values.Charge)
 	case ir.MethodResult:
-		if expr.ArrayResult != 0 || v.builtins != nil && input.Parameter.Owner.Path != "" {
+		if input.Parameter.Owner.Path != "" {
 			apparent, err := v.apparentType(input, read)
 			if err != nil {
 				return ir.Type{}, err
@@ -335,24 +333,8 @@ func memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
 }
 
 func (v *valueResolver) methodResult(f ir.Facts, input ir.Type, expr ir.ValueExpr, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
-	if wrappedBy(input, ir.ArrayLayer) {
-		input.Confidence = input.Confidence.Weaker(ir.Constrained)
-		switch expr.ArrayResult {
-		case ir.PreserveArray:
-			return input, nil
-		case ir.SelectElement:
-			return types.ArrayElement(input), nil
-		case ir.MapArray, ir.FlatMapArray:
-			result, err := v.mappedArray(f, expr, read)
-			result.Confidence = result.Confidence.Weaker(input.Confidence)
-			return result, err
-		}
-	}
-	if v.builtins != nil {
-		result, err := v.builtins.MethodResult(input, expr.Name, v.projection(read))
-		if err != nil || result.Known() {
-			return result, err
-		}
+	if model, ok := v.libraryMethod(input, expr.Name); ok {
+		return v.libraryResult(f, input, expr, model, read)
 	}
 	return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Calls), expr.Op, ir.SourceLocation{Path: f.Path, Span: expr.Application}, read)
 }
@@ -420,9 +402,9 @@ func (v *valueResolver) resultType(targets []bindingTarget, receiver ir.Type, op
 
 // Calls and type queries depend on the same declared or inferred result.
 // Only an actual call supplies a call-site substitution.
-func (v *valueResolver) functionResult(ref ir.Ref, frames []ir.Substitution, read inference.ReadType) (ir.Type, error) {
-	if results := v.graph.Signatures[ref].Results; len(results) == 1 {
-		return v.instantiate(results[0], frames, read)
+func (v *valueResolver) functionResult(ref ir.Ref, frames ir.TypeMapper, read inference.ReadType) (ir.Type, error) {
+	if result := v.graph.Signatures[ref].Result(); result.Known() {
+		return v.instantiate(result, frames, read)
 	}
 	name := v.files[ref.Path].Declarations[ref.Declaration].NameSpan
 	if _, ok := v.graph.Flow[ref.Path].Functions[name]; !ok {

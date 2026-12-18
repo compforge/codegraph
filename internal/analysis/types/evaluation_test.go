@@ -13,7 +13,7 @@ import (
 func TestTypeEvaluationSubstitution(t *testing.T) {
 	owner := ir.SourceLocation{Path: "model"}
 	operator := ir.SourceLocation{Path: "definition"}
-	template := ir.Type{Expression: &ir.TypeExpression{Operator: ir.NumericIndexType}, Application: operator, Confidence: ir.Exact}
+	template := ir.Type{Expression: &ir.TypeExpression{Operator: ir.NumericIndexType}, TypeReference: ir.TypeReference{Application: operator}, Confidence: ir.Exact}
 	param := ir.Type{Parameter: ir.TypeParameter{Owner: owner}, Confidence: ir.Constrained}
 	for _, path := range []string{"one", "two"} {
 		limit := ir.NewValueGraph(32)
@@ -35,7 +35,7 @@ func TestTypeEvaluationSubstitution(t *testing.T) {
 			}
 			return ir.Type{}, nil
 		}
-		bound, err := Substitute(template, []ir.Substitution{{Owner: owner, Application: argument}}, read, limit.Charge)
+		bound, err := Substitute(template, ir.TypeMapper{{Owner: owner, TypeReference: ir.TypeReference{Application: argument}}}, read, limit.Charge)
 		if err != nil || bound.SameType(template) || reads != 0 {
 			t.Fatal(bound, err, reads)
 		}
@@ -55,7 +55,7 @@ func TestTypeEvaluationSubstitution(t *testing.T) {
 // +link=component://docs/analysis.md#类型求值
 func TestTypeEvaluationBudget(t *testing.T) {
 	site := ir.SourceLocation{Path: "alias"}
-	expr := ir.Type{Expression: &ir.TypeExpression{Operator: ir.NonNullableType}, Application: site, Confidence: ir.Exact}
+	expr := ir.Type{Expression: &ir.TypeExpression{Operator: ir.NonNullableType}, TypeReference: ir.TypeReference{Application: site}, Confidence: ir.Exact}
 	input := expr
 	budget := ir.NewValueGraph(2)
 	evaluator := Evaluation{Projection: Projection{Read: func(ir.ExpressionKey) (ir.Type, error) { return input, nil }, Charge: budget.Charge}}

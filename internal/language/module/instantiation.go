@@ -22,7 +22,7 @@ func (v *valueResolver) readType(site ir.ExpressionKey, read inference.ReadType)
 	return ir.Type{}, nil
 }
 
-func (v *valueResolver) instantiate(t ir.Type, frames []ir.Substitution, read inference.ReadType) (ir.Type, error) {
+func (v *valueResolver) instantiate(t ir.Type, frames ir.TypeMapper, read inference.ReadType) (ir.Type, error) {
 	return types.Substitute(t, frames, func(key ir.ExpressionKey) (ir.Type, error) {
 		return v.readType(key, read)
 	}, v.graph.Values.Charge)
@@ -30,15 +30,15 @@ func (v *valueResolver) instantiate(t ir.Type, frames []ir.Substitution, read in
 
 // A method can bind its own parameters as well as the enclosing receiver's.
 // An inherited member takes its operands from the declaring base clause.
-func (v *valueResolver) bindings(receiver ir.Type, target Ref, call ir.SourceLocation) []ir.Substitution {
+func (v *valueResolver) bindings(receiver ir.Type, target Ref, call ir.SourceLocation) ir.TypeMapper {
 	if !target.IsDeclaration() {
 		return nil
 	}
 	f := v.files[target.Path]
 	d := f.Declarations[target.Declaration]
-	var frames []ir.Substitution
+	var frames ir.TypeMapper
 	if call.End != 0 && f.Lexical.Generic(d.NameSpan) {
-		frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, Application: call})
+		frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: d.NameSpan}, TypeReference: ir.TypeReference{Application: call}})
 	}
 	root := receiver.Symbol.Anchor
 	if root.IsDeclaration() && d.Parent >= 0 && !isStatic(f, d) {
@@ -57,12 +57,12 @@ func (v *valueResolver) bindings(receiver ir.Type, target Ref, call ir.SourceLoc
 			if base.Path == "" {
 				return frames
 			}
-			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: f.Declarations[d.Parent].NameSpan}, Application: base})
+			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: target.Path, Span: f.Declarations[d.Parent].NameSpan}, TypeReference: ir.TypeReference{Application: base}})
 			owner = root
 		}
 		if receiver.Application.Path != "" {
 			name := v.files[owner.Path].Declarations[owner.Declaration].NameSpan
-			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: owner.Path, Span: name}, Application: receiver.Application})
+			frames = append(frames, ir.Substitution{Owner: ir.SourceLocation{Path: owner.Path, Span: name}, TypeReference: ir.TypeReference{Application: receiver.Application}})
 		}
 	}
 	return append(frames, receiver.Bindings...)

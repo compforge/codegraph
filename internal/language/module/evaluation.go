@@ -41,7 +41,7 @@ func (v *valueResolver) signatureProjection(t ir.Type, op ir.TypeOperator, read 
 			return ir.Type{}, nil
 		}
 		if op == ir.ParameterTypes {
-			return ir.Type{Intrinsic: ir.Tuple, Application: ir.SourceLocation{Path: site.Path, Span: site.Span}, Bindings: t.Bindings, Confidence: t.Confidence}, nil
+			return ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: site.Path, Span: site.Span}}, Bindings: t.Bindings, Confidence: t.Confidence}, nil
 		}
 		value, err := v.declared(f, result, read)
 		if err != nil {

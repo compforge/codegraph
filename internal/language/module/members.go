@@ -15,7 +15,15 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 			return obj, ok
 		},
 	}
-	return lookup.Select(t, name)
+	selected, err := lookup.Select(t, name)
+	if err != nil || !selected.Known || selected.HasResult() {
+		return selected, err
+	}
+	index, err := v.indexSelection(t, ir.String, name)
+	if err != nil || index.Known {
+		return index, err
+	}
+	return selected, nil
 }
 
 // Static and instance members shadow inherited names independently.

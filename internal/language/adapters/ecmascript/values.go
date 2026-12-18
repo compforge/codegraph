@@ -26,6 +26,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		Elements:      map[Span][]ir.ArrayElement{},
 		Literals:      map[Span]ir.ObjectLiteral{},
 		Properties:    map[Span]map[string]bool{},
+		Indexes:       map[Span][]ir.IndexSignature{},
 		Objects:       map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -136,7 +137,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		selector := Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}
 		recv := f.MemberReceivers[selector]
 		flow.Values[site] = ir.ValueExpr{Op: ir.MemberValue, Selector: selector, Input: recv, Name: m.Name}
-		operand(syntax.NodeAtExactRange(root, m.ReceiverStartByte, m.ReceiverEndByte))
+		receiver := syntax.NodeAtExactRange(root, m.ReceiverStartByte, m.ReceiverEndByte)
+		at := operand(receiver)
+		if receiver != nil && receiver.Type(lang) == "identifier" && receiver.Text(f.Source) == "Object" && len(f.Lexical.LookupIn("Object", at, ir.ValueSpace)) == 0 {
+			flow.Values[at] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: objectConstructor}
+		}
 	}
 	// Canopy records the complete new expression and the constructor name separately.
 	for _, call := range facts.Calls {
@@ -147,7 +152,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: mapType, Application: site}
 				continue
 			}
-			flow.Values[site] = ir.ValueExpr{Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver, Input: at}
+			constructed := ir.ValueExpr{Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver, Input: at}
+			if len(flow.TypeArguments[site]) != 0 {
+				constructed.Application = site
+			}
+			flow.Values[site] = constructed
 		}
 	}
 	// An overload implementation types its own body. Callers can only use
@@ -248,9 +257,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "interface_declaration":
 			if body := field("body"); body != nil && !n.HasError() && !hasBase(n, lang) {
 				types.recordProperties(field("name"), body)
+				types.indexSignatures(field("name"), body)
 			}
 		case "object_type":
 			types.recordProperties(n, n)
+			types.indexSignatures(n, n)
 			// Neighbouring parameters and nested types can declare the same name.
 			for i := 0; i < n.NamedChildCount(); i++ {
 				m := n.NamedChild(i)
@@ -364,8 +375,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				if member.Op != ir.MemberValue {
 					return
 				}
-				name, recv := member.Name, member.Input
-				flow.Values[site] = ir.ValueExpr{Op: ir.MethodResult, Selector: member.Selector, Input: recv, Name: name, ArrayResult: arrayResult(name)}
+				flow.Values[site] = ir.ValueExpr{Op: ir.MethodResult, Selector: member.Selector, Input: member.Input, Name: member.Name}
 			default:
 				return
 			}
@@ -387,6 +397,11 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "subscript_expression":
 			if idx := field("index"); idx != nil && !n.HasError() {
 				expr := ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object")), Selector: operand(idx)}
+				if idx.Type(lang) == "string" {
+					if key, ok := literal(idx, lang, f.Source); ok && key.Value != "" {
+						expr.Op, expr.Name = ir.MemberValue, key.Value
+					}
+				}
 				if idx.Type(lang) == "number" {
 					if pos, err := strconv.Atoi(idx.Text(f.Source)); err == nil && pos >= 0 {
 						expr.Op, expr.Position = ir.IndexedValue, pos
@@ -400,6 +415,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	for _, group := range f.DeclarationGroups {
 		for _, idx := range group {
 			delete(flow.Properties, f.Declarations[idx].NameSpan)
+			delete(flow.Indexes, f.Declarations[idx].NameSpan)
 		}
 	}
 }
@@ -473,21 +489,6 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 		f.MemberReceivers[syntax.NodeSpan(key)] = input
 		bind(value, ir.ValueExpr{Op: ir.MemberValue, Name: key.Text(f.Source), Selector: syntax.NodeSpan(key), Input: input})
 	}
-}
-
-// These operations only apply to a receiver proven to be an array during binding.
-func arrayResult(name string) ir.ArrayOperation {
-	switch name {
-	case "filter", "slice", "sort", "toSorted", "reverse", "toReversed":
-		return ir.PreserveArray
-	case "find", "findLast", "at", "pop", "shift":
-		return ir.SelectElement
-	case "map":
-		return ir.MapArray
-	case "flatMap":
-		return ir.FlatMapArray
-	}
-	return 0
 }
 
 func forEachUntypedParameter(fn *gts.Node, lang *gts.Language, bind func(*gts.Node, int)) {

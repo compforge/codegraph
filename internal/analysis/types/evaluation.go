@@ -102,7 +102,9 @@ func (e *Evaluation) apply(op ir.TypeExpression, t ir.Type) (ir.Type, error) {
 		if len(t.Layers) == 0 && t.Intrinsic == ir.Tuple {
 			return e.Element(t)
 		}
-		return ArrayElement(t), nil
+		return e.Key(t, ir.Number)
+	case ir.StringIndexType:
+		return e.Key(t, ir.String)
 	case ir.ParameterTypes, ir.ReturnType:
 		if len(t.Layers) != 0 || len(t.Filters) != 0 {
 			return ir.Type{}, nil
