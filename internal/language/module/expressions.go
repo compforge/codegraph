@@ -80,7 +80,11 @@ type valueResolver struct {
 // Both annotated call receivers and member reads ask for the type at
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
-	if site.Result {
+	switch site.Role {
+	case semantic.ExpectedType:
+		f := v.files[site.Path]
+		return v.expectedType(f, f.Values.Contexts[site.Span], read, member)
+	case semantic.FunctionResult:
 		fn := v.graph.Flow[site.Path].Functions[site.Span]
 		return v.joinValueTypes(site.Path, fn.Returns, fn.Async, read)
 	}
@@ -102,8 +106,18 @@ func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.Re
 			return nil, nil
 		}
 		expr = f.Values.Values[site.Span]
-		if callback, ok := f.Values.Callbacks[site.Span]; ok && expr.Op == 0 {
-			return v.callbackType(f, callback, read)
+		if _, ok := f.Values.Contexts[site.Span]; ok && expr.Op == 0 {
+			return read(semantic.ExpectedTypeKey(site.Path, site.Span)), nil
+		}
+	}
+	// Namespace imports have no instance type to propagate.
+	if expr.Op == semantic.MethodResult || expr.Op == semantic.CallResult {
+		if targets := v.directCallees(f, expr); len(targets) != 0 {
+			t, err := v.resultType(targets, semantic.Type{}, semantic.CallResult, read)
+			if err != nil || !t.Known() {
+				return nil, err
+			}
+			return semantic.TypeSet{t}, nil
 		}
 	}
 	var input semantic.Type
@@ -184,7 +198,7 @@ func element(t semantic.Type) semantic.Type {
 
 func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input semantic.Type, read semantic.ReadType, member semantic.ReadMember) (semantic.Type, error) {
 	switch expr.Op {
-	case semantic.NamedType, semantic.ObjectType, semantic.ConstructedType, semantic.CompoundType:
+	case semantic.NamedType, semantic.ObjectType, semantic.FunctionType, semantic.ConstructedType, semantic.CompoundType:
 		return v.declared(f, expr, read)
 	case semantic.ReceiverValue:
 		owner := semantic.EnclosingDeclaration(f, expr.Input)
@@ -214,13 +228,24 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 		return input, nil
 	case semantic.MethodResult:
 		return v.methodResult(f, input, expr, read, member)
-	case semantic.CallResult:
-		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
-		return v.resultType(targets, input, expr.Op, read)
 	case semantic.MemberValue:
 		return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Reads), expr.Op, read)
 	}
 	return semantic.Type{}, nil
+}
+
+// A namespace-qualified function has member syntax but a direct import
+// binding. Instance calls require receiver selection instead.
+func (v *valueResolver) directCallees(f semantic.Facts, expr semantic.ValueExpr) []bindingTarget {
+	at := expr.Input
+	if expr.Op == semantic.MethodResult {
+		at = expr.Selector
+	}
+	b := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: at}]
+	if expr.Op == semantic.CallResult || b.Basis == "imported_binding" {
+		return b.Targets
+	}
+	return nil
 }
 
 func memberKey(f semantic.Facts, expr semantic.ValueExpr) semantic.MemberKey {

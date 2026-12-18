@@ -22,7 +22,7 @@ type Graph struct {
 	Selections  map[SourceLocation]Selection
 	Bindings    []ReferenceBinding
 	Calls       map[string][]CallSite
-	Arguments   []ArgumentBinding
+	Arguments   []InterfaceArgument
 	Uses        map[string][]Use
 	Gaps        []Gap
 	proofs      int

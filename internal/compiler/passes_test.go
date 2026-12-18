@@ -606,3 +606,45 @@ func TestUseRefinementPasses(t *testing.T) {
 		}
 	}
 }
+
+// +case=Only a demanded callback binding consumes its expected type.
+// Its method receiver and the enclosing call share one selection.
+// +link=component://docs/analysis.md#上下文类型
+func TestExpectedType(t *testing.T) {
+	const api = `export class Item { save() {} }
+export class Store { visit(cb: (item: Item) => void) {} }
+export function store() { return new Store() }`
+	const use = `import { store } from "./api"
+export function run() {
+  store().visit(used => used.save())
+  store().visit(idle => {})
+}`
+	c := startProgram(t, map[string]string{"api.ts": api, "use.ts": use})
+	token := func(name string) semantic.Span {
+		start := strings.Index(use, name)
+		return semantic.Span{Start: start, End: start + len(name)}
+	}
+	want := semantic.ExpectedTypeKey("use.ts", token("used"))
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		load, ok := c.Values.Lookup(semantic.ExpressionKey{Path: "use.ts", Span: want.Span})
+		if !ok || !slices.Equal(load.Inputs, []semantic.ExpressionKey{want}) {
+			t.Fatalf("parameter inputs: %+v", load.Inputs)
+		}
+		expected := c.Values.Read(want)
+		selection := c.Selections[semantic.SourceLocation{Path: "use.ts", Span: token("save")}]
+		if len(expected) != 1 || expected[0].Symbol.Anchor.Path != "api.ts" || len(selection.Members) != 1 || selection.Receiver.Symbol != expected[0].Symbol {
+			t.Fatalf("expected type: %+v, selection: %+v", expected, selection)
+		}
+		if _, found := c.Values.Lookup(semantic.ExpectedTypeKey("use.ts", token("idle"))); found || len(c.Calls) != 0 {
+			t.Fatalf("unused parameter evaluated: %t, classified calls: %d", found, len(c.Calls))
+		}
+		return
+	}
+	t.Fatal("inference pass missing")
+}

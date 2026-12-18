@@ -215,7 +215,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 | 概念 | 身份与作用 |
 |---|---|
-| [ExpressionKey](../internal/semantic/values.go) | 标识一次求值的对象。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [ExpressionKey](../internal/semantic/values.go) | 标识一次求值的对象。`Role` 区分同一位置的表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [Value](../internal/semantic/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
 | [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
@@ -281,6 +281,25 @@ export function run() {
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
 [阶段测试](../internal/compiler/passes_test.go)在生成调用边前检查函数候选与结果类型。
 
+### 上下文类型
+
+`store().visit(row => row.save())` 中，`store()` 的结果类型从函数流向调用方，
+`row` 的期望类型（Expected Type）则从 `visit` 的形参签名流向实参中的回调。
+两个方向在同一轮 [Inference](../internal/semantic/inference.go) 中按需求解。
+
+1. 语言适配器记录调用表达式的位置、实参序号和回调形参序号。变量注解和显式返回注解也可以直接提供上下文。
+2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
+   [ArgumentBinding](../internal/semantic/calls.go) 用调用位置、声明和槽位查找形参类型。
+   此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存接口派发需要的具体实参证据。
+3. `row.save()` 需要接收者时，`row` 的绑定读取 `ExpectedTypeKey`。
+   [上下文规则](../internal/language/module/callbacks.go) 在签名定义处解释回调形参类型。
+   如果 `store()` 的返回类型尚未确定，求解器等待成员选择产生证据，再调度读取它的任务。
+4. 未使用的回调形参不触发求解。期望类型与普通表达式共享 `TypeSteps` 预算。
+   只有回调体内有证据的使用才产生相应的 Symbol 依赖，传入回调本身不证明它已被调用。
+
+[阶段测试](../internal/compiler/passes_test.go)检查期望类型的输入与求解时机。
+[跨文件用例](../tests/semantics/typescript_context_test.go)覆盖同名遮蔽、类型别名、泛型接收者和未知槽位。
+
 ### 成员选择与调用
 
 名称绑定先处理不依赖接收者类型的引用，按文档把需要接收者的引用序号保存在 `MemberUses`。
@@ -345,7 +364,7 @@ references → calls → discover uses → roles → projection
 | 分析 | 任务及初始来源 | 再次调度的条件 | 预算 |
 |---|---|---|---|
 | [前向数据流](../internal/semantic/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
-| [联合推导](../internal/semantic/inference.go) | 表达式、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
+| [联合推导](../internal/semantic/inference.go) | 表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
 | [导出链接](../internal/semantic/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
 
 一个任务等待执行时可以收到多次通知。它执行时直接读取最新状态，所以只需排队一次。

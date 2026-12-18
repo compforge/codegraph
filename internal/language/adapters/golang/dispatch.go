@@ -36,7 +36,7 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 					}
 					at := semantic.SourceLocation{Path: path, Span: syntax.Span}
 					b := semantic.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot}
-					if err := argument(g, ns, b, signature.Parameters[slot], arg, limit); err != nil {
+					if err := argument(g, ns, b, arg, limit); err != nil {
 						return err
 					}
 				}
@@ -46,7 +46,8 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 	return nil
 }
 
-func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding, param semantic.Type, arg *GoType, limit int) error {
+func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding, arg *GoType, limit int) error {
+	param := b.Parameter(g)
 	files := g.Scope.Files
 	parameters := []Ref{param.Symbol.Anchor}
 	if !param.Symbol.Anchor.IsDeclaration() {
@@ -56,7 +57,6 @@ func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding,
 		if files[p.Path].Declarations[p.Declaration].Kind != "interface" {
 			continue
 		}
-		b.ParameterType = p
 		for _, a := range goNamedTypeRefs(files[b.Site.Path], arg, files, ns) {
 			kind := files[a.Path].Declarations[a.Declaration].Kind
 			if kind != "struct" && kind != "type" {
@@ -65,8 +65,7 @@ func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding,
 			if len(g.Arguments) >= g.Remaining(limit) {
 				return ErrEdgeLimit
 			}
-			b.ArgumentType = a
-			g.Arguments = append(g.Arguments, b)
+			g.Arguments = append(g.Arguments, semantic.InterfaceArgument{ArgumentBinding: b, ParameterType: p, ArgumentType: a})
 		}
 	}
 	return nil

@@ -142,6 +142,9 @@ func (r *typeReader) valueType(n *gts.Node) semantic.ValueExpr {
 				return v
 			}
 			continue
+		case "function_type":
+			v.Op, v.Input = semantic.FunctionType, syntax.NodeSpan(n)
+			return v
 		case "object_type":
 			v.Op, v.Input = semantic.ObjectType, syntax.NodeSpan(n)
 			return v

@@ -73,18 +73,14 @@ func isThisParameter(root *gts.Node, lang *gts.Language, p canopy.ParameterFact)
 	return pattern != nil && pattern.Type(lang) == "this"
 }
 
-// Function-valued properties have a type annotation rather than a method signature.
-func (r *typeReader) recordCallbackSignature(n *gts.Node) {
+// Function types have no declaration name. Their own span identifies the
+// signature even when a type alias carries it into another document.
+func (r *typeReader) recordFunctionType(fn *gts.Node) {
 	f, lang := r.f, r.lang
-	ann := r.expressions[syntax.NodeSpan(n.ChildByFieldName("type", lang))]
-	if ann == nil || ann.Incomplete || len(ann.Operands) != 1 {
+	if fn.HasError() || fn.ChildByFieldName("type_parameters", lang) != nil {
 		return
 	}
-	fn := r.node(ann.Operands[0])
-	if fn == nil || fn.Type(lang) != "function_type" || fn.ChildByFieldName("type_parameters", lang) != nil {
-		return
-	}
-	at := syntax.NodeSpan(n.ChildByFieldName("name", lang))
+	at := syntax.NodeSpan(fn)
 	params := fn.ChildByFieldName("parameters", lang)
 	if params == nil {
 		return
@@ -106,24 +102,39 @@ func (r *typeReader) recordCallbackSignature(n *gts.Node) {
 	}
 }
 
-func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallArgumentFact) {
-	f, lang := r.f, r.lang
-	parent := obj.Parent()
+// +spec=An argument after a spread has no proven positional slot.
+// +link=component://docs/analysis.md#上下文类型
+func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.CallArgumentFact) {
+	for _, arg := range args {
+		if arg.Spread {
+			break
+		}
+		switch arg.NodeType {
+		case "object", "arrow_function", "function_expression":
+			if value := syntax.NodeAtExactRange(call, arg.StartByte, arg.EndByte); value != nil {
+				r.recordContext(value, semantic.TypeContext{Call: site, Slot: arg.Index})
+			}
+		}
+	}
+}
+
+func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
+	lang, parent := r.lang, value.Parent()
 	if parent == nil {
 		return
 	}
-	var hint semantic.CallbackParameter
+	var source semantic.TypeContext
 	switch parent.Type(lang) {
 	case "return_statement":
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
 			switch owner.Type(lang) {
 			case "function_declaration", "method_definition", "arrow_function", "function_expression":
-				hint.Contract = r.valueType(owner.ChildByFieldName("return_type", lang))
+				source.Annotation = r.valueType(owner.ChildByFieldName("return_type", lang))
 				// An async return expression supplies the fulfilled value.
-				if len(hint.Contract.Layers) > 0 && hint.Contract.Layers[0] == semantic.PromiseLayer {
+				if len(source.Annotation.Layers) > 0 && source.Annotation.Layers[0] == semantic.PromiseLayer {
 					for i := 0; i < owner.ChildCount(); i++ {
 						if owner.Child(i).Type(lang) == "async" {
-							hint.Contract.Layers = hint.Contract.Layers[1:]
+							source.Annotation.Layers = source.Annotation.Layers[1:]
 							break
 						}
 					}
@@ -134,37 +145,41 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 			break
 		}
 	case "variable_declarator":
-		hint.Contract = r.valueType(parent.ChildByFieldName("type", lang))
-	case "arguments":
-		call := parent.Parent()
-		if call == nil || call.Type(lang) != "call_expression" {
+		source.Annotation = r.valueType(parent.ChildByFieldName("type", lang))
+	}
+	if source.Annotation.Op != 0 {
+		r.recordContext(value, source)
+	}
+}
+
+func (r *typeReader) recordContext(value *gts.Node, source semantic.TypeContext) {
+	f, lang := r.f, r.lang
+	call := f.Values.Values[source.Call]
+	bind := func(fn *gts.Node, member string) {
+		if fn.ChildByFieldName("type_parameters", lang) != nil {
 			return
 		}
-		fn := call.ChildByFieldName("function", lang)
-		if fn == nil || fn.Type(lang) != "identifier" {
-			return
-		}
-		for _, arg := range args[syntax.NodeSpan(call)] {
-			if arg.Spread {
+		forEachUntypedParameter(fn, lang, func(name *gts.Node, index int) {
+			if name.Type(lang) == "rest_pattern" {
 				return
 			}
-			if arg.StartByte == obj.StartByte() && arg.EndByte == obj.EndByte() {
-				hint.Callee = semantic.ValueExpr{Op: semantic.ValueName, Input: syntax.NodeSpan(fn), Name: fn.Text(f.Source)}
-				hint.Argument = arg.Index
-				break
+			f.Values.Contexts[syntax.NodeSpan(name)] = semantic.ParameterContext{
+				Source: &source, Member: member, Position: index,
+				ArrayElement: member == "" && call.Op == semantic.MethodResult && source.Slot == 0 && arrayElementParameter(call.Name, index),
 			}
-		}
+		})
 	}
-	if hint.Contract.Op != semantic.NamedType && hint.Callee.Op == 0 {
+	if value.Type(lang) != "object" {
+		bind(value, "")
 		return
 	}
-	for i := 0; i < obj.NamedChildCount(); i++ {
-		member := obj.NamedChild(i)
+	for i := 0; i < value.NamedChildCount(); i++ {
+		member := value.NamedChild(i)
 		var key, fn *gts.Node
 		switch member.Type(lang) {
 		case "pair":
 			key, fn = member.ChildByFieldName("key", lang), member.ChildByFieldName("value", lang)
-			if fn == nil || fn.Type(lang) != "arrow_function" {
+			if fn == nil || fn.Type(lang) != "arrow_function" && fn.Type(lang) != "function_expression" {
 				continue
 			}
 		case "method_definition":
@@ -175,13 +190,22 @@ func (r *typeReader) recordCallbacks(obj *gts.Node, args map[Span][]canopy.CallA
 		default:
 			continue
 		}
-		if key == nil || key.Type(lang) != "property_identifier" || fn.ChildByFieldName("type_parameters", lang) != nil {
-			continue
+		if key != nil && key.Type(lang) == "property_identifier" {
+			bind(fn, key.Text(f.Source))
 		}
-		hint.Member = key.Text(f.Source)
-		forEachUntypedParameter(fn, lang, func(name *gts.Node, index int) {
-			hint.Position = index
-			f.Values.Callbacks[syntax.NodeSpan(name)] = hint
-		})
 	}
+}
+
+// The resolver must still prove an array receiver. User-defined methods
+// with these names get their parameter types from the selected declaration.
+func arrayElementParameter(method string, index int) bool {
+	switch method {
+	case "map", "flatMap", "filter", "find", "findLast", "findIndex", "findLastIndex", "every", "some", "forEach":
+		return index == 0
+	case "sort", "toSorted":
+		return index < 2
+	case "reduce", "reduceRight":
+		return index == 1
+	}
+	return false
 }

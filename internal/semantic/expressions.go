@@ -23,8 +23,8 @@ type ValueFlow struct {
 	// Objects indexes only direct members of each written object type.
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
-	// Contextual typing of object literal callbacks, keyed by declaration name.
-	Callbacks  map[Span]CallbackParameter
+	// Contexts maps an unannotated binding to its source of expected type.
+	Contexts   map[Span]ParameterContext
 	Parameters map[Span][]ValueExpr
 	// Type arguments are keyed by the full application span, including in alias definitions.
 	TypeArguments  map[Span][]ValueExpr
@@ -59,8 +59,8 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 		return false
 	}
 	_, expr := v.Values[site]
-	_, callback := v.Callbacks[site]
-	return expr || callback
+	_, contextual := v.Contexts[site]
+	return expr || contextual
 }
 
 func (v *ValueFlow) RecordCopy(site, input Span, name string) {
@@ -125,6 +125,7 @@ type ValueOp uint8
 const (
 	NamedType ValueOp = iota + 1
 	ObjectType
+	FunctionType
 	CompoundType
 	ConstructedType
 	InstanceType  // an instance of a proven class value
@@ -140,10 +141,19 @@ const (
 	ContextualElement
 )
 
-type CallbackParameter struct {
-	Contract ValueExpr
-	Callee   ValueExpr
-	Argument int
-	Member   string
-	Position int
+// A TypeContext comes from a written annotation or a positional argument
+// of a call expression. Call identifies the same operand used for result inference.
+type TypeContext struct {
+	Annotation ValueExpr
+	Call       Span
+	Slot       int
+}
+
+// ParameterContext projects one parameter from the expected signature of
+// a function literal or of a method on an object literal.
+type ParameterContext struct {
+	Source       *TypeContext
+	Member       string
+	Position     int
+	ArrayElement bool
 }
