@@ -22,6 +22,10 @@ func (b *flowReader) instanceTest(e *Expression) *ir.BranchTest {
 	if len(b.lexical.Lookup(fn.Text, fn.Span)) != 0 || len(b.lexical.Lookup(obj.Text, obj.Span)) == 0 {
 		return nil
 	}
+	return instanceProof(obj.Text, typ, !positive)
+}
+
+func instanceProof(name string, typ Expression, negate bool) *ir.BranchTest {
 	operand := ir.ValueExpr{Op: ir.ValueName, Name: typ.Text, Input: typ.Span}
 	switch typ.Kind {
 	case "identifier":
@@ -34,5 +38,5 @@ func (b *flowReader) instanceTest(e *Expression) *ir.BranchTest {
 	default:
 		return nil
 	}
-	return &ir.BranchTest{Guard: ir.Guard{Variable: ir.FlowVariable{Name: obj.Text}, Operand: typ.Span, Predicate: ir.Predicate{Kind: ir.InstanceOf}}, Operand: operand, Negate: !positive}
+	return &ir.BranchTest{Guard: ir.Guard{Variable: ir.FlowVariable{Name: name}, Operand: typ.Span, Predicate: ir.Predicate{Kind: ir.InstanceOf}}, Operand: operand, Negate: negate}
 }

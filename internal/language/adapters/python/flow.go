@@ -94,6 +94,8 @@ func (b *flowReader) statements(statements []Statement) []ir.FlowAction {
 			out = append(out, ir.FlowJump{Kind: ir.Break})
 		case "continue_statement":
 			out = append(out, ir.FlowJump{Kind: ir.Continue})
+		case "try_statement":
+			out = append(out, b.tryStatement(s))
 		case "opaque":
 			a := b.barrier(s.Span)
 			a.MayJump = mayJump(s.Body)
@@ -126,6 +128,41 @@ func (b *flowReader) statements(statements []Statement) []ir.FlowAction {
 		}
 	}
 	return out
+}
+
+func (b *flowReader) tryStatement(s *Statement) *ir.FlowTry {
+	region := &ir.FlowTry{}
+	for i := range s.Body {
+		clause := &s.Body[i]
+		body := b.statements(clause.Body)
+		switch clause.Kind {
+		case "block":
+			region.Body = body
+		case "else_clause":
+			region.Else = body
+		case "finally_clause":
+			region.Finally = body
+		case "except_clause", "except_group_clause":
+			region.MatchSubgroups = clause.Kind == "except_group_clause"
+			// +spec=Python deletes the exception alias on every handler
+			// exit, including a jump. It does not restore an earlier binding.
+			// +link=component://docs/analysis.md#异常控制流
+			if alias := clause.Target; alias.Kind == "identifier" {
+				entry := []ir.FlowAction{access(alias.Text, alias.Span, ir.StoreName)}
+				// An except* alias names a subgroup, not an instance of the filter.
+				if !region.MatchSubgroups {
+					if proof := instanceProof(alias.Text, clause.Value, false); proof != nil {
+						entry = append(entry, ir.FlowAssume{Test: *proof})
+					}
+				}
+				body = append(entry, &ir.FlowTry{Body: body, Finally: []ir.FlowAction{access(alias.Text, alias.Span, ir.DeleteName)}})
+			}
+			region.Handlers = append(region.Handlers, ir.FlowHandler{
+				Filter: b.expression(nil, &clause.Value), CatchAll: clause.Value.Kind == "", Body: body,
+			})
+		}
+	}
+	return region
 }
 
 func (b *flowReader) expression(out []ir.FlowAction, e *Expression) []ir.FlowAction {

@@ -93,7 +93,7 @@ func TestPythonImportStatementBoundary(t *testing.T) {
 		{"same statement", "import first as lib, second as lib", "second.py"},
 		{"conditional", "import first as lib\n    if flag:\n        import second as lib", "first.py,second.py"},
 		{"loop", "import first as lib\n    for _ in flag:\n        import second as lib", "first.py,second.py"},
-		{"handler", "try:\n        import first as lib\n    except ImportError:\n        import second as lib", ""},
+		{"handler", "try:\n        import first as lib\n    except ImportError:\n        import second as lib", "first.py,second.py"},
 		{"mixed stores", "import first as lib\n    lib = flag\n    import second as lib", "second.py"},
 		{"different branches", "if flag:\n        import first as lib\n    else:\n        import second as lib", "first.py,second.py"},
 	} {

@@ -17,8 +17,10 @@
 ## 分支与路径条件
 
 [StructuredFlow](../internal/ir/structured_flow.go) 属于 `Facts`。第一项是模块，后续各项是独立执行的函数或类体。
-每项按求值顺序保存读写、分支、循环、多路选择、跳转和失效操作。`SwitchCase` 分开保存标签求值与分支体，
+每项按求值顺序保存读写、分支、循环、多路选择、异常处理、跳转和失效操作。`SwitchCase` 分开保存标签求值与分支体，
 `Fallthrough` 指定正常完成后是否继续执行下一段代码。
+`FlowTry` 保存保护体、有序的处理分支、正常完成分支和清理操作。`MatchSubgroups` 区分按子组处理与首次匹配。
+`FlowHandler` 保存筛选动作、分支体及是否接收所有剩余异常。`FlowAssume` 在已选中的路径上引入谓词，不生成额外的真假分支。
 [ControlFlow](../internal/ir/flow.go) 属于本轮 `Graph`。共享的[建图算法](analysis.md#结构化控制流)为这些操作分配基本块，
 按执行路径连接边，并保存可达的返回值位置。后续分析只读取 CFG。
 

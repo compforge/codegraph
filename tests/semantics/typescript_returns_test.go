@@ -42,7 +42,15 @@ export function load(): Promise<A> {throw 0}`
 		{"explicit", "export function make():Missing{return new A()}", "make().run()", nil},
 		{"annotated variable", "export const make:()=>Missing=()=>new A()", "make().run()", nil},
 		{"generator", "export function* make(){return new A()}", "make().run()", nil},
-		{"opaque", "export function make(){try{return new B()}catch{}return new A()}", "make().run()", nil},
+		{"handled throw", "export function make(){try{throw 0}catch(e){return new A()}}", "make().run()", []string{"A.run"}},
+		{"rethrow", "export function make(){try{return new A()}catch(e){throw e}}", "make().run()", []string{"A.run"}},
+		{"finally preserves return", "export function make(){try{return new A()}finally{cleanup()}}", "make().run()", []string{"A.run"}},
+		{"finally overrides return", "export function make(){try{return new B()}finally{return new A()}}", "make().run()", []string{"A.run"}},
+		{"finally overrides throw", "export function make(){try{throw 1}finally{return new A()}}", "make().run()", []string{"A.run"}},
+		{"throw overrides return", "export function make(){try{return new A()}finally{throw 1}}", "make().run()", nil},
+		{"conditional override", "export function make(){try{return new A()}finally{if(flag)return new B()}}", "make().label;make().run()", []string{"A.label", "B.label"}},
+		{"nested catch", "export function make(){try{try{return new B()}finally{throw 1}}catch{return new A()}}", "make().run()", []string{"A.run"}},
+		{"catch falls through", "export function make(){try{return new B()}catch{}return new A()}", "make().run()", nil},
 		{"recursive", "export function make(){return other()}function other(){return make()}", "make().run()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

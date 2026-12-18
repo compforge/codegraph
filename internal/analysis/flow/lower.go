@@ -18,20 +18,20 @@ func Lower(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 		}
 		b := builder{ctx: ctx, graph: g}
 		for i, body := range program {
-			b.summary = ir.FunctionSummary{Async: body.Async}
+			var returns returnExits
 			b.incomplete = false
-			end := b.sequence(b.Entry(), body.Actions, targets{})
+			end := b.sequence(b.Entry(), body.Actions, targets{returns: &returns})
 			if b.err != nil {
 				return b.err
 			}
 			if i == 0 {
 				b.Exit = end
 			}
-			if body.ResultSite.End != 0 && !b.incomplete && len(b.summary.Returns) > 0 {
+			if body.ResultSite.End != 0 && !b.incomplete && len(returns.results) > 0 {
 				if b.Functions == nil {
 					b.Functions = map[ir.Span]ir.FunctionSummary{}
 				}
-				b.Functions[body.ResultSite] = b.summary
+				b.Functions[body.ResultSite] = ir.FunctionSummary{Async: body.Async, Returns: returns.uniqueResults()}
 			}
 		}
 		if g.Plan.DemandDriven {
@@ -46,20 +46,21 @@ type builder struct {
 	ir.ControlFlow
 	ctx        context.Context
 	graph      *ir.Graph
-	summary    ir.FunctionSummary
+	expansion  *expansion
 	incomplete bool
 	err        error
 }
 
 // A loop owns both targets. A switch shadows only the break target.
 type targets struct {
-	breaks, continues *jumps
+	breaks, continues, throws *jumps
+	returns                   *returnExits
 }
 
 type jumps []int
 
 func (j *jumps) add(at int) {
-	if j != nil {
+	if j != nil && at >= 0 {
 		*j = append(*j, at)
 	}
 }
@@ -88,7 +89,19 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 	for _, action := range actions {
 		switch a := action.(type) {
 		case ir.FlowAccess:
+			if a.Kind == ir.LoadName && b.expansion != nil {
+				at = b.expansion.read(b, at, a)
+				continue
+			}
 			b.Access(at, a.Variable, a.Span, a.Kind)
+			if a.Kind != ir.LoadName {
+				at = b.mayThrow(at, dst)
+			}
+		case ir.FlowAssume:
+			b.recordOperand(&a.Test)
+			guard := a.Test.Guard
+			guard.Positive = !a.Test.Negate
+			at = b.Branch(at, ir.FlowEdge{Condition: guard.Operand, Guard: &guard, Truth: true})
 		case ir.FlowJump:
 			switch a.Kind {
 			case ir.Break:
@@ -96,17 +109,19 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 			case ir.Continue:
 				dst.continues.add(at)
 			case ir.Return:
+				dst.returns.add(at)
 				if a.Result.End != 0 {
-					b.summary.Returns = append(b.summary.Returns, a.Result)
+					dst.returns.results = append(dst.returns.results, a.Result)
 				}
 			case ir.Throw:
-				// An exceptional exit supplies no result.
+				dst.throws.add(at)
 			}
 			return -1
 		case ir.FlowInvalidation:
 			at = b.Next(at)
 			b.Blocks[at].Barrier = a.Barrier
 			b.Blocks[at].UnknownWrites = slices.Clone(a.Writes)
+			at = b.mayThrow(at, dst)
 			if a.MayJump {
 				b.incomplete = true
 				dst.breaks.add(at)
@@ -114,10 +129,12 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 				at = b.Next(at)
 			}
 		case *ir.FlowBranch:
-			yes, no := b.condition(at, a.Condition)
+			yes, no := b.condition(at, a.Condition, dst)
 			at = b.Join(b.sequence(yes, a.Yes, dst), b.sequence(no, a.No, dst))
 		case *ir.FlowLoop:
 			at = b.loop(at, a, dst)
+		case *ir.FlowTry:
+			at = b.protected(at, a, dst)
 		case *ir.FlowSwitch:
 			at = b.selection(at, a, dst)
 		}
@@ -130,25 +147,25 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 
 // Join only outcomes with the same truth value. For a && b the true
 // continuation carries both proofs, even when b itself proves nothing.
-func (b *builder) condition(at int, c *ir.BranchCondition) (int, int) {
-	yes, no := b.split(at, c)
+func (b *builder) condition(at int, c *ir.BranchCondition, dst targets) (int, int) {
+	yes, no := b.split(at, c, dst)
 	if c.Negate {
 		return no, yes
 	}
 	return yes, no
 }
 
-func (b *builder) split(at int, c *ir.BranchCondition) (int, int) {
+func (b *builder) split(at int, c *ir.BranchCondition, dst targets) (int, int) {
 	if c.Left != nil {
-		yes, no := b.condition(at, c.Left)
+		yes, no := b.condition(at, c.Left, dst)
 		if c.Or {
-			rYes, rNo := b.condition(no, c.Right)
+			rYes, rNo := b.condition(no, c.Right, dst)
 			return b.Join(yes, rYes), rNo
 		}
-		rYes, rNo := b.condition(yes, c.Right)
+		rYes, rNo := b.condition(yes, c.Right, dst)
 		return rYes, b.Join(no, rNo)
 	}
-	at = b.sequence(at, c.Actions, targets{})
+	at = b.sequence(at, c.Actions, dst)
 	if at < 0 {
 		return -1, -1
 	}
@@ -156,13 +173,17 @@ func (b *builder) split(at int, c *ir.BranchCondition) (int, int) {
 	if test == nil {
 		return b.Split(at, c.Site, nil, true)
 	}
+	b.recordOperand(test)
+	return b.Split(at, c.Site, &test.Guard, !test.Negate)
+}
+
+func (b *builder) recordOperand(test *ir.BranchTest) {
 	if test.Guard.Kind == ir.InstanceOf {
 		if b.Operands == nil {
 			b.Operands = map[ir.Span]ir.ValueExpr{}
 		}
 		b.Operands[test.Guard.Operand] = test.Operand
 	}
-	return b.Split(at, c.Site, &test.Guard, !test.Negate)
 }
 
 // +spec=Continue reaches the update before the next test. Break skips
@@ -176,17 +197,19 @@ func (b *builder) loop(at int, l *ir.FlowLoop, outer targets) int {
 	head := b.Next(at)
 	body, normal := head, -1
 	if !l.PostTest && l.Mode == ir.ConditionalLoop {
-		body, normal = b.condition(head, l.Condition)
+		body, normal = b.condition(head, l.Condition, outer)
 	}
 	var breaks, continues jumps
-	end := b.sequence(body, l.Body, targets{breaks: &breaks, continues: &continues})
-	resume := b.sequence(continues.join(b, end), l.Update, targets{})
+	dst := outer
+	dst.breaks, dst.continues = &breaks, &continues
+	end := b.sequence(body, l.Body, dst)
+	resume := b.sequence(continues.join(b, end), l.Update, outer)
 	if resume >= 0 && l.PostTest {
 		switch l.Mode {
 		case ir.NeverLoop:
 			normal, resume = resume, -1
 		case ir.ConditionalLoop:
-			resume, normal = b.condition(resume, l.Condition)
+			resume, normal = b.condition(resume, l.Condition, outer)
 		}
 	}
 	b.Connect(resume, head)
