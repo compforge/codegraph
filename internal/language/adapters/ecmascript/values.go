@@ -33,6 +33,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		at := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
 		switch fact.NodeType {
 		case "type_alias_declaration":
+			types.recordDomain(at, &fact)
 			if len(fact.Operands) == 1 {
 				flow.Values[at] = types.valueType(types.node(fact.Operands[0]))
 			}
@@ -167,6 +168,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[at] = semantic.ValueExpr{Op: semantic.AliasValue, Input: operand(init)}
 			}
 		case "property_signature":
+			types.recordLiterals(n)
 			types.recordCallbackSignature(n)
 		case "object":
 			types.recordCallbacks(n, arguments)
@@ -200,6 +202,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				bindPattern(f, lang, n)
 			}
 		case "public_field_definition":
+			types.recordLiterals(n)
 			at := syntax.NodeSpan(field("name"))
 			readonly := false
 			for i := 0; i < n.ChildCount(); i++ {

@@ -15,9 +15,29 @@ type Type struct {
 	Layers     []TypeLayer
 	Filters    []MemberFilter
 	Structural ExpressionKey
+	Compound   *Composition[Type]
 	// Application identifies the type arguments at their original lexical site.
 	Application ExpressionKey
 	Confidence  Confidence
+}
+
+// Composition preserves the same operator from written operands to resolved
+// constituents. Each part keeps its lexical site, filters and type arguments.
+// The complete composition is a single receiver, not a set of solver candidates.
+type Composition[T any] struct {
+	Kind  CompositionKind
+	Parts []T
+}
+
+type CompositionKind uint8
+
+const (
+	Union CompositionKind = iota + 1
+	Intersection
+)
+
+func (t Type) Known() bool {
+	return t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
 }
 
 type TypeSet []Type

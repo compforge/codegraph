@@ -208,3 +208,39 @@ func TestJointInferenceAtomicity(t *testing.T) {
 		})
 	}
 }
+
+// +case=One composite receiver retains both branches. Failure on the second
+// constituent publishes neither the receiver nor a partial selection.
+// +link=component://docs/analysis.md#固定点求解
+func TestCompoundInferenceBudget(t *testing.T) {
+	key := MemberKey{Receiver: ExpressionKey{Path: "use"}, Selector: Span{Start: 1, End: 2}, Name: "value"}
+	makeType := func(kind CompositionKind) Type {
+		return Type{Compound: &Composition[Type]{Kind: kind, Parts: []Type{
+			{Symbol: SymbolID{DeclarationRef("a", 0)}, Confidence: Exact},
+			{Symbol: SymbolID{DeclarationRef("b", 0)}, Confidence: Exact},
+		}}, Confidence: Constrained}
+	}
+	receiver := makeType(Union)
+	if !receiver.SameType(makeType(Union)) || receiver.SameType(makeType(Intersection)) {
+		t.Fatal("composition identity lost")
+	}
+	run := func(budget int) (ValueGraph, map[SourceLocation]Selection, error) {
+		values := NewValueGraph(budget)
+		selections := map[SourceLocation]Selection{}
+		i := Inference{Values: &values, Selections: selections, Expression: func(ExpressionKey, ReadType, ReadMember) (TypeSet, error) { return TypeSet{receiver}, nil },
+			Member: func(t Type, _ string) ([]MethodTarget, error) {
+				return []MethodTarget{{BindingTarget: BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}, nil
+			}}
+		err := i.SolveMembers(t.Context(), []MemberKey{key})
+		return values, selections, err
+	}
+	values, selected, err := run(0)
+	if err != nil || len(values.Read(key.Receiver)) != 1 || len(selected[key.site()].Parts) != 2 {
+		t.Fatalf("values=%v selections=%v err=%v", values, selected, err)
+	}
+	partial, selected, err := run(values.Steps - 1)
+	var limit *LimitError
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || len(partial.known) != 0 || len(selected) != 0 {
+		t.Fatalf("partial publication: %v %v %v", partial, selected, err)
+	}
+}

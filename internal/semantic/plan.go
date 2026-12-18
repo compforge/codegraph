@@ -54,7 +54,7 @@ func (flow *ControlFlow) restrictToConsumers(f Facts) {
 	for _, call := range f.Calls {
 		needed[call.Name] = true
 	}
-	if len(flow.Operands) > 0 {
+	if flow.hasGuards() {
 		receivers := make(map[Span]bool, len(f.MemberReceivers))
 		for _, site := range f.MemberReceivers {
 			receivers[site] = true

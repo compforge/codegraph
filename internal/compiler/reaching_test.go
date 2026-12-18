@@ -71,7 +71,7 @@ func TestTypeScriptFlowStages(t *testing.T) {
 			}
 		case "type narrowing":
 			narrowed := c.Narrowed["app.ts"]
-			if len(narrowed) != 1 || narrowed[outer].Symbol.Anchor != semantic.DeclarationRef("lib.ts", 0) {
+			if len(narrowed) != 1 || narrowed[outer].Instance.Symbol.Anchor != semantic.DeclarationRef("lib.ts", 0) {
 				t.Fatalf("wrong guards %+v", narrowed)
 			}
 			return

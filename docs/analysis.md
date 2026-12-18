@@ -124,6 +124,15 @@ def encode(x):
 右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
 [阶段测试](../internal/compiler/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
 
+判别联合类型需要等到接收者类型可用后才能筛选候选。适配器记录必选成员的字面量集合，
+并为 `x.current.kind === "a"` 的真、假边分别提供相等和排除条件。
+[类型收窄](../internal/semantic/narrowing.go)按词法绑定传播条件，在汇合处取交集。
+重赋值清除该绑定的证据，写入成员清除该根上的判别条件。短路表达式只合并结果相同的路径。
+
+`inference` 求出该位置的接收者类型后，[按路径应用条件](../internal/language/module/discriminants.go)。
+例如 `x.current` 的条件不会改变 `x.other`。比较本身保留所有可能的成员目标。
+筛选沿用类型分析预算，后续成员选择和依赖投影使用同一份结果。
+
 ## 模块导出表
 
 ```ts
@@ -226,6 +235,19 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 为表达式和成员分析的每次任务执行及每个产出候选计费，`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`BuildReport.Analysis` 分别记录实际消耗。
+
+#### 复合类型与候选集合
+
+`TypeSet` 记录一次求值发现的候选。`Type` 表示其中一个类型，可以带有联合或交叉结构。
+例如 `A | B` 是一个接收者。将它拆成两个独立候选会丢失“所有分支都必须支持本次操作”这一前提，
+也会让某一分支先收敛时产生的成员边难以撤回。
+
+1. 语言前端用 `Composition[ValueExpr]` 保留操作符和书写位置。绑定后得到
+   `Composition[Type]`，每个组成类型独立保留声明、泛型应用位置和成员过滤条件。
+2. 成员查找按原结构保存各分支的 `Selection`，分支访问和候选均计入 `TypeSteps`。
+   求解器只调度有依赖的事实，整个接收者及其成员选择一起提交。
+3. 语言规则按操作组合查找结果。继续求值需要每条路径的类型信息，投影到 Symbol Graph 时按目标声明去重。
+   复合类型自身不增加公共节点。详见 [TypeScript 成员规则](languages.md#联合与交叉类型)。
 
 [Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
@@ -334,7 +356,7 @@ references → calls → discover uses → roles → projection
 | Pass | 基本块内的变化 | 到达同一位置的多条路径如何合并 |
 |---|---|---|
 | Reaching Definitions | 写入替换旧定义，删除置为未绑定 | 取定义位置的并集，保留任何一条路径上的未绑定可能 |
-| Type Narrowing | 条件边可证明类型，写入使旧证明失效 | 只保留所有路径支持的相同类型，取较弱的证据精度 |
+| Type Narrowing | 条件边可证明类型，写入使旧证明失效 | 保留所有路径共同支持的实例类型和判别条件，取较弱的证据精度 |
 
 ```python
 f = a

@@ -28,6 +28,7 @@ type flowKind uint8
 const (
 	readName flowKind = iota
 	writeName
+	writeMember
 	branch
 	iterate
 	breakLoop
@@ -38,15 +39,23 @@ const (
 )
 
 type flowBranch struct {
-	yes, no []flowAction
-	test    *instanceTest
+	yes, no   []flowAction
+	condition *flowCondition
+}
+
+type flowCondition struct {
+	site        Span
+	actions     []flowAction
+	test        *branchTest
+	left, right *flowCondition
+	or, negate  bool
 }
 
 type flowLoop struct {
-	condition, body, update []flowAction
-	test                    *instanceTest
-	postTest                bool
-	mode                    loopCondition
+	body, update []flowAction
+	condition    *flowCondition
+	postTest     bool
+	mode         loopCondition
 }
 
 type loopCondition uint8
@@ -57,11 +66,11 @@ const (
 	never
 )
 
-type instanceTest struct {
-	variable semantic.FlowVariable
-	class    Span
-	operand  semantic.ValueExpr
-	positive bool
+type branchTest struct {
+	variable     semantic.FlowVariable
+	discriminant semantic.Discriminant
+	class        Span
+	operand      semantic.ValueExpr
 }
 
 // +spec=Only an instanceof outcome proving membership carries a class guard.
@@ -95,6 +104,8 @@ func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *s
 			flow.Access(at, a.variable, a.site, semantic.LoadName)
 		case writeName:
 			flow.Access(at, a.variable, a.site, semantic.StoreName)
+		case writeMember:
+			flow.Access(at, a.variable, a.site, semantic.StoreMember)
 		case terminate:
 			return -1
 		case barrier, unknownControl:
@@ -114,9 +125,9 @@ func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *s
 			}
 			return -1
 		case iterate:
-			at = a.loop.lower(flow, at, a.site)
+			at = a.loop.lower(flow, at)
 		case branch:
-			yes, no := splitFlow(flow, at, a.site, a.branch.test)
+			yes, no := a.branch.condition.lower(flow, at)
 			at = flow.Join(lowerFlow(flow, yes, a.branch.yes, loop), lowerFlow(flow, no, a.branch.no, loop))
 		}
 		if at < 0 {
@@ -126,30 +137,52 @@ func lowerFlow(flow *semantic.ControlFlow, at int, actions []flowAction, loop *s
 	return at
 }
 
-func splitFlow(flow *semantic.ControlFlow, at int, site Span, test *instanceTest) (int, int) {
+// Join only outcomes with the same truth value. For a && b the true
+// continuation carries both proofs, even when b itself proves nothing.
+func (c *flowCondition) lower(flow *semantic.ControlFlow, at int) (int, int) {
+	yes, no := c.split(flow, at)
+	if c.negate {
+		return no, yes
+	}
+	return yes, no
+}
+
+func (c *flowCondition) split(flow *semantic.ControlFlow, at int) (int, int) {
+	if c.left != nil {
+		yes, no := c.left.lower(flow, at)
+		if c.or {
+			rYes, rNo := c.right.lower(flow, no)
+			return flow.Join(yes, rYes), rNo
+		}
+		rYes, rNo := c.right.lower(flow, yes)
+		return rYes, flow.Join(no, rNo)
+	}
+	at = lowerFlow(flow, at, c.actions, nil)
+	test := c.test
 	var guard *semantic.TypeGuard
-	if test != nil {
+	if test != nil && test.discriminant.Member != "" {
+		guard = &semantic.TypeGuard{Variable: test.variable, Test: test.discriminant}
+	} else if test != nil {
 		if flow.Operands == nil {
 			flow.Operands = map[Span]semantic.ValueExpr{}
 		}
 		flow.Operands[test.class] = test.operand
 		guard = &semantic.TypeGuard{Variable: test.variable, Class: test.class}
 	}
-	return flow.Split(at, site, guard, test != nil && test.positive)
+	return flow.Split(at, c.site, guard, true)
 }
 
 // +spec=Continue runs a for increment before the next test. A do body
 // executes before its first test. Break bypasses both increment and test.
 // +case=component://tests/semantics/typescript_flow_test.go
-func (l *flowLoop) lower(flow *semantic.ControlFlow, at int, site Span) int {
+func (l *flowLoop) lower(flow *semantic.ControlFlow, at int) int {
 	if !l.postTest && l.mode == never {
 		return at
 	}
 	head := flow.Next(at)
 	body, normal := head, -1
 	if !l.postTest && l.mode == conditional {
-		test := lowerFlow(flow, head, l.condition, nil)
-		body, normal = splitFlow(flow, test, site, l.test)
+		body, normal = l.condition.lower(flow, head)
 	}
 	var jumps semantic.LoopJumps
 	end := lowerFlow(flow, body, l.body, &jumps)
@@ -160,8 +193,7 @@ func (l *flowLoop) lower(flow *semantic.ControlFlow, at int, site Span) int {
 			return jumps.Exit(flow, resume)
 		}
 		if l.postTest && l.mode == conditional {
-			test := lowerFlow(flow, resume, l.condition, nil)
-			resume, normal = splitFlow(flow, test, site, l.test)
+			resume, normal = l.condition.lower(flow, resume)
 		}
 		flow.Connect(resume, head)
 	}

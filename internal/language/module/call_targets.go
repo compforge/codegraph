@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, g *semantic.Graph, site *semantic.CallSite, ns *NamespaceIndex, limit int) ([]semantic.UseBinding, error) {
@@ -14,10 +15,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
 		selection := g.Selections[semantic.SourceLocation{Path: f.Path, Span: call.NameSpan}]
 		if selection.Known {
-			for _, match := range selection.Members {
-				if d := files[match.Path].Declarations[match.Declaration]; d.Kind != "method" || accessor(d) != "" {
-					continue
-				}
+			for _, match := range selectUse(files, selection, pkg.Calls).Members {
 				basis := "receiver_binding"
 				if match.Inherited {
 					basis = "inherited_method"

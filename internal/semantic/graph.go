@@ -17,7 +17,7 @@ type Graph struct {
 	Signatures  map[Ref]Signature
 	Flow        map[string]ControlFlow
 	FlowSteps   int
-	Narrowed    map[string]map[Span]Type
+	Narrowed    map[string]map[Span]Narrowing
 	Values      ValueGraph
 	Selections  map[SourceLocation]Selection
 	Bindings    []ReferenceBinding
@@ -34,7 +34,7 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 	index.Resolution = scope.Resolution
 	return &Graph{
 		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
-		Flow: make(map[string]ControlFlow), Narrowed: make(map[string]map[Span]Type),
+		Flow: make(map[string]ControlFlow), Narrowed: make(map[string]map[Span]Narrowing),
 		Callables:  make(map[SourceLocation]CallableBinding),
 		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),

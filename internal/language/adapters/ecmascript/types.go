@@ -25,6 +25,7 @@ func (r *typeReader) node(op canopy.TypeOperand) *gts.Node {
 // still an alternative, even when other branches have known literal values.
 func (r *typeReader) alternatives(operands ...canopy.TypeOperand) []canopy.TypeOperand {
 	stack := slices.Clone(operands)
+	slices.Reverse(stack)
 	var leaves []canopy.TypeOperand
 	for len(stack) != 0 {
 		last := len(stack) - 1
@@ -38,33 +39,35 @@ func (r *typeReader) alternatives(operands ...canopy.TypeOperand) []canopy.TypeO
 		if fact == nil || fact.Incomplete {
 			return nil
 		}
-		stack = append(stack, fact.Operands...)
+		for i := len(fact.Operands) - 1; i >= 0; i-- {
+			stack = append(stack, fact.Operands[i])
+		}
 	}
 	return leaves
 }
 
-// +spec=Count all non-nullish alternatives before binding. An unknown type cannot be discarded to make another target unique.
-// +link=component://docs/languages.md
-func (r *typeReader) nullableMemberType(fact *canopy.TypeExpressionFact) *gts.Node {
-	var member canopy.TypeOperand
-	nullish := false
-	for _, op := range r.alternatives(fact.Operands...) {
-		if op.NodeType == "literal_type" {
-			switch string(r.f.Source[op.StartByte:op.EndByte]) {
-			case "null", "undefined":
-				nullish = true
-				continue
-			}
-		}
-		if member.NodeType != "" {
-			return nil
-		}
-		member = op
-	}
-	if !nullish || member.NodeType == "" {
+// Canopy exposes union operands directly. Until it also emits intersection
+// facts, detach their named operands from the same syntax tree.
+func (r *typeReader) intersection(n *gts.Node) []semantic.ValueExpr {
+	if n.HasError() {
 		return nil
 	}
-	return r.node(member)
+	var parts []semantic.ValueExpr
+	stack := []*gts.Node{n}
+	for len(stack) > 0 {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch current.Type(r.lang) {
+		case "intersection_type":
+			for i := current.NamedChildCount() - 1; i >= 0; i-- {
+				stack = append(stack, current.NamedChild(i))
+			}
+		case "comment":
+		default:
+			parts = append(parts, r.valueType(current))
+		}
+	}
+	return parts
 }
 
 // +spec=Unknown keys can change both inclusion and exclusion. Only a complete literal set provides a member restriction.
@@ -93,9 +96,34 @@ func (r *typeReader) valueType(n *gts.Node) semantic.ValueExpr {
 			if fact == nil {
 				return semantic.ValueExpr{}
 			}
-			n = r.nullableMemberType(fact)
-			v.Nullable = true
-			continue
+			var parts []*gts.Node
+			for _, op := range r.alternatives(fact.Operands...) {
+				if op.NodeType == "literal_type" {
+					switch string(f.Source[op.StartByte:op.EndByte]) {
+					case "null", "undefined":
+						v.Nullable = true
+						continue
+					}
+				}
+				parts = append(parts, r.node(op))
+			}
+			switch len(parts) {
+			case 0:
+				return semantic.ValueExpr{}
+			case 1:
+				n = parts[0]
+				continue
+			}
+			v.Op, v.Input = semantic.CompoundType, syntax.NodeSpan(n)
+			v.Compound = &semantic.Composition[semantic.ValueExpr]{Kind: semantic.Union}
+			for _, part := range parts {
+				v.Compound.Parts = append(v.Compound.Parts, r.valueType(part))
+			}
+			return v
+		case "intersection_type":
+			v.Op, v.Input = semantic.CompoundType, syntax.NodeSpan(n)
+			v.Compound = &semantic.Composition[semantic.ValueExpr]{Kind: semantic.Intersection, Parts: r.intersection(n)}
+			return v
 		case "parenthesized_type", "type_annotation":
 			if fact == nil || len(fact.Operands) != 1 {
 				return semantic.ValueExpr{}

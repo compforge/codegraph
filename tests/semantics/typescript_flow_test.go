@@ -159,3 +159,83 @@ func TestTypeScriptNarrowedRead(t *testing.T) {
 	}
 	t.Fatal("missing narrowed field read")
 }
+
+// +case=Read a discriminant before narrowing. Only receiver loads on paths
+// that retain the proof can select a variant-specific member.
+// +link=component://docs/languages.md
+func TestTypeScriptDiscriminants(t *testing.T) {
+	const model = `import type { Tag } from "./tags"
+type Kind = Tag
+export interface A { kind: "a"; ok: true; code: 1; label: string; onlyA: string; run(): A }
+export interface B { kind: Kind; ok: false; code: 2; label: string; onlyB: string }
+export type Item = A | B
+export type Packet = { id: string } & (A | B)
+export interface Pair { current: Packet; other: Packet }`
+	const head = `import type { A, Item, Pair } from "./model"
+type Cycle = Cycle
+function read(x:Item, y:Item, pair:Pair, flag:boolean) {
+`
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"branches", `if (x.kind === "a") x.onlyA; else x.onlyB`, []string{"A.onlyA", "B.onlyB"}},
+		{"reverse", `if ('a' !== x.kind) return; x.onlyA`, []string{"A.onlyA"}},
+		{"exhausted", `if(x.kind==="b" || x.kind==="c") return; x.onlyA`, []string{"A.onlyA"}},
+		{"multi", `if (x.kind === "c") x.onlyB; else x.onlyA`, []string{"B.onlyB"}},
+		{"negation", `if (!(x.kind === "a")) throw 0; x.run().onlyA`, []string{"A.onlyA", "A.run"}},
+		{"number", `return x.code === 2 ? x.onlyB : x.onlyA`, []string{"A.onlyA", "B.onlyB"}},
+		{"bool", `return x.ok === false || x.onlyA`, []string{"A.onlyA"}},
+		{"short", `return x.kind === "a" && x.onlyA`, []string{"A.onlyA"}},
+		{"conjunction", `if(x.kind==="a" && flag) x.onlyA; else x.onlyB`, []string{"A.onlyA"}},
+		{"disjunction", `if(x.kind!=="a" || flag) return; x.onlyA`, []string{"A.onlyA"}},
+		{"loop", `while(x.kind==="a" && flag) { x.onlyA; x=y }`, []string{"A.onlyA"}},
+		{"nested", `if(pair.current?.kind==="a"){ pair.current.onlyA; pair.other.onlyA }`, []string{"A.onlyA"}},
+		{"alias", `if(x.kind==="a"){ const a=x; a.onlyA }`, []string{"A.onlyA"}},
+		{"join", `if(x.kind==="a") x.label; x.label`, []string{"A.label", "A.label", "B.label"}},
+		{"invalidated", `if(x.kind==="a"){x=y; x.onlyA}`, nil},
+		{"member write", `if(pair.current.kind==="a"){pair.current=pair.other;pair.current.onlyA}`, nil},
+		{"shadow", `if(x.kind==="a"){ {const x=y; x.onlyA} y.onlyA; function later(){x.onlyA} }`, nil},
+		{"optional", `function f(a: A | { kind?: "b" }){if(a.kind!=="b")a.onlyA}`, nil},
+		{"unknown", `function f(a: A | { kind: string }){if(a.kind==="a")a.onlyA}`, nil},
+		{"cycle", `function f(a: A | { kind: Cycle }){if(a.kind==="a")a.onlyA}`, nil},
+		{"missing", `function f(a: A | { kind: Missing }){if(a.kind==="a")a.onlyA}`, nil},
+		{"inline union", `function f(a: A | { kind: "b" | "c" }){if(a.kind==="a")a.onlyA}`, []string{"A.onlyA"}},
+		{"loose", `if(x.kind=="a") x.onlyA`, nil},
+		{"callback", `function f(xs:Item[]){return xs.map(it=>it.kind==="a"?it.onlyA:it.onlyB)}`, []string{"A.onlyA", "B.onlyB"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, ext := range []string{".ts", ".tsx"} {
+					path := "read" + ext
+					g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+						{Path: "tags.ts", Content: []byte(`export type Tag = "b" | "c"`)},
+						{Path: "model.ts", Content: []byte(model)},
+						{Path: path, Content: []byte(head + tc.body + "}")},
+					}, cg.Options{Level: level})
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got []string
+					for _, r := range g.Relations() {
+						if r.Location.Path != path || (r.Kind != cg.Reads && r.Kind != cg.Calls) {
+							continue
+						}
+						n, _ := g.Node(r.Target)
+						switch n.Name {
+						case "onlyA", "onlyB", "label", "run":
+							if n.Location.Path != "model.ts" || r.Confidence != cg.Constrained || (n.Name == "run") != (r.Kind == cg.Calls) {
+								t.Fatalf("unexpected proof: %v", r)
+							}
+							got = append(got, n.QualifiedName)
+						}
+					}
+					slices.Sort(got)
+					if !slices.Equal(got, tc.want) {
+						t.Fatalf("%s %s got %v, want %v", level, ext, got, tc.want)
+					}
+				}
+			}
+		})
+	}
+}

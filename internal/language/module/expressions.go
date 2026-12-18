@@ -80,9 +80,17 @@ type valueResolver struct {
 // Both annotated call receivers and member reads ask for the type at
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
-	if t, ok := v.graph.Narrowed[site.Path][site.Span]; ok {
+	if t := v.graph.Narrowed[site.Path][site.Span].Instance; t.Known() {
 		return semantic.TypeSet{t}, nil
 	}
+	types, err := v.inferValue(site, read, member)
+	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Narrowed[site.Path]) == 0 {
+		return types, err
+	}
+	return v.narrow(site, types[0])
+}
+
+func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
 	f := v.files[site.Path]
 	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
 	if !guard {
@@ -141,7 +149,7 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 		input = inputs[0]
 	}
 	t, err := v.apply(f, expr, input, read, member)
-	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+	if err != nil || !t.Known() {
 		return nil, err
 	}
 	return semantic.TypeSet{t}, nil
@@ -182,7 +190,7 @@ func element(t semantic.Type) semantic.Type {
 
 func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input semantic.Type, read semantic.ReadType, member semantic.ReadMember) (semantic.Type, error) {
 	switch expr.Op {
-	case semantic.NamedType, semantic.ObjectType, semantic.ConstructedType:
+	case semantic.NamedType, semantic.ObjectType, semantic.ConstructedType, semantic.CompoundType:
 		return v.declared(f, expr, read)
 	case semantic.ReceiverValue:
 		owner := semantic.EnclosingDeclaration(f, expr.Input)
@@ -216,8 +224,7 @@ func (v *valueResolver) apply(f semantic.Facts, expr semantic.ValueExpr, input s
 		targets := v.graph.Callables[semantic.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 		return v.resultType(targets, input, expr.Op, read)
 	case semantic.MemberValue:
-		matches := member(memberKey(f, expr)).Members
-		return v.resultType(memberBindings(v.files, matches, pkg.Reads), input, expr.Op, read)
+		return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Reads), expr.Op, read)
 	}
 	return semantic.Type{}, nil
 }
@@ -236,17 +243,31 @@ func (v *valueResolver) methodResult(f semantic.Facts, input semantic.Type, expr
 			return element(input), nil
 		}
 	}
-	matches := member(memberKey(f, expr)).Members
-	if len(matches) != 1 {
-		return semantic.Type{}, nil
+	return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Calls), expr.Op, read)
+}
+
+// +spec=Preserve the operator across a member chain. If a contributing
+// declaration has no result proof, its sibling cannot stand in for it.
+// +link=component://docs/languages.md
+func (v *valueResolver) memberResult(selected semantic.Selection, op semantic.ValueOp, read semantic.ReadType) (semantic.Type, error) {
+	if len(selected.Parts) == 0 {
+		if len(selected.Members) != 1 {
+			return semantic.Type{}, nil
+		}
+		return v.resultType([]bindingTarget{selected.Members[0].BindingTarget}, selected.Receiver, op, read)
 	}
-	target := matches[0].BindingTarget
-	if d := v.files[target.Path].Declarations[target.Declaration]; d.Kind != "method" || accessor(d) != "" {
-		return semantic.Type{}, nil
+	parts := make([]semantic.Type, 0, len(selected.Parts))
+	for _, part := range selected.Parts {
+		t, err := v.memberResult(part, op, read)
+		if err != nil || !t.Known() {
+			return semantic.Type{}, err
+		}
+		parts = append(parts, t)
 	}
-	// An annotated method describes the return contract, not runtime dispatch.
-	target.Confidence = target.Confidence.Weaker(semantic.Constrained)
-	return v.resultType([]bindingTarget{target}, input, expr.Op, read)
+	if len(parts) == 1 {
+		return parts[0], nil
+	}
+	return compoundType(selected.Receiver.Compound.Kind, parts), nil
 }
 
 func (v *valueResolver) resultType(targets []bindingTarget, receiver semantic.Type, op semantic.ValueOp, read semantic.ReadType) (semantic.Type, error) {
@@ -272,7 +293,7 @@ func (v *valueResolver) resultType(targets []bindingTarget, receiver semantic.Ty
 	} else {
 		t, err = v.declared(owner, annotation, read)
 	}
-	if err == nil && receiver.Symbol.Anchor.IsDeclaration() && !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+	if err == nil && receiver.Symbol.Anchor.IsDeclaration() && !t.Known() {
 		t, err = v.memberArgument(receiver, target.Ref, annotation, read)
 	}
 	t.Confidence = t.Confidence.Weaker(target.Confidence)

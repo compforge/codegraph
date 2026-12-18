@@ -54,10 +54,10 @@ func (v *valueResolver) callbackType(f semantic.Facts, hint semantic.CallbackPar
 		return nil, nil
 	}
 	t := resolved[hint.Position]
-	if !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+	if !t.Known() {
 		t, err = v.memberArgument(owner, m.Ref, typ, read)
 	}
-	if err != nil || !t.Symbol.Anchor.IsDeclaration() && t.Structural.Path == "" {
+	if err != nil || !t.Known() {
 		return nil, err
 	}
 	t.Confidence = t.Confidence.Weaker(confidence).Weaker(m.Confidence)
