@@ -97,11 +97,12 @@ type Type struct {
 	// An expression is a symbolic type until a use supplies its bindings.
 	Expression *TypeExpression
 	TypeReference
-	Parameter  TypeParameter
-	Bindings   TypeMapper
-	Symbol     SymbolID
-	Layers     []TypeLayer
-	Filters    []MemberFilter
+	Parameter TypeParameter
+	Bindings  TypeMapper
+	Symbol    SymbolID
+	Layers    []TypeLayer
+	MemberRules
+	Literal    *Literal
 	Structural ExpressionKey
 	Compound   *Composition[Type]
 	Confidence Confidence
@@ -166,6 +167,9 @@ func (f *ValueGraph) Charge(count int) error {
 }
 
 func (old Type) SameType(next Type) bool {
+	if old.Literal != next.Literal && (old.Literal == nil || next.Literal == nil || *old.Literal != *next.Literal) {
+		return false
+	}
 	if old.Expression != next.Expression && (old.Expression == nil || next.Expression == nil || *old.Expression != *next.Expression) {
 		return false
 	}
@@ -175,7 +179,7 @@ func (old Type) SameType(next Type) bool {
 			return false
 		}
 	}
-	return old.Intrinsic == next.Intrinsic && old.TypeReference.equal(next.TypeReference) &&
+	return old.Intrinsic == next.Intrinsic && old.Presence == next.Presence && old.TypeReference.equal(next.TypeReference) &&
 		old.Parameter == next.Parameter && old.Bindings.Equal(next.Bindings) &&
 		old.Symbol == next.Symbol && old.Structural == next.Structural &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)

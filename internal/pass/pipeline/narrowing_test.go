@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -93,7 +94,7 @@ export type Both = A | B`
 			var guards int
 			for _, block := range flow.Blocks {
 				for _, edge := range block.Successors {
-					if edge.Guard != nil && edge.Guard.Kind == ir.LiteralEquality && edge.Guard.Member == "kind" && edge.Guard.Positive == edge.Truth {
+					if edge.Guard != nil && edge.Guard.Kind == ir.LiteralMatch && edge.Guard.Member == "kind" && edge.Guard.Positive == edge.Truth {
 						guards++
 					}
 				}
@@ -106,8 +107,8 @@ export type Both = A | B`
 				x := strings.Index(src, "x."+name)
 				root := ir.Span{Start: x, End: x + 1}
 				got := c.Conditions["read.ts"][root]
-				want := ir.Predicate{Kind: ir.LiteralEquality, Member: "kind", Value: ir.Literal{Kind: "string", Value: "a"}, Positive: name == "left"}
-				if len(got) != 1 || got[0] != want {
+				want := ir.Predicate{Kind: ir.LiteralMatch, Member: "kind", Values: ir.LiteralSet{{Kind: "string", Value: "a"}: {}}, Positive: name == "left"}
+				if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 					t.Fatalf("%s: %v", name, got)
 				}
 				if _, ok := c.Values.Lookup(ir.ExpressionKey{Path: "read.ts", Span: root}); ok {

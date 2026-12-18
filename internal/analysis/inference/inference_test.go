@@ -79,7 +79,7 @@ func TestTypeSetKeepsApplicationSites(t *testing.T) {
 func TestTypeSetKeepsMemberFilters(t *testing.T) {
 	var set ir.TypeSet
 	with := func(include bool, name string) ir.Type {
-		return ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, Filters: []ir.MemberFilter{{Include: include, Names: []string{name}}}, Confidence: ir.Constrained}
+		return ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, MemberRules: ir.MemberRules{Filters: []ir.MemberFilter{{Include: include, Names: []string{name}}}}, Confidence: ir.Constrained}
 	}
 	if !set.Merge(with(true, "run")) || set.Merge(with(true, "run")) || !set.Merge(with(false, "run")) || !set.Merge(with(true, "stop")) || len(set) != 3 {
 		t.Fatalf("unexpected member filters: %+v", set)

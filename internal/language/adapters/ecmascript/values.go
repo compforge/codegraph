@@ -42,7 +42,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		at := Span{Start: int(fact.NameStartByte), End: int(fact.NameEndByte)}
 		switch fact.NodeType {
 		case "type_alias_declaration":
-			types.recordDomain(at, &fact)
+			types.recordDomain(at, &fact, false)
 			if len(fact.Operands) == 1 {
 				flow.Values[at] = types.valueType(types.node(fact.Operands[0]))
 			}
@@ -168,10 +168,13 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	overloads := map[overload]bool{}
 	arguments := syntax.ArgumentsByCall(facts.CallArguments)
+	contexts := map[Span]literalContext{}
 	syntax.Walk(root, func(n *gts.Node) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		switch n.Type(lang) {
+		case "as_expression", "type_assertion", "satisfies_expression":
+			types.recordAssertion(n, operand, contexts)
 		case "tuple_type":
 			types.recordTuple(n)
 		case "type_parameter":
@@ -202,12 +205,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				return
 			}
 			at := Span{Start: int(base.StartByte()), End: int(args.EndByte())}
-			for i := 0; i < args.NamedChildCount(); i++ {
-				arg := args.NamedChild(i)
-				if arg.Type(lang) != "comment" {
-					flow.TypeArguments[at] = append(flow.TypeArguments[at], types.valueType(arg))
-				}
-			}
+			types.recordTypeArguments(at, args)
 		case "function_signature", "method_signature", "function_declaration", "method_definition":
 			scope, name := n.Parent(), field("name")
 			if scope == nil || name == nil {
@@ -409,6 +407,9 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				}
 				flow.Values[span] = expr
 			}
+		}
+		if contexts[span] != 0 {
+			types.recordLiteralContext(n, span, contexts)
 		}
 	})
 	// No single body describes a merged interface.

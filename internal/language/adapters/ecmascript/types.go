@@ -159,7 +159,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "readonly_type":
 		case "array_type":
-			if len(v.Filters) != 0 {
+			if len(v.Filters) != 0 || v.Presence != ir.DeclaredPresence {
 				return ir.ValueExpr{}
 			}
 			v.Layers = append(v.Layers, ir.ArrayLayer)
@@ -204,6 +204,24 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 				return ir.ValueExpr{}
 			}
 			v.Op = ir.IntrinsicValue
+			return v
+		case "import_type":
+			name := n.ChildByFieldName("qualifier", lang)
+			if n.HasError() || name == nil || name.Type(lang) != "type_identifier" {
+				return ir.ValueExpr{}
+			}
+			v.Op, v.Name, v.Input = ir.NamedType, name.Text(f.Source), syntax.NodeSpan(name)
+			// Inline imports have no generic_type fact. Keep their arguments
+			// at this application, separate from the imported declaration.
+			for i := 0; i < n.NamedChildCount(); i++ {
+				args := n.NamedChild(i)
+				if args.Type(lang) != "type_arguments" {
+					continue
+				}
+				v.Application = syntax.NodeSpan(n)
+				r.recordTypeArguments(v.Application, args)
+				break
+			}
 			return v
 		case "type_identifier":
 			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
@@ -254,12 +272,20 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 			r.recordIndex(fact, v)
 		}
 		return nil
-	case "Readonly":
+	case "Readonly", "Partial", "Required":
 		if shadowed() {
 			break
 		}
 		if len(args) != 1 {
 			return nil
+		}
+		if v.Presence == ir.DeclaredPresence {
+			switch text {
+			case "Partial":
+				v.Presence = ir.OptionalMembers
+			case "Required":
+				v.Presence = ir.RequiredMembers
+			}
 		}
 		return r.node(args[0])
 	case "Map", "ReadonlyMap":
@@ -306,7 +332,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		if shadowed() {
 			break
 		}
-		if len(args) != 1 || len(v.Filters) != 0 {
+		if len(args) != 1 || len(v.Filters) != 0 || v.Presence != ir.DeclaredPresence {
 			return nil
 		}
 		layer := ir.IterableLayer
@@ -322,6 +348,22 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 
 	v.Application = Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
 	return syntax.NodeAtExactRange(r.root, fact.NameStartByte, fact.NameEndByte)
+}
+
+// Heritage clauses and inline imports spell their arguments outside
+// generic_type. Each application owns the same ordered slot representation.
+func (r *typeReader) recordTypeArguments(at Span, args *gts.Node) {
+	flow := r.f.Values
+	if _, ok := flow.TypeArguments[at]; ok {
+		return
+	}
+	var slots []ir.ValueExpr
+	for i := 0; i < args.NamedChildCount(); i++ {
+		if arg := args.NamedChild(i); arg.Type(r.lang) != "comment" {
+			slots = append(slots, r.valueType(arg))
+		}
+	}
+	flow.TypeArguments[at] = slots
 }
 
 // Canopy does not expose the slots of tuple_type. Detach each fixed

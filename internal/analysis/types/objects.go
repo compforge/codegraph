@@ -86,7 +86,7 @@ func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, visited map[eva
 	if !present {
 		return ir.Selection{Receiver: base, Known: true}, nil
 	}
-	if !required {
+	if !base.Presence.Required(required) {
 		return ir.Selection{}, nil
 	}
 	members, err := p.Members(base, name)
