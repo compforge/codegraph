@@ -1,10 +1,10 @@
 package module
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
 // ForwardExport uses the defining document's resolved targets and confidence.
 // A namespace export retains its own source item without flattening members.
-func (r Rules) ForwardExport(g *semantic.Graph, key semantic.ExportKey, site semantic.ImportSite, typeOnly bool, limit int) error {
+func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, typeOnly bool, limit int) error {
 	ns := &NamespaceIndex{g.Index, r.Policy}
 	f := ns.Files[key.Path]
 	imp := f.Imports[site.Import]
@@ -13,7 +13,7 @@ func (r Rules) ForwardExport(g *semantic.Graph, key semantic.ExportKey, site sem
 		return nil
 	}
 	targets := ns.ModulePaths(f, imp)
-	rule := semantic.ExportRule{Key: key, Confidence: ns.ImportConfidence(f, imp, len(targets)), TypeOnly: typeOnly || binding.TypeOnly}
+	rule := ir.ExportRule{Key: key, Confidence: ns.ImportConfidence(f, imp, len(targets)), TypeOnly: typeOnly || binding.TypeOnly}
 	rule.From.Name = binding.Name
 	if binding.Name == "*" {
 		rule.From.Name = ""

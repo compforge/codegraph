@@ -3,16 +3,16 @@ package language
 import (
 	"maps"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
 	"github.com/compforge/codegraph/internal/language/module"
-	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // Prepare attaches snapshot-specific binding decisions without changing cached facts.
-func Prepare(scope semantic.BuildScope, plan semantic.AnalysisPlan) (semantic.BuildScope, []semantic.Gap) {
-	var gaps []semantic.Gap
+func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (ir.BuildScope, []ir.Gap) {
+	var gaps []ir.Gap
 	scope.Resolution, gaps = golang.ManifestResolution(scope)
 	if plan.StructureOnly {
 		return scope, gaps
@@ -30,7 +30,7 @@ func Prepare(scope semantic.BuildScope, plan semantic.AnalysisPlan) (semantic.Bu
 	}
 	scope.Resolution.Imports = maps.Clone(scope.Resolution.Imports)
 	if scope.Resolution.Imports == nil {
-		scope.Resolution.Imports = map[semantic.ImportKey]semantic.ImportResolution{}
+		scope.Resolution.Imports = map[ir.ImportKey]ir.ImportResolution{}
 	}
 	scope.Files = maps.Clone(scope.Files)
 	for p, f := range scope.Files {

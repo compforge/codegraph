@@ -1,10 +1,10 @@
 package python
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
-func valueFlow(f *Facts) *semantic.ValueFlow {
+func valueFlow(f *Facts) *ir.ValueFlow {
 	if f.Values == nil {
-		f.Values = &semantic.ValueFlow{Values: map[Span]semantic.ValueExpr{}}
+		f.Values = &ir.ValueFlow{Values: map[Span]ir.ValueExpr{}}
 	}
 	return f.Values
 }
@@ -36,8 +36,8 @@ func (d *Dialect) bindNamedValues(f *Facts) {
 			continue
 		}
 		values := valueFlow(f).Values
-		values[rhs] = semantic.ValueExpr{Op: semantic.ValueName, Name: string(f.Source[rhs.Start:rhs.End])}
-		values[b.NameSite] = semantic.ValueExpr{Op: semantic.AliasValue, Input: rhs}
-		values[call.NameSpan] = semantic.ValueExpr{Op: semantic.ValueName, Name: call.Name}
+		values[rhs] = ir.ValueExpr{Op: ir.ValueName, Name: string(f.Source[rhs.Start:rhs.End])}
+		values[b.NameSite] = ir.ValueExpr{Op: ir.AliasValue, Input: rhs}
+		values[call.NameSpan] = ir.ValueExpr{Op: ir.ValueName, Name: call.Name}
 	}
 }

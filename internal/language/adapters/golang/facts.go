@@ -1,14 +1,14 @@
 package golang
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
-type Span = semantic.Span
-type Declaration = semantic.Declaration
-type Comment = semantic.Comment
-type Import = semantic.Import
-type CallTarget = semantic.CallTarget
-type Call = semantic.Call
-type Reference = semantic.Reference
-type TypeRelation = semantic.TypeRelation
-type Facts = semantic.Facts
-type Issue = semantic.Issue
+type Span = ir.Span
+type Declaration = ir.Declaration
+type Comment = ir.Comment
+type Import = ir.Import
+type CallTarget = ir.CallTarget
+type Call = ir.Call
+type Reference = ir.Reference
+type TypeRelation = ir.TypeRelation
+type Facts = ir.Facts
+type Issue = ir.Issue

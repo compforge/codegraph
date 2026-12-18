@@ -3,18 +3,19 @@ package module
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/analysis/types"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Apply tests at the receiver load, after its type has been inferred.
 // A test constrains only the lexical root and member path that were compared.
 // +link=component://docs/analysis.md#复合类型与候选集合
-func (v *valueResolver) narrow(site semantic.ExpressionKey, t semantic.Type) (semantic.TypeSet, error) {
+func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.TypeSet, error) {
 	flow := v.files[site.Path].Values
 	root, path := flow.AccessPath(site.Span)
 	// A sequence of exclusions may exhaust a multi-valued tag. Apply all
 	// predicates on the same member together, in source order.
-	groups := make(map[string][]semantic.Discriminant)
+	groups := make(map[string][]ir.Discriminant)
 	var members []string
 	for _, test := range v.graph.Narrowed[site.Path][root].Tests {
 		if test.Path != path {
@@ -34,17 +35,17 @@ func (v *valueResolver) narrow(site semantic.ExpressionKey, t semantic.Type) (se
 			t = next
 		}
 	}
-	return semantic.TypeSet{t}, nil
+	return ir.TypeSet{t}, nil
 }
 
 // A missing proof keeps the branch. An empty result proves a contradiction.
-func (v *valueResolver) restrict(t semantic.Type, tests []semantic.Discriminant) (semantic.Type, error) {
+func (v *valueResolver) restrict(t ir.Type, tests []ir.Discriminant) (ir.Type, error) {
 	member := tests[0].Member
 	if len(t.Layers) != 0 || !t.AllowsMember(member) {
 		return t, nil
 	}
 	if err := v.graph.Values.Charge(1); err != nil {
-		return semantic.Type{}, err
+		return ir.Type{}, err
 	}
 	if t.Compound == nil {
 		matches, err := v.lookupMembers(t, member)
@@ -57,9 +58,9 @@ func (v *valueResolver) restrict(t semantic.Type, tests []semantic.Discriminant)
 		}
 		for _, value := range values {
 			if err := v.graph.Values.Charge(len(tests)); err != nil {
-				return semantic.Type{}, err
+				return ir.Type{}, err
 			}
-			excluded := slices.ContainsFunc(tests, func(test semantic.Discriminant) bool {
+			excluded := slices.ContainsFunc(tests, func(test ir.Discriminant) bool {
 				if test.Exclude {
 					return value == test.Value
 				}
@@ -69,26 +70,26 @@ func (v *valueResolver) restrict(t semantic.Type, tests []semantic.Discriminant)
 				return t, nil
 			}
 		}
-		return semantic.Type{}, nil
+		return ir.Type{}, nil
 	}
-	var parts []semantic.Type
+	var parts []ir.Type
 	for _, p := range t.Compound.Parts {
 		part, err := v.restrict(p, tests)
 		if err != nil {
-			return semantic.Type{}, err
+			return ir.Type{}, err
 		}
 		if part.Known() {
 			parts = append(parts, part)
-		} else if t.Compound.Kind == semantic.Intersection {
-			return semantic.Type{}, nil
+		} else if t.Compound.Kind == ir.Intersection {
+			return ir.Type{}, nil
 		}
 	}
 	if len(parts) == 0 {
-		return semantic.Type{}, nil
+		return ir.Type{}, nil
 	}
 	out := parts[0]
 	if len(parts) > 1 {
-		out = compoundType(t.Compound.Kind, parts)
+		out = types.Compose(t.Compound.Kind, parts)
 	}
 	out.Filters = slices.Concat(t.Filters, out.Filters)
 	out.Confidence = out.Confidence.Weaker(t.Confidence)
@@ -96,8 +97,8 @@ func (v *valueResolver) restrict(t semantic.Type, tests []semantic.Discriminant)
 }
 
 // Only an unambiguous chain of type aliases can prove a closed domain.
-func (v *valueResolver) literalDomain(ref semantic.Ref) ([]semantic.Literal, error) {
-	seen := map[semantic.Ref]bool{}
+func (v *valueResolver) literalDomain(ref ir.Ref) ([]ir.Literal, error) {
+	seen := map[ir.Ref]bool{}
 	for !seen[ref] {
 		f := v.files[ref.Path]
 		if f.Values == nil {

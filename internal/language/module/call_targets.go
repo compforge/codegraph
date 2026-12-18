@@ -3,24 +3,24 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Call, g *semantic.Graph, site *semantic.CallSite, ns *NamespaceIndex, limit int) ([]semantic.UseBinding, error) {
+func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Graph, site *ir.CallSite, ns *NamespaceIndex, limit int) ([]ir.UseBinding, error) {
 	files := g.Scope.Files
-	var proofs []semantic.UseBinding
-	source := semantic.SourceRef(f.Path, site.Owner)
+	var proofs []ir.UseBinding
+	source := ir.SourceRef(f.Path, site.Owner)
 	// Use the same selector span and type proof as the member reference.
 	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
-		selection := g.Selections[semantic.SourceLocation{Path: f.Path, Span: call.NameSpan}]
+		selection := g.Selections[ir.SourceLocation{Path: f.Path, Span: call.NameSpan}]
 		if selection.Known {
 			for _, match := range selectUse(files, selection, pkg.Calls).Members {
 				basis := "receiver_binding"
 				if match.Inherited {
 					basis = "inherited_method"
 				}
-				proofs = append(proofs, semantic.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(semantic.Constrained), Basis: basis})
+				proofs = append(proofs, ir.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(ir.Constrained), Basis: basis})
 			}
 			return proofs, nil
 		}
@@ -28,7 +28,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 	type proofKey struct {
 		Target     Ref
 		Basis      string
-		Confidence semantic.Confidence
+		Confidence ir.Confidence
 	}
 	seen := map[proofKey]bool{}
 	for _, hint := range call.Targets {
@@ -45,7 +45,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 		}
 		var classes []bindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			types := g.Values.Read(semantic.ExpressionKey{Path: f.Path, Span: hint.Annotation})
+			types := g.Values.Read(ir.ExpressionKey{Path: f.Path, Span: hint.Annotation})
 			for _, typ := range types {
 				target := typ.Symbol.Anchor
 				if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
@@ -59,7 +59,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 				for owner := site.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
 					d := f.Declarations[owner]
 					if d.Kind == "class" && d.Name == typeName {
-						classes = append(classes, bindingTarget{Ref: semantic.SourceRef(f.Path, owner), Confidence: semantic.Exact})
+						classes = append(classes, bindingTarget{Ref: ir.SourceRef(f.Path, owner), Confidence: ir.Exact})
 						break
 					}
 				}
@@ -101,7 +101,7 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 				// A signature or an unrelated object literal cannot supply
 				// an implementation by spelling alone.
 				if d.Kind == "method" && d.Name == hint.Name && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "class" && !isStatic(f, d) {
-					targets = append(targets, bindingTarget{Ref: semantic.SourceRef(f.Path, i), Confidence: semantic.Speculative})
+					targets = append(targets, bindingTarget{Ref: ir.SourceRef(f.Path, i), Confidence: ir.Speculative})
 				}
 			}
 		}
@@ -110,9 +110,9 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 				continue
 			}
 			basis := hint.Basis
-			confidence := semantic.Constrained
+			confidence := ir.Constrained
 			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = semantic.Speculative
+				confidence = ir.Speculative
 			}
 			if inherited[target.Ref] {
 				basis = "inherited_method"
@@ -128,12 +128,12 @@ func resolveCallTargets(ctx context.Context, f semantic.Facts, call semantic.Cal
 			}
 			seen[proof] = true
 
-			proofs = append(proofs, semantic.UseBinding{Target: target.Ref, Confidence: confidence, Basis: basis})
+			proofs = append(proofs, ir.UseBinding{Target: target.Ref, Confidence: confidence, Basis: basis})
 		}
 	}
 	return proofs, nil
 }
 
-func isStatic(f semantic.Facts, d semantic.Declaration) bool {
+func isStatic(f ir.Facts, d ir.Declaration) bool {
 	return f.Values != nil && f.Values.Static[d.NameSpan]
 }

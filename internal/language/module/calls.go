@@ -3,10 +3,10 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	files := g.Scope.Files
 	ns := &NamespaceIndex{g.Index, r.Policy}
 	for _, path := range paths {
@@ -20,7 +20,7 @@ func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, lim
 				return err
 			}
 			if len(proofs) == 0 && !call.Blocked {
-				proofs = g.Callables[semantic.SourceLocation{Path: path, Span: call.NameSpan}].Proofs()
+				proofs = g.Callables[ir.SourceLocation{Path: path, Span: call.NameSpan}].Proofs()
 			}
 			if len(proofs) > 0 {
 				if err := g.BindCall(site, limit, proofs...); err != nil {
@@ -32,8 +32,8 @@ func (r Rules) calls(ctx context.Context, g *semantic.Graph, paths []string, lim
 			site.Gap = "unresolved_call"
 			// A shadowing local may hold a proven callable. Classify an
 			// unknown local value only after checking callable evidence.
-			_, state := f.Local(semantic.Reference{Name: call.Name, Span: call.NameSpan, Kind: semantic.CallTargetUse})
-			if !call.Imported && (call.Blocked || call.Receiver != "" || state == semantic.Shadowed) {
+			_, state := f.Local(ir.Reference{Name: call.Name, Span: call.NameSpan, Kind: ir.CallTargetUse})
+			if !call.Imported && (call.Blocked || call.Receiver != "" || state == ir.Shadowed) {
 				site.Gap = "dynamic_call"
 			}
 		}

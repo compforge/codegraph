@@ -1,6 +1,6 @@
 package ecmascript
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
-type Span = semantic.Span
-type Facts = semantic.Facts
+type Span = ir.Span
+type Facts = ir.Facts

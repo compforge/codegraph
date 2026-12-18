@@ -1,40 +1,41 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Arrows inherit the enclosing receiver. Ordinary nested functions
 // and object methods start a new receiver scope.
 // +link=component://docs/languages.md#javascript--typescript--tsx
-func classReceiver(n *gts.Node, lang *gts.Language) (semantic.ValueExpr, bool) {
+func classReceiver(n *gts.Node, lang *gts.Language) (ir.ValueExpr, bool) {
 	for p := n.Parent(); p != nil; p = p.Parent() {
 		switch p.Type(lang) {
 		case "function_expression", "function_declaration", "generator_function", "generator_function_declaration", "class", "class_declaration", "class_static_block":
-			return semantic.ValueExpr{}, false
+			return ir.ValueExpr{}, false
 		case "method_definition", "public_field_definition":
 			body := p.Parent()
 			if body == nil || body.Type(lang) != "class_body" || body.Parent() == nil {
-				return semantic.ValueExpr{}, false
+				return ir.ValueExpr{}, false
 			}
 			name := body.Parent().ChildByFieldName("name", lang)
 			if name == nil {
-				return semantic.ValueExpr{}, false
+				return ir.ValueExpr{}, false
 			}
-			expr := semantic.ValueExpr{Op: semantic.ReceiverValue, Input: syntax.NodeSpan(name)}
+			expr := ir.ValueExpr{Op: ir.ReceiverValue, Input: syntax.NodeSpan(name)}
 			for i := 0; i < p.ChildCount(); i++ {
 				if p.Child(i).Type(lang) == "static" {
-					expr.Layers = []semantic.TypeLayer{semantic.ClassValueLayer}
+					expr.Layers = []ir.TypeLayer{ir.ClassValueLayer}
 					break
 				}
 			}
 			return expr, true
 		}
 	}
-	return semantic.ValueExpr{}, false
+	return ir.ValueExpr{}, false
 }
 
 func nullish(f *Facts, lang *gts.Language, n *gts.Node) bool {
@@ -59,7 +60,7 @@ func parameterProperties(f *Facts, tree *gts.Tree, signatures []canopy.Signature
 			continue
 		}
 		at := Span{Start: int(s.NameStartByte), End: int(s.NameEndByte)}
-		i := semantic.EnclosingDeclaration(*f, at)
+		i := ir.EnclosingDeclaration(*f, at)
 		if i < 0 || f.Declarations[i].Kind != "method" || f.Declarations[i].NameSpan != at {
 			continue
 		}
@@ -83,7 +84,7 @@ func parameterProperties(f *Facts, tree *gts.Tree, signatures []canopy.Signature
 					continue
 				}
 				text := name.Text(f.Source)
-				f.Declarations = append(f.Declarations, semantic.Declaration{Kind: "field", Name: text, QualifiedName: f.Declarations[owner].QualifiedName + "." + text, Parent: owner, NameSpan: syntax.NodeSpan(name), Span: syntax.NodeSpan(node)})
+				f.Declarations = append(f.Declarations, ir.Declaration{Kind: "field", Name: text, QualifiedName: f.Declarations[owner].QualifiedName + "." + text, Parent: owner, NameSpan: syntax.NodeSpan(name), Span: syntax.NodeSpan(node)})
 				break
 			}
 		}

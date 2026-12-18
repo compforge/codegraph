@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
@@ -81,7 +81,7 @@ func (d Document) same(other Document) bool {
 	return d.Symlink == other.Symlink && d.Gitlink == other.Gitlink && bytes.Equal(d.Content, other.Content)
 }
 
-func (d Document) matches(f semantic.Facts) bool {
+func (d Document) matches(f ir.Facts) bool {
 	return d.Symlink == f.Symlink && d.Gitlink == f.Gitlink && bytes.Equal(d.Content, f.Source)
 }
 

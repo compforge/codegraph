@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
 // retainCapturedLocals promotes only lexical storage needed by a nested callable.
 // Ordinary unsupported locals remain binding evidence; a capture needs a stable
@@ -15,12 +15,12 @@ func retainCapturedLocals(f *Facts) {
 		return
 	}
 	owners := *f // Keep the original declaration slice length while promotions append to f.
-	slots := map[semantic.Span]int{}
+	slots := map[ir.Span]int{}
 	for i, b := range f.Lexical.Bindings {
 		slots[b.NameSite] = i
 	}
 	for _, r := range f.References {
-		if _, state := f.Local(r); state != semantic.Shadowed || r.Receiver != "" || r.Member {
+		if _, state := f.Local(r); state != ir.Shadowed || r.Receiver != "" || r.Member {
 			continue
 		}
 		bindings := f.Lexical.Lookup(r.Name, r.Span)
@@ -42,12 +42,12 @@ func retainCapturedLocals(f *Facts) {
 		if scope != b.Scope || !crossed {
 			continue
 		}
-		parent := semantic.EnclosingDeclaration(owners, b.Span)
+		parent := ir.EnclosingDeclaration(owners, b.Span)
 		if parent < 0 {
 			continue
 		}
 		target := len(f.Declarations)
-		f.Declarations = append(f.Declarations, semantic.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
+		f.Declarations = append(f.Declarations, ir.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
 		f.Lexical.Bindings[slots[b.NameSite]].Target = target
 	}
 }

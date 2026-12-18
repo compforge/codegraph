@@ -1,11 +1,11 @@
 package python
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
-type Span = semantic.Span
-type ImportBinding = semantic.ImportBinding
-type Import = semantic.Import
-type Facts = semantic.Facts
-type Issue = semantic.Issue
-type Statement = semantic.Statement
-type Expression = semantic.Expression
+type Span = ir.Span
+type ImportBinding = ir.ImportBinding
+type Import = ir.Import
+type Facts = ir.Facts
+type Issue = ir.Issue
+type Statement = ir.Statement
+type Expression = ir.Expression

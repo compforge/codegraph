@@ -1,13 +1,14 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *semantic.ScopeFacts) {
+func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *ir.ScopeFacts) {
 	lang := tree.Language()
 	constructors := make(map[syntax.Span]canopy.CallRef)
 	for _, ref := range facts.Calls {
@@ -39,9 +40,15 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 	visit = func(n *gts.Node, scope int) {
 		typ := n.Type(lang)
 		if params := n.ChildByFieldName("type_parameters", lang); params != nil {
+			owner := syntax.NodeSpan(params)
+			if name := n.ChildByFieldName("name", lang); name != nil {
+				owner = syntax.NodeSpan(name)
+			}
+			slot := 0
 			for i := 0; i < params.NamedChildCount(); i++ {
 				if id := params.NamedChild(i).ChildByFieldName("name", lang); id != nil {
-					l.AddTypeParameter(id.Text(f.Source), syntax.NodeSpan(n), syntax.NodeSpan(id))
+					l.AddTypeParameter(id.Text(f.Source), syntax.NodeSpan(n), syntax.NodeSpan(id), ir.TypeParameter{Owner: ir.SourceLocation{Path: f.Path, Span: owner}, Slot: slot})
+					slot++
 				}
 			}
 		}

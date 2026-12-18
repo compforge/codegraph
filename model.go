@@ -1,12 +1,10 @@
 package codegraph
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"sort"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -73,7 +71,7 @@ func cloneNode(n Node) Node {
 }
 
 func declarationKind(kind string) (NodeKind, error) {
-	if concrete := semantic.ConcreteKind(kind); concrete != "" {
+	if concrete := ir.ConcreteKind(kind); concrete != "" {
 		return NodeKind(concrete), nil
 	}
 	return "", fmt.Errorf("unsupported declaration kind %q", kind)
@@ -158,16 +156,6 @@ type Diagnostic = pkg.Diagnostic
 
 type OutlineCoverage = pkg.OutlineCoverage
 
-func extractionDiagnostic(f semantic.Facts, issue semantic.Issue) Diagnostic {
-	d := Diagnostic{Code: issue.Code, Message: issue.Message, Subject: DiagnosticSubject(issue.Subject),
-		Relation: RelationKind(issue.Relation), Location: location(f, issue.Span)}
-	if issue.Outline != nil {
-		outline := OutlineCoverage(*issue.Outline)
-		d.Outline = &outline
-	}
-	return d
-}
-
 func cloneDiagnostics(in []Diagnostic) []Diagnostic {
 	out := append([]Diagnostic(nil), in...)
 	for i := range out {
@@ -218,34 +206,6 @@ func cloneReport(r BuildReport) BuildReport {
 	return r
 }
 
-// DocumentID identifies a document node by its snapshot-relative logical path.
-func DocumentID(name string) string { return "document:" + name }
-
-// declarationID is shared by early detached results and published nodes.
-func declarationID(path string, kind NodeKind, qualifiedName string, start int) string {
-	return "node:" + identity(path, kind, qualifiedName, start)
-}
-
-func identity(parts ...any) string {
-	b, _ := json.Marshal(parts)
-	h := sha256.Sum256(b)
-	return fmt.Sprintf("%x", h[:])
-}
-
-func location(f semantic.Facts, span semantic.Span) Location {
-	line := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.Start })
-	endLine := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.End })
-	if endLine == 0 {
-		endLine = 1
-	}
-	return Location{Path: f.Path, StartByte: span.Start, EndByte: span.End, Line: line, Column: span.Start - f.LineStarts[line-1] + 1, EndLine: endLine, EndColumn: span.End - f.LineStarts[endLine-1] + 1}
-}
-
-func locationPtr(f semantic.Facts, span semantic.Span) *Location {
-	loc := location(f, span)
-	return &loc
-}
-
 const (
 	Uses = pkg.Uses
 
@@ -275,3 +235,6 @@ const (
 
 	BindsTo = pkg.BindsTo
 )
+
+// DocumentID identifies a document node by its snapshot-relative logical path.
+func DocumentID(name string) string { return emission.DocumentID(name) }

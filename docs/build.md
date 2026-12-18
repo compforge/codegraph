@@ -36,7 +36,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 若还要排除部分输入或只发布部分声明，再配置 [Admission](admission.md)，此时跨文件关系也可能随端点被过滤。
 
 三个级别共享提取过程。比较计划时可向不同 Builder 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
-详见[分析目标与执行计划](compiler.md#分析目标与执行计划)。
+详见[分析目标与执行计划](pass.md#分析目标与执行计划)。
 
 ## 准备材料
 
@@ -109,7 +109,7 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 
 完整图可保留外部 `Import` 和 `CallSite` 的源码位置，既不创建外部声明，也不将已识别的外部目标计为未解析缺口。
 外部调用、引用与类型关系计入 `RawUses`，被排除的语义候选不消耗 `Uses`。
-导航记录是否发布由[分析计划](compiler.md#分析目标与执行计划)和[发布策略](admission.md#发布实体选择)共同决定。
+导航记录是否发布由[分析计划](pass.md#分析目标与执行计划)和[发布策略](admission.md#发布实体选择)共同决定。
 
 ## 按种子 Document 构建局部图
 
@@ -326,11 +326,13 @@ opts := codegraph.Options{
 | 预算 | 计量口径 |
 |---|---|
 | `RawUses` | 已接纳材料的调用、引用、类型关系及资源引用，包含外部使用 |
-| `Uses` | [实际参与语义解析的候选](../internal/semantic/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
+| `Uses` | [实际参与语义解析的候选](../internal/ir/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
 | `Entities`、`Relations`、`Evidence` | 本轮语义图的实体、关系和证据。语言 Pass 展开候选时使用剩余证据额度 |
 | `TypeSteps`、`FlowSteps` | [联合推导与数据流求解](analysis.md#固定点求解)中任务执行、候选处理和状态传播的工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
-BuildReport.Materials / Analysis / Selection / Publication 区分材料、分析规模、选择理由与公开对象。
+`BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 包含语义分析和 Graph Lowering 写入 IR 的实体、关系和证据。
+`Selection` 记录选择理由与步数，`Publication` 统计公共值生成和索引建立的成本。
+即使 `O0` 跳过依赖分析和 Lowering，声明仍经过[实体选择和图生成](backend.md#图生成与准入)。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、
 诊断及规模计数。查询额度独立于构图预算。

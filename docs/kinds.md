@@ -95,7 +95,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 ## 分析事实与 lowering
 
-Lowering 将[语义图上的绑定和角色](compiler.md#依赖发现与细化)转换为公共图词汇。
+Lowering 将[语义图上的绑定和角色](analysis.md#依赖发现与细化)转换为公共图词汇。
 以 Go 的 `ID(Input())` 为例，若 `ID` 绑定到类型，外层表达式贡献 `uses_type`，内层贡献 `calls`。
 发布导航信息时还会得到 `TypeUse` 和 `CallSite`。每个角色都有自己的证据，语法上的括号不足以决定关系。
 
@@ -125,7 +125,7 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 `O2` 可保留没有目标的发生点，`O1` 优先保留有跨文件目标的发生点，`O0` 跳过使用解析。
 `AnalysisAdmission()` 进一步省略发生点，依赖关系无需借助中间节点才能成立。
 
-[语义候选](../internal/semantic/candidates.go)由分析计划和[仓内范围](build.md#仓内目标与外部依赖)共同确定。
+[语义候选](../internal/ir/candidates.go)由分析计划和[仓内范围](build.md#仓内目标与外部依赖)共同确定。
 语法记录、参与绑定的候选和发布对象分别计费，见[构建预算](build.md#构建预算)。
 
 调用和被调名称都未解析时，使用解析器提供的名称字节范围合并同一个调用点的诊断。

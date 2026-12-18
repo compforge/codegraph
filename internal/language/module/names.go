@@ -3,24 +3,24 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (v moduleBinder) bindName(f semantic.Facts, r semantic.Reference) (semantic.ReferenceBinding, error) {
+func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding, error) {
 	if _, ok := f.Lexical.InlineImport(r.Span); ok {
 		targets, _, err := v.useImportTargets(f, r.Name, "", r.Span, allDeclarations)
-		return semantic.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
+		return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
 	refs, confidence := v.lexicalReferenceTargets(f, r)
 	if len(refs) > 0 {
-		result := semantic.ReferenceBinding{Basis: "lexical_binding"}
+		result := ir.ReferenceBinding{Basis: "lexical_binding"}
 		for _, ref := range refs {
 			result.Targets = append(result.Targets, bindingTarget{Ref: ref, Confidence: confidence})
 		}
 		return result, nil
 	}
-	if _, state := f.Local(r); state == semantic.NotApplicable {
+	if _, state := f.Local(r); state == ir.NotApplicable {
 		space := valueDeclarations
 		if r.UseKind() == pkg.UsesType {
 			space = typeDeclarations
@@ -29,18 +29,18 @@ func (v moduleBinder) bindName(f semantic.Facts, r semantic.Reference) (semantic
 			}
 		}
 		targets, state, err := v.useImportTargets(f, r.Name, r.Receiver, r.Span, space)
-		if err != nil || state != semantic.NotApplicable {
-			return semantic.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
+		if err != nil || state != ir.NotApplicable {
+			return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 		}
 	}
 
 	if r.Receiver != "" || r.Member {
-		return semantic.ReferenceBinding{}, nil // requires a receiver
+		return ir.ReferenceBinding{}, nil // requires a receiver
 	}
-	return semantic.ReferenceBinding{Reason: "name_not_bound"}, nil
+	return ir.ReferenceBinding{Reason: "name_not_bound"}, nil
 }
 
-func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) names(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	binder := moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
@@ -72,7 +72,7 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			at := semantic.SourceLocation{Path: path, Span: call.NameSpan}
+			at := ir.SourceLocation{Path: path, Span: call.NameSpan}
 			if _, ok := g.Names[at]; ok || call.Blocked {
 				continue
 			}
@@ -88,7 +88,7 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 				}
 			}
 			if len(targets) > 0 {
-				if err := g.BindName(at, semantic.NameBinding{Targets: targets}, limit); err != nil {
+				if err := g.BindName(at, ir.NameBinding{Targets: targets}, limit); err != nil {
 					return err
 				}
 			}
@@ -97,26 +97,26 @@ func (r Rules) names(ctx context.Context, g *semantic.Graph, paths []string, lim
 	return ctx.Err()
 }
 
-func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, limit int) error {
+func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) error {
 	// Expression operands include private lexical sites that have no
 	// publishable reference. Type-only imports cannot supply a value.
-	record := func(site semantic.Span, expr semantic.ValueExpr) error {
+	record := func(site ir.Span, expr ir.ValueExpr) error {
 		if err := binder.ctx.Err(); err != nil {
 			return err
 		}
-		at := semantic.SourceLocation{Path: f.Path, Span: site}
+		at := ir.SourceLocation{Path: f.Path, Span: site}
 		if _, exists := g.Names[at]; exists {
 			return nil
 		}
 		binder.limit = g.Remaining(limit)
-		var b semantic.NameBinding
+		var b ir.NameBinding
 		var err error
-		if expr.Op == semantic.MemberValue {
+		if expr.Op == ir.MemberValue {
 			// Only a module binding can resolve a selector before inference.
 			// Preserve the name token for calls and bind the full operand here.
 			if item, ok := f.Lexical.InlineImport(expr.Selector); ok {
 				b.Targets, _, err = binder.itemTargets(item.Ref(f.Path), expr.Name, false, valueDeclarations)
-			} else if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
+			} else if base := f.Values.Values[expr.Input]; base.Op == ir.ValueName {
 				b, err = binder.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
 			}
 			if len(b.Targets) == 0 {
@@ -144,9 +144,9 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 	}
 	for span, expr := range f.Values.Values {
 		switch expr.Op {
-		case semantic.CallResult, semantic.ConstructedType:
+		case ir.CallResult, ir.ConstructedType:
 			span = expr.Input
-		case semantic.ValueName, semantic.MemberValue:
+		case ir.ValueName, ir.MemberValue:
 		default:
 			continue
 		}
@@ -157,28 +157,28 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 	return nil
 }
 
-func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at semantic.Span, space lookupSpace) (semantic.NameBinding, error) {
+func (v moduleBinder) resolveName(f ir.Facts, name, qualifier string, at ir.Span, space lookupSpace) (ir.NameBinding, error) {
 	local := name
 	if qualifier != "" {
 		local = qualifier
 	}
 	bs := v.namespaces.VisibleBindings(f, local, at, space.meaning())
-	if targets, state, err := v.importTargets(f, bs, name, qualifier != "", space); err != nil || state != semantic.NotApplicable {
-		return semantic.NameBinding{Targets: targets}, err
+	if targets, state, err := v.importTargets(f, bs, name, qualifier != "", space); err != nil || state != ir.NotApplicable {
+		return ir.NameBinding{Targets: targets}, err
 	}
-	var b semantic.NameBinding
+	var b ir.NameBinding
 	if qualifier != "" {
 		return b, nil
 	}
 	if len(bs) == 1 {
-		b.ValueSite = semantic.SourceLocation{Path: f.Path, Span: bs[0].NameSite}
+		b.ValueSite = ir.SourceLocation{Path: f.Path, Span: bs[0].NameSite}
 	}
 	for _, decl := range bs {
 		if decl.Target < 0 {
 			b.Targets = nil
 			return b, nil
 		}
-		b.Targets = append(b.Targets, bindingTarget{Ref: semantic.DeclarationRef(f.Path, decl.Target), Confidence: semantic.Exact})
+		b.Targets = append(b.Targets, bindingTarget{Ref: ir.DeclarationRef(f.Path, decl.Target), Confidence: ir.Exact})
 	}
 	return b, nil
 }

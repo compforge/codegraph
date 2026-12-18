@@ -3,8 +3,8 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/pass"
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/pass"
 )
 
 // Rules capture only the language policy. Each invocation receives the graph
@@ -24,10 +24,10 @@ func (r Rules) BasePasses() pass.Set {
 	}
 }
 
-func (r Rules) imports(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) imports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	ns := &NamespaceIndex{g.Index, r.Policy}
 	if ns.BoundImports == nil {
-		ns.BoundImports = make(map[Ref]semantic.BoundImport)
+		ns.BoundImports = make(map[Ref]ir.BoundImport)
 	}
 	files := g.Scope.Files
 	for _, path := range paths {
@@ -47,6 +47,6 @@ func (r Rules) imports(ctx context.Context, g *semantic.Graph, paths []string, l
 	return nil
 }
 
-func (r Rules) heritage(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) heritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))
 }

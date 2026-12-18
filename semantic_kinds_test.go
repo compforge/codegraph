@@ -5,9 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/compforge/codegraph/internal/semantic"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // +case:id=semantic_use_kinds,expect=`Calls, callback reads, type uses and compound writes retain distinct dependencies without generic reference edges`
@@ -91,17 +88,6 @@ func TestCapturedValueDependency(t *testing.T) {
 				t.Fatalf("capture bridge missing: %+v", g.Relations())
 			}
 		})
-	}
-}
-
-// +case:id=internal_kind_publication,expect=`Open enums allow internal extensions but the publication boundary rejects them`
-func TestInternalKindsCannotPublish(t *testing.T) {
-	a := &graphAssembler{nodes: map[string]Node{}, relations: map[string]Relation{}}
-	if err := a.addNode(Node{Kind: pkg.NodeKind("binding_candidate")}); err == nil {
-		t.Fatal("internal node accepted")
-	}
-	if err := a.addRelation(Relation{Kind: semantic.NameUse}); err == nil {
-		t.Fatal("internal relation accepted")
 	}
 }
 

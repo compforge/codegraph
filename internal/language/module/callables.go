@@ -3,11 +3,11 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
-	aliases := make(map[semantic.SourceLocation][]bindingTarget)
+func (r Rules) callables(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	aliases := make(map[ir.SourceLocation][]bindingTarget)
 	for _, path := range paths {
 		// A result can be used in a closure even when the call has no
 		// publishable owner. The calls pass enforces publication eligibility.
@@ -15,7 +15,7 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			at := semantic.SourceLocation{Path: path, Span: call.NameSpan}
+			at := ir.SourceLocation{Path: path, Span: call.NameSpan}
 			basis := "lexical_binding"
 			if ref := g.CalleeAt(path, call.NameSpan); ref != nil && (ref.Basis == "imported_binding" || ref.Basis == "lexical_binding") {
 				basis = ref.Basis
@@ -37,7 +37,7 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 							break
 						}
 						if len(copies) > g.Remaining(limit)-len(targets) {
-							return semantic.ErrEvidenceLimit
+							return ir.ErrEvidenceLimit
 						}
 						targets = append(targets, copies...)
 					}
@@ -46,7 +46,7 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 					targets = aliasFunctions(ctx, g, b.ValueSite, aliases)
 				}
 			}
-			if err := g.BindCallable(at, semantic.CallableBinding{Targets: targets, Basis: basis}, limit); err != nil {
+			if err := g.BindCallable(at, ir.CallableBinding{Targets: targets, Basis: basis}, limit); err != nil {
 				return err
 			}
 		}
@@ -54,7 +54,7 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 	return ctx.Err()
 }
 
-func functions(g *semantic.Graph, b semantic.NameBinding) []bindingTarget {
+func functions(g *ir.Graph, b ir.NameBinding) []bindingTarget {
 	var targets []bindingTarget
 	for _, t := range b.Targets {
 		if !t.IsDeclaration() {
@@ -70,14 +70,14 @@ func functions(g *semantic.Graph, b semantic.NameBinding) []bindingTarget {
 
 // Use the value at the right-hand side of this particular store. An
 // immutable alias can then be followed independently of subsequent stores.
-func copiedFunctions(ctx context.Context, g *semantic.Graph, path string, site semantic.Span, cache map[semantic.SourceLocation][]bindingTarget) []bindingTarget {
-	at := semantic.SourceLocation{Path: path, Span: site}
+func copiedFunctions(ctx context.Context, g *ir.Graph, path string, site ir.Span, cache map[ir.SourceLocation][]bindingTarget) []bindingTarget {
+	at := ir.SourceLocation{Path: path, Span: site}
 	if input, ok := g.Scope.Files[path].Values.Copies[site]; ok {
 		at.Span = input
 		b := g.Names[at]
 		if targets := functions(g, b); len(targets) > 0 {
 			for i := range targets {
-				targets[i].Confidence = targets[i].Confidence.Weaker(semantic.Constrained)
+				targets[i].Confidence = targets[i].Confidence.Weaker(ir.Constrained)
 			}
 			return targets
 		}
@@ -88,8 +88,8 @@ func copiedFunctions(ctx context.Context, g *semantic.Graph, path string, site s
 
 // Follow only immutable value copies. Cache each definition, including
 // failures, so a cycle terminates and shared chains are visited once.
-func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLocation, cache map[semantic.SourceLocation][]bindingTarget) []bindingTarget {
-	var chain []semantic.SourceLocation
+func aliasFunctions(ctx context.Context, g *ir.Graph, at ir.SourceLocation, cache map[ir.SourceLocation][]bindingTarget) []bindingTarget {
+	var chain []ir.SourceLocation
 	var targets []bindingTarget
 	for at.End > at.Start && ctx.Err() == nil {
 		if cached, ok := cache[at]; ok {
@@ -101,16 +101,16 @@ func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLo
 			break
 		}
 		expr := values.Values[at.Span]
-		if expr.Op != semantic.AliasValue {
+		if expr.Op != ir.AliasValue {
 			break
 		}
 		cache[at] = nil
 		chain = append(chain, at)
-		for expr.Op == semantic.AliasValue {
+		for expr.Op == ir.AliasValue {
 			at.Span = expr.Input
 			expr = values.Values[at.Span]
 		}
-		if expr.Op != semantic.ValueName {
+		if expr.Op != ir.ValueName {
 			break
 		}
 		b := g.Names[at]
@@ -118,7 +118,7 @@ func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLo
 			break
 		}
 		if targets = functions(g, b); len(targets) > 0 {
-			targets[0].Confidence = targets[0].Confidence.Weaker(semantic.Constrained)
+			targets[0].Confidence = targets[0].Confidence.Weaker(ir.Constrained)
 			break
 		}
 		at = b.ValueSite

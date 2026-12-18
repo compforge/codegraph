@@ -3,10 +3,10 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (r Rules) references(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for _, i := range g.MemberUses[path] {
@@ -14,10 +14,10 @@ func (r Rules) references(ctx context.Context, g *semantic.Graph, paths []string
 				return err
 			}
 			ref := f.References[i]
-			selected := g.Selections[semantic.SourceLocation{Path: path, Span: ref.Span}]
-			b := semantic.ReferenceBinding{Reason: "receiver_type_unknown"}
+			selected := g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}]
+			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
-				b = semantic.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
+				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
 				for _, match := range selectUse(g.Scope.Files, selected, ref.Kind).Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
 				}

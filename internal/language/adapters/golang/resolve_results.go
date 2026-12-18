@@ -3,13 +3,13 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, files map[string]semantic.Facts, methods *methodIndex, limit int) (semantic.TypeSet, error) {
-	var out semantic.TypeSet
+func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	var out ir.TypeSet
 	seen := map[Ref]bool{}
-	var signature func(semantic.Facts, *GoType) error
+	var signature func(ir.Facts, *GoType) error
 	declaration := func(target Ref) error {
 		if seen[target] {
 			return nil
@@ -24,7 +24,7 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 		owner := files[target.Path]
 		return signature(owner, typeShape(owner.Declarations[target.Declaration].Extension))
 	}
-	signature = func(source semantic.Facts, hint *GoType) error {
+	signature = func(source ir.Facts, hint *GoType) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -40,11 +40,11 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 		case "function_ref":
 			if hint.Bound {
 				if hint.Target >= 0 {
-					return declaration(semantic.SourceRef(source.Path, hint.Target))
+					return declaration(ir.SourceRef(source.Path, hint.Target))
 				}
 				return nil
 			}
-			at := semantic.SourceLocation{Path: source.Path, Span: hint.Site}
+			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
 			if b, ok := methods.graph.Callables[at]; ok {
 				for _, target := range b.Targets {
 					if err := declaration(target.Ref); err != nil {
@@ -87,7 +87,7 @@ func goCallResultTypes(ctx context.Context, f semantic.Facts, result *GoType, fi
 
 			if typ.Bound {
 				if typ.Target >= 0 {
-					if err := declaration(semantic.SourceRef(origin.Path, typ.Target)); err != nil {
+					if err := declaration(ir.SourceRef(origin.Path, typ.Target)); err != nil {
 						return err
 					}
 				}

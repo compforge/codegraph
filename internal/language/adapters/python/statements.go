@@ -3,9 +3,10 @@ package python
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
 )
 
 func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {

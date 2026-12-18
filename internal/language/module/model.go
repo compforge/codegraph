@@ -1,12 +1,12 @@
 package module
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
-type Ref = semantic.Ref
-type Edge = semantic.Edge
-type Issue = semantic.Gap
-type bindingTarget = semantic.BindingTarget
+type Ref = ir.Ref
+type Edge = ir.Edge
+type Issue = ir.Gap
+type bindingTarget = ir.BindingTarget
 
-var ErrEdgeLimit = semantic.ErrEdgeLimit
+var ErrEdgeLimit = ir.ErrEdgeLimit
 
-func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return semantic.UniqueBindingTargets(t) }
+func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return ir.UniqueBindingTargets(t) }

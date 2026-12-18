@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A selector may implicitly take the address of a variable or follow a pointer
@@ -71,7 +71,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 	return ctx.Err()
 }
 
-func members(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func members(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, name string, receivers []*GoType) error {
 		if err := ctx.Err(); err != nil {
@@ -81,7 +81,7 @@ func members(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 		if err != nil {
 			return err
 		}
-		g.Selections[semantic.SourceLocation{Path: f.Path, Span: at}] = selection
+		g.Selections[ir.SourceLocation{Path: f.Path, Span: at}] = selection
 		return nil
 	})
 }
@@ -89,17 +89,17 @@ func members(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 // Selections are keyed by the selector token, including method values
 // reached through aliases. A worklist evaluation may read a final selection
 // but must not publish a provisional receiver.
-func (m *methodIndex) selectMember(ctx context.Context, f Facts, at Span, name string, hints []*GoType, limit int) (semantic.Selection, error) {
-	if s, ok := m.graph.Selections[semantic.SourceLocation{Path: f.Path, Span: at}]; ok {
+func (m *methodIndex) selectMember(ctx context.Context, f Facts, at Span, name string, hints []*GoType, limit int) (ir.Selection, error) {
+	if s, ok := m.graph.Selections[ir.SourceLocation{Path: f.Path, Span: at}]; ok {
 		return s, nil
 	}
 	matches, known, err := goMembers(ctx, f, name, hints, m.graph.Scope.Files, m, limit)
 	if err != nil {
-		return semantic.Selection{}, err
+		return ir.Selection{}, err
 	}
-	selected := semantic.Selection{Known: known}
+	selected := ir.Selection{Known: known}
 	for _, match := range matches {
-		selected.Members = append(selected.Members, semantic.MethodTarget{BindingTarget: bindingTarget{Ref: match.Ref, Confidence: semantic.Constrained}, Inherited: match.inherited})
+		selected.Members = append(selected.Members, ir.MethodTarget{BindingTarget: bindingTarget{Ref: match.Ref, Confidence: ir.Constrained}, Inherited: match.inherited})
 	}
 	return selected, nil
 }

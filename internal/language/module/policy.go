@@ -3,20 +3,20 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Policy interface {
-	ImportPaths(semantic.Facts, semantic.Import, map[string]semantic.Facts) []string
+	ImportPaths(ir.Facts, ir.Import, map[string]ir.Facts) []string
 	Compatible(string) bool
-	ImportConfidence(semantic.Import, int) semantic.Confidence
-	NestedImport(semantic.Import) bool
+	ImportConfidence(ir.Import, int) ir.Confidence
+	NestedImport(ir.Import) bool
 }
 
 // ResolveImports supplements the isolated build context before external-use
 // classification. Explicit caller entries, including empty targets, win.
 // +link=component://docs/compiler.md
-func ResolveImports(f semantic.Facts, resolution semantic.ResolutionContext, resolve func(string, string) (semantic.ImportResolution, bool)) {
+func ResolveImports(f ir.Facts, resolution ir.ResolutionContext, resolve func(string, string) (ir.ImportResolution, bool)) {
 	for _, imp := range f.Imports {
 		if _, supplied := resolution.Import(f, imp); supplied || imp.Dynamic {
 			continue
@@ -28,16 +28,16 @@ func ResolveImports(f semantic.Facts, resolution semantic.ResolutionContext, res
 }
 
 type NamespaceIndex struct {
-	*semantic.Index
+	*ir.Index
 	policy Policy
 }
 
 // +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
 // +link=component://docs/compiler.md
-func (r Rules) moduleTargets(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) moduleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
 	if x.Modules == nil {
-		x.Modules = make(map[semantic.ImportKey]semantic.ModuleMatch)
+		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
 	}
 	for _, path := range paths {
 		f := x.Files[path]
@@ -54,15 +54,15 @@ func (r Rules) moduleTargets(ctx context.Context, g *semantic.Graph, paths []str
 			if !supplied {
 				candidates = r.Policy.ImportPaths(f, imp, x.Files)
 			}
-			match := semantic.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
+			match := ir.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
 			limit -= len(match.Gitlinks)
 			if limit < 0 {
-				return semantic.ErrEvidenceLimit
+				return ir.ErrEvidenceLimit
 			}
 			for _, p := range candidates {
 				if target, ok := x.Files[p]; ok && r.Policy.Compatible(target.Language) {
 					if limit == 0 {
-						return semantic.ErrEvidenceLimit
+						return ir.ErrEvidenceLimit
 					}
 					limit--
 					match.Documents = append(match.Documents, p)
@@ -74,11 +74,11 @@ func (r Rules) moduleTargets(ctx context.Context, g *semantic.Graph, paths []str
 	return nil
 }
 
-func (x *NamespaceIndex) ModulePaths(f semantic.Facts, imp semantic.Import) []string {
+func (x *NamespaceIndex) ModulePaths(f ir.Facts, imp ir.Import) []string {
 	return x.Modules[imp.Key(f.Path)].Documents
 }
 
-func (x *NamespaceIndex) ImportConfidence(f semantic.Facts, imp semantic.Import, count int) semantic.Confidence {
+func (x *NamespaceIndex) ImportConfidence(f ir.Facts, imp ir.Import, count int) ir.Confidence {
 	resolved, ok := x.Resolution.Import(f, imp)
 	if ok {
 		count = max(count, len(resolved.Targets))
@@ -89,7 +89,7 @@ func (x *NamespaceIndex) ImportConfidence(f semantic.Facts, imp semantic.Import,
 	}
 	return confidence
 }
-func (x *NamespaceIndex) ImportBasis(f semantic.Facts, imp semantic.Import) string {
+func (x *NamespaceIndex) ImportBasis(f ir.Facts, imp ir.Import) string {
 	if resolved, ok := x.Resolution.Import(f, imp); ok && resolved.Basis != "" {
 		return resolved.Basis
 	}

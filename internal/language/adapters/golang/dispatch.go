@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Only observed arguments to resolved package functions provide positional
 // evidence. No instance flow is implied by a shared parameter type.
-func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	ns := &NamespaceIndex{Index: g.Index}
 	for _, path := range paths {
 		caller := g.Scope.Files[path]
@@ -34,8 +34,8 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 					if arg == nil {
 						continue
 					}
-					at := semantic.SourceLocation{Path: path, Span: syntax.Span}
-					b := semantic.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot}
+					at := ir.SourceLocation{Path: path, Span: syntax.Span}
+					b := ir.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot}
 					if err := argument(g, ns, b, arg, limit); err != nil {
 						return err
 					}
@@ -46,7 +46,7 @@ func arguments(ctx context.Context, g *semantic.Graph, paths []string, limit int
 	return nil
 }
 
-func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding, arg *GoType, limit int) error {
+func argument(g *ir.Graph, ns *NamespaceIndex, b ir.ArgumentBinding, arg *GoType, limit int) error {
 	param := b.Parameter(g)
 	files := g.Scope.Files
 	parameters := []Ref{param.Symbol.Anchor}
@@ -65,7 +65,7 @@ func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding,
 			if len(g.Arguments) >= g.Remaining(limit) {
 				return ErrEdgeLimit
 			}
-			g.Arguments = append(g.Arguments, semantic.InterfaceArgument{ArgumentBinding: b, ParameterType: p, ArgumentType: a})
+			g.Arguments = append(g.Arguments, ir.InterfaceArgument{ArgumentBinding: b, ParameterType: p, ArgumentType: a})
 		}
 	}
 	return nil
@@ -74,12 +74,12 @@ func argument(g *semantic.Graph, ns *NamespaceIndex, b semantic.ArgumentBinding,
 type dispatchTarget struct {
 	method    Ref
 	testOnly  bool
-	injection semantic.SourceLocation
+	injection ir.SourceLocation
 }
 
 // +spec=An interface argument supports a possible implementation, never an exact dispatch.
 // +link=component://docs/compiler.md
-func dispatch(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	candidates := map[Ref][]dispatchTarget{}
 	count := 0
@@ -93,7 +93,7 @@ func dispatch(ctx context.Context, g *semantic.Graph, paths []string, limit int)
 			if member.Parent != p.Declaration || member.Kind != "method" || !exported(member.Name) {
 				continue
 			}
-			contract := semantic.DeclarationRef(p.Path, i)
+			contract := ir.DeclarationRef(p.Path, i)
 			targets, err := methods.lookup(ctx, []Ref{arg.ArgumentType}, member.Name, test, g.Remaining(limit))
 			if err != nil {
 				return err
@@ -123,7 +123,7 @@ func dispatch(ctx context.Context, g *semantic.Graph, paths []string, limit int)
 						continue
 					}
 					seen[c.method] = true
-					proof := semantic.UseBinding{Target: c.method, Confidence: semantic.Speculative, Basis: "interface_argument", Location: &c.injection}
+					proof := ir.UseBinding{Target: c.method, Confidence: ir.Speculative, Basis: "interface_argument", Location: &c.injection}
 					if err := g.BindCall(site, limit, proof); err != nil {
 						return err
 					}
@@ -134,13 +134,13 @@ func dispatch(ctx context.Context, g *semantic.Graph, paths []string, limit int)
 	return nil
 }
 
-func goNamedTypeRefs(source semantic.Facts, hint *GoType, files map[string]semantic.Facts, ns *NamespaceIndex) []Ref {
+func goNamedTypeRefs(source ir.Facts, hint *GoType, files map[string]ir.Facts, ns *NamespaceIndex) []Ref {
 	if hint == nil || hint.Name == "" {
 		return nil
 	}
 	if hint.Bound {
 		if hint.Target >= 0 {
-			return []Ref{semantic.SourceRef(source.Path, hint.Target)}
+			return []Ref{ir.SourceRef(source.Path, hint.Target)}
 		}
 		return nil
 	}

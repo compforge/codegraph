@@ -4,18 +4,18 @@ package adapters
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/pass"
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/pass"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // Extractor borrows the tree for this call only; returned facts must be detached.
 type Extractor interface {
-	Extract(context.Context, semantic.Facts, *gts.Tree, grammars.LangEntry) (semantic.Facts, error)
+	Extract(context.Context, ir.Facts, *gts.Tree, grammars.LangEntry) (ir.Facts, error)
 }
 type Organizer interface {
-	Organize(context.Context, semantic.BuildScope) (semantic.Organization, error)
+	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
 }
 
 type Capability struct {

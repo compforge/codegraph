@@ -9,14 +9,27 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 先判断局部细节是否影响跨声明依赖，再决定分析深度和是否发布独立节点。
 快速上手见 [README](README.zh-CN.md)，完整例子见[追踪一次方法调用](docs/compiler.md#追踪一次方法调用)。
 
+## 编译核心
+
+| 设计文档 | 代码目录 | 主要职责 |
+|---|---|---|
+| [Frontend](docs/frontend.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
+| [Semantic Analysis](docs/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
+| [Backend](docs/backend.md) | [backend/](internal/backend) | 将绑定转换为依赖关系，选择实体，生成公共图的节点、关系与证据 |
+| [IR](docs/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
+| [Pass 与 Pipeline](docs/pass.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
+| [语言适配器](docs/languages.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/analysis.md#泛型实例化) |
+
+详见[模型与职责](docs/compiler.md#模型与职责)。移动规则时一起检查[目录依赖](internal/layers_test.go)。
+
 ## 一次构建
 
 | 边界 | 负责的工作 | 代码入口 |
 |---|---|---|
 | 调用方 → Document | 获取同一快照的仓内源码、清单和配置，指定候选范围及可用的解析上下文 | [材料契约](docs/document.md) · [局部构图](local.go) |
-| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [语言注册](internal/language/registry.go) |
-| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/compiler/pipeline.go) · [IR](internal/semantic/graph.go) |
-| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [投影](internal/semantic/projection.go) · [选择](selection.go) · [装配](assembly.go) · [分层](levels.go) |
+| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [Frontend](internal/frontend/extract.go) · [语言注册](internal/language/registry.go) |
+| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/pass/pipeline/pipeline.go) · [IR](internal/ir/graph.go) |
+| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [Lowering](internal/backend/lowering) · [Selection](internal/backend/selection) · [Emission](internal/backend/emission) · [分层](levels.go) |
 | Graph → 消费者 | 查询 Symbol、Document、Directory 依赖及原始证据 | [只读图](graph.go) · [Cypher](cypher.go) · [社区发现](internal/community) |
 
 Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
@@ -29,15 +42,15 @@ Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts
 | 要检查的问题 | 责任边界与专题 |
 |---|---|
 | 目标文件及所属模块是否参与本轮构建 | [构建与补料](docs/build.md) · [外部依赖](docs/build.md#仓内目标与外部依赖) · [材料准入](docs/admission.md#材料准入) |
-| 语法事实是否齐全，语言规则是否适用 | [语言能力](docs/languages.md) · [适配器](internal/language/adapters) · [语言接入](docs/compiler.md#语言接入) |
-| 推导所需的事实何时可用 | [编译顺序](docs/compiler.md#编译顺序) · [共享索引](docs/analysis.md#共享索引) · [固定点求解](docs/analysis.md#固定点求解) |
-| 绑定已有目标，为什么没有期望的边 | [Kind 与 lowering](docs/kinds.md) · [证据](docs/relations.md) · [发布范围](docs/admission.md#发布实体选择) |
+| 语法事实是否齐全，语言规则是否适用 | [前端提取](docs/frontend.md) · [适配器](internal/language/adapters) · [语言接入](docs/languages.md#语言接入) |
+| 推导所需的事实何时可用 | [编译顺序](docs/pass.md#编译顺序) · [共享索引](docs/ir.md#共享索引) · [固定点求解](docs/analysis.md#固定点求解) |
+| 绑定已有目标，为什么没有期望的边 | [图生成](docs/backend.md) · [Kind](docs/kinds.md) · [证据](docs/relations.md) · [发布范围](docs/admission.md#发布实体选择) |
 | 声明依赖如何支持文件、目录或组织查询 | [三层图](docs/graph.md) · [命名空间](docs/namespaces.md) · [资源引用](docs/resources.md) |
 | 如何核对消费者看到的结果 | [查询与回查](docs/query.md) · [真实仓库评测](docs/corpus.md) |
 
 ## 开发约定
 
-- **沿事实依赖扩展。** 已有 Pass 能表达输入与产物时，给相应适配器补规则。缺少独立推导时[增加 Pass](docs/compiler.md#增加一个-pass)。
+- **沿事实依赖扩展。** 已有 Pass 能表达输入与产物时，给相应适配器补规则。缺少独立推导时[增加 Pass](docs/pass.md#增加一个-pass)。
   Phase 按语义目标分组。相互依赖的 Analysis 可在一个 Pass 内用 [fixpoint](internal/analysis/fixpoint) 联合求解，按事实变化调度。
 - **先检查上游。** gotreesitter 负责语法解析和遍历，Canopy `pkg/facts` 提取声明、签名和调用等语法事实。
   优先复用上游规则，语法缺口给出最小复现并优先在上游修复。临时适配注明缺口和退出条件，上游覆盖后删除。

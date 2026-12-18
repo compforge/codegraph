@@ -5,17 +5,17 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func names(ctx context.Context, result *semantic.Graph, names []string, limit int) error {
+func names(ctx context.Context, result *ir.Graph, names []string, limit int) error {
 	files, ns := result.Scope.Files, &NamespaceIndex{Index: result.Index}
-	bind := func(path string, ordinal int, targets []Ref, c semantic.Confidence, basis string, kind pkg.RelationKind) error {
+	bind := func(path string, ordinal int, targets []Ref, c ir.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
 			return ErrEdgeLimit
 		}
-		b := semantic.ReferenceBinding{Basis: basis, Operation: kind}
+		b := ir.ReferenceBinding{Basis: basis, Operation: kind}
 		for _, target := range targets {
 			b.Targets = append(b.Targets, bindingTarget{Ref: target, Confidence: c})
 		}
@@ -29,7 +29,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 				return err
 			}
 			targets := []Ref{}
-			confidence, basis := semantic.Constrained, "lexical_name"
+			confidence, basis := ir.Constrained, "lexical_name"
 			if usage(r.Extension).Key != nil {
 				var ordinary bool
 				var err error
@@ -38,7 +38,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 					return err
 				}
 				if !ordinary {
-					if err := bind(name, ordinal, targets, semantic.Constrained, "composite_field", "writes"); err != nil {
+					if err := bind(name, ordinal, targets, ir.Constrained, "composite_field", "writes"); err != nil {
 						return err
 					}
 					continue
@@ -49,16 +49,16 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 				continue
 			}
 			target, state := f.Local(r)
-			if state != semantic.NotApplicable {
-				if state == semantic.Bound {
-					targets = append(targets, semantic.SourceRef(name, target))
+			if state != ir.NotApplicable {
+				if state == ir.Bound {
+					targets = append(targets, ir.SourceRef(name, target))
 					confidence, basis = "exact", "lexical_binding"
 				}
 			} else if r.Receiver != "" && f.Language == "go" {
 				for _, targetPath := range imports[r.Receiver] {
 					for i, d := range files[targetPath].Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
-							targets = append(targets, semantic.SourceRef(targetPath, i))
+							targets = append(targets, ir.SourceRef(targetPath, i))
 						}
 					}
 				}
@@ -73,7 +73,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 					}
 					for i, d := range target.Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name {
-							targets = append(targets, semantic.SourceRef(targetPath, i))
+							targets = append(targets, ir.SourceRef(targetPath, i))
 						}
 					}
 				}
@@ -91,14 +91,14 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 					}
 				}
 			}
-			if len(targets) > 0 || (state == semantic.NotApplicable && !moduleName) {
+			if len(targets) > 0 || (state == ir.NotApplicable && !moduleName) {
 				if err := bind(name, ordinal, targets, confidence, basis, r.UseKind()); err != nil {
 					return err
 				}
 			}
 		}
 		bindFunction := func(at Span, symbol, qualifier string) error {
-			site := semantic.SourceLocation{Path: name, Span: at}
+			site := ir.SourceLocation{Path: name, Span: at}
 			if _, ok := result.Names[site]; ok {
 				return nil
 			}
@@ -106,11 +106,11 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 			if len(refs) == 0 {
 				return nil
 			}
-			confidence := semantic.Exact
+			confidence := ir.Exact
 			if len(refs) > 1 {
-				confidence = semantic.Constrained
+				confidence = ir.Constrained
 			}
-			b := semantic.NameBinding{}
+			b := ir.NameBinding{}
 			for _, ref := range refs {
 				b.Targets = append(b.Targets, bindingTarget{Ref: ref, Confidence: confidence})
 			}
@@ -140,7 +140,7 @@ func names(ctx context.Context, result *semantic.Graph, names []string, limit in
 
 // A file-local binding can identify a package function while other files
 // contribute competing declarations. Consume the complete namespace membership.
-func functionTargets(f semantic.Facts, callee *semantic.ReferenceBinding, symbol, qualifier string, imports map[string][]string, ns *NamespaceIndex) []Ref {
+func functionTargets(f ir.Facts, callee *ir.ReferenceBinding, symbol, qualifier string, imports map[string][]string, ns *NamespaceIndex) []Ref {
 	var targets []Ref
 	seen := map[Ref]bool{}
 	add := func(ref Ref) {

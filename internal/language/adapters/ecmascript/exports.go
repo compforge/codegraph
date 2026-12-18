@@ -3,14 +3,14 @@ package ecmascript
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
-	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // exports binds ECMAScript export items in the defining module.
 // An imported local can be re-exported under another public name.
-func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	rules := module.Rules{Policy: Adapter{}}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -18,7 +18,7 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 		}
 		scope := g.Index.Namespace(g.Index.Roots[path])
 		items := g.Index.ModuleItems[path]
-		imports := map[string][]semantic.ImportSite{}
+		imports := map[string][]ir.ImportSite{}
 		for _, item := range items {
 			if item.Owner < 0 && item.Kind == "Import" && item.Binding.LocalName != "" {
 				imports[item.Binding.LocalName] = append(imports[item.Binding.LocalName], item.Site)
@@ -32,9 +32,9 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 				continue
 			}
 			b := item.Binding
-			key := semantic.ExportKey{Path: path, Name: b.ExportedName}
+			key := ir.ExportKey{Path: path, Name: b.ExportedName}
 			if key.Name != "" {
-				if err := g.AddExport(semantic.ExportRule{Key: key, Item: item.Ref}, limit); err != nil {
+				if err := g.AddExport(ir.ExportRule{Key: key, Item: item.Ref}, limit); err != nil {
 					return err
 				}
 			}
@@ -54,13 +54,13 @@ func exports(ctx context.Context, g *semantic.Graph, paths []string, limit int) 
 					continue
 				}
 				entity := g.Index.Entities[ref]
-				space := semantic.ValueSpace
+				space := ir.ValueSpace
 				if entity.Kind == pkg.Interface || entity.Kind == pkg.TypeAlias {
-					space = semantic.TypeSpace
+					space = ir.TypeSpace
 				} else if entity.IsType() {
-					space |= semantic.TypeSpace
+					space |= ir.TypeSpace
 				}
-				if err := g.AddExport(semantic.ExportRule{Key: key, Declaration: ref, Space: space, TypeOnly: b.TypeOnly}, limit); err != nil {
+				if err := g.AddExport(ir.ExportRule{Key: key, Declaration: ref, Space: space, TypeOnly: b.TypeOnly}, limit); err != nil {
 					return err
 				}
 			}

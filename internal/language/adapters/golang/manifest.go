@@ -4,24 +4,24 @@ import (
 	"encoding/json"
 	"path"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func ModuleEntity(root, name string) semantic.Entity {
+func ModuleEntity(root, name string) ir.Entity {
 	data, _ := json.Marshal([]string{"go", "Module", root, name})
-	return semantic.Entity{Ref: semantic.SyntheticRef(string(data)), Kind: "Module", Name: name, QualifiedName: name, Language: "go"}
+	return ir.Entity{Ref: ir.SyntheticRef(string(data)), Kind: "Module", Name: name, QualifiedName: name, Language: "go"}
 }
 
 // ManifestResolution applies supplied source declarations before organization
 // and binding. It copies context so another build or old Graph cannot be changed.
 // +spec=`A supplied go.mod declaration wins over conflicting caller hints, with a diagnostic`
-func ManifestResolution(scope semantic.BuildScope) (semantic.ResolutionContext, []semantic.Gap) {
+func ManifestResolution(scope ir.BuildScope) (ir.ResolutionContext, []ir.Gap) {
 	resolution := scope.Resolution.WithGoModule(scope.Module)
 	modules := make(map[string]string, len(resolution.GoModules))
 	for root, name := range resolution.GoModules {
 		modules[root] = name
 	}
-	var gaps []semantic.Gap
+	var gaps []ir.Gap
 	for _, p := range scope.Names {
 		f := scope.Files[p]
 		if f.Manifest == nil || f.Manifest.Format != "gomod" || f.Manifest.Name == "" {
@@ -29,7 +29,7 @@ func ManifestResolution(scope semantic.BuildScope) (semantic.ResolutionContext, 
 		}
 		root, name := path.Dir(p), f.Manifest.Name
 		if old := modules[root]; old != "" && old != name {
-			gaps = append(gaps, semantic.Gap{Path: p, Span: f.Manifest.NameSpan, Code: "conflicting_module_context", Reference: "supplied go.mod overrides conflicting module context", Relation: "contains"})
+			gaps = append(gaps, ir.Gap{Path: p, Span: f.Manifest.NameSpan, Code: "conflicting_module_context", Reference: "supplied go.mod overrides conflicting module context", Relation: "contains"})
 		}
 		modules[root] = name
 	}
