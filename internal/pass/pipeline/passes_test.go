@@ -259,8 +259,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
-	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.GuardOperands, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
+	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
+	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
 	for lang, want := range map[string][]pass.ID{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
 		"python":     python,

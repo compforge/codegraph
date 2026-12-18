@@ -34,12 +34,12 @@ const (
 	InvalidateAll
 )
 
-// A guard attaches to the outcome that proves it, including the false
-// edge of a negated test. An empty condition is an unconditional transfer.
+// Truth describes the condition result. The signed predicate accounts
+// for negation. An empty condition is an unconditional transfer.
 type FlowEdge struct {
 	To        int
 	Condition Span
-	Guard     *TypeGuard
+	Guard     *Guard
 	Truth     bool
 }
 
@@ -50,20 +50,12 @@ type FlowVariable struct {
 	Scope int
 }
 
-// A class guard proves a concrete instance. A discriminant constrains the
-// receiver at a later load, when its full type is available to inference.
-type TypeGuard struct {
+// A guard relates a predicate to the storage tested by this branch.
+// Operand identifies the class expression before name and type binding.
+type Guard struct {
 	Variable FlowVariable
-	Class    Span
-	Test     Discriminant
-}
-
-// Path is the static member path from a lexical binding to the union.
-// An empty path refers to the binding itself.
-type Discriminant struct {
-	Path, Member string
-	Value        Literal
-	Exclude      bool
+	Operand  Span
+	Predicate
 }
 
 type Literal struct {
@@ -95,7 +87,7 @@ const (
 	LoadName AccessKind = iota
 	StoreName
 	DeleteName
-	StoreMember // invalidate discriminants without rebinding the local
+	StoreMember // invalidate member predicates without rebinding the local
 )
 
 func (f *ControlFlow) Entry() int {
@@ -121,18 +113,15 @@ func (f *ControlFlow) Connect(from, to int) {
 	}
 }
 
-// Split also records the complement of an explicit discriminant test.
-func (f *ControlFlow) Split(at int, condition Span, guard *TypeGuard, positive bool) (int, int) {
+// Split records both polarities, including when the source negates the test.
+// Each edge owns its guard so binding never mutates detached file facts.
+func (f *ControlFlow) Split(at int, condition Span, guard *Guard, positive bool) (int, int) {
 	yes := FlowEdge{To: f.block(), Condition: condition, Truth: true}
 	no := FlowEdge{To: f.block(), Condition: condition}
-	yes.Guard = guard
-	if guard != nil && guard.Test.Member != "" {
-		inverse := *guard
-		inverse.Test.Exclude = !inverse.Test.Exclude
-		no.Guard = &inverse
-	}
-	if !positive {
-		yes.Guard, no.Guard = no.Guard, yes.Guard
+	if guard != nil {
+		left, right := *guard, *guard
+		left.Positive, right.Positive = positive, !positive
+		yes.Guard, no.Guard = &left, &right
 	}
 	f.Blocks[at].Successors = append(f.Blocks[at].Successors, yes, no)
 	return yes.To, no.To

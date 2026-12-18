@@ -115,3 +115,44 @@ func TestIndexedDirectAndIndirectEvidence(t *testing.T) {
 		t.Fatal(direct)
 	}
 }
+
+// +case=The consumer imports only the producer. Both model dependencies
+// must come from the proven member reads, including the early-return path.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
+	for _, guard := range []string{"r.ok", "'value' in r"} {
+		docs := []Document{
+			{Path: "ok/result.ts", Content: []byte("export interface Success { ok:true; value:string }")},
+			{Path: "fail/result.ts", Content: []byte("export interface Failure { ok:false; error:string }")},
+			{Path: "api/read.ts", Content: []byte("import type {Success} from '../ok/result'; import type {Failure} from '../fail/result'; export function read():Success|Failure { throw 0 }")},
+			{Path: "app/use.ts", Content: []byte("import {read} from '../api/read'; export function run(){ const r=read(); if(" + guard + ") return r.value; return r.error }")},
+		}
+		for _, level := range []AnalysisLevel{O1, O2} {
+			g, _, err := Build(t.Context(), "flow", docs, Options{Level: level, Admission: AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]int{}
+			for id, r := range g.relations {
+				if r.Kind != Reads || r.Location.Path != "app/use.ts" {
+					continue
+				}
+				target := g.nodes[r.Target]
+				dir := map[string]string{"value": "ok", "error": "fail"}[target.Name]
+				if dir == "" {
+					continue
+				}
+				found[target.Name]++
+				symbols := g.levels.symbols.outgoing[r.Source][directEdge[SymbolRelationKind]{r.Target, SymbolReads}]
+				files := g.levels.documents.outgoing[DocumentID("app/use.ts")][directEdge[DocumentRelationKind]{DocumentID(dir + "/result.ts"), DocumentDependsOn}]
+				dirs := g.levels.directories.outgoing[DirectoryID("app")][directEdge[DirectoryRelationKind]{DirectoryID(dir), DirectoryDependsOn}]
+				if r.Confidence != Constrained || !slices.Contains(symbols, id) || !slices.Contains(files, id) || !slices.Contains(dirs, id) {
+					t.Fatalf("%s %s missing shared evidence for %v", level, guard, r)
+				}
+			}
+			if found["value"] != 1 || found["error"] != 1 {
+				t.Fatalf("%s %s reads %v", level, guard, found)
+			}
+		}
+	}
+}

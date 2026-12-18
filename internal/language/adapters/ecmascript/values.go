@@ -23,6 +23,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		TypeArguments: map[Span][]ir.ValueExpr{},
 		Arguments:     map[Span][]Span{},
 		Elements:      map[Span][]ir.ArrayElement{},
+		Properties:    map[Span]map[string]bool{},
 		Objects:       map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -204,7 +205,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			types.recordFunctionType(n)
 		case "object", "arrow_function", "function_expression":
 			types.recordAnnotatedContext(n)
+		case "interface_declaration":
+			if body := field("body"); body != nil && !n.HasError() && !hasBase(n, lang) {
+				types.recordProperties(field("name"), body)
+			}
 		case "object_type":
+			types.recordProperties(n, n)
 			// Neighbouring parameters and nested types can declare the same name.
 			for i := 0; i < n.NamedChildCount(); i++ {
 				m := n.NamedChild(i)
@@ -344,6 +350,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		}
 	})
+	// No single body describes a merged interface.
+	for _, group := range f.DeclarationGroups {
+		for _, idx := range group {
+			delete(flow.Properties, f.Declarations[idx].NameSpan)
+		}
+	}
 }
 
 // +spec=Holes and spreads cannot be treated as ordinary elements or as an empty literal.

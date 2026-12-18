@@ -187,7 +187,13 @@ unwrap:
 }
 
 func (r flowReader) test(n *gts.Node) *branchTest {
-	if n == nil || n.Type(r.lang) != "binary_expression" {
+	if n == nil || n.HasError() {
+		return nil
+	}
+	if n.Type(r.lang) == "member_expression" {
+		return r.memberTest(n, ir.Predicate{Kind: ir.Truthiness}, false)
+	}
+	if n.Type(r.lang) != "binary_expression" {
 		return nil
 	}
 	op := n.ChildByFieldName("operator", r.lang)
@@ -195,6 +201,12 @@ func (r flowReader) test(n *gts.Node) *branchTest {
 		return nil
 	}
 	switch op.Text(r.file.Source) {
+	case "in":
+		key, ok := literal(n.ChildByFieldName("left", r.lang), r.lang, r.file.Source)
+		if !ok || key.Kind != "string" || key.Value == "" {
+			return nil
+		}
+		return r.receiverTest(n.ChildByFieldName("right", r.lang), ir.Predicate{Kind: ir.PropertyPresence, Member: key.Value}, false)
 	case "===", "!==":
 		left, right := n.ChildByFieldName("left", r.lang), n.ChildByFieldName("right", r.lang)
 		if right != nil && right.Type(r.lang) == "member_expression" {
@@ -224,7 +236,7 @@ func (r flowReader) test(n *gts.Node) *branchTest {
 	default:
 		return nil
 	}
-	return &branchTest{variable: v, class: syntax.NodeSpan(typ), operand: operand}
+	return &branchTest{guard: ir.Guard{Variable: v, Operand: syntax.NodeSpan(typ), Predicate: ir.Predicate{Kind: ir.InstanceOf}}, operand: operand}
 }
 
 func (r flowReader) loop(n *gts.Node, out *[]flowAction) {

@@ -16,6 +16,9 @@ type LiteralDomain struct {
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
 	LiteralDomains map[Span]LiteralDomain
+	// Properties records complete written shapes only. A present key is
+	// true for required members, false for optional ones. No map means unknown.
+	Properties map[Span]map[string]bool
 	// Copies maps a write to its source operand. It applies only where the write reaches a read.
 	Copies  map[Span]Span
 	Values  map[Span]ValueExpr

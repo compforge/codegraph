@@ -116,8 +116,8 @@ export async function run() {
 
 ### 数据流求解
 
-`reaching definitions` 和 `type narrowing` 共用前向数据流求解器。前者保留任一路径可能到达的定义，
-后者只保留所有可达路径都支持的类型。它们在不同 Pass 运行，各自收敛后交付结果。
+`reaching definitions` 和 `flow conditions` 共用前向数据流求解器。前者保留任一路径可能到达的定义，
+后者只保留所有可达路径都支持的谓词，供类型收窄与表达式推导消费。它们在不同 Pass 运行，各自收敛后交付结果。
 具体的合并规则、回边和取消行为见[基本块上的数据流求解](analysis.md#数据流求解)。
 
 ## 依赖发现与细化
