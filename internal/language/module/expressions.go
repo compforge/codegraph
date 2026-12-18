@@ -17,7 +17,7 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 func (v *valueResolver) inference() inference.Analysis {
 	return inference.Analysis{
 		Values: &v.graph.Values, Selections: v.graph.Selections,
-		Expression: v.infer, Member: v.lookupMembers,
+		Expression: v.infer, Member: v.lookupMembers, Apparent: v.apparentReceiver,
 	}
 }
 
@@ -101,6 +101,8 @@ type valueResolver struct {
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
 	switch site.Role {
+	case ir.TypeBound:
+		return v.typeBound(site, read)
 	case ir.TypeArgument:
 		return v.typeArgument(site, read, member)
 	case ir.DeclarationType:
@@ -130,7 +132,11 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Conditions[site.Path]) == 0 {
 		return types, err
 	}
-	return v.narrow(site, types[0])
+	narrowed, err := v.narrow(site, types[0])
+	if err != nil {
+		return nil, err
+	}
+	return ir.TypeSet{narrowed}, nil
 }
 
 func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
@@ -225,7 +231,7 @@ func element(t ir.Type) ir.Type {
 
 func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	switch expr.Op {
-	case ir.NumberType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.ConstructedType, ir.CompoundType:
+	case ir.NumberType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
 		return v.declared(f, expr, read)
 	case ir.ReceiverValue:
 		owner := ir.EnclosingDeclaration(f, expr.Input)
@@ -240,6 +246,10 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		}
 		return input, nil
 	case ir.ElementValue, ir.ContextualElement:
+		input, err := v.apparentType(input, read)
+		if err != nil {
+			return ir.Type{}, err
+		}
 		t := element(input)
 		if t.Known() && expr.Selector.End != 0 {
 			index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
@@ -261,6 +271,13 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		}
 		return input, nil
 	case ir.MethodResult:
+		if expr.ArrayResult != 0 {
+			apparent, err := v.apparentType(input, read)
+			if err != nil {
+				return ir.Type{}, err
+			}
+			input = apparent
+		}
 		return v.methodResult(f, input, expr, read, member)
 	case ir.MemberValue:
 		return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Reads), expr.Op, ir.SourceLocation{}, read)

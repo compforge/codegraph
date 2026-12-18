@@ -3,6 +3,7 @@
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一快照的代码编译为可查询的依赖图。
 多语言以 **Semantic Graph 为共享 IR**，共用一条默认的 Semantic Analysis Pipeline。
 语言适配器预先声明参与哪些 Pass、提供哪些规则。每个 Pass 读取已有事实，把下一步需要的事实写回图中。
+沿用[编译器设计理念](docs/compiler.md#设计理念)，从具体用例中提炼可复用的语义概念和推导算法，语言特有规则留在适配器中。
 
 优先保证**仓内跨 Document 的 Symbol 依赖**，尤其是跨 package 或 module 的依赖。
 例如 `client.Send()` 的目标在另一份文件中，就要追踪局部变量 `client` 的来源。
@@ -48,10 +49,11 @@ Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts
 | 声明依赖如何支持文件、目录或组织查询 | [三层图](docs/graph.md) · [命名空间](docs/namespaces.md) · [资源引用](docs/resources.md) |
 | 如何核对消费者看到的结果 | [查询与回查](docs/query.md) · [真实仓库评测](docs/corpus.md) |
 
+定位到语义分析缺口后，按[如何扩展语义分析能力](docs/compiler.md#如何扩展语义分析能力)依次检查
+IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language Adapter 的语言规则和已有实现的覆盖范围。
+
 ## 开发约定
 
-- **沿事实依赖扩展。** 已有 Pass 能表达输入与产物时，给相应适配器补规则。缺少独立推导时[增加 Pass](docs/pass.md#增加一个-pass)。
-  Phase 按语义目标分组。相互依赖的 Analysis 可在一个 Pass 内用 [fixpoint](internal/analysis/fixpoint) 联合求解，按事实变化调度。
 - **先检查上游。** gotreesitter 负责语法解析和遍历，Canopy `pkg/facts` 提取声明、签名和调用等语法事实。
   优先复用上游规则，语法缺口给出最小复现并优先在上游修复。临时适配注明缺口和退出条件，上游覆盖后删除。
   图存储和查询复用 GoGraph，有界调度复用 pond。

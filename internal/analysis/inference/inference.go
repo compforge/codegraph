@@ -34,7 +34,9 @@ type Analysis struct {
 	Values     *ir.ValueGraph
 	Selections map[ir.SourceLocation]ir.Selection
 	Expression func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error)
-	Member     func(ir.Type, string) ([]ir.MethodTarget, error)
+	// Apparent resolves the member scope without changing the expression fact.
+	Apparent func(ir.ExpressionKey, ir.Type, ReadType) (ir.Type, error)
+	Member   func(ir.Type, string) ([]ir.MethodTarget, error)
 }
 
 func Solve(ctx context.Context, f *ir.ValueGraph, root ir.ExpressionKey, rule TypeRule) error {
@@ -159,7 +161,13 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 		return false, fmt.Errorf("member %v requires a single monotone receiver", f.key)
 	}
 	t := types[0]
-	// A symbolic parameter is a type fact, but gives no concrete member scope.
+	if r.Apparent != nil && (t.Parameter.Owner.Path != "" || t.Compound != nil) {
+		var err error
+		t, err = r.Apparent(f.key.Receiver, t, r.readType)
+		if err != nil || !t.Known() {
+			return false, err
+		}
+	}
 	if t.Parameter.Owner.Path != "" && len(t.Layers) == 0 {
 		return false, nil
 	}

@@ -13,7 +13,7 @@ import (
 // Resolve aliases in their declaration environment and cut recursive paths
 // at a repeated application, without discarding independent arguments.
 // +link=component://docs/analysis.md#泛型实参推导
-func (v *valueResolver) collectConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
+func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
 	active := map[ir.SourceLocation]bool{}
 	var path []ir.TypeProjection
 	var visit func(int, ir.Type) error
@@ -25,11 +25,11 @@ func (v *valueResolver) collectConstraints(sig *ir.Signature, owner ir.SourceLoc
 			if err := v.graph.Values.Charge(1 + len(path)); err != nil {
 				return err
 			}
-			if sig.Constraints == nil {
-				sig.Constraints = map[int][]ir.TypeConstraint{}
+			if sig.InferenceConstraints == nil {
+				sig.InferenceConstraints = map[int][]ir.InferenceConstraint{}
 			}
 			slot := t.Parameter.Slot
-			sig.Constraints[slot] = append(sig.Constraints[slot], ir.TypeConstraint{Argument: index, Path: slices.Clone(path), Layers: t.Layers})
+			sig.InferenceConstraints[slot] = append(sig.InferenceConstraints[slot], ir.InferenceConstraint{Argument: index, Path: slices.Clone(path), Layers: t.Layers})
 			return nil
 		}
 		at := t.Application
@@ -109,7 +109,7 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
 		call := f.Values.Values[site.Span]
 		target, _ := v.callBinding(f, call, member)
-		constraints := v.graph.Signatures[target.Ref].Constraints[site.Slot]
+		constraints := v.graph.Signatures[target.Ref].InferenceConstraints[site.Slot]
 		t, err = types.InferArgument(site.Path, operands, constraints, func(key ir.ExpressionKey) (ir.Type, error) {
 			return v.readType(key, read)
 		}, v.graph.Values.Charge)

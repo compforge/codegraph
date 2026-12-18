@@ -10,6 +10,7 @@ const (
 	DeclarationType
 	FunctionResult
 	TypeArgument
+	TypeBound
 	ExpectedType
 )
 
@@ -20,7 +21,7 @@ type ExpressionKey struct {
 	Span
 	Shape Extension
 	Role  ExpressionRole
-	Slot  int // TypeArgument only
+	Slot  int // TypeArgument or TypeBound
 }
 
 // DeclarationTypeKey is shared by all reads of one binding. The name span
@@ -41,6 +42,12 @@ func ExpectedTypeKey(path string, at Span) ExpressionKey {
 type TypeParameter struct {
 	Owner SourceLocation
 	Slot  int
+}
+
+// BoundKey identifies the upper bound in the declaring scope, independently
+// of any type argument supplied at an application.
+func (p TypeParameter) BoundKey() ExpressionKey {
+	return ExpressionKey{Path: p.Owner.Path, Span: p.Owner.Span, Role: TypeBound, Slot: p.Slot}
 }
 
 // A substitution maps the slots of one declaration to operands at

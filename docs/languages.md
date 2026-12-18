@@ -274,7 +274,9 @@ TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
 对于 `const {run: start} = await import("./api")`，在解构键 `run` 的位置沿模块导出和转导出查找声明。
-`start` 保留为局部绑定。模块命名空间可以先保存在 `const` 中，再通过静态键解构。
+`start` 保留为局部绑定。在 TypeScript 和 TSX 中，若该成员唯一绑定到导出函数，
+`start(...)` 可以沿这条绑定取得调用目标和回调签名。
+模块命名空间可以先保存在 `const` 中，再通过静态键解构。
 例如 `const [, api] = await Promise.all([other, import("./api")])` 后的 `const {run} = api` 也能定位到同一声明。
 只按未被遮蔽的 `Promise.all` 和数组字面量的已知位置建立关联。空位占用下标，展开项及其后续位置不推断。
 非字面量路径、可变别名、计算键、默认值和剩余绑定不提供这种依据。
@@ -354,6 +356,10 @@ TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`�
 `extends Box<Row>` 取得实参。数组、Promise 等外层结构按顺序保留，推导结果最高为 `constrained`。
 显式调用 `create<Row>(value)`、泛型方法和别名链使用同一套[形参替换](analysis.md#泛型实例化)。
 方法自身的类型参数优先绑定自己的显式实参。参数仍未确定时，仅停止依赖该参数的推导。
+TypeScript 和 TSX 的 `T extends Entity` 为成员访问提供[类型参数上界](analysis.md#泛型上界与成员查找)。
+可调用声明优先复用 Canopy 签名，类、接口等声明从类型参数的 `constraint` 提取同一种事实。
+`T = Entity` 只声明默认值。无上界的类型参数自身不提供成员，`T & Entity` 仍可使用 `Entity` 的成员。
+
 省略类型实参时，TypeScript 和 TSX 支持从位置确定的值实参做[泛型实参推导](analysis.md#泛型实参推导)。
 支持直接形参 `T`、数组、Promise 和声明身份一致的具名泛型应用，如 `Box<T[]>`。
 从第一个展开实参开始停止位置匹配。当前不补默认类型，不按结构相似性匹配泛型，也不从回调函数体猜测类型参数。
@@ -458,6 +464,10 @@ TS 和 TSX 的 `const` 声明在公共图中仍为 Variable。绑定不能重新
 再取回调签名的第一个形参。显式 `this` 不占实参位置。函数类型别名保留定义环境，
 `Store<Row>.visit` 的回调参数若直接引用类的类型参数，则在 `Store<Row>` 的应用处绑定 `Row`。
 数组规则只用于已证明的数组。仓内类上同名的 `map` 仍按所选方法的签名推导。
+
+`typeof fn` 和 `typeof ns.fn` 可引用唯一绑定的仓内函数签名，其中 `ns` 是模块命名空间。
+查询按值名称查找，支持 `import type` 和类型别名。类型专用导入只提供静态证据。
+同名类型、未知值、重载实现和缺失的形参槽位均不能替代所需的函数签名。
 
 对象字面量中的函数属性和简写方法（包括 `async` 方法）只采用接口或对象类型的唯一直接成员签名。
 例如 `Task<Row>` 的接口声明为 `run(item: T)` 时，`run: item => item.save()` 可保留对

@@ -1,7 +1,18 @@
 # 从源码到 Symbol Graph
 
-CodeGraph 把构图看作一次编译。**多语言以 Semantic Graph 为共享 IR，沿同一条默认的 Semantic Analysis Pipeline
-逐步构建语义事实，各语言适配器预先声明参与哪些 Pass、提供哪些规则。**
+## 设计理念
+
+CodeGraph 把从源码构建依赖图的过程视为一次编译。Frontend 提取单文件事实，Semantic Analysis 逐步推导语义，
+Backend 将语义事实投影为面向消费者的 Symbol Graph，并据此建立 Document 和 Directory 依赖索引。
+
+**多语言以 Semantic Graph 为共享 IR，共用一条默认的 Semantic Analysis Pipeline。**
+IR 表达语义概念和事实，Pass 组织分析流程，Analysis 实现推导算法。
+Language Adapter 声明参与哪些 Pass，并提供该语言的语法提取和语义规则。
+每个 Pass 读取已有事实，将推导结果写回 IR，供后续分析直接使用。
+
+随着语言和用例的积累，持续丰富 IR 能表达的概念、Analysis 能推导的事实和 Pipeline 能组织的分析步骤。
+从一种语言的具体用例中提炼可复用的能力，让其他语言也能通过同一套 IR 和分析算法受益。
+接入新语言时，优先复用已有能力，把语言差异集中在适配器里。
 
 ## 从源码到图
 
@@ -106,7 +117,21 @@ export async function run() {
 
 [默认 Pipeline](pass.md#编译顺序) 让所有参与语言完成当前 Pass，再把结果交给下一步。
 例如 `link exports` 汇总导出表后，`imports` 才能确认 `Factory` 的来源。
-新增规则时先查[各 Pass 的输入与产物](pass.md#各-pass-的输入与产物)，缺少独立推导时再[增加一个 Pass](pass.md#增加一个-pass)。
+
+## 如何扩展语义分析能力
+
+遇到无法解析的用例，从具体使用位置和预期目标出发，对照[各 Pass 的输入与产物](pass.md#各-pass-的输入与产物)，
+沿依赖链找到最早缺失或出错的事实，再依次判断。
+
+1. **概念缺失，扩展 [IR](ir.md)**。现有模型能否表达这个事实，区分它的身份和作用范围？
+2. **推导能力缺失，扩展 [Analysis](analysis.md)**。已有事实足以支持结论时，是否缺少可复用的推导算法？
+3. **分析时序或独立阶段缺失，调整或新增 [Pass](pass.md#增加一个-pass)**。输入能否在消费前就绪？相互依赖的分析可以在同一 Pass 内[联合求解](#固定点求解)。
+4. **语言语义有差异，扩展 [Language Adapter](languages.md#语言接入)**。哪些语法或语义规则由具体语言决定？在适配器中提取相应事实、声明参与的 Pass 并提供规则。
+5. **已有能力实现不完整，完善具体规则**。模型、算法和时序都已支持时，修正遗漏的分支，并用原始用例验证中间事实和最终依赖。
+
+一个用例可能涉及多层。例如支持 [泛型上界](analysis.md#泛型上界与成员查找)时，IR 用 `TypeBound` 表达上界，
+Analysis 用 `ApparentType` 求出查找成员时可用的类型，TypeScript 适配器提取 `extends` 子句。
+已有的 `inference` Pass 能按需联合求解这些事实，编译顺序保持不变。
 
 ## 固定点求解
 

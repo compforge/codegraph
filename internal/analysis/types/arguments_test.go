@@ -11,7 +11,7 @@ import (
 // +link=component://docs/analysis.md#泛型实参推导
 func TestInferArgumentAgreement(t *testing.T) {
 	args := []ir.Span{{Start: 3, End: 4}, {Start: 6, End: 7}}
-	constraints := []ir.TypeConstraint{{Argument: 0}, {Argument: 1}}
+	constraints := []ir.InferenceConstraint{{Argument: 0}, {Argument: 1}}
 	item := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
 	other := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 1)}, Confidence: ir.Exact}
 	weak := item
@@ -59,7 +59,7 @@ func TestInferArgumentProjection(t *testing.T) {
 	box := ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}
 	layers := []ir.TypeLayer{ir.ArrayLayer}
 	path := []ir.TypeProjection{{Layers: layers, Symbol: box, Slot: 1}}
-	constraints := []ir.TypeConstraint{{Path: path, Layers: []ir.TypeLayer{ir.PromiseLayer}}}
+	constraints := []ir.InferenceConstraint{{Path: path, Layers: []ir.TypeLayer{ir.PromiseLayer}}}
 	app := ir.SourceLocation{Path: "lib", Span: ir.Span{Start: 1, End: 9}}
 	actual := ir.Type{Symbol: box, Layers: layers, Application: app, Confidence: ir.Speculative}
 	inner := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Layers: []ir.TypeLayer{ir.PromiseLayer, ir.ArrayLayer}, Confidence: ir.Exact}

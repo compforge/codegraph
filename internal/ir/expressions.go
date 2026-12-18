@@ -29,6 +29,8 @@ type ValueFlow struct {
 	// Contexts maps an unannotated binding to its source of expected type.
 	Contexts   map[Span]ParameterContext
 	Parameters map[Span][]ValueExpr
+	// Bounds are written on lexical parameters. Defaults are not bounds.
+	TypeBounds map[ExpressionKey]ValueExpr
 	// Type arguments are keyed by the full application span, including in alias definitions.
 	TypeArguments map[Span][]ValueExpr
 	// Arguments keeps positional expression sites only until the first spread.
@@ -152,6 +154,7 @@ const (
 	ArrayValue
 	ObjectType
 	FunctionType
+	TypeQuery // A value referenced by a type annotation, without a runtime call.
 	CompoundType
 	ConstructedType
 	InstanceType  // an instance of a proven class value

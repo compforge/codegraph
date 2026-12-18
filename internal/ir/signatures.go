@@ -5,13 +5,21 @@ package ir
 type Signature struct {
 	Parameters []Type
 	Results    []Type
-	// Constraints are grouped by the declaration's type parameter slot.
-	Constraints map[int][]TypeConstraint
+	// InferenceConstraints are grouped by the declaration's type parameter slot.
+	InferenceConstraints map[int][]InferenceConstraint
 }
 
-// TypeConstraint describes how one positional argument supplies a type.
+// Parameter preserves unknown slots for both call arguments and callback contracts.
+func (s Signature) Parameter(slot int) Type {
+	if slot < 0 || slot >= len(s.Parameters) {
+		return Type{}
+	}
+	return s.Parameters[slot]
+}
+
+// InferenceConstraint describes how one positional argument supplies a type.
 // For xs: Box<T[]>[], follow the array of Box, then remove the inner array.
-type TypeConstraint struct {
+type InferenceConstraint struct {
 	Argument int
 	Path     []TypeProjection
 	Layers   []TypeLayer

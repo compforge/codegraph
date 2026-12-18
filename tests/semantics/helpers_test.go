@@ -2,6 +2,7 @@ package semantics_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -15,6 +16,22 @@ func query(t *testing.T, g *codegraph.Graph, q string, params map[string]any) []
 		t.Fatal(err)
 	}
 	return rows
+}
+
+func checkDependencyEvidence(t *testing.T, g *codegraph.Graph, proof string) {
+	t.Helper()
+	for _, label := range []string{"Document", "Directory"} {
+		rows := query(t, g, "MATCH (:"+label+")-[d:depends_on]->(:"+label+") RETURN d", nil)
+		found := 0
+		for _, row := range rows {
+			if slices.Contains(row["d"].(codegraph.Relation).SourceRelationIDs, proof) {
+				found++
+			}
+		}
+		if found != 1 {
+			t.Fatalf("%s projections of %s: %d", label, proof, found)
+		}
+	}
 }
 
 // addDocumentsSync keeps existing build-contract tests focused on the final

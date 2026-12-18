@@ -42,6 +42,19 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 	if expr.Op == ir.ObjectType || expr.Op == ir.FunctionType {
 		return ir.Type{Structural: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}, nil
 	}
+	if expr.Op == ir.TypeQuery {
+		// The referenced signature may be compiled later in this pass.
+		// Preserve the function identity until a callback needs a slot.
+		b, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, queriedValues)
+		if err != nil || len(b.Targets) != 1 {
+			return ir.Type{}, err
+		}
+		target := b.Targets[0]
+		if !target.IsDeclaration() || !v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+			return ir.Type{}, nil
+		}
+		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, Filters: expr.Filters, Confidence: target.Confidence.Weaker(confidence)}, nil
+	}
 	if expr.Op == ir.ConstructedType {
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 		if len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {

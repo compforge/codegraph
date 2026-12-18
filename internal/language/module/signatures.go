@@ -35,7 +35,7 @@ func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limi
 			}
 			if f.Lexical.Generic(d.NameSpan) {
 				owner := ir.SourceLocation{Path: path, Span: d.NameSpan}
-				if err := v.collectConstraints(&sig, owner); err != nil {
+				if err := v.collectInferenceConstraints(&sig, owner); err != nil {
 					return err
 				}
 			}
