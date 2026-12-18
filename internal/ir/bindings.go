@@ -118,22 +118,26 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 // +spec=The lexical binding survives even when an alias invokes another declaration.
 // +link=component://docs/compiler.md
 type CallableBinding struct {
-	Targets []BindingTarget
-	Basis   string
+	// Operands retain each copied member expression until inference. Two
+	// receivers may instantiate the same method with different arguments.
+	// A type annotation alone cannot supply a target.
+	Operands []SourceLocation
+	Targets  []BindingTarget
+	Basis    string
 }
 
+func (b CallableBinding) SourceCount() int { return len(b.Targets) + len(b.Operands) }
+
 func (g *Graph) BindCallable(at SourceLocation, b CallableBinding, limit int) error {
-	if len(b.Targets) == 0 {
+	cost := b.SourceCount()
+	if _, exists := g.Callables[at]; exists || cost == 0 {
 		return nil
 	}
-	if _, exists := g.Callables[at]; exists {
-		return nil
-	}
-	if len(b.Targets) > g.Remaining(limit) {
+	if cost > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
 	g.Callables[at] = b
-	g.proofs += len(b.Targets)
+	g.proofs += cost
 	return nil
 }
 

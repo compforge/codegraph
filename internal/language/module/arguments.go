@@ -5,7 +5,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // Only a parameter bound by this signature can be inferred at its call.
@@ -114,23 +113,6 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 	return nil
 }
 
-// Type arguments and contextually typed callbacks use the same pre-dispatch
-// callee. Neither can depend on a published call edge.
-func (v *valueResolver) callBinding(f ir.Facts, call ir.ValueExpr, member inference.ReadMember) (bindingTarget, ir.Type) {
-	targets := v.directCallees(f, call)
-	if len(targets) == 1 {
-		return targets[0], ir.Type{}
-	}
-	if len(targets) == 0 && call.Op == ir.MethodResult {
-		selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)
-		if len(selected.Parts) == 0 && len(selected.Members) == 1 {
-			return selected.Members[0].BindingTarget, selected.Receiver
-		}
-		return bindingTarget{}, selected.Receiver
-	}
-	return bindingTarget{}, ir.Type{}
-}
-
 // +spec=Written type arguments take precedence even when unsupported.
 // Both inferred and explicit operands use the same per-application slot.
 // +link=component://docs/analysis.md#泛型实参推导
@@ -153,8 +135,11 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		}
 	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
 		call := f.Values.Values[site.Span]
-		target, receiver := v.callBinding(f, call, member)
-		signature := v.graph.Signatures[target.Ref]
+		callee, receiver, resolveErr := v.callSignature(f, call, read, member)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		signature := v.graph.Signatures[commonSignature(callee)]
 		if model, ok := v.libraryMethod(receiver, call.Name); ok {
 			signature = model.Signature
 		}
@@ -165,4 +150,25 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		return nil, err
 	}
 	return ir.TypeSet{t}, nil
+}
+
+// The same method instantiated on different receivers still declares a
+// single set of positional constraints for its own type parameters.
+func commonSignature(t ir.Type) ir.Ref {
+	if t.Compound == nil {
+		return t.Symbol.Anchor
+	}
+	if t.Compound.Kind != ir.Union {
+		return ir.Ref{}
+	}
+	var ref ir.Ref
+	for i, part := range t.Compound.Parts {
+		if i == 0 {
+			ref = part.Symbol.Anchor
+		}
+		if part.Symbol.Anchor != ref {
+			return ir.Ref{}
+		}
+	}
+	return ref
 }

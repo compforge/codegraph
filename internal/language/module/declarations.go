@@ -13,6 +13,9 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 	if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
 		target := b.Targets[0]
 		d := v.files[target.Path].Declarations[target.Declaration]
+		if d.Kind == "function" || d.Callable {
+			return ir.TypeSet{v.functionType(target, ir.Type{})}
+		}
 		switch d.Kind {
 		case "class":
 			return ir.TypeSet{v.classType(target)}

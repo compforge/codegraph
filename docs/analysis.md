@@ -516,6 +516,48 @@ export function run() {
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
 [阶段测试](../internal/pass/pipeline/passes_test.go)在生成调用边前检查函数候选与结果类型。
 
+### 方法值与调用签名
+
+```ts
+interface Service<T> { load(): T }
+interface Options<T> { load: () => T }
+
+function run(s: Service<Item>, options: Options<Item>) {
+  const f = s.load
+  f().save()
+  options.load().save()
+}
+```
+
+[函数值分析](../internal/language/module/invocation.go)分别回答两个问题。调用表达式能取得什么类型？源码把哪个声明的值交给了这次调用？
+
+| 表达式 | 推导所用的事实 | 跨声明关系 |
+|---|---|---|
+| `s.load` | `callables` 在 `f` 的调用位置保留原始成员表达式。`inference` 选择方法，保留接收者的 `T → Item` 替换。 | 读取 `Service.load` |
+| `f()` | 方法签名在调用点实例化，结果为 `Item`。若方法自身还有类型参数，由本次调用提供。 | 调用 `Service.load` |
+| `options.load()` | 属性的函数类型给出结果 `Item`，具体函数未知。 | 读取 `Options.load`，保留调用目标缺口 |
+| 两处 `.save()` | 各自的接收者类型均为 `Item`。 | 两个位置各自调用 `Item.save` |
+
+回调形参、泛型实参和调用结果共用签名。在 `xs.map(s.convert)` 中，`map` 的结果依赖 `convert` 的返回类型，
+传递方法的源码位置只产生读取关系。`typeof fn` 和索引访问类型也能提供签名，不能单凭签名生成指向声明的调用边。
+多条路径可以选中同一声明，却产生不同的结果类型。例如 `a` 和 `b` 分别是 `Service<Row>` 和 `Service<Other>`。
+
+```ts
+let load: () => Row | Other = a.load
+if (flag) load = b.load
+const saved = load
+load = replacement
+saved().save()
+```
+
+1. O1 从 `saved()` 沿复制链反向保留 `load` 的写入。[到达定义](#到达定义)在复制位置取值，后续改写不会改变 `saved`。
+2. `callables` 分别保留 `a.load`、`b.load` 的位置。`inference` 独立实例化两个签名，再合并结果为 `Row | Other`。
+   只有每个分支都提供 `save` 时才能解析下游调用。条件表达式和具名回调使用同样的合并规则。
+3. `calls` 按声明去重，对 `Service.load` 只发一条调用边。某个分支只有签名时，保留可推导的结果，省略不完整的目标集合。
+   反过来，目标全部已知但有返回类型未知时，保留目标，停止下游推导。
+
+[阶段测试](../internal/pass/pipeline/callable_values_test.go)检查求解依赖，[跨文件测试](../tests/semantics/callable_values_test.go)核对三层图的证据。
+
 ### 上下文类型
 
 `store().visit(row => row.save())` 中，`store()` 的结果类型从函数流向调用方，

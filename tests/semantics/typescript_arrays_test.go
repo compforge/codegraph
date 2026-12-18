@@ -101,7 +101,7 @@ export async function run(flag: boolean, custom: Custom) {
 		{"named", "xs.map(convert)[0].save()", row},
 		{"immutable alias", "const copy = convert; xs.map(copy)[0].save()", row},
 		{"reaching copy", "let copy = convert; copy = other; xs.map(copy)[0].save()", other},
-		{"ambiguous", "let copy = convert; if (flag) copy = other; xs.map(copy)[0].save()", nil},
+		{"callback alternatives", "let copy = convert; if (flag) copy = other; xs.map(copy)[0].save()", both},
 		{"shadowed", "{const convert = other; xs.map(convert)[0].save()}", other},
 		{"named inferred", "xs.flatMap(expand)[0].save()", row},
 		{"function", "xs.map(function (x) { return convert(x) })[0].save()", row},

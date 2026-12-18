@@ -78,6 +78,12 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 		}
 		for call := range f.CandidateCalls {
 			demand(call.NameSpan, call.Name)
+			// A discarded result still needs a target. The copied member
+			// can be in a different document or a destructuring pattern.
+			for _, at := range g.Callables[ir.SourceLocation{Path: path, Span: call.NameSpan}].Operands {
+				owner := g.Scope.Files[at.Path]
+				roots = append(roots, memberKey(owner, owner.Values.Values[at.Span]))
+			}
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {
 					if err := solver.Solve(ctx, ir.ExpressionKey{Path: path, Span: hint.Annotation}); err != nil {
@@ -163,15 +169,12 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			return read(ir.ExpectedTypeKey(site.Path, site.Span)), nil
 		}
 	}
-	// Namespace imports have no instance type to propagate.
 	if expr.Op == ir.MethodResult || expr.Op == ir.CallResult {
-		if targets := v.directCallees(f, expr); len(targets) != 0 {
-			t, err := v.resultType(targets, ir.Type{}, ir.CallResult, ir.SourceLocation{Path: f.Path, Span: expr.Application}, read)
-			if err != nil || !t.Known() {
-				return nil, err
-			}
-			return ir.TypeSet{t}, nil
+		t, err := v.callResult(f, expr, read, member)
+		if err != nil || !t.Known() {
+			return nil, err
 		}
+		return ir.TypeSet{t}, nil
 	}
 	if expr.Op == ir.ValueName || expr.Op == ir.MemberValue {
 		if b, ok := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: site.Span}]; ok {
@@ -203,7 +206,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
 		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, false, read)
-	case ir.AliasValue, ir.ElementValue, ir.MemberValue, ir.MethodResult, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
+	case ir.AliasValue, ir.DefaultValue, ir.ElementValue, ir.MemberValue, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
 		inputs := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) != 1 {
 			return nil, nil
@@ -277,7 +280,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		}
 		class := ir.DeclarationRef(f.Path, owner)
 		return ir.Type{Symbol: v.namespaces.SymbolOf(class).ID, Confidence: ir.Constrained, Layers: expr.Layers}, nil
-	case ir.AliasValue:
+	case ir.AliasValue, ir.DefaultValue:
 		if expr.Nullable {
 			input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		}
@@ -320,44 +323,14 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return ir.Type{}, nil
 		}
 		return types.Awaited(input, v.graph.Values.Charge)
-	case ir.MethodResult:
-		if input.Parameter.Owner.Path != "" {
-			apparent, err := v.apparentType(input, read)
-			if err != nil {
-				return ir.Type{}, err
-			}
-			input = apparent
-		}
-		return v.methodResult(f, input, expr, read, member)
 	case ir.MemberValue:
 		return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Reads), expr.Op, ir.SourceLocation{}, read)
 	}
 	return ir.Type{}, nil
 }
 
-// A namespace-qualified function has member syntax but a direct import
-// binding. Instance calls require receiver selection instead.
-func (v *valueResolver) directCallees(f ir.Facts, expr ir.ValueExpr) []bindingTarget {
-	at := expr.Input
-	if expr.Op == ir.MethodResult {
-		at = expr.Selector
-	}
-	b := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: at}]
-	if expr.Op == ir.CallResult || b.Basis == "imported_binding" {
-		return b.Targets
-	}
-	return nil
-}
-
 func memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
 	return inference.MemberKey{Receiver: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Selector: expr.Selector, Name: expr.Name}
-}
-
-func (v *valueResolver) methodResult(f ir.Facts, input ir.Type, expr ir.ValueExpr, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
-	if model, ok := v.libraryMethod(input, expr.Name); ok {
-		return v.libraryResult(f, input, expr, model, read)
-	}
-	return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Calls), expr.Op, ir.SourceLocation{Path: f.Path, Span: expr.Application}, read)
 }
 
 // +spec=Preserve the operator across a member chain. If a contributing
@@ -377,7 +350,7 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 		if len(selected.Members) != 1 {
 			return ir.Type{}, nil
 		}
-		return v.resultType([]bindingTarget{selected.Members[0].BindingTarget}, selected.Receiver, op, call, read)
+		return v.memberType(selected.Members[0].BindingTarget, selected.Receiver, op, call, read)
 	}
 	parts := make([]ir.Type, 0, len(selected.Parts))
 	for _, part := range selected.Parts {
@@ -393,29 +366,26 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 	return types.Compose(selected.Receiver.Compound.Kind, parts), nil
 }
 
-func (v *valueResolver) resultType(targets []bindingTarget, receiver ir.Type, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {
-	if len(targets) != 1 || !targets[0].IsDeclaration() {
+func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {
+	if !target.IsDeclaration() {
 		return ir.Type{}, nil
 	}
-	target := targets[0]
 	owner := v.files[target.Path]
 	if owner.Values == nil {
 		return ir.Type{}, nil
 	}
 	d := owner.Declarations[target.Declaration]
+	getter := accessor(d) == "get"
+	if op != ir.MethodResult && !getter && (d.Kind == "method" || d.Callable) {
+		return v.functionType(target, receiver), nil
+	}
 	frames := v.bindings(receiver, target.Ref, call)
 	var t ir.Type
 	var err error
-	switch {
-	case op == ir.CallResult || op == ir.MethodResult || accessor(d) == "get":
+	if op == ir.MethodResult || getter {
 		t, err = v.functionResult(target.Ref, frames, read)
-	case op == ir.ComputedType && d.Kind == "method":
-		// An indexed method keeps the signature and the receiver bindings.
-		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Bindings: frames, Confidence: target.Confidence.Weaker(ir.Constrained)}, nil
-	default:
-		if value := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(value) == 1 {
-			t, err = v.instantiate(value[0], frames, read)
-		}
+	} else if value := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(value) == 1 {
+		t, err = v.instantiate(value[0], frames, read)
 	}
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err

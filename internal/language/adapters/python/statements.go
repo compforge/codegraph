@@ -7,6 +7,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
@@ -105,7 +106,7 @@ func pythonProgram(f *Facts, tree *gts.Tree, facts canopy.FactSet) []Statement {
 			s.Target = expr(n.ChildByFieldName("left", lang), 0)
 			s.Value = expr(n.ChildByFieldName("right", lang), 0)
 			if kind == "assignment" && s.Target.Kind == "identifier" && s.Value.Kind == "identifier" {
-				valueFlow(f).RecordCopy(s.Target.Span, s.Value.Span, s.Value.Text)
+				valueFlow(f).RecordCopy(s.Target.Span, s.Value.Span, ir.ValueExpr{Op: ir.ValueName, Name: s.Value.Text})
 			}
 		case "if_statement", "elif_clause":
 			s.Kind = "if"
