@@ -136,11 +136,21 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
 		return ir.TypeSet{t}, nil
 	}
-	types, err := v.inferValue(site, read, member)
-	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Conditions[site.Path]) == 0 {
-		return types, err
+	candidates, err := v.inferValue(site, read, member)
+	if err != nil || len(candidates) != 1 {
+		return candidates, err
 	}
-	narrowed, err := v.narrow(site, types[0])
+	if candidates[0].Expression == nil && candidates[0].Compound == nil {
+		return candidates, nil
+	}
+	t, err := v.evaluate(candidates[0], read)
+	if err != nil || !t.Known() {
+		return nil, err
+	}
+	if t.Compound == nil || len(v.graph.Conditions[site.Path]) == 0 {
+		return ir.TypeSet{t}, nil
+	}
+	narrowed, err := v.narrow(site, t)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +260,7 @@ func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 
 func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	switch expr.Op {
-	case ir.IntrinsicValue, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
+	case ir.IntrinsicValue, ir.ComputedType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
 		return v.declared(f, expr, read)
 	case ir.ReceiverValue:
 		owner := ir.EnclosingDeclaration(f, expr.Input)
@@ -288,10 +298,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		if !wrappedBy(input, ir.PromiseLayer) {
 			return ir.Type{}, nil
 		}
-		for wrappedBy(input, ir.PromiseLayer) {
-			input.Layers = input.Layers[1:]
-		}
-		return input, nil
+		return types.Awaited(input, v.graph.Values.Charge)
 	case ir.MethodResult:
 		if expr.ArrayResult != 0 || v.builtins != nil && input.Parameter.Owner.Path != "" {
 			apparent, err := v.apparentType(input, read)
@@ -382,26 +389,37 @@ func (v *valueResolver) resultType(targets []bindingTarget, receiver ir.Type, op
 		return ir.Type{}, nil
 	}
 	d := owner.Declarations[target.Declaration]
-
+	frames := v.bindings(receiver, target.Ref, call)
 	var t ir.Type
-	if op == ir.CallResult || op == ir.MethodResult || accessor(d) == "get" {
-		results := v.graph.Signatures[target.Ref].Results
-		if len(results) == 1 {
-			t = results[0]
-		} else {
-			if _, ok := v.graph.Flow[target.Path].Functions[d.NameSpan]; !ok {
-				return ir.Type{}, nil
-			}
-			types := read(ir.ResultKey(target.Path, d.NameSpan))
-			if len(types) != 1 {
-				return ir.Type{}, nil
-			}
-			t = types[0]
+	var err error
+	switch {
+	case op == ir.CallResult || op == ir.MethodResult || accessor(d) == "get":
+		t, err = v.functionResult(target.Ref, frames, read)
+	case op == ir.ComputedType && d.Kind == "method":
+		// An indexed method keeps the signature and the receiver bindings.
+		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Bindings: frames, Confidence: target.Confidence.Weaker(ir.Constrained)}, nil
+	default:
+		if value := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(value) == 1 {
+			t, err = v.instantiate(value[0], frames, read)
 		}
-	} else if types := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(types) == 1 {
-		t = types[0]
 	}
-	t, err := v.instantiate(t, v.bindings(receiver, target.Ref, call), read)
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err
+}
+
+// Calls and type queries depend on the same declared or inferred result.
+// Only an actual call supplies a call-site substitution.
+func (v *valueResolver) functionResult(ref ir.Ref, frames []ir.Substitution, read inference.ReadType) (ir.Type, error) {
+	if results := v.graph.Signatures[ref].Results; len(results) == 1 {
+		return v.instantiate(results[0], frames, read)
+	}
+	name := v.files[ref.Path].Declarations[ref.Declaration].NameSpan
+	if _, ok := v.graph.Flow[ref.Path].Functions[name]; !ok {
+		return ir.Type{}, nil
+	}
+	result, err := v.readType(ir.ResultKey(ref.Path, name), read)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	return v.instantiate(result, frames, read)
 }

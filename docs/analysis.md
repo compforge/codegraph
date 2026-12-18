@@ -308,6 +308,45 @@ create<Item>(item).current.save()
 [类型运算测试](../internal/analysis/types/substitution_test.go)覆盖延迟读取和预算，
 [跨文件测试](../tests/semantics/typescript_instantiation_test.go)覆盖多个实例、遮蔽、回调及三层图的证据。
 
+### 类型求值
+
+```ts
+// api.ts
+import { Row } from "./model"
+export function load() { return [new Row()] }
+export type Item = Awaited<ReturnType<typeof load>>[number]
+
+// use.ts
+import type { Item } from "./api"
+export function save(item: Item) { item.save() }
+```
+
+`Item` 的类型依赖 `load` 的返回值。`signatures` 可以在返回值尚未推导时保留
+[类型表达式](../internal/ir/expressions.go)。`inference` 从 `item.save()` 的接收者开始，
+按需读取 [TypeArgument](../internal/language/module/arguments.go) 并在定义环境下解释每个操作数。
+
+| 运算 | 本例的输入和结果 |
+|---|---|
+| `typeof load` | 绑定到 `load` 的声明，保留函数身份。 |
+| `ReturnType` | 优先读取签名。此处未写返回注解，求解器记录对 `load` 的 `FunctionResult` 依赖，最终得到 `Row[]`。 |
+| `Awaited` | 逐层解开外部 Promise。本例直接保留 `Row[]`。 |
+| `[number]` | 取得数组元素 `Row`。成员解析可以继续查找 `Row.save`。 |
+
+[共享求值器](../internal/analysis/types/evaluation.go)区分两种依赖。
+
+- **依赖泛型实参。** `type Value<T> = T["item"]` 保留运算。使用 `Value<Box<Row>>` 时，
+  先在使用点做[类型替换](#泛型实例化)，再投影成员。其他实例继续复用原始表达式。
+- **依赖分析事实。** 缺少返回值、成员类型或其他操作数时，当前使用点等待已有[工作队列](#固定点求解)调度。
+  类型运算沿用 `TypeSteps` 预算。同一表达式和直接应用位置在当前递归路径上重复出现时停止展开。
+
+[模块规则](../internal/language/module/evaluation.go)复用成员查找与函数签名。
+查询方法类型会保留接收者的泛型绑定，查询形参会保留未知槽位。
+类型求值不产生运行时的读取或调用证据。本例的跨文件调用来自 `item.save()`。
+
+[阶段测试](../internal/pass/pipeline/evaluation_test.go)验证延迟读取和求解器输入，
+[类型运算测试](../internal/analysis/types/evaluation_test.go)覆盖替换、循环和预算，
+[跨文件测试](../tests/semantics/typescript_evaluation_test.go)验证调用目标和三层依赖。
+
 ### 泛型上界与成员查找
 
 ```ts

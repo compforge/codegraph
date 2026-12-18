@@ -12,6 +12,9 @@ func (v *valueResolver) typeBound(site ir.ExpressionKey, read inference.ReadType
 	f := v.files[site.Path]
 	expr := f.Values.TypeBounds[site]
 	declared, err := v.declared(f, expr, read)
+	if err == nil {
+		declared, err = v.evaluate(declared, read)
+	}
 	if err != nil || !declared.Known() {
 		return nil, err
 	}

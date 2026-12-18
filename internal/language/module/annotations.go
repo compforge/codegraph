@@ -12,8 +12,8 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 {
 		confidence = ir.Constrained
 	}
-	if expr.Op == ir.IntrinsicValue {
-		t := ir.Type{Intrinsic: expr.Intrinsic, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}
+	if expr.Op == ir.IntrinsicValue || expr.Op == ir.ComputedType {
+		t := ir.Type{Intrinsic: expr.Intrinsic, Expression: expr.Expression, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}
 		if expr.Application.End != 0 {
 			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
 		}
