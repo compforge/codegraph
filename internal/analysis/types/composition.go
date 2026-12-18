@@ -8,8 +8,11 @@ import (
 
 func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
 	// Filtering the container itself says nothing about its elements.
-	if len(expr.Filters) != 0 && len(t.Layers) != 0 {
+	if (len(expr.Filters) != 0 || expr.Presence != ir.DeclaredPresence) && len(t.Layers) != 0 {
 		return ir.Type{}
+	}
+	if expr.Presence != ir.DeclaredPresence {
+		t.Presence = expr.Presence
 	}
 	t.Filters = slices.Concat(expr.Filters, t.Filters)
 	t.Layers = slices.Concat(expr.Layers, t.Layers)

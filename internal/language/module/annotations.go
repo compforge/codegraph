@@ -9,11 +9,11 @@ import (
 
 func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.ReadType) (ir.Type, error) {
 	confidence := ir.Exact
-	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 {
+	if expr.Nullable || expr.Application.End != 0 || len(expr.Filters) != 0 || expr.Presence != ir.DeclaredPresence {
 		confidence = ir.Constrained
 	}
 	if expr.Op == ir.IntrinsicValue || expr.Op == ir.ComputedType {
-		t := ir.Type{Intrinsic: expr.Intrinsic, Expression: expr.Expression, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}
+		t := ir.Type{Intrinsic: expr.Intrinsic, Literal: expr.Literal, Expression: expr.Expression, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}
 		if expr.Application.End != 0 {
 			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
 		}
@@ -44,7 +44,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		return types.Wrap(types.Compose(expr.Compound.Kind, parts), expr, ir.Constrained), nil
 	}
 	if expr.Op == ir.ObjectType || expr.Op == ir.FunctionType {
-		return ir.Type{Structural: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, Filters: expr.Filters, Confidence: confidence}, nil
+		return ir.Type{Structural: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: confidence}, nil
 	}
 	if expr.Op == ir.TypeQuery {
 		// The referenced signature may be compiled later in this pass.
@@ -57,7 +57,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 		if !target.IsDeclaration() || !v.files[target.Path].Declarations[target.Declaration].IsCallable() {
 			return ir.Type{}, nil
 		}
-		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, Filters: expr.Filters, Confidence: target.Confidence.Weaker(confidence)}, nil
+		return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: target.Confidence.Weaker(confidence)}, nil
 	}
 	if expr.Op == ir.ConstructedType {
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
@@ -74,18 +74,26 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 	if expr.Op != ir.NamedType {
 		return ir.Type{}, nil
 	}
-	if expr.Qualifier == "" {
-		if parameter, ok := f.Lexical.Parameter(expr.Name, expr.Input); ok {
+	var targets []bindingTarget
+	if item, inline := f.Lexical.InlineImport(expr.Input); inline {
+		// An imported qualifier cannot bind a local type parameter.
+		var err error
+		targets, _, err = v.itemTargets(item.Ref(f.Path), expr.Name, false, typeDeclarations)
+		if err != nil {
+			return ir.Type{}, err
+		}
+	} else {
+		if parameter, ok := f.Lexical.Parameter(expr.Name, expr.Input); expr.Qualifier == "" && ok {
 			if expr.Application.End != 0 {
 				return ir.Type{}, nil
 			}
-			return ir.Type{Parameter: parameter, Layers: expr.Layers, Filters: expr.Filters, Confidence: ir.Constrained}, nil
+			return ir.Type{Parameter: parameter, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: ir.Constrained}, nil
 		}
-	}
-	binding, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
-	targets := binding.Targets
-	if err != nil {
-		return ir.Type{}, err
+		binding, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		targets = binding.Targets
 	}
 	var result ir.Type
 	for _, target := range targets {
@@ -123,7 +131,7 @@ func (v *valueResolver) declared(f ir.Facts, expr ir.ValueExpr, read inference.R
 			result.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
 		}
 		result.Layers = expr.Layers
-		result.Filters = expr.Filters
+		result.MemberRules = expr.MemberRules
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
 	return result, nil

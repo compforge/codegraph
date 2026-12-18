@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -57,5 +58,36 @@ func TestFlowConditions(t *testing.T) {
 				t.Fatalf("conditions: %+v", cond)
 			}
 		})
+	}
+}
+
+// +case=Joining literal alternatives weakens the fact once. Revisiting
+// a loop edge preserves the fixed point and every earlier snapshot.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestLiteralMatchJoin(t *testing.T) {
+	x := ir.FlowVariable{Name: "x"}
+	match := func(value string) ir.Predicate {
+		return ir.Predicate{Kind: ir.LiteralMatch, Positive: true, Member: "kind", Values: ir.LiteralSet{{Kind: "string", Value: value}: {}}}
+	}
+	a, b := match("a"), match("b")
+	left, right := conditionState{x: {a}}, conditionState{x: {b}}
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 100})
+	changed, err := left.join(right, g)
+	if err != nil || !changed || len(left[x]) != 1 || len(left[x][0].Values) != 2 || len(a.Values) != 1 || len(b.Values) != 1 {
+		t.Fatal(left, right, changed, err)
+	}
+	changed, err = left.join(right, g)
+	if err != nil || changed {
+		t.Fatal("unstable join", left, err)
+	}
+	before := left[x]
+	if err := left.assume(&ir.Guard{Variable: x, Predicate: a}, g); err != nil || !maps.Equal(left[x][0].Values, a.Values) || len(before[0].Values) != 2 {
+		t.Fatal("unexpected refinement", left, before, err)
+	}
+	limited := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 2})
+	_, err = left.join(right, limited)
+	var limit *ir.LimitError
+	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || !maps.Equal(left[x][0].Values, a.Values) {
+		t.Fatal("unbudgeted join", left, err)
 	}
 }

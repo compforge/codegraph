@@ -18,7 +18,8 @@
 
 [Guard](../internal/ir/flow.go) 把词法绑定与[Predicate](../internal/ir/conditions.go) 关联起来。
 `FlowEdge.Truth` 表示分支对应的条件结果，`Predicate.Positive` 表示该边肯定还是否定谓词。
-例如 `x.kind !== "a"` 的真边否定 `LiteralEquality`。每条边独立持有 Guard，绑定类操作数不会修改可复用的单文件 Facts。
+例如 `x.kind !== "a"` 的真边否定 `LiteralMatch`。单次比较提供一个字面量，
+汇合后的正向匹配可以保留同一成员的多个允许值。每条边独立持有 Guard，字面量集合按不可变值共享。
 
 `FlowCondition` 是同一读取位置已知成立的谓词合取。它可以先于接收者类型存在。
 `Graph.Conditions` 保存这些事实，[类型收窄](analysis.md#控制流与类型收窄)按需读取，
@@ -60,12 +61,14 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、外层顺序、成员限制、应用位置和有序操作数。 |
+| [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
+| [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
 | [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的值位置或成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。 |
 | [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。读取者按槽位取值。 |
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。实例化结果保留所需环境，原声明可复用。 |
 | [IndexSignature](analysis.md#索引签名) | 在结构或声明位置保存键域、有限键名与值类型的求值位置。 |
 | [Library](analysis.md#库签名实例化) | 语言适配器声明的内建接收者、方法签名、回调签名和迭代类型。模型形参使用局部槽位，无需源码声明。 |
-| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
+| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`IterableLayer` 只证明迭代能产出什么，`ArrayLayer` 还支持数字下标。 |
 | [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
 | [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，或按键域读取索引签名的值类型。两种路径都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |

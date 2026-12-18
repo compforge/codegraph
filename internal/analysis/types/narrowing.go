@@ -85,7 +85,7 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 				continue
 			}
 		}
-		next, err := r.restrict(t, tests)
+		next, err := r.restrict(t, tests, ir.DeclaredPresence)
 		if err != nil {
 			return ir.Type{}, err
 		}
@@ -116,7 +116,7 @@ func (r Refinement) declares(t ir.Type, member string) (bool, error) {
 }
 
 // A missing proof keeps the branch. An empty result proves a contradiction.
-func (r Refinement) restrict(t ir.Type, tests []ir.Predicate) (ir.Type, error) {
+func (r Refinement) restrict(t ir.Type, tests []ir.Predicate, presence ir.PresenceMode) (ir.Type, error) {
 	first := tests[0]
 	if len(t.Layers) != 0 || !t.AllowsMember(first.Member) {
 		return t, nil
@@ -124,7 +124,11 @@ func (r Refinement) restrict(t ir.Type, tests []ir.Predicate) (ir.Type, error) {
 	if err := r.Values.Charge(1); err != nil {
 		return ir.Type{}, err
 	}
+	if presence == ir.DeclaredPresence {
+		presence = t.Presence
+	}
 	if t.Compound == nil {
+		t.Presence = presence
 		possible, err := r.matches(t, tests)
 		if err != nil || !possible {
 			return ir.Type{}, err
@@ -137,7 +141,7 @@ func (r Refinement) restrict(t ir.Type, tests []ir.Predicate) (ir.Type, error) {
 	var parts []ir.Type
 	supplier := -1
 	for i, p := range t.Compound.Parts {
-		part, err := r.restrict(p, tests)
+		part, err := r.restrict(p, tests, presence)
 		if err != nil {
 			return ir.Type{}, err
 		}
@@ -163,6 +167,9 @@ func (r Refinement) restrict(t ir.Type, tests []ir.Predicate) (ir.Type, error) {
 	if len(parts) > 1 {
 		out = Compose(t.Compound.Kind, parts)
 	}
+	if presence != ir.DeclaredPresence {
+		out.Presence = presence
+	}
 	out.Filters = slices.Concat(t.Filters, out.Filters)
 	out.Confidence = out.Confidence.Weaker(t.Confidence)
 	return out, nil
@@ -179,7 +186,10 @@ func (r Refinement) matches(t ir.Type, tests []ir.Predicate) (bool, error) {
 		if first.Positive {
 			return declared, nil
 		}
-		return !required, nil
+		return !declared || !t.Presence.Required(required), nil
+	}
+	if t.Presence == ir.OptionalMembers {
+		return true, nil
 	}
 	domain, err := r.Domain(t, first.Member)
 	if err != nil || len(domain) == 0 {
@@ -198,8 +208,9 @@ func (r Refinement) matches(t ir.Type, tests []ir.Predicate) (bool, error) {
 
 func excludes(p ir.Predicate, value ir.Literal) bool {
 	switch p.Kind {
-	case ir.LiteralEquality:
-		return (value == p.Value) != p.Positive
+	case ir.LiteralMatch:
+		_, matches := p.Values[value]
+		return matches != p.Positive
 	case ir.Truthiness:
 		return value.Kind == "boolean" && (value.Value == "true") != p.Positive
 	}

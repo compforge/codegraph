@@ -36,15 +36,27 @@ func (v *valueResolver) properties(t ir.Type) map[string]bool {
 }
 
 func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, error) {
+	if site := t.Structural; site.Path != "" {
+		flow := v.files[site.Path].Values
+		if obj, ok := flow.Literals[site.Span]; ok {
+			field := obj.Fields[member]
+			if field.AfterSpreads == len(obj.Spreads) {
+				if lit := flow.Values[field.Value].Literal; lit != nil {
+					return []ir.Literal{*lit}, nil
+				}
+			}
+			return nil, nil
+		}
+	}
 	matches, err := v.lookupMembers(t, member)
 	if err != nil || len(matches) != 1 {
 		return nil, err
 	}
-	return v.literalDomain(matches[0].Ref)
+	return v.literalDomain(matches[0].Ref, t.Presence)
 }
 
 // Only an unambiguous chain of type aliases can prove a closed domain.
-func (v *valueResolver) literalDomain(ref ir.Ref) ([]ir.Literal, error) {
+func (v *valueResolver) literalDomain(ref ir.Ref, presence ir.PresenceMode) ([]ir.Literal, error) {
 	seen := map[ir.Ref]bool{}
 	for !seen[ref] {
 		f := v.files[ref.Path]
@@ -52,6 +64,9 @@ func (v *valueResolver) literalDomain(ref ir.Ref) ([]ir.Literal, error) {
 			return nil, nil
 		}
 		domain := f.Values.LiteralDomains[f.Declarations[ref.Declaration].NameSpan]
+		if domain.Optional && presence != ir.RequiredMembers {
+			return nil, nil
+		}
 		if domain.Alias == nil {
 			return domain.Values, nil
 		}

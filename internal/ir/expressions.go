@@ -5,11 +5,12 @@ import (
 	"strings"
 )
 
-// A required tag can give its literal set directly or by a named type.
+// A tag can give its literal set directly or by a named type.
 // Bind the latter in the declaring file, after module exports are known.
 type LiteralDomain struct {
-	Values []Literal
-	Alias  *ValueExpr
+	Optional bool
+	Values   []Literal
+	Alias    *ValueExpr
 }
 
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
@@ -33,8 +34,9 @@ type ValueFlow struct {
 	Parameters map[Span][]ValueExpr
 	// Bounds are written on lexical parameters. Defaults are not bounds.
 	TypeBounds map[ExpressionKey]ValueExpr
-	// Ordered type operands are keyed by the full application span. They
-	// include generic arguments, tuple and function slots, and query inputs.
+	// Ordered operands are keyed by the full application span. They include
+	// generic arguments, tuple and function slots, assertion targets and
+	// query inputs. An AliasValue slot reads a value at its original site.
 	TypeArguments map[Span][]ValueExpr
 	// Arguments keeps positional expression sites only until the first spread.
 	Arguments map[Span][]Span
@@ -105,6 +107,25 @@ func (v *ValueFlow) RecordCopy(site, input Span, name string) {
 	v.Values[input] = ValueExpr{Op: ValueName, Name: name}
 }
 
+// MemberRules are applied at a use, keeping the defining shape immutable.
+// Filters compose by intersection. The outermost explicit presence wins.
+type MemberRules struct {
+	Filters  []MemberFilter
+	Presence PresenceMode
+}
+
+type PresenceMode uint8
+
+const (
+	DeclaredPresence PresenceMode = iota
+	OptionalMembers
+	RequiredMembers
+)
+
+func (m PresenceMode) Required(originallyRequired bool) bool {
+	return m == RequiredMembers || m == DeclaredPresence && originallyRequired
+}
+
 // MemberFilter is an immutable restriction at one written type application.
 // All restrictions along an alias chain must admit the selected member.
 type MemberFilter struct {
@@ -150,6 +171,7 @@ const (
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
 	Op         ValueOp
+	Literal    *Literal
 	Expression *TypeExpression
 	Intrinsic  IntrinsicType
 	Position   int // zero-based literal index or destructuring slot
@@ -164,8 +186,8 @@ type ValueExpr struct {
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
 	// of arrays and arrays of promises require different operations.
-	Layers  []TypeLayer
-	Filters []MemberFilter
+	Layers []TypeLayer
+	MemberRules
 }
 
 type TypeLayer uint8
@@ -184,6 +206,7 @@ const (
 	NamedType ValueOp = iota + 1
 	IntrinsicValue
 	ComputedType
+	AssertedValue // TypeArgument slot zero records the target independently of Input.
 	ArrayValue
 	ObjectValue
 	ObjectType

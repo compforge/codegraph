@@ -79,24 +79,21 @@ func optionalMember(n *gts.Node, lang *gts.Language) bool {
 	return false
 }
 
-// Optional or open-ended tags cannot exclude a constituent. Preserve only
-// complete literal domains, including unions of multiple literal values.
+// Preserve the domain separately from optionality. A use can require
+// a normally optional tag without changing the shared declaration.
 func (r *typeReader) recordLiterals(n *gts.Node) {
 	name, ann := n.ChildByFieldName("name", r.lang), n.ChildByFieldName("type", r.lang)
 	if name == nil || ann == nil {
 		return
 	}
-	if optionalMember(n, r.lang) {
-		return
-	}
-	r.recordDomain(syntax.NodeSpan(name), r.expressions[syntax.NodeSpan(ann)])
+	r.recordDomain(syntax.NodeSpan(name), r.expressions[syntax.NodeSpan(ann)], optionalMember(n, r.lang))
 }
 
-func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact) {
+func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact, optional bool) {
 	if fact == nil || fact.Incomplete {
 		return
 	}
-	var domain ir.LiteralDomain
+	domain := ir.LiteralDomain{Optional: optional}
 	parts := r.alternatives(fact.Operands...)
 	for _, op := range parts {
 		if len(parts) == 1 && (op.NodeType == "type_identifier" || op.NodeType == "nested_type_identifier") {
@@ -141,7 +138,7 @@ func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *branchT
 	if !ok {
 		return nil
 	}
-	return r.memberTest(access, ir.Predicate{Kind: ir.LiteralEquality, Value: tag}, exclude)
+	return r.memberTest(access, ir.Predicate{Kind: ir.LiteralMatch, Values: ir.LiteralSet{tag: {}}}, exclude)
 }
 
 func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *branchTest {

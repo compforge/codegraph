@@ -65,7 +65,12 @@ def encode(x):
 `guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
 
 [Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
-汇合处取所有可达前驱的交集。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
+汇合后只保留每条可达路径都能支持的条件。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
+
+同一词法绑定、接收者路径和成员上的正向字面量匹配可以合并。例如 `x.kind === "a" || x.kind === "b"`
+的真分支允许 `"a"` 或 `"b"`。汇合时取允许值的并集，后续继续测试同一成员时取交集。
+否定条件只保留各路径共同排除的值。有一条路径缺少约束时，无法据此排除其他类型。
+集合运算消耗 `FlowSteps`，重复汇合没有增加允许值时不触发重算。
 重新赋值或删除使该绑定的条件失效，写入成员清除该根上的成员条件。短路求值只在实际经过测试的路径上引入条件。
 收敛后，`Graph.Conditions` 按读取位置记录该处成立的条件。空集合表示没有共同证明，不能据此断定路径不可达。
 
@@ -316,6 +321,35 @@ export function start() { client.run() }
 单文件事实只保留语法和绑定属性。补料时重新绑定并求解，缺乏独立依据的循环保持未知。
 [阶段测试](../internal/pass/pipeline/passes_test.go)检查定义位置和求解依赖，
 [跨文件测试](../tests/semantics/typescript_declarations_test.go)检查重命名、遮蔽和补料。
+
+### 表达式类型
+
+同一段源码可以提供三类类型证据。求解器按使用位置分别读取它们。
+
+| 证据 | 例子 | 消费方式 |
+|---|---|---|
+| 声明类型 `DeclarationType` | `const x: Base = value` | 读取 `x` 时优先使用书写的 `Base`。分支收窄只影响本次读取。 |
+| 期望类型 `ExpectedType` | `{run: x => x.save()} satisfies Handler<Row>` | 从 `Handler<Row>` 的回调签名取得 `x` 的类型。显式形参注解优先。 |
+| 表达式类型 | `value as Row`、`value satisfies Base` | 前者读取断言目标，后者读取原表达式的结果。外部上下文可以参与内部推导。 |
+
+例如 `const result = {item: first()} satisfies Box<Row | Other>`。当 `first()` 返回 `Row` 时，
+`result.item.save()` 的目标是 `Row.save`。若把 `satisfies` 换成 `as`，接收者就要按断言给出的联合类型查找。
+断言提供的证据最高为 `constrained`，目标无法解析时保持未知。分析不检查赋值兼容性或运行时数据。
+
+[表达式求值](../internal/language/module/expressions.go)与[上下文类型](#上下文类型)共用已有求解器。
+[阶段测试](../internal/pass/pipeline/expression_typing_test.go)检查实际读取的操作数和元组槽位，
+[跨文件测试](../tests/semantics/typescript_typing_test.go)核对 O1、O2 的调用目标与依赖证据。
+
+### 成员可选性
+
+同一个 `Box<T>` 的不同使用点可以要求不同的成员集合和可选性。
+`MemberRules` 在实例化时同时保留两种信息。成员过滤逐层叠加，可选性由最外层显式修饰决定。
+例如 `Required<Partial<Box<Row>>>` 中的 `item` 是必选成员，其声明仍在 `Box` 中，读取结果仍为 `Row`。
+
+- [对象展开](../internal/analysis/types/objects.go)只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失，分析无法唯一确定来源。
+- [分支收窄](../internal/analysis/types/narrowing.go)在每个联合分支上读取当前使用点的可选性。
+  `"key" in x` 为假时，可选成员仍有可能。只有必选标签的完整字面量集合才可用来排除分支。
+- [实例化](../internal/analysis/types/composition.go)与[类型判等](../internal/ir/values.go)保留这些差异，避免使用点之间相互影响。
 
 ### 泛型实例化
 

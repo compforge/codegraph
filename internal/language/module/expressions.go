@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
@@ -186,11 +187,18 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		}
 		instance := classes[0]
 		instance.Layers = expr.Layers
-		instance.Filters = expr.Filters
+		instance.MemberRules = expr.MemberRules
 		instance.Confidence = instance.Confidence.Weaker(ir.Constrained)
 		return ir.TypeSet{instance}, nil
 	case ir.ObjectValue:
 		return ir.TypeSet{{Structural: ir.ExpressionKey{Path: site.Path, Span: expr.Input}, Confidence: ir.Constrained}}, nil
+	case ir.AssertedValue:
+		t, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: expr.Application, Role: ir.TypeArgument}, read)
+		if err != nil || !t.Known() {
+			return nil, err
+		}
+		t.Confidence = t.Confidence.Weaker(ir.Constrained)
+		return ir.TypeSet{t}, nil
 	case ir.ArrayValue:
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
@@ -293,6 +301,19 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return ir.Type{}, nil
 		}
 		input.Confidence = input.Confidence.Weaker(index[0].Confidence)
+		key := index[0].Literal
+		if key != nil && key.Kind == "number" {
+			if pos, err := strconv.Atoi(key.Value); err == nil {
+				return p.Index(input, pos)
+			}
+		}
+		if key != nil && key.Kind == "string" && key.Value != "" {
+			selected, err := v.inference().Lookup(input, key.Value, read)
+			if err != nil {
+				return ir.Type{}, err
+			}
+			return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
+		}
 		return p.Key(input, index[0].Intrinsic)
 	case ir.AwaitValue:
 		if !wrappedBy(input, ir.PromiseLayer) {

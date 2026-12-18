@@ -145,7 +145,12 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		if site.Slot >= len(args) {
 			return nil, nil
 		}
-		t, err = v.declared(f, args[site.Slot], read)
+		arg := args[site.Slot]
+		if arg.Op == ir.AliasValue {
+			t, err = v.readType(ir.ExpressionKey{Path: f.Path, Span: arg.Input}, read)
+		} else {
+			t, err = v.declared(f, arg, read)
+		}
 	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
 		call := f.Values.Values[site.Span]
 		target, receiver := v.callBinding(f, call, member)
