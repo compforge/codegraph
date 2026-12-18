@@ -222,6 +222,18 @@ func TestContextualDependency(t *testing.T) {
 	checkCompoundDependencies(t, docs, []string{"Item.label"})
 }
 
+// +case=The exported instance and the member it exposes belong to
+// different documents. Both projection levels retain the direct read.
+// +link=component://docs/analysis.md#声明类型
+func TestDeclarationTypeDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte(`import { item } from "../api/item"; export function read() { return item.label }`)},
+		{Path: "api/item.ts", Content: []byte(`import { Item } from "../data/models"; export const item = new Item()`)},
+		{Path: "data/models.ts", Content: []byte(`export class Item { label: string }`)},
+	}
+	checkCompoundDependencies(t, docs, []string{"Item.label"})
+}
+
 func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 	t.Helper()
 	for _, level := range []AnalysisLevel{O0, O1, O2} {

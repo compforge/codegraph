@@ -5,6 +5,7 @@ type ExpressionRole uint8
 
 const (
 	ExpressionType ExpressionRole = iota
+	DeclarationType
 	FunctionResult
 	ExpectedType
 )
@@ -16,6 +17,12 @@ type ExpressionKey struct {
 	Span
 	Shape Extension
 	Role  ExpressionRole
+}
+
+// DeclarationTypeKey is shared by all reads of one binding. The name span
+// also identifies private bindings without a published declaration.
+func DeclarationTypeKey(path string, name Span) ExpressionKey {
+	return ExpressionKey{Path: path, Span: name, Role: DeclarationType}
 }
 
 func ResultKey(path string, name Span) ExpressionKey {

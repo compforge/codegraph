@@ -43,7 +43,7 @@ func (r Rules) callables(ctx context.Context, g *semantic.Graph, paths []string,
 					}
 					targets = uniqueBindingTargets(targets)
 				} else if known {
-					targets = aliasFunctions(ctx, g, at, b, aliases)
+					targets = aliasFunctions(ctx, g, b.ValueSite, aliases)
 				}
 			}
 			if err := g.BindCallable(at, semantic.CallableBinding{Targets: targets, Basis: basis}, limit); err != nil {
@@ -81,25 +81,17 @@ func copiedFunctions(ctx context.Context, g *semantic.Graph, path string, site s
 			}
 			return targets
 		}
-		return aliasFunctions(ctx, g, at, b, cache)
+		return aliasFunctions(ctx, g, b.ValueSite, cache)
 	}
-	return aliasFunctions(ctx, g, at, semantic.NameBinding{Local: site}, cache)
+	return aliasFunctions(ctx, g, at, cache)
 }
 
 // Follow only immutable value copies. Cache each definition, including
 // failures, so a cycle terminates and shared chains are visited once.
-func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLocation, b semantic.NameBinding, cache map[semantic.SourceLocation][]bindingTarget) []bindingTarget {
+func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLocation, cache map[semantic.SourceLocation][]bindingTarget) []bindingTarget {
 	var chain []semantic.SourceLocation
 	var targets []bindingTarget
-	for ctx.Err() == nil {
-		if b.Local.End > b.Local.Start {
-			at.Span = b.Local
-		} else if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
-			t := b.Targets[0]
-			at = semantic.SourceLocation{Path: t.Path, Span: g.Scope.Files[t.Path].Declarations[t.Declaration].NameSpan}
-		} else {
-			break
-		}
+	for at.End > at.Start && ctx.Err() == nil {
 		if cached, ok := cache[at]; ok {
 			targets = cached
 			break
@@ -121,7 +113,7 @@ func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLo
 		if expr.Op != semantic.ValueName {
 			break
 		}
-		b = g.Names[at]
+		b := g.Names[at]
 		if len(b.Targets) > 1 {
 			break
 		}
@@ -129,6 +121,7 @@ func aliasFunctions(ctx context.Context, g *semantic.Graph, at semantic.SourceLo
 			targets[0].Confidence = targets[0].Confidence.Weaker(semantic.Constrained)
 			break
 		}
+		at = b.ValueSite
 	}
 	for _, site := range chain {
 		cache[site] = targets

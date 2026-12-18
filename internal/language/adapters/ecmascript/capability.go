@@ -15,6 +15,7 @@ func Describe(entry grammars.LangEntry) adapters.Capability {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
 		cap.Limitations = append(cap.Limitations, "module exports distinguish type and value uses through named and wildcard re-exports; namespace exports retain their own identity")
 		cap.Limitations = append(cap.Limitations, "member reads and writes follow explicit types including returned arrow parameters, inferred defaults of unannotated identifier parameters, const aliases, new expressions with one known class, readonly instance field initializers using new, array elements and callbacks, awaited results and member chains")
+		cap.Limitations = append(cap.Limitations, "imported const bindings share declaration types across aliases, re-exports and namespace access. Annotations take precedence over initializers. Mutable exports and ambiguous bindings do not propagate value types")
 		cap.Limitations = append(cap.Limitations, "function copies use reaching writes across acyclic branches and early exits; loops, exception handlers and deferred bodies do not inherit flow evidence")
 		cap.Limitations = append(cap.Limitations, "class values resolve static members separately from instances and propagate explicit method return types through aliases and await")
 		cap.Limitations = append(cap.Limitations, "unannotated TS and TSX callable results follow reachable return operands when every non-nullish alternative resolves. Async results preserve a promise layer. Generators and opaque control transfers are excluded")

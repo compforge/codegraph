@@ -168,7 +168,7 @@ def poll(c):
 | Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
 | Type System Construction | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
-| Binding and Inference | names → signatures → callables → guard operands → type narrowing → inference | 名称绑定、签名、函数候选、使用位置的类型证明、表达式类型和联合求解的成员选择 |
+| Binding and Inference | names → signatures → callables → guard operands → type narrowing → inference | 名称绑定、签名、函数候选、声明类型、使用位置的类型证明、表达式类型和联合求解的成员选择 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
@@ -217,12 +217,12 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
-| names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定、待选择的成员位置 |
+| names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定及其定义位置、待选择的成员位置 |
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型 |
 | callables | 值名称绑定、函数声明、到达定义与别名 | 按调用位置索引的函数候选及绑定依据 |
 | guard operands | 控制流中的类型测试、名称和导入绑定 | 类型测试使用的类值 |
 | type narrowing | 控制流、写入和类型测试的求值结果 | 只在特定使用位置成立的类型 |
-| inference | 名称、函数候选、签名、实参位置、返回表达式、使用位置的类型和类型层次 | 按需推导的函数返回类型、[回调形参的期望类型](analysis.md#上下文类型)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
+| inference | 名称、函数候选、签名、实参位置、返回表达式、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数返回类型、[回调形参的期望类型](analysis.md#上下文类型)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |

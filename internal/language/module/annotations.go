@@ -68,7 +68,7 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 		d := v.files[target.Path].Declarations[target.Declaration]
 		if d.Kind == "type_alias" && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
-			site := semantic.ExpressionKey{Path: target.Path, Span: d.NameSpan}
+			site := semantic.DeclarationTypeKey(target.Path, d.NameSpan)
 			if read == nil {
 				// Signatures may refer to aliases before the inference pass.
 				if err := v.inference().Solve(v.ctx, site); err != nil {
@@ -98,16 +98,6 @@ func (v *valueResolver) declared(f semantic.Facts, expr semantic.ValueExpr, read
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
 	return result, nil
-}
-
-func (v *valueResolver) staticType(target bindingTarget) (semantic.Type, bool) {
-	switch v.files[target.Path].Declarations[target.Declaration].Kind {
-	case "class":
-		return v.classType(target), true
-	case "enum":
-		return semantic.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence, Layers: []semantic.TypeLayer{semantic.EnumValueLayer}}, true
-	}
-	return semantic.Type{}, false
 }
 
 // A class in value position exposes static members. Construction produces an instance.

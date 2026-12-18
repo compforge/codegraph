@@ -94,11 +94,11 @@ func (v *valueResolver) objectParameter(owner semantic.Type, param semantic.Para
 		return semantic.Type{}, nil
 	}
 	if decl.Kind == "property" {
-		fn, err := v.declared(source, source.Values.Values[decl.NameSpan], read)
-		if err != nil {
-			return semantic.Type{}, err
+		types := read(semantic.DeclarationTypeKey(m.Path, decl.NameSpan))
+		if len(types) != 1 {
+			return semantic.Type{}, nil
 		}
-		return v.functionParameter(fn, param.Position, owner, m.Ref, read)
+		return v.functionParameter(types[0], param.Position, owner, m.Ref, read)
 	}
 	params := v.graph.Signatures[m.Ref].Parameters
 	if param.Position >= len(params) {
