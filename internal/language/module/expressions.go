@@ -81,6 +81,9 @@ type valueResolver struct {
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
 	switch site.Role {
+	case semantic.DeclarationType:
+		// Flow guards refine a load, never the shared declaration.
+		return v.inferValue(site, read, member)
 	case semantic.ExpectedType:
 		f := v.files[site.Path]
 		return v.expectedType(f, f.Values.Contexts[site.Span], read, member)
@@ -101,7 +104,7 @@ func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadTyp
 func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
 	f := v.files[site.Path]
 	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
-	if !guard {
+	if site.Role == semantic.DeclarationType || !guard {
 		if f.Values == nil {
 			return nil, nil
 		}
@@ -120,20 +123,13 @@ func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.Re
 			return semantic.TypeSet{t}, nil
 		}
 	}
+	if expr.Op == semantic.ValueName || expr.Op == semantic.MemberValue {
+		if b, ok := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: site.Span}]; ok {
+			return v.bindingType(b, read), nil
+		}
+	}
 	var input semantic.Type
 	switch expr.Op {
-	case semantic.ValueName:
-		b := v.graph.Names[semantic.SourceLocation{Path: f.Path, Span: site.Span}]
-		if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
-			target := b.Targets[0]
-			if t, ok := v.staticType(target); ok {
-				return semantic.TypeSet{t}, nil
-			}
-		}
-		if b.Local.End == 0 {
-			return nil, nil
-		}
-		return read(semantic.ExpressionKey{Path: site.Path, Span: b.Local}), nil
 	case semantic.InstanceType:
 		classes := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(classes) != 1 || !wrappedBy(classes[0], semantic.ClassValueLayer) {
@@ -148,9 +144,6 @@ func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.Re
 		return v.joinValueTypes(site.Path, []semantic.Span{expr.Input, expr.Alternative}, false, read)
 	case semantic.AliasValue, semantic.ElementValue, semantic.MemberValue, semantic.MethodResult, semantic.AwaitValue, semantic.ContextualElement:
 		inputs := read(semantic.ExpressionKey{Path: site.Path, Span: expr.Input})
-		if len(inputs) == 0 && expr.Op == semantic.MemberValue {
-			return v.importedValue(f, expr)
-		}
 		if len(inputs) != 1 {
 			return nil, nil
 		}
@@ -161,27 +154,6 @@ func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.Re
 		return nil, err
 	}
 	return semantic.TypeSet{t}, nil
-}
-
-// A module namespace has no instance type. A statically selected export
-// can still supply a class or enum value, including a destructured dynamic import.
-func (v *valueResolver) importedValue(f semantic.Facts, expr semantic.ValueExpr) (semantic.TypeSet, error) {
-	var targets []bindingTarget
-	var err error
-	if item, ok := f.Lexical.InlineImport(expr.Selector); ok {
-		targets, _, err = v.itemTargets(item.Ref(f.Path), expr.Name, false, valueDeclarations)
-	} else if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
-		var binding semantic.NameBinding
-		binding, err = v.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
-		targets = binding.Targets
-	}
-	if err != nil || len(targets) != 1 || !targets[0].IsDeclaration() {
-		return nil, err
-	}
-	if t, ok := v.staticType(targets[0]); ok {
-		return semantic.TypeSet{t}, nil
-	}
-	return nil, nil
 }
 
 func wrappedBy(t semantic.Type, layer semantic.TypeLayer) bool {
@@ -319,10 +291,10 @@ func (v *valueResolver) resultType(targets []bindingTarget, receiver semantic.Ty
 			result.Confidence = result.Confidence.Weaker(target.Confidence)
 			return result, nil
 		}
-	} else {
-		t, err = v.declared(owner, annotation, read)
+	} else if types := read(semantic.DeclarationTypeKey(target.Path, d.NameSpan)); len(types) == 1 {
+		t = types[0]
 	}
-	if err == nil && receiver.Symbol.Anchor.IsDeclaration() && !t.Known() {
+	if receiver.Symbol.Anchor.IsDeclaration() && !t.Known() {
 		t, err = v.memberArgument(receiver, target.Ref, annotation, read)
 	}
 	t.Confidence = t.Confidence.Weaker(target.Confidence)

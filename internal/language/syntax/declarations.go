@@ -107,7 +107,8 @@ func Declarations(f *Facts, facts canopy.FactSet) {
 		span := Span{Start: int(d.StartByte), End: int(d.EndByte)}
 		covered[span] = true
 		add(Declaration{Name: d.Name, Kind: kind, Parent: -1, Span: span,
-			Container: d.Container, ContainerSpan: Span{Start: int(d.ContainerStartByte), End: int(d.ContainerEndByte)},
+			ImmutableBinding: d.NodeType == "variable_declarator" && d.Kind == "constant",
+			Container:        d.Container, ContainerSpan: Span{Start: int(d.ContainerStartByte), End: int(d.ContainerEndByte)},
 			NameSpan: Span{Start: int(d.NameStartByte), End: int(d.NameEndByte)}})
 	}
 	for _, d := range facts.Definitions {

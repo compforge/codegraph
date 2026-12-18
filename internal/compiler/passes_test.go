@@ -294,6 +294,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 	}
 	use := key(strings.LastIndex(src, "alias"), "alias")
 	decl := key(strings.Index(src, "alias"), "alias")
+	decl.Role = semantic.DeclarationType
 	steps := 0
 	var target semantic.Ref
 	for _, step := range c.passes() {
@@ -477,7 +478,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		switch step.name {
 		case "names":
 			b := c.Names[load]
-			if b.Local.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
+			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
 				t.Fatalf("local binding: %+v", b)
 			}
 		case "callables":
@@ -632,7 +633,7 @@ export function run() {
 		if step.name != "inference" {
 			continue
 		}
-		load, ok := c.Values.Lookup(semantic.ExpressionKey{Path: "use.ts", Span: want.Span})
+		load, ok := c.Values.Lookup(semantic.DeclarationTypeKey("use.ts", want.Span))
 		if !ok || !slices.Equal(load.Inputs, []semantic.ExpressionKey{want}) {
 			t.Fatalf("parameter inputs: %+v", load.Inputs)
 		}
@@ -643,6 +644,64 @@ export function run() {
 		}
 		if _, found := c.Values.Lookup(semantic.ExpectedTypeKey("use.ts", token("idle"))); found || len(c.Calls) != 0 {
 			t.Fatalf("unused parameter evaluated: %t, classified calls: %d", found, len(c.Calls))
+		}
+		return
+	}
+	t.Fatal("inference pass missing")
+}
+
+// +case=A direct load and a re-export in another document read the same
+// declaration fact. Unused declarations cost no inference steps.
+// +link=component://docs/analysis.md#声明类型
+func TestDeclarationType(t *testing.T) {
+	const lib = `import { Service } from "./model"
+export const client = new Service()
+export const idle = new Service()
+export function local() { client.run() }`
+	const app = `import { client as remote } from "./api"
+import * as api from "./api"
+export function use() { remote.run(); api.client.run() }`
+	c := startProgram(t, map[string]string{
+		"app.ts": app, "lib.ts": lib, "model.ts": "export class Service { run() {} }",
+		"api.ts": `export {client} from "./lib"`,
+	})
+	span := func(start int, name string) semantic.Span {
+		return semantic.Span{Start: start, End: start + len(name)}
+	}
+	decl := semantic.DeclarationTypeKey("lib.ts", span(strings.Index(lib, "client"), "client"))
+	idle := semantic.DeclarationTypeKey("lib.ts", span(strings.Index(lib, "idle"), "idle"))
+	uses := []semantic.SourceLocation{
+		{Path: "lib.ts", Span: span(strings.LastIndex(lib, "client"), "client")},
+		{Path: "app.ts", Span: span(strings.LastIndex(app, "remote"), "remote")},
+		{Path: "app.ts", Span: span(strings.Index(app, "api.client"), "api.client")},
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name == "names" {
+			for _, at := range uses {
+				if source := c.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
+					t.Fatalf("value source of %+v: %+v", at, source)
+				}
+			}
+		}
+		if step.name != "inference" {
+			continue
+		}
+		value, ok := c.Values.Lookup(decl)
+		if !ok || len(value.Types) != 1 || value.Types[0].Symbol.Anchor.Path != "model.ts" || len(value.Inputs) != 1 || value.Inputs[0].Span != span(strings.Index(lib, "new Service()"), "new Service()") {
+			t.Fatalf("declaration: %+v", value)
+		}
+		for _, at := range uses {
+			key := semantic.ExpressionKey{Path: at.Path, Span: at.Span}
+			use, ok := c.Values.Lookup(key)
+			if !ok || !slices.Equal(use.Inputs, []semantic.ExpressionKey{decl}) || len(use.Types) != 1 || !use.Types[0].SameType(value.Types[0]) {
+				t.Fatalf("%v: %+v", key, use)
+			}
+		}
+		if _, ok := c.Values.Lookup(idle); ok {
+			t.Fatal("undemanded declaration evaluated")
 		}
 		return
 	}

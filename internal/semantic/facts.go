@@ -10,6 +10,8 @@ type Declaration struct {
 	Name, QualifiedName, Kind string
 	// Entrypoint is recognized by language rules, independently of consumer policy.
 	Entrypoint bool
+	// ImmutableBinding rules out rebinding the name, not mutation of its object.
+	ImmutableBinding bool
 	// Callable records an upstream signature on a function-valued declaration.
 	Callable bool
 	// NameSpan preserves the identifier capture separately from the declaration.

@@ -109,11 +109,26 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 			return nil
 		}
 		binder.limit = g.Remaining(limit)
-		lookup := site
-		if _, guard := g.Flow[f.Path].Operands[site]; guard {
-			lookup = expr.Input
+		var b semantic.NameBinding
+		var err error
+		if expr.Op == semantic.MemberValue {
+			// Only a module binding can resolve a selector before inference.
+			// Preserve the name token for calls and bind the full operand here.
+			if item, ok := f.Lexical.InlineImport(expr.Selector); ok {
+				b.Targets, _, err = binder.itemTargets(item.Ref(f.Path), expr.Name, false, valueDeclarations)
+			} else if base := f.Values.Values[expr.Input]; base.Op == semantic.ValueName {
+				b, err = binder.resolveName(f, expr.Name, base.Name, expr.Input, valueDeclarations)
+			}
+			if len(b.Targets) == 0 {
+				return err
+			}
+		} else {
+			lookup := site
+			if _, guard := g.Flow[f.Path].Operands[site]; guard {
+				lookup = expr.Input
+			}
+			b, err = binder.resolveName(f, expr.Name, expr.Qualifier, lookup, valueDeclarations)
 		}
-		b, err := binder.resolveName(f, expr.Name, expr.Qualifier, lookup, valueDeclarations)
 		if err != nil {
 			return err
 		}
@@ -131,7 +146,7 @@ func (binder moduleBinder) bindOperands(g *semantic.Graph, f semantic.Facts, lim
 		switch expr.Op {
 		case semantic.CallResult, semantic.ConstructedType:
 			span = expr.Input
-		case semantic.ValueName:
+		case semantic.ValueName, semantic.MemberValue:
 		default:
 			continue
 		}
@@ -156,7 +171,7 @@ func (v moduleBinder) resolveName(f semantic.Facts, name, qualifier string, at s
 		return b, nil
 	}
 	if len(bs) == 1 {
-		b.Local = bs[0].NameSite
+		b.ValueSite = semantic.SourceLocation{Path: f.Path, Span: bs[0].NameSite}
 	}
 	for _, decl := range bs {
 		if decl.Target < 0 {

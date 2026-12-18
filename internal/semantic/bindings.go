@@ -26,11 +26,11 @@ func constrainAmbiguous(out []BindingTarget) []BindingTarget {
 	return out
 }
 
-// NameBinding links a value operand to its lexical definition or the
-// declarations visible through a value import. A local can lack a public Ref.
+// NameBinding preserves navigation targets independently of the value
+// source. ValueSite may name a private local or a stable exported binding.
 type NameBinding struct {
-	Local   Span
-	Targets []BindingTarget
+	ValueSite SourceLocation
+	Targets   []BindingTarget
 }
 
 // BindName charges each retained operand once, including ambiguous targets.
@@ -40,6 +40,13 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 	}
 	if len(b.Targets) > g.Remaining(limit) {
 		return ErrEvidenceLimit
+	}
+	if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
+		target := b.Targets[0]
+		d := g.Scope.Files[target.Path].Declarations[target.Declaration]
+		if d.ImmutableBinding {
+			b.ValueSite = SourceLocation{Path: target.Path, Span: d.NameSpan}
+		}
 	}
 	g.Names[at] = b
 	g.proofs += len(b.Targets)

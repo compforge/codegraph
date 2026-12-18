@@ -215,12 +215,12 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 | 概念 | 身份与作用 |
 |---|---|
-| [ExpressionKey](../internal/semantic/values.go) | 标识一次求值的对象。`Role` 区分同一位置的表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [ExpressionKey](../internal/semantic/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [Value](../internal/semantic/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
 | [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [DefinitionSet](../internal/semantic/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
-| [NameBinding](../internal/semantic/bindings.go) | 值操作数对应的局部定义位置或候选声明。仅在类型位置有效的导入不能提供类值。 |
+| [NameBinding](../internal/semantic/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
 | [CallableBinding](../internal/semantic/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
 | [Signature](../internal/semantic/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
 | [Selection](../internal/semantic/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
@@ -252,6 +252,39 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 [Go](../internal/language/adapters/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块语言](../internal/language/module/expressions.go) 读取 TS / TSX 的表达式操作、Python 参数注解和运行时类型测试的类操作数。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
+
+### 声明类型
+
+声明承载语义事实，绑定把使用位置连接到声明。求解器按需推导声明的类型，
+由投影阶段把有证据的使用转成 Symbol 依赖。每个使用位置都可以在共享类型的基础上独立收窄。
+
+```ts
+// model.ts
+export interface Service { run(): void }
+
+// api.ts
+import type { Service } from "./model"
+export const service: Service = { run() {} }
+
+// app.ts
+import { service as client } from "./api"
+export function start() { client.run() }
+```
+
+1. `names` 通过模块出口找到 `api.ts` 的 `service`，在 `client` 的 `NameBinding.ValueSite`
+   中记录定义文件和名称范围。局部绑定也使用这个位置模型，即使它没有可发布的节点。
+2. `inference` 从 `client.run()` 的接收者反向请求 `DeclarationTypeKey(api.ts, service)`。
+   注解中的 `Service` 在 `api.ts` 解析。缺少注解时，语言规则可以指定初始化表达式作为输入。
+   若初始化调用了工厂函数，声明类型就依赖该函数的签名或[返回摘要](#函数摘要)。
+3. 定义文件内的读取和不同导入路径复用同一份声明类型。导入路径的置信度和控制流收窄只影响本次使用。
+   泛型成员的实参也在使用处代入，`Box<A>.item` 和 `Box<B>.item` 共享成员声明，各自保留接收者的实参。
+4. 成员选择得到 `model.ts` 的 `Service.run`。投影保留 `start` 到该方法的直接调用，
+   连同使用位置的证据进入文件与目录依赖。求解器内部读取声明类型的动作不增加公共关系。
+
+[声明类型规则](../internal/language/module/declarations.go)沿用现有求解器和 `TypeSteps` 预算。
+单文件事实只保留语法和绑定属性。补料时重新绑定并求解，缺乏独立依据的循环保持未知。
+[阶段测试](../internal/compiler/passes_test.go)检查定义位置和求解依赖，
+[跨文件测试](../tests/semantics/typescript_declarations_test.go)检查重命名、遮蔽和补料。
 
 ### 函数值绑定
 
@@ -364,7 +397,7 @@ references → calls → discover uses → roles → projection
 | 分析 | 任务及初始来源 | 再次调度的条件 | 预算 |
 |---|---|---|---|
 | [前向数据流](../internal/semantic/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
-| [联合推导](../internal/semantic/inference.go) | 表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
+| [联合推导](../internal/semantic/inference.go) | 声明类型、表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
 | [导出链接](../internal/semantic/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
 
 一个任务等待执行时可以收到多次通知。它执行时直接读取最新状态，所以只需排队一次。

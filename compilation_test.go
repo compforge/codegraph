@@ -371,6 +371,9 @@ func TestLanguageInferenceBudget(t *testing.T) {
  `},
 		{"model.ts", `interface Item { title:string }
  function title(v:Item){return v.title}`},
+		{"declaration.ts", `class Item { title:string }
+ export const current = new Item()
+ function title(){return current.title}`},
 		{"context.ts", `class Item { title:string }
  function visit(fn: (item: Item) => void) {}
  function run(){visit(x => x.title)}`},
