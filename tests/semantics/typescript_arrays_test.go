@@ -63,7 +63,7 @@ export async function run(i: number, key: string, flag: boolean, missing: unknow
 		{"sort callback", "xs.slice().sort((x, y) => { xs[y].save(); return 0 })", nil},
 		{"array annotation", "const ys: Missing = [a()]; ys[i].save()", nil},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkArrayCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
 
@@ -129,11 +129,11 @@ export async function run(flag: boolean, custom: Custom) {
 		{"custom", "custom.map(x => convert(x))[0].save()", other},
 		{"chained", "xs.map(x => x).flatMap(y => [convert(y)]).map(z => z)[0].save()", row},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkArrayCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
 
-func checkArrayCalls(t *testing.T, model, api, use string, want []string) {
+func checkModelCalls(t *testing.T, model, api, use string, want []string) {
 	t.Helper()
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
@@ -142,7 +142,7 @@ func checkArrayCalls(t *testing.T, model, api, use string, want []string) {
 				{Path: "api/list.ts", Content: []byte(api)},
 				{Path: path, Content: []byte(use)},
 			}
-			g, _, err := cg.Build(t.Context(), "array", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			g, _, err := cg.Build(t.Context(), "model", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}

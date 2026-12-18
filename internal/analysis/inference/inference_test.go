@@ -151,9 +151,9 @@ func TestJointInferenceCycle(t *testing.T) {
 			}
 			return ir.TypeSet{t}, nil
 		},
-		Member: func(t ir.Type, name string) ([]ir.MethodTarget, error) {
+		Member: func(t ir.Type, name string, _ ReadType) (ir.Selection, error) {
 			lookups = append(lookups, t.Confidence)
-			return []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef("lib", 1), Confidence: ir.Exact}}}, nil
+			return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef("lib", 1), Confidence: ir.Exact}}}}, nil
 		},
 	}
 	if err := i.Solve(t.Context(), receiver); err != nil {
@@ -183,14 +183,14 @@ func TestJointInferenceAtomicity(t *testing.T) {
 				Expression: func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error) {
 					return ir.TypeSet{{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Exact}}, nil
 				},
-				Member: func(ir.Type, string) ([]ir.MethodTarget, error) {
+				Member: func(t ir.Type, _ string, _ ReadType) (ir.Selection, error) {
 					switch cause {
 					case "budget":
-						return []ir.MethodTarget{{}}, nil
+						return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{}}}, nil
 					case "cancel":
 						cancel()
 					}
-					return nil, nil
+					return ir.Selection{Receiver: t, Known: true}, nil
 				},
 			}
 			err := i.SolveMembers(ctx, []MemberKey{key, key})
@@ -232,8 +232,8 @@ func TestCompoundInferenceBudget(t *testing.T) {
 		i := Analysis{Values: &values, Selections: selections, Expression: func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error) {
 			return ir.TypeSet{receiver}, nil
 		},
-			Member: func(t ir.Type, _ string) ([]ir.MethodTarget, error) {
-				return []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}, nil
+			Member: func(t ir.Type, _ string, _ ReadType) (ir.Selection, error) {
+				return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}}, nil
 			}}
 		err := i.SolveMembers(t.Context(), []MemberKey{key})
 		return values, selections, err

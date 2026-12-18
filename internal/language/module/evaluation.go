@@ -17,7 +17,7 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 		Projection: v.projection(read),
 		Apparent:   func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
 		Member: func(base ir.Type, name string) (ir.Type, error) {
-			selected, err := v.inference().Lookup(base, name)
+			selected, err := v.inference().Lookup(base, name, read)
 			if err != nil {
 				return ir.Type{}, err
 			}

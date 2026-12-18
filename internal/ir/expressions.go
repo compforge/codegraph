@@ -38,8 +38,23 @@ type ValueFlow struct {
 	Arguments map[Span][]Span
 	// CallbackNames identifies function operands for the callables pass.
 	CallbackNames []Span
+	// Literals retain property operands separately from declared object types.
+	Literals map[Span]ObjectLiteral
 	// Elements preserves the operand sites of complete array literals.
 	Elements map[Span][]ArrayElement
+}
+
+// Each field indexes its last direct write and the number of spreads
+// preceding it. A zero spread site means an unknown key may overwrite it.
+type ObjectLiteral struct {
+	Fields  map[string]ObjectField
+	Spreads []Span
+}
+
+type ObjectField struct {
+	Value        Span
+	Declaration  int // -1 for a value without a member declaration
+	AfterSpreads int
 }
 
 // A spread contributes the type yielded by its operand.
@@ -179,6 +194,7 @@ const (
 	IntrinsicValue
 	ComputedType
 	ArrayValue
+	ObjectValue
 	ObjectType
 	FunctionType
 	TypeQuery // A value referenced by a type annotation, without a runtime call.

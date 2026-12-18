@@ -58,10 +58,17 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +link=component://docs/compiler.md
 type Selection struct {
 	// Parts mirror a compound receiver until the language checks the requested operation.
+	// Operand supplies a value without requiring a public member symbol.
+	Operand  ExpressionKey
 	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
 	Known    bool
+}
+
+// A selected value may have no declaration of its own.
+func (s Selection) HasResult() bool {
+	return s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified
