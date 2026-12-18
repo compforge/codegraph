@@ -174,7 +174,7 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 	if f.selection.Known && f.selection.Receiver.Confidence == t.Confidence {
 		return false, nil
 	}
-	selection, err := r.lookup(t, f.key.Name)
+	selection, err := r.Lookup(t, f.key.Name)
 	if err != nil {
 		return false, err
 	}
@@ -203,7 +203,7 @@ func (r *inferenceRun) solve(ctx context.Context) error {
 // +spec=Every constituent lookup consumes the same type budget as a plain receiver.
 // A failed lookup cannot publish a partial set of branches.
 // +link=component://docs/analysis.md#固定点求解
-func (r Analysis) lookup(t ir.Type, name string) (ir.Selection, error) {
+func (r Analysis) Lookup(t ir.Type, name string) (ir.Selection, error) {
 	s := ir.Selection{Receiver: t, Known: true}
 	if t.Compound == nil {
 		members, err := r.Member(t, name)
@@ -221,7 +221,7 @@ func (r Analysis) lookup(t ir.Type, name string) (ir.Selection, error) {
 	}
 	for _, part := range t.Compound.Parts {
 		part.Confidence = part.Confidence.Weaker(t.Confidence)
-		child, err := r.lookup(part, name)
+		child, err := r.Lookup(part, name)
 		if err != nil {
 			return ir.Selection{}, err
 		}

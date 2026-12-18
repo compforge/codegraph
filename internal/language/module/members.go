@@ -74,7 +74,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 					continue
 				}
 			default:
-				if use != ir.CallTargetUse && use != pkg.Calls {
+				if use != ir.CallTargetUse && use != pkg.Calls && use != pkg.UsesType {
 					continue
 				}
 			}

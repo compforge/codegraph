@@ -69,6 +69,8 @@ const (
 // compositions. A known type need not have a concrete member scope yet.
 type Type struct {
 	Intrinsic IntrinsicType
+	// An expression is a symbolic type until a use supplies its bindings.
+	Expression *TypeExpression
 	// Written applications refer to lazy slots at Application. Synthesized
 	// tuples have no source site and carry their ordered operands directly.
 	Operands   []Type
@@ -100,7 +102,7 @@ const (
 )
 
 func (t Type) Known() bool {
-	return t.Intrinsic != "" || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
+	return t.Expression != nil || t.Intrinsic != "" || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
 }
 
 type TypeSet []Type
@@ -143,6 +145,9 @@ func (f *ValueGraph) Charge(count int) error {
 }
 
 func (old Type) SameType(next Type) bool {
+	if old.Expression != next.Expression && (old.Expression == nil || next.Expression == nil || *old.Expression != *next.Expression) {
+		return false
+	}
 	if old.Compound != next.Compound {
 		if old.Compound == nil || next.Compound == nil || old.Compound.Kind != next.Compound.Kind ||
 			!slices.EqualFunc(old.Compound.Parts, next.Compound.Parts, Type.SameType) {

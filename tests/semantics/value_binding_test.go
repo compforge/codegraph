@@ -753,7 +753,9 @@ func TestOptionalCallReceiver(t *testing.T) {
 	}
 }
 
-// +case=The receiver declaration determines the member even when its type arguments are unknown. A result typed by a parameter cannot borrow a same-named declaration.
+// +case=Both catalogs identify find. Only the populated array supplies
+// Row through T[number]. The empty array cannot borrow a declaration named T.
+// +link=component://docs/analysis.md#类型求值
 func TestGenericReceiverBinding(t *testing.T) {
 	const model = `interface T { hidden: string }
 export interface Meta { title: string }
@@ -766,6 +768,8 @@ interface Row { hidden: string }
 type Alias<T> = Page<string, T>
 export async function read(page: Page<string, Row>, pages: Promise<lib.Page<string, Row>[]>, row: Row, alias: Alias<Row>) {
     const catalog = open([row])
+    const empty = open([])
+    empty.find().hidden
     page.key = "key"
     const first = (await pages)[0]
     return [catalog.find().hidden, page.value.hidden, page.meta.title, first.meta.title, alias.meta]
@@ -784,15 +788,17 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 				name string
 				kind cg.RelationKind
 			}{
-				strings.Index(use, "catalog.find"):               {"Catalog.find", cg.Calls},
-				strings.Index(use, "key ="):                      {"Page.key", cg.Writes},
-				strings.Index(use, "value.hidden"):               {"Page.value", cg.Reads},
-				strings.LastIndex(use, "hidden"):                 {"Row.hidden", cg.Reads},
-				strings.Index(use, "page.meta") + len("page."):   {"Page.meta", cg.Reads},
-				strings.Index(use, "alias.meta") + len("alias."): {"Page.meta", cg.Reads},
-				strings.Index(use, "first.meta") + len("first."): {"Page.meta", cg.Reads},
-				strings.Index(use, "title"):                      {"Meta.title", cg.Reads},
-				strings.LastIndex(use, "title"):                  {"Meta.title", cg.Reads},
+				strings.Index(use, "catalog.find"):                                   {"Catalog.find", cg.Calls},
+				strings.Index(use, "empty.find"):                                     {"Catalog.find", cg.Calls},
+				strings.Index(use, "catalog.find().hidden") + len("catalog.find()."): {"Row.hidden", cg.Reads},
+				strings.Index(use, "key ="):                                          {"Page.key", cg.Writes},
+				strings.Index(use, "value.hidden"):                                   {"Page.value", cg.Reads},
+				strings.LastIndex(use, "hidden"):                                     {"Row.hidden", cg.Reads},
+				strings.Index(use, "page.meta") + len("page."):                       {"Page.meta", cg.Reads},
+				strings.Index(use, "alias.meta") + len("alias."):                     {"Page.meta", cg.Reads},
+				strings.Index(use, "first.meta") + len("first."):                     {"Page.meta", cg.Reads},
+				strings.Index(use, "title"):                                          {"Meta.title", cg.Reads},
+				strings.LastIndex(use, "title"):                                      {"Meta.title", cg.Reads},
 			}
 			for _, r := range g.Relations() {
 				if r.Location.Path != path || r.Kind != cg.Reads && r.Kind != cg.Writes && r.Kind != cg.Calls {

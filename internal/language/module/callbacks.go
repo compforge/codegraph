@@ -37,6 +37,9 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 		contract, err = v.instantiate(binding.Parameter(v.graph), v.bindings(receiver, target.Ref, ir.SourceLocation{Path: f.Path, Span: call.Application}), read)
 		contract.Confidence = contract.Confidence.Weaker(target.Confidence)
 	}
+	if err == nil {
+		contract, err = v.evaluate(contract, read)
+	}
 	if err != nil || !contract.Known() || len(contract.Layers) != 0 {
 		return nil, err
 	}
@@ -57,27 +60,14 @@ func (v *valueResolver) functionParameter(contract ir.Type, position int, read i
 	if len(contract.Layers) != 0 || len(contract.Filters) != 0 {
 		return ir.Type{}, nil
 	}
-	// +spec=A queried function supplies its own signature. Reading a slot
-	// must neither invoke it nor specialize its generic parameters.
-	// +link=component://docs/analysis.md#上下文类型
 	if ref := contract.Symbol.Anchor; ref.IsDeclaration() {
-		return v.graph.Signatures[ref].Parameter(position), nil
+		return v.instantiate(v.graph.Signatures[ref].Parameter(position), contract.Bindings, read)
 	}
-	site := contract.Structural
-	if site.Path == "" {
-		return ir.Type{}, nil
-	}
-	f := v.files[site.Path]
-	params := f.Values.Parameters[site.Span]
-	if position >= len(params) {
-		return ir.Type{}, nil
-	}
-	expr := params[position]
-	t, err := v.declared(f, expr, read)
-	if err != nil {
+	params, err := v.signatureProjection(contract, ir.ParameterTypes, read)
+	if err != nil || !params.Known() {
 		return ir.Type{}, err
 	}
-	return v.instantiate(t, contract.Bindings, read)
+	return v.projection(read).Argument(params, position)
 }
 
 func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext, read inference.ReadType) (ir.Type, error) {
@@ -103,6 +93,10 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 		if err != nil {
 			return ir.Type{}, err
 		}
+		contract, err = v.evaluate(contract, read)
+		if err != nil {
+			return ir.Type{}, err
+		}
 		return v.functionParameter(contract, param.Position, read)
 	}
 	t := v.graph.Signatures[m.Ref].Parameter(param.Position)
@@ -120,6 +114,9 @@ func (v *valueResolver) mappedArray(f ir.Facts, call ir.ValueExpr, read inferenc
 	}
 	if len(f.Values.TypeArguments[call.Application]) != 0 {
 		t, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: call.Application, Role: ir.TypeArgument}, read)
+		if err == nil {
+			t, err = v.evaluate(t, read)
+		}
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}

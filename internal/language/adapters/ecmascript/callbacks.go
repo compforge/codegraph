@@ -82,6 +82,8 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 		return
 	}
 	at := syntax.NodeSpan(fn)
+	// A function type supplies a lazy parameter tuple and a separate result.
+	f.Values.Results[at] = r.valueType(fn.ChildByFieldName("return_type", lang))
 	params := fn.ChildByFieldName("parameters", lang)
 	if params == nil {
 		return
@@ -99,7 +101,7 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 			break
 		}
 		typ := r.valueType(param.ChildByFieldName("type", lang))
-		f.Values.Parameters[at] = append(f.Values.Parameters[at], typ)
+		f.Values.TypeArguments[at] = append(f.Values.TypeArguments[at], typ)
 	}
 }
 

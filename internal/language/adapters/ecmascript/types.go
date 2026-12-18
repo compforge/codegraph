@@ -2,6 +2,8 @@ package ecmascript
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
@@ -139,6 +141,16 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			}
 			n = r.node(fact.Operands[0])
 			continue
+		case "lookup_type":
+			base, operation := indexedType(n, lang, f.Source)
+			if operation == nil {
+				return ir.ValueExpr{}
+			}
+			v.Op, v.Expression, v.Application = ir.ComputedType, operation, syntax.NodeSpan(n)
+			if _, recorded := f.Values.TypeArguments[v.Application]; !recorded {
+				f.Values.TypeArguments[v.Application] = []ir.ValueExpr{r.valueType(base)}
+			}
+			return v
 		case "tuple_type":
 			if n.HasError() {
 				return ir.ValueExpr{}
@@ -219,6 +231,14 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 	shadowed := func() bool {
 		l := r.f.Lexical
 		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, ir.TypeSpace)) != 0
+	}
+	if op := typeOperator(text); op != 0 && !shadowed() {
+		if len(args) != 1 {
+			return nil
+		}
+		v.Op, v.Expression = ir.ComputedType, &ir.TypeExpression{Operator: op}
+		v.Application = Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
+		return nil
 	}
 	switch text {
 	case "Map", "ReadonlyMap":
@@ -308,4 +328,62 @@ func (r *typeReader) recordTuple(n *gts.Node) {
 		slots = append(slots, r.valueType(item))
 	}
 	r.f.Values.TypeArguments[syntax.NodeSpan(n)] = slots
+}
+
+func typeOperator(name string) ir.TypeOperator {
+	switch name {
+	case "Parameters":
+		return ir.ParameterTypes
+	case "ReturnType":
+		return ir.ReturnType
+	case "Awaited":
+		return ir.AwaitedType
+	case "NonNullable":
+		return ir.NonNullableType
+	}
+	return 0
+}
+
+// Canopy exposes the enclosing annotation but not lookup_type operands.
+// Read the two direct children until it supplies these detached ranges.
+func indexedType(n *gts.Node, lang *gts.Language, src []byte) (*gts.Node, *ir.TypeExpression) {
+	if n.HasError() {
+		return nil, nil
+	}
+	var base, index *gts.Node
+	for i := 0; i < n.NamedChildCount(); i++ {
+		child := n.NamedChild(i)
+		if child.Type(lang) == "comment" {
+			continue
+		}
+		if base == nil {
+			base = child
+		} else if index == nil {
+			index = child
+		} else {
+			return nil, nil
+		}
+	}
+	if index == nil {
+		return nil, nil
+	}
+	if index.Type(lang) == "predefined_type" && index.Text(src) == "number" {
+		return base, &ir.TypeExpression{Operator: ir.NumericIndexType}
+	}
+	if index.Type(lang) != "literal_type" || index.NamedChildCount() != 1 {
+		return nil, nil
+	}
+	literal := index.NamedChild(0)
+	text := literal.Text(src)
+	switch literal.Type(lang) {
+	case "number":
+		if pos, err := strconv.Atoi(text); err == nil && pos >= 0 {
+			return base, &ir.TypeExpression{Operator: ir.PositionType, Index: pos}
+		}
+	case "string":
+		if len(text) > 2 && !strings.Contains(text, "\\") {
+			return base, &ir.TypeExpression{Operator: ir.MemberType, Member: text[1 : len(text)-1]}
+		}
+	}
+	return nil, nil
 }

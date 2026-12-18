@@ -31,7 +31,8 @@ type ValueFlow struct {
 	Parameters map[Span][]ValueExpr
 	// Bounds are written on lexical parameters. Defaults are not bounds.
 	TypeBounds map[ExpressionKey]ValueExpr
-	// Type arguments are keyed by the full application span, including in alias definitions.
+	// Ordered type operands are keyed by the full application span. They
+	// include generic arguments, tuple and function slots, and query inputs.
 	TypeArguments map[Span][]ValueExpr
 	// Arguments keeps positional expression sites only until the first spread.
 	Arguments map[Span][]Span
@@ -107,12 +108,34 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 	return f.Include == other.Include && slices.Equal(f.Names, other.Names)
 }
 
+// TypeExpression describes an operation on slot zero of the written
+// application. The application site supplies lexical scope and identity.
+// +link=component://docs/analysis.md#类型求值
+type TypeExpression struct {
+	Operator TypeOperator
+	Member   string
+	Index    int
+}
+
+type TypeOperator uint8
+
+const (
+	MemberType TypeOperator = iota + 1
+	PositionType
+	NumericIndexType
+	ParameterTypes
+	ReturnType
+	AwaitedType
+	NonNullableType
+)
+
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
-	Op        ValueOp
-	Intrinsic IntrinsicType
-	Position  int // zero-based literal index or destructuring slot
-	Compound  *Composition[ValueExpr]
+	Op         ValueOp
+	Expression *TypeExpression
+	Intrinsic  IntrinsicType
+	Position   int // zero-based literal index or destructuring slot
+	Compound   *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
 	// Application identifies the type expression or call that supplies ordered arguments.
@@ -154,6 +177,7 @@ type ValueOp uint8
 const (
 	NamedType ValueOp = iota + 1
 	IntrinsicValue
+	ComputedType
 	ArrayValue
 	ObjectType
 	FunctionType
