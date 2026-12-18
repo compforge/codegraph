@@ -239,3 +239,57 @@ const picked: Pick<typeof handle, "x"> = g => g.name`
 		t.Fatalf("missing reads: %v", want)
 	}
 }
+
+// +case=Nested expected types flow through expression positions. The same
+// generic wrapper may be specialized independently in two different contexts.
+// +link=component://docs/analysis.md#上下文类型
+func TestExpressionContext(t *testing.T) {
+	const model = `export class Row { save(): string { return "" } }
+export class Other { save(): string { return "" } }
+export interface Spec<T> { run: (item: T) => string }
+export interface Entry<T> { prepare(key: string, input: T): void }
+export interface List<T> { entries: Spec<T>[] }
+export interface Parent<T> { execute(value: T): void }
+export interface Child extends Parent<Row> { name: string }
+export interface Job<T> { run(key: string, value: T): string }
+export interface JobSpec extends Job<Row> { name: string }`
+	const api = `import { Row, Spec, Entry, Job } from "../model/items"
+export function define<T>(config: Entry<T>) {}
+export function wrap<T>(fn: (item: T) => string): (item: T) => string { return fn }
+export function adapt<T>(fn: (key:string, item:T)=>string): Job<T>["run"] { return fn }
+export function box<T>(fn: (item: T) => string): Spec<T> { return {run: fn} }
+export function result<T>(fn: (item: T) => string): T { throw 0 }
+export function fixed<T>(value:T, fn: (item:T) => string): T { return value }
+export function pair<T>(fn:(item:T)=>string): (a:T,b:T)=>string {throw 0}
+export function use(item: Spec<Row>) {}`
+	const head = `import { Row, Other, List, Spec, Child, JobSpec } from "../model/items"
+import { define, wrap, box, result, fixed, pair, use, adapt } from "../api/list"
+export function run(flag:boolean) {
+`
+	for _, tc := range []struct {
+		name, expr string
+		want       []string
+	}{
+		{"explicit generic", `define<Row>({prepare: async (key,item) => item.save()})`, []string{"Row.save"}},
+		{"nested", `const list:List<Row>={entries:[{run:item=>item.save()}]}`, []string{"Row.save"}},
+		{"tuple", `const values:[Spec<Row>,Spec<Other>]=[{run: x=>x.save()}, {run:y=>y.save()}]`, []string{"Other.save", "Row.save"}},
+		{"conditional", `const spec:Spec<Row>=flag ? ({run: a=>a.save()}) : {run:b=>''}`, []string{"Row.save"}},
+		{"return", `const make:()=>Spec<Row>=()=>({run:x=>x.save()})`, []string{"Row.save"}},
+		{"inherited", `const spec:Child={name:'', execute: x=>x.save()}`, []string{"Row.save"}},
+		{"wrapper", `const a:Spec<Row>={run:wrap(x=>x.save())}; const b:Spec<Other>={run:wrap(y=>y.save())}`, []string{"Other.save", "Row.save"}},
+		{"indexed signature", `const cfg:JobSpec={name:'',run:adapt((key,x)=>x.save())}`, []string{"Row.save"}},
+		{"generic result", `use(box(x=>x.save()))`, []string{"Row.save"}},
+		{"direct result", `const item: Row=result(x=>x.save())`, []string{"Row.save"}},
+		{"explicit wins", `const item:Row=result<Other>(x=>x.save())`, []string{"Other.save"}},
+		{"argument wins", `const item:Row=fixed(new Other(),x=>x.save())`, []string{"Other.save"}},
+		{"unknown argument", `const a:Row=fixed(missing,x=>x.save())`, nil},
+		{"unknown explicit", `const a:Row=result<Unknown>(x=>x.save())`, nil},
+		{"typed nested", `const a:Spec<Row>={run:wrap((x:Other)=>x.save())}`, []string{"Other.save"}},
+		{"unused result", `const a:Spec<Row>={run:wrap(x=>'')}`, nil},
+		{"conflict", `const fn:(a:Row,b:Other)=>string=pair(x=>x.save())`, nil},
+		{"no evidence", `const fn = wrap(x=>x.save())`, nil},
+		{"spread", `const tuple:[Spec<Row>,Spec<Other>]=[...items,{run:x=>x.save()}]`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
+	}
+}

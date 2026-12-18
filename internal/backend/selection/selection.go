@@ -186,7 +186,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			default:
 				anchors[id] = true
 			}
-		} else if n.Kind == pkg.Property && s.policy.Permits(pkg.Function) && s.index.Files[id.Path].Declarations[id.Declaration].Callable {
+		} else if n.Kind == pkg.Property && id.IsDeclaration() && s.policy.Permits(pkg.Function) && s.index.Files[id.Path].Declarations[id.Declaration].Callable {
 			// Function-valued properties own their bodies even when their
 			// containing object or its local initializer is omitted.
 			s.selected[id] = bridgeSelection

@@ -45,6 +45,7 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 		if idx, exists := members[syntax.NodeSpan(key)]; exists {
 			field.Declaration = idx
 		} else if value != nil {
+			field.Key = syntax.NodeSpan(key)
 			field.Value = operand(value)
 		}
 		obj.Fields[name] = field

@@ -2,6 +2,7 @@ package ir
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -16,5 +17,26 @@ func TestRejectInvalidLexicalParents(t *testing.T) {
 		if err := x.AttachDeclarations(context.Background(), []string{"a.ts"}); err == nil {
 			t.Fatal("accepted invalid lexical parent", decls)
 		}
+	}
+}
+
+// +case=Two reads of a literal key share its source contribution and consume one entity.
+// +link=component://docs/analysis.md#对象字面量
+func TestLiteralPropertyIdentity(t *testing.T) {
+	const src = "function f(){return {x:1,y:2}}"
+	f := Facts{Path: "a.ts", Source: []byte(src), Declarations: []Declaration{{Name: "f", Parent: -1, Span: Span{End: len(src)}}}}
+	x := NewBoundedIndex(map[string]Facts{f.Path: f}, Limits{Entities: 1, Relations: 2})
+	site := SourceLocation{Path: f.Path, Span: Span{Start: 21, End: 22}}
+	key := x.LiteralProperty(site, "x")
+	if key.IsDeclaration() || key.Path != f.Path || x.LiteralProperty(site, "x") != key || x.Err() != nil {
+		t.Fatal(key, x.Err())
+	}
+	if len(x.Edges) != 2 || x.Edges[0].Kind != "declares" || x.Edges[0].Source != DocumentRef(f.Path) ||
+		x.Edges[1].Kind != "encloses" || x.Edges[1].Source != DeclarationRef(f.Path, 0) {
+		t.Fatal(x.Edges)
+	}
+	x.LiteralProperty(SourceLocation{Path: f.Path, Span: Span{Start: 25, End: 26}}, "y")
+	if !errors.Is(x.Err(), ErrEntityLimit) {
+		t.Fatalf("missing property budget error: %v", x.Err())
 	}
 }

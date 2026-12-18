@@ -166,7 +166,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			return nil, nil
 		}
 		expr = f.Values.Values[site.Span]
-		if _, ok := f.Values.Contexts[site.Span]; ok && expr.Op == 0 {
+		if f.Values.Contexts[site.Span].Kind == ir.ParameterContext && expr.Op == 0 {
 			return read(ir.ExpectedTypeKey(site.Path, site.Span)), nil
 		}
 	}
@@ -255,6 +255,7 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
+		Signature: func(base ir.Type, op ir.TypeOperator) (ir.Type, error) { return v.signatureProjection(base, op, read) },
 		CallbackResult: func(key ir.ExpressionKey) (ir.Type, error) {
 			return v.callbackResult(v.files[key.Path], key.Span, read)
 		},

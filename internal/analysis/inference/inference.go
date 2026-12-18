@@ -213,7 +213,11 @@ func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, e
 		if err != nil {
 			return ir.Selection{}, err
 		}
-		return selected, r.Values.Charge(len(selected.Members))
+		cost := len(selected.Members)
+		if selected.Property != nil {
+			cost++
+		}
+		return selected, r.Values.Charge(cost)
 	}
 	if len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return s, nil

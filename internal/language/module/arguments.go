@@ -14,7 +14,15 @@ import (
 func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
 	active := map[ir.SourceLocation]bool{}
 	var path []ir.TypeProjection
-	var callback bool
+	var callback, fromResult bool
+	var constraints map[int][]ir.InferenceConstraint
+	operandType := func(f ir.Facts, expr ir.ValueExpr, frames ir.TypeMapper) (ir.Type, error) {
+		part, err := v.declared(f, expr, nil)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		return v.instantiate(part, frames, nil)
+	}
 	var visit func(int, ir.Type) error
 	visit = func(index int, t ir.Type) error {
 		if len(t.Filters) != 0 {
@@ -24,11 +32,11 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			if err := v.graph.Values.Charge(1 + len(path)); err != nil {
 				return err
 			}
-			if sig.InferenceConstraints == nil {
-				sig.InferenceConstraints = map[int][]ir.InferenceConstraint{}
+			if constraints == nil {
+				constraints = map[int][]ir.InferenceConstraint{}
 			}
 			slot := t.Parameter.Slot
-			sig.InferenceConstraints[slot] = append(sig.InferenceConstraints[slot], ir.InferenceConstraint{Argument: index, CallbackResult: callback, Path: slices.Clone(path), Layers: t.Layers})
+			constraints[slot] = append(constraints[slot], ir.InferenceConstraint{Argument: index, CallbackResult: callback, Path: slices.Clone(path), Layers: t.Layers})
 			return nil
 		}
 		if site := t.Structural; site.Path != "" {
@@ -39,12 +47,29 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			}
 			active[at] = true
 			defer delete(active, at)
-			if result, ok := f.Values.Results[site.Span]; ok && !callback && len(path) == 0 && len(t.Layers) == 0 {
-				operand, err := v.declared(f, result, nil)
-				if err != nil {
+			if result, ok := f.Values.Results[site.Span]; ok && fromResult {
+				project := func(expr ir.ValueExpr, op ir.TypeOperator, slot int) error {
+					if err := v.graph.Values.Charge(1); err != nil {
+						return err
+					}
+					part, err := operandType(f, expr, t.Bindings)
+					if err != nil {
+						return err
+					}
+					path = append(path, ir.TypeProjection{Layers: t.Layers, Signature: op, Slot: slot})
+					err = visit(index, part)
+					path = path[:len(path)-1]
 					return err
 				}
-				operand, err = v.instantiate(operand, t.Bindings, nil)
+				for slot, param := range f.Values.TypeArguments[site.Span] {
+					if err := project(param, ir.ParameterTypes, slot); err != nil {
+						return err
+					}
+				}
+				return project(result, ir.ReturnType, 0)
+			}
+			if result, ok := f.Values.Results[site.Span]; ok && !callback && len(path) == 0 && len(t.Layers) == 0 {
+				operand, err := operandType(f, result, t.Bindings)
 				if err != nil {
 					return err
 				}
@@ -89,11 +114,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			if err := v.ctx.Err(); err != nil {
 				return err
 			}
-			operand, err := v.declared(f, expr, nil)
-			if err != nil {
-				return err
-			}
-			operand, err = v.instantiate(operand, t.Bindings, nil)
+			operand, err := operandType(f, expr, t.Bindings)
 			if err != nil {
 				return err
 			}
@@ -110,6 +131,13 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			return err
 		}
 	}
+	sig.InferenceConstraints = constraints
+	constraints = nil
+	fromResult = true
+	if err := visit(0, sig.Result()); err != nil {
+		return err
+	}
+	sig.ResultConstraints = constraints
 	return nil
 }
 
@@ -133,23 +161,68 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		} else {
 			t, err = v.declared(f, arg, read)
 		}
-	} else if operands := f.Values.Arguments[site.Span]; len(operands) != 0 {
-		call := f.Values.Values[site.Span]
+	} else if call := f.Values.Values[site.Span]; call.Op == ir.CallResult || call.Op == ir.MethodResult {
+		operands := f.Values.Arguments[site.Span]
 		callee, receiver, resolveErr := v.callSignature(f, call, read, member)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
-		signature := v.graph.Signatures[commonSignature(callee)]
+		ref := commonSignature(callee)
+		signature := v.graph.Signatures[ref]
 		if model, ok := v.libraryMethod(receiver, call.Name); ok {
 			signature = model.Signature
 		}
-		constraints := signature.InferenceConstraints[site.Slot]
-		t, err = v.projection(read).InferArgument(site.Path, operands, constraints)
+		// Choose by the declared source, never by which worklist fact arrives first.
+		if constraints := signature.InferenceConstraints[site.Slot]; len(constraints) > 0 {
+			t, err = v.projection(read).InferArgument(site.Path, operands, constraints)
+		} else if f.Values.Contexts[site.Span].Kind != 0 {
+			constraints := signature.ResultConstraints[site.Slot]
+			if result := signature.Result(); result.Expression != nil && result.Expression.Operator == ir.MemberType {
+				constraints, err = v.indexedResultConstraints(ref, site.Slot, result, read)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if len(constraints) > 0 {
+				t, err = v.projection(read).InferResult(ir.ExpectedTypeKey(site.Path, site.Span), constraints)
+				t.Confidence = t.Confidence.Weaker(callee.Confidence)
+			}
+		}
 	}
 	if err != nil || !t.Known() {
 		return nil, err
 	}
 	return ir.TypeSet{t}, nil
+}
+
+// A result such as Job<T>["run"] can reference a signature in a later
+// document. Resolve it with symbolic T before applying this call's arguments.
+// +link=component://docs/analysis.md#上下文类型
+func (v *valueResolver) indexedResultConstraints(ref ir.Ref, slot int, result ir.Type, read inference.ReadType) ([]ir.InferenceConstraint, error) {
+	pattern, err := v.evaluate(result, read)
+	if err != nil || !ref.IsDeclaration() || !pattern.Symbol.Anchor.IsDeclaration() {
+		return nil, err
+	}
+	owner := ir.SourceLocation{Path: ref.Path, Span: v.files[ref.Path].Declarations[ref.Declaration].NameSpan}
+	params := v.graph.Signatures[pattern.Symbol.Anchor].Parameters
+	if err := v.graph.Values.Charge(len(params)); err != nil {
+		return nil, err
+	}
+	var constraints []ir.InferenceConstraint
+	for i, param := range params {
+		if !param.Parameter.Valid() {
+			continue
+		}
+		t, err := v.instantiate(param, pattern.Bindings, read)
+		if err != nil || !t.Known() {
+			return nil, err
+		}
+		if t.Parameter.Owner == owner && t.Parameter.Slot == slot && len(t.Filters) == 0 {
+			step := ir.TypeProjection{Signature: ir.ParameterTypes, Slot: i, Layers: pattern.Layers}
+			constraints = append(constraints, ir.InferenceConstraint{Path: []ir.TypeProjection{step}, Layers: t.Layers})
+		}
+	}
+	return constraints, nil
 }
 
 // The same method instantiated on different receivers still declares a

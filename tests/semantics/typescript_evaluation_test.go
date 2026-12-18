@@ -93,3 +93,52 @@ export function run(rows:Box<Row>, keys:Box<Key>) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=Key aliases resolve in their declaring scope. A filtered constituent
+// can supply a callback contract without exposing a removed member.
+// +link=component://docs/analysis.md#类型求值
+func TestUtilityMemberKeys(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Key { save() {} }
+export interface Fields { item: Row; secret: Key; internal: Key }
+export type Hidden = "secret" | "internal"
+export type RowKey = "item"
+export function load(fields: Fields) {}
+export interface Task { run(item:Row):void; skip(key:Key):void }`
+	const api = `import { Fields, Hidden, RowKey, load, Task, Row } from "../model/items"
+export type Public = Omit<Parameters<typeof load>[0], Hidden> & { count:number }
+export type Selected = Pick<Fields, RowKey>
+export type Filter<T,K extends keyof T> = Omit<T,K>
+export type Composed = Omit<Fields, RowKey | Hidden>
+export type Cycle = Cycle | "internal"
+export type Narrow = Pick<Task, "run"> & { name:string }
+export type Config = Omit<Task, RowKey | "skip"> & { name:string }
+export function define<T>(cfg:{ use:(value:T)=>void }){}
+export function run(cfg:Config){}
+export type Returned = ReturnType<() => Pick<Fields, RowKey>>`
+	const head = `import type { Public, Selected, Composed, Filter, Cycle, Narrow, Returned } from "../api/list"
+import {define,run} from "../api/list"
+import type { Fields,Hidden as Private } from "../model/items"
+type Hidden="item"
+export function use() {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, expr string
+		want       []string
+	}{
+		{"cross document", `const x:Public=missing;x.item.save();x.secret.save();x.internal.save()`, row},
+		{"pick", `const x:Selected=missing;x.item.save();x.internal.save()`, row},
+		{"generic keys", `const x:Filter<Fields,Private>=missing;x.item.save();x.secret.save()`, row},
+		{"mixed", `const x:Composed=missing;x.item.save();x.secret.save()`, nil},
+		{"partial union", `const x:Omit<Fields,"secret"|Unknown>=missing;x.item.save()`, nil},
+		{"open string", `const x:Omit<Fields,"secret"|string>=missing;x.item.save()`, nil},
+		{"cyclic keys", `const x:Omit<Fields,Cycle>=missing;x.item.save()`, nil},
+		{"context", `define<Public>({use:x=>{x.item.save();x.secret.save()}})`, row},
+		{"intersection", `const x:Narrow={name:"",run:r=>r.save()}`, row},
+		{"filtered callback", `run({name:"",run:r=>r.save(),skip:k=>k.save()})`, row},
+		{"return", `const x:Returned=missing;x.item.save();x.internal.save()`, row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
+	}
+}

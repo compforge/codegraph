@@ -23,9 +23,6 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 			}
 			return v.memberResult(selectUse(v.files, selected, pkg.UsesType), ir.ComputedType, ir.SourceLocation{}, read)
 		},
-		Signature: func(base ir.Type, op ir.TypeOperator) (ir.Type, error) {
-			return v.signatureProjection(base, op, read)
-		},
 	}
 	return evaluator.Resolve(t)
 }

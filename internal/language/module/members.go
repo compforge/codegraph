@@ -76,6 +76,10 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	if use == pkg.Reads || use == pkg.UsesType {
 		out.Operand = selection.Operand
 	}
+	switch use {
+	case pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse, pkg.UsesType, ir.NameUse:
+		out.Property = selection.Property
+	}
 	for _, match := range selection.Members {
 		d := files[match.Path].Declarations[match.Declaration]
 		kind := d.Kind

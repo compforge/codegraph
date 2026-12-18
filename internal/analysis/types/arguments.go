@@ -10,11 +10,7 @@ import (
 // a proof. An incomplete solve must not publish a transient first match.
 // +link=component://docs/analysis.md#泛型实参推导
 func (p Projection) InferArgument(path string, args []ir.Span, constraints []ir.InferenceConstraint) (ir.Type, error) {
-	var result ir.Type
-	for _, c := range constraints {
-		if err := p.Charge(1 + len(c.Path)); err != nil {
-			return ir.Type{}, err
-		}
+	return p.infer(constraints, func(c ir.InferenceConstraint) (ir.Type, error) {
 		if c.Argument < 0 || c.Argument >= len(args) {
 			return ir.Type{}, nil
 		}
@@ -22,12 +18,37 @@ func (p Projection) InferArgument(path string, args []ir.Span, constraints []ir.
 		if c.CallbackResult {
 			read = p.CallbackResult
 		}
-		t, err := read(ir.ExpressionKey{Path: path, Span: args[c.Argument]})
+		return read(ir.ExpressionKey{Path: path, Span: args[c.Argument]})
+	})
+}
+
+// InferResult matches the declared result pattern against its use site's
+// expected type. The inferred value of the call cannot supply this evidence.
+func (p Projection) InferResult(expected ir.ExpressionKey, constraints []ir.InferenceConstraint) (ir.Type, error) {
+	return p.infer(constraints, func(ir.InferenceConstraint) (ir.Type, error) { return p.Read(expected) })
+}
+
+func (p Projection) infer(constraints []ir.InferenceConstraint, source func(ir.InferenceConstraint) (ir.Type, error)) (ir.Type, error) {
+	var result ir.Type
+	for _, c := range constraints {
+		if err := p.Charge(1 + len(c.Path)); err != nil {
+			return ir.Type{}, err
+		}
+		t, err := source(c)
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}
 		for _, step := range c.Path {
-			if step.Index {
+			if step.Signature != 0 {
+				if !slices.Equal(t.Layers, step.Layers) || len(t.Filters) != 0 {
+					return ir.Type{}, nil
+				}
+				t.Layers = nil
+				t, err = p.Signature(t, step.Signature)
+				if err == nil && t.Known() && step.Signature == ir.ParameterTypes {
+					t, err = p.Argument(t, step.Slot)
+				}
+			} else if step.Index {
 				if len(t.Layers) < len(step.Layers) || !slices.Equal(t.Layers[:len(step.Layers)], step.Layers) {
 					return ir.Type{}, nil
 				}

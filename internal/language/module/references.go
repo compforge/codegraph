@@ -18,8 +18,16 @@ func (r Rules) references(ctx context.Context, g *ir.Graph, paths []string, limi
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
 				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
-				for _, match := range selectUse(g.Scope.Files, selected, ref.UseKind()).Members {
+				use := selectUse(g.Scope.Files, selected, ref.UseKind())
+				for _, match := range use.Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
+				}
+				b.Targets = appendProperties(g.Index, use, ref.Name, b.Targets)
+				if err := g.Index.Err(); err != nil {
+					return err
+				}
+				if len(b.Targets) > 1 && len(b.Targets) > len(use.Members) {
+					b.Targets = ir.UniqueBindingTargets(b.Targets)
 				}
 			}
 			if err := g.Bind(f, i, b, limit); err != nil {
@@ -28,4 +36,19 @@ func (r Rules) references(ctx context.Context, g *ir.Graph, paths []string, limi
 		}
 	}
 	return ctx.Err()
+}
+
+// Materialize only after every required union branch has passed selectUse.
+// Different instantiations or spreads can lead back to the same key.
+func appendProperties(index *ir.Index, s ir.Selection, name string, targets []ir.BindingTarget) []ir.BindingTarget {
+	if s.Property != nil {
+		targets = append(targets, ir.BindingTarget{
+			Ref:        index.LiteralProperty(*s.Property, name),
+			Confidence: s.Receiver.Confidence.Weaker(ir.Constrained),
+		})
+	}
+	for _, part := range s.Parts {
+		targets = appendProperties(index, part, name, targets)
+	}
+	return targets
 }

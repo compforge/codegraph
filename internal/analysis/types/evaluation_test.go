@@ -72,3 +72,39 @@ func TestTypeEvaluationBudget(t *testing.T) {
 		t.Fatal(value, err)
 	}
 }
+
+// +case=Both utility operands share the evaluation budget. An incomplete
+// or cyclic key set cannot publish even a partial view of the original.
+// +link=component://docs/analysis.md#类型求值
+func TestMemberFilterEvaluation(t *testing.T) {
+	site := ir.SourceLocation{Path: "api"}
+	expr := ir.Type{Expression: &ir.TypeExpression{Operator: ir.OmitType}, TypeReference: ir.TypeReference{Application: site}, Confidence: ir.Exact}
+	base := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
+	key := ir.Type{Intrinsic: ir.String, Literal: &ir.Literal{Kind: "string", Value: "private"}, Confidence: ir.Speculative}
+	resolve := func(keys ir.Type, limit int) (ir.Type, error) {
+		budget := ir.NewValueGraph(limit)
+		eval := Evaluation{Projection: Projection{Charge: budget.Charge, Read: func(k ir.ExpressionKey) (ir.Type, error) {
+			if k.Path != site.Path || k.Role != ir.TypeArgument || k.Slot > 1 {
+				t.Fatal(k)
+			}
+			if k.Slot == 0 {
+				return base, nil
+			}
+			return keys, nil
+		}}}
+		return eval.Resolve(expr)
+	}
+	for _, invalid := range []ir.Type{expr, {}, Compose(ir.Union, []ir.Type{key, {Intrinsic: ir.String, Confidence: ir.Exact}})} {
+		if got, err := resolve(invalid, 16); err != nil || got.Known() {
+			t.Fatal(got, err)
+		}
+	}
+	var exceeded *ir.LimitError
+	if got, err := resolve(key, 2); !errors.As(err, &exceeded) || got.Known() {
+		t.Fatal(got, err)
+	}
+	got, err := resolve(key, 16)
+	if err != nil || !got.Known() || got.Confidence != ir.Speculative || got.AllowsMember("private") || !got.AllowsMember("visible") || !base.AllowsMember("private") {
+		t.Fatal(got, err)
+	}
+}

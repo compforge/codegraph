@@ -20,7 +20,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	lang, root := tree.Language(), tree.RootNode()
 	flow := &ir.ValueFlow{
 		Values: map[Span]ir.ValueExpr{}, Results: map[Span]ir.ValueExpr{},
-		Contexts: map[Span]ir.ParameterContext{}, Parameters: map[Span][]ir.ValueExpr{},
+		Contexts: map[Span]ir.TypeContext{}, Parameters: map[Span][]ir.ValueExpr{},
 		TypeArguments: map[Span][]ir.ValueExpr{},
 		Arguments:     map[Span][]Span{},
 		Elements:      map[Span][]ir.ArrayElement{},
@@ -171,6 +171,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	syntax.Walk(root, func(n *gts.Node) {
 		span := syntax.NodeSpan(n)
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
+		types.recordExpressionContext(n)
 		switch n.Type(lang) {
 		case "as_expression", "type_assertion", "satisfies_expression":
 			types.recordAssertion(n, operand, contexts)
@@ -244,7 +245,6 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "function_type":
 			types.recordFunctionType(n)
 		case "object", "arrow_function", "function_expression":
-			types.recordAnnotatedContext(n)
 			if n.Type(lang) == "object" && !n.HasError() {
 				flow.Literals[span] = types.objectLiteral(n, members, operand)
 				flow.Values[span] = ir.ValueExpr{Op: ir.ObjectValue, Input: span}
@@ -382,8 +382,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			default:
 				return
 			}
-			types.recordArguments(n, site, arguments[span])
-			if len(flow.TypeArguments[site]) != 0 || len(flow.Arguments[site]) != 0 {
+			types.recordArguments(site, arguments[span])
+			if len(flow.TypeArguments[site]) != 0 || len(flow.Arguments[site]) != 0 || flow.Contexts[site].Kind != 0 {
 				call := flow.Values[site]
 				call.Application = site
 				flow.Values[site] = call
