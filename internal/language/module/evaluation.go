@@ -13,7 +13,11 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 	if t.Expression == nil && t.Compound == nil {
 		return t, nil
 	}
-	evaluator := types.Evaluation{
+	return v.evaluation(read).Resolve(t)
+}
+
+func (v *valueResolver) evaluation(read inference.ReadType) *types.Evaluation {
+	return &types.Evaluation{
 		Projection: v.projection(read),
 		Apparent:   func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
 		Member: func(base ir.Type, name string) (ir.Type, error) {
@@ -24,7 +28,6 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 			return v.memberResult(selectUse(v.files, selected, pkg.UsesType), ir.ComputedType, ir.SourceLocation{}, read)
 		},
 	}
-	return evaluator.Resolve(t)
 }
 
 // +spec=Projecting a signature keeps unknown parameter positions and reads

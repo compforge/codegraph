@@ -14,7 +14,7 @@ type ObjectLookup struct {
 func (p ObjectLookup) Select(t ir.Type, name string) (ir.Selection, error) {
 	if t.Structural.Path != "" && len(t.Layers) == 0 && t.AllowsMember(name) {
 		if obj, ok := p.Literal(t.Structural); ok {
-			return p.selectField(t, obj, name, make(map[evaluationKey]ir.Type))
+			return p.selectField(t, obj, name, true, make(map[evaluationKey]ir.Type))
 		}
 	}
 	members, err := p.Members(t, name)
@@ -23,7 +23,7 @@ func (p ObjectLookup) Select(t ir.Type, name string) (ir.Selection, error) {
 
 // +spec=Only proven absence permits an earlier write to supply the requested key.
 // +link=component://docs/analysis.md#对象字面量
-func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
+func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
 	site := t.Structural
 	field, direct := obj.Fields[name]
 	if field.AfterSpreads == len(obj.Spreads) {
@@ -49,7 +49,7 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 		if err := p.Charge(1); err != nil {
 			return ir.Selection{}, err
 		}
-		s, err := p.spread(t, obj.Spreads[i], name, visited)
+		s, err := p.spread(t, obj.Spreads[i], name, soleSource && !direct && i == 0, visited)
 		if err != nil || !s.Known || s.HasResult() {
 			return s, err
 		}
@@ -60,7 +60,7 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 	return directField(t, field, direct), nil
 }
 
-func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
+func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
 	if at.End == 0 {
 		return ir.Selection{}, nil
 	}
@@ -75,7 +75,7 @@ func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, visited map[eva
 	base.Confidence = base.Confidence.Weaker(t.Confidence)
 	if base.Structural.Path != "" {
 		if nested, ok := p.Literal(base.Structural); ok {
-			return p.selectField(base, nested, name, visited)
+			return p.selectField(base, nested, name, soleSource, visited)
 		}
 	}
 	shape := p.Properties(base)
@@ -86,7 +86,9 @@ func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, visited map[eva
 	if !present {
 		return ir.Selection{Receiver: base, Known: true}, nil
 	}
-	if !base.Presence.Required(required) {
+	// An optional key has a unique declaration when there is no earlier
+	// write to fall back to, including in the enclosing object literal.
+	if !soleSource && !base.Presence.Required(required) {
 		return ir.Selection{}, nil
 	}
 	members, err := p.Members(base, name)

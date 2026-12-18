@@ -57,8 +57,8 @@ func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read in
 	if err != nil {
 		return ir.Type{}, err
 	}
-	if model, ok := v.libraryMethod(receiver, call.Name); ok && edge.Slot == 0 && len(model.Callback.Parameters) > 0 {
-		return ir.Type{Intrinsic: ir.Callback, TypeReference: ir.TypeReference{Operands: model.Callback.Parameters}, Bindings: libraryBindings(receiver), Confidence: receiver.Confidence}, nil
+	if model, ok := v.libraryMethod(receiver, call.Name); ok {
+		return libraryCall(f, receiver, call, model).CallbackType(edge.Slot), nil
 	}
 	callee = v.atCall(callee, ir.SourceLocation{Path: f.Path, Span: call.Application})
 	t, err := v.functionParameter(callee, edge.Slot, read)

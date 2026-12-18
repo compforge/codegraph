@@ -58,7 +58,7 @@ func (p Projection) ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type)
 				continue
 			}
 			var err error
-			t, err = p.Element(t)
+			t, err = p.Yield(t, ir.SyncIteration)
 			if err != nil || !t.Known() {
 				return ir.Type{}, err
 			}

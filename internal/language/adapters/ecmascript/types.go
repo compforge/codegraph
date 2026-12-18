@@ -326,7 +326,22 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		v.Op, v.Input = ir.InstanceType, syntax.NodeSpan(name)
 		r.f.Values.Values[v.Input] = ir.ValueExpr{Op: ir.ValueName, Name: name.Text(r.f.Source)}
 		return nil
-	case "Array", "ReadonlyArray", "Promise", "PromiseLike", "Iterable", "IterableIterator", "ArrayIterator", "MapIterator":
+	case "Iterable", "IterableIterator", "Generator", "IteratorObject",
+		"AsyncIterable", "AsyncIterableIterator", "AsyncGenerator", "AsyncIteratorObject":
+		if shadowed() {
+			break
+		}
+		// The return and next slots do not contribute to a loop binding.
+		if len(args) < 1 || len(args) > 3 || v.Presence != ir.DeclaredPresence {
+			return nil
+		}
+		layer := ir.IterableLayer
+		if strings.HasPrefix(text, "Async") {
+			layer = ir.AsyncIterableLayer
+		}
+		v.Layers = append(v.Layers, layer)
+		return r.node(args[0])
+	case "Array", "ReadonlyArray", "Promise", "PromiseLike", "ArrayIterator", "MapIterator":
 		if shadowed() {
 			break
 		}

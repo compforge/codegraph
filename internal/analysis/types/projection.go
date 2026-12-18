@@ -109,17 +109,51 @@ func (p Projection) Binding(t ir.Type, slot int) (ir.Type, error) {
 	if len(t.Layers) == 0 && t.Intrinsic == ir.Tuple {
 		return p.Index(t, slot)
 	}
-	return p.Element(t)
+	return p.Yield(t, ir.SyncIteration)
 }
 
-// +spec=Consume exactly one iteration step. Never infer an element from
-// the name of a method or from an unproven constituent.
+// +spec=Consume one iteration step on every possible source. The caller
+// selects the protocol. Awaiting a yield is independent of advancing the iterator.
 // +link=component://docs/analysis.md#迭代与位置投影
-func (p Projection) Element(t ir.Type) (ir.Type, error) {
+func (p Projection) Yield(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
 	if err := p.Charge(1); err != nil {
 		return ir.Type{}, err
 	}
 	t.Confidence = t.Confidence.Weaker(ir.Constrained)
+	if len(t.Layers) == 0 && len(t.Filters) == 0 && t.Compound != nil && t.Compound.Kind == ir.Union {
+		if err := p.Charge(len(t.Compound.Parts)); err != nil {
+			return ir.Type{}, err
+		}
+		parts := make([]ir.Type, len(t.Compound.Parts))
+		for i, part := range t.Compound.Parts {
+			item, err := p.Yield(part, mode)
+			if err != nil || !item.Known() {
+				return ir.Type{}, err
+			}
+			parts[i] = item
+		}
+		result := Join(parts)
+		result.Confidence = result.Confidence.Weaker(t.Confidence)
+		return result, nil
+	}
+	item, err := p.iterationElement(t, mode)
+	if err != nil || mode&ir.AwaitYield == 0 {
+		return item, err
+	}
+	return Awaited(item, p.Charge)
+}
+
+func (p Projection) iterationElement(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
+	if len(t.Layers) > 0 && t.Layers[0] == ir.AsyncIterableLayer {
+		if mode&ir.AsyncIteration == 0 {
+			return ir.Type{}, nil
+		}
+		t.Layers = t.Layers[1:]
+		return t, nil
+	}
+	if mode&ir.SyncIteration == 0 {
+		return ir.Type{}, nil
+	}
 	if len(t.Layers) > 0 {
 		if t.Layers[0] != ir.ArrayLayer && t.Layers[0] != ir.IterableLayer {
 			return ir.Type{}, nil
