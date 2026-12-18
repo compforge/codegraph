@@ -80,9 +80,17 @@ type valueResolver struct {
 // Both annotated call receivers and member reads ask for the type at
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
-	if t, ok := v.graph.Narrowed[site.Path][site.Span]; ok {
+	if t := v.graph.Narrowed[site.Path][site.Span].Instance; t.Known() {
 		return semantic.TypeSet{t}, nil
 	}
+	types, err := v.inferValue(site, read, member)
+	if err != nil || len(types) != 1 || types[0].Compound == nil || len(v.graph.Narrowed[site.Path]) == 0 {
+		return types, err
+	}
+	return v.narrow(site, types[0])
+}
+
+func (v *valueResolver) inferValue(site semantic.ExpressionKey, read semantic.ReadType, member semantic.ReadMember) (semantic.TypeSet, error) {
 	f := v.files[site.Path]
 	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
 	if !guard {

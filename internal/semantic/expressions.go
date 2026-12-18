@@ -1,10 +1,21 @@
 package semantic
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
+
+// A required tag can give its literal set directly or by a named type.
+// Bind the latter in the declaring file, after module exports are known.
+type LiteralDomain struct {
+	Values []Literal
+	Alias  *ValueExpr
+}
 
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
+	LiteralDomains map[Span]LiteralDomain
 	// Copies maps a write to its source operand. It applies only where the write reaches a read.
 	Copies  map[Span]Span
 	Values  map[Span]ValueExpr
@@ -18,6 +29,28 @@ type ValueFlow struct {
 	// Type arguments are keyed by the full application span, including in alias definitions.
 	TypeArguments  map[Span][]ValueExpr
 	TypeParameters map[Span][]string
+}
+
+// AccessPath identifies a chain of static member reads by its root load and
+// dotted path. Calls, computed keys and aliases start independent expressions.
+func (v *ValueFlow) AccessPath(at Span) (Span, string) {
+	var path []string
+	for {
+		expr := v.Values[at]
+		switch expr.Op {
+		case ValueName:
+			slices.Reverse(path)
+			return at, strings.Join(path, ".")
+		case MemberValue:
+			if expr.Input == at || expr.Name == "" {
+				return Span{}, ""
+			}
+			path = append(path, expr.Name)
+			at = expr.Input
+		default:
+			return Span{}, ""
+		}
+	}
 }
 
 // HasOperand reports whether detached syntax can seed receiver inference.

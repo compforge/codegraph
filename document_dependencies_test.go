@@ -183,6 +183,23 @@ func TestCompoundTypeDependency(t *testing.T) {
 		{Path: "api/item.ts", Content: []byte("import { A, B } from '../data/models'; export type Item = A | B")},
 		{Path: "data/models.ts", Content: []byte("export interface A {label: string; extra: string} export interface B {label: number}")},
 	}
+	checkCompoundDependencies(t, docs, []string{"A.label", "B.label"})
+}
+
+// +case=The guard reads both tags. Only the surviving branch contributes
+// the subsequent read to the document and directory projections.
+// +link=component://docs/analysis.md
+func TestDiscriminantDependency(t *testing.T) {
+	docs := []Document{
+		{Path: "app/use.ts", Content: []byte(`import { Item } from '../api/item'; function read(x: Item) { if(x.kind !== "a") return; return x.label }`)},
+		{Path: "api/item.ts", Content: []byte("import { A, B } from '../data/models'; export type Item = A | B")},
+		{Path: "data/models.ts", Content: []byte(`export interface A {kind: "a"; label: string} export interface B {kind: "b"; label: number}`)},
+	}
+	checkCompoundDependencies(t, docs, []string{"A.kind", "A.label", "B.kind"})
+}
+
+func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
+	t.Helper()
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
 		g, _, err := Build(t.Context(), "compound", docs, Options{Level: level})
 		if err != nil {
@@ -209,7 +226,7 @@ func TestCompoundTypeDependency(t *testing.T) {
 				names = append(names, target.QualifiedName)
 			}
 			slices.Sort(names)
-			if !slices.Equal(names, []string{"A.label", "B.label"}) {
+			if !slices.Equal(names, want) {
 				t.Errorf("%s %s: %v", level, q, names)
 			}
 		}

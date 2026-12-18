@@ -1,6 +1,9 @@
 package semantic
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // NarrowTypes propagates branch-local types over reachable control-flow edges.
 // +spec=A proof survives a join only if every continuing predecessor supplies the same type.
@@ -10,20 +13,24 @@ import "context"
 func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		flow := g.Flow[path]
-		if len(flow.Operands) == 0 {
+		if !flow.hasGuards() {
 			continue
 		}
 		inputs, err := solveForward(ctx, g, flow, forwardAnalysis[typeEnvironment]{
 			transfer: func(s typeEnvironment, b BasicBlock) { s.apply(b, nil) },
 			guard: func(s typeEnvironment, guard *TypeGuard) {
-				s.refine(guard.Variable, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
+				if guard.Test.Member != "" {
+					s.constrain(guard.Variable, guard.Test)
+				} else {
+					s.refine(guard.Variable, g.Values.Read(ExpressionKey{Path: path, Span: guard.Class}))
+				}
 			},
 			join: typeEnvironment.intersect,
 		})
 		if err != nil {
 			return err
 		}
-		proofs := make(map[Span]Type)
+		proofs := make(map[Span]Narrowing)
 		for at, state := range inputs {
 			if state == nil {
 				continue
@@ -42,17 +49,41 @@ func NarrowTypes(ctx context.Context, g *Graph, paths []string, limit int) error
 	return ctx.Err()
 }
 
-type typeEnvironment map[FlowVariable]Type
+// Tests are immutable must-facts. A branch does not solve or cache a
+// receiver early, since its type can depend on another narrowed expression.
+type Narrowing struct {
+	Instance Type
+	Tests    []Discriminant
+}
 
-func (env typeEnvironment) apply(block BasicBlock, proofs map[Span]Type) {
+type typeEnvironment map[FlowVariable]Narrowing
+
+func (env typeEnvironment) constrain(name FlowVariable, test Discriminant) {
+	n := env[name]
+	if !slices.Contains(n.Tests, test) {
+		n.Tests = append(slices.Clip(n.Tests), test)
+		env[name] = n
+	}
+}
+
+func (env typeEnvironment) apply(block BasicBlock, proofs map[Span]Narrowing) {
 	if block.Barrier != NoBarrier {
 		clear(env)
 	}
 	for _, a := range block.Accesses {
-		if a.Kind != LoadName {
+		switch a.Kind {
+		case LoadName:
+			if t, ok := env[a.Variable]; ok && proofs != nil {
+				proofs[a.Span] = t
+			}
+		case StoreMember:
+			if n := env[a.Variable]; n.Instance.Known() {
+				env[a.Variable] = Narrowing{Instance: n.Instance}
+			} else {
+				delete(env, a.Variable)
+			}
+		default:
 			delete(env, a.Variable)
-		} else if t, ok := env[a.Variable]; ok && proofs != nil {
-			proofs[a.Span] = t
 		}
 	}
 }
@@ -64,20 +95,38 @@ func (env typeEnvironment) refine(name FlowVariable, types TypeSet) {
 	instance := types[0]
 	instance.Layers = nil
 	instance.Confidence = instance.Confidence.Weaker(Constrained)
-	env[name] = instance
+	env[name] = Narrowing{Instance: instance}
 }
 
-func (env typeEnvironment) intersect(other typeEnvironment, _ *Graph) (bool, error) {
+func (env typeEnvironment) intersect(other typeEnvironment, g *Graph) (bool, error) {
 	changed := false
-	for name, t := range env {
-		u, ok := other[name]
-		if !ok || !t.SameType(u) {
+	for name, current := range env {
+		incoming, ok := other[name]
+		if !ok {
 			delete(env, name)
 			changed = true
-		} else if weaker := t.Confidence.Weaker(u.Confidence); weaker != t.Confidence {
-			t.Confidence = weaker
-			env[name] = t
+			continue
+		}
+		var common Narrowing
+		if current.Instance.Known() && current.Instance.SameType(incoming.Instance) {
+			common.Instance = current.Instance
+			common.Instance.Confidence = current.Instance.Confidence.Weaker(incoming.Instance.Confidence)
+		}
+		for _, test := range current.Tests {
+			if err := g.chargeFlow(len(incoming.Tests)); err != nil {
+				return false, err
+			}
+			if slices.Contains(incoming.Tests, test) {
+				common.Tests = append(common.Tests, test)
+			}
+		}
+		if len(common.Tests) != len(current.Tests) || common.Instance.Confidence != current.Instance.Confidence {
 			changed = true
+			if len(common.Tests) == 0 && !common.Instance.Known() {
+				delete(env, name)
+			} else {
+				env[name] = common
+			}
 		}
 	}
 	return changed, nil

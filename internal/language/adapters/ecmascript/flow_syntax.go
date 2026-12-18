@@ -96,6 +96,12 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 		// A compound statement may also hide an abrupt loop transfer.
 		*out = append(*out, flowAction{kind: unknownControl})
 		return
+	case "unary_expression":
+		if op := field("operator"); op != nil && op.Text(r.file.Source) == "delete" {
+			r.walk(field("argument"), out)
+			r.memberWrite(field("argument"), out)
+			return
+		}
 	case "identifier":
 		if v, ok := r.variable(n); ok {
 			*out = append(*out, flowAction{kind: readName, variable: v, site: syntax.NodeSpan(n)})
@@ -121,6 +127,8 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 			if copyValue && right != nil && right.Type(r.lang) == "identifier" {
 				r.file.Values.RecordCopy(site, syntax.NodeSpan(right), right.Text(r.file.Source))
 			}
+		} else if left != nil && (left.Type(r.lang) == "member_expression" || left.Type(r.lang) == "subscript_expression") {
+			r.memberWrite(left, out)
 		} else if left != nil && (left.Type(r.lang) == "array_pattern" || left.Type(r.lang) == "object_pattern") {
 			*out = append(*out, flowAction{kind: barrier})
 		}
@@ -132,34 +140,61 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 }
 
 func (r flowReader) split(condition, yes, no *gts.Node, out *[]flowAction) {
-	r.walk(condition, out)
-	arms := &flowBranch{test: r.test(condition)}
+	arms := &flowBranch{condition: r.condition(condition)}
 	r.walk(yes, &arms.yes)
 	r.walk(no, &arms.no)
-	*out = append(*out, flowAction{kind: branch, site: syntax.NodeSpan(condition), branch: arms})
+	*out = append(*out, flowAction{kind: branch, branch: arms})
 }
 
-func (r flowReader) test(n *gts.Node) *instanceTest {
-	positive := true
+func (r flowReader) condition(n *gts.Node) *flowCondition {
+	c := &flowCondition{site: syntax.NodeSpan(n)}
+unwrap:
 	for n != nil && n.NamedChildCount() == 1 {
 		switch n.Type(r.lang) {
 		case "parenthesized_expression":
 		case "unary_expression":
-			op := n.ChildByFieldName("operator", r.lang)
-			if op == nil || op.Text(r.file.Source) != "!" {
-				return nil
+			if op := n.ChildByFieldName("operator", r.lang); op == nil || op.Text(r.file.Source) != "!" {
+				break unwrap
 			}
-			positive = !positive
+			c.negate = !c.negate
 		default:
-			return nil
+			break unwrap
 		}
 		n = n.NamedChild(0)
 	}
+	if n != nil && n.Type(r.lang) == "binary_expression" {
+		if op := n.ChildByFieldName("operator", r.lang); op != nil {
+			switch op.Text(r.file.Source) {
+			case "&&", "||":
+				c.or = op.Text(r.file.Source) == "||"
+				c.left = r.condition(n.ChildByFieldName("left", r.lang))
+				c.right = r.condition(n.ChildByFieldName("right", r.lang))
+				return c
+			}
+		}
+	}
+	r.walk(n, &c.actions)
+	c.test = r.test(n)
+	return c
+}
+
+func (r flowReader) test(n *gts.Node) *branchTest {
 	if n == nil || n.Type(r.lang) != "binary_expression" {
 		return nil
 	}
 	op := n.ChildByFieldName("operator", r.lang)
-	if op == nil || op.Text(r.file.Source) != "instanceof" {
+	if op == nil {
+		return nil
+	}
+	switch op.Text(r.file.Source) {
+	case "===", "!==":
+		left, right := n.ChildByFieldName("left", r.lang), n.ChildByFieldName("right", r.lang)
+		if right != nil && right.Type(r.lang) == "member_expression" {
+			left, right = right, left
+		}
+		return r.discriminant(left, right, op.Text(r.file.Source) == "!==")
+	case "instanceof":
+	default:
 		return nil
 	}
 	v, ok := r.variable(n.ChildByFieldName("left", r.lang))
@@ -181,7 +216,7 @@ func (r flowReader) test(n *gts.Node) *instanceTest {
 	default:
 		return nil
 	}
-	return &instanceTest{variable: v, class: syntax.NodeSpan(typ), operand: operand, positive: positive}
+	return &branchTest{variable: v, class: syntax.NodeSpan(typ), operand: operand}
 }
 
 func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
@@ -193,6 +228,7 @@ func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
 		// Evaluate the iterable once. The target is written only on success.
 		condition = field("right")
 		r.walk(condition, out)
+		loop.condition = &flowCondition{site: syntax.NodeSpan(condition)}
 		left := field("left")
 		if v, ok := r.variable(left); ok {
 			loop.body = append(loop.body, flowAction{kind: writeName, variable: v, site: syntax.NodeSpan(left)})
@@ -201,8 +237,7 @@ func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
 		}
 	} else {
 		r.walk(field("initializer"), out)
-		r.walk(condition, &loop.condition)
-		loop.test = r.test(condition)
+		loop.condition = r.condition(condition)
 		test := condition
 		for test != nil && test.Type(r.lang) == "parenthesized_expression" && test.NamedChildCount() == 1 {
 			test = test.NamedChild(0)
@@ -216,5 +251,5 @@ func (r flowReader) loop(n *gts.Node, out *[]flowAction) {
 		r.walk(field("increment"), &loop.update)
 	}
 	r.walk(field("body"), &loop.body)
-	*out = append(*out, flowAction{kind: iterate, site: syntax.NodeSpan(condition), loop: loop})
+	*out = append(*out, flowAction{kind: iterate, loop: loop})
 }

@@ -42,10 +42,35 @@ type FlowVariable struct {
 	Scope int
 }
 
-// TypeGuard states that Variable holds an instance of the class value at Class.
+// A class guard proves a concrete instance. A discriminant constrains the
+// receiver at a later load, when its full type is available to inference.
 type TypeGuard struct {
 	Variable FlowVariable
 	Class    Span
+	Test     Discriminant
+}
+
+// Path is the static member path from a lexical binding to the union.
+// An empty path refers to the binding itself.
+type Discriminant struct {
+	Path, Member string
+	Value        Literal
+	Exclude      bool
+}
+
+type Literal struct {
+	Kind, Value string
+}
+
+func (f *ControlFlow) hasGuards() bool {
+	for _, block := range f.Blocks {
+		for _, edge := range block.Successors {
+			if edge.Guard != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // FlowAccess records evaluation order within a block. Reads consume the
@@ -62,6 +87,7 @@ const (
 	LoadName AccessKind = iota
 	StoreName
 	DeleteName
+	StoreMember // invalidate discriminants without rebinding the local
 )
 
 func (f *ControlFlow) Entry() int {
@@ -87,14 +113,18 @@ func (f *ControlFlow) Connect(from, to int) {
 	}
 }
 
-// Split attaches the proof only to the edge on which the test succeeds.
+// Split also records the complement of an explicit discriminant test.
 func (f *ControlFlow) Split(at int, condition Span, guard *TypeGuard, positive bool) (int, int) {
 	yes := FlowEdge{To: f.block(), Condition: condition, Truth: true}
 	no := FlowEdge{To: f.block(), Condition: condition}
-	if positive {
-		yes.Guard = guard
-	} else {
-		no.Guard = guard
+	yes.Guard = guard
+	if guard != nil && guard.Test.Member != "" {
+		inverse := *guard
+		inverse.Test.Exclude = !inverse.Test.Exclude
+		no.Guard = &inverse
+	}
+	if !positive {
+		yes.Guard, no.Guard = no.Guard, yes.Guard
 	}
 	f.Blocks[at].Successors = append(f.Blocks[at].Successors, yes, no)
 	return yes.To, no.To

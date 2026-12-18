@@ -41,7 +41,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 				t.Fatalf("guard type: %+v", types)
 			}
 		case "type narrowing":
-			typ := c.Narrowed["app.py"][receiver]
+			typ := c.Narrowed["app.py"][receiver].Instance
 			if typ.Symbol.Anchor != class || len(typ.Layers) != 0 || len(c.Selections) != 0 {
 				t.Fatalf("instance: %+v", typ)
 			}
@@ -63,4 +63,62 @@ func TestPythonNarrowingStages(t *testing.T) {
 		}
 	}
 	t.Fatal("missing narrowed call")
+}
+
+// +case=Carry complementary predicates to loads before solving the receiver.
+// +link=component://docs/analysis.md
+func TestDiscriminantStages(t *testing.T) {
+	const model = `export interface A {kind: "a"; left: string}
+export interface B {kind: "b"; right: string}
+export type Both = A | B`
+	const src = `import { Both } from "./model"; function read(x: Both) { if(x.kind==="a"){return x.left} return x.right }`
+	c := startProgram(t, map[string]string{"read.ts": src, "model.ts": model})
+	site := func(name string) semantic.SourceLocation {
+		start := strings.Index(src, name)
+		return semantic.SourceLocation{Path: "read.ts", Span: semantic.Span{Start: start, End: start + len(name)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "control flow":
+			flow := c.Flow["read.ts"]
+			domains := c.Scope.Files["model.ts"].Values.LiteralDomains
+			var guards int
+			for _, block := range flow.Blocks {
+				for _, edge := range block.Successors {
+					if edge.Guard != nil && edge.Guard.Test.Member == "kind" && edge.Guard.Test.Exclude != edge.Truth {
+						guards++
+					}
+				}
+			}
+			if len(domains) != 2 || guards != 2 || len(flow.Operands) != 0 {
+				t.Fatalf("domains %v, flow %+v", domains, flow)
+			}
+		case "type narrowing":
+			for _, name := range []string{"left", "right"} {
+				x := strings.Index(src, "x."+name)
+				root := semantic.Span{Start: x, End: x + 1}
+				got := c.Narrowed["read.ts"][root].Tests
+				want := semantic.Discriminant{Member: "kind", Value: semantic.Literal{Kind: "string", Value: "a"}, Exclude: name == "right"}
+				if len(got) != 1 || got[0] != want {
+					t.Fatalf("%s: %v", name, got)
+				}
+				if _, ok := c.Values.Lookup(semantic.ExpressionKey{Path: "read.ts", Span: root}); ok {
+					t.Fatalf("receiver of %s solved before inference", name)
+				}
+			}
+		case "inference":
+			if len(c.Selections[site("kind")].Parts) != 2 {
+				t.Fatal("comparison lost a branch")
+			}
+			for _, name := range []string{"left", "right"} {
+				got := c.Selections[site(name)].Members
+				if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != name {
+					t.Fatalf("%s: %v", name, got)
+				}
+			}
+		}
+	}
 }
