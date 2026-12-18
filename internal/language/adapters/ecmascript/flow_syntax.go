@@ -267,8 +267,8 @@ func (r flowReader) function(n, body *gts.Node) {
 		return
 	}
 	fn := flowBody{actions: r.parameters[syntax.NodeSpan(n)]}
-	fn.name, fn.async = r.resultOwner(n)
-	r.collectReturns = fn.name.End != 0
+	fn.resultSite, fn.async = r.resultOwner(n)
+	r.collectReturns = fn.resultSite.End != 0
 	if n.Type(r.lang) == "arrow_function" && body.Type(r.lang) != "statement_block" {
 		r.returnValue(body, &fn.actions)
 	} else {
@@ -304,6 +304,12 @@ func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
 			return Span{}, false
 		}
 		switch p.Type(r.lang) {
+		case "arguments":
+			// Inline callbacks retain the surrounding declaration as their
+			// public owner. Their result facts need a separate lexical key.
+			if n.ChildByFieldName("type_parameters", r.lang) == nil {
+				name = n
+			}
 		case "variable_declarator":
 			name = p.ChildByFieldName("name", r.lang)
 		case "pair":

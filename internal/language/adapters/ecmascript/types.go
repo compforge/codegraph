@@ -149,6 +149,12 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 		case "object_type":
 			v.Op, v.Input = ir.ObjectType, syntax.NodeSpan(n)
 			return v
+		case "predefined_type":
+			if n.Text(f.Source) != "number" {
+				return ir.ValueExpr{}
+			}
+			v.Op = ir.NumberType
+			return v
 		case "type_identifier":
 			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
 			return v

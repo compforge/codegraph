@@ -29,8 +29,8 @@ func DeclarationTypeKey(path string, name Span) ExpressionKey {
 	return ExpressionKey{Path: path, Span: name, Role: DeclarationType}
 }
 
-func ResultKey(path string, name Span) ExpressionKey {
-	return ExpressionKey{Path: path, Span: name, Role: FunctionResult}
+func ResultKey(path string, owner Span) ExpressionKey {
+	return ExpressionKey{Path: path, Span: owner, Role: FunctionResult}
 }
 
 func ExpectedTypeKey(path string, at Span) ExpressionKey {
@@ -49,9 +49,18 @@ type Substitution struct {
 	Owner, Application SourceLocation
 }
 
+// IntrinsicType identifies facts that have no declaration in the build.
+type IntrinsicType uint8
+
+const (
+	Number     IntrinsicType = iota + 1
+	EmptyArray               // An empty literal provides no element candidate at a join.
+)
+
 // Type preserves symbolic parameters, named and structural types, and
 // compositions. A known type need not have a concrete member scope yet.
 type Type struct {
+	Intrinsic  IntrinsicType
 	Parameter  TypeParameter
 	Bindings   []Substitution
 	Symbol     SymbolID
@@ -80,7 +89,7 @@ const (
 )
 
 func (t Type) Known() bool {
-	return t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
+	return t.Intrinsic != 0 || t.Parameter.Owner.Path != "" || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil
 }
 
 type TypeSet []Type
@@ -129,7 +138,7 @@ func (old Type) SameType(next Type) bool {
 			return false
 		}
 	}
-	return old.Parameter == next.Parameter && slices.Equal(old.Bindings, next.Bindings) &&
+	return old.Intrinsic == next.Intrinsic && old.Parameter == next.Parameter && slices.Equal(old.Bindings, next.Bindings) &&
 		old.Symbol == next.Symbol && old.Structural == next.Structural && old.Application == next.Application &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)
 }

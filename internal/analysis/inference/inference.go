@@ -3,7 +3,6 @@ package inference
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis/fixpoint"
 	"github.com/compforge/codegraph/internal/ir"
@@ -45,8 +44,9 @@ func Solve(ctx context.Context, f *ir.ValueGraph, root ir.ExpressionKey, rule Ty
 }
 
 type expressionFact struct {
-	key   ir.ExpressionKey
-	value ir.Value
+	key    ir.ExpressionKey
+	inputs fixpoint.Inputs[ir.ExpressionKey]
+	types  ir.TypeSet
 }
 
 type memberFact struct {
@@ -113,7 +113,7 @@ func (r *inferenceRun) readType(key ir.ExpressionKey) ir.TypeSet {
 	if v, ok := r.Values.Lookup(key); ok {
 		return v.Types
 	}
-	return r.expression(key).Read(&r.solver).value.Types
+	return r.expression(key).Read(&r.solver).types
 }
 
 func (r *inferenceRun) readMember(key MemberKey) ir.Selection {
@@ -128,9 +128,7 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 		return false, err
 	}
 	read := func(key ir.ExpressionKey) ir.TypeSet {
-		if !slices.Contains(f.value.Inputs, key) {
-			f.value.Inputs = append(f.value.Inputs, key)
-		}
+		f.inputs.Add(key)
 		return r.readType(key)
 	}
 	produced, err := r.Expression(f.key, read, r.readMember)
@@ -142,7 +140,7 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 	}
 	changed := false
 	for _, candidate := range produced {
-		if f.value.Types.Merge(candidate) {
+		if f.types.Merge(candidate) {
 			changed = true
 		}
 	}
@@ -184,7 +182,7 @@ func (r *inferenceRun) solve(ctx context.Context) error {
 		return err
 	}
 	for key, f := range r.values {
-		r.Values.Record(key, f.Value.value)
+		r.Values.Record(key, ir.Value{Inputs: f.Value.inputs.Values(), Types: f.Value.types})
 	}
 	for key, f := range r.members {
 		if s := f.Value.selection; s.Known && key.Selector.End > key.Selector.Start {

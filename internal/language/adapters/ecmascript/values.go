@@ -1,6 +1,8 @@
 package ecmascript
 
 import (
+	"strings"
+
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 
@@ -20,6 +22,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		Contexts: map[Span]ir.ParameterContext{}, Parameters: map[Span][]ir.ValueExpr{},
 		TypeArguments: map[Span][]ir.ValueExpr{},
 		Arguments:     map[Span][]Span{},
+		Elements:      map[Span][]ir.ArrayElement{},
 		Objects:       map[Span]map[string][]int{}, Static: map[Span]bool{},
 	}
 	f.Values = flow
@@ -326,12 +329,52 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				call.Application = site
 				flow.Values[site] = call
 			}
+		case "array":
+			if elements, ok := arrayElements(n, lang, operand); ok {
+				flow.Elements[span] = elements
+				flow.Values[span] = ir.ValueExpr{Op: ir.ArrayValue}
+			}
+		case "number":
+			if !strings.HasSuffix(n.Text(f.Source), "n") {
+				flow.Values[span] = ir.ValueExpr{Op: ir.NumberType}
+			}
 		case "subscript_expression":
-			if idx := field("index"); idx != nil && idx.Type(lang) == "number" {
-				flow.Values[span] = ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object"))}
+			if idx := field("index"); idx != nil && !n.HasError() {
+				flow.Values[span] = ir.ValueExpr{Op: ir.ElementValue, Input: operand(field("object")), Selector: operand(idx)}
 			}
 		}
 	})
+}
+
+// +spec=Holes and spreads cannot be treated as ordinary elements or as an empty literal.
+// +link=component://docs/analysis.md#数组元素类型
+func arrayElements(n *gts.Node, lang *gts.Language, operand func(*gts.Node) Span) ([]ir.ArrayElement, bool) {
+	if n.HasError() {
+		return nil, false
+	}
+	elements := make([]ir.ArrayElement, 0, n.NamedChildCount())
+	expectElement := true
+	for i := 0; i < n.ChildCount(); i++ {
+		child := n.Child(i)
+		switch child.Type(lang) {
+		case "[", "]", "comment":
+		case ",":
+			if expectElement {
+				return nil, false
+			}
+			expectElement = true
+		case "spread_element":
+			if child.NamedChildCount() != 1 {
+				return nil, false
+			}
+			elements = append(elements, ir.ArrayElement{Span: operand(child.NamedChild(0)), Spread: true})
+			expectElement = false
+		default:
+			elements = append(elements, ir.ArrayElement{Span: operand(child)})
+			expectElement = false
+		}
+	}
+	return elements, true
 }
 
 func patternProperty(n *gts.Node, lang *gts.Language) (key, value *gts.Node) {
@@ -371,12 +414,16 @@ func bindPattern(f *Facts, lang *gts.Language, n *gts.Node) {
 }
 
 // These operations only apply to a receiver proven to be an array during binding.
-func arrayResult(name string) ir.ValueOp {
+func arrayResult(name string) ir.ArrayOperation {
 	switch name {
 	case "filter", "slice", "sort", "toSorted", "reverse", "toReversed":
-		return ir.AliasValue
+		return ir.PreserveArray
 	case "find", "findLast", "at", "pop", "shift":
-		return ir.ElementValue
+		return ir.SelectElement
+	case "map":
+		return ir.MapArray
+	case "flatMap":
+		return ir.FlatMapArray
 	}
 	return 0
 }

@@ -108,7 +108,10 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.CallArgumentFact) {
 	flow := r.f.Values
 	var operands []Span
-	if len(args) > 0 && !args[0].Spread && len(flow.TypeArguments[site]) == 0 {
+	op := flow.Values[site].ArrayResult
+	mapping := op == ir.MapArray || op == ir.FlatMapArray
+	explicit := len(flow.TypeArguments[site]) != 0
+	if len(args) > 0 && !args[0].Spread && (!explicit || mapping) {
 		operands = make([]Span, 0, len(args))
 	}
 	for _, arg := range args {
@@ -123,6 +126,9 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 			operands = append(operands, at)
 			if arg.NodeType == "identifier" {
 				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
+				if mapping && arg.Index == 0 && !explicit {
+					flow.CallbackNames = append(flow.CallbackNames, at)
+				}
 			}
 		}
 		switch arg.NodeType {
@@ -144,6 +150,12 @@ func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
 	}
 	var source ir.TypeContext
 	switch parent.Type(lang) {
+	case "arguments":
+		// Inline callbacks use the same site for annotations and body summaries.
+		if ann := value.ChildByFieldName("return_type", lang); ann != nil && !value.HasError() && value.ChildByFieldName("type_parameters", lang) == nil {
+			r.f.Values.Results[syntax.NodeSpan(value)] = r.valueType(ann)
+		}
+		return
 	case "return_statement":
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
 			switch owner.Type(lang) {
@@ -182,10 +194,11 @@ func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 			if name.Type(lang) == "rest_pattern" {
 				return
 			}
-			f.Values.Contexts[syntax.NodeSpan(name)] = ir.ParameterContext{
-				Source: &source, Member: member, Position: index,
-				ArrayElement: member == "" && call.Op == ir.MethodResult && source.Slot == 0 && arrayElementParameter(call.Name, index),
+			param := ir.ParameterContext{Source: &source, Member: member, Position: index}
+			if member == "" && call.Op == ir.MethodResult && source.Slot == 0 {
+				param.ArrayRole = arrayParameter(call.Name, index)
 			}
+			f.Values.Contexts[syntax.NodeSpan(name)] = param
 		})
 	}
 	if value.Type(lang) != "object" {
@@ -217,14 +230,26 @@ func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 
 // The resolver must still prove an array receiver. User-defined methods
 // with these names get their parameter types from the selected declaration.
-func arrayElementParameter(method string, index int) bool {
+func arrayParameter(method string, index int) ir.ArrayParameterRole {
 	switch method {
 	case "map", "flatMap", "filter", "find", "findLast", "findIndex", "findLastIndex", "every", "some", "forEach":
-		return index == 0
+		switch index {
+		case 0:
+			return ir.ElementParameter
+		case 1:
+			return ir.IndexParameter
+		}
 	case "sort", "toSorted":
-		return index < 2
+		if index < 2 {
+			return ir.ElementParameter
+		}
 	case "reduce", "reduceRight":
-		return index == 1
+		switch index {
+		case 1:
+			return ir.ElementParameter
+		case 2:
+			return ir.IndexParameter
+		}
 	}
-	return false
+	return 0
 }

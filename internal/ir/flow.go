@@ -3,7 +3,7 @@ package ir
 // ControlFlow contains independent entries for the module and its nested
 // definitions. Block numbers carry no execution order.
 type ControlFlow struct {
-	Functions map[Span]FunctionSummary // callable name → reachable result operands
+	Functions map[Span]FunctionSummary // declaration name or inline callback span → reachable result operands
 	Entries   []int
 	Blocks    []BasicBlock
 	Exit      int                // normal file exit, or -1 when all paths terminate

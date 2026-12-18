@@ -14,7 +14,7 @@ func Record(g *ir.Graph, path string, flow ir.ControlFlow) {
 // +spec=Keep every write, deletion and invalidation of a demanded name,
 // even if it occurs after the read on a loop back edge.
 // +why=VisibleBindings asks for imports and ambiguous bindings, exports
-// read the module exit, callables read callee sites, and narrowing needs
+// read the module exit, callables read callee and callback sites, and narrowing needs
 // guarded receivers. Keep all scopes of a name when in doubt.
 // +link=component://docs/compiler.md#分析目标与执行计划
 func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
@@ -28,6 +28,11 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 	}
 	for _, call := range f.Calls {
 		needed[call.Name] = true
+	}
+	if f.Values != nil {
+		for _, site := range f.Values.CallbackNames {
+			needed[f.Values.Values[site].Name] = true
+		}
 	}
 	if flow.HasGuards() {
 		receivers := make(map[ir.Span]bool, len(f.MemberReceivers))
