@@ -3,15 +3,15 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // sourceItemEdges uses the same namespace and export policy as terminal binding,
 // retaining the intermediate source names instead of flattening them away.
-func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
+func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
 	var edges []Edge
-	add := func(item semantic.ModuleItem, target semantic.Ref, kind string, c semantic.Confidence, basis string) error {
+	add := func(item ir.ModuleItem, target ir.Ref, kind string, c ir.Confidence, basis string) error {
 		if len(edges) >= limit {
 			return ErrEdgeLimit
 		}
@@ -25,12 +25,12 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 		if item.Site.Import < 0 {
 			targets := []bindingTarget{}
 			// Exporting an imported local name preserves that binding in the chain.
-			if ref, ok := namespaces.LocalImport(f, item.Binding.LocalName, item.Span, semantic.BothSpaces); ok {
-				targets = append(targets, bindingTarget{Ref: ref, Confidence: semantic.Exact})
+			if ref, ok := namespaces.LocalImport(f, item.Binding.LocalName, item.Span, ir.BothSpaces); ok {
+				targets = append(targets, bindingTarget{Ref: ref, Confidence: ir.Exact})
 			} else {
 				for i, d := range f.Declarations {
 					if d.Name == item.Binding.LocalName && d.Parent == item.Owner {
-						targets = append(targets, bindingTarget{Ref: semantic.DeclarationRef(f.Path, i), Confidence: semantic.Exact})
+						targets = append(targets, bindingTarget{Ref: ir.DeclarationRef(f.Path, i), Confidence: ir.Exact})
 					}
 				}
 			}
@@ -53,7 +53,7 @@ func sourceItemEdges(ctx context.Context, f semantic.Facts, namespaces *Namespac
 			}
 		}
 		for _, p := range namespaces.Modules[imp.Key(f.Path)].Gitlinks {
-			if err := add(item, semantic.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
+			if err := add(item, ir.DocumentRef(p), "imports", c, "gitlink_boundary"); err != nil {
 				return nil, err
 			}
 		}

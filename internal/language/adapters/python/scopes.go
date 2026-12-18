@@ -1,12 +1,12 @@
 package python
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
 // +spec=Directives apply to the entire block. A named expression binds outside all enclosing comprehensions, up to the first function or module.
 // +why=An enclosing binding may follow the nested function that names it.
 // +link=component://docs/compiler.md
 // +case=component://tests/semantics/scope_analysis_test.go
-func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
+func (Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	table := facts.BeginAnalysis()
 	// Class bodies supply the evaluation environment for bases, defaults
 	// and the first iterable, but do not enclose method or comprehension bodies.
@@ -43,7 +43,7 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 			if directives[b.Scope][b.Name] != "" {
 				continue
 			}
-			if previous := table.Declared(b.Scope, b.Name, semantic.BothSpaces); len(previous) == 1 && previous[0].Kind == "local" && previous[0].Target >= 0 {
+			if previous := table.Declared(b.Scope, b.Name, ir.BothSpaces); len(previous) == 1 && previous[0].Kind == "local" && previous[0].Target >= 0 {
 				continue
 			}
 		}
@@ -61,13 +61,13 @@ func (Dialect) AnalyzeScopes(facts *semantic.ScopeFacts) *semantic.SymbolTable {
 	return table
 }
 
-func isComprehension(scope semantic.Scope) bool {
+func isComprehension(scope ir.Scope) bool {
 	return scope.Kind == "comprehension" || scope.Kind == "generator"
 }
 
 type scopeDirectives map[int]map[string]string
 
-func (directives scopeDirectives) nonlocal(table *semantic.SymbolTable, scope int, name string) int {
+func (directives scopeDirectives) nonlocal(table *ir.SymbolTable, scope int, name string) int {
 	for i := table.Scopes[scope].Parent; i > 0; i = table.Scopes[i].Parent {
 		if table.Scopes[i].Kind != "function" {
 			continue
@@ -75,7 +75,7 @@ func (directives scopeDirectives) nonlocal(table *semantic.SymbolTable, scope in
 		if directives[i][name] == "global_statement" {
 			break
 		}
-		if len(table.Declared(i, name, semantic.BothSpaces)) > 0 {
+		if len(table.Declared(i, name, ir.BothSpaces)) > 0 {
 			return i
 		}
 	}

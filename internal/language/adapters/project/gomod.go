@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 )
 
@@ -37,8 +37,8 @@ func (x *extraction) gomod(root *gts.Node) {
 		x.issue(root, "Go module manifest has no module declaration")
 	}
 }
-func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semantic.Organization, error) {
-	out := semantic.Organization{Roots: map[string]semantic.Ref{}}
+func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+	out := ir.Organization{Roots: map[string]ir.Ref{}}
 	for _, p := range scope.Names {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -50,7 +50,7 @@ func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semanti
 		owner := golang.ModuleEntity(path.Dir(p), f.Manifest.Name)
 		out.Entities = append(out.Entities, owner)
 		out.Roots[p] = owner.Ref
-		out.Edges = append(out.Edges, semantic.Edge{Source: semantic.DocumentRef(p), Target: owner.Ref, Kind: "declares", Confidence: "exact", Basis: "source_manifest", Path: p, Span: f.Manifest.NameSpan})
+		out.Edges = append(out.Edges, ir.Edge{Source: ir.DocumentRef(p), Target: owner.Ref, Kind: "declares", Confidence: "exact", Basis: "source_manifest", Path: p, Span: f.Manifest.NameSpan})
 	}
 	return out, nil
 }

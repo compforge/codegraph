@@ -1,10 +1,12 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
-	gts "github.com/odvcencio/gotreesitter"
 	"strings"
+
+	gts "github.com/odvcencio/gotreesitter"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Qualified namespace access is a lexical binding followed by explicit exports.
@@ -71,7 +73,7 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 			if r.Start < c.Start || r.End > c.End || r.Name != c.Name || r.Receiver != c.Receiver {
 				continue
 			}
-			if target, state := f.Local(r); state == semantic.Bound && f.Declarations[target].Kind == "function" {
+			if target, state := f.Local(r); state == ir.Bound && f.Declarations[target].Kind == "function" {
 				c.Blocked = false
 				c.Targets = nil // namespace membership is not a receiver-dispatch hypothesis
 			}

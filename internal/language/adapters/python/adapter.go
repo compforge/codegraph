@@ -4,12 +4,14 @@ import (
 	"context"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/pass"
-	"github.com/compforge/codegraph/internal/language/module"
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/compforge/codegraph/internal/analysis/flow"
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/module"
+	"github.com/compforge/codegraph/internal/pass"
 )
 
 type Adapter struct{}
@@ -25,23 +27,23 @@ func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry gramm
 	return f, err
 }
 func (Adapter) Compatible(lang string) bool { return lang == "python" }
-func (Adapter) ImportConfidence(imp semantic.Import, n int) semantic.Confidence {
+func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 	if n > 1 || imp.Relative == 0 {
-		return semantic.Constrained
+		return ir.Constrained
 	}
-	return semantic.Exact
+	return ir.Exact
 }
-func (Adapter) NestedImport(imp semantic.Import) bool {
+func (Adapter) NestedImport(imp ir.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()
 	passes[pass.ControlFlow] = controlFlow
-	passes[pass.ReachingDefinitions] = semantic.FindReachingDefinitions
+	passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
 	passes[pass.Exports] = exports
 	passes[pass.GuardOperands] = rules.GuardOperands
-	passes[pass.TypeNarrowing] = semantic.NarrowTypes
+	passes[pass.TypeNarrowing] = flow.NarrowTypes
 	passes[pass.Inference] = rules.Inference
 	return passes
 }

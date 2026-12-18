@@ -1,0 +1,76 @@
+package ir
+
+import "github.com/compforge/codegraph/pkg"
+
+// UseSite identifies one source occurrence in its document by the original
+// syntax table and ordinal. Its identity survives refinement. Direct may
+// point at an import item even when the binding points at a declaration.
+type UseSite struct {
+	Form                      pkg.RelationKind
+	Ordinal, Owner, Decorated int
+	Direct                    *Ref
+}
+
+func (u UseSite) Syntax(f Facts) (string, string, Span) {
+	switch u.Form {
+	case pkg.Calls:
+		c := f.Calls[u.Ordinal]
+		return c.Name, c.Receiver, c.Span
+	case pkg.Extends, pkg.Implements:
+		h := f.TypeRelations[u.Ordinal]
+		return h.Name, h.Module, h.Span
+	case pkg.UsesResource:
+		r := f.ResourceReferences[u.Ordinal]
+		return r.Name, r.Receiver, r.Span
+	default:
+		r := f.References[u.Ordinal]
+		return r.Name, r.Receiver, r.Span
+	}
+}
+
+// Use keeps the whole candidate set together, including an empty set for
+// unresolved syntax. A callee token and the enclosing call have distinct sites.
+type Use struct {
+	UseSite
+	Bindings []UseBinding
+}
+
+// UseBinding attaches roles to a particular target proof. Alternative
+// candidates and independent evidence never inherit each other's roles.
+type UseBinding struct {
+	Target     Ref
+	Roles      Role
+	Basis      string
+	Confidence Confidence
+	Location   *SourceLocation
+}
+
+// Role is a set. Zero means only the dependency itself has been proven.
+type Role uint16
+
+const (
+	RoleRead Role = 1 << iota
+	RoleWrite
+	RoleType
+	RoleCall
+	RoleCapture
+	RoleResource
+	RoleDecorator
+)
+
+func (u Use) crossesDocument(path string) bool {
+	for _, binding := range u.Bindings {
+		if binding.Target.Path != "" && binding.Target.Path != path {
+			return true
+		}
+	}
+	return false
+}
+
+// Occurrence is the navigation view for one role of a use. Edges address
+// the canonical relation index, including the existing heritage clauses.
+type Occurrence struct {
+	UseSite
+	Kind  pkg.RelationKind
+	Edges []int
+}

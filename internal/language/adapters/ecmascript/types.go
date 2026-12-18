@@ -3,10 +3,11 @@ package ecmascript
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // The index belongs to one extraction. Only detached value expressions reach binding.
@@ -48,11 +49,11 @@ func (r *typeReader) alternatives(operands ...canopy.TypeOperand) []canopy.TypeO
 
 // Canopy exposes union operands directly. Until it also emits intersection
 // facts, detach their named operands from the same syntax tree.
-func (r *typeReader) intersection(n *gts.Node) []semantic.ValueExpr {
+func (r *typeReader) intersection(n *gts.Node) []ir.ValueExpr {
 	if n.HasError() {
 		return nil
 	}
-	var parts []semantic.ValueExpr
+	var parts []ir.ValueExpr
 	stack := []*gts.Node{n}
 	for len(stack) > 0 {
 		current := stack[len(stack)-1]
@@ -83,18 +84,18 @@ func (r *typeReader) memberKeys(op canopy.TypeOperand) []string {
 	return names
 }
 
-func (r *typeReader) valueType(n *gts.Node) semantic.ValueExpr {
-	var v semantic.ValueExpr
+func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
+	var v ir.ValueExpr
 	f, lang := r.f, r.lang
 	for n != nil {
 		fact := r.expressions[syntax.NodeSpan(n)]
 		if fact != nil && fact.Incomplete {
-			return semantic.ValueExpr{}
+			return ir.ValueExpr{}
 		}
 		switch n.Type(lang) {
 		case "union_type":
 			if fact == nil {
-				return semantic.ValueExpr{}
+				return ir.ValueExpr{}
 			}
 			var parts []*gts.Node
 			for _, op := range r.alternatives(fact.Operands...) {
@@ -109,68 +110,68 @@ func (r *typeReader) valueType(n *gts.Node) semantic.ValueExpr {
 			}
 			switch len(parts) {
 			case 0:
-				return semantic.ValueExpr{}
+				return ir.ValueExpr{}
 			case 1:
 				n = parts[0]
 				continue
 			}
-			v.Op, v.Input = semantic.CompoundType, syntax.NodeSpan(n)
-			v.Compound = &semantic.Composition[semantic.ValueExpr]{Kind: semantic.Union}
+			v.Op, v.Input = ir.CompoundType, syntax.NodeSpan(n)
+			v.Compound = &ir.Composition[ir.ValueExpr]{Kind: ir.Union}
 			for _, part := range parts {
 				v.Compound.Parts = append(v.Compound.Parts, r.valueType(part))
 			}
 			return v
 		case "intersection_type":
-			v.Op, v.Input = semantic.CompoundType, syntax.NodeSpan(n)
-			v.Compound = &semantic.Composition[semantic.ValueExpr]{Kind: semantic.Intersection, Parts: r.intersection(n)}
+			v.Op, v.Input = ir.CompoundType, syntax.NodeSpan(n)
+			v.Compound = &ir.Composition[ir.ValueExpr]{Kind: ir.Intersection, Parts: r.intersection(n)}
 			return v
 		case "parenthesized_type", "type_annotation":
 			if fact == nil || len(fact.Operands) != 1 {
-				return semantic.ValueExpr{}
+				return ir.ValueExpr{}
 			}
 			n = r.node(fact.Operands[0])
 			continue
 		case "readonly_type":
 		case "array_type":
 			if len(v.Filters) != 0 {
-				return semantic.ValueExpr{}
+				return ir.ValueExpr{}
 			}
-			v.Layers = append(v.Layers, semantic.ArrayLayer)
+			v.Layers = append(v.Layers, ir.ArrayLayer)
 		case "generic_type":
 			n = r.generic(fact, &v)
-			if v.Op == semantic.InstanceType {
+			if v.Op == ir.InstanceType {
 				return v
 			}
 			continue
 		case "function_type":
-			v.Op, v.Input = semantic.FunctionType, syntax.NodeSpan(n)
+			v.Op, v.Input = ir.FunctionType, syntax.NodeSpan(n)
 			return v
 		case "object_type":
-			v.Op, v.Input = semantic.ObjectType, syntax.NodeSpan(n)
+			v.Op, v.Input = ir.ObjectType, syntax.NodeSpan(n)
 			return v
 		case "type_identifier":
-			v.Op, v.Name, v.Input = semantic.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
+			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
 			return v
 		case "nested_type_identifier":
 			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
 			if module != nil && module.Type(lang) == "identifier" && name != nil {
-				v.Op, v.Name, v.Qualifier, v.Input = semantic.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
+				v.Op, v.Name, v.Qualifier, v.Input = ir.NamedType, name.Text(f.Source), module.Text(f.Source), syntax.NodeSpan(n)
 			}
 			return v
 		default:
-			return semantic.ValueExpr{}
+			return ir.ValueExpr{}
 		}
 		if n.NamedChildCount() != 1 {
 			break
 		}
 		n = n.NamedChild(0)
 	}
-	return semantic.ValueExpr{}
+	return ir.ValueExpr{}
 }
 
 // A lexical declaration named Pick or Omit still has its own members.
 // Only the unshadowed utility types constrain the underlying member set.
-func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueExpr) *gts.Node {
+func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *gts.Node {
 	if fact == nil {
 		return nil
 	}
@@ -179,7 +180,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 	args := fact.Operands
 	shadowed := func() bool {
 		l := r.f.Lexical
-		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, semantic.TypeSpace)) != 0
+		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, ir.TypeSpace)) != 0
 	}
 	switch text {
 	case "InstanceType":
@@ -197,8 +198,8 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 		if name.Type(r.lang) != "identifier" {
 			return nil
 		}
-		v.Op, v.Input = semantic.InstanceType, syntax.NodeSpan(name)
-		r.f.Values.Values[v.Input] = semantic.ValueExpr{Op: semantic.ValueName, Name: name.Text(r.f.Source)}
+		v.Op, v.Input = ir.InstanceType, syntax.NodeSpan(name)
+		r.f.Values.Values[v.Input] = ir.ValueExpr{Op: ir.ValueName, Name: name.Text(r.f.Source)}
 		return nil
 	case "Pick", "Omit":
 		if shadowed() {
@@ -211,15 +212,15 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *semantic.ValueE
 		if len(names) == 0 {
 			return nil
 		}
-		v.Filters = append(v.Filters, semantic.MemberFilter{Include: text == "Pick", Names: names})
+		v.Filters = append(v.Filters, ir.MemberFilter{Include: text == "Pick", Names: names})
 		return r.node(args[0])
 	case "Array", "ReadonlyArray", "Promise", "PromiseLike":
 		if len(args) != 1 || len(v.Filters) != 0 || shadowed() {
 			return nil
 		}
-		layer := semantic.ArrayLayer
+		layer := ir.ArrayLayer
 		if text == "Promise" || text == "PromiseLike" {
-			layer = semantic.PromiseLayer
+			layer = ir.PromiseLayer
 		}
 		v.Layers = append(v.Layers, layer)
 		return r.node(args[0])

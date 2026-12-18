@@ -1,7 +1,6 @@
 package codegraph
 
 import (
-	"github.com/compforge/codegraph/internal/semantic"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -18,21 +17,6 @@ func (g *Graph) Document(path string) (DocumentNode, bool) {
 		return DocumentNode{}, false
 	}
 	return DocumentNode{Node: n}, true
-}
-
-func projectManifest(f semantic.Facts) *Manifest {
-	if f.Manifest == nil {
-		return nil
-	}
-	m := f.Manifest
-	out := &Manifest{Format: m.Format, Name: m.Name, Version: m.Version, Project: m.Project, BuildSystem: m.BuildSystem, Workspace: m.Workspace}
-	if m.NameSpan.End > m.NameSpan.Start {
-		out.NameLocation = locationPtr(f, m.NameSpan)
-	}
-	if m.VersionSpan.End > m.VersionSpan.Start {
-		out.VersionLocation = locationPtr(f, m.VersionSpan)
-	}
-	return out
 }
 
 func cloneManifest(m *Manifest) *Manifest {

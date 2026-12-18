@@ -1,9 +1,10 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type flowReader struct {
@@ -23,7 +24,7 @@ func extractFlow(f *Facts, tree *gts.Tree) *flowSyntax {
 			continue
 		}
 		owner := f.Lexical.Scopes[b.Scope].Span
-		r.parameters[owner] = append(r.parameters[owner], flowAction{kind: writeName, site: b.NameSite, variable: semantic.FlowVariable{Name: b.Name, Scope: b.Scope}})
+		r.parameters[owner] = append(r.parameters[owner], flowAction{kind: writeName, site: b.NameSite, variable: ir.FlowVariable{Name: b.Name, Scope: b.Scope}})
 	}
 	var module []flowAction
 	r.walk(tree.RootNode(), &module)
@@ -33,15 +34,15 @@ func extractFlow(f *Facts, tree *gts.Tree) *flowSyntax {
 
 // Imports and hoisted declarations already have stable lexical identities.
 // Only local storage participates in flow-sensitive writes and guards.
-func (r flowReader) variable(n *gts.Node) (semantic.FlowVariable, bool) {
+func (r flowReader) variable(n *gts.Node) (ir.FlowVariable, bool) {
 	if n != nil && n.Type(r.lang) == "identifier" {
 		name := n.Text(r.file.Source)
 		bs := r.file.Lexical.Lookup(name, syntax.NodeSpan(n))
 		if len(bs) == 1 && (bs[0].Kind == "local" || bs[0].Kind == "parameter") {
-			return semantic.FlowVariable{Name: name, Scope: bs[0].Scope}, true
+			return ir.FlowVariable{Name: name, Scope: bs[0].Scope}, true
 		}
 	}
-	return semantic.FlowVariable{}, false
+	return ir.FlowVariable{}, false
 }
 
 func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
@@ -130,7 +131,7 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 			site := syntax.NodeSpan(left)
 			*out = append(*out, flowAction{kind: writeName, variable: v, site: site})
 			// Immutable aliases already have an initializer in ValueFlow.
-			copyValue := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != semantic.AliasValue
+			copyValue := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != ir.AliasValue
 			if copyValue && right != nil && right.Type(r.lang) == "identifier" {
 				r.file.Values.RecordCopy(site, syntax.NodeSpan(right), right.Text(r.file.Source))
 			}
@@ -209,7 +210,7 @@ func (r flowReader) test(n *gts.Node) *branchTest {
 	if !ok || typ == nil {
 		return nil
 	}
-	operand := semantic.ValueExpr{Op: semantic.ValueName, Input: syntax.NodeSpan(typ)}
+	operand := ir.ValueExpr{Op: ir.ValueName, Input: syntax.NodeSpan(typ)}
 	switch typ.Type(r.lang) {
 	case "identifier":
 		operand.Name = typ.Text(r.file.Source)
@@ -318,7 +319,7 @@ func (r flowReader) returnValue(value *gts.Node, out *[]flowAction) {
 	if r.collectReturns && value != nil && !nullish(r.file, r.lang, value) {
 		exit.site = syntax.NodeSpan(value)
 		if value.Type(r.lang) == "identifier" {
-			r.file.Values.Values[exit.site] = semantic.ValueExpr{Op: semantic.ValueName, Name: value.Text(r.file.Source)}
+			r.file.Values.Values[exit.site] = ir.ValueExpr{Op: ir.ValueName, Name: value.Text(r.file.Source)}
 		}
 	}
 	*out = append(*out, exit)

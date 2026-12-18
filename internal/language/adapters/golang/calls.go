@@ -3,10 +3,10 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func calls(ctx context.Context, g *semantic.Graph, names []string, limit int) error {
+func calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
 	files := g.Scope.Files
 	methods := methodsFor(g)
 	for _, name := range names {
@@ -22,7 +22,7 @@ func calls(ctx context.Context, g *semantic.Graph, names []string, limit int) er
 			if err != nil {
 				return err
 			}
-			b := g.Callables[semantic.SourceLocation{Path: name, Span: call.NameSpan}]
+			b := g.Callables[ir.SourceLocation{Path: name, Span: call.NameSpan}]
 			if call.Blocked || len(supplement) == 0 {
 				supplement = append(supplement, b.Proofs()...)
 			}

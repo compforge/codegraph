@@ -4,16 +4,16 @@ import (
 	"context"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // Start at each bound parent, not at the declaring class, where the new method
 // would shadow the very declaration we want to find.
-func methodRelations(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func methodRelations(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	index := g.Index
-	var edges []semantic.Edge
+	var edges []ir.Edge
 	for _, path := range paths {
 		f := index.Files[path]
 		for i, d := range f.Declarations {
@@ -23,17 +23,17 @@ func methodRelations(ctx context.Context, g *semantic.Graph, paths []string, lim
 			if d.Parent < 0 || d.Kind != "method" || d.Method == nil || d.Name == "constructor" || strings.HasPrefix(d.Name, "#") {
 				continue
 			}
-			owner := semantic.DeclarationRef(path, d.Parent)
+			owner := ir.DeclarationRef(path, d.Parent)
 			if index.Entities[owner].Kind != pkg.Class || len(index.Namespace(owner).Members(d.Name)) != 1 {
 				continue
 			}
-			source := semantic.DeclarationRef(path, i)
+			source := ir.DeclarationRef(path, i)
 			for _, parent := range g.Hierarchy.Clauses(owner) {
 				if parent.Source == parent.Target || parent.Kind == pkg.Extends && index.Entities[parent.Target].Kind != pkg.Class {
 					continue
 				}
-				root := semantic.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
-				targets, err := g.Hierarchy.Lookup(ctx, []semantic.BindingTarget{root}, d.Name, func(semantic.Ref) bool { return true }, limit-len(edges))
+				root := ir.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
+				targets, err := g.Hierarchy.Lookup(ctx, []ir.BindingTarget{root}, d.Name, func(ir.Ref) bool { return true }, limit-len(edges))
 				if err != nil {
 					return err
 				}
@@ -49,7 +49,7 @@ func methodRelations(ctx context.Context, g *semantic.Graph, paths []string, lim
 				if parent.Kind == pkg.Implements {
 					kind, basis = pkg.Implements, "interface_method"
 				}
-				edges = append(edges, index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(semantic.Constrained)))
+				edges = append(edges, index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)))
 			}
 		}
 	}

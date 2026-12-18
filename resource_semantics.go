@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ResourceReferenceRule declares an API that forms a file URL from a relative
@@ -49,7 +49,7 @@ func validateResourceRules(rules []ResourceReferenceRule, limit int) error {
 
 // Material facts are immutable. Derived references belong only to this build;
 // consumers using the same cache with different rules must not affect each other.
-func applyResourceRules(ctx context.Context, files map[string]semantic.Facts, rules []ResourceReferenceRule) (map[string]semantic.Facts, error) {
+func applyResourceRules(ctx context.Context, files map[string]ir.Facts, rules []ResourceReferenceRule) (map[string]ir.Facts, error) {
 	if len(rules) == 0 {
 		return files, ctx.Err()
 	}
@@ -57,7 +57,7 @@ func applyResourceRules(ctx context.Context, files map[string]semantic.Facts, ru
 	for _, rule := range rules {
 		matched[resourceRuleKey{rule.Callable, rule.Constructor}] = rule
 	}
-	out := make(map[string]semantic.Facts, len(files))
+	out := make(map[string]ir.Facts, len(files))
 	for name, f := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -75,7 +75,7 @@ func applyResourceRules(ctx context.Context, files map[string]semantic.Facts, ru
 			if !ok {
 				continue
 			}
-			ref := semantic.ResourceReference{Name: call.Name, Receiver: call.Receiver, Span: call.Span, Owner: call.Owner, Basis: rule.Basis}
+			ref := ir.ResourceReference{Name: call.Name, Receiver: call.Receiver, Span: call.Span, Owner: call.Owner, Basis: rule.Basis}
 			positionsKnown := true
 			for i, arg := range call.Arguments {
 				if i > max(rule.PathArgument, rule.BaseArgument) {

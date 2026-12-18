@@ -3,13 +3,13 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Resolve an annotation in the declaring document. A caller can use
 // the signature even if it shadows every type name in that document.
 // +link=component://docs/compiler.md
-func (r Rules) Signatures(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	v := r.values(ctx, g, limit)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
@@ -25,7 +25,7 @@ func (r Rules) Signatures(ctx context.Context, g *semantic.Graph, paths []string
 			if len(params) == 0 && !hasResult {
 				continue
 			}
-			sig := semantic.Signature{}
+			sig := ir.Signature{}
 			for _, p := range params {
 				t, err := v.declared(f, p, nil)
 				if err != nil {
@@ -38,9 +38,9 @@ func (r Rules) Signatures(ctx context.Context, g *semantic.Graph, paths []string
 				if err != nil {
 					return err
 				}
-				sig.Results = []semantic.Type{t}
+				sig.Results = []ir.Type{t}
 			}
-			g.Signatures[semantic.DeclarationRef(path, i)] = sig
+			g.Signatures[ir.DeclarationRef(path, i)] = sig
 		}
 	}
 	return ctx.Err()

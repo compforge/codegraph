@@ -9,7 +9,7 @@ import (
 
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -215,8 +215,8 @@ func (m *TagMatcher) observe(subject TagMaterial, only Tag) map[Tag][]TagEvidenc
 		case subject.Gitlink != "":
 			confirm(GitlinkTag)
 		default:
-			confirm(Tag(language.MaterialTag(subject.Path)))
-			binary, archive := language.BinaryFormat(subject.Path, subject.Content)
+			confirm(Tag(frontend.MaterialTag(subject.Path)))
+			binary, archive := frontend.BinaryFormat(subject.Path, subject.Content)
 			if binary {
 				confirm(BinaryTag)
 			}

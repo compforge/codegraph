@@ -3,7 +3,8 @@ package codegraph
 import (
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Facts owns the complete immutable extraction artifact for one document
@@ -14,7 +15,7 @@ import (
 // changing them does not change what Builder.Add consumes. Use View for a fresh
 // projection. Only extraction APIs can produce valid Facts.
 type Facts struct {
-	raw                     *semantic.Facts
+	raw                     *ir.Facts
 	Path, Package, Language string
 	// Symlink and Gitlink retain the raw target or pinned commit for link documents.
 	Symlink       string
@@ -162,25 +163,25 @@ type FactCall struct {
 	Targets          []FactCallTarget
 }
 
-func projectFacts(f semantic.Facts) (Facts, error) {
-	out := Facts{raw: &f, Path: f.Path, Package: f.Package, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Manifest: projectManifest(f)}
+func projectFacts(f ir.Facts) (Facts, error) {
+	out := Facts{raw: &f, Path: f.Path, Package: f.Package, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Manifest: emission.Manifest(f)}
 	for _, d := range f.Declarations {
 		kind, err := declarationKind(d.Kind)
 		if err != nil {
 			return Facts{}, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		decl := FactDeclaration{Name: d.Name, QualifiedName: d.QualifiedName, Kind: kind, Location: location(f, d.Span)}
+		decl := FactDeclaration{Name: d.Name, QualifiedName: d.QualifiedName, Kind: kind, Location: emission.Location(f, d.Span)}
 		if d.SignatureSpan.End > d.SignatureSpan.Start {
 			decl.Signature = string(f.Source[d.SignatureSpan.Start:d.SignatureSpan.End])
-			decl.SignatureLocation = locationPtr(f, d.SignatureSpan)
+			decl.SignatureLocation = emission.LocationPtr(f, d.SignatureSpan)
 		}
 		if d.NameSpan.End > d.NameSpan.Start {
-			decl.NameLocation = locationPtr(f, d.NameSpan)
+			decl.NameLocation = emission.LocationPtr(f, d.NameSpan)
 		}
 		for _, m := range d.Comments {
-			decl.Markers = append(decl.Markers, Marker{Kind: MarkerKind(m.Kind), Text: m.Text, Location: location(f, m.Span)})
+			decl.Markers = append(decl.Markers, Marker{Kind: MarkerKind(m.Kind), Text: m.Text, Location: emission.Location(f, m.Span)})
 		}
-		decl.Documentation = projectDocumentation(f, d.Documentation)
+		decl.Documentation = emission.Documentation(f, d.Documentation)
 		out.Declarations = append(out.Declarations, decl)
 	}
 	imports := make([]FactImport, 0, len(f.Imports))
@@ -189,41 +190,41 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 		byStart[i.Span.Start] = append(byStart[i.Span.Start], j)
 		bindings := make([]FactImportBinding, 0, len(i.Bindings))
 		for _, b := range i.Bindings {
-			binding := FactImportBinding{Name: b.Name, Local: b.Local, Namespace: b.Namespace, ReExport: b.ReExport, TypeOnly: b.TypeOnly, Location: location(f, b.Span)}
+			binding := FactImportBinding{Name: b.Name, Local: b.Local, Namespace: b.Namespace, ReExport: b.ReExport, TypeOnly: b.TypeOnly, Location: emission.Location(f, b.Span)}
 			if b.ItemSpan.End > b.ItemSpan.Start {
-				binding.ItemLocation = locationPtr(f, b.ItemSpan)
+				binding.ItemLocation = emission.LocationPtr(f, b.ItemSpan)
 			}
 			if b.NameSpan.End > b.NameSpan.Start {
-				binding.NameLocation = locationPtr(f, b.NameSpan)
+				binding.NameLocation = emission.LocationPtr(f, b.NameSpan)
 			}
 			bindings = append(bindings, binding)
 		}
-		imports = append(imports, FactImport{Dynamic: i.Dynamic, Bindings: bindings, Alias: i.Alias, Path: i.Path, From: i.From, Relative: i.Relative, Binding: i.Binding, Names: append([]string(nil), i.Names...), Location: location(f, i.Span)})
+		imports = append(imports, FactImport{Dynamic: i.Dynamic, Bindings: bindings, Alias: i.Alias, Path: i.Path, From: i.From, Relative: i.Relative, Binding: i.Binding, Names: append([]string(nil), i.Names...), Location: emission.Location(f, i.Span)})
 	}
 	out.Imports = imports
 	for _, s := range f.Statements {
 		out.Statements = append(out.Statements, projectStatement(s, imports, byStart))
 	}
 	for _, e := range f.ExportItems {
-		if semantic.EnclosingDeclaration(f, e.Span) < 0 {
+		if ir.EnclosingDeclaration(f, e.Span) < 0 {
 			if out.Exports == nil {
 				out.Exports = map[string]string{}
 			}
 			out.Exports[e.Name] = e.Local
 		}
-		item := FactExport{Name: e.Name, Local: e.Local, Location: location(f, e.Span), TypeOnly: e.TypeOnly}
+		item := FactExport{Name: e.Name, Local: e.Local, Location: emission.Location(f, e.Span), TypeOnly: e.TypeOnly}
 		if e.NameSpan.End > e.NameSpan.Start {
-			item.NameLocation = locationPtr(f, e.NameSpan)
+			item.NameLocation = emission.LocationPtr(f, e.NameSpan)
 		}
 		out.ExportItems = append(out.ExportItems, item)
 	}
 	for _, call := range f.Invocations {
-		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: call.Constructor, Location: location(f, call.Span), Owner: call.Owner}
+		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: call.Constructor, Location: emission.Location(f, call.Span), Owner: call.Owner}
 		if call.Target != nil {
 			item.Target = &Callable{Module: call.Target.Module, Name: call.Target.Name}
 		}
 		for _, arg := range call.Arguments {
-			value := FactArgument{Spread: arg.Spread, Text: arg.Text, ModuleURL: arg.ModuleURL, Location: location(f, arg.Span)}
+			value := FactArgument{Spread: arg.Spread, Text: arg.Text, ModuleURL: arg.ModuleURL, Location: emission.Location(f, arg.Span)}
 			if arg.Literal != nil {
 				literal := *arg.Literal
 				value.Literal = &literal
@@ -244,12 +245,12 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 			}
 			targets = append(targets, FactCallTarget{Name: target.Name, ReceiverType: target.ReceiverType, Module: target.Module, Kind: kind, Basis: target.Basis})
 		}
-		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
+		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: emission.Location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
 		if c.NameSpan.End > c.NameSpan.Start {
-			call.NameLocation = locationPtr(f, c.NameSpan)
+			call.NameLocation = emission.LocationPtr(f, c.NameSpan)
 		}
 		for _, arg := range c.TypeArguments {
-			call.TypeArguments = append(call.TypeArguments, location(f, arg))
+			call.TypeArguments = append(call.TypeArguments, emission.Location(f, arg))
 		}
 		out.Calls = append(out.Calls, call)
 	}
@@ -261,26 +262,18 @@ func projectFacts(f semantic.Facts) (Facts, error) {
 		if kind == DecoratorReference {
 			decorated = r.Decorated
 		}
-		out.References = append(out.References, FactReference{Kind: kind, Decorated: decorated, Name: r.Name, Receiver: r.Receiver, Location: location(f, r.Span), Owner: r.Owner})
+		out.References = append(out.References, FactReference{Kind: kind, Decorated: decorated, Name: r.Name, Receiver: r.Receiver, Location: emission.Location(f, r.Span), Owner: r.Owner})
 	}
 	for _, r := range f.TypeRelations {
-		out.TypeRelations = append(out.TypeRelations, FactTypeRelation{Blocked: r.Blocked, Owner: r.Owner, Name: r.Name, Module: r.Module, Kind: RelationKind(r.Kind), Basis: r.Basis, Location: location(f, r.Span)})
+		out.TypeRelations = append(out.TypeRelations, FactTypeRelation{Blocked: r.Blocked, Owner: r.Owner, Name: r.Name, Module: r.Module, Kind: RelationKind(r.Kind), Basis: r.Basis, Location: emission.Location(f, r.Span)})
 	}
 	for _, issue := range f.Issues {
-		out.Issues = append(out.Issues, extractionDiagnostic(f, issue))
+		out.Issues = append(out.Issues, emission.ExtractionDiagnostic(f, issue))
 	}
 	return out, nil
 }
 
-func projectDocumentation(f semantic.Facts, docs []semantic.Documentation) []Documentation {
-	var out []Documentation
-	for _, doc := range docs {
-		out = append(out, Documentation{Text: doc.Text, Location: location(f, doc.Span)})
-	}
-	return out
-}
-
-func projectExpression(e semantic.Expression) Expression {
+func projectExpression(e ir.Expression) Expression {
 	out := Expression{Kind: e.Kind, Text: e.Text}
 	for _, child := range e.Children {
 		out.Children = append(out.Children, projectExpression(child))
@@ -288,7 +281,7 @@ func projectExpression(e semantic.Expression) Expression {
 	return out
 }
 
-func projectStatement(s semantic.Statement, imports []FactImport, byStart map[int][]int) Statement {
+func projectStatement(s ir.Statement, imports []FactImport, byStart map[int][]int) Statement {
 	out := Statement{Kind: s.Kind, Name: s.Name, Line: s.Line, Target: projectExpression(s.Target), Value: projectExpression(s.Value)}
 	// One statement can hold several imports sharing its start offset; attach
 	// each projected import once.

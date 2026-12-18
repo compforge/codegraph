@@ -1,10 +1,10 @@
 package python
 
-import "github.com/compforge/codegraph/internal/semantic"
+import "github.com/compforge/codegraph/internal/ir"
 
 // An unshadowed isinstance tests a value against a runtime class. The class
 // operand still needs ordinary name binding and expression inference.
-func (b *flowBuilder) instanceTest(e *Expression) (*semantic.TypeGuard, bool) {
+func (b *flowBuilder) instanceTest(e *Expression) (*ir.TypeGuard, bool) {
 	positive := true
 	for len(e.Children) == 1 && (e.Kind == "parenthesized_expression" || e.Kind == "not_operator") {
 		if e.Kind == "not_operator" {
@@ -22,7 +22,7 @@ func (b *flowBuilder) instanceTest(e *Expression) (*semantic.TypeGuard, bool) {
 	if len(b.lexical.Lookup(fn.Text, fn.Span)) != 0 || len(b.lexical.Lookup(obj.Text, obj.Span)) == 0 {
 		return nil, false
 	}
-	operand := semantic.ValueExpr{Op: semantic.ValueName, Name: typ.Text, Input: typ.Span}
+	operand := ir.ValueExpr{Op: ir.ValueName, Name: typ.Text, Input: typ.Span}
 	switch typ.Kind {
 	case "identifier":
 	case "attribute":
@@ -35,8 +35,8 @@ func (b *flowBuilder) instanceTest(e *Expression) (*semantic.TypeGuard, bool) {
 		return nil, false
 	}
 	if b.Operands == nil {
-		b.Operands = make(map[Span]semantic.ValueExpr)
+		b.Operands = make(map[Span]ir.ValueExpr)
 	}
 	b.Operands[typ.Span] = operand
-	return &semantic.TypeGuard{Variable: semantic.FlowVariable{Name: obj.Text}, Class: typ.Span}, positive
+	return &ir.TypeGuard{Variable: ir.FlowVariable{Name: obj.Text}, Class: typ.Span}, positive
 }

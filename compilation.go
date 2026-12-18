@@ -7,9 +7,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler"
+	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/selection"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
 // compilation owns one build attempt; only Builder may publish its completed result.
@@ -18,16 +20,16 @@ import (
 type compilation struct {
 	snapshot    string
 	opts        Options
-	resolution  semantic.ResolutionContext
+	resolution  ir.ResolutionContext
 	tags        *TagMatcher
-	files       map[string]semantic.Facts
+	files       map[string]ir.Facts
 	failures    map[string]Diagnostic
 	diagnostics []Diagnostic
 }
 
 func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
-	plan := compiler.Plan(c.opts.Level)
+	plan := pipeline.Plan(c.opts.Level)
 	report.Analysis.Level = c.opts.Level
 	if !plan.StructureOnly {
 		files, err := applyResourceRules(ctx, c.files, c.opts.ResourceReferences)
@@ -59,7 +61,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := semantic.NewBuildScope(c.files, c.opts.ModulePath)
+	scope := ir.NewBuildScope(c.files, c.opts.ModulePath)
 	scope.Resolution = c.resolution
 	scope, issues := language.Prepare(scope, plan)
 	for _, p := range report.Documents {
@@ -70,7 +72,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		}
 		report.Analysis.RawUses += raw
 		for _, issue := range f.Issues {
-			report.Diagnostics = append(report.Diagnostics, extractionDiagnostic(f, issue))
+			report.Diagnostics = append(report.Diagnostics, emission.ExtractionDiagnostic(f, issue))
 		}
 		if plan.StructureOnly {
 			continue
@@ -91,10 +93,10 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		report.Analysis.Uses += uses
 	}
 	limits := c.opts.Analysis
-	config := compiler.Config{
+	config := pipeline.Config{
 		Lookup: language.Lookup,
 		Plan:   plan,
-		Limits: semantic.Limits{
+		Limits: ir.Limits{
 			Entities: limits.Entities, Relations: limits.Relations, Evidence: limits.Evidence,
 			TypeSteps: limits.TypeSteps, FlowSteps: limits.FlowSteps,
 		},
@@ -104,11 +106,11 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 
 	report.Analysis.Duration = time.Since(started)
 	if err != nil {
-		var limit *semantic.LimitError
+		var limit *ir.LimitError
 		if errors.As(err, &limit) {
 			err = &BuildBudgetError{Stage: "analysis", Resource: limit.Resource, Used: limit.Used, Adding: limit.Adding, Limit: limit.Limit}
 		}
-		if errors.Is(err, semantic.ErrEvidenceLimit) {
+		if errors.Is(err, ir.ErrEvidenceLimit) {
 			err = &BuildBudgetError{Stage: "analysis", Resource: "Evidence", Used: c.opts.Analysis.Evidence, Adding: 1, Limit: c.opts.Analysis.Evidence}
 		}
 		return nil, err
@@ -131,46 +133,20 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	report.Analysis.TypeSteps = model.Values.Steps
 	report.Analysis.FlowSteps = model.FlowSteps
 	for _, i := range issues {
-		kind := RelationKind(i.Relation)
-		if !kind.IsPublic() {
-			switch kind {
-			case semantic.CallTargetUse:
-				kind = Calls
-			case semantic.NameUse, semantic.CompositeKeyUse:
-				kind = Reads
-			case semantic.ReadWriteUse:
-				kind = Writes
-			default:
-				kind = ""
-			}
-		}
-		report.Diagnostics = append(report.Diagnostics, Diagnostic{Code: i.Code, Message: i.Reference, Reason: i.Reason, Subject: RelationsSubject, Relation: kind, Location: location(c.files[i.Path], i.Span)})
+		report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(c.files[i.Path], i))
 	}
-	selector := entitySelector{index: index, policy: c.opts.Admission, limit: c.opts.Analysis.SelectionSteps}
-	started = time.Now()
-	selected, err := selector.Select(ctx)
-	report.Selection.Duration = time.Since(started)
-	report.Selection.Steps = selector.steps
+	selected, err := selection.Select(ctx, index, c.opts.Admission.selectionPolicy(), c.opts.Analysis.SelectionSteps)
 	if err != nil {
 		return nil, err
 	}
-	for _, reason := range selected {
-		switch reason {
-		case coreSelection:
-			report.Selection.Core++
-		case bridgeSelection:
-			report.Selection.Bridges++
-		case contextSelection:
-			report.Selection.Context++
-		}
-	}
+	report.Selection = selected.Report
 	started = time.Now()
-	assembler := newGraphAssembler(&selector, c.opts, c.tags)
-	if err := assembler.Assemble(ctx, failures); err != nil {
+	out, err := emission.Emit(ctx, index, selected, c.opts.emissionOptions(c.tags), failures)
+	if err != nil {
 		return nil, err
 	}
-	report.Diagnostics = append(report.Diagnostics, assembler.diagnostics...)
-	report.Publication.References = assembler.references
+	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
+	report.Publication.References = out.References
 	sort.Slice(report.Diagnostics, func(i, j int) bool {
 		a, b := report.Diagnostics[i], report.Diagnostics[j]
 		if a.Location.Path != b.Location.Path {
@@ -184,8 +160,8 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		}
 		return a.Message < b.Message
 	})
-	report.Nodes, report.Relations = len(assembler.nodes), len(assembler.relations)
-	g, err := newGraph(ctx, c.snapshot, c.opts, assembler.nodes, assembler.relations, report)
+	report.Nodes, report.Relations = len(out.Nodes), len(out.Relations)
+	g, err := newGraph(ctx, c.snapshot, c.opts, out.Nodes, out.Relations, report)
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +169,18 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	return g, nil
 }
 
-func (b *Builder) assemble(ctx context.Context, files map[string]semantic.Facts, failures map[string]Diagnostic) (*Graph, error) {
+func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
 	files, excluded := b.admittedFiles(files)
 	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	return work.Run(ctx)
+}
+
+func (o Options) emissionOptions(tags *TagMatcher) emission.Options {
+	return emission.Options{
+		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
+		Language: Language, DirectoryTags: tags.DirectoryTags,
+		DocumentTags: func(name string, f ir.Facts) []Tag {
+			return tags.DocumentTags(Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
+		},
+	}
 }

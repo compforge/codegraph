@@ -1,0 +1,172 @@
+package binding
+
+import (
+	"context"
+
+	"github.com/compforge/codegraph/internal/analysis/fixpoint"
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+type exportKind uint8
+
+const (
+	exportItem exportKind = iota
+	exportDeclaration
+	exportValue
+)
+
+type exportFact struct {
+	key    ir.ExportKey
+	kind   exportKind
+	space  ir.BindingSpace
+	target ir.Ref
+}
+
+type exportProof struct {
+	fact       exportFact
+	confidence ir.Confidence
+}
+
+// First discovery fixes candidate order. A stronger proof updates the same
+// task even if the earlier proof has already propagated.
+type exportClosure struct {
+	byFact map[exportFact]*fixpoint.Task[exportProof]
+	order  []*exportProof
+	work   fixpoint.Worklist[exportProof]
+	limit  int
+}
+
+func (c *exportClosure) offer(f exportFact, confidence ir.Confidence) error {
+	t := c.byFact[f]
+	if t == nil {
+		if len(c.order) >= c.limit {
+			return ir.ErrEvidenceLimit
+		}
+		t = &fixpoint.Task[exportProof]{State: exportProof{f, confidence}}
+		c.byFact[f] = t
+		c.order = append(c.order, &t.State)
+	} else {
+		if t.State.confidence.Stronger(confidence) == t.State.confidence {
+			return nil
+		}
+		t.State.confidence = confidence
+	}
+	c.work.Schedule(t)
+	return nil
+}
+
+// +spec=Link exports after every language has contributed. Propagate a proof only when it is new or stronger.
+// +link=component://docs/compiler.md
+func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
+	if len(g.ExportRules) == 0 {
+		return ctx.Err()
+	}
+	explicit := map[ir.ExportKey]bool{}
+	routes := map[ir.ExportKey][]ir.ExportRule{}
+	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: g.Remaining(limit)}
+	for _, r := range g.ExportRules {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if r.Key.Name != "" {
+			explicit[r.Key] = true
+		}
+		if r.From.Path != "" {
+			routes[r.From] = append(routes[r.From], r)
+		}
+		if r.Item != (ir.Ref{}) {
+			if err := closure.offer(exportFact{key: r.Key, kind: exportItem, target: r.Item}, ir.Exact); err != nil {
+				return err
+			}
+		}
+		if r.Declaration != (ir.Ref{}) {
+			if err := closure.offer(exportFact{key: r.Key, kind: exportDeclaration, target: r.Declaration, space: r.Space}, ir.Exact); err != nil {
+				return err
+			}
+			if !r.TypeOnly && r.Space&ir.ValueSpace != 0 {
+				if err := closure.offer(exportFact{key: r.Key, kind: exportValue, target: r.Declaration}, ir.Exact); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	err := closure.work.Solve(ctx, func(t *fixpoint.Task[exportProof]) error {
+		f := t.State.fact
+		// Named re-exports have their own navigation node. A wildcard
+		// forwards the source item itself unless a local export wins.
+		for _, source := range []ir.ExportKey{f.key, {Path: f.key.Path}} {
+			for _, r := range routes[source] {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if f.kind == exportValue && r.TypeOnly {
+					continue
+				}
+				dest := r.Key
+				if source.Name == "" {
+					dest.Name = f.key.Name
+					if dest.Name == r.Exclude || explicit[dest] {
+						continue
+					}
+				} else if f.kind == exportItem {
+					continue
+				}
+				next := f
+				next.key = dest
+				if err := closure.offer(next, t.State.confidence.Weaker(r.Confidence)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	table, err := closure.bindings(ctx)
+	if err != nil {
+		return err
+	}
+	g.RecordExports(table, len(closure.order))
+	return nil
+}
+
+// Count ambiguity within each lookup space only after convergence.
+func (c *exportClosure) bindings(ctx context.Context) (map[ir.ExportKey]ir.ExportBinding, error) {
+	table := make(map[ir.ExportKey]ir.ExportBinding)
+	for _, proof := range c.order {
+		f := proof.fact
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		b := table[f.key]
+		t := ir.BindingTarget{Ref: f.target, Confidence: proof.confidence}
+		switch f.kind {
+		case exportItem:
+			b.Items = append(b.Items, t)
+		case exportDeclaration:
+			b.Declarations = append(b.Declarations, t)
+			if f.space&ir.ValueSpace != 0 {
+				b.QueriedValues = append(b.QueriedValues, t)
+			}
+			if f.space&ir.TypeSpace != 0 {
+				b.Types = append(b.Types, t)
+			}
+		case exportValue:
+			b.Values = append(b.Values, t)
+		}
+		table[f.key] = b
+	}
+	for k, b := range table {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		b.Items = ir.ConstrainAmbiguous(b.Items)
+		b.Types = ir.ConstrainAmbiguous(b.Types)
+		b.QueriedValues = ir.ConstrainAmbiguous(b.QueriedValues)
+		b.Declarations = ir.ConstrainAmbiguous(b.Declarations)
+		b.Values = ir.ConstrainAmbiguous(b.Values)
+		table[k] = b
+	}
+	return table, nil
+}

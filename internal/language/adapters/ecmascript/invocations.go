@@ -4,10 +4,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // extractInvocations preserves syntax and binding facts without library-specific effects.
@@ -21,8 +22,8 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		call := semantic.Invocation{
-			Span: semantic.Span{Start: int(ref.StartByte), End: int(ref.EndByte)},
+		call := ir.Invocation{
+			Span: ir.Span{Start: int(ref.StartByte), End: int(ref.EndByte)},
 			Name: ref.Name, Receiver: ref.Receiver, Constructor: ref.Kind == "constructor",
 		}
 		// Canopy keys arguments by the original parser span, including
@@ -57,11 +58,11 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 				continue
 			}
 		}
-		call.Owner = semantic.EnclosingDeclaration(*f, call.Span)
+		call.Owner = ir.EnclosingDeclaration(*f, call.Span)
 		call.Target = invocationTarget(*f, call.Name, call.Receiver, call.Span)
 		for _, arg := range args {
-			span := semantic.Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
-			value := semantic.Argument{Spread: arg.Spread, Text: source[span.Start:span.End], Span: span}
+			span := ir.Span{Start: int(arg.StartByte), End: int(arg.EndByte)}
+			value := ir.Argument{Spread: arg.Spread, Text: source[span.Start:span.End], Span: span}
 			if !arg.Spread {
 				value.ModuleURL = value.Text == "import.meta.url"
 				// Preserve unsupported forms as text; do not pretend to evaluate JS escapes.
@@ -79,15 +80,15 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 
 // Imported identities follow lexical bindings. Unbound bare names are explicit
 // global candidates; only caller-provided rules can assign effects to them.
-func invocationTarget(f Facts, name, receiver string, use semantic.Span) *semantic.Callable {
+func invocationTarget(f Facts, name, receiver string, use ir.Span) *ir.Callable {
 	local := name
 	if receiver != "" {
 		local = receiver
 	}
-	site, ok := f.Lexical.ImportAt(local, use, semantic.ValueSpace)
+	site, ok := f.Lexical.ImportAt(local, use, ir.ValueSpace)
 	if !ok {
 		if receiver == "" && len(f.Lexical.Lookup(name, use)) == 0 {
-			return &semantic.Callable{Name: name}
+			return &ir.Callable{Name: name}
 		}
 		return nil
 	}
@@ -97,10 +98,10 @@ func invocationTarget(f Facts, name, receiver string, use semantic.Span) *semant
 		return nil
 	}
 	if receiver == "" && !b.Namespace && b.Name != "*" {
-		return &semantic.Callable{Module: imp.Path, Name: b.Name}
+		return &ir.Callable{Module: imp.Path, Name: b.Name}
 	}
 	if receiver != "" && (b.Namespace || b.Name == "default") {
-		return &semantic.Callable{Module: imp.Path, Name: name}
+		return &ir.Callable{Module: imp.Path, Name: name}
 	}
 	return nil
 }

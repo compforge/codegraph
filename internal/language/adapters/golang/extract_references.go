@@ -5,8 +5,8 @@ import (
 	"go/token"
 	"go/types"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -68,7 +68,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
 		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
 		if keys[id] != nil {
-			ref.Kind = semantic.CompositeKeyUse
+			ref.Kind = ir.CompositeKeyUse
 		}
 		if hints, member := members[id]; member {
 			ref.Member = true
@@ -177,7 +177,7 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 			}
 		case *ast.CallExpr:
 			fun, args := goTypeApplication(n.Fun)
-			mark(fun, semantic.CallTargetUse)
+			mark(fun, ir.CallTargetUse)
 			for _, arg := range args {
 				markType(arg)
 			}
@@ -187,13 +187,13 @@ func goUseRoles(file *ast.File) map[*ast.Ident]pkg.RelationKind {
 		case *ast.AssignStmt:
 			kind := pkg.Writes
 			if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
-				kind = semantic.ReadWriteUse
+				kind = ir.ReadWriteUse
 			}
 			for _, lhs := range n.Lhs {
 				mark(lhs, kind)
 			}
 		case *ast.IncDecStmt:
-			mark(n.X, semantic.ReadWriteUse)
+			mark(n.X, ir.ReadWriteUse)
 		case *ast.RangeStmt:
 			if n.Tok == token.ASSIGN {
 				mark(n.Key, pkg.Writes)

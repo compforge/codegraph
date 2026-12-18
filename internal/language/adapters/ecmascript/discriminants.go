@@ -4,34 +4,35 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Match only values whose runtime equality follows from the written token.
-func literal(n *gts.Node, lang *gts.Language, src []byte) (semantic.Literal, bool) {
+func literal(n *gts.Node, lang *gts.Language, src []byte) (ir.Literal, bool) {
 	if n == nil || n.HasError() || n.IsMissing() {
-		return semantic.Literal{}, false
+		return ir.Literal{}, false
 	}
 	kind, text := n.Type(lang), n.Text(src)
 	switch kind {
 	case "string":
 		if len(text) < 2 || strings.Contains(text, "\\") {
-			return semantic.Literal{}, false
+			return ir.Literal{}, false
 		}
 		text = text[1 : len(text)-1]
 	case "true", "false":
 		kind = "boolean"
 	case "number":
 		if _, err := strconv.ParseUint(text, 10, 53); err != nil || len(text) > 1 && text[0] == '0' {
-			return semantic.Literal{}, false
+			return ir.Literal{}, false
 		}
 	default:
-		return semantic.Literal{}, false
+		return ir.Literal{}, false
 	}
-	return semantic.Literal{Kind: kind, Value: text}, true
+	return ir.Literal{Kind: kind, Value: text}, true
 }
 
 // Optional or open-ended tags cannot exclude a constituent. Preserve only
@@ -53,12 +54,12 @@ func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact) {
 	if fact == nil || fact.Incomplete {
 		return
 	}
-	var domain semantic.LiteralDomain
+	var domain ir.LiteralDomain
 	parts := r.alternatives(fact.Operands...)
 	for _, op := range parts {
 		if len(parts) == 1 && (op.NodeType == "type_identifier" || op.NodeType == "nested_type_identifier") {
 			alias := r.valueType(r.node(op))
-			if alias.Op != semantic.NamedType {
+			if alias.Op != ir.NamedType {
 				return
 			}
 			domain.Alias = &alias
@@ -68,7 +69,7 @@ func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact) {
 			return
 		}
 		if op.StringValue != nil {
-			domain.Values = append(domain.Values, semantic.Literal{Kind: "string", Value: *op.StringValue})
+			domain.Values = append(domain.Values, ir.Literal{Kind: "string", Value: *op.StringValue})
 			continue
 		}
 		node := r.node(op)
@@ -85,7 +86,7 @@ func (r *typeReader) recordDomain(site Span, fact *canopy.TypeExpressionFact) {
 		return
 	}
 	if r.f.Values.LiteralDomains == nil {
-		r.f.Values.LiteralDomains = map[Span]semantic.LiteralDomain{}
+		r.f.Values.LiteralDomains = map[Span]ir.LiteralDomain{}
 	}
 	r.f.Values.LiteralDomains[site] = domain
 }
@@ -111,7 +112,7 @@ func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *branchT
 	if !ok {
 		return nil
 	}
-	test := semantic.Discriminant{Path: path, Member: selector.Text(r.file.Source), Value: tag, Exclude: exclude}
+	test := ir.Discriminant{Path: path, Member: selector.Text(r.file.Source), Value: tag, Exclude: exclude}
 	return &branchTest{variable: v, discriminant: test}
 }
 

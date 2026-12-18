@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // +case:id=admission_binding,desc=`Imports and local bindings resolve before graph projection`,expect=`Retained callers still reach retained targets`
@@ -318,60 +316,6 @@ func TestAdmissionFieldDependency(t *testing.T) {
 	}
 }
 
-// +case:id=admission_bridges,desc=`Select dependency corridors between distinct code entities`,forbid=`Structural-only and dangling expansion or invented edges`
-func TestAdmissionDependencyBridges(t *testing.T) {
-	nodes := map[string]Node{}
-	for _, id := range []string{"a", "b", "c"} {
-		nodes[id] = Node{ID: id, Kind: Function}
-	}
-	for _, id := range []string{"local", "next", "unused", "self", "tail"} {
-		nodes[id] = Node{ID: id, Kind: Variable}
-	}
-	nodes["field"] = Node{ID: "field", Kind: Field}
-	nodes["doc"] = Node{ID: "doc", Kind: DocumentNodeKind}
-	nodes["ref"] = Node{ID: "ref", Kind: ReadSite}
-	selected := map[string]Node{"a": nodes["a"], "b": nodes["b"], "c": nodes["c"], "doc": nodes["doc"]}
-	local := map[string]bool{"local": true, "next": true, "unused": true, "self": true, "tail": true}
-	relations := map[string]Relation{}
-	add := func(source, target string, kind RelationKind) {
-		id := source + "/" + target
-		relations[id] = Relation{ID: id, Source: source, Target: target, Kind: kind, Confidence: Speculative, Evidence: []Evidence{{Basis: "original", Confidence: Speculative}}}
-	}
-	add("a", "local", Encloses)
-	add("local", "next", Reads)
-	add("next", "local", Reads) // Cycles terminate.
-	add("next", "b", Calls)
-	add("a", "unused", Encloses)
-	add("unused", "tail", Reads) // No core destination.
-	add("doc", "tail", Declares) // Context cannot seed a bridge.
-	add("a", "self", Encloses)
-	add("self", "a", Reads) // Same core at both ends is insufficient.
-	add("a", "field", Reads)
-	add("field", "c", Reads)
-	add("a", "ref", Reads)
-	add("ref", "b", Reads) // Use-site occurrences are not candidates.
-	original := make(map[string]Relation)
-	for id, r := range relations {
-		original[id] = r
-	}
-	if err := selectDependencyBridges(context.Background(), nodes, relations, selected, local); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"local", "next", "field"} {
-		if _, ok := selected[id]; !ok {
-			t.Fatal("missing bridge", id)
-		}
-	}
-	for _, id := range []string{"unused", "self", "tail", "ref"} {
-		if _, ok := selected[id]; ok {
-			t.Fatal("unwanted bridge", id)
-		}
-	}
-	if !reflect.DeepEqual(original, relations) {
-		t.Fatal("projection changed original relations")
-	}
-}
-
 func admissionReaches(g *Graph, source, target string) bool {
 	queue, seen := []string{source}, map[string]bool{source: true}
 	for i := 0; i < len(queue); i++ {
@@ -450,31 +394,6 @@ func TestAdmissionParseTags(t *testing.T) {
 	if _, ok := g.Document("app.go"); ok {
 		t.Fatal("excluded material tag admitted")
 	}
-}
-
-func selectDependencyBridges(ctx context.Context, nodes map[string]Node, relations map[string]Relation, selected map[string]Node, local map[string]bool) error {
-	index := semantic.NewIndex(nil)
-	selector := entitySelector{index: index, selected: selection{}, local: map[semantic.Ref]bool{}, limit: 100000}
-	for id, n := range nodes {
-		ref := semantic.SyntheticRef(id)
-		index.RegisterEntities(semantic.Organization{Entities: []semantic.Entity{{Ref: ref, Kind: n.Kind}}})
-		if _, ok := selected[id]; ok {
-			selector.selected[ref] = coreSelection
-		}
-		selector.local[ref] = local[id]
-	}
-	for _, e := range relations {
-		index.Add(semantic.Edge{Source: semantic.SyntheticRef(e.Source), Target: semantic.SyntheticRef(e.Target), Kind: e.Kind})
-	}
-	if err := selector.bridges(ctx); err != nil {
-		return err
-	}
-	for id, n := range nodes {
-		if _, ok := selector.selected[semantic.SyntheticRef(id)]; ok {
-			selected[id] = n
-		}
-	}
-	return nil
 }
 
 // +case=Plain locals stay in binding facts while a changed dependency still reaches the nearest method by its original use site.

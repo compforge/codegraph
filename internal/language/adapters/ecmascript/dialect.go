@@ -3,11 +3,12 @@ package ecmascript
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Each extraction keeps these indexes only until lexical binding.
@@ -44,7 +45,7 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			return
 		}
 		before := len(f.ExportItems)
-		owner := semantic.EnclosingDeclaration(*f, syntax.NodeSpan(n))
+		owner := ir.EnclosingDeclaration(*f, syntax.NodeSpan(n))
 		for _, field := range []string{"declaration", "value"} {
 			if d := n.ChildByFieldName(field, lang); d != nil {
 				for _, decl := range f.Declarations {
@@ -65,8 +66,8 @@ func (d *Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		}
 		if len(f.ExportItems) == before && strings.HasPrefix(strings.TrimSpace(n.Text(f.Source)), "export default") {
-			recordExport(f, "default", "", syntax.NodeSpan(n), semantic.Span{}, false)
-			f.Issues = append(f.Issues, semantic.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: syntax.NodeSpan(n)})
+			recordExport(f, "default", "", syntax.NodeSpan(n), ir.Span{}, false)
+			f.Issues = append(f.Issues, ir.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: syntax.NodeSpan(n)})
 		}
 		for _, item := range grammars.LocalExportItems(n, lang) {
 			local := string(f.Source[item.LocalRange.StartByte:item.LocalRange.EndByte])
@@ -117,11 +118,11 @@ func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signat
 }
 func (d *Dialect) UnownedBodies() []Span { return d.unowned }
 
-func recordExport(f *Facts, name, local string, span, nameSpan semantic.Span, typeOnly bool) {
+func recordExport(f *Facts, name, local string, span, nameSpan ir.Span, typeOnly bool) {
 	for _, e := range f.ExportItems {
 		if e.Name == name && e.Span == span {
 			return
 		}
 	}
-	f.ExportItems = append(f.ExportItems, semantic.ExportItem{Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
+	f.ExportItems = append(f.ExportItems, ir.ExportItem{Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
 }

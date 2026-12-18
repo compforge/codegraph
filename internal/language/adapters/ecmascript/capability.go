@@ -1,9 +1,10 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/adapters"
-	"github.com/compforge/codegraph/internal/language/syntax"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/language/adapters"
 )
 
 func Describe(entry grammars.LangEntry) adapters.Capability {
@@ -22,7 +23,7 @@ func Describe(entry grammars.LangEntry) adapters.Capability {
 		cap.Limitations = append(cap.Limitations, "class and interface members can propagate explicit type arguments from the receiver or a direct extends clause through properties, getters and method results")
 		cap.Limitations = append(cap.Limitations, "enum values resolve named constant reads through value bindings. Numeric reverse mappings and computed keys are excluded")
 		cap.Limitations = append(cap.Limitations, "contextual typing follows annotations and unique positional arguments of repository functions and methods into inline callbacks, object methods and function properties. Function aliases retain their declaration scope. Overload selection and spread argument expansion are excluded")
-		cap.Limitations = append(cap.Limitations, "generic aliases retain known members without substituting type parameters. Unshadowed Pick and Omit support only complete unions of plain string keys or a single plain string key")
+		cap.Limitations = append(cap.Limitations, "explicit type arguments propagate through aliases, function and method results, and contextual callback parameters. Omitted arguments are not inferred from values or defaults. Unshadowed Pick and Omit support only complete unions of plain string keys or a single plain string key")
 		cap.Limitations = append(cap.Limitations, "class receivers support typed fields, constructor parameter properties and InstanceType of a single class value; async object returns supply callback contracts through one Promise layer; nullable conditionals and nullable unions exclude null and undefined from member lookup; instanceof narrows a local or parameter on proven acyclic paths with a uniquely resolved runtime class")
 		cap.Limitations = append(cap.Limitations, "union member access requires the operation on every resolved branch, intersections collect contributing declarations. Unknown constituents stop lookup. Strict equality or inequality on a static path narrows alternatives with required literal tags. Optional and open-ended tags remain possible")
 		cap.Limitations = append(cap.Limitations, "override and implementation links match unique methods by signature shape; visibility, static members and generic substitution are not checked")

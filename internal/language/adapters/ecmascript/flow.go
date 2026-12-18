@@ -3,7 +3,8 @@ package ecmascript
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/analysis/flow"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // flowSyntax retains evaluation order and structured branches, never AST nodes.
@@ -22,15 +23,15 @@ type flowBody struct {
 }
 
 type flowBuilder struct {
-	semantic.ControlFlow
-	summary    semantic.FunctionSummary
+	ir.ControlFlow
+	summary    ir.FunctionSummary
 	incomplete bool
 }
 
 type flowAction struct {
 	kind     flowKind
 	site     Span
-	variable semantic.FlowVariable
+	variable ir.FlowVariable
 	branch   *flowBranch
 	loop     *flowLoop
 }
@@ -79,53 +80,53 @@ const (
 )
 
 type branchTest struct {
-	variable     semantic.FlowVariable
-	discriminant semantic.Discriminant
+	variable     ir.FlowVariable
+	discriminant ir.Discriminant
 	class        Span
-	operand      semantic.ValueExpr
+	operand      ir.ValueExpr
 }
 
 // +spec=Only an instanceof outcome proving membership carries a class guard.
 // +case=component://tests/semantics/typescript_flow_test.go
 // +link=component://docs/compiler.md
-func controlFlow(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func controlFlow(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		program, ok := g.Scope.Files[path].FlowSyntax.(*flowSyntax)
 		if !ok {
 			continue
 		}
-		var flow flowBuilder
+		var builder flowBuilder
 		for i, body := range program.bodies {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			flow.summary = semantic.FunctionSummary{Async: body.async}
-			flow.incomplete = false
-			end := lowerFlow(&flow, flow.Entry(), body.actions, nil)
-			if body.name.End != 0 && !flow.incomplete && len(flow.summary.Returns) > 0 {
-				if flow.Functions == nil {
-					flow.Functions = map[Span]semantic.FunctionSummary{}
+			builder.summary = ir.FunctionSummary{Async: body.async}
+			builder.incomplete = false
+			end := lowerFlow(&builder, builder.Entry(), body.actions, nil)
+			if body.name.End != 0 && !builder.incomplete && len(builder.summary.Returns) > 0 {
+				if builder.Functions == nil {
+					builder.Functions = map[Span]ir.FunctionSummary{}
 				}
-				flow.Functions[body.name] = flow.summary
+				builder.Functions[body.name] = builder.summary
 			}
 			if i == 0 {
-				flow.Exit = end
+				builder.Exit = end
 			}
 		}
-		g.SetControlFlow(path, flow.ControlFlow)
+		flow.Record(g, path, builder.ControlFlow)
 	}
 	return ctx.Err()
 }
 
-func lowerFlow(flow *flowBuilder, at int, actions []flowAction, loop *semantic.LoopJumps) int {
+func lowerFlow(flow *flowBuilder, at int, actions []flowAction, loop *ir.LoopJumps) int {
 	for _, a := range actions {
 		switch a.kind {
 		case readName:
-			flow.Access(at, a.variable, a.site, semantic.LoadName)
+			flow.Access(at, a.variable, a.site, ir.LoadName)
 		case writeName:
-			flow.Access(at, a.variable, a.site, semantic.StoreName)
+			flow.Access(at, a.variable, a.site, ir.StoreName)
 		case writeMember:
-			flow.Access(at, a.variable, a.site, semantic.StoreMember)
+			flow.Access(at, a.variable, a.site, ir.StoreMember)
 		case terminate:
 			if a.site.End != 0 {
 				flow.summary.Returns = append(flow.summary.Returns, a.site)
@@ -133,7 +134,7 @@ func lowerFlow(flow *flowBuilder, at int, actions []flowAction, loop *semantic.L
 			return -1
 		case barrier, unknownControl:
 			at = flow.Next(at)
-			flow.Blocks[at].Barrier = semantic.InvalidateAll
+			flow.Blocks[at].Barrier = ir.InvalidateAll
 			// Opaque transfers may hide another return or override a prior one.
 			if a.kind == unknownControl {
 				flow.incomplete = true
@@ -186,15 +187,15 @@ func (c *flowCondition) split(flow *flowBuilder, at int) (int, int) {
 	}
 	at = lowerFlow(flow, at, c.actions, nil)
 	test := c.test
-	var guard *semantic.TypeGuard
+	var guard *ir.TypeGuard
 	if test != nil && test.discriminant.Member != "" {
-		guard = &semantic.TypeGuard{Variable: test.variable, Test: test.discriminant}
+		guard = &ir.TypeGuard{Variable: test.variable, Test: test.discriminant}
 	} else if test != nil {
 		if flow.Operands == nil {
-			flow.Operands = map[Span]semantic.ValueExpr{}
+			flow.Operands = map[Span]ir.ValueExpr{}
 		}
 		flow.Operands[test.class] = test.operand
-		guard = &semantic.TypeGuard{Variable: test.variable, Class: test.class}
+		guard = &ir.TypeGuard{Variable: test.variable, Class: test.class}
 	}
 	return flow.Split(at, c.site, guard, true)
 }
@@ -211,7 +212,7 @@ func (l *flowLoop) lower(flow *flowBuilder, at int) int {
 	if !l.postTest && l.mode == conditional {
 		body, normal = l.condition.lower(flow, head)
 	}
-	var jumps semantic.LoopJumps
+	var jumps ir.LoopJumps
 	end := lowerFlow(flow, body, l.body, &jumps)
 	resume := jumps.Resume(&flow.ControlFlow, end)
 	if resume >= 0 {

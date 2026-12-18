@@ -3,18 +3,19 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Shapes retain the document in which names and imports were written.
 // All computed projections read their operands through the snapshot worklist.
-func structuralType(path string, shape *GoType) semantic.Type {
-	return semantic.Type{Structural: semantic.ExpressionKey{Path: path, Shape: shape}, Confidence: semantic.Constrained}
+func structuralType(path string, shape *GoType) ir.Type {
+	return ir.Type{Structural: ir.ExpressionKey{Path: path, Shape: shape}, Confidence: ir.Constrained}
 }
 
 // Expression keys use shape identity. Reuse one addressable view per shape
 // across fixed-point iterations without mutating extracted facts.
-func (m *methodIndex) projectedValue(path string, shape *GoType, addressable bool) semantic.Type {
+func (m *methodIndex) projectedValue(path string, shape *GoType, addressable bool) ir.Type {
 	if !addressable || shape.Addressable || shape.Pointer {
 		return structuralType(path, shape)
 	}
@@ -29,11 +30,11 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 // A shape is immutable and belongs to its defining document. Only projections
 // need the worklist. Direct named receivers already carry their type.
 // +link=component://docs/compiler.md
-func expressions(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
-	rule := func(site semantic.ExpressionKey, read semantic.ReadType) (semantic.TypeSet, error) {
+	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 		step := *methods
 		step.read = read
 		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, &step, limit)
@@ -43,7 +44,7 @@ func expressions(ctx context.Context, g *semantic.Graph, paths []string, limit i
 			if !hint.projected() {
 				continue
 			}
-			if err := g.Values.Solve(ctx, semantic.ExpressionKey{Path: f.Path, Shape: hint}, rule); err != nil {
+			if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: f.Path, Shape: hint}, rule); err != nil {
 				return err
 			}
 		}
@@ -51,14 +52,14 @@ func expressions(ctx context.Context, g *semantic.Graph, paths []string, limit i
 	})
 }
 
-func (m *methodIndex) receiverValues(path string, hint *GoType) semantic.TypeSet {
+func (m *methodIndex) receiverValues(path string, hint *GoType) ir.TypeSet {
 	if hint == nil {
 		return nil
 	}
-	return m.read(semantic.ExpressionKey{Path: path, Shape: hint})
+	return m.read(ir.ExpressionKey{Path: path, Shape: hint})
 }
 
-func inferReceiver(ctx context.Context, source semantic.Facts, hint *GoType, files map[string]semantic.Facts, methods *methodIndex, limit int) (semantic.TypeSet, error) {
+func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
 	if hint.Kind == "result" {
 		return goCallResultTypes(ctx, source, hint, files, methods, limit)
 	}
@@ -67,7 +68,7 @@ func inferReceiver(ctx context.Context, source semantic.Facts, hint *GoType, fil
 		if err != nil {
 			return nil, err
 		}
-		var out semantic.TypeSet
+		var out ir.TypeSet
 		// +spec=An anonymous struct needs no declaration identity to supply
 		// the type of its next selector. Keep the declaring file for imports.
 		// +link=component://docs/compiler.md#固定点求解
@@ -92,16 +93,16 @@ func inferReceiver(ctx context.Context, source semantic.Facts, hint *GoType, fil
 		return out, nil
 	}
 	if hint.Kind != "element" && hint.Kind != "range_key" && hint.Kind != "range_value" {
-		return semantic.TypeSet{structuralType(source.Path, hint)}, nil
+		return ir.TypeSet{structuralType(source.Path, hint)}, nil
 	}
-	var out semantic.TypeSet
+	var out ir.TypeSet
 	type container struct {
 		Ref
 		addressable bool
 	}
 	seen := map[container]bool{}
-	var project func(semantic.Facts, *GoType, bool) error
-	project = func(owner semantic.Facts, typ *GoType, addressable bool) error {
+	var project func(ir.Facts, *GoType, bool) error
+	project = func(owner ir.Facts, typ *GoType, addressable bool) error {
 		for _, value := range methods.receiverValues(owner.Path, typ) {
 			shape := typeShape(value.Structural.Shape)
 			origin := files[value.Structural.Path]

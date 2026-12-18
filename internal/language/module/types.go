@@ -3,11 +3,11 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {
@@ -31,7 +31,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 			}
 			binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
 			lookup := typeDeclarations
-			if hint.Space == semantic.ValueSpace {
+			if hint.Space == ir.ValueSpace {
 				lookup = valueDeclarations
 			}
 			binding, err := binder.resolveName(f, hint.Name, hint.Module, hint.Span, lookup)
@@ -45,7 +45,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 				}
 				kind := files[target.Path].Declarations[target.Declaration].Kind
 				allowed := kind == "class"
-				if hint.Space == semantic.TypeSpace {
+				if hint.Space == ir.TypeSpace {
 					allowed = kind == "interface"
 				}
 				if allowed {
@@ -57,7 +57,7 @@ func resolveTypeRelations(ctx context.Context, files map[string]semantic.Facts, 
 				issues = append(issues, Issue{Path: p, Code: "unresolved_type_relation", Reference: hint.Name, Relation: hint.Kind, Span: hint.Span})
 			}
 			for _, target := range eligible {
-				if err := add(Edge{Source: semantic.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
+				if err := add(Edge{Source: ir.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
 					return nil, nil, err
 				}
 			}

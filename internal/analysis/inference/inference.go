@@ -1,0 +1,225 @@
+package inference
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/compforge/codegraph/internal/analysis/fixpoint"
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// A rule reads the current approximation of its inputs. It must be monotone
+// and must not mutate returned sets. Empty means no supporting proof yet.
+type ReadType func(ir.ExpressionKey) ir.TypeSet
+type TypeRule func(ir.ExpressionKey, ReadType) (ir.TypeSet, error)
+
+// MemberKey identifies a lookup before filtering by read, write or call.
+// A synthetic selector has no token to publish, but still has a receiver and name.
+type MemberKey struct {
+	Receiver ir.ExpressionKey
+	Selector ir.Span
+	Name     string
+}
+
+func (m MemberKey) site() ir.SourceLocation {
+	return ir.SourceLocation{Path: m.Receiver.Path, Span: m.Selector}
+}
+
+type ReadMember func(MemberKey) ir.Selection
+
+// Analysis couples expression and member analyses over the same snapshot.
+// A member rule needs a single receiver whose proof may strengthen. Languages
+// supporting multiple receiver types can run expression inference alone.
+type Analysis struct {
+	Values     *ir.ValueGraph
+	Selections map[ir.SourceLocation]ir.Selection
+	Expression func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error)
+	Member     func(ir.Type, string) ([]ir.MethodTarget, error)
+}
+
+func Solve(ctx context.Context, f *ir.ValueGraph, root ir.ExpressionKey, rule TypeRule) error {
+	return Analysis{Values: f, Expression: func(key ir.ExpressionKey, read ReadType, _ ReadMember) (ir.TypeSet, error) {
+		return rule(key, read)
+	}}.Solve(ctx, root)
+}
+
+type expressionFact struct {
+	key   ir.ExpressionKey
+	value ir.Value
+}
+
+type memberFact struct {
+	key       MemberKey
+	selection ir.Selection
+}
+
+type inferenceRun struct {
+	Analysis
+	solver  fixpoint.Solver
+	values  map[ir.ExpressionKey]*fixpoint.Fact[expressionFact]
+	members map[MemberKey]*fixpoint.Fact[memberFact]
+}
+
+func (i Analysis) Solve(ctx context.Context, root ir.ExpressionKey) error {
+	if _, ok := i.Values.Lookup(root); ok {
+		return ctx.Err()
+	}
+	run := inferenceRun{Analysis: i}
+	run.expression(root)
+	return run.solve(ctx)
+}
+
+// SolveMembers shares pending facts across the selected uses of a document.
+// A reference and a call at the same selector seed just one analysis.
+func (i Analysis) SolveMembers(ctx context.Context, roots []MemberKey) error {
+	run := inferenceRun{Analysis: i}
+	for _, root := range roots {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !i.Selections[root.site()].Known {
+			run.member(root)
+		}
+	}
+	return run.solve(ctx)
+}
+
+func (r *inferenceRun) expression(key ir.ExpressionKey) *fixpoint.Fact[expressionFact] {
+	if f := r.values[key]; f != nil {
+		return f
+	}
+	if r.values == nil {
+		r.values = make(map[ir.ExpressionKey]*fixpoint.Fact[expressionFact])
+	}
+	f := fixpoint.Seed(&r.solver, expressionFact{key: key}, r.evaluate)
+	r.values[key] = f
+	return f
+}
+
+func (r *inferenceRun) member(key MemberKey) *fixpoint.Fact[memberFact] {
+	if f := r.members[key]; f != nil {
+		return f
+	}
+	if r.members == nil {
+		r.members = make(map[MemberKey]*fixpoint.Fact[memberFact])
+	}
+	f := fixpoint.Seed(&r.solver, memberFact{key: key}, r.selectMember)
+	r.members[key] = f
+	return f
+}
+
+func (r *inferenceRun) readType(key ir.ExpressionKey) ir.TypeSet {
+	if v, ok := r.Values.Lookup(key); ok {
+		return v.Types
+	}
+	return r.expression(key).Read(&r.solver).value.Types
+}
+
+func (r *inferenceRun) readMember(key MemberKey) ir.Selection {
+	if s := r.Selections[key.site()]; s.Known {
+		return s
+	}
+	return r.member(key).Read(&r.solver).selection
+}
+
+func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
+	if err := r.Values.Charge(1); err != nil {
+		return false, err
+	}
+	read := func(key ir.ExpressionKey) ir.TypeSet {
+		if !slices.Contains(f.value.Inputs, key) {
+			f.value.Inputs = append(f.value.Inputs, key)
+		}
+		return r.readType(key)
+	}
+	produced, err := r.Expression(f.key, read, r.readMember)
+	if err != nil {
+		return false, err
+	}
+	if err := r.Values.Charge(len(produced)); err != nil {
+		return false, err
+	}
+	changed := false
+	for _, candidate := range produced {
+		if f.value.Types.Merge(candidate) {
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
+	if err := r.Values.Charge(1); err != nil {
+		return false, err
+	}
+	types := r.readType(f.key.Receiver)
+	if len(types) == 0 {
+		return false, nil
+	}
+	if len(types) != 1 {
+		return false, fmt.Errorf("member %v requires a single monotone receiver", f.key)
+	}
+	t := types[0]
+	// A symbolic parameter is a type fact, but gives no concrete member scope.
+	if t.Parameter.Owner.Path != "" && len(t.Layers) == 0 {
+		return false, nil
+	}
+	if f.selection.Known && f.selection.Receiver.Confidence == t.Confidence {
+		return false, nil
+	}
+	selection, err := r.lookup(t, f.key.Name)
+	if err != nil {
+		return false, err
+	}
+	f.selection = selection
+	return true, nil
+}
+
+// +spec=Publish the entire dependency closure only after both analyses converge.
+// +why=A partial selection can suppress fallback or leak a stale call target.
+// +link=component://docs/compiler.md#固定点求解
+func (r *inferenceRun) solve(ctx context.Context) error {
+	if err := r.solver.Solve(ctx); err != nil {
+		return err
+	}
+	for key, f := range r.values {
+		r.Values.Record(key, f.Value.value)
+	}
+	for key, f := range r.members {
+		if s := f.Value.selection; s.Known && key.Selector.End > key.Selector.Start {
+			r.Selections[key.site()] = s
+		}
+	}
+	return nil
+}
+
+// +spec=Every constituent lookup consumes the same type budget as a plain receiver.
+// A failed lookup cannot publish a partial set of branches.
+// +link=component://docs/analysis.md#固定点求解
+func (r Analysis) lookup(t ir.Type, name string) (ir.Selection, error) {
+	s := ir.Selection{Receiver: t, Known: true}
+	if t.Compound == nil {
+		members, err := r.Member(t, name)
+		if err != nil {
+			return ir.Selection{}, err
+		}
+		s.Members = members
+		return s, r.Values.Charge(len(members))
+	}
+	if len(t.Layers) != 0 || !t.AllowsMember(name) {
+		return s, nil
+	}
+	if err := r.Values.Charge(len(t.Compound.Parts)); err != nil {
+		return ir.Selection{}, err
+	}
+	for _, part := range t.Compound.Parts {
+		part.Confidence = part.Confidence.Weaker(t.Confidence)
+		child, err := r.lookup(part, name)
+		if err != nil {
+			return ir.Selection{}, err
+		}
+		s.Parts = append(s.Parts, child)
+	}
+	return s, nil
+}

@@ -3,10 +3,10 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func bindImports(ctx context.Context, f semantic.Facts, files map[string]semantic.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	add := func(e Edge) error {
@@ -30,19 +30,19 @@ func bindImports(ctx context.Context, f semantic.Facts, files map[string]semanti
 			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
 		}
 		for _, target := range gitlinks {
-			if err := add(Edge{Source: semantic.DocumentRef(f.Path), Target: semantic.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
+			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: ir.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
 				return nil, nil, err
 			}
 		}
 		for _, target := range targets {
 			// Only module resolution knows the target file. A namespace may
 			// have no declaration location or be shared by several documents.
-			proof := semantic.Evidence{
+			proof := ir.Evidence{
 				Basis: namespaces.ImportBasis(f, imp), Confidence: confidence,
-				Location: namespaces.Entities[semantic.DocumentRef(target)].Location,
+				Location: namespaces.Entities[ir.DocumentRef(target)].Location,
 			}
-			if err := add(Edge{Source: semantic.DocumentRef(f.Path), Target: namespaces.Roots[target], Kind: "imports",
-				Path: f.Path, Span: imp.Span, Evidence: []semantic.Evidence{proof}}); err != nil {
+			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: namespaces.Roots[target], Kind: "imports",
+				Path: f.Path, Span: imp.Span, Evidence: []ir.Evidence{proof}}); err != nil {
 				return nil, nil, err
 			}
 		}

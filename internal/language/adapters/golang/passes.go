@@ -1,6 +1,6 @@
 package golang
 
-import "github.com/compforge/codegraph/internal/compiler/pass"
+import "github.com/compforge/codegraph/internal/pass"
 
 func Passes() pass.Set {
 	return pass.Set{

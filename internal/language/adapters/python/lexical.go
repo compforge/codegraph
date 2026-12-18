@@ -1,13 +1,14 @@
 package python
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *semantic.ScopeFacts) {
+func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *ir.ScopeFacts) {
 	lang := tree.Language()
 	typedParameters := make(map[uint32]canopy.ParameterFact)
 	for _, signature := range facts.Signatures {
@@ -27,8 +28,8 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			if kind == "parameter" {
 				if p, ok := typedParameters[n.StartByte()]; ok {
 					if hint, ok := parameterReceiver(p, owner, lang, f.Source); ok {
-						valueFlow(f).Values[hint.Annotation] = semantic.ValueExpr{Op: semantic.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
-						l.Add(semantic.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []semantic.CallTarget{hint}})
+						valueFlow(f).Values[hint.Annotation] = ir.ValueExpr{Op: ir.NamedType, Input: hint.Annotation, Name: hint.ReceiverType, Qualifier: hint.Module}
+						l.Add(ir.Binding{Name: p.Name, Kind: kind, Scope: scope, Target: -1, Span: syntax.NodeSpan(owner), NameSite: syntax.NodeSpan(n), Hints: []ir.CallTarget{hint}})
 						return
 					}
 				}
@@ -122,7 +123,7 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			for i := 0; i < n.NamedChildCount(); i++ {
 				id := n.NamedChild(i)
 				if id.Type(lang) == "identifier" {
-					l.Add(semantic.Binding{Name: id.Text(f.Source), Scope: scope, Kind: typ, NameSite: syntax.NodeSpan(id), Span: syntax.NodeSpan(n), Target: -1})
+					l.Add(ir.Binding{Name: id.Text(f.Source), Scope: scope, Kind: typ, NameSite: syntax.NodeSpan(id), Span: syntax.NodeSpan(n), Target: -1})
 				}
 			}
 			return

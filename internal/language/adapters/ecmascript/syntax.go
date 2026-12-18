@@ -3,20 +3,21 @@ package ecmascript
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func addModuleImport(f *Facts, n *gts.Node, lang *gts.Language) *semantic.Import {
+func addModuleImport(f *Facts, n *gts.Node, lang *gts.Language) *ir.Import {
 	raw := n.Text(f.Source)
-	imp := semantic.Import{Path: raw, Span: syntax.NodeSpan(n)}
+	imp := ir.Import{Path: raw, Span: syntax.NodeSpan(n)}
 	if n.Type(lang) == "string" && len(raw) >= 2 && !strings.Contains(raw, "\\") {
 		imp.Path = raw[1 : len(raw)-1]
 	} else {
 		imp.Dynamic = true
-		f.Issues = append(f.Issues, semantic.Issue{Code: "dynamic_import", Message: "import target is not a plain string literal", Subject: "relations", Relation: "imports", Span: imp.Span})
+		f.Issues = append(f.Issues, ir.Issue{Code: "dynamic_import", Message: "import target is not a plain string literal", Subject: "relations", Relation: "imports", Span: imp.Span})
 	}
 	f.Imports = append(f.Imports, imp)
 	return &f.Imports[len(f.Imports)-1]
@@ -31,7 +32,7 @@ func addTypeImport(f *Facts, n *gts.Node, lang *gts.Language) {
 	}
 	imp := addModuleImport(f, source, lang)
 	qualifier := n.ChildByFieldName("qualifier", lang)
-	b := semantic.ImportBinding{TypeOnly: true, Span: syntax.NodeSpan(n)}
+	b := ir.ImportBinding{TypeOnly: true, Span: syntax.NodeSpan(n)}
 	if qualifier != nil && qualifier.Type(lang) == "type_identifier" {
 		b.Name, b.NameSpan = qualifier.Text(f.Source), syntax.NodeSpan(qualifier)
 		imp.Names = []string{b.Name}
@@ -43,10 +44,10 @@ func addTypeImport(f *Facts, n *gts.Node, lang *gts.Language) {
 			syntax.Walk(qualifier, func(part *gts.Node) {
 				f.RecordLocal(syntax.NodeSpan(part), -1)
 			})
-			f.Issues = append(f.Issues, semantic.Issue{Code: "unsupported_import_qualifier", Subject: "relations", Relation: "uses_type", Span: syntax.NodeSpan(qualifier), Message: qualifier.Text(f.Source)})
+			f.Issues = append(f.Issues, ir.Issue{Code: "unsupported_import_qualifier", Subject: "relations", Relation: "uses_type", Span: syntax.NodeSpan(qualifier), Message: qualifier.Text(f.Source)})
 		}
 	}
-	imp.Bindings = []semantic.ImportBinding{b}
+	imp.Bindings = []ir.ImportBinding{b}
 }
 
 // Static imports keep the module specifier separately from the source items it binds.
@@ -67,7 +68,7 @@ func addStaticImport(f *Facts, n *gts.Node, lang *gts.Language) {
 	reExport := n.Type(lang) == "export_statement"
 	wholeModule := false
 	for _, item := range grammars.ImportItems(n, lang) {
-		b := semantic.ImportBinding{
+		b := ir.ImportBinding{
 			Name:     string(f.Source[item.NameRange.StartByte:item.NameRange.EndByte]),
 			Local:    string(f.Source[item.BindingRange.StartByte:item.BindingRange.EndByte]),
 			ReExport: reExport, Span: syntax.NodeSpan(n), TypeOnly: item.TypeOnly,

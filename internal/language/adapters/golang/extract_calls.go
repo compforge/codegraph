@@ -4,8 +4,9 @@ import (
 	"go/ast"
 	"go/token"
 
-	"github.com/compforge/codegraph/internal/language/syntax"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
 )
 
 // A bracket on a known value selects an element. Only a name or a

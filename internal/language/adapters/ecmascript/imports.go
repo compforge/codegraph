@@ -5,12 +5,12 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=The specifiers . and .. denote directories even when the directory name has a file extension.
 // +link=component://docs/languages.md
-func (Adapter) ImportPaths(f semantic.Facts, imp semantic.Import, files map[string]semantic.Facts) []string {
+func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts) []string {
 	directory := imp.Path == "." || imp.Path == ".."
 	if !directory && !strings.HasPrefix(imp.Path, "./") && !strings.HasPrefix(imp.Path, "../") {
 		return nil

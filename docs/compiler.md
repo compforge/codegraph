@@ -11,20 +11,20 @@ CodeGraph 把构图看作一次编译。**多语言以 Semantic Graph 为共享 
 
 ```text
 同一快照的 Document（源码、清单、配置等）
-    ↓ 提取
-单文件 Facts + 本轮解析上下文
-    ↓ 准备 BuildScope
-Semantic Graph  ←  各 Phase 中的 Pass 读取、补充和细化事实
-    ↓ O1 / O2 完成 Projection，O0 在声明阶段结束
-内部索引中的实体、直接关系、证据和可选的导航记录
-    ↓ Select → Assemble
-只读 Graph（Node、Relation 及 Symbol / Document / Directory 三层索引）
+    ↓ Frontend 提取单文件事实
+Facts + 本轮解析上下文
+    ↓ Semantic Analysis 按分析级别推导语义
+Semantic Graph（共享 IR）
+    ↓ Backend 生成图，依次执行 Lowering → Selection → Emission
+公共 Node、Relation 和证据
+    ↓ 构建 Symbol / Document / Directory 索引，原子发布
+只读 Graph
 ```
 
 | 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
 | [Facts](../facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
-| [Semantic Graph](../internal/semantic/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
+| [Semantic Graph](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
 | [Graph](graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
 **Symbol Graph 是已发布 Graph 中的声明层。** 例如局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
@@ -37,13 +37,27 @@ Semantic Graph  ←  各 Phase 中的 Pass 读取、补充和细化事实
 [一次构建](../compilation.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
 [语言规则](../internal/language/scope.go)在此时判断哪些使用可归为[外部依赖](build.md#仓内目标与外部依赖)，结果仅对本轮有效。
 
-| 模块 | 负责的决策 |
-|---|---|
-| [compiler](../internal/compiler/pipeline.go) | 按分析目标和适配器登记生成执行序列，保证每个 Pass 在所有参与语言上完成后再运行下一步 |
-| [semantic](../internal/semantic) | 定义事实身份、索引、共享推导规则及投影，保存本轮的绑定、证据和缺口 |
-| [language](../internal/language/registry.go) | 提供单文件提取、语言组织方式和各 Pass 的语义规则 |
-| [analysis/fixpoint](../internal/analysis/fixpoint) | 按事实变化调度有依赖的分析任务，直到收敛、取消或失败 |
-| [根包](../compilation.go) | 协调预算和发布，按准入策略从编译结果装配公共图 |
+一次编译分为三个阶段。以 `box.current.save()` 为例，各阶段交付的结果可以直接作为下一步的输入。
+
+| 阶段 | 责任 | 例子 |
+|---|---|---|
+| [Frontend](../internal/frontend) | 识别材料、解析源码，提取脱离语法树的单文件事实 | 保存 `box` 的词法作用域、成员访问和调用位置 |
+| [Semantic Analysis](../internal/analysis) | 通过[名称绑定](../internal/analysis/binding)、[控制流与数据流](../internal/analysis/flow)、[类型系统](../internal/analysis/types)和[联合推导](../internal/analysis/inference)逐步补充事实 | 求出 `current` 的类型，确定 `save` 的候选声明、调用角色及依据 |
+| [Backend](../internal/backend) | 根据语义事实生成图，按准入策略选择实体并生成公共值 | 把调用者到 `save` 的绑定转为 `calls`，保留位置与证据 |
+
+三个阶段共用两项基础设施。
+
+- [IR](../internal/ir) 定义单文件事实和本轮 [Semantic Graph](../internal/ir/graph.go) 的身份、索引与证据。不同使用位置可以引用同一声明，各自保留推导结果。
+- [Pass](../internal/pass/pass.go) 定义执行单元与参与方式。[Pipeline](../internal/pass/pipeline/pipeline.go) 按 Analysis Level 和语言登记安排 Phase 与 Pass，调度语义分析和后端的 Graph Lowering。每个 Pass 在全部参与语言上完成后才推进下一步。
+
+[语言适配器](../internal/language/registry.go) 为前端提供语法提取规则，按 Pass 登记语言特有的分析规则。
+共享 Analysis 只依赖 IR 和其他共享分析。后端只消费已经得到的事实，名称解析和类型推导都在分析阶段完成。
+[目录依赖测试](../internal/layers_test.go)检查这些边界。[根包](../compilation.go)负责协调各阶段、预算和发布。
+
+Pipeline 的执行顺序描述分析器如何工作。程序自身的控制流由基本块和分支边表达。
+这些分析可以在同一 Pass 内相互依赖。例如接收者类型决定成员选择，选中的方法又决定调用结果类型。
+[固定点求解器](../internal/analysis/fixpoint)按事实变化重新调度读者，让不同 Pass 复用相同的求解机制。
+类型系统贯穿签名、推导和成员解析，详见[泛型实例化](analysis.md#泛型实例化)。
 
 gotreesitter 负责 grammar 识别、解析和语法树遍历。Canopy `pkg/facts` 提取声明、签名、调用和参数等语法事实。
 语言适配器结合语法树补充作用域、读写与分支。公共查询由 [graphstore](../internal/graphstore) 对接 GoGraph。
@@ -78,7 +92,7 @@ export async function run() {
 | references | 按位置和使用方式确定成员引用目标，保留未解析原因 | 识别调用位置的 callee，区分调用与类型转换 |
 | calls | 记录 `open` 和 `save` 两处直接调用及证据 | 后续可以补充分派候选并按使用位置汇集证据 |
 | discover uses → roles | 两个使用位置保留调用目标、角色及依据 | 为每个候选生成相应的关系 |
-| projection | `item.save()` 产生 `run → Session.save`。初始化中的调用按声明归属记录 | 发布时可以保留局部声明，也可以把初始化依赖归给 `run` |
+| lower dependencies | `item.save()` 产生 `run → Session.save`。初始化中的调用按声明归属记录 | 发布时可以保留局部声明，也可以把初始化依赖归给 `run` |
 
 对上面的两份文件执行 `Build`，只看 `app.ts` 发出的调用，结果如下。
 
@@ -90,13 +104,13 @@ export async function run() {
 
 两次调用都能支撑同一条文件边。只检查文件边无法发现其中一次调用漏绑。
 
-[阶段测试](../internal/compiler/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
+[阶段测试](../internal/pass/pipeline/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
 返回值按位置保存，忽略第一个结果仍然要从第二个槽位取类型。接收者的类型、选中的成员和调用的可能实现各有自己的证据。
 
 ## 分析目标与执行计划
 
-[编译器](../internal/compiler/compiler.go)把一次构建的 `Options.Level`
-转换为 [Analysis Plan](../internal/semantic/plan.go)。计划决定哪些 Phase 参与执行，也控制各 Pass 处理的事实范围。
+[编译器](../internal/pass/pipeline/compiler.go)把一次构建的 `Options.Level`
+转换为 [Analysis Plan](../internal/ir/plan.go)。计划决定哪些 Phase 参与执行，也控制各 Pass 处理的事实范围。
 语言适配器仍按同一份登记表提供规则。计划只影响本轮编译，提取缓存和单文件 Facts 可供不同目标复用。
 
 `AnalysisLevel` 用大写字母 O 和数字表示分析深度。级别越高，要求推导的语义事实越多。
@@ -155,10 +169,10 @@ def poll(c):
 通用 Pass 直接消费整张图，语言 Pass 让每个参与的适配器处理自己的文件并共享同一张图。
 例如先让所有参与语言登记导出规则，再统一链接导出表，最后按语言解释导入项。
 
-[Pipeline Builder](../internal/compiler/pipeline.go) 根据 Analysis Plan 与当前材料中的语言组合生成执行序列。
+[Pipeline Builder](../internal/pass/pipeline/pipeline.go) 根据 Analysis Plan 与当前材料中的语言组合生成执行序列。
 这里借鉴 LLVM [PassBuilder](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/lib/Passes/PassBuilderPipelines.cpp#L1660-L1667)
 按级别构造默认流程的做法。CodeGraph 用级别控制语义分析的深度。
-`O0` 在声明阶段结束。语言 Pass 只调度已登记的适配器，没有参与者的语言 Pass 和空 Phase 会被省略。
+`O0` 完成声明分析后直接进入 Selection 与 Emission。语言 Pass 只调度已登记的适配器，没有参与者的语言 Pass 和空 Phase 会被省略。
 例如只有 Go 材料时会跳过 Flow Analysis，只有 Python 材料时会跳过 Go 的 type roles。
 下表按执行顺序列出默认 Pipeline 的各个 Phase。
 
@@ -167,18 +181,18 @@ def poll(c):
 | Declaration Analysis | declarations → organization → structure | 声明身份、组织根、名称空间和成员索引 |
 | Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
-| Type System Construction | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
+| Type Hierarchy | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
 | Binding and Inference | names → signatures → callables → guard operands → type narrowing → inference | 名称绑定、签名、函数候选、声明类型、使用位置的类型证明、表达式类型和联合求解的成员选择 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
 | Dependency Refinement | type roles → roles | 按绑定细化的类型、读写和捕获角色 |
-| Projection | type uses → projection | 有证据的符号依赖及导航记录 |
+| Graph Lowering | type uses → lower dependencies | 有证据的符号依赖及导航记录 |
 
 ## 语言如何选择 Pass
 
 [语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
-[编译器](../internal/compiler/pipeline.go) 规定全局顺序，语言按需登记其中的 Pass。
+[编译器](../internal/pass/pipeline/pipeline.go) 规定全局顺序，语言按需登记其中的 Pass。
 每个语言 Pass 接收上下文、本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序见[默认 Pipeline](#编译顺序)。
 
 | 语言 | 参与的语言 Pass |
@@ -234,7 +248,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |
 | roles | 使用、候选、已有角色与词法嵌套 | 隐式读取、类型用途和捕获 |
 | type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
-| projection | 细化后的绑定、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
+| lower dependencies | 细化后的绑定、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
 
 以 Go 的 `ID(Input())` 为例。语法提取保留内外两个表达式。当 `ID` 绑定到类型时，外层操作是
 `TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成
@@ -243,7 +257,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 对于 `Run(Client{})`，若 `Run` 的参数是接口 `Sink`，实参 Pass 记录 `Client → Sink` 的实参证据。
 分派 Pass 根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
 这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
-[阶段测试](../internal/compiler/passes_test.go) 在投影前分别检查这些中间事实。
+[阶段测试](../internal/pass/pipeline/passes_test.go) 在依赖关系生成前分别检查这些中间事实。
 
 ## 固定点求解
 
@@ -264,14 +278,14 @@ Pass 之间的先后关系由 Pipeline 确定。若两个分析彼此需要对�
 
 ## 依赖发现与细化
 
-一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。三个 Phase 通过同一份[使用与绑定模型](../internal/semantic/use.go)传递结果。
+一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。三个 Phase 通过同一份[使用与绑定模型](../internal/ir/use.go)传递结果。
 
-1. [Dependency Discovery](../internal/semantic/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
+1. [Dependency Discovery](../internal/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
    `UseSite` 记录语法来源、序号、所属声明和直接导入项。每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
    空候选集表示尚未找到目标。已确定的调用角色和复合赋值的读写角色随绑定保留。
-2. [Dependency Refinement](../internal/semantic/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
+2. [Dependency Refinement](../internal/analysis/dependency/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
    通用规则补充隐式读取和词法捕获。不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
-3. [Projection](../internal/semantic/projection.go) 把每个已知角色投影为具体关系。已有目标、角色尚未细化时才发布 `uses`。
+3. [Graph Lowering](../internal/backend/lowering/dependencies.go) 把每个已知角色投影为具体关系。已有目标、角色尚未细化时才发布 `uses`。
    无目标时只能保留适用的导航位置和诊断。`Occurrence` 是按角色组织的导航视图，复用依赖边的证据。
    源码中的继承和实现子句沿用类型层次已有的边，推导出来的方法契约不产生新的源码位置。
 
@@ -291,11 +305,16 @@ run → send                 calls               calls
 和 LLVM [LazyCallGraph](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/Analysis/LazyCallGraph.h#L117-L123)
 中调用蕴含引用的关系。CodeGraph 把这个查询原则扩展到读写、类型、资源及契约依赖。
 
-## 投影与准入
+## 图生成与准入
 
-[Projection](../internal/semantic/projection.go) 根据绑定和角色生成依赖与导航记录，到此语义分析结束。
-[Select](../selection.go) 决定哪些实体可见以及依赖归属。[Assemble](../assembly.go) 将选中的实体、
-关系和证据转换为公共值，随后[建立三层索引](../levels.go)。选择和装配都使用已有绑定。
+Backend 的工作称为 **Graph Generation**。分析阶段确定语义，后端决定这些事实在公共图中如何表达。
+
+1. [Lowering](../internal/backend/lowering) 将绑定及角色转换为直接依赖和导航记录。这个阶段仍写入本轮 IR，与分析共用关系和证据预算。`O0` 跳过这一步。
+2. [Selection](../internal/backend/selection) 根据准入策略选择实体，确定需要保留的跨文件依赖端点，并记录初始化依赖应归属的调用者。
+3. [Emission](../internal/backend/emission) 使用选中的实体和依赖归属生成公共 ID、节点、关系与证据。选择和生成公共值都保持语义索引不变。
+
+[构建协调器](../compilation.go)取得公共值后[建立三层索引](../levels.go)，成功后由 Builder 一次发布。
+[Graph Store](../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
 
 回到 [`item.save()`](#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，
 沿 `app.ts → model.ts` 查文件依赖，也可以在发布了 `CallSite` 时查询源码位置。
@@ -307,16 +326,16 @@ run → send                 calls               calls
 ## 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `semantic.Graph`。语言专有规则若符合已有 Pass 的输入和产物，
-只在适配器的 `Passes` 中登记。增加语言 Pass 时，在 [pass.ID](../internal/compiler/pass/pass.go) 定义名称，
-在 `compilation.pipeline` 的对应 Phase 中指定位置，并更新[阶段测试](../internal/compiler/passes_test.go)。
-只有独立的语义目标才需要新增 Phase。多个 Pass 共用的语义规则放在 `semantic`，通用调度算法放在 `analysis`。
+第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。语言专有规则若符合已有 Pass 的输入和产物，
+只在适配器的 `Passes` 中登记。增加语言 Pass 时，在 [pass.ID](../internal/pass/pass.go) 定义名称，
+在 `compilation.pipeline` 的对应 Phase 中指定位置，并更新[阶段测试](../internal/pass/pipeline/passes_test.go)。
+只有独立的语义目标才需要新增 Phase。多个 Pass 共用的事实和索引放在 `ir`，推导规则放在 `analysis`，执行顺序由 `pass/pipeline` 维护。
 存在循环依赖的分析先确定任务、合并规则和收敛条件，再使用[固定点求解](#固定点求解)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
 验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。
 
 ## 语言接入
 
-[pass.Func](../internal/compiler/pass/pass.go) 定义语言 Pass 的输入，[Adapter](../internal/language/adapters/adapter.go) 组合提取、组织、阶段规则与能力说明。
+[pass.Func](../internal/pass/pass.go) 定义语言 Pass 的输入，[Adapter](../internal/language/adapters/adapter.go) 组合提取、组织、阶段规则与能力说明。
 具体阶段实现集中在 `language/adapters/`；适配器复用的语法与绑定算法位于 `language/syntax/`、
 `language/module/`，共享组件依赖分析契约，由各适配器提供语言策略。
 新增语言选择需要实现的阶段，并把实际能力和限制放入同一个注册项；Core 的阶段编排不识别具体语言名。

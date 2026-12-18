@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -60,7 +61,7 @@ func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, lev
 			ids := slices.Clone(proofs)
 			slices.Sort(ids)
 			r := Relation{
-				ID:     "dependency:" + identity(source, DependsOn, edge.target),
+				ID:     "dependency:" + emission.Identity(source, DependsOn, edge.target),
 				Source: source, Target: edge.target, Kind: DependsOn,
 				SourceRelationIDs: ids,
 			}

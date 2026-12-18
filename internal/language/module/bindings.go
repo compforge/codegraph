@@ -3,12 +3,12 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type moduleBinder struct {
 	ctx        context.Context
-	files      map[string]semantic.Facts
+	files      map[string]ir.Facts
 	limit      int
 	namespaces *NamespaceIndex
 }
@@ -23,14 +23,14 @@ const (
 	sourceItems
 )
 
-func (space lookupSpace) meaning() semantic.BindingSpace {
+func (space lookupSpace) meaning() ir.BindingSpace {
 	if space == typeDeclarations {
-		return semantic.TypeSpace
+		return ir.TypeSpace
 	}
-	return semantic.ValueSpace
+	return ir.ValueSpace
 }
 
-func (space lookupSpace) selectTargets(binding semantic.ExportBinding) []bindingTarget {
+func (space lookupSpace) selectTargets(binding ir.ExportBinding) []bindingTarget {
 	switch space {
 	case sourceItems:
 		return binding.Items
@@ -47,18 +47,18 @@ func (space lookupSpace) selectTargets(binding semantic.ExportBinding) []binding
 
 // A module's export evidence is shared by all importers. Weaken a private
 // copy only when the import route requires it.
-func (b moduleBinder) lookupExports(paths []string, confidence semantic.Confidence, name string, space lookupSpace) ([]bindingTarget, error) {
+func (b moduleBinder) lookupExports(paths []string, confidence ir.Confidence, name string, space lookupSpace) ([]bindingTarget, error) {
 	var out []bindingTarget
 	for _, path := range paths {
 		if err := b.ctx.Err(); err != nil {
 			return nil, err
 		}
-		binding := b.namespaces.Exports[semantic.ExportKey{Path: path, Name: name}]
+		binding := b.namespaces.Exports[ir.ExportKey{Path: path, Name: name}]
 		targets := space.selectTargets(binding)
 		if len(targets) > b.limit-len(out) {
 			return nil, ErrEdgeLimit
 		}
-		if len(paths) == 1 && confidence == semantic.Exact {
+		if len(paths) == 1 && confidence == ir.Exact {
 			return targets, nil
 		}
 		for _, target := range targets {
@@ -72,7 +72,7 @@ func (b moduleBinder) lookupExports(paths []string, confidence semantic.Confiden
 // +spec=Select the visible source item before looking through its linked exports.
 // +case=component://tests/semantics/import_identity_test.go
 // +link=component://docs/compiler.md
-func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, span semantic.Span, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+func (b moduleBinder) useImportTargets(f ir.Facts, name, receiver string, span ir.Span, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
 	local := name
 	if receiver != "" {
 		local = receiver
@@ -87,9 +87,9 @@ func (b moduleBinder) useImportTargets(f semantic.Facts, name, receiver string, 
 	return b.importTargets(f, bs, name, receiver != "", space)
 }
 
-func (b moduleBinder) importTargets(f semantic.Facts, bs []semantic.Binding, name string, qualified bool, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+func (b moduleBinder) importTargets(f ir.Facts, bs []ir.Binding, name string, qualified bool, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
 	if len(bs) == 0 || len(bs) > 1 && b.namespaces.Reaching[f.Path].Uses == nil {
-		return nil, semantic.NotApplicable, nil
+		return nil, ir.NotApplicable, nil
 	}
 	if len(bs) == 1 && bs[0].Kind == "import" {
 		return b.itemTargets(bs[0].Item.Ref(f.Path), name, qualified, space)
@@ -97,48 +97,48 @@ func (b moduleBinder) importTargets(f semantic.Facts, bs []semantic.Binding, nam
 	var out []bindingTarget
 	for _, binding := range bs {
 		if binding.Kind != "import" {
-			return nil, semantic.NotApplicable, nil
+			return nil, ir.NotApplicable, nil
 		}
 		targets, state, err := b.itemTargets(binding.Item.Ref(f.Path), name, qualified, space)
-		if err != nil || state == semantic.NotApplicable {
+		if err != nil || state == ir.NotApplicable {
 			return nil, state, err
 		}
 		if len(targets) > b.limit-len(out) {
-			return nil, semantic.Unresolved, ErrEdgeLimit
+			return nil, ir.Unresolved, ErrEdgeLimit
 		}
 		for _, t := range targets {
-			t.Confidence = t.Confidence.Weaker(semantic.Constrained)
+			t.Confidence = t.Confidence.Weaker(ir.Constrained)
 			out = append(out, t)
 		}
 	}
 	out = uniqueBindingTargets(out)
-	return out, semantic.TargetState(out), nil
+	return out, ir.TargetState(out), nil
 }
 
-func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, semantic.MatchState, error) {
+func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
 	bound, ok := b.namespaces.BoundImports[ref]
 	if !ok || space == valueDeclarations && bound.TypeOnly {
-		return nil, semantic.Unresolved, nil
+		return nil, ir.Unresolved, nil
 	}
 	targets := space.selectTargets(bound.ExportBinding)
 	if qualified {
 		if !bound.Namespace {
-			return nil, semantic.NotApplicable, nil
+			return nil, ir.NotApplicable, nil
 		}
 		var err error
 		targets, err = b.lookupExports(bound.MemberModules, bound.Confidence, name, space)
 		if err != nil {
-			return nil, semantic.Unresolved, err
+			return nil, ir.Unresolved, err
 		}
 	}
-	return targets, semantic.TargetState(targets), nil
+	return targets, ir.TargetState(targets), nil
 }
 
-func (b moduleBinder) bindImport(f semantic.Facts, item semantic.ModuleItem) (semantic.BoundImport, error) {
+func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport, error) {
 	imp := f.Imports[item.Site.Import]
 	paths := b.namespaces.ModulePaths(f, imp)
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
-	bound := semantic.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
+	bound := ir.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
 	if item.Binding.Form == "namespace" {
 		bound.Namespace = true
 		// Python import a.b loads a.b but binds a. The loaded module
@@ -178,7 +178,7 @@ func (b moduleBinder) bindImport(f semantic.Facts, item semantic.ModuleItem) (se
 	return bound, nil
 }
 
-func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
+func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 	var edges []Edge
 	var issues []Issue
 	for _, item := range b.namespaces.ModuleItems[f.Path] {
@@ -208,7 +208,7 @@ func (b moduleBinder) importEdges(f semantic.Facts) ([]Edge, []Issue, error) {
 			if len(edges) >= b.limit {
 				return nil, nil, ErrEdgeLimit
 			}
-			edges = append(edges, Edge{Source: semantic.SourceRef(f.Path, item.Owner), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
+			edges = append(edges, Edge{Source: ir.SourceRef(f.Path, item.Owner), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
 		}
 	}
 	return edges, issues, nil

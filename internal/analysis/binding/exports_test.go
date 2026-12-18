@@ -1,0 +1,109 @@
+package binding
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +case=A diamond with a back edge and multiple strengths converges independently of registration order.
+// +link=component://docs/compiler.md
+func TestLinkExportRoutes(t *testing.T) {
+	api := ir.ExportKey{Path: "api", Name: "load"}
+	source := ir.ExportKey{Path: "lib", Name: "fetch"}
+	impl := ir.DeclarationRef("lib", 0)
+	item := ir.ExportItemRef("lib", 0)
+	rules := []ir.ExportRule{
+		{Key: source, Item: item, Declaration: impl, Space: ir.ValueSpace},
+		{Key: api, From: source, Confidence: ir.Constrained},
+		{Key: api, Item: ir.ExportItemRef("api", 0)},
+		{Key: ir.ExportKey{Path: "mid", Name: "load"}, From: source, Confidence: ir.Exact},
+		{Key: api, From: ir.ExportKey{Path: "mid", Name: "load"}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "a"}, From: ir.ExportKey{Path: "api"}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "b"}, From: ir.ExportKey{Path: "a"}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "a"}, From: ir.ExportKey{Path: "b"}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "types"}, From: ir.ExportKey{Path: "b"}, Confidence: ir.Exact, TypeOnly: true},
+	}
+	for _, reverse := range []bool{false, true} {
+		g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+		if reverse {
+			slices.Reverse(rules)
+		}
+		for _, rule := range rules {
+			if err := g.AddExport(rule, 50); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := LinkExports(t.Context(), g, 50); err != nil {
+			t.Fatal(err)
+		}
+		b := g.Index.Exports[ir.ExportKey{Path: "b", Name: "load"}]
+		if len(b.Values) != 1 || b.Values[0].Ref != impl || b.Values[0].Confidence != ir.Exact || len(b.Items) != 1 || b.Items[0].Ref != ir.ExportItemRef("api", 0) {
+			t.Fatalf("linked: %+v", b)
+		}
+		types := g.Index.Exports[ir.ExportKey{Path: "types", Name: "load"}]
+		if len(types.Values) != 0 || len(types.Declarations) != 1 || types.Declarations[0].Ref != impl {
+			t.Fatalf("type boundary: %+v", types)
+		}
+	}
+}
+
+// +case=Cancellation and proof limits never publish an incomplete export table.
+func TestExportBudget(t *testing.T) {
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	rule := ir.ExportRule{Key: ir.ExportKey{Path: "lib", Name: "f"}, Item: ir.ExportItemRef("lib", 0), Declaration: ir.DeclarationRef("lib", 0), Space: ir.ValueSpace}
+	if err := g.AddExport(rule, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddExport(rule, 1); !errors.Is(err, ir.ErrEvidenceLimit) {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := LinkExports(ctx, g, 10); !errors.Is(err, context.Canceled) || g.Index.Exports != nil {
+		t.Fatal(err)
+	}
+	if err := LinkExports(t.Context(), g, 2); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil {
+		t.Fatal(err)
+	}
+}
+
+// +case=A later, stronger route revisits an already propagated export
+// without paying for a second copy of the fact or moving the candidate.
+// +link=component://docs/compiler.md#固定点求解
+func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
+	first, second := ir.DeclarationRef("lib", 0), ir.DeclarationRef("lib", 1)
+	source := ir.ExportKey{Path: "lib", Name: "f"}
+	mid := ir.ExportKey{Path: "mid", Name: "f"}
+	bridge := ir.ExportKey{Path: "bridge", Name: "f"}
+	api := ir.ExportKey{Path: "api", Name: "f"}
+	rules := []ir.ExportRule{
+		{Key: source, Declaration: first, Space: ir.TypeSpace},
+		{Key: source, Declaration: second, Space: ir.TypeSpace},
+		{Key: bridge, From: source, Confidence: ir.Speculative},
+		{Key: mid, From: source, Confidence: ir.Exact},
+		{Key: bridge, From: mid, Confidence: ir.Exact},
+		{Key: api, From: bridge, Confidence: ir.Exact},
+	}
+	const facts = 4 * 2 // Two targets for each of four keys.
+	limit := len(rules) + facts
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	for _, r := range rules {
+		if err := g.AddExport(r, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := LinkExports(t.Context(), g, limit-1); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil || g.ProofCount() != len(rules) {
+		t.Fatal(err, g.ProofCount())
+	}
+	if err := LinkExports(t.Context(), g, limit); err != nil {
+		t.Fatal(err)
+	}
+	want := []ir.BindingTarget{{Ref: first, Confidence: ir.Constrained}, {Ref: second, Confidence: ir.Constrained}}
+	if got := g.Index.Exports[api].Types; !slices.Equal(got, want) || g.ProofCount() != limit {
+		t.Fatalf("types=%v proofs=%d", got, g.ProofCount())
+	}
+}

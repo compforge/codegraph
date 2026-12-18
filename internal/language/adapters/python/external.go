@@ -4,13 +4,13 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ModuleIndex includes known Python roots and submodules of this snapshot.
 type ModuleIndex map[string]bool
 
-func NewModuleIndex(files map[string]semantic.Facts) ModuleIndex {
+func NewModuleIndex(files map[string]ir.Facts) ModuleIndex {
 	roots := ModuleIndex{}
 	for p, f := range files {
 		if f.Gitlink != "" {

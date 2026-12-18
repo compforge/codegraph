@@ -1,10 +1,11 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A literal's name (if any) is private to its own body.
@@ -55,7 +56,7 @@ func (d *Dialect) functionLiterals(f *Facts, tree *gts.Tree, arguments []canopy.
 			d.unowned = append(d.unowned, span)
 			return
 		}
-		f.Declarations = append(f.Declarations, semantic.Declaration{
+		f.Declarations = append(f.Declarations, ir.Declaration{
 			Kind: "function", Name: name.Text(f.Source), NameSpan: syntax.NodeSpan(name), Span: span, Extension: functionLiteral(f.Language),
 		})
 	})
@@ -112,7 +113,7 @@ func (r *typeReader) recordArguments(call *gts.Node, site Span, args []canopy.Ca
 		switch arg.NodeType {
 		case "object", "arrow_function", "function_expression":
 			if value := syntax.NodeAtExactRange(call, arg.StartByte, arg.EndByte); value != nil {
-				r.recordContext(value, semantic.TypeContext{Call: site, Slot: arg.Index})
+				r.recordContext(value, ir.TypeContext{Call: site, Slot: arg.Index})
 			}
 		}
 	}
@@ -123,7 +124,7 @@ func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
 	if parent == nil {
 		return
 	}
-	var source semantic.TypeContext
+	var source ir.TypeContext
 	switch parent.Type(lang) {
 	case "return_statement":
 		for owner := parent.Parent(); owner != nil; owner = owner.Parent() {
@@ -131,7 +132,7 @@ func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
 			case "function_declaration", "method_definition", "arrow_function", "function_expression":
 				source.Annotation = r.valueType(owner.ChildByFieldName("return_type", lang))
 				// An async return expression supplies the fulfilled value.
-				if len(source.Annotation.Layers) > 0 && source.Annotation.Layers[0] == semantic.PromiseLayer {
+				if len(source.Annotation.Layers) > 0 && source.Annotation.Layers[0] == ir.PromiseLayer {
 					for i := 0; i < owner.ChildCount(); i++ {
 						if owner.Child(i).Type(lang) == "async" {
 							source.Annotation.Layers = source.Annotation.Layers[1:]
@@ -152,7 +153,7 @@ func (r *typeReader) recordAnnotatedContext(value *gts.Node) {
 	}
 }
 
-func (r *typeReader) recordContext(value *gts.Node, source semantic.TypeContext) {
+func (r *typeReader) recordContext(value *gts.Node, source ir.TypeContext) {
 	f, lang := r.f, r.lang
 	call := f.Values.Values[source.Call]
 	bind := func(fn *gts.Node, member string) {
@@ -163,9 +164,9 @@ func (r *typeReader) recordContext(value *gts.Node, source semantic.TypeContext)
 			if name.Type(lang) == "rest_pattern" {
 				return
 			}
-			f.Values.Contexts[syntax.NodeSpan(name)] = semantic.ParameterContext{
+			f.Values.Contexts[syntax.NodeSpan(name)] = ir.ParameterContext{
 				Source: &source, Member: member, Position: index,
-				ArrayElement: member == "" && call.Op == semantic.MethodResult && source.Slot == 0 && arrayElementParameter(call.Name, index),
+				ArrayElement: member == "" && call.Op == ir.MethodResult && source.Slot == 0 && arrayElementParameter(call.Name, index),
 			}
 		})
 	}

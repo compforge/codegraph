@@ -3,10 +3,10 @@ package golang
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func references(ctx context.Context, g *semantic.Graph, paths []string, limit int) error {
+func references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for _, i := range g.MemberUses[path] {
@@ -14,8 +14,8 @@ func references(ctx context.Context, g *semantic.Graph, paths []string, limit in
 				return err
 			}
 			ref := f.References[i]
-			selected := g.Selections[semantic.SourceLocation{Path: path, Span: ref.Span}]
-			b := semantic.ReferenceBinding{Basis: "receiver_type"}
+			selected := g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}]
+			b := ir.ReferenceBinding{Basis: "receiver_type"}
 			for _, member := range selected.Members {
 				b.Targets = append(b.Targets, member.BindingTarget)
 			}
@@ -31,7 +31,7 @@ func references(ctx context.Context, g *semantic.Graph, paths []string, limit in
 			}
 			b := g.CalleeAt(path, call.NameSpan)
 			if b != nil && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType() {
-				b.Operation = semantic.TypeConversion
+				b.Operation = ir.TypeConversion
 			}
 		}
 	}
@@ -40,19 +40,19 @@ func references(ctx context.Context, g *semantic.Graph, paths []string, limit in
 
 // A type declaration in Go cannot provide a runtime value. Other languages
 // can use the same declaration as both a type and a value.
-func typeRoles(ctx context.Context, g *semantic.Graph, paths []string, _ int) error {
+func typeRoles(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	for _, path := range paths {
 		for _, u := range g.Uses[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if (u.Form != semantic.NameUse && u.Form != semantic.CompositeKeyUse) || g.Plan.DeferName(path, u) {
+			if (u.Form != ir.NameUse && u.Form != ir.CompositeKeyUse) || g.Plan.DeferName(path, u) {
 				continue
 			}
 			for i := range u.Bindings {
 				b := &u.Bindings[i]
 				if b.Roles == 0 && g.Index.Entities[b.Target].IsType() {
-					b.Roles = semantic.RoleType
+					b.Roles = ir.RoleType
 				}
 			}
 		}

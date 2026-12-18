@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func ImportDir(module, imp string) (string, bool) {
@@ -32,17 +32,17 @@ func exported(name string) bool {
 }
 
 type NamespaceIndex struct {
-	*semantic.Index
+	*ir.Index
 	byFile map[string]map[string][]string
 }
 
-func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semantic.Organization, error) {
-	units := map[string]semantic.Entity{}
-	roots := map[string]semantic.Ref{}
+func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+	units := map[string]ir.Entity{}
+	roots := map[string]ir.Ref{}
 	var edges []Edge
 	for _, p := range scope.Names {
 		if err := ctx.Err(); err != nil {
-			return semantic.Organization{}, err
+			return ir.Organization{}, err
 		}
 		f := scope.Files[p]
 		if f.Package == "" {
@@ -54,7 +54,7 @@ func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semanti
 		key := string(data)
 		u := units[key]
 		if u.Kind == "" {
-			u = semantic.Entity{Ref: semantic.SyntheticRef(key), Kind: "Package", Name: f.Package, QualifiedName: qualified, Language: f.Language}
+			u = ir.Entity{Ref: ir.SyntheticRef(key), Kind: "Package", Name: f.Package, QualifiedName: qualified, Language: f.Language}
 		}
 		if root, module, ok := scope.Resolution.GoModule(anchor); ok {
 			owner := ModuleEntity(root, module)
@@ -65,26 +65,26 @@ func (Adapter) Organize(ctx context.Context, scope semantic.BuildScope) (semanti
 			edge := Edge{Source: owner.Ref, Target: u.Ref, Kind: "contains", Confidence: "exact", Basis: "module_context", Path: p, Span: f.PackageSpan}
 			if manifest := scope.Files[path.Join(root, "go.mod")]; manifest.Manifest != nil && manifest.Manifest.Name == module {
 				edge.Basis = "source_manifest"
-				edge.Evidence = []semantic.Evidence{{Basis: "source_manifest", Confidence: "exact", Location: &semantic.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
+				edge.Evidence = []ir.Evidence{{Basis: "source_manifest", Confidence: "exact", Location: &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
 			}
 			edges = append(edges, edge)
 		}
 		roots[p] = u.Ref
 		units[key] = u
-		edges = append(edges, Edge{Source: semantic.DocumentRef(p), Target: semantic.SyntheticRef(key), Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
+		edges = append(edges, Edge{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
 	}
 	keys := make([]string, 0, len(units))
 	for k := range units {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	out := make([]semantic.Entity, 0, len(keys))
+	out := make([]ir.Entity, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, units[k])
 	}
-	return semantic.Organization{Entities: out, Roots: roots, Edges: edges}, nil
+	return ir.Organization{Entities: out, Roots: roots, Edges: edges}, nil
 }
-func (x *NamespaceIndex) ScopeFiles(f semantic.Facts) []string {
+func (x *NamespaceIndex) ScopeFiles(f ir.Facts) []string {
 	root, ok := x.Roots[f.Path]
 	if !ok {
 		return []string{f.Path}
@@ -101,7 +101,7 @@ func (x *NamespaceIndex) ScopeFiles(f semantic.Facts) []string {
 
 // +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
 // +link=component://docs/compiler.md
-func (x *NamespaceIndex) importedFiles(f semantic.Facts) map[string][]string {
+func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 	if imports, ok := x.byFile[f.Path]; ok {
 		return imports
 	}
@@ -111,7 +111,7 @@ func (x *NamespaceIndex) importedFiles(f semantic.Facts) map[string][]string {
 	imports := map[string][]string{}
 	x.byFile[f.Path] = imports
 	for i, imp := range f.Imports {
-		for _, target := range x.ImportTargets(semantic.ImportItemRef(f.Path, i, -1)) {
+		for _, target := range x.ImportTargets(ir.ImportItemRef(f.Path, i, -1)) {
 			if x.Entities[target].Kind != "Package" {
 				continue
 			}
@@ -129,7 +129,7 @@ func (x *NamespaceIndex) importedFiles(f semantic.Facts) map[string][]string {
 	return imports
 }
 
-func bindReceivers(ctx context.Context, g *semantic.Graph, paths []string, _ int) error {
+func bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	index := g.Index
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
@@ -155,14 +155,14 @@ func bindReceivers(ctx context.Context, g *semantic.Graph, paths []string, _ int
 				}
 				targets = append(targets, target)
 			}
-			confidence := semantic.Exact
+			confidence := ir.Exact
 			if len(targets) == 0 {
 				g.Gaps = append(g.Gaps, Gap{Path: name, Code: "unresolved_receiver", Reference: d.Receiver, Relation: "contains", Span: d.Span})
 			} else if len(targets) > 1 {
-				confidence = semantic.Constrained
+				confidence = ir.Constrained
 			}
 			for _, owner := range targets {
-				index.Add(Edge{Source: owner, Target: semantic.SourceRef(name, i), Kind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
+				index.Add(Edge{Source: owner, Target: ir.SourceRef(name, i), Kind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
 				if err := index.Err(); err != nil {
 					return err
 				}

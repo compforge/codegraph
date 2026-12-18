@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/selection"
+	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
-	"github.com/compforge/codegraph/internal/semantic"
 )
 
 // AdmissionPolicy separates material selection from graph publication. NodeKinds
@@ -82,8 +84,8 @@ func (b *Builder) parsesDocument(d Document) bool {
 	return slices.ContainsFunc(b.tagMatcher.DocumentTags(d), func(tag Tag) bool { return slices.Contains(p.ParseTags, tag) })
 }
 
-func documentFacts(d Document) semantic.Facts {
-	f := language.DocumentOnly(d.Path, bytes.Clone(d.Content))
+func documentFacts(d Document) ir.Facts {
+	f := frontend.DocumentOnly(d.Path, bytes.Clone(d.Content))
 	f.Gitlink = d.Gitlink
 	f.Symlink = d.Symlink
 	return f
@@ -91,17 +93,17 @@ func documentFacts(d Document) semantic.Facts {
 
 // admittedFiles also enforces material policy for externally extracted Facts.
 // Raw extraction cache entries stay complete and independent of Builder policy.
-func (b *Builder) admittedFiles(files map[string]semantic.Facts) (map[string]semantic.Facts, []Diagnostic) {
+func (b *Builder) admittedFiles(files map[string]ir.Facts) (map[string]ir.Facts, []Diagnostic) {
 	if b.opts.Admission == nil {
 		return files, nil
 	}
-	out := make(map[string]semantic.Facts, len(files))
+	out := make(map[string]ir.Facts, len(files))
 	var excluded []Diagnostic
 	for name, f := range files {
 		d := Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink}
 		if reason := b.excludedMaterial(d); reason != "" {
 			excluded = append(excluded, Diagnostic{Code: "excluded_material", Subject: DocumentSubject,
-				Message: reason, Location: location(f, semantic.Span{End: len(f.Source)})})
+				Message: reason, Location: emission.Location(f, ir.Span{End: len(f.Source)})})
 			continue
 		}
 		if !b.parsesDocument(d) {
@@ -112,24 +114,9 @@ func (b *Builder) admittedFiles(files map[string]semantic.Facts) (map[string]sem
 	return out, excluded
 }
 
-func globalDeclaration(f semantic.Facts, i int, scopes map[int]int) bool {
-	d := f.Declarations[i]
-	// Lexical bindings handle anonymous function bodies and block-scoped variables,
-	// neither of which necessarily has a declaration node as its parent.
-	if scopeIndex, ok := scopes[i]; ok {
-		scope := f.Lexical.Scopes[scopeIndex]
-		if scope.Kind == "module" || scope.Kind == "namespace" {
-			return true
-		}
-		// A namespace body has its own lexical block; nested blocks do not.
-		return scope.Kind == "block" && scope.Parent >= 0 && f.Lexical.Scopes[scope.Parent].Kind == "namespace"
+func (p *AdmissionPolicy) selectionPolicy() selection.Policy {
+	if p == nil {
+		return selection.Policy{}
 	}
-	for parent := d.Parent; parent >= 0; parent = f.Declarations[parent].Parent {
-		switch f.Declarations[parent].Kind {
-		case "module", "namespace":
-		default:
-			return false
-		}
-	}
-	return true
+	return selection.Policy{NodeKinds: p.NodeKinds, GlobalVariablesOnly: p.GlobalVariablesOnly, IncludeDependencyBridges: p.IncludeDependencyBridges}
 }

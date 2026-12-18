@@ -12,8 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Builder collects complete Facts for one source snapshot and publishes a new
@@ -21,12 +22,12 @@ import (
 // Snapshot-specific binding is never cached in Facts or Extractor.
 type Builder struct {
 	tagMatcher  *TagMatcher
-	resolution  semantic.ResolutionContext
+	resolution  ir.ResolutionContext
 	mu          sync.RWMutex
 	buildMu     sync.Mutex
 	snapshot    string
 	opts        Options
-	documents   map[string]semantic.Facts
+	documents   map[string]ir.Facts
 	sourceBytes int64
 	failures    map[string]Diagnostic
 	result      *Graph
@@ -60,7 +61,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	opts.TagLookup = nil
 	opts.TagRules = nil // Only the detached compiled rules are used after construction.
 	opts.ResolutionContext = ResolutionContext{}
-	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]semantic.Facts{}, failures: map[string]Diagnostic{}}
+	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
 	b.resolution = resolution
 	b.tagMatcher = tagMatcher
 	b.result, err = newGraph(context.Background(), snapshot, opts, map[string]Node{}, map[string]Relation{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
@@ -75,7 +76,7 @@ func (b *Builder) Add(facts ...Facts) error {
 	defer b.buildMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	staged := make(map[string]semantic.Facts, len(facts))
+	staged := make(map[string]ir.Facts, len(facts))
 	excluded := map[string]Diagnostic{}
 	total := b.sourceBytes
 	for _, f := range facts {
@@ -98,7 +99,7 @@ func (b *Builder) Add(facts ...Facts) error {
 			continue
 		}
 		if reason := b.excludedMaterial(doc); reason != "" {
-			excluded[raw.Path] = Diagnostic{Code: "excluded_material", Message: reason, Subject: DocumentSubject, Location: location(raw, semantic.Span{End: len(raw.Source)})}
+			excluded[raw.Path] = Diagnostic{Code: "excluded_material", Message: reason, Subject: DocumentSubject, Location: emission.Location(raw, ir.Span{End: len(raw.Source)})}
 			continue
 		}
 		if doc.size() > b.opts.MaxDocumentBytes || len(b.documents)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
@@ -172,7 +173,7 @@ func (b *Builder) AddFailure(doc Document, failure error) error {
 	if doc.size() > b.opts.MaxDocumentBytes {
 		return fmt.Errorf("%w: %s", ErrBuildBudget, doc.Path)
 	}
-	b.failures[doc.Path] = Diagnostic{Code: "parse_error", Message: failure.Error(), Subject: DocumentSubject, Location: location(language.DocumentOnly(doc.Path, doc.Content), semantic.Span{End: len(doc.Content)})}
+	b.failures[doc.Path] = Diagnostic{Code: "parse_error", Message: failure.Error(), Subject: DocumentSubject, Location: emission.Location(frontend.DocumentOnly(doc.Path, doc.Content), ir.Span{End: len(doc.Content)})}
 	return nil
 }
 
@@ -314,8 +315,8 @@ type ImportResolution struct {
 	Basis      string
 }
 
-func compileResolution(context ResolutionContext, limit int) (semantic.ResolutionContext, error) {
-	out := semantic.ResolutionContext{GoModules: map[string]string{}, Imports: map[semantic.ImportKey]semantic.ImportResolution{}}
+func compileResolution(context ResolutionContext, limit int) (ir.ResolutionContext, error) {
+	out := ir.ResolutionContext{GoModules: map[string]string{}, Imports: map[ir.ImportKey]ir.ImportResolution{}}
 	used := len(context.GoModules)
 	for root, module := range context.GoModules {
 		if !fs.ValidPath(root) || strings.TrimSpace(module) == "" {
@@ -342,11 +343,11 @@ func compileResolution(context ResolutionContext, limit int) (semantic.Resolutio
 				seen[p] = true
 			}
 		}
-		key := semantic.ImportKey{Document: entry.Document, Start: entry.Import.Location.StartByte, Path: entry.Import.Path, From: entry.Import.From, Binding: entry.Import.Binding}
+		key := ir.ImportKey{Document: entry.Document, Start: entry.Import.Location.StartByte, Path: entry.Import.Path, From: entry.Import.From, Binding: entry.Import.Binding}
 		if _, exists := out.Imports[key]; exists {
 			return out, fmt.Errorf("duplicate import resolution for %s at %d", entry.Document, key.Start)
 		}
-		out.Imports[key] = semantic.ImportResolution{Targets: targets, Confidence: semantic.Confidence(entry.Confidence), Basis: entry.Basis}
+		out.Imports[key] = ir.ImportResolution{Targets: targets, Confidence: ir.Confidence(entry.Confidence), Basis: entry.Basis}
 	}
 	if used > limit {
 		return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
@@ -378,7 +379,7 @@ func (g *Builder) allowed(p string) bool {
 
 func (g *Builder) allowedDir(p string) bool { return g.allowed(p) }
 
-func sortedFiles(files map[string]semantic.Facts) []string {
+func sortedFiles(files map[string]ir.Facts) []string {
 	out := make([]string, 0, len(files))
 	for p := range files {
 		out = append(out, p)

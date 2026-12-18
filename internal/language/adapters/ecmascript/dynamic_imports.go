@@ -1,9 +1,10 @@
 package ecmascript
 
 import (
-	"github.com/compforge/codegraph/internal/language/syntax"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=An awaited literal import supplies a namespace. Only a statically selected key reads an export; the destructured local keeps its lexical identity.
@@ -27,7 +28,7 @@ func (d *Dialect) bindDynamicImports(f *Facts, lang *gts.Language) {
 				}
 				at := syntax.NodeSpan(key)
 				l.AddInlineImport(at, i, len(imp.Bindings))
-				imp.Bindings = append(imp.Bindings, semantic.ImportBinding{Name: key.Text(f.Source), NameSpan: at, Span: at})
+				imp.Bindings = append(imp.Bindings, ir.ImportBinding{Name: key.Text(f.Source), NameSpan: at, Span: at})
 			}
 		}
 	}
@@ -71,7 +72,7 @@ func (d *Dialect) bindDynamicImports(f *Facts, lang *gts.Language) {
 	}
 }
 
-func promiseAllItems(f *Facts, l *semantic.SymbolTable, call *gts.Node, lang *gts.Language) []*gts.Node {
+func promiseAllItems(f *Facts, l *ir.SymbolTable, call *gts.Node, lang *gts.Language) []*gts.Node {
 	fn, args := call.ChildByFieldName("function", lang), call.ChildByFieldName("arguments", lang)
 	if fn == nil || fn.Type(lang) != "member_expression" || args == nil || args.NamedChildCount() != 1 {
 		return nil

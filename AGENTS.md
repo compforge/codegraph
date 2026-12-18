@@ -9,14 +9,28 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 先判断局部细节是否影响跨声明依赖，再决定分析深度和是否发布独立节点。
 快速上手见 [README](README.zh-CN.md)，完整例子见[追踪一次方法调用](docs/compiler.md#追踪一次方法调用)。
 
+## 编译核心
+
+- [frontend/](internal/frontend) 识别材料、解析源码并提取独立于语法树的单文件 Facts。
+- [analysis/](internal/analysis) 实现共享的名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解。
+- [backend/](internal/backend) 将绑定转换为依赖关系，选择实体，生成公共图的节点、关系与证据。
+
+三个编译阶段共用 IR 和 Pass。语言差异由适配器提供。
+
+- [pass/](internal/pass) 约定 Pass 输入和参与方式。[pipeline/](internal/pass/pipeline) 根据分析级别、材料和语言登记安排阶段。
+- [ir/](internal/ir) 定义事实、身份与索引。推导产物属于当前 Semantic Graph。IR 不依赖分析实现或语言适配器。
+- [language/](internal/language) 提供语法提取与语言规则。涉及多个语言的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/analysis.md#泛型实例化)。
+
+详见[模型与职责](docs/compiler.md#模型与职责)。移动规则时一起检查[目录依赖](internal/layers_test.go)。
+
 ## 一次构建
 
 | 边界 | 负责的工作 | 代码入口 |
 |---|---|---|
 | 调用方 → Document | 获取同一快照的仓内源码、清单和配置，指定候选范围及可用的解析上下文 | [材料契约](docs/document.md) · [局部构图](local.go) |
-| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [语言注册](internal/language/registry.go) |
-| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/compiler/pipeline.go) · [IR](internal/semantic/graph.go) |
-| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [投影](internal/semantic/projection.go) · [选择](selection.go) · [装配](assembly.go) · [分层](levels.go) |
+| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [Frontend](internal/frontend/extract.go) · [语言注册](internal/language/registry.go) |
+| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/pass/pipeline/pipeline.go) · [IR](internal/ir/graph.go) |
+| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [Lowering](internal/backend/lowering) · [Selection](internal/backend/selection) · [Emission](internal/backend/emission) · [分层](levels.go) |
 | Graph → 消费者 | 查询 Symbol、Document、Directory 依赖及原始证据 | [只读图](graph.go) · [Cypher](cypher.go) · [社区发现](internal/community) |
 
 Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。

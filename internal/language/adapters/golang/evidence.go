@@ -1,7 +1,7 @@
 package golang
 
 import (
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type GoType struct {
@@ -32,8 +32,8 @@ func (t *GoType) projected() bool {
 	return false
 }
 
-func (*GoType) Language() string             { return "go" }
-func typeShape(e semantic.Extension) *GoType { t, _ := e.(*GoType); return t }
+func (*GoType) Language() string       { return "go" }
+func typeShape(e ir.Extension) *GoType { t, _ := e.(*GoType); return t }
 
 type methodSelector struct {
 	at        Span
@@ -49,5 +49,5 @@ type usageHints struct {
 	Arguments []*GoType        // named composite literals in argument order; nil for other expressions
 }
 
-func (usageHints) Language() string         { return "go" }
-func usage(e semantic.Extension) usageHints { h, _ := e.(usageHints); return h }
+func (usageHints) Language() string   { return "go" }
+func usage(e ir.Extension) usageHints { h, _ := e.(usageHints); return h }

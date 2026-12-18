@@ -6,43 +6,43 @@ import (
 	"context"
 	"path"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters"
-	"github.com/compforge/codegraph/internal/semantic"
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 type Adapter struct{}
 
-func (Adapter) Extract(ctx context.Context, f semantic.Facts, tree *gts.Tree, entry grammars.LangEntry) (semantic.Facts, error) {
+func (Adapter) Extract(ctx context.Context, f ir.Facts, tree *gts.Tree, entry grammars.LangEntry) (ir.Facts, error) {
 	x := extraction{f: f, lang: tree.Language(), seen: map[string]bool{}}
 	switch Format(f.Path) {
 	case "gomod":
-		x.f.Manifest = &semantic.Manifest{Format: "gomod"}
+		x.f.Manifest = &ir.Manifest{Format: "gomod"}
 		x.gomod(tree.RootNode())
 	case "tsconfig":
 		x.tsconfig(tree.RootNode())
 	case "package_json":
-		x.f.Manifest = &semantic.Manifest{Format: "package_json"}
+		x.f.Manifest = &ir.Manifest{Format: "package_json"}
 		x.packageJSON(tree.RootNode())
 	case "pyproject":
-		x.f.Manifest = &semantic.Manifest{Format: "pyproject"}
+		x.f.Manifest = &ir.Manifest{Format: "pyproject"}
 		x.toml(tree.RootNode(), nil)
 	}
 	return x.f, ctx.Err()
 }
 
 type extraction struct {
-	f    semantic.Facts
+	f    ir.Facts
 	lang *gts.Language
 	seen map[string]bool
 }
 
-func span(n *gts.Node) semantic.Span {
-	return semantic.Span{Start: int(n.StartByte()), End: int(n.EndByte())}
+func span(n *gts.Node) ir.Span {
+	return ir.Span{Start: int(n.StartByte()), End: int(n.EndByte())}
 }
 func (x *extraction) issue(n *gts.Node, message string) {
-	x.f.Issues = append(x.f.Issues, semantic.Issue{Code: "unsupported_manifest", Subject: "document", Message: message, Span: span(n)})
+	x.f.Issues = append(x.f.Issues, ir.Issue{Code: "unsupported_manifest", Subject: "document", Message: message, Span: span(n)})
 }
 func (x *extraction) value(key string, n *gts.Node, value string, ok bool) {
 	m := x.f.Manifest

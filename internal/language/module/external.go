@@ -4,10 +4,10 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/semantic"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func hasManifest(files map[string]semantic.Facts, f semantic.Facts, manifest string) bool {
+func hasManifest(files map[string]ir.Facts, f ir.Facts, manifest string) bool {
 	for dir := path.Dir(f.Path); ; dir = path.Dir(dir) {
 		if files[path.Join(dir, manifest)].Manifest != nil {
 			return true
@@ -19,14 +19,14 @@ func hasManifest(files map[string]semantic.Facts, f semantic.Facts, manifest str
 }
 
 type externalUses struct {
-	semantic.ExternalImports
-	lexical *semantic.SymbolTable
+	ir.ExternalImports
+	lexical *ir.SymbolTable
 	builtin func(string) bool
 }
 
-func ExternalUses(scope semantic.BuildScope, f semantic.Facts, manifest string, builtin func(string) bool, isExternal func(string, bool) bool) semantic.ExternalUses {
+func ExternalUses(scope ir.BuildScope, f ir.Facts, manifest string, builtin func(string) bool, isExternal func(string, bool) bool) ir.ExternalUses {
 	project := hasManifest(scope.Files, f, manifest)
-	ext := externalUses{ExternalImports: semantic.ExternalImports{}, lexical: f.Lexical, builtin: builtin}
+	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, builtin: builtin}
 	for i, imp := range f.Imports {
 		if _, mapped := scope.Resolution.Import(f, imp); mapped || imp.Dynamic || imp.Relative > 0 {
 			continue
@@ -43,7 +43,7 @@ func ExternalUses(scope semantic.BuildScope, f semantic.Facts, manifest string, 
 	return ext
 }
 
-func (e externalUses) isExternal(name, receiver string, span semantic.Span, space semantic.BindingSpace) bool {
+func (e externalUses) isExternal(name, receiver string, span ir.Span, space ir.BindingSpace) bool {
 	if receiver != "" {
 		name, _, _ = strings.Cut(receiver, ".")
 	}
@@ -57,11 +57,11 @@ func (e externalUses) isExternal(name, receiver string, span semantic.Span, spac
 	return len(visible) == 1 && visible[0].Kind == "import" && e.Import(visible[0].Item.Import)
 }
 
-func (e externalUses) Call(c semantic.Call) bool {
-	return e.isExternal(c.Name, c.Receiver, c.Span, semantic.ValueSpace)
+func (e externalUses) Call(c ir.Call) bool {
+	return e.isExternal(c.Name, c.Receiver, c.Span, ir.ValueSpace)
 }
 
-func (e externalUses) Reference(r semantic.Reference, _ bool) bool {
+func (e externalUses) Reference(r ir.Reference, _ bool) bool {
 	if item, ok := e.lexical.InlineImport(r.Span); ok {
 		return e.Import(item.Import)
 	}
@@ -71,6 +71,6 @@ func (e externalUses) Reference(r semantic.Reference, _ bool) bool {
 	return (!r.Member || r.Receiver != "") && e.isExternal(r.Name, r.Receiver, r.Span, r.Space())
 }
 
-func (e externalUses) TypeRelation(h semantic.TypeRelation) bool {
+func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
 	return e.isExternal(h.Name, h.Module, h.Span, h.Space)
 }

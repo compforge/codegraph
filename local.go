@@ -128,7 +128,7 @@ func (expand *DocumentExpansion) normalize(opts Options) error {
 			return fmt.Errorf("document expansion: %q is not a dependency", kind)
 		}
 	}
-	if !permits(opts.Admission, DocumentNodeKind) {
+	if !opts.Admission.selectionPolicy().Permits(DocumentNodeKind) {
 		return fmt.Errorf("document expansion requires Document nodes")
 	}
 	return nil

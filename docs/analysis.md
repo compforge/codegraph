@@ -24,7 +24,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 `Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
-`semantic.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
+`ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
 普通函数调用复用名称绑定结果；未提取到词法父级不证明顶层可见。
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
@@ -46,12 +46,12 @@ Evidence，并派生 confidence。Organizer 的 document 根发布为 in_namespa
 
 在 Python 表达式 `[run() for run in run()]` 中，最右侧调用读取外层的 `run`，左侧调用读取循环变量。
 同一段语法内的名称可以有不同的求值环境，绑定也可能由后面的语句决定。
-Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)的两个 Pass。
+Python 和 JS/TS 共用[单文件前端](../internal/frontend/syntax/module.go)的两个 Pass。
 
 | Pass | 输入 | 产物 |
 |---|---|---|
-| `CollectScopes` | 语法树、声明、签名、导入项 | [ScopeFacts](../internal/semantic/scope.go) 记录作用域范围、语法嵌套、绑定位置和语言指令 |
-| `AnalyzeScopes` | 当前文件的完整 ScopeFacts | [SymbolTable](../internal/semantic/scope.go) 按名称和所属作用域索引绑定，确定查找父级和重定向 |
+| `CollectScopes` | 语法树、声明、签名、导入项 | [ScopeFacts](../internal/ir/scope.go) 记录作用域范围、语法嵌套、绑定位置和语言指令 |
+| `AnalyzeScopes` | 当前文件的完整 ScopeFacts | [SymbolTable](../internal/ir/scope.go) 按名称和所属作用域索引绑定，确定查找父级和重定向 |
 
 收集阶段记录绑定出现的位置，完整的符号表由分析阶段生成。[Python](../internal/language/adapters/python/scopes.go) 处理类体可见性、
 推导式和 `global`、`nonlocal`，[ECMAScript](../internal/language/adapters/ecmascript/scopes.go) 确定
@@ -76,10 +76,10 @@ Python 和 JS/TS 共用[单文件前端](../internal/language/syntax/module.go)�
 
 ### 到达定义
 
-`control flow` 将语句转换为[控制流图](../internal/semantic/flow.go)（CFG）。语言适配器按实际求值顺序登记读取、写入和删除。
+`control flow` 将语句转换为[控制流图](../internal/ir/flow.go)（CFG）。语言适配器按实际求值顺序登记读取、写入和删除。
 Python 用独立入口隔离函数和类体。TS / TSX 在同一函数中还需要区分块级绑定，因此 `FlowVariable` 同时记录名称和所属作用域。
 两种前端都用 `Split` 将条件和类型证据附到分支上，再用 `Join` 连接仍会执行后续语句的路径。
-[Reaching Definitions](../internal/semantic/reaching.go) 在 CFG 上向前传播每个名称可能来自的写入位置。写入产生一个新定义并替换旧定义，
+[Reaching Definitions](../internal/analysis/flow/reaching.go) 在 CFG 上向前传播每个名称可能来自的写入位置。写入产生一个新定义并替换旧定义，
 删除使名称失去当前值。汇合处取可达前驱的并集，`return` 和 `raise` 结束的路径不参与后续汇合。
 
 ```python
@@ -98,7 +98,7 @@ def choose(flag):
 `reaching definitions` 只需要文件内的位置和路径，因此可以先于 `exports` 运行。
 `exports` 用模块出口选择可转发的名称，`names` 将每次读取关联到已链接的导入项或局部声明。
 对于 `saved = f`，`callables` 读取赋值当时的 `f`，后面对 `f` 的重新赋值不会改变 `saved` 已经取得的函数。
-见[阶段测试](../internal/compiler/reaching_test.go)和[调用与导出用例](../tests/semantics/python_reaching_test.go)。
+见[阶段测试](../internal/pass/pipeline/reaching_test.go)和[调用与导出用例](../tests/semantics/python_reaching_test.go)。
 
 ### 控制流与类型收窄
 
@@ -111,22 +111,22 @@ def encode(x):
     return x.to_json()
 ```
 
-[Python 适配器](../internal/language/adapters/python/flow.go) 将语句和条件表达式转换为[基本块与控制流边](../internal/semantic/flow.go)。
+[Python 适配器](../internal/language/adapters/python/flow.go) 将语句和条件表达式转换为[基本块与控制流边](../internal/ir/flow.go)。
 上例中，条件为真时函数返回，假边携带 `TypeGuard`，说明沿这条路径的 `x` 是被测类的实例。
 `names` 解析 `Message` 的声明，`guard operands` 求出它的类对象类型。此时仍不需要给参数 `x` 指定一个全局类型。
 
-[类型收窄](../internal/semantic/narrowing.go)沿可达路径传播证据。写入使旧证据失效，汇合处仅保留每条到达路径都支持的相同类型。
+[类型收窄](../internal/analysis/flow/narrowing.go)沿可达路径传播证据。写入使旧证据失效，汇合处仅保留每条到达路径都支持的相同类型。
 结果按文档和使用位置写入 `Graph.Narrowed`。`inference` 在该位置选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
-[阶段测试](../internal/compiler/narrowing_test.go)验证类对象、实例和方法声明的身份，公有图只发布可用的引用与依赖。
+[阶段测试](../internal/pass/pipeline/narrowing_test.go)验证类对象、实例和方法声明的身份，公有图只发布可用的引用与依赖。
 
 [TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go)把 `instanceof` 转成同一种 `TypeGuard`。
 例如 `if (!(x instanceof Message)) throw error` 的继续路径上，`x` 可以使用 `Message` 的实例成员。
 右侧必须能绑定到运行时类值。纯类型导入无法提供这份证据。
-[阶段测试](../internal/compiler/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
+[阶段测试](../internal/pass/pipeline/reaching_test.go)检查同名内层变量不继承外层参数的收窄，离开内层块后仍能读取外层参数的定义和类型。
 
 判别联合类型需要等到接收者类型可用后才能筛选候选。适配器记录必选成员的字面量集合，
 并为 `x.current.kind === "a"` 的真、假边分别提供相等和排除条件。
-[类型收窄](../internal/semantic/narrowing.go)按词法绑定传播条件，在汇合处取交集。
+[类型收窄](../internal/analysis/flow/narrowing.go)按词法绑定传播条件，在汇合处取交集。
 重赋值清除该绑定的证据，写入成员清除该根上的判别条件。短路表达式只合并结果相同的路径。
 
 `inference` 求出该位置的接收者类型后，[按路径应用条件](../internal/language/module/discriminants.go)。
@@ -156,7 +156,7 @@ export function run() { return load() }
 class 同时提供类型和值。Python 的模块变量既能被读取，也能出现在注解里。
 转导出保留定义语言给出的分类，`export type` 进一步限制该路径上可用于求值的目标。
 
-[link exports](../internal/semantic/exports.go) 对每个公开名称保留几种查询结果。以 `bridge.ts` 的 `load` 为例，
+[link exports](../internal/analysis/binding/exports.go) 对每个公开名称保留几种查询结果。以 `bridge.ts` 的 `load` 为例，
 导航沿 `aliases` 到达 `bridge.ts` 中的 Export，调用则直接使用 `impl.tsx` 中的函数声明。
 
 | 查询 | 消费者与语义 |
@@ -171,8 +171,8 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 显式名称优先于星号，未绑定的显式导出也会遮蔽同名星号目标。没有声明来源的循环保留源码项和缺口。
 多条路径指向同一目标时保留最强证明，各查询在自己的候选集合内判断歧义。
 规则和新增证明受 Evidence 预算约束，取消或超限时不安装部分导出表。
-[编译阶段测试](../internal/compiler/passes_test.go)检查导入绑定开始前的表内容，
-[链接测试](../internal/semantic/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
+[编译阶段测试](../internal/pass/pipeline/passes_test.go)检查导入绑定开始前的表内容，
+[链接测试](../internal/analysis/binding/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
 
 ## 从导入项到使用位置
 
@@ -215,22 +215,22 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 | 概念 | 身份与作用 |
 |---|---|
-| [ExpressionKey](../internal/semantic/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
-| [Value](../internal/semantic/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
+| [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型和期望类型。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。外层容器顺序、成员限制和泛型应用位置参与类型判等。 |
-| [Binding](../internal/semantic/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
-| [DefinitionSet](../internal/semantic/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
-| [NameBinding](../internal/semantic/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../internal/semantic/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
-| [Signature](../internal/semantic/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
-| [Selection](../internal/semantic/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
-| [ReferenceBinding](../internal/semantic/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
+| [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
+| [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
+| [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
+| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
+| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参和结果类型。保留声明环境、参数顺序和未知槽位。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
-提取阶段的 [ValueFlow](../internal/semantic/expressions.go) 只描述单文件内的表达式操作与注解。
+提取阶段的 [ValueFlow](../internal/ir/expressions.go) 只描述单文件内的表达式操作与注解。
 求值规则沿词法绑定、导入和类型层次推导候选。值之间的依赖只表达类型计算读过哪些输入，
 不能证明运行时对象流向，也不会自动生成公共依赖边。
 
-[Inference](../internal/semantic/inference.go) 按需求解声明签名所需的类型别名、候选接收者和调用注解可达的表达式。
+[Inference](../internal/analysis/inference/inference.go) 按需求解声明签名所需的类型别名、候选接收者和调用注解可达的表达式。
 当输入增加候选或证据变强时，工作队列重新计算读取该事实的表达式或成员选择，直到收敛。
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
@@ -283,8 +283,33 @@ export function start() { client.run() }
 
 [声明类型规则](../internal/language/module/declarations.go)沿用现有求解器和 `TypeSteps` 预算。
 单文件事实只保留语法和绑定属性。补料时重新绑定并求解，缺乏独立依据的循环保持未知。
-[阶段测试](../internal/compiler/passes_test.go)检查定义位置和求解依赖，
+[阶段测试](../internal/pass/pipeline/passes_test.go)检查定义位置和求解依赖，
 [跨文件测试](../tests/semantics/typescript_declarations_test.go)检查重命名、遮蔽和补料。
+
+### 泛型实例化
+
+类型知识可以逐步补齐。即使只有 `Box<T>`，也能定位 `Box.current` 的声明。
+只有要解析 `current.save()` 时，才需要进一步确定 `T`。类型系统按需对类型表达式做替换，
+每一份推导结果仍保存在本轮 Semantic Graph 中。
+
+```ts
+interface Box<T> { current: T }
+type View<U> = Box<U>
+function create<V>(item: V): View<V> { return {current: item} }
+
+create<Item>(item).current.save()
+```
+
+1. 名称绑定用声明位置和槽位标识[类型形参](../internal/ir/values.go)。`Box`、`View` 和 `create` 可以使用同名形参，内层绑定优先。
+2. 读取函数返回签名时，[调用点](../internal/language/module/instantiation.go)提供显式实参，别名保留它自身的应用位置。
+   `Box.current` 仍是同一份声明。成员查找沿 `T → U → V → Item` 逐层取实参，每一步都在实参书写处解释名称。
+3. [Substitute](../internal/analysis/types/substitution.go) 按需读取 `TypeArgument` 事实，保留数组、Promise、成员限制和复合类型的结构。
+   不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
+4. 只有能确定目标的路径才继续解析。缺少实参、无法解释的类型或无独立依据的递归可以保留部分知识。
+   投影保留 `Box.current` 和 `Item.save` 等源码中的目标。实例化环境仅在本次编译中使用。
+
+[类型运算测试](../internal/analysis/types/substitution_test.go)覆盖延迟读取和预算，
+[跨文件测试](../tests/semantics/typescript_instantiation_test.go)覆盖多个实例、遮蔽、回调及三层图的证据。
 
 ### 函数值绑定
 
@@ -312,17 +337,17 @@ export function run() {
 再按 `ValueFlow.Copies` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
 [Go](../internal/language/adapters/golang/callables.go)保留多次赋值提供的候选。
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
-[阶段测试](../internal/compiler/passes_test.go)在生成调用边前检查函数候选与结果类型。
+[阶段测试](../internal/pass/pipeline/passes_test.go)在生成调用边前检查函数候选与结果类型。
 
 ### 上下文类型
 
 `store().visit(row => row.save())` 中，`store()` 的结果类型从函数流向调用方，
 `row` 的期望类型（Expected Type）则从 `visit` 的形参签名流向实参中的回调。
-两个方向在同一轮 [Inference](../internal/semantic/inference.go) 中按需求解。
+两个方向在同一轮 [Inference](../internal/analysis/inference/inference.go) 中按需求解。
 
 1. 语言适配器记录调用表达式的位置、实参序号和回调形参序号。变量注解和显式返回注解也可以直接提供上下文。
 2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
-   [ArgumentBinding](../internal/semantic/calls.go) 用调用位置、声明和槽位查找形参类型。
+   [ArgumentBinding](../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
    此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存接口派发需要的具体实参证据。
 3. `row.save()` 需要接收者时，`row` 的绑定读取 `ExpectedTypeKey`。
    [上下文规则](../internal/language/module/callbacks.go) 在签名定义处解释回调形参类型。
@@ -330,7 +355,7 @@ export function run() {
 4. 未使用的回调形参不触发求解。期望类型与普通表达式共享 `TypeSteps` 预算。
    只有回调体内有证据的使用才产生相应的 Symbol 依赖，传入回调本身不证明它已被调用。
 
-[阶段测试](../internal/compiler/passes_test.go)检查期望类型的输入与求解时机。
+[阶段测试](../internal/pass/pipeline/passes_test.go)检查期望类型的输入与求解时机。
 [跨文件用例](../tests/semantics/typescript_context_test.go)覆盖同名遮蔽、类型别名、泛型接收者和未知槽位。
 
 ### 成员选择与调用
@@ -347,7 +372,7 @@ Go 在 `inference` 推导接收者类型，再由独立的 `members` 确定成�
 
 ## 函数摘要
 
-TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函数的 [FunctionSummary](../internal/semantic/flow.go)。
+TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函数的 [FunctionSummary](../internal/ir/flow.go)。
 表达式箭头函数有一个隐式返回。嵌套函数有独立控制流入口，异常退出没有返回值。
 包含可达的不透明控制转移时，函数体不给出摘要。显式返回注解继续由 `signatures` 解析。
 
@@ -386,19 +411,19 @@ inference         type(x) = Holder
                        ↓
                   select(x.job.Run) = Job.Run
                        ↓
-references → calls → discover uses → roles → projection
+references → calls → discover uses → roles → lower dependencies
 ```
 
 箭头表示事实如何传给读者。表达式分析需要成员声明，成员分析也需要表达式类型。
 `O1` 和 `O2` 从本轮选中的成员使用和调用注解出发，按需发现这些依赖。`O0` 跳过求解。
 模块语言的成员规则要求接收者类型唯一，同一类型的证据可以增强。已知接收者上查不到成员也是确定的结果，可以阻止同名猜测。
-[联合推导测试](../internal/semantic/inference_test.go)覆盖带环的证据增强、无关任务不重跑，以及预算不足或取消时两类事实一起丢弃。
+[联合推导测试](../internal/analysis/inference/inference_test.go)覆盖带环的证据增强、无关任务不重跑，以及预算不足或取消时两类事实一起丢弃。
 
 | 分析 | 任务及初始来源 | 再次调度的条件 | 预算 |
 |---|---|---|---|
-| [前向数据流](../internal/semantic/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
-| [联合推导](../internal/semantic/inference.go) | 声明类型、表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
-| [导出链接](../internal/semantic/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
+| [前向数据流](../internal/analysis/flow/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
+| [联合推导](../internal/analysis/inference/inference.go) | 声明类型、表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
+| [导出链接](../internal/analysis/binding/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
 
 一个任务等待执行时可以收到多次通知。它执行时直接读取最新状态，所以只需排队一次。
 执行前先移除待处理标记，这样即使一个基本块的后继是它自己，回边带来的变化也能触发下一轮。
@@ -415,7 +440,7 @@ references → calls → discover uses → roles → projection
 
 ### 数据流求解
 
-[共享求解器](../internal/semantic/dataflow.go)沿 CFG 向前传播。每个执行入口从空环境开始，其余基本块初始不可达。
+[共享求解器](../internal/analysis/flow/dataflow.go)沿 CFG 向前传播。每个执行入口从空环境开始，其余基本块初始不可达。
 不可达的前驱不参与合并。已经到达但没有类型证据的路径会使汇合处失去该证据。
 
 | Pass | 基本块内的变化 | 到达同一位置的多条路径如何合并 |
@@ -440,7 +465,7 @@ while ready:
 TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` 先执行循环体再检查条件。
 两者都把 `break` 和 `continue` 连接到所属循环，嵌套函数体拥有独立入口。
 `try` 等尚未展开内部控制流的语句可能隐藏循环跳转。此时保留跳出、继续迭代和顺序执行三种可能，避免误用正常出口上的类型证明。
-[固定点测试](../internal/semantic/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
+[固定点测试](../internal/analysis/flow/reaching_test.go)、[Python 用例](../tests/semantics/python_reaching_test.go)
 和 [TS / TSX 用例](../tests/semantics/typescript_flow_test.go)分别检查中间证据与最终调用目标。
 
 推导出的候选、证据与缺口由[依赖发现与细化](compiler.md#依赖发现与细化)按使用位置汇集。

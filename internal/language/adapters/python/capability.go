@@ -3,9 +3,10 @@ package python
 import (
 	"sort"
 
-	"github.com/compforge/codegraph/internal/language/adapters"
-	"github.com/compforge/codegraph/internal/language/syntax"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/language/adapters"
 )
 
 func Describe(entry grammars.LangEntry) adapters.Capability {
