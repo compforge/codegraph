@@ -85,3 +85,17 @@ func TestBindingRoutesAndAmbiguity(t *testing.T) {
 		}
 	}
 }
+
+// +case=Direct targets and pending selectors consume one atomic evidence budget.
+// +link=component://docs/ir.md#共享索引
+func TestCallableEvidenceBudget(t *testing.T) {
+	g := NewGraph(BuildScope{}, Limits{})
+	at := SourceLocation{Path: "main.ts", Span: Span{Start: 15, End: 16}}
+	b := CallableBinding{Targets: []BindingTarget{{Ref: DeclarationRef("api.ts", 0), Confidence: Constrained}}, Operands: []SourceLocation{{Path: "main.ts", Span: Span{Start: 4, End: 10}}}}
+	if err := g.BindCallable(at, b, 1); err != ErrEvidenceLimit || g.ProofCount() != 0 || len(g.Callables) != 0 {
+		t.Fatalf("partial binding: %v %+v", err, g.Callables)
+	}
+	if err := g.BindCallable(at, b, 2); err != nil || g.ProofCount() != 2 {
+		t.Fatalf("binding cost: %v %d", err, g.ProofCount())
+	}
+}

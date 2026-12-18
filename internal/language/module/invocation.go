@@ -1,0 +1,122 @@
+package module
+
+import (
+	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// A method value closes over the receiver's type arguments. Its own
+// generic parameters remain free until a particular invocation.
+func (v *valueResolver) functionType(target bindingTarget, receiver ir.Type) ir.Type {
+	return ir.Type{
+		Symbol:     v.namespaces.SymbolOf(target.Ref).ID,
+		Bindings:   v.bindings(receiver, target.Ref, ir.SourceLocation{}),
+		Confidence: target.Confidence,
+	}
+}
+
+func (v *valueResolver) operandSignature(f ir.Facts, at ir.Span, read inference.ReadType) (ir.Type, error) {
+	binding := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: at}]
+	count := binding.SourceCount()
+	if count == 0 {
+		t, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: at}, read)
+		t.Confidence = t.Confidence.Weaker(ir.Constrained)
+		return t, err
+	}
+	if count == 1 && len(binding.Targets) == 1 {
+		return v.functionType(binding.Targets[0], ir.Type{}), nil
+	}
+	if err := v.graph.Values.Charge(count); err != nil {
+		return ir.Type{}, err
+	}
+	parts := make([]ir.Type, 0, count)
+	for _, target := range binding.Targets {
+		parts = append(parts, v.functionType(target, ir.Type{}))
+	}
+	for _, source := range binding.Operands {
+		t, err := v.readType(ir.ExpressionKey{Path: source.Path, Span: source.Span}, read)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		parts = append(parts, t)
+	}
+	return types.Join(parts), nil
+}
+
+// +spec=Argument inference, callback context and result inference consume
+// the same signature source. Only value bindings can prove call edges.
+// +link=component://docs/analysis.md#函数值绑定
+func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read inference.ReadType, member inference.ReadMember) (ir.Type, ir.Type, error) {
+	var t, receiver ir.Type
+	var err error
+	switch call.Op {
+	case ir.CallResult:
+		t, err = v.operandSignature(f, call.Input, read)
+	case ir.MethodResult:
+		// A namespace-qualified function uses its import binding.
+		if _, bound := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: call.Selector}]; bound {
+			t, err = v.operandSignature(f, call.Selector, read)
+			break
+		}
+		selected := member(memberKey(f, call))
+		receiver = selected.Receiver
+		if _, ok := v.libraryMethod(receiver, call.Name); ok || receiver.Compound != nil {
+			break
+		}
+		t, err = v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
+		if err == nil {
+			t, err = v.evaluate(t, read)
+			t.Confidence = t.Confidence.Weaker(ir.Constrained)
+		}
+	}
+	return t, receiver, err
+}
+
+// A call supplies the innermost substitution for each selected signature.
+// Receiver bindings stay local to the branch that supplied them.
+func (v *valueResolver) atCall(t ir.Type, site ir.SourceLocation) ir.Type {
+	if ref := t.Symbol.Anchor; ref.IsDeclaration() && site.End != 0 {
+		t.Bindings = append(v.bindings(ir.Type{}, ref, site), t.Bindings...)
+	}
+	return t
+}
+
+func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
+	t, receiver, err := v.callSignature(f, call, read, member)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	if model, ok := v.libraryMethod(receiver, call.Name); ok {
+		return v.libraryResult(f, receiver, call, model, read)
+	}
+	if receiver.Compound != nil {
+		selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)
+		return v.memberResult(selected, call.Op, ir.SourceLocation{Path: f.Path, Span: call.Application}, read)
+	}
+	return v.invoke(t, ir.SourceLocation{Path: f.Path, Span: call.Application}, read)
+}
+
+func (v *valueResolver) invoke(t ir.Type, site ir.SourceLocation, read inference.ReadType) (ir.Type, error) {
+	if len(t.Layers) != 0 || len(t.Filters) != 0 {
+		return ir.Type{}, nil
+	}
+	if t.Compound != nil && t.Compound.Kind == ir.Union {
+		if err := v.graph.Values.Charge(len(t.Compound.Parts)); err != nil {
+			return ir.Type{}, err
+		}
+		parts := make([]ir.Type, 0, len(t.Compound.Parts))
+		for _, signature := range t.Compound.Parts {
+			result, err := v.invoke(signature, site, read)
+			if err != nil {
+				return ir.Type{}, err
+			}
+			parts = append(parts, result)
+		}
+		return types.Join(parts), nil
+	}
+	result, err := v.signatureProjection(v.atCall(t, site), ir.ReturnType, read)
+	result.Confidence = result.Confidence.Weaker(t.Confidence)
+	return result, err
+}

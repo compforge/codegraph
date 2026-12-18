@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -20,7 +21,8 @@ func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 				return err
 			}
 			if len(proofs) == 0 && !call.Blocked {
-				proofs = g.Callables[ir.SourceLocation{Path: path, Span: call.NameSpan}].Proofs()
+				binding := g.Callables[ir.SourceLocation{Path: path, Span: call.NameSpan}]
+				proofs = callableProofs(g, binding)
 			}
 			if len(proofs) > 0 {
 				if err := g.BindCall(site, limit, proofs...); err != nil {
@@ -39,4 +41,24 @@ func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 		}
 	}
 	return nil
+}
+
+// Signatures may be complete even if a field or getter leaves one
+// dispatch target unknown. Do not publish a partial set in that case.
+func callableProofs(g *ir.Graph, b ir.CallableBinding) []ir.UseBinding {
+	if len(b.Operands) == 0 {
+		return b.Proofs()
+	}
+	targets := make([]bindingTarget, 0, b.SourceCount())
+	targets = append(targets, b.Targets...)
+	for _, at := range b.Operands {
+		at.Span = g.Scope.Files[at.Path].Values.Values[at.Span].Selector
+		selected := selectUse(g.Scope.Files, g.Selections[at], pkg.Calls)
+		if len(selected.Members) != 1 {
+			return nil
+		}
+		targets = append(targets, selected.Members[0].BindingTarget)
+	}
+	b.Targets = uniqueBindingTargets(targets)
+	return b.Proofs()
 }

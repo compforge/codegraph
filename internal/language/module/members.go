@@ -90,7 +90,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 		if kind == "method" {
 			switch accessor(d) {
 			case "get":
-				if use == pkg.Writes || use == ir.ReadWriteUse || use == ir.CallTargetUse || use == pkg.Calls {
+				if use == pkg.Writes || use == ir.ReadWriteUse || use == pkg.Calls {
 					continue
 				}
 			case "set":
@@ -98,7 +98,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 					continue
 				}
 			default:
-				if use != ir.CallTargetUse && use != pkg.Calls && use != pkg.UsesType {
+				if use != ir.CallTargetUse && use != pkg.Calls && use != pkg.UsesType && use != pkg.Reads && use != ir.NameUse {
 					continue
 				}
 			}

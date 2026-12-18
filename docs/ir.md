@@ -74,7 +74,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置索引函数声明候选与依据。调用结果和回调形参可在生成调用边前读取它。 |
+| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置记录[函数值来源](analysis.md#函数值绑定)。`Targets` 保存已知函数声明，`Operands` 保存各路径上仍需成员选择的原始表达式。两类来源分别计入证据预算。参数的 `DefaultValue` 可以提供签名，无法证明调用目标。 |
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。`ValueFlow.TypeBounds` 保留书写的[上界](analysis.md#泛型上界与成员查找)表达式，`BoundKey()` 索引本轮求解结果。调用点的 `TypeArgument` 独立索引。 |
 | [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参、结果类型和按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。保留声明环境、参数顺序和未知槽位。 |

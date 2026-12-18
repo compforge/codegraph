@@ -99,12 +99,21 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 	return expr || contextual
 }
 
-func (v *ValueFlow) RecordCopy(site, input Span, name string) {
+// CopySource returns the operand at a reaching write. An immutable
+// declaration carries its initializer on the declaration site itself.
+func (v *ValueFlow) CopySource(site Span) Span {
+	if input, ok := v.Copies[site]; ok {
+		return input
+	}
+	return site
+}
+
+func (v *ValueFlow) RecordCopy(site, input Span, expr ValueExpr) {
 	if v.Copies == nil {
 		v.Copies = make(map[Span]Span)
 	}
 	v.Copies[site] = input
-	v.Values[input] = ValueExpr{Op: ValueName, Name: name}
+	v.Values[input] = expr
 }
 
 // MemberRules are applied at a use, keeping the defining shape immutable.
@@ -218,6 +227,7 @@ const (
 	ReceiverValue // Input is the declaring class name, Layers distinguishes static access.
 	ValueName
 	AliasValue
+	DefaultValue // The initializer supplies a type, but a caller can supply a different value.
 	ChoiceValue
 	CallResult
 	ElementValue

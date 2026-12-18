@@ -7,36 +7,21 @@ import (
 )
 
 func (r Rules) callables(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	aliases := make(map[ir.SourceLocation][]bindingTarget)
+	resolver := callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding)}
 	bind := func(at ir.SourceLocation, basis string, blocked bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		b, known := g.Names[at]
-		targets := functions(g, b)
-		if len(targets) == 0 {
-			basis = "callable_binding"
-			defs := g.Index.Reaching[at.Path].Uses[at.Span]
-			if !blocked && !defs.MayBeUnbound && len(defs.Sites) > 0 && g.Scope.Files[at.Path].Values != nil {
-				// Read a copy at its own assignment, even if its source
-				// has since been rebound. A partial set cannot prove a call.
-				for _, site := range defs.Sites {
-					copies := copiedFunctions(ctx, g, at.Path, site, aliases)
-					if len(copies) == 0 {
-						targets = nil
-						break
-					}
-					if len(copies) > g.Remaining(limit)-len(targets) {
-						return ir.ErrEvidenceLimit
-					}
-					targets = append(targets, copies...)
-				}
-				targets = uniqueBindingTargets(targets)
-			} else if known {
-				targets = aliasFunctions(ctx, g, b.ValueSite, aliases)
+		binding := ir.CallableBinding{Targets: functions(g, g.Names[at]), Basis: basis}
+		if len(binding.Targets) == 0 {
+			copies, err := resolver.copies(at, blocked)
+			if err != nil {
+				return err
 			}
+			binding = copies
+			binding.Basis = "callable_binding"
 		}
-		return g.BindCallable(at, ir.CallableBinding{Targets: targets, Basis: basis}, limit)
+		return g.BindCallable(at, binding, limit)
 	}
 	for _, path := range paths {
 		// A result can be used in a closure even when the call has no
@@ -80,65 +65,100 @@ func functions(g *ir.Graph, b ir.NameBinding) []bindingTarget {
 	return targets
 }
 
-// Use the value at the right-hand side of this particular store. An
-// immutable alias can then be followed independently of subsequent stores.
-func copiedFunctions(ctx context.Context, g *ir.Graph, path string, site ir.Span, cache map[ir.SourceLocation][]bindingTarget) []bindingTarget {
-	at := ir.SourceLocation{Path: path, Span: site}
-	if input, ok := g.Scope.Files[path].Values.Copies[site]; ok {
-		at.Span = input
-		b := g.Names[at]
-		if targets := functions(g, b); len(targets) > 0 {
-			for i := range targets {
-				targets[i].Confidence = targets[i].Confidence.Weaker(ir.Constrained)
-			}
-			return targets
-		}
-		return aliasFunctions(ctx, g, b.ValueSite, cache)
-	}
-	return aliasFunctions(ctx, g, at, cache)
+type callableResolver struct {
+	ctx   context.Context
+	graph *ir.Graph
+	cache map[ir.SourceLocation]ir.CallableBinding
 }
 
-// Follow only immutable value copies. Cache each definition, including
-// failures, so a cycle terminates and shared chains are visited once.
-func aliasFunctions(ctx context.Context, g *ir.Graph, at ir.SourceLocation, cache map[ir.SourceLocation][]bindingTarget) []bindingTarget {
-	var chain []ir.SourceLocation
-	var targets []bindingTarget
-	for at.End > at.Start && ctx.Err() == nil {
-		if cached, ok := cache[at]; ok {
-			targets = cached
-			break
+// A copy reads its source at the assignment, before later writes. Only
+// reaching definitions can authorize following mutable initializers.
+func (r *callableResolver) copies(at ir.SourceLocation, blocked bool) (ir.CallableBinding, error) {
+	g := r.graph
+	defs := g.Index.Reaching[at.Path].Uses[at.Span]
+	flow := g.Scope.Files[at.Path].Values
+	if !blocked && !defs.MayBeUnbound && len(defs.Sites) > 0 && flow != nil {
+		sources := make([]ir.Span, len(defs.Sites))
+		for i, site := range defs.Sites {
+			sources[i] = flow.CopySource(site)
 		}
-		values := g.Scope.Files[at.Path].Values
-		if values == nil {
-			break
-		}
-		expr := values.Values[at.Span]
-		if expr.Op != ir.AliasValue && expr.Op != ir.MemberValue {
-			break
-		}
-		cache[at] = nil
-		chain = append(chain, at)
-		for expr.Op == ir.AliasValue {
-			at.Span = expr.Input
-			expr = values.Values[at.Span]
-		}
-		// Only a statically bound module member (including a destructured
-		// import) has a name proof here. Instance members await inference.
-		if expr.Op != ir.ValueName && expr.Op != ir.MemberValue {
-			break
-		}
-		b := g.Names[at]
-		if len(b.Targets) > 1 {
-			break
-		}
-		if targets = functions(g, b); len(targets) > 0 {
-			targets[0].Confidence = targets[0].Confidence.Weaker(ir.Constrained)
-			break
-		}
-		at = b.ValueSite
+		return r.join(at.Path, sources)
 	}
-	for _, site := range chain {
-		cache[site] = targets
+	// A lexical alias can be outside this CFG, for example an exported
+	// constant. Mutable writes have no such fallback through Copies.
+	return r.operand(g.Names[at].ValueSite)
+}
+
+// +spec=A flow join needs evidence from every alternative. Deduplicate
+// declarations and expression sites separately until receivers are known.
+// +link=component://docs/analysis.md#方法值与调用签名
+func (r *callableResolver) join(path string, sites []ir.Span) (ir.CallableBinding, error) {
+	if len(sites) == 1 {
+		return r.operand(ir.SourceLocation{Path: path, Span: sites[0]})
 	}
-	return targets
+	var out ir.CallableBinding
+	seen := map[ir.SourceLocation]bool{}
+	for _, site := range sites {
+		b, err := r.operand(ir.SourceLocation{Path: path, Span: site})
+		if err != nil || b.SourceCount() == 0 {
+			return ir.CallableBinding{}, err
+		}
+		if err := r.graph.ChargeFlow(b.SourceCount()); err != nil {
+			return ir.CallableBinding{}, err
+		}
+		out.Targets = append(out.Targets, b.Targets...)
+		for _, source := range b.Operands {
+			if !seen[source] {
+				seen[source] = true
+				out.Operands = append(out.Operands, source)
+			}
+		}
+	}
+	out.Targets = uniqueBindingTargets(out.Targets)
+	return out, nil
+}
+
+func (r *callableResolver) operand(at ir.SourceLocation) (ir.CallableBinding, error) {
+	if at.End <= at.Start {
+		return ir.CallableBinding{}, nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return ir.CallableBinding{}, err
+	}
+	if b, ok := r.cache[at]; ok {
+		return b, nil
+	}
+	flow := r.graph.Scope.Files[at.Path].Values
+	if flow == nil {
+		return ir.CallableBinding{}, nil
+	}
+	if err := r.graph.ChargeFlow(1); err != nil {
+		return ir.CallableBinding{}, err
+	}
+	// An unfinished entry cuts recursive copies. A cycle cannot prove
+	// the complete set, even when another branch has a named target.
+	r.cache[at] = ir.CallableBinding{}
+	expr := flow.Values[at.Span]
+	var b ir.CallableBinding
+	var err error
+	switch expr.Op {
+	case ir.AliasValue:
+		b, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
+	case ir.ChoiceValue:
+		b, err = r.join(at.Path, []ir.Span{expr.Input, expr.Alternative})
+	case ir.ValueName, ir.MemberValue:
+		name, known := r.graph.Names[at]
+		if !known && expr.Op == ir.MemberValue && expr.Selector.End != 0 {
+			b.Operands = []ir.SourceLocation{at}
+		} else if len(name.Targets) <= 1 {
+			b.Targets = functions(r.graph, name)
+			if len(b.Targets) == 0 {
+				b, err = r.copies(at, false)
+			} else {
+				b.Targets[0].Confidence = b.Targets[0].Confidence.Weaker(ir.Constrained)
+			}
+		}
+	}
+	r.cache[at] = b
+	return b, err
 }

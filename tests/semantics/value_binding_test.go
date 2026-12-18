@@ -272,12 +272,24 @@ function g<Array>(xs:Array){ xs.map(x=>x.label) }
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The function property shadows the inherited method. Its return
+	// signature identifies SpecialItem without proving a dispatch target.
+	at := strings.Index(src, "f.create().label") + len("f.create().")
+	found := false
 	for _, r := range g.Relations() {
-		if r.Kind == cg.Reads || r.Kind == cg.BindsTo {
-			if n, _ := g.Node(r.Target); n.Name == "label" {
-				t.Errorf("unproven target %+v", r)
-			}
+		n, _ := g.Node(r.Target)
+		if r.Kind == cg.Calls && n.Name == "create" {
+			t.Errorf("unproven call %+v", r)
 		}
+		if (r.Kind == cg.Reads || r.Kind == cg.BindsTo) && n.Name == "label" {
+			if r.Location.StartByte != at || n.QualifiedName != "SpecialItem.label" {
+				t.Errorf("unproven target %s %+v", n.QualifiedName, r)
+			}
+			found = found || r.Kind == cg.Reads
+		}
+	}
+	if !found {
+		t.Fatal("missing property result read")
 	}
 }
 
@@ -516,6 +528,7 @@ func TestCallbackMemberDependencies(t *testing.T) {
 		strings.Index(src, "row.store.save"):             cg.Calls,
 		strings.Index(src, "s.store.save"):               cg.Calls,
 		strings.Index(src, "s.store.save") + len("s."):   cg.Reads,
+		strings.Index(src, "s.store()") + len("s."):      cg.Reads,
 	}
 	for _, r := range g.Relations() {
 		if r.Location.Path != "app.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {

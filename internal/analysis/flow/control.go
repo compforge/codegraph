@@ -62,6 +62,9 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			}
 		}
 	}
+	if f.Values != nil {
+		retainCopySources(flow, f.Values, needed)
+	}
 	for i := range flow.Blocks {
 		block := &flow.Blocks[i]
 		accesses := block.Accesses[:0]
@@ -78,5 +81,48 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			}
 		}
 		block.UnknownWrites = unknown
+	}
+}
+
+// +spec=A demanded copy needs its source at the write, transitively.
+// Preserve all writes to each such name before slicing the flow graph.
+// +link=component://docs/analysis.md#方法值与调用签名
+func retainCopySources(flow *ir.ControlFlow, values *ir.ValueFlow, needed map[string]bool) {
+	writes := map[string][]ir.Span{}
+	var pending []ir.Span
+	for _, block := range flow.Blocks {
+		for _, a := range block.Accesses {
+			if a.Kind != ir.StoreName {
+				continue
+			}
+			at := values.CopySource(a.Span)
+			if needed[a.Variable.Name] {
+				pending = append(pending, at)
+			} else {
+				writes[a.Variable.Name] = append(writes[a.Variable.Name], at)
+			}
+		}
+	}
+	seen := map[ir.Span]bool{}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		at := pending[last]
+		pending = pending[:last]
+		if seen[at] {
+			continue
+		}
+		seen[at] = true
+		expr := values.Values[at]
+		switch expr.Op {
+		case ir.AliasValue:
+			pending = append(pending, expr.Input)
+		case ir.ChoiceValue:
+			pending = append(pending, expr.Input, expr.Alternative)
+		case ir.ValueName:
+			if !needed[expr.Name] {
+				needed[expr.Name] = true
+				pending = append(pending, writes[expr.Name]...)
+			}
+		}
 	}
 }

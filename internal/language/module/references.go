@@ -18,7 +18,7 @@ func (r Rules) references(ctx context.Context, g *ir.Graph, paths []string, limi
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
 				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
-				for _, match := range selectUse(g.Scope.Files, selected, ref.Kind).Members {
+				for _, match := range selectUse(g.Scope.Files, selected, ref.UseKind()).Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
 				}
 			}

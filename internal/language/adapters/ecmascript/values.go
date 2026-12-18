@@ -240,7 +240,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			if ann := field("type"); ann != nil {
 				flow.Values[at] = types.valueType(ann)
 			} else if init := field("value"); init != nil {
-				flow.Values[at] = ir.ValueExpr{Op: ir.AliasValue, Input: operand(init)}
+				flow.Values[at] = ir.ValueExpr{Op: ir.DefaultValue, Input: operand(init)}
 			}
 		case "property_signature":
 			types.recordLiterals(n)
@@ -367,7 +367,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			switch fn.Type(lang) {
 			case "identifier":
-				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Name: fn.Text(f.Source), Input: syntax.NodeSpan(fn)}
+				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Name: fn.Text(f.Source), Input: operand(fn)}
 			case "member_expression":
 				member := flow.Values[syntax.NodeSpan(fn)]
 				if member.Op != ir.MemberValue {

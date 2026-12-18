@@ -132,8 +132,16 @@ func (r flowReader) walk(n *gts.Node, out *[]flowAction) {
 			*out = append(*out, flowAction{kind: writeName, variable: v, site: site})
 			// Immutable aliases already have an initializer in ValueFlow.
 			copyValue := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != ir.AliasValue
-			if copyValue && right != nil && right.Type(r.lang) == "identifier" {
-				r.file.Values.RecordCopy(site, syntax.NodeSpan(right), right.Text(r.file.Source))
+			if copyValue && right != nil {
+				input := syntax.InitializerSite(right, r.lang)
+				expr := r.file.Values.Values[input]
+				if right.Type(r.lang) == "identifier" {
+					expr = ir.ValueExpr{Op: ir.ValueName, Name: right.Text(r.file.Source)}
+				}
+				switch expr.Op {
+				case ir.ValueName, ir.MemberValue, ir.ChoiceValue, ir.AliasValue:
+					r.file.Values.RecordCopy(site, input, expr)
+				}
 			}
 		} else if left != nil && (left.Type(r.lang) == "member_expression" || left.Type(r.lang) == "subscript_expression") {
 			r.memberWrite(left, out)

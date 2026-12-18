@@ -10,14 +10,16 @@ import (
 // +link=component://docs/analysis.md#上下文类型
 func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
 	source := param.Source
-	var contract, receiver ir.Type
-	var target bindingTarget
+	var contract ir.Type
 	var err error
 	if source.Call.End == 0 {
 		contract, err = v.declared(f, source.Annotation, read)
 	} else {
 		call := f.Values.Values[source.Call]
-		target, receiver = v.callBinding(f, call, member)
+		callee, receiver, resolveErr := v.callSignature(f, call, read, member)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
 		if model, ok := v.libraryMethod(receiver, call.Name); ok && source.Slot == 0 && param.Member == "" {
 			t, err := v.instantiate(model.Callback.Parameter(param.Position), libraryBindings(receiver), read)
 			if err != nil || !t.Known() {
@@ -26,12 +28,9 @@ func (v *valueResolver) expectedType(f ir.Facts, param ir.ParameterContext, read
 			t.Confidence = t.Confidence.Weaker(receiver.Confidence).Weaker(ir.Constrained)
 			return ir.TypeSet{t}, nil
 		}
-		if !target.IsDeclaration() {
-			return nil, nil
-		}
-		binding := ir.ArgumentBinding{Site: ir.SourceLocation{Path: f.Path, Span: source.Call}, Callee: target.Ref, Slot: source.Slot}
-		contract, err = v.instantiate(binding.Parameter(v.graph), v.bindings(receiver, target.Ref, ir.SourceLocation{Path: f.Path, Span: call.Application}), read)
-		contract.Confidence = contract.Confidence.Weaker(target.Confidence)
+		callee = v.atCall(callee, ir.SourceLocation{Path: f.Path, Span: call.Application})
+		contract, err = v.functionParameter(callee, source.Slot, read)
+		contract.Confidence = contract.Confidence.Weaker(callee.Confidence)
 	}
 	if err == nil {
 		contract, err = v.evaluate(contract, read)
@@ -100,9 +99,12 @@ func (v *valueResolver) objectParameter(owner ir.Type, param ir.ParameterContext
 }
 
 func (v *valueResolver) callbackResult(f ir.Facts, at ir.Span, read inference.ReadType) (ir.Type, error) {
-	if f.Values.Values[at].Op == ir.ValueName {
-		b := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: at}]
-		return v.resultType(b.Targets, ir.Type{}, ir.CallResult, ir.SourceLocation{}, read)
+	if f.Values.Values[at].Op != 0 {
+		t, err := v.operandSignature(f, at, read)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		return v.invoke(t, ir.SourceLocation{}, read)
 	}
 	return v.readType(ir.ResultKey(f.Path, at), read)
 }
