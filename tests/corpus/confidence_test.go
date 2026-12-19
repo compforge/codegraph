@@ -7,7 +7,7 @@ import (
 
 func TestTierScoringAndIndependentTargetSet(t *testing.T) {
 	for _, tier := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative, legacyCandidate} {
-		e := evaluation{Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
+		e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
 		loc := cg.Location{Path: "a", StartByte: 10, EndByte: 12}
 		truth := map[string]occurrence{location(loc).key(): {Site: location(loc), Target: "good", Class: "internal"}}
 		relations := []cg.Relation{

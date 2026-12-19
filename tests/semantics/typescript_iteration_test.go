@@ -155,6 +155,45 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 		name, body string
 		want       []string
 	}{
+		{"settled annotation", `const x: PromiseSettledResult<Item> = missing; if(x.status==="fulfilled") x.value.save()`, item},
+		{"settled nested", `let xs: PromiseSettledResult<{rows:Item[]}>[]; const x=xs[0]!; const ys=x.status==="fulfilled"?x.value.rows:[item]; ys.some(y=>y.save())`, item},
+		{"settled negative", `const x: PromiseSettledResult<Item> = missing; if(x.status==="rejected") return; x.value.save()`, item},
+		{"settled presence", `const x: PromiseSettledResult<Item> = missing; if("value" in x) x.value.save()`, item},
+		{"settled aliases", `type Outcome<T> = PromiseFulfilledResult<T> | PromiseRejectedResult; const x:Outcome<Item>=missing; if(x.status==="fulfilled") x.value.save()`, item},
+		{"settled union payload", `const xs=await Promise.allSettled([item,other]); for(const x of xs) if(x.status==="fulfilled") x.value.save()`, []string{"Item.save", "Other.save"}},
+		{"settled unguarded", `const x: PromiseSettledResult<Item> = missing; x.value.save()`, nil},
+		{"settled rejected", `const x: PromiseSettledResult<Item> = missing; if(x.status==="rejected") x.value.save()`, nil},
+		{"settled shadowed type", `type PromiseSettledResult<T>={value:Other}; const x:PromiseSettledResult<Item>=missing; x.value.save()`, other},
+		{"settled tuple", `const [,x]=await Promise.allSettled([other,load()]); if(x.status==="fulfilled") x.value.save()`, item},
+		{"settled unknown sibling", `const [,x]=await Promise.allSettled([missing,other]); if(x.status==="fulfilled") x.value.save()`, other},
+		{"settled iterable", `const xs=await Promise.allSettled(stream); xs.flatMap(x=>x.status==="fulfilled"?[x.value]:[]).map(y=>y.save())`, item},
+		{"settled field", `class Queue {
+			private readonly tasks = new Map<string, Promise<{row:Item}>>()
+			async flush(){
+				const tasks=await Promise.allSettled(this.tasks.values())
+				const rows=tasks.flatMap(t=>(t.status==="fulfilled"?[t.value.row]:[]))
+				await Promise.allSettled(rows.map(row=>row.save()))
+			}
+		}`, item},
+		{"private write preserves readonly neighbor", `class Queue {
+			#limit: number
+			readonly tasks=new Set<Item>()
+			constructor(){this.#limit=1}
+			flush(){this.tasks.forEach(x=>x.save())}
+		}`, item},
+		{"computed write invalidates readonly field", `class Queue {
+			readonly tasks=new Set<Item>()
+			constructor(key:string,next:Set<Item>){this[key]=next}
+			flush(){this.tasks.forEach(x=>x.save())}
+		}`, nil},
+		{"readonly initializer reassigned", `class Queue {
+			readonly tasks=new Set<Item>()
+			constructor(next:Set<Item>){this.tasks=next}
+			flush(){this.tasks.forEach(x=>x.save())}
+		}`, nil},
+		{"settled array", `const xs=await Promise.allSettled(pending); for(const x of xs) if(x.status!=="rejected") x.value.save()`, item},
+		{"settled before await", `const xs=Promise.allSettled(pending); const x=xs[0]; if(x.status==="fulfilled") x.value.save()`, nil},
+		{"settled shadowed value", `const Promise=custom; const [x]=await Promise.allSettled([item]); if(x.status==="fulfilled") x.value.save()`, nil},
 		{"position", `const [x]=await Promise.all([load(),other]); x.save()`, item},
 		{"unknown sibling", `const [,x]=await Promise.all([missing,load()]); x.save()`, item},
 		{"plain value", `const xs=await Promise.all([load(),other]); xs[1].save()`, other},

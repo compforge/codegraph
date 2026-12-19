@@ -112,3 +112,47 @@ func TestSourceMappingBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// +case=An explicit resolution, even an empty one, takes priority over
+// treating an import as an opaque package key.
+// +link=component://docs/analysis.md#索引签名
+func TestManifestIndexKey(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "app.ts", Content: []byte(`import {key} from "external-sdk"
+import type {Row} from "./model"
+export function run(rows:Record<string,Row>){rows[key]?.save()}`)},
+		{Path: "model.ts", Content: []byte("export class Row {save(){}}")},
+		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
+	}
+	extractor, err := cg.NewExtractor(cg.ExtractionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := extractor.Extract(t.Context(), docs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mapped := range []bool{false, true} {
+		var opts cg.Options
+		if mapped {
+			opts.ResolutionContext.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
+		}
+		g, _, err := cg.Build(t.Context(), "index", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		for _, edge := range g.Relations() {
+			if edge.Kind == cg.Calls {
+				target, _ := g.Node(edge.Target)
+				if target.QualifiedName != "Row.save" || edge.Confidence != cg.Constrained {
+					t.Fatalf("unexpected dispatch %+v", edge)
+				}
+				calls++
+			}
+		}
+		if mapped && calls != 0 || !mapped && calls != 1 {
+			t.Fatalf("mapped=%t: got %d calls", mapped, calls)
+		}
+	}
+}

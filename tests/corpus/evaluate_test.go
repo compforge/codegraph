@@ -187,11 +187,14 @@ func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle, nodeKeys ma
 		b.tier(c)
 	}
 	e.Bindings[kind] = b
-	scores, candidates := map[string]targetScore{}, map[string]map[string]bool{}
+	scores, candidates := map[string]targetScore{}, map[site]map[string]bool{}
 	sourceUses := map[string]bool{}
+	targetPaths := map[string]string{}
 	for _, n := range a.Nodes {
 		if n.Kind.IsOccurrence() {
 			sourceUses[n.ID] = true
+		} else if n.Location != nil {
+			targetPaths[n.ID] = n.Location.Path
 		}
 	}
 	for _, edge := range a.Relations {
@@ -201,12 +204,13 @@ func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle, nodeKeys ma
 		if edge.Kind != kind {
 			continue
 		}
-		key := location(edge.Location).key()
+		at := location(edge.Location)
+		key := at.key()
 		// Target-set size measures topology independently of confidence grading.
-		if candidates[key] == nil {
-			candidates[key] = map[string]bool{}
+		if candidates[at] == nil {
+			candidates[at] = map[string]bool{}
 		}
-		candidates[key][edge.Target] = true
+		candidates[at][edge.Target] = true
 		tier := b.tier(edge.Confidence)
 		want, exists := truth[key]
 		if !exists || want.Class == "runtime_dispatch" || want.Class == "unknown" {
@@ -230,6 +234,7 @@ func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle, nodeKeys ma
 			e.Findings = append(e.Findings, finding{Category: "target_difference/" + string(kind), Site: want.Site, Expected: want.Target, Actual: edge.Target, Confidence: edge.Confidence, Evidence: edge.Evidence})
 		}
 	}
+	measureSymbolTargets(e, o, kind, truth, candidates, nodeKeys, targetPaths)
 	for _, set := range candidates {
 		b.MaxTargets = max(b.MaxTargets, len(set))
 	}

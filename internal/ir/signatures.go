@@ -64,13 +64,14 @@ func (s Signature) Result() Type {
 
 // Library supplies type evidence without introducing declarations into the build.
 type Library struct {
-	Array LibraryType
-	Types map[IntrinsicType]LibraryType
+	Layers map[TypeLayer]LibraryType
+	Types  map[IntrinsicType]LibraryType
 }
 
 type LibraryType struct {
 	Constructor SlotConstraints
 	Methods     map[string]LibraryMethod
+	Properties  map[string]*Type // Required fields, with the same model slots as methods.
 	Iteration   Type
 }
 
@@ -83,7 +84,9 @@ type LibraryMethod struct {
 	// Flatten removes nested array layers from the result. Mapped
 	// results use one layer. Other calls accept an optional depth.
 	Collect IterationMode
-	Flatten bool
+	// CollectedElement optionally shapes each yielded value using model slot zero.
+	CollectedElement *Type
+	Flatten          bool
 }
 
 // Argument locates the callback in the outer call. ElementParameter and
@@ -99,7 +102,8 @@ type LibraryCallback struct {
 // IndexSignature retains the value type at its definition. A finite
 // domain admits just its named keys, never an arbitrary string.
 type IndexSignature struct {
-	Key   IntrinsicType
-	Names []string
-	Value ExpressionKey
+	Domain ExpressionKey // deferred key type when Key and Names are not known at extraction
+	Key    IntrinsicType
+	Names  []string
+	Value  ExpressionKey
 }

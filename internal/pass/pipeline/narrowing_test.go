@@ -173,6 +173,44 @@ function run(r: Result) { if (r.kind === "a") return r.message; return r.message
 	t.Fatal("missing inference pass")
 }
 
+// +case=The path excludes a category before inference. A captured
+// use inherits the guard without changing the parameter declaration.
+// +link=component://docs/analysis.md#运行时类型检查
+func TestRuntimeGuardStages(t *testing.T) {
+	const src = `import {Row} from "./model"
+export function later(x: Row | number) {
+  if (typeof x === "number") return
+  return () => x.save()
+}`
+	c := startProgram(t, map[string]string{"use.ts": src, "model.ts": "export class Row { save(){} }"})
+	at := strings.Index(src, "x.save")
+	key := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: at, End: at + 1}}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "flow conditions":
+			cond := c.Conditions[key.Path][key.Span]
+			if len(cond) != 1 || cond[0].Kind != ir.RuntimeCheck || !cond[0].Positive || cond[0].Kinds != ir.AnyRuntimeKind&^ir.MayBeNumber {
+				t.Fatalf("conditions: %+v", cond)
+			}
+			if _, ok := c.Values.Lookup(key); ok {
+				t.Fatal("early value")
+			}
+		case "inference":
+			start := strings.Index(src, "x:")
+			decl := c.Values.Read(ir.DeclarationTypeKey(key.Path, ir.Span{Start: start, End: start + 1}))
+			got := c.Values.Read(key)
+			if len(decl) != 1 || decl[0].Compound == nil || len(got) != 1 || got[0].Symbol.Anchor.Path != "model.ts" {
+				t.Fatalf("declaration %v, load %v", decl, got)
+			}
+			return
+		}
+	}
+	t.Fatal("missing inference pass")
+}
+
 // +case=Flow establishes the container at this load. Inference preserves
 // the declared top type and solves the element from the predicate separately.
 // +link=component://docs/analysis.md#部分类型信息
@@ -197,7 +235,7 @@ export function isRow(x: unknown): x is Row { return x instanceof Row }`
 		switch step.name {
 		case "flow conditions":
 			guards := c.Conditions["use.ts"][load]
-			if len(guards) != 1 || guards[0].Kind != ir.ArrayCheck || !guards[0].Positive {
+			if len(guards) != 1 || guards[0].Kind != ir.RuntimeCheck || guards[0].Kinds != ir.MayBeArray || !guards[0].Positive {
 				t.Fatalf("guards: %+v", guards)
 			}
 		case "inference":
@@ -243,7 +281,7 @@ export function run(row:Row, flag:boolean){
 		switch step.name {
 		case "flow conditions":
 			cond := c.Conditions["app.ts"][load]
-			if len(cond) != 1 || cond[0].Kind != ir.NullishCheck || cond[0].Nullability != ir.MayBePresent || !cond[0].Positive {
+			if len(cond) != 1 || cond[0].Kind != ir.RuntimeCheck || cond[0].Kinds != ir.MayBePresent || !cond[0].Positive {
 				t.Fatalf("guard: %+v", cond)
 			}
 			if _, ok := c.Values.Lookup(key); ok {

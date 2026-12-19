@@ -76,26 +76,61 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 	return DirectField(t, field, direct), nil
 }
 
-func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
-	if at.End == 0 {
-		return ir.Selection{}, nil
+// +spec=Enumeration can follow a chain of pure object copies. Extra
+// fields or spreads could introduce a different value type. No named
+// property or index signature is added to the copy.
+// +link=component://docs/analysis.md#索引签名
+func (p ObjectLookup) EnumerationSource(t ir.Type) (ir.Type, error) {
+	seen := map[ir.ExpressionKey]bool{}
+	for t.Structural.Path != "" && len(t.Layers) == 0 && len(t.Filters) == 0 {
+		obj, ok := p.Literal(t.Structural)
+		if !ok || obj.Filter != nil || len(obj.Fields) != 0 || len(obj.Spreads) != 1 {
+			break
+		}
+		if seen[t.Structural] {
+			return ir.Type{}, nil
+		}
+		seen[t.Structural] = true
+		if err := p.Charge(1); err != nil {
+			return ir.Type{}, err
+		}
+		base, err := p.spreadSource(t, ir.ExpressionKey{Path: t.Structural.Path, Span: obj.Spreads[0]})
+		if err != nil || !base.Known() {
+			return ir.Type{}, err
+		}
+		t = base
 	}
-	site := ir.ExpressionKey{Path: t.Structural.Path, Span: at}
+	return t, nil
+}
+
+func (p ObjectLookup) spreadSource(t ir.Type, site ir.ExpressionKey) (ir.Type, error) {
+	if site.End == 0 {
+		return ir.Type{}, nil
+	}
 	base, err := p.Read(site)
 	if err != nil || !base.Known() {
-		return ir.Selection{}, err
+		return ir.Type{}, err
 	}
 	base, err = Substitute(base, t.Bindings, p.Read, p.Charge)
 	if err != nil || !base.Known() {
-		return ir.Selection{}, err
+		return ir.Type{}, err
 	}
 	if base.Parameter.Valid() || base.Compound != nil {
 		base, err = p.Apparent(base)
 		if err != nil || !base.Known() {
-			return ir.Selection{}, err
+			return ir.Type{}, err
 		}
 	}
 	base.Confidence = base.Confidence.Weaker(t.Confidence)
+	return base, nil
+}
+
+func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
+	site := ir.ExpressionKey{Path: t.Structural.Path, Span: at}
+	base, err := p.spreadSource(t, site)
+	if err != nil || !base.Known() {
+		return ir.Selection{}, err
+	}
 	s, err := p.spreadField(base, name, soleSource, visited)
 	if err != nil || !s.Known || p.AtRead == nil {
 		return s, err
@@ -172,7 +207,7 @@ func DirectField(t ir.Type, field ir.ObjectField, present bool) ir.Selection {
 	case field.Value.End != 0:
 		s.Operand = ir.ExpressionKey{Path: path, Span: field.Value}
 		if field.Key.End != 0 {
-			s.Property = &ir.SourceLocation{Path: path, Span: field.Key}
+			s.Property = &ir.PropertySite{SourceLocation: ir.SourceLocation{Path: path, Span: field.Span}, Key: field.Key}
 		}
 	default:
 		return ir.Selection{}

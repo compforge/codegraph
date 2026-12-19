@@ -11,8 +11,8 @@ type DefinitionSet struct {
 	MayBeUnbound bool
 }
 
-// CaptureSite retains the outer definitions until membership is known.
-// Only reads of objects with writes need a member stability check.
+// CaptureSite ties a deferred read to a unique creation point for
+// subsequent member and condition stability checks.
 type CaptureSite struct {
 	Point       FlowPoint
 	Definitions DefinitionSet

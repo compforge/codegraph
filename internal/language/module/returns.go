@@ -1,6 +1,9 @@
 package module
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
@@ -65,6 +68,9 @@ func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, mode valueJ
 		return nil, nil
 	}
 	result := types.Join(parts)
+	if mode == literalJoin && len(sites) > 1 {
+		return v.commonRecord(result)
+	}
 	if mode == asyncJoin {
 		result.Layers = append([]ir.TypeLayer{ir.PromiseLayer}, result.Layers...)
 	}
@@ -94,4 +100,80 @@ func (v *valueResolver) asyncResult(t ir.Type) (ir.Type, error) {
 	result := types.Join(parts)
 	result.Confidence = result.Confidence.Weaker(t.Confidence)
 	return result, nil
+}
+
+// +spec=Only reduce fresh literals against an existing equivalent record.
+// Independently written sibling literals keep their origins. Use detached
+// syntax facts so a pending solver input cannot change the chosen origin.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func (v *valueResolver) commonRecord(t ir.Type) (ir.TypeSet, error) {
+	if t.Compound == nil || t.Compound.Kind != ir.Union || t.Fresh || t.Nullable || len(t.Filters) != 0 || t.Presence != ir.DeclaredPresence {
+		return ir.TypeSet{t}, nil
+	}
+	parts := t.Compound.Parts
+	if err := v.graph.Values.Charge(len(parts)); err != nil {
+		return nil, err
+	}
+	var shape map[string]ir.IntrinsicType
+	if !slices.ContainsFunc(parts, func(part ir.Type) bool { return part.Fresh }) {
+		return ir.TypeSet{t}, nil
+	}
+	for i, part := range parts {
+		fields, err := v.scalarFields(part)
+		if err != nil {
+			return nil, err
+		}
+		if len(fields) == 0 || i > 0 && !maps.Equal(shape, fields) {
+			return ir.TypeSet{t}, nil
+		}
+		shape = fields
+	}
+	first := parts[0]
+	first.Layers = t.Layers
+	first.Confidence = t.Confidence
+	first.Fresh = t.Fresh
+	return ir.TypeSet{first}, nil
+}
+
+func (v *valueResolver) scalarFields(t ir.Type) (map[string]ir.IntrinsicType, error) {
+	at := t.Structural
+	if at.Path == "" || t.Nullable || len(t.Layers) > 0 || len(t.Filters) > 0 || t.Presence != ir.DeclaredPresence {
+		return nil, nil
+	}
+	f := v.files[at.Path]
+	flow := f.Values
+	fields := map[string]ir.IntrinsicType{}
+	add := func(name string, site ir.Span) bool {
+		x := flow.Values[site]
+		if x.Op != ir.IntrinsicValue || x.Literal != nil || x.Nullable || x.Optional || len(x.Layers) > 0 || (x.Intrinsic != ir.Number && x.Intrinsic != ir.String) {
+			return false
+		}
+		fields[name] = x.Intrinsic
+		return true
+	}
+	if obj, ok := flow.Literals[at.Span]; ok {
+		if len(obj.Spreads) != 0 || obj.Filter != nil {
+			return nil, nil
+		}
+		if err := v.graph.Values.Charge(len(obj.Fields)); err != nil {
+			return nil, err
+		}
+		for name, field := range obj.Fields {
+			if field.Declaration >= 0 || !add(name, field.Value) {
+				return nil, nil
+			}
+		}
+	} else {
+		props := flow.Properties[at.Span]
+		if err := v.graph.Values.Charge(len(props)); err != nil {
+			return nil, err
+		}
+		for name, required := range props {
+			ids := flow.Objects[at.Span][name]
+			if !required || len(ids) != 1 || !add(name, f.Declarations[ids[0]].NameSpan) {
+				return nil, nil
+			}
+		}
+	}
+	return fields, nil
 }

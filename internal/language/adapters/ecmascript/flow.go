@@ -16,6 +16,7 @@ type flowReader struct {
 	body           Span
 	capture        func(ir.FlowAccess)
 	capturedWrites map[ir.FlowVariable]bool
+	initializers   map[ir.FlowVariable]*gts.Node
 	fieldWrites    map[Span]map[string]bool
 }
 
@@ -23,7 +24,8 @@ func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 	program := ir.StructuredFlow{{}}
 	r := flowReader{
 		file: f, lang: tree.Language(), program: &program,
-		parameters: map[Span][]ir.FlowAction{}, capturedWrites: map[ir.FlowVariable]bool{},
+		initializers: map[ir.FlowVariable]*gts.Node{},
+		parameters:   map[Span][]ir.FlowAction{}, capturedWrites: map[ir.FlowVariable]bool{},
 	}
 	// Parameters enter the function already initialized, before block locals.
 	for _, b := range f.Lexical.Bindings {
@@ -52,6 +54,7 @@ func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 	// Independent bodies have no execution order. A nested writer can
 	// replace a captured value even when the outer CFG sees no store.
 	if len(r.capturedWrites) != 0 {
+		f.Values.CapturedWrites = r.capturedWrites
 		for site := range f.Values.WriteSources {
 			if _, member := f.Values.MemberWrites[site]; member {
 				continue
@@ -207,8 +210,9 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 			site := syntax.NodeSpan(left)
 			*out = append(*out, r.store(v, site))
 			// Immutable aliases already have an initializer in ValueFlow.
-			hasSource := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != ir.AliasValue
-			if hasSource && right != nil {
+			if kind == "variable_declarator" && r.file.Values.Values[site].Op == ir.AliasValue {
+				r.initializers[v] = n
+			} else if right != nil && (kind == "assignment_expression" || kind == "variable_declarator") {
 				r.recordWrite(site, right)
 			}
 		} else if left != nil && (left.Type(r.lang) == "member_expression" || left.Type(r.lang) == "subscript_expression") {
@@ -292,8 +296,8 @@ func (r flowReader) split(condition, yes, no *gts.Node, out *[]ir.FlowAction) {
 	*out = append(*out, arms)
 }
 
-func (r flowReader) condition(n *gts.Node) *ir.BranchCondition {
-	c := &ir.BranchCondition{Site: syntax.NodeSpan(n)}
+func (r flowReader) unwrapCondition(n *gts.Node) (*gts.Node, bool) {
+	negate := false
 unwrap:
 	for n != nil && n.NamedChildCount() == 1 {
 		switch n.Type(r.lang) {
@@ -302,12 +306,18 @@ unwrap:
 			if op := n.ChildByFieldName("operator", r.lang); op == nil || op.Text(r.file.Source) != "!" {
 				break unwrap
 			}
-			c.Negate = !c.Negate
+			negate = !negate
 		default:
 			break unwrap
 		}
 		n = n.NamedChild(0)
 	}
+	return n, negate
+}
+
+func (r flowReader) condition(n *gts.Node) *ir.BranchCondition {
+	c := &ir.BranchCondition{Site: syntax.NodeSpan(n)}
+	n, c.Negate = r.unwrapCondition(n)
 	if n != nil && n.Type(r.lang) == "binary_expression" {
 		if op := n.ChildByFieldName("operator", r.lang); op != nil {
 			switch op.Text(r.file.Source) {
@@ -321,7 +331,36 @@ unwrap:
 	}
 	r.walk(n, &c.Actions)
 	c.Test = r.test(n)
+	r.conditionAliases(c.Test)
 	return c
+}
+
+// +spec=Only inspect unannotated const initializers used by a truth test.
+// +why=The initializer already ran at its store. Replaying its actions at
+// the branch would move reads and writes across intervening statements.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func (r flowReader) conditionAliases(test *ir.BranchTest) {
+	for test != nil && test.Guard.Kind == ir.Truthiness && test.Guard.Path == "" && test.Guard.Member == "" {
+		v := test.Guard.Variable
+		decl := r.initializers[v]
+		if decl == nil {
+			return
+		}
+		delete(r.initializers, v)
+		expr, negate := r.unwrapCondition(decl.ChildByFieldName("value", r.lang))
+		test = r.test(expr)
+		if test == nil || test.Guard.Kind == ir.InstanceOf {
+			return
+		}
+		guard := test.Guard
+		guard.Positive = negate == test.Negate
+		values := r.file.Values
+		if values.ConditionAliases == nil {
+			values.ConditionAliases = map[ir.FlowAccess]*ir.Guard{}
+		}
+		store := ir.FlowAccess{Kind: ir.StoreName, Variable: v, Span: syntax.NodeSpan(decl.ChildByFieldName("name", r.lang))}
+		values.ConditionAliases[store] = &guard
+	}
 }
 
 func (r flowReader) test(n *gts.Node) *ir.BranchTest {

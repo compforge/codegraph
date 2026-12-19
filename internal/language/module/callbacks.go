@@ -155,7 +155,9 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 	m := use.Members[0]
 	source := v.files[m.Path]
 	decl := source.Declarations[m.Declaration]
-	if source.Values == nil || decl.Method != nil && len(decl.Method.TypeParameters) > 0 {
+	// A generic method keeps its own parameters symbolic. The receiver
+	// can still bind outer parameters and the method can supply bounds.
+	if source.Values == nil {
 		return ir.Type{}, nil
 	}
 	if use.Receiver.Structural.Path == "" && (decl.Parent < 0 || source.Declarations[decl.Parent].Kind != "interface") {

@@ -8,12 +8,12 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
-	lookup := types.ObjectLookup{
+func (v *valueResolver) objectLookup(read inference.ReadType) types.ObjectLookup {
+	return types.ObjectLookup{
 		Projection: v.projection(read), AtRead: v.atMemberRead, Members: v.lookupMembers,
 		Apparent: func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
 		Record: func(base ir.Type) (map[string]bool, bool) {
-			shape := v.properties(base)
+			shape := v.directProperties(base)
 			if shape != nil {
 				return shape, true
 			}
@@ -24,9 +24,14 @@ func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inferen
 		},
 		Literal: v.objectLiteral,
 	}
-	selected, err := lookup.Select(t, name)
+}
+
+func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
+	selected, err := v.objectLookup(read).Select(t, name)
 	if err == nil && selected.Known && !selected.HasResult() {
-		_, selected.BuiltinMethod = v.libraryMethod(t, name)
+		model := v.libraryMember(t, name)
+		_, selected.BuiltinMethod = model.Methods[name]
+		selected.BuiltinProperty = model.Properties[name]
 	}
 	if err != nil || !selected.Known || selected.HasResult() || len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return selected, err
@@ -62,15 +67,7 @@ func (v *valueResolver) computedBaseMember(t ir.Type, expr ir.ValueExpr, name st
 	}
 	v.activeBases[ref] = true
 	defer delete(v.activeBases, ref)
-	base, err := v.declared(v.files[ref.Path], expr, read)
-	if err != nil {
-		return ir.Selection{}, err
-	}
-	frames := t.Bindings
-	if t.Application.Path != "" {
-		frames = append(ir.TypeMapper{v.substitution(ref, t.Application)}, frames...)
-	}
-	base, err = v.instantiate(base, frames, read)
+	base, err := v.baseApplication(t, expr, read)
 	if err != nil {
 		return ir.Selection{}, err
 	}
@@ -82,6 +79,19 @@ func (v *valueResolver) computedBaseMember(t ir.Type, expr ir.ValueExpr, name st
 	lookup := v.inference()
 	lookup.Member = v.selectNamedProperty
 	return lookup.Lookup(base, name, read)
+}
+
+func (v *valueResolver) baseApplication(t ir.Type, expr ir.ValueExpr, read inference.ReadType) (ir.Type, error) {
+	ref := t.Symbol.Anchor
+	base, err := v.declared(v.files[ref.Path], expr, read)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	frames := t.Bindings
+	if t.Application.Path != "" {
+		frames = append(ir.TypeMapper{v.substitution(ref, t.Application)}, frames...)
+	}
+	return v.instantiate(base, frames, read)
 }
 
 func (v *valueResolver) objectLiteral(site ir.ExpressionKey) (ir.ObjectLiteral, bool) {
@@ -114,7 +124,7 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 	if err != nil || !selected.Known || selected.HasResult() {
 		return selected, err
 	}
-	index, err := v.indexSelection(t, ir.String, name)
+	index, err := v.indexSelection(t, ir.String, name, read)
 	if err != nil || index.Known {
 		return index, err
 	}
@@ -226,6 +236,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	}
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	if use == pkg.Reads || use == pkg.UsesType {
+		out.BuiltinProperty = selection.BuiltinProperty
 		out.Operand = selection.Operand
 		out.Writes = selection.Writes
 	}

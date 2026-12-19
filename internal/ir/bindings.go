@@ -33,6 +33,19 @@ type NameBinding struct {
 	Targets   []BindingTarget
 }
 
+// DeclarationSite identifies the type operand shared by value loads and
+// type queries. Only an immutable export supplies a remote initializer.
+func (b NameBinding) DeclarationSite(files map[string]Facts) SourceLocation {
+	if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
+		target := b.Targets[0]
+		d := files[target.Path].Declarations[target.Declaration]
+		if d.ImmutableBinding {
+			return SourceLocation{Path: target.Path, Span: d.NameSpan}
+		}
+	}
+	return b.ValueSite
+}
+
 // BindName charges each retained operand once, including ambiguous targets.
 func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 	if _, exists := g.Names[at]; exists {
@@ -41,13 +54,7 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 	if len(b.Targets) > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
-	if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
-		target := b.Targets[0]
-		d := g.Scope.Files[target.Path].Declarations[target.Declaration]
-		if d.ImmutableBinding {
-			b.ValueSite = SourceLocation{Path: target.Path, Span: d.NameSpan}
-		}
-	}
+	b.ValueSite = b.DeclarationSite(g.Scope.Files)
 	g.Names[at] = b
 	g.proofs += len(b.Targets)
 	return nil
@@ -57,11 +64,12 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
-	BuiltinMethod bool // Every possible receiver selects a modeled method.
+	BuiltinProperty *Type // Property signature without a source declaration.
+	BuiltinMethod   bool  // Every possible receiver selects a modeled method.
 	// Parts mirror a compound receiver until the language checks the requested operation.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.
-	Property *SourceLocation
+	Property *PropertySite
 	Operand  ExpressionKey
 	Writes   *MemberSources
 	Optional bool // At least one alternative contributes absence instead of a key.
@@ -73,7 +81,7 @@ type Selection struct {
 
 // A selected value may have no declaration of its own.
 func (s Selection) HasResult() bool {
-	return s.Writes != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
+	return s.BuiltinProperty != nil || s.Writes != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified

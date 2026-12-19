@@ -455,3 +455,128 @@ export function run(row:Row, other:Other, registry:Registry<Row>){
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
 	}
 }
+
+// +case=Receiver information can arrive through an inline signature, a
+// computed index or a modeled callback. Missing alternatives cannot borrow
+// another branch's signature.
+// +link=component://docs/analysis.md#上下文类型
+func TestCallbackReceiverSources(t *testing.T) {
+	const model = `export class Row {save() {}}
+export class Other {save() {}}`
+	const api = `import {Row, Other} from "../model/items"
+export type {Row,Other}
+export function client(): { list(): Row[]; visit(fn:(row: Row)=>void):void } {throw 0}
+export function overloaded(): {list(x:number):Row[];list(x:string):Other[]} {throw 0}
+export function fetch():Promise<Row> {throw 0}
+export type Keys = "a" | "b"
+export type By<K extends string> = Record<K, Row[]>
+export function byName():Record<Keys,Row[]> {throw 0}
+export function table():Record<"a"|"b",Row[]> {throw 0}
+export function decode(raw:unknown):Row {throw 0}`
+	const head = `import {Row, Other, client, overloaded, fetch, table, decode, byName, By, Keys} from "../api/list"
+export async function run(key:"a"|"b", invalid:"a"|"c", input:Record<string,unknown>) {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"structural return", "client().list().map(x=>x.save())", row},
+		{"structural parameter", "client().visit(x=>x.save())", row},
+		{"ambiguous signature", "overloaded().list(1).map(x=>x.save())", nil},
+		{"finite choice", "table()[key].map(x=>x.save())", row},
+		{"aliased domain", "byName()[key].map(x=>x.save())", row},
+		{"alias excludes alternative", "byName()[invalid].map(x=>x.save())", nil},
+		{"generic domain", "const t:By<Keys>=missing; t[key].map(x=>x.save())", row},
+		{"generic domain isolation", "const t:By<'a'>=missing; const u:By<'b'>=missing; t.b.map(x=>x.save())", nil},
+		{"unknown domain", "const t:Record<Missing,Row[]>=missing; t.a.map(x=>x.save())", nil},
+		{"open alias", "type K=string; const t:Record<K,Row>=missing; t.a.save()", row},
+		{"partial domain", "type K='a'|Missing; const t:Record<K,Row>=missing; t.a.save()", nil},
+		{"dynamic key", "const k:string=missing; byName()[k].map(x=>x.save())", nil},
+		{"unknown enumeration", "const t:Record<Missing,Row>=missing; Object.values(t).map(x=>x.save())", nil},
+		{"aliased enumeration", "const t:Record<Keys,Row>=missing; Object.values(t).map(x=>x.save())", row},
+		{"missing alternative", "table()[invalid].map(x=>x.save())", nil},
+		{"different values", "const t:{a:Row,b:Other}=missing; t[key].save()", []string{"Other.save", "Row.save"}},
+		{"guarded index", "const raw=input[key]; if(!Array.isArray(raw)) return;raw.map(x=>decode(x)).map(x=>x.save())", row},
+		{"unguarded index", "input[key].map(x=>decode(x)).map(x=>x.save())", nil},
+		{"fulfillment", "fetch().then(x=>x.save())", row},
+		{"rejection", "fetch().then(x=>0,err=>err.save())", nil},
+		{"inner array", "const p:Promise<Row[]>=missing; p.then(xs=>xs.map(x=>x.save()))", row},
+		{"outer array", "const ps:Promise<Row>[]=missing; ps.then(x=>x.save())", nil},
+		{"custom method", "const x:{then(f:(value:Other)=>void):void}=missing; x.then(v=>v.save())", other},
+		{"explicit annotation", "fetch().then((x:Other)=>x.save())", other},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}
+
+// +case=An inner method keeps its own type parameter. Outer bindings,
+// named members and declared bounds remain usable inside the callback.
+// +link=component://docs/analysis.md#上下文类型
+func TestNestedMethodContext(t *testing.T) {
+	const model = `export class Row {save() {}}
+export class Other {save() {}}
+export interface Box<T> { row:Row; value:T }
+export interface Handler<T> {
+  handle<U>(box:Box<U>, item:T):void
+  bounded<U extends Row>(value:U):void
+  shadow<T>(value:T):void
+  overloaded<U>(value:Row):void
+  overloaded<U>(value:Other):void
+}`
+	const api = `import {Row, Other, Handler} from "../model/items"
+export type {Row, Other, Handler}
+export function register(options:{handler:Handler<Other>}):void {}`
+	const head = `import {Row, Other, Handler, register} from "../api/list"
+export function run() {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"known member", "register({handler:{handle:async box=>box.row.save()}})", row},
+		{"outer argument", "register({handler:{handle:(_,item)=>item.save()}})", other},
+		{"nested pattern", "register({handler:{handle:({row})=>row.save()}})", row},
+		{"bound", "register({handler:{bounded:x=>x.save()}})", row},
+		{"unbound", "register({handler:{handle:box=>box.value.save()}})", nil},
+		{"shadowing", "register({handler:{shadow:x=>x.save()}})", nil},
+		{"overload", "register({handler:{overloaded:x=>x.save()}})", nil},
+		{"explicit wins", "register({handler:{bounded:(x:Other)=>x.save()}})", other},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}
+
+// +case=An intersection parameter can supply independent constraints
+// for a callback on another constituent. All sources must agree.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestIntersectionArgumentContext(t *testing.T) {
+	const model = `export class Row {save() {}}
+export class Other {save() {}}`
+	const api = `import {Row, Other} from "../model/items"
+export type {Row, Other}
+interface Hooks<T> { value:T; visit:(input:T)=>void }
+export function batch<T>(opts: Omit<Hooks<T>,"value"> & {items:readonly {value:T}[]}) {}
+export function pair<T>(opts: {a:T} & {b:T} & {visit:(x:T)=>void}) {}
+export function first<T>(opts:({a:T} & {b:number})[]):T {throw 0}
+export function choose<T>(opts:{a:T} | {b:T}):T {throw 0}`
+	const head = `import {Row, Other, batch, pair, first, choose} from "../api/list"
+export function run(rows:Row[],row:Row,other:Other) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"mapped inputs", "batch({items:rows.map(value=>({value})),visit:x=>x.save()})", row},
+		{"agree", "pair({a:row,b:row,visit:x=>x.save()})", row},
+		{"conflict", "pair({a:row,b:other,visit:x=>x.save()})", nil},
+		{"missing", "pair({a:row,b:missing,visit:x=>x.save()})", nil},
+		{"explicit", "pair<Other>({a:row,b:row,visit:x=>x.save()})", []string{"Other.save"}},
+		{"layers", "first([{a:row,b:1}]).save()", row},
+		{"union", "choose({a:row,b:other}).save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

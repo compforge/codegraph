@@ -136,8 +136,8 @@ func summarizeLanguages(reports []runReport, started time.Time, finished bool) c
 		for name, m := range score.Facts {
 			m.Recall = ratio(m.Found, m.Expected)
 			// Contract buckets have no independent unexpected-output denominator.
-			// Only complete /all inventories and structural metrics admit precision.
-			if strings.HasSuffix(name, "/all") || strings.HasPrefix(name, "organizations/") || strings.HasPrefix(name, "organization_structure/") || strings.HasPrefix(name, "relation_occurrences/") {
+			// Cross-file target metrics have an explicit candidate denominator.
+			if strings.HasPrefix(name, "symbol_targets/") || strings.HasSuffix(name, "/all") || strings.HasPrefix(name, "organizations/") || strings.HasPrefix(name, "organization_structure/") || strings.HasPrefix(name, "relation_occurrences/") {
 				m.Precision = ratio(m.Found, m.Found+m.Unexpected)
 			}
 			score.Facts[name] = m
@@ -184,6 +184,14 @@ func renderScorecard(s corpusScorecard) string {
 			fmt.Fprintf(&b, " %s |", percentage(m.Found, m.Expected))
 		}
 		b.WriteString("\n")
+	}
+	b.WriteString("\n## Cross-document targets\n\nPrecision scores emitted cross-file candidates at independently resolved sites, including sites with a local expected target. Recall scores sites with a cross-file expected target.\n\n| Language | Relation | Oracle-match precision | Site recall | Other targets | Unassessed |\n|---|---|---:|---:|---:|---:|\n")
+	for _, l := range s.Languages {
+		for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+			key := "symbol_targets/cross_document/" + string(kind)
+			m := l.Facts[key]
+			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d | %d |\n", l.Language, kind, percentage(m.Found, m.Found+m.Unexpected), percentage(m.Found, m.Expected), m.Unexpected, l.Unassessed[key])
+		}
 	}
 	b.WriteString("\n## Symbol dependencies and calls\n\nDependency recall counts distinct document-to-declaration pairs. Reference recall checks the target at each identifier. Call recall checks it at the full call expression. Target precision counts matching and extra targets at internal call and reference sites. Evidence completeness is measured on matched calls.\n\n| Language | Scope | Dependency recall | Reference recall | Call recall | Target precision | Complete call evidence |\n|---|---|---:|---:|---:|---:|---:|\n")
 	for _, l := range s.Languages {

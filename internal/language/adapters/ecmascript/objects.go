@@ -45,11 +45,9 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 		if idx, exists := members[syntax.NodeSpan(key)]; exists {
 			field.Declaration = idx
 		} else if value != nil {
+			field.Span = syntax.NodeSpan(item)
 			field.Key = syntax.NodeSpan(key)
 			field.Value = operand(value)
-			if value.Type(r.lang) == "string" || value.Type(r.lang) == "template_string" {
-				r.f.Values.Values[field.Value] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
-			}
 		}
 		obj.Fields[name] = field
 	}

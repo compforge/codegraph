@@ -104,15 +104,18 @@ func (m TypeMapper) Equal(other TypeMapper) bool {
 type IntrinsicType string
 
 const (
-	Unknown    IntrinsicType = "unknown" // Explicit top type, distinct from a pending solver fact.
-	Never      IntrinsicType = "never"
-	Null       IntrinsicType = "null"
-	Undefined  IntrinsicType = "undefined" // A proven absent value, never a pending operand.
-	Number     IntrinsicType = "number"
-	String     IntrinsicType = "string"
-	Callback   IntrinsicType = "callback" // modeled parameter slots without a source declaration
-	EmptyArray IntrinsicType = "empty_array"
-	Tuple      IntrinsicType = "tuple"
+	Unknown     IntrinsicType = "unknown" // Explicit top type, distinct from a pending solver fact.
+	Never       IntrinsicType = "never"
+	Null        IntrinsicType = "null"
+	Undefined   IntrinsicType = "undefined" // A proven absent value, never a pending operand.
+	Number      IntrinsicType = "number"
+	Boolean     IntrinsicType = "boolean"
+	BigInt      IntrinsicType = "bigint"
+	SymbolValue IntrinsicType = "symbol"
+	String      IntrinsicType = "string"
+	Callback    IntrinsicType = "callback" // modeled parameter slots without a source declaration
+	EmptyArray  IntrinsicType = "empty_array"
+	Tuple       IntrinsicType = "tuple"
 )
 
 // Type preserves symbolic parameters, named and structural types, and
@@ -142,7 +145,8 @@ type TupleView struct {
 	Prefix, Tail Type
 	Start, Split int
 	// AwaitElements applies after the selected slot's substitutions.
-	AwaitElements bool
+	AwaitElements    bool
+	CollectedElement *Type // Instantiate only after selecting and awaiting a slot.
 }
 
 // Composition preserves the same operator from written operands to resolved
@@ -214,6 +218,10 @@ func (f *ValueGraph) Charge(count int) error {
 	return nil
 }
 
+func sameElement(a, b *Type) bool {
+	return a == b || a != nil && b != nil && a.SameType(*b)
+}
+
 func (old Type) SameType(next Type) bool {
 	if old.Literal != next.Literal && (old.Literal == nil || next.Literal == nil || *old.Literal != *next.Literal) {
 		return false
@@ -223,7 +231,7 @@ func (old Type) SameType(next Type) bool {
 	}
 	if a, b := old.TupleView, next.TupleView; a != b {
 		if a == nil || b == nil || a.Start != b.Start || a.Split != b.Split || a.AwaitElements != b.AwaitElements ||
-			!a.Prefix.SameType(b.Prefix) || !a.Tail.SameType(b.Tail) {
+			!sameElement(a.CollectedElement, b.CollectedElement) || !a.Prefix.SameType(b.Prefix) || !a.Tail.SameType(b.Tail) {
 			return false
 		}
 	}

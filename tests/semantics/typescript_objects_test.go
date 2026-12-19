@@ -109,6 +109,9 @@ export function use(flag:boolean, rest:unknown) {
 			if !ok || n.NameLocation == nil || n.NameLocation.Path != "model/items.ts" || n.NameLocation.StartByte != key || r.Kind != kind || r.Confidence != cg.Constrained {
 				t.Fatalf("%s unexpected %s at %d -> %s %+v", level, r.Kind, at, n.Name, n.NameLocation)
 			}
+			if n.Name == "nested" && (n.Location.StartByte != key || n.Location.EndByte != key+len("nested: { 'id': row }") || n.NameLocation.EndByte != key+len("nested")) {
+				t.Fatalf("%s expected complete property and separate key, got %+v %+v", level, n.Location, n.NameLocation)
+			}
 			checkDependencyEvidence(t, g, r.ID)
 			delete(want, at)
 		}
@@ -343,5 +346,50 @@ export async function use(flag:boolean, other:boolean, key:string) {
 		{"unknown field", "const x=flag?{row:missing()}:{}; x.row?.save()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}
+
+// +case=An inferred record with an equivalent scalar shape needs one
+// property target. A different field type or unknown field keeps both.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func TestCommonRecordProperty(t *testing.T) {
+	const head = `export function use(value:{size:number,rank:number}|undefined, ids:number[]){
+`
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"fallback", "return (value ?? {size:0,rank:1}).size", []string{"size:number"}},
+		{"mixed", "return (value ?? {size:0,rank:'x'}).size", []string{"size:number", "size:0"}},
+		{"unknown", "return (value ?? {size:0,rank:missing}).size", []string{"size:number", "size:0"}},
+		{"sibling literals", "return [{size:1},{size:2},{size:3}][0].size", []string{"size:1", "size:2", "size:3"}},
+		{"different keys", "return [{size:1},{size:2,n:1}][0].size", []string{"size:1", "size:2"}},
+		{"mapped", "return [{size:'a'}, ...ids.map(i=>({size:String(i)}))][0].size", []string{"size:'a'"}},
+		{"shadowed", "const String=(i:number)=>i; return [{size:'a'}, ...ids.map(i=>({size:String(i)}))][0].size", []string{"size:'a'", "size:String"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := head + tc.body + "\n}"
+			g, _, err := cg.Build(t.Context(), "common", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]bool{}
+			for _, part := range tc.want {
+				want[strings.Index(src, part)] = true
+			}
+			for _, r := range g.Relations() {
+				if r.Kind != cg.Reads || r.Location.StartByte != strings.LastIndex(src, "size") {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.NameLocation == nil || !want[n.NameLocation.StartByte] {
+					t.Fatalf("unexpected target %+v", n.NameLocation)
+				}
+				delete(want, n.NameLocation.StartByte)
+			}
+			if len(want) > 0 {
+				t.Fatalf("missing targets %v", want)
+			}
+		})
 	}
 }

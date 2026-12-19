@@ -29,11 +29,8 @@ func measureSymbolPairs(e *evaluation, o *oracle, relations []cg.Relation, keys 
 	expected := map[dependencyEdge]bool{}
 	for _, sites := range []map[string]occurrence{o.References, o.Calls} {
 		for _, use := range sites {
-			target := o.Declarations[use.Target]
-			if use.Class != "internal" && use.Class != "outside_contract" {
-				continue
-			}
-			if !symbolEndpoint(target) || target.Span.Path == use.Site.Path {
+			target, ok := expectedSymbol(o, use)
+			if !ok || target.Span.Path == use.Site.Path {
 				continue
 			}
 			// Select the innermost supported declaration in the independent inventory.
@@ -83,6 +80,50 @@ func measureSymbolPairs(e *evaluation, o *oracle, relations []cg.Relation, keys 
 	}
 }
 
+// +spec=At independently resolved sites count distinct emitted cross-file
+// targets, including a remote candidate when the oracle selected a local.
+// +link=component://docs/corpus.md#依赖覆盖
+func measureSymbolTargets(e *evaluation, o *oracle, kind cg.RelationKind, truth map[string]occurrence, candidates map[site]map[string]bool, keys, paths map[string]string) {
+	metric := "symbol_targets/cross_document/" + string(kind)
+	m := e.metric(metric)
+	for _, use := range truth {
+		if target, ok := expectedSymbol(o, use); ok && target.Span.Path != use.Site.Path {
+			m.Expected++
+		}
+	}
+	for at, targets := range candidates {
+		use := truth[at.key()]
+		_, eligible := expectedSymbol(o, use)
+		seen := map[string]bool{}
+		for id := range targets {
+			path := paths[id]
+			if path == at.Path {
+				continue
+			}
+			if path == "" || !eligible {
+				e.Unassessed[metric]++
+				continue
+			}
+			if key := keys[id]; key != "" {
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+			}
+			if keys[id] == use.Target {
+				m.Found++
+			} else {
+				m.Unexpected++
+			}
+		}
+	}
+}
+
+func expectedSymbol(o *oracle, use occurrence) (declaration, bool) {
+	target := o.Declarations[use.Target]
+	return target, (use.Class == "internal" || use.Class == "outside_contract") && symbolEndpoint(target)
+}
+
 func renderSymbolPairs(b *strings.Builder, e *evaluation) {
 	if e.Measurements["symbol_pairs/cross_document/exact"] == nil {
 		return
@@ -93,6 +134,14 @@ func renderSymbolPairs(b *strings.Builder, e *evaluation) {
 		fmt.Fprintf(b, "| At least %s | %d / %d |\n", c, m.Found, m.Expected)
 	}
 	fmt.Fprintf(b, "\nCross-document sites without a unique source declaration: %d.\n\n", e.Unassessed["symbol_pairs/no_unique_owner"])
+	b.WriteString("| Cross-document targets | Oracle-match precision | Site recall | Other targets | Unassessed |\n|---|---:|---:|---:|---:|\n")
+	for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+		key := "symbol_targets/cross_document/" + string(kind)
+		if m := e.Measurements[key]; m != nil {
+			fmt.Fprintf(b, "| %s | %s | %s | %d | %d |\n", kind, percentage(m.Found, m.Found+m.Unexpected), percentage(m.Found, m.Expected), m.Unexpected, e.Unassessed[key])
+		}
+	}
+	b.WriteString("\n")
 }
 
 // +case=Two callers in the same file share a callee. Repeated calls and
@@ -137,6 +186,29 @@ func TestSymbolPairMemberOwner(t *testing.T) {
 		{Source: "O", Target: "M", Kind: cg.Uses, Confidence: cg.Exact},
 	}, map[string]string{"O": "outer", "F": "field", "T": "target", "M": "member"})
 	if m := e.metric("symbol_pairs/cross_document/exact"); m.Found != 2 || m.Expected != 2 {
+		t.Fatal(e)
+	}
+}
+
+// +case=An extra target at a correct site and a remote target at a local
+// site both lower precision. A silent miss only lowers recall.
+func TestCrossDocumentTargets(t *testing.T) {
+	o := &oracle{Declarations: map[string]declaration{
+		"field": {Span: site{"b.ts", 0, 3}, Kind: cg.Property, Reason: "property"},
+		"local": {Span: site{"a.ts", 0, 3}, Supported: true},
+	}}
+	hit, miss, local, unknown := site{"a.ts", 1, 2}, site{"a.ts", 3, 4}, site{"a.ts", 5, 6}, site{"a.ts", 7, 8}
+	truth := map[string]occurrence{
+		hit.key():     {Class: "outside_contract", Target: "field", Site: hit},
+		miss.key():    {Class: "outside_contract", Target: "field", Site: miss},
+		local.key():   {Class: "internal", Target: "local", Site: local},
+		unknown.key(): {Class: "unknown", Site: unknown},
+	}
+	candidates := map[site]map[string]bool{hit: {"B": true, "B2": true, "C": true, "A": true}, local: {"B": true}, unknown: {"B": true}}
+	e := evaluation{Measurements: map[string]*measurement{}, Unassessed: map[string]int{}}
+	measureSymbolTargets(&e, o, cg.References, truth, candidates, map[string]string{"B": "field", "B2": "field", "A": "local"}, map[string]string{"A": "a.ts", "B": "b.ts", "B2": "b.ts", "C": "c.ts"})
+	key := "symbol_targets/cross_document/references"
+	if m := e.metric(key); *m != (measurement{Expected: 2, Found: 1, Unexpected: 2}) || e.Unassessed[key] != 1 {
 		t.Fatal(e)
 	}
 }

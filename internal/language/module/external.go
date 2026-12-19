@@ -21,11 +21,14 @@ func hasManifest(files map[string]ir.Facts, f ir.Facts, manifest string) bool {
 
 type externalUses struct {
 	ir.ExternalImports
-	lexical   *ir.SymbolTable
-	builtin   func(string) bool
-	values    *ir.ValueFlow
-	library   ir.Library
-	receivers map[ir.Span]ir.Span
+	// Without a manifest a package name alone cannot suppress import
+	// diagnostics. Keep it separate until module targets are available.
+	unclassified ir.ExternalImports
+	lexical      *ir.SymbolTable
+	builtin      func(string) bool
+	values       *ir.ValueFlow
+	library      ir.Library
+	receivers    map[ir.Span]ir.Span
 }
 
 func ExternalUses(scope ir.BuildScope, f ir.Facts, manifest string, builtin func(string) bool, isExternal func(string, bool) bool, library ir.Library) ir.ExternalUses {
@@ -39,10 +42,17 @@ func ExternalUses(scope ir.BuildScope, f ir.Facts, manifest string, builtin func
 		if imp.From != "" {
 			name = imp.From
 		}
-		if name == "" || strings.HasPrefix(name, ".") || !isExternal(name, project) {
+		if name == "" || strings.HasPrefix(name, ".") {
 			continue
 		}
-		ext.ExternalImports[i] = true
+		if isExternal(name, project) {
+			ext.ExternalImports[i] = true
+		} else if !project && isExternal(name, true) {
+			if ext.unclassified == nil {
+				ext.unclassified = ir.ExternalImports{}
+			}
+			ext.unclassified[i] = true
+		}
 	}
 	return ext
 }
@@ -83,7 +93,7 @@ func (e externalUses) onLibraryResult(selector ir.Span) bool {
 				result := e.library.Types[root.Intrinsic].Methods[expr.Name].Result()
 				return projected && wrappedBy(result, ir.ArrayLayer)
 			}
-			result := e.library.Array.Methods[expr.Name].Result()
+			result := e.library.Layers[ir.ArrayLayer].Methods[expr.Name].Result()
 			if result.Parameter.Model && len(result.Layers) == 0 {
 				projected = true
 			}
@@ -129,4 +139,14 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 
 func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
 	return e.origin(h.Name, h.Module, h.Span, h.Space).OutsideRepository()
+}
+
+func (v *valueResolver) unavailableImport(f ir.Facts, name string, at ir.Span, space ir.BindingSpace) bool {
+	bindings := v.namespaces.VisibleBindings(f, name, at, space)
+	if len(bindings) != 1 || bindings[0].Kind != "import" {
+		return false
+	}
+	i := bindings[0].Item.Import
+	ext, ok := f.External.(externalUses)
+	return ok && (ext.Import(i) || ext.unclassified[i] && len(v.namespaces.ModulePaths(f, f.Imports[i])) == 0)
 }

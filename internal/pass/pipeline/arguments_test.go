@@ -504,3 +504,36 @@ export async function use(){ (await ` + call + `)[0].save() }`
 	}
 	t.Fatal("missing calls pass")
 }
+
+// +case=The index result depends on both operands. The dictionary supplies a
+// nullable candidate without manufacturing a type for the imported key.
+// +link=component://docs/analysis.md#索引签名
+func TestOpaqueIndexInputs(t *testing.T) {
+	const src = `import { key } from "external-sdk"
+import type { Row } from "./model"
+export function run(rows: Record<string, Row>) { const item = rows[key]; item?.save() }`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export class Row { save() {} }"})
+	site := func(text string) ir.ExpressionKey {
+		start := strings.LastIndex(src, text)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		value, ok := c.Values.Lookup(site("rows[key]"))
+		if !ok || len(value.Types) != 1 || !slices.Contains(value.Inputs, site("key")) || !slices.Contains(value.Inputs, site("rows")) {
+			t.Fatalf("index inputs: %+v", value)
+		}
+		got := value.Types[0]
+		if got.Symbol.Anchor.Path != "model.ts" || got.Confidence != ir.Constrained || !got.Nullable {
+			t.Fatalf("index result: %+v", got)
+		}
+		if key := c.Values.Read(site("key")); len(key) != 0 {
+			t.Fatalf("invented key type: %+v", key)
+		}
+	}
+}

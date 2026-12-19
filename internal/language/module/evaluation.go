@@ -18,12 +18,13 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 
 func (v *valueResolver) evaluation(read inference.ReadType) *types.Evaluation {
 	return &types.Evaluation{
-		Projection:     v.projection(read),
-		Parameters:     func(t ir.Type) (types.ParameterList, error) { return v.parameterList(t, read) },
-		Properties:     v.properties,
-		DeclaredLayers: v.declaredMemberLayers,
-		Domain:         v.memberDomain,
-		Apparent:       func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
+		Projection:       v.projection(read),
+		Parameters:       func(t ir.Type) (types.ParameterList, error) { return v.parameterList(t, read) },
+		Properties:       v.properties,
+		DirectProperties: v.directProperties,
+		DeclaredLayers:   v.declaredMemberLayers,
+		Domain:           v.memberDomain,
+		Apparent:         func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
 		Member: func(base ir.Type, name string) (ir.Type, error) {
 			selected, err := v.inference().Lookup(base, name, read)
 			if err != nil {

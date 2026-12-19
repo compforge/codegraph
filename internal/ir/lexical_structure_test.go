@@ -26,16 +26,16 @@ func TestLiteralPropertyIdentity(t *testing.T) {
 	const src = "function f(){return {x:1,y:2}}"
 	f := Facts{Path: "a.ts", Source: []byte(src), Declarations: []Declaration{{Name: "f", Parent: -1, Span: Span{End: len(src)}}}}
 	x := NewBoundedIndex(map[string]Facts{f.Path: f}, Limits{Entities: 1, Relations: 2})
-	site := SourceLocation{Path: f.Path, Span: Span{Start: 21, End: 22}}
+	site := PropertySite{SourceLocation: SourceLocation{Path: f.Path, Span: Span{Start: 21, End: 24}}, Key: Span{Start: 21, End: 22}}
 	key := x.LiteralProperty(site, "x")
 	if key.IsDeclaration() || key.Path != f.Path || x.LiteralProperty(site, "x") != key || x.Err() != nil {
 		t.Fatal(key, x.Err())
 	}
-	if len(x.Edges) != 2 || x.Edges[0].Kind != "declares" || x.Edges[0].Source != DocumentRef(f.Path) ||
+	if len(x.Edges) != 2 || x.Edges[0].Span != site.Span || x.Edges[1].Span != site.Span || x.Edges[0].Kind != "declares" || x.Edges[0].Source != DocumentRef(f.Path) ||
 		x.Edges[1].Kind != "encloses" || x.Edges[1].Source != DeclarationRef(f.Path, 0) {
 		t.Fatal(x.Edges)
 	}
-	x.LiteralProperty(SourceLocation{Path: f.Path, Span: Span{Start: 25, End: 26}}, "y")
+	x.LiteralProperty(PropertySite{SourceLocation: SourceLocation{Path: f.Path, Span: Span{Start: 25, End: 28}}, Key: Span{Start: 25, End: 26}}, "y")
 	if !errors.Is(x.Err(), ErrEntityLimit) {
 		t.Fatalf("missing property budget error: %v", x.Err())
 	}

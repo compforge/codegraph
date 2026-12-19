@@ -45,6 +45,7 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets)
 	ordered := slices.ContainsFunc(s.Cases, func(c ir.SwitchCase) bool { return !c.Default && c.Value.Kind == "" })
 	seen := ir.LiteralSet{}
 	var group ir.LiteralSet
+	var matched, all ir.RuntimeKinds
 	for i, c := range s.Cases {
 		if c.Default {
 			continue
@@ -70,6 +71,8 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets)
 				group = ir.LiteralSet{}
 			}
 			group[c.Value] = struct{}{}
+			matched |= c.Kinds
+			all |= c.Kinds
 		}
 		// Consecutive empty labels share one destination. Grouping
 		// avoids growing a union through a chain of empty join blocks.
@@ -82,11 +85,17 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets)
 		edge := ir.FlowEdge{Condition: c.Site, Truth: true}
 		if s.Tag != nil {
 			match := *s.Tag
-			match.Positive, match.Values = true, group
+			match.Positive = true
+			if match.Kind == ir.RuntimeCheck {
+				match.Kinds = matched
+			} else {
+				match.Values = group
+			}
 			edge.Guard = &match
 		}
 		entries[i] = b.Branch(at, edge)
 		group = nil
+		matched = 0
 	}
 	if ordered || len(seen) == 0 {
 		return at
@@ -96,6 +105,10 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets)
 	}
 	miss := *s.Tag
 	miss.Positive = false
-	miss.Values = seen
+	if miss.Kind == ir.RuntimeCheck {
+		miss.Kinds = all
+	} else {
+		miss.Values = seen
+	}
 	return b.Branch(at, ir.FlowEdge{Condition: s.Site, Guard: &miss})
 }

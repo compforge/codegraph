@@ -54,10 +54,25 @@ func projectOperand(t ir.Type, slot int, read func(ir.ExpressionKey) (ir.Type, e
 	}
 	operand.Confidence = operand.Confidence.Weaker(t.Confidence)
 	operand, err = Substitute(operand, t.Bindings, read, charge)
-	if err != nil || !operand.Known() || t.TupleView == nil || !t.TupleView.AwaitElements {
+	if err != nil || !operand.Known() || t.TupleView == nil {
 		return operand, err
 	}
-	return Awaited(operand, charge)
+	if t.TupleView.AwaitElements {
+		operand, err = Awaited(operand, charge)
+		if err != nil {
+			return ir.Type{}, err
+		}
+	}
+	return collectedElement(t.TupleView.CollectedElement, operand, read, charge)
+}
+
+func collectedElement(template *ir.Type, item ir.Type, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+	if template == nil || !item.Known() {
+		return item, nil
+	}
+	t, err := Substitute(*template, modelArgument(item), read, charge)
+	t.Confidence = t.Confidence.Weaker(item.Confidence)
+	return t, err
 }
 
 // tupleWidth counts the positions required to cover an iteration. A
@@ -99,6 +114,7 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
+	Runtime             func(ir.Type) ir.RuntimeKinds
 	PropertyConstraints func(ir.SymbolID) (ir.SlotConstraints, error)
 	Property            func(ir.ExpressionKey, ir.Type, string) (ir.Type, error)
 	Parameter           func(ir.Type, int) (ir.Type, error)
@@ -173,25 +189,29 @@ func (p Projection) Binding(t ir.Type, slot int) (ir.Type, error) {
 // +spec=Collect preserves a tuple's positions. Loading a single result
 // must not require the other slots to have known types.
 // +link=component://docs/analysis.md#迭代与位置投影
-func (p Projection) Collect(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
+func (p Projection) Collect(t ir.Type, mode ir.IterationMode, template *ir.Type) (ir.Type, error) {
 	if err := p.Charge(1); err != nil {
 		return ir.Type{}, err
 	}
 	if isUnion(t) {
-		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Collect(part, mode) })
+		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Collect(part, mode, template) })
 	}
 	if mode&ir.SyncIteration != 0 && len(t.Layers) == 0 && len(t.Filters) == 0 {
 		if emptyArray(t) {
 			return t, nil
 		}
 		if t.Intrinsic == ir.Tuple {
-			if mode&ir.AwaitYield == 0 {
+			if mode&ir.AwaitYield == 0 && template == nil {
 				return t, nil
 			}
-			return ir.Type{Intrinsic: ir.Tuple, TupleView: &ir.TupleView{Tail: t, AwaitElements: true}, Confidence: t.Confidence.Weaker(ir.Constrained)}, nil
+			return ir.Type{Intrinsic: ir.Tuple, TupleView: &ir.TupleView{Tail: t, AwaitElements: mode&ir.AwaitYield != 0, CollectedElement: template}, Confidence: t.Confidence.Weaker(ir.Constrained)}, nil
 		}
 	}
 	element, err := p.Yield(t, mode)
+	if err != nil || !element.Known() {
+		return ir.Type{}, err
+	}
+	element, err = collectedElement(template, element, p.Read, p.Charge)
 	if err != nil || !element.Known() {
 		return ir.Type{}, err
 	}

@@ -132,7 +132,9 @@ func (e *Evaluation) reduceIntersection(t ir.Type) (ir.Type, error) {
 			continue
 		}
 		onlyScalars = false
-		if e.Domain != nil && len(e.Properties(part)) > 0 {
+		// Intersection reduction runs before a consumer asks for any
+		// property. Only enumerate shapes available without walking bases.
+		if e.Domain != nil && len(e.DirectProperties(part)) > 0 {
 			objects = append(objects, part)
 		}
 	}
@@ -148,7 +150,7 @@ func (e *Evaluation) reduceIntersection(t ir.Type) (ir.Type, error) {
 func (e *Evaluation) reduceDiscriminants(t ir.Type, objects []ir.Type) (ir.Type, error) {
 	owners := map[string][]int{}
 	for i, obj := range objects {
-		props := e.Properties(obj)
+		props := e.DirectProperties(obj)
 		if err := e.Charge(len(props)); err != nil {
 			return ir.Type{}, err
 		}

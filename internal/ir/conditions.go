@@ -7,20 +7,27 @@ const (
 	LiteralMatch
 	Truthiness
 	PropertyPresence
-	ArrayCheck
-	NullishCheck
+	RuntimeCheck
 )
 
-// Nullability describes which runtime alternatives a path permits.
+// RuntimeKinds is the set of outer value categories allowed by a path.
 // It is independent of the type inferred for that load.
-type Nullability uint8
+type RuntimeKinds uint16
 
 const (
-	MayBeNull Nullability = 1 << iota
+	MayBeNull RuntimeKinds = 1 << iota
 	MayBeUndefined
-	MayBePresent
+	MayBeNumber
+	MayBeString
+	MayBeBoolean
+	MayBeBigInt
+	MayBeSymbol
+	MayBeArray
+	MayBeObject
+	MayBeFunction
+	MayBePresent   = MayBeNumber | MayBeString | MayBeBoolean | MayBeBigInt | MayBeSymbol | MayBeArray | MayBeObject | MayBeFunction
 	Nullish        = MayBeNull | MayBeUndefined
-	AnyNullability = Nullish | MayBePresent
+	AnyRuntimeKind = Nullish | MayBePresent
 )
 
 // LiteralSet contains alternatives for one member. The solver only
@@ -34,7 +41,7 @@ type Predicate struct {
 	Positive     bool
 	Path, Member string
 	Values       LiteralSet
-	Nullability  Nullability
+	Kinds        RuntimeKinds
 	Class        *Type
 }
 

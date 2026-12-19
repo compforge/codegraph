@@ -18,8 +18,8 @@ func indexKey(text string) ir.IntrinsicType {
 	return ""
 }
 
-// +spec=A finite Record exposes only its written names. Its value slot is
-// shared by all keys and stays lazy across applications of a generic alias.
+// +spec=Keep directly written keys cheap. A named domain and the value
+// slot are instantiated only when the index is read.
 // +link=component://docs/languages.md#索引签名
 func (r *typeReader) recordIndex(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) {
 	at := Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
@@ -32,17 +32,15 @@ func (r *typeReader) recordIndex(fact *canopy.TypeExpressionFact, v *ir.ValueExp
 			if index.Key == "" {
 				return
 			}
-		} else {
-			index.Names = r.memberKeys(key)
-			if len(index.Names) == 0 {
-				return
-			}
+		} else if index.Names = r.memberKeys(key); len(index.Names) != 0 {
 			index.Key = ir.String
 			props := map[string]bool{}
 			for _, name := range index.Names {
 				props[name] = true
 			}
 			flow.Properties[at] = props
+		} else {
+			index.Domain = ir.ExpressionKey{Path: r.f.Path, Span: at, Role: ir.TypeArgument}
 		}
 		flow.Indexes[at] = []ir.IndexSignature{index}
 	}

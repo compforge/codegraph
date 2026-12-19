@@ -28,8 +28,12 @@
 `FlowEdge.Truth` 表示分支对应的条件结果，`Predicate.Positive` 表示该边肯定还是否定谓词。
 例如 `x.kind !== "a"` 的真边否定 `LiteralMatch`。单次比较提供一个字面量，多路分派可以一次允许或排除一组字面量，
 汇合后的正向匹配可以保留同一成员的多个允许值。每条边独立持有 Guard，字面量集合按不可变值共享。
+`ValueFlow.ConditionAliases` 按不可变绑定的写入操作（`FlowAccess`）保存一个 Guard，方向对应别名为真。
+[条件分析](analysis.md#控制流与类型收窄)在分支处按实际方向读取它，单文件事实保持不变。
 
-[`NullishCheck`](analysis.md#空值收窄) 用 `Nullability` 表达取值范围。边上的否定测试在进入基本块时取补集。
+[`RuntimeCheck`](analysis.md#运行时类型检查) 用 `RuntimeKinds` 表达允许的最外层值类别。
+语言适配器把检查结果映射为集合，`SwitchCase.Kinds` 保存该分支匹配的类别。否定边进入基本块时取补集。
+空集合表示条件相互矛盾，缺少谓词表示没有约束。
 `Truthiness` 成立时，成员值可以排除空值，所属对象仍可使用原谓词判断布尔标签。
 `Path` 相对于词法根绑定。静态键中包含点号时跳过路径收窄，避免与嵌套访问混淆。
 
@@ -83,6 +87,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
 | [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
 | [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的键和值位置或已有成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。[对象剩余绑定](analysis.md#解构与剩余绑定)以单个展开来源和 `MemberFilter` 表达浅拷贝。 |
+| [接口属性](analysis.md#联合类型筛选) | `ValueFlow.Properties` 记录声明体内的必选和可选属性。`PropertyBases` 保留每个基接口的源码范围，供分析时与 `TypeHierarchy` 中的绑定逐项核对。 |
 | [属性拓宽](analysis.md#缺失属性与类型拓宽) | `Type.Fresh` 标识参与同一次字面量推导的对象及其联合类型。`Selection.Optional` 记录读取时已证实的缺失分支。`Undefined` 是已知的空值，区别于尚未求出的类型。`ValueFlow.NonNull` 标识可以排除空值的使用位置。 |
 | [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。未决条件可以用已实例化的分支替换槽位 0，其他槽位仍从书写处读取。 |
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。分配条件类型时，单槽位替换只覆盖被检查的形参。实例化结果保留所需环境，原声明可复用。 |
@@ -91,14 +96,14 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [LibraryCallback](../internal/ir/signatures.go) | `Argument` 是回调在调用表达式中的位置，`Parameters` 提供回调内的形参类型。`ElementParameter` 指定谓词要测试的形参。所有位置从零开始。 |
 | [Iteration](../internal/ir/iteration.go) | `IterationMode` 表达消费方式。`IterableLayer`、`AsyncIterableLayer` 表达来源能提供的迭代协议，`ArrayLayer` 还支持数字下标。`LibraryMethod.Collect` 选择收集时的迭代协议，`Flatten` 控制结果展开。`IntegerArguments` 区分明确写出的零与未知深度。`IterationTransform` 描述回调对元素的变换，`IterationState` 关联初值与回调的状态参数，并声明初值省略时可用的迭代协议。 |
 | [TypePredicate](analysis.md#库签名实例化) | 在声明处保存被测试的参数位置和断言类型，供选择元素的操作读取。谓词的返回值和断言类型各自独立。 |
-| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`BindingSuffix` 记录剩余元素的起点。`TupleView` 保留[形参列表](analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`，不改变输入元组。 |
+| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`BindingSuffix` 记录剩余元素的起点。`TupleView` 保留[形参列表](analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`。若库签名提供 `CollectedElement`，再将当前结果代入其第一个类型参数，输入元组保持不变。 |
 | [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，槽位 1 为 `Pick` 与 `Omit` 提供键集合，为 [`ConditionalType`](analysis.md#条件类型求值)提供目标类型。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
 | `TypeBranch` | 条件的真、假分支可以读取槽位 2、3，也可以直接选择当前输入或 `Never`。`Distributive` 控制分配，`CheckedParameter` 标识需要重绑定的形参。 |
 | [`Never`](analysis.md#类型归约) | 内建的空类型。`IsNever()` 只识别没有外层容器和可空标记的 `Never`。未决表达式和缺失的分析事实各自保留原有表示。 |
 | [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，按键域读取索引签名的值类型，或投影返回函数的形参与结果。每一步都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [ValueFlow](../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](analysis.md#局部值流)来源。 |
-| [CaptureName](../internal/ir/flow.go) | 在闭包创建点记录捕获的存储身份和延迟读取的位置。[闭包捕获](analysis.md#闭包捕获)验证稳定性后，将来源写入该次读取的到达定义。 |
+| [CaptureName](../internal/ir/flow.go) | 在闭包创建点记录捕获的存储身份和延迟读取的位置。[闭包捕获](analysis.md#闭包捕获)验证稳定性后，将来源写入该次读取的到达定义。`Creations` 关联唯一创建点，`ValueFlow.CapturedWrites` 标记可能被闭包改写的存储，供路径条件分析检查。 |
 | [MemberFlow](../internal/ir/members.go) | 按局部复制关系组织接收者，按读取位置索引前驱。`ParameterWrite` 保存形参槽位与静态键，`Effects` 保存本轮调用绑定后实例化的写入。`MemberSources` 保留该次[成员读取](analysis.md#成员值流)的右值来源和仍需合并的初始值，属性键的声明身份独立保留。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
@@ -108,7 +113,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [TypeParameterDefault](analysis.md#泛型默认实参) | `DefaultKey()` 在声明处索引默认类型模板。`Inputs` 记录可能影响该槽位的值形参位置，`Substitution.Defaults` 限制实例化时可访问的位置。 |
 | [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的[形参与结果类型](analysis.md#按需读取签名)，以及按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。`InferenceConstraints` 从值实参沿 `TypeProjection` 路径取证，可组合具名属性、索引、迭代元素、类型实参槽位和函数返回类型。`Signature = ReturnType` 在路径当前位置读取签名结果。`InferenceConstraint.Contextual` 标记返回路径上的回调也直接接收同一类型参数，独立来源优先。`Width` 可要求元组具有指定长度。`ResultConstraints` 来自调用位置的期望结果。`Graph.PropertyConstraints` 按具名类型的 `SymbolID` 索引字段推导路径。三者都用 `SlotConstraints` 按各自声明的类型参数分组。`Parameters` 保存固定形参，`Rest` 单独保存剩余参数类型。保留声明环境、参数顺序和未知槽位。 |
 | [构造签名](analysis.md#泛型实参推导) | `ValueFlow.Constructors` 从类名位置索引唯一构造器声明。构造器的 `Signature` 引用类的类型参数。`LibraryType.Constructor` 直接提供按槽位分组的构造约束，省去仓外声明。 |
-| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。`BuiltinProperty` 保存从 `LibraryType.Properties` 选中的属性类型，读取时按接收者的类型实参替换，不创建仓外声明。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 ## 使用位置与候选证据
