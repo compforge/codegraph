@@ -14,8 +14,37 @@ func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error
 	}
 	root, path := flow.AccessPath(site.Span)
 	conditions := v.graph.Conditions[site.Path][root]
-	rule := types.Refinement{Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties}
+	rule := types.Refinement{Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties, Runtime: v.runtimeKinds}
 	return rule.Apply(t, path, conditions)
+}
+
+// Retain uncertain shapes. Callable interfaces can also carry fields.
+func (v *valueResolver) runtimeKinds(t ir.Type) ir.RuntimeKinds {
+	if ref := t.Symbol.Anchor; ref.IsDeclaration() {
+		d := v.files[ref.Path].Declarations[ref.Declaration]
+		switch d.Kind {
+		case "function", "method":
+			return ir.MayBeFunction
+		case "class":
+			return ir.MayBeObject
+		case "interface":
+			return ir.MayBeObject | ir.MayBeFunction | ir.MayBeArray
+		}
+	}
+	if site := t.Structural; site.Path != "" {
+		values := v.files[site.Path].Values
+		if _, ok := values.Results[site.Span]; ok {
+			return ir.MayBeFunction
+		}
+		if _, ok := values.Literals[site.Span]; ok {
+			return ir.MayBeObject
+		}
+		return ir.MayBeObject | ir.MayBeFunction | ir.MayBeArray
+	}
+	if model := v.library.Types[t.Intrinsic]; model.Properties != nil || model.Constructor != nil {
+		return ir.MayBeObject
+	}
+	return ir.MayBePresent
 }
 
 func (v *valueResolver) shapeSite(t ir.Type) ir.ExpressionKey {
@@ -27,15 +56,25 @@ func (v *valueResolver) shapeSite(t ir.Type) ir.ExpressionKey {
 	return key
 }
 
-func (v *valueResolver) properties(t ir.Type) map[string]bool {
+func (v *valueResolver) directProperties(t ir.Type) map[string]bool {
+	if fields := v.library.Types[t.Intrinsic].Properties; len(t.Layers) == 0 && fields != nil {
+		props := make(map[string]bool, len(fields))
+		for name := range fields {
+			props[name] = true
+		}
+		return props
+	}
 	key := v.shapeSite(t)
-	if flow := v.files[key.Path].Values; flow != nil {
+	if flow := v.files[key.Path].Values; flow != nil && len(flow.PropertyBases[key.Span]) == 0 {
 		return flow.Properties[key.Span]
 	}
 	return nil
 }
 
 func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, error) {
+	if field := v.libraryMember(t, member).Properties[member]; field != nil {
+		return types.LiteralDomain(*field, v.graph.Values.Charge)
+	}
 	if site := t.Structural; site.Path != "" {
 		flow := v.files[site.Path].Values
 		if obj, ok := flow.Literals[site.Span]; ok {

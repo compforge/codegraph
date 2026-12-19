@@ -164,8 +164,13 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	}
 	operand := func(n *gts.Node) Span {
 		span := syntax.NodeSpan(n)
-		if n != nil && (n.Type(lang) == "identifier" || n.Type(lang) == "shorthand_property_identifier") {
-			flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
+		if n != nil {
+			switch n.Type(lang) {
+			case "identifier", "shorthand_property_identifier":
+				flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
+			case "string", "template_string":
+				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
+			}
 		}
 		return span
 	}
@@ -180,6 +185,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			name := receiver.Text(f.Source)
 			var ctor ir.IntrinsicType
 			switch name {
+			case "Array":
+				ctor = arrayConstructor
 			case "Object":
 				ctor = objectConstructor
 			case "Promise":
@@ -200,8 +207,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		site := Span{Start: int(call.StartByte), End: int(call.EndByte)}
 		at := Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)}
 		args := arguments[site]
-		if call.Name == "Map" && call.Receiver == "" && len(f.Lexical.LookupIn("Map", at, ir.ValueSpace)) == 0 {
-			types.recordMapConstruction(site, args, contexts)
+		if (call.Name == "Map" || call.Name == "Set") && call.Receiver == "" && len(f.Lexical.LookupIn(call.Name, at, ir.ValueSpace)) == 0 {
+			types.recordCollectionConstruction(collectionType(call.Name), site, args, contexts)
 			continue
 		}
 		flow.Values[site] = ir.ValueExpr{Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver, Input: at, Application: site}
@@ -334,10 +341,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[span] = ir.ValueExpr{Op: ir.ObjectValue, Input: span}
 			}
 		case "interface_declaration":
-			if body := field("body"); body != nil && !n.HasError() && !hasBase(n, lang) {
+			if body := field("body"); body != nil && !n.HasError() {
 				types.recordProperties(field("name"), body)
-				types.indexSignatures(field("name"), body)
 				at := syntax.NodeSpan(field("name"))
+				if bases := interfaceBases(n, lang); len(bases) != 0 {
+					if flow.PropertyBases == nil {
+						flow.PropertyBases = map[Span][]Span{}
+					}
+					flow.PropertyBases[at] = bases
+					return
+				}
+				types.indexSignatures(field("name"), body)
 				if flow.Properties[at] != nil && f.Lexical.Generic(at) {
 					types.recordObjectMembers(at, body, members)
 				}
@@ -386,16 +400,23 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			if !readonly || flow.Static[at] || init == nil {
 				return
 			}
-			if seed := flow.Values[syntax.InitializerSite(init, lang)]; field("type") == nil && seed.Op == ir.ConstructedType {
-				flow.Values[at] = seed
-			}
+			// Keep the application site for both local and library constructors.
+			// Constructor writes can invalidate this initializer during flow extraction.
+			site := syntax.InitializerSite(init, lang)
 			switch init.Type(lang) {
 			case "identifier", "function_expression", "arrow_function":
-				if flow.FieldInitializers == nil {
-					flow.FieldInitializers = map[Span]Span{}
+				site = operand(init)
+			default:
+				seed := flow.Values[site]
+				constructor := seed.Op == ir.ConstructedType || seed.Op == ir.IntrinsicValue && len(library.Types[seed.Intrinsic].Constructor) > 0
+				if field("type") != nil || !constructor {
+					return
 				}
-				flow.FieldInitializers[at] = operand(init)
 			}
+			if flow.FieldInitializers == nil {
+				flow.FieldInitializers = map[Span]Span{}
+			}
+			flow.FieldInitializers[at] = site
 		case "lexical_declaration":
 			if k := field("kind"); k == nil || k.Text(f.Source) != "const" {
 				return
@@ -424,7 +445,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		case "ternary_expression", "binary_expression":
 			yes, no := field("consequence"), field("alternative")
 			if n.Type(lang) == "binary_expression" {
-				if op := field("operator"); op == nil || op.Text(f.Source) != "??" {
+				op := field("operator")
+				if op == nil {
+					return
+				}
+				if op.Text(f.Source) == "+" && !n.HasError() {
+					if result := types.addition(field("left"), field("right")); result.Op != 0 {
+						flow.Values[span] = result
+					}
+					return
+				}
+				if op.Text(f.Source) != "??" {
 					return
 				}
 				yes, no = field("left"), field("right")
@@ -458,7 +489,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		case "await_expression":
 			if n.NamedChildCount() == 1 {
-				flow.Values[span] = ir.ValueExpr{Op: ir.AwaitValue, Input: operand(n.NamedChild(0))}
+				flow.Values[span] = ir.ValueExpr{Op: ir.AwaitValue, Name: "then", Input: operand(n.NamedChild(0))}
 			}
 		case "call_expression":
 			fn, site := syntax.CallExpression(n, lang)
@@ -466,14 +497,19 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				return
 			}
 			if site != span {
-				flow.Values[span] = ir.ValueExpr{Op: ir.AwaitValue, Input: site}
+				flow.Values[span] = ir.ValueExpr{Op: ir.AwaitValue, Name: "then", Input: site}
 			}
 			switch fn.Type(lang) {
 			case "call_expression":
 				// In factory()() the inner application supplies the callable.
 				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Input: syntax.NodeSpan(fn)}
 			case "identifier":
-				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Name: fn.Text(f.Source), Input: operand(fn)}
+				name, at := fn.Text(f.Source), operand(fn)
+				if name == "String" && len(f.Lexical.LookupIn(name, at, ir.ValueSpace)) == 0 {
+					flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
+					return
+				}
+				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Name: name, Input: at}
 			case "member_expression":
 				member := flow.Values[syntax.NodeSpan(fn)]
 				if member.Op != ir.MemberValue {
@@ -533,6 +569,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			delete(flow.ComputedBases, f.Declarations[idx].NameSpan)
 			delete(flow.Objects, f.Declarations[idx].NameSpan)
 			delete(flow.Properties, f.Declarations[idx].NameSpan)
+			delete(flow.PropertyBases, f.Declarations[idx].NameSpan)
 			delete(flow.Indexes, f.Declarations[idx].NameSpan)
 		}
 	}
@@ -554,6 +591,35 @@ func (r *typeReader) recordObjectMembers(span Span, body *gts.Node, members map[
 			objects[span][name] = append(objects[span][name], idx)
 		}
 	}
+}
+
+// +spec=A string operand guarantees concatenation. With a numeric literal
+// and an untyped operand either addition or concatenation can succeed.
+// +link=component://docs/analysis.md#表达式类型
+func (r *typeReader) addition(left, right *gts.Node) ir.ValueExpr {
+	kind := func(n *gts.Node) ir.IntrinsicType {
+		switch n.Type(r.lang) {
+		case "string", "template_string":
+			return ir.String
+		case "number":
+			if !strings.HasSuffix(n.Text(r.f.Source), "n") {
+				return ir.Number
+			}
+		}
+		return ""
+	}
+	a, b := kind(left), kind(right)
+	text := ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
+	number := ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.Number}
+	switch {
+	case a == ir.String || b == ir.String:
+		return text
+	case a == ir.Number && b == ir.Number:
+		return number
+	case a == ir.Number || b == ir.Number:
+		return ir.ValueExpr{Op: ir.CompoundType, Compound: &ir.Composition[ir.ValueExpr]{Kind: ir.Union, Parts: []ir.ValueExpr{number, text}}}
+	}
+	return ir.ValueExpr{}
 }
 
 // +spec=Holes and spreads cannot be treated as ordinary elements or as an empty literal.

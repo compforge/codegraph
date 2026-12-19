@@ -9,17 +9,24 @@ import (
 // +spec=Select a unique applicable signature. A dynamic key requires an
 // open domain. Enumeration may also read a complete finite domain.
 // +link=component://docs/analysis.md#索引签名
-func SelectIndex(indexes []ir.IndexSignature, key ir.IntrinsicType, name string, charge func(int) error) (ir.ExpressionKey, error) {
-	if err := charge(len(indexes)); err != nil {
+func (p Projection) SelectIndex(indexes []ir.IndexSignature, bindings ir.TypeMapper, key ir.IntrinsicType, name string) (ir.ExpressionKey, error) {
+	if err := p.Charge(len(indexes)); err != nil {
 		return ir.ExpressionKey{}, err
 	}
 	var value ir.ExpressionKey
 	for _, index := range indexes {
+		if index.Domain.Path != "" {
+			var err error
+			index, err = p.resolveIndex(index, bindings)
+			if err != nil || index.Key == "" {
+				return ir.ExpressionKey{}, err
+			}
+		}
 		if key != "" && index.Key != key {
 			continue
 		}
 		if len(index.Names) > 0 && key != "" {
-			if err := charge(len(index.Names)); err != nil {
+			if err := p.Charge(len(index.Names)); err != nil {
 				return ir.ExpressionKey{}, err
 			}
 			if name == "" || !slices.Contains(index.Names, name) {
@@ -32,4 +39,41 @@ func SelectIndex(indexes []ir.IndexSignature, key ir.IntrinsicType, name string,
 		value = index.Value
 	}
 	return value, nil
+}
+
+// Resolve on a copy so two applications can share the same declaration.
+func (p Projection) resolveIndex(index ir.IndexSignature, bindings ir.TypeMapper) (ir.IndexSignature, error) {
+	domain, err := p.Read(index.Domain)
+	if err != nil {
+		return ir.IndexSignature{}, err
+	}
+	domain, err = Substitute(domain, bindings, p.Read, p.Charge)
+	if err != nil || domain.Nullable || len(domain.Layers) > 0 || len(domain.Filters) > 0 {
+		return ir.IndexSignature{}, err
+	}
+	if domain.Literal == nil && (domain.Intrinsic == ir.String || domain.Intrinsic == ir.Number) {
+		index.Key = domain.Intrinsic
+		return index, nil
+	}
+	names, err := stringDomain(domain, p.Charge)
+	if err != nil || len(names) == 0 {
+		return ir.IndexSignature{}, err
+	}
+	index.Key, index.Names = ir.String, names
+	return index, nil
+}
+
+func stringDomain(t ir.Type, charge func(int) error) ([]string, error) {
+	domain, err := LiteralDomain(t, charge)
+	if err != nil || len(domain) == 0 {
+		return nil, err
+	}
+	names := make([]string, len(domain))
+	for i, key := range domain {
+		if key.Kind != "string" {
+			return nil, nil
+		}
+		names[i] = key.Value
+	}
+	return names, nil
 }

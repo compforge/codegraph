@@ -31,6 +31,23 @@ func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, pat
 		if len(t.Filters) != 0 {
 			return nil
 		}
+		// +spec=An input must satisfy every intersection constituent.
+		// Combine the paths before solving so conflicts block the slot.
+		// +link=component://docs/analysis.md#泛型实参推导
+		if !fromResult && t.Compound != nil && t.Compound.Kind == ir.Intersection {
+			if err := v.graph.Values.Charge(len(t.Compound.Parts)); err != nil {
+				return err
+			}
+			for _, part := range t.Compound.Parts {
+				if len(t.Layers) != 0 {
+					part.Layers = slices.Concat(t.Layers, part.Layers)
+				}
+				if err := visit(index, part); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		if t.Parameter.Owner == owner {
 			if err := v.graph.Values.Charge(1 + len(path)); err != nil {
 				return err
@@ -118,7 +135,7 @@ func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, pat
 				}
 			}
 			indexes := f.Values.Indexes[site.Span]
-			if len(indexes) != 1 || len(indexes[0].Names) != 0 {
+			if len(indexes) != 1 || indexes[0].Key == "" || len(indexes[0].Names) != 0 {
 				return nil
 			}
 			sig := indexes[0]

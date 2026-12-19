@@ -276,20 +276,7 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			if n.HasError() || n.NamedChildCount() != 1 {
 				return ir.ValueExpr{}
 			}
-			name := n.NamedChild(0)
-			v.Input = syntax.NodeSpan(name)
-			if name.Type(lang) == "member_expression" {
-				base := name.ChildByFieldName("object", lang)
-				name = name.ChildByFieldName("property", lang)
-				if base == nil || base.Type(lang) != "identifier" || name == nil || name.Type(lang) != "property_identifier" {
-					return ir.ValueExpr{}
-				}
-				v.Qualifier = base.Text(f.Source)
-			} else if name.Type(lang) != "identifier" {
-				return ir.ValueExpr{}
-			}
-			v.Op, v.Name = ir.TypeQuery, name.Text(f.Source)
-			return v
+			return r.typeQuery(n.NamedChild(0), v)
 		case "function_type":
 			v.Op, v.Input = ir.FunctionType, syntax.NodeSpan(n)
 			return v
@@ -317,10 +304,8 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 				v.Intrinsic = ir.Unknown
 			case "never":
 				v.Intrinsic = ir.Never
-			case "number":
-				v.Intrinsic = ir.Number
-			case "string":
-				v.Intrinsic = ir.String
+			case "number", "string", "boolean", "bigint", "symbol":
+				v.Intrinsic = ir.IntrinsicType(n.Text(f.Source))
 			default:
 				return ir.ValueExpr{}
 			}
@@ -345,7 +330,12 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			}
 			return v
 		case "type_identifier":
-			v.Op, v.Name, v.Input = ir.NamedType, n.Text(f.Source), syntax.NodeSpan(n)
+			name, at := n.Text(f.Source), syntax.NodeSpan(n)
+			if name == "PromiseRejectedResult" && !f.Lexical.TypeParameterAt(name, at) && len(f.Lexical.LookupIn(name, at, ir.TypeSpace)) == 0 {
+				v.Op, v.Intrinsic = ir.IntrinsicValue, rejectedResult
+				return v
+			}
+			v.Op, v.Name, v.Input = ir.NamedType, name, at
 			return v
 		case "nested_type_identifier":
 			module, name := n.ChildByFieldName("module", lang), n.ChildByFieldName("name", lang)
@@ -454,14 +444,30 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 			}
 		}
 		return r.node(args[0])
-	case "Map", "ReadonlyMap":
+	case "PromiseSettledResult", "PromiseFulfilledResult":
 		if shadowed() {
 			break
 		}
-		if len(args) != 2 {
+		if len(args) != 1 {
 			return nil
 		}
-		v.Op, v.Intrinsic, v.Application = ir.IntrinsicValue, mapType, Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
+		ok := ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: fulfilledResult, Application: Span{Start: int(fact.StartByte), End: int(fact.EndByte)}}
+		if text == "PromiseFulfilledResult" {
+			v.Op, v.Intrinsic, v.Application = ok.Op, ok.Intrinsic, ok.Application
+			return nil
+		}
+		v.Op = ir.CompoundType
+		v.Compound = &ir.Composition[ir.ValueExpr]{Kind: ir.Union, Parts: []ir.ValueExpr{ok, {Op: ir.IntrinsicValue, Intrinsic: rejectedResult}}}
+		return nil
+	case "Map", "ReadonlyMap", "Set", "ReadonlySet":
+		if shadowed() {
+			break
+		}
+		kind := collectionType(text)
+		if len(args) != len(library.Types[kind].Constructor) {
+			return nil
+		}
+		v.Op, v.Intrinsic, v.Application = ir.IntrinsicValue, kind, Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
 		return nil
 	case "InstanceType":
 		if shadowed() {
@@ -577,6 +583,44 @@ func typeOperator(name string) (ir.TypeOperator, int) {
 		return ir.NonNullableType, 1
 	}
 	return 0, 0
+}
+
+// +spec=Only a namespace consumes its first member during import binding.
+// Lower subsequent selections to the same type operations as T["member"].
+// +link=component://docs/analysis.md#类型求值
+func (r *typeReader) typeQuery(n *gts.Node, query ir.ValueExpr) ir.ValueExpr {
+	f := r.f
+	slot := &query
+	for n != nil && n.Type(r.lang) == "member_expression" {
+		// In nested queries gotreesitter can return an inner property by
+		// field name. Use direct children until field lookup is local.
+		if n.NamedChildCount() < 2 {
+			return ir.ValueExpr{}
+		}
+		base, property := n.NamedChild(0), n.NamedChild(n.NamedChildCount()-1)
+		if property.Type(r.lang) != "property_identifier" {
+			return ir.ValueExpr{}
+		}
+		name := property.Text(f.Source)
+		if base.Type(r.lang) == "identifier" {
+			root := base.Text(f.Source)
+			if site, ok := f.Lexical.ImportAt(root, syntax.NodeSpan(base), ir.ValueSpace); ok && f.Imports[site.Import].Bindings[site.Binding].Namespace {
+				slot.Op, slot.Input, slot.Name, slot.Qualifier = ir.TypeQuery, syntax.NodeSpan(n), name, root
+				return query
+			}
+		}
+		slot.Op, slot.Application = ir.ComputedType, syntax.NodeSpan(n)
+		slot.Expression = &ir.TypeExpression{Operator: ir.MemberType, Member: name}
+		operand := make([]ir.ValueExpr, 1)
+		f.Values.TypeArguments[slot.Application] = operand
+		slot = &operand[0]
+		n = base
+	}
+	if n == nil || n.Type(r.lang) != "identifier" {
+		return ir.ValueExpr{}
+	}
+	slot.Op, slot.Input, slot.Name = ir.TypeQuery, syntax.NodeSpan(n), n.Text(f.Source)
+	return query
 }
 
 // Canopy exposes the enclosing annotation but not lookup_type operands.

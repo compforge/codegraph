@@ -151,3 +151,52 @@ func TestDirectoryImportPropertyOwner(t *testing.T) {
 		t.Fatalf("wrong source accepted: %+v", m)
 	}
 }
+
+// +case=Only selected literal properties are published. The compiler owns
+// the denominator and the complete declaration range for every key.
+// +link=component://docs/corpus.md#依赖覆盖
+func TestLiteralPropertyDeclarations(t *testing.T) {
+	root := fixtureRoot(t, map[string]string{
+		"tsconfig.json": `{"include":["src"]}`,
+		"src/app.ts":    `export function read(){const obj={item:1,other:2};return obj.item}`,
+	})
+	profile := filepath.Join(t.TempDir(), "profile.json")
+	if err := os.WriteFile(profile, []byte(`{"projects":[{"config":"tsconfig.json","sourceRoot":"src"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	o, docs, _, _, err := loadTypeScriptOracle(t.Context(), root, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := observe(t.Context(), "", "properties", docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "relation_occurrences/declares/object_property"
+	check := func(a observed, found, unexpected int) {
+		t.Helper()
+		m := evaluate(o, a).Measurements[key]
+		if m == nil || m.Expected != 2 || m.Found != found || m.Unexpected != unexpected {
+			t.Fatalf("literal property declarations: %+v", m)
+		}
+	}
+	check(observed{}, 0, 0)
+	check(a, 1, 0)
+	var property string
+	for _, n := range a.Nodes {
+		if n.Kind == cg.Property && n.Name == "item" {
+			property = n.ID
+		}
+	}
+	for i, r := range a.Relations {
+		if r.Kind == cg.Declares && r.Target == property {
+			a.Relations = append(a.Relations, r)
+			check(a, 1, 1)
+			a.Relations = a.Relations[:len(a.Relations)-1]
+			a.Relations[i].Location.EndByte -= 2
+			check(a, 0, 1)
+			return
+		}
+	}
+	t.Fatal("missing declaration")
+}

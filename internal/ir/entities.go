@@ -166,17 +166,23 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 	return nil
 }
 
+// PropertySite separates the declaration range from the navigation token.
+type PropertySite struct {
+	SourceLocation
+	Key Span
+}
+
 // LiteralProperty interns a selected source key without introducing a lexical
 // binding or adding a member to the surrounding function or module.
 // +link=component://docs/analysis.md#对象字面量
-func (x *Index) LiteralProperty(at SourceLocation, name string) Ref {
-	ref := Ref{Path: at.Path, Declaration: -1, kind: syntheticEntity, key: fmt.Sprintf("literal-property:%q:%d", at.Path, at.Start)}
+func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
+	ref := Ref{Path: at.Path, Declaration: -1, kind: syntheticEntity, key: fmt.Sprintf("literal-property:%q:%d", at.Path, at.Key.Start)}
 	if _, ok := x.Entities[ref]; ok {
 		return ref
 	}
 	f := x.Files[at.Path]
 	parent := SourceRef(at.Path, EnclosingDeclaration(f, at.Span))
-	x.registerEntity(Entity{Ref: ref, Kind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at, NameLocation: &at})
+	x.registerEntity(Entity{Ref: ref, Kind: pkg.Property, Name: name, QualifiedName: name, Language: f.Language, Location: &at.SourceLocation, NameLocation: &SourceLocation{Path: at.Path, Span: at.Key}})
 	x.Add(Edge{Source: DocumentRef(at.Path), Target: ref, Kind: "declares", Confidence: Exact, Basis: "source_declaration", Path: at.Path, Span: at.Span})
 	x.Add(Edge{Source: parent, Target: ref, Kind: "encloses", Confidence: Exact, Basis: "lexical_nesting", Path: at.Path, Span: at.Span})
 	return ref

@@ -6,13 +6,14 @@ import "github.com/compforge/codegraph/internal/ir"
 // Member and signature lookup need the declaring module's indexes.
 type Evaluation struct {
 	Projection
-	Parameters     func(ir.Type) (ParameterList, error)
-	Apparent       func(ir.Type) (ir.Type, error)
-	Properties     func(ir.Type) map[string]bool
-	DeclaredLayers func(ir.Type, string) ([]ir.TypeLayer, error)
-	Domain         func(ir.Type, string) ([]ir.Literal, error)
-	Member         func(ir.Type, string) (ir.Type, error)
-	active         map[evaluationKey]bool
+	Parameters       func(ir.Type) (ParameterList, error)
+	Apparent         func(ir.Type) (ir.Type, error)
+	Properties       func(ir.Type) (map[string]bool, error)
+	DirectProperties func(ir.Type) map[string]bool
+	DeclaredLayers   func(ir.Type, string) ([]ir.TypeLayer, error)
+	Domain           func(ir.Type, string) ([]ir.Literal, error)
+	Member           func(ir.Type, string) (ir.Type, error)
+	active           map[evaluationKey]bool
 }
 
 type evaluationKey struct {
@@ -85,24 +86,17 @@ func (e *Evaluation) resolvedArgument(app ir.Type, slot int) (ir.Type, error) {
 // +spec=Resolve the entire key domain under the same substitutions as the
 // object. An unknown key can change both inclusion and exclusion.
 // +link=component://docs/analysis.md#类型求值
-func (e *Evaluation) filterMembers(application, base ir.Type) (ir.Type, error) {
+func (e *Evaluation) MemberFilter(application ir.Type) (ir.MemberFilter, ir.Confidence, error) {
 	keys, err := e.resolvedArgument(application, 1)
 	if err != nil || !keys.Known() {
-		return ir.Type{}, err
+		return ir.MemberFilter{}, "", err
 	}
-	domain, err := LiteralDomain(keys, e.Charge)
-	if err != nil || len(domain) == 0 {
-		return ir.Type{}, err
+	names, err := stringDomain(keys, e.Charge)
+	if err != nil || len(names) == 0 {
+		return ir.MemberFilter{}, "", err
 	}
-	filter := ir.MemberFilter{Include: application.Expression.Operator == ir.PickType, Names: make([]string, 0, len(domain))}
-	for _, key := range domain {
-		if key.Kind != "string" {
-			return ir.Type{}, nil
-		}
-		filter.Names = append(filter.Names, key.Value)
-	}
-	rules := ir.MemberRules{Filters: []ir.MemberFilter{filter}}
-	return Wrap(base, ir.ValueExpr{MemberRules: rules}, keys.Confidence), nil
+	filter := ir.MemberFilter{Include: application.Expression.Operator == ir.PickType, Names: names}
+	return filter, keys.Confidence, nil
 }
 
 func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
@@ -136,7 +130,12 @@ func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {
 	op := application.Expression
 	switch op.Operator {
 	case ir.PickType, ir.OmitType:
-		return e.filterMembers(application, t)
+		filter, confidence, err := e.MemberFilter(application)
+		if err != nil || len(filter.Names) == 0 {
+			return ir.Type{}, err
+		}
+		rules := ir.MemberRules{Filters: []ir.MemberFilter{filter}}
+		return Wrap(t, ir.ValueExpr{MemberRules: rules}, confidence), nil
 	case ir.MemberType:
 		return e.Member(t, op.Member)
 	case ir.PositionType:

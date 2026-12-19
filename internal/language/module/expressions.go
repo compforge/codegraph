@@ -103,9 +103,10 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
-	activeBases map[ir.Ref]bool
-	written     annotationCache
-	library     ir.Library
+	activeBases         map[ir.Ref]bool
+	inheritedProperties map[ir.Ref]map[string]bool
+	written             annotationCache
+	library             ir.Library
 	moduleBinder
 	graph *ir.Graph
 }
@@ -170,7 +171,7 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 	}
 	// Apply facts at the load before consuming the value as a guarded
 	// receiver. A branch known to be undefined cannot dispatch an optional call.
-	if len(v.graph.Conditions[site.Path]) != 0 && (t.Compound != nil || t.Nullable || t.IsUnknown()) {
+	if len(v.graph.Conditions[site.Path]) != 0 {
 		t, err = v.narrow(site, t)
 		if err != nil || !t.Known() {
 			return nil, err
@@ -286,6 +287,9 @@ func (v *valueResolver) arrayValue(path string, elements []ir.ArrayElement, read
 	if err != nil || !t.Known() {
 		return nil, err
 	}
+	if len(elements) > 1 {
+		return v.commonRecord(t)
+	}
 	return ir.TypeSet{t}, nil
 }
 
@@ -356,38 +360,65 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return p.Index(input, expr.Position)
 		}
 		index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
-		if len(index) != 1 || index[0].Nullable || (index[0].Intrinsic != ir.Number && index[0].Intrinsic != ir.String) || len(index[0].Layers) != 0 {
+		if len(index) == 0 {
+			return v.opaqueIndexRead(f, expr.Selector, input, read)
+		}
+		if len(index) != 1 || index[0].Nullable {
 			return ir.Type{}, nil
 		}
-		input.Confidence = input.Confidence.Weaker(index[0].Confidence)
-		key := index[0].Literal
-		if key != nil && key.Kind == "number" {
-			if pos, err := strconv.Atoi(key.Value); err == nil {
-				return p.Index(input, pos)
-			}
-		}
-		if key != nil && key.Kind == "string" && key.Value != "" {
-			selected, err := v.inference().Lookup(input, key.Value, read)
-			if err != nil {
-				return ir.Type{}, err
-			}
-			selected, err = v.atMemberRead(ir.ExpressionKey{Path: f.Path, Span: expr.Input}, input, key.Value, selected)
-			if err != nil {
-				return ir.Type{}, err
-			}
-			return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
-		}
-		return p.Key(input, index[0].Intrinsic)
+		return p.Distribute(index[0], func(key ir.Type) (ir.Type, error) {
+			return v.indexedRead(ir.ExpressionKey{Path: f.Path, Span: expr.Input}, input, key, read)
+		})
 	case ir.AwaitValue:
-		if !wrappedBy(input, ir.PromiseLayer) {
-			return ir.Type{}, nil
-		}
-		return types.Awaited(input, v.graph.Values.Charge)
+		// +spec=Await each union branch before joining. A custom protocol
+		// member can change the result and blocks plain-value propagation.
+		// +link=component://docs/analysis.md#类型求值
+		return v.projection(read).Distribute(input, func(part ir.Type) (ir.Type, error) {
+			if wrappedBy(part, ir.PromiseLayer) {
+				return types.Awaited(part, v.graph.Values.Charge)
+			}
+			if expr.Name == "" || part.IsUnknown() || part.Parameter.Valid() {
+				return ir.Type{}, nil
+			}
+			protocol, err := v.inference().Lookup(part, expr.Name, read)
+			if err != nil || !protocol.Known || protocol.HasResult() {
+				return ir.Type{}, err
+			}
+			return part, nil
+		})
 	case ir.MemberValue:
 		selected := member(memberKey(f, expr))
 		return v.memberResult(selectUse(v.files, selected, pkg.Reads), expr.Op, ir.SourceLocation{}, read)
 	}
 	return ir.Type{}, nil
+}
+
+// +spec=Each alternative of a computed key must admit a read. A known
+// literal can select a named field while an open key needs an index signature.
+// +link=component://docs/analysis.md#索引签名
+func (v *valueResolver) indexedRead(site ir.ExpressionKey, input, index ir.Type, read inference.ReadType) (ir.Type, error) {
+	if index.Nullable || (index.Intrinsic != ir.Number && index.Intrinsic != ir.String) || len(index.Layers) != 0 {
+		return ir.Type{}, nil
+	}
+	input.Confidence = input.Confidence.Weaker(index.Confidence)
+	key := index.Literal
+	if key != nil && key.Kind == "number" {
+		if pos, err := strconv.Atoi(key.Value); err == nil {
+			return v.projection(read).Index(input, pos)
+		}
+	}
+	if key != nil && key.Kind == "string" && key.Value != "" {
+		selected, err := v.inference().Lookup(input, key.Value, read)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		selected, err = v.atMemberRead(site, input, key.Value, selected)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
+	}
+	return v.projection(read).Key(input, index.Intrinsic)
 }
 
 func memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
@@ -414,6 +445,11 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 		return types.Join([]ir.Type{initial, values[0]}), nil
 	}
 	if len(selected.Parts) == 0 {
+		if field := selected.BuiltinProperty; field != nil {
+			t, err := v.instantiate(*field, types.LibraryBindings(selected.Receiver), read)
+			t.Confidence = t.Confidence.Weaker(selected.Receiver.Confidence)
+			return t, err
+		}
 		if selected.Operand.Path != "" {
 			t, err := v.readType(selected.Operand, read)
 			if err != nil {

@@ -5,18 +5,14 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (v *valueResolver) libraryMethod(receiver ir.Type, name string) (ir.LibraryMethod, bool) {
-	if len(receiver.Layers) == 0 && !receiver.AllowsMember(name) {
-		return ir.LibraryMethod{}, false
+func (v *valueResolver) libraryMember(receiver ir.Type, name string) ir.LibraryType {
+	if len(receiver.Layers) > 0 {
+		return v.library.Layers[receiver.Layers[0]]
 	}
-	var model ir.LibraryType
-	if wrappedBy(receiver, ir.ArrayLayer) {
-		model = v.library.Array
-	} else if len(receiver.Layers) == 0 {
-		model = v.library.Types[receiver.Intrinsic]
+	if !receiver.AllowsMember(name) {
+		return ir.LibraryType{}
 	}
-	method, ok := model.Methods[name]
-	return method, ok
+	return v.library.Types[receiver.Intrinsic]
 }
 
 // +spec=Keep each library receiver with its own type arguments until
@@ -24,7 +20,7 @@ func (v *valueResolver) libraryMethod(receiver ir.Type, name string) (ir.Library
 // +link=component://docs/analysis.md#库签名实例化
 func (v *valueResolver) projectLibraryCall(f ir.Facts, call ir.ValueExpr, receiver ir.Type, p types.Projection, project func(types.LibraryCall) (ir.Type, error)) (ir.Type, error) {
 	return p.Distribute(receiver, func(part ir.Type) (ir.Type, error) {
-		method, ok := v.libraryMethod(part, call.Name)
+		method, ok := v.libraryMember(part, call.Name).Methods[call.Name]
 		if !ok {
 			return ir.Type{}, nil
 		}

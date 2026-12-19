@@ -53,9 +53,9 @@ func (e *Evaluation) assignableTo(source, target ir.Type) (assignability, error)
 	if target.Intrinsic != "" {
 		return e.scalar(source, target)
 	}
-	props := e.Properties(target)
-	if len(props) == 0 {
-		return undetermined, nil
+	props, err := e.Properties(target)
+	if err != nil || len(props) == 0 {
+		return undetermined, err
 	}
 	if err := e.Charge(len(props)); err != nil {
 		return undetermined, err
@@ -110,7 +110,10 @@ func (e *Evaluation) WidenProperty(s ir.Selection, name string, lookup func(ir.E
 	if !ok {
 		return s, nil
 	}
-	props := e.Properties(target)
+	props, err := e.Properties(target)
+	if err != nil {
+		return ir.Selection{}, err
+	}
 	if required, ok := props[name]; !ok || target.Presence.Required(required) || len(target.Filters) != 0 || len(target.Layers) != 0 {
 		return s, nil
 	}
@@ -179,9 +182,9 @@ func (e *Evaluation) requiredMember(t ir.Type, name string) (assignability, erro
 			return e.requiredMember(part, name)
 		})
 	}
-	props := e.Properties(t)
-	if props == nil {
-		return undetermined, nil
+	props, err := e.Properties(t)
+	if err != nil || props == nil {
+		return undetermined, err
 	}
 	if required, ok := props[name]; ok && t.Presence.Required(required) {
 		return assignable, nil
@@ -229,7 +232,11 @@ func (e *Evaluation) scalar(source, target ir.Type) (assignability, error) {
 }
 
 func scalarType(t ir.Type) bool {
-	return t.Literal != nil || t.Intrinsic == ir.String || t.Intrinsic == ir.Number
+	switch t.Intrinsic {
+	case ir.Number, ir.String, ir.Boolean, ir.BigInt, ir.SymbolValue:
+		return true
+	}
+	return t.Literal != nil
 }
 
 // One matching target suffices. Conversely, one incompatible alternative

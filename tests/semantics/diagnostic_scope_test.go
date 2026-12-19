@@ -64,6 +64,35 @@ function shadow(Error:()=>void){Error()}`, "package.json", `{"name":"app"}`, "Er
 	}
 }
 
+// +case=Only properties proven on every remaining alternative belong to the library.
+func TestSettledPropertyDiagnostics(t *testing.T) {
+	_, report, err := codegraph.Build(t.Context(), "settled", []codegraph.Document{{Path: "app.ts", Content: []byte(`
+function read(x:PromiseSettledResult<number>){
+	if(x.status==="fulfilled") return x.value
+	return x.reason
+}
+function unsafe(x:PromiseSettledResult<number>){return x.value}
+`)}}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing int
+	for _, d := range report.Diagnostics {
+		if d.Code != "unresolved_reference" {
+			continue
+		}
+		switch d.Message {
+		case "value":
+			missing++
+		case "status", "reason":
+			t.Error(d)
+		}
+	}
+	if missing != 1 {
+		t.Fatal(report.Diagnostics)
+	}
+}
+
 func TestGoPackageSpelling(t *testing.T) {
 	g, r, err := codegraph.Build(context.Background(), "aliases", []codegraph.Document{
 		{Path: "main.go", Content: []byte(`package app

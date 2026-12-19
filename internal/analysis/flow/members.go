@@ -10,6 +10,9 @@ func memberWrite(values *ir.ValueFlow, effects map[ir.Span]ir.MemberWrite, at ir
 	if w, ok := effects[at]; ok {
 		return w, true
 	}
+	if values == nil {
+		return ir.MemberWrite{}, false
+	}
 	w, ok := values.MemberWrites[at]
 	w.Source = values.WriteSources[at]
 	return w, ok

@@ -76,6 +76,7 @@ type FlowSwitch struct {
 type SwitchCase struct {
 	Site                 Span
 	Value                Literal
+	Kinds                RuntimeKinds // Categories matched when the selector is a runtime check.
 	Evaluate, Body       []FlowAction
 	Default, Fallthrough bool
 }

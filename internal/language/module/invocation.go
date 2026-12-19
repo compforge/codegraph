@@ -77,7 +77,7 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 		selected = member(memberKey(f, call))
 		receiver := selected.Receiver
 		if receiver.Intrinsic == ir.Tuple && len(receiver.Layers) == 0 && len(receiver.Filters) == 0 {
-			if _, ok := v.library.Array.Methods[call.Name]; ok {
+			if _, ok := v.library.Layers[ir.ArrayLayer].Methods[call.Name]; ok {
 				element, err := v.projection(read).Yield(receiver, ir.SyncIteration)
 				if err != nil || !element.Known() {
 					return ir.Type{}, ir.Selection{}, err

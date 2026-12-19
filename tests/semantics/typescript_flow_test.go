@@ -160,6 +160,60 @@ func TestTSXGuardInJSX(t *testing.T) {
 	}
 }
 
+// +case=Runtime checks refine only the tested storage. A deferred use
+// also needs a stable binding between creation and execution.
+// +link=component://docs/analysis.md#运行时类型检查
+func TestTypeScriptRuntimeGuards(t *testing.T) {
+	const model = `export class Row {save(){}}
+export class Other {save(){}}`
+	const api = `import {Row} from "../model/items"
+export function load(): number | {rows:Row[]} {throw 0}`
+	const head = `import {Row,Other} from "../model/items"
+import {load} from "../api/list"
+export function run(x:Row|number, y:Row|string|boolean, box:{item:Row|number}, other:Other, flag:boolean) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"alias typeof", `const numeric=typeof x==="number"; if(numeric)return; x.save()`, row},
+		{"alias array", `const z:Row|Other[]=missing; const many=Array.isArray(z); if(!many)z.save()`, row},
+		{"early exit", `if(typeof x==="number")return; x.save()`, row},
+		{"reversed", `if("number" != (typeof (x))) x.save()`, row},
+		{"object", `if(typeof x==="object") x.save()`, row},
+		{"contradiction", `if(typeof x==="object" && typeof x==="number") x.save()`, nil},
+		{"incompatible class", `if(typeof other==="string") other.save()`, nil},
+		{"function", `const z:Row|(()=>void)=missing; if(typeof z!=="function") z.save()`, row},
+		{"opaque function", `const z:unknown=missing; if(typeof z==="function") z.save()`, nil},
+		{"conditional cleanup", `try {if(typeof x==="number")return} finally {x.save()}`, nil},
+		{"captured and local", `if(typeof y==="boolean")return;return ()=>{if(typeof y!=="string") y.save()}`, row},
+		{"loop back edge", `while(flag){if(typeof x==="number")return;const f=()=>x.save();x=1}`, nil},
+		{"wrong branch", `if(typeof x==="number") x.save()`, nil},
+		{"unknown comparison", `if(typeof x!==kind) x.save()`, nil},
+		{"unknown kind", `if(typeof x!=="numeric") x.save()`, nil},
+		{"conjunction", `if(typeof y!=="string" && typeof y!=="boolean") y.save()`, row},
+		{"join", `if(typeof y==="string" || typeof y==="boolean") return; y.save()`, row},
+		{"partial join", `if(flag && typeof x==="number")return; x.save()`, nil},
+		{"switch", `switch(typeof y){case "boolean":case "string":return;default:y.save()}`, row},
+		{"nested path", `if(typeof box.item!=="number")box.item.save()`, row},
+		{"member write", `if(typeof box.item!=="number"){box.item=1; box.item.save()}`, nil},
+		{"reassignment", `if(typeof x!=="number"){x=1; x.save()}`, nil},
+		{"array", `const z:Row[]|number=missing; if(typeof z==="object") z[0].save()`, row},
+		{"array guard", `const z:Row|Other[]=missing; if(!Array.isArray(z)) z.save()`, row},
+		{"captured result", `const data=load(); if(typeof data==="number")return; return [1].map(()=>data.rows.map(r=>r.save()))`, row},
+		{"captured parameter", `if(typeof x==="number")return; return ()=>x.save()`, row},
+		{"later store", `if(typeof x==="number")return; const f=()=>x.save(); x=1; return f`, nil},
+		{"inner store", `if(typeof x==="number")return; return ()=>{x=1;x.save()}`, nil},
+		{"sibling writer", `if(typeof x==="number")return; return [()=>x.save(),()=>{x=1}]`, nil},
+		{"hoisted", `if(typeof x==="number")return; function f(){x.save()}; return f`, nil},
+		{"captured tag", `const data:{kind:"ok",row:Row}|{kind:"error"}=missing; if(data.kind!=="ok")return; return ()=>data.row.save()`, row},
+		{"captured alias write", `const data:{kind:"ok",row:Row}|{kind:"error"}=missing;const alias=data;if(data.kind!=="ok")return;const f=()=>data.row.save();alias.kind="error";return f`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}
+
 // +case=The receiver of a field read is narrowed only on the continuing path.
 func TestTypeScriptNarrowedRead(t *testing.T) {
 	const src = "export class Problem { code = 0 } export function code(x:unknown) { if (!(x instanceof Problem)) return; return x.code }"
@@ -198,6 +252,24 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		name, body string
 		want       []string
 	}{
+		{"alias presence", `const hasA="onlyA" in x; if(hasA) x.onlyA; else x.onlyB`, []string{"A.onlyA", "B.onlyB"}},
+		{"alias after check", `const hasA="onlyA" in x, hasB="onlyB" in x; if(hasA===hasB)throw 0; if(hasA)return x.onlyA; x.onlyB`, []string{"A.onlyA", "B.onlyB"}},
+		{"alias chain", `const other=!(x.kind==="a"); const a=!other; return a ? x.onlyA : x.onlyB`, []string{"A.onlyA", "B.onlyB"}},
+		{"alias short circuit", `const other=x.kind!=="a"; return !other && x.onlyA`, []string{"A.onlyA"}},
+		{"alias unrelated write", `const a=pair.current.ok; pair.other=pair.current; if(a)pair.current.onlyA`, []string{"A.onlyA"}},
+		{"alias root replaced", `const a="onlyA" in x; if(flag)x=y; if(a)x.onlyA`, nil},
+		{"alias back edge", `const a=x.ok; while(flag){if(a)x.onlyA; x=y}`, nil},
+		{"alias member replaced", `const a=pair.current.kind==="a"; const p=pair; p.current=pair.other; if(a)pair.current.onlyA`, nil},
+		{"alias dynamic write", `const a=x.ok; x[flag?"ok":"code"]=false; if(a)x.onlyA`, nil},
+		{"alias captured write", `const a=x.ok; function change(){x=y} change(); if(a)x.onlyA`, nil},
+		{"alias mutable", `let a=x.ok; if(a)x.onlyA`, nil},
+		{"alias annotated", `const a:boolean=x.ok; if(a)x.onlyA`, nil},
+		{"alias shadow", `const a=x.ok; {const a=flag; if(a)x.onlyA}`, nil},
+		{"alias captured member", `const a=x.ok; const change=()=>{x.ok=false}; change(); if(a)x.onlyA`, nil},
+		{"alias chained write", `const a=x.ok; const b=!a; x.ok=false; if(!b)x.onlyA`, nil},
+		{"alias pending", `const a=x.ok; x.onlyA; if(a===flag)x.onlyB; if(a)x.onlyA`, []string{"A.onlyA"}},
+		{"alias terminated write", `const a=x.ok; if(flag){x=y; return} if(a)x.onlyA`, []string{"A.onlyA"}},
+		{"alias compound initializer", `const a=x.ok || flag; if(a)x.onlyA`, nil},
 		{"switch", `switch(x.kind){ case "a": x.onlyA; break; case "b": case "c": x.onlyB; break }`, []string{"A.onlyA", "B.onlyB"}},
 		{"switch middle default", `switch(x.kind){case "b":return; default:x.onlyA; break; case "c":x.onlyB}`, []string{"A.onlyA", "B.onlyB"}},
 		{"destructuring preserves exclusion", `if(x.kind==="a") return; const {code}=x; x.label`, []string{"B.label"}},
@@ -256,6 +328,11 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		{"alias", `if(x.kind==="a"){ const a=x; a.onlyA }`, []string{"A.onlyA"}},
 		{"join", `if(x.kind==="a") x.label; x.label`, []string{"A.label", "A.label", "B.label"}},
 		{"invalidated", `if(x.kind==="a"){x=y; x.onlyA}`, nil},
+		{"sibling write", `if(pair.current?.kind!=="a")return; pair.other=pair.current; pair.current.onlyA`, []string{"A.onlyA"}},
+		{"write through alias", `const alias=pair; if(pair.current.kind==="a"){alias.current=pair.other;pair.current.onlyA}`, nil},
+		{"sibling through alias", `const alias=pair; if(pair.current.kind==="a"){alias.other=pair.current;pair.current.onlyA}`, []string{"A.onlyA"}},
+		{"dynamic write", `const key=flag?"current":"other"; if(pair.current.kind==="a"){pair[key]=pair.other;pair.current.onlyA}`, nil},
+		{"nested write", `if(pair.current.kind==="a"){pair.current.kind="b";pair.current.onlyA}`, nil},
 		{"member write", `if(pair.current.kind==="a"){pair.current=pair.other;pair.current.onlyA}`, nil},
 		{"shadow", `if(x.kind==="a"){ {const x=y; x.onlyA} y.onlyA; function later(){x.onlyA} }`, nil},
 		{"optional", `function f(a: A | { kind?: "b" }){if(a.kind!=="b")a.onlyA}`, nil},
@@ -318,6 +395,7 @@ export function run(row:Row, other:Other, flag:boolean, key:string) {
 		name, body string
 		want       []string
 	}{
+		{"alias nullish", "const absent=item==null; if(absent)return; item.save()", row},
 		{"truth", "if(item) item.save()", row},
 		{"guarded chain", "if(item?.ready)item.save()", row},
 		{"chain equality", "if(x.item?.ready===true)x.item.save()", row},

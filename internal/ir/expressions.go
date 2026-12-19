@@ -14,13 +14,19 @@ type ValueFlow struct {
 	// FunctionLiterals identifies the declaration owning an expression body.
 	FieldInitializers map[Span]Span
 	FunctionLiterals  map[Span]int
-	// Properties records complete written shapes only. A present key is
-	// true for required members, false for optional ones. No map means unknown.
-	Properties map[Span]map[string]bool
+	// Properties describes a complete written body. True means required.
+	// Absence is conclusive only after every written base has been resolved.
+	Properties    map[Span]map[string]bool
+	PropertyBases map[Span][]Span
 	// Indexes are attached to the owning declaration or structural site.
 	Indexes map[Span][]IndexSignature
 	// NonNull marks the operand sites consumed under a nullish guard or assertion.
 	NonNull map[Span]bool
+	// ConditionAliases maps an immutable store to the guard implied by a
+	// truthy read. Its subject must still be valid at the branch.
+	ConditionAliases map[FlowAccess]*Guard
+	// CapturedWrites marks storage writable from a deferred body.
+	CapturedWrites map[FlowVariable]bool
 	// MemberWrites records direct field stores. An empty name may overwrite any key.
 	MemberWrites map[Span]MemberWrite
 	// ParameterWrites is keyed by declaration name. CallArguments records
@@ -100,6 +106,7 @@ type ObjectLiteral struct {
 }
 
 type ObjectField struct {
+	Span         Span // full property assignment, including its initializer
 	Key          Span // source of the property, independent of its value expression
 	Value        Span
 	Declaration  int // -1 for a value without a member declaration
@@ -318,7 +325,7 @@ const (
 	ElementValue
 	MemberValue
 	MethodResult
-	AwaitValue
+	AwaitValue     // Name identifies the protocol member that can override plain-value adoption.
 	IterationValue // for-of uses the iteration protocol.
 	BindingElement // A fixed position in a destructuring pattern.
 	BindingSuffix  // All elements from Position onwards.

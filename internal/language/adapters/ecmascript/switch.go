@@ -19,7 +19,11 @@ func (r flowReader) selection(n *gts.Node, out *[]ir.FlowAction) {
 	r.walk(selector, out)
 	s := &ir.FlowSwitch{Site: syntax.NodeSpan(selector)}
 	selector = r.unparenthesize(selector)
-	if selector.Type(r.lang) == "member_expression" {
+	if input := r.typeofOperand(selector); input != nil {
+		if tag := r.receiverTest(input, ir.Predicate{Kind: ir.RuntimeCheck}, false); tag != nil {
+			s.Tag = &tag.Guard
+		}
+	} else if selector.Type(r.lang) == "member_expression" {
 		if tag := r.memberTest(selector, ir.Predicate{Kind: ir.LiteralMatch}, false); tag != nil {
 			s.Tag = &tag.Guard
 		}
@@ -38,6 +42,12 @@ func (r flowReader) selection(n *gts.Node, out *[]ir.FlowAction) {
 			value, ok := literal(label, r.lang, r.file.Source)
 			if ok {
 				arm.Value = value
+				if s.Tag != nil && s.Tag.Kind == ir.RuntimeCheck {
+					arm.Kinds = runtimeKinds(value)
+					if arm.Kinds == 0 {
+						s.Tag = nil
+					}
+				}
 			} else {
 				r.walk(label, &arm.Evaluate)
 			}

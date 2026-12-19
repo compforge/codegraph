@@ -77,3 +77,56 @@ export function run(key:string, index:number, opaque:unknown) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=An imported key can be opaque while a local dictionary still constrains
+// every successful read. A missing local type or an excluded key is not evidence.
+// +link=component://docs/analysis.md#索引签名
+func TestTypeScriptOpaqueIndex(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }`
+	const api = `import { Row, Other } from "../model/items"
+import type { Identity } from "external-sdk"
+export type { Row, Other }
+export type Table<T> = Readonly<Record<string, T>>
+export interface Entry extends Omit<Identity, "secret" | "id"> { enabled: boolean }
+export interface Selected extends Pick<Identity, "name"> {}
+export interface Box { rows: Table<Row> }`
+	const head = `import type { Entry, Selected, Table, Row, Other, Box } from "../api/list"
+import { token, type Identity } from "external-sdk"
+import { absent } from "./missing"
+import { alias } from "@/missing"
+export function run(entry: Entry, selected: Selected, key: Identity, rows: Table<Row>, boxes: Table<Box>) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"import", "rows[token]?.save()", row},
+		{"parameter", "rows[key]?.save()", row},
+		{"member", "rows[key.name]?.save()", row},
+		{"omitted base", "rows[entry.name]?.save()", row},
+		{"picked base", "rows[selected.name]?.save()", row},
+		{"nested", "boxes[entry.name]?.rows[token]?.save()", row},
+		{"omitted key", "rows[entry.secret]?.save()", nil},
+		{"not picked", "rows[selected.secret]?.save()", nil},
+		{"override", "rows[entry.enabled]?.save()", nil},
+		{"shadowed", "{ const token = false; rows[token]?.save() }", nil},
+		{"missing", "rows[missing]?.save()", nil},
+		{"missing relative", "rows[absent]?.save()", nil},
+		{"project alias", "rows[alias]?.save()", nil},
+		{"shadowed type", "function inner<Identity>(name:Identity){ rows[name]?.save() }", nil},
+		{"inline", "const t:{[k:string]:Row}=raw; t[token]?.save()", row},
+		{"generic base", "interface Keys<K extends string> extends Pick<Identity,K>{}; const x:Keys<'name'>=raw; rows[x.name]?.save()", row},
+		{"unknown", "const x:unknown=token; rows[x]?.save()", nil},
+		{"finite", "const t:Record<'a'|'b',Row>=raw; t[token]?.save()", nil},
+		{"absent intermediate key", "const t:Record<string,'a'>=raw; rows[t[token]]?.save()", nil},
+		{"unknown value", "const t:Record<string,unknown>=raw; t[token]?.save()", nil},
+		{"numeric", "const t:Record<number,Row>=raw; t[token]?.save()", nil},
+		{"mixed", "const t:{[k:string]:Row|Other; fixed:Other}=raw; t[token]?.save()", nil},
+		{"multiple", "const t:{[k:string]:Row|Other; [n:number]:Other}=raw; t[token]?.save()", nil},
+		{"local literal", "const t:{[k:string]:Row|Other; fixed:Other}=raw; const k='fixed' as const; t[k].save()", []string{"Other.save"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

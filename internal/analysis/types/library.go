@@ -18,9 +18,13 @@ type LibraryCall struct {
 	Explicit         bool
 }
 
+// +spec=Only the outer layer selects a library model. Its first type
+// parameter retains the remaining layers and their declaration bindings.
+// +link=component://docs/analysis.md#库签名实例化
 func LibraryBindings(receiver ir.Type) ir.TypeMapper {
-	if element := ArrayElement(receiver); element.Known() {
-		return modelArgument(element)
+	if len(receiver.Layers) > 0 {
+		receiver.Layers = receiver.Layers[1:]
+		return modelArgument(receiver)
 	}
 	return append(ir.TypeMapper{{TypeReference: receiver.TypeReference}}, receiver.Bindings...)
 }
@@ -40,6 +44,9 @@ func (c LibraryCall) CallbackType(slot int) ir.Type {
 	}
 	params := cb.Parameters
 	frames := LibraryBindings(c.Receiver)
+	if c.mapsArgument() {
+		frames = ir.TypeMapper{{TypeReference: ir.TypeReference{Application: c.Site}}}
+	}
 	if state := cb.State; state != nil {
 		params = slices.Clone(params)
 		params[state.Parameter] = ir.Type{Parameter: ir.TypeParameter{Owner: c.Site}, Confidence: ir.Constrained}
@@ -48,15 +55,27 @@ func (c LibraryCall) CallbackType(slot int) ir.Type {
 	return ir.Type{Intrinsic: ir.Callback, TypeReference: ir.TypeReference{Operands: params}, Bindings: frames, Confidence: c.Receiver.Confidence}
 }
 
-// A library transform binds one method type argument. Derive its source
-// from the callback model so the adapter only declares each position once.
+// +spec=A mapping over an argument infers T from the source and U from
+// the mapper. A mapping over the receiver already has T in its bindings.
+// +link=component://docs/analysis.md#库签名实例化
+func (c LibraryCall) mapsArgument() bool {
+	return c.Method.Callback.Transform == ir.MapElements && len(c.Method.InferenceConstraints[0]) > 0
+}
+
+func (c LibraryCall) resultSlot() int {
+	if c.mapsArgument() && c.Method.Callback.Argument < len(c.Arguments) {
+		return 1
+	}
+	return 0
+}
+
 func (c LibraryCall) constraints(slot int) []ir.InferenceConstraint {
 	cb := c.Method.Callback
-	if slot == 0 {
+	if slot == c.resultSlot() {
 		switch {
 		case cb.State != nil:
 			return []ir.InferenceConstraint{{Argument: cb.State.InitialArgument}}
-		case cb.Transform == ir.MapElements:
+		case cb.Transform == ir.MapElements && (!c.mapsArgument() || slot == 1):
 			return []ir.InferenceConstraint{{Argument: cb.Argument, Path: []ir.TypeProjection{{Signature: ir.ReturnType}}}}
 		}
 	}
@@ -104,6 +123,7 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 	if c.Method.Collect != 0 && (c.Explicit || c.Spread || len(c.Arguments) != 1) {
 		return ir.Type{}, nil
 	}
+	slot := c.resultSlot()
 	frames := LibraryBindings(c.Receiver)
 	switch {
 	case cb.Transform == ir.RefineElement:
@@ -116,11 +136,12 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 				frames = modelArgument(target)
 			}
 		}
-	case len(c.constraints(0)) > 0:
-		if len(c.Arguments) == 0 || len(cb.Parameters) > 0 && cb.Argument >= len(c.Arguments) {
+	case len(c.constraints(slot)) > 0:
+		missingCallback := len(cb.Parameters) > 0 && cb.Argument >= len(c.Arguments)
+		if len(c.Arguments) == 0 || missingCallback && (!c.mapsArgument() || c.Spread) {
 			return ir.Type{}, nil
 		}
-		arg, err := e.Read(ir.ExpressionKey{Path: c.Site.Path, Span: c.Site.Span, Role: ir.TypeArgument})
+		arg, err := e.Read(ir.ExpressionKey{Path: c.Site.Path, Span: c.Site.Span, Role: ir.TypeArgument, Slot: slot})
 		if err != nil || !arg.Known() {
 			return ir.Type{}, err
 		}
@@ -134,7 +155,7 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 			if err != nil || !source.Known() {
 				return ir.Type{}, err
 			}
-			arg, err = e.Collect(source, c.Method.Collect)
+			arg, err = e.Collect(source, c.Method.Collect, c.Method.CollectedElement)
 			if err != nil || !arg.Known() {
 				return ir.Type{}, err
 			}

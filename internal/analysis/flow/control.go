@@ -39,6 +39,14 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			receivers[site] = true
 		}
 		used := map[ir.FlowVariable]bool{}
+		// A tested alias consumes the original guard even if the
+		// boolean itself is never a member receiver.
+		if v != nil {
+			for store, guard := range v.ConditionAliases {
+				used[store.Variable] = true
+				needed[guard.Variable.Name] = true
+			}
+		}
 		for _, block := range flow.Blocks {
 			for _, a := range block.Accesses {
 				// A guarded value can reach a receiver through an alias or

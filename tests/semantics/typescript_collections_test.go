@@ -168,3 +168,79 @@ export async function use(a:ReadonlyMap<string,Row> | undefined,b:Map<string,Oth
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
 	}
 }
+
+// +case=An iterable supplies the mapper input. The mapped element has its
+// own type, even when a later callback destructures a nested object.
+// +link=component://docs/analysis.md#库签名实例化
+func TestIterationCallbackInputs(t *testing.T) {
+	const model = `export class Row {save() {}}
+export class Other {save() {}}`
+	const api = `import {Row, Other} from "../model/items"
+export type {Row,Other}
+export function rows():ReadonlySet<Row> {throw 0}
+export function entries():Iterable<{item:Row}> {throw 0}
+export function convert(x:Row):Other {throw 0}`
+	const head = `import {Row, Other, rows, entries, convert} from "../api/list"
+export function run(items:Row[], others:Other[], name:string, flag:boolean) {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"set constructor", "[...new Set(items)][0].save()", row},
+		{"set values", "for(const x of rows().values()) x.save()", row},
+		{"set entries", "for(const [k,v] of new Set<Row>().entries()){k.save();v.save()}", []string{"Row.save", "Row.save"}},
+		{"set callback", "rows().forEach((a,b)=>{a.save();b.save()})", []string{"Row.save", "Row.save"}},
+		{"no set subscript", "new Set(items)[0].save()", nil},
+		{"shadowed constructor", "class Set {constructor(xs:Row[]) {}}; [...new Set(items)][0].save()", nil},
+		{"shadowed type", "type Set<T>={}; const s:Set<Row>=missing; [...s][0].save()", nil},
+		{"copy", "Array.from(rows())[0].save()", row},
+		{"mapper context", "Array.from(entries(), ({item})=>item.save())", row},
+		{"nested mapper", "Array.from(entries(), ({item})=>({nested:{item}})).map(({nested:{item}})=>item.save())", row},
+		{"mapped output", "Array.from(items,convert)[0].save()", other},
+		{"written slots", "Array.from<Row,Other>(items, x=>{x.save();return missing})[0].save()", []string{"Other.save", "Row.save"}},
+		{"index", "Array.from({length:3}, (_,i)=>items[i])[0].save()", row},
+		{"independent result", "Array.from({length:3},(_,i)=>i+1).flatMap(n=>items.map(item=>({item,n}))).map(({item})=>item.save())", row},
+		{"missing callback", "items.map()[0].save()", nil},
+		{"uncertain addition", "items[missing+1].save()", nil},
+		{"numeric addition", "items[1+1].save()", row},
+		{"concatenation", "const t:Record<string,Row>=missing;t[name+'x'].save()", row},
+		{"unknown mapper", "Array.from(items,x=>missing(x))[0].save()", nil},
+		{"spread", "Array.from(items,...missing)[0].save()", nil},
+		{"async input", "const src:AsyncIterable<Row>=missing; Array.from(src)[0].save()", nil},
+		{"shadowed static", "const Array={from:(xs:Row[])=>others}; Array.from(items)[0].save()", other},
+		{"trim and deduplicate", "const keys=[...new Set([name].map(x=>x.trim()))];keys.flatMap(k=>items.map(item=>({item,k}))).map(({item})=>item.save())", row},
+		{"string array", "const byName:Record<string,Row>=missing; ['a','b'].map(k=>byName[k].save())", row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}
+
+// +case=Copying one indexed source preserves its element type for
+// enumeration. A different field or an unresolved spread can change it.
+// +link=component://docs/analysis.md#索引签名
+func TestSpreadEnumeration(t *testing.T) {
+	const model = `export class Row {save() {}}
+export class Other {save() {}}`
+	const api = `import {Row,Other} from "../model/items"
+export type {Row, Other}
+export function copy<T>(source:Record<string,T>){return {...source}}`
+	const head = `import {Row, Other, copy} from "../api/list"
+export function run(rows:Record<string,Row>, other:Other) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"copy", "const t={...rows}; Object.values(t).map(x=>x.save())", row},
+		{"nested", "const t={...rows}; Object.entries({...t}).map(([,x])=>x.save())", row},
+		{"generic", "Object.values(copy<Row>(rows)).map(x=>x.save())", row},
+		{"extra", "Object.values({...rows, other}).map(x=>x.save())", nil},
+		{"multiple", "Object.values({...rows,...unknown}).map(x=>x.save())", nil},
+		{"cycle", "const t={...t};Object.values(t).map(x=>x.save())", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

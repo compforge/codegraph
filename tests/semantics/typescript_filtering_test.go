@@ -82,3 +82,43 @@ export function run(raw:unknown, xs:Choice[]) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=The same inherited shape discriminates the callback input and
+// the predicate's result. Unbound or open bases cannot prove absence.
+// +link=component://docs/analysis.md#联合类型筛选
+func TestTypeScriptInheritedPresence(t *testing.T) {
+	const model = `export class Row { save() {return true} }
+export class Other { save() {return true} }
+export interface Tagged<K> { kind: K }
+export interface Optional { size?: number }
+export interface Sized { size: number }`
+	const api = `import type {Row, Other, Tagged, Optional, Sized} from "../model/items"
+export type {Row, Other, Tagged, Optional, Sized}
+export interface Meta<K> extends Tagged<K> { label: string }
+export type Entry = (Meta<"full"> & { size: number; value: Row }) | (Meta<"other"> & { value: Other })
+export type Full = Extract<Entry, { size: number }>`
+	const head = `import type {Row, Other, Tagged, Optional, Sized, Meta, Entry, Full} from "../api/list"
+export function run(xs: Entry[], raw: unknown) {
+`
+	row, both := []string{"Row.save"}, []string{"Other.save", "Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"extract", "const x=raw as Full; x.value.save()", row},
+		{"guard", "const x=raw as Entry; if ('size' in x) x.value.save()", row},
+		{"callback", "xs.find((x): x is Full => 'size' in x && !!x.value.save())?.value.save()", []string{"Row.save", "Row.save"}},
+		{"exclude", "const x=raw as Exclude<Entry, {size:number}>; x.value.save()", []string{"Other.save"}},
+		{"diamond", "interface L extends Sized {}; interface R extends Sized {}; interface A extends L, R {value:Row}; const x=raw as A|{value:Other}; if ('size' in x) x.value.save()", row},
+		{"merged", "interface B {name:string}; interface B {id:number}; interface A extends B {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+		{"inherited target", "interface Selected extends Sized {}; const x=raw as Extract<Entry,Selected>; x.value.save()", row},
+		{"multiple", "interface A extends Tagged<'a'>, Sized {value:Row}; const x=raw as A|{value:Other}; if ('size' in x) x.value.save()", row},
+		{"optional", "interface A extends Optional {value:Other}; const x=raw as A|{value:Row}; if (!('size' in x)) x.value.save()", both},
+		{"required", "interface A extends Sized {value:Other}; const x=raw as A|{value:Row}; if (!('size' in x)) x.value.save()", row},
+		{"unresolved", "interface A extends Tagged<'a'>, Missing {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+		{"open", "interface MapBase {[key:string]:unknown}; interface A extends MapBase {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+		{"cycle", "interface A extends B {value:Other}; interface B extends A {}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

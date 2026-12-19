@@ -12,6 +12,8 @@ export class Key { save() {} }`
 export type { Row, Key }
 export interface Batch { items: readonly Row[]; pair: [Key, Row]; next: Batch }
 export interface Box<T> { item: T; callback: (x:T) => T; read(x:T): Promise<T> }
+export let changing: Box<Row> = missing
+export const api: { client: Box<Row> } = missing
 export type Value<T> = T["item"]
 export type Items<T> = T["items"][number]
 export type Unwrap<T> = Awaited<ReturnType<T>>
@@ -29,7 +31,8 @@ export function overload(x: Key): Key
 export function overload(x: Row): Row
 export function overload(x: Key | Row): Key | Row {return x}
 `
-	const head = `import { load, inferred, first, batch, visit, later, overload } from "../api/list"
+	const head = `import type * as ns from "../api/list"
+import { api, changing, load, inferred, first, batch, visit, later, overload } from "../api/list"
 import type { Batch, Box, Value, Items, Unwrap, Row, Key, Callback, Cycle, Loop, Wrapped } from "../api/list"
 export function run(rows:Box<Row>, keys:Box<Key>) {
 `
@@ -39,6 +42,14 @@ export function run(rows:Box<Row>, keys:Box<Key>) {
 		name, use string
 		want      []string
 	}{
+		// +case=Resolve a qualified type query from its lexical root, preserving
+		// receiver substitutions across imports and ignoring same-named siblings.
+		{"local method", `const x:Awaited<ReturnType<typeof rows.read>>=missing; x.save()`, row},
+		{"nested method", `const x:Awaited<ReturnType<typeof api.client.read>>=missing; x.save()`, row},
+		{"namespace method", `const x:Parameters<typeof ns.api.client.read>[0]=missing; x.save()`, row},
+		{"query shadow", `const api: {client:Box<Key>}=missing;const x: typeof api.client.item=missing; x.save()`, key},
+		{"mutable export", `const x:typeof changing.item=missing; x.save()`, nil},
+		{"unknown member", `const x:typeof api.noSuch.client.item=missing; x.save()`, nil},
 		{"unknown numeric", `const x: (Row[]|unknown)[number]=missing; x.save()`, nil},
 		{"bounded number", `function read<T extends Row[]>(x:T[number]) {x.save()}`, row},
 		{"bounded tuple", `function read<T extends [Key,Row]>(x:T[0]) {x.save()}`, key},

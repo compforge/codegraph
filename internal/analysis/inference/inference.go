@@ -228,7 +228,7 @@ func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, e
 			return ir.Selection{}, err
 		}
 		cost := len(selected.Members)
-		if selected.Property != nil {
+		if selected.Property != nil || selected.BuiltinProperty != nil {
 			cost++
 		}
 		return selected, r.Values.Charge(cost)

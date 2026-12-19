@@ -11,9 +11,9 @@ import (
 // ambiguous domains and exhausted budgets cannot pick a value by order.
 // +link=component://docs/analysis.md#索引签名
 func TestSelectIndex(t *testing.T) {
-	budget := func(limit int) func(int) error {
+	projection := func(limit int) Projection {
 		g := ir.NewValueGraph(limit)
-		return g.Charge
+		return Projection{Charge: g.Charge}
 	}
 	value := ir.ExpressionKey{Path: "model", Role: ir.TypeArgument, Slot: 1}
 	finite := ir.IndexSignature{Key: ir.String, Names: []string{"a", "b"}, Value: value}
@@ -26,18 +26,18 @@ func TestSelectIndex(t *testing.T) {
 		{ir.String, "a", true}, {ir.String, "missing", false},
 		{ir.String, "", false}, {ir.Number, "", false}, {"", "", true},
 	} {
-		got, err := SelectIndex([]ir.IndexSignature{finite}, tc.key, tc.name, budget(3))
+		got, err := projection(3).SelectIndex([]ir.IndexSignature{finite}, nil, tc.key, tc.name)
 		if err != nil || (got == value) != tc.want {
 			t.Fatal(tc, got, err)
 		}
 	}
 	for _, key := range []ir.IntrinsicType{"", ir.Number} {
-		got, err := SelectIndex([]ir.IndexSignature{open, open}, key, "", budget(2))
+		got, err := projection(2).SelectIndex([]ir.IndexSignature{open, open}, nil, key, "")
 		if err != nil || got.Path != "" {
 			t.Fatal(got, err)
 		}
 	}
-	got, err := SelectIndex([]ir.IndexSignature{finite}, ir.String, "a", budget(2))
+	got, err := projection(2).SelectIndex([]ir.IndexSignature{finite}, nil, ir.String, "a")
 	var limit *ir.LimitError
 	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Path != "" {
 		t.Fatal(got, err)

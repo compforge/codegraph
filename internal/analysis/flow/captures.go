@@ -26,6 +26,7 @@ func resolveCaptures(ctx context.Context, g *ir.Graph, path string, cfg ir.Contr
 	}
 	// Cleanup expansion may evaluate a closure on multiple continuations.
 	// A single creation point cannot represent all of those states.
+	retainCreations := len(result.Reachable) > 0 || cfg.HasGuards()
 	count := map[ir.Span]int{}
 	for _, c := range captures {
 		count[c.read.Span]++
@@ -36,7 +37,7 @@ func resolveCaptures(ctx context.Context, g *ir.Graph, path string, cfg ir.Contr
 		if !reachable || count[site] != 1 || len(local.Sites) != 0 || c.defs.MayBeUnbound || len(c.defs.Sites) == 0 {
 			continue
 		}
-		if len(result.Reachable) > 0 {
+		if retainCreations {
 			if result.Creations == nil {
 				result.Creations = map[ir.Span]ir.CaptureSite{}
 			}
@@ -58,6 +59,39 @@ func resolveCaptures(ctx context.Context, g *ir.Graph, path string, cfg ir.Contr
 		}
 	}
 	return nil
+}
+
+// +spec=Carry guards to a deferred read only from a unique creation
+// point. A sibling writer can invalidate the binding independently of
+// the creating body. Object guards also require an unmodified receiver.
+// +link=component://docs/analysis.md#闭包捕获
+func captureConditions(g *ir.Graph, path string, read ir.FlowAccess, cond ir.FlowCondition) (ir.FlowCondition, error) {
+	defs := g.Index.Reaching[path]
+	creation, ok := defs.Creations[read.Span]
+	if !ok || g.Scope.Files[path].Values.CapturedWrites[read.Variable] {
+		return nil, nil
+	}
+	if err := g.ChargeFlow(len(cond)); err != nil {
+		return nil, err
+	}
+	if defs.Members.Groups[read.Variable] != nil {
+		// An alias may change a field without changing the outer category.
+		var root ir.FlowCondition
+		for _, p := range cond {
+			if p.Path == "" && p.Member == "" {
+				root = append(root, p)
+			}
+		}
+		cond = root
+	}
+	if len(cond) == 0 {
+		return nil, nil
+	}
+	stable, err := stableAfter(g, g.Flow[path], creation.Point, read.Variable, defs.Members)
+	if err != nil || !stable {
+		return nil, err
+	}
+	return cond, nil
 }
 
 // A back edge can revisit the prefix of the creation block. Only the

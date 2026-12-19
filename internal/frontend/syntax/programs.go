@@ -69,6 +69,13 @@ func signatureRules(entry grammars.LangEntry) []canopy.SignatureRule {
 			if entry.Name != "javascript" && rule.NodeType == "method_definition" {
 				rules[i].ModifierNodeTypes = append(rule.ModifierNodeTypes, "get", "set")
 			}
+			// Canopy restricts this signature to interfaces. Mirror the
+			// declaration coverage until object types have an upstream row.
+			if rule.NodeType == "method_signature" && len(rule.Ancestors) == 1 && rule.Ancestors[0] == "interface_body" {
+				rule.Ancestors = []string{"object_type"}
+				rule.ContainerPath = nil
+				rules = append(rules, rule)
+			}
 			if rule.NodeType == "variable_declarator" {
 				rule.Ancestors = nil
 				rules = append(rules, rule)

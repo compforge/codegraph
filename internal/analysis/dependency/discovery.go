@@ -40,7 +40,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if f.External != nil {
 					origin = f.External.CallOrigin(c)
 				}
-				if builtinMethod(g, path, c.NameSpan) {
+				if builtinMethod(g.Selections[ir.SourceLocation{Path: path, Span: c.NameSpan}]) {
 					origin = pkg.OriginBuiltin
 				}
 				if origin.OutsideRepository() {
@@ -107,7 +107,8 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 		if f.External != nil {
 			origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
 		}
-		if builtinMethod(g, f.Path, r.Span) {
+		selected := g.Selections[ir.SourceLocation{Path: f.Path, Span: r.Span}]
+		if builtinMethod(selected) || builtinProperty(selected) {
 			origin = pkg.OriginBuiltin
 		}
 	}
@@ -119,9 +120,28 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 	g.Uses[f.Path] = append(g.Uses[f.Path], u)
 }
 
-func builtinMethod(g *ir.Graph, path string, at ir.Span) bool {
-	s := g.Selections[ir.SourceLocation{Path: path, Span: at}]
+func builtinMethod(s ir.Selection) bool {
 	return s.BuiltinMethod && s.Writes == nil
+}
+
+// An unguarded read of a field available on only one union branch
+// remains unresolved. Never classify a call from its property alone.
+func builtinProperty(s ir.Selection) bool {
+	if s.Writes != nil {
+		return false
+	}
+	if len(s.Parts) == 0 {
+		return s.BuiltinProperty != nil
+	}
+	if s.Receiver.Compound.Kind != ir.Union {
+		return false
+	}
+	for _, part := range s.Parts {
+		if !builtinProperty(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {

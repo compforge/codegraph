@@ -109,21 +109,59 @@ func (p Projection) ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type)
 // contents, and an unresolved operand must remain unresolved.
 // +link=component://docs/analysis.md#对象字面量
 func (p Projection) NonNullable(t ir.Type) (ir.Type, error) {
-	return p.restrictNullability(t, ir.MayBePresent)
+	return p.restrictRuntime(t, ir.MayBePresent)
 }
 
-// +spec=Only the outer value is tested. A strict comparison can remove
-// an explicit undefined branch without ruling out null, or vice versa.
-// +link=component://docs/analysis.md#空值收窄
-func (p Projection) restrictNullability(t ir.Type, allowed ir.Nullability) (ir.Type, error) {
-	if !t.Known() || allowed == ir.AnyNullability {
+// +spec=Classify the outer value only. A test on an array must never
+// discard alternatives from its element or manufacture a member scope.
+// +link=component://docs/analysis.md#运行时类型检查
+func (p Projection) restrictRuntime(t ir.Type, allowed ir.RuntimeKinds) (ir.Type, error) {
+	if !t.Known() || allowed == ir.AnyRuntimeKind || t.IsNever() {
 		return t, nil
 	}
 	if allowed == 0 {
 		return ir.Type{Intrinsic: ir.Never, Confidence: t.Confidence}, nil
 	}
-	if t.Nullable && allowed&ir.MayBePresent == 0 {
-		// Written nullable types group the two nullish alternatives.
+	if allowed&ir.Nullish == 0 {
+		t.Nullable = false
+	}
+	if isUnion(t) {
+		result, err := p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.restrictRuntime(part, allowed) })
+		if err != nil || !result.Known() {
+			return ir.Type{}, err
+		}
+		if !result.IsNever() {
+			return Wrap(result, modifiers(t), t.Confidence), nil
+		}
+	} else if t.IsUnknown() {
+		// Only an exact category supplies a new shape. An exclusion
+		// cannot identify an unknown object or its element type.
+		t.Confidence = t.Confidence.Weaker(ir.Constrained)
+		switch allowed {
+		case ir.MayBeArray:
+			return ArrayOf(t), nil
+		case ir.MayBeString:
+			t.Intrinsic = ir.String
+		case ir.MayBeNumber:
+			t.Intrinsic = ir.Number
+		case ir.MayBeBoolean:
+			t.Intrinsic = ir.Boolean
+		case ir.MayBeBigInt:
+			t.Intrinsic = ir.BigInt
+		case ir.MayBeSymbol:
+			t.Intrinsic = ir.SymbolValue
+		case ir.MayBeNull:
+			t.Intrinsic = ir.Null
+		case ir.MayBeUndefined:
+			t.Intrinsic = ir.Undefined
+		}
+		return t, nil
+	} else if p.runtimeKinds(t)&allowed != 0 {
+		return t, nil
+	}
+	// A nullable annotation groups both absent values. Preserve only
+	// allowed absences when the non-nullish alternative was excluded.
+	if t.Nullable {
 		var parts []ir.Type
 		if allowed&ir.MayBeNull != 0 {
 			parts = append(parts, ir.Type{Intrinsic: ir.Null, Confidence: t.Confidence})
@@ -133,29 +171,46 @@ func (p Projection) restrictNullability(t ir.Type, allowed ir.Nullability) (ir.T
 		}
 		return Join(parts), nil
 	}
-	if allowed&ir.Nullish == 0 {
-		t.Nullable = false
-	}
-	if isUnion(t) {
-		result, err := p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.restrictNullability(part, allowed) })
-		if err != nil || !result.Known() {
-			return ir.Type{}, err
-		}
-		return Wrap(result, modifiers(t), t.Confidence), nil
-	}
-	kind := ir.MayBePresent
-	if len(t.Layers) == 0 {
-		switch t.Intrinsic {
-		case ir.Null:
-			kind = ir.MayBeNull
-		case ir.Undefined:
-			kind = ir.MayBeUndefined
+	return ir.Type{Intrinsic: ir.Never, Confidence: t.Confidence}, nil
+}
+
+func (p Projection) runtimeKinds(t ir.Type) ir.RuntimeKinds {
+	if len(t.Layers) > 0 {
+		switch t.Layers[0] {
+		case ir.ArrayLayer:
+			return ir.MayBeArray
+		case ir.PromiseLayer:
+			return ir.MayBeObject
+		case ir.ClassValueLayer:
+			return ir.MayBeFunction
+		default:
+			return ir.MayBePresent
 		}
 	}
-	if kind&allowed == 0 {
-		return ir.Type{Intrinsic: ir.Never, Confidence: t.Confidence}, nil
+	switch t.Intrinsic {
+	case ir.Null:
+		return ir.MayBeNull
+	case ir.Undefined:
+		return ir.MayBeUndefined
+	case ir.Number:
+		return ir.MayBeNumber
+	case ir.String:
+		return ir.MayBeString
+	case ir.Boolean:
+		return ir.MayBeBoolean
+	case ir.BigInt:
+		return ir.MayBeBigInt
+	case ir.SymbolValue:
+		return ir.MayBeSymbol
+	case ir.Tuple, ir.EmptyArray:
+		return ir.MayBeArray
+	case ir.Callback:
+		return ir.MayBeFunction
 	}
-	return t, nil
+	if p.Runtime != nil {
+		return p.Runtime(t)
+	}
+	return ir.MayBePresent
 }
 
 func ArrayOf(t ir.Type) ir.Type {

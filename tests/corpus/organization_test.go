@@ -27,10 +27,15 @@ func completeOrganizations(o *oracle, docs []cg.Document) {
 		}
 	}
 	for key, d := range o.Declarations {
+		// +spec=Object keys have independently known declaration ranges,
+		// even when only selected keys are published. They own no namespace.
+		// +link=component://docs/corpus.md#依赖覆盖
+		if d.Supported || d.Reason == "object_property" {
+			o.Relations = append(o.Relations, semanticRelation{"file:" + d.Span.Path, key, cg.Declares, d.Span})
+		}
 		if !d.Supported {
 			continue
 		}
-		o.Relations = append(o.Relations, semanticRelation{"file:" + d.Span.Path, key, cg.Declares, d.Span})
 		owner := roots[d.Span.Path]
 		size := int(^uint(0) >> 1)
 		if explicit := o.Owners[key]; explicit != "" {
@@ -159,6 +164,12 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 		}
 		return nil
 	}
+	occurrence := func(r semanticRelation) *measurement {
+		if r.Kind == cg.Declares && o.Declarations[r.Target].Reason == "object_property" {
+			return e.metric("relation_occurrences/declares/object_property")
+		}
+		return e.metric("relation_occurrences/" + string(r.Kind))
+	}
 	truth := map[string]semanticRelation{}
 	for _, r := range o.Relations {
 		truth[semanticKey(r)] = r
@@ -190,7 +201,7 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 		}
 		if _, ok := truth[key]; ok {
 			if found[key] {
-				e.metric("relation_occurrences/"+string(r.Kind)).Unexpected++
+				occurrence(got).Unexpected++
 			}
 			found[key] = true
 			continue
@@ -216,7 +227,7 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 			assessed = uses[at.key()].Class == "internal"
 		}
 		if assessed {
-			e.metric("relation_occurrences/"+string(r.Kind)).Unexpected++
+			occurrence(got).Unexpected++
 			e.Findings = append(e.Findings, finding{Category: "unexpected_relation/" + string(r.Kind), Site: at, Actual: source + " -> " + target})
 		} else {
 			e.Unassessed["relation/"+string(r.Kind)]++
@@ -231,7 +242,7 @@ func compareSemanticRelations(e *evaluation, o *oracle, a observed, nodeKeys map
 				}
 			}
 		}
-		m := e.metric("relation_occurrences/" + string(r.Kind))
+		m := occurrence(r)
 		m.Expected++
 		if found[key] {
 			m.Found++

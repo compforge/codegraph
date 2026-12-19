@@ -59,17 +59,19 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		if err != nil {
 			return ir.Type{}, err
 		}
-		if len(b.Targets) == 1 {
+		if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
 			target := b.Targets[0]
-			if target.IsDeclaration() && v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+			if v.files[target.Path].Declarations[target.Declaration].IsCallable() {
 				return types.Wrap(v.functionType(target, nil), expr, confidence), nil
 			}
+			confidence = confidence.Weaker(target.Confidence)
 		}
 		// Query the lexical declaration, independent of guards on runtime loads.
-		if b.ValueSite.End == 0 || len(b.Targets) > 1 {
+		at := b.DeclarationSite(v.files)
+		if at.End == 0 || len(b.Targets) > 1 {
 			return ir.Type{}, nil
 		}
-		t, err := read(ir.DeclarationTypeKey(b.ValueSite.Path, b.ValueSite.Span))
+		t, err := read(ir.DeclarationTypeKey(at.Path, at.Span))
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}

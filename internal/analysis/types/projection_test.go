@@ -114,6 +114,36 @@ func TestParameterSuffix(t *testing.T) {
 	}
 }
 
+// +case=A collected element template applies after awaiting a single position.
+// +link=component://docs/analysis.md#迭代与位置投影
+func TestCollectedElement(t *testing.T) {
+	budget := ir.NewValueGraph(100)
+	p := Projection{Charge: budget.Charge}
+	template := ir.Type{Parameter: ir.TypeParameter{Model: true}, Layers: []ir.TypeLayer{ir.ArrayLayer}, Confidence: ir.Constrained}
+	item := ir.Type{Intrinsic: ir.String, Confidence: ir.Exact}
+	pending := item
+	pending.Layers = []ir.TypeLayer{ir.PromiseLayer}
+	pair := TupleOf(ir.Type{}, pending)
+	mode := ir.SyncIteration | ir.AwaitYield
+	view, err := p.Collect(pair, mode, &template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := p.Collect(pair, mode, nil)
+	if err != nil || view.SameType(plain) {
+		t.Fatal("element template lost", err)
+	}
+	if got, err := p.Index(view, 1); err != nil || !got.SameType(ArrayOf(item)) {
+		t.Fatal(got, err)
+	}
+	if got, err := p.Index(view, 0); err != nil || got.Known() {
+		t.Fatal(got, err)
+	}
+	if got, err := p.Collect(ArrayOf(pending), mode, &template); err != nil || !got.SameType(ArrayOf(ArrayOf(item))) {
+		t.Fatal(got, err)
+	}
+}
+
 // +case=Tuple collection keeps its element transform through slicing and
 // budget exhaustion never publishes a partially projected slot.
 // +link=component://docs/analysis.md#迭代与位置投影
@@ -124,7 +154,7 @@ func TestCollectionView(t *testing.T) {
 	pair := TupleOf(ir.Type{}, promise)
 	budget := ir.NewValueGraph(10)
 	e := Evaluation{Projection: Projection{Charge: budget.Charge}}
-	collected, err := e.Collect(pair, ir.SyncIteration|ir.AwaitYield)
+	collected, err := e.Collect(pair, ir.SyncIteration|ir.AwaitYield, nil)
 	if err != nil || !collected.Known() || collected.SameType(pair) {
 		t.Fatal(collected, err)
 	}

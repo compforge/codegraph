@@ -8,8 +8,12 @@ import (
 )
 
 const (
+	arrayConstructor   ir.IntrinsicType = "ecmascript.ArrayConstructor"
+	setType            ir.IntrinsicType = "ecmascript.Set"
 	mapType            ir.IntrinsicType = "ecmascript.Map"
 	objectConstructor  ir.IntrinsicType = "ecmascript.ObjectConstructor"
+	fulfilledResult    ir.IntrinsicType = "ecmascript.PromiseFulfilledResult"
+	rejectedResult     ir.IntrinsicType = "ecmascript.PromiseRejectedResult"
 	promiseConstructor ir.IntrinsicType = "ecmascript.PromiseConstructor"
 )
 
@@ -17,18 +21,28 @@ var library = collectionLibrary()
 
 func Library() ir.Library { return library }
 
-// The entries overload takes one synchronous iterable. An explicit list
-// determines both slots without consulting the input.
-func (r *typeReader) recordMapConstruction(site Span, args []canopy.CallArgumentFact, contexts map[Span]literalContext) {
+func collectionType(name string) ir.IntrinsicType {
+	switch name {
+	case "Map", "ReadonlyMap":
+		return mapType
+	case "Set", "ReadonlySet":
+		return setType
+	}
+	return ""
+}
+
+// A written application supplies its own slots. Otherwise the constructor
+// takes a single synchronous iterable, with tuple context only for entries.
+func (r *typeReader) recordCollectionConstruction(kind ir.IntrinsicType, site Span, args []canopy.CallArgumentFact, contexts map[Span]literalContext) {
 	flow := r.f.Values
 	params, written := flow.TypeArguments[site]
-	if written && len(params) != 2 || !written && (len(args) != 1 || args[0].Spread) {
+	if written && len(params) != len(library.Types[kind].Constructor) || !written && (len(args) != 1 || args[0].Spread) {
 		return
 	}
-	flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: mapType, Application: site}
+	flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: kind, Application: site}
 	if !written {
 		r.recordArguments(site, args)
-		if inputs := flow.Arguments[site]; len(inputs) == 1 {
+		if inputs := flow.Arguments[site]; kind == mapType && len(inputs) == 1 {
 			contexts[inputs[0]] = entriesContext
 		}
 	}
@@ -105,13 +119,44 @@ func collectionLibrary() ir.Library {
 			{Iteration: ir.SyncIteration}, {Intrinsic: ir.Tuple, Width: 2, Slot: slot},
 		}}}
 	}
+	iteration := ir.InferenceConstraint{Path: []ir.TypeProjection{{Iteration: ir.SyncIteration}}}
+	from := generic(method(array, element, number), iteration)
+	from.Callback.Argument = 1
+	from.Callback.Transform = ir.MapElements
 	values := ir.InferenceConstraint{Path: []ir.TypeProjection{{Index: true}}}
 	collection := param(0)
 	collection.Layers = []ir.TypeLayer{ir.PromiseLayer}
 	all := generic(method(collection), ir.InferenceConstraint{Argument: 0})
 	all.Collect = ir.SyncIteration | ir.AwaitYield
-	return ir.Library{Array: ir.LibraryType{Methods: arrays}, Types: map[ir.IntrinsicType]ir.LibraryType{
-		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all}},
+	// +spec=The settled result wraps each awaited element, preserving the
+	// distinction between a successful payload and an opaque rejection.
+	// +link=component://docs/languages.md#标准库类型模型
+	fulfilled := ir.Type{Intrinsic: fulfilledResult, TypeReference: ir.TypeReference{Operands: []ir.Type{element}}, Confidence: ir.Constrained}
+	rejected := ir.Type{Intrinsic: rejectedResult, Confidence: ir.Constrained}
+	settled := types.Compose(ir.Union, []ir.Type{fulfilled, rejected})
+	allSettled := all
+	allSettled.CollectedElement = &settled
+	status := func(value string) *ir.Type {
+		return &ir.Type{Intrinsic: ir.String, Literal: &ir.Literal{Kind: "string", Value: value}, Confidence: ir.Constrained}
+	}
+	// The fulfillment callback consumes the resolved value. Rejection
+	// handling and the chained result require independent evidence.
+	layers := map[ir.TypeLayer]ir.LibraryType{
+		ir.ArrayLayer:   {Methods: arrays},
+		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": method(ir.Type{}, element)}},
+	}
+	return ir.Library{Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
+		ir.String:        {Methods: map[string]ir.LibraryMethod{"trim": method(text)}},
+		arrayConstructor: {Methods: map[string]ir.LibraryMethod{"from": from}},
+		setType: {Constructor: ir.SlotConstraints{0: {iteration}}, Iteration: element, Methods: map[string]ir.LibraryMethod{
+			"keys":    method(types.IterableOf(element)),
+			"values":  method(types.IterableOf(element)),
+			"entries": method(types.IterableOf(types.TupleOf(element, element))),
+			"forEach": method(ir.Type{}, element, element),
+		}},
+		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all, "allSettled": allSettled}},
+		fulfilledResult:    {Properties: map[string]*ir.Type{"status": status("fulfilled"), "value": &element}},
+		rejectedResult:     {Properties: map[string]*ir.Type{"status": status("rejected"), "reason": {Intrinsic: ir.Unknown, Confidence: ir.Constrained}}},
 		mapType: {Constructor: entries, Iteration: entry, Methods: map[string]ir.LibraryMethod{
 			"get":     method(value),
 			"keys":    method(types.IterableOf(key)),

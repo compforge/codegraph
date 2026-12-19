@@ -34,13 +34,21 @@ func literal(n *gts.Node, lang *gts.Language, src []byte) (ir.Literal, bool) {
 	return ir.Literal{Kind: kind, Value: text}, true
 }
 
-func hasBase(decl *gts.Node, lang *gts.Language) bool {
+func interfaceBases(decl *gts.Node, lang *gts.Language) []Span {
 	for i := 0; i < decl.NamedChildCount(); i++ {
-		if decl.NamedChild(i).Type(lang) == "extends_type_clause" {
-			return true
+		clause := decl.NamedChild(i)
+		if clause.Type(lang) != "extends_type_clause" {
+			continue
 		}
+		var bases []Span
+		for j := 0; j < clause.NamedChildCount(); j++ {
+			if base := clause.NamedChild(j); base.Type(lang) != "comment" {
+				bases = append(bases, syntax.NodeSpan(base))
+			}
+		}
+		return bases
 	}
-	return false
+	return nil
 }
 
 // +spec=Absence is evidence only for a fully understood property list.
@@ -83,6 +91,17 @@ func optionalMember(n *gts.Node, lang *gts.Language) bool {
 // +link=component://docs/languages.md#联合类型的条件收窄
 func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.BranchTest {
 	left, right = r.unparenthesize(left), r.unparenthesize(right)
+	if left != nil && left.Type(r.lang) == "string" {
+		left, right = right, left
+	}
+	if input := r.typeofOperand(left); input != nil {
+		label, ok := literal(right, r.lang, r.file.Source)
+		kinds := runtimeKinds(label)
+		if !ok || kinds == 0 {
+			return nil
+		}
+		return r.receiverTest(input, ir.Predicate{Kind: ir.RuntimeCheck, Kinds: kinds}, operator == "!==" || operator == "!=")
+	}
 	if nullish(r.file, r.lang, left) {
 		left, right = right, left
 	}
@@ -94,7 +113,7 @@ func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.Bra
 				mask = ir.MayBeNull
 			}
 		}
-		return r.receiverTest(left, ir.Predicate{Kind: ir.NullishCheck, Nullability: mask}, operator == "!==" || operator == "!=")
+		return r.receiverTest(left, ir.Predicate{Kind: ir.RuntimeCheck, Kinds: mask}, operator == "!==" || operator == "!=")
 	}
 	if operator == "==" || operator == "!=" {
 		return nil
@@ -103,6 +122,44 @@ func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.Bra
 		left, right = right, left
 	}
 	return r.discriminant(left, right, operator == "!==")
+}
+
+func (r flowReader) typeofOperand(n *gts.Node) *gts.Node {
+	if n == nil || n.Type(r.lang) != "unary_expression" {
+		return nil
+	}
+	if op := n.ChildByFieldName("operator", r.lang); op == nil || op.Text(r.file.Source) != "typeof" {
+		return nil
+	}
+	return r.unparenthesize(n.ChildByFieldName("argument", r.lang))
+}
+
+// +spec=ECMAScript typeof includes null and arrays in "object". Only
+// the adapter translates these spellings to shared runtime categories.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func runtimeKinds(label ir.Literal) ir.RuntimeKinds {
+	if label.Kind != "string" {
+		return 0
+	}
+	switch label.Value {
+	case "number":
+		return ir.MayBeNumber
+	case "string":
+		return ir.MayBeString
+	case "boolean":
+		return ir.MayBeBoolean
+	case "bigint":
+		return ir.MayBeBigInt
+	case "symbol":
+		return ir.MayBeSymbol
+	case "function":
+		return ir.MayBeFunction
+	case "undefined":
+		return ir.MayBeUndefined
+	case "object":
+		return ir.MayBeObject | ir.MayBeNull | ir.MayBeArray
+	}
+	return 0
 }
 
 func (r flowReader) unparenthesize(n *gts.Node) *gts.Node {
@@ -143,12 +200,12 @@ func (r flowReader) arrayTest(n *gts.Node) *ir.BranchTest {
 		return nil
 	}
 	base := flow.Values[call.Input]
-	if base.Op != ir.ValueName || base.Name != "Array" || len(r.file.Lexical.LookupIn(base.Name, call.Input, ir.ValueSpace)) != 0 {
+	if base.Intrinsic != arrayConstructor {
 		return nil
 	}
 	at := flow.Arguments[site][0]
 	value := syntax.NodeAtExactRange(n, uint32(at.Start), uint32(at.End))
-	return r.receiverTest(value, ir.Predicate{Kind: ir.ArrayCheck}, false)
+	return r.receiverTest(value, ir.Predicate{Kind: ir.RuntimeCheck, Kinds: ir.MayBeArray}, false)
 }
 
 func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool) *ir.BranchTest {
@@ -172,8 +229,11 @@ func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool
 }
 
 func (r flowReader) writtenMember(access *gts.Node) string {
-	if key := access.ChildByFieldName("property", r.lang); key != nil && key.Type(r.lang) == "property_identifier" {
-		return key.Text(r.file.Source)
+	if key := access.ChildByFieldName("property", r.lang); key != nil {
+		switch key.Type(r.lang) {
+		case "property_identifier", "private_property_identifier":
+			return key.Text(r.file.Source)
+		}
 	}
 	if index, ok := literal(access.ChildByFieldName("index", r.lang), r.lang, r.file.Source); ok && index.Kind == "string" {
 		return index.Value
