@@ -410,8 +410,14 @@ saved?.save()
 - 条件表达式、数组元素和未注解的返回值可以形成共同的推导上下文。嵌套对象按同名属性继续配对。
   已经绑定的值在控制流汇合时保留各自的类型。显式联合类型仍要求每个分支都支持该操作。
 - 一侧是有完整属性表的声明类型时，另一侧直接写出的对象可以省略可选键。
-  [兼容性检查](../internal/analysis/types/relations.go)要求覆盖必选键，并验证所有给定字段的标量类型。
+  [兼容性检查](../internal/analysis/types/relations.go)要求覆盖必选键，逐一验证给定字段。
+  标量按值类型检查。对空数组，声明中的数组层已经足够，类型别名也可在求值后提供这一层。
   某个字段尚未求出时，查找等待对应事实更新。未知来源、计算键和不确定的展开不能证明缺失。
+- 例如 `const page = ok ? read() : {entries: []}`，当返回类型有 `entries: Entry[]` 和 `row?: Row` 时，
+  即使 `Entry` 来自未提供的依赖，也能沿 `page.row?.save()` 找到仓内的 `Row.save`。
+  这个证明只用于判断当前分支是否能省略 `row`，不提供 `entries[0]` 的元素类型。
+  对 `{row: Row} | {row?: undefined}`，第二支提供了明确的缺失值，读取后仍要根据使用位置排除空值。
+  见[跨文件可选成员用例](../tests/semantics/typescript_objects_test.go)。
 - `saved` 的类型保留缺失分支。`?.` 只在当前接收者上排除空值，因此 `result.item?.save()` 可以指向
   `Row.save`，而 `result?.item.save()` 缺少同样的证据。普通写入和方法分派仍需检查所有分支。
 
@@ -822,6 +828,26 @@ keep(new Row()).save()
 上界不填补缺失的调用实参，也不触发子类型兼容性检查。
 [跨文件测试](../tests/semantics/type_bounds_test.go)覆盖成员、数组元素、分支收窄、遮蔽和三层图证据。
 
+### 按需读取签名
+
+签名是声明环境中的模板。以 `unwrap<T>(box: Box<T>): T` 为例，调用位置对同一声明有不同需求。
+TypeScript 和 TSX 通过[签名查询](../internal/language/module/signatures.go)复用同一份模板。
+
+| 消费者 | 需要的事实 | 可以停止的位置 |
+|---|---|---|
+| `unwrap<Row>(box).save()` | 声明的返回类型 `T` 和显式实参 `Row` | 实参已经给定，无需反推 `T` |
+| `unwrap(box).save()`，其中 `box: Box<Row>` | 返回类型和从形参 `Box<T>` 提取的输入约束 | 直接读取 `Box` 的类型实参，无需展开字段 |
+| `unwrap({item: row}).save()` | 输入约束和 `Box` 中从字段 `item` 到 `T` 的路径 | 只对需要结构匹配的具名类型提取字段约束 |
+| `Parameters<typeof unwrap>` | 固定形参和剩余参数 | 无需读取函数结果 |
+
+`signatures` 按声明登记签名。`O1` 由使用位置发起查询，`O2` 在此 Pass 中预先求出签名和声明约束。
+下文描述的签名产物在两种计划中有相同的声明归属。输入约束优先，只有对应槽位缺少输入证据且调用有期望类型时，
+推导才消费结果约束。调用点的具体类型实参始终留在各自的应用位置。
+
+声明里的别名可以独立求值。某个形参的别名无法解析时，保留它的位置，其他形参仍可提供证据。
+若 `typeof` 依赖正在推导的值，当前任务订阅该事实，保留重算机会。求解中的答案不能写入共享签名缓存，
+约束仍在求解时，推导不能提前采用默认实参。[回归测试](../internal/pass/pipeline/demand_test.go)同时核对请求范围和最终调用目标。
+
 ### 泛型实参推导
 
 ```ts
@@ -953,6 +979,13 @@ define<Row>({ run: item => item.save() })
 [跨文件用例](../tests/semantics/typescript_instantiation_test.go)验证调用、别名、继承与回调中的目标。
 
 ### 库签名实例化
+
+若 `a` 与 `b` 分别为 `Map<string, Row>` 和 `ReadonlyMap<string, Other>`，
+`(flag ? a : b).get(key)` 的每个候选接收者都支持库方法 `get`。
+[成员选择](../internal/analysis/inference/inference.go)保留各分支及各自的类型实参。
+[调用推导](../internal/language/module/library.go)按当前需求分别计算返回类型、回调上下文或泛型实参，再合并结果。
+在这里可以继续查找两种值共有的成员。任何一支缺少结果类型都不能单独取另一支。
+仓内自定义的同名方法不参与库签名投影。与此不同，`(Row | Other)[]` 只有一个数组接收者。
 
 `Object.values(table).map(convert)[0].save()` 可以把一个仓内类型传给另一个仓内函数，最终定位到第三个文件里的方法。
 

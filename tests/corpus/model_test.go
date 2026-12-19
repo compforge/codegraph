@@ -26,11 +26,13 @@ type declaration struct {
 }
 
 type occurrence struct {
-	Site   site   `json:"site"`
-	Name   string `json:"name"`
-	Target string `json:"target,omitempty"`
-	Class  string `json:"class"`
-	Reason string `json:"reason,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Signature string `json:"signature,omitempty"`
+	Site      site   `json:"site"`
+	Name      string `json:"name"`
+	Target    string `json:"target,omitempty"`
+	Class     string `json:"class"`
+	Reason    string `json:"reason,omitempty"`
 }
 
 type organization struct {
@@ -88,12 +90,14 @@ type finding struct {
 }
 
 type evaluation struct {
-	Measurements map[string]*measurement       `json:"measurements"`
-	Bindings     map[cg.RelationKind]*bindings `json:"bindings"`
-	Unassessed   map[string]int                `json:"unassessed"`
-	Diagnostics  map[string]int                `json:"diagnostics"`
-	Findings     []finding                     `json:"findings"`
-	Verdict      string                        `json:"verdict"`
+	DiagnosticGroups map[string]int                `json:"diagnosticGroups,omitempty"`
+	Resolutions      []cg.ResolutionCount          `json:"resolutions,omitempty"`
+	Measurements     map[string]*measurement       `json:"measurements"`
+	Bindings         map[cg.RelationKind]*bindings `json:"bindings"`
+	Unassessed       map[string]int                `json:"unassessed"`
+	Diagnostics      map[string]int                `json:"diagnostics"`
+	Findings         []finding                     `json:"findings"`
+	Verdict          string                        `json:"verdict"`
 }
 
 func location(l cg.Location) site { return site{l.Path, l.StartByte, l.EndByte} }

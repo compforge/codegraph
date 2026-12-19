@@ -45,6 +45,7 @@ type artifactOrigin struct {
 	GraphSHA256   string `json:"graphSHA256"`
 }
 type runReport struct {
+	Delta             *evaluationDelta  `json:"delta,omitempty"`
 	ReevaluatedFrom   *artifactOrigin   `json:"reevaluatedFrom,omitempty"`
 	SchemaVersion     int               `json:"schemaVersion"`
 	Input             InputIdentity     `json:"input"`
@@ -231,6 +232,7 @@ func TestRepositories(t *testing.T) {
 					r.Error = err.Error()
 					t.Fatal(err)
 				}
+				r.Delta = changes(baseline, *r)
 				if len(r.Regressions) > 0 {
 					e.Verdict = "failed"
 					t.Errorf("corpus regressions: %v", r.Regressions)

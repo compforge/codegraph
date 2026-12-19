@@ -71,10 +71,14 @@ type Index struct {
 	Edges         []Edge
 	edgeIDs       map[edgeKey]int
 	EvidenceCount int
+
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
 	imports       map[Ref][]Ref
 	Occurrences   map[string][]Occurrence
+
+	// Built on demand once namespace membership is available.
+	memberDocuments MemberDocuments
 }
 
 func NewIndex(files map[string]Facts) *Index {
@@ -118,6 +122,7 @@ func (x *Index) Add(e Edge) {
 			}
 		}
 		x.members[e.Source][name] = append(x.members[e.Source][name], e.Target)
+		x.memberDocuments = nil
 	}
 }
 

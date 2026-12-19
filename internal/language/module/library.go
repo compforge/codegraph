@@ -19,6 +19,19 @@ func (v *valueResolver) libraryMethod(receiver ir.Type, name string) (ir.Library
 	return method, ok
 }
 
+// +spec=Keep each library receiver with its own type arguments until
+// every branch supplies the requested result, argument or callback type.
+// +link=component://docs/analysis.md#库签名实例化
+func (v *valueResolver) projectLibraryCall(f ir.Facts, call ir.ValueExpr, receiver ir.Type, p types.Projection, project func(types.LibraryCall) (ir.Type, error)) (ir.Type, error) {
+	return p.Distribute(receiver, func(part ir.Type) (ir.Type, error) {
+		method, ok := v.libraryMethod(part, call.Name)
+		if !ok {
+			return ir.Type{}, nil
+		}
+		return project(libraryCall(f, part, call, method))
+	})
+}
+
 func libraryCall(f ir.Facts, receiver ir.Type, call ir.ValueExpr, method ir.LibraryMethod) types.LibraryCall {
 	_, written := f.Values.TypeArguments[call.Application]
 	return types.LibraryCall{

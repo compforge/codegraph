@@ -1,6 +1,11 @@
 package ir
 
-import "github.com/compforge/codegraph/pkg"
+import (
+	"cmp"
+	"slices"
+
+	"github.com/compforge/codegraph/pkg"
+)
 
 // UseSite identifies one source occurrence in its document by the original
 // syntax table and ordinal. Its identity survives refinement. Direct may
@@ -31,8 +36,51 @@ func (u UseSite) Syntax(f Facts) (string, string, Span) {
 // Use keeps the whole candidate set together, including an empty set for
 // unresolved syntax. A callee token and the enclosing call have distinct sites.
 type Use struct {
+	pkg.Resolution
 	UseSite
 	Bindings []UseBinding
+}
+
+// +spec=Multiple proofs for one declaration do not make the use ambiguous.
+// +link=component://docs/compiler.md#仓内依赖与分析边界
+func (u *Use) Resolve(origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
+	if len(u.Bindings) > 0 {
+		origin, status = pkg.OriginRepository, pkg.StatusResolved
+		for _, b := range u.Bindings[1:] {
+			if b.Target != u.Bindings[0].Target {
+				status = pkg.StatusAmbiguous
+				break
+			}
+		}
+	} else if origin.OutsideRepository() {
+		status = pkg.StatusResolved
+	}
+	u.Resolution = pkg.Resolution{Origin: origin, Status: status}
+}
+
+// ResolutionCounts measures semantic uses before publication limits and
+// navigation filtering. Mixed sites count once if any target crosses files.
+func (g *Graph) ResolutionCounts() []pkg.ResolutionCount {
+	counts := map[pkg.Resolution]pkg.ResolutionCount{}
+	for path, uses := range g.Uses {
+		for _, u := range uses {
+			c := counts[u.Resolution]
+			c.Resolution = u.Resolution
+			c.Count++
+			if u.crossesDocument(path) {
+				c.CrossDocument++
+			}
+			counts[u.Resolution] = c
+		}
+	}
+	var result []pkg.ResolutionCount
+	for _, c := range counts {
+		result = append(result, c)
+	}
+	slices.SortFunc(result, func(a, b pkg.ResolutionCount) int {
+		return cmp.Or(cmp.Compare(a.Origin, b.Origin), cmp.Compare(a.Status, b.Status))
+	})
+	return result
 }
 
 // UseBinding attaches roles to a particular target proof. Alternative

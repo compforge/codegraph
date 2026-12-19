@@ -110,7 +110,7 @@ func (x *Index) Conflicts() []Gap {
 		}
 		k := site{e.Source, e.Kind, e.Path, e.Span}
 		if target, ok := seen[k]; ok && target != e.Target && !reported[k] {
-			gaps = append(gaps, Gap{Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.Kind)})
+			gaps = append(gaps, Gap{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.Kind)})
 			reported[k] = true
 		}
 		seen[k] = e.Target

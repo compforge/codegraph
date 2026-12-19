@@ -47,7 +47,7 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 		} else if value != nil {
 			field.Key = syntax.NodeSpan(key)
 			field.Value = operand(value)
-			if value.Type(r.lang) == "string" {
+			if value.Type(r.lang) == "string" || value.Type(r.lang) == "template_string" {
 				r.f.Values.Values[field.Value] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
 			}
 		}

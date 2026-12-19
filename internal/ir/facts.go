@@ -160,8 +160,8 @@ type ResourceReference struct {
 // and can be rebound when the caller supplies more modules.
 type ExternalUses interface {
 	Import(int) bool
-	Call(Call) bool
-	Reference(Reference, bool) bool
+	CallOrigin(Call) pkg.TargetOrigin
+	ReferenceOrigin(Reference, bool) pkg.TargetOrigin
 	TypeRelation(TypeRelation) bool
 }
 

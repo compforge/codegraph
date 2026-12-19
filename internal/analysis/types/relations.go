@@ -87,8 +87,8 @@ func (e *Evaluation) assignableTo(source, target ir.Type) (assignability, error)
 }
 
 // +spec=A literal can omit an optional key of a complete record when
-// its other fields prove compatibility. Unknown field types must suspend
-// lookup rather than commit a selection before the solver has their types.
+// its other fields prove compatibility. Wait only for evidence required
+// by the field comparison before committing a selection.
 // +link=component://docs/analysis.md#对象字面量
 func (e *Evaluation) WidenProperty(s ir.Selection, name string, lookup func(ir.ExpressionKey) (ir.ObjectLiteral, bool)) (ir.Selection, error) {
 	if s.Receiver.Fresh {
@@ -129,18 +129,42 @@ func (e *Evaluation) WidenProperty(s ir.Selection, name string, lookup func(ir.E
 		if err != nil || !left.Known() {
 			return ir.Selection{}, err
 		}
-		right, err := e.Member(target, key)
-		if err != nil || !right.Known() {
+		match, err := e.fieldCompatibility(left, target, key)
+		if err != nil || match == undetermined {
 			return ir.Selection{}, err
 		}
-		match, err := e.scalar(left, right)
-		if err != nil || match != assignable {
-			return s, err
+		if match != assignable {
+			return s, nil
 		}
 		matched++
 	}
 	s.Optional = matched == len(literal.Fields)
 	return s, nil
+}
+
+// +spec=An empty array has no element obligations. A declared array
+// layer suffices even if its element is outside the snapshot.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func (e *Evaluation) fieldCompatibility(left, target ir.Type, key string) (assignability, error) {
+	empty := emptyArray(left) && !left.Nullable
+	if empty {
+		layers, err := e.DeclaredLayers(target, key)
+		if err != nil {
+			return undetermined, err
+		}
+		if len(layers) > 0 && layers[0] == ir.ArrayLayer {
+			return assignable, nil
+		}
+	}
+	// A type alias or substitution can also expose the array layer.
+	right, err := e.Member(target, key)
+	if err != nil || !right.Known() {
+		return undetermined, err
+	}
+	if empty && len(right.Layers) > 0 && right.Layers[0] == ir.ArrayLayer {
+		return assignable, nil
+	}
+	return e.scalar(left, right)
 }
 
 func (e *Evaluation) requiredMember(t ir.Type, name string) (assignability, error) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +case=An anonymous callback has its own result key. The array use demands
@@ -101,7 +102,7 @@ export function run(table: Record<string, Row>) {
 			if call.Name == "save" {
 				count++
 			}
-			if files.External.Call(call) == (call.Name == "save") {
+			if (files.External.CallOrigin(call) == pkg.OriginBuiltin) == (call.Name == "save") {
 				t.Fatal(call)
 			}
 		}

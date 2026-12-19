@@ -111,15 +111,18 @@ func compareBaseline(base, current runReport) ([]string, error) {
 	}
 	// +spec=Another recovered reference must not cancel a lost use site.
 	// +link=component://docs/corpus.md#回归与语料维护
-	type reference struct {
+	type missingDependency struct {
+		kind   string
 		site   site
 		target string
 	}
-	missing := func(e *evaluation) map[reference]bool {
-		out := map[reference]bool{}
+	missing := func(e *evaluation) map[missingDependency]bool {
+		out := map[missingDependency]bool{}
 		for _, f := range e.Findings {
 			if f.Boundary != "" && f.Boundary != "same_document" && strings.HasPrefix(f.Category, "missing_target/references/") {
-				out[reference{f.Site, f.Expected}] = true
+				out[missingDependency{"reference", f.Site, f.Expected}] = true
+			} else if f.Category == "missing_symbol_pair" {
+				out[missingDependency{"symbol pair", f.Site, f.Expected}] = true
 			}
 		}
 		return out
@@ -128,7 +131,7 @@ func compareBaseline(base, current runReport) ([]string, error) {
 	priorMissing := missing(base.Evaluation)
 	for use := range missing(current.Evaluation) {
 		if !priorMissing[use] {
-			regressions = append(regressions, fmt.Sprintf("lost cross-document reference %s -> %s", use.site.key(), use.target))
+			regressions = append(regressions, fmt.Sprintf("lost cross-document %s %s -> %s", use.kind, use.site.key(), use.target))
 		}
 	}
 	for key, prior := range base.Evaluation.Measurements {

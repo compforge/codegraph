@@ -22,8 +22,11 @@ func evaluate(o *oracle, a observed) evaluation {
 	raw := a.Relations
 	a = bindingObservation(a)
 	e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}, Diagnostics: map[string]int{}, Verdict: "measured"}
+	e.Resolutions = a.Report.Analysis.Resolutions
+	e.DiagnosticGroups = map[string]int{}
 	for _, d := range a.Report.Diagnostics {
 		e.Diagnostics[d.Code]++
+		e.DiagnosticGroups[diagnosticGroup(o, d)]++
 	}
 	nodeKeys := map[string]string{}
 	found := map[string]bool{}
@@ -124,6 +127,7 @@ func evaluate(o *oracle, a observed) evaluation {
 	refs := compareBindings(&e, cg.References, o, nodeKeys, a)
 	callScores := compareBindings(&e, cg.Calls, o, nodeKeys, a)
 	measureBoundaries(&e, o, refs, callScores, directUses(raw, nodeKeys), a.Dependencies)
+	measureSymbolPairs(&e, o, raw, nodeKeys)
 	// Imports, containment and type edges stay in the raw graph. Their semantic
 	// comparison is not implemented by this profile and cannot count as passes.
 	for _, r := range a.Relations {

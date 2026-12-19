@@ -217,6 +217,7 @@ const (
 // already carry their uncertainty in Confidence and Basis.
 // Location covers the whole document when the producer cannot localize the gap.
 type Diagnostic struct {
+	Resolution
 	// Reason distinguishes a missing receiver type from a failed member lookup.
 	Reason   string            `json:"reason,omitempty"`
 	Code     string            `json:"code"`
@@ -308,7 +309,11 @@ const (
 )
 
 type AnalysisReport struct {
-	Level AnalysisLevel
+	// OmittedMemberReads counts selectors that did not seed standalone
+	// inference after name binding. They can still supply other operands.
+	OmittedMemberReads int
+	Resolutions        []ResolutionCount
+	Level              AnalysisLevel
 
 	Entities, RawUses, Uses, Relations, Evidence, TypeSteps, FlowSteps int
 	Duration                                                           time.Duration

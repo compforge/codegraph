@@ -9,8 +9,8 @@ type AnalysisPlan struct {
 	DemandDriven  bool
 }
 
-// +spec=Only an ordinary, proven local read or write in its own callable
-// can be omitted. Receivers, call targets and captures remain available.
+// +spec=Before name binding, only a proven local read or write in its own
+// callable can be omitted. Keep selectors for subsequent demand planning.
 // +why=An operand may still be needed for inference even when the reference
 // itself has no independent consumer outside the document.
 // +link=component://docs/compiler.md#分析目标与执行计划

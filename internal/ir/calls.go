@@ -24,7 +24,7 @@ func (g *Graph) CandidateCalls(f Facts) iter.Seq2[*CallSite, Call] {
 		for i := range g.Calls[f.Path] {
 			site := &g.Calls[f.Path][i]
 			c := f.Calls[site.Ordinal]
-			if (f.External == nil || !f.External.Call(c)) && !yield(site, c) {
+			if (f.External == nil || !f.External.CallOrigin(c).OutsideRepository()) && !yield(site, c) {
 				return
 			}
 		}

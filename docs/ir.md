@@ -106,7 +106,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。`ValueFlow.TypeBounds` 保留书写的[上界](analysis.md#泛型上界与成员查找)表达式，`BoundKey()` 索引本轮求解结果。调用点的 `TypeArgument` 独立索引。 |
 | [TypeParameterDefault](analysis.md#泛型默认实参) | `DefaultKey()` 在声明处索引默认类型模板。`Inputs` 记录可能影响该槽位的值形参位置，`Substitution.Defaults` 限制实例化时可访问的位置。 |
-| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的形参、结果类型和按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。`InferenceConstraints` 从值实参沿 `TypeProjection` 路径取证，可组合具名属性、索引、迭代元素、类型实参槽位和函数返回类型。`Signature = ReturnType` 在路径当前位置读取签名结果。`InferenceConstraint.Contextual` 标记返回路径上的回调也直接接收同一类型参数，独立来源优先。`Width` 可要求元组具有指定长度。`ResultConstraints` 来自调用位置的期望结果。`Graph.PropertyConstraints` 按具名类型的 `SymbolID` 索引字段推导路径。三者都用 `SlotConstraints` 按各自声明的类型参数分组。`Parameters` 保存固定形参，`Rest` 单独保存剩余参数类型。保留声明环境、参数顺序和未知槽位。 |
+| [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的[形参与结果类型](analysis.md#按需读取签名)，以及按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。`InferenceConstraints` 从值实参沿 `TypeProjection` 路径取证，可组合具名属性、索引、迭代元素、类型实参槽位和函数返回类型。`Signature = ReturnType` 在路径当前位置读取签名结果。`InferenceConstraint.Contextual` 标记返回路径上的回调也直接接收同一类型参数，独立来源优先。`Width` 可要求元组具有指定长度。`ResultConstraints` 来自调用位置的期望结果。`Graph.PropertyConstraints` 按具名类型的 `SymbolID` 索引字段推导路径。三者都用 `SlotConstraints` 按各自声明的类型参数分组。`Parameters` 保存固定形参，`Rest` 单独保存剩余参数类型。保留声明环境、参数顺序和未知槽位。 |
 | [构造签名](analysis.md#泛型实参推导) | `ValueFlow.Constructors` 从类名位置索引唯一构造器声明。构造器的 `Signature` 引用类的类型参数。`LibraryType.Constructor` 直接提供按槽位分组的构造约束，省去仓外声明。 |
 | [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
@@ -115,6 +115,20 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 
 [`UseSite`](../internal/ir/use.go) 通过所属文件、语法形式和原始序号找回源码位置。`Direct` 可以指向本地导入项。
 同一次使用的 `Use.Bindings` 保存零个或多个目标。每个 `UseBinding` 独立记录目标、角色集合、依据、置信度和证据位置。
+
+每个 `Use` 在依赖发现时记录两项独立事实。目标归属 `Origin` 为仓内、外部、内建或未知，
+解析状态 `Status` 可表示已解析、多目标、动态、暂不支持或未解析。
+语言规则提供导入、词法遮蔽和标准库成员证据。分派完成后，仓内绑定优先，
+同一目标的多条证据只算一个候选。仅确定外部或内建边界也可以结束本次解析，
+此时没有可供 Lowering 发布的仓内端点。单个候选仍可能只有 `constrained` 置信度。
+
+`BuildReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
+`CrossDocument` 统计至少有一个跨文件目标的位置。调用与名称读取可各有一个位置，
+已被调用覆盖的声明读取不重复记录。该口径包含资源使用，导入和继承子句单独处理。
+`OmittedMemberReads` 单独统计[成员读取计划](pass.md#成员读取的推导需求)省去的独立读取。它们已经参与名称绑定，
+计入 `RawUses` 和预算计数 `Uses`，省去的读取不计入 `Resolutions`，也不会产生未解析诊断。
+与解析有关的诊断携带归属和状态，
+不适用的材料级诊断可以省略两者。
 
 例如 `x += y` 只出现一次 `x`，同一目标同时有读和写两个角色。若只有目标证据，角色集合可以为空。
 若连目标也没有，仍然可以记录使用位置，供诊断和导航使用。

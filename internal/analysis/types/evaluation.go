@@ -6,12 +6,13 @@ import "github.com/compforge/codegraph/internal/ir"
 // Member and signature lookup need the declaring module's indexes.
 type Evaluation struct {
 	Projection
-	Parameters func(ir.Type) (ParameterList, error)
-	Apparent   func(ir.Type) (ir.Type, error)
-	Properties func(ir.Type) map[string]bool
-	Domain     func(ir.Type, string) ([]ir.Literal, error)
-	Member     func(ir.Type, string) (ir.Type, error)
-	active     map[evaluationKey]bool
+	Parameters     func(ir.Type) (ParameterList, error)
+	Apparent       func(ir.Type) (ir.Type, error)
+	Properties     func(ir.Type) map[string]bool
+	DeclaredLayers func(ir.Type, string) ([]ir.TypeLayer, error)
+	Domain         func(ir.Type, string) ([]ir.Literal, error)
+	Member         func(ir.Type, string) (ir.Type, error)
+	active         map[evaluationKey]bool
 }
 
 type evaluationKey struct {

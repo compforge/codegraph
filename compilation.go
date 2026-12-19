@@ -129,6 +129,10 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 			return nil, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
 		}
 	}
+	report.Analysis.Resolutions = model.ResolutionCounts()
+	for _, omitted := range model.OmittedMemberReads {
+		report.Analysis.OmittedMemberReads += len(omitted)
+	}
 	report.Analysis.Entities = len(index.Entities)
 	report.Analysis.Relations = len(index.Edges)
 	report.Analysis.Evidence = index.EvidenceCount

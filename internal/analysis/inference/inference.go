@@ -220,7 +220,9 @@ func (r *inferenceRun) solve(ctx context.Context) error {
 // +link=component://docs/analysis.md#固定点求解
 func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, error) {
 	s := ir.Selection{Receiver: t, Known: true}
-	if t.Compound == nil {
+	// An array of alternative elements has one outer receiver. Only
+	// an unwrapped composition needs separate lookups for each branch.
+	if t.Compound == nil || len(t.Layers) != 0 {
 		selected, err := r.Member(t, name, read)
 		if err != nil {
 			return ir.Selection{}, err
@@ -231,13 +233,14 @@ func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, e
 		}
 		return selected, r.Values.Charge(cost)
 	}
-	if len(t.Layers) != 0 || !t.AllowsMember(name) {
+	if !t.AllowsMember(name) {
 		return s, nil
 	}
 	if err := r.Values.Charge(len(t.Compound.Parts)); err != nil {
 		return ir.Selection{}, err
 	}
 	missing := false
+	s.BuiltinMethod = t.Compound.Kind == ir.Union && len(t.Compound.Parts) > 0
 	for _, part := range t.Compound.Parts {
 		part.Confidence = part.Confidence.Weaker(t.Confidence)
 		child, err := r.Lookup(part, name, read)
@@ -245,6 +248,7 @@ func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, e
 			return ir.Selection{}, err
 		}
 		missing = missing || child.Receiver.Fresh && (!child.HasResult() || child.Optional)
+		s.BuiltinMethod = s.BuiltinMethod && child.BuiltinMethod
 		s.Parts = append(s.Parts, child)
 	}
 	if missing && t.Compound.Kind == ir.Union && r.Widen != nil {

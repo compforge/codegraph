@@ -1,6 +1,8 @@
 package emission
 
 import (
+	"strings"
+
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -9,6 +11,12 @@ import (
 func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 	d := pkg.Diagnostic{Code: issue.Code, Message: issue.Message, Subject: pkg.DiagnosticSubject(issue.Subject),
 		Relation: pkg.RelationKind(issue.Relation), Location: Location(f, issue.Span)}
+	switch {
+	case strings.HasPrefix(issue.Code, "unsupported_") || issue.Code == "outline_incomplete":
+		d.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnsupported}
+	case issue.Code == "dynamic_import":
+		d.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusDynamic}
+	}
 	if issue.Outline != nil {
 		outline := pkg.OutlineCoverage(*issue.Outline)
 		d.Outline = &outline
@@ -32,5 +40,8 @@ func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
 			kind = ""
 		}
 	}
-	return pkg.Diagnostic{Code: gap.Code, Message: gap.Reference, Reason: gap.Reason, Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, gap.Span)}
+	if gap.Status == "" {
+		gap.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnresolved}
+	}
+	return pkg.Diagnostic{Resolution: gap.Resolution, Code: gap.Code, Message: gap.Reference, Reason: gap.Reason, Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, gap.Span)}
 }

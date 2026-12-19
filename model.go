@@ -152,6 +152,23 @@ const (
 	ResourcesSubject    = pkg.ResourcesSubject
 )
 
+type TargetOrigin = pkg.TargetOrigin
+type ResolutionStatus = pkg.ResolutionStatus
+type Resolution = pkg.Resolution
+type ResolutionCount = pkg.ResolutionCount
+
+const (
+	OriginRepository  = pkg.OriginRepository
+	OriginExternal    = pkg.OriginExternal
+	OriginBuiltin     = pkg.OriginBuiltin
+	OriginUnknown     = pkg.OriginUnknown
+	StatusResolved    = pkg.StatusResolved
+	StatusAmbiguous   = pkg.StatusAmbiguous
+	StatusDynamic     = pkg.StatusDynamic
+	StatusUnsupported = pkg.StatusUnsupported
+	StatusUnresolved  = pkg.StatusUnresolved
+)
+
 type Diagnostic = pkg.Diagnostic
 
 type OutlineCoverage = pkg.OutlineCoverage
@@ -201,6 +218,7 @@ type SelectionReport = pkg.SelectionReport
 type PublicationReport = pkg.PublicationReport
 
 func cloneReport(r BuildReport) BuildReport {
+	r.Analysis.Resolutions = append([]ResolutionCount(nil), r.Analysis.Resolutions...)
 	r.Documents = append([]string(nil), r.Documents...)
 	r.Diagnostics = cloneDiagnostics(r.Diagnostics)
 	return r
