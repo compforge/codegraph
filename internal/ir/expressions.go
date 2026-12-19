@@ -148,13 +148,27 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 }
 
 // TypeExpression operates on slot zero of the written application.
-// Pick and Omit also read the key domain from slot one in the same scope.
+// Binary operations read their key domain or target type from slot one.
 // +link=component://docs/analysis.md#类型求值
 type TypeExpression struct {
-	Operator TypeOperator
-	Member   string
-	Index    int
+	Operator            TypeOperator
+	Member              string
+	Index               int
+	Distributive        bool
+	CheckedParameter    TypeParameter
+	WhenTrue, WhenFalse TypeBranch
 }
+
+// A conditional reads the checked type and target from slots 0 and 1.
+// Written branches use slots 2 and 3. A model can instead return the
+// current alternative or the empty type without synthetic declarations.
+type TypeBranch uint8
+
+const (
+	OperandBranch TypeBranch = iota
+	InputBranch
+	NeverBranch
+)
 
 type TypeOperator uint8
 
@@ -169,6 +183,7 @@ const (
 	NonNullableType
 	PickType
 	OmitType
+	ConditionalType
 )
 
 // Unsupported expressions have no entry, so a missing type never becomes a name search.

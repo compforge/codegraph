@@ -1,0 +1,84 @@
+package semantics_test
+
+import "testing"
+
+// +case=Selecting a branch preserves its generic payload and the other
+// intersection members through a cross-document chain.
+// +link=component://docs/analysis.md#联合类型筛选
+func TestTypeScriptUnionFiltering(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class ErrorInfo { save() {} }`
+	const api = `import { Row, ErrorInfo } from "../model/items"
+export type { Row, ErrorInfo }
+interface Meta { common: Row }
+export type Result<T> = Meta & (
+  | ({ status: "ok" } & T)
+  | { status: "error"; error: ErrorInfo }
+  | { status: "pending" }
+)
+export type Success<T> = Extract<Result<T>, {status:"ok"}>
+export type Finished<T> = Exclude<Result<T>, {status:"pending" | "error"}>
+export interface Item<K, V> { kind: K; value: V }
+export type Choice = Item<"row",Row> | Item<"error",ErrorInfo>
+export type Select<K> = Extract<Choice,{kind:K}>
+export type ByKind<T,K> = T extends {kind:K} ? T : never
+export type Wrapped<K,T> = T extends {kind:K} ? {selected:T} : never
+export type ResultOf<T> = T extends "row" ? Row : ErrorInfo
+export type Whole = Choice extends {kind:"row"} ? Row : ErrorInfo
+export function load(): Success<{items:Row[]}> { throw 0 }
+export function failure(): Extract<Result<{items:Row[]}>, {status:"error"}> { throw 0 }
+export function isRow(x: Choice): x is Select<"row"> { return x.kind === "row" }`
+	const head = `import {load, failure, isRow} from "../api/list"
+import type {Row, ErrorInfo, Result, Success, Finished, Choice, Select, ByKind, Wrapped, ResultOf, Whole} from "../api/list"
+export function run(raw:unknown, xs:Choice[]) {
+`
+	row, other := []string{"Row.save"}, []string{"ErrorInfo.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"written conditional", "const a = raw as ResultOf<'row'>; a.save()", row},
+		{"false branch", "const a = raw as ResultOf<'other'>; a.save()", other},
+		{"lazy branch", "type Test<T> = T extends string ? Row : Missing; const a = raw as Test<'row'>; a.save()", row},
+		{"distributed", "const a = raw as ByKind<Choice,'row'>; a.value.save()", row},
+		{"branch binding", "const a = raw as Wrapped<'row',Choice>; a.selected.value.save()", row},
+		{"whole tuple", "type Test<T> = [T] extends [{kind:'row'}] ? Row : ErrorInfo; const a = raw as Test<Choice>; a.save()", other},
+		{"overlapping tags", "type A = Choice & ({kind:'row'} | {kind:'error'}); const a = raw as Extract<A,{kind:'row'}>; a.value.save()", row},
+		{"dependent target", "type Test<T> = T extends (T extends 'row' ? 'bad' : 'row') ? ErrorInfo : Row; const a = raw as Test<'row'|'bad'>; a.save()", row},
+		{"nested conditional", "type Test<T> = T extends 'row' ? Row : T extends 'bad' ? ErrorInfo : never; const a = raw as Test<'bad'>; a.save()", other},
+		{"non-distributed never", "type Test = never extends string ? Row : ErrorInfo; const a = raw as Test; a.save()", row},
+		{"distributed never", "const a = raw as ResultOf<never>; a.save()", nil},
+		{"empty intersection", "const a = raw as (Row & never) | ErrorInfo; a.save()", other},
+		{"unbound branch", "function test<T>(item: Extract<T|{kind:'row',value:Row},{kind:'row'}>) { item.value.save() }", nil},
+		{"whole union", "const a = raw as Whole; a.save()", other},
+		{"never union", "const a = raw as Row | never; a.save()", row},
+		{"never intersection", "const a = raw as Row & never; a.save()", nil},
+		{"empty callback", "type Test = Extract<Choice,{kind:'none'}>; xs.find((x): x is Test => false)?.value.save()", nil},
+		{"multi factor", "type A = Choice & ({region:'west'} | {region:'east'}); const a = raw as Extract<A,{kind:'row',region:'west'}>; a.value.save()", row},
+		{"conflict", "type Bad = {tag:'x'} & {tag:'y'} & {value:ErrorInfo}; const a = raw as Bad|{value:Row}; a.value.save()", row},
+		{"extract", "for (const item of load().items) item.save()", row},
+		{"shared", "load().common.save()", row},
+		{"other branch", "failure().error.save()", other},
+		{"exclude", "const x = raw as Finished<{item:Row}>; x.item.save()", row},
+		{"generic tag", "const x = raw as Select<'row'>; x.value.save()", row},
+		{"generic tag reuse", "const x = raw as Select<'error'>; x.value.save()", other},
+		{"callback predicate", "xs.filter(isRow)[0].value.save()", row},
+		{"target union", "const x = raw as Extract<Choice,{kind:'row'}|{kind:'error'}>; x.value.save()", []string{"ErrorInfo.save", "Row.save"}},
+		{"nested", "const x = raw as Exclude<Extract<Choice,{kind:string}>,{kind:'error'}>; x.value.save()", row},
+		{"unresolved callback target", "type Test = Extract<Choice,{kind:Missing}>; xs.find((x): x is Test => true)?.value.save()", []string{"ErrorInfo.save", "Row.save"}},
+		{"literal key", "type K = Exclude<'row'|'err','err'>; const x = raw as Pick<{row:Row,err:ErrorInfo},K>; x.row.save()", row},
+		{"required field", "type A = {size:number, x:Row} | {x:ErrorInfo}; const a = raw as Extract<A,{size:number}>; a.x.save()", row},
+		{"optional field", "type A = {size?:number, x:Row} | {size:number, x:ErrorInfo}; const a = raw as Exclude<A,{size:number}>; a.x.save()", row},
+		{"broad tag", "type A = {k:'a'|'b', x:ErrorInfo} | {k:'a',x:Row}; const a = raw as Extract<A,{k:'a'}>; a.x.save()", row},
+		{"unknown field", "type A = {k:Missing,x:ErrorInfo}|{k:'a',x:Row}; const a = raw as Extract<A,{k:'a'}>; a.x.save()", nil},
+		{"optional target", "const a = raw as Exclude<Choice,{kind?:'row'}>; a.value.save()", other},
+		{"optional target match", "const a = raw as Extract<Choice,{kind?:'row'}>; a.value.save()", row},
+		{"empty", "const a = raw as Extract<Choice,{kind:'none'}>; a.value.save()", nil},
+		{"recursive branch", "type Loop<T> = T extends string ? Loop<T> : Row; const x = raw as Loop<'row'>; x.save()", nil},
+		{"cyclic", "type Loop = Extract<Choice,Loop>; const x = raw as Loop; x.value.save()", nil},
+		{"shadowed exclude", "type Exclude<A,B> = {value:Row}; const x = raw as Exclude<Choice,{kind:'row'}>; x.value.save()", row},
+		{"shadowed", "type Extract<A,B> = {value:ErrorInfo}; const x = raw as Extract<Choice,{kind:'row'}>; x.value.save()", other},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

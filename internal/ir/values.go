@@ -55,7 +55,8 @@ func (p TypeParameter) BoundKey() ExpressionKey {
 func (p TypeParameter) Valid() bool { return p.Model || p.Owner.Path != "" }
 
 // TypeReference locates ordered arguments of an application. Written
-// arguments are solver facts. Synthesized applications supply operands.
+// arguments are solver facts. Synthesized operands may replace a prefix
+// of written slots, e.g. the single pending alternative of a condition.
 type TypeReference struct {
 	Application SourceLocation
 	Operands    []Type
@@ -71,12 +72,15 @@ type TypeMapper []Substitution
 
 type Substitution struct {
 	Owner SourceLocation
+	// A distributed condition rebinds just its checked parameter.
+	Single bool
+	Slot   int
 	TypeReference
 }
 
 func (m TypeMapper) Equal(other TypeMapper) bool {
 	return slices.EqualFunc(m, other, func(a, b Substitution) bool {
-		return a.Owner == b.Owner && a.TypeReference.equal(b.TypeReference)
+		return a.Owner == b.Owner && a.Single == b.Single && a.Slot == b.Slot && a.TypeReference.equal(b.TypeReference)
 	})
 }
 
@@ -84,6 +88,7 @@ func (m TypeMapper) Equal(other TypeMapper) bool {
 type IntrinsicType string
 
 const (
+	Never      IntrinsicType = "never"
 	Number     IntrinsicType = "number"
 	String     IntrinsicType = "string"
 	Callback   IntrinsicType = "callback" // modeled parameter slots without a source declaration
@@ -124,6 +129,11 @@ const (
 	Union CompositionKind = iota + 1
 	Intersection
 )
+
+// Never is the empty type. A container such as never[] still has values.
+func (t Type) IsNever() bool {
+	return t.Intrinsic == Never && len(t.Layers) == 0 && !t.Nullable
+}
 
 func (t Type) Known() bool {
 	return t.Expression != nil || t.Intrinsic != "" || t.Parameter.Valid() || t.Symbol.Anchor.IsDeclaration() || t.Structural.Path != "" || t.Compound != nil

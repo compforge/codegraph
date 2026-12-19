@@ -495,6 +495,65 @@ type Public = Omit<Parameters<typeof submit>[0], Hidden> & { page: number }
 [类型运算测试](../internal/analysis/types/evaluation_test.go)覆盖替换、循环和预算，
 [跨文件测试](../tests/semantics/typescript_evaluation_test.go)验证调用目标和三层依赖。
 
+### 条件类型求值
+
+[条件表达式](../internal/analysis/types/conditional.go)在使用点随泛型实参求值。
+适配器记录检查类型、目标类型、两个结果分支和是否分配到联合的各个成员。
+求值器读取检查类型和目标类型，用[类型关系](../internal/analysis/types/relations.go)选择分支，只读取选中的结果。
+
+```ts
+type A = {kind: "ok", item: Row}
+type B = {kind: "error"}
+type Select<T> = T extends {kind: "ok"} ? T : never
+type Pending<T> = Select<A | T>
+type Ready = Pending<B>
+```
+
+`Select` 对联合逐项求值。`Pending<T>` 可以先保留 `A | Select<T>`。`T` 绑定到 `B` 后，
+剩余分支归约为 `never`，`Ready` 得到 `A`。每次分配只重绑定被检查的形参。
+目标和结果分支可继续引用该形参，同一声明的其他形参保留各自的实参。
+
+| 求值证据 | 处理 |
+|---|---|
+| 可证明能赋值或不能赋值 | 分别选择真分支或假分支。 |
+| 判断依赖尚未实例化的形参 | 保留未决表达式、当前分支和替换环境，后续实例化时继续求值。 |
+| 缺少声明或成员类型等分析事实 | 暂不发布结果。读取的事实发生变化后由[工作队列](#固定点求解)重新调度。 |
+| 规则不支持、证据不完整或出现无依据的循环 | 保持未知，不据此选择假分支。 |
+
+未决表达式可以保存在 Semantic Graph。涉及联合接收者的成员操作仍须满足全部分支的证据要求。
+[求值测试](../internal/analysis/types/conditional_test.go)检查未决分支的再次实例化、循环和共享输入。
+
+### 类型归约
+
+`never` 表示已证明没有值。`T | never` 得到 `T`，`T & never` 得到 `never`。
+`never[]` 仍然可以是空数组。缺失事实没有这些归约规则。
+
+[归约器](../internal/analysis/types/reduction.go)检查相互冲突的标量和必选判别字段。
+例如 `{kind:"ok"} & {kind:"error"}` 的 `kind` 没有共同取值，整个交叉类型归约为 `never`。
+可选字段或不完整的字面量集合无法提供这项证明。
+
+分配条件类型时，`(A | B) & (C | D)` 逐因子组合，每轮先排除矛盾分支并去重。
+比较和扩展共用 `TypeSteps` 预算。[预算测试](../internal/analysis/types/reduction_test.go)验证耗尽时返回限制错误，避免发布部分组合。
+
+### 联合类型筛选
+
+TypeScript 适配器把 `Extract<T, U>` 和 `Exclude<T, U>` 表达为互换真、假分支的[条件类型](#条件类型求值)。
+选中的结果为整个输入分支或 `never`。
+
+```ts
+type Result<T> = Meta & (({status: "ok"} & T) | {status: "error"})
+type Success<T> = Extract<Result<T>, {status: "ok"}>
+declare const result: Success<{items: Row[]}>
+result.items[0].save()
+```
+
+筛选保留成功分支中的 `Meta` 和 `T` 的绑定。后续成员查找和数组投影可以继续得到 `Row.save`。
+[跨文件测试](../tests/semantics/typescript_filtering_test.go)检查调用和原始依赖证据。
+
+判断字段能否赋值时要检查其完整声明类型。`status: "ok" | "error"` 无法赋给 `status: "ok"`，
+即使运行时比较可以把某个值收窄到 `"ok"`。只有完整的属性列表才能证明字段缺失。若目标字段可选，只有源字段确定存在时才比较字段类型。
+库回调遇到无法解析的谓词时沿用[原元素类型](#库签名实例化)，已证明为 `never` 的谓词则没有可用元素。
+
 ### 泛型上界与成员查找
 
 ```ts

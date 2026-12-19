@@ -141,6 +141,11 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			}
 			n = r.node(fact.Operands[0])
 			continue
+		case "conditional_type":
+			if !r.conditional(n, &v) {
+				return ir.ValueExpr{}
+			}
+			return v
 		case "lookup_type":
 			base, operation := indexedType(n, lang, f.Source)
 			if operation == nil {
@@ -207,6 +212,8 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "predefined_type":
 			switch n.Text(f.Source) {
+			case "never":
+				v.Intrinsic = ir.Never
 			case "number":
 				v.Intrinsic = ir.Number
 			case "string":
@@ -254,6 +261,39 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 	return ir.ValueExpr{}
 }
 
+// +spec=Only a bare parameter distributes. Matching singleton tuples
+// compare their elements as a whole, even when the input is a union.
+// +link=component://docs/languages.md#类型表达式
+func (r *typeReader) conditional(n *gts.Node, v *ir.ValueExpr) bool {
+	if n.HasError() {
+		return false
+	}
+	var operands []*gts.Node
+	for i := 0; i < n.NamedChildCount(); i++ {
+		if child := n.NamedChild(i); child.Type(r.lang) != "comment" {
+			operands = append(operands, child)
+		}
+	}
+	if len(operands) != 4 {
+		return false
+	}
+	expr := &ir.TypeExpression{Operator: ir.ConditionalType}
+	check := operands[0]
+	if check.Type(r.lang) == "type_identifier" {
+		expr.CheckedParameter, expr.Distributive = r.f.Lexical.Parameter(check.Text(r.f.Source), syntax.NodeSpan(check))
+	} else if check.Type(r.lang) == "tuple_type" && operands[1].Type(r.lang) == "tuple_type" &&
+		check.NamedChildCount() == 1 && operands[1].NamedChildCount() == 1 {
+		operands[0], operands[1] = check.NamedChild(0), operands[1].NamedChild(0)
+	}
+	v.Op, v.Application, v.Expression = ir.ComputedType, syntax.NodeSpan(n), expr
+	slots := make([]ir.ValueExpr, len(operands))
+	for i, node := range operands {
+		slots[i] = r.valueType(node)
+	}
+	r.f.Values.TypeArguments[v.Application] = slots
+	return true
+}
+
 // Lexical declarations take precedence over library types of the same name.
 func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *gts.Node {
 	if fact == nil {
@@ -265,6 +305,18 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 	shadowed := func() bool {
 		l := r.f.Lexical
 		return l.TypeParameterAt(text, at) || len(l.LookupIn(text, at, ir.TypeSpace)) != 0
+	}
+	if (text == "Extract" || text == "Exclude") && !shadowed() {
+		if len(args) != 2 {
+			return nil
+		}
+		yes, no := ir.InputBranch, ir.NeverBranch
+		if text == "Exclude" {
+			yes, no = no, yes
+		}
+		v.Op, v.Application = ir.ComputedType, Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
+		v.Expression = &ir.TypeExpression{Operator: ir.ConditionalType, Distributive: true, WhenTrue: yes, WhenFalse: no}
+		return nil
 	}
 	if op, arity := typeOperator(text); op != 0 && !shadowed() {
 		if len(args) != arity {
