@@ -31,16 +31,33 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				calls[c.NameSpan] = site
 			}
 			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
-			g.Uses[path] = append(g.Uses[path], ir.Use{
+			u := ir.Use{
 				UseSite:  ir.UseSite{Form: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct},
 				Bindings: site.Targets,
-			})
+			}
+			origin, status := pkg.OriginUnknown, pkg.StatusUnresolved
+			if len(site.Targets) == 0 {
+				if f.External != nil {
+					origin = f.External.CallOrigin(c)
+				}
+				if builtinMethod(g, path, c.NameSpan) {
+					origin = pkg.OriginBuiltin
+				}
+				if origin.OutsideRepository() {
+					site.Gap = ""
+				}
+				if site.Gap == "dynamic_call" {
+					status = pkg.StatusDynamic
+				}
+			}
+			u.Resolve(origin, status)
+			g.Uses[path] = append(g.Uses[path], u)
 			if site.Gap != "" && len(site.Targets) == 0 {
 				name := c.Name
 				if f.Language == "go" && c.Receiver != "" {
 					name = c.Receiver + "." + name
 				}
-				g.Gaps = append(g.Gaps, ir.Gap{Path: path, Span: c.Span, Code: site.Gap, Reference: name, Relation: string(pkg.Calls)})
+				g.Gaps = append(g.Gaps, ir.Gap{Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap, Reference: name, Relation: string(pkg.Calls)})
 			}
 		}
 		bound := make([]*ir.ReferenceBinding, len(f.References))
@@ -51,6 +68,9 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 		for i, r := range f.References {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if g.OmittedMemberReads[path][i] {
+				continue
 			}
 			target, local := f.Local(r)
 			if !r.Candidate(local) || g.Plan.OmitReference(f, r, target, local) {
@@ -71,10 +91,6 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 		Direct: directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space(), local == ir.NotApplicable),
 	}}
 	if b != nil {
-		// A dispatch target cannot by itself explain an unresolved lexical binding.
-		if b.State == ir.Unresolved && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
-			g.Gaps = append(g.Gaps, ir.Gap{Path: f.Path, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: b.Reason})
-		}
 		roles := explicitRoles(b.Operation)
 		for _, t := range b.Targets {
 			if b.Operation == ir.CallTargetUse && call.Invokes(t.Ref) && t.IsDeclaration() && g.Scope.Files[t.Path].Declarations[t.Declaration].IsCallable() {
@@ -86,7 +102,26 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 			return // The call already accounts for all callee targets.
 		}
 	}
+	origin := pkg.OriginUnknown
+	if len(u.Bindings) == 0 {
+		if f.External != nil {
+			origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
+		}
+		if builtinMethod(g, f.Path, r.Span) {
+			origin = pkg.OriginBuiltin
+		}
+	}
+	u.Resolve(origin, pkg.StatusUnresolved)
+	// A dispatch target cannot by itself explain an unresolved lexical binding.
+	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
+		g.Gaps = append(g.Gaps, ir.Gap{Resolution: u.Resolution, Path: f.Path, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: b.Reason})
+	}
 	g.Uses[f.Path] = append(g.Uses[f.Path], u)
+}
+
+func builtinMethod(g *ir.Graph, path string, at ir.Span) bool {
+	s := g.Selections[ir.SourceLocation{Path: path, Span: at}]
+	return s.BuiltinMethod && s.Writes == nil
 }
 
 func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {

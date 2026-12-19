@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // PackageIndex preserves actual local package names when an external path
@@ -115,7 +116,14 @@ func (e externalUses) receivers(types []*GoType) bool {
 	return len(types) > 0
 }
 
-func (e externalUses) Call(c ir.Call) bool {
+func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
+	if e.externalCall(c) {
+		return pkg.OriginExternal
+	}
+	return pkg.OriginUnknown
+}
+
+func (e externalUses) externalCall(c ir.Call) bool {
 	if !c.Blocked {
 		return e.names[c.Receiver]
 	}
@@ -133,7 +141,14 @@ func (e externalUses) Call(c ir.Call) bool {
 	return len(c.Targets) > 0 || len(selectors) > 0
 }
 
-func (e externalUses) Reference(r ir.Reference, local bool) bool {
+func (e externalUses) ReferenceOrigin(r ir.Reference, local bool) pkg.TargetOrigin {
+	if e.externalReference(r, local) {
+		return pkg.OriginExternal
+	}
+	return pkg.OriginUnknown
+}
+
+func (e externalUses) externalReference(r ir.Reference, local bool) bool {
 	hints := usage(r.Extension)
 	if r.Member {
 		return e.receivers(hints.Receivers)

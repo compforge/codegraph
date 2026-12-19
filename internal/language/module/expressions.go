@@ -53,8 +53,11 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 
 // +spec=Only selected uses and annotations seed joint inference. A selector
 // and its enclosing expression share the same receiver proof at the use.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/pass.md#成员读取的推导需求
 func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
+		return err
+	}
 	solver := r.values(ctx, g, limit).inference()
 	for _, path := range paths {
 		f := g.Scope.Files[path]
@@ -101,7 +104,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 
 type valueResolver struct {
 	activeBases map[ir.Ref]bool
-	written     map[ir.ExpressionKey]ir.Type
+	written     annotationCache
 	library     ir.Library
 	moduleBinder
 	graph *ir.Graph
@@ -292,7 +295,7 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
-		PropertyConstraints: v.graph.PropertyConstraints,
+		PropertyConstraints: func(id ir.SymbolID) (ir.SlotConstraints, error) { return v.propertyConstraints(id, read) },
 		Property: func(site ir.ExpressionKey, t ir.Type, name string) (ir.Type, error) {
 			// An index signature permits a key but cannot establish its presence.
 			lookup := v.inference()
@@ -483,7 +486,11 @@ func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir
 // Calls and type queries depend on the same declared or inferred result.
 // Only an actual call supplies a call-site substitution.
 func (v *valueResolver) functionResult(ref ir.Ref, frames ir.TypeMapper, read inference.ReadType) (ir.Type, error) {
-	if result := v.graph.Signatures[ref].Result(); result.Known() {
+	sig, _, err := v.signature(ref, resultType, read)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	if result := sig.Result(); result.Known() {
 		return v.instantiate(result, frames, read)
 	}
 	name := v.files[ref.Path].Declarations[ref.Declaration].NameSpan

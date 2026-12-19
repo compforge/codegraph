@@ -18,11 +18,12 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 
 func (v *valueResolver) evaluation(read inference.ReadType) *types.Evaluation {
 	return &types.Evaluation{
-		Projection: v.projection(read),
-		Parameters: func(t ir.Type) (types.ParameterList, error) { return v.parameterList(t, read) },
-		Properties: v.properties,
-		Domain:     v.memberDomain,
-		Apparent:   func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
+		Projection:     v.projection(read),
+		Parameters:     func(t ir.Type) (types.ParameterList, error) { return v.parameterList(t, read) },
+		Properties:     v.properties,
+		DeclaredLayers: v.declaredMemberLayers,
+		Domain:         v.memberDomain,
+		Apparent:       func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
 		Member: func(base ir.Type, name string) (ir.Type, error) {
 			selected, err := v.inference().Lookup(base, name, read)
 			if err != nil {
@@ -64,7 +65,10 @@ func (v *valueResolver) parameterList(t ir.Type, read inference.ReadType) (types
 		if !ref.IsDeclaration() || !v.files[ref.Path].Declarations[ref.Declaration].IsCallable() {
 			return params, nil
 		}
-		sig := v.graph.Signatures[ref]
+		sig, _, err := v.signature(ref, parameterTypes, read)
+		if err != nil {
+			return params, err
+		}
 		params.Fixed = ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Operands: sig.Parameters}, Confidence: t.Confidence}
 		params.Rest = sig.Rest
 	}

@@ -296,10 +296,14 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 		case "object_type":
 			v.Op, v.Input = ir.ObjectType, syntax.NodeSpan(n)
 			return v
+		case "undefined", "null":
+			v.Op, v.Intrinsic = ir.IntrinsicValue, ir.IntrinsicType(n.Type(lang))
+			return v
 		case "literal_type", "string", "number", "true", "false":
 			// Exact ranges may select the token inside its literal_type wrapper.
 			if n.Type(lang) == "literal_type" && n.NamedChildCount() == 1 {
 				n = n.NamedChild(0)
+				continue
 			}
 			lit, ok := literal(n, lang, f.Source)
 			if !ok {

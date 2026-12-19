@@ -25,6 +25,9 @@ func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inferen
 		Literal: v.objectLiteral,
 	}
 	selected, err := lookup.Select(t, name)
+	if err == nil && selected.Known && !selected.HasResult() {
+		_, selected.BuiltinMethod = v.libraryMethod(t, name)
+	}
 	if err != nil || !selected.Known || selected.HasResult() || len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return selected, err
 	}
@@ -88,6 +91,22 @@ func (v *valueResolver) objectLiteral(site ir.ExpressionKey) (ir.ObjectLiteral, 
 
 func (v *valueResolver) widenProperty(s ir.Selection, name string, read inference.ReadType) (ir.Selection, error) {
 	return v.evaluation(read).WidenProperty(s, name, v.objectLiteral)
+}
+
+// The written container shape is independent of resolving its element.
+// Keep it local to shape checks so it cannot become a value or a dispatch target.
+func (v *valueResolver) declaredMemberLayers(t ir.Type, name string) ([]ir.TypeLayer, error) {
+	matches, err := v.lookupMembers(t, name)
+	if err != nil || len(matches) != 1 {
+		return nil, err
+	}
+	ref := matches[0].Ref
+	f := v.files[ref.Path]
+	d := f.Declarations[ref.Declaration]
+	if f.Values == nil || d.Kind != "property" && d.Kind != "field" {
+		return nil, nil
+	}
+	return f.Values.Values[d.NameSpan].Layers, nil
 }
 
 func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {

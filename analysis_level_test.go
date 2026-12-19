@@ -169,3 +169,111 @@ func TestAnalysisLevelDocumentDependents(t *testing.T) {
 		}
 	}
 }
+
+// +case=A library call transmits repository types without fabricating a
+// declaration. The same selector on an unknown or user-defined receiver
+// keeps its own resolution in both plans.
+// +link=component://docs/compiler.md#仓内依赖与分析边界
+func TestRepositoryBoundary(t *testing.T) {
+	docs := []Document{
+		{Path: "package.json", Content: []byte(`{"name":"fixture"}`)},
+		{Path: "api.ts", Content: []byte(`export class Row { save() {} }
+export interface Entry { row: Row }
+export class Store { map() {} }`)},
+		{Path: "app.ts", Content: []byte(`import { Entry, Store } from "./api"
+import * as vendor from "vendor"
+export function run(items: Entry[], store: Store, unknownValue: any) {
+  items.map(x => x.row)[0].save()
+  store.map()
+  vendor.send()
+  unknownValue.map()
+}`)},
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		g, r, err := Build(t.Context(), "boundary", docs, Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "dynamic_call" || r.Diagnostics[0].Location.Line != 7 || r.Diagnostics[0].Origin != OriginUnknown || r.Diagnostics[0].Status != StatusDynamic {
+			t.Fatalf("%s: %+v", level, r.Diagnostics)
+		}
+		targets := map[string]int{}
+		for _, rel := range g.Relations() {
+			if rel.Kind != Calls {
+				continue
+			}
+			target, _ := g.Node(rel.Target)
+			if target.Location == nil || target.Location.Path != "api.ts" {
+				t.Fatal(target)
+			}
+			targets[target.QualifiedName]++
+		}
+		if !reflect.DeepEqual(targets, map[string]int{"Row.save": 1, "Store.map": 1}) {
+			t.Fatal(level, targets)
+		}
+		counts := map[TargetOrigin]int{}
+		for _, c := range r.Analysis.Resolutions {
+			if c.Status == StatusResolved {
+				if c.Origin == OriginRepository && c.CrossDocument < 2 {
+					t.Fatal(c)
+				}
+				counts[c.Origin] += c.Count
+			}
+		}
+		if counts[OriginBuiltin] == 0 || counts[OriginExternal] == 0 || counts[OriginRepository] < 2 {
+			t.Fatal(r.Analysis.Resolutions)
+		}
+		r.Analysis.Resolutions[0].Count = -1
+		if g.Report().Analysis.Resolutions[0].Count < 0 {
+			t.Fatal("report leaked mutable counters")
+		}
+	}
+}
+
+// +case=O1 can afford a local chain leading to a remote call without
+// spending the same type budget on unrelated property reads.
+// +link=component://docs/pass.md#成员读取的推导需求
+func TestMemberReadBudget(t *testing.T) {
+	docs := []Document{
+		{Path: "types.ts", Content: []byte(`export class Row { save() {} }`)},
+		{Path: "page.ts", Content: []byte(`import { Row } from "./types"
+interface Page { item: Row; label: string }
+export function render(unused: Page, page: Page) {
+  unused.label
+  page.item.save()
+}`)},
+	}
+	build := func(level AnalysisLevel, steps int) (*Graph, BuildReport, error) {
+		return Build(t.Context(), "page", docs, Options{Level: level, Analysis: AnalysisLimits{TypeSteps: steps}})
+	}
+	_, full, err := build(O2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cross, report, err := build(O1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := report.Analysis, full.Analysis
+	if a.OmittedMemberReads != 2 || b.OmittedMemberReads != 0 || a.TypeSteps <= 0 || a.TypeSteps >= b.TypeSteps || len(report.Diagnostics) != 0 {
+		t.Fatalf("O1=%+v O2=%+v diagnostics=%+v", a, b, report.Diagnostics)
+	}
+	var found bool
+	for _, rel := range cross.Relations() {
+		if rel.Kind == Calls {
+			node, _ := cross.Node(rel.Target)
+			found = node.QualifiedName == "Row.save" && node.Location.Path == "types.ts"
+			break
+		}
+	}
+	if !found {
+		t.Fatal("missing remote call")
+	}
+	if _, _, err := build(O1, a.TypeSteps); err != nil {
+		t.Fatal(err)
+	}
+	var budget *BuildBudgetError
+	if g, _, err := build(O2, a.TypeSteps); g != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
+		t.Fatalf("expected a type limit failure, got %v", err)
+	}
+}

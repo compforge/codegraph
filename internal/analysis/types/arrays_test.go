@@ -86,3 +86,32 @@ func TestArrayFlatten(t *testing.T) {
 		t.Fatal(callback)
 	}
 }
+
+// +case=Project each alternative once and charge the branch budget before
+// publishing a result. Array layers keep the underlying union intact.
+// +link=component://docs/analysis.md#库签名实例化
+func TestDistributeOverReceivers(t *testing.T) {
+	a := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
+	b := ir.Type{Intrinsic: ir.Number, Confidence: ir.Exact}
+	union := Compose(ir.Union, []ir.Type{a, b})
+	budget := ir.NewValueGraph(2)
+	p := Projection{Charge: budget.Charge}
+	seen := 0
+	apply := func(t ir.Type) (ir.Type, error) {
+		seen++
+		if t.SameType(b) {
+			return ir.Type{}, nil
+		}
+		return t, nil
+	}
+	if got, err := p.Distribute(union, apply); err != nil || got.Known() || seen != 2 || budget.Steps != 2 {
+		t.Fatal(got, err, seen, budget.Steps)
+	}
+	if got, err := p.Distribute(ArrayOf(union), apply); err != nil || !got.SameType(ArrayOf(union)) || seen != 3 {
+		t.Fatal(got, err, seen)
+	}
+	var limit *ir.LimitError
+	if _, err := p.Distribute(union, apply); !errors.As(err, &limit) || seen != 3 {
+		t.Fatal(err, seen)
+	}
+}

@@ -57,6 +57,7 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
+	BuiltinMethod bool // Every possible receiver selects a modeled method.
 	// Parts mirror a compound receiver until the language checks the requested operation.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.

@@ -17,6 +17,8 @@ type Graph struct {
 	Signatures  map[Ref]Signature
 	// PropertyConstraints projects a named type's parameters from a structurally matched value.
 	PropertyConstraints map[SymbolID]SlotConstraints
+	// Reference ordinals omitted as standalone roots, still available as operands.
+	OmittedMemberReads map[string]map[int]bool
 
 	Flow       map[string]ControlFlow
 	FlowSteps  int
@@ -47,7 +49,8 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 		Callables:           make(map[SourceLocation]CallableBinding),
 		PropertyConstraints: make(map[SymbolID]SlotConstraints),
 		Signatures:          make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
-		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
+		OmittedMemberReads: make(map[string]map[int]bool),
+		MemberUses:         make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
 		Calls: make(map[string][]CallSite), Uses: make(map[string][]Use),
 	}
 }

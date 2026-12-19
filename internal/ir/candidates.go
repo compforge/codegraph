@@ -22,7 +22,7 @@ const (
 // +link=component://docs/kinds.md
 func (f Facts) CandidateCalls(yield func(Call) bool) {
 	for _, c := range f.Calls {
-		if (f.External == nil || !f.External.Call(c)) && !yield(c) {
+		if (f.External == nil || !f.External.CallOrigin(c).OutsideRepository()) && !yield(c) {
 			return
 		}
 	}
@@ -32,7 +32,7 @@ func (p AnalysisPlan) CandidateReferences(f Facts) iter.Seq2[int, Reference] {
 	return func(yield func(int, Reference) bool) {
 		for i, r := range f.References {
 			target, state := f.Local(r)
-			if !r.Candidate(state) || p.OmitReference(f, r, target, state) || f.External != nil && f.External.Reference(r, state != NotApplicable) {
+			if !r.Candidate(state) || p.OmitReference(f, r, target, state) || f.External != nil && f.External.ReferenceOrigin(r, state != NotApplicable).OutsideRepository() {
 				continue
 			}
 			if !yield(i, r) {

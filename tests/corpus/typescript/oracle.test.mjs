@@ -174,3 +174,21 @@ test("deferred functions have independent anchors without duplicating named or i
   assert.equal(anchors[0].nameSite.start, source.indexOf("=> 4"));
   assert.equal(anchors[3].nameSite.start, source.indexOf("=> 6"));
 });
+
+test("diagnostic scope preserves signatures separately from call target scoring", (t) => {
+  const root = fixture(t, {
+    "tsconfig.json": config,
+    "src/api.ts": "export interface API { run(): void } export function start() {}",
+    "src/main.ts": 'import { API, start } from "./api"; export function use(api: API){ start(); api.run(); [1].map(x => x); absent(); }',
+  });
+  const { oracle } = analyze(root, profile);
+  const call = (name) => occurrences(oracle, "calls", name)[0];
+  assert.equal(call("start").scope, "cross_document");
+  assert.equal(call("start").signature, "body");
+  assert.equal(call("run").scope, "cross_document");
+  assert.equal(call("run").signature, "signature");
+  assert.equal(call("run").class, "runtime_dispatch");
+  assert.equal(call("map").scope, "builtin");
+  assert.equal(occurrences(oracle, "references", "map")[0].scope, "builtin");
+  assert.equal(call("absent").scope, "unknown");
+});

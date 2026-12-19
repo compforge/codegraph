@@ -10,15 +10,16 @@ import (
 )
 
 type levelWork struct {
-	Uses      int `json:"uses"`
-	TypeSteps int `json:"typeSteps"`
-	FlowSteps int `json:"flowSteps"`
-	Nodes     int `json:"nodes"`
-	Relations int `json:"relations"`
+	StageMicros int64 `json:"stageMicros"`
+	Uses        int   `json:"uses"`
+	TypeSteps   int   `json:"typeSteps"`
+	FlowSteps   int   `json:"flowSteps"`
+	Nodes       int   `json:"nodes"`
+	Relations   int   `json:"relations"`
 }
 
 func work(r cg.BuildReport) levelWork {
-	return levelWork{Uses: r.Analysis.Uses, TypeSteps: r.Analysis.TypeSteps, FlowSteps: r.Analysis.FlowSteps, Nodes: r.Nodes, Relations: r.Relations}
+	return levelWork{StageMicros: (r.Analysis.Duration + r.Selection.Duration + r.Publication.Duration).Microseconds(), Uses: r.Analysis.Uses, TypeSteps: r.Analysis.TypeSteps, FlowSteps: r.Analysis.FlowSteps, Nodes: r.Nodes, Relations: r.Relations}
 }
 
 type projectionReport struct {

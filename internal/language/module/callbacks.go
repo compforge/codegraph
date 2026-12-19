@@ -90,12 +90,12 @@ func (v *valueResolver) assignmentContext(f ir.Facts, target ir.Span, read infer
 
 func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	call := f.Values.Values[edge.Parent]
-	callee, receiver, err := v.callSignature(f, call, read, member)
+	callee, selected, err := v.callSignature(f, call, read, member)
 	if err != nil {
 		return ir.Type{}, err
 	}
-	if model, ok := v.libraryMethod(receiver, call.Name); ok {
-		return libraryCall(f, receiver, call, model).CallbackType(edge.Slot), nil
+	if selected.BuiltinMethod {
+		return v.projectLibraryCall(f, call, selected.Receiver, v.projection(read), func(c types.LibraryCall) (ir.Type, error) { return c.CallbackType(edge.Slot), nil })
 	}
 	site := ir.SourceLocation{Path: f.Path, Span: call.Application}
 	t, err := v.argumentContract(callee, site, edge.Slot, read)
@@ -112,7 +112,11 @@ func (v *valueResolver) argumentContract(callee ir.Type, site ir.SourceLocation,
 	if len(callee.Bindings) == 0 || callee.Bindings[0].Application != site || len(v.files[site.Path].Values.TypeArguments[site.Span]) != 0 {
 		return v.functionParameter(callee, slot, read)
 	}
-	param := v.graph.Signatures[callee.Symbol.Anchor].Parameter(slot)
+	sig, _, err := v.signature(callee.Symbol.Anchor, parameterTypes, read)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	param := sig.Parameter(slot)
 	if param.Parameter.Owner != callee.Bindings[0].Owner || len(param.Layers) != 0 {
 		return v.functionParameter(callee, slot, read)
 	}

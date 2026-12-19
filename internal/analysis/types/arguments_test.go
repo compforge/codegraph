@@ -108,9 +108,10 @@ func TestInferArgumentStructuralProjection(t *testing.T) {
 	args := []ir.Span{shape.Structural.Span}
 	budget := ir.NewValueGraph(32)
 	reads := 0
+	paths := map[ir.SymbolID]ir.SlotConstraints{box: {0: {{Path: []ir.TypeProjection{field, step}}}}}
 	p := Projection{
 		Charge:              budget.Charge,
-		PropertyConstraints: map[ir.SymbolID]ir.SlotConstraints{box: {0: {{Path: []ir.TypeProjection{field, step}}}}},
+		PropertyConstraints: func(id ir.SymbolID) (ir.SlotConstraints, error) { return paths[id], nil },
 		Read:                func(ir.ExpressionKey) (ir.Type, error) { return shape, nil },
 		Property: func(site ir.ExpressionKey, base ir.Type, name string) (ir.Type, error) {
 			reads++
@@ -123,7 +124,7 @@ func TestInferArgumentStructuralProjection(t *testing.T) {
 	if got, err := p.InferArgument("app", args, inputs); err != nil || got.Known() || reads != 1 {
 		t.Fatal(got, err, reads)
 	}
-	p.PropertyConstraints[box][0][0].Path = []ir.TypeProjection{field}
+	paths[box][0][0].Path = []ir.TypeProjection{field}
 	if got, err := p.InferResult(shape.Structural, inputs); err != nil || got.Known() || reads != 1 {
 		t.Fatal(got, err, reads)
 	}

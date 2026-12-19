@@ -14,17 +14,17 @@ import (
 // Resolve aliases in their declaration environment and cut recursive paths
 // at a repeated application, without discarding independent arguments.
 // +link=component://docs/analysis.md#泛型实参推导
-func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, patterns []ir.Type, fromResult bool) (ir.SlotConstraints, error) {
+func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, patterns []ir.Type, fromResult bool, read func(ir.ExpressionKey) (ir.Type, error)) (ir.SlotConstraints, error) {
 	active := map[ir.SourceLocation]bool{}
 	var path []ir.TypeProjection
 	var contextSlots []int
-	var constraints ir.SlotConstraints
+	constraints := make(ir.SlotConstraints)
 	operandType := func(f ir.Facts, expr ir.ValueExpr, frames ir.TypeMapper) (ir.Type, error) {
-		part, err := v.declared(f, expr, nil)
+		part, err := v.annotation(f, expr, read)
 		if err != nil {
 			return ir.Type{}, err
 		}
-		return v.instantiate(part, frames, nil)
+		return types.Substitute(part, frames, read, v.graph.Values.Charge)
 	}
 	var visit func(int, ir.Type) error
 	visit = func(index int, t ir.Type) error {
@@ -34,9 +34,6 @@ func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, pat
 		if t.Parameter.Owner == owner {
 			if err := v.graph.Values.Charge(1 + len(path)); err != nil {
 				return err
-			}
-			if constraints == nil {
-				constraints = ir.SlotConstraints{}
 			}
 			slot := t.Parameter.Slot
 			constraints[slot] = append(constraints[slot], ir.InferenceConstraint{
@@ -125,11 +122,11 @@ func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, pat
 				return nil
 			}
 			sig := indexes[0]
-			operand, err := v.readType(sig.Value, nil)
+			operand, err := read(sig.Value)
 			if err != nil {
 				return err
 			}
-			operand, err = v.instantiate(operand, t.Bindings, nil)
+			operand, err = types.Substitute(operand, t.Bindings, read, v.graph.Values.Charge)
 			if err != nil {
 				return err
 			}
@@ -200,13 +197,14 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		inputs := v.library.Types[call.Intrinsic].Constructor[site.Slot]
 		t, err = v.projection(read).InferArgument(site.Path, f.Values.Arguments[site.Span], inputs)
 	} else if call.Op == ir.CallResult || call.Op == ir.MethodResult || call.Op == ir.ConstructedType {
-		callee, receiver, resolveErr := v.callSignature(f, call, read, member)
+		callee, selected, resolveErr := v.callSignature(f, call, read, member)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
 		// Choose by the declared source, never by which worklist fact arrives first.
-		if model, ok := v.libraryMethod(receiver, call.Name); ok {
-			t, err = libraryCall(f, receiver, call, model).InferArgument(v.projection(read), site.Slot)
+		if selected.BuiltinMethod {
+			p := v.projection(read)
+			t, err = v.projectLibraryCall(f, call, selected.Receiver, p, func(c types.LibraryCall) (ir.Type, error) { return c.InferArgument(p, site.Slot) })
 		} else if ref := commonSignature(callee); ref.IsDeclaration() {
 			t, err = v.inferCallArgument(site, ref, callee.Confidence, read)
 		}
@@ -221,7 +219,10 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 // solver has no proof yet. Only absence of inference sources permits a default.
 // +link=component://docs/analysis.md#泛型默认实参
 func (v *valueResolver) inferCallArgument(site ir.ExpressionKey, ref ir.Ref, confidence ir.Confidence, read inference.ReadType) (ir.Type, error) {
-	sig := v.graph.Signatures[ref]
+	sig, ready, err := v.signature(ref, inputConstraints, read)
+	if err != nil || !ready {
+		return ir.Type{}, err
+	}
 	flow := v.files[site.Path].Values
 	operands := flow.Arguments[site.Span]
 	spread := flow.Values[site.Span].Spread
@@ -237,8 +238,12 @@ func (v *valueResolver) inferCallArgument(site ir.ExpressionKey, ref ir.Ref, con
 		return v.projection(read).InferArgument(site.Path, operands, inputs)
 	}
 	if flow.Contexts[site.Span].Kind != 0 {
-		constraints := sig.ResultConstraints[site.Slot]
-		if result := sig.Result(); result.Expression != nil && result.Expression.Operator == ir.MemberType {
+		output, ready, err := v.signature(ref, outputConstraints, read)
+		if err != nil || !ready {
+			return ir.Type{}, err
+		}
+		constraints := output.ResultConstraints[site.Slot]
+		if result := output.Result(); result.Expression != nil && result.Expression.Operator == ir.MemberType {
 			var err error
 			constraints, err = v.indexedResultConstraints(ref, site.Slot, result, read)
 			if err != nil {
@@ -290,7 +295,11 @@ func (v *valueResolver) indexedResultConstraints(ref ir.Ref, slot int, result ir
 		return nil, err
 	}
 	owner := ir.SourceLocation{Path: ref.Path, Span: v.files[ref.Path].Declarations[ref.Declaration].NameSpan}
-	params := v.graph.Signatures[pattern.Symbol.Anchor].Parameters
+	sig, _, err := v.signature(pattern.Symbol.Anchor, parameterTypes, read)
+	if err != nil {
+		return nil, err
+	}
+	params := sig.Parameters
 	if err := v.graph.Values.Charge(len(params)); err != nil {
 		return nil, err
 	}

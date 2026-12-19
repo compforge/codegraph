@@ -140,3 +140,31 @@ export async function run(items: unknown[], input: Input, data: Record<string, u
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=Each branch owns its own type arguments. A member absent from
+// one result cannot be recovered from the other result alone.
+// +link=component://docs/analysis.md#库签名实例化
+func TestLibraryReceiverAlternatives(t *testing.T) {
+	const model = `export class Row {save() {} onlyA() {}}
+export class Other {save() {}}`
+	const api = `import {Row} from "../model/items"
+export async function load(): Promise<ReadonlyMap<string,Row>> {throw 0}`
+	const head = `import {Row,Other} from "../model/items"
+import {load} from "../api/list"
+export async function use(a:ReadonlyMap<string,Row> | undefined,b:Map<string,Other>,flag:boolean){
+`
+	both := []string{"Other.save", "Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"awaited fallback", "const values=a ?? await load(); values.get('k')?.save()", []string{"Row.save"}},
+		{"different arguments", "const values=flag?a!:b; values.get('k')?.save()", both},
+		{"nested", "const values=flag?b:(a ?? await load()); values.get('k')?.save()", both},
+		{"partial member", "const values=flag?a!:b; values.get('k')?.onlyA()", nil},
+		{"unknown argument", "const x:Map<string,Missing>=missing; const values=flag?b:x; values.get('k')?.save()", nil},
+		{"mixed receiver", "const values=flag?b:{get:missing}; values.get('k')?.save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}

@@ -304,3 +304,44 @@ export function run(flag:boolean){get(flag).item?.save()}`
 		}
 	}
 }
+
+// +case=Reading a guarded optional field only needs the outer type of an
+// empty sibling array. An unresolved element still cannot supply a target.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func TestOptionalMemberBranches(t *testing.T) {
+	const model = `export class Row { save() {} }`
+	const api = `import {Row} from "../model/items"
+import type {Entry} from "vendor"
+export interface Page { row?: Row; entries: Entry[]; message?: string }
+export function page(): Page { throw 0 }
+export async function fetch(): Promise<Page> { throw 0 }
+export type Choice = {row: Row} | {row?: undefined}
+export function choose(): Choice { throw 0 }
+export type PageRows = Row[]
+export function cached(): {row?:Row; entries:PageRows} {throw 0}
+export function meta(): {row?:Row; entries:string} {throw 0}`
+	const head = `import {Row} from "../model/items"
+import {page, fetch, choose, cached, meta} from "../api/list"
+export async function use(flag:boolean, other:boolean, key:string) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"empty array", "const p=flag?page():{entries:[]}; p.row?.save()", row},
+		{"nested fallback", "const p=flag?page():other?await fetch():{entries:[],message:`absent ${key}`}; if(p.row) p.row.save()", row},
+		{"aliased array", "const p=flag?cached():{entries:[]}; p.row?.save()", row},
+		{"non-array contract", "const p=flag?meta():{entries:[]}; p.row?.save()", nil},
+		{"declared null", "const p:{row:Row}|{row:null}=missing; p.row?.save()", row},
+		{"incompatible sibling", "const p=flag?page():{entries:[],message:1}; p.row?.save()", nil},
+		{"nonempty unknown", "const p=flag?page():{entries:[missing()]}; p.row?.save()", nil},
+		{"unknown element", "const p=flag?page():{entries:[]}; p.entries[0].save()", nil},
+		{"without guard", "const p=flag?page():{entries:[]}; p.row.save()", nil},
+		{"explicit undefined", "const x=choose().row; if(x) x.save()", row},
+		{"absent path", "const x=choose().row; if(x===undefined) x?.save()", nil},
+		{"unknown field", "const x=flag?{row:missing()}:{}; x.row?.save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}

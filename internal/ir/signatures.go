@@ -2,6 +2,9 @@ package ir
 
 // Signature belongs to the declaring symbol, even when a call crosses a file
 // boundary. Preserve unknown slots so positional arguments and results align.
+// Module languages can materialize parameters, results and generic constraints
+// independently. A registered signature can still have unrequested parts.
+// +link=component://docs/analysis.md#按需读取签名
 type Signature struct {
 	Parameters []Type // fixed positions
 	Rest       *Type  // nil for a closed list, an unknown type for an unresolved tail

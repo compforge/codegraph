@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func hasManifest(files map[string]ir.Facts, f ir.Facts, manifest string) bool {
@@ -46,18 +47,21 @@ func ExternalUses(scope ir.BuildScope, f ir.Facts, manifest string, builtin func
 	return ext
 }
 
-func (e externalUses) isExternal(name, receiver string, span ir.Span, space ir.BindingSpace) bool {
+func (e externalUses) origin(name, receiver string, span ir.Span, space ir.BindingSpace) pkg.TargetOrigin {
 	if receiver != "" {
 		name, _, _ = strings.Cut(receiver, ".")
 	}
 	if e.lexical == nil || len(e.ExternalImports) == 0 && !e.builtin(name) {
-		return false
+		return pkg.OriginUnknown
 	}
 	visible := e.lexical.LookupIn(name, span, space)
-	if len(visible) == 0 {
-		return e.builtin(name)
+	if len(visible) == 0 && e.builtin(name) {
+		return pkg.OriginBuiltin
 	}
-	return len(visible) == 1 && visible[0].Kind == "import" && e.Import(visible[0].Item.Import)
+	if len(visible) == 1 && visible[0].Kind == "import" && e.Import(visible[0].Item.Import) {
+		return pkg.OriginExternal
+	}
+	return pkg.OriginUnknown
 }
 
 // +spec=A library call can yield a repository value. Keep the call itself
@@ -95,20 +99,34 @@ func (e externalUses) onLibraryResult(selector ir.Span) bool {
 	return false
 }
 
-func (e externalUses) Call(c ir.Call) bool {
-	return e.isExternal(c.Name, c.Receiver, c.Span, ir.ValueSpace) && !e.onLibraryResult(c.NameSpan)
+func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
+	origin := e.origin(c.Name, c.Receiver, c.Span, ir.ValueSpace)
+	if origin.OutsideRepository() && e.onLibraryResult(c.NameSpan) {
+		return pkg.OriginUnknown
+	}
+	return origin
 }
 
-func (e externalUses) Reference(r ir.Reference, _ bool) bool {
+func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 	if item, ok := e.lexical.InlineImport(r.Span); ok {
-		return e.Import(item.Import)
+		if e.Import(item.Import) {
+			return pkg.OriginExternal
+		}
+		return pkg.OriginUnknown
 	}
 	if r.BindingRoot != "" {
-		return e.isExternal(r.BindingRoot, "", r.Span, r.Space())
+		return e.origin(r.BindingRoot, "", r.Span, r.Space())
 	}
-	return (!r.Member || r.Receiver != "") && e.isExternal(r.Name, r.Receiver, r.Span, r.Space()) && !e.onLibraryResult(r.Span)
+	if r.Member && r.Receiver == "" {
+		return pkg.OriginUnknown
+	}
+	origin := e.origin(r.Name, r.Receiver, r.Span, r.Space())
+	if origin.OutsideRepository() && e.onLibraryResult(r.Span) {
+		return pkg.OriginUnknown
+	}
+	return origin
 }
 
 func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
-	return e.isExternal(h.Name, h.Module, h.Span, h.Space)
+	return e.origin(h.Name, h.Module, h.Span, h.Space).OutsideRepository()
 }

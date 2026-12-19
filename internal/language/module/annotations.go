@@ -162,7 +162,13 @@ func (v *valueResolver) classType(target bindingTarget) ir.Type {
 // argument could still change during the current fixed-point solve.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func (v *valueResolver) writtenType(key ir.ExpressionKey) (ir.Type, error) {
-	if t, ok := v.written[key]; ok {
+	return v.written.resolve(v, key, writtenOperand(v.files[key.Path], key), v.writtenType)
+}
+
+type annotationCache map[ir.ExpressionKey]ir.Type
+
+func (c *annotationCache) resolve(v *valueResolver, key ir.ExpressionKey, expr ir.ValueExpr, read func(ir.ExpressionKey) (ir.Type, error)) (ir.Type, error) {
+	if t, ok := (*c)[key]; ok {
 		return t, nil
 	}
 	if err := v.ctx.Err(); err != nil {
@@ -171,9 +177,19 @@ func (v *valueResolver) writtenType(key ir.ExpressionKey) (ir.Type, error) {
 	if err := v.graph.Values.Charge(1); err != nil {
 		return ir.Type{}, err
 	}
-	f := v.files[key.Path]
+	if *c == nil {
+		*c = make(annotationCache)
+	}
+	// A cyclic alias cannot establish a finite type.
+	(*c)[key] = ir.Type{}
+	t, err := v.annotation(v.files[key.Path], expr, read)
+	(*c)[key] = t
+	return t, err
+}
+
+func writtenOperand(f ir.Facts, key ir.ExpressionKey) ir.ValueExpr {
 	if f.Values == nil {
-		return ir.Type{}, nil
+		return ir.ValueExpr{}
 	}
 	var expr ir.ValueExpr
 	switch key.Role {
@@ -184,18 +200,11 @@ func (v *valueResolver) writtenType(key ir.ExpressionKey) (ir.Type, error) {
 	case ir.TypeArgument:
 		args := f.Values.TypeArguments[key.Span]
 		if key.Slot < 0 || key.Slot >= len(args) {
-			return ir.Type{}, nil
+			return ir.ValueExpr{}
 		}
 		expr = args[key.Slot]
 	default:
-		return ir.Type{}, nil
+		return ir.ValueExpr{}
 	}
-	if v.written == nil {
-		v.written = make(map[ir.ExpressionKey]ir.Type)
-	}
-	// A cyclic alias cannot establish a finite set.
-	v.written[key] = ir.Type{}
-	t, err := v.annotation(f, expr, v.writtenType)
-	v.written[key] = t
-	return t, err
+	return expr
 }

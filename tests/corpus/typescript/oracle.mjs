@@ -190,6 +190,18 @@ export function analyze(root, profile) {
     for (const d of [...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics(), ...program.getSemanticDiagnostics()]) {
       diagnostics.push({ project: config, code: d.code, message: ts.flattenDiagnosticMessageText(d.messageText, "\n").replaceAll(root, "<snapshot>"), ...(d.file ? { site: site(d.file, d.start ?? 0, (d.start ?? 0) + (d.length ?? 0)) } : {}) });
     }
+    // An independently resolved signature can explain a diagnostic without
+    // proving an edge to a runtime implementation.
+    const scopeOf = (sf, declarations) => {
+      const scopes = new Set(declarations.map((d) => {
+        const file = d.getSourceFile();
+        if (included.has(path.resolve(file.fileName))) return file === sf ? "same_document" : "cross_document";
+        if (program.isSourceFileDefaultLibrary(file)) return "builtin";
+        if (program.isSourceFileFromExternalLibrary(file)) return "external";
+        return "support";
+      }));
+      return scopes.size === 1 ? [...scopes][0] : scopes.size ? "mixed" : "unknown";
+    };
     const targetOf = (symbol) => {
       if (!symbol) return { class: "unknown", reason: "unresolved_symbol" };
       if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
@@ -226,7 +238,8 @@ export function analyze(root, profile) {
             if (shorthand) symbol = checker.getPropertyOfType(checker.getTypeAtLocation(binding.parent), node.text);
             else if (ts.isShorthandPropertyAssignment(binding)) symbol = checker.getShorthandAssignmentValueSymbol(binding);
             else symbol = checker.getSymbolAtLocation(node);
-            const occurrence = { site: at, name: node.text, ...targetOf(symbol) };
+            if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+            const occurrence = { site: at, name: node.text, scope: scopeOf(sf, symbol?.declarations ?? []), ...targetOf(symbol) };
             if (occurrence.class === "module") oracle.excludedReferences[id] = occurrence;
             else oracle.references[id] = occurrence;
           }
@@ -242,7 +255,10 @@ export function analyze(root, profile) {
           const target = targetOf(symbol);
           // A resolved method/callback signature does not prove a runtime target.
           const binding = direct || target.class === "unknown" || target.class === "external" ? target : { class: "runtime_dispatch" };
-          oracle.calls[key(at)] = { site: at, name: location.getText(sf), ...binding };
+          const declaration = checker.getResolvedSignature(node)?.declaration;
+          const scope = scopeOf(sf, declaration ? [declaration] : []);
+          const signature = declaration ? (declaration.body ? "body" : "signature") : undefined;
+          oracle.calls[key(at)] = { site: at, name: location.getText(sf), scope, signature, ...binding };
         }
         const m = ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
           ? node.argument.literal

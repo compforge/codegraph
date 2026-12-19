@@ -70,6 +70,7 @@ type Edge struct {
 	Span           Span
 }
 type Gap struct {
+	pkg.Resolution
 	Path, Code, Reference, Relation, Reason string
 	Span                                    Span
 }

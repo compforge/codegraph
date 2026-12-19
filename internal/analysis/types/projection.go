@@ -99,7 +99,7 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
-	PropertyConstraints map[ir.SymbolID]ir.SlotConstraints
+	PropertyConstraints func(ir.SymbolID) (ir.SlotConstraints, error)
 	Property            func(ir.ExpressionKey, ir.Type, string) (ir.Type, error)
 	Parameter           func(ir.Type, int) (ir.Type, error)
 	Result              func(ir.Type) (ir.Type, error)
@@ -200,6 +200,15 @@ func (p Projection) Collect(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
 
 func isUnion(t ir.Type) bool {
 	return len(t.Layers) == 0 && len(t.Filters) == 0 && t.Compound != nil && t.Compound.Kind == ir.Union
+}
+
+// Distribute evaluates each bare union alternative with its own bindings.
+// An outer container is one receiver, even when its element is a union.
+func (p Projection) Distribute(t ir.Type, apply func(ir.Type) (ir.Type, error)) (ir.Type, error) {
+	if !isUnion(t) {
+		return apply(t)
+	}
+	return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Distribute(part, apply) })
 }
 
 // Project before joining so a skipped tuple position never contributes

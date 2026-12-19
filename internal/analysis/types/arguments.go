@@ -146,10 +146,14 @@ func (p *argumentMatcher) projectType(site ir.ExpressionKey, t ir.Type, step ir.
 // pending operand of the same constructor must retain its solver dependency.
 // +link=component://docs/analysis.md#泛型实参推导
 func (p *argumentMatcher) inferFromProperties(site ir.ExpressionKey, t ir.Type, step ir.TypeProjection) (ir.Type, error) {
-	fields := p.PropertyConstraints[step.Symbol][step.Slot]
-	if len(fields) == 0 || p.active[step.Symbol] {
+	if p.PropertyConstraints == nil || p.active[step.Symbol] {
 		return ir.Type{}, nil
 	}
+	paths, err := p.PropertyConstraints(step.Symbol)
+	if err != nil || len(paths[step.Slot]) == 0 {
+		return ir.Type{}, err
+	}
+	fields := paths[step.Slot]
 	if p.active == nil {
 		p.active = map[ir.SymbolID]bool{}
 	}

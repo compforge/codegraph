@@ -176,6 +176,15 @@ func renderScorecard(s corpusScorecard) string {
 		docs, dirs := l.Facts["boundary/document_pairs"], l.Facts["boundary/directory_pairs"]
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", l.Language, percentage(docs.Found, docs.Expected), percentage(dirs.Found, dirs.Expected))
 	}
+	b.WriteString("\n## Cross-document symbol pair recall\n\nEach ordered source and target declaration pair counts once, at the strongest observed confidence.\n\n| Language | Exact | Exact or constrained | All confidence levels |\n|---|---:|---:|---:|\n")
+	for _, l := range s.Languages {
+		fmt.Fprintf(&b, "| %s |", l.Language)
+		for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative} {
+			m := l.Facts["symbol_pairs/cross_document/"+string(c)]
+			fmt.Fprintf(&b, " %s |", percentage(m.Found, m.Expected))
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("\n## Symbol dependencies and calls\n\nDependency recall counts distinct document-to-declaration pairs. Reference recall checks the target at each identifier. Call recall checks it at the full call expression. Target precision counts matching and extra targets at internal call and reference sites. Evidence completeness is measured on matched calls.\n\n| Language | Scope | Dependency recall | Reference recall | Call recall | Target precision | Complete call evidence |\n|---|---|---:|---:|---:|---:|---:|\n")
 	for _, l := range s.Languages {
 		for _, scope := range []string{"cross_document", "same_document"} {
