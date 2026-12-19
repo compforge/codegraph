@@ -39,6 +39,10 @@ type Analysis struct {
 	// A member may depend on additional operands. Leave Known false while
 	// any required input is pending so the worklist can retry the lookup.
 	Member func(ir.Type, string, ReadType) (ir.Selection, error)
+	// AtRead attaches the reaching writes once for all consumers of the selector.
+	AtRead func(ir.ExpressionKey, ir.Type, string, ir.Selection) (ir.Selection, error)
+	// Widen checks a missing key against the other alternatives at this read.
+	Widen func(ir.Selection, string, ReadType) (ir.Selection, error)
 }
 
 func Solve(ctx context.Context, f *ir.ValueGraph, root ir.ExpressionKey, rule TypeRule) error {
@@ -170,7 +174,9 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 			return false, err
 		}
 	}
-	if t.Parameter.Owner.Path != "" && len(t.Layers) == 0 {
+	// A solved top type has no member scope. Keep the same fallback
+	// candidates as an unconstrained parameter, but honor outer layers.
+	if t.IsUnknown() || t.Parameter.Owner.Path != "" && len(t.Layers) == 0 {
 		return false, nil
 	}
 	selection, err := r.Lookup(t, f.key.Name, r.readType)
@@ -180,6 +186,12 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 	// A spread can strengthen independently of the original receiver.
 	if f.selection.Known && f.selection.Receiver.Confidence == selection.Receiver.Confidence {
 		return false, nil
+	}
+	if r.AtRead != nil {
+		selection, err = r.AtRead(f.key.Receiver, t, f.key.Name, selection)
+		if err != nil {
+			return false, err
+		}
 	}
 	f.selection = selection
 	return true, nil
@@ -225,13 +237,18 @@ func (r Analysis) Lookup(t ir.Type, name string, read ReadType) (ir.Selection, e
 	if err := r.Values.Charge(len(t.Compound.Parts)); err != nil {
 		return ir.Selection{}, err
 	}
+	missing := false
 	for _, part := range t.Compound.Parts {
 		part.Confidence = part.Confidence.Weaker(t.Confidence)
 		child, err := r.Lookup(part, name, read)
 		if err != nil || !child.Known {
 			return ir.Selection{}, err
 		}
+		missing = missing || child.Receiver.Fresh && (!child.HasResult() || child.Optional)
 		s.Parts = append(s.Parts, child)
+	}
+	if missing && t.Compound.Kind == ir.Union && r.Widen != nil {
+		return r.Widen(s, name, read)
 	}
 	return s, nil
 }

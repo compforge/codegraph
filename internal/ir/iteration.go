@@ -16,7 +16,6 @@ type IterationTransform uint8
 
 const (
 	MapElements IterationTransform = iota + 1
-	FlattenArrays
 	RefineElement
 )
 

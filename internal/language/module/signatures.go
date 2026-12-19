@@ -20,9 +20,22 @@ func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limi
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			owner := ir.SourceLocation{Path: path, Span: d.NameSpan}
+			generic := f.Lexical.Generic(d.NameSpan)
+			if generic && f.Values.Objects[d.NameSpan] != nil {
+				shape := ir.Type{Structural: ir.ExpressionKey{Path: path, Span: d.NameSpan}}
+				fields, err := v.collectInferenceConstraints(owner, []ir.Type{shape}, false)
+				if err != nil {
+					return err
+				}
+				if len(fields) != 0 {
+					g.PropertyConstraints[g.Index.SymbolOf(ir.DeclarationRef(path, i)).ID] = fields
+				}
+			}
 			params := f.Values.Parameters[d.NameSpan]
 			result, hasResult := f.Values.Results[d.NameSpan]
-			if len(params) == 0 && !hasResult {
+			rest, variadic := f.Values.RestParameters[d.NameSpan]
+			if len(params) == 0 && !hasResult && !variadic {
 				continue
 			}
 			sig := ir.Signature{}
@@ -33,6 +46,13 @@ func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limi
 				}
 				sig.Parameters = append(sig.Parameters, t)
 			}
+			if variadic {
+				t, err := v.declared(f, rest, nil)
+				if err != nil {
+					return err
+				}
+				sig.Rest = &t
+			}
 			if hasResult {
 				t, err := v.declared(f, result, nil)
 				if err != nil {
@@ -40,9 +60,22 @@ func (r Rules) Signatures(ctx context.Context, g *ir.Graph, paths []string, limi
 				}
 				sig.Results = []ir.Type{t}
 			}
-			if f.Lexical.Generic(d.NameSpan) {
-				owner := ir.SourceLocation{Path: path, Span: d.NameSpan}
-				if err := v.collectInferenceConstraints(&sig, owner); err != nil {
+			// A construct signature binds the class's slots, not method-local slots.
+			if d.Parent >= 0 {
+				class := f.Declarations[d.Parent].NameSpan
+				if ctor, ok := f.Values.Constructors[class]; ok && ctor == i {
+					owner.Span = class
+					generic = f.Lexical.Generic(class)
+				}
+			}
+			if generic {
+				var err error
+				sig.InferenceConstraints, err = v.collectInferenceConstraints(owner, sig.Parameters, false)
+				if err != nil {
+					return err
+				}
+				sig.ResultConstraints, err = v.collectInferenceConstraints(owner, sig.Results, true)
+				if err != nil {
 					return err
 				}
 			}

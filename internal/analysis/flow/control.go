@@ -20,12 +20,20 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 	for _, call := range f.Calls {
 		needed[call.Name] = true
 	}
-	if f.Values != nil {
-		for _, site := range f.Values.CallbackNames {
-			needed[f.Values.Values[site].Name] = true
+	// Every alias, return and argument refers to the operand at its
+	// original load. Retain writes only for variables used by such reads.
+	if v := f.Values; flow.HasGuards() || v != nil {
+		// Dispatch follows local copies to their parameter entry definitions.
+		parameters := map[ir.Span]bool{}
+		if v != nil {
+			for _, slots := range v.ParameterSites {
+				for _, site := range slots {
+					if site.End != 0 {
+						parameters[site] = true
+					}
+				}
+			}
 		}
-	}
-	if flow.HasGuards() {
 		receivers := make(map[ir.Span]bool, len(f.MemberReceivers))
 		for _, site := range f.MemberReceivers {
 			receivers[site] = true
@@ -35,12 +43,20 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			for _, a := range block.Accesses {
 				// A guarded value can reach a receiver through an alias or
 				// a branch operand, before its binding is available to the plan.
-				if a.Kind == ir.LoadName && (receivers[a.Span] || f.Values != nil && f.Values.Values[a.Span].Op == ir.ValueName) {
+				if a.Kind == ir.LoadName && (receivers[a.Span] || v != nil && v.Values[a.Span].Op == ir.ValueName) {
 					used[a.Variable] = true
 				}
 			}
 		}
 		for _, block := range flow.Blocks {
+			if v != nil {
+				for _, a := range block.Accesses {
+					source := parameters[a.Span] || v.WriteSources[a.Span].End != 0 || v.Values[a.Span].Op == ir.AliasValue
+					if used[a.Variable] && (a.Kind == ir.StoreMember || a.Kind == ir.StoreName && source) {
+						needed[a.Variable.Name] = true
+					}
+				}
+			}
 			for i, edge := range block.Successors {
 				if guard := edge.Guard; guard != nil {
 					if used[guard.Variable] {
@@ -52,9 +68,6 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 				}
 			}
 		}
-	}
-	if f.Values != nil {
-		retainCopySources(flow, f.Values, needed)
 	}
 	for i := range flow.Blocks {
 		block := &flow.Blocks[i]
@@ -72,48 +85,5 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			}
 		}
 		block.UnknownWrites = unknown
-	}
-}
-
-// +spec=A demanded copy needs its source at the write, transitively.
-// Preserve all writes to each such name before slicing the flow graph.
-// +link=component://docs/analysis.md#方法值与调用签名
-func retainCopySources(flow *ir.ControlFlow, values *ir.ValueFlow, needed map[string]bool) {
-	writes := map[string][]ir.Span{}
-	var pending []ir.Span
-	for _, block := range flow.Blocks {
-		for _, a := range block.Accesses {
-			if a.Kind != ir.StoreName {
-				continue
-			}
-			at := values.CopySource(a.Span)
-			if needed[a.Variable.Name] {
-				pending = append(pending, at)
-			} else {
-				writes[a.Variable.Name] = append(writes[a.Variable.Name], at)
-			}
-		}
-	}
-	seen := map[ir.Span]bool{}
-	for len(pending) > 0 {
-		last := len(pending) - 1
-		at := pending[last]
-		pending = pending[:last]
-		if seen[at] {
-			continue
-		}
-		seen[at] = true
-		expr := values.Values[at]
-		switch expr.Op {
-		case ir.AliasValue:
-			pending = append(pending, expr.Input)
-		case ir.ChoiceValue:
-			pending = append(pending, expr.Input, expr.Alternative)
-		case ir.ValueName:
-			if !needed[expr.Name] {
-				needed[expr.Name] = true
-				pending = append(pending, writes[expr.Name]...)
-			}
-		}
 	}
 }

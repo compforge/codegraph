@@ -62,6 +62,8 @@ type Selection struct {
 	// supplies the value even when the operation has no symbol target.
 	Property *SourceLocation
 	Operand  ExpressionKey
+	Writes   *MemberSources
+	Optional bool // At least one alternative contributes absence instead of a key.
 	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
@@ -70,7 +72,7 @@ type Selection struct {
 
 // A selected value may have no declaration of its own.
 func (s Selection) HasResult() bool {
-	return s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
+	return s.Writes != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified

@@ -47,6 +47,9 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 		} else if value != nil {
 			field.Key = syntax.NodeSpan(key)
 			field.Value = operand(value)
+			if value.Type(r.lang) == "string" {
+				r.f.Values.Values[field.Value] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
+			}
 		}
 		obj.Fields[name] = field
 	}
@@ -56,7 +59,7 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 func (r *typeReader) objectKey(n *gts.Node) (string, bool) {
 	if n != nil {
 		switch n.Type(r.lang) {
-		case "property_identifier", "shorthand_property_identifier":
+		case "property_identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern":
 			return n.Text(r.f.Source), true
 		case "string", "number":
 			v, ok := literal(n, r.lang, r.f.Source)

@@ -23,9 +23,14 @@ func TestLibraryCallbackPositions(t *testing.T) {
 		},
 		Receiver: ArrayOf(item), Site: site, Arguments: []ir.Span{{Start: 3, End: 4}, callback},
 	}
-	p := Projection{Charge: budget.Charge, CallbackResult: func(key ir.ExpressionKey) (ir.Type, error) {
+	p := Projection{Charge: budget.Charge, CallbackSignature: func(key ir.ExpressionKey) (ir.Type, error) {
 		if key.Path != site.Path || key.Span != callback {
 			t.Fatalf("read callback at %v", key)
+		}
+		return ir.Type{Structural: key, Confidence: ir.Constrained}, nil
+	}, Result: func(fn ir.Type) (ir.Type, error) {
+		if fn.Structural.Span != callback {
+			t.Fatalf("unexpected callback: %+v", fn)
 		}
 		return index, nil
 	}}

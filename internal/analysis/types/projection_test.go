@@ -62,3 +62,93 @@ func TestIterationMode(t *testing.T) {
 		}
 	}
 }
+
+// +case=Collecting the remaining parameters must not publish temporary
+// unknown elements. An indexed read asks for exactly one source slot.
+// +link=component://docs/analysis.md#形参位置与剩余参数
+func TestParameterSuffix(t *testing.T) {
+	budget := ir.NewValueGraph(30)
+	item := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
+	app := ir.SourceLocation{Path: "api", Span: ir.Span{Start: 1, End: 9}}
+	fixed := ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Application: app}, Confidence: ir.Exact}
+	tail := ArrayOf(item)
+	params := ParameterList{Fixed: fixed, Rest: &tail}
+	reads := 0
+	e := Evaluation{Projection: Projection{
+		Charge: budget.Charge,
+		Arity:  func(ir.SourceLocation) int { return 2 },
+		Read: func(key ir.ExpressionKey) (ir.Type, error) {
+			reads++
+			if key.Path != app.Path || key.Span != app.Span || key.Slot != 1 || key.Role != ir.TypeArgument {
+				t.Fatalf("unrelated read: %+v", key)
+			}
+			return item, nil
+		},
+	}}
+	view, err := e.ParameterSuffix(params, 1)
+	if err != nil || !view.Known() || reads != 0 {
+		t.Fatalf("suffix: %+v, %v, %d reads", view, err, reads)
+	}
+	other, err := e.ParameterSuffix(params, 0)
+	if err != nil || other.SameType(view) {
+		t.Fatal("lost start position", err)
+	}
+	again, err := e.ParameterSuffix(params, 1)
+	if err != nil || !again.SameType(view) {
+		t.Fatal("unstable tuple identity", err)
+	}
+	if got, err := e.Index(view, 99); err != nil || !got.SameType(item) || reads != 0 {
+		t.Fatal(got, err, reads)
+	}
+	if got, err := e.Index(view, 0); err != nil || !got.SameType(item) || reads != 1 {
+		t.Fatal(got, err, reads)
+	}
+	if got, err := e.Yield(view, ir.SyncIteration); err != nil || !got.SameType(item) || reads != 2 {
+		t.Fatal(got, err, reads)
+	}
+	limited := ir.NewValueGraph(1)
+	e.Charge = limited.Charge
+	var limit *ir.LimitError
+	if got, err := e.Index(view, 0); got.Known() || !errors.As(err, &limit) || limit.Resource != "TypeSteps" || reads != 2 {
+		t.Fatal(got, err, reads)
+	}
+}
+
+// +case=Tuple collection keeps its element transform through slicing and
+// budget exhaustion never publishes a partially projected slot.
+// +link=component://docs/analysis.md#迭代与位置投影
+func TestCollectionView(t *testing.T) {
+	item := ir.Type{Intrinsic: ir.String, Confidence: ir.Exact}
+	promise := item
+	promise.Layers = []ir.TypeLayer{ir.PromiseLayer, ir.PromiseLayer}
+	pair := TupleOf(ir.Type{}, promise)
+	budget := ir.NewValueGraph(10)
+	e := Evaluation{Projection: Projection{Charge: budget.Charge}}
+	collected, err := e.Collect(pair, ir.SyncIteration|ir.AwaitYield)
+	if err != nil || !collected.Known() || collected.SameType(pair) {
+		t.Fatal(collected, err)
+	}
+	plain := collected
+	plain.TupleView = &ir.TupleView{Tail: pair}
+	if plain.SameType(collected) {
+		t.Fatal("lost tuple element transform")
+	}
+	tail, err := e.BindingSuffix(collected, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.Index(tail, 0)
+	if err != nil || !got.SameType(item) || got.Confidence != ir.Constrained || !pair.Operands[1].SameType(promise) {
+		t.Fatal(got, err)
+	}
+	if first, err := e.Index(collected, 0); err != nil || first.Known() {
+		t.Fatal(first, err)
+	}
+	budget = ir.NewValueGraph(1)
+	e.Charge = budget.Charge
+	got, err = e.Index(collected, 1)
+	var limit *ir.LimitError
+	if got.Known() || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
+		t.Fatal(got, err)
+	}
+}

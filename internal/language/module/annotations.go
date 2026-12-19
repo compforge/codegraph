@@ -56,14 +56,24 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		// The referenced signature may be compiled later in this pass.
 		// Preserve the function identity until a callback needs a slot.
 		b, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, queriedValues)
-		if err != nil || len(b.Targets) != 1 {
+		if err != nil {
 			return ir.Type{}, err
 		}
-		target := b.Targets[0]
-		if !target.IsDeclaration() || !v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+		if len(b.Targets) == 1 {
+			target := b.Targets[0]
+			if target.IsDeclaration() && v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+				return types.Wrap(v.functionType(target, nil), expr, confidence), nil
+			}
+		}
+		// Query the lexical declaration, independent of guards on runtime loads.
+		if b.ValueSite.End == 0 || len(b.Targets) > 1 {
 			return ir.Type{}, nil
 		}
-		return ir.Type{Nullable: expr.Nullable, Symbol: v.namespaces.SymbolOf(target.Ref).ID, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: target.Confidence.Weaker(confidence)}, nil
+		t, err := read(ir.DeclarationTypeKey(b.ValueSite.Path, b.ValueSite.Span))
+		if err != nil || !t.Known() {
+			return ir.Type{}, err
+		}
+		return types.Wrap(t, expr, confidence), nil
 	}
 	if expr.Op == ir.ConstructedType {
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
@@ -72,9 +82,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		}
 		t := v.classType(targets[0])
 		t.Nullable = expr.Nullable
-		if expr.Application.End != 0 {
-			t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
-		}
+		t.Application = v.typeApplication(targets[0].Ref, f, expr)
 		t.Layers = nil
 		return t, nil
 	}
@@ -109,6 +117,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		}
 		target.Confidence = target.Confidence.Weaker(confidence)
 		d := v.files[target.Path].Declarations[target.Declaration]
+		application := v.typeApplication(target.Ref, f, expr)
 		if d.Kind == "type_alias" && len(targets) == 1 {
 			// Read the alias at its definition. Cyclic aliases have no seed.
 			site := ir.DeclarationTypeKey(target.Path, d.NameSpan)
@@ -117,8 +126,8 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 				return ir.Type{}, err
 			}
 			t := template
-			if expr.Application.End != 0 {
-				frame := v.substitution(target.Ref, ir.SourceLocation{Path: f.Path, Span: expr.Application})
+			if application.Path != "" {
+				frame := v.substitution(target.Ref, application)
 				t, err = types.Substitute(t, ir.TypeMapper{frame}, read, v.graph.Values.Charge)
 				if err != nil || !t.Known() {
 					return ir.Type{}, err
@@ -135,9 +144,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		}
 		result.Nullable = expr.Nullable
 		result.Symbol = id
-		if expr.Application.End != 0 {
-			result.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
-		}
+		result.Application = application
 		result.Layers = expr.Layers
 		result.MemberRules = expr.MemberRules
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
@@ -172,6 +179,8 @@ func (v *valueResolver) writtenType(key ir.ExpressionKey) (ir.Type, error) {
 	switch key.Role {
 	case ir.DeclarationType:
 		expr = f.Values.Values[key.Span]
+	case ir.TypeDefault:
+		expr = f.Values.TypeDefaults[key.Span][key.Slot].Template
 	case ir.TypeArgument:
 		args := f.Values.TypeArguments[key.Span]
 		if key.Slot < 0 || key.Slot >= len(args) {

@@ -1,6 +1,10 @@
 package types
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"math"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
 
 // +spec=An unknown sibling does not shift a tuple slot. Written operands
 // resolve in the original application before any outer substitutions.
@@ -24,12 +28,52 @@ func projectOperand(t ir.Type, slot int, read func(ir.ExpressionKey) (ir.Type, e
 	if t.Application.Path != "" && slot >= 0 && slot < len(t.Operands) {
 		return t.Operands[slot], nil
 	}
-	operand, err := argument(t.TypeReference, slot, read)
+	var operand ir.Type
+	var err error
+	if view := t.TupleView; view != nil {
+		if slot < 0 || slot > math.MaxInt-view.Start {
+			return ir.Type{}, nil
+		}
+		if err := charge(1); err != nil {
+			return ir.Type{}, err
+		}
+		pos := view.Start + slot
+		switch {
+		case pos < view.Split:
+			operand, err = projectOperand(view.Prefix, pos, read, charge)
+		case len(view.Tail.Layers) != 0:
+			operand = ArrayElement(view.Tail)
+		default:
+			operand, err = projectOperand(view.Tail, pos-view.Split, read, charge)
+		}
+	} else {
+		operand, err = argument(t.TypeReference, slot, read)
+	}
 	if err != nil || !operand.Known() {
 		return ir.Type{}, err
 	}
 	operand.Confidence = operand.Confidence.Weaker(t.Confidence)
-	return Substitute(operand, t.Bindings, read, charge)
+	operand, err = Substitute(operand, t.Bindings, read, charge)
+	if err != nil || !operand.Known() || t.TupleView == nil || !t.TupleView.AwaitElements {
+		return operand, err
+	}
+	return Awaited(operand, charge)
+}
+
+// tupleWidth counts the positions required to cover an iteration. A
+// uniform array tail contributes one representative even after slicing.
+func (p Projection) tupleWidth(t ir.Type, skip int) int {
+	if len(t.Layers) != 0 {
+		return 1
+	}
+	if v := t.TupleView; v != nil {
+		skip += v.Start
+		return max(0, v.Split-skip) + p.tupleWidth(v.Tail, max(0, skip-v.Split))
+	}
+	if t.Application.Path != "" {
+		return max(0, p.Arity(t.Application)-skip)
+	}
+	return max(0, len(t.Operands)-skip)
 }
 
 // TupleOf preserves positions until an operation visits all slots.
@@ -55,13 +99,16 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
-	Signature      func(ir.Type, ir.TypeOperator) (ir.Type, error)
-	CallbackResult func(ir.ExpressionKey) (ir.Type, error)
-	Read           func(ir.ExpressionKey) (ir.Type, error)
-	Charge         func(int) error
-	IndexValue     func(ir.Type, ir.IntrinsicType) (ir.Type, error)
-	Arity          func(ir.SourceLocation) int
-	Iterate        func(ir.Type) (ir.Type, error)
+	PropertyConstraints map[ir.SymbolID]ir.SlotConstraints
+	Property            func(ir.ExpressionKey, ir.Type, string) (ir.Type, error)
+	Parameter           func(ir.Type, int) (ir.Type, error)
+	Result              func(ir.Type) (ir.Type, error)
+	CallbackSignature   func(ir.ExpressionKey) (ir.Type, error)
+	Read                func(ir.ExpressionKey) (ir.Type, error)
+	Charge              func(int) error
+	IndexValue          func(ir.Type, ir.IntrinsicType) (ir.Type, error)
+	Arity               func(ir.SourceLocation) int
+	Iterate             func(ir.Type) (ir.Type, error)
 }
 
 func (p Projection) Argument(t ir.Type, slot int) (ir.Type, error) {
@@ -85,6 +132,9 @@ func ArrayElement(t ir.Type) ir.Type {
 
 // Index selects a proven position. An iterator alone cannot justify a subscript.
 func (p Projection) Index(t ir.Type, slot int) (ir.Type, error) {
+	if isUnion(t) {
+		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Index(part, slot) })
+	}
 	if len(t.Layers) > 0 {
 		return ArrayElement(t), nil
 	}
@@ -106,6 +156,9 @@ func (p Projection) Key(t ir.Type, key ir.IntrinsicType) (ir.Type, error) {
 
 // Binding selects a tuple slot, or one element of a uniform iterable.
 func (p Projection) Binding(t ir.Type, slot int) (ir.Type, error) {
+	if isUnion(t) {
+		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Binding(part, slot) })
+	}
 	// A fixed array binding has the same evidence as a literal subscript.
 	// Only the general iteration protocol weakens the receiver proof.
 	if item := ArrayElement(t); item.Known() {
@@ -117,6 +170,57 @@ func (p Projection) Binding(t ir.Type, slot int) (ir.Type, error) {
 	return p.Yield(t, ir.SyncIteration)
 }
 
+// +spec=Collect preserves a tuple's positions. Loading a single result
+// must not require the other slots to have known types.
+// +link=component://docs/analysis.md#迭代与位置投影
+func (p Projection) Collect(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
+	if err := p.Charge(1); err != nil {
+		return ir.Type{}, err
+	}
+	if isUnion(t) {
+		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Collect(part, mode) })
+	}
+	if mode&ir.SyncIteration != 0 && len(t.Layers) == 0 && len(t.Filters) == 0 {
+		if emptyArray(t) {
+			return t, nil
+		}
+		if t.Intrinsic == ir.Tuple {
+			if mode&ir.AwaitYield == 0 {
+				return t, nil
+			}
+			return ir.Type{Intrinsic: ir.Tuple, TupleView: &ir.TupleView{Tail: t, AwaitElements: true}, Confidence: t.Confidence.Weaker(ir.Constrained)}, nil
+		}
+	}
+	element, err := p.Yield(t, mode)
+	if err != nil || !element.Known() {
+		return ir.Type{}, err
+	}
+	return ArrayOf(element), nil
+}
+
+func isUnion(t ir.Type) bool {
+	return len(t.Layers) == 0 && len(t.Filters) == 0 && t.Compound != nil && t.Compound.Kind == ir.Union
+}
+
+// Project before joining so a skipped tuple position never contributes
+// to the result, even when each alternative has a different prefix.
+func (p Projection) projectUnion(t ir.Type, project func(ir.Type) (ir.Type, error)) (ir.Type, error) {
+	if err := p.Charge(len(t.Compound.Parts)); err != nil {
+		return ir.Type{}, err
+	}
+	parts := make([]ir.Type, len(t.Compound.Parts))
+	for i, part := range t.Compound.Parts {
+		item, err := project(part)
+		if err != nil || !item.Known() {
+			return ir.Type{}, err
+		}
+		parts[i] = item
+	}
+	result := Join(parts)
+	result.Confidence = result.Confidence.Weaker(t.Confidence)
+	return result, nil
+}
+
 // +spec=Consume one iteration step on every possible source. The caller
 // selects the protocol. Awaiting a yield is independent of advancing the iterator.
 // +link=component://docs/analysis.md#迭代与位置投影
@@ -125,21 +229,8 @@ func (p Projection) Yield(t ir.Type, mode ir.IterationMode) (ir.Type, error) {
 		return ir.Type{}, err
 	}
 	t.Confidence = t.Confidence.Weaker(ir.Constrained)
-	if len(t.Layers) == 0 && len(t.Filters) == 0 && t.Compound != nil && t.Compound.Kind == ir.Union {
-		if err := p.Charge(len(t.Compound.Parts)); err != nil {
-			return ir.Type{}, err
-		}
-		parts := make([]ir.Type, len(t.Compound.Parts))
-		for i, part := range t.Compound.Parts {
-			item, err := p.Yield(part, mode)
-			if err != nil || !item.Known() {
-				return ir.Type{}, err
-			}
-			parts[i] = item
-		}
-		result := Join(parts)
-		result.Confidence = result.Confidence.Weaker(t.Confidence)
-		return result, nil
+	if isUnion(t) {
+		return p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.Yield(part, mode) })
 	}
 	item, err := p.iterationElement(t, mode)
 	if err != nil || mode&ir.AwaitYield == 0 {
@@ -170,10 +261,7 @@ func (p Projection) iterationElement(t ir.Type, mode ir.IterationMode) (ir.Type,
 		return ir.Type{}, nil
 	}
 	if t.Intrinsic == ir.Tuple {
-		count := len(t.Operands)
-		if t.Application.Path != "" {
-			count = p.Arity(t.Application)
-		}
+		count := p.tupleWidth(t, 0)
 		if err := p.Charge(count); err != nil {
 			return ir.Type{}, err
 		}

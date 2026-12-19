@@ -1,21 +1,97 @@
 package module
 
 import (
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
+func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
 	lookup := types.ObjectLookup{
-		Projection: v.projection(read), Properties: v.properties, Members: v.lookupMembers,
-		Literal: func(site ir.ExpressionKey) (ir.ObjectLiteral, bool) {
-			obj, ok := v.files[site.Path].Values.Literals[site.Span]
-			return obj, ok
+		Projection: v.projection(read), AtRead: v.atMemberRead, Members: v.lookupMembers,
+		Apparent: func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
+		Record: func(base ir.Type) (map[string]bool, bool) {
+			shape := v.properties(base)
+			if shape != nil {
+				return shape, true
+			}
+			// Inherited interface properties can be copied. A class lookup
+			// could instead find a method on the prototype.
+			ref := base.Symbol.Anchor
+			return nil, ref.IsDeclaration() && v.files[ref.Path].Declarations[ref.Declaration].Kind == "interface"
 		},
+		Literal: v.objectLiteral,
 	}
 	selected, err := lookup.Select(t, name)
+	if err != nil || !selected.Known || selected.HasResult() || len(t.Layers) != 0 || !t.AllowsMember(name) {
+		return selected, err
+	}
+	ref := t.Symbol.Anchor
+	if !ref.IsDeclaration() {
+		return selected, nil
+	}
+	f := v.files[ref.Path]
+	if f.Values == nil || len(f.Values.ComputedBases) == 0 {
+		return selected, nil
+	}
+	base, ok := f.Values.ComputedBases[f.Declarations[ref.Declaration].NameSpan]
+	if !ok {
+		return selected, nil
+	}
+	return v.computedBaseMember(t, base, name, read)
+}
+
+// A direct member shadows the computed base. Apply the derived type's
+// substitutions before evaluating the filter and looking up a member.
+// +link=component://docs/analysis.md#接收者绑定
+func (v *valueResolver) computedBaseMember(t ir.Type, expr ir.ValueExpr, name string, read inference.ReadType) (ir.Selection, error) {
+	ref := t.Symbol.Anchor
+	if v.activeBases[ref] {
+		return ir.Selection{}, nil
+	}
+	if err := v.graph.Values.Charge(1); err != nil {
+		return ir.Selection{}, err
+	}
+	if v.activeBases == nil {
+		v.activeBases = map[ir.Ref]bool{}
+	}
+	v.activeBases[ref] = true
+	defer delete(v.activeBases, ref)
+	base, err := v.declared(v.files[ref.Path], expr, read)
+	if err != nil {
+		return ir.Selection{}, err
+	}
+	frames := t.Bindings
+	if t.Application.Path != "" {
+		frames = append(ir.TypeMapper{v.substitution(ref, t.Application)}, frames...)
+	}
+	base, err = v.instantiate(base, frames, read)
+	if err != nil {
+		return ir.Selection{}, err
+	}
+	base, err = v.evaluate(base, read)
+	if err != nil || !base.Known() {
+		return ir.Selection{}, err
+	}
+	base.Confidence = base.Confidence.Weaker(t.Confidence).Weaker(ir.Constrained)
+	lookup := v.inference()
+	lookup.Member = v.selectNamedProperty
+	return lookup.Lookup(base, name, read)
+}
+
+func (v *valueResolver) objectLiteral(site ir.ExpressionKey) (ir.ObjectLiteral, bool) {
+	obj, ok := v.files[site.Path].Values.Literals[site.Span]
+	return obj, ok
+}
+
+func (v *valueResolver) widenProperty(s ir.Selection, name string, read inference.ReadType) (ir.Selection, error) {
+	return v.evaluation(read).WidenProperty(s, name, v.objectLiteral)
+}
+
+func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
+	selected, err := v.selectNamedProperty(t, name, read)
 	if err != nil || !selected.Known || selected.HasResult() {
 		return selected, err
 	}
@@ -24,6 +100,56 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 		return index, err
 	}
 	return selected, nil
+}
+
+// +spec=The current value of a literal field is separate from the key
+// used for navigation. Keep annotated contracts and class accessors intact.
+// +link=component://docs/analysis.md#成员值流
+func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, name string, s ir.Selection) (ir.Selection, error) {
+	values := v.files[site.Path].Values
+	if values == nil || !s.Known {
+		return s, nil
+	}
+	// A destructuring pattern consumes its initializer at that read.
+	if expr := values.Values[site.Span]; expr.Op == ir.AliasValue {
+		site.Span = expr.Input
+	}
+	if _, tracked := v.graph.Index.Reaching[site.Path].Members.Loads[site.Span]; !tracked {
+		return s, nil
+	}
+	if ok, err := v.literalReceiver(receiver); err != nil || !ok {
+		return s, err
+	}
+	writes, err := flow.MemberSources(v.graph, site, name)
+	if err != nil {
+		return ir.Selection{}, err
+	}
+	if writes != nil {
+		if writes.Initial {
+			writes.Prior = s.Writes
+		}
+		s.Writes = writes
+	}
+	return s, nil
+}
+
+func (v *valueResolver) literalReceiver(t ir.Type) (bool, error) {
+	if t.Compound != nil && t.Compound.Kind == ir.Union {
+		if err := v.graph.Values.Charge(len(t.Compound.Parts)); err != nil {
+			return false, err
+		}
+		for _, part := range t.Compound.Parts {
+			if ok, err := v.literalReceiver(part); err != nil || !ok {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+	if values := v.files[t.Structural.Path].Values; values != nil {
+		_, ok := values.Literals[t.Structural.Span]
+		return ok, nil
+	}
+	return false, nil
 }
 
 // Static and instance members shadow inherited names independently.
@@ -69,12 +195,20 @@ func (v *valueResolver) lookupMembers(t ir.Type, name string) ([]ir.MethodTarget
 // field and a method does not establish a callable on a union.
 // +link=component://docs/languages.md
 func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
+	if use == pkg.Calls && selection.Writes != nil {
+		return ir.Selection{}
+	}
 	if len(selection.Parts) > 0 {
-		return selectCompoundUse(files, selection, use)
+		out := selectCompoundUse(files, selection, use)
+		if use == pkg.Reads {
+			out.Writes = selection.Writes
+		}
+		return out
 	}
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	if use == pkg.Reads || use == pkg.UsesType {
 		out.Operand = selection.Operand
+		out.Writes = selection.Writes
 	}
 	switch use {
 	case pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse, pkg.UsesType, ir.NameUse:
@@ -115,12 +249,20 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	return out
 }
 
+// +spec=A fresh literal can lack a sibling's key. Only a read can
+// consume that absence. A rejected operation never proves a key absent.
+// +link=component://docs/analysis.md#对象字面量
 func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	seen := map[Ref]bool{}
 	for _, part := range selection.Parts {
 		selected := selectUse(files, part, use)
 		if !selected.HasResult() {
+			if selection.Optional && (use == ir.NameUse || use == pkg.Reads || use == pkg.UsesType) &&
+				part.Known && (!part.HasResult() || selected.Optional) {
+				out.Optional = true
+				continue
+			}
 			if selection.Receiver.Compound.Kind == ir.Union {
 				return ir.Selection{}
 			}

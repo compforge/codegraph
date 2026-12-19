@@ -78,6 +78,40 @@ func optionalMember(n *gts.Node, lang *gts.Language) bool {
 	return false
 }
 
+// +spec=Loose nullish equality accepts both empty values. Strict equality
+// distinguishes them. A lexical binding named undefined is a normal operand.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.BranchTest {
+	left, right = r.unparenthesize(left), r.unparenthesize(right)
+	if nullish(r.file, r.lang, left) {
+		left, right = right, left
+	}
+	if nullish(r.file, r.lang, right) {
+		mask := ir.Nullish
+		if operator == "===" || operator == "!==" {
+			mask = ir.MayBeUndefined
+			if right.Type(r.lang) == "null" {
+				mask = ir.MayBeNull
+			}
+		}
+		return r.receiverTest(left, ir.Predicate{Kind: ir.NullishCheck, Nullability: mask}, operator == "!==" || operator == "!=")
+	}
+	if operator == "==" || operator == "!=" {
+		return nil
+	}
+	if right != nil && right.Type(r.lang) == "member_expression" {
+		left, right = right, left
+	}
+	return r.discriminant(left, right, operator == "!==")
+}
+
+func (r flowReader) unparenthesize(n *gts.Node) *gts.Node {
+	for n != nil && n.Type(r.lang) == "parenthesized_expression" && n.NamedChildCount() == 1 {
+		n = n.NamedChild(0)
+	}
+	return n
+}
+
 func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *ir.BranchTest {
 	if access == nil || access.Type(r.lang) != "member_expression" {
 		return nil
@@ -96,6 +130,25 @@ func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *i
 	}
 	p.Member = selector.Text(r.file.Source)
 	return r.receiverTest(access.ChildByFieldName("object", r.lang), p, negate)
+}
+
+// +spec=Only the unshadowed built-in can establish array shape. The
+// element type remains independent of the runtime check.
+// +link=component://docs/analysis.md#部分类型信息
+func (r flowReader) arrayTest(n *gts.Node) *ir.BranchTest {
+	flow := r.file.Values
+	site := syntax.NodeSpan(n)
+	call := flow.Values[site]
+	if call.Op != ir.MethodResult || call.Name != "isArray" || call.Spread || len(flow.Arguments[site]) != 1 {
+		return nil
+	}
+	base := flow.Values[call.Input]
+	if base.Op != ir.ValueName || base.Name != "Array" || len(r.file.Lexical.LookupIn(base.Name, call.Input, ir.ValueSpace)) != 0 {
+		return nil
+	}
+	at := flow.Arguments[site][0]
+	value := syntax.NodeAtExactRange(n, uint32(at.Start), uint32(at.End))
+	return r.receiverTest(value, ir.Predicate{Kind: ir.ArrayCheck}, false)
 }
 
 func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool) *ir.BranchTest {
@@ -118,11 +171,50 @@ func (r flowReader) receiverTest(receiver *gts.Node, p ir.Predicate, negate bool
 	return &ir.BranchTest{Guard: ir.Guard{Variable: v, Predicate: p}, Negate: negate}
 }
 
-func (r flowReader) memberWrite(n *gts.Node, out *[]ir.FlowAction) {
+func (r flowReader) writtenMember(access *gts.Node) string {
+	if key := access.ChildByFieldName("property", r.lang); key != nil && key.Type(r.lang) == "property_identifier" {
+		return key.Text(r.file.Source)
+	}
+	if index, ok := literal(access.ChildByFieldName("index", r.lang), r.lang, r.file.Source); ok && index.Kind == "string" {
+		return index.Value
+	}
+	return ""
+}
+
+func (r flowReader) memberWrite(n, right *gts.Node, out *[]ir.FlowAction) {
+	if n == nil {
+		return
+	}
+	access := n
+	if obj := access.ChildByFieldName("object", r.lang); r.fieldWrites != nil && obj != nil && obj.Type(r.lang) == "this" {
+		values := r.file.Values
+		owner := values.Values[syntax.NodeSpan(obj)].Input
+		class := values.Receivers[owner].Class
+		if class.End != 0 {
+			if r.fieldWrites[class] == nil {
+				r.fieldWrites[class] = map[string]bool{}
+			}
+			r.fieldWrites[class][r.writtenMember(access)] = true
+		}
+		return
+	}
 	for n != nil && (n.Type(r.lang) == "member_expression" || n.Type(r.lang) == "subscript_expression") {
 		n = n.ChildByFieldName("object", r.lang)
 	}
 	if variable, ok := r.variable(n); ok {
-		*out = append(*out, ir.FlowAccess{Kind: ir.StoreMember, Variable: variable, Span: syntax.NodeSpan(n)})
+		site := syntax.NodeSpan(access)
+		*out = append(*out, ir.FlowAccess{Kind: ir.StoreMember, Variable: variable, Span: site})
+		if access.ChildByFieldName("object", r.lang) != n {
+			return
+		}
+		name := r.writtenMember(access)
+		flow := r.file.Values
+		if flow.MemberWrites == nil {
+			flow.MemberWrites = map[Span]ir.MemberWrite{}
+		}
+		flow.MemberWrites[site] = ir.MemberWrite{Receiver: syntax.NodeSpan(n), Name: name, Captured: r.captured(variable)}
+		if right != nil && name != "" {
+			r.recordWrite(site, right)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -49,6 +50,28 @@ type Refinement struct {
 
 // Apply narrows only the tested path, leaving the declaration unchanged.
 func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Type, error) {
+	if len(cond) == 0 {
+		return t, nil
+	}
+	if err := r.Values.Charge(len(cond)); err != nil {
+		return ir.Type{}, err
+	}
+	if t.IsUnknown() {
+		array := false
+		for _, p := range cond {
+			if p.Kind == ir.ArrayCheck && p.Path == path {
+				if !p.Positive {
+					return t, nil
+				}
+				array = true
+			}
+		}
+		if array {
+			t.Confidence = t.Confidence.Weaker(ir.Constrained)
+			return ArrayOf(t), nil
+		}
+		return t, nil
+	}
 	// Presence and value constrain different things. Exclusions on the
 	// same value must be considered together, even across intervening tests.
 	type key struct {
@@ -57,8 +80,20 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 	}
 	groups := map[key][]ir.Predicate{}
 	var order []key
+	allowed := ir.AnyNullability
 	for _, p := range cond {
-		if p.Member == "" || p.Path != path {
+		if p.Kind == ir.NullishCheck && p.Path == path {
+			allowed &= p.Nullability
+			continue
+		}
+		// A successful chain cannot have short-circuited on an ancestor.
+		// A comparison that still accepts undefined gives no such proof.
+		defined := p.Kind == ir.NullishCheck && p.Nullability&ir.MayBeUndefined == 0
+		matched := p.Kind == ir.LiteralMatch && p.Positive
+		if (defined || matched) && (path == "" || p.Path == path || strings.HasPrefix(p.Path, path+".")) {
+			allowed &= ir.MayBePresent
+		}
+		if p.Path != path || p.Member == "" {
 			continue
 		}
 		k := key{p.Member, p.Kind == ir.PropertyPresence}
@@ -66,6 +101,14 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 			order = append(order, k)
 		}
 		groups[k] = append(groups[k], p)
+	}
+	if allowed != ir.AnyNullability {
+		projection := Projection{Charge: r.Values.Charge}
+		next, err := projection.restrictNullability(t, allowed)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		t = next
 	}
 	for _, k := range order {
 		tests := groups[k]

@@ -22,7 +22,7 @@ func (v *valueResolver) indexSelection(t ir.Type, key ir.IntrinsicType, name str
 		return ir.Selection{}, err
 	}
 	if t.Symbol.Anchor.IsDeclaration() && t.Application.Path != "" {
-		frame := ir.Substitution{Owner: ir.SourceLocation{Path: site.Path, Span: site.Span}, TypeReference: t.TypeReference}
+		frame := v.substitution(t.Symbol.Anchor, t.Application)
 		t.Bindings = append(ir.TypeMapper{frame}, t.Bindings...)
 	}
 	t.Confidence = t.Confidence.Weaker(ir.Constrained)

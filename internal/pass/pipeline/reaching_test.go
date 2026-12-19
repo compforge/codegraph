@@ -79,3 +79,42 @@ func TestTypeScriptFlowStages(t *testing.T) {
 	}
 	t.Fatal("missing type narrowing phase")
 }
+
+// +case=Value sources are available before linking and keep each operand's
+// original site. A partially initialized read has no complete source set.
+// +link=component://docs/analysis.md#局部值流
+func TestLocalValueSources(t *testing.T) {
+	const src = `function run(flag: boolean) {
+		let x
+		if (flag) x = first()
+		x.save()
+		x = second()
+		if (flag) x = third()
+		x.save()
+	}`
+	c := startProgram(t, map[string]string{"app.ts": src})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "reaching definitions" {
+			continue
+		}
+		sources := func(start int) []ir.Span {
+			return c.ValueSources(ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + 1}})
+		}
+		if got := sources(strings.Index(src, "x.save")); len(got) != 0 {
+			t.Fatalf("incomplete read has sources %v", got)
+		}
+		var got []string
+		for _, at := range sources(strings.LastIndex(src, "x.save")) {
+			got = append(got, src[at.Start:at.End])
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, []string{"second()", "third()"}) {
+			t.Fatalf("unexpected sources %v", got)
+		}
+		return
+	}
+	t.Fatal("missing reaching definitions")
+}

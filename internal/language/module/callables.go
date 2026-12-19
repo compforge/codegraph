@@ -69,23 +69,21 @@ type callableResolver struct {
 	ctx   context.Context
 	graph *ir.Graph
 	cache map[ir.SourceLocation]ir.CallableBinding
+	// Only the calls pass can follow a member to its converged value.
+	selections map[ir.SourceLocation]ir.Selection
 }
 
 // A copy reads its source at the assignment, before later writes. Only
 // reaching definitions can authorize following mutable initializers.
 func (r *callableResolver) copies(at ir.SourceLocation, blocked bool) (ir.CallableBinding, error) {
 	g := r.graph
-	defs := g.Index.Reaching[at.Path].Uses[at.Span]
-	flow := g.Scope.Files[at.Path].Values
-	if !blocked && !defs.MayBeUnbound && len(defs.Sites) > 0 && flow != nil {
-		sources := make([]ir.Span, len(defs.Sites))
-		for i, site := range defs.Sites {
-			sources[i] = flow.CopySource(site)
+	if !blocked {
+		if sources := g.ValueSources(at); len(sources) > 0 {
+			return r.join(at.Path, sources)
 		}
-		return r.join(at.Path, sources)
 	}
 	// A lexical alias can be outside this CFG, for example an exported
-	// constant. Mutable writes have no such fallback through Copies.
+	// constant. Mutable writes have no such fallback through the declaration.
 	return r.operand(g.Names[at].ValueSite)
 }
 
@@ -142,14 +140,25 @@ func (r *callableResolver) operand(at ir.SourceLocation) (ir.CallableBinding, er
 	var b ir.CallableBinding
 	var err error
 	switch expr.Op {
+	case ir.FunctionType:
+		if i, ok := flow.FunctionLiterals[at.Span]; ok {
+			b.Targets = []bindingTarget{{Ref: ir.DeclarationRef(at.Path, i), Confidence: ir.Constrained}}
+		}
 	case ir.AliasValue:
-		b, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
+		if !expr.Nullable {
+			b, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
+		}
 	case ir.ChoiceValue:
 		b, err = r.join(at.Path, []ir.Span{expr.Input, expr.Alternative})
 	case ir.ValueName, ir.MemberValue:
 		name, known := r.graph.Names[at]
 		if !known && expr.Op == ir.MemberValue && expr.Selector.End != 0 {
-			b.Operands = []ir.SourceLocation{at}
+			if r.selections == nil {
+				b.Operands = []ir.SourceLocation{at}
+			} else {
+				key := ir.SourceLocation{Path: at.Path, Span: expr.Selector}
+				b.Targets, err = r.memberTargets(r.selections[key])
+			}
 		} else if len(name.Targets) <= 1 {
 			b.Targets = functions(r.graph, name)
 			if len(b.Targets) == 0 {

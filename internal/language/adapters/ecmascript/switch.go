@@ -18,9 +18,7 @@ func (r flowReader) selection(n *gts.Node, out *[]ir.FlowAction) {
 	}
 	r.walk(selector, out)
 	s := &ir.FlowSwitch{Site: syntax.NodeSpan(selector)}
-	for selector.Type(r.lang) == "parenthesized_expression" && selector.NamedChildCount() == 1 {
-		selector = selector.NamedChild(0)
-	}
+	selector = r.unparenthesize(selector)
 	if selector.Type(r.lang) == "member_expression" {
 		if tag := r.memberTest(selector, ir.Predicate{Kind: ir.LiteralMatch}, false); tag != nil {
 			s.Tag = &tag.Guard

@@ -29,7 +29,7 @@
 例如 `const c = createClient(); c.send()` 中，`c` 在本文件声明，`send` 可能定义在另一个文件。
 如果按变量的声明文件直接裁掉整个表达式，调用目标也会丢失。`O1` 在四个位置分别选择工作。
 
-1. **数据流**。到达定义保留模块出口、导入、歧义绑定、调用目标和具名回调需要的名字。路径条件分析保留可能作为接收者或通过别名、分支操作数参与推导的受保护变量。
+1. **数据流**。到达定义保留模块出口、导入、歧义绑定、调用目标、具名回调和[局部值流](analysis.md#局部值流)需要的名字。路径条件分析保留可能作为接收者或通过别名、分支操作数参与推导的受保护变量。
    对保留的名字跟踪写入、删除、失效和循环回边，维持控制流的可达性。无法区分同名变量时保留各作用域的读写。
 2. **绑定**。仅跳过已经证明指向当前 callable 自身局部变量或常量的普通读写。调用目标、成员、捕获及尚未确定归属的引用继续解析。
    表达式和函数值仍可读取单文件操作数事实，所以 `createClient` 的返回类型可以参与 `send` 的选择。
@@ -82,7 +82,7 @@ def poll(c):
 | Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
 | Type Hierarchy | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
-| Binding and Inference | names → signatures → callables → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
+| Binding and Inference | names → signatures → callables → member flow → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、成员写入、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
@@ -100,7 +100,7 @@ def poll(c):
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts 和 signatures |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts、signatures、member flow、arguments 和 dispatch |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -122,7 +122,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
 | control flow | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
-| reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合、可能未赋值的路径 |
+| reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、可达基本块和唯一的闭包创建位置 |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |
@@ -132,18 +132,19 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
 | names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定及其定义位置、待选择的成员位置 |
-| signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型、泛型实参推导约束 |
-| callables | 值名称绑定、函数声明、到达定义与别名 | 按调用位置或回调实参位置保留函数声明候选和[待选择的成员表达式](analysis.md#方法值与调用签名) |
+| signatures | 声明、类型注解、类型别名与定义环境 | 按声明和位置索引的形参与结果类型、从签名及具名类型的字段提取的[泛型实参推导约束](analysis.md#泛型实参推导) |
+| callables | 值名称绑定、函数声明、[局部值流](analysis.md#局部值流)与别名 | 按调用位置或回调实参位置保留函数声明候选和[待选择的成员表达式](analysis.md#方法值与调用签名) |
+| member flow | 到达定义、函数候选、形参写入和实参位置 | [成员值流](analysis.md#成员值流)的接收者分组、调用点写入和可达前驱索引 |
 | guard operands | 控制流中的类型测试、名称和导入绑定 | 类型测试使用的类值 |
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的实例类型 |
-| inference | 名称、函数值来源、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[类型参数上界](analysis.md#泛型上界与成员查找)、[泛型实参](analysis.md#泛型实参推导)、[回调形参的期望类型](analysis.md#上下文类型)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
+| inference | 名称、[局部值流](analysis.md#局部值流)、函数值来源、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[类型参数上界](analysis.md#泛型上界与成员查找)、[泛型实参](analysis.md#泛型实参推导)及其[默认类型](analysis.md#泛型默认实参)、[回调形参的期望类型](analysis.md#上下文类型)、[接收者类型](analysis.md#接收者绑定)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
-| calls | 调用位置、函数值绑定、成员选择、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、签名、实参 | Go 接口形参与具体实参类型的对应、参数序号和传入位置 |
-| dispatch | 实参绑定、方法集和接口调用 | 保留接口目标，补充可能的实现及其来源 |
+| calls | 调用位置、函数值绑定、成员选择及其[到达写入](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
+| arguments | 直接目标、签名、实参 | Go 接口的具体实参类型，TS 和 TSX 的[形参输入](analysis.md#跨函数值流)与[返回值来源](analysis.md#返回值来源) |
+| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现，或沿 TS 和 TSX 的实参及返回值追踪回调候选 |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

@@ -90,6 +90,7 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.Names),
 		b.languagePass(pass.Signatures),
 		b.languagePass(pass.Callables),
+		b.languagePass(pass.MemberFlow),
 		b.languagePass(pass.GuardOperands),
 		b.languagePass(pass.FlowConditions),
 		b.languagePass(pass.TypeNarrowing),

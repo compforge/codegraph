@@ -22,12 +22,13 @@ func (v *valueResolver) libraryMethod(receiver ir.Type, name string) (ir.Library
 func libraryCall(f ir.Facts, receiver ir.Type, call ir.ValueExpr, method ir.LibraryMethod) types.LibraryCall {
 	_, written := f.Values.TypeArguments[call.Application]
 	return types.LibraryCall{
-		Method:    method,
-		Receiver:  receiver,
-		Site:      ir.SourceLocation{Path: f.Path, Span: call.Application},
-		Arguments: f.Values.Arguments[call.Application],
-		Spread:    call.Spread,
-		Explicit:  written,
+		Method:           method,
+		Receiver:         receiver,
+		Site:             ir.SourceLocation{Path: f.Path, Span: call.Application},
+		Arguments:        f.Values.Arguments[call.Application],
+		IntegerArguments: f.Values.IntegerArguments,
+		Spread:           call.Spread,
+		Explicit:         written,
 	}
 }
 

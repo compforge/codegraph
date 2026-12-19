@@ -172,3 +172,94 @@ function run(r: Result) { if (r.kind === "a") return r.message; return r.message
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=Flow establishes the container at this load. Inference preserves
+// the declared top type and solves the element from the predicate separately.
+// +link=component://docs/analysis.md#部分类型信息
+func TestArrayGuardStages(t *testing.T) {
+	const src = `import { isRow } from "./model"
+export function use(input: unknown) {
+  if (!Array.isArray(input)) return
+  input.find(isRow)?.save()
+}`
+	const model = `class Row { save() {} }
+export function isRow(x: unknown): x is Row { return x instanceof Row }`
+	c := startProgram(t, map[string]string{"use.ts": src, "model.ts": model})
+	at := func(expr string) ir.Span {
+		i := strings.LastIndex(src, expr)
+		return ir.Span{Start: i, End: i + len(expr)}
+	}
+	load := at("input")
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "flow conditions":
+			guards := c.Conditions["use.ts"][load]
+			if len(guards) != 1 || guards[0].Kind != ir.ArrayCheck || !guards[0].Positive {
+				t.Fatalf("guards: %+v", guards)
+			}
+		case "inference":
+			start := strings.Index(src, "input:")
+			decl := c.Values.Read(ir.DeclarationTypeKey("use.ts", ir.Span{Start: start, End: start + len("input")}))
+			if len(decl) != 1 || !decl[0].IsUnknown() {
+				t.Fatalf("declaration: %+v", decl)
+			}
+			array := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: load})
+			if len(array) != 1 || array[0].Intrinsic != ir.Unknown || !reflect.DeepEqual(array[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) || array[0].Confidence != ir.Constrained {
+				t.Fatalf("load: %+v", array)
+			}
+			result := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: at("input.find(isRow)")})
+			if len(result) != 1 || result[0].Symbol.Anchor.Path != "model.ts" || len(c.Calls) != 0 {
+				t.Fatalf("result: %+v, calls: %d", result, len(c.Calls))
+			}
+			return
+		}
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=Control flow proves absence impossible before a type is available.
+// Only the guarded load is narrowed. The original declaration remains reusable.
+// +link=component://docs/analysis.md#空值收窄
+func TestNullishGuardStages(t *testing.T) {
+	const src = `import {Row} from "./model"
+export function run(row:Row, flag:boolean){
+ const x=flag?{item:row}:{}
+ const saved=x.item
+ if (!saved) return
+ saved.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export class Row{save(){}}"})
+	at := func(i int) ir.Span { return ir.Span{Start: i, End: i + len("saved")} }
+	load := at(strings.LastIndex(src, "saved"))
+	decl := at(strings.Index(src, "saved"))
+	key := ir.ExpressionKey{Path: "app.ts", Span: load}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "flow conditions":
+			cond := c.Conditions["app.ts"][load]
+			if len(cond) != 1 || cond[0].Kind != ir.NullishCheck || cond[0].Nullability != ir.MayBePresent || !cond[0].Positive {
+				t.Fatalf("guard: %+v", cond)
+			}
+			if _, ok := c.Values.Lookup(key); ok {
+				t.Fatal("receiver inferred before the inference pass")
+			}
+		case "inference":
+			got := c.Values.Read(key)
+			if len(got) != 1 || got[0].Symbol.Anchor.Path != "model.ts" || got[0].Compound != nil || len(c.Calls) != 0 {
+				t.Fatalf("guarded load: %+v, calls: %d", got, len(c.Calls))
+			}
+			original := c.Values.Read(ir.DeclarationTypeKey("app.ts", decl))
+			if len(original) != 1 || original[0].Compound == nil || len(original[0].Compound.Parts) != 2 || original[0].Compound.Parts[1].Intrinsic != ir.Undefined {
+				t.Fatalf("declaration: %+v", original)
+			}
+			return
+		}
+	}
+	t.Fatal("missing inference pass")
+}

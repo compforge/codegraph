@@ -58,3 +58,106 @@ export class Row{save(){}}`
 	}
 	t.Fatal("missing inference")
 }
+
+// +case=One selector keeps the original property for navigation and the
+// last assignment for both its result and its eventual call target.
+// +link=component://docs/analysis.md#属性中的函数值
+func TestStoredCallableStages(t *testing.T) {
+	const model = `export class Row { save(){} }
+export function load(){return new Row()}`
+	const src = `import {load} from "./model"
+export function run(){
+ const task={execute:missing}
+ task.execute=load
+ task.execute().save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": model})
+	last := func(text string) ir.Span {
+		i := strings.LastIndex(src, text)
+		return ir.Span{Start: i, End: i + len(text)}
+	}
+	site := ir.SourceLocation{Path: "app.ts", Span: last("execute")}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "inference":
+			s := c.Selections[site]
+			if s.Property == nil || s.Property.Start != strings.Index(src, "execute") || s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
+				t.Fatalf("selection: %+v", s)
+			}
+			result, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: last("task.execute()")})
+			if !ok || len(result.Types) != 1 || c.Index.Entities[result.Types[0].Symbol.Anchor].Name != "Row" || !slices.Contains(result.Inputs, ir.ExpressionKey{Path: "app.ts", Span: last("load")}) || len(c.Calls) != 0 {
+				t.Fatalf("result: %+v", result)
+			}
+		case "calls":
+			for _, call := range c.Calls["app.ts"] {
+				if c.Scope.Files["app.ts"].Calls[call.Ordinal].NameSpan != site.Span {
+					continue
+				}
+				if len(call.Targets) != 1 || c.Index.Entities[call.Targets[0].Target].Name != "load" || call.Targets[0].Basis != "callable_binding" {
+					t.Fatalf("call: %+v", call)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing stored function call")
+}
+
+// +case=Only a uniquely bound synchronous setter can replace a literal
+// property. Its argument belongs to the caller and the original facts
+// remain reusable for later builds.
+// +link=component://docs/analysis.md#成员值流
+func TestMemberFlowStages(t *testing.T) {
+	const model = `export function change(box, fn){box.run=fn}
+export function maybe(box, fn){if(fn)box.run=fn}
+export async function later(box, fn){box.run=fn}
+export function* deferred(box, fn){box.run=fn}
+export function load(){}`
+	const src = `import {change,maybe,later,deferred,load} from "./model"
+export function use(){
+ const task={run:missing}
+ const alias=task
+ maybe(alias,load)
+ later(alias,load)
+ deferred(alias,load)
+ change(alias,load)
+ task.run()
+}`
+	c := startProgram(t, map[string]string{"app.tsx": src, "model.ts": model})
+	last := func(token string) ir.Span {
+		i := strings.LastIndex(src, token)
+		return ir.Span{Start: i, End: i + len(token)}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		m := c.Index.Reaching["app.tsx"].Members
+		switch step.name {
+		case "callables":
+			if len(m.Effects) != 0 || len(c.Scope.Files["model.ts"].Values.ParameterWrites) != 1 {
+				t.Fatalf("unexpected summaries or premature effects: %+v", m.Effects)
+			}
+		case "member flow":
+			write := m.Effects[last("alias")]
+			if len(m.Effects) != 1 || write.Name != "run" || write.Source != last("load") || write.Receiver != last("alias") || len(c.Scope.Files["app.tsx"].Values.MemberWrites) != 0 {
+				t.Fatalf("effect: %+v", m.Effects)
+			}
+		case "inference":
+			s := c.Selections[ir.SourceLocation{Path: "app.tsx", Span: last("run")}]
+			if s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
+				t.Fatalf("selection: %+v", s)
+			}
+		case "calls":
+			for _, call := range c.Calls["app.tsx"] {
+				if c.Scope.Files["app.tsx"].Calls[call.Ordinal].NameSpan == last("run") && len(call.Targets) == 1 && c.Index.Entities[call.Targets[0].Target].Name == "load" {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("missing call through updated receiver")
+}

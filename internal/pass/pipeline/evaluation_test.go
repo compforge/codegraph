@@ -53,3 +53,45 @@ export function run() { read().save() }`
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=Only the guarded use loses undefined. The inferred property and
+// the alias retain both alternatives before dispatch.
+// +link=component://docs/analysis.md#对象字面量
+func TestWidenedPropertyBeforeDispatch(t *testing.T) {
+	const app = `import {Row} from "./model"
+export function run(flag:boolean,row:Row){
+ const x = flag ? {item:row} : {}
+ const saved = x.item
+ saved.save()
+ saved?.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": app, "model.ts": "export class Row { save(){} }"})
+	key := func(text, name string) ir.ExpressionKey {
+		start := strings.Index(app, text)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(name)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		for _, site := range []ir.ExpressionKey{key("x.item", "x.item"), key("saved.save", "saved")} {
+			ts := c.Values.Read(site)
+			if len(ts) != 1 || ts[0].Compound == nil || ts[0].Compound.Kind != ir.Union {
+				t.Fatalf("%v: %+v", site, ts)
+			}
+			parts := ts[0].Compound.Parts
+			if len(parts) != 2 || parts[0].Symbol.Anchor.Path != "model.ts" || parts[1].Intrinsic != ir.Undefined {
+				t.Fatal(parts)
+			}
+		}
+		guarded := key("saved?", "saved")
+		if ts := c.Values.Read(guarded); len(ts) != 1 || ts[0].Symbol.Anchor.Path != "model.ts" || ts[0].Compound != nil || len(c.Calls) != 0 {
+			t.Fatalf("guarded: %+v, calls: %d", ts, len(c.Calls))
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}

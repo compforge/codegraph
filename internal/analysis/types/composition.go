@@ -31,25 +31,38 @@ func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
 // layers are consumed before looking up a member on the element or result.
 func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	confidence := ir.Constrained
-	if slices.ContainsFunc(parts, ir.Type.IsNever) {
+	// Only bare top and bottom take part in these identities. In
+	// particular, unknown[] and never[] still describe actual arrays.
+	top := slices.ContainsFunc(parts, ir.Type.IsUnknown)
+	bottom := slices.ContainsFunc(parts, ir.Type.IsNever)
+	if top || bottom {
 		for _, part := range parts {
 			confidence = confidence.Weaker(part.Confidence)
 		}
-		if kind == ir.Intersection {
+		if top && kind == ir.Union {
+			return ir.Type{Intrinsic: ir.Unknown, Confidence: confidence}
+		}
+		if bottom && kind == ir.Intersection {
 			return ir.Type{Intrinsic: ir.Never, Confidence: confidence}
 		}
-		parts = slices.DeleteFunc(parts, ir.Type.IsNever)
+		identity := ir.Never
+		if kind == ir.Intersection {
+			identity = ir.Unknown
+		}
+		parts = slices.DeleteFunc(parts, func(t ir.Type) bool { return t.IsNever() || t.IsUnknown() })
 		switch len(parts) {
 		case 0:
-			return ir.Type{Intrinsic: ir.Never, Confidence: confidence}
+			return ir.Type{Intrinsic: identity, Confidence: confidence}
 		case 1:
 			parts[0].Confidence = confidence
 			return parts[0]
 		}
 	}
+	fresh := kind == ir.Union
 	common := parts[0].Layers
 	for _, part := range parts {
 		confidence = confidence.Weaker(part.Confidence)
+		fresh = fresh && part.Fresh && len(part.Layers) == 0
 		n := 0
 		for n < len(common) && n < len(part.Layers) && common[n] == part.Layers[n] {
 			n++
@@ -59,7 +72,7 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	for i := range parts {
 		parts[i].Layers = parts[i].Layers[len(common):]
 	}
-	return ir.Type{Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
+	return ir.Type{Fresh: fresh, Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
 }
 
 // ArrayLiteral consumes one type per operand, ignoring only proven empty
@@ -92,30 +105,110 @@ func (p Projection) ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type)
 	return ArrayOf(t), nil
 }
 
+// +spec=Remove only proven nullish alternatives. A wrapper protects its
+// contents, and an unresolved operand must remain unresolved.
+// +link=component://docs/analysis.md#对象字面量
+func (p Projection) NonNullable(t ir.Type) (ir.Type, error) {
+	return p.restrictNullability(t, ir.MayBePresent)
+}
+
+// +spec=Only the outer value is tested. A strict comparison can remove
+// an explicit undefined branch without ruling out null, or vice versa.
+// +link=component://docs/analysis.md#空值收窄
+func (p Projection) restrictNullability(t ir.Type, allowed ir.Nullability) (ir.Type, error) {
+	if !t.Known() || allowed == ir.AnyNullability {
+		return t, nil
+	}
+	if allowed == 0 {
+		return ir.Type{Intrinsic: ir.Never, Confidence: t.Confidence}, nil
+	}
+	if t.Nullable && allowed&ir.MayBePresent == 0 {
+		// Written nullable types group the two nullish alternatives.
+		var parts []ir.Type
+		if allowed&ir.MayBeNull != 0 {
+			parts = append(parts, ir.Type{Intrinsic: ir.Null, Confidence: t.Confidence})
+		}
+		if allowed&ir.MayBeUndefined != 0 {
+			parts = append(parts, ir.Type{Intrinsic: ir.Undefined, Confidence: t.Confidence})
+		}
+		return Join(parts), nil
+	}
+	if allowed&ir.Nullish == 0 {
+		t.Nullable = false
+	}
+	if isUnion(t) {
+		result, err := p.projectUnion(t, func(part ir.Type) (ir.Type, error) { return p.restrictNullability(part, allowed) })
+		if err != nil || !result.Known() {
+			return ir.Type{}, err
+		}
+		return Wrap(result, modifiers(t), t.Confidence), nil
+	}
+	kind := ir.MayBePresent
+	if len(t.Layers) == 0 {
+		switch t.Intrinsic {
+		case ir.Null:
+			kind = ir.MayBeNull
+		case ir.Undefined:
+			kind = ir.MayBeUndefined
+		}
+	}
+	if kind&allowed == 0 {
+		return ir.Type{Intrinsic: ir.Never, Confidence: t.Confidence}, nil
+	}
+	return t, nil
+}
+
 func ArrayOf(t ir.Type) ir.Type {
 	t.Layers = append([]ir.TypeLayer{ir.ArrayLayer}, t.Layers...)
 	return t
 }
 
+// Flatten consumes one layer per step. Stop when no alternative changes,
+// even when the written depth is much larger than the input's nesting.
+func (p Projection) Flatten(array ir.Type, depth int) (ir.Type, error) {
+	for depth > 0 && !emptyArray(array) {
+		if err := p.Charge(1); err != nil {
+			return ir.Type{}, err
+		}
+		next, err := p.flattenElement(ArrayElement(array))
+		if err != nil || !next.Known() || array.SameType(next) {
+			return next, err
+		}
+		array = next
+		depth--
+	}
+	return array, nil
+}
+
 // +spec=Flatten exactly one array layer per alternative. A promise is a
 // scalar here, even if it will eventually resolve to an array.
 // +link=component://docs/analysis.md#回调返回类型
-func FlatMapResult(t ir.Type, charge func(int) error) (ir.Type, error) {
+func (p Projection) flattenElement(t ir.Type) (ir.Type, error) {
 	if !t.Known() {
 		return ir.Type{}, nil
 	}
 	if emptyArray(t) || len(t.Layers) > 0 && t.Layers[0] == ir.ArrayLayer {
 		return t, nil
 	}
-	if len(t.Layers) != 0 || t.Compound == nil || t.Compound.Kind != ir.Union {
+	if len(t.Layers) == 0 && t.Intrinsic == ir.Tuple {
+		if p.tupleWidth(t, 0) == 0 {
+			return ir.Type{Intrinsic: ir.EmptyArray, Confidence: t.Confidence}, nil
+		}
+		item, err := p.Yield(t, ir.SyncIteration)
+		if err != nil || !item.Known() {
+			return ir.Type{}, err
+		}
+		return ArrayOf(item), nil
+	}
+	if !isUnion(t) {
 		return ArrayOf(t), nil
 	}
-	if err := charge(len(t.Compound.Parts)); err != nil {
+	if err := p.Charge(len(t.Compound.Parts)); err != nil {
 		return ir.Type{}, err
 	}
 	parts := make([]ir.Type, 0, len(t.Compound.Parts))
 	for _, part := range t.Compound.Parts {
-		mapped, err := FlatMapResult(part, charge)
+		mapped, err := p.flattenElement(part)
 		if err != nil || !mapped.Known() {
 			return ir.Type{}, err
 		}

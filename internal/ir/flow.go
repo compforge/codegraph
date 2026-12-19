@@ -1,7 +1,8 @@
 package ir
 
 // ControlFlow contains independent entries for the module and its nested
-// definitions. Block numbers carry no execution order.
+// definitions. Each body owns a contiguous range starting at its entry.
+// Within a body, only edges determine execution order.
 type ControlFlow struct {
 	Functions map[Span]FunctionSummary // declaration name or inline callback span → reachable result operands
 	Entries   []int
@@ -14,7 +15,11 @@ type ControlFlow struct {
 // solves their joint type at ResultKey, independently of the callable value.
 type FunctionSummary struct {
 	Returns []Span
-	Async   bool
+	// A declared result owns type inference but does not hide the returned value.
+	DeclaredResult bool
+	// MayOmitValue includes reachable fallthrough, bare and nullish returns.
+	MayOmitValue bool
+	Async        bool
 }
 
 type BasicBlock struct {
@@ -62,8 +67,26 @@ type Literal struct {
 	Kind, Value string
 }
 
-func (f *ControlFlow) HasGuards() bool {
-	for _, block := range f.Blocks {
+// GuardedEntries selects whole bodies after demand pruning. An unguarded
+// predecessor inside a selected body must still participate in the join.
+func (f *ControlFlow) GuardedEntries() []int {
+	var entries []int
+	for i, start := range f.Entries {
+		end := len(f.Blocks)
+		if i+1 < len(f.Entries) {
+			end = f.Entries[i+1]
+		}
+		if hasGuards(f.Blocks[start:end]) {
+			entries = append(entries, start)
+		}
+	}
+	return entries
+}
+
+func (f *ControlFlow) HasGuards() bool { return hasGuards(f.Blocks) }
+
+func hasGuards(blocks []BasicBlock) bool {
+	for _, block := range blocks {
 		for _, edge := range block.Successors {
 			if edge.Guard != nil {
 				return true
@@ -88,6 +111,11 @@ const (
 	StoreName
 	DeleteName
 	StoreMember // invalidate member predicates without rebinding the local
+	// CaptureName occurs at closure creation. Span identifies the deferred
+	// read in the other body, which retains its own independent LoadName.
+	CaptureName
+	// An argument may become a member store after callable binding.
+	CallArgumentSite
 )
 
 func (f *ControlFlow) Entry() int {

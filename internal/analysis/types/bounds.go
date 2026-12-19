@@ -2,7 +2,7 @@ package types
 
 import "github.com/compforge/codegraph/internal/ir"
 
-// +spec=Use the bound only for an operation that needs a receiver. Never
+// +spec=Use the bound to inspect a receiver or contextualize a literal. Never
 // replace a type parameter in a signature, result or type argument.
 // +why=The solver resolves each bound in its own lexical scope. An unseeded
 // cycle stays unknown. A named application keeps its arguments lazy.

@@ -1,21 +1,24 @@
 package module
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// Only a parameter bound by this signature can be inferred at its call.
+// Only collect paths to parameters bound by this declaration. Interface
+// fields and function parameters can refer to independently bound slots.
 // Resolve aliases in their declaration environment and cut recursive paths
 // at a repeated application, without discarding independent arguments.
 // +link=component://docs/analysis.md#泛型实参推导
-func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.SourceLocation) error {
+func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, patterns []ir.Type, fromResult bool) (ir.SlotConstraints, error) {
 	active := map[ir.SourceLocation]bool{}
 	var path []ir.TypeProjection
-	var callback, fromResult bool
-	var constraints map[int][]ir.InferenceConstraint
+	var contextSlots []int
+	var constraints ir.SlotConstraints
 	operandType := func(f ir.Facts, expr ir.ValueExpr, frames ir.TypeMapper) (ir.Type, error) {
 		part, err := v.declared(f, expr, nil)
 		if err != nil {
@@ -33,10 +36,13 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 				return err
 			}
 			if constraints == nil {
-				constraints = map[int][]ir.InferenceConstraint{}
+				constraints = ir.SlotConstraints{}
 			}
 			slot := t.Parameter.Slot
-			constraints[slot] = append(constraints[slot], ir.InferenceConstraint{Argument: index, CallbackResult: callback, Path: slices.Clone(path), Layers: t.Layers})
+			constraints[slot] = append(constraints[slot], ir.InferenceConstraint{
+				Argument: index, Path: slices.Clone(path), Layers: t.Layers,
+				Contextual: slices.Contains(contextSlots, slot),
+			})
 			return nil
 		}
 		if site := t.Structural; site.Path != "" {
@@ -47,36 +53,72 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			}
 			active[at] = true
 			defer delete(active, at)
-			if result, ok := f.Values.Results[site.Span]; ok && fromResult {
-				project := func(expr ir.ValueExpr, op ir.TypeOperator, slot int) error {
-					if err := v.graph.Values.Charge(1); err != nil {
-						return err
-					}
-					part, err := operandType(f, expr, t.Bindings)
-					if err != nil {
-						return err
-					}
-					path = append(path, ir.TypeProjection{Layers: t.Layers, Signature: op, Slot: slot})
-					err = visit(index, part)
-					path = path[:len(path)-1]
-					return err
-				}
-				for slot, param := range f.Values.TypeArguments[site.Span] {
-					if err := project(param, ir.ParameterTypes, slot); err != nil {
-						return err
-					}
-				}
-				return project(result, ir.ReturnType, 0)
-			}
-			if result, ok := f.Values.Results[site.Span]; ok && !callback && len(path) == 0 && len(t.Layers) == 0 {
-				operand, err := operandType(f, result, t.Bindings)
+			project := func(expr ir.ValueExpr, step ir.TypeProjection) error {
+				part, err := operandType(f, expr, t.Bindings)
 				if err != nil {
 					return err
 				}
-				callback = true
-				err = visit(index, operand)
-				callback = false
+				step.Layers = t.Layers
+				path = append(path, step)
+				err = visit(index, part)
+				path = path[:len(path)-1]
 				return err
+			}
+			if result, ok := f.Values.Results[site.Span]; ok {
+				// A callback contributes its output at any depth. Its own
+				// inputs receive context, unless matching an expected result.
+				if !fromResult && result.Op == 0 {
+					return nil
+				}
+				params := f.Values.Parameters[site.Span]
+				if len(params) == 0 {
+					params = f.Values.TypeArguments[site.Span]
+				}
+				if err := v.graph.Values.Charge(1 + len(params)); err != nil {
+					return err
+				}
+				start := len(contextSlots)
+				for slot, param := range params {
+					if fromResult {
+						if err := project(param, ir.TypeProjection{Signature: ir.ParameterTypes, Slot: slot}); err != nil {
+							return err
+						}
+						continue
+					}
+					input, err := operandType(f, param, t.Bindings)
+					if err != nil {
+						return err
+					}
+					if input.Parameter.Owner == owner {
+						contextSlots = append(contextSlots, input.Parameter.Slot)
+					}
+				}
+				err := project(result, ir.TypeProjection{Signature: ir.ReturnType})
+				contextSlots = contextSlots[:start]
+				return err
+			}
+			if !fromResult {
+				fields := f.Values.Objects[site.Span]
+				if err := v.graph.Values.Charge(len(fields)); err != nil {
+					return err
+				}
+				for _, name := range slices.Sorted(maps.Keys(fields)) {
+					indices := fields[name]
+					if len(indices) != 1 || name == "" {
+						continue
+					}
+					d := f.Declarations[indices[0]]
+					field := f.Values.Values[d.NameSpan]
+					if d.Kind == "method" {
+						if accessor(d) != "" || f.Lexical.Generic(d.NameSpan) {
+							continue
+						}
+						field = ir.ValueExpr{Op: ir.FunctionType, Input: d.NameSpan}
+					}
+					if err := project(field, ir.TypeProjection{Property: name}); err != nil {
+						return err
+					}
+				}
 			}
 			indexes := f.Values.Indexes[site.Span]
 			if len(indexes) != 1 || len(indexes[0].Names) != 0 {
@@ -108,7 +150,7 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 			return err
 		}
 		for slot, expr := range args {
-			if expr.Op != ir.NamedType && expr.Op != ir.IntrinsicValue && expr.Op != ir.ObjectType {
+			if expr.Op != ir.NamedType && expr.Op != ir.IntrinsicValue && expr.Op != ir.ObjectType && expr.Op != ir.FunctionType {
 				continue
 			}
 			if err := v.ctx.Err(); err != nil {
@@ -126,19 +168,12 @@ func (v *valueResolver) collectInferenceConstraints(sig *ir.Signature, owner ir.
 		}
 		return nil
 	}
-	for index, param := range sig.Parameters {
-		if err := visit(index, param); err != nil {
-			return err
+	for index, pattern := range patterns {
+		if err := visit(index, pattern); err != nil {
+			return nil, err
 		}
 	}
-	sig.InferenceConstraints = constraints
-	constraints = nil
-	fromResult = true
-	if err := visit(0, sig.Result()); err != nil {
-		return err
-	}
-	sig.ResultConstraints = constraints
-	return nil
+	return constraints, nil
 }
 
 // +spec=Written type arguments take precedence even when unsupported.
@@ -161,37 +196,89 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		} else {
 			t, err = v.declared(f, arg, read)
 		}
-	} else if call := f.Values.Values[site.Span]; call.Op == ir.CallResult || call.Op == ir.MethodResult {
-		operands := f.Values.Arguments[site.Span]
+	} else if call := f.Values.Values[site.Span]; call.Op == ir.IntrinsicValue && call.Application == site.Span {
+		inputs := v.library.Types[call.Intrinsic].Constructor[site.Slot]
+		t, err = v.projection(read).InferArgument(site.Path, f.Values.Arguments[site.Span], inputs)
+	} else if call.Op == ir.CallResult || call.Op == ir.MethodResult || call.Op == ir.ConstructedType {
 		callee, receiver, resolveErr := v.callSignature(f, call, read, member)
 		if resolveErr != nil {
 			return nil, resolveErr
 		}
-		ref := commonSignature(callee)
-		signature := v.graph.Signatures[ref]
 		// Choose by the declared source, never by which worklist fact arrives first.
 		if model, ok := v.libraryMethod(receiver, call.Name); ok {
 			t, err = libraryCall(f, receiver, call, model).InferArgument(v.projection(read), site.Slot)
-		} else if constraints := signature.InferenceConstraints[site.Slot]; len(constraints) > 0 {
-			t, err = v.projection(read).InferArgument(site.Path, operands, constraints)
-		} else if f.Values.Contexts[site.Span].Kind != 0 {
-			constraints := signature.ResultConstraints[site.Slot]
-			if result := signature.Result(); result.Expression != nil && result.Expression.Operator == ir.MemberType {
-				constraints, err = v.indexedResultConstraints(ref, site.Slot, result, read)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if len(constraints) > 0 {
-				t, err = v.projection(read).InferResult(ir.ExpectedTypeKey(site.Path, site.Span), constraints)
-				t.Confidence = t.Confidence.Weaker(callee.Confidence)
-			}
+		} else if ref := commonSignature(callee); ref.IsDeclaration() {
+			t, err = v.inferCallArgument(site, ref, callee.Confidence, read)
 		}
 	}
 	if err != nil || !t.Known() {
 		return nil, err
 	}
 	return ir.TypeSet{t}, nil
+}
+
+// +spec=A supplied input or expected result owns its slot even if the
+// solver has no proof yet. Only absence of inference sources permits a default.
+// +link=component://docs/analysis.md#泛型默认实参
+func (v *valueResolver) inferCallArgument(site ir.ExpressionKey, ref ir.Ref, confidence ir.Confidence, read inference.ReadType) (ir.Type, error) {
+	sig := v.graph.Signatures[ref]
+	flow := v.files[site.Path].Values
+	operands := flow.Arguments[site.Span]
+	spread := flow.Values[site.Span].Spread
+	inputs := sig.InferenceConstraints[site.Slot]
+	if !spread {
+		// Constraints are collected in parameter order. Omitted trailing
+		// parameters do not compete with a supplied argument.
+		for len(inputs) > 0 && inputs[len(inputs)-1].Argument >= len(operands) {
+			inputs = inputs[:len(inputs)-1]
+		}
+	}
+	if len(inputs) > 0 {
+		return v.projection(read).InferArgument(site.Path, operands, inputs)
+	}
+	if flow.Contexts[site.Span].Kind != 0 {
+		constraints := sig.ResultConstraints[site.Slot]
+		if result := sig.Result(); result.Expression != nil && result.Expression.Operator == ir.MemberType {
+			var err error
+			constraints, err = v.indexedResultConstraints(ref, site.Slot, result, read)
+			if err != nil {
+				return ir.Type{}, err
+			}
+		}
+		if len(constraints) > 0 {
+			t, err := v.projection(read).InferResult(ir.ExpectedTypeKey(site.Path, site.Span), constraints)
+			t.Confidence = t.Confidence.Weaker(confidence)
+			return t, err
+		}
+	}
+	f := v.files[ref.Path]
+	if flow.Values[site.Span].Op == ir.ConstructedType {
+		ref = ir.DeclarationRef(ref.Path, f.Declarations[ref.Declaration].Parent)
+	}
+	name := f.Declarations[ref.Declaration].NameSpan
+	if spread || f.Values == nil || site.Slot >= len(f.Values.TypeDefaults[name]) {
+		return ir.Type{}, nil
+	}
+	def := f.Values.TypeDefaults[name][site.Slot]
+	if def.Template.Op == 0 {
+		return ir.Type{}, nil
+	}
+	for _, i := range def.Inputs {
+		if i >= len(operands) {
+			break
+		}
+		// An unannotated callback consumes contextual parameter types.
+		// A typed callback or another input can instead constrain the slot.
+		param := sig.Parameter(i)
+		if at := param.Structural; at.Path != "" && flow.Contexts[operands[i]].ImplicitParameters {
+			if _, fn := v.files[at.Path].Values.Results[at.Span]; fn {
+				continue
+			}
+		}
+		return ir.Type{}, nil
+	}
+	frame := v.substitution(ref, ir.SourceLocation{Path: site.Path, Span: site.Span})
+	return types.DefaultArgument(frame, site.Slot, func(key ir.ExpressionKey) (ir.Type, error) { return v.readType(key, read) }, v.graph.Values.Charge)
 }
 
 // A result such as Job<T>["run"] can reference a signature in a later

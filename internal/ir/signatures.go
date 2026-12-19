@@ -3,15 +3,16 @@ package ir
 // Signature belongs to the declaring symbol, even when a call crosses a file
 // boundary. Preserve unknown slots so positional arguments and results align.
 type Signature struct {
-	Parameters []Type
+	Parameters []Type // fixed positions
+	Rest       *Type  // nil for a closed list, an unknown type for an unresolved tail
 	Results    []Type
 	// InferenceConstraints are grouped by the declaration's type parameter slot.
-	InferenceConstraints map[int][]InferenceConstraint
+	InferenceConstraints SlotConstraints
 	// ResultConstraints project the expected result only for slots without input evidence.
-	ResultConstraints map[int][]InferenceConstraint
+	ResultConstraints SlotConstraints
 }
 
-// Parameter preserves unknown slots for both call arguments and callback contracts.
+// Parameter selects a fixed slot. A rest position needs type evaluation.
 func (s Signature) Parameter(slot int) Type {
 	if slot < 0 || slot >= len(s.Parameters) {
 		return Type{}
@@ -19,21 +20,29 @@ func (s Signature) Parameter(slot int) Type {
 	return s.Parameters[slot]
 }
 
+// SlotConstraints groups the evidence required by each type parameter of one declaration.
+type SlotConstraints map[int][]InferenceConstraint
+
 // InferenceConstraint projects a slot from a positional argument or the expected result.
 // For xs: Box<T[]>[], follow the array of Box, then remove the inner array.
 type InferenceConstraint struct {
-	Argument       int
-	CallbackResult bool
-	Path           []TypeProjection
-	Layers         []TypeLayer
+	// Contextual marks a return path through a callback that takes this
+	// same slot as an input. Independent evidence can break the cycle.
+	Contextual bool
+	Argument   int
+	Path       []TypeProjection
+	Layers     []TypeLayer
 }
 
-// TypeProjection selects a slot only after the declaration or intrinsic
-// identity and surrounding layers match the signature.
+// TypeProjection matches the enclosing layers before selecting a member
+// or a slot. A named constructor may also have property constraints.
 type TypeProjection struct {
+	Iteration IterationMode // Project the yielded element of the input.
+	Width     int           // Nonzero requires an exact tuple arity.
+	Property  string        // Named field of a structural parameter
+	Signature TypeOperator  // ParameterTypes or ReturnType on the current signature
 	// Index selects the value of a matching index signature. An empty
 	// key domain requests the value type shared by enumerated entries.
-	Signature TypeOperator // ParameterTypes or ReturnType on a returned function
 	Index     bool
 	Key       IntrinsicType
 	Layers    []TypeLayer
@@ -57,8 +66,9 @@ type Library struct {
 }
 
 type LibraryType struct {
-	Methods   map[string]LibraryMethod
-	Iteration Type
+	Constructor SlotConstraints
+	Methods     map[string]LibraryMethod
+	Iteration   Type
 }
 
 // A library callback receives its context from the receiver. Its result
@@ -66,6 +76,11 @@ type LibraryType struct {
 type LibraryMethod struct {
 	Signature
 	Callback LibraryCallback
+	// Collect transforms the inferred collection argument before substitution.
+	// Flatten removes nested array layers from the result. Mapped
+	// results use one layer. Other calls accept an optional depth.
+	Collect IterationMode
+	Flatten bool
 }
 
 // Argument locates the callback in the outer call. ElementParameter and

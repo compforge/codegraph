@@ -19,6 +19,7 @@ func (v *valueResolver) evaluate(t ir.Type, read inference.ReadType) (ir.Type, e
 func (v *valueResolver) evaluation(read inference.ReadType) *types.Evaluation {
 	return &types.Evaluation{
 		Projection: v.projection(read),
+		Parameters: func(t ir.Type) (types.ParameterList, error) { return v.parameterList(t, read) },
 		Properties: v.properties,
 		Domain:     v.memberDomain,
 		Apparent:   func(base ir.Type) (ir.Type, error) { return v.apparentType(base, read) },
@@ -32,18 +33,54 @@ func (v *valueResolver) evaluation(read inference.ReadType) *types.Evaluation {
 	}
 }
 
-// +spec=Projecting a signature keeps unknown parameter positions and reads
-// an inferred return only when the result is demanded.
-// +link=component://docs/analysis.md#类型求值
-func (v *valueResolver) signatureProjection(t ir.Type, op ir.TypeOperator, read inference.ReadType) (ir.Type, error) {
+// +spec=Named and structural signatures expose the same fixed positions
+// and optional rest type. Reading them does not demand the function result.
+// +link=component://docs/analysis.md#形参位置与剩余参数
+func (v *valueResolver) parameterList(t ir.Type, read inference.ReadType) (types.ParameterList, error) {
+	var params types.ParameterList
+	if len(t.Layers) != 0 || len(t.Filters) != 0 {
+		return params, nil
+	}
+	if t.Intrinsic == ir.Callback {
+		t.Intrinsic = ir.Tuple
+		params.Fixed = t
+		return params, nil
+	}
+	if site := t.Structural; site.Path != "" {
+		f := v.files[site.Path]
+		if _, ok := f.Values.Results[site.Span]; !ok {
+			return params, nil
+		}
+		params.Fixed = ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: site.Path, Span: site.Span}}, Confidence: t.Confidence}
+		if expr, ok := f.Values.RestParameters[site.Span]; ok {
+			rest, err := v.declared(f, expr, read)
+			if err != nil {
+				return params, err
+			}
+			params.Rest = &rest
+		}
+	} else {
+		ref := t.Symbol.Anchor
+		if !ref.IsDeclaration() || !v.files[ref.Path].Declarations[ref.Declaration].IsCallable() {
+			return params, nil
+		}
+		sig := v.graph.Signatures[ref]
+		params.Fixed = ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Operands: sig.Parameters}, Confidence: t.Confidence}
+		params.Rest = sig.Rest
+	}
+	params.Fixed.Bindings = t.Bindings
+	return params, nil
+}
+
+func (v *valueResolver) signatureResult(t ir.Type, read inference.ReadType) (ir.Type, error) {
 	if site := t.Structural; site.Path != "" {
 		f := v.files[site.Path]
 		result, ok := f.Values.Results[site.Span]
 		if !ok {
-			return ir.Type{}, nil
-		}
-		if op == ir.ParameterTypes {
-			return ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: site.Path, Span: site.Span}}, Bindings: t.Bindings, Confidence: t.Confidence}, nil
+			if _, inferred := v.graph.Flow[site.Path].Functions[site.Span]; !inferred {
+				return ir.Type{}, nil
+			}
+			return v.readType(ir.ResultKey(site.Path, site.Span), read)
 		}
 		value, err := v.declared(f, result, read)
 		if err != nil {
@@ -54,15 +91,6 @@ func (v *valueResolver) signatureProjection(t ir.Type, op ir.TypeOperator, read 
 	ref := t.Symbol.Anchor
 	if !ref.IsDeclaration() || !v.files[ref.Path].Declarations[ref.Declaration].IsCallable() {
 		return ir.Type{}, nil
-	}
-	sig := v.graph.Signatures[ref]
-	if op == ir.ParameterTypes {
-		if err := v.graph.Values.Charge(len(sig.Parameters)); err != nil {
-			return ir.Type{}, err
-		}
-		tuple := types.TupleOf(sig.Parameters...)
-		tuple.Bindings = t.Bindings
-		return tuple, nil
 	}
 	return v.functionResult(ref, t.Bindings, read)
 }

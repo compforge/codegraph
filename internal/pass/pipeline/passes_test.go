@@ -260,7 +260,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
 	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
-	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
+	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.MemberFlow, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls, pass.Arguments, pass.Dispatch}
 	for lang, want := range map[string][]pass.ID{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
 		"python":     python,
@@ -745,6 +745,108 @@ export function make() {
 		for _, token := range []string{"missing", "discarded", "unused"} {
 			if _, ok := c.Values.Lookup(ir.ExpressionKey{Path: "api.ts", Span: site(api, token)}); ok {
 				t.Fatalf("evaluated %s", token)
+			}
+		}
+		return
+	}
+	t.Fatal("inference pass missing")
+}
+
+// +case=An object method and its arrow share the contextual receiver before dispatch.
+// +link=component://docs/analysis.md#接收者绑定
+func TestReceiverBindingInputs(t *testing.T) {
+	const method = `run(){this.save();return ()=>this.save()}`
+	const literal = `{...seed,` + method + `}`
+	const src = `import { Job } from "./job"
+export function build(seed:Omit<Job,"run">):Job {return ` + literal + `}`
+	c := startProgram(t, map[string]string{"app.ts": src, "job.ts": `export interface Job {save():void; run():void}`})
+	span := func(text string) ir.Span {
+		start := strings.Index(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	owner := ir.ExpressionKey{Path: "app.ts", Span: span(method), Role: ir.ReceiverType}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		f := c.Scope.Files["app.ts"]
+		if binding := f.Values.Receivers[owner.Span]; binding.Object != span(literal) {
+			t.Fatalf("receiver: %+v", binding)
+		}
+		slot, ok := c.Values.Lookup(owner)
+		if !ok || len(slot.Types) != 1 || slot.Types[0].Symbol.Anchor.Path != "job.ts" || !slices.Contains(slot.Inputs, ir.ExpectedTypeKey("app.ts", span(literal))) || len(c.Calls) != 0 {
+			t.Fatalf("receiver before dispatch: %+v", slot)
+		}
+		for _, at := range []int{strings.Index(src, "this"), strings.LastIndex(src, "this")} {
+			v, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: at, End: at + 4}})
+			if !ok || !slices.Equal(v.Inputs, []ir.ExpressionKey{owner}) {
+				t.Fatalf("receiver at %d: %+v", at, v)
+			}
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=The expected type of a literal depends on the bound, not its own
+// inferred type. An async return or assignment can feed the same parameter.
+// +link=component://docs/analysis.md#上下文类型
+func TestCallbackContextInputs(t *testing.T) {
+	const api = `export class Row { save() {} }
+export type Handler = (x:Row)=>void
+export interface Task { run: Handler }
+export function use<T extends Task>(task:T):T { return task }
+export function create(build:()=>Promise<Handler>) {}`
+	const use = `import { Handler, use, create } from "./api"
+export function run(callback:Handler) {
+ callback = assigned => assigned.save()
+ create(async () => returned => returned.save())
+ use({run: bounded => bounded.save()})
+}`
+	c := startProgram(t, map[string]string{"api.ts": api, "use.ts": use})
+	token := func(text string) ir.Span {
+		start := strings.Index(use, text)
+		if start < 0 {
+			t.Fatal(text)
+		}
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		for _, name := range []string{"assigned", "returned", "bounded"} {
+			key := ir.ExpectedTypeKey("use.ts", token(name))
+			expected := c.Values.Read(key)
+			if len(expected) != 1 || expected[0].Symbol.Anchor.Path != "api.ts" || len(expected[0].Layers) != 0 {
+				t.Fatalf("%s: %+v", name, expected)
+			}
+		}
+		start := strings.Index(api, "use<")
+		param := ir.TypeParameter{Owner: ir.SourceLocation{Path: "api.ts", Span: ir.Span{Start: start, End: start + len("use")}}}
+		for _, tc := range []struct {
+			expression string
+			input      ir.ExpressionKey
+		}{
+			{"assigned => assigned.save()", ir.DeclarationTypeKey("use.ts", token("callback"))},
+			{"returned => returned.save()", ir.ExpectedTypeKey("use.ts", token("async () => returned => returned.save()"))},
+			{"{run: bounded => bounded.save()}", param.BoundKey()},
+		} {
+			key := ir.ExpectedTypeKey("use.ts", token(tc.expression))
+			value, ok := c.Values.Lookup(key)
+			if !ok || !slices.Contains(value.Inputs, tc.input) {
+				t.Fatalf("%s: expected input %+v, got %+v", tc.expression, tc.input, value.Inputs)
+			}
+			for _, input := range value.Inputs {
+				if input.Path == key.Path && (input.Role == ir.TypeArgument || input.Span == key.Span) {
+					t.Fatalf("%s: depends on own argument %+v", tc.expression, input)
+				}
 			}
 		}
 		return

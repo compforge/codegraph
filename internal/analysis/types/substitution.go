@@ -14,7 +14,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 	if len(frames) == 0 || !t.Known() {
 		return t, nil
 	}
-	if !t.Parameter.Valid() && t.Compound == nil && t.Application.Path == "" && t.Structural.Path == "" && len(t.Operands) == 0 {
+	if !t.Parameter.Valid() && t.Compound == nil && t.TupleView == nil && t.Application.Path == "" && t.Structural.Path == "" && len(t.Operands) == 0 {
 		return t, nil
 	}
 	if err := charge(1 + len(frames) + len(t.Bindings)); err != nil {
@@ -32,7 +32,16 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 				}
 				slot = 0
 			}
-			operand, err := argument(b.TypeReference, slot, read)
+			var operand ir.Type
+			var err error
+			switch d := b.Defaults; {
+			case d != nil && slot >= d.End:
+				return ir.Type{}, nil
+			case d != nil && slot >= d.First:
+				operand, err = DefaultArgument(b, slot, read, charge)
+			default:
+				operand, err = argument(b.TypeReference, slot, read)
+			}
 			if err != nil || !operand.Known() {
 				return ir.Type{}, err
 			}
@@ -77,4 +86,26 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 	// parameters. Keep their operands lazy until a particular member is read.
 	t.Bindings = slices.Concat(t.Bindings, frames)
 	return t, nil
+}
+
+// +spec=Instantiate a declaration's default with only its earlier arguments.
+// Keep this prefix on lazy types so a nested reference cannot bypass it.
+// +link=component://docs/analysis.md#泛型默认实参
+func DefaultArgument(frame ir.Substitution, slot int, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+	if err := charge(1); err != nil {
+		return ir.Type{}, err
+	}
+	param := ir.TypeParameter{Owner: frame.Owner, Slot: slot}
+	template, err := read(param.DefaultKey())
+	if err != nil || !template.Known() {
+		return ir.Type{}, err
+	}
+	first := slot
+	if frame.Defaults != nil {
+		first = frame.Defaults.First
+	}
+	frame.Defaults = &ir.DefaultRange{First: first, End: slot}
+	t, err := Substitute(template, ir.TypeMapper{frame}, read, charge)
+	t.Confidence = t.Confidence.Weaker(ir.Constrained)
+	return t, err
 }

@@ -29,9 +29,10 @@ Code tools often start from a change or a symbol and need to find code worth exa
 - **Evidence:** Where does a connection occur in the source? Is its target established or only a candidate?
   Which locations remain unresolved?
 
-CodeGraph parses and organizes code facts, exposing queryable symbols, relationships, and evidence.
-Applications apply their own rules to those facts: repocli determines change impact and test scope,
-while CCR determines review scope and assembles review context.
+CodeGraph [compiles source into a graph](docs/compiler.md#设计理念) so tools can share dependency evidence.
+repocli uses it to assess change impact and select tests. CCR uses it to scope reviews and assemble context.
+Other consumers can choose edges and weights for [community detection](docs/query.md#从选定关系发现社区)
+or follow dependencies to retrieve source snippets for coding RAG.
 
 ## Inputs and results
 

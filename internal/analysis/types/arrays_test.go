@@ -66,20 +66,20 @@ func TestArraySpread(t *testing.T) {
 // +case=A union of scalar and array results consumes budget per arm.
 // Repeating the solve never mutates the callback's own result type.
 // +link=component://docs/analysis.md#回调返回类型
-func TestArrayFlatMapResult(t *testing.T) {
+func TestArrayFlatten(t *testing.T) {
 	first := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
 	second := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 1)}, Confidence: ir.Speculative}
 	callback := Compose(ir.Union, []ir.Type{first, ArrayOf(second)})
 	budget := ir.NewValueGraph(1)
-	got, err := FlatMapResult(callback, budget.Charge)
+	got, err := (Projection{Charge: budget.Charge}).Flatten(ArrayOf(callback), 1)
 	var limit *ir.LimitError
 	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Known() {
 		t.Fatal(got, err)
 	}
-	budget = ir.NewValueGraph(2)
-	got, err = FlatMapResult(callback, budget.Charge)
+	budget = ir.NewValueGraph(3)
+	got, err = (Projection{Charge: budget.Charge}).Flatten(ArrayOf(callback), 1)
 	want := ArrayOf(Compose(ir.Union, []ir.Type{first, second}))
-	if err != nil || !got.SameType(want) || got.Confidence != ir.Speculative || budget.Steps != 2 {
+	if err != nil || !got.SameType(want) || got.Confidence != ir.Speculative || budget.Steps != 3 {
 		t.Fatal(got, err)
 	}
 	if !callback.Compound.Parts[0].SameType(first) || !callback.Compound.Parts[1].SameType(ArrayOf(second)) {

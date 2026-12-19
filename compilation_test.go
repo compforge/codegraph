@@ -104,7 +104,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags), nil); err != nil {
+		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, model.Scope.DocumentTags), nil); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(index.Entities, entities) || !reflect.DeepEqual(index.Edges, edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {

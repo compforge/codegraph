@@ -104,3 +104,101 @@ export function test<T>(box:Alias<A>, other:Alias<T>, item:B){
 		}
 	}
 }
+
+// +case=Only omitted type arguments can use defaults. A default may
+// reference earlier parameters without changing the generic declaration.
+// +link=component://docs/analysis.md#泛型默认实参
+func TestTypeScriptTypeDefaults(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }
+export interface Base { save():void }`
+	const api = `import { Row, Other, Base } from "../model/items"
+export interface Box<T=Row> { value:T }
+export interface Child extends Box {}
+export interface Table<T=Row> { [key:string]:T }
+export type Alias<T=Row> = Box<T>
+export type Identity<T=Row> = T
+export type Chain<T=Row,U=T,V=Box<U>> = V
+export type Broken<T=T> = T
+export type Forward<T=U,U=Row> = T
+export interface Spec<Input, Output, Prepared=Input> { run(context: string, value: Prepared): Output }
+export function define<Input, Output, Prepared=Input>(spec: Spec<Input, Output, Prepared>) {}
+export function visit<T=Row>(fn:(value:T)=>void) {}
+export function make<T extends Base=Row>():T {throw 0}
+export function load<T,U=T>(x:T):U {throw 0}
+export function pick<T=Row>(x?:T):T {throw 0}
+export function collect<T,U=T[]>(x:T):U {throw 0}
+export function from<T=Row,U=Box<T>>():U {throw 0}
+export function convert<T=Row>(x:T):T {return x}
+export function infer<T=Row>(cb:(x:T)=>string):T {throw 0}
+export class Holder<T=Row> { value!:T; constructor(seed?:T){} }
+export function unwrap<T=Row>(input:{value:T}):T {throw 0}
+export function first<T=Row>(...items:T[]):T {throw 0}
+export function two<T=Row>(a:T, b?:T):T {throw 0}
+export function consume<T=Row,U=T>(a:T,b?:U):U {throw 0}
+export type Independent<T=unknown,U=Row> = U
+export type Later<A=Box<B>,B=Row>=A
+export type Nested<T=Row,U=Box<T>> = U
+export type Project<T=Box<Row>,U=T["value"]>=U
+export class Store<T=Row> { value!:T; get<U=T>():U {throw 0} }`
+	const head = `import { Other, Row as Item } from "../model/items"
+import { Box, Child, Table, Alias, Identity, Chain, Broken, Forward, Spec, Store, define, visit, make, load, pick, collect, from, convert, infer, Nested, Later, Independent, Project, Holder, unwrap, first, two, consume } from "../api/list"
+class Row { save() {} }
+export function check(unknownValue:unknown, args:Other[]) {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, expr string
+		want       []string
+	}{
+		{"declaration scope", `const a:Box=missing; a.value.save()`, row},
+		{"explicit", `const a:Box<Other>=missing; a.value.save()`, other},
+		{"alias", `const a:Alias=missing; a.value.save()`, row},
+		{"direct alias", `const a:Identity=missing; a.save()`, row},
+		{"chain", `const a:Chain=missing; a.value.save()`, row},
+		{"partial chain", `const a:Chain<Other>=missing; a.value.save()`, other},
+		{"overridden chain", `const a:Chain<Item,Other>=missing; a.value.save()`, other},
+		{"inherited", `const a:Child=missing; a.value.save()`, row},
+		{"index", `const a:Table=missing; a["x"].save()`, row},
+		{"contract", `const a:Spec<Other,void>={run:(ctx,item)=>item.save()}`, other},
+		{"call contract", `define<Other,void>({run:(ctx,item)=>item.save()})`, other},
+		{"call override", `define<Other,void,Item>({run:(ctx,item)=>item.save()})`, row},
+		{"callback", `visit(item=>item.save())`, row},
+		{"no arguments", `make().save()`, row},
+		{"explicit call", `make<Other>().save()`, other},
+		{"inferred", `convert(new Other()).save()`, other},
+		{"dependent", `load(new Other()).save()`, other},
+		{"array", `collect(new Other())[0].save()`, other},
+		{"nested", `from().value.save()`, row},
+		{"optional", `pick().save()`, row},
+		{"context wins", `const r:Other=infer(item=>item.save())`, other},
+		{"constructor", `new Store().value.save()`, row},
+		{"method", `new Store<Other>().get().save()`, other},
+		{"different instances", `from().value.save(); from<Other>().value.save()`, []string{"Other.save", "Row.save"}},
+		{"explicit unknown", `const a:Box<unknown>=missing; a.value.save()`, nil},
+		{"explicit unresolved", `make<Unknown>().save()`, nil},
+		{"unknown inference", `convert(unknownValue).save()`, nil},
+		{"independent slot", `const a:Independent=missing; a.save()`, row},
+		{"default under alias", `const a:Nested<Other>=missing; a.value.save()`, other},
+		{"indexed default", `const a:Project=missing; a.save()`, row},
+		{"late reference", `const a:Later=missing; a.value.save()`, nil},
+		{"optional second", `two(new Other()).save()`, other},
+		{"supplied second", `consume(new Other(),new Item()).save()`, row},
+		{"inferred and omitted", `consume(new Other()).save()`, other},
+		{"unresolved second", `consume(new Other(),unknownValue).save()`, nil},
+		{"explicit prefix", `consume<Other>(new Other()).save()`, other},
+		{"other receiver", `new Store<Other>().get<Item>().save()`, row},
+		{"constructor with operand", `new Holder(new Other()).value.save()`, other},
+		{"property before default", `unwrap({value:new Other()}).save()`, other},
+		{"unknown property blocks default", `unwrap({value:unknownValue}).save()`, nil},
+		{"unmodelled rest inference", `first(new Other()).save()`, nil},
+		{"typed callback", `infer((x:Other)=>"").save()`, nil},
+		{"implicit callback", `infer(x=>"").save()`, row},
+		{"omitted rest", `first().save()`, row},
+		{"unknown spread", `pick(...args).save()`, nil},
+		{"cyclic", `const a:Broken=missing; a.save()`, nil},
+		{"forward reference", `const a:Forward=missing; a.save()`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
+	}
+}

@@ -82,7 +82,7 @@ func promiseAllItems(f *Facts, l *ir.SymbolTable, call *gts.Node, lang *gts.Lang
 		return nil
 	}
 	array := args.NamedChild(0)
-	if array.Type(lang) != "array" || len(l.Lookup("Promise", syntax.NodeSpan(obj))) != 0 {
+	if array.Type(lang) != "array" || len(l.LookupIn("Promise", syntax.NodeSpan(obj), ir.ValueSpace)) != 0 {
 		return nil
 	}
 	return arrayPositions(array, lang)
@@ -96,8 +96,10 @@ func arrayPositions(n *gts.Node, lang *gts.Language) []*gts.Node {
 		child := n.Child(i)
 		switch child.Type(lang) {
 		case "comment", "[", "]":
-		case "spread_element", "rest_pattern":
+		case "spread_element":
 			return items
+		case "rest_pattern":
+			return append(items, child)
 		case ",":
 			items = append(items, item)
 			item = nil

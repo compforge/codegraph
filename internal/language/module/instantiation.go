@@ -27,9 +27,47 @@ func (v *valueResolver) instantiate(t ir.Type, frames ir.TypeMapper, read infere
 	}, v.graph.Values.Charge)
 }
 
+// A bare type name and a construction with no value arguments can
+// instantiate an all-default declaration. Share that instance across uses.
+func (v *valueResolver) typeApplication(ref Ref, f ir.Facts, expr ir.ValueExpr) ir.SourceLocation {
+	if expr.Application.End != 0 && (expr.Op != ir.ConstructedType || len(f.Values.TypeArguments[expr.Application]) != 0) {
+		return ir.SourceLocation{Path: f.Path, Span: expr.Application}
+	}
+	owner := v.files[ref.Path]
+	if owner.Values == nil {
+		return ir.SourceLocation{}
+	}
+	name := owner.Declarations[ref.Declaration].NameSpan
+	if expr.Op == ir.ConstructedType && (expr.Spread || len(f.Values.Arguments[expr.Application]) != 0) {
+		if !owner.Lexical.Generic(name) {
+			return ir.SourceLocation{}
+		}
+		return ir.SourceLocation{Path: f.Path, Span: expr.Application}
+	}
+	if defaults := owner.Values.TypeDefaults[name]; len(defaults) != 0 && defaults[0].Site.End != 0 {
+		return ir.SourceLocation{Path: ref.Path, Span: name}
+	}
+	return ir.SourceLocation{}
+}
+
 func (v *valueResolver) substitution(ref Ref, site ir.SourceLocation) ir.Substitution {
-	name := v.files[ref.Path].Declarations[ref.Declaration].NameSpan
-	return ir.Substitution{Owner: ir.SourceLocation{Path: ref.Path, Span: name}, TypeReference: ir.TypeReference{Application: site}}
+	f := v.files[ref.Path]
+	name := f.Declarations[ref.Declaration].NameSpan
+	frame := ir.Substitution{Owner: ir.SourceLocation{Path: ref.Path, Span: name}, TypeReference: ir.TypeReference{Application: site}}
+	if f.Values == nil || len(f.Values.TypeDefaults[name]) == 0 {
+		return frame
+	}
+	defaults := f.Values.TypeDefaults[name]
+	values := v.files[site.Path].Values
+	args, explicit := values.TypeArguments[site.Span]
+	// Without an explicit list a call chooses evidence per slot in inference.
+	if op := values.Values[site.Span].Op; !explicit && (op == ir.CallResult || op == ir.MethodResult || op == ir.ConstructedType) {
+		return frame
+	}
+	if len(args) < len(defaults) && defaults[len(args)].Site.End != 0 {
+		frame.Defaults = &ir.DefaultRange{First: len(args), End: len(defaults)}
+	}
+	return frame
 }
 
 func (v *valueResolver) callBindings(target Ref, call ir.SourceLocation) ir.TypeMapper {

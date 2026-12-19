@@ -6,9 +6,12 @@ import "github.com/compforge/codegraph/internal/ir"
 // the active solver, retaining the source receiver for substitution.
 type ObjectLookup struct {
 	Projection
-	Literal    func(ir.ExpressionKey) (ir.ObjectLiteral, bool)
-	Properties func(ir.Type) map[string]bool
-	Members    func(ir.Type, string) ([]ir.MethodTarget, error)
+	AtRead   func(ir.ExpressionKey, ir.Type, string, ir.Selection) (ir.Selection, error)
+	Literal  func(ir.ExpressionKey) (ir.ObjectLiteral, bool)
+	Apparent func(ir.Type) (ir.Type, error)
+	// A record may have a known member even when its full shape is open.
+	Record  func(ir.Type) (map[string]bool, bool)
+	Members func(ir.Type, string) ([]ir.MethodTarget, error)
 }
 
 func (p ObjectLookup) Select(t ir.Type, name string) (ir.Selection, error) {
@@ -24,10 +27,18 @@ func (p ObjectLookup) Select(t ir.Type, name string) (ir.Selection, error) {
 // +spec=Only proven absence permits an earlier write to supply the requested key.
 // +link=component://docs/analysis.md#对象字面量
 func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
+	if filter := obj.Filter; filter != nil {
+		if err := p.Charge(len(filter.Names)); err != nil {
+			return ir.Selection{}, err
+		}
+		if !filter.Allows(name) {
+			return ir.Selection{Receiver: t, Known: true}, nil
+		}
+	}
 	site := t.Structural
 	field, direct := obj.Fields[name]
 	if field.AfterSpreads == len(obj.Spreads) {
-		return directField(t, field, direct), nil
+		return DirectField(t, field, direct), nil
 	}
 
 	// A literal can be spread repeatedly in a DAG. Cache only absence,
@@ -45,6 +56,11 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 		}
 	}
 	visited[key] = ir.Type{}
+	defer func() {
+		if !visited[key].Known() {
+			delete(visited, key)
+		}
+	}()
 	for i := len(obj.Spreads) - 1; i >= field.AfterSpreads; i-- {
 		if err := p.Charge(1); err != nil {
 			return ir.Selection{}, err
@@ -57,33 +73,77 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 	if !direct {
 		visited[key] = t
 	}
-	return directField(t, field, direct), nil
+	return DirectField(t, field, direct), nil
 }
 
 func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
 	if at.End == 0 {
 		return ir.Selection{}, nil
 	}
-	base, err := p.Read(ir.ExpressionKey{Path: t.Structural.Path, Span: at})
+	site := ir.ExpressionKey{Path: t.Structural.Path, Span: at}
+	base, err := p.Read(site)
 	if err != nil || !base.Known() {
 		return ir.Selection{}, err
 	}
 	base, err = Substitute(base, t.Bindings, p.Read, p.Charge)
-	if err != nil || !base.Known() || len(base.Layers) != 0 || !base.AllowsMember(name) {
+	if err != nil || !base.Known() {
 		return ir.Selection{}, err
 	}
+	if base.Parameter.Valid() || base.Compound != nil {
+		base, err = p.Apparent(base)
+		if err != nil || !base.Known() {
+			return ir.Selection{}, err
+		}
+	}
 	base.Confidence = base.Confidence.Weaker(t.Confidence)
+	s, err := p.spreadField(base, name, soleSource, visited)
+	if err != nil || !s.Known || p.AtRead == nil {
+		return s, err
+	}
+	return p.AtRead(site, base, name, s)
+}
+
+// +spec=A spread of alternatives must agree on presence. Preserve each
+// contributing receiver so substitutions and property evidence stay local.
+// +link=component://docs/analysis.md#成员值流
+func (p ObjectLookup) spreadField(base ir.Type, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
+	if len(base.Layers) != 0 || !base.AllowsMember(name) {
+		return ir.Selection{}, nil
+	}
+	if c := base.Compound; c != nil {
+		if c.Kind != ir.Union {
+			return ir.Selection{}, nil
+		}
+		if err := p.Charge(len(c.Parts)); err != nil {
+			return ir.Selection{}, err
+		}
+		out := ir.Selection{Receiver: base, Known: true}
+		for _, part := range c.Parts {
+			part.Confidence = part.Confidence.Weaker(base.Confidence)
+			s, err := p.spreadField(part, name, soleSource, visited)
+			if err != nil || !s.Known {
+				return ir.Selection{}, err
+			}
+			if s.HasResult() {
+				out.Parts = append(out.Parts, s)
+			}
+		}
+		if len(out.Parts) != 0 && len(out.Parts) != len(c.Parts) {
+			return ir.Selection{}, nil
+		}
+		return out, nil
+	}
 	if base.Structural.Path != "" {
 		if nested, ok := p.Literal(base.Structural); ok {
 			return p.selectField(base, nested, name, soleSource, visited)
 		}
 	}
-	shape := p.Properties(base)
-	if shape == nil {
+	shape, record := p.Record(base)
+	if !record || shape == nil && !soleSource {
 		return ir.Selection{}, nil
 	}
 	required, present := shape[name]
-	if !present {
+	if shape != nil && !present {
 		return ir.Selection{Receiver: base, Known: true}, nil
 	}
 	// An optional key has a unique declaration when there is no earlier
@@ -98,7 +158,8 @@ func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool
 	return ir.Selection{Receiver: base, Known: true, Members: members}, nil
 }
 
-func directField(t ir.Type, field ir.ObjectField, present bool) ir.Selection {
+// DirectField selects a proven literal entry after the caller has ruled out overrides.
+func DirectField(t ir.Type, field ir.ObjectField, present bool) ir.Selection {
 	s := ir.Selection{Receiver: t, Known: true}
 	if !present {
 		return s

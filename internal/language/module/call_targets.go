@@ -4,27 +4,12 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Graph, site *ir.CallSite, ns *NamespaceIndex, limit int) ([]ir.UseBinding, error) {
 	files := g.Scope.Files
 	var proofs []ir.UseBinding
 	source := ir.SourceRef(f.Path, site.Owner)
-	// Use the same selector span and type proof as the member reference.
-	if len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
-		selection := g.Selections[ir.SourceLocation{Path: f.Path, Span: call.NameSpan}]
-		if selection.Known {
-			for _, match := range selectUse(files, selection, pkg.Calls).Members {
-				basis := "receiver_binding"
-				if match.Inherited {
-					basis = "inherited_method"
-				}
-				proofs = append(proofs, ir.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(ir.Constrained), Basis: basis})
-			}
-			return proofs, nil
-		}
-	}
 	type proofKey struct {
 		Target     Ref
 		Basis      string

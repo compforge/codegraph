@@ -9,12 +9,13 @@ import (
 // LibraryCall pairs an immutable model with the evidence at one call.
 // Arguments contains only the positional prefix before the first spread.
 type LibraryCall struct {
-	Method    ir.LibraryMethod
-	Receiver  ir.Type
-	Site      ir.SourceLocation
-	Arguments []ir.Span
-	Spread    bool
-	Explicit  bool
+	Method           ir.LibraryMethod
+	Receiver         ir.Type
+	Site             ir.SourceLocation
+	Arguments        []ir.Span
+	IntegerArguments map[ir.Span]int
+	Spread           bool
+	Explicit         bool
 }
 
 func LibraryBindings(receiver ir.Type) ir.TypeMapper {
@@ -55,8 +56,8 @@ func (c LibraryCall) constraints(slot int) []ir.InferenceConstraint {
 		switch {
 		case cb.State != nil:
 			return []ir.InferenceConstraint{{Argument: cb.State.InitialArgument}}
-		case cb.Transform == ir.MapElements || cb.Transform == ir.FlattenArrays:
-			return []ir.InferenceConstraint{{Argument: cb.Argument, CallbackResult: true}}
+		case cb.Transform == ir.MapElements:
+			return []ir.InferenceConstraint{{Argument: cb.Argument, Path: []ir.TypeProjection{{Signature: ir.ReturnType}}}}
 		}
 	}
 	return c.Method.InferenceConstraints[slot]
@@ -72,6 +73,25 @@ func (c LibraryCall) InferArgument(p Projection, slot int) (ir.Type, error) {
 	return p.InferArgument(c.Site.Path, c.Arguments, c.constraints(slot))
 }
 
+// A written mapping result is already the output element. Only an
+// inferred callback result needs one layer of flattening.
+func (c LibraryCall) flattenDepth() (int, bool) {
+	if c.Method.Callback.Transform == ir.MapElements {
+		if c.Explicit {
+			return 0, true
+		}
+		return 1, true
+	}
+	if c.Explicit || c.Spread || len(c.Arguments) > 1 {
+		return 0, false
+	}
+	if len(c.Arguments) == 0 {
+		return 1, true
+	}
+	depth, known := c.IntegerArguments[c.Arguments[0]]
+	return depth, known
+}
+
 // +spec=Selection refines only the tested callback parameter. Mapping
 // and reduction read the solved argument, respecting written types.
 // +link=component://docs/analysis.md#库签名实例化
@@ -81,6 +101,9 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 		return ir.Type{}, nil
 	}
 	cb := c.Method.Callback
+	if c.Method.Collect != 0 && (c.Explicit || c.Spread || len(c.Arguments) != 1) {
+		return ir.Type{}, nil
+	}
 	frames := LibraryBindings(c.Receiver)
 	switch {
 	case cb.Transform == ir.RefineElement:
@@ -106,14 +129,26 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 			if err != nil || !arg.Known() {
 				return ir.Type{}, err
 			}
-		} else if cb.Transform == ir.FlattenArrays {
-			flat, err := FlatMapResult(arg, e.Charge)
-			flat.Confidence = flat.Confidence.Weaker(c.Receiver.Confidence)
-			return flat, err
+		} else if c.Method.Collect != 0 {
+			source, err := e.Apparent(arg)
+			if err != nil || !source.Known() {
+				return ir.Type{}, err
+			}
+			arg, err = e.Collect(source, c.Method.Collect)
+			if err != nil || !arg.Known() {
+				return ir.Type{}, err
+			}
 		}
 		frames = modelArgument(arg)
 	}
 	t, err := Substitute(result, frames, e.Read, e.Charge)
+	if err == nil && c.Method.Flatten {
+		depth, known := c.flattenDepth()
+		if !known {
+			return ir.Type{}, nil
+		}
+		t, err = e.Flatten(t, depth)
+	}
 	t.Confidence = t.Confidence.Weaker(c.Receiver.Confidence).Weaker(ir.Constrained)
 	return t, err
 }

@@ -1,0 +1,101 @@
+package pipeline
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +case=A TSX call supplies the second parameter of a TS function.
+// Its entry definition and input are available before dispatch.
+// +link=component://docs/analysis.md#跨函数值流
+func TestParameterInputs(t *testing.T) {
+	const api = "export function run(n:number,fn:()=>void){fn()}"
+	const app = "import {run} from './api'; function save(){}; export function main(){run(1,save)}"
+	c := startProgram(t, map[string]string{"api.ts": api, "app.tsx": app})
+	at := func(path, source, text string) ir.SourceLocation {
+		pos := strings.LastIndex(source, text)
+		return ir.SourceLocation{Path: path, Span: ir.Span{Start: pos, End: pos + len(text)}}
+	}
+	entry := at("api.ts", api[:strings.Index(api, "{")], "fn")
+	actual := at("app.tsx", app, "save")
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "calls":
+			if len(c.ParameterInputs) > 0 || c.Calls["api.ts"][0].Gap != "dynamic_call" {
+				t.Fatal("premature dispatch")
+			}
+		case "arguments":
+			inputs := c.ParameterInputs[entry]
+			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Callee.Path != "api.ts" || inputs[0].Operand(c.Graph) != actual || len(c.Calls["api.ts"][0].Targets) != 0 {
+				t.Fatalf("inputs: %+v", inputs)
+			}
+		case "dispatch":
+			site := c.Calls["api.ts"][0]
+			if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Entities[site.Targets[0].Target].Name != "save" {
+				t.Fatalf("site: %+v", site)
+			}
+			return
+		}
+	}
+	t.Fatal("missing dispatch")
+}
+
+// +case=The same entry parameter has two callers. A result consumes
+// only its own call, and a returned member can also identify the read.
+// +link=component://docs/analysis.md#返回值来源
+func TestReturnedCallableStages(t *testing.T) {
+	const factory = "export function wrap(fn:()=>void):()=>void{return fn};export function job():Missing{return {run:()=>42}}"
+	const use = "import {wrap,job} from './factory'; function load(){};function save(){};export function run(){const f=wrap(load);wrap(save);f();job().run()}"
+	c := startProgram(t, map[string]string{"factory.ts": factory, "use.tsx": use})
+	loc := func(path, src, text string) ir.SourceLocation {
+		i := strings.Index(src, text)
+		return ir.SourceLocation{Path: path, Span: ir.Span{Start: i, End: i + len(text)}}
+	}
+	name := loc("factory.ts", factory, "wrap")
+	call := loc("use.tsx", use, "wrap(load)")
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "control flow":
+			summary := c.Flow[name.Path].Functions[name.Span]
+			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 || len(c.ResultBindings) != 0 {
+				t.Fatalf("summary: %+v", summary)
+			}
+		case "arguments":
+			if target := c.ResultBindings[call]; target.Path != name.Path || c.Index.Entities[target].Name != "wrap" {
+				t.Fatalf("link: %+v", target)
+			}
+		case "dispatch":
+			found := 0
+			for site, syntax := range c.CandidateCalls(c.Scope.Files[call.Path]) {
+				if syntax.Name != "f" && syntax.Name != "run" {
+					continue
+				}
+				found++
+				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Basis != "callable_result" || site.Callee == nil || len(site.Callee.Targets) != 1 {
+					t.Fatalf("call: %+v", site)
+				}
+				proof := site.Targets[0]
+				if syntax.Name == "f" {
+					if c.Index.Entities[proof.Target].Name != "load" || proof.Location == nil || *proof.Location != call || site.Callee.Targets[0].Ref == proof.Target {
+						t.Fatalf("copy: %+v", site)
+					}
+				} else if site.Callee.Targets[0].Ref != proof.Target || site.Callee.State == ir.Unresolved {
+					t.Fatalf("member: %+v", site)
+				}
+			}
+			if found != 2 {
+				t.Fatal(found)
+			}
+			return
+		}
+	}
+	t.Fatal("missing dispatch")
+}

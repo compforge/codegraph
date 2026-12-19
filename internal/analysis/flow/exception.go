@@ -7,6 +7,7 @@ import "github.com/compforge/codegraph/internal/ir"
 type returnExits struct {
 	jumps
 	results []ir.Span
+	missing bool
 }
 
 func (r returnExits) uniqueResults() []ir.Span {
@@ -62,6 +63,7 @@ func (b *builder) protected(at int, region *ir.FlowTry, outer targets) int {
 	b.resume(region, outer, ir.Throw, throws, outer.throws)
 	if b.resume(region, outer, ir.Return, returns.jumps, &outer.returns.jumps) {
 		outer.returns.results = append(outer.returns.results, returns.results...)
+		outer.returns.missing = outer.returns.missing || returns.missing
 	}
 	return normal
 }

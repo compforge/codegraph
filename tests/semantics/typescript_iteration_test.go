@@ -78,3 +78,120 @@ export function run(key: Key, i: number, pair: Pair<Item>, store: Store) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=Rest bindings keep declaration evidence for copied keys and rebase remaining tuple positions.
+// +link=component://docs/analysis.md#解构与剩余绑定
+func TestTypeScriptRestBinding(t *testing.T) {
+	const model = `export class Item { save() {} }
+export class Key { save() {} }
+export interface Row<T> { key: Key; item: T; note?: T }
+export interface Sub extends Row<Item> { tag: string }`
+	const api = `import { Item, Key, Row } from "../model/items"
+export function rows(): readonly Row<Item>[] { throw 0 }
+export type Pair<T> = readonly [Key, T]`
+	const head = `import { rows, Pair } from "../api/list"
+import { Item, Key, Row, Sub } from "../model/items"
+export function use(row:Row<Item>, pair:Pair<Item>, items:Item[], records:Iterable<Item>, name:string, sub:Sub) {
+`
+	item, key := []string{"Item.save"}, []string{"Key.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"object", `const {key, ...rest}=row; rest.item.save()`, item},
+		{"excluded", `const {key, ...rest}=row; rest.key.save()`, nil},
+		{"rename", `const {key:item, ...rest}=row; rest.item.save()`, item},
+		{"renamed excluded", `const {key:other, ...rest}=row; rest.key.save()`, nil},
+		{"quoted", `const {"key":k, ...rest}=row; rest.item.save()`, item},
+		{"default", `const {key=new Key(), ...rest}=row; rest.item.save()`, item},
+		{"default excluded", `const {key=new Key(), ...rest}=row; rest.key.save()`, nil},
+		{"unknown key", `const {[name]:v, ...rest}=row; rest.item.save()`, nil},
+		{"nested", `const {row:{key, ...rest}}={row}; rest.item.save()`, item},
+		{"rest twice", `const {key,...first}=row; const {note,...rest}=first; rest.key.save(); rest.item.save()`, item},
+		{"filtered source", `const src:Omit<Row<Item>,"key">=row; const {...rest}=src; rest.key.save(); rest.item.save()`, item},
+		{"iteration", `for (const {key,...rest} of rows()) rest.note?.save()`, item},
+		{"callback", `rows().map(({key,...rest})=>rest.item.save())`, item},
+		{"parameter", `function f({key,...rest}:Row<Item>) {rest.item.save()}`, item},
+		{"generic", `function f<T extends Row<Item>>(x:T){const {key,...rest}=x;rest.item.save()}`, item},
+		{"inherited", `const {tag,...rest}=sub; rest.item.save()`, item},
+		{"prototype", `const {...rest}=new Item(); rest.save()`, nil},
+		{"prior write", `const x={v:new Key()}; x.v=new Item(); const {...rest}=x; rest.v.save()`, item},
+		{"snapshot", `const x={v:new Key()}; const {...rest}=x; x.v=new Item(); rest.v.save()`, key},
+		{"copy write", `const x={v:new Key()}; const {...rest}=x; rest.v=new Item(); rest.v.save();x.v.save()`, []string{"Item.save", "Key.save"}},
+		{"spread after exclusion", `const {key,...rest}=row; const x={key:new Item(),...rest}; x.key.save()`, item},
+		{"tuple", `const [first,...rest]=pair; rest[0].save()`, item},
+		{"tuple hole", `const [, ...rest]=pair; rest[0].save()`, item},
+		{"tuple exhausted", `const [a,b,...rest]=pair; rest[0].save()`, nil},
+		{"index after split", `const x:[Key,Item]|[string,Item]=missing; const [,...rest]=x; rest[0].save()`, item},
+		{"nested binding after split", `const x:[Key,Item]|[string,Item]=missing; const [,...rest]=x; const [v]=rest; v.save()`, item},
+		{"tuple alternatives", `const x:[Key,Item]|[string,Item]=missing; const [,...rest]=x; for(const v of rest) v.save()`, item},
+		{"array tail", `const f:(x:Key, ...xs:Item[])=>void = (...args) => { const [x,...rest]=args; rest[3].save() }`, item},
+		{"tuple callback", `const ps:Pair<Item>[]=missing; ps.map(([, ...rest])=>rest[0].save())`, item},
+		{"array", `const [a,...rest]=items; rest.map(x=>x.save())`, item},
+		{"iterable", `const [, ...rest]=records; rest[1].save()`, item},
+		{"nested array", `const {pair:[k,...rest]}={pair}; rest[0].save()`, item},
+		{"unknown", `const [...rest]=missing; rest[0].save()`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}
+
+// +case=Collecting asynchronous results preserves positions. Flattening
+// removes array nesting without awaiting the elements.
+// +link=component://docs/analysis.md#迭代与位置投影
+func TestTypeScriptCollectionTransforms(t *testing.T) {
+	const model = `export class Item {save(){}}
+export class Other {save(){}}`
+	const api = `import {Item, Other} from "../model/items"
+export function load():Promise<Item> {throw 0}
+export function pair<T>(t:T):readonly [Promise<Other>,Promise<T>] {throw 0}
+export class Custom { flat():Other[] {throw 0} all(x:unknown):Promise<Other[]> {throw 0} }`
+	const head = `import { Item,Other } from "../model/items"
+import {load,pair,Custom} from "../api/list"
+export async function run(item:Item, other:Other, pending:Promise<Item>[], stream:Iterable<Promise<Item>>, matrix:Item[][], cube:Item[][][], custom:Custom) {
+`
+	item, other := []string{"Item.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"position", `const [x]=await Promise.all([load(),other]); x.save()`, item},
+		{"unknown sibling", `const [,x]=await Promise.all([missing,load()]); x.save()`, item},
+		{"plain value", `const xs=await Promise.all([load(),other]); xs[1].save()`, other},
+		{"typed tuple", `const [a,b]=await Promise.all(pair(item)); a.save(); b.save()`, []string{"Item.save", "Other.save"}},
+		{"rest", `const [, ...xs]=await Promise.all([missing,load()]); xs[0].save()`, item},
+		{"array", `const xs=await Promise.all(pending); xs.map(x=>x.save())`, item},
+		{"iterable", `const xs=await Promise.all(stream); xs[0].save()`, item},
+		{"mapped input", `const xs=await Promise.all(matrix.map(()=>load())); xs[0].save()`, item},
+		{"tuple iteration", `const xs=await Promise.all([load(),other]); for(const x of xs)x.save()`, []string{"Item.save", "Other.save"}},
+		{"tuple alias", `const a=[load(),other] as const; const xs=await Promise.all(a); xs[1].save()`, other},
+		{"tuple parenthesis", `const [x]=await Promise.all(([load(),other])); x.save()`, item},
+		{"array inside tuple", `const [xs]=await Promise.all([pending]); xs[0].save()`, nil},
+		{"await inside array", `const [xs]=await Promise.all([pending]); (await xs[0]).save()`, item},
+		{"flat map tuple", `matrix.flatMap(x=>[item,other] as const).map(x=>x.save())`, []string{"Item.save", "Other.save"}},
+		{"tuple callback", `const xs=await Promise.all([load(),load()]); xs.map(x=>x.save())`, item},
+		{"before await", `const xs=Promise.all(pending); xs[0].save()`, nil},
+		{"shadow", `const Promise=custom; const xs=await Promise.all([item]); xs[0].save()`, other},
+		{"unknown", `const xs=await Promise.all(missing); xs[0].save()`, nil},
+		{"async only", `const ys:AsyncIterable<Item>=missing; const xs=await Promise.all(ys); xs[0].save()`, nil},
+		{"generic bound", `async function f<T extends Iterable<Promise<Item>>>(s:T){ const xs=await Promise.all(s); xs[0].save() }`, item},
+		{"explicit type", `const xs=await Promise.all<Other>(pending); xs[0].save()`, nil},
+		{"unknown spread", `const xs=await Promise.all([item,...missing]); xs[0].save()`, nil},
+		{"flat callback", `matrix.flat().map(x=>x.save())`, item},
+		{"flat scalar", `matrix[0].flat()[0].save()`, item},
+		{"flat once", `cube.flat()[0].save()`, nil},
+		{"flat zero", `matrix.flat(0)[0][0].save()`, item},
+		{"flat one", `matrix.flat(1)[0].save()`, item},
+		{"flat depth", `cube.flat(2)[0].save()`, item},
+		{"flat excess depth", `cube.flat(9999999)[0].save()`, item},
+		{"flat dynamic", `matrix.flat(missing)[0].save()`, nil},
+		{"flat spread", `matrix.flat(...missing)[0].save()`, nil},
+		{"flat twice", `cube.flat().flat()[0].save()`, item},
+		{"flat promise", `pending.flat()[0].save()`, nil},
+		{"flat tuple", `const x: [Item,Other][] = missing; x.flat()[0].save()`, []string{"Item.save", "Other.save"}},
+		{"flat shadow", `custom.flat()[0].save()`, other},
+		{"compose", `const xs=await Promise.all(matrix.map(async row=>row)); xs.flat().map(x=>x.save())`, item},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}

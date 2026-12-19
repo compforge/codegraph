@@ -114,7 +114,9 @@ func (Dialect) Parameters(n *gts.Node, lang *gts.Language, signatures []canopy.S
 	return nil, nil, false
 }
 func (Dialect) Self(f *Facts, tree *gts.Tree, owner int, receiver string, signatures []canopy.SignatureFact) bool {
-	return receiver == "this"
+	// TypeScript binds the receiver at the use. A lexical class hint
+	// would revive a blocked or explicitly unknown receiver.
+	return f.Language == "javascript" && receiver == "this"
 }
 func (d *Dialect) UnownedBodies() []Span { return d.unowned }
 
