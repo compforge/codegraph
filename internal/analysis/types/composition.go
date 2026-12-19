@@ -31,6 +31,22 @@ func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
 // layers are consumed before looking up a member on the element or result.
 func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	confidence := ir.Constrained
+	if slices.ContainsFunc(parts, ir.Type.IsNever) {
+		for _, part := range parts {
+			confidence = confidence.Weaker(part.Confidence)
+		}
+		if kind == ir.Intersection {
+			return ir.Type{Intrinsic: ir.Never, Confidence: confidence}
+		}
+		parts = slices.DeleteFunc(parts, ir.Type.IsNever)
+		switch len(parts) {
+		case 0:
+			return ir.Type{Intrinsic: ir.Never, Confidence: confidence}
+		case 1:
+			parts[0].Confidence = confidence
+			return parts[0]
+		}
+	}
 	common := parts[0].Layers
 	for _, part := range parts {
 		confidence = confidence.Weaker(part.Confidence)
@@ -125,9 +141,13 @@ func Join(parts []ir.Type) ir.Type {
 			return ir.Type{}
 		}
 		confidence = confidence.Weaker(t.Confidence)
-		if !emptyArray(t) && (len(t.Layers) == 0 || t.Layers[0] != ir.ArrayLayer) {
+		if !t.IsNever() && !emptyArray(t) && (len(t.Layers) == 0 || t.Layers[0] != ir.ArrayLayer) {
 			arrays = false
 		}
+	}
+	parts = slices.DeleteFunc(parts, ir.Type.IsNever)
+	if len(parts) == 0 {
+		return ir.Type{Intrinsic: ir.Never, Confidence: confidence}
 	}
 	if arrays {
 		parts = slices.DeleteFunc(parts, emptyArray)

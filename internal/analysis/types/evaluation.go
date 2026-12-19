@@ -6,9 +6,11 @@ import "github.com/compforge/codegraph/internal/ir"
 // Member and signature lookup need the declaring module's indexes.
 type Evaluation struct {
 	Projection
-	Apparent func(ir.Type) (ir.Type, error)
-	Member   func(ir.Type, string) (ir.Type, error)
-	active   map[evaluationKey]bool
+	Apparent   func(ir.Type) (ir.Type, error)
+	Properties func(ir.Type) map[string]bool
+	Domain     func(ir.Type, string) ([]ir.Literal, error)
+	Member     func(ir.Type, string) (ir.Type, error)
+	active     map[evaluationKey]bool
 }
 
 type evaluationKey struct {
@@ -39,15 +41,21 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 	e.active[key] = true
 	defer delete(e.active, key)
 
-	operand, err := e.Argument(t, 0)
-	if err != nil || !operand.Known() {
-		return ir.Type{}, err
-	}
-	base, err := e.Resolve(operand)
+	base, err := e.resolvedArgument(t, 0)
 	if err != nil || !base.Known() {
 		return ir.Type{}, err
 	}
-	if t.Expression.Operator != ir.NonNullableType && (base.Parameter.Owner.Path != "" || base.Compound != nil) {
+	// A bound supplies a member scope but cannot replace an uninstantiated
+	// operand when deciding which alternatives belong to the result.
+	op := t.Expression.Operator
+	if op == ir.ConditionalType {
+		result, err := e.conditional(t, base)
+		if err != nil || !result.Known() {
+			return ir.Type{}, err
+		}
+		return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
+	}
+	if op != ir.NonNullableType && (base.Parameter.Owner.Path != "" || base.Compound != nil) {
 		base, err = e.Apparent(base)
 		if err != nil || !base.Known() {
 			return ir.Type{}, err
@@ -64,15 +72,19 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 	return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
 }
 
+func (e *Evaluation) resolvedArgument(app ir.Type, slot int) (ir.Type, error) {
+	operand, err := e.Argument(app, slot)
+	if err != nil || !operand.Known() {
+		return ir.Type{}, err
+	}
+	return e.Resolve(operand)
+}
+
 // +spec=Resolve the entire key domain under the same substitutions as the
 // object. An unknown key can change both inclusion and exclusion.
 // +link=component://docs/analysis.md#类型求值
 func (e *Evaluation) filterMembers(application, base ir.Type) (ir.Type, error) {
-	keys, err := e.Argument(application, 1)
-	if err != nil || !keys.Known() {
-		return ir.Type{}, err
-	}
-	keys, err = e.Resolve(keys)
+	keys, err := e.resolvedArgument(application, 1)
 	if err != nil || !keys.Known() {
 		return ir.Type{}, err
 	}
@@ -112,10 +124,10 @@ func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
 		}
 		parts[i] = resolved
 	}
-	if parts == nil {
-		return t, nil
+	if parts != nil {
+		t = Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence)
 	}
-	return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
+	return e.reduceIntersection(t)
 }
 
 func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {

@@ -19,6 +19,11 @@ func argument(ref ir.TypeReference, slot int, read func(ir.ExpressionKey) (ir.Ty
 }
 
 func projectOperand(t ir.Type, slot int, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
+	// A pending alternative was already instantiated when it was split
+	// from its union. Only subsequent substitutions apply to that input.
+	if t.Application.Path != "" && slot >= 0 && slot < len(t.Operands) {
+		return t.Operands[slot], nil
+	}
 	operand, err := argument(t.TypeReference, slot, read)
 	if err != nil || !operand.Known() {
 		return ir.Type{}, err

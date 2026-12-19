@@ -50,5 +50,26 @@ func (v *valueResolver) predicateType(site ir.SourceLocation, parameter int) (ir
 	}
 	// Read immutable annotations only. An unsupported target leaves the
 	// original element intact, independently of the solver's visit order.
-	return v.annotation(f, predicate.Type, v.writtenType)
+	target, err := v.annotation(f, predicate.Type, v.writtenType)
+	if err != nil || !target.Known() {
+		return ir.Type{}, err
+	}
+	// A deferred predicate is usable only after its operands resolve.
+	// Keep the original element when the written evidence is incomplete.
+	var readErr error
+	resolved, err := v.evaluate(target, func(key ir.ExpressionKey) ir.TypeSet {
+		if readErr != nil {
+			return nil
+		}
+		t, err := v.writtenType(key)
+		if err != nil || !t.Known() {
+			readErr = err
+			return nil
+		}
+		return ir.TypeSet{t}
+	})
+	if readErr != nil {
+		return ir.Type{}, readErr
+	}
+	return resolved, err
 }
