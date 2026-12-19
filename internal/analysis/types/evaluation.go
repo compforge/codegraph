@@ -6,6 +6,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // Member and signature lookup need the declaring module's indexes.
 type Evaluation struct {
 	Projection
+	Parameters func(ir.Type) (ParameterList, error)
 	Apparent   func(ir.Type) (ir.Type, error)
 	Properties func(ir.Type) map[string]bool
 	Domain     func(ir.Type, string) ([]ir.Literal, error)
@@ -150,12 +151,18 @@ func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {
 		if len(t.Layers) != 0 || len(t.Filters) != 0 {
 			return ir.Type{}, nil
 		}
-		return e.Signature(t, op.Operator)
+		if op.Operator == ir.ReturnType {
+			return e.Result(t)
+		}
+		params, err := e.Parameters(t)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		return e.ParameterSuffix(params, 0)
 	case ir.AwaitedType:
 		return Awaited(t, e.Charge)
 	case ir.NonNullableType:
-		t.Nullable = false
-		return t, nil
+		return e.NonNullable(t)
 	}
 	return ir.Type{}, nil
 }

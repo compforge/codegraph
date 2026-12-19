@@ -115,3 +115,145 @@ export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Optio
 		})
 	}
 }
+
+// +case=Only a complete set of value sources can turn a property read into
+// calls. A later store cannot change a function already copied out.
+// +link=component://docs/analysis.md#属性中的函数值
+func TestMemberCallableFlow(t *testing.T) {
+	const model = `export class Row { save(){} }
+export class Other { save(){} }
+export function load(){ return new Row() }
+export function replace(){ return new Other() }
+export function make(){return {run:()=>load()}}
+export function table(){return {run:load}}
+export interface Contract { run: typeof load }
+export class Jobs {
+ readonly run:typeof load = () => load()
+ readonly named = load
+ readonly inline = () => load()
+ change = () => load()
+ get current(){return load}
+}
+export class Modified {
+ readonly run = () => load()
+ constructor(){ this.run = load }
+}`
+	const head = `import {load,replace,make,table,Jobs,Modified,Contract} from "../model/items"
+export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string){
+`
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"unrelated closure write", "const o={run:load,other:0}; const f=()=>o.run().save(); o.other=1", []string{"load", "Row.save"}},
+		{"unrelated nested write", "const o={run:load,meta:{}}; const f=()=>o.run().save(); o.meta.value=1", []string{"load", "Row.save"}},
+		{"captured write", "const o={run:load}; const f=()=>{o.run=replace}; o.run()", nil},
+		{"conditional result", "const o=flag?{run:load}:{run:replace}; o.run().save()", []string{"load", "replace", "Row.save", "Other.save"}},
+		{"incomplete result", "const o=flag?{run:load}:{}; o.run().save()", nil},
+		{"spread changed method", "const a={run(){}}; a.run=replace; const b={...a}; b.run().save()", []string{"replace", "Other.save"}},
+		{"recursive member", "const o={run:load}; o.run=o.run; o.run()", []string{"load"}},
+		{"unknown method write", "const o={run(){}}; o.run=missing; o.run()", nil},
+		{"literal owner", "make().run().save()", []string{"make", "make.run", "Row.save"}},
+		{"literal alias", "table().run().save()", []string{"table", "load", "Row.save"}},
+		{"shorthand", "const o={load}; o.load()", []string{"load"}},
+		{"copied", "const o={run:load}; const f=o.run; f()", []string{"load"}},
+		{"destructured", "const o={run:load}; const {run:f}=o; f()", []string{"load"}},
+		{"spread", "const o={run:load}; const p={...o}; p.run()", []string{"load"}},
+		{"alias store", "const o={run:load}; const p=o; p.run=replace; o.run().save()", []string{"replace", "Other.save"}},
+		{"alias snapshot", "const o={run:load}; const p=o; const f=p.run; o.run=replace; f()", []string{"load"}},
+		{"direct store", "const o={run:load}; o.run=replace; o.run().save()", []string{"replace", "Other.save"}},
+		{"branch", "const o={run:load}; if(flag)o.run=replace; o.run().save()", []string{"load", "replace", "Row.save", "Other.save"}},
+		{"both branches", "const o={run:missing}; if(flag)o.run=replace; else o.run=load; o.run()", []string{"load", "replace"}},
+		{"copy before store", "const o={run:load}; const f=o.run; o.run=replace; f()", []string{"load"}},
+		{"copy after store", "const o={run:load}; o.run=replace; const f=o.run; f()", []string{"replace"}},
+		{"spread snapshot", "const o={run:load}; o.run=replace; const p={...o}; o.run=load; p.run()", []string{"replace"}},
+		{"method replaced", "const o={run(){}}; o.run=replace; o.run()", []string{"replace"}},
+		{"unknown store", "const o={run:load}; o.run=missing; o.run()", nil},
+		{"unknown key", "const o={run:load}; o[key]=replace; o.run()", nil},
+		{"unknown branch", "const o={run:load}; if(flag)o.run=opt.run; o.run()", nil},
+		{"unknown source", "const o={run:flag?load:missing}; o.run()", nil},
+		{"nullable source", "const o={run:flag?load:undefined}; o.run()", nil},
+		{"same name distinct source", "const a={run:load}, b={run:replace}; a.run()", []string{"load"}},
+		{"independent receiver", "const o={run:load}; o.run=jobs.run; o.run()", []string{"Jobs.run.=>"}},
+		{"mixed receivers", "const o=flag?{run:load}:opt; o.run()", nil},
+		{"discarded", "const o={run:load}; const f=o.run", nil},
+		{"duplicate", "const o={run:load}; if(flag)o.run=load; o.run()", []string{"load"}},
+		{"joined literal", "const o=flag?{run:load}:{run:replace}; o.run()", []string{"load", "replace"}},
+		{"missing key", "const o=flag?{run:load}:{}; o.run()", nil},
+		{"contract only", "opt.run().save()", []string{"Row.save"}},
+		{"field", "jobs.run().save()", []string{"Jobs.run.=>", "Row.save"}},
+		{"copied field", "const f=jobs.run; f()", []string{"Jobs.run.=>"}},
+		{"named field", "jobs.named().save()", []string{"load", "Row.save"}},
+		{"inline field", "jobs.inline().save()", []string{"Jobs.inline.=>", "Row.save"}},
+		{"mutable field", "jobs.change()", nil},
+		{"overwritten field", "new Modified().run()", []string{"Modified"}},
+		{"getter", "jobs.current()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			slices.Sort(tc.want)
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
+					g, _, err := cg.Build(t.Context(), "dispatch", []cg.Document{
+						{Path: "model/items.ts", Content: []byte(model)},
+						{Path: path, Content: []byte(head + tc.body + "\n}")},
+					}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got []string
+					for _, r := range g.Relations() {
+						if r.Location.Path != path || r.Kind != cg.Calls {
+							continue
+						}
+						target, _ := g.Node(r.Target)
+						got = append(got, target.QualifiedName)
+						if target.Location.Path != "model/items.ts" {
+							t.Fatalf("unexpected local target %s", target.QualifiedName)
+						}
+						checkDependencyEvidence(t, g, r.ID)
+					}
+					slices.Sort(got)
+					if !slices.Equal(got, tc.want) {
+						t.Fatalf("%s %s got %v, want %v", level, path, got, tc.want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// +case=A copied anonymous value retains its own body and the signature
+// of the stored expression. Reassignment cannot redirect the earlier copy.
+// +link=component://docs/analysis.md#属性中的函数值
+func TestStoredFunctionLiteral(t *testing.T) {
+	const src = `import {load,replace} from "../model/items"
+export function run(){
+ const task={run:load}
+ task.run=()=>replace()
+ const copy=task.run
+ task.run=load
+ copy().save()
+}`
+	const model = `export class Row { save(){} }
+export function load(){throw 0}
+export function replace(){return new Row()}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, _, err := cg.Build(t.Context(), "literal", []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src)}}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Calls || edge.Location.Path != "app/use.ts" {
+				continue
+			}
+			from, _ := g.Node(edge.Source)
+			to, _ := g.Node(edge.Target)
+			got = append(got, from.Name+" -> "+to.Name)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, []string{"=> -> replace", "run -> =>", "run -> save"}) {
+			t.Fatalf("%s: %v", level, got)
+		}
+	}
+}

@@ -1,6 +1,8 @@
 package ecmascript
 
 import (
+	"strconv"
+
 	gts "github.com/odvcencio/gotreesitter"
 	canopy "m31labs.dev/canopy/pkg/facts"
 
@@ -97,10 +99,11 @@ func (r *typeReader) recordFunctionType(fn *gts.Node) {
 		if pattern != nil && pattern.Type(lang) == "this" {
 			continue
 		}
-		if pattern == nil || pattern.Type(lang) != "identifier" {
+		typ := r.valueType(param.ChildByFieldName("type", lang))
+		if pattern != nil && pattern.Type(lang) == "rest_pattern" {
+			f.Values.RestParameters[at] = typ
 			break
 		}
-		typ := r.valueType(param.ChildByFieldName("type", lang))
 		f.Values.TypeArguments[at] = append(f.Values.TypeArguments[at], typ)
 	}
 }
@@ -112,7 +115,7 @@ func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) 
 	var operands []Span
 	expr := flow.Values[site]
 	explicit := len(flow.TypeArguments[site]) != 0
-	if len(args) > 0 && !args[0].Spread && (!explicit || expr.Op == ir.MethodResult) {
+	if len(args) > 0 && !args[0].Spread {
 		operands = make([]Span, 0, len(args))
 	}
 	for _, arg := range args {
@@ -127,6 +130,9 @@ func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) 
 				break
 			}
 			operands = append(operands, at)
+			if arg.NodeType == "number" {
+				r.recordIntegerArgument(at)
+			}
 			if arg.NodeType == "identifier" {
 				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
 				if !explicit {
@@ -141,6 +147,19 @@ func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) 
 	if len(operands) != 0 {
 		flow.Arguments[site] = operands
 	}
+}
+
+func (r *typeReader) recordIntegerArgument(at Span) {
+	text := string(r.f.Source[at.Start:at.End])
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 || strconv.Itoa(n) != text {
+		return
+	}
+	flow := r.f.Values
+	if flow.IntegerArguments == nil {
+		flow.IntegerArguments = map[Span]int{}
+	}
+	flow.IntegerArguments[at] = n
 }
 
 func acceptsContext(kind string) bool {
@@ -173,10 +192,6 @@ func (r *typeReader) recordExpressionContext(n *gts.Node) {
 		}
 	case "return_statement", "arrow_function":
 		r.returnContext(n)
-	case "arguments":
-		if ann := n.ChildByFieldName("return_type", lang); ann != nil && !n.HasError() && n.ChildByFieldName("type_parameters", lang) == nil {
-			flow.Results[at] = r.valueType(ann)
-		}
 	}
 	if flow.Contexts[at].Kind == 0 {
 		return
@@ -232,11 +247,21 @@ func (r *typeReader) recordExpressionContext(n *gts.Node) {
 		if n.ChildByFieldName("type_parameters", lang) != nil {
 			return
 		}
-		forEachUntypedParameter(n, lang, func(name *gts.Node, index int) {
-			if name.Type(lang) != "rest_pattern" {
-				flow.Contexts[syntax.NodeSpan(name)] = ir.TypeContext{Kind: ir.ParameterContext, Parent: at, Slot: index}
+		implicit := forEachUntypedParameter(n, lang, func(name *gts.Node, index int) {
+			edge := ir.TypeContext{Kind: ir.ParameterContext, Parent: at, Slot: index}
+			if name.Type(lang) == "rest_pattern" {
+				if name.NamedChildCount() != 1 || name.NamedChild(0).Type(lang) != "identifier" {
+					return
+				}
+				edge.Rest = true
+				name = name.NamedChild(0)
 			}
+			flow.Contexts[syntax.NodeSpan(name)] = edge
 		})
+		if parent := flow.Contexts[at]; parent.Kind == ir.ArgumentContext && implicit {
+			parent.ImplicitParameters = true
+			flow.Contexts[at] = parent
+		}
 	}
 }
 
@@ -244,23 +269,19 @@ func (r *typeReader) returnContext(value *gts.Node) {
 	lang, flow, at := r.lang, r.f.Values, syntax.NodeSpan(value)
 	for owner := value.Parent(); owner != nil; owner = owner.Parent() {
 		switch owner.Type(lang) {
+		case "generator_function", "generator_function_declaration":
+			return
 		case "function_declaration", "method_definition", "arrow_function", "function_expression":
 			typ := owner.ChildByFieldName("return_type", lang)
-			async := false
-			for i := 0; i < owner.ChildCount(); i++ {
-				if owner.Child(i).Type(lang) == "async" {
-					async = true
-					break
-				}
+			async, generator := functionModifiers(owner, lang)
+			if generator {
+				return
 			}
 			if typ != nil {
 				ann := r.valueType(typ)
-				if async && len(ann.Layers) > 0 && ann.Layers[0] == ir.PromiseLayer {
-					ann.Layers = ann.Layers[1:]
-				}
-				flow.Contexts[at] = ir.TypeContext{Kind: ir.AnnotationContext, Annotation: &ann}
-			} else if !async && flow.Contexts[syntax.NodeSpan(owner)].Kind != 0 {
-				flow.Contexts[at] = ir.TypeContext{Kind: ir.ReturnContext, Parent: syntax.NodeSpan(owner)}
+				flow.Contexts[at] = ir.TypeContext{Kind: ir.AnnotationContext, Annotation: &ann, Awaited: async}
+			} else if flow.Contexts[syntax.NodeSpan(owner)].Kind != 0 {
+				flow.Contexts[at] = ir.TypeContext{Kind: ir.ReturnContext, Parent: syntax.NodeSpan(owner), Awaited: async}
 			}
 			return
 		}

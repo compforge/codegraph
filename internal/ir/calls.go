@@ -1,8 +1,6 @@
 package ir
 
-import (
-	"iter"
-)
+import "iter"
 
 // CallSite records one application after semantic classification. The callee
 // can bind to an interface while dispatch contributes additional targets.
@@ -45,12 +43,68 @@ func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error 
 	return nil
 }
 
+// BindCallee refines an unresolved reference only when dispatch also
+// establishes the identity of the member read at this site.
+func (g *Graph) BindCallee(site *CallSite, targets []BindingTarget, limit int) error {
+	b := site.Callee
+	if b == nil || b.State != Unresolved || len(targets) == 0 {
+		return nil
+	}
+	if len(targets) > g.Remaining(limit) {
+		return ErrEvidenceLimit
+	}
+	b.Targets = targets
+	b.State = TargetState(targets)
+	b.Basis, b.Reason = "literal_member", ""
+	g.proofs += len(targets)
+	return nil
+}
+
+// BindResult records a call-to-body link, leaving the return operands
+// in the shared control flow summary.
+func (g *Graph) BindResult(at SourceLocation, callee Ref, limit int) error {
+	if g.Remaining(limit) < 1 {
+		return ErrEvidenceLimit
+	}
+	if g.ResultBindings == nil {
+		g.ResultBindings = make(map[SourceLocation]Ref)
+	}
+	g.ResultBindings[at] = callee
+	g.proofs++
+	return nil
+}
+
 // ArgumentBinding connects a positional argument to one declared parameter.
 // Both contextual typing and dispatch can use it once the callee is known.
 type ArgumentBinding struct {
 	Site   SourceLocation
 	Callee Ref
 	Slot   int
+}
+
+func (g *Graph) BindArgument(param SourceLocation, b ArgumentBinding, limit int) error {
+	if g.Remaining(limit) < 1 {
+		return ErrEvidenceLimit
+	}
+	if g.ParameterInputs == nil {
+		g.ParameterInputs = make(map[SourceLocation][]ArgumentBinding)
+	}
+	g.ParameterInputs[param] = append(g.ParameterInputs[param], b)
+	g.proofs++
+	return nil
+}
+
+// Operand returns no site when an omitted or spread argument obscures the slot.
+func (b ArgumentBinding) Operand(g *Graph) SourceLocation {
+	v := g.Scope.Files[b.Site.Path].Values
+	if v == nil {
+		return SourceLocation{}
+	}
+	args := v.Arguments[b.Site.Span]
+	if b.Slot >= len(args) {
+		return SourceLocation{}
+	}
+	return SourceLocation{Path: b.Site.Path, Span: args[b.Slot]}
 }
 
 func (b ArgumentBinding) Parameter(g *Graph) Type {

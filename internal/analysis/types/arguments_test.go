@@ -95,3 +95,54 @@ func TestInferArgumentProjection(t *testing.T) {
 		t.Fatal(got, reads)
 	}
 }
+
+// +case=Structural matching consumes the same budget as positional matching.
+// A repeated interface projection cannot prove its own type argument.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestInferArgumentStructuralProjection(t *testing.T) {
+	box := ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}
+	step := ir.TypeProjection{Symbol: box}
+	inputs := []ir.InferenceConstraint{{Path: []ir.TypeProjection{step}}}
+	shape := ir.Type{Structural: ir.ExpressionKey{Path: "app", Span: ir.Span{Start: 1, End: 5}}, Confidence: ir.Exact}
+	field := ir.TypeProjection{Property: "item"}
+	args := []ir.Span{shape.Structural.Span}
+	budget := ir.NewValueGraph(32)
+	reads := 0
+	p := Projection{
+		Charge:              budget.Charge,
+		PropertyConstraints: map[ir.SymbolID]ir.SlotConstraints{box: {0: {{Path: []ir.TypeProjection{field, step}}}}},
+		Read:                func(ir.ExpressionKey) (ir.Type, error) { return shape, nil },
+		Property: func(site ir.ExpressionKey, base ir.Type, name string) (ir.Type, error) {
+			reads++
+			if site != shape.Structural || name != "item" || !base.SameType(shape) {
+				t.Fatal(site, base, name)
+			}
+			return shape, nil
+		},
+	}
+	if got, err := p.InferArgument("app", args, inputs); err != nil || got.Known() || reads != 1 {
+		t.Fatal(got, err, reads)
+	}
+	p.PropertyConstraints[box][0][0].Path = []ir.TypeProjection{field}
+	if got, err := p.InferResult(shape.Structural, inputs); err != nil || got.Known() || reads != 1 {
+		t.Fatal(got, err, reads)
+	}
+	budget = ir.NewValueGraph(3)
+	p.Charge = budget.Charge
+	got, err := p.InferArgument("app", args, inputs)
+	var limit *ir.LimitError
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Known() || reads != 1 {
+		t.Fatal(got, err, reads)
+	}
+	budget = ir.NewValueGraph(16)
+	p.Charge = budget.Charge
+	p.Read = func(k ir.ExpressionKey) (ir.Type, error) {
+		if k.Role == ir.TypeArgument {
+			return ir.Type{}, nil
+		}
+		return ir.Type{Symbol: box, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "app", Span: args[0]}}, Confidence: ir.Exact}, nil
+	}
+	if got, err := p.InferArgument("app", args, inputs); err != nil || got.Known() || reads != 1 {
+		t.Fatal(got, err, reads)
+	}
+}

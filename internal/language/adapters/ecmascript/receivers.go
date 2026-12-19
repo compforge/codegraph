@@ -8,34 +8,72 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// +spec=Arrows inherit the enclosing receiver. Ordinary nested functions
-// and object methods start a new receiver scope.
-// +link=component://docs/languages.md#javascript--typescript--tsx
-func classReceiver(n *gts.Node, lang *gts.Language) (ir.ValueExpr, bool) {
-	for p := n.Parent(); p != nil; p = p.Parent() {
-		switch p.Type(lang) {
-		case "function_expression", "function_declaration", "generator_function", "generator_function_declaration", "class", "class_declaration", "class_static_block":
-			return ir.ValueExpr{}, false
+// +spec=Arrows inherit the enclosing receiver. Each ordinary function
+// owns a new receiver, even if its type is unknown.
+// +link=component://docs/analysis.md#接收者绑定
+func (r *typeReader) recordReceiver(n *gts.Node) {
+	lang, flow := r.lang, r.f.Values
+	child := n
+	for owner := n.Parent(); owner != nil; child, owner = owner, owner.Parent() {
+		switch owner.Type(lang) {
+		case "class", "class_declaration", "class_static_block":
+			return
 		case "method_definition", "public_field_definition":
-			body := p.Parent()
-			if body == nil || body.Type(lang) != "class_body" || body.Parent() == nil {
-				return ir.ValueExpr{}, false
+			// A computed member name executes outside the method body.
+			if child.Type(lang) == "computed_property_name" {
+				continue
 			}
-			name := body.Parent().ChildByFieldName("name", lang)
-			if name == nil {
-				return ir.ValueExpr{}, false
-			}
-			expr := ir.ValueExpr{Op: ir.ReceiverValue, Input: syntax.NodeSpan(name)}
-			for i := 0; i < p.ChildCount(); i++ {
-				if p.Child(i).Type(lang) == "static" {
-					expr.Layers = []ir.TypeLayer{ir.ClassValueLayer}
+		case "function_expression", "function_declaration", "generator_function", "generator_function_declaration":
+		default:
+			continue
+		}
+		at := syntax.NodeSpan(owner)
+		if _, ok := flow.Receivers[at]; !ok {
+			r.bindReceiver(at, r.implicitReceiver(owner))
+		}
+		flow.Values[syntax.NodeSpan(n)] = ir.ValueExpr{Op: ir.ReceiverValue, Input: at}
+		return
+	}
+}
+
+func (r *typeReader) bindReceiver(at Span, binding ir.ReceiverBinding) {
+	flow := r.f.Values
+	if flow.Receivers == nil {
+		flow.Receivers = map[Span]ir.ReceiverBinding{}
+	}
+	flow.Receivers[at] = binding
+}
+
+func (r *typeReader) implicitReceiver(owner *gts.Node) ir.ReceiverBinding {
+	lang := r.lang
+	parent := owner.Parent()
+	if parent == nil {
+		return ir.ReceiverBinding{}
+	}
+	switch owner.Type(lang) {
+	case "function_expression", "generator_function":
+		for parent.Type(lang) == "parenthesized_expression" {
+			parent = parent.Parent()
+		}
+		if parent.Type(lang) == "pair" && parent.Parent().Type(lang) == "object" {
+			return ir.ReceiverBinding{Object: syntax.NodeSpan(parent.Parent())}
+		}
+	case "method_definition", "public_field_definition":
+		if parent.Type(lang) == "object" {
+			return ir.ReceiverBinding{Object: syntax.NodeSpan(parent)}
+		}
+		if parent.Type(lang) == "class_body" {
+			binding := ir.ReceiverBinding{Class: syntax.NodeSpan(parent.Parent().ChildByFieldName("name", lang))}
+			for i := 0; i < owner.ChildCount(); i++ {
+				if owner.Child(i).Type(lang) == "static" {
+					binding.Static = true
 					break
 				}
 			}
-			return expr, true
+			return binding
 		}
 	}
-	return ir.ValueExpr{}, false
+	return ir.ReceiverBinding{}
 }
 
 func nullish(f *Facts, lang *gts.Language, n *gts.Node) bool {

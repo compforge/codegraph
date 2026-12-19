@@ -48,12 +48,15 @@ func Passes(language string) pass.Set {
 	if language == "typescript" || language == "tsx" {
 		passes[pass.ControlFlow] = flow.Lower
 		passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
+		passes[pass.MemberFlow] = flow.FindMemberFlow
 		passes[pass.GuardOperands] = rules.GuardOperands
 		passes[pass.FlowConditions] = flow.FindConditions
 		passes[pass.TypeNarrowing] = types.NarrowInstances
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures
 		passes[pass.Inference] = rules.Inference
+		passes[pass.Arguments] = flow.BindArguments
+		passes[pass.Dispatch] = module.Dispatch
 	}
 	return passes
 }

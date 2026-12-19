@@ -88,3 +88,55 @@ export function run(xs: (Row | Other)[], rows: Row[], seed: Total, groups: { ite
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=A container can be known before its element. The tested load
+// acquires an array shape and a separate predicate supplies the element.
+// +link=component://docs/analysis.md#部分类型信息
+func TestTypeScriptPartialTypes(t *testing.T) {
+	const model = `export class Row { save() {} }`
+	const api = `import { Row } from "../model/items"
+export function isRow(value: unknown): value is Row { return value instanceof Row }
+export function valid(value: unknown): boolean { return true }
+export function keep<T>(values: T[]): T[] { return values }
+export type Input = unknown
+export type Batch = ReadonlyArray<Input>
+export function load(): Promise<Batch> { throw 0 }`
+	const head = `import { isRow, valid, keep, load, Input, Batch } from "../api/list"
+import { Row } from "../model/items"
+export async function run(items: unknown[], input: Input, data: Record<string, unknown>,
+  rows: Row[], nested: unknown[][], batch: Batch, flag:boolean) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"filter", `for (const item of items.filter(isRow)) item.save()`, row},
+		{"predicate only", `items.filter(valid).find(isRow)?.save()`, row},
+		{"read only alias", `batch.find(isRow)?.save()`, row},
+		{"generic", `keep(items).filter(isRow)[0].save()`, row},
+		{"nested", `nested[0].filter(isRow)[0].save()`, row},
+		{"await", `(await load()).find(isRow)?.save()`, row},
+		{"mapping", `items.map(() => new Row())[0].save()`, row},
+		{"map value", `const map:Map<string,unknown[]> = missing; map.get("items")?.find(isRow)?.save()`, row},
+		{"no predicate", `items.filter(valid)[0].save()`, nil},
+		{"missing input", `const missingItems:Missing[] = missing; missingItems.filter(isRow)[0].save()`, nil},
+		{"guard", `if (Array.isArray(input)) input.filter(isRow)[0].save()`, row},
+		{"guarded field", `if (!Array.isArray(data.items)) return; data.items.filter(isRow)[0].save()`, row},
+		{"guard preserves elements", `if (Array.isArray(rows)) rows[0].save()`, row},
+		{"guard alone", `if (Array.isArray(input)) input[0].save()`, nil},
+		{"no guard", `input.filter(isRow)[0].save()`, nil},
+		{"negative", `if (!Array.isArray(input)) input.filter(isRow)[0].save()`, nil},
+		{"join", `if (Array.isArray(input)) {} input.filter(isRow)[0].save()`, nil},
+		{"different path", `if (Array.isArray(data.items)) data.other.filter(isRow)[0].save()`, nil},
+		{"assignment", `if (Array.isArray(input)) { input=data; input.filter(isRow)[0].save() }`, nil},
+		{"field store", `if (Array.isArray(data.items)) { data.items=input; data.items.filter(isRow)[0].save() }`, nil},
+		{"shadowed", `const Array={isArray(x:unknown){return true}}; if(Array.isArray(input)) input.filter(isRow)[0].save()`, nil},
+		{"other guard", `if (other.isArray(input)) input.filter(isRow)[0].save()`, nil},
+		{"top union", `const x:Row[] | unknown = input; x.filter(isRow)[0].save()`, nil},
+		{"top intersection", `const x:Row[] & unknown = rows; x[0].save()`, row},
+		{"partial union", `(flag ? rows : items).filter(isRow)[0].save()`, row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

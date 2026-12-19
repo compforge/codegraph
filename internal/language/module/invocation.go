@@ -52,6 +52,19 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 	var t, receiver ir.Type
 	var err error
 	switch call.Op {
+	case ir.ConstructedType:
+		instance, err := v.declared(f, call, read)
+		class := instance.Symbol.Anchor
+		if err != nil || !class.IsDeclaration() {
+			return ir.Type{}, ir.Type{}, err
+		}
+		owner := v.files[class.Path]
+		if owner.Values != nil {
+			if i, ok := owner.Values.Constructors[owner.Declarations[class.Declaration].NameSpan]; ok {
+				ctor := ir.DeclarationRef(class.Path, i)
+				t = v.functionType(bindingTarget{Ref: ctor, Confidence: instance.Confidence}, v.callBindings(class, instance.Application))
+			}
+		}
 	case ir.CallResult:
 		t, err = v.operandSignature(f, call.Input, read)
 	case ir.MethodResult:
@@ -62,7 +75,16 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 		}
 		selected := member(memberKey(f, call))
 		receiver = selected.Receiver
-		if _, ok := v.libraryMethod(receiver, call.Name); ok || receiver.Compound != nil {
+		if receiver.Intrinsic == ir.Tuple && len(receiver.Layers) == 0 && len(receiver.Filters) == 0 {
+			if _, ok := v.library.Array.Methods[call.Name]; ok {
+				element, err := v.projection(read).Yield(receiver, ir.SyncIteration)
+				if err != nil || !element.Known() {
+					return ir.Type{}, ir.Type{}, err
+				}
+				receiver = types.ArrayOf(element)
+			}
+		}
+		if _, ok := v.libraryMethod(receiver, call.Name); ok || receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
 			break
 		}
 		t, err = v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
@@ -91,7 +113,7 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 	if model, ok := v.libraryMethod(receiver, call.Name); ok {
 		return libraryCall(f, receiver, call, model).Result(v.evaluation(read), v.predicateType)
 	}
-	if receiver.Compound != nil {
+	if receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
 		selected := selectUse(v.files, member(memberKey(f, call)), pkg.Calls)
 		return v.memberResult(selected, call.Op, ir.SourceLocation{Path: f.Path, Span: call.Application}, read)
 	}
@@ -116,7 +138,7 @@ func (v *valueResolver) invoke(t ir.Type, site ir.SourceLocation, read inference
 		}
 		return types.Join(parts), nil
 	}
-	result, err := v.signatureProjection(v.atCall(t, site), ir.ReturnType, read)
+	result, err := v.signatureResult(v.atCall(t, site), read)
 	result.Confidence = result.Confidence.Weaker(t.Confidence)
 	return result, err
 }

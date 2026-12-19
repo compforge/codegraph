@@ -90,7 +90,7 @@ class Overloaded {
   visit(fn: (x: Item) => void) {}
 }
 function second(key: string, fn: (x: Item) => void) {}
-function many(...fns: ((x: Item) => void)[]) {}
+function many(...fns: unknown[]) {}
 function generic<T>(fn: (x: T) => void) {}
 function run(side: Left | Right, args: any[]) {
   visit((a: unknown) => a.label)
@@ -291,5 +291,167 @@ export function run(flag:boolean) {
 		{"spread", `const tuple:[Spec<Row>,Spec<Other>]=[...items,{run:x=>x.save()}]`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
+	}
+}
+
+// +case=The expected signature supplies positions across a fixed prefix
+// and a rest parameter, including a parameter list projected from a method.
+// +link=component://docs/analysis.md#形参位置与剩余参数
+func TestContextualRestParameters(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }
+export interface Job<T> { run(key: string, rows: readonly T[]): void }
+export interface Batch extends Job<Row> {}`
+	const api = `import { Row, Other, Batch } from "../model/items"
+export type Forward<E extends { run: (...args:any[]) => void }> = (...args: Parameters<E["run"]>) => void
+export function register(options: { inspect: Forward<Batch> }) {}
+export function configure(options: Omit<Batch,"run"> & { inspect: Forward<Batch> }) {}
+export function listen(...args: [key:string, cb: (row:Row) => void]) {}
+export function many(...fns: ((row: Row) => void)[]) {}
+export function mixed(first: string, ...args: [Other, Row]) {}
+export type List<T> = (key:string, ...rows:T[]) => void
+export type Pair<T> = (...args:[unknown,T]) => void`
+	const head = `import { Row, Other, Batch } from "../model/items"
+import { register, configure, listen, many, mixed, List, Pair, Forward } from "../api/list"
+export function check() {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, expr string
+		want       []string
+	}{
+		{"tuple", `const f:(...args:[string,Row])=>void=(k,r)=>r.save()`, row},
+		{"generic tuple", `const f:Pair<Row>=(k,r)=>r.save()`, row},
+		{"uniform", `const f:List<Other>=(k,r,s)=>s.save()`, other},
+		{"prefix", `const f:(v:Row,...args:Unknown)=>void=r=>r.save()`, row},
+		{"after prefix", `const f:(v:Row,...args:[Other])=>void=(v,r)=>r.save()`, other},
+		{"tuple call", `listen("k", r=>r.save())`, row},
+		{"uniform call", `many(r=>r.save(), s=>s.save())`, []string{"Row.save", "Row.save"}},
+		{"forward", `const f:Forward<Batch>=(k,rows)=>rows.map(r=>r.save())`, row},
+		{"member", `register({ inspect:(k,rows)=>rows.map(r=>r.save()) })`, row},
+		{"intersection", `configure({ inspect:(k,rows)=>rows.map(r=>r.save()) })`, row},
+		{"query", `const f:typeof mixed=(k,o,r)=>r.save()`, row},
+		{"tuple projection", `const f:(...args:Parameters<typeof mixed>)=>void=(k,o,r)=>o.save()`, other},
+		{"array projection", `const f:(...args:Parameters<(...xs:Row[])=>void>)=>void=(a,b)=>b.save()`, row},
+		{"rest binding", `const f:(a:string, r:Row)=>void=(...xs)=>xs[1].save()`, row},
+		{"skip fixed", `const f:(a:string, r:Row)=>void=(k,...xs)=>xs[0].save()`, row},
+		{"skip tuple", `const f:(a:string,...args:[Other,Row])=>void=(k,o,...xs)=>xs[0].save()`, row},
+		{"skip uniform", `const f:List<Row>=(k,r,...xs)=>xs[0].save()`, row},
+		{"explicit rest", `const f:Pair<Row>=(...xs:[unknown,Other])=>xs[1].save()`, other},
+		{"forward rest binding", `register({inspect:(...xs)=>xs[1].map(r=>r.save())})`, row},
+		{"rest not one value", `const f:(r:Row)=>void=(...xs)=>xs.save()`, nil},
+		{"no prefix collapse", `const f:List<Row>=(...xs)=>xs[0].save()`, nil},
+		{"uniform tail", `const f:List<Row>=(...xs)=>xs[5].save()`, row},
+		{"unknown prefix", `const f:(a:unknown,...args:[Other,Row])=>void=(...xs)=>xs[2].save()`, row},
+		{"named rest body", `function saveAll(...xs:Row[]) {xs[0].save()}`, row},
+		{"overload", `function use(k:string,cb:(o:Other)=>void):void; function use(...args:[string,(r:Row)=>void]) {} use("k",r=>r.save())`, nil},
+		{"unresolved rest", `const f:(k:Row,...args:Unknown)=>void=(k,r)=>r.save()`, nil},
+		{"spread before", `listen(...values,r=>r.save())`, nil},
+		{"explicit wins", `const f:Pair<Row>=(k,r:Other)=>r.save()`, other},
+		{"invalid", `const f:(...args:Row)=>void=r=>r.save()`, nil},
+		{"unknown slot", `const f:Pair<Row>=(k,r)=>k.save()`, nil},
+		{"past end", `const f:Pair<Row>=(k,r,x)=>x.save()`, nil},
+		{"cycle", `type Self=(...args:Parameters<Self>)=>void; const f:Self=r=>r.save()`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
+	}
+}
+
+// +case=An async factory supplies the expected type of its returned value.
+// Assignment takes its contract from the target, independent of prior stores.
+// +link=component://docs/analysis.md#上下文类型
+func TestCallbackResultAndAssignmentContext(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }
+export type Handler<T> = (row:T) => void
+export type Task<T> = Promise<Handler<T>>
+export interface Factory<T> { build(): Task<T> }
+export interface Hooks<T> { run: Handler<T>; nested: { run: Handler<T> } }`
+	const api = `import { Row, Handler, Factory } from "../model/items"
+export function register(factory: Factory<Row>) {}
+export function create(build: () => Promise<Handler<Row>>) {}`
+	const head = `import { Row, Other, Factory, Handler, Hooks, Task } from "../model/items"
+import { register, create } from "../api/list"
+export function run(hooks: Hooks<Row>, handler: Handler<Row>, flag:boolean, key:string){
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"async expression", "create(async () => x => x.save())", row},
+		{"async return", "create(async function(){ return x => x.save() })", row},
+		{"async method", "register({ async build(){ return x => x.save() } })", row},
+		{"async property", "register({build: async () => async x => x.save()})", row},
+		{"typed async property", "const f:Factory<Row>={build:async () => x => x.save()}", row},
+		{"explicit alias", "async function make(): Task<Row> { return x => x.save() }", row},
+		{"nested promises", "const f:()=>Promise<Promise<Handler<Row>>> = async () => x => x.save()", row},
+		{"async object", "const f:()=>Promise<Hooks<Row>> = async () => ({run:x=>x.save(), nested:hooks.nested})", row},
+		{"async array", "const f:()=>Promise<Handler<Row>[]> = async () => [x=>x.save()]", row},
+		{"async conditional", "create(async () => flag ? (x => x.save()) : handler)", row},
+		{"sync promise", "create(() => x => x.save())", nil},
+		{"not an array item", "const f:()=>Promise<Handler<Row>[]> = async () => x=>x.save()", nil},
+		{"explicit result", "create(async (): Task<Other> => x => x.save())", []string{"Other.save"}},
+		{"explicit parameter", "create(async () => (x:Other) => x.save())", []string{"Other.save"}},
+		{"missing contract", "const make = async () => x => x.save()", nil},
+		{"assigned variable", "let fn:Handler<Row>; fn=x=>x.save()", row},
+		{"assigned parameter", "handler=x=>x.save()", row},
+		{"assigned member", "hooks.run=x=>x.save()", row},
+		{"assigned nested member", "hooks.nested.run=x=>x.save()", row},
+		{"assigned static member", "hooks['run']=x=>x.save()", row},
+		{"assigned object", "hooks.nested={run:x=>x.save()}", row},
+		{"assigned array", "let fns:Handler<Row>[]; fns=[x=>x.save()]", row},
+		{"assigned factory", "let make:()=>Task<Row>; make=async()=>x=>x.save()", row},
+		{"assigned annotated", "hooks.run=(x:Other)=>x.save()", []string{"Other.save"}},
+		{"assigned shadowed", "{let handler:Handler<Other>; handler=x=>x.save()}", []string{"Other.save"}},
+		{"assigned unknown", "let fn; fn=handler; fn=x=>x.save()", nil},
+		{"assigned missing", "hooks.missing=x=>x.save()", nil},
+		{"assigned computed", "hooks[key]=x=>x.save()", nil},
+		{"assigned ambiguous", "let obj:Hooks<Row>|Hooks<Other>; obj.run=x=>x.save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}
+
+// +case=The bound supplies a literal's context while the literal supplies
+// the inferred result. An explicit type argument owns both projections.
+// +link=component://docs/analysis.md#上下文类型
+func TestConstrainedLiteralContext(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }
+export interface Task<T> { run(row: T): void }
+export interface Entry { tasks?: readonly Task<Row>[] }
+export interface Group { rows: Row[] }`
+	const api = `import { Task, Row, Entry, Group } from "../model/items"
+export function list<const T extends readonly Entry[]>(items:T):T { return items }
+export function use<T extends Task<Row>>(item:T):T { return item }
+export function visit<T extends (group:Group)=>void>(fn:T) {}
+export function attach<A,T extends Task<A>>(sample:A, task:T) {}
+export function open<T>(task:T) {}
+export class Registry<A> { add<T extends Task<A>>(task:T) {} set(value:A) {} }`
+	const head = `import { Row, Other, Task } from "../model/items"
+import { list, use, visit, attach, open, Registry } from "../api/list"
+export function run(row:Row, other:Other, registry:Registry<Row>){
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"array", "list([{tasks:[{run:x=>x.save()}]}])", row},
+		{"object", "use({run:x=>x.save()})", row},
+		{"method", "use({run(x){ x.save() }})", row},
+		{"callback", "visit(group=>group.rows.filter(x=>true).map(x=>x.save()))", row},
+		{"sibling argument", "attach(row,{run:x=>x.save()})", row},
+		{"receiver", "registry.add({run:x=>x.save()})", row},
+		{"receiver slot", "new Registry<Task<Row>>().set({run:x=>x.save()})", row},
+		{"unresolved explicit", "use<Missing>({run:x=>x.save()})", nil},
+		{"explicit", "use<Task<Other>>({run:x=>x.save()})", []string{"Other.save"}},
+		{"explicit parameter", "use({run:(x:Other)=>x.save()})", []string{"Other.save"}},
+		{"actual result", "use({run:x=>x.save(),extra:other}).extra.save()", []string{"Other.save", "Row.save"}},
+		{"unbounded", "open({run:x=>x.save()})", nil},
+		{"missing sibling", "attach(missing(),{run:x=>x.save()})", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
 	}
 }

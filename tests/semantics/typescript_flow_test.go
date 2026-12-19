@@ -87,6 +87,8 @@ func TestTypeScriptReachingCalls(t *testing.T) {
 		name, body string
 		want       []string
 	}{
+		{"closure after assignment", "let f = a; f=b; const later=()=>f()", []string{"0:b"}},
+		{"closure before assignment", "let f = a; const later=()=>f(); f=b", nil},
 		{"sequential", "let f = a; f(); f = b; f()", []string{"0:a", "1:b"}},
 		{"branch", "let f = a; if(flag) { f = b; f() } f()", []string{"0:b", "1:a", "1:b"}},
 		{"both arms", "let f; if(flag) f = a; else f = b; f()", []string{"0:a", "0:b"}},
@@ -198,6 +200,7 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 	}{
 		{"switch", `switch(x.kind){ case "a": x.onlyA; break; case "b": case "c": x.onlyB; break }`, []string{"A.onlyA", "B.onlyB"}},
 		{"switch middle default", `switch(x.kind){case "b":return; default:x.onlyA; break; case "c":x.onlyB}`, []string{"A.onlyA", "B.onlyB"}},
+		{"destructuring preserves exclusion", `if(x.kind==="a") return; const {code}=x; x.label`, []string{"B.label"}},
 		{"switch bypass", `switch(x.kind){case "c": case "b":return} x.onlyA`, []string{"A.onlyA"}},
 		{"switch partial exclusion", `switch(x.kind){case "b":return} x.onlyA`, nil},
 		{"switch fallthrough", `switch(x.kind){case "a": x.onlyA; case "b": x.onlyB; x.label; break}`, []string{"A.label", "A.onlyA", "B.label"}},
@@ -296,5 +299,71 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 				}
 			}
 		})
+	}
+}
+
+// +case=Only a guard on the same value at every continuing predecessor
+// can remove an absent property from the receiver of a cross-file call.
+// +link=component://docs/analysis.md#空值收窄
+func TestNullishNarrowing(t *testing.T) {
+	const model = `export class Row { ready=true; save(){} onlyA(){} }
+export class Other { save(){} }`
+	const head = `import {Row,Other} from "../model/items"
+export function run(row:Row, other:Other, flag:boolean, key:string) {
+ const x = flag ? {item:row, alt:row} : {}
+ const item = x.item
+ `
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"truth", "if(item) item.save()", row},
+		{"guarded chain", "if(item?.ready)item.save()", row},
+		{"chain equality", "if(x.item?.ready===true)x.item.save()", row},
+		{"chain missing", "if(x.item?.ready===undefined)x.item.save()", nil},
+		{"chain strict null", "if(item?.ready!==null)item.save()", nil},
+		{"chain defined", "if(item?.ready!==undefined)item.save()", row},
+		{"short circuited", "if(item===undefined)item?.save()", nil},
+		{"parentheses", "if((item)!==(undefined))item.save()", row},
+		{"exit", "if(!item)return; item.save()", row},
+		{"negated else", "if(!item){}else item.save()", row},
+		{"and", "item && item.save()", row},
+		{"or", "!item || item.save()", row},
+		{"ternary", "return item ? item.save() : null", row},
+		{"loop", "while(item){item.save();break}", row},
+		{"throw", "if(item===undefined)throw 0; item.save()", row},
+		{"reverse", "if(undefined!==item)item.save()", row},
+		{"loose null", "if(item!=null)item.save()", row},
+		{"loose undefined", "if(undefined==item)return; item.save()", row},
+		{"strict null", "if(item!==null)item.save()", nil},
+		{"strict pair", "if(item!==null && item!==undefined)item.save()", row},
+		{"shadowed undefined", "{const undefined=row; if(item!==undefined)item.save()}", nil},
+		{"null branch", "if(item===undefined)item.save()", nil},
+		{"falsy", "if(!item)item.save()", nil},
+		{"unguarded join", "if(item){} item.save()", nil},
+		{"partial path", "if(flag && !item)return; item.save()", nil},
+		{"mixed proofs", "if(flag){if(!item)return}else if(item===undefined)return; item.save()", row},
+		{"different exclusions", "if(flag){if(item===null)return}else if(item===undefined)return; item.save()", nil},
+		{"guarded alias", "if(item){const v=item; v.save()}", row},
+		{"unguarded alias", "const v=item; if(item)v.save()", nil},
+		{"shadowed receiver", "if(item){const item=x.alt; item.save()}", nil},
+		{"reassignment", "let v=x.item; if(v){v=x.alt; v.save()}", nil},
+		{"path", "if(x.item)x.item.save()", row},
+		{"path exit", "if(x.item==null)return; x.item.save()", row},
+		{"nested path", "const box={x}; if(box.x.item!==undefined)box.x.item.save()", row},
+		{"other path", "if(x.item)x.alt.save()", nil},
+		{"other root", "const y=x; if(x.item)y.item.save()", nil},
+		{"static key", "if(x['item'])x.item.save()", row},
+		{"computed key", "if(x[key])x.item.save()", nil},
+		{"dotted key", "const box={x,'x.item':row}; if(box['x.item'])box.x.item.save()", nil},
+		{"mutated path", "if(x.item){x.item=x.alt; x.item.save()}", nil},
+		{"array element", "const items=[item]; if(items)items[0].save()", nil},
+		{"array receiver", "const a=flag?{items:[row]}:{}; if(a.items)a.items[0].save()", row},
+		{"all present", "const u=flag?{item:row}:key?{item:other}:{}; if(u.item)u.item.save()", []string{"Other.save", "Row.save"}},
+		{"partial operation", "const u=flag?{item:row}:key?{item:other}:{}; if(u.item)u.item.onlyA()", nil},
+		{"unresolved", "const u=flag?{item:row}:missing(); if(u.item)u.item.save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, "export {}", head+tc.body+"\n}", tc.want) })
 	}
 }

@@ -13,11 +13,18 @@ type flowReader struct {
 	program        *ir.StructuredFlow
 	parameters     map[Span][]ir.FlowAction
 	collectReturns bool
+	body           Span
+	capture        func(ir.FlowAccess)
+	capturedWrites map[ir.FlowVariable]bool
+	fieldWrites    map[Span]map[string]bool
 }
 
 func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 	program := ir.StructuredFlow{{}}
-	r := flowReader{file: f, lang: tree.Language(), program: &program, parameters: map[Span][]ir.FlowAction{}}
+	r := flowReader{
+		file: f, lang: tree.Language(), program: &program,
+		parameters: map[Span][]ir.FlowAction{}, capturedWrites: map[ir.FlowVariable]bool{},
+	}
 	// Parameters enter the function already initialized, before block locals.
 	for _, b := range f.Lexical.Bindings {
 		if b.Kind != "parameter" || f.Lexical.Scopes[b.Scope].Kind != "function" {
@@ -27,7 +34,34 @@ func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 		r.parameters[owner] = append(r.parameters[owner], ir.FlowAccess{Kind: ir.StoreName, Span: b.NameSite, Variable: ir.FlowVariable{Name: b.Name, Scope: b.Scope}})
 	}
 	var module []ir.FlowAction
+	if len(f.Values.FieldInitializers) != 0 {
+		r.fieldWrites = map[Span]map[string]bool{}
+	}
 	r.walk(tree.RootNode(), &module)
+	// A readonly field can still be assigned in its constructor.
+	if len(r.fieldWrites) != 0 {
+		for _, d := range f.Declarations {
+			if d.Kind == "field" && d.Parent >= 0 {
+				writes := r.fieldWrites[f.Declarations[d.Parent].NameSpan]
+				if writes[""] || writes[d.Name] {
+					delete(f.Values.FieldInitializers, d.NameSpan)
+				}
+			}
+		}
+	}
+	// Independent bodies have no execution order. A nested writer can
+	// replace a captured value even when the outer CFG sees no store.
+	if len(r.capturedWrites) != 0 {
+		for site := range f.Values.WriteSources {
+			if _, member := f.Values.MemberWrites[site]; member {
+				continue
+			}
+			name := string(f.Source[site.Start:site.End])
+			if bs := f.Lexical.Lookup(name, site); len(bs) == 1 && r.capturedWrites[ir.FlowVariable{Name: name, Scope: bs[0].Scope}] {
+				delete(f.Values.WriteSources, site)
+			}
+		}
+	}
 	program[0].Actions = module
 	return program
 }
@@ -35,7 +69,7 @@ func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 // Imports and hoisted declarations already have stable lexical identities.
 // Only local storage participates in flow-sensitive writes and guards.
 func (r flowReader) variable(n *gts.Node) (ir.FlowVariable, bool) {
-	if n != nil && n.Type(r.lang) == "identifier" {
+	if n != nil && (n.Type(r.lang) == "identifier" || n.Type(r.lang) == "shorthand_property_identifier_pattern") {
 		name := n.Text(r.file.Source)
 		bs := r.file.Lexical.Lookup(name, syntax.NodeSpan(n))
 		if len(bs) == 1 && (bs[0].Kind == "local" || bs[0].Kind == "parameter") {
@@ -55,7 +89,7 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	case "import_statement", "type_annotation", "type_alias_declaration", "interface_declaration", "type_arguments", "type_parameters", "comment":
 		return
 	case "function_declaration", "generator_function_declaration", "function_expression", "generator_function", "arrow_function", "method_definition":
-		r.function(n, field("body"))
+		r.function(n, field("body"), out)
 		return
 	case "if_statement", "ternary_expression":
 		r.split(field("condition"), field("consequence"), field("alternative"), out)
@@ -70,8 +104,7 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 				r.split(field("left"), nil, field("right"), out)
 				return
 			case "??":
-				r.walk(field("left"), out)
-				*out = append(*out, ir.FlowInvalidation{Barrier: ir.InvalidateAll})
+				r.fallback(n, out)
 				return
 			}
 		}
@@ -132,13 +165,21 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	case "unary_expression":
 		if op := field("operator"); op != nil && op.Text(r.file.Source) == "delete" {
 			r.walk(field("argument"), out)
-			r.memberWrite(field("argument"), out)
+			r.memberWrite(field("argument"), nil, out)
 			return
 		}
 	case "identifier":
 		if v, ok := r.variable(n); ok {
-			*out = append(*out, ir.FlowAccess{Kind: ir.LoadName, Variable: v, Span: syntax.NodeSpan(n)})
+			read := ir.FlowAccess{Kind: ir.LoadName, Variable: v, Span: syntax.NodeSpan(n)}
+			*out = append(*out, read)
+			if r.capture != nil && v.Scope != 0 && r.captured(v) {
+				read.Kind = ir.CaptureName
+				r.capture(read)
+			}
 		}
+		return
+	case "assignment_pattern", "object_assignment_pattern":
+		r.fallback(n, out)
 		return
 	case "variable_declarator", "assignment_expression", "augmented_assignment_expression", "update_expression":
 		left, right := field("left"), field("right")
@@ -148,36 +189,100 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 		if kind == "update_expression" {
 			left = field("argument")
 		}
+		for left != nil && left.Type(r.lang) == "parenthesized_expression" && left.NamedChildCount() == 1 {
+			left = left.NamedChild(0)
+		}
+		if kind == "variable_declarator" && left != nil && left.Type(r.lang) != "identifier" {
+			// A destructuring declaration introduces fresh bindings. Only
+			// assignment to an existing pattern can replace earlier values.
+			r.walk(right, out)
+			r.walk(left, out)
+			return
+		}
 		if left != nil && left.Type(r.lang) != "identifier" {
 			r.walk(left, out)
 		}
 		r.walk(right, out)
 		if v, ok := r.variable(left); ok {
 			site := syntax.NodeSpan(left)
-			*out = append(*out, ir.FlowAccess{Kind: ir.StoreName, Variable: v, Span: site})
+			*out = append(*out, r.store(v, site))
 			// Immutable aliases already have an initializer in ValueFlow.
-			copyValue := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != ir.AliasValue
-			if copyValue && right != nil {
-				input := syntax.InitializerSite(right, r.lang)
-				expr := r.file.Values.Values[input]
-				if right.Type(r.lang) == "identifier" {
-					expr = ir.ValueExpr{Op: ir.ValueName, Name: right.Text(r.file.Source)}
-				}
-				switch expr.Op {
-				case ir.ValueName, ir.MemberValue, ir.ChoiceValue, ir.AliasValue:
-					r.file.Values.RecordCopy(site, input, expr)
-				}
+			hasSource := kind == "assignment_expression" || kind == "variable_declarator" && r.file.Values.Values[site].Op != ir.AliasValue
+			if hasSource && right != nil {
+				r.recordWrite(site, right)
 			}
 		} else if left != nil && (left.Type(r.lang) == "member_expression" || left.Type(r.lang) == "subscript_expression") {
-			r.memberWrite(left, out)
+			if kind != "assignment_expression" {
+				right = nil
+			}
+			r.memberWrite(left, right, out)
 		} else if left != nil && (left.Type(r.lang) == "array_pattern" || left.Type(r.lang) == "object_pattern") {
-			*out = append(*out, ir.FlowInvalidation{Barrier: ir.InvalidateAll})
+			r.patternWrites(left, out)
 		}
 		return
 	}
 	for i := 0; i < n.NamedChildCount(); i++ {
 		r.walk(n.NamedChild(i), out)
 	}
+	if kind == "call_expression" {
+		r.callArguments(n, out)
+	}
+}
+
+// Destructuring can replace captured storage in another body. Record
+// each target as a write without claiming a source for its projected value.
+func (r flowReader) patternWrites(left *gts.Node, out *[]ir.FlowAction) {
+	patternTargets(left, r.lang, func(target *gts.Node) {
+		if v, ok := r.variable(target); ok {
+			*out = append(*out, r.store(v, syntax.NodeSpan(target)))
+		} else {
+			r.memberWrite(target, nil, out)
+		}
+	})
+}
+
+func (r flowReader) recordWrite(site Span, right *gts.Node) {
+	input := syntax.InitializerSite(right, r.lang)
+	expr := r.file.Values.Values[input]
+	if right.Type(r.lang) == "identifier" {
+		expr = ir.ValueExpr{Op: ir.ValueName, Name: right.Text(r.file.Source)}
+	}
+	if expr.Op != 0 {
+		r.file.Values.RecordWrite(site, input, expr)
+	}
+}
+
+func (r flowReader) captured(v ir.FlowVariable) bool {
+	scope := r.file.Lexical.Scopes[v.Scope]
+	return r.body.End != 0 && (scope.Start < r.body.Start || scope.End > r.body.End)
+}
+
+func (r flowReader) store(v ir.FlowVariable, site Span) ir.FlowAccess {
+	if r.captured(v) {
+		r.capturedWrites[v] = true
+	}
+	return ir.FlowAccess{Kind: ir.StoreName, Variable: v, Span: site}
+}
+
+// Nullish coalescing and destructuring defaults conditionally evaluate
+// the right operand. Neither condition proves truthiness of the left.
+func (r flowReader) fallback(n *gts.Node, out *[]ir.FlowAction) {
+	r.walk(n.ChildByFieldName("left", r.lang), out)
+	r.defaultValue(n, n.ChildByFieldName("right", r.lang), out)
+}
+
+func (r flowReader) defaultValue(n, value *gts.Node, out *[]ir.FlowAction) {
+	branch := &ir.FlowBranch{Condition: &ir.BranchCondition{Site: syntax.NodeSpan(n)}}
+	r.walk(value, &branch.Yes)
+	// With only loads, both exits have identical state. Each load
+	// sees that same input whenever the fallback is evaluated.
+	for _, action := range branch.Yes {
+		if access, ok := action.(ir.FlowAccess); !ok || access.Kind != ir.LoadName {
+			*out = append(*out, branch)
+			return
+		}
+	}
+	*out = append(*out, branch.Yes...)
 }
 
 func (r flowReader) split(condition, yes, no *gts.Node, out *[]ir.FlowAction) {
@@ -223,7 +328,12 @@ func (r flowReader) test(n *gts.Node) *ir.BranchTest {
 	if n == nil || n.HasError() {
 		return nil
 	}
-	if n.Type(r.lang) == "member_expression" {
+	switch n.Type(r.lang) {
+	case "call_expression":
+		return r.arrayTest(n)
+	case "identifier", "subscript_expression":
+		return r.receiverTest(n, ir.Predicate{Kind: ir.Truthiness}, false)
+	case "member_expression":
 		return r.memberTest(n, ir.Predicate{Kind: ir.Truthiness}, false)
 	}
 	if n.Type(r.lang) != "binary_expression" {
@@ -233,19 +343,17 @@ func (r flowReader) test(n *gts.Node) *ir.BranchTest {
 	if op == nil {
 		return nil
 	}
-	switch op.Text(r.file.Source) {
+	operator := op.Text(r.file.Source)
+	switch operator {
 	case "in":
 		key, ok := literal(n.ChildByFieldName("left", r.lang), r.lang, r.file.Source)
 		if !ok || key.Kind != "string" || key.Value == "" {
 			return nil
 		}
 		return r.receiverTest(n.ChildByFieldName("right", r.lang), ir.Predicate{Kind: ir.PropertyPresence, Member: key.Value}, false)
-	case "===", "!==":
+	case "===", "!==", "==", "!=":
 		left, right := n.ChildByFieldName("left", r.lang), n.ChildByFieldName("right", r.lang)
-		if right != nil && right.Type(r.lang) == "member_expression" {
-			left, right = right, left
-		}
-		return r.discriminant(left, right, op.Text(r.file.Source) == "!==")
+		return r.equalityTest(left, right, operator)
 	case "instanceof":
 	default:
 		return nil
@@ -284,17 +392,19 @@ func (r flowReader) loop(n *gts.Node, out *[]ir.FlowAction) {
 		loop.Condition = &ir.BranchCondition{Site: syntax.NodeSpan(condition)}
 		left := field("left")
 		if v, ok := r.variable(left); ok {
-			loop.Body = append(loop.Body, ir.FlowAccess{Kind: ir.StoreName, Variable: v, Span: syntax.NodeSpan(left)})
+			loop.Body = append(loop.Body, r.store(v, syntax.NodeSpan(left)))
 		} else if left != nil && left.Type(r.lang) != "identifier" {
-			loop.Body = append(loop.Body, ir.FlowInvalidation{Barrier: ir.InvalidateAll})
+			// Lexical patterns create fresh per-iteration bindings. Their
+			// defaults can still write through to an enclosing variable.
+			r.walk(left, &loop.Body)
+			if field("kind") == nil {
+				r.patternWrites(left, &loop.Body)
+			}
 		}
 	} else {
 		r.walk(field("initializer"), out)
 		loop.Condition = r.condition(condition)
-		test := condition
-		for test != nil && test.Type(r.lang) == "parenthesized_expression" && test.NamedChildCount() == 1 {
-			test = test.NamedChild(0)
-		}
+		test := r.unparenthesize(condition)
 		switch {
 		case test == nil || test.Type(r.lang) == "empty_statement" || test.Type(r.lang) == "true":
 			loop.Mode = ir.AlwaysLoop
@@ -307,37 +417,82 @@ func (r flowReader) loop(n *gts.Node, out *[]ir.FlowAction) {
 	*out = append(*out, loop)
 }
 
-func (r flowReader) function(n, body *gts.Node) {
+func (r flowReader) function(n, body *gts.Node, out *[]ir.FlowAction) {
 	if body == nil {
 		return
 	}
-	fn := ir.FlowBody{Actions: r.parameters[syntax.NodeSpan(n)]}
+	// A function expression has an evaluation point. Hoisted declarations
+	// cannot borrow definitions from the position where they are written.
+	parent := r
+	r.capture = nil
+	switch n.Type(r.lang) {
+	case "arrow_function", "function_expression":
+		r.capture = func(read ir.FlowAccess) {
+			// A nested closure refers to the same outer storage. Stop at
+			// the first boundary without a known creation point.
+			if parent.captured(read.Variable) {
+				if parent.capture != nil {
+					parent.capture(read)
+				}
+				return
+			}
+			*out = append(*out, read)
+		}
+	}
+	r.body = syntax.NodeSpan(n)
+	fn := ir.FlowBody{Actions: r.parameters[r.body]}
+	// Parameter defaults execute in the deferred body and can modify an
+	// enclosing binding even if the function body never mentions it.
+	if params := n.ChildByFieldName("parameters", r.lang); params != nil {
+		for i := 0; i < params.NamedChildCount(); i++ {
+			param := params.NamedChild(i)
+			pattern := param
+			if param.Type(r.lang) == "required_parameter" || param.Type(r.lang) == "optional_parameter" {
+				pattern = param.ChildByFieldName("pattern", r.lang)
+				if value := param.ChildByFieldName("value", r.lang); value != nil {
+					r.defaultValue(param, value, &fn.Actions)
+				}
+			}
+			if pattern != nil && pattern.Type(r.lang) != "identifier" {
+				r.walk(pattern, &fn.Actions)
+			}
+		}
+	}
 	fn.ResultSite, fn.Async = r.resultOwner(n)
+	fn.DeclaredResult = n.ChildByFieldName("return_type", r.lang) != nil
 	r.collectReturns = fn.ResultSite.End != 0
 	if n.Type(r.lang) == "arrow_function" && body.Type(r.lang) != "statement_block" {
 		r.returnValue(body, &fn.Actions)
 	} else {
 		r.walk(body, &fn.Actions)
 	}
+	r.parameterWrite(fn, body)
 	if len(fn.Actions) > 0 {
 		*r.program = append(*r.program, fn)
 	}
 }
 
-// An annotation owns the contract even if its type cannot be resolved.
-// Generator calls return iterators, not the value of a return statement.
-func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
-	if n.HasError() || n.ChildByFieldName("return_type", r.lang) != nil {
-		return Span{}, false
-	}
-	var async bool
+func functionModifiers(n *gts.Node, lang *gts.Language) (async, generator bool) {
 	for i := 0; i < n.ChildCount(); i++ {
-		switch n.Child(i).Type(r.lang) {
+		switch n.Child(i).Type(lang) {
 		case "async":
 			async = true
 		case "*":
-			return Span{}, false
+			generator = true
 		}
+	}
+	return async, generator
+}
+
+// An annotation owns the contract even if its type cannot be resolved.
+// Generator calls return iterators, not the value of a return statement.
+func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
+	if n.HasError() {
+		return Span{}, false
+	}
+	async, generator := functionModifiers(n, r.lang)
+	if generator {
+		return Span{}, false
 	}
 	var name *gts.Node
 	switch n.Type(r.lang) {
@@ -349,7 +504,7 @@ func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
 			return Span{}, false
 		}
 		switch p.Type(r.lang) {
-		case "arguments":
+		case "arguments", "array", "assignment_expression", "public_field_definition":
 			// Inline callbacks retain the surrounding declaration as their
 			// public owner. Their result facts need a separate lexical key.
 			if n.ChildByFieldName("type_parameters", r.lang) == nil {

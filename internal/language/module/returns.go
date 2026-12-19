@@ -6,10 +6,39 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// Freshness belongs to an operand of this join. An alias or a function
+// result can carry an already widened union, but cannot introduce new keys.
+func (v *valueResolver) joinOperand(path string, at ir.Span, t ir.Type) ir.Type {
+	if t.Structural.Path == "" {
+		return t
+	}
+	t.Fresh = false
+	if t.Structural.Path != path || len(t.Layers) != 0 {
+		return t
+	}
+	flow := v.files[path].Values
+	if expr := flow.Values[at]; expr.Op == ir.AliasValue {
+		at = expr.Input
+	}
+	if at == t.Structural.Span {
+		obj, literal := v.objectLiteral(t.Structural)
+		t.Fresh = literal && obj.Filter == nil && len(obj.Spreads) == 0
+	}
+	return t
+}
+
+type valueJoin uint8
+
+const (
+	flowJoin    valueJoin = iota // Already bound values at a control-flow merge.
+	literalJoin                  // Conditional expressions and unannotated return operands.
+	asyncJoin                    // Adopt promises before joining the return operands.
+)
+
 // +spec=All value-producing alternatives must resolve before publishing a
 // single receiver. A recursive dependency without a proof stays unknown.
 // +link=component://docs/analysis.md#函数摘要
-func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, async bool, read inference.ReadType) (ir.TypeSet, error) {
+func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, mode valueJoin, read inference.ReadType) (ir.TypeSet, error) {
 	if err := v.graph.Values.Charge(len(sites)); err != nil {
 		return nil, err
 	}
@@ -20,7 +49,10 @@ func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, async bool,
 			continue
 		}
 		t := types[0]
-		if async {
+		if mode != flowJoin && len(sites) > 1 {
+			t = v.joinOperand(path, site, t)
+		}
+		if mode == asyncJoin {
 			var err error
 			t, err = v.asyncResult(t)
 			if err != nil {
@@ -33,7 +65,7 @@ func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, async bool,
 		return nil, nil
 	}
 	result := types.Join(parts)
-	if async {
+	if mode == asyncJoin {
 		result.Layers = append([]ir.TypeLayer{ir.PromiseLayer}, result.Layers...)
 	}
 	return ir.TypeSet{result}, nil

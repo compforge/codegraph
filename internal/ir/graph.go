@@ -15,19 +15,26 @@ type Graph struct {
 	Callables   map[SourceLocation]CallableBinding
 	MemberUses  map[string][]int // reference ordinals requiring type-directed selection
 	Signatures  map[Ref]Signature
-	Flow        map[string]ControlFlow
-	FlowSteps   int
-	Conditions  map[string]map[Span]FlowCondition
-	Narrowed    map[string]map[Span]Type
-	Values      ValueGraph
-	Selections  map[SourceLocation]Selection
-	Bindings    []ReferenceBinding
-	Calls       map[string][]CallSite
-	Arguments   []InterfaceArgument
-	Uses        map[string][]Use
-	Gaps        []Gap
-	proofs      int
-	callees     map[SourceLocation]int
+	// PropertyConstraints projects a named type's parameters from a structurally matched value.
+	PropertyConstraints map[SymbolID]SlotConstraints
+
+	Flow       map[string]ControlFlow
+	FlowSteps  int
+	Conditions map[string]map[Span]FlowCondition
+	Narrowed   map[string]map[Span]Type
+	Values     ValueGraph
+	Selections map[SourceLocation]Selection
+	Bindings   []ReferenceBinding
+	Calls      map[string][]CallSite
+	Arguments  []InterfaceArgument
+	// ResultBindings connects a call expression to its unique source body.
+	ResultBindings map[SourceLocation]Ref
+	// ParameterInputs indexes observed calls by the parameter's entry definition.
+	ParameterInputs map[SourceLocation][]ArgumentBinding
+	Uses            map[string][]Use
+	Gaps            []Gap
+	proofs          int
+	callees         map[SourceLocation]int
 }
 
 func NewGraph(scope BuildScope, limits Limits) *Graph {
@@ -36,9 +43,10 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 	return &Graph{
 		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
 		Flow: make(map[string]ControlFlow), Conditions: make(map[string]map[Span]FlowCondition),
-		Narrowed:   make(map[string]map[Span]Type),
-		Callables:  make(map[SourceLocation]CallableBinding),
-		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
+		Narrowed:            make(map[string]map[Span]Type),
+		Callables:           make(map[SourceLocation]CallableBinding),
+		PropertyConstraints: make(map[SymbolID]SlotConstraints),
+		Signatures:          make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		MemberUses: make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
 		Calls: make(map[string][]CallSite), Uses: make(map[string][]Use),
 	}

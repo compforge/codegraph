@@ -22,6 +22,7 @@ const (
 	Names               ID = "names"
 	Signatures          ID = "signatures"
 	Callables           ID = "callables"
+	MemberFlow          ID = "member flow"
 	GuardOperands       ID = "guard operands"
 	FlowConditions      ID = "flow conditions"
 	TypeNarrowing       ID = "type narrowing"

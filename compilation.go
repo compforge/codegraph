@@ -63,9 +63,11 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	}
 	scope := ir.NewBuildScope(c.files, c.opts.ModulePath)
 	scope.Resolution = c.resolution
+	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	scope, issues := language.Prepare(scope, plan)
 	for _, p := range report.Documents {
 		f := scope.Files[p]
+		scope.DocumentTags[p] = c.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
 		if raw > c.opts.Analysis.RawUses-report.Analysis.RawUses {
 			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
@@ -141,7 +143,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	}
 	report.Selection = selected.Report
 	started = time.Now()
-	out, err := emission.Emit(ctx, index, selected, c.opts.emissionOptions(c.tags), failures)
+	out, err := emission.Emit(ctx, index, selected, c.opts.emissionOptions(c.tags, scope.DocumentTags), failures)
 	if err != nil {
 		return nil, err
 	}
@@ -175,11 +177,14 @@ func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failu
 	return work.Run(ctx)
 }
 
-func (o Options) emissionOptions(tags *TagMatcher) emission.Options {
+func (o Options) emissionOptions(tags *TagMatcher, documents map[string][]Tag) emission.Options {
 	return emission.Options{
 		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
 		Language: Language, DirectoryTags: tags.DirectoryTags,
 		DocumentTags: func(name string, f ir.Facts) []Tag {
+			if labels, ok := documents[name]; ok {
+				return labels
+			}
 			return tags.DocumentTags(Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 		},
 	}

@@ -15,11 +15,13 @@ import (
 func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		flow := g.Flow[path]
-		if !flow.HasGuards() {
+		flow.Entries = flow.GuardedEntries()
+		if len(flow.Entries) == 0 {
 			continue
 		}
+		groups := g.Index.Reaching[path].Members.Groups
 		inputs, err := solveForward(ctx, g, flow, forwardAnalysis[conditionState]{
-			transfer: func(s conditionState, b ir.BasicBlock) { s.apply(b, nil) },
+			transfer: func(s conditionState, b ir.BasicBlock) { s.apply(b, nil, groups) },
 			guard:    conditionState.assume,
 			join:     conditionState.join,
 		})
@@ -34,7 +36,7 @@ func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int)
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			state.apply(flow.Blocks[at], conditions)
+			state.apply(flow.Blocks[at], conditions, groups)
 			if len(conditions) > g.Remaining(limit) {
 				return ir.ErrEvidenceLimit
 			}
@@ -48,16 +50,58 @@ type conditionState map[ir.FlowVariable]ir.FlowCondition
 
 func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
 	p := guard.Predicate
-	if p.Kind == ir.InstanceOf && p.Class == nil {
-		return nil
+	switch p.Kind {
+	case ir.InstanceOf:
+		if p.Class == nil {
+			return nil
+		}
+	case ir.NullishCheck:
+		if !p.Positive {
+			p.Nullability = ir.AnyNullability &^ p.Nullability
+			p.Positive = true
+		}
+	case ir.Truthiness:
+		// A truthy field can discriminate its owner and prove the value
+		// itself present. A falsy value need not be nullish.
+		if p.Positive {
+			path := p.Path
+			if p.Member != "" {
+				if path != "" {
+					path += "."
+				}
+				path += p.Member
+			}
+			fact := ir.Predicate{Kind: ir.NullishCheck, Path: path, Positive: true, Nullability: ir.MayBePresent}
+			if err := env.constrain(guard.Variable, fact, g); err != nil {
+				return err
+			}
+		}
+		if p.Member == "" {
+			return nil
+		}
 	}
-	prev := env[guard.Variable]
+	return env.constrain(guard.Variable, p, g)
+}
+
+// +spec=Successive guards intersect the allowed values. At a join, take
+// their union so only exclusions shared by all predecessors survive.
+// +link=component://docs/analysis.md#空值收窄
+func (env conditionState) constrain(variable ir.FlowVariable, p ir.Predicate, g *ir.Graph) error {
+	prev := env[variable]
 	if err := g.ChargeFlow(len(prev)); err != nil {
 		return err
 	}
 	for i, q := range prev {
 		if !sameSubject(p, q) {
 			continue
+		}
+		if p.Kind == ir.NullishCheck {
+			if mask := p.Nullability & q.Nullability; mask != q.Nullability {
+				next := slices.Clone(prev)
+				next[i].Nullability = mask
+				env[variable] = next
+			}
+			return nil
 		}
 		if p.Kind == ir.LiteralMatch && p.Positive {
 			// Sequential tests constrain the same value. A branch guard
@@ -77,7 +121,7 @@ func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
 			if len(values) != len(q.Values) {
 				next := slices.Clone(prev)
 				next[i].Values = values
-				env[guard.Variable] = next
+				env[variable] = next
 			}
 			return nil
 		}
@@ -85,11 +129,11 @@ func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
 			return nil
 		}
 	}
-	env[guard.Variable] = append(slices.Clip(prev), p)
+	env[variable] = append(slices.Clip(prev), p)
 	return nil
 }
 
-func (env conditionState) apply(block ir.BasicBlock, conditions map[ir.Span]ir.FlowCondition) {
+func (env conditionState) apply(block ir.BasicBlock, conditions map[ir.Span]ir.FlowCondition, groups map[ir.FlowVariable]*ir.ReceiverGroup) {
 	if block.Barrier != ir.NoBarrier {
 		clear(env)
 	}
@@ -99,15 +143,25 @@ func (env conditionState) apply(block ir.BasicBlock, conditions map[ir.Span]ir.F
 			if cond, ok := env[a.Variable]; ok && conditions != nil {
 				conditions[a.Span] = cond
 			}
+		case ir.CaptureName, ir.CallArgumentSite:
+			// Creating a closure neither executes its reads nor changes guards.
+			continue
 		case ir.StoreMember:
-			// A field mutation does not rebind the object itself.
-			var keep ir.FlowCondition
-			for _, p := range env[a.Variable] {
-				if p.Member == "" {
-					keep = append(keep, p)
+			// A write through any possible alias invalidates member
+			// predicates. The binding of each object remains intact.
+			group := groups[a.Variable]
+			for variable, predicates := range env {
+				if variable != a.Variable && (group == nil || groups[variable] != group) {
+					continue
 				}
+				var keep ir.FlowCondition
+				for _, p := range predicates {
+					if p.Member == "" && p.Path == "" {
+						keep = append(keep, p)
+					}
+				}
+				env.set(variable, keep)
 			}
-			env.set(a.Variable, keep)
 		default:
 			delete(env, a.Variable)
 		}
@@ -148,6 +202,14 @@ func (env conditionState) join(other conditionState, g *ir.Graph) (bool, error) 
 					continue
 				}
 				switch {
+				case p.Kind == ir.NullishCheck:
+					if mask := p.Nullability | q.Nullability; mask != p.Nullability {
+						weaker = true
+						if mask == ir.AnyNullability {
+							continue
+						}
+						p.Nullability = mask
+					}
 				case p.Kind == ir.LiteralMatch && p.Positive:
 					if err := g.ChargeFlow(len(p.Values) + len(q.Values)); err != nil {
 						return false, err

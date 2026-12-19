@@ -86,6 +86,63 @@ func (e *Evaluation) assignableTo(source, target ir.Type) (assignability, error)
 	return assignable, nil
 }
 
+// +spec=A literal can omit an optional key of a complete record when
+// its other fields prove compatibility. Unknown field types must suspend
+// lookup rather than commit a selection before the solver has their types.
+// +link=component://docs/analysis.md#对象字面量
+func (e *Evaluation) WidenProperty(s ir.Selection, name string, lookup func(ir.ExpressionKey) (ir.ObjectLiteral, bool)) (ir.Selection, error) {
+	if s.Receiver.Fresh {
+		s.Optional = true
+		return s, nil
+	}
+	if len(s.Parts) != 2 {
+		return s, nil
+	}
+	candidate, declared := s.Parts[0], s.Parts[1]
+	if !candidate.Receiver.Fresh {
+		candidate, declared = declared, candidate
+	}
+	if candidate.HasResult() || !declared.HasResult() {
+		return s, nil
+	}
+	source, target := candidate.Receiver, declared.Receiver
+	literal, ok := lookup(source.Structural)
+	if !ok {
+		return s, nil
+	}
+	props := e.Properties(target)
+	if required, ok := props[name]; !ok || target.Presence.Required(required) || len(target.Filters) != 0 || len(target.Layers) != 0 {
+		return s, nil
+	}
+	if err := e.Charge(len(props)); err != nil {
+		return ir.Selection{}, err
+	}
+	matched := 0
+	for _, key := range slices.Sorted(maps.Keys(props)) {
+		if _, ok := literal.Fields[key]; !ok {
+			if target.Presence.Required(props[key]) {
+				return s, nil
+			}
+			continue
+		}
+		left, err := e.Member(source, key)
+		if err != nil || !left.Known() {
+			return ir.Selection{}, err
+		}
+		right, err := e.Member(target, key)
+		if err != nil || !right.Known() {
+			return ir.Selection{}, err
+		}
+		match, err := e.scalar(left, right)
+		if err != nil || match != assignable {
+			return s, err
+		}
+		matched++
+	}
+	s.Optional = matched == len(literal.Fields)
+	return s, nil
+}
+
 func (e *Evaluation) requiredMember(t ir.Type, name string) (assignability, error) {
 	if err := e.Charge(1); err != nil {
 		return undetermined, err

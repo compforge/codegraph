@@ -145,6 +145,9 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 	for span, expr := range f.Values.Values {
 		switch expr.Op {
 		case ir.CallResult, ir.ConstructedType:
+			if expr.Name == "" {
+				continue
+			} // The callee can itself be a call expression.
 			span = expr.Input
 		case ir.ValueName, ir.MemberValue:
 		default:

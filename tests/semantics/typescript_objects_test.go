@@ -167,3 +167,140 @@ export function use(x: Item, flag: boolean, other: boolean) {
 		t.Fatalf("missing candidates %v", want)
 	}
 }
+
+// +case=Both the inherited declaration and the key of a conditional copy
+// can supply the same read. An omitted key has no proof on the first path.
+// +link=component://docs/analysis.md#接收者绑定
+func TestFilteredBaseAndLiteralSources(t *testing.T) {
+	const model = `export interface Fields { title:string; hidden:string }
+export interface View extends Omit<Fields,"hidden"> { }`
+	const use = `import type {View} from "../model/items"
+export function use(view:View,flag:boolean) {
+  let current = view
+  if (flag) current = {title: "local",hidden:"extra"}
+  return [current.title,current.hidden]
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
+		g, _, err := cg.Build(t.Context(), "copies", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int{"model/items.ts": strings.Index(model, "title:"), "app/use.ts": strings.Index(use, "title:")}
+		for _, r := range g.Relations() {
+			if r.Kind == cg.Extends && r.Location.Path == "model/items.ts" {
+				t.Fatal("unfiltered inheritance", r)
+			}
+			if r.Kind != cg.Reads || r.Location.Path != "app/use.ts" || r.Location.StartByte < strings.Index(use, "return [") {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.Kind != cg.Property {
+				continue
+			}
+			pos, ok := want[n.Location.Path]
+			if !ok || n.NameLocation == nil || n.NameLocation.StartByte != pos || r.Location.StartByte != strings.Index(use, ".title")+1 || r.Confidence != cg.Constrained {
+				t.Fatalf("%s unexpected source: %+v -> %+v", level, r, n.NameLocation)
+			}
+			if n.Location.Path == "model/items.ts" {
+				checkDependencyEvidence(t, g, r.ID)
+			}
+			delete(want, n.Location.Path)
+		}
+		if len(want) > 0 {
+			t.Fatalf("%s missing %v", level, want)
+		}
+	}
+}
+
+// +case=Only missing keys on fresh alternatives can widen a read.
+// Unknown operands and explicit unions still need a complete proof.
+// +link=component://docs/analysis.md#对象字面量
+func TestObjectLiteralWidening(t *testing.T) {
+	const model = `export class Row {save(){} onlyA(){}}
+export class Other {save(){}}`
+	const api = `import {Row} from "../model/items"
+export function make(row:Row){return {item:row}}
+export function choose<T>(flag:boolean,row:T){return flag?{item:row}:{}}
+export interface Result {item?:Row; label:string}
+export function read():Result{throw 0}`
+	const head = `import {Row,Other} from "../model/items"
+import {make,choose,read} from "../api/list"
+export function use(flag:boolean, key:string, row:Row, other:Other, unknownValue:unknown) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"optional", "const x=flag?{item:row}:{}; x.item?.save()", row},
+		{"reverse", "const x=flag?{label:'no'}:{item:row,label:'yes'}; x.item?.save()", row},
+		{"alias", "const x=flag?{item:row}:{}; const value=x.item; value?.save()", row},
+		{"pattern", "const x=flag?{item:row}:{}; const {item}=x; item?.save()", row},
+		{"subscript", "const x=flag?{item:row}:{}; x['item']?.save()", row},
+		{"assertion", "const x=flag?{item:row}:{}; x.item!.save()", row},
+		{"type query", "const x=flag?{item:row}:{}; const a:NonNullable<typeof x['item']>=row; a.save()", row},
+		{"nested", "const x=flag?{item:row}:key?{}:{item:other}; x.item?.save()", []string{"Other.save", "Row.save"}},
+		{"array", "const xs=[{}, {item:row}]; xs[0].item?.save()", row},
+		{"returned", "choose(flag,row).item?.save()", row},
+		{"fallback", "const x=flag?{item:row}:{}; (x.item??other).save()", []string{"Other.save", "Row.save"}},
+		{"nested property", "const x=flag?{data:{item:row}}:{data:{}}; x.data.item?.save()", row},
+		{"parenthesized", "const x=flag?({item:row}):({}); x.item?.save()", row},
+		{"nested absent", "const x=flag?{item:row}:key?{}:{other}; x.item?.save()", row},
+		{"queried binding", "const values=[row]; const groups=new Map<string, typeof values>(); groups.get(key)?.[0].save()", row},
+		{"queried shadow", "const values=[row]; {const values=[other]; const x:typeof values=missing; x[0].save()}", []string{"Other.save"}},
+		{"incompatible contract", "const x=flag?read():{label:1}; x.item?.save()", nil},
+		{"unknown contract", "const x=flag?read():{label:missing()}; x.item?.save()", nil},
+		{"optional contract", "const x=flag?read():{label:'no'}; x.item?.save()", row},
+		{"no guard", "const x=flag?{item:row}:{}; x.item.save()", nil},
+		{"guard on wrong receiver", "const x=flag?{item:row}:{}; x?.item.save()", nil},
+		{"not all callable", "const x=flag?{item:row}:key?{}:{item:other}; x.item?.onlyA()", nil},
+		{"absent everywhere", "const x=flag?{other}:{}; x.item?.save()", nil},
+		{"written", "const x:{item:Row}|{other:Other}=missing; x.item?.save()", nil},
+		{"flow join", "let x={}; if(flag)x={item:row}; x.item?.save()", nil},
+		{"named", "const empty={}; const x=flag?{item:row}:empty; x.item?.save()", nil},
+		{"returned operand", "const x=flag?make(row):{other}; x.item?.save()", nil},
+		{"unresolved", "const x=flag?{item:row}:missing(); x.item?.save()", nil},
+		{"missing value", "const x=flag?{item:row}:key?{}:{item:missing()}; x.item?.save()", nil},
+		{"spread", "const x=flag?{item:row}:{...unknownValue}; x.item?.save()", nil},
+		{"computed", "const x=flag?{item:row}:{[key]:other}; x.item?.save()", nil},
+		{"incomplete contract", "const x=flag?read():{}; x.item?.save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}
+
+// +case=A widened property has one real key. The absent branch supplies
+// neither a property declaration nor an additional graph target.
+// +link=component://docs/analysis.md#对象字面量
+func TestOptionalPropertyEvidence(t *testing.T) {
+	const model = `export class Row {save(){}}
+export function get(flag:boolean){return flag?{item:new Row()}:{} }`
+	const use = `import {get} from "../model/items"
+export function run(flag:boolean){get(flag).item?.save()}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
+		g, report, err := cg.Build(t.Context(), "optional", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int]cg.RelationKind{strings.LastIndex(use, "item"): cg.Reads, strings.Index(use, "get(flag)"): cg.Calls}
+		for _, r := range g.Relations() {
+			if r.Location.Path != "app/use.ts" || r.Kind != cg.Reads && r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.Name != "item" && n.Name != "save" {
+				continue
+			}
+			if want[r.Location.StartByte] != r.Kind || n.NameLocation == nil || n.NameLocation.Path != "model/items.ts" || n.NameLocation.StartByte != strings.Index(model, n.Name) || r.Confidence != cg.Constrained {
+				t.Fatalf("%s unexpected evidence: %+v -> %+v", level, r, n)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			delete(want, r.Location.StartByte)
+		}
+		if len(want) > 0 {
+			t.Fatalf("%s missing %v: %+v", level, want, report.Diagnostics)
+		}
+	}
+}

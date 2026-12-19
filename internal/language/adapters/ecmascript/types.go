@@ -20,12 +20,109 @@ type typeReader struct {
 	expressions map[Span]*canopy.TypeExpressionFact
 }
 
+// +spec=A filtered base is a type expression. Recording a direct edge
+// to the operand would expose members that the filter explicitly hid.
+// +link=component://docs/analysis.md#接收者绑定
+func (r *typeReader) recordComputedBases() {
+	f := r.f
+	if len(f.TypeRelations) == 0 {
+		return
+	}
+	count := map[int]int{}
+	for _, h := range f.TypeRelations {
+		if h.Kind == "extends" {
+			count[h.Owner]++
+		}
+	}
+	for i, h := range f.TypeRelations {
+		if h.Blocked || h.Kind != "extends" || h.Module != "" || count[h.Owner] != 1 || f.Declarations[h.Owner].Kind != "interface" {
+			continue
+		}
+		op, _ := typeOperator(h.Name)
+		if op != ir.PickType && op != ir.OmitType {
+			continue
+		}
+		expr := r.valueType(syntax.NodeAtExactRange(r.root, uint32(h.Start), uint32(h.End)))
+		if expr.Expression == nil || expr.Expression.Operator != op {
+			continue
+		}
+		if f.Values.ComputedBases == nil {
+			f.Values.ComputedBases = map[Span]ir.ValueExpr{}
+		}
+		f.Values.ComputedBases[f.Declarations[h.Owner].NameSpan] = expr
+		f.TypeRelations[i].Blocked = true
+	}
+}
+
 func (r *typeReader) recordBound(p ir.TypeParameter, bound ir.ValueExpr) {
 	flow := r.f.Values
 	if flow.TypeBounds == nil {
 		flow.TypeBounds = map[ir.ExpressionKey]ir.ValueExpr{}
 	}
 	flow.TypeBounds[p.BoundKey()] = bound
+}
+
+func (r *typeReader) recordDefault(param ir.TypeParameter, clause *gts.Node) {
+	flow := r.f.Values
+	if flow.TypeDefaults == nil {
+		flow.TypeDefaults = map[Span][]ir.TypeParameterDefault{}
+	}
+	site := param.Owner.Span
+	for i := 0; i < clause.NamedChildCount(); i++ {
+		child := clause.NamedChild(i)
+		if child.Type(r.lang) == "comment" {
+			continue
+		}
+		slots := flow.TypeDefaults[site]
+		for len(slots) <= param.Slot {
+			slots = append(slots, ir.TypeParameterDefault{})
+		}
+		slots[param.Slot] = ir.TypeParameterDefault{Site: syntax.NodeSpan(child), Template: r.valueType(child)}
+		flow.TypeDefaults[site] = slots
+		return
+	}
+}
+
+// The constraint collector handles projections it can prove. Retain
+// input positions even for patterns it cannot invert, such as T | number.
+func (r *typeReader) recordDefaultInputs(signatures []canopy.SignatureFact) {
+	owners := make(map[Span]Span, len(r.f.Values.Constructors))
+	for class, i := range r.f.Values.Constructors {
+		owners[r.f.Declarations[i].NameSpan] = class
+	}
+	for _, sig := range signatures {
+		owner := Span{Start: int(sig.NameStartByte), End: int(sig.NameEndByte)}
+		if class, ok := owners[owner]; ok {
+			owner = class
+		}
+		defaults := r.f.Values.TypeDefaults[owner]
+		if len(defaults) == 0 {
+			continue
+		}
+		slot := 0
+		for _, p := range sig.Parameters {
+			if p.Name == "this" || p.Name == "" && p.Type != "" && isThisParameter(r.root, r.lang, p) {
+				continue
+			}
+			if p.Type != "" {
+				node := syntax.NodeAtExactRange(r.root, p.TypeStartByte, p.TypeEndByte)
+				syntax.Walk(node, func(n *gts.Node) {
+					if n.Type(r.lang) != "type_identifier" {
+						return
+					}
+					param, ok := r.f.Lexical.Parameter(n.Text(r.f.Source), syntax.NodeSpan(n))
+					if !ok || param.Owner.Span != owner || param.Slot >= len(defaults) {
+						return
+					}
+					d := &defaults[param.Slot]
+					if len(d.Inputs) == 0 || d.Inputs[len(d.Inputs)-1] != slot {
+						d.Inputs = append(d.Inputs, slot)
+					}
+				})
+			}
+			slot++
+		}
+	}
 }
 
 func (r *typeReader) node(op canopy.TypeOperand) *gts.Node {
@@ -212,6 +309,8 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "predefined_type":
 			switch n.Text(f.Source) {
+			case "unknown":
+				v.Intrinsic = ir.Unknown
 			case "never":
 				v.Intrinsic = ir.Never
 			case "number":

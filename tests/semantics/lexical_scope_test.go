@@ -80,3 +80,57 @@ func TestDestructuringPropertyDoesNotBindLocalName(t *testing.T) {
 		t.Fatal("missing local property evidence gap")
 	}
 }
+
+// +case=A nested signature cannot contribute a second binding for the
+// outer array that supplies a generic argument and a callback receiver.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestTypeScriptSignatureParameterScope(t *testing.T) {
+	const model = `export class Item {save(){}}
+export class Other {save(){}}
+export interface Base<V>{item:V}
+export interface Row extends Base<Item>{}`
+	const api = `export interface Menu<T> {rows:readonly T[]; render:(row:T)=>void}
+export function choose<T>(menu:Menu<T>) {}`
+	const head = `import {Row,Other} from "../model/items"
+import {choose} from "../api/list"
+export function run(owner: `
+	const body = `, rows:readonly Row[]) {
+  choose({rows, render:row=>row.item.save()})
+  return rows.map(row=>row.item.save())
+}`
+	for _, tc := range []struct{ name, pattern string }{
+		{"method", `{read(rows:Other[]):void}`},
+		{"function", `(rows:Other[])=>void`},
+		{"call", `{(rows:Other[]):void}`},
+		{"construct", `{new(rows:Other[]):Other}`},
+		{"constructor type", `new(rows:Other[])=>Other`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkModelCalls(t, model, api, head+tc.pattern+body, []string{"Item.save", "Item.save"})
+		})
+	}
+}
+
+// +case=The name in an index signature neither reads nor shadows a value.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestTypeScriptIndexParameterScope(t *testing.T) {
+	const src = `export interface Table { [key: string]: number }
+export function read(key: string, table: Table) { return table[key] }`
+	for _, file := range []string{"app.ts", "app.tsx"} {
+		g, r, err := codegraph.Build(t.Context(), "index", []codegraph.Document{{Path: file, Content: []byte(src)}}, codegraph.Options{Level: codegraph.O2, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := strings.Index(src, "key")
+		for _, d := range r.Diagnostics {
+			if d.Location.StartByte == at {
+				t.Fatalf("%s unexpected diagnostic on index name: %+v", file, d)
+			}
+		}
+		for _, rel := range g.Relations() {
+			if rel.Location.StartByte == at && rel.Kind == codegraph.Reads {
+				t.Fatalf("%s index parameter read: %+v", file, rel)
+			}
+		}
+	}
+}

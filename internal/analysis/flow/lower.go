@@ -31,7 +31,10 @@ func Lower(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 				if b.Functions == nil {
 					b.Functions = map[ir.Span]ir.FunctionSummary{}
 				}
-				b.Functions[body.ResultSite] = ir.FunctionSummary{Async: body.Async, Returns: returns.uniqueResults()}
+				b.Functions[body.ResultSite] = ir.FunctionSummary{
+					Async: body.Async, Returns: returns.uniqueResults(),
+					DeclaredResult: body.DeclaredResult, MayOmitValue: end >= 0 || returns.missing,
+				}
 			}
 		}
 		if g.Plan.DemandDriven {
@@ -94,7 +97,7 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 				continue
 			}
 			b.Access(at, a.Variable, a.Span, a.Kind)
-			if a.Kind != ir.LoadName {
+			if a.Kind != ir.LoadName && a.Kind != ir.CaptureName && a.Kind != ir.CallArgumentSite {
 				at = b.mayThrow(at, dst)
 			}
 		case ir.FlowAssume:
@@ -112,6 +115,8 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 				dst.returns.add(at)
 				if a.Result.End != 0 {
 					dst.returns.results = append(dst.returns.results, a.Result)
+				} else {
+					dst.returns.missing = true
 				}
 			case ir.Throw:
 				dst.throws.add(at)

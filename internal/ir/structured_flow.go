@@ -6,9 +6,10 @@ package ir
 type StructuredFlow []FlowBody
 
 type FlowBody struct {
-	Actions    []FlowAction
-	ResultSite Span
-	Async      bool
+	Actions        []FlowAction
+	ResultSite     Span
+	DeclaredResult bool
+	Async          bool
 }
 
 type FlowAction interface{ flowAction() }

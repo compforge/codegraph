@@ -8,6 +8,26 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// Declarations and assignments select the same pattern targets. Computed
+// keys and default expressions can read names without binding them.
+func patternTargets(n *gts.Node, lang *gts.Language, visit func(*gts.Node)) {
+	if n == nil {
+		return
+	}
+	switch n.Type(lang) {
+	case "identifier", "undefined", "type_identifier", "shorthand_property_identifier_pattern", "member_expression", "subscript_expression":
+		visit(n)
+	case "pair_pattern":
+		patternTargets(n.ChildByFieldName("value", lang), lang, visit)
+	case "assignment_pattern", "object_assignment_pattern":
+		patternTargets(n.ChildByFieldName("left", lang), lang, visit)
+	default:
+		for i := 0; i < n.NamedChildCount(); i++ {
+			patternTargets(n.NamedChild(i), lang, visit)
+		}
+	}
+}
+
 func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, l *ir.ScopeFacts) {
 	lang := tree.Language()
 	constructors := make(map[syntax.Span]canopy.CallRef)
@@ -16,25 +36,10 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			constructors[syntax.Span{Start: int(ref.StartByte), End: int(ref.EndByte)}] = ref
 		}
 	}
-	var pattern func(*gts.Node, *gts.Node, int, string)
-	pattern = func(n, owner *gts.Node, scope int, kind string) {
-		if n == nil {
-			return
-		}
-		switch n.Type(lang) {
-		case "identifier", "undefined", "type_identifier", "shorthand_property_identifier_pattern":
-			syntax.AddLexicalBinding(l, f, tree, scope, n, owner, kind, constructors)
-			return
-		case "pair_pattern":
-			pattern(n.ChildByFieldName("value", lang), owner, scope, kind)
-			return
-		case "assignment_pattern":
-			pattern(n.ChildByFieldName("left", lang), owner, scope, kind)
-			return
-		}
-		for i := 0; i < n.NamedChildCount(); i++ {
-			pattern(n.NamedChild(i), owner, scope, kind)
-		}
+	pattern := func(n, owner *gts.Node, scope int, kind string) {
+		patternTargets(n, lang, func(name *gts.Node) {
+			syntax.AddLexicalBinding(l, f, tree, scope, name, owner, kind, constructors)
+		})
 	}
 	var visit func(*gts.Node, int)
 	visit = func(n *gts.Node, scope int) {
@@ -63,6 +68,11 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 				pattern(n.ChildByFieldName("name", lang), n, scope, "declaration")
 			}
 			pattern(n.ChildByFieldName("parameter", lang), n, scope, "parameter")
+		case "method_signature", "function_type", "call_signature", "construct_signature", "constructor_type", "function_signature", "abstract_method_signature":
+			// +spec=Signature parameters are local to the type and never
+			// enter the enclosing function as initialized runtime values.
+			// +link=component://docs/languages.md#可见性与类型关系
+			scope = l.AddScope(syntax.NodeSpan(n), scope, "signature")
 		case "internal_module":
 			scope = l.AddScope(syntax.NodeSpan(n), scope, "namespace")
 		case "class_declaration", "class":
@@ -95,6 +105,10 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 						pattern(c.ChildByFieldName("name", lang), c, scope, binding)
 					}
 				}
+			}
+		case "index_signature":
+			if name := n.ChildByFieldName("name", lang); name != nil {
+				l.MarkSyntax(syntax.NodeSpan(name))
 			}
 		case "formal_parameters":
 			params, complete := syntax.SignatureParameters(facts.Signatures, n, lang)

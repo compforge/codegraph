@@ -11,6 +11,8 @@ const (
 	FunctionResult
 	TypeArgument
 	TypeBound
+	TypeDefault
+	ReceiverType
 	ExpectedType
 )
 
@@ -21,7 +23,7 @@ type ExpressionKey struct {
 	Span
 	Shape Extension
 	Role  ExpressionRole
-	Slot  int // TypeArgument or TypeBound
+	Slot  int // TypeArgument, TypeBound or TypeDefault
 }
 
 // DeclarationTypeKey is shared by all reads of one binding. The name span
@@ -52,6 +54,10 @@ func (p TypeParameter) BoundKey() ExpressionKey {
 	return ExpressionKey{Path: p.Owner.Path, Span: p.Owner.Span, Role: TypeBound, Slot: p.Slot}
 }
 
+func (p TypeParameter) DefaultKey() ExpressionKey {
+	return ExpressionKey{Path: p.Owner.Path, Span: p.Owner.Span, Role: TypeDefault, Slot: p.Slot}
+}
+
 func (p TypeParameter) Valid() bool { return p.Model || p.Owner.Path != "" }
 
 // TypeReference locates ordered arguments of an application. Written
@@ -70,8 +76,15 @@ func (r TypeReference) equal(other TypeReference) bool {
 // source-less owner belongs to the current library signature only.
 type TypeMapper []Substitution
 
+// DefaultRange identifies omitted slots in [First, End). Slots at or
+// beyond End are unavailable while instantiating an earlier default.
+type DefaultRange struct {
+	First, End int
+}
+
 type Substitution struct {
-	Owner SourceLocation
+	Owner    SourceLocation
+	Defaults *DefaultRange
 	// A distributed condition rebinds just its checked parameter.
 	Single bool
 	Slot   int
@@ -80,6 +93,9 @@ type Substitution struct {
 
 func (m TypeMapper) Equal(other TypeMapper) bool {
 	return slices.EqualFunc(m, other, func(a, b Substitution) bool {
+		if a.Defaults != b.Defaults && (a.Defaults == nil || b.Defaults == nil || *a.Defaults != *b.Defaults) {
+			return false
+		}
 		return a.Owner == b.Owner && a.Single == b.Single && a.Slot == b.Slot && a.TypeReference.equal(b.TypeReference)
 	})
 }
@@ -88,7 +104,10 @@ func (m TypeMapper) Equal(other TypeMapper) bool {
 type IntrinsicType string
 
 const (
+	Unknown    IntrinsicType = "unknown" // Explicit top type, distinct from a pending solver fact.
 	Never      IntrinsicType = "never"
+	Null       IntrinsicType = "null"
+	Undefined  IntrinsicType = "undefined" // A proven absent value, never a pending operand.
 	Number     IntrinsicType = "number"
 	String     IntrinsicType = "string"
 	Callback   IntrinsicType = "callback" // modeled parameter slots without a source declaration
@@ -108,11 +127,22 @@ type Type struct {
 	Symbol    SymbolID
 	Layers    []TypeLayer
 	MemberRules
+	Fresh      bool // Direct object literals sharing a widening context at a value join.
 	Nullable   bool // A nullish alternative precludes a closed literal domain.
 	Literal    *Literal
 	Structural ExpressionKey
 	Compound   *Composition[Type]
+	TupleView  *TupleView
 	Confidence Confidence
+}
+
+// TupleView denotes (prefix ++ tail)[start:]. Split counts the original
+// prefix slots. Both inputs retain their own bindings and operand sites.
+type TupleView struct {
+	Prefix, Tail Type
+	Start, Split int
+	// AwaitElements applies after the selected slot's substitutions.
+	AwaitElements bool
 }
 
 // Composition preserves the same operator from written operands to resolved
@@ -133,6 +163,12 @@ const (
 // Never is the empty type. A container such as never[] still has values.
 func (t Type) IsNever() bool {
 	return t.Intrinsic == Never && len(t.Layers) == 0 && !t.Nullable
+}
+
+// IsUnknown identifies the unwrapped top type. An array of unknown
+// elements still carries an array's operations and iteration protocol.
+func (t Type) IsUnknown() bool {
+	return t.Intrinsic == Unknown && len(t.Layers) == 0
 }
 
 func (t Type) Known() bool {
@@ -185,13 +221,19 @@ func (old Type) SameType(next Type) bool {
 	if old.Expression != next.Expression && (old.Expression == nil || next.Expression == nil || *old.Expression != *next.Expression) {
 		return false
 	}
+	if a, b := old.TupleView, next.TupleView; a != b {
+		if a == nil || b == nil || a.Start != b.Start || a.Split != b.Split || a.AwaitElements != b.AwaitElements ||
+			!a.Prefix.SameType(b.Prefix) || !a.Tail.SameType(b.Tail) {
+			return false
+		}
+	}
 	if old.Compound != next.Compound {
 		if old.Compound == nil || next.Compound == nil || old.Compound.Kind != next.Compound.Kind ||
 			!slices.EqualFunc(old.Compound.Parts, next.Compound.Parts, Type.SameType) {
 			return false
 		}
 	}
-	return old.Nullable == next.Nullable && old.Intrinsic == next.Intrinsic && old.Presence == next.Presence && old.TypeReference.equal(next.TypeReference) &&
+	return old.Fresh == next.Fresh && old.Nullable == next.Nullable && old.Intrinsic == next.Intrinsic && old.Presence == next.Presence && old.TypeReference.equal(next.TypeReference) &&
 		old.Parameter == next.Parameter && old.Bindings.Equal(next.Bindings) &&
 		old.Symbol == next.Symbol && old.Structural == next.Structural &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)

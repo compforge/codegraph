@@ -7,6 +7,20 @@ const (
 	LiteralMatch
 	Truthiness
 	PropertyPresence
+	ArrayCheck
+	NullishCheck
+)
+
+// Nullability describes which runtime alternatives a path permits.
+// It is independent of the type inferred for that load.
+type Nullability uint8
+
+const (
+	MayBeNull Nullability = 1 << iota
+	MayBeUndefined
+	MayBePresent
+	Nullish        = MayBeNull | MayBeUndefined
+	AnyNullability = Nullish | MayBePresent
 )
 
 // LiteralSet contains alternatives for one member. The solver only
@@ -20,6 +34,7 @@ type Predicate struct {
 	Positive     bool
 	Path, Member string
 	Values       LiteralSet
+	Nullability  Nullability
 	Class        *Type
 }
 

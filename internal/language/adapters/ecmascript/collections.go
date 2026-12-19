@@ -1,18 +1,38 @@
 package ecmascript
 
 import (
+	canopy "m31labs.dev/canopy/pkg/facts"
+
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
 const (
-	mapType           ir.IntrinsicType = "ecmascript.Map"
-	objectConstructor ir.IntrinsicType = "ecmascript.ObjectConstructor"
+	mapType            ir.IntrinsicType = "ecmascript.Map"
+	objectConstructor  ir.IntrinsicType = "ecmascript.ObjectConstructor"
+	promiseConstructor ir.IntrinsicType = "ecmascript.PromiseConstructor"
 )
 
 var library = collectionLibrary()
 
 func Library() ir.Library { return library }
+
+// The entries overload takes one synchronous iterable. An explicit list
+// determines both slots without consulting the input.
+func (r *typeReader) recordMapConstruction(site Span, args []canopy.CallArgumentFact, contexts map[Span]literalContext) {
+	flow := r.f.Values
+	params, written := flow.TypeArguments[site]
+	if written && len(params) != 2 || !written && (len(args) != 1 || args[0].Spread) {
+		return
+	}
+	flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: mapType, Application: site}
+	if !written {
+		r.recordArguments(site, args)
+		if inputs := flow.Arguments[site]; len(inputs) == 1 {
+			contexts[inputs[0]] = entriesContext
+		}
+	}
+}
 
 // +spec=Only a proven receiver selects a library signature. No library
 // symbol is published, even if a result leads to a repository declaration.
@@ -29,7 +49,7 @@ func collectionLibrary() ir.Library {
 		return m
 	}
 	generic := func(m ir.LibraryMethod, constraint ir.InferenceConstraint) ir.LibraryMethod {
-		m.InferenceConstraints = map[int][]ir.InferenceConstraint{0: {constraint}}
+		m.InferenceConstraints = ir.SlotConstraints{0: {constraint}}
 		return m
 	}
 	number := ir.Type{Intrinsic: ir.Number, Confidence: ir.Constrained}
@@ -38,14 +58,17 @@ func collectionLibrary() ir.Library {
 	array := types.ArrayOf(element)
 	mapping := method(types.ArrayOf(param(0)), element, number, array)
 	mapping.Callback.Transform = ir.MapElements
-	flatten := mapping
-	flatten.Callback.Transform = ir.FlattenArrays
+	flatMap := mapping
+	flatMap.Flatten = true
+	flat := method(array)
+	flat.Flatten = true
 	filter := method(array, element, number, array)
 	filter.Callback.Transform = ir.RefineElement
 	filter.Callback.ElementParameter = 0
 	arrays := map[string]ir.LibraryMethod{
 		"map":     mapping,
-		"flatMap": flatten,
+		"flatMap": flatMap,
+		"flat":    flat,
 		"filter":  filter,
 		"entries": method(types.IterableOf(types.TupleOf(number, element))),
 		"keys":    method(types.IterableOf(number)),
@@ -75,9 +98,21 @@ func collectionLibrary() ir.Library {
 	}
 	key, value := param(0), param(1)
 	entry := types.TupleOf(key, value)
+	// new Map<K, V>(entries: Iterable<readonly [K, V]>)
+	entries := ir.SlotConstraints{}
+	for slot := range 2 {
+		entries[slot] = []ir.InferenceConstraint{{Path: []ir.TypeProjection{
+			{Iteration: ir.SyncIteration}, {Intrinsic: ir.Tuple, Width: 2, Slot: slot},
+		}}}
+	}
 	values := ir.InferenceConstraint{Path: []ir.TypeProjection{{Index: true}}}
+	collection := param(0)
+	collection.Layers = []ir.TypeLayer{ir.PromiseLayer}
+	all := generic(method(collection), ir.InferenceConstraint{Argument: 0})
+	all.Collect = ir.SyncIteration | ir.AwaitYield
 	return ir.Library{Array: ir.LibraryType{Methods: arrays}, Types: map[ir.IntrinsicType]ir.LibraryType{
-		mapType: {Iteration: entry, Methods: map[string]ir.LibraryMethod{
+		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all}},
+		mapType: {Constructor: entries, Iteration: entry, Methods: map[string]ir.LibraryMethod{
 			"get":     method(value),
 			"keys":    method(types.IterableOf(key)),
 			"values":  method(types.IterableOf(value)),

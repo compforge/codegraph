@@ -229,3 +229,278 @@ export function wrap<T>(fn:(item:T)=>string):(item:T)=>string {return fn}`
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=The inferred slot U depends on its default template and T at
+// this call. An unused V is never requested, even with the same default.
+// +link=component://docs/analysis.md#泛型默认实参
+func TestDefaultTypeInputs(t *testing.T) {
+	const src = `import { choose } from "./api"
+export function use() { choose().save() }`
+	c := startProgram(t, map[string]string{
+		"app.ts": src,
+		"api.ts": `import type { Item } from "./model"
+export function choose<T=Item,U=T,V=Item>():U {throw 0}`,
+		"model.ts": "export class Item { save() {} }",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		start := strings.Index(src, "choose()")
+		call := ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len("choose()")}, Role: ir.TypeArgument, Slot: 1}
+		target := c.Callables[ir.SourceLocation{Path: call.Path, Span: ir.Span{Start: start, End: start + len("choose")}}].Targets
+		if len(target) != 1 {
+			t.Fatal(target)
+		}
+		u := c.Signatures[target[0].Ref].Result().Parameter
+		if u.Slot != 1 || u.Owner.Path != "api.ts" {
+			t.Fatal(u)
+		}
+		first := call
+		first.Slot = 0
+		arg, ok := c.Values.Lookup(call)
+		if !ok || len(arg.Types) != 1 || arg.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(arg.Inputs, u.DefaultKey()) || !slices.Contains(arg.Inputs, first) {
+			t.Fatalf("argument dependencies: %+v", arg)
+		}
+		template := c.Values.Read(u.DefaultKey())
+		if len(template) != 1 || template[0].Parameter != (ir.TypeParameter{Owner: u.Owner}) {
+			t.Fatalf("specialized default: %+v", template)
+		}
+		unused := ir.TypeParameter{Owner: u.Owner, Slot: 2}
+		if _, ok := c.Values.Lookup(unused.DefaultKey()); ok {
+			t.Fatal("solved unused default")
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=The argument slot reads the sibling field, never the callback it supplies.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestPropertyInferenceInputs(t *testing.T) {
+	t.Run("inline", func(t *testing.T) {
+		checkPropertyInferenceInputs(t, `export function choose<T>(o: {render: (x:T) => void; choices: readonly T[]}) {}`, false)
+	})
+	t.Run("interface", func(t *testing.T) {
+		checkPropertyInferenceInputs(t, `import {Menu} from "./model"
+export function choose<T>(o: Menu<T>) {}`, true)
+	})
+}
+
+func checkPropertyInferenceInputs(t *testing.T, api string, named bool) {
+	const call = `choose({render: x => x.save(), choices: rows})`
+	const src = `import { choose } from "./api"
+import { Item } from "./model"
+export function use(rows: Item[]) { ` + call + ` }`
+	c := startProgram(t, map[string]string{
+		"app.ts": src,
+		"api.ts": api,
+		"model.ts": `export class Item { save() {} }
+export interface Menu<V> {render: (x:V) => void; choices: readonly V[]}`,
+	})
+	site := func(text string) ir.ExpressionKey {
+		start := strings.LastIndex(src, text)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		targets := c.Callables[ir.SourceLocation{Path: "app.ts", Span: site("choose").Span}].Targets
+		if len(targets) != 1 {
+			t.Fatal(targets)
+		}
+		inputs := c.Signatures[targets[0].Ref].InferenceConstraints[0]
+		if named {
+			if len(inputs) != 1 || len(inputs[0].Path) != 1 || inputs[0].Path[0].Symbol.Anchor.Path != "model.ts" {
+				t.Fatalf("expected the declared constructor: %+v", inputs)
+			}
+			step := inputs[0].Path[0]
+			inputs = c.PropertyConstraints[step.Symbol][step.Slot]
+		}
+		if len(inputs) != 1 || len(inputs[0].Path) != 1 || inputs[0].Path[0].Property != "choices" || !slices.Equal(inputs[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) {
+			t.Fatalf("unexpected constraints: %+v", inputs)
+		}
+		slot := site(call)
+		slot.Role = ir.TypeArgument
+		arg, ok := c.Values.Lookup(slot)
+		if !ok || len(arg.Types) != 1 || arg.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(arg.Inputs, site("rows")) || slices.Contains(arg.Inputs, site("x => x.save()")) {
+			t.Fatalf("unexpected slot: %+v", arg)
+		}
+		receiver := c.Values.Read(site("x"))
+		if len(receiver) != 1 || !receiver[0].SameType(arg.Types[0]) || len(c.Calls) != 0 {
+			t.Fatalf("receiver before dispatch: %+v", receiver)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=An entry suffix keeps the original map slots lazy until indexed.
+// +link=component://docs/analysis.md#解构与剩余绑定
+func TestRestBindingInputs(t *testing.T) {
+	const src = `import type { Item } from "./model"
+export function run(xs: Map<unknown, Item>) {
+  for (const [, ...tail] of xs.entries()) tail[0].save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export interface Item { save(): void }"})
+	span := func(text string) ir.Span {
+		start := strings.Index(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		tail := c.Values.Read(ir.DeclarationTypeKey("app.ts", span("tail")))
+		if len(tail) != 1 || tail[0].TupleView == nil || tail[0].TupleView.Start != 1 {
+			t.Fatalf("expected a lazy suffix: %+v", tail)
+		}
+		slot := ir.ExpressionKey{Path: "app.ts", Span: span("Map<unknown, Item>"), Role: ir.TypeArgument}
+		if _, ok := c.Values.Lookup(slot); ok {
+			t.Fatal("read skipped map key")
+		}
+		slot.Slot = 1
+		item, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: span("tail[0]")})
+		if !ok || len(item.Types) != 1 || item.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(item.Inputs, slot) {
+			t.Fatalf("indexed suffix: %+v", item)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=Awaiting a collection does not demand its siblings or change the
+// input tuple. The binding depends on the original promise at slot one.
+// +link=component://docs/analysis.md#迭代与位置投影
+func TestCollectionSlotInputs(t *testing.T) {
+	const src = `import type { Item } from "./model"
+export async function run(pending:Promise<Item>) {
+  const [, item] = await Promise.all([missing, pending])
+  item.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export interface Item {save():void}"})
+	key := func(text string) ir.ExpressionKey {
+		start := strings.Index(src, text)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		slot := key("[missing, pending]")
+		slot.Role = ir.TypeArgument
+		if _, ok := c.Values.Lookup(slot); ok {
+			t.Fatal("solved skipped sibling")
+		}
+		slot.Slot = 1
+		source := c.Values.Read(slot)
+		if len(source) != 1 || !slices.Equal(source[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {
+			t.Fatalf("input slot: %+v", source)
+		}
+		item, ok := c.Values.Lookup(ir.DeclarationTypeKey("app.ts", key("item").Span))
+		if !ok || len(item.Types) != 1 || len(item.Types[0].Layers) != 0 || item.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(item.Inputs, slot) || len(c.Calls) != 0 {
+			t.Fatalf("binding before dispatch: %+v", item)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=Nested construction reads just the demanded value slot before call classification.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestConstructorArgumentsBeforeDispatch(t *testing.T) {
+	const src = `import { Box } from "./api"
+class Item { save() {} }
+export function run(item: Item, key: unknown) {
+  new Box(new Map([[key, item]])).value.get(key)?.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "api.ts": "export class Box<T> { constructor(public value:T) {} }"})
+	argument := func(expr string, slot int) ir.ExpressionKey {
+		start := strings.Index(src, expr)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(expr)}, Role: ir.TypeArgument, Slot: slot}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		box := argument("new Box(new Map([[key, item]]))", 0)
+		key := argument("new Map([[key, item]])", 0)
+		value := argument("new Map([[key, item]])", 1)
+		if got := c.Values.Read(box); len(got) != 1 || got[0].Application.Span != key.Span {
+			t.Fatalf("class argument: %+v", got)
+		}
+		if got := c.Values.Read(value); len(got) != 1 || got[0].Symbol.Anchor.Path != "app.ts" || got[0].Confidence != ir.Constrained {
+			t.Fatalf("value argument: %+v", got)
+		}
+		if _, ok := c.Values.Lookup(key); ok || len(c.Calls) != 0 {
+			t.Fatalf("key demanded: %t, classified calls: %d", ok, len(c.Calls))
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=An array element, a property and a callback result form one
+// projection path. Reading the result must not introduce a callback call.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestNestedCallbackProjection(t *testing.T) {
+	const call = `collect([{load:async ()=>[new Row()]}])`
+	const src = `import {collect} from "./api"
+import {Row} from "./model"
+export async function use(){ (await ` + call + `)[0].save() }`
+	c := startProgram(t, map[string]string{
+		"app.ts": src, "model.ts": "export class Row { save(){} }",
+		"api.ts": "export function collect<T>(jobs: readonly {load:()=>Promise<T[]>}[]): Promise<T[]> {throw 0}",
+	})
+	site := func(text string) ir.Span {
+		start := strings.LastIndex(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "inference":
+			targets := c.Callables[ir.SourceLocation{Path: "app.ts", Span: site("collect")}].Targets
+			if len(targets) != 1 {
+				t.Fatal(targets)
+			}
+			cs := c.Signatures[targets[0].Ref].InferenceConstraints[0]
+			if len(cs) != 1 || len(cs[0].Path) != 2 {
+				t.Fatalf("constraints: %+v", cs)
+			}
+			field, result := cs[0].Path[0], cs[0].Path[1]
+			if !slices.Equal(field.Layers, []ir.TypeLayer{ir.ArrayLayer}) || field.Property != "load" ||
+				result.Signature != ir.ReturnType || !slices.Equal(cs[0].Layers, []ir.TypeLayer{ir.PromiseLayer, ir.ArrayLayer}) {
+				t.Fatalf("projection: %+v", cs[0])
+			}
+			arg, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: site(call), Role: ir.TypeArgument})
+			if !ok || len(arg.Types) != 1 || arg.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(arg.Inputs, ir.ResultKey("app.ts", site("load"))) || len(c.Calls) != 0 {
+				t.Fatalf("slot: %+v, classified calls: %d", arg, len(c.Calls))
+			}
+		case "calls":
+			if calls := c.Calls["app.ts"]; len(calls) != 3 {
+				t.Fatalf("expected only collect, Row and save, got %+v", calls)
+			}
+			return
+		}
+	}
+	t.Fatal("missing calls pass")
+}

@@ -70,3 +70,78 @@ func TestProjectedReceivers(t *testing.T) {
 		})
 	}
 }
+
+// +case=Receiver evidence follows its function across arrows and stops at a new receiver.
+// +link=component://docs/analysis.md#接收者绑定
+func TestTypeScriptReceiverBinding(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }
+export interface Box<T> { item:T; run():void }
+export interface Owner { item:Row }
+export type Handler<T> = (this: Owner, value:T)=>void
+export interface Contract { item:Other; run(this:Owner):void }
+export interface Fields<T> { item:T; other:Other }
+export interface Public<T> extends Omit<Fields<T>, "other"> { run():void }
+export interface Only extends Pick<Fields<Row>, "item"> { run():void }
+export interface Override extends Omit<Fields<Row>, "item"> { item:Other; run():void }
+export interface Cycle extends Omit<Cycle,"key"> { run():void }`
+	const api = `import type { Row,Other,Box,Handler } from "../model/items"
+export function accept(box:Box<Row>) {}
+export function visit(fn:Handler<Other>) {}
+export function register<T>(seed:T,box:{item:T;run():void}) {}`
+	const head = `import {Row, Other, Owner, Box, Handler, Contract, Public, Only, Override, Cycle} from "../model/items"
+import {accept, visit, register} from "../api/list"
+export function use(item:Row, other:Other, seed:Owner) {
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"literal", `const x={item,run(){this.item.save()}}`, row},
+		{"spread", `const x={...seed,run(){this.item.save()}}`, row},
+		{"return contract", `function build(input: Omit<Box<Row>,"run">):Box<Row>{return {...input,run(){this.item.save()}}}`, row},
+		{"filtered base", `const x:Public<Row>={item,run(){this.item.save()}}`, row},
+		{"filtered inherited member", `const x:Public<Row>=missing; x.other.save()`, nil},
+		{"selected base", `const x:Only={item,run(){this.item.save()}}`, row},
+		{"direct overrides base", `const x:Override={item:other,run(){this.item.save()}}`, other},
+		{"outer exclusion", `const x:Omit<Public<Row>,"item">=missing; x.item.save()`, nil},
+		{"cyclic base", `const x:Cycle=missing; x.item.save()`, nil},
+		{"annotation", `const x:Box<Row>={item,run(){this.item.save()}}`, row},
+		{"call contract", `accept({item,run(){this.item.save()}})`, row},
+		{"inferred", `register(item,{item,run(){this.item.save()}})`, row},
+		{"function property", `const x={item,run:function(){this.item.save()}}`, row},
+		{"nested arrow", `const x={item,run(){return ()=>()=>this.item.save()}}`, row},
+		{"nested ordinary", `const x={item,run(){return function(){this.item.save()}}}`, nil},
+		{"arrow property", `const x={item,run:()=>this.item.save()}`, nil},
+		{"shadow", `class C {item!:Other; go(){return {item,run(){this.item.save()}}}}`, row},
+		{"lexical arrow", `class C {item!:Other; go(){return {item,run:()=>this.item.save()}}}`, other},
+		{"nested object", `const x={item,run(){return {item:other,go(){this.item.save()}}}}`, other},
+		{"computed key", `class C {item!:Other; go(){return {item,[this.item.save()](){}}}}`, other},
+		{"explicit function", `function f(this:Owner){this.item.save()}`, row},
+		{"explicit method", `const x={item:other,run(this:Owner){this.item.save()}}`, row},
+		{"explicit class", `class C {item!:Other; run(this:Owner){this.item.save()}}`, row},
+		{"direct class shadow", `class C {save(){} run(this:unknown){this.save()}}`, nil},
+		{"explicit direct", `function run(this:Row){this.save()}`, row},
+		{"contextual generic parameter", `const f:(this:Box<Row>)=>void=function(){this.item.save()}`, row},
+		{"explicit unknown", `const x={item,run(this:unknown){this.item.save()}}`, nil},
+		{"explicit void", `class C {item!:Row; run(this:void){this.item.save()}}`, nil},
+		{"explicit generic", `function f<T extends Owner>(this:T){return ()=>this.item.save()}`, row},
+		{"contextual function", `const f:Handler<Other>=function(v){this.item.save(); v.save()}`, []string{"Other.save", "Row.save"}},
+		{"contextual callback", `visit(function(v){this.item.save()})`, row},
+		{"contextual method", `const x:Contract={item:other,run(){this.item.save()}}`, row},
+		{"arrow ignores parameter", `visit(v=>this.item.save())`, nil},
+		{"explicit over context", `visit(function(this:Box<Other>,v){this.item.save()})`, other},
+		{"contextual void", `const x:{item:Row,run(this:void):void}={item,run(){this.item.save()}}`, nil},
+		{"explicit expression", `const x={item:other,run:function(this:Owner){this.item.save()}}`, row},
+		{"untyped ordinary", `class C {item!:Row;run(){return function(){this.item.save()}}}`, nil},
+		{"parenthesized function", `const x={item,run:(function(){this.item.save()})}`, row},
+		{"type alias", `type View<T>={item:T;render:(this:Box<T>)=>void};const x:View<Row>={item,render(){this.item.save()}}`, row},
+		{"unknown annotation", `const x:Missing={item,run(){this.item.save()}}`, nil},
+		{"unknown spread", `const x={item,...missing,run(){this.item.save()}}`, nil},
+		{"static arrow", `class C {item!:Other;static item:Row;static run(){return ()=>this.item.save()}}`, row},
+		{"instance field", `class C {item!:Row; run=()=>this.item.save()}`, row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
+	}
+}

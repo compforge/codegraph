@@ -2,6 +2,7 @@ package module
 
 import (
 	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -17,6 +18,8 @@ func (v *valueResolver) expectedType(f ir.Facts, edge ir.TypeContext, read infer
 		return nil, nil
 	case ir.AnnotationContext:
 		t, err = v.declared(f, *edge.Annotation, read)
+	case ir.AssignmentContext:
+		t, err = v.assignmentContext(f, edge.Parent, read)
 	case ir.ArgumentContext:
 		t, err = v.argumentContext(f, edge, read, member)
 	default:
@@ -27,14 +30,22 @@ func (v *valueResolver) expectedType(f ir.Facts, edge ir.TypeContext, read infer
 		parent := parents[0]
 		switch edge.Kind {
 		case ir.ParameterContext:
-			t, err = v.functionParameter(parent, edge.Slot, read)
+			if edge.Rest {
+				params, resolveErr := v.parameterList(parent, read)
+				if resolveErr != nil {
+					return nil, resolveErr
+				}
+				t, err = v.evaluation(read).ParameterSuffix(params, edge.Slot)
+			} else {
+				t, err = v.functionParameter(parent, edge.Slot, read)
+			}
 		case ir.MemberContext:
 			t, err = v.memberContext(parent, edge.Member, read)
 		case ir.ElementContext:
 			t, err = v.projection(read).Binding(parent, edge.Slot)
 		case ir.ReturnContext:
 			if len(parent.Layers) == 0 {
-				t, err = v.signatureProjection(parent, ir.ReturnType, read)
+				t, err = v.signatureResult(parent, read)
 			}
 		case ir.TransparentContext:
 			t = parent
@@ -44,11 +55,37 @@ func (v *valueResolver) expectedType(f ir.Facts, edge ir.TypeContext, read infer
 	if err == nil {
 		t, err = v.evaluate(t, read)
 	}
+	if err == nil && edge.Awaited {
+		t, err = types.Awaited(t, v.graph.Values.Charge)
+	}
 	if err != nil || !t.Known() {
 		return nil, err
 	}
 	t.Confidence = t.Confidence.Weaker(ir.Constrained)
 	return ir.TypeSet{t}, nil
+}
+
+// +spec=An assignment takes its expected type from the destination contract.
+// +why=Reading the stored value would depend on preceding writes or the RHS itself.
+// +link=component://docs/analysis.md#上下文类型
+func (v *valueResolver) assignmentContext(f ir.Facts, target ir.Span, read inference.ReadType) (ir.Type, error) {
+	expr := f.Values.Values[target]
+	switch expr.Op {
+	case ir.ValueName:
+		site := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: target}].ValueSite
+		if site.Path == f.Path && site.End != 0 {
+			return v.readType(ir.DeclarationTypeKey(site.Path, site.Span), read)
+		}
+	case ir.MemberValue:
+		owner, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: expr.Input}, read)
+		if err != nil || !owner.Known() {
+			return ir.Type{}, err
+		}
+		t, err := v.memberContext(owner, expr.Name, read)
+		t.Confidence = t.Confidence.Weaker(owner.Confidence)
+		return t, err
+	}
+	return ir.Type{}, nil
 }
 
 func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
@@ -60,27 +97,38 @@ func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read in
 	if model, ok := v.libraryMethod(receiver, call.Name); ok {
 		return libraryCall(f, receiver, call, model).CallbackType(edge.Slot), nil
 	}
-	callee = v.atCall(callee, ir.SourceLocation{Path: f.Path, Span: call.Application})
-	t, err := v.functionParameter(callee, edge.Slot, read)
+	site := ir.SourceLocation{Path: f.Path, Span: call.Application}
+	t, err := v.argumentContract(callee, site, edge.Slot, read)
 	t.Confidence = t.Confidence.Weaker(callee.Confidence)
 	return t, err
 }
 
-func (v *valueResolver) functionParameter(contract ir.Type, position int, read inference.ReadType) (ir.Type, error) {
-	if len(contract.Layers) != 0 || len(contract.Filters) != 0 {
-		return ir.Type{}, nil
+// +spec=For a direct parameter T inferred from this argument, contextualize
+// the literal with T's bound. The argument itself still supplies the actual T.
+// +why=Reading the inferred literal here would make it supply its own context.
+// +link=component://docs/analysis.md#上下文类型
+func (v *valueResolver) argumentContract(callee ir.Type, site ir.SourceLocation, slot int, read inference.ReadType) (ir.Type, error) {
+	callee = v.atCall(callee, site)
+	if len(callee.Bindings) == 0 || callee.Bindings[0].Application != site || len(v.files[site.Path].Values.TypeArguments[site.Span]) != 0 {
+		return v.functionParameter(callee, slot, read)
 	}
-	if contract.Intrinsic == ir.Callback {
-		return v.projection(read).Argument(contract, position)
+	param := v.graph.Signatures[callee.Symbol.Anchor].Parameter(slot)
+	if param.Parameter.Owner != callee.Bindings[0].Owner || len(param.Layers) != 0 {
+		return v.functionParameter(callee, slot, read)
 	}
-	if ref := contract.Symbol.Anchor; ref.IsDeclaration() {
-		return v.instantiate(v.graph.Signatures[ref].Parameter(position), contract.Bindings, read)
-	}
-	params, err := v.signatureProjection(contract, ir.ParameterTypes, read)
-	if err != nil || !params.Known() {
+	bound, err := v.apparentType(param, read)
+	if err != nil || bound.Parameter == param.Parameter {
 		return ir.Type{}, err
 	}
-	return v.projection(read).Argument(params, position)
+	return v.instantiate(bound, callee.Bindings, read)
+}
+
+func (v *valueResolver) functionParameter(contract ir.Type, position int, read inference.ReadType) (ir.Type, error) {
+	params, err := v.parameterList(contract, read)
+	if err != nil {
+		return ir.Type{}, err
+	}
+	return v.evaluation(read).ParameterAt(params, position)
 }
 
 func (v *valueResolver) memberContext(owner ir.Type, name string, read inference.ReadType) (ir.Type, error) {
@@ -110,15 +158,4 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 		return ir.Type{}, nil
 	}
 	return v.memberType(m.BindingTarget, use.Receiver, ir.ComputedType, ir.SourceLocation{}, read)
-}
-
-func (v *valueResolver) callbackResult(f ir.Facts, at ir.Span, read inference.ReadType) (ir.Type, error) {
-	if f.Values.Values[at].Op != 0 {
-		t, err := v.operandSignature(f, at, read)
-		if err != nil {
-			return ir.Type{}, err
-		}
-		return v.invoke(t, ir.SourceLocation{}, read)
-	}
-	return v.readType(ir.ResultKey(f.Path, at), read)
 }

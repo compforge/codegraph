@@ -47,6 +47,13 @@ func AddLexicalBinding(l *ir.ScopeFacts, f *Facts, tree *gts.Tree, scope int, na
 		// Resolve constructor hints at the initializer. Retrying just the
 		// name at a later method call would bypass lexical shadowing.
 		if (f.Language == "typescript" || f.Language == "tsx") && field == "value" {
+			// A mutable initializer is evidence only where its write reaches
+			// the receiver. A lexical hint would survive unknown overwrites.
+			if parent := owner.Parent(); parent != nil && parent.Type(lang) == "lexical_declaration" {
+				if k := parent.ChildByFieldName("kind", lang); k != nil && k.Text(f.Source) == "let" {
+					continue
+				}
+			}
 			site := InitializerSite(value, lang)
 			if ref, ok := constructors[site]; ok {
 				// A destructured name does not denote the whole constructed object.

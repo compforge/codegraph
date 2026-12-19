@@ -50,3 +50,39 @@ func TestSubstitution(t *testing.T) {
 		t.Fatal(a, reads, err)
 	}
 }
+
+// +case=Instantiating a default can read the explicit prefix but cannot
+// widen its scope on retry or mutate the caller's substitution.
+// +link=component://docs/analysis.md#泛型默认实参
+func TestDefaultArgument(t *testing.T) {
+	owner := ir.SourceLocation{Path: "lib", Span: ir.Span{Start: 1, End: 2}}
+	frame := ir.Substitution{Owner: owner, Defaults: &ir.DefaultRange{First: 1, End: 3}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "app"}}}
+	item := ir.Type{Intrinsic: ir.String, Confidence: ir.Exact}
+	param := func(slot int) ir.Type {
+		return ir.Type{Parameter: ir.TypeParameter{Owner: owner, Slot: slot}, Confidence: ir.Exact}
+	}
+	template := param(2)
+	read := func(k ir.ExpressionKey) (ir.Type, error) {
+		switch k {
+		case param(2).Parameter.DefaultKey():
+			return param(1), nil
+		case param(1).Parameter.DefaultKey():
+			return param(0), nil
+		case ir.ExpressionKey{Path: "app", Role: ir.TypeArgument}:
+			return item, nil
+		default:
+			t.Fatalf("unexpected dependency %+v", k)
+			return ir.Type{}, nil
+		}
+	}
+	limited := ir.NewValueGraph(3)
+	var limit *ir.LimitError
+	if got, err := Substitute(template, ir.TypeMapper{frame}, read, limited.Charge); got.Known() || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
+		t.Fatal(got, err)
+	}
+	full := ir.NewValueGraph(40)
+	got, err := Substitute(template, ir.TypeMapper{frame}, read, full.Charge)
+	if err != nil || !got.SameType(item) || got.Confidence != ir.Constrained || frame.Defaults.End != 3 {
+		t.Fatal(got, err, frame)
+	}
+}

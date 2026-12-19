@@ -18,7 +18,7 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 func (v *valueResolver) inference() inference.Analysis {
 	return inference.Analysis{
 		Values: &v.graph.Values, Selections: v.graph.Selections,
-		Expression: v.infer, Member: v.selectProperty, Apparent: v.apparentReceiver,
+		Expression: v.infer, Member: v.selectProperty, Widen: v.widenProperty, Apparent: v.apparentReceiver, AtRead: v.atMemberRead,
 	}
 }
 
@@ -100,8 +100,9 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
-	written map[ir.ExpressionKey]ir.Type
-	library ir.Library
+	activeBases map[ir.Ref]bool
+	written     map[ir.ExpressionKey]ir.Type
+	library     ir.Library
 	moduleBinder
 	graph *ir.Graph
 }
@@ -110,8 +111,16 @@ type valueResolver struct {
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
 	switch site.Role {
+	case ir.ReceiverType:
+		return v.receiverType(site, read)
 	case ir.TypeBound:
 		return v.typeBound(site, read)
+	case ir.TypeDefault:
+		template, err := v.declared(v.files[site.Path], v.files[site.Path].Values.TypeDefaults[site.Span][site.Slot].Template, read)
+		if err != nil || !template.Known() {
+			return nil, err
+		}
+		return ir.TypeSet{template}, nil
 	case ir.TypeArgument:
 		return v.typeArgument(site, read, member)
 	case ir.DeclarationType:
@@ -132,7 +141,14 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 			}
 		}
 		fn := v.graph.Flow[site.Path].Functions[site.Span]
-		return v.joinValueTypes(site.Path, fn.Returns, fn.Async, read)
+		if fn.DeclaredResult {
+			return nil, nil
+		}
+		mode := literalJoin
+		if fn.Async {
+			mode = asyncJoin
+		}
+		return v.joinValueTypes(site.Path, fn.Returns, mode, read)
 	}
 	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
 		return ir.TypeSet{t}, nil
@@ -141,21 +157,31 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 	if err != nil || len(candidates) != 1 {
 		return candidates, err
 	}
-	if candidates[0].Expression == nil && candidates[0].Compound == nil {
-		return candidates, nil
+	t := candidates[0]
+	if t.Expression != nil || t.Compound != nil {
+		t, err = v.evaluate(t, read)
+		if err != nil || !t.Known() {
+			return nil, err
+		}
+		candidates = ir.TypeSet{t}
 	}
-	t, err := v.evaluate(candidates[0], read)
-	if err != nil || !t.Known() {
-		return nil, err
+	// Apply facts at the load before consuming the value as a guarded
+	// receiver. A branch known to be undefined cannot dispatch an optional call.
+	if len(v.graph.Conditions[site.Path]) != 0 && (t.Compound != nil || t.Nullable || t.IsUnknown()) {
+		t, err = v.narrow(site, t)
+		if err != nil || !t.Known() {
+			return nil, err
+		}
+		candidates = ir.TypeSet{t}
 	}
-	if t.Compound == nil || len(v.graph.Conditions[site.Path]) == 0 {
-		return ir.TypeSet{t}, nil
+	if flow := v.files[site.Path].Values; flow != nil && flow.NonNull[site.Span] {
+		t, err = v.projection(read).NonNullable(t)
+		if err != nil || !t.Known() {
+			return nil, err
+		}
+		candidates = ir.TypeSet{t}
 	}
-	narrowed, err := v.narrow(site, t)
-	if err != nil {
-		return nil, err
-	}
-	return ir.TypeSet{narrowed}, nil
+	return candidates, nil
 }
 
 func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
@@ -170,6 +196,9 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			return read(ir.ExpectedTypeKey(site.Path, site.Span)), nil
 		}
 	}
+	if expr.Op == ir.ReceiverValue {
+		return read(ir.ExpressionKey{Path: site.Path, Span: expr.Input, Role: ir.ReceiverType}), nil
+	}
 	if expr.Op == ir.MethodResult || expr.Op == ir.CallResult {
 		t, err := v.callResult(f, expr, read, member)
 		if err != nil || !t.Known() {
@@ -178,7 +207,15 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		return ir.TypeSet{t}, nil
 	}
 	if expr.Op == ir.ValueName || expr.Op == ir.MemberValue {
-		if b, ok := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: site.Span}]; ok {
+		at := ir.SourceLocation{Path: f.Path, Span: site.Span}
+		if b, ok := v.graph.Names[at]; ok {
+			// A written or contextual type owns the declaration. An untyped
+			// local instead depends on the values reaching this particular read.
+			if expr.Op == ir.ValueName && b.ValueSite.Path == f.Path && !f.Values.HasOperand(b.ValueSite.Span) {
+				if sources := v.graph.ValueSources(at); len(sources) > 0 {
+					return v.joinValueTypes(f.Path, sources, flowJoin, read)
+				}
+			}
 			return v.bindingType(b, read), nil
 		}
 	}
@@ -206,8 +243,8 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 	case ir.ArrayValue:
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
-		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, false, read)
-	case ir.AliasValue, ir.DefaultValue, ir.ElementValue, ir.MemberValue, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
+		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, literalJoin, read)
+	case ir.AliasValue, ir.DefaultValue, ir.ElementValue, ir.MemberValue, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.BindingSuffix, ir.IndexedValue:
 		inputs := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
 		if len(inputs) != 1 {
 			return nil, nil
@@ -232,7 +269,7 @@ func (v *valueResolver) arrayValue(path string, elements []ir.ArrayElement, read
 	for i, item := range elements {
 		candidates := read(ir.ExpressionKey{Path: path, Span: item.Span})
 		if len(candidates) == 1 {
-			parts[i] = candidates[0]
+			parts[i] = v.joinOperand(path, item.Span, candidates[0])
 			if item.Spread {
 				t, err := v.apparentType(parts[i], read)
 				if err != nil {
@@ -255,9 +292,27 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
-		Signature: func(base ir.Type, op ir.TypeOperator) (ir.Type, error) { return v.signatureProjection(base, op, read) },
-		CallbackResult: func(key ir.ExpressionKey) (ir.Type, error) {
-			return v.callbackResult(v.files[key.Path], key.Span, read)
+		PropertyConstraints: v.graph.PropertyConstraints,
+		Property: func(site ir.ExpressionKey, t ir.Type, name string) (ir.Type, error) {
+			// An index signature permits a key but cannot establish its presence.
+			lookup := v.inference()
+			lookup.Member = v.selectNamedProperty
+			selected, err := lookup.Lookup(t, name, read)
+			if err != nil || !selected.Known {
+				return ir.Type{}, err
+			}
+			if site.Path != "" {
+				selected, err = v.atMemberRead(site, t, name, selected)
+				if err != nil {
+					return ir.Type{}, err
+				}
+			}
+			return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
+		},
+		Parameter: func(base ir.Type, slot int) (ir.Type, error) { return v.functionParameter(base, slot, read) },
+		Result:    func(base ir.Type) (ir.Type, error) { return v.signatureResult(base, read) },
+		CallbackSignature: func(key ir.ExpressionKey) (ir.Type, error) {
+			return v.operandSignature(v.files[key.Path], key.Span, read)
 		},
 		IndexValue: func(t ir.Type, key ir.IntrinsicType) (ir.Type, error) { return v.indexValue(t, key, read) },
 		Read:       func(key ir.ExpressionKey) (ir.Type, error) { return v.readType(key, read) },
@@ -275,22 +330,18 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 	switch expr.Op {
 	case ir.IntrinsicValue, ir.ComputedType, ir.NamedType, ir.ObjectType, ir.FunctionType, ir.TypeQuery, ir.ConstructedType, ir.CompoundType:
 		return v.declared(f, expr, read)
-	case ir.ReceiverValue:
-		owner := ir.EnclosingDeclaration(f, expr.Input)
-		if owner < 0 || f.Declarations[owner].Kind != "class" || f.Declarations[owner].NameSpan != expr.Input {
-			return ir.Type{}, nil
-		}
-		class := ir.DeclarationRef(f.Path, owner)
-		return ir.Type{Symbol: v.namespaces.SymbolOf(class).ID, Confidence: ir.Constrained, Layers: expr.Layers}, nil
 	case ir.AliasValue, ir.DefaultValue:
 		if expr.Nullable {
 			input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		}
 		return input, nil
-	case ir.ElementValue, ir.IterationValue, ir.BindingElement, ir.IndexedValue:
+	case ir.ElementValue, ir.IterationValue, ir.BindingElement, ir.BindingSuffix, ir.IndexedValue:
 		input, err := v.apparentType(input, read)
 		if err != nil {
 			return ir.Type{}, err
+		}
+		if expr.Op == ir.BindingSuffix {
+			return v.evaluation(read).BindingSuffix(input, expr.Position)
 		}
 		p := v.projection(read)
 		switch expr.Op {
@@ -317,6 +368,10 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			if err != nil {
 				return ir.Type{}, err
 			}
+			selected, err = v.atMemberRead(ir.ExpressionKey{Path: f.Path, Span: expr.Input}, input, key.Value, selected)
+			if err != nil {
+				return ir.Type{}, err
+			}
 			return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
 		}
 		return p.Key(input, index[0].Intrinsic)
@@ -326,7 +381,8 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		}
 		return types.Awaited(input, v.graph.Values.Charge)
 	case ir.MemberValue:
-		return v.memberResult(selectUse(v.files, member(memberKey(f, expr)), pkg.Reads), expr.Op, ir.SourceLocation{}, read)
+		selected := member(memberKey(f, expr))
+		return v.memberResult(selectUse(v.files, selected, pkg.Reads), expr.Op, ir.SourceLocation{}, read)
 	}
 	return ir.Type{}, nil
 }
@@ -339,6 +395,21 @@ func memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
 // declaration has no result proof, its sibling cannot stand in for it.
 // +link=component://docs/languages.md
 func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {
+	if writes := selected.Writes; writes != nil {
+		values, err := v.joinValueTypes(writes.Path, writes.Sites, flowJoin, read)
+		if err != nil || len(values) != 1 {
+			return ir.Type{}, err
+		}
+		if !writes.Initial {
+			return values[0], nil
+		}
+		selected.Writes = writes.Prior
+		initial, err := v.memberResult(selected, op, call, read)
+		if err != nil || !initial.Known() {
+			return ir.Type{}, err
+		}
+		return types.Join([]ir.Type{initial, values[0]}), nil
+	}
 	if len(selected.Parts) == 0 {
 		if selected.Operand.Path != "" {
 			t, err := v.readType(selected.Operand, read)
@@ -360,7 +431,14 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}
+		// Nested literals widen in the context of the same parent property.
+		if selected.Receiver.Fresh && part.Operand.Path != "" {
+			t = v.joinOperand(part.Operand.Path, part.Operand.Span, t)
+		}
 		parts = append(parts, t)
+	}
+	if selected.Optional {
+		parts = append(parts, ir.Type{Intrinsic: ir.Undefined, Confidence: selected.Receiver.Confidence})
 	}
 	if len(parts) == 1 {
 		return parts[0], nil
@@ -389,8 +467,14 @@ func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir
 	var t ir.Type
 	if op == ir.MethodResult || getter {
 		t, err = v.functionResult(target.Ref, frames, read)
-	} else if value := read(ir.DeclarationTypeKey(target.Path, d.NameSpan)); len(value) == 1 {
-		t, err = v.instantiate(value[0], frames, read)
+	} else {
+		key := ir.DeclarationTypeKey(target.Path, d.NameSpan)
+		if init, ok := owner.Values.FieldInitializers[d.NameSpan]; ok && !owner.Values.HasOperand(d.NameSpan) {
+			key = ir.ExpressionKey{Path: target.Path, Span: init}
+		}
+		if value := read(key); len(value) == 1 {
+			t, err = v.instantiate(value[0], frames, read)
+		}
 	}
 	t.Confidence = t.Confidence.Weaker(target.Confidence)
 	return t, err

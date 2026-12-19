@@ -52,6 +52,8 @@ type literalContext uint8
 const (
 	constContext literalContext = iota + 1
 	tupleContext
+	entriesContext
+	entryCallbackContext
 )
 
 // +spec=An assertion supplies the result type. A contextual constraint
@@ -107,6 +109,39 @@ func (r *typeReader) recordAssertion(n *gts.Node, operand func(*gts.Node) Span, 
 // through a reference to a separately declared mutable object.
 func (r *typeReader) recordLiteralContext(n *gts.Node, at Span, contexts map[Span]literalContext) {
 	flow := r.f.Values
+	// Keep the tuple expectation local to the inline entries. Do not
+	// reinterpret a previously declared array as a sequence of pairs.
+	switch contexts[at] {
+	case entriesContext:
+		expr := flow.Values[at]
+		switch expr.Op {
+		case ir.ArrayValue:
+			for _, item := range flow.Elements[at] {
+				if !item.Spread {
+					contexts[item.Span] = tupleContext
+				}
+			}
+		case ir.ChoiceValue:
+			contexts[expr.Input], contexts[expr.Alternative] = entriesContext, entriesContext
+		case ir.AliasValue:
+			contexts[expr.Input] = entriesContext
+		case ir.MethodResult:
+			args := flow.Arguments[at]
+			model := library.Array.Methods[expr.Name]
+			if model.Callback.Transform == ir.MapElements && !model.Flatten && len(args) == 1 && !expr.Spread && len(flow.TypeArguments[at]) == 0 {
+				contexts[args[0]] = entryCallbackContext
+			}
+		}
+		return
+	case entryCallbackContext:
+		if n.Type(r.lang) == "arrow_function" {
+			contexts[syntax.NodeSpan(n.ChildByFieldName("body", r.lang))] = tupleContext
+		}
+		return
+	}
+	if contexts[at] == tupleContext && n.Type(r.lang) != "array" && n.Type(r.lang) != "parenthesized_expression" {
+		return
+	}
 	switch n.Type(r.lang) {
 	case "object":
 		for _, field := range flow.Literals[at].Fields {
@@ -137,7 +172,7 @@ func (r *typeReader) recordLiteralContext(n *gts.Node, at Span, contexts map[Spa
 		}
 	case "parenthesized_expression":
 		if n.NamedChildCount() == 1 {
-			contexts[syntax.NodeSpan(n.NamedChild(0))] = constContext
+			contexts[syntax.NodeSpan(n.NamedChild(0))] = contexts[at]
 		}
 	default:
 		if lit, ok := literal(n, r.lang, r.f.Source); ok {

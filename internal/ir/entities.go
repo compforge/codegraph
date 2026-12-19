@@ -36,10 +36,11 @@ type Organization struct {
 	Edges    []Edge
 }
 type BuildScope struct {
-	Resolution ResolutionContext
-	Files      map[string]Facts
-	Names      []string
-	Module     string
+	DocumentTags map[string][]pkg.Tag
+	Resolution   ResolutionContext
+	Files        map[string]Facts
+	Names        []string
+	Module       string
 }
 
 func NewBuildScope(files map[string]Facts, module string) BuildScope {

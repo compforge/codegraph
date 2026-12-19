@@ -8,30 +8,63 @@ import (
 // ValueFlow is detached syntax. Sites identify expressions, declaration names
 // and selector tokens within one file. Only the current build may bind them.
 type ValueFlow struct {
+	// Constructors maps each class name to its unique construct signature declaration.
+	Constructors map[Span]int
+	// FieldInitializers connects stable fields to their value expressions.
+	// FunctionLiterals identifies the declaration owning an expression body.
+	FieldInitializers map[Span]Span
+	FunctionLiterals  map[Span]int
 	// Properties records complete written shapes only. A present key is
 	// true for required members, false for optional ones. No map means unknown.
 	Properties map[Span]map[string]bool
 	// Indexes are attached to the owning declaration or structural site.
 	Indexes map[Span][]IndexSignature
-	// Copies maps a write to its source operand. It applies only where the write reaches a read.
-	Copies     map[Span]Span
-	Values     map[Span]ValueExpr
-	Results    map[Span]ValueExpr
-	Predicates map[Span]TypePredicate
-	// Objects indexes only direct members of each written object type.
+	// NonNull marks the operand sites consumed under a nullish guard or assertion.
+	NonNull map[Span]bool
+	// MemberWrites records direct field stores. An empty name may overwrite any key.
+	MemberWrites map[Span]MemberWrite
+	// ParameterWrites is keyed by declaration name. CallArguments records
+	// potential receiver loads evaluated before a direct invocation.
+	ParameterWrites map[Span]ParameterWrite
+	CallArguments   map[Span]CallArgument
+	// WriteSources maps a store to the expression evaluated at that write.
+	WriteSources map[Span]Span
+	Values       map[Span]ValueExpr
+	Results      map[Span]ValueExpr
+	Predicates   map[Span]TypePredicate
+	// Objects indexes direct members by object type span or by the name
+	// of a declaration that permits structural inference.
 	Objects map[Span]map[string][]int
 	Static  map[Span]bool
 	// Contexts maps expressions and unannotated parameters to their immediate contexts.
 	Contexts   map[Span]TypeContext
 	Parameters map[Span][]ValueExpr
+	// ParameterSites preserves the entry definitions in positional order.
+	// Unmodeled patterns occupy their slot without supplying an identity.
+	ParameterSites map[Span][]Span
+	// Receivers are keyed by the enclosing callable or field, separately
+	// from its positional parameters and the value of the function itself.
+	Receivers map[Span]ReceiverBinding
+	// ComputedBases retains a base type expression in the derived scope.
+	// Its member filters and arguments belong to each use of the receiver.
+	ComputedBases map[Span]ValueExpr
+	// RestParameters holds the trailing sequence separately from fixed
+	// slots, keyed by the declaration name or structural function type.
+	RestParameters map[Span]ValueExpr
 	// Bounds are written on lexical parameters. Defaults are not bounds.
 	TypeBounds map[ExpressionKey]ValueExpr
+	// TypeDefaults preserves declaration slots, including required parameters
+	// preceding the first default. Templates are resolved in the owner's file.
+	TypeDefaults map[Span][]TypeParameterDefault
 	// Ordered operands are keyed by the full application span. They include
 	// generic arguments, tuple and function slots, assertion targets and
 	// query inputs. An AliasValue slot reads a value at its original site.
 	TypeArguments map[Span][]ValueExpr
 	// Arguments keeps positional expression sites only until the first spread.
 	Arguments map[Span][]Span
+	// IntegerArguments preserves non-negative constants independently of
+	// their widened numeric type. A missing entry is distinct from zero.
+	IntegerArguments map[Span]int
 	// CallbackNames identifies function operands for the callables pass.
 	CallbackNames []Span
 	// Literals retain property operands separately from declared object types.
@@ -40,9 +73,28 @@ type ValueFlow struct {
 	Elements map[Span][]ArrayElement
 }
 
+// ReceiverBinding identifies a receiver source before type inference.
+// A written parameter, even an unresolved one, owns its receiver slot.
+// +link=component://docs/analysis.md#接收者绑定
+type ReceiverBinding struct {
+	Parameter     *ValueExpr
+	Class, Object Span
+	Static        bool
+}
+
+// TypeParameterDefault associates the template with value parameters
+// mentioning this slot, even when their inference pattern is unsupported.
+type TypeParameterDefault struct {
+	Site     Span // Present even when the written type cannot be resolved.
+	Template ValueExpr
+	Inputs   []int
+}
+
 // Each field indexes its last direct write and the number of spreads
 // preceding it. A zero spread site means an unknown key may overwrite it.
 type ObjectLiteral struct {
+	// A filtered copy excludes keys before considering the spread source.
+	Filter  *MemberFilter
 	Fields  map[string]ObjectField
 	Spreads []Span
 }
@@ -71,7 +123,8 @@ func (v *ValueFlow) AccessPath(at Span) (Span, string) {
 			slices.Reverse(path)
 			return at, strings.Join(path, ".")
 		case MemberValue:
-			if expr.Input == at || expr.Name == "" {
+			// A single key containing a dot cannot identify a nested path.
+			if expr.Input == at || expr.Name == "" || strings.Contains(expr.Name, ".") {
 				return Span{}, ""
 			}
 			path = append(path, expr.Name)
@@ -91,20 +144,35 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 	return expr || v.Contexts[site].Kind == ParameterContext
 }
 
-// CopySource returns the operand at a reaching write. An immutable
-// declaration carries its initializer on the declaration site itself.
-func (v *ValueFlow) CopySource(site Span) Span {
-	if input, ok := v.Copies[site]; ok {
-		return input
+// +spec=A read depends on the operands of all its reaching writes. A path
+// without a value or a store without a modeled source prevents a partial join.
+// +link=component://docs/analysis.md#局部值流
+func (g *Graph) ValueSources(at SourceLocation) []Span {
+	defs := g.Index.Reaching[at.Path].Uses[at.Span]
+	flow := g.Scope.Files[at.Path].Values
+	if flow == nil || defs.MayBeUnbound || len(defs.Sites) == 0 {
+		return nil
 	}
-	return site
+	sources := make([]Span, len(defs.Sites))
+	for i, site := range defs.Sites {
+		input, ok := flow.WriteSources[site]
+		if !ok {
+			// Immutable aliases carry the initializer on the declaration.
+			if flow.Values[site].Op != AliasValue {
+				return nil
+			}
+			input = site
+		}
+		sources[i] = input
+	}
+	return sources
 }
 
-func (v *ValueFlow) RecordCopy(site, input Span, expr ValueExpr) {
-	if v.Copies == nil {
-		v.Copies = make(map[Span]Span)
+func (v *ValueFlow) RecordWrite(site, input Span, expr ValueExpr) {
+	if v.WriteSources == nil {
+		v.WriteSources = make(map[Span]Span)
 	}
-	v.Copies[site] = input
+	v.WriteSources[site] = input
 	v.Values[input] = expr
 }
 
@@ -127,16 +195,20 @@ func (m PresenceMode) Required(originallyRequired bool) bool {
 	return m == RequiredMembers || m == DeclaredPresence && originallyRequired
 }
 
-// MemberFilter is an immutable restriction at one written type application.
+// MemberFilter restricts a written type or the keys copied into a new object.
 // All restrictions along an alias chain must admit the selected member.
 type MemberFilter struct {
 	Include bool
 	Names   []string
 }
 
+func (f MemberFilter) Allows(name string) bool {
+	return slices.Contains(f.Names, name) == f.Include
+}
+
 func (t Type) AllowsMember(name string) bool {
 	for _, filter := range t.Filters {
-		if slices.Contains(filter.Names, name) != filter.Include {
+		if !filter.Allows(name) {
 			return false
 		}
 	}
@@ -237,7 +309,7 @@ const (
 	CompoundType
 	ConstructedType
 	InstanceType  // an instance of a proven class value
-	ReceiverValue // Input is the declaring class name, Layers distinguishes static access.
+	ReceiverValue // Input identifies the owner in Receivers.
 	ValueName
 	AliasValue
 	DefaultValue // The initializer supplies a type, but a caller can supply a different value.
@@ -249,17 +321,21 @@ const (
 	AwaitValue
 	IterationValue // for-of uses the iteration protocol.
 	BindingElement // A fixed position in a destructuring pattern.
+	BindingSuffix  // All elements from Position onwards.
 	IndexedValue   // A literal index, distinct from a computed ElementValue.
 )
 
 // TypeContext describes one step from an expression to its expected type.
 // Parent belongs to the same file. Only an annotation carries written syntax.
 type TypeContext struct {
-	Kind       ContextKind
-	Parent     Span
-	Annotation *ValueExpr
-	Member     string
-	Slot       int
+	Kind               ContextKind
+	Parent             Span
+	Annotation         *ValueExpr
+	Member             string
+	Slot               int
+	Awaited            bool // async return expressions consume the resolved result
+	Rest               bool // a parameter binding collects the suffix starting at Slot
+	ImplicitParameters bool // an inline callback needs its parameter types from this context
 }
 
 type ContextKind uint8
@@ -267,6 +343,7 @@ type ContextKind uint8
 const (
 	AnnotationContext ContextKind = iota + 1
 	ArgumentContext
+	AssignmentContext
 	MemberContext
 	ElementContext
 	ParameterContext
