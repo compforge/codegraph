@@ -192,6 +192,12 @@ func (e *Evaluation) requiredMember(t ir.Type, name string) (assignability, erro
 	return incompatible, nil
 }
 
+// AcceptsScalar requires every source alternative to fit a declared field.
+func (e *Evaluation) AcceptsScalar(source, target ir.Type) (bool, error) {
+	match, err := e.scalar(source, target)
+	return match == assignable, err
+}
+
 func (e *Evaluation) scalar(source, target ir.Type) (assignability, error) {
 	if err := e.Charge(1); err != nil {
 		return undetermined, err

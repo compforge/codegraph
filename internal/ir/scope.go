@@ -224,6 +224,16 @@ func (l *SymbolTable) Declared(scope int, name string, space BindingSpace) []Bin
 	return result
 }
 
+// FlowVariable resolves the storage shared by local loads, stores and guards.
+// Imports and hoisted declarations have no mutable slot in this flow.
+func (l *SymbolTable) FlowVariable(name string, use Span) (FlowVariable, bool) {
+	bs := l.Lookup(name, use)
+	if len(bs) == 1 && (bs[0].Kind == "local" || bs[0].Kind == "parameter") {
+		return FlowVariable{Name: name, Scope: bs[0].Scope}, true
+	}
+	return FlowVariable{}, false
+}
+
 func (l *SymbolTable) Lookup(name string, use Span) []Binding {
 	return l.LookupIn(name, use, ValueSpace)
 }

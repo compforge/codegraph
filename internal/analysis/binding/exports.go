@@ -13,13 +13,15 @@ const (
 	exportItem exportKind = iota
 	exportDeclaration
 	exportValue
+	exportBoundary
 )
 
 type exportFact struct {
-	key    ir.ExportKey
-	kind   exportKind
-	space  ir.BindingSpace
-	target ir.Ref
+	key      ir.ExportKey
+	kind     exportKind
+	boundary ir.ExportBoundary
+	space    ir.BindingSpace
+	target   ir.Ref
 }
 
 type exportProof struct {
@@ -74,6 +76,11 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		if r.From.Path != "" {
 			routes[r.From] = append(routes[r.From], r)
 		}
+		if r.Boundary != 0 {
+			if err := closure.offer(exportFact{key: r.Key, kind: exportBoundary, boundary: r.Boundary}, r.Confidence); err != nil {
+				return err
+			}
+		}
 		if r.Item != (ir.Ref{}) {
 			if err := closure.offer(exportFact{key: r.Key, kind: exportItem, target: r.Item}, ir.Exact); err != nil {
 				return err
@@ -94,7 +101,11 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		f := t.State.fact
 		// Named re-exports have their own navigation node. A wildcard
 		// forwards the source item itself unless a local export wins.
-		for _, source := range []ir.ExportKey{f.key, {Path: f.key.Path}} {
+		sources := []ir.ExportKey{f.key, {Path: f.key.Path}}
+		if f.key.Name == "" {
+			sources = sources[:1]
+		}
+		for _, source := range sources {
 			for _, r := range routes[source] {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -105,7 +116,7 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 				dest := r.Key
 				if source.Name == "" {
 					dest.Name = f.key.Name
-					if dest.Name == r.Exclude || explicit[dest] {
+					if dest.Name != "" && (dest.Name == r.Exclude || explicit[dest]) {
 						continue
 					}
 				} else if f.kind == exportItem {
@@ -142,6 +153,8 @@ func (c *exportClosure) bindings(ctx context.Context) (map[ir.ExportKey]ir.Expor
 		b := table[f.key]
 		t := ir.BindingTarget{Ref: f.target, Confidence: proof.confidence}
 		switch f.kind {
+		case exportBoundary:
+			b.Boundary |= f.boundary
 		case exportItem:
 			b.Items = append(b.Items, t)
 		case exportDeclaration:

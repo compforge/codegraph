@@ -211,6 +211,12 @@ def encode(x):
 只有测试成立的分支可以使用标准库的 `Error.message`。有具体声明或可追踪赋值时，保留原有推导，
 避免覆盖仓内子类的成员。见[内建类守卫测试](../tests/semantics/semantic_environment_test.go)。
 
+TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供类型。
+控制流先保留各个实参的读写。待 `callables` 确定唯一声明，`guard operands` 才能根据
+`value is Row` 中的形参位置找到调用方的 `x`。断言类型在函数声明处解释，与数组筛选共用同一份签名。
+数组层和联合类型随断言保留。谓词可能检查任意属性，经过别名改写成员也会使这项证明失效。
+见[分阶段用例](../internal/pass/pipeline/narrowing_test.go)和[支持范围](languages.md#联合类型的条件收窄)。
+
 [Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
 汇合后只保留每条可达路径都能支持的条件。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
 
@@ -232,7 +238,7 @@ def encode(x):
 
 [类型系统](../internal/analysis/types/narrowing.go) 分两步消费这些条件。
 
-1. `type narrowing` 可直接从肯定的实例测试得出实例类型，按位置写入 `Graph.Narrowed`。
+1. `type narrowing` 从肯定的实例测试或显式类型谓词得出接收者类型，按位置写入 `Graph.Narrowed`。
    上例中 `inference` 据此选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
 2. 成员条件需要等到 `inference` 求出联合类型，再[在读取处筛选候选](../internal/language/module/narrowing.go)。
    例如 `if (x.current.ok)` 的测试本身仍读取全部候选。若两个分支的 `ok` 分别为字面量 `true` 和 `false`，
@@ -320,6 +326,7 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 |---|---|
 | Items | 导航需要的公开源码项。具名转导出保留自己的位置，星号转导出沿用来源项 |
 | Declarations | 具名导入可关联的最终目标 |
+| Boundary | 转导出路径到达的外部或未加载模块，仅供诊断归因 |
 | Types | 类型注解、基类和接口使用的类型候选 |
 | QueriedValues | `typeof load` 查询值的类型，可经过纯类型导入 |
 | Values | 值位置的候选，必须存在一条允许传值的路径 |
@@ -327,6 +334,8 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 工作队列从已知目标出发，沿转导出规则向使用方传播。相同目标只有在首次发现或证据变强时才入队。
 显式名称优先于星号，未绑定的显式导出也会遮蔽同名星号目标。没有声明来源的循环保留源码项和缺口。
 多条路径指向同一目标时保留最强证明，各查询在自己的候选集合内判断歧义。
+具名转导出的边界沿相同规则传播，不生成声明或依赖。不同路径到达不同边界时保留不确定性。
+无法枚举名称的星号导出只标记模块的导出集合不完整，不能证明某个具体名称来自外部。
 规则和新增证明受 Evidence 预算约束，取消或超限时不安装部分导出表。
 [编译阶段测试](../internal/pass/pipeline/passes_test.go)检查导入绑定开始前的表内容，
 [链接测试](../internal/analysis/binding/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
@@ -466,6 +475,12 @@ saved?.save()
 读取 `size` 时就沿用原声明。只比较语法事实已经确定的 `string` 和 `number`，不会为比较而求解未读取的属性。
 可选键、字面量类型、展开源或不同字段都会阻止归约。同一表达式里全部直接写出的对象、显式联合和控制流汇合保留各自的来源。
 
+当条件表达式的一侧经类型谓词收窄为具名接口，另一侧是新写出的对象时，可以复用接口属性的声明。
+例如 `isEntry(x) ? x : {size: 0}`，若接口要求 `size: number` 且只多出可选字段，后续读取 `size` 指向接口。
+[归约规则](../internal/language/module/returns.go)要求接口属性集合完整，对象提供全部必选键且没有额外键。
+它只使用已经确定的标量、条件分支和路径事实来核对值，目标为 `unknown` 的字段接受任意值。
+展开、缺少必选键、值类型不兼容或证据不足时保留各自的来源。
+
 #### 展开顺序
 
 在 `make` 的例子中，如果改为访问 `item`，求解器要先检查 `extra` 是否覆盖这个键。
@@ -500,6 +515,14 @@ saved?.save()
   枚举整个集合可以读取统一的值类型，多个候选或证据不完整时保持未知。
 - [求值](../internal/language/module/indexes.go)回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
   键匹配与值读取消耗 `TypeSteps`。索引签名可以传递类型，不能凭空增加一个字段声明。
+
+交叉类型要在合并各部分的查找结果时确定优先级。例如 `{state: "ready"} & Record<string, never>`
+的 `state` 来自显式声明。把开放索引的值也交给交叉运算，会把 `"ready"` 归约为 `never`，
+使 `Extract` 误以为这个分支也满足 `{state: "idle"}`。因此签名选择区分开放和有限键域。若别名或类型实参的键域尚未求出，查找会等待该输入，
+避免提前把其余部分的结果发布为完整选择。
+[合并成员](../internal/language/module/members.go)时，若同一交叉类型有具名成员或有限键匹配，
+就移除只靠开放索引取得的候选。嵌套结果保留这一来源信息。联合类型的每个分支仍独立提供值类型。
+见[判别字段回归测试](../tests/semantics/typescript_discriminants_test.go)。
 
 当 `table` 是 `Record<string, Row>`，而 `key` 来自分析范围外的包时，仓内仍有一条独立的证据。
 只要读取命中，唯一的开放字符串索引就约束了值的类型。[索引读取](../internal/language/module/indexes.go)

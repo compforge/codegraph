@@ -57,7 +57,16 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if f.Language == "go" && c.Receiver != "" {
 					name = c.Receiver + "." + name
 				}
-				g.Gaps = append(g.Gaps, ir.Gap{Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap, Reference: name, Relation: string(pkg.Calls)})
+				// The call subsumes the callee diagnostic. Preserve its binding failure.
+				var reason string
+				if site.Callee != nil && site.Callee.State == ir.Unresolved {
+					reason = site.Callee.Reason
+				}
+				g.Gaps = append(g.Gaps, ir.Gap{
+					Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap,
+					Reference: name, Relation: string(pkg.Calls), Reason: reason,
+					ImportFailure: importFailure(g.Index, u.Direct, reason),
+				})
 			}
 		}
 		bound := make([]*ir.ReferenceBinding, len(f.References))
@@ -113,7 +122,11 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 	u.Resolve(origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
-		g.Gaps = append(g.Gaps, ir.Gap{Resolution: u.Resolution, Path: f.Path, Code: "unresolved_reference", Reference: r.Name, Relation: string(r.UseKind()), Span: r.Span, Reason: b.Reason})
+		g.Gaps = append(g.Gaps, ir.Gap{
+			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: "unresolved_reference",
+			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
+			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),
+		})
 	}
 	g.Uses[f.Path] = append(g.Uses[f.Path], u)
 }
@@ -146,6 +159,15 @@ func memberOrigin(s ir.Selection, name string, call bool, fallback pkg.TargetOri
 		return origin
 	}
 	return fallback
+}
+
+// +spec=Propagate an import failure only along a unique direct source binding.
+// +why=Shadowing, member access and multiple reaching imports can change the target.
+func importFailure(index *ir.Index, direct *ir.Ref, reason string) string {
+	if reason != "import_target_unknown" || direct == nil {
+		return ""
+	}
+	return index.BoundImports[*direct].Failure
 }
 
 func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {

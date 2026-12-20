@@ -107,3 +107,32 @@ func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
 		t.Fatalf("types=%v proofs=%d", got, g.ProofCount())
 	}
 }
+
+// +case=Boundary evidence follows aliases and cycles without inventing declarations.
+func TestExportBoundaries(t *testing.T) {
+	key := ir.ExportKey{Path: "a", Name: "read"}
+	alias := ir.ExportKey{Path: "b", Name: "load"}
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	for _, r := range []ir.ExportRule{
+		{Key: key, Boundary: ir.ExportExternal, Confidence: ir.Exact},
+		{Key: alias, Boundary: ir.ExportUnavailable, Confidence: ir.Exact},
+		{Key: alias, From: key, Confidence: ir.Exact},
+		{Key: key, From: alias, Confidence: ir.Exact},
+	} {
+		if err := g.AddExport(r, 8); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := LinkExports(t.Context(), g, 7); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Exports != nil {
+		t.Fatal(err)
+	}
+	if err := LinkExports(t.Context(), g, 8); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []ir.ExportKey{key, alias} {
+		b := g.Index.Exports[k]
+		if b.Boundary != ir.ExportExternal|ir.ExportUnavailable || len(b.Declarations) != 0 || len(b.Items) != 0 {
+			t.Errorf("%+v: %+v", k, b)
+		}
+	}
+}

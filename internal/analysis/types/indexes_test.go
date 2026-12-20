@@ -27,19 +27,43 @@ func TestSelectIndex(t *testing.T) {
 		{ir.String, "", false}, {ir.Number, "", false}, {"", "", true},
 	} {
 		got, err := projection(3).SelectIndex([]ir.IndexSignature{finite}, nil, tc.key, tc.name)
-		if err != nil || (got == value) != tc.want {
+		if err != nil || !got.Known || (got.Operand == value) != tc.want || got.OpenIndex {
+			t.Fatal(tc, got, err)
+		}
+	}
+	domain := ir.ExpressionKey{Path: "model", Role: ir.TypeArgument}
+	alias := ir.IndexSignature{Domain: domain, Value: value}
+	var resolved ir.Type
+	p := projection(20)
+	p.Read = func(at ir.ExpressionKey) (ir.Type, error) {
+		if at != domain {
+			t.Fatalf("unexpected operand %v", at)
+		}
+		return resolved, nil
+	}
+	for _, tc := range []struct {
+		key         ir.Type
+		known, open bool
+	}{
+		{ir.Type{}, false, false},
+		{ir.Type{Intrinsic: ir.String}, true, true},
+		{ir.Type{Intrinsic: ir.String, Literal: &ir.Literal{Kind: "string", Value: "a"}}, true, false},
+	} {
+		resolved = tc.key
+		got, err := p.SelectIndex([]ir.IndexSignature{alias}, nil, ir.String, "a")
+		if err != nil || got.Known != tc.known || got.OpenIndex != tc.open || got.HasResult() != tc.known {
 			t.Fatal(tc, got, err)
 		}
 	}
 	for _, key := range []ir.IntrinsicType{"", ir.Number} {
 		got, err := projection(2).SelectIndex([]ir.IndexSignature{open, open}, nil, key, "")
-		if err != nil || got.Path != "" {
+		if err != nil || got.HasResult() {
 			t.Fatal(got, err)
 		}
 	}
 	got, err := projection(2).SelectIndex([]ir.IndexSignature{finite}, nil, ir.String, "a")
 	var limit *ir.LimitError
-	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Path != "" {
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.HasResult() {
 		t.Fatal(got, err)
 	}
 }

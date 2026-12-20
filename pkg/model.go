@@ -218,14 +218,16 @@ const (
 // Location covers the whole document when the producer cannot localize the gap.
 type Diagnostic struct {
 	Resolution
-	// Reason distinguishes a missing receiver type from a failed member lookup.
-	Reason   string            `json:"reason,omitempty"`
-	Code     string            `json:"code"`
-	Message  string            `json:"message"`
-	Subject  DiagnosticSubject `json:"subject"`
-	Relation RelationKind      `json:"relation,omitempty"`
-	Location Location          `json:"location"`
-	Outline  *OutlineCoverage  `json:"outline,omitempty"`
+	// Reason records a more specific gap, including the failed lookup behind a call.
+	Reason string `json:"reason,omitempty"`
+	// ImportFailure records the failure of the specific import item behind this gap.
+	ImportFailure string            `json:"importFailure,omitempty"`
+	Code          string            `json:"code"`
+	Message       string            `json:"message"`
+	Subject       DiagnosticSubject `json:"subject"`
+	Relation      RelationKind      `json:"relation,omitempty"`
+	Location      Location          `json:"location"`
+	Outline       *OutlineCoverage  `json:"outline,omitempty"`
 }
 
 // OutlineCoverage counts query candidates, not all declarations in the source.

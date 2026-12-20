@@ -14,6 +14,18 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 	}
 	targets := ns.ModulePaths(f, imp)
 	rule := ir.ExportRule{Key: key, Confidence: ns.ImportConfidence(f, imp, len(targets)), TypeOnly: typeOnly || binding.TypeOnly}
+	if len(targets) == 0 {
+		switch {
+		case key.Name == "" || imp.Dynamic:
+			// An unenumerated wildcard cannot prove which names exist.
+			rule.Boundary = ir.ExportOpaque
+		case f.External != nil && f.External.Import(site.Import):
+			rule.Boundary = ir.ExportExternal
+		default:
+			rule.Boundary = ir.ExportUnavailable
+		}
+		return g.AddExport(rule, limit)
+	}
 	rule.From.Name = binding.Name
 	if binding.Name == "*" {
 		rule.From.Name = ""

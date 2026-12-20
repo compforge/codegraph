@@ -26,7 +26,7 @@ export function pairs(): Map<Other,Row> { throw 0 }
 export function get<T>(xs: Record<string,T>, key: string): T {return xs[key]}
 export function collect<T>(xs: {[key:string]: T}): T[] {throw 0}
 export function convert(row: Row): Other {throw 0}`
-	const head = `import {rows, named, dict, positions, repo, pairs, get, collect, convert, Repo, Table} from "../api/list"
+	const head = `import {rows, named, dict, positions, repo, pairs, get, collect, convert, Repo, Table, Dict} from "../api/list"
 import type { Row, Other } from "../api/list"
 export function run(key:string, index:number, opaque:unknown) {
 	const table=rows();
@@ -48,6 +48,15 @@ export function run(key:string, index:number, opaque:unknown) {
 		{"literal", "table['item'].save()", row},
 		{"inline", "const x:{[key:string]: Row} = missing; x[key].save()", row},
 		{"interface", "dict()[key].save()", other},
+		{"named before open", "const x:{entry: Row} & Record<string, never>=missing; x.entry.save()", row},
+		{"open before named", "const x:Record<string, Other> & {entry: Row}=missing; x['entry'].save()", row},
+		{"nested index", "const x:({n:number} & Dict<Other>) & {entry: Row}=missing; x.entry.save()", row},
+		{"other key", "const x:{entry: Row} & Record<string, Other>=missing; x.other.save()", other},
+		{"finite overlap", "const x:{entry: Row} & Record<'entry', Other>=missing; x.entry.save()", []string{"Other.save", "Row.save"}},
+		{"deferred open", "type K=string; const x:{entry:Row} & Record<K,Other>=missing; x.entry.save()", row},
+		{"deferred finite", "type K='entry'|'next'; const x:{entry:Row} & Record<K,Other>=missing; x.entry.save()", []string{"Other.save", "Row.save"}},
+		{"deferred miss", "type K='next'; const x:{entry:Row} & Record<K,Other>=missing; x.entry.save()", row},
+		{"union retains index", "const x:{entry: Row} | Record<string, Other>=missing; x.entry.save()", []string{"Other.save", "Row.save"}},
 		{"explicit member", "const x:{[key:string]:Row | Other; a:Row}=missing; x.a.save()", row},
 		{"number", "positions()[index].save()", other},
 		{"literal number", "positions()[0].save()", other},

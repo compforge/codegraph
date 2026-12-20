@@ -8,10 +8,10 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// NarrowInstances can prove an instance before receiver inference. Member
+// NarrowReceivers can prove a type before receiver inference. Member
 // predicates wait for a complete receiver at the load being evaluated.
 // +link=component://docs/analysis.md#控制流与类型收窄
-func NarrowInstances(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
+func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	for _, path := range paths {
 		var instances map[ir.Span]ir.Type
 		for site, cond := range g.Conditions[path] {
@@ -22,14 +22,16 @@ func NarrowInstances(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 				return err
 			}
 			for _, p := range cond {
-				if p.Kind != ir.InstanceOf || !p.Positive {
+				if !p.Positive || p.Target == nil {
 					continue
 				}
-				instance := *p.Class
-				if instance.Intrinsic != "" && hasReceiverSource(g, ir.SourceLocation{Path: path, Span: site}) {
-					continue
+				instance := *p.Target
+				if p.Kind == ir.InstanceOf {
+					if instance.Intrinsic != "" && hasReceiverSource(g, ir.SourceLocation{Path: path, Span: site}) {
+						continue
+					}
+					instance.Layers = nil
 				}
-				instance.Layers = nil
 				instance.Confidence = instance.Confidence.Weaker(ir.Constrained)
 				if instances == nil {
 					instances = make(map[ir.Span]ir.Type)

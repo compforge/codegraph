@@ -10,23 +10,24 @@ import (
 // receiver. Its value is read only when an operation requests that key.
 func (v *valueResolver) indexSelection(t ir.Type, key ir.IntrinsicType, name string, read inference.ReadType) (ir.Selection, error) {
 	if len(t.Layers) != 0 || len(t.Filters) > 0 && (name == "" || !t.AllowsMember(name)) {
-		return ir.Selection{}, nil
+		return ir.Selection{Known: true}, nil
 	}
 	site := v.shapeSite(t)
 	flow := v.files[site.Path].Values
 	if flow == nil || len(flow.Indexes[site.Span]) == 0 {
-		return ir.Selection{}, nil
+		return ir.Selection{Known: true}, nil
 	}
 	if t.Symbol.Anchor.IsDeclaration() && t.Application.Path != "" {
 		frame := v.substitution(t.Symbol.Anchor, t.Application)
 		t.Bindings = append(ir.TypeMapper{frame}, t.Bindings...)
 	}
-	operand, err := v.projection(read).SelectIndex(flow.Indexes[site.Span], t.Bindings, key, name)
-	if err != nil || operand.Path == "" {
-		return ir.Selection{}, err
+	index, err := v.projection(read).SelectIndex(flow.Indexes[site.Span], t.Bindings, key, name)
+	if err != nil || !index.HasResult() {
+		return index, err
 	}
 	t.Confidence = t.Confidence.Weaker(ir.Constrained)
-	return ir.Selection{Known: true, Receiver: t, Operand: operand}, nil
+	index.Receiver = t
+	return index, nil
 }
 
 func (v *valueResolver) indexValue(t ir.Type, key ir.IntrinsicType, read inference.ReadType) (ir.Type, error) {
@@ -47,7 +48,7 @@ func (v *valueResolver) indexValue(t ir.Type, key ir.IntrinsicType, read inferen
 		}
 	}
 	selected, err := v.indexSelection(t, key, "", read)
-	if err != nil || !selected.Known {
+	if err != nil || !selected.HasResult() {
 		return ir.Type{}, err
 	}
 	return v.memberResult(selected, ir.MemberValue, ir.SourceLocation{}, read)

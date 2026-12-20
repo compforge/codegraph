@@ -34,7 +34,8 @@ type valueJoin uint8
 
 const (
 	flowJoin    valueJoin = iota // Already bound values at a control-flow merge.
-	literalJoin                  // Conditional expressions and unannotated return operands.
+	literalJoin                  // Unannotated return operands.
+	choiceJoin                   // Conditional expressions, including guarded fallbacks.
 	asyncJoin                    // Adopt promises before joining the return operands.
 )
 
@@ -68,7 +69,23 @@ func (v *valueResolver) joinValueTypes(path string, sites []ir.Span, mode valueJ
 		return nil, nil
 	}
 	result := types.Join(parts)
-	if mode == literalJoin && len(sites) > 1 {
+	if mode == choiceJoin && len(parts) == 2 && len(result.Layers) == 0 {
+		source, target, site := parts[1], parts[0], sites[0]
+		if target.Fresh {
+			source, target, site = target, source, sites[1]
+		}
+		if source.Fresh && target.Symbol.Anchor.IsDeclaration() {
+			ok, err := v.fitsGuardedRecord(source, target, v.graph.Conditions[path][site])
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				target.Confidence = result.Confidence
+				return ir.TypeSet{target}, nil
+			}
+		}
+	}
+	if (mode == literalJoin || mode == choiceJoin) && len(sites) > 1 {
 		return v.commonRecord(result)
 	}
 	if mode == asyncJoin {
@@ -176,4 +193,89 @@ func (v *valueResolver) scalarFields(t ir.Type) (map[string]ir.IntrinsicType, er
 		}
 	}
 	return fields, nil
+}
+
+// +spec=A fresh literal can use a named record's property origins only
+// when all required keys are present and every supplied key is compatible.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func (v *valueResolver) fitsGuardedRecord(source, target ir.Type, cond ir.FlowCondition) (bool, error) {
+	if !slices.ContainsFunc(cond, func(p ir.Predicate) bool {
+		return p.Kind == ir.TypeTest && p.Positive && p.Target.SameType(target)
+	}) {
+		return false, nil
+	}
+	if target.Nullable || len(target.Layers) != 0 || len(target.Filters) != 0 || target.Presence != ir.DeclaredPresence {
+		return false, nil
+	}
+	props := v.directProperties(target)
+	obj, ok := v.objectLiteral(source.Structural)
+	if !ok || len(props) == 0 || len(obj.Fields) > len(props) {
+		return false, nil
+	}
+	if err := v.graph.Values.Charge(len(props)); err != nil {
+		return false, err
+	}
+	eval := types.Evaluation{Projection: types.Projection{Charge: v.graph.Values.Charge}}
+	matched := 0
+	for _, name := range slices.Sorted(maps.Keys(props)) {
+		field, present := obj.Fields[name]
+		if !present {
+			if props[name] {
+				return false, nil
+			}
+			continue
+		}
+		matched++
+		members, err := v.lookupMembers(target, name)
+		if err != nil || len(members) != 1 {
+			return false, err
+		}
+		ref := members[0].Ref
+		d := v.files[ref.Path].Declarations[ref.Declaration]
+		if d.Kind != "property" || field.Declaration >= 0 {
+			return false, nil
+		}
+		written, err := v.writtenType(ir.DeclarationTypeKey(ref.Path, d.NameSpan))
+		if err != nil || !written.Known() {
+			return false, err
+		}
+		if written.IsUnknown() {
+			continue
+		}
+		value, err := v.scalarOperand(source.Structural.Path, field.Value)
+		if err != nil || !value.Known() {
+			return false, err
+		}
+		if fits, err := eval.AcceptsScalar(value, written); err != nil || !fits {
+			return false, err
+		}
+	}
+	return matched == len(obj.Fields), nil
+}
+
+// Use only immutable expressions and solved path conditions here. A
+// pending field type must never change a previously published union.
+func (v *valueResolver) scalarOperand(path string, site ir.Span) (ir.Type, error) {
+	if err := v.graph.Values.Charge(1); err != nil {
+		return ir.Type{}, err
+	}
+	f := v.files[path]
+	x := f.Values.Values[site]
+	switch x.Op {
+	case ir.IntrinsicValue:
+		return v.annotation(f, x, v.writtenType)
+	case ir.ValueName:
+		return v.narrow(ir.ExpressionKey{Path: path, Span: site}, ir.Type{Intrinsic: ir.Unknown, Confidence: ir.Constrained})
+	case ir.ChoiceValue:
+		left, err := v.scalarOperand(path, x.Input)
+		if err != nil || !left.Known() {
+			return ir.Type{}, err
+		}
+		right, err := v.scalarOperand(path, x.Alternative)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		return types.Join([]ir.Type{left, right}), nil
+	}
+	return ir.Type{}, nil
 }

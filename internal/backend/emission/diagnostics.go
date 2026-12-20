@@ -43,5 +43,9 @@ func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
 	if gap.Status == "" {
 		gap.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnresolved}
 	}
-	return pkg.Diagnostic{Resolution: gap.Resolution, Code: gap.Code, Message: gap.Reference, Reason: gap.Reason, Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, gap.Span)}
+	return pkg.Diagnostic{
+		Resolution: gap.Resolution, Code: gap.Code, Message: gap.Reference,
+		Reason: gap.Reason, ImportFailure: gap.ImportFailure,
+		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, gap.Span),
+	}
 }

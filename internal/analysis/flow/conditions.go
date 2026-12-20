@@ -104,8 +104,8 @@ func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
 func (env conditionState) assumeGuard(guard *ir.Guard, g *ir.Graph) error {
 	p := guard.Predicate
 	switch p.Kind {
-	case ir.InstanceOf:
-		if p.Class == nil {
+	case ir.InstanceOf, ir.TypeTest:
+		if p.Target == nil {
 			return nil
 		}
 	case ir.RuntimeCheck:
@@ -286,6 +286,10 @@ func (env conditionState) writeMember(receiver ir.FlowVariable, key string, grou
 // +why=An alias can also denote an intermediate receiver in a cyclic object.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func invalidatesMember(name string, p ir.Predicate) bool {
+	// A user predicate can inspect any field, including one reached through an alias.
+	if p.Kind == ir.TypeTest {
+		return true
+	}
 	if name == "" {
 		return p.Member != "" || p.Path != ""
 	}
@@ -308,12 +312,12 @@ func (env conditionState) set(name ir.FlowVariable, entry conditionEntry) {
 	}
 }
 
-// Class identity is independent of the position of the tested operand.
+// Target identity is independent of the position of the tested operand.
 func sameSubject(p, q ir.Predicate) bool {
 	if p.Kind != q.Kind || p.Positive != q.Positive || p.Path != q.Path || p.Member != q.Member {
 		return false
 	}
-	return p.Class == q.Class || p.Class != nil && q.Class != nil && p.Class.SameType(*q.Class)
+	return p.Target == q.Target || p.Target != nil && q.Target != nil && p.Target.SameType(*q.Target)
 }
 
 // +spec=At a join, positive alternatives for the same discriminant form a
@@ -358,7 +362,7 @@ func (env conditionState) join(other conditionState, g *ir.Graph) (bool, error) 
 					}
 				case !maps.Equal(p.Values, q.Values):
 					continue
-				case p.Class != nil && p.Class.Confidence.Weaker(q.Class.Confidence) != p.Class.Confidence:
+				case p.Target != nil && p.Target.Confidence.Weaker(q.Target.Confidence) != p.Target.Confidence:
 					p = q
 					weaker = true
 				}

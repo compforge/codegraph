@@ -302,6 +302,31 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播影响或扩大检查范围由消费者决定。
 判断语言能力时同时阅读 [语言能力](languages.md) 与本次报告，不能只看诊断总数。
 
+### 诊断分类
+
+用 `report.DiagnosticCounts()` 查看六类计数，用 `d.Category()` 筛选原始诊断。
+每条诊断只计一次。同一个导入可能影响多个引用，计数保留每个位置，不能直接换算成缺失的依赖数。
+
+| 分类 | 当前构建掌握的证据 |
+|---|---|
+| `internal` | 已定位到仓内的绑定问题，例如已加载的模块找不到具名导出，或 Go 方法缺少包内接收者声明 |
+| `external` | 诊断明确指向内建或外部目标。已解析到这些边界的正常使用只计入 `Analysis.Resolutions` |
+| `environment` | 当前没有可用的静态导入目标、资源或材料，或模块上下文冲突。仍需检查路径、配置和准入范围 |
+| `dynamic` | 动态导入，或没有更具体绑定失败原因的动态调用。更完整的分析仍可能找到目标 |
+| `unsupported` | 提取或分析能力受限，例如仅能提供声明大纲 |
+| `unknown` | 证据不足，例如接收者类型未知、无法判断归属的成员或名称 |
+
+例如 `import {run} from "./lib"` 在缺少模块时记录 `ImportFailure=module_not_loaded`。
+补入模块后，若仍找不到导出，记录 `export_not_bound`。只有直接绑定到同一个导入项的失败引用和调用
+才能沿用这份证据。同名局部变量不继承导入失败。两种情况都不推定最终目标存在。
+导入路径无法静态提取时，`dynamic_specifier` 将它与缺少模块的情况分开。
+仓内模块也能[转导出](analysis.md#模块导出表)外部名称。已知外部边界的 `external_reexport` 归入 `external`，
+模块候选不唯一或转导出链无法判明来源时保留 `unknown`。
+
+当调用覆盖了被调表达式的诊断时，`Reason` 保留被调表达式的绑定失败原因。
+例如 `x.start()` 可以同时具有 `Code=dynamic_call` 和 `Reason=receiver_type_unknown`，
+此时归入 `unknown`。分类不改变绑定、关系置信度或发布策略。
+
 ## 构建预算
 
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。

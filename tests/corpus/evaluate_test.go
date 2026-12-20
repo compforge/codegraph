@@ -23,6 +23,7 @@ func evaluate(o *oracle, a observed) evaluation {
 	a = bindingObservation(a)
 	e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}, Diagnostics: map[string]int{}, Verdict: "measured"}
 	e.Resolutions = a.Report.Analysis.Resolutions
+	e.DiagnosticCategories = a.Report.DiagnosticCounts()
 	e.DiagnosticGroups = map[string]int{}
 	for _, d := range a.Report.Diagnostics {
 		e.Diagnostics[d.Code]++

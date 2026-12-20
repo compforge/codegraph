@@ -5,6 +5,59 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// +spec=Only a positive call with one predicate declaration proves the
+// type of its tested storage. Later arguments must not replace that value.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func (v *valueResolver) bindPredicate(f ir.Facts, guard *ir.Guard) error {
+	flow := f.Values
+	call := flow.Values[guard.Operand]
+	decl, test, ok := v.predicate(ir.SourceLocation{Path: f.Path, Span: call.Input})
+	args := flow.Arguments[guard.Operand]
+	if !ok || test.Parameter >= len(args) {
+		return nil
+	}
+	at := args[test.Parameter]
+	arg := flow.Values[at]
+	if arg.Op != ir.ValueName {
+		return nil
+	}
+	variable, ok := f.Lexical.FlowVariable(arg.Name, at)
+	if !ok {
+		return nil
+	}
+	for _, later := range args[test.Parameter+1:] {
+		expr := flow.Values[later]
+		if expr.Op != ir.ValueName && expr.Literal == nil {
+			return nil
+		}
+	}
+	t, err := v.assertedType(decl, test)
+	if err != nil || !t.Known() || t.IsUnknown() {
+		return err
+	}
+	if keep, err := v.moreSpecificReceiver(ir.SourceLocation{Path: f.Path, Span: at}, t); err != nil || keep {
+		return err
+	}
+	guard.Variable, guard.Target = variable, &t
+	return nil
+}
+
+// A test for a base class cannot replace an override on a declared subclass.
+func (v *valueResolver) moreSpecificReceiver(at ir.SourceLocation, target ir.Type) (bool, error) {
+	base := target.Symbol.Anchor
+	binding := v.graph.Names[at].ValueSite
+	if !base.IsDeclaration() || len(target.Layers) != 0 || binding.Path == "" {
+		return false, nil
+	}
+	original, err := v.writtenType(ir.DeclarationTypeKey(binding.Path, binding.Span))
+	ref := original.Symbol.Anchor
+	if err != nil || !ref.IsDeclaration() || len(original.Layers) != 0 {
+		return false, err
+	}
+	path, err := v.graph.Hierarchy.BasePath(v.ctx, ref, base, v.graph.Values.Charge)
+	return len(path) > 0, err
+}
+
 // +spec=Apply predicates only to the tested lexical root and receiver path.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error) {

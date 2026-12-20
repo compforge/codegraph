@@ -73,7 +73,7 @@ func libraryCall(f ir.Facts, receiver ir.Type, call ir.ValueExpr, method ir.Libr
 
 // Only a direct callback or a single value binding can supply the test.
 // Interpret its target in the predicate declaration's lexical scope.
-func (v *valueResolver) predicateType(site ir.SourceLocation, parameter int) (ir.Type, error) {
+func (v *valueResolver) predicate(site ir.SourceLocation) (ir.Facts, ir.TypePredicate, bool) {
 	f, at := v.files[site.Path], site.Span
 	binding := v.graph.Callables[site]
 	if binding.SourceCount() == 1 && len(binding.Targets) == 1 && binding.Targets[0].IsDeclaration() {
@@ -82,12 +82,21 @@ func (v *valueResolver) predicateType(site ir.SourceLocation, parameter int) (ir
 		at = f.Declarations[ref.Declaration].NameSpan
 	}
 	if f.Values == nil {
-		return ir.Type{}, nil
+		return f, ir.TypePredicate{}, false
 	}
 	predicate, ok := f.Values.Predicates[at]
+	return f, predicate, ok
+}
+
+func (v *valueResolver) predicateType(site ir.SourceLocation, parameter int) (ir.Type, error) {
+	f, predicate, ok := v.predicate(site)
 	if !ok || predicate.Parameter != parameter {
 		return ir.Type{}, nil
 	}
+	return v.assertedType(f, predicate)
+}
+
+func (v *valueResolver) assertedType(f ir.Facts, predicate ir.TypePredicate) (ir.Type, error) {
 	// Read immutable annotations only. An unsupported target leaves the
 	// original element intact, independently of the solver's visit order.
 	target, err := v.annotation(f, predicate.Type, v.writtenType)

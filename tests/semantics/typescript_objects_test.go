@@ -353,12 +353,19 @@ export async function use(flag:boolean, other:boolean, key:string) {
 // property target. A different field type or unknown field keeps both.
 // +link=component://docs/analysis.md#缺失属性与类型拓宽
 func TestCommonRecordProperty(t *testing.T) {
-	const head = `export function use(value:{size:number,rank:number}|undefined, ids:number[]){
+	const head = `interface Item {size:string | number; raw:unknown; note?:string}
+function isItem(x:unknown):x is Item {return true}
+export function use(value:{size:number,rank:number}|undefined, ids:number[], x:unknown, ready:Item){
 `
 	for _, tc := range []struct {
 		name, body string
 		want       []string
 	}{
+		{"guarded record", "const item=isItem(x)?x:{raw:x,size:typeof x==='number'?x:String(x)}; return item.size", []string{"size:string"}},
+		{"existing named union", "return (x?{raw:x,size:0}:ready).size", []string{"size:string", "size:0"}},
+		{"extra key", "const item=isItem(x)?x:{raw:x,size:0,other:1}; return item.size", []string{"size:string", "size:0"}},
+		{"missing key", "const item=isItem(x)?x:{size:0}; return item.size", []string{"size:string", "size:0"}},
+		{"incompatible key", "const item=isItem(x)?x:{raw:x,size:true}; return item.size", []string{"size:string", "size:true"}},
 		{"fallback", "return (value ?? {size:0,rank:1}).size", []string{"size:number"}},
 		{"mixed", "return (value ?? {size:0,rank:'x'}).size", []string{"size:number", "size:0"}},
 		{"unknown", "return (value ?? {size:0,rank:missing}).size", []string{"size:number", "size:0"}},

@@ -8,18 +8,20 @@ import (
 
 // +spec=Select a unique applicable signature. A dynamic key requires an
 // open domain. Enumeration may also read a complete finite domain.
+// +why=A pending domain may still contribute a finite key. Publishing
+// a miss early can freeze a partial intersection in the inference solver.
 // +link=component://docs/analysis.md#索引签名
-func (p Projection) SelectIndex(indexes []ir.IndexSignature, bindings ir.TypeMapper, key ir.IntrinsicType, name string) (ir.ExpressionKey, error) {
+func (p Projection) SelectIndex(indexes []ir.IndexSignature, bindings ir.TypeMapper, key ir.IntrinsicType, name string) (ir.Selection, error) {
 	if err := p.Charge(len(indexes)); err != nil {
-		return ir.ExpressionKey{}, err
+		return ir.Selection{}, err
 	}
-	var value ir.ExpressionKey
+	selected := ir.Selection{Known: true}
 	for _, index := range indexes {
 		if index.Domain.Path != "" {
 			var err error
 			index, err = p.resolveIndex(index, bindings)
 			if err != nil || index.Key == "" {
-				return ir.ExpressionKey{}, err
+				return ir.Selection{}, err
 			}
 		}
 		if key != "" && index.Key != key {
@@ -27,18 +29,19 @@ func (p Projection) SelectIndex(indexes []ir.IndexSignature, bindings ir.TypeMap
 		}
 		if len(index.Names) > 0 && key != "" {
 			if err := p.Charge(len(index.Names)); err != nil {
-				return ir.ExpressionKey{}, err
+				return ir.Selection{}, err
 			}
 			if name == "" || !slices.Contains(index.Names, name) {
 				continue
 			}
 		}
-		if value.Path != "" {
-			return ir.ExpressionKey{}, nil
+		if selected.Operand.Path != "" {
+			return ir.Selection{Known: true}, nil
 		}
-		value = index.Value
+		selected.Operand = index.Value
+		selected.OpenIndex = len(index.Names) == 0
 	}
-	return value, nil
+	return selected, nil
 }
 
 // Resolve on a copy so two applications can share the same declaration.

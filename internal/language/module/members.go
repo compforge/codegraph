@@ -1,6 +1,8 @@
 package module
 
 import (
+	"slices"
+
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
@@ -124,7 +126,7 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 		return selected, err
 	}
 	index, err := v.indexSelection(t, ir.String, name, read)
-	if err != nil || index.Known {
+	if err != nil || !index.Known || index.HasResult() {
 		return index, err
 	}
 	return selected, nil
@@ -237,6 +239,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	if use == pkg.Reads || use == pkg.UsesType {
 		out.BuiltinProperty = selection.BuiltinProperty
 		out.Operand = selection.Operand
+		out.OpenIndex = selection.OpenIndex
 		out.Writes = selection.Writes
 	}
 	switch use {
@@ -284,6 +287,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	seen := map[Ref]bool{}
+	var open, named bool
 	for _, part := range selection.Parts {
 		selected := selectUse(files, part, use)
 		if !selected.HasResult() {
@@ -297,6 +301,8 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 			}
 			continue
 		}
+		open = open || selected.OpenIndex
+		named = named || !selected.OpenIndex
 		// Keep each receiver for result inference even when two paths
 		// share a declaration instantiated with different type arguments.
 		out.Parts = append(out.Parts, selected)
@@ -306,6 +312,13 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 				out.Members = append(out.Members, m)
 			}
 		}
+	}
+	// +spec=An open index supplies a fallback only when no constituent
+	// of the intersection provides the key. A union needs every branch.
+	// +link=component://docs/analysis.md#索引签名
+	out.OpenIndex = open && !named
+	if open && named && selection.Receiver.Compound.Kind == ir.Intersection {
+		out.Parts = slices.DeleteFunc(out.Parts, func(p ir.Selection) bool { return p.OpenIndex })
 	}
 	return out
 }

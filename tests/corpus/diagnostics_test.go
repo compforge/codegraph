@@ -84,6 +84,13 @@ func renderDiagnostics(b *strings.Builder, e *evaluation, delta *evaluationDelta
 		}
 		b.WriteString("\n")
 	}
+	if len(e.DiagnosticCategories) > 0 {
+		b.WriteString("| Diagnostic category | Count |\n|---|---:|\n")
+		for _, category := range slices.Sorted(maps.Keys(e.DiagnosticCategories)) {
+			fmt.Fprintf(b, "| %s | %d |\n", category, e.DiagnosticCategories[category])
+		}
+		b.WriteString("\n")
+	}
 	groups := map[string]int{}
 	maps.Copy(groups, e.DiagnosticGroups)
 	if delta != nil {

@@ -71,8 +71,8 @@ type Edge struct {
 }
 type Gap struct {
 	pkg.Resolution
-	Path, Code, Reference, Relation, Reason string
-	Span                                    Span
+	Path, Code, Reference, Relation, Reason, ImportFailure string
+	Span                                                   Span
 }
 
 func EnclosingDeclaration(f Facts, span Span) int {

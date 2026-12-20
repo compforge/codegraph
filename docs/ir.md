@@ -95,7 +95,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 | [Library](analysis.md#库签名实例化) | 语言适配器声明的内建接收者、方法签名、回调签名和迭代类型。模型形参使用局部槽位，无需源码声明。 |
 | [LibraryCallback](../internal/ir/signatures.go) | `Argument` 是回调在调用表达式中的位置，`Parameters` 提供回调内的形参类型。`ElementParameter` 指定谓词要测试的形参。所有位置从零开始。 |
 | [Iteration](../internal/ir/iteration.go) | `IterationMode` 表达消费方式。`IterableLayer`、`AsyncIterableLayer` 表达来源能提供的迭代协议，`ArrayLayer` 还支持数字下标。`LibraryMethod.Collect` 选择收集时的迭代协议，`Flatten` 控制结果展开。`IntegerArguments` 区分明确写出的零与未知深度。`IterationTransform` 描述回调对元素的变换，`IterationState` 关联初值与回调的状态参数，并声明初值省略时可用的迭代协议。 |
-| [TypePredicate](analysis.md#库签名实例化) | 在声明处保存被测试的参数位置和断言类型，供选择元素的操作读取。谓词的返回值和断言类型各自独立。 |
+| [TypePredicate](analysis.md#库签名实例化) | 在声明处保存被测试的参数位置和断言类型，供元素筛选和直接调用的条件收窄读取。谓词的返回值和断言类型各自独立。 |
 | [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`BindingSuffix` 记录剩余元素的起点。`TupleView` 保留[形参列表](analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`。若库签名提供 `CollectedElement`，再将当前结果代入其第一个类型参数，输入元组保持不变。 |
 | [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，槽位 1 为 `Pick` 与 `Omit` 提供键集合，为 [`ConditionalType`](analysis.md#条件类型求值)提供目标类型。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
 | `TypeBranch` | 条件的真、假分支可以读取槽位 2、3，也可以直接选择当前输入或 `Never`。`Distributive` 控制分配，`CheckedParameter` 标识需要重绑定的形参。 |

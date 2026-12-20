@@ -1,0 +1,111 @@
+package semantics_test
+
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
+
+// +case=Adding a module changes the import failure only for uses of the original import.
+// +link=component://docs/build.md#诊断分类
+func TestDiagnosticImportEvidence(t *testing.T) {
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		b, before, err := buildTestBuilder(t.Context(), "imports", []cg.Document{
+			{Path: "main.ts", Content: []byte(`import {run as task} from "./lib"
+export function entry() { task(); return task }
+export function local(task: () => void) { task() }`)},
+		}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.AddDocuments(t.Context(), cg.Document{Path: "lib.ts", Content: []byte("export const other = 1")}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := b.Wait(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(r cg.BuildReport, failure string, category cg.DiagnosticCategory) {
+			t.Helper()
+			want := map[string]bool{"unresolved_import_binding": true, "unresolved_reference": true, "unresolved_call": true}
+			shadowed := false
+			for _, d := range r.Diagnostics {
+				if d.Location.Line == 3 {
+					shadowed = true
+					if d.ImportFailure != "" || d.Category() != cg.DiagnosticDynamic {
+						t.Errorf("%s shadowed value: %+v", level, d)
+					}
+					continue
+				}
+				if !want[d.Code] {
+					continue
+				}
+				if d.ImportFailure != failure || d.Category() != category || d.Code != "unresolved_import_binding" && d.Reason != "import_target_unknown" {
+					t.Errorf("%s want %s, got %+v", level, category, d)
+				}
+				delete(want, d.Code)
+			}
+			if !shadowed || len(want) > 0 {
+				t.Errorf("%s shadowed=%v missing %v in %+v", level, shadowed, want, r.Diagnostics)
+			}
+		}
+		check(before, "module_not_loaded", cg.DiagnosticEnvironment)
+		check(after, "export_not_bound", cg.DiagnosticInternal)
+	}
+}
+
+// +case=Keep a failed receiver lookup separate from dispatch through a callback.
+func TestDiagnosticDispatch(t *testing.T) {
+	_, report, err := cg.Build(t.Context(), "calls", []cg.Document{
+		{Path: "main.ts", Content: []byte(`function entry(x: any, cb: () => void, path: string) { x.start(); cb(); import(path) }`)},
+		{Path: "main.go", Content: []byte("package main;func(x Missing) M(){}")},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]cg.DiagnosticCategory{"start": cg.DiagnosticUnknown, "cb": cg.DiagnosticDynamic, "path": cg.DiagnosticDynamic, "Missing": cg.DiagnosticInternal}
+	for _, d := range report.Diagnostics {
+		if d.Code != "dynamic_call" && d.Code != "unresolved_import" && d.Code != "unresolved_receiver" {
+			continue
+		}
+		if category, ok := want[d.Message]; ok {
+			if d.Category() != category || d.Message == "start" && (d.Reason != "receiver_type_unknown" || d.Status != cg.StatusDynamic) {
+				t.Errorf("want %s, got %+v", category, d)
+			}
+			delete(want, d.Message)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing %v in %+v", want, report.Diagnostics)
+	}
+}
+
+// +case=Only a named re-export proves an outside boundary. A wildcard alone cannot name a target.
+func TestDiagnosticReexportBoundary(t *testing.T) {
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		_, r, err := cg.Build(t.Context(), "exports", []cg.Document{
+			{Path: "main.ts", Content: []byte(`import {read, absent, maybe} from "./api"
+export function entry(){ return [read, absent, maybe] }`)},
+			{Path: "api.ts", Content: []byte(`export * from "./bridge"
+export * from "node:os"`)},
+			{Path: "bridge.ts", Content: []byte(`export {readFile as read} from "node:fs"
+export {absent} from "./missing"`)},
+		}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]cg.DiagnosticCategory{"read": cg.DiagnosticExternal, "absent": cg.DiagnosticEnvironment, "maybe": cg.DiagnosticUnknown}
+		for _, d := range r.Diagnostics {
+			if d.Location.Path != "main.ts" || d.Code != "unresolved_reference" {
+				continue
+			}
+			if d.Category() != want[d.Message] {
+				t.Errorf("%s expected %s for %+v", level, want[d.Message], d)
+			}
+			delete(want, d.Message)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s missing %v in %+v", level, want, r.Diagnostics)
+		}
+	}
+}
