@@ -38,6 +38,7 @@ func (p Projection) SelectIndex(indexes []ir.IndexSignature, bindings ir.TypeMap
 		if selected.Operand.Path != "" {
 			return ir.Selection{Known: true}, nil
 		}
+		selected.IndexRead = true
 		selected.Operand = index.Value
 		selected.OpenIndex = len(index.Names) == 0
 	}

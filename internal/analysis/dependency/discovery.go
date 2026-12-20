@@ -42,7 +42,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 					origin = f.External.CallOrigin(c)
 				}
 				selection := g.Selections[ir.SourceLocation{Path: path, Span: callee}]
-				origin = memberOrigin(selection, c.Name, true, origin)
+				origin = memberOrigin(selection, c.Name, pkg.Calls, origin)
 				if origin.OutsideRepository() {
 					site.Gap = ""
 				}
@@ -117,7 +117,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 			origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
 		}
 		selected := g.Selections[ir.SourceLocation{Path: f.Path, Span: r.Span}]
-		origin = memberOrigin(selected, r.Name, false, origin)
+		origin = memberOrigin(selected, r.Name, r.UseKind(), origin)
 	}
 	u.Resolve(origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
@@ -133,11 +133,17 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 
 // +spec=Only a unanimous union can classify a member without a repository
 // target. A builtin property alone does not establish a callable.
-func memberOrigin(s ir.Selection, name string, call bool, fallback pkg.TargetOrigin) pkg.TargetOrigin {
+func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallback pkg.TargetOrigin) pkg.TargetOrigin {
 	if s.Writes != nil {
 		return fallback
 	}
-	if len(s.Parts) == 0 && (s.BuiltinMethod || !call && s.BuiltinProperty != nil) {
+	// +spec=A proven index read is a language operation. The key has no
+	// declaration of its own, and the lookup alone cannot prove dispatch.
+	// +link=component://docs/analysis.md#索引签名
+	if s.IndexRead && (operation == pkg.Reads || operation == ir.NameUse) {
+		return pkg.OriginBuiltin
+	}
+	if len(s.Parts) == 0 && (s.BuiltinMethod || operation != pkg.Calls && s.BuiltinProperty != nil) {
 		if s.ExternalMember {
 			return pkg.OriginExternal
 		}
@@ -149,9 +155,9 @@ func memberOrigin(s ir.Selection, name string, call bool, fallback pkg.TargetOri
 	if len(s.Parts) == 0 || s.Receiver.Compound.Kind != ir.Union {
 		return fallback
 	}
-	origin := memberOrigin(s.Parts[0], name, call, pkg.OriginUnknown)
+	origin := memberOrigin(s.Parts[0], name, operation, pkg.OriginUnknown)
 	for _, part := range s.Parts[1:] {
-		if origin != memberOrigin(part, name, call, pkg.OriginUnknown) {
+		if origin != memberOrigin(part, name, operation, pkg.OriginUnknown) {
 			return fallback
 		}
 	}
