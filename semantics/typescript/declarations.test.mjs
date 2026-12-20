@@ -209,3 +209,24 @@ test("distinguish optional property types in return shapes", t => {
   assert.equal(a.methods.check, undefined);
   assert.deepEqual(models.make.overloads.map(s => s.result), [models.A.type, models.B.type, models.C.type]);
 });
+
+// +case=Omitting the tail only removes a later candidate with the same
+// input prefix. Direct objects must satisfy every viable shape's shared tags.
+// +link=component://docs/languages.md#声明环境
+test("retain overload inputs that discriminate return types", t => {
+  const { modules: { models } } = compileModels(t, `
+    export function choose(key: string): string
+    export function choose(key: string, o?: { rich?: false }): number
+    export function choose(key: number, o?: { rich: true }): boolean
+    export function choose(key: string, o: string | { mode: "raw"; rich: true } | { mode?: "raw"; rich: false }): boolean
+    export function choose(key: string, o: { mode: "raw" } | { other: true }): number
+    export function choose<T>(key: string, o?: T): T
+    export function choose(key: string, ...rest: string[]): number
+  `);
+  const sigs = models.choose.overloads;
+  assert.deepEqual(sigs.map(s => s.min), [1, 2, 1, 2, 2, 1, 1]);
+  assert.deepEqual(sigs[1].options, [{ argument: 1, property: "rich", kind: "boolean", value: "false", required: false }]);
+  assert.deepEqual(sigs[2].options, [{ argument: 1, property: "rich", kind: "boolean", value: "true", required: true }]);
+  assert.deepEqual(sigs[3].options, [{ argument: 1, property: "mode", kind: "string", value: "raw", required: false }]);
+  assert.equal(sigs[4].options, undefined);
+});

@@ -19,20 +19,27 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 	if src.Root != "" && !fs.ValidPath(src.Root) {
 		return nil, fmt.Errorf("invalid declaration root %q", src.Root)
 	}
+	signatureCost := func(sigs []DeclarationSignature) int {
+		count := len(sigs)
+		for _, sig := range sigs {
+			count += len(sig.Options)
+		}
+		return count
+	}
 	count := len(src.Globals) + len(src.Modules) + len(src.Types)
 	for _, b := range src.Globals {
-		count += len(b.Overloads)
+		count += signatureCost(b.Overloads)
 	}
 	for _, exports := range src.Modules {
 		count += len(exports)
 		for _, b := range exports {
-			count += len(b.Overloads)
+			count += signatureCost(b.Overloads)
 		}
 	}
 	for _, shape := range src.Types {
 		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties)
 		for _, sigs := range shape.Overloads {
-			count += len(sigs)
+			count += signatureCost(sigs)
 		}
 	}
 	if count > limit {
@@ -55,6 +62,14 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			if !valid(sig.Result) && !(method && sig.Result == "this") {
 				return false
 			}
+			for _, option := range sig.Options {
+				if option.Argument < 0 || option.Argument >= sig.Max || option.Property == "" {
+					return false
+				}
+				if option.Kind != "string" && (option.Kind != "boolean" || option.Value != "true" && option.Value != "false") {
+					return false
+				}
+			}
 			if sig.TypeParameter != 0 && sig.Result != "?" {
 				return false
 			}
@@ -67,7 +82,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				if b.Call != "?" || !validSignatures(b.Overloads, false) {
 					return fmt.Errorf("invalid call signatures for %q", name)
 				}
-				b.Overloads = slices.Clone(b.Overloads)
+				b.Overloads = cloneSignatures(b.Overloads)
 				names[name] = b
 			}
 			for _, ref := range []string{b.Type, b.Value, b.Call, b.Construct} {
@@ -113,7 +128,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			if s.Methods[name] != "?" || len(sigs) == 0 || !validSignatures(sigs, true) {
 				return nil, fmt.Errorf("invalid signatures for %s.%s", id, name)
 			}
-			sets[name] = slices.Clone(sigs)
+			sets[name] = cloneSignatures(sigs)
 		}
 		out.Types[id] = DeclarationMembers{
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
@@ -121,4 +136,12 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 	}
 	return out, nil
+}
+
+func cloneSignatures(sigs []DeclarationSignature) []DeclarationSignature {
+	out := slices.Clone(sigs)
+	for i := range out {
+		out[i].Options = slices.Clone(out[i].Options)
+	}
+	return out
 }

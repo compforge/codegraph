@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +case=Declaration IDs remain distinct from opaque imports and primitives.
@@ -24,6 +25,34 @@ func TestDeclarationEnvironmentTypes(t *testing.T) {
 		got := declarationType(tc.ref)
 		if got.DeclarationID() != tc.id || got.Intrinsic != tc.intrinsic || wrappedBy(got, ir.ArrayLayer) != tc.array || got.IsExternal() {
 			t.Errorf("%s: %+v", tc.ref, got)
+		}
+	}
+}
+
+// +case=Omitting an argument is different from supplying an empty object.
+// A dynamic value cannot disambiguate two incompatible return types.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationSignatureOptions(t *testing.T) {
+	sigs := []pkg.DeclarationSignature{
+		{Min: 0, Max: 1, Result: "string", Options: []pkg.DeclarationOption{{Property: "mode", Kind: "string", Value: "true", Required: true}}},
+		{Min: 0, Max: 1, Result: "number", Options: []pkg.DeclarationOption{{Property: "mode", Kind: "boolean", Value: "true"}}},
+	}
+	at := ir.Span{Start: 1, End: 3}
+	for _, tc := range []struct {
+		name   string
+		args   []ir.Span
+		fields map[string]ir.ObjectField
+		want   string
+	}{
+		{"omitted", nil, nil, ""},
+		{"empty", []ir.Span{at}, nil, "number"},
+		{"dynamic", []ir.Span{at}, map[string]ir.ObjectField{"mode": {}}, ""},
+		{"string", []ir.Span{at}, map[string]ir.ObjectField{"mode": {Literal: &ir.Literal{Kind: "string", Value: "true"}}}, "string"},
+		{"neither", []ir.Span{at}, map[string]ir.ObjectField{"mode": {Literal: &ir.Literal{Kind: "boolean", Value: "false"}}}, ""},
+	} {
+		got, ok := selectDeclarationSignature(sigs, tc.args, map[ir.Span]ir.ObjectLiteral{at: {Fields: tc.fields}})
+		if ok != (tc.want != "") || got.Result != tc.want {
+			t.Errorf("%s: %v %v", tc.name, got, ok)
 		}
 	}
 }
