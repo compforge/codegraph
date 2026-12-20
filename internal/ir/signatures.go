@@ -43,6 +43,7 @@ type TypeProjection struct {
 	Iteration IterationMode // Project the yielded element of the input.
 	Width     int           // Nonzero requires an exact tuple arity.
 	Property  string        // Named field of a structural parameter
+	Optional  bool          // An omitted property contributes no evidence.
 	Signature TypeOperator  // ParameterTypes or ReturnType on the current signature
 	// Index selects the value of a matching index signature. An empty
 	// key domain requests the value type shared by enumerated entries.
@@ -69,6 +70,7 @@ type Library struct {
 }
 
 type LibraryType struct {
+	Closed      bool // Only a complete record can prove the absence of an unlisted property.
 	Constructor SlotConstraints
 	Methods     map[string]LibraryMethod
 	Properties  map[string]*Type // Required fields, with the same model slots as methods.

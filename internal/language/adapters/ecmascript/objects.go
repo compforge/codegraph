@@ -33,7 +33,7 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 		case "method_definition":
 			key = item.ChildByFieldName("name", r.lang)
 		}
-		name, ok := r.objectKey(key)
+		name, ok := objectKey(key, r.lang, r.f.Source)
 		if !ok {
 			obj.Spreads = append(obj.Spreads, Span{})
 			continue
@@ -54,15 +54,52 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 	return obj
 }
 
-func (r *typeReader) objectKey(n *gts.Node) (string, bool) {
+func objectKey(n *gts.Node, lang *gts.Language, src []byte) (string, bool) {
 	if n != nil {
-		switch n.Type(r.lang) {
+		switch n.Type(lang) {
 		case "property_identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern":
-			return n.Text(r.f.Source), true
+			return n.Text(src), true
 		case "string", "number":
-			v, ok := literal(n, r.lang, r.f.Source)
+			v, ok := literal(n, lang, src)
 			return v.Value, ok
 		}
 	}
 	return "", false
+}
+
+// +spec=A stored object can narrow a declared union without replacing
+// its member declarations. Only the final write after all spreads proves
+// a tag. Later writes and joins use the same rules as an equality test.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func (r flowReader) objectGuards(v ir.FlowVariable, value *gts.Node, out *[]ir.FlowAction) {
+	obj := r.unparenthesize(value)
+	if obj == nil || obj.Type(r.lang) != "object" {
+		return
+	}
+	bindings := r.file.Lexical.Declared(v.Scope, v.Name, ir.ValueSpace)
+	if len(bindings) != 1 {
+		return
+	}
+	flow := r.file.Values
+	switch flow.Values[bindings[0].NameSite].Op {
+	case ir.NamedType, ir.CompoundType, ir.ComputedType:
+	default:
+		return
+	}
+	shape := flow.Literals[syntax.NodeSpan(obj)]
+	for i := 0; i < obj.NamedChildCount(); i++ {
+		item := obj.NamedChild(i)
+		if item.Type(r.lang) != "pair" {
+			continue
+		}
+		name, ok := objectKey(item.ChildByFieldName("key", r.lang), r.lang, r.file.Source)
+		field := shape.Fields[name]
+		if !ok || field.Span != syntax.NodeSpan(item) || field.AfterSpreads != len(shape.Spreads) {
+			continue
+		}
+		guard := ir.Guard{Variable: v, Predicate: ir.Predicate{Kind: ir.LiteralMatch, Member: name}}
+		if r.setTag(&guard, r.unparenthesize(item.ChildByFieldName("value", r.lang))) {
+			*out = append(*out, ir.FlowAssume{Test: ir.BranchTest{Guard: guard}})
+		}
+	}
 }

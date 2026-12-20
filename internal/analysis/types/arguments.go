@@ -72,6 +72,12 @@ func (p *argumentMatcher) infer(constraints []ir.InferenceConstraint, source fun
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}
+		// +spec=Only a literal supplied directly at this site can prove
+		// omission. Unknown values and aliases still require a projection.
+		// +link=component://docs/analysis.md#泛型实参推导
+		if len(c.Path) > 0 && c.Path[0].Optional && site.Path != "" && site == t.Structural && p.OmittedProperty(site, c.Path[0].Property) {
+			continue
+		}
 		for _, step := range c.Path {
 			t, err = p.projectType(site, t, step)
 			if err != nil || !t.Known() {

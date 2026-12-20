@@ -21,7 +21,8 @@
 
 词法作用域确定名称归属。控制流分析进一步区分同一名称在不同路径上的取值。
 到达定义和路径条件共用[前向数据流算法](#数据流求解)。到达定义为模块导出和名称绑定提供输入。
-路径条件要能识别两处测试中的同一个类，因此在 `guard operands` 绑定类对象后传播。
+路径条件在 `guard operands` 绑定类对象和枚举成员后传播。两处测试可通过不同名称引用同一个类，
+不同枚举成员也可以有相同的运行时值。见[联合类型的条件收窄](languages.md#联合类型的条件收窄)。
 
 ### 结构化控制流
 
@@ -180,6 +181,10 @@ function schedule(flag: boolean) {
 3. 若创建点唯一、每条到达路径都有定义且之后没有可能的改写，内部读取复用这些定义。
    若创建后没有通过别名或已知调用写入成员，成员回查也从创建点开始。`callables` 和 `inference` 沿原有值流查询继续推导，两个函数体保留独立入口。
 
+同一规则适用于形参注解中的类型查询。例如 `let x; x = load(); const visit = (v: NonNullable<typeof x>) => v.save()`，
+分析器在回调边界记录 `x` 的捕获，查询点的类型依赖稳定的到达定义。若某条路径没有赋值，推导保留未知。
+有显式类型或初始值的声明沿用声明类型。
+
 如果在创建后执行 `item = other()`，或者其他闭包能改写 `item`，就不能据此确定 `save` 的目标。
 [条件分析](../internal/analysis/flow/conditions.go)在创建处读取已收敛的外层条件，验证绑定稳定后，
 与闭包内部到达同一读取的条件取合取。若接收者所在别名组有成员写入，放弃继承成员条件。
@@ -201,6 +206,10 @@ def encode(x):
 上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
 [TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go) 对 `instanceof` 使用相同的谓词。
 `guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
+对于没有其他接收者来源的值和显式 `unknown`，未被遮蔽的 `Error`、`Date` 和 `RegExp`
+也能提供类对象。例如 `catch (e) { return e instanceof Error ? e.message : "" }` 中，
+只有测试成立的分支可以使用标准库的 `Error.message`。有具体声明或可追踪赋值时，保留原有推导，
+避免覆盖仓内子类的成员。见[内建类守卫测试](../tests/semantics/semantic_environment_test.go)。
 
 [Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
 汇合后只保留每条可达路径都能支持的条件。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
@@ -531,6 +540,11 @@ items.forEach((item, i) => items[i]?.save())
 4. 数组元素消耗 `TypeSteps`。求解器按首次读取顺序保留直接输入，输入较多时用索引去重。
    任一求解超出预算，整轮结果不发布。
 
+`rows.map(convert).join(",")` 只需要知道映射结果是数组。数组字面量和已选定的标准库签名都能独立证明这一点。
+[求解器](../internal/language/module/expressions.go)为 `join`、`length` 等不依赖元素类型的成员单独读取 `ArrayReceiver`。
+这条事实不替代完整的表达式类型。即便 `convert` 的返回值未知，`join` 也能返回字符串，
+而 `rows.map(convert)[0]` 仍需独立的元素证据。仓内同名方法按自己的签名求值。见[数组接收者用例](../tests/semantics/semantic_environment_test.go)。
+
 [类型运算测试](../internal/analysis/types/arrays_test.go)覆盖空数组与未知值的区别，
 [依赖测试](../internal/analysis/inference/inference_test.go)覆盖重复读取和预算，
 [端到端测试](../tests/semantics/typescript_arrays_test.go)验证跨文件调用和三层图的证据。
@@ -593,6 +607,9 @@ rows.flat().map(row => row.save())
 解构中的普通绑定只取一个值，剩余绑定收集当前层尚未取出的部分。两者共享同一个输入位置。
 [语言适配器](../internal/language/adapters/ecmascript/values.go)确定被取出的键或位置，
 `inference` 按使用点求解复制的属性或序列中的元素。
+在 `let { item: row } = await load()` 中，`item` 的读取指向返回类型的属性声明。
+`row` 名称位置同时承载初始化表达式与首次写入。`InitializerOnly` 限定这个表达式只通过
+[到达当前读取的写入](#局部值流)参与求解。未知改写或捕获导致来源不完整时，不能回退到初始值。
 
 ```ts
 const { id: localId, ...details } = record
@@ -696,6 +713,15 @@ function make(fields: Fields): View {
 例如 `const result = {item: first()} satisfies Box<Row | Other>`。当 `first()` 返回 `Row` 时，
 `result.item.save()` 的目标是 `Row.save`。若把 `satisfies` 换成 `as`，接收者就要按断言给出的联合类型查找。
 断言提供的证据最高为 `constrained`，目标无法解析时保持未知。分析不检查赋值兼容性或运行时数据。
+
+`rows[i + 1]` 需要对下标表达式求值。`+` 的任一操作数为字符串时，成功的运算产生字符串。
+推导数字加法需要两侧都是数字。`-`、`*`、`/`、`%`、`**` 只要有一侧是数字，成功的运算就产生数字。
+这里不推导 BigInt 运算，也不检查运算会否抛错。
+
+对 `for (let i = 0; i < rows.length; i += step)`，前端先记录对 `i` 的读取，再记录写入。
+更新表达式从[局部值流](#局部值流)取得到达该读取的写入。循环回边上的本次更新无法独立证明类型。
+只有存在其他来源且全部为数字、步长也为数字时，更新才能保留数字类型。自增和自减的步长已知。
+[下标回归用例](../tests/semantics/typescript_collections_test.go)也覆盖了字符串写入和闭包改写。
 
 [表达式求值](../internal/language/module/expressions.go)与[上下文类型](#上下文类型)共用已有求解器。
 [阶段测试](../internal/pass/pipeline/expression_typing_test.go)检查实际读取的操作数和元组槽位，
@@ -966,6 +992,8 @@ select({ render: item => item.save(), choices: rows })
 求解器在调用点读取 `choices` 的值，沿用对象展开的覆盖顺序和[成员值流](#成员值流)。
 若 `rows` 是 `Row[]`，就得到 `T = Row`。`render` 中的 `item` 通过[上下文类型](#上下文类型)消费这个结果。
 因而属性顺序不影响推导，求解器也无需先分析 `item.save()` 来猜测 `T`。
+若形参还声明了 `recent?: readonly T[]`，直接传入的对象字面量没有展开或动态键时，
+求解器能确定是否省略了 `recent`。省略的可选字段不参与推导。写出的字段仍须有类型并且与 `choices` 一致。
 属性投影只提供类型证据，不产生对 `choices` 的隐式读取关系。索引签名本身无法证明某个具名属性存在。
 
 交叉类型的每个组成部分都约束同一个实参。例如 `{ items: { value: T }[] } & { visit(x: T): void }`
@@ -1153,6 +1181,22 @@ function run(s: Service<Item>, options: Options<Item>) {
 | `options.load()` | 属性的函数类型给出结果 `Item`，具体函数未知。 | 读取 `Options.load`，保留调用目标缺口 |
 | 两处 `.save()` | 各自的接收者类型均为 `Item`。 | 两个位置各自调用 `Item.save` |
 
+下面两种 TS 和 TSX 写法使用相同的函数值推导规则。
+
+```ts
+const pick = options.pick ?? defaultPick
+const first = await pick(items)
+const second = await (options.pick ?? defaultPick)(items)
+```
+
+两种写法都先取各分支的函数签名，再在调用处合并返回类型。若两种签名都返回
+`Promise<Row>`，后续的 `first.id` 和 `second.id` 都能绑定到 `Row.id`。
+若 `options.pick` 只有函数类型，仍然保留调用缺口，不能只发布对 `defaultPick` 的调用。
+对于 `(flag ? a : b)()`，两个分支都能追踪到具体函数值时才发布候选调用。
+`(() => load())()` 的外层调用指向箭头函数，内层调用单独指向 `load`。
+完整表达式的范围标识这次取值，函数体内的标识符保留自己的词法位置。
+见[调用目标测试](../tests/semantics/callable_binding_test.go)和[返回值测试](../tests/semantics/typescript_value_flow_test.go)。
+
 回调形参、泛型实参和调用结果共用签名。在 `xs.map(s.convert)` 中，`map` 的结果依赖 `convert` 的返回类型，
 传递方法的源码位置只产生读取关系。`typeof fn` 和索引访问类型也能提供签名，不能单凭签名生成指向声明的调用边。
 多条路径可以选中同一声明，却产生不同的结果类型。例如 `a` 和 `b` 分别是 `Service<Row>` 和 `Service<Other>`。
@@ -1273,13 +1317,19 @@ const configured = setup({ run: row => row.save(), label: "daily" })
 - 异步返回表达式先读取显式返回注解，缺少注解时读取外层函数的期望签名。解析别名并替换泛型后，
   [Awaited](../internal/analysis/types/evaluation.go) 解开外层 Promise，内层箭头函数得到 `Handler`。
   同步函数保留 Promise，数组中的元素也保留自己的包装。
-- 简单赋值从左侧声明读取契约。变量和形参读取声明类型，静态成员从接收者类型查找属性。
+- 简单赋值和逻辑赋值（`??=`、`||=`、`&&=`）从左侧声明读取契约。变量和形参读取声明类型，静态成员从接收者类型查找属性。
   前一次写入的值不能充当下一次写入的契约，回调参数自己的注解优先。
 - 调用的形参直接写作 `T` 且需要从当前实参推导时，字面量先从[泛型上界](#泛型上界与成员查找)得到 `Hooks`。
   如果反过来先读本次调用的 `T`，回调就需要从它所在的字面量推导自己的签名。
   实际类型实参仍由整个对象推导，因此 `configured.label` 得以保留。显式类型实参优先，解析失败时保持未知。
 
-[阶段测试](../internal/pass/pipeline/passes_test.go)检查这三条路径在推导时直接读取的事实。
+[阶段测试](../internal/pass/pipeline/passes_test.go)检查这些路径在推导时直接读取的事实。
+
+对于 `const run = options.run ?? (row => row.save())`，右侧回调从 `options.run` 的值类型获得签名。
+这条依赖直接指向左操作数，避免回调依赖包含自身的合并结果。`||` 遵循相同规则。
+如果整个表达式已有上下文，例如 `const run: Handler = ...`，两个分支都沿用外层契约。
+即使契约暂时无法解析，也保留这个来源。`&&` 只把外层契约传到右侧。
+这些规则约束回调形参，实际调用目标仍须通过[值流](#成员值流)证明。
 
 嵌套调用也可以从外部接收类型约束。
 

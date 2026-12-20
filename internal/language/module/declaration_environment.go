@@ -1,0 +1,142 @@
+package module
+
+import (
+	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +spec=Only a visible external import or an unshadowed ambient name can
+// introduce a library type. Snapshot-local targets always win.
+// +link=component://docs/languages.md#声明环境
+func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup lookupSpace) pkg.DeclarationBinding {
+	e, ok := f.External.(externalUses)
+	if !ok || e.environment.Declarations == nil || f.Lexical == nil || name == "" {
+		return pkg.DeclarationBinding{}
+	}
+	space := lookup.meaning()
+	root := name
+	if qualifier != "" {
+		root = qualifier
+	}
+	site, imported := f.Lexical.ImportAt(root, at, space.Root(qualifier))
+	if imported {
+		if !e.Import(site.Import) {
+			return pkg.DeclarationBinding{}
+		}
+		imp := f.Imports[site.Import]
+		b := imp.Bindings[site.Binding]
+		if b.TypeOnly && lookup == valueDeclarations || b.Namespace != (qualifier != "") {
+			return pkg.DeclarationBinding{}
+		}
+		if !b.Namespace {
+			name = b.Name
+		}
+		return e.environment.Declarations.Modules[imp.Path][name]
+	}
+	if qualifier != "" || len(f.Lexical.LookupIn(name, at, space)) != 0 || space == ir.TypeSpace && f.Lexical.TypeParameterAt(name, at) {
+		return pkg.DeclarationBinding{}
+	}
+	return e.environment.Declarations.Globals[name]
+}
+
+func declarationType(ref string) ir.Type {
+	if ref == "" || ref == "?" || ref == "this" {
+		return ir.Type{}
+	}
+	id, layer := ir.SplitDeclarationType(ref)
+	t := ir.Type{Confidence: ir.Constrained, Intrinsic: ir.IntrinsicType(id)}
+	switch id {
+	case "string", "number", "boolean":
+	case "?":
+		t.Intrinsic = ir.Unknown
+	default:
+		t.Intrinsic = ir.DeclaredIntrinsic(id)
+	}
+	if layer != 0 {
+		t.Layers = []ir.TypeLayer{layer}
+	}
+	return t
+}
+
+// External clauses are deliberately absent from CandidateTypes. Keep the
+// constructor's instance model without manufacturing a repository edge.
+func recordDeclarationBases(g *ir.Graph, f ir.Facts) {
+	for _, h := range f.TypeRelations {
+		if h.Kind != "extends" || h.Blocked || h.Owner < 0 || f.Declarations[h.Owner].Kind != "class" {
+			continue
+		}
+		b := externalDeclaration(f, h.Name, h.Module, h.Span, valueDeclarations)
+		if id := declarationType(b.Construct).DeclarationID(); id != "" {
+			if g.DeclarationBases == nil {
+				g.DeclarationBases = map[ir.Ref]string{}
+			}
+			g.DeclarationBases[ir.DeclarationRef(f.Path, h.Owner)] = id
+		}
+	}
+}
+
+func (v *valueResolver) declarationID(t ir.Type) string {
+	if len(t.Layers) != 0 {
+		return ""
+	}
+	if ref := t.Symbol.Anchor; ref.IsDeclaration() {
+		return v.graph.DeclarationBases[ref]
+	}
+	return t.DeclarationID()
+}
+
+// +spec=All viable signatures must agree on where the result comes from.
+// A spread prevents arity selection. A polymorphic this keeps the original
+// instance, including any repository overrides and type arguments.
+// +link=component://docs/languages.md#声明环境
+func (v *valueResolver) declarationResult(f ir.Facts, call ir.ValueExpr, receiver ir.Type, result string, sigs []pkg.DeclarationSignature, read inference.ReadType) (ir.Type, error) {
+	if len(sigs) > 0 {
+		if call.Spread {
+			return ir.Type{}, nil
+		}
+		if err := v.graph.Values.Charge(len(sigs)); err != nil {
+			return ir.Type{}, err
+		}
+		args := f.Values.Arguments[call.Application]
+		match, ok := selectDeclarationSignature(sigs, len(args))
+		if !ok {
+			return ir.Type{}, nil
+		}
+		result = match.Result
+		if match.TypeParameter != 0 {
+			var t ir.Type
+			var err error
+			if _, written := f.Values.TypeArguments[call.Application]; written {
+				t, err = v.readType(ir.ExpressionKey{Path: f.Path, Span: call.Application, Role: ir.TypeArgument, Slot: match.TypeParameter - 1}, read)
+			} else if match.Identity && len(args) == 1 {
+				t, err = v.projection(read).InferArgument(f.Path, args, []ir.InferenceConstraint{{Argument: 0}})
+			}
+			if err != nil || !t.Known() {
+				return ir.Type{}, err
+			}
+			t.Confidence = t.Confidence.Weaker(ir.Constrained)
+			return t, nil
+		}
+	}
+	if result == "this" {
+		receiver.Confidence = receiver.Confidence.Weaker(ir.Constrained)
+		return receiver, nil
+	}
+	return declarationType(result), nil
+}
+
+func selectDeclarationSignature(sigs []pkg.DeclarationSignature, arity int) (pkg.DeclarationSignature, bool) {
+	var match pkg.DeclarationSignature
+	found := false
+	for _, s := range sigs {
+		if arity < s.Min || s.Max >= 0 && arity > s.Max {
+			continue
+		}
+		if found && (match.Result != s.Result || match.TypeParameter != s.TypeParameter || match.Identity != s.Identity) {
+			return pkg.DeclarationSignature{}, false
+		}
+		match, found = s, true
+	}
+	return match, found
+}

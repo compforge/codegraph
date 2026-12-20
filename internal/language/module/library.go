@@ -5,14 +5,44 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (v *valueResolver) libraryMember(receiver ir.Type, name string) ir.LibraryType {
-	if len(receiver.Layers) > 0 {
-		return v.library.Layers[receiver.Layers[0]]
+// A callback or a model slot can depend on the array element even when
+// the return value alone has a fixed primitive type.
+func (v *valueResolver) fixedArrayMember(name string) bool {
+	model := v.library.Layers[ir.ArrayLayer]
+	if property := model.Properties[name]; property != nil {
+		return property.Intrinsic != ""
 	}
-	if !receiver.AllowsMember(name) {
-		return ir.LibraryType{}
+	method := model.Methods[name]
+	return method.Result().Intrinsic != "" && len(method.Callback.Parameters) == 0
+}
+
+func (v *valueResolver) libraryMember(receiver ir.Type, name string) (ir.LibraryMethod, bool, *ir.Type) {
+	var model ir.LibraryType
+	switch {
+	case len(receiver.Layers) > 0:
+		model = v.library.Layers[receiver.Layers[0]]
+	case !receiver.AllowsMember(name):
+		return ir.LibraryMethod{}, false, nil
+	case len(receiver.Filters) == 0 && (receiver.Intrinsic == ir.Tuple || receiver.Intrinsic == ir.EmptyArray):
+		model = v.library.Layers[ir.ArrayLayer]
+	case v.declarationID(receiver) != "":
+		shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[v.declarationID(receiver)]
+		if ref, ok := shape.Methods[name]; ok {
+			method := ir.LibraryMethod{}
+			if t := declarationType(ref); t.Known() {
+				method.Results = []ir.Type{t}
+			}
+			return method, true, nil
+		}
+		if ref, ok := shape.Properties[name]; ok {
+			field := declarationType(ref)
+			return ir.LibraryMethod{}, false, &field
+		}
+	default:
+		model = v.library.Types[receiver.Intrinsic]
 	}
-	return v.library.Types[receiver.Intrinsic]
+	method, ok := model.Methods[name]
+	return method, ok, model.Properties[name]
 }
 
 // +spec=Keep each library receiver with its own type arguments until
@@ -20,7 +50,7 @@ func (v *valueResolver) libraryMember(receiver ir.Type, name string) ir.LibraryT
 // +link=component://docs/analysis.md#库签名实例化
 func (v *valueResolver) projectLibraryCall(f ir.Facts, call ir.ValueExpr, receiver ir.Type, p types.Projection, project func(types.LibraryCall) (ir.Type, error)) (ir.Type, error) {
 	return p.Distribute(receiver, func(part ir.Type) (ir.Type, error) {
-		method, ok := v.libraryMember(part, call.Name).Methods[call.Name]
+		method, ok, _ := v.libraryMember(part, call.Name)
 		if !ok {
 			return ir.Type{}, nil
 		}

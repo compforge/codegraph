@@ -82,6 +82,29 @@ func (r flowReader) variable(n *gts.Node) (ir.FlowVariable, bool) {
 	return ir.FlowVariable{}, false
 }
 
+// A bare local has no declaration type to query. Place its typeof operand
+// in the surrounding flow, including the capture boundary of a callback.
+func (r flowReader) queryLoads(annotation *gts.Node, out *[]ir.FlowAction) {
+	if annotation == nil {
+		return
+	}
+	syntax.Walk(annotation, func(n *gts.Node) {
+		if n.Type(r.lang) != "type_query" || n.NamedChildCount() != 1 {
+			return
+		}
+		base := n.NamedChild(0)
+		if base.Type(r.lang) != "identifier" {
+			return
+		}
+		site, name := syntax.NodeSpan(base), base.Text(r.file.Source)
+		bs := r.file.Lexical.Lookup(name, site)
+		if len(bs) == 1 && bs[0].Kind == "local" && bs[0].Span == bs[0].NameSite {
+			r.file.Values.Values[site] = ir.ValueExpr{Op: ir.ValueName, Name: name}
+			r.walk(base, out)
+		}
+	})
+}
+
 func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	if n == nil {
 		return
@@ -89,7 +112,10 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	field := func(key string) *gts.Node { return n.ChildByFieldName(key, r.lang) }
 	kind := n.Type(r.lang)
 	switch kind {
-	case "import_statement", "type_annotation", "type_alias_declaration", "interface_declaration", "type_arguments", "type_parameters", "comment":
+	case "type_alias_declaration":
+		r.queryLoads(field("value"), out)
+		return
+	case "import_statement", "type_annotation", "interface_declaration", "type_arguments", "type_parameters", "comment":
 		return
 	case "function_declaration", "generator_function_declaration", "function_expression", "generator_function", "arrow_function", "method_definition":
 		r.function(n, field("body"), out)
@@ -187,6 +213,7 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	case "variable_declarator", "assignment_expression", "augmented_assignment_expression", "update_expression":
 		left, right := field("left"), field("right")
 		if kind == "variable_declarator" {
+			r.queryLoads(field("type"), out)
 			left, right = field("name"), field("value")
 		}
 		if kind == "update_expression" {
@@ -196,14 +223,23 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 			left = left.NamedChild(0)
 		}
 		if kind == "variable_declarator" && left != nil && left.Type(r.lang) != "identifier" {
-			// A destructuring declaration introduces fresh bindings. Only
-			// assignment to an existing pattern can replace earlier values.
 			r.walk(right, out)
 			r.walk(left, out)
+			if k := n.Parent().ChildByFieldName("kind", r.lang); k != nil && k.Text(r.file.Source) == "let" {
+				r.patternInitializers(left, out)
+			}
 			return
 		}
-		if left != nil && left.Type(r.lang) != "identifier" {
+		update := r.file.Values.Values[syntax.NodeSpan(n)]
+		if left != nil && (left.Type(r.lang) != "identifier" || update.Op == ir.NumericUpdate || update.Op == ir.ChoiceValue) {
 			r.walk(left, out)
+		}
+		// A nullish assignment reads the old value on both paths. Only
+		// the fallback evaluates the right operand and commits the store.
+		if update.Op == ir.ChoiceValue {
+			branch := &ir.FlowBranch{Condition: &ir.BranchCondition{Site: syntax.NodeSpan(n)}}
+			*out = append(*out, branch)
+			out = &branch.Yes
 		}
 		r.walk(right, out)
 		if v, ok := r.variable(left); ok {
@@ -212,11 +248,14 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 			// Immutable aliases already have an initializer in ValueFlow.
 			if kind == "variable_declarator" && r.file.Values.Values[site].Op == ir.AliasValue {
 				r.initializers[v] = n
-			} else if right != nil && (kind == "assignment_expression" || kind == "variable_declarator") {
+			} else if right != nil && (kind == "assignment_expression" || kind == "variable_declarator" || update.Op == ir.ChoiceValue) {
 				r.recordWrite(site, right)
+				r.objectGuards(v, right, out)
+			} else if update.Op == ir.NumericUpdate {
+				r.file.Values.RecordWrite(site, syntax.NodeSpan(n), update)
 			}
 		} else if left != nil && (left.Type(r.lang) == "member_expression" || left.Type(r.lang) == "subscript_expression") {
-			if kind != "assignment_expression" {
+			if kind != "assignment_expression" && update.Op != ir.ChoiceValue {
 				right = nil
 			}
 			r.memberWrite(left, right, out)
@@ -231,6 +270,27 @@ func (r flowReader) walk(n *gts.Node, out *[]ir.FlowAction) {
 	if kind == "call_expression" {
 		r.callArguments(n, out)
 	}
+}
+
+// +spec=A mutable pattern leaf owns a projection at its name token.
+// Read it only through the initial store, never as a permanent alias.
+// +link=component://docs/analysis.md#解构与剩余绑定
+func (r flowReader) patternInitializers(pattern *gts.Node, out *[]ir.FlowAction) {
+	flow := r.file.Values
+	patternTargets(pattern, r.lang, func(target *gts.Node) {
+		v, ok := r.variable(target)
+		if !ok {
+			return
+		}
+		site := syntax.NodeSpan(target)
+		*out = append(*out, r.store(v, site))
+		expr := flow.Values[site]
+		switch expr.Op {
+		case ir.MemberValue, ir.BindingElement, ir.BindingSuffix, ir.ObjectValue:
+			expr.InitializerOnly = true
+			flow.RecordWrite(site, site, expr)
+		}
+	})
 }
 
 // Destructuring can replace captured storage in another body. Record
@@ -349,7 +409,7 @@ func (r flowReader) conditionAliases(test *ir.BranchTest) {
 		delete(r.initializers, v)
 		expr, negate := r.unwrapCondition(decl.ChildByFieldName("value", r.lang))
 		test = r.test(expr)
-		if test == nil || test.Guard.Kind == ir.InstanceOf {
+		if test == nil || test.Guard.Operand.End != 0 {
 			return
 		}
 		guard := test.Guard
@@ -406,6 +466,9 @@ func (r flowReader) test(n *gts.Node) *ir.BranchTest {
 	switch typ.Type(r.lang) {
 	case "identifier":
 		operand.Name = typ.Text(r.file.Source)
+		if kind := standardInstance(operand.Name); kind != "" && len(r.file.Lexical.LookupIn(operand.Name, operand.Input, ir.ValueSpace)) == 0 {
+			operand = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: kind, Layers: []ir.TypeLayer{ir.ClassValueLayer}}
+		}
 	case "member_expression":
 		obj, prop := typ.ChildByFieldName("object", r.lang), typ.ChildByFieldName("property", r.lang)
 		if obj == nil || obj.Type(r.lang) != "identifier" || prop == nil {
@@ -487,6 +550,7 @@ func (r flowReader) function(n, body *gts.Node, out *[]ir.FlowAction) {
 			param := params.NamedChild(i)
 			pattern := param
 			if param.Type(r.lang) == "required_parameter" || param.Type(r.lang) == "optional_parameter" {
+				r.queryLoads(param.ChildByFieldName("type", r.lang), &fn.Actions)
 				pattern = param.ChildByFieldName("pattern", r.lang)
 				if value := param.ChildByFieldName("value", r.lang); value != nil {
 					r.defaultValue(param, value, &fn.Actions)
@@ -543,16 +607,16 @@ func (r flowReader) resultOwner(n *gts.Node) (Span, bool) {
 			return Span{}, false
 		}
 		switch p.Type(r.lang) {
-		case "arguments", "array", "assignment_expression", "public_field_definition":
-			// Inline callbacks retain the surrounding declaration as their
-			// public owner. Their result facts need a separate lexical key.
-			if n.ChildByFieldName("type_parameters", r.lang) == nil {
-				name = n
-			}
 		case "variable_declarator":
 			name = p.ChildByFieldName("name", r.lang)
 		case "pair":
 			name = p.ChildByFieldName("key", r.lang)
+		default:
+			// A standalone function value owns its result at the same
+			// expression site used to read its structural signature.
+			if r.file.Values.Values[syntax.NodeSpan(n)].Op == ir.FunctionType {
+				name = n
+			}
 		}
 	}
 	return syntax.NodeSpan(name), async

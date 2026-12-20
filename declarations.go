@@ -1,0 +1,116 @@
+package codegraph
+
+import (
+	"fmt"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// Freeze the caller's maps at the same boundary as explicit import targets.
+// Recursive types refer to IDs, so checking the finite inventory is sufficient.
+func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclarations, error) {
+	if src == nil {
+		return nil, nil
+	}
+	if src.Root != "" && !fs.ValidPath(src.Root) {
+		return nil, fmt.Errorf("invalid declaration root %q", src.Root)
+	}
+	count := len(src.Globals) + len(src.Modules) + len(src.Types)
+	for _, b := range src.Globals {
+		count += len(b.Overloads)
+	}
+	for _, exports := range src.Modules {
+		count += len(exports)
+		for _, b := range exports {
+			count += len(b.Overloads)
+		}
+	}
+	for _, shape := range src.Types {
+		count += len(shape.Methods) + len(shape.Properties)
+		for _, sigs := range shape.Overloads {
+			count += len(sigs)
+		}
+	}
+	if count > limit {
+		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
+	}
+	valid := func(ref string) bool {
+		id, _ := ir.SplitDeclarationType(ref)
+		switch id {
+		case "string", "number", "boolean", "?":
+			return true
+		}
+		_, ok := src.Types[id]
+		return ok
+	}
+	validSignatures := func(sigs []DeclarationSignature, method bool) bool {
+		for _, sig := range sigs {
+			if sig.Min < 0 || sig.Max != -1 && sig.Max < sig.Min || sig.TypeParameter < 0 || sig.Identity && (sig.TypeParameter == 0 || sig.Max != 1) {
+				return false
+			}
+			if !valid(sig.Result) && !(method && sig.Result == "this") {
+				return false
+			}
+			if sig.TypeParameter != 0 && sig.Result != "?" {
+				return false
+			}
+		}
+		return true
+	}
+	bindings := func(names map[string]DeclarationBinding) error {
+		for name, b := range names {
+			if len(b.Overloads) > 0 {
+				if b.Call != "?" || !validSignatures(b.Overloads, false) {
+					return fmt.Errorf("invalid call signatures for %q", name)
+				}
+				b.Overloads = slices.Clone(b.Overloads)
+				names[name] = b
+			}
+			for _, ref := range []string{b.Type, b.Value, b.Call, b.Construct} {
+				if ref != "" && !valid(ref) {
+					return fmt.Errorf("invalid declaration %q type %q", name, ref)
+				}
+			}
+		}
+		return nil
+	}
+	out := &TypeScriptDeclarations{Root: src.Root, Globals: maps.Clone(src.Globals), Modules: maps.Clone(src.Modules), Types: maps.Clone(src.Types)}
+	if err := bindings(out.Globals); err != nil {
+		return nil, err
+	}
+	for name, exports := range src.Modules {
+		out.Modules[name] = maps.Clone(exports)
+		if err := bindings(out.Modules[name]); err != nil {
+			return nil, err
+		}
+	}
+	for id, s := range src.Types {
+		if strings.ContainsAny(id, "<>[]") {
+			return nil, fmt.Errorf("invalid declaration ID %q", id)
+		}
+		switch id {
+		case "", "this", "string", "number", "boolean", "?":
+			return nil, fmt.Errorf("invalid declaration ID %q", id)
+		}
+		for i, members := range []map[string]string{s.Methods, s.Properties} {
+			for key, ref := range members {
+				if !valid(ref) && !(i == 0 && ref == "this") {
+					return nil, fmt.Errorf("invalid member %s.%s type %q", id, key, ref)
+				}
+			}
+		}
+		sets := maps.Clone(s.Overloads)
+		for name, sigs := range sets {
+			if s.Methods[name] != "?" || len(sigs) == 0 || !validSignatures(sigs, true) {
+				return nil, fmt.Errorf("invalid signatures for %s.%s", id, name)
+			}
+			sets[name] = slices.Clone(sigs)
+		}
+		out.Types[id] = DeclarationMembers{Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties), Overloads: sets}
+	}
+	return out, nil
+}

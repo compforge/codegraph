@@ -301,3 +301,81 @@ export function run(row:Row, flag:boolean){
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=Lowering retains the label's operand until import binding.
+// Both polarities receive the same constant before flow analysis.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestEnumDiscriminantStages(t *testing.T) {
+	const model = `export enum Kind { Ready=1 }
+export type Event={kind: Kind.Ready; data:string} | {kind:2}`
+	const src = `import { Kind as K, type Event } from "./model"
+function read(x:Event){switch(x.kind){case K.Ready:return x.data}}`
+	c := startProgram(t, map[string]string{"read.ts": src, "model.ts": model})
+	start := strings.Index(src, "K.Ready")
+	label := ir.Span{Start: start, End: start + len("K.Ready")}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if step.name != "control flow" && step.name != "guard operands" {
+			continue
+		}
+		var want ir.LiteralSet
+		if step.name == "guard operands" {
+			want = ir.LiteralSet{{Kind: "number", Value: "1"}: {}}
+		}
+		count := 0
+		for _, block := range c.Flow["read.ts"].Blocks {
+			for _, edge := range block.Successors {
+				if g := edge.Guard; g != nil && g.Operand == label {
+					count++
+					if g.Positive != edge.Truth || !reflect.DeepEqual(g.Values, want) {
+						t.Fatalf("%s: %+v", step.name, g)
+					}
+				}
+			}
+		}
+		if count != 2 {
+			t.Fatalf("%s: %d guards", step.name, count)
+		}
+	}
+}
+
+// +case=Object tags refine loads of the annotated variable. The
+// property selected by a destructuring read still belongs to the model.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestObjectAssignmentStages(t *testing.T) {
+	const model = `export type Entry = {kind:"empty"} | {kind:"data"; value:string}`
+	const src = `import type {Entry} from "./model"
+function read(other: Entry, value: string) {
+ let e:Entry = {kind:"data",value}
+ let {value:local}=e
+ e=other
+ return e.value
+}`
+	c := startProgram(t, map[string]string{"model.ts": model, "read.ts": src})
+	at := func(key string) ir.Span {
+		start := strings.Index(src, key)
+		return ir.Span{Start: start, End: start + 1}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "flow conditions":
+			conditions := c.Conditions["read.ts"]
+			want := ir.FlowCondition{{Kind: ir.LiteralMatch, Member: "kind", Positive: true, Values: ir.LiteralSet{{Kind: "string", Value: "data"}: {}}}}
+			if !reflect.DeepEqual(conditions[at("e\n e=other")], want) || len(conditions[at("e.value")]) != 0 {
+				t.Fatalf("unexpected conditions: %+v", conditions)
+			}
+		case "inference":
+			start := strings.Index(src, "value:local")
+			site := ir.SourceLocation{Path: "read.ts", Span: ir.Span{Start: start, End: start + len("value")}}
+			got := c.Selections[site].Members
+			if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != "value" {
+				t.Fatalf("expected declared property, got %+v", got)
+			}
+		}
+	}
+}

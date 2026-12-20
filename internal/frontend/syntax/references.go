@@ -10,15 +10,15 @@ import (
 
 func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 	lang := tree.Language()
-	var visit func(*gts.Node, *gts.Node, pkg.RelationKind)
-	visit = func(n, parent *gts.Node, role pkg.RelationKind) {
+	var visit func(*gts.Node, *gts.Node, pkg.RelationKind, bool)
+	visit = func(n, parent *gts.Node, role pkg.RelationKind, query bool) {
 		typ := n.Type(lang)
 		if typ == "comment" || typ == "string" || typ == "import_statement" || typ == "import_from_statement" {
 			return
 		}
 		if _, expressions, handled := x.Dialect.Parameters(n, lang, x.signatures); handled {
 			for _, expr := range expressions {
-				visit(expr.Node, expr.Parameter, moduleUseRole(expr.Node, expr.Parameter, lang, role))
+				visit(expr.Node, expr.Parameter, moduleUseRole(expr.Node, expr.Parameter, lang, role), false)
 			}
 			return
 		}
@@ -29,6 +29,7 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			binding := !shorthand && x.lexical.IsSyntax(NodeSpan(n))
 			receiver := ""
 			member := shorthand
+			qualifier := false
 			if parent != nil {
 				pt := parent.Type(lang)
 				// A literal key defines a property. Computed keys and shorthand
@@ -60,6 +61,17 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 							receiver = recv.Text(f.Source)
 						}
 					}
+				case "nested_type_identifier", "nested_identifier":
+					// Canopy records value receivers. Preserve the same source
+					// ranges for each segment of a qualified type path.
+					if pt == "nested_type_identifier" || role == pkg.UsesType {
+						qualifier = typ != "type_identifier"
+						if parent.NamedChildCount() >= 2 && parent.NamedChild(0).StartByte() != n.StartByte() {
+							root := parent.NamedChild(0)
+							member, receiver = true, root.Text(f.Source)
+							f.MemberReceivers[NodeSpan(n)] = NodeSpan(root)
+						}
+					}
 				case "member_expression":
 					if recv, ok := f.MemberReceivers[NodeSpan(n)]; ok {
 						receiver = string(f.Source[recv.Start:recv.End])
@@ -72,22 +84,17 @@ func (x ModuleExtractor) extractModuleReferences(f *Facts, tree *gts.Tree) {
 			if !binding {
 				span := Span{Start: int(n.StartByte()), End: int(n.EndByte())}
 				ref := Reference{Kind: role, Member: member, Name: n.Text(f.Source), Receiver: receiver, Span: span, Owner: ReferenceOwner(f, span)}
-				if role == pkg.UsesType && parent != nil {
-					p := parent
-					if p.Type(lang) == "member_expression" {
-						p = p.Parent()
-					}
-					ref.TypeQuery = p != nil && p.Type(lang) == "type_query"
-				}
+				ref.TypeQuery, ref.TypeQualifier = query, qualifier
 				f.References = append(f.References, ref)
 			}
 		}
 		for i := 0; i < n.NamedChildCount(); i++ {
 			child := n.NamedChild(i)
-			visit(child, n, moduleUseRole(child, n, lang, role))
+			childQuery := typ == "type_query" || query && typ == "member_expression"
+			visit(child, n, moduleUseRole(child, n, lang, role), childQuery)
 		}
 	}
-	visit(tree.RootNode(), nil, ir.NameUse)
+	visit(tree.RootNode(), nil, ir.NameUse, false)
 	sort.Slice(f.References, func(i, j int) bool { return f.References[i].Start < f.References[j].Start })
 }
 
@@ -127,6 +134,10 @@ func moduleUseRole(n, parent *gts.Node, lang *gts.Language, inherited pkg.Relati
 		return ir.NameUse
 	case "update_expression":
 		return ir.ReadWriteUse
+	case "nested_type_identifier":
+		if n.Type(lang) == "nested_identifier" {
+			return pkg.UsesType
+		}
 	case "type_predicate":
 		// In "item is Item", only the right operand names a type.
 		if field("name") {

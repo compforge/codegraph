@@ -297,6 +297,8 @@ TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择�
 `let` 和 `const` 保留所在块的绑定，`var` 跨过普通块和循环，止于函数、类静态块、命名空间或模块。
 引用与调用共用绑定索引。局部箭头函数能成为调用目标，即使模块内还有同名函数。
 TypeScript 的接口和类型别名提供类型，函数、变量和参数提供值，类和枚举可同时提供两种含义。
+限定类型名的前缀按命名空间查找。例如 `type T = S.Ready` 的 `S` 可以指向外层枚举，
+即使当前函数有同名形参或类型参数。`typeof S.Ready` 查询值，当前函数的同名形参会遮蔽外层枚举。
 同名参数会遮蔽类 `extends` 所读的值，`implements` 和接口 `extends` 仍可使用外层类型。
 仅通过 `import type` 引入的类无法提供运行时基类。
 函数类型、方法签名、调用签名和构造签名各自拥有形参作用域，签名的形参只在签名内部可见。
@@ -320,7 +322,7 @@ TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具�
 三元表达式和 `??` 两侧都有类型证据时，可以用共同类型或联合类型继续查找成员。若一侧为 `null` 或未遮蔽的 `undefined`，
 另一侧可以提供类型。未知分支不会被当成空值。未遮蔽的 `InstanceType<typeof C>` 需要唯一的类值，
 其中 `C` 可以来自已解析的动态导入解构。异步函数返回对象、数组或回调时，先解析注解或上下文签名，再解开外层 `Promise`。
-简单赋值可从变量、形参和静态成员的声明获得[上下文类型](analysis.md#上下文类型)。动态键和复合赋值不提供契约。[跨文件用例](../tests/semantics/projected_receivers_test.go)同时检查 O1 与 O2。
+简单赋值和逻辑赋值可从变量、形参和静态成员的声明获得[上下文类型](analysis.md#上下文类型)。动态键和算术赋值不提供回调契约。[跨文件用例](../tests/semantics/projected_receivers_test.go)同时检查 O1 与 O2。
 
 类型名在注解所在的作用域绑定，可沿导入及转导出定位。同一作用域内的同名接口声明可以共同提供成员。
 返回的匿名箭头函数也可以从参数注解推导接收者类型，例如 `(ctx: Context) => ctx.item.save()`。
@@ -394,6 +396,8 @@ TypeScript 和 TSX 的 `T extends Entity` 为成员访问提供[类型参数上�
 枚举在值位置暴露具名常量。例如 `State.Ready` 可以通过导入别名、模块命名空间或
 `const` 别名定位到 `Ready` 的声明。只记录读取，不推断反向数字索引、计算键、写入或调用。
 仅有类型导入、枚举实例或被遮蔽的值名都不能证明这条依赖。
+在类型位置，`State.Ready`、`lib.State.Ready` 和 `typeof State.Ready` 可经类型专用导入和转导出
+直接指向枚举常量，记录为 `uses_type`。`e: typeof State` 表示枚举对象，允许读取 `e.Ready`。
 
 泛型别名也可以提供与类型参数无关的成员。例如 `type View<T> = Job<T>` 保留 `Job.run` 的签名。
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，
@@ -487,10 +491,20 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 支持局部变量或参数上的静态成员路径、`===` 和 `!==`，可比较普通字符串、布尔值和十进制非负安全整数。
 只有必选成员的完整字面量集合能排除分支。标签类型可以来自跨文件别名、显式泛型实参或继承成员。
 例如 `Tag<"ok"> & { row: Row }` 中的 `kind` 声明在 `Tag<K>` 上，比较时按该分支的 `K` 取值。
+`Extract<Modes, "read">` 和 `Exclude<Modes, "write">` 作为判别字段类型时，
+只有两侧都能由显式注解和类型实参确定为完整字面量集合，才会在收窄前求值。
 可选字段、开放类型、含 `null` 或 `undefined` 的标签及宽松相等不提供这份证明。
 
+带联合类型注解的局部变量接收对象字面量时，初始化或赋值也可以提供判别字段。
+例如 `let e: Entry = {kind:"data", value:"a"}` 中，后续 `e.value` 指向 `Entry` 对应分支的属性声明。
+只有最后一次展开或未知键之后的显式属性才提供标签，同名属性取最后一次写入。
+标签可以是受支持的字面量或能绑定到字面量的枚举成员。重新赋值、成员写入和路径汇合按相同的控制流规则更新证据。
+
 [`switch`](../internal/language/adapters/ecmascript/switch.go) 只求值一次选择表达式。
-当所有 `case` 都是受支持的字面量时，`switch (x.kind)` 按标签收窄当前分支。
+直接比较 `x.kind === Kind.Ready` 和 `switch (x.kind)` 都可以使用跨文件的枚举成员。
+类型位置允许只导入类型，比较和分派需要可见的值。只有唯一绑定且显式以受支持字面量初始化的成员
+才提供标签。不同枚举成员可以有相同的运行时值，不能按成员名排除分支。
+当所有 `case` 都能确定为字面量时，`switch (x.kind)` 按标签收窄当前分支。
 `default` 可以写在中间，直接进入它的路径排除前后所有标签。没有 `default` 时保留未命中的出口，
 即使当前类型看起来已被所有分支覆盖。遇到计算型标签时保留求值顺序和贯穿行为，暂停本次分派的标签收窄。
 
@@ -522,7 +536,11 @@ TS 和 TSX 的 `catch` 接收保护体抛出的所有异常，参数受本地作
 
 TS 和 TSX 中，无注解的 `let` 可通过初始化和后续简单赋值获得[局部值流](analysis.md#局部值流)证据。
 读取时沿可达写入追踪别名、构造、调用、`await` 和成员等已建模表达式。显式注解和上下文提供的声明类型优先。
-解构声明引入新绑定，解构赋值可能覆盖已有值。复合赋值、跨函数改写和 `var` 提升不提供这项推导。
+解构声明引入新绑定，解构赋值可能覆盖已有值。数字自增、自减和算术赋值可以[保留数字类型](analysis.md#表达式类型)。
+`cache ??= load()` 的表达式结果合并缓存中已有的非空值和右侧结果。
+例如 `await Promise.all([other(), cache ??= load()])` 在第二个位置分别等待这两个来源。
+这里保留表达式的结果类型，后续独立读取仍遵循局部写入规则。
+其他复合赋值、跨函数改写和 `var` 提升不提供这项推导。
 局部写入不证明其他模块读取可变导出时的值。
 
 箭头函数和函数表达式可以在创建处建立[闭包捕获](analysis.md#闭包捕获)事实，嵌套闭包沿词法作用域找到存储所属的函数。
@@ -591,9 +609,78 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 没有清单时，仅对缺少模块目标的包名导入保留该候选，继续报告未解析的导入。相对路径、项目别名和调用方已指定的映射不适用。
 [跨文件测试](../tests/semantics/typescript_signatures_test.go)覆盖 TS、TSX 和两档依赖分析。
 
+#### 外部接收者
+
+在 TS / TSX 中，已绑定到仓外导入的类型标注和构造表达式提供接收者来源。
+该来源可以随类型别名、局部赋值、显式返回类型和数组元素传播。
+`Client[]` 的 `push` 由数组模型判断，取出元素后才使用 `Client` 的来源。
+联合类型的各个分支都指向仓外时才能这样归类。缺少项目清单的普通包名、
+被遮蔽的导入、显式映射到空目标的导入，都不足以推导外部接收者。
+见[外部接收者及重新绑定测试](../tests/semantics/semantic_environment_test.go)。
+
+#### 声明环境
+
+需要解释宿主 API 或包的返回类型时，可在构图前用[生成器](../semantics/typescript/declarations.mjs)
+把指定的 `.d.ts`、`.d.mts` 或 `.d.cts` 编译为 JSON。首次使用先在 CodeGraph 目录运行
+`make setup-typescript-corpus`，以复用锁定的 TypeScript 编译器。示例中的路径由调用方提供。
+
+```sh
+node semantics/typescript/declarations.mjs ./types/runtime.d.ts tools=./vendor/tools/index.d.ts > declarations.json
+```
+
+未指定包名的入口用于全局声明和 `declare module`。带包名的入口还提取该模块的导出。
+生成器按编译器的模块规则读取可达声明和包清单，忽略通配模块和可选或非公开成员。
+调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
+Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。
+
+```go
+var env codegraph.TypeScriptDeclarations
+if err := json.Unmarshal(data, &env); err != nil {
+    return err
+}
+env.Root = "app"
+opts.ResolutionContext.TypeScriptDeclarations = &env
+```
+
+`Root` 限定可引入这些声明的 TS / TSX 文档目录，留空或填 `.` 表示整个快照。
+`NewBuilder` 和 `SetResolutionContext` 复制并检查摘要。全局名、模块、导出、类型、成员和单独保存的每个签名各占一项
+`MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
+显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
+
+例如 `tool.add(make()).text().trim()` 中，若 `add` 的所有重载均返回同一外部类型，
+`text` 返回字符串，分析器就能把前两步归为 external，最后一步归为 builtin。
+`make` 的仓内依赖独立解析。
+摘要区分类型和值，保留构造结果、直接函数返回类型、必选成员、字符串、数字、布尔值，
+以及一层数组或 Promise。生成器从导出和全局类型向外展开两层，复用已有记录以表示递归。
+`?` 表示缺少可传播的类型。重新生成摘要即可保留以下调用信息。
+
+- 重载返回类型不一致时，按实参数量筛选。只有剩余签名的结果来源一致时才继续传播。
+  没有匹配、结果冲突或含 spread 时保留未知。这里不按实参类型做重载决议。
+- 返回方法或函数自身的类型参数时，取调用点显式指定的对应类型。未写类型实参时，
+  仅支持 `identity<T>(x: T): T` 这样的单参数直接推导。
+- 仓内类可沿唯一的 `extends` 链继承外部实例成员。优先查找仓内声明。
+  在 `child.add().save()` 中，若继承的 `add` 返回 `this`，继续在子类上查找 `save`。
+  若签名明确返回基类，则按基类查找。`implements` 不提供继承成员。
+
+见[声明环境测试](../tests/semantics/declaration_environment_test.go)。
+
 #### 标准库类型模型
 
-[模型](../internal/language/adapters/ecmascript/collections.go)提供本次分析所需的签名，无需加载标准库或第三方声明。
+[语义环境](compiler.md#语义环境)使用 TypeScript 5.6.3 的 ES2023 声明生成全局名称及其类型、值空间。
+例如 `Record` 可以在类型位置使用，`Record()` 仍需值绑定。`domain.Partial` 从限定名查找，
+同名导入、局部声明和类型参数按各自空间遮蔽全局名称。保留对 `globalThis`、`undefined`、`WebAssembly` 和 `Iterator` 的内建名称识别。
+默认环境不加载 DOM、Node.js 或第三方类型包。
+
+TS / TSX 对已确定的 Array、Promise、String、Number、Boolean、Map、Set、Date、RegExp 和 Error
+接收者使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)。
+表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型或字符串数组时才补充该返回值。
+[泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)仍负责参数替换与元素传播。
+部分成员清单不能证明其他属性不存在，只有显式封闭的记录才支持这种排除。
+此模型用于定位依赖，未检查调用参数合法性、只读约束或宿主平台兼容性。
+
+维护者运行 `make setup-typescript-corpus` 后，可用 `make generate-typescript-library` 从锁定版本重新生成。
+`make test` 对照[生成结果](../internal/language/adapters/ecmascript/generate.mjs)检查一致性。
+Go 库运行时无需 Node.js、标准库声明文件或网络访问。
 `Promise<T>` 和 `PromiseLike<T>` 的 `then` 为首个回调的第一个参数提供 `T`。
 该模型保留显式参数注解，拒绝回调参数和链式调用的返回值仍需其他证据。
 
@@ -610,7 +697,7 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 `for await (const x of xs)` 还支持 `AsyncIterable`、`AsyncIterableIterator`、`AsyncIteratorObject` 和 `AsyncGenerator`。
 生成器使用显式注解的第一个类型实参，忽略返回值与输入槽位。同步来源的 Promise 元素也会被等待。
 `for…in`、生成器函数体的产出类型推导和自定义迭代协议不在此范围内。
-参数、`const`、循环及回调中的解构可沿静态属性名、迭代元素或元组位置逐层追踪。
+参数、`const`、`let` 声明、循环及回调中的解构可沿静态属性名、迭代元素或元组位置逐层追踪。
 [剩余绑定](analysis.md#解构与剩余绑定)支持对象浅拷贝、元组后缀和同步迭代来源的数组收集。
 对象按原键排除已提取的属性，未知计算键阻止剩余对象推导。只追踪可证明的对象字面量和结构类型属性，
 不把类的原型方法当作复制的属性。元组支持标签、`readonly` 和非负十进制整数下标。
@@ -626,7 +713,8 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 `Array.from(items)` 复制已知迭代元素，提供映射回调时采用[回调结果类型](analysis.md#库签名实例化)。
 只有 `length` 时仍可给回调提供数字索引，元素类型需要独立证据。展开参数不能证明映射回调已省略。
 字符串和模板字符串作为值操作数时提供 `string`，`String(value)` 和字符串的 `trim()` 也提供这类证据。
-加法含字符串字面量时推导为字符串。一个普通数字字面量与未知操作数相加时保留 `number | string`。
+[算术表达式](analysis.md#表达式类型)沿操作数读取类型。字符串加法产生字符串，两个数字相加产生数字。
+仅知道一个数字时，另一个操作数可能触发字符串拼接，不能据此推导出数字下标。
 
 未被同名值遮蔽的 `new Map<K, V>()` 使用显式类型实参。`new Map(entries)` 从同步可迭代的二元组推导 `K` 和 `V`。
 直接传入的数组字面量和 `rows.map(row => [row.id, row])` 中的内联数组可获得二元组上下文。
@@ -672,6 +760,8 @@ ECMAScript 适配器将下列数组方法的回调声明在第一个实参位置
 
 `typeof` 查询局部值时，读取词法作用域中唯一绑定的声明类型。例如 `Map<string, typeof rows>`
 可以沿 `rows` 的初始化表达式取得元素类型。某个读取点的临时收窄不会改写声明。
+对于没有注解和初始值的 `let item`，变量注解、类型别名或形参注解中的 `typeof item`
+可以使用到达查询点的赋值。回调形参还需满足[闭包捕获](analysis.md#闭包捕获)的稳定性要求。
 `typeof fn` 和 `typeof ns.fn` 可引用唯一绑定的仓内函数签名，其中 `ns` 是模块命名空间。
 查询按值名称查找，支持 `import type` 和类型别名。类型专用导入只提供静态证据。
 同名类型、未知值、重载实现和缺失的形参槽位均不能替代所需的函数签名。

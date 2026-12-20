@@ -17,8 +17,19 @@ type BindingSpace uint8
 const (
 	TypeSpace BindingSpace = 1 << iota
 	ValueSpace
-	BothSpaces = TypeSpace | ValueSpace
+	NamespaceSpace // A qualifier in a type path, independent of ordinary type and value names.
+	BothSpaces     = TypeSpace | ValueSpace
+	AllSpaces      = BothSpaces | NamespaceSpace
 )
+
+// In a qualified type, the final name denotes a type but the lexical
+// lookup starts with its namespace. Value queries keep value lookup.
+func (s BindingSpace) Root(qualifier string) BindingSpace {
+	if s == TypeSpace && qualifier != "" {
+		return NamespaceSpace
+	}
+	return s
+}
 
 // Binding keeps a name's declaration and hints in its owning lexical scope.
 // Target=-1 means a binding exists without a supported graph declaration.
@@ -116,7 +127,7 @@ func (l *ScopeFacts) AddScope(span Span, parent int, kind string) int {
 }
 func (l *SymbolTable) Add(b Binding) {
 	if b.Space == 0 {
-		b.Space = BothSpaces
+		b.Space = AllSpaces
 	}
 	if l.names[b.Scope] == nil {
 		l.names[b.Scope] = map[string][]int{}

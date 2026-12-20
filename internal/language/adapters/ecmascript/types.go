@@ -331,8 +331,12 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "type_identifier":
 			name, at := n.Text(f.Source), syntax.NodeSpan(n)
-			if name == "PromiseRejectedResult" && !f.Lexical.TypeParameterAt(name, at) && len(f.Lexical.LookupIn(name, at, ir.TypeSpace)) == 0 {
-				v.Op, v.Intrinsic = ir.IntrinsicValue, rejectedResult
+			kind := standardInstance(name)
+			if name == "PromiseRejectedResult" {
+				kind = rejectedResult
+			}
+			if kind != "" && !f.Lexical.TypeParameterAt(name, at) && len(f.Lexical.LookupIn(name, at, ir.TypeSpace)) == 0 {
+				v.Op, v.Intrinsic = ir.IntrinsicValue, kind
 				return v
 			}
 			v.Op, v.Name, v.Input = ir.NamedType, name, at

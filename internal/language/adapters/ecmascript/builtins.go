@@ -1,24 +1,55 @@
 package ecmascript
 
-// Builtin identifies standard globals before lexical shadow checks.
-func Builtin(name string) bool {
+import (
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/module"
+)
+
+func Environment() module.Environment {
+	return module.Environment{Manifest: "package.json", Builtin: builtin, Library: library}
+}
+
+// +spec=Type aliases such as Record are absent from the runtime namespace.
+// +link=component://docs/compiler.md#语义环境
+func builtin(name string, space ir.BindingSpace) bool {
+	// The ES2023 inventory omits compiler globals, the host WebAssembly
+	// namespace and the newer Iterator constructor recognized by the adapter.
 	switch name {
-	case "globalThis", "Infinity", "NaN", "undefined", "eval", "isFinite", "isNaN", "parseFloat":
-		return true
-	case "parseInt", "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent":
-		return true
-	case "Object", "Function", "Boolean", "Symbol", "Error", "AggregateError", "EvalError", "RangeError":
-		return true
-	case "ReferenceError", "SyntaxError", "TypeError", "URIError", "Number", "BigInt", "Math", "Date":
-		return true
-	case "String", "RegExp", "Array", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array":
-		return true
-	case "Int32Array", "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array", "Map", "Set":
-		return true
-	case "WeakMap", "WeakSet", "ArrayBuffer", "SharedArrayBuffer", "DataView", "Atomics", "JSON", "WeakRef":
-		return true
-	case "FinalizationRegistry", "Iterator", "Promise", "Reflect", "Proxy", "Intl", "WebAssembly":
+	case "globalThis", "undefined", "WebAssembly", "Iterator":
 		return true
 	}
-	return false
+	return standardGlobal(name)&space != 0
+}
+
+const (
+	dateType   ir.IntrinsicType = "ecmascript.Date"
+	regexpType ir.IntrinsicType = "ecmascript.RegExp"
+	errorType  ir.IntrinsicType = "ecmascript.Error"
+)
+
+func standardInstance(name string) ir.IntrinsicType {
+	switch name {
+	case "Date":
+		return dateType
+	case "RegExp":
+		return regexpType
+	case "Error":
+		return errorType
+	}
+	return ""
+}
+
+// A generated result may fill a missing scalar return, but must not
+// replace a generic substitution or callback context.
+func standardMethods(model *ir.LibraryType, result ir.Type, names ...string) {
+	if model.Methods == nil {
+		model.Methods = make(map[string]ir.LibraryMethod, len(names))
+	}
+	for _, name := range names {
+		method := model.Methods[name]
+		if result.Known() && len(method.Results) == 0 {
+			method.Results = []ir.Type{result}
+		}
+		model.Methods[name] = method
+	}
 }

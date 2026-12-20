@@ -23,11 +23,10 @@ func (v *valueResolver) inference() inference.Analysis {
 }
 
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	solver := r.values(ctx, g, limit).inference()
+	resolver := r.values(ctx, g, limit)
+	solver := resolver.inference()
 	for _, path := range paths {
-		if len(g.Flow[path].Operands) == 0 {
-			continue
-		}
+		var tags map[ir.Span]*ir.Literal
 		for site := range g.Flow[path].Operands {
 			if err := solver.Solve(ctx, ir.ExpressionKey{Path: path, Span: site}); err != nil {
 				return err
@@ -36,9 +35,29 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 		// Bind before joining paths. Two different spellings or source sites
 		// may test the same class, while a shadowed name may not.
 		for _, block := range g.Flow[path].Blocks {
-			for _, edge := range block.Successors {
+			for i, edge := range block.Successors {
 				guard := edge.Guard
-				if guard == nil || guard.Kind != ir.InstanceOf {
+				if guard == nil || guard.Operand.End == 0 {
+					continue
+				}
+				if guard.Kind == ir.LiteralMatch {
+					if tags == nil {
+						tags = make(map[ir.Span]*ir.Literal)
+					}
+					if _, known := tags[guard.Operand]; !known {
+						if err := resolver.bindTags(g.Scope.Files[path], guard, tags); err != nil {
+							return err
+						}
+					}
+					lit := tags[guard.Operand]
+					if lit == nil {
+						block.Successors[i].Guard = nil
+					} else {
+						guard.Values = ir.LiteralSet{*lit: {}}
+					}
+					continue
+				}
+				if guard.Kind != ir.InstanceOf {
 					continue
 				}
 				values := g.Values.Read(ir.ExpressionKey{Path: path, Span: guard.Operand})
@@ -58,7 +77,8 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
 		return err
 	}
-	solver := r.values(ctx, g, limit).inference()
+	resolver := r.values(ctx, g, limit)
+	solver := resolver.inference()
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil && len(g.Narrowed[path]) == 0 {
@@ -73,19 +93,19 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 			if _, narrowed := g.Narrowed[path][span]; !narrowed && !f.Values.HasOperand(span) {
 				return
 			}
-			roots = append(roots, inference.MemberKey{Receiver: ir.ExpressionKey{Path: path, Span: span}, Selector: token, Name: name})
+			roots = append(roots, resolver.memberKey(f, ir.ValueExpr{Input: span, Selector: token, Name: name}))
 		}
 		for _, i := range g.MemberUses[path] {
 			ref := f.References[i]
 			demand(ref.Span, ref.Name)
 		}
 		for call := range f.CandidateCalls {
-			demand(call.NameSpan, call.Name)
+			demand(call.CalleeSpan(), call.Name)
 			// A discarded result still needs a target. The copied member
 			// can be in a different document or a destructuring pattern.
-			for _, at := range g.Callables[ir.SourceLocation{Path: path, Span: call.NameSpan}].Operands {
+			for _, at := range g.Callables[ir.SourceLocation{Path: path, Span: call.CalleeSpan()}].Operands {
 				owner := g.Scope.Files[at.Path]
-				roots = append(roots, memberKey(owner, owner.Values.Values[at.Span]))
+				roots = append(roots, resolver.memberKey(owner, owner.Values.Values[at.Span]))
 			}
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {
@@ -115,6 +135,8 @@ type valueResolver struct {
 // the source of the expression. The shared worklist records dependencies.
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
 	switch site.Role {
+	case ir.ArrayReceiver:
+		return v.arrayReceiver(site, read, member)
 	case ir.ReceiverType:
 		return v.receiverType(site, read)
 	case ir.TypeBound:
@@ -196,6 +218,9 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			return nil, nil
 		}
 		expr = f.Values.Values[site.Span]
+		if site.Role == ir.DeclarationType && expr.InitializerOnly {
+			return nil, nil
+		}
 		if f.Values.Contexts[site.Span].Kind == ir.ParameterContext && expr.Op == 0 {
 			return read(ir.ExpectedTypeKey(site.Path, site.Span)), nil
 		}
@@ -218,6 +243,12 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			if expr.Op == ir.ValueName && b.ValueSite.Path == f.Path && !f.Values.HasOperand(b.ValueSite.Span) {
 				if sources := v.graph.ValueSources(at); len(sources) > 0 {
 					return v.joinValueTypes(f.Path, sources, flowJoin, read)
+				}
+			}
+			if expr.Op == ir.ValueName && len(b.Targets) == 0 && b.ValueSite.End == 0 {
+				binding := externalDeclaration(f, expr.Name, expr.Qualifier, site.Span, valueDeclarations)
+				if t := declarationType(binding.Value); t.Known() {
+					return ir.TypeSet{t}, nil
 				}
 			}
 			return v.bindingType(b, read), nil
@@ -244,12 +275,22 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		}
 		t.Confidence = t.Confidence.Weaker(ir.Constrained)
 		return ir.TypeSet{t}, nil
+	case ir.NumericUpdate:
+		return v.numericUpdate(site, expr, read)
+	case ir.AddValue, ir.ArithmeticValue:
+		left := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
+		right := read(ir.ExpressionKey{Path: site.Path, Span: expr.Alternative})
+		return arithmetic(expr.Op, left, right), nil
 	case ir.ArrayValue:
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
 		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, literalJoin, read)
 	case ir.AliasValue, ir.DefaultValue, ir.ElementValue, ir.MemberValue, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.BindingSuffix, ir.IndexedValue:
-		inputs := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
+		key := ir.ExpressionKey{Path: site.Path, Span: expr.Input}
+		if expr.Op == ir.MemberValue {
+			key = v.memberKey(f, expr).Receiver
+		}
+		inputs := read(key)
 		if len(inputs) != 1 {
 			return nil, nil
 		}
@@ -260,6 +301,71 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		return nil, err
 	}
 	return ir.TypeSet{t}, nil
+}
+
+// +spec=Concatenation needs a single proven string. Addition needs
+// two numbers. Other arithmetic with a number cannot return bigint.
+// +link=component://docs/analysis.md#表达式类型
+func arithmetic(op ir.ValueOp, left, right ir.TypeSet) ir.TypeSet {
+	a, b := scalar(left), scalar(right)
+	kind := ir.Number
+	if op == ir.AddValue {
+		if a.Intrinsic == ir.Number && b.Intrinsic == ir.Number {
+			return ir.TypeSet{{Intrinsic: ir.Number, Confidence: a.Confidence.Weaker(b.Confidence).Weaker(ir.Constrained)}}
+		}
+		kind = ir.String
+	}
+	var proof ir.Confidence
+	if a.Intrinsic == kind {
+		proof = a.Confidence
+	}
+	if b.Intrinsic == kind {
+		proof = proof.Stronger(b.Confidence)
+	}
+	if !proof.Valid() {
+		return nil
+	}
+	return ir.TypeSet{{Intrinsic: kind, Confidence: proof.Weaker(ir.Constrained)}}
+}
+
+func scalar(ts ir.TypeSet) ir.Type {
+	if len(ts) == 1 && len(ts[0].Layers) == 0 && !ts[0].Nullable {
+		return ts[0]
+	}
+	return ir.Type{}
+}
+
+// +spec=An update can preserve a numeric induction variable. Its own
+// back edge supplies no evidence and every other definition must agree.
+// +link=component://docs/analysis.md#表达式类型
+func (v *valueResolver) numericUpdate(site ir.ExpressionKey, expr ir.ValueExpr, read inference.ReadType) (ir.TypeSet, error) {
+	sources := v.graph.ValueSources(ir.SourceLocation{Path: site.Path, Span: expr.Input})
+	if err := v.graph.Values.Charge(len(sources)); err != nil {
+		return nil, err
+	}
+	confidence := ir.Constrained
+	number := func(at ir.Span) bool {
+		t := scalar(read(ir.ExpressionKey{Path: site.Path, Span: at}))
+		if t.Intrinsic != ir.Number {
+			return false
+		}
+		confidence = confidence.Weaker(t.Confidence)
+		return true
+	}
+	seed := false
+	for _, source := range sources {
+		if source == site.Span {
+			continue
+		}
+		if !number(source) {
+			return nil, nil
+		}
+		seed = true
+	}
+	if !seed || expr.Alternative.End != 0 && !number(expr.Alternative) {
+		return nil, nil
+	}
+	return ir.TypeSet{{Intrinsic: ir.Number, Confidence: confidence}}, nil
 }
 
 // +spec=Read all elements as solver dependencies, including those after an
@@ -299,6 +405,11 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
+		OmittedProperty: func(site ir.ExpressionKey, name string) bool {
+			obj, ok := v.objectLiteral(site)
+			_, written := obj.Fields[name]
+			return ok && !written && len(obj.Spreads) == 0
+		},
 		PropertyConstraints: func(id ir.SymbolID) (ir.SlotConstraints, error) { return v.propertyConstraints(id, read) },
 		Property: func(site ir.ExpressionKey, t ir.Type, name string) (ir.Type, error) {
 			// An index signature permits a key but cannot establish its presence.
@@ -360,7 +471,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return p.Index(input, expr.Position)
 		}
 		index := read(ir.ExpressionKey{Path: f.Path, Span: expr.Selector})
-		if len(index) == 0 {
+		if len(index) == 0 || len(index) == 1 && index[0].IsExternal() {
 			return v.opaqueIndexRead(f, expr.Selector, input, read)
 		}
 		if len(index) != 1 || index[0].Nullable {
@@ -377,7 +488,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			if wrappedBy(part, ir.PromiseLayer) {
 				return types.Awaited(part, v.graph.Values.Charge)
 			}
-			if expr.Name == "" || part.IsUnknown() || part.Parameter.Valid() {
+			if expr.Name == "" || part.IsUnknown() || part.IsExternal() || part.Parameter.Valid() {
 				return ir.Type{}, nil
 			}
 			protocol, err := v.inference().Lookup(part, expr.Name, read)
@@ -387,7 +498,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return part, nil
 		})
 	case ir.MemberValue:
-		selected := member(memberKey(f, expr))
+		selected := member(v.memberKey(f, expr))
 		return v.memberResult(selectUse(v.files, selected, pkg.Reads), expr.Op, ir.SourceLocation{}, read)
 	}
 	return ir.Type{}, nil
@@ -421,8 +532,42 @@ func (v *valueResolver) indexedRead(site ir.ExpressionKey, input, index ir.Type,
 	return v.projection(read).Key(input, index.Intrinsic)
 }
 
-func memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
-	return inference.MemberKey{Receiver: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Selector: expr.Selector, Name: expr.Name}
+func (v *valueResolver) memberKey(f ir.Facts, expr ir.ValueExpr) inference.MemberKey {
+	key := inference.MemberKey{Receiver: ir.ExpressionKey{Path: f.Path, Span: expr.Input}, Selector: expr.Selector, Name: expr.Name}
+	if f.Values != nil {
+		switch f.Values.Values[expr.Input].Op {
+		case ir.ArrayValue, ir.MethodResult:
+			if v.fixedArrayMember(expr.Name) {
+				key.Receiver.Role = ir.ArrayReceiver
+			}
+		}
+	}
+	return key
+}
+
+// +spec=Only the selected library signature or the literal proves the
+// outer array. Its element remains a separate, independently demanded fact.
+// +link=component://docs/analysis.md#数组元素类型
+func (v *valueResolver) arrayReceiver(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
+	f := v.files[site.Path]
+	expr := f.Values.Values[site.Span]
+	confidence := ir.Constrained
+	if expr.Op == ir.MethodResult {
+		site.Role = ir.ExpressionType
+		if _, bound := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: expr.Selector}]; bound {
+			return read(site), nil
+		}
+		selected := member(v.memberKey(f, expr))
+		if !selected.Known {
+			return nil, nil
+		}
+		method, _, _ := v.libraryMember(selected.Receiver, expr.Name)
+		if !selected.BuiltinMethod || !wrappedBy(method.Result(), ir.ArrayLayer) {
+			return read(site), nil
+		}
+		confidence = confidence.Weaker(selected.Receiver.Confidence)
+	}
+	return ir.TypeSet{types.ArrayOf(ir.Type{Intrinsic: ir.Unknown, Confidence: confidence})}, nil
 }
 
 // +spec=Preserve the operator across a member chain. If a contributing

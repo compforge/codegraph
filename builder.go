@@ -231,7 +231,8 @@ type Options struct {
 	// supplied go.mod declarations override same-root hints with diagnostics.
 	ModulePath string
 	Scope      []string
-	// MaxNodes / MaxRelations / MaxEvidence bound published objects, not analysis.
+	// MaxNodes / MaxRelations / MaxEvidence bound publication. MaxEvidence also
+	// caps the resolution context, including external declaration summaries.
 	MaxDocuments, MaxNodes, MaxRelations int
 	MaxEvidence                          int
 	// Analysis independently bounds internal work before publication (since v0.16).
@@ -297,6 +298,8 @@ func defaults(o *Options) error {
 // loads files: only supplied Facts can become graph endpoints. Omitted imports
 // use language defaults; an explicit empty Targets list means known unresolved.
 type ResolutionContext struct {
+	// TypeScriptDeclarations supplies opt-in external evidence for TS and TSX.
+	TypeScriptDeclarations *TypeScriptDeclarations
 	// GoModules maps snapshot-relative module roots to module import paths.
 	GoModules map[string]string
 	// Imports supplies lexical module targets for Python and JavaScript/TypeScript.
@@ -352,7 +355,9 @@ func compileResolution(context ResolutionContext, limit int) (ir.ResolutionConte
 	if used > limit {
 		return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
 	}
-	return out, nil
+	var err error
+	out.TypeScriptDeclarations, err = copyDeclarations(context.TypeScriptDeclarations, limit-used)
+	return out, err
 }
 
 // SetResolutionContext replaces repository knowledge before the next Build.

@@ -6,15 +6,16 @@ package ir
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/compiler.md
 type Graph struct {
-	Plan        AnalysisPlan
-	Scope       BuildScope
-	Index       *Index
-	Hierarchy   *TypeHierarchy
-	ExportRules []ExportRule
-	Names       map[SourceLocation]NameBinding
-	Callables   map[SourceLocation]CallableBinding
-	MemberUses  map[string][]int // reference ordinals requiring type-directed selection
-	Signatures  map[Ref]Signature
+	Plan             AnalysisPlan
+	Scope            BuildScope
+	Index            *Index
+	Hierarchy        *TypeHierarchy
+	DeclarationBases map[Ref]string // Instance models supplied by external base constructors.
+	ExportRules      []ExportRule
+	Names            map[SourceLocation]NameBinding
+	Callables        map[SourceLocation]CallableBinding
+	MemberUses       map[string][]int // reference ordinals requiring type-directed selection
+	Signatures       map[Ref]Signature
 	// PropertyConstraints projects a named type's parameters from a structurally matched value.
 	PropertyConstraints map[SymbolID]SlotConstraints
 	// Reference ordinals omitted as standalone roots, still available as operands.

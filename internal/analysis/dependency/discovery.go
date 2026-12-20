@@ -27,8 +27,9 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			}
 			site := &g.Calls[path][i]
 			c := f.Calls[site.Ordinal]
-			if c.NameSpan.End > c.NameSpan.Start {
-				calls[c.NameSpan] = site
+			callee := c.CalleeSpan()
+			if callee.End > callee.Start {
+				calls[callee] = site
 			}
 			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
 			u := ir.Use{
@@ -40,9 +41,8 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if f.External != nil {
 					origin = f.External.CallOrigin(c)
 				}
-				if builtinMethod(g.Selections[ir.SourceLocation{Path: path, Span: c.NameSpan}]) {
-					origin = pkg.OriginBuiltin
-				}
+				selection := g.Selections[ir.SourceLocation{Path: path, Span: callee}]
+				origin = memberOrigin(selection, c.Name, true, origin)
 				if origin.OutsideRepository() {
 					site.Gap = ""
 				}
@@ -88,7 +88,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 	r := f.References[i]
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
-		Direct: directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space(), local == ir.NotApplicable),
+		Direct: directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable),
 	}}
 	if b != nil {
 		roles := explicitRoles(b.Operation)
@@ -108,9 +108,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 			origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
 		}
 		selected := g.Selections[ir.SourceLocation{Path: f.Path, Span: r.Span}]
-		if builtinMethod(selected) || builtinProperty(selected) {
-			origin = pkg.OriginBuiltin
-		}
+		origin = memberOrigin(selected, r.Name, false, origin)
 	}
 	u.Resolve(origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
@@ -120,28 +118,34 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 	g.Uses[f.Path] = append(g.Uses[f.Path], u)
 }
 
-func builtinMethod(s ir.Selection) bool {
-	return s.BuiltinMethod && s.Writes == nil
-}
-
-// An unguarded read of a field available on only one union branch
-// remains unresolved. Never classify a call from its property alone.
-func builtinProperty(s ir.Selection) bool {
+// +spec=Only a unanimous union can classify a member without a repository
+// target. A builtin property alone does not establish a callable.
+func memberOrigin(s ir.Selection, name string, call bool, fallback pkg.TargetOrigin) pkg.TargetOrigin {
 	if s.Writes != nil {
-		return false
+		return fallback
 	}
-	if len(s.Parts) == 0 {
-		return s.BuiltinProperty != nil
+	if len(s.Parts) == 0 && (s.BuiltinMethod || !call && s.BuiltinProperty != nil) {
+		if s.ExternalMember {
+			return pkg.OriginExternal
+		}
+		return pkg.OriginBuiltin
 	}
-	if s.Receiver.Compound.Kind != ir.Union {
-		return false
+	if s.Receiver.IsExternal() && s.Receiver.AllowsMember(name) {
+		return pkg.OriginExternal
 	}
-	for _, part := range s.Parts {
-		if !builtinProperty(part) {
-			return false
+	if len(s.Parts) == 0 || s.Receiver.Compound.Kind != ir.Union {
+		return fallback
+	}
+	origin := memberOrigin(s.Parts[0], name, call, pkg.OriginUnknown)
+	for _, part := range s.Parts[1:] {
+		if origin != memberOrigin(part, name, call, pkg.OriginUnknown) {
+			return fallback
 		}
 	}
-	return true
+	if origin.OutsideRepository() {
+		return origin
+	}
+	return fallback
 }
 
 func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {

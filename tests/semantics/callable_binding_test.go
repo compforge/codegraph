@@ -1,6 +1,7 @@
 package semantics_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,5 +124,82 @@ func TestClosureResultBinding(t *testing.T) {
 	}
 	if !call || !read {
 		t.Fatalf("closure dependencies: call=%t read=%t", call, read)
+	}
+}
+
+// +case=The grouped callee and its operands have distinct source sites.
+// A signature can establish the result without identifying every implementation.
+// +link=component://docs/analysis.md#方法值与调用签名
+func TestTypeScriptComputedCalleeTargets(t *testing.T) {
+	const api = `export class Row { save() {} }
+export function load(): Row { return new Row() }
+export function other(): Row { return new Row() }`
+	const source = `import { load, other, Row } from "../lib/api"
+export function run(flag: boolean, options: { pick?: () => Row }) {
+    (flag ? load : other)().save();
+    (options.pick ?? load)().save();
+    (() => load())().save();
+    (missing ?? load)();
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "computed", []cg.Document{
+			{Path: "lib/api.ts", Content: []byte(api)},
+			{Path: "app/main.ts", Content: []byte(source)},
+		}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls, gaps []string
+		for _, edge := range g.Relations() {
+			if edge.Location.Path != "app/main.ts" || edge.Kind != cg.Calls {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			site := source[edge.Location.StartByte:edge.Location.EndByte]
+			calls = append(calls, site+" -> "+target.QualifiedName)
+			if target.Location.Path == "lib/api.ts" {
+				checkDependencyEvidence(t, g, edge.ID)
+			}
+		}
+		for _, d := range report.Diagnostics {
+			if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
+				gaps = append(gaps, source[d.Location.StartByte:d.Location.EndByte])
+			}
+		}
+		want := []string{
+			"(flag ? load : other)() -> load", "(flag ? load : other)() -> other",
+			"(flag ? load : other)().save() -> Row.save", "(options.pick ?? load)().save() -> Row.save",
+			"(() => load())() -> run.=>", "load() -> load", "(() => load())().save() -> Row.save",
+		}
+		slices.Sort(want)
+		slices.Sort(calls)
+		slices.Sort(gaps)
+		if !slices.Equal(calls, want) || !slices.Equal(gaps, []string{"(missing ?? load)()", "(options.pick ?? load)()"}) {
+			t.Errorf("%s calls %v, gaps %v", level, calls, gaps)
+		}
+	}
+}
+
+// +case=Dispatching an immediately invoked function must not turn the function body into receiver text.
+// +link=component://docs/analysis.md#方法值与调用签名
+func TestComputedCalleeSourceSite(t *testing.T) {
+	const src = `export function run(client: Client) { (() => client.send())() }
+class Client { send() {} }`
+	doc := cg.Document{Path: "app.ts", Content: []byte(src)}
+	b, report, err := buildTestBuilder(t.Context(), "callee", []cg.Document{doc}, cg.Options{Level: cg.O2})
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatal(err, report.Diagnostics)
+	}
+	facts, err := b.Extract(t.Context(), doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Calls) != 2 {
+		t.Fatal(facts.Calls)
+	}
+	for _, call := range facts.Calls {
+		if call.Receiver != "" && call.Receiver != "client" {
+			t.Errorf("unexpected source receiver %q", call.Receiver)
+		}
 	}
 }

@@ -1,7 +1,16 @@
 package python
 
-// Builtin identifies standard globals before lexical shadow checks.
-func Builtin(name string) bool {
+import (
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/module"
+)
+
+func Environment() module.Environment {
+	return module.Environment{Manifest: "pyproject.toml", Builtin: builtin}
+}
+
+// builtin identifies standard globals before lexical shadow checks.
+func builtin(name string, _ ir.BindingSpace) bool {
 	switch name {
 	case "False", "None", "True", "NotImplemented", "Ellipsis", "__debug__", "__import__":
 		return true

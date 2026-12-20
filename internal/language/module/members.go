@@ -29,9 +29,8 @@ func (v *valueResolver) objectLookup(read inference.ReadType) types.ObjectLookup
 func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inference.ReadType) (ir.Selection, error) {
 	selected, err := v.objectLookup(read).Select(t, name)
 	if err == nil && selected.Known && !selected.HasResult() {
-		model := v.libraryMember(t, name)
-		_, selected.BuiltinMethod = model.Methods[name]
-		selected.BuiltinProperty = model.Properties[name]
+		_, selected.BuiltinMethod, selected.BuiltinProperty = v.libraryMember(t, name)
+		selected.ExternalMember = v.declarationID(t) != "" && (selected.BuiltinMethod || selected.BuiltinProperty != nil)
 	}
 	if err != nil || !selected.Known || selected.HasResult() || len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return selected, err

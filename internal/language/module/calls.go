@@ -18,7 +18,7 @@ func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			at := ir.SourceLocation{Path: path, Span: call.NameSpan}
+			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
 			var proofs []ir.UseBinding
 			var err error
 			if selected := g.Selections[at]; selected.Known && len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
@@ -42,7 +42,7 @@ func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 			site.Gap = "unresolved_call"
 			// A shadowing local may hold a proven callable. Classify an
 			// unknown local value only after checking callable evidence.
-			_, state := f.Local(ir.Reference{Name: call.Name, Span: call.NameSpan, Kind: ir.CallTargetUse})
+			_, state := f.Local(ir.Reference{Name: call.Name, Span: call.CalleeSpan(), Kind: ir.CallTargetUse})
 			if !call.Imported && (call.Blocked || call.Receiver != "" || state == ir.Shadowed) {
 				site.Gap = "dynamic_call"
 			}

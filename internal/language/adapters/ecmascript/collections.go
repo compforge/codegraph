@@ -17,9 +17,13 @@ const (
 	promiseConstructor ir.IntrinsicType = "ecmascript.PromiseConstructor"
 )
 
-var library = collectionLibrary()
+var library = standardLibrary()
 
-func Library() ir.Library { return library }
+func standardLibrary() ir.Library {
+	lib := collectionLibrary()
+	addStandardMembers(lib)
+	return lib
+}
 
 func collectionType(name string) ir.IntrinsicType {
 	switch name {
@@ -146,7 +150,6 @@ func collectionLibrary() ir.Library {
 		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": method(ir.Type{}, element)}},
 	}
 	return ir.Library{Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
-		ir.String:        {Methods: map[string]ir.LibraryMethod{"trim": method(text)}},
 		arrayConstructor: {Methods: map[string]ir.LibraryMethod{"from": from}},
 		setType: {Constructor: ir.SlotConstraints{0: {iteration}}, Iteration: element, Methods: map[string]ir.LibraryMethod{
 			"keys":    method(types.IterableOf(element)),
@@ -155,8 +158,8 @@ func collectionLibrary() ir.Library {
 			"forEach": method(ir.Type{}, element, element),
 		}},
 		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all, "allSettled": allSettled}},
-		fulfilledResult:    {Properties: map[string]*ir.Type{"status": status("fulfilled"), "value": &element}},
-		rejectedResult:     {Properties: map[string]*ir.Type{"status": status("rejected"), "reason": {Intrinsic: ir.Unknown, Confidence: ir.Constrained}}},
+		fulfilledResult:    {Closed: true, Properties: map[string]*ir.Type{"status": status("fulfilled"), "value": &element}},
+		rejectedResult:     {Closed: true, Properties: map[string]*ir.Type{"status": status("rejected"), "reason": {Intrinsic: ir.Unknown, Confidence: ir.Constrained}}},
 		mapType: {Constructor: entries, Iteration: entry, Methods: map[string]ir.LibraryMethod{
 			"get":     method(value),
 			"keys":    method(types.IterableOf(key)),

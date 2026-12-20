@@ -217,6 +217,43 @@ export function run(items:Row[], others:Other[], name:string, flag:boolean) {
 	}
 }
 
+// +case=An array index needs a number on every reaching path, including
+// the loop back edge. String concatenation can select a dictionary key.
+// +link=component://docs/analysis.md#表达式类型
+func TestNumericExpressions(t *testing.T) {
+	const model = `export class Row { save() {} }`
+	const api = `export function offset():number { return 1 }`
+	const head = `import {Row} from "../model/items"
+import {offset} from "../api/list"
+export function run(rows:Row[], dict:Record<string,Row>, start:number, step:number, key:string, flag:boolean) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"sum", "rows[start + offset()].save()", row},
+		{"product", "rows[(start * step) % rows.length].save()", row},
+		{"difference", "rows[rows.length - 1].save()", row},
+		{"division", "rows[(start / step) ** 2].save()", row},
+		{"string", "dict[key + start].save()", row},
+		{"concatenation", "rows[key + start].save()", nil},
+		{"unknown", "rows[missing + start].save()", nil},
+		{"bigint", "rows[2n * 3n].save()", nil},
+		{"mixed", "rows[(flag ? start : key) + 1].save()", nil},
+		{"adjacent", "for(let i=0;i<rows.length-1;i+=1){rows[i].save();rows[i+1].save()}", []string{"Row.save", "Row.save"}},
+		{"increment", "for(let i=0;i<rows.length;i++) rows[i].save()", row},
+		{"decrement", "for(let i=rows.length-1;i>=0;--i) rows[i].save()", row},
+		{"step", "for(let i=start;i<rows.length;i+=step) rows[i].save()", row},
+		{"string step", "for(let i=0;flag;i+=key) rows[i].save()", nil},
+		{"unknown write", "for(let i=0;flag;i++){if(flag)i=missing; rows[i].save()}", nil},
+		{"conflicting write", "for(let i=0;flag;i++){rows[i].save(); if(flag)i=key}", nil},
+		{"capture", "for(let i=0;flag;i++){function replace(){ i=key }; rows[i].save()}", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}
+
 // +case=Copying one indexed source preserves its element type for
 // enumeration. A different field or an unresolved spread can change it.
 // +link=component://docs/analysis.md#索引签名

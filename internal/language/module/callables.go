@@ -27,7 +27,21 @@ func (r Rules) callables(ctx context.Context, g *ir.Graph, paths []string, limit
 		// A result can be used in a closure even when the call has no
 		// publishable owner. The calls pass enforces publication eligibility.
 		for _, call := range g.Scope.Files[path].Calls {
-			at := ir.SourceLocation{Path: path, Span: call.NameSpan}
+			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
+			// +spec=The last name in (options.run ?? fallback)() represents
+			// only one alternative. Resolve the complete operand as a value.
+			// +link=component://docs/analysis.md#方法值与调用签名
+			if call.CalleeExpression.End != 0 {
+				binding, err := resolver.operand(at)
+				if err != nil {
+					return err
+				}
+				binding.Basis = "callable_binding"
+				if err := g.BindCallable(at, binding, limit); err != nil {
+					return err
+				}
+				continue
+			}
 			basis := "lexical_binding"
 			if ref := g.CalleeAt(path, call.NameSpan); ref != nil && (ref.Basis == "imported_binding" || ref.Basis == "lexical_binding") {
 				basis = ref.Basis
@@ -84,7 +98,11 @@ func (r *callableResolver) copies(at ir.SourceLocation, blocked bool) (ir.Callab
 	}
 	// A lexical alias can be outside this CFG, for example an exported
 	// constant. Mutable writes have no such fallback through the declaration.
-	return r.operand(g.Names[at].ValueSite)
+	site := g.Names[at].ValueSite
+	if flow := g.Scope.Files[site.Path].Values; flow != nil && flow.Values[site.Span].InitializerOnly {
+		return ir.CallableBinding{}, nil
+	}
+	return r.operand(site)
 }
 
 // +spec=A flow join needs evidence from every alternative. Deduplicate

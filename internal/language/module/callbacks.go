@@ -18,6 +18,8 @@ func (v *valueResolver) expectedType(f ir.Facts, edge ir.TypeContext, read infer
 		return nil, nil
 	case ir.AnnotationContext:
 		t, err = v.declared(f, *edge.Annotation, read)
+	case ir.FallbackContext:
+		t, err = v.readType(ir.ExpressionKey{Path: f.Path, Span: edge.Parent}, read)
 	case ir.AssignmentContext:
 		t, err = v.assignmentContext(f, edge.Parent, read)
 	case ir.ArgumentContext:
