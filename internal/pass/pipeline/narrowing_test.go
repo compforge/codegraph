@@ -43,7 +43,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 			}
 		case "flow conditions":
 			cond := c.Conditions["app.py"][receiver]
-			if len(cond) != 1 || !cond[0].Positive || cond[0].Kind != ir.InstanceOf || cond[0].Class == nil || cond[0].Class.Symbol.Anchor != class || len(c.Narrowed) != 0 {
+			if len(cond) != 1 || !cond[0].Positive || cond[0].Kind != ir.InstanceOf || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Narrowed) != 0 {
 				t.Fatalf("expected bound condition before narrowing: %+v", cond)
 			}
 		case "type narrowing":
@@ -375,6 +375,50 @@ function read(other: Entry, value: string) {
 			got := c.Selections[site].Members
 			if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != "value" {
 				t.Fatalf("expected declared property, got %+v", got)
+			}
+		}
+	}
+}
+
+// +case=Call binding chooses the tested slot before the successful path
+// carries a type from the predicate's module to the guarded load.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestPredicateStages(t *testing.T) {
+	const model = `export class Row { save() {} }`
+	const api = `import { Row } from "./model"
+export function isRow(key: string, value: unknown): value is Row { return value instanceof Row }`
+	const src = `import {isRow as check} from "./api"
+export function use(id:string, x:unknown) { if (!check(id,x)) return; x.save() }`
+	c := startProgram(t, map[string]string{"model.ts": model, "api.ts": api, "use.ts": src})
+	at := strings.Index(src, "x.save")
+	load := ir.Span{Start: at, End: at + 1}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
+		case "guard operands":
+			count := 0
+			for _, b := range c.Flow["use.ts"].Blocks {
+				for _, e := range b.Successors {
+					if p := e.Guard; p != nil {
+						count++
+						if p.Kind != ir.TypeTest || !p.Positive || p.Variable.Name != "x" || p.Target == nil || p.Target.Symbol.Anchor.Path != "model.ts" {
+							t.Fatalf("unexpected predicate %+v", p)
+						}
+					}
+				}
+			}
+			if count != 1 {
+				t.Fatalf("got %d guarded edges, want one", count)
+			}
+		case "flow conditions":
+			if facts := c.Conditions["use.ts"][load]; len(facts) != 1 || facts[0].Kind != ir.TypeTest || !facts[0].Positive {
+				t.Fatalf("missing predicate %+v", facts)
+			}
+		case "type narrowing":
+			if got := c.Narrowed["use.ts"][load]; got.Symbol.Anchor.Path != "model.ts" || got.Confidence != ir.Constrained {
+				t.Fatalf("unexpected type %+v", got)
 			}
 		}
 	}

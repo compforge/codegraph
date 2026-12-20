@@ -69,6 +69,7 @@ type Selection struct {
 	ExternalMember  bool // The model belongs to an external declaration, possibly inherited.
 	BuiltinProperty *Type
 	BuiltinMethod   bool // Every possible receiver selects a modeled method.
+	OpenIndex       bool // Only open index signatures supply this lookup.
 	// Parts mirror a compound receiver until the language checks the requested operation.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.

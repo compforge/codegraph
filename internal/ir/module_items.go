@@ -161,6 +161,7 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 // +link=component://docs/compiler.md
 type BoundImport struct {
 	ExportBinding
+	Failure       string // Failure of this named import, before looking up uses.
 	Namespace     bool
 	MemberModules []string
 	Confidence    Confidence

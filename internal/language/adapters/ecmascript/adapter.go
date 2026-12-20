@@ -51,7 +51,7 @@ func Passes(language string) pass.Set {
 		passes[pass.MemberFlow] = flow.FindMemberFlow
 		passes[pass.GuardOperands] = rules.GuardOperands
 		passes[pass.FlowConditions] = flow.FindConditions
-		passes[pass.TypeNarrowing] = types.NarrowInstances
+		passes[pass.TypeNarrowing] = types.NarrowReceivers
 		passes[pass.Contracts] = methodRelations
 		passes[pass.Signatures] = rules.Signatures
 		passes[pass.Inference] = rules.Inference

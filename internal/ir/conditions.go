@@ -4,6 +4,7 @@ type PredicateKind uint8
 
 const (
 	InstanceOf PredicateKind = iota + 1
+	TypeTest
 	LiteralMatch
 	Truthiness
 	PropertyPresence
@@ -35,14 +36,14 @@ const (
 type LiteralSet map[Literal]struct{}
 
 // Predicate is a signed statement about one lexical binding. Path selects
-// a nested receiver. Class is the bound operand, not the tested value.
+// a nested receiver. Target holds the bound class or the type asserted by a predicate.
 type Predicate struct {
 	Kind         PredicateKind
 	Positive     bool
 	Path, Member string
 	Values       LiteralSet
 	Kinds        RuntimeKinds
-	Class        *Type
+	Target       *Type
 }
 
 // FlowCondition is the immutable conjunction known at a particular load.

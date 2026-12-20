@@ -69,15 +69,9 @@ func extractFlow(f *Facts, tree *gts.Tree) ir.StructuredFlow {
 	return program
 }
 
-// Imports and hoisted declarations already have stable lexical identities.
-// Only local storage participates in flow-sensitive writes and guards.
 func (r flowReader) variable(n *gts.Node) (ir.FlowVariable, bool) {
 	if n != nil && (n.Type(r.lang) == "identifier" || n.Type(r.lang) == "shorthand_property_identifier_pattern") {
-		name := n.Text(r.file.Source)
-		bs := r.file.Lexical.Lookup(name, syntax.NodeSpan(n))
-		if len(bs) == 1 && (bs[0].Kind == "local" || bs[0].Kind == "parameter") {
-			return ir.FlowVariable{Name: name, Scope: bs[0].Scope}, true
-		}
+		return r.file.Lexical.FlowVariable(n.Text(r.file.Source), syntax.NodeSpan(n))
 	}
 	return ir.FlowVariable{}, false
 }
@@ -429,7 +423,7 @@ func (r flowReader) test(n *gts.Node) *ir.BranchTest {
 	}
 	switch n.Type(r.lang) {
 	case "call_expression":
-		return r.arrayTest(n)
+		return r.callTest(n)
 	case "identifier", "subscript_expression":
 		return r.receiverTest(n, ir.Predicate{Kind: ir.Truthiness}, false)
 	case "member_expression":

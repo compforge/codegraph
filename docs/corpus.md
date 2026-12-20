@@ -86,7 +86,8 @@ Analysis admission 保留率另行比较完整图与裁剪图，不参与参照�
 
 ## 诊断归因
 
-每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与诊断分类。
+每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](build.md#诊断分类)。
+`evaluation.diagnosticCategories` 直接统计本次构建的诊断，包含零值，分类不读取独立参照。
 [归因](../tests/corpus/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
 再按文件、UTF-8 字节范围和操作匹配独立参照。未匹配的位置归入 `unassessed`。
 TypeScript 使用引用声明或调用签名区分同文件、跨文件、标准库、外部库、支持文件、混合与未知。

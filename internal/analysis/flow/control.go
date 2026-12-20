@@ -67,6 +67,16 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			}
 			for i, edge := range block.Successors {
 				if guard := edge.Guard; guard != nil {
+					// A predicate call selects its tested slot only after imports
+					// and callables bind. Keep writes to every possible argument.
+					if guard.Kind == ir.TypeTest {
+						for _, arg := range v.Arguments[guard.Operand] {
+							if value := v.Values[arg]; value.Op == ir.ValueName {
+								needed[value.Name] = true
+							}
+						}
+						continue
+					}
 					if used[guard.Variable] {
 						needed[guard.Variable.Name] = true
 					} else {

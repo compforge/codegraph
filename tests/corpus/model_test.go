@@ -90,14 +90,15 @@ type finding struct {
 }
 
 type evaluation struct {
-	DiagnosticGroups map[string]int                `json:"diagnosticGroups,omitempty"`
-	Resolutions      []cg.ResolutionCount          `json:"resolutions,omitempty"`
-	Measurements     map[string]*measurement       `json:"measurements"`
-	Bindings         map[cg.RelationKind]*bindings `json:"bindings"`
-	Unassessed       map[string]int                `json:"unassessed"`
-	Diagnostics      map[string]int                `json:"diagnostics"`
-	Findings         []finding                     `json:"findings"`
-	Verdict          string                        `json:"verdict"`
+	DiagnosticCategories map[cg.DiagnosticCategory]int `json:"diagnosticCategories,omitempty"`
+	DiagnosticGroups     map[string]int                `json:"diagnosticGroups,omitempty"`
+	Resolutions          []cg.ResolutionCount          `json:"resolutions,omitempty"`
+	Measurements         map[string]*measurement       `json:"measurements"`
+	Bindings             map[cg.RelationKind]*bindings `json:"bindings"`
+	Unassessed           map[string]int                `json:"unassessed"`
+	Diagnostics          map[string]int                `json:"diagnostics"`
+	Findings             []finding                     `json:"findings"`
+	Verdict              string                        `json:"verdict"`
 }
 
 func location(l cg.Location) site { return site{l.Path, l.StartByte, l.EndByte} }

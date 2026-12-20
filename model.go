@@ -175,6 +175,16 @@ const (
 )
 
 type Diagnostic = pkg.Diagnostic
+type DiagnosticCategory = pkg.DiagnosticCategory
+
+const (
+	DiagnosticInternal    = pkg.DiagnosticInternal
+	DiagnosticExternal    = pkg.DiagnosticExternal
+	DiagnosticEnvironment = pkg.DiagnosticEnvironment
+	DiagnosticDynamic     = pkg.DiagnosticDynamic
+	DiagnosticUnsupported = pkg.DiagnosticUnsupported
+	DiagnosticUnknown     = pkg.DiagnosticUnknown
+)
 
 type OutlineCoverage = pkg.OutlineCoverage
 

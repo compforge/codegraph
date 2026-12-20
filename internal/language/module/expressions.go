@@ -40,6 +40,17 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 				if guard == nil || guard.Operand.End == 0 {
 					continue
 				}
+				if guard.Kind == ir.TypeTest {
+					if guard.Positive {
+						if err := resolver.bindPredicate(g.Scope.Files[path], guard); err != nil {
+							return err
+						}
+					}
+					if guard.Target == nil {
+						block.Successors[i].Guard = nil
+					}
+					continue
+				}
 				if guard.Kind == ir.LiteralMatch {
 					if tags == nil {
 						tags = make(map[ir.Span]*ir.Literal)
@@ -62,7 +73,7 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 				}
 				values := g.Values.Read(ir.ExpressionKey{Path: path, Span: guard.Operand})
 				if len(values) == 1 && len(values[0].Layers) == 1 && wrappedBy(values[0], ir.ClassValueLayer) {
-					guard.Class = &values[0]
+					guard.Target = &values[0]
 				}
 			}
 		}
@@ -177,6 +188,14 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, me
 		return v.joinValueTypes(site.Path, fn.Returns, mode, read)
 	}
 	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
+		// A predicate may itself assert a discriminated union.
+		if t.Compound != nil {
+			narrowed, err := v.narrow(site, t)
+			if err != nil || !narrowed.Known() {
+				return nil, err
+			}
+			t = narrowed
+		}
 		return ir.TypeSet{t}, nil
 	}
 	candidates, err := v.inferValue(site, read, member)
@@ -284,7 +303,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 	case ir.ArrayValue:
 		return v.arrayValue(site.Path, f.Values.Elements[site.Span], read)
 	case ir.ChoiceValue:
-		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, literalJoin, read)
+		return v.joinValueTypes(site.Path, []ir.Span{expr.Input, expr.Alternative}, choiceJoin, read)
 	case ir.AliasValue, ir.DefaultValue, ir.ElementValue, ir.MemberValue, ir.AwaitValue, ir.IterationValue, ir.BindingElement, ir.BindingSuffix, ir.IndexedValue:
 		key := ir.ExpressionKey{Path: site.Path, Span: expr.Input}
 		if expr.Op == ir.MemberValue {

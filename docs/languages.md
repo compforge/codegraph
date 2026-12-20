@@ -471,6 +471,12 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 
 #### 联合类型的条件收窄
 
+直接调用有显式类型谓词的函数时，成功路径可以按被测试的形参位置收窄局部变量或参数。
+例如 `if (!isRow(x)) continue` 之后，当前迭代中的 `x` 具有谓词在声明处指定的类型。
+直接分支、短路运算和条件表达式共用此规则。需要唯一的调用目标，实参不能展开，
+被测试值之后的实参必须能排除改写。失败路径不推断补集，断言签名、泛型谓词和方法调用暂不参与。
+见[跨文件用例](../tests/semantics/typescript_flow_test.go)。
+
 `typeof` 与固定字符串的相等、不等比较支持两种操作数顺序，也支持 `switch (typeof x)`。
 [适配器](../internal/language/adapters/ecmascript/predicates.go)把 `"object"` 映射为普通对象、数组和 `null`，
 把 `"function"` 单独处理。其余有效标签为 `"string"`、`"number"`、`"boolean"`、`"bigint"`、`"symbol"` 和 `"undefined"`。
@@ -480,7 +486,7 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 在同一执行体内，未标注类型的 `const` 可以保存单个测试，例如 `const other = x.kind !== "a"`。
 `if (other) return` 后仍可用 `x.kind === "a"` 收窄。支持连续别名、取反、真值、属性存在性、
 字面量比较、空值、`typeof` 和 `Array.isArray` 检查。可变绑定、带类型标注的别名、复合逻辑表达式
-和 `instanceof` 的结果暂不作为条件别名传播。写入和汇合遵守[路径条件规则](analysis.md#控制流与类型收窄)。
+以及 `instanceof` 和自定义类型谓词的结果暂不作为条件别名传播。写入和汇合遵守[路径条件规则](analysis.md#控制流与类型收窄)。
 
 判别联合类型可以沿控制流收窄。例如 `Item = A | B`，其中 `A.kind` 为 `"a"`，
 `B.kind` 为 `"b" | "c"`。比较 `x.kind === "a"` 时仍读取两份声明。
@@ -602,6 +608,9 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 `Readonly` 可以保留内部类型。`Record<"a" | "b", Row>` 可通过 `.a`、`["b"]` 或枚举取得 `Row`，任意 `string` 下标无法证明键属于该集合。
 若 `type Key = "a" | "b"`，`Record<Key, Row>` 也支持 `table[key]`，前提是下标的所有候选都属于该键域。
 已知下标的所有分支都必须匹配键域，不执行数字与字符串之间的隐式转换，也不展开任意映射类型。
+在交叉类型中读取静态属性时，具名成员和匹配的有限键优先于开放索引。例如
+`{entry: Row} & Record<string, Other>` 的 `entry` 取 `Row`，其他键仍可取 `Other`。
+若索引来自 `Record<"entry", Other>`，两个类型都明确提供该键，值类型为 `Row & Other`。
 
 当包导入没有可用的声明时，`Record<string, T>` 和只有一个开放字符串索引的内联对象可以约束成功读取的值。
 下标可以是导入值、由导入类型直接标注的变量或它们的成员。接口通过 `Pick` 或 `Omit` 继承导入类型时，

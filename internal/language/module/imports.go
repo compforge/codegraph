@@ -27,7 +27,11 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
 		confidence := namespaces.ImportConfidence(f, imp, len(targets)+len(gitlinks))
 		if len(targets)+len(gitlinks) == 0 {
-			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
+			issue := Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span}
+			if imp.Dynamic {
+				issue.ImportFailure = "dynamic_specifier"
+			}
+			issues = append(issues, issue)
 		}
 		for _, target := range gitlinks {
 			if err := add(Edge{Source: ir.DocumentRef(f.Path), Target: ir.DocumentRef(target), Kind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {

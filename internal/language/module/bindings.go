@@ -179,7 +179,37 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		}
 		*view.dest = targets
 	}
+	if len(bound.Declarations) == 0 {
+		switch {
+		case imp.Dynamic:
+			bound.Failure = "dynamic_specifier"
+		case len(paths) == 0:
+			bound.Failure = "module_not_loaded"
+		case len(paths) > 1:
+			bound.Failure = "ambiguous_module"
+		default:
+			bound.Failure = b.exportFailure(paths[0], item.Binding.ImportedName)
+		}
+	}
 	return bound, nil
+}
+
+// +spec=A repository re-export is evidence of a route, not of a repository target.
+// +link=component://docs/analysis.md#模块导出表
+func (b moduleBinder) exportFailure(path, name string) string {
+	exports := b.namespaces.Exports
+	binding := exports[ir.ExportKey{Path: path, Name: name}]
+	switch binding.Boundary {
+	case ir.ExportExternal:
+		return "external_reexport"
+	case ir.ExportUnavailable:
+		return "module_not_loaded"
+	case 0:
+		if len(binding.Items) == 0 && exports[ir.ExportKey{Path: path}].Boundary == 0 {
+			return "export_not_bound"
+		}
+	}
+	return "unresolved_reexport"
 }
 
 func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
@@ -197,12 +227,15 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 			return nil, nil, err
 		}
 		b.namespaces.BoundImports[item.Ref] = bound
-		if item.Binding.Form == "namespace" {
+		if bound.Namespace {
 			continue
 		}
 		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
-		if len(bound.Declarations) == 0 {
-			issues = append(issues, Issue{Path: f.Path, Code: "unresolved_import_binding", Reference: item.Binding.ImportedName, Relation: "imports", Span: span})
+		if bound.Failure != "" {
+			issues = append(issues, Issue{
+				Path: f.Path, Span: span, Code: "unresolved_import_binding", Relation: "imports",
+				Reference: item.Binding.ImportedName, ImportFailure: bound.Failure,
+			})
 		}
 		basis := "named_import"
 		if item.Kind == "Export" {

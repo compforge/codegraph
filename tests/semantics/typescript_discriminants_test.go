@@ -1,6 +1,10 @@
 package semantics_test
 
-import "testing"
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
 
 // +case=Only a closed instantiated tag can eliminate a union branch.
 // +link=component://docs/analysis.md#控制流与类型收窄
@@ -223,4 +227,29 @@ export function run(row:A, other:Event, flag:boolean) { `
 			checkModelCalls(t, model, api, head+tc.body+" e.row.save() }", want)
 		})
 	}
+}
+
+// +case=An open index cannot change a declared tag during Extract.
+// Check the field edge itself, since a later value join can discard never.
+// +link=component://docs/analysis.md#索引签名
+func TestTypeScriptNestedTagProjection(t *testing.T) {
+	const model = `interface Meta { version:number }
+export interface Payload { label:string }
+type Packet<T> = Meta & (({state:"ready"} & T) | {state:"error"; reason:string} | {state:"idle"})
+type Ready = Extract<Packet<Payload>, {state:"ready"}>
+type Idle = Extract<Packet<Record<string, never>>, {state:"idle"}>
+type Failed = Extract<Packet<Record<string, never>>, {state:"error"}> & {retry:boolean}
+export interface Box { item: Ready | Idle | Failed }`
+	const src = `import type {Box} from "./model"
+export function run(input: Box) {
+	let box: Readonly<Box> | undefined
+	const read = () => {
+		const selected = box?.item.state === "ready" ? box.item : undefined
+		return selected?.label
+	}
+	const set = () => { box = input }
+	box = input
+	return read()
+}`
+	checkMemberReads(t, model, src, "label", map[string]string{"selected?.label": "Payload.label"}, cg.Constrained)
 }

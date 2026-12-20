@@ -78,7 +78,7 @@ func captureConditions(g *ir.Graph, path string, read ir.FlowAccess, cond ir.Flo
 		// An alias may change a field without changing the outer category.
 		var root ir.FlowCondition
 		for _, p := range cond {
-			if p.Path == "" && p.Member == "" {
+			if !invalidatesMember("", p) {
 				root = append(root, p)
 			}
 		}

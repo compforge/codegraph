@@ -445,3 +445,55 @@ export function run(row:Row, other:Other, flag:boolean, key:string) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, "export {}", head+tc.body+"\n}", tc.want) })
 	}
 }
+
+// +case=Only a successful predicate on the live argument supplies the declared type.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestTypeScriptPredicateFlow(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Child extends Row { save() {} }`
+	const api = `import { Row } from "../model/items"
+export function isRow(value: unknown): value is Row { return value instanceof Row }
+export function second(flag: unknown, value: unknown): value is Row { return isRow(value) }
+export function first(value: unknown, flag: unknown): value is Row { return isRow(value) }
+export function rows(value: unknown): value is Row[] { return Array.isArray(value) }
+export function ordinary(value: unknown): boolean { return isRow(value) }
+export function isEvent(value: unknown): value is {kind:"ok";row:Row} | {kind:"empty"} { return true }`
+	const head = `import { isRow as check, second, first, rows, ordinary, isEvent } from "../api/list"
+import type { Row as Actual, Child } from "../model/items"
+interface Row { save(): void }
+export function run(x:unknown, y:unknown, flag:boolean, child:Child) { `
+	checkModelCalls(t, model, api, head+"if(check(child)) child.save() }", []string{"Child.save"})
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"declaring scope", "if (check(x)) x.save()", true},
+		{"negative exit", "if (!check(x)) return; x.save()", true},
+		{"additional discriminant", "if (isEvent(x) && x.kind==='ok') x.row.save()", true},
+		{"alias write", "const alias=x; if (check(x)) { alias.save=y; x.save() }", false},
+		{"ambiguous call", "const test=flag?check:ordinary; if(test(x)) x.save()", false},
+		{"short circuit", "check(x) && x.save()", true},
+		{"conditional", "return check(x) ? x.save() : null", true},
+		{"loop", "for (const item of [x,y]) { if (!check(item)) continue; item.save() }", true},
+		{"second argument", "if (second(y,x)) x.save()", true},
+		{"wrong argument", "if (second(x,y)) x.save()", false},
+		{"later write", "if (first(x,x=y)) x.save()", false},
+		{"array layer", "if (rows(x)) x[0].save()", true},
+		{"local arrow", "const valid = (v:unknown): v is Actual => check(v); if (valid(x)) x.save()", true},
+		{"normal boolean", "if (ordinary(x)) x.save()", false},
+		{"shadowed", "const check = ordinary; if (check(x)) x.save()", false},
+		{"false edge", "if (!check(x)) x.save()", false},
+		{"bypass", "if (flag || check(x)) x.save()", false},
+		{"reassigned", "if (check(x)) { x = y; x.save() }", false},
+		{"member mutation", "if (check(x)) { x.save = y; x.save() }", false},
+		{"spread", "if (check(...[x])) x.save()", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want []string
+			if tc.want {
+				want = []string{"Row.save"}
+			}
+			checkModelCalls(t, model, api, head+tc.body+" }", want)
+		})
+	}
+}

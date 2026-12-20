@@ -46,7 +46,7 @@ func Passes() pass.Set {
 	passes[pass.Exports] = exports
 	passes[pass.GuardOperands] = rules.GuardOperands
 	passes[pass.FlowConditions] = flow.FindConditions
-	passes[pass.TypeNarrowing] = types.NarrowInstances
+	passes[pass.TypeNarrowing] = types.NarrowReceivers
 	passes[pass.Inference] = rules.Inference
 	return passes
 }
