@@ -56,3 +56,81 @@ test("compile ambient and named declarations without evaluating a package", t =>
   assert.throws(() => declarations([host, host]), /Duplicate/);
   assert.throws(() => declarations(["code.ts"]), /declaration file/);
 });
+
+function compileModels(t, source) {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entry = join(dir, "models.d.ts");
+  writeFileSync(entry, source);
+  return declarations(["models=" + entry]);
+}
+
+// +case=Recursive return models can agree without sharing a checker type.
+// Preserve the original overload ranges and keep distinguishable results apart.
+// +link=component://docs/languages.md#声明环境
+test("share equivalent declaration results only across overlapping overloads", t => {
+  const { modules, types } = compileModels(t, `
+    export interface Left { next: Left; read(): string; again(): this }
+    export interface Right { again(): this; read(): string; next: Right }
+    export interface Other { next: Other; read(): number; again(): this }
+    export function make(x: number): Left
+    export function make(x?: string): Right
+    export function make(x: boolean, y: string): Other
+    export function separate(): Left
+    export function separate(x: string): Right
+    export function get<T>(value: T): T
+    export function get(value: number): Left
+    export interface Factory {
+      list(...values: number[]): Left[]
+      list(value: string): Right[]
+      list(value: boolean, count: number): Promise<Left>
+    }
+  `);
+  const { Left, Right, Other, make, separate, get, Factory } = modules.models;
+  assert.notEqual(Left.type, Right.type);
+  assert.equal(types[Right.type].properties.next, Right.type);
+  assert.equal(make.call, "?");
+  assert.deepEqual(make.overloads.map(s => [s.min, s.max]), [[1, 1], [0, 1], [2, 2]]);
+  assert.equal(make.overloads[0].result, make.overloads[1].result);
+  assert.ok([Left.type, Right.type].includes(make.overloads[0].result));
+  assert.equal(make.overloads[2].result, Other.type);
+  assert.notEqual(make.overloads[0].result, Other.type);
+  assert.deepEqual(separate.overloads.map(s => s.result), [Left.type, Right.type]);
+  assert.deepEqual(get.overloads[0], { min: 1, max: 1, result: "?", typeParameter: 1, identity: true });
+  const { list } = types[Factory.type].overloads;
+  assert.equal(list[0].max, -1);
+  assert.equal(list[0].result, Left.type + "[]");
+  assert.equal(list[0].result, list[1].result);
+  assert.equal(list[2].result, "Promise<" + Left.type + ">");
+});
+
+// +case=Differences reachable through a cycle, a container or a method signature
+// must survive refinement even when the immediately visible names match.
+test("distinguish nested member and generic overload contracts", t => {
+  const { modules } = compileModels(t, `
+    export interface A { child: Promise<C>; t0: number }
+    export interface B { child: Promise<D>; t0: number }
+    export interface C { parent: A; map<T>(x: T): T }
+    export interface D { parent: B; map<T>(x: number): T }
+    export interface E { child: Promise<C>; t1: number }
+    export interface F { child: Promise<C>; t0(): number }
+    export function pick(x: string): A
+    export function pick(x: number): B
+    export function pick(x: boolean): E
+    export function pick(x: Date): F
+  `);
+  const { pick, A, B, E, F } = modules.models;
+  assert.deepEqual(pick.overloads.map(s => s.result), [A.type, B.type, E.type, F.type]);
+});
+
+// +case=An unfinished partition cannot justify merging still-indistinguishable roots.
+test("keep distinct results when refinement exceeds its budget", t => {
+  const chain = Array.from({ length: 40 }, (_, i) =>
+    `export interface Link${i} { next: ${i === 39 ? "string" : "Link" + (i + 1)} }`).join("\n");
+  const { modules: { models } } = compileModels(t, `
+    ${chain}
+    export function select(value: number): Link0
+    export function select(value: string): Link1
+  `);
+  assert.deepEqual(models.select.overloads.map(s => s.result), [models.Link0.type, models.Link1.type]);
+});

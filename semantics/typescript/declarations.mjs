@@ -7,6 +7,59 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url));
 const ts = require("typescript");
 
+// +spec=Compare only the external member model. Keep checker identities for
+// declarations, and share a result only within an overlapping overload set.
+// +link=component://docs/languages.md#声明环境
+function shareOverloadResults(types, groups) {
+  if (!groups.length) return;
+
+  // Start with all references alike, then split classes by the previous
+  // round's member targets. Recursive models need no recursive traversal.
+  const models = Object.entries(types).map(([id, model]) => ({
+    id, model, properties: Object.keys(model.properties).sort(), methods: Object.keys(model.methods).sort(),
+  }));
+  let classes = new Map();
+  const resultKey = ref => ref.replace(/\bt\d+\b/, id => classes.get(id) ?? "*");
+  // Long chains of exported types can exceed the generator's expansion
+  // depth. Never use a partial partition as proof of equivalence.
+  for (let round = 0; round < 32; round++) {
+    const next = new Map(), representatives = new Map();
+    for (const { id, model, properties, methods } of models) {
+      const key = JSON.stringify([
+        classes.get(id),
+        properties.map(name => [name, resultKey(model.properties[name])]),
+        methods.map(name => [name, resultKey(model.methods[name]),
+          model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, resultKey(s.result)])]),
+      ]);
+      if (!representatives.has(key)) representatives.set(key, id);
+      next.set(id, representatives.get(key));
+    }
+    const stable = models.every(({ id }) => classes.get(id) === next.get(id));
+    classes = next;
+    if (!stable) continue;
+
+    for (const group of groups) shareOverlappingResults(group, resultKey);
+    return;
+  }
+}
+
+// Sweep arity intervals without reordering the published signatures.
+function shareOverlappingResults(group, resultKey) {
+  const ranges = new Map();
+  for (const sig of group.slice().sort((a, b) => a.min - b.min)) {
+    if (sig.typeParameter) continue;
+    const key = resultKey(sig.result);
+    const range = ranges.get(key);
+    const max = sig.max < 0 ? Infinity : sig.max;
+    if (!range || sig.min > range.max) {
+      ranges.set(key, { result: sig.result, max });
+    } else {
+      sig.result = range.result;
+      range.max = Math.max(range.max, max);
+    }
+  }
+}
+
 export function declarations(entries) {
   const options = {
     types: [], strict: true, lib: ["lib.es2023.d.ts"], target: ts.ScriptTarget.ES2023,
@@ -36,6 +89,7 @@ export function declarations(entries) {
   const types = Object.create(null);
   const ids = new Map();
   const pending = [];
+  const overloadGroups = [];
   const external = s => s.declarations?.length && s.declarations.every(d => !program.isSourceFileDefaultLibrary(d.getSourceFile()));
 
   // Model identity follows the instantiated checker type. A breadth-first
@@ -90,6 +144,7 @@ export function declarations(entries) {
     });
     const common = alternatives[0].result;
     if (alternatives.every(a => a.result === common && !a.typeParameter)) return { common };
+    if (alternatives.length > 1) overloadGroups.push(alternatives);
     return { common: "?", alternatives };
   }
 
@@ -148,6 +203,7 @@ export function declarations(entries) {
     types[id] = { methods, properties };
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }
+  shareOverloadResults(types, overloadGroups);
   return { globals, modules, types };
 }
 
