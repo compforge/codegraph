@@ -2,6 +2,14 @@ package ir
 
 import "iter"
 
+// CalleeSpan keeps a computed call distinct from calls inside its operand.
+func (c Call) CalleeSpan() Span {
+	if c.CalleeExpression.End != 0 {
+		return c.CalleeExpression
+	}
+	return c.NameSpan
+}
+
 // CallSite records one application after semantic classification. The callee
 // can bind to an interface while dispatch contributes additional targets.
 type CallSite struct {

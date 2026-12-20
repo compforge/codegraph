@@ -61,3 +61,69 @@ export function first(): Row {throw 0}`
 	}
 	t.Fatal("missing inference pass")
 }
+
+// +case=An update keeps its entry and step as inputs, without depending
+// on itself. Selecting join demands only the outer array of a library result.
+// +link=component://docs/analysis.md`表达式类型
+func TestNumericAndArrayInputs(t *testing.T) {
+	const src = `export function run(rows: string[], step: number) {
+  for (let i = 0; i < rows.length; i += step) rows[i + 1].trim()
+  rows.map(x => missing(x)).join().trim()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src})
+	key := func(text string) ir.ExpressionKey {
+		start := strings.LastIndex(src, text)
+		if start < 0 {
+			t.Fatal(text)
+		}
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+	}
+	for _, pass := range c.passes() {
+		if err := pass.run(t.Context()); err != nil {
+			t.Fatal(pass.name, err)
+		}
+		if pass.name != "inference" {
+			continue
+		}
+		update := key("i += step")
+		fact, ok := c.Values.Lookup(update)
+		if !ok || len(fact.Types) != 1 || fact.Types[0].Intrinsic != ir.Number || !slices.Contains(fact.Inputs, key("0")) || !slices.Contains(fact.Inputs, key("step")) || slices.Contains(fact.Inputs, update) {
+			t.Fatalf("update inputs: %+v", fact)
+		}
+		mapped := key("rows.map(x => missing(x))")
+		if _, ok := c.Values.Lookup(mapped); ok {
+			t.Fatal("requested unresolved mapper result for join")
+		}
+		mapped.Role = ir.ArrayReceiver
+		if got := c.Values.Read(mapped); len(got) != 1 || got[0].Intrinsic != ir.Unknown || !slices.Equal(got[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) {
+			t.Fatalf("array receiver: %+v", got)
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
+// +case=Each segment of a qualified type keeps its own lookup space and
+// the complete source range of the preceding path.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestQualifiedTypeSpaces(t *testing.T) {
+	const src = `import type * as lib from "./model"
+type T = lib.State.Ready
+type V = typeof lib.State.Ready`
+	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export enum State { Ready }"})
+	f := c.Scope.Files["app.ts"]
+	var spaces []ir.BindingSpace
+	var receivers []string
+	for _, r := range f.References {
+		if r.Start < strings.Index(src, "type T") {
+			continue
+		}
+		spaces = append(spaces, r.Space())
+		span := f.MemberReceivers[r.Span]
+		receivers = append(receivers, src[span.Start:span.End])
+	}
+	if !slices.Equal(spaces, []ir.BindingSpace{ir.NamespaceSpace, ir.NamespaceSpace, ir.TypeSpace, ir.ValueSpace, ir.ValueSpace, ir.ValueSpace}) ||
+		!slices.Equal(receivers, []string{"", "lib", "lib.State", "", "lib", "lib.State"}) {
+		t.Fatalf("spaces %v, receivers %q", spaces, receivers)
+	}
+}

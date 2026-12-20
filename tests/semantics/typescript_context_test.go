@@ -580,3 +580,123 @@ export function run(rows:Row[],row:Row,other:Other) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=An outer contract contextualizes both alternatives. In its absence
+// a fallback can read the left operand's type without reading the joined result.
+// +link=component://docs/analysis.md#上下文类型
+func TestFallbackContext(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }`
+	const api = `import { Row, Other } from '../model/items'
+export interface Hooks<T> { visit: (item: T) => void }
+export interface Options {
+    visit?: (item: Row) => void
+    choose?: (items: readonly Row[]) => Promise<Row | undefined>
+    hooks?: Hooks<Row>
+    list?: Hooks<Row>[]
+}
+export function install(fn: (item: Other) => void) {}
+export function pick<T>(config: {items: readonly T[], recent?: readonly T[]}): Promise<T | undefined> { throw 0 }`
+	const head = `import { Row, Other } from '../model/items'
+import { Options, install, pick } from '../api/list'
+export async function run(opts: Options, rows: Row[], flag: boolean) { `
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"property", "const visit = opts.visit ?? (item => item.save())", row},
+		{"name", "const visit = opts.visit; const run = visit || ((item) => item.save())", row},
+		{"nested", "const hooks = opts.hooks ?? {visit: item => item.save()}", row},
+		{"array", "const hooks = opts.list ?? [{visit(item) { item.save() }}]", row},
+		{"generic result", "const item = await (opts.choose ?? (items => pick({items})))(rows); if (item) item.save()", row},
+		{"nullish assignment", "opts.visit ??= item => item.save()", row},
+		{"or assignment", "opts.hooks ||= {visit: item => item.save()}", row},
+		{"and assignment", "opts.visit &&= item => item.save()", row},
+		{"numeric assignment", "opts.visit += item => item.save()", nil},
+		{"outer and", "const f: (item: Row) => void = flag && (item => item.save())", row},
+		{"outer left", "install((item => item.save()) || opts.visit)", other},
+		{"argument contract", "install(opts.visit ?? (item => item.save()))", other},
+		{"annotation", "const f: (item: Other) => void = opts.visit || (item => item.save())", other},
+		{"conditional", "const f = opts.visit ?? (flag ? (item => item.save()) : (() => {}))", row},
+		{"typed callback", "const f = opts.visit ?? ((item: Other) => item.save())", other},
+		{"unknown", "const f = missing ?? (item => item.save())", nil},
+		{"unresolved contract", "const f: Missing = opts.visit ?? (item => item.save())", nil},
+		{"short circuit", "const f = opts.visit && (item => item.save())", nil},
+		{"no reverse inference", "const f = (item => item.save()) ?? opts.visit", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+" }", tc.want) })
+	}
+}
+
+// +case=Only a proven omission removes an optional inference source.
+// A written key must agree even when the first field fully determines T.
+// +link=component://docs/analysis.md#泛型实参推导
+func TestOptionalInference(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }`
+	const api = `export interface Options<T> { main: T; extra?: T }
+export function pick<T>(options: Options<T>): T { return options.main }
+export function both<T>(options: { main: T; extra: T }): T { return options.main }`
+	const head = `import { Row, Other } from '../model/items'
+import { pick, both } from '../api/list'
+export function run(main: Row, key: string) { `
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"omitted", "pick({main}).save()", row},
+		{"same", "pick({main, extra: main}).save()", row},
+		{"conflict", "pick({main, extra: new Other()}).save()", nil},
+		{"pending", "pick({main, extra: missing}).save()", nil},
+		{"spread", "pick({ ...unknown, main }).save()", nil},
+		{"computed", "pick({[key]: new Other(), main}).save()", nil},
+		{"alias", "const arg = {main}; pick(arg).save()", nil},
+		{"required", "both({main}).save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+" }", tc.want) })
+	}
+}
+
+// +case=A type alias cannot hide the namespace in a qualified annotation.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestQualifiedAnnotationShadow(t *testing.T) {
+	checkModelCalls(t, "export class Row { save() {} }", "export {}",
+		`import type * as lib from '../model/items'
+export function run() {
+  type lib = unknown
+  const item: lib.Row = raw
+  item.save()
+}`, []string{"Row.save"})
+}
+
+// +case=A local declared without an initializer may acquire a type before
+// a query. Only stable reaching writes can supply a deferred parameter.
+// +link=component://docs/analysis.md#闭包捕获
+func TestTypeQueryLocalWrites(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Other { save() {} }`
+	const api = `import {Row} from '../model/items'
+export function load(): Row | undefined { throw 0 }`
+	const head = `import {Row,Other} from '../model/items'
+import {load} from '../api/list'
+export function run(flag:boolean) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"callback", "let x; try{x=load()}catch{return}; const visit=(r:NonNullable<typeof x>)=>r.save()", row},
+		{"alias", "let x; x=new Row(); type T = typeof x; const r:T=raw; r.save()", row},
+		{"annotation", "let x; x=new Row(); const r:typeof x=raw; r.save()", row},
+		{"later write", "let x; x=new Row(); const visit=(r:typeof x)=>r.save(); x=new Other()", nil},
+		{"no seed", "let x; const visit=(r:typeof x)=>r.save()", nil},
+		{"unbound branch", "let x; if(flag)x=new Row(); const visit=(r:typeof x)=>r.save()", nil},
+		{"shadow", "let x; x=new Row(); const visit=(x:unknown,r:typeof x)=>r.save()", nil},
+		{"written type", "let x: Other; x=new Row(); const visit=(r:typeof x)=>r.save()", []string{"Other.save"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

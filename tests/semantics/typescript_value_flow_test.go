@@ -39,9 +39,19 @@ export async function use(flag: boolean) { `
 		{"missing arm", "let x; if(flag) x = other(); x.save()", nil},
 		{"unresolved arm", "let x = other(); if(flag) x = missing(); x.save()", nil},
 		{"unknown overwrite", "let x = new Row(); x = missing(); x.save()", nil},
+		{"mutable pattern", "let {row} = await box(); row.save()", row},
+		{"renamed write", "let {row:x} = await box(); x.save(); x=other(); x.save()", both},
+		{"mutable join", "let {row:x} = await box(); if(flag) x=other(); x.save()", both},
+		{"unknown write", "let {row:x} = await box(); x=missing(); x.save()", nil},
+		{"captured pattern write", "let {row} = await box(); function clear(){row=missing()} clear(); row.save()", nil},
+		{"nested let", "let {item:{row:x}} = {item:await box()}; x.save()", row},
+		{"tuple write", "let [x] = [new Row()] as const; x.save(); x=other(); x.save()", both},
 		{"destructuring assignment", "let x = other(); ({x} = missing()); x.save()", nil},
 		{"conditional default", "let x = other(); const {y = (x = new Row())} = missing(); x.save()", both},
 		{"unrelated fallback", "let x = other(); const y = option ?? defaultValue(); x.save()", other},
+		{"nullish assignment fallback", "let x = other(); option ??= (x = new Row()); x.save()", both},
+		{"nullish assignment result", "let x = flag ? other() : undefined; (x ??= new Row()).save()", both},
+		{"nullish assignment join", "let x = flag ? other() : undefined; x ??= new Row(); x.save()", both},
 		{"conditional fallback", "let x = other(); option ?? (x = new Row()); x.save()", both},
 		{"fallback may skip write", "let x; option ?? (x = new Row()); x.save()", nil},
 		{"short circuit", "let x = other(); flag && (x = new Row()); x.save()", both},
@@ -206,5 +216,45 @@ export async function use(flag:boolean) { `
 		{"unreachable creation", "let x=a(); return; const later=()=>x.save()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+" }", tc.want) })
+	}
+}
+
+// +case=Calling a choice directly preserves every possible return type, just like calling its local copy.
+// +link=component://docs/analysis.md#方法值与调用签名
+func TestTypeScriptExpressionCallee(t *testing.T) {
+	const model = `export class Row { save() {} onlyA() {} }
+export class Other { save() {} }`
+	const api = `import { Row, Other } from '../model/items'
+export function load(): Row { return new Row() }
+export function other(): Other { return new Other() }
+export async function fetch(): Promise<Row> { return load() }
+export interface Options {
+    pick?: (id: number) => Row
+    fetch?: () => Promise<Row | undefined>
+    unknown?: () => unknown
+}`
+	const head = `import { load, other, fetch, Options } from '../api/list'
+export async function use(options: Options, flag: boolean) { `
+	row := []string{"Row.save"}
+	both := []string{"Other.save", "Row.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"local copy", "const pick = options.pick ?? load; pick(1).save()", row},
+		{"inline fallback", "(options.pick ?? load)(1).save()", row},
+		{"await fallback", "const x = await (options.fetch ?? fetch)(); if (x) x.save()", row},
+		{"conditional", "(flag ? load : other)().save()", both},
+		{"nested group", "((flag ? load : other))().save()", both},
+		{"partial member", "(flag ? load : other)().onlyA()", nil},
+		{"unknown return", "(options.unknown ?? load)().save()", nil},
+		{"unknown callable", "(missing ?? load)().save()", nil},
+		{"overwritten", "let pick = load; pick = other; (pick)().save()", []string{"Other.save"}},
+		{"arrow copy", "const pick = options.pick ?? (() => load()); pick(1).save()", row},
+		{"arrow fallback", "(options.pick ?? (() => load()))(1).save()", row},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkModelCalls(t, model, api, head+tc.body+" }", tc.want)
+		})
 	}
 }

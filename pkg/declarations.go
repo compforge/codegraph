@@ -1,0 +1,44 @@
+package pkg
+
+// TypeScriptDeclarations describes an optional snapshot-local library.
+// It contains no graph endpoints. Root limits visibility to a directory
+// (empty or "." for the whole snapshot).
+// +link=component://docs/languages.md#声明环境
+type TypeScriptDeclarations struct {
+	Root    string                                   `json:"root,omitempty"`
+	Globals map[string]DeclarationBinding            `json:"globals"`
+	Modules map[string]map[string]DeclarationBinding `json:"modules"`
+	Types   map[string]DeclarationMembers            `json:"types"`
+}
+
+// DeclarationBinding separates a type from the value of the same name.
+// Empty slots are absent. "?" records presence without a known result.
+type DeclarationBinding struct {
+	Type      string                 `json:"type,omitempty"`
+	Value     string                 `json:"value,omitempty"`
+	Namespace bool                   `json:"namespace,omitempty"`
+	Construct string                 `json:"construct,omitempty"`
+	Call      string                 `json:"call,omitempty"`
+	Overloads []DeclarationSignature `json:"overloads,omitempty"`
+}
+
+// DeclarationSignature retains alternatives when a common return type
+// cannot describe a call. Max is inclusive, or -1 for a rest parameter.
+// TypeParameter is one-based. Identity permits inference from a sole
+// parameter of the same type when the caller supplies no explicit type.
+type DeclarationSignature struct {
+	Min           int    `json:"min"`
+	Max           int    `json:"max"`
+	Result        string `json:"result"`
+	TypeParameter int    `json:"typeParameter,omitempty"`
+	Identity      bool   `json:"identity,omitempty"`
+}
+
+// DeclarationMembers maps required properties and method results to type
+// IDs, string, number, boolean or ?. One array or Promise layer is supported.
+// Method results may also use "this" to retain the actual receiver.
+type DeclarationMembers struct {
+	Overloads  map[string][]DeclarationSignature `json:"overloads,omitempty"`
+	Properties map[string]string                 `json:"properties"`
+	Methods    map[string]string                 `json:"methods"`
+}

@@ -18,12 +18,16 @@ type lookupSpace uint8
 const (
 	allDeclarations lookupSpace = iota
 	typeDeclarations
+	namespaceDeclarations
 	queriedValues
 	valueDeclarations
 	sourceItems
 )
 
 func (space lookupSpace) meaning() ir.BindingSpace {
+	if space == namespaceDeclarations {
+		return ir.NamespaceSpace
+	}
 	if space == typeDeclarations {
 		return ir.TypeSpace
 	}
@@ -36,7 +40,7 @@ func (space lookupSpace) selectTargets(binding ir.ExportBinding) []bindingTarget
 		return binding.Items
 	case queriedValues:
 		return binding.QueriedValues
-	case typeDeclarations:
+	case typeDeclarations, namespaceDeclarations:
 		return binding.Types
 	case valueDeclarations:
 		return binding.Values
@@ -83,7 +87,7 @@ func (b moduleBinder) useImportTargets(f ir.Facts, name, receiver string, span i
 	if recv, ok := f.MemberReceivers[span]; receiver != "" && ok {
 		span = recv
 	}
-	bs := b.namespaces.VisibleBindings(f, local, span, space.meaning())
+	bs := b.namespaces.VisibleBindings(f, local, span, space.meaning().Root(receiver))
 	return b.importTargets(f, bs, name, receiver != "", space)
 }
 

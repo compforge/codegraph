@@ -26,6 +26,9 @@ func NarrowInstances(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 					continue
 				}
 				instance := *p.Class
+				if instance.Intrinsic != "" && hasReceiverSource(g, ir.SourceLocation{Path: path, Span: site}) {
+					continue
+				}
 				instance.Layers = nil
 				instance.Confidence = instance.Confidence.Weaker(ir.Constrained)
 				if instances == nil {
@@ -39,6 +42,19 @@ func NarrowInstances(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 		}
 	}
 	return ctx.Err()
+}
+
+// +spec=A builtin class test can supply a missing receiver, but cannot
+// replace a more specific subclass or a value still awaiting inference.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func hasReceiverSource(g *ir.Graph, at ir.SourceLocation) bool {
+	decl := g.Names[at].ValueSite
+	flow := g.Scope.Files[decl.Path].Values
+	if flow.HasOperand(decl.Span) {
+		expr := flow.Values[decl.Span]
+		return expr.Intrinsic != ir.Unknown || len(expr.Layers) != 0
+	}
+	return len(g.ValueSources(at)) != 0
 }
 
 // Refinement evaluates member predicates using the language's bound facts.
@@ -275,4 +291,37 @@ func LiteralDomain(t ir.Type, charge func(int) error) ([]ir.Literal, error) {
 		}
 	}
 	return domain, nil
+}
+
+// +spec=A computed tag can exclude a variant only when both inputs
+// are closed literal domains. Resolving arbitrary member expressions
+// here could depend on the very receiver being narrowed.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func (p Projection) TagDomain(t ir.Type) ([]ir.Literal, error) {
+	op := t.Expression
+	if op == nil || op.Operator != ir.ConditionalType || !op.Distributive ||
+		op.CheckedParameter.Valid() || op.WhenTrue == ir.OperandBranch || op.WhenFalse == ir.OperandBranch {
+		return LiteralDomain(t, p.Charge)
+	}
+	args := make([]ir.Type, 2)
+	for slot := range args {
+		arg, err := p.Argument(t, slot)
+		if err != nil {
+			return nil, err
+		}
+		if domain, err := LiteralDomain(arg, p.Charge); err != nil || len(domain) == 0 {
+			return nil, err
+		}
+		args[slot] = arg
+	}
+	// Use the checked operands directly. Do not re-read the application
+	// or apply its substitutions a second time.
+	t.TypeReference = ir.TypeReference{Operands: args}
+	t.Bindings = nil
+	eval := Evaluation{Projection: p}
+	result, err := eval.Resolve(t)
+	if err != nil {
+		return nil, err
+	}
+	return LiteralDomain(result, p.Charge)
 }

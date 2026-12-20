@@ -164,7 +164,7 @@ func (r *typeReader) recordIntegerArgument(at Span) {
 
 func acceptsContext(kind string) bool {
 	switch kind {
-	case "object", "array", "arrow_function", "function_expression", "method_definition", "call_expression", "parenthesized_expression", "ternary_expression", "non_null_expression":
+	case "object", "array", "arrow_function", "function_expression", "method_definition", "call_expression", "parenthesized_expression", "ternary_expression", "non_null_expression", "binary_expression":
 		return true
 	}
 	return false
@@ -239,7 +239,7 @@ func (r *typeReader) recordExpressionContext(n *gts.Node) {
 			default:
 				continue
 			}
-			if name, ok := r.objectKey(key); ok && name != "__proto__" {
+			if name, ok := objectKey(key, r.lang, r.f.Source); ok && name != "__proto__" {
 				link(value, ir.TypeContext{Kind: ir.MemberContext, Member: name})
 			}
 		}
@@ -262,6 +262,26 @@ func (r *typeReader) recordExpressionContext(n *gts.Node) {
 			parent.ImplicitParameters = true
 			flow.Contexts[at] = parent
 		}
+	}
+}
+
+// +spec=Only a fallback without an outer contract takes its expected type
+// from the left value. A pending contract must not select a second source.
+// +link=component://docs/analysis.md#上下文类型
+func (r *typeReader) logicalContext(site Span, op string, left, right *gts.Node, operand func(*gts.Node) Span) {
+	contexts := r.f.Values.Contexts
+	if contexts[site].Kind == 0 {
+		if op != "&&" && acceptsContext(right.Type(r.lang)) {
+			contexts[syntax.NodeSpan(right)] = ir.TypeContext{Kind: ir.FallbackContext, Parent: operand(left)}
+		}
+		return
+	}
+	edge := ir.TypeContext{Kind: ir.TransparentContext, Parent: site}
+	if op != "&&" && acceptsContext(left.Type(r.lang)) {
+		contexts[syntax.NodeSpan(left)] = edge
+	}
+	if acceptsContext(right.Type(r.lang)) {
+		contexts[syntax.NodeSpan(right)] = edge
 	}
 }
 

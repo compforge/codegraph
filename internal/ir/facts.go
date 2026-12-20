@@ -88,8 +88,10 @@ type Call struct {
 	// TypeArguments holds source ranges of explicit type operands, before substitution.
 	TypeArguments []Span
 	// NameSpan is the callee token supplied by the parser, including for nested calls.
-	NameSpan       Span
-	Name, Receiver string
+	NameSpan Span
+	// CalleeExpression identifies a computed function value with no single callee token.
+	CalleeExpression Span
+	Name, Receiver   string
 	Span
 	// Blocked excludes the static-function path; Targets may still carry dispatch candidates.
 	Blocked   bool
@@ -112,7 +114,8 @@ type Reference struct {
 	// Extension carries language-owned evidence for this use.
 	Extension Extension
 	// TypeQuery looks up a value in a type position, as in TypeScript typeof f.
-	TypeQuery bool
+	TypeQuery     bool
+	TypeQualifier bool // Non-terminal segment of a qualified type name.
 	// Member distinguishes selectors from bare identifiers, even without type hints.
 	Member bool
 	Span

@@ -38,7 +38,7 @@ func (f Facts) Local(r Reference) (int, MatchState) {
 	if f.Lexical == nil {
 		return -1, NotApplicable
 	}
-	if r.Space() == TypeSpace && f.Lexical.TypeParameterAt(r.Name, r.Span) {
+	if !r.Member && r.Receiver == "" && r.Space() == TypeSpace && f.Lexical.TypeParameterAt(r.Name, r.Span) {
 		return -1, Shadowed
 	}
 	if r.Receiver != "" || r.Member {
@@ -61,6 +61,9 @@ func (f Facts) Local(r Reference) (int, MatchState) {
 
 // typeof occurs in a type expression but queries the value declaration.
 func (r Reference) Space() BindingSpace {
+	if r.TypeQualifier {
+		return NamespaceSpace
+	}
 	if r.Kind == pkg.UsesType && !r.TypeQuery {
 		return TypeSpace
 	}

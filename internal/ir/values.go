@@ -1,6 +1,9 @@
 package ir
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // The same span can supply independent facts in the inference worklist.
 type ExpressionRole uint8
@@ -14,6 +17,7 @@ const (
 	TypeDefault
 	ReceiverType
 	ExpectedType
+	ArrayReceiver // Array members whose signatures are independent of element types.
 )
 
 // ExpressionKey identifies a detached operand, either a source span or a
@@ -104,7 +108,8 @@ func (m TypeMapper) Equal(other TypeMapper) bool {
 type IntrinsicType string
 
 const (
-	Unknown     IntrinsicType = "unknown" // Explicit top type, distinct from a pending solver fact.
+	External    IntrinsicType = "external" // Imported type with proven origin but no member signatures.
+	Unknown     IntrinsicType = "unknown"  // Explicit top type, distinct from a pending solver fact.
 	Never       IntrinsicType = "never"
 	Null        IntrinsicType = "null"
 	Undefined   IntrinsicType = "undefined" // A proven absent value, never a pending operand.
@@ -173,6 +178,37 @@ func (t Type) IsNever() bool {
 // elements still carries an array's operations and iteration protocol.
 func (t Type) IsUnknown() bool {
 	return t.Intrinsic == Unknown && len(t.Layers) == 0
+}
+
+// SplitDeclarationType peels the one supported outer constructor.
+func SplitDeclarationType(ref string) (string, TypeLayer) {
+	if id, ok := strings.CutSuffix(ref, "[]"); ok {
+		return id, ArrayLayer
+	}
+	if inner, ok := strings.CutPrefix(ref, "Promise<"); ok {
+		if id, ok := strings.CutSuffix(inner, ">"); ok {
+			return id, PromiseLayer
+		}
+	}
+	return ref, 0
+}
+
+const declarationPrefix = "declaration:"
+
+func DeclaredIntrinsic(id string) IntrinsicType { return IntrinsicType(declarationPrefix + id) }
+
+// DeclarationID names a record in the build's external declaration inventory.
+func (t Type) DeclarationID() string {
+	if len(t.Layers) == 0 {
+		if id, ok := strings.CutPrefix(string(t.Intrinsic), declarationPrefix); ok {
+			return id
+		}
+	}
+	return ""
+}
+
+func (t Type) IsExternal() bool {
+	return t.Intrinsic == External && len(t.Layers) == 0
 }
 
 func (t Type) Known() bool {

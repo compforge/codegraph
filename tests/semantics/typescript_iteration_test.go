@@ -234,3 +234,33 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
 	}
 }
+
+// +case=The cache expression can return an existing promise or the value
+// just assigned. Await each alternative at its own tuple position.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestTypeScriptPromiseCached(t *testing.T) {
+	const model = `export class A { save() {} }
+export class B { save() {} }`
+	const api = `import { A, B } from "../model/items"
+export interface State { row?: A }
+export function load(): Promise<A> { throw 0 }
+export function other(): Promise<B> { throw 0 }`
+	const head = `import { State, load, other } from "../api/list"
+import { A, B } from "../model/items"
+class Client {
+  #pending?: Promise<A>
+  constructor(readonly state: State) {}
+  async run(flag: boolean) {
+    const [, row] = await Promise.all([other(), `
+	for _, tc := range []struct {
+		name, expr string
+		want       []string
+	}{
+		{"plain", "flag ? this.state.row ?? load() : undefined", []string{"A.save"}},
+		{"cache", "flag ? this.state.row ?? (this.#pending ??= load()) : undefined", []string{"A.save"}},
+		{"both", "this.#pending ??= other()", []string{"A.save", "B.save"}},
+		{"unknown", "this.#pending ??= missing()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+`]); row?.save() } }`, tc.want) })
+	}
+}

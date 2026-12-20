@@ -128,11 +128,19 @@ func TestInferArgumentStructuralProjection(t *testing.T) {
 	if got, err := p.InferResult(shape.Structural, inputs); err != nil || got.Known() || reads != 1 {
 		t.Fatal(got, err, reads)
 	}
+	// A proven omission skips only this path, preserving its sibling.
+	paths[box][0] = append(paths[box][0], ir.InferenceConstraint{Path: []ir.TypeProjection{{Property: "extra", Optional: true}}})
+	p.OmittedProperty = func(site ir.ExpressionKey, name string) bool {
+		return site == shape.Structural && name == "extra"
+	}
+	if got, err := p.InferArgument("app", args, inputs); err != nil || !got.SameType(shape) || reads != 2 {
+		t.Fatal(got, err, reads)
+	}
 	budget = ir.NewValueGraph(3)
 	p.Charge = budget.Charge
 	got, err := p.InferArgument("app", args, inputs)
 	var limit *ir.LimitError
-	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Known() || reads != 1 {
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Known() || reads != 2 {
 		t.Fatal(got, err, reads)
 	}
 	budget = ir.NewValueGraph(16)
@@ -143,7 +151,7 @@ func TestInferArgumentStructuralProjection(t *testing.T) {
 		}
 		return ir.Type{Symbol: box, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "app", Span: args[0]}}, Confidence: ir.Exact}, nil
 	}
-	if got, err := p.InferArgument("app", args, inputs); err != nil || got.Known() || reads != 1 {
+	if got, err := p.InferArgument("app", args, inputs); err != nil || got.Known() || reads != 2 {
 		t.Fatal(got, err, reads)
 	}
 }

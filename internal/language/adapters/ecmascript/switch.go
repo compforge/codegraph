@@ -49,6 +49,9 @@ func (r flowReader) selection(n *gts.Node, out *[]ir.FlowAction) {
 					}
 				}
 			} else {
+				if !r.namedConstant(label) || s.Tag != nil && s.Tag.Kind != ir.LiteralMatch {
+					s.Tag = nil
+				}
 				r.walk(label, &arm.Evaluate)
 			}
 		default:

@@ -42,7 +42,7 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 }
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 func Passes(language string) pass.Set {
-	rules := module.Rules{Policy: Adapter{}, Library: Library()}
+	rules := module.Rules{Policy: Adapter{}, Library: Environment().Library}
 	passes := rules.BasePasses()
 	passes[pass.Exports] = exports
 	if language == "typescript" || language == "tsx" {

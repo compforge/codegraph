@@ -1509,6 +1509,73 @@ export async function read(r: Result, b: Box<Box<Row>>, s: Store<Row>, q: lib.Bo
 	}, cg.Constrained)
 }
 
+// +case=Enum qualifiers use namespace lookup, while typeof queries the
+// value declaration. Neither licenses a runtime read through a type-only import.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestEnumTypeMembers(t *testing.T) {
+	const model = `export enum State { Idle, Ready = "ready" }
+export class Other { static Ready = 1 }`
+	const use = `import type {State as S, Other} from "../api/public"
+import type * as lib from "../api/public"
+export type First = S.Ready
+export type Second = lib.State.Idle
+export type Third = typeof S.Idle
+export type Fourth = typeof lib.State.Ready
+export type Choice = S.Idle | S.Ready
+export type Generic<S> = S.Ready
+export function local(S: unknown) {
+  type ViaNamespace = S.Idle
+  type Hidden = typeof S.Ready
+}
+export function invalid() { return S.Ready }
+export type Wrong = Other.Ready
+export type Missing = S.Missing
+export function nested() {
+  enum S { Ready }
+  type Local = S.Ready
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
+			g, report, err := cg.Build(t.Context(), "enum", []cg.Document{
+				{Path: "model/state.ts", Content: []byte(model)},
+				{Path: "api/public.ts", Content: []byte("export type { State, Other } from '../model/state'")},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[int]string{}
+			for _, suffix := range []string{"First = S.Ready", "Second = lib.State.Idle", "Third = typeof S.Idle", "Fourth = typeof lib.State.Ready", "Choice = S.Idle", "| S.Ready", "Generic<S> = S.Ready", "ViaNamespace = S.Idle"} {
+				name := suffix[strings.LastIndex(suffix, ".")+1:]
+				want[strings.Index(use, suffix)+len(suffix)-len(name)] = "State." + name
+			}
+			for _, edge := range g.Relations() {
+				if edge.Location.Path != path || edge.Kind != cg.UsesType && edge.Kind != cg.Reads && edge.Kind != cg.Writes && edge.Kind != cg.Calls {
+					continue
+				}
+				n, _ := g.Node(edge.Target)
+				if n.Location == nil || n.Location.Path != "model/state.ts" || n.Name != "Ready" && n.Name != "Idle" {
+					continue
+				}
+				at := edge.Location.StartByte
+				if want[at] != n.QualifiedName || edge.Kind != cg.UsesType || edge.Confidence != cg.Exact {
+					t.Errorf("%s %s line %d: %s %s %s", level, path, edge.Location.Line, edge.Kind, n.QualifiedName, edge.Confidence)
+				}
+				delete(want, at)
+				checkDependencyEvidence(t, g, edge.ID)
+			}
+			for _, d := range report.Diagnostics {
+				if d.Location.Path == path && (d.Location.Line <= 8 || d.Location.Line == 10) {
+					t.Errorf("%s %s line %d: %s %s", level, path, d.Location.Line, d.Message, d.Reason)
+				}
+			}
+			if len(want) > 0 {
+				t.Fatalf("%s %s missing %v", level, path, want)
+			}
+		}
+	}
+}
+
 // +case=Only a value binding to the enum object can prove a constant read.
 // +link=component://docs/languages.md
 func TestEnumMemberReads(t *testing.T) {
@@ -1518,10 +1585,11 @@ import * as lib from "./model"
 import type { State } from "./model"
 const alias = S
 function read() { return [S.Ready, lib.State.Ready, alias.Ready, S.Idle] }
+function viaQuery(e: typeof State) { return e.Ready }
 function shadow(S: unknown) { return S.Ready }
 function invalid(s: State) { S.Ready = 0; S.Ready(); return [State.Ready, s.Ready] }`
 	checkMemberReads(t, model, use, "Ready", map[string]string{
-		"S.Ready": "State.Ready", "lib.State.Ready": "State.Ready", "alias.Ready": "State.Ready",
+		"S.Ready": "State.Ready", "lib.State.Ready": "State.Ready", "alias.Ready": "State.Ready", "return e.Ready": "State.Ready",
 	}, cg.Exact)
 	checkMemberReads(t, model, use, "Idle", map[string]string{"S.Idle": "State.Idle"}, cg.Exact)
 }

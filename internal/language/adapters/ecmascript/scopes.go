@@ -11,13 +11,15 @@ func (*Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 		switch b.Kind {
 		case "interface_declaration", "type_alias_declaration":
 			b.Kind, b.Space = "declaration", ir.TypeSpace
-		case "class_declaration", "enum_declaration", "internal_module":
+		case "enum_declaration", "internal_module":
+			b.Kind, b.Space = "declaration", ir.AllSpaces
+		case "class_declaration":
 			b.Kind, b.Space = "declaration", ir.BothSpaces
 		case "function_declaration", "generator_function_declaration":
 			b.Kind = "declaration"
 		case "import":
 			// Export linking determines which meanings an alias supplies.
-			b.Space = ir.BothSpaces
+			b.Space = ir.AllSpaces
 		case "var":
 			for table.Scopes[b.Scope].Kind == "block" {
 				b.Scope = table.Scopes[b.Scope].Parent

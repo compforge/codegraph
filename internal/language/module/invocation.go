@@ -10,6 +10,15 @@ import (
 // A method value closes over the receiver's type arguments. Its own
 // generic parameters remain free until a particular invocation.
 func (v *valueResolver) functionType(target bindingTarget, frames ir.TypeMapper) ir.Type {
+	// A literal's declaration identifies the call target, while its signature
+	// and inferred return belong to the whole expression, not the arrow token.
+	owner := v.files[target.Path]
+	if owner.Values != nil && len(owner.Values.FunctionLiterals) != 0 {
+		span := owner.Declarations[target.Declaration].Span
+		if i, ok := owner.Values.FunctionLiterals[span]; ok && i == target.Declaration && owner.Values.Values[span].Op == ir.FunctionType {
+			return ir.Type{Structural: ir.ExpressionKey{Path: target.Path, Span: span}, Bindings: frames, Confidence: target.Confidence}
+		}
+	}
 	return ir.Type{
 		Symbol:     v.namespaces.SymbolOf(target.Ref).ID,
 		Bindings:   frames,
@@ -74,17 +83,14 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 			t, err = v.operandSignature(f, call.Selector, read)
 			break
 		}
-		selected = member(memberKey(f, call))
+		selected = member(v.memberKey(f, call))
 		receiver := selected.Receiver
-		if receiver.Intrinsic == ir.Tuple && len(receiver.Layers) == 0 && len(receiver.Filters) == 0 {
-			if _, ok := v.library.Layers[ir.ArrayLayer].Methods[call.Name]; ok {
-				element, err := v.projection(read).Yield(receiver, ir.SyncIteration)
-				if err != nil || !element.Known() {
-					return ir.Type{}, ir.Selection{}, err
-				}
-				selected.Receiver = types.ArrayOf(element)
-				selected.BuiltinMethod = true
+		if selected.BuiltinMethod && receiver.Intrinsic == ir.Tuple && len(receiver.Layers) == 0 && !v.fixedArrayMember(call.Name) {
+			element, err := v.projection(read).Yield(receiver, ir.SyncIteration)
+			if err != nil || !element.Known() {
+				return ir.Type{}, ir.Selection{}, err
 			}
+			selected.Receiver = types.ArrayOf(element)
 		}
 		if selected.BuiltinMethod || receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
 			break
@@ -108,6 +114,12 @@ func (v *valueResolver) atCall(t ir.Type, site ir.SourceLocation) ir.Type {
 }
 
 func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
+	if call.Op == ir.CallResult && call.Name != "" {
+		b := externalDeclaration(f, call.Name, "", call.Input, valueDeclarations)
+		if b.Call != "" {
+			return v.declarationResult(f, call, ir.Type{}, b.Call, b.Overloads, read)
+		}
+	}
 	t, selected, err := v.callSignature(f, call, read, member)
 	if err != nil {
 		return ir.Type{}, err
@@ -115,6 +127,10 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 	if selected.BuiltinMethod {
 		evaluation := v.evaluation(read)
 		return v.projectLibraryCall(f, call, selected.Receiver, evaluation.Projection, func(c types.LibraryCall) (ir.Type, error) {
+			if id := v.declarationID(c.Receiver); id != "" {
+				shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
+				return v.declarationResult(f, call, c.Receiver, shape.Methods[call.Name], shape.Overloads[call.Name], read)
+			}
 			return c.Result(evaluation, v.predicateType)
 		})
 	}

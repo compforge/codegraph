@@ -61,17 +61,31 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		}
 		if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {
 			target := b.Targets[0]
-			if v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+			d := v.files[target.Path].Declarations[target.Declaration]
+			if d.Kind == "enum" {
+				return types.Wrap(v.enumType(target), expr, confidence), nil
+			}
+			if d.IsCallable() {
 				return types.Wrap(v.functionType(target, nil), expr, confidence), nil
 			}
 			confidence = confidence.Weaker(target.Confidence)
+		}
+		if len(b.Targets) == 0 && b.ValueSite.End == 0 {
+			binding := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, queriedValues)
+			if value := declarationType(binding.Value); value.Known() {
+				return types.Wrap(value, expr, ir.Constrained), nil
+			}
 		}
 		// Query the lexical declaration, independent of guards on runtime loads.
 		at := b.DeclarationSite(v.files)
 		if at.End == 0 || len(b.Targets) > 1 {
 			return ir.Type{}, nil
 		}
-		t, err := read(ir.DeclarationTypeKey(at.Path, at.Span))
+		key := ir.DeclarationTypeKey(at.Path, at.Span)
+		if at.Path == f.Path && f.Values.Values[expr.Input].Op == ir.ValueName && !f.Values.HasOperand(at.Span) {
+			key = ir.ExpressionKey{Path: f.Path, Span: expr.Input}
+		}
+		t, err := read(key)
 		if err != nil || !t.Known() {
 			return ir.Type{}, err
 		}
@@ -79,6 +93,15 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 	}
 	if expr.Op == ir.ConstructedType {
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
+		if len(targets) == 0 {
+			b := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, valueDeclarations)
+			if t := declarationType(b.Construct); t.Known() {
+				return types.Wrap(t, expr, ir.Constrained), nil
+			}
+		}
+		if len(targets) == 0 && v.externalType(f, expr, ir.ValueSpace) {
+			return externalReceiver(expr), nil
+		}
 		if len(targets) != 1 || !targets[0].IsDeclaration() || v.files[targets[0].Path].Declarations[targets[0].Declaration].Kind != "class" {
 			return ir.Type{}, nil
 		}
@@ -111,6 +134,25 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 			return ir.Type{}, err
 		}
 		targets = binding.Targets
+	}
+	if len(targets) == 0 {
+		if expr.Qualifier != "" && expr.Application.End == 0 {
+			lit, err := v.enumLiteral(f, expr.Qualifier, expr.Name, expr.Input, namespaceDeclarations)
+			if err != nil {
+				return ir.Type{}, err
+			}
+			if lit != nil {
+				t := ir.Type{Intrinsic: ir.IntrinsicType(lit.Kind), Literal: lit, Confidence: ir.Constrained}
+				return types.Wrap(t, expr, ir.Constrained), nil
+			}
+		}
+		b := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
+		if t := declarationType(b.Type); t.Known() {
+			return types.Wrap(t, expr, ir.Constrained), nil
+		}
+	}
+	if len(targets) == 0 && v.externalType(f, expr, ir.TypeSpace) {
+		return externalReceiver(expr), nil
 	}
 	var result ir.Type
 	for _, target := range targets {
@@ -152,6 +194,10 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		result.Confidence = result.Confidence.Stronger(target.Confidence)
 	}
 	return result, nil
+}
+
+func externalReceiver(expr ir.ValueExpr) ir.Type {
+	return ir.Type{Intrinsic: ir.External, Nullable: expr.Nullable, Layers: expr.Layers, MemberRules: expr.MemberRules, Confidence: ir.Constrained}
 }
 
 // A class in value position exposes static members. Construction produces an instance.

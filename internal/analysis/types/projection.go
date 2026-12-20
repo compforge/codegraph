@@ -115,6 +115,7 @@ func IterableOf(t ir.Type) ir.Type {
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
 	Runtime             func(ir.Type) ir.RuntimeKinds
+	OmittedProperty     func(ir.ExpressionKey, string) bool
 	PropertyConstraints func(ir.SymbolID) (ir.SlotConstraints, error)
 	Property            func(ir.ExpressionKey, ir.Type, string) (ir.Type, error)
 	Parameter           func(ir.Type, int) (ir.Type, error)

@@ -3,6 +3,8 @@ package ir
 import (
 	"path"
 	"strings"
+
+	"github.com/compforge/codegraph/pkg"
 )
 
 type ImportKey struct {
@@ -24,8 +26,9 @@ type ModuleMatch struct {
 }
 
 type ResolutionContext struct {
-	GoModules map[string]string
-	Imports   map[ImportKey]ImportResolution
+	TypeScriptDeclarations *pkg.TypeScriptDeclarations
+	GoModules              map[string]string
+	Imports                map[ImportKey]ImportResolution
 }
 
 func (i Import) Key(document string) ImportKey {

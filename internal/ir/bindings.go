@@ -64,8 +64,11 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
-	BuiltinProperty *Type // Property signature without a source declaration.
-	BuiltinMethod   bool  // Every possible receiver selects a modeled method.
+	// Builtin slots carry modeled signatures, including external ones.
+	// The receiver identifies the origin independently of the result.
+	ExternalMember  bool // The model belongs to an external declaration, possibly inherited.
+	BuiltinProperty *Type
+	BuiltinMethod   bool // Every possible receiver selects a modeled method.
 	// Parts mirror a compound receiver until the language checks the requested operation.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.

@@ -51,5 +51,13 @@ func (r Rules) imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 }
 
 func (r Rules) heritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	if g.Scope.Resolution.TypeScriptDeclarations != nil {
+		for _, path := range paths {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			recordDeclarationBases(g, g.Scope.Files[path])
+		}
+	}
 	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))
 }

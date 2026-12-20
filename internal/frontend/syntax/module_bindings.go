@@ -29,7 +29,7 @@ func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 			continue
 		}
 		if r.Receiver != "" {
-			visible := x.lexical.LookupIn(r.Receiver, r.Span, r.Space())
+			visible := x.lexical.LookupIn(r.Receiver, r.Span, r.Space().Root(r.Receiver))
 			if len(visible) > 0 && !ir.HasImport(visible) {
 				f.RecordLocal(r.Span, -1)
 			}

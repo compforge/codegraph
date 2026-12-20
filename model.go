@@ -8,6 +8,11 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+type TypeScriptDeclarations = pkg.TypeScriptDeclarations
+type DeclarationMembers = pkg.DeclarationMembers
+type DeclarationSignature = pkg.DeclarationSignature
+type DeclarationBinding = pkg.DeclarationBinding
+
 type NodeKind = pkg.NodeKind
 
 const (

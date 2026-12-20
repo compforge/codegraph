@@ -1,0 +1,100 @@
+package codegraph
+
+import (
+	"errors"
+	"testing"
+)
+
+// +case=The same cached syntax can be rebound after adding or removing
+// declaration evidence. An explicit repository mapping wins over a package.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationEnvironmentRebuild(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	app := extractTestFacts(t, e, "app.ts", `import {make} from "tools"
+ export function run(){ make().text().trim(); runtime.label.trim() }`)
+	local := extractTestFacts(t, e, "local.ts", `class Tool { text():string { return "" } }
+ export function make():Tool { return new Tool() }`)
+	model := &TypeScriptDeclarations{
+		Globals: map[string]DeclarationBinding{"runtime": {Value: "host"}},
+		Modules: map[string]map[string]DeclarationBinding{"tools": {"make": {Value: "?", Call: "tool"}}},
+		Types:   map[string]DeclarationMembers{"host": {Properties: map[string]string{"label": "string"}}, "tool": {Methods: map[string]string{"text": "string"}}},
+	}
+	rc := ResolutionContext{TypeScriptDeclarations: model}
+	if _, err := NewBuilder("small", Options{ResolutionContext: rc, MaxEvidence: 3}); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	b, err := NewBuilder("app", Options{ResolutionContext: rc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(app, local); err != nil {
+		t.Fatal(err)
+	}
+	delete(model.Globals, "runtime")
+	delete(model.Modules["tools"], "make")
+	delete(model.Types["host"].Properties, "label")
+	delete(model.Types["tool"].Methods, "text")
+	first, report, err := b.Build(t.Context())
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatalf("%v %+v", err, report.Diagnostics)
+	}
+	frozen := b.resolution.TypeScriptDeclarations
+	if err := b.SetResolutionContext(ResolutionContext{TypeScriptDeclarations: &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"runtime": {Value: "absent"}}}}); err == nil {
+		t.Fatal("bad reference accepted")
+	}
+	if b.Result() != first || b.resolution.TypeScriptDeclarations != frozen {
+		t.Fatal("failed update replaced previous state")
+	}
+	mapped := ResolutionContext{TypeScriptDeclarations: frozen, Imports: []ImportResolution{{Document: "app.ts", Import: app.Imports[0], Targets: []string{"local.ts"}, Confidence: Exact}}}
+	if err := b.SetResolutionContext(mapped); err != nil {
+		t.Fatal(err)
+	}
+	g, report, err := b.Build(t.Context())
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatalf("%v %+v", err, report.Diagnostics)
+	}
+	calls := g.RelationsFrom(g.Find("app.ts", Function, "run")[0].ID, Calls)
+	if len(calls) != 2 {
+		t.Fatalf("expected local make and text calls: %+v", calls)
+	}
+	if err := b.SetResolutionContext(ResolutionContext{}); err != nil {
+		t.Fatal(err)
+	}
+	_, report, err = b.Build(t.Context())
+	if err != nil || len(report.Diagnostics) == 0 || len(first.Report().Diagnostics) != 0 {
+		t.Fatalf("%v %+v", err, report.Diagnostics)
+	}
+}
+
+// +case=Snapshot ownership and evidence limits include each call alternative.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
+	call := []DeclarationSignature{{Min: 1, Max: 1, Result: "?", TypeParameter: 1, Identity: true}}
+	method := []DeclarationSignature{{Min: 1, Max: -1, Result: "this"}}
+	model := &TypeScriptDeclarations{
+		Globals: map[string]DeclarationBinding{"identity": {Call: "?", Overloads: call}},
+		Types: map[string]DeclarationMembers{"tool": {
+			Methods:   map[string]string{"add": "?"},
+			Overloads: map[string][]DeclarationSignature{"add": method},
+		}},
+	}
+	if _, err := copyDeclarations(model, 4); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call[0] = DeclarationSignature{Result: "this"}
+	if _, err := copyDeclarations(model, 5); err == nil {
+		t.Fatal("accepted this without a receiver")
+	}
+	call[0] = DeclarationSignature{Result: "string"}
+	method[0].Min = -1
+	if _, err := copyDeclarations(model, 5); err == nil {
+		t.Fatal("accepted negative minimum arity")
+	}
+	if !frozen.Globals["identity"].Overloads[0].Identity || frozen.Types["tool"].Overloads["add"][0].Min != 1 {
+		t.Fatal("snapshot retained caller-owned signatures")
+	}
+}

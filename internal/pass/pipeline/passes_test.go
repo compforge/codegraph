@@ -800,8 +800,9 @@ export type Handler = (x:Row)=>void
 export interface Task { run: Handler }
 export function use<T extends Task>(task:T):T { return task }
 export function create(build:()=>Promise<Handler>) {}`
-	const use = `import { Handler, use, create } from "./api"
-export function run(callback:Handler) {
+	const use = `import { Handler, Task, use, create } from "./api"
+export function run(callback:Handler, task:Task) {
+ const fn = task.run ?? (fallback => fallback.save())
  callback = assigned => assigned.save()
  create(async () => returned => returned.save())
  use({run: bounded => bounded.save()})
@@ -821,7 +822,7 @@ export function run(callback:Handler) {
 		if step.name != "inference" {
 			continue
 		}
-		for _, name := range []string{"assigned", "returned", "bounded"} {
+		for _, name := range []string{"assigned", "returned", "bounded", "fallback"} {
 			key := ir.ExpectedTypeKey("use.ts", token(name))
 			expected := c.Values.Read(key)
 			if len(expected) != 1 || expected[0].Symbol.Anchor.Path != "api.ts" || len(expected[0].Layers) != 0 {
@@ -837,6 +838,7 @@ export function run(callback:Handler) {
 			{"assigned => assigned.save()", ir.DeclarationTypeKey("use.ts", token("callback"))},
 			{"returned => returned.save()", ir.ExpectedTypeKey("use.ts", token("async () => returned => returned.save()"))},
 			{"{run: bounded => bounded.save()}", param.BoundKey()},
+			{"(fallback => fallback.save())", ir.ExpressionKey{Path: "use.ts", Span: token("task.run")}},
 		} {
 			key := ir.ExpectedTypeKey("use.ts", token(tc.expression))
 			value, ok := c.Values.Lookup(key)

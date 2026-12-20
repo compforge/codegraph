@@ -32,6 +32,11 @@ func (g *Graph) IndexHierarchy(ctx context.Context) error {
 			h.clauses[e.Source] = append(h.clauses[e.Source], i)
 		}
 	}
+	if len(g.DeclarationBases) > 0 {
+		if err := h.inheritDeclarations(ctx, g.DeclarationBases); err != nil {
+			return err
+		}
+	}
 	g.Hierarchy = h
 	return nil
 }
@@ -162,4 +167,47 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 		base = e.Source
 	}
 	return path, nil
+}
+
+// Propagate an external instance model only along a unique chain of
+// extends clauses. A local member lookup still runs before the model.
+// +link=component://docs/languages.md#声明环境
+func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]string) error {
+	children := map[Ref][]Ref{}
+	for child := range h.clauses {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var parent Ref
+		for _, e := range h.Clauses(child) {
+			if e.Kind != pkg.Extends {
+				continue
+			}
+			if parent.IsDeclaration() {
+				parent = Ref{}
+				break
+			}
+			parent = e.Target
+		}
+		if parent.IsDeclaration() {
+			children[parent] = append(children[parent], child)
+		}
+	}
+	queue := make([]Ref, 0, len(bases))
+	for base := range bases {
+		queue = append(queue, base)
+	}
+	for i := 0; i < len(queue); i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		parent := queue[i]
+		for _, child := range children[parent] {
+			if _, seen := bases[child]; !seen {
+				bases[child] = bases[parent]
+				queue = append(queue, child)
+			}
+		}
+	}
+	return nil
 }

@@ -1,0 +1,372 @@
+package semantics_test
+
+import (
+	"slices"
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=Library returns feed the next lookup while the argument and element keep their repository identities.
+// +link=component://docs/compiler.md#语义环境
+func TestSemanticEnvironment(t *testing.T) {
+	const model = `export class Row { save() {} }
+export function make(): Row { return new Row() }`
+	const use = `import { make, Row } from "../lib/model"
+export function run(rows: Row[], dict: Record<string, Row>, text: string, map: Map<string, Row>, err: Error) {
+    rows.push(make()).toFixed()
+    rows.join(",").toLowerCase()
+    rows.length.toFixed();
+    (rows.length * 100 / 3).toFixed(2).trim()
+    const parts = ["x", "y"] as const
+    parts.join(",").trim()
+    const empty = []
+    empty.push(text)
+    empty.join().trim()
+    map.size.toFixed()
+    map.has(text)
+    text.split(",")[0].toUpperCase()
+    new Date().toISOString().trim();
+    /abc/.test(err.message)
+    dict[text].save()
+    rows.map(row => row.save())
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
+			g, report, err := cg.Build(t.Context(), "environment", []cg.Document{
+				{Path: "lib/model.ts", Content: []byte(model)},
+				{Path: path, Content: []byte(use)},
+			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range report.Diagnostics {
+				t.Errorf("%s %s unexpected diagnostic %+v", level, path, d)
+			}
+			var calls []string
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls || edge.Location.Path != path {
+					continue
+				}
+				target, _ := g.Node(edge.Target)
+				calls = append(calls, target.QualifiedName)
+				checkDependencyEvidence(t, g, edge.ID)
+			}
+			slices.Sort(calls)
+			if !slices.Equal(calls, []string{"Row.save", "Row.save", "make"}) {
+				t.Errorf("%s %s calls %v", level, path, calls)
+			}
+			if level == cg.O2 {
+				count := 0
+				for _, group := range report.Analysis.Resolutions {
+					if group.Origin == pkg.OriginBuiltin && group.Status == pkg.StatusResolved {
+						count += group.Count
+						if group.CrossDocument != 0 {
+							t.Fatal(group)
+						}
+					}
+				}
+				if count < 14 {
+					t.Errorf("missing builtin uses: %+v", report.Analysis.Resolutions)
+				}
+			}
+		}
+	}
+}
+
+// +case=An array operation with a fixed result needs no element proof.
+// A method named map alone does not establish an array result.
+// +link=component://docs/analysis.md#数组元素类型
+func TestArrayShape(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Custom { join(): Row { return new Row() } }
+export class Factory { map(): Custom { return new Custom() } }`
+	const head = `import { Row, Factory } from '../model/items'
+export function run(rows: Row[], dict: Record<string,Row>, factory:Factory) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"map", "dict[rows.map(x=>missing(x)).join()].save()", row},
+		{"array", "dict[[missing,rows].join()].save()", row},
+		{"tuple", "const pair=[missing,rows] as const; dict[pair.join()].save()", row},
+		{"array element", "[missing, rows[0]][0].save()", nil},
+		{"spread", "rows[[...missing].length].save()", row},
+		{"element unknown", "rows.map(x=>missing(x))[0].save()", nil},
+		{"unknown receiver", "dict[missing.map().join()].save()", nil},
+		{"repository method", "factory.map().join().save()", row},
+		{"repository result", "dict[factory.map().join()].save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, "", head+tc.use+"\n}", tc.want) })
+	}
+}
+
+// +case=Explicit runtime globals survive regeneration of the ES declaration inventory.
+func TestEnvironmentRuntimeNames(t *testing.T) {
+	for _, path := range []string{"app.js", "app.ts"} {
+		_, report, err := cg.Build(t.Context(), "runtime", []cg.Document{
+			{Path: path, Content: []byte(`function run(input) { WebAssembly.compile(input); Iterator.from(input) }`)},
+		}, cg.Options{Level: cg.O2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(report.Diagnostics) != 0 {
+			t.Fatalf("%s: %+v", path, report.Diagnostics)
+		}
+	}
+}
+
+// +case=The same spelling is insufficient evidence for a library member or value.
+func TestSemanticEnvironmentShadowing(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "lib/types.ts", Content: []byte(`export class Date { toISOString() {} }
+export class Record { push() {} length = 1 }
+export interface Partial { id: number }`)},
+		{Path: "app/main.ts", Content: []byte(`import { Date, Record } from "../lib/types"
+import type * as domain from "../lib/types"
+export function run(row: Record, opts: domain.Partial) { new Date().toISOString(); row.push(); return row.length }`)},
+		{Path: "app/unknown.ts", Content: []byte(`export function use(x: unknown) { Record(); x.push(); return x.length }`)},
+	}
+	g, report, err := cg.Build(t.Context(), "shadow", docs, cg.Options{Level: cg.O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var targets, gaps []string
+	for _, edge := range g.Relations() {
+		if edge.Location.Path != "app/main.ts" {
+			continue
+		}
+		if edge.Kind != cg.Calls && edge.Kind != cg.Reads && edge.Kind != cg.UsesType {
+			continue
+		}
+		n, _ := g.Node(edge.Target)
+		if n.Location != nil && n.Location.Path == "lib/types.ts" && (edge.Kind != cg.UsesType || n.Name == "Partial") {
+			targets = append(targets, n.QualifiedName)
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+	}
+	for _, d := range report.Diagnostics {
+		if d.Location.Path != "app/unknown.ts" {
+			t.Errorf("unexpected gap %+v", d)
+		}
+		gaps = append(gaps, d.Message)
+	}
+	slices.Sort(targets)
+	slices.Sort(gaps)
+	if !slices.Equal(targets, []string{"Date", "Date.toISOString", "Partial", "Record.length", "Record.push"}) || !slices.Equal(gaps, []string{"Record", "length", "push"}) {
+		t.Fatalf("targets %v, gaps %v", targets, gaps)
+	}
+}
+
+// +case=External receiver types follow aliases, array elements and declared results across documents.
+func TestExternalEnvironment(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "lib/model.ts", Content: []byte(`import {Client} from "sdk"
+export type Handle = Client
+export function open(): Handle { return new Client() }
+export function payload() { return 1 }`)},
+		{Path: "app/use.ts", Content: []byte(`import {Handle, open, payload} from "../lib/model"
+import * as lib from "sdk"
+import {Client} from "sdk"
+export function run(x: Handle, list: lib.Client[], direct: import("sdk").Client, either: Client | lib.Other) {
+    const copy = x
+    copy.send(payload())
+    list[0].close()
+    direct.start()
+    either.run()
+    const other = new Client()
+    other.stop()
+    return open().status
+}`)},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "external", docs, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range report.Diagnostics {
+			t.Errorf("%s unexpected diagnostic %+v", level, d)
+		}
+		var calls []string
+		for _, edge := range g.Relations() {
+			if edge.Kind == cg.Calls {
+				target, _ := g.Node(edge.Target)
+				calls = append(calls, target.QualifiedName)
+				checkDependencyEvidence(t, g, edge.ID)
+			}
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []string{"open", "payload"}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+		if level == cg.O2 {
+			count := 0
+			for _, group := range report.Analysis.Resolutions {
+				if group.Origin == pkg.OriginExternal && group.Status == pkg.StatusResolved {
+					count += group.Count
+				}
+			}
+			if count < 12 {
+				t.Errorf("external uses %d: %+v", count, report.Analysis.Resolutions)
+			}
+		}
+	}
+}
+
+// +case=An imported spelling, an unknown result or a single union branch cannot classify the next receiver.
+func TestExternalEnvironmentBoundaries(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "app/package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "app/use.ts", Content: []byte(`import {Client} from "sdk"
+class Local { work() {} }
+export function run(c: Client, mixed: Client | Local, xs: Client[]) {
+    c.send().untyped()
+    mixed.ambiguous()
+    xs.notAnArrayMethod()
+}
+export function shadow<Client>(c: Client) { c.missing() }`)},
+		{Path: "outside/use.ts", Content: []byte(`import {Client} from "sdk"
+export function run(c: Client) { c.unclassified() }`)},
+	}
+	_, report, err := cg.Build(t.Context(), "boundaries", docs, cg.Options{Level: cg.O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps []string
+	for _, d := range report.Diagnostics {
+		if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
+			gaps = append(gaps, d.Message)
+		}
+	}
+	slices.Sort(gaps)
+	if !slices.Equal(gaps, []string{"ambiguous", "missing", "notAnArrayMethod", "unclassified", "untyped"}) {
+		t.Errorf("gaps %v: %+v", gaps, report.Diagnostics)
+	}
+}
+
+// +case=Rebinding cached source facts to a repository SDK restores all three dependency levels.
+func TestExternalEnvironmentRebind(t *testing.T) {
+	ctx := t.Context()
+	doc := cg.Document{Path: "app/main.ts", Content: []byte(`import {Client} from "sdk"
+export function run(c: Client) { c.send() }`)}
+	b, report, err := buildTestBuilder(ctx, "rebind", []cg.Document{
+		doc, {Path: "app/package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "lib/client.ts", Content: []byte(`export class Client { send() {} }`)},
+	}, cg.Options{Level: cg.O2})
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatal(err, report.Diagnostics)
+	}
+	facts, err := b.Extract(ctx, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolution := cg.ImportResolution{Document: doc.Path, Import: facts.Imports[0], Confidence: cg.Exact, Basis: "workspace_manifest"}
+	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{resolution}}); err != nil {
+		t.Fatal(err)
+	}
+	_, report, err = b.Build(ctx)
+	if err != nil || !hasDiagnostic(report, "dynamic_call") {
+		t.Fatal(err, report.Diagnostics)
+	}
+	resolution.Targets = []string{"lib/client.ts"}
+	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{resolution}}); err != nil {
+		t.Fatal(err)
+	}
+	g, report, err := b.Build(ctx)
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatal(err, report.Diagnostics)
+	}
+	for _, edge := range g.Relations() {
+		if edge.Kind == cg.Calls {
+			target, _ := g.Node(edge.Target)
+			if target.QualifiedName != "Client.send" {
+				t.Fatal(target)
+			}
+			checkDependencyEvidence(t, g, edge.ID)
+			return
+		}
+	}
+	t.Fatal("missing rebound call")
+}
+
+// +case=A repository extension of an opaque type still owns its declared fields.
+// +link=component://docs/compiler.md#语义环境
+func TestExternalEnvironmentIntersection(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "lib/model.ts", Content: []byte(`import type {Options} from "sdk"
+export interface Job { config: Options & { label: string } }`)},
+		{Path: "app/use.ts", Content: []byte(`import type {Job} from "../lib/model"
+export function run(job: Job) { return job.config.label.trim() }`)},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "extension", docs, cg.Options{Level: level})
+		if err != nil || len(report.Diagnostics) != 0 {
+			t.Fatal(level, err, report.Diagnostics)
+		}
+		var reads []string
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Reads || edge.Location.Path != "app/use.ts" {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			reads = append(reads, target.QualifiedName)
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+		slices.Sort(reads)
+		if !slices.Equal(reads, []string{"Job.config", "Job.config.label"}) {
+			t.Errorf("%s reads %v", level, reads)
+		}
+	}
+}
+
+// +case=Only a proven branch supplies a builtin receiver. A later write or an alternative path loses that evidence.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestEnvironmentInstanceGuards(t *testing.T) {
+	const src = `export function guarded(x: unknown) {
+    if (x instanceof Date) return x.toISOString()
+    if (x instanceof RegExp) return x.test("")
+    return x instanceof Error ? x.message.trim() : ""
+}
+export function caught() {
+    try { throw 0 } catch (e) { return e instanceof Error ? e.message : "" }
+}
+export function check(x: unknown, y: unknown) {
+    if (!(x instanceof Error)) return x.message.trim()
+    if (y instanceof Error) { y = 1; return y.name.trim() }
+    return y.message.trim()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		_, report, err := cg.Build(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []int
+		for _, d := range report.Diagnostics {
+			if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
+				lines = append(lines, d.Location.Line)
+			} else if d.Location.Line < 10 {
+				t.Errorf("unexpected diagnostic %+v", d)
+			}
+		}
+		slices.Sort(lines)
+		if !slices.Equal(lines, []int{10, 11, 12}) {
+			t.Fatalf("%s gaps %+v", level, report.Diagnostics)
+		}
+	}
+}
+
+// +case=Local constructors and repository subclasses retain their declared members.
+func TestEnvironmentInstanceOwners(t *testing.T) {
+	const model = `export class Row extends Error { save() {} }
+export class Other { save() {} }`
+	const api = `export {Other as Error} from "../model/items"`
+	checkModelCalls(t, model, api, `import {Error} from "../api/list"
+export function run(x:unknown){if (x instanceof Error) x.save()}`, []string{"Other.save"})
+	checkModelCalls(t, model, api, `import {Row} from "../model/items"
+export function run(x:Row){if (x instanceof Error) x.save()}`, []string{"Row.save"})
+}

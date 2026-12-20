@@ -128,6 +128,14 @@ func (x ModuleExtractor) extractModuleCalls(f *Facts, tree *gts.Tree, facts cano
 			call.Receiver = string(f.Source[recv.Start:recv.End])
 			object = NodeAtExactRange(node, uint32(recv.Start), uint32(recv.End))
 		}
+		// +tmp=Canopy can name the last identifier in (flag ? a : b)().
+		// Use the syntax operand until CallRef supplies a computed callee span.
+		// +link=component://docs/analysis.md#方法值与调用签名
+		if fn != nil && fn.Type(lang) == "parenthesized_expression" && (f.Language == "typescript" || f.Language == "tsx") {
+			call.CalleeExpression = NodeSpan(fn)
+			call.Blocked = inClosure
+			continue
+		}
 		if inClosure {
 			continue
 		}

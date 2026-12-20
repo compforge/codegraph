@@ -168,6 +168,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			switch n.Type(lang) {
 			case "identifier", "shorthand_property_identifier":
 				flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
+			case "regex":
+				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: regexpType}
 			case "string", "template_string":
 				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
 			}
@@ -207,9 +209,15 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		site := Span{Start: int(call.StartByte), End: int(call.EndByte)}
 		at := Span{Start: int(call.NameStartByte), End: int(call.NameEndByte)}
 		args := arguments[site]
-		if (call.Name == "Map" || call.Name == "Set") && call.Receiver == "" && len(f.Lexical.LookupIn(call.Name, at, ir.ValueSpace)) == 0 {
-			types.recordCollectionConstruction(collectionType(call.Name), site, args, contexts)
-			continue
+		if call.Receiver == "" && len(f.Lexical.LookupIn(call.Name, at, ir.ValueSpace)) == 0 {
+			if call.Name == "Map" || call.Name == "Set" {
+				types.recordCollectionConstruction(collectionType(call.Name), site, args, contexts)
+				continue
+			}
+			if kind := standardInstance(call.Name); kind != "" {
+				flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: kind}
+				continue
+			}
 		}
 		flow.Values[site] = ir.ValueExpr{Op: ir.ConstructedType, Name: call.Name, Qualifier: call.Receiver, Input: at, Application: site}
 		types.recordArguments(site, args)
@@ -227,7 +235,38 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		field := func(key string) *gts.Node { return n.ChildByFieldName(key, lang) }
 		types.recordExpressionContext(n)
 		switch n.Type(lang) {
-		case "assignment_expression":
+		case "enum_assignment":
+			if name, value := field("name"), field("value"); name != nil && value != nil {
+				if lit, ok := literal(value, lang, f.Source); ok {
+					flow.Values[syntax.NodeSpan(name)] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.IntrinsicType(lit.Kind), Literal: &lit}
+				}
+			}
+		case "update_expression":
+			if arg := field("argument"); arg != nil && arg.Type(lang) == "identifier" && !n.HasError() {
+				flow.Values[span] = ir.ValueExpr{Op: ir.NumericUpdate, Input: syntax.NodeSpan(arg)}
+			}
+		case "assignment_expression", "augmented_assignment_expression":
+			if n.Type(lang) == "augmented_assignment_expression" {
+				op := field("operator")
+				if op == nil || n.HasError() {
+					return
+				}
+				switch op.Text(f.Source) {
+				case "+=", "-=", "*=", "/=", "%=", "**=":
+					if left, right := field("left"), field("right"); left != nil && right != nil && left.Type(lang) == "identifier" {
+						flow.Values[span] = ir.ValueExpr{Op: ir.NumericUpdate, Input: syntax.NodeSpan(left), Alternative: operand(right)}
+					}
+					return
+				case "??=":
+					if left, right := field("left"), field("right"); left != nil && right != nil {
+						flow.NonNull[syntax.NodeSpan(left)] = true
+						flow.Values[span] = ir.ValueExpr{Op: ir.ChoiceValue, Input: operand(left), Alternative: operand(right)}
+					}
+				case "||=", "&&=":
+				default:
+					return
+				}
+			}
 			left, right := field("left"), field("right")
 			if left != nil && right != nil && acceptsContext(right.Type(lang)) {
 				switch left.Type(lang) {
@@ -329,7 +368,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				return
 			}
 			switch n.Parent().Type(lang) {
-			case "arguments", "array", "assignment_expression", "public_field_definition", "return_statement":
+			case "arguments", "array", "assignment_expression", "public_field_definition", "return_statement", "parenthesized_expression", "binary_expression", "ternary_expression":
 				flow.Values[span] = ir.ValueExpr{Op: ir.FunctionType, Input: span}
 				if field("return_type") != nil {
 					types.recordFunctionType(n)
@@ -418,13 +457,21 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			flow.FieldInitializers[at] = site
 		case "lexical_declaration":
-			if k := field("kind"); k == nil || k.Text(f.Source) != "const" {
+			k := field("kind")
+			if k == nil {
+				return
+			}
+			constant := k.Text(f.Source) == "const"
+			if !constant && k.Text(f.Source) != "let" {
 				return
 			}
 			for i := 0; i < n.NamedChildCount(); i++ {
 				d := n.NamedChild(i)
 				name, value := d.ChildByFieldName("name", lang), d.ChildByFieldName("value", lang)
 				if name == nil || value == nil {
+					continue
+				}
+				if !constant && name.Type(lang) != "object_pattern" && name.Type(lang) != "array_pattern" {
 					continue
 				}
 				at := syntax.NodeSpan(name)
@@ -446,22 +493,28 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			yes, no := field("consequence"), field("alternative")
 			if n.Type(lang) == "binary_expression" {
 				op := field("operator")
-				if op == nil {
-					return
-				}
-				if op.Text(f.Source) == "+" && !n.HasError() {
-					if result := types.addition(field("left"), field("right")); result.Op != 0 {
-						flow.Values[span] = result
-					}
-					return
-				}
-				if op.Text(f.Source) != "??" {
-					return
-				}
 				yes, no = field("left"), field("right")
-				if yes != nil {
-					flow.NonNull[syntax.NodeSpan(yes)] = true
+				if op == nil || yes == nil || no == nil || n.HasError() {
+					return
 				}
+				operator := op.Text(f.Source)
+				switch operator {
+				case "+", "-", "*", "/", "%", "**":
+					expr := ir.ValueExpr{Op: ir.ArithmeticValue, Input: operand(yes), Alternative: operand(no)}
+					if operator == "+" {
+						expr.Op = ir.AddValue
+					}
+					flow.Values[span] = expr
+					return
+				case "??", "||", "&&":
+				default:
+					return
+				}
+				types.logicalContext(span, operator, yes, no, operand)
+				if operator != "??" {
+					return
+				}
+				flow.NonNull[syntax.NodeSpan(yes)] = true
 			}
 			if yes == nil || no == nil {
 				return
@@ -500,8 +553,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				flow.Values[span] = ir.ValueExpr{Op: ir.AwaitValue, Name: "then", Input: site}
 			}
 			switch fn.Type(lang) {
-			case "call_expression":
-				// In factory()() the inner application supplies the callable.
+			case "call_expression", "parenthesized_expression":
+				// The complete expression supplies the signature, including every choice branch.
 				flow.Values[site] = ir.ValueExpr{Op: ir.CallResult, Input: syntax.NodeSpan(fn)}
 			case "identifier":
 				name, at := fn.Text(f.Source), operand(fn)
@@ -591,35 +644,6 @@ func (r *typeReader) recordObjectMembers(span Span, body *gts.Node, members map[
 			objects[span][name] = append(objects[span][name], idx)
 		}
 	}
-}
-
-// +spec=A string operand guarantees concatenation. With a numeric literal
-// and an untyped operand either addition or concatenation can succeed.
-// +link=component://docs/analysis.md#表达式类型
-func (r *typeReader) addition(left, right *gts.Node) ir.ValueExpr {
-	kind := func(n *gts.Node) ir.IntrinsicType {
-		switch n.Type(r.lang) {
-		case "string", "template_string":
-			return ir.String
-		case "number":
-			if !strings.HasSuffix(n.Text(r.f.Source), "n") {
-				return ir.Number
-			}
-		}
-		return ""
-	}
-	a, b := kind(left), kind(right)
-	text := ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
-	number := ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.Number}
-	switch {
-	case a == ir.String || b == ir.String:
-		return text
-	case a == ir.Number && b == ir.Number:
-		return number
-	case a == ir.Number || b == ir.Number:
-		return ir.ValueExpr{Op: ir.CompoundType, Compound: &ir.Composition[ir.ValueExpr]{Kind: ir.Union, Parts: []ir.ValueExpr{number, text}}}
-	}
-	return ir.ValueExpr{}
 }
 
 // +spec=Holes and spreads cannot be treated as ordinary elements or as an empty literal.
@@ -735,7 +759,7 @@ func (r *typeReader) bindObjectRest(pattern, rest *gts.Node, count int) {
 		case "object_assignment_pattern":
 			key = key.ChildByFieldName("left", r.lang)
 		}
-		name, ok := r.objectKey(key)
+		name, ok := objectKey(key, r.lang, r.f.Source)
 		if !ok {
 			return
 		}

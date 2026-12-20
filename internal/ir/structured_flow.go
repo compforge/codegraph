@@ -64,7 +64,7 @@ const (
 )
 
 // The selector is evaluated once before dispatch. Tag identifies the
-// tested storage. Only literal dispatch can safely refine that storage.
+// tested storage. Dispatch can refine it only when all labels are proven constants.
 type FlowSwitch struct {
 	Site  Span
 	Tag   *Guard

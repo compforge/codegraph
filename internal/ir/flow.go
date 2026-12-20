@@ -56,10 +56,11 @@ type FlowVariable struct {
 }
 
 // A guard relates a predicate to the storage tested by this branch.
-// Operand identifies the class expression before name and type binding.
+// Operand identifies a class or constant expression before name and type binding.
 type Guard struct {
 	Variable FlowVariable
 	Operand  Span
+	Dispatch *FlowSwitch // ordered labels must all bind before refining the selector
 	Predicate
 }
 

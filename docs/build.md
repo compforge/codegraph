@@ -100,7 +100,7 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 | 语言 | 判断依据 | 仍需尝试仓内绑定的情况 |
 |---|---|---|
 | [Go](../internal/language/adapters/golang/external.go) | 导入方的模块已知时，检查本轮全部 `go.mod` 和模块提示 | 其他已提供模块、相对导入、属于仓内模块但尚缺文件的路径 |
-| [JS / TS / TSX](../internal/language/adapters/ecmascript/module_resolver.go) | 所在目录或祖先的 `package.json`、仓内包名和入口映射。`node:` 可直接识别 | 相对路径、仓内 workspace 包、显式映射及尚不能排除的路径别名 |
+| [JS / TS / TSX](../internal/language/adapters/ecmascript/module_resolver.go) | 所在目录或祖先的 `package.json`、仓内包名和入口映射。TS / TSX 也可用[声明环境](languages.md#声明环境)中的精确模块名。`node:` 可直接识别 | 相对路径、仓内 workspace 包、显式映射及尚不能排除的路径别名 |
 | [Python](../internal/language/adapters/python/external.go) | 所在目录或祖先的 `pyproject.toml` 和本轮可见的顶层模块、包 | 相对导入、已有模块或包、显式映射和已提供的 gitlink 边界 |
 
 只跳过能归为外部的使用。`fmt.Println(lib.Work())` 仍要解析实参里的 `lib.Work()`。

@@ -118,7 +118,7 @@ func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.Bra
 	if operator == "==" || operator == "!=" {
 		return nil
 	}
-	if right != nil && right.Type(r.lang) == "member_expression" {
+	if right != nil && right.Type(r.lang) == "member_expression" && (left == nil || left.Type(r.lang) != "member_expression") {
 		left, right = right, left
 	}
 	return r.discriminant(left, right, operator == "!==")
@@ -173,11 +173,31 @@ func (r flowReader) discriminant(access, value *gts.Node, exclude bool) *ir.Bran
 	if access == nil || access.Type(r.lang) != "member_expression" {
 		return nil
 	}
-	tag, ok := literal(value, r.lang, r.file.Source)
-	if !ok {
+	test := r.memberTest(access, ir.Predicate{Kind: ir.LiteralMatch}, exclude)
+	if test == nil || !r.setTag(&test.Guard, value) {
 		return nil
 	}
-	return r.memberTest(access, ir.Predicate{Kind: ir.LiteralMatch, Values: ir.LiteralSet{tag: {}}}, exclude)
+	return test
+}
+
+func (r flowReader) setTag(guard *ir.Guard, value *gts.Node) bool {
+	if tag, ok := literal(value, r.lang, r.file.Source); ok {
+		guard.Values = ir.LiteralSet{tag: {}}
+		return true
+	}
+	if !r.namedConstant(value) {
+		return false
+	}
+	guard.Operand = syntax.NodeSpan(value)
+	return true
+}
+
+func (r flowReader) namedConstant(n *gts.Node) bool {
+	if n == nil || n.Type(r.lang) != "member_expression" || n.ChildByFieldName("optional_chain", r.lang) != nil {
+		return false
+	}
+	obj, key := n.ChildByFieldName("object", r.lang), n.ChildByFieldName("property", r.lang)
+	return obj != nil && obj.Type(r.lang) == "identifier" && key != nil && key.Type(r.lang) == "property_identifier"
 }
 
 func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *ir.BranchTest {

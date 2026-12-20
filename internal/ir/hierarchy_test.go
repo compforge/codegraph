@@ -112,3 +112,29 @@ func TestGenericBasePath(t *testing.T) {
 		})
 	}
 }
+
+// +case=Only a unique chain of extends clauses inherits an external instance model.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationEnvironmentHierarchy(t *testing.T) {
+	base, mid, child := DeclarationRef("a", 0), DeclarationRef("a", 1), DeclarationRef("a", 2)
+	contract, branch := DeclarationRef("a", 3), DeclarationRef("a", 4)
+	cycle := DeclarationRef("a", 5)
+	idx := NewIndex(map[string]Facts{})
+	idx.Edges = []Edge{
+		{Source: child, Target: mid, Kind: "extends"},
+		{Source: mid, Target: base, Kind: "extends"},
+		{Source: mid, Target: contract, Kind: "implements"},
+		{Source: contract, Target: base, Kind: "implements"},
+		{Source: branch, Target: mid, Kind: "extends"},
+		{Source: branch, Target: contract, Kind: "extends"},
+		{Source: cycle, Target: cycle, Kind: "extends"},
+	}
+	g := &Graph{Index: idx, DeclarationBases: map[Ref]string{base: "tool"}}
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[Ref]string{base: "tool", mid: "tool", child: "tool"}
+	if !reflect.DeepEqual(g.DeclarationBases, want) {
+		t.Fatalf("bases = %v, want %v", g.DeclarationBases, want)
+	}
+}

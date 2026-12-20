@@ -63,7 +63,13 @@ func (b *builder) dispatch(at int, s *ir.FlowSwitch, entries []int, dst targets)
 			if at < 0 {
 				return -1
 			}
-			entries[i], at = b.Split(at, c.Site, nil, true)
+			var guard *ir.Guard
+			if s.Tag != nil && s.Tag.Kind == ir.LiteralMatch {
+				match := *s.Tag
+				match.Operand, match.Dispatch = c.Site, s
+				guard = &match
+			}
+			entries[i], at = b.Split(at, c.Site, guard, true)
 			continue
 		}
 		if !duplicate {

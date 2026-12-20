@@ -142,13 +142,13 @@ func (v *ValueFlow) AccessPath(at Span) (Span, string) {
 	}
 }
 
-// HasOperand reports whether detached syntax can seed receiver inference.
+// HasOperand reports whether syntax can seed a receiver independently of reaching writes.
 func (v *ValueFlow) HasOperand(site Span) bool {
 	if v == nil {
 		return false
 	}
-	_, expr := v.Values[site]
-	return expr || v.Contexts[site].Kind == ParameterContext
+	expr, ok := v.Values[site]
+	return ok && !expr.InitializerOnly || v.Contexts[site].Kind == ParameterContext
 }
 
 // +spec=A read depends on the operands of all its reaching writes. A path
@@ -267,21 +267,22 @@ const (
 
 // Unsupported expressions have no entry, so a missing type never becomes a name search.
 type ValueExpr struct {
-	Op         ValueOp
-	Literal    *Literal
-	Expression *TypeExpression
-	Intrinsic  IntrinsicType
-	Iteration  IterationMode
-	Spread     bool // A spread terminates the proven positional arguments of a call.
-	Position   int  // zero-based literal index or destructuring slot
-	Compound   *Composition[ValueExpr]
+	Op              ValueOp
+	Literal         *Literal
+	Expression      *TypeExpression
+	Intrinsic       IntrinsicType
+	Iteration       IterationMode
+	InitializerOnly bool // A projected write shares the binding token but cannot seed its declaration type.
+	Spread          bool // A spread terminates the proven positional arguments of a call.
+	Position        int  // zero-based literal index or destructuring slot
+	Compound        *Composition[ValueExpr]
 	// Nullable marks a type path through a union with null or undefined.
 	Nullable bool
 	Optional bool // The declaring member can be absent independently of its value type.
 	// Application identifies the type expression or call that supplies ordered arguments.
 	Application     Span
 	Input           Span
-	Alternative     Span // second operand of a ChoiceValue
+	Alternative     Span // second operand of a choice or binary operation
 	Selector        Span // member token or the index expression of an element read
 	Name, Qualifier string
 	// Layers are ordered from outermost to innermost, so promises
@@ -321,6 +322,9 @@ const (
 	AliasValue
 	DefaultValue // The initializer supplies a type, but a caller can supply a different value.
 	ChoiceValue
+	AddValue        // String concatenation or numeric addition.
+	ArithmeticValue // Arithmetic without concatenation.
+	NumericUpdate   // Read-modify-write preserving a proven number.
 	CallResult
 	ElementValue
 	MemberValue
@@ -356,4 +360,5 @@ const (
 	ParameterContext
 	ReturnContext
 	TransparentContext
+	FallbackContext // Use the left operand's value type when the choice has no outer contract.
 )

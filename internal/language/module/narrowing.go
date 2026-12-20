@@ -41,7 +41,7 @@ func (v *valueResolver) runtimeKinds(t ir.Type) ir.RuntimeKinds {
 		}
 		return ir.MayBeObject | ir.MayBeFunction | ir.MayBeArray
 	}
-	if model := v.library.Types[t.Intrinsic]; model.Properties != nil || model.Constructor != nil {
+	if model := v.library.Types[t.Intrinsic]; model.Closed || model.Constructor != nil {
 		return ir.MayBeObject
 	}
 	return ir.MayBePresent
@@ -57,7 +57,8 @@ func (v *valueResolver) shapeSite(t ir.Type) ir.ExpressionKey {
 }
 
 func (v *valueResolver) directProperties(t ir.Type) map[string]bool {
-	if fields := v.library.Types[t.Intrinsic].Properties; len(t.Layers) == 0 && fields != nil {
+	if model := v.library.Types[t.Intrinsic]; len(t.Layers) == 0 && model.Closed {
+		fields := model.Properties
 		props := make(map[string]bool, len(fields))
 		for name := range fields {
 			props[name] = true
@@ -72,7 +73,7 @@ func (v *valueResolver) directProperties(t ir.Type) map[string]bool {
 }
 
 func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, error) {
-	if field := v.libraryMember(t, member).Properties[member]; field != nil {
+	if _, _, field := v.libraryMember(t, member); field != nil {
 		return types.LiteralDomain(*field, v.graph.Values.Charge)
 	}
 	if site := t.Structural; site.Path != "" {
@@ -109,5 +110,6 @@ func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, er
 	if err != nil {
 		return nil, err
 	}
-	return types.LiteralDomain(field, v.graph.Values.Charge)
+	p := types.Projection{Read: v.writtenType, Charge: v.graph.Values.Charge}
+	return p.TagDomain(field)
 }

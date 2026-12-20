@@ -20,7 +20,7 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 		case "class":
 			return ir.TypeSet{v.classType(target)}
 		case "enum":
-			return ir.TypeSet{{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence, Layers: []ir.TypeLayer{ir.EnumValueLayer}}}
+			return ir.TypeSet{v.enumType(target)}
 		}
 		confidence = target.Confidence
 	}
@@ -34,4 +34,8 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 	t := types[0]
 	t.Confidence = t.Confidence.Weaker(confidence)
 	return ir.TypeSet{t}
+}
+
+func (v *valueResolver) enumType(target bindingTarget) ir.Type {
+	return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence, Layers: []ir.TypeLayer{ir.EnumValueLayer}}
 }

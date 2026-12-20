@@ -129,7 +129,7 @@ func (v *valueResolver) collectInferenceConstraints(owner ir.SourceLocation, pat
 						}
 						field = ir.ValueExpr{Op: ir.FunctionType, Input: d.NameSpan}
 					}
-					if err := project(field, ir.TypeProjection{Property: name}); err != nil {
+					if err := project(field, ir.TypeProjection{Property: name, Optional: !t.Presence.Required(!field.Optional)}); err != nil {
 						return err
 					}
 				}
