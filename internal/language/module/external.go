@@ -213,5 +213,14 @@ func (v *valueResolver) unavailableImport(f ir.Facts, name string, at ir.Span, s
 		return false
 	}
 	ext, ok := f.External.(externalUses)
-	return ok && (ext.Import(i) || ext.unclassified[i] && len(v.namespaces.ModulePaths(f, f.Imports[i])) == 0)
+	if !ok || !ext.Import(i) {
+		return ok && ext.unclassified[i] && len(v.namespaces.ModulePaths(f, f.Imports[i])) == 0
+	}
+	// +spec=A modeled import is not an opaque key. Wait for its actual
+	// type, including any nullability or guard at the read.
+	// +link=component://docs/analysis.md#索引签名
+	if space == ir.TypeSpace {
+		return !declarationType(externalDeclaration(f, name, "", at, typeDeclarations).Type).Known()
+	}
+	return !declarationType(externalDeclaration(f, name, "", at, valueDeclarations).Value).Known()
 }

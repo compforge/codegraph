@@ -190,3 +190,62 @@ export function run(c:Child, row:Row, args:string[]){
 		}
 	}
 }
+
+// +case=External optional properties are visible on reads. A nullable key
+// needs a guard before it can identify a local receiver through an index.
+// +link=component://docs/languages.md#声明环境
+func TestOptionalDeclarationReads(t *testing.T) {
+	const src = `import {type Tool, disabled} from "tools/api"
+import {Row} from "../model"
+export function run(tool:Tool, table:Record<string, Row>) {
+  table[tool.key].save()
+  if (tool.key) table[tool.key].save()
+  tool.child?.label.trim()
+  tool.data.unknown()
+  tool.data()
+  tool.missing
+  table[disabled]?.save()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
+		env := opts.ResolutionContext.TypeScriptDeclarations
+		env.Modules["tools/api"] = map[string]cg.DeclarationBinding{
+			"Tool": {Type: "tool"}, "disabled": {Value: "boolean"},
+		}
+		env.Types["tool"] = cg.DeclarationMembers{OptionalProperties: map[string]string{
+			"key": "string", "child": "host", "data": "?",
+		}}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
+		g, report, err := cg.Build(t.Context(), "decl", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range report.Diagnostics {
+			got = append(got, d.Message)
+		}
+		slices.Sort(got)
+		want := []string{"data", "save", "save", "unknown"}
+		if level == cg.O2 {
+			want = []string{"data", "missing", "save", "save", "unknown"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s diagnostics %+v", level, report.Diagnostics)
+		}
+		calls := 0
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Calls {
+				n, _ := g.Node(rel.Target)
+				if n.QualifiedName != "Row.save" || rel.Location.Line != 5 {
+					t.Errorf("unexpected call %s at %+v", n.QualifiedName, rel.Location)
+				}
+				checkDependencyEvidence(t, g, rel.ID)
+				calls++
+			}
+		}
+		if calls != 1 {
+			t.Errorf("%s got %d calls", level, calls)
+		}
+	}
+}

@@ -639,7 +639,15 @@ node semantics/typescript/declarations.mjs ./types/runtime.d.ts tools=./vendor/t
 
 未指定包名的入口用于全局声明和 `declare module`。
 生成器也解析 `declare global` 中的 `export import` 别名，保留其目标的可见成员。模块内的局部导入不会因此成为全局名。带包名的入口还提取该模块的导出。
-生成器按编译器的模块规则读取可达声明和包清单，忽略通配模块和可选或非公开成员。
+也可以把显式选择的模块名映射到同一个包清单。以下命令只请求根入口和 `tools/io` 两个入口。
+
+```sh
+node semantics/typescript/declarations.mjs tools=./vendor/tools/package.json tools/io=./vendor/tools/package.json > declarations.json
+```
+
+清单的 `name` 必须匹配包名。TypeScript 在 Bundler 模式下按 import 条件解析 `exports`，包括匹配具体子路径的模式。
+没有 `exports` 的包使用目录或相对子路径解析。多个公开入口可共用声明文件。
+未导出、没有声明或指向包外的入口会报错。生成器只读取可达的声明和包清单，忽略通配模块、可选方法及非公开成员。
 调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
 Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。
 
@@ -660,9 +668,12 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 例如 `tool.add(make()).text().trim()` 中，若 `add` 的所有重载均返回同一外部类型，
 `text` 返回字符串，分析器就能把前两步归为 external，最后一步归为 builtin。
 `make` 的仓内依赖独立解析。
-摘要区分类型和值，保留构造结果、直接函数返回类型、必选成员、字符串、数字、布尔值，
+摘要区分类型和值，保留构造结果、直接函数返回类型、必选成员、可选属性、字符串、数字、布尔值，
 以及一层数组或 Promise。生成器从导出和全局类型向外展开两层，复用已有记录以表示递归。
-`?` 表示缺少可传播的类型。重新生成摘要即可保留以下调用信息。
+可选属性单独记录在 `optionalProperties`，旧摘要缺少该字段时按空集合处理。
+例如 `key?: string` 的读取有外部声明，值仍可能缺失。通过判空后，`table[tool.key]` 可以按字符串索引求值。
+`?` 表示缺少可传播的类型，只能解释这次读取，无法据此推导下一级成员或调用目标。
+重载结果的比较也区分必选属性和可选属性。重新生成摘要即可保留以下调用信息。
 
 - 重载返回类型不一致时，按实参数量筛选。只有剩余签名的结果来源一致时才继续传播。
   没有匹配、结果冲突或含 spread 时保留未知。这里不按实参类型做重载决议。

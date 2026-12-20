@@ -98,3 +98,31 @@ func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
 		t.Fatal("snapshot retained caller-owned signatures")
 	}
 }
+
+// +case=Optional properties share the snapshot and budget of required members.
+// +link=component://docs/languages.md#声明环境
+func TestOptionalDeclarationProperties(t *testing.T) {
+	optional := map[string]string{"key": "string"}
+	model := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"item": {
+		Properties: map[string]string{"id": "number"}, Methods: map[string]string{"read": "?"},
+		OptionalProperties: optional,
+	}}}
+	if _, err := copyDeclarations(model, 3); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(optional, "key")
+	if frozen.Types["item"].OptionalProperties["key"] != "string" {
+		t.Fatal("optional properties were not frozen")
+	}
+	for name, ref := range map[string]string{"id": "string", "read": "string", "other": "missing"} {
+		optional[name] = ref
+		if _, err := copyDeclarations(model, 4); err == nil {
+			t.Errorf("accepted invalid optional property %s", name)
+		}
+		delete(optional, name)
+	}
+}

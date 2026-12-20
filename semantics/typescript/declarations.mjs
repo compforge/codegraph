@@ -1,7 +1,7 @@
 // Compile an explicitly selected declaration environment. Only declarations,
 // package metadata and the compiler's ES library participate.
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url));
@@ -16,7 +16,8 @@ function shareOverloadResults(types, groups) {
   // Start with all references alike, then split classes by the previous
   // round's member targets. Recursive models need no recursive traversal.
   const models = Object.entries(types).map(([id, model]) => ({
-    id, model, properties: Object.keys(model.properties).sort(), methods: Object.keys(model.methods).sort(),
+    id, model, properties: Object.keys(model.properties).sort(),
+    optional: Object.keys(model.optionalProperties ?? {}).sort(), methods: Object.keys(model.methods).sort(),
   }));
   let classes = new Map();
   const resultKey = ref => ref.replace(/\bt\d+\b/, id => classes.get(id) ?? "*");
@@ -24,10 +25,11 @@ function shareOverloadResults(types, groups) {
   // depth. Never use a partial partition as proof of equivalence.
   for (let round = 0; round < 32; round++) {
     const next = new Map(), representatives = new Map();
-    for (const { id, model, properties, methods } of models) {
+    for (const { id, model, properties, optional, methods } of models) {
       const key = JSON.stringify([
         classes.get(id),
         properties.map(name => [name, resultKey(model.properties[name])]),
+        optional.map(name => [name, resultKey(model.optionalProperties[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
           model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, resultKey(s.result)])]),
       ]);
@@ -60,29 +62,60 @@ function shareOverlappingResults(group, resultKey) {
   }
 }
 
+// +spec=Only the requested public specifier selects a declaration. Use the
+// compiler's import conditions and reject fallbacks into another package.
+// +link=component://docs/languages.md#声明环境
+function packageEntry(specifier, manifest, options, host) {
+  if (!host.fileExists(manifest)) throw new Error("Missing package manifest " + manifest);
+  const { name, exports } = JSON.parse(host.readFile(manifest));
+  if (typeof name !== "string" || !name || (specifier !== name && !specifier.startsWith(name + "/")) ||
+      specifier.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) {
+    throw new Error("Invalid package entry " + specifier + " for " + manifest);
+  }
+  // A package with exports resolves its own name. Legacy packages use the
+  // directory entry (types, typings or index) or a relative subpath.
+  const subpath = specifier === name ? "./" : "." + specifier.slice(name.length);
+  const request = exports === undefined ? subpath : specifier;
+  const root = dirname(manifest);
+  const inside = path => {
+    const parts = relative(root, path).split(sep);
+    return parts[0] !== ".." && !parts.includes("node_modules");
+  };
+  const local = {
+    fileExists: p => inside(p) && host.fileExists(p),
+    readFile: p => inside(p) ? host.readFile(p) : undefined,
+    directoryExists: p => inside(p) && host.directoryExists(p),
+  };
+  const result = ts.resolveModuleName(request, manifest, options, local).resolvedModule;
+  if (!result) throw new Error("No declaration for " + specifier + " in " + manifest);
+  return result.resolvedFileName;
+}
+
 export function declarations(entries) {
   const options = {
     types: [], strict: true, lib: ["lib.es2023.d.ts"], target: ts.ScriptTarget.ES2023,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     skipLibCheck: true, noEmit: true,
   };
-  const files = new Map();
-  const names = new Set();
-  for (const entry of entries) {
-    const split = entry.indexOf("=");
-    const name = split < 0 ? "" : entry.slice(0, split);
-    const path = resolve(entry.slice(split + 1));
-    if (!/\.d\.[cm]?ts$/.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
-    if ((name && names.has(name)) || files.has(path)) throw new Error("Duplicate entry " + entry);
-    files.set(path, name);
-    names.add(name);
-  }
-  if (!files.size) throw new Error("Usage: node declarations.mjs [package=]path.d.ts ...");
   const host = ts.createCompilerHost(options);
   const allowed = p => /(?:\.d\.[cm]?ts|package\.json)$/.test(p);
   host.fileExists = p => allowed(p) && ts.sys.fileExists(p);
   host.readFile = p => allowed(p) ? ts.sys.readFile(p) : undefined;
-  const program = ts.createProgram([...files.keys()], options, host);
+  const files = new Set();
+  const named = new Map();
+  for (const entry of entries) {
+    const split = entry.indexOf("=");
+    const name = split < 0 ? "" : entry.slice(0, split);
+    const input = resolve(entry.slice(split + 1));
+    const path = name && basename(input) === "package.json" ? packageEntry(name, input, options, host) : input;
+    if (!/\.d\.[cm]?ts$/.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
+    // Several public specifiers may point to the same declaration file.
+    if (named.has(name) || (!name && files.has(path))) throw new Error("Duplicate entry " + entry);
+    files.add(path);
+    if (name) named.set(name, path);
+  }
+  if (!files.size) throw new Error("Usage: node declarations.mjs [module=]path.d.ts | module=path/package.json ...");
+  const program = ts.createProgram([...files], options, host);
   const error = program.getSyntacticDiagnostics()[0];
   if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   const checker = program.getTypeChecker();
@@ -170,8 +203,7 @@ export function declarations(entries) {
 
   const exportsOf = s => Object.fromEntries(checker.getExportsOfModule(s).map(x => [x.name, binding(x)]));
   const modules = Object.create(null);
-  for (const [path, name] of files) {
-    if (!name) continue;
+  for (const [name, path] of named) {
     const s = checker.getSymbolAtLocation(program.getSourceFile(path));
     if (!s) throw new Error("Expected a module declaration: " + path);
     modules[name] = exportsOf(s);
@@ -192,10 +224,17 @@ export function declarations(entries) {
   }
   for (const { id, t, depth } of pending) {
     const methods = Object.create(null), properties = Object.create(null), overloads = Object.create(null);
+    const optionalProperties = Object.create(null);
     for (const member of t.getProperties()) {
-      if (!member.declarations?.length || member.flags & ts.SymbolFlags.Optional || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
+      if (!member.declarations?.length || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
       if (member.declarations.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.NonPublicAccessibilityModifier)) continue;
       const value = checker.getTypeOfSymbolAtLocation(member, member.declarations[0]);
+      if (member.flags & ts.SymbolFlags.Optional) {
+        if (member.flags & ts.SymbolFlags.Property) {
+          optionalProperties[member.name] = ref(checker.getNonNullableType(value), depth + 1);
+        }
+        continue;
+      }
       const calls = value.getCallSignatures();
       if (calls.length) {
         const { common, alternatives } = callable(calls, depth + 1, true);
@@ -204,6 +243,7 @@ export function declarations(entries) {
       } else properties[member.name] = ref(value, depth + 1);
     }
     types[id] = { methods, properties };
+    if (Object.keys(optionalProperties).length) types[id].optionalProperties = optionalProperties;
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }
   shareOverloadResults(types, overloadGroups);
