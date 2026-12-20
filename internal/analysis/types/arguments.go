@@ -111,6 +111,17 @@ func (p *argumentMatcher) projectType(site ir.ExpressionKey, t ir.Type, step ir.
 		return p.Yield(t, step.Iteration)
 	}
 	if step.Index {
+		// +spec=Enumeration joins values, so a fresh empty alternative
+		// contributes no elements. Every other branch must supply a type.
+		// +link=component://docs/analysis.md#索引签名
+		if step.Key == "" && isUnion(t) {
+			return p.Distribute(t, func(part ir.Type) (ir.Type, error) {
+				if part.Fresh && p.EmptyAlternative != nil && p.EmptyAlternative(site, part.Structural) {
+					return ir.Type{Intrinsic: ir.Never, Confidence: part.Confidence}, nil
+				}
+				return p.Key(part, "")
+			})
+		}
 		return p.Key(t, step.Key)
 	}
 	if len(t.Layers) != 0 {

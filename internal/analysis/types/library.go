@@ -141,6 +141,13 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 		if len(c.Arguments) == 0 || missingCallback && (!c.mapsArgument() || c.Spread) {
 			return ir.Type{}, nil
 		}
+		// +spec=A fixed result or tuple position can be read before its
+		// sibling type argument. Keep the call as the substitution site.
+		// +link=component://docs/analysis.md#库签名实例化
+		if !c.Explicit && c.Method.Collect == 0 && slot == 0 && !result.Parameter.Valid() {
+			frames = ir.TypeMapper{{TypeReference: ir.TypeReference{Application: c.Site}}}
+			break
+		}
 		arg, err := e.Read(ir.ExpressionKey{Path: c.Site.Path, Span: c.Site.Span, Role: ir.TypeArgument, Slot: slot})
 		if err != nil || !arg.Known() {
 			return ir.Type{}, err

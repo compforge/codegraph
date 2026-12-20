@@ -89,16 +89,28 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 			allowed &= p.Kinds
 			continue
 		}
+		// A direct match also establishes the runtime category, even
+		// when the original type is an open primitive or unknown.
+		matched := p.Kind == ir.LiteralMatch && p.Positive
+		if matched && p.Member == "" && p.Path == path {
+			if err := r.Values.Charge(len(p.Values)); err != nil {
+				return ir.Type{}, err
+			}
+			var kinds ir.RuntimeKinds
+			for value := range p.Values {
+				kinds |= (Projection{}).runtimeKinds(ir.Type{Intrinsic: ir.IntrinsicType(value.Kind)})
+			}
+			allowed &= kinds
+		}
 		// A successful chain cannot have short-circuited on an ancestor.
 		// A comparison that still accepts undefined gives no such proof.
 		defined := p.Kind == ir.RuntimeCheck && p.Kinds&ir.MayBeUndefined == 0
-		matched := p.Kind == ir.LiteralMatch && p.Positive
 		if (defined || matched) && (path == "" || p.Path == path || strings.HasPrefix(p.Path, path+".")) {
 			allowed &= ir.MayBePresent
 		}
 		// A tag can select a union branch, but cannot further narrow
 		// a single declaration or an element behind a container layer.
-		if t.Compound == nil || len(t.Layers) != 0 || p.Path != path || p.Member == "" {
+		if t.Compound == nil || len(t.Layers) != 0 || p.Path != path || p.Member == "" && p.Kind != ir.LiteralMatch {
 			continue
 		}
 		k := key{p.Member, p.Kind == ir.PropertyPresence}
@@ -241,7 +253,16 @@ func (r Refinement) matches(t ir.Type, tests []ir.Predicate) (bool, error) {
 	if t.Presence == ir.OptionalMembers {
 		return true, nil
 	}
-	domain, err := r.Domain(t, first.Member)
+	// +spec=Compare the binding itself only for singleton alternatives.
+	// Excluding one literal cannot eliminate an open primitive.
+	// +link=component://docs/analysis.md#控制流与类型收窄
+	var domain []ir.Literal
+	var err error
+	if first.Member == "" {
+		domain, err = LiteralDomain(t, r.Values.Charge)
+	} else {
+		domain, err = r.Domain(t, first.Member)
+	}
 	if err != nil || len(domain) == 0 {
 		return true, err
 	}

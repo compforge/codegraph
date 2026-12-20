@@ -177,6 +177,14 @@ export function run(x:Row|number, y:Row|string|boolean, box:{item:Row|number}, o
 		name, body string
 		want       []string
 	}{
+		{"literal fallback", `const k:string|true=missing; const db:Record<string,Row>=missing; const id=k===true?"default":k; db[id].save()`, row},
+		{"literal reversed", `const r:Row|"absent"=missing; if("absent"!==r)r.save()`, row},
+		{"literal early exit", `const r:Row|0=missing; if(r===0)return; r.save()`, row},
+		{"literal match", `const k:string|true=missing; const db:Record<string,Row>=missing; if(k==="a")db[k].save()`, row},
+		{"literal impossible", `const r:Row|0=missing; if(r===1)r.save()`, nil},
+		{"literal loose", `const r:Row|0=missing; if(r!=0)r.save()`, nil},
+		{"literal open", `const r:Row|boolean=missing; if(r!==true)r.save()`, nil},
+		{"literal rebound", `let r:Row|false=missing; if(r!==false){r=false;r.save()}`, nil},
 		{"alias typeof", `const numeric=typeof x==="number"; if(numeric)return; x.save()`, row},
 		{"alias array", `const z:Row|Other[]=missing; const many=Array.isArray(z); if(!many)z.save()`, row},
 		{"early exit", `if(typeof x==="number")return; x.save()`, row},

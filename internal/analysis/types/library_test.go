@@ -133,3 +133,38 @@ func TestLibraryStateSource(t *testing.T) {
 		}
 	}
 }
+
+// +case=Reading a fixed tuple slot must not depend on the inferred slot.
+// +link=component://docs/analysis.md#库签名实例化
+func TestLibraryResultSlotDemand(t *testing.T) {
+	budget := ir.NewValueGraph(100)
+	text := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
+	param := ir.Type{Parameter: ir.TypeParameter{Model: true}, Confidence: ir.Constrained}
+	site := ir.SourceLocation{Path: "app", Span: ir.Span{Start: 1, End: 21}}
+	call := LibraryCall{
+		Method: ir.LibraryMethod{Signature: ir.Signature{
+			Results:              []ir.Type{ArrayOf(TupleOf(text, param))},
+			InferenceConstraints: ir.SlotConstraints{0: {{Argument: 0}}},
+		}},
+		Site: site, Arguments: []ir.Span{{Start: 9, End: 20}},
+	}
+	reads := 0
+	e := Evaluation{Projection: Projection{Charge: budget.Charge, Read: func(key ir.ExpressionKey) (ir.Type, error) {
+		if key != (ir.ExpressionKey{Path: site.Path, Span: site.Span, Role: ir.TypeArgument}) {
+			t.Fatalf("unexpected argument %v", key)
+		}
+		reads++
+		return ir.Type{}, nil
+	}}}
+	result, err := call.Result(&e, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := ArrayElement(result)
+	if key, err := e.Index(entry, 0); err != nil || !key.SameType(text) || reads != 0 {
+		t.Fatalf("key %v, reads %d, err %v", key, reads, err)
+	}
+	if value, err := e.Index(entry, 1); err != nil || value.Known() || reads != 1 {
+		t.Fatalf("value %v, reads %d, err %v", value, reads, err)
+	}
+}
