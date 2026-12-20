@@ -27,7 +27,7 @@ func TestSelectIndex(t *testing.T) {
 		{ir.String, "", false}, {ir.Number, "", false}, {"", "", true},
 	} {
 		got, err := projection(3).SelectIndex([]ir.IndexSignature{finite}, nil, tc.key, tc.name)
-		if err != nil || !got.Known || (got.Operand == value) != tc.want || got.OpenIndex {
+		if err != nil || !got.Known || (got.Operand == value) != tc.want || got.IndexRead != tc.want || got.OpenIndex {
 			t.Fatal(tc, got, err)
 		}
 	}

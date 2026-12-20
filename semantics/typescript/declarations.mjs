@@ -184,7 +184,10 @@ export function declarations(entries) {
   const globals = Object.create(null);
   const lib = program.getSourceFiles().find(f => program.isSourceFileDefaultLibrary(f));
   if (!lib) throw new Error("Expected the ES2023 default library");
-  for (const s of checker.getSymbolsInScope(lib, ts.SymbolFlags.Value | ts.SymbolFlags.Type | ts.SymbolFlags.Namespace)) {
+  // Ambient import aliases live in the alias space. Resolve their target
+  // through binding() without admitting imports local to a module.
+  const spaces = ts.SymbolFlags.Value | ts.SymbolFlags.Type | ts.SymbolFlags.Namespace | ts.SymbolFlags.Alias;
+  for (const s of checker.getSymbolsInScope(lib, spaces)) {
     if (external(s)) globals[s.name] = binding(s);
   }
   for (const { id, t, depth } of pending) {

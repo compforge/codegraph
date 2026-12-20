@@ -370,3 +370,65 @@ export function run(x:unknown){if (x instanceof Error) x.save()}`, []string{"Oth
 	checkModelCalls(t, model, api, `import {Row} from "../model/items"
 export function run(x:Row){if (x instanceof Error) x.save()}`, []string{"Row.save"})
 }
+
+// +case=A matching key explains the lookup, not the value's callability or
+// the existence of a named field. Preserve navigation after the lookup.
+// +link=component://docs/analysis.md#索引签名
+func TestTypeScriptIndexReadResolution(t *testing.T) {
+	const use = `import { Row } from "./row"
+export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
+  data: Record<string, unknown>, open: { [key: string]: Row },
+  mixed: Record<string, Row> | { other: Row }, nums: Record<number, Row>) {
+  dict.first.save()
+  keys.one.save()
+  open.last.save()
+  const x = data.input
+  keys.missing
+  nums.invalid
+  mixed.absent
+  data.invoke()
+  data.input.value
+  data.changed = 1
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "index-reads", []cg.Document{
+			{Path: "row.ts", Content: []byte("export class Row { save() {} }")},
+			{Path: "use.ts", Content: []byte(use)},
+		}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls int
+		for _, edge := range g.Relations() {
+			if edge.Kind == cg.Calls && edge.Location.Path == "use.ts" {
+				target, _ := g.Node(edge.Target)
+				if target.QualifiedName != "Row.save" {
+					t.Fatalf("unexpected target: %+v", target)
+				}
+				calls++
+			}
+		}
+		if calls != 3 {
+			t.Fatalf("%s: got %d calls, diagnostics: %+v", level, calls, report.Diagnostics)
+		}
+		if level == cg.O2 {
+			var builtin int
+			for _, group := range report.Analysis.Resolutions {
+				if group.Origin == pkg.OriginBuiltin && group.Status == pkg.StatusResolved {
+					builtin += group.Count
+				}
+			}
+			if builtin < 5 {
+				t.Errorf("missing index read proofs: %+v", report.Analysis.Resolutions)
+			}
+			var gaps []string
+			for _, d := range report.Diagnostics {
+				gaps = append(gaps, d.Message)
+			}
+			slices.Sort(gaps)
+			if !slices.Equal(gaps, []string{"absent", "changed", "index_signature", "invalid", "invoke", "missing", "value"}) {
+				t.Errorf("unexpected gaps: %+v", report.Diagnostics)
+			}
+		}
+	}
+}

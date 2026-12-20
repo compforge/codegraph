@@ -637,7 +637,8 @@ TS 与 TSX 支持内联对象和无继承、未合并接口中的 `[key: string]
 node semantics/typescript/declarations.mjs ./types/runtime.d.ts tools=./vendor/tools/index.d.ts > declarations.json
 ```
 
-未指定包名的入口用于全局声明和 `declare module`。带包名的入口还提取该模块的导出。
+未指定包名的入口用于全局声明和 `declare module`。
+生成器也解析 `declare global` 中的 `export import` 别名，保留其目标的可见成员。模块内的局部导入不会因此成为全局名。带包名的入口还提取该模块的导出。
 生成器按编译器的模块规则读取可达声明和包清单，忽略通配模块和可选或非公开成员。
 调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
 Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。

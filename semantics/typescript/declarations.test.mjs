@@ -134,3 +134,27 @@ test("keep distinct results when refinement exceeds its budget", t => {
   `);
   assert.deepEqual(models.select.overloads.map(s => s.result), [models.Link0.type, models.Link1.type]);
 });
+
+// +case=An ambient namespace alias exposes only its public value members.
+// A module-local import is never a global.
+// +link=component://docs/languages.md#声明环境
+test("follow global import aliases without exporting module-local names", t => {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const module = join(dir, "service.d.ts");
+  const host = join(dir, "host.d.ts");
+  writeFileSync(module, `declare module "service" {
+    interface Response { status: number }
+    export function request(): Response
+  }`);
+  writeFileSync(host, `import * as Local from "service";
+    import type * as OnlyTypes from "service";
+    declare global { export import Client = Local; export import Shape = OnlyTypes; }`);
+  const { globals, types, modules } = declarations([module, host]);
+  assert.equal(globals.Local, undefined);
+  assert.equal(globals.Shape.value, undefined);
+  assert.equal(globals.Client.namespace, true);
+  const result = types[globals.Client.value].methods.request;
+  assert.equal(result, modules.service.request.call);
+  assert.equal(types[result].properties.status, "number");
+});
