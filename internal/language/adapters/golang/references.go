@@ -29,7 +29,7 @@ func references(ctx context.Context, g *ir.Graph, paths []string, limit int) err
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			b := g.CalleeAt(path, call.NameSpan)
+			b := g.CalleeAt(path, call.CalleeSpan())
 			if b != nil && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType() {
 				b.Operation = ir.TypeConversion
 			}

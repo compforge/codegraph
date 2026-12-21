@@ -116,6 +116,17 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 			}
 			return result.BindName(site, b, limit)
 		}
+		if f.Values != nil {
+			for _, at := range f.Values.CallbackNames {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				expr := f.Values.Values[at]
+				if err := bindFunction(at, expr.Name, expr.Qualifier); err != nil {
+					return err
+				}
+			}
+		}
 		for call := range f.CandidateCalls {
 			if err := ctx.Err(); err != nil {
 				return err

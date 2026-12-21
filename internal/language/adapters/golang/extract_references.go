@@ -10,13 +10,12 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments goBindings) {
-	keys := goCompositeKeys(f, file, fset)
+func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments goBindings, describe func(ast.Expr) *GoType) {
+	keys := goCompositeKeys(f, file, fset, describe)
 	roles := goUseRoles(file)
 	excluded := map[*ast.Ident]bool{file.Name: true}
 	receivers := map[*ast.Ident]string{}
 	members := map[*ast.Ident][]*GoType{}
-	describe := goTypeDescriber(f, fset)
 	selectors := map[*ast.Ident]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {

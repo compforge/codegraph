@@ -7,6 +7,8 @@ import (
 type GoType struct {
 	Site               Span // identifier of a function or member operand
 	Kind, Name, Module string
+	Parameter          *ir.TypeParameter  // lexical type parameter, independent of its spelling
+	Arguments          []*GoType          // explicit type arguments in source order
 	Pointer            bool               // pointer type or explicit address expression
 	Addressable        bool               // value can supply an implicit pointer receiver
 	Slice              bool               // a slice element remains addressable even for a temporary slice
@@ -43,6 +45,7 @@ type methodSelector struct {
 }
 
 type usageHints struct {
+	Literal   Span // function expression copied to this callee, if proven
 	Key       *GoType
 	Receivers []*GoType
 	Methods   []methodSelector // method selectors, including those reached through local callables

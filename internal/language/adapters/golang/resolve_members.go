@@ -12,6 +12,7 @@ import (
 // on its embedding path. Neither operation changes the declaration identity.
 type goSelection struct {
 	Ref
+	frame       *ir.Substitution // only field projections need the receiver's operands
 	addressable bool
 	inherited   bool
 	fieldsOnly  bool // selections through a defined pointer type cannot denote methods
@@ -81,6 +82,9 @@ func members(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 		if err != nil {
 			return err
 		}
+		if len(selection.Members) == 0 && methods.externalProjection(f.Path, receivers) {
+			selection.Receiver = ir.Type{Intrinsic: ir.External, Confidence: ir.Constrained}
+		}
 		g.Selections[ir.SourceLocation{Path: f.Path, Span: at}] = selection
 		return nil
 	})
@@ -93,7 +97,8 @@ func (m *methodIndex) selectMember(ctx context.Context, f Facts, at Span, name s
 	if s, ok := m.graph.Selections[ir.SourceLocation{Path: f.Path, Span: at}]; ok {
 		return s, nil
 	}
-	matches, known, err := goMembers(ctx, f, name, hints, m.graph.Scope.Files, m, limit)
+	lookup := goSelector{use: &f, name: name, files: m.graph.Scope.Files, methods: m, limit: limit}
+	matches, known, err := lookup.members(ctx, hints)
 	if err != nil {
 		return ir.Selection{}, err
 	}
@@ -104,16 +109,31 @@ func (m *methodIndex) selectMember(ctx context.Context, f Facts, at Span, name s
 	return selected, nil
 }
 
-func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, files map[string]Facts, methods *methodIndex, limit int) ([]goSelection, bool, error) {
-	lookup := goSelector{use: &f, name: name, files: files, methods: methods, limit: limit}
+func (lookup *goSelector) members(ctx context.Context, receivers []*GoType) ([]goSelection, bool, error) {
+	f, files, methods := *lookup.use, lookup.files, lookup.methods
 	// A known receiver with no legal selector must never trigger a bare-name search.
 	var known bool
 	var roots []goSelection
-	add := func(source Facts, shape *GoType, addressable bool) {
+	add := func(source Facts, shape *GoType, addressable bool, outer ir.TypeMapper) error {
 		known = true
-		for _, root := range goNamedTypeRefs(source, shape, files, methods.namespaces) {
-			roots = append(roots, goSelection{Ref: root, addressable: addressable || shape.Pointer || shape.Addressable})
+		if shape != nil && shape.Kind == "struct" && shape.Target >= 0 {
+			// An anonymous field owns its nested declarations and shares the
+			// enclosing instance. It introduces no parameters or methods.
+			root := goSelection{Ref: ir.DeclarationRef(source.Path, shape.Target), fieldsOnly: true, addressable: addressable || shape.Pointer || shape.Addressable}
+			if lookup.project && len(outer) > 0 {
+				root.frame = &outer[0]
+			}
+			roots = append(roots, root)
+			return nil
 		}
+		for _, root := range goNamedTypeRefs(source, shape, files, methods.namespaces) {
+			frame, err := lookup.bind(root, source.Path, shape, outer)
+			if err != nil {
+				return err
+			}
+			roots = append(roots, goSelection{Ref: root, frame: frame, addressable: addressable || shape.Pointer || shape.Addressable})
+		}
+		return nil
 	}
 	for _, hint := range receivers {
 		if hint.Kind == "qualifier" {
@@ -124,20 +144,32 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 				owner := files[ref.Path]
 				d := owner.Declarations[ref.Declaration]
 				if d.Kind == "variable" && d.Parent < 0 {
-					add(owner, typeShape(d.Extension), true)
+					if err := add(owner, typeShape(d.Extension), true, nil); err != nil {
+						return nil, false, err
+					}
 				}
 			}
 		}
 		if !hint.projected() {
-			add(f, hint, false)
+			if err := add(f, hint, false, nil); err != nil {
+				return nil, false, err
+			}
 			continue
 		}
 		for _, value := range methods.receiverValues(f.Path, hint) {
-			add(files[value.Structural.Path], typeShape(value.Structural.Shape), hint.Addressable || hint.Pointer)
+			if err := add(files[value.Structural.Path], typeShape(value.Structural.Shape), hint.Addressable || hint.Pointer, value.Bindings); err != nil {
+				return nil, false, err
+			}
 		}
 	}
 	var out []goSelection
-	unique := map[Ref]int{}
+	// Field projections can share a declaration but carry distinct arguments.
+	// Final selections have no frame and collapse to declaration identity.
+	type memberKey struct {
+		Ref
+		frame *ir.Substitution
+	}
+	unique := map[memberKey]int{}
 	seen := map[goSelection]bool{}
 	for _, root := range roots {
 		if seen[root] {
@@ -154,15 +186,16 @@ func goMembers(ctx context.Context, f Facts, name string, receivers []*GoType, f
 			if !target.addressable && d.Method != nil && len(d.Method.Receiver) == 1 && d.Method.Receiver[0].Pointer {
 				continue
 			}
-			if i, ok := unique[target.Ref]; ok {
+			key := memberKey{target.Ref, target.frame}
+			if i, ok := unique[key]; ok {
 				out[i].addressable = out[i].addressable || target.addressable
 				out[i].inherited = out[i].inherited && target.inherited
 				continue
 			}
-			if len(out) >= limit {
+			if len(out) >= lookup.limit {
 				return nil, false, ErrEdgeLimit
 			}
-			unique[target.Ref] = len(out)
+			unique[key] = len(out)
 			out = append(out, target)
 		}
 	}
@@ -176,6 +209,7 @@ type goSelector struct {
 
 	methods *methodIndex
 	limit   int
+	project bool
 }
 
 // +spec=Only a unique shortest path promotes a member. Two paths to the same declaration are still ambiguous.
@@ -183,9 +217,12 @@ type goSelector struct {
 func (s *goSelector) selectMember(ctx context.Context, root goSelection) ([]goSelection, error) {
 	// Collapse repeated paths by type at each depth, keeping multiplicity even
 	// when the paths differ in pointer access. Ignore deeper recursive embeds.
-	type pathState struct{ addressable, multiple, fieldsOnly bool }
+	type pathState struct {
+		goSelection
+		multiple bool
+	}
 	visited := map[Ref]bool{}
-	level := map[Ref]pathState{root.Ref: {addressable: root.addressable}}
+	level := map[Ref]pathState{root.Ref: {goSelection: root}}
 	for len(level) > 0 {
 		var found []goSelection
 		next := map[Ref]pathState{}
@@ -194,7 +231,7 @@ func (s *goSelector) selectMember(ctx context.Context, root goSelection) ([]goSe
 				continue
 			}
 			visited[current] = true
-			matches, children, err := s.direct(ctx, goSelection{Ref: current, addressable: state.addressable, fieldsOnly: state.fieldsOnly})
+			matches, children, err := s.direct(ctx, state.goSelection)
 			if err != nil {
 				return nil, err
 			}
@@ -209,7 +246,7 @@ func (s *goSelector) selectMember(ctx context.Context, root goSelection) ([]goSe
 			}
 			for _, child := range children {
 				_, duplicate := next[child.Ref]
-				next[child.Ref] = pathState{addressable: child.addressable, multiple: duplicate || state.multiple, fieldsOnly: child.fieldsOnly}
+				next[child.Ref] = pathState{goSelection: child, multiple: duplicate || state.multiple}
 			}
 		}
 		if len(found) > 0 {
@@ -239,15 +276,18 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 			return nil, nil, err
 		}
 		item := queue[head]
-		if seen[item] {
+		// Recursive aliases cannot introduce a fresh search path by changing arguments.
+		key := item
+		key.frame = nil
+		if seen[key] {
 			continue
 		}
-		seen[item] = true
+		seen[key] = true
 		owner := s.files[item.Path]
 		decl := owner.Declarations[item.Declaration]
 		for _, member := range s.methods.namespaces.Namespace(item.Ref).Members(s.name) {
 			if member.IsDeclaration() && s.files[member.Path].Declarations[member.Declaration].Kind == "field" && s.visible(member) {
-				matches = append(matches, goSelection{Ref: member, addressable: item.addressable})
+				matches = append(matches, goSelection{Ref: member, frame: item.frame, addressable: item.addressable})
 			}
 		}
 		// Defined types retain underlying fields and interface methods, but
@@ -269,11 +309,19 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 		}
 		for _, embed := range shape.Embedded {
 			for _, child := range goNamedTypeRefs(owner, embed, s.files, s.methods.namespaces) {
-				embedded = append(embedded, goSelection{Ref: child, addressable: item.addressable || embed.Pointer, fieldsOnly: item.fieldsOnly})
+				frame, err := s.bind(child, owner.Path, embed, item.mapper())
+				if err != nil {
+					return nil, nil, err
+				}
+				embedded = append(embedded, goSelection{Ref: child, frame: frame, addressable: item.addressable || embed.Pointer, fieldsOnly: item.fieldsOnly})
 			}
 		}
 		for _, underlying := range goNamedTypeRefs(owner, shape, s.files, s.methods.namespaces) {
-			next := goSelection{Ref: underlying, addressable: item.addressable || shape.Pointer, fieldsOnly: item.fieldsOnly || shape.Pointer && (decl.Kind != "type_alias" || !item.withMethods)}
+			frame, err := s.bind(underlying, owner.Path, shape, item.mapper())
+			if err != nil {
+				return nil, nil, err
+			}
+			next := goSelection{Ref: underlying, frame: frame, addressable: item.addressable || shape.Pointer, fieldsOnly: item.fieldsOnly || shape.Pointer && (decl.Kind != "type_alias" || !item.withMethods)}
 			queue = append(queue, step{next, item.withMethods && decl.Kind == "type_alias"})
 		}
 	}

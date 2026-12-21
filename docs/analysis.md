@@ -823,7 +823,7 @@ function make(fields: Fields): View {
 类型知识可以逐步补齐。即使只有 `Box<T>`，也能定位 `Box.current` 的声明。
 只有要解析 `current.save()` 时，才需要进一步确定 `T`。类型系统按需对类型表达式做替换，
 每一份推导结果仍保存在本轮 Semantic Graph 中。
-`TypeReference` 统一表示按位置求解的书写实参和直接给出的合成实参。`TypeMapper` 保留从方法到接收者、再到外层声明的绑定。
+`TypeReference` 统一表示按位置求解的实参和直接提供的类型。`TypeMapper` 保留从方法到接收者、再到外层声明的绑定。
 
 ```ts
 interface Box<T> { current: T }
@@ -840,6 +840,11 @@ create<Item>(item).current.save()
    不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
 4. 只有能确定目标的路径才继续解析。缺少实参、无法解释的类型或无独立依据的递归可以保留部分知识。
    投影保留 `Box.current` 和 `Item.save` 等源码中的目标。实例化环境仅在本次编译中使用。
+
+[Go 的字段选择](../internal/language/adapters/golang/expressions.go)也复用这套替换。
+Go 前端已把显式实参提取为带词法绑定的结构类型，适配器可直接提供 `TypeReference.Operands`。
+嵌套应用先在外层环境中解释实参，再按内层声明建立绑定。结构类型携带剩余绑定，直到读取字段或容器元素。
+共享运算只处理形参身份、实参与替换。嵌入路径、可寻址性和指针方法集由 Go 适配器判断。
 
 继承成员分两步解析。先按成员名找到声明，再沿[唯一的继承路径](../internal/ir/hierarchy.go)从声明所在的基类回到接收者。
 例如 `Pair<T, U> extends Box<U>` 且 `Rows extends Pair<number, Item>`，读取 `Rows.current` 时，
@@ -1240,7 +1245,11 @@ export function run() {
 
 [模块语言](../internal/language/module/callables.go)按位置追踪不可变别名。对于可能重新赋值的函数变量，先从调用位置找到到达定义，
 再按 `ValueFlow.WriteSources` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
-[Go](../internal/language/adapters/golang/callables.go)保留多次赋值提供的候选。
+Go 和 TypeScript 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
+`CallableBinding` 保存调用点的目标，`Call.CalleeSpan()` 区分计算得到的被调用表达式与其内部的调用。
+例如 `func(){ work() }()` 产生两条调用，外层调用指向函数字面量，字面量内部调用指向 `work`。
+[Go](../internal/language/adapters/golang/callables.go) 对具名函数保留多次赋值提供的候选，
+对字面量要求能直接定位表达式或通过[稳定的局部绑定](languages.md#go)追溯到它。
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
 [阶段测试](../internal/pass/pipeline/passes_test.go)在生成调用边前检查函数候选与结果类型。
 
@@ -1364,6 +1373,10 @@ run({ execute: save })
 3. 所有已登记输入都能提供函数值时，合并为 `speculative` 候选。快照可能缺少调用方，
    候选只描述已观察到的依赖。推导不回写共享签名，也不把某个调用点的实参类型传播到其他调用点的返回值。
    转发查询按位置和属性键缓存，索引与遍历消耗 `FlowSteps`，实参绑定与调用证明受 `Evidence` 限制。
+
+[Go](languages.md#go) 和 TypeScript 共享上述实参绑定与分派。Go 通过词法对象确认稳定来源，
+将调用点、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
+固定参数表要求实参数与槽位数一致。无法对齐的调用保留为未知输入，避免只采信其他调用方。
 
 测试文档向非测试函数注入的替身只属于测试上下文。实参绑定按本轮 [TestTag](document.md) 跳过
 这类输入，保留测试调用生产函数的原始依赖。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)

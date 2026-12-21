@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/module"
 )
 
 // Only observed arguments to resolved package functions provide positional
@@ -43,7 +45,7 @@ func arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 			}
 		}
 	}
-	return nil
+	return flow.BindArguments(ctx, g, paths, limit)
 }
 
 func argument(g *ir.Graph, ns *NamespaceIndex, b ir.ArgumentBinding, arg *GoType, limit int) error {
@@ -131,7 +133,7 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			}
 		}
 	}
-	return nil
+	return module.Dispatch(ctx, g, paths, limit)
 }
 
 func goNamedTypeRefs(source ir.Facts, hint *GoType, files map[string]ir.Facts, ns *NamespaceIndex) []Ref {

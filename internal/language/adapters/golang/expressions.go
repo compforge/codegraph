@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
+	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -13,18 +14,61 @@ func structuralType(path string, shape *GoType) ir.Type {
 	return ir.Type{Structural: ir.ExpressionKey{Path: path, Shape: shape}, Confidence: ir.Constrained}
 }
 
+func (s goSelection) mapper() ir.TypeMapper {
+	if s.frame == nil {
+		return nil
+	}
+	return ir.TypeMapper{*s.frame}
+}
+
+// +spec=Resolve arguments in the application document before binding the
+// declaration's slots. Only field projection needs an instance, while the
+// published selection always names the original member.
+// +link=component://docs/languages.md#go
+func (s *goSelector) bind(root Ref, path string, shape *GoType, outer ir.TypeMapper) (*ir.Substitution, error) {
+	if !s.project || len(shape.Arguments) == 0 {
+		return nil, nil
+	}
+	if err := s.methods.graph.Values.Charge(len(shape.Arguments)); err != nil {
+		return nil, err
+	}
+	decl := s.files[root.Path].Declarations[root.Declaration]
+	frame := &ir.Substitution{Owner: ir.SourceLocation{Path: root.Path, Span: decl.NameSpan}}
+	frame.Operands = make([]ir.Type, len(shape.Arguments))
+	for i, arg := range shape.Arguments {
+		t, err := s.methods.projectedValue(path, arg, false, outer)
+		if err != nil {
+			return nil, err
+		}
+		frame.Operands[i] = t
+	}
+	return frame, nil
+}
+
 // Expression keys use shape identity. Reuse one addressable view per shape
 // across fixed-point iterations without mutating extracted facts.
-func (m *methodIndex) projectedValue(path string, shape *GoType, addressable bool) ir.Type {
+func (m *methodIndex) projectedValue(path string, shape *GoType, addressable bool, bindings ir.TypeMapper) (ir.Type, error) {
+	t := structuralType(path, shape)
+	if shape.Parameter != nil {
+		t.Parameter = *shape.Parameter
+		addressable = addressable || shape.Pointer
+	}
+	// These structural operands are detached values, with no expression reads.
+	t, err := types.Substitute(t, bindings, nil, m.graph.Values.Charge)
+	if err != nil || !t.Known() {
+		return ir.Type{}, err
+	}
+	shape = typeShape(t.Structural.Shape)
 	if !addressable || shape.Addressable || shape.Pointer {
-		return structuralType(path, shape)
+		return t, nil
 	}
 	if m.addressable[shape] == nil {
 		view := *shape
 		view.Addressable = true
 		m.addressable[shape] = &view
 	}
-	return structuralType(path, m.addressable[shape])
+	t.Structural.Shape = m.addressable[shape]
+	return t, nil
 }
 
 // A shape is immutable and belongs to its defining document. Only projections
@@ -63,12 +107,20 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 	if hint.Kind == "result" {
 		return goCallResultTypes(ctx, source, hint, files, methods, limit)
 	}
+	var out ir.TypeSet
+	emit := func(path string, shape *GoType, addressable bool, bindings ir.TypeMapper) error {
+		t, err := methods.projectedValue(path, shape, addressable, bindings)
+		if t.Known() {
+			out = append(out, t)
+		}
+		return err
+	}
+	lookup := goSelector{use: &source, name: hint.Name, files: files, methods: methods, limit: limit, project: true}
 	if hint.Kind == "member" {
-		members, _, err := goMembers(ctx, source, hint.Name, hint.Inputs, files, methods, limit)
+		members, _, err := lookup.members(ctx, hint.Inputs)
 		if err != nil {
 			return nil, err
 		}
-		var out ir.TypeSet
 		// +spec=An anonymous struct needs no declaration identity to supply
 		// the type of its next selector. Keep the declaring file for imports.
 		// +link=component://docs/compiler.md#固定点求解
@@ -78,8 +130,10 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			}
 			for _, value := range methods.receiverValues(source.Path, input) {
 				shape := typeShape(value.Structural.Shape)
-				if field := shape.Fields[hint.Name]; field != nil {
-					out = append(out, methods.projectedValue(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer))
+				if field := shape.Fields[hint.Name]; field != nil && shape.Target < 0 {
+					if err := emit(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer, value.Bindings); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -87,7 +141,9 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			owner := files[member.Path]
 			d := owner.Declarations[member.Declaration]
 			if d.Kind == "field" && typeShape(d.Extension) != nil {
-				out = append(out, methods.projectedValue(owner.Path, typeShape(d.Extension), member.addressable))
+				if err := emit(owner.Path, typeShape(d.Extension), member.addressable, member.mapper()); err != nil {
+					return nil, err
+				}
 			}
 		}
 		return out, nil
@@ -95,55 +151,60 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 	if hint.Kind != "element" && hint.Kind != "range_key" && hint.Kind != "range_value" {
 		return ir.TypeSet{structuralType(source.Path, hint)}, nil
 	}
-	var out ir.TypeSet
-	type container struct {
-		Ref
-		addressable bool
-	}
-	seen := map[container]bool{}
-	var project func(ir.Facts, *GoType, bool) error
-	project = func(owner ir.Facts, typ *GoType, addressable bool) error {
-		for _, value := range methods.receiverValues(owner.Path, typ) {
-			shape := typeShape(value.Structural.Shape)
-			origin := files[value.Structural.Path]
-			canAddress := addressable || shape.Pointer || shape.Addressable || typ.Addressable
-			var element *GoType
-			switch shape.Kind {
-			case "map":
-				element = shape.Element
-				if hint.Kind == "range_key" {
-					element = shape.Key
-				}
-			case "array":
-				if hint.Kind != "range_key" {
-					element = shape.Element
-				}
-			case "channel":
-				if hint.Kind == "range_key" {
-					element = shape.Element
-				}
+	// A recursive container can repeat on one path. Sibling instances of
+	// the same declaration can still project different elements.
+	active := map[Ref]bool{}
+	var project func(ir.Type, bool) error
+	project = func(value ir.Type, addressable bool) error {
+		shape := typeShape(value.Structural.Shape)
+		origin := files[value.Structural.Path]
+		canAddress := addressable || shape.Pointer || shape.Addressable
+		var element *GoType
+		switch shape.Kind {
+		case "map":
+			element = shape.Element
+			if hint.Kind == "range_key" {
+				element = shape.Key
 			}
-			if element != nil {
-				out = append(out, methods.projectedValue(origin.Path, element, shape.Kind == "array" && (shape.Slice || canAddress)))
+		case "array":
+			if hint.Kind != "range_key" {
+				element = shape.Element
+			}
+		case "channel":
+			if hint.Kind == "range_key" {
+				element = shape.Element
+			}
+		}
+		if element != nil {
+			return emit(origin.Path, element, shape.Kind == "array" && (shape.Slice || canAddress), value.Bindings)
+		}
+		for _, root := range goNamedTypeRefs(origin, shape, files, methods.namespaces) {
+			if active[root] {
 				continue
 			}
-			for _, root := range goNamedTypeRefs(origin, shape, files, methods.namespaces) {
-				key := container{root, canAddress}
-				if seen[key] {
-					continue
+			frame, err := lookup.bind(root, origin.Path, shape, value.Bindings)
+			if err != nil {
+				return err
+			}
+			owner := files[root.Path]
+			active[root] = true
+			for _, base := range methods.receiverValues(owner.Path, typeShape(owner.Declarations[root.Declaration].Extension)) {
+				if frame != nil {
+					base.Bindings = ir.TypeMapper{*frame}
 				}
-				seen[key] = true
-				owner := files[root.Path]
-				if err := project(owner, typeShape(owner.Declarations[root.Declaration].Extension), canAddress); err != nil {
+				if err := project(base, canAddress); err != nil {
 					return err
 				}
 			}
+			delete(active, root)
 		}
 		return nil
 	}
 	for _, input := range hint.Inputs {
-		if err := project(source, input, false); err != nil {
-			return nil, err
+		for _, value := range methods.receiverValues(source.Path, input) {
+			if err := project(value, input.Addressable); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return out, nil

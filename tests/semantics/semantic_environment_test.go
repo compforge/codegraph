@@ -542,3 +542,72 @@ export function replaced(raw:string, JSON:any) {
 		}
 	}
 }
+
+// +case=Projected fields use their type document's imports, including a
+// generic argument supplied from a third document. Local gaps stay visible.
+// +link=component://docs/languages.md#go
+func TestGoProjectedReceiverOrigins(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "app/use.go", Content: []byte(`package app
+import ("example.org/box"; svc "example.org/local"; "example.org/factory")
+func Run(c box.Client, b box.Box[svc.Item]) {
+ c.Remote.Send()
+ _ = c.Remote.Name
+ c.List[0].Send()
+ factory.Make().Item.Send()
+ b.Item.Save()
+ b.Item.Missing()
+ c.Unknown.Send()
+ func(){
+  c.Remote.Send()
+ }()
+}`)},
+		{Path: "box/client.go", Content: []byte(`package box
+import svc "vendor.example/sdk"
+type Client struct{Remote svc.Item; List []svc.Item; Unknown Missing}
+type Box[T any] struct{Item T}`)},
+		{Path: "factory/make.go", Content: []byte(`package factory
+import ("example.org/box"; svc "vendor.example/sdk")
+func Make() box.Box[svc.Item]{panic(0)}`)},
+		{Path: "local/item.go", Content: []byte("package local; type Item struct{}; func(Item) Save(){}")},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, r, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gaps []int
+		for _, d := range r.Diagnostics {
+			if d.Location.Path == "app/use.go" {
+				gaps = append(gaps, d.Location.Line)
+			}
+		}
+		slices.Sort(gaps)
+		if !slices.Equal(gaps, []int{9, 10}) {
+			t.Errorf("%s gaps %v: %+v", level, gaps, r.Diagnostics)
+		}
+		// Each call and field access keeps a resolved external use.
+		external := 0
+		for _, group := range r.Analysis.Resolutions {
+			if group.Origin == pkg.OriginExternal && group.Status == pkg.StatusResolved {
+				external += group.Count
+			}
+		}
+		if level == cg.O2 && external < 5 {
+			t.Errorf("external uses: %+v", r.Analysis.Resolutions)
+		}
+		var local, reads int
+		for _, edge := range g.Relations() {
+			n, _ := g.Node(edge.Target)
+			if edge.Kind == cg.Calls && n.QualifiedName == "Item.Save" && n.Location.Path == "local/item.go" {
+				local++
+			}
+			if edge.Kind == cg.Reads && n.QualifiedName == "Client.Remote" {
+				reads++
+			}
+		}
+		if local != 1 || reads != 3 {
+			t.Errorf("%s local calls %d, field reads %d", level, local, reads)
+		}
+	}
+}

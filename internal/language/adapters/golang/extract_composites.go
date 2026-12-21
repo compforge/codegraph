@@ -3,10 +3,11 @@ package golang
 import (
 	"go/ast"
 	"go/token"
+
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet) map[*ast.Ident]*GoType {
-	describe := goTypeDescriber(f, fset)
+func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet, describe func(ast.Expr) *GoType) map[*ast.Ident]*GoType {
 	declarations := map[int][]int{}
 	for i, d := range f.Declarations {
 		declarations[d.Start] = append(declarations[d.Start], i)
@@ -43,7 +44,12 @@ func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet) map[*ast.Ide
 			for _, name := range n.Names {
 				for _, i := range declarations[fset.Position(name.Pos()).Offset] {
 					if f.Declarations[i].Kind == "field" {
-						f.Declarations[i].Extension = describe(n.Type)
+						shape := describe(n.Type)
+						// Siblings can share type syntax but own different nested fields.
+						if shape.Kind == "struct" {
+							shape.Target = i
+						}
+						f.Declarations[i].Extension = shape
 					}
 				}
 			}
@@ -97,7 +103,7 @@ func goIndexKey(f *Facts, hint *GoType, seen map[int]bool) bool {
 }
 
 // A single syntax descriptor preserves lexical type identity for keys and receivers.
-func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
+func goTypeDescriber(f *Facts, fset *token.FileSet, parameters map[*ast.Object]*ir.TypeParameter) func(ast.Expr) *GoType {
 	declarations := map[int]int{}
 	for i, d := range f.Declarations {
 		declarations[d.Start] = i
@@ -113,10 +119,15 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 			case *ast.StarExpr:
 				hint.Pointer = true
 				expr = n.X
-			case *ast.IndexExpr:
-				expr = n.X
-			case *ast.IndexListExpr:
-				expr = n.X
+			case *ast.IndexExpr, *ast.IndexListExpr:
+				base, args := goTypeApplication(expr)
+				if len(args) == 0 {
+					break unwrap
+				}
+				for _, arg := range args {
+					hint.Arguments = append(hint.Arguments, describe(arg))
+				}
+				expr = base
 			default:
 				break unwrap
 			}
@@ -176,6 +187,7 @@ func goTypeDescriber(f *Facts, fset *token.FileSet) func(ast.Expr) *GoType {
 			hint.Name = n.Name
 			if n.Obj != nil {
 				hint.Bound = true
+				hint.Parameter = parameters[n.Obj]
 				if fn, ok := n.Obj.Decl.(*ast.FuncDecl); ok {
 					hint.Kind = "function_ref"
 					if i, found := declarations[fset.Position(fn.Pos()).Offset]; found {

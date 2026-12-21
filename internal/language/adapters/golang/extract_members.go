@@ -117,7 +117,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			}
 			if id.Obj != nil && id.Obj.Kind == ast.Typ {
 				if slot == 0 {
-					return []*GoType{describe(id)}
+					return []*GoType{describe(call.Fun)}
 				}
 				return nil
 			}

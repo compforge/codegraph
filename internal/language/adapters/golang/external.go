@@ -166,3 +166,32 @@ func (e externalUses) externalReference(r ir.Reference, local bool) bool {
 }
 
 func (e externalUses) TypeRelation(h ir.TypeRelation) bool { return e.names[h.Module] }
+
+// +spec=Only classify a projected receiver after inference, using the
+// imports of the document that supplied its type. A missing projection or
+// a mixture of origins cannot prove that a selector is external.
+// +link=component://docs/languages.md#go
+func (m *methodIndex) externalProjection(path string, hints []*GoType) bool {
+	for _, hint := range hints {
+		if !hint.projected() {
+			return false
+		}
+		for input := hint; input.projected(); input = input.Inputs[0] {
+			if len(input.Inputs) != 1 {
+				return false
+			}
+		}
+		values := m.receiverValues(path, hint)
+		if len(values) == 0 {
+			return false
+		}
+		for _, value := range values {
+			source := m.graph.Scope.Files[value.Structural.Path]
+			ext, ok := source.External.(externalUses)
+			if !ok || !ext.names[typeShape(value.Structural.Shape).Module] {
+				return false
+			}
+		}
+	}
+	return len(hints) > 0
+}

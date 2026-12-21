@@ -69,10 +69,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	members := map[Span]int{}
 	for i, d := range f.Declarations {
 		if _, literal := d.Extension.(functionLiteral); literal {
-			if flow.FunctionLiterals == nil {
-				flow.FunctionLiterals = map[Span]int{}
-			}
-			flow.FunctionLiterals[d.Span] = i
+			f.RecordFunctionLiteral(i)
 		}
 		if d.Kind == "property" || d.Kind == "method" {
 			members[d.NameSpan] = i

@@ -11,6 +11,7 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/pass"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -1043,4 +1044,47 @@ func TestDeclarationReceiverInputs(t *testing.T) {
 	if slices.Contains(field.Inputs, slot) {
 		t.Fatal("unrelated slot", field.Inputs)
 	}
+}
+
+// +case=The Go frontend binds lexical parameter slots before projection.
+// The signature preserves the application document and original operand order.
+// +link=component://docs/analysis.md#泛型实例化
+func TestGoGenericFieldSlots(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"pair.go":    "package p; type Pair[A,B any] struct{Item B}",
+		"factory.go": "package p; type Row struct{}; type Note struct{}; func Make() Pair[Row,Note]{panic(0)}",
+	})
+	var owner ir.SourceLocation
+	var field *golang.GoType
+	for _, d := range c.Scope.Files["pair.go"].Declarations {
+		switch d.Name {
+		case "Pair":
+			owner = ir.SourceLocation{Path: "pair.go", Span: d.NameSpan}
+		case "Item":
+			field = d.Extension.(*golang.GoType)
+		}
+	}
+	if field == nil || field.Parameter == nil || *field.Parameter != (ir.TypeParameter{Owner: owner, Slot: 1}) {
+		t.Fatalf("field slot: %+v", field)
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "signatures" {
+			continue
+		}
+		for ref, sig := range c.Signatures {
+			if c.Index.Entities[ref].Name != "Make" {
+				continue
+			}
+			result := sig.Results[0].Structural
+			args := result.Shape.(*golang.GoType).Arguments
+			if result.Path != "factory.go" || len(args) != 2 || args[0].Name != "Row" || args[1].Name != "Note" {
+				t.Fatalf("application: %s %+v", result.Path, args)
+			}
+			return
+		}
+	}
+	t.Fatal("missing Make signature")
 }

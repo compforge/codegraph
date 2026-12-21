@@ -2,6 +2,7 @@ package semantics_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -283,6 +284,162 @@ export function replace(){return new Row()}`
 		slices.Sort(got)
 		if !slices.Equal(got, []string{"=> -> replace", "run -> =>", "run -> save"}) {
 			t.Fatalf("%s: %v", level, got)
+		}
+	}
+}
+
+// +case=Direct, deferred, concurrent and copied calls point at the func
+// keyword of their own literal. Body calls keep the closure as their owner.
+// +link=component://docs/analysis.md#函数值绑定
+func TestGoLiteralCallSites(t *testing.T) {
+	const src = `package app
+import "example.org/model"
+func Run(){
+ makeRow:=func() model.Row {return model.Load()}
+ alias:=makeRow
+ alias().Save()
+ { var alias=func(){model.Flush()}; defer alias() }
+ go (func(){alias()})()
+ func(){func(){model.Flush()}()}()
+}`
+	docs := []cg.Document{
+		{Path: "app/run.go", Content: []byte(src)},
+		{Path: "model/row.go", Content: []byte("package model;type Row struct{};func Load() Row{return Row{}};func(Row) Save(){};func Flush(){}")},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			g, r, err := cg.Build(t.Context(), "literals", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+			if err != nil || len(r.Diagnostics) > 0 {
+				t.Fatal(err, r.Diagnostics)
+			}
+			at := func(fragment string) int { return strings.Index(src, fragment) }
+			makeRow := at("func() model.Row")
+			shadow := at("func(){model.Flush()};")
+			concurrent := at("func(){alias()")
+			outer := at("func(){func()")
+			inner := at("func(){model.Flush()}()")
+			want := map[int]int{
+				at("alias().Save()"):  makeRow,
+				at("alias() }"):       shadow,
+				at("(func(){alias()"): concurrent,
+				at("alias()}"):        makeRow,
+				outer:                 outer,
+				inner:                 inner,
+			}
+			var owners []int
+			saved := false
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls {
+					continue
+				}
+				from, _ := g.Node(edge.Source)
+				to, _ := g.Node(edge.Target)
+				if from.Name == "func" {
+					owners = append(owners, from.Location.StartByte)
+				}
+				if to.Name == "Save" && to.Location.Path == "model/row.go" {
+					saved = true
+				}
+				if to.Name != "func" {
+					continue
+				}
+				site := edge.Location.StartByte
+				target, ok := want[site]
+				if !ok || to.Location.Path != "app/run.go" || to.Location.StartByte != target ||
+					edge.Confidence != cg.Constrained || to.NameLocation == nil || to.NameLocation.StartByte != target ||
+					src[to.NameLocation.StartByte:to.NameLocation.EndByte] != "func" {
+					t.Fatalf("call at %d -> %s:%d (%s, name=%+v), want func at %d (expected site=%t)", site, to.Location.Path, to.Location.StartByte, edge.Confidence, to.NameLocation, target, ok)
+				}
+				delete(want, site)
+			}
+			slices.Sort(owners)
+			wantOwners := []int{makeRow, shadow, concurrent, outer, inner}
+			if len(want) != 0 || !saved || !slices.Equal(owners, wantOwners) {
+				t.Fatalf("missing literal calls=%v, owners=%v want %v, save=%t", want, owners, wantOwners, saved)
+			}
+		})
+	}
+}
+
+// +case=An initializer does not prove which function runs after a possible
+// replacement. An unknown callback retains its own dynamic call site.
+func TestGoUnstableLiteralSources(t *testing.T) {
+	const src = `package app
+var global = func(){}
+func Run(cb func(), list []func(), flag bool){
+ a:=func(){}
+ if flag {a=cb}
+ b:=a
+ b()
+ c:=func(){}
+ p:=&c
+ *p=cb
+ c()
+ d:=func(){}
+ for _,d=range list{}
+ d()
+ global()
+ cb()
+}`
+	g, r, err := cg.Build(t.Context(), "unknown", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edge := range g.Relations() {
+		if edge.Kind == cg.Calls {
+			t.Fatalf("unproven call %+v", edge)
+		}
+	}
+	var gaps []int
+	for _, d := range r.Diagnostics {
+		if d.Code == "dynamic_call" {
+			gaps = append(gaps, d.Location.Line)
+		}
+	}
+	slices.Sort(gaps)
+	if !slices.Equal(gaps, []int{7, 11, 14, 15, 16}) {
+		t.Fatalf("dynamic calls: %v, diagnostics %v", gaps, r.Diagnostics)
+	}
+}
+
+// +case=Both a call and a saved method value can take a function variable's
+// address implicitly. Its initializer cannot prove the next call target.
+// +link=component://docs/languages.md#go
+func TestGoLiteralPointerReceiver(t *testing.T) {
+	const src = `package app
+type F func()
+func (f *F) Swap(cb func()){ *f=cb }
+func Run(cb func()){
+ var direct F=func(){}
+ direct.Swap(cb)
+ direct()
+ var saved F=func(){}
+ swap:=(saved).Swap
+ swap(cb)
+ saved()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, r, err := cg.Build(t.Context(), "implicit", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Calls {
+				continue
+			}
+			if target, _ := g.Node(edge.Target); target.Name != "Swap" {
+				t.Fatalf("%s: unexpected target %s at %d", level, target.Name, edge.Location.StartByte)
+			}
+		}
+		var gaps []int
+		for _, d := range r.Diagnostics {
+			if d.Code == "dynamic_call" {
+				gaps = append(gaps, d.Location.StartByte)
+			}
+		}
+		slices.Sort(gaps)
+		if !slices.Equal(gaps, []int{strings.Index(src, "direct()"), strings.Index(src, "saved()")}) {
+			t.Fatalf("%s: dynamic calls %v, diagnostics %v", level, gaps, r.Diagnostics)
 		}
 	}
 }
