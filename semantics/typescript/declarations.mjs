@@ -180,12 +180,42 @@ export function declarations(entries) {
   const overloadGroups = [];
   const external = s => s.declarations?.length && s.declarations.every(d => !program.isSourceFileDefaultLibrary(d.getSourceFile()));
 
-  // Model identity follows the instantiated checker type. A breadth-first
-  // worklist shares cycles and bounds expansion of recursive generics.
-  function ref(t, depth = 0, container = true) {
+  function primitive(t) {
     if (t.flags & ts.TypeFlags.StringLike) return "string";
     if (t.flags & ts.TypeFlags.NumberLike) return "number";
     if (t.flags & ts.TypeFlags.BooleanLike) return "boolean";
+  }
+
+  // +spec=Only a shared non-null type survives a choice. A checker
+  // constraint alone can discard an any branch or depend on inference.
+  // +link=component://docs/languages.md#声明环境
+  function ref(t, depth = 0, container = true) {
+    let alternatives;
+    if (t.isUnion()) {
+      alternatives = t.types;
+    } else if (t.flags & ts.TypeFlags.Conditional) {
+      // Ask the checker to instantiate both arms. If either is still
+      // deferred, the summary cannot prove the result.
+      checker.getBaseConstraintOfType(t);
+      if (!t.resolvedTrueType || !t.resolvedFalseType) return "?";
+      alternatives = [t.resolvedTrueType, t.resolvedFalseType].flatMap(a => a.isUnion() ? a.types : [a]);
+    } else {
+      return singleRef(t, depth, container);
+    }
+    const values = alternatives.filter(a => !(a.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
+    const nullable = values.length !== alternatives.length;
+    if (!values.length || (nullable && !container)) return "?";
+    const first = values[0], kind = primitive(first);
+    if (values.some(a => a !== first && (!kind || primitive(a) !== kind))) return "?";
+    const value = singleRef(first, depth, container);
+    return nullable && value !== "?" ? "Nullable<" + value + ">" : value;
+  }
+
+  // Model identity follows the instantiated checker type. A breadth-first
+  // worklist shares cycles and bounds expansion of recursive generics.
+  function singleRef(t, depth, container) {
+    const kind = primitive(t);
+    if (kind) return kind;
     if (t.isThisType) t = t.getConstraint();
     if (!t || !(t.flags & ts.TypeFlags.Object)) return "?";
     if (ids.has(t)) return ids.get(t);

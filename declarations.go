@@ -49,7 +49,10 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
 	}
 	valid := func(ref string) bool {
-		id, _ := ir.SplitDeclarationType(ref)
+		id, layer, nullable := ir.SplitDeclarationType(ref)
+		if nullable && id == "?" && layer == 0 {
+			return false
+		}
 		switch id {
 		case "string", "number", "boolean", "?":
 			return true

@@ -189,3 +189,14 @@ func TestDeclarationParameterOwnership(t *testing.T) {
 		}
 	}
 }
+
+// +case=The declaration format supports only whole-value nullability.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationNullableReferences(t *testing.T) {
+	for _, ref := range []string{"Nullable<?>", "Nullable<missing>", "Nullable<>", "Nullable<string", "Nullable<Nullable<string>>", "Nullable<string>[]", "Promise<Nullable<string>>"} {
+		model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"read": {Call: ref}}}
+		if _, err := copyDeclarations(model, 1); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+}

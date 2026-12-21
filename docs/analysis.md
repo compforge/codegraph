@@ -574,8 +574,16 @@ items.forEach((item, i) => items[i]?.save())
 
 `rows.map(convert).join(",")` 只需要知道映射结果是数组。数组字面量和已选定的标准库签名都能独立证明这一点。
 [求解器](../internal/language/module/expressions.go)为 `join`、`length` 等不依赖元素类型的成员单独读取 `ArrayReceiver`。
-这条事实不替代完整的表达式类型。即便 `convert` 的返回值未知，`join` 也能返回字符串，
+即便 `convert` 的返回值未知，`join` 也能返回字符串，
 而 `rows.map(convert)[0]` 仍需独立的元素证据。仓内同名方法按自己的签名求值。见[数组接收者用例](../tests/semantics/semantic_environment_test.go)。
+
+当数组本身流入别名、返回值或回调时，求解器先等待完整类型收敛。仍缺少元素类型时，
+数组字面量和已选定的库签名可以独立证明数组。求解器把元素记为
+`unknown`，唤醒依赖该值的读取。这个结果不能通过自身的使用反推出更具体的元素类型。
+例如 `const ys = rows.map(convert)` 中，即便无法推导 `convert` 的返回值，
+`ys.forEach((item, i) => rows[i].save())` 仍可使用数字索引 `i`，而 `item.save()` 缺少目标证据。
+`any[]` 和 `object[]` 有明确的数组层，元素按 `unknown` 处理。未绑定的 `Missing[]` 仍缺少声明证据，
+不能用它替代 `unknown[]`。单独的 `any` 或仓内同名方法也不能证明数组。
 
 [类型运算测试](../internal/analysis/types/arrays_test.go)覆盖空数组与未知值的区别，
 [依赖测试](../internal/analysis/inference/inference_test.go)覆盖重复读取和预算，

@@ -56,6 +56,7 @@ type DeclarationOption struct {
 
 // DeclarationMembers maps properties and method results to type
 // IDs, string, number, boolean or ?. One array or Promise layer is supported.
+// Nullable<T> applies to the whole value, e.g. Nullable<string[]>.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
 	// Parameters covers methods and optional function properties. An empty

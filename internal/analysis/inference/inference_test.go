@@ -280,3 +280,62 @@ func TestArrayDependencies(t *testing.T) {
 		t.Fatal(err, limited.Len())
 	}
 }
+
+// +case=Prefer independently resolved elements. Once only the container
+// survives, resume its readers without letting the cycle refine itself.
+// +link=component://docs/analysis.md#数组元素类型
+func TestOuterTypeAfterConvergence(t *testing.T) {
+	root, list, item := ir.ExpressionKey{Path: "root"}, ir.ExpressionKey{Path: "list"}, ir.ExpressionKey{Path: "item"}
+	array := ir.Type{Intrinsic: ir.Unknown, Layers: []ir.TypeLayer{ir.ArrayLayer}, Confidence: ir.Constrained}
+	run := func(cycle bool, limit int) (ir.ValueGraph, error) {
+		values := ir.NewValueGraph(limit)
+		analysis := Analysis{Values: &values,
+			Expression: func(key ir.ExpressionKey, read ReadType, _ ReadMember) (ir.TypeSet, error) {
+				switch key {
+				case root:
+					return read(list), nil
+				case list:
+					if len(read(item)) == 0 {
+						return nil, nil
+					}
+					precise := array
+					precise.Intrinsic = ir.String
+					return ir.TypeSet{precise}, nil
+				default:
+					if cycle && len(read(root)) == 0 {
+						return nil, nil
+					}
+					return ir.TypeSet{{Intrinsic: ir.String, Confidence: ir.Exact}}, nil
+				}
+			},
+			OuterType: func(key ir.ExpressionKey, _ ReadMember) ir.TypeSet {
+				if key == list {
+					return ir.TypeSet{array}
+				}
+				return nil
+			},
+		}
+		err := analysis.Solve(t.Context(), root)
+		return values, err
+	}
+	for _, cycle := range []bool{false, true} {
+		want := array
+		if !cycle {
+			want.Intrinsic = ir.String
+		}
+		values, err := run(cycle, 100)
+		got := values.Read(root)
+		if err != nil || len(got) != 1 || !got[0].SameType(want) {
+			t.Fatalf("cycle %v: %+v, %v", cycle, got, err)
+		}
+		fact, _ := values.Lookup(list)
+		if !slices.Equal(fact.Inputs, []ir.ExpressionKey{item}) {
+			t.Fatalf("list inputs: %v", fact.Inputs)
+		}
+		small, err := run(cycle, values.Steps-1)
+		var limit *ir.LimitError
+		if !errors.As(err, &limit) || small.Len() != 0 {
+			t.Fatalf("partial result: %d, %v", small.Len(), err)
+		}
+	}
+}

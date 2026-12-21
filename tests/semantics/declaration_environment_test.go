@@ -368,3 +368,51 @@ export function use(rows: Record<string,Row>) {
 		}
 	}
 }
+
+// +case=A required member and a call can both yield nullable values.
+// Only a proven key can reach the local method through a record.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationNullableResults(t *testing.T) {
+	const use = `import {lookup, type Tool} from "tools"
+import {Row} from "../model"
+export function run(tool: Tool, table: Record<string,Row>) {
+  table[tool.key].save()
+  if (tool.key != null) table[tool.key].save()
+  const key = lookup()
+  table[key].save()
+  if (key) table[key].save()
+  tool.next?.label.trim()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
+		d := opts.ResolutionContext.TypeScriptDeclarations
+		d.Types["tool"] = cg.DeclarationMembers{Properties: map[string]string{"key": "Nullable<string>", "next": "Nullable<host>"}}
+		d.Modules["tools"]["lookup"] = cg.DeclarationBinding{Value: "?", Call: "Nullable<string>"}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(use)}}
+		g, report, err := cg.Build(t.Context(), "nullable", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls, gaps []int
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.QualifiedName != "Row.save" {
+				t.Errorf("unexpected call %s", n.QualifiedName)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			calls = append(calls, r.Location.Line)
+		}
+		for _, gap := range report.Diagnostics {
+			gaps = append(gaps, gap.Location.Line)
+		}
+		slices.Sort(calls)
+		slices.Sort(gaps)
+		if !slices.Equal(calls, []int{5, 8}) || !slices.Equal(gaps, []int{4, 7}) {
+			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Diagnostics)
+		}
+	}
+}

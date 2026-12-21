@@ -34,6 +34,9 @@ type Analysis struct {
 	Values     *ir.ValueGraph
 	Selections map[ir.SourceLocation]ir.Selection
 	Expression func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error)
+	// OuterType proves a container independently of unresolved contents.
+	// Use it only when ordinary inference has reached a fixed point.
+	OuterType func(ir.ExpressionKey, ReadMember) ir.TypeSet
 	// Apparent resolves the member scope without changing the expression fact.
 	Apparent func(ir.ExpressionKey, ir.Type, ReadType) (ir.Type, error)
 	// A member may depend on additional operands. Leave Known false while
@@ -55,6 +58,7 @@ type expressionFact struct {
 	key    ir.ExpressionKey
 	inputs fixpoint.Inputs[ir.ExpressionKey]
 	types  ir.TypeSet
+	outer  ir.TypeSet
 }
 
 type memberFact struct {
@@ -65,6 +69,7 @@ type memberFact struct {
 type inferenceRun struct {
 	Analysis
 	solver  fixpoint.Solver
+	pending []*fixpoint.Fact[expressionFact]
 	values  map[ir.ExpressionKey]*fixpoint.Fact[expressionFact]
 	members map[MemberKey]*fixpoint.Fact[memberFact]
 }
@@ -135,6 +140,11 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 	if err := r.Values.Charge(1); err != nil {
 		return false, err
 	}
+	// Once the outer type has been committed, a cycle through its own
+	// consumers cannot independently prove a more specific element.
+	if f.outer != nil && len(f.types) != 0 {
+		return false, nil
+	}
 	read := func(key ir.ExpressionKey) ir.TypeSet {
 		f.inputs.Add(key)
 		return r.readType(key)
@@ -146,6 +156,17 @@ func (r *inferenceRun) evaluate(f *expressionFact) (bool, error) {
 	if err := r.Values.Charge(len(produced)); err != nil {
 		return false, err
 	}
+	if len(produced) == 0 {
+		if len(f.types) == 0 && r.OuterType != nil {
+			outer := r.OuterType(f.key, r.readMember)
+			if len(outer) > 0 && f.outer == nil {
+				r.pending = append(r.pending, r.values[f.key])
+			}
+			f.outer = outer
+		}
+		return false, nil
+	}
+	f.outer = nil
 	changed := false
 	for _, candidate := range produced {
 		if f.types.Merge(candidate) {
@@ -201,8 +222,28 @@ func (r *inferenceRun) selectMember(f *memberFact) (bool, error) {
 // +why=A partial selection can suppress fallback or leak a stale call target.
 // +link=component://docs/compiler.md#固定点求解
 func (r *inferenceRun) solve(ctx context.Context) error {
-	if err := r.solver.Solve(ctx); err != nil {
-		return err
+	// +spec=A partial type must never compete with a complete type on the
+	// same receiver. Commit it once and wake only its existing readers.
+	// +link=component://docs/analysis.md#数组元素类型
+	for {
+		if err := r.solver.Solve(ctx); err != nil {
+			return err
+		}
+		if len(r.pending) == 0 {
+			break
+		}
+		for _, fact := range r.pending {
+			f := &fact.Value
+			if f.outer == nil {
+				continue
+			}
+			if err := r.Values.Charge(len(f.outer)); err != nil {
+				return err
+			}
+			f.types = f.outer
+			fact.Notify(&r.solver)
+		}
+		r.pending = nil
 	}
 	for key, f := range r.values {
 		r.Values.Record(key, ir.Value{Inputs: f.Value.inputs.Values(), Types: f.Value.types})
