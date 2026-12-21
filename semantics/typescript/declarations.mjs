@@ -1,7 +1,8 @@
 // Project sources select module names. Only declarations, package metadata
 // and the compiler's ES library participate in the declaration program.
 import { createRequire } from "node:module";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -160,7 +161,7 @@ function diagnosticError(file, diagnostic) {
 // +spec=The project's root files are the entire search space. Reading
 // literal module names must not resolve imports or execute source code.
 // +link=component://docs/languages.md#声明环境
-function projectImports(projects, packages) {
+function projectImports(projects, selected) {
   const files = new Set();
   for (const project of new Set(projects.map(path => resolve(path)))) {
     const config = ts.getParsedCommandLineOfConfigFile(project, {}, {
@@ -178,7 +179,7 @@ function projectImports(projects, packages) {
   // the filesystem. Intercept the compiler's literals, including JS JSDoc.
   host.resolveModuleNameLiterals = (literals, file, _reference, opts, source) => {
     for (const literal of literals) {
-      if (source.isDeclarationFile || !packages.has(packageName(literal.text)) || !isImportUsage(literal.parent)) continue;
+      if (source.isDeclarationFile || !isImportUsage(literal.parent) || !selected(packageName(literal.text))) continue;
       if (literal.text.includes("*")) {
         throw new Error("Unsupported wildcard package entry " + literal.text + " in " + file);
       }
@@ -209,22 +210,49 @@ function packageName(specifier) {
   return specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
 }
 
-function declarationInputs(entries, { project = [], package: manifests = [] }) {
+const packagePattern = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/;
+
+// +spec=Only a direct package name may select a manifest under the supplied
+// root. Subpaths belong to packageEntry, never to filesystem discovery.
+// +link=component://docs/languages.md#声明环境
+function installedManifest(root, name) {
+  if (!packagePattern.test(name)) return;
+  const dir = resolve(root.path, name);
+  if (!ts.sys.directoryExists(dir)) return;
+  const realDir = realpathSync(dir);
+  const path = relative(root.real, realDir);
+  if (!path || path.split(sep)[0] === ".." || isAbsolute(path)) {
+    throw new Error("Package escapes --node-modules: " + dir);
+  }
+  const manifest = resolve(dir, "package.json");
+  if (!ts.sys.fileExists(manifest)) return;
+  if (realpathSync(manifest) !== resolve(realDir, "package.json")) {
+    throw new Error("Package redirects its manifest: " + manifest);
+  }
+  return manifest;
+}
+
+function declarationInputs(entries, { project = [], package: manifests = [], "node-modules": roots = [] }) {
   const inputs = entries.map(entry => {
     const split = entry.indexOf("=");
     return [split < 0 ? "" : entry.slice(0, split), resolve(entry.slice(split + 1))];
   });
-  if (!project.length && !manifests.length) return inputs;
-  if (!project.length || !manifests.length) {
-    throw new Error("Use --project tsconfig.json and --package path/package.json together");
+  if (!project.length && !manifests.length && !roots.length) return inputs;
+  if (!project.length || (!manifests.length && !roots.length)) {
+    throw new Error("Use --project with --package or --node-modules");
   }
+  if (roots.length > 1) throw new Error("Supply --node-modules only once");
+  if (roots.length && (!roots[0] || !ts.sys.directoryExists(roots[0]))) {
+    throw new Error("Expected a directory for --node-modules: " + roots[0]);
+  }
+  const root = roots.length ? { path: resolve(roots[0]), real: realpathSync(roots[0]) } : undefined;
   const packages = new Map();
-  for (const manifest of new Set(manifests.map(path => resolve(path)))) {
+  function register(manifest, requested) {
     if (basename(manifest) !== "package.json" || !ts.sys.fileExists(manifest)) {
       throw new Error("Expected a package manifest " + manifest);
     }
     const { name } = JSON.parse(ts.sys.readFile(manifest));
-    if (typeof name !== "string" || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)) {
+    if (typeof name !== "string" || !packagePattern.test(name) || (requested && requested !== name)) {
       throw new Error("Invalid package name in " + manifest);
     }
     if (packages.has(name) && packages.get(name) !== manifest) {
@@ -232,6 +260,16 @@ function declarationInputs(entries, { project = [], package: manifests = [] }) {
     }
     packages.set(name, manifest);
   }
+  for (const manifest of new Set(manifests.map(path => resolve(path)))) register(manifest);
+  const checked = new Set();
+  const imports = projectImports(project, name => {
+    if (root && !checked.has(name)) {
+      checked.add(name);
+      const manifest = installedManifest(root, name);
+      if (manifest) register(manifest, name);
+    }
+    return packages.has(name);
+  });
   // Positional manifests constrain the version without opting their
   // packages into automatic discovery.
   const owners = new Map(packages);
@@ -243,7 +281,7 @@ function declarationInputs(entries, { project = [], package: manifests = [] }) {
     if (manifest && manifest !== path) throw new Error("Conflicting declaration for " + specifier + " and " + manifest);
     owners.set(name, path);
   }
-  for (const specifier of projectImports(project, packages)) {
+  for (const specifier of imports) {
     if (!explicit.has(specifier)) inputs.push([specifier, packages.get(packageName(specifier))]);
   }
   if (!inputs.length) throw new Error("No project imports matched the supplied package manifests");
@@ -251,6 +289,12 @@ function declarationInputs(entries, { project = [], package: manifests = [] }) {
 }
 
 export function declarations(entries, selection = {}) {
+  return compileDeclarations(entries, selection).summary;
+}
+
+const typesPerDeclaration = 256;
+
+function compileDeclarations(entries, selection) {
   const options = {
     types: [], strict: true, lib: ["lib.es2023.d.ts"], target: ts.ScriptTarget.ES2023,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -271,7 +315,7 @@ export function declarations(entries, selection = {}) {
     if (name) named.set(name, path);
   }
   if (!files.size) {
-    throw new Error("Usage: node declarations.mjs [--project tsconfig.json --package path/package.json] " +
+    throw new Error("Usage: node declarations.mjs [--project tsconfig.json [--package path/package.json] [--node-modules directory]] " +
       "[[module=]path.d.ts | module=path/package.json ...]");
   }
   const program = ts.createProgram([...files], options, host);
@@ -280,6 +324,8 @@ export function declarations(entries, selection = {}) {
   const checker = program.getTypeChecker();
   const types = Object.create(null);
   const ids = new Map();
+  const admitted = new Map();
+  let truncated = 0;
   const pending = [];
   const overloadGroups = [];
   const external = s => s.declarations?.length && s.declarations.every(d => !program.isSourceFileDefaultLibrary(d.getSourceFile()));
@@ -343,7 +389,18 @@ export function declarations(entries, selection = {}) {
       const value = checker.getTypeArguments(t)[0];
       return value ? "Promise<" + ref(value, depth, false) + ">" : "?";
     }
-    if (depth > 2 || !declaredObject(t) || t.getProperties().length === 0) return "?";
+    if (depth > 2 || !declaredObject(t)) return "?";
+    // +spec=Bound new member instantiations per declaration before asking
+    // the checker to expand them. Root types and known IDs always survive.
+    // +link=component://docs/languages.md#声明环境
+    const owner = t.aliasSymbol ?? t.symbol;
+    const count = admitted.get(owner) ?? 0;
+    if (depth > 0 && count >= typesPerDeclaration) {
+      truncated++;
+      return "?";
+    }
+    if (!t.getProperties().length) return "?";
+    if (owner) admitted.set(owner, count + 1);
     const id = "t" + ids.size;
     ids.set(t, id);
     pending.push({ id, t, depth });
@@ -566,13 +623,21 @@ export function declarations(entries, selection = {}) {
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }
   shareOverloadResults(types, overloadGroups);
-  return { globals, modules, types };
+  return { summary: { globals, modules, types }, truncated };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { project: { type: "string", multiple: true }, package: { type: "string", multiple: true } },
+    options: {
+      project: { type: "string", multiple: true },
+      package: { type: "string", multiple: true },
+      "node-modules": { type: "string", multiple: true },
+    },
   });
-  process.stdout.write(JSON.stringify(declarations(positionals, values)) + "\n");
+  const { summary, truncated } = compileDeclarations(positionals, values);
+  if (truncated) {
+    process.stderr.write(`Warning: ${truncated} type references truncated at ${typesPerDeclaration} types per declaration\n`);
+  }
+  process.stdout.write(JSON.stringify(summary) + "\n");
 }
