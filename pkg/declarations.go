@@ -14,12 +14,21 @@ type TypeScriptDeclarations struct {
 // DeclarationBinding separates a type from the value of the same name.
 // Empty slots are absent. "?" records presence without a known result.
 type DeclarationBinding struct {
-	Type      string                 `json:"type,omitempty"`
-	Value     string                 `json:"value,omitempty"`
-	Namespace bool                   `json:"namespace,omitempty"`
-	Construct string                 `json:"construct,omitempty"`
-	Call      string                 `json:"call,omitempty"`
-	Overloads []DeclarationSignature `json:"overloads,omitempty"`
+	// Parameters describes direct calls, independently of the result.
+	Parameters []DeclarationParameter `json:"parameters,omitempty"`
+	Type       string                 `json:"type,omitempty"`
+	Value      string                 `json:"value,omitempty"`
+	Namespace  bool                   `json:"namespace,omitempty"`
+	Construct  string                 `json:"construct,omitempty"`
+	Call       string                 `json:"call,omitempty"`
+	Overloads  []DeclarationSignature `json:"overloads,omitempty"`
+}
+
+// DeclarationParameter describes a fixed contextual input shared by all
+// overloads. A "?" preserves the position of an unknown input.
+type DeclarationParameter struct {
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable,omitempty"`
 }
 
 // DeclarationSignature retains alternatives when a common return type
@@ -49,6 +58,9 @@ type DeclarationOption struct {
 // IDs, string, number, boolean or ?. One array or Promise layer is supported.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
+	// Parameters covers methods and optional function properties. An empty
+	// list on an optional property identifies a zero-argument callback.
+	Parameters map[string][]DeclarationParameter `json:"parameters,omitempty"`
 	Overloads  map[string][]DeclarationSignature `json:"overloads,omitempty"`
 	Properties map[string]string                 `json:"properties"`
 	// OptionalProperties gives the type when present. A read can also yield undefined.

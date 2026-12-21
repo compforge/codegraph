@@ -92,12 +92,24 @@ func (v *valueResolver) assignmentContext(f ir.Facts, target ir.Span, read infer
 
 func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
 	call := f.Values.Values[edge.Parent]
+	if call.Op == ir.CallResult && call.Name != "" {
+		b := externalDeclaration(f, call.Name, "", call.Input, valueDeclarations)
+		if b.Call != "" {
+			return declarationArgument(b.Parameters, edge.Slot), nil
+		}
+	}
 	callee, selected, err := v.callSignature(f, call, read, member)
 	if err != nil {
 		return ir.Type{}, err
 	}
 	if selected.BuiltinMethod {
-		return v.projectLibraryCall(f, call, selected.Receiver, v.projection(read), func(c types.LibraryCall) (ir.Type, error) { return c.CallbackType(edge.Slot), nil })
+		return v.projectLibraryCall(f, call, selected.Receiver, v.projection(read), func(c types.LibraryCall) (ir.Type, error) {
+			if id := v.declarationID(c.Receiver); id != "" {
+				shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
+				return declarationArgument(shape.Parameters[call.Name], edge.Slot), nil
+			}
+			return c.CallbackType(edge.Slot), nil
+		})
 	}
 	site := ir.SourceLocation{Path: f.Path, Span: call.Application}
 	t, err := v.argumentContract(callee, site, edge.Slot, read)
@@ -141,6 +153,26 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 	if len(owner.Layers) != 0 {
 		return ir.Type{}, nil
 	}
+	// +spec=An external member contract supplies parameter types without
+	// identifying the implementation or creating an external call target.
+	// +link=component://docs/languages.md#声明环境
+	if id := owner.DeclarationID(); id != "" && owner.AllowsMember(name) {
+		shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
+		if params := shape.Parameters[name]; len(params) != 0 {
+			if err := v.graph.Values.Charge(len(params)); err != nil {
+				return ir.Type{}, err
+			}
+			inputs := make([]ir.Type, len(params))
+			for i := range params {
+				inputs[i] = declarationArgument(params, i)
+			}
+			return ir.Type{Intrinsic: ir.Callback, TypeReference: ir.TypeReference{Operands: inputs}, Confidence: ir.Constrained}, nil
+		}
+		if _, _, field := v.libraryMember(owner, name); field != nil {
+			return *field, nil
+		}
+		return ir.Type{}, nil
+	}
 	selected, err := v.inference().Lookup(owner, name, read)
 	if err != nil || !selected.Known {
 		return ir.Type{}, err
@@ -166,4 +198,13 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 		return ir.Type{}, nil
 	}
 	return v.memberType(m.BindingTarget, use.Receiver, ir.ComputedType, ir.SourceLocation{}, read)
+}
+
+func declarationArgument(params []pkg.DeclarationParameter, slot int) ir.Type {
+	if slot < 0 || slot >= len(params) {
+		return ir.Type{}
+	}
+	t := declarationType(params[slot].Type)
+	t.Nullable = params[slot].Nullable && t.Known()
+	return t
 }

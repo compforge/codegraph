@@ -230,3 +230,73 @@ test("retain overload inputs that discriminate return types", t => {
   assert.deepEqual(sigs[3].options, [{ argument: 1, property: "mode", kind: "string", value: "raw", required: false }]);
   assert.equal(sigs[4].options, undefined);
 });
+
+// +case=Preserve positions across conflicting parameters. A shared
+// result alone does not make two callback contracts interchangeable.
+// +link=component://docs/languages.md#声明环境
+test("keep common fixed inputs for contextual typing", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface Event { id: string }
+    export interface A {
+      handle(this: A, tag: "a", event: Event, flags?: string[]): string
+      handle(this: A, tag: "b", event: Event, flags?: string[]): string
+      visit: (event: Event) => void
+      each<T>(value: T): void
+      rest(...values: string[]): void
+      vary(): void
+      vary(x: string): void
+    }
+    export interface B extends Omit<A, "visit"> { visit: (event: number) => void }
+    export function install(a: A): void
+    export function pick(n: string): A
+    export function pick(n: number): B
+  `);
+  const { A, B, Event, install, pick } = models;
+  assert.deepEqual(install.parameters, [{ type: A.type }]);
+  assert.deepEqual({ ...types[A.type].parameters }, {
+    handle: [{ type: "?" }, { type: Event.type }, { type: "string[]", nullable: true }],
+    visit: [{ type: Event.type }],
+  });
+  assert.deepEqual(pick.overloads.map(s => s.result), [A.type, B.type]);
+});
+
+// +case=Optional callback inputs distinguish otherwise identical return models.
+// +link=component://docs/languages.md#声明环境
+test("keep optional callback signatures separate from optional data", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface A { notify?: (message: string) => void; done?: () => void }
+    export interface B { notify?: (message: number) => void; done?: () => void }
+    export function choose(x: number): A
+    export function choose(x: string): B
+  `);
+  const { A, B, choose } = models;
+  assert.deepEqual({ ...types[A.type].parameters }, { notify: [{ type: "string" }], done: [] });
+  assert.equal(types[A.type].methods.notify, undefined);
+  assert.equal(types[A.type].optionalProperties.notify, "?");
+  assert.deepEqual(choose.overloads.map(s => s.result), [A.type, B.type]);
+});
+
+// +case=An array or Promise does not hide a reachable callback input.
+// A new object beyond the member limit stays opaque inside its container.
+// +link=component://docs/languages.md#声明环境
+test("count member traversal independently from a single container", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export { Root }
+    interface Root { group: Group }
+    interface Group { run(items: Item[]): Promise<Answer> }
+    interface Item { names: string[]; roots: Root[]; details: Deep[]; data: Deep }
+    interface Answer { value: number; next: Promise<Root> }
+    interface Deep { key: string }
+  `);
+  assert.deepEqual(Object.keys(models), ["Root"]);
+  const root = models.Root.type;
+  const group = types[types[root].properties.group];
+  const items = group.parameters.run[0].type;
+  assert.match(items, /^t\d+\[\]$/);
+  assert.deepEqual({ ...types[items.slice(0, -2)].properties }, {
+    names: "string[]", roots: root + "[]", details: "?[]", data: "?",
+  });
+  const answer = group.methods.run.match(/^Promise<(t\d+)>$/);
+  assert.ok(answer);
+  assert.deepEqual({ ...types[answer[1]].properties }, { value: "number", next: "Promise<" + root + ">" });
+});

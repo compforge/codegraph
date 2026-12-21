@@ -304,3 +304,67 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
 		}
 	}
 }
+
+// +case=An annotated implementation and a direct argument use the same
+// external contract. Unknown slots and explicit annotations stay independent.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationContextParameters(t *testing.T) {
+	const src = `import {type Task, install, registry} from "tools"
+import {Row} from "../model"
+export function use(rows: Record<string,Row>) {
+ const task: Task = { run: (other, event) => rows[event.label].save() }
+ install({ run(other, event) { rows[event.label].save() } })
+ registry.set({ run: (other, event) => rows[event.label].save() })
+ install({ run() {}, nested: { notify: event => rows[event.label].save() } })
+ const invoke = (task: Task) => task.nested?.notify?.(runtime)
+ install({ run: (other, event) => rows[other.label].save() })
+ install({ run: (other, event: number) => rows[event.label].save() })
+ const detached = { run: (other, event) => rows[event.label].save() }
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		opts.Admission = cg.AnalysisAdmission()
+		d := opts.ResolutionContext.TypeScriptDeclarations
+		d.Types["task"] = cg.DeclarationMembers{
+			Methods:            map[string]string{"run": "?"},
+			Parameters:         map[string][]cg.DeclarationParameter{"run": {{Type: "?"}, {Type: "host"}}},
+			OptionalProperties: map[string]string{"nested": "hooks"},
+		}
+		d.Types["hooks"] = cg.DeclarationMembers{
+			OptionalProperties: map[string]string{"notify": "?"},
+			Parameters:         map[string][]cg.DeclarationParameter{"notify": {{Type: "host"}}},
+		}
+		params := []cg.DeclarationParameter{{Type: "task"}}
+		d.Types["registry"] = cg.DeclarationMembers{Methods: map[string]string{"set": "?"}, Parameters: map[string][]cg.DeclarationParameter{"set": params}}
+		d.Modules["tools"]["registry"] = cg.DeclarationBinding{Value: "registry"}
+		d.Modules["tools"]["Task"] = cg.DeclarationBinding{Type: "task"}
+		d.Modules["tools"]["install"] = cg.DeclarationBinding{Value: "?", Call: "?", Parameters: params}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
+		g, report, err := cg.Build(t.Context(), "context", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []int
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.QualifiedName != "Row.save" {
+				t.Errorf("unexpected call %s", n.QualifiedName)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			calls = append(calls, r.Location.Line)
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []int{4, 5, 6, 7}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+		for _, diag := range report.Diagnostics {
+			if diag.Location.Line < 9 {
+				t.Errorf("%s line %d %s %s", level, diag.Location.Line, diag.Message, diag.Reason)
+			}
+		}
+	}
+}

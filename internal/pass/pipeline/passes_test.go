@@ -855,3 +855,46 @@ export function run(callback:Handler, task:Task) {
 	}
 	t.Fatal("inference pass missing")
 }
+
+// +case=An external callback parameter consumes its expected signature,
+// including nullability, without reading the implementing expression.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationCallbackInputs(t *testing.T) {
+	const src = "start({ run: input => input?.trim() })"
+	f, err := frontend.Extract(t.Context(), "use.ts", []byte(src), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f}, "")
+	scope.Resolution.TypeScriptDeclarations = &pkg.TypeScriptDeclarations{
+		Globals: map[string]pkg.DeclarationBinding{"start": {Call: "?", Parameters: []pkg.DeclarationParameter{{Type: "task"}}}},
+		Types: map[string]pkg.DeclarationMembers{"task": {
+			Methods:    map[string]string{"run": "?"},
+			Parameters: map[string][]pkg.DeclarationParameter{"run": {{Type: "string", Nullable: true}}},
+		}},
+	}
+	scope, _ = language.Prepare(scope, ir.AnalysisPlan{})
+	c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name == "inference" {
+			break
+		}
+	}
+	expected := func(text string) ir.ExpressionKey {
+		start := strings.Index(src, text)
+		return ir.ExpectedTypeKey("use.ts", ir.Span{Start: start, End: start + len(text)})
+	}
+	key := expected("input")
+	got := c.Values.Read(key)
+	if len(got) != 1 || got[0].Intrinsic != ir.String || !got[0].Nullable {
+		t.Fatalf("input: %+v", got)
+	}
+	callback := expected("input => input?.trim()")
+	value, ok := c.Values.Lookup(key)
+	if !ok || !slices.Contains(value.Inputs, callback) {
+		t.Fatalf("inputs: %+v", value.Inputs)
+	}
+}

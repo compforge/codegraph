@@ -28,16 +28,19 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 	}
 	count := len(src.Globals) + len(src.Modules) + len(src.Types)
 	for _, b := range src.Globals {
-		count += signatureCost(b.Overloads)
+		count += signatureCost(b.Overloads) + len(b.Parameters)
 	}
 	for _, exports := range src.Modules {
 		count += len(exports)
 		for _, b := range exports {
-			count += signatureCost(b.Overloads)
+			count += signatureCost(b.Overloads) + len(b.Parameters)
 		}
 	}
 	for _, shape := range src.Types {
 		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties)
+		for _, params := range shape.Parameters {
+			count += len(params)
+		}
 		for _, sigs := range shape.Overloads {
 			count += signatureCost(sigs)
 		}
@@ -53,6 +56,14 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		_, ok := src.Types[id]
 		return ok
+	}
+	validParameters := func(params []DeclarationParameter) bool {
+		for _, param := range params {
+			if !valid(param.Type) {
+				return false
+			}
+		}
+		return true
 	}
 	validSignatures := func(sigs []DeclarationSignature, method bool) bool {
 		for _, sig := range sigs {
@@ -83,8 +94,12 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 					return fmt.Errorf("invalid call signatures for %q", name)
 				}
 				b.Overloads = cloneSignatures(b.Overloads)
-				names[name] = b
 			}
+			if len(b.Parameters) > 0 && (b.Call == "" || !validParameters(b.Parameters)) {
+				return fmt.Errorf("invalid parameters for %q", name)
+			}
+			b.Parameters = slices.Clone(b.Parameters)
+			names[name] = b
 			for _, ref := range []string{b.Type, b.Value, b.Call, b.Construct} {
 				if ref != "" && !valid(ref) {
 					return fmt.Errorf("invalid declaration %q type %q", name, ref)
@@ -123,6 +138,13 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				return nil, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
 			}
 		}
+		parameters := maps.Clone(s.Parameters)
+		for name, params := range parameters {
+			if params == nil || (s.Methods[name] == "" && s.OptionalProperties[name] == "") || !validParameters(params) {
+				return nil, fmt.Errorf("invalid parameters for %s.%s", id, name)
+			}
+			parameters[name] = slices.Clone(params)
+		}
 		sets := maps.Clone(s.Overloads)
 		for name, sigs := range sets {
 			if s.Methods[name] != "?" || len(sigs) == 0 || !validSignatures(sigs, true) {
@@ -132,7 +154,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		out.Types[id] = DeclarationMembers{
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
-			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets,
+			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets, Parameters: parameters,
 		}
 	}
 	return out, nil
