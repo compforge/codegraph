@@ -7,6 +7,7 @@ require (
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/buke/typescript-go-internal/v7 v7.0.2
 	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261216004453-93d00007d68f
+	github.com/tamnd/gopy v0.12.3
 	m31labs.dev/canopy v0.19.1-0.20261216083526-c3b52934b998
 )
 

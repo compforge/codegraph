@@ -18,8 +18,18 @@ type ReceiverProject struct {
 	Imports map[string]map[string]string
 }
 
+// ReceiverType identifies either an intrinsic or the name of an admitted
+// class declaration and the imported function returning that class.
+// Locations cover declaration names. CalleeEndByte ends the identifier
+// starting at MemberSite.ReceiverStartByte.
+type ReceiverType struct {
+	Builtin         string
+	Class, Function Location
+	CalleeEndByte   int
+}
+
 // ReceiverProvider checks unresolved members against the current admitted
-// sources. Inputs are read-only. Report only proven sites, using declaration
-// references "string", "number", "boolean" or "?[]" (unknown element).
+// sources. Inputs are read-only. Report only proven sites. Builtins are
+// "string", "number", "boolean" or "?[]" (unknown element).
 // Providers must be safe to reuse across concurrent builds.
-type ReceiverProvider func(ctx context.Context, project ReceiverProject, sites []MemberSite) (map[MemberSite]string, error)
+type ReceiverProvider func(ctx context.Context, project ReceiverProject, sites []MemberSite) (map[MemberSite]ReceiverType, error)

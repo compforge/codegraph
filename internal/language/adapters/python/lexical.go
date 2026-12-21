@@ -63,6 +63,12 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 				kind = "class"
 			}
 			inner := l.AddScope(syntax.NodeSpan(body), scope, kind)
+			if block := d.blocks[int(n.StartByte())]; block != nil && kind == "function" {
+				if d.scopes == nil {
+					d.scopes = compilerScopes{}
+				}
+				d.scopes[inner] = block
+			}
 			if params := n.ChildByFieldName("parameters", lang); params != nil {
 				names, expressions, _ := d.Parameters(params, lang, facts.Signatures)
 				for _, id := range names {

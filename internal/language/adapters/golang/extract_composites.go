@@ -163,6 +163,7 @@ func goTypeDescriber(f *Facts, fset *token.FileSet, parameters map[*ast.Object]*
 				hint.Fields = make(map[string]*GoType)
 				for _, field := range n.Fields.List {
 					if len(field.Names) == 0 {
+						hint.Embedded = append(hint.Embedded, describe(field.Type))
 						continue
 					}
 					shape := describe(field.Type)

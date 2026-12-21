@@ -105,9 +105,9 @@ def poll(c):
 | Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
 | Type Hierarchy | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
 | Binding and Inference | names → signatures → callables → member flow → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、成员写入、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
-| Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
+| Reference Resolution | member evidence → members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
-| Dependency Discovery | member evidence → discover uses → resources | 使用位置、候选绑定与各自的依据 |
+| Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
 | Dependency Refinement | type roles → roles | 按绑定细化的类型、读写和捕获角色 |
 | Graph Lowering | type uses → lower dependencies | 有证据的符号依赖及导航记录 |
 
@@ -161,13 +161,13 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试与类型谓词 | 特定读取位置可证明的接收者类型 |
 | inference | 名称、[局部值流](analysis.md#局部值流)、函数值来源、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[类型参数上界](analysis.md#泛型上界与成员查找)、[泛型实参](analysis.md#泛型实参推导)及其[默认类型](analysis.md#泛型默认实参)、[回调形参的期望类型](analysis.md#上下文类型)、[接收者类型](analysis.md#接收者绑定)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
+| member evidence | 类型推导后仍无接收者类型的 TS 和 TSX 成员、[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型和成员选择 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 调用位置、函数值绑定、成员选择及其[到达写入](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口的具体实参类型，TS 和 TSX 的[形参输入](analysis.md#跨函数值流)与[返回值来源](analysis.md#返回值来源) |
 | dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现，或沿 TS 和 TSX 的实参及返回值追踪回调候选 |
-| member evidence | 分派后仍无接收者类型和目标的成员、可选的[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型和成员选择 |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

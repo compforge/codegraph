@@ -96,6 +96,7 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.TypeNarrowing),
 		b.languagePass(pass.Inference))
 	b.add("reference resolution",
+		b.languagePass(pass.MemberEvidence),
 		b.languagePass(pass.Members),
 		b.languagePass(pass.References))
 	b.add("call resolution",
@@ -104,7 +105,6 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.Arguments),
 		b.languagePass(pass.Dispatch))
 	b.add("dependency discovery",
-		b.languagePass(pass.MemberEvidence),
 		b.shared("discover uses", dependency.DiscoverUses),
 		b.shared("resources", dependency.BindResources))
 	b.add("dependency refinement",

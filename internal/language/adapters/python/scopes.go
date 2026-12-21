@@ -6,7 +6,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // +why=An enclosing binding may follow the nested function that names it.
 // +link=component://docs/compiler.md
 // +case=component://tests/semantics/scope_analysis_test.go
-func (Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
+func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	table := facts.BeginAnalysis()
 	// Class bodies supply the evaluation environment for bases, defaults
 	// and the first iterable, but do not enclose method or comprehension bodies.
@@ -49,11 +49,16 @@ func (Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 		}
 		table.Add(b)
 	}
+	d.scopes.apply(table)
 	for scope, names := range directives {
 		for name, directive := range names {
 			dest := 0
 			if directive == "nonlocal_statement" {
-				dest = directives.nonlocal(table, scope, name)
+				if cell, ok := d.scopes.cell(table, scope, name); ok {
+					dest = cell
+				} else {
+					dest = directives.nonlocal(table, scope, name)
+				}
 			}
 			table.Redirect(scope, name, dest)
 		}

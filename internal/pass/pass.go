@@ -27,12 +27,12 @@ const (
 	FlowConditions      ID = "flow conditions"
 	TypeNarrowing       ID = "type narrowing"
 	Inference           ID = "inference"
+	MemberEvidence      ID = "member evidence"
 	Members             ID = "members"
 	References          ID = "references"
 	Calls               ID = "calls"
 	Arguments           ID = "arguments"
 	Dispatch            ID = "dispatch"
-	MemberEvidence      ID = "member evidence"
 	TypeRoles           ID = "type roles"
 )
 

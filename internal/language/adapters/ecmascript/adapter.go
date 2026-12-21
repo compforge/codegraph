@@ -12,6 +12,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/internal/pass"
+	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
 type Adapter struct{}
@@ -63,12 +64,12 @@ func Passes(language string) pass.Set {
 }
 
 // TS and TSX share one checker program. The language unit owning the
-// project's first file requests evidence after dispatch in both units.
+// project's first file requests evidence before binding references.
 func receiverEvidence(rules module.Rules) pass.Func {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 		provider := g.Scope.Resolution.TypeScriptProvider
 		if provider == nil {
-			return nil
+			provider = tsgo.New(tsgo.Project{})
 		}
 		var project []string
 		for _, path := range g.Scope.Names {

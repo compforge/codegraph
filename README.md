@@ -15,7 +15,10 @@ the call from the enclosing function to `count`. A captured local can retain its
 identity matters across function boundaries.
 
 It runs in your process, without a separate database service or a requirement to write source files to disk.
-Syntax parsing is powered by [gotreesitter](https://github.com/odvcencio/gotreesitter), a pure Go tree-sitter runtime.
+[Partial Compilation](docs/compiler.md#局部编译) works from the files you supply. The Go frontend uses Go's parser,
+Python uses gopy for lexical scopes, and TS/TSX use a TypeScript checker for unresolved receivers.
+[gotreesitter](https://github.com/odvcencio/gotreesitter) and Canopy supply shared syntax facts and fallback parsing.
+The graph backend uses GoGraph for Cypher queries and community analysis.
 
 ## What it helps you answer
 
@@ -45,9 +48,11 @@ in one graph must belong to the same snapshot. You supply the files. CodeGraph a
 repositories or downloading dependencies. Include manifests and configuration files to resolve
 [imports across local modules](docs/build.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
 
-**Build once and query at three levels.** `Build` accepts an explicit set of documents.
+**[Partial compilation](docs/compiler.md#局部编译).** Start with a single file. CodeGraph can retain a call site
+when its target is missing and resolve it when you supply more files. `Build` accepts an explicit set of documents.
 `BuildLocal` can add intermediate files or direct neighbors from supplied candidates.
-Read-only Cypher queries can follow symbol relationships or traverse `depends_on` between
+
+**Build once and query at three levels.** Read-only Cypher queries can follow symbol relationships or traverse `depends_on` between
 files or directories. Each aggregate edge points back to the original relationship IDs. See [building](docs/build.md), [the graph model](docs/graph.md) and [queries](docs/query.md).
 
 Functions, types, and fields are symbol nodes. When `Entry()` calls `Work()`, follow `Entry ─calls→ Work`

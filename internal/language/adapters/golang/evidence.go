@@ -5,6 +5,7 @@ import (
 )
 
 type GoType struct {
+	method             *methodSignature
 	Site               Span // identifier of a function or member operand
 	Kind, Name, Module string
 	Parameter          *ir.TypeParameter  // lexical type parameter, independent of its spelling

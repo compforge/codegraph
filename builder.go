@@ -299,7 +299,7 @@ func defaults(o *Options) error {
 // loads files: only supplied Facts can become graph endpoints. Omitted imports
 // use language defaults; an explicit empty Targets list means known unresolved.
 type ResolutionContext struct {
-	// TypeScriptProvider optionally checks unresolved receivers in this build.
+	// TypeScriptProvider overrides the default in-memory TS/TSX checker.
 	// Use semantics/typescript/tsgo.New with an explicit virtual project.
 	TypeScriptProvider pkg.ReceiverProvider `json:"-"`
 	// TypeScriptDeclarations supplies opt-in external evidence for TS and TSX.

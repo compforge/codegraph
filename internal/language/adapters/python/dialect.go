@@ -11,6 +11,8 @@ import (
 )
 
 type Dialect struct {
+	blocks       compilerScopes
+	scopes       compilerScopes
 	namedValues  map[Span]Span
 	lambdaBodies []Span
 }

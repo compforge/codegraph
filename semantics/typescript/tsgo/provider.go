@@ -1,5 +1,4 @@
-// Package tsgo supplies optional TypeScript checker evidence from a virtual
-// project. Importing CodeGraph alone does not link the compiler.
+// Package tsgo supplies TypeScript checker evidence from a virtual project.
 package tsgo
 
 import (
@@ -96,7 +95,7 @@ func (p Project) program(sources map[string]string) (*compiler.Program, error) {
 	}), nil
 }
 
-func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]string, error) {
+func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -117,7 +116,7 @@ func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		wanted[site] = true
 		files[site.Path] = true
 	}
-	out := map[pkg.MemberSite]string{}
+	out := map[pkg.MemberSite]pkg.ReceiverType{}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -138,8 +137,8 @@ func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sit
 					StartByte: scanner.GetTokenPosOfNode(name, sf, false), EndByte: name.End(),
 					ReceiverStartByte: scanner.GetTokenPosOfNode(recv, sf, false), ReceiverEndByte: recv.End()}
 				if wanted[site] {
-					if id := receiverType(program, c, recv, name); id != "" {
-						out[site] = id
+					if typ, ok := receiverType(program, c, recv, name); ok {
+						out[site] = typ
 					}
 				}
 			}
@@ -198,7 +197,7 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 // +spec=A primitive spelling or an Array-shaped object cannot establish a
 // builtin member. Every declaration of the member must belong to the SDK lib.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node) string {
+func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
 	t := c.GetTypeAtLocation(recv)
 	var id string
 	switch {
@@ -210,32 +209,92 @@ func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node)
 		id = "boolean"
 	case c.IsArrayType(t):
 		id = "?[]"
+	case t.IsClass():
+		return classReceiver(c, t, recv, name)
 	default:
-		return ""
+		return pkg.ReceiverType{}, false
 	}
 	if conflictingReceiver(c, recv) {
-		return ""
+		return pkg.ReceiverType{}, false
 	}
 	sym := c.GetSymbolAtLocation(name)
 	if sym == nil {
-		return ""
+		return pkg.ReceiverType{}, false
 	}
 	roots := c.GetRootSymbols(sym)
 	if len(roots) == 0 {
-		return ""
+		return pkg.ReceiverType{}, false
 	}
 	for _, root := range roots {
 		if len(root.Declarations) == 0 {
-			return ""
+			return pkg.ReceiverType{}, false
 		}
 		for _, d := range root.Declarations {
 			file := ast.GetSourceFileOfNode(d)
 			if file == nil || !bundled.IsBundled(file.FileName()) || !p.IsSourceFileDefaultLibrary(file.Path()) {
-				return ""
+				return pkg.ReceiverType{}, false
 			}
 		}
 	}
-	return id
+	return pkg.ReceiverType{Builtin: id}, true
+}
+
+// +why=The checker can recover a return type even after an invalid generic
+// call or a write through an alias. A directly imported function with a
+// fixed return annotation has an independent contract across documents.
+func importedResult(c *checker.Checker, recv *ast.Node) *ast.Node {
+	if !ast.IsCallExpression(recv) || !ast.IsIdentifier(recv.Expression()) {
+		return nil
+	}
+	alias := c.GetSymbolAtLocation(recv.Expression())
+	if alias == nil || alias.Flags&ast.SymbolFlagsAlias == 0 || len(alias.Declarations) != 1 {
+		return nil
+	}
+	fn := c.GetAliasedSymbol(alias)
+	if fn == nil || len(fn.Declarations) != 1 || c.GetTypeOnlyAliasDeclaration(alias) != nil {
+		return nil
+	}
+	d := fn.Declarations[0]
+	if !ast.IsFunctionDeclaration(d) || d.Name() == nil || len(d.TypeParameters()) != 0 || d.Type() == nil ||
+		ast.GetSourceFileOfNode(d) == ast.GetSourceFileOfNode(recv) {
+		return nil
+	}
+	return d
+}
+
+func sourceName(decl *ast.Node) pkg.Location {
+	file := ast.GetSourceFileOfNode(decl)
+	if file == nil || !strings.HasPrefix(file.FileName(), "/src/") || len(file.BindDiagnostics()) != 0 {
+		return pkg.Location{}
+	}
+	return pkg.Location{Path: strings.TrimPrefix(file.FileName(), "/src/"),
+		StartByte: scanner.GetTokenPosOfNode(decl.Name(), file, false), EndByte: decl.Name().End()}
+}
+
+// +spec=Only accept a unique instance method on its declaring class.
+// A structural match, inherited member or external declaration is insufficient.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func classReceiver(c *checker.Checker, t *checker.Type, recv, name *ast.Node) (pkg.ReceiverType, bool) {
+	class := t.Symbol()
+	member := c.GetSymbolAtLocation(name)
+	fn := importedResult(c, recv)
+	if class == nil || len(class.Declarations) != 1 || member == nil || fn == nil {
+		return pkg.ReceiverType{}, false
+	}
+	decl := class.Declarations[0]
+	if !ast.IsClassDeclaration(decl) || decl.Name() == nil || !ast.IsIdentifier(decl.Name()) {
+		return pkg.ReceiverType{}, false
+	}
+	roots := c.GetRootSymbols(member)
+	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+		return pkg.ReceiverType{}, false
+	}
+	method := roots[0].Declarations[0]
+	if !ast.IsMethodDeclaration(method) || method.Parent != decl || ast.IsStatic(method) {
+		return pkg.ReceiverType{}, false
+	}
+	proof := pkg.ReceiverType{Class: sourceName(decl), Function: sourceName(fn), CalleeEndByte: recv.Expression().End()}
+	return proof, proof.Class.Path != "" && proof.Function.Path != ""
 }
 
 // +why=Checker recovery can select the first of incompatible declarations.

@@ -209,3 +209,115 @@ func TestExplicitImportTargets(t *testing.T) {
 		}
 	}
 }
+
+// +case=The default checker recovers an instance returned by a conditional
+// type only after its declaration has been admitted. A local namesake cannot
+// receive the call, and an explicit unresolved import invalidates the proof.
+// +link=component://docs/compiler.md#局部编译
+func TestPartialCompilationClass(t *testing.T) {
+	const use = "import { load } from './model'; class Item { save(){} } export function run(){ load().save() }"
+	const model = "// 名称\nexport class Item { save(){} } type Value<T> = T extends { item: infer R } ? R : never; export declare function load(): Value<{item: Item}>"
+	b, err := cg.NewBuilder("partial", cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imp cg.FactImport
+	for i, doc := range []cg.Document{
+		{Path: "app.tsx", Content: []byte(use)},
+		{Path: "model.ts", Content: []byte(model)},
+		{},
+	} {
+		if i < 2 {
+			f, err := b.Extract(t.Context(), doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				imp = f.Imports[0]
+			}
+			if err = b.Add(f); err != nil {
+				t.Fatal(err)
+			}
+		} else if err = b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{Document: "app.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}}); err != nil {
+			t.Fatal(err)
+		}
+		g, report, err := b.Build(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		save := 0
+		for _, e := range g.Relations() {
+			if e.Kind != cg.Calls {
+				continue
+			}
+			target, _ := g.Node(e.Target)
+			if target.Name != "save" {
+				continue
+			}
+			if target.Location.Path != "model.ts" {
+				t.Fatalf("wrong target %+v", target)
+			}
+			save++
+		}
+		if (i == 1 && save != 1) || (i != 1 && save != 0) {
+			t.Fatalf("build %d calls=%d diagnostics=%+v", i, save, report.Diagnostics)
+		}
+	}
+}
+
+// +case=An erased import cannot prove a runtime call through a recovered type.
+func TestTypeOnlyFactory(t *testing.T) {
+	g, _, err := cg.Build(t.Context(), "erased", []cg.Document{
+		{Path: "app.ts", Content: []byte("import type {load} from './model'; export function run(){load().save()}")},
+		{Path: "model.ts", Content: []byte("export class Item { save(){} } type Unbox<T> = T extends {x:infer X} ? X : never; export declare function load(): Unbox<{x:Item}>")},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range g.Relations() {
+		if e.Kind == cg.Calls {
+			if target, _ := g.Node(e.Target); target.Name == "save" {
+				t.Fatalf("erased import produced %+v", e)
+			}
+		}
+	}
+}
+
+// +case=Reordering ambiguous imports or re-exports never selects a method.
+func TestAmbiguousFactory(t *testing.T) {
+	const run = "export function run(){ load().save() }"
+	const fromBridge = "import {load} from './bridge'; "
+	for _, tc := range []struct {
+		imports, bridge string
+		want            int
+	}{
+		{fromBridge, "export * from './model';", 1},
+		{"import {load} from './model'; import {load} from './other';", "", 0},
+		{"import {load} from './other'; import {load} from './model';", "", 0},
+		{fromBridge, "export * from './model'; export * from './other';", 0},
+		{fromBridge, "export * from './other'; export * from './model';", 0},
+		{fromBridge, "export {load} from './model'; export {load} from './other';", 0},
+		{fromBridge, "export {load} from './other'; export {load} from './model';", 0},
+	} {
+		g, _, err := cg.Build(t.Context(), "imports", []cg.Document{
+			{Path: "app.ts", Content: []byte(tc.imports + run)},
+			{Path: "model.ts", Content: []byte("export class Item { save(){} } type Value<T> = T extends { item: infer R } ? R : never; export declare function load(): Value<{item: Item}>")},
+			{Path: "other.ts", Content: []byte("export declare function load():number")},
+			{Path: "bridge.ts", Content: []byte(tc.bridge + "\n")},
+		}, cg.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, e := range g.Relations() {
+			if e.Kind == cg.Calls {
+				if target, _ := g.Node(e.Target); target.Name == "save" {
+					got++
+				}
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%+v save calls=%d", tc, got)
+		}
+	}
+}

@@ -13,6 +13,9 @@ func TestPythonComprehensionScopes(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, target string
 	}{
+		{"pattern capture", "match payload:\n        case {'id': value, **run}:\n            return run()", ""},
+		{"before capture", "run()\n    match payload:\n        case {'id': value, **run}:\n            pass", ""},
+		{"unrelated capture", "match payload:\n        case {'id': value, **rest}:\n            return run()", "run"},
 		{"walrus", "[(run := local) for item in [1]]\n    return run()", "local"},
 		{"before assignment", "run()\n    [(run := local) for item in [1]]", ""},
 		{"nested", "[[(run := local) for y in xs] for xs in [[1]]]\n    return run()", "local"},

@@ -4,9 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 
-	canopy "m31labs.dev/canopy/pkg/facts"
-
-	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -239,7 +236,7 @@ func (b goBindings) stableSource(expr ast.Expr) ast.Expr {
 	return b.sources[id.Obj]
 }
 
-func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) map[Span]bool {
+func enrichGoCallTargets(f *Facts, nodes []*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType) map[Span]bool {
 	if f.Values == nil {
 		f.Values = &ir.ValueFlow{}
 	}
@@ -342,17 +339,14 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 			v.Values[at] = ir.ValueExpr{Op: ir.AliasValue, Input: site}
 		}
 	}
-	byCall := syntax.ArgumentsByCall(arguments)
+
 	for i := range f.Calls {
 		call := &f.Calls[i]
 		if call.Builtin {
 			continue
 		}
-		node := nodes[call.Span]
-		if node == nil {
-			continue
-		}
-		args := byCall[call.Span]
+		node := nodes[i]
+		args := node.Args
 		hints := usageHints{Arguments: make([]*GoType, len(args))}
 		// A possible named target of a mutable callee is insufficient
 		// evidence to inject its arguments into that target's body.
@@ -360,13 +354,11 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 		if len(args) > 0 && !node.Ellipsis.IsValid() && callee != nil {
 			v.Arguments[call.Span] = make([]Span, len(args))
 		}
-		for _, fact := range args {
-			if fact.Spread {
+		for i, arg := range args {
+			if node.Ellipsis.IsValid() && i == len(args)-1 {
 				continue
 			}
-			at := Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
-			arg := expressions[at]
-			i := fact.Index
+			at := assignments.at(arg)
 			if slots := v.Arguments[call.Span]; slots != nil {
 				slots[i] = at
 				operand(at, arg)
@@ -423,7 +415,7 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 	return callbacks
 }
 
-func (b goBindings) at(expr ast.Expr) Span {
+func (b goBindings) at(expr ast.Node) Span {
 	return Span{Start: b.fset.Position(expr.Pos()).Offset, End: b.fset.Position(expr.End()).Offset}
 }
 

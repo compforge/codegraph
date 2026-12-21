@@ -3,17 +3,17 @@ package adapters
 
 import (
 	"context"
+	"time"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass"
-	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
-// Extractor borrows the tree for this call only; returned facts must be detached.
-type Extractor interface {
-	Extract(context.Context, ir.Facts, *gts.Tree, grammars.LangEntry) (ir.Facts, error)
-}
+// Extractor owns parsing a document. Only detached single-file facts may escape.
+// Project-wide compiler results belong to the current compilation's passes.
+type Extractor func(context.Context, ir.Facts, time.Duration) (ir.Facts, error)
+
 type Organizer interface {
 	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
 }

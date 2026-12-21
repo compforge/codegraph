@@ -262,7 +262,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
 	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
-	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.MemberFlow, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.MemberEvidence}
+	typed := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.MemberFlow, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.MemberEvidence, pass.References, pass.Calls, pass.Arguments, pass.Dispatch}
 	for lang, want := range map[string][]pass.ID{
 		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
 		"python":     python,
@@ -1090,35 +1090,35 @@ func TestGoGenericFieldSlots(t *testing.T) {
 	t.Fatal("missing Make signature")
 }
 
-// +case=Compiler evidence reaches ordinary member selection after all local
-// candidates have bound, without publishing a declaration or trusting extra keys.
+// +case=Compiler evidence reaches ordinary member selection before reference
+// binding, without publishing a declaration or trusting extra keys.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func TestReceiverEvidenceAfterDispatch(t *testing.T) {
+func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 	const source = "export function use(x: any) { x.trim(); x.missing(); }"
 	const local = "class Local { trim() {} } export function run(x: Local) { x.trim() }"
 	c := startProgram(t, map[string]string{"a.ts": local, "b.tsx": source, "unrelated.js": "obj.trim()"})
 	calls := 0
-	c.Scope.Resolution.TypeScriptProvider = func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]string, error) {
+	c.Scope.Resolution.TypeScriptProvider = func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 		calls++
 		sources := project.Sources
 		if len(sources) != 2 || sources["a.ts"] != local || sources["b.tsx"] != source || len(sites) != 2 {
 			t.Fatalf("wrong project or sites %v %v", sources, sites)
 		}
-		if len(c.Calls["a.ts"]) != 1 || len(c.Calls["a.ts"][0].Targets) != 1 {
-			t.Fatal("provider ran before local binding")
+		if len(c.Calls["a.ts"]) != 0 {
+			t.Fatal("provider ran after call binding")
 		}
-		out := map[pkg.MemberSite]string{}
+		out := map[pkg.MemberSite]pkg.ReceiverType{}
 		for _, s := range sites {
 			if s.Path != "b.tsx" || source[s.StartByte:s.EndByte] != s.Name || source[s.ReceiverStartByte:s.ReceiverEndByte] != "x" {
 				t.Fatalf("wrong byte ranges %+v", s)
 			}
 			if s.Name == "trim" {
-				out[s] = "string"
+				out[s] = pkg.ReceiverType{Builtin: "string"}
 			} else {
-				out[s] = "arbitrary"
+				out[s] = pkg.ReceiverType{Builtin: "arbitrary"}
 			}
 			s.Path = "a.ts"
-			out[s] = "number"
+			out[s] = pkg.ReceiverType{Builtin: "number"}
 		}
 		return out, nil
 	}

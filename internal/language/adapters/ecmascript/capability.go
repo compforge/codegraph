@@ -14,7 +14,7 @@ func Describe(entry grammars.LangEntry) adapters.Capability {
 	cap.Limitations = append(cap.Limitations, "const destructuring reads exports from awaited literal imports, including known positions in an unshadowed Promise.all array; computed module paths and runtime dispatch are not evaluated")
 	if entry.Name == "typescript" || entry.Name == "tsx" {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
-		cap.Limitations = append(cap.Limitations, "An optional receiver provider can supply primitive and outer array types for unresolved member uses after dispatch. It does not infer repository targets or propagate result types.")
+		cap.Limitations = append(cap.Limitations, "The checker supplies primitive and outer array types before reference binding. Class evidence requires a directly imported function with a fixed return annotation and a unique instance method on the returned class.")
 		cap.Limitations = append(cap.Limitations, "Unshadowed JSON.parse with a single positional argument supplies decoded key reads. Erasure to any preserves this source without proving field presence or method dispatch. Revivers, spread and explicit type arguments are excluded.")
 		cap.Limitations = append(cap.Limitations, "The ES2023 environment models required members on proven receivers. Non-generic standard instances such as typed arrays propagate through annotations, construction and unambiguous member results. Host globals, argument validity and readonly checks are outside this model.")
 		cap.Limitations = append(cap.Limitations, "Proven external type annotations and constructors identify member origin. External member signatures and return types remain unknown.")
