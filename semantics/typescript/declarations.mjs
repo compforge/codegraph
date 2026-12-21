@@ -25,12 +25,14 @@ function shareOverloadResults(types, groups) {
   // depth. Never use a partial partition as proof of equivalence.
   for (let round = 0; round < 32; round++) {
     const next = new Map(), representatives = new Map();
+    const inputs = params => params?.map(p => [resultKey(p.type), p.nullable]);
     for (const { id, model, properties, optional, methods } of models) {
       const key = JSON.stringify([
         classes.get(id),
         properties.map(name => [name, resultKey(model.properties[name])]),
-        optional.map(name => [name, resultKey(model.optionalProperties[name])]),
+        optional.map(name => [name, resultKey(model.optionalProperties[name]), inputs(model.parameters?.[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
+          inputs(model.parameters?.[name]),
           model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, s.options, resultKey(s.result)])]),
       ]);
       if (!representatives.has(key)) representatives.set(key, id);
@@ -187,16 +189,18 @@ export function declarations(entries) {
     if (t.isThisType) t = t.getConstraint();
     if (!t || !(t.flags & ts.TypeFlags.Object)) return "?";
     if (ids.has(t)) return ids.get(t);
-    if (depth > 2) return "?";
+    // +spec=A single container wraps a reference without adding a member
+    // traversal. At the expansion limit its element may still be a known ID.
+    // +link=component://docs/languages.md#声明环境
     if (container && checker.isArrayType(t)) {
       const element = checker.getTypeArguments(t)[0];
-      return element ? ref(element, depth + 1, false) + "[]" : "?";
+      return element ? ref(element, depth, false) + "[]" : "?";
     }
     if (container && t.symbol?.name === "Promise" && !external(t.symbol)) {
       const value = checker.getTypeArguments(t)[0];
-      return value ? "Promise<" + ref(value, depth + 1, false) + ">" : "?";
+      return value ? "Promise<" + ref(value, depth, false) + ">" : "?";
     }
-    if (!t.symbol || !external(t.symbol) || t.getProperties().length === 0) return "?";
+    if (depth > 2 || !t.symbol || !external(t.symbol) || t.getProperties().length === 0) return "?";
     const id = "t" + ids.size;
     ids.set(t, id);
     pending.push({ id, t, depth });
@@ -237,6 +241,23 @@ export function declarations(entries) {
     return { common: "?", alternatives };
   }
 
+  // +spec=Context flows into an implementation before its body is typed.
+  // Check the original parameter types, before erasing literals and aliases.
+  // +link=component://docs/languages.md#声明环境
+  function contextParameters(signatures, depth, keepCallable = false) {
+    const width = signatures[0].getParameters().length;
+    if (signatures.some(s => !s.getDeclaration() || s.typeParameters?.length ||
+        s.getParameters().length !== width || s.getDeclaration().parameters.some(p => p.dotDotDotToken))) return;
+    const inputs = signatures.map(s => s.getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, s.getDeclaration())));
+    const parameters = inputs[0].map((t, index) => {
+      if (inputs.some(row => row[index] !== t)) return { type: "?" };
+      const value = checker.getNonNullableType(t);
+      const type = ref(value, depth);
+      return value !== t && type !== "?" ? { type, nullable: true } : { type };
+    });
+    if (keepCallable || parameters.some(p => p.type !== "?")) return parameters;
+  }
+
   function binding(symbol) {
     const s = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
     const out = {};
@@ -251,6 +272,8 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, 0);
         out.call = common;
+        const parameters = contextParameters(calls, 0);
+        if (parameters) out.parameters = parameters;
         if (alternatives) out.overloads = alternatives;
       }
     }
@@ -280,14 +303,20 @@ export function declarations(entries) {
   }
   for (const { id, t, depth } of pending) {
     const methods = Object.create(null), properties = Object.create(null), overloads = Object.create(null);
-    const optionalProperties = Object.create(null);
+    const optionalProperties = Object.create(null), parameters = Object.create(null);
     for (const member of t.getProperties()) {
       if (!member.declarations?.length || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
       if (member.declarations.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.NonPublicAccessibilityModifier)) continue;
       const value = checker.getTypeOfSymbolAtLocation(member, member.declarations[0]);
       if (member.flags & ts.SymbolFlags.Optional) {
         if (member.flags & ts.SymbolFlags.Property) {
-          optionalProperties[member.name] = ref(checker.getNonNullableType(value), depth + 1);
+          const present = checker.getNonNullableType(value);
+          optionalProperties[member.name] = ref(present, depth + 1);
+          const calls = present.getCallSignatures();
+          if (calls.length) {
+            const inputs = contextParameters(calls, depth + 1, true);
+            if (inputs) parameters[member.name] = inputs;
+          }
         }
         continue;
       }
@@ -295,10 +324,13 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, depth + 1, true);
         methods[member.name] = common;
+        const inputs = contextParameters(calls, depth + 1);
+        if (inputs) parameters[member.name] = inputs;
         if (alternatives) overloads[member.name] = alternatives;
       } else properties[member.name] = ref(value, depth + 1);
     }
     types[id] = { methods, properties };
+    if (Object.keys(parameters).length) types[id].parameters = parameters;
     if (Object.keys(optionalProperties).length) types[id].optionalProperties = optionalProperties;
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }

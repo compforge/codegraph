@@ -12,6 +12,7 @@ type TypeScriptDeclarations = pkg.TypeScriptDeclarations
 type DeclarationMembers = pkg.DeclarationMembers
 type DeclarationSignature = pkg.DeclarationSignature
 type DeclarationOption = pkg.DeclarationOption
+type DeclarationParameter = pkg.DeclarationParameter
 type DeclarationBinding = pkg.DeclarationBinding
 
 type NodeKind = pkg.NodeKind

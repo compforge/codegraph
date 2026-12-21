@@ -155,3 +155,37 @@ func TestDeclarationOptionOwnership(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// +case=An external call and an object implementation have independent
+// copies of their input contracts. Even an unknown position consumes evidence.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationParameterOwnership(t *testing.T) {
+	inputs := []DeclarationParameter{{Type: "?"}, {Type: "string", Nullable: true}}
+	methods := map[string][]DeclarationParameter{"run": inputs}
+	model := &TypeScriptDeclarations{
+		Globals: map[string]DeclarationBinding{"start": {Call: "?", Parameters: inputs}},
+		Types:   map[string]DeclarationMembers{"task": {Methods: map[string]string{"run": "?"}, Parameters: methods}},
+	}
+	if _, err := copyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs[1].Type = "missing"
+	if _, err := copyDeclarations(model, 7); err == nil {
+		t.Fatal("accepted a dangling parameter type")
+	}
+	inputs[1].Type = "number"
+	delete(methods, "run")
+	methods["absent"] = inputs
+	if _, err := copyDeclarations(model, 7); err == nil {
+		t.Fatal("accepted parameters without a method")
+	}
+	for _, params := range [][]DeclarationParameter{frozen.Globals["start"].Parameters, frozen.Types["task"].Parameters["run"]} {
+		if len(params) != 2 || params[1].Type != "string" || !params[1].Nullable {
+			t.Fatal(params)
+		}
+	}
+}
