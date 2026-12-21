@@ -416,3 +416,78 @@ export function run(tool: Tool, table: Record<string,Row>) {
 		}
 	}
 }
+
+// +case=A renamed external contract survives a barrel. A local argument and
+// the result of a repository index lookup still have repository targets.
+// +link=component://docs/languages.md#声明环境
+func TestForwardedDeclarations(t *testing.T) {
+	const bridge = `import {create as factory} from 'tools'
+export {factory as build}
+export type {Tool as Client, create as Creator} from 'tools'`
+	const main = `import {build as make, type Client, type Creator} from './api'
+export type Factory = typeof Creator
+import {Row, input} from './model/items'
+export function run(a:Client, b:import('./api').Client, rows:Record<string,Row>) {
+   a.text().trim()
+   b.text().trim()
+   rows[make().add(input()).text()].save()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		g, r, err := cg.Build(t.Context(), "forwarded", []cg.Document{
+			{Path: "app/bridge.ts", Content: []byte(bridge)},
+			{Path: "app/api.ts", Content: []byte(`export * from './bridge'`)},
+			{Path: "app/model/items.ts", Content: []byte(`export class Row { save(){} } export function input(){return 1}`)},
+			{Path: "app/run.tsx", Content: []byte(main)},
+		}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Diagnostics) != 0 {
+			t.Errorf("%s: %+v", level, r.Diagnostics)
+		}
+		var calls []string
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Calls {
+				n, _ := g.Node(rel.Target)
+				calls = append(calls, n.QualifiedName)
+				checkDependencyEvidence(t, g, rel.ID)
+			}
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []string{"Row.save", "input"}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+	}
+}
+
+func TestForwardedDeclarationBoundaries(t *testing.T) {
+	for _, tc := range []struct{ name, api, use string }{
+		{"conflict", `export * from './a'; export * from './b'`, `make().text()`},
+		{"type only", `export type {make} from './a'`, `make().text()`},
+		{"missing", `export {absent as make} from 'tools'`, `make().text()`},
+		{"local wins", `export * from './a'; export function make(){return 0}`, `make().text()`},
+		{"shadow", `export * from './a'`, `const make=()=>0; make().text()`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := declarationOptions()
+			opts.ResolutionContext.TypeScriptDeclarations.Modules["other"] = map[string]cg.DeclarationBinding{"create": {Value: "?", Call: "tool"}}
+			_, r, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+				{Path: "app/a.ts", Content: []byte(`export {create as make} from 'tools'`)},
+				{Path: "app/b.ts", Content: []byte(`export {create as make} from 'other'`)},
+				{Path: "app/api.ts", Content: []byte(tc.api)},
+				{Path: "app/main.ts", Content: []byte(`import {make} from './api'; export function run(){` + tc.use + `}`)},
+			}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range r.Diagnostics {
+				if d.Location.Path == "app/main.ts" && d.Message == "text" {
+					return
+				}
+			}
+			t.Fatalf("unexpected receiver resolution: %+v", r.Diagnostics)
+		})
+	}
+}

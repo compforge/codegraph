@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器，将源码快照编译为可查询的依赖图。
-[前端](docs/frontend.md)逐份提取可复用的单文件事实。多语言以 Semantic Graph 为[共享 IR](docs/ir.md)，共用一条默认的[语义分析流水线](docs/pass.md#编译顺序)。
+[前端](docs/frontend.md)逐份提取可复用的单文件事实。多语言共享图结构的 [Semantic IR](docs/ir.md)，共用一条默认的[语义分析流水线](docs/pass.md#编译顺序)。
 语言适配器声明参与哪些 Pass、提供哪些规则。编译器按[分析级别](docs/pass.md#分析目标与执行计划)逐步细化语义事实。
 [后端](docs/backend.md)将绑定转换为依赖，选择实体，生成带有源码证据的节点和关系。
 提供同一快照的全部或部分文件，即可从符号、文件和目录三个层次查询依赖，追溯到原始调用位置或声明。

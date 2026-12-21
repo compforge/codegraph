@@ -34,6 +34,7 @@ type externalUses struct {
 	// Without a manifest a package name alone cannot suppress import
 	// diagnostics. Keep it separate until module targets are available.
 	unclassified ir.ExternalImports
+	forwarded    map[ir.ImportSite]ir.ExternalSymbol
 	lexical      *ir.SymbolTable
 	environment  Environment
 	values       *ir.ValueFlow
@@ -67,10 +68,22 @@ func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal 
 			ext.unclassified[i] = true
 		}
 	}
-	return ext
+	return &ext
 }
 
-func (e externalUses) origin(name, receiver string, span ir.Span, space ir.BindingSpace) pkg.TargetOrigin {
+func (e externalUses) forwardedOrigin(site ir.ImportSite, space ir.BindingSpace, query bool) pkg.TargetOrigin {
+	symbol, ok := e.forwarded[site]
+	if !ok {
+		return pkg.OriginUnknown
+	}
+	b := e.environment.Declarations.Modules[symbol.Module][symbol.Name]
+	if space == ir.TypeSpace && b.Type != "" || space == ir.ValueSpace && (query || !symbol.TypeOnly) && b.Value != "" {
+		return pkg.OriginExternal
+	}
+	return pkg.OriginUnknown
+}
+
+func (e externalUses) origin(name, receiver string, span ir.Span, space ir.BindingSpace, query bool) pkg.TargetOrigin {
 	if receiver != "" {
 		name, _, _ = strings.Cut(receiver, ".")
 	}
@@ -100,8 +113,14 @@ func (e externalUses) origin(name, receiver string, span ir.Span, space ir.Bindi
 			}
 		}
 	}
-	if len(visible) == 1 && visible[0].Kind == "import" && e.Import(visible[0].Item.Import) {
-		return pkg.OriginExternal
+	if len(visible) == 1 && visible[0].Kind == "import" {
+		site := visible[0].Item
+		if e.Import(site.Import) {
+			return pkg.OriginExternal
+		}
+		if receiver == "" {
+			return e.forwardedOrigin(site, space, query)
+		}
 	}
 	return pkg.OriginUnknown
 }
@@ -145,7 +164,7 @@ func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
 	if c.CalleeExpression.End != 0 {
 		return pkg.OriginUnknown
 	}
-	origin := e.origin(c.Name, c.Receiver, c.Span, ir.ValueSpace)
+	origin := e.origin(c.Name, c.Receiver, c.Span, ir.ValueSpace, false)
 	if d := e.environment.Declarations; d != nil && origin == pkg.OriginExternal && c.Receiver == "" && len(e.lexical.Lookup(c.Name, c.Span)) == 0 {
 		if b := d.Globals[c.Name]; b.Call == "" && b.Construct == "" {
 			return pkg.OriginUnknown
@@ -162,15 +181,15 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 		if e.Import(item.Import) {
 			return pkg.OriginExternal
 		}
-		return pkg.OriginUnknown
+		return e.forwardedOrigin(item, r.Space(), r.TypeQuery)
 	}
 	if r.BindingRoot != "" {
-		return e.origin(r.BindingRoot, "", r.Span, r.Space())
+		return e.origin(r.BindingRoot, "", r.Span, r.Space(), r.TypeQuery)
 	}
 	if r.Member && r.Receiver == "" {
 		return pkg.OriginUnknown
 	}
-	origin := e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver))
+	origin := e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), r.TypeQuery)
 	if origin.OutsideRepository() && e.onLibraryResult(r.Span) {
 		return pkg.OriginUnknown
 	}
@@ -178,7 +197,7 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 }
 
 func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
-	return e.origin(h.Name, h.Module, h.Span, h.Space.Root(h.Module)).OutsideRepository()
+	return e.origin(h.Name, h.Module, h.Span, h.Space.Root(h.Module), false).OutsideRepository()
 }
 
 // +spec=Only a proven external import supplies an opaque receiver. Unclassified
@@ -212,7 +231,7 @@ func (v *valueResolver) unavailableImport(f ir.Facts, name string, at ir.Span, s
 	if !found {
 		return false
 	}
-	ext, ok := f.External.(externalUses)
+	ext, ok := f.External.(*externalUses)
 	if !ok || !ext.Import(i) {
 		return ok && ext.unclassified[i] && len(v.namespaces.ModulePaths(f, f.Imports[i])) == 0
 	}

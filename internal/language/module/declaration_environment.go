@@ -6,11 +6,37 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +spec=Only a unique external name with a declaration in this build can
+// supply a forwarded contract. Keep the local module and its source items.
+// +link=component://docs/analysis.md#模块导出表
+func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBinding) bool {
+	if e.environment.Declarations == nil || binding.Boundary != ir.ExportExternal || len(binding.External) == 0 {
+		return false
+	}
+	origin := binding.External[0]
+	for _, other := range binding.External[1:] {
+		if other.Module != origin.Module || other.Name != origin.Name {
+			return false
+		}
+		origin.TypeOnly = origin.TypeOnly && other.TypeOnly
+	}
+	origin.TypeOnly = origin.TypeOnly || item.Binding.TypeOnly
+	b, ok := e.environment.Declarations.Modules[origin.Module][origin.Name]
+	if !ok || b.Type == "" && b.Value == "" {
+		return false
+	}
+	if e.forwarded == nil {
+		e.forwarded = make(map[ir.ImportSite]ir.ExternalSymbol)
+	}
+	e.forwarded[item.Site] = origin
+	return true
+}
+
 // +spec=Only a visible external import or an unshadowed ambient name can
 // introduce a library type. Snapshot-local targets always win.
 // +link=component://docs/languages.md#声明环境
 func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup lookupSpace) pkg.DeclarationBinding {
-	e, ok := f.External.(externalUses)
+	e, ok := f.External.(*externalUses)
 	if !ok || e.environment.Declarations == nil || f.Lexical == nil || name == "" {
 		return pkg.DeclarationBinding{}
 	}
@@ -21,6 +47,9 @@ func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup 
 	}
 	site, imported := f.Lexical.ImportAt(root, at, space.Root(qualifier))
 	if imported {
+		if symbol, ok := e.forwarded[site]; ok && qualifier == "" && !(symbol.TypeOnly && lookup == valueDeclarations) {
+			return e.environment.Declarations.Modules[symbol.Module][symbol.Name]
+		}
 		if !e.Import(site.Import) {
 			return pkg.DeclarationBinding{}
 		}

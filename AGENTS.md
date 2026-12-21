@@ -1,7 +1,7 @@
 # 在 CodeGraph 中开发
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一快照的代码编译为可查询的依赖图。
-多语言以 **Semantic Graph 为共享 IR**，共用一条默认的 Semantic Analysis Pipeline。
+多语言共享 [Semantic IR](docs/compiler.md#编译阶段与术语)，由 `ir.Graph` 承载，共用一条默认的 Semantic Analysis Pipeline。
 语言适配器预先声明参与哪些 Pass、提供哪些规则。每个 Pass 读取已有事实，把下一步需要的事实写回图中。
 从真实用例定位缺失的语义事实，参考不同编译器的表示、求解与调度方式，结合构图所需的证据和预算，
 [提炼共享语义](docs/compiler.md#从用例提炼共享语义)。用中间事实和最终依赖共同验证，语言特有规则留在适配器中。

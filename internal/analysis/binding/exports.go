@@ -20,6 +20,7 @@ type exportFact struct {
 	key      ir.ExportKey
 	kind     exportKind
 	boundary ir.ExportBoundary
+	external ir.ExternalSymbol
 	space    ir.BindingSpace
 	target   ir.Ref
 }
@@ -77,7 +78,10 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 			routes[r.From] = append(routes[r.From], r)
 		}
 		if r.Boundary != 0 {
-			if err := closure.offer(exportFact{key: r.Key, kind: exportBoundary, boundary: r.Boundary}, r.Confidence); err != nil {
+			origin := r.External
+			origin.TypeOnly = r.Boundary == ir.ExportExternal && r.TypeOnly
+			fact := exportFact{key: r.Key, kind: exportBoundary, boundary: r.Boundary, external: origin}
+			if err := closure.offer(fact, r.Confidence); err != nil {
 				return err
 			}
 		}
@@ -124,6 +128,9 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 				}
 				next := f
 				next.key = dest
+				if next.boundary == ir.ExportExternal && r.TypeOnly {
+					next.external.TypeOnly = true
+				}
 				if err := closure.offer(next, t.State.confidence.Weaker(r.Confidence)); err != nil {
 					return err
 				}
@@ -155,6 +162,9 @@ func (c *exportClosure) bindings(ctx context.Context) (map[ir.ExportKey]ir.Expor
 		switch f.kind {
 		case exportBoundary:
 			b.Boundary |= f.boundary
+			if f.boundary == ir.ExportExternal {
+				b.External = append(b.External, f.external)
+			}
 		case exportItem:
 			b.Items = append(b.Items, t)
 		case exportDeclaration:

@@ -188,7 +188,10 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 		case len(paths) > 1:
 			bound.Failure = "ambiguous_module"
 		default:
-			bound.Failure = b.exportFailure(paths[0], item.Binding.ImportedName)
+			binding := b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.Binding.ImportedName}]
+			if e, ok := f.External.(*externalUses); !ok || !e.bindForwarded(item, binding) {
+				bound.Failure = b.exportFailure(paths[0], binding)
+			}
 		}
 	}
 	return bound, nil
@@ -196,16 +199,14 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 
 // +spec=A repository re-export is evidence of a route, not of a repository target.
 // +link=component://docs/analysis.md#模块导出表
-func (b moduleBinder) exportFailure(path, name string) string {
-	exports := b.namespaces.Exports
-	binding := exports[ir.ExportKey{Path: path, Name: name}]
+func (b moduleBinder) exportFailure(path string, binding ir.ExportBinding) string {
 	switch binding.Boundary {
 	case ir.ExportExternal:
 		return "external_reexport"
 	case ir.ExportUnavailable:
 		return "module_not_loaded"
 	case 0:
-		if len(binding.Items) == 0 && exports[ir.ExportKey{Path: path}].Boundary == 0 {
+		if len(binding.Items) == 0 && b.namespaces.Exports[ir.ExportKey{Path: path}].Boundary == 0 {
 			return "export_not_bound"
 		}
 	}

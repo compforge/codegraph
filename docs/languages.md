@@ -665,6 +665,12 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 `MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
 显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
 
+若 `bridge.ts` 写了 `export {create as build} from "tools"`，而 `api.ts` 写了 `export * from "./bridge"`，
+使用方从 `./api` 导入的 `build` 可查询 `tools` 中 `create` 的签名。原始转导出和使用方都要在声明环境范围内。
+仓内模块仍保留导入依赖和别名位置。同一语句中其他导入项独立解析。
+纯类型路径允许注解和 `typeof` 类型查询，不能据此推导运行时调用。来源冲突、名称缺失或无法枚举的外部星号导出
+保留诊断。见[转导出测试](../tests/semantics/declaration_environment_test.go)。
+
 例如 `tool.add(make()).text().trim()` 中，若 `add` 的所有重载均返回同一外部类型，
 `text` 返回字符串，分析器就能把前两步归为 external，最后一步归为 builtin。
 `make` 的仓内依赖独立解析。
