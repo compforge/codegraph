@@ -113,7 +113,7 @@ func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error
 func declarationUnion(t ir.Type, variants []string) ir.Type {
 	parts := make([]ir.Type, len(variants))
 	for i, id := range variants {
-		parts[i] = declarationType(id)
+		parts[i] = ir.Type{Intrinsic: ir.DeclaredIntrinsic(id), Confidence: ir.Constrained}
 	}
 	union := types.Compose(ir.Union, parts)
 	union.MemberRules, union.Nullable, union.Confidence = t.MemberRules, t.Nullable, t.Confidence

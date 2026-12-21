@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 )
 
 // Freeze the caller's maps at the same boundary as explicit import targets.
@@ -49,17 +50,20 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 	if count > limit {
 		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
 	}
+	library := ecmascript.Environment().Library
+	missing := func(t ir.Type) bool {
+		id := t.DeclarationID()
+		_, ok := src.Types[id]
+		return id != "" && !ok
+	}
 	valid := func(ref string) bool {
-		id, layer, nullable := ir.SplitDeclarationType(ref)
-		if nullable && id == "?" && layer == 0 {
-			return false
-		}
-		switch id {
-		case "string", "number", "boolean", "?":
+		if ref == "?" {
 			return true
 		}
-		_, ok := src.Types[id]
-		return ok
+		t := library.DeclarationType(ref)
+		t.Layers = nil
+		count += len(t.Operands)
+		return t.Known() && !missing(t) && !slices.ContainsFunc(t.Operands, missing)
 	}
 	validParameters := func(params []DeclarationParameter, method bool) bool {
 		for _, param := range params {
@@ -192,6 +196,9 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
 			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets, Parameters: parameters,
 		}
+	}
+	if count > limit {
+		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
 	}
 	return out, nil
 }

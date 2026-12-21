@@ -204,7 +204,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		args := arguments[site]
 		if call.Receiver == "" && len(f.Lexical.LookupIn(call.Name, at, ir.ValueSpace)) == 0 {
 			if call.Name == "Map" || call.Name == "Set" {
-				types.recordCollectionConstruction(collectionType(call.Name), site, args, contexts)
+				types.recordCollectionConstruction(library.Applications[call.Name], site, args, contexts)
 				continue
 			}
 			if kind := standardInstance(call.Name); kind != "" {

@@ -267,3 +267,43 @@ func TestDeclarationProjectionOwnership(t *testing.T) {
 		t.Fatal("projection changed")
 	}
 }
+
+// +case=Application arguments consume snapshot evidence. A malformed
+// reference cannot introduce a library model or occupy a receiver slot.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationApplications(t *testing.T) {
+	model := &TypeScriptDeclarations{
+		Globals: map[string]DeclarationBinding{"rows": {Value: "Nullable<Promise<Map<string,row>>>"}},
+		Types:   map[string]DeclarationMembers{"row": {}, "Map": {}, "a,b": {}},
+	}
+	if _, err := copyDeclarations(model, 5); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	if _, err := copyDeclarations(model, 6); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"Map", "a,b", "Set<boolean>", "ReadonlySet<row>[]", "ReadonlyMap<row,number>"} {
+		model.Globals["rows"] = DeclarationBinding{Value: ref}
+		if _, err := copyDeclarations(model, 6); err != nil {
+			t.Error(ref, err)
+		}
+	}
+	for _, ref := range []string{
+		"Map<row>", "Map<,row>", "Map<row,>", "Map<string,row,number>", "Set<>", "Set<row", "Set<row>>",
+		"Map<?,row>", "Map<row,missing>", "Set<this>", "Set<row[]>", "Set<Nullable<row>>", "Set<Set<row>>",
+		"Promise<Map<string,?>>", "ecmascript.Set<row>", "Other<row>",
+	} {
+		model.Globals["rows"] = DeclarationBinding{Value: ref}
+		if _, err := copyDeclarations(model, 10); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+	delete(model.Globals, "rows")
+	model.Types["result"] = DeclarationMembers{
+		Properties:      map[string]string{"rows": "Map<string,row>"},
+		ReceiverResults: map[string]DeclarationProjection{"rows": {TypeParameter: 1}},
+	}
+	if _, err := copyDeclarations(model, 10); err == nil {
+		t.Fatal("accepted a receiver slot on a concrete application")
+	}
+}

@@ -1187,6 +1187,11 @@ define<Row>({ run: item => item.save() })
    [库签名实例化](../internal/analysis/types/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
 4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入公共图以及文件、目录依赖。
 
+[外部声明摘要](languages.md#声明环境)也能提供接收者的类型实参。
+适配器在 `Library.Applications` 中登记可引用的模型名称。读取时按模型的构造槽位检查实参数量，
+将已知类型依序放入 `TypeReference.Operands`。它们和源码中通过 `Application` 定位的实参使用同一套
+类型替换规则，无需创建虚拟调用点。见[声明实参和回调测试](../internal/pass/pipeline/array_callbacks_test.go)。
+
 例如 `Promise<Row[]>` 的 `then` 先为成功回调提供 `Row[]`，再由数组模型为 `map` 的回调提供 `Row`。
 `Promise<Row>[]` 只能先使用数组模型。每次选择只消费最外面一层，内层保留原有的类型实参和绑定。
 

@@ -240,7 +240,7 @@ func (v *valueResolver) unavailableImport(f ir.Facts, name string, at ir.Span, s
 	// type, including any nullability or guard at the read.
 	// +link=component://docs/analysis.md#索引签名
 	if space == ir.TypeSpace {
-		return !declarationType(externalDeclaration(f, name, "", at, typeDeclarations).Type).Known()
+		return !v.library.DeclarationType(externalDeclaration(f, name, "", at, typeDeclarations).Type).Known()
 	}
-	return !declarationType(externalDeclaration(f, name, "", at, valueDeclarations).Value).Known()
+	return !v.library.DeclarationType(externalDeclaration(f, name, "", at, valueDeclarations).Value).Known()
 }

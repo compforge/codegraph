@@ -280,7 +280,7 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 			}
 			if expr.Op == ir.ValueName && len(b.Targets) == 0 && b.ValueSite.End == 0 {
 				binding := externalDeclaration(f, expr.Name, expr.Qualifier, site.Span, valueDeclarations)
-				if t := declarationType(binding.Value); t.Known() {
+				if t := v.library.DeclarationType(binding.Value); t.Known() {
 					return ir.TypeSet{t}, nil
 				}
 			}

@@ -72,7 +72,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		}
 		if len(b.Targets) == 0 && b.ValueSite.End == 0 {
 			binding := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, queriedValues)
-			if value := declarationType(binding.Value); value.Known() {
+			if value := v.library.DeclarationType(binding.Value); value.Known() {
 				return types.Wrap(value, expr, ir.Constrained), nil
 			}
 		}
