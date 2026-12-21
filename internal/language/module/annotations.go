@@ -95,7 +95,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 		targets := v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 		if len(targets) == 0 {
 			b := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, valueDeclarations)
-			if t := declarationType(b.Construct); t.Known() {
+			if t := v.declarationInstance(f, expr, b); t.Known() {
 				return types.Wrap(t, expr, ir.Constrained), nil
 			}
 		}
@@ -147,7 +147,7 @@ func (v *valueResolver) annotation(f ir.Facts, expr ir.ValueExpr, read func(ir.E
 			}
 		}
 		b := externalDeclaration(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
-		if t := declarationType(b.Type); t.Known() {
+		if t := v.declarationInstance(f, expr, b); t.Known() {
 			return types.Wrap(t, expr, ir.Constrained), nil
 		}
 	}

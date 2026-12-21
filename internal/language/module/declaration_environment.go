@@ -88,6 +88,24 @@ func declarationType(ref string) ir.Type {
 	return t
 }
 
+// +spec=The receiver owns the argument site. A constructor producing
+// a different type cannot lend its own slots to that result.
+// +link=component://docs/languages.md#声明环境
+func (v *valueResolver) declarationInstance(f ir.Facts, expr ir.ValueExpr, b pkg.DeclarationBinding) ir.Type {
+	if expr.Op == ir.ConstructedType && b.Construct != b.Type {
+		return declarationType(b.Construct)
+	}
+	t := declarationType(b.Type)
+	id := t.DeclarationID()
+	if id == "" || expr.Application.End == 0 || len(f.Values.TypeArguments[expr.Application]) == 0 {
+		return t
+	}
+	if len(v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id].ReceiverResults) > 0 {
+		t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
+	}
+	return t
+}
+
 // External clauses are deliberately absent from CandidateTypes. Keep the
 // constructor's instance model without manufacturing a repository edge.
 func recordDeclarationBases(g *ir.Graph, f ir.Facts) {
@@ -113,6 +131,46 @@ func (v *valueResolver) declarationID(t ir.Type) string {
 		return v.graph.DeclarationBases[ref]
 	}
 	return t.DeclarationID()
+}
+
+// +spec=External declarations use the same symbolic receiver slots
+// as library signatures. A local subclass has its own parameter list.
+// +link=component://docs/languages.md#声明环境
+func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.LibraryMethod, bool, *ir.Type) {
+	shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[v.declarationID(receiver)]
+	result := func(ref string) ir.Type {
+		t := declarationType(ref)
+		if p, ok := shape.ReceiverResults[name]; ok && receiver.DeclarationID() != "" && receiver.Application.Path != "" {
+			t.Intrinsic = ""
+			t.Parameter = ir.TypeParameter{Model: true, Slot: p.TypeParameter - 1}
+			t.Nullable = t.Nullable || p.Nullable
+			t.Confidence = ir.Constrained
+		}
+		return t
+	}
+	if ref, ok := shape.Methods[name]; ok {
+		method := ir.LibraryMethod{}
+		if t := result(ref); t.Known() {
+			method.Results = []ir.Type{t}
+		}
+		return method, true, nil
+	}
+	if ref, ok := shape.Properties[name]; ok {
+		field := result(ref)
+		return ir.LibraryMethod{}, false, &field
+	}
+	// +spec=An optional property identifies its declaration even when
+	// the read has no usable type. A known result can still be absent.
+	// +link=component://docs/languages.md#声明环境
+	if ref, ok := shape.OptionalProperties[name]; ok {
+		field := result(ref)
+		field.Nullable = field.Known()
+		// An optional callback has an external call origin when invoked.
+		// Its presence and return type are still unknown.
+		_, callable := shape.Parameters[name]
+		return ir.LibraryMethod{}, callable, &field
+	}
+	return ir.LibraryMethod{}, false, nil
 }
 
 // +spec=All viable signatures must agree on where the result comes from.

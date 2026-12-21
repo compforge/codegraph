@@ -613,3 +613,73 @@ export function run(rows: Record<string, Row>) {
 		checkDependencyEvidence(t, g, calls[0].ID)
 	}
 }
+
+// +case=An external carrier can expose a local type without supplying
+// a repository endpoint. Every call must keep its own receiver substitution.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationReceiverResults(t *testing.T) {
+	const model = `export class Row {save(){}}
+export class Other {save(){}}`
+	const head = `import {Pair} from "tools"
+import {Row, Other} from "../model"
+type Swap<T> = Pair<Other,T>
+function wrap<T>(x:T):Pair<Other,T> {throw 0}
+export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
+`
+	for _, tc := range []struct{ name, body, want string }{
+		{"direct", "p.item.save()", "Other.save"},
+		{"destructure", "const {item}=q; item.save()", "Row.save"},
+		{"alias", "s.item.save()", "Row.save"},
+		{"nested", "wrap<Row>(unknown).item.save()", "Row.save"},
+		{"inferred", "wrap(p.item).item.save()", "Other.save"},
+		{"constructor", "new Pair<Row,Other>().item.save()", "Other.save"},
+		{"optional", "q.first?.save()", "Other.save"},
+		{"nullable", "p.read()?.save()", "Other.save"},
+		{"promise", "(await p.load()).save()", "Row.save"},
+		{"array", "q.values[0].save()", "Row.save"},
+		{"method slot", "p.read<Row>()?.save()", "Other.save"},
+		{"context", "const box:Pair<Row,(x:Other)=>void>={item:x=>x.save()}", "Other.save"},
+		{"owner", "class Sub<T> extends Pair<T,Other>{}; const value:Sub<Row>=missing; value.item.save()", ""},
+		{"missing", "const x:Pair<Row,Missing>=missing; x.item.save()", ""},
+		{"bare", "const x:Pair=missing; x.item.save()", ""},
+		{"shadow", "{class Pair<A,B>{item:Row}; const x:Pair<Row,Other>=missing; x.item.save()}", "Row.save"},
+		{"old summary", "p.item.save()", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				opts := declarationOptions()
+				opts.Level = level
+				env := opts.ResolutionContext.TypeScriptDeclarations
+				env.Modules["tools"]["Pair"] = cg.DeclarationBinding{Type: "pair", Value: "?", Construct: "pair"}
+				slots := map[string]cg.DeclarationProjection{"item": {TypeParameter: 2}, "first": {TypeParameter: 1}, "values": {TypeParameter: 2}, "read": {TypeParameter: 2, Nullable: true}, "load": {TypeParameter: 1}}
+				if tc.name == "old summary" {
+					slots = nil
+				}
+				env.Types["pair"] = cg.DeclarationMembers{Properties: map[string]string{"item": "?", "values": "?[]"}, OptionalProperties: map[string]string{"first": "?"}, Methods: map[string]string{"read": "?", "load": "Promise<?>"}, ReceiverResults: slots}
+				g, _, err := cg.Build(t.Context(), "receiver", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "app/run.tsx", Content: []byte(head + tc.body + "\n}")}}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, rel := range g.Relations() {
+					if rel.Location.Path != "app/run.tsx" || rel.Kind != cg.Calls {
+						continue
+					}
+					n, _ := g.Node(rel.Target)
+					if n.Name == "wrap" {
+						continue
+					}
+					got = append(got, n.QualifiedName)
+					checkDependencyEvidence(t, g, rel.ID)
+				}
+				var want []string
+				if tc.want != "" {
+					want = []string{tc.want}
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s got %v want %v", level, got, want)
+				}
+			}
+		})
+	}
+}

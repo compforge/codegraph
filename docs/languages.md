@@ -719,6 +719,17 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 可选函数属性仍在 `optionalProperties` 中。当它有形参记录时，调用的来源可确定为外部声明，
 空列表表示无参回调。属性可能缺失，调用结果仍未知。普通可选属性没有调用契约。
 
+外部类型可以通过属性或方法把仓内类型传回调用方。例如声明为
+`interface Pair<A, B> { item: B; load(): Promise<A> }` 时，`Pair<Row, Note>` 的
+`item` 指向第二个实参，`await pair.load()` 取第一个实参。解构 `const {item} = pair`
+后，`item.save()` 可以指向仓内的 `Note.save`。外部类型本身不产生仓内端点。
+
+生成器按 checker 的类型参数身份记录 `receiverResults`。其中 `typeParameter` 从 1 开始，
+`nullable` 表示整个结果可能为空。成员原有的 `?`、`?[]` 或 `Promise<?>` 保留外形。
+分析器将位置换成从 0 开始的库模型参数，按使用点的类型实参和外层绑定进行[实例化](analysis.md#泛型实例化)。
+同名的方法类型参数有自己的作用域。重载结果不一致、缺少实参或只能看到仓内子类时，不能挪用其他实参。
+旧摘要仍可读取。重新生成后才能使用新增的映射。
+
 外部工厂也可以从仓内对象取出方法签名。以这组声明为例。
 
 ```ts

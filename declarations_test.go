@@ -243,3 +243,27 @@ func TestDeclarationVariants(t *testing.T) {
 		t.Fatal("changed caller data affected frozen union")
 	}
 }
+
+// +case=Receiver projections belong to the same frozen inventory as the members.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationProjectionOwnership(t *testing.T) {
+	results := map[string]DeclarationProjection{"item": {TypeParameter: 2}}
+	env := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"box": {Properties: map[string]string{"item": "?", "title": "string"}, ReceiverResults: results}}}
+	if _, err := copyDeclarations(env, 3); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(env, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, slot := range map[string]int{"item": 0, "title": 1, "missing": 1} {
+		results[key] = DeclarationProjection{TypeParameter: slot}
+		if _, err := copyDeclarations(env, 4); err == nil {
+			t.Fatal("accepted invalid projection", key)
+		}
+		delete(results, key)
+	}
+	if frozen.Types["box"].ReceiverResults["item"].TypeParameter != 2 {
+		t.Fatal("projection changed")
+	}
+}

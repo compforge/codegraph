@@ -173,7 +173,7 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 			return ir.Type{Intrinsic: ir.Callback, TypeReference: ir.TypeReference{Operands: inputs}, Confidence: ir.Constrained}, nil
 		}
 		if _, _, field := v.libraryMember(owner, name); field != nil {
-			return *field, nil
+			return v.instantiate(*field, types.LibraryBindings(owner), read)
 		}
 		return ir.Type{}, nil
 	}

@@ -409,3 +409,37 @@ test("indexed result parameters preserve checker identity", t => {
     assert.equal(modules.events[name].indexedResult, undefined);
   }
 });
+
+// +case=Projection follows the checker parameter identity on the receiver.
+// +link=component://docs/languages.md#声明环境
+test("receiver results distinguish instantiations, overloads and local parameters", t => {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entry = join(dir, "library.d.ts");
+  writeFileSync(entry, `export interface Pair<A, B> {
+    item: B; first?: A; values: B[]; nested: (A | null)[];
+    read<U>(): B | undefined; load(): Promise<A>; shadow<B>(): B;
+    choose(x: number): A; choose(x: string): B;
+    mixed: string | B; fixed: string;
+  }
+  export class Box<T> { get(): T; value: T }
+  export type View<T> = { row: T };
+  export type Flip<T, U> = Pair<U,T>;
+  export const closed: Pair<string,number>;`);
+  const { modules, types } = declarations(["lib=" + entry]);
+  const { Pair, Box, View, closed } = modules.lib;
+  const pair = types[Pair.type];
+  assert.deepEqual({ ...pair.receiverResults }, {
+    item: { typeParameter: 2 }, first: { typeParameter: 1, nullable: true },
+    values: { typeParameter: 2 }, read: { typeParameter: 2, nullable: true },
+    load: { typeParameter: 1 },
+  });
+  assert.equal(pair.properties.values, "?[]");
+  assert.equal(pair.methods.load, "Promise<?>");
+  assert.equal(pair.methods.read, "?");
+  assert.equal(types[closed.value].receiverResults, undefined);
+  assert.equal(types[closed.value].properties.item, "number");
+  assert.equal(types[Box.construct].receiverResults.get.typeParameter, 1);
+  assert.equal(types[View.type].receiverResults.row.typeParameter, 1);
+  assert.equal(types[modules.lib.Flip.type].receiverResults.item.typeParameter, 1);
+});

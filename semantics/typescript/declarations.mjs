@@ -30,6 +30,7 @@ function shareOverloadResults(types, groups) {
       const key = JSON.stringify([
         classes.get(id),
         model.variants?.map(resultKey),
+        model.receiverResults && Object.keys(model.receiverResults).sort().map(name => [name, model.receiverResults[name]]),
         properties.map(name => [name, resultKey(model.properties[name]), model.literals?.[name]]),
         optional.map(name => [name, resultKey(model.optionalProperties[name]), inputs(model.parameters?.[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
@@ -387,16 +388,40 @@ export function declarations(entries) {
   for (const s of checker.getSymbolsInScope(lib, spaces)) {
     if (external(s)) globals[s.name] = binding(s);
   }
+  // +spec=Only a parameter owned by the open declaration can refer
+  // to a receiver slot. Instantiated arguments and method-local parameters
+  // must never acquire that meaning from their spelling or constraint.
+  // +link=component://docs/languages.md#声明环境
+  function receiverResult(slots, value) {
+    if (!slots?.length) return;
+    const parts = value.isUnion() ? value.types : [value];
+    const present = parts.filter(p => !(p.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
+    if (present.length !== 1) return;
+    let type = present[0];
+    if (checker.isArrayType(type) || (type.symbol?.name === "Promise" && !external(type.symbol))) {
+      [type] = checker.getTypeArguments(type);
+    }
+    const index = slots.indexOf(type);
+    if (index < 0 || !(type.flags & ts.TypeFlags.TypeParameter)) return;
+    return { typeParameter: index + 1, ...(parts.length > 1 && { nullable: true }) };
+  }
+
   for (const { id, t, depth } of pending) {
     const methods = Object.create(null), properties = Object.create(null), overloads = Object.create(null);
     const optionalProperties = Object.create(null), parameters = Object.create(null);
     const literals = Object.create(null);
+    const receiverResults = Object.create(null);
+    const slots = t.aliasSymbol
+      ? checker.getDeclaredTypeOfSymbol(t.aliasSymbol) === t && t.aliasTypeArguments
+      : t.typeParameters;
     for (const member of t.getProperties()) {
       if (!member.declarations?.length || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
       if (member.declarations.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.NonPublicAccessibilityModifier)) continue;
       const value = checker.getTypeOfSymbolAtLocation(member, member.declarations[0]);
       if (member.flags & ts.SymbolFlags.Optional) {
         if (member.flags & ts.SymbolFlags.Property) {
+          const projection = receiverResult(slots, value);
+          if (projection) receiverResults[member.name] = projection;
           const present = checker.getNonNullableType(value);
           optionalProperties[member.name] = ref(present, depth + 1);
           const calls = present.getCallSignatures();
@@ -411,16 +436,24 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, depth + 1, true);
         methods[member.name] = common;
+        const result = calls[0].getReturnType();
+        if (!alternatives && calls.every(s => s.getReturnType() === result)) {
+          const projection = receiverResult(slots, result);
+          if (projection) receiverResults[member.name] = projection;
+        }
         const inputs = contextParameters(calls, depth + 1, false, indexedResults.get(t));
         if (inputs) parameters[member.name] = inputs;
         if (alternatives) overloads[member.name] = alternatives;
       } else {
         properties[member.name] = ref(value, depth + 1);
+        const projection = receiverResult(slots, value);
+        if (projection) receiverResults[member.name] = projection;
         if (value.isStringLiteral()) literals[member.name] = value.value;
         if (value.flags & ts.TypeFlags.BooleanLiteral) literals[member.name] = value.intrinsicName;
       }
     }
     types[id] = { methods, properties };
+    if (Object.keys(receiverResults).length) types[id].receiverResults = receiverResults;
     if (Object.keys(literals).length) types[id].literals = literals;
     if (t.isUnion()) {
       const variants = t.types.map(part => singleRef(part, depth, false));
