@@ -64,9 +64,9 @@ func (p TypeParameter) DefaultKey() ExpressionKey {
 
 func (p TypeParameter) Valid() bool { return p.Model || p.Owner.Path != "" }
 
-// TypeReference locates ordered arguments of an application. Written
-// arguments are solver facts. Synthesized operands may replace a prefix
-// of written slots, e.g. the single pending alternative of a condition.
+// TypeReference locates ordered arguments of an application. Arguments
+// can be solver facts or directly supplied types, including detached Go
+// shapes. Synthesized operands may replace a prefix of written slots.
 type TypeReference struct {
 	Application SourceLocation
 	Operands    []Type

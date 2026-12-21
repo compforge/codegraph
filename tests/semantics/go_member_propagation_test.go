@@ -166,3 +166,122 @@ func TestGoGenericMethodExpressionAcrossFiles(t *testing.T) {
 		}
 	}
 }
+
+// +case=The same field declaration projects independent receiver arguments,
+// including arguments forwarded through aliases, embedding and containers.
+// +link=component://docs/languages.md#go
+func TestGoGenericFieldProjection(t *testing.T) {
+	const use = `package app
+import (
+ "example.org/box"
+ v "example.org/model"
+ "example.org/factory"
+)
+func Entry(p box.Pair[v.Row,v.Note], q *box.Pair[v.Note,v.Row], b box.Box[v.Note]) {
+ p.Item.Save()
+ q.Item.Save()
+ b.Item.Save()
+ b.Sub.Item.Save()
+ b.Entries[0].Save()
+ b.Values["key"].Save()
+ b.Meta.Value.Save()
+ factory.Make().Item.Save()
+ _ = q.Item.Label
+ b.Extra.Value.Save()
+}`
+	docs := []codegraph.Document{
+		{Path: "app/use.go", Content: []byte(use)},
+		{Path: "box/types.go", Content: []byte(`package box
+type Pair[A,B any] struct{Item B}
+type Items[T any] []T
+type Box[T any] struct{
+ Pair[int,T]
+ Sub Pair[int,T]
+ Entries Items[T]
+ Values map[string]T
+ Meta, Extra struct{Value T}
+}`)},
+		{Path: "factory/load.go", Content: []byte(`package factory
+import ("example.org/box"; v "example.org/other")
+type Pick = box.Pair[int,v.Note]
+func Make() Pick {panic("unused")}`)},
+		{Path: "model/types.go", Content: []byte(`package model
+type Note struct{}
+func(Note) Save(){}
+type Row struct{ Label string }
+func(*Row) Save(){}`)},
+		{Path: "other/note.go", Content: []byte("package other; type Note struct{}; func(Note) Save(){}")},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			g, r, err := codegraph.Build(t.Context(), "generic", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			nested := map[int]string{14: "Box.Meta.Value", 17: "Box.Extra.Value"}
+			const note = "model/types.go Note.Save"
+			want := map[int]string{8: note, 9: "model/types.go Row.Save", 10: note, 11: note, 12: note, 13: note, 14: note, 15: "other/note.go Note.Save", 16: "model/types.go Row.Label", 17: note}
+			for _, edge := range g.Relations() {
+				if edge.Kind != codegraph.Calls && edge.Kind != codegraph.Reads {
+					continue
+				}
+				target, _ := g.Node(edge.Target)
+				if edge.Kind == codegraph.Reads && target.Name == "Value" {
+					if target.QualifiedName != nested[edge.Location.Line] || target.Location.Path != "box/types.go" {
+						t.Errorf("nested field: %+v", target)
+					}
+					delete(nested, edge.Location.Line)
+				}
+				if target.Name != "Save" && target.Name != "Label" {
+					continue
+				}
+				line := edge.Location.Line
+				if got := target.Location.Path + " " + target.QualifiedName; got != want[line] || edge.Confidence != codegraph.Constrained || edge.Location.Path != "app/use.go" {
+					t.Errorf("line %d: got %s (%s), want %s", line, got, edge.Confidence, want[line])
+				}
+				delete(want, line)
+			}
+			if len(want) > 0 || len(nested) != 0 {
+				t.Fatalf("missing %v, nested reads %v, diagnostics %v", want, nested, r.Diagnostics)
+			}
+		})
+	}
+}
+
+// +case=An unknown sibling must not erase a known slot. A missing argument,
+// ambiguous promotion or a non-addressable map value cannot prove a method.
+func TestGoGenericFieldSelectionLimits(t *testing.T) {
+	const source = `package app
+type Row struct{}
+func (*Row) Save(){}
+type Pair[A,B any] struct{Item B}
+type Left struct{Pair[int,Row]}
+type Right struct{Pair[int,Row]}
+type Both struct{Left; Right}
+type Box[T any] struct{Values map[string]T}
+func Entry(p Pair[Missing,Row], q Pair[Row,Missing], r Pair[Row], b Both, m Box[Row], ptr Box[*Row]){
+ p.Item.Save()
+ q.Item.Save()
+ r.Item.Save()
+ b.Item.Save()
+ m.Values["key"].Save()
+ ptr.Values["key"].Save()
+}`
+	g, r, err := codegraph.Build(t.Context(), "limits", []codegraph.Document{{Path: "a.go", Content: []byte(source)}}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]bool{10: true, 15: true}
+	for _, edge := range g.Relations() {
+		if edge.Kind == codegraph.Calls {
+			target, _ := g.Node(edge.Target)
+			if !want[edge.Location.Line] || target.QualifiedName != "Row.Save" {
+				t.Errorf("unexpected call at %d to %s", edge.Location.Line, target.QualifiedName)
+			}
+			delete(want, edge.Location.Line)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing %v, diagnostics %v", want, r.Diagnostics)
+	}
+}

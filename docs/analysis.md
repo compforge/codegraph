@@ -823,7 +823,7 @@ function make(fields: Fields): View {
 类型知识可以逐步补齐。即使只有 `Box<T>`，也能定位 `Box.current` 的声明。
 只有要解析 `current.save()` 时，才需要进一步确定 `T`。类型系统按需对类型表达式做替换，
 每一份推导结果仍保存在本轮 Semantic Graph 中。
-`TypeReference` 统一表示按位置求解的书写实参和直接给出的合成实参。`TypeMapper` 保留从方法到接收者、再到外层声明的绑定。
+`TypeReference` 统一表示按位置求解的实参和直接提供的类型。`TypeMapper` 保留从方法到接收者、再到外层声明的绑定。
 
 ```ts
 interface Box<T> { current: T }
@@ -840,6 +840,11 @@ create<Item>(item).current.save()
    不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
 4. 只有能确定目标的路径才继续解析。缺少实参、无法解释的类型或无独立依据的递归可以保留部分知识。
    投影保留 `Box.current` 和 `Item.save` 等源码中的目标。实例化环境仅在本次编译中使用。
+
+[Go 的字段选择](../internal/language/adapters/golang/expressions.go)也复用这套替换。
+Go 前端已把显式实参提取为带词法绑定的结构类型，适配器可直接提供 `TypeReference.Operands`。
+嵌套应用先在外层环境中解释实参，再按内层声明建立绑定。结构类型携带剩余绑定，直到读取字段或容器元素。
+共享运算只处理形参身份、实参与替换。嵌入路径、可寻址性和指针方法集由 Go 适配器判断。
 
 继承成员分两步解析。先按成员名找到声明，再沿[唯一的继承路径](../internal/ir/hierarchy.go)从声明所在的基类回到接收者。
 例如 `Pair<T, U> extends Box<U>` 且 `Rows extends Pair<number, Item>`，读取 `Rows.current` 时，

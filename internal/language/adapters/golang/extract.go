@@ -11,6 +11,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
@@ -27,9 +28,22 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	}
 	before := len(f.Calls)
 	expressions := map[Span]ast.Expr{}
+	parameters := map[*ast.Object]*ir.TypeParameter{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		if e, ok := n.(ast.Expr); ok {
 			expressions[Span{Start: offset(e.Pos()), End: offset(e.End())}] = e
+		}
+		if spec, ok := n.(*ast.TypeSpec); ok && spec.TypeParams != nil {
+			owner := ir.SourceLocation{Path: f.Path, Span: Span{Start: offset(spec.Name.Pos()), End: offset(spec.Name.End())}}
+			slot := 0
+			for _, field := range spec.TypeParams.List {
+				for _, id := range field.Names {
+					if id.Obj != nil {
+						parameters[id.Obj] = &ir.TypeParameter{Owner: owner, Slot: slot}
+					}
+					slot++
+				}
+			}
 		}
 		if fn, ok := n.(*ast.FuncLit); ok {
 			// +spec=A Go function literal owns its body calls and its func keyword anchors navigation.
@@ -111,14 +125,17 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 				c.Blocked = true
 			}
 		default:
+			// The last selector inside a computed operand (including a function
+			// literal) cannot classify the enclosing application.
+			c.CalleeExpression = Span{Start: offset(n.Fun.Pos()), End: offset(n.Fun.End())}
 			c.Blocked = true
 		}
 	}
 	assignments := goAssignments(file, fset, f.Imports)
-	describe := goTypeDescriber(f, fset)
+	describe := goTypeDescriber(f, fset, parameters)
 	applyGoSignatures(f, facts.Signatures, expressions, describe)
 	enrichGoCallTargets(f, callNodes, assignments, describe, facts.CallArguments, expressions)
-	extractGoReferences(f, file, fset, assignments)
+	extractGoReferences(f, file, fset, assignments, describe)
 	// Attach Canopy's embedded fields to their declaring struct, keeping
 	// the same bound type shape used for explicit field access.
 	if len(embedded) > 0 {
