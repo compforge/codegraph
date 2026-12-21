@@ -271,6 +271,12 @@ export function run(rows:Record<string,Row>, other:Other) {
 		name, use string
 		want      []string
 	}{
+		{"empty fallback", "const t:Record<string,Row>|undefined=missing; for(const x of Object.values(t??{}))x.save()", row},
+		{"empty branch", "Object.entries(flag?{}:rows).map(([,x])=>x.save())", row},
+		{"typed alternatives", "const t:Record<number,Row>=missing;Object.values(flag?t:rows).map(x=>x.save())", row},
+		{"extra branch", "Object.values(rows??{other}).map(x=>x.save())", nil},
+		{"computed branch", "Object.entries(rows??{[key]:other}).map(([,x])=>x.save())", nil},
+		{"aliased fallback", "const t={};t.x=other;Object.values(rows??t).map(x=>x.save())", nil},
 		{"copy", "const t={...rows}; Object.values(t).map(x=>x.save())", row},
 		{"nested", "const t={...rows}; Object.entries({...t}).map(([,x])=>x.save())", row},
 		{"generic", "Object.values(copy<Row>(rows)).map(x=>x.save())", row},

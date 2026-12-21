@@ -424,6 +424,17 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
+		EmptyAlternative: func(site, part ir.ExpressionKey) bool {
+			if site.Path == "" || site.Path != part.Path {
+				return false
+			}
+			choice := v.files[site.Path].Values.Values[site.Span]
+			if choice.Op != ir.ChoiceValue || part.Span != choice.Input && part.Span != choice.Alternative {
+				return false
+			}
+			obj, ok := v.objectLiteral(part)
+			return ok && len(obj.Fields) == 0
+		},
 		OmittedProperty: func(site ir.ExpressionKey, name string) bool {
 			obj, ok := v.objectLiteral(site)
 			_, written := obj.Fields[name]

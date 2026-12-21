@@ -31,7 +31,7 @@ const (
 	AnyRuntimeKind = Nullish | MayBePresent
 )
 
-// LiteralSet contains alternatives for one member. The solver only
+// LiteralSet contains alternatives for a binding or one member. The solver only
 // publishes immutable sets so that snapshots can share them across edges.
 type LiteralSet map[Literal]struct{}
 

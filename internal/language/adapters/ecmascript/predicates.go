@@ -91,7 +91,7 @@ func optionalMember(n *gts.Node, lang *gts.Language) bool {
 // +link=component://docs/languages.md#联合类型的条件收窄
 func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.BranchTest {
 	left, right = r.unparenthesize(left), r.unparenthesize(right)
-	if left != nil && left.Type(r.lang) == "string" {
+	if _, ok := literal(left, r.lang, r.file.Source); ok {
 		left, right = right, left
 	}
 	if input := r.typeofOperand(left); input != nil {
@@ -117,6 +117,11 @@ func (r flowReader) equalityTest(left, right *gts.Node, operator string) *ir.Bra
 	}
 	if operator == "==" || operator == "!=" {
 		return nil
+	}
+	if left != nil && left.Type(r.lang) == "identifier" {
+		if tag, ok := literal(right, r.lang, r.file.Source); ok {
+			return r.receiverTest(left, ir.Predicate{Kind: ir.LiteralMatch, Values: ir.LiteralSet{tag: {}}}, operator == "!==")
+		}
 	}
 	if right != nil && right.Type(r.lang) == "member_expression" && (left == nil || left.Type(r.lang) != "member_expression") {
 		left, right = right, left
