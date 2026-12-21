@@ -300,6 +300,12 @@ func (r *typeReader) valueType(n *gts.Node) ir.ValueExpr {
 			return v
 		case "predefined_type":
 			switch n.Text(f.Source) {
+			case "any", "object":
+				// An opaque element supplies no members, but it does not erase a written array.
+				if !slices.Contains(v.Layers, ir.ArrayLayer) {
+					return ir.ValueExpr{}
+				}
+				v.Intrinsic = ir.Unknown
 			case "unknown":
 				v.Intrinsic = ir.Unknown
 			case "never":
