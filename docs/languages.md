@@ -682,9 +682,26 @@ node semantics/typescript/declarations.mjs ./types/runtime.d.ts tools=./vendor/t
 node semantics/typescript/declarations.mjs tools=./vendor/tools/package.json tools/io=./vendor/tools/package.json > declarations.json
 ```
 
+也可以让编译器从工作区源码选取入口。以下命令只为两个项目实际导入的 `tools` 公共入口生成声明，并额外加载全局声明。
+
+```sh
+node semantics/typescript/declarations.mjs \
+  --project app/tsconfig.json --project tests/tsconfig.json \
+  --package ./vendor/tools/package.json ./types/runtime.d.ts > declarations.json
+```
+
+- `--project` 和 `--package` 必须配合使用，均可重复。按 TypeScript 配置（含 `extends`、`files`、`include`、`exclude` 和 `allowJs`）
+  选择 TS / JS 源文件，可包含配置目录外的文件。跳过声明文件，不递归追踪源码导入或 `references`。请显式列出各工作区项目。
+- 提取静态 `import`、`export ... from`（含类型导入和再导出）及字面量 `import()` 类型和表达式，
+  包括 JavaScript 的 JSDoc 导入类型和 `@import` 标签。
+  按原始模块名的包名部分精确匹配清单，不展开 `paths` 别名、相对路径、拼接表达式或 `require`。
+  若别名与包同名，请缩小项目或清单范围。选中的通配入口和显式 `resolution-mode: require` 会报错。
+- 自动选取的模块按名称排序去重，可混用原有显式入口。同一包只能指定一份清单，冲突时报错。
+  未匹配的包不产生入口，所有输入合计没有入口时报错。生成器不会安装依赖或执行源码。
+
 清单的 `name` 必须匹配包名。TypeScript 在 Bundler 模式下按 import 条件解析 `exports`，包括匹配具体子路径的模式。
 没有 `exports` 的包使用目录或相对子路径解析。多个公开入口可共用声明文件。
-未导出、没有声明或指向包外的入口会报错。生成器只读取可达的声明和包清单，忽略通配模块、可选方法及非公开成员。
+未导出、没有声明或指向包外的入口会报错。编译声明时只读取可达的声明和包清单，忽略通配模块、可选方法及非公开成员。
 调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
 Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。
 

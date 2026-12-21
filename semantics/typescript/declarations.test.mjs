@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { declarations } from "./declarations.mjs";
 
@@ -190,6 +193,150 @@ test("resolve explicit root and subpath declaration entries", t => {
   assert.throws(() => declarations([entry("@demo/other")]), /Invalid package/);
   writeFileSync(manifest, JSON.stringify({ name: "legacy", typings: "./item.d.ts" }));
   assert.equal(declarations([entry("legacy")]).modules.legacy.item.call, "number");
+});
+
+function workspace(t) {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return (name, contents) => {
+    const path = join(dir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, typeof contents === "string" ? contents : JSON.stringify(contents));
+    return path;
+  };
+}
+
+// +case=Project selection includes source files outside the config directory.
+// Repeated projects, imports and package manifests yield one sorted entry per name.
+// +link=component://docs/languages.md#声明环境
+test("select public declarations from workspace source imports", t => {
+  const write = workspace(t);
+  const core = write("core/package.json", { name: "core", types: "index.d.ts" });
+  write("core/index.d.ts", "export function create(): number");
+  const tools = write("tools/package.json", {
+    name: "@demo/tools", exports: { "./*": { types: "./*.d.ts" }, "./hidden": null },
+  });
+  const names = ["dynamic", "export", "import", "side", "type", "view"];
+  for (const name of [...names, "unused"]) write("tools/" + name + ".d.ts", "export interface Row { id: string }");
+  write("base.json", { compilerOptions: { allowJs: true }, include: ["app/**/*"], exclude: ["app/ignored.ts"] });
+  const app = write("app/tsconfig.json", { extends: "../base.json" });
+  write("app/main.tsx", `
+    import { create } from "core"
+    import type { Row } from "@demo/tools/import"
+    export type { Row as View } from "@demo/tools/export"
+    type T = import("@demo/tools/type").Row
+    import io = require("@demo/tools/hidden")
+    export const view = <div>{create()}</div>
+    async function load(name: string) {
+      await import("@demo/tools/dynamic")
+      await import("@demo/tools/" + name)
+    }
+    import "./ignored"
+    import "core-extra"
+    import "@demo/tools-extra"
+    throw new Error("do not execute")
+  `);
+  write("app/side.js", 'import "@demo/tools/side"; require("@demo/tools/hidden")');
+  write("app/ignored.ts", 'import "@demo/tools/hidden"');
+  write("app/ambient.d.ts", 'import "@demo/tools/hidden"');
+  const testProject = write("config/tests.json", { files: ["../tests/check.mts"] });
+  write("tests/check.mts", 'export * from "@demo/tools/view"; import "core"');
+  const globals = write("globals.d.ts", "declare const title: string");
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const run = (a, b, x, y) => execFileSync(process.execPath, [
+    cli, globals, "--project", a, "--project", b, "--project", b,
+    "--package", x, "--package", y, "--package", x,
+  ], { encoding: "utf8" });
+  const json = run(app, testProject, tools, core);
+  assert.equal(json, run(testProject, app, core, tools));
+  const entries = names.map(name => "@demo/tools/" + name + "=" + tools);
+  assert.equal(json, JSON.stringify(declarations([globals, ...entries, "core=" + core])) + "\n");
+});
+
+// +case=Collect JS import types without probing relative imports or
+// installed dependencies outside the selected project files.
+// +link=component://docs/languages.md#声明环境
+test("collect JSDoc imports without resolving source dependencies", t => {
+  const write = workspace(t);
+  const project = write("tsconfig.json", { compilerOptions: { allowJs: true }, files: ["main.js"] });
+  write("main.js", `
+    /** @typedef {import("lib").Row} Row */
+    const a = 1
+    /** @import { Row } from "lib/sub" */
+    const b = 2
+    import "unrelated"
+    import "./ignored"
+    require("lib/hidden")
+  `);
+  const manifest = write("lib/package.json", { name: "lib" });
+  write("lib/index.d.ts", "export interface Row { id: number }");
+  write("lib/sub.d.ts", "export interface Row { label: string }");
+  const ignored = write("ignored.ts", "export {}");
+  const unrelated = write("node_modules/unrelated/package.json", { name: "unrelated" });
+  const ts = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url))("typescript");
+  const exists = t.mock.method(ts.sys, "fileExists");
+  const read = t.mock.method(ts.sys, "readFile");
+  const result = declarations([], { project: [project], package: [manifest] });
+  assert.deepEqual(Object.keys(result.modules), ["lib", "lib/sub"]);
+  for (const { arguments: [path] } of [...exists.mock.calls, ...read.mock.calls]) {
+    assert.notEqual(path, ignored);
+    assert.notEqual(path, unrelated);
+  }
+});
+
+// +case=An unresolved selected import or a conflicting manifest must fail
+// even if another import has a usable declaration.
+// +link=component://docs/languages.md#声明环境
+test("report invalid project imports without falling back to private declarations", t => {
+  const write = workspace(t);
+  const project = write("tsconfig.json", { files: ["main.ts"] });
+  const manifest = write("lib/package.json", {
+    name: "lib", exports: { ".": "./index.d.ts", "./hidden": null, "./outside": "./outside.d.ts" },
+  });
+  write("lib/index.d.ts", "export function run(): string");
+  write("lib/hidden.d.ts", "export function secret(): string");
+  symlinkSync(write("other.d.ts", "export const other: number"), join(dirname(manifest), "outside.d.ts"));
+  const selection = { project: [project], package: [manifest] };
+  const compile = () => declarations([], selection);
+  assert.throws(compile, /Cannot read project source .*main.ts/);
+  for (const path of ["hidden", "missing", "outside"]) {
+    write("main.ts", 'import "lib"; import "lib/' + path + '"');
+    assert.throws(compile, new RegExp("No declaration for lib/" + path));
+  }
+  write("main.ts", 'import "lib/*"');
+  assert.throws(compile, /Unsupported wildcard package entry/);
+  for (const source of [
+    'import type { T } from "lib" with { "resolution-mode": "require" }',
+    'type T = import("lib", { with: { "resolution-mode": "require" } }).T',
+  ]) {
+    write("main.ts", source);
+    assert.throws(compile, /Unsupported require resolution mode for lib/);
+  }
+  write("main.ts", 'import "unselected"');
+  assert.throws(compile, /No project imports matched/);
+  const globals = write("runtime.d.ts", "declare const platform: string");
+  assert.deepEqual(declarations([globals], selection), declarations([globals]));
+  write("main.ts", "export const broken = ");
+  assert.throws(compile, /main.ts: TS\d+/);
+  write("main.ts", 'import "lib"');
+  assert.equal(declarations(["lib=" + manifest], selection).modules.lib.run.call, "string");
+  const linked = join(dirname(project), "linked");
+  symlinkSync(dirname(manifest), linked, "dir");
+  const throughLink = { project: [project], package: [join(linked, "package.json")] };
+  assert.equal(declarations([], throughLink).modules.lib.run.call, "string");
+  const tools = write("tools/package.json", { name: "tools" });
+  write("tools/index.d.ts", "export const ready: boolean");
+  const alternate = write("older/package.json", { name: "tools" });
+  write("main.ts", 'import "lib"; import "tools/hidden"');
+  const mixed = ["tools=" + tools];
+  assert.deepEqual(Object.keys(declarations(mixed, selection).modules), ["tools", "lib"]);
+  assert.throws(() => declarations([...mixed, "tools/sub=" + alternate], selection), /Conflicting declaration for tools/);
+  const second = write("other/package.json", { name: "lib" });
+  assert.throws(() => declarations(["lib/other=" + second], selection), /Conflicting declaration for lib/);
+  assert.throws(() => declarations([], { project: [project] }), /--package/);
+  assert.throws(() => declarations([], { package: [manifest] }), /--project/);
+  selection.package.push(second);
+  assert.throws(compile, /Conflicting manifests for lib/);
 });
 
 // +case=Optional members affect overload equivalence and cannot be
