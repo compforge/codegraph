@@ -135,3 +135,47 @@ func TestGoParameterInputs(t *testing.T) {
 	}
 	t.Fatal("missing callback")
 }
+
+// +case=Dispatch consumes a keyed literal from its own argument site.
+// The callee token continues to resolve to the field after dispatch.
+// +link=component://docs/analysis.md#跨函数值流
+func TestGoFieldInputs(t *testing.T) {
+	const src = "package p;type Job struct{Run func()};func load(){};func use(j Job){j.Run()};func main(){use(Job{Run:load})}"
+	c := startProgram(t, map[string]string{"app.go": src})
+	f := c.Scope.Files["app.go"]
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if step.name != "arguments" && step.name != "dispatch" {
+			continue
+		}
+		for site, call := range c.CandidateCalls(f) {
+			if call.Name != "Run" {
+				continue
+			}
+			expr := f.Values.Values[call.Span]
+			entry := f.Values.Values[expr.Input].Input
+			inputs := c.ParameterInputs[ir.SourceLocation{Path: f.Path, Span: entry}]
+			if expr.Op != ir.MethodResult || len(inputs) != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Entities[site.Callee.Targets[0].Ref].Name != "Run" {
+				t.Fatalf("expr %+v inputs %+v callee %+v", expr, inputs, site.Callee)
+			}
+			at := inputs[0].Operand(c.Graph)
+			field := f.Values.Literals[at.Span].Fields["Run"]
+			if f.Values.Values[at.Span].Op != ir.ObjectValue || src[field.Value.Start:field.Value.End] != "load" {
+				t.Fatal(at, field)
+			}
+			if step.name == "arguments" {
+				if len(site.Targets) != 0 || site.Gap != "dynamic_call" {
+					t.Fatalf("premature dispatch %+v", site)
+				}
+				continue
+			}
+			if site.Gap != "" || len(site.Targets) != 1 || c.Index.Entities[site.Targets[0].Target].Name != "load" || site.Targets[0].Location == nil || *site.Targets[0].Location != at {
+				t.Fatalf("targets %+v want %+v", site.Targets, at)
+			}
+			return
+		}
+	}
+	t.Fatal("missing field dispatch")
+}

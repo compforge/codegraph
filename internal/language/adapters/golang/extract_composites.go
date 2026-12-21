@@ -233,3 +233,27 @@ func packageVariableType(spec *ast.ValueSpec, slot int, describe func(ast.Expr) 
 	shape.Pointer = pointer
 	return shape
 }
+
+// Only a complete keyed initializer can prove that an absent field
+// has its zero value. The declaring type is checked after name binding.
+func (b goBindings) keyedLiteral(e *ast.CompositeLit, shape *GoType) (ir.ObjectLiteral, bool) {
+	if shape.Name == "" {
+		return ir.ObjectLiteral{}, false
+	}
+	lit := ir.ObjectLiteral{Shape: shape, Fields: make(map[string]ir.ObjectField, len(e.Elts))}
+	for _, elem := range e.Elts {
+		pair, ok := elem.(*ast.KeyValueExpr)
+		if !ok {
+			return ir.ObjectLiteral{}, false
+		}
+		key, ok := pair.Key.(*ast.Ident)
+		if !ok {
+			return ir.ObjectLiteral{}, false
+		}
+		if _, duplicate := lit.Fields[key.Name]; duplicate {
+			return ir.ObjectLiteral{}, false
+		}
+		lit.Fields[key.Name] = ir.ObjectField{Span: b.at(pair), Key: b.at(key), Value: b.at(pair.Value), Declaration: -1}
+	}
+	return lit, true
+}

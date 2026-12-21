@@ -1378,6 +1378,12 @@ run({ execute: save })
 将调用点、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
 固定参数表要求实参数与槽位数一致。无法对齐的调用保留为未知输入，避免只采信其他调用方。
 
+对结构体字段，分派按接收者的值来源追踪 `MethodResult`。选择器和 `ObjectValue` 所属的结构体声明必须一致。
+例如 `Use(Job{Run: load})` 与 `Use(Job{})` 都到达 `job.Run()`。后者省略的直接字段为零值，
+没有候选目标。前者为 `load` 提供一条 `callable_argument` 证据。如果所有输入都省略该字段，调用仍保留缺口。
+未知输入会阻止合并。调用接收者未经过参数时，稳定初始化值提供 `callable_binding` 证据。
+字段的读取关系单独指向声明。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)。
+
 测试文档向非测试函数注入的替身只属于测试上下文。实参绑定按本轮 [TestTag](document.md) 跳过
 这类输入，保留测试调用生产函数的原始依赖。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)
 和[跨文档用例](../tests/semantics/parameter_dispatch_test.go)。
