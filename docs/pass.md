@@ -1,6 +1,9 @@
 # Pass 与 Semantic Analysis Pipeline
 
-[Pass](../internal/pass/pass.go) 是一个执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
+[Pass](../internal/pass/pass.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
+单文件提取和能力查询独立于这套调度。语言适配器直接转换 SDK 已经提供的事实。
+[构建计划](../internal/pass/pipeline/compiler.go)仅在需要补充分析时加载语言 Pass。
+`O0` 只运行共享的声明结构步骤，仍使用语言提供的组织方式。
 [Pipeline](../internal/pass/pipeline/pipeline.go) 负责安排顺序。每一步直接读取 [IR](ir.md) 中已经建立的事实，
 把新结果交给下游。这里列出每步的输入与产物，具体推导规则见[语义分析](analysis.md)。
 

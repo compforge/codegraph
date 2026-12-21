@@ -18,6 +18,15 @@ type Dialect struct {
 }
 
 func (Dialect) Enrich(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
+	for _, imp := range facts.Imports {
+		recorded := Import{Alias: imp.Alias, Path: imp.Path, From: imp.From, Relative: imp.Relative, Binding: imp.Name, Span: Span{Start: int(imp.StartByte), End: int(imp.EndByte)}}
+		// A from-import names the imported symbol; everything else pulls the
+		// whole module. Wildcard and bare imports keep Names empty.
+		if imp.Kind == "from_import" && !imp.Wildcard && imp.Name != "" {
+			recorded.Names = []string{imp.Name}
+		}
+		f.Imports = append(f.Imports, recorded)
+	}
 	attachDocumentation(f, tree)
 	// Both upstream views enumerate the items of a statement in source order.
 	var statement Span

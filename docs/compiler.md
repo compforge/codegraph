@@ -2,9 +2,17 @@
 
 ## 设计理念
 
-**CodeGraph 用通用 IR、共享 Pipeline 和语言扩展机制，把多种语言的源码编译为可复用的语义表示。**
-Frontend 提取单文件事实。Semantic Analysis 解析名称，沿控制流追踪值，推导类型和调用目标。
-不同 Backend 可以根据各自的目标选择和转换这些事实。
+**语言编译器负责理解源码，Language Adapter 把编译结果转换为 CodeGraph 的通用 Semantic IR。**
+适配器主导本语言的编译，选择 SDK 和编译单元，把 AST、符号和类型信息转换成带源码位置的事实。
+CodeGraph 负责限定本轮输入、合并证据、维护通用身份和索引。不同 Backend 可以按需选择和转换这些事实。
+
+例如，只有 `export type * from "./model"` 的文件可由 [TypeScript 适配器](../internal/language/adapters/ecmascript/adapter.go)
+直接从 SDK 取得模块路径、通配符位置和类型空间限制。即使缺少 `model.ts`，这些事实也能独立缓存。
+加入目标文件后，解析出的类型依赖属于本轮快照。
+
+**接入契约以 IR 中的事实为准。** 语言适配器可以直接投影编译器结果，无需在共享 Pipeline 中复现 SDK 的内部阶段。
+当前各语言的 SDK 接入深度不同。[共享分析](pass.md)仍为未直接取得的绑定、控制流、值和调用目标提供推导，
+并完成跨文档链接。迁移一类事实时，用声明身份、源码位置、补料前后的绑定和后端图验证替代路径，随后移除重复规则和空置的调度点。
 
 **Semantic IR（语义中间表示）** 是语义分析与后端之间共享的程序表示。
 它以图组织声明、作用域、控制流、类型和绑定，因此也称 **Semantic Graph**。
@@ -45,8 +53,8 @@ Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、
 
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
 |---|---|---|
-| Frontend | Clang 从 AST 生成 LLVM IR | 语言前端提取单文件 [Facts](../internal/ir/facts.go)，保留源码位置 |
-| Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 共享 Pipeline 按语言扩展提供的规则，把跨文件语义写入 Semantic IR |
+| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../internal/ir/facts.go)，保留源码位置 |
+| Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、补充事实并写入 Semantic IR |
 | Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 一次编译的 Semantic IR，由 [`ir.Graph`](../internal/ir/graph.go) 承载 |
 | Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端把绑定降低为直接依赖，再选择实体并生成公共关系 |
 | 输出 | 汇编或目标文件，目标文件可参与链接 | 当前输出带源码证据的公共 Graph，支持符号、文件和目录查询 |

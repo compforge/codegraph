@@ -12,6 +12,22 @@ import (
 	"github.com/compforge/codegraph/internal/pass"
 )
 
+func fixedPasses(set pass.Set) func() pass.Set {
+	return func() pass.Set { return set }
+}
+
+// +case=Structure-only compilation never initializes a language analysis.
+// +link=component://docs/pass.md
+func TestStructureWithoutAnalysis(t *testing.T) {
+	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}}, "")
+	config := Config{Plan: ir.AnalysisPlan{StructureOnly: true}, Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}, Lookup: func(string) adapters.Adapter {
+		return adapters.Adapter{Passes: func() pass.Set { t.Fatal("initialized analysis during O0"); return nil }}
+	}}
+	if _, err := config.Compile(t.Context(), scope); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type organizerFunc func(context.Context, ir.BuildScope) (ir.Organization, error)
 
 func (f organizerFunc) Organize(c context.Context, s ir.BuildScope) (ir.Organization, error) {
@@ -57,7 +73,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 				key := "package:" + name
 				return ir.Organization{Entities: []ir.Entity{{Ref: ir.SyntheticRef(key), Kind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Path: p}}}, nil
 			}),
-			Passes: passes,
+			Passes: fixedPasses(passes),
 		}
 	}
 	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 20, 20, 100, lookup)
@@ -115,7 +131,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 						}
 						return ir.Organization{}, nil
 					}),
-					Passes: pass.Set{pass.ID(id): func(context.Context, *ir.Graph, []string, int) error { return failure }},
+					Passes: fixedPasses(pass.Set{pass.ID(id): func(context.Context, *ir.Graph, []string, int) error { return failure }}),
 				}
 			}
 			index, err := buildFixture(ctx, ir.NewBuildScope(files, ""), nodes, edges, 100, lookup)
@@ -189,7 +205,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 	files := map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}, "b": {Path: "b", Language: "fixture"}}
 	lookup := func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, limit int) error {
+		return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, limit int) error {
 			if limit < 2 {
 				return ir.ErrEvidenceLimit
 			}
@@ -197,7 +213,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			other := e
 			other.Basis = "second"
 			return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
-		}}}
+		}})}
 	}
 	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 2, 1, 2, lookup)
 	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
@@ -219,15 +235,15 @@ func TestCallsOnlyAdapter(t *testing.T) {
 	var observed bool
 	lookup := func(language string) adapters.Adapter {
 		if language == "producer" {
-			return adapters.Adapter{Passes: pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+			return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 				g.Index.Add(ir.Edge{Source: source, Target: target, Kind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
 				return nil
-			}}}
+			}})}
 		}
-		return adapters.Adapter{Passes: pass.Set{pass.Calls: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+		return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Calls: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
 			return nil
-		}}}
+		}})}
 	}
 	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files, ""), 5, 5, 5, lookup); err != nil || !observed {
 		t.Fatalf("observed=%v err=%v", observed, err)

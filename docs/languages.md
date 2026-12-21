@@ -61,8 +61,8 @@ Go、Python、JS / TS / TSX 共同登记 `calls`、`reads`、`writes`、`uses_ty
 
 动态基类表达式保留角色与原文，不求值；未解析基类/接口的角色不依赖目标是否入图。
 非字面量动态导入保存 dynamic 项和原文；默认导出表达式没有已保留声明时保存 Export 和诊断。
-不将语法错误恢复结果当作可靠提取：例如当前 grammar 不接受的 TypeScript `export type *`
-仍按解析缺口处理。Annotation 支持受语言适配器限制，Java 等只有声明能力的语言尚未提供修饰关系。
+只含静态导入和带模块路径的转导出的文件直接由 SDK 解析，支持 `export type *`。
+混合文件仍需共享解析器提供其他事实，任一必需语法树不完整时按解析缺口处理。Annotation 支持受语言适配器限制，Java 等只有声明能力的语言尚未提供修饰关系。
 
 imports 连接语言组织单元，具名导入及显式转导出还可连接最终声明。
 模块绑定供引用、调用及显式类型关系共用；候选模块或目标的不确定性沿转导出链保留。
@@ -279,7 +279,10 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 
 ### 模块绑定
 
-提取声明、源码 import、局部函数调用及前置注释 marker，包含 export 包装和 enum 成员。
+[TypeScript Go SDK](../internal/language/adapters/ecmascript/syntax.go)解析 JS、TS 和 TSX 的模块语法，
+从 AST 取得导入路径、别名、类型空间限制和导出修饰符。字符串转义由 SDK 解码，证据保留原文的 UTF-8 字节范围。
+混合文件按名称位置关联共享解析器提供的声明，避免注释改变声明边界或将初始化表达式内的声明误当作导出。
+[转导出测试](../tests/semantics/module_bindings_test.go)验证类型通配符可以转发类型，不能授予运行时调用目标。
 文件以 Module 组织顶层声明；具名、default、namespace import 及显式 re-export 链连接已加载目标。
 显式导出优先于星号转导出，星号转导出不传播 default。循环和重复路径由[模块导出表](analysis.md#模块导出表)统一求解。
 TypeScript 允许类型和值共用一个导出名。例如导出 `interface load` 和 `const load = fetch` 时，
@@ -351,7 +354,7 @@ TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具�
 其中 `C` 可以来自已解析的动态导入解构。异步函数返回对象、数组或回调时，先解析注解或上下文签名，再解开外层 `Promise`。
 简单赋值和逻辑赋值可从变量、形参和静态成员的声明获得[上下文类型](analysis.md#上下文类型)。动态键和算术赋值不提供回调契约。[跨文件用例](../tests/semantics/projected_receivers_test.go)同时检查 O1 与 O2。
 
-类型名在注解所在的作用域绑定，可沿导入及转导出定位。同一作用域内的同名接口声明可以共同提供成员。
+类型名在注解所在的作用域绑定，可沿导入及转导出定位。SDK binder 将同一文件内的多个接口声明绑定到同一符号时，适配器按名称位置记录声明组，它们共同提供成员。
 返回的匿名箭头函数也可以从参数注解推导接收者类型，例如 `(ctx: Context) => ctx.item.save()`。
 没有显式注解的简单参数可从默认值表达式推导类型，例如 `function run(item = load())`。
 显式注解即使无法解析也优先于默认值。默认值提供静态类型线索，不能证明调用者省略了实参。
@@ -1099,7 +1102,8 @@ Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示
 
 ## 语言接入
 
-[pass.Func](../internal/pass/pass.go) 定义语言 Pass 的输入，[Adapter](../internal/language/adapters/adapter.go) 组合提取、组织、阶段规则与能力说明。
+[Adapter](../internal/language/adapters/adapter.go) 负责选择编译器、组织输入、投影单文件与项目事实，并声明能力边界。
+需要在共享分析中补充事实时，可通过 [pass.Func](../internal/pass/pass.go) 参与对应的分析阶段。
 具体语言规则集中在 [language/adapters](../internal/language/adapters)。
 共用的语法提取在 [frontend/syntax](../internal/frontend/syntax)，模块绑定在 [language/module](../internal/language/module)。
 [注册项](../internal/language/registry.go)声明实际能力、限制和[参与的 Pass](pass.md#语言如何选择-pass)，
@@ -1110,7 +1114,7 @@ grammar 识别、清单文件名和扩展名别名由 gotreesitter 注册表统�
 
 ### 复用编译器库
 
-缺少某类事实时，先看已有依赖或用 Go 实现的编译器库能否直接提供。复用的单位可以小到一个 Pass。
+优先让语言 SDK 完成其支持的编译工作。根据调用方提供的材料选择单文件或项目级查询，再把结果转换为通用 IR。
 库的实现语言和它分析的源码语言彼此独立。语言专有的前端由适配器调用，通用算法可以在共享分析阶段复用。
 
 以 Python 的作用域分析为例，编译器符号表可以区分局部名称、全局名称和闭包自由变量。

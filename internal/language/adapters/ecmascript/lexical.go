@@ -88,14 +88,9 @@ func (d *Dialect) CollectScopes(f *Facts, tree *gts.Tree, facts canopy.FactSet, 
 			if typ == "variable_declaration" {
 				binding = "var"
 			}
-			kind := n.ChildByFieldName("kind", lang)
-			track := len(d.dynamicImports) > 0 && kind != nil && kind.Text(f.Source) == "const"
 			for i := 0; i < n.NamedChildCount(); i++ {
 				c := n.NamedChild(i)
 				if c.Type(lang) == "variable_declarator" {
-					if track {
-						d.constants = append(d.constants, c)
-					}
 					if bindings := d.patterns[syntax.NodeSpan(c)]; len(bindings) != 0 {
 						for _, site := range bindings {
 							name := syntax.NodeAtExactRange(c, uint32(site.Start), uint32(site.End))

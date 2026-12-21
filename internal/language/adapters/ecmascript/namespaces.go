@@ -3,28 +3,12 @@ package ecmascript
 import (
 	"strings"
 
-	gts "github.com/odvcencio/gotreesitter"
-
-	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Qualified namespace access is a lexical binding followed by explicit exports.
 // It is never a global search for a same-spelled declaration.
-func bindNamespaceUses(f *Facts, tree *gts.Tree) {
-	exported := map[int]bool{}
-	syntax.Walk(tree.RootNode(), func(n *gts.Node) {
-		if n.Type(tree.Language()) != "export_statement" {
-			return
-		}
-		if child := n.ChildByFieldName("declaration", tree.Language()); child != nil {
-			for i, d := range f.Declarations {
-				if d.Start == int(child.StartByte()) {
-					exported[i] = true
-				}
-			}
-		}
-	})
+func bindNamespaceUses(f *Facts, exported map[int]bool) {
 	member := func(owner int, name string) int {
 		target := -1
 		for i, d := range f.Declarations {
@@ -78,42 +62,6 @@ func bindNamespaceUses(f *Facts, tree *gts.Tree) {
 				c.Targets = nil // namespace membership is not a receiver-dispatch hypothesis
 			}
 			break
-		}
-	}
-}
-
-// Only interface declarations in the same lexical scope may contribute
-// to this symbol. Identical qualified names alone do not prove merging.
-func groupInterfaces(f *Facts) {
-	if f.Language == "javascript" {
-		return
-	}
-	type key struct {
-		scope, parent int
-		name          string
-	}
-	groups := map[key]int{}
-	var ordered [][]int
-	for _, b := range f.Lexical.Bindings {
-		if b.Target < 0 {
-			continue
-		}
-		d := f.Declarations[b.Target]
-		if d.Kind != "interface" {
-			continue
-		}
-		k := key{b.Scope, d.Parent, d.Name}
-		i, ok := groups[k]
-		if !ok {
-			i = len(ordered)
-			groups[k] = i
-			ordered = append(ordered, nil)
-		}
-		ordered[i] = append(ordered[i], b.Target)
-	}
-	for _, group := range ordered {
-		if len(group) > 1 {
-			f.DeclarationGroups = append(f.DeclarationGroups, group)
 		}
 	}
 }
