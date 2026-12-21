@@ -1,6 +1,8 @@
 package module
 
 import (
+	"slices"
+
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -67,8 +69,32 @@ func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error
 	}
 	root, path := flow.AccessPath(site.Span)
 	conditions := v.graph.Conditions[site.Path][root]
+	if id := t.DeclarationID(); id != "" && len(conditions) != 0 {
+		variants := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id].Variants
+		if len(variants) != 0 && slices.ContainsFunc(conditions, func(p ir.Predicate) bool {
+			return p.Kind == ir.LiteralMatch && p.Member != "" && p.Path == path
+		}) {
+			if err := v.graph.Values.Charge(len(variants)); err != nil {
+				return ir.Type{}, err
+			}
+			t = declarationUnion(t, variants)
+		}
+	}
 	rule := types.Refinement{Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties, Runtime: v.runtimeKinds}
 	return rule.Apply(t, path, conditions)
+}
+
+// +spec=Expand an external union only at a guarded load. Keep the
+// original member filters and nullability on the union as a whole.
+// +link=component://docs/languages.md#声明环境
+func declarationUnion(t ir.Type, variants []string) ir.Type {
+	parts := make([]ir.Type, len(variants))
+	for i, id := range variants {
+		parts[i] = declarationType(id)
+	}
+	union := types.Compose(ir.Union, parts)
+	union.MemberRules, union.Nullable, union.Confidence = t.MemberRules, t.Nullable, t.Confidence
+	return union
 }
 
 // Retain uncertain shapes. Callable interfaces can also carry fields.
@@ -126,6 +152,12 @@ func (v *valueResolver) directProperties(t ir.Type) map[string]bool {
 }
 
 func (v *valueResolver) memberDomain(t ir.Type, member string) ([]ir.Literal, error) {
+	if id := t.DeclarationID(); id != "" {
+		shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
+		if value, ok := shape.Literals[member]; ok {
+			return []ir.Literal{{Kind: shape.Properties[member], Value: value}}, nil
+		}
+	}
 	if _, _, field := v.libraryMember(t, member); field != nil {
 		return types.LiteralDomain(*field, v.graph.Values.Charge)
 	}

@@ -37,7 +37,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 	}
 	for _, shape := range src.Types {
-		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties)
+		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties) + len(shape.Variants) + len(shape.Literals)
 		for _, params := range shape.Parameters {
 			count += len(params)
 		}
@@ -146,6 +146,22 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				return nil, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
 			}
 		}
+		if len(s.Variants) == 1 {
+			return nil, fmt.Errorf("incomplete union for %s", id)
+		}
+		seen := make(map[string]bool, len(s.Variants))
+		for _, part := range s.Variants {
+			if variant, ok := src.Types[part]; !ok || seen[part] || len(variant.Variants) != 0 {
+				return nil, fmt.Errorf("invalid variant %q for %s", part, id)
+			}
+			seen[part] = true
+		}
+		for name, value := range s.Literals {
+			kind := s.Properties[name]
+			if kind != "string" && !(kind == "boolean" && (value == "true" || value == "false")) {
+				return nil, fmt.Errorf("invalid literal for %s.%s", id, name)
+			}
+		}
 		parameters := maps.Clone(s.Parameters)
 		for name, params := range parameters {
 			if params == nil || (s.Methods[name] == "" && s.OptionalProperties[name] == "") || !validParameters(params, s.Methods[name] != "") {
@@ -161,6 +177,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			sets[name] = cloneSignatures(sigs)
 		}
 		out.Types[id] = DeclarationMembers{
+			Variants: slices.Clone(s.Variants), Literals: maps.Clone(s.Literals),
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
 			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets, Parameters: parameters,
 		}
