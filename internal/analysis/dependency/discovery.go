@@ -155,7 +155,7 @@ func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallb
 	if s.Receiver.IsExternal() && s.Receiver.AllowsMember(name) {
 		return pkg.OriginExternal
 	}
-	if len(s.Parts) == 0 || s.Receiver.Compound.Kind != ir.Union {
+	if len(s.Parts) == 0 || s.PartsKind() != ir.Union {
 		return fallback
 	}
 	origin := memberOrigin(s.Parts[0], name, operation, pkg.OriginUnknown)

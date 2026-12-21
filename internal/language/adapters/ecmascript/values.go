@@ -165,8 +165,12 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 	operand := func(n *gts.Node) Span {
 		span := syntax.NodeSpan(n)
 		if n != nil {
+			if nullish(f, lang, n) {
+				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.IntrinsicType(n.Text(f.Source))}
+				return span
+			}
 			switch n.Type(lang) {
-			case "identifier", "shorthand_property_identifier":
+			case "identifier", "undefined", "shorthand_property_identifier":
 				flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
 			case "regex":
 				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: regexpType}

@@ -288,18 +288,19 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 // consume that absence. A rejected operation never proves a key absent.
 // +link=component://docs/analysis.md#对象字面量
 func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
-	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
+	if selection.Optional && use != ir.NameUse && use != pkg.Reads && use != pkg.UsesType {
+		return ir.Selection{}
+	}
+	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known, Optional: selection.Optional}
 	seen := map[Ref]bool{}
 	var open, named bool
 	for _, part := range selection.Parts {
 		selected := selectUse(files, part, use)
 		if !selected.HasResult() {
-			if selection.Optional && (use == ir.NameUse || use == pkg.Reads || use == pkg.UsesType) &&
-				part.Known && (!part.HasResult() || selected.Optional) {
-				out.Optional = true
+			if selection.Optional && part.Known && (!part.HasResult() || selected.Optional) {
 				continue
 			}
-			if selection.Receiver.Compound.Kind == ir.Union {
+			if selection.PartsKind() == ir.Union {
 				return ir.Selection{}
 			}
 			continue
@@ -320,7 +321,7 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 	// of the intersection provides the key. A union needs every branch.
 	// +link=component://docs/analysis.md#索引签名
 	out.OpenIndex = open && !named
-	if open && named && selection.Receiver.Compound.Kind == ir.Intersection {
+	if open && named && selection.PartsKind() == ir.Intersection {
 		out.Parts = slices.DeleteFunc(out.Parts, func(p ir.Selection) bool { return p.OpenIndex })
 	}
 	return out

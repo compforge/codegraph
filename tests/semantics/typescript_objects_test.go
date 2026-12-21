@@ -144,30 +144,49 @@ export function use(x: Item, flag: boolean, other: boolean) {
   const item = flag ? x : other ? { ...make() } : { ...make(), extra: 1 }
   return item.id
 }`
-	docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
-	g, _, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: cg.O2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range g.Nodes() {
-		if n.Kind == cg.Property && n.Name == "unused" {
-			t.Fatal("unselected key published")
+	checkPropertyOrigins(t, model, use, "id: number")
+}
+
+// +case=Each reachable key retains its own cross-document evidence.
+// A missing branch falls back to the earlier property without a synthetic key.
+// +link=component://docs/analysis.md#成员值流
+func TestOptionalSpreadEvidence(t *testing.T) {
+	const model = `export function get(flag:boolean) {
+  return {id: 0, ...(flag ? {id: 1} : {})}
+}`
+	const use = `import {get} from "../model/items"
+export function run(flag:boolean){return get(flag).id}`
+	checkPropertyOrigins(t, model, use, "id: 0")
+}
+
+func checkPropertyOrigins(t *testing.T, model, use, first string) {
+	t.Helper()
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
+		g, _, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	want := map[int]bool{strings.Index(model, "id: number"): true, strings.Index(model, "id: 1"): true}
-	for _, r := range g.Relations() {
-		if r.Location.Path != "app/use.ts" || r.Location.StartByte != strings.LastIndex(use, "id") || r.Kind != cg.Reads {
-			continue
+		for _, n := range g.Nodes() {
+			if n.Kind == cg.Property && n.Name == "unused" {
+				t.Fatal("unselected key published")
+			}
 		}
-		n, _ := g.Node(r.Target)
-		if n.NameLocation == nil || !want[n.NameLocation.StartByte] || r.Confidence != cg.Constrained {
-			t.Fatalf("unexpected candidate %+v", n)
+		want := map[int]bool{strings.Index(model, first): true, strings.Index(model, "id: 1"): true}
+		for _, r := range g.Relations() {
+			if r.Location.Path != "app/use.ts" || r.Location.StartByte != strings.LastIndex(use, "id") || r.Kind != cg.Reads {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.NameLocation == nil || n.NameLocation.Path != "model/items.ts" || !want[n.NameLocation.StartByte] || r.Confidence != cg.Constrained {
+				t.Fatalf("unexpected target %+v", n)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			delete(want, n.NameLocation.StartByte)
 		}
-		checkDependencyEvidence(t, g, r.ID)
-		delete(want, n.NameLocation.StartByte)
-	}
-	if len(want) != 0 {
-		t.Fatalf("missing candidates %v", want)
+		if len(want) != 0 {
+			t.Fatalf("%s missing keys %v", level, want)
+		}
 	}
 }
 

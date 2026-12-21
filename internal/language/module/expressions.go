@@ -510,6 +510,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		return v.declared(f, expr, read)
 	case ir.AliasValue, ir.DefaultValue:
 		if expr.Nullable {
+			input.Nullable = true
 			input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		}
 		return input, nil
@@ -696,7 +697,7 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 	if len(parts) == 1 {
 		return parts[0], nil
 	}
-	return types.Compose(selected.Receiver.Compound.Kind, parts), nil
+	return types.Compose(selected.PartsKind(), parts), nil
 }
 
 func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {

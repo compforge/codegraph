@@ -165,6 +165,14 @@ box.row.save()
 4. 求解器读取所有可达右值。若部分路径保留初始值，也要合并该值，缺少任一来源时保留未知。
    反向查询消耗 `FlowSteps`，类型合并消耗 `TypeSteps`。预算耗尽时不能用已访问的路径发布部分结果。
 
+一个对象上的同一个键可能有多个来源。例如 `{item: first, ...(flag ? {item: second} : {})}`
+只创建一个对象。IR 的 `Selection.Parts` 分别保留每个可达字段的接收者和右值，
+[成员查询](../internal/analysis/types/objects.go)从右向左查找。只在部分路径写入时先保留这些来源，
+再为其余路径继续查找。遇到确定写入就停止，所有路径都无法确定的展开会阻断更早的来源。
+仍有缺失路径时，读取结果包含 `undefined`，缺失路径不能提供调用目标或属性声明。
+这与明确写入 `undefined` 不同，后者是一次确定的覆盖。见[阶段测试](../internal/pass/pipeline/passes_test.go)
+及[跨文件用例](../tests/semantics/typescript_value_flow_test.go)。
+
 [语言规则](languages.md#对象字面量)决定哪些接收者可以应用这些事实。
 [语义用例](../tests/semantics/typescript_value_flow_test.go)覆盖分支、循环、异常清理、解构和展开。
 
