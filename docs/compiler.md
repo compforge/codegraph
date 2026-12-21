@@ -1,4 +1,4 @@
-# 从源码到 Symbol Graph
+# 从源码到 Semantic IR
 
 ## 设计理念
 
@@ -6,16 +6,32 @@
 Frontend 提取单文件事实。Semantic Analysis 解析名称，沿控制流追踪值，推导类型和调用目标。
 不同 Backend 可以根据各自的目标选择和转换这些事实。
 
-这里用 **Symbol Graph** 统称编译过程中逐步建立的符号及其语义关系。实现中，
-[`ir.Facts`](../internal/ir/facts.go) 保留单文件输入，[`ir.Graph`](../internal/ir/graph.go)
-承载本轮跨文件语义，文档中也称 Semantic Graph。当前的[图后端](backend.md)把其中有源码证据的部分投影成
-公共 `Graph`，并建立 Symbol、Document 和 Directory 索引。即使材料不完整，也可以发布有依据的关系，
-保留尚未确定的候选和诊断。
+**Semantic IR（语义中间表示）** 是语义分析与后端之间共享的程序表示。
+它以图组织声明、作用域、控制流、类型和绑定，因此也称 **Semantic Graph**。
+当前的[图后端](backend.md)从中选择有源码证据的关系，生成只读的公共 `Graph`。
+其中的 **Symbol Graph** 表达已发布声明之间的关系，Document Graph 和 Directory Graph
+把依赖聚合到文件和目录。材料不完整时，图后端仍能发布已知关系，并保留候选和诊断。
 
 同一份图可以支持多种消费方式。影响分析沿反向依赖查找调用者和候选测试，
 [社区发现](query.md#从选定关系发现社区)根据选定的关系和权重识别紧密协作的代码，
 Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、聚类权重和检索排序由消费者选择，
 这些策略不参与判定一次调用能否绑定到某个声明。
+
+### 编译阶段与术语
+
+| 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
+|---|---|---|
+| Frontend | Clang 从 AST 生成 LLVM IR | 语言前端提取单文件 [Facts](../internal/ir/facts.go)，保留源码位置 |
+| Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 共享 Pipeline 按语言扩展提供的规则，把跨文件语义写入 Semantic IR |
+| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 一次编译的 Semantic IR，由 [`ir.Graph`](../internal/ir/graph.go) 承载 |
+| Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端把绑定降低为直接依赖，再选择实体并生成公共关系 |
+| 输出 | 汇编或目标文件，目标文件可参与链接 | 当前输出带源码证据的公共 Graph，支持符号、文件和目录查询 |
+
+LLVM IR 是表示形式，Module 是组织函数、全局变量等内容的容器。中端优化前后都可以使用 LLVM IR。
+[`.ll` 和 `.bc`](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/docs/LangRef.md#introduction)
+分别是它的文本和位码形式。[Machine IR](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/docs/MIRLangRef.md)
+则表达面向目标机器的指令。表中对照的是阶段职责。CodeGraph 的 Facts 可以独立缓存，
+一次 `ir.Graph` 可以覆盖多个模块，后端也可以使用自己的中间表示。
 
 ### 共享语义与后端目标
 
@@ -35,7 +51,7 @@ CodeGraph 共享的是事实的表示、Pass 的输入输出和接入规则。�
 
 ### 符号与关系的逐步求精
 
-**共享能力可以持续积累，每次构建只推导当前目标需要的事实。** 多语言以 Semantic Graph 为共享 IR，
+**共享能力可以持续积累，每次构建只推导当前目标需要的事实。** 多语言共享 Semantic IR，
 共用一条默认的 Semantic Analysis Pipeline。Language Adapter 声明参与哪些 Pass、提供哪些规则。
 同一套符号身份、作用域、控制流、值来源、类型和证据模型支撑不同深度的分析。
 
@@ -152,7 +168,7 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
     ↓ Frontend 提取单文件事实
 Facts + 本轮解析上下文
     ↓ Semantic Analysis 按分析级别推导语义
-Semantic Graph（共享 IR）
+Semantic IR（ir.Graph）
     ↓ 当前图后端依次执行 Lowering → Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
@@ -162,7 +178,7 @@ Semantic Graph（共享 IR）
 | 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
 | [Facts](../facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
-| [Semantic Graph](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
+| [Semantic IR](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
 | [Graph](graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
 公共图的 Symbol 层记录被选中的声明及其依赖。例如，局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。

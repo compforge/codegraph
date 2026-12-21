@@ -14,11 +14,19 @@ const (
 	ExportOpaque
 )
 
+// ExternalSymbol identifies the original name across forwarding aliases.
+// A type-only route permits type queries but cannot supply a runtime value.
+type ExternalSymbol struct {
+	Module, Name string
+	TypeOnly     bool
+}
+
 // ExportRule contributes a public source item, a local declaration or a
 // forwarding route. A named item shadows wildcards even without a target.
 type ExportRule struct {
 	Key               ExportKey
 	Boundary          ExportBoundary
+	External          ExternalSymbol
 	Item, Declaration Ref
 	Space             BindingSpace
 	From              ExportKey
@@ -32,6 +40,7 @@ type ExportRule struct {
 // value uses require at least one unrestricted route to the declaration.
 type ExportBinding struct {
 	Boundary                     ExportBoundary
+	External                     []ExternalSymbol
 	Items, Declarations          []BindingTarget
 	Types, QueriedValues, Values []BindingTarget
 }

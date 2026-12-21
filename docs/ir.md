@@ -1,6 +1,10 @@
-# IR · Semantic Graph
+# Semantic IR
 
-[IR](../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](pass.md) 约定何时能读取这些事实，
+[Semantic IR](compiler.md#编译阶段与术语) 是本轮语义分析产生的程序表示。它的图结构称为 Semantic Graph，
+由 `ir.Graph` 承载。例如跨文件转导出可以指向一份外部声明摘要。这个来源能帮助推导调用结果，
+即使公共图中没有对应的外部声明节点。
+
+[IR 包](../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](pass.md) 约定何时能读取这些事实，
 [Analysis](analysis.md) 负责推导，[Backend](backend.md) 决定哪些事实进入公共图。
 
 ## 事实的生命周期

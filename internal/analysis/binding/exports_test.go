@@ -136,3 +136,32 @@ func TestExportBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// +case=Re-export paths keep their original name and independent value permission.
+// +link=component://docs/analysis.md#模块导出表
+func TestExternalExportPaths(t *testing.T) {
+	source := ir.ExportKey{Path: "bridge", Name: "open"}
+	alias := ir.ExportKey{Path: "api", Name: "load"}
+	original := ir.ExternalSymbol{Module: "tools", Name: "create"}
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	for _, rule := range []ir.ExportRule{
+		{Key: source, Boundary: ir.ExportExternal, External: original, Confidence: ir.Exact},
+		{Key: alias, From: source, TypeOnly: true, Confidence: ir.Exact},
+		{Key: source, From: alias, Confidence: ir.Exact},
+	} {
+		if err := g.AddExport(rule, 6); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := LinkExports(t.Context(), g, 6); err != nil {
+		t.Fatal(err)
+	}
+	restricted := original
+	restricted.TypeOnly = true
+	if got := g.Index.Exports[alias]; !slices.Equal(got.External, []ir.ExternalSymbol{restricted}) || len(got.Declarations) != 0 {
+		t.Fatal(got)
+	}
+	if got := g.Index.Exports[source].External; !slices.Equal(got, []ir.ExternalSymbol{original, restricted}) {
+		t.Fatal(got)
+	}
+}
