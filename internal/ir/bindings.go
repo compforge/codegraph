@@ -71,7 +71,7 @@ type Selection struct {
 	BuiltinMethod   bool // Every possible receiver selects a modeled method.
 	IndexRead       bool // A unique index signature covers this key.
 	OpenIndex       bool // Only open index signatures supply this lookup.
-	// Parts mirror a compound receiver until the language checks the requested operation.
+	// Parts retain the receivers of the contributing fields, including earlier writes.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.
 	Property *PropertySite
@@ -82,6 +82,15 @@ type Selection struct {
 	Receiver Type
 	Members  []MethodTarget
 	Known    bool
+}
+
+// PartsKind separates the origins of a field from the type of the object.
+// A single object can collect alternative values through conditional copies.
+func (s Selection) PartsKind() CompositionKind {
+	if c := s.Receiver.Compound; c != nil {
+		return c.Kind
+	}
+	return Union
 }
 
 // A selected value may have no declaration of its own.

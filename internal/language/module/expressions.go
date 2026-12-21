@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
 
@@ -137,6 +138,8 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
+	// The reaching operands are fixed per load, even while their types converge.
+	arrayLoads          map[ir.ExpressionKey][]ir.ArrayElement
 	activeBases         map[ir.Ref]bool
 	inheritedProperties map[ir.Ref]map[string]bool
 	written             annotationCache
@@ -262,9 +265,17 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		if b, ok := v.graph.Names[at]; ok {
 			// A written or contextual type owns the declaration. An untyped
 			// local instead depends on the values reaching this particular read.
-			if expr.Op == ir.ValueName && b.ValueSite.Path == f.Path && !f.Values.HasOperand(b.ValueSite.Span) {
-				if sources := v.graph.ValueSources(at); len(sources) > 0 {
-					return v.joinValueTypes(f.Path, sources, flowJoin, read)
+			if expr.Op == ir.ValueName && b.ValueSite.Path == f.Path {
+				declared := f.Values.HasOperand(b.ValueSite.Span)
+				if !declared || f.Values.Values[b.ValueSite.Span].Op == ir.AliasValue {
+					if t, tracked, err := v.arrayAtLoad(site, read); tracked || err != nil {
+						return t, err
+					}
+				}
+				if !declared {
+					if sources := v.graph.ValueSources(at); len(sources) > 0 {
+						return v.joinValueTypes(f.Path, sources, flowJoin, read)
+					}
 				}
 			}
 			if expr.Op == ir.ValueName && len(b.Targets) == 0 && b.ValueSite.End == 0 {
@@ -396,6 +407,29 @@ func (v *valueResolver) numericUpdate(site ir.ExpressionKey, expr ir.ValueExpr, 
 	return ir.TypeSet{{Intrinsic: ir.Number, Confidence: confidence}}, nil
 }
 
+// +spec=Keep the original empty literal unchanged. Every load depends
+// on its own reaching insertions, including operands with pending types.
+// +link=component://docs/analysis.md#数组元素类型
+func (v *valueResolver) arrayAtLoad(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, bool, error) {
+	items, ok := v.arrayLoads[site]
+	if !ok {
+		var err error
+		items, ok, err = flow.ElementSources(v.graph, site)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		if v.arrayLoads == nil {
+			v.arrayLoads = map[ir.ExpressionKey][]ir.ArrayElement{}
+		}
+		v.arrayLoads[site] = items
+	}
+	if len(items) == 0 {
+		return unknownArray(ir.Constrained), true, nil
+	}
+	t, err := v.arrayValue(site.Path, items, read)
+	return t, true, err
+}
+
 // +spec=Read all elements as solver dependencies, including those after an
 // unknown element. A spread must prove synchronous iteration.
 // +link=component://docs/analysis.md#数组元素类型
@@ -510,6 +544,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 		return v.declared(f, expr, read)
 	case ir.AliasValue, ir.DefaultValue:
 		if expr.Nullable {
+			input.Nullable = true
 			input.Confidence = input.Confidence.Weaker(ir.Constrained)
 		}
 		return input, nil
@@ -606,6 +641,9 @@ func (v *valueResolver) outerArray(site ir.ExpressionKey, member inference.ReadM
 	if site.Role != ir.ExpressionType || v.files[site.Path].Values == nil {
 		return nil
 	}
+	if _, ok := v.arrayLoads[site]; ok {
+		return unknownArray(ir.Constrained)
+	}
 	shape, _ := v.arrayShape(v.files[site.Path], site.Span, member)
 	return shape
 }
@@ -614,7 +652,6 @@ func (v *valueResolver) outerArray(site ir.ExpressionKey, member inference.ReadM
 // member of an array never needs to evaluate the mapper's return value.
 func (v *valueResolver) arrayShape(f ir.Facts, at ir.Span, member inference.ReadMember) (shape ir.TypeSet, ready bool) {
 	expr := f.Values.Values[at]
-	confidence := ir.Constrained
 	switch expr.Op {
 	case ir.ArrayValue:
 	case ir.MethodResult:
@@ -632,11 +669,15 @@ func (v *valueResolver) arrayShape(f ir.Facts, at ir.Span, member inference.Read
 		if !wrappedBy(method.Result(), ir.ArrayLayer) {
 			return nil, true
 		}
-		confidence = confidence.Weaker(selected.Receiver.Confidence)
+		return unknownArray(ir.Constrained.Weaker(selected.Receiver.Confidence)), true
 	default:
 		return nil, true
 	}
-	return ir.TypeSet{types.ArrayOf(ir.Type{Intrinsic: ir.Unknown, Confidence: confidence})}, true
+	return unknownArray(ir.Constrained), true
+}
+
+func unknownArray(confidence ir.Confidence) ir.TypeSet {
+	return ir.TypeSet{types.ArrayOf(ir.Type{Intrinsic: ir.Unknown, Confidence: confidence})}
 }
 
 // +spec=Preserve the operator across a member chain. If a contributing
@@ -696,7 +737,7 @@ func (v *valueResolver) memberResult(selected ir.Selection, op ir.ValueOp, call 
 	if len(parts) == 1 {
 		return parts[0], nil
 	}
-	return types.Compose(selected.Receiver.Compound.Kind, parts), nil
+	return types.Compose(selected.PartsKind(), parts), nil
 }
 
 func (v *valueResolver) memberType(target bindingTarget, receiver ir.Type, op ir.ValueOp, call ir.SourceLocation, read inference.ReadType) (ir.Type, error) {

@@ -14,6 +14,9 @@ type Declaration struct {
 	ImmutableBinding bool
 	// Callable records an upstream signature on a function-valued declaration.
 	Callable bool
+	// A write to this method replaces the function stored on the receiver.
+	// Accessor assignments instead invoke the setter.
+	ReplaceableMethod bool
 	// NameSpan preserves the identifier capture separately from the declaration.
 	// A zero span means the extractor did not supply a name location.
 	NameSpan Span

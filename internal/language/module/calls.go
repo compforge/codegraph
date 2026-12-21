@@ -111,10 +111,13 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 		}
 		return uniqueBindingTargets(slices.Concat(prior, b.Targets)), nil
 	}
+	if s.Optional {
+		return nil, nil
+	}
 	if len(s.Parts) > 0 {
 		var targets []bindingTarget
 		for _, part := range s.Parts {
-			if !part.HasResult() && s.Receiver.Compound.Kind == ir.Intersection {
+			if !part.HasResult() && s.PartsKind() == ir.Intersection {
 				continue
 			}
 			next, err := r.memberTargets(part)

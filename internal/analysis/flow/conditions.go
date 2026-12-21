@@ -239,7 +239,9 @@ func (t *conditionTransfer) apply(env conditionState, block ir.BasicBlock, recor
 			continue
 		case ir.StoreMember:
 			write, _ := memberWrite(t.values, t.members.Effects, a.Span)
-			env.writeMember(a.Variable, write.Name, t.members.Groups)
+			if write.Elements == nil {
+				env.writeMember(a.Variable, write.Name, t.members.Groups)
+			}
 		case ir.StoreName, ir.DeleteName:
 			delete(env, a.Variable)
 			for _, name := range t.dependents[a.Variable] {

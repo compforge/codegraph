@@ -27,6 +27,9 @@ type CallArgument struct {
 
 // MemberWrite identifies the receiver load before the right operand executes.
 type MemberWrite struct {
+	// Elements describes an insertion. A non-nil empty slice blocks
+	// element inference for mutations without known contributions.
+	Elements []ArrayElement
 	Receiver Span
 	Source   Span
 	Name     string
@@ -35,6 +38,7 @@ type MemberWrite struct {
 
 // ReceiverGroup shares reachable keys across possibly aliased locals.
 type ReceiverGroup struct {
+	Elements bool
 	Keys     map[string]bool
 	Aliased  bool
 	Captured bool

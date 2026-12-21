@@ -26,17 +26,33 @@ export type Load<T> = () => T
 export interface Options<T> { load: Load<T>; visit: (cb:(x:T)=>void)=>void; plain: T }
 export function factory(): Row {return new Row()}
 export class Store { get load(): Load<Other> {throw 0} }
+export class Worker { load():Row {return new Row()} }
+export class Derived extends Worker {}
+export function next(){return new Other()}
 export const service: Service<Row> = {} as Service<Row>
 export const copied = service.load`
-	const head = `import {Service, Options, Store, factory, copied} from "../api/list"
+	const head = `import {Service, Options, Store, Worker, Derived, next, factory, copied} from "../api/list"
 import {Row, Other} from "../model/items"
 import * as api from "../api/list"
-export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Options<Other>, fn:typeof factory, st:Store, xs:number[], other:Other, register:(f:()=>Row)=>void) {
+export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Options<Other>, fn:typeof factory, st:Store, worker:Worker, child:Derived, xs:number[], other:Other, register:(f:()=>Row)=>void) {
 `
 	for _, tc := range []struct {
 		name, use string
 		want      []string
 	}{
+		{"method assignment", "s.load=next; s.load().save()", []string{"reads Service.load", "writes Service.load", "calls next", "calls Other.save"}},
+		{"class assignment", "worker.load=next; worker.load().save()", []string{"reads Worker.load", "writes Worker.load", "calls next", "calls Other.save"}},
+		{"inherited assignment", "child.load=next; child.load().save()", []string{"reads Worker.load", "writes Worker.load", "calls next", "calls Other.save"}},
+		{"alias assignment", "const copy=s; copy.load=next; s.load().save()", []string{"reads Service.load", "writes Service.load", "calls next", "calls Other.save"}},
+		{"saved before assignment", "const old=s.load; s.load=next; old().save()", []string{"reads Service.load", "writes Service.load", "calls Service.load", "calls Row.save"}},
+		{"saved after assignment", "s.load=next; const fn=s.load; fn().save()", []string{"reads Service.load", "writes Service.load", "calls next", "calls Other.save"}},
+		{"joined method assignment", "if(flag)s.load=next; s.load().save()", []string{"writes Service.load", "calls Service.load", "calls next", "calls Row.save", "calls Other.save"}},
+		{"copied method rhs", "s.load=second.refresh; s.load().save()", []string{"reads Service.refresh", "writes Service.load", "reads Service.load", "calls Service.refresh", "calls Other.save"}},
+		{"restored assignment", "s.load=unknown; s.load=next; s.load().save()", []string{"writes Service.load", "writes Service.load", "reads Service.load", "calls next", "calls Other.save"}},
+		{"unknown key", "const key=missing(); s[key]=next; s.load().save()", []string{"reads Service.load"}},
+		{"getter assignment", "st.load=next; st.load().save()", []string{"reads Store.load", "calls Other.save"}},
+		{"unknown assignment", "s.load=unknown; s.load().save()", []string{"writes Service.load", "reads Service.load"}},
+		{"conditional unknown", "if(flag)s.load=unknown; s.load().save()", []string{"writes Service.load", "reads Service.load"}},
 		{"reference", "register(s.load)", []string{"reads Service.load"}},
 		{"discarded", "const load=s.load; load()", []string{"reads Service.load", "calls Service.load"}},
 		{"copy", "const a=s.load; const f=(a); f().save()", []string{"reads Service.load", "calls Service.load", "calls Row.save"}},
@@ -93,11 +109,11 @@ export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Optio
 					}
 					var got []string
 					for _, r := range g.Relations() {
-						if r.Location.Path != path || r.Kind != cg.Calls && r.Kind != cg.Reads {
+						if r.Location.Path != path || r.Kind != cg.Calls && r.Kind != cg.Reads && r.Kind != cg.Writes {
 							continue
 						}
 						target, _ := g.Node(r.Target)
-						if r.Kind == cg.Reads && target.Kind != cg.Method && target.Kind != cg.Property && target.Kind != cg.Field {
+						if r.Kind != cg.Calls && target.Kind != cg.Method && target.Kind != cg.Property && target.Kind != cg.Field {
 							continue
 						}
 						got = append(got, string(r.Kind)+" "+target.QualifiedName)
@@ -127,6 +143,9 @@ export function replace(){ return new Other() }
 export function make(){return {run:()=>load()}}
 export function table(){return {run:load}}
 export interface Contract { run: typeof load }
+export interface Job {run():Row}
+export class Agent {run(){return new Row()}}
+export class Access {get run(){return load} set run(fn:typeof load){}}
 export class Jobs {
  readonly run:typeof load = () => load()
  readonly named = load
@@ -138,18 +157,25 @@ export class Modified {
  readonly run = () => load()
  constructor(){ this.run = load }
 }`
-	const head = `import {load,replace,make,table,Jobs,Modified,Contract} from "../model/items"
-export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string){
+	const head = `import {load,replace,make,table,Jobs,Modified,Contract,Agent,Job,Access} from "../model/items"
+export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string, one:Job|Agent, both:Job & {id:number}, pair:Access){
 `
 	for _, tc := range []struct {
 		name, body string
 		want       []string
 	}{
+		{"union method", "one.run=replace; one.run().save()", []string{"replace", "Other.save"}},
+		{"intersection method", "both.run=replace; both.run().save()", []string{"replace", "Other.save"}},
+		{"accessor pair", "pair.run=replace; pair.run().save()", []string{"Row.save"}},
+		{"instance method", "const a=new Agent(); a.run=replace; a.run().save()", []string{"Agent", "replace", "Other.save"}},
 		{"unrelated closure write", "const o={run:load,other:0}; const f=()=>o.run().save(); o.other=1", []string{"load", "Row.save"}},
 		{"unrelated nested write", "const o={run:load,meta:{}}; const f=()=>o.run().save(); o.meta.value=1", []string{"load", "Row.save"}},
 		{"captured write", "const o={run:load}; const f=()=>{o.run=replace}; o.run()", nil},
 		{"conditional result", "const o=flag?{run:load}:{run:replace}; o.run().save()", []string{"load", "replace", "Row.save", "Other.save"}},
 		{"incomplete result", "const o=flag?{run:load}:{}; o.run().save()", nil},
+		{"missing spread callable", "const o={...(flag?{run:load}:{})}; o.run().save()", nil},
+		{"nullable spread callable", "const o={...(flag?{run:load}:null)}; o.run().save()", nil},
+		{"spread callable fallback", "const o={run:replace,...(flag?{run:load}:{})}; o.run().save()", []string{"load", "replace", "Row.save", "Other.save"}},
 		{"spread changed method", "const a={run(){}}; a.run=replace; const b={...a}; b.run().save()", []string{"replace", "Other.save"}},
 		{"recursive member", "const o={run:load}; o.run=o.run; o.run()", []string{"load"}},
 		{"unknown method write", "const o={run(){}}; o.run=missing; o.run()", nil},

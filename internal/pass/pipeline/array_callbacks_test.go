@@ -113,3 +113,42 @@ export function run(table: Record<string, Row>) {
 	}
 	t.Fatal("missing calls pass")
 }
+
+// +case=Each read depends on its own insertions. A pending element does
+// not erase array shape or allow a partial element proof.
+// +link=component://docs/analysis.md#数组元素类型
+func TestArrayInsertionInputs(t *testing.T) {
+	const src = `import {make} from "./api"
+export function run(){
+    const items = []
+    items.push(make())
+    items[0].save()
+    items.unshift(missing())
+    items[1].save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "api.ts": "export class Row {save(){}}; export function make(){return new Row()}"})
+	key := func(token string, width int) ir.ExpressionKey {
+		start := strings.Index(src, token)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + width}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		first, _ := c.Values.Lookup(key("items[0]", len("items")))
+		later, _ := c.Values.Lookup(key("items[1]", len("items")))
+		makeCall := key("make()", len("make()"))
+		unknown := key("missing()", len("missing()"))
+		if len(first.Types) != 1 || first.Types[0].Symbol.Anchor.Path != "api.ts" || !slices.Equal(first.Types[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) || !slices.Equal(first.Inputs, []ir.ExpressionKey{makeCall}) {
+			t.Fatalf("first load: %+v", first)
+		}
+		if len(later.Types) != 1 || later.Types[0].Intrinsic != ir.Unknown || !slices.Equal(later.Types[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) || !slices.Contains(later.Inputs, makeCall) || !slices.Contains(later.Inputs, unknown) {
+			t.Fatalf("later load: %+v", later)
+		}
+		return
+	}
+	t.Fatal("missing inference")
+}

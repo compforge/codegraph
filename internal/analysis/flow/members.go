@@ -93,6 +93,29 @@ func indexMemberFlow(g *ir.Graph, cfg ir.ControlFlow, reachable []bool, values *
 // the binding itself. A loop may revisit the starting block at its end.
 // +link=component://docs/analysis.md#成员值流
 func MemberSources(g *ir.Graph, at ir.ExpressionKey, name string) (*ir.MemberSources, error) {
+	return memberSources(g, at, name, false)
+}
+
+// +spec=Only a unique local empty array origin can acquire element types
+// from insertions. A method with the same name on another object is irrelevant.
+// +link=component://docs/analysis.md#数组元素类型
+func ElementSources(g *ir.Graph, at ir.ExpressionKey) ([]ir.ArrayElement, bool, error) {
+	writes, err := memberSources(g, at, "", true)
+	if err != nil || writes == nil {
+		return nil, false, err
+	}
+	var items []ir.ArrayElement
+	for _, site := range writes.Sites {
+		elements := g.Scope.Files[at.Path].Values.MemberWrites[site].Elements
+		if err := g.ChargeFlow(len(elements)); err != nil {
+			return nil, false, err
+		}
+		items = append(items, elements...)
+	}
+	return items, true, nil
+}
+
+func memberSources(g *ir.Graph, at ir.ExpressionKey, name string, elements bool) (*ir.MemberSources, error) {
 	defs := g.Index.Reaching[at.Path]
 	idx := defs.Members
 	start, ok := idx.Loads[at.Span]
@@ -104,15 +127,27 @@ func MemberSources(g *ir.Graph, at ir.ExpressionKey, name string) (*ir.MemberSou
 	root := cfg.Blocks[start.Block].Accesses[start.Offset].Variable
 	// No ordering between bodies is needed if no store can touch this key.
 	group := idx.Groups[root]
-	if keys := group.Keys; !keys[name] && !keys[""] {
+	if keys := group.Keys; !elements && !keys[name] && !keys[""] {
 		return nil, nil
 	}
 	var origin ir.Span
-	if group.Aliased {
+	if elements && !group.Elements {
+		return nil, nil
+	}
+	if group.Aliased || elements {
 		var err error
 		origin, err = objectOrigin(g, defs, at.Span)
 		if err != nil {
 			return nil, err
+		}
+		if elements {
+			input := values.WriteSources[origin]
+			if expr := values.Values[origin]; expr.Op == ir.AliasValue {
+				input = expr.Input
+			}
+			if origin.End == 0 || values.Values[input].Op != ir.ArrayValue || len(values.Elements[input]) != 0 {
+				return nil, nil
+			}
 		}
 		if origin.End == 0 {
 			return &ir.MemberSources{}, nil
@@ -147,10 +182,10 @@ paths:
 				continue paths
 			case ir.StoreMember:
 				write, tracked := memberWrite(values, idx.Effects, a.Span)
-				if !tracked || write.Name != "" && write.Name != name {
+				if !tracked || !elements && (write.Elements != nil || write.Name != "" && write.Name != name) {
 					continue
 				}
-				if group.Aliased {
+				if group.Aliased || elements {
 					target, err := objectOrigin(g, defs, write.Receiver)
 					if err != nil {
 						return nil, err
@@ -164,11 +199,19 @@ paths:
 				}
 				// An argument or assignment RHS can rebind this same name
 				// after the receiver load but before the member store.
-				if !group.Aliased {
+				if !group.Aliased && !elements {
 					reads, stores := defs.Uses[at.Span], defs.Uses[write.Receiver]
 					if len(reads.Sites) == 1 && len(stores.Sites) == 1 && reads.Sites[0] != stores.Sites[0] {
 						continue
 					}
+				}
+				if elements {
+					// Unlike replacement, insertion keeps all prior elements.
+					if len(write.Elements) == 0 {
+						return &ir.MemberSources{}, nil
+					}
+					result.Sites = append(result.Sites, a.Span)
+					continue
 				}
 				if write.Source.End == 0 {
 					return &ir.MemberSources{}, nil

@@ -752,6 +752,49 @@ export function make() {
 	t.Fatal("inference pass missing")
 }
 
+// +case=Conditional copies preserve only the reachable writers of a key.
+// The enclosing object is a single receiver even when its field has two origins.
+// +link=component://docs/analysis.md#成员值流
+func TestReceiverOrigins(t *testing.T) {
+	const api = `class Row { save() {} }
+export function get(flag:boolean) {
+    const first = new Row(), second = new Row()
+    return {...unknown, item:first, ...(flag?{item:second, idle:unused}:{})}
+}`
+	const use = `import {get} from "./api"; get(true).item.save()`
+	c := startProgram(t, map[string]string{"api.ts": api, "use.ts": use})
+	key := func(path, src, token string) ir.ExpressionKey {
+		start := strings.LastIndex(src, token)
+		return ir.ExpressionKey{Path: path, Span: ir.Span{Start: start, End: start + len(token)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		site := key("use.ts", use, "item")
+		selected := c.Selections[ir.SourceLocation{Path: site.Path, Span: site.Span}]
+		if !selected.Known || selected.Optional || len(selected.Parts) != 2 || selected.Receiver.Compound != nil || selected.PartsKind() != ir.Union {
+			t.Fatalf("selected writers: %+v", selected)
+		}
+		v, ok := c.Values.Lookup(key("use.ts", use, "get(true).item"))
+		for _, name := range []string{"first", "second"} {
+			if !ok || !slices.Contains(v.Inputs, key("api.ts", api, name)) {
+				t.Errorf("missing %s from %v", name, v.Inputs)
+			}
+		}
+		for _, name := range []string{"unknown", "unused"} {
+			if _, ok := c.Values.Lookup(key("api.ts", api, name)); ok {
+				t.Errorf("evaluated %s", name)
+			}
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}
+
 // +case=An object method and its arrow share the contextual receiver before dispatch.
 // +link=component://docs/analysis.md#接收者绑定
 func TestReceiverBindingInputs(t *testing.T) {

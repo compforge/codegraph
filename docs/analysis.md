@@ -165,6 +165,14 @@ box.row.save()
 4. 求解器读取所有可达右值。若部分路径保留初始值，也要合并该值，缺少任一来源时保留未知。
    反向查询消耗 `FlowSteps`，类型合并消耗 `TypeSteps`。预算耗尽时不能用已访问的路径发布部分结果。
 
+一个对象上的同一个键可能有多个来源。例如 `{item: first, ...(flag ? {item: second} : {})}`
+只创建一个对象。IR 的 `Selection.Parts` 分别保留每个可达字段的接收者和右值，
+[成员查询](../internal/analysis/types/objects.go)从右向左查找。只在部分路径写入时先保留这些来源，
+再为其余路径继续查找。遇到确定写入就停止，所有路径都无法确定的展开会阻断更早的来源。
+仍有缺失路径时，读取结果包含 `undefined`，缺失路径不能提供调用目标或属性声明。
+这与明确写入 `undefined` 不同，后者是一次确定的覆盖。见[阶段测试](../internal/pass/pipeline/passes_test.go)
+及[跨文件用例](../tests/semantics/typescript_value_flow_test.go)。
+
 [语言规则](languages.md#对象字面量)决定哪些接收者可以应用这些事实。
 [语义用例](../tests/semantics/typescript_value_flow_test.go)覆盖分支、循环、异常清理、解构和展开。
 
@@ -596,6 +604,13 @@ items.forEach((item, i) => items[i]?.save())
    `Number` 和 `EmptyArray` 都留在 IR 中。`Item.save` 的调用证据进入文件和目录依赖。
 4. 数组元素消耗 `TypeSteps`。求解器按首次读取顺序保留直接输入，输入较多时用索引去重。
    任一求解超出预算，整轮结果不发布。
+
+局部空数组的元素类型随读取位置变化。例如 `const rows = []` 后依次执行
+`rows.push(a)` 和 `rows.unshift(b)`，中间的读取只依赖 `a`，后面的读取同时依赖 `a` 和 `b`。
+[成员值流](#成员值流)从读取点逆向遍历所有可达的插入，遇到原始定义停止。别名按复制时的定义匹配，
+分支和循环中的同一写入只收集一次。原数组字面量仍为 `EmptyArray`。
+求解器复用数组字面量的元素合并规则，为每个读取位置记录直接输入。未知参数或捕获改写使元素类型未知，
+数组本身的证据仍可用于解析标准库成员。当前不推断长度、下标对应的具体值或任意函数对数组的副作用。
 
 `rows.map(convert).join(",")` 只需要知道映射结果是数组。数组字面量和已选定的标准库签名都能独立证明这一点。
 [求解器](../internal/language/module/expressions.go)为 `join`、`length` 等不依赖元素类型的成员单独读取 `ArrayReceiver`。
@@ -1310,6 +1325,12 @@ function run(flag: boolean) {
 3. [调用解析](../internal/language/module/calls.go)沿右值回到函数声明，合并每条可达路径。
    某条路径仍可能读到初始值时，还需检查字面量属性或展开来源。任一来源不明时保留调用缺口。
    复制链按表达式位置缓存，循环不能为自身提供证明。遍历和合并消耗 `FlowSteps`。
+
+对于语言适配器标明可替换的普通方法，`task.execute = refresh` 的 `writes` 指向原方法声明。
+随后 `task.execute()` 读取同一声明，`calls` 指向 `refresh`，返回值也由赋入的函数提供。
+赋值前复制出的函数保留原有目标。若赋值只在部分路径上发生，还要合并未改写路径的原方法。
+当未知写入使当前值无法确定时，保留成员声明，停止推断实现。getter 和 setter 继续按访问器规则选择。
+这项追踪限于现有局部成员值流，不推断任意被调函数对实例的修改。
 
 同一个声明既持有函数体又是调用目标时，图用 `calls` 表达这次使用。属性与实现分属不同声明时，
 属性保留 `reads`，`calls` 指向实现。单独的函数类型注解只提供签名。

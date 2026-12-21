@@ -59,6 +59,10 @@ func (r flowReader) callArguments(n *gts.Node, out *[]ir.FlowAction) {
 	site := syntax.NodeSpan(n)
 	values := r.file.Values
 	call := values.Values[site]
+	if call.Op == ir.MethodResult {
+		r.elementWrite(n, site, call, out)
+		return
+	}
 	args := values.Arguments[site]
 	if call.Op != ir.CallResult || call.Name == "" || call.Spread || len(args) == 0 || r.optionalCall(n) {
 		return
@@ -84,6 +88,39 @@ func (r flowReader) callArguments(n *gts.Node, out *[]ir.FlowAction) {
 		test.Guard.AfterCall = &ir.ReturnGuard{Call: site, Slot: slot}
 		*out = append(*out, ir.FlowAssume{Test: *test})
 	}
+}
+
+// +spec=Record insertion operands after argument evaluation. The method
+// name alone cannot establish that the receiver is an array.
+// +link=component://docs/analysis.md#数组元素类型
+func (r flowReader) elementWrite(n *gts.Node, site Span, call ir.ValueExpr, out *[]ir.FlowAction) {
+	switch call.Name {
+	case "push", "unshift", "splice", "fill":
+	default:
+		return
+	}
+	receiver := syntax.NodeAtExactRange(n, uint32(call.Input.Start), uint32(call.Input.End))
+	variable, ok := r.variable(receiver)
+	args := n.ChildByFieldName("arguments", r.lang)
+	if !ok || args == nil {
+		return
+	}
+	elements, ok := arrayElements(args, r.lang, func(arg *gts.Node) Span {
+		return recordOperand(r.file, r.lang, arg)
+	})
+	if !ok || len(elements) == 0 {
+		return
+	}
+	if call.Name == "splice" || call.Name == "fill" {
+		// These operations can replace existing elements.
+		elements = []ir.ArrayElement{}
+	}
+	flow := r.file.Values
+	if flow.MemberWrites == nil {
+		flow.MemberWrites = map[Span]ir.MemberWrite{}
+	}
+	flow.MemberWrites[site] = ir.MemberWrite{Receiver: call.Input, Elements: elements, Captured: r.captured(variable)}
+	*out = append(*out, ir.FlowAccess{Kind: ir.StoreMember, Variable: variable, Span: site})
 }
 
 func (r flowReader) argumentWrites(n *gts.Node, site Span, out *[]ir.FlowAction) {

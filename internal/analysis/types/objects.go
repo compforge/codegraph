@@ -61,19 +61,63 @@ func (p ObjectLookup) selectField(t ir.Type, obj ir.ObjectLiteral, name string, 
 			delete(visited, key)
 		}
 	}()
+	// +spec=For each missing alternative, continue at the previous write.
+	// Keep the present values once, independent of the number of paths.
+	// +link=component://docs/analysis.md#成员值流
+	var pending ir.Selection
 	for i := len(obj.Spreads) - 1; i >= field.AfterSpreads; i-- {
 		if err := p.Charge(1); err != nil {
 			return ir.Selection{}, err
 		}
 		s, err := p.spread(t, obj.Spreads[i], name, soleSource && !direct && i == 0, visited)
-		if err != nil || !s.Known || s.HasResult() {
-			return s, err
+		if err != nil || !s.Known {
+			return ir.Selection{}, err
+		}
+		if !s.HasResult() {
+			continue
+		}
+		if !s.Optional || s.Writes != nil && !s.Writes.Initial {
+			return spreadFallback(pending, s), nil
+		}
+		if s.Writes != nil {
+			// A conditional mutation may have replaced an absent key.
+			// Its paths cannot be split into present and missing here.
+			if direct || i > 0 || pending.Optional {
+				return ir.Selection{}, nil
+			}
+			return s, nil
+		}
+		if !pending.Optional {
+			pending = ir.Selection{Receiver: t, Known: true, Optional: true, Parts: s.Parts}
+		} else if err := p.appendAlternatives(&pending, s); err != nil {
+			return ir.Selection{}, err
 		}
 	}
-	if !direct {
+	if !direct && !pending.Optional {
 		visited[key] = t
 	}
-	return DirectField(t, field, direct), nil
+	return spreadFallback(pending, DirectField(t, field, direct)), nil
+}
+
+// Flatten only the present alternatives. A missing branch must remain
+// available for the next earlier spread, including inside nested choices.
+func (p ObjectLookup) appendAlternatives(out *ir.Selection, s ir.Selection) error {
+	if err := p.Charge(len(s.Parts)); err != nil {
+		return err
+	}
+	out.Parts = append(out.Parts, s.Parts...)
+	return nil
+}
+
+func spreadFallback(pending, prior ir.Selection) ir.Selection {
+	if !pending.Optional || !prior.Known {
+		return prior
+	}
+	if prior.HasResult() {
+		pending.Parts = append(pending.Parts, prior)
+		pending.Optional = false
+	}
+	return pending
 }
 
 // +spec=Enumeration can follow a chain of pure object copies. Extra
@@ -131,14 +175,20 @@ func (p ObjectLookup) spread(t ir.Type, at ir.Span, name string, soleSource bool
 	if err != nil || !base.Known() {
 		return ir.Selection{}, err
 	}
+	if len(base.Layers) == 0 && (base.Intrinsic == ir.Null || base.Intrinsic == ir.Undefined) {
+		return ir.Selection{Receiver: base, Known: true}, nil
+	}
 	s, err := p.spreadField(base, name, soleSource, visited)
+	if base.Nullable && s.HasResult() && !s.Optional {
+		s = ir.Selection{Receiver: t, Known: true, Optional: true, Parts: []ir.Selection{s}}
+	}
 	if err != nil || !s.Known || p.AtRead == nil {
 		return s, err
 	}
 	return p.AtRead(site, base, name, s)
 }
 
-// +spec=A spread of alternatives must agree on presence. Preserve each
+// +spec=Only fresh literal alternatives can prove partial presence. Keep each
 // contributing receiver so substitutions and property evidence stay local.
 // +link=component://docs/analysis.md#成员值流
 func (p ObjectLookup) spreadField(base ir.Type, name string, soleSource bool, visited map[evaluationKey]ir.Type) (ir.Selection, error) {
@@ -159,11 +209,24 @@ func (p ObjectLookup) spreadField(base ir.Type, name string, soleSource bool, vi
 			if err != nil || !s.Known {
 				return ir.Selection{}, err
 			}
-			if s.HasResult() {
+			switch {
+			case !s.HasResult():
+				out.Optional = true
+			case s.Optional:
+				if s.Writes != nil {
+					return ir.Selection{}, nil
+				}
+				if err := p.appendAlternatives(&out, s); err != nil {
+					return ir.Selection{}, err
+				}
+				out.Optional = true
+			default:
 				out.Parts = append(out.Parts, s)
 			}
 		}
-		if len(out.Parts) != 0 && len(out.Parts) != len(c.Parts) {
+		if len(out.Parts) == 0 {
+			out.Optional = false
+		} else if out.Optional && !base.Fresh {
 			return ir.Selection{}, nil
 		}
 		return out, nil

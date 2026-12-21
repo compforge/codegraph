@@ -25,7 +25,7 @@ func (v *valueResolver) joinOperand(path string, at ir.Span, t ir.Type) ir.Type 
 	}
 	if at == t.Structural.Span {
 		obj, literal := v.objectLiteral(t.Structural)
-		t.Fresh = literal && obj.Filter == nil && len(obj.Spreads) == 0
+		t.Fresh = literal && !obj.IncompleteKeys && obj.Filter == nil && len(obj.Spreads) == 0
 	}
 	return t
 }

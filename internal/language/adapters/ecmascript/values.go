@@ -134,10 +134,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			flow.Values[at] = param
 		}
+		replaceable := s.Kind == "method" && s.Name != "constructor" && !strings.HasPrefix(s.Name, "#")
 		for _, modifier := range s.Modifiers {
-			if modifier.NodeType == "static" {
+			switch modifier.NodeType {
+			case "static":
 				flow.Static[signature] = true
+			case "get", "set":
+				replaceable = false
 			}
+		}
+		if i, ok := members[signature]; ok && replaceable {
+			f.Declarations[i].ReplaceableMethod = true
 		}
 		if len(s.Results) == 1 && s.Name != "" {
 			r := s.Results[0]
@@ -162,20 +169,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		}
 		seenConstructors[class.NameSpan] = true
 	}
-	operand := func(n *gts.Node) Span {
-		span := syntax.NodeSpan(n)
-		if n != nil {
-			switch n.Type(lang) {
-			case "identifier", "shorthand_property_identifier":
-				flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
-			case "regex":
-				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: regexpType}
-			case "string", "template_string":
-				flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
-			}
-		}
-		return span
-	}
+	operand := func(n *gts.Node) Span { return recordOperand(f, lang, n) }
 	for _, m := range facts.MemberReferences {
 		site := Span{Start: int(m.StartByte), End: int(m.EndByte)}
 		selector := Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}
@@ -650,6 +644,26 @@ func (r *typeReader) recordObjectMembers(span Span, body *gts.Node, members map[
 
 // +spec=Holes and spreads cannot be treated as ordinary elements or as an empty literal.
 // +link=component://docs/analysis.md#数组元素类型
+func recordOperand(f *Facts, lang *gts.Language, n *gts.Node) Span {
+	flow := f.Values
+	span := syntax.NodeSpan(n)
+	if n != nil {
+		if nullish(f, lang, n) {
+			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.IntrinsicType(n.Text(f.Source))}
+			return span
+		}
+		switch n.Type(lang) {
+		case "identifier", "undefined", "shorthand_property_identifier":
+			flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
+		case "regex":
+			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: regexpType}
+		case "string", "template_string":
+			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
+		}
+	}
+	return span
+}
+
 func arrayElements(n *gts.Node, lang *gts.Language, operand func(*gts.Node) Span) ([]ir.ArrayElement, bool) {
 	if n.HasError() {
 		return nil, false
@@ -659,7 +673,7 @@ func arrayElements(n *gts.Node, lang *gts.Language, operand func(*gts.Node) Span
 	for i := 0; i < n.ChildCount(); i++ {
 		child := n.Child(i)
 		switch child.Type(lang) {
-		case "[", "]", "comment":
+		case "[", "]", "(", ")", "comment":
 		case ",":
 			if expectElement {
 				return nil, false

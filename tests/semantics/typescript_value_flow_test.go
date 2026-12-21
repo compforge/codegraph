@@ -79,9 +79,10 @@ export function b() { return new B() }
 export function replace(box, value) { box.row=value }
 export function ignore(box, value) {}
 export function reversed(value, box) { box.row=value }
+export function page(flag:boolean) { return {id:1,...(flag ? {data:{row:a()}} : {})} }
 export function make() { return {row:a()} }
 export function load(): {row:A} { return {row:a()} }`
-	const head = `import {a,b,load,make,replace,reversed,ignore} from '../api/list'
+	const head = `import {a,b,load,make,replace,reversed,ignore,page} from '../api/list'
 export function use(flag:boolean, key:string) { `
 	a, b, both := []string{"A.save"}, []string{"B.save"}, []string{"A.save", "B.save"}
 	for _, tc := range []struct {
@@ -153,6 +154,33 @@ export function use(flag:boolean, key:string) { `
 		{"spread override", "const x={row:a()}; x.row=b(); const y={...x,row:a()}; y.row.save()", a},
 		{"spread join", "let x=load(); if(flag)x={...x,id:1}; x={...x,id:2}; x.row.save()", a},
 		{"spread alternatives", "const x=flag?{row:a()}:{row:b()}; const y={...x}; y.row.save()", both},
+		{"optional copy", "const x=flag?{row:a()}:{}; const y={...x}; y.row?.save()", a},
+		{"copy pattern", "const {row}={...(flag?{}:{row:a()})}; row?.save()", a},
+		{"returned copy", "page(flag).data?.row.save()", a},
+		{"asserted copy", "page(flag).data!.row.save()", a},
+		{"optional snapshot", "const x=flag?{row:a()}:{}; const y={...x}; x.row=b(); y.row?.save()", a},
+		{"earlier field", "const x={row:b(),...(flag?{row:a()}:{})}; x.row.save()", both},
+		{"earlier spread", "const x={...make(),...(flag?{row:b()}:{})}; x.row.save()", both},
+		{"later field", "const x={...(flag?{row:a()}:{}),row:b()}; x.row.save()", b},
+		{"nested fallback", "const x={row:b(),...(flag?{row:a()}:key?{}:{row:a()})}; x.row.save()", both},
+		{"nullable alias", "const more=flag?{row:a()}:undefined; const x={row:b(),...more}; x.row.save()", both},
+		{"nullable multiple", "const x={row:a(),...(flag?{row:b()}:null),...(key?{row:a()}:null)}; x.row.save()", both},
+		{"nullish spread", "const x={row:b(),...(flag?{row:a()}:null)}; x.row.save()", both},
+		{"absent spread", "const x={row:b(),...undefined}; x.row.save()", b},
+		{"undefined spread", "const x={...(flag?undefined:{row:a()})}; x.row?.save()", a},
+		{"unchecked nullable spread", "const x={...(flag?undefined:{row:a()})}; x.row.save()", nil},
+		{"multiple optional", "const x={...(flag?{row:a()}:{}),...(key?{row:b()}:{})}; x.row?.save()", both},
+		{"copied twice", "const x={...(flag?{row:a()}:{})}; const y={row:b(),...x}; y.row.save()", both},
+		{"unknown fallback", "const x={...missing(),...(flag?{row:a()}:{})}; x.row?.save()", nil},
+		{"unknown override", "const x={row:b(),...(flag?{row:a()}:missing())}; x.row?.save()", nil},
+		{"incomplete keys", "const x={...(flag?{row:a()}:{__proto__:b()})}; x.row?.save()", nil},
+		{"not fresh", "const blank={}; const x={...(flag?{row:a()}:blank)}; x.row?.save()", nil},
+		{"present null", "const x={row:b(),...(flag?{row:a()}:{row:null})}; x.row?.save()", a},
+		{"shadowed undefined", "function useValue(){const undefined=b();const x={...(flag?{row:a()}:{row:undefined})}; x.row.save()}", both},
+		{"explicit absence", "const x={row:b(),...(flag?{row:undefined}:{})}; x.row?.save()", b},
+		{"override before copy", "const x=flag?{row:a()}:{}; x.row=b(); const y={...x}; y.row.save()", b},
+		{"present undefined", "const x={row:b(),...(flag?{row:a()}:{row:undefined})}; x.row?.save()", a},
+		{"non-null receiver", "const xs=[{row:a()}]; xs[0]!.row.save()", a},
 		{"spread partial", "const x=flag?{row:a()}:{}; const y={...x}; y.row.save()", nil},
 		{"spread absent", "const x=flag?{n:1}:{m:2}; const y={row:a(),...x}; y.row.save()", a},
 	} {
