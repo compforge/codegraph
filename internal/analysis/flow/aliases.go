@@ -25,7 +25,8 @@ func groupReceivers(g *ir.Graph, idx *ir.MemberFlow, values *ir.ValueFlow, defin
 			}
 			expr := values.Values[site]
 			switch expr.Op {
-			case ir.AliasValue:
+			case ir.AliasValue, ir.ErasedValue, ir.AssertedValue:
+				// A static type change leaves the receiver identity intact.
 				work = append(work, expr.Input)
 			case ir.ChoiceValue:
 				choice = true

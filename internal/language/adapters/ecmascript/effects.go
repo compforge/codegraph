@@ -60,9 +60,34 @@ func (r flowReader) callArguments(n *gts.Node, out *[]ir.FlowAction) {
 	values := r.file.Values
 	call := values.Values[site]
 	args := values.Arguments[site]
-	if call.Op != ir.CallResult || call.Name == "" || call.Spread || len(args) < 2 || n.ChildByFieldName("optional_chain", r.lang) != nil {
+	if call.Op != ir.CallResult || call.Name == "" || call.Spread || len(args) == 0 || r.optionalCall(n) {
 		return
 	}
+	if len(args) >= 2 {
+		r.argumentWrites(n, site, out)
+	}
+	if n.Parent().Type(r.lang) != "expression_statement" {
+		return
+	}
+	// +spec=Only a standalone call can assert an argument. The argument
+	// has already run, so retain its test without replaying its actions.
+	// +link=component://docs/languages.md#联合类型的条件收窄
+	for slot, at := range args {
+		arg := syntax.NodeAtExactRange(n, uint32(at.Start), uint32(at.End))
+		expr, negate := r.unwrapCondition(arg)
+		test := r.test(expr)
+		if test == nil {
+			continue
+		}
+		r.conditionAliases(test)
+		test.Negate = test.Negate != negate
+		test.Guard.AfterCall = &ir.ReturnGuard{Call: site, Slot: slot}
+		*out = append(*out, ir.FlowAssume{Test: *test})
+	}
+}
+
+func (r flowReader) argumentWrites(n *gts.Node, site Span, out *[]ir.FlowAction) {
+	values := r.file.Values
 	list := n.ChildByFieldName("arguments", r.lang)
 	if list == nil {
 		return

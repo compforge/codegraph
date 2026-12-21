@@ -214,6 +214,17 @@ func (r flowReader) memberTest(access *gts.Node, p ir.Predicate, negate bool) *i
 	return r.receiverTest(access.ChildByFieldName("object", r.lang), p, negate)
 }
 
+// Optional calls can use the anonymous ?. token instead of a named field.
+func (r flowReader) optionalCall(n *gts.Node) bool {
+	for i := 0; i < n.ChildCount(); i++ {
+		switch n.Child(i).Type(r.lang) {
+		case "?.", "optional_chain":
+			return true
+		}
+	}
+	return false
+}
+
 // +spec=Only the unshadowed built-in can establish array shape. The
 // element type remains independent of the runtime check.
 // +link=component://docs/analysis.md#部分类型信息
@@ -222,7 +233,7 @@ func (r flowReader) callTest(n *gts.Node) *ir.BranchTest {
 	site := syntax.NodeSpan(n)
 	call := flow.Values[site]
 	// The declaring module chooses the tested argument after callable binding.
-	if call.Op == ir.CallResult && call.Name != "" && !call.Spread && len(flow.Arguments[site]) > 0 && n.ChildByFieldName("optional_chain", r.lang) == nil {
+	if call.Op == ir.CallResult && call.Name != "" && !call.Spread && len(flow.Arguments[site]) > 0 && !r.optionalCall(n) {
 		return &ir.BranchTest{Guard: ir.Guard{Operand: site, Predicate: ir.Predicate{Kind: ir.TypeTest}}}
 	}
 	if call.Op != ir.MethodResult || call.Name != "isArray" || call.Spread || len(flow.Arguments[site]) != 1 {

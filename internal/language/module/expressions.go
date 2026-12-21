@@ -38,18 +38,20 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 		for _, block := range g.Flow[path].Blocks {
 			for i, edge := range block.Successors {
 				guard := edge.Guard
-				if guard == nil || guard.Operand.End == 0 {
+				if guard == nil {
 					continue
 				}
-				if guard.Kind == ir.TypeTest {
-					if guard.Positive {
-						if err := resolver.bindPredicate(g.Scope.Files[path], guard); err != nil {
-							return err
-						}
+				if guard.AfterCall != nil || guard.Kind == ir.TypeTest {
+					ok, err := resolver.bindPredicate(g.Scope.Files[path], guard)
+					if err != nil {
+						return err
 					}
-					if guard.Target == nil {
+					if !ok {
 						block.Successors[i].Guard = nil
+						continue
 					}
+				}
+				if guard.Operand.End == 0 {
 					continue
 				}
 				if guard.Kind == ir.LiteralMatch {
@@ -288,6 +290,12 @@ func (v *valueResolver) inferValue(site ir.ExpressionKey, read inference.ReadTyp
 		return ir.TypeSet{instance}, nil
 	case ir.ObjectValue:
 		return ir.TypeSet{{Structural: ir.ExpressionKey{Path: site.Path, Span: expr.Input}, Confidence: ir.Constrained}}, nil
+	case ir.ErasedValue:
+		inputs := read(ir.ExpressionKey{Path: site.Path, Span: expr.Input})
+		if len(inputs) == 1 && v.library.IsDynamic(inputs[0]) {
+			return inputs, nil
+		}
+		return nil, nil
 	case ir.AssertedValue:
 		t, err := v.readType(ir.ExpressionKey{Path: f.Path, Span: expr.Application, Role: ir.TypeArgument}, read)
 		if err != nil || !t.Known() {
@@ -425,6 +433,7 @@ func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {
 
 func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 	p := types.Projection{
+		Library: v.library,
 		EmptyAlternative: func(site, part ir.ExpressionKey) bool {
 			if site.Path == "" || site.Path != part.Path {
 				return false

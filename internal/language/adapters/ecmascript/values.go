@@ -278,7 +278,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 		case "as_expression", "type_assertion", "satisfies_expression":
 			types.recordAssertion(n, operand, contexts)
-		case "type_predicate_annotation":
+		case "type_predicate_annotation", "asserts_annotation":
 			types.recordPredicate(n)
 		case "tuple_type":
 			types.recordTuple(n)

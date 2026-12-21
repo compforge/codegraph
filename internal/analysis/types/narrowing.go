@@ -25,6 +25,11 @@ func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 				if !p.Positive || p.Target == nil {
 					continue
 				}
+				// A validator may accept a less specific shape than the
+				// actual value. Wait for independent sources before refining.
+				if p.Kind == ir.Assertion && hasReceiverSource(g, ir.SourceLocation{Path: path, Span: site}) {
+					continue
+				}
 				instance := *p.Target
 				if p.Kind == ir.InstanceOf {
 					if instance.Intrinsic != "" && hasReceiverSource(g, ir.SourceLocation{Path: path, Span: site}) {
@@ -61,6 +66,7 @@ func hasReceiverSource(g *ir.Graph, at ir.SourceLocation) bool {
 
 // Refinement evaluates member predicates using the language's bound facts.
 type Refinement struct {
+	Library    ir.Library
 	Values     *ir.ValueGraph
 	Runtime    func(ir.Type) ir.RuntimeKinds
 	Domain     func(ir.Type, string) ([]ir.Literal, error)
@@ -74,6 +80,17 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 	}
 	if err := r.Values.Charge(len(cond)); err != nil {
 		return ir.Type{}, err
+	}
+	// A successful assertion supplies a missing shape. Keep concrete
+	// members and instantiated type arguments of a more precise value.
+	if path == "" && (t.IsUnknown() || r.Library.IsDynamic(t)) {
+		for _, p := range cond {
+			if p.Kind == ir.Assertion && p.Positive && p.Target != nil {
+				t = *p.Target
+				t.Confidence = t.Confidence.Weaker(ir.Constrained)
+				break
+			}
+		}
 	}
 	// Presence and value constrain different things. Exclusions on the
 	// same value must be considered together, even across intervening tests.
@@ -120,7 +137,7 @@ func (r Refinement) Apply(t ir.Type, path string, cond ir.FlowCondition) (ir.Typ
 		groups[k] = append(groups[k], p)
 	}
 	if allowed != ir.AnyRuntimeKind {
-		projection := Projection{Charge: r.Values.Charge, Runtime: r.Runtime}
+		projection := Projection{Library: r.Library, Charge: r.Values.Charge, Runtime: r.Runtime}
 		next, err := projection.restrictRuntime(t, allowed)
 		if err != nil {
 			return ir.Type{}, err

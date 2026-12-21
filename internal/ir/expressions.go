@@ -313,6 +313,7 @@ const (
 	IntrinsicValue
 	ComputedType
 	AssertedValue // TypeArgument slot zero records the target independently of Input.
+	ErasedValue   // Discard static types while retaining independent data provenance.
 	ArrayValue
 	ObjectValue
 	ObjectType

@@ -511,6 +511,13 @@ func TestDecodedDataRequiresStandardCall(t *testing.T) {
   const b = JSON.parse(...[raw])
   const c = JSON.parse<unknown>(raw)
   const d = JSON.parse()
+  const data=JSON.parse(raw) as any
+  data.nested.field
+  data.action()
+  const opaque=JSON.parse(raw) as unknown
+  opaque.hidden
+  const other=JSON.parse(raw, (_, x) => x) as any
+  other.revived
   a.unsafe
   b.spread
   c.explicit
@@ -530,7 +537,7 @@ export function replaced(raw:string, JSON:any) {
 			gaps = append(gaps, d.Message)
 		}
 		slices.Sort(gaps)
-		if !slices.Equal(gaps, []string{"empty", "explicit", "fake", "parse", "spread", "unsafe"}) {
+		if !slices.Equal(gaps, []string{"action", "empty", "explicit", "fake", "hidden", "parse", "revived", "spread", "unsafe"}) {
 			t.Errorf("%s: %+v", file, report.Diagnostics)
 		}
 	}

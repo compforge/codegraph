@@ -311,14 +311,25 @@ func (r *typeReader) returnContext(value *gts.Node) {
 }
 
 // Keep the tested slot in declaration order. A this parameter has no
-// runtime position and an assertion signature has no positive test result.
+// runtime position. An assertion is evidence only on normal return.
 func (r *typeReader) recordPredicate(annotation *gts.Node) {
 	lang, fn := r.lang, annotation.Parent()
 	if annotation.HasError() || annotation.NamedChildCount() != 1 || fn == nil || fn.ChildByFieldName("type_parameters", lang) != nil {
 		return
 	}
 	predicate := annotation.NamedChild(0)
+	kind := ir.TypeTest
+	if predicate.Type(lang) == "asserts" {
+		kind = ir.Assertion
+		if fn.Type(lang) != "function_declaration" || predicate.NamedChildCount() != 1 {
+			return
+		}
+		predicate = predicate.NamedChild(0)
+	}
 	name := predicate.ChildByFieldName("name", lang)
+	if kind == ir.Assertion && predicate.Type(lang) == "identifier" {
+		kind, name = ir.Truthiness, predicate
+	}
 	params := fn.ChildByFieldName("parameters", lang)
 	if name == nil || name.Type(lang) != "identifier" || params == nil {
 		return
@@ -345,7 +356,7 @@ func (r *typeReader) recordPredicate(annotation *gts.Node) {
 			if r.f.Values.Predicates == nil {
 				r.f.Values.Predicates = map[Span]ir.TypePredicate{}
 			}
-			r.f.Values.Predicates[at] = ir.TypePredicate{Parameter: slot, Type: r.valueType(predicate.ChildByFieldName("type", lang))}
+			r.f.Values.Predicates[at] = ir.TypePredicate{Parameter: slot, Kind: kind, Type: r.valueType(predicate.ChildByFieldName("type", lang))}
 			return
 		}
 		slot++

@@ -948,6 +948,7 @@ func TestDeclarationCallbackInputs(t *testing.T) {
 // field declaration. A reviver is free to return non-data values.
 // +link=component://docs/analysis.md#索引签名
 func TestDecodedDataOperands(t *testing.T) {
+	var result ir.Type
 	const src = `export function read(raw:string) {
   const data = JSON.parse(raw)
   const other = JSON.parse(raw, (k, v) => v)
@@ -964,7 +965,10 @@ func TestDecodedDataOperands(t *testing.T) {
 			}
 			continue
 		}
-		if len(values) != 1 || !values[0].IsDecodedData() || !values[0].Nullable || values[0].Confidence != ir.Constrained {
+		if text == "JSON.parse(raw)" && len(values) == 1 {
+			result = values[0]
+		}
+		if len(values) != 1 || !result.Known() || result.IsUnknown() || !values[0].SameType(result) || !values[0].Nullable || values[0].Confidence != ir.Constrained {
 			t.Errorf("%s: %+v", text, values)
 		}
 	}

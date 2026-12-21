@@ -70,7 +70,29 @@ type Library struct {
 	Types  map[IntrinsicType]LibraryType
 }
 
+// LibraryIndex describes a successful read for any of the given key kinds.
+// A result can name its own model without constructing a cyclic type.
+type LibraryIndex struct {
+	Keys  []IntrinsicType
+	Value Type
+}
+
+// Index is the model's open index. Container operations belong to the outer layer.
+func (l Library) Index(t Type) *LibraryIndex {
+	if len(t.Layers) != 0 || t.Intrinsic == "" {
+		return nil
+	}
+	return l.Types[t.Intrinsic].Index
+}
+
+// IsDynamic applies only to the modeled value, not its containers.
+func (l Library) IsDynamic(t Type) bool {
+	return len(t.Layers) == 0 && t.Intrinsic != "" && l.Types[t.Intrinsic].Dynamic
+}
+
 type LibraryType struct {
+	Index       *LibraryIndex
+	Dynamic     bool // Runtime checks can determine the shape independently of static annotations.
 	Closed      bool // Only a complete record can prove the absence of an unlisted property.
 	Constructor SlotConstraints
 	Methods     map[string]LibraryMethod
