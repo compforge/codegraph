@@ -34,11 +34,13 @@ type DeclarationSignature struct {
 	Identity      bool   `json:"identity,omitempty"`
 }
 
-// DeclarationMembers maps required properties and method results to type
+// DeclarationMembers maps properties and method results to type
 // IDs, string, number, boolean or ?. One array or Promise layer is supported.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
 	Overloads  map[string][]DeclarationSignature `json:"overloads,omitempty"`
 	Properties map[string]string                 `json:"properties"`
-	Methods    map[string]string                 `json:"methods"`
+	// OptionalProperties gives the type when present. A read can also yield undefined.
+	OptionalProperties map[string]string `json:"optionalProperties,omitempty"`
+	Methods            map[string]string `json:"methods"`
 }

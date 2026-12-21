@@ -30,7 +30,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 	}
 	for _, shape := range src.Types {
-		count += len(shape.Methods) + len(shape.Properties)
+		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties)
 		for _, sigs := range shape.Overloads {
 			count += len(sigs)
 		}
@@ -103,6 +103,11 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				}
 			}
 		}
+		for key, ref := range s.OptionalProperties {
+			if !valid(ref) || s.Properties[key] != "" || s.Methods[key] != "" {
+				return nil, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
+			}
+		}
 		sets := maps.Clone(s.Overloads)
 		for name, sigs := range sets {
 			if s.Methods[name] != "?" || len(sigs) == 0 || !validSignatures(sigs, true) {
@@ -110,7 +115,10 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			}
 			sets[name] = slices.Clone(sigs)
 		}
-		out.Types[id] = DeclarationMembers{Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties), Overloads: sets}
+		out.Types[id] = DeclarationMembers{
+			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
+			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets,
+		}
 	}
 	return out, nil
 }

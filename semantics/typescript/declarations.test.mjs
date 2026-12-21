@@ -43,6 +43,7 @@ test("compile ambient and named declarations without evaluating a package", t =>
   assert.equal(Tool.construct, Tool.type);
   assert.equal(create.call, Tool.type);
   assert.deepEqual(Object.keys(types[Tool.type].properties), []);
+  assert.deepEqual({ ...types[Tool.type].optionalProperties }, { optional: "number" });
   assert.equal(types[Tool.type].methods.add, "this");
   assert.equal(modules.tools.identity.overloads[0].identity, true);
   assert.equal(types[Tool.type].overloads.select[0].typeParameter, 1);
@@ -157,4 +158,54 @@ test("follow global import aliases without exporting module-local names", t => {
   const result = types[globals.Client.value].methods.request;
   assert.equal(result, modules.service.request.call);
   assert.equal(types[result].properties.status, "number");
+});
+
+// +case=Use import conditions for the requested public names. Neither
+// private paths nor another package's declarations can back a missing export.
+// +link=component://docs/languages.md#声明环境
+test("resolve explicit root and subpath declaration entries", t => {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manifest = join(dir, "package.json");
+  const entry = name => name + "=" + manifest;
+  writeFileSync(manifest, JSON.stringify({
+    name: "@demo/tools", types: "./hidden.d.ts",
+    exports: {
+      ".": { import: { types: "./root.d.mts", default: "./runtime.mjs" }, require: "./hidden.d.ts" },
+      "./alias": "./root.d.mts",
+      "./feature/*": { types: "./*.d.ts" },
+      "./hidden": null,
+    },
+  }));
+  writeFileSync(join(dir, "root.d.mts"), "export function root(): string");
+  writeFileSync(join(dir, "item.d.ts"), "export function item(): number");
+  writeFileSync(join(dir, "hidden.d.ts"), "export function hidden(): boolean");
+  const { modules } = declarations(["@demo/tools", "@demo/tools/alias", "@demo/tools/feature/item"].map(entry));
+  assert.equal(modules["@demo/tools"].root.call, "string");
+  assert.equal(modules["@demo/tools/alias"].root.call, "string");
+  assert.equal(modules["@demo/tools/feature/item"].item.call, "number");
+  assert.equal(modules["@demo/tools/hidden"], undefined);
+  assert.throws(() => declarations([entry("@demo/tools/hidden")]), /No declaration/);
+  assert.throws(() => declarations([entry("@demo/tools/../item")]), /Invalid package/);
+  assert.throws(() => declarations([entry("@demo/other")]), /Invalid package/);
+  writeFileSync(manifest, JSON.stringify({ name: "legacy", typings: "./item.d.ts" }));
+  assert.equal(declarations([entry("legacy")]).modules.legacy.item.call, "number");
+});
+
+// +case=Optional members affect overload equivalence and cannot be
+// promoted to a required field or callable.
+// +link=component://docs/languages.md#声明环境
+test("distinguish optional property types in return shapes", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface A { key?: string; nested?: A; check?(): void; data?: unknown }
+    export interface B { key?: number; nested?: B; data?: unknown }
+    export interface C { key: string; nested?: C; data?: unknown }
+    export function make(x: string): A
+    export function make(x: number): B
+    export function make(x: boolean): C
+  `);
+  const a = types[models.A.type];
+  assert.deepEqual({ ...a.optionalProperties }, { key: "string", nested: models.A.type, data: "?" });
+  assert.equal(a.methods.check, undefined);
+  assert.deepEqual(models.make.overloads.map(s => s.result), [models.A.type, models.B.type, models.C.type]);
 });
