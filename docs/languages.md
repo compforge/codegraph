@@ -701,6 +701,22 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 可选函数属性仍在 `optionalProperties` 中。当它有形参记录时，调用的来源可确定为外部声明，
 空列表表示无参回调。属性可能缺失，调用结果仍未知。普通可选属性没有调用契约。
 
+外部工厂也可以从仓内对象取出方法签名。以这组声明为例。
+
+```ts
+interface Channel<F> { handle(fn: F): this }
+declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
+```
+
+若 `source.send` 接收 `Row`，则 `select(source, "send").handle(x => x.save())` 中的 `x` 也接收 `Row`。
+生成器在工厂上记录 `indexedResult`，在方法形参与返回类型的唯一类型实参一致时记录 `receiverArgument`。
+分析器按[上下文类型](analysis.md#上下文类型)读取原始方法签名，保留接收者已有的泛型绑定。
+模块命名空间按导出表查找唯一的可调用值。选择方法的字符串不会产生对它的调用边。
+
+这条规则要求单一工厂签名、两个位置实参和不含转义的非空字符串键。也支持标准库
+`Extract<T[K], (...args: any[]) => any>` 对可调用成员的筛选。更窄的条件、展开、显式类型实参、
+动态键和缺少证明的成员不提供这条上下文。旧摘要缺少这两项信息时仍可读取，重新生成后才能启用推导。
+
 重载结果的比较也区分必选属性、可选属性及其形参契约。重新生成摘要即可保留以下调用信息。
 
 - 重载返回类型不一致时，按实参数量筛选。若省略可选尾参时已有同一声明块内更早的签名接受完全相同的参数类型，

@@ -340,3 +340,34 @@ test("preserve shared declaration alternatives without choosing a branch", t => 
   assert.equal(load.call, nullable);
   assert.deepEqual(choose.overloads.map(s => s.result), [Row.type, nullable]);
 });
+
+
+// +case=An indexed factory retains only the exact selected signature.
+// +link=component://docs/languages.md#声明环境
+test("indexed result parameters preserve checker identity", t => {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const entry = join(dir, "events.d.ts");
+  writeFileSync(entry, `interface Channel<F> {
+    handle(fn: F): this
+    label(name: string): this
+    other(fn: (x: number) => void): void
+  }
+  export function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
+  export function listen<T, K extends keyof T>(owner: T, key: K): Channel<Extract<T[K], (...xs: any[]) => any>>
+  export function narrow<T, K extends keyof T>(owner: T, key: K): Channel<Extract<T[K], () => string>>
+  export function swapped<T, K extends keyof T>(key: K, owner: T): Channel<T[K]>
+  export function overloaded<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
+  export function overloaded(owner: string, key: string): Channel<string>`);
+  const { modules, types } = declarations(["events=" + entry]);
+  for (const name of ["select", "listen"]) {
+    assert.equal(modules.events[name].indexedResult, true);
+    const shape = types[modules.events[name].call];
+    assert.deepEqual(shape.parameters.handle, [{ type: "?", receiverArgument: true }]);
+    assert.deepEqual(shape.parameters.label, [{ type: "string" }]);
+    assert.equal(shape.parameters.other, undefined);
+  }
+  for (const name of ["narrow", "swapped", "overloaded"]) {
+    assert.equal(modules.events[name].indexedResult, undefined);
+  }
+});

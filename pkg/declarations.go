@@ -14,6 +14,9 @@ type TypeScriptDeclarations struct {
 // DeclarationBinding separates a type from the value of the same name.
 // Empty slots are absent. "?" records presence without a known result.
 type DeclarationBinding struct {
+	// IndexedResult binds the result's sole type argument to T[K] for
+	// a factory called with (object: T, key: K).
+	IndexedResult bool `json:"indexedResult,omitempty"`
 	// Parameters describes direct calls, independently of the result.
 	Parameters []DeclarationParameter `json:"parameters,omitempty"`
 	Type       string                 `json:"type,omitempty"`
@@ -27,8 +30,10 @@ type DeclarationBinding struct {
 // DeclarationParameter describes a fixed contextual input shared by all
 // overloads. A "?" preserves the position of an unknown input.
 type DeclarationParameter struct {
-	Type     string `json:"type"`
-	Nullable bool   `json:"nullable,omitempty"`
+	// ReceiverArgument uses the selected member signature of the receiver.
+	ReceiverArgument bool   `json:"receiverArgument,omitempty"`
+	Type             string `json:"type"`
+	Nullable         bool   `json:"nullable,omitempty"`
 }
 
 // DeclarationSignature retains alternatives when a common return type

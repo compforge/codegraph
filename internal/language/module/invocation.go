@@ -117,7 +117,12 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 	if call.Op == ir.CallResult && call.Name != "" {
 		b := externalDeclaration(f, call.Name, "", call.Input, valueDeclarations)
 		if b.Call != "" {
-			return v.declarationResult(f, call, ir.Type{}, b.Call, b.Overloads, read)
+			result, err := v.declarationResult(f, call, ir.Type{}, b.Call, b.Overloads, read)
+			// The wrapper identity is stable before its member signature is known.
+			if _, explicit := f.Values.TypeArguments[call.Application]; b.IndexedResult && !explicit && !call.Spread {
+				result.Application = ir.SourceLocation{Path: f.Path, Span: call.Application}
+			}
+			return result, err
 		}
 	}
 	t, selected, err := v.callSignature(f, call, read, member)

@@ -89,6 +89,70 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
 	}
 }
 
+// +case=A wrapper passes the selected method's signature to its callback.
+// The key alone cannot manufacture an edge to the selected method.
+// +link=component://docs/languages.md#声明环境
+func TestIndexedCallbackContext(t *testing.T) {
+	const model = `export class Row {save(){}}
+export class Other {save(){}}
+export class Source<T> { send(input:T){} alternative(input:Other){} }
+export function dispatch(input:Row){}`
+	const head = `import {select} from "tools"
+import * as events from "../model"
+import {Source,Row,Other} from "../model"
+export function run(source:Source<Row>, key:string) {
+`
+	for _, tc := range []struct{ name, body, want string }{
+		{"method", `select(source,"send").handle(x=>x.save())`, "Row.save"},
+		{"alias", `const channel=select(source,'alternative'); channel.handle(x=>x.save())`, "Other.save"},
+		{"namespace", `select(events,"dispatch").handle(x=>x.save())`, "Row.save"},
+		{"shadowed namespace", `const events=source; select(events,"send").handle(x=>x.save())`, "Row.save"},
+		{"annotation", `select(source,"send").handle((x:Other)=>x.save())`, "Other.save"},
+		{"unknown key", `select(source,key).handle(x=>x.save())`, ""},
+		{"shadowed factory", `const select=other; select(source,"send").handle(x=>x.save())`, ""},
+		{"escaped key", `select(source,"s\u0065nd").handle(x=>x.save())`, ""},
+		{"missing", `select(source,"unknown").handle(x=>x.save())`, ""},
+		{"wrong slot", `select(source,"send").handle((x,y)=>y.save())`, ""},
+		{"spread", `select(source,"send",...rest).handle(x=>x.save())`, ""},
+		{"explicit", `select<Source<Row>,"send">(source,"send").handle(x=>x.save())`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				opts := declarationOptions()
+				opts.Level = level
+				env := opts.ResolutionContext.TypeScriptDeclarations
+				env.Modules["tools"]["select"] = cg.DeclarationBinding{Value: "?", Call: "channel", IndexedResult: true}
+				env.Types["channel"] = cg.DeclarationMembers{
+					Methods:    map[string]string{"handle": "this"},
+					Parameters: map[string][]cg.DeclarationParameter{"handle": {{Type: "?", ReceiverArgument: true}}},
+				}
+				g, _, err := cg.Build(t.Context(), "callback", []cg.Document{
+					{Path: "model.ts", Content: []byte(model)},
+					{Path: "app/run.tsx", Content: []byte(head + tc.body + "\n}")},
+				}, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var calls []string
+				for _, rel := range g.Relations() {
+					if rel.Kind == cg.Calls && rel.Location.Path == "app/run.tsx" {
+						n, _ := g.Node(rel.Target)
+						calls = append(calls, n.QualifiedName)
+						checkDependencyEvidence(t, g, rel.ID)
+					}
+				}
+				var want []string
+				if tc.want != "" {
+					want = []string{tc.want}
+				}
+				if !slices.Equal(calls, want) {
+					t.Errorf("%s calls %v, want %q", level, calls, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // +case=Each declaration has a project and lexical scope. Uncertain returns
 // and unknown members do not license another step in a chain.
 // +link=component://docs/languages.md#声明环境

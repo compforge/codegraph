@@ -856,23 +856,14 @@ export function run(callback:Handler, task:Task) {
 	t.Fatal("inference pass missing")
 }
 
-// +case=An external callback parameter consumes its expected signature,
-// including nullability, without reading the implementing expression.
-// +link=component://docs/languages.md#声明环境
-func TestDeclarationCallbackInputs(t *testing.T) {
-	const src = "start({ run: input => input?.trim() })"
+func inferDeclarationContext(t *testing.T, src string, env *pkg.TypeScriptDeclarations) *compilation {
+	t.Helper()
 	f, err := frontend.Extract(t.Context(), "use.ts", []byte(src), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f}, "")
-	scope.Resolution.TypeScriptDeclarations = &pkg.TypeScriptDeclarations{
-		Globals: map[string]pkg.DeclarationBinding{"start": {Call: "?", Parameters: []pkg.DeclarationParameter{{Type: "task"}}}},
-		Types: map[string]pkg.DeclarationMembers{"task": {
-			Methods:    map[string]string{"run": "?"},
-			Parameters: map[string][]pkg.DeclarationParameter{"run": {{Type: "string", Nullable: true}}},
-		}},
-	}
+	scope.Resolution.TypeScriptDeclarations = env
 	scope, _ = language.Prepare(scope, ir.AnalysisPlan{})
 	c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 	for _, step := range c.passes() {
@@ -883,6 +874,60 @@ func TestDeclarationCallbackInputs(t *testing.T) {
 			break
 		}
 	}
+	return c
+}
+
+// +case=The result references its application before the callback requests
+// the selected signature. A callback must never infer its own input.
+// +link=component://docs/languages.md#声明环境
+func TestIndexedDeclarationOperand(t *testing.T) {
+	const src = `class Source {send(text:string){}}
+export function run(owner:Source){select(owner,"send").handle(value=>value.trim())}`
+	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+		Globals: map[string]pkg.DeclarationBinding{"select": {Value: "?", Call: "channel", IndexedResult: true}},
+		Types: map[string]pkg.DeclarationMembers{"channel": {
+			Methods:    map[string]string{"handle": "this"},
+			Parameters: map[string][]pkg.DeclarationParameter{"handle": {{Type: "?", ReceiverArgument: true}}},
+		}},
+	})
+	at := func(text string) ir.Span {
+		start := strings.Index(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	site := ir.ExpressionKey{Path: "use.ts", Span: at(`select(owner,"send")`)}
+	result := c.Values.Read(site)
+	if len(result) != 1 || result[0].Application.Span != site.Span || len(result[0].Operands) != 0 {
+		t.Fatalf("result: %+v", result)
+	}
+	slot := site
+	slot.Role = ir.TypeArgument
+	value, ok := c.Values.Lookup(slot)
+	owner := strings.LastIndex(src, "owner")
+	input := ir.ExpressionKey{Path: site.Path, Span: ir.Span{Start: owner, End: owner + len("owner")}}
+	if !ok || !slices.Contains(value.Inputs, input) {
+		t.Fatalf("slot inputs: %+v", value.Inputs)
+	}
+	context, ok := c.Values.Lookup(ir.ExpectedTypeKey(site.Path, at("value=>value.trim()")))
+	if !ok || !slices.Contains(context.Inputs, slot) {
+		t.Fatalf("callback inputs: %+v", context.Inputs)
+	}
+	if got := c.Values.Read(ir.ExpectedTypeKey(site.Path, at("value"))); len(got) != 1 || got[0].Intrinsic != ir.String {
+		t.Fatalf("parameter: %+v", got)
+	}
+}
+
+// +case=An external callback parameter consumes its expected signature,
+// including nullability, without reading the implementing expression.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationCallbackInputs(t *testing.T) {
+	const src = "start({ run: input => input?.trim() })"
+	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+		Globals: map[string]pkg.DeclarationBinding{"start": {Call: "?", Parameters: []pkg.DeclarationParameter{{Type: "task"}}}},
+		Types: map[string]pkg.DeclarationMembers{"task": {
+			Methods:    map[string]string{"run": "?"},
+			Parameters: map[string][]pkg.DeclarationParameter{"run": {{Type: "string", Nullable: true}}},
+		}},
+	})
 	expected := func(text string) ir.ExpressionKey {
 		start := strings.Index(src, text)
 		return ir.ExpectedTypeKey("use.ts", ir.Span{Start: start, End: start + len(text)})
