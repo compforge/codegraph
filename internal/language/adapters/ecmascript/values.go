@@ -204,7 +204,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 		args := arguments[site]
 		if call.Receiver == "" && len(f.Lexical.LookupIn(call.Name, at, ir.ValueSpace)) == 0 {
 			if call.Name == "Map" || call.Name == "Set" {
-				types.recordCollectionConstruction(library.Applications[call.Name], site, args, contexts)
+				types.recordCollectionConstruction(standard().library.Applications[call.Name], site, args, contexts)
 				continue
 			}
 			if kind := standardInstance(call.Name); kind != "" {
@@ -440,7 +440,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 				site = operand(init)
 			default:
 				seed := flow.Values[site]
-				constructor := seed.Op == ir.ConstructedType || seed.Op == ir.IntrinsicValue && len(library.Types[seed.Intrinsic].Constructor) > 0
+				constructor := seed.Op == ir.ConstructedType || seed.Op == ir.IntrinsicValue && len(standard().library.Types[seed.Intrinsic].Constructor) > 0
 				if field("type") != nil || !constructor {
 					return
 				}
@@ -568,7 +568,7 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			types.recordArguments(site, arguments[span])
 			call := flow.Values[site]
 			if call.Op == ir.MethodResult && !call.Spread && len(flow.Arguments[site]) == 1 {
-				model := library.Types[flow.Values[call.Input].Intrinsic].Methods[call.Name]
+				model := standard().library.Types[flow.Values[call.Input].Intrinsic].Methods[call.Name]
 				if model.Collect != 0 {
 					contexts[flow.Arguments[site][0]] = tupleContext
 				}

@@ -108,7 +108,8 @@ func TestSourceMappingRebuild(t *testing.T) {
 func TestTypeScriptOutputSources(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	cfg := extractTestFacts(t, e, "app/tsconfig.json", `{
- "compilerOptions":{"rootDir":"src","outDir":"out","jsx":"preserve"},
+ // JSONC and normalized paths use TypeScript config semantics.
+ "compilerOptions":{"rootDir":"./src","outDir":"tmp/../out","jsx":"preserve",},
  "files":["src/a/public/test/keep.ts"],
  "include":["src/**/public/**/*"],
  "exclude":["src/**/public/test/**/*"]}`)
@@ -128,5 +129,30 @@ func TestTypeScriptOutputSources(t *testing.T) {
 	}
 	if _, ok := r.Resolve("app/main.mjs", FactImport{Path: "./out/a/private/b.js"}); ok {
 		t.Error("matched a path outside the include pattern")
+	}
+}
+
+// +case=Only relative emit layouts in the snapshot supply source mappings.
+// +link=component://docs/languages.md
+func TestTSConfigBoundaries(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	for _, source := range []string{
+		`{"compilerOptions":{"rootDir":"/src/app/src","outDir":"out"}}`,
+		`{"compilerOptions":{"rootDir":"src","outDir":"/src/app/out"}}`,
+		`{"compilerOptions":{"rootDir":"../../src/app/src","outDir":"out"}}`,
+		`{"compilerOptions":{"rootDir":"src","outDir":"out","noEmit":true}}`,
+		`{"extends":"./base.json","compilerOptions":{"rootDir":"src","outDir":"out"}}`,
+	} {
+		f := extractTestFacts(t, e, "app/tsconfig.json", source)
+		r, err := NewImportResolver([]string{"app/src/a.ts"}, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := r.Resolve("app/main.ts", FactImport{Path: "./out/a.js"}); ok {
+			t.Errorf("unexpected output mapping from %s", source)
+		}
+	}
+	if _, err := e.Extract(t.Context(), Document{Path: "app/tsconfig.json", Content: []byte(`{"compilerOptions":{`)}); err == nil {
+		t.Error("accepted truncated tsconfig")
 	}
 }

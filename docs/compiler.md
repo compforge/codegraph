@@ -190,9 +190,10 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 解析冲突时仍由下述检查拒绝证据。配置推导的依赖保持 `Constrained`，不会因此升级为 `Exact`。
 [补料测试](../semantics/typescript/tsgo/provider_test.go)覆盖缺清单、补入清单和同名包冲突。
 
-编译器使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
-默认环境只使用仓内源码及内嵌声明。补料或调用 `SetResolutionContext` 后，
-下次构建会重新查询。`O0` 或没有待查成员时跳过 checker。
+[编译器宿主](../internal/language/adapters/ecmascript/tsprogram/program.go)使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
+[标准库事实](languages.md#标准库类型模型)从独立的空程序按需提取一次。项目查询按当前快照创建程序，补料或调用
+`SetResolutionContext` 后，下次构建会重新查询。`O0` 或没有待查成员时跳过项目 checker。
+`tsconfig.json` 由 SDK 独立解析，只为输出路径映射提供事实，项目查询的编译选项保持固定。
 
 查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。
 只有成员声明全部来自内嵌标准库时，才接纳 `string`、`number`、`boolean` 或元素未知的数组。

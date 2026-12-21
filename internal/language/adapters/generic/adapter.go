@@ -2,6 +2,7 @@ package generic
 
 import (
 	"context"
+	"time"
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
@@ -13,6 +14,14 @@ import (
 )
 
 type Adapter struct{}
+
+// ExtractJSON lets the TypeScript compiler own its JSONC configuration.
+func ExtractJSON(ctx context.Context, f Facts, timeout time.Duration) (Facts, error) {
+	if project.Format(f.Path) == "tsconfig" {
+		return project.ExtractTSConfig(ctx, f, timeout)
+	}
+	return adapters.FromTree(Adapter{}.Extract)(ctx, f, timeout)
+}
 
 func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
 	if project.Format(f.Path) != "" {

@@ -1,4 +1,4 @@
-// Package project extracts manifest declarations and import configuration from syntax trees.
+// Package project extracts manifest declarations and import configuration from admitted documents.
 // It never opens files or evaluates package-manager configuration.
 package project
 
@@ -20,8 +20,6 @@ func (Adapter) Extract(ctx context.Context, f ir.Facts, tree *gts.Tree, entry gr
 	case "gomod":
 		x.f.Manifest = &ir.Manifest{Format: "gomod"}
 		x.gomod(tree.RootNode())
-	case "tsconfig":
-		x.tsconfig(tree.RootNode())
 	case "package_json":
 		x.f.Manifest = &ir.Manifest{Format: "package_json"}
 		x.packageJSON(tree.RootNode())
@@ -80,7 +78,7 @@ func Format(name string) string {
 }
 
 func Describe(entry grammars.LangEntry) adapters.Capability {
-	c := adapters.Capability{Language: entry.Name, Limitations: []string{"manifest metadata extraction applies only to go.mod, pyproject.toml and package.json", "explicit project identity, static package entries and tsconfig.json output paths; no dependency version solving or package-manager execution", "multiline TOML metadata strings are diagnosed, not decoded"}}
+	c := adapters.Capability{Language: entry.Name, Limitations: []string{"manifest metadata extraction applies only to go.mod, pyproject.toml and package.json", "explicit project identity, static package entries and TypeScript SDK output layouts from individual JSONC tsconfig.json files; no dependency version solving or package-manager execution", "multiline TOML metadata strings are diagnosed, not decoded"}}
 	if entry.Name == "gomod" {
 		c.Organizations = []string{"Module"}
 		c.Relations = []string{"declares", "in_namespace"}

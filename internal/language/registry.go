@@ -2,38 +2,46 @@
 package language
 
 import (
+	"sync"
+
 	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/internal/language/adapters/generic"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
+	"github.com/compforge/codegraph/internal/pass"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 type registration struct {
 	name    string
 	adapter adapters.Adapter
+	passes  func() pass.Set
 }
 
-// A compilation owns all mutable state. Adapters are shared across snapshots.
+// Build pass sets on first use so registering an adapter does not initialize
+// its compiler. Only the immutable definitions are shared across snapshots.
 var registrations = []registration{
-	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
-	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
+	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Describe: golang.Describe}, sync.OnceValue(golang.Passes)},
+	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe}, sync.OnceValue(python.Passes)},
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
 	ecmascriptRegistration("tsx"),
-	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}},
-	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
-	{"json", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
+	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}, nil},
+	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}, nil},
+	{"json", adapters.Adapter{Extractor: generic.ExtractJSON, Describe: generic.Describe}, nil},
 }
 
 func ecmascriptRegistration(language string) registration {
-	return registration{language, adapters.Adapter{Extractor: adapters.FromTree(ecmascript.Adapter{}.Extract), Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
+	return registration{language, adapters.Adapter{Extractor: adapters.FromTree(ecmascript.Adapter{}.Extract), Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe}, sync.OnceValue(func() pass.Set { return ecmascript.Passes(language) })}
 }
 func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
 		if r.name == name {
+			if r.passes != nil {
+				r.adapter.Passes = r.passes()
+			}
 			return r.adapter
 		}
 	}

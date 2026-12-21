@@ -132,7 +132,7 @@ func (r *typeReader) recordLiteralContext(n *gts.Node, at Span, contexts map[Spa
 			contexts[expr.Input] = entriesContext
 		case ir.MethodResult:
 			args := flow.Arguments[at]
-			model := library.Layers[ir.ArrayLayer].Methods[expr.Name]
+			model := standard().library.Layers[ir.ArrayLayer].Methods[expr.Name]
 			if model.Callback.Transform == ir.MapElements && !model.Flatten && len(args) == 1 && !expr.Spread && len(flow.TypeArguments[at]) == 0 {
 				contexts[args[0]] = entryCallbackContext
 			}

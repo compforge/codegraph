@@ -23,7 +23,7 @@
 |---|---|---|
 | Go | [go/parser](../internal/language/adapters/golang/extractor.go) 解析一次。声明、注释、签名、引用和调用共用这棵 AST | 按本轮包、导入和方法集绑定，未运行完整的 go/types 包检查 |
 | Python | [gopy](../internal/language/adapters/python/compiler.go) 分析函数和 lambda 的符号表。共享解析器提供位置、注释与控制流。没有匹配的编译器作用域时沿用词法规则 | 共享模块绑定和数据流分析 |
-| TypeScript、TSX | 共享解析器提取声明、表达式、调用和源码区间 | 在引用绑定前合并同一快照中的 TS 和 TSX，向[编译器](compiler.md#编译器提供的接收者类型)查询待定的接收者 |
+| TypeScript、TSX | 共享解析器提取声明、表达式、调用和源码区间，TypeScript Go SDK 解析 `tsconfig.json` 并提供标准库事实 | 在引用绑定前合并同一快照中的 TS 和 TSX，向[编译器](compiler.md#编译器提供的接收者类型)查询待定的接收者 |
 | 其他已注册语言 | 共享解析器和适配器提供的规则 | 只执行该语言注册的 Pass |
 
 共享解析器通过 `LangEntry.ParseStrict` 执行解析超时。Go 和 Python 的同步 SDK 调用只能在返回后检查超时，

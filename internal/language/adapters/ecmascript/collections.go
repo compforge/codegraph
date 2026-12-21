@@ -19,24 +19,12 @@ const (
 	promiseConstructor ir.IntrinsicType = "ecmascript.PromiseConstructor"
 )
 
-var library = standardLibrary()
-
-func standardLibrary() ir.Library {
-	lib := collectionLibrary()
-	lib.Applications = map[string]ir.IntrinsicType{
-		"Map": mapType, "ReadonlyMap": mapType,
-		"Set": setType, "ReadonlySet": setType,
-	}
-	addStandardMembers(lib)
-	return lib
-}
-
 // A written application supplies its own slots. Otherwise the constructor
 // takes a single synchronous iterable, with tuple context only for entries.
 func (r *typeReader) recordCollectionConstruction(kind ir.IntrinsicType, site Span, args []canopy.CallArgumentFact, contexts map[Span]literalContext) {
 	flow := r.f.Values
 	params, written := flow.TypeArguments[site]
-	if written && len(params) != len(library.Types[kind].Constructor) || !written && (len(args) != 1 || args[0].Spread) {
+	if written && len(params) != len(standard().library.Types[kind].Constructor) || !written && (len(args) != 1 || args[0].Spread) {
 		return
 	}
 	flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: kind, Application: site}
@@ -51,7 +39,7 @@ func (r *typeReader) recordCollectionConstruction(kind ir.IntrinsicType, site Sp
 // +spec=Only a proven receiver selects a library signature. No library
 // symbol is published, even if a result leads to a repository declaration.
 // +link=component://docs/languages.md#标准库类型模型
-func collectionLibrary() ir.Library {
+func standardLibrary() ir.Library {
 	param := func(slot int) ir.Type {
 		return ir.Type{Parameter: ir.TypeParameter{Model: true, Slot: slot}, Confidence: ir.Constrained}
 	}
@@ -159,7 +147,11 @@ func collectionLibrary() ir.Library {
 		ir.ArrayLayer:   {Methods: arrays},
 		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": then, "finally": method(promise)}},
 	}
-	return ir.Library{Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
+	applications := map[string]ir.IntrinsicType{
+		"Map": mapType, "ReadonlyMap": mapType,
+		"Set": setType, "ReadonlySet": setType,
+	}
+	return ir.Library{Applications: applications, Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
 		jsonValue:        {Dynamic: true, Index: &ir.LibraryIndex{Keys: []ir.IntrinsicType{ir.String, ir.Number}, Value: data}},
 		jsonObject:       {Methods: map[string]ir.LibraryMethod{"parse": parse}},
 		arrayConstructor: {Methods: map[string]ir.LibraryMethod{"from": from}},

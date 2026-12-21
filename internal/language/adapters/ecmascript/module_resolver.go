@@ -51,35 +51,19 @@ func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 		uniqueProvider(s.packages, m.Name, &packageEntry{entry, path.Dir(f.Path)})
 	}
 	if cfg, ok := f.ImportConfig.(*project.TSConfig); ok {
-		dir := path.Dir(f.Path)
-		opt := cfg.CompilerOptions
-		if path.IsAbs(opt.OutDir) || path.IsAbs(opt.RootDir) {
-			return
-		}
-		out := path.Join(dir, opt.OutDir)
-		if !fs.ValidPath(out) || !fs.ValidPath(path.Join(dir, opt.RootDir)) {
-			return
-		}
-		base := path.Join("/", dir)
-		include, exclude := cfg.Include, cfg.Exclude
-		if include == nil && cfg.Files == nil {
-			include = []string{"**/*"}
-		}
-		if exclude == nil {
-			exclude = []string{opt.OutDir}
-		}
+		base := path.Join("/src", path.Dir(f.Path))
 		layout := &outputLayout{
-			root: path.Join(dir, opt.RootDir), files: map[string]bool{},
-			include: vfsmatch.NewSpecMatcher(include, base, vfsmatch.UsageFiles, true),
-			exclude: vfsmatch.NewSpecMatcher(exclude, base, vfsmatch.UsageExclude, true),
+			root: cfg.RootDir, files: map[string]bool{},
+			include: vfsmatch.NewSpecMatcher(cfg.Include, base, vfsmatch.UsageFiles, true),
+			exclude: vfsmatch.NewSpecMatcher(cfg.Exclude, base, vfsmatch.UsageExclude, true),
 		}
-		for _, file := range cfg.Files {
-			layout.files[path.Join(dir, file)] = true
+		for _, src := range cfg.Files {
+			layout.files[src] = true
 		}
-		if strings.EqualFold(opt.JSX, "preserve") {
+		if cfg.PreserveJSX {
 			layout.jsx = core.JsxEmitPreserve
 		}
-		uniqueProvider(s.outputs, out, layout)
+		uniqueProvider(s.outputs, cfg.OutDir, layout)
 	}
 }
 
@@ -113,7 +97,7 @@ func (s ModuleResolver) sourceForOutput(name string) string {
 		if tspath.IsDeclarationFileName(src) || outputpaths.GetOutputExtension(src, layout.jsx) != path.Ext(name) {
 			continue
 		}
-		if layout.files[src] || layout.matches("/"+src) {
+		if layout.files[src] || layout.matches("/src/"+src) {
 			candidates = append(candidates, src)
 		}
 	}
