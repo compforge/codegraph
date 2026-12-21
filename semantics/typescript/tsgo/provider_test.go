@@ -321,3 +321,82 @@ func TestAmbiguousFactory(t *testing.T) {
 		}
 	}
 }
+
+// +case=The same checker learns a workspace subpath only from the admitted
+// manifest. Replacing the project or adding a duplicate removes the proof.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestWorkspaceReceiver(t *testing.T) {
+	const manifest = `{"name":"@demo/core","exports":{"./api":"./api.ts"}}`
+	const source = "import {read} from '@demo/core/api'; export function run(){ return read().toFixed() }"
+	const api = "type Amount<T> = T extends {amount: infer R} ? R : never; export declare function read(): Amount<{amount:number}>"
+	b, err := cg.NewBuilder("workspace", cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := b.Extract(t.Context(), cg.Document{Path: "app.tsx", Content: []byte(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.Add(f); err != nil {
+		t.Fatal(err)
+	}
+	add := func(path, content string) {
+		t.Helper()
+		doc, err := b.Extract(t.Context(), cg.Document{Path: path, Content: []byte(content)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Add(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := tsgo.New(tsgo.Project{})
+	check := func(name string, rc cg.ResolutionContext, want bool) {
+		t.Helper()
+		if err := b.SetResolutionContext(rc); err != nil {
+			t.Fatal(err)
+		}
+		_, report, err := b.Build(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		known := true
+		for _, d := range report.Diagnostics {
+			if d.Location.Path == "app.tsx" && d.Message == "toFixed" {
+				known = false
+			}
+		}
+		if known != want {
+			t.Errorf("%s known=%v diagnostics=%+v", name, known, report.Diagnostics)
+		}
+	}
+	rc := cg.ResolutionContext{TypeScriptProvider: provider}
+	add("lib/api.ts", api)
+	check("no manifest", rc, false)
+	add("lib/package.json", manifest)
+	check("inferred", rc, true)
+	check("default checker", cg.ResolutionContext{}, true)
+	for _, key := range []string{"@demo/core/api", "@demo/*"} {
+		check("conflicting path "+key, cg.ResolutionContext{TypeScriptProvider: tsgo.New(tsgo.Project{
+			Paths: map[string][]string{key: {"../node_modules/shadow.d.ts"}},
+			Files: map[string]string{"shadow.d.ts": "export declare function read():number"},
+		})}, false)
+	}
+	for _, tc := range []struct {
+		name       string
+		targets    []string
+		confidence cg.Confidence
+		want       bool
+	}{
+		{"agrees", []string{"lib/api.ts"}, cg.Exact, true},
+		{"missing", nil, cg.Exact, false},
+		{"ambiguous", []string{"lib/api.ts", "alt.ts"}, cg.Exact, false},
+		{"unconfirmed", []string{"lib/api.ts"}, cg.Constrained, false},
+	} {
+		check(tc.name, cg.ResolutionContext{Imports: []cg.ImportResolution{{
+			Document: "app.tsx", Import: f.Imports[0], Targets: tc.targets, Confidence: tc.confidence, Basis: "package_entry",
+		}}}, tc.want)
+	}
+	add("other/package.json", manifest)
+	check("duplicate workspace", rc, false)
+}

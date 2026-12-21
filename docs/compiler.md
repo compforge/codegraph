@@ -169,7 +169,8 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 在类型推导之后、引用和调用绑定之前，TypeScript 和 TSX 适配器默认在
 [`member evidence` Pass](pass.md#编译顺序) 中向编译器查询仍然缺少接收者类型的位置。
 [tsgo](../semantics/typescript/tsgo/provider.go) 使用第三方 Go SDK `github.com/buke/typescript-go-internal/v7`。
-根包会链接这个 SDK。显式提供虚拟项目可以补充外部声明与路径映射。
+根包会链接这个 SDK。[生成声明环境](languages.md#声明环境)可以同时准备共享分析用的声明摘要和 checker 用的虚拟项目。
+也可以直接提供虚拟项目。
 
 ```go
 // import "github.com/compforge/codegraph/semantics/typescript/tsgo"
@@ -181,7 +182,14 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 
 `tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 TS 和 TSX 源码放到虚拟目录
 `/src`，合用一个单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
-两者都使用相对路径。`Paths` 的映射以 `/src` 为基准，调用方负责使它与项目的导入上下文一致。
+两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
+
+当本轮接纳的 `package.json` 把包名或子路径唯一映射到仓内源码时，适配器将这个入口交给 checker。
+例如，`"exports": {"./api": "./api.ts"}` 让 `@demo/core/api` 指向本轮的 `lib/api.ts`。
+只给某个导入位置指定目标，不能把它推广到其他文件。调用方显式指定的精确或通配路径优先，
+解析冲突时仍由下述检查拒绝证据。配置推导的依赖保持 `Constrained`，不会因此升级为 `Exact`。
+[补料测试](../semantics/typescript/tsgo/provider_test.go)覆盖缺清单、补入清单和同名包冲突。
+
 编译器使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
 默认环境只使用仓内源码及内嵌声明。补料或调用 `SetResolutionContext` 后，
 下次构建会重新查询。`O0` 或没有待查成员时跳过 checker。

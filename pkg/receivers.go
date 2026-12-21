@@ -11,11 +11,13 @@ type MemberSite struct {
 }
 
 // ReceiverProject contains the admitted sources and explicit import constraints.
-// Imports maps a document and module specifier to the sole exact target.
+// Workspace maps a manifest-backed package specifier to its admitted source.
+// Imports constrains individual documents and takes precedence over Workspace.
 // An empty target forbids assuming a resolution for that specifier.
 type ReceiverProject struct {
-	Sources map[string]string
-	Imports map[string]map[string]string
+	Sources   map[string]string
+	Imports   map[string]map[string]string
+	Workspace map[string]string
 }
 
 // ReceiverType identifies either an intrinsic or the name of an admitted

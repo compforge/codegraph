@@ -295,6 +295,81 @@ test("select installed declarations from one explicit directory", t => {
   }));
 });
 
+// +case=The portable environment contains only selected declaration inputs.
+// Project source, unrelated packages and ambient packages unique to one
+// project stay out of the checker.
+// +link=component://docs/languages.md#声明环境
+test("derive a portable checker environment from project imports and shared types", t => {
+  const write = workspace(t);
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const app = write("app/tsconfig.json", { files: ["a.ts"], compilerOptions: { types: ["runtime", "app"] } });
+  const tests = write("test/tsconfig.json", { files: ["b.ts"], compilerOptions: { types: ["runtime"] } });
+  write("app/a.ts", 'import {read} from "@demo/lib/io"; throw new Error("private app source")');
+  write("test/b.ts", 'export * from "@demo/lib/io"');
+  const manifest = write("node_modules/@demo/lib/package.json", {
+    name: "@demo/lib", exports: { "./io": { types: "./io.d.mts" } },
+  });
+  write("node_modules/@demo/lib/io.d.mts", 'export {read} from "./read.mjs"');
+  write("node_modules/@demo/lib/read.d.mts", "export declare function read(): number");
+  write("node_modules/@demo/lib/hidden.d.ts", "export declare const hidden: number");
+  write("node_modules/@demo/lib/main.js", "throw new Error('do not execute')");
+  write("node_modules/unused/package.json", "invalid JSON");
+  const ambient = write("node_modules/@types/runtime/index.d.ts", '/// <reference types="base" />\ndeclare const runtimeName: string');
+  write("node_modules/@types/base/package.json", { name: "@types/base", typesVersions: { "*": { "*": ["v/*"] } } });
+  write("node_modules/@types/base/v/index.d.ts", '/// <reference types="runtime" />\ndeclare const baseName: string');
+  write("node_modules/@types/app/index.d.ts", "declare const appOnly: number");
+  const modules = dirname(dirname(dirname(manifest)));
+  const output = execFileSync(process.execPath, [
+    cli, "--environment", "--project", app, "--project", tests, "--node-modules", modules,
+  ], { encoding: "utf8" });
+  const env = JSON.parse(output);
+  assert.deepEqual(env.declarations, JSON.parse(JSON.stringify(declarations([ambient, "@demo/lib/io=" + manifest]))));
+  assert.deepEqual(env.project.paths, { "@demo/lib/io": ["/node_modules/@demo/lib/io.d.mts"] });
+  assert.deepEqual(env.project.roots, ["@types/runtime/index.d.ts", "@types/base/v/index.d.ts"]);
+  assert.deepEqual(Object.keys(env.project.files).sort(), [
+    "@demo/lib/io.d.mts", "@demo/lib/package.json", "@demo/lib/read.d.mts",
+    "@types/base/package.json", "@types/base/v/index.d.ts", "@types/runtime/index.d.ts",
+  ]);
+  assert.equal(output.includes(dirname(modules)), false);
+});
+
+// +case=The installation directory need not be named node_modules. Both
+// reference paths and imports may lead to version-specific ambient types.
+test("carry type directives across declaration dependencies in a custom directory", t => {
+  const write = workspace(t);
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const config = write("app/tsconfig.json", { files: ["app.ts"], compilerOptions: { types: ["runtime"] } });
+  write("app/app.ts", "baseName.trim()");
+  const entry = write("deps/@types/runtime/index.d.ts", '/// <reference path="./shared.d.ts" />');
+  write("deps/@types/runtime/shared.d.ts", 'import "./nested";');
+  write("deps/@types/runtime/nested.d.ts", '/// <reference types="base" />');
+  write("deps/@types/base/package.json", { name: "@types/base", typesVersions: { "<6": { "*": ["v/*"] } } });
+  write("deps/@types/base/v/index.d.ts", "declare const baseName: string");
+  const dir = dirname(dirname(dirname(entry)));
+  const env = JSON.parse(execFileSync(process.execPath, [
+    cli, "--environment", "--project", config, "--node-modules", dir,
+  ], { encoding: "utf8" }));
+  assert.equal(env.declarations.globals.baseName.value, "string");
+  assert.deepEqual(env.project.roots, ["@types/runtime/index.d.ts", "@types/base/v/index.d.ts"]);
+  assert.equal(env.project.files["@types/base/v/index.d.ts"], "declare const baseName: string");
+});
+
+test("reject transitive declaration symlinks outside the environment", t => {
+  const write = workspace(t);
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const config = write("app/tsconfig.json", { files: ["main.ts"] });
+  write("app/main.ts", 'import "lib"');
+  const entry = write("deps/lib/package.json", { name: "lib", types: "index.d.ts" });
+  write("deps/lib/index.d.ts", 'export * from "./hidden"');
+  symlinkSync(write("private.d.ts", "export const privateValue: string"), join(dirname(entry), "hidden.d.ts"));
+  const run = spawnSync(process.execPath, [
+    cli, "--environment", "--project", config, "--node-modules", dirname(dirname(entry)),
+  ], { encoding: "utf8" });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /outside --node-modules/);
+  assert.equal(run.stdout, "");
+});
+
 // +case=Discovered packages have the same strict public-entry and version
 // checks as manual packages. Links cannot import a package from outside the root.
 // +link=component://docs/languages.md#声明环境

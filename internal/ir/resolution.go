@@ -13,9 +13,12 @@ type ImportKey struct {
 	Path, From, Binding string
 }
 type ImportResolution struct {
-	Targets    []string
-	Confidence Confidence
-	Basis      string
+	// ProjectWide records a manifest-backed mapping that also holds outside
+	// this import site. An explicit per-use decision alone cannot set it.
+	ProjectWide bool
+	Targets     []string
+	Confidence  Confidence
+	Basis       string
 }
 
 // ModuleMatch contains only targets present in the snapshot. An explicit

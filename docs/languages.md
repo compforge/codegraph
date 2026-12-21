@@ -714,7 +714,38 @@ node semantics/typescript/declarations.mjs \
 没有 `exports` 的包使用目录或相对子路径解析。多个公开入口可共用声明文件。
 未导出、没有声明或指向包外的入口会报错。编译声明时只读取可达的声明和包清单，忽略通配模块、可选方法及非公开成员。
 调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
-Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。
+Go 构图只使用显式传入的材料，不依赖 Node.js，也不扫描工作目录。
+
+**同时准备声明摘要和 checker 输入。** 加上 `--environment`，让两种分析复用相同的公开入口。
+例如，在已准备好锁定依赖的项目中运行以下命令。生成器路径以 CodeGraph 仓库为基准。
+
+```sh
+node semantics/typescript/declarations.mjs --environment \
+  --project app/tsconfig.json --project tests/tsconfig.json \
+  --node-modules ./node_modules > environment.json
+```
+
+```go
+// import "github.com/compforge/codegraph/semantics/typescript/tsgo"
+var env tsgo.Environment
+if err := json.Unmarshal(data, &env); err != nil {
+    return err
+}
+opts.ResolutionContext.TypeScriptDeclarations = &env.Declarations
+opts.ResolutionContext.TypeScriptProvider = tsgo.New(env.Project)
+```
+
+- 生成器只打包声明编译实际读取的安装目录内的声明文件和包清单。应用源码只用于选择入口。
+  依赖内容会进入 JSON，请按依赖材料管理文件和缓存，避免将其提交到仓库。
+- 该模式需要一个 `--node-modules` 目录。显式声明和声明依赖必须在此范围内。
+  自动加载各项目 `compilerOptions.types` 共同指定且能在该目录的 `@types` 中解析的入口。
+  生成器保留这些入口通过三斜线 `reference types` 指令传递引用的声明入口，避免两个编译器按各自版本选择不同的 `typesVersions`。
+  项目有自定义 `typeRoots` 或未列出 `types` 时，不为整组项目推断公共类型包。
+  如需不同的全局类型环境，请分别生成并使用。
+- 源码、仓内清单和显式导入决定仍由构图方提供。[仓内入口](compiler.md#编译器提供的接收者类型)随每轮构建重算。
+  生成器不会复制完整的 `tsconfig`。checker 对整个构建生效，下面的 `Root` 只限定声明摘要。
+
+**只使用声明摘要。** 不传 `--environment` 时，输出格式保持不变。
 
 ```go
 var env codegraph.TypeScriptDeclarations

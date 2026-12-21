@@ -41,7 +41,11 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 	if err := g.Values.Charge(len(sites)); err != nil {
 		return err
 	}
-	project := pkg.ReceiverProject{Sources: make(map[string]string, len(paths)), Imports: make(map[string]map[string]string)}
+	project := pkg.ReceiverProject{
+		Sources:   make(map[string]string, len(paths)),
+		Imports:   make(map[string]map[string]string),
+		Workspace: make(map[string]string),
+	}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		project.Sources[path] = string(f.Source)
@@ -56,8 +60,11 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 				project.Imports[path] = targets
 			}
 			target := ""
-			if resolution.Confidence == ir.Exact && len(resolution.Targets) == 1 {
+			if (resolution.Confidence == ir.Exact || resolution.ProjectWide) && len(resolution.Targets) == 1 {
 				target = resolution.Targets[0]
+				if resolution.ProjectWide {
+					project.Workspace[imp.Path] = target
+				}
 			}
 			if prev, seen := targets[imp.Path]; seen && prev != target {
 				target = ""

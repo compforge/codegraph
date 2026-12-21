@@ -23,13 +23,21 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// Environment is the JSON output of declarations.mjs --environment.
+// Pass Declarations to the shared binder and Project to New for the checker.
+// +link=component://docs/languages.md#声明环境
+type Environment struct {
+	Declarations pkg.TypeScriptDeclarations `json:"declarations"`
+	Project      Project                    `json:"project"`
+}
+
 // Project describes supplemental files outside the admitted snapshot.
 // Files and Roots use paths relative to /node_modules. Paths provides
 // TypeScript import mappings relative to /src, the admitted source tree.
 type Project struct {
-	Files map[string]string
-	Roots []string
-	Paths map[string][]string
+	Files map[string]string   `json:"files"`
+	Roots []string            `json:"roots"`
+	Paths map[string][]string `json:"paths"`
 }
 
 // New freezes the supplied environment. Each invocation builds a new program
@@ -46,7 +54,8 @@ func validPath(name string) bool {
 	return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, '\\')
 }
 
-func (p Project) program(sources map[string]string) (*compiler.Program, error) {
+func (p Project) program(project pkg.ReceiverProject) (*compiler.Program, error) {
+	sources := project.Sources
 	files := make(map[string]string, len(p.Files)+len(sources))
 	roots := make([]string, 0, len(sources)+len(p.Roots))
 	for name, source := range sources {
@@ -78,8 +87,25 @@ func (p Project) program(sources map[string]string) (*compiler.Program, error) {
 		roots = append(roots, "/node_modules/"+name)
 	}
 	paths := new(collections.OrderedMap[string, []string])
+	var patterns []core.Pattern
 	for _, name := range slices.Sorted(maps.Keys(p.Paths)) {
 		paths.Set(name, p.Paths[name])
+		if pattern := core.TryParsePattern(name); pattern.IsValid() && pattern.StarIndex >= 0 {
+			patterns = append(patterns, pattern)
+		}
+	}
+	// +spec=Workspace entries belong to this build only. Respect exact and
+	// wildcard caller mappings, then check each import against the program.
+	// +link=component://docs/compiler.md#编译器提供的接收者类型
+	for _, name := range slices.Sorted(maps.Keys(project.Workspace)) {
+		target := project.Workspace[name]
+		if _, ok := sources[target]; !ok {
+			continue
+		}
+		if _, set := p.Paths[name]; set || slices.ContainsFunc(patterns, func(pattern core.Pattern) bool { return pattern.Matches(name) }) {
+			continue
+		}
+		paths.Set(name, []string{"/src/" + target})
 	}
 	opts := &core.CompilerOptions{
 		Target: core.ScriptTargetES2022, Module: core.ModuleKindESNext,
@@ -100,7 +126,7 @@ func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		return nil, err
 	}
 	sources := project.Sources
-	program, err := p.program(sources)
+	program, err := p.program(project)
 	if err != nil {
 		return nil, err
 	}
