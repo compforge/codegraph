@@ -943,3 +943,29 @@ func TestDeclarationCallbackInputs(t *testing.T) {
 		t.Fatalf("inputs: %+v", value.Inputs)
 	}
 }
+
+// +case=A recursive read carries the data origin but cannot invent a
+// field declaration. A reviver is free to return non-data values.
+// +link=component://docs/analysis.md#索引签名
+func TestDecodedDataOperands(t *testing.T) {
+	const src = `export function read(raw:string) {
+  const data = JSON.parse(raw)
+  const other = JSON.parse(raw, (k, v) => v)
+  return [data.items[0].key, other.items.key]
+}`
+	c := inferDeclarationContext(t, src, nil)
+	for _, text := range []string{"JSON.parse(raw)", "data.items", "data.items[0]", "other.items"} {
+		start := strings.Index(src, text)
+		site := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+		values := c.Values.Read(site)
+		if text == "other.items" {
+			if len(values) != 0 {
+				t.Errorf("reviver result: %+v", values)
+			}
+			continue
+		}
+		if len(values) != 1 || !values[0].IsDecodedData() || !values[0].Nullable || values[0].Confidence != ir.Constrained {
+			t.Errorf("%s: %+v", text, values)
+		}
+	}
+}

@@ -12,6 +12,13 @@ func (v *valueResolver) indexSelection(t ir.Type, key ir.IntrinsicType, name str
 	if len(t.Layers) != 0 || len(t.Filters) > 0 && (name == "" || !t.AllowsMember(name)) {
 		return ir.Selection{Known: true}, nil
 	}
+	// +spec=Only a successful key read carries the data origin forward.
+	// Neither a declared field nor a dispatch target follows from the key.
+	// +link=component://docs/analysis.md#索引签名
+	if t.IsDecodedData() && (key == ir.String || key == ir.Number || key == "") {
+		item := ir.Type{Intrinsic: ir.DecodedData, Nullable: true, Confidence: ir.Constrained}
+		return ir.Selection{Known: true, Receiver: t, IndexRead: true, OpenIndex: true, BuiltinProperty: &item}, nil
+	}
 	site := v.shapeSite(t)
 	flow := v.files[site.Path].Values
 	if flow == nil || len(flow.Indexes[site.Span]) == 0 {
