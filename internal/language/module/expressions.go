@@ -18,7 +18,8 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 func (v *valueResolver) inference() inference.Analysis {
 	return inference.Analysis{
 		Values: &v.graph.Values, Selections: v.graph.Selections,
-		Expression: v.infer, Member: v.selectProperty, Widen: v.widenProperty, Apparent: v.apparentReceiver, AtRead: v.atMemberRead,
+		Expression: v.infer, OuterType: v.outerArray,
+		Member: v.selectProperty, Widen: v.widenProperty, Apparent: v.apparentReceiver, AtRead: v.atMemberRead,
 	}
 }
 
@@ -579,25 +580,49 @@ func (v *valueResolver) memberKey(f ir.Facts, expr ir.ValueExpr) inference.Membe
 // outer array. Its element remains a separate, independently demanded fact.
 // +link=component://docs/analysis.md#数组元素类型
 func (v *valueResolver) arrayReceiver(site ir.ExpressionKey, read inference.ReadType, member inference.ReadMember) (ir.TypeSet, error) {
-	f := v.files[site.Path]
-	expr := f.Values.Values[site.Span]
+	site.Role = ir.ExpressionType
+	shape, ready := v.arrayShape(v.files[site.Path], site.Span, member)
+	if !ready || shape != nil {
+		return shape, nil
+	}
+	return read(site), nil
+}
+
+func (v *valueResolver) outerArray(site ir.ExpressionKey, member inference.ReadMember) ir.TypeSet {
+	if site.Role != ir.ExpressionType || v.files[site.Path].Values == nil {
+		return nil
+	}
+	shape, _ := v.arrayShape(v.files[site.Path], site.Span, member)
+	return shape
+}
+
+// Wait for method selection before demanding a full call result. A fixed
+// member of an array never needs to evaluate the mapper's return value.
+func (v *valueResolver) arrayShape(f ir.Facts, at ir.Span, member inference.ReadMember) (shape ir.TypeSet, ready bool) {
+	expr := f.Values.Values[at]
 	confidence := ir.Constrained
-	if expr.Op == ir.MethodResult {
-		site.Role = ir.ExpressionType
+	switch expr.Op {
+	case ir.ArrayValue:
+	case ir.MethodResult:
 		if _, bound := v.graph.Callables[ir.SourceLocation{Path: f.Path, Span: expr.Selector}]; bound {
-			return read(site), nil
+			return nil, true
 		}
 		selected := member(v.memberKey(f, expr))
 		if !selected.Known {
-			return nil, nil
+			return nil, false
+		}
+		if !selected.BuiltinMethod {
+			return nil, true
 		}
 		method, _, _ := v.libraryMember(selected.Receiver, expr.Name)
-		if !selected.BuiltinMethod || !wrappedBy(method.Result(), ir.ArrayLayer) {
-			return read(site), nil
+		if !wrappedBy(method.Result(), ir.ArrayLayer) {
+			return nil, true
 		}
 		confidence = confidence.Weaker(selected.Receiver.Confidence)
+	default:
+		return nil, true
 	}
-	return ir.TypeSet{types.ArrayOf(ir.Type{Intrinsic: ir.Unknown, Confidence: confidence})}, nil
+	return ir.TypeSet{types.ArrayOf(ir.Type{Intrinsic: ir.Unknown, Confidence: confidence})}, true
 }
 
 // +spec=Preserve the operator across a member chain. If a contributing
