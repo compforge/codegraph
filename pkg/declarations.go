@@ -64,6 +64,11 @@ type DeclarationOption struct {
 // Nullable<T> applies to the whole value, e.g. Nullable<string[]>.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
+	// Variants names every constituent of an object union. Ordinary reads
+	// use the common members until a predicate selects a narrower type.
+	Variants []string `json:"variants,omitempty"`
+	// Literals holds singleton values of required string and boolean properties.
+	Literals map[string]string `json:"literals,omitempty"`
 	// Parameters covers methods and optional function properties. An empty
 	// list on an optional property identifies a zero-argument callback.
 	Parameters map[string][]DeclarationParameter `json:"parameters,omitempty"`

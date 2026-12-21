@@ -29,7 +29,8 @@ function shareOverloadResults(types, groups) {
     for (const { id, model, properties, optional, methods } of models) {
       const key = JSON.stringify([
         classes.get(id),
-        properties.map(name => [name, resultKey(model.properties[name])]),
+        model.variants?.map(resultKey),
+        properties.map(name => [name, resultKey(model.properties[name]), model.literals?.[name]]),
         optional.map(name => [name, resultKey(model.optionalProperties[name]), inputs(model.parameters?.[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
           inputs(model.parameters?.[name]),
@@ -186,7 +187,7 @@ export function declarations(entries) {
     if (t.flags & ts.TypeFlags.BooleanLike) return "boolean";
   }
 
-  // +spec=Only a shared non-null type survives a choice. A checker
+  // +spec=Preserve the union when the non-null types differ. A checker
   // constraint alone can discard an any branch or depend on inference.
   // +link=component://docs/languages.md#声明环境
   function ref(t, depth = 0, container = true) {
@@ -206,9 +207,18 @@ export function declarations(entries) {
     const nullable = values.length !== alternatives.length;
     if (!values.length || (nullable && !container)) return "?";
     const first = values[0], kind = primitive(first);
-    if (values.some(a => a !== first && (!kind || primitive(a) !== kind))) return "?";
-    const value = singleRef(first, depth, container);
+    const shared = values.every(a => a === first || (kind && primitive(a) === kind));
+    if (!shared && !t.isUnion()) return "?";
+    const value = singleRef(shared ? first : checker.getNonNullableType(t), depth, container);
     return nullable && value !== "?" ? "Nullable<" + value + ">" : value;
+  }
+
+  // +spec=The checker supplies common union members and the combined
+  // intersection surface. Every constituent must be a declared object.
+  // +link=component://docs/languages.md#声明环境
+  function declaredObject(t) {
+    if (t.isUnionOrIntersection()) return t.types.every(declaredObject);
+    return (t.flags & ts.TypeFlags.Object) && t.symbol && external(t.symbol);
   }
 
   // Model identity follows the instantiated checker type. A breadth-first
@@ -217,7 +227,7 @@ export function declarations(entries) {
     const kind = primitive(t);
     if (kind) return kind;
     if (t.isThisType) t = t.getConstraint();
-    if (!t || !(t.flags & ts.TypeFlags.Object)) return "?";
+    if (!t || (!(t.flags & ts.TypeFlags.Object) && !t.isUnionOrIntersection())) return "?";
     if (ids.has(t)) return ids.get(t);
     // +spec=A single container wraps a reference without adding a member
     // traversal. At the expansion limit its element may still be a known ID.
@@ -230,7 +240,7 @@ export function declarations(entries) {
       const value = checker.getTypeArguments(t)[0];
       return value ? "Promise<" + ref(value, depth, false) + ">" : "?";
     }
-    if (depth > 2 || !t.symbol || !external(t.symbol) || t.getProperties().length === 0) return "?";
+    if (depth > 2 || !declaredObject(t) || t.getProperties().length === 0) return "?";
     const id = "t" + ids.size;
     ids.set(t, id);
     pending.push({ id, t, depth });
@@ -251,7 +261,9 @@ export function declarations(entries) {
       const params = s.getParameters();
       const rest = decl?.parameters?.some(p => p.dotDotDotToken);
       const type = s.getReturnType();
-      const result = method && decl?.type && ts.isThisTypeNode(decl.type) ? "this" : ref(type, depth);
+      // A synthetic signature can borrow its declaration from one branch.
+      const self = method && !s.compositeSignatures && decl?.type && ts.isThisTypeNode(decl.type);
+      const result = self ? "this" : ref(type, depth);
       const alt = { min: s.minArgumentCount, max: rest ? -1 : params.length, result };
       const slot = s.typeParameters?.indexOf(type) ?? -1;
       if (slot >= 0) {
@@ -378,6 +390,7 @@ export function declarations(entries) {
   for (const { id, t, depth } of pending) {
     const methods = Object.create(null), properties = Object.create(null), overloads = Object.create(null);
     const optionalProperties = Object.create(null), parameters = Object.create(null);
+    const literals = Object.create(null);
     for (const member of t.getProperties()) {
       if (!member.declarations?.length || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
       if (member.declarations.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.NonPublicAccessibilityModifier)) continue;
@@ -401,9 +414,18 @@ export function declarations(entries) {
         const inputs = contextParameters(calls, depth + 1, false, indexedResults.get(t));
         if (inputs) parameters[member.name] = inputs;
         if (alternatives) overloads[member.name] = alternatives;
-      } else properties[member.name] = ref(value, depth + 1);
+      } else {
+        properties[member.name] = ref(value, depth + 1);
+        if (value.isStringLiteral()) literals[member.name] = value.value;
+        if (value.flags & ts.TypeFlags.BooleanLiteral) literals[member.name] = value.intrinsicName;
+      }
     }
     types[id] = { methods, properties };
+    if (Object.keys(literals).length) types[id].literals = literals;
+    if (t.isUnion()) {
+      const variants = t.types.map(part => singleRef(part, depth, false));
+      if (t.types.every(part => ids.has(part))) types[id].variants = variants;
+    }
     if (Object.keys(parameters).length) types[id].parameters = parameters;
     if (Object.keys(optionalProperties).length) types[id].optionalProperties = optionalProperties;
     if (Object.keys(overloads).length) types[id].overloads = overloads;

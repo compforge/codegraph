@@ -342,6 +342,44 @@ test("preserve shared declaration alternatives without choosing a branch", t => 
 });
 
 
+// +case=The common surface does not expose branch-only members. A
+// discriminant retains its value only on the constituent that declares it.
+// +link=component://docs/languages.md#声明环境
+test("preserve declared object unions and intersections", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface Open {
+      kind: "open"; ready: true; label?: string; path: string
+      next: State; clone(): this
+    }
+    export interface Closed {
+      kind: "closed"; ready: false; label: string; code: number
+      next: State; clone(): number
+    }
+    export type State = Open | Closed
+    export type Named = Open & { name: string }
+    export function current(): State | null
+    export function list(): State[]
+    export type PartialState<T> = Open | T
+    export type Extended<T> = Open & T
+    export type Mixed = Open | Date
+    export type Empty = { a: string } | { b: string }
+  `);
+  const { Open, Closed, State, Named } = models;
+  const state = types[State.type];
+  assert.deepEqual(new Set(state.variants), new Set([Open.type, Closed.type]));
+  assert.deepEqual({ ...state.properties }, { kind: "string", ready: "boolean", next: State.type });
+  assert.deepEqual({ ...state.optionalProperties }, { label: "string" });
+  assert.equal(state.literals, undefined);
+  assert.equal(state.methods.clone, "?");
+  assert.deepEqual({ ...types[Open.type].literals }, { kind: "open", ready: "true" });
+  assert.deepEqual({ ...types[Closed.type].literals }, { kind: "closed", ready: "false" });
+  assert.equal(types[Named.type].properties.name, "string");
+  assert.equal(types[Named.type].properties.path, "string");
+  assert.equal(models.current.call, "Nullable<" + State.type + ">");
+  assert.equal(models.list.call, State.type + "[]");
+  for (const name of ["PartialState", "Extended", "Mixed", "Empty"]) assert.equal(models[name].type, "?");
+});
+
 // +case=An indexed factory retains only the exact selected signature.
 // +link=component://docs/languages.md#声明环境
 test("indexed result parameters preserve checker identity", t => {

@@ -212,3 +212,34 @@ func TestIndexedDeclarationValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclarationVariants(t *testing.T) {
+	parts := []string{"yes", "no"}
+	tags := map[string]string{"ready": "true"}
+	model := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{
+		"choice": {Variants: parts},
+		"yes":    {Properties: map[string]string{"ready": "boolean"}, Literals: tags},
+		"no":     {},
+	}}
+	if _, err := copyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags["ready"] = "maybe"
+	if _, err := copyDeclarations(model, 7); err == nil {
+		t.Error("accepted invalid boolean literal")
+	}
+	tags["ready"] = "true"
+	for _, id := range []string{"missing", "choice", "no"} {
+		parts[0] = id
+		if _, err := copyDeclarations(model, 7); err == nil {
+			t.Errorf("accepted invalid variant %q", id)
+		}
+	}
+	if frozen.Types["choice"].Variants[0] != "yes" || frozen.Types["yes"].Literals["ready"] != "true" {
+		t.Fatal("changed caller data affected frozen union")
+	}
+}

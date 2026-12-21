@@ -555,3 +555,61 @@ func TestForwardedDeclarationBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// +case=An external tag selects a branch at the guarded load only. The
+// selected field can supply the key for an independent repository call.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationUnionNarrowing(t *testing.T) {
+	const use = `import type {Row} from '../model'
+import {read} from 'tools'
+export function run(rows: Record<string, Row>) {
+  const result = read()
+  if (result.kind === "ok") {
+    rows[result.key].save()
+  } else {
+    result.message.trim()
+  }
+  rows[result.key].save()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		opts.Admission = cg.AnalysisAdmission()
+		env := opts.ResolutionContext.TypeScriptDeclarations
+		env.Modules["tools"]["read"] = cg.DeclarationBinding{Value: "?", Call: "result"}
+		env.Types["result"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string"}, Variants: []string{"ok", "failed"}}
+		env.Types["ok"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string", "key": "string"}, Literals: map[string]string{"kind": "ok"}}
+		env.Types["failed"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string", "message": "string"}, Literals: map[string]string{"kind": "failed"}}
+		g, report, err := cg.Build(t.Context(), "decl", []cg.Document{
+			{Path: "model.ts", Content: []byte("export class Row { save() {} }")},
+			{Path: "app/index.ts", Content: []byte(use)},
+		}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// O1 follows the call. O2 also reports the unbound property read.
+		var gaps []string
+		for _, d := range report.Diagnostics {
+			if d.Location.Line != 10 {
+				t.Errorf("%s: unexpected diagnostic %+v", level, d)
+			}
+			gaps = append(gaps, d.Message)
+		}
+		want := []string{"save"}
+		if level == cg.O2 {
+			want = []string{"key", "save"}
+		}
+		slices.Sort(gaps)
+		if !slices.Equal(gaps, want) {
+			t.Errorf("%s: unexpected diagnostics %+v", level, report.Diagnostics)
+		}
+		calls := g.RelationsFrom(g.Find("app/index.ts", cg.Function, "run")[0].ID, cg.Calls)
+		if len(calls) != 1 || calls[0].Location.Line != 6 {
+			t.Fatalf("%s: calls %+v", level, calls)
+		}
+		if target, ok := g.Node(calls[0].Target); !ok || target.QualifiedName != "Row.save" {
+			t.Errorf("%s: target %+v", level, target)
+		}
+		checkDependencyEvidence(t, g, calls[0].ID)
+	}
+}
