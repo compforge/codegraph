@@ -58,7 +58,11 @@ func groupReceivers(g *ir.Graph, idx *ir.MemberFlow, values *ir.ValueFlow, defin
 				return err
 			}
 			for _, w := range written[v] {
-				group.Keys[w.Name] = true
+				if w.Elements != nil {
+					group.Elements = true
+				} else {
+					group.Keys[w.Name] = true
+				}
 				group.Captured = group.Captured || w.Captured
 			}
 			for _, next := range neighbors[v] {

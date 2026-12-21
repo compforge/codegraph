@@ -793,7 +793,10 @@ TS / TSX 中未被遮蔽的 `JSON.parse(text)` 向 [Semantic IR 的索引读取]
 [数组字面量](analysis.md#数组元素类型)按元素类型合并，支持嵌套数组和展开已知可迭代对象。
 `rows ?? []` 及 `flag ? rows : []` 都能保留已知数组的元素类型。缺少类型证据的元素、稀疏数组或缺少迭代证据的展开值会停止推导。
 `rows[i]` 要求 `rows` 有数组类型，且 `i` 有 `number` 类型证据，例如数字字面量、显式注解、函数返回值或回调索引。
-字符串键、`bigint` 和未知下标不提供这份证据。当前不跟踪数组后续写入对元素类型的影响。
+字符串键、`bigint` 和未知下标不提供这份证据。
+局部变量从 `[]` 开始且没有类型注解时，`push`、`unshift` 的普通参数和展开参数都能贡献元素类型。
+适配器在实参求值后记录写入。只有分析确认接收者来自同一个空数组，才会采用这份证据。
+`fill`、`splice` 和未建模的成员改写会阻止按插入值推导。显式注解仍由声明提供。
 
 同步 `for (const x of xs)` 和数组展开共享[迭代规则](analysis.md#迭代与位置投影)。
 支持数组、定长元组、`Iterable`、`IterableIterator`、`IteratorObject`、`Generator`、`ArrayIterator` 和 `MapIterator`。
