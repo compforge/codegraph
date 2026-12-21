@@ -11,6 +11,7 @@ const (
 	arrayConstructor   ir.IntrinsicType = "ecmascript.ArrayConstructor"
 	setType            ir.IntrinsicType = "ecmascript.Set"
 	mapType            ir.IntrinsicType = "ecmascript.Map"
+	jsonObject         ir.IntrinsicType = "ecmascript.JSON"
 	objectConstructor  ir.IntrinsicType = "ecmascript.ObjectConstructor"
 	fulfilledResult    ir.IntrinsicType = "ecmascript.PromiseFulfilledResult"
 	rejectedResult     ir.IntrinsicType = "ecmascript.PromiseRejectedResult"
@@ -153,11 +154,17 @@ func collectionLibrary() ir.Library {
 	resolve.InferredArity = 1
 	then := generic(method(promise, element), ir.InferenceConstraint{Argument: 0, Path: []ir.TypeProjection{{Signature: ir.ReturnType}, await}})
 	then.InferredArity = 1
+	// +spec=A reviver can replace any subtree with a repository value.
+	// Only a single positional input proves a plain decoded result.
+	// +link=component://docs/languages.md#标准库类型模型
+	parse := method(ir.Type{Intrinsic: ir.DecodedData, Nullable: true, Confidence: ir.Constrained})
+	parse.InferredArity = 1
 	layers := map[ir.TypeLayer]ir.LibraryType{
 		ir.ArrayLayer:   {Methods: arrays},
 		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": then, "finally": method(promise)}},
 	}
 	return ir.Library{Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
+		jsonObject:       {Methods: map[string]ir.LibraryMethod{"parse": parse}},
 		arrayConstructor: {Methods: map[string]ir.LibraryMethod{"from": from}},
 		setType: {Constructor: ir.SlotConstraints{0: {iteration}}, Iteration: element, Methods: map[string]ir.LibraryMethod{
 			"keys":    method(types.IterableOf(element)),

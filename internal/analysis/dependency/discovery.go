@@ -140,8 +140,11 @@ func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallb
 	// +spec=A proven index read is a language operation. The key has no
 	// declaration of its own, and the lookup alone cannot prove dispatch.
 	// +link=component://docs/analysis.md#索引签名
-	if s.IndexRead && (operation == pkg.Reads || operation == ir.NameUse) {
-		return pkg.OriginBuiltin
+	if s.IndexRead {
+		if operation == pkg.Reads || operation == ir.NameUse {
+			return pkg.OriginBuiltin
+		}
+		return fallback
 	}
 	if len(s.Parts) == 0 && (s.BuiltinMethod || operation != pkg.Calls && s.BuiltinProperty != nil) {
 		if s.ExternalMember {

@@ -189,6 +189,8 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			switch name {
 			case "Array":
 				ctor = arrayConstructor
+			case "JSON":
+				ctor = jsonObject
 			case "Object":
 				ctor = objectConstructor
 			case "Promise":

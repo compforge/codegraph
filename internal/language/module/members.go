@@ -132,7 +132,7 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 	return selected, nil
 }
 
-// +spec=The current value of a literal field is separate from the key
+// +spec=The current value of a literal or decoded field is separate from the key
 // used for navigation. Keep annotated contracts and class accessors intact.
 // +link=component://docs/analysis.md#成员值流
 func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, name string, s ir.Selection) (ir.Selection, error) {
@@ -147,7 +147,7 @@ func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, na
 	if _, tracked := v.graph.Index.Reaching[site.Path].Members.Loads[site.Span]; !tracked {
 		return s, nil
 	}
-	if ok, err := v.literalReceiver(receiver); err != nil || !ok {
+	if ok, err := v.tracksMemberWrites(receiver); err != nil || !ok {
 		return s, err
 	}
 	writes, err := flow.MemberSources(v.graph, site, name)
@@ -163,13 +163,16 @@ func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, na
 	return s, nil
 }
 
-func (v *valueResolver) literalReceiver(t ir.Type) (bool, error) {
+func (v *valueResolver) tracksMemberWrites(t ir.Type) (bool, error) {
+	if t.IsDecodedData() {
+		return true, nil
+	}
 	if t.Compound != nil && t.Compound.Kind == ir.Union {
 		if err := v.graph.Values.Charge(len(t.Compound.Parts)); err != nil {
 			return false, err
 		}
 		for _, part := range t.Compound.Parts {
-			if ok, err := v.literalReceiver(part); err != nil || !ok {
+			if ok, err := v.tracksMemberWrites(part); err != nil || !ok {
 				return false, err
 			}
 		}

@@ -447,3 +447,91 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
 		}
 	}
 }
+
+// +case=Decoded keys alone cannot dispatch. A later write or a checked
+// key can independently establish a repository target.
+// +link=component://docs/languages.md#标准库类型模型
+func TestDecodedDataReads(t *testing.T) {
+	const use = `import {Row} from "../model/row"
+export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
+  const data = JSON.parse(raw)
+  const copy = data
+  const deep = copy[key][0].name
+  copy.id
+  copy.action()
+  copy.entry = row
+  data.entry.save()
+  if (typeof data.key === "string") rows[data.key].save()
+  rows[data.key].save()
+  if (Array.isArray(copy)) copy.map(x => x.label)
+  JSON.parse(raw).direct()
+  JSON.parse(raw).nested.key
+  JSON.parse(raw, (k,v) => row).unproven
+  const parsed:Row = JSON.parse(raw)
+  parsed.save()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "data", []cg.Document{
+			{Path: "model/row.ts", Content: []byte("export class Row { save() {} }")},
+			{Path: "src/main.ts", Content: []byte(use)},
+		}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls, gaps []int
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Calls {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if target.QualifiedName != "Row.save" {
+				t.Fatalf("unexpected target: %+v", target)
+			}
+			calls = append(calls, edge.Location.Line)
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+		for _, d := range report.Diagnostics {
+			gaps = append(gaps, d.Location.Line)
+		}
+		slices.Sort(calls)
+		slices.Sort(gaps)
+		want := []int{7, 8, 11, 13}
+		if level == cg.O2 {
+			want = []int{7, 8, 9, 11, 13, 15}
+		}
+		if !slices.Equal(calls, []int{9, 10, 17}) || !slices.Equal(gaps, want) {
+			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Diagnostics)
+		}
+	}
+}
+
+func TestDecodedDataRequiresStandardCall(t *testing.T) {
+	const src = `export function read(raw:string) {
+  const a = JSON.parse(raw, (_, x) => x)
+  const b = JSON.parse(...[raw])
+  const c = JSON.parse<unknown>(raw)
+  const d = JSON.parse()
+  a.unsafe
+  b.spread
+  c.explicit
+  d.empty
+}
+export function replaced(raw:string, JSON:any) {
+  const result = JSON.parse(raw)
+  return result.fake
+}`
+	for _, file := range []string{"use.ts", "use.tsx"} {
+		_, report, err := cg.Build(t.Context(), "data", []cg.Document{{Path: file, Content: []byte(src)}}, cg.Options{Level: cg.O2, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gaps []string
+		for _, d := range report.Diagnostics {
+			gaps = append(gaps, d.Message)
+		}
+		slices.Sort(gaps)
+		if !slices.Equal(gaps, []string{"empty", "explicit", "fake", "parse", "spread", "unsafe"}) {
+			t.Errorf("%s: %+v", file, report.Diagnostics)
+		}
+	}
+}

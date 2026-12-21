@@ -133,7 +133,7 @@ func (p Projection) restrictRuntime(t ir.Type, allowed ir.RuntimeKinds) (ir.Type
 		if !result.IsNever() {
 			return Wrap(result, modifiers(t), t.Confidence), nil
 		}
-	} else if t.IsUnknown() {
+	} else if t.IsUnknown() || t.IsDecodedData() {
 		// Only an exact category supplies a new shape. An exclusion
 		// cannot identify an unknown object or its element type.
 		t.Confidence = t.Confidence.Weaker(ir.Constrained)

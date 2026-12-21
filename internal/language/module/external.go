@@ -142,7 +142,9 @@ func (e externalUses) onLibraryResult(selector ir.Span) bool {
 		case ir.MethodResult:
 			if root := e.values.Values[expr.Input]; root.Op == ir.IntrinsicValue {
 				result := e.environment.Library.Types[root.Intrinsic].Methods[expr.Name].Result()
-				return projected && wrappedBy(result, ir.ArrayLayer)
+				// A decoder owns the call, not arbitrary operations on its
+				// result. Only inference can prove a particular key read.
+				return result.IsDecodedData() || projected && wrappedBy(result, ir.ArrayLayer)
 			}
 			result := e.environment.Library.Layers[ir.ArrayLayer].Methods[expr.Name].Result()
 			if result.Parameter.Model && len(result.Layers) == 0 {
