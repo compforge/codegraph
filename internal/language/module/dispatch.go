@@ -12,10 +12,22 @@ import (
 // Dispatch follows value inputs only after every participating language
 // has recorded its calls. It never changes the callee's shared signature.
 func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	if len(g.ParameterInputs) == 0 && len(g.ResultBindings) == 0 {
+	return StructFields{}.Dispatch(ctx, g, paths, limit)
+}
+
+// StructFields identifies direct field selectors and complete keyed
+// initializers by their declaring type. A type alone is not a value source.
+type StructFields struct {
+	Owners map[ir.SourceLocation]ir.Ref
+	Unsafe map[ir.SourceLocation]bool
+}
+
+func (fields StructFields) Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	if len(g.ParameterInputs) == 0 && len(g.ResultBindings) == 0 && len(fields.Owners) == 0 {
 		return ctx.Err()
 	}
 	r := dispatchResolver{
+		fields:           fields,
 		callableResolver: callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding), selections: g.Selections},
 		resolved:         make(map[valueRead][]dispatchProof),
 	}
@@ -34,7 +46,9 @@ func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			expr := f.Values.Values[call.Span]
 			q := valueRead{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
 			if expr.Op == ir.MethodResult && expr.Name != "" {
-				q.key = expr.Name
+				if !q.selectField(expr, fields) {
+					continue
+				}
 			} else if expr.Op != ir.CallResult {
 				continue
 			}
@@ -89,10 +103,21 @@ type application struct {
 type valueRead struct {
 	frame *application
 	ir.SourceLocation
-	key string
+	key   string
+	owner ir.Ref
+}
+
+func (q *valueRead) selectField(expr ir.ValueExpr, fields StructFields) bool {
+	q.key = expr.Name
+	if fields.Owners == nil {
+		return true
+	}
+	q.owner = fields.Owners[ir.SourceLocation{Path: q.Path, Span: expr.Selector}]
+	return q.owner.IsDeclaration()
 }
 
 type dispatchResolver struct {
+	fields StructFields
 	callableResolver
 	resolved map[valueRead][]dispatchProof
 }
@@ -100,7 +125,7 @@ type dispatchResolver struct {
 // A use may reach the parameter through copies, including a copied
 // property. A new assignment breaks that path. Keep each field separate.
 func (r *dispatchResolver) resolve(q valueRead) ([]dispatchProof, error) {
-	if q.End == 0 {
+	if q.End == 0 || r.fields.Unsafe[q.SourceLocation] {
 		return nil, nil
 	}
 	if result, ok := r.resolved[q]; ok {
@@ -128,7 +153,7 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 			return r.value(valueRead{SourceLocation: input.Operand(g), key: q.key, frame: frame.parent})
 		}
 	} else if inputs := g.ParameterInputs[q.SourceLocation]; len(inputs) > 0 {
-		return r.incoming(inputs, q.key)
+		return r.incoming(inputs, q)
 	}
 	expr := v.Values[q.Span]
 	switch expr.Op {
@@ -143,6 +168,19 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 		// A direct field may itself contain a parameter of this factory.
 		obj := v.Literals[q.Span]
 		field, ok := obj.Fields[q.key]
+		if q.owner.IsDeclaration() {
+			if r.fields.Owners[q.SourceLocation] != q.owner {
+				return nil, nil
+			}
+			// +spec=An omitted direct field of a complete struct literal
+			// contributes no target. Unknown inputs still block the join.
+			// +link=component://docs/analysis.md#跨函数值流
+			if !ok {
+				return []dispatchProof{}, nil
+			}
+			fieldAt := ir.SourceLocation{Path: q.Path, Span: field.Value}
+			return r.prove(valueRead{SourceLocation: fieldAt}, ir.Constrained, "callable_binding")
+		}
 		if q.frame == nil || !ok || obj.Filter != nil || field.Value.End == 0 || field.AfterSpreads != len(obj.Spreads) {
 			return nil, nil
 		}
@@ -155,10 +193,9 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 		}
 		return proofs, err
 	case ir.MemberValue:
-		if q.key != "" || expr.Name == "" {
+		if q.key != "" || expr.Name == "" || !q.selectField(expr, r.fields) {
 			return nil, nil
 		}
-		q.key = expr.Name
 		q.Span = expr.Input
 		return r.resolve(q)
 	case ir.AliasValue:
@@ -190,22 +227,32 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 // +spec=Publish candidates only when every incoming argument contributes
 // evidence. The argument location belongs to the caller, the call to the body.
 // +link=component://docs/analysis.md#跨函数值流
-func (r *dispatchResolver) incoming(inputs []ir.ArgumentBinding, key string) ([]dispatchProof, error) {
-	var out []dispatchProof
+func (r *dispatchResolver) incoming(inputs []ir.ArgumentBinding, q valueRead) ([]dispatchProof, error) {
+	// A non-nil empty slice represents proven absence, including through
+	// forwarding. A nil slice means the source is not known.
+	out := []dispatchProof{}
 	for _, b := range inputs {
 		at := b.Operand(r.graph)
 		if at.End == 0 {
 			return nil, nil
 		}
-		q := valueRead{SourceLocation: at, key: key}
+		q.SourceLocation = at
 		proofs, err := r.value(q)
-		if err != nil || len(proofs) == 0 {
+		if err != nil || proofs == nil {
 			return nil, err
 		}
 		if err := r.graph.ChargeFlow(len(proofs)); err != nil {
 			return nil, err
 		}
-		out = append(out, proofs...)
+		for _, proof := range proofs {
+			// A local field initializer is direct evidence only until the
+			// value crosses a call boundary. Keep earlier argument evidence
+			// intact when a forwarding parameter supplied the field.
+			if proof.Basis == "callable_binding" {
+				proof.Confidence, proof.Basis, proof.Location = ir.Speculative, "callable_argument", &at
+			}
+			out = append(out, proof)
+		}
 	}
 	return out, nil
 }
@@ -213,8 +260,15 @@ func (r *dispatchResolver) incoming(inputs []ir.ArgumentBinding, key string) ([]
 // Prefer a concrete function already known at this expression. A
 // symbolic operand may need a parameter or another return substitution.
 func (r *dispatchResolver) value(q valueRead) ([]dispatchProof, error) {
+	return r.prove(q, ir.Speculative, "callable_argument")
+}
+
+func (r *dispatchResolver) prove(q valueRead, confidence ir.Confidence, basis string) ([]dispatchProof, error) {
 	if q.End == 0 {
 		return nil, nil
+	}
+	if q.owner.IsDeclaration() || r.fields.Owners != nil && r.graph.Scope.Files[q.Path].Values.Values[q.Span].Op == ir.MemberValue {
+		return r.resolve(q)
 	}
 	targets, member, err := r.actual(q)
 	if err != nil {
@@ -225,7 +279,7 @@ func (r *dispatchResolver) value(q valueRead) ([]dispatchProof, error) {
 	}
 	var proofs []dispatchProof
 	for _, t := range targets {
-		proofs = append(proofs, dispatchProof{UseBinding: ir.UseBinding{Target: t.Ref, Confidence: ir.Speculative, Basis: "callable_argument", Location: &q.SourceLocation}, member: member})
+		proofs = append(proofs, dispatchProof{UseBinding: ir.UseBinding{Target: t.Ref, Confidence: t.Confidence.Weaker(confidence), Basis: basis, Location: &q.SourceLocation}, member: member})
 	}
 	return proofs, nil
 }

@@ -133,7 +133,107 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			}
 		}
 	}
-	return module.Dispatch(ctx, g, paths, limit)
+	return dispatchFields(ctx, g, paths, methods.namespaces, limit)
+}
+
+func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *NamespaceIndex, limit int) error {
+	fields := module.StructFields{Owners: map[ir.SourceLocation]ir.Ref{}, Unsafe: map[ir.SourceLocation]bool{}}
+	for _, path := range paths {
+		f := g.Scope.Files[path]
+		if f.Values == nil {
+			continue
+		}
+		for span, obj := range f.Values.Literals {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := g.ChargeFlow(1 + len(obj.Fields)); err != nil {
+				return err
+			}
+			refs := goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
+			if len(refs) == 1 && completeStruct(g, refs[0], obj) {
+				fields.Owners[ir.SourceLocation{Path: path, Span: span}] = refs[0]
+			}
+		}
+		for source, uses := range f.Values.ReceiverUses {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := g.ChargeFlow(len(uses)); err != nil {
+				return err
+			}
+			for _, use := range uses {
+				if _, ok := directField(g, ir.SourceLocation{Path: path, Span: use}); !ok {
+					fields.Unsafe[ir.SourceLocation{Path: path, Span: source}] = true
+					break
+				}
+			}
+		}
+		for _, expr := range f.Values.Values {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if expr.Op != ir.MethodResult && expr.Op != ir.MemberValue {
+				continue
+			}
+			at := ir.SourceLocation{Path: path, Span: expr.Selector}
+			field, ok := directField(g, at)
+			if !ok {
+				continue
+			}
+			decl := g.Scope.Files[field.Path].Declarations[field.Declaration]
+			if functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns) {
+				fields.Owners[at] = ir.DeclarationRef(field.Path, decl.Parent)
+			}
+		}
+	}
+	return fields.Dispatch(ctx, g, paths, limit)
+}
+
+// A keyed literal may initialize an embedded field itself, but not
+// a member promoted from it. Both kinds of direct fields are indexed.
+func completeStruct(g *ir.Graph, owner ir.Ref, obj ir.ObjectLiteral) bool {
+	decls := g.Scope.Files[owner.Path].Declarations
+	if decls[owner.Declaration].Kind != "struct" {
+		return false
+	}
+	ns := g.Index.Namespace(owner)
+	for name := range obj.Fields {
+		members := ns.Members(name)
+		if len(members) != 1 || !members[0].IsDeclaration() || members[0].Path != owner.Path {
+			return false
+		}
+		d := decls[members[0].Declaration]
+		if d.Kind != "field" || d.Parent != owner.Declaration {
+			return false
+		}
+	}
+	return true
+}
+
+func functionField(f Facts, shape *GoType, files map[string]Facts, ns *NamespaceIndex) bool {
+	if shape == nil || shape.Pointer {
+		return false
+	}
+	if shape.Kind == "function" {
+		return true
+	}
+	refs := goNamedTypeRefs(f, shape, files, ns)
+	if len(refs) != 1 {
+		return false
+	}
+	typ := typeShape(files[refs[0].Path].Declarations[refs[0].Declaration].Extension)
+	return typ != nil && typ.Kind == "function" && !typ.Pointer
+}
+
+func directField(g *ir.Graph, at ir.SourceLocation) (ir.Ref, bool) {
+	members := g.Selections[at].Members
+	if len(members) != 1 || members[0].Inherited {
+		return ir.Ref{}, false
+	}
+	ref := members[0].Ref
+	decl := g.Scope.Files[ref.Path].Declarations[ref.Declaration]
+	return ref, decl.Kind == "field" && decl.Parent >= 0
 }
 
 func goNamedTypeRefs(source ir.Facts, hint *GoType, files map[string]ir.Facts, ns *NamespaceIndex) []Ref {

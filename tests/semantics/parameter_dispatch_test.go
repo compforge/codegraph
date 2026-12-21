@@ -237,6 +237,12 @@ func TestGoParameterDispatchGuards(t *testing.T) {
 		{"escaped parameter", "func Run(f func()){_=&f;f()}", "Run(load)", false},
 		{"recursive", "func Run(f func()){Run(f);f()}", "Run(load)", false},
 		{"unstable callee", "func Run(f func()){f()}", "x:=Run;var other func(func());if cb!=nil{x=other};x(load)", false},
+		{"known empty field", "type Job struct{Run func()};func Run(f func()){if f!=nil{f()}}", "Run(Job{Run:load}.Run);Run(Job{}.Run)", true},
+		{"empty forwarded copy", "type Job struct{Run func()};func Run(f func()){if f!=nil{f()}};func Send(g func()){Run(g)}", "j:=Job{};x:=j.Run;Send(x);Run(load)", true},
+		{"only empty fields", "type Job struct{Run func()};func Run(f func()){if f!=nil{f()}}", "j:=Job{};Run(j.Run);Run(Job{}.Run)", false},
+		{"unknown field", "type Job struct{Run func()};func Run(f func()){f()}", "Run(Job{Run:cb}.Run);Run(load)", false},
+		{"mutated field argument", "type Job struct{Run func()};func Run(f func()){f()}", "j:=Job{Run:load};j.Run=cb;Run(j.Run)", false},
+		{"method argument", "func (T) Work(){};func Run(f func()){f()}", "var t T;Run(t.Work)", false},
 		{"shadowed name", "func Run(f func()){f()}", "load:=cb;Run(load)", false},
 		{"shadowed callback", "func Run(f func()){ {var f func();f()} }", "Run(load)", false},
 		{"no caller", "func Run(f func()){f()}", "", false},
@@ -267,6 +273,216 @@ func TestGoParameterDispatchGuards(t *testing.T) {
 			if tc.bound && (calls != 1 || gaps != 0) || !tc.bound && (calls != 0 || gaps != 1) {
 				t.Fatalf("calls=%d gaps=%d diagnostics=%+v", calls, gaps, r.Diagnostics)
 			}
+		})
+	}
+}
+
+// +case=The selected field remains a read. A closure calls only values
+// passed through the matching slot, including through a forwarding copy.
+// +link=component://docs/analysis.md#跨函数值流
+func TestGoFieldDispatch(t *testing.T) {
+	const api = `package api
+type Hook func()
+type Config struct{Run Hook; Other func()}
+func Forward(cfg Config){copy:=cfg;Use(copy)}
+func Use(cfg Config){defer func(){if cfg.Run!=nil{cfg.Run()}}()}`
+	const app = `package app
+import "example.org/api"
+import "example.org/jobs"
+func Wrap(cb func()){api.Use(api.Config{Run:cb})}
+func Main(){
+ cfg:=api.Config{Run:jobs.Load,Other:jobs.Ignore}
+ api.Forward(cfg)
+ api.Forward(api.Config{Other:jobs.Ignore})
+ api.Use(api.Config{Run:func(){jobs.Ignore()}})
+ Wrap(jobs.Save)
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, r, err := cg.Build(t.Context(), "field", []cg.Document{
+			{Path: "api/run.go", Content: []byte(api)},
+			{Path: "app/main.go", Content: []byte(app)},
+			{Path: "jobs/jobs.go", Content: []byte("package jobs;func Load(){};func Save(){};func Ignore(){}")},
+			{Path: "app/main_test.go", Content: []byte("package app;import \"example.org/api\";func Fake(){};func TestUse(){api.Use(api.Config{Run:Fake})}")},
+		}, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil || len(r.Diagnostics) != 0 {
+			t.Fatal(err, r.Diagnostics)
+		}
+		want := map[string]string{"Load": "cfg", "func": "api.Config{Run:func(){jobs.Ignore()}}", "Save": "jobs.Save"}
+		read := false
+		at := strings.Index(api, "cfg.Run()")
+		for _, edge := range g.Relations() {
+			if edge.Location.Path != "api/run.go" {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if edge.Kind == cg.Reads && edge.Location.StartByte == at+len("cfg.") && target.QualifiedName == "Config.Run" {
+				read = true
+			}
+			if edge.Kind != cg.Calls || edge.Location.StartByte != at {
+				continue
+			}
+			from, _ := g.Node(edge.Source)
+			if from.Name != "func" || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 {
+				t.Fatalf("caller %+v, edge %+v", from, edge)
+			}
+			proof := edge.Evidence[0]
+			loc := proof.Location
+			if loc == nil || loc.Path != "app/main.go" || proof.Basis != "callable_argument" || app[loc.StartByte:loc.EndByte] != want[target.Name] {
+				t.Fatalf("%s -> %s proof %+v at %+v", level, target.Name, proof, loc)
+			}
+			if target.Name == "func" && target.Location.StartByte != strings.Index(app, "func(){jobs.Ignore()}") {
+				t.Fatalf("wrong literal: %+v", target.Location)
+			}
+			delete(want, target.Name)
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+		if len(want) != 0 || !read {
+			t.Fatalf("%s: missing=%v read=%t", level, want, read)
+		}
+	}
+}
+
+// +case=Instances of one struct type keep distinct field values and body owners.
+func TestGoLocalFieldDispatch(t *testing.T) {
+	const src = `package p
+type Item struct{Run func()}
+func A(){};func B(){}
+func Main(){
+ a:=Item{Run:A}
+ b:=Item{Run:B}
+ copy:=a
+ copy.Run()
+ run:=b.Run
+ run()
+ Item{Run:func(){B()}}.Run()
+}`
+	g, r, err := cg.Build(t.Context(), "local", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+	if err != nil || len(r.Diagnostics) != 0 {
+		t.Fatal(err, r.Diagnostics)
+	}
+	want := map[int]string{strings.Index(src, "copy.Run()"): "A", strings.Index(src, "run()"): "B", strings.Index(src, "Item{Run:func()"): "func"}
+	for _, edge := range g.Relations() {
+		if edge.Kind != cg.Calls {
+			continue
+		}
+		from, _ := g.Node(edge.Source)
+		if from.Name != "Main" {
+			continue
+		}
+		target, _ := g.Node(edge.Target)
+		if target.Name != want[edge.Location.StartByte] || edge.Confidence != cg.Constrained || edge.Evidence[0].Basis != "callable_binding" {
+			t.Fatalf("unexpected call to %s at %+v", target.Name, edge)
+		}
+		delete(want, edge.Location.StartByte)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing calls %v", want)
+	}
+}
+
+// +case=An initialized embedded field is a valid key. Its own callback
+// cannot displace the directly declared field passed to another function.
+// +link=component://docs/languages.md#go
+func TestGoFieldAsArgument(t *testing.T) {
+	const src = `package p
+type Hook func()
+type Base struct{Run Hook}
+type Outer struct{Base; Run Hook}
+func Load(){}
+func Save(){}
+func Use(f Hook){f()}
+func Main(){
+ j:=Outer{Base:Base{Run:Save},Run:Load}
+ j.Run()
+ Use(j.Run)
+ copy:=j.Run
+ Use(copy)
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, r, err := cg.Build(t.Context(), "field-argument", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
+		if err != nil || len(r.Diagnostics) != 0 {
+			t.Fatal(err, r.Diagnostics)
+		}
+		want := map[string]cg.Confidence{"j.Run()": cg.Constrained, "f()": cg.Speculative}
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Calls {
+				continue
+			}
+			site := src[edge.Location.StartByte:edge.Location.EndByte]
+			if site != "j.Run()" && site != "f()" {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if target.Name != "Load" || edge.Confidence != want[site] {
+				t.Fatalf("%s %s -> %s %v", level, site, target.Name, edge.Confidence)
+			}
+			delete(want, site)
+			if site == "f()" {
+				var args []string
+				for _, proof := range edge.Evidence {
+					if proof.Location == nil || proof.Basis != "callable_argument" {
+						t.Fatal(proof)
+					}
+					args = append(args, src[proof.Location.StartByte:proof.Location.EndByte])
+				}
+				slices.Sort(args)
+				if !slices.Equal(args, []string{"copy", "j.Run"}) {
+					t.Fatal(args)
+				}
+			}
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing %v", want)
+		}
+	}
+}
+
+// +case=Unknown sources block the complete join. A proven omitted key
+// alone cannot establish an implementation.
+// +link=component://docs/languages.md#go
+func TestGoFieldDispatchGuards(t *testing.T) {
+	const prefix = `package p
+type Hook func()
+type Job struct{Run Hook}
+func (j *Job) Reset(){j.Run=nil}
+func (h *Hook) Reset(){*h=nil}
+func Load(){}
+`
+	for _, tc := range []struct{ name, decl, body string }{
+		{"unknown value", "func Use(j Job){j.Run()}", "Use(Job{Run:Load});Use(Job{Run:cb})"},
+		{"unknown object", "func Use(j Job){j.Run()}", "Use(Job{Run:Load});Use(input)"},
+		{"all omitted", "func Use(j Job){j.Run()}", "Use(Job{})"},
+		{"positional", "func Use(j Job){j.Run()}", "Use(Job{Run:Load});Use(Job{cb})"},
+		{"mutated parameter", "func Use(j Job){j.Run=nil;j.Run()}", "Use(Job{Run:Load})"},
+		{"closure write", "func Use(j Job){defer func(){j.Run=nil}();j.Run()}", "Use(Job{Run:Load})"},
+		{"pointer parameter", "func Use(j *Job){j.Run()}", "Use(&Job{Run:Load})"},
+		{"field address", "func Use(j Job){p:=&j.Run;*p=nil;j.Run()}", "Use(Job{Run:Load})"},
+		{"method alias", "func Use(j Job){reset:=j.Reset;reset();j.Run()}", "Use(Job{Run:Load})"},
+		{"field method", "func Use(j Job){j.Run.Reset();j.Run()}", "Use(Job{Run:Load})"},
+		{"cycle", "func Use(j Job){Use(j);j.Run()}", "Use(Job{Run:Load})"},
+		{"caller write", "func Use(j Job){j.Run()}", "j:=Job{Run:Load};j.Run=cb;Use(j)"},
+		{"caller escape", "func Use(j Job){j.Run()}", "j:=Job{Run:Load};_= &j;Use(j)"},
+		{"promoted", "type Outer struct{Job};func Use(j Outer){j.Run()}", "Use(Outer{Job:Job{Run:Load}})"},
+		{"unknown key", "func Use(j Job){j.Run()}", "Use(Job{Run:Load});Use(Job{Unknown:Load})"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := prefix + tc.decl + "\nfunc Main(input Job,cb Hook){" + tc.body + "}"
+			g, r, err := cg.Build(t.Context(), "guard", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := strings.Index(src, "j.Run()")
+			for _, edge := range g.Relations() {
+				if edge.Kind == cg.Calls && edge.Location.StartByte == at {
+					t.Fatalf("unproven target %+v", edge)
+				}
+			}
+			for _, d := range r.Diagnostics {
+				if d.Location.StartByte == at && d.Code == "dynamic_call" {
+					return
+				}
+			}
+			t.Fatalf("expected dynamic call, got %+v", r.Diagnostics)
 		})
 	}
 }

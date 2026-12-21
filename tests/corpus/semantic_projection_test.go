@@ -35,10 +35,11 @@ func bindingObservation(a observed) observed {
 			add(r)
 		case cg.Calls:
 			add(r)
-			// An alias call proves invocation of the function, while the
-			// identifier denotes the variable. Its own read supplies that
-			// binding, even when the variable is not published.
-			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool { return e.Basis != "callable_binding" }) {
+			// An indirect call identifies the invoked function. A separate
+			// read binds the token to its variable, parameter or field.
+			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool {
+				return e.Basis != "callable_binding" && e.Basis != "callable_argument"
+			}) {
 				continue
 			}
 			if at, ok := names[r.Location]; ok {
@@ -106,6 +107,27 @@ func TestCallableObservation(t *testing.T) {
 	out = bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
 	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
 		t.Fatal(out.Relations)
+	}
+}
+
+// +case=A callback argument contributes a call target without changing
+// the selector's own binding. Independent direct evidence still counts.
+// +link=component://docs/corpus.md#依赖覆盖
+func TestCallbackFieldObservation(t *testing.T) {
+	token := cg.Location{Path: "run.go", StartByte: 12, EndByte: 16}
+	expr := cg.Location{Path: "run.go", StartByte: 10, EndByte: 18}
+	f := cg.Facts{Path: expr.Path, Calls: []cg.FactCall{{Location: expr, NameLocation: &token}}}
+	call := cg.Relation{Kind: cg.Calls, Location: expr, Target: "function", Evidence: []cg.Evidence{{Basis: "callable_argument"}}}
+	read := cg.Relation{Kind: cg.Reads, Location: token, Target: "field"}
+	raw := observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}}
+	got := bindingObservation(raw).Relations
+	if len(got) != 2 || got[0].Kind != cg.Calls || got[0].Target != "function" || got[1].Kind != cg.References || got[1].Target != "field" || got[1].Location != token || raw.Relations[1].Kind != cg.Reads {
+		t.Fatal(got)
+	}
+	raw.Relations[0].Evidence = append(raw.Relations[0].Evidence, cg.Evidence{Basis: "imported_binding"})
+	got = bindingObservation(raw).Relations
+	if len(got) != 3 || got[1].Kind != cg.References || got[1].Target != "function" || got[1].Location != token || got[2].Target != "field" {
+		t.Fatal(got)
 	}
 }
 

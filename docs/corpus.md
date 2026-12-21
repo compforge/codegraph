@@ -61,7 +61,7 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 
 `FactCall.Location` 表示完整调用表达式，`NameLocation` 表示被调名称的 token。参照分别检查两者。
 例如 `a.reader.load(load)` 的调用目标只能回填到选择器 `load`，实参按自己的绑定计分。
-间接调用中，函数变量和实际调用目标可以不同。仅含 `callable_binding` 的调用保留变量自己的读取证据。
+间接调用中，函数变量、形参或字段的名称绑定由其读取证据提供，调用关系单独保留实际目标。
 旧产物没有名称位置时，评测只采用调用范围内名称及接收者均匹配的唯一引用。
 读取、写入等其他角色由独立语义用例验证。见[绑定评测](../tests/corpus/semantic_projection_test.go)和[分层用例](../tests/corpus/boundary_test.go)。
 
@@ -118,7 +118,8 @@ testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所�
 
 [标识符绑定观测](../tests/corpus/semantic_projection_test.go)保留完整调用，再对照名称位置。
 普通直接调用可同时证明名称绑定。经函数别名调用时，`calls` 指向函数，`reads` 指向别名。
-仅有 `callable_binding` 证据的调用不为标识符合成第二个引用目标。两种关系仍分别参评。
+当全部证据来自 `callable_binding` 或 `callable_argument` 时，评测不把调用目标再投影为名称引用。
+例如 `cfg.Load()` 中的 `Load` 引用字段，实参提供的函数只计入调用目标。有独立直接绑定证据时仍按名称位置计分。
 
 ## Go 评分口径
 

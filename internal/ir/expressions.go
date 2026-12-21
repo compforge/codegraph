@@ -79,6 +79,9 @@ type ValueFlow struct {
 	CallbackNames []Span
 	// Literals retain property operands separately from declared object types.
 	Literals map[Span]ObjectLiteral
+	// ReceiverUses lists selectors which can take the address of a value
+	// unless member lookup proves they are field accesses.
+	ReceiverUses map[Span][]Span
 	// Elements preserves the operand sites of complete array literals.
 	Elements map[Span][]ArrayElement
 }
@@ -103,6 +106,7 @@ type TypeParameterDefault struct {
 // Each field indexes its last direct write and the number of spreads
 // preceding it. A zero spread site means an unknown key may overwrite it.
 type ObjectLiteral struct {
+	Shape Extension // explicit aggregate type, if supplied by the language
 	// A filtered copy excludes keys before considering the spread source.
 	IncompleteKeys bool
 	Filter         *MemberFilter
