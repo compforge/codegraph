@@ -11,9 +11,9 @@ type ValueFlow struct {
 	// Constructors maps each class name to its unique construct signature declaration.
 	Constructors map[Span]int
 	// FieldInitializers connects stable fields to their value expressions.
-	// FunctionLiterals identifies the declaration owning an expression body.
 	FieldInitializers map[Span]Span
-	FunctionLiterals  map[Span]int
+	// FunctionLiterals identifies the declaration owning an expression body.
+	FunctionLiterals map[Span]int
 	// Properties describes a complete written body. True means required.
 	// Absence is conclusive only after every written base has been resolved.
 	Properties    map[Span]map[string]bool
@@ -121,6 +121,18 @@ type ObjectField struct {
 type ArrayElement struct {
 	Span
 	Spread bool
+}
+
+// RecordFunctionLiteral links an expression to its declaration after
+// declaration ordering is final. The full span distinguishes nested bodies.
+func (f *Facts) RecordFunctionLiteral(i int) {
+	if f.Values == nil {
+		f.Values = &ValueFlow{}
+	}
+	if f.Values.FunctionLiterals == nil {
+		f.Values.FunctionLiterals = map[Span]int{}
+	}
+	f.Values.FunctionLiterals[f.Declarations[i].Span] = i
 }
 
 // AccessPath identifies a chain of static member reads by its root load and

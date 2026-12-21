@@ -175,3 +175,36 @@ export function use(){
 	}
 	t.Fatal("missing call through updated receiver")
 }
+
+// +case=A computed callee and the last call inside its body have distinct
+// callable bindings before application classification.
+// +link=component://docs/analysis.md#函数值绑定
+func TestGoLiteralCallableBinding(t *testing.T) {
+	const src = "package p; func work(){}; func run(){ f:=func(){work()}; alias:=f; (func(){alias()})() }"
+	c := startProgram(t, map[string]string{"app.go": src})
+	span := func(token string) ir.Span {
+		i := strings.LastIndex(src, token)
+		return ir.Span{Start: i, End: i + len(token)}
+	}
+	f := c.Scope.Files["app.go"]
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "callables" {
+			continue
+		}
+		if len(c.Calls) != 0 {
+			t.Fatal("applications published before classification")
+		}
+		for use, literal := range map[string]string{"alias": "func(){work()}", "func(){alias()}": "func(){alias()}"} {
+			i, ok := f.Values.FunctionLiterals[span(literal)]
+			b := c.Callables[ir.SourceLocation{Path: f.Path, Span: span(use)}]
+			if !ok || len(b.Targets) != 1 || b.Targets[0].Ref != ir.DeclarationRef(f.Path, i) || f.Declarations[i].Span != span(literal) || b.Basis != "callable_binding" {
+				t.Fatalf("use %q bound to %+v, want %q", use, b, literal)
+			}
+		}
+		return
+	}
+	t.Fatal("missing callables pass")
+}

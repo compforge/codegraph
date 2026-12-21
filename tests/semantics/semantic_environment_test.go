@@ -583,7 +583,7 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 			}
 		}
 		slices.Sort(gaps)
-		if !slices.Equal(gaps, []int{9, 10, 11}) {
+		if !slices.Equal(gaps, []int{9, 10}) {
 			t.Errorf("%s gaps %v: %+v", level, gaps, r.Diagnostics)
 		}
 		// Each call and field access keeps a resolved external use.

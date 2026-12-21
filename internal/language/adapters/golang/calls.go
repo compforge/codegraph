@@ -22,7 +22,7 @@ func calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
 			if err != nil {
 				return err
 			}
-			b := g.Callables[ir.SourceLocation{Path: name, Span: call.NameSpan}]
+			b := g.Callables[ir.SourceLocation{Path: name, Span: call.CalleeSpan()}]
 			if call.Blocked || len(supplement) == 0 {
 				supplement = append(supplement, b.Proofs()...)
 			}

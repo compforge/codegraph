@@ -1245,7 +1245,11 @@ export function run() {
 
 [模块语言](../internal/language/module/callables.go)按位置追踪不可变别名。对于可能重新赋值的函数变量，先从调用位置找到到达定义，
 再按 `ValueFlow.WriteSources` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
-[Go](../internal/language/adapters/golang/callables.go)保留多次赋值提供的候选。
+Go 和 TypeScript 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
+`CallableBinding` 保存调用点的目标，`Call.CalleeSpan()` 区分计算得到的被调用表达式与其内部的调用。
+例如 `func(){ work() }()` 产生两条调用，外层调用指向函数字面量，字面量内部调用指向 `work`。
+[Go](../internal/language/adapters/golang/callables.go) 对具名函数保留多次赋值提供的候选，
+对字面量要求能直接定位表达式或通过[稳定的局部绑定](languages.md#go)追溯到它。
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
 [阶段测试](../internal/pass/pipeline/passes_test.go)在生成调用边前检查函数候选与结果类型。
 

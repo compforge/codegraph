@@ -319,8 +319,8 @@ func Entry(){ callback:=func(){ Work[int]() }; callback() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Diagnostics) == 0 {
-		t.Fatal("missing diagnostic for the unbound callback invocation")
+	if len(r.Diagnostics) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", r.Diagnostics)
 	}
 	rows := query(t, g, `MATCH (n:Method {qualifiedName:'Box.Run'}) RETURN n`, nil)
 	if len(rows) != 1 || len(rows[0]["n"].(Node).Markers) != 1 {
@@ -329,8 +329,16 @@ func Entry(){ callback:=func(){ Work[int]() }; callback() }
 	if len(query(t, g, `MATCH (:Method {name:'Run'})-[:calls]->(:Function {name:'Work'}) RETURN 1`, nil)) != 1 {
 		t.Fatal("generic call unresolved")
 	}
-	if len(query(t, g, `MATCH (:Function {name:'Entry'})-[:calls]->(n) RETURN n`, nil)) != 0 {
-		t.Fatal("closure body attributed to outer function")
+	rows = query(t, g, `MATCH (:Function {name:'Entry'})-[:calls]->(n) RETURN n`, nil)
+	if len(rows) != 1 || rows[0]["n"].(Node).Name != "func" {
+		t.Fatalf("Entry should call only its closure, got %v", rows)
+	}
+	calls := g.RelationsFrom(rows[0]["n"].(Node).ID, Calls)
+	if len(calls) != 1 {
+		t.Fatalf("expected one call in the closure, got %v", calls)
+	}
+	if target, ok := g.Node(calls[0].Target); !ok || target.Name != "Work" {
+		t.Fatalf("closure should call Work, got %+v", target)
 	}
 }
 

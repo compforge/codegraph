@@ -45,6 +45,7 @@ type methodSelector struct {
 }
 
 type usageHints struct {
+	Literal   Span // function expression copied to this callee, if proven
 	Key       *GoType
 	Receivers []*GoType
 	Methods   []methodSelector // method selectors, including those reached through local callables

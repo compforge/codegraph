@@ -89,6 +89,9 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	// Graph locations retain distinct per-name identities for Go siblings.
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
+		if _, literal := expressions[d.Span].(*ast.FuncLit); literal && d.Kind == "function" {
+			f.RecordFunctionLiteral(i)
+		}
 		if d.Kind == "field" && !embedded[d.NameSpan.Start] || d.Kind == "variable" || d.Kind == "constant" {
 			d.Start = d.NameSpan.Start
 		}
@@ -100,11 +103,16 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 			c.Blocked = true
 			continue
 		}
-		fun, args := goTypeApplication(n.Fun)
+		fun, args := goTypeApplication(ast.Unparen(n.Fun))
 		for _, arg := range args {
 			c.TypeArguments = append(c.TypeArguments, Span{Start: offset(arg.Pos()), End: offset(arg.End())})
 		}
 		switch x := fun.(type) {
+		case *ast.FuncLit:
+			start := offset(x.Pos())
+			c.Name, c.Receiver, c.Blocked = "func", "", true
+			c.NameSpan = Span{Start: start, End: start + len("func")}
+			c.CalleeExpression = Span{Start: start, End: offset(x.End())}
 		case *ast.Ident:
 			c.NameSpan = Span{Start: offset(x.Pos()), End: offset(x.End())}
 			c.Name = x.Name

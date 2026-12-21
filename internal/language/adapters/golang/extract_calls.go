@@ -76,10 +76,11 @@ func goTypeHint(e ast.Expr) (string, string) {
 // Keep type syntax distinct from value syntax: T[K] may instantiate a type,
 // while values[K] selects an element. Range variables are explicit projections.
 type goBindings struct {
-	imports []Import
-	fset    *token.FileSet
-	values  map[*ast.Object][]goAssignment
-	guards  map[*ast.Object]*ast.TypeSwitchStmt
+	imports  []Import
+	fset     *token.FileSet
+	values   map[*ast.Object][]goAssignment
+	guards   map[*ast.Object]*ast.TypeSwitchStmt
+	unstable map[*ast.Object]bool // storage can change independently of its initializer
 }
 
 type goAssignment struct {
@@ -163,10 +164,14 @@ func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*as
 func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.Expr) *GoType, hints *usageHints) []CallTarget {
 	var targets []CallTarget
 	seen := map[*ast.Object]bool{}
-	var visit func(ast.Expr)
-	visit = func(expr ast.Expr) {
+	var visit func(ast.Expr, bool)
+	visit = func(expr ast.Expr, stable bool) {
 		callee, _ := goTypeApplication(ast.Unparen(expr))
 		switch e := callee.(type) {
+		case *ast.FuncLit:
+			if stable {
+				hints.Literal = assignments.at(e)
+			}
 		case *ast.Ident:
 			if e.Obj == nil || e.Obj.Kind == ast.Fun {
 				targets = append(targets, CallTarget{NameSpan: assignments.at(e), Name: e.Name, Kind: "function", Basis: "callable_binding"})
@@ -176,9 +181,11 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 				return
 			}
 			seen[e.Obj] = true
-			for _, v := range assignments.values[e.Obj] {
+			values := assignments.values[e.Obj]
+			stable = stable && len(values) == 1 && !assignments.unstable[e.Obj]
+			for _, v := range values {
 				if v.Result == 0 {
-					visit(v.Expr)
+					visit(v.Expr, stable)
 				}
 			}
 		case *ast.SelectorExpr:
@@ -205,7 +212,7 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 			}
 		}
 	}
-	visit(expr)
+	visit(expr, true)
 	return targets
 }
 
@@ -247,27 +254,42 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 	}
 }
 
-func (b goBindings) at(id *ast.Ident) Span {
-	return Span{Start: b.fset.Position(id.Pos()).Offset, End: b.fset.Position(id.End()).Offset}
+func (b goBindings) at(expr ast.Expr) Span {
+	return Span{Start: b.fset.Position(expr.Pos()).Offset, End: b.fset.Position(expr.End()).Offset}
 }
 
 func goAssignments(file *ast.File, fset *token.FileSet, imports []Import) goBindings {
-	assignments := goBindings{fset: fset, imports: imports, values: map[*ast.Object][]goAssignment{}, guards: map[*ast.Object]*ast.TypeSwitchStmt{}}
+	assignments := goBindings{
+		fset: fset, imports: imports,
+		values:   map[*ast.Object][]goAssignment{},
+		guards:   map[*ast.Object]*ast.TypeSwitchStmt{},
+		unstable: map[*ast.Object]bool{},
+	}
 	record := func(names []ast.Expr, values []ast.Expr) {
 		tuple := false
 		if len(values) == 1 && len(names) > 1 {
 			_, tuple = values[0].(*ast.CallExpr)
 		}
 		for i, lhs := range names {
-			id, ok := lhs.(*ast.Ident)
+			id, ok := ast.Unparen(lhs).(*ast.Ident)
 			if !ok || id.Obj == nil || assignments.guards[id.Obj] != nil {
 				continue
+			}
+			// Only a local initializer establishes a stable source. A single
+			// later write may be conditional, and package storage is shared.
+			if id.Obj.Pos() != id.Pos() || file.Scope.Lookup(id.Name) == id.Obj {
+				assignments.unstable[id.Obj] = true
 			}
 			if tuple {
 				assignments.values[id.Obj] = append(assignments.values[id.Obj], goAssignment{values[0], i})
 			} else if i < len(values) {
 				assignments.values[id.Obj] = append(assignments.values[id.Obj], goAssignment{values[i], 0})
 			}
+		}
+	}
+	addressTaken := func(expr ast.Expr) {
+		if id, ok := ast.Unparen(expr).(*ast.Ident); ok && id.Obj != nil {
+			assignments.unstable[id.Obj] = true
 		}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -280,6 +302,18 @@ func goAssignments(file *ast.File, fset *token.FileSet, imports []Import) goBind
 			}
 		case *ast.AssignStmt:
 			record(n.Lhs, n.Rhs)
+		case *ast.RangeStmt:
+			if n.Tok == token.ASSIGN {
+				record([]ast.Expr{n.Key, n.Value}, nil)
+			}
+		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				addressTaken(n.X)
+			}
+		case *ast.SelectorExpr:
+			// A method call or method value may implicitly take &f for
+			// a pointer receiver. Method sets are not available here.
+			addressTaken(n.X)
 		case *ast.ValueSpec:
 			names := make([]ast.Expr, len(n.Names))
 			for i, name := range n.Names {
