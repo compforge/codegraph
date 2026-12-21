@@ -3,47 +3,52 @@ package golang
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"path"
+	"strconv"
+	"time"
 
-	gts "github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
-	canopy "m31labs.dev/canopy/pkg/facts"
-
-	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Adapter struct{}
 
-func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	program, err := syntax.FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactCalls|canopy.FactImports, entry)
-	if err != nil {
+// Extract uses one Go syntax tree for declarations, lexical binding and calls.
+// +spec=The parse budget applies to parsing only. go/parser cannot be interrupted,
+// so check both sides of the call and discard late or incomplete trees.
+// +link=component://docs/compiler.md
+func Extract(ctx context.Context, f ir.Facts, timeout time.Duration) (ir.Facts, error) {
+	parseCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := parseCtx.Err(); err != nil {
 		return f, err
 	}
-	facts := program.Extract(tree)
-	// Declaration rules omit blank names, including padding fields.
-	blankEntry := entry
-	blankEntry.TagsQuery = `(field_declaration name: (field_identifier) @name @definition.field (#eq? @name "_"))`
-	blanks, err := syntax.Outline(ctx, Facts{Language: f.Language, Source: f.Source}, tree, blankEntry)
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, f.Path, f.Source, parser.ParseComments)
+	if expired := parseCtx.Err(); expired != nil {
+		return f, expired
+	}
 	if err != nil {
-		return f, err
+		return f, fmt.Errorf("parse %s: incomplete syntax tree: %w", f.Path, err)
 	}
-	f.Declarations = append(f.Declarations, blanks.Declarations...)
-	for _, c := range facts.Calls {
-		f.Calls = append(f.Calls, Call{Name: c.Name, NameSpan: Span{Start: int(c.NameStartByte), End: int(c.NameEndByte)}, Receiver: c.Receiver, Span: Span{Start: int(c.StartByte), End: int(c.EndByte)}})
-	}
-	for _, i := range facts.Imports {
-		if i.Kind == "package" {
-			f.Package = i.Name
-			f.PackageSpan = Span{Start: int(i.StartByte), End: int(i.EndByte)}
-			continue
+	f.Package = file.Name.Name
+	f.PackageSpan = Span{Start: fset.Position(file.Package).Offset, End: fset.Position(file.Name.End()).Offset}
+	for _, spec := range file.Imports {
+		name, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			return f, fmt.Errorf("parse %s: invalid import: %w", f.Path, err)
 		}
-		f.Imports = append(f.Imports, Import{Alias: i.Alias, Path: i.Path, Binding: i.Name, Span: Span{Start: int(i.StartByte), End: int(i.EndByte)}})
+		imp := Import{Path: name, Binding: path.Base(name), Span: Span{Start: fset.Position(spec.Pos()).Offset, End: fset.Position(spec.End()).Offset}}
+		if spec.Name != nil {
+			imp.Alias = spec.Name.Name
+		}
+		f.Imports = append(f.Imports, imp)
 	}
 	if bytes.Contains(f.Source, []byte("//go:embed")) {
 		f.Issues = append(f.Issues, Issue{Code: "unsupported_resource", Message: "go:embed dependencies are not resolved", Subject: "resources", Span: Span{End: len(f.Source)}})
 	}
-	if err := enrichGo(&f, tree, facts); err != nil {
-		return f, err
-	}
-	markGoEntrypoints(&f, facts.Signatures)
+	extractGo(&f, file, fset)
 	return f, ctx.Err()
 }

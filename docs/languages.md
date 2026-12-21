@@ -20,7 +20,7 @@ grammar 可用不表示语义完整。具体类别与语言覆盖以实际注册
 Graph 通过 encloses 和声明位置保留词法嵌套，通过 contains 保留语义成员归属。
 消费侧从节点和关系生成文件 outline，见 [从 Graph 读取文件结构](query.md#从-graph-读取文件结构)。
 
-Go、Python 和 JS/TS 消费 Canopy `pkg/facts` 的声明、签名与调用参数事实，并投影名称和成员归属。
+Go 从标准库 AST 提取声明和签名。Python 和 JS/TS 消费 Canopy `pkg/facts` 的声明、签名与调用参数事实，并投影名称和成员归属。
 通用适配器复用注册的声明 query 与 Outline；上游尚未覆盖的范围保留有界补充。
 结构视图覆盖图已接纳的声明，query 遗漏及未支持的结构由 BuildReport 说明。
 
@@ -101,8 +101,7 @@ Go 函数字面量以 `func` 关键字定位，作为独立的 Function 拥有�
 选择方法时可能隐式取址，例如 `f.Swap(cb)` 或 `swap := f.Swap`。提取时尚未解析方法集，因此对这类接收者保守地按取址处理。
 这种检查覆盖整个函数，包括嵌套闭包中对捕获变量的写入。它不区分重赋值前后的调用。
 
-调用回调形参时，Go 按 Canopy 的参数顺序登记[跨函数值流](analysis.md#跨函数值流)。
-Canopy 暂未提供 Go 函数字面量的形参位置，这部分由已有的 Go AST 补齐。
+调用回调形参时，Go 按 AST 中函数声明和函数字面量的参数顺序登记[跨函数值流](analysis.md#跨函数值流)。
 例如 `func Run(f func()){ defer func(){ f() }() }` 和 `Run(load)` 让闭包里的 `f()` 获得指向 `load` 的推测调用边。
 支持具名包函数、字面量、稳定局部复制和形参转发。形参签名本身只提供类型信息。
 被调函数或方法须有固定参数表，实参与形参数量须一致。方法表达式显式传入接收者，位置无法对齐时保留调用缺口。
@@ -136,8 +135,7 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 判断只使用被调用名称的绑定。参数中的调用、遮蔽类型名的局部函数值仍独立解析。
 补入其他文件后，按本轮绑定重新判断。
 
-`F[T](x)` 和 `pkg.F[A, B](x)` 沿用同一分类规则。Canopy 在赋值、返回等位置可能省略被语法树归为
-类型转换的单参数应用。适配器用已有的 Go AST 按完整范围补齐缺失位置，避免重复记录嵌套调用。
+`F[T](x)` 和 `pkg.F[A, B](x)` 沿用同一分类规则。适配器从 Go AST 的 `CallExpr` 提取应用和类型实参，按完整范围区分嵌套调用。
 单个方括号也可能表示索引。局部绑定能证明 `handlers[i]` 是元素访问时，不把 `handlers` 当作被调用的函数。
 跨文件名称在单文件提取时可能仍有歧义。
 
@@ -716,7 +714,38 @@ node semantics/typescript/declarations.mjs \
 没有 `exports` 的包使用目录或相对子路径解析。多个公开入口可共用声明文件。
 未导出、没有声明或指向包外的入口会报错。编译声明时只读取可达的声明和包清单，忽略通配模块、可选方法及非公开成员。
 调用方负责选择与快照一致的版本和声明依赖。脚本检查语法，未验证所有声明引用都能解析。
-Go 构图只接收显式提供的摘要，不依赖 Node.js，也不扫描工作目录。
+Go 构图只使用显式传入的材料，不依赖 Node.js，也不扫描工作目录。
+
+**同时准备声明摘要和 checker 输入。** 加上 `--environment`，让两种分析复用相同的公开入口。
+例如，在已准备好锁定依赖的项目中运行以下命令。生成器路径以 CodeGraph 仓库为基准。
+
+```sh
+node semantics/typescript/declarations.mjs --environment \
+  --project app/tsconfig.json --project tests/tsconfig.json \
+  --node-modules ./node_modules > environment.json
+```
+
+```go
+// import "github.com/compforge/codegraph/semantics/typescript/tsgo"
+var env tsgo.Environment
+if err := json.Unmarshal(data, &env); err != nil {
+    return err
+}
+opts.ResolutionContext.TypeScriptDeclarations = &env.Declarations
+opts.ResolutionContext.TypeScriptProvider = tsgo.New(env.Project)
+```
+
+- 生成器只打包声明编译实际读取的安装目录内的声明文件和包清单。应用源码只用于选择入口。
+  依赖内容会进入 JSON，请按依赖材料管理文件和缓存，避免将其提交到仓库。
+- 该模式需要一个 `--node-modules` 目录。显式声明和声明依赖必须在此范围内。
+  自动加载各项目 `compilerOptions.types` 共同指定且能在该目录的 `@types` 中解析的入口。
+  生成器保留这些入口通过三斜线 `reference types` 指令传递引用的声明入口，避免两个编译器按各自版本选择不同的 `typesVersions`。
+  项目有自定义 `typeRoots` 或未列出 `types` 时，不为整组项目推断公共类型包。
+  如需不同的全局类型环境，请分别生成并使用。
+- 源码、仓内清单和显式导入决定仍由构图方提供。[仓内入口](compiler.md#编译器提供的接收者类型)随每轮构建重算。
+  生成器不会复制完整的 `tsconfig`。checker 对整个构建生效，下面的 `Root` 只限定声明摘要。
+
+**只使用声明摘要。** 不传 `--environment` 时，输出格式保持不变。
 
 ```go
 var env codegraph.TypeScriptDeclarations

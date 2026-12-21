@@ -183,7 +183,7 @@ func (lookup *goSelector) members(ctx context.Context, receivers []*GoType) ([]g
 		for _, target := range targets {
 			// An ineligible pointer method still shadows deeper declarations.
 			d := files[target.Path].Declarations[target.Declaration]
-			if !target.addressable && d.Method != nil && len(d.Method.Receiver) == 1 && d.Method.Receiver[0].Pointer {
+			if sig := method(d); !target.addressable && sig != nil && sig.pointer {
 				continue
 			}
 			key := memberKey{target.Ref, target.frame}

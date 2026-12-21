@@ -3,6 +3,7 @@ package python
 import (
 	"context"
 	"strings"
+	"time"
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
@@ -11,14 +12,35 @@ import (
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/internal/pass"
 )
 
 type Adapter struct{}
 
-func (Adapter) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	dialect := &Dialect{}
+// Extract gets lexical classifications from the compiler. The syntax
+// projection also supplies precise token ranges, comments and control flow.
+func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error) {
+	if err := ctx.Err(); err != nil {
+		return f, err
+	}
+	if timeout <= 0 {
+		return f, context.DeadlineExceeded
+	}
+	start := time.Now()
+	blocks := compileScopes(f)
+	if err := ctx.Err(); err != nil {
+		return f, err
+	}
+	if timeout -= time.Since(start); timeout <= 0 {
+		return f, context.DeadlineExceeded
+	}
+	dialect := &Dialect{blocks: blocks}
+	return adapters.FromTree(dialect.extract)(ctx, f, timeout)
+}
+
+func (dialect *Dialect) extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
 	f, facts, err := (syntax.ModuleExtractor{Dialect: dialect}).Extract(ctx, f, tree, entry)
 	if err == nil {
 		retainCapturedLocals(&f)

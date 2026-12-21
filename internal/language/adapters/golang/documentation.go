@@ -5,60 +5,14 @@ import (
 	"go/ast"
 	"go/token"
 
+	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func attachGoDocumentation(f *Facts, file *ast.File, fset *token.FileSet) {
-	byName := map[int][]int{}
-	for i, d := range f.Declarations {
-		byName[d.NameSpan.Start] = append(byName[d.NameSpan.Start], i)
-	}
-	attach := func(names []*ast.Ident, doc *ast.CommentGroup) {
-		for _, name := range names {
-			for _, i := range byName[fset.Position(name.Pos()).Offset] {
-				f.Declarations[i].Comments = comments(doc, fset)
-				f.Declarations[i].Documentation = documentation(f, doc, fset)
-			}
-		}
-	}
-	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncDecl:
-			attach([]*ast.Ident{n.Name}, n.Doc)
-		case *ast.GenDecl:
-			for _, spec := range n.Specs {
-				switch spec := spec.(type) {
-				case *ast.TypeSpec:
-					attach([]*ast.Ident{spec.Name}, declarationDoc(spec.Doc, n.Doc, len(n.Specs)))
-				case *ast.ValueSpec:
-					attach(spec.Names, declarationDoc(spec.Doc, n.Doc, len(n.Specs)))
-				}
-			}
-		case *ast.Field:
-			if len(n.Names) > 0 {
-				attach(n.Names, n.Doc)
-				// Blank padding fields are absent from declaration facts; their
-				// name-only query capture needs this enclosing syntax range.
-				for _, name := range n.Names {
-					if name.Name != "_" {
-						continue
-					}
-					for _, i := range byName[fset.Position(name.Pos()).Offset] {
-						f.Declarations[i].End = fset.Position(n.End()).Offset
-						f.Declarations[i].SignatureSpan = Span{Start: fset.Position(n.Pos()).Offset, End: fset.Position(n.End()).Offset}
-					}
-				}
-			} else {
-				for i, d := range f.Declarations {
-					if d.Start == fset.Position(n.Pos()).Offset && d.End == fset.Position(n.End()).Offset {
-						f.Declarations[i].Comments = comments(n.Doc, fset)
-						f.Declarations[i].Documentation = documentation(f, n.Doc, fset)
-					}
-				}
-			}
-		}
-		return true
-	})
+func (b goBindings) declare(f *Facts, d Declaration, doc *ast.CommentGroup) {
+	d.Comments = comments(doc, b.fset)
+	d.Documentation = documentation(f, doc, b.fset)
+	f.Declarations = append(f.Declarations, d)
 }
 
 func documentation(f *Facts, group *ast.CommentGroup, fset *token.FileSet) []ir.Documentation {
@@ -89,4 +43,16 @@ func declarationDoc(spec, group *ast.CommentGroup, groupSize int) *ast.CommentGr
 		return group
 	}
 	return spec
+}
+
+func comments(group *ast.CommentGroup, fset *token.FileSet) []Comment {
+	if group == nil {
+		return nil
+	}
+	var out []Comment
+	for _, c := range group.List {
+		base := fset.Position(c.Pos()).Offset
+		out = append(out, syntax.ParseMarkers(c.Text, base)...)
+	}
+	return out
 }

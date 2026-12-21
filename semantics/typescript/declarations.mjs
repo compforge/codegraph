@@ -161,13 +161,14 @@ function diagnosticError(file, diagnostic) {
 // +spec=The project's root files are the entire search space. Reading
 // literal module names must not resolve imports or execute source code.
 // +link=component://docs/languages.md#声明环境
-function projectImports(projects, selected) {
+function projectImports(projects, selected, environment) {
   const files = new Set();
   for (const project of new Set(projects.map(path => resolve(path)))) {
     const config = ts.getParsedCommandLineOfConfigFile(project, {}, {
       ...ts.sys, onUnRecoverableConfigFileDiagnostic: d => diagnosticError(project, d),
     });
     if (config.errors.length) diagnosticError(project, config.errors[0]);
+    environment?.configure(config.options);
     for (const file of config.fileNames) {
       if (!declarationFile.test(file) && /\.(?:[jt]sx?|[cm][jt]s)$/.test(file)) files.add(file);
     }
@@ -232,7 +233,7 @@ function installedManifest(root, name) {
   return manifest;
 }
 
-function declarationInputs(entries, { project = [], package: manifests = [], "node-modules": roots = [] }) {
+function declarationInputs(entries, { project = [], package: manifests = [], "node-modules": roots = [] }, environment) {
   const inputs = entries.map(entry => {
     const split = entry.indexOf("=");
     return [split < 0 ? "" : entry.slice(0, split), resolve(entry.slice(split + 1))];
@@ -269,7 +270,10 @@ function declarationInputs(entries, { project = [], package: manifests = [], "no
       if (manifest) register(manifest, name);
     }
     return packages.has(name);
-  });
+  }, environment);
+  for (const path of environment?.ambient() ?? []) {
+    if (!inputs.some(([name, file]) => !name && file === path)) inputs.push(["", path]);
+  }
   // Positional manifests constrain the version without opting their
   // packages into automatic discovery.
   const owners = new Map(packages);
@@ -292,6 +296,100 @@ export function declarations(entries, selection = {}) {
   return compileDeclarations(entries, selection).summary;
 }
 
+// +spec=The checker receives only the declarations and package metadata
+// read by this compilation under the explicit installation directory.
+// +link=component://docs/languages.md#声明环境
+function checkerProject(host, options, selection) {
+  const roots = selection["node-modules"];
+  if (roots?.length !== 1) throw new Error("--environment requires one --node-modules directory");
+  const root = resolve(roots[0]);
+  const real = realpathSync(root);
+  options.typeRoots = [resolve(root, "@types")];
+  const library = dirname(ts.getDefaultLibFilePath(options));
+  const project = { files: Object.create(null), roots: [], paths: Object.create(null) };
+  const inside = (base, path) => {
+    const part = relative(base, path);
+    return part && part.split(sep)[0] !== ".." && !isAbsolute(part);
+  };
+  // TypeScript may canonicalize an entry before passing it back to the
+  // host. Keep virtual names relative to the spelling used for that read.
+  const base = path => inside(root, path) ? root : inside(real, path) ? real : undefined;
+  function key(path) {
+    const dir = base(path);
+    if (!dir || !inside(real, realpathSync(path))) {
+      throw new Error("Declaration outside --node-modules: " + path);
+    }
+    const name = relative(dir, path).split(sep).join("/");
+    if (name.includes("\\")) throw new Error("Invalid virtual file name " + name);
+    return name;
+  }
+  const isLibrary = path => dirname(path) === library && /^lib\..*\.d\.ts$/.test(basename(path));
+  const exists = host.fileExists;
+  host.fileExists = path => {
+    if (isLibrary(path)) return exists(path);
+    if (!base(path) || !exists(path)) return false;
+    key(path);
+    return true;
+  };
+  host.readFile = path => {
+    if (!host.fileExists(path)) return undefined;
+    if (isLibrary(path)) return ts.sys.readFile(path);
+    const name = key(path);
+    return project.files[name] ??= ts.sys.readFile(path);
+  };
+  let types;
+  const ambientRoots = new Set();
+  return {
+    // +why=The two compilers may choose different typesVersions entries.
+    // Follow only type directives reachable from selected ambient roots.
+    // Iteration over the set includes newly discovered roots and stops on cycles.
+    finish(program) {
+      const reachable = new Set();
+      for (const path of ambientRoots) {
+        const source = program.getSourceFile(path);
+        if (!source) throw new Error("Missing ambient declaration " + path);
+        reachable.add(source);
+      }
+      for (const source of reachable) {
+        for (const ref of source.referencedFiles) {
+          const file = program.getSourceFileFromReference(source, ref);
+          if (file) reachable.add(file);
+        }
+        program.forEachResolvedModule(({ resolvedModule }) => {
+          const file = resolvedModule && program.getSourceFile(resolvedModule.resolvedFileName);
+          if (file) reachable.add(file);
+        }, source);
+        program.forEachResolvedTypeReferenceDirective(({ resolvedTypeReferenceDirective: ref }) => {
+          const file = ref && program.getSourceFile(ref.resolvedFileName);
+          if (!file) return;
+          reachable.add(file);
+          ambientRoots.add(file.fileName);
+        }, source);
+      }
+      project.roots = [...ambientRoots].map(key);
+      return project;
+    },
+    // One shared environment must not expose one project's globals to
+    // another. Only common, explicitly named ambient packages are eligible.
+    configure(config) {
+      const requested = new Set(config.typeRoots ? [] : config.types ?? []);
+      types = types ? new Set([...types].filter(name => requested.has(name))) : requested;
+    },
+    *ambient() {
+      for (const name of types ?? []) {
+        if (!packagePattern.test(name)) continue;
+        const { resolvedTypeReferenceDirective: decl } = ts.resolveTypeReferenceDirective(name, undefined, options, host);
+        if (decl?.resolvedFileName) yield decl.resolvedFileName;
+      }
+    },
+    entry(name, path) {
+      const file = key(path);
+      if (!name) ambientRoots.add(path);
+      else project.paths[name] = ["/node_modules/" + file];
+    },
+  };
+}
+
 const typesPerDeclaration = 256;
 
 function compileDeclarations(entries, selection) {
@@ -304,18 +402,20 @@ function compileDeclarations(entries, selection) {
   const allowed = p => declarationFile.test(p) || basename(p) === "package.json";
   host.fileExists = p => allowed(p) && ts.sys.fileExists(p);
   host.readFile = p => allowed(p) ? ts.sys.readFile(p) : undefined;
+  const environment = selection.environment ? checkerProject(host, options, selection) : undefined;
   const files = new Set();
   const named = new Map();
-  for (const [name, input] of declarationInputs(entries, selection)) {
+  for (const [name, input] of declarationInputs(entries, selection, environment)) {
     const path = name && basename(input) === "package.json" ? packageEntry(name, input, options, host) : input;
     if (!declarationFile.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
     // Several public specifiers may point to the same declaration file.
     if (named.has(name) || (!name && files.has(path))) throw new Error("Duplicate entry " + (name || input));
+    environment?.entry(name, path);
     files.add(path);
     if (name) named.set(name, path);
   }
   if (!files.size) {
-    throw new Error("Usage: node declarations.mjs [--project tsconfig.json [--package path/package.json] [--node-modules directory]] " +
+    throw new Error("Usage: node declarations.mjs [--environment] [--project tsconfig.json [--package path/package.json] [--node-modules directory]] " +
       "[[module=]path.d.ts | module=path/package.json ...]");
   }
   const program = ts.createProgram([...files], options, host);
@@ -656,21 +756,22 @@ function compileDeclarations(entries, selection) {
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }
   shareOverloadResults(types, overloadGroups);
-  return { summary: { globals, modules, types }, truncated };
+  return { summary: { globals, modules, types }, truncated, project: environment?.finish(program) };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
+      environment: { type: "boolean" },
       project: { type: "string", multiple: true },
       package: { type: "string", multiple: true },
       "node-modules": { type: "string", multiple: true },
     },
   });
-  const { summary, truncated } = compileDeclarations(positionals, values);
+  const { summary, truncated, project } = compileDeclarations(positionals, values);
   if (truncated) {
     process.stderr.write(`Warning: ${truncated} type references truncated at ${typesPerDeclaration} types per declaration\n`);
   }
-  process.stdout.write(JSON.stringify(summary) + "\n");
+  process.stdout.write(JSON.stringify(project ? { declarations: summary, project } : summary) + "\n");
 }

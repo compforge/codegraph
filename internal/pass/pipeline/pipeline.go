@@ -96,6 +96,7 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.TypeNarrowing),
 		b.languagePass(pass.Inference))
 	b.add("reference resolution",
+		b.languagePass(pass.MemberEvidence),
 		b.languagePass(pass.Members),
 		b.languagePass(pass.References))
 	b.add("call resolution",

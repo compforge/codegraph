@@ -18,12 +18,27 @@ type Policy interface {
 // +link=component://docs/compiler.md
 func ResolveImports(f ir.Facts, resolution ir.ResolutionContext, resolve func(string, string) (ir.ImportResolution, bool)) {
 	for _, imp := range f.Imports {
-		if _, supplied := resolution.Import(f, imp); supplied || imp.Dynamic {
+		if imp.Dynamic {
 			continue
 		}
-		if match, ok := resolve(f.Path, imp.Path); ok {
-			resolution.Imports[imp.Key(f.Path)] = match
+		explicit, supplied := resolution.Import(f, imp)
+		if supplied && (explicit.Confidence != ir.Exact || len(explicit.Targets) != 1) {
+			continue
 		}
+		match, ok := resolve(f.Path, imp.Path)
+		if !ok {
+			continue
+		}
+		if supplied {
+			// A per-use decision can reuse an independently proven project
+			// mapping, but never export its own override to other files.
+			if !match.ProjectWide || len(match.Targets) != 1 || explicit.Targets[0] != match.Targets[0] {
+				continue
+			}
+			explicit.ProjectWide = true
+			match = explicit
+		}
+		resolution.Imports[imp.Key(f.Path)] = match
 	}
 }
 

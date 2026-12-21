@@ -17,6 +17,30 @@ Frontend 提取单文件事实。Semantic Analysis 解析名称，沿控制流�
 Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、聚类权重和检索排序由消费者选择，
 这些策略不参与判定一次调用能否绑定到某个声明。
 
+### 局部编译
+
+**局部编译（Partial Compilation）是 CodeGraph 的一等能力。** 调用方可以只提供同一快照中的一个或几个文件。
+每份源码 Document 仍提供完整内容。即使仓库其余部分不可用，CodeGraph 也能从已接纳的材料构建 Semantic IR，
+由图后端发布有证据的依赖。局部图中查不到某条边，不能据此断定整个仓库没有这条依赖。
+
+输入范围和[分析级别](#分析目标与执行计划)可以独立选择。例如，单个文件可以用 `O2` 追踪局部调用，
+整个仓库也可以用 `O0` 提取声明。所有范围共用同一条 Pipeline。
+
+| 同一快照中逐次提供的 Go 文件 | 默认分析下，同一处 `Work()` 的绑定 |
+|---|---|
+| 仅 `entry.go`，其中有 `func entry() { Work() }` | 保留调用位置，尚无目标 |
+| 加入同包的 `work.go`，其中定义了 `Work` | 精确绑定到该声明（`Exact`） |
+| 再加入同包的 `other.go`，也定义了 `Work` | 两个声明都成为候选（`Constrained`），撤销原先的唯一性判断 |
+
+[补料测试](../references_test.go)验证调用位置的身份保持稳定，旧图仍可查询。每次构建可以复用未变文件的 Facts，
+但要按本轮材料和解析上下文重新绑定。增加材料也可能使某条边消失，例如 Python 的
+[包边界变化](../tests/semantics/python_import_paths_test.go)会改变导入目标。
+
+语言适配器调用编译器 SDK 时也要遵守这个边界。只使用本轮接纳的源码、调用方显式提供的环境和内置库，
+尊重显式导入约束。依赖缺失时保留能独立确定的事实，不能把编译器错误恢复产生的类型当作绑定证据。
+外部签名可辅助推导，仓内依赖的端点仍须来自本轮材料。若构建取消、执行失败或超出预算，
+[保留上一次成功发布的结果](build.md#取消与容量)。
+
 ### 编译阶段与术语
 
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
@@ -138,6 +162,53 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 补入仓内模块或更新显式映射后，重新求解这些使用位置。
 分析报告按来源汇总使用位置，图中只发布有仓内端点的依赖。
 见[标准库类型模型](languages.md#标准库类型模型)和[语义环境测试](../tests/semantics/semantic_environment_test.go)。
+
+### 编译器提供的接收者类型
+
+例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
+在类型推导之后、引用和调用绑定之前，TypeScript 和 TSX 适配器默认在
+[`member evidence` Pass](pass.md#编译顺序) 中向编译器查询仍然缺少接收者类型的位置。
+[tsgo](../semantics/typescript/tsgo/provider.go) 使用第三方 Go SDK `github.com/buke/typescript-go-internal/v7`。
+根包会链接这个 SDK。[生成声明环境](languages.md#声明环境)可以同时准备共享分析用的声明摘要和 checker 用的虚拟项目。
+也可以直接提供虚拟项目。
+
+```go
+// import "github.com/compforge/codegraph/semantics/typescript/tsgo"
+opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
+    Files: map[string]string{"models/index.d.ts": "export declare function read(): number"},
+    Paths: map[string][]string{"@models": {"../node_modules/models/index.d.ts"}},
+})
+```
+
+`tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 TS 和 TSX 源码放到虚拟目录
+`/src`，合用一个单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
+两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
+
+当本轮接纳的 `package.json` 把包名或子路径唯一映射到仓内源码时，适配器将这个入口交给 checker。
+例如，`"exports": {"./api": "./api.ts"}` 让 `@demo/core/api` 指向本轮的 `lib/api.ts`。
+只给某个导入位置指定目标，不能把它推广到其他文件。调用方显式指定的精确或通配路径优先，
+解析冲突时仍由下述检查拒绝证据。配置推导的依赖保持 `Constrained`，不会因此升级为 `Exact`。
+[补料测试](../semantics/typescript/tsgo/provider_test.go)覆盖缺清单、补入清单和同名包冲突。
+
+编译器使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
+默认环境只使用仓内源码及内嵌声明。补料或调用 `SetResolutionContext` 后，
+下次构建会重新查询。`O0` 或没有待查成员时跳过 checker。
+
+查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。
+只有成员声明全部来自内嵌标准库时，才接纳 `string`、`number`、`boolean` 或元素未知的数组。
+已有类型和成员选择保持原样。`any`、`unknown` 或位置不匹配时保留缺口。
+对于直接的标识符和属性访问链，变量或属性存在多份声明，或声明位置有绑定错误时，也保留缺口。
+对于调用方显式指定的导入，只有编译器解析到同一份唯一且确定的仓内文件时才能采用它的证据。
+若指定目标为空、存在歧义或解析不一致，该文件及其传递导入方均沿用常规分析结果。
+此检查不验证整个项目的类型正确性。
+对于 `load().save()`，当 `load` 直接导入自另一文件的唯一非泛型函数声明，且返回类型有显式标注时，
+checker 可以求出条件类型对应的类。共享名称绑定必须指向同一个函数声明，冲突导入和重导出保留缺口。只接纳该类直接声明的唯一实例方法，并按路径和类名的字节区间回查本轮声明。
+这样可以避开同名类、泛型实参冲突和可被改写的函数值。适配器把类型写入 `ir.ValueGraph`，
+共享成员求解器生成 `ir.Selection`，再由引用和调用绑定生成依赖。编译器对象与外部声明不会成为图的端点。
+[回归测试](../semantics/typescript/tsgo/provider_test.go)同时核对实参中的跨文件调用。
+
+查询位置及成员求解消耗 `TypeSteps`。调用方需要单独控制补充文件的规模，
+SDK 内部构建和检查开销不计入该预算。可在创建 Program 前后及遍历期间取消，单次 SDK 操作需等待返回。
 
 ### 从用例提炼共享语义
 

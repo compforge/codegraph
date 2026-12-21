@@ -1,0 +1,37 @@
+package pkg
+
+import "context"
+
+// MemberSite locates one property access. Both half-open ranges are UTF-8
+// byte offsets into sources[Path]. StartByte and EndByte cover the name.
+type MemberSite struct {
+	Path, Name                         string
+	StartByte, EndByte                 int
+	ReceiverStartByte, ReceiverEndByte int
+}
+
+// ReceiverProject contains the admitted sources and explicit import constraints.
+// Workspace maps a manifest-backed package specifier to its admitted source.
+// Imports constrains individual documents and takes precedence over Workspace.
+// An empty target forbids assuming a resolution for that specifier.
+type ReceiverProject struct {
+	Sources   map[string]string
+	Imports   map[string]map[string]string
+	Workspace map[string]string
+}
+
+// ReceiverType identifies either an intrinsic or the name of an admitted
+// class declaration and the imported function returning that class.
+// Locations cover declaration names. CalleeEndByte ends the identifier
+// starting at MemberSite.ReceiverStartByte.
+type ReceiverType struct {
+	Builtin         string
+	Class, Function Location
+	CalleeEndByte   int
+}
+
+// ReceiverProvider checks unresolved members against the current admitted
+// sources. Inputs are read-only. Report only proven sites. Builtins are
+// "string", "number", "boolean" or "?[]" (unknown element).
+// Providers must be safe to reuse across concurrent builds.
+type ReceiverProvider func(ctx context.Context, project ReceiverProject, sites []MemberSite) (map[MemberSite]ReceiverType, error)

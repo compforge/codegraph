@@ -18,18 +18,18 @@ type registration struct {
 
 // A compilation owns all mutable state. Adapters are shared across snapshots.
 var registrations = []registration{
-	{"go", adapters.Adapter{Extractor: golang.Adapter{}, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
-	{"python", adapters.Adapter{Extractor: python.Adapter{}, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
+	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Passes: golang.Passes(), Describe: golang.Describe}},
+	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Passes: python.Passes(), Describe: python.Describe}},
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
 	ecmascriptRegistration("tsx"),
-	{"gomod", adapters.Adapter{Extractor: project.Adapter{}, Organizer: project.Adapter{}, Describe: project.Describe}},
-	{"toml", adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
-	{"json", adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}},
+	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}},
+	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
+	{"json", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
 }
 
 func ecmascriptRegistration(language string) registration {
-	return registration{language, adapters.Adapter{Extractor: ecmascript.Adapter{}, Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
+	return registration{language, adapters.Adapter{Extractor: adapters.FromTree(ecmascript.Adapter{}.Extract), Organizer: ecmascript.Adapter{}, Passes: ecmascript.Passes(language), Describe: ecmascript.Describe}}
 }
 func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
@@ -37,7 +37,7 @@ func Lookup(name string) adapters.Adapter {
 			return r.adapter
 		}
 	}
-	return adapters.Adapter{Extractor: generic.Adapter{}, Describe: generic.Describe}
+	return adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}
 }
 func Registered() []string {
 	var names []string

@@ -15,6 +15,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // Builder collects complete Facts for one source snapshot and publishes a new
@@ -298,6 +299,9 @@ func defaults(o *Options) error {
 // loads files: only supplied Facts can become graph endpoints. Omitted imports
 // use language defaults; an explicit empty Targets list means known unresolved.
 type ResolutionContext struct {
+	// TypeScriptProvider overrides the default in-memory TS/TSX checker.
+	// Use semantics/typescript/tsgo.New with an explicit virtual project.
+	TypeScriptProvider pkg.ReceiverProvider `json:"-"`
 	// TypeScriptDeclarations supplies opt-in external evidence for TS and TSX.
 	TypeScriptDeclarations *TypeScriptDeclarations
 	// GoModules maps snapshot-relative module roots to module import paths.
@@ -320,6 +324,7 @@ type ImportResolution struct {
 
 func compileResolution(context ResolutionContext, limit int) (ir.ResolutionContext, error) {
 	out := ir.ResolutionContext{GoModules: map[string]string{}, Imports: map[ir.ImportKey]ir.ImportResolution{}}
+	out.TypeScriptProvider = context.TypeScriptProvider
 	used := len(context.GoModules)
 	for root, module := range context.GoModules {
 		if !fs.ValidPath(root) || strings.TrimSpace(module) == "" {

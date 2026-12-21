@@ -14,7 +14,10 @@ CodeGraph 提供静态代码的**符号依赖视图**，重点描述声明之间
 图中保留所在函数对 `count` 的调用。被捕获的局部变量有跨函数的依赖意义，仍可作为独立节点。
 
 它运行在调用方进程内，无需独立数据库服务，也不要求源码落盘。
-语法解析基于 [gotreesitter](https://github.com/odvcencio/gotreesitter)，一个纯 Go 实现的 tree-sitter 运行时。
+[局部编译（Partial Compilation）](docs/compiler.md#局部编译)只需要调用方提供的材料。
+Go 使用标准库解析器，Python 用 gopy 分析词法作用域，TS 和 TSX 用 TypeScript checker 补充接收者类型。
+[gotreesitter](https://github.com/odvcencio/gotreesitter) 和 Canopy 提供共享语法事实与兜底解析。
+图后端复用 GoGraph 执行 Cypher 查询和社区分析。
 
 ## 解决什么问题
 
@@ -39,8 +42,11 @@ Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 将相关清单和配置与源码一起提交，帮助解析[仓内跨模块依赖](docs/build.md#仓内目标与外部依赖)。无需提供第三方库或标准库源码。
 
-**一次构建，三层查询。** `Build` 接受已选定的材料，`BuildLocal` 还可以从候选材料中补入
-两个种子文件之间的中间文件或直接上下游。通过只读 Cypher 查询声明的调用、继承和实现，或沿 `depends_on` 查询文件与目录依赖。
+**[局部编译](docs/compiler.md#局部编译)。** 从一个文件就能开始。缺少定义时可以保留调用位置，补入文件后重新解析目标。
+`Build` 接受已选定的材料，`BuildLocal` 还可以从候选材料中补入
+两个种子文件之间的中间文件或直接上下游。
+
+**一次构建，三层查询。** 通过只读 Cypher 查询声明的调用、继承和实现，或沿 `depends_on` 查询文件与目录依赖。
 聚合边保留原始关系 ID，可回查每个发生位置。
 见[构图与补料](docs/build.md)、[三层模型](docs/graph.md)和[查询示例](docs/query.md)。
 

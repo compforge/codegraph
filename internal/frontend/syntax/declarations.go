@@ -17,10 +17,6 @@ const BindingPattern = "binding_pattern"
 func declarationRules(entry grammars.LangEntry) []canopy.DeclarationRule {
 	rules := canopy.DeclarationRules(entry)
 	switch entry.Name {
-	case "go":
-		rules = append(rules,
-			canopy.DeclarationRule{NodeType: "var_spec", Kind: "variable", NameField: "name", NameNodeType: "identifier"},
-			canopy.DeclarationRule{NodeType: "const_spec", Kind: "constant", NameField: "name", NameNodeType: "identifier"})
 	case "javascript", "typescript", "tsx":
 		// Preserve local and namespace bindings with the same upstream selectors.
 		for i, rule := range rules {
@@ -143,7 +139,7 @@ func Declarations(f *Facts, facts canopy.FactSet) {
 			}
 			// Signature rows correct legacy method captures in modifier grammars.
 			f.Declarations[i].Name = s.Name
-		} else if s.NodeType != "variable_declarator" && !(f.Language == "go" && s.NodeType == "method_elem" && s.Container == "") {
+		} else if s.NodeType != "variable_declarator" {
 			add(Declaration{Name: s.Name, Kind: s.Kind, Callable: s.NodeType == "pair", Parent: -1, NameSpan: name,
 				Span: Span{Start: int(s.StartByte), End: int(s.EndByte)}})
 		}

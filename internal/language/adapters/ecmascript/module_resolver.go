@@ -76,7 +76,7 @@ func (s ModuleResolver) Resolve(from, spec string) (ir.ImportResolution, bool) {
 	if target == "" {
 		return ir.ImportResolution{}, false
 	}
-	return ir.ImportResolution{Targets: []string{target}, Confidence: ir.Constrained, Basis: basis}, true
+	return ir.ImportResolution{Targets: []string{target}, Confidence: ir.Constrained, Basis: basis, ProjectWide: !strings.HasPrefix(spec, ".")}, true
 }
 
 func (s ModuleResolver) resolve(from, spec string) (string, string) {

@@ -33,7 +33,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	var events []string
 	lookup := func(name string) adapters.Adapter {
 		passes := pass.Set{}
-		for _, id := range []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.MemberFlow, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles} {
+		for _, id := range []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.MemberFlow, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.MemberEvidence, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles} {
 			passes[id] = func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 				events = append(events, string(id)+":"+name)
 				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
@@ -65,7 +65,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := model.Index
-	want := []string{"organize:alpha", "organize:beta", "control flow:alpha", "control flow:beta", "reaching definitions:alpha", "reaching definitions:beta", "module targets:alpha", "module targets:beta", "exports:alpha", "exports:beta", "imports:alpha", "imports:beta", "receivers:alpha", "receivers:beta", "heritage:alpha", "heritage:beta", "contracts:alpha", "contracts:beta", "names:alpha", "names:beta", "signatures:alpha", "signatures:beta", "callables:alpha", "callables:beta", "member flow:alpha", "member flow:beta", "guard operands:alpha", "guard operands:beta", "flow conditions:alpha", "flow conditions:beta", "type narrowing:alpha", "type narrowing:beta", "inference:alpha", "inference:beta", "members:alpha", "members:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta", "type roles:alpha", "type roles:beta"}
+	want := []string{"organize:alpha", "organize:beta", "control flow:alpha", "control flow:beta", "reaching definitions:alpha", "reaching definitions:beta", "module targets:alpha", "module targets:beta", "exports:alpha", "exports:beta", "imports:alpha", "imports:beta", "receivers:alpha", "receivers:beta", "heritage:alpha", "heritage:beta", "contracts:alpha", "contracts:beta", "names:alpha", "names:beta", "signatures:alpha", "signatures:beta", "callables:alpha", "callables:beta", "member flow:alpha", "member flow:beta", "guard operands:alpha", "guard operands:beta", "flow conditions:alpha", "flow conditions:beta", "type narrowing:alpha", "type narrowing:beta", "inference:alpha", "inference:beta", "member evidence:alpha", "member evidence:beta", "members:alpha", "members:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta", "type roles:alpha", "type roles:beta"}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("pass barriers: %v", events)
 	}
@@ -89,7 +89,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
-	for _, id := range []string{"organize", "module targets", "control flow", "reaching definitions", "exports", "imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "member flow", "guard operands", "flow conditions", "type narrowing", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles", "cancel", "nodes", "edges"} {
+	for _, id := range []string{"organize", "module targets", "control flow", "reaching definitions", "exports", "imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "member flow", "guard operands", "flow conditions", "type narrowing", "inference", "member evidence", "members", "references", "calls", "arguments", "dispatch", "type roles", "cancel", "nodes", "edges"} {
 		t.Run(id, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

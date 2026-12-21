@@ -1,17 +1,8 @@
 package golang
 
-import canopy "m31labs.dev/canopy/pkg/facts"
+import "go/ast"
 
-// +why=Runtime entry classification consumes grammar-owned signatures; consumers own entry filtering.
-func markGoEntrypoints(f *Facts, signatures []canopy.SignatureFact) {
-	entries := map[int]bool{}
-	for _, s := range signatures {
-		if s.Kind == "function" && len(s.TypeParameters) == 0 && len(s.Parameters) == 0 && len(s.Results) == 0 &&
-			(s.Name == "init" || s.Name == "main" && f.Package == "main") {
-			entries[int(s.StartByte)] = true
-		}
-	}
-	for i := range f.Declarations {
-		f.Declarations[i].Entrypoint = entries[f.Declarations[i].Start]
-	}
+func goEntrypoint(pkg string, fn *ast.FuncDecl) bool {
+	return fn.Recv == nil && fn.Type.TypeParams.NumFields() == 0 && fn.Type.Params.NumFields() == 0 && fn.Type.Results.NumFields() == 0 &&
+		(fn.Name.Name == "init" || fn.Name.Name == "main" && pkg == "main")
 }

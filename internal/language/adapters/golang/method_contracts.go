@@ -7,7 +7,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
-	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 type interfaceContract struct {
@@ -110,13 +109,13 @@ func (c interfaceContract) match(ctx context.Context, index *ir.Index, owner Ref
 		if !found.IsDeclaration() {
 			return edges, nil
 		}
-		got := index.Files[found.Path].Declarations[found.Declaration].Method
-		quality := compareSignature(index, scope, got, want.Method)
+		got := method(index.Files[found.Path].Declarations[found.Declaration])
+		quality := compareSignature(index, scope, got, method(want))
 		if quality == "" {
 			return edges, nil
 		}
 		confidence = confidence.Weaker(quality)
-		if got != nil && len(got.Receiver) == 1 && got.Receiver[0].Pointer {
+		if got != nil && got.pointer {
 			basis = "pointer_method_set"
 		}
 		matches = append(matches, found)
@@ -136,22 +135,19 @@ func (c interfaceContract) match(ctx context.Context, index *ir.Index, owner Ref
 }
 
 // A missing type binding leaves a candidate. Only a proved conflict rules it out.
-func compareSignature(index *ir.Index, scope ir.Namespace, got, want *canopy.SignatureFact) ir.Confidence {
-	if got == nil || want == nil || len(got.Receiver) != 1 {
+func compareSignature(index *ir.Index, scope ir.Namespace, got, want *methodSignature) ir.Confidence {
+	if got == nil || want == nil {
 		return ir.Speculative
 	}
-	if len(got.Parameters) != len(want.Parameters) || len(got.Results) != len(want.Results) {
+	if got.variadic != want.variadic || len(got.parameters) != len(want.parameters) || len(got.results) != len(want.results) {
 		return ""
 	}
 	result := ir.Constrained
-	for _, pair := range [][2][]canopy.ParameterFact{{got.Parameters, want.Parameters}, {got.Results, want.Results}} {
+	for _, pair := range [][2][]string{{got.parameters, want.parameters}, {got.results, want.results}} {
 		for i, a := range pair[0] {
 			b := pair[1][i]
-			if a.Variadic != b.Variadic {
-				return ""
-			}
-			left, builtinA := signatureType(index, scope, a.Type)
-			right, builtinB := signatureType(index, scope, b.Type)
+			left, builtinA := signatureType(index, scope, a)
+			right, builtinB := signatureType(index, scope, b)
 			switch {
 			case !left.IsDeclaration() && builtinA == nil, !right.IsDeclaration() && builtinB == nil:
 				result = ir.Speculative

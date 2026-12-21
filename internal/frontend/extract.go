@@ -25,7 +25,7 @@ func DocumentOnly(name string, source []byte) ir.Facts {
 	return ir.Facts{Path: name, Source: source, LineStarts: lineStarts(source)}
 }
 
-// Extract releases the syntax tree before returning detached facts. Language
+// Extract delegates parsing and lowering to the selected frontend. Language
 // detection is registry-driven; language-specific binding rules never leak into
 // the graph model or the batch publication path.
 //
@@ -41,20 +41,5 @@ func Extract(ctx context.Context, name string, source []byte, timeout time.Durat
 		return f, fmt.Errorf("no grammar for %s", name)
 	}
 	f.Language = entry.Name
-	parseCtx, cancel := context.WithTimeout(ctx, timeout)
-	tree, err := entry.ParseStrict(parseCtx, source)
-	cancel()
-	if tree != nil {
-		defer tree.Release()
-	}
-	if err != nil {
-		return f, fmt.Errorf("parse %s: %w", name, err)
-	}
-	if err := ctx.Err(); err != nil {
-		return f, err
-	}
-	if tree == nil || tree.RootNode() == nil || tree.RootNode().HasErrorOrMissing() {
-		return f, fmt.Errorf("parse %s: incomplete syntax tree", name)
-	}
-	return language.Lookup(f.Language).Extractor.Extract(ctx, f, tree, *entry)
+	return language.Lookup(f.Language).Extractor(ctx, f, timeout)
 }
