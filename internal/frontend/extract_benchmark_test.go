@@ -13,7 +13,6 @@ func BenchmarkExtract(b *testing.B) {
 		{"app.go", "package p\nfunc Work() {}\nfunc Entry() { Work() }\n"},
 		{"app.py", "def work():\n    pass\ndef entry():\n    work()\n"},
 		{"app.ts", "function work() {}\nfunction entry() { work(); }\n"},
-		{"app.rs", "fn work() {}\nfn entry() { work(); }\n"},
 	} {
 		b.Run(tc.path, func(b *testing.B) {
 			source := []byte(tc.source)

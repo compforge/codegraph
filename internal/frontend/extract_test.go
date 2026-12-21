@@ -6,9 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	gts "github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // +case:id=parse_context_budget,desc=`Caller cancellation and document parse budget`,expect=`Context error without accepting parsed facts`
@@ -38,49 +35,13 @@ func TestExtractContextAndBudget(t *testing.T) {
 	}
 }
 
-// +case:id=parse_cancel_before_tokenization,desc=`Caller cancels while the token source is created`,expect=`No tokens consumed and context.Canceled returned`
-func TestExtractCancellationDuringParserSetup(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	base := grammars.DetectLanguageByName("c")
-	entry := *base
-	entry.Name = "codegraph_cancel_test"
-	entry.Extensions = []string{".codegraph_cancel_test"}
-	entry.Shebangs = nil
-	var tokens *countedTokens
-	entry.TokenSourceFactory = func(source []byte, lang *gts.Language) gts.TokenSource {
-		tokens = &countedTokens{TokenSource: base.TokenSourceFactory(source, lang)}
-		cancel()
-		return tokens
-	}
-	grammars.Register(entry)
-	_, err := Extract(ctx, "input.codegraph_cancel_test", []byte("int value;\n"), time.Second)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("Extract() error = %v, want context.Canceled", err)
-	}
-	if tokens == nil || tokens.count != 0 {
-		t.Fatalf("token source = %+v, want initialized source with no tokens consumed", tokens)
-	}
-}
-
-type countedTokens struct {
-	gts.TokenSource
-	count int
-}
-
-func (s *countedTokens) Next() gts.Token {
-	s.count++
-	return s.TokenSource.Next()
-}
-
 func TestExtractStrictParseRoutes(t *testing.T) {
 	for _, tt := range []struct {
 		path   string
 		source string
 	}{
 		{"main.go", "package main\nfunc main() {}\n"},
-		{"types.go", "package p; type T struct { X int }"},
-		{"main.c", "int main(void) { return 0; }\n"},
+		{"app.py", "def work():\n    pass\n"}, {"app.ts", "export const work = () => 1"}, {"types.go", "package p; type T struct { X int }"},
 	} {
 		t.Run(tt.path, func(t *testing.T) {
 			facts, err := Extract(context.Background(), tt.path, []byte(tt.source), time.Second)

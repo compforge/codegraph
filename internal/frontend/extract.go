@@ -36,10 +36,9 @@ func Extract(ctx context.Context, name string, source []byte, timeout time.Durat
 	if err := ctx.Err(); err != nil {
 		return f, err
 	}
-	entry := language.Detect(name)
-	if entry == nil {
-		return f, fmt.Errorf("no grammar for %s", name)
+	f.Language = language.Detect(name)
+	if f.Language == "" {
+		return f, fmt.Errorf("no language adapter for %s", name)
 	}
-	f.Language = entry.Name
 	return language.Lookup(f.Language).Extractor(ctx, f, timeout)
 }

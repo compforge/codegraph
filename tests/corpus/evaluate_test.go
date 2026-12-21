@@ -103,7 +103,7 @@ func evaluate(o *oracle, a observed) evaluation {
 		}
 		for _, i := range f.Imports {
 			// Import facts can locate the module token or its containing statement.
-			// CPython aliases and tree-sitter statements have different spans;
+			// CPython aliases and import statements have different spans;
 			// require the same module path and nested ranges, never nearby text.
 			key := location(i.Location).key()
 			for k, expected := range o.Imports {

@@ -6,7 +6,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
-	canopy "m31labs.dev/canopy/pkg/facts"
 )
 
 // Start at each bound parent, not at the declaring class, where the new method
@@ -58,8 +57,8 @@ func methodRelations(ctx context.Context, g *ir.Graph, paths []string, limit int
 
 // Structural candidates only. TypeScript allows a method to ignore trailing
 // arguments. Generic substitution and structural assignability require type checking.
-func compatibleMethods(impl, base *canopy.SignatureFact) bool {
-	if base == nil || len(impl.TypeParameters) != 0 || len(base.TypeParameters) != 0 {
+func compatibleMethods(impl, base *ir.MethodSignature) bool {
+	if base == nil || impl.Generic || base.Generic {
 		return false
 	}
 	for i, p := range impl.Parameters {
@@ -74,8 +73,5 @@ func compatibleMethods(impl, base *canopy.SignatureFact) bool {
 			return false
 		}
 	}
-	if len(impl.Results) == 0 || len(base.Results) == 0 {
-		return true
-	}
-	return base.Results[0].Type == "void" || impl.Results[0].Type == base.Results[0].Type
+	return impl.Result == "" || base.Result == "" || base.Result == "void" || impl.Result == base.Result
 }

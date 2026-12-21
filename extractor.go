@@ -116,8 +116,8 @@ func (e *Extractor) Submit(ctx context.Context, doc Document) pond.ResultTask[Fa
 }
 
 // ExtractionCache reuses detached single-document facts across Graphs. It never
-// retains bound relationships or graph state. The caller owns its lifetime;
-// keep the grammar registry unchanged while sharing it. It is safe for concurrent
+// retains bound relationships or graph state. The caller owns its lifetime.
+// It is safe for concurrent
 // Graphs, but concurrent misses may extract independently.
 // Capacity bounds retained document versions and their source bytes, not total
 // heap usage. A full cache skips new entries without changing build behavior.
@@ -193,9 +193,9 @@ func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ir.
 	var facts ir.Facts
 	if document.isLink() {
 		facts = documentFacts(document)
-	} else if language.Detect(document.Path) == nil {
+	} else if language.Detect(document.Path) == "" {
 		facts = frontend.DocumentOnly(document.Path, bytes.Clone(document.Content))
-		facts.Issues = append(facts.Issues, ir.Issue{Code: "unsupported_language", Message: "no registered grammar for file", Subject: "document", Span: ir.Span{End: len(document.Content)}})
+		facts.Issues = append(facts.Issues, ir.Issue{Code: "unsupported_language", Message: "no language adapter for file", Subject: "document", Span: ir.Span{End: len(document.Content)}})
 	} else {
 		if parseObserver != nil {
 			parseObserver(document.Path)

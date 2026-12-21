@@ -1,35 +1,51 @@
 package syntax
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"github.com/compforge/codegraph/internal/ir"
+)
 
-func (x ModuleExtractor) hasVisibleImport(f *Facts, name, receiver string, span Span, space ir.BindingSpace) bool {
-	local := name
-	if receiver != "" {
-		local = receiver
-	}
-	// Extraction records possible import syntax. Linking to a specific item
-	// requires the later reaching definitions pass.
-	if site, ok := x.lexical.InlineImport(span); ok {
-		b := f.Imports[site.Import].Bindings[site.Binding]
-		return b.Namespace == (receiver != "") && b.Local == local
-	}
-	for _, b := range x.lexical.LookupIn(local, span, space) {
-		if b.Kind == "import" && f.Imports[b.Item.Import].Bindings[b.Item.Binding].Namespace == (receiver != "") {
-			return true
+func BindModuleReferences(f *Facts) {
+	callees := make(map[ir.Span]bool, len(f.Calls))
+	for i := range f.Calls {
+		c := &f.Calls[i]
+		if c.Name != "" {
+			callees[c.NameSpan] = true
+		}
+		if c.Blocked {
+			continue
+		}
+		name := c.Receiver
+		if name == "" {
+			name = c.Name
+		}
+		visible := f.Lexical.LookupIn(name, c.NameSpan, ir.ValueSpace)
+		c.Imported = ir.HasImport(visible)
+		if c.Receiver != "" && !c.Imported {
+			c.Blocked = true
+			if len(visible) == 1 {
+				for _, hint := range visible[0].Hints {
+					hint.Name = c.Name
+					c.Targets = append(c.Targets, hint)
+				}
+			}
+			if len(c.Targets) == 0 {
+				c.Targets = []ir.CallTarget{{Name: c.Name, Kind: "method", Basis: "method_name"}}
+			}
+		} else if c.Receiver == "" && (c.Imported || len(visible) == 1 && visible[0].Target >= 0 && f.Declarations[visible[0].Target].Kind == "class") {
+			c.Targets = []ir.CallTarget{{Name: c.Name, Kind: "constructor", Basis: "class_call"}}
 		}
 	}
-	return false
-}
-
-func (x ModuleExtractor) bindModuleReferences(f *Facts) {
 	for i := range f.References {
 		r := &f.References[i]
+		if callees[r.Span] && r.Kind == ir.NameUse {
+			r.Kind = ir.CallTargetUse
+		}
 		if r.Member && r.Receiver == "" {
 			f.RecordLocal(r.Span, -1)
 			continue
 		}
 		if r.Receiver != "" {
-			visible := x.lexical.LookupIn(r.Receiver, r.Span, r.Space().Root(r.Receiver))
+			visible := f.Lexical.LookupIn(r.Receiver, r.Span, r.Space().Root(r.Receiver))
 			if len(visible) > 0 && !ir.HasImport(visible) {
 				f.RecordLocal(r.Span, -1)
 			}

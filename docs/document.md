@@ -13,7 +13,7 @@ CodeGraph 只分析显式提供的材料，使相同输入的结果不受本机 
 ## 材料类别与语法格式
 
 Document、Directory 在图中分别使用 `Document`、`Directory` NodeKind，联系由 RelationKind 表达。
-物料分类统一保存于 Tags。[图投影](graph.md) 的 DocumentKind 和 DirectoryKind 只描述视图节点。Language 描述 grammar，Gitlink
+物料分类统一保存于 Tags。[图投影](graph.md) 的 DocumentKind 和 DirectoryKind 只描述视图节点。Language 记录语言适配器名称，Gitlink
 保存调用方提供的子模块 commit，Symlink 保存原始目标路径。两种链接分别带 gitlink / symlink 标签，
 跳过格式分类和语法解析，不因路径类似源码而带 source 标签；直接路径角色标签仍然累加。
 
@@ -44,7 +44,7 @@ Directory 不具有源码 Location，其路径可通过 Node.Path 或 Cypher 的
 TestTag、DependencyTag、BuildOutputTag、CacheTag、MinifiedTag、ToolingTag、ConfigTag，以及 SourceTag、DocumentationTag、ResourceTag、BinaryTag、ArchiveTag、SymlinkTag、GitlinkTag，也允许调用方定义新值。
 CodeGraph 负责执行分类规则并在节点上保存标签；如何分类、标签在业务中意味着什么，以及如何处理已标记材料，由调用方决定。
 `TagRule{Name, Pattern, Languages}` 按规范化路径应用 Go 正则；规则可以匹配 Document 和 Directory。
-可选 `Languages` 以现有 `Language(path)` 的 grammar 名称限制匹配，空列表不限制；它只识别路径，不加载 parser。
+可选 `Languages` 以现有 `Language(path)` 返回的适配器名称限制匹配，空列表不限制；它只识别路径，不加载 parser。
 内置 `BuiltinTagRules()` 是可替换的默认策略，覆盖清单、常见生成文件、测试素材、依赖、构建输出、缓存、压缩资源、仓库配置及开发工具材料。
 
 Directory 和 Document 共享四种信号。Confirm 表示证据足以确认，Veto 表示证据足以排除。
@@ -66,7 +66,7 @@ Support 和 Oppose 分别提供支持与反对的依据，具体组合由每个 
 | C / C++ | `*.pb-c.c`、`*.pb-c.h`、`*.pb.cc`、`*.pb.h`（包含 `*.grpc.pb.cc/h`） |
 | JavaScript / TypeScript / CSS | `*.js.map`、`*.jsx.map`、`*.mjs.map`、`*.cjs.map`、`*.css.map`、`*.d.ts.map`、`*.d.mts.map`、`*.d.cts.map` |
 
-规则只检查路径，不依赖 grammar 或读取文件头；它表达命名约定，不证明文件由某次构建产生。
+规则只检查路径，无需调用语言适配器或读取文件头；它表达命名约定，不证明文件由某次构建产生。
 普通 `.js`、`.d.ts`、`.pyi` 和含义不明的 `.map` 不因此自动带 generated 标签；其他语言或生成器可追加 TagRule。
 例如 `devloop/dist/hooks/runtime.js.map` 带 `build_output` 和 `generated`；生成源码可以同时带 `source`。
 标签本身不排除材料；显式使用 `AnalysisAdmission()` 时，其已有 generated 排除策略会覆盖这些新增匹配。
@@ -174,7 +174,7 @@ LinksTo 不属于源码语义的 IsDependency 集合，材料依赖消费者显�
 例如 `package.json` 提供项目名和入口，`tsconfig.json` 可以提供输出布局。`manifest` 标签只描述路径分类。
 清单如何影响绑定与外部依赖判断见[构图上下文](build.md#清单与构图上下文)。
 
-`go.mod`、`pyproject.toml` 和 `package.json` 分别复用 gotreesitter 的 gomod、toml、json grammar。
+`go.mod`、`pyproject.toml` 和 `package.json` 分别使用 `x/mod/modfile`、`go-toml/v2` 和 `encoding/json`。
 格式适配器从语法树提取脱离 parser 的元数据，发布到 Document 的 Manifest 属性，保留名称与版本的
 源码位置。直接声明的项目名、版本及 project、build-system、workspace 结构存在性可查询；
 依赖约束、版本求解、构建执行及动态版本计算不在该能力范围内。
@@ -214,8 +214,8 @@ codegraph.Document{
 }
 ```
 
-注册 grammar 的源码由语言适配器提取事实；解析能力与关系绑定能力分别声明。
-没有 grammar 时仍保留 Document 节点，并以 unsupported_language 报告覆盖缺口，
+适配器从支持的源码中提取事实。解析能力与关系绑定能力分别声明。
+没有语言适配器时仍保留 Document 节点，并以 unsupported_language 报告覆盖缺口，
 保留路径结构，不产生语言声明与语义关系。是否纳入非代码材料由调用方选择。
 源码解析失败同样保留材料身份及文档级诊断，不补造声明。
 
@@ -227,7 +227,7 @@ Facts 保留完整只读构图材料，可跨快照复用；公开字段用于�
 Builder 的材料提交接口也支持 `Options.ExtractionCache`。缓存身份包含逻辑路径、
 材料类型及内容摘要，保留独立于 parser 的原始事实；每个快照仍重新组织和绑定关系。
 缓存由调用方限定生命周期、文档版本数和源码字节容量，达到容量后正常提取而不新增缓存。
-缓存命中不绕过 Graph 的范围、接纳及构建预算；共享期间 grammar 注册应保持不变。
+缓存命中不绕过 Graph 的范围、接纳及构建预算；语言注册表只读。
 
 ### 声明文档与 Marker
 
@@ -255,7 +255,7 @@ codegraph.Document{
 
 Content 必须为空，commit 为完整的 40 或 64 位十六进制对象 ID。
 Extract 返回带 Gitlink 的事实；入图后仍是 Document，可通过 Node.Gitlink 或 n.gitlink 查询版本。
-此材料不需要 grammar，也不产生 unsupported_language；其位置仅标识逻辑路径，字节范围为空。
+此材料不需要语言适配器，也不产生 unsupported_language；其位置仅标识逻辑路径，字节范围为空。
 
 ### 导入如何连接
 

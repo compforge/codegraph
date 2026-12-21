@@ -5,24 +5,24 @@
 
 ## 查询能力
 
-| API | 表达的信息 |
-|---|---|
-| Language(path) | 路径对应的注册 grammar |
-| Languages() | 已注册的 grammar 名称，不加载全部 parser |
-| Capabilities() | 内置语言适配器的组织、声明、使用位置、关系、文档、marker 与限制 |
-| Capabilities("rust", "java") | 按需查询其他注册语言的 outline 能力；未知名称不返回能力 |
+自 1.14.4 起，源码前端只支持 Go、Python 和 TypeScript 系列（含 TSX、JavaScript）。
+`Language(path)` 返回匹配的适配器名，未知路径返回空字符串。`Languages()` 同时列出清单读取器。
+`Capabilities()` 描述可产生的事实类别。未注册的语言没有能力条目。
+材料处理见 [Document 契约](document.md)。
 
-grammar 可用不表示语义完整。具体类别与语言覆盖以实际注册项、契约测试及本次 BuildReport 为准。
-没有 grammar 的材料处理见 [Document 契约](document.md)。
+### SDK 迁移范围
+
+单文件声明、导入、显式导出、具名引用和调用优先使用 SDK 语法节点。
+暂缺的能力包括部分 Python 复杂绑定与控制流、JS/TS 回调和计算属性、类型传播及跨语句缩窄。
+缺失关系不能作为无依赖的证明。以下细分规则说明共享分析能消费的证据及回归目标，
+当前前端能提供的证据以[前端说明](frontend.md)和实际构建结果为准。
 
 ## 文件结构
 
 Graph 通过 encloses 和声明位置保留词法嵌套，通过 contains 保留语义成员归属。
 消费侧从节点和关系生成文件 outline，见 [从 Graph 读取文件结构](query.md#从-graph-读取文件结构)。
 
-Go 从标准库 AST 提取声明和签名。Python 和 JS/TS 消费 Canopy `pkg/facts` 的声明、签名与调用参数事实，并投影名称和成员归属。
-通用适配器复用注册的声明 query 与 Outline；上游尚未覆盖的范围保留有界补充。
-结构视图覆盖图已接纳的声明，query 遗漏及未支持的结构由 BuildReport 说明。
+各适配器从 SDK 节点获取声明和名称位置，按词法嵌套建立所有权。
 
 ## 声明文档
 
@@ -34,7 +34,7 @@ Go 从标准库 AST 提取声明和签名。Python 和 JS/TS 消费 Canopy `pkg/
 | Go | AST 关联的声明、字段和接口方法前置文档注释；单项声明可继承组注释，多项组注释不分配给某个成员；不提取行尾注释 |
 | Python | 类和函数体的首条普通字符串表达式，包括嵌套、decorator、async、括号和相邻字符串；排除 bytes、f-string、后续字符串与模块 docstring |
 | JS / TS / TSX | 已提取声明紧邻的独立 JSDoc 块，支持 export、ambient 和单项变量声明包装；排除空行分隔、行尾及多项变量语句的共享注释 |
-| 其他 grammar | 尚未提供普通文档提取，Documentation 为 false |
+| 其他语言 | 尚未提供普通文档提取，Documentation 为 false |
 
 源码原文及坐标契约见 [查询示例](query.md#读取声明文档)。空列表表示当前提取规则没有得到文档，
 不能据此判断源码在所有文档约定下都没有说明。
@@ -62,7 +62,7 @@ Go、Python、JS / TS / TSX 共同登记 `calls`、`reads`、`writes`、`uses_ty
 动态基类表达式保留角色与原文，不求值；未解析基类/接口的角色不依赖目标是否入图。
 非字面量动态导入保存 dynamic 项和原文；默认导出表达式没有已保留声明时保存 Export 和诊断。
 只含静态导入和带模块路径的转导出的文件直接由 SDK 解析，支持 `export type *`。
-混合文件仍需共享解析器提供其他事实，任一必需语法树不完整时按解析缺口处理。Annotation 支持受语言适配器限制，Java 等只有声明能力的语言尚未提供修饰关系。
+含声明与模块语句的文件也由同一个 SDK 解析。
 
 imports 连接语言组织单元，具名导入及显式转导出还可连接最终声明。
 模块绑定供引用、调用及显式类型关系共用；候选模块或目标的不确定性沿转导出链保留。
@@ -281,7 +281,7 @@ import 事实保存绑定名及语句挂靠。结构是语言中立的，当前�
 
 [TypeScript Go SDK](../internal/language/adapters/ecmascript/syntax.go)解析 JS、TS 和 TSX 的模块语法，
 从 AST 取得导入路径、别名、类型空间限制和导出修饰符。字符串转义由 SDK 解码，证据保留原文的 UTF-8 字节范围。
-混合文件按名称位置关联共享解析器提供的声明，避免注释改变声明边界或将初始化表达式内的声明误当作导出。
+混合文件按名称位置关联同一 SDK 提供的声明，避免注释改变声明边界或将初始化表达式内的声明误当作导出。
 [转导出测试](../tests/semantics/module_bindings_test.go)验证类型通配符可以转发类型，不能授予运行时调用目标。
 文件以 Module 组织顶层声明；具名、default、namespace import 及显式 re-export 链连接已加载目标。
 显式导出优先于星号转导出，星号转导出不传播 default。循环和重复路径由[模块导出表](analysis.md#模块导出表)统一求解。
@@ -336,7 +336,7 @@ TypeScript 的接口和类型别名提供类型，函数、变量和参数提供
 索引签名 `[key: string]: Item` 中的 `key` 只为索引命名，`table[key]` 中的 `key` 才读取值。
 类型谓词 `item is Item` 的左侧读取形参，右侧查找类型。
 对象字面量的普通键定义属性，简写和计算属性中的值表达式贡献引用。解构的属性名独立于局部绑定。
-对变量声明中的解构，Canopy 提供各绑定名的范围。CodeGraph 用这些名字处理遮蔽和类型传播，
+对变量声明中的解构，SDK 提供各绑定名的范围。CodeGraph 用这些名字处理遮蔽和类型传播，
 初始化表达式产生的依赖归属外围声明。共享同一初始化表达式的绑定名不单独发布为 Variable 节点。
 在 `const {label} = item` 和 `const {label: text} = item` 中，`label` 都是对 `item` 的属性读取，
 前者同时声明局部变量 `label`，后者声明 `text`。
@@ -403,7 +403,7 @@ TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`�
 显式调用 `create<Row>(value)`、泛型方法和别名链使用同一套[形参替换](analysis.md#泛型实例化)。
 方法自身的类型参数优先绑定自己的显式实参。参数仍未确定时，仅停止依赖该参数的推导。
 TypeScript 和 TSX 的 `T extends Entity` 为成员访问提供[类型参数上界](analysis.md#泛型上界与成员查找)。
-可调用声明优先复用 Canopy 签名，类、接口等声明从类型参数的 `constraint` 提取同一种事实。
+可调用声明优先复用 SDK 签名，类、接口等声明从类型参数的 `constraint` 提取同一种事实。
 `T = Entity` 只声明默认值。无上界的类型参数自身不提供成员，`T & Entity` 仍可使用 `Entity` 的成员。
 
 省略类型实参时，TypeScript 和 TSX 支持从位置确定的值实参做[泛型实参推导](analysis.md#泛型实参推导)。
@@ -433,7 +433,7 @@ TypeScript 和 TSX 的 `T extends Entity` 为成员访问提供[类型参数上�
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，
 精度最高为 `constrained`。`View<Row>` 还可以将 `Row` 传递给 `value`，`View<T>` 中未确定的 `T` 则继续保留。
 
-Canopy 提供类型别名、泛型实参、联合类型分支及字符串字面量。CodeGraph 在类型书写处绑定名称。
+SDK 提供类型别名、泛型实参、联合类型分支及字符串字面量。CodeGraph 在类型书写处绑定名称。
 
 未被遮蔽的 `Pick` 和 `Omit` 可以按成员名限制查找。例如 `type Public<T> = Omit<Job<T>, "reset">`
 保留 `Job.run` 的契约，排除 `reset`。跨文件别名链上的每一层限制都要满足，置信度最高为 `constrained`。
@@ -443,7 +443,7 @@ Canopy 提供类型别名、泛型实参、联合类型分支及字符串字面�
 
 #### 类型断言与上下文
 
-[TS 适配器](../internal/language/adapters/ecmascript/assertions.go)把下列表达式降为[表达式类型](analysis.md#表达式类型)和上下文约束。
+TS 适配器把下列表达式降为[表达式类型](analysis.md#表达式类型)和上下文约束。
 
 | 写法 | 能够提供的证据 |
 |---|---|
@@ -516,7 +516,7 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 见[跨文件用例](../tests/semantics/typescript_flow_test.go)。
 
 `typeof` 与固定字符串的相等、不等比较支持两种操作数顺序，也支持 `switch (typeof x)`。
-[适配器](../internal/language/adapters/ecmascript/predicates.go)把 `"object"` 映射为普通对象、数组和 `null`，
+适配器把 `"object"` 映射为普通对象、数组和 `null`，
 把 `"function"` 单独处理。其余有效标签为 `"string"`、`"number"`、`"boolean"`、`"bigint"`、`"symbol"` 和 `"undefined"`。
 `Array.isArray` 只允许数组。以上规则与空值检查共享[运行时类别](analysis.md#运行时类型检查)。
 动态标签不能提供类别证明。检查 `typeof x.item` 约束该路径的值，不推断整个对象的身份。
@@ -544,7 +544,7 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 只有最后一次展开或未知键之后的显式属性才提供标签，同名属性取最后一次写入。
 标签可以是受支持的字面量或能绑定到字面量的枚举成员。重新赋值、成员写入和路径汇合按相同的控制流规则更新证据。
 
-[`switch`](../internal/language/adapters/ecmascript/switch.go) 只求值一次选择表达式。
+`switch` 只求值一次选择表达式。
 直接比较 `x.kind === Kind.Ready` 和 `switch (x.kind)` 都可以使用跨文件的枚举成员。
 类型位置允许只导入类型，比较和分派需要可见的值。只有唯一绑定且显式以受支持字面量初始化的成员
 才提供标签。不同枚举成员可以有相同的运行时值，不能按成员名排除分支。
@@ -1008,7 +1008,7 @@ ECMAScript 适配器将下列数组方法的回调声明在第一个实参位置
 继承、类字段、多候选、方法返回值、数组迭代和回调推导的证据最多为 `constrained`。
 `typed_member` 表示这条推导路径。缺失类型、未支持的泛型替换与联合类型分支收窄不会触发同名属性搜索。
 
-JS / TS / TSX 从 Canopy 的 `MemberRef` 取得具名成员及其直接接收者的源码范围。
+JS / TS / TSX 从 SDK 的属性访问节点 取得具名成员及其直接接收者的源码范围。
 TS / TSX 的 `await load<T>(x)` 中，调用范围从 `load` 开始，`await` 作用于调用结果。
 调用绑定、实参提取与返回值推导共用这一边界。`(await load)<T>(x)` 则先等待被调用的值，保留括号范围。
 
@@ -1053,7 +1053,7 @@ TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类�
 
 ### 调用参数与资源引用
 
-JS / TS / TSX 复用 Canopy 的调用参数事实，提取函数调用与构造表达式的浅层参数、
+JS / TS / TSX 遍历 SDK 调用节点，提取函数调用与构造表达式的浅层参数、
 源码范围、ESM 绑定或未遮蔽全局身份，保存在 `Facts.Invocations`。具名别名、namespace/default
 导入及局部遮蔽参与绑定；未知目标保留语法事实，不能仅凭名称套用库语义。
 参数保留原文、无转义字符串值、spread 标记和当前模块 URL 语法，不递归执行或求值。
@@ -1066,19 +1066,13 @@ JS / TS / TSX 复用 Canopy 的调用参数事实，提取函数调用与构造�
 
 `Capabilities("gomod", "toml", "json")` 描述清单提取边界；普通 JSON/TOML 文件不自动成为清单。
 go.mod 提取模块名并贡献 Module；pyproject.toml 和 package.json 提取显式项目元数据，
-不创建同名导入命名空间。适配器复用 gotreesitter 语法树，名称和版本保留来源位置。
+不创建同名导入命名空间。适配器使用专用清单解析器，名称和版本保留来源位置。
 支持范围、缺口与查询见 [Manifest 材料](document.md#manifest-材料)。
 
-## 其他 grammar 与扩展
+## 未支持的语言
 
-通过 gotreesitter 的 grammars.Register / RegisterExtension 注册 grammar 后，通用适配器
-使用 tags 和所有权规则提取具体声明、源码贡献及声明内成员。
-grammar 明确提供 body 边界时，声明节点也保留签名。未知声明类别保留诊断；缺少 outline、未支持的类别及关系解析能力分别报告覆盖缺口。
-仅提供 grammar 的语言以 unsupported_resolution 表示引用未覆盖，不使用通用 Symbol 节点兜底。
-
-Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示例见
-[TestRegisteredExtension](../api_test.go)。完整组织与绑定规则需要实现内部阶段接口，
-见[语言接入](#语言接入)。
+Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时报告 `unsupported_language`。
+它们不会阻断同一快照中[其他输入的分析](../multilanguage_test.go)。
 
 ## 声明到图的覆盖契约
 
@@ -1109,8 +1103,7 @@ Java、Rust、C/C++、Ruby 有真实源码声明契约测试；grammar 接入示
 [注册项](../internal/language/registry.go)声明实际能力、限制和[参与的 Pass](pass.md#语言如何选择-pass)，
 不保存跨快照可变状态。适配器在[提取](frontend.md)时借用语法树，分析时将结果写入本轮 [IR](ir.md)。
 
-grammar 识别、清单文件名和扩展名别名由 gotreesitter 注册表统一决定。CodeGraph 注册表只选择语义适配器。
-仅注册 grammar 的语言继续使用通用 outline，报告关系解析覆盖缺口。
+语言识别、清单文件名和扩展名由 CodeGraph 注册表统一选择。
 
 ### 复用编译器库
 

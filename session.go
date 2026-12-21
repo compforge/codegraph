@@ -376,7 +376,7 @@ type factCacheEntry struct {
 // graph state. Results are cached by path and content identity: a later
 // AddDocuments of the same path and content reuses them instead of parsing
 // again, and facts of already loaded documents are projected without parsing.
-// Source documents without a registered grammar yield file-level facts carrying an
+// Source documents without a registered adapter yield file-level facts carrying an
 // unsupported_language issue, mirroring how AddDocuments records them.
 // Links yield only their path and target or commit, without attempting language parsing.
 // +spec=`Exploration extraction never reparses identical snapshot content`
@@ -439,7 +439,7 @@ func (g *session) cachedFacts(document Document) (ir.Facts, bool) {
 // stageDocuments reserves capacity for each extraction window before starting
 // workers. Failed parses release their reservations before the next window, so
 // parallelism does not change which documents fit the existing source budget.
-// Documents without a registered grammar are staged as file-level facts without
+// Documents without a registered adapter are staged as file-level facts without
 // parsing; the file still enters the graph and the coverage gap stays visible
 // as an unsupported_language issue on that file.
 // +spec=`Workers own independent extraction results and never mutate graph maps`

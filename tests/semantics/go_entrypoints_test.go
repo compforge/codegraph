@@ -66,7 +66,7 @@ func main[T any]() {}
 			t.Fatalf("entry lost its declaration: %+v", node)
 		}
 	}
-	for _, language := range []string{"go", "python", "typescript", "rust"} {
+	for _, language := range []string{"go", "python", "typescript", "tsx", "javascript"} {
 		capabilities := codegraph.Capabilities(language)
 		if len(capabilities) != 1 || capabilities[0].Entrypoints != (language == "go") {
 			t.Fatalf("wrong capability: %+v", capabilities)

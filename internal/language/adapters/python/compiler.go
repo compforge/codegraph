@@ -3,7 +3,6 @@ package python
 import (
 	"github.com/tamnd/gopy/ast"
 	"github.com/tamnd/gopy/future"
-	"github.com/tamnd/gopy/parser"
 	"github.com/tamnd/gopy/symtable"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -13,11 +12,7 @@ import (
 // body range: decorators, annotations and default arguments have other scopes.
 type compilerScopes map[int]*symtable.Entry
 
-func compileScopes(f Facts) compilerScopes {
-	mod, err := parser.ParseString(string(f.Source), f.Path, parser.ModeFile)
-	if err != nil {
-		return nil
-	}
+func compileScopes(f Facts, mod ast.Mod) compilerScopes {
 	ff, err := future.FromAST(mod, f.Path)
 	if err != nil {
 		return nil

@@ -27,9 +27,7 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 	m.exported = map[int]bool{}
 	for i, d := range f.Declarations {
 		m.declarations[d.NameSpan] = i
-		if _, literal := d.Extension.(functionLiteral); literal {
-			m.declarations[d.Span] = i
-		}
+
 	}
 	var interfaces []*ast.Node
 	var visit ast.Visitor
@@ -195,7 +193,6 @@ func (m *moduleSyntax) staticItems(f *Facts, stmt *ast.Node) {
 func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 	span := m.span(n)
 	isDefault := ast.IsExportAssignment(n) || ast.HasSyntacticModifier(n, ast.ModifierFlagsDefault)
-	// The SDK and Canopy can attach trailing comments to different nodes.
 	// Match the declared token, never a declaration contained in an initializer.
 	publish := func(site Span) bool {
 		i, ok := m.declarations[site]
@@ -229,9 +226,6 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 		value := ast.SkipParentheses(a.Expression)
 		if ast.IsIdentifier(value) {
 			recordExport(f, "default", value.Text(), span, m.span(value), false)
-			return
-		}
-		if publish(m.span(value)) {
 			return
 		}
 	case n.Name() != nil:

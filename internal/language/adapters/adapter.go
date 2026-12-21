@@ -7,7 +7,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // Extractor owns parsing a document. Only detached single-file facts may escape.
@@ -30,5 +29,5 @@ type Adapter struct {
 	// Passes supplies optional snapshot analyses. Extraction and structure-only
 	// builds need no analysis state.
 	Passes   func() pass.Set
-	Describe func(grammars.LangEntry) Capability
+	Describe func(string) Capability
 }

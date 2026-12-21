@@ -15,8 +15,8 @@ CodeGraph 提供静态代码的**符号依赖视图**，重点描述声明之间
 
 它运行在调用方进程内，无需独立数据库服务，也不要求源码落盘。
 [局部编译（Partial Compilation）](docs/compiler.md#局部编译)只需要调用方提供的材料。
-Go 使用标准库解析器，Python 用 gopy 分析词法作用域，TS 和 TSX 用 TypeScript checker 补充接收者类型。
-[gotreesitter](https://github.com/odvcencio/gotreesitter) 和 Canopy 提供共享语法事实与兜底解析。
+Go 使用标准库解析器，Python 使用 Gopy AST 和符号表，TS、TSX 和 JavaScript 共用 TypeScript Go SDK。
+其他源码语言保留文档身份，暂不提取语法。
 图后端复用 GoGraph 执行 Cypher 查询和社区分析。
 
 ## 解决什么问题
@@ -60,8 +60,7 @@ CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 材料中确定，有些只能提出受名称、导入或类型线索约束的候选。未能解析的仓内目标和分析能力缺口可通过局部诊断定位。
 因此，查到候选值得进一步核实，未查到关系也不能直接解释为仓库中没有关联。
 
-Go、Python、JavaScript、TypeScript、TSX 提供专有的名称绑定与关系解析；其他已注册语法的语言
-主要提供声明结构。不同语言和代码形态的覆盖不同，详见 [语言能力与限制](docs/languages.md)。
+当前 SDK 迁移范围和已知缺口见[语言能力与限制](docs/languages.md)。
 提供 go.mod、pyproject.toml、package.json 可查询清单元数据，go.mod 还参与 Go 模块组织。
 材料路径自动形成 Directory 节点；可配置 TagRule 为文件和目录添加 manifest、generated、dependency
 等多个标签，供消费者选择处理策略。使用方式见 [目录与标签](docs/document.md#directory-与路径标签)。

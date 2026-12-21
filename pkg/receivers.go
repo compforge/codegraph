@@ -23,7 +23,8 @@ type ReceiverProject struct {
 // ReceiverType supplies one proof per site. MemberOrigin (builtin or external)
 // proves only the selected member, with Method distinguishing dispatch from
 // a property read. Alternatively supply a builtin receiver type, or an
-// admitted class declaration and the imported function returning that class.
+// admitted class declaration. For factory calls also supply the imported
+// function returning that class.
 // Locations cover declaration names. CalleeEndByte ends the identifier
 // starting at MemberSite.ReceiverStartByte.
 type ReceiverType struct {

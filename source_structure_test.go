@@ -6,8 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // +case=File outlines are derived from graph declarations and lexical edges, without reading source or parser outlines again.
@@ -19,7 +17,6 @@ func TestGraphSourceStructure(t *testing.T) {
 			"Class Box\n  Method run\n    Function nested\nFunction outside\n"},
 		{"box.ts", "export class Box { run() { function nested() {} } }\nfunction first() {} function second() {}\n",
 			"Class Box\n  Method run\n    Function nested\nFunction first\nFunction second\n"},
-		{"box.rs", "struct Box {}\nfn run() {}\n", "Struct Box\nFunction run\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
@@ -222,7 +219,7 @@ func TestGraphOutlineCoverage(t *testing.T) {
 		{Document{Path: "empty.go", Content: []byte("package p\n")}, ""},
 		{Document{Path: "unknown.zzz", Content: []byte("some text")}, "unsupported_language"},
 		{Document{Path: "sdk", Gitlink: strings.Repeat("a", 40)}, ""},
-		{Document{Path: "data.json", Content: []byte(`{"x":1}`)}, "outline_incomplete"},
+		{Document{Path: "data.json", Content: []byte(`{"x":1}`)}, "unsupported_language"},
 	} {
 		t.Run(tc.doc.Path, func(t *testing.T) {
 			g, report, err := Build(context.Background(), "coverage", []Document{tc.doc}, Options{})
@@ -242,20 +239,5 @@ func TestGraphOutlineCoverage(t *testing.T) {
 				t.Fatal(report)
 			}
 		})
-	}
-}
-
-func TestInvalidOutlineQueryReportsGraphGap(t *testing.T) {
-	entry := *grammars.DetectLanguageByName("python")
-	entry.Name, entry.Extensions = "codegraph-structure-invalid-query", []string{".cgstructureinvalid"}
-	entry.TagsQuery = `(node_that_does_not_exist) @definition.function`
-	grammars.Register(entry)
-	doc := Document{Path: "app.cgstructureinvalid", Content: []byte("def run():\n    pass\n")}
-	g, report, err := Build(context.Background(), "invalid-query", []Document{doc}, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !hasDiagnostic(report, "outline_incomplete") || graphOutline(t, g, doc.Path) != "" {
-		t.Fatalf("query gap missing from published graph report: %+v", report)
 	}
 }

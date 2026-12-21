@@ -7,8 +7,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // All tiers must survive publication, properties, relation values and paths.
@@ -85,102 +83,6 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 	}
 }
 
-// +case=`An omitted declaration preserves unrelated nodes and module facts from other documents`
-func TestOutlineGapPreservesUsableFacts(t *testing.T) {
-	ctx := context.Background()
-	// Deliberately ambiguous query: diagnostics must remain testable when a
-	// real language's previously ambiguous declarations become supported.
-	entry := *grammars.DetectLanguageByName("python")
-	entry.Name, entry.Extensions = "codegraph-conflicting-outline", []string{".cggap"}
-	entry.TagsQuery = `(function_definition name: (identifier) @name) @definition.function
-(function_definition parameters: (parameters (identifier) @name)) @definition.function`
-	grammars.Register(entry)
-	source := "def retry(text):\n    pass\ndef healthy():\n    pass\n"
-	g, err := NewBuilder("rev", Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	document := Document{Path: "agent.cggap", Content: []byte(source)}
-	facts, err := g.AddDocument(ctx, document).Wait()
-	if err != nil {
-		t.Fatal(err)
-	}
-	module := Document{Path: "app.ts", Content: []byte("import { work } from './work'; export { work as task };")}
-	moduleFacts, err := g.AddDocument(ctx, module).Wait()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(moduleFacts.Imports) == 0 || moduleFacts.Exports["task"] != "work" {
-		t.Fatalf("outline gap discarded module facts: %+v", moduleFacts)
-	}
-	if err := g.AddDocuments(ctx, Document{Path: "work.ts", Content: []byte("export function work() {}")}); err != nil {
-		t.Fatal(err)
-	}
-	report, err := g.Wait(ctx)
-	// The generic extension also reports unsupported resolution. This test
-	// isolates the declaration receipt from unrelated capability diagnostics.
-	declarations := func(items []Diagnostic) []Diagnostic {
-		var result []Diagnostic
-		for _, item := range items {
-			if item.Subject == DeclarationsSubject {
-				result = append(result, item)
-			}
-		}
-		return result
-	}
-	report.Diagnostics = declarations(report.Diagnostics)
-	facts.Issues = declarations(facts.Issues)
-	if err != nil || len(report.Diagnostics) != 1 {
-		t.Fatal(report, err)
-	}
-	d := report.Diagnostics[0]
-	if d.Code != "outline_incomplete" || d.Subject != DeclarationsSubject || d.Relation != "" ||
-		d.Outline == nil || d.Outline.OmittedNameConflict != 2 {
-		t.Fatalf("missing structured outline gap: %+v", d)
-	}
-	if d.Location.Path != document.Path || d.Location.StartByte != 0 || d.Location.EndByte != len(source) {
-		t.Fatalf("upstream counters must describe the document, not a guessed declaration: %+v", d.Location)
-	}
-	if len(g.Result().Find(document.Path, Function, "healthy")) != 1 {
-		t.Fatal("unrelated declaration disappeared")
-	}
-	edges := g.Result().RelationsFrom(module.ID(), Imports)
-	moduleEdge := false
-	for _, edge := range edges {
-		target, ok := g.Result().Node(edge.Target)
-		if ok && target.Kind == Module && target.QualifiedName == "work" && edge.Confidence == Exact {
-			moduleEdge = true
-		}
-	}
-	if !moduleEdge {
-		t.Fatalf("outline gap discarded or downgraded import: %+v", edges)
-	}
-	if !reflect.DeepEqual(facts.Issues, report.Diagnostics) {
-		t.Fatalf("early facts and published report disagree: %+v %+v", facts.Issues, report.Diagnostics)
-	}
-	// Detached early facts, Report and Wait must not leak nested coverage values
-	// back into the retained cache or another consumer's report.
-	facts.Issues[0].Outline.OmittedNameConflict = 99
-	report.Diagnostics[0].Outline.OmittedNameConflict = 99
-	again, err := g.Wait(ctx)
-	if err != nil || again.Diagnostics[0].Outline.OmittedNameConflict != 2 {
-		t.Fatal(again, err)
-	}
-	snapshot := g.Report()
-	snapshot.Diagnostics[0].Outline.OmittedNameConflict = 99
-	if g.Report().Diagnostics[0].Outline.OmittedNameConflict != 2 {
-		t.Fatal("Report aliases published coverage")
-	}
-	extracted, err := g.Extract(ctx, document)
-	if err != nil || extracted.Issues[0].Outline.OmittedNameConflict != 2 {
-		t.Fatal(extracted, err)
-	}
-	encoded, err := json.Marshal(again)
-	if err != nil || strings.Contains(string(encoded), `"complete"`) || !strings.Contains(string(encoded), `"omittedNameConflict":2`) {
-		t.Fatalf("report lost local coverage or introduced a global verdict: %s %v", encoded, err)
-	}
-}
-
 // +case=`Constrained edges coexist with exact edges and locally unresolved references`
 func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 	source := "import './lib';\nimport './missing';\nfunction target() {}\nfunction entry() { target(); unknown(); }\n"
@@ -226,18 +128,6 @@ func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 	calls := g.RelationsFrom(entry[0].ID, Calls)
 	if len(calls) != 1 || calls[0].Confidence != Exact {
 		t.Fatalf("unresolved call contaminated exact call: %+v", calls)
-	}
-}
-
-func TestDuplicateOutlineCandidatesAreNotGaps(t *testing.T) {
-	entry := *grammars.DetectLanguageByName("python")
-	entry.Name, entry.Extensions = "codegraph-duplicate-outline", []string{".cgduplicates"}
-	pattern := "(function_definition name: (identifier) @name) @definition.function"
-	entry.TagsQuery = pattern + "\n" + pattern
-	grammars.Register(entry)
-	g, report, err := Build(context.Background(), "rev", []Document{{Path: "app.cgduplicates", Content: []byte("def work():\n    pass\n")}}, Options{})
-	if err != nil || hasDiagnostic(report, "outline_incomplete") || len(g.Find("app.cgduplicates", Function, "work")) != 1 {
-		t.Fatal(report, err)
 	}
 }
 

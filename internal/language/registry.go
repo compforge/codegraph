@@ -2,16 +2,16 @@
 package language
 
 import (
+	"path"
+	"strings"
 	"sync"
 
 	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
-	"github.com/compforge/codegraph/internal/language/adapters/generic"
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
 	"github.com/compforge/codegraph/internal/pass"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 type registration struct {
@@ -26,9 +26,9 @@ var registrations = []registration{
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
 	ecmascriptRegistration("tsx"),
-	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}},
-	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
-	{"json", adapters.Adapter{Extractor: generic.ExtractJSON, Describe: generic.Describe}},
+	{"gomod", adapters.Adapter{Extractor: project.Extract, Organizer: project.Adapter{}, Describe: project.Describe}},
+	{"toml", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
+	{"json", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 }
 
 func ecmascriptRegistration(language string) registration {
@@ -40,7 +40,7 @@ func Lookup(name string) adapters.Adapter {
 			return r.adapter
 		}
 	}
-	return adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}
+	return adapters.Adapter{}
 }
 func Registered() []string {
 	var names []string
@@ -50,7 +50,29 @@ func Registered() []string {
 	return names
 }
 
-// Detect delegates grammar selection and filename aliases to the upstream registry.
-func Detect(name string) *grammars.LangEntry {
-	return grammars.DetectLanguage(name)
+// Detect selects explicit SDK inputs only. Other files are still eligible
+// for document and resource edges, without a speculative syntax outline.
+// +link=component://docs/frontend.md
+func Detect(name string) string {
+	switch project.Format(name) {
+	case "gomod":
+		return "gomod"
+	case "pyproject":
+		return "toml"
+	case "package_json", "tsconfig":
+		return "json"
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".go":
+		return "go"
+	case ".py", ".pyi", ".pyw":
+		return "python"
+	case ".ts", ".cts", ".mts":
+		return "typescript"
+	case ".tsx":
+		return "tsx"
+	case ".js", ".jsx", ".mjs", ".cjs", ".es6", ".sjs", ".njs":
+		return "javascript"
+	}
+	return ""
 }

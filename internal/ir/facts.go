@@ -1,11 +1,21 @@
 package ir
 
-import (
-	"github.com/compforge/codegraph/pkg"
-	canopy "m31labs.dev/canopy/pkg/facts"
-)
+import "github.com/compforge/codegraph/pkg"
 
 type Span struct{ Start, End int }
+
+type MethodSignature struct {
+	Accessor   string
+	Generic    bool
+	Parameters []MethodParameter
+	Result     string
+}
+
+type MethodParameter struct {
+	Type               string
+	Optional, Variadic bool
+}
+
 type Declaration struct {
 	Name, QualifiedName, Kind string
 	// Entrypoint is recognized by language rules, independently of consumer policy.
@@ -23,7 +33,7 @@ type Declaration struct {
 	// SignatureSpan is the declaration header without its implementation body.
 	SignatureSpan Span
 	// Method retains detached signature facts for method contract resolution.
-	Method *canopy.SignatureFact
+	Method *MethodSignature
 	// Parent is the enclosing declaration index, or -1 for a file-level declaration.
 	Parent int
 	// Receiver is an explicit nonlexical member owner, bound by the language adapter.
@@ -50,6 +60,7 @@ type Documentation struct {
 	Text string
 	Span
 }
+
 type Comment struct {
 	Kind, Text string
 	Span
@@ -209,27 +220,11 @@ type Issue struct {
 	Code, Message     string
 	Subject, Relation string
 	Span
-	Outline *OutlineCoverage
-}
-
-// OutlineCoverage is a detached receipt for the declaration query. Keeping
-// this value independent of the parser makes cached facts safe to publish.
-type OutlineCoverage struct {
-	Symbols                    int    `json:"symbols"`
-	OmittedNoName              int    `json:"omittedNoName,omitempty"`
-	OmittedDuplicate           int    `json:"omittedDuplicate,omitempty"`
-	OmittedNameConflict        int    `json:"omittedNameConflict,omitempty"`
-	OmittedConflict            int    `json:"omittedConflict,omitempty"`
-	OmittedOverlap             int    `json:"omittedOverlap,omitempty"`
-	OmittedInvalidNameRange    int    `json:"omittedInvalidNameRange,omitempty"`
-	OmittedMultipleDefinitions int    `json:"omittedMultipleDefinitions,omitempty"`
-	OwnerRuleMisses            int    `json:"ownerRuleMisses,omitempty"`
-	DeclineReason              string `json:"declineReason,omitempty"`
-	Truncated                  bool   `json:"truncated,omitempty"`
 }
 
 // Extension is immutable evidence interpreted only by its owning language adapter.
 type Extension interface{ Language() string }
+
 type Statement struct {
 	Span
 	Kind, Name    string

@@ -8,28 +8,6 @@ import (
 	"github.com/compforge/codegraph"
 )
 
-// +link=https://github.com/odvcencio/gotreesitter/pull/1561
-// +case:id=make-builtin-variable,expect=`Builtin-named variables remain valid in nested Make expressions`
-func TestMakeBuiltinVariableReferences(t *testing.T) {
-	extractor, err := codegraph.NewExtractor(codegraph.ExtractionOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, expression := range []string{"$(file)", "${dir}", "$(foreach file,a b,$(file))", "$(dir src/a.go)"} {
-		t.Run(expression, func(t *testing.T) {
-			facts, err := extractor.Extract(context.Background(), codegraph.Document{Path: "Makefile", Content: []byte("FILES := " + expression + "\nall:\n\t@echo $(FILES)\n")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if facts.Language != "make" {
-				t.Fatalf("language = %q", facts.Language)
-			}
-		})
-	}
-}
-
-// +link=https://github.com/odvcencio/gotreesitter/pull/1483
-// +link=https://github.com/odvcencio/gotreesitter/pull/1515
 // +case:id=typescript-generic-expression,expect=`Generic arrows and tagged templates preserve following declarations`
 func TestTypeScriptGenericExpressions(t *testing.T) {
 	for _, path := range []string{"app.ts", "app.tsx"} {
@@ -78,7 +56,6 @@ func TestTypeScriptGenericExpressions(t *testing.T) {
 	}
 }
 
-// +link=https://github.com/odvcencio/gotreesitter/pull/2097
 // +case:id=go-new-expression,expect=`Go 1.26 new expressions preserve calls to local functions`
 func TestGoNewExpression(t *testing.T) {
 	const source = `package app

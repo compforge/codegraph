@@ -1,6 +1,6 @@
 # 源码使用关系的固定基线验证
 
-对 gotreesitter `ba95e4ea1b33276c6aa5f1174338adcab39be039` 使用相同输入和 AnalysisAdmission，
+历史测量以 gotreesitter 仓库源码为被分析样本。对提交 `ba95e4ea1b33276c6aa5f1174338adcab39be039` 使用相同输入和 AnalysisAdmission，
 比较改动前后首个快照的分析、发布及依赖集合。原版仅临时提高 Uses 才能完成测量；新版使用默认额度。
 
 | 指标 | 原版 | 新版 |

@@ -109,7 +109,7 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 			}
 			t = r.Library.DeclarationType(proof.Builtin)
 		case "":
-			if !matchesFunction(g, s, proof) {
+			if (proof.Function.Path != "" || proof.CalleeEndByte != 0) && !matchesFunction(g, s, proof) {
 				continue
 			}
 			ref, found := classes[ir.SourceLocation{Path: proof.Class.Path, Span: ir.Span{Start: proof.Class.StartByte, End: proof.Class.EndByte}}]

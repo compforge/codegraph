@@ -40,7 +40,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 | 对象 | 当前 NodeKind | 分类依据 |
 |---|---|---|
-| 输入材料 | `Document` | 已接纳材料的身份；Tags 表达 source、documentation、resource、manifest 等可叠加物料分类；Language 表达 grammar，Gitlink 保存子模块引用 |
+| 输入材料 | `Document` | 已接纳材料的身份；Tags 表达 source、documentation、resource、manifest 等可叠加物料分类；Language 记录适配器名称，Gitlink 保存子模块引用 |
 | 路径结构 | `Directory` | 已提供材料的祖先目录，按路径去重，Tags 直接匹配自身路径 |
 | 名称与成员组织 | `Package`、`Module`、`Namespace` | 语言中的组织实体，不将物理目录直接等同于命名空间 |
 | 类型声明 | `Struct`、`Interface`、`Type`、`TypeAlias`、`Class`、`Enum`、`Record`、`Trait`、`Union` | 保留具体声明类别；Symbol 是这些实体的逻辑角色 |

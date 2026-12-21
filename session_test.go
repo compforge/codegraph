@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
-	gts "github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 var _ Identifiable = Document{}
@@ -382,20 +380,19 @@ func TestParallelExtractionBoundAndAtomicPublication(t *testing.T) {
 			unblock := func() { once.Do(func() { close(release) }) }
 			defer unblock()
 			var active, peak atomic.Int32
-			entry := *grammars.DetectLanguageByName("python")
-			loader := entry.Language
-			ext := fmt.Sprintf(".cgparallel%v", canceled)
-			entry.Name, entry.Extensions = "codegraph-parallel-"+ext, []string{ext}
-			entry.Language = func() *gts.Language {
+			ext := ".py"
+			parseObserver = func(name string) {
+				if name == "seed.go" {
+					return
+				}
 				n := active.Add(1)
 				defer active.Add(-1)
 				for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
 				}
 				started <- struct{}{}
 				<-release
-				return loader()
 			}
-			grammars.Register(entry)
+			defer func() { parseObserver = nil }()
 			g, _, err := buildTestSession(ctx, "rev", []Document{{Path: "seed.go", Content: []byte("package p\nfunc Seed() {}")}}, Options{BuildConcurrency: 3})
 			if err != nil {
 				t.Fatal(err)

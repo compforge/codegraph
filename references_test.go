@@ -332,9 +332,7 @@ func TestSourceUseCapabilities(t *testing.T) {
 			t.Fatal(c)
 		}
 	}
-	for _, c := range Capabilities("rust", "java") {
-		if len(c.References) != 0 || slices.Contains(c.Relations, BindsTo) {
-			t.Fatal("grammar support advertised semantic use extraction", c)
-		}
+	if caps := Capabilities("rust", "java"); len(caps) != 0 {
+		t.Fatal(caps)
 	}
 }
