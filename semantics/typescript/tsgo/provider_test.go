@@ -482,3 +482,25 @@ func TestExternalMemberDispatch(t *testing.T) {
 		t.Fatalf("argument calls %d", calls)
 	}
 }
+
+// +case=An ambient extension of a standard interface belongs only to its project.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestStandardLibraryIsolation(t *testing.T) {
+	const source = "declare const text: string; text.extra()"
+	start := strings.Index(source, "text.extra")
+	site := pkg.MemberSite{Path: "app.ts", Name: "extra", ReceiverStartByte: start, ReceiverEndByte: start + 4, StartByte: start + 5, EndByte: start + 10}
+	input := pkg.ReceiverProject{Sources: map[string]string{"app.ts": source}}
+	augmented := tsgo.Project{Files: map[string]string{"ambient.d.ts": "interface String { extra(): void }"}, Roots: []string{"ambient.d.ts"}}
+	for _, tc := range []struct {
+		project tsgo.Project
+		want    pkg.TargetOrigin
+	}{{augmented, pkg.OriginExternal}, {tsgo.Project{}, ""}} {
+		got, err := tsgo.New(tc.project)(t.Context(), input, []pkg.MemberSite{site})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[site].MemberOrigin != tc.want {
+			t.Errorf("roots %v: got %+v, want origin %q", tc.project.Roots, got[site], tc.want)
+		}
+	}
+}

@@ -628,6 +628,7 @@ export function run(rows: Row[], dict: Record<string, Row>, view: DataView, x: u
 	}{
 		{"construction", "const a = new Uint8Array(8); rows[a.subarray(2).slice().byteLength].save()", row},
 		{"annotation", "rows[view.buffer.slice(0).byteLength].save()", row},
+		{"typed array buffer", "const bytes = new Uint8Array(8); rows[bytes.buffer.slice(0).byteLength].save()", row},
 		{"guard", "if (x instanceof Float32Array) rows[x.reverse().length].save()", row},
 		{"inherited", "dict[new TypeError().message.trim()].save()", row},
 		{"unknown", "rows[x.subarray(0).byteLength].save()", nil},

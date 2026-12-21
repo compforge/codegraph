@@ -294,7 +294,8 @@ TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 精确子路径的字符串入口。未声明 exports 时支持 main、module、缺省 index 和包内子路径。
 同名多包、条件分支、未公开的子路径和包外路径不选择目标。静态入口映射的依据为 `package_entry`。
 
-提供严格 JSON 格式的 tsconfig.json 并明确 rootDir 和 outDir 时，可以把缺失的输出路径映射回源码。
+TypeScript Go SDK 直接解析 `tsconfig.json`，支持 JSONC 注释和尾逗号。Partial Compilation 只向配置解析器
+提供当前配置文档。显式指定快照内的相对路径 rootDir 和 outDir 后，可以把缺失的输出路径映射回源码。
 例如 `tests/a.mjs` 导入 `../dist/index.js`，在 rootDir 为 src、outDir 为 dist 的项目中可绑定
 `src/index.ts`。TypeScript Go SDK 匹配 include、exclude 和输出扩展名，包括多层目录模式
 `src/**/public/**/*` 与 `jsx: preserve`。显式 files 优先于 exclude。只查询快照内的候选路径，
@@ -868,27 +869,24 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 
 #### 标准库类型模型
 
-[语义环境](compiler.md#语义环境)使用 TypeScript 5.6.3 的 ES2023 声明生成全局名称及其类型、值空间。
-例如 `Record` 可以在类型位置使用，`Record()` 仍需值绑定。`domain.Partial` 从限定名查找，
+[语义环境](compiler.md#语义环境)与项目查询共用 [TypeScript Go SDK 宿主](../internal/language/adapters/ecmascript/tsprogram/program.go)和编译选项。
+首次使用时，适配器在空源文件上查询内嵌 ES2023 声明，将符号、构造签名和成员[投影到共享 IR](../internal/language/adapters/ecmascript/builtins.go)。
+进程只缓存投影结果。项目的源码、外部声明和 checker 都留在各自的构建中。运行时无需 Node.js 或网络访问。
+
+全局名称按类型空间和值空间分别记录。例如 `Record` 可以在类型位置使用，`Record()` 仍需值绑定。
 同名导入、局部声明和类型参数按各自空间遮蔽全局名称。保留对 `globalThis`、`undefined`、`WebAssembly` 和 `Iterator` 的内建名称识别。
 默认环境不加载 DOM、Node.js 或第三方类型包。
 
-TS / TSX 使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)解析已确定的接收者。
-除 Array、Promise、String、Number、Boolean、Map 和 Set 外，生成器还从全局构造签名识别返回同名非泛型接口的实例，
-例如 Date、RegExp、Error、TypedArray 各具体类型、DataView 和 ArrayBuffer。Object 和 Function 不参与这项推导。
-对 TypeError 等子类，只有继承的构造签名返回直接基类、且实例成员都沿用该基类的声明时，才允许返回类型不同。
+TS / TSX 从返回同名接口的构造签名识别标准实例。接口类型参数必须都有默认值，Object 和 Function 排除在外。
+TypeError 等子类可以继承返回直接基类的构造签名，前提是全部实例成员都沿用该基类的声明。
 类型注解按类型空间检查遮蔽，`new` 和 `instanceof` 按值空间检查。
-
-表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型、字符串数组或已建模的实例类型时才补充该返回值。
-例如 `view: DataView` 的 `view.buffer.slice(0).byteLength` 经由 ArrayBuffer 得到 number。
-TypedArray 的 `buffer` 是联合类型 ArrayBufferLike，保留未知。
-[泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)仍负责参数替换与元素传播。
+适配器只投影必选的具名方法和可表达的属性。所有重载的结果一致且可表达时才补充方法返回值。
+例如 [DataView 和 TypedArray 的测试](../internal/language/adapters/ecmascript/builtins_test.go)保留默认 `buffer` 类型
+`ArrayBuffer | SharedArrayBuffer`，可继续推导两者共同支持的 `slice(0).byteLength`。
+[泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)负责参数替换与元素传播。
 部分成员清单不能证明其他属性不存在，只有显式封闭的记录才支持这种排除。
 此模型用于定位依赖，未检查调用参数合法性、只读约束或宿主平台兼容性。
 
-维护者运行 `make setup-typescript-corpus` 后，可用 `make generate-typescript-library` 从锁定版本重新生成。
-`make test` 对照[生成结果](../internal/language/adapters/ecmascript/generate.mjs)检查一致性。
-Go 库运行时无需 Node.js、标准库声明文件或网络访问。
 `Promise<T>` 和 `PromiseLike<T>` 的 `then` 为首个回调的第一个参数提供 `T`。
 显式参数注解优先。只有一个成功回调时，`then` 采用回调返回值的等待结果，保留一层 Promise。
 `finally` 保持成功值的类型，清理回调的返回值不参与替换。未被遮蔽的 `Promise.resolve(x)` 采用

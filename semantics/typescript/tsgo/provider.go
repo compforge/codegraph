@@ -17,9 +17,8 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/compiler"
 	"github.com/buke/typescript-go-internal/v7/pkg/core"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
-	"github.com/buke/typescript-go-internal/v7/pkg/tsoptions"
-	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfstest"
 
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -107,18 +106,7 @@ func (p Project) program(project pkg.ReceiverProject) (*compiler.Program, error)
 		}
 		paths.Set(name, []string{"/src/" + target})
 	}
-	opts := &core.CompilerOptions{
-		Target: core.ScriptTargetES2022, Module: core.ModuleKindESNext,
-		ModuleResolution: core.ModuleResolutionKindBundler, AllowImportingTsExtensions: core.TSTrue,
-		Strict: core.TSTrue, SkipLibCheck: core.TSTrue, NoEmit: core.TSTrue,
-		Jsx: core.JsxEmitReactJSX, Lib: []string{"lib.es2023.d.ts"}, Types: []string{},
-		Paths: paths, PathsBasePath: "/src",
-	}
-	host := compiler.NewCompilerHost("/src", bundled.WrapFS(vfstest.FromMap(files, true)), bundled.LibPath(), nil, nil)
-	return compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{ParsedConfig: &core.ParsedOptions{FileNames: roots, CompilerOptions: opts}},
-		Host:   host, SingleThreaded: core.TSTrue,
-	}), nil
+	return tsprogram.New(files, roots, paths), nil
 }
 
 func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {

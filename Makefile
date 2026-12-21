@@ -1,4 +1,4 @@
-.PHONY: generate-typescript-library fmt fix lint test build eval test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
+.PHONY: fmt fix lint test build eval test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
 
 PYTHON ?= python3
 NODE ?= node
@@ -24,11 +24,7 @@ lint:
 	go vet ./...
 	cd tests/corpus && go vet ./...
 
-generate-typescript-library:
-	$(NODE) internal/language/adapters/ecmascript/generate.mjs
-
 test:
-	$(NODE) internal/language/adapters/ecmascript/generate.mjs --check
 	$(NODE) --test tests/corpus/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
 	$(PYTHON) -m unittest discover -s tests/corpus/python -p 'test_*.py'
 	go test -race -count=1 ./...

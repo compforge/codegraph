@@ -473,8 +473,8 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		if shadowed() {
 			break
 		}
-		kind := library.Applications[text]
-		if len(args) != len(library.Types[kind].Constructor) {
+		kind := standard().library.Applications[text]
+		if len(args) != len(standard().library.Types[kind].Constructor) {
 			return nil
 		}
 		v.Op, v.Intrinsic, v.Application = ir.IntrinsicValue, kind, Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
