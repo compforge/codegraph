@@ -1,11 +1,13 @@
-// Compile an explicitly selected declaration environment. Only declarations,
-// package metadata and the compiler's ES library participate.
+// Project sources select module names. Only declarations, package metadata
+// and the compiler's ES library participate in the declaration program.
 import { createRequire } from "node:module";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const require = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url));
 const ts = require("typescript");
+const declarationFile = /\.d\.[cm]?ts$/;
 
 // +spec=Compare only the external member model. Keep checker identities for
 // declarations, and share a result only within an overlapping overload set.
@@ -81,10 +83,12 @@ function packageEntry(specifier, manifest, options, host) {
   const subpath = specifier === name ? "./" : "." + specifier.slice(name.length);
   const request = exports === undefined ? subpath : specifier;
   const root = dirname(manifest);
-  const inside = path => {
-    const parts = relative(root, path).split(sep);
+  const realRoot = ts.sys.realpath(root);
+  const within = (base, path) => {
+    const parts = relative(base, path).split(sep);
     return parts[0] !== ".." && !parts.includes("node_modules");
   };
+  const inside = path => within(root, path) && within(realRoot, ts.sys.realpath(path));
   const local = {
     fileExists: p => inside(p) && host.fileExists(p),
     readFile: p => inside(p) ? host.readFile(p) : undefined,
@@ -148,30 +152,128 @@ function optionLiterals(checker, type, argument) {
   return options.sort((a, b) => a.property < b.property ? -1 : a.property > b.property ? 1 : 0);
 }
 
-export function declarations(entries) {
+function diagnosticError(file, diagnostic) {
+  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
+  throw new Error(file + ": TS" + diagnostic.code + ": " + message);
+}
+
+// +spec=The project's root files are the entire search space. Reading
+// literal module names must not resolve imports or execute source code.
+// +link=component://docs/languages.md#声明环境
+function projectImports(projects, packages) {
+  const files = new Set();
+  for (const project of new Set(projects.map(path => resolve(path)))) {
+    const config = ts.getParsedCommandLineOfConfigFile(project, {}, {
+      ...ts.sys, onUnRecoverableConfigFileDiagnostic: d => diagnosticError(project, d),
+    });
+    if (config.errors.length) diagnosticError(project, config.errors[0]);
+    for (const file of config.fileNames) {
+      if (!declarationFile.test(file) && /\.(?:[jt]sx?|[cm][jt]s)$/.test(file)) files.add(file);
+    }
+  }
+  const imports = new Set();
+  const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
+  const host = ts.createCompilerHost(options);
+  // noResolve prevents adding dependencies to the program but still probes
+  // the filesystem. Intercept the compiler's literals, including JS JSDoc.
+  host.resolveModuleNameLiterals = (literals, file, _reference, opts, source) => {
+    for (const literal of literals) {
+      if (source.isDeclarationFile || !packages.has(packageName(literal.text)) || !isImportUsage(literal.parent)) continue;
+      if (literal.text.includes("*")) {
+        throw new Error("Unsupported wildcard package entry " + literal.text + " in " + file);
+      }
+      if (ts.getModeForUsageLocation(source, literal, opts) === ts.ModuleKind.CommonJS) {
+        throw new Error("Unsupported require resolution mode for " + literal.text + " in " + file);
+      }
+      imports.add(literal.text);
+    }
+    return literals.map(() => ({ resolvedModule: undefined }));
+  };
+  const program = ts.createProgram([...files], options, host);
+  for (const file of files) {
+    const source = program.getSourceFile(file);
+    if (!source) throw new Error("Cannot read project source " + file);
+    const error = program.getSyntacticDiagnostics(source)[0];
+    if (error) diagnosticError(file, error);
+  }
+  return [...imports].sort();
+}
+
+function isImportUsage(node) {
+  return ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isJSDocImportTag(node) ||
+    (ts.isLiteralTypeNode(node) && ts.isImportTypeNode(node.parent)) ||
+    (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword);
+}
+
+function packageName(specifier) {
+  return specifier.split("/", specifier.startsWith("@") ? 2 : 1).join("/");
+}
+
+function declarationInputs(entries, { project = [], package: manifests = [] }) {
+  const inputs = entries.map(entry => {
+    const split = entry.indexOf("=");
+    return [split < 0 ? "" : entry.slice(0, split), resolve(entry.slice(split + 1))];
+  });
+  if (!project.length && !manifests.length) return inputs;
+  if (!project.length || !manifests.length) {
+    throw new Error("Use --project tsconfig.json and --package path/package.json together");
+  }
+  const packages = new Map();
+  for (const manifest of new Set(manifests.map(path => resolve(path)))) {
+    if (basename(manifest) !== "package.json" || !ts.sys.fileExists(manifest)) {
+      throw new Error("Expected a package manifest " + manifest);
+    }
+    const { name } = JSON.parse(ts.sys.readFile(manifest));
+    if (typeof name !== "string" || !/^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/.test(name)) {
+      throw new Error("Invalid package name in " + manifest);
+    }
+    if (packages.has(name) && packages.get(name) !== manifest) {
+      throw new Error("Conflicting manifests for " + name + ": " + packages.get(name) + " and " + manifest);
+    }
+    packages.set(name, manifest);
+  }
+  // Positional manifests constrain the version without opting their
+  // packages into automatic discovery.
+  const owners = new Map(packages);
+  const explicit = new Map(inputs);
+  for (const [specifier, path] of inputs) {
+    const name = packageName(specifier);
+    if (!packages.has(name) && basename(path) !== "package.json") continue;
+    const manifest = owners.get(name);
+    if (manifest && manifest !== path) throw new Error("Conflicting declaration for " + specifier + " and " + manifest);
+    owners.set(name, path);
+  }
+  for (const specifier of projectImports(project, packages)) {
+    if (!explicit.has(specifier)) inputs.push([specifier, packages.get(packageName(specifier))]);
+  }
+  if (!inputs.length) throw new Error("No project imports matched the supplied package manifests");
+  return inputs;
+}
+
+export function declarations(entries, selection = {}) {
   const options = {
     types: [], strict: true, lib: ["lib.es2023.d.ts"], target: ts.ScriptTarget.ES2023,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     skipLibCheck: true, noEmit: true,
   };
   const host = ts.createCompilerHost(options);
-  const allowed = p => /(?:\.d\.[cm]?ts|package\.json)$/.test(p);
+  const allowed = p => declarationFile.test(p) || basename(p) === "package.json";
   host.fileExists = p => allowed(p) && ts.sys.fileExists(p);
   host.readFile = p => allowed(p) ? ts.sys.readFile(p) : undefined;
   const files = new Set();
   const named = new Map();
-  for (const entry of entries) {
-    const split = entry.indexOf("=");
-    const name = split < 0 ? "" : entry.slice(0, split);
-    const input = resolve(entry.slice(split + 1));
+  for (const [name, input] of declarationInputs(entries, selection)) {
     const path = name && basename(input) === "package.json" ? packageEntry(name, input, options, host) : input;
-    if (!/\.d\.[cm]?ts$/.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
+    if (!declarationFile.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
     // Several public specifiers may point to the same declaration file.
-    if (named.has(name) || (!name && files.has(path))) throw new Error("Duplicate entry " + entry);
+    if (named.has(name) || (!name && files.has(path))) throw new Error("Duplicate entry " + (name || input));
     files.add(path);
     if (name) named.set(name, path);
   }
-  if (!files.size) throw new Error("Usage: node declarations.mjs [module=]path.d.ts | module=path/package.json ...");
+  if (!files.size) {
+    throw new Error("Usage: node declarations.mjs [--project tsconfig.json --package path/package.json] " +
+      "[[module=]path.d.ts | module=path/package.json ...]");
+  }
   const program = ts.createProgram([...files], options, host);
   const error = program.getSyntacticDiagnostics()[0];
   if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
@@ -468,5 +570,9 @@ export function declarations(entries) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.stdout.write(JSON.stringify(declarations(process.argv.slice(2))) + "\n");
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { project: { type: "string", multiple: true }, package: { type: "string", multiple: true } },
+  });
+  process.stdout.write(JSON.stringify(declarations(positionals, values)) + "\n");
 }
