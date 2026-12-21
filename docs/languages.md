@@ -690,13 +690,26 @@ node semantics/typescript/declarations.mjs \
   --package ./vendor/tools/package.json ./types/runtime.d.ts > declarations.json
 ```
 
-- `--project` 和 `--package` 必须配合使用，均可重复。按 TypeScript 配置（含 `extends`、`files`、`include`、`exclude` 和 `allowJs`）
+已按快照准备好依赖时，可指定一个安装目录，由项目直接导入的包名选择清单。例如 `@demo/tools/io`
+只查找 `./node_modules/@demo/tools/package.json`，再按清单解析公开入口 `./io`。
+
+```sh
+node semantics/typescript/declarations.mjs \
+  --project app/tsconfig.json --node-modules ./node_modules > declarations.json
+```
+
+- `--project` 需搭配 `--package`、`--node-modules` 或两者。`--project` 和 `--package` 均可重复。
+  `--node-modules` 只接受一个已有目录。选择清单时不遍历该目录，不向上搜索或回退到其他安装目录。
+  缺少清单的包跳过。包目录的真实路径必须位于指定目录内，清单不能重定向到其他文件。
+  重复指定同名包时，清单路径经绝对化和规范化后必须相同。混用符号链接路径和真实路径会被视为冲突。
+  清单名称不匹配或选中的公开入口无效时会报错。
+- 按 TypeScript 配置（含 `extends`、`files`、`include`、`exclude` 和 `allowJs`）
   选择 TS / JS 源文件，可包含配置目录外的文件。跳过声明文件，不递归追踪源码导入或 `references`。请显式列出各工作区项目。
 - 提取静态 `import`、`export ... from`（含类型导入和再导出）及字面量 `import()` 类型和表达式，
   包括 JavaScript 的 JSDoc 导入类型和 `@import` 标签。
   按原始模块名的包名部分精确匹配清单，不展开 `paths` 别名、相对路径、拼接表达式或 `require`。
   若别名与包同名，请缩小项目或清单范围。选中的通配入口和显式 `resolution-mode: require` 会报错。
-- 自动选取的模块按名称排序去重，可混用原有显式入口。同一包只能指定一份清单，冲突时报错。
+- 自动选取的模块按名称排序去重，可混用原有显式入口。
   未匹配的包不产生入口，所有输入合计没有入口时报错。生成器不会安装依赖或执行源码。
 
 清单的 `name` 必须匹配包名。TypeScript 在 Bundler 模式下按 import 条件解析 `exports`，包括匹配具体子路径的模式。
@@ -730,8 +743,13 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 `make` 的仓内依赖独立解析。
 摘要区分类型和值，保留构造结果、直接函数返回类型、必选成员、可选属性、字符串、数字、布尔值，
 以及一层数组或 Promise。生成器从导出和全局类型向外展开两层成员，复用已有记录以表示递归。
-数组或 Promise 包装不占用成员展开深度。到达上限时仍可保留已有类型和原始类型，
+数组或 Promise 包装不占用成员展开深度。到达深度上限时仍可保留已有类型和原始类型，
 例如 `string[]`。若元素需要继续展开新对象，`?[]` 只说明它是数组。
+
+为限制泛型实例的展开宽度，生成器按广度优先顺序统计每个声明已收录的不同类型实例。
+同一声明达到 256 个实例后，成员引用的新实例记为 `?`。根入口始终保留，已分配的类型 ID 仍可复用。
+发生宽度截断时，CLI 将受影响的引用次数写入标准错误，标准输出仍为声明 JSON。
+
 联合类型及 checker 已展开的条件类型可以提供共同的非空类型。标量结果的非空分支必须指向同一类型，
 或同属字符串、数字、布尔值中的一种。例如 `"open" | "closed"` 可按字符串推导。
 分支含 `any`、未解析的类型参数或冲突的标量类型时，摘要保留 `?`，不会根据类型参数的上界选择分支。
@@ -816,9 +834,15 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 同名导入、局部声明和类型参数按各自空间遮蔽全局名称。保留对 `globalThis`、`undefined`、`WebAssembly` 和 `Iterator` 的内建名称识别。
 默认环境不加载 DOM、Node.js 或第三方类型包。
 
-TS / TSX 对已确定的 Array、Promise、String、Number、Boolean、Map、Set、Date、RegExp 和 Error
-接收者使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)。
-表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型或字符串数组时才补充该返回值。
+TS / TSX 使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)解析已确定的接收者。
+除 Array、Promise、String、Number、Boolean、Map 和 Set 外，生成器还从全局构造签名识别返回同名非泛型接口的实例，
+例如 Date、RegExp、Error、TypedArray 各具体类型、DataView 和 ArrayBuffer。Object 和 Function 不参与这项推导。
+对 TypeError 等子类，只有继承的构造签名返回直接基类、且实例成员都沿用该基类的声明时，才允许返回类型不同。
+类型注解按类型空间检查遮蔽，`new` 和 `instanceof` 按值空间检查。
+
+表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型、字符串数组或已建模的实例类型时才补充该返回值。
+例如 `view: DataView` 的 `view.buffer.slice(0).byteLength` 经由 ArrayBuffer 得到 number。
+TypedArray 的 `buffer` 是联合类型 ArrayBufferLike，保留未知。
 [泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)仍负责参数替换与元素传播。
 部分成员清单不能证明其他属性不存在，只有显式封闭的记录才支持这种排除。
 此模型用于定位依赖，未检查调用参数合法性、只读约束或宿主平台兼容性。

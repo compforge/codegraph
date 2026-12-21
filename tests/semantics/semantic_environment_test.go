@@ -28,6 +28,8 @@ export function run(rows: Row[], dict: Record<string, Row>, text: string, map: M
     map.has(text)
     text.split(",")[0].toUpperCase()
     new Date().toISOString().trim();
+    new DataView(new ArrayBuffer(4)).getUint8(0).toFixed();
+    new Uint16Array(8).subarray(2).byteLength.toFixed();
     /abc/.test(err.message)
     dict[text].save()
     rows.map(row => row.save())
@@ -610,4 +612,33 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 			t.Errorf("%s local calls %d, field reads %d", level, local, reads)
 		}
 	}
+}
+
+// +case=A proven standard result can supply a repository index without creating a library target.
+// +link=component://docs/languages.md#标准库类型模型
+func TestStandardInstanceChains(t *testing.T) {
+	const model = `export class Row { save() {} }`
+	const head = `import {Row} from '../model/items'
+export function run(rows: Row[], dict: Record<string, Row>, view: DataView, x: unknown) {
+`
+	row := []string{"Row.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"construction", "const a = new Uint8Array(8); rows[a.subarray(2).slice().byteLength].save()", row},
+		{"annotation", "rows[view.buffer.slice(0).byteLength].save()", row},
+		{"guard", "if (x instanceof Float32Array) rows[x.reverse().length].save()", row},
+		{"inherited", "dict[new TypeError().message.trim()].save()", row},
+		{"unknown", "rows[x.subarray(0).byteLength].save()", nil},
+		{"overload", "rows[new Uint8Array(8).reduce((a,b)=>a+b)].save()", nil},
+		{"shadowed type", "type Uint8Array = unknown; const a: Uint8Array = x; rows[a.byteLength].save()", nil},
+		{"type-only shadow", "type Uint8Array = unknown; rows[new Uint8Array(8).byteLength].save()", row},
+		{"shadowed value", "const Uint8Array = x; rows[new Uint8Array(8).byteLength].save()", nil},
+		{"shadowed guard", "const Float32Array = view; if (x instanceof Float32Array) rows[x.length].save()", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, "", head+tc.use+"\n}", tc.want) })
+	}
+	checkModelCalls(t, model, "", `import {Row} from '../model/items'
+export function run<DataView>(rows:Row[], view:DataView) { rows[view.byteLength].save() }`, nil)
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -253,6 +253,89 @@ test("select public declarations from workspace source imports", t => {
   assert.equal(json, JSON.stringify(declarations([globals, ...entries, "core=" + core])) + "\n");
 });
 
+// +case=Only direct imports select installed manifests. Manual and installed
+// selections must generate the same summary, including scoped subpaths.
+// +link=component://docs/languages.md#声明环境
+test("select installed declarations from one explicit directory", t => {
+  const write = workspace(t);
+  const project = write("app/tsconfig.json", { files: ["main.ts"] });
+  write("app/main.ts", `
+    import { run } from "lib"
+    export { run } from "lib"
+    import type { Item } from "@demo/tools/feature"
+    import "extra"
+    import "missing"
+    import "./local"
+    import "../outside"
+    import "@demo/../outside"
+    import "node:fs"
+    throw new Error("must never execute")
+  `);
+  const lib = write("deps/lib/package.json", { name: "lib", types: "entry.d.ts" });
+  write("deps/lib/entry.d.ts", "export function run(): number");
+  const tools = write("deps/@demo/tools/package.json", { name: "@demo/tools", exports: { "./feature": "./view.d.mts" } });
+  write("deps/@demo/tools/view.d.mts", "export interface Item { label: string }");
+  const extra = write("vendor/extra/package.json", { name: "extra" });
+  write("vendor/extra/index.d.ts", "export const ready: boolean");
+  const globals = write("runtime.d.ts", "declare const title: string");
+  for (const name of ["deps/unused", "deps/outside", "deps/local", "app/node_modules/missing", "node_modules/missing"]) {
+    write(name + "/package.json", "invalid JSON");
+  }
+  const root = dirname(dirname(lib));
+  const manual = declarations([globals], { project: [project], package: [extra, tools, lib] });
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const installed = execFileSync(process.execPath, [
+    cli, "--project", project, "--node-modules", root, "--package", extra, globals,
+  ], { encoding: "utf8" });
+  assert.equal(installed, JSON.stringify(manual) + "\n");
+  const selection = { project: [project], "node-modules": [root] };
+  assert.deepEqual(Object.keys(declarations([], selection).modules), ["@demo/tools/feature", "lib"]);
+  assert.deepEqual(declarations(["lib=" + lib], selection), declarations(["lib=" + lib], {
+    project: [project], package: [tools, lib],
+  }));
+});
+
+// +case=Discovered packages have the same strict public-entry and version
+// checks as manual packages. Links cannot import a package from outside the root.
+// +link=component://docs/languages.md#声明环境
+test("reject conflicting and invalid installed package selections", t => {
+  const write = workspace(t);
+  const project = write("tsconfig.json", { files: ["main.ts"] });
+  const lib = write("deps/lib/package.json", { name: "lib", exports: { ".": "./index.d.ts" } });
+  write("deps/lib/index.d.ts", "export const value: number");
+  const other = write("older/package.json", { name: "lib" });
+  const root = dirname(dirname(lib));
+  const selection = { project: [project], "node-modules": [root] };
+  const compile = () => declarations([], selection);
+  assert.throws(() => declarations([], { "node-modules": [root] }), /--project/);
+  assert.throws(() => declarations([], { ...selection, "node-modules": [root, root] }), /only once/);
+  assert.throws(() => declarations([], { ...selection, "node-modules": [lib] }), /directory/);
+  write("main.ts", 'import "missing"');
+  assert.throws(compile, /No project imports matched/);
+  write("main.ts", 'import "lib"');
+  assert.throws(() => declarations([], { ...selection, package: [other] }), /Conflicting manifests/);
+  assert.throws(() => declarations(["lib=" + other], selection), /Conflicting declaration/);
+  const linkedRoot = join(dirname(project), "linked-deps");
+  symlinkSync(root, linkedRoot, "dir");
+  assert.throws(() => declarations(["lib=" + lib], { project: [project], "node-modules": [linkedRoot] }), /Conflicting declaration/);
+  write("main.ts", 'import "lib"; import "lib/hidden"');
+  assert.throws(compile, /No declaration for lib\/hidden/);
+  write("main.ts", 'import "lib/../other"');
+  assert.throws(compile, /Invalid package entry/);
+  write("main.ts", 'import "lib/*"');
+  assert.throws(compile, /Unsupported wildcard/);
+  write("deps/alias/package.json", { name: "other" });
+  write("main.ts", 'import "alias"');
+  assert.throws(compile, /Invalid package name/);
+  symlinkSync(dirname(other), join(root, "linked"), "dir");
+  write("main.ts", 'import "linked"');
+  assert.throws(compile, /escapes --node-modules/);
+  mkdirSync(join(root, "redirect"));
+  symlinkSync(other, join(root, "redirect/package.json"));
+  write("main.ts", 'import "redirect"');
+  assert.throws(compile, /redirects its manifest/);
+});
+
 // +case=Collect JS import types without probing relative imports or
 // installed dependencies outside the selected project files.
 // +link=component://docs/languages.md#声明环境
@@ -446,6 +529,51 @@ test("count member traversal independently from a single container", t => {
   const answer = group.methods.run.match(/^Promise<(t\d+)>$/);
   assert.ok(answer);
   assert.deepEqual({ ...types[answer[1]].properties }, { value: "number", next: "Promise<" + root + ">" });
+});
+
+// +case=Many instantiations of a single declaration cannot consume another
+// declaration's budget, hide exports or invalidate previously admitted IDs.
+// +link=component://docs/languages.md#声明环境
+test("bound generic fanout per declaration and warn only on the CLI", t => {
+  const write = workspace(t);
+  const indices = Array.from({ length: 258 }, (_, i) => i);
+  const file = write("wide.d.ts", `
+    type Box<T> = { value: T }
+    interface Root<T> { item: T }
+    interface Other<T> { label: T }
+    interface Wide {
+      ${indices.map(i => `p${i}: Box<${i}>`).join("\n")}
+      again: Box<0>
+      tail: Root<257>
+      other: Other<string>
+    }
+    ${indices.map(i => `declare const r${i}: Root<${i}>`).join("\n")}
+    export { Wide, ${indices.map(i => "r" + i).join(",")} }
+  `);
+  const entries = ["wide=" + file];
+  const summary = declarations(entries);
+  const { types, modules: { wide } } = summary;
+  const fields = types[wide.Wide.type].properties;
+  const admitted = indices.slice(0, 256).map(i => fields["p" + i]);
+  assert.equal(new Set(admitted).size, 256);
+  assert.ok(admitted.every(id => types[id]));
+  assert.equal(fields.p256, "?");
+  assert.equal(fields.p257, "?");
+  assert.equal(fields.again, fields.p0);
+  assert.equal(fields.tail, wide.r257.value);
+  assert.equal(types[fields.tail].properties.item, "number");
+  assert.equal(types[fields.other].properties.label, "string");
+  assert.deepEqual(declarations(entries), summary);
+
+  const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [cli, ...entries], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, JSON.stringify(summary) + "\n");
+  assert.match(run.stderr, /2 .*references.*256/);
+  const small = write("small.d.ts", "export const ready: boolean");
+  const quiet = spawnSync(process.execPath, [cli, "small=" + small], { encoding: "utf8" });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.equal(quiet.stderr, "");
 });
 
 // +case=Only resolved alternatives with the same usable type may feed

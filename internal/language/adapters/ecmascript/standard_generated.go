@@ -75,6 +75,20 @@ func standardGlobal(name string) ir.BindingSpace {
 	return 0
 }
 
+func standardInstance(name string) ir.IntrinsicType {
+	switch name {
+	case "AggregateError", "ArrayBuffer", "BigInt64Array", "BigUint64Array", "DataView", "Date":
+		return ir.IntrinsicType("ecmascript." + name)
+	case "Error", "EvalError", "Float32Array", "Float64Array", "Int16Array", "Int32Array":
+		return ir.IntrinsicType("ecmascript." + name)
+	case "Int8Array", "RangeError", "ReferenceError", "RegExp", "SharedArrayBuffer", "SyntaxError":
+		return ir.IntrinsicType("ecmascript." + name)
+	case "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray":
+		return ir.IntrinsicType("ecmascript." + name)
+	}
+	return ""
+}
+
 func addStandardMembers(lib ir.Library) {
 	text := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
 	number := ir.Type{Intrinsic: ir.Number, Confidence: ir.Constrained}
@@ -148,8 +162,59 @@ func addStandardMembers(lib ir.Library) {
 		}
 		lib.Types[setType] = model
 	}
+	for _, name := range []string{"AggregateError", "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"} {
+		kind := standardInstance(name)
+		model := lib.Types[kind]
+		model.Properties = map[string]*ir.Type{
+			"message": &text,
+			"name":    &text,
+		}
+		lib.Types[kind] = model
+	}
+	for _, name := range []string{"ArrayBuffer", "SharedArrayBuffer"} {
+		kind := standardInstance(name)
+		model := lib.Types[kind]
+		standardMethods(&model, ir.Type{Intrinsic: kind, Confidence: ir.Constrained}, "slice")
+		model.Properties = map[string]*ir.Type{
+			"byteLength": &number,
+		}
+		lib.Types[kind] = model
+	}
+	for _, name := range []string{"BigInt64Array", "BigUint64Array", "Float32Array", "Float64Array", "Int16Array", "Int32Array", "Int8Array", "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray"} {
+		kind := standardInstance(name)
+		model := lib.Types[kind]
+		standardMethods(&model, ir.Type{}, "at", "entries", "find", "findLast", "forEach", "keys")
+		standardMethods(&model, ir.Type{}, "reduce", "reduceRight", "set", "values")
+		standardMethods(&model, ir.Type{Intrinsic: kind, Confidence: ir.Constrained}, "copyWithin", "fill", "filter", "map", "reverse", "slice")
+		standardMethods(&model, ir.Type{Intrinsic: kind, Confidence: ir.Constrained}, "sort", "subarray", "toReversed", "toSorted", "valueOf", "with")
+		standardMethods(&model, boolean, "every", "includes", "some")
+		standardMethods(&model, number, "findIndex", "findLastIndex", "indexOf", "lastIndexOf")
+		standardMethods(&model, text, "join", "toLocaleString", "toString")
+		model.Properties = map[string]*ir.Type{
+			"BYTES_PER_ELEMENT": &number,
+			"byteLength":        &number,
+			"byteOffset":        &number,
+			"length":            &number,
+		}
+		lib.Types[kind] = model
+	}
 	{
-		model := lib.Types[dateType]
+		kind := standardInstance("DataView")
+		model := lib.Types[kind]
+		standardMethods(&model, ir.Type{}, "getBigInt64", "getBigUint64", "setBigInt64", "setBigUint64", "setFloat32", "setFloat64")
+		standardMethods(&model, ir.Type{}, "setInt16", "setInt32", "setInt8", "setUint16", "setUint32", "setUint8")
+		standardMethods(&model, number, "getFloat32", "getFloat64", "getInt16", "getInt32", "getInt8", "getUint16")
+		standardMethods(&model, number, "getUint32", "getUint8")
+		model.Properties = map[string]*ir.Type{
+			"buffer":     &ir.Type{Intrinsic: standardInstance("ArrayBuffer"), Confidence: ir.Constrained},
+			"byteLength": &number,
+			"byteOffset": &number,
+		}
+		lib.Types[kind] = model
+	}
+	{
+		kind := standardInstance("Date")
+		model := lib.Types[kind]
 		standardMethods(&model, number, "getDate", "getDay", "getFullYear", "getHours", "getMilliseconds", "getMinutes")
 		standardMethods(&model, number, "getMonth", "getSeconds", "getTime", "getTimezoneOffset", "getUTCDate", "getUTCDay")
 		standardMethods(&model, number, "getUTCFullYear", "getUTCHours", "getUTCMilliseconds", "getUTCMinutes", "getUTCMonth", "getUTCSeconds")
@@ -158,11 +223,13 @@ func addStandardMembers(lib ir.Library) {
 		standardMethods(&model, number, "setUTCMinutes", "setUTCMonth", "setUTCSeconds", "valueOf")
 		standardMethods(&model, text, "toDateString", "toISOString", "toJSON", "toLocaleDateString", "toLocaleString", "toLocaleTimeString")
 		standardMethods(&model, text, "toString", "toTimeString", "toUTCString")
-		lib.Types[dateType] = model
+		lib.Types[kind] = model
 	}
 	{
-		model := lib.Types[regexpType]
-		standardMethods(&model, ir.Type{}, "compile", "exec")
+		kind := standardInstance("RegExp")
+		model := lib.Types[kind]
+		standardMethods(&model, ir.Type{Intrinsic: kind, Confidence: ir.Constrained}, "compile")
+		standardMethods(&model, ir.Type{}, "exec")
 		standardMethods(&model, boolean, "test")
 		model.Properties = map[string]*ir.Type{
 			"dotAll":     &boolean,
@@ -176,14 +243,6 @@ func addStandardMembers(lib ir.Library) {
 			"sticky":     &boolean,
 			"unicode":    &boolean,
 		}
-		lib.Types[regexpType] = model
-	}
-	{
-		model := lib.Types[errorType]
-		model.Properties = map[string]*ir.Type{
-			"message": &text,
-			"name":    &text,
-		}
-		lib.Types[errorType] = model
+		lib.Types[kind] = model
 	}
 }

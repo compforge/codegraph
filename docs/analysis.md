@@ -219,7 +219,7 @@ def encode(x):
 上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
 [TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go) 对 `instanceof` 使用相同的谓词。
 `guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
-对于没有其他接收者来源的值和显式 `unknown`，未被遮蔽的 `Error`、`Date` 和 `RegExp`
+对于没有其他接收者来源的值和显式 `unknown`，未被遮蔽的[标准库实例构造器](languages.md#标准库类型模型)
 也能提供类对象。例如 `catch (e) { return e instanceof Error ? e.message : "" }` 中，
 只有测试成立的分支可以使用标准库的 `Error.message`。有具体声明或可追踪赋值时，保留原有推导，
 避免覆盖仓内子类的成员。见[内建类守卫测试](../tests/semantics/semantic_environment_test.go)。
