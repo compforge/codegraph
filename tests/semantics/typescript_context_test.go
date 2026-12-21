@@ -700,3 +700,45 @@ export function run(flag:boolean) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
 }
+
+// +case=Async chains preserve, replace or adopt a result only when the
+// selected signature supplies all sources of a successful value.
+// +link=component://docs/languages.md#标准库类型模型
+func TestPromiseResultFlow(t *testing.T) {
+	const model = `export class Row {save(){}}
+export class Other {save(){}}`
+	const api = `import {Row,Other} from "../model/items"
+export function load():Promise<Row>{throw 0}
+export function convert(row:Row):Promise<Other>{throw 0}
+export class Custom {finally():Other {return new Other()}}
+export class Thenable {save(){} then(){} }`
+	const head = `import {Row,Other} from "../model/items"
+import {load,convert,Custom,Thenable} from "../api/list"
+export async function run(rows:Row[], flag:boolean){
+`
+	row, other := []string{"Row.save"}, []string{"Other.save"}
+	for _, tc := range []struct {
+		name, use string
+		want      []string
+	}{
+		{"cleanup", "(await load().finally(()=>new Other())).save()", row},
+		{"unknown cleanup", "(await load().finally(missing)).save()", row},
+		{"identity", "(await load().then(x=>x)).save()", row},
+		{"mapper", "(await load().then(convert)).save()", other},
+		{"async mapper", "(await load().then(async x=>new Other())).save()", other},
+		{"composed", "(await Promise.resolve(load()).then(convert).finally(()=>0)).save()", other},
+		{"array", "(await Promise.resolve(rows))[0].save()", row},
+		{"plain", "(await Promise.resolve(new Row())).save()", row},
+		{"unawaited", "load().then(convert).save()", nil},
+		{"callback unresolved", "(await load().then(x=>missing(x))).save()", nil},
+		{"rejection source", "(await load().then(x=>x,()=>new Other())).save()", nil},
+		{"spread", "(await load().then(...handlers)).save()", nil},
+		{"explicit", "(await load().then<Other>(convert)).save()", nil},
+		{"custom", "new Custom().finally().save()", other},
+		{"thenable", "(await Promise.resolve(new Thenable())).save()", nil},
+		{"shadowed", "const Promise={resolve:(row:Row)=>new Other()}; Promise.resolve(rows[0]).save()", other},
+		{"tuple", "const [r]=await Promise.all([flag?load():Promise.resolve(undefined)]); if(r) r.save()", row},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
+	}
+}

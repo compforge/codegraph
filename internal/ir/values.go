@@ -180,17 +180,23 @@ func (t Type) IsUnknown() bool {
 	return t.Intrinsic == Unknown && len(t.Layers) == 0
 }
 
-// SplitDeclarationType peels the one supported outer constructor.
-func SplitDeclarationType(ref string) (string, TypeLayer) {
+// SplitDeclarationType separates nullability of the whole value from
+// its one supported container. Nullability inside a container is not encoded.
+func SplitDeclarationType(ref string) (id string, layer TypeLayer, nullable bool) {
+	if inner, ok := strings.CutPrefix(ref, "Nullable<"); ok {
+		if value, ok := strings.CutSuffix(inner, ">"); ok {
+			ref, nullable = value, true
+		}
+	}
 	if id, ok := strings.CutSuffix(ref, "[]"); ok {
-		return id, ArrayLayer
+		return id, ArrayLayer, nullable
 	}
 	if inner, ok := strings.CutPrefix(ref, "Promise<"); ok {
 		if id, ok := strings.CutSuffix(inner, ">"); ok {
-			return id, PromiseLayer
+			return id, PromiseLayer, nullable
 		}
 	}
-	return ref, 0
+	return ref, 0, nullable
 }
 
 const declarationPrefix = "declaration:"

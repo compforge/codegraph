@@ -79,6 +79,17 @@ func (f *Fact[T]) Read(s *Solver) *T {
 	return &f.Value
 }
 
+// Notify schedules readers when a fact gains evidence between solves.
+func (f *Fact[T]) Notify(s *Solver) {
+	s.notify(&f.task)
+}
+
+func (s *Solver) notify(t *Task[analysis]) {
+	for _, user := range t.State.users {
+		s.work.Schedule(user)
+	}
+}
+
 // +spec=Only a changed fact schedules its readers, including itself on a cycle.
 // +link=component://docs/compiler.md#固定点求解
 func (s *Solver) Solve(ctx context.Context) error {
@@ -87,9 +98,7 @@ func (s *Solver) Solve(ctx context.Context) error {
 		changed, err := t.State.visit()
 		s.current = nil
 		if err == nil && changed {
-			for _, user := range t.State.users {
-				s.work.Schedule(user)
-			}
+			s.notify(t)
 		}
 		return err
 	})

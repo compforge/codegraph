@@ -2,18 +2,36 @@
 
 ## 设计理念
 
-**CodeGraph 的目标是用一套共享的 IR 和 Semantic Analysis Pipeline，把多种语言的源码编译为依赖图。**
-和生成机器码的编译器一样，CodeGraph 需要理解程序。Frontend 提取语法、作用域和源码位置，
-Semantic Analysis 解析名称，沿控制流追踪值，推导类型并确定调用目标。目标产物决定了需要保留哪些信息。
+**CodeGraph 用通用 IR、共享 Pipeline 和语言扩展机制，把多种语言的源码编译为可复用的语义表示。**
+Frontend 提取单文件事实。Semantic Analysis 解析名称，沿控制流追踪值，推导类型和调用目标。
+不同 Backend 可以根据各自的目标选择和转换这些事实。
 
-例如，面向 Linux 的原生工具链可以把程序降为机器指令，再由链接器生成 ELF 可执行文件。
-CodeGraph 的 Backend 将语义事实投影为带源码证据的 Symbol Graph，进一步建立 Document 和 Directory 依赖索引。
-即使只有部分源码，也可以在分析预算内发布有依据的关系。无法确定的目标保留候选或诊断。
+这里用 **Symbol Graph** 统称编译过程中逐步建立的符号及其语义关系。实现中，
+[`ir.Facts`](../internal/ir/facts.go) 保留单文件输入，[`ir.Graph`](../internal/ir/graph.go)
+承载本轮跨文件语义，文档中也称 Semantic Graph。当前的[图后端](backend.md)把其中有源码证据的部分投影成
+公共 `Graph`，并建立 Symbol、Document 和 Directory 索引。即使材料不完整，也可以发布有依据的关系，
+保留尚未确定的候选和诊断。
 
 同一份图可以支持多种消费方式。影响分析沿反向依赖查找调用者和候选测试，
 [社区发现](query.md#从选定关系发现社区)根据选定的关系和权重识别紧密协作的代码，
 Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、聚类权重和检索排序由消费者选择，
 这些策略不参与判定一次调用能否绑定到某个声明。
+
+### 共享语义与后端目标
+
+用 `const row = await load().then(convert)` 为例，语言适配器说明哪个签名提供回调参数，
+以及怎样从回调返回值获得异步结果。共享的[类型投影](analysis.md#库签名实例化)和求解器把
+`row` 的类型记入 IR。后续 Pass 可以直接读取它。图后端由此获得 `row.save()` 的目标和证据，
+即便局部变量 `row` 没有作为节点发布，这个中间事实仍然有用。
+
+这种分工可参考 LLVM 的 [Module](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/IR/Module.h)、
+[Pass Manager](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/IR/PassManager.h)
+和 [PassBuilder 的扩展点](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/Passes/PassBuilder.h)。
+CodeGraph 共享的是事实的表示、Pass 的输入输出和接入规则。具体语法、内建库契约和协议名称由语言扩展提供。
+
+后端目标决定需要哪些事实和多强的保证。图后端可以保留不确定性。若要生成可执行文件，还要为支持的语言子集
+明确求值顺序、数据布局、调用约定和运行时语义，将其降低到可执行的 IR，再生成目标文件并链接。
+当前实现提供图后端，尚不生成机器码。
 
 ### 符号与关系的逐步求精
 
@@ -135,7 +153,7 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 Facts + 本轮解析上下文
     ↓ Semantic Analysis 按分析级别推导语义
 Semantic Graph（共享 IR）
-    ↓ Backend 生成图，依次执行 Lowering → Selection → Emission
+    ↓ 当前图后端依次执行 Lowering → Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
 只读 Graph
@@ -147,7 +165,7 @@ Semantic Graph（共享 IR）
 | [Semantic Graph](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
 | [Graph](graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
-**Symbol Graph 是已发布 Graph 中的声明层。** 例如局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
+公共图的 Symbol 层记录被选中的声明及其依赖。例如，局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
 源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
 [三层图](graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
 

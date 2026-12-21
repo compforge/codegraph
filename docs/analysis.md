@@ -535,7 +535,8 @@ saved?.save()
 保留可空的 `Row` 候选，后续 `?.save()` 可以产生最高为 `constrained` 的依赖。键本身的类型仍然未知。
 
 求解器首次读取键时可能尚无结果。仅凭空结果发布候选，会在键收敛为具名属性或不适用的类型后留下无法撤回的关系。
-因此必须独立验证[包导入和成员来源](languages.md#索引签名)，并排除具名成员、多签名、有限键域和过滤过的容器。
+[声明环境](languages.md#声明环境)已给导入的值或类型提供模型时，求解器等待实际键类型和读取位置的条件。
+只有缺少模型时才考虑未知键的候选。此时必须独立验证[包导入和成员来源](languages.md#索引签名)，并排除具名成员、多签名、有限键域和过滤过的容器。
 [中间事实测试](../internal/pass/pipeline/arguments_test.go)检查索引结果仍依赖两个操作数，键和结果各自保留不确定性。
 
 枚举 `Object.values({ ...table })` 时，完整浅拷贝可以沿唯一来源读取索引值类型。
@@ -573,8 +574,16 @@ items.forEach((item, i) => items[i]?.save())
 
 `rows.map(convert).join(",")` 只需要知道映射结果是数组。数组字面量和已选定的标准库签名都能独立证明这一点。
 [求解器](../internal/language/module/expressions.go)为 `join`、`length` 等不依赖元素类型的成员单独读取 `ArrayReceiver`。
-这条事实不替代完整的表达式类型。即便 `convert` 的返回值未知，`join` 也能返回字符串，
+即便 `convert` 的返回值未知，`join` 也能返回字符串，
 而 `rows.map(convert)[0]` 仍需独立的元素证据。仓内同名方法按自己的签名求值。见[数组接收者用例](../tests/semantics/semantic_environment_test.go)。
+
+当数组本身流入别名、返回值或回调时，求解器先等待完整类型收敛。仍缺少元素类型时，
+数组字面量和已选定的库签名可以独立证明数组。求解器把元素记为
+`unknown`，唤醒依赖该值的读取。这个结果不能通过自身的使用反推出更具体的元素类型。
+例如 `const ys = rows.map(convert)` 中，即便无法推导 `convert` 的返回值，
+`ys.forEach((item, i) => rows[i].save())` 仍可使用数字索引 `i`，而 `item.save()` 缺少目标证据。
+`any[]` 和 `object[]` 有明确的数组层，元素按 `unknown` 处理。未绑定的 `Missing[]` 仍缺少声明证据，
+不能用它替代 `unknown[]`。单独的 `any` 或仓内同名方法也不能证明数组。
 
 [类型运算测试](../internal/analysis/types/arrays_test.go)覆盖空数组与未知值的区别，
 [依赖测试](../internal/analysis/inference/inference_test.go)覆盖重复读取和预算，
@@ -1131,10 +1140,15 @@ define<Row>({ run: item => item.save() })
 2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
 3. 仓内签名和库签名共享调用点的 `TypeArgument`、[实参求解](../internal/analysis/types/arguments.go)与[类型替换](../internal/analysis/types/substitution.go)。
    [库签名实例化](../internal/analysis/types/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
-4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入 Symbol Graph 以及文件、目录依赖。
+4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入公共图以及文件、目录依赖。
 
 例如 `Promise<Row[]>` 的 `then` 先为成功回调提供 `Row[]`，再由数组模型为 `map` 的回调提供 `Row`。
 `Promise<Row>[]` 只能先使用数组模型。每次选择只消费最外面一层，内层保留原有的类型实参和绑定。
+
+[类型投影](../internal/ir/signatures.go)可以按顺序组合。例如，适配器给单个成功回调的
+`then` 声明两个步骤，先取回调返回类型，再按语言提供的等待协议取结果类型。
+`resolve` 只需要第二步。`finally` 直接复用接收者的类型实参。共享求解器按投影路径读取依赖，
+并将结果代入库签名。后端无需根据方法名重新判断类型。见[中间事实测试](../internal/pass/pipeline/expression_typing_test.go)。
 
 映射的输入和输出可以来自不同位置。以 `Array.from(source, ({ item }) => item)` 为例，
 第一个类型实参 `T` 来自 `source` 的同步迭代元素，第二个实参的回调获得 `(T, number)` 上下文。

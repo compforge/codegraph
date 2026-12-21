@@ -1,7 +1,7 @@
 // Compile an explicitly selected declaration environment. Only declarations,
 // package metadata and the compiler's ES library participate.
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url));
@@ -16,7 +16,8 @@ function shareOverloadResults(types, groups) {
   // Start with all references alike, then split classes by the previous
   // round's member targets. Recursive models need no recursive traversal.
   const models = Object.entries(types).map(([id, model]) => ({
-    id, model, properties: Object.keys(model.properties).sort(), methods: Object.keys(model.methods).sort(),
+    id, model, properties: Object.keys(model.properties).sort(),
+    optional: Object.keys(model.optionalProperties ?? {}).sort(), methods: Object.keys(model.methods).sort(),
   }));
   let classes = new Map();
   const resultKey = ref => ref.replace(/\bt\d+\b/, id => classes.get(id) ?? "*");
@@ -24,12 +25,15 @@ function shareOverloadResults(types, groups) {
   // depth. Never use a partial partition as proof of equivalence.
   for (let round = 0; round < 32; round++) {
     const next = new Map(), representatives = new Map();
-    for (const { id, model, properties, methods } of models) {
+    const inputs = params => params?.map(p => [resultKey(p.type), p.nullable]);
+    for (const { id, model, properties, optional, methods } of models) {
       const key = JSON.stringify([
         classes.get(id),
         properties.map(name => [name, resultKey(model.properties[name])]),
+        optional.map(name => [name, resultKey(model.optionalProperties[name]), inputs(model.parameters?.[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
-          model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, resultKey(s.result)])]),
+          inputs(model.parameters?.[name]),
+          model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, s.options, resultKey(s.result)])]),
       ]);
       if (!representatives.has(key)) representatives.set(key, id);
       next.set(id, representatives.get(key));
@@ -60,29 +64,113 @@ function shareOverlappingResults(group, resultKey) {
   }
 }
 
+// +spec=Only the requested public specifier selects a declaration. Use the
+// compiler's import conditions and reject fallbacks into another package.
+// +link=component://docs/languages.md#声明环境
+function packageEntry(specifier, manifest, options, host) {
+  if (!host.fileExists(manifest)) throw new Error("Missing package manifest " + manifest);
+  const { name, exports } = JSON.parse(host.readFile(manifest));
+  if (typeof name !== "string" || !name || (specifier !== name && !specifier.startsWith(name + "/")) ||
+      specifier.split("/").some(part => !part || part === "." || part === ".." || part.includes("\\"))) {
+    throw new Error("Invalid package entry " + specifier + " for " + manifest);
+  }
+  // A package with exports resolves its own name. Legacy packages use the
+  // directory entry (types, typings or index) or a relative subpath.
+  const subpath = specifier === name ? "./" : "." + specifier.slice(name.length);
+  const request = exports === undefined ? subpath : specifier;
+  const root = dirname(manifest);
+  const inside = path => {
+    const parts = relative(root, path).split(sep);
+    return parts[0] !== ".." && !parts.includes("node_modules");
+  };
+  const local = {
+    fileExists: p => inside(p) && host.fileExists(p),
+    readFile: p => inside(p) ? host.readFile(p) : undefined,
+    directoryExists: p => inside(p) && host.directoryExists(p),
+  };
+  const result = ts.resolveModuleName(request, manifest, options, local).resolvedModule;
+  if (!result) throw new Error("No declaration for " + specifier + " in " + manifest);
+  return result.resolvedFileName;
+}
+
+// +spec=At the minimum arity, a later optional tail cannot change the
+// result if the earlier overload saw exactly the same parameter types.
+// Merged declarations and specialized signatures can reorder candidates.
+// +link=component://docs/languages.md#声明环境
+function refineInputs(checker, signatures, alternatives) {
+  const inputs = signatures.map((s, i) => {
+    const decl = s.getDeclaration();
+    if (!decl || s.typeParameters?.length || s.thisParameter || alternatives[i].max < 0) return;
+    return s.getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, decl));
+  });
+  for (const [i, params] of inputs.entries()) {
+    if (!params) continue;
+    const sig = signatures[i], alt = alternatives[i];
+    if (alt.min < alt.max && !(sig.flags & ts.SignatureFlags.HasLiteralTypes)) {
+      const prefix = params.slice(0, alt.min);
+      if (inputs.some((prev, j) => j < i && prev && signatures[j].minArgumentCount <= alt.min &&
+          signatures[j].getDeclaration().parent === sig.getDeclaration().parent &&
+          prefix.every((p, slot) => prev[slot] === p))) {
+        alt.min++;
+      }
+    }
+    const options = params.flatMap((type, argument) => optionLiterals(checker, type, argument));
+    if (options.length) alt.options = options;
+  }
+}
+
+// A direct object literal cannot match a primitive alternative. Every
+// remaining shape must agree on the field before it can exclude a signature.
+function optionLiterals(checker, type, argument) {
+  const flags = ts.TypeFlags;
+  const primitive = flags.StringLike | flags.NumberLike | flags.BooleanLike | flags.BigIntLike |
+    flags.ESSymbolLike | flags.Null | flags.Undefined;
+  const shapes = (type.isUnion() ? type.types : [type]).filter(t => !(t.flags & primitive));
+  if (!shapes.length || shapes.some(t => !(t.flags & (flags.Object | flags.Intersection)))) return [];
+  const options = [];
+  for (const field of shapes[0].getProperties()) {
+    if (!field.name || !(field.flags & ts.SymbolFlags.Property) || field.name.startsWith("__@")) continue;
+    let kind, value, required = true;
+    for (const shape of shapes) {
+      const member = shape.getProperty(field.name);
+      if (!member?.declarations?.length) { kind = undefined; break; }
+      const t = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(member, member.declarations[0]));
+      const next = t.isStringLiteral() ? t.value : t.flags & flags.BooleanLiteral ? t.intrinsicName === "true" : undefined;
+      if (next === undefined || (kind && next !== value)) { kind = undefined; break; }
+      kind = typeof next;
+      value = next;
+      required &&= !(member.flags & ts.SymbolFlags.Optional);
+    }
+    if (kind) options.push({ argument, property: field.name, kind, value: String(value), required });
+  }
+  return options.sort((a, b) => a.property < b.property ? -1 : a.property > b.property ? 1 : 0);
+}
+
 export function declarations(entries) {
   const options = {
     types: [], strict: true, lib: ["lib.es2023.d.ts"], target: ts.ScriptTarget.ES2023,
     module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
     skipLibCheck: true, noEmit: true,
   };
-  const files = new Map();
-  const names = new Set();
-  for (const entry of entries) {
-    const split = entry.indexOf("=");
-    const name = split < 0 ? "" : entry.slice(0, split);
-    const path = resolve(entry.slice(split + 1));
-    if (!/\.d\.[cm]?ts$/.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
-    if ((name && names.has(name)) || files.has(path)) throw new Error("Duplicate entry " + entry);
-    files.set(path, name);
-    names.add(name);
-  }
-  if (!files.size) throw new Error("Usage: node declarations.mjs [package=]path.d.ts ...");
   const host = ts.createCompilerHost(options);
   const allowed = p => /(?:\.d\.[cm]?ts|package\.json)$/.test(p);
   host.fileExists = p => allowed(p) && ts.sys.fileExists(p);
   host.readFile = p => allowed(p) ? ts.sys.readFile(p) : undefined;
-  const program = ts.createProgram([...files.keys()], options, host);
+  const files = new Set();
+  const named = new Map();
+  for (const entry of entries) {
+    const split = entry.indexOf("=");
+    const name = split < 0 ? "" : entry.slice(0, split);
+    const input = resolve(entry.slice(split + 1));
+    const path = name && basename(input) === "package.json" ? packageEntry(name, input, options, host) : input;
+    if (!/\.d\.[cm]?ts$/.test(path) || !ts.sys.fileExists(path)) throw new Error("Expected a declaration file: " + path);
+    // Several public specifiers may point to the same declaration file.
+    if (named.has(name) || (!name && files.has(path))) throw new Error("Duplicate entry " + entry);
+    files.add(path);
+    if (name) named.set(name, path);
+  }
+  if (!files.size) throw new Error("Usage: node declarations.mjs [module=]path.d.ts | module=path/package.json ...");
+  const program = ts.createProgram([...files], options, host);
   const error = program.getSyntacticDiagnostics()[0];
   if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, "\n"));
   const checker = program.getTypeChecker();
@@ -92,25 +180,57 @@ export function declarations(entries) {
   const overloadGroups = [];
   const external = s => s.declarations?.length && s.declarations.every(d => !program.isSourceFileDefaultLibrary(d.getSourceFile()));
 
-  // Model identity follows the instantiated checker type. A breadth-first
-  // worklist shares cycles and bounds expansion of recursive generics.
-  function ref(t, depth = 0, container = true) {
+  function primitive(t) {
     if (t.flags & ts.TypeFlags.StringLike) return "string";
     if (t.flags & ts.TypeFlags.NumberLike) return "number";
     if (t.flags & ts.TypeFlags.BooleanLike) return "boolean";
+  }
+
+  // +spec=Only a shared non-null type survives a choice. A checker
+  // constraint alone can discard an any branch or depend on inference.
+  // +link=component://docs/languages.md#声明环境
+  function ref(t, depth = 0, container = true) {
+    let alternatives;
+    if (t.isUnion()) {
+      alternatives = t.types;
+    } else if (t.flags & ts.TypeFlags.Conditional) {
+      // Ask the checker to instantiate both arms. If either is still
+      // deferred, the summary cannot prove the result.
+      checker.getBaseConstraintOfType(t);
+      if (!t.resolvedTrueType || !t.resolvedFalseType) return "?";
+      alternatives = [t.resolvedTrueType, t.resolvedFalseType].flatMap(a => a.isUnion() ? a.types : [a]);
+    } else {
+      return singleRef(t, depth, container);
+    }
+    const values = alternatives.filter(a => !(a.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
+    const nullable = values.length !== alternatives.length;
+    if (!values.length || (nullable && !container)) return "?";
+    const first = values[0], kind = primitive(first);
+    if (values.some(a => a !== first && (!kind || primitive(a) !== kind))) return "?";
+    const value = singleRef(first, depth, container);
+    return nullable && value !== "?" ? "Nullable<" + value + ">" : value;
+  }
+
+  // Model identity follows the instantiated checker type. A breadth-first
+  // worklist shares cycles and bounds expansion of recursive generics.
+  function singleRef(t, depth, container) {
+    const kind = primitive(t);
+    if (kind) return kind;
     if (t.isThisType) t = t.getConstraint();
     if (!t || !(t.flags & ts.TypeFlags.Object)) return "?";
     if (ids.has(t)) return ids.get(t);
-    if (depth > 2) return "?";
+    // +spec=A single container wraps a reference without adding a member
+    // traversal. At the expansion limit its element may still be a known ID.
+    // +link=component://docs/languages.md#声明环境
     if (container && checker.isArrayType(t)) {
       const element = checker.getTypeArguments(t)[0];
-      return element ? ref(element, depth + 1, false) + "[]" : "?";
+      return element ? ref(element, depth, false) + "[]" : "?";
     }
     if (container && t.symbol?.name === "Promise" && !external(t.symbol)) {
       const value = checker.getTypeArguments(t)[0];
-      return value ? "Promise<" + ref(value, depth + 1, false) + ">" : "?";
+      return value ? "Promise<" + ref(value, depth, false) + ">" : "?";
     }
-    if (!t.symbol || !external(t.symbol) || t.getProperties().length === 0) return "?";
+    if (depth > 2 || !t.symbol || !external(t.symbol) || t.getProperties().length === 0) return "?";
     const id = "t" + ids.size;
     ids.set(t, id);
     pending.push({ id, t, depth });
@@ -144,8 +264,28 @@ export function declarations(entries) {
     });
     const common = alternatives[0].result;
     if (alternatives.every(a => a.result === common && !a.typeParameter)) return { common };
-    if (alternatives.length > 1) overloadGroups.push(alternatives);
+    if (alternatives.length > 1) {
+      refineInputs(checker, signatures, alternatives);
+      overloadGroups.push(alternatives);
+    }
     return { common: "?", alternatives };
+  }
+
+  // +spec=Context flows into an implementation before its body is typed.
+  // Check the original parameter types, before erasing literals and aliases.
+  // +link=component://docs/languages.md#声明环境
+  function contextParameters(signatures, depth, keepCallable = false) {
+    const width = signatures[0].getParameters().length;
+    if (signatures.some(s => !s.getDeclaration() || s.typeParameters?.length ||
+        s.getParameters().length !== width || s.getDeclaration().parameters.some(p => p.dotDotDotToken))) return;
+    const inputs = signatures.map(s => s.getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, s.getDeclaration())));
+    const parameters = inputs[0].map((t, index) => {
+      if (inputs.some(row => row[index] !== t)) return { type: "?" };
+      const value = checker.getNonNullableType(t);
+      const type = ref(value, depth);
+      return value !== t && type !== "?" ? { type, nullable: true } : { type };
+    });
+    if (keepCallable || parameters.some(p => p.type !== "?")) return parameters;
   }
 
   function binding(symbol) {
@@ -162,6 +302,8 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, 0);
         out.call = common;
+        const parameters = contextParameters(calls, 0);
+        if (parameters) out.parameters = parameters;
         if (alternatives) out.overloads = alternatives;
       }
     }
@@ -170,8 +312,7 @@ export function declarations(entries) {
 
   const exportsOf = s => Object.fromEntries(checker.getExportsOfModule(s).map(x => [x.name, binding(x)]));
   const modules = Object.create(null);
-  for (const [path, name] of files) {
-    if (!name) continue;
+  for (const [name, path] of named) {
     const s = checker.getSymbolAtLocation(program.getSourceFile(path));
     if (!s) throw new Error("Expected a module declaration: " + path);
     modules[name] = exportsOf(s);
@@ -192,18 +333,35 @@ export function declarations(entries) {
   }
   for (const { id, t, depth } of pending) {
     const methods = Object.create(null), properties = Object.create(null), overloads = Object.create(null);
+    const optionalProperties = Object.create(null), parameters = Object.create(null);
     for (const member of t.getProperties()) {
-      if (!member.declarations?.length || member.flags & ts.SymbolFlags.Optional || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
+      if (!member.declarations?.length || member.name.startsWith("__@") || member.name.startsWith("#")) continue;
       if (member.declarations.some(d => ts.getCombinedModifierFlags(d) & ts.ModifierFlags.NonPublicAccessibilityModifier)) continue;
       const value = checker.getTypeOfSymbolAtLocation(member, member.declarations[0]);
+      if (member.flags & ts.SymbolFlags.Optional) {
+        if (member.flags & ts.SymbolFlags.Property) {
+          const present = checker.getNonNullableType(value);
+          optionalProperties[member.name] = ref(present, depth + 1);
+          const calls = present.getCallSignatures();
+          if (calls.length) {
+            const inputs = contextParameters(calls, depth + 1, true);
+            if (inputs) parameters[member.name] = inputs;
+          }
+        }
+        continue;
+      }
       const calls = value.getCallSignatures();
       if (calls.length) {
         const { common, alternatives } = callable(calls, depth + 1, true);
         methods[member.name] = common;
+        const inputs = contextParameters(calls, depth + 1);
+        if (inputs) parameters[member.name] = inputs;
         if (alternatives) overloads[member.name] = alternatives;
       } else properties[member.name] = ref(value, depth + 1);
     }
     types[id] = { methods, properties };
+    if (Object.keys(parameters).length) types[id].parameters = parameters;
+    if (Object.keys(optionalProperties).length) types[id].optionalProperties = optionalProperties;
     if (Object.keys(overloads).length) types[id].overloads = overloads;
   }
   shareOverloadResults(types, overloadGroups);

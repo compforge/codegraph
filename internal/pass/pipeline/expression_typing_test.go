@@ -127,3 +127,49 @@ type V = typeof lib.State.Ready`
 		t.Fatalf("spaces %v, receivers %q", spaces, receivers)
 	}
 }
+
+// +case=The semantic graph knows the adopted payload before lowering.
+// Cleanup does not contribute a second type argument.
+// +link=component://docs/analysis.md#库签名实例化
+func TestPromiseResultInputs(t *testing.T) {
+	const src = `import {load} from "./api"
+export async function run() {
+  const value=await load().then(async row=>row).finally(()=>missing())
+  value.save()
+}`
+	c := startProgram(t, map[string]string{"app.ts": src, "api.ts": "export class Row{save(){}}; export function load():Promise<Row>{throw 0}"})
+	key := func(s string) ir.ExpressionKey {
+		start := strings.Index(src, s)
+		return ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(s)}}
+	}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		if step.name != "inference" {
+			continue
+		}
+		mapped := key("load().then(async row=>row)")
+		cleanup := key("load().then(async row=>row).finally(()=>missing())")
+		slot := mapped
+		slot.Role = ir.TypeArgument
+		for _, site := range []ir.ExpressionKey{mapped, cleanup, slot} {
+			f, ok := c.Values.Lookup(site)
+			if !ok || len(f.Types) != 1 || c.Index.Entities[f.Types[0].Symbol.Anchor].Name != "Row" {
+				t.Fatalf("result %v: %+v", site, f)
+			}
+			if site == slot && len(f.Types[0].Layers) != 0 || site != slot && !slices.Equal(f.Types[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {
+				t.Fatalf("layers %v: %+v", site, f.Types)
+			}
+			if site == mapped && !slices.Contains(f.Inputs, slot) {
+				t.Fatalf("missing callback result: %+v", f.Inputs)
+			}
+		}
+		cleanup.Role = ir.TypeArgument
+		if _, ok := c.Values.Lookup(cleanup); ok {
+			t.Fatal("cleanup supplied a type argument")
+		}
+		return
+	}
+	t.Fatal("missing inference pass")
+}

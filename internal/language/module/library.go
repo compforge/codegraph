@@ -38,6 +38,17 @@ func (v *valueResolver) libraryMember(receiver ir.Type, name string) (ir.Library
 			field := declarationType(ref)
 			return ir.LibraryMethod{}, false, &field
 		}
+		// +spec=An optional property identifies its declaration even when
+		// the read has no usable type. A known result can still be absent.
+		// +link=component://docs/languages.md#声明环境
+		if ref, ok := shape.OptionalProperties[name]; ok {
+			field := declarationType(ref)
+			field.Nullable = field.Known()
+			// An optional callback has an external call origin when invoked.
+			// Its presence and return type are still unknown.
+			_, callable := shape.Parameters[name]
+			return ir.LibraryMethod{}, callable, &field
+		}
 	default:
 		model = v.library.Types[receiver.Intrinsic]
 	}

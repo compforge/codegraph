@@ -128,9 +128,10 @@ func collectionLibrary() ir.Library {
 	from.Callback.Argument = 1
 	from.Callback.Transform = ir.MapElements
 	values := ir.InferenceConstraint{Path: []ir.TypeProjection{{Index: true}}}
-	collection := param(0)
-	collection.Layers = []ir.TypeLayer{ir.PromiseLayer}
-	all := generic(method(collection), ir.InferenceConstraint{Argument: 0})
+	promise := param(0)
+	promise.Layers = []ir.TypeLayer{ir.PromiseLayer}
+	all := generic(method(promise), ir.InferenceConstraint{Argument: 0})
+	all.InferredArity = 1
 	all.Collect = ir.SyncIteration | ir.AwaitYield
 	// +spec=The settled result wraps each awaited element, preserving the
 	// distinction between a successful payload and an opaque rejection.
@@ -143,11 +144,18 @@ func collectionLibrary() ir.Library {
 	status := func(value string) *ir.Type {
 		return &ir.Type{Intrinsic: ir.String, Literal: &ir.Literal{Kind: "string", Value: value}, Confidence: ir.Constrained}
 	}
-	// The fulfillment callback consumes the resolved value. Rejection
-	// handling and the chained result require independent evidence.
+	// +spec=Resolution adopts a value, fulfillment adopts the callback
+	// result, and cleanup preserves the original payload. A second handler
+	// introduces another result source outside the single-handler rule.
+	// +link=component://docs/languages.md#标准库类型模型
+	await := ir.TypeProjection{Await: "then"}
+	resolve := generic(method(promise), ir.InferenceConstraint{Argument: 0, Path: []ir.TypeProjection{await}})
+	resolve.InferredArity = 1
+	then := generic(method(promise, element), ir.InferenceConstraint{Argument: 0, Path: []ir.TypeProjection{{Signature: ir.ReturnType}, await}})
+	then.InferredArity = 1
 	layers := map[ir.TypeLayer]ir.LibraryType{
 		ir.ArrayLayer:   {Methods: arrays},
-		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": method(ir.Type{}, element)}},
+		ir.PromiseLayer: {Methods: map[string]ir.LibraryMethod{"then": then, "finally": method(promise)}},
 	}
 	return ir.Library{Layers: layers, Types: map[ir.IntrinsicType]ir.LibraryType{
 		arrayConstructor: {Methods: map[string]ir.LibraryMethod{"from": from}},
@@ -157,7 +165,7 @@ func collectionLibrary() ir.Library {
 			"entries": method(types.IterableOf(types.TupleOf(element, element))),
 			"forEach": method(ir.Type{}, element, element),
 		}},
-		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all, "allSettled": allSettled}},
+		promiseConstructor: {Methods: map[string]ir.LibraryMethod{"all": all, "allSettled": allSettled, "resolve": resolve}},
 		fulfilledResult:    {Closed: true, Properties: map[string]*ir.Type{"status": status("fulfilled"), "value": &element}},
 		rejectedResult:     {Closed: true, Properties: map[string]*ir.Type{"status": status("rejected"), "reason": {Intrinsic: ir.Unknown, Confidence: ir.Constrained}}},
 		mapType: {Constructor: entries, Iteration: entry, Methods: map[string]ir.LibraryMethod{

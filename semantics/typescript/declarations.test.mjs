@@ -43,6 +43,7 @@ test("compile ambient and named declarations without evaluating a package", t =>
   assert.equal(Tool.construct, Tool.type);
   assert.equal(create.call, Tool.type);
   assert.deepEqual(Object.keys(types[Tool.type].properties), []);
+  assert.deepEqual({ ...types[Tool.type].optionalProperties }, { optional: "number" });
   assert.equal(types[Tool.type].methods.add, "this");
   assert.equal(modules.tools.identity.overloads[0].identity, true);
   assert.equal(types[Tool.type].overloads.select[0].typeParameter, 1);
@@ -157,4 +158,185 @@ test("follow global import aliases without exporting module-local names", t => {
   const result = types[globals.Client.value].methods.request;
   assert.equal(result, modules.service.request.call);
   assert.equal(types[result].properties.status, "number");
+});
+
+// +case=Use import conditions for the requested public names. Neither
+// private paths nor another package's declarations can back a missing export.
+// +link=component://docs/languages.md#声明环境
+test("resolve explicit root and subpath declaration entries", t => {
+  const dir = mkdtempSync(join(tmpdir(), "declarations-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const manifest = join(dir, "package.json");
+  const entry = name => name + "=" + manifest;
+  writeFileSync(manifest, JSON.stringify({
+    name: "@demo/tools", types: "./hidden.d.ts",
+    exports: {
+      ".": { import: { types: "./root.d.mts", default: "./runtime.mjs" }, require: "./hidden.d.ts" },
+      "./alias": "./root.d.mts",
+      "./feature/*": { types: "./*.d.ts" },
+      "./hidden": null,
+    },
+  }));
+  writeFileSync(join(dir, "root.d.mts"), "export function root(): string");
+  writeFileSync(join(dir, "item.d.ts"), "export function item(): number");
+  writeFileSync(join(dir, "hidden.d.ts"), "export function hidden(): boolean");
+  const { modules } = declarations(["@demo/tools", "@demo/tools/alias", "@demo/tools/feature/item"].map(entry));
+  assert.equal(modules["@demo/tools"].root.call, "string");
+  assert.equal(modules["@demo/tools/alias"].root.call, "string");
+  assert.equal(modules["@demo/tools/feature/item"].item.call, "number");
+  assert.equal(modules["@demo/tools/hidden"], undefined);
+  assert.throws(() => declarations([entry("@demo/tools/hidden")]), /No declaration/);
+  assert.throws(() => declarations([entry("@demo/tools/../item")]), /Invalid package/);
+  assert.throws(() => declarations([entry("@demo/other")]), /Invalid package/);
+  writeFileSync(manifest, JSON.stringify({ name: "legacy", typings: "./item.d.ts" }));
+  assert.equal(declarations([entry("legacy")]).modules.legacy.item.call, "number");
+});
+
+// +case=Optional members affect overload equivalence and cannot be
+// promoted to a required field or callable.
+// +link=component://docs/languages.md#声明环境
+test("distinguish optional property types in return shapes", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface A { key?: string; nested?: A; check?(): void; data?: unknown }
+    export interface B { key?: number; nested?: B; data?: unknown }
+    export interface C { key: string; nested?: C; data?: unknown }
+    export function make(x: string): A
+    export function make(x: number): B
+    export function make(x: boolean): C
+  `);
+  const a = types[models.A.type];
+  assert.deepEqual({ ...a.optionalProperties }, { key: "string", nested: models.A.type, data: "?" });
+  assert.equal(a.methods.check, undefined);
+  assert.deepEqual(models.make.overloads.map(s => s.result), [models.A.type, models.B.type, models.C.type]);
+});
+
+// +case=Omitting the tail only removes a later candidate with the same
+// input prefix. Direct objects must satisfy every viable shape's shared tags.
+// +link=component://docs/languages.md#声明环境
+test("retain overload inputs that discriminate return types", t => {
+  const { modules: { models } } = compileModels(t, `
+    export function choose(key: string): string
+    export function choose(key: string, o?: { rich?: false }): number
+    export function choose(key: number, o?: { rich: true }): boolean
+    export function choose(key: string, o: string | { mode: "raw"; rich: true } | { mode?: "raw"; rich: false }): boolean
+    export function choose(key: string, o: { mode: "raw" } | { other: true }): number
+    export function choose<T>(key: string, o?: T): T
+    export function choose(key: string, ...rest: string[]): number
+  `);
+  const sigs = models.choose.overloads;
+  assert.deepEqual(sigs.map(s => s.min), [1, 2, 1, 2, 2, 1, 1]);
+  assert.deepEqual(sigs[1].options, [{ argument: 1, property: "rich", kind: "boolean", value: "false", required: false }]);
+  assert.deepEqual(sigs[2].options, [{ argument: 1, property: "rich", kind: "boolean", value: "true", required: true }]);
+  assert.deepEqual(sigs[3].options, [{ argument: 1, property: "mode", kind: "string", value: "raw", required: false }]);
+  assert.equal(sigs[4].options, undefined);
+});
+
+// +case=Preserve positions across conflicting parameters. A shared
+// result alone does not make two callback contracts interchangeable.
+// +link=component://docs/languages.md#声明环境
+test("keep common fixed inputs for contextual typing", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface Event { id: string }
+    export interface A {
+      handle(this: A, tag: "a", event: Event, flags?: string[]): string
+      handle(this: A, tag: "b", event: Event, flags?: string[]): string
+      visit: (event: Event) => void
+      each<T>(value: T): void
+      rest(...values: string[]): void
+      vary(): void
+      vary(x: string): void
+    }
+    export interface B extends Omit<A, "visit"> { visit: (event: number) => void }
+    export function install(a: A): void
+    export function pick(n: string): A
+    export function pick(n: number): B
+  `);
+  const { A, B, Event, install, pick } = models;
+  assert.deepEqual(install.parameters, [{ type: A.type }]);
+  assert.deepEqual({ ...types[A.type].parameters }, {
+    handle: [{ type: "?" }, { type: Event.type }, { type: "string[]", nullable: true }],
+    visit: [{ type: Event.type }],
+  });
+  assert.deepEqual(pick.overloads.map(s => s.result), [A.type, B.type]);
+});
+
+// +case=Optional callback inputs distinguish otherwise identical return models.
+// +link=component://docs/languages.md#声明环境
+test("keep optional callback signatures separate from optional data", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface A { notify?: (message: string) => void; done?: () => void }
+    export interface B { notify?: (message: number) => void; done?: () => void }
+    export function choose(x: number): A
+    export function choose(x: string): B
+  `);
+  const { A, B, choose } = models;
+  assert.deepEqual({ ...types[A.type].parameters }, { notify: [{ type: "string" }], done: [] });
+  assert.equal(types[A.type].methods.notify, undefined);
+  assert.equal(types[A.type].optionalProperties.notify, "?");
+  assert.deepEqual(choose.overloads.map(s => s.result), [A.type, B.type]);
+});
+
+// +case=An array or Promise does not hide a reachable callback input.
+// A new object beyond the member limit stays opaque inside its container.
+// +link=component://docs/languages.md#声明环境
+test("count member traversal independently from a single container", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export { Root }
+    interface Root { group: Group }
+    interface Group { run(items: Item[]): Promise<Answer> }
+    interface Item { names: string[]; roots: Root[]; details: Deep[]; data: Deep }
+    interface Answer { value: number; next: Promise<Root> }
+    interface Deep { key: string }
+  `);
+  assert.deepEqual(Object.keys(models), ["Root"]);
+  const root = models.Root.type;
+  const group = types[types[root].properties.group];
+  const items = group.parameters.run[0].type;
+  assert.match(items, /^t\d+\[\]$/);
+  assert.deepEqual({ ...types[items.slice(0, -2)].properties }, {
+    names: "string[]", roots: root + "[]", details: "?[]", data: "?",
+  });
+  const answer = group.methods.run.match(/^Promise<(t\d+)>$/);
+  assert.ok(answer);
+  assert.deepEqual({ ...types[answer[1]].properties }, { value: "number", next: "Promise<" + root + ">" });
+});
+
+// +case=Only resolved alternatives with the same usable type may feed
+// the next operation. A nullish branch belongs to the whole value.
+// +link=component://docs/languages.md#声明环境
+test("preserve shared declaration alternatives without choosing a branch", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface Row { key: string }
+    export type Result<T> = T extends "on" ? Row : undefined
+    export interface Reader<T> {
+      current: Result<T>
+      next: T extends true ? null : Row
+      tag: T extends true ? "ok" : "skip"
+      conflict: T extends true ? Row : string
+      opaque: T extends true ? any : Row
+      missing: T extends true ? Missing : Row
+      unresolved: T extends true ? T : null
+      list: Row[] | undefined
+      items: (Row | null)[]
+      later: Promise<Row | undefined>
+      label: "red" | "green" | null
+      count: 1 | 2
+      mixed: number | string
+      read(): Row | null
+    }
+    export function load<T>(value: T): Result<T>
+    export function choose(value: number): Row
+    export function choose(value: string): Row | null
+  `);
+  const { Row, Reader, choose, load } = models;
+  const nullable = "Nullable<" + Row.type + ">";
+  const reader = types[Reader.type];
+  assert.deepEqual({ ...reader.properties }, {
+    current: nullable, next: nullable, tag: "string", conflict: "?", opaque: "?",
+    missing: "?", unresolved: "?", list: "Nullable<" + Row.type + "[]>",
+    items: "?[]", later: "Promise<?>", label: "Nullable<string>", count: "number", mixed: "?",
+  });
+  assert.equal(reader.methods.read, nullable);
+  assert.equal(load.call, nullable);
+  assert.deepEqual(choose.overloads.map(s => s.result), [Row.type, nullable]);
 });

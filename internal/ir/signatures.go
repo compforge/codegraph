@@ -40,6 +40,7 @@ type InferenceConstraint struct {
 // TypeProjection matches the enclosing layers before selecting a member
 // or a slot. A named constructor may also have property constraints.
 type TypeProjection struct {
+	Await     string        // Protocol member checked before adopting a plain value.
 	Iteration IterationMode // Project the yielded element of the input.
 	Width     int           // Nonzero requires an exact tuple arity.
 	Property  string        // Named field of a structural parameter
@@ -82,6 +83,9 @@ type LibraryType struct {
 type LibraryMethod struct {
 	Signature
 	Callback LibraryCallback
+	// InferredArity limits this result rule to a complete positional call
+	// with inferred type arguments. Zero leaves the signature unrestricted.
+	InferredArity int
 	// Collect transforms the inferred collection argument before substitution.
 	// Flatten removes nested array layers from the result. Mapped
 	// results use one layer. Other calls accept an optional depth.

@@ -98,3 +98,105 @@ func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
 		t.Fatal("snapshot retained caller-owned signatures")
 	}
 }
+
+// +case=Optional properties share the snapshot and budget of required members.
+// +link=component://docs/languages.md#声明环境
+func TestOptionalDeclarationProperties(t *testing.T) {
+	optional := map[string]string{"key": "string"}
+	model := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"item": {
+		Properties: map[string]string{"id": "number"}, Methods: map[string]string{"read": "?"},
+		OptionalProperties: optional,
+	}}}
+	if _, err := copyDeclarations(model, 3); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(optional, "key")
+	if frozen.Types["item"].OptionalProperties["key"] != "string" {
+		t.Fatal("optional properties were not frozen")
+	}
+	for name, ref := range map[string]string{"id": "string", "read": "string", "other": "missing"} {
+		optional[name] = ref
+		if _, err := copyDeclarations(model, 4); err == nil {
+			t.Errorf("accepted invalid optional property %s", name)
+		}
+		delete(optional, name)
+	}
+}
+
+// +case=Overload options belong to the snapshot and consume evidence.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationOptionOwnership(t *testing.T) {
+	option := DeclarationOption{Property: "rich", Kind: "boolean", Value: "true"}
+	options := []DeclarationOption{option}
+	sigs := []DeclarationSignature{{Min: 1, Max: 1, Result: "string", Options: options}}
+	model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"pick": {Call: "?", Overloads: sigs}}}
+	if _, err := copyDeclarations(model, 2); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []DeclarationOption{
+		{Argument: -1, Property: "rich", Kind: "boolean", Value: "true"},
+		{Argument: 1, Property: "rich", Kind: "boolean", Value: "true"},
+		{Kind: "string"}, {Property: "rich", Kind: "boolean", Value: "yes"}, {Property: "rich", Kind: "unknown"},
+	} {
+		options[0] = bad
+		if _, err := copyDeclarations(model, 3); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if got := frozen.Globals["pick"].Overloads[0].Options[0]; got != option {
+		t.Fatal(got)
+	}
+}
+
+// +case=An external call and an object implementation have independent
+// copies of their input contracts. Even an unknown position consumes evidence.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationParameterOwnership(t *testing.T) {
+	inputs := []DeclarationParameter{{Type: "?"}, {Type: "string", Nullable: true}}
+	methods := map[string][]DeclarationParameter{"run": inputs}
+	model := &TypeScriptDeclarations{
+		Globals: map[string]DeclarationBinding{"start": {Call: "?", Parameters: inputs}},
+		Types:   map[string]DeclarationMembers{"task": {Methods: map[string]string{"run": "?"}, Parameters: methods}},
+	}
+	if _, err := copyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs[1].Type = "missing"
+	if _, err := copyDeclarations(model, 7); err == nil {
+		t.Fatal("accepted a dangling parameter type")
+	}
+	inputs[1].Type = "number"
+	delete(methods, "run")
+	methods["absent"] = inputs
+	if _, err := copyDeclarations(model, 7); err == nil {
+		t.Fatal("accepted parameters without a method")
+	}
+	for _, params := range [][]DeclarationParameter{frozen.Globals["start"].Parameters, frozen.Types["task"].Parameters["run"]} {
+		if len(params) != 2 || params[1].Type != "string" || !params[1].Nullable {
+			t.Fatal(params)
+		}
+	}
+}
+
+// +case=The declaration format supports only whole-value nullability.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationNullableReferences(t *testing.T) {
+	for _, ref := range []string{"Nullable<?>", "Nullable<missing>", "Nullable<>", "Nullable<string", "Nullable<Nullable<string>>", "Nullable<string>[]", "Promise<Nullable<string>>"} {
+		model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"read": {Call: ref}}}
+		if _, err := copyDeclarations(model, 1); err == nil {
+			t.Errorf("accepted %q", ref)
+		}
+	}
+}

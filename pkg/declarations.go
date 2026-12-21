@@ -14,12 +14,21 @@ type TypeScriptDeclarations struct {
 // DeclarationBinding separates a type from the value of the same name.
 // Empty slots are absent. "?" records presence without a known result.
 type DeclarationBinding struct {
-	Type      string                 `json:"type,omitempty"`
-	Value     string                 `json:"value,omitempty"`
-	Namespace bool                   `json:"namespace,omitempty"`
-	Construct string                 `json:"construct,omitempty"`
-	Call      string                 `json:"call,omitempty"`
-	Overloads []DeclarationSignature `json:"overloads,omitempty"`
+	// Parameters describes direct calls, independently of the result.
+	Parameters []DeclarationParameter `json:"parameters,omitempty"`
+	Type       string                 `json:"type,omitempty"`
+	Value      string                 `json:"value,omitempty"`
+	Namespace  bool                   `json:"namespace,omitempty"`
+	Construct  string                 `json:"construct,omitempty"`
+	Call       string                 `json:"call,omitempty"`
+	Overloads  []DeclarationSignature `json:"overloads,omitempty"`
+}
+
+// DeclarationParameter describes a fixed contextual input shared by all
+// overloads. A "?" preserves the position of an unknown input.
+type DeclarationParameter struct {
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable,omitempty"`
 }
 
 // DeclarationSignature retains alternatives when a common return type
@@ -27,18 +36,35 @@ type DeclarationBinding struct {
 // TypeParameter is one-based. Identity permits inference from a sole
 // parameter of the same type when the caller supplies no explicit type.
 type DeclarationSignature struct {
-	Min           int    `json:"min"`
-	Max           int    `json:"max"`
-	Result        string `json:"result"`
-	TypeParameter int    `json:"typeParameter,omitempty"`
-	Identity      bool   `json:"identity,omitempty"`
+	Min           int                 `json:"min"`
+	Max           int                 `json:"max"`
+	Result        string              `json:"result"`
+	TypeParameter int                 `json:"typeParameter,omitempty"`
+	Identity      bool                `json:"identity,omitempty"`
+	Options       []DeclarationOption `json:"options,omitempty"`
 }
 
-// DeclarationMembers maps required properties and method results to type
+// DeclarationOption restricts a property of a direct object argument.
+// Argument is zero-based. Kind is "string" or "boolean".
+type DeclarationOption struct {
+	Argument int    `json:"argument"`
+	Property string `json:"property"`
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Required bool   `json:"required"`
+}
+
+// DeclarationMembers maps properties and method results to type
 // IDs, string, number, boolean or ?. One array or Promise layer is supported.
+// Nullable<T> applies to the whole value, e.g. Nullable<string[]>.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
+	// Parameters covers methods and optional function properties. An empty
+	// list on an optional property identifies a zero-argument callback.
+	Parameters map[string][]DeclarationParameter `json:"parameters,omitempty"`
 	Overloads  map[string][]DeclarationSignature `json:"overloads,omitempty"`
 	Properties map[string]string                 `json:"properties"`
-	Methods    map[string]string                 `json:"methods"`
+	// OptionalProperties gives the type when present. A read can also yield undefined.
+	OptionalProperties map[string]string `json:"optionalProperties,omitempty"`
+	Methods            map[string]string `json:"methods"`
 }

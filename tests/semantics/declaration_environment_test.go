@@ -190,3 +190,229 @@ export function run(c:Child, row:Row, args:string[]){
 		}
 	}
 }
+
+// +case=External optional properties are visible on reads. A nullable key
+// needs a guard before it can identify a local receiver through an index.
+// +link=component://docs/languages.md#声明环境
+func TestOptionalDeclarationReads(t *testing.T) {
+	const src = `import {type Tool, disabled} from "tools/api"
+import {Row} from "../model"
+export function run(tool:Tool, table:Record<string, Row>) {
+  table[tool.key].save()
+  if (tool.key) table[tool.key].save()
+  tool.child?.label.trim()
+  tool.data.unknown()
+  tool.data()
+  tool.missing
+  table[disabled]?.save()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
+		env := opts.ResolutionContext.TypeScriptDeclarations
+		env.Modules["tools/api"] = map[string]cg.DeclarationBinding{
+			"Tool": {Type: "tool"}, "disabled": {Value: "boolean"},
+		}
+		env.Types["tool"] = cg.DeclarationMembers{OptionalProperties: map[string]string{
+			"key": "string", "child": "host", "data": "?",
+		}}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
+		g, report, err := cg.Build(t.Context(), "decl", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range report.Diagnostics {
+			got = append(got, d.Message)
+		}
+		slices.Sort(got)
+		want := []string{"data", "save", "save", "unknown"}
+		if level == cg.O2 {
+			want = []string{"data", "missing", "save", "save", "unknown"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s diagnostics %+v", level, report.Diagnostics)
+		}
+		calls := 0
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Calls {
+				n, _ := g.Node(rel.Target)
+				if n.QualifiedName != "Row.save" || rel.Location.Line != 5 {
+					t.Errorf("unexpected call %s at %+v", n.QualifiedName, rel.Location)
+				}
+				checkDependencyEvidence(t, g, rel.ID)
+				calls++
+			}
+		}
+		if calls != 1 {
+			t.Errorf("%s got %d calls", level, calls)
+		}
+	}
+}
+
+// +case=Only a proven option tag can recover a local call through an
+// external result. Dynamic keys, spreads and conflicting tags stay unknown.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationLiteralOptions(t *testing.T) {
+	const use = `import {pick} from "tools"
+import {Row} from "../model"
+export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
+  rows[pick(1, {rich:true}).label].save()
+  rows[pick(1, {rich:true, mode:"plain"}).label].save()
+  rows[pick(1, {rich:flag}).label].save()
+  rows[pick(1, {...opts, rich:true}).label].save()
+  rows[pick(1, {rich:true, [opts]:1}).label].save()
+  rows[pick(1, {rich:true, mode:"raw"}).label].save()
+  rows[pick(1, {rich:true, __proto__:opts}).label].save()
+  rows[pick(1, opts).label].save()
+  rows[pick(1, {rich:true, mode:opts}).label].save()
+  rows[pick(1, {rich:true, m\u006fde:"raw"}).label].save()
+}`
+	rich := cg.DeclarationOption{Argument: 1, Property: "rich", Kind: "boolean", Value: "true", Required: true}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		opts.Admission = cg.AnalysisAdmission()
+		opts.ResolutionContext.TypeScriptDeclarations.Modules["tools"]["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{
+			{Min: 1, Max: 2, Result: "string", Options: []cg.DeclarationOption{{Argument: 1, Property: "rich", Kind: "boolean", Value: "false"}}},
+			{Min: 2, Max: 2, Result: "host", Options: []cg.DeclarationOption{rich}},
+			{Min: 2, Max: 2, Result: "?", Options: []cg.DeclarationOption{rich, {Argument: 1, Property: "mode", Kind: "string", Value: "raw", Required: true}}},
+		}}
+		g, report, err := cg.Build(t.Context(), "options", []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/index.ts", Content: []byte(use)}}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []int
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Calls {
+				n, _ := g.Node(rel.Target)
+				if n.QualifiedName != "Row.save" {
+					t.Errorf("unexpected call %s", n.QualifiedName)
+				}
+				calls = append(calls, rel.Location.Line)
+				checkDependencyEvidence(t, g, rel.ID)
+			}
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []int{4, 5}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+		for _, diag := range report.Diagnostics {
+			if diag.Location.Line < 6 {
+				t.Errorf("%s line %d %s", level, diag.Location.Line, diag.Message)
+			}
+		}
+	}
+}
+
+// +case=An annotated implementation and a direct argument use the same
+// external contract. Unknown slots and explicit annotations stay independent.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationContextParameters(t *testing.T) {
+	const src = `import {type Task, install, registry} from "tools"
+import {Row} from "../model"
+export function use(rows: Record<string,Row>) {
+ const task: Task = { run: (other, event) => rows[event.label].save() }
+ install({ run(other, event) { rows[event.label].save() } })
+ registry.set({ run: (other, event) => rows[event.label].save() })
+ install({ run() {}, nested: { notify: event => rows[event.label].save() } })
+ const invoke = (task: Task) => task.nested?.notify?.(runtime)
+ install({ run: (other, event) => rows[other.label].save() })
+ install({ run: (other, event: number) => rows[event.label].save() })
+ const detached = { run: (other, event) => rows[event.label].save() }
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		opts.Admission = cg.AnalysisAdmission()
+		d := opts.ResolutionContext.TypeScriptDeclarations
+		d.Types["task"] = cg.DeclarationMembers{
+			Methods:            map[string]string{"run": "?"},
+			Parameters:         map[string][]cg.DeclarationParameter{"run": {{Type: "?"}, {Type: "host"}}},
+			OptionalProperties: map[string]string{"nested": "hooks"},
+		}
+		d.Types["hooks"] = cg.DeclarationMembers{
+			OptionalProperties: map[string]string{"notify": "?"},
+			Parameters:         map[string][]cg.DeclarationParameter{"notify": {{Type: "host"}}},
+		}
+		params := []cg.DeclarationParameter{{Type: "task"}}
+		d.Types["registry"] = cg.DeclarationMembers{Methods: map[string]string{"set": "?"}, Parameters: map[string][]cg.DeclarationParameter{"set": params}}
+		d.Modules["tools"]["registry"] = cg.DeclarationBinding{Value: "registry"}
+		d.Modules["tools"]["Task"] = cg.DeclarationBinding{Type: "task"}
+		d.Modules["tools"]["install"] = cg.DeclarationBinding{Value: "?", Call: "?", Parameters: params}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
+		g, report, err := cg.Build(t.Context(), "context", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []int
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.QualifiedName != "Row.save" {
+				t.Errorf("unexpected call %s", n.QualifiedName)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			calls = append(calls, r.Location.Line)
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []int{4, 5, 6, 7}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+		for _, diag := range report.Diagnostics {
+			if diag.Location.Line < 9 {
+				t.Errorf("%s line %d %s %s", level, diag.Location.Line, diag.Message, diag.Reason)
+			}
+		}
+	}
+}
+
+// +case=A required member and a call can both yield nullable values.
+// Only a proven key can reach the local method through a record.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationNullableResults(t *testing.T) {
+	const use = `import {lookup, type Tool} from "tools"
+import {Row} from "../model"
+export function run(tool: Tool, table: Record<string,Row>) {
+  table[tool.key].save()
+  if (tool.key != null) table[tool.key].save()
+  const key = lookup()
+  table[key].save()
+  if (key) table[key].save()
+  tool.next?.label.trim()
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
+		d := opts.ResolutionContext.TypeScriptDeclarations
+		d.Types["tool"] = cg.DeclarationMembers{Properties: map[string]string{"key": "Nullable<string>", "next": "Nullable<host>"}}
+		d.Modules["tools"]["lookup"] = cg.DeclarationBinding{Value: "?", Call: "Nullable<string>"}
+		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(use)}}
+		g, report, err := cg.Build(t.Context(), "nullable", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls, gaps []int
+		for _, r := range g.Relations() {
+			if r.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.QualifiedName != "Row.save" {
+				t.Errorf("unexpected call %s", n.QualifiedName)
+			}
+			checkDependencyEvidence(t, g, r.ID)
+			calls = append(calls, r.Location.Line)
+		}
+		for _, gap := range report.Diagnostics {
+			gaps = append(gaps, gap.Location.Line)
+		}
+		slices.Sort(calls)
+		slices.Sort(gaps)
+		if !slices.Equal(calls, []int{5, 8}) || !slices.Equal(gaps, []int{4, 7}) {
+			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Diagnostics)
+		}
+	}
+}
