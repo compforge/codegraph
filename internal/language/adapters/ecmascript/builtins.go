@@ -21,26 +21,8 @@ func builtin(name string, space ir.BindingSpace) bool {
 	return standardGlobal(name)&space != 0
 }
 
-const (
-	dateType   ir.IntrinsicType = "ecmascript.Date"
-	regexpType ir.IntrinsicType = "ecmascript.RegExp"
-	errorType  ir.IntrinsicType = "ecmascript.Error"
-)
-
-func standardInstance(name string) ir.IntrinsicType {
-	switch name {
-	case "Date":
-		return dateType
-	case "RegExp":
-		return regexpType
-	case "Error":
-		return errorType
-	}
-	return ""
-}
-
-// A generated result may fill a missing scalar return, but must not
-// replace a generic substitution or callback context.
+// +spec=Generated results only fill missing returns, preserving generic substitutions and callback context.
+// +link=component://docs/languages.md#标准库类型模型
 func standardMethods(model *ir.LibraryType, result ir.Type, names ...string) {
 	if model.Methods == nil {
 		model.Methods = make(map[string]ir.LibraryMethod, len(names))

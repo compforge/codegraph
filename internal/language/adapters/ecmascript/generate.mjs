@@ -43,20 +43,87 @@ for (const [space, names] of groups(spaces)) {
 }
 lines.push("}", "return 0", "}", "");
 
+// These receivers have dedicated layers, type arguments or primitive identities.
+const receivers = {
+  Array: "ir.ArrayLayer", Promise: "ir.PromiseLayer",
+  String: "ir.String", Number: "ir.Number", Boolean: "ir.Boolean",
+  Map: "mapType", Set: "setType",
+};
+
+// Require a non-generic global interface returned by its own constructor.
+// Error subclasses also inherit signatures returning the base. Accept those
+// only when every member is the very same declaration on that direct base.
+function instanceType(symbol) {
+  if (!(symbol.flags & ts.SymbolFlags.Interface) || !(symbol.flags & ts.SymbolFlags.Value)) return;
+  if (Object.hasOwn(receivers, symbol.name) || ["Object", "Function"].includes(symbol.name)) return;
+  const type = checker.getDeclaredTypeOfSymbol(symbol);
+  if (type.typeParameters?.length) return;
+  const ctor = checker.getTypeOfSymbolAtLocation(symbol, file);
+  const signatures = ctor.getConstructSignatures();
+  if (!signatures.some(s => s.getReturnType() === type)) return;
+  for (const signature of signatures) {
+    if (signature.typeParameters?.length) return;
+    const other = signature.getReturnType();
+    if (other === type) continue;
+    if (!ctor.getBaseTypes()?.some(base => base.getConstructSignatures().includes(signature)) ||
+        !type.getBaseTypes().includes(other) ||
+        !type.getProperties().every(m => other.getProperty(m.name) === m)) return;
+  }
+  return type;
+}
+
+const instances = new Map();
+for (const symbol of globals) {
+  const type = instanceType(symbol);
+  if (type) instances.set(type, symbol.name);
+}
+lines.push("func standardInstance(name string) ir.IntrinsicType {", "switch name {");
+const names = [...instances.values()].sort().map(name => JSON.stringify(name));
+for (let i = 0; i < names.length; i += 6) {
+  lines.push("case " + names.slice(i, i + 6).join(",") + ":", 'return ir.IntrinsicType("ecmascript." + name)');
+}
+lines.push("}", 'return ""', "}", "");
+
 // Only give a result type when every overload proves the same supported type.
 // Generic and callback contracts are owned by the semantic model.
-function result(t) {
+function result(t, owner) {
   if (t.flags & ts.TypeFlags.String) return "text";
   if (t.flags & ts.TypeFlags.Number) return "number";
   if (t.flags & ts.TypeFlags.Boolean) return "boolean";
   if (checker.isArrayType(t) && (checker.getTypeArguments(t)[0]?.flags & ts.TypeFlags.String)) return "strings";
+  if (instances.has(t)) {
+    const kind = t === owner ? "kind" : "standardInstance(" + JSON.stringify(instances.get(t)) + ")";
+    return "ir.Type{Intrinsic:" + kind + ",Confidence:ir.Constrained}";
+  }
   return "ir.Type{}";
 }
-const receivers = {
-  Array: "ir.ArrayLayer", Promise: "ir.PromiseLayer",
-  String: "ir.String", Number: "ir.Number", Boolean: "ir.Boolean",
-  Map: "mapType", Set: "setType", Date: "dateType", RegExp: "regexpType", Error: "errorType",
-};
+
+function members(owner) {
+  const methods = [], fields = [], body = [];
+  for (const member of owner.getProperties()) {
+    if (!/^[a-zA-Z]\w*$/.test(member.name) || member.flags & ts.SymbolFlags.Optional) continue;
+    const type = checker.getTypeOfSymbolAtLocation(member, file);
+    if (member.flags & ts.SymbolFlags.Method) {
+      const results = new Set(type.getCallSignatures().map(s => result(s.getReturnType(), owner)));
+      methods.push([member.name, results.size === 1 ? [...results][0] : "ir.Type{}"]);
+    } else {
+      const field = result(type, owner);
+      if (field !== "ir.Type{}") fields.push([member.name, field]);
+    }
+  }
+  for (const [key, names] of groups(methods)) {
+    for (let i = 0; i < names.length; i += 6) {
+      body.push("standardMethods(&model," + key + "," + names.slice(i, i + 6).join(",") + ")");
+    }
+  }
+  if (fields.length) {
+    body.push("model.Properties = map[string]*ir.Type{");
+    for (const [field, key] of fields.sort()) body.push(JSON.stringify(field) + ": &" + key + ",");
+    body.push("}");
+  }
+  return body.join("\n");
+}
+
 lines.push("func addStandardMembers(lib ir.Library) {",
   "text := ir.Type{Intrinsic:ir.String, Confidence:ir.Constrained}",
   "number := ir.Type{Intrinsic:ir.Number, Confidence:ir.Constrained}",
@@ -64,31 +131,15 @@ lines.push("func addStandardMembers(lib ir.Library) {",
   "strings := text; strings.Layers=[]ir.TypeLayer{ir.ArrayLayer}");
 for (const [name, receiver] of Object.entries(receivers)) {
   const symbol = globals.find(s => s.name === name);
-  const methods = [], fields = [];
-  for (const member of checker.getDeclaredTypeOfSymbol(symbol).getProperties()) {
-    if (!/^[a-zA-Z]\w*$/.test(member.name) || member.flags & ts.SymbolFlags.Optional) continue;
-    const type = checker.getTypeOfSymbolAtLocation(member, file);
-    if (member.flags & ts.SymbolFlags.Method) {
-      const results = new Set(type.getCallSignatures().map(s => result(s.getReturnType())));
-      methods.push([member.name, results.size === 1 ? [...results][0] : "ir.Type{}"]);
-    } else if (result(type) !== "ir.Type{}") {
-      fields.push([member.name, result(type)]);
-    }
-  }
   const table = receiver.endsWith("Layer") ? "Layers" : "Types";
   const entry = "lib." + table + "[" + receiver + "]";
-  lines.push("{", "model := " + entry);
-  for (const [key, names] of groups(methods)) {
-    for (let i = 0; i < names.length; i += 6) {
-      lines.push("standardMethods(&model," + key + "," + names.slice(i, i + 6).join(",") + ")");
-    }
-  }
-  if (fields.length) {
-    lines.push("model.Properties = map[string]*ir.Type{");
-    for (const [field, key] of fields.sort()) lines.push(JSON.stringify(field) + ": &" + key + ",");
-    lines.push("}");
-  }
-  lines.push(entry + " = model", "}");
+  lines.push("{", "model := " + entry, members(checker.getDeclaredTypeOfSymbol(symbol)), entry + " = model", "}");
+}
+// Share generated code for identical member sets, retaining each receiver's identity.
+for (const [body, names] of groups([...instances].map(([type, name]) => [name, members(type)]))) {
+  if (names.length === 1) lines.push("{", "kind := standardInstance(" + names[0] + ")");
+  else lines.push("for _,name := range []string{" + names.join(",") + "}{", "kind := standardInstance(name)");
+  lines.push("model := lib.Types[kind]", body, "lib.Types[kind] = model", "}");
 }
 lines.push("}");
 const code = execFileSync("gofmt", { input: lines.join("\n") + "\n", encoding: "utf8" });

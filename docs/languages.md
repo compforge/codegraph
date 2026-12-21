@@ -816,9 +816,15 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 同名导入、局部声明和类型参数按各自空间遮蔽全局名称。保留对 `globalThis`、`undefined`、`WebAssembly` 和 `Iterator` 的内建名称识别。
 默认环境不加载 DOM、Node.js 或第三方类型包。
 
-TS / TSX 对已确定的 Array、Promise、String、Number、Boolean、Map、Set、Date、RegExp 和 Error
-接收者使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)。
-表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型或字符串数组时才补充该返回值。
+TS / TSX 使用[生成的成员表](../internal/language/adapters/ecmascript/standard_generated.go)解析已确定的接收者。
+除 Array、Promise、String、Number、Boolean、Map 和 Set 外，生成器还从全局构造签名识别返回同名非泛型接口的实例，
+例如 Date、RegExp、Error、TypedArray 各具体类型、DataView 和 ArrayBuffer。Object 和 Function 不参与这项推导。
+对 TypeError 等子类，只有继承的构造签名返回直接基类、且实例成员都沿用该基类的声明时，才允许返回类型不同。
+类型注解按类型空间检查遮蔽，`new` 和 `instanceof` 按值空间检查。
+
+表中只收录必选的具名方法及可表达的属性。所有重载给出相同的基础类型、字符串数组或已建模的实例类型时才补充该返回值。
+例如 `view: DataView` 的 `view.buffer.slice(0).byteLength` 经由 ArrayBuffer 得到 number。
+TypedArray 的 `buffer` 是联合类型 ArrayBufferLike，保留未知。
 [泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)仍负责参数替换与元素传播。
 部分成员清单不能证明其他属性不存在，只有显式封闭的记录才支持这种排除。
 此模型用于定位依赖，未检查调用参数合法性、只读约束或宿主平台兼容性。

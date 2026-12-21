@@ -653,7 +653,7 @@ func recordOperand(f *Facts, lang *gts.Language, n *gts.Node) Span {
 		case "identifier", "undefined", "shorthand_property_identifier":
 			flow.Values[span] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(f.Source)}
 		case "regex":
-			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: regexpType}
+			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: standardInstance("RegExp")}
 		case "string", "template_string":
 			flow.Values[span] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.String}
 		}
