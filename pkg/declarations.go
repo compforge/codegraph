@@ -27,11 +27,22 @@ type DeclarationBinding struct {
 // TypeParameter is one-based. Identity permits inference from a sole
 // parameter of the same type when the caller supplies no explicit type.
 type DeclarationSignature struct {
-	Min           int    `json:"min"`
-	Max           int    `json:"max"`
-	Result        string `json:"result"`
-	TypeParameter int    `json:"typeParameter,omitempty"`
-	Identity      bool   `json:"identity,omitempty"`
+	Min           int                 `json:"min"`
+	Max           int                 `json:"max"`
+	Result        string              `json:"result"`
+	TypeParameter int                 `json:"typeParameter,omitempty"`
+	Identity      bool                `json:"identity,omitempty"`
+	Options       []DeclarationOption `json:"options,omitempty"`
+}
+
+// DeclarationOption restricts a property of a direct object argument.
+// Argument is zero-based. Kind is "string" or "boolean".
+type DeclarationOption struct {
+	Argument int    `json:"argument"`
+	Property string `json:"property"`
+	Kind     string `json:"kind"`
+	Value    string `json:"value"`
+	Required bool   `json:"required"`
 }
 
 // DeclarationMembers maps properties and method results to type

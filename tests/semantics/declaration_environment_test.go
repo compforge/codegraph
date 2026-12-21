@@ -249,3 +249,58 @@ export function run(tool:Tool, table:Record<string, Row>) {
 		}
 	}
 }
+
+// +case=Only a proven option tag can recover a local call through an
+// external result. Dynamic keys, spreads and conflicting tags stay unknown.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationLiteralOptions(t *testing.T) {
+	const use = `import {pick} from "tools"
+import {Row} from "../model"
+export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
+  rows[pick(1, {rich:true}).label].save()
+  rows[pick(1, {rich:true, mode:"plain"}).label].save()
+  rows[pick(1, {rich:flag}).label].save()
+  rows[pick(1, {...opts, rich:true}).label].save()
+  rows[pick(1, {rich:true, [opts]:1}).label].save()
+  rows[pick(1, {rich:true, mode:"raw"}).label].save()
+  rows[pick(1, {rich:true, __proto__:opts}).label].save()
+  rows[pick(1, opts).label].save()
+  rows[pick(1, {rich:true, mode:opts}).label].save()
+  rows[pick(1, {rich:true, m\u006fde:"raw"}).label].save()
+}`
+	rich := cg.DeclarationOption{Argument: 1, Property: "rich", Kind: "boolean", Value: "true", Required: true}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := declarationOptions()
+		opts.Level = level
+		opts.Admission = cg.AnalysisAdmission()
+		opts.ResolutionContext.TypeScriptDeclarations.Modules["tools"]["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{
+			{Min: 1, Max: 2, Result: "string", Options: []cg.DeclarationOption{{Argument: 1, Property: "rich", Kind: "boolean", Value: "false"}}},
+			{Min: 2, Max: 2, Result: "host", Options: []cg.DeclarationOption{rich}},
+			{Min: 2, Max: 2, Result: "?", Options: []cg.DeclarationOption{rich, {Argument: 1, Property: "mode", Kind: "string", Value: "raw", Required: true}}},
+		}}
+		g, report, err := cg.Build(t.Context(), "options", []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/index.ts", Content: []byte(use)}}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []int
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Calls {
+				n, _ := g.Node(rel.Target)
+				if n.QualifiedName != "Row.save" {
+					t.Errorf("unexpected call %s", n.QualifiedName)
+				}
+				calls = append(calls, rel.Location.Line)
+				checkDependencyEvidence(t, g, rel.ID)
+			}
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []int{4, 5}) {
+			t.Errorf("%s calls %v", level, calls)
+		}
+		for _, diag := range report.Diagnostics {
+			if diag.Location.Line < 6 {
+				t.Errorf("%s line %d %s", level, diag.Location.Line, diag.Message)
+			}
+		}
+	}
+}

@@ -31,7 +31,7 @@ function shareOverloadResults(types, groups) {
         properties.map(name => [name, resultKey(model.properties[name])]),
         optional.map(name => [name, resultKey(model.optionalProperties[name])]),
         methods.map(name => [name, resultKey(model.methods[name]),
-          model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, resultKey(s.result)])]),
+          model.overloads?.[name]?.map(s => [s.min, s.max, s.typeParameter, s.identity, s.options, resultKey(s.result)])]),
       ]);
       if (!representatives.has(key)) representatives.set(key, id);
       next.set(id, representatives.get(key));
@@ -89,6 +89,59 @@ function packageEntry(specifier, manifest, options, host) {
   const result = ts.resolveModuleName(request, manifest, options, local).resolvedModule;
   if (!result) throw new Error("No declaration for " + specifier + " in " + manifest);
   return result.resolvedFileName;
+}
+
+// +spec=At the minimum arity, a later optional tail cannot change the
+// result if the earlier overload saw exactly the same parameter types.
+// Merged declarations and specialized signatures can reorder candidates.
+// +link=component://docs/languages.md#声明环境
+function refineInputs(checker, signatures, alternatives) {
+  const inputs = signatures.map((s, i) => {
+    const decl = s.getDeclaration();
+    if (!decl || s.typeParameters?.length || s.thisParameter || alternatives[i].max < 0) return;
+    return s.getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, decl));
+  });
+  for (const [i, params] of inputs.entries()) {
+    if (!params) continue;
+    const sig = signatures[i], alt = alternatives[i];
+    if (alt.min < alt.max && !(sig.flags & ts.SignatureFlags.HasLiteralTypes)) {
+      const prefix = params.slice(0, alt.min);
+      if (inputs.some((prev, j) => j < i && prev && signatures[j].minArgumentCount <= alt.min &&
+          signatures[j].getDeclaration().parent === sig.getDeclaration().parent &&
+          prefix.every((p, slot) => prev[slot] === p))) {
+        alt.min++;
+      }
+    }
+    const options = params.flatMap((type, argument) => optionLiterals(checker, type, argument));
+    if (options.length) alt.options = options;
+  }
+}
+
+// A direct object literal cannot match a primitive alternative. Every
+// remaining shape must agree on the field before it can exclude a signature.
+function optionLiterals(checker, type, argument) {
+  const flags = ts.TypeFlags;
+  const primitive = flags.StringLike | flags.NumberLike | flags.BooleanLike | flags.BigIntLike |
+    flags.ESSymbolLike | flags.Null | flags.Undefined;
+  const shapes = (type.isUnion() ? type.types : [type]).filter(t => !(t.flags & primitive));
+  if (!shapes.length || shapes.some(t => !(t.flags & (flags.Object | flags.Intersection)))) return [];
+  const options = [];
+  for (const field of shapes[0].getProperties()) {
+    if (!field.name || !(field.flags & ts.SymbolFlags.Property) || field.name.startsWith("__@")) continue;
+    let kind, value, required = true;
+    for (const shape of shapes) {
+      const member = shape.getProperty(field.name);
+      if (!member?.declarations?.length) { kind = undefined; break; }
+      const t = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(member, member.declarations[0]));
+      const next = t.isStringLiteral() ? t.value : t.flags & flags.BooleanLiteral ? t.intrinsicName === "true" : undefined;
+      if (next === undefined || (kind && next !== value)) { kind = undefined; break; }
+      kind = typeof next;
+      value = next;
+      required &&= !(member.flags & ts.SymbolFlags.Optional);
+    }
+    if (kind) options.push({ argument, property: field.name, kind, value: String(value), required });
+  }
+  return options.sort((a, b) => a.property < b.property ? -1 : a.property > b.property ? 1 : 0);
 }
 
 export function declarations(entries) {
@@ -177,7 +230,10 @@ export function declarations(entries) {
     });
     const common = alternatives[0].result;
     if (alternatives.every(a => a.result === common && !a.typeParameter)) return { common };
-    if (alternatives.length > 1) overloadGroups.push(alternatives);
+    if (alternatives.length > 1) {
+      refineInputs(checker, signatures, alternatives);
+      overloadGroups.push(alternatives);
+    }
     return { common: "?", alternatives };
   }
 

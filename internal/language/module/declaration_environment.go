@@ -95,11 +95,15 @@ func (v *valueResolver) declarationResult(f ir.Facts, call ir.ValueExpr, receive
 		if call.Spread {
 			return ir.Type{}, nil
 		}
-		if err := v.graph.Values.Charge(len(sigs)); err != nil {
+		cost := len(sigs)
+		for _, sig := range sigs {
+			cost += len(sig.Options)
+		}
+		if err := v.graph.Values.Charge(cost); err != nil {
 			return ir.Type{}, err
 		}
 		args := f.Values.Arguments[call.Application]
-		match, ok := selectDeclarationSignature(sigs, len(args))
+		match, ok := selectDeclarationSignature(sigs, args, f.Values.Literals)
 		if !ok {
 			return ir.Type{}, nil
 		}
@@ -126,11 +130,11 @@ func (v *valueResolver) declarationResult(f ir.Facts, call ir.ValueExpr, receive
 	return declarationType(result), nil
 }
 
-func selectDeclarationSignature(sigs []pkg.DeclarationSignature, arity int) (pkg.DeclarationSignature, bool) {
+func selectDeclarationSignature(sigs []pkg.DeclarationSignature, args []ir.Span, literals map[ir.Span]ir.ObjectLiteral) (pkg.DeclarationSignature, bool) {
 	var match pkg.DeclarationSignature
 	found := false
 	for _, s := range sigs {
-		if arity < s.Min || s.Max >= 0 && arity > s.Max {
+		if len(args) < s.Min || s.Max >= 0 && len(args) > s.Max || !matchesOptions(s.Options, args, literals) {
 			continue
 		}
 		if found && (match.Result != s.Result || match.TypeParameter != s.TypeParameter || match.Identity != s.Identity) {
@@ -139,4 +143,27 @@ func selectDeclarationSignature(sigs []pkg.DeclarationSignature, arity int) (pkg
 		match, found = s, true
 	}
 	return match, found
+}
+
+// +spec=Only a direct object with known keys can rule out a signature.
+// An unknown field value leaves all its alternatives viable.
+// +link=component://docs/languages.md#声明环境
+func matchesOptions(options []pkg.DeclarationOption, args []ir.Span, literals map[ir.Span]ir.ObjectLiteral) bool {
+	for _, opt := range options {
+		if opt.Argument >= len(args) {
+			continue
+		}
+		obj, ok := literals[args[opt.Argument]]
+		if !ok || obj.Filter != nil || len(obj.Spreads) > 0 || obj.IncompleteKeys {
+			continue
+		}
+		field, exists := obj.Fields[opt.Property]
+		if !exists && opt.Required {
+			return false
+		}
+		if lit := field.Literal; lit != nil && (lit.Kind != opt.Kind || lit.Value != opt.Value) {
+			return false
+		}
+	}
+	return true
 }

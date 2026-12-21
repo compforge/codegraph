@@ -1,6 +1,8 @@
 package ecmascript
 
 import (
+	"strings"
+
 	gts "github.com/odvcencio/gotreesitter"
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
@@ -38,10 +40,22 @@ func (r *typeReader) objectLiteral(n *gts.Node, members map[Span]int, operand fu
 			obj.Spreads = append(obj.Spreads, Span{})
 			continue
 		}
+		if strings.Contains(name, "\\") {
+			obj.IncompleteKeys = true // Escaped identifiers may alias a literal key.
+		}
 		if name == "__proto__" && item.Type(r.lang) == "pair" {
+			obj.IncompleteKeys = true
 			continue // A prototype setter does not write an own property.
 		}
 		field := ir.ObjectField{Declaration: -1, AfterSpreads: len(obj.Spreads)}
+		if value != nil {
+			switch value.Type(r.lang) {
+			case "string", "true", "false", "number":
+				if lit, ok := literal(value, r.lang, r.f.Source); ok {
+					field.Literal = &lit
+				}
+			}
+		}
 		if idx, exists := members[syntax.NodeSpan(key)]; exists {
 			field.Declaration = idx
 		} else if value != nil {

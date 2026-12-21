@@ -100,12 +100,14 @@ type TypeParameterDefault struct {
 // preceding it. A zero spread site means an unknown key may overwrite it.
 type ObjectLiteral struct {
 	// A filtered copy excludes keys before considering the spread source.
-	Filter  *MemberFilter
-	Fields  map[string]ObjectField
-	Spreads []Span
+	IncompleteKeys bool
+	Filter         *MemberFilter
+	Fields         map[string]ObjectField
+	Spreads        []Span
 }
 
 type ObjectField struct {
+	Literal      *Literal
 	Span         Span // full property assignment, including its initializer
 	Key          Span // source of the property, independent of its value expression
 	Value        Span

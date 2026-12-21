@@ -126,3 +126,32 @@ func TestOptionalDeclarationProperties(t *testing.T) {
 		delete(optional, name)
 	}
 }
+
+// +case=Overload options belong to the snapshot and consume evidence.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationOptionOwnership(t *testing.T) {
+	option := DeclarationOption{Property: "rich", Kind: "boolean", Value: "true"}
+	options := []DeclarationOption{option}
+	sigs := []DeclarationSignature{{Min: 1, Max: 1, Result: "string", Options: options}}
+	model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"pick": {Call: "?", Overloads: sigs}}}
+	if _, err := copyDeclarations(model, 2); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	frozen, err := copyDeclarations(model, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []DeclarationOption{
+		{Argument: -1, Property: "rich", Kind: "boolean", Value: "true"},
+		{Argument: 1, Property: "rich", Kind: "boolean", Value: "true"},
+		{Kind: "string"}, {Property: "rich", Kind: "boolean", Value: "yes"}, {Property: "rich", Kind: "unknown"},
+	} {
+		options[0] = bad
+		if _, err := copyDeclarations(model, 3); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if got := frozen.Globals["pick"].Overloads[0].Options[0]; got != option {
+		t.Fatal(got)
+	}
+}
