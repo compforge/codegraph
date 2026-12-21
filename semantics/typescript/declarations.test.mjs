@@ -300,3 +300,43 @@ test("count member traversal independently from a single container", t => {
   assert.ok(answer);
   assert.deepEqual({ ...types[answer[1]].properties }, { value: "number", next: "Promise<" + root + ">" });
 });
+
+// +case=Only resolved alternatives with the same usable type may feed
+// the next operation. A nullish branch belongs to the whole value.
+// +link=component://docs/languages.md#声明环境
+test("preserve shared declaration alternatives without choosing a branch", t => {
+  const { modules: { models }, types } = compileModels(t, `
+    export interface Row { key: string }
+    export type Result<T> = T extends "on" ? Row : undefined
+    export interface Reader<T> {
+      current: Result<T>
+      next: T extends true ? null : Row
+      tag: T extends true ? "ok" : "skip"
+      conflict: T extends true ? Row : string
+      opaque: T extends true ? any : Row
+      missing: T extends true ? Missing : Row
+      unresolved: T extends true ? T : null
+      list: Row[] | undefined
+      items: (Row | null)[]
+      later: Promise<Row | undefined>
+      label: "red" | "green" | null
+      count: 1 | 2
+      mixed: number | string
+      read(): Row | null
+    }
+    export function load<T>(value: T): Result<T>
+    export function choose(value: number): Row
+    export function choose(value: string): Row | null
+  `);
+  const { Row, Reader, choose, load } = models;
+  const nullable = "Nullable<" + Row.type + ">";
+  const reader = types[Reader.type];
+  assert.deepEqual({ ...reader.properties }, {
+    current: nullable, next: nullable, tag: "string", conflict: "?", opaque: "?",
+    missing: "?", unresolved: "?", list: "Nullable<" + Row.type + "[]>",
+    items: "?[]", later: "Promise<?>", label: "Nullable<string>", count: "number", mixed: "?",
+  });
+  assert.equal(reader.methods.read, nullable);
+  assert.equal(load.call, nullable);
+  assert.deepEqual(choose.overloads.map(s => s.result), [Row.type, nullable]);
+});

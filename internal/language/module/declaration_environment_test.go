@@ -1,6 +1,7 @@
 package module
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -53,6 +54,18 @@ func TestDeclarationSignatureOptions(t *testing.T) {
 		got, ok := selectDeclarationSignature(sigs, tc.args, map[ir.Span]ir.ObjectLiteral{at: {Fields: tc.fields}})
 		if ok != (tc.want != "") || got.Result != tc.want {
 			t.Errorf("%s: %v %v", tc.name, got, ok)
+		}
+	}
+}
+
+// +case=Nullability of the container does not change its element identity.
+// +link=component://docs/languages.md#声明环境
+func TestNullableDeclarationTypes(t *testing.T) {
+	for _, ref := range []string{"string", "t1", "t1[]", "Promise<t1>", "?[]"} {
+		want := declarationType(ref)
+		value := declarationType("Nullable<" + ref + ">")
+		if !value.Nullable || want.Nullable || value.Intrinsic != want.Intrinsic || !slices.Equal(value.Layers, want.Layers) {
+			t.Errorf("%s: %+v", ref, value)
 		}
 	}
 }

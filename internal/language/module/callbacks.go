@@ -205,6 +205,6 @@ func declarationArgument(params []pkg.DeclarationParameter, slot int) ir.Type {
 		return ir.Type{}
 	}
 	t := declarationType(params[slot].Type)
-	t.Nullable = params[slot].Nullable && t.Known()
+	t.Nullable = t.Nullable || params[slot].Nullable && t.Known()
 	return t
 }

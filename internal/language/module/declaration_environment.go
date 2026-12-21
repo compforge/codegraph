@@ -44,8 +44,8 @@ func declarationType(ref string) ir.Type {
 	if ref == "" || ref == "?" || ref == "this" {
 		return ir.Type{}
 	}
-	id, layer := ir.SplitDeclarationType(ref)
-	t := ir.Type{Confidence: ir.Constrained, Intrinsic: ir.IntrinsicType(id)}
+	id, layer, nullable := ir.SplitDeclarationType(ref)
+	t := ir.Type{Confidence: ir.Constrained, Intrinsic: ir.IntrinsicType(id), Nullable: nullable}
 	switch id {
 	case "string", "number", "boolean":
 	case "?":
