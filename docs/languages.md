@@ -733,7 +733,11 @@ TS / TSX 对已确定的 Array、Promise、String、Number、Boolean、Map、Set
 `make test` 对照[生成结果](../internal/language/adapters/ecmascript/generate.mjs)检查一致性。
 Go 库运行时无需 Node.js、标准库声明文件或网络访问。
 `Promise<T>` 和 `PromiseLike<T>` 的 `then` 为首个回调的第一个参数提供 `T`。
-该模型保留显式参数注解，拒绝回调参数和链式调用的返回值仍需其他证据。
+显式参数注解优先。只有一个成功回调时，`then` 采用回调返回值的等待结果，保留一层 Promise。
+`finally` 保持成功值的类型，清理回调的返回值不参与替换。未被遮蔽的 `Promise.resolve(x)` 采用
+`x` 的等待结果。实参和成功回调返回值都遵循普通 `await` 的协议检查。
+`resolve` 和 `then` 的结果规则仅覆盖一个位置实参、没有展开和显式类型实参的调用。
+第二个回调可能改变成功值，拒绝回调的参数和结果均保留未知。
 
 对有唯一索引值类型 `T` 或元素类型 `T` 的数组，未被遮蔽的 `Object.values`、`Object.entries` 和 `Object.keys`
 分别给出 `T[]`、`[string, T][]` 和 `string[]`。即使暂时无法确定 `T`，后两者的键仍有字符串类型。

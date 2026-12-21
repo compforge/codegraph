@@ -1140,10 +1140,15 @@ define<Row>({ run: item => item.save() })
 2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
 3. 仓内签名和库签名共享调用点的 `TypeArgument`、[实参求解](../internal/analysis/types/arguments.go)与[类型替换](../internal/analysis/types/substitution.go)。
    [库签名实例化](../internal/analysis/types/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
-4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入 Symbol Graph 以及文件、目录依赖。
+4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入公共图以及文件、目录依赖。
 
 例如 `Promise<Row[]>` 的 `then` 先为成功回调提供 `Row[]`，再由数组模型为 `map` 的回调提供 `Row`。
 `Promise<Row>[]` 只能先使用数组模型。每次选择只消费最外面一层，内层保留原有的类型实参和绑定。
+
+[类型投影](../internal/ir/signatures.go)可以按顺序组合。例如，适配器给单个成功回调的
+`then` 声明两个步骤，先取回调返回类型，再按语言提供的等待协议取结果类型。
+`resolve` 只需要第二步。`finally` 直接复用接收者的类型实参。共享求解器按投影路径读取依赖，
+并将结果代入库签名。后端无需根据方法名重新判断类型。见[中间事实测试](../internal/pass/pipeline/expression_typing_test.go)。
 
 映射的输入和输出可以来自不同位置。以 `Array.from(source, ({ item }) => item)` 为例，
 第一个类型实参 `T` 来自 `source` 的同步迭代元素，第二个实参的回调获得 `(T, number)` 上下文。

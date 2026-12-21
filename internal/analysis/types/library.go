@@ -120,7 +120,7 @@ func (c LibraryCall) Result(e *Evaluation, predicate func(ir.SourceLocation, int
 		return ir.Type{}, nil
 	}
 	cb := c.Method.Callback
-	if c.Method.Collect != 0 && (c.Explicit || c.Spread || len(c.Arguments) != 1) {
+	if n := c.Method.InferredArity; n != 0 && (c.Explicit || c.Spread || len(c.Arguments) != n) {
 		return ir.Type{}, nil
 	}
 	slot := c.resultSlot()

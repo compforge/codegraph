@@ -121,6 +121,7 @@ type Projection struct {
 	Property            func(ir.ExpressionKey, ir.Type, string) (ir.Type, error)
 	Parameter           func(ir.Type, int) (ir.Type, error)
 	Result              func(ir.Type) (ir.Type, error)
+	Await               func(ir.Type, string) (ir.Type, error)
 	CallbackSignature   func(ir.ExpressionKey) (ir.Type, error)
 	Read                func(ir.ExpressionKey) (ir.Type, error)
 	Charge              func(int) error

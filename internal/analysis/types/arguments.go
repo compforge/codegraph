@@ -107,6 +107,9 @@ func (p *argumentMatcher) projectType(site ir.ExpressionKey, t ir.Type, step ir.
 		return ir.Type{}, nil
 	}
 	t.Layers = t.Layers[len(step.Layers):]
+	if step.Await != "" {
+		return p.Await(t, step.Await)
+	}
 	if step.Iteration != 0 {
 		return p.Yield(t, step.Iteration)
 	}

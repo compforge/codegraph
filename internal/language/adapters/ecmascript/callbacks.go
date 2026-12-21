@@ -133,7 +133,9 @@ func (r *typeReader) recordArguments(site Span, args []canopy.CallArgumentFact) 
 			if arg.NodeType == "number" {
 				r.recordIntegerArgument(at)
 			}
-			if arg.NodeType == "identifier" {
+			if nullishAt(r.f, arg.NodeType, at) {
+				flow.Values[at] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: ir.IntrinsicType(r.f.Source[at.Start:at.End])}
+			} else if arg.NodeType == "identifier" {
 				flow.Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: string(r.f.Source[at.Start:at.End])}
 				if !explicit {
 					flow.CallbackNames = append(flow.CallbackNames, at)

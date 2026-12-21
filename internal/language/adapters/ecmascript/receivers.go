@@ -80,11 +80,15 @@ func nullish(f *Facts, lang *gts.Language, n *gts.Node) bool {
 	if n == nil {
 		return false
 	}
-	switch n.Type(lang) {
+	return nullishAt(f, n.Type(lang), syntax.NodeSpan(n))
+}
+
+func nullishAt(f *Facts, kind string, at Span) bool {
+	switch kind {
 	case "null":
 		return true
 	case "undefined", "identifier":
-		return n.Text(f.Source) == "undefined" && len(f.Lexical.Lookup("undefined", syntax.NodeSpan(n))) == 0
+		return string(f.Source[at.Start:at.End]) == "undefined" && len(f.Lexical.Lookup("undefined", at)) == 0
 	}
 	return false
 }

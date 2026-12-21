@@ -458,6 +458,7 @@ func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 			}
 			return v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
 		},
+		Await:     func(t ir.Type, protocol string) (ir.Type, error) { return v.await(t, protocol, read) },
 		Parameter: func(base ir.Type, slot int) (ir.Type, error) { return v.functionParameter(base, slot, read) },
 		Result:    func(base ir.Type) (ir.Type, error) { return v.signatureResult(base, read) },
 		CallbackSignature: func(key ir.ExpressionKey) (ir.Type, error) {
@@ -473,6 +474,25 @@ func (v *valueResolver) projection(read inference.ReadType) types.Projection {
 		return v.instantiate(model.Iteration, types.LibraryBindings(t), read)
 	}
 	return p
+}
+
+// +spec=Await each union branch before joining. A custom protocol
+// member can change the result and blocks plain-value propagation.
+// +link=component://docs/analysis.md#类型求值
+func (v *valueResolver) await(input ir.Type, protocolName string, read inference.ReadType) (ir.Type, error) {
+	return v.projection(read).Distribute(input, func(part ir.Type) (ir.Type, error) {
+		if wrappedBy(part, ir.PromiseLayer) {
+			return types.Awaited(part, v.graph.Values.Charge)
+		}
+		if protocolName == "" || part.IsUnknown() || part.IsExternal() || part.Parameter.Valid() {
+			return ir.Type{}, nil
+		}
+		protocol, err := v.inference().Lookup(part, protocolName, read)
+		if err != nil || !protocol.Known || protocol.HasResult() {
+			return ir.Type{}, err
+		}
+		return part, nil
+	})
 }
 
 func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read inference.ReadType, member inference.ReadMember) (ir.Type, error) {
@@ -512,22 +532,7 @@ func (v *valueResolver) apply(f ir.Facts, expr ir.ValueExpr, input ir.Type, read
 			return v.indexedRead(ir.ExpressionKey{Path: f.Path, Span: expr.Input}, input, key, read)
 		})
 	case ir.AwaitValue:
-		// +spec=Await each union branch before joining. A custom protocol
-		// member can change the result and blocks plain-value propagation.
-		// +link=component://docs/analysis.md#类型求值
-		return v.projection(read).Distribute(input, func(part ir.Type) (ir.Type, error) {
-			if wrappedBy(part, ir.PromiseLayer) {
-				return types.Awaited(part, v.graph.Values.Charge)
-			}
-			if expr.Name == "" || part.IsUnknown() || part.IsExternal() || part.Parameter.Valid() {
-				return ir.Type{}, nil
-			}
-			protocol, err := v.inference().Lookup(part, expr.Name, read)
-			if err != nil || !protocol.Known || protocol.HasResult() {
-				return ir.Type{}, err
-			}
-			return part, nil
-		})
+		return v.await(input, expr.Name, read)
 	case ir.MemberValue:
 		selected := member(v.memberKey(f, expr))
 		return v.memberResult(selectUse(v.files, selected, pkg.Reads), expr.Op, ir.SourceLocation{}, read)
