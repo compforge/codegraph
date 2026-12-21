@@ -63,11 +63,18 @@ export class Row{save(){}}`
 // last assignment for both its result and its eventual call target.
 // +link=component://docs/analysis.md#属性中的函数值
 func TestStoredCallableStages(t *testing.T) {
+	t.Run("literal", func(t *testing.T) { checkStoredCallableStages(t, "const task={execute:missing}", false) })
+	t.Run("method", func(t *testing.T) { checkStoredCallableStages(t, "const task=new Task()", true) })
+}
+
+func checkStoredCallableStages(t *testing.T, setup string, method bool) {
+	t.Helper()
 	const model = `export class Row { save(){} }
+export class Task {execute():unknown {throw 0}}
 export function load(){return new Row()}`
-	const src = `import {load} from "./model"
+	src := `import {load,Task} from "./model"
 export function run(){
- const task={execute:missing}
+ ` + setup + `
  task.execute=load
  task.execute().save()
 }`
@@ -84,7 +91,14 @@ export function run(){
 		switch step.name {
 		case "inference":
 			s := c.Selections[site]
-			if s.Property == nil || s.Property.Start != strings.Index(src, "execute") || s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
+			if method {
+				if len(s.Members) != 1 || s.Members[0].Path != "model.ts" || c.Index.Entities[s.Members[0].Ref].Name != "execute" {
+					t.Fatalf("missing method declaration: %+v", s.Members)
+				}
+			} else if s.Property == nil || s.Property.Start != strings.Index(src, "execute") {
+				t.Fatalf("missing literal property: %+v", s.Property)
+			}
+			if s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
 				t.Fatalf("selection: %+v", s)
 			}
 			result, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: last("task.execute()")})

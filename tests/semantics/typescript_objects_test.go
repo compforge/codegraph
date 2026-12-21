@@ -167,12 +167,21 @@ func checkPropertyOrigins(t *testing.T, model, use, first string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Claim each real key once, then match the reads against those nodes.
+		want := map[int]bool{strings.Index(model, first): false, strings.Index(model, "id: 1"): false}
 		for _, n := range g.Nodes() {
-			if n.Kind == cg.Property && n.Name == "unused" {
-				t.Fatal("unselected key published")
+			if n.Kind != cg.Property {
+				continue
 			}
+			if n.Name != "id" || n.NameLocation == nil || n.NameLocation.Path != "model/items.ts" {
+				t.Fatalf("unexpected property %+v", n)
+			}
+			start := n.NameLocation.StartByte
+			if seen, ok := want[start]; !ok || seen {
+				t.Fatalf("unexpected or duplicate key %+v", n)
+			}
+			want[start] = true
 		}
-		want := map[int]bool{strings.Index(model, first): true, strings.Index(model, "id: 1"): true}
 		for _, r := range g.Relations() {
 			if r.Location.Path != "app/use.ts" || r.Location.StartByte != strings.LastIndex(use, "id") || r.Kind != cg.Reads {
 				continue

@@ -132,8 +132,8 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 	return selected, nil
 }
 
-// +spec=The current value of a literal or indexed field is separate from the key
-// used for navigation. Keep annotated contracts and class accessors intact.
+// +spec=A replaceable method retains its declaration for navigation.
+// Its current value follows writes just like a literal or indexed field.
 // +link=component://docs/analysis.md#成员值流
 func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, name string, s ir.Selection) (ir.Selection, error) {
 	values := v.files[site.Path].Values
@@ -147,7 +147,11 @@ func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, na
 	if _, tracked := v.graph.Index.Reaching[site.Path].Members.Loads[site.Span]; !tracked {
 		return s, nil
 	}
-	if ok, err := v.tracksMemberWrites(receiver); err != nil || !ok {
+	ok, err := v.tracksMemberWrites(receiver)
+	if err == nil && !ok {
+		ok, err = v.replaceableMethod(s)
+	}
+	if err != nil || !ok {
 		return s, err
 	}
 	writes, err := flow.MemberSources(v.graph, site, name)
@@ -161,6 +165,34 @@ func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, na
 		s.Writes = writes
 	}
 	return s, nil
+}
+
+// +spec=Receiver alternatives and field origins are independent. A spread
+// can omit an empty branch, but an earlier write can still supply its key.
+// +link=component://docs/analysis.md#成员值流
+func (v *valueResolver) replaceableMethod(s ir.Selection) (bool, error) {
+	if len(s.Parts) == 0 {
+		if len(s.Members) != 1 {
+			return false, nil
+		}
+		m := s.Members[0]
+		return v.files[m.Path].Declarations[m.Declaration].ReplaceableMethod, nil
+	}
+	if err := v.graph.Values.Charge(len(s.Parts)); err != nil {
+		return false, err
+	}
+	found := false
+	for _, part := range s.Parts {
+		// An intersection can contain a record unrelated to this method.
+		if s.PartsKind() == ir.Intersection && !part.HasResult() {
+			continue
+		}
+		if ok, err := v.replaceableMethod(part); err != nil || !ok {
+			return false, err
+		}
+		found = true
+	}
+	return found, nil
 }
 
 func (v *valueResolver) tracksMemberWrites(t ir.Type) (bool, error) {
@@ -271,7 +303,13 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 					continue
 				}
 			default:
-				if use != ir.CallTargetUse && use != pkg.Calls && use != pkg.UsesType && use != pkg.Reads && use != ir.NameUse {
+				switch use {
+				case ir.CallTargetUse, pkg.Calls, pkg.UsesType, pkg.Reads, ir.NameUse:
+				case pkg.Writes, ir.ReadWriteUse:
+					if !d.ReplaceableMethod {
+						continue
+					}
+				default:
 					continue
 				}
 			}

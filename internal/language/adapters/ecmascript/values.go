@@ -134,10 +134,17 @@ func extractValues(f *Facts, tree *gts.Tree, facts canopy.FactSet) {
 			}
 			flow.Values[at] = param
 		}
+		replaceable := s.Kind == "method" && s.Name != "constructor" && !strings.HasPrefix(s.Name, "#")
 		for _, modifier := range s.Modifiers {
-			if modifier.NodeType == "static" {
+			switch modifier.NodeType {
+			case "static":
 				flow.Static[signature] = true
+			case "get", "set":
+				replaceable = false
 			}
+		}
+		if i, ok := members[signature]; ok && replaceable {
+			f.Declarations[i].ReplaceableMethod = true
 		}
 		if len(s.Results) == 1 && s.Name != "" {
 			r := s.Results[0]

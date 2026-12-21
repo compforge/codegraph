@@ -92,7 +92,7 @@ func (v *valueResolver) callSignature(f ir.Facts, call ir.ValueExpr, read infere
 			}
 			selected.Receiver = types.ArrayOf(element)
 		}
-		if selected.BuiltinMethod || receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
+		if selected.BuiltinMethod || selected.Writes == nil && receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
 			break
 		}
 		t, err = v.memberResult(selectUse(v.files, selected, pkg.Reads), ir.MemberValue, ir.SourceLocation{}, read)
@@ -139,7 +139,7 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 			return c.Result(evaluation, v.predicateType)
 		})
 	}
-	if receiver := selected.Receiver; receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
+	if receiver := selected.Receiver; selected.Writes == nil && receiver.Compound != nil && receiver.Compound.Kind == ir.Intersection {
 		methods := selectUse(v.files, selected, pkg.Calls)
 		return v.memberResult(methods, call.Op, ir.SourceLocation{Path: f.Path, Span: call.Application}, read)
 	}
