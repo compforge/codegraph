@@ -10,6 +10,7 @@ import (
 
 type TypeScriptDeclarations = pkg.TypeScriptDeclarations
 type DeclarationMembers = pkg.DeclarationMembers
+type DeclarationProjection = pkg.DeclarationProjection
 type DeclarationSignature = pkg.DeclarationSignature
 type DeclarationOption = pkg.DeclarationOption
 type DeclarationParameter = pkg.DeclarationParameter

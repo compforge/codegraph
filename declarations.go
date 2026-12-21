@@ -1,6 +1,7 @@
 package codegraph
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -37,7 +38,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 	}
 	for _, shape := range src.Types {
-		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties) + len(shape.Variants) + len(shape.Literals)
+		count += len(shape.Methods) + len(shape.Properties) + len(shape.OptionalProperties) + len(shape.Variants) + len(shape.Literals) + len(shape.ReceiverResults)
 		for _, params := range shape.Parameters {
 			count += len(params)
 		}
@@ -146,6 +147,16 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				return nil, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
 			}
 		}
+		for name, projection := range s.ReceiverResults {
+			ref := cmp.Or(s.Properties[name], s.OptionalProperties[name], s.Methods[name])
+			if s.Properties[name] != "" && s.Methods[name] != "" {
+				return nil, fmt.Errorf("ambiguous receiver result %s.%s", id, name)
+			}
+			base, _, _ := ir.SplitDeclarationType(ref)
+			if projection.TypeParameter < 1 || base != "?" || len(s.Overloads[name]) != 0 {
+				return nil, fmt.Errorf("invalid receiver result %s.%s", id, name)
+			}
+		}
 		if len(s.Variants) == 1 {
 			return nil, fmt.Errorf("incomplete union for %s", id)
 		}
@@ -177,7 +188,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			sets[name] = cloneSignatures(sigs)
 		}
 		out.Types[id] = DeclarationMembers{
-			Variants: slices.Clone(s.Variants), Literals: maps.Clone(s.Literals),
+			ReceiverResults: maps.Clone(s.ReceiverResults), Variants: slices.Clone(s.Variants), Literals: maps.Clone(s.Literals),
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
 			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets, Parameters: parameters,
 		}

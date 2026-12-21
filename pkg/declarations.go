@@ -64,6 +64,9 @@ type DeclarationOption struct {
 // Nullable<T> applies to the whole value, e.g. Nullable<string[]>.
 // Method results may also use "this" to retain the actual receiver.
 type DeclarationMembers struct {
+	// ReceiverResults supplies the unknown part of a property or method
+	// result from a type argument of the selected receiver.
+	ReceiverResults map[string]DeclarationProjection `json:"receiverResults,omitempty"`
 	// Variants names every constituent of an object union. Ordinary reads
 	// use the common members until a predicate selects a narrower type.
 	Variants []string `json:"variants,omitempty"`
@@ -77,4 +80,11 @@ type DeclarationMembers struct {
 	// OptionalProperties gives the type when present. A read can also yield undefined.
 	OptionalProperties map[string]string `json:"optionalProperties,omitempty"`
 	Methods            map[string]string `json:"methods"`
+}
+
+// DeclarationProjection selects a one-based receiver type parameter.
+// Nullable applies to the entire result, including any container layer.
+type DeclarationProjection struct {
+	TypeParameter int  `json:"typeParameter"`
+	Nullable      bool `json:"nullable,omitempty"`
 }

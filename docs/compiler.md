@@ -157,6 +157,29 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 适配器从语法和[库模型](analysis.md#库签名实例化)提取各自的约束，交给共享类型分析求解。
 库模型只描述能得到证据的输入、回调和输出关系。控制流分析仍以实际源码为依据，库内部的循环不会凭空出现在调用者的 CFG 中。
 
+### 声明、写入与使用点类型
+
+以 `Pair<A, B>.item` 的声明类型为 `B` 为例。两次读取可以指向同一声明，在
+`Pair<Row, Note>` 上得到 `Note`，在 `Pair<Note, Row>` 上得到 `Row`。
+若读取后调用 `save()`，图后端还需要仓内方法目标。把实例化结果写回共享声明会混淆这两次调用。
+分析时分别保留三个事实。
+
+| 问题 | CodeGraph 中的证据 | 编译器参照 |
+|---|---|---|
+| 这次读取能看到哪些值？ | [到达定义与成员写入](analysis.md#成员值流)沿前驱查找。覆盖写入截断旧值，插入元素保留已有贡献。 | [LLVM MemorySSA](https://llvm.org/docs/MemorySSA.html) 用 MemoryDef、MemoryUse 和 MemoryPhi 组织内存依赖。具体属性和数组的效果仍由源语言决定。 |
+| 这次使用的类型是什么？ | [实参位置和替换环境](analysis.md#泛型实例化)将参数映射到使用点的类型。外部摘要可以提供同样的映射，无需创建外部节点。 | [Clang 模板实例化](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/Sema/SemaTemplateInstantiate.cpp#L2633-L2673) 按深度和位置查找参数。[TypeScript checker](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/checker.go#L17039-L17052) 保留原符号和类型映射。 |
+| 应发布哪条关系？ | 声明支持导航，当前可达的函数值提供调用证据。仅有返回类型时仍可继续推导下一级成员。 | 由图后端选择实体和关系。生成可执行代码还需确定运行时调用方式。 |
+
+[TypeScript 的数组流分析](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/flow.go#L1410-L1440)
+根据调用和数字下标写入更新元素类型。CodeGraph 当前只从局部空数组的插入操作推导元素，
+保留每个读取位置的来源。把操作解释为覆盖、插入或未知改写属于语言规则。
+
+[TypeScript](../internal/language/adapters/ecmascript/adapter.go) 和 [Python](../internal/language/adapters/python/adapter.go)
+已经共用到达定义与表达式推导。成员写入分析当前只由 TS 和 TSX 启用。
+[Go](../internal/language/adapters/golang/passes.go) 在相同的 Pass 位置使用自己的表达式与成员规则。
+新增语言接入时，可以借鉴 [MLIR 的外部接口模型](https://mlir.llvm.org/docs/Interfaces/#external-models-for-attribute-operation-and-type-interfaces)，
+让扩展把本语言的声明和操作翻译为共享事实。判断能否复用时，先检查另一种语言能否在不读取原语言语法和摘要格式的情况下消费这些事实。
+
 ## 从源码到图
 
 以 `item.save()` 为例。解析器可以识别调用语法。要确定目标声明，还需要知道 `item` 来自哪次赋值、

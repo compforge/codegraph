@@ -1016,3 +1016,31 @@ func TestDecodedDataOperands(t *testing.T) {
 		}
 	}
 }
+
+// +case=Read the requested argument at its type application. A pending
+// sibling slot must not prevent projection or become a solver input.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationReceiverInputs(t *testing.T) {
+	const src = "function run(p:Pair<Missing,string>){p.item.trim()}"
+	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+		Globals: map[string]pkg.DeclarationBinding{"Pair": {Type: "pair"}},
+		Types:   map[string]pkg.DeclarationMembers{"pair": {Properties: map[string]string{"item": "?"}, ReceiverResults: map[string]pkg.DeclarationProjection{"item": {TypeParameter: 2}}}},
+	})
+	at := func(text string) ir.Span {
+		start := strings.Index(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	input := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: at("p.item").Start, End: at("p.item").Start + 1}})
+	if len(input) != 1 || input[0].Application.Path != "use.ts" {
+		t.Fatal(input)
+	}
+	slot := ir.ExpressionKey{Path: "use.ts", Span: input[0].Application.Span, Role: ir.TypeArgument, Slot: 1}
+	field, ok := c.Values.Lookup(ir.ExpressionKey{Path: "use.ts", Span: at("p.item")})
+	if !ok || len(field.Types) != 1 || field.Types[0].Intrinsic != ir.String || !slices.Contains(field.Inputs, slot) {
+		t.Fatalf("field %+v slot %+v", field, slot)
+	}
+	slot.Slot = 0
+	if slices.Contains(field.Inputs, slot) {
+		t.Fatal("unrelated slot", field.Inputs)
+	}
+}

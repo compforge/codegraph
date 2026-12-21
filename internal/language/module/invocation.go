@@ -132,7 +132,7 @@ func (v *valueResolver) callResult(f ir.Facts, call ir.ValueExpr, read inference
 	if selected.BuiltinMethod {
 		evaluation := v.evaluation(read)
 		return v.projectLibraryCall(f, call, selected.Receiver, evaluation.Projection, func(c types.LibraryCall) (ir.Type, error) {
-			if id := v.declarationID(c.Receiver); id != "" {
+			if id := v.declarationID(c.Receiver); id != "" && !c.Method.Result().Parameter.Model {
 				shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
 				return v.declarationResult(f, call, c.Receiver, shape.Methods[call.Name], shape.Overloads[call.Name], read)
 			}
