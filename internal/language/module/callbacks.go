@@ -95,7 +95,7 @@ func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read in
 	if call.Op == ir.CallResult && call.Name != "" {
 		b := externalDeclaration(f, call.Name, "", call.Input, valueDeclarations)
 		if b.Call != "" {
-			return declarationArgument(b.Parameters, edge.Slot), nil
+			return v.declarationArgument(b.Parameters, edge.Slot), nil
 		}
 	}
 	callee, selected, err := v.callSignature(f, call, read, member)
@@ -110,7 +110,7 @@ func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read in
 				if edge.Slot >= 0 && edge.Slot < len(params) && params[edge.Slot].ReceiverArgument && c.Receiver.DeclarationID() != "" {
 					return v.projection(read).Argument(c.Receiver, 0)
 				}
-				return declarationArgument(params, edge.Slot), nil
+				return v.declarationArgument(params, edge.Slot), nil
 			}
 			return c.CallbackType(edge.Slot), nil
 		})
@@ -168,7 +168,7 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 			}
 			inputs := make([]ir.Type, len(params))
 			for i := range params {
-				inputs[i] = declarationArgument(params, i)
+				inputs[i] = v.declarationArgument(params, i)
 			}
 			return ir.Type{Intrinsic: ir.Callback, TypeReference: ir.TypeReference{Operands: inputs}, Confidence: ir.Constrained}, nil
 		}
@@ -204,11 +204,11 @@ func (v *valueResolver) memberContext(owner ir.Type, name string, read inference
 	return v.memberType(m.BindingTarget, use.Receiver, ir.ComputedType, ir.SourceLocation{}, read)
 }
 
-func declarationArgument(params []pkg.DeclarationParameter, slot int) ir.Type {
+func (v *valueResolver) declarationArgument(params []pkg.DeclarationParameter, slot int) ir.Type {
 	if slot < 0 || slot >= len(params) {
 		return ir.Type{}
 	}
-	t := declarationType(params[slot].Type)
+	t := v.library.DeclarationType(params[slot].Type)
 	t.Nullable = t.Nullable || params[slot].Nullable && t.Known()
 	return t
 }

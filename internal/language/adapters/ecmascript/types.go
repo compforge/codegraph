@@ -473,7 +473,7 @@ func (r *typeReader) generic(fact *canopy.TypeExpressionFact, v *ir.ValueExpr) *
 		if shadowed() {
 			break
 		}
-		kind := collectionType(text)
+		kind := library.Applications[text]
 		if len(args) != len(library.Types[kind].Constructor) {
 			return nil
 		}

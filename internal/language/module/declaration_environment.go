@@ -69,33 +69,14 @@ func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup 
 	return e.environment.Declarations.Globals[name]
 }
 
-func declarationType(ref string) ir.Type {
-	if ref == "" || ref == "?" || ref == "this" {
-		return ir.Type{}
-	}
-	id, layer, nullable := ir.SplitDeclarationType(ref)
-	t := ir.Type{Confidence: ir.Constrained, Intrinsic: ir.IntrinsicType(id), Nullable: nullable}
-	switch id {
-	case "string", "number", "boolean":
-	case "?":
-		t.Intrinsic = ir.Unknown
-	default:
-		t.Intrinsic = ir.DeclaredIntrinsic(id)
-	}
-	if layer != 0 {
-		t.Layers = []ir.TypeLayer{layer}
-	}
-	return t
-}
-
 // +spec=The receiver owns the argument site. A constructor producing
 // a different type cannot lend its own slots to that result.
 // +link=component://docs/languages.md#声明环境
 func (v *valueResolver) declarationInstance(f ir.Facts, expr ir.ValueExpr, b pkg.DeclarationBinding) ir.Type {
 	if expr.Op == ir.ConstructedType && b.Construct != b.Type {
-		return declarationType(b.Construct)
+		return v.library.DeclarationType(b.Construct)
 	}
-	t := declarationType(b.Type)
+	t := v.library.DeclarationType(b.Type)
 	id := t.DeclarationID()
 	if id == "" || expr.Application.End == 0 || len(f.Values.TypeArguments[expr.Application]) == 0 {
 		return t
@@ -108,13 +89,13 @@ func (v *valueResolver) declarationInstance(f ir.Facts, expr ir.ValueExpr, b pkg
 
 // External clauses are deliberately absent from CandidateTypes. Keep the
 // constructor's instance model without manufacturing a repository edge.
-func recordDeclarationBases(g *ir.Graph, f ir.Facts) {
+func (r Rules) recordDeclarationBases(g *ir.Graph, f ir.Facts) {
 	for _, h := range f.TypeRelations {
 		if h.Kind != "extends" || h.Blocked || h.Owner < 0 || f.Declarations[h.Owner].Kind != "class" {
 			continue
 		}
 		b := externalDeclaration(f, h.Name, h.Module, h.Span, valueDeclarations)
-		if id := declarationType(b.Construct).DeclarationID(); id != "" {
+		if id := r.Library.DeclarationType(b.Construct).DeclarationID(); id != "" {
 			if g.DeclarationBases == nil {
 				g.DeclarationBases = map[ir.Ref]string{}
 			}
@@ -139,7 +120,7 @@ func (v *valueResolver) declarationID(t ir.Type) string {
 func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.LibraryMethod, bool, *ir.Type) {
 	shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[v.declarationID(receiver)]
 	result := func(ref string) ir.Type {
-		t := declarationType(ref)
+		t := v.library.DeclarationType(ref)
 		if p, ok := shape.ReceiverResults[name]; ok && receiver.DeclarationID() != "" && receiver.Application.Path != "" {
 			t.Intrinsic = ""
 			t.Parameter = ir.TypeParameter{Model: true, Slot: p.TypeParameter - 1}
@@ -214,7 +195,7 @@ func (v *valueResolver) declarationResult(f ir.Facts, call ir.ValueExpr, receive
 		receiver.Confidence = receiver.Confidence.Weaker(ir.Constrained)
 		return receiver, nil
 	}
-	return declarationType(result), nil
+	return v.library.DeclarationType(result), nil
 }
 
 func selectDeclarationSignature(sigs []pkg.DeclarationSignature, args []ir.Span, literals map[ir.Span]ir.ObjectLiteral) (pkg.DeclarationSignature, bool) {

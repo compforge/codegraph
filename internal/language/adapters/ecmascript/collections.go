@@ -23,18 +23,12 @@ var library = standardLibrary()
 
 func standardLibrary() ir.Library {
 	lib := collectionLibrary()
+	lib.Applications = map[string]ir.IntrinsicType{
+		"Map": mapType, "ReadonlyMap": mapType,
+		"Set": setType, "ReadonlySet": setType,
+	}
 	addStandardMembers(lib)
 	return lib
-}
-
-func collectionType(name string) ir.IntrinsicType {
-	switch name {
-	case "Map", "ReadonlyMap":
-		return mapType
-	case "Set", "ReadonlySet":
-		return setType
-	}
-	return ""
 }
 
 // A written application supplies its own slots. Otherwise the constructor
@@ -180,6 +174,7 @@ func collectionLibrary() ir.Library {
 		rejectedResult:     {Closed: true, Properties: map[string]*ir.Type{"status": status("rejected"), "reason": {Intrinsic: ir.Unknown, Confidence: ir.Constrained}}},
 		mapType: {Constructor: entries, Iteration: entry, Methods: map[string]ir.LibraryMethod{
 			"get":     method(value),
+			"forEach": method(ir.Type{}, value, key),
 			"keys":    method(types.IterableOf(key)),
 			"values":  method(types.IterableOf(value)),
 			"entries": method(types.IterableOf(entry)),

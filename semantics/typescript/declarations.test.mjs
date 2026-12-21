@@ -718,3 +718,72 @@ test("receiver results distinguish instantiations, overloads and local parameter
   assert.equal(types[View.type].receiverResults.row.typeParameter, 1);
   assert.equal(types[modules.lib.Flip.type].receiverResults.item.typeParameter, 1);
 });
+
+// +case=Select the library by symbol, with no partial applications, even
+// when the other slot is a known type or a local type has the same name.
+// +link=component://docs/languages.md#声明环境
+test("retain concrete standard collection arguments in declarations", t => {
+  const { modules, types } = compileModels(t, `
+    export interface Row { key: string }
+    type Index<T> = ReadonlyMap<string, T>
+    export interface Result<T> {
+      rows: Map<string, Row>; ids: Set<number>; byKey: Index<Row> | null;
+      sets: ReadonlySet<Row>[]; fetch(): Promise<Map<string, Row>>;
+      unknown: Map<any, Row>; missing: Set<Missing>; generic: Map<string, T>;
+      nested: Map<string, Set<Row>>; nullable: Set<Row | null>; mixed: Map<number, string[]>;
+    }
+    export namespace Local {
+      interface Map<K, V> { data: V }
+      const own: Map<string, Row>
+    }
+    export function choose(): Map<Row, { a: string }>
+    export function choose(): Map<Row, { a: number }>
+    export function same(): Map<Row, { a: string }>
+    export function same(): Map<Row, { a: string }>
+  `);
+  const { Row, Result, Local, choose, same } = modules.models;
+  const id = Row.type, model = types[Result.type];
+  assert.deepEqual({ ...model.properties }, {
+    rows: `Map<string,${id}>`, ids: "Set<number>", byKey: `Nullable<ReadonlyMap<string,${id}>>`,
+    sets: `ReadonlySet<${id}>[]`, unknown: "?", missing: "?", generic: "?", nested: "?", nullable: "?", mixed: "?",
+  });
+  assert.equal(model.receiverResults, undefined);
+  assert.equal(model.methods.fetch, `Promise<Map<string,${id}>>`);
+  assert.equal(types[types[Local.value].properties.own].properties.data, id);
+  assert.notEqual(choose.overloads[0].result, choose.overloads[1].result);
+  assert.equal(same.overloads[0].result, same.overloads[1].result);
+});
+
+test("an augmented standard symbol cannot supply collection slots", t => {
+  const { modules } = compileModels(t, `
+    declare global { interface Set<T> { extra: T } }
+    export const rows: Set<string>
+  `);
+  assert.equal(modules.models.rows.value, "?");
+});
+
+// +case=Neither argument of an opaque application can displace a later
+// valid member. A previously admitted type keeps its identity and budget.
+// +link=component://docs/languages.md#声明环境
+test("discard newly admitted arguments of unknown collections", t => {
+  const indices = Array.from({ length: 256 }, (_, i) => i);
+  const { modules, types } = compileModels(t, `
+    interface Box<T> { key: T }
+    export interface Settings {
+      known: Box<boolean>
+      reused: Map<Box<boolean>, unknown>
+      ${indices.map(i => `left${i}: Map<Box<${i}>, unknown>; right${i}: Map<any, Box<${i}>>`).join("\n")}
+      useful: Box<string>
+      again: Box<boolean>
+    }
+  `);
+  const fields = types[modules.models.Settings.type].properties;
+  assert.equal(fields.known, fields.again);
+  assert.equal(fields.reused, "?");
+  assert.equal(fields.left0, "?");
+  assert.equal(fields.right255, "?");
+  assert.equal(types[fields.useful].properties.key, "string");
+  assert.deepEqual(new Set(Object.keys(types)), new Set([
+    modules.models.Box.type, modules.models.Settings.type, fields.known, fields.useful,
+  ]));
+});

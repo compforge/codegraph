@@ -23,7 +23,7 @@ function shareOverloadResults(types, groups) {
     optional: Object.keys(model.optionalProperties ?? {}).sort(), methods: Object.keys(model.methods).sort(),
   }));
   let classes = new Map();
-  const resultKey = ref => ref.replace(/\bt\d+\b/, id => classes.get(id) ?? "*");
+  const resultKey = ref => ref.replace(/\bt\d+\b/g, id => classes.get(id) ?? "*");
   // Long chains of exported types can exceed the generator's expansion
   // depth. Never use a partial partition as proof of equivalence.
   for (let round = 0; round < 32; round++) {
@@ -330,6 +330,17 @@ function compileDeclarations(entries, selection) {
   const overloadGroups = [];
   const external = s => s.declarations?.length && s.declarations.every(d => !program.isSourceFileDefaultLibrary(d.getSourceFile()));
 
+  // +spec=Only an unaugmented global from the default library supplies
+  // collection slots. Aliases preserve its identity, local names do not.
+  // +link=component://docs/languages.md#声明环境
+  const collections = new Map();
+  for (const [name, width] of [["Map", 2], ["ReadonlyMap", 2], ["Set", 1], ["ReadonlySet", 1]]) {
+    const symbol = checker.resolveName(name, undefined, ts.SymbolFlags.Type, false);
+    if (symbol?.declarations?.length && symbol.declarations.every(d => program.isSourceFileDefaultLibrary(d.getSourceFile()))) {
+      collections.set(symbol, width);
+    }
+  }
+
   function primitive(t) {
     if (t.flags & ts.TypeFlags.StringLike) return "string";
     if (t.flags & ts.TypeFlags.NumberLike) return "number";
@@ -339,7 +350,7 @@ function compileDeclarations(entries, selection) {
   // +spec=Preserve the union when the non-null types differ. A checker
   // constraint alone can discard an any branch or depend on inference.
   // +link=component://docs/languages.md#声明环境
-  function ref(t, depth = 0, container = true) {
+  function ref(t, depth = 0, position = "value") {
     let alternatives;
     if (t.isUnion()) {
       alternatives = t.types;
@@ -350,15 +361,15 @@ function compileDeclarations(entries, selection) {
       if (!t.resolvedTrueType || !t.resolvedFalseType) return "?";
       alternatives = [t.resolvedTrueType, t.resolvedFalseType].flatMap(a => a.isUnion() ? a.types : [a]);
     } else {
-      return singleRef(t, depth, container);
+      return singleRef(t, depth, position);
     }
     const values = alternatives.filter(a => !(a.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
     const nullable = values.length !== alternatives.length;
-    if (!values.length || (nullable && !container)) return "?";
+    if (!values.length || (nullable && position !== "value")) return "?";
     const first = values[0], kind = primitive(first);
     const shared = values.every(a => a === first || (kind && primitive(a) === kind));
     if (!shared && !t.isUnion()) return "?";
-    const value = singleRef(shared ? first : checker.getNonNullableType(t), depth, container);
+    const value = singleRef(shared ? first : checker.getNonNullableType(t), depth, position);
     return nullable && value !== "?" ? "Nullable<" + value + ">" : value;
   }
 
@@ -372,7 +383,7 @@ function compileDeclarations(entries, selection) {
 
   // Model identity follows the instantiated checker type. A breadth-first
   // worklist shares cycles and bounds expansion of recursive generics.
-  function singleRef(t, depth, container) {
+  function singleRef(t, depth, position) {
     const kind = primitive(t);
     if (kind) return kind;
     if (t.isThisType) t = t.getConstraint();
@@ -381,13 +392,35 @@ function compileDeclarations(entries, selection) {
     // +spec=A single container wraps a reference without adding a member
     // traversal. At the expansion limit its element may still be a known ID.
     // +link=component://docs/languages.md#声明环境
-    if (container && checker.isArrayType(t)) {
+    if (position === "value" && checker.isArrayType(t)) {
       const element = checker.getTypeArguments(t)[0];
-      return element ? ref(element, depth, false) + "[]" : "?";
+      return element ? ref(element, depth, "element") + "[]" : "?";
     }
-    if (container && t.symbol?.name === "Promise" && !external(t.symbol)) {
+    if (position === "value" && t.symbol?.name === "Promise" && !external(t.symbol)) {
       const value = checker.getTypeArguments(t)[0];
-      return value ? "Promise<" + ref(value, depth, false) + ">" : "?";
+      return value ? "Promise<" + ref(value, depth, "element") + ">" : "?";
+    }
+    const width = collections.get(t.symbol);
+    if (width && position !== "argument" && (t.objectFlags & ts.ObjectFlags.Reference)) {
+      const args = checker.getTypeArguments(t);
+      if (args.length !== width) return "?";
+      // +spec=An opaque application cannot consume another declaration's
+      // expansion budget. Only newly queued arguments belong to this attempt.
+      // +link=component://docs/languages.md#声明环境
+      const start = pending.length;
+      const refs = args.map(a => ref(a, depth, "argument"));
+      if (!refs.includes("?")) return t.symbol.name + "<" + refs.join(",") + ">";
+      while (pending.length > start) {
+        const { t } = pending.pop();
+        ids.delete(t);
+        const owner = t.aliasSymbol ?? t.symbol;
+        if (owner) {
+          const count = admitted.get(owner);
+          if (count === 1) admitted.delete(owner);
+          else admitted.set(owner, count - 1);
+        }
+      }
+      return "?";
     }
     if (depth > 2 || !declaredObject(t)) return "?";
     // +spec=Bound new member instantiations per declaration before asking
@@ -615,7 +648,7 @@ function compileDeclarations(entries, selection) {
     if (Object.keys(receiverResults).length) types[id].receiverResults = receiverResults;
     if (Object.keys(literals).length) types[id].literals = literals;
     if (t.isUnion()) {
-      const variants = t.types.map(part => singleRef(part, depth, false));
+      const variants = t.types.map(part => singleRef(part, depth, "element"));
       if (t.types.every(part => ids.has(part))) types[id].variants = variants;
     }
     if (Object.keys(parameters).length) types[id].parameters = parameters;

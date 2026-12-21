@@ -683,3 +683,70 @@ export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
 		})
 	}
 }
+
+// +case=An external collection supplies the key of a local record.
+// Only the record lookup has evidence for the repository method.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationCollectionCallbacks(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Key { open() {} }`
+	const head = `import {Row, Key} from "../model"
+import {result} from "tools"
+export async function run(table:Record<string,Row>, local:Map<Key,Row>){
+`
+	for _, tc := range []struct{ name, body, want string }{
+		{"spread", "[...result.rows.values()].map(r => table[r.id].save())", "Row.save"},
+		{"await", "const rows = await result.load(); [...rows.values()].map(r => table[r.id].save())", "Row.save"},
+		{"set", "result.group.forEach(r => table[r.id].save())", "Row.save"},
+		{"readonly set", "for (const r of result.all) table[r.id].save()", "Row.save"},
+		{"map value", "result.rows.forEach(r => table[r.id].save())", "Row.save"},
+		{"map key", "result.rows.forEach((r,k) => table[k].save())", "Row.save"},
+		{"guarded", "const rows = result.maybe; if (rows) rows.forEach(r => table[r.id].save())", "Row.save"},
+		{"local value", "local.forEach(r => r.save())", "Row.save"},
+		{"local key", "local.forEach((r,k) => k.open())", "Key.open"},
+		{"shadowed type", "interface Map<K,V>{ forEach(f:unknown):void }; const rows:Map<Key,Row>=other; rows.forEach(r => r.save())", "run.Map.forEach"},
+		{"wrong slot", "result.rows.forEach((r,k) => table[k.id].save())", ""},
+		{"opaque", "result.unknown.forEach(r => table[r.id].save())", ""},
+		{"shadow", "const result = other; result.rows.forEach(r => table[r.id].save())", ""},
+		{"external only", "[...result.rows.values()].map(r => r.save())", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
+					opts := declarationOptions()
+					opts.Level = level
+					env := opts.ResolutionContext.TypeScriptDeclarations
+					env.Modules["tools"]["result"] = cg.DeclarationBinding{Value: "result"}
+					env.Types["result"] = cg.DeclarationMembers{
+						Properties: map[string]string{"rows": "Map<string,Row>", "group": "Set<Row>", "all": "ReadonlySet<Row>", "unknown": "?", "maybe": "Nullable<Map<string,Row>>"},
+						Methods:    map[string]string{"load": "Promise<ReadonlyMap<string,Row>>"},
+					}
+					env.Types["Row"] = cg.DeclarationMembers{Properties: map[string]string{"id": "string"}, Methods: map[string]string{"save": "?"}}
+					g, _, err := cg.Build(t.Context(), "collections", []cg.Document{
+						{Path: "model.ts", Content: []byte(model)}, {Path: path, Content: []byte(head + tc.body + "\n}")},
+					}, opts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var got []string
+					for _, rel := range g.Relations() {
+						if rel.Location.Path == path && rel.Kind == cg.Calls {
+							n, _ := g.Node(rel.Target)
+							got = append(got, n.QualifiedName)
+							if n.Location.Path == "model.ts" {
+								checkDependencyEvidence(t, g, rel.ID)
+							}
+						}
+					}
+					var want []string
+					if tc.want != "" {
+						want = []string{tc.want}
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("%s %s got %v want %q", level, path, got, tc.want)
+					}
+				}
+			}
+		})
+	}
+}

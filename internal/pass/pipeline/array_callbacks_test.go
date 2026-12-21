@@ -152,3 +152,33 @@ export function run(){
 	}
 	t.Fatal("missing inference")
 }
+
+// +case=Inline declaration arguments survive the outer Promise and
+// supply independent model slots to iteration and callback signatures.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationCollectionOperands(t *testing.T) {
+	const src = `async function run(){
+  const rows = await load()
+  rows.forEach((item, key) => item.label.trim() + key.trim());
+  [...rows.values()].map(entry => entry.label.trim())
+}`
+	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+		Globals: map[string]pkg.DeclarationBinding{"load": {Call: "Promise<Map<string,row>>"}},
+		Types:   map[string]pkg.DeclarationMembers{"row": {Properties: map[string]string{"label": "string"}}},
+	})
+	at := func(text string) ir.Span {
+		start := strings.Index(src, text)
+		return ir.Span{Start: start, End: start + len(text)}
+	}
+	got := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: at("load()")})
+	if len(got) != 1 || !slices.Equal(got[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) || got[0].Application.Path != "" ||
+		len(got[0].Operands) != 2 || got[0].Operands[0].Intrinsic != ir.String || got[0].Operands[1].DeclarationID() != "row" {
+		t.Fatalf("application: %+v", got)
+	}
+	for name, want := range map[string]ir.IntrinsicType{"entry": ir.DeclaredIntrinsic("row"), "item": ir.DeclaredIntrinsic("row"), "key": ir.String} {
+		param := c.Values.Read(ir.ExpectedTypeKey("use.ts", at(name)))
+		if len(param) != 1 || param[0].Intrinsic != want || len(param[0].Layers) != 0 {
+			t.Errorf("%s: %+v", name, param)
+		}
+	}
+}

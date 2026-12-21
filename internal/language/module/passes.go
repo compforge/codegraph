@@ -56,7 +56,7 @@ func (r Rules) heritage(ctx context.Context, g *ir.Graph, paths []string, limit 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			recordDeclarationBases(g, g.Scope.Files[path])
+			r.recordDeclarationBases(g, g.Scope.Files[path])
 		}
 	}
 	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))

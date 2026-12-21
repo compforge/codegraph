@@ -746,6 +746,14 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 数组或 Promise 包装不占用成员展开深度。到达深度上限时仍可保留已有类型和原始类型，
 例如 `string[]`。若元素需要继续展开新对象，`?[]` 只说明它是数组。
 
+生成器通过 checker 确认 `Map`、`ReadonlyMap`、`Set` 和 `ReadonlySet` 的全局符号只来自 ES 标准库后，
+在摘要中保留具体实参。例如 `Map<string,t1>` 的值类型指向外部声明 `t1`。
+`[...result.rows.values()].map(row => row.id)` 中的 `row` 沿用该声明，不会关联仓内同名类型。
+这类应用可置于一层数组或 Promise 内，如 `Promise<Map<string,t1>>`，也可用 `Nullable` 标记整个值。
+每个实参占一项证据预算，只能是字符串、数字、布尔类型或已收录的声明 ID。
+任一实参未知、可空或还需一层容器时，集合整体记为 `?`。同名局部声明按自身成员处理，
+与用户声明合并的标准库符号不再提供集合模型。旧摘要可继续读取，重新生成后才能提供集合实参。
+
 为限制泛型实例的展开宽度，生成器按广度优先顺序统计每个声明已收录的不同类型实例。
 同一声明达到 256 个实例后，成员引用的新实例记为 `?`。根入口始终保留，已分配的类型 ID 仍可复用。
 发生宽度截断时，CLI 将受影响的引用次数写入标准错误，标准输出仍为声明 JSON。
@@ -903,6 +911,7 @@ TS / TSX 中未被遮蔽的 `JSON.parse(text)` 向 [Semantic IR 的索引读取]
 未被同名值遮蔽的 `new Map<K, V>()` 使用显式类型实参。`new Map(entries)` 从同步可迭代的二元组推导 `K` 和 `V`。
 直接传入的数组字面量和 `rows.map(row => [row.id, row])` 中的内联数组可获得二元组上下文。
 单独声明的普通数组没有固定位置保证，不能凭长度推断为二元组。`get(key)` 以 `V` 查找可能的成员，无法证明键存在。
+`Map` 和 `ReadonlyMap` 的 `forEach` 回调先接收值 `V`，再接收键 `K`，顺序与 `entries()` 的二元组相反。
 同名词法声明优先。内建签名不会创建标准库 Symbol。
 
 未被值声明遮蔽的 `Promise.all` 和 `Promise.allSettled` 接受一个同步可迭代实参，结果为等待各项后得到的集合外包一层 Promise。

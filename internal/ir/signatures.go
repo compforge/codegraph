@@ -66,8 +66,10 @@ func (s Signature) Result() Type {
 
 // Library supplies type evidence without introducing declarations into the build.
 type Library struct {
-	Layers map[TypeLayer]LibraryType
-	Types  map[IntrinsicType]LibraryType
+	// Applications maps declaration names to models with constructor slots.
+	Applications map[string]IntrinsicType
+	Layers       map[TypeLayer]LibraryType
+	Types        map[IntrinsicType]LibraryType
 }
 
 // LibraryIndex describes a successful read for any of the given key kinds.

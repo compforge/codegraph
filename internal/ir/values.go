@@ -199,6 +199,59 @@ func SplitDeclarationType(ref string) (id string, layer TypeLayer, nullable bool
 	return ref, 0, nullable
 }
 
+// DeclarationType decodes a snapshot reference. The caller validates
+// declaration IDs against the snapshot before any use in analysis.
+//
+// +spec=Only registered models accept a complete set of atomic arguments.
+// Inline operands bind model slots without a synthetic application site.
+// +link=component://docs/languages.md#声明环境
+func (l Library) DeclarationType(ref string) Type {
+	id, layer, nullable := SplitDeclarationType(ref)
+	var t Type
+	if name, args, applied := strings.Cut(id, "<"); applied {
+		kind := l.Applications[name]
+		width := len(l.Types[kind].Constructor)
+		body, closed := strings.CutSuffix(args, ">")
+		if !closed || width == 0 || strings.Count(body, ",")+1 != width {
+			return Type{}
+		}
+		t = Type{Intrinsic: kind, Confidence: Constrained}
+		t.Operands = make([]Type, 0, width)
+		for arg := range strings.SplitSeq(body, ",") {
+			value := declarationAtom(arg)
+			if !value.Known() {
+				return Type{}
+			}
+			t.Operands = append(t.Operands, value)
+		}
+	} else if id == "?" && layer != 0 {
+		t = Type{Intrinsic: Unknown, Confidence: Constrained}
+	} else {
+		t = declarationAtom(id)
+		if !t.Known() {
+			return Type{}
+		}
+	}
+	t.Nullable = nullable
+	if layer != 0 {
+		t.Layers = []TypeLayer{layer}
+	}
+	return t
+}
+
+func declarationAtom(id string) Type {
+	switch id {
+	case "", "?", "this":
+		return Type{}
+	case "string", "number", "boolean":
+		return Type{Intrinsic: IntrinsicType(id), Confidence: Constrained}
+	}
+	if strings.ContainsAny(id, "<>[]") {
+		return Type{}
+	}
+	return Type{Intrinsic: DeclaredIntrinsic(id), Confidence: Constrained}
+}
+
 const declarationPrefix = "declaration:"
 
 func DeclaredIntrinsic(id string) IntrinsicType { return IntrinsicType(declarationPrefix + id) }
