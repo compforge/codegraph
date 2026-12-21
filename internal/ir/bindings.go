@@ -66,7 +66,7 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 type Selection struct {
 	// Builtin slots carry modeled signatures, including external ones.
 	// The receiver identifies the origin independently of the result.
-	ExternalMember  bool // The model belongs to an external declaration, possibly inherited.
+	MemberOrigin    pkg.TargetOrigin // An outside declaration can be known without a receiver type.
 	BuiltinProperty *Type
 	BuiltinMethod   bool // Every possible receiver selects a modeled method.
 	IndexRead       bool // A unique index signature covers this key.

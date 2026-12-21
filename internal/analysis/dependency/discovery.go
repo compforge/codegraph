@@ -146,11 +146,8 @@ func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallb
 		}
 		return fallback
 	}
-	if len(s.Parts) == 0 && (s.BuiltinMethod || operation != pkg.Calls && s.BuiltinProperty != nil) {
-		if s.ExternalMember {
-			return pkg.OriginExternal
-		}
-		return pkg.OriginBuiltin
+	if len(s.Parts) == 0 && s.MemberOrigin.OutsideRepository() && (operation != pkg.Calls || s.BuiltinMethod) {
+		return s.MemberOrigin
 	}
 	if s.Receiver.IsExternal() && s.Receiver.AllowsMember(name) {
 		return pkg.OriginExternal

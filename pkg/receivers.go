@@ -20,11 +20,15 @@ type ReceiverProject struct {
 	Workspace map[string]string
 }
 
-// ReceiverType identifies either an intrinsic or the name of an admitted
-// class declaration and the imported function returning that class.
+// ReceiverType supplies one proof per site. MemberOrigin (builtin or external)
+// proves only the selected member, with Method distinguishing dispatch from
+// a property read. Alternatively supply a builtin receiver type, or an
+// admitted class declaration and the imported function returning that class.
 // Locations cover declaration names. CalleeEndByte ends the identifier
 // starting at MemberSite.ReceiverStartByte.
 type ReceiverType struct {
+	MemberOrigin    TargetOrigin
+	Method          bool
 	Builtin         string
 	Class, Function Location
 	CalleeEndByte   int

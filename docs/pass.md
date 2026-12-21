@@ -161,7 +161,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试与类型谓词 | 特定读取位置可证明的接收者类型 |
 | inference | 名称、[局部值流](analysis.md#局部值流)、函数值来源、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[类型参数上界](analysis.md#泛型上界与成员查找)、[泛型实参](analysis.md#泛型实参推导)及其[默认类型](analysis.md#泛型默认实参)、[回调形参的期望类型](analysis.md#上下文类型)、[接收者类型](analysis.md#接收者绑定)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
-| member evidence | 类型推导后仍无接收者类型的 TS 和 TSX 成员、[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型和成员选择 |
+| member evidence | 类型推导后仍无接收者类型的 TS 和 TSX 成员、[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型、成员选择或独立的成员来源 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |

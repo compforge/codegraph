@@ -5,6 +5,11 @@ import (
 	"path"
 	"strings"
 
+	"github.com/buke/typescript-go-internal/v7/pkg/core"
+	"github.com/buke/typescript-go-internal/v7/pkg/outputpaths"
+	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
+	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfsmatch"
+
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
 )
@@ -13,26 +18,37 @@ import (
 // keeps the name local while preventing an arbitrary choice of target.
 type ModuleResolver struct {
 	lookup   func(string) (string, bool)
-	configs  map[string]ir.Extension
-	packages map[string]string
-	outputs  map[string]string
+	packages map[string]*packageEntry
+	outputs  map[string]*outputLayout
 }
 
 func NewModuleResolver(lookup func(string) (string, bool)) ModuleResolver {
-	return ModuleResolver{lookup: lookup, configs: map[string]ir.Extension{}, packages: map[string]string{}, outputs: map[string]string{}}
+	return ModuleResolver{lookup: lookup, packages: map[string]*packageEntry{}, outputs: map[string]*outputLayout{}}
 }
 
-func uniqueProvider(index map[string]string, key, file string) {
+type packageEntry struct {
+	*project.PackageJSON
+	dir string
+}
+
+type outputLayout struct {
+	root             string
+	files            map[string]bool
+	include, exclude *vfsmatch.SpecMatcher
+	jsx              core.JsxEmit
+}
+
+func uniqueProvider[T any](index map[string]*T, key string, provider *T) {
 	if _, seen := index[key]; seen {
-		file = ""
+		provider = nil
 	}
-	index[key] = file
+	index[key] = provider
 }
 
 func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 	if m := f.Manifest; m != nil && m.Format == "package_json" && m.Name != "" {
-		uniqueProvider(s.packages, m.Name, f.Path)
-		s.configs[f.Path] = f.ImportConfig
+		entry, _ := f.ImportConfig.(*project.PackageJSON)
+		uniqueProvider(s.packages, m.Name, &packageEntry{entry, path.Dir(f.Path)})
 	}
 	if cfg, ok := f.ImportConfig.(*project.TSConfig); ok {
 		dir := path.Dir(f.Path)
@@ -44,9 +60,68 @@ func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 		if !fs.ValidPath(out) || !fs.ValidPath(path.Join(dir, opt.RootDir)) {
 			return
 		}
-		uniqueProvider(s.outputs, out, f.Path)
-		s.configs[f.Path] = cfg
+		base := path.Join("/", dir)
+		include, exclude := cfg.Include, cfg.Exclude
+		if include == nil && cfg.Files == nil {
+			include = []string{"**/*"}
+		}
+		if exclude == nil {
+			exclude = []string{opt.OutDir}
+		}
+		layout := &outputLayout{
+			root: path.Join(dir, opt.RootDir), files: map[string]bool{},
+			include: vfsmatch.NewSpecMatcher(include, base, vfsmatch.UsageFiles, true),
+			exclude: vfsmatch.NewSpecMatcher(exclude, base, vfsmatch.UsageExclude, true),
+		}
+		for _, file := range cfg.Files {
+			layout.files[path.Join(dir, file)] = true
+		}
+		if strings.EqualFold(opt.JSX, "preserve") {
+			layout.jsx = core.JsxEmitPreserve
+		}
+		uniqueProvider(s.outputs, out, layout)
 	}
+}
+
+// +spec=An emitted path must have one admitted source and one owning layout.
+// +link=component://docs/languages.md
+func (s ModuleResolver) sourceForOutput(name string) string {
+	if _, present := s.lookup(name); present || len(s.outputs) == 0 || !fs.ValidPath(name) {
+		return ""
+	}
+	var layout *outputLayout
+	var stem string
+	for dir := path.Dir(name); ; dir = path.Dir(dir) {
+		if owner, ok := s.outputs[dir]; ok {
+			if owner == nil || layout != nil {
+				return ""
+			}
+			layout = owner
+			relative := strings.TrimPrefix(name, dir+"/")
+			stem = path.Join(layout.root, strings.TrimSuffix(relative, path.Ext(relative)))
+		}
+		if dir == "." {
+			break
+		}
+	}
+	if layout == nil {
+		return ""
+	}
+	var candidates []string
+	for _, ext := range tspath.SupportedTSImplementationExtensions {
+		src := stem + ext
+		if tspath.IsDeclarationFileName(src) || outputpaths.GetOutputExtension(src, layout.jsx) != path.Ext(name) {
+			continue
+		}
+		if layout.files[src] || layout.matches("/"+src) {
+			candidates = append(candidates, src)
+		}
+	}
+	return s.uniqueSource(candidates)
+}
+
+func (l *outputLayout) matches(src string) bool {
+	return l.include != nil && l.include.MatchString(src) && (l.exclude == nil || !l.exclude.MatchString(src))
 }
 
 func packageName(spec string) string {
@@ -87,12 +162,8 @@ func (s ModuleResolver) resolve(from, spec string) (string, string) {
 		return "", ""
 	}
 	pkg := packageName(spec)
-	file := s.packages[pkg]
-	if file == "" {
-		return "", ""
-	}
-	entry, ok := s.configs[file].(*project.PackageJSON)
-	if !ok {
+	entry := s.packages[pkg]
+	if entry == nil || entry.PackageJSON == nil {
 		return "", ""
 	}
 	sub := "."
@@ -123,7 +194,7 @@ func (s ModuleResolver) resolve(from, spec string) (string, string) {
 	if target == "." || !fs.ValidPath(target) || strings.ContainsAny(target, "*\\:") {
 		return "", ""
 	}
-	name := path.Join(path.Dir(file), target)
+	name := path.Join(entry.dir, target)
 	_, present := s.lookup(name)
 	if !present {
 		if source := s.sourceForOutput(name); source != "" {

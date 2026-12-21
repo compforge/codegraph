@@ -101,3 +101,32 @@ func TestSourceMappingRebuild(t *testing.T) {
 		}
 	}
 }
+
+// +case=The compiler matches nested directory globs and chooses the output
+// extension. An explicit file still wins over an exclusion.
+// +link=component://docs/languages.md
+func TestTypeScriptOutputSources(t *testing.T) {
+	e := newTestExtractor(t, nil)
+	cfg := extractTestFacts(t, e, "app/tsconfig.json", `{
+ "compilerOptions":{"rootDir":"src","outDir":"out","jsx":"preserve"},
+ "files":["src/a/public/test/keep.ts"],
+ "include":["src/**/public/**/*"],
+ "exclude":["src/**/public/test/**/*"]}`)
+	paths := []string{"app/src/a/public/ui/view.tsx", "app/src/a/public/test/keep.ts", "app/src/a/public/test/skip.ts", "app/src/a/public/a.d.ts", "app/src/a/public/a.mts", "app/src/a/public/a.cts", "app/src/a/private/b.ts"}
+	r, err := NewImportResolver(paths, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for spec, want := range map[string]string{
+		"ui/view.jsx": paths[0], "ui/view.js": "", "test/keep.js": paths[1], "test/skip.js": "",
+		"a.d.js": "", "a.mjs": paths[4], "a.cjs": paths[5],
+	} {
+		m, ok := r.Resolve("app/main.mjs", FactImport{Path: "./out/a/public/" + spec})
+		if ok != (want != "") || ok && (len(m.Targets) != 1 || m.Targets[0] != want) {
+			t.Errorf("%s: got %+v, want %q", spec, m, want)
+		}
+	}
+	if _, ok := r.Resolve("app/main.mjs", FactImport{Path: "./out/a/private/b.js"}); ok {
+		t.Error("matched a path outside the include pattern")
+	}
+}

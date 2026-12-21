@@ -196,6 +196,12 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 
 查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。
 只有成员声明全部来自内嵌标准库时，才接纳 `string`、`number`、`boolean` 或元素未知的数组。
+编译器还可以单独证明成员来源。例如，虚拟依赖声明 `interface Client { size: number; send(): void; callback: () => void }`。
+当接收者类型无法映射到共享 IR 时，`client.size` 的读取和 `client.send()` 的调用仍可归入外部依赖。
+`client.callback` 的属性读取有来源，但调用目标仍需独立证据。调用实参照常绑定。
+所有根声明必须一致指向内嵌标准库或显式提供的外部声明。可选成员、冲突属性、混有仓内声明的成员保留缺口。
+这条证据只写入 `ir.Selection.MemberOrigin`，不推断返回类型，也不增加图的端点。
+
 已有类型和成员选择保持原样。`any`、`unknown` 或位置不匹配时保留缺口。
 对于直接的标识符和属性访问链，变量或属性存在多份声明，或声明位置有绑定错误时，也保留缺口。
 对于调用方显式指定的导入，只有编译器解析到同一份唯一且确定的仓内文件时才能采用它的证据。

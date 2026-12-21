@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
@@ -399,4 +400,85 @@ func TestWorkspaceReceiver(t *testing.T) {
 	}
 	add("other/package.json", manifest)
 	check("duplicate workspace", rc, false)
+}
+
+// +case=Origin belongs to the exact member. A callback property is a read,
+// and a local union arm or merged declaration prevents an external proof.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestMemberOrigins(t *testing.T) {
+	const source = `import type {Client} from "sdk"
+declare const remote: Client, cache: WeakMap<object, string>
+declare const mixed: Client | {size:number}
+declare const maybe: Client | undefined
+declare const local: {open():void}, erased:any
+remote.open(); remote.size; remote.callback(); remote.optional; remote.bad
+cache.get({}); mixed.size; maybe.size; maybe?.size; local.open(); erased.open()`
+	check := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": `
+ export interface Client { open():void; size:number; callback:()=>void; optional?:string; bad:string }
+ export interface Client { bad:number }`}})
+	checks := []struct {
+		expr   string
+		origin pkg.TargetOrigin
+		method bool
+	}{
+		{"remote.open", pkg.OriginExternal, true}, {"remote.size", pkg.OriginExternal, false},
+		{"remote.callback", pkg.OriginExternal, false}, {"remote.optional", "", false}, {"remote.bad", "", false},
+		{"cache.get", pkg.OriginBuiltin, true}, {"mixed.size", "", false}, {"maybe.size", "", false},
+		{"maybe?.size", pkg.OriginExternal, false}, {"local.open", "", false}, {"erased.open", "", false},
+	}
+	var sites []pkg.MemberSite
+	for _, tc := range checks {
+		start := strings.Index(source, tc.expr)
+		recv, name, _ := strings.Cut(tc.expr, ".")
+		end := start + len(tc.expr)
+		sites = append(sites, pkg.MemberSite{Path: "app.ts", Name: name, StartByte: end - len(name), EndByte: end, ReceiverStartByte: start, ReceiverEndByte: start + len(strings.TrimSuffix(recv, "?"))})
+	}
+	got, err := check(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": source}}, sites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range checks {
+		proof, ok := got[sites[i]]
+		if ok != (tc.origin != "") || proof.MemberOrigin != tc.origin || proof.Method != tc.method {
+			t.Errorf("%s: %+v", tc.expr, proof)
+		}
+	}
+}
+
+// +case=Knowing a callback property's declaration does not identify the
+// function stored there. The argument still binds to its source declaration.
+func TestExternalMemberDispatch(t *testing.T) {
+	const source = `import {client} from "sdk"
+ import {arg} from "./lib"
+ export function run() { client.send(arg()); client.callback(arg()) }`
+	provider := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": "export declare const client: {send(n:number):void; callback:(n:number)=>void}"}})
+	g, report, err := cg.Build(t.Context(), "members", []cg.Document{
+		{Path: "main.ts", Content: []byte(source)},
+		{Path: "lib.ts", Content: []byte("export function arg(){return 1}")},
+	}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps []string
+	for _, d := range report.Diagnostics {
+		if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
+			gaps = append(gaps, d.Message)
+		}
+	}
+	if len(gaps) != 1 || gaps[0] != "callback" {
+		t.Fatalf("dispatch gaps: %+v", report.Diagnostics)
+	}
+	calls := 0
+	for _, edge := range g.Relations() {
+		if edge.Kind == cg.Calls {
+			target, _ := g.Node(edge.Target)
+			if target.Location.Path != "lib.ts" || target.Name != "arg" {
+				t.Fatalf("unexpected call %+v", edge)
+			}
+			calls++
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("argument calls %d", calls)
+	}
 }
