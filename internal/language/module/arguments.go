@@ -213,6 +213,8 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 	} else if call := f.Values.Values[site.Span]; call.Op == ir.IntrinsicValue && call.Application == site.Span {
 		inputs := v.library.Types[call.Intrinsic].Constructor[site.Slot]
 		t, err = v.projection(read).InferArgument(site.Path, f.Values.Arguments[site.Span], inputs)
+	} else if call.Op == ir.CallResult && site.Slot == 0 && externalDeclaration(f, call.Name, "", call.Input, valueDeclarations).IndexedResult {
+		t, err = v.indexedResultArgument(f, call, read)
 	} else if call.Op == ir.CallResult || call.Op == ir.MethodResult || call.Op == ir.ConstructedType {
 		callee, selected, resolveErr := v.callSignature(f, call, read, member)
 		if resolveErr != nil {
@@ -230,6 +232,39 @@ func (v *valueResolver) typeArgument(site ir.ExpressionKey, read inference.ReadT
 		return nil, err
 	}
 	return ir.TypeSet{t}, nil
+}
+
+// +spec=Infer T[K] at the original call only when a consumer needs the
+// result operand. The callback body cannot supply its own input.
+// +link=component://docs/languages.md#声明环境
+func (v *valueResolver) indexedResultArgument(f ir.Facts, call ir.ValueExpr, read inference.ReadType) (ir.Type, error) {
+	args := f.Values.Arguments[call.Application]
+	if call.Spread || len(args) != 2 {
+		return ir.Type{}, nil
+	}
+	key := f.Values.StringArguments[args[1]]
+	if key == "" {
+		return ir.Type{}, nil
+	}
+	// A namespace is a table of exports, not an object with a value type.
+	if owner := f.Values.Values[args[0]]; owner.Op == ir.ValueName {
+		targets, state, err := v.useImportTargets(f, key, owner.Name, args[0], valueDeclarations)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		if state != ir.NotApplicable {
+			if len(targets) != 1 || !targets[0].IsDeclaration() {
+				return ir.Type{}, nil
+			}
+			target := targets[0]
+			if !v.files[target.Path].Declarations[target.Declaration].IsCallable() {
+				return ir.Type{}, nil
+			}
+			return v.functionType(target, nil), nil
+		}
+	}
+	constraints := []ir.InferenceConstraint{{Argument: 0, Path: []ir.TypeProjection{{Property: key}}}}
+	return v.projection(read).InferArgument(f.Path, args, constraints)
 }
 
 // +spec=A supplied input or expected result owns its slot even if the

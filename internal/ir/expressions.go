@@ -71,6 +71,8 @@ type ValueFlow struct {
 	// IntegerArguments preserves non-negative constants independently of
 	// their widened numeric type. A missing entry is distinct from zero.
 	IntegerArguments map[Span]int
+	// StringArguments preserves literal keys independently of string widening.
+	StringArguments map[Span]string
 	// CallbackNames identifies function operands for the callables pass.
 	CallbackNames []Span
 	// Literals retain property operands separately from declared object types.

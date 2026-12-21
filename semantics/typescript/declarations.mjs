@@ -25,7 +25,7 @@ function shareOverloadResults(types, groups) {
   // depth. Never use a partial partition as proof of equivalence.
   for (let round = 0; round < 32; round++) {
     const next = new Map(), representatives = new Map();
-    const inputs = params => params?.map(p => [resultKey(p.type), p.nullable]);
+    const inputs = params => params?.map(p => [resultKey(p.type), p.nullable, p.receiverArgument]);
     for (const { id, model, properties, optional, methods } of models) {
       const key = JSON.stringify([
         classes.get(id),
@@ -274,18 +274,57 @@ export function declarations(entries) {
   // +spec=Context flows into an implementation before its body is typed.
   // Check the original parameter types, before erasing literals and aliases.
   // +link=component://docs/languages.md#声明环境
-  function contextParameters(signatures, depth, keepCallable = false) {
+  function contextParameters(signatures, depth, keepCallable = false, receiverArgument) {
     const width = signatures[0].getParameters().length;
     if (signatures.some(s => !s.getDeclaration() || s.typeParameters?.length ||
         s.getParameters().length !== width || s.getDeclaration().parameters.some(p => p.dotDotDotToken))) return;
     const inputs = signatures.map(s => s.getParameters().map(p => checker.getTypeOfSymbolAtLocation(p, s.getDeclaration())));
     const parameters = inputs[0].map((t, index) => {
       if (inputs.some(row => row[index] !== t)) return { type: "?" };
+      if (t === receiverArgument) return { type: "?", receiverArgument: true };
       const value = checker.getNonNullableType(t);
       const type = ref(value, depth);
       return value !== t && type !== "?" ? { type, nullable: true } : { type };
     });
-    if (keepCallable || parameters.some(p => p.type !== "?")) return parameters;
+    if (keepCallable || parameters.some(p => p.type !== "?" || p.receiverArgument)) return parameters;
+  }
+
+  // +spec=Carry the selected member through a single result type argument.
+  // The consuming method must use that same instantiated checker type.
+  // +link=component://docs/languages.md#声明环境
+  const indexedResults = new Map();
+  function indexedResult(signature) {
+    const decl = signature.getDeclaration();
+    if (!decl || signature.typeParameters?.length !== 2 || signature.minArgumentCount !== 2 ||
+        decl.parameters.length !== 2 || decl.parameters.some(p => p.dotDotDotToken)) return;
+    const [owner, key] = signature.typeParameters;
+    const constraint = decl.typeParameters?.[1]?.constraint;
+    if (!constraint || !ts.isTypeOperatorNode(constraint) || constraint.operator !== ts.SyntaxKind.KeyOfKeyword ||
+        checker.getTypeAtLocation(constraint.type) !== owner) return;
+    const params = signature.getParameters();
+    if (checker.getTypeOfSymbolAtLocation(params[0], decl) !== owner ||
+        checker.getTypeOfSymbolAtLocation(params[1], decl) !== key) return;
+    const result = signature.getReturnType();
+    if (!(result.objectFlags & ts.ObjectFlags.Reference)) return;
+    const args = checker.getTypeArguments(result);
+    if (args.length !== 1) return;
+    let selection = args[0];
+    // Extract<T[K], (...args: any[]) => any> retains every callable.
+    // Narrower filters can reject the selected signature.
+    if (selection.aliasSymbol?.name === "Extract" && !external(selection.aliasSymbol)) {
+      const [input, filter] = selection.aliasTypeArguments;
+      const calls = filter.getCallSignatures();
+      const fn = calls[0]?.getDeclaration();
+      if (calls.length !== 1 || !fn || !ts.isFunctionTypeNode(fn) || filter.getProperties().length ||
+          fn.parameters.length !== 1 || fn.type.kind !== ts.SyntaxKind.AnyKeyword) return;
+      const rest = fn.parameters[0];
+      if (!rest.dotDotDotToken || !rest.type || !ts.isArrayTypeNode(rest.type) ||
+          rest.type.elementType.kind !== ts.SyntaxKind.AnyKeyword) return;
+      selection = input;
+    }
+    if (!(selection.flags & ts.TypeFlags.IndexedAccess) ||
+        selection.objectType !== owner || selection.indexType !== key) return;
+    return args[0];
   }
 
   function binding(symbol) {
@@ -302,6 +341,11 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, 0);
         out.call = common;
+        const argument = calls.length === 1 && ids.has(calls[0].getReturnType()) && indexedResult(calls[0]);
+        if (argument) {
+          indexedResults.set(calls[0].getReturnType(), argument);
+          out.indexedResult = true;
+        }
         const parameters = contextParameters(calls, 0);
         if (parameters) out.parameters = parameters;
         if (alternatives) out.overloads = alternatives;
@@ -354,7 +398,7 @@ export function declarations(entries) {
       if (calls.length) {
         const { common, alternatives } = callable(calls, depth + 1, true);
         methods[member.name] = common;
-        const inputs = contextParameters(calls, depth + 1);
+        const inputs = contextParameters(calls, depth + 1, false, indexedResults.get(t));
         if (inputs) parameters[member.name] = inputs;
         if (alternatives) overloads[member.name] = alternatives;
       } else properties[member.name] = ref(value, depth + 1);

@@ -69,6 +69,12 @@ func extractInvocations(ctx context.Context, f *Facts, tree *gts.Tree, extracted
 				if arg.NodeType == "string" && len(value.Text) >= 2 && !strings.Contains(value.Text, "\\") {
 					literal := value.Text[1 : len(value.Text)-1]
 					value.Literal = &literal
+					if f.Values != nil {
+						if f.Values.StringArguments == nil {
+							f.Values.StringArguments = make(map[Span]string)
+						}
+						f.Values.StringArguments[span] = literal
+					}
 				}
 			}
 			call.Arguments = append(call.Arguments, value)

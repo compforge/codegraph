@@ -106,7 +106,11 @@ func (v *valueResolver) argumentContext(f ir.Facts, edge ir.TypeContext, read in
 		return v.projectLibraryCall(f, call, selected.Receiver, v.projection(read), func(c types.LibraryCall) (ir.Type, error) {
 			if id := v.declarationID(c.Receiver); id != "" {
 				shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id]
-				return declarationArgument(shape.Parameters[call.Name], edge.Slot), nil
+				params := shape.Parameters[call.Name]
+				if edge.Slot >= 0 && edge.Slot < len(params) && params[edge.Slot].ReceiverArgument && c.Receiver.DeclarationID() != "" {
+					return v.projection(read).Argument(c.Receiver, 0)
+				}
+				return declarationArgument(params, edge.Slot), nil
 			}
 			return c.CallbackType(edge.Slot), nil
 		})

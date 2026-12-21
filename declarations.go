@@ -60,9 +60,9 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		_, ok := src.Types[id]
 		return ok
 	}
-	validParameters := func(params []DeclarationParameter) bool {
+	validParameters := func(params []DeclarationParameter, method bool) bool {
 		for _, param := range params {
-			if !valid(param.Type) {
+			if !valid(param.Type) || param.ReceiverArgument && (!method || param.Type != "?" || param.Nullable) {
 				return false
 			}
 		}
@@ -98,7 +98,12 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 				}
 				b.Overloads = cloneSignatures(b.Overloads)
 			}
-			if len(b.Parameters) > 0 && (b.Call == "" || !validParameters(b.Parameters)) {
+			if b.IndexedResult {
+				if _, ok := src.Types[b.Call]; !ok || len(b.Overloads) != 0 {
+					return fmt.Errorf("invalid indexed result for %q", name)
+				}
+			}
+			if len(b.Parameters) > 0 && (b.Call == "" || !validParameters(b.Parameters, false)) {
 				return fmt.Errorf("invalid parameters for %q", name)
 			}
 			b.Parameters = slices.Clone(b.Parameters)
@@ -143,7 +148,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		parameters := maps.Clone(s.Parameters)
 		for name, params := range parameters {
-			if params == nil || (s.Methods[name] == "" && s.OptionalProperties[name] == "") || !validParameters(params) {
+			if params == nil || (s.Methods[name] == "" && s.OptionalProperties[name] == "") || !validParameters(params, s.Methods[name] != "") {
 				return nil, fmt.Errorf("invalid parameters for %s.%s", id, name)
 			}
 			parameters[name] = slices.Clone(params)

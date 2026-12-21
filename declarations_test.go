@@ -200,3 +200,15 @@ func TestDeclarationNullableReferences(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexedDeclarationValidation(t *testing.T) {
+	for _, binding := range []DeclarationBinding{
+		{Call: "string", IndexedResult: true},
+		{Call: "?", Parameters: []DeclarationParameter{{Type: "?", ReceiverArgument: true}}},
+	} {
+		env := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"select": binding}}
+		if _, err := copyDeclarations(env, 10); err == nil {
+			t.Fatalf("accepted %+v", binding)
+		}
+	}
+}
