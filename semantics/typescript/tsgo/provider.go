@@ -220,49 +220,75 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 	return blocked
 }
 
-// +spec=A primitive spelling or an Array-shaped object cannot establish a
-// builtin member. Every declaration of the member must belong to the SDK lib.
+// +spec=All declarations behind a member must agree on its origin. A
+// property can establish a read even when its value has no known type.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
 	t := c.GetTypeAtLocation(recv)
-	var id string
-	switch {
-	case t.Flags()&checker.TypeFlagsStringLike != 0:
-		id = "string"
-	case t.Flags()&checker.TypeFlagsNumberLike != 0:
-		id = "number"
-	case t.Flags()&checker.TypeFlagsBooleanLike != 0:
-		id = "boolean"
-	case c.IsArrayType(t):
-		id = "?[]"
-	case t.IsClass():
-		return classReceiver(c, t, recv, name)
-	default:
-		return pkg.ReceiverType{}, false
-	}
-	if conflictingReceiver(c, recv) {
+	if t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 ||
+		c.IsNullableType(t) && !ast.IsOptionalChainRoot(name.Parent) || conflictingReceiver(c, recv) {
 		return pkg.ReceiverType{}, false
 	}
 	sym := c.GetSymbolAtLocation(name)
-	if sym == nil {
+	if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 {
 		return pkg.ReceiverType{}, false
 	}
-	roots := c.GetRootSymbols(sym)
-	if len(roots) == 0 {
-		return pkg.ReceiverType{}, false
+	if t.IsClass() {
+		if proof, ok := classReceiver(c, t, recv, sym); ok {
+			return proof, true
+		}
 	}
-	for _, root := range roots {
-		if len(root.Declarations) == 0 {
+	var origin pkg.TargetOrigin
+	method := true
+	for _, root := range c.GetRootSymbols(sym) {
+		if len(root.Declarations) == 0 || root.Flags&ast.SymbolFlagsOptional != 0 {
 			return pkg.ReceiverType{}, false
 		}
 		for _, d := range root.Declarations {
 			file := ast.GetSourceFileOfNode(d)
-			if file == nil || !bundled.IsBundled(file.FileName()) || !p.IsSourceFileDefaultLibrary(file.Path()) {
+			if file == nil || !file.IsDeclarationFile || bindingError(file, d) {
+				return pkg.ReceiverType{}, false
+			}
+			var from pkg.TargetOrigin
+			switch {
+			case bundled.IsBundled(file.FileName()) && p.IsSourceFileDefaultLibrary(file.Path()):
+				from = pkg.OriginBuiltin
+			case strings.HasPrefix(file.FileName(), "/node_modules/"):
+				from = pkg.OriginExternal
+			default:
+				return pkg.ReceiverType{}, false
+			}
+			if origin != "" && origin != from {
+				return pkg.ReceiverType{}, false
+			}
+			origin = from
+			switch {
+			case ast.IsMethodDeclaration(d), ast.IsMethodSignatureDeclaration(d):
+			case ast.IsPropertyDeclaration(d), ast.IsPropertySignatureDeclaration(d):
+				if len(root.Declarations) != 1 {
+					return pkg.ReceiverType{}, false
+				}
+				method = false
+			default:
 				return pkg.ReceiverType{}, false
 			}
 		}
 	}
-	return pkg.ReceiverType{Builtin: id}, true
+	// Keep the existing receiver proof when the SDK can supply one.
+	// Other members need no fabricated receiver or modeled result type.
+	if origin == pkg.OriginBuiltin {
+		switch {
+		case t.Flags()&checker.TypeFlagsStringLike != 0:
+			return pkg.ReceiverType{Builtin: "string"}, true
+		case t.Flags()&checker.TypeFlagsNumberLike != 0:
+			return pkg.ReceiverType{Builtin: "number"}, true
+		case t.Flags()&checker.TypeFlagsBooleanLike != 0:
+			return pkg.ReceiverType{Builtin: "boolean"}, true
+		case c.IsArrayType(t):
+			return pkg.ReceiverType{Builtin: "?[]"}, true
+		}
+	}
+	return pkg.ReceiverType{MemberOrigin: origin, Method: method}, origin != ""
 }
 
 // +why=The checker can recover a return type even after an invalid generic
@@ -300,11 +326,10 @@ func sourceName(decl *ast.Node) pkg.Location {
 // +spec=Only accept a unique instance method on its declaring class.
 // A structural match, inherited member or external declaration is insufficient.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func classReceiver(c *checker.Checker, t *checker.Type, recv, name *ast.Node) (pkg.ReceiverType, bool) {
+func classReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node, member *ast.Symbol) (pkg.ReceiverType, bool) {
 	class := t.Symbol()
-	member := c.GetSymbolAtLocation(name)
 	fn := importedResult(c, recv)
-	if class == nil || len(class.Declarations) != 1 || member == nil || fn == nil {
+	if class == nil || len(class.Declarations) != 1 || fn == nil {
 		return pkg.ReceiverType{}, false
 	}
 	decl := class.Declarations[0]
@@ -342,6 +367,9 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 			return true
 		}
 		if sym.Flags&ast.SymbolFlagsAlias != 0 {
+			if c.GetTypeOnlyAliasDeclaration(sym) != nil {
+				return true
+			}
 			sym = c.GetAliasedSymbol(sym)
 		}
 		for _, root := range c.GetRootSymbols(sym) {
@@ -350,13 +378,8 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 			}
 			for _, d := range root.Declarations {
 				file := ast.GetSourceFileOfNode(d)
-				if file == nil {
+				if file == nil || bindingError(file, d) {
 					return true
-				}
-				for _, diag := range file.BindDiagnostics() {
-					if diag.Pos() < d.End() && diag.End() > d.Pos() {
-						return true
-					}
 				}
 			}
 		}
@@ -365,4 +388,13 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 		}
 		recv = recv.AsPropertyAccessExpression().Expression
 	}
+}
+
+func bindingError(file *ast.SourceFile, d *ast.Node) bool {
+	for _, diag := range file.BindDiagnostics() {
+		if diag.Pos() < d.End() && diag.End() > d.Pos() {
+			return true
+		}
+	}
+	return false
 }

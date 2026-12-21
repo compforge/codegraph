@@ -296,7 +296,9 @@ TypeScript/TSX 引用的 .js、.mjs、.cjs 文件缺失时，会尝试对应的
 
 提供严格 JSON 格式的 tsconfig.json 并明确 rootDir 和 outDir 时，可以把缺失的输出路径映射回源码。
 例如 `tests/a.mjs` 导入 `../dist/index.js`，在 rootDir 为 src、outDir 为 dist 的项目中可绑定
-`src/index.ts`。支持 files、目录及常见的单段递归 include/exclude 模式。已有文件优先，
+`src/index.ts`。TypeScript Go SDK 匹配 include、exclude 和输出扩展名，包括多层目录模式
+`src/**/public/**/*` 与 `jsx: preserve`。显式 files 优先于 exclude。只查询快照内的候选路径，
+声明文件不产生运行时输出。已有文件优先，
 多个候选、noEmit、仅输出声明、合并输出或继承配置时不推断。依据为 `typescript_output`。
 两类映射的置信度上限均为 constrained，沿重导出传递。显式导入映射优先于自动推断。
 不求值 tsconfig alias、CommonJS 导出表达式和动态属性，

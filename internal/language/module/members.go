@@ -32,7 +32,12 @@ func (v *valueResolver) selectNamedProperty(t ir.Type, name string, read inferen
 	selected, err := v.objectLookup(read).Select(t, name)
 	if err == nil && selected.Known && !selected.HasResult() {
 		_, selected.BuiltinMethod, selected.BuiltinProperty = v.libraryMember(t, name)
-		selected.ExternalMember = v.declarationID(t) != "" && (selected.BuiltinMethod || selected.BuiltinProperty != nil)
+		if selected.BuiltinMethod || selected.BuiltinProperty != nil {
+			selected.MemberOrigin = pkg.OriginBuiltin
+			if v.declarationID(t) != "" {
+				selected.MemberOrigin = pkg.OriginExternal
+			}
+		}
 	}
 	if err != nil || !selected.Known || selected.HasResult() || len(t.Layers) != 0 || !t.AllowsMember(name) {
 		return selected, err

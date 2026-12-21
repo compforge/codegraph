@@ -92,6 +92,15 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		if !ok {
 			continue
 		}
+		if proof.MemberOrigin != "" {
+			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" && proof.Function.Path == "" && proof.CalleeEndByte == 0 {
+				at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
+				// Origin alone does not establish a typed receiver. In particular,
+				// a callback property must keep its unresolved dispatch reason.
+				g.Selections[at] = ir.Selection{MemberOrigin: proof.MemberOrigin, BuiltinMethod: proof.Method}
+			}
+			continue
+		}
 		var t ir.Type
 		switch proof.Builtin {
 		case "string", "number", "boolean", "?[]":
