@@ -15,6 +15,8 @@ func TestModuleSymbolBindings(t *testing.T) {
 		name, path, source, libPath, lib string
 		confidence                       codegraph.Confidence
 	}{
+		{"sdk_default", "app.js", "import run from './lib.js'; export function entry(){ return run(); }", "lib.js", "export /* public */ default function work() {} // trailing", codegraph.Exact},
+		{"sdk_escape", "app.tsx", "import {work as run} from './l\\u0069b'; export function entry(){ return run(); }", "lib.ts", "export function work() {} // trailing", codegraph.Exact},
 		{"ts_named", "app.ts", "import {work as run} from './lib';\nexport function entry(){ return run(); }", "lib.ts", "export function work() {}", codegraph.Exact},
 		{"js_default", "app.js", "import run from './lib.js';\nexport function entry(){ return run(); }", "lib.js", "export default function work() {}", codegraph.Exact},
 		{"ts_namespace", "app.ts", "import * as lib from './lib';\nexport function entry(){ return lib.work(); }", "lib.ts", "export function work() {}", codegraph.Exact},
@@ -481,4 +483,44 @@ func TestPythonAnnotationViaReExport(t *testing.T) {
 		}
 	}
 	t.Fatal("missing annotation reference to T")
+}
+
+// +case=The SDK preserves the type-only wildcard and its source token. The
+// barrel forwards interface evidence without publishing a runtime function.
+// +link=component://docs/languages.md#模块绑定
+func TestSDKTypeOnlyBarrel(t *testing.T) {
+	const barrel = `// α🙂
+export type /* forward */ * from './model';`
+	g, _, err := codegraph.Build(t.Context(), "barrel", []codegraph.Document{
+		{Path: "lib/model.ts", Content: []byte("export interface Item {} export function load() {}")},
+		{Path: "lib/index.ts", Content: []byte(barrel)},
+		{Path: "app/use.ts", Content: []byte("import {Item,load} from '../lib'; export function run(x: Item){load()}")},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, n := range g.Nodes() {
+		if n.Kind == codegraph.Export && n.Binding.Form == "wildcard" {
+			if !n.Binding.TypeOnly || barrel[n.Location.StartByte:n.Location.EndByte] != "*" {
+				t.Fatalf("unexpected wildcard %+v", n)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing type wildcard")
+	}
+	for _, match := range []string{
+		"(:Function {name:'run'})-[:uses_type]->(:Interface {name:'Item'})",
+		"(:Document {path:'app/use.ts'})-[:depends_on]->(:Document {path:'lib/model.ts'})",
+		"(:Directory {path:'app'})-[:depends_on]->(:Directory {path:'lib'})",
+	} {
+		if rows := query(t, g, "MATCH "+match+" RETURN 1 AS hit", nil); len(rows) != 1 {
+			t.Errorf("missing %s", match)
+		}
+	}
+	if rows := query(t, g, "MATCH (:Function {name:'run'})-[:calls]->(:Function {name:'load'}) RETURN 1 AS hit", nil); len(rows) != 0 {
+		t.Error("type export supplied a value")
+	}
 }

@@ -27,6 +27,8 @@ type Capability struct {
 type Adapter struct {
 	Extractor Extractor
 	Organizer Organizer
-	Passes    pass.Set
-	Describe  func(grammars.LangEntry) Capability
+	// Passes supplies optional snapshot analyses. Extraction and structure-only
+	// builds need no analysis state.
+	Passes   func() pass.Set
+	Describe func(grammars.LangEntry) Capability
 }

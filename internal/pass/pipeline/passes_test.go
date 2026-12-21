@@ -271,19 +271,20 @@ func TestLanguagePassPlans(t *testing.T) {
 		"tsx":        typed,
 		"gomod":      nil,
 	} {
-		adapter := language.Lookup(lang)
+		c := Config{Lookup: language.Lookup}.start(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}, ""))
+		registered := c.units[0].passes
 		var got []pass.ID
-		for _, step := range (&compilation{Graph: &ir.Graph{}, units: []languageUnit{{name: lang, adapter: adapter}}}).passes() {
+		for _, step := range c.passes() {
 			id := step.name
 			if id == pass.TypeRoles && lang != "go" {
 				t.Fatalf("unregistered pass in %s plan", lang)
 			}
-			if adapter.Passes[id] != nil {
+			if registered[id] != nil {
 				got = append(got, id)
 			}
 		}
-		if !slices.Equal(got, want) || len(got) != len(adapter.Passes) {
-			t.Errorf("%s registered %d, ran in order %v, want %v", lang, len(adapter.Passes), got, want)
+		if !slices.Equal(got, want) || len(got) != len(registered) {
+			t.Errorf("%s registered %d, ran in order %v, want %v", lang, len(registered), got, want)
 		}
 	}
 }

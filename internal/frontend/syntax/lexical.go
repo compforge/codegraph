@@ -72,7 +72,9 @@ func AddLexicalBinding(l *ir.ScopeFacts, f *Facts, tree *gts.Tree, scope int, na
 	}
 	l.Add(b)
 }
-func collectLexicalImports(l *ir.ScopeFacts, f *Facts) {
+
+// CollectLexicalImports installs projected aliases and inline uses before scope analysis.
+func CollectLexicalImports(l *ir.ScopeFacts, f *Facts) {
 	for i, imp := range f.Imports {
 		for j, b := range imp.Bindings {
 			if b.ReExport {

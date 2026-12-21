@@ -690,6 +690,31 @@ func arrayElements(n *gts.Node, lang *gts.Language, operand func(*gts.Node) Span
 	return elements, true
 }
 
+// A hole consumes a position. A spread makes all following positions unknown.
+func arrayPositions(n *gts.Node, lang *gts.Language) []*gts.Node {
+	var items []*gts.Node
+	var item *gts.Node
+	for i := 0; i < n.ChildCount(); i++ {
+		child := n.Child(i)
+		switch child.Type(lang) {
+		case "comment", "[", "]":
+		case "spread_element":
+			return items
+		case "rest_pattern":
+			return append(items, child)
+		case ",":
+			items = append(items, item)
+			item = nil
+		default:
+			item = child
+		}
+	}
+	if item != nil {
+		items = append(items, item)
+	}
+	return items
+}
+
 func patternProperty(n *gts.Node, lang *gts.Language) (key, value *gts.Node) {
 	switch n.Type(lang) {
 	case "shorthand_property_identifier_pattern":

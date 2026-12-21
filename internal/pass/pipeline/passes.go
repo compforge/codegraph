@@ -22,10 +22,10 @@ func (c *compilation) declare(ctx context.Context) error {
 func (c *compilation) organize(ctx context.Context) error {
 	var edges []ir.Edge
 	for _, u := range c.units {
-		if u.adapter.Organizer == nil {
+		if u.organizer == nil {
 			continue
 		}
-		org, err := u.adapter.Organizer.Organize(ctx, u.scope)
+		org, err := u.organizer.Organize(ctx, u.scope)
 		if err != nil {
 			return fmt.Errorf("%s: %w", u.name, err)
 		}

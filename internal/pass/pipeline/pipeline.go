@@ -42,7 +42,7 @@ func (b *pipelineBuilder) shared(id pass.ID, run func(context.Context, *ir.Graph
 func (b *pipelineBuilder) languagePass(id pass.ID) step {
 	var participants []languageUnit
 	for _, u := range b.c.units {
-		if u.adapter.Passes[id] != nil {
+		if u.passes[id] != nil {
 			participants = append(participants, u)
 		}
 	}
@@ -52,7 +52,7 @@ func (b *pipelineBuilder) languagePass(id pass.ID) step {
 	c := b.c
 	return step{id, func(ctx context.Context) error {
 		for _, u := range participants {
-			run := u.adapter.Passes[id]
+			run := u.passes[id]
 			if err := run(ctx, c.Graph, u.scope.Names, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
 				return fmt.Errorf("%s: %w", u.name, c.contributionError(err))
 			}

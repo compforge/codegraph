@@ -17,31 +17,26 @@ import (
 type registration struct {
 	name    string
 	adapter adapters.Adapter
-	passes  func() pass.Set
 }
 
-// Build pass sets on first use so registering an adapter does not initialize
-// its compiler. Only the immutable definitions are shared across snapshots.
+// Only immutable definitions are shared across snapshots.
 var registrations = []registration{
-	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Describe: golang.Describe}, sync.OnceValue(golang.Passes)},
-	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe}, sync.OnceValue(python.Passes)},
+	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Describe: golang.Describe, Passes: sync.OnceValue(golang.Passes)}},
+	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe, Passes: sync.OnceValue(python.Passes)}},
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
 	ecmascriptRegistration("tsx"),
-	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}, nil},
-	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}, nil},
-	{"json", adapters.Adapter{Extractor: generic.ExtractJSON, Describe: generic.Describe}, nil},
+	{"gomod", adapters.Adapter{Extractor: adapters.FromTree(project.Adapter{}.Extract), Organizer: project.Adapter{}, Describe: project.Describe}},
+	{"toml", adapters.Adapter{Extractor: adapters.FromTree(generic.Adapter{}.Extract), Describe: generic.Describe}},
+	{"json", adapters.Adapter{Extractor: generic.ExtractJSON, Describe: generic.Describe}},
 }
 
 func ecmascriptRegistration(language string) registration {
-	return registration{language, adapters.Adapter{Extractor: adapters.FromTree(ecmascript.Adapter{}.Extract), Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe}, sync.OnceValue(func() pass.Set { return ecmascript.Passes(language) })}
+	return registration{language, adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(func() pass.Set { return ecmascript.Passes(language) })}}
 }
 func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
 		if r.name == name {
-			if r.passes != nil {
-				r.adapter.Passes = r.passes()
-			}
 			return r.adapter
 		}
 	}

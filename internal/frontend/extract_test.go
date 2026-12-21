@@ -28,9 +28,11 @@ func TestExtractContextAndBudget(t *testing.T) {
 		{"parse budget", context.Background(), time.Nanosecond, context.DeadlineExceeded},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := Extract(tt.ctx, "main.go", []byte("package main\nfunc main() {}\n"), tt.timeout)
-			if !errors.Is(err, tt.want) {
-				t.Fatalf("Extract() error = %v, want %v", err, tt.want)
+			for name, source := range map[string]string{"main.go": "package main\nfunc main() {}\n", "app.tsx": "export * from './api'"} {
+				_, err := Extract(tt.ctx, name, []byte(source), tt.timeout)
+				if !errors.Is(err, tt.want) {
+					t.Fatalf("Extract(%s) error = %v, want %v", name, err, tt.want)
+				}
 			}
 		})
 	}
@@ -93,5 +95,25 @@ func TestExtractStrictParseRoutes(t *testing.T) {
 	_, err := Extract(context.Background(), "broken.go", []byte("package main\nfunc broken( {"), time.Second)
 	if err == nil || !strings.Contains(err.Error(), "incomplete syntax tree") {
 		t.Fatalf("Extract() error = %v, want incomplete syntax tree", err)
+	}
+}
+
+// +case=Only declarations of the same SDK symbol form an interface group.
+// +link=component://docs/languages.md#模块绑定
+func TestTypeScriptInterfaceSymbols(t *testing.T) {
+	const src = `interface Item { a: string }
+namespace Local { export interface Item { b: number } }
+interface Item { c: boolean }`
+	f, err := Extract(t.Context(), "types.ts", []byte(src), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.DeclarationGroups) != 1 || len(f.DeclarationGroups[0]) != 2 {
+		t.Fatalf("groups: %v", f.DeclarationGroups)
+	}
+	for i, at := range []int{strings.Index(src, "Item"), strings.LastIndex(src, "Item")} {
+		if d := f.Declarations[f.DeclarationGroups[0][i]]; d.NameSpan.Start != at {
+			t.Errorf("unexpected interface %s at %d, want %d", d.Name, d.NameSpan.Start, at)
+		}
 	}
 }

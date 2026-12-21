@@ -1,44 +1,66 @@
 package ecmascript
 
 import (
-	gts "github.com/odvcencio/gotreesitter"
+	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
-	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// +spec=An awaited literal import supplies a namespace. Only a statically selected key reads an export; the destructured local keeps its lexical identity.
-// +link=component://docs/languages.md
-func (d *Dialect) bindDynamicImports(f *Facts, lang *gts.Language) {
-	l := f.Lexical
-	if len(d.constants) == 0 {
+func (m *moduleSyntax) importCall(f *Facts, n *ast.Node) {
+	args := n.Arguments()
+	if !ast.IsImportCall(n) {
+		if ast.IsRequireCall(n, false) || len(args) == 1 && memberOf(n.Expression(), "require", "resolve") {
+			m.addImport(f, args[0])
+		}
 		return
 	}
-	namespaces := make(map[Span]int)
-	bind := func(pattern *gts.Node, i int) {
-		switch pattern.Type(lang) {
-		case "identifier":
-			namespaces[syntax.NodeSpan(pattern)] = i
-		case "object_pattern":
-			imp := &f.Imports[i]
-			for j := 0; j < pattern.NamedChildCount(); j++ {
-				key, value := patternProperty(pattern.NamedChild(j), lang)
-				if key == nil || (value.Type(lang) != "identifier" && value.Type(lang) != "shorthand_property_identifier_pattern") {
-					continue
-				}
-				at := syntax.NodeSpan(key)
-				l.AddInlineImport(at, i, len(imp.Bindings))
-				imp.Bindings = append(imp.Bindings, ir.ImportBinding{Name: key.Text(f.Source), NameSpan: at, Span: at})
+	if len(args) == 0 || len(args) > 2 {
+		return
+	}
+	if imp := m.addImport(f, args[0]); !imp.Dynamic {
+		if m.dynamicImports == nil {
+			m.dynamicImports = map[*ast.Node]int{}
+		}
+		m.dynamicImports[n] = len(f.Imports) - 1
+	}
+}
+
+func memberOf(n *ast.Node, object, property string) bool {
+	return ast.IsPropertyAccessExpression(n) && ast.IsIdentifier(n.Expression()) && n.Expression().Text() == object && n.Name().Text() == property
+}
+
+// +spec=Only a statically selected key reads an awaited namespace export.
+// The destructured local keeps its own lexical identity.
+// +link=component://docs/languages.md
+func (m *moduleSyntax) bindDynamicImports(f *Facts) {
+	if len(m.dynamicImports) == 0 {
+		return
+	}
+	namespaces := map[Span]int{}
+	bind := func(pattern *ast.Node, i int) {
+		if ast.IsIdentifier(pattern) {
+			namespaces[m.span(pattern)] = i
+			return
+		}
+		if !ast.IsObjectBindingPattern(pattern) {
+			return
+		}
+		imp := &f.Imports[i]
+		for _, item := range pattern.Elements() {
+			binding := item.AsBindingElement()
+			key := item.PropertyNameOrName()
+			if binding.DotDotDotToken != nil || binding.Initializer != nil || !ast.IsIdentifier(item.Name()) || !ast.IsIdentifier(key) {
+				continue
 			}
+			at := m.span(key)
+			f.Lexical.AddInlineImport(at, i, len(imp.Bindings))
+			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Name: key.Text(), NameSpan: at, Span: at})
 		}
 	}
-	for _, decl := range d.constants {
-		pattern, value := decl.ChildByFieldName("name", lang), decl.ChildByFieldName("value", lang)
-		if pattern == nil || value == nil {
-			continue
-		}
-		if value.Type(lang) == "identifier" {
-			visible := l.Lookup(value.Text(f.Source), syntax.NodeSpan(value))
+	for _, decl := range m.constants {
+		value, pattern := decl.Initializer(), decl.Name()
+		if ast.IsIdentifier(value) {
+			visible := f.Lexical.Lookup(value.Text(), m.span(value))
 			if len(visible) == 1 {
 				if i, ok := namespaces[visible[0].NameSite]; ok {
 					bind(pattern, i)
@@ -46,69 +68,36 @@ func (d *Dialect) bindDynamicImports(f *Facts, lang *gts.Language) {
 			}
 			continue
 		}
-		if value.Type(lang) != "await_expression" || value.NamedChildCount() != 1 {
+		if !ast.IsAwaitExpression(value) {
 			continue
 		}
-		call := value.NamedChild(0)
-		if i, ok := d.dynamicImports[syntax.NodeSpan(call)]; ok {
+		call := ast.SkipParentheses(value.Expression())
+		if i, ok := m.dynamicImports[call]; ok {
 			bind(pattern, i)
 			continue
 		}
-		if pattern.Type(lang) != "array_pattern" || call.Type(lang) != "call_expression" {
+		if !ast.IsArrayBindingPattern(pattern) || !ast.IsCallExpression(call) || !memberOf(call.Expression(), "Promise", "all") {
 			continue
 		}
-		items := promiseAllItems(f, l, call, lang)
-		if len(items) == 0 {
+		args := call.AsCallExpression().Arguments.Nodes
+		if len(args) != 1 || !ast.IsArrayLiteralExpression(args[0]) || len(f.Lexical.LookupIn("Promise", m.span(call.Expression().Expression()), ir.ValueSpace)) != 0 {
 			continue
 		}
-		for k, dest := range arrayPositions(pattern, lang) {
-			if k >= len(items) {
+		// SDK element lists preserve holes. A spread invalidates later positions.
+		items := args[0].Elements()
+		for k, dest := range pattern.Elements() {
+			if k >= len(items) || ast.IsSpreadElement(items[k]) {
 				break
 			}
-			if i, ok := d.dynamicImports[syntax.NodeSpan(items[k])]; ok && dest != nil {
-				bind(dest, i)
+			if dest.Name() == nil {
+				continue
+			}
+			if dest.AsBindingElement().DotDotDotToken != nil {
+				break
+			}
+			if i, ok := m.dynamicImports[ast.SkipParentheses(items[k])]; ok && dest.Initializer() == nil {
+				bind(dest.Name(), i)
 			}
 		}
 	}
-}
-
-func promiseAllItems(f *Facts, l *ir.SymbolTable, call *gts.Node, lang *gts.Language) []*gts.Node {
-	fn, args := call.ChildByFieldName("function", lang), call.ChildByFieldName("arguments", lang)
-	if fn == nil || fn.Type(lang) != "member_expression" || args == nil || args.NamedChildCount() != 1 {
-		return nil
-	}
-	obj, method := fn.ChildByFieldName("object", lang), fn.ChildByFieldName("property", lang)
-	if obj == nil || obj.Text(f.Source) != "Promise" || method == nil || method.Text(f.Source) != "all" {
-		return nil
-	}
-	array := args.NamedChild(0)
-	if array.Type(lang) != "array" || len(l.LookupIn("Promise", syntax.NodeSpan(obj), ir.ValueSpace)) != 0 {
-		return nil
-	}
-	return arrayPositions(array, lang)
-}
-
-// A hole consumes a position. A spread makes all following positions unknown.
-func arrayPositions(n *gts.Node, lang *gts.Language) []*gts.Node {
-	var items []*gts.Node
-	var item *gts.Node
-	for i := 0; i < n.ChildCount(); i++ {
-		child := n.Child(i)
-		switch child.Type(lang) {
-		case "comment", "[", "]":
-		case "spread_element":
-			return items
-		case "rest_pattern":
-			return append(items, child)
-		case ",":
-			items = append(items, item)
-			item = nil
-		default:
-			item = child
-		}
-	}
-	if item != nil {
-		items = append(items, item)
-	}
-	return items
 }

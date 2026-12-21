@@ -11,7 +11,7 @@ import (
 )
 
 func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, canopy.FactSet, error) {
-	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|canopy.FactImports|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactMemberReferences|canopy.FactTypeExpressions|canopy.FactHeritage, entry)
+	program, err := FactProgram(tree.Language(), canopy.FactDefinitions|canopy.FactDeclarations|canopy.FactSignatures|canopy.FactCallArguments|x.AdditionalFacts|canopy.FactCalls|canopy.FactConstructorCalls|canopy.FactMemberReferences|canopy.FactTypeExpressions|canopy.FactHeritage, entry)
 	if err != nil {
 		return f, canopy.FactSet{}, err
 	}
@@ -24,20 +24,11 @@ func (x ModuleExtractor) Extract(ctx context.Context, f Facts, tree *gts.Tree, e
 		name := Span{Start: int(m.NameStartByte), End: int(m.NameEndByte)}
 		f.MemberReceivers[name] = Span{Start: int(m.ReceiverStartByte), End: int(m.ReceiverEndByte)}
 	}
-	for _, imp := range facts.Imports {
-		recorded := Import{Alias: imp.Alias, Path: imp.Path, From: imp.From, Relative: imp.Relative, Binding: imp.Name, Span: Span{Start: int(imp.StartByte), End: int(imp.EndByte)}}
-		// A from-import names the imported symbol; everything else pulls the
-		// whole module. Wildcard and bare imports keep Names empty.
-		if imp.Kind == "from_import" && !imp.Wildcard && imp.Name != "" {
-			recorded.Names = []string{imp.Name}
-		}
-		f.Imports = append(f.Imports, recorded)
-	}
 	x.enrichModuleSyntax(&f, tree, facts)
 	CaptureSignatures(&f, tree)
 	scopes := ir.NewScopeFacts(len(f.Source))
 	x.Dialect.CollectScopes(&f, tree, facts, scopes)
-	collectLexicalImports(scopes, &f)
+	CollectLexicalImports(scopes, &f)
 	x.lexical = x.Dialect.AnalyzeScopes(scopes)
 	f.Lexical = x.lexical
 	x.extractModuleReferences(&f, tree)

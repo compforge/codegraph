@@ -23,11 +23,12 @@
 |---|---|---|
 | Go | [go/parser](../internal/language/adapters/golang/extractor.go) 解析一次。声明、注释、签名、引用和调用共用这棵 AST | 按本轮包、导入和方法集绑定，未运行完整的 go/types 包检查 |
 | Python | [gopy](../internal/language/adapters/python/compiler.go) 分析函数和 lambda 的符号表。共享解析器提供位置、注释与控制流。没有匹配的编译器作用域时沿用词法规则 | 共享模块绑定和数据流分析 |
-| TypeScript、TSX | 共享解析器提取声明、表达式、调用和源码区间，TypeScript Go SDK 解析 `tsconfig.json` 并提供标准库事实 | 在引用绑定前合并同一快照中的 TS 和 TSX，向[编译器](compiler.md#编译器提供的接收者类型)查询待定的接收者 |
+| JavaScript | TypeScript Go SDK 提取模块语法，含其他语法的文件再由共享解析器提供声明和表达式 | 共享模块链接和调用绑定 |
+| TypeScript、TSX | SDK 提取模块语法、接口符号身份、`tsconfig.json` 和标准库事实。共享解析器补充声明、表达式、调用与控制流 | 在引用绑定前合并同一快照中的 TS 和 TSX，向[编译器](compiler.md#编译器提供的接收者类型)查询待定的接收者 |
 | 其他已注册语言 | 共享解析器和适配器提供的规则 | 只执行该语言注册的 Pass |
 
-共享解析器通过 `LangEntry.ParseStrict` 执行解析超时。Go 和 Python 的同步 SDK 调用只能在返回后检查超时，
-超时结果会被丢弃。Python 的两步处理共用一份解析预算。后续事实提取继续受调用方的 context 控制。
+共享解析器通过 `LangEntry.ParseStrict` 执行解析超时。同步 SDK 解析在返回后检查超时，超时结果会被丢弃。
+同一文件的多次解析共用一份预算。后续事实提取继续受调用方的 context 控制。
 见[解析取消与预算测试](../internal/frontend/extract_test.go)。
 
 ## 语法事实与语言规则
@@ -38,7 +39,8 @@
 - Canopy 的 FactProgram 提供声明、结构化签名与调用参数。JS/TS 的构造调用来自 `FactConstructorCalls`，后续分析结合词法作用域、导入项和接收者线索绑定目标。
 - `grammars.HeaderRange` 提供声明头的字节范围。CodeGraph 将范围关联到声明，供 Node.Signature 与 SignatureLocation 使用。Go 直接由 AST 得到签名范围，同一个 `var a, b int` 产生两个声明。
 - 通过 FactProgram 补充规则登记局部声明和 namespace 内的绑定。通用 outline 使用上游 Outliner，命名节点遍历复用上游 Walk。
-- Python 和 JS/TS 共享模块绑定、转导出及候选汇总算法。导入项及别名位置来自 `grammars.ImportItems`，JS/TS 的本地具名导出项来自 `grammars.LocalExportItems`，继承表达式及范围来自 `FactHeritage`。后续分析结合词法作用域、导入路径和导出规则绑定跨文件目标，动态基类保留诊断。
+- [JS/TS 模块投影](../internal/language/adapters/ecmascript/syntax.go)从 TypeScript AST 读取模块项。只含静态导入和带模块路径的转导出时直接返回单文件事实。TSX 的泛型箭头函数可能与 JSX 歧义，TSX 解析失败后可在剩余预算内尝试 TS 模式，仅接受无语法错误的结果。
+- Python 适配器请求 Canopy 的 `FactImports`，配合 `grammars.ImportItems` 定位别名。Python 和 JS/TS 共享模块绑定、转导出及候选汇总算法。继承表达式及范围来自 `FactHeritage`。
 - Python、TS 和 TSX 按求值顺序提取 [StructuredFlow](ir.md#分支与路径条件)。语言适配器记录条件、循环更新、跳转、异常处理区域和选择分支的贯穿规则，基本块由后续的 `control flow` Pass 创建。
 - 文档、marker 与声明的归属由语言适配器确定。Go 入口识别复用已有语法树，Go 类型传播所需的证据由 Extension 携带。
 

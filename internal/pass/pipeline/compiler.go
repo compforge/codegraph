@@ -9,6 +9,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters"
+	"github.com/compforge/codegraph/internal/pass"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -34,9 +35,10 @@ type Config struct {
 }
 
 type languageUnit struct {
-	name    string
-	scope   ir.BuildScope
-	adapter adapters.Adapter
+	name      string
+	scope     ir.BuildScope
+	organizer adapters.Organizer
+	passes    pass.Set
 }
 
 type compilation struct {
@@ -61,7 +63,12 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 	for _, name := range names {
 		local := scope
 		local.Names = groups[name]
-		c.units = append(c.units, languageUnit{name: name, scope: local, adapter: a.Lookup(name)})
+		adapter := a.Lookup(name)
+		unit := languageUnit{name: name, scope: local, organizer: adapter.Organizer}
+		if !c.Plan.StructureOnly && adapter.Passes != nil {
+			unit.passes = adapter.Passes()
+		}
+		c.units = append(c.units, unit)
 	}
 	return c
 }

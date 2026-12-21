@@ -7,6 +7,7 @@ import (
 
 	gts "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+	canopy "m31labs.dev/canopy/pkg/facts"
 
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/types"
@@ -41,7 +42,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 }
 
 func (dialect *Dialect) extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	f, facts, err := (syntax.ModuleExtractor{Dialect: dialect}).Extract(ctx, f, tree, entry)
+	f, facts, err := (syntax.ModuleExtractor{Dialect: dialect, AdditionalFacts: canopy.FactImports}).Extract(ctx, f, tree, entry)
 	if err == nil {
 		retainCapturedLocals(&f)
 		dialect.bindNamedValues(&f)

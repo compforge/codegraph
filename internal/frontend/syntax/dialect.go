@@ -16,9 +16,10 @@ type ModuleDialect interface {
 	UnownedBodies() []Span
 }
 type ModuleExtractor struct {
-	Dialect    ModuleDialect
-	lexical    *ir.SymbolTable
-	signatures []canopy.SignatureFact
+	Dialect         ModuleDialect
+	AdditionalFacts canopy.FactKind
+	lexical         *ir.SymbolTable
+	signatures      []canopy.SignatureFact
 }
 
 func NodeContains(outer, inner *gts.Node) bool {
