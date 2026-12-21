@@ -26,6 +26,7 @@ type ModuleMatch struct {
 }
 
 type ResolutionContext struct {
+	TypeScriptProvider     pkg.ReceiverProvider
 	TypeScriptDeclarations *pkg.TypeScriptDeclarations
 	GoModules              map[string]string
 	Imports                map[ImportKey]ImportResolution

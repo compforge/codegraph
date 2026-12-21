@@ -32,6 +32,7 @@ const (
 	Calls               ID = "calls"
 	Arguments           ID = "arguments"
 	Dispatch            ID = "dispatch"
+	MemberEvidence      ID = "member evidence"
 	TypeRoles           ID = "type roles"
 )
 

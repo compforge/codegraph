@@ -107,7 +107,7 @@ def poll(c):
 | Binding and Inference | names → signatures → callables → member flow → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、成员写入、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
 | Reference Resolution | members → references | 成员选择、引用目标和未解析原因 |
 | Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
-| Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
+| Dependency Discovery | member evidence → discover uses → resources | 使用位置、候选绑定与各自的依据 |
 | Dependency Refinement | type roles → roles | 按绑定细化的类型、读写和捕获角色 |
 | Graph Lowering | type uses → lower dependencies | 有证据的符号依赖及导航记录 |
 
@@ -122,7 +122,7 @@ def poll(c):
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts、signatures、member flow、arguments 和 dispatch |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts、signatures、member flow、arguments、dispatch 和 member evidence |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -167,6 +167,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | calls | 调用位置、函数值绑定、成员选择及其[到达写入](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口的具体实参类型，TS 和 TSX 的[形参输入](analysis.md#跨函数值流)与[返回值来源](analysis.md#返回值来源) |
 | dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现，或沿 TS 和 TSX 的实参及返回值追踪回调候选 |
+| member evidence | 分派后仍无接收者类型和目标的成员、可选的[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型和成员选择 |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

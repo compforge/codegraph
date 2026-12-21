@@ -139,6 +139,43 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 分析报告按来源汇总使用位置，图中只发布有仓内端点的依赖。
 见[标准库类型模型](languages.md#标准库类型模型)和[语义环境测试](../tests/semantics/semantic_environment_test.go)。
 
+### 编译器提供的接收者类型
+
+例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
+若常规推导和调用分派仍然无法确定接收者，TypeScript 和 TSX 适配器可以在
+[`member evidence` Pass](pass.md#编译顺序) 中向编译器查询同一使用位置。
+编译器对象留在[可选子包](../semantics/typescript/tsgo/provider.go)内。该包使用第三方 Go SDK
+`github.com/buke/typescript-go-internal/v7`，仅导入 CodeGraph 根包时不会链接它。
+
+```go
+// import "github.com/compforge/codegraph/semantics/typescript/tsgo"
+opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
+    Files: map[string]string{"models/index.d.ts": "export declare function read(): number"},
+    Paths: map[string][]string{"@models": {"../node_modules/models/index.d.ts"}},
+})
+```
+
+`tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 TS 和 TSX 源码放到虚拟目录
+`/src`，合用一个单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
+两者都使用相对路径。`Paths` 的映射以 `/src` 为基准，调用方负责使它与项目的导入上下文一致。
+编译器使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
+只使用仓内源码及内嵌声明时传入 `tsgo.Project{}` 即可。补料或调用 `SetResolutionContext` 后，
+下次构建会重新查询。默认配置和 `O0` 均不调用编译器。
+
+查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。
+只有成员声明全部来自内嵌标准库时，才接纳 `string`、`number`、`boolean` 或元素未知的数组。
+已有类型、成员选择和调用候选保持原样。`any`、`unknown` 或位置不匹配时保留缺口。
+对于直接的标识符和属性访问链，变量或属性存在多份声明，或声明位置有绑定错误时，也保留缺口。
+对于调用方显式指定的导入，只有编译器解析到同一份唯一且确定的仓内文件时才能采用它的证据。
+若指定目标为空、存在歧义或解析不一致，该文件及其传递导入方均沿用常规分析结果。
+此检查不验证整个项目的类型正确性。
+适配器把类型写入 `ir.ValueGraph`，共用的成员求解器再按库模型生成 `ir.Selection`。
+这一步只补充当前位置的来源证据，不向下传播返回类型，也不生成新的仓内端点。
+[回归测试](../semantics/typescript/tsgo/provider_test.go)同时核对实参中的跨文件调用。
+
+查询位置及成员求解消耗 `TypeSteps`。调用方需要单独控制补充文件的规模，
+SDK 内部构建和检查开销不计入该预算。可在创建 Program 前后及遍历期间取消，单次 SDK 操作需等待返回。
+
 ### 从用例提炼共享语义
 
 IR 表达语义概念和事实，Pass 组织分析流程，Analysis 实现推导算法。

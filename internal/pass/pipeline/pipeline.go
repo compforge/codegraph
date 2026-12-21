@@ -104,6 +104,7 @@ func (c *compilation) pipeline() []phase {
 		b.languagePass(pass.Arguments),
 		b.languagePass(pass.Dispatch))
 	b.add("dependency discovery",
+		b.languagePass(pass.MemberEvidence),
 		b.shared("discover uses", dependency.DiscoverUses),
 		b.shared("resources", dependency.BindResources))
 	b.add("dependency refinement",
