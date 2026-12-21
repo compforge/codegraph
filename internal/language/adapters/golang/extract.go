@@ -141,8 +141,9 @@ func enrichGo(f *Facts, tree *gts.Tree, facts canopy.FactSet) error {
 	}
 	assignments := goAssignments(file, fset, f.Imports)
 	describe := goTypeDescriber(f, fset, parameters)
-	applyGoSignatures(f, facts.Signatures, expressions, describe)
-	enrichGoCallTargets(f, callNodes, assignments, describe, facts.CallArguments, expressions)
+	callbacks := enrichGoCallTargets(f, callNodes, assignments, describe, facts.CallArguments, expressions)
+	applyGoSignatures(f, facts.Signatures, expressions, describe, callbacks)
+	recordLiteralParameters(f, expressions, assignments, callbacks)
 	extractGoReferences(f, file, fset, assignments, describe)
 	// Attach Canopy's embedded fields to their declaring struct, keeping
 	// the same bound type shape used for explicit field access.

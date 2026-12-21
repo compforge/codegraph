@@ -99,3 +99,39 @@ func TestReturnedCallableStages(t *testing.T) {
 	}
 	t.Fatal("missing dispatch")
 }
+
+// +case=Grouped Go parameters keep their original slots. A captured alias
+// reaches the parameter, while the evidence belongs to the caller's copy.
+// +link=component://docs/analysis.md#跨函数值流
+func TestGoParameterInputs(t *testing.T) {
+	const api = "package p; func run(first, second func()){copy:=second; defer func(){copy()}()}"
+	const app = "package p; func load(){};func save(){};func main(){alias:=save;run(load,alias)}"
+	c := startProgram(t, map[string]string{"api.go": api, "app.go": app})
+	i := strings.Index(api, "second")
+	entry := ir.SourceLocation{Path: "api.go", Span: ir.Span{Start: i, End: i + len("second")}}
+	j := strings.LastIndex(app, "alias")
+	actual := ir.SourceLocation{Path: "app.go", Span: ir.Span{Start: j, End: j + len("alias")}}
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "arguments":
+			inputs := c.ParameterInputs[entry]
+			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Operand(c.Graph) != actual {
+				t.Fatalf("inputs: %+v", inputs)
+			}
+		case "dispatch":
+			for site, syntax := range c.CandidateCalls(c.Scope.Files["api.go"]) {
+				if syntax.Name != "copy" {
+					continue
+				}
+				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Entities[site.Targets[0].Target].Name != "save" {
+					t.Fatalf("site: %+v", site)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing callback")
+}

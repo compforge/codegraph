@@ -7,6 +7,7 @@ import (
 	canopy "m31labs.dev/canopy/pkg/facts"
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A bracket on a known value selects an element. Only a name or a
@@ -80,7 +81,8 @@ type goBindings struct {
 	fset     *token.FileSet
 	values   map[*ast.Object][]goAssignment
 	guards   map[*ast.Object]*ast.TypeSwitchStmt
-	unstable map[*ast.Object]bool // storage can change independently of its initializer
+	sources  map[*ast.Object]ast.Expr // memoized stable initializers
+	unstable map[*ast.Object]bool     // storage can change independently of its initializer
 }
 
 type goAssignment struct {
@@ -164,14 +166,10 @@ func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*as
 func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.Expr) *GoType, hints *usageHints) []CallTarget {
 	var targets []CallTarget
 	seen := map[*ast.Object]bool{}
-	var visit func(ast.Expr, bool)
-	visit = func(expr ast.Expr, stable bool) {
+	var visit func(ast.Expr)
+	visit = func(expr ast.Expr) {
 		callee, _ := goTypeApplication(ast.Unparen(expr))
 		switch e := callee.(type) {
-		case *ast.FuncLit:
-			if stable {
-				hints.Literal = assignments.at(e)
-			}
 		case *ast.Ident:
 			if e.Obj == nil || e.Obj.Kind == ast.Fun {
 				targets = append(targets, CallTarget{NameSpan: assignments.at(e), Name: e.Name, Kind: "function", Basis: "callable_binding"})
@@ -181,11 +179,9 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 				return
 			}
 			seen[e.Obj] = true
-			values := assignments.values[e.Obj]
-			stable = stable && len(values) == 1 && !assignments.unstable[e.Obj]
-			for _, v := range values {
+			for _, v := range assignments.values[e.Obj] {
 				if v.Result == 0 {
-					visit(v.Expr, stable)
+					visit(v.Expr)
 				}
 			}
 		case *ast.SelectorExpr:
@@ -212,11 +208,86 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 			}
 		}
 	}
-	visit(expr, true)
+	visit(expr)
 	return targets
 }
 
-func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) {
+// Follow only local initializers. A later write, an escaped address or
+// a package variable cannot establish a stable callback source.
+func (b goBindings) stableSource(expr ast.Expr) ast.Expr {
+	source, _ := goTypeApplication(ast.Unparen(expr))
+	id, ok := source.(*ast.Ident)
+	if !ok || id.Obj == nil || id.Obj.Kind != ast.Var {
+		return source
+	}
+	if b.unstable[id.Obj] {
+		return nil
+	}
+	if _, parameter := id.Obj.Decl.(*ast.Field); parameter {
+		return id
+	}
+	if saved, ok := b.sources[id.Obj]; ok {
+		return saved
+	}
+	values := b.values[id.Obj]
+	if len(values) != 1 || values[0].Result != 0 {
+		return nil
+	}
+	b.sources[id.Obj] = nil
+	b.sources[id.Obj] = b.stableSource(values[0].Expr)
+	return b.sources[id.Obj]
+}
+
+func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goBindings, describe func(ast.Expr) *GoType, arguments []canopy.CallArgumentFact, expressions map[Span]ast.Expr) map[Span]bool {
+	if f.Values == nil {
+		f.Values = &ir.ValueFlow{}
+	}
+	v := f.Values
+	v.FixedArity = true
+	v.ParameterSites = map[Span][]Span{}
+	v.Arguments = map[Span][]Span{}
+	v.Values = map[Span]ir.ValueExpr{}
+	callbacks := map[Span]bool{}
+	parameter := func(id *ast.Ident) Span {
+		start := assignments.fset.Position(id.Obj.Pos()).Offset
+		site := Span{Start: start, End: start + len(id.Name)}
+		callbacks[site] = true
+		return site
+	}
+	// Keep the actual operand as evidence even when a copy leads to a
+	// different source location. Only dispatch may turn it into a call.
+	operand := func(at Span, expr ast.Expr) {
+		source := assignments.stableSource(expr)
+		if source == nil {
+			return
+		}
+		site := assignments.at(source)
+		switch e := source.(type) {
+		case *ast.FuncLit:
+			v.Values[site] = ir.ValueExpr{Op: ir.FunctionType, Input: site}
+		case *ast.Ident:
+			if e.Obj == nil || e.Obj.Kind == ast.Fun {
+				v.Values[site] = ir.ValueExpr{Op: ir.ValueName, Name: e.Name}
+				v.CallbackNames = append(v.CallbackNames, site)
+			} else if e.Obj.Kind == ast.Var {
+				site = parameter(e)
+			} else {
+				return
+			}
+		case *ast.SelectorExpr:
+			pkg, ok := e.X.(*ast.Ident)
+			if !ok || pkg.Obj != nil {
+				return
+			}
+			v.Values[site] = ir.ValueExpr{Op: ir.ValueName, Name: e.Sel.Name, Qualifier: pkg.Name}
+			v.CallbackNames = append(v.CallbackNames, site)
+		default:
+			return
+		}
+		if at != site {
+			v.Values[at] = ir.ValueExpr{Op: ir.AliasValue, Input: site}
+		}
+	}
 	byCall := syntax.ArgumentsByCall(arguments)
 	for i := range f.Calls {
 		call := &f.Calls[i]
@@ -229,12 +300,23 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 		}
 		args := byCall[call.Span]
 		hints := usageHints{Arguments: make([]*GoType, len(args))}
+		// A possible named target of a mutable callee is insufficient
+		// evidence to inject its arguments into that target's body.
+		callee := assignments.stableSource(node.Fun)
+		if len(args) > 0 && !node.Ellipsis.IsValid() && callee != nil {
+			v.Arguments[call.Span] = make([]Span, len(args))
+		}
 		for _, fact := range args {
 			if fact.Spread {
 				continue
 			}
-			arg := expressions[Span{Start: int(fact.StartByte), End: int(fact.EndByte)}]
+			at := Span{Start: int(fact.StartByte), End: int(fact.EndByte)}
+			arg := expressions[at]
 			i := fact.Index
+			if slots := v.Arguments[call.Span]; slots != nil {
+				slots[i] = at
+				operand(at, arg)
+			}
 			// Start with explicit construction sites, without guessing variable
 			// flow, generic substitution or the dynamic value of an interface.
 			if address, ok := arg.(*ast.UnaryExpr); ok && address.Op == token.AND {
@@ -248,10 +330,19 @@ func enrichGoCallTargets(f *Facts, nodes map[Span]*ast.CallExpr, assignments goB
 			}
 		}
 		if call.Blocked {
+			switch e := callee.(type) {
+			case *ast.FuncLit:
+				hints.Literal = assignments.at(e)
+			case *ast.Ident:
+				if e.Obj != nil && e.Obj.Kind == ast.Var {
+					v.Values[call.Span] = ir.ValueExpr{Op: ir.CallResult, Input: parameter(e)}
+				}
+			}
 			call.Targets = goCallableTargets(node.Fun, assignments, describe, &hints)
 		}
 		call.Extension = hints
 	}
+	return callbacks
 }
 
 func (b goBindings) at(expr ast.Expr) Span {
@@ -263,6 +354,7 @@ func goAssignments(file *ast.File, fset *token.FileSet, imports []Import) goBind
 		fset: fset, imports: imports,
 		values:   map[*ast.Object][]goAssignment{},
 		guards:   map[*ast.Object]*ast.TypeSwitchStmt{},
+		sources:  map[*ast.Object]ast.Expr{},
 		unstable: map[*ast.Object]bool{},
 	}
 	record := func(names []ast.Expr, values []ast.Expr) {

@@ -1374,6 +1374,10 @@ run({ execute: save })
    候选只描述已观察到的依赖。推导不回写共享签名，也不把某个调用点的实参类型传播到其他调用点的返回值。
    转发查询按位置和属性键缓存，索引与遍历消耗 `FlowSteps`，实参绑定与调用证明受 `Evidence` 限制。
 
+[Go](languages.md#go) 和 TypeScript 共享上述实参绑定与分派。Go 通过词法对象确认稳定来源，
+将调用点、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
+固定参数表要求实参数与槽位数一致。无法对齐的调用保留为未知输入，避免只采信其他调用方。
+
 测试文档向非测试函数注入的替身只属于测试上下文。实参绑定按本轮 [TestTag](document.md) 跳过
 这类输入，保留测试调用生产函数的原始依赖。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)
 和[跨文档用例](../tests/semantics/parameter_dispatch_test.go)。

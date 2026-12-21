@@ -48,6 +48,8 @@ type ValueFlow struct {
 	// ParameterSites preserves the entry definitions in positional order.
 	// Unmodeled patterns occupy their slot without supplying an identity.
 	ParameterSites map[Span][]Span
+	// FixedArity requires a one-to-one positional match for modeled signatures.
+	FixedArity bool
 	// Receivers are keyed by the enclosing callable or field, separately
 	// from its positional parameters and the value of the function itself.
 	Receivers map[Span]ReceiverBinding

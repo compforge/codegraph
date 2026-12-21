@@ -112,6 +112,13 @@ func (b ArgumentBinding) Operand(g *Graph) SourceLocation {
 	if b.Slot >= len(args) {
 		return SourceLocation{}
 	}
+	owner := g.Scope.Files[b.Callee.Path]
+	if owner.Values != nil && owner.Values.FixedArity {
+		name := owner.Declarations[b.Callee.Declaration].NameSpan
+		if len(args) != len(owner.Values.ParameterSites[name]) {
+			return SourceLocation{}
+		}
+	}
 	return SourceLocation{Path: b.Site.Path, Span: args[b.Slot]}
 }
 
