@@ -73,6 +73,11 @@ func (r *typeReader) recordAssertion(n *gts.Node, operand func(*gts.Node) Span, 
 		flow.Values[at] = expr
 		return
 	}
+	if !satisfies && target.Type(r.lang) == "predefined_type" && target.Text(r.f.Source) == "any" {
+		expr.Op = ir.ErasedValue
+		flow.Values[at] = expr
+		return
+	}
 	ann := r.valueType(target)
 	if !satisfies {
 		expr.Op, expr.Application = ir.AssertedValue, at

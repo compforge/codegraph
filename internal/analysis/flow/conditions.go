@@ -104,7 +104,7 @@ func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
 func (env conditionState) assumeGuard(guard *ir.Guard, g *ir.Graph) error {
 	p := guard.Predicate
 	switch p.Kind {
-	case ir.InstanceOf, ir.TypeTest:
+	case ir.InstanceOf, ir.TypeTest, ir.Assertion:
 		if p.Target == nil {
 			return nil
 		}
@@ -287,7 +287,7 @@ func (env conditionState) writeMember(receiver ir.FlowVariable, key string, grou
 // +link=component://docs/analysis.md#控制流与类型收窄
 func invalidatesMember(name string, p ir.Predicate) bool {
 	// A user predicate can inspect any field, including one reached through an alias.
-	if p.Kind == ir.TypeTest {
+	if p.Kind == ir.TypeTest || p.Kind == ir.Assertion {
 		return true
 	}
 	if name == "" {

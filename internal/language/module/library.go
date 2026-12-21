@@ -101,7 +101,7 @@ func (v *valueResolver) predicate(site ir.SourceLocation) (ir.Facts, ir.TypePred
 
 func (v *valueResolver) predicateType(site ir.SourceLocation, parameter int) (ir.Type, error) {
 	f, predicate, ok := v.predicate(site)
-	if !ok || predicate.Parameter != parameter {
+	if !ok || predicate.Kind != ir.TypeTest || predicate.Parameter != parameter {
 		return ir.Type{}, nil
 	}
 	return v.assertedType(f, predicate)

@@ -148,6 +148,11 @@ box.row.save()
 直接赋值 `const alias = box` 使两个名字指向同一对象。`alias.row = second()` 会影响随后对 `box.row` 的读取。
 如果之后把 `box` 绑定到新对象，`alias` 仍指向原来的对象。属性写入要追踪对象的来源，名称写入要追踪绑定的定义。
 
+值的来源、静态类型和路径条件分别取证。例如 `const alias = box as any` 中，类型擦除保留对象身份。
+`alias.row = next()` 可以影响 `box.row`，但仅凭这次复制不能把 `box` 的静态方法绑定给 `alias`。
+同样，`as T` 只改变表达式的类型。断言函数正常返回后得到的[路径条件](#控制流与类型收窄)
+只约束相应位置的读取，不改写对象的创建点或声明类型。
+
 1. 适配器记录接收者的读取位置、成员写入位置和静态键。名称写入与成员写入共用 `WriteSources`。
 2. `callables` 确定函数候选后，[`member flow`](../internal/analysis/flow/effects.go) 将已知形参写入映射到调用点，
    与直接写入一起建立[反向索引](../internal/ir/members.go)。例如 `function set(dst, value) { dst.row = value }`
@@ -215,6 +220,11 @@ TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供�
 控制流先保留各个实参的读写。待 `callables` 确定唯一声明，`guard operands` 才能根据
 `value is Row` 中的形参位置找到调用方的 `x`。断言类型在函数声明处解释，与数组筛选共用同一份签名。
 数组层和联合类型随断言保留。谓词可能检查任意属性，经过别名改写成员也会使这项证明失效。
+
+独立调用的正常返回边也可以携带条件。前端用 `ReturnGuard` 记录调用位置和实参序号。
+`guard operands` 只保留唯一声明的断言签名指定的实参。类型断言提供目标类型，条件断言复用实参的测试，
+两者都不重复求值。异常或绕过调用的路径不继承这条边的条件。
+若局部值有独立的赋值来源，先求出来源类型，再用断言细化未知值或动态值，避免丢失对象字面量和工厂结果的字段。
 见[分阶段用例](../internal/pass/pipeline/narrowing_test.go)和[支持范围](languages.md#联合类型的条件收窄)。
 
 [Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
@@ -525,9 +535,14 @@ saved?.save()
 - 唯一匹配索引签名的属性读取按语言内建索引操作计入 `builtin`。它解释如何取得值，
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
 
-当语言规则能证明值来自无模式的结构化数据时，Semantic IR 以 `DecodedData` 表示其来源。
-字符串或数字键的成功读取继续得到可能为空的 `DecodedData`。例如 `value.items[0].id` 可以解释每一次键读取，
-但无法证明 `items` 是数组或 `id` 是字符串。分析沿用开放索引的读取规则，保留调用和写入的独立诊断。
+语言适配器可在 `LibraryType` 上声明开放索引 `LibraryIndex`，分别给出可接受的键类型和成功读取的结果类型。
+例如字符串表可声明数字键返回字符串。结果也可以引用模型自身，从而支持连续读取。
+[ECMAScript 适配器](../internal/language/adapters/ecmascript/collections.go)用后一种方式描述 JSON 值。
+`value.items[0].id` 的每一次读取都有索引依据，仍无法证明键存在、`items` 是数组或 `id` 是字符串。
+分析保留调用和写入的独立诊断。见[非递归索引用例](../internal/language/module/properties_test.go)。
+
+`Dynamic` 独立描述运行时形状有待确定的模型。静态类型擦除 `ErasedValue` 仅保留唯一的动态模型。
+普通未知值没有索引能力，带索引的字符串表也不自动获得动态模型的行为。
 [运行时检查](#运行时类型检查)可在受保护的路径上进一步确定类型。
 若对字段有[可达写入](#成员值流)，则根据写入来源求值。例如把仓内实例赋给 `value.item` 后，
 `value.item.save()` 可以关联到实例方法。见[语义用例](../tests/semantics/semantic_environment_test.go)。

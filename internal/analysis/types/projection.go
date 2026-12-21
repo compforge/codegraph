@@ -114,6 +114,7 @@ func IterableOf(t ir.Type) ir.Type {
 // Projection reads through the active solver. Language rules determine
 // which additional receiver types supply an iteration protocol.
 type Projection struct {
+	Library             ir.Library
 	Runtime             func(ir.Type) ir.RuntimeKinds
 	EmptyAlternative    func(ir.ExpressionKey, ir.ExpressionKey) bool
 	OmittedProperty     func(ir.ExpressionKey, string) bool

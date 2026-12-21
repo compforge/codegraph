@@ -28,9 +28,10 @@ type IterationState struct {
 	WhenOmitted     IterationMode
 }
 
-// TypePredicate describes a positive test in the declaring scope.
-// Its asserted type is independent of the function's boolean result.
+// TypePredicate names the argument constrained by a call. The type
+// is always interpreted in the declaration's scope.
 type TypePredicate struct {
+	Kind      PredicateKind // TypeTest for a boolean result, Assertion or Truthiness for a normal return.
 	Parameter int
 	Type      ValueExpr
 }

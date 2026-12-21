@@ -108,9 +108,8 @@ func (m TypeMapper) Equal(other TypeMapper) bool {
 type IntrinsicType string
 
 const (
-	External    IntrinsicType = "external"     // Imported type with proven origin but no member signatures.
-	DecodedData IntrinsicType = "decoded_data" // Decoded data without a declared schema. A key read does not prove presence.
-	Unknown     IntrinsicType = "unknown"      // Explicit top type, distinct from a pending solver fact.
+	External    IntrinsicType = "external" // Imported type with proven origin but no member signatures.
+	Unknown     IntrinsicType = "unknown"  // Explicit top type, distinct from a pending solver fact.
 	Never       IntrinsicType = "never"
 	Null        IntrinsicType = "null"
 	Undefined   IntrinsicType = "undefined" // A proven absent value, never a pending operand.
@@ -179,11 +178,6 @@ func (t Type) IsNever() bool {
 // elements still carries an array's operations and iteration protocol.
 func (t Type) IsUnknown() bool {
 	return t.Intrinsic == Unknown && len(t.Layers) == 0
-}
-
-// IsDecodedData excludes wrappers such as arrays of decoded elements.
-func (t Type) IsDecodedData() bool {
-	return t.Intrinsic == DecodedData && len(t.Layers) == 0
 }
 
 // SplitDeclarationType separates nullability of the whole value from

@@ -53,3 +53,35 @@ func TestInheritedProperties(t *testing.T) {
 		t.Fatalf("cached shape: %v %v", again, err)
 	}
 }
+
+// +case=An indexed model can return a different, non-recursive type.
+// Its key domain and runtime refinement are independent.
+// +link=component://docs/analysis.md#索引签名
+func TestLibraryIndex(t *testing.T) {
+	const table ir.IntrinsicType = "example.StringTable"
+	text := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
+	v := valueResolver{graph: &ir.Graph{Values: ir.NewValueGraph(100)}, library: ir.Library{Types: map[ir.IntrinsicType]ir.LibraryType{
+		table: {Index: &ir.LibraryIndex{Keys: []ir.IntrinsicType{ir.Number}, Value: text}},
+	}}}
+	input := ir.Type{Intrinsic: table, Confidence: ir.Constrained}
+	wrapped := input
+	wrapped.Layers = []ir.TypeLayer{ir.ArrayLayer}
+	if v.library.Index(wrapped) != nil {
+		t.Fatal("element index escaped its container")
+	}
+	if v.library.IsDynamic(input) {
+		t.Fatal("an index cannot establish a dynamic value")
+	}
+	for _, key := range []ir.IntrinsicType{ir.Number, ""} {
+		got, err := v.indexValue(input, key, nil)
+		if err != nil || !got.SameType(text) {
+			t.Errorf("key %q: %+v, %v", key, got, err)
+		}
+	}
+	for _, receiver := range []ir.Type{input, text} {
+		got, err := v.indexSelection(receiver, ir.String, "label", nil)
+		if err != nil || got.HasResult() {
+			t.Errorf("unexpected field: %+v, %v", got, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ type PredicateKind uint8
 const (
 	InstanceOf PredicateKind = iota + 1
 	TypeTest
+	Assertion // A declared type is guaranteed on normal return.
 	LiteralMatch
 	Truthiness
 	PropertyPresence

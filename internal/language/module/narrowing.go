@@ -7,41 +7,64 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// +spec=Only a positive call with one predicate declaration proves the
-// type of its tested storage. Later arguments must not replace that value.
+// +spec=A boolean predicate needs a positive branch. A return guard
+// instead needs an assertion signature selecting that exact argument.
 // +link=component://docs/languages.md#联合类型的条件收窄
-func (v *valueResolver) bindPredicate(f ir.Facts, guard *ir.Guard) error {
+func (v *valueResolver) bindPredicate(f ir.Facts, guard *ir.Guard) (bool, error) {
+	site := guard.Operand
+	if guard.AfterCall != nil {
+		site = guard.AfterCall.Call
+	} else if !guard.Positive {
+		return false, nil
+	}
 	flow := f.Values
-	call := flow.Values[guard.Operand]
+	call := flow.Values[site]
 	decl, test, ok := v.predicate(ir.SourceLocation{Path: f.Path, Span: call.Input})
-	args := flow.Arguments[guard.Operand]
+	args := flow.Arguments[site]
 	if !ok || test.Parameter >= len(args) {
-		return nil
+		return false, nil
+	}
+	if after := guard.AfterCall; after != nil {
+		// An inferred value alias does not declare an assertion signature.
+		_, indirect := f.Lexical.FlowVariable(call.Name, call.Input)
+		if indirect || test.Kind == ir.TypeTest || test.Parameter != after.Slot {
+			return false, nil
+		}
+	} else if test.Kind != ir.TypeTest {
+		return false, nil
+	}
+	// Later arguments must not replace the tested storage.
+	for _, later := range args[test.Parameter+1:] {
+		expr := flow.Values[later]
+		if expr.Op != ir.ValueName && expr.Literal == nil {
+			return false, nil
+		}
+	}
+	if test.Kind == ir.Truthiness {
+		guard.AfterCall = nil
+		if guard.Kind == ir.TypeTest {
+			return v.bindPredicate(f, guard)
+		}
+		return true, nil
 	}
 	at := args[test.Parameter]
 	arg := flow.Values[at]
 	if arg.Op != ir.ValueName {
-		return nil
+		return false, nil
 	}
 	variable, ok := f.Lexical.FlowVariable(arg.Name, at)
 	if !ok {
-		return nil
-	}
-	for _, later := range args[test.Parameter+1:] {
-		expr := flow.Values[later]
-		if expr.Op != ir.ValueName && expr.Literal == nil {
-			return nil
-		}
+		return false, nil
 	}
 	t, err := v.assertedType(decl, test)
 	if err != nil || !t.Known() || t.IsUnknown() {
-		return err
+		return false, err
 	}
 	if keep, err := v.moreSpecificReceiver(ir.SourceLocation{Path: f.Path, Span: at}, t); err != nil || keep {
-		return err
+		return false, err
 	}
-	guard.Variable, guard.Target = variable, &t
-	return nil
+	*guard = ir.Guard{Variable: variable, Operand: site, Predicate: ir.Predicate{Kind: test.Kind, Positive: true, Target: &t}}
+	return true, nil
 }
 
 // A test for a base class cannot replace an override on a declared subclass.
@@ -80,7 +103,7 @@ func (v *valueResolver) narrow(site ir.ExpressionKey, t ir.Type) (ir.Type, error
 			t = declarationUnion(t, variants)
 		}
 	}
-	rule := types.Refinement{Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties, Runtime: v.runtimeKinds}
+	rule := types.Refinement{Library: v.library, Values: &v.graph.Values, Domain: v.memberDomain, Properties: v.properties, Runtime: v.runtimeKinds}
 	return rule.Apply(t, path, conditions)
 }
 

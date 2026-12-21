@@ -384,11 +384,20 @@ function read(other: Entry, value: string) {
 // carries a type from the predicate's module to the guarded load.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func TestPredicateStages(t *testing.T) {
+	t.Run("boolean result", func(t *testing.T) {
+		checkPredicateStages(t, "value is Row { return value instanceof Row }", "if (!check(id,x)) return;", ir.TypeTest)
+	})
+	t.Run("normal return", func(t *testing.T) {
+		checkPredicateStages(t, "asserts value is Row { if (!(value instanceof Row)) throw new Error() }", "check(id,x);", ir.Assertion)
+	})
+}
+
+func checkPredicateStages(t *testing.T, result, statement string, kind ir.PredicateKind) {
 	const model = `export class Row { save() {} }`
-	const api = `import { Row } from "./model"
-export function isRow(key: string, value: unknown): value is Row { return value instanceof Row }`
-	const src = `import {isRow as check} from "./api"
-export function use(id:string, x:unknown) { if (!check(id,x)) return; x.save() }`
+	api := `import { Row } from "./model"
+export function isRow(key: string, value: unknown): ` + result
+	src := `import {isRow as check} from "./api"
+export function use(id:string, x:unknown) { ` + statement + ` x.save() }`
 	c := startProgram(t, map[string]string{"model.ts": model, "api.ts": api, "use.ts": src})
 	at := strings.Index(src, "x.save")
 	load := ir.Span{Start: at, End: at + 1}
@@ -403,7 +412,7 @@ export function use(id:string, x:unknown) { if (!check(id,x)) return; x.save() }
 				for _, e := range b.Successors {
 					if p := e.Guard; p != nil {
 						count++
-						if p.Kind != ir.TypeTest || !p.Positive || p.Variable.Name != "x" || p.Target == nil || p.Target.Symbol.Anchor.Path != "model.ts" {
+						if p.Kind != kind || !p.Positive || p.Variable.Name != "x" || p.Target == nil || p.Target.Symbol.Anchor.Path != "model.ts" {
 							t.Fatalf("unexpected predicate %+v", p)
 						}
 					}
@@ -413,7 +422,7 @@ export function use(id:string, x:unknown) { if (!check(id,x)) return; x.save() }
 				t.Fatalf("got %d guarded edges, want one", count)
 			}
 		case "flow conditions":
-			if facts := c.Conditions["use.ts"][load]; len(facts) != 1 || facts[0].Kind != ir.TypeTest || !facts[0].Positive {
+			if facts := c.Conditions["use.ts"][load]; len(facts) != 1 || facts[0].Kind != kind || !facts[0].Positive {
 				t.Fatalf("missing predicate %+v", facts)
 			}
 		case "type narrowing":

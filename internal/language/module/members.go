@@ -132,7 +132,7 @@ func (v *valueResolver) selectProperty(t ir.Type, name string, read inference.Re
 	return selected, nil
 }
 
-// +spec=The current value of a literal or decoded field is separate from the key
+// +spec=The current value of a literal or indexed field is separate from the key
 // used for navigation. Keep annotated contracts and class accessors intact.
 // +link=component://docs/analysis.md#成员值流
 func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, name string, s ir.Selection) (ir.Selection, error) {
@@ -164,7 +164,7 @@ func (v *valueResolver) atMemberRead(site ir.ExpressionKey, receiver ir.Type, na
 }
 
 func (v *valueResolver) tracksMemberWrites(t ir.Type) (bool, error) {
-	if t.IsDecodedData() {
+	if v.library.Index(t) != nil {
 		return true, nil
 	}
 	if t.Compound != nil && t.Compound.Kind == ir.Union {

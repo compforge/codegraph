@@ -505,3 +505,71 @@ export function run(x:unknown, y:unknown, flag:boolean, child:Child) { `
 		})
 	}
 }
+
+// +case=Only normal completion proves an assertion. A bypass, a throw,
+// a later write or an ignored boolean predicate cannot supply the target.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestTypeScriptAssertionFlow(t *testing.T) {
+	const model = `export class Row { save() {} }
+export class Child extends Row { save() {} }`
+	const api = `import {Row} from "../model/items"
+export function isRow(x:unknown): x is Row { return x instanceof Row }
+export function requireRow(x:unknown, label?:unknown): asserts x is Row {
+  if (!isRow(x)) throw new Error()
+}
+export function ensure(label:string, test:unknown): asserts test {
+  if (!test) throw new Error()
+}
+export function verify(x:unknown): asserts x is {id:string} { if(!x) throw new Error() }
+export function validate(label:string, value:unknown): asserts value is Row {
+  requireRow(value)
+}`
+	const head = `import {isRow, requireRow as check, ensure, validate, verify} from "../api/list"
+import {Row as Actual} from "../model/items"
+interface Row { save(): void }
+export function use(x:unknown, y:unknown, flag:boolean, raw:string, rows:Record<string,Actual>) { `
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"inferred alias", `const alias=check; alias(x); x.save()`, false},
+		{"record", `const v={id:raw,item:new Actual()}; verify(v); v.item.save()`, true},
+		{"factory", `function make(){return {id:raw,item:new Actual()}} const v=make(); verify(v); v.item.save()`, true},
+		{"erased object", `const v=new Actual() as any; v.save()`, false},
+		{"write through erased alias", `const a=JSON.parse(raw); const b=a as any; b.item=new Actual(); a.item.save()`, true},
+		{"write before erasure", `const a=JSON.parse(raw); a.item=new Actual(); const b=a as any; b.item.save()`, true},
+		{"asserted alias", `const a=JSON.parse(raw); const b=a as {item:Actual}; b.item=new Actual(); a.item.save()`, true},
+		{"reassigned alias", `const a=JSON.parse(raw); let b=a as any; b={}; b.item=new Actual(); a.item.save()`, false},
+		{"erased decoded", `const v=JSON.parse(raw) as any; check(v); v.save()`, true},
+		{"import and position", `validate(raw,x); x.save()`, true},
+		{"decoded", `const value=JSON.parse(raw); check(value); value.save()`, true},
+		{"condition predicate", `ensure(raw,isRow(x)); x.save()`, true},
+		{"condition class", `ensure(raw,x instanceof Actual); x.save()`, true},
+		{"condition scalar", `ensure(raw,typeof x === "string"); rows[x].save()`, true},
+		{"negated condition", `ensure(raw,!(typeof x !== "string")); rows[x].save()`, true},
+		{"condition alias", `const valid=typeof x === "string"; ensure(raw,valid); rows[x].save()`, true},
+		{"both paths", `if(flag) check(x); else validate(raw,x); x.save()`, true},
+		{"caught", `try { check(x) } catch {} x.save()`, false},
+		{"catch exits", `try { check(x) } catch { return } x.save()`, true},
+		{"wrong position", `validate(raw,y); x.save()`, false},
+		{"bypass", `if(flag) check(x); x.save()`, false},
+		{"ignored test", `isRow(x); x.save()`, false},
+		{"test assertion", `if(check(x)) x.save()`, false},
+		{"ordinary call", `isRow(typeof x === "string"); rows[x].save()`, false},
+		{"later write", `check(x,x=y); x.save()`, false},
+		{"rebound", `check(x); x=y; x.save()`, false},
+		{"member invalidated", `check(x); x.save=y; x.save()`, false},
+		{"optional", `check?.(x); x.save()`, false},
+		{"spread", `check(...[x]); x.save()`, false},
+		{"shadow", `const check=isRow; check(x); x.save()`, false},
+		{"callback", `[x].filter(check)[0].save()`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want []string
+			if tc.want {
+				want = []string{"Row.save"}
+			}
+			checkModelCalls(t, model, api, head+tc.body+" }", want)
+		})
+	}
+}
