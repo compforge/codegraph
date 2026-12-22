@@ -31,16 +31,8 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 			return err
 		}
 		result := ir.ReachingDefinitions{Uses: make(map[ir.Span]ir.DefinitionSet)}
-		values := g.Scope.Files[path].Values
-		if values != nil && (len(values.MemberWrites) > 0 || len(values.CallArguments) > 0) {
-			result.Reachable = make([]bool, len(inputs))
-			for i, state := range inputs {
-				result.Reachable[i] = state != nil
-			}
-		}
 		remaining := g.Remaining(limit)
 		proofs := 0
-		var captures []capture
 		for at, state := range inputs {
 			if state == nil {
 				continue
@@ -48,12 +40,8 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			state.apply(flow.Blocks[at], nil, func(offset int, a ir.FlowAccess, defs ir.DefinitionSet) {
-				if a.Kind == ir.CaptureName {
-					captures = append(captures, capture{ir.FlowPoint{Block: at, Offset: offset}, a, defs})
-				} else {
-					result.Uses[a.Span] = defs
-				}
+			state.apply(flow.Blocks[at], nil, func(a ir.FlowAccess, defs ir.DefinitionSet) {
+				result.Uses[a.Span] = defs
 			})
 			if at == flow.Exit {
 				result.Exit = make(map[string]ir.DefinitionSet)
@@ -63,9 +51,6 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 					}
 				}
 			}
-		}
-		if err := resolveCaptures(ctx, g, path, flow, captures, &result); err != nil {
-			return err
 		}
 		for _, defs := range result.Uses {
 			proofs += len(defs.Sites)
@@ -79,8 +64,8 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 	return ctx.Err()
 }
 
-// +spec=Only upward-exposed reads need incoming definitions. A load or
-// capture before the first local store can consume a predecessor's value,
+// +spec=Only upward-exposed reads need incoming definitions. A load
+// before the first local store can consume a predecessor's value,
 // including a loop back edge. Module bindings also feed the exit index.
 // +link=component://docs/analysis.md#到达定义
 func exposedReads(g *ir.Graph, flow ir.ControlFlow) (map[ir.FlowVariable]bool, error) {
@@ -97,7 +82,7 @@ func exposedReads(g *ir.Graph, flow ir.ControlFlow) (map[ir.FlowVariable]bool, e
 			switch a.Kind {
 			case ir.StoreName, ir.DeleteName:
 				written[a.Variable] = i + 1
-			case ir.LoadName, ir.CaptureName:
+			case ir.LoadName:
 				if written[a.Variable] != i+1 {
 					exposed[a.Variable] = true
 				}
@@ -107,14 +92,14 @@ func exposedReads(g *ir.Graph, flow ir.ControlFlow) (map[ir.FlowVariable]bool, e
 	return exposed, nil
 }
 
-func (s definitionState) apply(block ir.BasicBlock, exposed map[ir.FlowVariable]bool, record func(int, ir.FlowAccess, ir.DefinitionSet)) {
+func (s definitionState) apply(block ir.BasicBlock, exposed map[ir.FlowVariable]bool, record func(ir.FlowAccess, ir.DefinitionSet)) {
 	if block.Barrier == ir.InvalidateAll {
 		clear(s)
 	}
 	for _, name := range block.UnknownWrites {
 		s[name] = ir.DefinitionSet{MayBeUnbound: true}
 	}
-	for offset, a := range block.Accesses {
+	for _, a := range block.Accesses {
 		// Replay every access when materializing the final per-site facts.
 		if exposed != nil && a.Variable.Scope != 0 && !exposed[a.Variable] {
 			continue
@@ -124,13 +109,13 @@ func (s definitionState) apply(block ir.BasicBlock, exposed map[ir.FlowVariable]
 			s[a.Variable] = ir.DefinitionSet{Sites: []ir.Span{a.Span}}
 		case ir.DeleteName:
 			s[a.Variable] = ir.DefinitionSet{MayBeUnbound: true}
-		case ir.CaptureName, ir.LoadName:
+		case ir.LoadName:
 			if record != nil {
 				defs, ok := s[a.Variable]
 				if !ok {
 					defs.MayBeUnbound = true
 				}
-				record(offset, a, defs)
+				record(a, defs)
 			}
 		}
 	}

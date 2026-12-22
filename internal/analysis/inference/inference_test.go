@@ -127,75 +127,82 @@ func TestValueGraphCancellationAtConvergence(t *testing.T) {
 	}
 }
 
-// +case=The receiver supplies a weak seed, then its member proves a stronger
-// type for the receiver. No unrelated expression runs a second time.
+// +case=Resolve a repeated selector only after the cycle reaches its
+// strongest proof. Unrelated inputs and cached receivers stay reusable.
 // +link=component://docs/compiler.md#固定点求解
-func TestJointInferenceCycle(t *testing.T) {
-	receiver, other := ir.ExpressionKey{Path: "app"}, ir.ExpressionKey{Path: "other"}
+func TestConvergedReceiver(t *testing.T) {
+	receiver, alias, other := ir.ExpressionKey{Path: "app"}, ir.ExpressionKey{Path: "alias"}, ir.ExpressionKey{Path: "other"}
 	key := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 3, End: 6}, Name: "run"}
 	seed := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Speculative}
-	values := ir.NewValueGraph(32)
-	selections := map[ir.SourceLocation]ir.Selection{}
+	g := &ir.Graph{Values: ir.NewValueGraph(32), Selections: map[ir.SourceLocation]ir.Selection{}}
 	var lookups []ir.Confidence
-	unrelated := 0
-	i := Analysis{Values: &values, Selections: selections,
-		Expression: func(site ir.ExpressionKey, read ReadType, selectAt ReadMember) (ir.TypeSet, error) {
-			if site == other {
-				unrelated++
+	visits := 0
+	rule := func(site ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		switch site {
+		case other:
+			visits++
+			return nil, nil
+		case alias:
+			if len(read(receiver)) == 0 {
 				return nil, nil
 			}
-			read(other)
 			t := seed
-			if selected := selectAt(key); selected.Known {
-				t.Confidence = selected.Members[0].Confidence
-			}
+			t.Confidence = ir.Exact
 			return ir.TypeSet{t}, nil
-		},
-		Member: func(t ir.Type, name string, _ ReadType) (ir.Selection, error) {
-			lookups = append(lookups, t.Confidence)
-			return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef("lib", 1), Confidence: ir.Exact}}}}, nil
-		},
+		default:
+			read(other)
+			read(alias)
+			return append(ir.TypeSet{seed}, read(alias)...), nil
+		}
 	}
-	if err := i.Solve(t.Context(), receiver); err != nil {
+	member := func(t ir.Type, name string) (ir.Selection, error) {
+		lookups = append(lookups, t.Confidence)
+		return ir.Selection{Receiver: t, Known: true}, nil
+	}
+	if err := SolveMembers(t.Context(), g, []MemberKey{key, key}, rule, member); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(lookups, []ir.Confidence{ir.Speculative, ir.Exact}) || unrelated != 1 || selections[key.site()].Receiver.Confidence != ir.Exact || values.Read(receiver)[0].Confidence != ir.Exact {
-		t.Fatalf("lookups=%v unrelated=%d selection=%+v types=%v", lookups, unrelated, selections, values.Read(receiver))
+	if !slices.Equal(lookups, []ir.Confidence{ir.Exact}) || visits != 1 || g.Selections[key.site()].Receiver.Confidence != ir.Exact || g.Values.Read(receiver)[0].Confidence != ir.Exact {
+		t.Fatalf("lookups=%v visits=%d selection=%+v types=%v", lookups, visits, g.Selections, g.Values.Read(receiver))
 	}
-	steps := values.Steps
-	if err := i.SolveMembers(t.Context(), []MemberKey{key}); err != nil || values.Steps != steps {
-		t.Fatalf("repeated selector: %v, steps=%d want %d", err, values.Steps, steps)
+	steps := g.Values.Steps
+	if err := SolveMembers(t.Context(), g, []MemberKey{key}, rule, member); err != nil || g.Values.Steps != steps {
+		t.Fatalf("repeated selector: %v, steps=%d want %d", err, g.Values.Steps, steps)
+	}
+	second := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 9, End: 12}, Name: "get"}
+	if err := SolveMembers(t.Context(), g, []MemberKey{second}, rule, member); err != nil || !g.Selections[second.site()].Known || g.Values.Steps != steps+1 {
+		t.Fatalf("cached receiver: %v, steps=%d want %d", err, g.Values.Steps, steps+1)
 	}
 }
 
 // +case=The last member candidate or cancellation can fail a solve after the
 // receiver converged. Neither analysis may leave behind a cache entry.
 // +link=component://docs/compiler.md#固定点求解
-func TestJointInferenceAtomicity(t *testing.T) {
+func TestMemberBatchAtomicity(t *testing.T) {
 	key := MemberKey{Receiver: ir.ExpressionKey{Path: "app"}, Selector: ir.Span{End: 1}, Name: "m"}
 	for _, cause := range []string{"budget", "cancel", "empty"} {
 		t.Run(cause, func(t *testing.T) {
-			values := ir.NewValueGraph(4)
-			selections := map[ir.SourceLocation]ir.Selection{}
+			g := &ir.Graph{Values: ir.NewValueGraph(4), Selections: map[ir.SourceLocation]ir.Selection{}}
+			first := MemberKey{Receiver: key.Receiver, Selector: ir.Span{Start: 2, End: 3}, Name: "first"}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			i := Analysis{Values: &values, Selections: selections,
-				Expression: func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error) {
-					return ir.TypeSet{{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Exact}}, nil
-				},
-				Member: func(t ir.Type, _ string, _ ReadType) (ir.Selection, error) {
+			rule := func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) {
+				return ir.TypeSet{{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Exact}}, nil
+			}
+			member := func(t ir.Type, name string) (ir.Selection, error) {
+				if name == key.Name {
 					switch cause {
 					case "budget":
 						return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{}}}, nil
 					case "cancel":
 						cancel()
 					}
-					return ir.Selection{Receiver: t, Known: true}, nil
-				},
+				}
+				return ir.Selection{Receiver: t, Known: true}, nil
 			}
-			err := i.SolveMembers(ctx, []MemberKey{key, key})
+			err := SolveMembers(ctx, g, []MemberKey{first, key}, rule, member)
 			if cause == "empty" {
-				if s := selections[key.site()]; err != nil || !s.Known || len(s.Members) != 0 {
+				if s := g.Selections[key.site()]; err != nil || !g.Selections[first.site()].Known || !s.Known || len(s.Members) != 0 {
 					t.Fatalf("known absence: %v %+v", err, s)
 				}
 				return
@@ -204,7 +211,7 @@ func TestJointInferenceAtomicity(t *testing.T) {
 			if cause == "budget" && (!errors.As(err, &limit) || limit.Resource != "TypeSteps") || cause == "cancel" && !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
 			}
-			if values.Len() != 0 || len(selections) != 0 {
+			if g.Values.Len() != 0 || len(g.Selections) != 0 {
 				t.Fatal("partial inference escaped")
 			}
 		})
@@ -227,16 +234,13 @@ func TestCompoundInferenceBudget(t *testing.T) {
 		t.Fatal("composition identity lost")
 	}
 	run := func(budget int) (ir.ValueGraph, map[ir.SourceLocation]ir.Selection, error) {
-		values := ir.NewValueGraph(budget)
-		selections := map[ir.SourceLocation]ir.Selection{}
-		i := Analysis{Values: &values, Selections: selections, Expression: func(ir.ExpressionKey, ReadType, ReadMember) (ir.TypeSet, error) {
-			return ir.TypeSet{receiver}, nil
-		},
-			Member: func(t ir.Type, _ string, _ ReadType) (ir.Selection, error) {
-				return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}}, nil
-			}}
-		err := i.SolveMembers(t.Context(), []MemberKey{key})
-		return values, selections, err
+		g := &ir.Graph{Values: ir.NewValueGraph(budget), Selections: map[ir.SourceLocation]ir.Selection{}}
+		rule := func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) { return ir.TypeSet{receiver}, nil }
+		member := func(t ir.Type, _ string) (ir.Selection, error) {
+			return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}}, nil
+		}
+		err := SolveMembers(t.Context(), g, []MemberKey{key}, rule, member)
+		return g.Values, g.Selections, err
 	}
 	values, selected, err := run(0)
 	if err != nil || len(values.Read(key.Receiver)) != 1 || len(selected[key.site()].Parts) != 2 {
@@ -278,64 +282,5 @@ func TestArrayDependencies(t *testing.T) {
 	var limit *ir.LimitError
 	if err := Solve(t.Context(), &limited, root, rule); !errors.As(err, &limit) || limit.Resource != "TypeSteps" || limited.Len() != 0 {
 		t.Fatal(err, limited.Len())
-	}
-}
-
-// +case=Prefer independently resolved elements. Once only the container
-// survives, resume its readers without letting the cycle refine itself.
-// +link=component://docs/analysis.md#数组元素类型
-func TestOuterTypeAfterConvergence(t *testing.T) {
-	root, list, item := ir.ExpressionKey{Path: "root"}, ir.ExpressionKey{Path: "list"}, ir.ExpressionKey{Path: "item"}
-	array := ir.Type{Intrinsic: ir.Unknown, Layers: []ir.TypeLayer{ir.ArrayLayer}, Confidence: ir.Constrained}
-	run := func(cycle bool, limit int) (ir.ValueGraph, error) {
-		values := ir.NewValueGraph(limit)
-		analysis := Analysis{Values: &values,
-			Expression: func(key ir.ExpressionKey, read ReadType, _ ReadMember) (ir.TypeSet, error) {
-				switch key {
-				case root:
-					return read(list), nil
-				case list:
-					if len(read(item)) == 0 {
-						return nil, nil
-					}
-					precise := array
-					precise.Intrinsic = ir.String
-					return ir.TypeSet{precise}, nil
-				default:
-					if cycle && len(read(root)) == 0 {
-						return nil, nil
-					}
-					return ir.TypeSet{{Intrinsic: ir.String, Confidence: ir.Exact}}, nil
-				}
-			},
-			OuterType: func(key ir.ExpressionKey, _ ReadMember) ir.TypeSet {
-				if key == list {
-					return ir.TypeSet{array}
-				}
-				return nil
-			},
-		}
-		err := analysis.Solve(t.Context(), root)
-		return values, err
-	}
-	for _, cycle := range []bool{false, true} {
-		want := array
-		if !cycle {
-			want.Intrinsic = ir.String
-		}
-		values, err := run(cycle, 100)
-		got := values.Read(root)
-		if err != nil || len(got) != 1 || !got[0].SameType(want) {
-			t.Fatalf("cycle %v: %+v, %v", cycle, got, err)
-		}
-		fact, _ := values.Lookup(list)
-		if !slices.Equal(fact.Inputs, []ir.ExpressionKey{item}) {
-			t.Fatalf("list inputs: %v", fact.Inputs)
-		}
-		small, err := run(cycle, values.Steps-1)
-		var limit *ir.LimitError
-		if !errors.As(err, &limit) || small.Len() != 0 {
-			t.Fatalf("partial result: %d, %v", small.Len(), err)
-		}
 	}
 }

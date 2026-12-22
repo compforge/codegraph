@@ -2,7 +2,6 @@ package module
 
 import (
 	"context"
-	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -54,18 +53,16 @@ func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 // A method preserves its receiver evidence. A stored function instead
 // needs a complete path from the selected property to its implementation.
 func (r *callableResolver) memberProofs(s ir.Selection) ([]ir.UseBinding, error) {
-	if s.Writes == nil {
-		if methods := selectUse(r.graph.Scope.Files, s, pkg.Calls).Members; len(methods) > 0 {
-			proofs := make([]ir.UseBinding, 0, len(methods))
-			for _, match := range methods {
-				basis := "receiver_binding"
-				if match.Inherited {
-					basis = "inherited_method"
-				}
-				proofs = append(proofs, ir.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(ir.Constrained), Basis: basis})
+	if methods := selectUse(r.graph.Scope.Files, s, pkg.Calls).Members; len(methods) > 0 {
+		proofs := make([]ir.UseBinding, 0, len(methods))
+		for _, match := range methods {
+			basis := "receiver_binding"
+			if match.Inherited {
+				basis = "inherited_method"
 			}
-			return proofs, nil
+			proofs = append(proofs, ir.UseBinding{Target: match.Ref, Confidence: match.Confidence.Weaker(ir.Constrained), Basis: basis})
 		}
+		return proofs, nil
 	}
 	targets, err := r.memberTargets(s)
 	return ir.CallableBinding{Targets: targets, Basis: "callable_binding"}.Proofs(), err
@@ -92,28 +89,9 @@ func (r *callableResolver) callableProofs(b ir.CallableBinding) ([]ir.UseBinding
 	return b.Proofs(), nil
 }
 
-// +spec=Every reaching write and every union alternative must identify
-// a callable. Property reads keep their own target even on an overwrite.
+// +spec=Every union alternative must identify a callable.
 // +link=component://docs/analysis.md#属性中的函数值
 func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error) {
-	if writes := s.Writes; writes != nil {
-		b, err := r.join(writes.Path, writes.Sites)
-		if err != nil || len(b.Targets) == 0 || !writes.Initial {
-			return b.Targets, err
-		}
-		s.Writes = writes.Prior
-		prior, err := r.memberTargets(s)
-		if err != nil || len(prior) == 0 {
-			return nil, err
-		}
-		if err := r.graph.ChargeFlow(len(prior) + len(b.Targets)); err != nil {
-			return nil, err
-		}
-		return uniqueBindingTargets(slices.Concat(prior, b.Targets)), nil
-	}
-	if s.Optional {
-		return nil, nil
-	}
 	if len(s.Parts) > 0 {
 		var targets []bindingTarget
 		for _, part := range s.Parts {

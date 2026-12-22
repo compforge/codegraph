@@ -83,8 +83,11 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 	if err != nil {
 		return err
 	}
-	var roots []inference.MemberKey
+	resolver := r.values(ctx, g, limit)
 	for _, s := range sites {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		proof, ok := results[s]
 		if !ok {
 			continue
@@ -136,11 +139,17 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		if len(v.Types) > 0 && !v.Types[0].SameType(t) {
 			return fmt.Errorf("conflicting receiver types in %s at byte %d", key.Path, key.Start)
 		}
+		sel, err := inference.Select(&g.Values, t, s.Name, resolver.selectProperty)
+		if err != nil {
+			return err
+		}
 		v.Types = ir.TypeSet{t}
 		g.Values.Record(key, v)
-		roots = append(roots, inference.MemberKey{Receiver: key, Selector: ir.Span{Start: s.StartByte, End: s.EndByte}, Name: s.Name})
+		if sel.Known {
+			g.Selections[at] = sel
+		}
 	}
-	return r.values(ctx, g, limit).inference().SolveMembers(ctx, roots)
+	return ctx.Err()
 }
 
 // Restore only declarations and literal keys recorded by the single-file

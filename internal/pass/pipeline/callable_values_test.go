@@ -98,31 +98,36 @@ export function run(){
 			} else if s.Property == nil || s.Property.Start != strings.Index(src, "execute") {
 				t.Fatalf("missing literal property: %+v", s.Property)
 			}
-			if s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
-				t.Fatalf("selection: %+v", s)
-			}
-			result, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: last("task.execute()")})
-			if !ok || len(result.Types) != 1 || c.Index.Entities[result.Types[0].Symbol.Anchor].Name != "Row" || !slices.Contains(result.Inputs, ir.ExpressionKey{Path: "app.ts", Span: last("load")}) || len(c.Calls) != 0 {
-				t.Fatalf("result: %+v", result)
+			if len(c.Calls) != 0 {
+				t.Fatal("calls published before binding")
 			}
 		case "calls":
-			for _, call := range c.Calls["app.ts"] {
-				if c.Scope.Files["app.ts"].Calls[call.Ordinal].NameSpan != site.Span {
-					continue
+			for _, want := range []struct {
+				span ir.Span
+				name string
+			}{{site.Span, "load"}, {last("save"), "save"}} {
+				found := false
+				for _, call := range c.Calls["app.ts"] {
+					if c.Scope.Files["app.ts"].Calls[call.Ordinal].NameSpan != want.span {
+						continue
+					}
+					if len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Entities[call.Targets[0].Target].Name != want.name || want.name == "load" && call.Targets[0].Basis != "callable_binding" {
+						t.Errorf("expected %s at %v, got %+v", want.name, want.span, call)
+					}
+					found = true
 				}
-				if len(call.Targets) != 1 || c.Index.Entities[call.Targets[0].Target].Name != "load" || call.Targets[0].Basis != "callable_binding" {
-					t.Fatalf("call: %+v", call)
+				if !found {
+					t.Errorf("missing %s at %v", want.name, want.span)
 				}
-				return
 			}
+			return
 		}
 	}
 	t.Fatal("missing stored function call")
 }
 
 // +case=Only a uniquely bound synchronous setter can replace a literal
-// property. Its argument belongs to the caller and the original facts
-// remain reusable for later builds.
+// property. The final call must identify the argument supplied by the caller.
 // +link=component://docs/analysis.md#成员值流
 func TestMemberFlowStages(t *testing.T) {
 	const model = `export function change(box, fn){box.run=fn}
@@ -149,22 +154,7 @@ export function use(){
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(step.name, err)
 		}
-		m := c.Index.Reaching["app.tsx"].Members
-		switch step.name {
-		case "callables":
-			if len(m.Effects) != 0 || len(c.Scope.Files["model.ts"].Values.ParameterWrites) != 1 {
-				t.Fatalf("unexpected summaries or premature effects: %+v", m.Effects)
-			}
-		case "inference":
-			write := m.Effects[last("alias")]
-			if len(m.Effects) != 1 || write.Name != "run" || write.Source != last("load") || write.Receiver != last("alias") || len(c.Scope.Files["app.tsx"].Values.MemberWrites) != 0 {
-				t.Fatalf("effect: %+v", m.Effects)
-			}
-			s := c.Selections[ir.SourceLocation{Path: "app.tsx", Span: last("run")}]
-			if s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
-				t.Fatalf("selection: %+v", s)
-			}
-		case "calls":
+		if step.name == "calls" {
 			for _, call := range c.Calls["app.tsx"] {
 				if c.Scope.Files["app.tsx"].Calls[call.Ordinal].NameSpan == last("run") && len(call.Targets) == 1 && c.Index.Entities[call.Targets[0].Target].Name == "load" {
 					return

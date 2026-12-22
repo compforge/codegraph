@@ -265,16 +265,14 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 
 | 问题 | CodeGraph 中的证据 | 编译器参照 |
 |---|---|---|
-| 这次读取能看到哪些值？ | [到达定义与成员写入](analysis.md#成员值流)沿前驱查找。覆盖写入截断旧值，插入元素保留已有贡献。 | [LLVM MemorySSA](https://llvm.org/docs/MemorySSA.html) 用 MemoryDef、MemoryUse 和 MemoryPhi 组织内存依赖。具体属性和数组的效果仍由源语言决定。 |
+| 这次读取能看到哪些值？ | [到达定义](analysis.md#到达定义)沿前驱查找局部名称的写入。[成员使用](analysis.md#成员值流)依赖适配器提供的证据。 | [LLVM MemorySSA](https://llvm.org/docs/MemorySSA.html) 用 MemoryDef、MemoryUse 和 MemoryPhi 组织内存依赖。具体属性和数组的效果仍由源语言决定。 |
 | 这次使用的类型是什么？ | [实参位置和替换环境](analysis.md#泛型实例化)将参数映射到使用点的类型。外部摘要可以提供同样的映射，无需创建外部节点。 | [Clang 模板实例化](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/Sema/SemaTemplateInstantiate.cpp#L2633-L2673) 按深度和位置查找参数。[TypeScript checker](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/checker.go#L17039-L17052) 保留原符号和类型映射。 |
 | 应发布哪条关系？ | 声明支持导航，当前可达的函数值提供调用证据。仅有返回类型时仍可继续推导下一级成员。 | 由图后端选择实体和关系。生成可执行代码还需确定运行时调用方式。 |
 
 [TypeScript 的数组流分析](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/flow.go#L1410-L1440)
-根据调用和数字下标写入更新元素类型。CodeGraph 当前只从局部空数组的插入操作推导元素，
-保留每个读取位置的来源。把操作解释为覆盖、插入或未知改写属于语言规则。
-
-[TypeScript](../internal/language/adapters/ecmascript/adapter.go) 和 [Python](../internal/language/adapters/python/adapter.go)
-已经共用到达定义与表达式推导。成员写入分析当前只由 TS 和 TSX 启用。
+根据调用和数字下标写入更新元素类型。[TypeScript 适配器](../internal/language/adapters/ecmascript/adapter.go)
+查询 checker 选中的声明。共享层不会再次求解属性写入或数组更新。
+[Python](../internal/language/adapters/python/adapter.go) 通过到达定义与表达式推导确定接收者。
 [Go](../internal/language/adapters/golang/passes.go) 在相同的 Pass 位置使用自己的表达式与成员规则。
 新增语言接入时，可以借鉴 [MLIR 的外部接口模型](https://mlir.llvm.org/docs/Interfaces/#external-models-for-attribute-operation-and-type-interfaces)，
 让扩展把本语言的声明和操作翻译为共享事实。判断能否复用时，先检查另一种语言能否在不读取原语言语法和摘要格式的情况下消费这些事实。
@@ -390,19 +388,19 @@ export async function run() {
 
 1. **概念缺失，扩展 [IR](ir.md)**。现有模型能否表达这个事实，区分它的身份和作用范围？
 2. **推导能力缺失，扩展 [Analysis](analysis.md)**。已有事实足以支持结论时，是否缺少可复用的推导算法？
-3. **分析时序或独立阶段缺失，调整或新增 [Pass](pass.md#增加一个-pass)**。输入能否在消费前就绪？相互依赖的分析可以在同一 Pass 内[联合求解](#固定点求解)。
+3. **分析时序或独立阶段缺失，调整或新增 [Pass](pass.md#增加一个-pass)**。输入能否在消费前就绪？循环依赖可在同一 Pass 内[求解到固定点](#固定点求解)。
 4. **语言语义有差异，扩展 [Language Adapter](languages.md#语言接入)**。哪些语法或语义规则由具体语言决定？在适配器中提取相应事实、声明参与的 Pass 并提供规则。
 5. **已有能力实现不完整，完善具体规则**。模型、算法和时序都已支持时，修正遗漏的分支，并用原始用例验证中间事实和最终依赖。
 
-一个用例可能涉及多层。例如支持 [泛型上界](analysis.md#泛型上界与成员查找)时，IR 用 `TypeBound` 表达上界，
-Analysis 用 `ApparentType` 求出查找成员时可用的类型，TypeScript 适配器提取 `extends` 子句。
-已有的 `inference` Pass 能按需联合求解这些事实，编译顺序保持不变。
+例如解析 TypeScript 的 `item.save()` 时，先检查 checker 选中了哪个声明，
+再检查该声明是否能通过本轮接纳的路径和源码范围映射到 IR。
+[接收者投影](../internal/language/module/receiver_evidence.go)只在提供方给出接收者而缺少成员声明时查找成员。
 
 ## 固定点求解
 
-有些事实互相依赖。求出 `item` 的类型才能选择 `save`，而成员选择又可能决定下一层表达式的类型。
-[联合求解器](analysis.md#固定点求解)在一个 Pass 内跟踪任务读取的事实，候选增加或证据增强时只调度相关任务。
-队列清空后，下游读取稳定结果。没有独立证据的环仍可没有目标。
+Go 和 Python 的表达式可能通过别名、赋值互相依赖。[表达式求解器](analysis.md#固定点求解)
+在候选增加或证据增强时重新调度读取过该输入的表达式。没有独立证据的环仍可没有目标。
+成员选择只消费稳定的接收者。TypeScript 和 TSX 在 SDK 内处理链式表达式，直接投影 checker 的结果。
 
 ### 数据流求解
 

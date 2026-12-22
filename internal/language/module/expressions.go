@@ -5,7 +5,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/analysis/types"
-
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -13,19 +12,11 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g, library: r.Library}
 }
 
-func (v *valueResolver) inference() inference.Analysis {
-	return inference.Analysis{
-		Values: &v.graph.Values, Selections: v.graph.Selections,
-		Expression: v.infer, Member: v.selectProperty,
-	}
-}
-
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	resolver := r.values(ctx, g, limit)
-	solver := resolver.inference()
 	for _, path := range paths {
 		for site := range g.Flow[path].Operands {
-			if err := solver.Solve(ctx, ir.ExpressionKey{Path: path, Span: site}); err != nil {
+			if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: path, Span: site}, resolver.infer); err != nil {
 				return err
 			}
 		}
@@ -47,7 +38,7 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 	return ctx.Err()
 }
 
-// +spec=Only selected uses and annotations seed joint inference. A selector
+// +spec=Only selected uses and annotations seed receiver inference. A selector
 // and its enclosing expression share the same receiver proof at the use.
 // +link=component://docs/pass.md#成员读取的推导需求
 func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -55,7 +46,6 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 		return err
 	}
 	resolver := r.values(ctx, g, limit)
-	solver := resolver.inference()
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil && len(g.Narrowed[path]) == 0 {
@@ -80,13 +70,13 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 			demand(call.CalleeSpan(), call.Name)
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {
-					if err := solver.Solve(ctx, ir.ExpressionKey{Path: path, Span: hint.Annotation}); err != nil {
+					if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: path, Span: hint.Annotation}, resolver.infer); err != nil {
 						return err
 					}
 				}
 			}
 		}
-		if err := solver.SolveMembers(ctx, roots); err != nil {
+		if err := inference.SolveMembers(ctx, g, roots, resolver.infer, resolver.selectProperty); err != nil {
 			return err
 		}
 	}
@@ -94,8 +84,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
-	inheritedProperties map[ir.Ref]map[string]bool
-	library             ir.Library
+	library ir.Library
 	moduleBinder
 	graph *ir.Graph
 }
@@ -103,7 +92,7 @@ type valueResolver struct {
 // +spec=Only solve explicit value operands from the adapter. Missing
 // operands stay unknown. SDK-selected declarations arrive as selections.
 // +link=component://docs/pass.md#成员读取的推导需求
-func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, _ inference.ReadMember) (ir.TypeSet, error) {
+func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
 		return ir.TypeSet{t}, nil
 	}
@@ -114,7 +103,6 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, _ 
 			return nil, nil
 		}
 		expr = f.Values.Values[site.Span]
-
 	}
 	switch expr.Op {
 	case ir.ValueName:
