@@ -545,7 +545,7 @@ saved?.save()
   若下标是字面量联合，逐个查询后合并值类型。任何一个键没有结果，整个读取保持未知。
   直接写出的键集合在提取时记录。别名或泛型形参提供的键域在读取或枚举时按当前实例求值。
   枚举整个集合可以读取统一的值类型，多个候选或证据不完整时保持未知。
-- [求值](../internal/language/module/indexes.go)回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
+- 旧版求值规则回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
   键匹配与值读取消耗 `TypeSteps`。索引签名可以传递类型，不能凭空增加一个字段声明。
 - 唯一匹配索引签名的属性读取按语言内建索引操作计入 `builtin`。它解释如何取得值，
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
@@ -571,13 +571,13 @@ saved?.save()
 见[判别字段回归测试](../tests/semantics/typescript_discriminants_test.go)。
 
 当 `table` 是 `Record<string, Row>`，而 `key` 来自分析范围外的包时，仓内仍有一条独立的证据。
-只要读取命中，唯一的开放字符串索引就约束了值的类型。[索引读取](../internal/language/module/indexes.go)
-保留可空的 `Row` 候选，后续 `?.save()` 可以产生最高为 `constrained` 的依赖。键本身的类型仍然未知。
+只要读取命中，唯一的开放字符串索引就约束了值的类型。旧版分析保留可空的 `Row` 候选，后续 `?.save()` 可以产生最高为 `constrained` 的依赖。键本身的类型仍然未知。
 
 求解器首次读取键时可能尚无结果。仅凭空结果发布候选，会在键收敛为具名属性或不适用的类型后留下无法撤回的关系。
 [声明环境](languages.md#声明环境)已给导入的值或类型提供模型时，求解器等待实际键类型和读取位置的条件。
 只有缺少模型时才考虑未知键的候选。此时必须独立验证[包导入和成员来源](languages.md#索引签名)，并排除具名成员、多签名、有限键域和过滤过的容器。
-[中间事实测试](../internal/pass/pipeline/arguments_test.go)检查索引结果仍依赖两个操作数，键和结果各自保留不确定性。
+[中间事实测试](../internal/pass/pipeline/arguments_test.go)记录旧模型对两个操作数的依赖。
+[SDK 测试](../semantics/typescript/tsgo/provider_test.go)使用外部声明中的数值索引，验证合法下标的结果能调用字符串方法，未知属性不会得到该方法。
 
 枚举 `Object.values({ ...table })` 时，完整浅拷贝可以沿唯一来源读取索引值类型。
 每层沿用来源的泛型绑定并计入预算，遇到循环、筛选、额外属性或多个展开源就停止。
@@ -1499,11 +1499,10 @@ type Forward<E extends Job<Row>> = (...args: Parameters<E["run"]>) => void
 const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 ```
 
-模块规则在定义处读取具名签名、函数类型或库回调，保留泛型替换环境。
-[共享类型系统](../internal/analysis/types/parameters.go)将形参表表示为固定位置和可选的剩余参数，提供两种查询。
+当前 TypeScript 编译单元通过 checker 查询 `rows.map`。
+[共享类型模型](../internal/analysis/types/parameters.go)将形参表表示为固定位置和可选的剩余参数。
 
-- `ParameterAt` 读取一个位置。超出固定部分时，减去固定形参数量，再按相对位置读取剩余元组，或取同质数组的元素类型。
-  上例中 `E["run"]` 选出 `Job<Row>.run`，`Parameters` 保留两个位置，所以 `rows` 的类型是 `readonly Row[]`。
+- 上例中 `E["run"]` 选出 `Job<Row>.run`，`Parameters` 保留两个位置，所以 `rows` 的类型是 `readonly Row[]`。
 - `ParameterSuffix` 从给定位置取得余下的参数。`Parameters<F>` 从位置零开始，`(key, ...args)` 中的 `args` 从位置一开始，
   此时 `args[0]` 和上例的 `rows` 取自同一位置。
 
@@ -1724,7 +1723,7 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
   说明了运行时类检查如何影响分支内的类型。CodeGraph 目前只在证明匹配的路径上记录实例类型。
 - *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
   CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
-  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里由分析目标选择工作范围，全局顺序和语言登记表确定执行顺序与参与者，阶段测试验证事实何时可用。
+  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里由分析目标选择工作范围，共享同步点和各适配器的编译计划确定执行顺序，阶段测试验证事实何时可用。
 - Douglas Thain 的 *Introduction to Compilers and Language Design* 第二版 §7.5–7.6 在名称解析后沿符号链接检查表达式。
   CodeGraph 把链接保存在本轮语义图中，求值时可直接读取，单文件 Facts 可跨轮复用。
 - *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。

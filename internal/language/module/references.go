@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (r Rules) references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for _, i := range g.MemberUses[path] {

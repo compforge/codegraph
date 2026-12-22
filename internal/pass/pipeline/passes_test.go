@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -214,11 +215,9 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), ir.AnalysisPlan{})
 	c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		switch step.name {
-		case "module targets":
+		// Each compiler prepares its own export rules. All module targets must
+		// be ready when the shared linker starts.
+		if step.name == "link exports" {
 			for path, want := range map[string]string{"app.js": "bridge.ts", "bridge.ts": "impl.tsx"} {
 				f := files[path]
 				if len(f.Imports) != 1 {
@@ -232,6 +231,11 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(c.Index.ImportTargets(ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("module resolution already published an import")
 			}
+		}
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		switch step.name {
 		case "exports":
 			if len(c.ExportRules) == 0 || len(c.Index.Exports) != 0 {
 				t.Fatalf("expected unlinked rules: %+v", c.ExportRules)
@@ -249,22 +253,21 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Names) != 0 {
 				t.Fatalf("expected bound item before name resolution: %+v", b)
 			}
-		case "calls":
-			sites := c.Calls["app.js"]
-			if len(sites) != 1 || len(sites[0].Targets) != 1 || sites[0].Targets[0].Target.Path != "impl.tsx" {
-				t.Fatalf("call did not follow re-export: %+v", sites)
-			}
 		}
+	}
+	sites := c.Calls["app.js"]
+	if len(sites) != 1 || len(sites[0].Targets) != 1 || sites[0].Targets[0].Target.Path != "impl.tsx" {
+		t.Fatalf("call did not follow re-export: %+v", sites)
 	}
 }
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.References, pass.Calls}
-	python := []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Names, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.References, pass.Calls}
-	typed := []pass.ID{pass.ModuleTargets, pass.Exports, pass.Imports, pass.Heritage, pass.Contracts, pass.Names, pass.Callables, pass.Inference, pass.References, pass.Calls}
-	for lang, want := range map[string][]pass.ID{
-		"go":         {pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles},
+	shared := []string{"module targets", "exports", "imports", "heritage", "names", "callables", "references", "calls"}
+	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "callables", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "contracts", "names", "callables", "inference", "references", "calls"}
+	for lang, want := range map[string][]string{
+		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles"},
 		"python":     python,
 		"javascript": shared,
 		"typescript": typed,
@@ -272,19 +275,15 @@ func TestLanguagePassPlans(t *testing.T) {
 		"gomod":      nil,
 	} {
 		c := Config{Lookup: language.Lookup}.start(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}, ""))
-		registered := c.units[0].passes
-		var got []pass.ID
-		for _, step := range c.passes() {
-			id := step.name
-			if id == pass.TypeRoles && lang != "go" {
-				t.Fatalf("unregistered pass in %s plan", lang)
-			}
-			if registered[id] != nil {
-				got = append(got, id)
+		plan := c.units[0].passes
+		var got []string
+		for _, steps := range [][]pass.Step{plan.Prepare, plan.Link, plan.Bind, plan.Calls, plan.Refine} {
+			for _, step := range steps {
+				got = append(got, step.Name)
 			}
 		}
-		if !slices.Equal(got, want) || len(got) != len(registered) {
-			t.Errorf("%s registered %d, ran in order %v, want %v", lang, len(registered), got, want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s steps %v, want %v", lang, got, want)
 		}
 	}
 }
@@ -1098,6 +1097,13 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 	const source = "export function use(x: any) { x.trim(); x.missing(); }"
 	const local = "class Local { trim() {} } export function run(x: Local) { x.trim() }"
 	c := startProgram(t, map[string]string{"a.ts": local, "b.tsx": source, "unrelated.js": "obj.trim()"})
+	var units [][]string
+	for _, u := range c.units {
+		units = append(units, u.scope.Names)
+	}
+	if !reflect.DeepEqual(units, [][]string{{"unrelated.js"}, {"a.ts", "b.tsx"}}) {
+		t.Fatalf("compiler units: %v", units)
+	}
 	calls := 0
 	c.Scope.Resolution.TypeScriptProvider = func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 		calls++
@@ -1133,7 +1139,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if step.name != pass.Inference {
+		if step.name != "inference" {
 			continue
 		}
 		start := strings.LastIndex(local, "trim")

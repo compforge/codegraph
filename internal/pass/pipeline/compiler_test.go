@@ -12,8 +12,8 @@ import (
 	"github.com/compforge/codegraph/internal/pass"
 )
 
-func fixedPasses(set pass.Set) func() pass.Set {
-	return func() pass.Set { return set }
+func fixedPasses(plan pass.Plan) func() pass.Plan {
+	return func() pass.Plan { return plan }
 }
 
 // +case=Structure-only compilation never initializes a language analysis.
@@ -21,7 +21,7 @@ func fixedPasses(set pass.Set) func() pass.Set {
 func TestStructureWithoutAnalysis(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}}, "")
 	config := Config{Plan: ir.AnalysisPlan{StructureOnly: true}, Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}, Lookup: func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: func() pass.Set { t.Fatal("initialized analysis during O0"); return nil }}
+		return adapters.Adapter{Passes: func() pass.Plan { t.Fatal("initialized analysis during O0"); return pass.Plan{} }}
 	}}
 	if _, err := config.Compile(t.Context(), scope); err != nil {
 		t.Fatal(err)
@@ -48,23 +48,29 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	owner, member := ir.DeclarationRef("a.probe", 1), ir.DeclarationRef("b.probe", 0)
 	var events []string
 	lookup := func(name string) adapters.Adapter {
-		passes := pass.Set{}
-		for _, id := range []pass.ID{pass.ControlFlow, pass.ReachingDefinitions, pass.ModuleTargets, pass.Exports, pass.Imports, pass.Receivers, pass.Heritage, pass.Contracts, pass.Names, pass.Signatures, pass.Callables, pass.GuardOperands, pass.FlowConditions, pass.TypeNarrowing, pass.Inference, pass.Members, pass.References, pass.Calls, pass.Arguments, pass.Dispatch, pass.TypeRoles} {
-			passes[id] = func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
-				events = append(events, string(id)+":"+name)
+		run := func(id string) pass.Step {
+			return pass.Step{Name: id, Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+				events = append(events, id+":"+name)
 				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
 					t.Fatal("missing language scope or shared organization")
 				}
-				if id == pass.Receivers && name == "beta" {
+				if id == "receivers" && name == "beta" {
 					g.Index.Add(ir.Edge{Source: owner, Target: member, Kind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
 				}
-				if id == pass.Contracts {
+				if id == "contracts" {
 					if got := g.Index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []ir.Ref{member}) {
 						t.Fatalf("receiver member unavailable: %v", got)
 					}
 				}
 				return nil
-			}
+			}}
+		}
+		passes := pass.Plan{
+			Prepare: []pass.Step{run("prepare")},
+			Link:    []pass.Step{run("receivers")},
+			Bind:    []pass.Step{run("contracts"), run("custom " + name)},
+			Calls:   []pass.Step{run("calls")},
+			Refine:  []pass.Step{run("roles")},
 		}
 		return adapters.Adapter{
 			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
@@ -81,7 +87,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	index := model.Index
-	want := []string{"organize:alpha", "organize:beta", "control flow:alpha", "control flow:beta", "reaching definitions:alpha", "reaching definitions:beta", "module targets:alpha", "module targets:beta", "exports:alpha", "exports:beta", "imports:alpha", "imports:beta", "receivers:alpha", "receivers:beta", "heritage:alpha", "heritage:beta", "contracts:alpha", "contracts:beta", "names:alpha", "names:beta", "signatures:alpha", "signatures:beta", "callables:alpha", "callables:beta", "guard operands:alpha", "guard operands:beta", "flow conditions:alpha", "flow conditions:beta", "type narrowing:alpha", "type narrowing:beta", "inference:alpha", "inference:beta", "members:alpha", "members:beta", "references:alpha", "references:beta", "calls:alpha", "calls:beta", "arguments:alpha", "arguments:beta", "dispatch:alpha", "dispatch:beta", "type roles:alpha", "type roles:beta"}
+	want := []string{
+		"organize:alpha", "organize:beta", "prepare:alpha", "prepare:beta",
+		"receivers:alpha", "receivers:beta", "contracts:alpha", "custom alpha:alpha",
+		"contracts:beta", "custom beta:beta", "calls:alpha", "calls:beta", "roles:alpha", "roles:beta",
+	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("pass barriers: %v", events)
 	}
@@ -105,7 +115,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
-	for _, id := range []string{"organize", "module targets", "control flow", "reaching definitions", "exports", "imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "guard operands", "flow conditions", "type narrowing", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles", "cancel", "nodes", "edges"} {
+	for _, id := range []string{"organize", "prepare", "link", "bind", "calls", "refine", "cancel", "nodes", "edges"} {
 		t.Run(id, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -124,6 +134,14 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				expected = context.Canceled
 			}
 			lookup := func(string) adapters.Adapter {
+				fail := []pass.Step{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
+				plan := map[string]pass.Plan{
+					"prepare": {Prepare: fail},
+					"link":    {Link: fail},
+					"bind":    {Bind: fail},
+					"calls":   {Calls: fail},
+					"refine":  {Refine: fail},
+				}[id]
 				return adapters.Adapter{
 					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
 						if id == "organize" {
@@ -131,11 +149,11 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 						}
 						return ir.Organization{}, nil
 					}),
-					Passes: fixedPasses(pass.Set{pass.ID(id): func(context.Context, *ir.Graph, []string, int) error { return failure }}),
+					Passes: fixedPasses(plan),
 				}
 			}
 			index, err := buildFixture(ctx, ir.NewBuildScope(files, ""), nodes, edges, 100, lookup)
-			if id == "reaching definitions" && (err == nil || !strings.Contains(err.Error(), "flow analysis: reaching definitions: probe: adapter failed")) {
+			if id == "bind" && (err == nil || !strings.Contains(err.Error(), "binding and inference: probe step: probe: adapter failed")) {
 				t.Fatalf("missing phase, pass or language context: %v", err)
 			}
 			if index != nil || !errors.Is(err, expected) {
@@ -204,15 +222,27 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 
 func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 	files := map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}, "b": {Path: "b", Language: "fixture"}}
+	imports := func(_ context.Context, g *ir.Graph, _ []string, limit int) error {
+		if limit < 2 {
+			return ir.ErrEvidenceLimit
+		}
+		e := ir.Edge{Source: ir.DocumentRef("a"), Target: ir.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
+		other := e
+		other.Basis = "second"
+		return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
+	}
+	checks := 0
+	check := func(_ context.Context, _ *ir.Graph, _ []string, limit int) error {
+		checks++
+		if limit != 0 {
+			t.Fatalf("stale evidence allowance %d", limit)
+		}
+		return nil
+	}
 	lookup := func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, limit int) error {
-			if limit < 2 {
-				return ir.ErrEvidenceLimit
-			}
-			e := ir.Edge{Source: ir.DocumentRef("a"), Target: ir.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
-			other := e
-			other.Basis = "second"
-			return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Link: []pass.Step{
+			{Name: "imports", Run: imports},
+			{Name: "check allowance", Run: check},
 		}})}
 	}
 	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 2, 1, 2, lookup)
@@ -221,6 +251,9 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 	}
 	if _, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 2, 1, 1, lookup); err == nil {
 		t.Fatal("evidence budget ignored")
+	}
+	if checks != 1 {
+		t.Fatalf("expected the second step only on success, ran %d times", checks)
 	}
 }
 
@@ -235,15 +268,15 @@ func TestCallsOnlyAdapter(t *testing.T) {
 	var observed bool
 	lookup := func(language string) adapters.Adapter {
 		if language == "producer" {
-			return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Imports: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+			return adapters.Adapter{Passes: fixedPasses(pass.Plan{Link: []pass.Step{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 				g.Index.Add(ir.Edge{Source: source, Target: target, Kind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
 				return nil
-			}})}
+			}}}})}
 		}
-		return adapters.Adapter{Passes: fixedPasses(pass.Set{pass.Calls: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Calls: []pass.Step{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
 			return nil
-		}})}
+		}}}})}
 	}
 	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files, ""), 5, 5, 5, lookup); err != nil || !observed {
 		t.Fatalf("observed=%v err=%v", observed, err)

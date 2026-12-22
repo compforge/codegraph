@@ -49,7 +49,7 @@ type NamespaceIndex struct {
 
 // +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
 // +link=component://docs/compiler.md
-func (r Rules) moduleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
 	if x.Modules == nil {
 		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)

@@ -83,8 +83,8 @@ CodeGraph 共享的是事实的表示、Pass 的输入输出和接入规则。�
 
 ### 符号与关系的逐步求精
 
-**共享能力可以持续积累，每次构建只推导当前目标需要的事实。** 多语言共享 Semantic IR，
-共用一条默认的 Semantic Analysis Pipeline。Language Adapter 声明参与哪些 Pass、提供哪些规则。
+**共享能力可以持续积累，每次构建只推导当前目标需要的事实。** 多语言共享 Semantic IR。
+Pipeline 负责跨编译单元同步和图投影。Language Adapter 通过 [pass.Plan](pass.md#编译顺序) 编排本单元的 SDK 查询和语义步骤。
 同一套符号身份、作用域、控制流、值来源、类型和证据模型支撑不同深度的分析。
 
 在 `const item = factory.open(); item.save()` 中，符号解析和关系分析相互促进。

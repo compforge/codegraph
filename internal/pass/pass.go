@@ -7,36 +7,24 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// ID identifies a pass. The constants below are language contribution points.
-type ID string
+// Plan holds the ordered work of one compiler between shared IR operations.
+// +spec=The adapter owns local order. Only the shared operations synchronize units.
+// +link=component://docs/pass.md#编译顺序
+type Plan struct {
+	Prepare []Step // before export linking
+	Link    []Step // before hierarchy indexing
+	Bind    []Step // before application classification
+	Calls   []Step // before dependency discovery
+	Refine  []Step // before role refinement
+}
 
-const (
-	ModuleTargets       ID = "module targets"
-	ControlFlow         ID = "control flow"
-	ReachingDefinitions ID = "reaching definitions"
-	Exports             ID = "exports"
-	Imports             ID = "imports"
-	Receivers           ID = "receivers"
-	Heritage            ID = "heritage"
-	Contracts           ID = "contracts"
-	Names               ID = "names"
-	Signatures          ID = "signatures"
-	Callables           ID = "callables"
-	GuardOperands       ID = "guard operands"
-	FlowConditions      ID = "flow conditions"
-	TypeNarrowing       ID = "type narrowing"
-	Inference           ID = "inference"
-	Members             ID = "members"
-	References          ID = "references"
-	Calls               ID = "calls"
-	Arguments           ID = "arguments"
-	Dispatch            ID = "dispatch"
-	TypeRoles           ID = "type roles"
-)
+type Step struct {
+	Name string
+	Run  Func
+}
 
 // Func receives the whole snapshot, the documents owned by this language,
 // and the remaining evidence allowance. Rules are registered before compilation.
 // +spec=Cross-pass state belongs to the semantic graph. Adapters are shared across builds.
 // +link=component://docs/compiler.md
 type Func func(ctx context.Context, graph *ir.Graph, paths []string, limit int) error
-type Set map[ID]Func

@@ -28,6 +28,9 @@ type Adapter struct {
 	Organizer Organizer
 	// Passes supplies optional snapshot analyses. Extraction and structure-only
 	// builds need no analysis state.
-	Passes   func() pass.Set
-	Describe func(string) Capability
+	Passes func() pass.Plan
+	// CompileAs groups dialects under a registered compiler without changing
+	// the language of the extracted documents.
+	CompileAs string
+	Describe  func(string) Capability
 }

@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (r Rules) callables(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (r Rules) Callables(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	resolver := callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding)}
 	bind := func(at ir.SourceLocation, basis string, blocked bool) error {
 		if err := ctx.Err(); err != nil {

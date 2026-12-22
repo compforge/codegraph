@@ -8,7 +8,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (r Rules) calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	files := g.Scope.Files
 	ns := &NamespaceIndex{g.Index, r.Policy}
 	resolver := callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding), selections: g.Selections}

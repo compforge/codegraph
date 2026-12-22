@@ -67,15 +67,28 @@ func (Adapter) NestedImport(imp ir.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
 
-func Passes() pass.Set {
+func Passes() pass.Plan {
 	rules := module.Rules{Policy: Adapter{}}
-	passes := rules.BasePasses()
-	passes[pass.ControlFlow] = flow.Lower
-	passes[pass.ReachingDefinitions] = flow.FindReachingDefinitions
-	passes[pass.Exports] = exports
-	passes[pass.GuardOperands] = rules.GuardOperands
-	passes[pass.FlowConditions] = flow.FindConditions
-	passes[pass.TypeNarrowing] = types.NarrowReceivers
-	passes[pass.Inference] = rules.Inference
-	return passes
+	return pass.Plan{
+		Prepare: []pass.Step{
+			{Name: "control flow", Run: flow.Lower},
+			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
+			{Name: "module targets", Run: rules.ModuleTargets},
+			{Name: "exports", Run: exports},
+		},
+		Link: []pass.Step{
+			{Name: "imports", Run: rules.Imports},
+			{Name: "heritage", Run: rules.Heritage},
+		},
+		Bind: []pass.Step{
+			{Name: "names", Run: rules.Names},
+			{Name: "callables", Run: rules.Callables},
+			{Name: "guard operands", Run: rules.GuardOperands},
+			{Name: "flow conditions", Run: flow.FindConditions},
+			{Name: "type narrowing", Run: types.NarrowReceivers},
+			{Name: "inference", Run: rules.Inference},
+			{Name: "references", Run: rules.References},
+		},
+		Calls: []pass.Step{{Name: "calls", Run: rules.Calls}},
+	}
 }

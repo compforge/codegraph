@@ -1106,7 +1106,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
 ## 语言接入
 
 [Adapter](../internal/language/adapters/adapter.go) 负责选择编译器、组织输入、投影单文件与项目事实，并声明能力边界。
-需要在共享分析中补充事实时，可通过 [pass.Func](../internal/pass/pass.go) 参与对应的分析阶段。
+在 [pass.Plan](../internal/pass/pass.go) 中安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
 具体语言规则集中在 [language/adapters](../internal/language/adapters)。
 共用的语法提取在 [frontend/syntax](../internal/frontend/syntax)，模块绑定在 [language/module](../internal/language/module)。
 [注册项](../internal/language/registry.go)声明实际能力、限制和[参与的 Pass](pass.md#语言如何选择-pass)，

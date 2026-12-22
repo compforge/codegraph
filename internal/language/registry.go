@@ -25,14 +25,14 @@ var registrations = []registration{
 	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe, Passes: sync.OnceValue(python.Passes)}},
 	ecmascriptRegistration("javascript"),
 	ecmascriptRegistration("typescript"),
-	ecmascriptRegistration("tsx"),
+	{"tsx", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
 	{"gomod", adapters.Adapter{Extractor: project.Extract, Organizer: project.Adapter{}, Describe: project.Describe}},
 	{"toml", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 	{"json", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 }
 
 func ecmascriptRegistration(language string) registration {
-	return registration{language, adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(func() pass.Set { return ecmascript.Passes(language) })}}
+	return registration{language, adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(func() pass.Plan { return ecmascript.Passes(language) })}}
 }
 func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
