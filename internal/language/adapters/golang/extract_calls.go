@@ -119,7 +119,7 @@ func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*as
 	defer delete(seen, id.Obj)
 	var types []goTypeExpression
 	add := func(e ast.Expr, isType bool, result int) {
-		if alias, ok := e.(*ast.Ident); ok && alias.Obj != nil {
+		if alias, ok := ast.Unparen(e).(*ast.Ident); ok && alias.Obj != nil {
 			types = append(types, goObjectTypeExpressions(alias, assignments, seen)...)
 			return
 		}

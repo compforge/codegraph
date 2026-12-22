@@ -101,6 +101,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		return nil
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
+		var declared *GoType
 		callee, args := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
@@ -121,6 +122,16 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				}
 				return nil
 			}
+			// +spec=Keep both the written type and the original selector.
+			// Either declaration may be missing from a partial snapshot.
+			// +link=component://docs/compiler.md#go-成员选择
+			if sel, ok := assignments.stableSource(id).(*ast.SelectorExpr); ok {
+				origins := goObjectTypeExpressions(id, assignments, map[*ast.Object]bool{})
+				if len(origins) == 1 && origins[0].IsType {
+					declared = describe(origins[0].Expr)
+				}
+				callee = sel
+			}
 		}
 		var inputs []*GoType
 		switch fn := callee.(type) {
@@ -133,7 +144,13 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				inputs = append(inputs, value(fn)...)
 			}
 		case *ast.SelectorExpr:
-			if qualifier, ok := fn.X.(*ast.Ident); ok && qualifier.Obj == nil {
+			qualifier, _ := ast.Unparen(fn.X).(*ast.Ident)
+			if qualifier != nil && seen[qualifier.Obj] {
+				// A self-update such as v = v.Next() supplies no new root.
+				return nil
+			}
+			operand := &GoType{Kind: "function_ref", Site: assignments.at(fn.Sel), Declared: declared, Name: fn.Sel.Name, Target: -1}
+			if qualifier != nil && qualifier.Obj == nil {
 				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
 				// +link=component://docs/languages.md#go
 				if fn.Sel.Name == "Clone" && slot == 0 && len(call.Args) == 1 && assignments.importsSlices(qualifier.Name) {
@@ -146,13 +163,11 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 					}
 					return types
 				}
-				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Module: qualifier.Name, Target: -1}}
+				operand.Module = qualifier.Name
 			} else {
-				inputs = project("member", fn.Sel.Name, value(fn.X))
-				if len(inputs) > 0 {
-					inputs[0].Site = assignments.at(fn.Sel)
-				}
+				operand.Inputs = value(fn.X)
 			}
+			inputs = []*GoType{operand}
 		default:
 			inputs = value(callee)
 		}

@@ -109,7 +109,9 @@ func belongsToModule(imported string, resolution ir.ResolutionContext) bool {
 // A mixed set of possible receiver types may still resolve inside the snapshot.
 func (e externalUses) receivers(types []*GoType) bool {
 	for _, t := range types {
-		if t == nil || !e.names[t.Module] && !e.receivers(t.Inputs) {
+		// An external callable can have a locally declared result.
+		// Leave that projection to the signature solver.
+		if t == nil || t.Declared != nil || !e.names[t.Module] && !e.receivers(t.Inputs) {
 			return false
 		}
 	}

@@ -1,12 +1,9 @@
 package golang
 
-import (
-	"context"
+import "github.com/compforge/codegraph/internal/ir"
 
-	"github.com/compforge/codegraph/internal/ir"
-)
-
-func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
+func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
 	var signature func(ir.Facts, *GoType) error
@@ -38,6 +35,11 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 			}
 			return nil
 		case "function_ref":
+			if hint.Declared != nil {
+				if err := signature(source, hint.Declared); err != nil {
+					return err
+				}
+			}
 			if hint.Bound {
 				if hint.Target >= 0 {
 					return declaration(ir.SourceRef(source.Path, hint.Target))
@@ -45,23 +47,31 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 				return nil
 			}
 			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
-			if b, ok := methods.graph.Callables[at]; ok {
-				for _, target := range b.Targets {
+			if checked := c.resultType(at, result.Result); checked.Structural.Shape != nil {
+				out = append(out, checked)
+				return nil
+			}
+			targets := methods.graph.Callables[at].Targets
+			// A copied package function has a name binding at the selector
+			// but the call itself is registered at the local alias.
+			if hint.Module != "" && len(targets) == 0 {
+				targets = methods.graph.Names[at].Targets
+			}
+			if len(targets) != 0 {
+				for _, target := range targets {
 					if err := declaration(target.Ref); err != nil {
 						return err
 					}
 				}
 				return nil
 			}
-			if hint.Module == "" || len(methods.namespaces.importedFiles(source)[hint.Module]) != 0 {
-				return nil
-			}
-			// A qualified identifier can also denote a method expression
-			// on a type declared in another file of this package.
 			fallthrough
 		case "member":
 			inputs := hint.Inputs
-			if hint.Kind == "function_ref" {
+			if hint.Module != "" {
+				if len(methods.namespaces.importedFiles(source)[hint.Module]) != 0 {
+					return nil
+				}
 				inputs = qualifierReceiver(hint.Module)
 			}
 			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)
@@ -85,17 +95,9 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 				continue
 			}
 
-			if typ.Bound {
-				if typ.Target >= 0 {
-					if err := declaration(ir.SourceRef(origin.Path, typ.Target)); err != nil {
-						return err
-					}
-				}
-			} else if typ.Name != "" {
-				for _, target := range goTypeTargets(origin, typ.Name, typ.Module, files, methods.namespaces) {
-					if err := declaration(target.Ref); err != nil {
-						return err
-					}
+			for _, target := range goNamedTypeRefs(origin, typ, files, methods.namespaces) {
+				if err := declaration(target); err != nil {
+					return err
 				}
 			}
 		}

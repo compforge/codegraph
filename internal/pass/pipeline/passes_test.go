@@ -443,11 +443,68 @@ func TestGoSignatureResultSlot(t *testing.T) {
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
 	}
+}
+
+// +case=The SDK substitutes the receiver argument before the result
+// flows through a callable whose own declaration is unavailable.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoSelectedResultIdentity(t *testing.T) {
+	const src = "package p; func use(c Client[Item]){var load Factory = c.Open; _, v := load(); v.Save()}"
+	c := startProgram(t, map[string]string{
+		"use.go":    src,
+		"client.go": "package p; type Client[T any] struct{}; func (Client[T]) Open()(int,*T){panic(0)}",
+		"item.go":   "package p; type Item struct{}; func (*Item) Save(){}",
+		"other.go":  "package p; type T struct{}; func (*T) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		start := strings.Index(src, "Save")
+		s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len("Save")}}]
+		if !s.Known || len(s.Members) != 1 || s.Members[0].Path != "item.go" || s.Members[0].Confidence != ir.Constrained {
+			t.Fatalf("instantiated result: %+v", s)
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
+// +case=The expression type and the declaring type of a promoted
+// member have separate identities, including through a pointer alias.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoCheckedReceiverIdentity(t *testing.T) {
+	const src = "package p; func use(in <-chan Alias){ (<-in).Save() }"
+	c := startProgram(t, map[string]string{
+		"use.go":  src,
+		"item.go": "package p; type Alias = *Item; type Item struct{Base}",
+		"base.go": "package p; type Base struct{}; func (Base) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		start := strings.Index(src, "Save")
+		s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len("Save")}}]
+		receiver := s.Receiver.Symbol.Anchor
+		if receiver.Path != "item.go" || c.Index.Entities[receiver].Name != "Item" || s.Receiver.Confidence != ir.Constrained ||
+			len(s.Members) != 1 || s.Members[0].Path != "base.go" || !s.Members[0].Inherited {
+			t.Fatalf("receiver and origin: %+v", s)
+		}
+		return
+	}
+	t.Fatal("missing members step")
 }
 
 func checkSourceMember(t *testing.T, c *compilation, path string, start int, target, owner, name string) {
