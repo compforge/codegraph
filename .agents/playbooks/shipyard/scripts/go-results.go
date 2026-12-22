@@ -233,7 +233,7 @@ func nested() []fixture {
 			for _, wrap := range []struct{ result, read string }{
 				{"%s", ""}, {"[]%s", "[0]"}, {"map[int]%s", "[0]"}, {"struct{Data %s}", ".Data"},
 			} {
-				for _, load := range []string{"load:=fac.Open[model.A]", "var load Factory=fac.Open[model.A]", "var load Factory=c.Field"} {
+				for _, load := range []string{"load:=fac.Open[model.A]", "var load Factory=fac.Open[model.A]", "var load Factory=c.Field", "var load Factory=c.Load"} {
 					for _, extra := range []string{"", "type Missing int;"} {
 						fixtures = append(fixtures, nestedCase(view, kind, wrap.result, wrap.read, load, extra))
 					}
@@ -247,7 +247,11 @@ func nested() []fixture {
 func nestedCase(view, kind, wrap, read, load, extra string) fixture {
 	const body = ";res:=load()%s; x:=res.Right[1].Value;x.Save();_=x.Name;y:=res.Left;y.Call();_=y.Code}"
 	const factory = `package fac;import . "example.org/ext";%s` +
-		"func Open[Y any]()%[2]s{panic(0)};type Client[Y any] struct{Field func()%[2]s}"
+		"func Open[Y any]()%[2]s{panic(0)};type Client[Y any] %s"
+	client := "struct{Field func()%s}"
+	if load == "var load Factory=c.Load" {
+		client = "interface{Load()%s}"
+	}
 	path := "app/app.go"
 	caller := `package app;import("example.org/fac";"example.org/model");func Use(c fac.Client[model.A]){`
 	if view == "test" {
@@ -271,9 +275,10 @@ func nestedCase(view, kind, wrap, read, load, extra string) fixture {
 	if strings.HasSuffix(kind, "alias") {
 		result = "Row[Y]"
 	}
+	result = fmt.Sprintf(wrap, result)
 	docs := []cg.Document{
 		document(path, caller+load+fmt.Sprintf(body, read)),
-		document("fac/fac.go", fmt.Sprintf(factory, box, fmt.Sprintf(wrap, result))),
+		document("fac/fac.go", fmt.Sprintf(factory, box, result, fmt.Sprintf(client, result))),
 		document("ext/ext.go", "package ext;"+imported+"type Remote struct{Code int};func(*Remote)Call(){}"),
 		document("model/model.go", "package model;type A struct{Name string};func(*A) Save(){};type B struct{Name string;Code int};func(*B) Save(){};func(*B)Call(){}"),
 	}

@@ -23,7 +23,7 @@ type methodIndex struct {
 
 	read        inference.ReadType
 	addressable map[*GoType]*GoType
-	scopes      map[ir.SourceLocation]signatureScope
+	parameters  map[ir.SourceLocation]ir.TypeParameter
 }
 
 func (m *methodIndex) lookup(ctx context.Context, roots []Ref, name string, includeTests bool, limit int) ([]ir.MethodTarget, error) {

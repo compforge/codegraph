@@ -60,7 +60,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 	if shape.Parameter != nil {
 		t.Parameter = *shape.Parameter
 	} else if len(bindings) > 0 {
-		t.Parameter = m.resultParameter(path, shape, bindings)
+		t.Parameter = m.parameters[ir.SourceLocation{Path: path, Span: shape.Site}]
 	}
 	if t.Parameter.Valid() {
 		addressable = addressable || shape.Pointer
@@ -91,7 +91,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
 	checker := newSelectorChecker(ctx, g.Index)
-	methods.scopes = map[ir.SourceLocation]signatureScope{}
+	methods.parameters = checker.params
 	// Negative facts are only consumed once the worklist has settled.
 	rejected := map[ir.ExpressionKey]bool{}
 	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {

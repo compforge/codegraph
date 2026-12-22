@@ -540,10 +540,12 @@ type Mid[X,Y any] struct{ *Client[Y,X] }
 type Outer[X,Y any] struct{ Mid[X,Y] }
 type Defined[X,Y any] Client[Y,X]
 type Layer[X,Y any] Defined[X,Y]
-type Wrapper[X,Y any] struct{ *Layer[X,Y] }`
+type Wrapper[X,Y any] struct{ *Layer[X,Y] }
+type Loader[A,B any] interface{ Load() Row[B] }
+type Source[X,Y any] interface{ Loader[Y,X] }`
 	const imported = `package app
 import ("example.org/factory";"example.org/model")
-func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other], w factory.Wrapper[model.Item,model.Other]){
+func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other], w factory.Wrapper[model.Item,model.Other], s factory.Source[model.Item,model.Other]){
 `
 	const samePackage = `package factory
 import "example.org/model"
@@ -560,6 +562,7 @@ func use(c *Client[int,model.Item]){
 		{"app/use.go", imported, "outer.Method"},
 		{"app/use.go", imported, "w.Field"},
 		{"app/use.go", imported, "w.Checked"},
+		{"app/use.go", imported, "s.Load"},
 		{"factory/use_test.go", samePackage, "Open[int,model.Item]"},
 		{"factory/use_test.go", samePackage, "c.Method"},
 	} {

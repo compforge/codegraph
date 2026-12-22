@@ -215,7 +215,8 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 
 缺少 `Missing` 的声明时，Go SDK 可能把 `Pair[Missing, *T]` 整体标为 `invalid type`。
 对于 `Open[model.Item]`，`Info.Uses` 和 `Info.Instances` 仍可能分别给出原函数与实参。
-适配器按需查询 `Func.Origin().Scope()`，只在原声明的签名范围内将类型参数映射到 IR 的实参槽位。
+适配器从 `Info.Uses` 取得返回类型中每个形参的声明身份，用 `TypeParam.Index()` 定位实参槽位。
+若无效别名让 SDK 跳过了部分类型实参，适配器在原包和原位置用 `types.CheckExpr` 单独检查这些标识符。
 调用点按生产文件和测试文件隔离。即使只有同包测试使用这个函数，也能从生产声明取回参数槽位。
 因此读取第二个分量时仍能找到 `model.Item`，而 `Missing` 的诊断会保留到补入声明为止。
 
@@ -224,7 +225,10 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 保留 `Row[T]` 的实参后，仍可在别名的声明文件里解析 `Pair`，再替换第二个实参。
 点导入引入的类型由 `Info.Uses` 确认，推导和成员选择共享该位置的绑定。
 
-方法从 SDK 选中的声明接收者取得实参。函数字段沿 `Selection.Index()` 指定的嵌入路径
+方法从 SDK 选中的声明接收者取得实参。具体方法可以重新命名接收者的形参，槽位归方法声明所有。
+接口方法直接使用声明该方法的接口形参。例如 `Source[X,Y]` 嵌入 `Loader[Y,X]` 时，
+`Loader[A,B]` 中的 `Load() Row[B]` 使用 `Loader` 的第二个实参，也就是 `Source` 的第一个实参。
+函数字段沿 `Selection.Index()` 指定的嵌入路径
 找到接收者，再沿底层类型的定义将实参映射到 SDK 选中的字段声明。
 例如 `Outer[X,Y]` 嵌入 `*Defined[X,Y]`，且 `type Defined[X,Y any] Client[Y,X]`，
 `Client` 的第二个参数对应 `Outer` 的第一个参数。容器和匿名结构体中 SDK 已确定的分量保留原有身份。
