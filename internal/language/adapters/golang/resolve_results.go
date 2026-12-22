@@ -3,24 +3,38 @@ package golang
 import "github.com/compforge/codegraph/internal/ir"
 
 func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
-	at := ir.SourceLocation{Path: f.Path, Span: result.Site}
-	checked := c.resultType(at, result.Result)
-	shape := typeShape(checked.Structural.Shape)
-	if shape != nil && !shape.partial {
+	// A variable has its own signature even when the initializer is
+	// unavailable. Its stable source can additionally supply type arguments.
+	var checked ir.Type
+	for _, site := range []Span{result.Callee, result.Site} {
+		if site.End == 0 {
+			continue
+		}
+		at := ir.SourceLocation{Path: f.Path, Span: site}
+		if shape := c.resultType(at, result.Result); shape != nil {
+			checked = structuralType(at.Path, shape)
+			if !shape.partial {
+				return ir.TypeSet{checked}, nil
+			}
+		}
+		applied, err := c.appliedResult(at, result.Result, methods)
+		if err != nil {
+			return nil, err
+		}
+		if applied.Known() {
+			return ir.TypeSet{applied}, nil
+		}
+	}
+	out, err := c.declaredResults(f, result, methods, limit)
+	if err == nil && len(out) == 0 && checked.Known() {
 		return ir.TypeSet{checked}, nil
 	}
-	applied, err := c.appliedResult(at, result.Result, methods)
-	if err != nil {
-		return nil, err
-	}
-	if applied.Known() {
-		// Keep the SDK's resolved components when filling a structural
-		// result. Named applications still need their own argument slots.
-		if declared := typeShape(applied.Structural.Shape); declared != nil && declared.Kind != "" {
-			applied.Structural.Shape = c.completeShape(shape, declared)
-		}
-		return ir.TypeSet{applied}, nil
-	}
+	return out, err
+}
+
+// Declarations and value flow are needed only when the checker could
+// not supply the requested result, e.g. an unavailable import or conflict.
+func (c *selectorChecker) declaredResults(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
 	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
@@ -122,39 +136,5 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 			return nil, err
 		}
 	}
-	if shape != nil {
-		if len(out) == 0 {
-			return ir.TypeSet{checked}, nil
-		}
-		for i, declared := range out {
-			out[i] = structuralType(declared.Structural.Path, c.completeShape(shape, typeShape(declared.Structural.Shape)))
-		}
-	}
 	return out, nil
-}
-
-// Fill missing fields and container slots in the declaring document.
-// Cache each pair to keep expression identities stable across iterations.
-func (c *selectorChecker) completeShape(checked, declared *GoType) *GoType {
-	if checked == nil {
-		return declared
-	}
-	if !checked.partial || declared == nil || checked.Kind != declared.Kind {
-		return checked
-	}
-	key := [2]*GoType{checked, declared}
-	if merged := c.merged[key]; merged != nil {
-		return merged
-	}
-	out := *checked
-	if checked.Kind == "struct" {
-		out.Fields = make(map[string]*GoType, len(checked.Fields))
-		for name, field := range checked.Fields {
-			out.Fields[name] = c.completeShape(field, declared.Fields[name])
-		}
-	}
-	out.Key = c.completeShape(checked.Key, declared.Key)
-	out.Element = c.completeShape(checked.Element, declared.Element)
-	c.merged[key] = &out
-	return &out
 }

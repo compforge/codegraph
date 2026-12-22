@@ -669,3 +669,109 @@ func use(){
 		}
 	}
 }
+
+// +case=An absent local function type leaves the SDK's original signature
+// available, including the defining file's dot import and the second slot.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoCallableSourceResults(t *testing.T) {
+	const factory = `package factory
+import . "example.org/model"
+type Loader func()(int, *Item)
+var Load Loader
+func Open()(int, *Item){panic(0)}`
+	for _, source := range []string{"factory.Open", "factory.Load", "callback"} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			src := `package app
+import "example.org/factory"
+func use(callback factory.Loader){
+ var f Missing = ` + source + `
+ load := f
+ _, x := load()
+ x.Save()
+ _=x.Name
+}`
+			g, _, err := codegraph.Build(t.Context(), "callable", []codegraph.Document{
+				{Path: "app/use.go", Content: []byte(src)},
+				{Path: "factory/open.go", Content: []byte(factory)},
+				{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string};func(*Item)Save(){};type Other struct{Name int};func(*Other)Save(){}")},
+			}, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkGoResultEdges(t, g, "app/use.go", 7, map[string]string{"calls Item.Save": "model/item.go", "reads Item.Name": "model/item.go"})
+		}
+	}
+}
+
+// +case=Recover one nested argument without losing an SDK-bound sibling.
+// A same-package test may be the only caller of the production signature.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoNestedApplicationResults(t *testing.T) {
+	const factory = `package factory
+import . "example.org/holder"
+type Row[Y any] = Box[*Remote,map[int]Pair[Missing,*Y]]
+func Open[Y any]() []Row[Y]{panic(0)}
+type Client[Y any] struct{ Load func() []Box[*Remote,map[int]Pair[Missing,*Y]] }`
+	for _, source := range []string{"Open[Item]", "c.Load"} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			src := `package factory
+import . "example.org/model"
+func use(c Client[Item]){
+ var load Factory = ` + source + `
+ row := load()[0]
+ x,y := row.Right[1].Value, row.Left
+ x.Save()
+ _=x.Name
+ y.Check()
+}`
+			b, _, err := buildTestBuilder(t.Context(), "nested", []codegraph.Document{
+				{Path: "factory/use_test.go", Content: []byte(src)},
+				{Path: "factory/open.go", Content: []byte(factory)},
+				{Path: "holder/box.go", Content: []byte("package holder;type Box[L,R any] struct{Left L;Right R};type Pair[K,V any]struct{Value V};type Remote struct{};func(*Remote)Check(){}")},
+				{Path: "model/item.go", Content: []byte("package model;type Item struct{Name int};func(*Item)Save(){};type Other struct{Name int};func(*Other)Save(){};func(*Other)Check(){}")},
+			}, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, loaded := range []bool{false, true} {
+				if loaded {
+					if _, err := addDocumentsSync(b, t.Context(), codegraph.Document{Path: "factory/key.go", Content: []byte("package factory;type Missing int")}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				checkGoResultEdges(t, b.Result(), "factory/use_test.go", 6, map[string]string{
+					"reads Box.Left": "holder/box.go", "reads Box.Right": "holder/box.go", "reads Pair.Value": "holder/box.go",
+					"calls Item.Save": "model/item.go", "reads Item.Name": "model/item.go", "calls Remote.Check": "holder/box.go",
+				})
+				missing := false
+				for _, d := range b.Report().Diagnostics {
+					if d.Location.Path == "factory/open.go" && d.Code == "unresolved_reference" && d.Message == "Missing" {
+						missing = true
+					}
+				}
+				if missing == loaded {
+					t.Fatal(source, level, loaded, b.Report().Diagnostics)
+				}
+			}
+		}
+	}
+}
+
+func checkGoResultEdges(t *testing.T, g *codegraph.Graph, path string, line int, want map[string]string) {
+	t.Helper()
+	for _, e := range g.Relations() {
+		if e.Location.Path != path || e.Location.Line < line || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
+			continue
+		}
+		n, _ := g.Node(e.Target)
+		key := string(e.Kind) + " " + n.QualifiedName
+		if want[key] != n.Location.Path || e.Confidence != codegraph.Constrained {
+			t.Fatal(e, n)
+		}
+		checkDependencyEvidence(t, g, e.ID)
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatal(want, g.Report().Diagnostics)
+	}
+}

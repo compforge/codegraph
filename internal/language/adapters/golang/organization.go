@@ -33,6 +33,7 @@ func exported(name string) bool {
 
 type NamespaceIndex struct {
 	*ir.Index
+	names  map[ir.SourceLocation]ir.NameBinding
 	byFile map[string]map[string][]string
 }
 

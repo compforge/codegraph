@@ -580,6 +580,37 @@ func use(){
 	t.Fatal("missing members step")
 }
 
+// +case=A non-generic receiver can fix the arguments of its underlying
+// type. Only the missing key is unknown after indexing a nested alias.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoNestedResultSelection(t *testing.T) {
+	const src = "package p; func use(c Local){var f Factory=c.Load; f()[0][1].Value.Save()}"
+	c := startProgram(t, map[string]string{
+		"use.go":    src,
+		"client.go": "package p; type Client[K,V any] struct{ Load func() []Row[V] }; type Local Client[Other,Item]",
+		"row.go":    "package p; type Row[T any]=map[int]Pair[Missing,*T]; type Pair[K,V any] struct{ Value V }",
+		"item.go":   "package p; type Item struct{}; func(*Item) Save(){}",
+		"other.go":  "package p; type Other struct{}; func(*Other) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for name, path := range map[string]string{"Load": "client.go", "Value": "row.go", "Save": "item.go"} {
+			start := strings.Index(src, name)
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len(name)}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != path || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("want %s in %s, got %+v", name, path, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=The SDK selects the same field for two defined types, but
 // their underlying applications bind different result arguments.
 // +link=component://docs/compiler.md#不完整的泛型结果
