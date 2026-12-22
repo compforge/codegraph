@@ -3,6 +3,12 @@ package golang
 import "github.com/compforge/codegraph/internal/ir"
 
 func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	at := ir.SourceLocation{Path: f.Path, Span: result.Site}
+	checked := c.resultType(at, result.Result)
+	shape := typeShape(checked.Structural.Shape)
+	if shape != nil && !shape.partial {
+		return ir.TypeSet{checked}, nil
+	}
 	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
@@ -47,10 +53,6 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 				return nil
 			}
 			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
-			if checked := c.resultType(at, result.Result); checked.Structural.Shape != nil {
-				out = append(out, checked)
-				return nil
-			}
 			targets := methods.graph.Callables[at].Targets
 			// A copied package function has a name binding at the selector
 			// but the call itself is registered at the local alias.
@@ -108,5 +110,33 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 			return nil, err
 		}
 	}
+	if shape != nil {
+		if len(out) == 0 {
+			return ir.TypeSet{checked}, nil
+		}
+		for i, declared := range out {
+			out[i] = structuralType(declared.Structural.Path, c.completeShape(shape, typeShape(declared.Structural.Shape)))
+		}
+	}
 	return out, nil
+}
+
+// A checked map key and value may have independent evidence. Fill only
+// missing branches and retain the declaring document for syntax names.
+func (c *selectorChecker) completeShape(checked, declared *GoType) *GoType {
+	if checked == nil {
+		return declared
+	}
+	if !checked.partial || declared == nil || checked.Kind != declared.Kind {
+		return checked
+	}
+	key := [2]*GoType{checked, declared}
+	if merged := c.merged[key]; merged != nil {
+		return merged
+	}
+	out := *checked
+	out.Key = c.completeShape(checked.Key, declared.Key)
+	out.Element = c.completeShape(checked.Element, declared.Element)
+	c.merged[key] = &out
+	return &out
 }

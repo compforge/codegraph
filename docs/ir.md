@@ -105,7 +105,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
 | [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |
 | [Signature](../internal/ir/signatures.go) | 按声明索引的[形参与结果类型](analysis.md#按需读取签名)，保留未知槽位及原始顺序。 |
-| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。当适配器能确定接收者操作非法或没有合法成员时，设置 `Known=true` 并保留空的 `Members`，禁止按名猜测。`Known=false` 表示证据不足。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 ## 使用位置与候选证据

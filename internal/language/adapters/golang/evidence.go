@@ -6,13 +6,15 @@ import (
 
 type GoType struct {
 	method             *methodSignature
-	Site               Span // identifier of a function or member operand
+	symbol             *ir.SymbolID // SDK-projected leaf, including inside a container from another file
+	Site               Span         // identifier of a function or member operand
 	Kind, Name, Module string
 	Parameter          *ir.TypeParameter  // lexical type parameter, independent of its spelling
 	Arguments          []*GoType          // explicit type arguments in source order
 	Pointer            bool               // pointer type or explicit address expression
 	Addressable        bool               // value can supply an implicit pointer receiver
 	Slice              bool               // a slice element remains addressable even for a temporary slice
+	partial            bool               // an SDK container has an unrepresented key or element
 	Fields             map[string]*GoType // field types of a structural receiver
 	Embedded           []*GoType          // direct struct embeddings, in the declaring document
 	Parameters         []*GoType          // direct named parameter types; nil for unsupported syntax
@@ -30,7 +32,7 @@ func (t *GoType) projected() bool {
 		return false
 	}
 	switch t.Kind {
-	case "result", "member", "element", "range_key", "range_value":
+	case "result", "member", "element", "receive", "range_key", "range_value":
 		return true
 	}
 	return false

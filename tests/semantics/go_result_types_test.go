@@ -200,6 +200,10 @@ func Use(ext sdk.Client) {
 				}
 				n, _ := g.Node(edge.Target)
 				if n.Location.Path == "sdk/client.go" && n.QualifiedName == "Client.Open" {
+					if edge.Confidence != codegraph.Constrained {
+						t.Fatal(level, edge)
+					}
+					checkDependencyEvidence(t, g, edge.ID)
 					open = open || edge.Kind == codegraph.Calls
 					continue
 				}
@@ -306,6 +310,163 @@ func Open()(int,*model.Local){panic(0)}`)},
 				t.Fatal(err)
 			}
 			check(true)
+		}
+	}
+}
+
+// +case=The SDK instance is attached to the function identifier. A
+// missing alias must not lose the key and value declarations of its result.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInstantiatedFunctionResults(t *testing.T) {
+	const src = `package app
+import ("example.org/factory"; "example.org/key"; "example.org/model")
+func Use(){
+ var f Factory = factory.Open[key.ID, model.Item]
+ load := (f)
+ _, groups := load()
+ for k, items := range groups {
+  k.Check()
+  items[0].Save()
+  _ = items[0].Name
+  items[0].Missing()
+ }
+}`
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		b, _, err := buildTestBuilder(t.Context(), "instances", []codegraph.Document{
+			{Path: "app/use.go", Content: []byte(src)},
+			{Path: "factory/open.go", Content: []byte("package factory; func Open[K comparable,T any]() (int,map[K][]*T) {panic(0)}")},
+			{Path: "key/id.go", Content: []byte("package key; type ID int; func(ID) Check(){}")},
+			{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string}; func(*Item) Save(){}")},
+		}, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(loaded bool) {
+			t.Helper()
+			g := b.Result()
+			want := map[string]string{"calls ID.Check": "key/id.go", "calls Item.Save": "model/item.go", "reads Item.Name": "model/item.go"}
+			for _, e := range g.Relations() {
+				if e.Location.Path != "app/use.go" || e.Location.Line < 8 || e.Kind != codegraph.Reads && e.Kind != codegraph.Calls {
+					continue
+				}
+				n, _ := g.Node(e.Target)
+				key := string(e.Kind) + " " + n.QualifiedName
+				if want[key] != n.Location.Path || e.Confidence != codegraph.Constrained {
+					t.Fatal(level, loaded, e, n)
+				}
+				checkDependencyEvidence(t, g, e.ID)
+				delete(want, key)
+			}
+			var absent, missing bool
+			for _, d := range g.Report().Diagnostics {
+				if d.Location.Path != "app/use.go" {
+					continue
+				}
+				switch d.Location.Line {
+				case 4:
+					absent = d.Code == "unresolved_reference" && d.Message == "Factory"
+				case 11:
+					missing = d.Code == "dynamic_call"
+				default:
+					t.Fatal(level, loaded, d)
+				}
+			}
+			if len(want) > 0 || absent == loaded || !missing {
+				t.Fatalf("%s loaded=%v missing=%v diagnostics=%+v", level, loaded, want, g.Report().Diagnostics)
+			}
+		}
+		check(false)
+		_, err = addDocumentsSync(b, t.Context(), codegraph.Document{Path: "app/types.go", Content: []byte(`package app; import ("example.org/key";"example.org/model"); type Factory func()(int,map[key.ID][]*model.Item)`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+	}
+}
+
+// +case=Receiving from a generic function result uses the instantiated
+// element type. A same-package namesake must not supply the call target.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInstantiatedChannelResult(t *testing.T) {
+	const src = `package app
+import "example.org/model"
+type T struct{}
+func(T) Save(){}
+func Stream[T any]() <-chan *T {panic(0)}
+func Use(){
+ var stream Factory = Stream[model.Item]
+ v := <-stream()
+ v.Save()
+}`
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "receive", []codegraph.Document{
+			{Path: "app/use.go", Content: []byte(src)},
+			{Path: "model/item.go", Content: []byte("package model; type Item struct{}; func(*Item) Save(){}")},
+		}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hits int
+		for _, e := range g.Relations() {
+			if e.Kind != codegraph.Calls || e.Location.Path != "app/use.go" || e.Location.Line != 9 {
+				continue
+			}
+			n, _ := g.Node(e.Target)
+			if n.QualifiedName != "Item.Save" || n.Location.Path != "model/item.go" || e.Confidence != codegraph.Constrained {
+				t.Fatal(level, e, n)
+			}
+			checkDependencyEvidence(t, g, e.ID)
+			hits++
+		}
+		if hits != 1 {
+			t.Fatal(level, hits, g.Report().Diagnostics)
+		}
+	}
+}
+
+// +case=Each map component keeps its own SDK evidence. Missing branches
+// can still use a concrete declaration in the factory's import scope.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoPartialMapComponents(t *testing.T) {
+	for _, tc := range []struct{ result, use, owner string }{
+		{"map[any]*T", "for _, x := range load(){ x.Save(); _=x.Name }", "Item"},
+		{"map[*T]any", "for x := range load(){ x.Save(); _=x.Name }", "Item"},
+		{"map[string]map[Unknown]*T", `for _, x := range load()["a"]{ x.Save(); _=x.Name }`, "Item"},
+		{"map[int]m.Box[m.Item]", "x:=load()[0]; x.Save(); _=x.Name", "Box"},
+	} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			src := `package app
+import "example.org/model"
+func Use(){ var load Factory = Open[model.Item]
+` + tc.use + "}"
+			decl := `package app; import m "example.org/model"; func Open[T any]() ` + tc.result + ` { panic(0) }`
+			g, _, err := codegraph.Build(t.Context(), "partial-map", []codegraph.Document{
+				{Path: "app/use.go", Content: []byte(src)},
+				{Path: "app/open.go", Content: []byte(decl)},
+				{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string};func(*Item) Save(){};type Box[A any] struct{Name string};func(Box[A]) Save(){}")},
+			}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]bool{"calls " + tc.owner + ".Save": true, "reads " + tc.owner + ".Name": true}
+			for _, e := range g.Relations() {
+				if e.Location.Path != "app/use.go" || e.Location.Line != 4 || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
+					continue
+				}
+				n, _ := g.Node(e.Target)
+				if n.QualifiedName == "Open" && e.Kind == codegraph.Calls {
+					continue
+				}
+				key := string(e.Kind) + " " + n.QualifiedName
+				if !want[key] || n.Location.Path != "model/item.go" || e.Confidence != codegraph.Constrained {
+					t.Fatal(level, tc.result, e, n)
+				}
+				checkDependencyEvidence(t, g, e.ID)
+				delete(want, key)
+			}
+			if len(want) != 0 {
+				t.Fatal(level, tc.result, want, g.Report().Diagnostics)
+			}
 		}
 	}
 }

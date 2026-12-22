@@ -30,9 +30,8 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			}
 			return types
 		case *ast.UnaryExpr:
-			// Receiving is not a reference to the channel itself.
 			if e.Op == token.ARROW {
-				return nil
+				return project("receive", "", value(e.X))
 			}
 			types := value(e.X)
 			if e.Op == token.AND {
@@ -102,6 +101,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
 		var declared *GoType
+		var site Span
 		callee, args := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
@@ -122,15 +122,20 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				}
 				return nil
 			}
-			// +spec=Keep both the written type and the original selector.
+			// +spec=Keep the written type and the original callable site.
 			// Either declaration may be missing from a partial snapshot.
 			// +link=component://docs/compiler.md#go-成员选择
-			if sel, ok := assignments.stableSource(id).(*ast.SelectorExpr); ok {
+			switch src := assignments.stableSource(id).(type) {
+			case *ast.Ident:
+				// Instances are keyed by the original identifier, while
+				// callable bindings belong to the use of the local copy.
+				site = assignments.at(src)
+			case *ast.SelectorExpr:
 				origins := goObjectTypeExpressions(id, assignments, map[*ast.Object]bool{})
 				if len(origins) == 1 && origins[0].IsType {
 					declared = describe(origins[0].Expr)
 				}
-				callee = sel
+				callee = src
 			}
 		}
 		var inputs []*GoType
@@ -149,7 +154,8 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				// A self-update such as v = v.Next() supplies no new root.
 				return nil
 			}
-			operand := &GoType{Kind: "function_ref", Site: assignments.at(fn.Sel), Declared: declared, Name: fn.Sel.Name, Target: -1}
+			site = assignments.at(fn.Sel)
+			operand := &GoType{Kind: "function_ref", Site: site, Declared: declared, Name: fn.Sel.Name, Target: -1}
 			if qualifier != nil && qualifier.Obj == nil {
 				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
 				// +link=component://docs/languages.md#go
@@ -174,7 +180,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		if len(inputs) == 0 {
 			return nil
 		}
-		return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
+		return []*GoType{{Kind: "result", Site: site, Inputs: inputs, Result: slot, Target: -1}}
 	}
 	return value(expr)
 }

@@ -34,7 +34,7 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 		selection := methods.graph.Selections[ir.SourceLocation{Path: f.Path, Span: selector.at}]
 		// An unnamed interface can have a signature without a source
 		// member. Keep speculative candidates only for untyped operands.
-		if selector.allowName && len(selection.Members) == 0 && (!selection.Known || len(selector.receivers) == 0) {
+		if selector.allowName && len(selection.Members) == 0 && !selection.Known {
 			fallback = append(fallback, selector.name)
 		}
 		for _, m := range selection.Members {
