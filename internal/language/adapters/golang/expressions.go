@@ -41,6 +41,9 @@ func (s *goSelector) bind(root Ref, path string, shape *GoType, outer ir.TypeMap
 	frame := &ir.Substitution{Owner: ir.SourceLocation{Path: root.Path, Span: decl.NameSpan}}
 	frame.Operands = make([]ir.Type, len(shape.Arguments))
 	for i, arg := range shape.Arguments {
+		if arg == nil {
+			continue
+		}
 		t, err := s.methods.projectedValue(path, arg, false, outer)
 		if err != nil {
 			return nil, err
@@ -154,6 +157,9 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			}
 			for _, value := range methods.receiverValues(source.Path, input) {
 				shape := typeShape(value.Structural.Shape)
+				if shape.structFile != "" && !lookup.visible(shape.structFile) {
+					continue
+				}
 				if field := shape.Fields[hint.Name]; field != nil && shape.Target < 0 {
 					if err := emit(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer, value.Bindings); err != nil {
 						return nil, false, err

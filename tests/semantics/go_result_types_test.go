@@ -433,6 +433,8 @@ func TestGoPartialMapComponents(t *testing.T) {
 		{"map[*T]any", "for x := range load(){ x.Save(); _=x.Name }", "Item"},
 		{"map[string]map[Unknown]*T", `for _, x := range load()["a"]{ x.Save(); _=x.Name }`, "Item"},
 		{"map[int]m.Box[m.Item]", "x:=load()[0]; x.Save(); _=x.Name", "Box"},
+		{"Boxes", "x:=load()[0]; x.Save(); _=x.Name", "Box"},
+		{"[]Keys[T]", "for x:=range load()[0]{ x.Save(); _=x.Name }", "Box"},
 	} {
 		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 			src := `package app
@@ -443,6 +445,7 @@ func Use(){ var load Factory = Open[model.Item]
 			g, _, err := codegraph.Build(t.Context(), "partial-map", []codegraph.Document{
 				{Path: "app/use.go", Content: []byte(src)},
 				{Path: "app/open.go", Content: []byte(decl)},
+				{Path: "app/aliases.go", Content: []byte(`package app; import b "example.org/model"; type Boxes = map[int]b.Box[b.Item]; type Keys[A any] = map[b.Box[A]]int`)},
 				{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string};func(*Item) Save(){};type Box[A any] struct{Name string};func(Box[A]) Save(){}")},
 			}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 			if err != nil {
@@ -467,6 +470,54 @@ func Use(){ var load Factory = Open[model.Item]
 			if len(want) != 0 {
 				t.Fatal(level, tc.result, want, g.Report().Diagnostics)
 			}
+		}
+	}
+}
+
+// +case=An applied argument may live in a third package, independently of
+// the generic result and factory. Hidden fields must stay package-local.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoAppliedResultArguments(t *testing.T) {
+	const src = `package app
+import ("example.org/model"; "example.org/factory")
+func Use(){
+ var load Factory = factory.Open[model.Item]
+ x:=load()[0].Value
+ x.Public.Save()
+ _=x.Public.Name
+ x.hidden.Save()
+}`
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, r, err := codegraph.Build(t.Context(), "applied", []codegraph.Document{
+			{Path: "app/use.go", Content: []byte(src)},
+			{Path: "factory/open.go", Content: []byte(`package factory
+import "example.org/holder"
+type Results[T any] = map[int]holder.Pair[any,*struct{Public *T; hidden *T}]
+func Open[T any]() Results[T]{panic(0)}`)},
+			{Path: "holder/pair.go", Content: []byte("package holder; type Pair[K,V any] struct{ Key K; Value V }")},
+			{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string}; func(*Item) Save(){}")},
+		}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"reads Pair.Value": "holder/pair.go", "calls Item.Save": "model/item.go", "reads Item.Name": "model/item.go"}
+		for _, e := range g.Relations() {
+			if e.Location.Path != "app/use.go" || e.Location.Line < 5 || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
+				continue
+			}
+			n, _ := g.Node(e.Target)
+			if n.QualifiedName == "Open" {
+				continue
+			}
+			key := string(e.Kind) + " " + n.QualifiedName
+			if e.Location.Line == 8 || want[key] != n.Location.Path || e.Confidence != codegraph.Constrained {
+				t.Fatal(level, e, n)
+			}
+			checkDependencyEvidence(t, g, e.ID)
+			delete(want, key)
+		}
+		if len(want) != 0 {
+			t.Fatal(level, want, r.Diagnostics)
 		}
 	}
 }

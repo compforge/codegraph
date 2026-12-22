@@ -89,24 +89,18 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if err := g.Values.Charge(len(members)); err != nil {
 		return false, err
 	}
-	receiver, _ := namedBase(selection.Recv())
-	g.Selections[at] = ir.Selection{Known: true, Members: members, Receiver: c.typeIdentity(receiver)}
+	g.Selections[at] = ir.Selection{Known: true, Members: members, Receiver: c.typeIdentity(selection.Recv())}
 	return true, nil
 }
 
 // The receiver of a promoted member and the member's declaring type
 // may be different. Retain the SDK expression's own named type in IR.
-func namedBase(t types.Type) (named *types.Named, pointer bool) {
+func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
 	t = types.Unalias(t)
 	if ptr, ok := t.(*types.Pointer); ok {
-		t, pointer = types.Unalias(ptr.Elem()), true
+		t = types.Unalias(ptr.Elem())
 	}
-	named, _ = t.(*types.Named)
-	return named, pointer
-}
-
-func (c *selectorChecker) typeIdentity(named *types.Named) ir.Type {
-	if named != nil {
+	if named, ok := t.(*types.Named); ok {
 		ref := c.decls[named.Obj().Pos()]
 		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
 			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
@@ -133,9 +127,8 @@ func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
 	return structuralType(at.Path, shape)
 }
 
-// Reuse shape identity across solver iterations. Named types terminate
-// descent, including recursive containers. Leave unsupported signatures
-// to the declaration-based projection with their original import scope.
+// Reuse shape identity across solver iterations. Follow type arguments,
+// never the underlying type of a named result, which can be recursive.
 func (c *selectorChecker) resultShape(t types.Type) *GoType {
 	t = types.Unalias(t)
 	if shape, ok := c.results[t]; ok {
@@ -164,20 +157,43 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 		if key != nil || elem != nil {
 			shape = &GoType{Kind: "map", Target: -1, Key: key, Element: elem, partial: key == nil || elem == nil || key.partial || elem.partial}
 		}
+	case *types.Pointer:
+		switch elem := types.Unalias(typ.Elem()).(type) {
+		case *types.Struct, *types.Named:
+			if base := c.resultShape(elem); base != nil {
+				view := *base
+				view.Pointer = true
+				shape = &view
+			}
+		}
+	case *types.Struct:
+		// Anonymous type arguments have no declaration identity. Field
+		// visibility still depends on their original package.
+		shape = &GoType{Kind: "struct", Target: -1, Fields: make(map[string]*GoType)}
+		if typ.NumFields() > 0 {
+			shape.structFile = c.fset.PositionFor(typ.Field(0).Pos(), false).Filename
+		}
+		for field := range typ.Fields() {
+			if !field.Embedded() && field.Name() != "_" {
+				shape.Fields[field.Name()] = c.resultShape(field.Type())
+			}
+		}
 	case *types.Basic:
 		// A built-in map key or value needs no declaration. A missing
 		// type recovered by the checker must still allow fallback.
 		if typ.Kind() != types.Invalid {
 			shape = &GoType{Bound: true, Target: -1}
 		}
-	default:
-		named, pointer := namedBase(t)
-		if named == nil || named.TypeArgs().Len() != 0 {
-			break
-		}
-		id := c.typeIdentity(named).Symbol
+	case *types.Named:
+		id := c.typeIdentity(typ).Symbol
 		if id.Anchor.IsDeclaration() {
-			shape = &GoType{Name: named.Obj().Name(), Bound: true, Target: id.Anchor.Declaration, Pointer: pointer, symbol: &id}
+			shape = &GoType{Name: typ.Obj().Name(), Bound: true, Target: id.Anchor.Declaration, symbol: &id}
+			// +spec=Keep each applied argument in its original slot, even
+			// when another argument has no projectable source identity.
+			// +link=component://docs/compiler.md#go-成员选择
+			for arg := range typ.TypeArgs().Types() {
+				shape.Arguments = append(shape.Arguments, c.resultShape(arg))
+			}
 		}
 	}
 	c.results[t] = shape
