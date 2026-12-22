@@ -15,7 +15,6 @@ import (
 // Only detached source identities leave this build. The extraction cache
 // never owns the FileSet or a package checked against another snapshot.
 type selectorChecker struct {
-	params    map[ir.SourceLocation]ir.TypeParameter
 	ctx       context.Context
 	index     *ir.Index
 	fset      *token.FileSet
@@ -29,9 +28,9 @@ type selectorChecker struct {
 }
 
 type functionInstance struct {
-	signature   *types.Signature
-	declaration Ref
-	arguments   *types.TypeList
+	signature *types.Signature
+	function  *types.Func
+	arguments *types.TypeList
 }
 
 type packageView struct {
@@ -41,7 +40,6 @@ type packageView struct {
 
 func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 	return &selectorChecker{
-		params:    map[ir.SourceLocation]ir.TypeParameter{},
 		ctx:       ctx,
 		index:     index,
 		fset:      token.NewFileSet(),
@@ -145,19 +143,18 @@ func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
 // +link=component://docs/compiler.md#go-成员选择
 func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex) (ir.Type, error) {
 	instance := c.instances[at]
-	target, owner, args := instance.declaration, instance.declaration, instance.arguments
+	fn, args := instance.function, instance.arguments
+	var target, owner Ref
 	if sel := c.selected[at]; sel != nil {
 		target = c.decls[sel.Obj().Pos()]
 		owner = target
-		recv := sel.Recv()
-		if fn, ok := sel.Obj().(*types.Func); ok {
-			recv = fn.Signature().Recv().Type()
-		} else if len(sel.Index()) != 1 {
-			// A promoted field belongs to the embedded type. The outer
-			// receiver's arguments do not necessarily match its slots.
-			return ir.Type{}, nil
+		var named *types.Named
+		fn, _ = sel.Obj().(*types.Func)
+		if fn != nil {
+			named = namedReceiver(fn.Signature().Recv().Type())
+		} else {
+			named = namedReceiver(selectionReceiver(sel))
 		}
-		named := namedReceiver(recv)
 		if named == nil {
 			return ir.Type{}, nil
 		}
@@ -165,6 +162,9 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 			owner = c.decls[named.Obj().Pos()]
 		}
 		args = named.TypeArgs()
+	} else if fn != nil {
+		target = c.decls[fn.Pos()]
+		owner = target
 	}
 	if !target.IsDeclaration() || !owner.IsDeclaration() || args.Len() == 0 {
 		return ir.Type{}, nil
@@ -179,13 +179,61 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 	}
 	param := c.index.Files[owner.Path].Declarations[owner.Declaration]
 	frame := ir.Substitution{Owner: ir.SourceLocation{Path: owner.Path, Span: param.NameSpan}}
+	if fn != nil {
+		methods.scopes[frame.Owner] = signatureScope{decl.SignatureSpan, fn.Origin().Scope()}
+	}
 	frame.Operands = make([]ir.Type, args.Len())
 	for i := range args.Len() {
 		if arg := c.resultShape(args.At(i)); arg != nil {
 			frame.Operands[i] = structuralType(at.Path, arg)
 		}
 	}
-	return methods.projectedValue(target.Path, sig.Results[slot], false, ir.TypeMapper{frame})
+	bindings := ir.TypeMapper{frame}
+	if fn == nil && (target.Path != owner.Path || decl.Parent != owner.Declaration) {
+		// +spec=Selection.Index stops at the receiver of the field. A
+		// defined type may reorder arguments on the way to its declaration.
+		// +link=component://docs/compiler.md#不完整的泛型结果
+		use := c.index.Files[at.Path]
+		lookup := goSelector{use: &use, name: decl.Name, files: c.index.Files, methods: methods, project: true}
+		root := goSelection{Ref: owner, frame: &frame, fieldsOnly: true}
+		matches, _, err := lookup.direct(c.ctx, root)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		if len(matches) != 1 || matches[0].Ref != target || matches[0].frame == nil {
+			return ir.Type{}, nil
+		}
+		bindings = matches[0].mapper()
+	}
+	return methods.projectedValue(target.Path, sig.Results[slot], false, bindings)
+}
+
+// +spec=The use site belongs to one package view. The parameter slot
+// belongs to the original declaration even when only tests use it.
+// +link=component://docs/compiler.md#不完整的泛型结果
+type signatureScope struct {
+	span  Span
+	scope *types.Scope
+}
+
+func (m *methodIndex) resultParameter(path string, shape *GoType, bindings ir.TypeMapper) ir.TypeParameter {
+	if shape.Site.End == 0 || shape.Module != "" {
+		return ir.TypeParameter{}
+	}
+	for _, frame := range bindings {
+		s := m.scopes[frame.Owner]
+		if s.scope == nil || path != frame.Owner.Path || shape.Site.Start < s.span.Start || shape.Site.End > s.span.End {
+			continue
+		}
+		name, ok := s.scope.Lookup(shape.Name).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		if param, ok := name.Type().(*types.TypeParam); ok {
+			return ir.TypeParameter{Owner: frame.Owner, Slot: param.Index()}
+		}
+	}
+	return ir.TypeParameter{}
 }
 
 // Reuse shape identity across solver iterations. Follow type arguments,
@@ -339,7 +387,6 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		return nil
 	}
 	info := types.Info{
-		Scopes:     map[ast.Node]*types.Scope{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Instances:  map[*ast.Ident]types.Instance{},
 		Uses:       map[*ast.Ident]types.Object{},
@@ -364,20 +411,6 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		at := ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(id.Name)}}
 		return at, strings.HasSuffix(pos.Filename, "_test.go") == view.tests
 	}
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			if c.ctx.Err() != nil {
-				return nil
-			}
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Type.Results == nil || fn.Type.TypeParams == nil && fn.Recv == nil {
-				continue
-			}
-			if owner, ok := site(fn.Name); ok {
-				c.recordParameters(owner, fn.Type.Results, info.Scopes[fn.Type])
-			}
-		}
-	}
 	for expr, selection := range info.Selections {
 		if c.ctx.Err() != nil {
 			return nil
@@ -398,7 +431,7 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		}
 		if at, ok := site(id); ok {
 			if fn, ok := info.Uses[id].(*types.Func); ok {
-				c.instances[at] = functionInstance{signature: sig, declaration: c.decls[fn.Pos()], arguments: instance.TypeArgs}
+				c.instances[at] = functionInstance{signature: sig, function: fn, arguments: instance.TypeArgs}
 			}
 		}
 	}
@@ -406,27 +439,18 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	return pkg
 }
 
-// An invalid application may have no Uses entry for any of its
-// operands. Resolve type parameter uses in the SDK's signature scope.
-func (c *selectorChecker) recordParameters(owner ir.SourceLocation, results *ast.FieldList, scope *types.Scope) {
-	if scope == nil {
-		return
+// Follow the SDK's embedding path to the receiver that owns the
+// selection. The final index identifies the field or method itself.
+func selectionReceiver(s *types.Selection) types.Type {
+	recv := s.Recv()
+	path := s.Index()
+	for _, i := range path[:len(path)-1] {
+		if ptr, ok := recv.Underlying().(*types.Pointer); ok {
+			recv = ptr.Elem()
+		}
+		recv = recv.Underlying().(*types.Struct).Field(i).Type()
 	}
-	for node := range ast.Preorder(results) {
-		id, ok := node.(*ast.Ident)
-		if !ok {
-			continue
-		}
-		name, ok := scope.Lookup(id.Name).(*types.TypeName)
-		if !ok {
-			continue
-		}
-		if param, ok := name.Type().(*types.TypeParam); ok {
-			start := c.fset.PositionFor(id.Pos(), false).Offset
-			use := ir.SourceLocation{Path: owner.Path, Span: Span{Start: start, End: start + len(id.Name)}}
-			c.params[use] = ir.TypeParameter{Owner: owner, Slot: param.Index()}
-		}
-	}
+	return recv
 }
 
 // +spec=An embedded interface can contribute several declarations for
@@ -438,16 +462,7 @@ func (c *selectorChecker) visitOrigins(s *types.Selection, visit func(types.Obje
 	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
 		return visit(s.Obj(), promoted)
 	}
-	// Follow exactly the struct fields selected by the checker. The last
-	// index belongs to the flattened method set, not an embedding path.
-	recv := s.Recv()
-	path := s.Index()
-	for _, i := range path[:len(path)-1] {
-		if ptr, ok := types.Unalias(recv).(*types.Pointer); ok {
-			recv = ptr.Elem()
-		}
-		recv = recv.Underlying().(*types.Struct).Field(i).Type()
-	}
+	recv := selectionReceiver(s)
 
 	seen := map[*types.Interface]bool{}
 	declared := map[token.Pos]bool{}

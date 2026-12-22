@@ -14,6 +14,11 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 		return nil, err
 	}
 	if applied.Known() {
+		// Keep the SDK's resolved components when filling a structural
+		// result. Named applications still need their own argument slots.
+		if declared := typeShape(applied.Structural.Shape); declared != nil && declared.Kind != "" {
+			applied.Structural.Shape = c.completeShape(shape, declared)
+		}
 		return ir.TypeSet{applied}, nil
 	}
 	ctx, files := c.ctx, methods.graph.Scope.Files
