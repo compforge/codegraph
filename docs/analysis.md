@@ -100,7 +100,7 @@ def choose(flag):
 
 `reaching definitions` 只需要文件内的位置和路径，因此可以先于 `exports` 运行。
 `exports` 用模块出口选择可转发的名称，`names` 将每次读取关联到已链接的导入项或局部声明。
-对于 `saved = f`，`callables` 读取赋值当时的 `f`，后面对 `f` 的重新赋值不会改变 `saved` 已经取得的函数。
+对于 Python 的 `saved = f`，`calls` 读取赋值当时的 `f`，后面对 `f` 的重新赋值不会改变 `saved` 已经取得的函数。
 见[阶段测试](../internal/pass/pipeline/reaching_test.go)和[调用与导出用例](../tests/semantics/python_reaching_test.go)。
 
 ### 局部值流
@@ -125,7 +125,7 @@ saved.save()
 
 适配器把写入和右值的源码位置记入 `ValueFlow.WriteSources`。到达定义完成后，
 `Graph.ValueSources` 按读取位置查询这些事实，保留右值原来的求值位置。
-`callables` 据此追踪函数候选，`inference` 在固定点求解中依赖每个右值的类型。
+Python 的 `calls` 据此追踪函数候选，`inference` 在固定点求解中依赖每个右值的类型。
 不同路径的类型可以合为联合类型。若存在未赋值路径、未知写入或尚无类型的来源，就不能只用已知分支发布结论。
 
 局部存储通常只在同一函数体内追踪。[闭包捕获](#闭包捕获)可以把稳定的来源传给延迟执行的读取。
@@ -1061,24 +1061,27 @@ export function run() {
 }
 ```
 
-`load()` 中的标识符指向局部变量，调用目标是另一个文件的函数。两条事实各自保留源码位置和依据。
+这个例子区分三份证据。名称 `load` 指向局部变量，调用 `load()` 需要函数来源，读取 `save` 需要接收者上的成员声明。
+TS / TSX 的 checker 在使用点选择成员。对直接调用的结果，适配器还会核对 checker 与名称绑定给出的函数身份。
+上例中的别名链仍是回归目标。仅凭签名可以推导类型时，具体调用目标仍可能未知。
 
-1. `names` 把 `load` 绑定到局部声明，把初始化表达式中的 `fetchItem` 绑定到导入的函数。
-2. `callables` 沿这两个绑定找到函数声明。函数的 `Signature` 已在定义环境中解析。
-3. `inference` 用函数声明查返回类型，得到 `Item`，再据此选择 `Item.save`。
-4. `calls` 分别消费函数值绑定和成员选择。投影后，`run` 读取 `load`，调用 `fetchItem` 和 `Item.save`。
+[模块语言](../internal/language/module/calls.go)在调用分类后读取已选中的成员和名称。
+已知方法直接提供目标。其余调用按需追踪[函数值来源](../internal/language/module/callables.go)，
+只在本轮分派中缓存结果。对 Python 的多条到达定义，沿 `ValueFlow.WriteSources` 找到每次赋值的右侧，
+所有分支都有依据时才合并并去重。遇到循环别名或未知来源就停止。
+[阶段测试](../internal/pass/pipeline/callable_values_test.go)覆盖完整和缺少导入文件的输入。每个最终目标只消耗一次调用证据预算。
 
-[模块语言](../internal/language/module/callables.go)按位置追踪不可变别名。对于可能重新赋值的函数变量，先从调用位置找到到达定义，
-再按 `ValueFlow.WriteSources` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
 Go 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
 `CallableBinding` 保存调用点的目标，`Call.CalleeSpan()` 区分计算得到的被调用表达式与其内部的调用。
 例如 `func(){ work() }()` 产生两条调用，外层调用指向函数字面量，字面量内部调用指向 `work`。
 [Go](../internal/language/adapters/golang/callables.go) 对具名函数保留多次赋值提供的候选，
 对字面量要求能直接定位表达式或通过[稳定的局部绑定](languages.md#go)追溯到它。
 需要接收者的调用仍由成员选择解析。表达式可以使用函数的签名，即使所在闭包没有可发布的调用归属。
-[阶段测试](../internal/pass/pipeline/passes_test.go)在生成调用边前检查函数候选与结果类型。
+Go 的 `callables` 在结果推导前建立候选，`inference` 和 `calls` 共用这份证据。
 
 ### 方法值与调用签名
+
+> 以下 TS 示例保留为回归目标。成员选择由 SDK 提供，调用目标取决于适配器实际提供的值来源。
 
 ```ts
 interface Service<T> { load(): T }
@@ -1095,7 +1098,7 @@ function run(s: Service<Item>, options: Options<Item>) {
 
 | 表达式 | 推导所用的事实 | 跨声明关系 |
 |---|---|---|
-| `s.load` | `callables` 在 `f` 的调用位置保留原始成员表达式。`inference` 选择方法，保留接收者的 `T → Item` 替换。 | 读取 `Service.load` |
+| `s.load` | checker 在读取处选择方法，实例化接收者的 `T → Item`。 | 读取 `Service.load` |
 | `f()` | 方法签名在调用点实例化，结果为 `Item`。若方法自身还有类型参数，由本次调用提供。 | 调用 `Service.load` |
 | `options.load()` | 属性的函数类型给出结果 `Item`，具体函数未知。 | 读取 `Options.load`，保留调用目标缺口 |
 | 两处 `.save()` | 各自的接收者类型均为 `Item`。 | 两个位置各自调用 `Item.save` |
@@ -1129,7 +1132,7 @@ saved().save()
 ```
 
 1. O1 从 `saved()` 沿复制链反向保留 `load` 的写入。[到达定义](#到达定义)在复制位置取值，后续改写不会改变 `saved`。
-2. `callables` 分别保留 `a.load`、`b.load` 的位置。`inference` 独立实例化两个签名，再合并结果为 `Row | Other`。
+2. 分别追踪 `a.load`、`b.load` 的来源。按接收者独立实例化两个签名，再合并结果为 `Row | Other`。
    只有每个分支都提供 `save` 时才能解析下游调用。条件表达式和具名回调使用同样的合并规则。
 3. `calls` 按声明去重，对 `Service.load` 只发一条调用边。某个分支只有签名时，保留可推导的结果，省略不完整的目标集合。
    反过来，目标全部已知但有返回类型未知时，保留目标，停止下游推导。
@@ -1374,17 +1377,11 @@ list().map(entry => entry.row).forEach(row => row.save())
 
 假设 `Entry.row` 的类型是 `Row`。要定位 `Row.save`，求解器先从 `forEach` 的形参反向请求
 `map` 的结果。`map` 需要知道回调的返回值，而 `entry.row` 又依赖 `entry` 的[期望类型](#上下文类型)。
-`list()` 提供的 `Entry[]` 足以让这条依赖链开始求解。
+TS / TSX 的 checker 从 `list()` 的 `Entry[]` 推导内联回调与具名回调的结果。
+[阶段测试](../internal/pass/pipeline/array_callbacks_test.go)验证两处选择指向同一源码成员。
+将 `project` 作为参数传给 `map` 不会产生直接调用它的边。
 
-- `control flow` 给直接传入的内联回调建立独立的返回摘要，用整个函数表达式的源码范围标识它。
-  这份事实只供分析使用，公开图中的调用仍归属外围声明。
-- `callables` 处理 `items.map(project)` 中的具名回调。它和普通调用共用名称绑定、别名与到达定义，
-  因此 O1 也会保留影响 `project` 的写入。传入函数值本身不会产生直接调用边。
-- `inference` 选定签名后，调用结果依赖调用点的类型实参，实参按签名约束读取回调结果。
-  显式输出类型实参优先，之后按回调的返回注解或可达返回表达式求值。未知结果不会回退到输入元素类型。
-  未消费的返回摘要无需执行类型推导。
-
-[库签名](#库签名实例化)对 `map` 的回调结果增加一层数组。
+旧版推导规则中，[库签名](#库签名实例化)对 `map` 的回调结果增加一层数组。
 flatMap 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
 例如回调返回 `Row[][]` 时，`map` 得到 `Row[][][]`，`flatMap` 得到 `Row[][]`。
 回调返回 `Promise<Row[]>` 时，两者都得到 `Promise<Row[]>[]`。

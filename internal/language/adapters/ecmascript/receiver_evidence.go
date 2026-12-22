@@ -1,4 +1,4 @@
-package module
+package ecmascript
 
 import (
 	"context"
@@ -7,13 +7,15 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
 // +spec=Only supply missing receiver proofs before reference binding.
 // Known selections and existing types keep their original meaning.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string, limit int, provider pkg.ReceiverProvider) error {
+func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int, rules module.Rules) error {
 	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
 		return err
 	}
@@ -75,6 +77,10 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 			targets[imp.Path] = target
 		}
 	}
+	provider := g.Scope.Resolution.TypeScriptProvider
+	if provider == nil {
+		provider = tsgo.New(tsgo.Project{})
+	}
 	results, err := provider(ctx, project, slices.Clone(sites))
 	if err != nil {
 		return err
@@ -83,7 +89,7 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 	if err != nil {
 		return err
 	}
-	resolver := r.values(ctx, g, limit)
+	lookup := rules.MemberLookup(ctx, g, limit)
 	for _, s := range sites {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -124,7 +130,7 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 			if proof.Class.Path != "" {
 				continue
 			}
-			t = r.Library.DeclarationType(proof.Builtin)
+			t = rules.Library.DeclarationType(proof.Builtin)
 		case "":
 			ref, found := targets.classes[sourceLocation(proof.Class)]
 			if !found {
@@ -139,7 +145,7 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		if len(v.Types) > 0 && !v.Types[0].SameType(t) {
 			return fmt.Errorf("conflicting receiver types in %s at byte %d", key.Path, key.Start)
 		}
-		sel, err := inference.Select(&g.Values, t, s.Name, resolver.selectProperty)
+		sel, err := inference.Select(&g.Values, t, s.Name, lookup)
 		if err != nil {
 			return err
 		}

@@ -101,7 +101,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ValueFlow](../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](analysis.md#局部值流)来源。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置记录[函数值来源](analysis.md#函数值绑定)。`Targets` 保存已知函数声明，`Operands` 保留尚待成员选择的操作数。 |
+| [CallableBinding](../internal/ir/bindings.go) | 记录[函数值来源](analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后直接写入 `CallSite.Targets`。 |
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
 | [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |

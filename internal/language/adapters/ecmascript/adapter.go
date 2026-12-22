@@ -14,7 +14,6 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/internal/pass"
-	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
 type Adapter struct{}
@@ -90,14 +89,12 @@ func Passes(language string) pass.Plan {
 	rules := module.Rules{Policy: Adapter{}, Library: Environment().Library}
 	bind := []pass.Step{
 		{Name: "names", Run: rules.Names},
-		{Name: "callables", Run: rules.Callables},
 		{Name: "references", Run: rules.References},
 	}
 	if language == "typescript" {
 		bind = []pass.Step{
 			{Name: "contracts", Run: methodRelations},
 			{Name: "names", Run: rules.Names},
-			{Name: "callables", Run: rules.Callables},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},
 		}
@@ -118,10 +115,6 @@ func Passes(language string) pass.Plan {
 
 func inferMembers(rules module.Rules) pass.Func {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-		provider := g.Scope.Resolution.TypeScriptProvider
-		if provider == nil {
-			provider = tsgo.New(tsgo.Project{})
-		}
-		return rules.ReceiverEvidence(ctx, g, paths, limit, provider)
+		return projectMembers(ctx, g, paths, limit, rules)
 	}
 }

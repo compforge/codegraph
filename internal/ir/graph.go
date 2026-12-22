@@ -45,7 +45,6 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
 		Flow: make(map[string]ControlFlow), Conditions: make(map[string]map[Span]FlowCondition),
 		Narrowed:   make(map[string]map[Span]Type),
-		Callables:  make(map[SourceLocation]CallableBinding),
 		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		OmittedMemberReads: make(map[string]map[int]bool),
 		MemberUses:         make(map[string][]int), Names: make(map[SourceLocation]NameBinding),

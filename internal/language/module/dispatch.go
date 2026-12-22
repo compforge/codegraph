@@ -21,7 +21,7 @@ func (fields StructFields) Dispatch(ctx context.Context, g *ir.Graph, paths []st
 	}
 	r := dispatchResolver{
 		fields:           fields,
-		callableResolver: callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding), selections: g.Selections},
+		callableResolver: newCallableResolver(ctx, g),
 		resolved:         make(map[valueRead][]dispatchProof),
 	}
 	for _, path := range paths {
@@ -344,6 +344,6 @@ func (r *dispatchResolver) actual(q valueRead) ([]bindingTarget, bool, error) {
 		targets, err := r.memberTargets(types.DirectField(receiver, field, true))
 		return targets, field.Declaration >= 0, err
 	}
-	b, err := r.operand(q.SourceLocation)
-	return b.Targets, false, err
+	targets, err := r.operand(q.SourceLocation)
+	return targets, false, err
 }

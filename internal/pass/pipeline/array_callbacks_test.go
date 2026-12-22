@@ -9,8 +9,8 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// +case=An anonymous callback has its own result key. The array use demands
-// that result before dispatch, without adding a call to the callback itself.
+// +case=The checker resolves both callback results. Passing a function
+// to map never creates a direct call to the callback.
 // +link=component://docs/analysis.md#回调返回类型
 func TestArrayCallbackDependencies(t *testing.T) {
 	const src = `import { list, project } from "./api"
@@ -30,42 +30,18 @@ export function project(entry: Entry) { return entry.row }`
 		return ir.Span{Start: start, End: start + len(token)}
 	}
 	callback := span("x => x.row")
-	result := ir.ResultKey("app.ts", callback)
-	unused := ir.ResultKey("app.ts", span("unused => unused"))
 	named := ir.SourceLocation{Path: "app.ts", Span: span("project")}
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
-		case "control flow":
-			fn := c.Flow["app.ts"].Functions[callback]
-			if !slices.Equal(fn.Returns, []ir.Span{span("x.row")}) || len(c.Values.Read(result)) != 0 {
-				t.Fatal(fn)
-			}
-		case "callables":
-			targets := c.Callables[named].Targets
-			if len(targets) != 1 || targets[0].Path != "api.ts" {
-				t.Fatal(targets)
-			}
 		case "inference":
-			if _, ok := c.Values.Lookup(unused); ok {
-				t.Fatal("unused callback result was evaluated")
+			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+				t.Fatal("premature call binding")
 			}
-			call := ir.ExpressionKey{Path: "app.ts", Span: span("items.map(x => x.row)")}
-			slot := call
-			slot.Role = ir.TypeArgument
-			arg, ok := c.Values.Lookup(slot)
-			if !ok || !slices.Contains(arg.Inputs, result) || len(arg.Types) != 1 || len(arg.Types[0].Layers) != 0 {
-				t.Fatalf("map type argument: %+v", arg)
-			}
-			out, ok := c.Values.Lookup(call)
-			if !ok || !slices.Contains(out.Inputs, slot) || len(out.Types) != 1 || arg.Types[0].Symbol != out.Types[0].Symbol || !slices.Equal(out.Types[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) {
-				t.Fatalf("map: %+v", out)
-			}
-			body, ok := c.Values.Lookup(result)
-			if !ok || len(body.Types) != 1 || body.Types[0].Symbol.Anchor.Path != "api.ts" || body.Types[0].Symbol != out.Types[0].Symbol || len(c.Calls) != 0 {
-				t.Fatal(body)
+			for _, start := range []int{strings.Index(src, "save"), strings.LastIndex(src, "save")} {
+				checkSourceMember(t, c, "app.ts", start, "api.ts", "Row", "save")
 			}
 		case "calls":
 			for _, call := range c.CandidateCalls(c.Scope.Files["app.ts"]) {

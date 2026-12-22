@@ -1,12 +1,61 @@
 package pipeline
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
+
+// +case=Module adapters publish the final call proof once. A missing
+// import in Partial Compilation must not leave a callable candidate.
+// +link=component://docs/analysis.md#函数值绑定
+func TestModuleCallableDispatch(t *testing.T) {
+	for _, tc := range []struct{ ext, app, lib string }{
+		{"ts", `import {work} from "./lib"; export function run(){ work() }`, `export function work() {}`},
+		{"py", "from lib import work\ndef run(): work()\n", "def work(): pass\n"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			for _, complete := range []bool{true, false} {
+				app, lib := "app."+tc.ext, "lib."+tc.ext
+				files := map[string]string{app: tc.app}
+				if complete {
+					files[lib] = tc.lib
+				}
+				c := startProgram(t, files)
+				checked := false
+				for _, step := range c.passes() {
+					before := c.ProofCount()
+					if err := step.run(t.Context()); err != nil {
+						t.Fatal(step.name, err)
+					}
+					if len(c.Callables) != 0 {
+						t.Fatal("unexpected intermediate callable", step.name)
+					}
+					if step.name != "calls" {
+						continue
+					}
+					checked = true
+					sites := c.Calls[app]
+					if len(sites) != 1 {
+						t.Fatal(sites)
+					}
+					got := sites[0]
+					if complete {
+						if len(got.Targets) != 1 || got.Targets[0].Target != ir.DeclarationRef(lib, 0) || got.Targets[0].Basis != "imported_binding" || c.ProofCount() != before+1 {
+							t.Fatalf("call %+v, proof delta %d", got, c.ProofCount()-before)
+						}
+					} else if len(got.Targets) != 0 || c.ProofCount() != before {
+						t.Fatalf("unproven call %+v", got)
+					}
+				}
+				if !checked {
+					t.Fatal("missing calls pass")
+				}
+			}
+		})
+	}
+}
 
 // +case=An extracted method depends on its receiver before calls are
 // published. A signature-only parameter supplies a result without a target.
@@ -30,33 +79,31 @@ export class Row{save(){}}`
 			t.Fatal(step.name, err)
 		}
 		switch step.name {
-		case "callables":
-			b := c.Callables[site("f")]
-			if len(b.Operands) != 1 || b.Operands[0] != site("s.load") || len(b.Targets) != 0 || len(c.Selections) != 0 {
-				t.Fatalf("method copy: %+v", b)
-			}
-			if _, ok := c.Callables[site("task")]; ok {
-				t.Fatal("signature supplied a target")
-			}
 		case "inference":
-			if len(c.Calls) != 0 {
-				t.Fatal("calls published before inference")
+			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+				t.Fatal("premature call binding")
 			}
-			key := func(token string) ir.ExpressionKey { return ir.ExpressionKey{Path: "app.ts", Span: site(token).Span} }
-			value := c.Values.Read(key("s.load"))
-			if len(value) != 1 || len(value[0].Bindings) == 0 || c.Index.Entities[value[0].Symbol.Anchor].Name != "load" {
-				t.Fatalf("unbound method: %+v", value)
+			checkSourceMember(t, c, "app.ts", site("load").Start, "model.ts", "Service", "load")
+			for _, start := range []int{strings.Index(src, "save"), strings.LastIndex(src, "save")} {
+				checkSourceMember(t, c, "app.ts", start, "model.ts", "Row", "save")
 			}
-			for call, source := range map[string]string{"f()": "s.load", "task()": "task"} {
-				fact, ok := c.Values.Lookup(key(call))
-				if !ok || !slices.Contains(fact.Inputs, key(source)) || len(fact.Types) != 1 || c.Index.Entities[fact.Types[0].Symbol.Anchor].Name != "Row" {
-					t.Fatalf("%s: %+v", call, fact)
+		case "calls":
+			var copied, signature bool
+			for call, expr := range c.CandidateCalls(c.Scope.Files["app.ts"]) {
+				switch expr.NameSpan {
+				case site("task").Span:
+					signature = len(call.Targets) == 0
+				case site("f").Span:
+					copied = len(call.Targets) == 1 && call.Targets[0].Target.Path == "model.ts" && c.Index.Entities[call.Targets[0].Target].Name == "load"
 				}
+			}
+			if !copied || !signature {
+				t.Fatalf("copied method resolved=%v, signature only=%v", copied, signature)
 			}
 			return
 		}
 	}
-	t.Fatal("missing inference")
+	t.Fatal("missing calls pass")
 }
 
 // +case=One selector keeps the original property for navigation and the

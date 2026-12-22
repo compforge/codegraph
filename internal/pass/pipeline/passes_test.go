@@ -263,9 +263,9 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []string{"module targets", "exports", "imports", "heritage", "names", "callables", "references", "calls"}
-	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "callables", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
-	typed := []string{"module targets", "exports", "imports", "heritage", "contracts", "names", "callables", "inference", "references", "calls"}
+	shared := []string{"module targets", "exports", "imports", "heritage", "names", "references", "calls"}
+	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "contracts", "names", "inference", "references", "calls"}
 	for lang, want := range map[string][]string{
 		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles"},
 		"python":     python,
@@ -478,7 +478,7 @@ func startProgram(t *testing.T, sources map[string]string) *compilation {
 	return Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
 }
 
-// +case=A local alias keeps its own identity while its callable supplies the result signature.
+// +case=An alias retains its own identity when the SDK selects a result member before dispatch.
 // +link=component://docs/compiler.md
 func TestCallableBeforeResultSelection(t *testing.T) {
 	const src = "import { fetchItem } from './model'; export function run() { const load = fetchItem; load().save() }"
@@ -489,7 +489,6 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		return ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + len(token)}}
 	}
 	load := site("load")
-	var fn ir.Ref
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
@@ -500,26 +499,17 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
 				t.Fatalf("local binding: %+v", b)
 			}
-		case "callables":
-			b := c.Callables[load]
-			if len(b.Targets) != 1 || b.Basis != "callable_binding" || len(c.Selections) != 0 || len(c.Calls) != 0 {
-				t.Fatalf("callable: %+v", b)
-			}
-			fn = b.Targets[0].Ref
-			if fn.Path != "model.ts" || c.Scope.Files[fn.Path].Declarations[fn.Declaration].Name != "fetchItem" {
-				t.Fatalf("wrong target: %+v", fn)
-			}
 		case "inference":
-			sel := c.Selections[site("save")]
-			if len(sel.Members) != 1 || sel.Receiver.Symbol != c.Signatures[fn].Results[0].Symbol || len(c.Calls) != 0 {
-				t.Fatalf("result selector: %+v", sel)
+			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+				t.Fatal("eager call binding")
 			}
+			checkSourceMember(t, c, "app.ts", site("save").Start, "model.ts", "Item", "save")
 		case "calls":
 			for call, expr := range c.CandidateCalls(c.Scope.Files[load.Path]) {
 				if expr.NameSpan != load.Span {
 					continue
 				}
-				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target != fn {
+				if call.Callee == nil || len(call.Callee.Targets) != 1 || call.Callee.Targets[0].Path != "app.ts" || len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Entities[call.Targets[0].Target].Name != "fetchItem" {
 					t.Fatalf("callee and function: %+v", call)
 				}
 				return

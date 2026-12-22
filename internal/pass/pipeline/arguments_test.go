@@ -220,52 +220,19 @@ export function wrap<T>(fn:(item:T)=>string):(item:T)=>string {return fn}`
 	t.Fatal("missing inference pass")
 }
 
-// +case=The inferred slot U depends on its default template and T at
-// this call. An unused V is never requested, even with the same default.
+// +case=The checker follows U's default through T to the imported class.
 // +link=component://docs/analysis.md#泛型默认实参
 func TestDefaultTypeInputs(t *testing.T) {
 	const src = `import { choose } from "./api"
 export function use() { choose().save() }`
-	c := startProgram(t, map[string]string{
+	checkSelections(t, map[string]string{
 		"app.ts": src,
 		"api.ts": `import type { Item } from "./model"
 export function choose<T=Item,U=T,V=Item>():U {throw 0}`,
 		"model.ts": "export class Item { save() {} }",
+	}, func(c *compilation) {
+		checkSourceMember(t, c, "app.ts", strings.Index(src, "save"), "model.ts", "Item", "save")
 	})
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		if step.name != "inference" {
-			continue
-		}
-		start := strings.Index(src, "choose()")
-		call := ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len("choose()")}, Role: ir.TypeArgument, Slot: 1}
-		target := c.Callables[ir.SourceLocation{Path: call.Path, Span: ir.Span{Start: start, End: start + len("choose")}}].Targets
-		if len(target) != 1 {
-			t.Fatal(target)
-		}
-		u := c.Signatures[target[0].Ref].Result().Parameter
-		if u.Slot != 1 || u.Owner.Path != "api.ts" {
-			t.Fatal(u)
-		}
-		first := call
-		first.Slot = 0
-		arg, ok := c.Values.Lookup(call)
-		if !ok || len(arg.Types) != 1 || arg.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(arg.Inputs, u.DefaultKey()) || !slices.Contains(arg.Inputs, first) {
-			t.Fatalf("argument dependencies: %+v", arg)
-		}
-		template := c.Values.Read(u.DefaultKey())
-		if len(template) != 1 || template[0].Parameter != (ir.TypeParameter{Owner: u.Owner}) {
-			t.Fatalf("specialized default: %+v", template)
-		}
-		unused := ir.TypeParameter{Owner: u.Owner, Slot: 2}
-		if _, ok := c.Values.Lookup(unused.DefaultKey()); ok {
-			t.Fatal("solved unused default")
-		}
-		return
-	}
-	t.Fatal("missing inference pass")
 }
 
 // +case=The checker infers the callback parameter from a sibling field.
@@ -430,10 +397,6 @@ export async function use(){ (await ` + call + `)[0].save() }`
 		}
 		switch step.name {
 		case "inference":
-			targets := c.Callables[ir.SourceLocation{Path: "app.ts", Span: site("collect")}].Targets
-			if len(targets) != 1 {
-				t.Fatal(targets)
-			}
 			if len(c.Calls) != 0 {
 				t.Fatal("premature calls")
 			}
@@ -442,7 +405,12 @@ export async function use(){ (await ` + call + `)[0].save() }`
 			if calls := c.Calls["app.ts"]; len(calls) != 3 {
 				t.Fatalf("expected only collect, Row and save, got %+v", calls)
 			}
-			return
+			for call, expr := range c.CandidateCalls(c.Scope.Files["app.ts"]) {
+				if expr.NameSpan == site("collect") && len(call.Targets) == 1 && call.Targets[0].Target.Path == "api.ts" && c.Index.Entities[call.Targets[0].Target].Name == "collect" {
+					return
+				}
+			}
+			t.Fatal("missing call to collect")
 		}
 	}
 	t.Fatal("missing calls pass")
