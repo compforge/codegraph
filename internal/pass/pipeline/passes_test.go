@@ -580,6 +580,31 @@ func use(){
 	t.Fatal("missing members step")
 }
 
+// +case=A test-only method shadows a promoted method only at test sites.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoSelectionViews(t *testing.T) {
+	const prod = "package p; type Base struct{}; func(Base) Save(){}; type Item struct{Base}; func use(v Item){v.Save()}"
+	const test = "package p; func(Item) Save(){}; func check(v Item){v.Save()}"
+	sources := map[string]string{"item.go": prod, "item_test.go": test}
+	c := startProgram(t, sources)
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name == "members" {
+			for path, src := range sources {
+				start := strings.LastIndex(src, "Save")
+				s := c.Selections[ir.SourceLocation{Path: path, Span: ir.Span{Start: start, End: start + 4}}]
+				if !s.Known || len(s.Members) != 1 || s.Members[0].Path != path || s.Members[0].Confidence != ir.Constrained {
+					t.Fatalf("want Save from %s, got %+v", path, s)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=The expression type and the declaring type of a promoted
 // member have separate identities, including through a pointer alias.
 // +link=component://docs/compiler.md#go-成员选择

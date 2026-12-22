@@ -531,22 +531,40 @@ type Pair[K,V any] struct{ Value V }
 type Row[T any] = Pair[Missing,*T]
 func Open[A,B any]() Row[B]{panic(0)}
 type Client[A,B any] struct{ Field func() Row[B] }
-func(*Client[X,Y]) Method() Row[Y]{panic(0)}`
-	for _, callee := range []string{"factory.Open[int,model.Item]", "c.Method", "c.Field"} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-			src := `package app
+func(*Client[X,Y]) Method() Row[Y]{panic(0)}
+type Mid[X,Y any] struct{ *Client[Y,X] }
+type Outer[X,Y any] struct{ Mid[X,Y] }`
+	const imported = `package app
 import ("example.org/factory";"example.org/model")
-func use(c *factory.Client[int,model.Item]){
- var original Factory = ` + callee + `
+func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other]){
+`
+	const samePackage = `package factory
+import "example.org/model"
+func use(c *Client[int,model.Item]){
+`
+	// +case=Promoted fields bind the embedded type's reordered arguments.
+	// A test-only caller retains its bindings when production adds a selector.
+	// +link=component://docs/compiler.md#不完整的泛型结果
+	for _, tc := range []struct{ path, header, callee string }{
+		{"app/use.go", imported, "factory.Open[int,model.Item]"},
+		{"app/use.go", imported, "c.Method"},
+		{"app/use.go", imported, "c.Field"},
+		{"app/use.go", imported, "outer.Field"},
+		{"app/use.go", imported, "outer.Method"},
+		{"factory/use_test.go", samePackage, "Open[int,model.Item]"},
+		{"factory/use_test.go", samePackage, "c.Method"},
+	} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			src := tc.header + ` var original Factory = ` + tc.callee + `
  load:=original
  x:=load().Value
  x.Save()
  _=x.Name
 }`
 			b, _, err := buildTestBuilder(t.Context(), "incomplete", []codegraph.Document{
-				{Path: "app/use.go", Content: []byte(src)},
+				{Path: tc.path, Content: []byte(src)},
 				{Path: "factory/open.go", Content: []byte(factory)},
-				{Path: "model/item.go", Content: []byte("package model;type Item struct{Name string};func(*Item)Save(){}")},
+				{Path: "model/item.go", Content: []byte("package model;type Item struct{Name string};func(*Item)Save(){};type Other struct{Name string};func(*Other)Save(){}")},
 			}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
@@ -556,13 +574,13 @@ func use(c *factory.Client[int,model.Item]){
 				g := b.Result()
 				want := map[string]bool{"calls Item.Save": true, "reads Item.Name": true}
 				for _, e := range g.Relations() {
-					if e.Location.Path != "app/use.go" || e.Location.Line < 7 || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
+					if e.Location.Path != tc.path || e.Location.Line < 7 || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
 						continue
 					}
 					n, _ := g.Node(e.Target)
 					key := string(e.Kind) + " " + n.QualifiedName
 					if !want[key] || n.Location.Path != "model/item.go" || e.Confidence != codegraph.Constrained {
-						t.Fatal(level, callee, loaded, e, n)
+						t.Fatal(level, tc.callee, loaded, e, n)
 					}
 					checkDependencyEvidence(t, g, e.ID)
 					delete(want, key)
@@ -572,15 +590,21 @@ func use(c *factory.Client[int,model.Item]){
 					if d.Location.Path == "factory/open.go" && d.Message == "Missing" && d.Code == "unresolved_reference" {
 						missing = true
 					}
-					if d.Location.Path == "app/use.go" && d.Location.Line >= 7 {
-						t.Fatal(level, callee, loaded, d)
+					if d.Location.Path == tc.path && d.Location.Line >= 7 {
+						t.Fatal(level, tc.callee, loaded, d)
 					}
 				}
 				if len(want) > 0 || missing == loaded {
-					t.Fatal(level, callee, loaded, want, g.Report().Diagnostics)
+					t.Fatal(level, tc.callee, loaded, want, g.Report().Diagnostics)
 				}
 			}
 			check(false)
+			if tc.header == samePackage {
+				if _, err = addDocumentsSync(b, t.Context(), codegraph.Document{Path: "factory/extra.go", Content: []byte("package factory;func extra(c Client[int,int]){_=c.Field}")}); err != nil {
+					t.Fatal(err)
+				}
+				check(false)
+			}
 			if _, err = addDocumentsSync(b, t.Context(), codegraph.Document{Path: "factory/key.go", Content: []byte("package factory;type Missing string")}); err != nil {
 				t.Fatal(err)
 			}
