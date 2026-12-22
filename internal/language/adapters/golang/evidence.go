@@ -19,6 +19,7 @@ type GoType struct {
 	Results            []*GoType          // declared result types in signature order
 	Result             int                // selected result of a call projection
 	Element, Key       *GoType            // container element and map key types
+	Declared           *GoType            // written signature of a stable callable, independent of its source
 	Inputs             []*GoType          // operands of member, container and call-result projections
 	Target             int                // same-file declaration, -1 when not represented
 	Bound              bool               // a lexical binding shadows package-level names

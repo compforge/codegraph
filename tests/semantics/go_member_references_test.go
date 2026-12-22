@@ -442,3 +442,29 @@ func TestGoInterfaceOriginBudget(t *testing.T) {
 		}
 	}
 }
+
+// +case=Anonymous methods with no declaration in the graph do not
+// exhaust the evidence available for the one mapped interface method.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInterfaceOriginEvidence(t *testing.T) {
+	const prefix = "package app; type A interface{Run()}; type Both interface{A;"
+	const suffix = "}; func Use(x Both){x.Run()}"
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
+		docs := []codegraph.Document{{Path: "app/app.go", Content: []byte(prefix + suffix)}}
+		opts.Analysis.Evidence = 24 // Includes headroom for temporary candidates during binding.
+		_, baseline, err := codegraph.Build(t.Context(), "single", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs[0].Content = []byte(prefix + strings.Repeat("interface{Run()};", 12) + suffix)
+		g, report, err := codegraph.Build(t.Context(), "embedded", docs, opts)
+		if err != nil {
+			t.Fatal(level, err)
+		}
+		rows := query(t, g, "MATCH (:Function {name:'Use'})-[:calls]->(:Method {name:'Run'}) RETURN 1", nil)
+		if len(rows) != 1 || report.Analysis.Evidence != baseline.Analysis.Evidence {
+			t.Fatalf("%s calls=%d evidence=%d want=%d", level, len(rows), report.Analysis.Evidence, baseline.Analysis.Evidence)
+		}
+	}
+}

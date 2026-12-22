@@ -228,3 +228,84 @@ func Use(ext sdk.Client) {
 		check(true)
 	}
 }
+
+// +case=An absent function type does not erase the instantiated signature
+// of its initializer. Adding the declaration clears only the type gap.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoPartialCallableSignatures(t *testing.T) {
+	const src = `package app
+import ("example.org/factory"; "example.org/model")
+func Use(c factory.Client[model.Local]) {
+ var original Factory = SOURCE
+ load := (original)
+ _, item := load()
+ item.Save()
+ _ = item.Name
+ item.Missing()
+}`
+	for _, source := range []string{"factory.Open", "c.Open", "c.Callback"} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			b, _, err := buildTestBuilder(t.Context(), "signature", []codegraph.Document{
+				{Path: "app/use.go", Content: []byte(strings.Replace(src, "SOURCE", source, 1))},
+				{Path: "factory/client.go", Content: []byte(`package factory
+import "example.org/model"
+type Client[T any] struct{ Callback func()(int,*T) }
+func (Client[T]) Open()(int,*T){panic(0)}
+func Open()(int,*model.Local){panic(0)}`)},
+				{Path: "model/item.go", Content: []byte("package model; type Local struct{Name string}; func(*Local) Save(){}")},
+			}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(loaded bool) {
+				t.Helper()
+				g := b.Result()
+				want := map[string]bool{"calls Local.Save": true, "reads Local.Name": true}
+				for _, edge := range g.Relations() {
+					if edge.Location.Path != "app/use.go" || edge.Kind != codegraph.Calls && edge.Kind != codegraph.Reads {
+						continue
+					}
+					n, _ := g.Node(edge.Target)
+					if n.Location.Path != "model/item.go" {
+						continue
+					}
+					key := string(edge.Kind) + " " + n.QualifiedName
+					if !want[key] || edge.Confidence != codegraph.Constrained {
+						t.Fatal(source, level, edge, n)
+					}
+					checkDependencyEvidence(t, g, edge.ID)
+					delete(want, key)
+				}
+				gaps := g.Report().Diagnostics
+				var missingType, missingMember bool
+				for _, gap := range gaps {
+					if gap.Location.Path != "app/use.go" {
+						continue
+					}
+					switch gap.Location.Line {
+					case 4:
+						missingType = gap.Code == "unresolved_reference" && gap.Message == "Factory"
+					case 6:
+						// A field signature does not establish the callback target.
+						if source != "c.Callback" || gap.Code != "dynamic_call" {
+							t.Fatal(source, level, gap)
+						}
+					case 9:
+						missingMember = gap.Code == "dynamic_call"
+					default:
+						t.Fatal(source, level, gap)
+					}
+				}
+				if len(want) != 0 || missingType == loaded || !missingMember {
+					t.Fatalf("%s %s loaded=%v missing=%v gaps=%+v", source, level, loaded, want, gaps)
+				}
+			}
+			check(false)
+			_, err = addDocumentsSync(b, t.Context(), codegraph.Document{Path: "app/alias.go", Content: []byte(`package app; import "example.org/model"; type Factory func()(int,*model.Local)`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(true)
+		}
+	}
+}

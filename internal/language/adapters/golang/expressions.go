@@ -78,12 +78,16 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	methods := methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
+	checker := newSelectorChecker(ctx, g.Index)
 	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 		step := *methods
 		step.read = read
-		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, &step, limit)
+		hint := typeShape(site.Shape)
+		if hint.Kind == "result" {
+			return checker.callResultTypes(files[site.Path], hint, &step, limit)
+		}
+		return inferReceiver(ctx, files[site.Path], hint, files, &step, limit)
 	}
-	checker := newSelectorChecker(ctx, g.Index)
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
 		if selected, err := checker.project(g, ir.SourceLocation{Path: f.Path, Span: at}, limit); err != nil || selected {
 			return err
@@ -108,9 +112,6 @@ func (m *methodIndex) receiverValues(path string, hint *GoType) ir.TypeSet {
 }
 
 func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
-	if hint.Kind == "result" {
-		return goCallResultTypes(ctx, source, hint, files, methods, limit)
-	}
 	var out ir.TypeSet
 	emit := func(path string, shape *GoType, addressable bool, bindings ir.TypeMapper) error {
 		t, err := methods.projectedValue(path, shape, addressable, bindings)

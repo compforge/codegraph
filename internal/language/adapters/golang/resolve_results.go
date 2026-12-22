@@ -1,12 +1,9 @@
 package golang
 
-import (
-	"context"
+import "github.com/compforge/codegraph/internal/ir"
 
-	"github.com/compforge/codegraph/internal/ir"
-)
-
-func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
+func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
 	var signature func(ir.Facts, *GoType) error
@@ -38,6 +35,11 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 			}
 			return nil
 		case "function_ref":
+			if hint.Declared != nil {
+				if err := signature(source, hint.Declared); err != nil {
+					return err
+				}
+			}
 			if hint.Bound {
 				if hint.Target >= 0 {
 					return declaration(ir.SourceRef(source.Path, hint.Target))
@@ -45,6 +47,10 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 				return nil
 			}
 			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
+			if checked := c.resultType(at, result.Result); checked.Structural.Shape != nil {
+				out = append(out, checked)
+				return nil
+			}
 			targets := methods.graph.Callables[at].Targets
 			// A copied package function has a name binding at the selector
 			// but the call itself is registered at the local alias.

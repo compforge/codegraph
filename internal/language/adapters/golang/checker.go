@@ -22,6 +22,7 @@ type selectorChecker struct {
 	decls    map[token.Pos]Ref
 	packages map[packageView]*types.Package
 	selected map[ir.SourceLocation]*types.Selection
+	results  map[types.Type]ir.Type
 }
 
 type packageView struct {
@@ -38,6 +39,7 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		decls:    map[token.Pos]Ref{},
 		packages: map[packageView]*types.Package{},
 		selected: map[ir.SourceLocation]*types.Selection{},
+		results:  map[types.Type]ir.Type{},
 	}
 }
 
@@ -56,21 +58,26 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if selection == nil {
 		return false, nil
 	}
-	origins, inherited, err := c.origins(selection, limit)
-	if err != nil {
-		return false, err
-	}
-	members := make([]ir.MethodTarget, 0, len(origins))
-	for _, obj := range origins {
+	var members []ir.MethodTarget
+	err := c.visitOrigins(selection, func(obj types.Object, inherited bool) error {
 		ref := c.decls[obj.Pos()]
 		if !ref.IsDeclaration() {
-			continue
+			return nil
 		}
 		d := c.index.Files[ref.Path].Declarations[ref.Declaration]
 		if d.Name != obj.Name() || d.Kind != "method" && d.Kind != "field" {
-			continue
+			return nil
+		}
+		// An anonymous embedding may have a method but no graph declaration.
+		// Only mapped candidates consume the remaining evidence budget.
+		if len(members) >= limit {
+			return ErrEdgeLimit
 		}
 		members = append(members, ir.MethodTarget{BindingTarget: bindingTarget{Ref: ref, Confidence: ir.Constrained}, Inherited: inherited})
+		return nil
+	})
+	if err != nil {
+		return false, err
 	}
 	if len(members) == 0 {
 		return false, nil
@@ -78,24 +85,64 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if err := g.Values.Charge(len(members)); err != nil {
 		return false, err
 	}
-	g.Selections[at] = ir.Selection{Known: true, Members: members, Receiver: c.receiverType(selection.Recv())}
+	receiver, _ := namedBase(selection.Recv())
+	g.Selections[at] = ir.Selection{Known: true, Members: members, Receiver: c.typeIdentity(receiver)}
 	return true, nil
 }
 
 // The receiver of a promoted member and the member's declaring type
 // may be different. Retain the SDK expression's own named type in IR.
-func (c *selectorChecker) receiverType(t types.Type) ir.Type {
+func namedBase(t types.Type) (named *types.Named, pointer bool) {
 	t = types.Unalias(t)
 	if ptr, ok := t.(*types.Pointer); ok {
-		t = types.Unalias(ptr.Elem())
+		t, pointer = types.Unalias(ptr.Elem()), true
 	}
-	if named, ok := t.(*types.Named); ok {
+	named, _ = t.(*types.Named)
+	return named, pointer
+}
+
+func (c *selectorChecker) typeIdentity(named *types.Named) ir.Type {
+	if named != nil {
 		ref := c.decls[named.Obj().Pos()]
 		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
 			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
 		}
 	}
 	return ir.Type{}
+}
+
+// +spec=The selected signature already has receiver type arguments
+// substituted, including for callable fields. Keep each result slot in
+// the defining document and reuse its shape across worklist iterations.
+// +link=component://docs/compiler.md#go-成员选择
+func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
+	sel := c.selected[at]
+	if sel == nil {
+		return ir.Type{}
+	}
+	sig, _ := sel.Type().Underlying().(*types.Signature)
+	if sig == nil || slot >= sig.Results().Len() {
+		return ir.Type{}
+	}
+	t := types.Unalias(sig.Results().At(slot).Type())
+	if result, ok := c.results[t]; ok {
+		return result
+	}
+	// The structural path still owns containers and applied result types.
+	named, pointer := namedBase(t)
+	if named == nil || named.TypeArgs().Len() != 0 {
+		return ir.Type{}
+	}
+	result := c.typeIdentity(named)
+	ref := result.Symbol.Anchor
+	if !ref.IsDeclaration() {
+		return ir.Type{}
+	}
+	result.Structural = ir.ExpressionKey{Path: ref.Path, Shape: &GoType{
+		Name: named.Obj().Name(), Bound: true, Target: ref.Declaration, Pointer: pointer,
+	}}
+	c.results[t] = result
+	return result
 }
 
 // +spec=An import must resolve to one admitted production package. Neither
@@ -205,11 +252,11 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 // +spec=An embedded interface can contribute several declarations for
 // one SDK method. An explicit declaration cuts off only its own branch.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) origins(s *types.Selection, limit int) ([]types.Object, bool, error) {
+func (c *selectorChecker) visitOrigins(s *types.Selection, visit func(types.Object, bool) error) error {
 	promoted := len(s.Index()) > 1
 	fn, ok := s.Obj().(*types.Func)
 	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
-		return []types.Object{s.Obj()}, promoted, nil
+		return visit(s.Obj(), promoted)
 	}
 	// Follow exactly the struct fields selected by the checker. The last
 	// index belongs to the flattened method set, not an embedding path.
@@ -222,14 +269,13 @@ func (c *selectorChecker) origins(s *types.Selection, limit int) ([]types.Object
 		recv = recv.Underlying().(*types.Struct).Field(i).Type()
 	}
 
-	var out []types.Object
 	seen := map[*types.Interface]bool{}
 	declared := map[token.Pos]bool{}
 	queue := []types.Type{recv}
 next:
 	for len(queue) > 0 {
 		if err := c.ctx.Err(); err != nil {
-			return nil, false, err
+			return err
 		}
 		iface, _ := queue[0].Underlying().(*types.Interface)
 		queue = queue[1:]
@@ -245,14 +291,13 @@ next:
 			// Only an explicit method on the root can be a direct selection.
 			if iface == recv.Underlying() {
 				inherited := promoted || !types.Identical(method.Signature().Recv().Type(), recv)
-				return []types.Object{method}, inherited, nil
+				return visit(method, inherited)
 			}
 			if !declared[method.Pos()] && types.Identical(method.Type(), fn.Type()) {
-				if len(out) >= limit {
-					return nil, false, ErrEdgeLimit
-				}
 				declared[method.Pos()] = true
-				out = append(out, method)
+				if err := visit(method, true); err != nil {
+					return err
+				}
 			}
 			continue next
 		}
@@ -260,5 +305,5 @@ next:
 			queue = append(queue, embedded)
 		}
 	}
-	return out, true, nil
+	return nil
 }

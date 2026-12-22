@@ -101,6 +101,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		return nil
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
+		var declared *GoType
 		callee, args := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
@@ -121,13 +122,13 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				}
 				return nil
 			}
-			// +spec=Follow explicit signatures through copies even if the
-			// method supplying the value belongs to an unavailable package.
+			// +spec=Keep both the written type and the original selector.
+			// Either declaration may be missing from a partial snapshot.
 			// +link=component://docs/compiler.md#go-成员选择
 			if sel, ok := assignments.stableSource(id).(*ast.SelectorExpr); ok {
 				origins := goObjectTypeExpressions(id, assignments, map[*ast.Object]bool{})
 				if len(origins) == 1 && origins[0].IsType {
-					return projectResult([]*GoType{describe(origins[0].Expr)}, slot)
+					declared = describe(origins[0].Expr)
 				}
 				callee = sel
 			}
@@ -148,7 +149,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				// A self-update such as v = v.Next() supplies no new root.
 				return nil
 			}
-			operand := &GoType{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Target: -1}
+			operand := &GoType{Kind: "function_ref", Site: assignments.at(fn.Sel), Declared: declared, Name: fn.Sel.Name, Target: -1}
 			if qualifier != nil && qualifier.Obj == nil {
 				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
 				// +link=component://docs/languages.md#go
@@ -170,16 +171,12 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		default:
 			inputs = value(callee)
 		}
-		return projectResult(inputs, slot)
+		if len(inputs) == 0 {
+			return nil
+		}
+		return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
 	}
 	return value(expr)
-}
-
-func projectResult(inputs []*GoType, slot int) []*GoType {
-	if len(inputs) == 0 {
-		return nil
-	}
-	return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
 }
 
 func (b goBindings) importsSlices(name string) bool {
