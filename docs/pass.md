@@ -93,42 +93,40 @@ def poll(c):
 
 ## 编译顺序
 
-一个 Phase 可以包含通用 Pass 和语言 Pass。
-通用 Pass 直接消费整张图，语言 Pass 让每个参与的适配器处理自己的文件并共享同一张图。
-例如先让所有参与语言登记导出规则，再统一链接导出表，最后按语言解释导入项。
+[共享 Pipeline](../internal/pass/pipeline/pipeline.go) 负责声明结构、跨编译单元的同步和图投影。
+每个适配器通过 [pass.Plan](../internal/pass/pass.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
+同一个区间内，各单元按编译器名称排序，依次完成自己的步骤。跨单元读取只能依赖前一个同步点已经提交的事实。
 
-[Pipeline Builder](../internal/pass/pipeline/pipeline.go) 根据 Analysis Plan 与当前材料中的语言组合生成执行序列。
-这里借鉴 LLVM [PassBuilder](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/lib/Passes/PassBuilderPipelines.cpp#L1660-L1667)
-按级别构造默认流程的做法。CodeGraph 用级别控制语义分析的深度。
-`O0` 完成声明分析后直接进入 Selection 与 Emission。语言 Pass 只调度已登记的适配器，没有参与者的语言 Pass 和空 Phase 会被省略。
-例如只有 Go 材料时会跳过 Flow Analysis，只有 Python 材料时会跳过 Go 的 type roles。
-下表按执行顺序列出默认 Pipeline 的各个 Phase。
+例如，JS 可以在 TS 解析模块目标之前准备好自己的导出规则。等所有单元完成 `Prepare` 后，
+共享的 `link exports` 一次性链接导出表，`Link` 才能解析穿过 JS、TS 和 TSX 的重导出链。
+[跨语言测试](../internal/pass/pipeline/passes_test.go)同时检查链接前的模块目标、链接后的声明和最终调用目标。
 
-| Phase | Pass 执行顺序 | 交付的语义事实 |
+`O0` 只执行声明分析，随后进入 Selection 与 Emission。`O1` 和 `O2` 加载当前快照的语言计划。
+未提供的区间为空。每个步骤仍独立检查取消与预算，失败时保留阶段、步骤和编译单元的名称。
+
+| Phase | 执行顺序 | 交付的语义事实 |
 |---|---|---|
 | Declaration Analysis | declarations → organization → structure | 声明身份、组织根、名称空间和成员索引 |
-| Flow Analysis | control flow → reaching definitions | 控制流边、各读取位置和模块出口可能到达的定义 |
-| Module Resolution | module targets → exports → link exports → imports | 模块目标、导出表和导入项绑定 |
-| Type Hierarchy | receivers → heritage → hierarchy → contracts | 接收者归属、继承层次和方法对应关系 |
-| Binding and Inference | names → signatures → callables → member flow → guard operands → flow conditions → type narrowing → inference | 名称绑定、签名、函数候选、成员写入、声明类型、路径条件、使用位置的类型证明、表达式类型和联合求解的成员选择 |
-| Reference Resolution | member evidence → members → references | 成员选择、引用目标和未解析原因 |
-| Call Resolution | classify applications → calls → arguments → dispatch | 直接调用、实参绑定和可能的分派目标 |
+| Module Preparation | `Prepare` → link exports | 各单元的局部事实、模块目标和共享导出表 |
+| Type Hierarchy | `Link` → hierarchy | 导入绑定、接收者归属和类型层次索引 |
+| Binding and Inference | `Bind` → classify applications | 名称、成员选择、引用目标和调用分类 |
+| Call Resolution | `Calls` | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
-| Dependency Refinement | type roles → roles | 按绑定细化的类型、读写和捕获角色 |
+| Dependency Refinement | `Refine` → roles | 按绑定细化的类型、读写和捕获角色 |
 | Graph Lowering | type uses → lower dependencies | 有证据的符号依赖及导航记录 |
 
 ## 语言如何选择 Pass
 
-[语言注册表](../internal/language/registry.go) 在编译前装配各适配器的 `Passes`。
-[编译器](../internal/pass/pipeline/pipeline.go) 规定全局顺序，语言按需登记其中的 Pass。
-每个语言 Pass 接收上下文、本轮语义图、该语言的文档路径和剩余证据额度。下表按登记情况分组，执行顺序见[默认 Pipeline](#编译顺序)。
+[语言注册表](../internal/language/registry.go) 通过 `CompileAs` 指定共用编译器的方言。
+TSX 和 TypeScript 共用一个编译单元，在同一轮查询中使用完整的已接纳路径集合，文档和声明仍保留原语言。
+JavaScript 单独编译。每个语言步骤接收上下文、本轮语义图、编译单元的文档路径和剩余证据额度。
 
 | 语言 | 参与的语言 Pass |
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另参与 contracts、inference 和 member evidence。SDK 提供类成员查询，暂不生成完整的控制流或跨函数值流输入 |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另参与 contracts 和 inference。两种文件共用一个 SDK Program，按需查询成员并写入共享 IR |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -162,12 +160,10 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定及其定义位置、待选择的成员位置 |
 | signatures | 声明、类型注解、类型别名与定义环境 | 按声明登记签名。TypeScript 和 TSX 在 `O1` [按需读取签名](analysis.md#按需读取签名)，在 `O2` 预先推导形参、结果和[泛型实参约束](analysis.md#泛型实参推导) |
 | callables | 值名称绑定、函数声明、[局部值流](analysis.md#局部值流)与别名 | 按调用位置或回调实参位置保留函数声明候选和[待选择的成员表达式](analysis.md#方法值与调用签名) |
-| member flow | 到达定义、函数候选、形参写入和实参位置 | [成员值流](analysis.md#成员值流)的接收者分组、调用点写入和可达前驱索引 |
-| guard operands | 控制流中的类型测试、名称、导入与调用绑定 | 类值、枚举字面量、类型谓词测试的变量与断言类型 |
+| guard operands | 控制流中的类型测试、名称、导入与调用绑定 | Python 实例测试引用的类值 |
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
-| type narrowing | 路径条件中的肯定实例测试与类型谓词 | 特定读取位置可证明的接收者类型 |
-| inference | 名称、[局部值流](analysis.md#局部值流)、函数值来源、签名、实参位置、返回表达式、路径条件、使用位置的类型和类型层次 | 按需推导的[声明类型](analysis.md#声明类型)、函数与[回调返回类型](analysis.md#回调返回类型)、[类型参数上界](analysis.md#泛型上界与成员查找)、[泛型实参](analysis.md#泛型实参推导)及其[默认类型](analysis.md#泛型默认实参)、[回调形参的期望类型](analysis.md#上下文类型)、[接收者类型](analysis.md#接收者绑定)、表达式的直接输入与类型集合，参与联合求解的语言同时产生成员选择 |
-| member evidence | 类型推导后仍无接收者类型的 TS 和 TSX 成员、[编译器证据](compiler.md#编译器提供的接收者类型) | 接收者类型、成员选择或独立的成员来源 |
+| type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的接收者类型 |
+| inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 TS 和 TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 适配器按所掌握的证据写入表达式类型、成员选择或成员来源 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
@@ -193,9 +189,8 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 ## 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。语言专有规则若符合已有 Pass 的输入和产物，
-只在适配器的 `Passes` 中登记。增加语言 Pass 时，在 [pass.ID](../internal/pass/pass.go) 定义名称，
-在 `compilation.pipeline` 的对应 Phase 中指定位置，并更新[阶段测试](../internal/pass/pipeline/passes_test.go)。
-只有独立的语义目标才需要新增 Phase。多个 Pass 共用的事实和索引放在 `ir`，推导规则放在 `analysis`，执行顺序由 `pass/pipeline` 维护。
+第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。在语言适配器的 `pass.Plan` 中按执行顺序添加 [pass.Step](../internal/pass/pass.go)。
+步骤名称用于诊断和阶段测试。比如 Python 可以在 `Bind` 内先计算路径条件，再进行接收者收窄。
+只有需要新的跨单元同步点时才调整共享 Pipeline。多个步骤共用的事实和索引放在 `ir`。
 存在循环依赖的分析先确定任务、合并规则和收敛条件，再使用[固定点求解](analysis.md#固定点求解)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。
 验证时分别断言新事实、消费它的后续结果和最终公共图，避免仅检查最终边数。

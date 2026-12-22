@@ -14,6 +14,9 @@ import (
 // Known selections and existing types keep their original meaning.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string, limit int, provider pkg.ReceiverProvider) error {
+	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
+		return err
+	}
 	var sites []pkg.MemberSite
 	for _, path := range paths {
 		f := g.Scope.Files[path]

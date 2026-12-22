@@ -1,7 +1,6 @@
 package module
 
 import (
-	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -69,24 +68,6 @@ func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup 
 	return e.environment.Declarations.Globals[name]
 }
 
-// +spec=The receiver owns the argument site. A constructor producing
-// a different type cannot lend its own slots to that result.
-// +link=component://docs/languages.md#声明环境
-func (v *valueResolver) declarationInstance(f ir.Facts, expr ir.ValueExpr, b pkg.DeclarationBinding) ir.Type {
-	if expr.Op == ir.ConstructedType && b.Construct != b.Type {
-		return v.library.DeclarationType(b.Construct)
-	}
-	t := v.library.DeclarationType(b.Type)
-	id := t.DeclarationID()
-	if id == "" || expr.Application.End == 0 || len(f.Values.TypeArguments[expr.Application]) == 0 {
-		return t
-	}
-	if len(v.graph.Scope.Resolution.TypeScriptDeclarations.Types[id].ReceiverResults) > 0 {
-		t.Application = ir.SourceLocation{Path: f.Path, Span: expr.Application}
-	}
-	return t
-}
-
 // External clauses are deliberately absent from CandidateTypes. Keep the
 // constructor's instance model without manufacturing a repository edge.
 func (r Rules) recordDeclarationBases(g *ir.Graph, f ir.Facts) {
@@ -152,86 +133,4 @@ func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Lib
 		return ir.LibraryMethod{}, callable, &field
 	}
 	return ir.LibraryMethod{}, false, nil
-}
-
-// +spec=All viable signatures must agree on where the result comes from.
-// A spread prevents arity selection. A polymorphic this keeps the original
-// instance, including any repository overrides and type arguments.
-// +link=component://docs/languages.md#声明环境
-func (v *valueResolver) declarationResult(f ir.Facts, call ir.ValueExpr, receiver ir.Type, result string, sigs []pkg.DeclarationSignature, read inference.ReadType) (ir.Type, error) {
-	if len(sigs) > 0 {
-		if call.Spread {
-			return ir.Type{}, nil
-		}
-		cost := len(sigs)
-		for _, sig := range sigs {
-			cost += len(sig.Options)
-		}
-		if err := v.graph.Values.Charge(cost); err != nil {
-			return ir.Type{}, err
-		}
-		args := f.Values.Arguments[call.Application]
-		match, ok := selectDeclarationSignature(sigs, args, f.Values.Literals)
-		if !ok {
-			return ir.Type{}, nil
-		}
-		result = match.Result
-		if match.TypeParameter != 0 {
-			var t ir.Type
-			var err error
-			if _, written := f.Values.TypeArguments[call.Application]; written {
-				t, err = v.readType(ir.ExpressionKey{Path: f.Path, Span: call.Application, Role: ir.TypeArgument, Slot: match.TypeParameter - 1}, read)
-			} else if match.Identity && len(args) == 1 {
-				t, err = v.projection(read).InferArgument(f.Path, args, []ir.InferenceConstraint{{Argument: 0}})
-			}
-			if err != nil || !t.Known() {
-				return ir.Type{}, err
-			}
-			t.Confidence = t.Confidence.Weaker(ir.Constrained)
-			return t, nil
-		}
-	}
-	if result == "this" {
-		receiver.Confidence = receiver.Confidence.Weaker(ir.Constrained)
-		return receiver, nil
-	}
-	return v.library.DeclarationType(result), nil
-}
-
-func selectDeclarationSignature(sigs []pkg.DeclarationSignature, args []ir.Span, literals map[ir.Span]ir.ObjectLiteral) (pkg.DeclarationSignature, bool) {
-	var match pkg.DeclarationSignature
-	found := false
-	for _, s := range sigs {
-		if len(args) < s.Min || s.Max >= 0 && len(args) > s.Max || !matchesOptions(s.Options, args, literals) {
-			continue
-		}
-		if found && (match.Result != s.Result || match.TypeParameter != s.TypeParameter || match.Identity != s.Identity) {
-			return pkg.DeclarationSignature{}, false
-		}
-		match, found = s, true
-	}
-	return match, found
-}
-
-// +spec=Only a direct object with known keys can rule out a signature.
-// An unknown field value leaves all its alternatives viable.
-// +link=component://docs/languages.md#声明环境
-func matchesOptions(options []pkg.DeclarationOption, args []ir.Span, literals map[ir.Span]ir.ObjectLiteral) bool {
-	for _, opt := range options {
-		if opt.Argument >= len(args) {
-			continue
-		}
-		obj, ok := literals[args[opt.Argument]]
-		if !ok || obj.Filter != nil || len(obj.Spreads) > 0 || obj.IncompleteKeys {
-			continue
-		}
-		field, exists := obj.Fields[opt.Property]
-		if !exists && opt.Required {
-			return false
-		}
-		if lit := field.Literal; lit != nil && (lit.Kind != opt.Kind || lit.Value != opt.Value) {
-			return false
-		}
-	}
-	return true
 }

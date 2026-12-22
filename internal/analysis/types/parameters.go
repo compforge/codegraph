@@ -9,24 +9,6 @@ type ParameterList struct {
 	Rest  *ir.Type
 }
 
-// +spec=A rest parameter supplies a sequence, not one additional slot.
-// Resolve it only when a requested position crosses the fixed prefix.
-// +link=component://docs/analysis.md#形参位置与剩余参数
-func (e *Evaluation) ParameterAt(params ParameterList, slot int) (ir.Type, error) {
-	if slot < 0 || !params.Fixed.Known() {
-		return ir.Type{}, nil
-	}
-	n := e.tupleWidth(params.Fixed, 0)
-	if slot < n {
-		return e.Argument(params.Fixed, slot)
-	}
-	rest, err := e.restType(params)
-	if err != nil || !rest.Known() {
-		return ir.Type{}, err
-	}
-	return e.Index(rest, slot-n)
-}
-
 func (e *Evaluation) restType(params ParameterList) (ir.Type, error) {
 	if params.Rest == nil {
 		return ir.Type{}, nil

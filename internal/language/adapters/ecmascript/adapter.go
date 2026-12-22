@@ -55,7 +55,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	}
 	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source))}
 	f.MemberReceivers = map[Span]Span{}
-	f.Values = &ir.ValueFlow{Values: map[Span]ir.ValueExpr{}}
+	f.Values = &ir.ValueFlow{}
 	d.visit(file.AsNode(), 0, -1)
 	d.projectModule(&f)
 	syntax.CollectLexicalImports(d.layout, &f)
@@ -86,36 +86,42 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 
-func Passes(language string) pass.Set {
+func Passes(language string) pass.Plan {
 	rules := module.Rules{Policy: Adapter{}, Library: Environment().Library}
-	passes := rules.BasePasses()
-	passes[pass.Exports] = exports
-	if language == "typescript" || language == "tsx" {
-		passes[pass.Contracts] = methodRelations
-		passes[pass.Inference] = rules.Inference
-		passes[pass.MemberEvidence] = receiverEvidence(rules)
+	bind := []pass.Step{
+		{Name: "names", Run: rules.Names},
+		{Name: "callables", Run: rules.Callables},
+		{Name: "references", Run: rules.References},
 	}
-	return passes
+	if language == "typescript" {
+		bind = []pass.Step{
+			{Name: "contracts", Run: methodRelations},
+			{Name: "names", Run: rules.Names},
+			{Name: "callables", Run: rules.Callables},
+			{Name: "inference", Run: inferMembers(rules)},
+			{Name: "references", Run: rules.References},
+		}
+	}
+	return pass.Plan{
+		Prepare: []pass.Step{
+			{Name: "module targets", Run: rules.ModuleTargets},
+			{Name: "exports", Run: exports},
+		},
+		Link: []pass.Step{
+			{Name: "imports", Run: rules.Imports},
+			{Name: "heritage", Run: rules.Heritage},
+		},
+		Bind:  bind,
+		Calls: []pass.Step{{Name: "calls", Run: rules.Calls}},
+	}
 }
 
-// TS and TSX share one checker program. The language unit owning the
-// project's first file requests evidence before binding references.
-func receiverEvidence(rules module.Rules) pass.Func {
+func inferMembers(rules module.Rules) pass.Func {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 		provider := g.Scope.Resolution.TypeScriptProvider
 		if provider == nil {
 			provider = tsgo.New(tsgo.Project{})
 		}
-		var project []string
-		for _, path := range g.Scope.Names {
-			switch g.Scope.Files[path].Language {
-			case "typescript", "tsx":
-				if len(project) == 0 && path != paths[0] {
-					return nil
-				}
-				project = append(project, path)
-			}
-		}
-		return rules.ReceiverEvidence(ctx, g, project, limit, provider)
+		return rules.ReceiverEvidence(ctx, g, paths, limit, provider)
 	}
 }

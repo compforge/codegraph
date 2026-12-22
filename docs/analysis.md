@@ -1,5 +1,10 @@
 # Semantic Analysis · 绑定与推导
 
+> **当前 SDK 编译边界**
+> TS 和 TSX 的成员选择由 [SDK checker](compiler.md#编译器提供的接收者类型) 提供。
+> 下文有关泛型实参、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
+> 当前模块层只对 Python 提供的名称、注解、构造和赋值来源做值推导。Go 使用自己的适配器。
+>
 > 本文记录共享 IR 的分析规则和回归目标。具体语言能提供的输入见 [SDK 迁移范围](languages.md#sdk-迁移范围)和[实际登记的 Pass](pass.md#语言如何选择-pass)。
 
 [编译流程](pass.md#编译顺序)规定事实何时可用。本篇解释这些事实如何得出，以及材料不足时能保留哪些结论。
@@ -156,7 +161,7 @@ box.row.save()
 只约束相应位置的读取，不改写对象的创建点或声明类型。
 
 1. 适配器记录接收者的读取位置、成员写入位置和静态键。名称写入与成员写入共用 `WriteSources`。
-2. `callables` 确定函数候选后，[`member flow`](../internal/analysis/flow/effects.go) 将已知形参写入映射到调用点，
+2. 在独立的[成员值流模型](../internal/analysis/flow/effects.go)中，将已知形参写入映射到调用点，
    与直接写入一起建立[反向索引](../internal/ir/members.go)。例如 `function set(dst, value) { dst.row = value }`
    在 `set(box, next())` 处以第一个实参为接收者，以第二个实参为右值。两个实参都求值之后才写入。
    多个函数候选中仅部分可能写入时，受影响的键失去旧值依据。调用方和被调方保留独立的控制流。
@@ -264,12 +269,12 @@ TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供�
 
 1. `type narrowing` 从肯定的实例测试或显式类型谓词得出接收者类型，按位置写入 `Graph.Narrowed`。
    上例中 `inference` 据此选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
-2. 成员条件需要等到 `inference` 求出联合类型，再[在读取处筛选候选](../internal/language/module/narrowing.go)。
+2. 成员条件需要等到 `inference` 求出联合类型，再在读取处筛选候选。
    例如 `if (x.current.ok)` 的测试本身仍读取全部候选。若两个分支的 `ok` 分别为字面量 `true` 和 `false`，
    真边上的 `x.current` 只保留前者。`x.other` 和声明类型都不受影响。
    同一步也处理字面量比较和[属性存在性测试](languages.md#联合类型的条件收窄)。
 
-[判别字段的取值范围](../internal/language/module/narrowing.go)从当前分支实例化后的成员类型推导。
+判别字段的取值范围从当前分支实例化后的成员类型推导。
 例如 `Tag<K>` 声明 `kind: K`，`Tag<"a" | "b">` 的 `kind` 允许两个值。排除 `"a"` 后，`"b"` 仍可能成立。
 字段、别名和显式实参共用[类型替换](#泛型实例化)。只有每个候选值都已确定，才能用比较结果排除这个分支。
 为避免把求解中的部分结果当成完整集合，取值范围只读取本轮不可变的类型注解和显式实参。
@@ -504,7 +509,7 @@ saved?.save()
 
 当条件表达式的一侧经类型谓词收窄为具名接口，另一侧是新写出的对象时，可以复用接口属性的声明。
 例如 `isEntry(x) ? x : {size: 0}`，若接口要求 `size: number` 且只多出可选字段，后续读取 `size` 指向接口。
-[归约规则](../internal/language/module/returns.go)要求接口属性集合完整，对象提供全部必选键且没有额外键。
+归约规则要求接口属性集合完整，对象提供全部必选键且没有额外键。
 它只使用已经确定的标量、条件分支和路径事实来核对值，目标为 `unknown` 的字段接受任意值。
 展开、缺少必选键、值类型不兼容或证据不足时保留各自的来源。
 
@@ -540,7 +545,7 @@ saved?.save()
   若下标是字面量联合，逐个查询后合并值类型。任何一个键没有结果，整个读取保持未知。
   直接写出的键集合在提取时记录。别名或泛型形参提供的键域在读取或枚举时按当前实例求值。
   枚举整个集合可以读取统一的值类型，多个候选或证据不完整时保持未知。
-- [求值](../internal/language/module/indexes.go)回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
+- 旧版求值规则回到签名定义处，应用接收者携带的替换环境。下标、类型位置的索引访问和泛型实参推导共享这条路径。
   键匹配与值读取消耗 `TypeSteps`。索引签名可以传递类型，不能凭空增加一个字段声明。
 - 唯一匹配索引签名的属性读取按语言内建索引操作计入 `builtin`。它解释如何取得值，
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
@@ -566,13 +571,13 @@ saved?.save()
 见[判别字段回归测试](../tests/semantics/typescript_discriminants_test.go)。
 
 当 `table` 是 `Record<string, Row>`，而 `key` 来自分析范围外的包时，仓内仍有一条独立的证据。
-只要读取命中，唯一的开放字符串索引就约束了值的类型。[索引读取](../internal/language/module/indexes.go)
-保留可空的 `Row` 候选，后续 `?.save()` 可以产生最高为 `constrained` 的依赖。键本身的类型仍然未知。
+只要读取命中，唯一的开放字符串索引就约束了值的类型。旧版分析保留可空的 `Row` 候选，后续 `?.save()` 可以产生最高为 `constrained` 的依赖。键本身的类型仍然未知。
 
 求解器首次读取键时可能尚无结果。仅凭空结果发布候选，会在键收敛为具名属性或不适用的类型后留下无法撤回的关系。
 [声明环境](languages.md#声明环境)已给导入的值或类型提供模型时，求解器等待实际键类型和读取位置的条件。
 只有缺少模型时才考虑未知键的候选。此时必须独立验证[包导入和成员来源](languages.md#索引签名)，并排除具名成员、多签名、有限键域和过滤过的容器。
-[中间事实测试](../internal/pass/pipeline/arguments_test.go)检查索引结果仍依赖两个操作数，键和结果各自保留不确定性。
+[中间事实测试](../internal/pass/pipeline/arguments_test.go)记录旧模型对两个操作数的依赖。
+[SDK 测试](../semantics/typescript/tsgo/provider_test.go)使用外部声明中的数值索引，验证合法下标的结果能调用字符串方法，未知属性不会得到该方法。
 
 枚举 `Object.values({ ...table })` 时，完整浅拷贝可以沿唯一来源读取索引值类型。
 每层沿用来源的泛型绑定并计入预算，遇到循环、筛选、额外属性或多个展开源就停止。
@@ -769,7 +774,7 @@ function make(fields: Fields): View {
 
 1. 适配器从 `this` 向外找绑定点。
    箭头函数沿用外层绑定，普通函数建立新边界。这里的绑定点是 `show`，其接收者来自返回的对象。
-2. [求解器](../internal/language/module/receivers.go)按绑定点缓存 `ReceiverType`。
+2. 求解器按绑定点缓存 `ReceiverType`。
    显式 `this` 形参优先，类成员区分实例与类值。上下文函数签名也可以提供 `this` 形参。
    对象方法读取对象的期望类型，这里得到 `View`。只有缺少上下文时才读取字面量本身。
    已有上下文但证据尚未就绪时，等待依赖变化，避免把临时推断的成员加入结果。
@@ -836,7 +841,7 @@ create<Item>(item).current.save()
 ```
 
 1. 名称绑定用声明位置和槽位标识[类型形参](../internal/ir/values.go)。`Box`、`View` 和 `create` 可以使用同名形参，内层绑定优先。
-2. 读取函数返回签名时，[调用点](../internal/language/module/instantiation.go)提供显式或推导出的类型实参，别名保留它自身的应用位置。
+2. 读取函数返回签名时，调用点提供显式或推导出的类型实参，别名保留它自身的应用位置。
    `Box.current` 仍是同一份声明。成员查找沿 `T → U → V → Item` 逐层取实参，每一步都在实参书写处解释名称。
 3. [Substitute](../internal/analysis/types/substitution.go) 按需读取 `TypeArgument` 事实，保留数组、Promise、成员限制和复合类型的结构。
    不同调用方共享声明，绑定环境参与结果判等。求解器按应用位置和槽位复用实参，沿用 `TypeSteps` 预算。
@@ -872,7 +877,7 @@ export function save(item: Item) { item.save() }
 
 `Item` 的类型依赖 `load` 的返回值。`signatures` 可以在返回值尚未推导时保留
 [类型表达式](../internal/ir/expressions.go)。`inference` 从 `item.save()` 的接收者开始，
-按需读取 [TypeArgument](../internal/language/module/arguments.go) 并在定义环境下解释每个操作数。
+按需读取 TypeArgument 并在定义环境下解释每个操作数。
 
 | 运算 | 本例的输入和结果 |
 |---|---|
@@ -909,7 +914,7 @@ type Public = Omit<Parameters<typeof submit>[0], Hidden> & { page: number }
 `Public` 保留 `item` 和右侧的 `page`。缺失、循环或开放的键集合都不能证明某个键应当保留。
 过滤仅作用于当前类型实例，原声明仍可用于其他位置。
 
-[模块规则](../internal/language/module/evaluation.go)复用成员查找与函数签名。
+模块规则复用成员查找与函数签名。
 查询方法类型会保留接收者的泛型绑定，查询形参会保留未知槽位。
 类型求值不产生运行时的读取或调用证据。前例的跨文件调用来自 `item.save()`。
 
@@ -1007,7 +1012,7 @@ keep(new Row()).save()
 | 查找成员时的类型 `ApparentType` | 由当前接收者和使用位置求得 | 用 `Entity` 查找 `save`，签名与 `x` 自身仍保留 `T` |
 | 调用点实参 `TypeArgument` | 应用位置和类型参数槽位 | 将返回类型 `T` 实例化为 `Row` |
 
-[上界求解](../internal/language/module/bounds.go)与表达式、成员选择共用 `inference` 的工作队列。
+上界求解与表达式、成员选择共用 `inference` 的工作队列。
 `U extends T` 让 `U` 的上界依赖 `T` 的上界。没有独立证据的循环保持未知。
 [ApparentType](../internal/analysis/types/bounds.go) 保留具名应用的实参，遇到 `T[]` 先保留数组层，
 取出元素后再按需读取 `T` 的上界。联合上界沿用成员访问处的路径条件。
@@ -1019,7 +1024,7 @@ keep(new Row()).save()
 ### 按需读取签名
 
 签名是声明环境中的模板。以 `unwrap<T>(box: Box<T>): T` 为例，调用位置对同一声明有不同需求。
-TypeScript 和 TSX 通过[签名查询](../internal/language/module/signatures.go)复用同一份模板。
+旧版 TypeScript 和 TSX 适配器通过签名查询复用同一份模板。
 
 | 消费者 | 需要的事实 | 可以停止的位置 |
 |---|---|---|
@@ -1049,7 +1054,7 @@ visit(rows, row => row.save())
 1. `signatures` 在声明环境中把 `items: readonly T[]` 编译成[签名约束](../internal/ir/signatures.go)。
    要求解 `T`，读取第一个值实参并去掉一层数组。对于 `Box<T[]>`，先核对 `Box` 的声明身份，
    再读取它的第一个类型实参，最后去掉数组层。别名沿定义环境展开，重复的应用位置终止当前路径。
-2. `inference` 通过[调用点](../internal/language/module/arguments.go)找到唯一的函数、方法或构造签名。
+2. `inference` 通过调用点找到唯一的函数、方法或构造签名。
    需要回调的期望类型时，求解器读取该调用点的 `TypeArgument` 槽位。显式类型实参优先，
    即使无法解析也不会回退到值实参推导。
 3. [InferArgument](../internal/analysis/types/arguments.go) 读取 `rows` 的类型 `Row[]`，得到 `T = Row`。
@@ -1161,7 +1166,7 @@ define<Row>({ run: item => item.save() })
 
 1. 适配器按声明和位置记录 `ValueFlow.TypeDefaults`。[签名](../internal/ir/signatures.go)保持符号形式，
    直到某个位置需要默认值，求解器才用 `TypeDefault` 读取模板。类型中引用的名字在声明文件中绑定。
-2. [调用点](../internal/language/module/arguments.go)区分省略和未知。显式类型实参列表只允许后续省略的位置使用默认值。
+2. 调用点区分省略和未知。显式类型实参列表只允许后续省略的位置使用默认值。
    没有显式列表时，先检查实际传入的值和期望结果提供的推导约束。任何被选中的来源仍在求解或存在冲突时，都保留未知。
    对于无法反推的输入形状，也要保留哪些实参可能影响该位置，防止提前采用默认值。
 3. [DefaultArgument](../internal/analysis/types/substitution.go) 用已经确定的前序位置实例化模板。
@@ -1273,7 +1278,7 @@ function run(s: Service<Item>, options: Options<Item>) {
 }
 ```
 
-[函数值分析](../internal/language/module/invocation.go)分别回答两个问题。调用表达式能取得什么类型？源码把哪个声明的值交给了这次调用？
+函数值分析分别回答两个问题。调用表达式能取得什么类型？源码把哪个声明的值交给了这次调用？
 
 | 表达式 | 推导所用的事实 | 跨声明关系 |
 |---|---|---|
@@ -1417,7 +1422,7 @@ run({ execute: save })
    [ArgumentBinding](../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
    此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存接口派发需要的具体实参证据。
 3. `row.save()` 需要接收者时，`row` 的绑定读取 `ExpectedTypeKey`。
-   [上下文规则](../internal/language/module/callbacks.go) 在签名定义处解释回调形参类型。
+   上下文规则 在签名定义处解释回调形参类型。
    如果 `store()` 的返回类型尚未确定，求解器等待成员选择产生证据，再调度读取它的任务。
 4. 未使用的回调形参不触发求解。期望类型与普通表达式共享 `TypeSteps` 预算。
    只有回调体内有证据的使用才产生相应的 Symbol 依赖，传入回调本身不证明它已被调用。
@@ -1494,11 +1499,10 @@ type Forward<E extends Job<Row>> = (...args: Parameters<E["run"]>) => void
 const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 ```
 
-[模块规则](../internal/language/module/evaluation.go)在定义处读取具名签名、函数类型或库回调，保留泛型替换环境。
-[共享类型系统](../internal/analysis/types/parameters.go)将形参表表示为固定位置和可选的剩余参数，提供两种查询。
+当前 TypeScript 编译单元通过 checker 查询 `rows.map`。
+[共享类型模型](../internal/analysis/types/parameters.go)将形参表表示为固定位置和可选的剩余参数。
 
-- `ParameterAt` 读取一个位置。超出固定部分时，减去固定形参数量，再按相对位置读取剩余元组，或取同质数组的元素类型。
-  上例中 `E["run"]` 选出 `Job<Row>.run`，`Parameters` 保留两个位置，所以 `rows` 的类型是 `readonly Row[]`。
+- 上例中 `E["run"]` 选出 `Job<Row>.run`，`Parameters` 保留两个位置，所以 `rows` 的类型是 `readonly Row[]`。
 - `ParameterSuffix` 从给定位置取得余下的参数。`Parameters<F>` 从位置零开始，`(key, ...args)` 中的 `args` 从位置一开始，
   此时 `args[0]` 和上例的 `rows` 取自同一位置。
 
@@ -1515,7 +1519,7 @@ const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 先检查已绑定的包身份，再决定走名称绑定或成员选择。Go 的 [签名提取](../internal/language/adapters/golang/extract_signatures.go)
 保留上游给出的顺序，[签名解析](../internal/language/adapters/golang/signatures.go)在本轮材料中确定类型身份。
 
-TypeScript 的 [类型注解](../internal/language/module/annotations.go) 在定义位置解释。
+TypeScript 的 类型注解 在定义位置解释。
 链式表达式可能需要先查找中间成员才能求出下一步的接收者类型，这部分查找留在求值的固定点内。
 Go 在 `inference` 推导接收者类型，再由独立的 `members` 确定成员。Python、TS 和 TSX 在 `inference` 中联合求解这两类事实。读取属性、写入属性、调用方法各自过滤合法目标。
 当语言只有构造器、参数注解或动态调用线索时，调用阶段仍由语言规则解释这些线索。
@@ -1526,7 +1530,7 @@ TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函�
 表达式箭头函数有一个隐式返回。嵌套函数有独立控制流入口，异常退出没有返回值。
 包含可达的不透明控制转移时，函数体不给出摘要。显式返回注解继续由 `signatures` 解析。
 
-调用者需要返回类型时，`inference` [按需读取摘要](../internal/language/module/returns.go)，
+调用者需要返回类型时，`inference` 按需读取摘要，
 并在函数自己的作用域及控制流位置求解每个返回表达式。
 返回分支的类型全部可知时，求解器汇总相同类型或形成联合类型，并为 async 函数保留一层 Promise。
 例如分支分别返回 `Item` 和 `Promise<Item>` 时，async 函数的结果是 `Promise<Item>`。
@@ -1586,7 +1590,7 @@ list().map(entry => entry.row).forEach(row => row.save())
   这份事实只供分析使用，公开图中的调用仍归属外围声明。
 - `callables` 处理 `items.map(project)` 中的具名回调。它和普通调用共用名称绑定、别名与到达定义，
   因此 O1 也会保留影响 `project` 的写入。传入函数值本身不会产生直接调用边。
-- `inference` 选定签名后，调用结果依赖调用点的类型实参，实参按签名约束[读取回调结果](../internal/language/module/callbacks.go)。
+- `inference` 选定签名后，调用结果依赖调用点的类型实参，实参按签名约束读取回调结果。
   显式输出类型实参优先，之后按回调的返回注解或可达返回表达式求值。未知结果不会回退到输入元素类型。
   未消费的返回摘要无需执行类型推导。
 
@@ -1719,7 +1723,7 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
   说明了运行时类检查如何影响分支内的类型。CodeGraph 目前只在证明匹配的路径上记录实例类型。
 - *The Architecture of Open Source Applications* 的 [GHC](https://aosabook.org/en/v2/ghc.html) 章节以模块转导出说明名称和实体的区别。
   CodeGraph 保留标识符的词法绑定，用声明身份查询签名，另存函数值绑定。
-  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里由分析目标选择工作范围，全局顺序和语言登记表确定执行顺序与参与者，阶段测试验证事实何时可用。
+  [LLVM](https://aosabook.org/en/v1/llvm.html) 章节说明 Pass 对分析结果的依赖。这里由分析目标选择工作范围，共享同步点和各适配器的编译计划确定执行顺序，阶段测试验证事实何时可用。
 - Douglas Thain 的 *Introduction to Compilers and Language Design* 第二版 §7.5–7.6 在名称解析后沿符号链接检查表达式。
   CodeGraph 把链接保存在本轮语义图中，求值时可直接读取，单文件 Facts 可跨轮复用。
 - *Essentials of Compilation* 图 8.5 先收集函数类型，再检查函数体。§8.4 和 §9.3 分别说明函数引用和名称遮蔽。

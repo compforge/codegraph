@@ -332,36 +332,3 @@ func LiteralDomain(t ir.Type, charge func(int) error) ([]ir.Literal, error) {
 	}
 	return domain, nil
 }
-
-// +spec=A computed tag can exclude a variant only when both inputs
-// are closed literal domains. Resolving arbitrary member expressions
-// here could depend on the very receiver being narrowed.
-// +link=component://docs/languages.md#联合类型的条件收窄
-func (p Projection) TagDomain(t ir.Type) ([]ir.Literal, error) {
-	op := t.Expression
-	if op == nil || op.Operator != ir.ConditionalType || !op.Distributive ||
-		op.CheckedParameter.Valid() || op.WhenTrue == ir.OperandBranch || op.WhenFalse == ir.OperandBranch {
-		return LiteralDomain(t, p.Charge)
-	}
-	args := make([]ir.Type, 2)
-	for slot := range args {
-		arg, err := p.Argument(t, slot)
-		if err != nil {
-			return nil, err
-		}
-		if domain, err := LiteralDomain(arg, p.Charge); err != nil || len(domain) == 0 {
-			return nil, err
-		}
-		args[slot] = arg
-	}
-	// Use the checked operands directly. Do not re-read the application
-	// or apply its substitutions a second time.
-	t.TypeReference = ir.TypeReference{Operands: args}
-	t.Bindings = nil
-	eval := Evaluation{Projection: p}
-	result, err := eval.Resolve(t)
-	if err != nil {
-		return nil, err
-	}
-	return LiteralDomain(result, p.Charge)
-}

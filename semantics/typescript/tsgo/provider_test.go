@@ -569,3 +569,42 @@ uncertain(v=>v.label)`
 		t.Fatalf("proofs: %+v", got)
 	}
 }
+
+// +case=The checker selects overloads and projects index values from supplied
+// declarations. A missing or unknown result cannot supply a string method.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationSignatureOptions(t *testing.T) {
+	check := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": `
+export function pick():unknown
+export function pick(options:{mode:"true"}):string
+export function pick(options:{mode?:true}):number
+export function pick(options:{mode:unknown}):unknown
+export const table:{[key:number]:string}`}})
+	const src = `import {pick,table} from "sdk"
+declare const mode:unknown
+const omitted=pick(), empty=pick({}), dynamic=pick({mode})
+const text=pick({mode:"true"}), neither=pick({mode:false})
+const indexed=table[0], missing=table["label"]
+omitted.trim(); empty.toFixed(); dynamic.trim(); text.trim(); neither.trim()
+indexed.trim(); missing.trim()`
+	checks := []struct{ expr, want string }{
+		{"omitted.trim", ""}, {"empty.toFixed", "number"}, {"dynamic.trim", ""},
+		{"text.trim", "string"}, {"neither.trim", ""}, {"indexed.trim", "string"}, {"missing.trim", ""},
+	}
+	var sites []pkg.MemberSite
+	for _, tc := range checks {
+		start := strings.Index(src, tc.expr)
+		recv, name, _ := strings.Cut(tc.expr, ".")
+		sites = append(sites, pkg.MemberSite{Path: "app.ts", Name: name, ReceiverStartByte: start, ReceiverEndByte: start + len(recv), StartByte: start + len(recv) + 1, EndByte: start + len(tc.expr)})
+	}
+	got, err := check(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, sites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, tc := range checks {
+		proof, ok := got[sites[i]]
+		if ok != (tc.want != "") || proof.Builtin != tc.want {
+			t.Errorf("%s: got %+v, want %q", tc.expr, proof, tc.want)
+		}
+	}
+}

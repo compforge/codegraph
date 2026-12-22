@@ -120,33 +120,6 @@ func spreadFallback(pending, prior ir.Selection) ir.Selection {
 	return pending
 }
 
-// +spec=Enumeration can follow a chain of pure object copies. Extra
-// fields or spreads could introduce a different value type. No named
-// property or index signature is added to the copy.
-// +link=component://docs/analysis.md#索引签名
-func (p ObjectLookup) EnumerationSource(t ir.Type) (ir.Type, error) {
-	seen := map[ir.ExpressionKey]bool{}
-	for t.Structural.Path != "" && len(t.Layers) == 0 && len(t.Filters) == 0 {
-		obj, ok := p.Literal(t.Structural)
-		if !ok || obj.Filter != nil || len(obj.Fields) != 0 || len(obj.Spreads) != 1 {
-			break
-		}
-		if seen[t.Structural] {
-			return ir.Type{}, nil
-		}
-		seen[t.Structural] = true
-		if err := p.Charge(1); err != nil {
-			return ir.Type{}, err
-		}
-		base, err := p.spreadSource(t, ir.ExpressionKey{Path: t.Structural.Path, Span: obj.Spreads[0]})
-		if err != nil || !base.Known() {
-			return ir.Type{}, err
-		}
-		t = base
-	}
-	return t, nil
-}
-
 func (p ObjectLookup) spreadSource(t ir.Type, site ir.ExpressionKey) (ir.Type, error) {
 	if site.End == 0 {
 		return ir.Type{}, nil

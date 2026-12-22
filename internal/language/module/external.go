@@ -226,21 +226,3 @@ func (v *valueResolver) importBinding(f ir.Facts, name string, at ir.Span, space
 	}
 	return bindings[0].Item.Import, true
 }
-
-func (v *valueResolver) unavailableImport(f ir.Facts, name string, at ir.Span, space ir.BindingSpace) bool {
-	i, found := v.importBinding(f, name, at, space)
-	if !found {
-		return false
-	}
-	ext, ok := f.External.(*externalUses)
-	if !ok || !ext.Import(i) {
-		return ok && ext.unclassified[i] && len(v.namespaces.ModulePaths(f, f.Imports[i])) == 0
-	}
-	// +spec=A modeled import is not an opaque key. Wait for its actual
-	// type, including any nullability or guard at the read.
-	// +link=component://docs/analysis.md#索引签名
-	if space == ir.TypeSpace {
-		return !v.library.DeclarationType(externalDeclaration(f, name, "", at, typeDeclarations).Type).Known()
-	}
-	return !v.library.DeclarationType(externalDeclaration(f, name, "", at, valueDeclarations).Value).Known()
-}

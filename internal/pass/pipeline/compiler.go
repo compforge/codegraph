@@ -5,7 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters"
@@ -38,7 +39,7 @@ type languageUnit struct {
 	name      string
 	scope     ir.BuildScope
 	organizer adapters.Organizer
-	passes    pass.Set
+	passes    pass.Plan
 }
 
 type compilation struct {
@@ -51,19 +52,23 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 	c := &compilation{Graph: ir.NewGraph(scope, a.Limits), limits: a.Limits}
 	c.Plan = a.Plan
 	groups := map[string][]string{}
-	for _, p := range scope.Names {
-		lang := scope.Files[p].Language
-		groups[lang] = append(groups[lang], p)
+	compilers := map[string]string{}
+	for _, path := range scope.Names {
+		lang := scope.Files[path].Language
+		name, ok := compilers[lang]
+		if !ok {
+			name = a.Lookup(lang).CompileAs
+			if name == "" {
+				name = lang
+			}
+			compilers[lang] = name
+		}
+		groups[name] = append(groups[name], path)
 	}
-	names := make([]string, 0, len(groups))
-	for name := range groups {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
+		adapter := a.Lookup(name)
 		local := scope
 		local.Names = groups[name]
-		adapter := a.Lookup(name)
 		unit := languageUnit{name: name, scope: local, organizer: adapter.Organizer}
 		if !c.Plan.StructureOnly && adapter.Passes != nil {
 			unit.passes = adapter.Passes()

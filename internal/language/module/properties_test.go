@@ -3,6 +3,7 @@ package module
 import (
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -60,28 +61,19 @@ func TestInheritedProperties(t *testing.T) {
 func TestLibraryIndex(t *testing.T) {
 	const table ir.IntrinsicType = "example.StringTable"
 	text := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
-	v := valueResolver{graph: &ir.Graph{Values: ir.NewValueGraph(100)}, library: ir.Library{Types: map[ir.IntrinsicType]ir.LibraryType{
+	library := ir.Library{Types: map[ir.IntrinsicType]ir.LibraryType{
 		table: {Index: &ir.LibraryIndex{Keys: []ir.IntrinsicType{ir.Number}, Value: text}},
-	}}}
+	}}
 	input := ir.Type{Intrinsic: table, Confidence: ir.Constrained}
-	wrapped := input
-	wrapped.Layers = []ir.TypeLayer{ir.ArrayLayer}
-	if v.library.Index(wrapped) != nil {
-		t.Fatal("element index escaped its container")
+	index := library.Index(input)
+	if index == nil || !slices.Equal(index.Keys, []ir.IntrinsicType{ir.Number}) || !index.Value.SameType(text) {
+		t.Fatalf("index: %+v", index)
 	}
-	if v.library.IsDynamic(input) {
+	if library.IsDynamic(input) {
 		t.Fatal("an index cannot establish a dynamic value")
 	}
-	for _, key := range []ir.IntrinsicType{ir.Number, ""} {
-		got, err := v.indexValue(input, key, nil)
-		if err != nil || !got.SameType(text) {
-			t.Errorf("key %q: %+v, %v", key, got, err)
-		}
-	}
-	for _, receiver := range []ir.Type{input, text} {
-		got, err := v.indexSelection(receiver, ir.String, "label", nil)
-		if err != nil || got.HasResult() {
-			t.Errorf("unexpected field: %+v, %v", got, err)
-		}
+	input.Layers = []ir.TypeLayer{ir.ArrayLayer}
+	if library.Index(input) != nil || library.Index(text) != nil {
+		t.Fatal("element index escaped its container or leaked into its value")
 	}
 }
