@@ -169,7 +169,6 @@ func TestSignatureIncludesDeclarationModifiers(t *testing.T) {
 	for _, tc := range []struct{ path, source, want string }{
 		{"a.ts", "export async function f(x: number): Promise<number> { return x; }", "export async function f(x: number): Promise<number>"},
 		{"a.py", "@decorate\ndef f(x: int) -> int:\n    return x\n", "@decorate\ndef f(x: int) -> int:"},
-		{"A.java", "class A { public int f(int x) { return x; } }", "public int f(int x)"},
 	} {
 		g, _, err := cg.Build(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
 		if err != nil {

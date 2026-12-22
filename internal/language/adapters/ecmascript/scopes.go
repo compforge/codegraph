@@ -9,6 +9,8 @@ func (*Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	for _, b := range facts.Sites {
 		b.Space = ir.ValueSpace
 		switch b.Kind {
+		case "type_parameter":
+			b.Space = ir.TypeSpace
 		case "interface_declaration", "type_alias_declaration":
 			b.Kind, b.Space = "declaration", ir.TypeSpace
 		case "enum_declaration", "internal_module":

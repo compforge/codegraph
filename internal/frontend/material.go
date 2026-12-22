@@ -38,20 +38,17 @@ func BinaryFormat(name string, content []byte) (binary, archive bool) {
 // MaterialTag classifies recognized file formats independently of grammar support.
 // An unrecognized format carries no material tag; it is not assumed to be source.
 func MaterialTag(name string) string {
-	entry := language.Detect(name)
-	if entry == nil {
-		switch strings.ToLower(path.Ext(name)) {
-		case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf":
-			return "resource"
-		}
-		return ""
-	}
-	switch entry.Name {
-	case "markdown", "markdown_inline", "rst", "vimdoc":
-		return "documentation"
-	case "gomod", "json", "json5", "jsonnet", "toml", "yaml", "xml", "csv", "ini", "editorconfig", "html", "css", "scss":
-		return "resource"
-	default:
+	switch language.Detect(name) {
+	case "go", "python", "javascript", "typescript", "tsx":
 		return "source"
+	case "gomod", "toml", "json":
+		return "resource"
 	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".md", ".markdown", ".rst", ".txt":
+		return "documentation"
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf", ".json", ".json5", ".jsonnet", ".toml", ".yaml", ".yml", ".xml", ".csv", ".ini", ".editorconfig", ".html", ".css", ".scss":
+		return "resource"
+	}
+	return ""
 }

@@ -48,11 +48,6 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 				if !ref.IsDeclaration() || g.Index.Entities[ref].Kind == pkg.Property {
 					continue
 				}
-				// Only an explicit export of this expression can publish a literal.
-				decl := g.Index.Files[path].Declarations[ref.Declaration]
-				if _, literal := decl.Extension.(functionLiteral); literal && decl.NameSpan != item.NameSpan {
-					continue
-				}
 				entity := g.Index.Entities[ref]
 				space := ir.ValueSpace
 				if entity.Kind == pkg.Interface || entity.Kind == pkg.TypeAlias {

@@ -36,35 +36,30 @@ func TestMultilanguageGraph(t *testing.T) {
 	}
 }
 
-func TestRegisteredLanguageOutline(t *testing.T) {
-	for _, tc := range []struct {
-		path, source, name string
-		kind               NodeKind
-	}{
-		{"Main.java", "class Main { void run() {} }", "Main", Class},
-		{"main.rs", "fn run() {}", "run", Function},
-		{"main.c", "void run(void) {}", "run", Function},
-		{"main.cpp", "void run() {}", "run", Function},
-		{"main.rb", "def run\nend\n", "run", Method},
-	} {
-		t.Run(tc.path, func(t *testing.T) {
-			g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-			if err != nil || !hasDiagnostic(r, "unsupported_resolution") || (len(r.Diagnostics) == 0) {
+// +case=Unsupported files leave declarations from admitted SDK files intact.
+// +link=component://docs/frontend.md
+func TestUnsupportedLanguageAlongsideGo(t *testing.T) {
+	for _, path := range []string{"Main.java", "main.rs", "main.c", "main.cpp", "main.rb", "Makefile", "unknown.cgtest"} {
+		t.Run(path, func(t *testing.T) {
+			g, r, err := Build(context.Background(), "rev", []Document{{Path: path, Content: []byte("class Unexpected {}")}, {Path: "ok.go", Content: []byte("package p\nfunc Work() {}")}}, Options{})
+			if err != nil || !hasDiagnostic(r, "unsupported_language") {
 				t.Fatal(r, err)
 			}
 			found := false
 			for _, n := range g.Nodes() {
-				if n.Name == tc.name && n.Kind == tc.kind {
+				if n.Name == "Unexpected" {
+					t.Fatal(n)
+				}
+				if n.Name == "Work" && n.Kind == Function {
 					found = true
 				}
 			}
 			if !found {
-				t.Fatal("missing concrete declaration", g.Nodes(), r)
+				t.Fatal(g.Nodes())
 			}
 		})
 	}
 }
-
 func TestModuleImportExpansion(t *testing.T) {
 	for _, tc := range []struct{ entry, target, source, dependency string }{
 		{"src/app.ts", "src/lib.ts", "import {work} from './lib'; export function entry() {}", "export function work() {}"},
@@ -199,7 +194,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 
 func TestUnsupportedAndMalformedLanguages(t *testing.T) {
 	for _, tc := range []struct{ path, source, code string }{
-		{"data.json", "{\"x\":1}", "outline_incomplete"},
+		{"data.json", "{\"x\":1}", "unsupported_language"},
 		{"bad.py", "def :\n", "parse_error"},
 		{"bad.ts", "function {", "parse_error"},
 		{"unknown.cg-unrecognized", "text", "unsupported_language"},
@@ -213,7 +208,7 @@ func TestUnsupportedAndMalformedLanguages(t *testing.T) {
 }
 
 func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
-	for path, want := range map[string]string{"a.pyi": "python", "a.mts": "typescript", "a.cts": "typescript", "a.jsx": "javascript", "a.mjs": "javascript", "a.cjs": "javascript", "a.rs": "rust", "a.cpp": "cpp"} {
+	for path, want := range map[string]string{"a.pyi": "python", "a.mts": "typescript", "a.cts": "typescript", "a.jsx": "javascript", "a.mjs": "javascript", "a.cjs": "javascript", "a.rs": "", "a.cpp": ""} {
 		if got := Language(path); got != want {
 			t.Fatalf("%s: %s != %s", path, got, want)
 		}
@@ -245,8 +240,7 @@ func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
 			t.Fatal(cap)
 		}
 	}
-	cap := Capabilities("rust")
-	if len(cap) != 1 || len(cap[0].Declarations) == 0 || !reflect.DeepEqual(cap[0].Relations, []RelationKind{Declares, Contains, Encloses}) {
+	if cap := Capabilities("rust"); len(cap) != 0 {
 		t.Fatal(cap)
 	}
 }
@@ -261,5 +255,51 @@ func TestMultilanguageExpansionBudget(t *testing.T) {
 		if _, err = g.addDocumentsSync(context.Background(), documents(fs, "a.js", "b.js", "c.js")...); !errors.Is(err, ErrBuildBudget) || len(g.Result().Nodes()) != 0 {
 			t.Fatal("import budget did not roll back", err)
 		}
+	}
+}
+
+// +case=Partial Compilation rebinds SDK facts when a missing peer arrives at either analysis level.
+// +link=component://docs/compiler.md#局部编译
+func TestSDKPartialCompilation(t *testing.T) {
+	for _, tc := range []struct{ language, entry, source, peer, definition string }{
+		{"go", "entry.go", "package p\nfunc Entry(){Work()}", "model.go", "package p\nfunc Work(){}"},
+		{"python", "entry.py", "from model import Work\ndef Entry(): Work()", "model.py", "def Work(): pass"},
+		{"typescript", "entry.tsx", "import {Work} from './model'; export function Entry(){Work()}", "model.ts", "export function Work(){}"},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			for _, level := range []AnalysisLevel{O1, O2} {
+				b, err := NewBuilder("partial", Options{Level: level})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, doc := range []Document{{Path: tc.entry, Content: []byte(tc.source)}, {Path: tc.peer, Content: []byte(tc.definition)}} {
+					f, err := b.Extract(t.Context(), doc)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := b.Add(f); err != nil {
+						t.Fatal(err)
+					}
+					g, report, err := b.Build(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					entry := g.Find(tc.entry, Function, "Entry")
+					if len(entry) != 1 {
+						t.Fatalf("%v missing caller: %+v", level, report.Diagnostics)
+					}
+					calls := g.RelationsFrom(entry[0].ID, Calls)
+					if len(calls) != i {
+						t.Fatalf("%v expected %d calls, got %+v with %+v", level, i, calls, report.Diagnostics)
+					}
+					if i == 1 {
+						target, ok := g.Node(calls[0].Target)
+						if !ok || target.Name != "Work" || target.Location == nil || target.Location.Path != tc.peer {
+							t.Fatalf("%v wrong target: %+v", level, target)
+						}
+					}
+				}
+			}
+		})
 	}
 }

@@ -12,14 +12,10 @@ func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 	d := pkg.Diagnostic{Code: issue.Code, Message: issue.Message, Subject: pkg.DiagnosticSubject(issue.Subject),
 		Relation: pkg.RelationKind(issue.Relation), Location: Location(f, issue.Span)}
 	switch {
-	case strings.HasPrefix(issue.Code, "unsupported_") || issue.Code == "outline_incomplete":
+	case strings.HasPrefix(issue.Code, "unsupported_"):
 		d.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnsupported}
 	case issue.Code == "dynamic_import":
 		d.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusDynamic}
-	}
-	if issue.Outline != nil {
-		outline := pkg.OutlineCoverage(*issue.Outline)
-		d.Outline = &outline
 	}
 	return d
 }

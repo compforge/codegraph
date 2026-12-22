@@ -372,11 +372,7 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 
 func accessor(d ir.Declaration) string {
 	if d.Method != nil {
-		for _, m := range d.Method.Modifiers {
-			if m.NodeType == "get" || m.NodeType == "set" {
-				return m.NodeType
-			}
-		}
+		return d.Method.Accessor
 	}
 	return ""
 }

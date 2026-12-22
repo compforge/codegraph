@@ -54,7 +54,7 @@ func (b *Builder) AddDocument(ctx context.Context, doc Document) pond.ResultTask
 // graph state. Results are cached by path and content identity: a later
 // AddDocuments of the same path and content reuses them instead of parsing
 // again, and facts of already loaded documents are projected without parsing.
-// Source documents without a registered grammar yield file-level facts carrying an
+// Source documents without a registered adapter yield file-level facts carrying an
 // unsupported_language issue, mirroring how AddDocuments records them.
 // Links yield only their path and target or commit, without attempting language parsing.
 // +spec=`Exploration extraction never reparses identical snapshot content`

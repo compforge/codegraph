@@ -40,7 +40,7 @@ type Facts struct {
 }
 
 // Statement preserves execution order and scope without evaluating code.
-// Kind values are grammar node types of the capturing language.
+// Kind values are syntax categories projected by the language adapter.
 type Statement struct {
 	Kind, Name    string
 	Line          int // One-based source line.

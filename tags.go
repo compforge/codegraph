@@ -41,7 +41,7 @@ const (
 // TagRule assigns Name to each Document or Directory whose snapshot-relative
 // slash-separated path matches Pattern. Directory paths have no trailing slash;
 // the root is ".". Patterns use Go regular expressions (unanchored unless specified).
-// Languages optionally restricts matches to grammar names recognized from the path;
+// Languages optionally restricts matches to adapter names recognized from the path;
 // an empty list adds no language restriction. It never loads parsers or source bytes.
 // +spec=Plain path matches confirm their tag. Contextual rules resolve evidence per material and tag.
 type TagRule struct {

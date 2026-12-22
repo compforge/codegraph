@@ -2,18 +2,17 @@ package python
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
-	gts "github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
-	canopy "m31labs.dev/canopy/pkg/facts"
+	"github.com/tamnd/gopy/ast"
+	"github.com/tamnd/gopy/parser"
 
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/language/module"
 	"github.com/compforge/codegraph/internal/pass"
 )
@@ -30,37 +29,44 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 		return f, context.DeadlineExceeded
 	}
 	start := time.Now()
-	blocks := compileScopes(f)
-	if err := ctx.Err(); err != nil {
-		return f, err
+	// Gopy file mode expects a final NEWLINE even for a partial buffer.
+	source := string(f.Source)
+	if !strings.HasSuffix(source, "\n") {
+		source += "\n"
 	}
-	if timeout -= time.Since(start); timeout <= 0 {
+	mod, err := parser.ParseString(source, f.Path, parser.ModeFile)
+	if err != nil {
+		return f, fmt.Errorf("parse %s: %w", f.Path, err)
+	}
+	d := Dialect{f: &f, layout: ir.NewScopeFacts(len(f.Source)), blocks: compileScopes(f, mod), scopes: compilerScopes{}, namedValues: map[Span]Span{}}
+	f.MemberReceivers = map[Span]Span{}
+	d.tokens()
+	f.Statements = d.statements(mod.(*ast.Module).Body, 0, -1)
+	syntax.CollectLexicalImports(d.layout, &f)
+	f.Lexical = d.AnalyzeScopes(d.layout)
+	syntax.BindModuleReferences(&f)
+	retainCapturedLocals(&f)
+	d.bindNamedValues(&f)
+	f.StructuredFlow = extractFlow(&f)
+	if time.Since(start) >= timeout {
 		return f, context.DeadlineExceeded
 	}
-	dialect := &Dialect{blocks: blocks}
-	return adapters.FromTree(dialect.extract)(ctx, f, timeout)
+	return f, ctx.Err()
 }
 
-func (dialect *Dialect) extract(ctx context.Context, f Facts, tree *gts.Tree, entry grammars.LangEntry) (Facts, error) {
-	f, facts, err := (syntax.ModuleExtractor{Dialect: dialect, AdditionalFacts: canopy.FactImports}).Extract(ctx, f, tree, entry)
-	if err == nil {
-		retainCapturedLocals(&f)
-		dialect.bindNamedValues(&f)
-		f.Statements = pythonProgram(&f, tree, facts)
-		f.StructuredFlow = extractFlow(&f)
-	}
-	return f, err
-}
 func (Adapter) Compatible(lang string) bool { return lang == "python" }
+
 func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 	if n > 1 || imp.Relative == 0 {
 		return ir.Constrained
 	}
 	return ir.Exact
 }
+
 func (Adapter) NestedImport(imp ir.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
+
 func Passes() pass.Set {
 	rules := module.Rules{Policy: Adapter{}}
 	passes := rules.BasePasses()

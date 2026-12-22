@@ -1,8 +1,6 @@
 package ecmascript
 
 import (
-	canopy "m31labs.dev/canopy/pkg/facts"
-
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -18,23 +16,6 @@ const (
 	rejectedResult     ir.IntrinsicType = "ecmascript.PromiseRejectedResult"
 	promiseConstructor ir.IntrinsicType = "ecmascript.PromiseConstructor"
 )
-
-// A written application supplies its own slots. Otherwise the constructor
-// takes a single synchronous iterable, with tuple context only for entries.
-func (r *typeReader) recordCollectionConstruction(kind ir.IntrinsicType, site Span, args []canopy.CallArgumentFact, contexts map[Span]literalContext) {
-	flow := r.f.Values
-	params, written := flow.TypeArguments[site]
-	if written && len(params) != len(standard().library.Types[kind].Constructor) || !written && (len(args) != 1 || args[0].Spread) {
-		return
-	}
-	flow.Values[site] = ir.ValueExpr{Op: ir.IntrinsicValue, Intrinsic: kind, Application: site}
-	if !written {
-		r.recordArguments(site, args)
-		if inputs := flow.Arguments[site]; kind == mapType && len(inputs) == 1 {
-			contexts[inputs[0]] = entriesContext
-		}
-	}
-}
 
 // +spec=Only a proven receiver selects a library signature. No library
 // symbol is published, even if a result leads to a repository declaration.

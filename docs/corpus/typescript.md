@@ -21,7 +21,7 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 ## 输入与独立参照
 
 参照使用官方 TypeScript 5.6.3 Compiler API，版本及 npm 完整性摘要由独立 package-lock 固定，
-不调用 CodeGraph 或 gotreesitter 的解析与绑定实现。每个项目读取原始 tsconfig，分别建立 Program；
+不调用 CodeGraph 的解析与绑定实现。每个项目读取原始 tsconfig，分别建立 Program；
 只将配置包含且位于指定 sourceRoot 下的源码传给 CodeGraph。文件清单保留摘要与排除原因，
 `.d.ts` 作为编译器支持材料，不作为图输入。源码 package.json 的 workspace 名称链接到临时快照中，
 模块 exports、路径和条件由 TypeScript 自己解析。

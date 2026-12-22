@@ -311,13 +311,13 @@ func sourceName(decl *ast.Node) pkg.Location {
 		StartByte: scanner.GetTokenPosOfNode(decl.Name(), file, false), EndByte: decl.Name().End()}
 }
 
-// +spec=Only accept a unique instance method on its declaring class.
-// A structural match, inherited member or external declaration is insufficient.
+// +spec=Use a unique instance member declared by the SDK receiver class.
+// For factory calls, require independent evidence for the imported function.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func classReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node, member *ast.Symbol) (pkg.ReceiverType, bool) {
 	class := t.Symbol()
 	fn := importedResult(c, recv)
-	if class == nil || len(class.Declarations) != 1 || fn == nil {
+	if class == nil || len(class.Declarations) != 1 || ast.IsCallExpression(recv) && fn == nil {
 		return pkg.ReceiverType{}, false
 	}
 	decl := class.Declarations[0]
@@ -329,8 +329,17 @@ func classReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node, member *
 		return pkg.ReceiverType{}, false
 	}
 	method := roots[0].Declarations[0]
-	if !ast.IsMethodDeclaration(method) || method.Parent != decl || ast.IsStatic(method) {
+	if (!ast.IsMethodDeclaration(method) && !ast.IsPropertyDeclaration(method)) || method.Parent != decl || ast.IsStatic(method) {
 		return pkg.ReceiverType{}, false
+	}
+	if fn == nil {
+		switch recv.Kind {
+		case ast.KindIdentifier, ast.KindThisKeyword, ast.KindNewExpression, ast.KindElementAccessExpression, ast.KindPropertyAccessExpression:
+			proof := pkg.ReceiverType{Class: sourceName(decl)}
+			return proof, proof.Class.Path != ""
+		default:
+			return pkg.ReceiverType{}, false
+		}
 	}
 	proof := pkg.ReceiverType{Class: sourceName(decl), Function: sourceName(fn), CalleeEndByte: recv.Expression().End()}
 	return proof, proof.Class.Path != "" && proof.Function.Path != ""

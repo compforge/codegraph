@@ -11,7 +11,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 // Document is one source unit, symlink, or opaque gitlink supplied for graph construction.
@@ -124,21 +123,18 @@ func validateDocumentBoundaries(documents map[string]Document) error {
 	return nil
 }
 
-// Capabilities describes implemented extraction/resolution, not grammar availability.
-// With no names it returns the language-specific adapters. Pass grammar names
-// from Languages to inspect additional outline support without eagerly loading
-// every registered grammar.
+// Capabilities reports only implemented SDK and manifest adapters.
 func Capabilities(languages ...string) []Capability {
 	if len(languages) == 0 {
 		languages = language.Registered()
 	}
 	var out []Capability
 	for _, name := range languages {
-		entry := grammars.DetectLanguageByName(name)
-		if entry == nil {
+		adapter := language.Lookup(name)
+		if adapter.Describe == nil {
 			continue
 		}
-		c := language.Lookup(entry.Name).Describe(*entry)
+		c := adapter.Describe(name)
 		cap := Capability{Language: c.Language, Limitations: c.Limitations, Documentation: c.Documentation, Entrypoints: c.Entrypoints}
 		for _, v := range c.Organizations {
 			cap.Organizations = append(cap.Organizations, NodeKind(v))
@@ -163,26 +159,11 @@ func Capabilities(languages ...string) []Capability {
 	return out
 }
 
-// Languages lists registered grammar names without loading their parsers.
-// Availability is not a guarantee of extraction or semantic completeness.
-func Languages() []string {
-	entries := grammars.AllLanguages()
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		names = append(names, entry.Name)
-	}
-	sort.Strings(names)
-	return names
-}
+// Languages lists the supported source and manifest adapters.
+func Languages() []string { names := language.Registered(); sort.Strings(names); return names }
 
-// Language returns the registered grammar name selected for a source path, or
-// an empty string. Recognition does not imply complete semantic coverage.
-func Language(name string) string {
-	if entry := language.Detect(name); entry != nil {
-		return entry.Name
-	}
-	return ""
-}
+// Language returns the selected adapter, or an empty string for other documents.
+func Language(name string) string { return language.Detect(name) }
 
 type Capability struct {
 	// Documentation reports support for declaration documentation. Language-specific

@@ -4,45 +4,55 @@ package project
 
 import (
 	"context"
+	"fmt"
 	"path"
+	"time"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters"
-	gts "github.com/odvcencio/gotreesitter"
-	"github.com/odvcencio/gotreesitter/grammars"
 )
 
 type Adapter struct{}
 
-func (Adapter) Extract(ctx context.Context, f ir.Facts, tree *gts.Tree, entry grammars.LangEntry) (ir.Facts, error) {
-	x := extraction{f: f, lang: tree.Language(), seen: map[string]bool{}}
-	switch Format(f.Path) {
-	case "gomod":
-		x.f.Manifest = &ir.Manifest{Format: "gomod"}
-		x.gomod(tree.RootNode())
-	case "package_json":
-		x.f.Manifest = &ir.Manifest{Format: "package_json"}
-		x.packageJSON(tree.RootNode())
-	case "pyproject":
-		x.f.Manifest = &ir.Manifest{Format: "pyproject"}
-		x.toml(tree.RootNode(), nil)
+func Extract(ctx context.Context, f ir.Facts, budget time.Duration) (ir.Facts, error) {
+	format := Format(f.Path)
+	if format == "tsconfig" {
+		return ExtractTSConfig(ctx, f, budget)
 	}
-	return x.f, ctx.Err()
+	parseCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	if err := parseCtx.Err(); err != nil {
+		return f, err
+	}
+	f.Manifest = &ir.Manifest{Format: format}
+	x := extraction{f: f, seen: map[string]bool{}}
+	var err error
+	switch format {
+	case "gomod":
+		err = x.gomod()
+	case "pyproject":
+		err = x.toml()
+	case "package_json":
+		err = x.packageJSON()
+	}
+	if parseCtx.Err() != nil {
+		return f, parseCtx.Err()
+	}
+	if err != nil {
+		return f, fmt.Errorf("parse %s: %w", f.Path, err)
+	}
+	return x.f, nil
 }
 
 type extraction struct {
 	f    ir.Facts
-	lang *gts.Language
 	seen map[string]bool
 }
 
-func span(n *gts.Node) ir.Span {
-	return ir.Span{Start: int(n.StartByte()), End: int(n.EndByte())}
+func (x *extraction) issue(at ir.Span, message string) {
+	x.f.Issues = append(x.f.Issues, ir.Issue{Code: "unsupported_manifest", Subject: "document", Message: message, Span: at})
 }
-func (x *extraction) issue(n *gts.Node, message string) {
-	x.f.Issues = append(x.f.Issues, ir.Issue{Code: "unsupported_manifest", Subject: "document", Message: message, Span: span(n)})
-}
-func (x *extraction) value(key string, n *gts.Node, value string, ok bool) {
+func (x *extraction) value(key string, n ir.Span, value string, ok bool) {
 	m := x.f.Manifest
 	if x.seen[key] {
 		// Duplicate declarations cannot select an arbitrary module or project identity.
@@ -55,9 +65,9 @@ func (x *extraction) value(key string, n *gts.Node, value string, ok bool) {
 	}
 	switch key {
 	case "name":
-		m.Name, m.NameSpan = value, span(n)
+		m.Name, m.NameSpan = value, n
 	case "version":
-		m.Version, m.VersionSpan = value, span(n)
+		m.Version, m.VersionSpan = value, n
 	}
 }
 
@@ -77,9 +87,9 @@ func Format(name string) string {
 	}
 }
 
-func Describe(entry grammars.LangEntry) adapters.Capability {
-	c := adapters.Capability{Language: entry.Name, Limitations: []string{"manifest metadata extraction applies only to go.mod, pyproject.toml and package.json", "explicit project identity, static package entries and TypeScript SDK output layouts from individual JSONC tsconfig.json files; no dependency version solving or package-manager execution", "multiline TOML metadata strings are diagnosed, not decoded"}}
-	if entry.Name == "gomod" {
+func Describe(language string) adapters.Capability {
+	c := adapters.Capability{Language: language, Limitations: []string{"manifest metadata extraction applies only to go.mod, pyproject.toml and package.json", "explicit project identity, static package entries and TypeScript SDK output layouts from individual JSONC tsconfig.json files; no dependency version solving or package-manager execution", "multiline TOML metadata strings are diagnosed, not decoded"}}
+	if language == "gomod" {
 		c.Organizations = []string{"Module"}
 		c.Relations = []string{"declares", "in_namespace"}
 	}

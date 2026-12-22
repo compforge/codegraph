@@ -9,7 +9,6 @@ import (
 	"github.com/compforge/codegraph"
 )
 
-// +link=https://github.com/odvcencio/gotreesitter/issues/1274
 // +case=`Python splat suffixes remain inside the unpacked expression, while calls and references retain their owner`
 func TestPythonSplatSuffixFactsAndGraph(t *testing.T) {
 	object := codegraph.Expression{Kind: "identifier", Text: "items"}
@@ -59,7 +58,6 @@ func TestPythonSplatSuffixFactsAndGraph(t *testing.T) {
 	}
 }
 
-// +link=https://github.com/odvcencio/gotreesitter/issues/1275
 // +case=`Escaped multiline strings preserve surrounding declarations and edges without treating string contents as references`
 func TestPythonEscapedStringGraph(t *testing.T) {
 	for _, tc := range []struct{ name, literal string }{

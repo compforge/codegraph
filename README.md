@@ -16,8 +16,8 @@ identity matters across function boundaries.
 
 It runs in your process, without a separate database service or a requirement to write source files to disk.
 [Partial Compilation](docs/compiler.md#局部编译) works from the files you supply. The Go frontend uses Go's parser,
-Python uses gopy for lexical scopes, and TS/TSX use a TypeScript checker for unresolved receivers.
-[gotreesitter](https://github.com/odvcencio/gotreesitter) and Canopy supply shared syntax facts and fallback parsing.
+Python uses the Gopy AST and symbol table, and TypeScript, TSX and JavaScript share the TypeScript Go SDK.
+Unsupported languages retain document identity without syntax extraction.
 The graph backend uses GoGraph for Cypher queries and community analysis.
 
 ## What it helps you answer
@@ -89,8 +89,7 @@ and structural context, plus local values or fields connecting distinct core ent
 Import items and source-use nodes are omitted; original relationships survive when both endpoints are selected. Material admission runs before parsing.
 Leaving Admission unset publishes the graph produced by the selected analysis level. See [admission semantics](docs/admission.md).
 
-Other registered grammars primarily provide declaration structure. Coverage varies by language and code
-construct; see [language support and limitations](docs/languages.md) (in Chinese).
+See [language support and limitations](docs/languages.md) for the SDK migration and coverage gaps.
 CodeGraph does not perform compiler type checking or guarantee complete runtime dispatch analysis.
 
 ## Quick start

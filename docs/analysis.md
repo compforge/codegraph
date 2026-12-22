@@ -1,5 +1,7 @@
 # Semantic Analysis · 绑定与推导
 
+> 本文记录共享 IR 的分析规则和回归目标。具体语言能提供的输入见 [SDK 迁移范围](languages.md#sdk-迁移范围)和[实际登记的 Pass](pass.md#语言如何选择-pass)。
+
 [编译流程](pass.md#编译顺序)规定事实何时可用。本篇解释这些事实如何得出，以及材料不足时能保留哪些结论。
 从 [`item.save()`](compiler.md#追踪一次方法调用) 出发，可以沿一次调用所需的证据逐步查找。
 
@@ -217,7 +219,7 @@ def encode(x):
 
 [Python 适配器](../internal/language/adapters/python/narrowing.go) 将 `isinstance` 降为 `InstanceOf` 谓词。
 上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
-[TS / TSX 适配器](../internal/language/adapters/ecmascript/flow.go) 对 `instanceof` 使用相同的谓词。
+TS / TSX 适配器 对 `instanceof` 使用相同的谓词。
 `guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
 对于没有其他接收者来源的值和显式 `unknown`，未被遮蔽的[标准库实例构造器](languages.md#标准库类型模型)
 也能提供类对象。例如 `catch (e) { return e instanceof Error ? e.message : "" }` 中，
@@ -594,7 +596,7 @@ items.forEach((item, i) => items[i]?.save())
 `app/use.ts` 只导入了 `list`。要定位 `Item.save`，求解器需要从返回类型得到数组元素，
 再从回调签名得到索引类型，两份证据缺一不可。
 
-1. [前端](../internal/language/adapters/ecmascript/values.go)保留数组字面量中每个元素的位置和展开标记，
+1. 前端保留数组字面量中每个元素的位置和展开标记，
    下标读取保留接收者与索引表达式。空数组有自己的类型事实 `EmptyArray`。稀疏数组缺少完整的元素证据。
 2. [ArrayLiteral 和 Join](../internal/analysis/types/composition.go) 统一合并元素、条件分支和函数返回值。
    展开时先取一层[迭代元素](#迭代与位置投影)。`Item[]` 与 `[]` 合并得到 `Item[]`，不同的数组类型保留共同的数组层和元素的联合类型。
@@ -685,7 +687,7 @@ rows.flat().map(row => row.save())
 ### 解构与剩余绑定
 
 解构中的普通绑定只取一个值，剩余绑定收集当前层尚未取出的部分。两者共享同一个输入位置。
-[语言适配器](../internal/language/adapters/ecmascript/values.go)确定被取出的键或位置，
+语言适配器确定被取出的键或位置，
 `inference` 按使用点求解复制的属性或序列中的元素。
 在 `let { item: row } = await load()` 中，`item` 的读取指向返回类型的属性声明。
 `row` 名称位置同时承载初始化表达式与首次写入。`InitializerOnly` 限定这个表达式只通过
@@ -765,7 +767,7 @@ function make(fields: Fields): View {
 }
 ```
 
-1. [适配器](../internal/language/adapters/ecmascript/receivers.go)从 `this` 向外找绑定点。
+1. 适配器从 `this` 向外找绑定点。
    箭头函数沿用外层绑定，普通函数建立新边界。这里的绑定点是 `show`，其接收者来自返回的对象。
 2. [求解器](../internal/language/module/receivers.go)按绑定点缓存 `ReceiverType`。
    显式 `this` 形参优先，类成员区分实例与类值。上下文函数签名也可以提供 `this` 形参。

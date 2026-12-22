@@ -125,7 +125,7 @@ def poll(c):
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，提供结构化控制流与块级绑定，复用 control flow、reaching definitions、guard operands、flow conditions、type narrowing 和 inference，另参与 contracts、signatures、member flow、arguments、dispatch 和 member evidence |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另参与 contracts、inference 和 member evidence。SDK 提供类成员查询，暂不生成完整的控制流或跨函数值流输入 |
 
 语言可以只参与 calls。跨阶段需要的事实必须写回图，适配器只保留语言规则。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -169,8 +169,8 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 调用位置、函数值绑定、成员选择及其[到达写入](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、签名、实参 | Go 接口的具体实参类型，TS 和 TSX 的[形参输入](analysis.md#跨函数值流)与[返回值来源](analysis.md#返回值来源) |
-| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现，或沿 TS 和 TSX 的实参及返回值追踪回调候选 |
+| arguments | 直接目标、签名、实参 | Go 接口的具体实参类型 |
+| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现 |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

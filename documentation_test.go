@@ -273,9 +273,9 @@ func TestDocumentationOwnershipAndQuery(t *testing.T) {
 }
 
 func TestDocumentationCapabilities(t *testing.T) {
-	for _, language := range []string{"go", "python", "javascript", "typescript", "tsx", "rust"} {
+	for _, language := range []string{"go", "python", "javascript", "typescript", "tsx"} {
 		caps := Capabilities(language)
-		if len(caps) != 1 || caps[0].Documentation != (language != "rust") {
+		if len(caps) != 1 || !caps[0].Documentation {
 			t.Errorf("documentation capability for %s: %+v", language, caps)
 		}
 	}

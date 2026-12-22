@@ -108,8 +108,14 @@ func ModuleItems(f Facts) []ModuleItem {
 		if e.Name == "default" {
 			form = "default"
 		}
+		// An SDK declaration may include its own export modifiers. The
+		// export belongs to the containing scope, just like the declaration.
+		owner := EnclosingDeclaration(f, e.Span)
+		if owner >= 0 && f.Declarations[owner].Span == e.Span {
+			owner = f.Declarations[owner].Parent
+		}
 		out = append(out, ModuleItem{Ref: ExportItemRef(f.Path, i), Kind: "Export", Name: e.Name, Span: e.Span, NameSpan: e.NameSpan,
-			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: EnclosingDeclaration(f, e.Span)})
+			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: owner})
 	}
 	return out
 }
