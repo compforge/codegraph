@@ -450,6 +450,20 @@ func TestGoSignatureResultSlot(t *testing.T) {
 	}
 }
 
+func checkSourceMember(t *testing.T, c *compilation, path string, start int, target, owner, name string) {
+	t.Helper()
+	site := ir.SourceLocation{Path: path, Span: ir.Span{Start: start, End: start + len(name)}}
+	sel := c.Selections[site]
+	if !sel.Known || len(sel.Members) != 1 || sel.Members[0].Ref.Path != target || !sel.Members[0].Ref.IsDeclaration() || sel.Members[0].Confidence != ir.Constrained {
+		t.Fatalf("%s at %+v: %+v", name, site, sel)
+	}
+	decls := c.Scope.Files[target].Declarations
+	d := decls[sel.Members[0].Ref.Declaration]
+	if d.Name != name || d.Parent < 0 || decls[d.Parent].Name != owner {
+		t.Fatalf("expected %s.%s, got %+v", owner, name, d)
+	}
+}
+
 func startProgram(t *testing.T, sources map[string]string) *compilation {
 	t.Helper()
 	files := map[string]ir.Facts{}
@@ -805,11 +819,6 @@ func TestReceiverBindingInputs(t *testing.T) {
 	const src = `import { Job } from "./job"
 export function build(seed:Omit<Job,"run">):Job {return ` + literal + `}`
 	c := startProgram(t, map[string]string{"app.ts": src, "job.ts": `export interface Job {save():void; run():void}`})
-	span := func(text string) ir.Span {
-		start := strings.Index(src, text)
-		return ir.Span{Start: start, End: start + len(text)}
-	}
-	owner := ir.ExpressionKey{Path: "app.ts", Span: span(method), Role: ir.ReceiverType}
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
@@ -817,19 +826,11 @@ export function build(seed:Omit<Job,"run">):Job {return ` + literal + `}`
 		if step.name != "inference" {
 			continue
 		}
-		f := c.Scope.Files["app.ts"]
-		if binding := f.Values.Receivers[owner.Span]; binding.Object != span(literal) {
-			t.Fatalf("receiver: %+v", binding)
+		if len(c.Calls) != 0 {
+			t.Fatal("calls bound before inference")
 		}
-		slot, ok := c.Values.Lookup(owner)
-		if !ok || len(slot.Types) != 1 || slot.Types[0].Symbol.Anchor.Path != "job.ts" || !slices.Contains(slot.Inputs, ir.ExpectedTypeKey("app.ts", span(literal))) || len(c.Calls) != 0 {
-			t.Fatalf("receiver before dispatch: %+v", slot)
-		}
-		for _, at := range []int{strings.Index(src, "this"), strings.LastIndex(src, "this")} {
-			v, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: at, End: at + 4}})
-			if !ok || !slices.Equal(v.Inputs, []ir.ExpressionKey{owner}) {
-				t.Fatalf("receiver at %d: %+v", at, v)
-			}
+		for _, offset := range []int{strings.Index(src, "this.save"), strings.LastIndex(src, "this.save")} {
+			checkSourceMember(t, c, "app.ts", offset+len("this."), "job.ts", "Job", "save")
 		}
 		return
 	}

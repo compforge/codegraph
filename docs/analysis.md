@@ -2,7 +2,11 @@
 
 > **当前 SDK 编译边界**
 > TS 和 TSX 的成员选择由 [SDK checker](compiler.md#编译器提供的接收者类型) 提供。
-> 下文有关泛型实参、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
+> 下文有关泛型推导、条件类型、索引、迭代、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
+> 当前实现通过[跨文件样例](../tests/semantics/checker_projection_test.go)验证 checker 选中的目标和三层图证据。
+> 共享层保留[类型组合](../internal/analysis/types/composition.go)、[替换](../internal/analysis/types/substitution.go)、
+> [元组和迭代类型构造](../internal/analysis/types/projection.go)、[直接字段选择](../internal/analysis/types/objects.go)
+> 和[接收者收窄](../internal/analysis/types/narrowing.go)。
 > 当前模块层只对 Python 提供的名称、注解、构造和赋值来源做值推导。Go 使用自己的适配器。
 >
 > 本文记录共享 IR 的分析规则和回归目标。具体语言能提供的输入见 [SDK 迁移范围](languages.md#sdk-迁移范围)和[实际登记的 Pass](pass.md#语言如何选择-pass)。
@@ -174,7 +178,7 @@ box.row.save()
 
 一个对象上的同一个键可能有多个来源。例如 `{item: first, ...(flag ? {item: second} : {})}`
 只创建一个对象。IR 的 `Selection.Parts` 分别保留每个可达字段的接收者和右值，
-[成员查询](../internal/analysis/types/objects.go)从右向左查找。只在部分路径写入时先保留这些来源，
+成员查询从右向左查找。只在部分路径写入时先保留这些来源，
 再为其余路径继续查找。遇到确定写入就停止，所有路径都无法确定的展开会阻断更早的来源。
 仍有缺失路径时，读取结果包含 `undefined`，缺失路径不能提供调用目标或属性声明。
 这与明确写入 `undefined` 不同，后者是一次确定的覆盖。见[阶段测试](../internal/pass/pipeline/passes_test.go)
@@ -236,7 +240,7 @@ TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供�
 `value is Row` 中的形参位置找到调用方的 `x`。断言类型在函数声明处解释，与数组筛选共用同一份签名。
 数组层和联合类型随断言保留。谓词可能检查任意属性，经过别名改写成员也会使这项证明失效。
 
-独立调用的正常返回边也可以携带条件。前端用 `ReturnGuard` 记录调用位置和实参序号。
+旧版分析在独立调用的正常返回边记录调用位置和实参序号。当前 TypeScript 适配器将这类收窄交给 checker。
 `guard operands` 只保留唯一声明的断言签名指定的实参。类型断言提供目标类型，条件断言复用实参的测试，
 两者都不重复求值。异常或绕过调用的路径不继承这条边的条件。
 若局部值有独立的赋值来源，先求出来源类型，再用断言细化未知值或动态值，避免丢失对象字面量和工厂结果的字段。
@@ -265,7 +269,7 @@ TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供�
 动态键或没有明确写入位置的嵌套赋值清除该组的全部成员条件，保留根绑定本身的条件。
 收敛后，`Graph.Conditions` 按读取位置记录该处成立的条件。空集合表示没有共同证明，不能据此断定路径不可达。
 
-[类型系统](../internal/analysis/types/narrowing.go) 分两步消费这些条件。
+类型系统 分两步消费这些条件。
 
 1. `type narrowing` 从肯定的实例测试或显式类型谓词得出接收者类型，按位置写入 `Graph.Narrowed`。
    上例中 `inference` 据此选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
@@ -297,7 +301,7 @@ function schedule(result: number | { rows: Row[] }) {
 2. 控制流对同一绑定、同一访问路径上的允许集合做运算。连续测试取交集，可达路径汇合取并集。
    汇合后若允许所有类别，移除约束。条件计算无需等待 `result` 的类型。
 3. [闭包捕获](#闭包捕获)证明 `result` 保持稳定，内部读取继承排除数字的条件。
-   [类型推导](../internal/analysis/types/composition.go)在该处筛选联合分支，保留原来的对象类型和类型实参。
+   类型推导在该处筛选联合分支，保留原来的对象类型和类型实参。
    于是 `row` 获得 `Row`，调用可以指向仓内的 `Row.save`。声明处仍保留完整联合类型。
 
 只检查最外层类别。若一个声明可能属于多个类别，只要仍有交集就保留。
@@ -318,7 +322,7 @@ saved.save()
 用 `RuntimeKinds` 区分 `null`、`undefined` 和非空值。连续测试取交集，
 多条可达路径汇合取并集。即使两个分支分别用真值测试和 `!== undefined`，汇合后仍可排除 `undefined`。
 
-[类型收窄](../internal/analysis/types/narrowing.go)在读取处消费这份事实，只筛选最外层的值。
+类型收窄在读取处消费这份事实，只筛选最外层的值。
 `saved` 在声明处仍有两种可能，调用处的接收者只剩 `Row`。数组本身非空不能证明每个元素都非空。
 对可选链，先按控制流筛选当前值，再应用该次访问的非空条件，防止在已知为 `undefined` 的路径上生成调用。
 [阶段用例](../internal/pass/pipeline/narrowing_test.go)分别验证条件事实、声明类型和调用前的接收者类型。
@@ -413,7 +417,8 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 名称绑定、成员选择、签名和表达式值分别索引，字段与身份见 [IR](ir.md#表达式值类型与绑定)。
 
-提取阶段的 [ValueFlow](../internal/ir/expressions.go) 只描述单文件内的表达式操作与注解。
+提取阶段的 [ValueFlow](../internal/ir/expressions.go) 保存单文件的操作数、写入来源和字面量位置。
+类型修饰由 `Type` 保存。TypeScript 直接把 checker 给出的声明映射为 `Selection`。
 求值规则沿词法绑定、导入和类型层次推导候选。值之间的依赖只表达类型计算读过哪些输入，
 不能证明运行时对象流向，也不会自动生成公共依赖边。
 
@@ -443,7 +448,7 @@ function saveFirst(input: unknown) {
 求解器区分**显式顶类型**与**缺少类型证据**。`unknown[]` 可以提供迭代、索引和回调上下文。
 `unknown | T` 归约为 `unknown`，`unknown & T` 归约为 `T`。这些规则只对顶类型本身生效。
 缺失的声明、尚未求出的操作数和不支持的语法都不会自动变成顶类型，否则求解器可能在其他输入到达前就发布错误的候选。
-见[分阶段用例](../internal/pass/pipeline/narrowing_test.go)与[类型归约用例](../internal/analysis/types/reduction_test.go)。
+见[分阶段用例](../internal/pass/pipeline/narrowing_test.go)与类型归约用例。
 
 ### 复合类型与候选集合
 
@@ -451,7 +456,7 @@ function saveFirst(input: unknown) {
 例如 `A | B` 是一个接收者。将它拆成两个独立候选会丢失“所有分支都必须支持本次操作”这一前提，
 也会让某一分支先收敛时产生的成员边难以撤回。
 
-1. 语言前端用 `Composition[ValueExpr]` 保留操作符和书写位置。绑定后得到
+1. 类型模型用以下结构保存组合类型
    `Composition[Type]`，每个组成类型独立保留声明、泛型应用位置和成员过滤条件。
 2. 成员查找按原结构保存各分支的 `Selection`，分支访问和候选均计入 `TypeSteps`。
    求解器只调度有依赖的事实，整个接收者及其成员选择一起提交。
@@ -491,7 +496,7 @@ saved?.save()
 - 条件表达式、数组元素和未注解的返回值可以形成共同的推导上下文。嵌套对象按同名属性继续配对。
   已经绑定的值在控制流汇合时保留各自的类型。显式联合类型仍要求每个分支都支持该操作。
 - 一侧是有完整属性表的声明类型时，另一侧直接写出的对象可以省略可选键。
-  [兼容性检查](../internal/analysis/types/relations.go)要求覆盖必选键，逐一验证给定字段。
+  兼容性检查要求覆盖必选键，逐一验证给定字段。
   标量按值类型检查。对空数组，声明中的数组层已经足够，类型别名也可在求值后提供这一层。
   某个字段尚未求出时，查找等待对应事实更新。未知来源、计算键和不确定的展开不能证明缺失。
 - 例如 `const page = ok ? read() : {entries: []}`，当返回类型有 `entries: Entry[]` 和 `row?: Row` 时，
@@ -541,7 +546,7 @@ saved?.save()
 例如 `type Table<T> = Record<string, T>` 在定义处保留值类型 `T`，只有读取 `Table<Row>` 时才代入 `Row`。
 
 - [成员查找](../internal/language/module/members.go)优先使用具名成员。确定没有对应声明时，才按名字查索引签名。
-- [选择索引签名](../internal/analysis/types/indexes.go)要求唯一匹配。有限键集合允许读取其中的静态名字，动态键需要开放的键域。
+- 选择索引签名要求唯一匹配。有限键集合允许读取其中的静态名字，动态键需要开放的键域。
   若下标是字面量联合，逐个查询后合并值类型。任何一个键没有结果，整个读取保持未知。
   直接写出的键集合在提取时记录。别名或泛型形参提供的键域在读取或枚举时按当前实例求值。
   枚举整个集合可以读取统一的值类型，多个候选或证据不完整时保持未知。
@@ -556,7 +561,7 @@ saved?.save()
 `value.items[0].id` 的每一次读取都有索引依据，仍无法证明键存在、`items` 是数组或 `id` 是字符串。
 分析保留调用和写入的独立诊断。见[非递归索引用例](../internal/language/module/properties_test.go)。
 
-`Dynamic` 独立描述运行时形状有待确定的模型。静态类型擦除 `ErasedValue` 仅保留唯一的动态模型。
+`Dynamic` 独立描述运行时形状有待确定的模型。旧版分析在擦除静态类型时仅保留唯一的动态模型。
 普通未知值没有索引能力，带索引的字符串表也不自动获得动态模型的行为。
 [运行时检查](#运行时类型检查)可在受保护的路径上进一步确定类型。
 若对字段有[可达写入](#成员值流)，则根据写入来源求值。例如把仓内实例赋给 `value.item` 后，
@@ -603,7 +608,7 @@ items.forEach((item, i) => items[i]?.save())
 
 1. 前端保留数组字面量中每个元素的位置和展开标记，
    下标读取保留接收者与索引表达式。空数组有自己的类型事实 `EmptyArray`。稀疏数组缺少完整的元素证据。
-2. [ArrayLiteral 和 Join](../internal/analysis/types/composition.go) 统一合并元素、条件分支和函数返回值。
+2. ArrayLiteral 和 Join 统一合并元素、条件分支和函数返回值。
    展开时先取一层[迭代元素](#迭代与位置投影)。`Item[]` 与 `[]` 合并得到 `Item[]`，不同的数组类型保留共同的数组层和元素的联合类型。
    全为空时仍得到空数组。非数组分支不能按空数组消去，未知分支会阻止推导。
 3. [表达式求值](../internal/language/module/expressions.go)按需读取数组和索引。已知数组的 `forEach`
@@ -642,7 +647,7 @@ items.forEach((item, i) => items[i]?.save())
 [共享 IR](../internal/ir/iteration.go) 把这两类事实与控制流分开。控制流决定哪些路径可达，类型分析只在使用点需要时求解元素或状态。
 适配器识别语言协议与库签名，分析器不根据方法名推测接收者的行为。
 
-[Yield](../internal/analysis/types/projection.go) 每次消费一层。来源是联合类型时，每条分支都必须支持请求的协议，结果再合并。
+Yield 每次消费一层。来源是联合类型时，每条分支都必须支持请求的协议，结果再合并。
 适配器分别声明允许的来源（同步、异步或两者）以及是否对产出的值应用 `Awaited`。例如 TypeScript 的 `for await…of` 允许两种来源，并等待每轮产出的值。生成器退出时的返回值不参与循环变量推导。
 
 ```ts
@@ -658,7 +663,7 @@ for (const [, item] of inventory().entries()) item.save()
 `use.ts` 只导入 `inventory`。要把 `item.save()` 连到 `model.ts` 的 `Item.save`，
 [语言适配器](../internal/language/adapters/ecmascript/collections.go)先确定 `entries()` 的接收者，
 给出可迭代的 `[string, Item]`。Map 的两个类型实参可以直接复用为这个元组的两个槽位。
-[共享类型运算](../internal/analysis/types/projection.go)在 `inference` 中按使用方式读取事实。
+共享类型运算在 `inference` 中按使用方式读取事实。
 
 | 使用方式 | 读取的事实 |
 |---|---|
@@ -667,7 +672,7 @@ for (const [, item] of inventory().entries()) item.save()
 | `const [, item]` | 空位占据位置 0。只求解位置 1 的 `TypeArgument`，在原声明环境应用泛型替换。 |
 | `pair[1]` 与 `rows[i]` | 元组需要确定的位置，数组需要数字下标。仅有迭代证据时无法推出下标访问。 |
 
-**收集迭代结果时，先确定是否保留位置。** [Collect](../internal/analysis/types/projection.go)
+**收集迭代结果时，先确定是否保留位置。** Collect
 对普通迭代来源使用 `Yield` 推导数组元素。对元组则保留位置，推迟到消费某个槽位时才应用元素变换。
 
 ```ts
@@ -695,7 +700,7 @@ rows.flat().map(row => row.save())
 语言适配器确定被取出的键或位置，
 `inference` 按使用点求解复制的属性或序列中的元素。
 在 `let { item: row } = await load()` 中，`item` 的读取指向返回类型的属性声明。
-`row` 名称位置同时承载初始化表达式与首次写入。`InitializerOnly` 限定这个表达式只通过
+`row` 名称位置同时承载初始化表达式与首次写入。旧版投影限制初始化表达式只通过
 [到达当前读取的写入](#局部值流)参与求解。未知改写或捕获导致来源不完整时，不能回退到初始值。
 
 ```ts
@@ -708,8 +713,8 @@ const [, ...items] = pair
   已排除的键可以直接证明缺失，后续展开 `details` 时不会遮住之前写入的同名键。
   其余键在解构位置读取[可达写入](#成员值流)，并保留源属性的声明位置。
   复制后对两个对象顶层属性的写入各自生效。
-- **序列**。空位消耗一个位置。`BindingSuffix` 从位置 1 开始，
-  使用 [TupleView](../internal/analysis/types/parameters.go) 保留元组的原槽位和替换环境。
+- **序列**。空位消耗一个位置。剩余元素从位置 1 开始，
+  使用 TupleView 保留元组的原槽位和替换环境。
   `items[0]` 只读取 `pair[1]`。普通同步迭代来源按产出类型形成数组。
   联合类型先逐分支取剩余部分，再合并，避免把跳过的元素混入结果。
 
@@ -820,10 +825,10 @@ function make(fields: Fields): View {
 `MemberRules` 在实例化时同时保留两种信息。成员过滤逐层叠加，可选性由最外层显式修饰决定。
 例如 `Required<Partial<Box<Row>>>` 中的 `item` 是必选成员，其声明仍在 `Box` 中，读取结果仍为 `Row`。
 
-- [对象展开](../internal/analysis/types/objects.go)只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失。如果它是唯一可能的来源，仍可将读取连到声明。若它可能覆盖先前的写入，来源保持未知。
-- [分支收窄](../internal/analysis/types/narrowing.go)在每个联合分支上读取当前使用点的可选性。
+- 对象展开只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失。如果它是唯一可能的来源，仍可将读取连到声明。若它可能覆盖先前的写入，来源保持未知。
+- 分支收窄在每个联合分支上读取当前使用点的可选性。
   `"key" in x` 为假时，可选成员仍有可能。只有必选标签的完整字面量集合才可用来排除分支。
-- [实例化](../internal/analysis/types/composition.go)与[类型判等](../internal/ir/values.go)保留这些差异，避免使用点之间相互影响。
+- 实例化与[类型判等](../internal/ir/values.go)保留这些差异，避免使用点之间相互影响。
 
 ### 泛型实例化
 
@@ -895,7 +900,7 @@ export function save(item: Item) { item.save() }
 按分支分别保留普通值、解开 Promise，再合并为 `Row`。数组内部的 Promise 仍留在数组内。
 若普通值分支声明了自定义 `then`，静态分析无法证明等待后的结果，停止沿该路径推导。
 
-[共享求值器](../internal/analysis/types/evaluation.go)区分两种依赖。
+共享求值器区分两种依赖。
 
 - **依赖泛型实参。** `type Value<T> = T["item"]` 保留运算。使用 `Value<Box<Row>>` 时，
   先在使用点做[类型替换](#泛型实例化)，再投影成员。其他实例继续复用原始表达式。
@@ -919,14 +924,14 @@ type Public = Omit<Parameters<typeof submit>[0], Hidden> & { page: number }
 类型求值不产生运行时的读取或调用证据。前例的跨文件调用来自 `item.save()`。
 
 [阶段测试](../internal/pass/pipeline/evaluation_test.go)验证延迟读取和求解器输入，
-[类型运算测试](../internal/analysis/types/evaluation_test.go)覆盖替换、循环和预算，
+[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)覆盖泛型返回值的成员选择和构图预算，
 [跨文件测试](../tests/semantics/typescript_evaluation_test.go)验证调用目标和三层依赖。
 
 ### 条件类型求值
 
-[条件表达式](../internal/analysis/types/conditional.go)在使用点随泛型实参求值。
+条件表达式在使用点随泛型实参求值。
 适配器记录检查类型、目标类型、两个结果分支和是否分配到联合的各个成员。
-求值器读取检查类型和目标类型，用[类型关系](../internal/analysis/types/relations.go)选择分支，只读取选中的结果。
+求值器读取检查类型和目标类型，用类型关系选择分支，只读取选中的结果。
 
 ```ts
 type A = {kind: "ok", item: Row}
@@ -948,19 +953,19 @@ type Ready = Pending<B>
 | 规则不支持、证据不完整或出现无依据的循环 | 保持未知，不据此选择假分支。 |
 
 未决表达式可以保存在 Semantic Graph。涉及联合接收者的成员操作仍须满足全部分支的证据要求。
-[求值测试](../internal/analysis/types/conditional_test.go)检查未决分支的再次实例化、循环和共享输入。
+[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)验证条件类型解包后的调用目标。
 
 ### 类型归约
 
 `never` 表示已证明没有值。`T | never` 得到 `T`，`T & never` 得到 `never`。
 `never[]` 仍然可以是空数组。缺失事实没有这些归约规则。
 
-[归约器](../internal/analysis/types/reduction.go)检查相互冲突的标量和必选判别字段。
+归约器检查相互冲突的标量和必选判别字段。
 例如 `{kind:"ok"} & {kind:"error"}` 的 `kind` 没有共同取值，整个交叉类型归约为 `never`。
 可选字段或不完整的字面量集合无法提供这项证明。
 
 分配条件类型时，`(A | B) & (C | D)` 逐因子组合，每轮先排除矛盾分支并去重。
-比较和扩展共用 `TypeSteps` 预算。[预算测试](../internal/analysis/types/reduction_test.go)验证耗尽时返回限制错误，避免发布部分组合。
+共享层用 `TypeSteps` 限制成员查询与结果写入。[预算测试](../analysis_level_test.go)验证耗尽时不会发布部分结果。
 
 ### 联合类型筛选
 
@@ -1014,7 +1019,7 @@ keep(new Row()).save()
 
 上界求解与表达式、成员选择共用 `inference` 的工作队列。
 `U extends T` 让 `U` 的上界依赖 `T` 的上界。没有独立证据的循环保持未知。
-[ApparentType](../internal/analysis/types/bounds.go) 保留具名应用的实参，遇到 `T[]` 先保留数组层，
+ApparentType 保留具名应用的实参，遇到 `T[]` 先保留数组层，
 取出元素后再按需读取 `T` 的上界。联合上界沿用成员访问处的路径条件。
 上界查找计入 `TypeSteps`，经上界推导的目标置信度最高为 `constrained`。
 
@@ -1057,7 +1062,7 @@ visit(rows, row => row.save())
 2. `inference` 通过调用点找到唯一的函数、方法或构造签名。
    需要回调的期望类型时，求解器读取该调用点的 `TypeArgument` 槽位。显式类型实参优先，
    即使无法解析也不会回退到值实参推导。
-3. [InferArgument](../internal/analysis/types/arguments.go) 读取 `rows` 的类型 `Row[]`，得到 `T = Row`。
+3. InferArgument 读取 `rows` 的类型 `Row[]`，得到 `T = Row`。
    同一槽位的约束必须全部满足且结果一致。缺失、未知或冲突时该槽位保持未知。
    约束构建和匹配消耗 `TypeSteps`，推导结果的置信度最高为 `constrained`。
 4. 返回值、成员和回调复用相同的替换规则。求解器记录槽位对表达式的依赖，输入变化时重新求解。
@@ -1144,7 +1149,7 @@ rows[0].save()
 保留未知，避免较早到达的低优先级事实污染求解结果。返回类型可以直接引用 `T`，也可以通过
 `Box<T>` 的同名义类型实参或返回函数的参数和结果槽位提供证据。
 
-[求解测试](../internal/analysis/types/arguments_test.go)覆盖冲突和预算，
+[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)覆盖多种实参形状和构图预算，
 [流水线测试](../internal/pass/pipeline/arguments_test.go)检查调用分类之前的事实，
 [跨文件测试](../tests/semantics/type_arguments_test.go)检查 O1、O2 的目标与依赖证据。
 
@@ -1164,7 +1169,7 @@ define<Row>({ run: item => item.save() })
 再在 `define` 的声明环境中读取默认表达式 `Input`，最终由这次调用提供 `Row`。
 另一处 `define<Row, Other>` 直接采用 `Other`。两个调用共享符号声明，各自保存替换环境。
 
-1. 适配器按声明和位置记录 `ValueFlow.TypeDefaults`。[签名](../internal/ir/signatures.go)保持符号形式，
+1. 旧版适配器按声明和位置记录类型默认实参。[签名](../internal/ir/signatures.go)保持符号形式，
    直到某个位置需要默认值，求解器才用 `TypeDefault` 读取模板。类型中引用的名字在声明文件中绑定。
 2. 调用点区分省略和未知。显式类型实参列表只允许后续省略的位置使用默认值。
    没有显式列表时，先检查实际传入的值和期望结果提供的推导约束。任何被选中的来源仍在求解或存在冲突时，都保留未知。
@@ -1190,8 +1195,8 @@ define<Row>({ run: item => item.save() })
 
 1. 语言适配器提供[库模型](../internal/language/adapters/ecmascript/collections.go)。接收者的最外层或无外层时的内建身份确定可用的签名，同名仓内方法使用自身声明。
 2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
-3. 仓内签名和库签名共享调用点的 `TypeArgument`、[实参求解](../internal/analysis/types/arguments.go)与[类型替换](../internal/analysis/types/substitution.go)。
-   [库签名实例化](../internal/analysis/types/library.go)为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
+3. 仓内签名和库签名共享调用点的 `TypeArgument`、实参求解与[类型替换](../internal/analysis/types/substitution.go)。
+   库签名实例化为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
 4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入公共图以及文件、目录依赖。
 
 [外部声明摘要](languages.md#声明环境)也能提供接收者的类型实参。
@@ -1216,12 +1221,12 @@ define<Row>({ run: item => item.save() })
 [模块绑定](../internal/language/module/library.go)根据接收者选出模型，并在谓词的声明作用域解析目标类型。
 共享分析把模型与调用点组合为 `LibraryCall`。回调上下文和回调结果推导都读取 `LibraryCallback.Argument`。
 例如 `xs.select(options, (index, item) => …)` 的回调位于实参 1，元素位于回调形参 1。
-若只改变实参顺序，谓词测试的形参位置仍然有效。[模型测试](../internal/analysis/types/library_test.go)覆盖这些位置独立变化的情况。
+若只改变实参顺序，谓词测试的形参位置仍然有效。[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)覆盖集合回调和显式指定初始值的归约。
 
 对于集合链，前一次调用的输出直接作为下一次调用的接收者。以 `rows.filter(isRow).map(f).flatMap(g).sort(compare)` 为例，
 只有唯一绑定或直接传入的谓词明确测试元素参数时，才用它声明的类型收窄输出。普通布尔回调和无法解析的谓词保留原元素类型。
 `map` 传递回调结果，`flatMap` 展开一层数组，`sort` 把最终元素类型提供给两个比较参数。
-`flat` 和 `flatMap` 共用 [Flatten](../internal/analysis/types/composition.go)。每步只展开数组或元组，
+`flat` 和 `flatMap` 共用 Flatten。每步只展开数组或元组，
 标量和 Promise 保持原样。深度由签名约定或调用处的整数字面量决定。每步消耗 `TypeSteps`，类型稳定后提前结束。
 
 `rows.reduce<State>((state, row) => step(state, row), initial)` 的状态与元素可以有不同的类型。
@@ -1257,7 +1262,7 @@ export function run() {
 
 [模块语言](../internal/language/module/callables.go)按位置追踪不可变别名。对于可能重新赋值的函数变量，先从调用位置找到到达定义，
 再按 `ValueFlow.WriteSources` 回到各次赋值的右侧，合并并去重有证据的目标。遇到循环别名或无法证明的来源就停止。
-Go 和 TypeScript 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
+Go 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
 `CallableBinding` 保存调用点的目标，`Call.CalleeSpan()` 区分计算得到的被调用表达式与其内部的调用。
 例如 `func(){ work() }()` 产生两条调用，外层调用指向函数字面量，字面量内部调用指向 `work`。
 [Go](../internal/language/adapters/golang/callables.go) 对具名函数保留多次赋值提供的候选，
@@ -1324,6 +1329,13 @@ saved().save()
 [阶段测试](../internal/pass/pipeline/callable_values_test.go)检查求解依赖，[跨文件测试](../tests/semantics/callable_values_test.go)核对三层图的证据。
 
 ### 属性中的函数值
+
+当前 TypeScript 适配器对直接用箭头函数或函数表达式初始化的只读实例字段记录函数体位置。
+成员选择指向字段，调用边沿初始化来源指向函数体。可改写字段、静态字段和只有函数类型的声明不提供这项证明。
+构造器能覆盖只读字段的初始值，有显式构造器实现时也保留缺口。
+[回归样例](../tests/semantics/callable_values_test.go)覆盖字段读取和构造器覆盖。
+
+下面记录跨语句写入的分析目标。
 
 ```ts
 function run(flag: boolean) {
@@ -1416,7 +1428,7 @@ run({ execute: save })
 回调实现不参与推导自己的输入。这样即使接收者先于成员签名到达，后续求值也能保持同一实例的身份。
 [中间事实测试](../internal/pass/pipeline/passes_test.go)分别检查实参来源和回调的依赖。
 
-1. 语言适配器为表达式记录一条通往直接上下文的 `TypeContext`。注解提供起点，调用实参、属性、
+1. 旧版适配器为表达式记录直接上下文。注解提供起点，调用实参、属性、
    数组元素、形参和返回表达式各自保留一步投影。括号与条件分支沿用外层期望类型。
 2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
    [ArgumentBinding](../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
@@ -1442,7 +1454,7 @@ const configured = setup({ run: row => row.save(), label: "daily" })
 ```
 
 - 异步返回表达式先读取显式返回注解，缺少注解时读取外层函数的期望签名。解析别名并替换泛型后，
-  [Awaited](../internal/analysis/types/evaluation.go) 解开外层 Promise，内层箭头函数得到 `Handler`。
+  Awaited 解开外层 Promise，内层箭头函数得到 `Handler`。
   同步函数保留 Promise，数组中的元素也保留自己的包装。
 - 简单赋值和逻辑赋值（`??=`、`||=`、`&&=`）从左侧声明读取契约。变量和形参读取声明类型，静态成员从接收者类型查找属性。
   前一次写入的值不能充当下一次写入的契约，回调参数自己的注解优先。
@@ -1500,7 +1512,7 @@ const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 ```
 
 当前 TypeScript 编译单元通过 checker 查询 `rows.map`。
-[共享类型模型](../internal/analysis/types/parameters.go)将形参表表示为固定位置和可选的剩余参数。
+共享类型模型将形参表表示为固定位置和可选的剩余参数。
 
 - 上例中 `E["run"]` 选出 `Job<Row>.run`，`Parameters` 保留两个位置，所以 `rows` 的类型是 `readonly Row[]`。
 - `ParameterSuffix` 从给定位置取得余下的参数。`Parameters<F>` 从位置零开始，`(key, ...args)` 中的 `args` 从位置一开始，
@@ -1510,7 +1522,7 @@ const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 避免把求解过程中暂时未知的元素写入一个新的元组。迭代整个序列时才读取所有固定位置，数组尾部只需取一次元素类型。
 循环引用、越界和未知来源不提供目标。查询接受 `TypeSteps` 预算约束。
 
-见[位置与预算测试](../internal/analysis/types/projection_test.go)和[跨文件回调用例](../tests/semantics/typescript_context_test.go)。
+见[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)和[跨文件回调用例](../tests/semantics/typescript_context_test.go)。
 
 ### 成员选择与调用
 
@@ -1595,7 +1607,7 @@ list().map(entry => entry.row).forEach(row => row.save())
   未消费的返回摘要无需执行类型推导。
 
 [库签名](#库签名实例化)对 `map` 的回调结果增加一层数组。
-[flatMap](../internal/analysis/types/composition.go) 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
+flatMap 对每条联合类型分支展开一层数组，标量成为单个元素，再合并各分支。两者都不会隐式等待 Promise。
 例如回调返回 `Row[][]` 时，`map` 得到 `Row[][][]`，`flatMap` 得到 `Row[][]`。
 回调返回 `Promise<Row[]>` 时，两者都得到 `Promise<Row[]>[]`。
 

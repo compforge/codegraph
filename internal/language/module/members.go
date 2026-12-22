@@ -39,17 +39,6 @@ func (v *valueResolver) lookupMembers(t ir.Type, name string) ([]ir.MethodTarget
 	if len(t.Layers) != 0 && !static && !enum {
 		return nil, nil
 	}
-	if path := t.Structural.Path; path != "" {
-		indices := v.files[path].Values.Objects[t.Structural.Span][name]
-		if len(indices) > v.limit {
-			return nil, ir.ErrEdgeLimit
-		}
-		var matches []ir.MethodTarget
-		for _, i := range indices {
-			matches = append(matches, ir.MethodTarget{BindingTarget: bindingTarget{Ref: ir.DeclarationRef(path, i), Confidence: t.Confidence}})
-		}
-		return matches, nil
-	}
 	if !t.Symbol.Anchor.IsDeclaration() {
 		return nil, nil
 	}

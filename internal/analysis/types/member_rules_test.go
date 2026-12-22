@@ -11,11 +11,11 @@ import (
 // +link=component://docs/analysis.md#成员可选性
 func TestMemberRules(t *testing.T) {
 	base := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
-	makeOptional := ir.ValueExpr{MemberRules: ir.MemberRules{Presence: ir.OptionalMembers}}
-	makeRequired := ir.ValueExpr{MemberRules: ir.MemberRules{Presence: ir.RequiredMembers}}
-	optional := Wrap(base, makeOptional, ir.Constrained)
-	required := Wrap(optional, makeRequired, ir.Constrained)
-	if optional.SameType(required) || base.SameType(required) || !optional.SameType(Wrap(required, makeOptional, ir.Constrained)) {
+	makeOptional := ir.Type{MemberRules: ir.MemberRules{Presence: ir.OptionalMembers}}
+	makeRequired := ir.Type{MemberRules: ir.MemberRules{Presence: ir.RequiredMembers}}
+	optional := wrap(base, makeOptional, ir.Constrained)
+	required := wrap(optional, makeRequired, ir.Constrained)
+	if optional.SameType(required) || base.SameType(required) || !optional.SameType(wrap(required, makeOptional, ir.Constrained)) {
 		t.Fatal(base, optional, required)
 	}
 	if base.Presence != ir.DeclaredPresence || optional.Presence.Required(true) || !required.Presence.Required(false) {

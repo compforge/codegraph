@@ -30,6 +30,8 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 		return
 	case ast.KindCallExpression, ast.KindNewExpression:
 		d.call(n, owner)
+	case ast.KindFunctionExpression, ast.KindArrowFunction:
+		owner = d.fieldInitializer(n, owner)
 	case ast.KindObjectLiteralExpression:
 		d.objectLiteral(n)
 	case ast.KindHeritageClause:
@@ -45,6 +47,45 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 		scope = d.layout.AddScope(d.span(n), scope, "declaration")
 	}
 	n.ForEachChild(func(child *ast.Node) bool { d.visit(child, scope, owner); return false })
+}
+
+// +spec=A readonly initializer owns a function body. A constructor can
+// replace the value even when callers cannot assign the field.
+// +link=component://docs/analysis.md#属性中的函数值
+func (d *Dialect) fieldInitializer(n *ast.Node, owner int) int {
+	field := n.Parent
+	for ast.IsParenthesizedExpression(field) {
+		field = field.Parent
+	}
+	if owner < 0 || !ast.IsPropertyDeclaration(field) || field.Initializer() == nil ||
+		ast.SkipParentheses(field.Initializer()) != n ||
+		!ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) || ast.HasStaticModifier(field) ||
+		!ast.IsClassLike(field.Parent) || ast.GetFirstConstructorWithBody(field.Parent) != nil {
+		return owner
+	}
+	decl := d.f.Declarations[owner]
+	if decl.Kind != "field" {
+		return owner
+	}
+	at := d.span(n)
+	name, site := "function", Span{Start: at.Start, End: at.Start + len("function")}
+	if ast.IsArrowFunction(n) {
+		name, site = "=>", d.span(n.AsArrowFunction().EqualsGreaterThanToken)
+	} else if n.Name() != nil {
+		name, site = n.Name().Text(), d.span(n.Name())
+	} else if mods := n.Modifiers(); mods != nil {
+		token := scanner.GetRangeOfTokenAtPosition(d.file, mods.End())
+		site = Span{Start: token.Pos(), End: token.End()}
+	}
+	i := len(d.f.Declarations)
+	d.f.Declarations = append(d.f.Declarations, ir.Declaration{Kind: "function", Name: name, QualifiedName: decl.QualifiedName + "." + name, Parent: owner, NameSpan: site, Span: at})
+	d.f.RecordFunctionLiteral(i)
+	values := d.f.Values
+	if values.Values == nil {
+		values.Values = map[ir.Span]ir.ValueExpr{}
+	}
+	values.RecordWrite(decl.NameSpan, at, ir.ValueExpr{Op: ir.FunctionType, Input: at})
+	return i
 }
 
 // Keep written property ranges independently of any later checker selection.
@@ -207,6 +248,19 @@ func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {
 	}
 }
 
+// +spec=The origin of a call or index result comes from the selected
+// member. An external root can return a repository object.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func (d *Dialect) computedReceiver(n *ast.Node) bool {
+	if d.f.Language == "javascript" {
+		return false
+	}
+	for ast.IsPropertyAccessExpression(n) {
+		n = n.Expression()
+	}
+	return ast.IsCallExpression(n) || ast.IsElementAccessExpression(n) || ast.IsNewExpression(n)
+}
+
 func (d *Dialect) reference(n *ast.Node, owner int) {
 	p := n.Parent
 	if ast.IsDeclarationNameOrImportPropertyName(n) && !ast.IsShorthandPropertyAssignment(p) {
@@ -218,6 +272,7 @@ func (d *Dialect) reference(n *ast.Node, owner int) {
 		target = p
 		r.Member = true
 		r.Receiver = d.text(p.Expression())
+		r.ComputedReceiver = d.computedReceiver(p.Expression())
 		d.f.MemberReceivers[r.Span] = d.span(p.Expression())
 	} else if ast.IsQualifiedName(p) && p.AsQualifiedName().Right == n {
 		r.Member = true
@@ -250,6 +305,7 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 		c.Name = fn.Text()
 	case ast.IsPropertyAccessExpression(fn):
 		c.Name, c.NameSpan, c.Receiver = fn.Name().Text(), d.span(fn.Name()), d.text(fn.Expression())
+		c.ComputedReceiver = d.computedReceiver(fn.Expression())
 		if !ast.IsIdentifier(fn.Expression()) {
 			target := ir.CallTarget{Kind: "method", Name: c.Name, Basis: "receiver_binding"}
 			if fn.Expression().Kind == ast.KindThisKeyword {

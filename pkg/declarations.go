@@ -36,8 +36,10 @@ type DeclarationParameter struct {
 	Nullable         bool   `json:"nullable,omitempty"`
 }
 
-// DeclarationSignature retains alternatives when a common return type
-// cannot describe a call. Max is inclusive, or -1 for a rest parameter.
+// DeclarationSignature preserves overload metadata in a declaration summary.
+// The TypeScript checker resolves overloads from the project's declaration
+// files. A summary alone cannot select an overload for a call site.
+// Max is inclusive, or -1 for a rest parameter.
 // TypeParameter is one-based. Identity permits inference from a sole
 // parameter of the same type when the caller supplies no explicit type.
 type DeclarationSignature struct {

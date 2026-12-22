@@ -71,7 +71,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 	t.Fatal("missing narrowed call")
 }
 
-// +case=Carry complementary predicates to loads before solving the receiver.
+// +case=The checker selects the corresponding declaration in each branch of a discriminated union.
 // +link=component://docs/analysis.md
 func TestDiscriminantStages(t *testing.T) {
 	const model = `export interface A {kind: "a"; left: string}
@@ -87,54 +87,27 @@ export type Both = A | B`
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
-		switch step.name {
-		case "control flow":
-			flow := c.Flow["read.ts"]
-			var tags []ir.Literal
-			f := c.Scope.Files["model.ts"]
-			for _, d := range f.Declarations {
-				if d.Name == "kind" {
-					if lit := f.Values.Values[d.NameSpan].Literal; lit != nil {
-						tags = append(tags, *lit)
-					}
-				}
-			}
-			var guards int
-			for _, block := range flow.Blocks {
-				for _, edge := range block.Successors {
-					if edge.Guard != nil && edge.Guard.Kind == ir.LiteralMatch && edge.Guard.Member == "kind" && edge.Guard.Positive == edge.Truth {
-						guards++
-					}
-				}
-			}
-			if !reflect.DeepEqual(tags, []ir.Literal{{Kind: "string", Value: "a"}, {Kind: "string", Value: "b"}}) || guards != 2 || len(flow.Operands) != 0 {
-				t.Fatalf("tags %v, flow %+v", tags, flow)
-			}
-		case "flow conditions":
-			for _, name := range []string{"left", "right"} {
-				x := strings.Index(src, "x."+name)
-				root := ir.Span{Start: x, End: x + 1}
-				got := c.Conditions["read.ts"][root]
-				want := ir.Predicate{Kind: ir.LiteralMatch, Member: "kind", Values: ir.LiteralSet{{Kind: "string", Value: "a"}: {}}, Positive: name == "left"}
-				if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
-					t.Fatalf("%s: %v", name, got)
-				}
-				if _, ok := c.Values.Lookup(ir.ExpressionKey{Path: "read.ts", Span: root}); ok {
-					t.Fatalf("receiver of %s solved before inference", name)
-				}
-			}
-		case "inference":
-			if len(c.Selections[site("kind")].Parts) != 2 {
-				t.Fatal("comparison lost a branch")
-			}
-			for _, name := range []string{"left", "right"} {
-				got := c.Selections[site(name)].Members
-				if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != name {
-					t.Fatalf("%s: %v", name, got)
-				}
+		if step.name != "inference" {
+			continue
+		}
+		// Both declarations contribute the same key. The provider returns
+		// only unique members, so the query has no selection here.
+		at := site("kind")
+		requested := false
+		for _, i := range c.MemberUses[at.Path] {
+			if c.Scope.Files[at.Path].References[i].Span == at.Span {
+				requested = true
+				break
 			}
 		}
+		if selection, bound := c.Selections[at]; !requested || bound {
+			t.Fatalf("expected an admitted but ambiguous discriminant: requested=%v bound=%v selection=%+v", requested, bound, selection)
+		}
+		checkSourceMember(t, c, "read.ts", site("left").Span.Start, "model.ts", "A", "left")
+		checkSourceMember(t, c, "read.ts", site("right").Span.Start, "model.ts", "B", "right")
+		return
 	}
+	t.Fatal("missing inference pass")
 }
 
 // +case=Both branches share the tag declaration. Only the receiver at a

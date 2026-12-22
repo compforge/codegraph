@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -24,27 +25,21 @@ function run(p:Page, c:Catalog){return [p.rows[0].title, c.item.title]}`
 			continue
 		}
 		f := c.Scope.Files["model.ts"]
-		bases, reads := 0, 0
-		for i := range f.Declarations {
+		bases := map[string]string{}
+		for i, d := range f.Declarations {
 			for _, e := range c.Hierarchy.Clauses(ir.DeclarationRef(f.Path, i)) {
-				args := f.Values.TypeArguments[e.Span]
-				if len(args) != 1 || args[0].Name != "Row" {
-					t.Fatalf("base %q has arguments %+v", model[e.Span.Start:e.Span.End], args)
+				if !e.Target.IsDeclaration() || e.Target.Path != f.Path {
+					t.Fatal(e)
 				}
-				bases++
+				bases[d.Name] = f.Declarations[e.Target.Declaration].Name
 			}
 		}
-		for l, s := range c.Selections {
-			if model[l.Span.Start:l.Span.End] != "title" {
-				continue
-			}
-			if len(s.Members) != 1 || s.Receiver.Symbol.Anchor != ir.DeclarationRef(f.Path, 0) || len(s.Receiver.Layers) != 0 || s.Receiver.Confidence != ir.Constrained {
-				t.Fatalf("title selection: %+v", s)
-			}
-			reads++
+		if len(bases) != 2 || bases["Page"] != "Box" || bases["Catalog"] != "Store" {
+			t.Fatalf("base declarations: %v", bases)
 		}
-		if bases != 2 || reads != 2 {
-			t.Fatalf("got %d applications and %d title reads", bases, reads)
+		for _, expr := range []string{"p.rows[0].title", "c.item.title"} {
+			start := strings.Index(model, expr) + len(expr) - len("title")
+			checkSourceMember(t, c, "model.ts", start, "model.ts", "Row", "title")
 		}
 		return
 	}

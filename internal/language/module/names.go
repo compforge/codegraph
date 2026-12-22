@@ -179,9 +179,6 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 		return g.BindName(at, b, limit)
 	}
 	for span, expr := range g.Flow[f.Path].Operands {
-		if expr.Op == ir.IntrinsicValue {
-			continue
-		}
 		if err := record(span, expr); err != nil {
 			return err
 		}

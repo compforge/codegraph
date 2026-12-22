@@ -15,33 +15,22 @@ func groupReceivers(g *ir.Graph, idx *ir.MemberFlow, values *ir.ValueFlow, defin
 			}
 			input = def.Span
 		}
-		choice := false
-		work := []ir.Span{input}
-		for len(work) > 0 {
-			site := work[len(work)-1]
-			work = work[:len(work)-1]
+		for {
 			if err := g.ChargeFlow(1); err != nil {
 				return err
 			}
-			expr := values.Values[site]
-			switch expr.Op {
-			case ir.AliasValue, ir.ErasedValue, ir.AssertedValue:
-				// A static type change leaves the receiver identity intact.
-				work = append(work, expr.Input)
-			case ir.ChoiceValue:
-				choice = true
-				work = append(work, expr.Input, expr.Alternative)
-			case ir.ValueName:
-				if src, ok := loads[site]; ok {
-					dst := def.Variable
-					neighbors[dst] = append(neighbors[dst], src)
-					neighbors[src] = append(neighbors[src], dst)
-					if choice {
-						site = ir.Span{}
-					}
-					idx.Copies[def.Span] = site
-				}
+			expr := values.Values[input]
+			if expr.Op == ir.AliasValue {
+				input = expr.Input
+				continue
 			}
+			if src, ok := loads[input]; ok && expr.Op == ir.ValueName {
+				dst := def.Variable
+				neighbors[dst] = append(neighbors[dst], src)
+				neighbors[src] = append(neighbors[src], dst)
+				idx.Copies[def.Span] = input
+			}
+			break
 		}
 	}
 	for root := range written {
@@ -58,11 +47,7 @@ func groupReceivers(g *ir.Graph, idx *ir.MemberFlow, values *ir.ValueFlow, defin
 				return err
 			}
 			for _, w := range written[v] {
-				if w.Elements != nil {
-					group.Elements = true
-				} else {
-					group.Keys[w.Name] = true
-				}
+				group.Keys[w.Name] = true
 				group.Captured = group.Captured || w.Captured
 			}
 			for _, next := range neighbors[v] {

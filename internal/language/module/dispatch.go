@@ -153,11 +153,6 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 	switch expr.Op {
 	case ir.CallResult, ir.MethodResult:
 		return r.returned(q)
-	case ir.ChoiceValue:
-		if q.frame == nil {
-			return nil, nil
-		}
-		return r.alternatives(q, []ir.Span{expr.Input, expr.Alternative})
 	case ir.ObjectValue:
 		// A direct field may itself contain a parameter of this factory.
 		obj := v.Literals[q.Span]
@@ -193,9 +188,6 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 		q.Span = expr.Input
 		return r.resolve(q)
 	case ir.AliasValue:
-		if expr.Nullable {
-			return nil, nil
-		}
 		q.Span = expr.Input
 		return r.resolve(q)
 	case ir.ValueName:

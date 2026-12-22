@@ -73,7 +73,7 @@ func TestLibraryIndex(t *testing.T) {
 		t.Fatal("an index cannot establish a dynamic value")
 	}
 	input.Layers = []ir.TypeLayer{ir.ArrayLayer}
-	if library.Index(input) != nil || library.Index(text) != nil {
-		t.Fatal("element index escaped its container or leaked into its value")
+	if library.Index(input) != nil {
+		t.Fatal("element index escaped its container")
 	}
 }
