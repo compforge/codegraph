@@ -510,6 +510,8 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 
 #### 联合类型的条件收窄
 
+> TS / TSX 的这些推导由 SDK checker 完成。以下保留历史设计和回归目标。
+
 直接调用有显式类型谓词的函数时，成功路径可以按被测试的形参位置收窄局部变量或参数。
 例如 `if (!isRow(x)) continue` 之后，当前迭代中的 `x` 具有谓词在声明处指定的类型。
 直接分支、短路运算和条件表达式共用此规则。需要唯一的调用目标，实参不能展开，
@@ -894,92 +896,13 @@ TypeError 等子类可以继承返回直接基类的构造签名，前提是全�
 适配器只投影必选的具名方法和可表达的属性。所有重载的结果一致且可表达时才补充方法返回值。
 例如 [DataView 和 TypedArray 的测试](../internal/language/adapters/ecmascript/builtins_test.go)保留默认 `buffer` 类型
 `ArrayBuffer | SharedArrayBuffer`，可继续推导两者共同支持的 `slice(0).byteLength`。
-[泛型和回调模型](../internal/language/adapters/ecmascript/collections.go)负责参数替换与元素传播。
-部分成员清单不能证明其他属性不存在，只有显式封闭的记录才支持这种排除。
-此模型用于定位依赖，未检查调用参数合法性、只读约束或宿主平台兼容性。
-
-`Promise<T>` 和 `PromiseLike<T>` 的 `then` 为首个回调的第一个参数提供 `T`。
-显式参数注解优先。只有一个成功回调时，`then` 采用回调返回值的等待结果，保留一层 Promise。
-`finally` 保持成功值的类型，清理回调的返回值不参与替换。未被遮蔽的 `Promise.resolve(x)` 采用
-`x` 的等待结果。实参和成功回调返回值都遵循普通 `await` 的协议检查。
-`resolve` 和 `then` 的结果规则仅覆盖一个位置实参、没有展开和显式类型实参的调用。
-第二个回调可能改变成功值，拒绝回调的参数和结果均保留未知。
-
-TS / TSX 中未被遮蔽的 `JSON.parse(text)` 向 [Semantic IR 的索引读取](analysis.md#索引签名)提供解码数据来源。
-只支持单个位置实参，排除展开和显式类型实参。第二个参数 reviver 可以返回任意仓内对象，因此不能沿用此规则。
-例如 `JSON.parse(text).items.map(fn)` 中，`items` 是数据键读取，调用 `map` 仍缺少接收者证据。
-用 `Array.isArray(items)` 检查局部变量后，成功分支可按数组模型推导回调参数。
-`JSON.parse(text) as any` 保留唯一的解码来源。`as any` 本身不提供来源，也不保留普通对象的静态成员。
-显式 `as unknown` 仍需检查才能使用。此流程不解析运行时内容，也不从访问过的属性名推测 Schema。
-
-对有唯一索引值类型 `T` 或元素类型 `T` 的数组，未被遮蔽的 `Object.values`、`Object.entries` 和 `Object.keys`
-分别给出 `T[]`、`[string, T][]` 和 `string[]`。即使暂时无法确定 `T`，后两者的键仍有字符串类型。
-元组中的值按需从调用点读取。枚举结果不能证明某个特定键一定存在。
-
-[数组字面量](analysis.md#数组元素类型)按元素类型合并，支持嵌套数组和展开已知可迭代对象。
-`rows ?? []` 及 `flag ? rows : []` 都能保留已知数组的元素类型。缺少类型证据的元素、稀疏数组或缺少迭代证据的展开值会停止推导。
-`rows[i]` 要求 `rows` 有数组类型，且 `i` 有 `number` 类型证据，例如数字字面量、显式注解、函数返回值或回调索引。
-字符串键、`bigint` 和未知下标不提供这份证据。
-局部变量从 `[]` 开始且没有类型注解时，`push`、`unshift` 的普通参数和展开参数都能贡献元素类型。
-适配器在实参求值后记录写入。只有分析确认接收者来自同一个空数组，才会采用这份证据。
-`fill`、`splice` 和未建模的成员改写会阻止按插入值推导。显式注解仍由声明提供。
-
-同步 `for (const x of xs)` 和数组展开共享[迭代规则](analysis.md#迭代与位置投影)。
-支持数组、定长元组、`Iterable`、`IterableIterator`、`IteratorObject`、`Generator`、`ArrayIterator` 和 `MapIterator`。
-`for await (const x of xs)` 还支持 `AsyncIterable`、`AsyncIterableIterator`、`AsyncIteratorObject` 和 `AsyncGenerator`。
-生成器使用显式注解的第一个类型实参，忽略返回值与输入槽位。同步来源的 Promise 元素也会被等待。
-`for…in`、生成器函数体的产出类型推导和自定义迭代协议不在此范围内。
-参数、`const`、`let` 声明、循环及回调中的解构可沿静态属性名、迭代元素或元组位置逐层追踪。
-[剩余绑定](analysis.md#解构与剩余绑定)支持对象浅拷贝、元组后缀和同步迭代来源的数组收集。
-对象按原键排除已提取的属性，未知计算键阻止剩余对象推导。只追踪可证明的对象字面量和结构类型属性，
-不把类的原型方法当作复制的属性。元组支持标签、`readonly` 和非负十进制整数下标。
-动态下标、变长元组语法和解构默认值本身的类型保持未知。
-
-| 已证明的接收者 | 直接迭代 | `keys()` 迭代 | `values()` 迭代 | `entries()` 迭代 |
-|---|---|---|---|---|
-| `T[]` 或只读数组 | `T` | `number` | `T` | `[number, T]` |
-| `Map<K, V>` 或 `ReadonlyMap<K, V>` | `[K, V]` | `K` | `V` | `[K, V]` |
-| `Set<T>` 或 `ReadonlySet<T>` | `T` | `T` | `T` | `[T, T]` |
-
-`new Set(items)` 从同步迭代元素推导 `T`，显式类型实参优先。`forEach` 的前两个回调参数都是 `T`。
-`Array.from(items)` 复制已知迭代元素，提供映射回调时采用[回调结果类型](analysis.md#库签名实例化)。
-只有 `length` 时仍可给回调提供数字索引，元素类型需要独立证据。展开参数不能证明映射回调已省略。
-字符串和模板字符串作为值操作数时提供 `string`，`String(value)` 和字符串的 `trim()` 也提供这类证据。
-[算术表达式](analysis.md#表达式类型)沿操作数读取类型。字符串加法产生字符串，两个数字相加产生数字。
-仅知道一个数字时，另一个操作数可能触发字符串拼接，不能据此推导出数字下标。
-
-未被同名值遮蔽的 `new Map<K, V>()` 使用显式类型实参。`new Map(entries)` 从同步可迭代的二元组推导 `K` 和 `V`。
-直接传入的数组字面量和 `rows.map(row => [row.id, row])` 中的内联数组可获得二元组上下文。
-单独声明的普通数组没有固定位置保证，不能凭长度推断为二元组。`get(key)` 以 `V` 查找可能的成员，无法证明键存在。
-`Map` 和 `ReadonlyMap` 的 `forEach` 回调先接收值 `V`，再接收键 `K`，顺序与 `entries()` 的二元组相反。
-同名词法声明优先。内建签名不会创建标准库 Symbol。
-
-未被值声明遮蔽的 `Promise.all` 和 `Promise.allSettled` 接受一个同步可迭代实参，结果为等待各项后得到的集合外包一层 Promise。
-固定数组字面量和元组按位置求值，普通数组和其他可迭代来源按元素求值。显式类型实参和展开调用参数暂不推导。
-元组作为数组方法的接收者时，合并已知的全部槽位来确定回调元素类型。
-
-`Promise.allSettled` 的每一项和显式的 `PromiseSettledResult<T>` 注解共享同一组联合分支。
-`status === "fulfilled"` 时，`value` 保留 `T` 的仓内类型。失败分支的 `reason` 来源未知。
-未排除失败分支时，不能用成功分支的 `value` 推导调用目标。类型名和构造器分别遵循词法遮蔽。
-
-`flat()` 默认展开一层，`flat(0)` 保留元素层次。显式深度支持非负十进制整数字面量，动态深度保持未知。
-
-ECMAScript 适配器将下列数组方法的回调声明在第一个实参位置。
-`map`、`filter`、`forEach` 等回调的前两个参数分别为元素与数字索引。
-`sort` 的两个比较参数均为元素，`reduce` 和 `reduceRight` 的第二、三个参数分别为元素与数字索引。
-`reduce` 和 `reduceRight` 的累加器与返回值共享[状态类型](analysis.md#库签名实例化)，由显式实参、初值或省略初值时的元素类型提供。
-`filter` 返回数组，`find`、`findLast` 和 `at` 取元素类型。
-`filter`、`find` 和 `findLast` 支持测试回调第一个参数的非泛型 `value is T` 谓词，可以传入具名函数或内联回调。
-这些方法只收窄输出元素，不根据回调函数体推测谓词，也不对输入集合做收窄。
-例如 `unknown[]` 经 `filter(isRow)` 可得到 `Row[]`。在 `Promise<ReadonlyArray<unknown>>` 中，
-`await` 先去掉 Promise 层，数组操作仍能使用同一条规则。见[部分类型信息](analysis.md#部分类型信息)。
-`map` 和 `flatMap` 通过[回调返回类型](analysis.md#回调返回类型)推导输出数组。
-支持直接传入的非泛型箭头函数、函数表达式、具名函数和方法值。`flatMap` 只展开一层数组。
-显式 `map<T>` 和 `flatMap<T>` 都将 `T` 作为输出元素类型。多个可达回调的返回类型全部已知时取联合类型，否则保持未知。
-仓内自定义的同名方法使用其自身签名。
-唯一的直接接口或对象类型属性在所有前提都确定时为 `exact`。
+`Map` 与 `ReadonlyMap` 共享声明摘要中的类型身份，`Set` 与 `ReadonlySet` 同理。
+[适配器](../internal/language/adapters/ecmascript/builtins.go)从 checker 读取对应声明的类型形参数量，用于校验显式类型应用。
+调用点上的集合元素、回调参数与 Promise 结果由 checker 推导。共享库模型不保存 SDK 符号或 checker 实例。
 
 #### 回调的上下文类型
+
+> TS / TSX 的这些推导由 SDK checker 完成。以下保留历史设计和回归目标。
 
 箭头函数、函数表达式和对象字面量中的方法可从变量注解、显式返回类型或仓内函数与方法的实参位置
 取得[期望类型](analysis.md#上下文类型)。例如 `visit("key", row => row.save())` 先取 `visit` 的第二个形参，

@@ -5,7 +5,7 @@
 > 下文有关泛型推导、条件类型、索引、迭代、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
 > 当前实现通过[跨文件样例](../tests/semantics/checker_projection_test.go)验证 checker 选中的目标和三层图证据。
 > 共享层保留[类型组合](../internal/analysis/types/composition.go)、[替换](../internal/analysis/types/substitution.go)、
-> [元组和迭代类型构造](../internal/analysis/types/projection.go)、[直接字段选择](../internal/analysis/types/objects.go)
+> [实参槽位读取](../internal/analysis/types/projection.go)、[直接字段选择](../internal/analysis/types/objects.go)
 > 和[接收者收窄](../internal/analysis/types/narrowing.go)。
 > 当前模块层只对 Python 提供的名称、注解、构造和赋值来源做值推导。Go 使用自己的适配器。
 >
@@ -32,14 +32,11 @@
 
 词法作用域确定名称归属。控制流分析进一步区分同一名称在不同路径上的取值。
 到达定义和路径条件共用[前向数据流算法](#数据流求解)。到达定义为模块导出和名称绑定提供输入。
-路径条件在 `guard operands` 绑定类对象和枚举成员后传播。两处测试可通过不同名称引用同一个类，
-不同枚举成员也可以有相同的运行时值。见[联合类型的条件收窄](languages.md#联合类型的条件收窄)。
+Python 的 `guard operands` 将测试中的名称绑定到运行时类。后续比较使用类的身份，允许不同导入别名指向同一个声明。
 
 ### 结构化控制流
 
-在循环内遇到 `switch` 时，`break` 可以退出选择语句，`continue` 却要继续外层循环。
-[语言适配器](languages.md#语言接入)按求值顺序记录[结构化控制流](../internal/ir/structured_flow.go)，
-用读写位置、条件、循环体和各分支的贯穿规则表达源语言语义。
+[Python 适配器](languages.md#语言接入)按求值顺序记录[结构化控制流](../internal/ir/structured_flow.go)。
 `control flow` Pass 通过[共享 Lowering](../internal/analysis/flow/lower.go)生成本轮[控制流图](../internal/ir/flow.go)（CFG）。
 每个函数体都有独立入口。`FlowVariable` 同时记录名称和所属作用域，区分同一函数内的块级绑定。
 
@@ -47,20 +44,17 @@
 |---|---|
 | 分支 | `Split` 把谓词和真假方向附到两条边上。短路时只在需要的路径计算右侧。`Join` 只合并仍可继续的路径。 |
 | 循环 | 正常完成循环体和 `continue` 都经过更新步骤。回边连接到下一次测试或后测循环的入口。正常耗尽时可以执行 `else`，`break` 绕过它。 |
-| 多路选择 | [分派](../internal/analysis/flow/switch.go)决定首先命中的入口，贯穿边从上一个分支末尾进入本分支。两种路径在执行分支体前汇合。 |
 | 异常处理 | [异常边](#异常控制流)连接受保护代码和处理分支。离开区域前执行清理，保留各条路径原定的去向。 |
-| 跳转 | 循环接管 `break` 和 `continue`，选择语句只接管 `break`。`return` 记录可达返回值，抛出异常的路径没有正常结果。 |
+| 跳转 | 循环接管 `break` 和 `continue`。`return` 记录可达返回值，抛出异常的路径没有正常结果。 |
 
-例如 `switch (item.kind)` 的 `case "a"` 和 `case "b"` 连续且共用一段代码时，一条边携带允许集合 `{"a", "b"}`。
-若第一个分支执行了写入再贯穿到第二个，后者要合并直接命中和写入后的状态。贯穿时不能再次套用 `kind === "b"`。
-未命中的边排除全部已列出的字面量，通向 `default` 或选择语句之后。计算型标签的求值可能改写原变量，
-此时沿未命中路径依次计算标签，保留读写和跳转，放弃标签收窄。
+TS / TSX 在 `switch` 各分支中选中的声明由 [SDK checker](compiler.md#编译器提供的接收者类型) 提供。
+共享 CFG 无需重建标签求值和分支贯穿。
 
 建图和传播共用 `FlowSteps` 预算。条件求值的默认表达式若只读取名称，读取时的输入和两条路径的出口状态相同，
 可以直接在当前块记录读取。若包含写入则保留分支。汇合时，来自同一份不可变定义列表的路径可以复用该列表，
 仍需合并各路径的 `MayBeUnbound` 标记。
 按需裁剪只作用于本次编译的 CFG。
-[共享测试](../internal/analysis/flow/lower_test.go)覆盖贯穿策略、缓存事实复用、取消与预算耗尽。
+[共享测试](../internal/analysis/flow/lower_test.go)覆盖分支展开、取消与预算耗尽。
 
 ### 异常控制流
 
@@ -196,108 +190,25 @@ def encode(x):
     return x.to_json()
 ```
 
-[Python 适配器](../internal/language/adapters/python/narrowing.go) 将 `isinstance` 降为 `InstanceOf` 谓词。
-上例在否定条件为真时返回。继续执行的边上，`x` 通过了实例测试。
-TS / TSX 适配器 对 `instanceof` 使用相同的谓词。
-`guard operands` 依据名称绑定求出类对象。只有唯一的运行时类值才能支撑实例证明，纯类型导入不能提供这份证据。
-对于没有其他接收者来源的值和显式 `unknown`，未被遮蔽的[标准库实例构造器](languages.md#标准库类型模型)
-也能提供类对象。例如 `catch (e) { return e instanceof Error ? e.message : "" }` 中，
-只有测试成立的分支可以使用标准库的 `Error.message`。有具体声明或可追踪赋值时，保留原有推导，
-避免覆盖仓内子类的成员。见[内建类守卫测试](../tests/semantics/semantic_environment_test.go)。
-
-TypeScript 的 `if (!isRow(x)) return` 在继续执行的路径上也能提供类型。
-控制流先保留各个实参的读写。待 `callables` 确定唯一声明，`guard operands` 才能根据
-`value is Row` 中的形参位置找到调用方的 `x`。断言类型在函数声明处解释，与数组筛选共用同一份签名。
-数组层和联合类型随断言保留。谓词可能检查任意属性，经过别名改写成员也会使这项证明失效。
-
-旧版分析在独立调用的正常返回边记录调用位置和实参序号。当前 TypeScript 适配器将这类收窄交给 checker。
-`guard operands` 只保留唯一声明的断言签名指定的实参。类型断言提供目标类型，条件断言复用实参的测试，
-两者都不重复求值。异常或绕过调用的路径不继承这条边的条件。
-若局部值有独立的赋值来源，先求出来源类型，再用断言细化未知值或动态值，避免丢失对象字面量和工厂结果的字段。
-见[分阶段用例](../internal/pass/pipeline/narrowing_test.go)和[支持范围](languages.md#联合类型的条件收窄)。
-
-[Flow Conditions](../internal/analysis/flow/conditions.go) 按词法绑定传播带真假方向的谓词。
-汇合后只保留每条可达路径都能支持的条件。不同位置的实例测试按绑定后的类身份比较，保留较弱的证据精度。
-
-条件别名把测试与使用分开。例如 `const hasId = "id" in item` 只保存测试，直到 `if (hasId)` 才在两条边上
-分别推导属性存在或缺失。求解器沿别名链合成真假方向，每一步消耗 `FlowSteps`，不重复执行初始化表达式。
-每条到达路径都必须保留同一次写入的测试。重绑被测变量、经别名改写相关成员或遇到控制流屏障都会使测试失效。
-求解器只索引确实用作条件的别名，按被测变量查找需要失效的测试。见[语言规则](languages.md#联合类型的条件收窄)。
-
-严格比较也能约束绑定本身。若 `key` 的类型是 `string | true`，则 `key === true ? fallback : key`
-的假分支可以排除字面量 `true`，用剩下的字符串查表。对于 `string | boolean`，假分支仍可能是 `false`。
-真分支按匹配字面量的运行时类别收窄。宽松比较涉及隐式转换，不能沿用这条规则。
-
-同一词法绑定、接收者路径和成员上的正向字面量匹配可以合并。例如 `x.kind === "a" || x.kind === "b"`
-的真分支允许 `"a"` 或 `"b"`。汇合时取允许值的并集，后续继续测试同一成员时取交集。
-否定条件只保留各路径共同排除的值。有一条路径缺少约束时，无法据此排除其他类型。
-集合运算消耗 `FlowSteps`，重复汇合没有增加允许值时不触发重算。
-短路求值只在实际经过测试的路径上引入条件。重新赋值或删除使该绑定的条件失效。
-成员写入按[已知写入位置](../internal/analysis/flow/conditions.go)检查同一接收者及其可能的别名。
-例如检查 `pair.current.kind` 后，写入 `pair.other` 可以保留条件，替换 `pair.current` 则使其失效。
-直接写入的字段名命中路径中的任一段时都清除对应条件，以覆盖对象引用自身的情况。
-动态键或没有明确写入位置的嵌套赋值清除该组的全部成员条件，保留根绑定本身的条件。
-收敛后，`Graph.Conditions` 按读取位置记录该处成立的条件。空集合表示没有共同证明，不能据此断定路径不可达。
-
-类型系统 分两步消费这些条件。
-
-1. `type narrowing` 从肯定的实例测试或显式类型谓词得出接收者类型，按位置写入 `Graph.Narrowed`。
-   上例中 `inference` 据此选择 `Message.to_json`，`references` 和 `calls` 共用这次选择。
-2. 成员条件需要等到 `inference` 求出联合类型，再在读取处筛选候选。
-   例如 `if (x.current.ok)` 的测试本身仍读取全部候选。若两个分支的 `ok` 分别为字面量 `true` 和 `false`，
-   真边上的 `x.current` 只保留前者。`x.other` 和声明类型都不受影响。
-   同一步也处理字面量比较和[属性存在性测试](languages.md#联合类型的条件收窄)。
-
-判别字段的取值范围从当前分支实例化后的成员类型推导。
-例如 `Tag<K>` 声明 `kind: K`，`Tag<"a" | "b">` 的 `kind` 允许两个值。排除 `"a"` 后，`"b"` 仍可能成立。
-字段、别名和显式实参共用[类型替换](#泛型实例化)。只有每个候选值都已确定，才能用比较结果排除这个分支。
-为避免把求解中的部分结果当成完整集合，取值范围只读取本轮不可变的类型注解和显式实参。
-尚需推导的实参、循环别名或含空值的类型都保留其分支。
-
-路径传播消耗 `FlowSteps`，类型筛选消耗 `TypeSteps`。条件只保留有限的共同事实，复杂析取在汇合后可能丢失精度。
-条件分析从[含有守卫的执行入口](../internal/ir/flow.go)开始。一个函数内的无条件路径仍参与汇合，
-同一文件里没有守卫的其他函数可以跳过。到达定义等分析仍可访问全部入口。
+[Python 适配器](../internal/language/adapters/python/narrowing.go)将 `isinstance` 记录为带方向的类测试。
+上例中否定分支提前返回，只有通过测试的路径能到达 `x.to_json()`。
+`guard operands` 需要把 `Message` 绑定到唯一的类对象。Partial Compilation 缺少类声明时，保留已有的名称和控制流信息。
 
 #### 运行时类型检查
 
-```ts
-function schedule(result: number | { rows: Row[] }) {
-  if (typeof result === "number") return
-  return () => result.rows.map(row => row.save())
-}
-```
+[条件传播](../internal/analysis/flow/conditions.go)按词法绑定记录已证明的测试。写入和删除使对应绑定的证明失效。
+多条路径汇合时，只保留每条路径都能证明的同一类、同一方向的测试，并取较弱的置信度。
+同名但来自不同模块的类各有独立身份。重复测试同一个类只需保存一次。
+[接收者收窄](../internal/analysis/types/narrowing.go)只从肯定测试提取实例，内建类测试不能覆盖已有的值来源。
+见 [Python 跨文件调用和异常别名](../tests/semantics/python_narrowing_test.go)。
 
-1. 适配器将检查翻译成 `RuntimeCheck`。条件成立时只允许数字，继续执行的分支排除数字。
-2. 控制流对同一绑定、同一访问路径上的允许集合做运算。连续测试取交集，可达路径汇合取并集。
-   汇合后若允许所有类别，移除约束。条件计算无需等待 `result` 的类型。
-3. [闭包捕获](#闭包捕获)证明 `result` 保持稳定，内部读取继承排除数字的条件。
-   类型推导在该处筛选联合分支，保留原来的对象类型和类型实参。
-   于是 `row` 获得 `Row`，调用可以指向仓内的 `Row.save`。声明处仍保留完整联合类型。
-
-只检查最外层类别。若一个声明可能属于多个类别，只要仍有交集就保留。
-当允许集合为空，读取结果为 `never`。对 `unknown` 只能从单一类别恢复基本类型或数组形状，
-不能据此选择具体的仓内声明。见[跨文件用例](../tests/semantics/typescript_flow_test.go)。
+TS / TSX 的判别字段、枚举、数组测试和用户谓词由 checker 在使用点求值。
+[阶段测试](../internal/pass/pipeline/narrowing_test.go)检查选中的声明及其所属文件。
 
 #### 空值收窄
 
-```ts
-const result = flag ? { item: row } : {}
-const saved = result.item
-if (!saved) return
-saved.save()
-```
-
-[属性拓宽](#缺失属性与类型拓宽)得到 `Row | undefined`。在求出这个类型之前，控制流已经知道
-能到达调用的路径都通过了 `saved` 的真值测试。[路径条件](../internal/analysis/flow/conditions.go)
-用 `RuntimeKinds` 区分 `null`、`undefined` 和非空值。连续测试取交集，
-多条可达路径汇合取并集。即使两个分支分别用真值测试和 `!== undefined`，汇合后仍可排除 `undefined`。
-
-类型收窄在读取处消费这份事实，只筛选最外层的值。
-`saved` 在声明处仍有两种可能，调用处的接收者只剩 `Row`。数组本身非空不能证明每个元素都非空。
-对可选链，先按控制流筛选当前值，再应用该次访问的非空条件，防止在已知为 `undefined` 的路径上生成调用。
-[阶段用例](../internal/pass/pipeline/narrowing_test.go)分别验证条件事实、声明类型和调用前的接收者类型。
-[阶段测试](../internal/pass/pipeline/narrowing_test.go)验证绑定、条件、实例和成员选择的先后关系，
-[路径测试](../internal/analysis/flow/conditions_test.go)验证写入失效和预算边界。
+TS / TSX 的空值检查也由 checker 处理。共享层消费使用点的选择结果。
+[控制流用例](../tests/semantics/typescript_flow_test.go)记录相关回归目标。
 
 ## 模块导出表
 
@@ -525,11 +436,8 @@ saved?.save()
 - 唯一匹配索引签名的属性读取按语言内建索引操作计入 `builtin`。它解释如何取得值，
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
 
-语言适配器可在 `LibraryType` 上声明开放索引 `LibraryIndex`，分别给出可接受的键类型和成功读取的结果类型。
-例如字符串表可声明数字键返回字符串。结果也可以引用模型自身，从而支持连续读取。
-[ECMAScript 适配器](../internal/language/adapters/ecmascript/collections.go)用后一种方式描述 JSON 值。
-`value.items[0].id` 的每一次读取都有索引依据，仍无法证明键存在、`items` 是数组或 `id` 是字符串。
-分析保留调用和写入的独立诊断。见[非递归索引用例](../internal/language/module/properties_test.go)。
+旧版库模型曾用开放索引描述 JSON 值的连续读取。当前 TS / TSX 适配器将索引表达式交给 checker，
+共享层不从一次读取推断键存在或后续成员可调用。
 
 `Dynamic` 独立描述运行时形状有待确定的模型。旧版分析在擦除静态类型时仅保留唯一的动态模型。
 普通未知值没有索引能力，带索引的字符串表也不自动获得动态模型的行为。
@@ -614,8 +522,7 @@ items.forEach((item, i) => items[i]?.save())
 ### 迭代与位置投影
 
 迭代有两个独立的问题。**每轮产出什么**由来源类型与消费方式共同决定，**跨轮传递什么**由循环或回调的状态约束决定。
-[共享 IR](../internal/ir/iteration.go) 把这两类事实与控制流分开。控制流决定哪些路径可达，类型分析只在使用点需要时求解元素或状态。
-适配器识别语言协议与库签名，分析器不根据方法名推测接收者的行为。
+对于 TS / TSX，SDK 负责迭代元素和状态的推导。以下记录旧版投影规则及其回归目标。
 
 Yield 每次消费一层。来源是联合类型时，每条分支都必须支持请求的协议，结果再合并。
 适配器分别声明允许的来源（同步、异步或两者）以及是否对产出的值应用 `Awaited`。例如 TypeScript 的 `for await…of` 允许两种来源，并等待每轮产出的值。生成器退出时的返回值不参与循环变量推导。
@@ -631,7 +538,7 @@ for (const [, item] of inventory().entries()) item.save()
 ```
 
 `use.ts` 只导入 `inventory`。要把 `item.save()` 连到 `model.ts` 的 `Item.save`，
-[语言适配器](../internal/language/adapters/ecmascript/collections.go)先确定 `entries()` 的接收者，
+旧版适配器先确定 `entries()` 的接收者，
 给出可迭代的 `[string, Item]`。Map 的两个类型实参可以直接复用为这个元组的两个槽位。
 共享类型运算在 `inference` 中按使用方式读取事实。
 
@@ -992,23 +899,9 @@ ApparentType 保留具名应用的实参，遇到 `T[]` 先保留数组层，
 
 ### 按需读取签名
 
-签名是声明环境中的模板。以 `unwrap<T>(box: Box<T>): T` 为例，调用位置对同一声明有不同需求。
-旧版 TypeScript 和 TSX 适配器通过签名查询复用同一份模板。
-
-| 消费者 | 需要的事实 | 可以停止的位置 |
-|---|---|---|
-| `unwrap<Row>(box).save()` | 声明的返回类型 `T` 和显式实参 `Row` | 实参已经给定，无需反推 `T` |
-| `unwrap(box).save()`，其中 `box: Box<Row>` | 返回类型和从形参 `Box<T>` 提取的输入约束 | 直接读取 `Box` 的类型实参，无需展开字段 |
-| `unwrap({item: row}).save()` | 输入约束和 `Box` 中从字段 `item` 到 `T` 的路径 | 只对需要结构匹配的具名类型提取字段约束 |
-| `Parameters<typeof unwrap>` | 固定形参和剩余参数 | 无需读取函数结果 |
-
-`signatures` 按声明登记签名。`O1` 由使用位置发起查询，`O2` 在此 Pass 中预先求出签名和声明约束。
-下文描述的签名产物在两种计划中有相同的声明归属。输入约束优先，只有对应槽位缺少输入证据且调用有期望类型时，
-推导才消费结果约束。调用点的具体类型实参始终留在各自的应用位置。
-
-声明里的别名可以独立求值。某个形参的别名无法解析时，保留它的位置，其他形参仍可提供证据。
-若 `typeof` 依赖正在推导的值，当前任务订阅该事实，保留重算机会。求解中的答案不能写入共享签名缓存，
-约束仍在求解时，推导不能提前采用默认实参。[回归测试](../internal/pass/pipeline/demand_test.go)同时核对请求范围和最终调用目标。
+[Signature](../internal/ir/signatures.go) 按原位置保存形参与结果，未知槽位不会改变后面参数或结果的序号。
+`Parameter` 读取固定形参，`Result` 只在恰有一个结果时返回它。多返回值调用可以按原位置选择。
+TS / TSX 的调用点推导由 checker 完成。以下推导规则保留为历史设计与回归目标。
 
 ### 泛型实参推导
 
@@ -1077,7 +970,7 @@ choose({ render: item => item.save(), choices: rows })
 `inference` 根据调用点的实参类型选择证据。
 
 - 实参也是 `Menu` 的实例时，直接读取对应槽位。槽位尚未求出时等待它，避免从字段推导出另一份结果。
-- 对象字面量或其他声明的值可以通过 `PropertyConstraints` 提供证据。
+- 对象字面量或其他声明的值在旧版分析中可以通过字段约束提供证据。
   本例从 `rows` 得到 `V = Row`，再得到 `T = Row`。回调形参和方法的[接收者](#接收者绑定)都能使用这个结果。
 - 多个同优先级的字段约束同一个槽位时要求结果一致。递归展开途中再次遇到同一接口，当前路径保持未知。
   期望结果仍按声明身份匹配。这里仅求解类型参数，不检查整个对象是否满足接口。
@@ -1148,59 +1041,10 @@ define<Row>({ run: item => item.save() })
 
 ### 库签名实例化
 
-若 `a` 与 `b` 分别为 `Map<string, Row>` 和 `ReadonlyMap<string, Other>`，
-`(flag ? a : b).get(key)` 的每个候选接收者都支持库方法 `get`。
-[成员选择](../internal/analysis/inference/members.go)保留各分支及各自的类型实参。
-[调用推导](../internal/language/module/library.go)按当前需求分别计算返回类型、回调上下文或泛型实参，再合并结果。
-在这里可以继续查找两种值共有的成员。任何一支缺少结果类型都不能单独取另一支。
-仓内自定义的同名方法不参与库签名投影。与此不同，`(Row | Other)[]` 只有一个数组接收者。
-
-`Object.values(table).map(convert)[0].save()` 可以把一个仓内类型传给另一个仓内函数，最终定位到第三个文件里的方法。
-
-1. 语言适配器提供[库模型](../internal/language/adapters/ecmascript/collections.go)。接收者的最外层或无外层时的内建身份确定可用的签名，同名仓内方法使用自身声明。
-2. `Object.values` 的签名从索引签名或数组元素推导 `T`，结果模板为 `T[]`。`map` 从接收者取回调参数类型，从回调返回值推导 `U`，结果模板为 `U[]`。
-3. 仓内签名和库签名共享调用点的 `TypeArgument`、实参求解与[类型替换](../internal/analysis/types/substitution.go)。
-   库签名实例化为回调参数和输出分别提供替换环境。显式实参优先，推导无需先发布调用关系。
-4. 外部库调用本身保持在发布范围外。取出元素后可以继续解析仓内成员，`save` 的调用证据才进入公共图以及文件、目录依赖。
-
-[外部声明摘要](languages.md#声明环境)也能提供接收者的类型实参。
-适配器在 `Library.Applications` 中登记可引用的模型名称。读取时按模型的构造槽位检查实参数量，
-将已知类型依序放入 `TypeReference.Operands`。它们和源码中通过 `Application` 定位的实参使用同一套
-类型替换规则，无需创建虚拟调用点。见[声明实参和回调测试](../internal/pass/pipeline/array_callbacks_test.go)。
-
-例如 `Promise<Row[]>` 的 `then` 先为成功回调提供 `Row[]`，再由数组模型为 `map` 的回调提供 `Row`。
-`Promise<Row>[]` 只能先使用数组模型。每次选择只消费最外面一层，内层保留原有的类型实参和绑定。
-
-[类型投影](../internal/ir/signatures.go)可以按顺序组合。例如，适配器给单个成功回调的
-`then` 声明两个步骤，先取回调返回类型，再按语言提供的等待协议取结果类型。
-`resolve` 只需要第二步。`finally` 直接复用接收者的类型实参。共享求解器按投影路径读取依赖，
-并将结果代入库签名。后端无需根据方法名重新判断类型。见[中间事实测试](../internal/pass/pipeline/expression_typing_test.go)。
-
-映射的输入和输出可以来自不同位置。以 `Array.from(source, ({ item }) => item)` 为例，
-第一个类型实参 `T` 来自 `source` 的同步迭代元素，第二个实参的回调获得 `(T, number)` 上下文。
-回调的结果独立推导 `U`，整个表达式返回 `U[]`。明确省略回调时才使用 `T[]`。
-普通 `rows.map(fn)` 已经从接收者取得 `T`，调用处只需求解 `U`。
-这两种形式均使用现有的类型实参槽位、迭代投影和回调签名。
-
-[模块绑定](../internal/language/module/library.go)根据接收者选出模型，并在谓词的声明作用域解析目标类型。
-共享分析把模型与调用点组合为 `LibraryCall`。回调上下文和回调结果推导都读取 `LibraryCallback.Argument`。
-例如 `xs.select(options, (index, item) => …)` 的回调位于实参 1，元素位于回调形参 1。
-若只改变实参顺序，谓词测试的形参位置仍然有效。[SDK 成员投影测试](../tests/semantics/checker_projection_test.go)覆盖集合回调和显式指定初始值的归约。
-
-对于集合链，前一次调用的输出直接作为下一次调用的接收者。以 `rows.filter(isRow).map(f).flatMap(g).sort(compare)` 为例，
-只有唯一绑定或直接传入的谓词明确测试元素参数时，才用它声明的类型收窄输出。普通布尔回调和无法解析的谓词保留原元素类型。
-`map` 传递回调结果，`flatMap` 展开一层数组，`sort` 把最终元素类型提供给两个比较参数。
-`flat` 和 `flatMap` 共用 Flatten。每步只展开数组或元组，
-标量和 Promise 保持原样。深度由签名约定或调用处的整数字面量决定。每步消耗 `TypeSteps`，类型稳定后提前结束。
-
-`rows.reduce<State>((state, row) => step(state, row), initial)` 的状态与元素可以有不同的类型。
-`IterationState` 将初值实参和回调状态参数关联起来。状态参数与最终结果读取同一个调用点的 `TypeArgument`。
-显式类型实参优先，其次使用初值类型。只有确定省略初值，且模型通过 `WhenOmitted` 声明了可用的迭代协议时，才从接收者取首个产出值的类型。
-默认要求提供初值。初值未知或被展开实参遮住时，仍可独立推导 `row` 和索引。
-这里按签名约束状态类型在各轮保持一致，未模拟每次回调对状态值的修改。
-[集合与迭代测试](../tests/semantics/typescript_collections_test.go)验证跨文件目标和文件、目录依赖。
-
-[跨文件测试](../tests/semantics/typescript_signatures_test.go)覆盖类型形参的作用域、索引选择、回调结果和同名遮蔽。
+[标准库投影](../internal/language/adapters/ecmascript/builtins.go)从 SDK 提取具名成员和可表达的返回值。
+`LibraryType.Arity` 只校验声明摘要中显式类型实参的数量。比如 `Map<K, V>` 有两个槽位，`Set<T>` 有一个。
+集合迭代、回调上下文和 Promise 结果由 checker 在调用处求解。共享层只保留脱离 SDK 对象的事实。
+见[标准库类型模型](languages.md#标准库类型模型)和[跨文件测试](../tests/semantics/checker_projection_test.go)。
 
 ### 函数值绑定
 

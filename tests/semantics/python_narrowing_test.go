@@ -40,12 +40,16 @@ func TestPythonNarrowing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "from lib import Message as Event\nimport lib\n" + tc.body + "\n"
-			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
+			for _, opts := range []cg.Options{
+				{Level: cg.O1}, {Level: cg.O2},
+				{Level: cg.O1, Admission: cg.AnalysisAdmission()},
+				{Level: cg.O2, Admission: cg.AnalysisAdmission()},
+			} {
 				g, _, err := cg.Build(t.Context(), "guards", []cg.Document{
 					{Path: "app.py", Content: []byte(src)},
 					{Path: "lib.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
 					{Path: "other.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
-				}, cg.Options{Admission: policy})
+				}, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -62,12 +66,12 @@ func TestPythonNarrowing(t *testing.T) {
 						continue
 					}
 					if target.Location.Path != "lib.py" || !want[e.Location.Line] || e.Confidence != cg.Constrained {
-						t.Errorf("unexpected call at line %d to %s (%s)", e.Location.Line, target.QualifiedName, e.Confidence)
+						t.Errorf("level %v: unexpected call at line %d to %s (%s)", opts.Level, e.Location.Line, target.QualifiedName, e.Confidence)
 					}
 					delete(want, e.Location.Line)
 				}
 				if len(want) > 0 {
-					t.Errorf("missing calls on lines %v", want)
+					t.Errorf("level %v: missing calls on lines %v", opts.Level, want)
 				}
 			}
 		})

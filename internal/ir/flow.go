@@ -55,17 +55,12 @@ type FlowVariable struct {
 	Scope int
 }
 
-// A guard relates a predicate to the storage tested by this branch.
-// Operand identifies a call, class or constant expression before name and type binding.
+// Guard ties a class operand to the binding tested on a branch.
+// Each edge owns its polarity. Binding fills Target for this build.
 type Guard struct {
 	Variable FlowVariable
 	Operand  Span
-	Dispatch *FlowSwitch // ordered labels must all bind before refining the selector
-	Predicate
-}
-
-type Literal struct {
-	Kind, Value string
+	InstanceTest
 }
 
 // GuardedEntries selects whole bodies after demand pruning. An unguarded

@@ -140,8 +140,6 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 			at = b.loop(at, a, dst)
 		case *ir.FlowTry:
 			at = b.protected(at, a, dst)
-		case *ir.FlowSwitch:
-			at = b.selection(at, a, dst)
 		}
 		if at < 0 || b.err != nil {
 			return -1
@@ -183,12 +181,10 @@ func (b *builder) split(at int, c *ir.BranchCondition, dst targets) (int, int) {
 }
 
 func (b *builder) recordOperand(test *ir.BranchTest) {
-	if test.Guard.Kind == ir.InstanceOf {
-		if b.Operands == nil {
-			b.Operands = map[ir.Span]ir.ValueExpr{}
-		}
-		b.Operands[test.Guard.Operand] = test.Operand
+	if b.Operands == nil {
+		b.Operands = map[ir.Span]ir.ValueExpr{}
 	}
+	b.Operands[test.Guard.Operand] = test.Operand
 }
 
 // +spec=Continue reaches the update before the next test. Break skips

@@ -25,7 +25,7 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 		for _, block := range g.Flow[path].Blocks {
 			for _, edge := range block.Successors {
 				guard := edge.Guard
-				if guard == nil || guard.Kind != ir.InstanceOf || guard.Operand.End == 0 {
+				if guard == nil || guard.Operand.End == 0 {
 					continue
 				}
 				values := g.Values.Read(ir.ExpressionKey{Path: path, Span: guard.Operand})

@@ -98,7 +98,7 @@ func (v *valueResolver) declarationID(t ir.Type) string {
 // +spec=External declarations use the same symbolic receiver slots
 // as library signatures. A local subclass has its own parameter list.
 // +link=component://docs/languages.md#声明环境
-func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.LibraryMethod, bool, *ir.Type) {
+func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Signature, bool, *ir.Type) {
 	shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[v.declarationID(receiver)]
 	result := func(ref string) ir.Type {
 		t := v.library.DeclarationType(ref)
@@ -111,7 +111,7 @@ func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Lib
 		return t
 	}
 	if ref, ok := shape.Methods[name]; ok {
-		method := ir.LibraryMethod{}
+		method := ir.Signature{}
 		if t := result(ref); t.Known() {
 			method.Results = []ir.Type{t}
 		}
@@ -119,7 +119,7 @@ func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Lib
 	}
 	if ref, ok := shape.Properties[name]; ok {
 		field := result(ref)
-		return ir.LibraryMethod{}, false, &field
+		return ir.Signature{}, false, &field
 	}
 	// +spec=An optional property identifies its declaration even when
 	// the read has no usable type. A known result can still be absent.
@@ -130,7 +130,7 @@ func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Lib
 		// An optional callback has an external call origin when invoked.
 		// Its presence and return type are still unknown.
 		_, callable := shape.Parameters[name]
-		return ir.LibraryMethod{}, callable, &field
+		return ir.Signature{}, callable, &field
 	}
-	return ir.LibraryMethod{}, false, nil
+	return ir.Signature{}, false, nil
 }

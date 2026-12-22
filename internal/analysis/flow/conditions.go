@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"maps"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -60,87 +59,20 @@ func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int)
 type conditionState map[ir.FlowVariable]ir.FlowCondition
 
 func (env conditionState) assume(guard *ir.Guard, g *ir.Graph) error {
-	p := guard.Predicate
-	switch p.Kind {
-	case ir.InstanceOf, ir.TypeTest, ir.Assertion:
-		if p.Target == nil {
-			return nil
-		}
-	case ir.RuntimeCheck:
-		if !p.Positive {
-			p.Kinds = ir.AnyRuntimeKind &^ p.Kinds
-			p.Positive = true
-		}
-	case ir.Truthiness:
-		// A truthy field can discriminate its owner and prove the value
-		// itself present. A falsy value need not be nullish.
-		if p.Positive {
-			path := p.Path
-			if p.Member != "" {
-				if path != "" {
-					path += "."
-				}
-				path += p.Member
-			}
-			fact := ir.Predicate{Kind: ir.RuntimeCheck, Path: path, Positive: true, Kinds: ir.MayBePresent}
-			if err := env.constrain(guard.Variable, fact, g); err != nil {
-				return err
-			}
-		}
-		if p.Member == "" {
-			return nil
-		}
+	test := guard.InstanceTest
+	if test.Target == nil {
+		return nil
 	}
-	return env.constrain(guard.Variable, p, g)
-}
-
-// +spec=Successive guards intersect the allowed values. At a join, take
-// their union so only exclusions shared by all predecessors survive.
-// +link=component://docs/analysis.md#空值收窄
-func (env conditionState) constrain(variable ir.FlowVariable, p ir.Predicate, g *ir.Graph) error {
-	prev := env[variable]
-	if err := g.ChargeFlow(len(prev)); err != nil {
+	facts := env[guard.Variable]
+	if err := g.ChargeFlow(len(facts)); err != nil {
 		return err
 	}
-	for i, q := range prev {
-		if !sameSubject(p, q) {
-			continue
-		}
-		if p.Kind == ir.RuntimeCheck {
-			if mask := p.Kinds & q.Kinds; mask != q.Kinds {
-				next := slices.Clone(prev)
-				next[i].Kinds = mask
-				env[variable] = next
-			}
-			return nil
-		}
-		if p.Kind == ir.LiteralMatch && p.Positive {
-			// Sequential tests constrain the same value. A branch guard
-			// supplies one literal, possibly refining a previous join.
-			if len(q.Values) == 0 {
-				return nil
-			}
-			if err := g.ChargeFlow(len(p.Values)); err != nil {
-				return err
-			}
-			values := maps.Clone(p.Values)
-			for value := range values {
-				if _, ok := q.Values[value]; !ok {
-					delete(values, value)
-				}
-			}
-			if len(values) != len(q.Values) {
-				next := slices.Clone(prev)
-				next[i].Values = values
-				env[variable] = next
-			}
-			return nil
-		}
-		if maps.Equal(p.Values, q.Values) {
+	for _, prev := range facts {
+		if sameTest(prev, test) {
 			return nil
 		}
 	}
-	env[variable] = append(slices.Clip(prev), p)
+	env[guard.Variable] = append(slices.Clip(facts), test)
 	return nil
 }
 
@@ -163,16 +95,13 @@ func (env conditionState) apply(block ir.BasicBlock, record func(ir.FlowAccess, 
 	return nil
 }
 
-// Target identity is independent of the position of the tested operand.
-func sameSubject(p, q ir.Predicate) bool {
-	if p.Kind != q.Kind || p.Positive != q.Positive || p.Path != q.Path || p.Member != q.Member {
-		return false
-	}
-	return p.Target == q.Target || p.Target != nil && q.Target != nil && p.Target.SameType(*q.Target)
+// Compare bound types, not the source sites that named them.
+func sameTest(a, b ir.InstanceTest) bool {
+	return a.Positive == b.Positive && (a.Target == b.Target || a.Target.SameType(*b.Target))
 }
 
-// +spec=At a join, positive alternatives for the same discriminant form a
-// union. Unrelated predicates and unguarded paths cannot justify a match.
+// +spec=Keep only tests proven on every incoming path at the weakest
+// shared confidence. A different class or polarity is not a match.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func (env conditionState) join(other conditionState, g *ir.Graph) (bool, error) {
 	changed := false
@@ -185,31 +114,10 @@ func (env conditionState) join(other conditionState, g *ir.Graph) (bool, error) 
 				return false, err
 			}
 			for _, q := range incoming {
-				if !sameSubject(p, q) {
+				if !sameTest(p, q) {
 					continue
 				}
-				switch {
-				case p.Kind == ir.RuntimeCheck:
-					if mask := p.Kinds | q.Kinds; mask != p.Kinds {
-						weaker = true
-						if mask == ir.AnyRuntimeKind {
-							continue
-						}
-						p.Kinds = mask
-					}
-				case p.Kind == ir.LiteralMatch && p.Positive:
-					if err := g.ChargeFlow(len(p.Values) + len(q.Values)); err != nil {
-						return false, err
-					}
-					union := maps.Clone(p.Values)
-					maps.Copy(union, q.Values)
-					if len(union) > len(p.Values) {
-						p.Values = union
-						weaker = true
-					}
-				case !maps.Equal(p.Values, q.Values):
-					continue
-				case p.Target != nil && p.Target.Confidence.Weaker(q.Target.Confidence) != p.Target.Confidence:
+				if p.Target.Confidence.Weaker(q.Target.Confidence) != p.Target.Confidence {
 					p = q
 					weaker = true
 				}

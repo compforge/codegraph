@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -43,7 +42,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 			}
 		case "flow conditions":
 			cond := c.Conditions["app.py"][receiver]
-			if len(cond) != 1 || !cond[0].Positive || cond[0].Kind != ir.InstanceOf || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Narrowed) != 0 {
+			if len(cond) != 1 || !cond[0].Positive || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Narrowed) != 0 {
 				t.Fatalf("expected bound condition before narrowing: %+v", cond)
 			}
 		case "type narrowing":
@@ -110,8 +109,7 @@ export type Both = A | B`
 	t.Fatal("missing inference pass")
 }
 
-// +case=Both branches share the tag declaration. Only the receiver at a
-// guarded load selects a concrete instantiation.
+// +case=The same property spelling on different branches maps to different owners.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func TestInheritedDiscriminantStages(t *testing.T) {
 	const model = `export interface Tag<K> {kind: K}
@@ -121,29 +119,45 @@ interface B extends Base<"b"> {message: string}
 export type Result = A | B`
 	const use = `import type { Result } from "./model"
 function run(r: Result) { if (r.kind === "a") return r.message; return r.message }`
-	c := startProgram(t, map[string]string{"model.ts": model, "use.ts": use})
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		if step.name != "inference" {
-			continue
-		}
-		for offset, want := range map[int]string{strings.Index(use, "r.message"): "A", strings.LastIndex(use, "r.message"): "B"} {
-			key := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: offset, End: offset + 1}}
-			values := c.Values.Read(key)
-			if len(values) != 1 || !values[0].Symbol.Anchor.IsDeclaration() || c.Index.Entities[values[0].Symbol.Anchor].Name != want {
-				t.Fatalf("load %v got %v, want %s", key, values, want)
+	checkSelections(t, map[string]string{"model.ts": model, "use.ts": use}, func(c *compilation) {
+		checkSourceMember(t, c, "use.ts", strings.Index(use, "message"), "model.ts", "A", "message")
+		checkSourceMember(t, c, "use.ts", strings.LastIndex(use, "message"), "model.ts", "B", "message")
+	})
+}
+
+// +spec=The SDK selects source declarations before calls bind, even when
+// the shared pipeline has no local control-flow graph for these files.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func checkSelections(t *testing.T, sources map[string]string, check func(*compilation)) {
+	t.Helper()
+	for _, demand := range []bool{false, true} {
+		c := startProgram(t, sources)
+		c.Plan.DemandDriven = demand
+		checked := false
+		for _, step := range c.passes() {
+			if err := step.run(t.Context()); err != nil {
+				t.Fatalf("%s: %v", step.name, err)
+			}
+			if step.name == "inference" {
+				if len(c.Calls) != 0 || len(c.Flow) != 0 {
+					t.Fatalf("unexpected shared flow or early calls, demand=%v", demand)
+				}
+				check(c)
+				checked = true
+				break
 			}
 		}
-		root := strings.Index(use, "r.kind")
-		before := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: root, End: root + 1}})
-		if len(before) != 1 || before[0].Compound == nil || len(before[0].Compound.Parts) != 2 {
-			t.Fatalf("comparison lost alternatives: %v", before)
+		if !checked {
+			t.Fatal("missing inference step")
 		}
-		return
 	}
-	t.Fatal("missing inference pass")
+}
+
+func checkRowSave(t *testing.T, src, model string) {
+	t.Helper()
+	checkSelections(t, map[string]string{"use.ts": src, "model.ts": model}, func(c *compilation) {
+		checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "save"), "model.ts", "Row", "save")
+	})
 }
 
 // +case=The path excludes a category before inference. A captured
@@ -155,37 +169,10 @@ export function later(x: Row | number) {
   if (typeof x === "number") return
   return () => x.save()
 }`
-	c := startProgram(t, map[string]string{"use.ts": src, "model.ts": "export class Row { save(){} }"})
-	at := strings.Index(src, "x.save")
-	key := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: at, End: at + 1}}
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		switch step.name {
-		case "flow conditions":
-			cond := c.Conditions[key.Path][key.Span]
-			if len(cond) != 1 || cond[0].Kind != ir.RuntimeCheck || !cond[0].Positive || cond[0].Kinds != ir.AnyRuntimeKind&^ir.MayBeNumber {
-				t.Fatalf("conditions: %+v", cond)
-			}
-			if _, ok := c.Values.Lookup(key); ok {
-				t.Fatal("early value")
-			}
-		case "inference":
-			start := strings.Index(src, "x:")
-			decl := c.Values.Read(ir.DeclarationTypeKey(key.Path, ir.Span{Start: start, End: start + 1}))
-			got := c.Values.Read(key)
-			if len(decl) != 1 || decl[0].Compound == nil || len(got) != 1 || got[0].Symbol.Anchor.Path != "model.ts" {
-				t.Fatalf("declaration %v, load %v", decl, got)
-			}
-			return
-		}
-	}
-	t.Fatal("missing inference pass")
+	checkRowSave(t, src, "export class Row { save(){} }")
 }
 
-// +case=Flow establishes the container at this load. Inference preserves
-// the declared top type and solves the element from the predicate separately.
+// +case=The array test and the predicate passed to find select the element method.
 // +link=component://docs/analysis.md#部分类型信息
 func TestArrayGuardStages(t *testing.T) {
 	const src = `import { isRow } from "./model"
@@ -195,44 +182,10 @@ export function use(input: unknown) {
 }`
 	const model = `class Row { save() {} }
 export function isRow(x: unknown): x is Row { return x instanceof Row }`
-	c := startProgram(t, map[string]string{"use.ts": src, "model.ts": model})
-	at := func(expr string) ir.Span {
-		i := strings.LastIndex(src, expr)
-		return ir.Span{Start: i, End: i + len(expr)}
-	}
-	load := at("input")
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		switch step.name {
-		case "flow conditions":
-			guards := c.Conditions["use.ts"][load]
-			if len(guards) != 1 || guards[0].Kind != ir.RuntimeCheck || guards[0].Kinds != ir.MayBeArray || !guards[0].Positive {
-				t.Fatalf("guards: %+v", guards)
-			}
-		case "inference":
-			start := strings.Index(src, "input:")
-			decl := c.Values.Read(ir.DeclarationTypeKey("use.ts", ir.Span{Start: start, End: start + len("input")}))
-			if len(decl) != 1 || !decl[0].IsUnknown() {
-				t.Fatalf("declaration: %+v", decl)
-			}
-			array := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: load})
-			if len(array) != 1 || array[0].Intrinsic != ir.Unknown || !reflect.DeepEqual(array[0].Layers, []ir.TypeLayer{ir.ArrayLayer}) || array[0].Confidence != ir.Constrained {
-				t.Fatalf("load: %+v", array)
-			}
-			result := c.Values.Read(ir.ExpressionKey{Path: "use.ts", Span: at("input.find(isRow)")})
-			if len(result) != 1 || result[0].Symbol.Anchor.Path != "model.ts" || len(c.Calls) != 0 {
-				t.Fatalf("result: %+v, calls: %d", result, len(c.Calls))
-			}
-			return
-		}
-	}
-	t.Fatal("missing inference pass")
+	checkRowSave(t, src, model)
 }
 
-// +case=Control flow proves absence impossible before a type is available.
-// Only the guarded load is narrowed. The original declaration remains reusable.
+// +case=Only the guarded read can use a potentially missing property.
 // +link=component://docs/analysis.md#空值收窄
 func TestNullishGuardStages(t *testing.T) {
 	const src = `import {Row} from "./model"
@@ -242,76 +195,18 @@ export function run(row:Row, flag:boolean){
  if (!saved) return
  saved.save()
 }`
-	c := startProgram(t, map[string]string{"app.ts": src, "model.ts": "export class Row{save(){}}"})
-	at := func(i int) ir.Span { return ir.Span{Start: i, End: i + len("saved")} }
-	load := at(strings.LastIndex(src, "saved"))
-	decl := at(strings.Index(src, "saved"))
-	key := ir.ExpressionKey{Path: "app.ts", Span: load}
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		switch step.name {
-		case "flow conditions":
-			cond := c.Conditions["app.ts"][load]
-			if len(cond) != 1 || cond[0].Kind != ir.RuntimeCheck || cond[0].Kinds != ir.MayBePresent || !cond[0].Positive {
-				t.Fatalf("guard: %+v", cond)
-			}
-			if _, ok := c.Values.Lookup(key); ok {
-				t.Fatal("receiver inferred before the inference pass")
-			}
-		case "inference":
-			got := c.Values.Read(key)
-			if len(got) != 1 || got[0].Symbol.Anchor.Path != "model.ts" || got[0].Compound != nil || len(c.Calls) != 0 {
-				t.Fatalf("guarded load: %+v, calls: %d", got, len(c.Calls))
-			}
-			original := c.Values.Read(ir.DeclarationTypeKey("app.ts", decl))
-			if len(original) != 1 || original[0].Compound == nil || len(original[0].Compound.Parts) != 2 || original[0].Compound.Parts[1].Intrinsic != ir.Undefined {
-				t.Fatalf("declaration: %+v", original)
-			}
-			return
-		}
-	}
-	t.Fatal("missing inference pass")
+	checkRowSave(t, src, "export class Row { save(){} }")
 }
 
-// +case=Lowering retains the label's operand until import binding.
-// Both polarities receive the same constant before flow analysis.
+// +case=An imported enum case selects a member only available on that branch.
 // +link=component://docs/languages.md#联合类型的条件收窄
 func TestEnumDiscriminantStages(t *testing.T) {
 	const model = `export enum Kind { Ready=1 }
-export type Event={kind: Kind.Ready; data:string} | {kind:2}`
+export class Row { save(){} }
+export type Event={kind: Kind.Ready; data:Row} | {kind:2}`
 	const src = `import { Kind as K, type Event } from "./model"
-function read(x:Event){switch(x.kind){case K.Ready:return x.data}}`
-	c := startProgram(t, map[string]string{"read.ts": src, "model.ts": model})
-	start := strings.Index(src, "K.Ready")
-	label := ir.Span{Start: start, End: start + len("K.Ready")}
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		if step.name != "control flow" && step.name != "guard operands" {
-			continue
-		}
-		var want ir.LiteralSet
-		if step.name == "guard operands" {
-			want = ir.LiteralSet{{Kind: "number", Value: "1"}: {}}
-		}
-		count := 0
-		for _, block := range c.Flow["read.ts"].Blocks {
-			for _, edge := range block.Successors {
-				if g := edge.Guard; g != nil && g.Operand == label {
-					count++
-					if g.Positive != edge.Truth || !reflect.DeepEqual(g.Values, want) {
-						t.Fatalf("%s: %+v", step.name, g)
-					}
-				}
-			}
-		}
-		if count != 2 {
-			t.Fatalf("%s: %d guards", step.name, count)
-		}
-	}
+function read(x:Event){switch(x.kind){case K.Ready:return x.data.save()}}`
+	checkRowSave(t, src, model)
 }
 
 // +case=Object tags refine loads of the annotated variable. The
@@ -326,31 +221,19 @@ function read(other: Entry, value: string) {
  e=other
  return e.value
 }`
-	c := startProgram(t, map[string]string{"model.ts": model, "read.ts": src})
-	at := func(key string) ir.Span {
-		start := strings.Index(src, key)
-		return ir.Span{Start: start, End: start + 1}
-	}
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
+	checkSelections(t, map[string]string{"model.ts": model, "read.ts": src}, func(c *compilation) {
+		at := func(start int) ir.SourceLocation {
+			return ir.SourceLocation{Path: "read.ts", Span: ir.Span{Start: start, End: start + len("value")}}
 		}
-		switch step.name {
-		case "flow conditions":
-			conditions := c.Conditions["read.ts"]
-			want := ir.FlowCondition{{Kind: ir.LiteralMatch, Member: "kind", Positive: true, Values: ir.LiteralSet{{Kind: "string", Value: "data"}: {}}}}
-			if !reflect.DeepEqual(conditions[at("e\n e=other")], want) || len(conditions[at("e.value")]) != 0 {
-				t.Fatalf("unexpected conditions: %+v", conditions)
-			}
-		case "inference":
-			start := strings.Index(src, "value:local")
-			site := ir.SourceLocation{Path: "read.ts", Span: ir.Span{Start: start, End: start + len("value")}}
-			got := c.Selections[site].Members
-			if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != "value" {
-				t.Fatalf("expected declared property, got %+v", got)
-			}
+		first := at(strings.Index(src, "value:local"))
+		got := c.Selections[first].Members
+		if len(got) != 1 || got[0].Ref.Path != "model.ts" || c.Scope.Files["model.ts"].Declarations[got[0].Ref.Declaration].Name != "value" {
+			t.Errorf("destructured property: %+v", got)
 		}
-	}
+		if sel := c.Selections[at(strings.LastIndex(src, "value"))]; len(sel.Members) != 0 {
+			t.Fatalf("stale selection after reassignment: %+v", sel)
+		}
+	})
 }
 
 // +case=Call binding chooses the tested slot before the successful path
@@ -358,50 +241,20 @@ function read(other: Entry, value: string) {
 // +link=component://docs/analysis.md#控制流与类型收窄
 func TestPredicateStages(t *testing.T) {
 	t.Run("boolean result", func(t *testing.T) {
-		checkPredicateStages(t, "value is Row { return value instanceof Row }", "if (!check(id,x)) return;", ir.TypeTest)
+		checkPredicateStages(t, "value is Row { return value instanceof Row }", "if (!check(id,x)) return;")
 	})
 	t.Run("normal return", func(t *testing.T) {
-		checkPredicateStages(t, "asserts value is Row { if (!(value instanceof Row)) throw new Error() }", "check(id,x);", ir.Assertion)
+		checkPredicateStages(t, "asserts value is Row { if (!(value instanceof Row)) throw new Error() }", "check(id,x);")
 	})
 }
 
-func checkPredicateStages(t *testing.T, result, statement string, kind ir.PredicateKind) {
+func checkPredicateStages(t *testing.T, result, statement string) {
 	const model = `export class Row { save() {} }`
 	api := `import { Row } from "./model"
 export function isRow(key: string, value: unknown): ` + result
 	src := `import {isRow as check} from "./api"
 export function use(id:string, x:unknown) { ` + statement + ` x.save() }`
-	c := startProgram(t, map[string]string{"model.ts": model, "api.ts": api, "use.ts": src})
-	at := strings.Index(src, "x.save")
-	load := ir.Span{Start: at, End: at + 1}
-	for _, step := range c.passes() {
-		if err := step.run(t.Context()); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		switch step.name {
-		case "guard operands":
-			count := 0
-			for _, b := range c.Flow["use.ts"].Blocks {
-				for _, e := range b.Successors {
-					if p := e.Guard; p != nil {
-						count++
-						if p.Kind != kind || !p.Positive || p.Variable.Name != "x" || p.Target == nil || p.Target.Symbol.Anchor.Path != "model.ts" {
-							t.Fatalf("unexpected predicate %+v", p)
-						}
-					}
-				}
-			}
-			if count != 1 {
-				t.Fatalf("got %d guarded edges, want one", count)
-			}
-		case "flow conditions":
-			if facts := c.Conditions["use.ts"][load]; len(facts) != 1 || facts[0].Kind != kind || !facts[0].Positive {
-				t.Fatalf("missing predicate %+v", facts)
-			}
-		case "type narrowing":
-			if got := c.Narrowed["use.ts"][load]; got.Symbol.Anchor.Path != "model.ts" || got.Confidence != ir.Constrained {
-				t.Fatalf("unexpected type %+v", got)
-			}
-		}
-	}
+	checkSelections(t, map[string]string{"model.ts": model, "api.ts": api, "use.ts": src}, func(c *compilation) {
+		checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "save"), "model.ts", "Row", "save")
+	})
 }
