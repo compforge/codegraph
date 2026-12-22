@@ -552,7 +552,7 @@ func TestGoProjectedReceiverOrigins(t *testing.T) {
 	docs := []cg.Document{
 		{Path: "app/use.go", Content: []byte(`package app
 import ("example.org/box"; svc "example.org/local"; "example.org/factory")
-func Run(c box.Client, b box.Box[svc.Item]) {
+func Run(c box.Client, b box.Box[svc.Item], in <-chan box.Client) {
  c.Remote.Send()
  _ = c.Remote.Name
  c.List[0].Send()
@@ -560,6 +560,15 @@ func Run(c box.Client, b box.Box[svc.Item]) {
  b.Item.Save()
  b.Item.Missing()
  c.Unknown.Send()
+ (<-in).Open().Send()
+ x := <-in
+ load := x.Open
+ _ = load().Name
+ _, remote := x.Pair()
+ remote.Send()
+ cursor := c.Remote
+ cursor = cursor.Next()
+ cursor.Send()
  func(){
   c.Remote.Send()
  }()
@@ -567,6 +576,8 @@ func Run(c box.Client, b box.Box[svc.Item]) {
 		{Path: "box/client.go", Content: []byte(`package box
 import svc "vendor.example/sdk"
 type Client struct{Remote svc.Item; List []svc.Item; Unknown Missing}
+func (Client) Open() svc.Item { panic(0) }
+func (Client) Pair() (int, svc.Item) { panic(0) }
 type Box[T any] struct{Item T}`)},
 		{Path: "factory/make.go", Content: []byte(`package factory
 import ("example.org/box"; svc "vendor.example/sdk")
@@ -595,21 +606,27 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 				external += group.Count
 			}
 		}
-		if level == cg.O2 && external < 5 {
+		if level == cg.O2 && external < 10 {
 			t.Errorf("external uses: %+v", r.Analysis.Resolutions)
 		}
-		var local, reads int
+		var local, reads, opens, pairs int
 		for _, edge := range g.Relations() {
 			n, _ := g.Node(edge.Target)
 			if edge.Kind == cg.Calls && n.QualifiedName == "Item.Save" && n.Location.Path == "local/item.go" {
 				local++
 			}
+			if edge.Kind == cg.Calls && n.QualifiedName == "Client.Open" {
+				opens++
+			}
+			if edge.Kind == cg.Calls && n.QualifiedName == "Client.Pair" {
+				pairs++
+			}
 			if edge.Kind == cg.Reads && n.QualifiedName == "Client.Remote" {
 				reads++
 			}
 		}
-		if local != 1 || reads != 3 {
-			t.Errorf("%s local calls %d, field reads %d", level, local, reads)
+		if local != 1 || reads != 4 || opens != 2 || pairs != 1 {
+			t.Errorf("%s local calls %d, field reads %d, Open %d, Pair %d", level, local, reads, opens, pairs)
 		}
 	}
 }

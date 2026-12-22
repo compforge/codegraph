@@ -122,6 +122,14 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				return nil
 			}
 		}
+		// A stable method value has the same selector site as its source.
+		// Keep the site even when syntax alone cannot type the receiver.
+		if sel, ok := assignments.stableSource(callee).(*ast.SelectorExpr); ok {
+			// A qualified function still binds at the call through its alias.
+			if id, ok := sel.X.(*ast.Ident); !ok || id.Obj != nil {
+				callee = sel
+			}
+		}
 		var inputs []*GoType
 		switch fn := callee.(type) {
 		case *ast.Ident:
@@ -133,7 +141,13 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				inputs = append(inputs, value(fn)...)
 			}
 		case *ast.SelectorExpr:
-			if qualifier, ok := fn.X.(*ast.Ident); ok && qualifier.Obj == nil {
+			qualifier, _ := ast.Unparen(fn.X).(*ast.Ident)
+			if qualifier != nil && seen[qualifier.Obj] {
+				// A self-update such as v = v.Next() supplies no new root.
+				return nil
+			}
+			operand := &GoType{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Target: -1}
+			if qualifier != nil && qualifier.Obj == nil {
 				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
 				// +link=component://docs/languages.md#go
 				if fn.Sel.Name == "Clone" && slot == 0 && len(call.Args) == 1 && assignments.importsSlices(qualifier.Name) {
@@ -146,13 +160,11 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 					}
 					return types
 				}
-				inputs = []*GoType{{Kind: "function_ref", Site: assignments.at(fn.Sel), Name: fn.Sel.Name, Module: qualifier.Name, Target: -1}}
+				operand.Module = qualifier.Name
 			} else {
-				inputs = project("member", fn.Sel.Name, value(fn.X))
-				if len(inputs) > 0 {
-					inputs[0].Site = assignments.at(fn.Sel)
-				}
+				operand.Inputs = value(fn.X)
 			}
+			inputs = []*GoType{operand}
 		default:
 			inputs = value(callee)
 		}

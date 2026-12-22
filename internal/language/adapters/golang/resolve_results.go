@@ -53,15 +53,13 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 				}
 				return nil
 			}
-			if hint.Module == "" || len(methods.namespaces.importedFiles(source)[hint.Module]) != 0 {
-				return nil
-			}
-			// A qualified identifier can also denote a method expression
-			// on a type declared in another file of this package.
 			fallthrough
 		case "member":
 			inputs := hint.Inputs
-			if hint.Kind == "function_ref" {
+			if hint.Module != "" {
+				if len(methods.namespaces.importedFiles(source)[hint.Module]) != 0 {
+					return nil
+				}
 				inputs = qualifierReceiver(hint.Module)
 			}
 			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)
@@ -85,17 +83,9 @@ func goCallResultTypes(ctx context.Context, f ir.Facts, result *GoType, files ma
 				continue
 			}
 
-			if typ.Bound {
-				if typ.Target >= 0 {
-					if err := declaration(ir.SourceRef(origin.Path, typ.Target)); err != nil {
-						return err
-					}
-				}
-			} else if typ.Name != "" {
-				for _, target := range goTypeTargets(origin, typ.Name, typ.Module, files, methods.namespaces) {
-					if err := declaration(target.Ref); err != nil {
-						return err
-					}
+			for _, target := range goNamedTypeRefs(origin, typ, files, methods.namespaces) {
+				if err := declaration(target); err != nil {
+					return err
 				}
 			}
 		}

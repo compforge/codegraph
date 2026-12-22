@@ -56,8 +56,7 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if selection == nil {
 		return false, nil
 	}
-	inherited := promoted(selection)
-	origins, err := c.origins(selection, inherited, limit)
+	origins, inherited, err := c.origins(selection, limit)
 	if err != nil {
 		return false, err
 	}
@@ -187,26 +186,14 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	return pkg
 }
 
-// Interface method sets are flattened, so their index alone does not
-// identify a method contributed by an embedded interface.
-func promoted(s *types.Selection) bool {
-	if len(s.Index()) > 1 {
-		return true
-	}
-	if fn, ok := s.Obj().(*types.Func); ok && types.IsInterface(s.Recv()) {
-		recv := fn.Signature().Recv()
-		return recv != nil && !types.Identical(recv.Type(), s.Recv())
-	}
-	return false
-}
-
 // +spec=An embedded interface can contribute several declarations for
 // one SDK method. An explicit declaration cuts off only its own branch.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) origins(s *types.Selection, inherited bool, limit int) ([]types.Object, error) {
+func (c *selectorChecker) origins(s *types.Selection, limit int) ([]types.Object, bool, error) {
+	promoted := len(s.Index()) > 1
 	fn, ok := s.Obj().(*types.Func)
-	if !inherited || !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
-		return []types.Object{s.Obj()}, nil
+	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
+		return []types.Object{s.Obj()}, promoted, nil
 	}
 	// Follow exactly the struct fields selected by the checker. The last
 	// index belongs to the flattened method set, not an embedding path.
@@ -226,7 +213,7 @@ func (c *selectorChecker) origins(s *types.Selection, inherited bool, limit int)
 next:
 	for len(queue) > 0 {
 		if err := c.ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		iface, _ := queue[0].Underlying().(*types.Interface)
 		queue = queue[1:]
@@ -238,9 +225,15 @@ next:
 			if method.Id() != fn.Id() {
 				continue
 			}
+			// Equal method sets do not identify the declaring interface.
+			// Only an explicit method on the root can be a direct selection.
+			if iface == recv.Underlying() {
+				inherited := promoted || !types.Identical(method.Signature().Recv().Type(), recv)
+				return []types.Object{method}, inherited, nil
+			}
 			if !declared[method.Pos()] && types.Identical(method.Type(), fn.Type()) {
 				if len(out) >= limit {
-					return nil, ErrEdgeLimit
+					return nil, false, ErrEdgeLimit
 				}
 				declared[method.Pos()] = true
 				out = append(out, method)
@@ -251,5 +244,5 @@ next:
 			queue = append(queue, embedded)
 		}
 	}
-	return out, nil
+	return out, true, nil
 }

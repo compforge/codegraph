@@ -355,6 +355,9 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 	}{
 		{"forward", "A[int]; B", "lib.Both", []string{"A.Run", "B.Run"}},
 		{"reverse", "B; A[int]", "lib.Both", []string{"A.Run", "B.Run"}},
+		{"alias-forward", "Anon; B", "lib.Alias", []string{"Anon.Run", "B.Run"}},
+		{"alias-reverse", "B; Anon", "lib.Alias", []string{"Anon.Run", "B.Run"}},
+		{"alias-explicit", "Anon; B; Run(int)", "lib.Alias", []string{"Alias.Run"}},
 		{"explicit", "A[int]; B; Run(int)", "lib.Both", []string{"Both.Run"}},
 		{"diamond", "Left; Right", "lib.Both", []string{"A.Run"}},
 		{"branch", "Local; Right", "lib.Both", []string{"Local.Run", "A.Run"}},
@@ -362,11 +365,12 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			docs := []codegraph.Document{
-				{Path: "lib/a.go", Content: []byte("package lib; type A[T any] interface{Run(T)}")},
+				{Path: "lib/a.go", Content: []byte("package lib; type A[T any] interface{Run(T)}; type Anon = interface{Run(int)}")},
 				{Path: "lib/b.go", Content: []byte("package lib; type B interface{Run(int)}")},
 				{Path: "lib/types.go", Content: []byte("package lib\n" +
 					"type Left interface{A[int]}\ntype Right interface{A[int]}\n" +
 					"type Local interface{A[int]; Run(int)}\n" +
+					"type Alias = interface{" + tc.bases + "}\n" +
 					"type Both interface{" + tc.bases + "}\ntype Wrapper struct{Both}")},
 				{Path: "app/use.go", Content: []byte("package app; import \"example.org/lib\"; func Use(in <-chan " + tc.receiver + "){ x := <-in; x.Run(1); _ = x.Run }")},
 			}
@@ -390,7 +394,7 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 						t.Fatalf("%s unexpected %s: %+v", level, key, edge)
 					}
 					basis := "receiver_type"
-					if n.QualifiedName != "Both.Run" {
+					if n.QualifiedName != "Both.Run" && n.QualifiedName != "Alias.Run" {
 						basis = "inherited_method"
 					}
 					if edge.Kind == codegraph.Calls && (len(edge.Evidence) != 1 || edge.Evidence[0].Basis != basis) {
