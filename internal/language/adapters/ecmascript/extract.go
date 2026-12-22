@@ -93,23 +93,14 @@ func (d *Dialect) fieldInitializer(n *ast.Node, owner int) int {
 func (d *Dialect) objectLiteral(n *ast.Node) {
 	obj := ir.ObjectLiteral{Fields: make(map[string]ir.ObjectField)}
 	for _, p := range n.Properties() {
-		switch p.Kind {
-		case ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment:
-			name := p.Name()
-			if !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
-				obj.IncompleteKeys = true
-				continue
-			}
-			value := name
-			if ast.IsPropertyAssignment(p) {
-				value = p.Initializer()
-			}
-			obj.Fields[name.Text()] = ir.ObjectField{Span: d.span(p), Key: d.span(name), Value: d.span(value), Declaration: -1, AfterSpreads: len(obj.Spreads)}
-		case ast.KindSpreadAssignment:
-			obj.Spreads = append(obj.Spreads, d.span(p.Expression()))
-		default:
-			obj.IncompleteKeys = true
+		if !ast.IsPropertyAssignment(p) && !ast.IsShorthandPropertyAssignment(p) {
+			continue
 		}
+		name := p.Name()
+		if !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
+			continue
+		}
+		obj.Fields[name.Text()] = ir.ObjectField{Span: d.span(p), Key: d.span(name)}
 	}
 	if d.f.Values.Literals == nil {
 		d.f.Values.Literals = map[Span]ir.ObjectLiteral{}

@@ -68,10 +68,8 @@ type Selection struct {
 	ExternalProperty bool             // A declared property can be read even when its result type is unknown.
 	ExternalCallable bool             // Every receiver proves the call is outside the repository.
 	// Parts retain the receivers of the contributing fields, before operation filtering.
-	// Property identifies a literal key in the receiver's file. Operand
-	// supplies the value even when the operation has no symbol target.
+	// Property identifies the checker-selected literal key in the receiver's file.
 	Property *PropertySite
-	Operand  ExpressionKey
 	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
@@ -89,7 +87,7 @@ func (s Selection) PartsKind() CompositionKind {
 
 // A selected value may have no declaration of its own.
 func (s Selection) HasResult() bool {
-	return s.ExternalProperty || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
+	return s.ExternalProperty || s.Property != nil || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified

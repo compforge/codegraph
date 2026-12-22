@@ -7,7 +7,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/module"
 )
 
 // Only observed arguments to resolved package functions provide positional
@@ -137,7 +136,12 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 }
 
 func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *NamespaceIndex, limit int) error {
-	fields := module.StructFields{Owners: map[ir.SourceLocation]ir.Ref{}, Unsafe: map[ir.SourceLocation]bool{}}
+	r := callbackResolver{
+		ctx: ctx, graph: g,
+		owners:   make(map[ir.SourceLocation]ir.Ref),
+		unsafe:   make(map[ir.SourceLocation]bool),
+		resolved: make(map[callbackRead][]ir.UseBinding),
+	}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {
@@ -152,7 +156,7 @@ func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *Namesp
 			}
 			refs := goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
 			if len(refs) == 1 && completeStruct(g, refs[0], obj) {
-				fields.Owners[ir.SourceLocation{Path: path, Span: span}] = refs[0]
+				r.owners[ir.SourceLocation{Path: path, Span: span}] = refs[0]
 			}
 		}
 		for source, uses := range f.Values.ReceiverUses {
@@ -164,7 +168,7 @@ func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *Namesp
 			}
 			for _, use := range uses {
 				if _, ok := directField(g, ir.SourceLocation{Path: path, Span: use}); !ok {
-					fields.Unsafe[ir.SourceLocation{Path: path, Span: source}] = true
+					r.unsafe[ir.SourceLocation{Path: path, Span: source}] = true
 					break
 				}
 			}
@@ -183,11 +187,11 @@ func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *Namesp
 			}
 			decl := g.Scope.Files[field.Path].Declarations[field.Declaration]
 			if functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns) {
-				fields.Owners[at] = ir.DeclarationRef(field.Path, decl.Parent)
+				r.owners[at] = ir.DeclarationRef(field.Path, decl.Parent)
 			}
 		}
 	}
-	return fields.Dispatch(ctx, g, paths, limit)
+	return r.dispatch(paths, limit)
 }
 
 // A keyed literal may initialize an embedded field itself, but not

@@ -5,7 +5,7 @@
 > 下文有关泛型推导、条件类型、索引、迭代、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
 > 当前实现通过[跨文件样例](../tests/semantics/checker_projection_test.go)验证 checker 选中的目标和三层图证据。
 > 共享层保留[类型组合](../internal/analysis/types/composition.go)、[替换](../internal/analysis/types/substitution.go)、
-> [实参槽位读取](../internal/analysis/types/projection.go)、[直接字段选择](../internal/analysis/types/objects.go)
+> [实参槽位读取](../internal/analysis/types/projection.go)
 > 和[接收者收窄](../internal/analysis/types/narrowing.go)。
 > 当前模块层只对 Python 提供的名称、注解、构造和赋值来源做值推导。Go 使用自己的适配器。
 >
@@ -156,7 +156,7 @@ box.row.save()
 经由别名或被调用函数改写属性后恢复调用目标，仍是[跨文件回归目标](../tests/semantics/callable_values_test.go)。
 
 `WriteSources` 可以标明适配器已经证明的初始化值或局部赋值来源。
-例如 [Go 的直接字段分派](../internal/language/module/dispatch.go)还要求已知字段归属、有效的初始化位置和安全的接收者。
+例如 [Go 的直接字段分派](../internal/language/adapters/golang/callbacks.go)还要求已知字段归属、有效的初始化位置和安全的接收者。
 缺少目标文档或无法证明来源时，保留当前快照能确定的声明和使用。
 
 ### 闭包捕获
@@ -1153,34 +1153,28 @@ saved().save()
 
 ### 跨函数值流
 
-```ts
-// api.ts
-export function run(job: { execute: () => void }) {
-  job.execute()
+```go
+type Job struct{ Run func() }
+func Use(job Job) { job.Run() }
+func Start() {
+    Use(Job{Run: load})
+    Use(Job{Run: save})
 }
-
-// app.ts
-run({ execute: load })
-run({ execute: save })
 ```
 
-`execute` 的类型给出了调用签名。两个调用点分别传入 `load` 和 `save`，因此 `run` 的函数体
-对两个实现都有潜在依赖。调用边定位在 `job.execute()`，每条边的 `callable_argument` 证据定位在
-提供相应函数的实参。多个调用点传入相同实现时，同一条边保留各自的证据。
+在 Go 中，`Run` 的类型给出了调用签名。两个调用点分别传入 `load` 和 `save`，
+因此 `Use` 的函数体对两个实现都有潜在依赖。调用边定位在 `job.Run()`，
+每条边的 `callable_argument` 证据定位在提供相应函数的实参。
 
-1. [实参绑定](../internal/analysis/flow/arguments.go)读取 `calls` 已唯一绑定且置信度至少为
-   `constrained` 的调用。按被调声明和位置，把调用点登记到形参的入口定义。
-   即使某个调用省略了实参，或展开参数使槽位不明，也保留这次输入，防止误用其余调用点的结果。
-2. [分派](../internal/language/module/dispatch.go)只处理尚无目标的调用。从读取位置沿唯一到达定义
-   和复制链回查形参。读取对象上的单个静态属性时，分别检查调用方与被调方的直接写入。
-   已有写入可能改变该键、后续展开可能覆盖属性、转发成环或任一输入未知时，保留调用缺口。
-3. 所有已登记输入都能提供函数值时，合并为 `speculative` 候选。快照可能缺少调用方，
-   候选只描述已观察到的依赖。推导不回写共享签名，也不把某个调用点的实参类型传播到其他调用点的返回值。
-   转发查询按位置和属性键缓存，索引与遍历消耗 `FlowSteps`，实参绑定与调用证明受 `Evidence` 限制。
-
-[Go](languages.md#go) 和 TypeScript 共享上述实参绑定与分派。Go 通过词法对象确认稳定来源，
-将调用点、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
-固定参数表要求实参数与槽位数一致。无法对齐的调用保留为未知输入，避免只采信其他调用方。
+1. [Go 适配器](../internal/language/adapters/golang/extract_calls.go)按 AST 词法对象确认稳定来源，
+   将调用、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
+2. [实参绑定](../internal/analysis/flow/arguments.go)读取唯一绑定且置信度至少为 `constrained` 的调用。
+   按被调声明和位置，把调用点登记到形参的入口定义。固定参数表要求实参数与槽位数一致。
+   无法对齐的调用保留为未知输入，避免只采信其他调用方。
+3. [Go 回调分派](../internal/language/adapters/golang/callbacks.go)只处理尚无目标的调用。
+   按读取位置、字段归属和键缓存候选。转发成环或任一输入未知时保留调用缺口。
+   所有已观察到的输入都能解释时，合并为 `speculative` 候选，证据保留原始实参的位置。
+   索引与遍历消耗 `FlowSteps`，实参绑定与调用证明受 `Evidence` 限制。
 
 对结构体字段，分派按接收者的值来源追踪 `MethodResult`。选择器和 `ObjectValue` 所属的结构体声明必须一致。
 例如 `Use(Job{Run: load})` 与 `Use(Job{})` 都到达 `job.Run()`。后者省略的直接字段为零值，
@@ -1342,26 +1336,14 @@ const second = wrap(save)
 first.execute()
 ```
 
-两个调用共用 `wrap` 的函数摘要和签名。`first.execute()` 只依赖 `load`。分析需要同时知道
-返回表达式读取了哪个形参，以及哪次调用提供了这个形参。若先合并所有调用方的实参，
-`save` 也会错误地成为候选。
+这段 TypeScript 示例描述跨调用返回值的回归目标。`first.execute()` 应只依赖 `load`。
+要证明这一点，需要将 `wrap` 的返回表达式与本次调用的实参对应起来。
+如果合并所有调用点，`save` 也会错误地成为候选。
 
-1. 控制流保留显式返回注解下的可达返回表达式。`DeclaredResult` 让注解继续决定结果类型。
-   `MayOmitValue` 记录可能走到函数末尾、空返回或显式返回空值的路径。
-   `finally` 替换原返回时，一并替换这条路径的值来源和缺失标记。
-2. [调用绑定](../internal/analysis/flow/arguments.go)把唯一确定的同步调用连到被调声明。
-   只有每条正常出口都提供返回表达式时，才记录 `ResultBindings`。异常退出不产生值。
-3. [分派](../internal/language/module/dispatch.go)从尚未解析的调用回查返回表达式。
-   进入函数体时记录本次调用，遇到形参时回到上一层调用环境，按槽位读取该次实参。
-   因此 `wrap(load)` 与 `wrap(save)` 可以各自求解。`factory()()` 的外层调用也从内层表达式取值。
-   缓存键包含调用环境、读取位置和属性键。遇到递归依赖或未知分支，保留调用缺口。
-4. 调用关系定位在实际使用处，`callable_result` 证据指向产生函数值或对象的调用。
-   当每条路径都能证明所选属性本身持有函数体时，还可补齐该属性的引用绑定。
-   单独保存函数值的变量和属性仍保留自己的声明身份。
-
-这些候选采用 `speculative`，不按实参常量裁剪分支。同步分派不穿透 Promise 和生成器。
-[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)检查摘要、调用点与属性绑定，
-[公共图测试](../tests/semantics/returned_callable_test.go)覆盖多调用点、嵌套转发、返回闭包和异常清理。
+当前 TypeScript 适配器按使用位置投影 checker 选中的声明。函数类型只能说明值可调用，
+无法单独确定实现。Go 的回调分派沿形参和稳定初始化值追踪，遇到工厂调用结果时保留缺口。
+[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)和[公共图测试](../tests/semantics/returned_callable_test.go)
+保留多调用点、嵌套转发、返回闭包和异常清理的预期。
 
 ### 回调返回类型
 

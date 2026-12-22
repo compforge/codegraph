@@ -254,7 +254,7 @@ func (b goBindings) keyedLiteral(e *ast.CompositeLit, shape *GoType) (ir.ObjectL
 		if _, duplicate := lit.Fields[key.Name]; duplicate {
 			return ir.ObjectLiteral{}, false
 		}
-		lit.Fields[key.Name] = ir.ObjectField{Span: b.at(pair), Key: b.at(key), Value: b.at(pair.Value), Declaration: -1}
+		lit.Fields[key.Name] = ir.ObjectField{Span: b.at(pair), Key: b.at(key), Value: b.at(pair.Value)}
 	}
 	return lit, true
 }

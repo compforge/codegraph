@@ -486,3 +486,49 @@ func Load(){}
 		})
 	}
 }
+
+// +case=A local call and a forwarded argument can share the same keyed
+// initializer. Each call retains its own evidence even when the read is cached.
+// +link=component://docs/analysis.md#跨函数值流
+func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
+	const api = "package p; type Job struct{ Run func() }; func Use(j Job){j.Run()}"
+	const app = "package p; func Load(){}; func Main(){f:=Load; x:=Job{Run:f}; Use(x); x.Run()}"
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, r, err := cg.Build(t.Context(), "alias", []cg.Document{
+			{Path: "api.go", Content: []byte(api)},
+			{Path: "main.go", Content: []byte(app)},
+		}, cg.Options{Level: level})
+		if err != nil || len(r.Diagnostics) != 0 {
+			t.Fatal(level, err, r.Diagnostics)
+		}
+		want := map[string]struct {
+			basis      string
+			at         int
+			confidence cg.Confidence
+		}{
+			"api.go":  {"callable_argument", strings.Index(app, "Use(x)") + len("Use("), cg.Speculative},
+			"main.go": {"callable_binding", strings.Index(app, "Run:f") + len("Run:"), cg.Constrained},
+		}
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Calls {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if target.Name != "Load" {
+				continue
+			}
+			w, ok := want[edge.Location.Path]
+			if !ok || edge.Confidence != w.confidence || len(edge.Evidence) != 1 {
+				t.Fatalf("%v unexpected call %+v", level, edge)
+			}
+			e := edge.Evidence[0]
+			if e.Basis != w.basis || e.Location == nil || e.Location.Path != "main.go" || e.Location.StartByte != w.at || e.Location.EndByte != w.at+1 {
+				t.Fatalf("%v %s evidence %+v at %+v", level, edge.Location.Path, e, e.Location)
+			}
+			delete(want, edge.Location.Path)
+		}
+		if len(want) != 0 {
+			t.Fatalf("%v missing calls %v", level, want)
+		}
+	}
+}

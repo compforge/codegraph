@@ -65,12 +65,22 @@ func TestReturnedCallableStages(t *testing.T) {
 		switch step.name {
 		case "control flow":
 			summary := c.Flow[name.Path].Functions[name.Span]
-			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 || len(c.ResultBindings) != 0 {
+			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 {
 				t.Fatalf("summary: %+v", summary)
 			}
-		case "arguments":
-			if target := c.ResultBindings[call]; target.Path != name.Path || c.Index.Entities[target].Name != "wrap" {
-				t.Fatalf("link: %+v", target)
+		case "calls":
+			var bound bool
+			for site, syntax := range c.CandidateCalls(c.Scope.Files[call.Path]) {
+				if syntax.Span != call.Span {
+					continue
+				}
+				if len(site.Targets) != 1 || site.Targets[0].Target.Path != name.Path || c.Index.Entities[site.Targets[0].Target].Name != "wrap" {
+					t.Fatalf("link: %+v", site.Targets)
+				}
+				bound = true
+			}
+			if !bound {
+				t.Fatal("missing wrap(load)")
 			}
 		case "dispatch":
 			found := 0

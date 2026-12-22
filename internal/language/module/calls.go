@@ -88,9 +88,6 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 		}
 		return uniqueBindingTargets(targets), nil
 	}
-	if s.Property != nil && s.Operand.Path != "" {
-		return r.operand(ir.SourceLocation{Path: s.Operand.Path, Span: s.Operand.Span})
-	}
 	if len(s.Members) != 1 {
 		return nil, nil
 	}

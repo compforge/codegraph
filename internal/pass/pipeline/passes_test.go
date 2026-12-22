@@ -741,7 +741,7 @@ export function make() {
 		}
 		selected := c.Selections[ir.SourceLocation{Path: "use.ts", Span: site(use, "item")}]
 		want := ir.ExpressionKey{Path: "api.ts", Span: site(api, "row")}
-		if !selected.Known || selected.Operand != want || len(selected.Members) != 0 {
+		if !selected.Known || selected.Property == nil || selected.Property.Path != want.Path || selected.Property.Key != site(api, "item") || len(selected.Members) != 0 {
 			t.Fatalf("item selection: %+v", selected)
 		}
 		value, ok := c.Values.Lookup(ir.ExpressionKey{Path: "use.ts", Span: site(use, "make().item")})

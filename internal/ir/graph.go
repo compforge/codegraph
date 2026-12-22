@@ -28,8 +28,6 @@ type Graph struct {
 	Bindings   []ReferenceBinding
 	Calls      map[string][]CallSite
 	Arguments  []InterfaceArgument
-	// ResultBindings connects a call expression to its unique source body.
-	ResultBindings map[SourceLocation]Ref
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding
 	Uses            map[string][]Use
