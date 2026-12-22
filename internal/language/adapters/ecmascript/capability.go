@@ -8,7 +8,7 @@ func Describe(language string) adapters.Capability {
 		SourceItems:   []string{"Import", "Export"},
 		Language:      language,
 		Organizations: []string{"Module"},
-		Declarations:  []string{"Class", "Function", "Method", "Variable", "Constant", "Field", "Interface", "TypeAlias", "Enum", "Namespace"},
+		Declarations:  []string{"Class", "Function", "Method", "Variable", "Constant", "Field", "Property", "Interface", "TypeAlias", "Enum", "Namespace"},
 		References:    []string{"calls", "reads", "writes", "uses_type", "captures", "extends", "decorates"},
 		Relations:     []string{"in_namespace", "occurs_in", "binds_to", "aliases", "exports", "decorates", "declares", "contains", "encloses", "imports", "uses", "calls", "reads", "writes", "uses_type", "captures", "extends"},
 		Markers:       []string{"spec", "case", "rule", "link", "doc"},

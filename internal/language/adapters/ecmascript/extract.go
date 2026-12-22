@@ -30,6 +30,8 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 		return
 	case ast.KindCallExpression, ast.KindNewExpression:
 		d.call(n, owner)
+	case ast.KindObjectLiteralExpression:
+		d.objectLiteral(n)
 	case ast.KindHeritageClause:
 		d.heritage(n, owner)
 	case ast.KindBlock, ast.KindForStatement, ast.KindForOfStatement, ast.KindForInStatement, ast.KindCatchClause:
@@ -45,6 +47,35 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 	n.ForEachChild(func(child *ast.Node) bool { d.visit(child, scope, owner); return false })
 }
 
+// Keep written property ranges independently of any later checker selection.
+// Only selected keys become graph entities, under the ordinary entity budget.
+func (d *Dialect) objectLiteral(n *ast.Node) {
+	obj := ir.ObjectLiteral{Fields: make(map[string]ir.ObjectField)}
+	for _, p := range n.Properties() {
+		switch p.Kind {
+		case ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment:
+			name := p.Name()
+			if !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
+				obj.IncompleteKeys = true
+				continue
+			}
+			value := name
+			if ast.IsPropertyAssignment(p) {
+				value = p.Initializer()
+			}
+			obj.Fields[name.Text()] = ir.ObjectField{Span: d.span(p), Key: d.span(name), Value: d.span(value), Declaration: -1, AfterSpreads: len(obj.Spreads)}
+		case ast.KindSpreadAssignment:
+			obj.Spreads = append(obj.Spreads, d.span(p.Expression()))
+		default:
+			obj.IncompleteKeys = true
+		}
+	}
+	if d.f.Values.Literals == nil {
+		d.f.Values.Literals = map[Span]ir.ObjectLiteral{}
+	}
+	d.f.Values.Literals[d.span(n)] = obj
+}
+
 func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	var kind, binding string
 	switch n.Kind {
@@ -54,7 +85,9 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		kind, binding = "function", "function_declaration"
 	case ast.KindMethodDeclaration, ast.KindMethodSignature, ast.KindGetAccessor, ast.KindSetAccessor:
 		kind = "method"
-	case ast.KindPropertyDeclaration, ast.KindPropertySignature:
+	case ast.KindPropertySignature:
+		kind = "property"
+	case ast.KindPropertyDeclaration:
 		kind = "field"
 	case ast.KindModuleDeclaration:
 		kind, binding = "namespace", "internal_module"
@@ -80,6 +113,16 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	}
 	name := n.Name()
 	at := d.span(n)
+	// The export statement and its declaration are distinct source items.
+	// Keep declaration modifiers such as async and abstract inside the header.
+	if mods := n.Modifiers(); mods != nil {
+		for _, mod := range mods.Nodes {
+			if mod.Kind != ast.KindExportKeyword && mod.Kind != ast.KindDefaultKeyword {
+				break
+			}
+			at.Start = scanner.GetRangeOfTokenAtPosition(d.file, mod.End()).Pos()
+		}
+	}
 	var site Span
 	var text string
 	if name != nil && (ast.IsIdentifier(name) || ast.IsPrivateIdentifier(name) || ast.IsStringLiteralLike(name) || ast.IsNumericLiteral(name)) {
@@ -207,8 +250,16 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 		c.Name = fn.Text()
 	case ast.IsPropertyAccessExpression(fn):
 		c.Name, c.NameSpan, c.Receiver = fn.Name().Text(), d.span(fn.Name()), d.text(fn.Expression())
-		if !ast.IsIdentifier(fn.Expression()) && fn.Expression().Kind != ast.KindThisKeyword {
-			c.Targets = []ir.CallTarget{{Kind: "method", Name: c.Name, Basis: "receiver_binding"}}
+		if !ast.IsIdentifier(fn.Expression()) {
+			target := ir.CallTarget{Kind: "method", Name: c.Name, Basis: "receiver_binding"}
+			if fn.Expression().Kind == ast.KindThisKeyword {
+				container := ast.GetThisContainer(fn.Expression(), false, false)
+				if container != nil && container.Parent != nil && ast.IsClassLike(container.Parent) && container.Parent.Name() != nil {
+					target.ReceiverType = container.Parent.Name().Text()
+					target.Basis = "lexical_receiver"
+				}
+			}
+			c.Targets = []ir.CallTarget{target}
 		}
 	default:
 		c.Blocked = true

@@ -20,18 +20,18 @@ type ReceiverProject struct {
 	Workspace map[string]string
 }
 
-// ReceiverType supplies one proof per site. MemberOrigin (builtin or external)
-// proves only the selected member, with Method distinguishing dispatch from
-// a property read. Alternatively supply a builtin receiver type, or an
-// admitted class declaration. For factory calls also supply the imported
-// function returning that class.
-// Locations cover declaration names. CalleeEndByte ends the identifier
-// starting at MemberSite.ReceiverStartByte.
+// ReceiverType supplies a proof for one use. Member identifies an exact
+// declaration name in the admitted sources. Class may identify the receiver
+// separately, including a derived class accessing a base member. A provider
+// that supplies only Class requests ordinary member lookup. For a factory
+// call, Function and CalleeEndByte identify the independently bound callee.
+// MemberOrigin and Builtin are alternatives for non-repository members.
 type ReceiverType struct {
 	MemberOrigin    TargetOrigin
 	Method          bool
 	Builtin         string
 	Class, Function Location
+	Member          Location
 	CalleeEndByte   int
 }
 

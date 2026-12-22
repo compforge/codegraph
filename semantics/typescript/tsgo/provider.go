@@ -221,14 +221,13 @@ func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node)
 	if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 {
 		return pkg.ReceiverType{}, false
 	}
-	if t.IsClass() {
-		if proof, ok := classReceiver(c, t, recv, sym); ok {
-			return proof, true
-		}
+	roots := c.GetRootSymbols(sym)
+	if proof, ok := sourceMember(c, t, recv, roots); ok {
+		return proof, true
 	}
 	var origin pkg.TargetOrigin
 	method := true
-	for _, root := range c.GetRootSymbols(sym) {
+	for _, root := range roots {
 		if len(root.Declarations) == 0 || root.Flags&ast.SymbolFlagsOptional != 0 {
 			return pkg.ReceiverType{}, false
 		}
@@ -279,29 +278,6 @@ func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node)
 	return pkg.ReceiverType{MemberOrigin: origin, Method: method}, origin != ""
 }
 
-// +why=The checker can recover a return type even after an invalid generic
-// call or a write through an alias. A directly imported function with a
-// fixed return annotation has an independent contract across documents.
-func importedResult(c *checker.Checker, recv *ast.Node) *ast.Node {
-	if !ast.IsCallExpression(recv) || !ast.IsIdentifier(recv.Expression()) {
-		return nil
-	}
-	alias := c.GetSymbolAtLocation(recv.Expression())
-	if alias == nil || alias.Flags&ast.SymbolFlagsAlias == 0 || len(alias.Declarations) != 1 {
-		return nil
-	}
-	fn := c.GetAliasedSymbol(alias)
-	if fn == nil || len(fn.Declarations) != 1 || c.GetTypeOnlyAliasDeclaration(alias) != nil {
-		return nil
-	}
-	d := fn.Declarations[0]
-	if !ast.IsFunctionDeclaration(d) || d.Name() == nil || len(d.TypeParameters()) != 0 || d.Type() == nil ||
-		ast.GetSourceFileOfNode(d) == ast.GetSourceFileOfNode(recv) {
-		return nil
-	}
-	return d
-}
-
 func sourceName(decl *ast.Node) pkg.Location {
 	file := ast.GetSourceFileOfNode(decl)
 	if file == nil || !strings.HasPrefix(file.FileName(), "/src/") || len(file.BindDiagnostics()) != 0 {
@@ -311,38 +287,154 @@ func sourceName(decl *ast.Node) pkg.Location {
 		StartByte: scanner.GetTokenPosOfNode(decl.Name(), file, false), EndByte: decl.Name().End()}
 }
 
-// +spec=Use a unique instance member declared by the SDK receiver class.
-// For factory calls, require independent evidence for the imported function.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
-func classReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node, member *ast.Symbol) (pkg.ReceiverType, bool) {
-	class := t.Symbol()
-	fn := importedResult(c, recv)
-	if class == nil || len(class.Declarations) != 1 || ast.IsCallExpression(recv) && fn == nil {
-		return pkg.ReceiverType{}, false
-	}
-	decl := class.Declarations[0]
-	if !ast.IsClassDeclaration(decl) || decl.Name() == nil || !ast.IsIdentifier(decl.Name()) {
-		return pkg.ReceiverType{}, false
-	}
-	roots := c.GetRootSymbols(member)
-	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
-		return pkg.ReceiverType{}, false
-	}
-	method := roots[0].Declarations[0]
-	if (!ast.IsMethodDeclaration(method) && !ast.IsPropertyDeclaration(method)) || method.Parent != decl || ast.IsStatic(method) {
-		return pkg.ReceiverType{}, false
-	}
-	if fn == nil {
-		switch recv.Kind {
-		case ast.KindIdentifier, ast.KindThisKeyword, ast.KindNewExpression, ast.KindElementAccessExpression, ast.KindPropertyAccessExpression:
-			proof := pkg.ReceiverType{Class: sourceName(decl)}
-			return proof, proof.Class.Path != ""
-		default:
-			return pkg.ReceiverType{}, false
+// An open key set cannot prove that the property survived a mapped
+// type. For contextually typed parameters, require agreement across overloads.
+func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
+	for _, arg := range t.Alias().TypeArguments() {
+		if openOperand(arg) {
+			return false
 		}
 	}
-	proof := pkg.ReceiverType{Class: sourceName(decl), Function: sourceName(fn), CalleeEndByte: recv.Expression().End()}
-	return proof, proof.Class.Path != "" && proof.Function.Path != ""
+	if ast.IsCallExpression(recv) && slices.ContainsFunc(recv.Arguments(), ast.IsSpreadElement) {
+		return false
+	}
+	if !ast.IsIdentifier(recv) {
+		return true
+	}
+	sym := c.GetSymbolAtLocation(recv)
+	if sym == nil || len(sym.Declarations) != 1 {
+		return true
+	}
+	decl := sym.Declarations[0]
+	if !ast.IsParameterDeclaration(decl) || decl.Type() != nil {
+		return true
+	}
+	fn := decl.Parent
+	if ast.IsMethodDeclaration(fn) && ast.IsComputedPropertyName(fn.Name()) {
+		return false
+	}
+	call := fn.Parent
+	if !ast.IsCallExpression(call) {
+		return true
+	}
+	if slices.ContainsFunc(call.Arguments(), ast.IsSpreadElement) {
+		return false
+	}
+	signatures := c.GetCallSignatures(c.GetTypeAtLocation(call.Expression()))
+	if len(signatures) <= 1 {
+		return len(signatures) == 1
+	}
+	// +why=Overloads can differ in their result while agreeing on the
+	// callback input. Require the same SDK type at this parameter on every path.
+	arg, param := slices.Index(call.Arguments(), fn), slices.Index(fn.Parameters(), decl)
+	if arg < 0 || param < 0 {
+		return false
+	}
+	for _, sig := range signatures {
+		callback := c.GetCallSignatures(c.GetTypeAtPosition(sig, arg))
+		if len(callback) != 1 || c.GetTypeAtPosition(callback[0], param) != t {
+			return false
+		}
+	}
+	return true
+}
+
+func openOperand(t *checker.Type) bool {
+	if t.IsUnion() || t.IsIntersection() {
+		return slices.ContainsFunc(t.Types(), openOperand)
+	}
+	return t.Flags()&checker.TypeFlagsInstantiable != 0
+}
+
+// +spec=Map the selected symbol back to its source, including instantiated
+// signatures. A union with distinct declarations has no single target.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*ast.Symbol) (pkg.ReceiverType, bool) {
+	if len(roots) != 1 || len(roots[0].Declarations) != 1 || roots[0].Flags&ast.SymbolFlagsOptional != 0 {
+		return pkg.ReceiverType{}, false
+	}
+	d := roots[0].Declarations[0]
+	if ast.IsMethodSignatureDeclaration(d) && !ast.IsInterfaceDeclaration(d.Parent) {
+		return pkg.ReceiverType{}, false
+	}
+	if !stableReceiver(c, t, recv) {
+		return pkg.ReceiverType{}, false
+	}
+	switch d.Kind {
+	case ast.KindMethodDeclaration, ast.KindMethodSignature, ast.KindPropertyDeclaration, ast.KindPropertySignature,
+		ast.KindPropertyAssignment, ast.KindShorthandPropertyAssignment, ast.KindGetAccessor, ast.KindSetAccessor, ast.KindEnumMember:
+	default:
+		return pkg.ReceiverType{}, false
+	}
+	if d.Name() == nil || !ast.IsIdentifier(d.Name()) && !ast.IsStringLiteralLike(d.Name()) {
+		return pkg.ReceiverType{}, false
+	}
+	proof := pkg.ReceiverType{Member: sourceName(d)}
+	if proof.Member.Path == "" {
+		return pkg.ReceiverType{}, false
+	}
+	if class := c.GetApparentType(t).Symbol(); class != nil && len(class.Declarations) == 1 {
+		decl := class.Declarations[0]
+		if ast.IsClassDeclaration(decl) && decl.Name() != nil {
+			proof.Class = sourceName(decl)
+		}
+	}
+	// A recovered signature can point to the first of several imports.
+	// Require a concrete function identity for the shared binder to confirm.
+	if ast.IsCallExpression(recv) && ast.IsIdentifier(recv.Expression()) {
+		if conflictingReceiver(c, recv.Expression()) {
+			return pkg.ReceiverType{}, false
+		}
+		sig := c.GetResolvedSignature(recv)
+		if sig == nil {
+			return pkg.ReceiverType{}, false
+		}
+		fn := sig.Declaration()
+		if fn == nil || !ast.IsFunctionDeclaration(fn) || fn.Name() == nil || !consistentArguments(c, recv, sig) {
+			return pkg.ReceiverType{}, false
+		}
+		proof.Function = sourceName(fn)
+		if proof.Function.Path == "" {
+			return pkg.ReceiverType{}, false
+		}
+		proof.CalleeEndByte = recv.Expression().End()
+	}
+	return proof, true
+}
+
+// +why=Structural compatibility can collapse distinct class symbols to
+// one inferred T. That is insufficient evidence for a declaration edge.
+// The SDK still owns substitution and assignability.
+func consistentArguments(c *checker.Checker, call *ast.Node, resolved *checker.Signature) bool {
+	args := call.Arguments()
+	if len(args) < resolved.MinArgumentCount() {
+		return false
+	}
+	declared := c.GetSignatureFromDeclaration(resolved.Declaration())
+	if len(declared.TypeParameters()) == 0 {
+		return true
+	}
+	seen := map[*checker.Type]*ast.Symbol{}
+	for i, arg := range args {
+		if i >= len(resolved.Parameters()) {
+			break
+		}
+		got := c.GetTypeAtLocation(arg)
+		if !c.IsTypeAssignableTo(got, c.GetTypeAtPosition(resolved, i)) {
+			return false
+		}
+		if len(call.TypeArguments()) != 0 || !got.IsClass() {
+			continue
+		}
+		param := c.GetTypeAtPosition(declared, i)
+		if param.IsTypeParameter() {
+			if prev := seen[param]; prev != nil && prev != got.Symbol() {
+				return false
+			}
+			seen[param] = got.Symbol()
+		}
+	}
+	return true
 }
 
 // +why=Checker recovery can select the first of incompatible declarations.

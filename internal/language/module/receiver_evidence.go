@@ -76,15 +76,9 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 	if err != nil {
 		return err
 	}
-	// Resolve source names once per file. No compiler symbol or extra
-	// declaration can enter the shared graph through this mapping.
-	classes := map[ir.SourceLocation]ir.Ref{}
-	for _, path := range paths {
-		for i, d := range g.Scope.Files[path].Declarations {
-			if d.Kind == "class" && d.NameSpan.End > d.NameSpan.Start {
-				classes[ir.SourceLocation{Path: path, Span: d.NameSpan}] = ir.DeclarationRef(path, i)
-			}
-		}
+	targets, err := indexSourceMembers(ctx, g, paths, results)
+	if err != nil {
+		return err
 	}
 	var roots []inference.MemberKey
 	for _, s := range sites {
@@ -92,9 +86,26 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		if !ok {
 			continue
 		}
+		if proof.Function.Path != "" || proof.CalleeEndByte != 0 {
+			if proof.MemberOrigin != "" || proof.Builtin != "" || !matchesFunction(g, s, proof) {
+				continue
+			}
+		}
+		at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
+		if proof.Member.Path != "" {
+			if proof.MemberOrigin != "" || proof.Builtin != "" {
+				continue
+			}
+			if sel, ok := targets.selection(g, s.Name, proof); ok {
+				if err := g.Values.Charge(1); err != nil {
+					return err
+				}
+				g.Selections[at] = sel
+			}
+			continue
+		}
 		if proof.MemberOrigin != "" {
-			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" && proof.Function.Path == "" && proof.CalleeEndByte == 0 {
-				at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
+			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" {
 				// Origin alone does not establish a typed receiver. In particular,
 				// a callback property must keep its unresolved dispatch reason.
 				g.Selections[at] = ir.Selection{MemberOrigin: proof.MemberOrigin, BuiltinMethod: proof.Method}
@@ -104,15 +115,12 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		var t ir.Type
 		switch proof.Builtin {
 		case "string", "number", "boolean", "?[]":
-			if proof.Class.Path != "" || proof.Function.Path != "" {
+			if proof.Class.Path != "" {
 				continue
 			}
 			t = r.Library.DeclarationType(proof.Builtin)
 		case "":
-			if (proof.Function.Path != "" || proof.CalleeEndByte != 0) && !matchesFunction(g, s, proof) {
-				continue
-			}
-			ref, found := classes[ir.SourceLocation{Path: proof.Class.Path, Span: ir.Span{Start: proof.Class.StartByte, End: proof.Class.EndByte}}]
+			ref, found := targets.classes[sourceLocation(proof.Class)]
 			if !found {
 				continue
 			}
@@ -130,6 +138,102 @@ func (r Rules) ReceiverEvidence(ctx context.Context, g *ir.Graph, paths []string
 		roots = append(roots, inference.MemberKey{Receiver: key, Selector: ir.Span{Start: s.StartByte, End: s.EndByte}, Name: s.Name})
 	}
 	return r.values(ctx, g, limit).inference().SolveMembers(ctx, roots)
+}
+
+// Restore only declarations and literal keys recorded by the single-file
+// adapter. Neither an external file nor a guessed offset creates a symbol.
+type literalMember struct {
+	name string
+	span ir.Span
+}
+
+type sourceMembers struct {
+	classes    map[ir.SourceLocation]ir.Ref
+	members    map[ir.SourceLocation]ir.Ref
+	properties map[ir.SourceLocation]literalMember
+}
+
+func sourceLocation(l pkg.Location) ir.SourceLocation {
+	return ir.SourceLocation{Path: l.Path, Span: ir.Span{Start: l.StartByte, End: l.EndByte}}
+}
+
+func indexSourceMembers(ctx context.Context, g *ir.Graph, paths []string, results map[pkg.MemberSite]pkg.ReceiverType) (sourceMembers, error) {
+	wanted := map[ir.SourceLocation]bool{}
+	for _, proof := range results {
+		if proof.Member.Path != "" {
+			wanted[sourceLocation(proof.Member)] = true
+		}
+		if proof.Class.Path != "" {
+			wanted[sourceLocation(proof.Class)] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return sourceMembers{}, nil
+	}
+	targets := sourceMembers{classes: map[ir.SourceLocation]ir.Ref{}, members: map[ir.SourceLocation]ir.Ref{}, properties: map[ir.SourceLocation]literalMember{}}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return sourceMembers{}, err
+		}
+		f := g.Scope.Files[path]
+		for i, d := range f.Declarations {
+			if d.NameSpan.End <= d.NameSpan.Start {
+				continue
+			}
+			at := ir.SourceLocation{Path: path, Span: d.NameSpan}
+			if !wanted[at] {
+				continue
+			}
+			switch d.Kind {
+			case "class":
+				targets.classes[at] = ir.DeclarationRef(path, i)
+			case "field", "property", "method", "constant":
+				targets.members[at] = ir.DeclarationRef(path, i)
+			}
+		}
+		if f.Values != nil {
+			for _, obj := range f.Values.Literals {
+				for name, field := range obj.Fields {
+					at := ir.SourceLocation{Path: path, Span: field.Key}
+					if wanted[at] {
+						targets.properties[at] = literalMember{name, field.Span}
+					}
+				}
+			}
+		}
+	}
+	return targets, nil
+}
+
+func (targets sourceMembers) selection(g *ir.Graph, name string, proof pkg.ReceiverType) (ir.Selection, bool) {
+	at := sourceLocation(proof.Member)
+	sel := ir.Selection{Known: true, Receiver: ir.Type{Confidence: ir.Constrained}}
+	if field, ok := targets.properties[at]; ok {
+		if field.name != name {
+			return ir.Selection{}, false
+		}
+		sel.Property = &ir.PropertySite{SourceLocation: ir.SourceLocation{Path: at.Path, Span: field.span}, Key: at.Span}
+		return sel, true
+	}
+	ref, found := targets.members[at]
+	if !found {
+		return ir.Selection{}, false
+	}
+	d := g.Scope.Files[ref.Path].Declarations[ref.Declaration]
+	if d.Name != name || d.Parent < 0 {
+		return ir.Selection{}, false
+	}
+	match := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ref, Confidence: ir.Constrained}}
+	if proof.Class.Path != "" {
+		class, ok := targets.classes[sourceLocation(proof.Class)]
+		if !ok {
+			return ir.Selection{}, false
+		}
+		sel.Receiver.Symbol = g.Index.SymbolOf(class).ID
+		match.Inherited = class != ir.DeclarationRef(ref.Path, d.Parent)
+	}
+	sel.Members = []ir.MethodTarget{match}
+	return sel, true
 }
 
 // +spec=The checker and the shared binder must agree on a unique function.
