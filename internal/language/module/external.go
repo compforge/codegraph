@@ -19,30 +19,24 @@ func hasManifest(files map[string]ir.Facts, f ir.Facts, manifest string) bool {
 	}
 }
 
-// Environment describes the language defaults shared by name resolution
-// and inference. Project membership and shadowing belong to each build.
+// Environment describes names visible in one document. The adapter
+// scopes its declarations before module resolution checks shadowing.
 // +link=component://docs/compiler.md#语义环境
 type Environment struct {
-	Declarations *pkg.TypeScriptDeclarations
-	Manifest     string
-	Builtin      func(string, ir.BindingSpace) bool
-	Library      ir.Library
+	Globals  map[string]pkg.DeclarationBinding
+	Modules  map[string]map[string]pkg.DeclarationBinding
+	Manifest string
+	Builtin  func(string, ir.BindingSpace) bool
 }
 
 type externalUses struct {
 	ir.ExternalImports
-	// Without a manifest a package name alone cannot suppress import
-	// diagnostics. Keep it separate until module targets are available.
-	unclassified ir.ExternalImports
-	forwarded    map[ir.ImportSite]ir.ExternalSymbol
-	lexical      *ir.SymbolTable
-	environment  Environment
+	forwarded   map[ir.ImportSite]ir.ExternalSymbol
+	lexical     *ir.SymbolTable
+	environment Environment
 }
 
 func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal func(string, bool) bool) ir.ExternalUses {
-	if d := env.Declarations; d != nil && d.Root != "" && d.Root != "." && !strings.HasPrefix(f.Path, d.Root+"/") {
-		env.Declarations = nil
-	}
 	project := hasManifest(scope.Files, f, env.Manifest)
 	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env}
 	for i, imp := range f.Imports {
@@ -56,14 +50,9 @@ func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal 
 		if name == "" || strings.HasPrefix(name, ".") {
 			continue
 		}
-		declared := env.Declarations != nil && env.Declarations.Modules[name] != nil
+		declared := env.Modules[name] != nil
 		if isExternal(name, project || declared) {
 			ext.ExternalImports[i] = true
-		} else if !project && isExternal(name, true) {
-			if ext.unclassified == nil {
-				ext.unclassified = ir.ExternalImports{}
-			}
-			ext.unclassified[i] = true
 		}
 	}
 	return &ext
@@ -74,7 +63,7 @@ func (e externalUses) forwardedOrigin(site ir.ImportSite, space ir.BindingSpace,
 	if !ok {
 		return pkg.OriginUnknown
 	}
-	b := e.environment.Declarations.Modules[symbol.Module][symbol.Name]
+	b := e.environment.Modules[symbol.Module][symbol.Name]
 	if space == ir.TypeSpace && b.Type != "" || space == ir.ValueSpace && (query || !symbol.TypeOnly) && b.Value != "" {
 		return pkg.OriginExternal
 	}
@@ -86,16 +75,16 @@ func (e externalUses) origin(name, receiver string, span ir.Span, space ir.Bindi
 		name, _, _ = strings.Cut(receiver, ".")
 	}
 	builtin := e.environment.Builtin(name, space)
-	d := e.environment.Declarations
-	if e.lexical == nil || len(e.ExternalImports) == 0 && !builtin && d == nil {
+	globals := e.environment.Globals
+	if e.lexical == nil || len(e.ExternalImports) == 0 && !builtin && globals == nil && len(e.forwarded) == 0 {
 		return pkg.OriginUnknown
 	}
 	visible := e.lexical.LookupIn(name, span, space)
 	if len(visible) == 0 && builtin && (space != ir.TypeSpace || !e.lexical.TypeParameterAt(name, span)) {
 		return pkg.OriginBuiltin
 	}
-	if d != nil && receiver == "" && len(visible) == 0 {
-		b := d.Globals[name]
+	if globals != nil && receiver == "" && len(visible) == 0 {
+		b := globals[name]
 		switch space {
 		case ir.ValueSpace:
 			if b.Value != "" {
@@ -128,8 +117,8 @@ func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
 		return pkg.OriginUnknown
 	}
 	origin := e.origin(c.Name, c.Receiver, c.Span, ir.ValueSpace, false)
-	if d := e.environment.Declarations; d != nil && origin == pkg.OriginExternal && c.Receiver == "" && len(e.lexical.Lookup(c.Name, c.Span)) == 0 {
-		if b := d.Globals[c.Name]; b.Call == "" && b.Construct == "" {
+	if globals := e.environment.Globals; globals != nil && origin == pkg.OriginExternal && c.Receiver == "" && len(e.lexical.Lookup(c.Name, c.Span)) == 0 {
+		if b := globals[c.Name]; b.Call == "" && b.Construct == "" {
 			return pkg.OriginUnknown
 		}
 	}
@@ -156,8 +145,7 @@ func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
 	return e.origin(h.Name, h.Module, h.Span, h.Space.Root(h.Module), false).OutsideRepository()
 }
 
-// +spec=Only a proven external import supplies an opaque receiver. Unclassified
-// imports can support an open index read, but cannot settle member ownership.
+// +spec=Only a proven external import supplies an opaque receiver.
 // +link=component://docs/compiler.md#语义环境
 func (v *valueResolver) externalType(f ir.Facts, expr ir.ValueExpr, space ir.BindingSpace) bool {
 	if f.External == nil {

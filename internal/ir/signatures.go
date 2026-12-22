@@ -23,19 +23,3 @@ func (s Signature) Result() Type {
 	}
 	return Type{}
 }
-
-// Library supplies type evidence without introducing declarations into the build.
-type Library struct {
-	// Applications maps declaration names to models with constructor slots.
-	Applications map[string]IntrinsicType
-	Layers       map[TypeLayer]LibraryType
-	Types        map[IntrinsicType]LibraryType
-}
-
-// Arity validates explicit type applications in declaration summaries.
-// The SDK owns call-site inference, including callback and result types.
-type LibraryType struct {
-	Arity      int
-	Methods    map[string]Signature
-	Properties map[string]*Type
-}

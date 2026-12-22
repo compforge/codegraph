@@ -46,8 +46,6 @@ func ExpectedTypeKey(path string, at Span) ExpressionKey {
 
 // TypeParameter identifies a lexical binder independently of its spelling.
 type TypeParameter struct {
-	// A library signature has local slots but no source declaration.
-	Model bool
 	Owner SourceLocation
 	Slot  int
 }
@@ -62,7 +60,7 @@ func (p TypeParameter) DefaultKey() ExpressionKey {
 	return ExpressionKey{Path: p.Owner.Path, Span: p.Owner.Span, Role: TypeDefault, Slot: p.Slot}
 }
 
-func (p TypeParameter) Valid() bool { return p.Model || p.Owner.Path != "" }
+func (p TypeParameter) Valid() bool { return p.Owner.Path != "" }
 
 // TypeReference locates ordered arguments of an application. Arguments
 // can be solver facts or directly supplied types, including detached Go
@@ -176,78 +174,6 @@ func (t Type) IsNever() bool {
 // elements still carries an array's operations and iteration protocol.
 func (t Type) IsUnknown() bool {
 	return t.Intrinsic == Unknown && len(t.Layers) == 0
-}
-
-// SplitDeclarationType separates nullability of the whole value from
-// its one supported container. Nullability inside a container is not encoded.
-func SplitDeclarationType(ref string) (id string, layer TypeLayer, nullable bool) {
-	if inner, ok := strings.CutPrefix(ref, "Nullable<"); ok {
-		if value, ok := strings.CutSuffix(inner, ">"); ok {
-			ref, nullable = value, true
-		}
-	}
-	if id, ok := strings.CutSuffix(ref, "[]"); ok {
-		return id, ArrayLayer, nullable
-	}
-	if inner, ok := strings.CutPrefix(ref, "Promise<"); ok {
-		if id, ok := strings.CutSuffix(inner, ">"); ok {
-			return id, PromiseLayer, nullable
-		}
-	}
-	return ref, 0, nullable
-}
-
-// DeclarationType decodes a snapshot reference. The caller validates
-// declaration IDs against the snapshot before any use in analysis.
-//
-// +spec=Only registered models accept a complete set of atomic arguments.
-// Inline operands bind model slots without a synthetic application site.
-// +link=component://docs/languages.md#声明环境
-func (l Library) DeclarationType(ref string) Type {
-	id, layer, nullable := SplitDeclarationType(ref)
-	var t Type
-	if name, args, applied := strings.Cut(id, "<"); applied {
-		kind := l.Applications[name]
-		width := l.Types[kind].Arity
-		body, closed := strings.CutSuffix(args, ">")
-		if !closed || width == 0 || strings.Count(body, ",")+1 != width {
-			return Type{}
-		}
-		t = Type{Intrinsic: kind, Confidence: Constrained}
-		t.Operands = make([]Type, 0, width)
-		for arg := range strings.SplitSeq(body, ",") {
-			value := declarationAtom(arg)
-			if !value.Known() {
-				return Type{}
-			}
-			t.Operands = append(t.Operands, value)
-		}
-	} else if id == "?" && layer != 0 {
-		t = Type{Intrinsic: Unknown, Confidence: Constrained}
-	} else {
-		t = declarationAtom(id)
-		if !t.Known() {
-			return Type{}
-		}
-	}
-	t.Nullable = nullable
-	if layer != 0 {
-		t.Layers = []TypeLayer{layer}
-	}
-	return t
-}
-
-func declarationAtom(id string) Type {
-	switch id {
-	case "", "?", "this":
-		return Type{}
-	case "string", "number", "boolean":
-		return Type{Intrinsic: IntrinsicType(id), Confidence: Constrained}
-	}
-	if strings.ContainsAny(id, "<>[]") {
-		return Type{}
-	}
-	return Type{Intrinsic: DeclaredIntrinsic(id), Confidence: Constrained}
 }
 
 const declarationPrefix = "declaration:"

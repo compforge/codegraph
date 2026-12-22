@@ -14,17 +14,7 @@ func (v *valueResolver) selectProperty(t ir.Type, name string) (ir.Selection, er
 	if err != nil {
 		return ir.Selection{}, err
 	}
-	s := ir.Selection{Known: true, Receiver: t, Members: matches}
-	if len(matches) == 0 {
-		_, s.BuiltinMethod, s.BuiltinProperty = v.libraryMember(t, name)
-		if s.BuiltinMethod || s.BuiltinProperty != nil {
-			s.MemberOrigin = pkg.OriginBuiltin
-			if v.declarationID(t) != "" {
-				s.MemberOrigin = pkg.OriginExternal
-			}
-		}
-	}
-	return s, nil
+	return ir.Selection{Known: true, Receiver: t, Members: matches}, nil
 }
 
 func (v *valueResolver) lookupMembers(t ir.Type, name string) ([]ir.MethodTarget, error) {
@@ -62,7 +52,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	}
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	if use == pkg.Reads || use == pkg.UsesType {
-		out.BuiltinProperty = selection.BuiltinProperty
+		out.ExternalProperty = selection.ExternalProperty
 		out.Operand = selection.Operand
 	}
 	switch use {

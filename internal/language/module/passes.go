@@ -9,8 +9,7 @@ import (
 // Rules capture only the language policy. Each invocation receives the graph
 // for its own snapshot, including facts produced by other languages.
 type Rules struct {
-	Policy  Policy
-	Library ir.Library
+	Policy Policy
 }
 
 func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -37,13 +36,5 @@ func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 }
 
 func (r Rules) Heritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	if g.Scope.Resolution.TypeScriptDeclarations != nil {
-		for _, path := range paths {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			r.recordDeclarationBases(g, g.Scope.Files[path])
-		}
-	}
 	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))
 }

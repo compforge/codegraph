@@ -1147,7 +1147,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		key := ir.ExpressionKey{Path: "b.tsx", Span: ir.Span{Start: at, End: at + 1}}
 		got := c.Values.Read(key)
 		s := c.Selections[ir.SourceLocation{Path: key.Path, Span: ir.Span{Start: at + 2, End: at + 6}}]
-		if len(got) != 1 || got[0].Intrinsic != ir.String || !s.BuiltinMethod || len(s.Members) != 0 {
+		if len(got) != 1 || got[0].Intrinsic != ir.String || !s.ExternalCallable || len(s.Members) != 0 {
 			t.Fatalf("receiver %v selection %+v", got, s)
 		}
 	}

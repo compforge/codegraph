@@ -134,7 +134,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 // +spec=Only a unanimous union can classify a member without a repository
 // target. A builtin property alone does not establish a callable.
 func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallback pkg.TargetOrigin) pkg.TargetOrigin {
-	if len(s.Parts) == 0 && s.MemberOrigin.OutsideRepository() && (operation != pkg.Calls || s.BuiltinMethod) {
+	if len(s.Parts) == 0 && s.MemberOrigin.OutsideRepository() && (operation != pkg.Calls || s.ExternalCallable) {
 		return s.MemberOrigin
 	}
 	if s.Receiver.IsExternal() && s.Receiver.AllowsMember(name) {

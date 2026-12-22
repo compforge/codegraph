@@ -1041,9 +1041,9 @@ define<Row>({ run: item => item.save() })
 
 ### 库签名实例化
 
-[标准库投影](../internal/language/adapters/ecmascript/builtins.go)从 SDK 提取具名成员和可表达的返回值。
-`LibraryType.Arity` 只校验声明摘要中显式类型实参的数量。比如 `Map<K, V>` 有两个槽位，`Set<T>` 有一个。
-集合迭代、回调上下文和 Promise 结果由 checker 在调用处求解。共享层只保留脱离 SDK 对象的事实。
+[声明摘要解码](../internal/language/adapters/ecmascript/declaration_types.go)属于 ECMAScript 适配器。
+解码时按 SDK 声明的形参数量检查显式类型应用，例如 `Map<K, V>` 有两个槽位，`Set<T>` 有一个。
+调用点的重载、迭代、回调和 Promise 结果由项目 checker 求解。共享 IR 保存使用点的成员选择、来源和调用证据。
 见[标准库类型模型](languages.md#标准库类型模型)和[跨文件测试](../tests/semantics/checker_projection_test.go)。
 
 ### 函数值绑定

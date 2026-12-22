@@ -773,7 +773,7 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 ```
 
 `Root` 限定可引入这些声明的 TS / TSX 文档目录，留空或填 `.` 表示整个快照。
-`NewBuilder` 和 `SetResolutionContext` 复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
+`NewBuilder` 和 `SetResolutionContext` 交给[适配器](../internal/language/adapters/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
 `MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
 显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
 
@@ -783,9 +783,12 @@ opts.ResolutionContext.TypeScriptDeclarations = &env
 纯类型路径允许注解和 `typeof` 类型查询，不能据此推导运行时调用。来源冲突、名称缺失或无法枚举的外部星号导出
 保留诊断。见[转导出测试](../tests/semantics/declaration_environment_test.go)。
 
-例如 `tool.add(make()).text().trim()` 中，若 `add` 的所有重载均返回同一外部类型，
-`text` 返回字符串，分析器就能把前两步归为 external，最后一步归为 builtin。
-`make` 的仓内依赖独立解析。
+[适配器](../internal/language/adapters/ecmascript/environment.go)按文档限制全局名和模块导出的可见范围。
+`Root: "app"` 包含 `app/view.tsx`，不包含 `application/view.tsx`。JS 文档不使用 TS 声明摘要。
+当提供方只给出类的位置时，先查找仓内成员，再检查从外部基类继承的成员。
+此时可判断成员来源和调用依据。涉及连续调用、回调参数和重载选择时，具体结果由项目 checker 提供。
+下面保留摘要格式、生成器能力和用例目标。仅传摘要时的覆盖范围以实际投影为准。
+
 摘要区分类型和值，保留构造结果、直接函数返回类型、必选成员、可选属性、字符串、数字、布尔值，
 以及一层数组或 Promise。生成器从导出和全局类型向外展开两层成员，复用已有记录以表示递归。
 数组或 Promise 包装不占用成员展开深度。到达深度上限时仍可保留已有类型和原始类型，
@@ -883,22 +886,15 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 #### 标准库类型模型
 
 [语义环境](compiler.md#语义环境)与项目查询共用 [TypeScript Go SDK 宿主](../internal/language/adapters/ecmascript/tsprogram/program.go)和编译选项。
-首次使用时，适配器在空源文件上查询内嵌 ES2023 声明，将符号、构造签名和成员[投影到共享 IR](../internal/language/adapters/ecmascript/builtins.go)。
-进程只缓存投影结果。项目的源码、外部声明和 checker 都留在各自的构建中。运行时无需 Node.js 或网络访问。
+[适配器](../internal/language/adapters/ecmascript/builtins.go)在空源文件上查询内嵌 ES2023 声明，进程内只缓存三类独立于项目的事实。
 
-全局名称按类型空间和值空间分别记录。例如 `Record` 可以在类型位置使用，`Record()` 仍需值绑定。
-同名导入、局部声明和类型参数按各自空间遮蔽全局名称。保留对 `globalThis`、`undefined`、`WebAssembly` 和 `Iterator` 的内建名称识别。
-默认环境不加载 DOM、Node.js 或第三方类型包。
+- 全局名称所在的类型空间和值空间。比如 `Record` 可用于类型位置，调用 `Record()` 仍需要值绑定。
+- `Map`、`ReadonlyMap`、`Set`、`ReadonlySet` 各自的形参数量，用于[校验声明摘要](../internal/language/adapters/ecmascript/declaration_types.go)。
+- 仅提供接收者时，`string`、`number`、`boolean` 和 `?[]` 的必选具名成员以及成员是否为方法。`?[]` 表示元素类型未知的数组。
 
-TS / TSX 从返回同名接口的构造签名识别标准实例。接口类型参数必须都有默认值，Object 和 Function 排除在外。
-TypeError 等子类可以继承返回直接基类的构造签名，前提是全部实例成员都沿用该基类的声明。
-类型注解按类型空间检查遮蔽，`new` 和 `instanceof` 按值空间检查。
-适配器只投影必选的具名方法和可表达的属性。所有重载的结果一致且可表达时才补充方法返回值。
-例如 [DataView 和 TypedArray 的测试](../internal/language/adapters/ecmascript/builtins_test.go)保留默认 `buffer` 类型
-`ArrayBuffer | SharedArrayBuffer`，可继续推导两者共同支持的 `slice(0).byteLength`。
-`Map` 与 `ReadonlyMap` 共享声明摘要中的类型身份，`Set` 与 `ReadonlySet` 同理。
-[适配器](../internal/language/adapters/ecmascript/builtins.go)从 checker 读取对应声明的类型形参数量，用于校验显式类型应用。
-调用点上的集合元素、回调参数与 Promise 结果由 checker 推导。共享库模型不保存 SDK 符号或 checker 实例。
+项目 checker 按各自快照解析链式调用和重载，直接给出选中的声明或成员来源。
+例如 [DataView、TypedArray 和 TypeError 的测试](../semantics/typescript/tsgo/provider_test.go)区分内建属性和方法。
+缓存不持有项目源码、SDK 符号或 checker 实例。默认环境不加载 DOM、Node.js 或第三方类型包。
 
 #### 回调的上下文类型
 

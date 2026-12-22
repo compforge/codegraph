@@ -15,6 +15,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -361,7 +362,7 @@ func compileResolution(context ResolutionContext, limit int) (ir.ResolutionConte
 		return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
 	}
 	var err error
-	out.TypeScriptDeclarations, err = copyDeclarations(context.TypeScriptDeclarations, limit-used)
+	out.TypeScriptDeclarations, err = ecmascript.CopyDeclarations(context.TypeScriptDeclarations, limit-used)
 	return out, err
 }
 

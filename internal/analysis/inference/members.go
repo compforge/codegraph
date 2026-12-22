@@ -101,7 +101,7 @@ func lookup(values *ir.ValueGraph, t ir.Type, name string, member MemberRule) (i
 			return ir.Selection{}, err
 		}
 		cost := len(selected.Members)
-		if selected.Property != nil || selected.BuiltinProperty != nil {
+		if selected.Property != nil || selected.ExternalProperty {
 			cost++
 		}
 		return selected, values.Charge(cost)
@@ -112,14 +112,14 @@ func lookup(values *ir.ValueGraph, t ir.Type, name string, member MemberRule) (i
 	if err := values.Charge(len(t.Compound.Parts)); err != nil {
 		return ir.Selection{}, err
 	}
-	s.BuiltinMethod = t.Compound.Kind == ir.Union && len(t.Compound.Parts) > 0
+	s.ExternalCallable = t.Compound.Kind == ir.Union && len(t.Compound.Parts) > 0
 	for _, part := range t.Compound.Parts {
 		part.Confidence = part.Confidence.Weaker(t.Confidence)
 		child, err := lookup(values, part, name, member)
 		if err != nil || !child.Known {
 			return ir.Selection{}, err
 		}
-		s.BuiltinMethod = s.BuiltinMethod && child.BuiltinMethod
+		s.ExternalCallable = s.ExternalCallable && child.ExternalCallable
 		s.Parts = append(s.Parts, child)
 	}
 	return s, nil

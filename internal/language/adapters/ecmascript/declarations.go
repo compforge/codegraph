@@ -1,4 +1,4 @@
-package codegraph
+package ecmascript
 
 import (
 	"cmp"
@@ -9,19 +9,19 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
+	"github.com/compforge/codegraph/pkg"
 )
 
-// Freeze the caller's maps at the same boundary as explicit import targets.
+// CopyDeclarations validates and freezes the caller's declaration snapshot.
 // Recursive types refer to IDs, so checking the finite inventory is sufficient.
-func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclarations, error) {
+func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScriptDeclarations, error) {
 	if src == nil {
 		return nil, nil
 	}
 	if src.Root != "" && !fs.ValidPath(src.Root) {
 		return nil, fmt.Errorf("invalid declaration root %q", src.Root)
 	}
-	signatureCost := func(sigs []DeclarationSignature) int {
+	signatureCost := func(sigs []pkg.DeclarationSignature) int {
 		count := len(sigs)
 		for _, sig := range sigs {
 			count += len(sig.Options)
@@ -48,9 +48,9 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 	}
 	if count > limit {
-		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
+		return nil, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
 	}
-	library := ecmascript.Environment().Library
+
 	missing := func(t ir.Type) bool {
 		id := t.DeclarationID()
 		_, ok := src.Types[id]
@@ -60,12 +60,12 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		if ref == "?" {
 			return true
 		}
-		t := library.DeclarationType(ref)
+		t := declarationType(ref)
 		t.Layers = nil
 		count += len(t.Operands)
 		return t.Known() && !missing(t) && !slices.ContainsFunc(t.Operands, missing)
 	}
-	validParameters := func(params []DeclarationParameter, method bool) bool {
+	validParameters := func(params []pkg.DeclarationParameter, method bool) bool {
 		for _, param := range params {
 			if !valid(param.Type) || param.ReceiverArgument && (!method || param.Type != "?" || param.Nullable) {
 				return false
@@ -73,7 +73,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		return true
 	}
-	validSignatures := func(sigs []DeclarationSignature, method bool) bool {
+	validSignatures := func(sigs []pkg.DeclarationSignature, method bool) bool {
 		for _, sig := range sigs {
 			if sig.Min < 0 || sig.Max != -1 && sig.Max < sig.Min || sig.TypeParameter < 0 || sig.Identity && (sig.TypeParameter == 0 || sig.Max != 1) {
 				return false
@@ -95,7 +95,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		return true
 	}
-	bindings := func(names map[string]DeclarationBinding) error {
+	bindings := func(names map[string]pkg.DeclarationBinding) error {
 		for name, b := range names {
 			if len(b.Overloads) > 0 {
 				if b.Call != "?" || !validSignatures(b.Overloads, false) {
@@ -121,7 +121,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 		}
 		return nil
 	}
-	out := &TypeScriptDeclarations{Root: src.Root, Globals: maps.Clone(src.Globals), Modules: maps.Clone(src.Modules), Types: maps.Clone(src.Types)}
+	out := &pkg.TypeScriptDeclarations{Root: src.Root, Globals: maps.Clone(src.Globals), Modules: maps.Clone(src.Modules), Types: maps.Clone(src.Types)}
 	if err := bindings(out.Globals); err != nil {
 		return nil, err
 	}
@@ -156,7 +156,7 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			if s.Properties[name] != "" && s.Methods[name] != "" {
 				return nil, fmt.Errorf("ambiguous receiver result %s.%s", id, name)
 			}
-			base, _, _ := ir.SplitDeclarationType(ref)
+			base, _, _ := splitDeclarationType(ref)
 			if projection.TypeParameter < 1 || base != "?" || len(s.Overloads[name]) != 0 {
 				return nil, fmt.Errorf("invalid receiver result %s.%s", id, name)
 			}
@@ -191,19 +191,19 @@ func copyDeclarations(src *TypeScriptDeclarations, limit int) (*TypeScriptDeclar
 			}
 			sets[name] = cloneSignatures(sigs)
 		}
-		out.Types[id] = DeclarationMembers{
+		out.Types[id] = pkg.DeclarationMembers{
 			ReceiverResults: maps.Clone(s.ReceiverResults), Variants: slices.Clone(s.Variants), Literals: maps.Clone(s.Literals),
 			Methods: maps.Clone(s.Methods), Properties: maps.Clone(s.Properties),
 			OptionalProperties: maps.Clone(s.OptionalProperties), Overloads: sets, Parameters: parameters,
 		}
 	}
 	if count > limit {
-		return nil, fmt.Errorf("%w: TypeScript declarations", ErrBuildBudget)
+		return nil, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
 	}
 	return out, nil
 }
 
-func cloneSignatures(sigs []DeclarationSignature) []DeclarationSignature {
+func cloneSignatures(sigs []pkg.DeclarationSignature) []pkg.DeclarationSignature {
 	out := slices.Clone(sigs)
 	for i := range out {
 		out[i].Options = slices.Clone(out[i].Options)

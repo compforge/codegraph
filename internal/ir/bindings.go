@@ -64,11 +64,9 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
-	// Builtin slots carry modeled signatures, including external ones.
-	// The receiver identifies the origin independently of the result.
-	MemberOrigin    pkg.TargetOrigin // An outside declaration can be known without a receiver type.
-	BuiltinProperty *Type
-	BuiltinMethod   bool // Every possible receiver selects a modeled method.
+	MemberOrigin     pkg.TargetOrigin // An outside declaration can be known without a receiver type.
+	ExternalProperty bool             // A declared property can be read even when its result type is unknown.
+	ExternalCallable bool             // Every receiver proves the call is outside the repository.
 	// Parts retain the receivers of the contributing fields, before operation filtering.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.
@@ -91,7 +89,7 @@ func (s Selection) PartsKind() CompositionKind {
 
 // A selected value may have no declaration of its own.
 func (s Selection) HasResult() bool {
-	return s.BuiltinProperty != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
+	return s.ExternalProperty || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified

@@ -1,4 +1,4 @@
-package module
+package ecmascript
 
 import (
 	"slices"
@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Declaration IDs remain distinct from opaque imports and primitives.
-// A shared library return can identify an element without a repository node.
+// A declaration summary can identify an element without a repository node.
 // +link=component://docs/languages.md#声明环境
 func TestDeclarationEnvironmentTypes(t *testing.T) {
 	for _, tc := range []struct {
@@ -22,8 +22,9 @@ func TestDeclarationEnvironmentTypes(t *testing.T) {
 		{"?[]", "", ir.Unknown, true},
 		{"?", "", "", false},
 	} {
-		got := (ir.Library{}).DeclarationType(tc.ref)
-		if got.DeclarationID() != tc.id || got.Intrinsic != tc.intrinsic || wrappedBy(got, ir.ArrayLayer) != tc.array || got.IsExternal() {
+		got := declarationType(tc.ref)
+		array := len(got.Layers) > 0 && got.Layers[0] == ir.ArrayLayer
+		if got.DeclarationID() != tc.id || got.Intrinsic != tc.intrinsic || array != tc.array || got.IsExternal() {
 			t.Errorf("%s: %+v", tc.ref, got)
 		}
 	}
@@ -33,8 +34,8 @@ func TestDeclarationEnvironmentTypes(t *testing.T) {
 // +link=component://docs/languages.md#声明环境
 func TestNullableDeclarationTypes(t *testing.T) {
 	for _, ref := range []string{"string", "t1", "t1[]", "Promise<t1>", "?[]"} {
-		want := (ir.Library{}).DeclarationType(ref)
-		value := (ir.Library{}).DeclarationType("Nullable<" + ref + ">")
+		want := declarationType(ref)
+		value := declarationType("Nullable<" + ref + ">")
 		if !value.Nullable || want.Nullable || value.Intrinsic != want.Intrinsic || !slices.Equal(value.Layers, want.Layers) {
 			t.Errorf("%s: %+v", ref, value)
 		}
