@@ -35,5 +35,5 @@ func (m *methodIndex) lookup(ctx context.Context, roots []Ref, name string, incl
 }
 
 func methodsFor(g *ir.Graph) *methodIndex {
-	return &methodIndex{graph: g, namespaces: &NamespaceIndex{Index: g.Index}, read: g.Values.Read}
+	return &methodIndex{graph: g, namespaces: &NamespaceIndex{Index: g.Index, names: g.Names}, read: g.Values.Read}
 }

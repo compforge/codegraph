@@ -1,0 +1,283 @@
+// Run from the CodeGraph checkout under test. See roles/verifier/ROLE.md.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	cg "github.com/compforge/codegraph"
+)
+
+type sample struct {
+	Input                           string
+	Missing, Unexpected, Confidence []string
+	Added, Resolved                 []string
+}
+
+type total struct {
+	Cases, Passed                   int
+	Missing, Unexpected, Confidence int
+	Improved, Regressed             int
+}
+
+type report struct {
+	Totals  map[string]*total
+	Results map[string]sample
+}
+
+func main() {
+	base := flag.String("base", "", "JSON report for the same cases and inputs")
+	flag.Parse()
+	if flag.NArg() != 0 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	var before report
+	if *base != "" {
+		data, err := os.ReadFile(*base)
+		if err != nil {
+			fail(err)
+		}
+		if err := json.Unmarshal(data, &before); err != nil {
+			fail(err)
+		}
+	}
+	current := report{map[string]*total{}, map[string]sample{}}
+	regressed := false
+	for _, f := range append(ordinary(), nested()...) {
+		data, err := json.Marshal([]any{f.docs, f.expected})
+		if err != nil {
+			fail(err)
+		}
+		input := fmt.Sprintf("%x", sha256.Sum256(data))
+		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			group := f.group + "/" + string(level)
+			key := group + "/" + f.id
+			if _, exists := current.Results[key]; exists {
+				fail("duplicate case " + key)
+			}
+			old := before.Results[key]
+			if *base != "" && old.Input != input {
+				fail("incompatible baseline case " + key)
+			}
+			graph, _, err := cg.Build(context.Background(), "probe", f.docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				fail(fmt.Errorf("%s: %w", key, err))
+			}
+			s := f.measure(graph)
+			s.Input = input
+			if *base != "" {
+				s.Added = difference(s, old)
+				s.Resolved = difference(old, s)
+			}
+			current.Results[key] = s
+			if current.Totals[group] == nil {
+				current.Totals[group] = new(total)
+			}
+			current.Totals[group].record(s)
+			regressed = regressed || len(s.Added) > 0
+		}
+	}
+	if *base != "" && len(current.Results) != len(before.Results) {
+		fail("incompatible baseline case set")
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(current); err != nil {
+		fail(err)
+	}
+	summary, _ := json.Marshal(current.Totals)
+	fmt.Fprintln(os.Stderr, string(summary))
+	if regressed {
+		os.Exit(1)
+	}
+}
+
+func (t *total) record(s sample) {
+	t.Cases++
+	if len(s.Missing)+len(s.Unexpected)+len(s.Confidence) == 0 {
+		t.Passed++
+	}
+	t.Missing += len(s.Missing)
+	t.Unexpected += len(s.Unexpected)
+	t.Confidence += len(s.Confidence)
+	if len(s.Resolved) > 0 {
+		t.Improved++
+	}
+	if len(s.Added) > 0 {
+		t.Regressed++
+	}
+}
+
+func fail(err any) {
+	fmt.Fprintln(os.Stderr, err)
+	os.Exit(2)
+}
+
+// Compare findings as multisets. Fixing one target does not offset
+// losing another, even when both revisions fail the same case.
+func difference(a, b sample) []string {
+	var out []string
+	compare := func(kind string, now, old []string) {
+		counts := map[string]int{}
+		for _, v := range old {
+			counts[v]++
+		}
+		for _, v := range now {
+			if counts[v] == 0 {
+				out = append(out, kind+" "+v)
+			} else {
+				counts[v]--
+			}
+		}
+	}
+	compare("missing", a.Missing, b.Missing)
+	compare("unexpected", a.Unexpected, b.Unexpected)
+	compare("confidence", a.Confidence, b.Confidence)
+	return out
+}
+
+type fixture struct {
+	group, id string
+	docs      []cg.Document
+	expected  []string
+}
+
+func (f fixture) measure(graph *cg.Graph) sample {
+	var s sample
+	seen := map[string]bool{}
+	for _, edge := range graph.Relations() {
+		if edge.Location.Path != f.docs[0].Path || edge.Kind != cg.Calls && edge.Kind != cg.Reads {
+			continue
+		}
+		n, _ := graph.Node(edge.Target)
+		switch n.Name {
+		case "Save", "Name", "Call", "Code":
+		default:
+			continue
+		}
+		target := fmt.Sprintf("%s %s %s", edge.Kind, n.Location.Path, n.QualifiedName)
+		expected := slices.Contains(f.expected, target)
+		if !expected || seen[target] {
+			s.Unexpected = append(s.Unexpected, target)
+		}
+		seen[target] = true
+		if expected && edge.Confidence != cg.Constrained {
+			s.Confidence = append(s.Confidence, fmt.Sprint(target, " ", edge.Confidence))
+		}
+	}
+	for _, want := range f.expected {
+		if !seen[want] {
+			s.Missing = append(s.Missing, want)
+		}
+	}
+	slices.Sort(s.Unexpected)
+	slices.Sort(s.Confidence)
+	return s
+}
+
+func document(path, source string) cg.Document {
+	return cg.Document{Path: path, Content: []byte(source)}
+}
+
+// The final boolean in each ID tracks the declaration of Missing.
+// Factory remains absent in every fixture with a written callable type.
+func ordinary() []fixture {
+	const factory = `package fac;import . "example.org/model";%s` +
+		"type F func() %[2]s;func Open() %[2]s {panic(0)};var Load func() %[2]s;" +
+		"var Typed F;type G = func() %[2]s;var Alias G;func Tuple()(int,%[2]s){panic(0)}"
+	const caller = `package app;import "example.org/fac";func Use(param fac.F){%s;%s; v:=x%s;v.Save();_=v.Name}`
+	model := document("model/model.go", "package model;type A struct{Name string};func(*A) Save(){};type B struct{Name string};func(*B) Save(){}")
+	expected := []string{"calls model/model.go A.Save", "reads model/model.go A.Name"}
+	var fixtures []fixture
+	for _, source := range []string{"fac.Open", "fac.Load", "param", "fac.Typed", "fac.Alias", "fac.Tuple"} {
+		assign := "x:=load()"
+		if source == "fac.Tuple" {
+			assign = "_,x:=load()"
+		}
+		for _, sig := range []struct{ result, read string }{
+			{"*A", ""}, {"[]*A", "[0]"}, {"map[any]*A", "[1]"},
+			{"struct{Other Missing; Value *A}", ".Value"},
+			{"map[int]struct{Other Missing; Value *A}", "[1].Value"},
+			{"struct{Other any; Value *A}", ".Value"},
+		} {
+			for _, prefix := range []string{"var load Factory=", "load:=", "var copy Factory="} {
+				load := prefix + source
+				if prefix == "var copy Factory=" {
+					load += ";load:=copy"
+				}
+				call := document("app/use.go", fmt.Sprintf(caller, load, assign, sig.read))
+				for _, extra := range []string{"", "type Missing int;"} {
+					id := fmt.Sprintf("%s/%s/%s/%t", source, sig.result, prefix, extra != "")
+					fac := document("fac/fac.go", fmt.Sprintf(factory, extra, sig.result))
+					fixtures = append(fixtures, fixture{"ordinary", id, []cg.Document{call, fac, model}, expected})
+				}
+			}
+		}
+	}
+	return fixtures
+}
+
+func nested() []fixture {
+	var fixtures []fixture
+	for _, view := range []string{"imported", "local", "test"} {
+		kinds := []string{"plain", "alias"}
+		if view == "imported" {
+			kinds = append(kinds, "dotbox", "dotalias")
+		}
+		for _, kind := range kinds {
+			for _, wrap := range []struct{ result, read string }{
+				{"%s", ""}, {"[]%s", "[0]"}, {"map[int]%s", "[0]"}, {"struct{Data %s}", ".Data"},
+			} {
+				for _, load := range []string{"load:=fac.Open[model.A]", "var load Factory=fac.Open[model.A]", "var load Factory=c.Field"} {
+					for _, extra := range []string{"", "type Missing int;"} {
+						fixtures = append(fixtures, nestedCase(view, kind, wrap.result, wrap.read, load, extra))
+					}
+				}
+			}
+		}
+	}
+	return fixtures
+}
+
+func nestedCase(view, kind, wrap, read, load, extra string) fixture {
+	const body = ";res:=load()%s; x:=res.Right[1].Value;x.Save();_=x.Name;y:=res.Left;y.Call();_=y.Code}"
+	const factory = `package fac;import . "example.org/ext";%s` +
+		"func Open[Y any]()%[2]s{panic(0)};type Client[Y any] struct{Field func()%[2]s}"
+	path := "app/app.go"
+	caller := `package app;import("example.org/fac";"example.org/model");func Use(c fac.Client[model.A]){`
+	if view == "test" {
+		path = "fac/use_test.go"
+		caller = `package fac;import("example.org/model");func Use(c Client[model.A]){`
+		load = strings.ReplaceAll(load, "fac.", "")
+	}
+
+	box := "type Box[P,Q any] struct{ Left P; Right Q };type Row[Y any]=Box[*Remote,map[int]Pair[Missing,*Y]];"
+	imported := ""
+	if strings.HasPrefix(kind, "dot") {
+		imported, box = box, ""
+	}
+	pair := extra + "type Pair[K,V any]struct{Value V};"
+	if view == "imported" {
+		imported += pair
+	} else {
+		box = pair + box
+	}
+	result := "Box[*Remote,map[int]Pair[Missing,*Y]]"
+	if strings.HasSuffix(kind, "alias") {
+		result = "Row[Y]"
+	}
+	docs := []cg.Document{
+		document(path, caller+load+fmt.Sprintf(body, read)),
+		document("fac/fac.go", fmt.Sprintf(factory, box, fmt.Sprintf(wrap, result))),
+		document("ext/ext.go", "package ext;"+imported+"type Remote struct{Code int};func(*Remote)Call(){}"),
+		document("model/model.go", "package model;type A struct{Name string};func(*A) Save(){};type B struct{Name string;Code int};func(*B) Save(){};func(*B)Call(){}"),
+	}
+	id := fmt.Sprintf("%s/%s/%s/%s/%t", view, kind, wrap, load, extra != "")
+	expected := []string{"calls model/model.go A.Save", "reads model/model.go A.Name", "calls ext/ext.go Remote.Call", "reads ext/ext.go Remote.Code"}
+	return fixture{"nested", id, docs, expected}
+}

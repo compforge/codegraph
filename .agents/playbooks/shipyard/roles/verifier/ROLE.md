@@ -81,6 +81,27 @@ baseline. Separate existing failures from new failures, race reports, panics
 and incomplete runs. Label a scoped pass with its scope and list outstanding
 checks. An unchanged failure count alone cannot establish a pass.
 
+### Go result inference
+
+For callable results and nested generics, run the [Go probe](../../scripts/go-results.go)
+from both repository roots with the same Go toolchain. Set `base` and
+`candidate` to absolute checkout paths and keep both JSON reports.
+
+```sh
+probe="$candidate/.agents/playbooks/shipyard/scripts/go-results.go"
+out=$(mktemp -d)
+(cd "$base" && GOWORK=off go run "$probe") > "$out/base.json"
+(cd "$candidate" && GOWORK=off go run "$probe" -base "$out/base.json") > "$out/candidate.json"
+```
+
+Report passed/total by group and level, missing targets, unexpected or
+duplicate targets, and wrong confidence. The final case flag supplies
+`Missing` only. Written `Factory` types remain unresolved. Inspect `Added`
+and `Resolved` findings even in failing cases. A case can improve and
+regress at once. A baseline records existing gaps. Comparison exits nonzero
+on new findings, incompatible inputs or execution errors. Only a completed
+comparison emits a candidate report. Use `tests/corpus` for broader evaluation.
+
 ## Acceptance and reporting
 
 For acceptance in a running environment, use the e2e Skill or project

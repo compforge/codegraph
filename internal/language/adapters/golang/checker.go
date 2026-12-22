@@ -22,12 +22,12 @@ type selectorChecker struct {
 	decls     map[token.Pos]Ref
 	packages  map[packageView]*types.Package
 	selected  map[ir.SourceLocation]*types.Selection
-	instances map[ir.SourceLocation]functionInstance
+	callables map[ir.SourceLocation]checkedCallable
 	results   map[types.Type]*GoType
-	merged    map[[2]*GoType]*GoType
+	pending   map[ir.SourceLocation]Ref // imported type operands awaiting publication
 }
 
-type functionInstance struct {
+type checkedCallable struct {
 	signature *types.Signature
 	function  *types.Func
 	arguments *types.TypeList
@@ -47,9 +47,9 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		decls:     map[token.Pos]Ref{},
 		packages:  map[packageView]*types.Package{},
 		selected:  map[ir.SourceLocation]*types.Selection{},
-		instances: map[ir.SourceLocation]functionInstance{},
+		callables: map[ir.SourceLocation]checkedCallable{},
 		results:   map[types.Type]*GoType{},
-		merged:    map[[2]*GoType]*GoType{},
+		pending:   map[ir.SourceLocation]Ref{},
 	}
 }
 
@@ -64,6 +64,15 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if err := c.ctx.Err(); err != nil {
 		return false, err
 	}
+	// Type names in an invalid expression can still have a unique SDK
+	// binding. Keep it for inference and the later member selection pass.
+	for site, ref := range c.pending {
+		b := ir.NameBinding{Targets: []ir.BindingTarget{{Ref: ref, Confidence: ir.Constrained}}}
+		if err := g.BindName(site, b, limit); err != nil {
+			return false, err
+		}
+	}
+	clear(c.pending)
 	selection := c.selected[at]
 	if selection == nil {
 		return false, nil
@@ -120,29 +129,25 @@ func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
 	return ir.Type{}
 }
 
-// +spec=The SDK supplies the instantiated signature at the source
-// identifier, even when a copied callable's written type is missing.
+// +spec=The SDK supplies the signature at the call or its stable source.
+// A function type establishes result slots, never a runtime target.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
-	sig := c.instances[at].signature
+func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) *GoType {
+	sig := c.callables[at].signature
 	if sel := c.selected[at]; sel != nil {
 		sig, _ = sel.Type().Underlying().(*types.Signature)
 	}
 	if sig == nil || slot >= sig.Results().Len() {
-		return ir.Type{}
+		return nil
 	}
-	shape := c.resultShape(sig.Results().At(slot).Type())
-	if shape == nil {
-		return ir.Type{}
-	}
-	return structuralType(at.Path, shape)
+	return c.resultShape(sig.Results().At(slot).Type())
 }
 
 // +spec=An invalid result does not invalidate the SDK's choice of callable
 // or its type arguments. Bind only that declaration at the usage site.
 // +link=component://docs/compiler.md#go-成员选择
 func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex) (ir.Type, error) {
-	instance := c.instances[at]
+	instance := c.callables[at]
 	fn, args := instance.function, instance.arguments
 	var target, owner Ref
 	if sel := c.selected[at]; sel != nil {
@@ -166,13 +171,17 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 		target = c.decls[fn.Pos()]
 		owner = target
 	}
-	if !target.IsDeclaration() || !owner.IsDeclaration() || args.Len() == 0 {
+	if !target.IsDeclaration() || !owner.IsDeclaration() {
 		return ir.Type{}, nil
 	}
 	decl := c.index.Files[target.Path].Declarations[target.Declaration]
 	sig := typeShape(decl.Extension)
 	if sig == nil || sig.Kind != "function" || slot >= len(sig.Results) || sig.Results[slot] == nil {
 		return ir.Type{}, nil
+	}
+	throughDefinition := fn == nil && (target.Path != owner.Path || decl.Parent != owner.Declaration)
+	if args.Len() == 0 && !throughDefinition {
+		return methods.projectedValue(target.Path, sig.Results[slot], false, nil)
 	}
 	if err := methods.graph.Values.Charge(args.Len()); err != nil {
 		return ir.Type{}, err
@@ -189,7 +198,7 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 		}
 	}
 	bindings := ir.TypeMapper{frame}
-	if fn == nil && (target.Path != owner.Path || decl.Parent != owner.Declaration) {
+	if throughDefinition {
 		// +spec=Selection.Index stops at the receiver of the field. A
 		// defined type may reorder arguments on the way to its declaration.
 		// +link=component://docs/compiler.md#不完整的泛型结果
@@ -289,6 +298,11 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 				shape.partial = shape.partial || child == nil || child.partial
 			}
 		}
+	case *types.Interface:
+		// An empty interface such as any has no members to recover.
+		if typ.Empty() {
+			shape = &GoType{Bound: true, Target: -1}
+		}
 	case *types.Basic:
 		// A built-in map key or value needs no declaration. A missing
 		// type recovered by the checker must still allow fallback.
@@ -362,6 +376,11 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	// Recursive imports see an unavailable package, never a half-built scope.
 	c.packages[view] = nil
 	var files []*ast.File
+	type dotImport struct {
+		path string
+		root Ref
+	}
+	dotImports := map[dotImport]bool{}
 	imports := packageImports{checker: c, roots: map[string]Ref{}}
 	for _, entry := range c.index.Namespace(view.root).Contributions() {
 		if c.ctx.Err() != nil {
@@ -380,6 +399,9 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 			targets := c.index.ImportTargets(ir.ImportItemRef(f.Path, i, -1))
 			if len(targets) == 1 && c.index.Entities[targets[0]].Kind == "Package" {
 				imports.roots[imp.Path] = targets[0]
+				if imp.Alias == "." {
+					dotImports[dotImport{f.Path, targets[0]}] = true
+				}
 			}
 		}
 	}
@@ -419,19 +441,36 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 			c.selected[at] = selection
 		}
 	}
-	for id, instance := range info.Instances {
+	for id, obj := range info.Uses {
 		if c.ctx.Err() != nil {
 			return nil
 		}
-		// The SDK records type applications here too. Only a function
-		// instantiation has a signature as its actual type.
-		sig, ok := instance.Type.(*types.Signature)
-		if !ok {
-			continue
-		}
-		if at, ok := site(id); ok {
-			if fn, ok := info.Uses[id].(*types.Func); ok {
-				c.instances[at] = functionInstance{signature: sig, function: fn, arguments: instance.TypeArgs}
+		switch obj.(type) {
+		case *types.TypeName:
+			// +spec=Unqualified names from dot imports keep their SDK
+			// identity, including in production declarations read by tests.
+			// +link=component://docs/compiler.md#不完整的泛型结果
+			if len(dotImports) == 0 || obj.Pkg() == nil || obj.Pkg() == pkg {
+				continue
+			}
+			at, _ := site(id)
+			ref := c.decls[obj.Pos()]
+			if ref.IsDeclaration() && c.index.Entities[ref].IsType() && dotImports[dotImport{at.Path, c.index.Roots[ref.Path]}] {
+				c.pending[at] = ref
+			}
+		case *types.Func, *types.Var:
+			t := obj.Type()
+			instance, instantiated := info.Instances[id]
+			if instantiated {
+				t = instance.Type
+			}
+			sig, ok := t.Underlying().(*types.Signature)
+			if !ok {
+				continue
+			}
+			if at, ok := site(id); ok && c.selected[at] == nil {
+				fn, _ := obj.(*types.Func)
+				c.callables[at] = checkedCallable{signature: sig, function: fn, arguments: instance.TypeArgs}
 			}
 		}
 	}

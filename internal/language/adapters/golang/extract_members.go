@@ -101,9 +101,10 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 	}
 	result = func(call *ast.CallExpr, slot int) []*GoType {
 		var declared *GoType
-		var site Span
+		var site, use Span
 		callee, args := goTypeApplication(ast.Unparen(call.Fun))
 		if id, ok := callee.(*ast.Ident); ok {
+			use = assignments.at(id)
 			if id.Obj == nil && slot == 0 && len(call.Args) > 0 {
 				switch id.Name {
 				case "new", "make":
@@ -129,7 +130,9 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			case *ast.Ident:
 				// Instances are keyed by the original identifier, while
 				// callable bindings belong to the use of the local copy.
-				site = assignments.at(src)
+				if src != id {
+					site = assignments.at(src)
+				}
 			case *ast.SelectorExpr:
 				origins := goObjectTypeExpressions(id, assignments, map[*ast.Object]bool{})
 				if len(origins) == 1 && origins[0].IsType {
@@ -180,7 +183,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		if len(inputs) == 0 {
 			return nil
 		}
-		return []*GoType{{Kind: "result", Site: site, Inputs: inputs, Result: slot, Target: -1}}
+		return []*GoType{{Kind: "result", Site: site, Callee: use, Inputs: inputs, Result: slot, Target: -1}}
 	}
 	return value(expr)
 }

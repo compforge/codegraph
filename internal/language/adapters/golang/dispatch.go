@@ -250,6 +250,9 @@ func goNamedTypeRefs(source ir.Facts, hint *GoType, files map[string]ir.Facts, n
 		}
 		return nil
 	}
+	if names := ns.names[ir.SourceLocation{Path: source.Path, Span: hint.Site}].Targets; len(names) == 1 && ns.Entities[names[0].Ref].IsType() {
+		return []Ref{names[0].Ref}
+	}
 	var out []Ref
 	for _, target := range goTypeTargets(source, hint.Name, hint.Module, files, ns) {
 		out = append(out, target.Ref)
