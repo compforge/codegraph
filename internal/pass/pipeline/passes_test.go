@@ -514,6 +514,72 @@ func use(){
 	t.Fatal("missing members step")
 }
 
+// +case=Instantiated method results keep the second argument in slot one.
+// The unavailable first argument does not shift a later field binding.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoAppliedResultIdentity(t *testing.T) {
+	const src = "package p; func use(c Client[Item]){var load Factory=c.Open; load().Value.Save()}"
+	c := startProgram(t, map[string]string{
+		"use.go":    src,
+		"client.go": "package p; type Client[T any] struct{};func(Client[T]) Open() *Pair[any,*T]{panic(0)}",
+		"pair.go":   "package p;type Pair[K,V any] struct{ Value V; Next *Pair[K,V] }",
+		"item.go":   "package p;type Item struct{};func(*Item) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for name, file := range map[string]string{"Value": "pair.go", "Save": "item.go"} {
+			start := strings.Index(src, name)
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len(name)}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != file || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("%s: %+v", name, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
+// +case=An invalid alias body leaves the two applications of the same
+// declaration independent, even when both calls go through local copies.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInvalidInstanceBindings(t *testing.T) {
+	const src = `package p
+func use(){
+ var fa Factory = Open[A]
+ var fb Factory = Open[B]
+ a,b:=fa,fb
+ a().Item.Save()
+ b().Item.Save()
+}`
+	c := startProgram(t, map[string]string{
+		"use.go":     src,
+		"factory.go": "package p; type Pair[K,V any] struct{ Item V }; type Row[T any] = Pair[Missing,*T]; func Open[T any]() Row[T]{panic(0)}",
+		"a.go":       "package p;type A struct{};func(*A) Save(){}",
+		"b.go":       "package p;type B struct{};func(*B) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for start, file := range map[int]string{strings.Index(src, "Save"): "a.go", strings.LastIndex(src, "Save"): "b.go"} {
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 4}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != file || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("want %s, got %+v", file, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=The expression type and the declaring type of a promoted
 // member have separate identities, including through a pointer alias.
 // +link=component://docs/compiler.md#go-成员选择

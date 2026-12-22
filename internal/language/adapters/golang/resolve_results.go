@@ -9,6 +9,13 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 	if shape != nil && !shape.partial {
 		return ir.TypeSet{checked}, nil
 	}
+	applied, err := c.appliedResult(at, result.Result, methods)
+	if err != nil {
+		return nil, err
+	}
+	if applied.Known() {
+		return ir.TypeSet{applied}, nil
+	}
 	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
@@ -121,8 +128,8 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 	return out, nil
 }
 
-// A checked map key and value may have independent evidence. Fill only
-// missing branches and retain the declaring document for syntax names.
+// Fill missing fields and container slots in the declaring document.
+// Cache each pair to keep expression identities stable across iterations.
 func (c *selectorChecker) completeShape(checked, declared *GoType) *GoType {
 	if checked == nil {
 		return declared
@@ -135,6 +142,12 @@ func (c *selectorChecker) completeShape(checked, declared *GoType) *GoType {
 		return merged
 	}
 	out := *checked
+	if checked.Kind == "struct" {
+		out.Fields = make(map[string]*GoType, len(checked.Fields))
+		for name, field := range checked.Fields {
+			out.Fields[name] = c.completeShape(field, declared.Fields[name])
+		}
+	}
 	out.Key = c.completeShape(checked.Key, declared.Key)
 	out.Element = c.completeShape(checked.Element, declared.Element)
 	c.merged[key] = &out

@@ -261,8 +261,8 @@ func (s *goSelector) selectMember(ctx context.Context, root goSelection) ([]goSe
 	return nil, nil
 }
 
-func (s *goSelector) visible(target Ref) bool {
-	owner := s.files[target.Path]
+func (s *goSelector) visible(file string) bool {
+	owner := s.files[file]
 	return exported(s.name) || owner.Package == s.use.Package && path.Dir(owner.Path) == path.Dir(s.use.Path)
 }
 
@@ -290,7 +290,7 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 		owner := s.files[item.Path]
 		decl := owner.Declarations[item.Declaration]
 		for _, member := range s.methods.namespaces.Namespace(item.Ref).Members(s.name) {
-			if member.IsDeclaration() && s.files[member.Path].Declarations[member.Declaration].Kind == "field" && s.visible(member) {
+			if member.IsDeclaration() && s.files[member.Path].Declarations[member.Declaration].Kind == "field" && s.visible(member.Path) {
 				matches = append(matches, goSelection{Ref: member, frame: item.frame, addressable: item.addressable})
 			}
 		}
@@ -302,7 +302,7 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 				return nil, nil, err
 			}
 			for _, target := range targets {
-				if s.visible(target.Ref) {
+				if s.visible(target.Path) {
 					matches = append(matches, goSelection{Ref: target.Ref, addressable: item.addressable, inherited: target.Inherited})
 				}
 			}

@@ -41,6 +41,9 @@ func (s *goSelector) bind(root Ref, path string, shape *GoType, outer ir.TypeMap
 	frame := &ir.Substitution{Owner: ir.SourceLocation{Path: root.Path, Span: decl.NameSpan}}
 	frame.Operands = make([]ir.Type, len(shape.Arguments))
 	for i, arg := range shape.Arguments {
+		if arg == nil {
+			continue
+		}
 		t, err := s.methods.projectedValue(path, arg, false, outer)
 		if err != nil {
 			return nil, err
@@ -56,6 +59,10 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 	t := structuralType(path, shape)
 	if shape.Parameter != nil {
 		t.Parameter = *shape.Parameter
+	} else if len(bindings) > 0 {
+		t.Parameter = m.parameters[ir.SourceLocation{Path: path, Span: shape.Site}]
+	}
+	if t.Parameter.Valid() {
 		addressable = addressable || shape.Pointer
 	}
 	// These structural operands are detached values, with no expression reads.
@@ -84,6 +91,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
 	checker := newSelectorChecker(ctx, g.Index)
+	methods.parameters = checker.params
 	// Negative facts are only consumed once the worklist has settled.
 	rejected := map[ir.ExpressionKey]bool{}
 	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
@@ -155,7 +163,14 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			for _, value := range methods.receiverValues(source.Path, input) {
 				shape := typeShape(value.Structural.Shape)
 				if field := shape.Fields[hint.Name]; field != nil && shape.Target < 0 {
-					if err := emit(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer, value.Bindings); err != nil {
+					origin := value.Structural.Path
+					if shape.structFile != "" {
+						origin = shape.structFile
+					}
+					if !lookup.visible(origin) {
+						continue
+					}
+					if err := emit(origin, field, input.Addressable || shape.Addressable || shape.Pointer, value.Bindings); err != nil {
 						return nil, false, err
 					}
 				}
