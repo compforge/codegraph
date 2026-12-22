@@ -360,3 +360,80 @@ export async function use(unknownValue:unknown, row:Row, other:Other) {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.expr+"\n}", tc.want) })
 	}
 }
+
+// +case=Rebuild the same TSX use without its peer, with the peer, and
+// after import resolution explicitly revokes access to that peer.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestSourceMemberPartialCompilation(t *testing.T) {
+	const use = `import {identity, Box, Item} from "../lib/model"
+class Base {save(){}}
+export function run(box: Box<Item>){ /* 调用 */ identity(box.current).save() }`
+	const model = `// 类型
+export interface Box<T> { current: T }
+export function identity<T>(v:T):T{return v}
+export class Base {save(){}}
+export class Item extends Base {}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		b, err := cg.NewBuilder("members", cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		add := func(path, text string) cg.FactImport {
+			t.Helper()
+			f, err := b.Extract(t.Context(), cg.Document{Path: path, Content: []byte(text)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = b.Add(f); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.Imports) > 0 {
+				return f.Imports[0]
+			}
+			return cg.FactImport{}
+		}
+		check := func(want int) {
+			t.Helper()
+			g, _, err := b.Build(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls, reads int
+			for _, r := range g.Relations() {
+				if r.Location.Path != "app/use.tsx" {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				switch {
+				case r.Kind == cg.Calls && n.Name == "save":
+					if n.QualifiedName != "Base.save" || r.Evidence[0].Basis != "inherited_method" {
+						t.Fatalf("%s: %+v -> %s", level, r, n.QualifiedName)
+					}
+					calls++
+				case r.Kind == cg.Reads && n.Name == "current":
+					if n.QualifiedName != "Box.current" {
+						t.Fatal(n)
+					}
+					reads++
+				default:
+					continue
+				}
+				if n.Location.Path != "lib/model.ts" || r.Confidence != cg.Constrained {
+					t.Fatalf("%s: %+v -> %+v", level, r, n)
+				}
+				checkDependencyEvidence(t, g, r.ID)
+			}
+			if calls != want || reads != want {
+				t.Fatalf("%s: calls %d reads %d, want %d each", level, calls, reads, want)
+			}
+		}
+		imp := add("app/use.tsx", use)
+		check(0)
+		add("lib/model.ts", model)
+		check(1)
+		if err = b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{Document: "app/use.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}}); err != nil {
+			t.Fatal(err)
+		}
+		check(0)
+	}
+}

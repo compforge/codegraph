@@ -1,6 +1,7 @@
 package tsgo_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -502,5 +503,69 @@ func TestStandardLibraryIsolation(t *testing.T) {
 		if got[site].MemberOrigin != tc.want {
 			t.Errorf("roots %v: got %+v, want origin %q", tc.project.Roots, got[site], tc.want)
 		}
+	}
+}
+
+// +case=Only a matching declaration name span from an admitted file can
+// produce a source read, even when a custom provider supplies the proof.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestSourceMemberLocation(t *testing.T) {
+	const model = "export interface Record { left: number; right: number }"
+	for _, tc := range []struct {
+		path, name string
+		want       int
+	}{
+		{"model.ts", "left", 1}, {"model.ts", "right", 0}, {"model.ts", "lef", 0}, {"absent.ts", "left", 0},
+	} {
+		provider := func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+			start := strings.Index(model, tc.name)
+			got := map[pkg.MemberSite]pkg.ReceiverType{}
+			for _, s := range sites {
+				got[s] = pkg.ReceiverType{Member: pkg.Location{Path: tc.path, StartByte: start, EndByte: start + len(tc.name)}}
+			}
+			return got, nil
+		}
+		g, _, err := cg.Build(t.Context(), "proof", []cg.Document{
+			{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte("export function read(v:any){return v.left}")},
+		}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, rel := range g.Relations() {
+			if rel.Kind == cg.Reads && rel.Location.Path == "use.ts" {
+				if target, _ := g.Node(rel.Target); target.Location.Path == "model.ts" {
+					count++
+				}
+			}
+		}
+		if count != tc.want {
+			t.Fatalf("%s %q: got %d reads, want %d", tc.path, tc.name, count, tc.want)
+		}
+	}
+}
+
+// +case=Overloads that differ only in result type agree on the callback
+// receiver. A conflicting parameter in another overload blocks that proof.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestSourceMemberOverloads(t *testing.T) {
+	const source = `interface Item { label: string }
+declare function choose(f:(v: Item)=>number):number
+declare function choose(f:(v: Item)=>string):string
+declare function uncertain(f:(v: Item)=>string):string
+declare function uncertain(f:(v: unknown)=>number):number
+choose(v=>v.label)
+uncertain(v=>v.label)`
+	var sites []pkg.MemberSite
+	for _, prefix := range []string{"choose(v=>", "uncertain(v=>"} {
+		start := strings.Index(source, prefix) + len(prefix)
+		sites = append(sites, pkg.MemberSite{Path: "app.ts", Name: "label", ReceiverStartByte: start, ReceiverEndByte: start + 1, StartByte: start + 2, EndByte: start + 7})
+	}
+	got, err := tsgo.New(tsgo.Project{})(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": source}}, sites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[sites[0]].Member.Path != "app.ts" || got[sites[0]].Member.StartByte != strings.Index(source, "label") {
+		t.Fatalf("proofs: %+v", got)
 	}
 }

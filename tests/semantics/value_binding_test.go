@@ -1249,13 +1249,24 @@ namespace inner {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The SDK decodes the escaped key to "hidden", leaving only x.visible
+	// in escaped(). Open keys and recursive aliases still lack proof.
+	want := strings.Index(source, "return [x.visible") + len("return [x.")
+	found := false
 	for _, r := range g.Relations() {
 		if r.Kind != cg.Reads && r.Kind != cg.BindsTo {
 			continue
 		}
 		if n, _ := g.Node(r.Target); n.Name == "visible" {
-			t.Errorf("unexpected projection at %+v", r.Location)
+			if r.Location.StartByte != want || n.QualifiedName != "Model.visible" {
+				t.Errorf("unexpected projection at %+v to %s", r.Location, n.QualifiedName)
+			} else if r.Kind == cg.Reads {
+				found = true
+			}
 		}
+	}
+	if !found {
+		t.Error("escaped key should preserve Model.visible")
 	}
 }
 
