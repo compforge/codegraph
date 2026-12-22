@@ -2,6 +2,7 @@ package semantics_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -254,5 +255,92 @@ func Entry(x any) {
 		if len(lines) != 0 {
 			t.Errorf("missing %s at %v", kind, lines)
 		}
+	}
+}
+
+// +case=A channel receive needs the checker to select the right method.
+// Rebuilding with its missing package must also bind the copied method,
+// without consulting test-only declarations or a same-named local type.
+// +link=component://docs/languages.md#go
+func TestGoCheckerPartialCompilation(t *testing.T) {
+	const app = `package app
+import m "example.org/lib"
+type Decoy struct{}
+func (Decoy) Run(){}
+func Use(in <-chan m.Job){
+//line synthetic.go:100
+ (<-in).Run()
+ job := <-in
+ f := job.Run
+ f()
+ _ = job.Name
+}`
+	const lib = "package model; type Base struct{Name string}; func (Base) Run(){}; type Job struct{Base}"
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		b, _, err := buildTestBuilder(t.Context(), "receive", []codegraph.Document{
+			{Path: "app/use.go", Content: []byte(app)},
+			{Path: "lib/mock_test.go", Content: []byte("package model; func (Job) Run(){}")},
+		}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := b.Result()
+		if _, err := addDocumentsSync(b, t.Context(), codegraph.Document{Path: "lib/job.go", Content: []byte(lib)}); err != nil {
+			t.Fatal(err)
+		}
+		for _, edge := range before.Relations() {
+			if target, _ := before.Node(edge.Target); edge.Kind == codegraph.Calls && edge.Location.Path == "app/use.go" && target.Location.Path == "lib/mock_test.go" {
+				t.Fatal(edge)
+			}
+		}
+		g := b.Result()
+		want := map[string]string{"(<-in).Run()": "Base.Run", "f()": "Base.Run", "Name": "Base.Name"}
+		for _, edge := range g.Relations() {
+			if edge.Kind != codegraph.Calls && edge.Kind != codegraph.Reads || edge.Location.Path != "app/use.go" {
+				continue
+			}
+			at := app[edge.Location.StartByte:edge.Location.EndByte]
+			if edge.Kind == codegraph.Reads && at != "Name" {
+				continue
+			}
+			n, _ := g.Node(edge.Target)
+			if n.Location.Path != "lib/job.go" || n.QualifiedName != want[at] || edge.Confidence != codegraph.Constrained {
+				t.Fatalf("%s %q: %+v -> %+v", level, at, edge, n)
+			}
+			if edge.Kind == codegraph.Calls && (len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "inherited_method") {
+				t.Fatal(edge)
+			}
+			delete(want, at)
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+		if len(want) > 0 {
+			t.Fatalf("%s missing %v: %v", level, want, g.Report().Diagnostics)
+		}
+	}
+}
+
+// +case=An unavailable import does not erase independent selections.
+// Charging both selector sites is required even when they name one method.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoCheckerSelectionBudget(t *testing.T) {
+	const src = `package app
+import _ "example.org/missing"
+type Job struct{}
+func (Job) Run(){}
+func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
+	docs := []codegraph.Document{{Path: "app.go", Content: []byte(src)}}
+	opts := codegraph.Options{ModulePath: "example.org"}
+	g, _, err := codegraph.Build(t.Context(), "partial", docs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := query(t, g, "MATCH (:Function {name:'Use'})-[:calls]->(:Method {name:'Run'}) RETURN 1", nil); len(rows) != 2 {
+		t.Fatalf("calls=%d", len(rows))
+	}
+	opts.Analysis.TypeSteps = 2 // Enough for one query and its candidate.
+	g, _, err = codegraph.Build(t.Context(), "limited", docs, opts)
+	var limit *codegraph.BuildBudgetError
+	if g != nil || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
+		t.Fatalf("expected atomic type budget failure, got %v", err)
 	}
 }

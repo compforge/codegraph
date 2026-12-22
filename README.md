@@ -90,7 +90,7 @@ Import items and source-use nodes are omitted; original relationships survive wh
 Leaving Admission unset publishes the graph produced by the selected analysis level. See [admission semantics](docs/admission.md).
 
 See [language support and limitations](docs/languages.md) for the SDK migration and coverage gaps.
-CodeGraph does not perform compiler type checking or guarantee complete runtime dispatch analysis.
+Go and TypeScript use compiler type information for member selection. A partial graph cannot establish whole-project type correctness or every runtime dispatch target.
 
 ## Quick start
 

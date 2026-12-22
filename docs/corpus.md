@@ -110,8 +110,8 @@ examples。所有 `.go` 文件都进入输入清单，记录摘要及纳入/排�
 testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所有平台和构建标签。
 
 参照使用官方 `go/packages` 加载源码和类型信息，再独立收集 `go/ast` 声明、调用表达式、import，
-以及 `go/types` 的定义和使用绑定。CodeGraph 的 Go 适配也使用部分标准库 AST，二者不是完全不同
-的解析器；参照侧不调用 CodeGraph 内部提取和绑定逻辑，并使用跨包类型信息核对目标。
+以及 `go/types` 的定义和使用绑定。生产适配器和参照侧都使用 Go AST 和 `go/types`。
+参照侧独立加载包和核对目标，不调用 CodeGraph 内部提取和绑定逻辑。
 
 参照加载或类型检查失败会保留 error 报告并使命令失败，不把残缺参照当成完整空答案。
 参照目标使用源码路径与标识符字节位置，比较时不依赖 CodeGraph 生成的 ID。
@@ -198,7 +198,7 @@ Go 以 module/package 组织，Python 以已知包与子模块组织，TypeScrip
 加载／解析失败保留错误且退出非零。没有被选择的语言不视为通过。
 Python 的 `ast` 是[标准库](https://docs.python.org/3/library/ast.html)，但不提供完整跨模块绑定答案；
 当前关系评分限于审定样本。TypeScript 当前固定仓库不代表独立 JavaScript 语料覆盖。
-Go 生产适配器本身也使用 AST，因此这是 CodeGraph 表达与独立参照的对照，不是三语言都使用不同解析器的测试。
+Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图中表达与独立采集结果的一致性。
 
 默认产物在 gitignored `.corpus-results/<repo>/`，可通过 `CORPUS_REPORT_DIR` 指定：
 
