@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -195,12 +194,6 @@ func (r *dispatchResolver) trace(q valueRead) ([]dispatchProof, error) {
 		if defs.MayBeUnbound || len(defs.Sites) != 1 {
 			return nil, nil
 		}
-		if q.key != "" {
-			writes, err := flow.MemberSources(g, ir.ExpressionKey{Path: q.Path, Span: q.Span}, q.key)
-			if err != nil || writes != nil {
-				return nil, err
-			}
-		}
 		q.Span = defs.Sites[0]
 		if source, ok := v.WriteSources[q.Span]; ok {
 			q.Span = source
@@ -333,10 +326,6 @@ func (r *dispatchResolver) actual(q valueRead) ([]bindingTarget, bool, error) {
 	if q.key != "" {
 		v := r.graph.Scope.Files[q.Path].Values
 		if v.Values[q.Span].Op == ir.ValueName {
-			writes, err := flow.MemberSources(r.graph, ir.ExpressionKey{Path: q.Path, Span: q.Span}, q.key)
-			if err != nil || writes != nil {
-				return nil, false, err
-			}
 			sources := r.graph.ValueSources(q.SourceLocation)
 			if len(sources) != 1 {
 				return nil, false, nil

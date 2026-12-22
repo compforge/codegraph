@@ -1,8 +1,6 @@
 package ir
 
-import (
-	"slices"
-)
+import "slices"
 
 // DefinitionSet identifies writes by their token in this file. A missing
 // definition on even one incoming path precludes a definite binding.
@@ -11,20 +9,10 @@ type DefinitionSet struct {
 	MayBeUnbound bool
 }
 
-// CaptureSite ties a deferred read to a unique creation point for
-// subsequent member and condition stability checks.
-type CaptureSite struct {
-	Point       FlowPoint
-	Definitions DefinitionSet
-}
-
 // ReachingDefinitions separates reads within a body from the values visible
 // to consumers of the module. Neither contains cross-document targets.
 type ReachingDefinitions struct {
 	Uses         map[Span]DefinitionSet
-	Members      MemberFlow
-	Reachable    []bool               // Live blocks for subsequent member analysis.
-	Creations    map[Span]CaptureSite // Unique creation points keyed by deferred read.
 	Exit         map[string]DefinitionSet
 	NoNormalExit bool
 }

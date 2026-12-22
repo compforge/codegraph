@@ -54,11 +54,9 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 			return parts[0]
 		}
 	}
-	fresh := kind == ir.Union
 	common := parts[0].Layers
 	for _, part := range parts {
 		confidence = confidence.Weaker(part.Confidence)
-		fresh = fresh && part.Fresh && len(part.Layers) == 0
 		n := 0
 		for n < len(common) && n < len(part.Layers) && common[n] == part.Layers[n] {
 			n++
@@ -68,7 +66,7 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	for i := range parts {
 		parts[i].Layers = parts[i].Layers[len(common):]
 	}
-	return ir.Type{Fresh: fresh, Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
+	return ir.Type{Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
 }
 
 func ArrayOf(t ir.Type) ir.Type {

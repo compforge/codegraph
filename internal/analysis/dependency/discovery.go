@@ -134,18 +134,6 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 // +spec=Only a unanimous union can classify a member without a repository
 // target. A builtin property alone does not establish a callable.
 func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallback pkg.TargetOrigin) pkg.TargetOrigin {
-	if s.Writes != nil {
-		return fallback
-	}
-	// +spec=A proven index read is a language operation. The key has no
-	// declaration of its own, and the lookup alone cannot prove dispatch.
-	// +link=component://docs/analysis.md#索引签名
-	if s.IndexRead {
-		if operation == pkg.Reads || operation == ir.NameUse {
-			return pkg.OriginBuiltin
-		}
-		return fallback
-	}
 	if len(s.Parts) == 0 && s.MemberOrigin.OutsideRepository() && (operation != pkg.Calls || s.BuiltinMethod) {
 		return s.MemberOrigin
 	}

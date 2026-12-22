@@ -84,8 +84,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 }
 
 type valueResolver struct {
-	inheritedProperties map[ir.Ref]map[string]bool
-	library             ir.Library
+	library ir.Library
 	moduleBinder
 	graph *ir.Graph
 }

@@ -111,12 +111,6 @@ const (
 	LoadName AccessKind = iota
 	StoreName
 	DeleteName
-	StoreMember // invalidate member predicates without rebinding the local
-	// CaptureName occurs at closure creation. Span identifies the deferred
-	// read in the other body, which retains its own independent LoadName.
-	CaptureName
-	// An argument may become a member store after callable binding.
-	CallArgumentSite
 )
 
 func (f *ControlFlow) Entry() int {

@@ -69,15 +69,11 @@ type Selection struct {
 	MemberOrigin    pkg.TargetOrigin // An outside declaration can be known without a receiver type.
 	BuiltinProperty *Type
 	BuiltinMethod   bool // Every possible receiver selects a modeled method.
-	IndexRead       bool // A unique index signature covers this key.
-	OpenIndex       bool // Only open index signatures supply this lookup.
-	// Parts retain the receivers of the contributing fields, including earlier writes.
+	// Parts retain the receivers of the contributing fields, before operation filtering.
 	// Property identifies a literal key in the receiver's file. Operand
 	// supplies the value even when the operation has no symbol target.
 	Property *PropertySite
 	Operand  ExpressionKey
-	Writes   *MemberSources
-	Optional bool // At least one alternative contributes absence instead of a key.
 	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
@@ -95,7 +91,7 @@ func (s Selection) PartsKind() CompositionKind {
 
 // A selected value may have no declaration of its own.
 func (s Selection) HasResult() bool {
-	return s.BuiltinProperty != nil || s.Writes != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
+	return s.BuiltinProperty != nil || s.Property != nil || s.Operand.Path != "" || len(s.Members) != 0 || len(s.Parts) != 0
 }
 
 // DeferSelector leaves a reference for type-directed lookup. Qualified

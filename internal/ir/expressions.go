@@ -2,7 +2,6 @@ package ir
 
 import (
 	"slices"
-	"strings"
 )
 
 // ValueFlow retains file-local operands and writes independently of the
@@ -11,21 +10,6 @@ import (
 type ValueFlow struct {
 	// FunctionLiterals identifies the declaration owning an expression body.
 	FunctionLiterals map[Span]int
-	// Properties describes a complete written body. True means required.
-	// Absence is conclusive only after every written base has been resolved.
-	Properties    map[Span]map[string]bool
-	PropertyBases map[Span][]Span
-	// ConditionAliases maps an immutable store to the guard implied by a
-	// truthy read. Its subject must still be valid at the branch.
-	ConditionAliases map[FlowAccess]*Guard
-	// CapturedWrites marks storage writable from a deferred body.
-	CapturedWrites map[FlowVariable]bool
-	// MemberWrites records direct field stores. An empty name may overwrite any key.
-	MemberWrites map[Span]MemberWrite
-	// ParameterWrites is keyed by declaration name. CallArguments records
-	// potential receiver loads evaluated before a direct invocation.
-	ParameterWrites map[Span]ParameterWrite
-	CallArguments   map[Span]CallArgument
 	// WriteSources maps a store to the expression evaluated at that write.
 	WriteSources map[Span]Span
 	Values       map[Span]ValueExpr
@@ -75,29 +59,6 @@ func (f *Facts) RecordFunctionLiteral(i int) {
 		f.Values.FunctionLiterals = map[Span]int{}
 	}
 	f.Values.FunctionLiterals[f.Declarations[i].Span] = i
-}
-
-// AccessPath identifies a chain of static member reads by its root load and
-// dotted path. Calls, computed keys and aliases start independent expressions.
-func (v *ValueFlow) AccessPath(at Span) (Span, string) {
-	var path []string
-	for {
-		expr := v.Values[at]
-		switch expr.Op {
-		case ValueName:
-			slices.Reverse(path)
-			return at, strings.Join(path, ".")
-		case MemberValue:
-			// A single key containing a dot cannot identify a nested path.
-			if expr.Input == at || expr.Name == "" || strings.Contains(expr.Name, ".") {
-				return Span{}, ""
-			}
-			path = append(path, expr.Name)
-			at = expr.Input
-		default:
-			return Span{}, ""
-		}
-	}
 }
 
 // HasOperand reports whether syntax can seed a receiver independently of reaching writes.

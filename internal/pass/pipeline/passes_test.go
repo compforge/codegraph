@@ -792,7 +792,7 @@ export function get(flag:boolean) {
 		}
 		site := key("use.ts", use, "item")
 		selected := c.Selections[ir.SourceLocation{Path: site.Path, Span: site.Span}]
-		if !selected.Known || selected.Optional || len(selected.Parts) != 2 || selected.Receiver.Compound != nil || selected.PartsKind() != ir.Union {
+		if !selected.Known || len(selected.Parts) != 2 || selected.Receiver.Compound != nil || selected.PartsKind() != ir.Union {
 			t.Fatalf("selected writers: %+v", selected)
 		}
 		v, ok := c.Values.Lookup(key("use.ts", use, "get(true).item"))

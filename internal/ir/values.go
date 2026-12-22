@@ -135,7 +135,6 @@ type Type struct {
 	Symbol    SymbolID
 	Layers    []TypeLayer
 	MemberRules
-	Fresh      bool // Direct object literals sharing a widening context at a value join.
 	Nullable   bool // A nullish alternative precludes a closed literal domain.
 	Literal    *Literal
 	Structural ExpressionKey
@@ -336,7 +335,7 @@ func (old Type) SameType(next Type) bool {
 			return false
 		}
 	}
-	return old.Fresh == next.Fresh && old.Nullable == next.Nullable && old.Intrinsic == next.Intrinsic && old.Presence == next.Presence && old.TypeReference.equal(next.TypeReference) &&
+	return old.Nullable == next.Nullable && old.Intrinsic == next.Intrinsic && old.Presence == next.Presence && old.TypeReference.equal(next.TypeReference) &&
 		old.Parameter == next.Parameter && old.Bindings.Equal(next.Bindings) &&
 		old.Symbol == next.Symbol && old.Structural == next.Structural &&
 		slices.Equal(old.Layers, next.Layers) && slices.EqualFunc(old.Filters, next.Filters, MemberFilter.equal)

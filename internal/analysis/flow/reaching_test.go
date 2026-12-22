@@ -109,51 +109,10 @@ func TestSharedDefinitionsAtJoin(t *testing.T) {
 	}
 }
 
-// +case=The same root load can demand a written key and an untouched key.
-// A bounded reverse walk cannot return a partial set of sources.
-// +link=component://docs/analysis.md#成员值流
-func TestMemberSources(t *testing.T) {
-	const path = "file"
-	var cfg ir.ControlFlow
-	x := ir.FlowVariable{Name: "x"}
-	entry := cfg.Entry()
-	cfg.Access(entry, x, ir.Span{Start: 1, End: 2}, ir.StoreName)
-	yes, no := cfg.Split(entry, ir.Span{}, nil, true)
-	write := ir.Span{Start: 3, End: 8}
-	rhs := ir.Span{Start: 9, End: 10}
-	cfg.Access(yes, x, write, ir.StoreMember)
-	cfg.Exit = cfg.Join(yes, no)
-	at := ir.ExpressionKey{Path: path, Span: ir.Span{Start: 11, End: 12}}
-	cfg.Access(cfg.Exit, x, at.Span, ir.LoadName)
-	values := &ir.ValueFlow{MemberWrites: map[ir.Span]ir.MemberWrite{write: {Name: "row"}}, WriteSources: map[ir.Span]ir.Span{write: rhs}}
-	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{path: {Path: path, Values: values}}}, ir.Limits{FlowSteps: 200})
-	g.Flow[path] = cfg
-	if err := FindReachingDefinitions(t.Context(), g, []string{path}, 100); err != nil {
-		t.Fatal(err)
-	}
-	if err := FindMemberFlow(t.Context(), g, []string{path}, 100); err != nil {
-		t.Fatal(err)
-	}
-	got, err := MemberSources(g, at, "row")
-	if err != nil || got == nil || !got.Initial || !slices.Equal(got.Sites, []ir.Span{rhs}) {
-		t.Fatalf("joined field: %+v, %v", got, err)
-	}
-	if got, err := MemberSources(g, at, "other"); err != nil || got != nil {
-		t.Fatalf("unrelated write: %+v, %v", got, err)
-	}
-	if err := g.ChargeFlow(200 - g.FlowSteps - 1); err != nil {
-		t.Fatal(err)
-	}
-	var limit *ir.LimitError
-	if got, err := MemberSources(g, at, "row"); got != nil || !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
-		t.Fatalf("budget: %+v, %v", got, err)
-	}
-}
-
-// +case=Block-local reads survive sparse propagation. A capture can consume
-// an incoming definition without connecting the two bodies' control flow.
+// +case=Local definitions survive sparse propagation, but a separate
+// function entry cannot inherit a value from its enclosing body.
 // +link=component://docs/analysis.md#闭包捕获
-func TestCaptureDefinitions(t *testing.T) {
+func TestIndependentDefinitions(t *testing.T) {
 	const path = "file"
 	var cfg ir.ControlFlow
 	x := ir.FlowVariable{Name: "x", Scope: 1}
@@ -168,7 +127,8 @@ func TestCaptureDefinitions(t *testing.T) {
 	cfg.Access(entry, y, local, ir.StoreName)
 	cfg.Access(entry, y, read, ir.LoadName)
 	cfg.Exit = cfg.Next(entry)
-	cfg.Access(cfg.Exit, x, deferred, ir.CaptureName)
+	outer := ir.Span{Start: 11, End: 12}
+	cfg.Access(cfg.Exit, x, outer, ir.LoadName)
 	cfg.Access(cfg.Entry(), x, deferred, ir.LoadName)
 	values := &ir.ValueFlow{WriteSources: map[ir.Span]ir.Span{write: rhs}}
 	scope := ir.BuildScope{Files: map[string]ir.Facts{path: {Path: path, Values: values}}}
@@ -177,56 +137,25 @@ func TestCaptureDefinitions(t *testing.T) {
 	if err := FindReachingDefinitions(t.Context(), g, []string{path}, 2); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.ValueSources(ir.SourceLocation{Path: path, Span: deferred}); !slices.Equal(got, []ir.Span{rhs}) {
-		t.Fatalf("captured sources = %v", got)
+	if got := g.ValueSources(ir.SourceLocation{Path: path, Span: outer}); !slices.Equal(got, []ir.Span{rhs}) {
+		t.Fatalf("outer sources = %v", got)
+	}
+	if got := g.Index.Reaching[path].Uses[deferred]; !got.MayBeUnbound || len(got.Sites) != 0 {
+		t.Fatalf("independent entry inherited an outer definition: %+v", got)
 	}
 	if got := g.Index.Reaching[path].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{local}) {
 		t.Fatalf("local definitions = %+v", got)
 	}
-	// Exhaust the budget on the final stability check.
+	// Exhaust the budget on the last propagation step.
 	bounded := ir.NewGraph(scope, ir.Limits{FlowSteps: g.FlowSteps - 1})
 	bounded.Flow[path] = cfg
 	var limit *ir.LimitError
 	err := FindReachingDefinitions(t.Context(), bounded, []string{path}, 2)
 	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
-		t.Fatalf("partial capture on exhaustion: %v, %v", err, bounded.Index.Reaching)
+		t.Fatalf("partial definitions on exhaustion: %v, %v", err, bounded.Index.Reaching)
 	}
 	exposed, err := exposedReads(g, cfg)
 	if err != nil || !exposed[x] || exposed[y] {
 		t.Fatalf("exposed reads = %v, %v", exposed, err)
-	}
-}
-
-// +case=An immutable capture with no member writes must not trigger a
-// continuation walk just because a different object has a store.
-// +link=component://docs/analysis.md#闭包捕获
-func TestSparseMemberCaptures(t *testing.T) {
-	const path = "file"
-	var cfg ir.ControlFlow
-	x := ir.FlowVariable{Name: "x", Scope: 1}
-	y := ir.FlowVariable{Name: "y", Scope: 1}
-	entry := cfg.Entry()
-	def := ir.Span{Start: 1, End: 2}
-	cfg.Access(entry, x, def, ir.StoreName)
-	store := ir.Span{Start: 3, End: 8}
-	cfg.Access(entry, y, store, ir.StoreMember)
-	for i := 0; i < 32; i++ {
-		read := ir.Span{Start: 10 + i, End: 11 + i}
-		cfg.Access(entry, x, read, ir.CaptureName)
-		cfg.Access(cfg.Entry(), x, read, ir.LoadName)
-	}
-	cfg.Exit = entry
-	v := &ir.ValueFlow{MemberWrites: map[ir.Span]ir.MemberWrite{store: {Name: "row"}}}
-	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{path: {Path: path, Values: v}}}, ir.Limits{FlowSteps: 400})
-	g.Flow[path] = cfg
-	if err := FindReachingDefinitions(t.Context(), g, []string{path}, 100); err != nil {
-		t.Fatal(err)
-	}
-	if err := FindMemberFlow(t.Context(), g, []string{path}, 100); err != nil {
-		t.Fatal(err)
-	}
-	defs := g.Index.Reaching[path]
-	if len(defs.Creations) != 32 || len(defs.Members.Loads) != 0 || defs.Members.Groups[y] == nil {
-		t.Fatalf("unexpected capture demand: %+v", defs)
 	}
 }

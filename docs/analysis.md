@@ -156,36 +156,14 @@ box.row.save()
 展开在读取 `box` 时取得属性值。`copy.row` 的候选来自 `first()` 和 `second()`，
 随后对 `box.row` 的写入只让最后一行读取 `third()`。两次调用都能沿原始表达式追踪跨文件目标。
 
-直接赋值 `const alias = box` 使两个名字指向同一对象。`alias.row = second()` 会影响随后对 `box.row` 的读取。
-如果之后把 `box` 绑定到新对象，`alias` 仍指向原来的对象。属性写入要追踪对象的来源，名称写入要追踪绑定的定义。
+当前 TypeScript 适配器通过 [checker](compiler.md#编译器提供的接收者类型) 查询每个使用位置的声明。
+上例中，`copy` 的创建位置和 `box` 的后续写入不同。共享 IR 保留声明与使用的源码范围，
+不维护对象内存模型，也不把一条 `writes` 边解释为后续所有调用的目标。
+经由别名或被调用函数改写属性后恢复调用目标，仍是[跨文件回归目标](../tests/semantics/callable_values_test.go)。
 
-值的来源、静态类型和路径条件分别取证。例如 `const alias = box as any` 中，类型擦除保留对象身份。
-`alias.row = next()` 可以影响 `box.row`，但仅凭这次复制不能把 `box` 的静态方法绑定给 `alias`。
-同样，`as T` 只改变表达式的类型。断言函数正常返回后得到的[路径条件](#控制流与类型收窄)
-只约束相应位置的读取，不改写对象的创建点或声明类型。
-
-1. 适配器记录接收者的读取位置、成员写入位置和静态键。名称写入与成员写入共用 `WriteSources`。
-2. 在独立的[成员值流模型](../internal/analysis/flow/effects.go)中，将已知形参写入映射到调用点，
-   与直接写入一起建立[反向索引](../internal/ir/members.go)。例如 `function set(dst, value) { dst.row = value }`
-   在 `set(box, next())` 处以第一个实参为接收者，以第二个实参为右值。两个实参都求值之后才写入。
-   多个函数候选中仅部分可能写入时，受影响的键失去旧值依据。调用方和被调方保留独立的控制流。
-3. [别名分析](../internal/analysis/flow/aliases.go)按局部复制关系分组，只索引有可达写入的组。
-   [成员查询](../internal/analysis/flow/members.go)沿每条路径回查最近一次写入，按各次复制时的到达定义比较来源。
-   能证明来源相同才覆盖，来源不同则跳过。可能存在别名但无法确定来源、动态键、删除和未知右值都会阻止沿用旧值。
-   通过可能别名写入也会使已有的成员收窄条件失效。
-4. 求解器读取所有可达右值。若部分路径保留初始值，也要合并该值，缺少任一来源时保留未知。
-   反向查询消耗 `FlowSteps`，类型合并消耗 `TypeSteps`。预算耗尽时不能用已访问的路径发布部分结果。
-
-一个对象上的同一个键可能有多个来源。例如 `{item: first, ...(flag ? {item: second} : {})}`
-只创建一个对象。IR 的 `Selection.Parts` 分别保留每个可达字段的接收者和右值，
-成员查询从右向左查找。只在部分路径写入时先保留这些来源，
-再为其余路径继续查找。遇到确定写入就停止，所有路径都无法确定的展开会阻断更早的来源。
-仍有缺失路径时，读取结果包含 `undefined`，缺失路径不能提供调用目标或属性声明。
-这与明确写入 `undefined` 不同，后者是一次确定的覆盖。见[阶段测试](../internal/pass/pipeline/passes_test.go)
-及[跨文件用例](../tests/semantics/typescript_value_flow_test.go)。
-
-[语言规则](languages.md#对象字面量)决定哪些接收者可以应用这些事实。
-[语义用例](../tests/semantics/typescript_value_flow_test.go)覆盖分支、循环、异常清理、解构和展开。
+`WriteSources` 可以标明适配器已经证明的初始化值或局部赋值来源。
+例如 [Go 的直接字段分派](../internal/language/module/dispatch.go)还要求已知字段归属、有效的初始化位置和安全的接收者。
+缺少目标文档或无法证明来源时，保留当前快照能确定的声明和使用。
 
 ### 闭包捕获
 
@@ -199,21 +177,13 @@ function schedule(flag: boolean) {
 }
 ```
 
-1. 语言适配器识别有明确创建位置的闭包。在外层创建处记录 `CaptureName`，以内部读取的源码位置关联独立函数体中的 `LoadName`。
-2. 到达定义收敛后，[捕获分析](../internal/analysis/flow/captures.go)取得创建点上的两次候选写入，
-   从创建点之后沿所有可达后继检查存储是否稳定。循环回边可能再次经过创建点之前的写入，提前返回的路径只需检查它自己的后继和清理逻辑。
-3. 若创建点唯一、每条到达路径都有定义且之后没有可能的改写，内部读取复用这些定义。
-   若创建后没有通过别名或已知调用写入成员，成员回查也从创建点开始。`callables` 和 `inference` 沿原有值流查询继续推导，两个函数体保留独立入口。
+[词法捕获](../internal/analysis/dependency/refinement.go)表达内部函数引用了外层声明。
+它无法单独证明闭包执行时 `item` 的值。各函数体在控制流中有独立入口，
+[到达定义](../internal/analysis/flow/reaching.go)只沿同一函数体内的可达路径传播。
+TypeScript 的 `save` 目标由 checker 查询。共享层不把闭包创建点当作调用点，
+也不把外层的路径条件直接复制给另一个函数体。
 
-同一规则适用于形参注解中的类型查询。例如 `let x; x = load(); const visit = (v: NonNullable<typeof x>) => v.save()`，
-分析器在回调边界记录 `x` 的捕获，查询点的类型依赖稳定的到达定义。若某条路径没有赋值，推导保留未知。
-有显式类型或初始值的声明沿用声明类型。
-
-如果在创建后执行 `item = other()`，或者其他闭包能改写 `item`，就不能据此确定 `save` 的目标。
-[条件分析](../internal/analysis/flow/conditions.go)在创建处读取已收敛的外层条件，验证绑定稳定后，
-与闭包内部到达同一读取的条件取合取。若接收者所在别名组有成员写入，放弃继承成员条件。
-回调执行时机未知，提升的函数声明和存在多个创建点的读取都不能借用这些条件。检查后继消耗 `FlowSteps`。
-见[语言规则](languages.md#局部值的来源)、[中间事实测试](../internal/analysis/flow/reaching_test.go)和[跨文件调用测试](../tests/semantics/typescript_value_flow_test.go)。
+见[独立入口测试](../internal/analysis/flow/reaching_test.go)和[跨文件调用用例](../tests/semantics/typescript_value_flow_test.go)。
 
 ### 控制流与类型收窄
 
@@ -986,15 +956,9 @@ result.items[0].save()
 即使运行时比较可以把某个值收窄到 `"ok"`。只有完整的属性列表才能证明字段缺失。若目标字段可选，只有源字段确定存在时才比较字段类型。
 库回调遇到无法解析的谓词时沿用[原元素类型](#库签名实例化)，已证明为 `never` 的谓词则没有可用元素。
 
-当 `Meta` 继承其他接口时，`"items" in result` 和 `Extract<Result<T>, {items: number}>` 都需要知道
-`Meta` 是否可能提供 `items`。前者检查属性是否存在，后者还要判断类型能否赋值。两者共用
-[按需取得的属性列表](../internal/language/module/properties.go)。每个源码中的 `extends` 操作数
-都要在当前快照绑定到唯一的基接口，且沿途的属性列表必须完整。菱形继承只访问一次共同祖先，
-遇到环或缺失证据时保留不确定性。属性类型仍通过声明和泛型实参求值。
-
-交叉类型归约只枚举可以直接取得的完整属性列表。查询继承属性时才遍历基接口，按声明、属性和基接口数量
-扣减 `TypeSteps`。结果只在当前求解器中复用，[预算耗尽](../internal/language/module/properties_test.go)
-时不缓存部分结果。
+当 `Meta` 继承其他接口时，`"items" in result` 和 `Extract<Result<T>, {items: number}>` 都涉及继承属性。
+前者检查属性是否存在，后者还要判断类型能否赋值。这些判断由 TypeScript checker 完成。
+共享 IR 保存可验证的成员目标和显式继承关系，无需额外缓存每个接口的完整属性表。
 
 ### 泛型上界与成员查找
 
@@ -1330,46 +1294,15 @@ saved().save()
 
 ### 属性中的函数值
 
-当前 TypeScript 适配器对直接用箭头函数或函数表达式初始化的只读实例字段记录函数体位置。
-成员选择指向字段，调用边沿初始化来源指向函数体。可改写字段、静态字段和只有函数类型的声明不提供这项证明。
-构造器能覆盖只读字段的初始值，有显式构造器实现时也保留缺口。
-[回归样例](../tests/semantics/callable_values_test.go)覆盖字段读取和构造器覆盖。
+成员声明可以支撑导航。要把调用指向具体函数体，还需要能验证的函数值来源。
+例如 `class Task { readonly run = () => work() }` 中，TS 适配器记录字段、初始化表达式与函数体，
+[调用解析](../internal/language/module/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
+显式构造器可以重新赋值，因此含构造器实现的类暂不使用这条初始化证据。
 
-下面记录跨语句写入的分析目标。
-
-```ts
-function run(flag: boolean) {
-  const task = { execute: load }
-  if (flag) task.execute = refresh
-  const saved = task.execute
-  task.execute = cancel
-  saved()
-  task.execute()
-}
-```
-
-属性名、属性在某次读取时保存的值和调用目标是三份事实。上例中，`saved()` 可以调用 `load` 和
-`refresh`，最后一次直接调用只能到达 `cancel`。两次读取都能沿属性键导航到同一位置。
-
-1. [成员值流](#成员值流)记录每个根绑定发生过写入的键。只在当前键或动态键可能被写入时回查前驱，
-   这样其他属性的写入不会阻断闭包中的读取。
-2. 历史设计把到达写入附在读取位置的 `Selection` 上。
-   直接调用、方法复制和返回类型推导共用这份事实。展开对象时保留展开位置的来源。
-3. [调用解析](../internal/language/module/calls.go)沿右值回到函数声明，合并每条可达路径。
-   某条路径仍可能读到初始值时，还需检查字面量属性或展开来源。任一来源不明时保留调用缺口。
-   复制链按表达式位置缓存，循环不能为自身提供证明。遍历和合并消耗 `FlowSteps`。
-
-对于语言适配器标明可替换的普通方法，`task.execute = refresh` 的 `writes` 指向原方法声明。
-随后 `task.execute()` 读取同一声明，`calls` 指向 `refresh`，返回值也由赋入的函数提供。
-赋值前复制出的函数保留原有目标。若赋值只在部分路径上发生，还要合并未改写路径的原方法。
-当未知写入使当前值无法确定时，保留成员声明，停止推断实现。getter 和 setter 继续按访问器规则选择。
-这项追踪限于现有局部成员值流，不推断任意被调函数对实例的修改。
-
-同一个声明既持有函数体又是调用目标时，图用 `calls` 表达这次使用。属性与实现分属不同声明时，
-属性保留 `reads`，`calls` 指向实现。单独的函数类型注解只提供签名。
-
-[阶段测试](../internal/pass/pipeline/callable_values_test.go)检查写入来源、结果和目标，
-[跨文件用例](../tests/semantics/callable_values_test.go)覆盖重新赋值、分支、复制、展开和字段初始化。
+对 `task.execute = refresh` 后的 `task.execute()`，写入和调用是独立的使用位置。
+声明绑定本身无法证明赋入的函数在调用时仍然可达。当前共享层没有跨语句或跨函数的对象写入摘要。
+[阶段测试](../internal/pass/pipeline/callable_values_test.go)保留改写后的目标要求，
+[SDK 投影测试](../tests/semantics/checker_projection_test.go)验证字段初始化和不能确定实现的反例。
 
 ### 跨函数值流
 

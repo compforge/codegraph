@@ -97,7 +97,7 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 				continue
 			}
 			b.Access(at, a.Variable, a.Span, a.Kind)
-			if a.Kind != ir.LoadName && a.Kind != ir.CaptureName && a.Kind != ir.CallArgumentSite {
+			if a.Kind != ir.LoadName {
 				at = b.mayThrow(at, dst)
 			}
 		case ir.FlowAssume:

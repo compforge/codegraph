@@ -1,8 +1,6 @@
 package module
 
 import (
-	"slices"
-
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -59,22 +57,13 @@ func (v *valueResolver) lookupMembers(t ir.Type, name string) ([]ir.MethodTarget
 // field and a method does not establish a callable on a union.
 // +link=component://docs/languages.md
 func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
-	if use == pkg.Calls && selection.Writes != nil {
-		return ir.Selection{}
-	}
 	if len(selection.Parts) > 0 {
-		out := selectCompoundUse(files, selection, use)
-		if use == pkg.Reads {
-			out.Writes = selection.Writes
-		}
-		return out
+		return selectCompoundUse(files, selection, use)
 	}
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	if use == pkg.Reads || use == pkg.UsesType {
 		out.BuiltinProperty = selection.BuiltinProperty
 		out.Operand = selection.Operand
-		out.OpenIndex = selection.OpenIndex
-		out.Writes = selection.Writes
 	}
 	switch use {
 	case pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse, pkg.UsesType, ir.NameUse:
@@ -121,29 +110,19 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	return out
 }
 
-// +spec=A fresh literal can lack a sibling's key. Only a read can
-// consume that absence. A rejected operation never proves a key absent.
-// +link=component://docs/analysis.md#对象字面量
+// +spec=A union needs a legal target on every branch for the requested operation.
+// +link=component://docs/analysis.md#复合类型与候选集合
 func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pkg.RelationKind) ir.Selection {
-	if selection.Optional && use != ir.NameUse && use != pkg.Reads && use != pkg.UsesType {
-		return ir.Selection{}
-	}
-	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known, Optional: selection.Optional}
+	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	seen := map[Ref]bool{}
-	var open, named bool
 	for _, part := range selection.Parts {
 		selected := selectUse(files, part, use)
 		if !selected.HasResult() {
-			if selection.Optional && part.Known && (!part.HasResult() || selected.Optional) {
-				continue
-			}
 			if selection.PartsKind() == ir.Union {
 				return ir.Selection{}
 			}
 			continue
 		}
-		open = open || selected.OpenIndex
-		named = named || !selected.OpenIndex
 		// Keep each receiver for result inference even when two paths
 		// share a declaration instantiated with different type arguments.
 		out.Parts = append(out.Parts, selected)
@@ -153,13 +132,6 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 				out.Members = append(out.Members, m)
 			}
 		}
-	}
-	// +spec=An open index supplies a fallback only when no constituent
-	// of the intersection provides the key. A union needs every branch.
-	// +link=component://docs/analysis.md#索引签名
-	out.OpenIndex = open && !named
-	if open && named && selection.PartsKind() == ir.Intersection {
-		out.Parts = slices.DeleteFunc(out.Parts, func(p ir.Selection) bool { return p.OpenIndex })
 	}
 	return out
 }

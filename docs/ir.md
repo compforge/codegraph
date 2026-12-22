@@ -32,8 +32,7 @@
 `FlowEdge.Truth` 表示分支对应的条件结果，`Predicate.Positive` 表示该边肯定还是否定谓词。
 例如 `x.kind !== "a"` 的真边否定 `LiteralMatch`。单次比较提供一个字面量，多路分派可以一次允许或排除一组字面量，
 汇合后的正向匹配可以保留同一成员的多个允许值。每条边独立持有 Guard，字面量集合按不可变值共享。
-`ValueFlow.ConditionAliases` 按不可变绑定的写入操作（`FlowAccess`）保存一个 Guard，方向对应别名为真。
-[条件分析](analysis.md#控制流与类型收窄)在分支处按实际方向读取它，单文件事实保持不变。
+[路径条件](analysis.md#控制流与类型收窄)在当前函数体内按读取位置保存。独立入口不继承外层的到达定义。
 
 [`RuntimeCheck`](analysis.md#运行时类型检查) 用 `RuntimeKinds` 表达允许的最外层值类别。
 语言适配器把检查结果映射为集合，`SwitchCase.Kinds` 保存该分支匹配的类别。否定边进入基本块时取补集。
@@ -102,8 +101,6 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
 | [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
 | [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的键和值位置或已有成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。[对象剩余绑定](analysis.md#解构与剩余绑定)以单个展开来源和 `MemberFilter` 表达浅拷贝。 |
-| [接口属性](analysis.md#联合类型筛选) | `ValueFlow.Properties` 记录声明体内的必选和可选属性。`PropertyBases` 保留每个基接口的源码范围，供分析时与 `TypeHierarchy` 中的绑定逐项核对。 |
-| [属性拓宽](analysis.md#缺失属性与类型拓宽) | `Type.Fresh` 标识参与同一次字面量推导的对象及其联合类型。`Selection.Optional` 记录读取时已证实的缺失分支。`Undefined` 是已知的空值，区别于尚未求出的类型。 |
 | [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。未决条件可以用已实例化的分支替换槽位 0，其他槽位仍从书写处读取。 |
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。分配条件类型时，单槽位替换只覆盖被检查的形参。实例化结果保留所需环境，原声明可复用。 |
 | [IndexSignature](analysis.md#索引签名) | 在结构或声明位置保存键域、有限键名与值类型的求值位置。 |
@@ -117,8 +114,6 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [TypeProjection](../internal/ir/signatures.go) | 泛型推导路径中的一步。按声明或内建类型身份读取实参槽位，按键域读取索引签名的值类型，或投影返回函数的形参与结果。每一步都需要匹配外层结构。 |
 | [Binding](../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
 | [ValueFlow](../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](analysis.md#局部值流)来源。 |
-| [CaptureName](../internal/ir/flow.go) | 在闭包创建点记录捕获的存储身份和延迟读取的位置。[闭包捕获](analysis.md#闭包捕获)验证稳定性后，将来源写入该次读取的到达定义。`Creations` 关联唯一创建点，`ValueFlow.CapturedWrites` 标记可能被闭包改写的存储，供路径条件分析检查。 |
-| [MemberFlow](../internal/ir/members.go) | 按局部复制关系组织接收者，按读取位置索引前驱。`ParameterWrite` 保存形参槽位与静态键，`Effects` 保存本轮调用绑定后实例化的写入。`MemberSources` 保留该次[成员读取](analysis.md#成员值流)的右值来源和仍需合并的初始值，属性键的声明身份独立保留。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
 | [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置记录[函数值来源](analysis.md#函数值绑定)。`Targets` 保存已知函数声明，`Operands` 保留尚待成员选择的操作数。 |
