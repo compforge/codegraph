@@ -544,6 +544,42 @@ func TestGoAppliedResultIdentity(t *testing.T) {
 	t.Fatal("missing members step")
 }
 
+// +case=An invalid alias body leaves the two applications of the same
+// declaration independent, even when both calls go through local copies.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInvalidInstanceBindings(t *testing.T) {
+	const src = `package p
+func use(){
+ var fa Factory = Open[A]
+ var fb Factory = Open[B]
+ a,b:=fa,fb
+ a().Item.Save()
+ b().Item.Save()
+}`
+	c := startProgram(t, map[string]string{
+		"use.go":     src,
+		"factory.go": "package p; type Pair[K,V any] struct{ Item V }; type Row[T any] = Pair[Missing,*T]; func Open[T any]() Row[T]{panic(0)}",
+		"a.go":       "package p;type A struct{};func(*A) Save(){}",
+		"b.go":       "package p;type B struct{};func(*B) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for start, file := range map[int]string{strings.Index(src, "Save"): "a.go", strings.LastIndex(src, "Save"): "b.go"} {
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 4}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != file || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("want %s, got %+v", file, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=The expression type and the declaring type of a promoted
 // member have separate identities, including through a pointer alias.
 // +link=component://docs/compiler.md#go-成员选择

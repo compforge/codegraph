@@ -209,7 +209,19 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 接收操作 `<-stream()` 读取可接收 channel 的元素类型。若所有已知路径都指向只发送的 channel，
 且没有未决路径，求解结束后将后续成员选择标为 `Known` 并保留空目标，阻止按名猜测。
 若操作数类型未知，仍允许保留推测候选。
-SDK 无法提供结果类型时，保留按声明推导的路径。
+
+#### 不完整的泛型结果
+
+缺少 `Missing` 的声明时，Go SDK 可能把 `Pair[Missing, *T]` 整体标为 `invalid type`。
+对于 `Open[model.Item]`，`Info.Uses` 和 `Info.Instances` 仍可能分别给出原函数与实参。
+适配器用 `Info.Scopes` 定位结果签名中的类型参数，把声明位置和实参槽位交给 IR 的类型替换机制。
+因此读取第二个分量时仍能找到 `model.Item`，而 `Missing` 的诊断会保留到补入声明为止。
+
+方法从 SDK 选中的声明接收者取得实参。直接函数字段使用所属类型的参数，
+提升字段不能直接套用外层接收者的实参。匿名结构体的字段可以独立恢复。
+例如 `struct{Remote svc.Item; Local *T}` 中，`Remote` 保留声明文件的导入来源，
+`Local` 仍可使用本次调用的实参。无法确认实例时继续沿声明查找。
+
 补入源码只补全缺失的证据，函数类型本身不能证明回调目标。见[结果类型与补料用例](../tests/semantics/go_result_types_test.go)。
 
 单文件 Facts 脱离语法树。第一次查询包时，适配器从接纳的源码重建本轮 `token.FileSet` 中的语法树。

@@ -7,14 +7,14 @@ import (
 type GoType struct {
 	method             *methodSignature
 	symbol             *ir.SymbolID // SDK-projected named type, including inside a container from another file
-	Site               Span         // identifier of a function or member operand
+	Site               Span         // identifier of a callable, member or type operand
 	Kind, Name, Module string
 	Parameter          *ir.TypeParameter  // lexical type parameter, independent of its spelling
 	Arguments          []*GoType          // source or SDK arguments in slot order, nil for unavailable SDK operands
 	Pointer            bool               // pointer type or explicit address expression
 	Addressable        bool               // value can supply an implicit pointer receiver
 	Slice              bool               // a slice element remains addressable even for a temporary slice
-	partial            bool               // an SDK container has an unrepresented key or element
+	partial            bool               // an SDK projection has an unavailable component
 	structFile         string             // declaring file of an anonymous SDK struct
 	Fields             map[string]*GoType // field types of a structural receiver
 	Embedded           []*GoType          // direct struct embeddings, in the declaring document

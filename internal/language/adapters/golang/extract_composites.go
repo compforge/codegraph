@@ -189,6 +189,8 @@ func goTypeDescriber(f *Facts, fset *token.FileSet, parameters map[*ast.Object]*
 				hint.Element = describe(n.Value)
 			}
 		case *ast.Ident:
+			start := fset.PositionFor(n.Pos(), false).Offset
+			hint.Site = Span{Start: start, End: start + len(n.Name)}
 			hint.Name = n.Name
 			if n.Obj != nil {
 				hint.Bound = true

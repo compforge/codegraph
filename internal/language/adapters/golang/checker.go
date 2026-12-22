@@ -15,6 +15,7 @@ import (
 // Only detached source identities leave this build. The extraction cache
 // never owns the FileSet or a package checked against another snapshot.
 type selectorChecker struct {
+	params    map[ir.SourceLocation]ir.TypeParameter
 	ctx       context.Context
 	index     *ir.Index
 	fset      *token.FileSet
@@ -22,9 +23,15 @@ type selectorChecker struct {
 	decls     map[token.Pos]Ref
 	packages  map[packageView]*types.Package
 	selected  map[ir.SourceLocation]*types.Selection
-	instances map[ir.SourceLocation]*types.Signature
+	instances map[ir.SourceLocation]functionInstance
 	results   map[types.Type]*GoType
 	merged    map[[2]*GoType]*GoType
+}
+
+type functionInstance struct {
+	signature   *types.Signature
+	declaration Ref
+	arguments   *types.TypeList
 }
 
 type packageView struct {
@@ -34,6 +41,7 @@ type packageView struct {
 
 func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 	return &selectorChecker{
+		params:    map[ir.SourceLocation]ir.TypeParameter{},
 		ctx:       ctx,
 		index:     index,
 		fset:      token.NewFileSet(),
@@ -41,7 +49,7 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		decls:     map[token.Pos]Ref{},
 		packages:  map[packageView]*types.Package{},
 		selected:  map[ir.SourceLocation]*types.Selection{},
-		instances: map[ir.SourceLocation]*types.Signature{},
+		instances: map[ir.SourceLocation]functionInstance{},
 		results:   map[types.Type]*GoType{},
 		merged:    map[[2]*GoType]*GoType{},
 	}
@@ -95,12 +103,17 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 
 // The receiver of a promoted member and the member's declaring type
 // may be different. Retain the SDK expression's own named type in IR.
-func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
+func namedReceiver(t types.Type) *types.Named {
 	t = types.Unalias(t)
 	if ptr, ok := t.(*types.Pointer); ok {
 		t = types.Unalias(ptr.Elem())
 	}
-	if named, ok := t.(*types.Named); ok {
+	named, _ := t.(*types.Named)
+	return named
+}
+
+func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
+	if named := namedReceiver(t); named != nil {
 		ref := c.decls[named.Obj().Pos()]
 		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
 			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
@@ -113,7 +126,7 @@ func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
 // identifier, even when a copied callable's written type is missing.
 // +link=component://docs/compiler.md#go-成员选择
 func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
-	sig := c.instances[at]
+	sig := c.instances[at].signature
 	if sel := c.selected[at]; sel != nil {
 		sig, _ = sel.Type().Underlying().(*types.Signature)
 	}
@@ -125,6 +138,54 @@ func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
 		return ir.Type{}
 	}
 	return structuralType(at.Path, shape)
+}
+
+// +spec=An invalid result does not invalidate the SDK's choice of callable
+// or its type arguments. Bind only that declaration at the usage site.
+// +link=component://docs/compiler.md#go-成员选择
+func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex) (ir.Type, error) {
+	instance := c.instances[at]
+	target, owner, args := instance.declaration, instance.declaration, instance.arguments
+	if sel := c.selected[at]; sel != nil {
+		target = c.decls[sel.Obj().Pos()]
+		owner = target
+		recv := sel.Recv()
+		if fn, ok := sel.Obj().(*types.Func); ok {
+			recv = fn.Signature().Recv().Type()
+		} else if len(sel.Index()) != 1 {
+			// A promoted field belongs to the embedded type. The outer
+			// receiver's arguments do not necessarily match its slots.
+			return ir.Type{}, nil
+		}
+		named := namedReceiver(recv)
+		if named == nil {
+			return ir.Type{}, nil
+		}
+		if sel.Kind() == types.FieldVal {
+			owner = c.decls[named.Obj().Pos()]
+		}
+		args = named.TypeArgs()
+	}
+	if !target.IsDeclaration() || !owner.IsDeclaration() || args.Len() == 0 {
+		return ir.Type{}, nil
+	}
+	decl := c.index.Files[target.Path].Declarations[target.Declaration]
+	sig := typeShape(decl.Extension)
+	if sig == nil || sig.Kind != "function" || slot >= len(sig.Results) || sig.Results[slot] == nil {
+		return ir.Type{}, nil
+	}
+	if err := methods.graph.Values.Charge(args.Len()); err != nil {
+		return ir.Type{}, err
+	}
+	param := c.index.Files[owner.Path].Declarations[owner.Declaration]
+	frame := ir.Substitution{Owner: ir.SourceLocation{Path: owner.Path, Span: param.NameSpan}}
+	frame.Operands = make([]ir.Type, args.Len())
+	for i := range args.Len() {
+		if arg := c.resultShape(args.At(i)); arg != nil {
+			frame.Operands[i] = structuralType(at.Path, arg)
+		}
+	}
+	return methods.projectedValue(target.Path, sig.Results[slot], false, ir.TypeMapper{frame})
 }
 
 // Reuse shape identity across solver iterations. Follow type arguments,
@@ -175,7 +236,9 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 		}
 		for field := range typ.Fields() {
 			if !field.Embedded() && field.Name() != "_" {
-				shape.Fields[field.Name()] = c.resultShape(field.Type())
+				child := c.resultShape(field.Type())
+				shape.Fields[field.Name()] = child
+				shape.partial = shape.partial || child == nil || child.partial
 			}
 		}
 	case *types.Basic:
@@ -192,7 +255,9 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 			// when another argument has no projectable source identity.
 			// +link=component://docs/compiler.md#go-成员选择
 			for arg := range typ.TypeArgs().Types() {
-				shape.Arguments = append(shape.Arguments, c.resultShape(arg))
+				child := c.resultShape(arg)
+				shape.Arguments = append(shape.Arguments, child)
+				shape.partial = shape.partial || child != nil && child.partial
 			}
 		}
 	}
@@ -274,8 +339,10 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		return nil
 	}
 	info := types.Info{
+		Scopes:     map[ast.Node]*types.Scope{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Instances:  map[*ast.Ident]types.Instance{},
+		Uses:       map[*ast.Ident]types.Object{},
 	}
 	// +why=Recovery can pick the first of two conflicting declarations.
 	// Keep the snapshot binder's candidates in that case. An unrelated
@@ -297,6 +364,20 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		at := ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(id.Name)}}
 		return at, strings.HasSuffix(pos.Filename, "_test.go") == view.tests
 	}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if c.ctx.Err() != nil {
+				return nil
+			}
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Type.Results == nil || fn.Type.TypeParams == nil && fn.Recv == nil {
+				continue
+			}
+			if owner, ok := site(fn.Name); ok {
+				c.recordParameters(owner, fn.Type.Results, info.Scopes[fn.Type])
+			}
+		}
+	}
 	for expr, selection := range info.Selections {
 		if c.ctx.Err() != nil {
 			return nil
@@ -316,11 +397,36 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 			continue
 		}
 		if at, ok := site(id); ok {
-			c.instances[at] = sig
+			if fn, ok := info.Uses[id].(*types.Func); ok {
+				c.instances[at] = functionInstance{signature: sig, declaration: c.decls[fn.Pos()], arguments: instance.TypeArgs}
+			}
 		}
 	}
 	c.packages[view] = pkg
 	return pkg
+}
+
+// An invalid application may have no Uses entry for any of its
+// operands. Resolve type parameter uses in the SDK's signature scope.
+func (c *selectorChecker) recordParameters(owner ir.SourceLocation, results *ast.FieldList, scope *types.Scope) {
+	if scope == nil {
+		return
+	}
+	for node := range ast.Preorder(results) {
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		name, ok := scope.Lookup(id.Name).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		if param, ok := name.Type().(*types.TypeParam); ok {
+			start := c.fset.PositionFor(id.Pos(), false).Offset
+			use := ir.SourceLocation{Path: owner.Path, Span: Span{Start: start, End: start + len(id.Name)}}
+			c.params[use] = ir.TypeParameter{Owner: owner, Slot: param.Index()}
+		}
+	}
 }
 
 // +spec=An embedded interface can contribute several declarations for
