@@ -219,7 +219,9 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 因此读取第二个分量时仍能找到 `model.Item`，而 `Missing` 的诊断会保留到补入声明为止。
 
 方法从 SDK 选中的声明接收者取得实参。函数字段沿 `Selection.Index()` 指定的嵌入路径
-找到所属类型。例如 `Outer[X,Y]` 嵌入 `*Client[Y,X]` 时，提升字段使用 `Client` 的实参顺序。
+找到接收者，再沿底层类型的定义将实参映射到 SDK 选中的字段声明。
+例如 `Outer[X,Y]` 嵌入 `*Defined[X,Y]`，且 `type Defined[X,Y any] Client[Y,X]`，
+`Client` 的第二个参数对应 `Outer` 的第一个参数。容器和匿名结构体中 SDK 已确定的分量保留原有身份。
 这条路径只确定字段的签名，不能证明运行时调用目标。匿名结构体的字段可以独立恢复。
 例如 `struct{Remote svc.Item; Local *T}` 中，`Remote` 保留声明文件的导入来源，
 `Local` 仍可使用本次调用的实参。无法确认实例时继续沿声明查找。

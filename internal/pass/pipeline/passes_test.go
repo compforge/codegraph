@@ -580,6 +580,42 @@ func use(){
 	t.Fatal("missing members step")
 }
 
+// +case=The SDK selects the same field for two defined types, but
+// their underlying applications bind different result arguments.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoDefinedFieldResultIdentity(t *testing.T) {
+	const src = `package p
+func use(c Outer[A,B], d Defined[B,A]){
+ var a Factory = c.Field
+ var b Factory = d.Field
+ a()[0].Save()
+ b()[0].Save()
+}`
+	c := startProgram(t, map[string]string{
+		"use.go":    src,
+		"outer.go":  "package p; type Defined[X,Y any] Client[Y,X];type Outer[X,Y any] struct{*Defined[X,Y]}",
+		"client.go": "package p; type Client[X,Y any] struct{ Field func() map[any]*Y }",
+		"a.go":      "package p;type A struct{};func(*A) Save(){}",
+		"b.go":      "package p;type B struct{};func(*B) Save(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for start, file := range map[int]string{strings.Index(src, "Save"): "a.go", strings.LastIndex(src, "Save"): "b.go"} {
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 4}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != file || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("want %s, got %+v", file, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=A test-only method shadows a promoted method only at test sites.
 // +link=component://docs/compiler.md#不完整的泛型结果
 func TestGoSelectionViews(t *testing.T) {

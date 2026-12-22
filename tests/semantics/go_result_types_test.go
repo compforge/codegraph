@@ -527,16 +527,23 @@ func Open[T any]() Results[T]{panic(0)}`)},
 // +link=component://docs/compiler.md#go-成员选择
 func TestGoIncompleteApplication(t *testing.T) {
 	const factory = `package factory
+import . "example.org/model"
 type Pair[K,V any] struct{ Value V }
 type Row[T any] = Pair[Missing,*T]
 func Open[A,B any]() Row[B]{panic(0)}
-type Client[A,B any] struct{ Field func() Row[B] }
+type Client[A,B any] struct{
+ Field func() Row[B]
+ Checked func() struct{ Extra any; Value *Item }
+}
 func(*Client[X,Y]) Method() Row[Y]{panic(0)}
 type Mid[X,Y any] struct{ *Client[Y,X] }
-type Outer[X,Y any] struct{ Mid[X,Y] }`
+type Outer[X,Y any] struct{ Mid[X,Y] }
+type Defined[X,Y any] Client[Y,X]
+type Layer[X,Y any] Defined[X,Y]
+type Wrapper[X,Y any] struct{ *Layer[X,Y] }`
 	const imported = `package app
 import ("example.org/factory";"example.org/model")
-func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other]){
+func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other], w factory.Wrapper[model.Item,model.Other]){
 `
 	const samePackage = `package factory
 import "example.org/model"
@@ -551,6 +558,8 @@ func use(c *Client[int,model.Item]){
 		{"app/use.go", imported, "c.Field"},
 		{"app/use.go", imported, "outer.Field"},
 		{"app/use.go", imported, "outer.Method"},
+		{"app/use.go", imported, "w.Field"},
+		{"app/use.go", imported, "w.Checked"},
 		{"factory/use_test.go", samePackage, "Open[int,model.Item]"},
 		{"factory/use_test.go", samePackage, "c.Method"},
 	} {

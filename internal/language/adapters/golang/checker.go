@@ -188,7 +188,24 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 			frame.Operands[i] = structuralType(at.Path, arg)
 		}
 	}
-	return methods.projectedValue(target.Path, sig.Results[slot], false, ir.TypeMapper{frame})
+	bindings := ir.TypeMapper{frame}
+	if fn == nil && (target.Path != owner.Path || decl.Parent != owner.Declaration) {
+		// +spec=Selection.Index stops at the receiver of the field. A
+		// defined type may reorder arguments on the way to its declaration.
+		// +link=component://docs/compiler.md#不完整的泛型结果
+		use := c.index.Files[at.Path]
+		lookup := goSelector{use: &use, name: decl.Name, files: c.index.Files, methods: methods, project: true}
+		root := goSelection{Ref: owner, frame: &frame, fieldsOnly: true}
+		matches, _, err := lookup.direct(c.ctx, root)
+		if err != nil {
+			return ir.Type{}, err
+		}
+		if len(matches) != 1 || matches[0].Ref != target || matches[0].frame == nil {
+			return ir.Type{}, nil
+		}
+		bindings = matches[0].mapper()
+	}
+	return methods.projectedValue(target.Path, sig.Results[slot], false, bindings)
 }
 
 // +spec=The use site belongs to one package view. The parameter slot
