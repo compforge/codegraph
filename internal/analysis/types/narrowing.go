@@ -57,11 +57,7 @@ func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 func hasReceiverSource(g *ir.Graph, at ir.SourceLocation) bool {
 	decl := g.Names[at].ValueSite
 	flow := g.Scope.Files[decl.Path].Values
-	if flow.HasOperand(decl.Span) {
-		expr := flow.Values[decl.Span]
-		return expr.Intrinsic != ir.Unknown || len(expr.Layers) != 0
-	}
-	return len(g.ValueSources(at)) != 0
+	return flow.HasOperand(decl.Span) || len(g.ValueSources(at)) != 0
 }
 
 // Refinement evaluates member predicates using the language's bound facts.

@@ -114,9 +114,7 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType, _ 
 			return nil, nil
 		}
 		expr = f.Values.Values[site.Span]
-		if site.Role == ir.DeclarationType && expr.InitializerOnly {
-			return nil, nil
-		}
+
 	}
 	switch expr.Op {
 	case ir.ValueName:

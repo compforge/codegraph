@@ -98,11 +98,7 @@ func (r *callableResolver) copies(at ir.SourceLocation, blocked bool) (ir.Callab
 	}
 	// A lexical alias can be outside this CFG, for example an exported
 	// constant. Mutable writes have no such fallback through the declaration.
-	site := g.Names[at].ValueSite
-	if flow := g.Scope.Files[site.Path].Values; flow != nil && flow.Values[site.Span].InitializerOnly {
-		return ir.CallableBinding{}, nil
-	}
-	return r.operand(site)
+	return r.operand(g.Names[at].ValueSite)
 }
 
 // +spec=A flow join needs evidence from every alternative. Deduplicate
@@ -163,11 +159,7 @@ func (r *callableResolver) operand(at ir.SourceLocation) (ir.CallableBinding, er
 			b.Targets = []bindingTarget{{Ref: ir.DeclarationRef(at.Path, i), Confidence: ir.Constrained}}
 		}
 	case ir.AliasValue:
-		if !expr.Nullable {
-			b, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
-		}
-	case ir.ChoiceValue:
-		b, err = r.join(at.Path, []ir.Span{expr.Input, expr.Alternative})
+		b, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
 	case ir.ValueName, ir.MemberValue:
 		name, known := r.graph.Names[at]
 		if !known && expr.Op == ir.MemberValue && expr.Selector.End != 0 {

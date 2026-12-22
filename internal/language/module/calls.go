@@ -145,11 +145,5 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 		match.Confidence = match.Confidence.Weaker(ir.Constrained)
 		return []bindingTarget{match.BindingTarget}, nil
 	}
-	if f.Values != nil && d.Kind == "field" {
-		if at, ok := f.Values.FieldInitializers[d.NameSpan]; ok {
-			b, err := r.operand(ir.SourceLocation{Path: f.Path, Span: at})
-			return b.Targets, err
-		}
-	}
 	return nil, nil
 }

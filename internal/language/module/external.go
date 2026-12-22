@@ -37,8 +37,6 @@ type externalUses struct {
 	forwarded    map[ir.ImportSite]ir.ExternalSymbol
 	lexical      *ir.SymbolTable
 	environment  Environment
-	values       *ir.ValueFlow
-	receivers    map[ir.Span]ir.Span
 }
 
 func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal func(string, bool) bool) ir.ExternalUses {
@@ -46,7 +44,7 @@ func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal 
 		env.Declarations = nil
 	}
 	project := hasManifest(scope.Files, f, env.Manifest)
-	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env, values: f.Values, receivers: f.MemberReceivers}
+	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env}
 	for i, imp := range f.Imports {
 		if _, mapped := scope.Resolution.Import(f, imp); mapped || imp.Dynamic || imp.Relative > 0 {
 			continue
@@ -125,42 +123,6 @@ func (e externalUses) origin(name, receiver string, span ir.Span, space ir.Bindi
 	return pkg.OriginUnknown
 }
 
-// +spec=A library call can yield a repository value. Keep the call itself
-// external while admitting selectors on its result for type-directed lookup.
-// +link=component://docs/analysis.md#库签名实例化
-func (e externalUses) onLibraryResult(selector ir.Span) bool {
-	if e.values == nil {
-		return false
-	}
-	projected := false
-	at := e.receivers[selector]
-	for at.End > at.Start {
-		expr := e.values.Values[at]
-		switch expr.Op {
-		case ir.IndexedValue, ir.ElementValue:
-			projected = true
-		case ir.MethodResult:
-			if root := e.values.Values[expr.Input]; root.Op == ir.IntrinsicValue {
-				result := e.environment.Library.Types[root.Intrinsic].Methods[expr.Name].Result()
-				// A modeled index still needs a matching key at each use.
-				return e.environment.Library.Index(result) != nil || projected && wrappedBy(result, ir.ArrayLayer)
-			}
-			result := e.environment.Library.Layers[ir.ArrayLayer].Methods[expr.Name].Result()
-			if result.Parameter.Model && len(result.Layers) == 0 {
-				projected = true
-			}
-		case ir.AliasValue, ir.MemberValue:
-		default:
-			return false
-		}
-		if expr.Input.End <= expr.Input.Start || expr.Input.End-expr.Input.Start >= at.End-at.Start {
-			break
-		}
-		at = expr.Input
-	}
-	return false
-}
-
 func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
 	if c.CalleeExpression.End != 0 {
 		return pkg.OriginUnknown
@@ -170,9 +132,6 @@ func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
 		if b := d.Globals[c.Name]; b.Call == "" && b.Construct == "" {
 			return pkg.OriginUnknown
 		}
-	}
-	if origin.OutsideRepository() && e.onLibraryResult(c.NameSpan) {
-		return pkg.OriginUnknown
 	}
 	return origin
 }
@@ -190,11 +149,7 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 	if r.Member && r.Receiver == "" {
 		return pkg.OriginUnknown
 	}
-	origin := e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), r.TypeQuery)
-	if origin.OutsideRepository() && e.onLibraryResult(r.Span) {
-		return pkg.OriginUnknown
-	}
-	return origin
+	return e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), r.TypeQuery)
 }
 
 func (e externalUses) TypeRelation(h ir.TypeRelation) bool {

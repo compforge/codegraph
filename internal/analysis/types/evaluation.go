@@ -10,7 +10,6 @@ type Evaluation struct {
 	Apparent         func(ir.Type) (ir.Type, error)
 	Properties       func(ir.Type) (map[string]bool, error)
 	DirectProperties func(ir.Type) map[string]bool
-	DeclaredLayers   func(ir.Type, string) ([]ir.TypeLayer, error)
 	Domain           func(ir.Type, string) ([]ir.Literal, error)
 	Member           func(ir.Type, string) (ir.Type, error)
 	active           map[evaluationKey]bool
@@ -56,7 +55,7 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 		if err != nil || !result.Known() {
 			return ir.Type{}, err
 		}
-		return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
+		return wrap(result, t, t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
 	}
 	if op != ir.NonNullableType && (base.Parameter.Owner.Path != "" || base.Compound != nil) {
 		base, err = e.Apparent(base)
@@ -72,7 +71,7 @@ func (e *Evaluation) Resolve(t ir.Type) (ir.Type, error) {
 	if err != nil || !result.Known() {
 		return ir.Type{}, err
 	}
-	return Wrap(result, modifiers(t), t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
+	return wrap(result, t, t.Confidence.Weaker(base.Confidence).Weaker(ir.Constrained)), nil
 }
 
 func (e *Evaluation) resolvedArgument(app ir.Type, slot int) (ir.Type, error) {
@@ -121,7 +120,7 @@ func (e *Evaluation) resolveParts(t ir.Type) (ir.Type, error) {
 		parts[i] = resolved
 	}
 	if parts != nil {
-		t = Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence)
+		t = wrap(Compose(t.Compound.Kind, parts), t, t.Confidence)
 	}
 	return e.reduceIntersection(t)
 }
@@ -135,7 +134,7 @@ func (e *Evaluation) apply(application, t ir.Type) (ir.Type, error) {
 			return ir.Type{}, err
 		}
 		rules := ir.MemberRules{Filters: []ir.MemberFilter{filter}}
-		return Wrap(t, ir.ValueExpr{MemberRules: rules}, confidence), nil
+		return wrap(t, ir.Type{MemberRules: rules}, confidence), nil
 	case ir.MemberType:
 		return e.Member(t, op.Member)
 	case ir.PositionType:
@@ -187,5 +186,5 @@ func Awaited(t ir.Type, charge func(int) error) (ir.Type, error) {
 		}
 		parts[i] = next
 	}
-	return Wrap(Join(parts), modifiers(t), t.Confidence), nil
+	return wrap(Join(parts), t, t.Confidence), nil
 }

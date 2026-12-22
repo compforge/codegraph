@@ -8,21 +8,17 @@ import (
 
 // Rebuilding a type after substitution, projection or bound lookup must
 // retain the same outer modifiers as the original annotation.
-func modifiers(t ir.Type) ir.ValueExpr {
-	return ir.ValueExpr{Nullable: t.Nullable, Layers: t.Layers, MemberRules: t.MemberRules}
-}
-
-func Wrap(t ir.Type, expr ir.ValueExpr, confidence ir.Confidence) ir.Type {
+func wrap(t, outer ir.Type, confidence ir.Confidence) ir.Type {
 	// Filtering the container itself says nothing about its elements.
-	if (len(expr.Filters) != 0 || expr.Presence != ir.DeclaredPresence) && len(t.Layers) != 0 {
+	if (len(outer.Filters) != 0 || outer.Presence != ir.DeclaredPresence) && len(t.Layers) != 0 {
 		return ir.Type{}
 	}
-	if expr.Presence != ir.DeclaredPresence {
-		t.Presence = expr.Presence
+	if outer.Presence != ir.DeclaredPresence {
+		t.Presence = outer.Presence
 	}
-	t.Nullable = t.Nullable || expr.Nullable
-	t.Filters = slices.Concat(expr.Filters, t.Filters)
-	t.Layers = slices.Concat(expr.Layers, t.Layers)
+	t.Nullable = t.Nullable || outer.Nullable
+	t.Filters = slices.Concat(outer.Filters, t.Filters)
+	t.Layers = slices.Concat(outer.Layers, t.Layers)
 	t.Confidence = t.Confidence.Weaker(confidence)
 	return t
 }
@@ -75,13 +71,19 @@ func Compose(kind ir.CompositionKind, parts []ir.Type) ir.Type {
 	return ir.Type{Fresh: fresh, Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: parts}, Layers: common, Confidence: confidence}
 }
 
+type ArrayOperand struct {
+	Type   ir.Type
+	Spread bool
+}
+
 // ArrayLiteral consumes one type per operand, ignoring only proven empty
 // spreads. All other spreads must have an element type.
-func (p Projection) ArrayLiteral(elements []ir.ArrayElement, operands []ir.Type) (ir.Type, error) {
+func (p Projection) ArrayLiteral(operands []ArrayOperand) (ir.Type, error) {
 	confidence := ir.Constrained
-	parts := operands[:0]
-	for i, t := range operands {
-		if elements[i].Spread {
+	parts := make([]ir.Type, 0, len(operands))
+	for _, operand := range operands {
+		t := operand.Type
+		if operand.Spread {
 			if emptyArray(t) {
 				confidence = confidence.Weaker(t.Confidence)
 				continue
@@ -131,7 +133,7 @@ func (p Projection) restrictRuntime(t ir.Type, allowed ir.RuntimeKinds) (ir.Type
 			return ir.Type{}, err
 		}
 		if !result.IsNever() {
-			return Wrap(result, modifiers(t), t.Confidence), nil
+			return wrap(result, t, t.Confidence), nil
 		}
 	} else if t.IsUnknown() || p.Library.IsDynamic(t) {
 		// Only an exact category supplies a new shape. An exclusion

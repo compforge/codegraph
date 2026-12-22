@@ -58,18 +58,10 @@ type FlowVariable struct {
 // A guard relates a predicate to the storage tested by this branch.
 // Operand identifies a call, class or constant expression before name and type binding.
 type Guard struct {
-	AfterCall *ReturnGuard
-	Variable  FlowVariable
-	Operand   Span
-	Dispatch  *FlowSwitch // ordered labels must all bind before refining the selector
+	Variable FlowVariable
+	Operand  Span
+	Dispatch *FlowSwitch // ordered labels must all bind before refining the selector
 	Predicate
-}
-
-// ReturnGuard defers a statement's argument test until the callable
-// selects the asserted slot. An ordinary call contributes no guard.
-type ReturnGuard struct {
-	Call Span
-	Slot int
 }
 
 type Literal struct {

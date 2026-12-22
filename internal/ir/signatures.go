@@ -7,7 +7,6 @@ package ir
 // +link=component://docs/analysis.md#按需读取签名
 type Signature struct {
 	Parameters []Type // fixed positions
-	Rest       *Type  // nil for a closed list, an unknown type for an unresolved tail
 	Results    []Type
 	// InferenceConstraints are grouped by the declaration's type parameter slot.
 	InferenceConstraints SlotConstraints

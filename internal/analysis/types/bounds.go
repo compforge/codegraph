@@ -24,7 +24,7 @@ func ApparentType(t ir.Type, read func(ir.ExpressionKey) (ir.TypeSet, bool), cha
 		if len(bound) != 1 {
 			return ir.Type{}, nil
 		}
-		return Wrap(bound[0], modifiers(t), t.Confidence.Weaker(ir.Constrained)), nil
+		return wrap(bound[0], t, t.Confidence.Weaker(ir.Constrained)), nil
 	}
 	if t.Compound == nil {
 		return t, nil
@@ -49,5 +49,5 @@ func ApparentType(t ir.Type, read func(ir.ExpressionKey) (ir.TypeSet, bool), cha
 	if parts == nil {
 		return t, nil
 	}
-	return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
+	return wrap(Compose(t.Compound.Kind, parts), t, t.Confidence), nil
 }

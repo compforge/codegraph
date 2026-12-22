@@ -46,11 +46,6 @@ func (x *Index) MemberDocuments(ctx context.Context) (MemberDocuments, error) {
 		if f.Values == nil {
 			continue
 		}
-		for _, object := range f.Values.Objects {
-			for name := range object {
-				docs.add(name, path)
-			}
-		}
 		for _, literal := range f.Values.Literals {
 			for name := range literal.Fields {
 				docs.add(name, path)

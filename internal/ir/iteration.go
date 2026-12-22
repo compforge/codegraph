@@ -27,11 +27,3 @@ type IterationState struct {
 	Parameter       int
 	WhenOmitted     IterationMode
 }
-
-// TypePredicate names the argument constrained by a call. The type
-// is always interpreted in the declaration's scope.
-type TypePredicate struct {
-	Kind      PredicateKind // TypeTest for a boolean result, Assertion or Truthiness for a normal return.
-	Parameter int
-	Type      ValueExpr
-}

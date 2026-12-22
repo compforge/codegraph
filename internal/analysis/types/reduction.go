@@ -139,7 +139,7 @@ func (e *Evaluation) reduceIntersection(t ir.Type) (ir.Type, error) {
 		}
 	}
 	if onlyScalars && primitive.Known() {
-		return Wrap(primitive, modifiers(t), t.Confidence), nil
+		return wrap(primitive, t, t.Confidence), nil
 	}
 	if len(objects) < 2 {
 		return t, nil

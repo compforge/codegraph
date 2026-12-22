@@ -49,7 +49,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 			if err != nil || !arg.Known() {
 				return ir.Type{}, err
 			}
-			return Wrap(arg, modifiers(t), t.Confidence.Weaker(ir.Constrained)), nil
+			return wrap(arg, t, t.Confidence.Weaker(ir.Constrained)), nil
 		}
 		return t, nil
 	}
@@ -67,7 +67,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 		if len(parts) != len(t.Compound.Parts) {
 			return ir.Type{}, nil
 		}
-		return Wrap(Compose(t.Compound.Kind, parts), modifiers(t), t.Confidence), nil
+		return wrap(Compose(t.Compound.Kind, parts), t, t.Confidence), nil
 	}
 	if t.Application.Path != "" && len(t.Operands) > 0 {
 		if err := charge(len(t.Operands)); err != nil {

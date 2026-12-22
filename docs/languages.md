@@ -758,6 +758,10 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(env.Project)
 - 源码、仓内清单和显式导入决定仍由构图方提供。[仓内入口](compiler.md#编译器提供的接收者类型)随每轮构建重算。
   生成器不会复制完整的 `tsconfig`。checker 对整个构建生效，下面的 `Root` 只限定声明摘要。
 
+**重载解析。** 使用函数或方法的重载时，通过 `tsgo.New(env.Project)` 给 checker 提供声明文件。
+`TypeScriptDeclarations` 中的 `Overloads` 和 `Options` 仍参与摘要的校验、复制和预算计算。
+单独传入这些摘要字段不能为调用点选择重载。[SDK 测试](../semantics/typescript/tsgo/provider_test.go)覆盖省略参数、空对象、字面量和动态选项。
+
 **只使用声明摘要。** 不传 `--environment` 时，输出格式保持不变。
 
 ```go
@@ -857,7 +861,7 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 `Extract<T[K], (...args: any[]) => any>` 对可调用成员的筛选。更窄的条件、展开、显式类型实参、
 动态键和缺少证明的成员不提供这条上下文。旧摘要缺少这两项信息时仍可读取，重新生成后才能启用推导。
 
-重载结果的比较也区分必选属性、可选属性及其形参契约。重新生成摘要即可保留以下调用信息。
+以下规则说明生成器如何记录重载元数据，以及旧版摘要分析的回归目标。当前调用点的选择以 checker 读取的声明文件为准。
 
 - 重载返回类型不一致时，按实参数量筛选。若省略可选尾参时已有同一声明块内更早的签名接受完全相同的参数类型，
   生成器会排除后一签名在该参数数量上的重复匹配。泛型、rest 和显式 this 不参与这项简化。可能调整优先级的特化签名保留原有参数范围。
