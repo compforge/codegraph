@@ -167,3 +167,64 @@ func TestGoResultTypeDeclarationContext(t *testing.T) {
 	}
 	check(1)
 }
+
+// +case=A callable's written result stays local while its source is
+// missing. Admitting that source adds the method without losing local edges.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoTypedMethodValuePartialCompilation(t *testing.T) {
+	const src = `package app
+import ("vendor.example/sdk"; "example.org/model")
+func Use(ext sdk.Client) {
+ var original func() model.Local = ext.Open
+ load := (original)
+ original().Save()
+ _ = load().Name
+ load().Missing()
+}`
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		b, _, err := buildTestBuilder(t.Context(), "typed", []codegraph.Document{
+			{Path: "app/use.go", Content: []byte(src)},
+			{Path: "model/model.go", Content: []byte("package model; type Local struct{Name string};func(Local) Save(){}")},
+		}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(loaded bool) {
+			t.Helper()
+			g := b.Result()
+			want := map[string]string{"calls Local.Save": "model/model.go", "reads Local.Name": "model/model.go"}
+			var open bool
+			for _, edge := range g.Relations() {
+				if edge.Location.Path != "app/use.go" || edge.Kind != codegraph.Calls && edge.Kind != codegraph.Reads {
+					continue
+				}
+				n, _ := g.Node(edge.Target)
+				if n.Location.Path == "sdk/client.go" && n.QualifiedName == "Client.Open" {
+					open = open || edge.Kind == codegraph.Calls
+					continue
+				}
+				key := string(edge.Kind) + " " + n.QualifiedName
+				if want[key] != n.Location.Path || edge.Confidence != codegraph.Constrained {
+					t.Fatal(level, edge, n)
+				}
+				checkDependencyEvidence(t, g, edge.ID)
+				delete(want, key)
+			}
+			if len(want) != 0 || loaded != open {
+				t.Fatalf("%s loaded=%v missing=%v Open=%v", level, loaded, want, open)
+			}
+			gaps := g.Report().Diagnostics
+			if len(gaps) != 1 || gaps[0].Code != "dynamic_call" || gaps[0].Location.Line != 8 {
+				t.Fatal(level, gaps)
+			}
+		}
+		check(false)
+		_, err = addDocumentsSync(b, t.Context(),
+			codegraph.Document{Path: "sdk/go.mod", Content: []byte("module vendor.example/sdk\n")},
+			codegraph.Document{Path: "sdk/client.go", Content: []byte(`package sdk; import "example.org/model"; type Client struct{};func(Client) Open() model.Local {panic(0)}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+	}
+}

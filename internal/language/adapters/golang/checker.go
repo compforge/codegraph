@@ -78,8 +78,24 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	if err := g.Values.Charge(len(members)); err != nil {
 		return false, err
 	}
-	g.Selections[at] = ir.Selection{Known: true, Members: members}
+	g.Selections[at] = ir.Selection{Known: true, Members: members, Receiver: c.receiverType(selection.Recv())}
 	return true, nil
+}
+
+// The receiver of a promoted member and the member's declaring type
+// may be different. Retain the SDK expression's own named type in IR.
+func (c *selectorChecker) receiverType(t types.Type) ir.Type {
+	t = types.Unalias(t)
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	if named, ok := t.(*types.Named); ok {
+		ref := c.decls[named.Obj().Pos()]
+		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
+			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
+		}
+	}
+	return ir.Type{}
 }
 
 // +spec=An import must resolve to one admitted production package. Neither

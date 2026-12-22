@@ -121,12 +121,14 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 				}
 				return nil
 			}
-		}
-		// A stable method value has the same selector site as its source.
-		// Keep the site even when syntax alone cannot type the receiver.
-		if sel, ok := assignments.stableSource(callee).(*ast.SelectorExpr); ok {
-			// A qualified function still binds at the call through its alias.
-			if id, ok := sel.X.(*ast.Ident); !ok || id.Obj != nil {
+			// +spec=Follow explicit signatures through copies even if the
+			// method supplying the value belongs to an unavailable package.
+			// +link=component://docs/compiler.md#go-成员选择
+			if sel, ok := assignments.stableSource(id).(*ast.SelectorExpr); ok {
+				origins := goObjectTypeExpressions(id, assignments, map[*ast.Object]bool{})
+				if len(origins) == 1 && origins[0].IsType {
+					return projectResult([]*GoType{describe(origins[0].Expr)}, slot)
+				}
 				callee = sel
 			}
 		}
@@ -168,12 +170,16 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		default:
 			inputs = value(callee)
 		}
-		if len(inputs) == 0 {
-			return nil
-		}
-		return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
+		return projectResult(inputs, slot)
 	}
 	return value(expr)
+}
+
+func projectResult(inputs []*GoType, slot int) []*GoType {
+	if len(inputs) == 0 {
+		return nil
+	}
+	return []*GoType{{Kind: "result", Inputs: inputs, Result: slot, Target: -1}}
 }
 
 func (b goBindings) importsSlices(name string) bool {

@@ -569,10 +569,17 @@ func Run(c box.Client, b box.Box[svc.Item], in <-chan box.Client) {
  cursor := c.Remote
  cursor = cursor.Next()
  cursor.Send()
+ fromVariable := client.Open
+ fromVariable().Send()
+ fromParens := (client).Open
+ fromParens().Send()
+ fromPackage := factory.Open
+ fromPackage().Send()
  func(){
   c.Remote.Send()
  }()
 }`)},
+		{Path: "app/client.go", Content: []byte(`package app; import "example.org/box"; var client box.Client`)},
 		{Path: "box/client.go", Content: []byte(`package box
 import svc "vendor.example/sdk"
 type Client struct{Remote svc.Item; List []svc.Item; Unknown Missing}
@@ -581,6 +588,7 @@ func (Client) Pair() (int, svc.Item) { panic(0) }
 type Box[T any] struct{Item T}`)},
 		{Path: "factory/make.go", Content: []byte(`package factory
 import ("example.org/box"; svc "vendor.example/sdk")
+func Open() svc.Item {panic(0)}
 func Make() box.Box[svc.Item]{panic(0)}`)},
 		{Path: "local/item.go", Content: []byte("package local; type Item struct{}; func(Item) Save(){}")},
 	}
@@ -606,7 +614,7 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 				external += group.Count
 			}
 		}
-		if level == cg.O2 && external < 10 {
+		if level == cg.O2 && external < 13 {
 			t.Errorf("external uses: %+v", r.Analysis.Resolutions)
 		}
 		var local, reads, opens, pairs int
@@ -625,7 +633,7 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 				reads++
 			}
 		}
-		if local != 1 || reads != 4 || opens != 2 || pairs != 1 {
+		if local != 1 || reads != 4 || opens != 4 || pairs != 1 {
 			t.Errorf("%s local calls %d, field reads %d, Open %d, Pair %d", level, local, reads, opens, pairs)
 		}
 	}

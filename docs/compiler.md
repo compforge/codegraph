@@ -175,6 +175,9 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 [Go 适配器](../internal/language/adapters/golang/checker.go)在本轮包视图内运行 `go/types`。
 例如 `(<-jobs).Run()` 的接收者类型来自 channel 的元素。checker 在 `Info.Selections` 中给出
 所选字段或方法，适配器按物理文件和字节位置关联已有声明，沿用 `ir.Selection` 供引用和调用共享。
+当 `Selection.Recv()` 能定位到仓内具名类型时，`Receiver.Symbol` 记录这个类型的声明身份。
+例如 `Item` 嵌入 `Base`，通过 `*Item` 调用提升方法 `Save` 时，接收者符号指向 `Item`，
+成员目标指向 `Base.Save`。接收者符号只表示具名类型的身份，指针层次和实例化参数仍由 Go SDK 解释。
 同一源码位置对应多个字段归属时，例如 `A, B struct{ Value int }` 中的 `Value`，
 仍需沿接收者定位。嵌入字段按选择路径判断提升。
 
@@ -186,7 +189,9 @@ Go 的接口方法集会把签名相同的同名方法合为一个。假设接�
 
 对 `(<-in).Open().Send()`，即使单文件语法没有提供接收者类型，适配器也会保留 `Open` 的位置。
 若 SDK 在本轮材料中选中了方法，结果推导就能读取对应签名，在声明文件的导入环境中解释返回值。
-即使缺少外部 SDK 的源码，也能区分已知的仓外返回类型和仍待补入的仓内类型。
+当局部变量写明了函数类型，例如 `var load func() model.Local = ext.Open`，
+即使缺少 `ext` 的源码，`load` 和它的局部复制仍能从签名取得返回类型。
+补入源码后，调用还可关联到 `Open` 的声明。见[结果类型与补料用例](../tests/semantics/go_result_types_test.go)。
 
 单文件 Facts 脱离语法树。第一次查询包时，适配器从接纳的源码重建本轮 `token.FileSet` 中的语法树。
 导入沿本轮绑定的唯一 Package 解析。普通源码和导入方只看生产文件，同包测试可同时使用生产声明。
