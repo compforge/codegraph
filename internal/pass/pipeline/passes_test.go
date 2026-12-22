@@ -1143,6 +1143,11 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		if step.name != "inference" {
 			continue
 		}
+		// A declaration proof needs no receiver task. Only the builtin
+		// receiver has a value. An unsupported proof stays unobserved.
+		if c.Values.Len() != 1 {
+			t.Fatalf("expected only the provider's builtin receiver, got %d expression facts", c.Values.Len())
+		}
 		start := strings.LastIndex(local, "trim")
 		selected := c.Selections[ir.SourceLocation{Path: "a.ts", Span: ir.Span{Start: start, End: start + 4}}]
 		if !selected.Known || len(selected.Members) != 1 || len(c.Calls["a.ts"]) != 0 {

@@ -23,7 +23,7 @@
 | `Factory` 从哪个文件导入，最终指向哪个声明 | `Index.Modules`、`Index.Exports`、`Index.BoundImports` | [模块导出表](#模块导出表)与[导入绑定](#从导入项到使用位置) |
 | `await Factory.open()` 的结果是什么类型 | `Signatures`、`Values` | [表达式与类型](#表达式值类型与绑定) |
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
-| 表达式类型与成员选择相互依赖时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
+| 表达式之间的依赖成环时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
 
 [共享索引](ir.md#共享索引)给出各类事实的身份与生命周期。分析规则只读取本轮材料与已有证据。
 [依赖发现与细化](#依赖发现与细化)按使用位置汇集候选，分别判断每个目标的使用角色。
@@ -423,7 +423,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 不能证明运行时对象流向，也不会自动生成公共依赖边。
 
 [Inference](../internal/analysis/inference/inference.go) 按需求解声明签名所需的类型别名、候选接收者和调用注解可达的表达式。
-当输入增加候选或证据变强时，工作队列重新计算读取该事实的表达式或成员选择，直到收敛。
+当输入增加候选或证据变强时，工作队列重新计算读取该事实的表达式，直到收敛。
 无独立依据的环得到空候选集。`Lookup` 区分已求值但无证据和从未求值。
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 为表达式和成员分析的每次任务执行及每个产出候选计费，`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`BuildReport.Analysis` 分别记录实际消耗。
@@ -1186,7 +1186,7 @@ define<Row>({ run: item => item.save() })
 
 若 `a` 与 `b` 分别为 `Map<string, Row>` 和 `ReadonlyMap<string, Other>`，
 `(flag ? a : b).get(key)` 的每个候选接收者都支持库方法 `get`。
-[成员选择](../internal/analysis/inference/inference.go)保留各分支及各自的类型实参。
+[成员选择](../internal/analysis/inference/members.go)保留各分支及各自的类型实参。
 [调用推导](../internal/language/module/library.go)按当前需求分别计算返回类型、回调上下文或泛型实参，再合并结果。
 在这里可以继续查找两种值共有的成员。任何一支缺少结果类型都不能单独取另一支。
 仓内自定义的同名方法不参与库签名投影。与此不同，`(Row | Other)[]` 只有一个数组接收者。
@@ -1353,7 +1353,7 @@ function run(flag: boolean) {
 
 1. [成员值流](#成员值流)记录每个根绑定发生过写入的键。只在当前键或动态键可能被写入时回查前驱，
    这样其他属性的写入不会阻断闭包中的读取。
-2. [联合求解](../internal/analysis/inference/inference.go)把到达写入附在读取位置的 `Selection` 上。
+2. 历史设计把到达写入附在读取位置的 `Selection` 上。
    直接调用、方法复制和返回类型推导共用这份事实。展开对象时保留展开位置的来源。
 3. [调用解析](../internal/language/module/calls.go)沿右值回到函数声明，合并每条可达路径。
    某条路径仍可能读到初始值时，还需检查字面量属性或展开来源。任一来源不明时保留调用缺口。
@@ -1416,7 +1416,7 @@ run({ execute: save })
 
 `store().visit(row => row.save())` 中，`store()` 的结果类型从函数流向调用方，
 `row` 的期望类型（Expected Type）则从 `visit` 的形参签名流向实参中的回调。
-两个方向在同一轮 [Inference](../internal/analysis/inference/inference.go) 中按需求解。
+当前两个方向的类型信息均由 [TypeScript checker](compiler.md#编译器提供的接收者类型) 处理。
 `store` 的返回类型既可以是具名接口，也可以是内联对象类型 `{ visit(fn: (row: Row) => void): void }`。
 两者都需要前端保留方法的形参和返回签名。
 嵌套对象内的泛型方法也能提供签名。对 `Handler<T>.handle<U>(box: Box<U>, value: T)`，
@@ -1531,9 +1531,10 @@ const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 先检查已绑定的包身份，再决定走名称绑定或成员选择。Go 的 [签名提取](../internal/language/adapters/golang/extract_signatures.go)
 保留上游给出的顺序，[签名解析](../internal/language/adapters/golang/signatures.go)在本轮材料中确定类型身份。
 
-TypeScript 的 类型注解 在定义位置解释。
-链式表达式可能需要先查找中间成员才能求出下一步的接收者类型，这部分查找留在求值的固定点内。
-Go 在 `inference` 推导接收者类型，再由独立的 `members` 确定成员。Python、TS 和 TSX 在 `inference` 中联合求解这两类事实。读取属性、写入属性、调用方法各自过滤合法目标。
+Go 在 `inference` 推导接收者类型，再由独立的 `members` 确定成员。
+Python 在 `inference` 内先求出接收者类型，再按稳定的类型查找成员。
+TS 和 TSX 由 checker 处理链式表达式，适配器将成员声明的位置映射为仓内目标。
+读取属性、写入属性、调用方法各自过滤合法目标。
 当语言只有构造器、参数注解或动态调用线索时，调用阶段仍由语言规则解释这些线索。
 
 ## 函数摘要
@@ -1622,49 +1623,30 @@ flatMap 对每条联合类型分支展开一层数组，标量成为单个元素
 
 [Worklist](../internal/analysis/fixpoint/worklist.go) 负责按首次入队顺序调度、合并重复通知、检查取消和传递错误。
 每次求解使用独立的队列。相同基本块、表达式或导出事实复用同一个任务，任务直接携带本轮状态。
-控制流和导出链接有已知的传播方向。求值过程中才发现的依赖由 [Solver](../internal/analysis/fixpoint/solver.go) 跟踪。
+控制流和导出链接有已知的传播方向。[表达式求解器](../internal/analysis/inference/inference.go)在求值时发现依赖。
+即使第一次读取的输入还没有类型，求解器也会登记读者。只有输入新增候选或证据增强时才重新调度读者。
+已收敛的表达式直接复用缓存，仍然保留输入位置。
 
-**Pass 决定何时开始求解，Analysis 定义如何推导事实，Solver 决定下一步执行哪个任务。**
-`inference` 将表达式类型和成员选择作为两种事实共同求解。每个任务对应一种分析在一个位置的计算。
-读取一个还没有答案的事实，也会登记依赖并调度它的生产者。只有生产者报告变化，求解器才唤醒它的读者。
-已经收敛的事实可以直接复用。`references` 和 `calls` 在求解结束后各执行一次。
+例如 Python 的 `alias = item` 和 `alias.save()`。如果 `item` 是带类型注解的参数，
+求值从 `alias` 沿赋值回到参数。接收者类型收敛后，[成员查找](../internal/analysis/inference/members.go)
+才查询 `save`。引用和调用共享选择结果。查不到成员的已知接收者也可阻止同名猜测。
+最后一次查找失败或取消时，本批次新求出的表达式和成员选择都不写入图。
+[推导测试](../internal/analysis/inference/inference_test.go)覆盖循环、重复读取、缓存和批次失败。
 
-以 `if (x instanceof Holder) x.job.Run()` 为例，`Holder.job` 的声明类型为 `Job`。
-
-```text
-guard operands → flow conditions
-                       ↓
-                  type narrowing
-                       ↓
-inference         type(x) = Holder
-                       ↓
-                  select(x.job) = Holder.job
-                       ↓
-                  type(x.job) = Job
-                       ↓
-                  select(x.job.Run) = Job.Run
-                       ↓
-references → calls → discover uses → roles → lower dependencies
-```
-
-箭头表示事实如何传给读者。表达式分析需要成员声明，成员分析也需要表达式类型。
-`O1` 和 `O2` 从本轮选中的成员使用和调用注解出发，按需发现这些依赖。`O0` 跳过求解。
-模块语言的成员规则要求接收者类型唯一，同一类型的证据可以增强。已知接收者上查不到成员也是确定的结果，可以阻止同名猜测。
-[联合推导测试](../internal/analysis/inference/inference_test.go)覆盖带环的证据增强、无关任务不重跑，以及预算不足或取消时两类事实一起丢弃。
+TS 和 TSX 的成员声明可以直接来自 SDK。提供方只返回类型时，适配器用该类型查找成员，
+无需将接收者放进表达式工作队列。Go 的方法集和嵌入关系由 Go 适配器处理。
 
 | 分析 | 任务及初始来源 | 再次调度的条件 | 预算 |
 |---|---|---|---|
 | [前向数据流](../internal/analysis/flow/dataflow.go) | 从各执行入口出发的基本块 | 后继块首次可达，或合并后入口状态改变 | FlowSteps |
-| [联合推导](../internal/analysis/inference/inference.go) | 声明类型、表达式、期望类型、函数结果或成员位置 | 新类型、成员选择或增强的证据唤醒已登记的读者 | TypeSteps |
+| [表达式推导](../internal/analysis/inference/inference.go) | 适配器请求的表达式及其操作数 | 新类型或增强的证据唤醒已登记的读者 | TypeSteps |
 | [导出链接](../internal/analysis/binding/exports.go) | 从导出项和声明开始，沿转导出规则传播 | 首次发现某个目标或证据增强 | Evidence 按规则和不同的事实计数 |
 
 一个任务等待执行时可以收到多次通知。它执行时直接读取最新状态，所以只需排队一次。
 执行前先移除待处理标记，这样即使一个基本块的后继是它自己，回边带来的变化也能触发下一轮。
 导出表的候选顺序取决于事实的首次发现顺序，证据增强只更新原位置。
 
-一种表达式可以依赖多个输入。例如 `left ?? right` 的两侧都能提供类型时，
-相同类型合并，其他情况保留为联合类型。求值规则在同一轮登记两个输入，任一输入变化都能重新唤醒它。
-语言适配器识别空值分支和词法接收者，成员解析与调用解析继续消费求解后的类型。
+例如 Python 的局部变量存在多条到达写入时，求值规则登记所有右值，任一输入变化都能重新唤醒读者。
 [分层评测](corpus.md#依赖覆盖)分别衡量能否找到依赖、识别调用和提供完整证据。
 
 每种分析都需要说明变化如何收敛。例如转导出的目标来自有限的声明，每份证据只能向更高的置信度移动。

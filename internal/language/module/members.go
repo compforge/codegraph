@@ -3,7 +3,6 @@ package module
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -12,7 +11,7 @@ import (
 // Resolve shadowing before selecting which kinds can supply the next type.
 // The checker selects source members directly. A provider supplying only a
 // receiver, or an adapter emitting value flow, still needs hierarchy lookup.
-func (v *valueResolver) selectProperty(t ir.Type, name string, _ inference.ReadType) (ir.Selection, error) {
+func (v *valueResolver) selectProperty(t ir.Type, name string) (ir.Selection, error) {
 	matches, err := v.lookupMembers(t, name)
 	if err != nil {
 		return ir.Selection{}, err
