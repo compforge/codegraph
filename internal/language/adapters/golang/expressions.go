@@ -85,7 +85,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	}
 	checker := newSelectorChecker(ctx, g.Index)
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
-		if selected, err := checker.project(g, ir.SourceLocation{Path: f.Path, Span: at}); err != nil || selected {
+		if selected, err := checker.project(g, ir.SourceLocation{Path: f.Path, Span: at}, limit); err != nil || selected {
 			return err
 		}
 		for _, hint := range hints {

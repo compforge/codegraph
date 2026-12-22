@@ -344,3 +344,97 @@ func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
 		t.Fatalf("expected atomic type budget failure, got %v", err)
 	}
 }
+
+// +case=The SDK flattens a method set. Every contributing declaration
+// must still have a cross-file dependency for both a call and a value.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInterfaceMethodOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		name, bases, receiver string
+		want                  []string
+	}{
+		{"forward", "A[int]; B", "lib.Both", []string{"A.Run", "B.Run"}},
+		{"reverse", "B; A[int]", "lib.Both", []string{"A.Run", "B.Run"}},
+		{"explicit", "A[int]; B; Run(int)", "lib.Both", []string{"Both.Run"}},
+		{"diamond", "Left; Right", "lib.Both", []string{"A.Run"}},
+		{"branch", "Local; Right", "lib.Both", []string{"Local.Run", "A.Run"}},
+		{"promoted", "A[int]; B", "*lib.Wrapper", []string{"A.Run", "B.Run"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := []codegraph.Document{
+				{Path: "lib/a.go", Content: []byte("package lib; type A[T any] interface{Run(T)}")},
+				{Path: "lib/b.go", Content: []byte("package lib; type B interface{Run(int)}")},
+				{Path: "lib/types.go", Content: []byte("package lib\n" +
+					"type Left interface{A[int]}\ntype Right interface{A[int]}\n" +
+					"type Local interface{A[int]; Run(int)}\n" +
+					"type Both interface{" + tc.bases + "}\ntype Wrapper struct{Both}")},
+				{Path: "app/use.go", Content: []byte("package app; import \"example.org/lib\"; func Use(in <-chan " + tc.receiver + "){ x := <-in; x.Run(1); _ = x.Run }")},
+			}
+			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+				g, _, err := codegraph.Build(t.Context(), "origins", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]bool{}
+				for _, name := range tc.want {
+					want["calls "+name] = true
+					want["reads "+name] = true
+				}
+				for _, edge := range g.Relations() {
+					if edge.Location.Path != "app/use.go" || edge.Kind != codegraph.Calls && edge.Kind != codegraph.Reads {
+						continue
+					}
+					n, _ := g.Node(edge.Target)
+					key := string(edge.Kind) + " " + n.QualifiedName
+					if !want[key] || edge.Confidence != codegraph.Constrained {
+						t.Fatalf("%s unexpected %s: %+v", level, key, edge)
+					}
+					basis := "receiver_type"
+					if n.QualifiedName != "Both.Run" {
+						basis = "inherited_method"
+					}
+					if edge.Kind == codegraph.Calls && (len(edge.Evidence) != 1 || edge.Evidence[0].Basis != basis) {
+						t.Fatal(edge)
+					}
+					delete(want, key)
+					checkDependencyEvidence(t, g, edge.ID)
+				}
+				if len(want) > 0 {
+					t.Errorf("%s missing %v", level, want)
+				}
+			}
+		})
+	}
+}
+
+// +case=Admitting another interface adds one source to the same selection.
+// An exhausted budget must preserve the previous publication.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInterfaceOriginBudget(t *testing.T) {
+	const use = "package app; type A interface{Run()}; type Both interface{A; B}; func Use(in <-chan Both){ (<-in).Run() }"
+	late := codegraph.Document{Path: "b.go", Content: []byte("package app; type B interface{Run()}")}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, steps := range []int{2, 3} {
+			opts := codegraph.Options{Level: level}
+			opts.Analysis.TypeSteps = steps
+			b, _, err := buildTestBuilder(t.Context(), "partial", []codegraph.Document{{Path: "use.go", Content: []byte(use)}}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := b.Result()
+			const calls = "MATCH (:Function {name:'Use'})-[:calls]->(:Method {name:'Run'}) RETURN 1"
+			if len(query(t, before, calls, nil)) != 1 {
+				t.Fatal(before.Report())
+			}
+			_, err = addDocumentsSync(b, t.Context(), late)
+			if steps == 2 {
+				var limit *codegraph.BuildBudgetError
+				if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || b.Result() != before {
+					t.Fatalf("%s expected atomic TypeSteps failure, got %v", level, err)
+				}
+			} else if err != nil || len(query(t, b.Result(), calls, nil)) != 2 {
+				t.Fatalf("%s expected both declarations after admission, got %v, %v", level, err, b.Report())
+			}
+		}
+	}
+}

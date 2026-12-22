@@ -147,7 +147,8 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 
 成员引用与调用优先使用 [go/types 的选择结果](compiler.md#go-成员选择)。
 例如 `Identity(row).Name` 可以通过推断的类型实参绑定到声明 `Row.Name`。
-Partial Compilation 只检查本轮接纳的包。未得到唯一声明时，适配器使用以下接收者线索。
+嵌入接口合并同一方法时，保留各分支的声明来源。结构体经多条同深度路径提升同名成员仍有歧义。
+Partial Compilation 只检查本轮接纳的包。未得到可用的选择结果时，适配器使用以下接收者线索。
 
 - 显式类型、局部初始化和变量别名提供字段、方法与接口嵌入方法的候选。
 - 对同包另一文件中的 `defaults.Label`，按包作用域查找变量 `defaults`，在声明文件中解释显式类型、

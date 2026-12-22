@@ -21,7 +21,7 @@ type selectorChecker struct {
 	files    map[string]*ast.File
 	decls    map[token.Pos]Ref
 	packages map[packageView]*types.Package
-	selected map[ir.SourceLocation]ir.MethodTarget
+	selected map[ir.SourceLocation]*types.Selection
 }
 
 type packageView struct {
@@ -37,14 +37,14 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		files:    map[string]*ast.File{},
 		decls:    map[token.Pos]Ref{},
 		packages: map[packageView]*types.Package{},
-		selected: map[ir.SourceLocation]ir.MethodTarget{},
+		selected: map[ir.SourceLocation]*types.Selection{},
 	}
 }
 
-// +spec=Charge the query before checking the package and the accepted
-// candidate before publication, including when the package is cached.
+// +spec=Charge the query before checking the package and each accepted
+// declaration before publication, including when the package is cached.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation) (bool, error) {
+func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) (bool, error) {
 	if err := g.Values.Charge(1); err != nil {
 		return false, err
 	}
@@ -52,14 +52,34 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation) (bool, erro
 	if err := c.ctx.Err(); err != nil {
 		return false, err
 	}
-	target, ok := c.selected[at]
-	if !ok {
+	selection := c.selected[at]
+	if selection == nil {
 		return false, nil
 	}
-	if err := g.Values.Charge(1); err != nil {
+	inherited := promoted(selection)
+	origins, err := c.origins(selection, inherited, limit)
+	if err != nil {
 		return false, err
 	}
-	g.Selections[at] = ir.Selection{Known: true, Members: []ir.MethodTarget{target}}
+	members := make([]ir.MethodTarget, 0, len(origins))
+	for _, obj := range origins {
+		ref := c.decls[obj.Pos()]
+		if !ref.IsDeclaration() {
+			continue
+		}
+		d := c.index.Files[ref.Path].Declarations[ref.Declaration]
+		if d.Name != obj.Name() || d.Kind != "method" && d.Kind != "field" {
+			continue
+		}
+		members = append(members, ir.MethodTarget{BindingTarget: bindingTarget{Ref: ref, Confidence: ir.Constrained}, Inherited: inherited})
+	}
+	if len(members) == 0 {
+		return false, nil
+	}
+	if err := g.Values.Charge(len(members)); err != nil {
+		return false, err
+	}
+	g.Selections[at] = ir.Selection{Known: true, Members: members}
 	return true, nil
 }
 
@@ -156,21 +176,12 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		if c.ctx.Err() != nil {
 			return nil
 		}
-		obj := selection.Obj()
-		ref := c.decls[obj.Pos()]
-		if !ref.IsDeclaration() {
-			continue
-		}
-		d := c.index.Files[ref.Path].Declarations[ref.Declaration]
-		if d.Name != expr.Sel.Name || d.Kind != "method" && d.Kind != "field" {
-			continue
-		}
 		pos := c.fset.PositionFor(expr.Sel.Pos(), false)
 		if strings.HasSuffix(pos.Filename, "_test.go") != view.tests {
 			continue
 		}
 		at := ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(expr.Sel.Name)}}
-		c.selected[at] = ir.MethodTarget{BindingTarget: bindingTarget{Ref: ref, Confidence: ir.Constrained}, Inherited: promoted(selection)}
+		c.selected[at] = selection
 	}
 	c.packages[view] = pkg
 	return pkg
@@ -187,4 +198,58 @@ func promoted(s *types.Selection) bool {
 		return recv != nil && !types.Identical(recv.Type(), s.Recv())
 	}
 	return false
+}
+
+// +spec=An embedded interface can contribute several declarations for
+// one SDK method. An explicit declaration cuts off only its own branch.
+// +link=component://docs/compiler.md#go-成员选择
+func (c *selectorChecker) origins(s *types.Selection, inherited bool, limit int) ([]types.Object, error) {
+	fn, ok := s.Obj().(*types.Func)
+	if !inherited || !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
+		return []types.Object{s.Obj()}, nil
+	}
+	// Follow exactly the struct fields selected by the checker. The last
+	// index belongs to the flattened method set, not an embedding path.
+	recv := s.Recv()
+	path := s.Index()
+	for _, i := range path[:len(path)-1] {
+		if ptr, ok := types.Unalias(recv).(*types.Pointer); ok {
+			recv = ptr.Elem()
+		}
+		recv = recv.Underlying().(*types.Struct).Field(i).Type()
+	}
+
+	var out []types.Object
+	seen := map[*types.Interface]bool{}
+	declared := map[token.Pos]bool{}
+	queue := []types.Type{recv}
+next:
+	for len(queue) > 0 {
+		if err := c.ctx.Err(); err != nil {
+			return nil, err
+		}
+		iface, _ := queue[0].Underlying().(*types.Interface)
+		queue = queue[1:]
+		if iface == nil || seen[iface] {
+			continue
+		}
+		seen[iface] = true
+		for method := range iface.ExplicitMethods() {
+			if method.Id() != fn.Id() {
+				continue
+			}
+			if !declared[method.Pos()] && types.Identical(method.Type(), fn.Type()) {
+				if len(out) >= limit {
+					return nil, ErrEdgeLimit
+				}
+				declared[method.Pos()] = true
+				out = append(out, method)
+			}
+			continue next
+		}
+		for embedded := range iface.EmbeddedTypes() {
+			queue = append(queue, embedded)
+		}
+	}
+	return out, nil
 }
