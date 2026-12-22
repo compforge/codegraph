@@ -19,23 +19,3 @@ func argument(ref ir.TypeReference, slot int, read func(ir.ExpressionKey) (ir.Ty
 	}
 	return ir.Type{}, nil
 }
-
-// TupleOf preserves positions until an operation visits all slots.
-func TupleOf(items ...ir.Type) ir.Type {
-	confidence := ir.Constrained
-	for _, item := range items {
-		if item.Known() {
-			confidence = confidence.Weaker(item.Confidence)
-		}
-	}
-	return ir.Type{Intrinsic: ir.Tuple, TypeReference: ir.TypeReference{Operands: items}, Confidence: confidence}
-}
-
-func IterableOf(t ir.Type) ir.Type {
-	if !t.Known() {
-		return ir.Type{}
-	}
-	t.Layers = append([]ir.TypeLayer{ir.IterableLayer}, t.Layers...)
-	t.Confidence = t.Confidence.Weaker(ir.Constrained)
-	return t
-}

@@ -12,6 +12,12 @@ func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolve
 	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g, library: r.Library}
 }
 
+// MemberLookup resolves a known receiver when the adapter lacks a direct
+// declaration proof. The lookup and its caches belong to this build.
+func (r Rules) MemberLookup(ctx context.Context, g *ir.Graph, limit int) inference.MemberRule {
+	return r.values(ctx, g, limit).selectProperty
+}
+
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	resolver := r.values(ctx, g, limit)
 	for _, path := range paths {
@@ -25,7 +31,7 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 		for _, block := range g.Flow[path].Blocks {
 			for _, edge := range block.Successors {
 				guard := edge.Guard
-				if guard == nil || guard.Kind != ir.InstanceOf || guard.Operand.End == 0 {
+				if guard == nil || guard.Operand.End == 0 {
 					continue
 				}
 				values := g.Values.Read(ir.ExpressionKey{Path: path, Span: guard.Operand})

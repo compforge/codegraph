@@ -125,7 +125,7 @@ JavaScript 单独编译。每个语言步骤接收上下文、本轮语义图、
 | 语言 | 参与的语言 Pass |
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
-| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、callables、references、calls，另在 exports 登记显式导出 |
+| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
 | [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另参与 contracts 和 inference。两种文件共用一个 SDK Program，按需查询成员并写入共享 IR |
 
@@ -159,16 +159,16 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
 | contracts | 方法集、继承和签名 | 方法对应关系 |
 | names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定及其定义位置、待选择的成员位置 |
-| signatures | 声明、类型注解、类型别名与定义环境 | 按声明登记签名。TypeScript 和 TSX 在 `O1` [按需读取签名](analysis.md#按需读取签名)，在 `O2` 预先推导形参、结果和[泛型实参约束](analysis.md#泛型实参推导) |
-| callables | 值名称绑定、函数声明、[局部值流](analysis.md#局部值流)与别名 | 按调用位置或回调实参位置保留函数声明候选和[待选择的成员表达式](analysis.md#方法值与调用签名) |
-| guard operands | 控制流中的类型测试、名称、导入与调用绑定 | Python 实例测试引用的类值 |
+| signatures | Go 声明与类型注解 | 按声明登记[签名](analysis.md#按需读取签名) |
+| callables | Go 值名称绑定、函数声明与别名 | 供结果推导和调用绑定共用的函数候选 |
+| guard operands | 控制流中的类型测试、名称与导入 | Python 实例测试引用的类值 |
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的接收者类型 |
 | inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 TS 和 TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 适配器按所掌握的证据写入表达式类型、成员选择或成员来源 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
-| calls | 调用位置、函数值绑定、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
+| calls | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口的具体实参类型 |
 | dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现 |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |

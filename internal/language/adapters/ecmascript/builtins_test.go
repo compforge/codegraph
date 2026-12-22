@@ -43,3 +43,35 @@ func TestStandardInstances(t *testing.T) {
 		}
 	}
 }
+
+// +case=Declaration summaries retain explicit arity. The SDK supplies
+// collection methods even without hand-written callback templates.
+// +link=component://docs/languages.md#标准库类型模型
+func TestStandardCollections(t *testing.T) {
+	library := standard().library
+	for _, tc := range []struct {
+		name, args, wrong, method string
+		arity                     int
+	}{
+		{"Map", "string,number", "string", "get", 2},
+		{"Set", "string", "string,number", "has", 1},
+	} {
+		for _, name := range []string{tc.name, "Readonly" + tc.name} {
+			got := library.DeclarationType(name + "<" + tc.args + ">")
+			if !got.Known() || got.Intrinsic != library.Applications[tc.name] || len(got.Operands) != tc.arity {
+				t.Fatalf("%s: %+v", name, got)
+			}
+			if _, ok := library.Types[got.Intrinsic].Methods[tc.method]; !ok {
+				t.Fatalf("missing %s.%s", name, tc.method)
+			}
+			if bad := library.DeclarationType(name + "<" + tc.wrong + ">"); bad.Known() {
+				t.Fatalf("%s accepted wrong arity: %+v", name, bad)
+			}
+		}
+	}
+	for layer, method := range map[ir.TypeLayer]string{ir.ArrayLayer: "map", ir.PromiseLayer: "then"} {
+		if _, ok := library.Layers[layer].Methods[method]; !ok {
+			t.Fatalf("missing %s on layer %v", method, layer)
+		}
+	}
+}

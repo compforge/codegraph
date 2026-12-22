@@ -136,7 +136,6 @@ type Type struct {
 	Layers    []TypeLayer
 	MemberRules
 	Nullable   bool // A nullish alternative precludes a closed literal domain.
-	Literal    *Literal
 	Structural ExpressionKey
 	Compound   *Composition[Type]
 	TupleView  *TupleView
@@ -209,7 +208,7 @@ func (l Library) DeclarationType(ref string) Type {
 	var t Type
 	if name, args, applied := strings.Cut(id, "<"); applied {
 		kind := l.Applications[name]
-		width := len(l.Types[kind].Constructor)
+		width := l.Types[kind].Arity
 		body, closed := strings.CutSuffix(args, ">")
 		if !closed || width == 0 || strings.Count(body, ",")+1 != width {
 			return Type{}
@@ -317,9 +316,6 @@ func sameElement(a, b *Type) bool {
 }
 
 func (old Type) SameType(next Type) bool {
-	if old.Literal != next.Literal && (old.Literal == nil || next.Literal == nil || *old.Literal != *next.Literal) {
-		return false
-	}
 	if old.Expression != next.Expression && (old.Expression == nil || next.Expression == nil || *old.Expression != *next.Expression) {
 		return false
 	}

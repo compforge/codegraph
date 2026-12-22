@@ -394,7 +394,8 @@ export async function run() {
 
 例如解析 TypeScript 的 `item.save()` 时，先检查 checker 选中了哪个声明，
 再检查该声明是否能通过本轮接纳的路径和源码范围映射到 IR。
-[接收者投影](../internal/language/module/receiver_evidence.go)只在提供方给出接收者而缺少成员声明时查找成员。
+[ECMAScript 适配器](../internal/language/adapters/ecmascript/receiver_evidence.go)根据本轮输入和导入约束查询 SDK，
+核对函数身份和声明位置，将源码目标或外部来源写入共享 IR。只有提供方给出接收者而缺少成员声明时，才调用共享的成员查找规则。
 
 ## 固定点求解
 

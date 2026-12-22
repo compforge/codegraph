@@ -19,7 +19,6 @@ func (FlowAccess) flowAction()       {}
 func (*FlowBranch) flowAction()      {}
 func (*FlowLoop) flowAction()        {}
 func (*FlowTry) flowAction()         {}
-func (*FlowSwitch) flowAction()      {}
 func (FlowJump) flowAction()         {}
 func (FlowInvalidation) flowAction() {}
 
@@ -62,24 +61,6 @@ const (
 	AlwaysLoop
 	NeverLoop
 )
-
-// The selector is evaluated once before dispatch. Tag identifies the
-// tested storage. Dispatch can refine it only when all labels are proven constants.
-type FlowSwitch struct {
-	Site  Span
-	Tag   *Guard
-	Cases []SwitchCase
-}
-
-// A non-default case with no literal is a computed test. Its effects
-// run only if the previous tests missed. Fallthrough is a language rule.
-type SwitchCase struct {
-	Site                 Span
-	Value                Literal
-	Kinds                RuntimeKinds // Categories matched when the selector is a runtime check.
-	Evaluate, Body       []FlowAction
-	Default, Fallthrough bool
-}
 
 // Else runs only on normal completion of Body. Handlers are ordered.
 // A typed filter may miss even when evaluating it requires no actions.

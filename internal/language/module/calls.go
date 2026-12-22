@@ -10,7 +10,7 @@ import (
 func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	files := g.Scope.Files
 	ns := &NamespaceIndex{g.Index, r.Policy}
-	resolver := callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation]ir.CallableBinding), selections: g.Selections}
+	resolver := newCallableResolver(ctx, g)
 	for _, path := range paths {
 		f := files[path]
 		for site, call := range g.CandidateCalls(f) {
@@ -25,7 +25,7 @@ func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 			} else {
 				proofs, err = resolveCallTargets(ctx, f, call, g, site, ns, g.Remaining(limit))
 				if err == nil && len(proofs) == 0 && !call.Blocked {
-					proofs, err = resolver.callableProofs(g.Callables[at])
+					proofs, err = resolver.callableProofs(at, call, site.Callee)
 				}
 			}
 			if err != nil {
@@ -68,27 +68,6 @@ func (r *callableResolver) memberProofs(s ir.Selection) ([]ir.UseBinding, error)
 	return ir.CallableBinding{Targets: targets, Basis: "callable_binding"}.Proofs(), err
 }
 
-// Signatures may be complete even if a field or getter leaves one
-// dispatch target unknown. Do not publish a partial set in that case.
-func (r *callableResolver) callableProofs(b ir.CallableBinding) ([]ir.UseBinding, error) {
-	if len(b.Operands) == 0 {
-		return b.Proofs(), nil
-	}
-	targets := append([]bindingTarget(nil), b.Targets...)
-	for _, at := range b.Operands {
-		source, err := r.operand(at)
-		if err != nil || len(source.Targets) == 0 {
-			return nil, err
-		}
-		if err := r.graph.ChargeFlow(len(source.Targets)); err != nil {
-			return nil, err
-		}
-		targets = append(targets, source.Targets...)
-	}
-	b.Targets = uniqueBindingTargets(targets)
-	return b.Proofs(), nil
-}
-
 // +spec=Every union alternative must identify a callable.
 // +link=component://docs/analysis.md#属性中的函数值
 func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error) {
@@ -110,8 +89,7 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 		return uniqueBindingTargets(targets), nil
 	}
 	if s.Property != nil && s.Operand.Path != "" {
-		b, err := r.operand(ir.SourceLocation{Path: s.Operand.Path, Span: s.Operand.Span})
-		return b.Targets, err
+		return r.operand(ir.SourceLocation{Path: s.Operand.Path, Span: s.Operand.Span})
 	}
 	if len(s.Members) != 1 {
 		return nil, nil
@@ -125,8 +103,7 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 	}
 	if d.Kind == "field" && f.Values != nil {
 		if source, ok := f.Values.WriteSources[d.NameSpan]; ok {
-			b, err := r.operand(ir.SourceLocation{Path: match.Path, Span: source})
-			return b.Targets, err
+			return r.operand(ir.SourceLocation{Path: match.Path, Span: source})
 		}
 	}
 	return nil, nil

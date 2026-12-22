@@ -38,5 +38,5 @@ func instanceProof(name string, typ Expression, negate bool) *ir.BranchTest {
 	default:
 		return nil
 	}
-	return &ir.BranchTest{Guard: ir.Guard{Variable: ir.FlowVariable{Name: name}, Operand: typ.Span, Predicate: ir.Predicate{Kind: ir.InstanceOf}}, Operand: operand, Negate: negate}
+	return &ir.BranchTest{Guard: ir.Guard{Variable: ir.FlowVariable{Name: name}, Operand: typ.Span}, Operand: operand, Negate: negate}
 }

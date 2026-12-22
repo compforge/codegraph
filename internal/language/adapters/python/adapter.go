@@ -82,7 +82,6 @@ func Passes() pass.Plan {
 		},
 		Bind: []pass.Step{
 			{Name: "names", Run: rules.Names},
-			{Name: "callables", Run: rules.Callables},
 			{Name: "guard operands", Run: rules.GuardOperands},
 			{Name: "flow conditions", Run: flow.FindConditions},
 			{Name: "type narrowing", Run: types.NarrowReceivers},

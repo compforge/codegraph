@@ -137,27 +137,25 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	return nil
 }
 
-// CallableBinding identifies the function values available at a callee or callback token.
+// CallableBinding records named function targets. Go needs these before
+// inferring call results. Module adapters resolve them at dispatch.
 // +spec=The lexical binding survives even when an alias invokes another declaration.
 // +link=component://docs/compiler.md
 type CallableBinding struct {
-	// Operands retain each copied member expression until inference. Two
-	// receivers may instantiate the same method with different arguments.
-	// A type annotation alone cannot supply a target.
-	Operands []SourceLocation
-	Targets  []BindingTarget
-	Basis    string
+	Targets []BindingTarget
+	Basis   string
 }
 
-func (b CallableBinding) SourceCount() int { return len(b.Targets) + len(b.Operands) }
-
 func (g *Graph) BindCallable(at SourceLocation, b CallableBinding, limit int) error {
-	cost := b.SourceCount()
+	cost := len(b.Targets)
 	if _, exists := g.Callables[at]; exists || cost == 0 {
 		return nil
 	}
 	if cost > g.Remaining(limit) {
 		return ErrEvidenceLimit
+	}
+	if g.Callables == nil {
+		g.Callables = make(map[SourceLocation]CallableBinding)
 	}
 	g.Callables[at] = b
 	g.proofs += cost

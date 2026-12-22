@@ -16,8 +16,6 @@ type Graph struct {
 	Callables        map[SourceLocation]CallableBinding
 	MemberUses       map[string][]int // reference ordinals requiring type-directed selection
 	Signatures       map[Ref]Signature
-	// PropertyConstraints projects a named type's parameters from a structurally matched value.
-	PropertyConstraints map[SymbolID]SlotConstraints
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
@@ -46,10 +44,8 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 	return &Graph{
 		Scope: scope, Index: index, Values: NewValueGraph(limits.TypeSteps),
 		Flow: make(map[string]ControlFlow), Conditions: make(map[string]map[Span]FlowCondition),
-		Narrowed:            make(map[string]map[Span]Type),
-		Callables:           make(map[SourceLocation]CallableBinding),
-		PropertyConstraints: make(map[SymbolID]SlotConstraints),
-		Signatures:          make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
+		Narrowed:   make(map[string]map[Span]Type),
+		Signatures: make(map[Ref]Signature), Selections: make(map[SourceLocation]Selection),
 		OmittedMemberReads: make(map[string]map[int]bool),
 		MemberUses:         make(map[string][]int), Names: make(map[SourceLocation]NameBinding),
 		Calls: make(map[string][]CallSite), Uses: make(map[string][]Use),

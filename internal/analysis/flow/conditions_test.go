@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"errors"
-	"maps"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -14,7 +13,7 @@ import (
 func TestFlowConditions(t *testing.T) {
 	var cfg ir.ControlFlow
 	x := ir.FlowVariable{Name: "x"}
-	guard := ir.Guard{Variable: x, Predicate: ir.Predicate{Kind: ir.Truthiness, Member: "ok"}}
+	guard := ir.Guard{Variable: x, InstanceTest: ir.InstanceTest{Target: &ir.Type{Intrinsic: ir.String}}}
 	yes, no := cfg.Split(cfg.Entry(), ir.Span{}, &guard, true)
 	load := func(at, pos int) { cfg.Access(at, x, ir.Span{Start: pos, End: pos + 1}, ir.LoadName) }
 	load(yes, 1)
@@ -54,83 +53,72 @@ func TestFlowConditions(t *testing.T) {
 				return
 			}
 			left, right := cond[ir.Span{Start: 1, End: 2}], cond[ir.Span{Start: 2, End: 3}]
-			if len(cond) != 2 || len(left) != 2 || len(right) != 1 ||
-				left[0].Kind != ir.RuntimeCheck || left[0].Path != "ok" || left[0].Kinds != ir.MayBePresent ||
-				left[1].Kind != ir.Truthiness || !left[1].Positive || right[0].Positive || g.ProofCount() != 2 {
+			if len(cond) != 2 || len(left) != 1 || len(right) != 1 ||
+				left[0].Target != guard.Target || right[0].Target != guard.Target || !left[0].Positive || right[0].Positive || g.ProofCount() != 2 {
 				t.Fatalf("conditions: %+v", cond)
 			}
 		})
 	}
 }
 
-// +case=Joining literal alternatives weakens the fact once. Revisiting
-// a loop edge preserves the fixed point and every earlier snapshot.
+// +case=Two different sites can test the same class. A join keeps only
+// common signed facts without changing the stronger incoming path.
 // +link=component://docs/analysis.md#控制流与类型收窄
-func TestLiteralMatchJoin(t *testing.T) {
-	x := ir.FlowVariable{Name: "x"}
-	match := func(value string) ir.Predicate {
-		return ir.Predicate{Kind: ir.LiteralMatch, Positive: true, Member: "kind", Values: ir.LiteralSet{{Kind: "string", Value: value}: {}}}
+func TestInstanceJoin(t *testing.T) {
+	x := ir.FlowVariable{Name: "value"}
+	class := func(i int, confidence ir.Confidence) *ir.Type {
+		return &ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model.py", i)}, Confidence: confidence}
 	}
-	a, b := match("a"), match("b")
-	left, right := conditionState{x: {a}}, conditionState{x: {b}}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 100})
-	changed, err := left.join(right, g)
-	if err != nil || !changed || len(left[x]) != 1 || len(left[x][0].Values) != 2 || len(a.Values) != 1 || len(b.Values) != 1 {
-		t.Fatal(left, right, changed, err)
-	}
-	changed, err = left.join(right, g)
-	if err != nil || changed {
-		t.Fatal("unstable join", left, err)
-	}
+	strong := ir.InstanceTest{Positive: true, Target: class(0, ir.Exact)}
+	weak := ir.InstanceTest{Positive: true, Target: class(0, ir.Constrained)}
+	other := ir.InstanceTest{Positive: true, Target: class(1, ir.Exact)}
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	left, right := conditionState{x: {strong, other}}, conditionState{x: {weak}}
 	before := left[x]
-	if err := left.assume(&ir.Guard{Variable: x, Predicate: a}, g); err != nil || !maps.Equal(left[x][0].Values, a.Values) || len(before[0].Values) != 2 {
-		t.Fatal("unexpected refinement", left, before, err)
+	for _, want := range []bool{true, false} {
+		changed, err := left.join(right, g)
+		if err != nil || changed != want || len(left[x]) != 1 || left[x][0] != weak || before[0] != strong || len(before) != 2 {
+			t.Fatalf("join: %v %v %v", left, changed, err)
+		}
 	}
-	limited := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 2})
-	_, err = left.join(right, limited)
+	limited := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
 	var limit *ir.LimitError
-	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || !maps.Equal(left[x][0].Values, a.Values) {
-		t.Fatal("unbudgeted join", left, err)
+	if _, err := left.join(right, limited); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || left[x][0] != weak {
+		t.Fatal(err, left)
+	}
+	weak.Positive = false
+	if changed, err := left.join(conditionState{x: {weak}}, g); err != nil || !changed || len(left) != 0 {
+		t.Fatal(err, left)
 	}
 }
 
-// +case=Consecutive exclusions accumulate, a join keeps their common
-// proof, and revisiting the same edge leaves the fixed point unchanged.
-// +link=component://docs/analysis.md#空值收窄
-func TestNullishConditionJoin(t *testing.T) {
-	x := ir.FlowVariable{Name: "x"}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 100})
-	assume := func(state conditionState, excluded ir.RuntimeKinds) {
-		t.Helper()
-		guard := ir.Guard{Variable: x, Predicate: ir.Predicate{Kind: ir.RuntimeCheck, Kinds: excluded}}
-		if err := state.assume(&guard, g); err != nil {
+// +case=Unbound operands add no fact. Repeated bound tests do not duplicate
+// a condition, and extending a branch leaves the original snapshot intact.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestInstanceAssumptions(t *testing.T) {
+	env := conditionState{}
+	guard := ir.Guard{Variable: ir.FlowVariable{Name: "x"}}
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	if err := env.assume(&guard, g); err != nil || len(env) != 0 {
+		t.Fatal(err, env)
+	}
+	guard.Target = &ir.Type{Intrinsic: ir.String}
+	for range 2 {
+		if err := env.assume(&guard, g); err != nil {
 			t.Fatal(err)
 		}
 	}
-	left, right := conditionState{}, conditionState{}
-	assume(left, ir.MayBeNull)
-	before := left[x]
-	assume(left, ir.MayBeUndefined)
-	assume(right, ir.MayBeUndefined)
-	if before[0].Kinds != ir.MayBePresent|ir.MayBeUndefined || len(left[x]) != 1 || left[x][0].Kinds != ir.MayBePresent {
-		t.Fatal(before, left)
-	}
-	for _, want := range []bool{true, false} {
-		changed, err := left.join(right, g)
-		if err != nil || changed != want || len(left[x]) != 1 || left[x][0].Kinds != ir.MayBePresent|ir.MayBeNull {
-			t.Fatal(changed, err, left)
-		}
-	}
-	changed, err := left.join(conditionState{x: before}, g)
-	if err != nil || !changed || len(left) != 0 {
-		t.Fatal(changed, err, left)
+	prev := env[guard.Variable]
+	guard.Target = &ir.Type{Intrinsic: ir.Number}
+	if err := env.assume(&guard, g); err != nil || len(env[guard.Variable]) != 2 || len(prev) != 1 || prev[0].Target.Intrinsic != ir.String {
+		t.Fatal(err, env, prev)
 	}
 }
 
 // +case=A guard in one function does not make independent bodies inputs
 // to condition solving. Other analyses still see every entry.
-// +link=component://docs/analysis.md#空值收窄
-func TestNullishConditionEntries(t *testing.T) {
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestGuardedEntries(t *testing.T) {
 	x := ir.FlowVariable{Name: "value"}
 	var cfg ir.ControlFlow
 	addPlain := func() {
@@ -140,7 +128,7 @@ func TestNullishConditionEntries(t *testing.T) {
 		}
 	}
 	addPlain()
-	guard := ir.Guard{Variable: x, Predicate: ir.Predicate{Kind: ir.Truthiness}}
+	guard := ir.Guard{Variable: x, InstanceTest: ir.InstanceTest{Target: &ir.Type{Intrinsic: ir.String}}}
 	yes, _ := cfg.Split(cfg.Entry(), ir.Span{}, &guard, true)
 	site := ir.Span{Start: 1, End: 2}
 	cfg.Access(yes, x, site, ir.LoadName)
@@ -151,7 +139,7 @@ func TestNullishConditionEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	conditions := g.Conditions["app"][site]
-	if len(conditions) != 1 || conditions[0].Kinds != ir.MayBePresent || len(g.Flow["app"].Entries) != 3 {
+	if len(conditions) != 1 || conditions[0].Target != guard.Target || !conditions[0].Positive || len(g.Flow["app"].Entries) != 3 {
 		t.Fatal(conditions, g.Flow["app"].Entries)
 	}
 }

@@ -110,8 +110,8 @@ export function render(item:Local | Remote, other:Local) {
 	}
 }
 
-// +case=A result-only call does not need parameters or either constraint set.
-// Explicit type arguments bypass inference. Only a structural match needs fields.
+// +case=Explicit and inferred type arguments select methods in another
+// file without building a second signature table for TypeScript.
 // +link=component://docs/analysis.md#按需读取签名
 func TestSignatureDemand(t *testing.T) {
 	const api = `export class Row { save() {} }
@@ -136,41 +136,11 @@ export function run(row: Row, other: Other) {
 			if err := step.run(t.Context()); err != nil {
 				t.Fatalf("%s: %v", step.name, err)
 			}
-			if step.name == "signatures" {
-				for ref, s := range c.Signatures {
-					if s.Parameters != nil || s.Results != nil {
-						t.Fatalf("eager signature %+v", ref)
-					}
-				}
-				if len(c.PropertyConstraints) != 0 {
-					t.Fatal("eager property constraints")
-				}
-			}
+		}
+		if len(c.Signatures) != 0 {
+			t.Fatal("TypeScript populated shared generic signatures")
 		}
 		calls := map[string]int{}
-		for i, d := range c.Scope.Files["api.ts"].Declarations {
-			ref := ir.DeclarationRef("api.ts", i)
-			s := c.Signatures[ref]
-			switch d.Name {
-			case "unused":
-				if s.Parameters != nil || s.Results != nil {
-					t.Fatal("unused signature evaluated")
-				}
-			case "simple", "explicit":
-				if len(s.Results) != 1 || s.Parameters != nil || s.InferenceConstraints != nil || s.ResultConstraints != nil {
-					t.Fatalf("%s requested more than the result", d.Name)
-				}
-			case "unwrap":
-				if len(s.InferenceConstraints[0]) != 1 || s.ResultConstraints != nil || !s.Result().Parameter.Valid() {
-					t.Fatal("expected only input constraints")
-				}
-			case "Box", "Spare":
-				fields := c.PropertyConstraints[c.Index.SymbolOf(ref).ID]
-				if (len(fields[0]) != 0) != (d.Name == "Box") {
-					t.Fatalf("%s constraint count %d", d.Name, len(fields[0]))
-				}
-			}
-		}
 		for _, e := range c.Index.Edges {
 			if e.Kind == pkg.Calls && e.Target.Path == "api.ts" {
 				calls[c.Index.Entities[e.Target].Name]++
@@ -205,11 +175,6 @@ export function use(row:Row) {
 		for _, step := range c.passes() {
 			if err := step.run(t.Context()); err != nil {
 				t.Fatalf("%s: %v", step.name, err)
-			}
-		}
-		for ref, sig := range c.Signatures {
-			if c.Index.Entities[ref].Name == "take" && len(sig.ResultConstraints[0]) == 0 {
-				t.Fatal("missing contextual result constraint")
 			}
 		}
 		var calls int

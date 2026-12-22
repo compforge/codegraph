@@ -43,11 +43,21 @@ func builtin(name string, space ir.BindingSpace) bool {
 // +link=component://docs/languages.md#标准库类型模型
 func loadStandard() standardEnvironment {
 	const source = "/src/standard.ts"
+	const mapType ir.IntrinsicType = "ecmascript.Map"
+	const setType ir.IntrinsicType = "ecmascript.Set"
 	program := tsprogram.New(map[string]string{source: ""}, []string{source}, nil)
 	c, release := program.GetTypeChecker(context.Background())
 	defer release()
 	file := program.GetSourceFile(source).AsNode()
-	env := standardEnvironment{library: standardLibrary(), globals: map[string]ir.BindingSpace{}, instances: map[string]ir.IntrinsicType{}}
+	env := standardEnvironment{
+		library: ir.Library{
+			Applications: map[string]ir.IntrinsicType{"Map": mapType, "ReadonlyMap": mapType, "Set": setType, "ReadonlySet": setType},
+			Types:        map[ir.IntrinsicType]ir.LibraryType{},
+			Layers:       map[ir.TypeLayer]ir.LibraryType{},
+		},
+		globals:   map[string]ir.BindingSpace{},
+		instances: map[string]ir.IntrinsicType{},
+	}
 	receivers := map[string]ir.IntrinsicType{"String": ir.String, "Number": ir.Number, "Boolean": ir.Boolean, "Map": mapType, "Set": setType}
 	layers := map[string]ir.TypeLayer{"Array": ir.ArrayLayer, "Promise": ir.PromiseLayer}
 	symbols := map[string]*ast.Symbol{}
@@ -74,10 +84,14 @@ func loadStandard() standardEnvironment {
 		}
 	}
 	for name, kind := range receivers {
-		env.library.Types[kind] = projection.members(symbols[name], env.library.Types[kind])
+		model := projection.members(symbols[name])
+		if env.library.Applications[name] != "" {
+			model.Arity = len(c.GetLocalTypeParametersOfClassOrInterfaceOrTypeAlias(symbols[name]))
+		}
+		env.library.Types[kind] = model
 	}
 	for name, layer := range layers {
-		env.library.Layers[layer] = projection.members(symbols[name], env.library.Layers[layer])
+		env.library.Layers[layer] = projection.members(symbols[name])
 	}
 	return env
 }
@@ -120,7 +134,8 @@ type libraryProjection struct {
 	instances map[*ast.Symbol]ir.IntrinsicType
 }
 
-func (p libraryProjection) members(s *ast.Symbol, model ir.LibraryType) ir.LibraryType {
+func (p libraryProjection) members(s *ast.Symbol) ir.LibraryType {
+	var model ir.LibraryType
 	c := p.checker
 	for _, sym := range c.GetPropertiesOfType(c.GetDeclaredTypeOfSymbol(s)) {
 		if sym.Flags&ast.SymbolFlagsOptional != 0 || !scanner.IsIdentifierText(sym.Name, core.LanguageVariantStandard) {
@@ -137,22 +152,20 @@ func (p libraryProjection) members(s *ast.Symbol, model ir.LibraryType) ir.Libra
 			continue
 		}
 		if model.Methods == nil {
-			model.Methods = map[string]ir.LibraryMethod{}
+			model.Methods = map[string]ir.Signature{}
 		}
-		method := model.Methods[sym.Name]
-		if len(method.Results) == 0 {
-			var result ir.Type
-			for i, sig := range c.GetCallSignatures(t) {
-				r := p.result(c.GetReturnTypeOfSignature(sig))
-				if !r.Known() || i > 0 && !r.SameType(result) {
-					result = ir.Type{}
-					break
-				}
-				result = r
+		var method ir.Signature
+		var result ir.Type
+		for i, sig := range c.GetCallSignatures(t) {
+			r := p.result(c.GetReturnTypeOfSignature(sig))
+			if !r.Known() || i > 0 && !r.SameType(result) {
+				result = ir.Type{}
+				break
 			}
-			if result.Known() {
-				method.Results = []ir.Type{result}
-			}
+			result = r
+		}
+		if result.Known() {
+			method.Results = []ir.Type{result}
 		}
 		model.Methods[sym.Name] = method
 	}
