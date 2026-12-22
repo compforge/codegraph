@@ -86,7 +86,7 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 
 func Passes(language string) pass.Plan {
-	rules := module.Rules{Policy: Adapter{}, Library: Environment().Library}
+	rules := module.Rules{Policy: Adapter{}}
 	bind := []pass.Step{
 		{Name: "names", Run: rules.Names},
 		{Name: "references", Run: rules.References},
@@ -106,7 +106,7 @@ func Passes(language string) pass.Plan {
 		},
 		Link: []pass.Step{
 			{Name: "imports", Run: rules.Imports},
-			{Name: "heritage", Run: rules.Heritage},
+			{Name: "heritage", Run: heritage(rules)},
 		},
 		Bind:  bind,
 		Calls: []pass.Step{{Name: "calls", Run: rules.Calls}},

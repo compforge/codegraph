@@ -1,8 +1,10 @@
 package semantics_test
 
 import (
+	"context"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -25,6 +27,59 @@ func declarationOptions() cg.Options {
 			"tool":   {Methods: map[string]string{"add": "tool", "text": "string", "mixed": "?", "fetch": "Promise<string>"}},
 		},
 	}}}
+}
+
+// +case=Receiver-only proofs use the declared base inside its root.
+// A local override keeps its cross-file call and wins over that base.
+// +link=component://docs/languages.md#声明环境
+func TestDeclarationReceiverScope(t *testing.T) {
+	const model = `import {Tool} from "tools"
+export class Local extends Tool { text() {} }`
+	const src = `import {Local} from "../lib/model"
+export function use(x: Local) { x.text(); x.add() }`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, root := range []string{"app", "application"} {
+			opts := declarationOptions()
+			opts.Level = level
+			opts.Admission = cg.AnalysisAdmission()
+			local, app := root+"/lib/model.ts", root+"/src/main.tsx"
+			opts.ResolutionContext.TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+				out := map[pkg.MemberSite]pkg.ReceiverType{}
+				start := strings.Index(model, "Local")
+				for _, site := range sites {
+					if site.Path == app {
+						out[site] = pkg.ReceiverType{Class: pkg.Location{Path: local, StartByte: start, EndByte: start + len("Local")}}
+					}
+				}
+				return out, nil
+			}
+			g, report, err := cg.Build(t.Context(), "root", []cg.Document{{Path: app, Content: []byte(src)}, {Path: local, Content: []byte(model)}}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			for _, e := range g.Relations() {
+				if e.Kind != cg.Calls || e.Location.Path != app {
+					continue
+				}
+				n, _ := g.Node(e.Target)
+				if n.Location.Path != local || n.QualifiedName != "Local.text" {
+					t.Fatalf("%s %s: unexpected target %s", level, root, n.QualifiedName)
+				}
+				checkDependencyEvidence(t, g, e.ID)
+				calls++
+			}
+			gap := false
+			for _, d := range report.Diagnostics {
+				if d.Location.Path == app && d.Location.StartByte >= strings.Index(src, "x.add") {
+					gap = true
+				}
+			}
+			if calls != 1 || gap != (root != "app") {
+				t.Errorf("%s %s: calls=%d diagnostics=%+v", level, root, calls, report.Diagnostics)
+			}
+		}
+	}
 }
 
 // +case=External calls can return another receiver without publishing an

@@ -42,10 +42,7 @@ func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (ir.BuildScope, []ir.Gap
 			f.External = packages.ExternalUses(f, scope.Resolution)
 		case "javascript", "typescript", "tsx":
 			module.ResolveImports(f, scope.Resolution, js.Resolve)
-			env := ecmascript.Environment()
-			if f.Language != "javascript" {
-				env.Declarations = scope.Resolution.TypeScriptDeclarations
-			}
+			env := ecmascript.Environment(f, scope.Resolution.TypeScriptDeclarations)
 			f.External = env.ExternalUses(scope, f, js.IsExternal)
 		case "python":
 			f.External = python.Environment().ExternalUses(scope, f, py.IsExternal)

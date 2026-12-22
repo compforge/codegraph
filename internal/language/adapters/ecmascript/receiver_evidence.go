@@ -89,7 +89,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if err != nil {
 		return err
 	}
-	lookup := rules.MemberLookup(ctx, g, limit)
+	lookup := memberLookup(g, rules.MemberLookup(ctx, g, limit))
 	for _, s := range sites {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -120,7 +120,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" {
 				// Origin alone does not establish a typed receiver. In particular,
 				// a callback property must keep its unresolved dispatch reason.
-				g.Selections[at] = ir.Selection{MemberOrigin: proof.MemberOrigin, BuiltinMethod: proof.Method}
+				g.Selections[at] = ir.Selection{MemberOrigin: proof.MemberOrigin, ExternalCallable: proof.Method}
 			}
 			continue
 		}
@@ -130,7 +130,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 			if proof.Class.Path != "" {
 				continue
 			}
-			t = rules.Library.DeclarationType(proof.Builtin)
+			t = declarationType(proof.Builtin)
 		case "":
 			ref, found := targets.classes[sourceLocation(proof.Class)]
 			if !found {

@@ -21,7 +21,7 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 			rule.Boundary = ir.ExportOpaque
 		case f.External != nil && f.External.Import(site.Import):
 			rule.Boundary = ir.ExportExternal
-			if e, ok := f.External.(*externalUses); ok && e.environment.Declarations != nil {
+			if e, ok := f.External.(*externalUses); ok && e.environment.Modules != nil {
 				rule.External = ir.ExternalSymbol{Module: imp.Path, Name: binding.Name}
 			}
 		default:

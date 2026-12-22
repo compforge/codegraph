@@ -150,7 +150,7 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 ### 语义环境
 
 [Semantic Environment](../internal/language/module/external.go) 提供仓内声明之外的分析依据。
-模块语言的适配器给出清单名、全局名称所在的声明空间和可用的标准库签名。
+模块语言的适配器给出清单名、全局名称所在的声明空间和本文件可见的外部名称。
 [每轮构建](../internal/language/scope.go)结合本轮材料、显式映射和词法作用域判断来源。
 可复用的单文件 Facts 不保存模块是否位于仓外的结论。
 
@@ -163,10 +163,9 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 外部导入仍需[项目边界证据](build.md#仓内目标与外部依赖)。
 例如 `client: Client` 中的 `Client` 确认来自仓外时，类型推导保留这个来源，
 `client.send(make())` 的 `send` 归为 external，`make` 继续独立绑定。
-调用方可用[声明环境](languages.md#声明环境)补充宿主和外部模块签名。
-外部实例成员的返回类型可以沿调用链传播。对继承外部方法的仓内子类，
-返回 `this` 会保留原接收者，后续调用仍能绑定到仓内覆盖方法。
-没有签名时，无法据此判断 `client.send().save()` 的 `save` 属于哪里。
+调用方可用[声明环境](languages.md#声明环境)补充宿主和外部模块信息。
+[适配器](../internal/language/adapters/ecmascript/environment.go)负责声明摘要的可见范围和外部基类查询。
+例如 `client.send().save()` 需要 checker 在使用位置确认 `save` 的声明，仅知道 `send` 属于外部模块还不够。
 补入仓内模块或更新显式映射后，重新求解这些使用位置。
 分析报告按来源汇总使用位置，图中只发布有仓内端点的依赖。
 见[标准库类型模型](languages.md#标准库类型模型)和[语义环境测试](../tests/semantics/semantic_environment_test.go)。

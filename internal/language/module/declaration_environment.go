@@ -9,7 +9,7 @@ import (
 // supply a forwarded contract. Keep the local module and its source items.
 // +link=component://docs/analysis.md#模块导出表
 func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBinding) bool {
-	if e.environment.Declarations == nil || binding.Boundary != ir.ExportExternal || len(binding.External) == 0 {
+	if e.environment.Modules == nil || binding.Boundary != ir.ExportExternal || len(binding.External) == 0 {
 		return false
 	}
 	origin := binding.External[0]
@@ -20,7 +20,7 @@ func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBindin
 		origin.TypeOnly = origin.TypeOnly && other.TypeOnly
 	}
 	origin.TypeOnly = origin.TypeOnly || item.Binding.TypeOnly
-	b, ok := e.environment.Declarations.Modules[origin.Module][origin.Name]
+	b, ok := e.environment.Modules[origin.Module][origin.Name]
 	if !ok || b.Type == "" && b.Value == "" {
 		return false
 	}
@@ -31,106 +31,40 @@ func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBindin
 	return true
 }
 
+// ExternalValue resolves a value for a language adapter.
 // +spec=Only a visible external import or an unshadowed ambient name can
 // introduce a library type. Snapshot-local targets always win.
 // +link=component://docs/languages.md#声明环境
-func externalDeclaration(f ir.Facts, name, qualifier string, at ir.Span, lookup lookupSpace) pkg.DeclarationBinding {
+func ExternalValue(f ir.Facts, name, qualifier string, at ir.Span) pkg.DeclarationBinding {
 	e, ok := f.External.(*externalUses)
-	if !ok || e.environment.Declarations == nil || f.Lexical == nil || name == "" {
+	if !ok || f.Lexical == nil || name == "" {
 		return pkg.DeclarationBinding{}
 	}
-	space := lookup.meaning()
+
 	root := name
 	if qualifier != "" {
 		root = qualifier
 	}
-	site, imported := f.Lexical.ImportAt(root, at, space.Root(qualifier))
+	site, imported := f.Lexical.ImportAt(root, at, ir.ValueSpace)
 	if imported {
-		if symbol, ok := e.forwarded[site]; ok && qualifier == "" && !(symbol.TypeOnly && lookup == valueDeclarations) {
-			return e.environment.Declarations.Modules[symbol.Module][symbol.Name]
+		if symbol, ok := e.forwarded[site]; ok && qualifier == "" && !symbol.TypeOnly {
+			return e.environment.Modules[symbol.Module][symbol.Name]
 		}
 		if !e.Import(site.Import) {
 			return pkg.DeclarationBinding{}
 		}
 		imp := f.Imports[site.Import]
 		b := imp.Bindings[site.Binding]
-		if b.TypeOnly && lookup == valueDeclarations || b.Namespace != (qualifier != "") {
+		if b.TypeOnly || b.Namespace != (qualifier != "") {
 			return pkg.DeclarationBinding{}
 		}
 		if !b.Namespace {
 			name = b.Name
 		}
-		return e.environment.Declarations.Modules[imp.Path][name]
+		return e.environment.Modules[imp.Path][name]
 	}
-	if qualifier != "" || len(f.Lexical.LookupIn(name, at, space)) != 0 || space == ir.TypeSpace && f.Lexical.TypeParameterAt(name, at) {
+	if qualifier != "" || len(f.Lexical.LookupIn(name, at, ir.ValueSpace)) != 0 {
 		return pkg.DeclarationBinding{}
 	}
-	return e.environment.Declarations.Globals[name]
-}
-
-// External clauses are deliberately absent from CandidateTypes. Keep the
-// constructor's instance model without manufacturing a repository edge.
-func (r Rules) recordDeclarationBases(g *ir.Graph, f ir.Facts) {
-	for _, h := range f.TypeRelations {
-		if h.Kind != "extends" || h.Blocked || h.Owner < 0 || f.Declarations[h.Owner].Kind != "class" {
-			continue
-		}
-		b := externalDeclaration(f, h.Name, h.Module, h.Span, valueDeclarations)
-		if id := r.Library.DeclarationType(b.Construct).DeclarationID(); id != "" {
-			if g.DeclarationBases == nil {
-				g.DeclarationBases = map[ir.Ref]string{}
-			}
-			g.DeclarationBases[ir.DeclarationRef(f.Path, h.Owner)] = id
-		}
-	}
-}
-
-func (v *valueResolver) declarationID(t ir.Type) string {
-	if len(t.Layers) != 0 {
-		return ""
-	}
-	if ref := t.Symbol.Anchor; ref.IsDeclaration() {
-		return v.graph.DeclarationBases[ref]
-	}
-	return t.DeclarationID()
-}
-
-// +spec=External declarations use the same symbolic receiver slots
-// as library signatures. A local subclass has its own parameter list.
-// +link=component://docs/languages.md#声明环境
-func (v *valueResolver) declarationMember(receiver ir.Type, name string) (ir.Signature, bool, *ir.Type) {
-	shape := v.graph.Scope.Resolution.TypeScriptDeclarations.Types[v.declarationID(receiver)]
-	result := func(ref string) ir.Type {
-		t := v.library.DeclarationType(ref)
-		if p, ok := shape.ReceiverResults[name]; ok && receiver.DeclarationID() != "" && receiver.Application.Path != "" {
-			t.Intrinsic = ""
-			t.Parameter = ir.TypeParameter{Model: true, Slot: p.TypeParameter - 1}
-			t.Nullable = t.Nullable || p.Nullable
-			t.Confidence = ir.Constrained
-		}
-		return t
-	}
-	if ref, ok := shape.Methods[name]; ok {
-		method := ir.Signature{}
-		if t := result(ref); t.Known() {
-			method.Results = []ir.Type{t}
-		}
-		return method, true, nil
-	}
-	if ref, ok := shape.Properties[name]; ok {
-		field := result(ref)
-		return ir.Signature{}, false, &field
-	}
-	// +spec=An optional property identifies its declaration even when
-	// the read has no usable type. A known result can still be absent.
-	// +link=component://docs/languages.md#声明环境
-	if ref, ok := shape.OptionalProperties[name]; ok {
-		field := result(ref)
-		field.Nullable = field.Known()
-		// An optional callback has an external call origin when invoked.
-		// Its presence and return type are still unknown.
-		_, callable := shape.Parameters[name]
-		return ir.Signature{}, callable, &field
-	}
-	return ir.Signature{}, false, nil
+	return e.environment.Globals[name]
 }

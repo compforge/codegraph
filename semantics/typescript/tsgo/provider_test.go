@@ -413,6 +413,8 @@ declare const mixed: Client | {size:number}
 declare const maybe: Client | undefined
 declare const local: {open():void}, erased:any
 remote.open(); remote.size; remote.callback(); remote.optional; remote.bad
+declare const view: DataView, bytes: Uint8Array, failure: TypeError
+view.buffer; bytes.subarray(0); bytes.reduce((a,b)=>a+b); failure.message
 cache.get({}); mixed.size; maybe.size; maybe?.size; local.open(); erased.open()`
 	check := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": `
  export interface Client { open():void; size:number; callback:()=>void; optional?:string; bad:string }
@@ -424,6 +426,8 @@ cache.get({}); mixed.size; maybe.size; maybe?.size; local.open(); erased.open()`
 	}{
 		{"remote.open", pkg.OriginExternal, true}, {"remote.size", pkg.OriginExternal, false},
 		{"remote.callback", pkg.OriginExternal, false}, {"remote.optional", "", false}, {"remote.bad", "", false},
+		{"view.buffer", pkg.OriginBuiltin, false}, {"bytes.subarray", pkg.OriginBuiltin, true},
+		{"bytes.reduce", pkg.OriginBuiltin, true}, {"failure.message", pkg.OriginBuiltin, false},
 		{"cache.get", pkg.OriginBuiltin, true}, {"mixed.size", "", false}, {"maybe.size", "", false},
 		{"maybe?.size", pkg.OriginExternal, false}, {"local.open", "", false}, {"erased.open", "", false},
 	}
