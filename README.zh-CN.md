@@ -64,7 +64,7 @@ CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 提供 go.mod、pyproject.toml、package.json 可查询清单元数据，go.mod 还参与 Go 模块组织。
 材料路径自动形成 Directory 节点；可配置 TagRule 为文件和目录添加 manifest、generated、dependency
 等多个标签，供消费者选择处理策略。使用方式见 [目录与标签](docs/document.md#directory-与路径标签)。
-CodeGraph 不执行编译器类型检查，也不保证完整的运行时调用分派分析。
+Go 和 TypeScript 使用编译器类型信息选择成员。局部图无法证明整个项目类型正确，也无法覆盖所有运行时分派目标。
 
 ## 快速开始
 

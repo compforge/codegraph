@@ -82,14 +82,14 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | 概念 | 身份与作用 |
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
-| [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。`Graph.ResultBindings` 按调用表达式定位被调声明，实参替换留在本次调用环境。 |
+| [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
 | [ArgumentBinding](analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |
 | [部分类型信息](analysis.md#部分类型信息) | `Unknown` 表示显式的顶类型。`Known()` 表示已有类型事实，`IsUnknown()` 只识别没有外层的顶类型。`Unknown` 携带 `ArrayLayer` 时可以迭代，取出的元素仍是 `Unknown`。 |
 | [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
 | [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
-| [ObjectLiteral](analysis.md#对象字面量) | 以结构类型的定义位置索引。每个键保存最后一次直接写入的键和值位置或已有成员声明，以及写入前的展开次数。展开操作数按源码顺序保存。[对象剩余绑定](analysis.md#解构与剩余绑定)以单个展开来源和 `MemberFilter` 表达浅拷贝。 |
+| [ObjectLiteral](analysis.md#对象字面量) | 按字面量位置记录直接写入的键及源码范围。Go 保存带键初始化值的位置和结构体类型。TypeScript 通过 checker 选择源属性。 |
 | [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。未决条件可以用已实例化的分支替换槽位 0，其他槽位仍从书写处读取。 |
 | [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。分配条件类型时，单槽位替换只覆盖被检查的形参。实例化结果保留所需环境，原声明可复用。 |
 | [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`TupleView` 保留[形参列表](analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`。若库签名提供 `CollectedElement`，再将当前结果代入其第一个类型参数，输入元组保持不变。 |
@@ -105,7 +105,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
 | [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |
 | [Signature](../internal/ir/signatures.go) | 按声明索引的[形参与结果类型](analysis.md#按需读取签名)，保留未知槽位及原始顺序。 |
-| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
+| [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 ## 使用位置与候选证据

@@ -51,37 +51,6 @@ func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error 
 	return nil
 }
 
-// BindCallee refines an unresolved reference only when dispatch also
-// establishes the identity of the member read at this site.
-func (g *Graph) BindCallee(site *CallSite, targets []BindingTarget, limit int) error {
-	b := site.Callee
-	if b == nil || b.State != Unresolved || len(targets) == 0 {
-		return nil
-	}
-	if len(targets) > g.Remaining(limit) {
-		return ErrEvidenceLimit
-	}
-	b.Targets = targets
-	b.State = TargetState(targets)
-	b.Basis, b.Reason = "literal_member", ""
-	g.proofs += len(targets)
-	return nil
-}
-
-// BindResult records a call-to-body link, leaving the return operands
-// in the shared control flow summary.
-func (g *Graph) BindResult(at SourceLocation, callee Ref, limit int) error {
-	if g.Remaining(limit) < 1 {
-		return ErrEvidenceLimit
-	}
-	if g.ResultBindings == nil {
-		g.ResultBindings = make(map[SourceLocation]Ref)
-	}
-	g.ResultBindings[at] = callee
-	g.proofs++
-	return nil
-}
-
 // ArgumentBinding connects a positional argument to one declared parameter.
 // Both contextual typing and dispatch can use it once the callee is known.
 type ArgumentBinding struct {

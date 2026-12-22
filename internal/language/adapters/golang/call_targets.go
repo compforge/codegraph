@@ -29,11 +29,13 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 	}
 	// A typed selector uses the same lookup for calls, method values and
 	// result propagation. Failed selection must not fall back to a namesake.
-	var fallback []CallTarget
+	var fallback []string
 	bindMethod := func(selector methodSelector) error {
 		selection := methods.graph.Selections[ir.SourceLocation{Path: f.Path, Span: selector.at}]
-		if !selection.Known && selector.allowName {
-			fallback = append(fallback, CallTarget{Name: selector.name, Kind: "method", Basis: "method_name"})
+		// An unnamed interface can have a signature without a source
+		// member. Keep speculative candidates only for untyped operands.
+		if selector.allowName && len(selection.Members) == 0 && (!selection.Known || len(selector.receivers) == 0) {
+			fallback = append(fallback, selector.name)
 		}
 		for _, m := range selection.Members {
 			if files[m.Path].Declarations[m.Declaration].Kind != "method" {
@@ -59,30 +61,32 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 			return nil, err
 		}
 	}
-	for _, hint := range append(fallback, call.Targets...) {
-		if hint.Kind == "method" && hint.ReceiverType != "" {
+	for _, hint := range call.Targets {
+		if hint.Kind == "method" {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if hint.Kind == "function" {
-			// A package-local method expression looks like an imported function
-			// until name binding has established the package namespace.
-			if hint.Module != "" && len(methods.namespaces.importedFiles(f)[hint.Module]) == 0 {
-				if err := bindMethod(methodSelector{at: hint.NameSpan, name: hint.Name}); err != nil {
-					return nil, err
-				}
+		// A package-local method expression looks like an imported function
+		// until name binding has established the package namespace.
+		if hint.Module != "" && len(methods.namespaces.importedFiles(f)[hint.Module]) == 0 {
+			if err := bindMethod(methodSelector{at: hint.NameSpan, name: hint.Name}); err != nil {
+				return nil, err
 			}
-			continue
+		}
+	}
+	for _, method := range fallback {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		paths := methods.namespaces.ScopeFiles(f)
 		for _, name := range paths {
 			for i, d := range files[name].Declarations {
-				if d.Name != hint.Name || d.Kind != hint.Kind {
+				if d.Name != method || d.Kind != "method" {
 					continue
 				}
-				if err := add(ir.SourceRef(name, i), hint.Basis, ir.Speculative); err != nil {
+				if err := add(ir.SourceRef(name, i), "method_name", ir.Speculative); err != nil {
 					return nil, err
 				}
 			}

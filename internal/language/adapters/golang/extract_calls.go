@@ -199,9 +199,10 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 				}
 			}
 			_, variable := e.X.(*ast.Ident)
-			if len(typed) > 0 {
-				hints.Methods = append(hints.Methods, methodSelector{at: assignments.at(e.Sel), name: e.Sel.Name, receivers: typed, allowName: variable})
-			} else if variable {
+			// The checker can resolve selectors even without a syntax hint,
+			// including a received value or a copied method.
+			hints.Methods = append(hints.Methods, methodSelector{at: assignments.at(e.Sel), name: e.Sel.Name, receivers: typed, allowName: variable})
+			if variable && len(typed) == 0 {
 				targets = append(targets, CallTarget{Name: e.Sel.Name, Kind: "method", Basis: "method_name"})
 			}
 		}

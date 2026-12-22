@@ -30,23 +30,17 @@ type ValueFlow struct {
 	ReceiverUses map[Span][]Span
 }
 
-// Each field indexes its last direct write and the number of spreads
-// preceding it. A zero spread site means an unknown key may overwrite it.
+// ObjectLiteral keeps written keys and their source ranges. The adapter
+// decides whether an initializer establishes the value of a field.
 type ObjectLiteral struct {
-	Shape Extension // explicit aggregate type, if supplied by the language
-	// A filtered copy excludes keys before considering the spread source.
-	IncompleteKeys bool
-	Filter         *MemberFilter
-	Fields         map[string]ObjectField
-	Spreads        []Span
+	Shape  Extension
+	Fields map[string]ObjectField
 }
 
 type ObjectField struct {
-	Span         Span // full property assignment, including its initializer
-	Key          Span // source of the property, independent of its value expression
-	Value        Span
-	Declaration  int // -1 for a value without a member declaration
-	AfterSpreads int
+	Span  Span // full property assignment, including its initializer
+	Key   Span
+	Value Span
 }
 
 // RecordFunctionLiteral links an expression to its declaration after

@@ -83,7 +83,11 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 		step.read = read
 		return inferReceiver(ctx, files[site.Path], typeShape(site.Shape), files, &step, limit)
 	}
-	return methods.visitSelectors(ctx, paths, func(f Facts, _ Span, _ string, hints []*GoType) error {
+	checker := newSelectorChecker(ctx, g.Index)
+	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
+		if selected, err := checker.project(g, ir.SourceLocation{Path: f.Path, Span: at}); err != nil || selected {
+			return err
+		}
 		for _, hint := range hints {
 			if !hint.projected() {
 				continue

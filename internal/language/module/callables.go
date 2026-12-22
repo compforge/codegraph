@@ -109,12 +109,9 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error
 		}
 	case ir.AliasValue:
 		targets, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
-	case ir.ValueName, ir.MemberValue:
-		name, known := r.graph.Names[at]
-		if !known && expr.Op == ir.MemberValue && expr.Selector.End != 0 {
-			key := ir.SourceLocation{Path: at.Path, Span: expr.Selector}
-			targets, err = r.memberTargets(r.graph.Selections[key])
-		} else if len(name.Targets) <= 1 {
+	case ir.ValueName:
+		name := r.graph.Names[at]
+		if len(name.Targets) <= 1 {
 			targets = functions(r.graph, name)
 			if len(targets) == 0 {
 				targets, err = r.copies(at)

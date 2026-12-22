@@ -53,7 +53,6 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 	out := ir.Selection{Receiver: selection.Receiver, Known: selection.Known}
 	if use == pkg.Reads || use == pkg.UsesType {
 		out.ExternalProperty = selection.ExternalProperty
-		out.Operand = selection.Operand
 	}
 	switch use {
 	case pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse, pkg.UsesType, ir.NameUse:

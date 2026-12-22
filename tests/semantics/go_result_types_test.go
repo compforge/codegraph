@@ -36,7 +36,8 @@ func TestGoDeclaredResultTypes(t *testing.T) {
 		{"recursive-function", "", "Recursive().Name", "Leaf.Name"},
 		{"conversion", "", "Leaf(Leaf{}).Name", "Leaf.Name"},
 		{"unknown-function", "", "Missing().Name", ""},
-		{"generic-substitution-gap", "", "Identity[Leaf](Leaf{}).Name", ""},
+		{"generic-substitution", "", "Identity[Leaf](Leaf{}).Name", "Leaf.Name"},
+		{"inferred-type-argument", "", "Identity(Other{}).Name", "Other.Name"},
 		{"missing-slot", "_,second:=Make();", "second.Name", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -145,7 +145,9 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 当外层数组、切片或 map 明确给出元素或键的类型时，嵌套字面量可以省略类型，例如 `[]Item{{Key: 1}}`。
 无法从容器恢复具名类型时，字段键保留缺口。
 
-成员引用与调用共用接收者类型传播：
+成员引用与调用优先使用 [go/types 的选择结果](compiler.md#go-成员选择)。
+例如 `Identity(row).Name` 可以通过推断的类型实参绑定到声明 `Row.Name`。
+Partial Compilation 只检查本轮接纳的包。未得到唯一声明时，适配器使用以下接收者线索。
 
 - 显式类型、局部初始化和变量别名提供字段、方法与接口嵌入方法的候选。
 - 对同包另一文件中的 `defaults.Label`，按包作用域查找变量 `defaults`，在声明文件中解释显式类型、
@@ -157,7 +159,7 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 - 对 `Pair[A, B any] struct{ Item B }`，选择 `p.Item` 始终指向原字段。若 `p` 的类型是 `Pair[Row, Note]`，
   继续解析 `p.Item.Save()` 时按第二个槽位取得 `Note`，并在实参所在文件解释其导入名。
   [显式实参](../tests/semantics/go_member_propagation_test.go)可经过类型别名、底层类型、嵌入和容器继续传递。
-  缺少所需实参时保留字段目标。这里不推导泛型函数调用的实参，也不校验约束或实例化接收者方法签名。
+  缺少所需实参时保留字段目标。泛型函数的实参推断由 checker 完成。
 - 接收者经过字段或元素投影后，在提供类型的文件中检查包名。只有推导结果一致指向仓外时，
   才将下一次成员访问标为 external。保留源码位置和仓内字段依赖。缺少类型、存在混合来源或可能属于仓内模块时保留缺口。
 - 索引和 range 从容器元素或键获得线索，函数体内的 `...T` 参数按 `[]T` 处理。类型断言保留断言类型。
@@ -206,7 +208,7 @@ interface 嵌入形成 extends，struct 嵌入表达组合。
 值方法集已满足契约，pointer_method_set 表示至少一个必需方法使用指针接收者，只有指针方法集满足契约。
 两者都以具名类型为端点。方法边使用 method_signature。空接口、嵌入接口和类型项接口不参与推断，implements 推断只检查直接声明的方法。
 
-不评估 build tags、第三方模块或编译器类型检查；//go:embed 记录 unsupported_resource，不读取嵌入资源。
+不评估 build tags，不从宿主机加载依赖。`//go:embed` 记录 `unsupported_resource`，不读取嵌入资源。
 能力测量与独立参照见 [Go 仓库评测](corpus.md)。
 
 ## Python

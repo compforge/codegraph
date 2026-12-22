@@ -170,7 +170,7 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | Go 接口的具体实参类型 |
-| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现 |
+| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现。按实参和直接字段初始化值[追踪回调](analysis.md#跨函数值流) |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

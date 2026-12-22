@@ -170,6 +170,21 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 分析报告按来源汇总使用位置，图中只发布有仓内端点的依赖。
 见[标准库类型模型](languages.md#标准库类型模型)和[语义环境测试](../tests/semantics/semantic_environment_test.go)。
 
+### Go 成员选择
+
+[Go 适配器](../internal/language/adapters/golang/checker.go)在本轮包视图内运行 `go/types`。
+例如 `(<-jobs).Run()` 的接收者类型来自 channel 的元素。checker 在 `Info.Selections` 中给出
+所选字段或方法，适配器按物理文件和字节位置关联已有声明，沿用 `ir.Selection` 供引用和调用共享。
+同一源码位置对应多个字段归属时，例如 `A, B struct{ Value int }` 中的 `Value`，
+仍需沿接收者定位。嵌入字段按选择路径判断提升，嵌入接口的方法按声明接收者判断。
+
+单文件 Facts 脱离语法树。第一次查询包时，适配器从接纳的源码重建本轮 `token.FileSet` 中的语法树。
+导入沿本轮绑定的唯一 Package 解析。普通源码和导入方只看生产文件，同包测试可同时使用生产声明。
+循环导入和缺失依赖保留局部信息。声明位置出现硬错误时，该包的恢复结果不参与成员投影。
+缺少唯一证据的位置沿用已有接收者推导。查询位置和采用的候选分别消耗一个 `TypeSteps`。
+单次 SDK 解析和类型检查在返回后检查取消，内部工作量不计入该预算。
+见[补料、测试隔离与预算用例](../tests/semantics/go_member_references_test.go)。
+
 ### 编译器提供的接收者类型
 
 调用或下标取值可以改变对象的来源。例如 `Object.values(table)[0].save()` 中，

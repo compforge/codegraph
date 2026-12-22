@@ -32,13 +32,7 @@ func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) 
 			}
 			name := owner.Declarations[target.Declaration].NameSpan
 			at := ir.SourceLocation{Path: path, Span: call.Span}
-			if fn, ok := g.Flow[target.Path].Functions[name]; ok && !fn.MayOmitValue && !fn.Async {
-				if err := g.BindResult(at, target, limit); err != nil {
-					return err
-				}
-			}
-			// A test caller can consume a result without injecting callbacks
-			// into the implementation dependencies of production code.
+			// Test arguments cannot inject callbacks into production code.
 			if test && !slices.Contains(g.Scope.DocumentTags[target.Path], pkg.TestTag) {
 				continue
 			}
