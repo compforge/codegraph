@@ -9,12 +9,6 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// Dispatch follows value inputs only after every participating language
-// has recorded its calls. It never changes the callee's shared signature.
-func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return StructFields{}.Dispatch(ctx, g, paths, limit)
-}
-
 // StructFields identifies direct field selectors and complete keyed
 // initializers by their declaring type. A type alone is not a value source.
 type StructFields struct {

@@ -55,7 +55,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	}
 	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source))}
 	f.MemberReceivers = map[Span]Span{}
-	f.Values = &ir.ValueFlow{Values: map[Span]ir.ValueExpr{}}
+	f.Values = &ir.ValueFlow{}
 	d.visit(file.AsNode(), 0, -1)
 	d.projectModule(&f)
 	syntax.CollectLexicalImports(d.layout, &f)
@@ -92,15 +92,14 @@ func Passes(language string) pass.Set {
 	passes[pass.Exports] = exports
 	if language == "typescript" || language == "tsx" {
 		passes[pass.Contracts] = methodRelations
-		passes[pass.Inference] = rules.Inference
-		passes[pass.MemberEvidence] = receiverEvidence(rules)
+		passes[pass.Inference] = inferMembers(rules)
 	}
 	return passes
 }
 
 // TS and TSX share one checker program. The language unit owning the
 // project's first file requests evidence before binding references.
-func receiverEvidence(rules module.Rules) pass.Func {
+func inferMembers(rules module.Rules) pass.Func {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 		provider := g.Scope.Resolution.TypeScriptProvider
 		if provider == nil {

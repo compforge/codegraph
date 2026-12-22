@@ -155,12 +155,11 @@ export function use(){
 			if len(m.Effects) != 0 || len(c.Scope.Files["model.ts"].Values.ParameterWrites) != 1 {
 				t.Fatalf("unexpected summaries or premature effects: %+v", m.Effects)
 			}
-		case "member flow":
+		case "inference":
 			write := m.Effects[last("alias")]
 			if len(m.Effects) != 1 || write.Name != "run" || write.Source != last("load") || write.Receiver != last("alias") || len(c.Scope.Files["app.tsx"].Values.MemberWrites) != 0 {
 				t.Fatalf("effect: %+v", m.Effects)
 			}
-		case "inference":
 			s := c.Selections[ir.SourceLocation{Path: "app.tsx", Span: last("run")}]
 			if s.Writes == nil || s.Writes.Initial || !slices.Equal(s.Writes.Sites, []ir.Span{last("load")}) {
 				t.Fatalf("selection: %+v", s)

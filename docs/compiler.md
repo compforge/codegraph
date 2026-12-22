@@ -174,8 +174,9 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 ### 编译器提供的接收者类型
 
 例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
-在类型推导之后、引用和调用绑定之前，TypeScript 和 TSX 适配器默认在
-[`member evidence` Pass](pass.md#编译顺序) 中向编译器查询仍然缺少接收者类型的位置。
+TypeScript 和 TSX 适配器在 [inference](pass.md#编译顺序) 阶段共同发起一次成员查询。
+`O1` 先按构建目标筛选读取位置，`O2` 覆盖全部候选。适配器把 SDK 选中的声明映射为
+共享 IR 的 `Selection`，供后续引用和调用绑定使用。只有接收者类型时，仍可通过已知的类层次或库模型查找成员。
 [tsgo](../semantics/typescript/tsgo/provider.go) 使用第三方 Go SDK `github.com/buke/typescript-go-internal/v7`。
 根包会链接这个 SDK。[生成声明环境](languages.md#声明环境)可以同时准备共享分析用的声明摘要和 checker 用的虚拟项目。
 也可以直接提供虚拟项目。

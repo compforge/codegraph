@@ -96,25 +96,6 @@ func MemberSources(g *ir.Graph, at ir.ExpressionKey, name string) (*ir.MemberSou
 	return memberSources(g, at, name, false)
 }
 
-// +spec=Only a unique local empty array origin can acquire element types
-// from insertions. A method with the same name on another object is irrelevant.
-// +link=component://docs/analysis.md#数组元素类型
-func ElementSources(g *ir.Graph, at ir.ExpressionKey) ([]ir.ArrayElement, bool, error) {
-	writes, err := memberSources(g, at, "", true)
-	if err != nil || writes == nil {
-		return nil, false, err
-	}
-	var items []ir.ArrayElement
-	for _, site := range writes.Sites {
-		elements := g.Scope.Files[at.Path].Values.MemberWrites[site].Elements
-		if err := g.ChargeFlow(len(elements)); err != nil {
-			return nil, false, err
-		}
-		items = append(items, elements...)
-	}
-	return items, true, nil
-}
-
 func memberSources(g *ir.Graph, at ir.ExpressionKey, name string, elements bool) (*ir.MemberSources, error) {
 	defs := g.Index.Reaching[at.Path]
 	idx := defs.Members

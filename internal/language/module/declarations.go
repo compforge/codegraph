@@ -14,7 +14,7 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 		target := b.Targets[0]
 		d := v.files[target.Path].Declarations[target.Declaration]
 		if d.Kind == "function" || d.Callable {
-			return ir.TypeSet{v.functionType(target, nil)}
+			return ir.TypeSet{ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence}}
 		}
 		switch d.Kind {
 		case "class":
@@ -38,4 +38,8 @@ func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) i
 
 func (v *valueResolver) enumType(target bindingTarget) ir.Type {
 	return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence, Layers: []ir.TypeLayer{ir.EnumValueLayer}}
+}
+
+func (v *valueResolver) classType(target bindingTarget) ir.Type {
+	return ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence.Weaker(ir.Constrained), Layers: []ir.TypeLayer{ir.ClassValueLayer}}
 }

@@ -81,3 +81,28 @@ func (v *valueResolver) collectProperties(ref ir.Ref, props map[string]bool, vis
 	visited[ref] = true
 	return true, nil
 }
+
+func (v *valueResolver) shapeSite(t ir.Type) ir.ExpressionKey {
+	key := t.Structural
+	if ref := t.Symbol.Anchor; ref.IsDeclaration() {
+		key.Path = ref.Path
+		key.Span = v.files[ref.Path].Declarations[ref.Declaration].NameSpan
+	}
+	return key
+}
+
+func (v *valueResolver) directProperties(t ir.Type) map[string]bool {
+	if model := v.library.Types[t.Intrinsic]; len(t.Layers) == 0 && model.Closed {
+		fields := model.Properties
+		props := make(map[string]bool, len(fields))
+		for name := range fields {
+			props[name] = true
+		}
+		return props
+	}
+	key := v.shapeSite(t)
+	if flow := v.files[key.Path].Values; flow != nil && len(flow.PropertyBases[key.Span]) == 0 {
+		return flow.Properties[key.Span]
+	}
+	return nil
+}

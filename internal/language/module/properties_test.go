@@ -73,15 +73,15 @@ func TestLibraryIndex(t *testing.T) {
 		t.Fatal("an index cannot establish a dynamic value")
 	}
 	for _, key := range []ir.IntrinsicType{ir.Number, ""} {
-		got, err := v.indexValue(input, key, nil)
-		if err != nil || !got.SameType(text) {
-			t.Errorf("key %q: %+v, %v", key, got, err)
+		got := v.indexSelection(input, key, "")
+		if !got.IndexRead || !got.OpenIndex || got.BuiltinProperty == nil || !got.BuiltinProperty.SameType(text) || len(got.Members) != 0 {
+			t.Errorf("key %q: %+v", key, got)
 		}
 	}
 	for _, receiver := range []ir.Type{input, text} {
-		got, err := v.indexSelection(receiver, ir.String, "label", nil)
-		if err != nil || got.HasResult() {
-			t.Errorf("unexpected field: %+v, %v", got, err)
+		got := v.indexSelection(receiver, ir.String, "label")
+		if got.HasResult() {
+			t.Errorf("unexpected field: %+v", got)
 		}
 	}
 }
