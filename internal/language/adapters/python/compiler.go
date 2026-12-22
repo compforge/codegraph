@@ -8,11 +8,11 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// Entries are private to extraction. Match the opening token rather than the
-// body range: decorators, annotations and default arguments have other scopes.
+// Gopy keys blocks by AST node identity. Keep that mapping private to
+// extraction and transfer entries to the corresponding IR scope indexes.
 type compilerScopes map[int]*symtable.Entry
 
-func compileScopes(f Facts, mod ast.Mod) compilerScopes {
+func compileScopes(f Facts, mod ast.Mod) map[any]*symtable.Entry {
 	ff, err := future.FromAST(mod, f.Path)
 	if err != nil {
 		return nil
@@ -21,24 +21,7 @@ func compileScopes(f Facts, mod ast.Mod) compilerScopes {
 	if err != nil {
 		return nil
 	}
-	blocks := compilerScopes{}
-	for node, entry := range table.Blocks {
-		var pos ast.Pos
-		switch n := node.(type) {
-		case *ast.FunctionDef:
-			pos = n.Pos
-		case *ast.AsyncFunctionDef:
-			pos = n.Pos
-		case *ast.Lambda:
-			pos = n.Pos
-		default:
-			continue
-		}
-		if pos.Lineno > 0 && pos.Lineno <= len(f.LineStarts) && pos.ColOffset >= 0 {
-			blocks[f.LineStarts[pos.Lineno-1]+pos.ColOffset] = entry
-		}
-	}
-	return blocks
+	return table.Blocks
 }
 
 // +spec=A function-local store shadows an outer import throughout the block,
