@@ -145,5 +145,11 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 		match.Confidence = match.Confidence.Weaker(ir.Constrained)
 		return []bindingTarget{match.BindingTarget}, nil
 	}
+	if d.Kind == "field" && f.Values != nil {
+		if source, ok := f.Values.WriteSources[d.NameSpan]; ok {
+			b, err := r.operand(ir.SourceLocation{Path: match.Path, Span: source})
+			return b.Targets, err
+		}
+	}
 	return nil, nil
 }

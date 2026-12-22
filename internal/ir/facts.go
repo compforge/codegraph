@@ -108,11 +108,13 @@ type Call struct {
 	Name, Receiver   string
 	Span
 	// Blocked excludes the static-function path; Targets may still carry dispatch candidates.
-	Blocked   bool
-	Builtin   bool
-	Imported  bool
-	Targets   []CallTarget
-	Extension Extension
+	// A computed receiver can have a different origin from its lexical root.
+	ComputedReceiver bool
+	Blocked          bool
+	Builtin          bool
+	Imported         bool
+	Targets          []CallTarget
+	Extension        Extension
 }
 
 // Reference is a lexical identifier use, independently of whether a target exists.
@@ -131,7 +133,8 @@ type Reference struct {
 	TypeQuery     bool
 	TypeQualifier bool // Non-terminal segment of a qualified type name.
 	// Member distinguishes selectors from bare identifiers, even without type hints.
-	Member bool
+	Member           bool
+	ComputedReceiver bool
 	Span
 	Owner int // enclosing declaration, -1 for the file
 }

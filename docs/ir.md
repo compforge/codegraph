@@ -84,7 +84,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 |---|---|
 | Go | 名称、别名、函数与对象、成员读取、函数和方法的调用结果，供实参绑定与分派使用 |
 | Python | 名称、别名、具名注解与构造操作，局部写入和到达定义提供读取来源 |
-| TypeScript、TSX | checker 直接给出成员声明、接收者或来源。对象字面量保留键和属性的源码范围，供本轮匹配 |
+| TypeScript、TSX | checker 直接给出成员声明、接收者或来源。对象字面量保留键和属性的源码范围。只读字段中的函数体复用 `FunctionLiterals` 和 `WriteSources` |
 
 例如 `id(item).save()` 和 `id(draft).save()` 可共享同一泛型函数声明。
 [编译测试](../internal/pass/pipeline/arguments_test.go)在调用绑定前检查两个位置分别选中各自的 `save`。
@@ -124,7 +124,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [CallableBinding](../internal/ir/bindings.go) | 按被调用名称或具名回调实参的位置记录[函数值来源](analysis.md#函数值绑定)。`Targets` 保存已知函数声明，`Operands` 保留尚待成员选择的操作数。 |
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
-| [TypeParameterDefault](analysis.md#泛型默认实参) | `DefaultKey()` 在声明处索引默认类型模板。`Inputs` 记录可能影响该槽位的值形参位置，`Substitution.Defaults` 限制实例化时可访问的位置。 |
+| [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |
 | [Signature](../internal/ir/signatures.go) | 按声明 Ref 索引的[形参与结果类型](analysis.md#按需读取签名)，以及按类型形参槽位分组的[推导约束](analysis.md#泛型实参推导)。`InferenceConstraints` 从值实参沿 `TypeProjection` 路径取证，可组合具名属性、索引、迭代元素、类型实参槽位和函数返回类型。`Signature = ReturnType` 在路径当前位置读取签名结果。`InferenceConstraint.Contextual` 标记返回路径上的回调也直接接收同一类型参数，独立来源优先。`Width` 可要求元组具有指定长度。`ResultConstraints` 来自调用位置的期望结果。`Graph.PropertyConstraints` 按具名类型的 `SymbolID` 索引字段推导路径。三者都用 `SlotConstraints` 按各自声明的类型参数分组。`Parameters` 保存固定形参，`Rest` 单独保存剩余参数类型。保留声明环境、参数顺序和未知槽位。 |
 | [Selection](../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Operand` 标识值来源，`Receiver` 保留其泛型环境。`BuiltinProperty` 保存从 `LibraryType.Properties` 选中的属性类型，读取时按接收者的类型实参替换，不创建仓外声明。已知接收者上没有合法成员时，禁止按同名方法猜测。 |
 | [ReferenceBinding](../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |

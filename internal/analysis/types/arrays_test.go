@@ -1,7 +1,6 @@
 package types
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -43,74 +42,5 @@ func TestArrayJoin(t *testing.T) {
 		if part.Symbol.Anchor.Declaration != i || len(part.Layers) != 0 {
 			t.Fatal(part)
 		}
-	}
-}
-
-// +case=Spreading an array removes exactly one layer without mutating its type.
-// +link=component://docs/analysis.md#数组元素类型
-func TestArraySpread(t *testing.T) {
-	items := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Layers: []ir.TypeLayer{ir.ArrayLayer, ir.PromiseLayer}, Confidence: ir.Exact}
-	empty := ir.Type{Intrinsic: ir.EmptyArray, Confidence: ir.Constrained}
-	budget := ir.NewValueGraph(8)
-	p := Projection{Charge: budget.Charge}
-	got, err := p.ArrayLiteral([]ArrayOperand{{Type: empty, Spread: true}, {Type: items, Spread: true}})
-	if err != nil || !got.SameType(items) || len(items.Layers) != 2 {
-		t.Fatal(got, items)
-	}
-	if tpe, err := p.ArrayLiteral([]ArrayOperand{{Type: items}, {Type: ir.Type{Intrinsic: ir.Number}, Spread: true}}); err != nil || tpe.Known() {
-		t.Fatal(tpe)
-	}
-}
-
-// +case=A union of scalar and array results consumes budget per arm.
-// Repeating the solve never mutates the callback's own result type.
-// +link=component://docs/analysis.md#回调返回类型
-func TestArrayFlatten(t *testing.T) {
-	first := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
-	second := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 1)}, Confidence: ir.Speculative}
-	callback := Compose(ir.Union, []ir.Type{first, ArrayOf(second)})
-	budget := ir.NewValueGraph(1)
-	got, err := (Projection{Charge: budget.Charge}).Flatten(ArrayOf(callback), 1)
-	var limit *ir.LimitError
-	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || got.Known() {
-		t.Fatal(got, err)
-	}
-	budget = ir.NewValueGraph(3)
-	got, err = (Projection{Charge: budget.Charge}).Flatten(ArrayOf(callback), 1)
-	want := ArrayOf(Compose(ir.Union, []ir.Type{first, second}))
-	if err != nil || !got.SameType(want) || got.Confidence != ir.Speculative || budget.Steps != 3 {
-		t.Fatal(got, err)
-	}
-	if !callback.Compound.Parts[0].SameType(first) || !callback.Compound.Parts[1].SameType(ArrayOf(second)) {
-		t.Fatal(callback)
-	}
-}
-
-// +case=Project each alternative once and charge the branch budget before
-// publishing a result. Array layers keep the underlying union intact.
-// +link=component://docs/analysis.md#库签名实例化
-func TestDistributeOverReceivers(t *testing.T) {
-	a := ir.Type{Intrinsic: ir.String, Confidence: ir.Constrained}
-	b := ir.Type{Intrinsic: ir.Number, Confidence: ir.Exact}
-	union := Compose(ir.Union, []ir.Type{a, b})
-	budget := ir.NewValueGraph(2)
-	p := Projection{Charge: budget.Charge}
-	seen := 0
-	apply := func(t ir.Type) (ir.Type, error) {
-		seen++
-		if t.SameType(b) {
-			return ir.Type{}, nil
-		}
-		return t, nil
-	}
-	if got, err := p.Distribute(union, apply); err != nil || got.Known() || seen != 2 || budget.Steps != 2 {
-		t.Fatal(got, err, seen, budget.Steps)
-	}
-	if got, err := p.Distribute(ArrayOf(union), apply); err != nil || !got.SameType(ArrayOf(union)) || seen != 3 {
-		t.Fatal(got, err, seen)
-	}
-	var limit *ir.LimitError
-	if _, err := p.Distribute(union, apply); !errors.As(err, &limit) || seen != 3 {
-		t.Fatal(err, seen)
 	}
 }

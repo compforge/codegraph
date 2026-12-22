@@ -173,6 +173,11 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 
 ### 编译器提供的接收者类型
 
+调用或下标取值可以改变对象的来源。例如 `Object.values(table)[0].save()` 中，
+`Object.values` 属于标准库，`save` 可能定义在仓内。适配器从 SDK 节点识别计算得到的接收者，
+在引用和调用上记录 `ComputedReceiver`，推迟来源判断，让 checker 查询最终成员。
+[跨文件测试](../tests/semantics/checker_projection_test.go)在 O1 和 O2 检查该调用及其文件、目录依赖。
+
 例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
 TypeScript 和 TSX 适配器在 [inference](pass.md#编译顺序) 阶段共同发起一次成员查询。
 `O1` 先按构建目标筛选读取位置，`O2` 覆盖全部候选。适配器把 SDK 选中的声明映射为

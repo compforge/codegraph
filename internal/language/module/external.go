@@ -124,7 +124,7 @@ func (e externalUses) origin(name, receiver string, span ir.Span, space ir.Bindi
 }
 
 func (e externalUses) CallOrigin(c ir.Call) pkg.TargetOrigin {
-	if c.CalleeExpression.End != 0 {
+	if c.CalleeExpression.End != 0 || c.ComputedReceiver {
 		return pkg.OriginUnknown
 	}
 	origin := e.origin(c.Name, c.Receiver, c.Span, ir.ValueSpace, false)
@@ -146,7 +146,7 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 	if r.BindingRoot != "" {
 		return e.origin(r.BindingRoot, "", r.Span, r.Space(), r.TypeQuery)
 	}
-	if r.Member && r.Receiver == "" {
+	if r.ComputedReceiver || r.Member && r.Receiver == "" {
 		return pkg.OriginUnknown
 	}
 	return e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), r.TypeQuery)

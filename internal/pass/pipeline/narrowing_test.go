@@ -90,8 +90,18 @@ export type Both = A | B`
 		if step.name != "inference" {
 			continue
 		}
-		if len(c.Selections[site("kind")].Members) == 1 {
-			t.Fatal("ambiguous discriminant resolved to one declaration")
+		// Both declarations contribute the same key. The provider returns
+		// only unique members, so the query has no selection here.
+		at := site("kind")
+		requested := false
+		for _, i := range c.MemberUses[at.Path] {
+			if c.Scope.Files[at.Path].References[i].Span == at.Span {
+				requested = true
+				break
+			}
+		}
+		if selection, bound := c.Selections[at]; !requested || bound {
+			t.Fatalf("expected an admitted but ambiguous discriminant: requested=%v bound=%v selection=%+v", requested, bound, selection)
 		}
 		checkSourceMember(t, c, "read.ts", site("left").Span.Start, "model.ts", "A", "left")
 		checkSourceMember(t, c, "read.ts", site("right").Span.Start, "model.ts", "B", "right")
