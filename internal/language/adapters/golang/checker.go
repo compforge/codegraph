@@ -24,6 +24,7 @@ type selectorChecker struct {
 	selected  map[ir.SourceLocation]*types.Selection
 	instances map[ir.SourceLocation]*types.Signature
 	results   map[types.Type]*GoType
+	merged    map[[2]*GoType]*GoType
 }
 
 type packageView struct {
@@ -42,6 +43,7 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		selected:  map[ir.SourceLocation]*types.Selection{},
 		instances: map[ir.SourceLocation]*types.Signature{},
 		results:   map[types.Type]*GoType{},
+		merged:    map[[2]*GoType]*GoType{},
 	}
 }
 
@@ -143,23 +145,24 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 	switch typ := t.(type) {
 	case *types.Slice:
 		if elem := c.resultShape(typ.Elem()); elem != nil {
-			shape = &GoType{Kind: "array", Target: -1, Slice: true, Element: elem}
+			shape = &GoType{Kind: "array", Target: -1, Slice: true, Element: elem, partial: elem.partial}
 		}
 	case *types.Array:
 		if elem := c.resultShape(typ.Elem()); elem != nil {
-			shape = &GoType{Kind: "array", Target: -1, Element: elem}
+			shape = &GoType{Kind: "array", Target: -1, Element: elem, partial: elem.partial}
 		}
 	case *types.Chan:
 		if typ.Dir() == types.SendOnly {
+			shape = &GoType{Kind: "send_channel", Target: -1}
 			break
 		}
 		if elem := c.resultShape(typ.Elem()); elem != nil {
-			shape = &GoType{Kind: "channel", Target: -1, Element: elem}
+			shape = &GoType{Kind: "channel", Target: -1, Element: elem, partial: elem.partial}
 		}
 	case *types.Map:
 		key, elem := c.resultShape(typ.Key()), c.resultShape(typ.Elem())
-		if key != nil && elem != nil {
-			shape = &GoType{Kind: "map", Target: -1, Key: key, Element: elem}
+		if key != nil || elem != nil {
+			shape = &GoType{Kind: "map", Target: -1, Key: key, Element: elem, partial: key == nil || elem == nil || key.partial || elem.partial}
 		}
 	case *types.Basic:
 		// A built-in map key or value needs no declaration. A missing

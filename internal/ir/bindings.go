@@ -73,7 +73,7 @@ type Selection struct {
 	Parts    []Selection
 	Receiver Type
 	Members  []MethodTarget
-	Known    bool
+	Known    bool // A known empty selection can rule out name fallback even without a receiver type.
 }
 
 // PartsKind separates the origins of a field from the type of the object.

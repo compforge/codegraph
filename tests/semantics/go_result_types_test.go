@@ -423,3 +423,50 @@ func Use(){
 		}
 	}
 }
+
+// +case=Each map component keeps its own SDK evidence. Missing branches
+// can still use a concrete declaration in the factory's import scope.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoPartialMapComponents(t *testing.T) {
+	for _, tc := range []struct{ result, use, owner string }{
+		{"map[any]*T", "for _, x := range load(){ x.Save(); _=x.Name }", "Item"},
+		{"map[*T]any", "for x := range load(){ x.Save(); _=x.Name }", "Item"},
+		{"map[string]map[Unknown]*T", `for _, x := range load()["a"]{ x.Save(); _=x.Name }`, "Item"},
+		{"map[int]m.Box[m.Item]", "x:=load()[0]; x.Save(); _=x.Name", "Box"},
+	} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			src := `package app
+import "example.org/model"
+func Use(){ var load Factory = Open[model.Item]
+` + tc.use + "}"
+			decl := `package app; import m "example.org/model"; func Open[T any]() ` + tc.result + ` { panic(0) }`
+			g, _, err := codegraph.Build(t.Context(), "partial-map", []codegraph.Document{
+				{Path: "app/use.go", Content: []byte(src)},
+				{Path: "app/open.go", Content: []byte(decl)},
+				{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string};func(*Item) Save(){};type Box[A any] struct{Name string};func(Box[A]) Save(){}")},
+			}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]bool{"calls " + tc.owner + ".Save": true, "reads " + tc.owner + ".Name": true}
+			for _, e := range g.Relations() {
+				if e.Location.Path != "app/use.go" || e.Location.Line != 4 || e.Kind != codegraph.Calls && e.Kind != codegraph.Reads {
+					continue
+				}
+				n, _ := g.Node(e.Target)
+				if n.QualifiedName == "Open" && e.Kind == codegraph.Calls {
+					continue
+				}
+				key := string(e.Kind) + " " + n.QualifiedName
+				if !want[key] || n.Location.Path != "model/item.go" || e.Confidence != codegraph.Constrained {
+					t.Fatal(level, tc.result, e, n)
+				}
+				checkDependencyEvidence(t, g, e.ID)
+				delete(want, key)
+			}
+			if len(want) != 0 {
+				t.Fatal(level, tc.result, want, g.Report().Diagnostics)
+			}
+		}
+	}
+}

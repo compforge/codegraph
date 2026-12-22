@@ -115,8 +115,12 @@ func (lookup *goSelector) members(ctx context.Context, receivers []*GoType) ([]g
 	var known bool
 	var roots []goSelection
 	add := func(source Facts, shape *GoType, addressable bool, outer ir.TypeMapper) error {
+		// A bare anonymous interface can lack a concrete declaration.
+		if shape == nil || shape.Name == "" && shape.Kind == "" && !shape.Bound {
+			return nil
+		}
 		known = true
-		if shape != nil && shape.Kind == "struct" && shape.Target >= 0 {
+		if shape.Kind == "struct" && shape.Target >= 0 {
 			// An anonymous field owns its nested declarations and shares the
 			// enclosing instance. It introduces no parameters or methods.
 			root := goSelection{Ref: ir.DeclarationRef(source.Path, shape.Target), fieldsOnly: true, addressable: addressable || shape.Pointer || shape.Addressable}

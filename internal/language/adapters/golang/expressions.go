@@ -84,6 +84,8 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
 	checker := newSelectorChecker(ctx, g.Index)
+	// Negative facts are only consumed once the worklist has settled.
+	rejected := map[ir.ExpressionKey]bool{}
 	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 		step := *methods
 		step.read = read
@@ -91,19 +93,31 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 		if hint.Kind == "result" {
 			return checker.callResultTypes(files[site.Path], hint, &step, limit)
 		}
-		return inferReceiver(ctx, files[site.Path], hint, files, &step, limit)
+		types, reject, err := inferReceiver(ctx, files[site.Path], hint, files, &step, limit)
+		if reject {
+			rejected[site] = true
+		} else {
+			delete(rejected, site)
+		}
+		return types, err
 	}
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
-		if selected, err := checker.project(g, ir.SourceLocation{Path: f.Path, Span: at}, limit); err != nil || selected {
+		site := ir.SourceLocation{Path: f.Path, Span: at}
+		if selected, err := checker.project(g, site, limit); err != nil || selected {
 			return err
 		}
+		allRejected := len(hints) > 0
 		for _, hint := range hints {
-			if !hint.projected() {
-				continue
+			key := ir.ExpressionKey{Path: f.Path, Shape: hint}
+			if hint.projected() {
+				if err := inference.Solve(ctx, &g.Values, key, rule); err != nil {
+					return err
+				}
 			}
-			if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: f.Path, Shape: hint}, rule); err != nil {
-				return err
-			}
+			allRejected = allRejected && rejected[key]
+		}
+		if allRejected {
+			g.Selections[site] = ir.Selection{Known: true}
 		}
 		return ctx.Err()
 	})
@@ -116,7 +130,7 @@ func (m *methodIndex) receiverValues(path string, hint *GoType) ir.TypeSet {
 	return m.read(ir.ExpressionKey{Path: path, Shape: hint})
 }
 
-func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, error) {
+func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map[string]ir.Facts, methods *methodIndex, limit int) (ir.TypeSet, bool, error) {
 	var out ir.TypeSet
 	emit := func(path string, shape *GoType, addressable bool, bindings ir.TypeMapper) error {
 		t, err := methods.projectedValue(path, shape, addressable, bindings)
@@ -129,7 +143,7 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 	if hint.Kind == "member" {
 		members, _, err := lookup.members(ctx, hint.Inputs)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		// +spec=An anonymous struct needs no declaration identity to supply
 		// the type of its next selector. Keep the declaring file for imports.
@@ -142,7 +156,7 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 				shape := typeShape(value.Structural.Shape)
 				if field := shape.Fields[hint.Name]; field != nil && shape.Target < 0 {
 					if err := emit(value.Structural.Path, field, input.Addressable || shape.Addressable || shape.Pointer, value.Bindings); err != nil {
-						return nil, err
+						return nil, false, err
 					}
 				}
 			}
@@ -152,48 +166,39 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			d := owner.Declarations[member.Declaration]
 			if d.Kind == "field" && typeShape(d.Extension) != nil {
 				if err := emit(owner.Path, typeShape(d.Extension), member.addressable, member.mapper()); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 			}
 		}
-		return out, nil
+		return out, false, nil
 	}
 	if !hint.projected() {
-		return ir.TypeSet{structuralType(source.Path, hint)}, nil
+		return ir.TypeSet{structuralType(source.Path, hint)}, false, nil
 	}
 	// A recursive container can repeat on one path. Sibling instances of
 	// the same declaration can still project different elements.
 	active := map[Ref]bool{}
+	allRejected := len(hint.Inputs) > 0
 	var project func(ir.Type, bool) error
 	project = func(value ir.Type, addressable bool) error {
 		shape := typeShape(value.Structural.Shape)
 		origin := files[value.Structural.Path]
 		canAddress := addressable || shape.Pointer || shape.Addressable
-		var element *GoType
-		// Receiving and ranging over a channel expose its element.
-		// Indexing a channel or receiving from an array is invalid.
-		switch hint.Kind {
-		case "receive":
-			if shape.Kind == "channel" {
-				element = shape.Element
-			}
-		case "range_key":
-			switch shape.Kind {
-			case "map":
-				element = shape.Key
-			case "channel":
-				element = shape.Element
-			}
-		case "element", "range_value":
-			if shape.Kind == "map" || shape.Kind == "array" {
-				element = shape.Element
-			}
+		element, rejected := shape.projectElement(hint.Kind)
+		if rejected {
+			return nil
 		}
 		if element != nil {
+			allRejected = false
 			return emit(origin.Path, element, shape.Kind == "array" && (shape.Slice || canAddress), value.Bindings)
 		}
-		for _, root := range goNamedTypeRefs(origin, shape, files, methods.namespaces) {
+		roots := goNamedTypeRefs(origin, shape, files, methods.namespaces)
+		if len(roots) == 0 {
+			allRejected = false
+		}
+		for _, root := range roots {
 			if active[root] {
+				allRejected = false
 				continue
 			}
 			frame, err := lookup.bind(root, origin.Path, shape, value.Bindings)
@@ -202,7 +207,11 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 			}
 			owner := files[root.Path]
 			active[root] = true
-			for _, base := range methods.receiverValues(owner.Path, typeShape(owner.Declarations[root.Declaration].Extension)) {
+			bases := methods.receiverValues(owner.Path, typeShape(owner.Declarations[root.Declaration].Extension))
+			if len(bases) == 0 {
+				allRejected = false
+			}
+			for _, base := range bases {
 				if frame != nil {
 					base.Bindings = ir.TypeMapper{*frame}
 				}
@@ -215,11 +224,45 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 		return nil
 	}
 	for _, input := range hint.Inputs {
-		for _, value := range methods.receiverValues(source.Path, input) {
+		values := methods.receiverValues(source.Path, input)
+		if len(values) == 0 {
+			allRejected = false
+		}
+		for _, value := range values {
 			if err := project(value, input.Addressable); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 	}
-	return out, nil
+	return out, allRejected, nil
+}
+
+// An unavailable component is different from a forbidden operation.
+// In particular a map can supply a key without a known value type.
+func (shape *GoType) projectElement(op string) (element *GoType, rejected bool) {
+	switch shape.Kind {
+	case "send_channel":
+		return nil, true
+	case "channel":
+		if op == "receive" || op == "range_key" {
+			return shape.Element, false
+		}
+		return nil, true
+	case "map":
+		if op == "range_key" {
+			return shape.Key, false
+		}
+		if op == "receive" {
+			return nil, true
+		}
+		return shape.Element, false
+	case "array":
+		if op == "receive" {
+			return nil, true
+		}
+		if op != "range_key" {
+			return shape.Element, false
+		}
+	}
+	return nil, false
 }

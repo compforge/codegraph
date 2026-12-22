@@ -205,3 +205,55 @@ func TestGoMethodFallbackNeedsUnknownReceiver(t *testing.T) {
 		t.Fatal(edge)
 	}
 }
+
+// +case=An invalid projection blocks speculative calls at that use only.
+// A missing operand still allows speculation, and a legal receive binds.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoRejectedProjectionFallback(t *testing.T) {
+	const src = `package app
+type T struct{}; func(T) Save(){}
+type Item struct{}; func(Item) Save(){}
+type Sender chan<- Item
+func Stream[T any]() chan<- T {panic(0)}
+func Use(s Sender, ch chan Item){
+ var stream Factory = Stream[Item]; load:=stream
+ bad:=<-load(); bad.Save()
+ named:=<-s; named.Save()
+ indexed:=ch[0]; indexed.Save()
+ other:=<-unknown(); other.Save()
+ good:=<-ch; good.Save()
+}`
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, r, err := codegraph.Build(t.Context(), "projection", []codegraph.Document{{Path: "app.go", Content: []byte(src)}}, codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gaps := map[int]bool{8: true, 9: true, 10: true}
+		for _, d := range r.Diagnostics {
+			if d.Code == "dynamic_call" {
+				delete(gaps, d.Location.Line)
+			}
+		}
+		var unknown, valid int
+		for _, e := range g.Relations() {
+			if e.Kind != codegraph.Calls {
+				continue
+			}
+			n, _ := g.Node(e.Target)
+			if n.Name != "Save" {
+				continue
+			}
+			switch {
+			case e.Location.Line == 11 && e.Confidence == codegraph.Speculative:
+				unknown++
+			case e.Location.Line == 12 && e.Confidence == codegraph.Constrained && n.QualifiedName == "Item.Save":
+				valid++
+			default:
+				t.Fatal(level, e, n)
+			}
+		}
+		if len(gaps) > 0 || unknown == 0 || valid != 1 {
+			t.Fatal(level, gaps, unknown, valid, r.Diagnostics)
+		}
+	}
+}

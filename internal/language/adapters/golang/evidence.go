@@ -14,6 +14,7 @@ type GoType struct {
 	Pointer            bool               // pointer type or explicit address expression
 	Addressable        bool               // value can supply an implicit pointer receiver
 	Slice              bool               // a slice element remains addressable even for a temporary slice
+	partial            bool               // an SDK container has an unrepresented key or element
 	Fields             map[string]*GoType // field types of a structural receiver
 	Embedded           []*GoType          // direct struct embeddings, in the declaring document
 	Parameters         []*GoType          // direct named parameter types; nil for unsupported syntax

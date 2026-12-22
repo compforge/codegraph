@@ -1248,3 +1248,26 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		t.Fatalf("provider calls=%d targets=%+v", calls, c.Calls)
 	}
 }
+
+// +case=An impossible receive has a known empty selection before call binding.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoProjectionEvidence(t *testing.T) {
+	const src = "package p; func use(s chan<- Item){v:=<-s; v.Save(); u:=<-unknown(); u.Save()}"
+	c := startProgram(t, map[string]string{"use.go": src, "item.go": "package p;type Item struct{};func(Item) Save(){}"})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for start, known := range map[int]bool{strings.Index(src, "Save"): true, strings.LastIndex(src, "Save"): false} {
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 4}}]
+			if s.Known != known || len(s.Members) != 0 {
+				t.Fatalf("at %d want known=%v, got %+v", start, known, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
