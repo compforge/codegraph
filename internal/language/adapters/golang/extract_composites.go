@@ -183,7 +183,9 @@ func goTypeDescriber(f *Facts, fset *token.FileSet, parameters map[*ast.Object]*
 			hint.Element = describe(n.Elt)
 		case *ast.ChanType:
 			hint.Kind = "channel"
-			hint.Element = describe(n.Value)
+			if n.Dir != ast.SEND {
+				hint.Element = describe(n.Value)
+			}
 		case *ast.Ident:
 			hint.Name = n.Name
 			if n.Obj != nil {

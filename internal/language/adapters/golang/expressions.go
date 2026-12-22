@@ -11,7 +11,12 @@ import (
 // Shapes retain the document in which names and imports were written.
 // All computed projections read their operands through the snapshot worklist.
 func structuralType(path string, shape *GoType) ir.Type {
-	return ir.Type{Structural: ir.ExpressionKey{Path: path, Shape: shape}, Confidence: ir.Constrained}
+	var symbol ir.SymbolID
+	if shape.symbol != nil {
+		symbol = *shape.symbol
+		path = symbol.Anchor.Path
+	}
+	return ir.Type{Symbol: symbol, Structural: ir.ExpressionKey{Path: path, Shape: shape}, Confidence: ir.Constrained}
 }
 
 func (s goSelection) mapper() ir.TypeMapper {
@@ -153,7 +158,7 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 		}
 		return out, nil
 	}
-	if hint.Kind != "element" && hint.Kind != "range_key" && hint.Kind != "range_value" {
+	if !hint.projected() {
 		return ir.TypeSet{structuralType(source.Path, hint)}, nil
 	}
 	// A recursive container can repeat on one path. Sibling instances of
@@ -165,18 +170,22 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 		origin := files[value.Structural.Path]
 		canAddress := addressable || shape.Pointer || shape.Addressable
 		var element *GoType
-		switch shape.Kind {
-		case "map":
-			element = shape.Element
-			if hint.Kind == "range_key" {
-				element = shape.Key
-			}
-		case "array":
-			if hint.Kind != "range_key" {
+		// Receiving and ranging over a channel expose its element.
+		// Indexing a channel or receiving from an array is invalid.
+		switch hint.Kind {
+		case "receive":
+			if shape.Kind == "channel" {
 				element = shape.Element
 			}
-		case "channel":
-			if hint.Kind == "range_key" {
+		case "range_key":
+			switch shape.Kind {
+			case "map":
+				element = shape.Key
+			case "channel":
+				element = shape.Element
+			}
+		case "element", "range_value":
+			if shape.Kind == "map" || shape.Kind == "array" {
 				element = shape.Element
 			}
 		}

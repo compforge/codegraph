@@ -3,6 +3,10 @@ package golang
 import "github.com/compforge/codegraph/internal/ir"
 
 func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	at := ir.SourceLocation{Path: f.Path, Span: result.Site}
+	if checked := c.resultType(at, result.Result); checked.Structural.Shape != nil {
+		return ir.TypeSet{checked}, nil
+	}
 	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
@@ -47,10 +51,6 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 				return nil
 			}
 			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
-			if checked := c.resultType(at, result.Result); checked.Structural.Shape != nil {
-				out = append(out, checked)
-				return nil
-			}
 			targets := methods.graph.Callables[at].Targets
 			// A copied package function has a name binding at the selector
 			// but the call itself is registered at the local alias.

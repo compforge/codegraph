@@ -15,14 +15,15 @@ import (
 // Only detached source identities leave this build. The extraction cache
 // never owns the FileSet or a package checked against another snapshot.
 type selectorChecker struct {
-	ctx      context.Context
-	index    *ir.Index
-	fset     *token.FileSet
-	files    map[string]*ast.File
-	decls    map[token.Pos]Ref
-	packages map[packageView]*types.Package
-	selected map[ir.SourceLocation]*types.Selection
-	results  map[types.Type]ir.Type
+	ctx       context.Context
+	index     *ir.Index
+	fset      *token.FileSet
+	files     map[string]*ast.File
+	decls     map[token.Pos]Ref
+	packages  map[packageView]*types.Package
+	selected  map[ir.SourceLocation]*types.Selection
+	instances map[ir.SourceLocation]*types.Signature
+	results   map[types.Type]*GoType
 }
 
 type packageView struct {
@@ -32,14 +33,15 @@ type packageView struct {
 
 func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 	return &selectorChecker{
-		ctx:      ctx,
-		index:    index,
-		fset:     token.NewFileSet(),
-		files:    map[string]*ast.File{},
-		decls:    map[token.Pos]Ref{},
-		packages: map[packageView]*types.Package{},
-		selected: map[ir.SourceLocation]*types.Selection{},
-		results:  map[types.Type]ir.Type{},
+		ctx:       ctx,
+		index:     index,
+		fset:      token.NewFileSet(),
+		files:     map[string]*ast.File{},
+		decls:     map[token.Pos]Ref{},
+		packages:  map[packageView]*types.Package{},
+		selected:  map[ir.SourceLocation]*types.Selection{},
+		instances: map[ir.SourceLocation]*types.Signature{},
+		results:   map[types.Type]*GoType{},
 	}
 }
 
@@ -111,38 +113,72 @@ func (c *selectorChecker) typeIdentity(named *types.Named) ir.Type {
 	return ir.Type{}
 }
 
-// +spec=The selected signature already has receiver type arguments
-// substituted, including for callable fields. Keep each result slot in
-// the defining document and reuse its shape across worklist iterations.
+// +spec=The SDK supplies the instantiated signature at the source
+// identifier, even when a copied callable's written type is missing.
 // +link=component://docs/compiler.md#go-成员选择
 func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) ir.Type {
-	sel := c.selected[at]
-	if sel == nil {
-		return ir.Type{}
+	sig := c.instances[at]
+	if sel := c.selected[at]; sel != nil {
+		sig, _ = sel.Type().Underlying().(*types.Signature)
 	}
-	sig, _ := sel.Type().Underlying().(*types.Signature)
 	if sig == nil || slot >= sig.Results().Len() {
 		return ir.Type{}
 	}
-	t := types.Unalias(sig.Results().At(slot).Type())
-	if result, ok := c.results[t]; ok {
-		return result
-	}
-	// The structural path still owns containers and applied result types.
-	named, pointer := namedBase(t)
-	if named == nil || named.TypeArgs().Len() != 0 {
+	shape := c.resultShape(sig.Results().At(slot).Type())
+	if shape == nil {
 		return ir.Type{}
 	}
-	result := c.typeIdentity(named)
-	ref := result.Symbol.Anchor
-	if !ref.IsDeclaration() {
-		return ir.Type{}
+	return structuralType(at.Path, shape)
+}
+
+// Reuse shape identity across solver iterations. Named types terminate
+// descent, including recursive containers. Leave unsupported signatures
+// to the declaration-based projection with their original import scope.
+func (c *selectorChecker) resultShape(t types.Type) *GoType {
+	t = types.Unalias(t)
+	if shape, ok := c.results[t]; ok {
+		return shape
 	}
-	result.Structural = ir.ExpressionKey{Path: ref.Path, Shape: &GoType{
-		Name: named.Obj().Name(), Bound: true, Target: ref.Declaration, Pointer: pointer,
-	}}
-	c.results[t] = result
-	return result
+	var shape *GoType
+	switch typ := t.(type) {
+	case *types.Slice:
+		if elem := c.resultShape(typ.Elem()); elem != nil {
+			shape = &GoType{Kind: "array", Target: -1, Slice: true, Element: elem}
+		}
+	case *types.Array:
+		if elem := c.resultShape(typ.Elem()); elem != nil {
+			shape = &GoType{Kind: "array", Target: -1, Element: elem}
+		}
+	case *types.Chan:
+		if typ.Dir() == types.SendOnly {
+			break
+		}
+		if elem := c.resultShape(typ.Elem()); elem != nil {
+			shape = &GoType{Kind: "channel", Target: -1, Element: elem}
+		}
+	case *types.Map:
+		key, elem := c.resultShape(typ.Key()), c.resultShape(typ.Elem())
+		if key != nil && elem != nil {
+			shape = &GoType{Kind: "map", Target: -1, Key: key, Element: elem}
+		}
+	case *types.Basic:
+		// A built-in map key or value needs no declaration. A missing
+		// type recovered by the checker must still allow fallback.
+		if typ.Kind() != types.Invalid {
+			shape = &GoType{Bound: true, Target: -1}
+		}
+	default:
+		named, pointer := namedBase(t)
+		if named == nil || named.TypeArgs().Len() != 0 {
+			break
+		}
+		id := c.typeIdentity(named).Symbol
+		if id.Anchor.IsDeclaration() {
+			shape = &GoType{Name: named.Obj().Name(), Bound: true, Target: id.Anchor.Declaration, Pointer: pointer, symbol: &id}
+		}
+	}
+	c.results[t] = shape
+	return shape
 }
 
 // +spec=An import must resolve to one admitted production package. Neither
@@ -218,7 +254,10 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	if len(files) == 0 {
 		return nil
 	}
-	info := types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	info := types.Info{
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Instances:  map[*ast.Ident]types.Instance{},
+	}
 	// +why=Recovery can pick the first of two conflicting declarations.
 	// Keep the snapshot binder's candidates in that case. An unrelated
 	// missing import need not discard a successfully checked local selection.
@@ -234,16 +273,32 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	if conflict || c.ctx.Err() != nil {
 		return nil
 	}
+	site := func(id *ast.Ident) (ir.SourceLocation, bool) {
+		pos := c.fset.PositionFor(id.Pos(), false)
+		at := ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(id.Name)}}
+		return at, strings.HasSuffix(pos.Filename, "_test.go") == view.tests
+	}
 	for expr, selection := range info.Selections {
 		if c.ctx.Err() != nil {
 			return nil
 		}
-		pos := c.fset.PositionFor(expr.Sel.Pos(), false)
-		if strings.HasSuffix(pos.Filename, "_test.go") != view.tests {
+		if at, ok := site(expr.Sel); ok {
+			c.selected[at] = selection
+		}
+	}
+	for id, instance := range info.Instances {
+		if c.ctx.Err() != nil {
+			return nil
+		}
+		// The SDK records type applications here too. Only a function
+		// instantiation has a signature as its actual type.
+		sig, ok := instance.Type.(*types.Signature)
+		if !ok {
 			continue
 		}
-		at := ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(expr.Sel.Name)}}
-		c.selected[at] = selection
+		if at, ok := site(id); ok {
+			c.instances[at] = sig
+		}
 	}
 	c.packages[view] = pkg
 	return pkg

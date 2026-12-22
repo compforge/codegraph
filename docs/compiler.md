@@ -193,7 +193,12 @@ Go 的接口方法集会把签名相同的同名方法合为一个。假设接�
 即使缺少 `ext` 的源码，`load` 和它的局部复制仍能从签名取得返回类型。
 反过来，若 `var load Factory = client.Open` 缺少 `Factory` 的声明，仍可沿初始化表达式读取签名。
 对 `Client[Item]` 的方法或函数类型字段，适配器从 `Selection.Type()` 读取已代入实参的结果槽位。
-例如 `(int, *T)` 的第二项为 `*Item`，按 `Item` 的声明身份查找成员。容器和带实参的结果仍沿用结构类型投影。
+泛型函数则从 `types.Info.Instances` 读取签名，按原函数标识符的源码位置区分同一函数的多次实例化。
+例如 `var load Factory = factory.Open[key.ID, model.Item]` 缺少 `Factory` 时，
+仍可沿 `Open` 的实例化签名将第二个结果槽位 `map[K][]*T` 投影成 `map[key.ID][]*model.Item`。
+键与元素分别保留声明身份，索引和 `range` 复用已有的容器规则。
+接收操作 `<-stream()` 读取可接收 channel 的元素类型，单向发送 channel 不能提供这项证据。
+遇到缺失类型或仍带类型实参的具名结果时，保留按声明推导的路径。
 补入源码只补全缺失的证据，函数类型本身不能证明回调目标。见[结果类型与补料用例](../tests/semantics/go_result_types_test.go)。
 
 单文件 Facts 脱离语法树。第一次查询包时，适配器从接纳的源码重建本轮 `token.FileSet` 中的语法树。

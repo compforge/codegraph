@@ -478,6 +478,42 @@ func TestGoSelectedResultIdentity(t *testing.T) {
 	t.Fatal("missing members step")
 }
 
+// +case=Two applications of one function retain independent result
+// identities through a local copy, even without the callable type file.
+// +link=component://docs/compiler.md#go-成员选择
+func TestGoInstanceResultIdentity(t *testing.T) {
+	const src = `package p
+func use(){
+ var a First = Open[A]
+ var b Second = Open[B]
+ copyA := a
+ copyA().Run()
+ b().Run()
+}`
+	c := startProgram(t, map[string]string{
+		"use.go":  src,
+		"open.go": "package p; func Open[T any]() *T {panic(0)}",
+		"a.go":    "package p; type A struct{}; func(*A) Run(){}",
+		"b.go":    "package p; type B struct{}; func(*B) Run(){}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if step.name != "members" {
+			continue
+		}
+		for start, path := range map[int]string{strings.Index(src, "Run"): "a.go", strings.LastIndex(src, "Run"): "b.go"} {
+			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 3}}]
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != path || s.Members[0].Confidence != ir.Constrained {
+				t.Fatalf("want %s, got %+v", path, s)
+			}
+		}
+		return
+	}
+	t.Fatal("missing members step")
+}
+
 // +case=The expression type and the declaring type of a promoted
 // member have separate identities, including through a pointer alias.
 // +link=component://docs/compiler.md#go-成员选择
