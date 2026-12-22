@@ -5,78 +5,21 @@ import (
 	"strings"
 
 	"github.com/tamnd/gopy/ast"
-	"github.com/tamnd/gopy/token"
-	"github.com/tamnd/gopy/tokenize"
+	"github.com/tamnd/gopy/symtable"
 
-	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 type Dialect struct {
-	stored       map[int]map[string]bool
-	stringsByEnd map[int]Span
-	markers      map[int][]ir.Comment
+	stored map[int]map[string]bool
+	sourcePositions
 
-	f              *Facts
-	layout         *ir.ScopeFacts
-	blocks, scopes compilerScopes
-	namedValues    map[Span]Span
-}
-
-// The SDK can report line one as the start of a later string.
-// Preserve exact source bytes via the lexer token ending at the AST position.
-func (d *Dialect) tokens() {
-	d.stringsByEnd = map[int]Span{}
-	d.markers = map[int][]ir.Comment{}
-	it := tokenize.New(string(d.f.Source), true)
-	for {
-		t, err := it.Next()
-		if err != nil {
-			return
-		}
-		if t.Type != token.STRING && t.Type != token.COMMENT {
-			continue
-		}
-		if t.End.Line <= 0 || t.End.Line > len(d.f.LineStarts) {
-			continue
-		}
-		end := d.f.LineStarts[t.End.Line-1] + t.End.Col
-		at := Span{Start: end - len(t.Value), End: end}
-		if at.Start < 0 || at.End > len(d.f.Source) || d.text(at) != t.Value {
-			continue
-		}
-		if t.Type == token.STRING {
-			d.stringsByEnd[end] = at
-			continue
-		}
-		if start := d.f.LineStarts[t.End.Line-1]; start <= at.Start && len(bytes.TrimSpace(d.f.Source[start:at.Start])) == 0 {
-			d.markers[t.End.Line] = syntax.ParseMarkers(t.Value, at.Start)
-		}
-	}
-}
-
-func (d *Dialect) span(p ast.Pos) Span {
-	lines := d.f.LineStarts
-	if p.EndLineno == len(lines)+1 && p.EndColOffset == 0 {
-		p.EndLineno = len(lines)
-		p.EndColOffset = len(d.f.Source) - lines[len(lines)-1]
-	}
-	if p.Lineno <= 0 || p.EndLineno < p.Lineno || p.EndLineno > len(lines) {
-		return Span{}
-	}
-	a, b := lines[p.Lineno-1]+p.ColOffset, lines[p.EndLineno-1]+p.EndColOffset
-	if a < 0 || b < a || b > len(d.f.Source) {
-		return Span{}
-	}
-	return Span{Start: a, End: b}
-}
-
-func (d *Dialect) literal(at Span) Span {
-	if s, ok := d.stringsByEnd[at.End]; ok {
-		return s
-	}
-	return at
+	f           *Facts
+	layout      *ir.ScopeFacts
+	blocks      map[any]*symtable.Entry
+	scopes      compilerScopes
+	namedValues map[Span]Span
 }
 
 func (d *Dialect) text(s Span) string { return string(d.f.Source[s.Start:s.End]) }
@@ -101,19 +44,47 @@ func (d *Dialect) declare(scope, owner int, name, kind string, at, span Span) in
 	i := len(d.f.Declarations)
 	d.f.Declarations = append(d.f.Declarations, ir.Declaration{Name: name, QualifiedName: q, Kind: kind, NameSpan: at, Span: span, Parent: owner})
 	binding := "declaration"
-	if kind == "variable" {
+	if kind == "variable" || kind == "field" {
 		binding = "local"
 	}
 	d.layout.Add(ir.Binding{Name: name, NameSite: at, Span: span, Kind: binding, Scope: scope, Target: i})
 	return i
 }
 
-func (d *Dialect) definition(s *Statement, scope, owner int, name string, args *ast.Arguments, body ast.Seq[ast.Stmt], decorators, bases ast.Seq[ast.Expr], returns ast.Expr) {
+func decoratorsOf(node ast.Stmt) ast.Seq[ast.Expr] {
+	switch n := node.(type) {
+	case *ast.FunctionDef:
+		return n.DecoratorList
+	case *ast.AsyncFunctionDef:
+		return n.DecoratorList
+	case *ast.ClassDef:
+		return n.DecoratorList
+	default:
+		return nil
+	}
+}
+
+func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []Statement {
+	var name string
+	var args *ast.Arguments
+	var body ast.Seq[ast.Stmt]
+	decorators := decoratorsOf(node)
+	var bases ast.Seq[ast.Expr]
+	var returns ast.Expr
+	switch n := node.(type) {
+	case *ast.FunctionDef:
+		name, args, body, returns = n.Name, n.Args, n.Body, n.Returns
+	case *ast.AsyncFunctionDef:
+		name, args, body, returns = n.Name, n.Args, n.Body, n.Returns
+	case *ast.ClassDef:
+		name, body, bases = n.Name, n.Body, n.Bases
+	}
 	kind, keyword := "function", "def"
 	if args == nil {
 		kind, keyword = "class", "class"
 	}
 	s.Kind = kind + "_definition"
+	s.End = d.suiteEnd(s.Span)
 	start := d.token(s.Span, keyword).End
 	s.Name = name
 	s.NameSpan = d.token(Span{Start: start, End: s.End}, name)
@@ -133,13 +104,18 @@ func (d *Dialect) definition(s *Statement, scope, owner int, name string, args *
 	first := Span{}
 	if len(body) > 0 {
 		first = d.span(body[0].Position())
+		// The enclosing scope starts at the first nested decorator, even
+		// though the nested definition itself starts at def or class.
+		if prefix := decoratorsOf(body[0]); len(prefix) > 0 {
+			first = d.decoratorSpan(prefix[0])
+		}
 		if expr, ok := body[0].(*ast.ExprStmt); ok {
 			if _, ok := expr.Value.(*ast.Constant); ok {
 				first = d.literal(first)
 			}
 		}
 	}
-	if first.Start >= s.NameSpan.End && first.End <= s.End {
+	if len(body) > 0 && first.Start >= s.NameSpan.End && first.Start < s.End {
 		header := bytes.TrimSpace(d.f.Source[s.Start:first.Start])
 		decl.SignatureSpan = Span{Start: s.Start, End: s.Start + len(header)}
 		if expr, ok := body[0].(*ast.ExprStmt); ok {
@@ -151,33 +127,49 @@ func (d *Dialect) definition(s *Statement, scope, owner int, name string, args *
 			}
 		}
 	}
+	// Decorator expressions execute in the enclosing scope, before defaults.
+	var prefix []Statement
 	for _, e := range decorators {
 		before := len(d.f.References)
-		s.Prelude = append(s.Prelude, d.expression(e, scope, owner, ir.NameUse))
+		value := d.expression(e, scope, owner, ir.NameUse)
+		at := d.decoratorSpan(e)
 		if len(d.f.References) > before {
 			r := &d.f.References[before]
 			r.Kind = pkg.Decorates
 			r.Decorated = idx
+			r.Span = at
 		}
+		prefix = append(prefix, Statement{Kind: "expression", Span: at, Value: value, Line: e.Position().Lineno})
 	}
 	for _, e := range bases {
 		b := d.expression(e, scope, idx, pkg.UsesType)
-		if b.Kind == "identifier" || b.Kind == "attribute" {
-			t := ir.TypeRelation{Owner: idx, Name: b.Text, Kind: "extends", Basis: "extends", Span: b.Span, Space: ir.ValueSpace}
-			if b.Kind == "attribute" && len(b.Children) > 0 {
-				t.Module = b.Children[0].Text
-				t.Start = t.End - len(b.Text)
-			}
-			d.f.TypeRelations = append(d.f.TypeRelations, t)
+		t := ir.TypeRelation{Owner: idx, Name: b.Text, Kind: "extends", Basis: "extends", Span: b.Span, Space: ir.ValueSpace}
+		switch {
+		case b.Kind == "identifier":
+		case b.Kind == "attribute" && len(b.Children) == 1 && b.Children[0].Kind == "identifier":
+			t.Module = b.Children[0].Text
+			t.Start = max(t.Start, t.End-len(b.Text))
+		default:
+			t.Blocked = true
+			t.Name = d.text(b.Span)
 		}
+		d.f.TypeRelations = append(d.f.TypeRelations, t)
 	}
 	region := s.Span
-	if first.Start >= s.NameSpan.End && first.End <= s.End {
+	if first.Start >= s.NameSpan.End && first.Start < s.End {
 		region.Start = first.Start
 	}
 	inner := d.layout.AddScope(region, scope, kind)
-	d.scopes[inner] = d.blocks[s.Start]
+	d.scopes[inner] = d.blocks[node]
 	if args != nil {
+		var receiver *ast.Arg
+		if owner >= 0 && d.f.Declarations[owner].Kind == "class" && len(decorators) == 0 {
+			if len(args.Posonlyargs) > 0 {
+				receiver = args.Posonlyargs[0]
+			} else if len(args.Args) > 0 {
+				receiver = args.Args[0]
+			}
+		}
 		s.Target.Kind = "parameters"
 		for _, node := range ast.IterChildNodes(args) {
 			switch a := node.(type) {
@@ -188,10 +180,12 @@ func (d *Dialect) definition(s *Statement, scope, owner int, name string, args *
 				at := d.span(a.Pos)
 				at.End = min(at.End, at.Start+len(a.Arg))
 				b := ir.Binding{Name: a.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: inner, Target: -1}
-				if ann, ok := a.Annotation.(*ast.Name); ok {
-					b.Hints = []ir.CallTarget{{Kind: "method", Basis: "receiver_type", ReceiverType: ann.Id}}
-				} else if len(s.Target.Children) == 0 && owner >= 0 && d.f.Declarations[owner].Kind == "class" {
-					b.Hints = []ir.CallTarget{{Kind: "method", Basis: "receiver_type", ReceiverType: d.f.Declarations[owner].Name}}
+				if a.Annotation != nil && a != args.Vararg && a != args.Kwarg {
+					if hint, ok := d.annotation(a.Annotation); ok {
+						b.Hints = []ir.CallTarget{hint}
+					}
+				} else if a.Annotation == nil && a == receiver {
+					b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: d.f.Declarations[owner].Name}}
 				}
 				d.layout.Add(b)
 				s.Target.Children = append(s.Target.Children, Expression{Kind: "identifier", Text: a.Arg, Span: at})
@@ -203,6 +197,7 @@ func (d *Dialect) definition(s *Statement, scope, owner int, name string, args *
 		d.expression(returns, scope, idx, pkg.UsesType)
 	}
 	s.Body = d.statements(body, inner, idx)
+	return prefix
 }
 
 func (d *Dialect) imports(s *Statement, items ast.Seq[*ast.Alias], module *string, level *int) {
@@ -251,12 +246,8 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 	for _, node := range nodes {
 		s := Statement{Span: d.span(node.Position()), Line: node.Position().Lineno}
 		switch n := node.(type) {
-		case *ast.FunctionDef:
-			d.definition(&s, scope, owner, n.Name, n.Args, n.Body, n.DecoratorList, nil, n.Returns)
-		case *ast.AsyncFunctionDef:
-			d.definition(&s, scope, owner, n.Name, n.Args, n.Body, n.DecoratorList, nil, n.Returns)
-		case *ast.ClassDef:
-			d.definition(&s, scope, owner, n.Name, nil, n.Body, n.DecoratorList, n.Bases, nil)
+		case *ast.FunctionDef, *ast.AsyncFunctionDef, *ast.ClassDef:
+			out = append(out, d.definition(node, &s, scope, owner)...)
 		case *ast.Import:
 			d.imports(&s, n.Names, nil, nil)
 		case *ast.ImportFrom:
@@ -274,11 +265,15 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 			s.Value = expr(n.Value)
 			for _, t := range n.Targets {
 				s.Target = d.store(t, scope, owner, s.Span)
+				if len(n.Targets) == 1 {
+					d.assignment(s.Target, s.Value)
+				}
 			}
 		case *ast.AnnAssign:
 			s.Kind = "assignment"
 			s.Value = expr(n.Value)
 			s.Target = d.store(n.Target, scope, owner, s.Span)
+			d.assignment(s.Target, s.Value)
 			d.expression(n.Annotation, scope, owner, pkg.UsesType)
 		case *ast.Delete:
 			s.Kind = "delete_statement"
@@ -305,12 +300,20 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 			s.Target = expr(n.Target)
 			s.Body = block(n.Body)
 			s.Else = block(n.Orelse)
-		case *ast.Try:
+		case *ast.Try, *ast.TryStar:
+			// Both SDK nodes have identical suites. Only except* can
+			// continue matching subgroups after an earlier handler ran.
+			suite, ordinary := node.(*ast.Try)
+			clause := "except_clause"
+			if !ordinary {
+				suite = (*ast.Try)(node.(*ast.TryStar))
+				clause = "except_group_clause"
+			}
 			s.Kind = "try_statement"
-			s.Body = []Statement{{Kind: "block", Body: block(n.Body)}}
-			for _, h := range n.Handlers {
+			s.Body = []Statement{{Kind: "block", Body: block(suite.Body)}}
+			for _, h := range suite.Handlers {
 				handler := h.(*ast.ExceptHandler)
-				c := Statement{Kind: "except_clause", Span: d.span(handler.Pos), Value: expr(handler.Type)}
+				c := Statement{Kind: clause, Span: d.span(handler.Pos), Value: expr(handler.Type)}
 				if handler.Name != nil {
 					name := *handler.Name
 					at := d.token(c.Span, name)
@@ -320,7 +323,12 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 				c.Body = block(handler.Body)
 				s.Body = append(s.Body, c)
 			}
-			s.Body = append(s.Body, Statement{Kind: "else_clause", Body: block(n.Orelse)}, Statement{Kind: "finally_clause", Body: block(n.Finalbody)})
+			if len(suite.Orelse) > 0 {
+				s.Body = append(s.Body, Statement{Kind: "else_clause", Body: block(suite.Orelse)})
+			}
+			if len(suite.Finalbody) > 0 {
+				s.Body = append(s.Body, Statement{Kind: "finally_clause", Body: block(suite.Finalbody)})
+			}
 		case *ast.Return:
 			s.Kind = "return_statement"
 			s.Value = expr(n.Value)
@@ -330,6 +338,9 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 		case *ast.ExprStmt:
 			s.Kind = "expression"
 			s.Value = expr(n.Value)
+			if s.Value.Kind == "call" {
+				s.Kind = "call"
+			}
 		case *ast.Break:
 			s.Kind = "break_statement"
 		case *ast.Continue:
@@ -342,6 +353,11 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 				switch v := child.(type) {
 				case ast.Expr:
 					expr(v)
+				case *ast.MatchCase:
+					// The symbol table owns pattern captures. Preserve reads
+					// and calls without assuming an arm always executes.
+					expr(v.Guard)
+					s.Body = append(s.Body, block(v.Body)...)
 				case ast.Stmt:
 					s.Body = append(s.Body, block(ast.Seq[ast.Stmt]{v})...)
 				}
@@ -361,15 +377,37 @@ func (d *Dialect) store(node ast.Expr, scope, owner int, span Span) Expression {
 		if d.stored[scope] == nil {
 			d.stored[scope] = map[string]bool{}
 		}
-		if d.stored[scope][n.Id] {
+		block := d.scopes[scope]
+		if d.stored[scope][n.Id] || block != nil && (block.GetScope(n.Id) == symtable.GlobalExplicit || block.GetScope(n.Id) == symtable.Free) {
 			d.f.References = append(d.f.References, ir.Reference{Name: n.Id, Kind: pkg.Writes, Span: at, Owner: owner})
 			return Expression{Kind: "identifier", Text: n.Id, Span: at}
 		}
 		d.stored[scope][n.Id] = true
-		d.declare(scope, owner, n.Id, "variable", at, span)
+		kind := "variable"
+		if owner >= 0 && d.f.Declarations[owner].Kind == "class" {
+			kind = "field"
+		}
+		d.declare(scope, owner, n.Id, kind, at, span)
 		return Expression{Kind: "identifier", Text: n.Id, Span: at}
 	}
-	return d.expression(node, scope, owner, pkg.Writes)
+	// Each unpacked target has its own source identity. Do not attribute
+	// the entire right-hand side to any individual slot.
+	target := Expression{Span: d.span(node.Position())}
+	var items ast.Seq[ast.Expr]
+	switch n := node.(type) {
+	case *ast.Tuple:
+		target.Kind, items = "tuple", n.Elts
+	case *ast.List:
+		target.Kind, items = "list", n.Elts
+	case *ast.Starred:
+		target.Kind, items = "list_splat", ast.Seq[ast.Expr]{n.Value}
+	default:
+		return d.expression(node, scope, owner, pkg.Writes)
+	}
+	for _, item := range items {
+		target.Children = append(target.Children, d.store(item, scope, owner, d.span(item.Position())))
+	}
+	return target
 }
 
 func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationKind) Expression {
@@ -389,6 +427,9 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.Attribute:
 		e.Kind, e.Text = "attribute", n.Attr
 		receiver := d.span(n.Value.Position())
+		if root, ok := n.Value.(*ast.Name); ok {
+			valueFlow(d.f).Values[receiver] = ir.ValueExpr{Op: ir.ValueName, Name: root.Id}
+		}
 		at := Span{Start: max(e.Start, e.End-len(n.Attr)), End: e.End}
 		d.f.MemberReceivers[at] = receiver
 		if n.Ctx == ast.Store {
@@ -415,6 +456,9 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 			c.CalleeExpression = at
 		}
 		d.f.Calls = append(d.f.Calls, c)
+		if fn, ok := n.Func.(*ast.Name); ok {
+			valueFlow(d.f).Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: fn.Id}
+		}
 	case *ast.NamedExpr:
 		if id, ok := n.Target.(*ast.Name); ok {
 			at := d.span(id.Pos)
@@ -426,6 +470,8 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 			e.Children = []Expression{{Kind: "identifier", Span: at, Text: id.Id}, d.expression(n.Value, scope, owner, kind)}
 			return e
 		}
+	case *ast.Starred:
+		e.Kind = "list_splat"
 	case *ast.Subscript:
 		e.Kind = "subscript"
 	case *ast.Tuple:
@@ -435,10 +481,21 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.Constant:
 		e.Span = d.literal(e.Span)
 		e.Kind = "integer"
-		if _, ok := n.Value.(string); ok {
+		switch v := n.Value.(type) {
+		case string:
 			e.Kind = "string"
+			if strings.ContainsAny(d.text(e.Span), "\r\n") {
+				e.Kind = "unknown"
+			}
+		case bool:
+			e.Kind = "false"
+			if v {
+				e.Kind = "true"
+			}
 		}
-		e.Text = d.text(e.Span)
+		if e.Kind != "unknown" {
+			e.Text = d.text(e.Span)
+		}
 	case *ast.UnaryOp:
 		if n.Op == ast.Not {
 			e.Kind = "not_operator"
@@ -452,7 +509,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.Lambda:
 		e.Kind = "lambda"
 		scope = d.layout.AddScope(d.span(n.Body.Position()), scope, "function")
-		d.scopes[scope] = d.blocks[e.Start]
+		d.scopes[scope] = d.blocks[node]
 		for _, node := range ast.IterChildNodes(n.Args) {
 			if v, ok := node.(ast.Expr); ok {
 				d.expression(v, d.layout.Scopes[scope].Parent, owner, ir.NameUse)

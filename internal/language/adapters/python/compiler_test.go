@@ -7,18 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamnd/gopy/ast"
 	"github.com/tamnd/gopy/parser"
 	"github.com/tamnd/gopy/symtable"
 )
 
-// +case=Nested blocks map to source byte offsets. If symtable rejects an
+// +case=Nested scopes follow the SDK block owners. If symtable rejects an
 // unmatched nonlocal, the compiler AST still preserves navigable declarations.
 func TestCompilerScopes(t *testing.T) {
 	const source = "def outer():\n    x = 1\n    def inner():\n        nonlocal x\n        return x\n"
 	f := Facts{Language: "python", Path: "code.py", Source: []byte(source), LineStarts: []int{0, 13, 23, 40, 59}}
 	mod, _ := parser.ParseString(source, f.Path, parser.ModeFile)
 	blocks := compileScopes(f, mod)
-	outer, inner := blocks[0], blocks[strings.Index(source, "def inner")]
+	fn := mod.(*ast.Module).Body[0].(*ast.FunctionDef)
+	outer, inner := blocks[fn], blocks[fn.Body[1]]
 	if outer == nil || inner == nil || outer.GetScope("x") != symtable.Cell || inner.GetScope("x") != symtable.Free {
 		t.Fatalf("incomplete closure: %v", blocks)
 	}
@@ -34,5 +36,43 @@ func TestCompilerScopes(t *testing.T) {
 	}
 	if _, err = Extract(t.Context(), f, 0); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
+	}
+}
+
+// +case=CRLF, UTF-8, a continued string and nested suites all use
+// original source bytes. Neither comments nor the next sibling leak in.
+// +link=component://docs/frontend.md#语法事实与语言规则
+func TestPythonSDKPositions(t *testing.T) {
+	const inner = "def job():\n        return '好'"
+	const first = "def run():\n    note = 'abc\\\nxyz'\n    " + inner + "  # comment\n    return job()"
+	const second = "async def next_job(): pass"
+	for _, newline := range []string{"\n", "\r\n"} {
+		raw := func(s string) string { return strings.ReplaceAll(s, "\n", newline) }
+		source := raw("\ufeff# 标记\n" + first + " # end\n\n" + second + ";")
+		f := Facts{Path: "api.py", Language: "python", Source: []byte(source), LineStarts: []int{0}}
+		for i, c := range source {
+			if c == '\n' {
+				f.LineStarts = append(f.LineStarts, i+1)
+			}
+		}
+		got, err := Extract(t.Context(), f, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"run": raw(first), "run.job": raw(inner), "next_job": raw(second)}
+		for _, d := range got.Declarations {
+			if expected, ok := want[d.QualifiedName]; ok {
+				if text := source[d.Start:d.End]; text != expected {
+					t.Errorf("%q %s: %q, want %q", newline, d.QualifiedName, text, expected)
+				}
+				delete(want, d.QualifiedName)
+			}
+		}
+		if len(want) > 0 {
+			t.Fatal(want)
+		}
+		if len(got.Calls) != 1 || source[got.Calls[0].Start:got.Calls[0].End] != "job()" {
+			t.Fatal(got.Calls)
+		}
 	}
 }

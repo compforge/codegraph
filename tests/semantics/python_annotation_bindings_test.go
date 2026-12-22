@@ -2,6 +2,7 @@ package semantics_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph"
@@ -195,6 +196,71 @@ func TestPythonPartialKnowledge(t *testing.T) {
 			r := methods[0]["r"].(codegraph.Relation)
 			if r.Kind != codegraph.Calls || r.Confidence != codegraph.Constrained {
 				t.Fatal(r)
+			}
+		}
+	}
+}
+
+// +case=Definition-site annotations and values reaching a method call
+// rebind against the current snapshot at both analysis levels.
+// +link=component://docs/languages.md#模块与导入
+func TestPythonSDKPartialCompilation(t *testing.T) {
+	const source = `import lib.service as sdk
+def run(item: sdk.Client, unknown):
+    sdk = unknown
+    item.send()
+
+def create(unknown):
+    current = sdk.Client()
+    saved = current
+    current = unknown
+    saved.send()
+    current.send()
+`
+	const model = "class Client:\n    def send(self): pass\n"
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		b, err := codegraph.NewBuilder("python", codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, doc := range []codegraph.Document{
+			{Path: "app/run.py", Content: []byte(source)},
+			{Path: "other/service.py", Content: []byte(model)},
+			{Path: "lib/service.py", Content: []byte(model)},
+		} {
+			f, err := b.Extract(t.Context(), doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = b.Add(f); err != nil {
+				t.Fatal(err)
+			}
+			g, _, err := b.Build(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lines []int
+			for _, r := range g.Relations() {
+				if r.Kind != codegraph.Calls || r.Location.Path != "app/run.py" {
+					continue
+				}
+				n, _ := g.Node(r.Target)
+				if n.Name != "send" {
+					continue
+				}
+				if n.Location.Path != "lib/service.py" || n.QualifiedName != "Client.send" || r.Confidence != codegraph.Constrained {
+					t.Fatalf("%s: %+v -> %+v", level, r, n)
+				}
+				lines = append(lines, r.Location.Line)
+				checkDependencyEvidence(t, g, r.ID)
+			}
+			slices.Sort(lines)
+			var want []int
+			if doc.Path == "lib/service.py" {
+				want = []int{4, 10}
+			}
+			if !slices.Equal(lines, want) {
+				t.Fatalf("%s after %s: got send calls on %v, want %v", level, doc.Path, lines, want)
 			}
 		}
 	}

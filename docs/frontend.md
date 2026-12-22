@@ -28,6 +28,11 @@
 | TypeScript、TSX、JavaScript | [TypeScript Go SDK](../internal/language/adapters/ecmascript/extract.go) 提供声明、引用、调用和模块语法 | 模块链接，TS 与 TSX 共享当前快照的[编译器接收者查询](compiler.md#编译器提供的接收者类型) |
 | 项目清单 | [专用读取器](../internal/language/adapters/project)读取 go.mod、pyproject.toml、package.json、tsconfig.json | 项目身份和模块搜索规则 |
 
+Python 适配器通过 Gopy 的 AST 节点身份关联符号表中的作用域。节点和编译器对象只在单文件提取期间有效。
+[源码位置映射](../internal/language/adapters/python/positions.go)用词法单元的字节偏移定位逻辑行，
+将 BOM、CRLF 和字符串续行映射回原始文档。函数和类的范围结束于最后一个代码 token，
+排除尾部注释和下一条语句前的缩进。这样同一声明的范围可与 CPython AST 直接对照。
+
 同步 SDK 调用在返回后检查预算，超时结果丢弃。见[解析取消与预算测试](../internal/frontend/extract_test.go)。
 当前没有通用语法兜底。新增语言要提供显式适配器。混合输入见[回归测试](../multilanguage_test.go)。
 

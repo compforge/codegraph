@@ -1,6 +1,66 @@
 package python
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"github.com/tamnd/gopy/ast"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +spec=Resolve a class annotation at its definition site, outside the
+// function body. Imports and actual targets belong to the current snapshot.
+// +link=component://docs/languages.md#模块与导入
+func (d *Dialect) annotation(node ast.Expr) (ir.CallTarget, bool) {
+	at := d.span(node.Position())
+	typ := ir.ValueExpr{Op: ir.NamedType, Input: at}
+	switch n := node.(type) {
+	case *ast.Name:
+		typ.Name = n.Id
+	case *ast.Attribute:
+		root, ok := n.Value.(*ast.Name)
+		if !ok {
+			return ir.CallTarget{}, false
+		}
+		typ.Name, typ.Qualifier = n.Attr, root.Id
+	default:
+		return ir.CallTarget{}, false
+	}
+	valueFlow(d.f).Values[at] = typ
+	return ir.CallTarget{Kind: "method", Basis: "receiver_type", ReceiverType: typ.Name, Annotation: at}, true
+}
+
+// +spec=The right-hand side belongs to this write. A later store can
+// replace it without changing earlier copies. The binder must confirm a
+// unique class before a call can supply an instance type.
+// +link=component://docs/analysis.md#局部值流
+func (d *Dialect) assignment(target, value Expression) {
+	if target.Kind != "identifier" {
+		return
+	}
+	var operand ir.ValueExpr
+	switch value.Kind {
+	case "identifier":
+		operand = ir.ValueExpr{Op: ir.ValueName, Name: value.Text}
+	case "call":
+		if len(value.Children) == 0 {
+			return
+		}
+		fn := value.Children[0]
+		operand = ir.ValueExpr{Op: ir.ConstructedType, Name: fn.Text, Input: fn.Span}
+		switch fn.Kind {
+		case "identifier":
+		case "attribute":
+			if len(fn.Children) != 1 || fn.Children[0].Kind != "identifier" {
+				return
+			}
+			operand.Qualifier = fn.Children[0].Text
+		default:
+			return
+		}
+	default:
+		return
+	}
+	valueFlow(d.f).RecordWrite(target.Span, value.Span, operand)
+}
 
 func valueFlow(f *Facts) *ir.ValueFlow {
 	if f.Values == nil {
