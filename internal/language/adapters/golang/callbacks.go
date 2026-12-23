@@ -153,7 +153,7 @@ func (r *callbackResolver) incoming(q callbackRead, inputs []ir.ArgumentBinding)
 	for _, input := range inputs {
 		// Rejected calls supply no operands. Unknown operands still
 		// prevent a complete callback join.
-		if r.applications[input.Site].invalidArguments {
+		if r.applications[input.Site].validity == callRejected {
 			continue
 		}
 		at := input.Operand(r.graph)

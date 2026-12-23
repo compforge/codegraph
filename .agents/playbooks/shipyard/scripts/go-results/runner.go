@@ -24,7 +24,7 @@ func document(path, source string) cg.Document {
 func run(before report, compare bool) (report, bool) {
 	current := report{map[string]*total{}, map[string]sample{}}
 	regressed := false
-	suites := []func() []fixture{ordinary, nested, merged, methods, callbacks, genericDispatch}
+	suites := []func() []fixture{ordinary, nested, merged, methods, callbacks, genericDispatch, callValidity}
 	for _, suite := range suites {
 		for _, f := range suite() {
 			data, err := json.Marshal([]any{f.docs, f.expected})
