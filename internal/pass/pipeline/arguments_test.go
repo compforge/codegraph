@@ -448,3 +448,49 @@ export function run(rows: Record<string, Row>) { const item = rows[key]; item?.s
 		}
 	}
 }
+
+// +case=The SDK selects the contract before dispatch. A literal injection
+// specializes only its own parameter, and callbacks need a checked call.
+// +link=component://docs/languages.md#go
+func TestGoSDKGenericArgumentEvidence(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"api.go": `package p
+		type Sink[T any] interface{Send(T)}
+		func Pair[T any](a,b Sink[T], v T){ b.Send(v) }
+		func Apply[F ~func()](f F){ f() }
+		func Invalid[F any](f F){ f() }`,
+		"use.go": `package p
+		type A struct{}; func (A)Send(int){}
+		type B struct{}; func (B)Send(int){}
+		func Run(){}
+		func Boot(){Pair[int](A{}, B{}, 0); Apply(Run); Invalid(Run)}`,
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "arguments":
+			if len(c.Arguments) != 2 || c.Arguments[0].Slot != 0 || c.Arguments[1].Slot != 1 || c.Index.Entities[c.Arguments[1].Callee].Name != "Pair" {
+				t.Fatal(c.Arguments)
+			}
+			calls := c.Calls["api.go"]
+			if len(calls) != 3 || len(calls[0].Targets) != 1 || calls[0].Targets[0].Confidence != ir.Constrained || len(calls[1].Targets) != 0 {
+				t.Fatal(calls)
+			}
+		case "dispatch":
+			calls := c.Calls["api.go"]
+			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Gap == "" {
+				t.Fatal(calls)
+			}
+			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != c.Arguments[1].Site || c.Index.Entities[p.Target].QualifiedName != "B.Send" {
+				t.Fatal(p, c.Index.Entities[p.Target])
+			}
+			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Entities[p.Target].Name != "Run" {
+				t.Fatal(p)
+			}
+			return
+		}
+	}
+	t.Fatal("missing dispatch")
+}

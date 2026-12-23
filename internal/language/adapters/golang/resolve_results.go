@@ -62,6 +62,21 @@ func (c *checker) callResultTypes(f ir.Facts, result *GoType, methods *methodInd
 	// A variable has its own signature even when the initializer is
 	// unavailable. Its stable source can additionally supply type arguments.
 	var checked ir.Type
+	app := c.applications[ir.SourceLocation{Path: f.Path, Span: result.Application}]
+	if !merged.conflict {
+		t, possible := app.resultAt(result.Result)
+		if !possible {
+			return nil, nil
+		}
+		if shape := c.resultShape(t); shape != nil {
+			checked = structuralType(f.Path, shape)
+			if !shape.partial || app.blocksTarget() {
+				return ir.TypeSet{checked}, nil
+			}
+		} else if app.blocksTarget() {
+			return nil, nil
+		}
+	}
 	for _, site := range []Span{result.Callee, result.Site} {
 		if site.End == 0 {
 			continue
@@ -70,10 +85,12 @@ func (c *checker) callResultTypes(f ir.Facts, result *GoType, methods *methodInd
 		if merged.conflict && (at == origin || result.Inputs[0].Declared == nil) {
 			return c.mergedResults(origin, result.Result, methods, merged.methods)
 		}
-		if shape := c.resultType(at, result.Result); shape != nil {
-			checked = structuralType(at.Path, shape)
-			if !shape.partial {
-				return ir.TypeSet{checked}, nil
+		if app.result == nil || merged.conflict {
+			if shape := c.resultType(at, result.Result); shape != nil {
+				checked = structuralType(at.Path, shape)
+				if !shape.partial {
+					return ir.TypeSet{checked}, nil
+				}
 			}
 		}
 		if at == origin && len(merged.methods) > 0 {
@@ -164,7 +181,7 @@ func (c *checker) declaredResults(f ir.Facts, result *GoType, methods *methodInd
 				}
 				inputs = qualifierReceiver(hint.Module)
 			}
-			if c.rejected[ir.SourceLocation{Path: source.Path, Span: hint.Site}] {
+			if c.selectionGaps[ir.SourceLocation{Path: source.Path, Span: hint.Site}] == illegalSelection {
 				return nil
 			}
 			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)

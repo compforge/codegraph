@@ -100,9 +100,23 @@ func TestGoSharedReceiverHints(t *testing.T) {
 // +case=A test view shares the production syntax, never its checked
 // package. Repeated queries reuse the same package even after an error.
 func TestGoSDKViewCache(t *testing.T) {
+	c, view := testChecker(t, map[string]string{"a.go": "package p;var X Missing", "a_test.go": "package p;type Missing int"})
+	prod := c.check(view)
+	if prod == nil || c.check(view) != prod || prod.Scope().Lookup("Missing") != nil {
+		t.Fatal("missing or contaminated production package")
+	}
+	view.tests = true
+	tests := c.check(view)
+	if tests == nil || c.check(view) != tests || tests == prod || tests.Scope().Lookup("Missing") == nil || len(c.files) != 2 {
+		t.Fatal("test view did not reuse production syntax")
+	}
+}
+
+func testChecker(t *testing.T, sources map[string]string) (*checker, packageView) {
+	t.Helper()
 	ctx := t.Context()
 	files := map[string]Facts{}
-	for path, src := range map[string]string{"a.go": "package p;var X Missing", "a_test.go": "package p;type Missing int"} {
+	for path, src := range sources {
 		f, err := Extract(ctx, Facts{Path: path, Language: "go", Source: []byte(src)}, time.Second)
 		if err != nil {
 			t.Fatal(err)
@@ -120,14 +134,31 @@ func TestGoSDKViewCache(t *testing.T) {
 	for _, e := range org.Edges {
 		c.index.Add(e)
 	}
-	view := packageView{root: org.Roots["a.go"]}
-	prod := c.check(view)
-	if prod == nil || c.check(view) != prod || prod.Scope().Lookup("Missing") != nil {
-		t.Fatal("missing or contaminated production package")
+	return c, packageView{root: org.Roots["a.go"]}
+}
+
+// +case=An omitted embedding can supply a missing method, but ambiguity
+// and an inaccessible pointer method remain checked negatives.
+func TestGoSDKSelectionGaps(t *testing.T) {
+	const source = `package p
+	type Open struct{Missing}
+	type Closed struct{Other Missing}
+	type A struct{};func(A)Run(){}
+	type B struct{};func(B)Run(){}
+	type Ambiguous struct{A;B;Missing}
+	func (*Open)Start(){}
+	func Use(x Open,y Closed,z Ambiguous){x.Save(); y.Save(); z.Run(); Open{}.Start()}`
+	c, view := testChecker(t, map[string]string{"a.go": source})
+	c.check(view)
+	want := map[string]selectionGap{"x.Save": partialSelection, "y.Save": illegalSelection, "z.Run": illegalSelection, "}.Start": illegalSelection}
+	for site, gap := range c.selectionGaps {
+		key := source[site.Start-2 : site.End]
+		if want[key] != gap {
+			t.Fatal(key, gap)
+		}
+		delete(want, key)
 	}
-	view.tests = true
-	tests := c.check(view)
-	if tests == nil || c.check(view) != tests || tests == prod || tests.Scope().Lookup("Missing") == nil || len(c.files) != 2 {
-		t.Fatal("test view did not reuse production syntax")
+	if len(want) > 0 {
+		t.Fatal(want)
 	}
 }

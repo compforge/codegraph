@@ -9,11 +9,12 @@ import (
 // A selector and its keyed initializer must name the same direct field.
 // Receiver escapes invalidate the source even when its type is known.
 type callbackResolver struct {
-	ctx      context.Context
-	graph    *ir.Graph
-	owners   map[ir.SourceLocation]ir.Ref
-	unsafe   map[ir.SourceLocation]bool
-	resolved map[callbackRead][]ir.UseBinding
+	ctx          context.Context
+	applications map[ir.SourceLocation]application
+	graph        *ir.Graph
+	owners       map[ir.SourceLocation]ir.Ref
+	unsafe       map[ir.SourceLocation]bool
+	resolved     map[callbackRead][]ir.UseBinding
 }
 
 type callbackRead struct {
@@ -22,7 +23,7 @@ type callbackRead struct {
 	key   string
 }
 
-func (r *callbackResolver) dispatch(c *checker, paths []string, limit int) error {
+func (r *callbackResolver) dispatch(paths []string, limit int) error {
 	g := r.graph
 	if len(g.ParameterInputs) == 0 && len(r.owners) == 0 {
 		return r.ctx.Err()
@@ -36,7 +37,7 @@ func (r *callbackResolver) dispatch(c *checker, paths []string, limit int) error
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
-			if site.Gap == "" || c.applications[ir.SourceLocation{Path: path, Span: call.Span}].blocksTarget() {
+			if site.Gap == "" || r.applications[ir.SourceLocation{Path: path, Span: call.Span}].blocksTarget() {
 				continue
 			}
 			expr := f.Values.Values[call.Span]
@@ -150,6 +151,11 @@ func (r *callbackResolver) trace(q callbackRead) ([]ir.UseBinding, error) {
 func (r *callbackResolver) incoming(q callbackRead, inputs []ir.ArgumentBinding) ([]ir.UseBinding, error) {
 	out := []ir.UseBinding{}
 	for _, input := range inputs {
+		// Rejected calls supply no operands. Unknown operands still
+		// prevent a complete callback join.
+		if r.applications[input.Site].invalidArguments {
+			continue
+		}
 		at := input.Operand(r.graph)
 		q.SourceLocation = at
 		proofs, err := r.resolve(q)

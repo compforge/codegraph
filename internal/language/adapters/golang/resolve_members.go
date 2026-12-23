@@ -71,7 +71,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 	return ctx.Err()
 }
 
-func members(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (c *checker) members(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, name string, receivers []*GoType) error {
 		if err := ctx.Err(); err != nil {
@@ -84,7 +84,9 @@ func members(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 		if len(selection.Members) == 0 && methods.externalProjection(f.Path, receivers) {
 			selection.Receiver = ir.Type{Intrinsic: ir.External, Confidence: ir.Constrained}
 		}
-		g.Selections[ir.SourceLocation{Path: f.Path, Span: at}] = selection
+		site := ir.SourceLocation{Path: f.Path, Span: at}
+		selection.Known = selection.Known || c.selectionGaps[site] == partialSelection
+		g.Selections[site] = selection
 		return nil
 	})
 }

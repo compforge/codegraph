@@ -54,6 +54,7 @@ func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, li
 
 type dispatchTarget struct {
 	parameter types.Type
+	origin    *types.Var
 	method    Ref
 	testOnly  bool
 	injection ir.SourceLocation
@@ -69,16 +70,25 @@ func (c *checker) dispatch(ctx context.Context, g *ir.Graph, paths []string, lim
 			return err
 		}
 		app := c.applications[arg.Site]
-		param := app.signature.Params().At(arg.Slot).Type()
+		formal := app.signature.Params().At(arg.Slot)
+		param := formal.Type()
+		var origin *types.Var
+		if !types.Identical(formal.Origin().Type(), param) {
+			origin = formal.Origin()
+		}
 		pairs, quality := c.match(app.arguments[arg.Slot], param.Underlying().(*types.Interface))
 		if quality != ir.Constrained {
 			continue
 		}
 		for _, pair := range pairs {
-			entry := dispatchTarget{parameter: param, method: pair.implementation, testOnly: strings.HasSuffix(arg.Site.Path, "_test.go") || strings.HasSuffix(pair.implementation.Path, "_test.go"), injection: arg.Site}
+			entry := dispatchTarget{
+				parameter: param, origin: origin, method: pair.implementation,
+				testOnly:  strings.HasSuffix(arg.Site.Path, "_test.go") || strings.HasSuffix(pair.implementation.Path, "_test.go"),
+				injection: arg.Site,
+			}
 			contract := pair.requirement
 			if slices.ContainsFunc(candidates[contract], func(old dispatchTarget) bool {
-				return old.method == entry.method && old.testOnly == entry.testOnly && types.Identical(old.parameter, param)
+				return old.method == entry.method && old.origin == origin && old.testOnly == entry.testOnly && types.Identical(old.parameter, param)
 			}) {
 				continue
 			}
@@ -97,7 +107,7 @@ func (c *checker) dispatch(ctx context.Context, g *ir.Graph, paths []string, lim
 			seen := map[Ref]bool{}
 			for _, call := range site.Targets {
 				for _, target := range candidates[call.Target] {
-					if !c.matchesReceiver(path, syntax, target) {
+					if !c.matchesReceiver(g.Scope.Files[path], syntax, target) {
 						continue
 					}
 					if seen[target.method] || target.testOnly && !strings.HasSuffix(path, "_test.go") {
@@ -117,7 +127,8 @@ func (c *checker) dispatch(ctx context.Context, g *ir.Graph, paths []string, lim
 
 // A method declaration may occur in distinct named interfaces or
 // instantiations. It cannot carry injections across receiver identities.
-func (c *checker) matchesReceiver(path string, call ir.Call, target dispatchTarget) bool {
+func (c *checker) matchesReceiver(f Facts, call ir.Call, target dispatchTarget) bool {
+	path := f.Path
 	matches := func(span Span) bool {
 		sel := c.selected[ir.SourceLocation{Path: path, Span: span}]
 		if sel == nil {
@@ -126,6 +137,9 @@ func (c *checker) matchesReceiver(path string, call ir.Call, target dispatchTarg
 		receiver := selectionReceiver(sel)
 		if types.Identical(receiver, target.parameter) {
 			return true
+		}
+		if target.origin != nil && types.Identical(receiver, target.origin.Type()) {
+			return c.parameterReceiver(f, call.Span, span, target.origin)
 		}
 		if target.testOnly || !strings.HasSuffix(path, "_test.go") {
 			return false
@@ -146,6 +160,22 @@ func (c *checker) matchesReceiver(path string, call ir.Call, target dispatchTarg
 		}
 	}
 	return false
+}
+
+// +spec=An open receiver needs the exact parameter specialized at the
+// injection site. Only a stable receiver has an alias back to that entry.
+// +link=component://docs/languages.md#go
+func (c *checker) parameterReceiver(f Facts, call, selector Span, origin *types.Var) bool {
+	if f.Values == nil {
+		return false
+	}
+	expr := f.Values.Values[call]
+	if expr.Op != ir.MethodResult || expr.Selector != selector {
+		return false
+	}
+	alias := f.Values.Values[expr.Input]
+	pos := c.fset.PositionFor(origin.Pos(), false)
+	return alias.Op == ir.AliasValue && pos.Filename == f.Path && alias.Input.Start == pos.Offset
 }
 
 // +spec=Project a test receiver into the production checker by declaration
@@ -224,7 +254,7 @@ func (c *checker) productionType(t types.Type) types.Type {
 
 func (c *checker) dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *NamespaceIndex, limit int) error {
 	r := callbackResolver{
-		ctx: ctx, graph: g,
+		ctx: ctx, graph: g, applications: c.applications,
 		owners:   make(map[ir.SourceLocation]ir.Ref),
 		unsafe:   make(map[ir.SourceLocation]bool),
 		resolved: make(map[callbackRead][]ir.UseBinding),
@@ -244,14 +274,18 @@ func (c *checker) dispatchFields(ctx context.Context, g *ir.Graph, paths []strin
 			site := ir.SourceLocation{Path: path, Span: span}
 			var refs []Ref
 			if t := c.literals[site]; t != nil {
+				if _, ok := t.Underlying().(*types.Struct); !ok {
+					continue
+				}
 				if ref := c.typeIdentity(t).Symbol.Anchor; ref.IsDeclaration() {
 					refs = []Ref{ref}
 				}
-			} else {
+			}
+			if len(refs) == 0 {
 				refs = goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
 			}
 			if len(refs) == 1 && completeStruct(g, refs[0], obj) {
-				r.owners[ir.SourceLocation{Path: path, Span: span}] = refs[0]
+				r.owners[site] = refs[0]
 			}
 		}
 		for source, uses := range f.Values.ReceiverUses {
@@ -283,7 +317,10 @@ func (c *checker) dispatchFields(ctx context.Context, g *ir.Graph, paths []strin
 			decl := g.Scope.Files[field.Path].Declarations[field.Declaration]
 			callable := false
 			if sel := c.selected[at]; sel != nil && validType(sel.Type()) {
-				_, callable = sel.Type().Underlying().(*types.Signature)
+				// A type parameter may be forwarded before its consuming
+				// application establishes callability.
+				_, parameter := types.Unalias(sel.Type()).(*types.TypeParam)
+				callable = parameter || signatureOf(sel.Type()) != nil
 			} else {
 				callable = functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns)
 			}
@@ -292,7 +329,7 @@ func (c *checker) dispatchFields(ctx context.Context, g *ir.Graph, paths []strin
 			}
 		}
 	}
-	return r.dispatch(c, paths, limit)
+	return r.dispatch(paths, limit)
 }
 
 // A keyed literal may initialize an embedded field itself, but not
