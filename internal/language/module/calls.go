@@ -94,7 +94,7 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 	match := s.Members[0]
 	f := r.graph.Scope.Files[match.Path]
 	d := f.Declarations[match.Declaration]
-	if (d.Kind == "method" || d.Kind == "property" && d.Callable) && accessor(d) == "" {
+	if (d.Kind == "method" || d.Kind == "property" && d.Callable) && d.Accessor == "" {
 		match.Confidence = match.Confidence.Weaker(ir.Constrained)
 		return []bindingTarget{match.BindingTarget}, nil
 	}

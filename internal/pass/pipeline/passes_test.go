@@ -265,7 +265,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 func TestLanguagePassPlans(t *testing.T) {
 	shared := []string{"module targets", "exports", "imports", "heritage", "names", "references", "calls"}
 	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
-	typed := []string{"module targets", "exports", "imports", "heritage", "contracts", "names", "inference", "references", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "names", "inference", "references", "calls"}
 	for lang, want := range map[string][]string{
 		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles"},
 		"python":     python,
@@ -1488,6 +1488,80 @@ func TestGoSDKPackageViews(t *testing.T) {
 				return
 			}
 			t.Fatal("missing calls")
+		})
+	}
+}
+
+// +case=A provider can answer reads alone. A contract proof must agree
+// with the binder on the method, document and exact name token.
+func TestTypeScriptContractBatch(t *testing.T) {
+	const api = "export interface Sink { take():void } export interface Other { take():void }"
+	const src = "import {Sink} from './api'; class Impl implements Sink { take(){} } export function f(x:any){x.trim()}"
+	for _, mode := range []string{"omit", "wrong-member", "wrong-document", "wrong-kind", "checked"} {
+		t.Run(mode, func(t *testing.T) {
+			c := startProgram(t, map[string]string{"api.ts": api, "use.tsx": src})
+			calls := 0
+			c.Scope.Resolution.TypeScriptProvider = func(_ context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+				calls++
+				if len(sites) != 2 || len(project.Sources) != 2 {
+					t.Fatalf("unexpected batch %v", sites)
+				}
+				out := map[pkg.MemberSite]pkg.ReceiverType{}
+				for _, site := range sites {
+					receiver := src[site.ReceiverStartByte:site.ReceiverEndByte]
+					switch {
+					case site.Name == "trim" && receiver == "x":
+						out[site] = pkg.ReceiverType{Builtin: "string"}
+					case site.Name == "take" && receiver == "Sink" && site.StartByte == strings.Index(src, "take"):
+						if mode == "omit" {
+							continue
+						}
+						path, start := "api.ts", strings.Index(api, "take")
+						if mode == "wrong-member" {
+							start = strings.LastIndex(api, "take")
+						}
+						if mode == "wrong-document" {
+							path = "use.tsx"
+						}
+						out[site] = pkg.ReceiverType{Method: mode != "wrong-kind", Member: pkg.Location{Path: path, StartByte: start, EndByte: start + 4}}
+					default:
+						t.Fatalf("unexpected site %+v", site)
+					}
+				}
+				return out, nil
+			}
+			for _, step := range c.passes() {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatal(step.name, err)
+				}
+				if step.name != "inference" {
+					continue
+				}
+				methods, types := 0, 0
+				for _, e := range c.Index.Edges {
+					if e.Kind == pkg.Implements {
+						if c.Index.Entities[e.Source].Kind == pkg.Method {
+							methods++
+						} else {
+							types++
+						}
+					}
+				}
+				want := 0
+				if mode == "checked" {
+					want = 1
+				}
+				if types != 1 || methods != want || c.Values.Len() != 1 {
+					t.Fatalf("type edges=%d method edges=%d receiver values=%d", types, methods, c.Values.Len())
+				}
+				pos := strings.Index(src, "trim")
+				if !c.Selections[ir.SourceLocation{Path: "use.tsx", Span: ir.Span{Start: pos, End: pos + 4}}].ExternalCallable {
+					t.Fatal("lost ordinary query")
+				}
+			}
+			if calls != 1 {
+				t.Fatalf("got %d provider calls", calls)
+			}
 		})
 	}
 }

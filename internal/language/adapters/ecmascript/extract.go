@@ -192,7 +192,11 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 				decl.SignatureSpan = Span{Start: at.Start, End: d.span(body).Start}
 			}
 			if kind == "method" {
-				decl.Method = d.method(n)
+				if ast.IsGetAccessorDeclaration(n) {
+					decl.Accessor = "get"
+				} else if ast.IsSetAccessorDeclaration(n) {
+					decl.Accessor = "set"
+				}
 				decl.ReplaceableMethod = ast.IsMethodDeclaration(n)
 			}
 		}
@@ -205,20 +209,6 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		d.layout.Add(b)
 	}
 	return owner
-}
-
-func (d *Dialect) method(n *ast.Node) *ir.MethodSignature {
-	m := &ir.MethodSignature{Generic: len(n.TypeParameters()) > 0, Result: d.text(n.Type())}
-	if ast.IsGetAccessorDeclaration(n) {
-		m.Accessor = "get"
-	} else if ast.IsSetAccessorDeclaration(n) {
-		m.Accessor = "set"
-	}
-	for _, node := range n.Parameters() {
-		p := node.AsParameterDeclaration()
-		m.Parameters = append(m.Parameters, ir.MethodParameter{Type: d.text(p.Type), Optional: p.QuestionToken != nil || p.Initializer != nil, Variadic: p.DotDotDotToken != nil})
-	}
-	return m
 }
 
 func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {

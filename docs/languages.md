@@ -985,13 +985,26 @@ TS / TSX 的方法调用与属性读取共用接收者范围。项目 checker �
 具名函数表达式以内部名字定位，该名字只在函数体内可见。计算键与字符串键下的函数也能独立承载依赖，
 但无法仅凭键确定外部调用的目标。
 
-具名基类和显式接口关系形成 extends / implements；唯一语法绑定为 exact，多个目标保持 constrained。
-TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类方法（overrides / base_method），
-沿显式 implements 查找接口方法及其继承的契约（implements / interface_method）。
-只关联唯一候选，比较已声明的参数、可选性、变参和返回类型，允许实现忽略尾部参数。
-构造器、以 `#` 开头的私有名称、重载歧义和带方法类型参数的签名不参与匹配。
-方法边的精度最高为 constrained，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
-泛型替换或完整的结构类型兼容性。显式类型引用的 exact 只说明目标绑定已确定。
+### 方法契约
+
+TS / TSX 分别记录显式类型关系和方法契约。具名基类与显式接口的 `extends` / `implements`
+在唯一语法绑定时为 `exact`，有多个候选时为 `constrained`。方法不匹配时仍保留这些类型关系。
+
+对类直接声明的方法，[层次查找](../internal/language/adapters/ecmascript/method_contracts.go)
+沿 `extends` 选择最近的同名基类方法，沿显式 `implements` 查找接口或其父接口的同名方法。
+[项目 checker](../semantics/typescript/tsgo/contracts.go) 对每条子句上的实际类型查询成员，
+按 TypeScript 可赋值规则比较实现和实例化后的签名，包括方法类型参数和推断返回值。
+例如 `Mid<T> extends Base<T[]>`，`Impl implements Mid<number>` 时，
+`Impl.take` 要满足 `Base<number[]>.take`，目标仍指向声明 `Base.take`。
+
+两次查找必须指向同一份仓内声明。构造器、访问器、私有方法、重载歧义、静态与实例方法错配、
+可见性收窄均不能证明契约。签名中出现 `any` 时保留缺口，避免接受缺失材料导致的 SDK 恢复结果。
+检查覆盖替换后的类型实参、仓内对象成员和回调签名，递归形状按符号展开一次，库声明内部不展开。
+例如 `Sink<Missing>` 中依赖类型参数的方法可以在[补料后解析](../tests/semantics/type_relations_test.go)，
+同一个接口的 `ok(): number` 可独立确认。
+
+通过校验的基类方法产生 `overrides`（`base_method`），接口方法产生 `implements`（`interface_method`）。
+关系位置是实现方法名，证据位置是目标方法名，置信度受父类型绑定路径限制，最高为 `constrained`。
 独立编译器参照与未评估范围见 [TypeScript 仓库评测](corpus/typescript.md)。
 
 ### 调用参数与资源引用

@@ -1,12 +1,14 @@
 package main
 
 type sample struct {
+	Diagnostics                     map[string]int `json:",omitempty"`
 	Input                           string
 	Missing, Unexpected, Confidence []string
 	Added, Resolved                 []string
 }
 
 type total struct {
+	Diagnostics                     int
 	Cases, Passed                   int
 	Missing, Unexpected, Confidence int
 	Improved, Regressed             int
@@ -27,6 +29,9 @@ func (r report) record(group, key string, s sample) {
 
 func (t *total) record(s sample) {
 	t.Cases++
+	for _, count := range s.Diagnostics {
+		t.Diagnostics += count
+	}
 	if len(s.Missing)+len(s.Unexpected)+len(s.Confidence) == 0 {
 		t.Passed++
 	}

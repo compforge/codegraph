@@ -93,7 +93,6 @@ func Passes(language string) pass.Plan {
 	}
 	if language == "typescript" {
 		bind = []pass.Step{
-			{Name: "contracts", Run: methodRelations},
 			{Name: "names", Run: rules.Names},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},

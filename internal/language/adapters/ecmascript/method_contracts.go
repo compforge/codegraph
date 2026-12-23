@@ -8,18 +8,23 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+type methodCandidate struct {
+	site pkg.MemberSite
+	edge ir.Edge
+}
+
 // Start at each bound parent, not at the declaring class, where the new method
 // would shadow the very declaration we want to find.
-func methodRelations(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit int) ([]methodCandidate, error) {
 	index := g.Index
-	var edges []ir.Edge
+	var candidates []methodCandidate
 	for _, path := range paths {
 		f := index.Files[path]
 		for i, d := range f.Declarations {
 			if err := ctx.Err(); err != nil {
-				return err
+				return nil, err
 			}
-			if d.Parent < 0 || d.Kind != "method" || d.Method == nil || d.Name == "constructor" || strings.HasPrefix(d.Name, "#") {
+			if d.Parent < 0 || d.Kind != "method" || d.Accessor != "" || d.Name == "constructor" || strings.HasPrefix(d.Name, "#") {
 				continue
 			}
 			owner := ir.DeclarationRef(path, d.Parent)
@@ -32,46 +37,49 @@ func methodRelations(ctx context.Context, g *ir.Graph, paths []string, limit int
 					continue
 				}
 				root := ir.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
-				targets, err := g.Hierarchy.Lookup(ctx, []ir.BindingTarget{root}, d.Name, func(ir.Ref) bool { return true }, limit-len(edges))
+				targets, err := g.Hierarchy.Lookup(ctx, []ir.BindingTarget{root}, d.Name, func(ir.Ref) bool { return true }, limit-len(candidates))
 				if err != nil {
-					return err
+					return nil, err
 				}
 				if len(targets) != 1 || targets[0].Ref == source {
 					continue
 				}
 				target := targets[0]
 				base := index.Files[target.Path].Declarations[target.Declaration]
-				if !compatibleMethods(d.Method, base.Method) {
+				if base.Accessor != "" {
 					continue
 				}
 				kind, basis := pkg.Overrides, "base_method"
 				if parent.Kind == pkg.Implements {
 					kind, basis = pkg.Implements, "interface_method"
 				}
-				edges = append(edges, index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)))
+				candidates = append(candidates, methodCandidate{
+					site: pkg.MemberSite{Path: path, Name: d.Name, StartByte: d.NameSpan.Start, EndByte: d.NameSpan.End,
+						ReceiverStartByte: parent.Span.Start, ReceiverEndByte: parent.Span.End},
+					edge: index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)),
+				})
 			}
+		}
+	}
+	return candidates, nil
+}
+
+// +spec=The provider must confirm the same unique declaration as hierarchy lookup.
+// +link=component://docs/languages.md#方法契约
+func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidate, results map[pkg.MemberSite]pkg.ReceiverType) error {
+	var edges []ir.Edge
+	for _, m := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		proof := results[m.site]
+		if !proof.Method || proof.MemberOrigin != "" || proof.Builtin != "" || proof.Class.Path != "" || proof.Function.Path != "" || proof.CalleeEndByte != 0 {
+			continue
+		}
+		target := m.edge.Target
+		if proof.Member.Path == target.Path && sourceLocation(proof.Member).Span == g.Index.Files[target.Path].Declarations[target.Declaration].NameSpan {
+			edges = append(edges, m.edge)
 		}
 	}
 	return g.RecordRelations(edges, nil, nil)
-}
-
-// Structural candidates only. TypeScript allows a method to ignore trailing
-// arguments. Generic substitution and structural assignability require type checking.
-func compatibleMethods(impl, base *ir.MethodSignature) bool {
-	if base == nil || impl.Generic || base.Generic {
-		return false
-	}
-	for i, p := range impl.Parameters {
-		if i >= len(base.Parameters) {
-			if !p.Optional && !p.Variadic {
-				return false
-			}
-			continue
-		}
-		q := base.Parameters[i]
-		if p.Variadic != q.Variadic || q.Optional && !p.Optional || p.Type != q.Type {
-			return false
-		}
-	}
-	return impl.Result == "" || base.Result == "" || base.Result == "void" || impl.Result == base.Result
 }
