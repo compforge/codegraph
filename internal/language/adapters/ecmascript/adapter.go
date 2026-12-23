@@ -10,6 +10,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/parser"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
@@ -54,11 +55,20 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	}
 	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source))}
 	f.MemberReceivers = map[Span]Span{}
-	f.Values = &ir.ValueFlow{}
+	f.Values = &ir.ValueFlow{Values: map[Span]ir.ValueExpr{}}
+	if f.Language == "typescript" || f.Language == "tsx" {
+		d.bodies = map[*ast.Node]Span{}
+		f.Values.ParameterSites = map[Span][]Span{}
+		f.Values.Arguments = map[Span][]Span{}
+		f.Values.FixedArity = true
+	}
 	d.visit(file.AsNode(), 0, -1)
 	d.projectModule(&f)
 	syntax.CollectLexicalImports(d.layout, &f)
 	f.Lexical = d.AnalyzeScopes(d.layout)
+	if d.bodies != nil {
+		d.projectFlow()
+	}
 	d.bindDynamicImports(&f)
 	bindNamespaceUses(&f, d.exported)
 	syntax.BindModuleReferences(&f)
@@ -91,9 +101,18 @@ func Passes(language string) pass.Plan {
 		{Name: "names", Run: rules.Names},
 		{Name: "references", Run: rules.References},
 	}
+	calls := []pass.Step{{Name: "calls", Run: rules.Calls}}
 	if language == "typescript" {
+		// Receiver selection stays entirely with the SDK. Only callable
+		// resolution needs local definitions and complete return summaries.
+		calls = []pass.Step{
+			{Name: "control flow", Run: flow.Lower},
+			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
+			{Name: "calls", Run: rules.Calls},
+			{Name: "arguments", Run: flow.BindArguments},
+			{Name: "dispatch", Run: dispatch},
+		}
 		bind = []pass.Step{
-			{Name: "contracts", Run: methodRelations},
 			{Name: "names", Run: rules.Names},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},
@@ -109,7 +128,7 @@ func Passes(language string) pass.Plan {
 			{Name: "heritage", Run: heritage(rules)},
 		},
 		Bind:  bind,
-		Calls: []pass.Step{{Name: "calls", Run: rules.Calls}},
+		Calls: calls,
 	}
 }
 

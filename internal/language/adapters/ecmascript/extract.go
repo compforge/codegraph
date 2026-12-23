@@ -31,7 +31,7 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 	case ast.KindCallExpression, ast.KindNewExpression:
 		d.call(n, owner)
 	case ast.KindFunctionExpression, ast.KindArrowFunction:
-		owner = d.fieldInitializer(n, owner)
+		owner = d.functionExpression(n, owner)
 	case ast.KindObjectLiteralExpression:
 		d.objectLiteral(n)
 	case ast.KindHeritageClause:
@@ -52,19 +52,15 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 // +spec=A readonly initializer owns a function body. A constructor can
 // replace the value even when callers cannot assign the field.
 // +link=component://docs/analysis.md#属性中的函数值
-func (d *Dialect) fieldInitializer(n *ast.Node, owner int) int {
+func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	field := n.Parent
 	for ast.IsParenthesizedExpression(field) {
 		field = field.Parent
 	}
-	if owner < 0 || !ast.IsPropertyDeclaration(field) || field.Initializer() == nil ||
-		ast.SkipParentheses(field.Initializer()) != n ||
-		!ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) || ast.HasStaticModifier(field) ||
-		!ast.IsClassLike(field.Parent) || ast.GetFirstConstructorWithBody(field.Parent) != nil {
-		return owner
-	}
-	decl := d.f.Declarations[owner]
-	if decl.Kind != "field" {
+	readonly := owner >= 0 && ast.IsPropertyDeclaration(field) && field.Initializer() != nil && ast.SkipParentheses(field.Initializer()) == n &&
+		ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) && !ast.HasStaticModifier(field) &&
+		ast.IsClassLike(field.Parent) && ast.GetFirstConstructorWithBody(field.Parent) == nil && d.f.Declarations[owner].Kind == "field"
+	if !readonly && (d.bodies == nil || ast.IsPropertyDeclaration(field) || ast.IsVariableDeclaration(n.Parent)) {
 		return owner
 	}
 	at := d.span(n)
@@ -77,14 +73,29 @@ func (d *Dialect) fieldInitializer(n *ast.Node, owner int) int {
 		token := scanner.GetRangeOfTokenAtPosition(d.file, mods.End())
 		site = Span{Start: token.Pos(), End: token.End()}
 	}
+	kind := "function"
+	if ast.IsPropertyAssignment(field) && ast.IsIdentifier(field.Name()) {
+		kind = "property"
+		name, site = field.Name().Text(), d.span(field.Name())
+	}
+	qualified := name
+	if owner >= 0 {
+		qualified = d.f.Declarations[owner].QualifiedName + "." + name
+	}
 	i := len(d.f.Declarations)
-	d.f.Declarations = append(d.f.Declarations, ir.Declaration{Kind: "function", Name: name, QualifiedName: decl.QualifiedName + "." + name, Parent: owner, NameSpan: site, Span: at})
+	d.f.Declarations = append(d.f.Declarations, ir.Declaration{Kind: kind, Callable: kind == "property", Name: name, QualifiedName: qualified, Parent: owner, NameSpan: site, Span: at})
+	if d.bodies != nil {
+		d.bodies[n] = site
+	}
+	if kind == "property" {
+		d.f.Declarations[i].Span = d.span(field)
+	}
 	d.f.RecordFunctionLiteral(i)
 	values := d.f.Values
-	if values.Values == nil {
-		values.Values = map[ir.Span]ir.ValueExpr{}
+	values.Values[at] = ir.ValueExpr{Op: ir.FunctionType, Input: d.f.Declarations[i].Span}
+	if readonly {
+		values.RecordWrite(d.f.Declarations[owner].NameSpan, at, values.Values[at])
 	}
-	values.RecordWrite(decl.NameSpan, at, ir.ValueExpr{Op: ir.FunctionType, Input: at})
 	return i
 }
 
@@ -92,15 +103,29 @@ func (d *Dialect) fieldInitializer(n *ast.Node, owner int) int {
 // Only selected keys become graph entities, under the ordinary entity budget.
 func (d *Dialect) objectLiteral(n *ast.Node) {
 	obj := ir.ObjectLiteral{Fields: make(map[string]ir.ObjectField)}
+	var lastOverride int
 	for _, p := range n.Properties() {
-		if !ast.IsPropertyAssignment(p) && !ast.IsShorthandPropertyAssignment(p) {
-			continue
-		}
 		name := p.Name()
-		if !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
+		if name == nil || !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
+			// A spread or computed key can overwrite any earlier initializer.
+			lastOverride = p.End()
 			continue
 		}
-		obj.Fields[name.Text()] = ir.ObjectField{Span: d.span(p), Key: d.span(name)}
+		field := ir.ObjectField{Span: d.span(p), Key: d.span(name)}
+		if ast.IsPropertyAssignment(p) {
+			field.Value = d.span(p.Initializer())
+		} else if ast.IsShorthandPropertyAssignment(p) {
+			field.Value = field.Key
+		}
+		obj.Fields[name.Text()] = field
+	}
+	if lastOverride != 0 {
+		for key, field := range obj.Fields {
+			if field.Key.Start < lastOverride {
+				field.Value = Span{}
+				obj.Fields[key] = field
+			}
+		}
 	}
 	if d.f.Values.Literals == nil {
 		d.f.Values.Literals = map[Span]ir.ObjectLiteral{}
@@ -185,14 +210,24 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 			decl.ImmutableBinding = ast.IsVarConst(n)
 			if v := n.Initializer(); v != nil && (ast.IsArrowFunction(v) || ast.IsFunctionExpression(v)) {
 				decl.Callable = true
+				if d.bodies != nil {
+					d.bodies[v] = site
+				}
 			}
 		}
 		if ast.IsFunctionLike(n) {
 			if body := n.Body(); body != nil {
+				if d.bodies != nil {
+					d.bodies[n] = site
+				}
 				decl.SignatureSpan = Span{Start: at.Start, End: d.span(body).Start}
 			}
 			if kind == "method" {
-				decl.Method = d.method(n)
+				if ast.IsGetAccessorDeclaration(n) {
+					decl.Accessor = "get"
+				} else if ast.IsSetAccessorDeclaration(n) {
+					decl.Accessor = "set"
+				}
 				decl.ReplaceableMethod = ast.IsMethodDeclaration(n)
 			}
 		}
@@ -205,20 +240,6 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		d.layout.Add(b)
 	}
 	return owner
-}
-
-func (d *Dialect) method(n *ast.Node) *ir.MethodSignature {
-	m := &ir.MethodSignature{Generic: len(n.TypeParameters()) > 0, Result: d.text(n.Type())}
-	if ast.IsGetAccessorDeclaration(n) {
-		m.Accessor = "get"
-	} else if ast.IsSetAccessorDeclaration(n) {
-		m.Accessor = "set"
-	}
-	for _, node := range n.Parameters() {
-		p := node.AsParameterDeclaration()
-		m.Parameters = append(m.Parameters, ir.MethodParameter{Type: d.text(p.Type), Optional: p.QuestionToken != nil || p.Initializer != nil, Variadic: p.DotDotDotToken != nil})
-	}
-	return m
 }
 
 func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {
@@ -331,6 +352,18 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 			arg.ModuleURL = true
 		}
 		inv.Arguments = append(inv.Arguments, arg)
+	}
+	if d.bodies != nil && ast.IsCallExpression(n) {
+		var args []Span
+		for _, arg := range inv.Arguments {
+			if arg.Spread {
+				args = nil
+				break
+			}
+			args = append(args, arg.Span)
+		}
+		d.f.Values.Arguments[c.Span] = args
+		d.f.Values.Values[c.Span] = ir.ValueExpr{Op: ir.CallResult, Input: d.span(fn)}
 	}
 	d.f.Invocations = append(d.f.Invocations, inv)
 }

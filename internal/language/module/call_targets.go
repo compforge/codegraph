@@ -91,7 +91,7 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Gra
 			}
 		}
 		for _, target := range targets {
-			if target.IsDeclaration() && accessor(files[target.Path].Declarations[target.Declaration]) != "" {
+			if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Accessor != "" {
 				continue
 			}
 			basis := hint.Basis

@@ -390,3 +390,85 @@ func TestGoSDKPartialMethodMismatch(t *testing.T) {
  type E struct{};func(E)Put(map[string]Missing){}
  `)}}, nil)
 }
+
+// +case=An applied heritage signature and a method's own type parameters
+// are independent. Inferred returns and same-spelling local types can disagree.
+func TestTypeScriptAppliedContracts(t *testing.T) {
+	checkContracts(t, []codegraph.Document{
+		{Path: "api/base.ts", Content: []byte(`type ID=string
+export interface Sink<T> { take(x:T):T; map<X>(x:X):X; read():number; save(x:ID):void }
+export class Base<T>{ run(x:T):T{return x} private hide(){} static make(){} }
+export class Mid<T> extends Base<T[]> {}`)},
+		{Path: "app/use.tsx", Content: []byte(`import * as api from '../api/base'
+type ID=number
+class Impl extends api.Mid<string> implements api.Sink<string> {
+    take(x:string){return x}
+    map<Y>(x:Y){return x}
+    read(){return 'wrong'}
+    save(x:ID){}
+    override run(x:string[]){return x}
+    hide(){}
+    make(){}
+}`)},
+	}, map[string]string{
+		"Impl.take implements Sink.take": "interface_method",
+		"Impl.map implements Sink.map":   "interface_method",
+		"Impl.run overrides Base.run":    "base_method",
+	})
+}
+
+// +case=Only the signature using the missing type changes after supplementation.
+func TestTypeScriptContractSupplement(t *testing.T) {
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		docs := []codegraph.Document{
+			{Path: "api/sink.ts", Content: []byte("export interface Sink<T>{ take(x:{value:T}):void; ok():number }")},
+			{Path: "app/use.tsx", Content: []byte("import type {Row} from '../api/row';import {Sink} from '../api/sink';class Impl implements Sink<Row>{ take(x:{value:string}){} ok(){return 0} }")},
+		}
+		opts := codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()}
+		b, report, err := buildTestBuilder(t.Context(), "contracts", docs, opts)
+		if err != nil || len(report.Diagnostics) == 0 {
+			t.Fatal(err, report)
+		}
+		check := func(g *codegraph.Graph, complete bool) {
+			t.Helper()
+			want := map[string]string{"Impl": "Sink", "Impl.ok": "Sink.ok"}
+			if complete {
+				want["Impl.take"] = "Sink.take"
+			}
+			for _, e := range g.Relations() {
+				if e.Kind != codegraph.Implements {
+					continue
+				}
+				a, _ := g.Node(e.Source)
+				target, _ := g.Node(e.Target)
+				if want[a.QualifiedName] != target.QualifiedName {
+					t.Fatalf("%s complete=%v: %s -> %s", level, complete, a.QualifiedName, target.QualifiedName)
+				}
+				delete(want, a.QualifiedName)
+				if a.Kind == codegraph.Method {
+					if e.Confidence != codegraph.Constrained || len(e.Evidence) != 1 || e.Evidence[0].Basis != "interface_method" ||
+						a.NameLocation == nil || e.Location != *a.NameLocation || target.NameLocation == nil || e.Evidence[0].Location == nil || *e.Evidence[0].Location != *target.NameLocation {
+						t.Fatal(e)
+					}
+					checkDependencyEvidence(t, g, e.ID)
+				} else if e.Confidence != codegraph.Exact {
+					t.Fatal(e)
+				}
+			}
+			if len(want) > 0 {
+				t.Fatalf("%s complete=%v missing %v", level, complete, want)
+			}
+		}
+		check(b.Result(), false)
+		row := codegraph.Document{Path: "api/row.ts", Content: []byte("export type Row=string")}
+		if _, err = addDocumentsSync(b, t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		check(b.Result(), true)
+		fresh, _, err := codegraph.Build(t.Context(), "contracts", append(docs, row), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(fresh, true)
+	}
+}

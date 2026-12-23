@@ -9,6 +9,7 @@ import (
 
 func main() {
 	base := flag.String("base", "", "JSON report for the same cases and inputs")
+	language := flag.String("language", "all", "suite language: go, typescript (including TSX), or all")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()
@@ -24,7 +25,7 @@ func main() {
 			fail(err)
 		}
 	}
-	current, regressed := run(before, *base != "")
+	current, regressed := run(before, *base != "", *language)
 	if err := json.NewEncoder(os.Stdout).Encode(current); err != nil {
 		fail(err)
 	}

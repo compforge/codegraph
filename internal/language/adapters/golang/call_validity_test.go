@@ -14,6 +14,10 @@ func Nested[T any](x map[int][]Missing[T]){}
 func Pair[T any](a,b []T){}
 func Dependent[T any,S ~[]T](a,b S){}
 func Mixed[T,U any](x Missing[T],a,b []U){}
+func Bound[T Missing](a,b T){}
+func Constrained[T ~[]Missing](a,b T){}
+func Wrapped[T ~[]Missing](a,b []T){}
+func Values(int)[]int{return nil}
 func Run(){}
 func Number(int)int{return 0}
 func Boot(){
@@ -37,6 +41,14 @@ func Boot(){
 	Pair([]int{},[]string{})
 	Dependent([]int{},[]string{})
 	Mixed(1,[]int{},[]string{})
+	Bound(nil,nil)
+	Bound(1,false)
+	Constrained([]int{},[]string{})
+	Constrained([]int{},Values(missing))
+	Constrained([]string{},Values(missing))
+	Constrained(Values(missing),[]string{})
+	Wrapped([][]int{},[][]string{})
+	Constrained(nil,nil)
 }`
 	c, view := testChecker(t, map[string]string{"a.go": source})
 	c.check(view)
@@ -61,6 +73,15 @@ func Boot(){
 		"Dependent([]int{},[]string{})":  callRejected,
 		"Pair([]int{},[]string{})":       callRejected,
 		"Count(Run,1)":                   callRejected,
+
+		"Bound(nil,nil)":                          callUnknown,
+		"Bound(1,false)":                          callRejected,
+		"Constrained([]int{},[]string{})":         callRejected,
+		"Constrained([]int{},Values(missing))":    callUnknown,
+		"Constrained([]string{},Values(missing))": callRejected,
+		"Constrained(Values(missing),[]string{})": callRejected,
+		"Wrapped([][]int{},[][]string{})":         callRejected,
+		"Constrained(nil,nil)":                    callUnknown,
 	}
 	for site, app := range c.applications {
 		expr := source[site.Start:site.End]

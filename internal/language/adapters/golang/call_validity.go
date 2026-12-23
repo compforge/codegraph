@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -68,10 +69,15 @@ func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.C
 			continue
 		}
 		if diagnostics.within(arg) {
-			// Isolate failures in nested expressions and literal bodies.
-			// A valid operand diagnosed against a declared formal can
-			// independently disprove assignment or generic inference.
-			if types.CheckExpr(c.fset, pkg, arg.Pos(), arg, nil) == nil {
+			// An inference conflict is reported on the operand itself.
+			// Its known result can conflict even when checking the operand
+			// alone also diagnoses a missing input inside it.
+			err := types.CheckExpr(c.fset, pkg, arg.Pos(), arg, nil)
+			if err == nil {
+				return callRejected
+			}
+			_, atOperand := slices.BinarySearch(diagnostics, arg.Pos())
+			if nested, ok := err.(types.Error); ok && atOperand && nested.Pos > arg.Pos() && nested.Pos < arg.End() {
 				return callRejected
 			}
 			evidence = callUnknown
@@ -103,10 +109,26 @@ func (c *checker) typeArguments(info *types.Info, call *ast.CallExpr, id *ast.Id
 			return callUnknown
 		}
 		if _, err := types.Instantiate(nil, decl, args, true); err != nil {
+			var failure *types.ArgumentError
+			if errors.As(err, &failure) && c.missingConstraint(decl.TypeParams().At(failure.Index)) {
+				return callUnknown
+			}
 			return callRejected
 		}
 	}
+	// A missing constraint can interrupt inference at the callee, even
+	// when the parameter only occurs inside a container such as []T.
+	for param := range decl.TypeParams().TypeParams() {
+		if c.missingConstraint(param) {
+			return callUnknown
+		}
+	}
 	return callAccepted
+}
+
+func (c *checker) missingConstraint(param *types.TypeParam) bool {
+	_, invalid := c.typeGaps(param.Constraint().Underlying())
+	return invalid
 }
 
 // A nested expression may retain a known result type despite errors
@@ -120,12 +142,14 @@ func (c *checker) valueArgument(actual, formal types.Type) callValidity {
 		formal = param.Underlying()
 	}
 	open, invalid := c.typeGaps(formal)
-	if invalid {
+	// T remains a declared formal even if its constraint has holes.
+	// Leave inference diagnostics on this operand visible.
+	if invalid && param == nil {
 		return callUnknown
 	}
-	// Open types such as []T and constraints such as S ~[]T are
-	// declared. Leave their compatibility to whole-call inference.
-	if open {
+	// Leave open types such as []T and constraints such as S ~[]T
+	// to whole-call inference.
+	if open || invalid {
 		return callAccepted
 	}
 	if param != nil {

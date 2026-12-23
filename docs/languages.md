@@ -114,7 +114,8 @@ Go 函数字面量以 `func` 关键字定位，作为独立的 Function 拥有�
 例如 `Run(load); Run()` 中，后一次调用缺少必需参数，仍可从前一次得到 `load`。
 输入不完整时保留可独立判断的实参，无类型常量等待调用上下文确定类型。例如 `Use[T ~int8,V any](f func(), a,b T, v V)` 的调用 `Use(load,1,int8(2),missing)` 仍可提供 `load`。
 若 `Use[T any](f func(), s Sink, x Missing[T])` 缺少 `Missing` 的声明，无法推断 `T` 时仍保留已知回调和接口实现的推测边。
-已声明的 `[]T` 即使尚未实例化，SDK 仍可确认推断冲突。其他实参上能独立确认的错误仍会排除该次调用。
+若缺失的类型出现在约束 `T ~[]Missing` 中，形参 `T` 和 `[]T` 仍有声明。例如同为 `T` 的两个实参都是 `[]int{}` 时，保留推测边，补入 `Missing` 后再检查约束。
+若一个是 `[]int{}`，另一个是 `[]string{}`，`go/types` 可在实参处独立确认推断冲突，排除该次调用。嵌套调用内部缺少输入时，其已知返回类型仍可参与这一判断。
 若推断中断，SDK 可能尚未检查常量是否溢出，此时保留推测边，补入声明后再按完整调用判定。
 回调实参本身未知或多返回值无法逐个对齐时，仍会阻止回调目标合并。
 暂不从可变参数和工厂返回值推断回调。
@@ -399,7 +400,9 @@ TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具�
 
 TS / TSX 对无显式注解的 `const` 函数别名沿初始化位置追踪，支持连续别名、值导入和转导出。
 例如 `const load = fetchItem` 后的 `load()` 读取局部变量，同时以 `callable_binding` 为依据调用原函数，
-精度最高为 `constrained`。对于 `let f = a; if (flag) f = b; f()`，最后的调用合并两次赋值到达的函数候选。
+精度最高为 `constrained`。局部值或参数有改写时，保守放弃原始值。
+对[跨函数调用](analysis.md#跨函数值流)，所有已观察到的实参都必须有稳定来源。
+[工厂返回的函数](analysis.md#返回值来源)按调用点代入实参。这两类调用证据为 `speculative`。
 未赋值的路径、未知写入、缺少来源的参数、纯类型导入和循环别名无法提供完整的函数目标证据。
 [函数值绑定](analysis.md#函数值绑定)说明调用点如何追踪值的来源。
 
@@ -985,13 +988,26 @@ TS / TSX 的方法调用与属性读取共用接收者范围。项目 checker �
 具名函数表达式以内部名字定位，该名字只在函数体内可见。计算键与字符串键下的函数也能独立承载依赖，
 但无法仅凭键确定外部调用的目标。
 
-具名基类和显式接口关系形成 extends / implements；唯一语法绑定为 exact，多个目标保持 constrained。
-TS / TSX 从类的直接方法出发，沿 extends 查找最近的同名基类方法（overrides / base_method），
-沿显式 implements 查找接口方法及其继承的契约（implements / interface_method）。
-只关联唯一候选，比较已声明的参数、可选性、变参和返回类型，允许实现忽略尾部参数。
-构造器、以 `#` 开头的私有名称、重载歧义和带方法类型参数的签名不参与匹配。
-方法边的精度最高为 constrained，受父类型绑定路径限制。当前未验证 static、可见性修饰符、
-泛型替换或完整的结构类型兼容性。显式类型引用的 exact 只说明目标绑定已确定。
+### 方法契约
+
+TS / TSX 分别记录显式类型关系和方法契约。具名基类与显式接口的 `extends` / `implements`
+在唯一语法绑定时为 `exact`，有多个候选时为 `constrained`。方法不匹配时仍保留这些类型关系。
+
+对类直接声明的方法，[层次查找](../internal/language/adapters/ecmascript/method_contracts.go)
+沿 `extends` 选择最近的同名基类方法，沿显式 `implements` 查找接口或其父接口的同名方法。
+[项目 checker](../semantics/typescript/tsgo/contracts.go) 对每条子句上的实际类型查询成员，
+按 TypeScript 可赋值规则比较实现和实例化后的签名，包括方法类型参数和推断返回值。
+例如 `Mid<T> extends Base<T[]>`，`Impl implements Mid<number>` 时，
+`Impl.take` 要满足 `Base<number[]>.take`，目标仍指向声明 `Base.take`。
+
+两次查找必须指向同一份仓内声明。构造器、访问器、私有方法、重载歧义、静态与实例方法错配、
+可见性收窄均不能证明契约。签名中出现 `any` 时保留缺口，避免接受缺失材料导致的 SDK 恢复结果。
+检查覆盖替换后的类型实参、仓内对象成员和回调签名，递归形状按符号展开一次，库声明内部不展开。
+例如 `Sink<Missing>` 中依赖类型参数的方法可以在[补料后解析](../tests/semantics/type_relations_test.go)，
+同一个接口的 `ok(): number` 可独立确认。
+
+通过校验的基类方法产生 `overrides`（`base_method`），接口方法产生 `implements`（`interface_method`）。
+关系位置是实现方法名，证据位置是目标方法名，置信度受父类型绑定路径限制，最高为 `constrained`。
 独立编译器参照与未评估范围见 [TypeScript 仓库评测](corpus/typescript.md)。
 
 ### 调用参数与资源引用

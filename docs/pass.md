@@ -127,14 +127,14 @@ JavaScript 单独编译。每个语言步骤接收上下文、本轮语义图、
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
 | [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，另参与 contracts 和 inference。两种文件共用一个 SDK Program，按需查询成员并写入共享 IR |
+| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 inference 共用一个 SDK Program，按需查询成员和方法契约。调用解析阶段运行 control flow、reaching definitions、calls、arguments、dispatch |
 
 语言可以只参与 calls。供其他阶段消费的语义事实写回图。每次编译创建独立的语言计划，计划可持有本轮私有的 SDK 对象。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
 Go 在 imports 绑定到 Package。receivers 根据已绑定的导入建立本轮 [Go 包视图](compiler.md#go-成员选择)，后续步骤复用同一次检查的结果。O0 跳过这些语言步骤。
 
-共用的 hierarchy 阶段在 contracts 前索引显式类型关系。方法查找只沿 extends 继承，
-contracts 可以同时读取 extends 和 implements。后续推导出的方法实现关系不会被当作新的源码类型子句。
+共用的 hierarchy 阶段索引显式类型关系。方法查找只沿 extends 继承，
+[方法契约](languages.md#方法契约)可以同时读取 extends 和 implements。后续推导出的方法实现关系不会被当作新的源码类型子句。
 
 ## 各 Pass 的输入与产物
 
@@ -157,20 +157,20 @@ contracts 可以同时读取 extends 和 implements。后续推导出的方法�
 | receivers | 接收者声明及包成员 | Go 方法与所属类型的 contains 关系 |
 | heritage | 显式类型子句、导入和可见声明 | extends 和显式 implements 关系 |
 | hierarchy | 全部语言已绑定的显式类型关系 | 按类型索引的子句及继承查找入口 |
-| contracts | 方法集、继承和签名 | 方法对应关系 |
+| contracts | Go 方法集和签名 | 方法对应关系 |
 | names | 词法作用域、到达定义、包成员、已绑定的导入、条件操作数 | 普通引用、值名称绑定及其定义位置、待选择的成员位置 |
 | signatures | Go 声明、SDK 签名与缺失槽位的语法线索 | 按声明登记[签名](analysis.md#按需读取签名) |
 | callables | Go 值名称绑定、函数声明与别名 | 供结果推导和调用绑定共用的函数候选 |
 | guard operands | 控制流中的类型测试、名称与导入 | Python 实例测试引用的类值 |
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的接收者类型 |
-| inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 TS 和 TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 适配器按所掌握的证据写入表达式类型、成员选择或成员来源 |
+| inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 TS 和 TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 表达式类型、成员选择、成员来源或 TS / TSX 方法契约 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、签名、实参 | 可赋给 Go 接口形参的具体字面量类型 |
-| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现。按实参和直接字段初始化值[追踪回调](analysis.md#跨函数值流) |
+| arguments | 直接目标、签名、实参 | 形参入口到调用点的索引，以及可赋给 Go 接口形参的具体字面量类型 |
+| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现。按实参和直接字段初始化值[追踪回调](analysis.md#跨函数值流)。TS / TSX 还使用[返回值来源](analysis.md#返回值来源) |
 | discover uses | 绑定和分派结果 | Use、各候选的证据和已知角色、局部诊断 |
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |

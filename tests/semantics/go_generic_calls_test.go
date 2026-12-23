@@ -1,6 +1,7 @@
 package semantics_test
 
 import (
+	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -204,19 +205,41 @@ func TestGoSDKCallbackCallValidity(t *testing.T) {
 // Supplying the type declaration removes only incompatible invocations.
 // +link=component://docs/languages.md#go
 func TestGoSDKPartialFormal(t *testing.T) {
-	docs := []cg.Document{
-		{Path: "api/use.go", Content: []byte(`package api
-type Sink interface{Send()}
-func Use[T any](f func(),s Sink,x Missing[T]){f();s.Send()}`)},
-		{Path: "app/boot.go", Content: []byte(`package app
+	checkGoPartialCalls(t, "[T any](f func(),s Sink,x Missing[T])", "type Missing[T any] []T",
+		"api.Use(Run,A{},[]int{1})",
+		"api.Use(Other,B{},false)")
+}
+
+// +case=Missing constraint declarations leave compatible operands open.
+// Independently conflicting arguments never supply callback or receiver
+// evidence, even if a nested argument has an unresolved input.
+// +link=component://docs/languages.md#go
+func TestGoSDKPartialConstraint(t *testing.T) {
+	checkGoPartialCalls(t, "[T ~[]Missing](f func(),s Sink,a,b T)", "type Missing = int",
+		"api.Use(Run,A{},[]int{},[]int{})",
+		"api.Use(Other,B{},[]string{},[]string{})",
+		"api.Use(Bad,C{},[]int{},[]string{})",
+		"api.Use(Bad,C{},[]string{},values(missing))")
+}
+
+func checkGoPartialCalls(t *testing.T, signature, supplement string, calls ...string) {
+	t.Helper()
+	const prelude = `package app
 import "example.org/api"
 type A struct{};func(A)Send(){}
 type B struct{};func(B)Send(){}
-func Run(){};func Other(){}
+type C struct{};func(C)Send(){}
+func Run(){};func Other(){};func Bad(){}
+func values(int)[]int{return nil}
 func Boot(){
-	api.Use(Run,A{},[]int{1})
-	api.Use(Other,B{},false)
-}`)},
+`
+	firstLine := strings.Count(prelude, "\n") + 1
+	setup := prelude + strings.Join(calls, "\n") + "}"
+	docs := []cg.Document{
+		{Path: "api/use.go", Content: []byte(`package api
+type Sink interface{Send()}
+func Use` + signature + `{f();s.Send()}`)},
+		{Path: "app/boot.go", Content: []byte(setup)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		b, _, err := buildTestBuilder(t.Context(), "partial", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
@@ -224,21 +247,32 @@ func Boot(){
 			t.Fatal(err)
 		}
 		for _, complete := range []bool{false, true} {
-			want := map[string]int{"Run": 7, "A.Send": 7}
+			want := map[string]int{"Run": firstLine, "A.Send": firstLine}
 			if complete {
-				if _, err := addDocumentsSync(b, t.Context(), cg.Document{Path: "api/type.go", Content: []byte("package api;type Missing[T any] []T")}); err != nil {
+				if _, err := addDocumentsSync(b, t.Context(), cg.Document{Path: "api/type.go", Content: []byte("package api;" + supplement)}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				want["Other"], want["B.Send"] = 8, 8
+				want["Other"], want["B.Send"] = firstLine+1, firstLine+1
+			}
+			direct := map[int]bool{}
+			for i := range calls {
+				direct[firstLine+i] = true
 			}
 			contract := false
 			g := b.Result()
 			for _, edge := range g.Relations() {
-				if edge.Kind != cg.Calls || edge.Location.Path != "api/use.go" {
+				if edge.Kind != cg.Calls {
 					continue
 				}
 				to, _ := g.Node(edge.Target)
+				if edge.Location.Path == "app/boot.go" {
+					if to.Name == "Use" {
+						delete(direct, edge.Location.Line)
+						checkDependencyEvidence(t, g, edge.ID)
+					}
+					continue
+				}
 				if to.QualifiedName == "Sink.Send" && edge.Confidence == cg.Constrained && !contract {
 					contract = true
 					continue
@@ -258,8 +292,8 @@ func Boot(){
 				checkDependencyEvidence(t, g, edge.ID)
 				delete(want, to.QualifiedName)
 			}
-			if !contract || len(want) != 0 {
-				t.Fatalf("%s complete=%v contract=%v missing %v", level, complete, contract, want)
+			if !contract || len(want)+len(direct) != 0 {
+				t.Fatalf("%s complete=%v contract=%v missing %v direct %v", level, complete, contract, want, direct)
 			}
 		}
 	}
