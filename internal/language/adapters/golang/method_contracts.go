@@ -227,6 +227,29 @@ func (c *checker) possibleSlot(a, b types.Type) bool {
 	}
 	b = types.Unalias(b)
 	switch x := types.Unalias(a).(type) {
+	case *types.Named:
+		y, ok := b.(*types.Named)
+		if !ok || x.Origin() != y.Origin() || x.TypeArgs().Len() != y.TypeArgs().Len() {
+			return false
+		}
+		for i := range x.TypeArgs().Len() {
+			if !c.possibleSlot(x.TypeArgs().At(i), y.TypeArgs().At(i)) {
+				return false
+			}
+		}
+		return true
+	case *types.Struct:
+		y, ok := b.(*types.Struct)
+		if !ok || x.NumFields() != y.NumFields() {
+			return false
+		}
+		for i := range x.NumFields() {
+			l, r := x.Field(i), y.Field(i)
+			if l.Id() != r.Id() || l.Embedded() != r.Embedded() || x.Tag(i) != y.Tag(i) || !c.possibleSlot(l.Type(), r.Type()) {
+				return false
+			}
+		}
+		return true
 	case *types.Map:
 		y, ok := b.(*types.Map)
 		return ok && c.possibleSlot(x.Key(), y.Key()) && c.possibleSlot(x.Elem(), y.Elem())
@@ -275,6 +298,12 @@ func (c *checker) incomplete(t types.Type) bool {
 			}
 		case *types.TypeParam:
 			return true
+		case *types.Union:
+			for i := range x.Len() {
+				if missing(x.Term(i).Type()) {
+					return true
+				}
+			}
 		case *types.Map:
 			return missing(x.Key()) || missing(x.Elem())
 		case interface{ Elem() types.Type }:

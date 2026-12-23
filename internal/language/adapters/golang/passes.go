@@ -19,7 +19,7 @@ func Passes() pass.Plan {
 			{Name: "signatures", Run: c.signatures},
 			{Name: "callables", Run: callables},
 			{Name: "inference", Run: c.expressions},
-			{Name: "members", Run: members},
+			{Name: "members", Run: c.members},
 			{Name: "references", Run: c.references},
 		},
 		Calls: []pass.Step{

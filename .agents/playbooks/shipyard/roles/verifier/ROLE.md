@@ -83,7 +83,7 @@ checks. An unchanged failure count alone cannot establish a pass.
 
 ### Go result inference
 
-For callable results and nested generics, run the [Go probe](../../scripts/go-results.go)
+For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results.go)
 from both repository roots with the same Go toolchain. Set `base` and
 `candidate` to absolute checkout paths and keep both JSON reports.
 
@@ -94,8 +94,14 @@ out=$(mktemp -d)
 (cd "$candidate" && GOWORK=off go run "$probe" -base "$out/base.json") > "$out/candidate.json"
 ```
 
-Report passed/total for ordinary, nested, merged, contracts and dispatch by group and level, missing targets, unexpected or
-duplicate targets, and wrong confidence. The contracts and dispatch groups exercise the complete method set and observed literal injection, including pointer-only, promoted, embedded, incomplete and incompatible methods. For result fixtures the final case flag supplies
+Report passed/total by group and level, missing targets, unexpected or duplicate
+targets, and wrong confidence. The contracts and dispatch groups exercise
+method sets and observed literal injection. The callbacks group checks
+callable constraints, unknown inputs, indexing, conversions and stable values.
+The generic-dispatch group checks both inferred and explicit type arguments,
+parameter identity and independent injections. Both groups verify the
+evidence basis and source document. For ordinary, nested and merged result
+fixtures the final case flag supplies
 `Missing` only. Written `Factory` types remain unresolved. Inspect `Added`
 and `Resolved` findings even in failing cases. A case can improve and
 regress at once. A baseline records existing gaps. Comparison exits nonzero

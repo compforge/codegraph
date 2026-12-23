@@ -23,12 +23,12 @@ type checker struct {
 	packages        map[packageView]*types.Package
 	selected        map[ir.SourceLocation]*types.Selection
 	merged          map[ir.SourceLocation]mergedMethod
-	callables       map[ir.SourceLocation]checkedCallable
+	instances       map[ir.SourceLocation]types.Instance
 	results         map[types.Type]*GoType
 	params          map[ir.SourceLocation]ir.TypeParameter
 	defs            map[Ref]types.Object
 	uses            map[ir.SourceLocation]types.Object
-	rejected        map[ir.SourceLocation]bool
+	selectionGaps   map[ir.SourceLocation]selectionGap
 	keys            map[ir.SourceLocation]literalKey
 	applications    map[ir.SourceLocation]application
 	productionTypes map[types.Type]types.Type
@@ -65,12 +65,6 @@ next:
 	return common
 }
 
-type checkedCallable struct {
-	signature *types.Signature
-	function  *types.Func
-	arguments *types.TypeList
-}
-
 type packageView struct {
 	root  Ref
 	tests bool
@@ -84,12 +78,12 @@ func newChecker() *checker {
 		packages:        map[packageView]*types.Package{},
 		selected:        map[ir.SourceLocation]*types.Selection{},
 		merged:          map[ir.SourceLocation]mergedMethod{},
-		callables:       map[ir.SourceLocation]checkedCallable{},
+		instances:       map[ir.SourceLocation]types.Instance{},
 		results:         map[types.Type]*GoType{},
 		params:          map[ir.SourceLocation]ir.TypeParameter{},
 		defs:            map[Ref]types.Object{},
 		uses:            map[ir.SourceLocation]types.Object{},
-		rejected:        map[ir.SourceLocation]bool{},
+		selectionGaps:   map[ir.SourceLocation]selectionGap{},
 		keys:            map[ir.SourceLocation]literalKey{},
 		applications:    map[ir.SourceLocation]application{},
 		productionTypes: map[types.Type]types.Type{},
@@ -112,7 +106,7 @@ func (c *checker) project(g *ir.Graph, at ir.SourceLocation, hints []*GoType, li
 	if c.fromMergedResult(at.Path, hints, true) {
 		return false, nil
 	}
-	if c.rejected[at] {
+	if c.selectionGaps[at] == illegalSelection {
 		g.Selections[at] = ir.Selection{Known: true}
 		return true, nil
 	}
@@ -235,10 +229,13 @@ func (c *checker) conflictingReceivers(path string, values ir.TypeSet, ns *Names
 // A function type establishes result slots, never a runtime target.
 // +link=component://docs/compiler.md#go-成员选择
 func (c *checker) resultType(at ir.SourceLocation, slot int) *GoType {
-	sig := c.callables[at].signature
+	t := c.instances[at].Type
 	if sel := c.selected[at]; sel != nil {
-		sig, _ = sel.Type().Underlying().(*types.Signature)
+		t = sel.Type()
+	} else if obj := c.uses[at]; t == nil && obj != nil {
+		t = obj.Type()
 	}
+	sig := signatureOf(t)
 	if sig == nil || slot >= sig.Results().Len() {
 		return nil
 	}
@@ -249,8 +246,8 @@ func (c *checker) resultType(at ir.SourceLocation, slot int) *GoType {
 // or its type arguments. Each origin binds its own receiver parameters.
 // +link=component://docs/compiler.md#go-成员选择
 func (c *checker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex, origin *types.Func) (ir.Type, error) {
-	instance := c.callables[at]
-	fn, args := instance.function, instance.arguments
+	fn, _ := c.uses[at].(*types.Func)
+	args := c.instances[at].TypeArgs
 	var target, owner Ref
 	if sel := c.selected[at]; sel != nil {
 		obj := sel.Obj()
@@ -325,6 +322,9 @@ func (c *checker) appliedResult(at ir.SourceLocation, slot int, methods *methodI
 // Reuse shape identity across solver iterations. Follow type arguments,
 // never the underlying type of a named result, which can be recursive.
 func (c *checker) resultShape(t types.Type) *GoType {
+	if t == nil {
+		return nil
+	}
 	t = types.Unalias(t)
 	if shape, ok := c.results[t]; ok {
 		return shape
@@ -396,7 +396,7 @@ func (c *checker) resultShape(t types.Type) *GoType {
 			for arg := range typ.TypeArgs().Types() {
 				child := c.resultShape(arg)
 				shape.Arguments = append(shape.Arguments, child)
-				shape.partial = shape.partial || child != nil && child.partial
+				shape.partial = shape.partial || child == nil || child.partial
 			}
 		}
 	}
@@ -500,7 +500,7 @@ func (c *checker) check(view packageView) *types.Package {
 		if strings.HasSuffix(path, "_test.go") != view.tests {
 			continue
 		}
-		c.indexFile(pkg, &info, file)
+		c.indexFile(pkg, &info, file, err != nil)
 		for _, d := range file.Decls {
 			if c.ctx.Err() != nil {
 				return nil
@@ -542,21 +542,8 @@ func (c *checker) check(view packageView) *types.Package {
 			continue
 		}
 		c.uses[at] = obj
-		switch obj.(type) {
-		case *types.Func, *types.Var:
-			t := obj.Type()
-			instance, instantiated := info.Instances[id]
-			if instantiated {
-				t = instance.Type
-			}
-			sig, ok := t.Underlying().(*types.Signature)
-			if !ok {
-				continue
-			}
-			if c.selected[at] == nil {
-				fn, _ := obj.(*types.Func)
-				c.callables[at] = checkedCallable{signature: sig, function: fn, arguments: instance.TypeArgs}
-			}
+		if instance, ok := info.Instances[id]; ok && signatureOf(instance.Type) != nil {
+			c.instances[at] = instance
 		}
 	}
 	c.packages[view] = pkg

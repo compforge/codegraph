@@ -1,0 +1,138 @@
+package semantics_test
+
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
+
+// +case=Two open interface parameters can have identical types. Each
+// selector keeps its own implementation and original injection site.
+// +link=component://docs/languages.md#go
+func TestGoSDKGenericCalls(t *testing.T) {
+	const api = `package api
+type Sink[T any] interface{Send(T)}
+func Inject[T any](s Sink[T], t T){ s.Send(t) }
+func Other[T any](s Sink[T], t T){ s.Send(t) }
+func Pair[T any](a,b Sink[T], t T){ send:=b.Send; send(t) }
+func Replaced[T any](s Sink[T], t T){ s=nil; s.Send(t) }
+func Escaped[T any](s Sink[T], t T){ _=&s; s.Send(t) }
+func Uncalled[T any](s Sink[T], t T){s.Send(t)}
+func Apply[F ~func()](cb F){cb()}
+type Job[F ~func()] struct{Run F}
+func Field[F ~func()](f F){job:=Job[F]{Run:f};job.Run()}
+func Invalid[F ~func()|~int](f F){f()}
+func MissingType(f Missing){f()}
+func Unstable[F ~func()](f F){f=nil;f()}
+func Control(s Sink[string]){s.Send("")}
+func Restricted[T ~string](s Sink[T], t T){s.Send(t)}
+func Mismatch[T any](s Sink[T], t T){s.Send(t)}`
+	const impl = `package impl
+import "example.org/api"
+type Left struct{};func(Left)Send(int){}
+type Right struct{};func(Right)Send(int){}
+type Text struct{};func(*Text)Send(string){}
+func Run(){}
+func Setup(){
+ api.Inject[int](Left{},0)
+ api.Inject(&Text{},"")
+ api.Pair(Left{},Right{},1)
+ api.Other(Left{},2)
+ api.Replaced(Left{},0)
+ api.Escaped(Left{},0)
+ api.Apply(Run)
+ api.Field(Run)
+ api.Invalid(Run)
+ api.MissingType(Run)
+ api.Unstable(Run)
+ api.Restricted[int](Left{},0)
+ api.Mismatch(&Text{},0)
+ api.Apply(Bad)
+ api.Apply[func(int)](Bad)
+ api.Apply[func()](Bad)
+}
+func Bad(int){}`
+	docs := []cg.Document{
+		{Path: "api/calls.go", Content: []byte(api)},
+		{Path: "impl/boot.go", Content: []byte(impl)},
+		{Path: "impl/mock_test.go", Content: []byte(`package impl;import "example.org/api";type Mock struct{};func(Mock)Send(int){};func Fake(){};func TestSetup(){api.Inject(Mock{},0);api.Apply(Fake)}`)},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		b, _, err := buildTestBuilder(t.Context(), "generic", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, complete := range []bool{false, true} {
+			if complete {
+				if _, err := addDocumentsSync(b, t.Context(), cg.Document{Path: "api/missing.go", Content: []byte("package api;type Missing func()")}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g := b.Result()
+			want := map[string]int{"Inject Left.Send": 8, "Inject Text.Send": 9, "Pair Right.Send": 10, "Other Left.Send": 11, "Apply Run": 14, "Field Run": 15, "MissingType Run": 17, "Control Text.Send": 9}
+			contracts := map[string]bool{"Inject": true, "Other": true, "Pair": true, "Replaced": true, "Escaped": true, "Uncalled": true, "Control": true, "Restricted": true, "Mismatch": true}
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls || edge.Location.Path != "api/calls.go" {
+					continue
+				}
+				from, _ := g.Node(edge.Source)
+				to, _ := g.Node(edge.Target)
+				if to.QualifiedName == "Sink.Send" && edge.Confidence == cg.Constrained && contracts[from.Name] {
+					delete(contracts, from.Name)
+					continue
+				}
+				key := from.Name + " " + to.QualifiedName
+				if want[key] == 0 || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 {
+					t.Fatalf("%s complete=%v unexpected %s %+v", level, complete, key, edge)
+				}
+				basis := "interface_argument"
+				if to.Name == "Run" {
+					basis = "callable_argument"
+				}
+				proof := edge.Evidence[0]
+				if proof.Basis != basis || proof.Location == nil || proof.Location.Path != "impl/boot.go" || proof.Location.Line != want[key] {
+					t.Fatalf("%s %s proof %+v at %+v", level, key, proof, proof.Location)
+				}
+				checkDependencyEvidence(t, g, edge.ID)
+				delete(want, key)
+			}
+			if len(contracts)+len(want) > 0 {
+				t.Fatalf("%s complete=%v missing contracts=%v targets=%v", level, complete, contracts, want)
+			}
+		}
+	}
+}
+
+// +case=Only the known operands of a partial parameter can disprove
+// compatibility. A surviving candidate gives no method-level proof.
+func TestGoSDKPartialGenericContracts(t *testing.T) {
+	const src = `package p
+type Pair[A,B any] struct{}
+type Other[A,B any] struct{}
+type Sink interface{Send(Pair[[]Missing,int],struct{Value Missing; Name string})}
+type Good struct{};func(Good)Send(Pair[[]string,int],struct{Value int;Name string}){}
+type Wrong struct{};func(Wrong)Send(Pair[[]string,string],struct{Value int;Name string}){}
+type Foreign struct{};func(Foreign)Send(Other[[]string,int],struct{Value int;Name string}){}
+type Fields struct{};func(Fields)Send(Pair[[]string,int],struct{Value int;Name int}){}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, _, err := cg.Build(t.Context(), "partial", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Implements {
+				continue
+			}
+			from, _ := g.Node(edge.Source)
+			to, _ := g.Node(edge.Target)
+			if from.Name != "Good" || to.Name != "Sink" || edge.Confidence != cg.Speculative {
+				t.Fatal(level, from, to, edge)
+			}
+			count++
+		}
+		if count != 1 {
+			t.Fatal(level, count)
+		}
+	}
+}

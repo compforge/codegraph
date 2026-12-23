@@ -33,7 +33,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 			confidence, basis := ir.Constrained, "lexical_name"
 			site := ir.SourceLocation{Path: name, Span: r.Span}
 			obj := c.uses[site]
-			if r.Member || c.rejected[site] || c.selected[site] != nil {
+			if r.Member || c.selectionGaps[site] != 0 || c.selected[site] != nil {
 				result.DeferSelector(name, ordinal)
 				continue
 			}
@@ -144,7 +144,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				return nil
 			}
 			var refs []Ref
-			if c.rejected[site] || c.selected[site] != nil {
+			if c.selectionGaps[site] != 0 || c.selected[site] != nil {
 				return nil
 			}
 			if obj := c.uses[site]; obj != nil {

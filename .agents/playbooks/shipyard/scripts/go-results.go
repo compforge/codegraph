@@ -51,7 +51,8 @@ func main() {
 	current := report{map[string]*total{}, map[string]sample{}}
 	regressed := false
 	cases := append(append(ordinary(), nested()...), merged()...)
-	for _, f := range append(cases, methods()...) {
+	cases = append(cases, methods()...)
+	for _, f := range append(cases, genericCalls()...) {
 		data, err := json.Marshal([]any{f.docs, f.expected})
 		if err != nil {
 			fail(err)
@@ -149,7 +150,8 @@ type fixture struct {
 }
 
 func (f fixture) measure(graph *cg.Graph) sample {
-	if f.group == "contracts" || f.group == "dispatch" {
+	switch f.group {
+	case "contracts", "dispatch", "callbacks", "generic-dispatch":
 		return f.measureMethods(graph)
 	}
 	var s sample
@@ -401,7 +403,7 @@ func (f fixture) measureMethods(g *cg.Graph) sample {
 		want[target] = confidence
 	}
 	for _, edge := range g.Relations() {
-		if f.group == "contracts" && edge.Kind != cg.Implements || f.group == "dispatch" && (edge.Kind != cg.Calls || edge.Location.Path != f.docs[0].Path) {
+		if f.group == "contracts" && edge.Kind != cg.Implements || f.group != "contracts" && (edge.Kind != cg.Calls || edge.Location.Path != f.docs[0].Path) {
 			continue
 		}
 		from, _ := g.Node(edge.Source)
@@ -411,6 +413,11 @@ func (f fixture) measureMethods(g *cg.Graph) sample {
 			basis = edge.Evidence[0].Basis
 		}
 		key := basis + " " + from.QualifiedName + " " + to.QualifiedName
+		if (f.group == "callbacks" || f.group == "generic-dispatch") && edge.Confidence == cg.Speculative {
+			if len(edge.Evidence) != 1 || edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != f.docs[1].Path {
+				key += " wrong injection site"
+			}
+		}
 		if confidence, ok := want[key]; !ok {
 			result.Unexpected = append(result.Unexpected, key)
 		} else if string(edge.Confidence) != confidence {
@@ -425,4 +432,83 @@ func (f fixture) measureMethods(g *cg.Graph) sample {
 	slices.Sort(result.Unexpected)
 	slices.Sort(result.Confidence)
 	return result
+}
+
+// The caller also supplies a namesake to a different function. Only the
+// intended slot may feed an open receiver, even with identical method sets.
+func genericCalls() []fixture {
+	var out []fixture
+	for _, tc := range []struct {
+		id, decl, use, want string
+	}{
+		{"plain", "func Use(f func()){f()}", "api.Use(Run)", "Run"},
+		{"void", "func Use[F ~func()](f F){f()}", "api.Use(Run)", "Run"},
+		{"value", "func Use[F ~func()int](f F){_=f()}", "api.Use(Load)", "Load"},
+		{"tuple", "func Use[F ~func()(int,int)](f F){_,_=f()}", "api.Use(Pair)", "Pair"},
+		{"named", "type Fn interface{~func()};func Use[F Fn](f F){f()}", "api.Use(Run)", "Run"},
+		{"alias", "type Fn = func();func Use[F ~Fn](f F){f()}", "api.Use(Run)", "Run"},
+		{"union", "type Fn func();func Use[F func()|Fn](f F){f()}", "api.Use(Run)", "Run"},
+		{"field", "type Job[F ~func()]struct{Call F};func Use[F ~func()](f F){j:=Job[F]{Call:f};j.Call()}", "api.Use(Run)", "Run"},
+		{"copy", "func Use[F ~func()](f F){g:=f;defer g()}", "api.Use(Run)", "Run"},
+		{"missing-result", "func Use[F ~func()Missing](f F){_=f()}", "api.Use(Load)", "Load"},
+		{"unknown-operand", "func Use(f Missing){f()}", "api.Use(Run)", "Run"},
+		{"unknown-caller", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use(unknown)", ""},
+		{"generic-extra", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use(Run,Run)", "Run"},
+		{"generic-empty", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use()", "Run"},
+		{"plain-extra", "func Use(f func()){f()}", "api.Use(Run);api.Use(Run,Run)", "Run"},
+		{"plain-type", "func Use(f func()){f()}", "api.Use(Run);api.Use(1)", "Run"},
+		{"plain-sibling", "func Use(f func(),n int){f()}", `api.Use(Run,0);api.Use(Unexpected,"bad")`, "Run"},
+		{"tuple-input", "func Use(f func(),n int){f()}", "api.Use(Run,0);api.Use(Couple())", ""},
+		{"unknown-tuple", "func Use(f func(),n int){f()}", "api.Use(Run,0);api.Use(Unknown())", ""},
+		{"plain-unknown", "func Use(f func()){f()}", "api.Use(Run);api.Use(unknown)", ""},
+		{"wrong-signature", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use(Bad)", "Run"},
+		{"wrong-constraint", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use[func(int)](Bad)", "Run"},
+		{"wrong-argument", "func Use[F ~func()](f F){f()}", "api.Use(Run);api.Use[func()](Bad)", "Run"},
+		{"any", "func Use[F any](f F){f()}", "api.Use(Run)", ""},
+		{"integer", "func Use[F ~int](f F){f()}", "api.Use(Run)", ""},
+		{"mixed", "func Use[F ~func()|~int](f F){f()}", "api.Use(Run)", ""},
+		{"different-signatures", "func Use[F ~func()|~func(int)](f F){f()}", "api.Use(Run)", ""},
+		{"reassigned", "func Use[F ~func()](f F){f=nil;f()}", "api.Use(Run)", ""},
+		{"conversion", "type Fn func();func Use[F ~func()](f F){_=Fn(f)}", "api.Use(Run)", ""},
+		{"indexed", "func Use[F ~func()](f F){fs:=[]F{f};fs[0]()}", "api.Use(Run)", ""},
+	} {
+		var expected []string
+		if tc.want != "" {
+			expected = []string{"speculative callable_argument Use " + tc.want}
+		}
+		docs := []cg.Document{
+			document("api/use.go", "package api;"+tc.decl),
+			document("app/setup.go", `package app;import "example.org/api";func Run(){};func Unexpected(){};func Couple()(func(),int){return Unexpected,0};func Bad(int){};func Load()int{return 0};func Pair()(int,int){return 0,0};func Boot(){`+tc.use+"}"),
+		}
+		out = append(out, fixture{"callbacks", tc.id, docs, expected})
+	}
+	for _, tc := range []struct {
+		id, params, body, args string
+		want                   bool
+	}{
+		{"direct", "s Sink[T]", "s.Send(t)", "Worker{}", true},
+		{"pointer", "s Sink[T]", "s.Send(t)", "&Worker{}", true},
+		{"method-copy", "s Sink[T]", "m:=s.Send;m(t)", "Worker{}", true},
+		{"receiver-copy", "s Sink[T]", "r:=s;r.Send(t)", "Worker{}", true},
+		{"slot", "a,s Sink[T]", "s.Send(t)", "Other{},Worker{}", true},
+		{"alias", "s Alias[T]", "s.Send(t)", "Worker{}", true},
+		{"reassigned", "s Sink[T]", "s=nil;s.Send(t)", "Worker{}", false},
+		{"escaped", "s Sink[T]", "_=&s;s.Send(t)", "Worker{}", false},
+		{"shadow", "s Sink[T]", "{var s Sink[T];s.Send(t)}", "Worker{}", false},
+		{"wrong-instance", "s Sink[T]", "s.Send(t)", "Text{}", false},
+		{"nil", "s Sink[T]", "s.Send(t)", "nil", false},
+	} {
+		for _, inst := range []string{"", "[int]"} {
+			expected := []string{"constrained receiver_type Use Sink.Send", "constrained receiver_type Uncalled Sink.Send"}
+			if tc.want {
+				expected = append(expected, "speculative interface_argument Use Worker.Send")
+			}
+			docs := []cg.Document{
+				document("api/use.go", "package api;type Sink[T any] interface{Send(T)};type Alias[T any]=Sink[T];func Neighbor[T any](s Sink[T], t T){};func Uncalled[T any](s Sink[T], t T){s.Send(t)};func Use[T any]("+tc.params+",t T){"+tc.body+"}"),
+				document("app/setup.go", `package app;import "example.org/api";type Worker struct{};func(Worker)Send(int){};type Other struct{};func(Other)Send(int){};type Text struct{};func(Text)Send(string){};func Boot(){api.Neighbor(Other{},0);api.Neighbor(Text{},"");api.Use`+inst+"("+tc.args+",0)}"),
+			}
+			out = append(out, fixture{"generic-dispatch", tc.id + inst, docs, expected})
+		}
+	}
+	return out
 }

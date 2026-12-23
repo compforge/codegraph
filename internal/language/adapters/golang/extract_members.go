@@ -183,7 +183,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 		if len(inputs) == 0 {
 			return nil
 		}
-		return []*GoType{{Kind: "result", Site: site, Callee: use, Inputs: inputs, Result: slot, Target: -1}}
+		return []*GoType{{Kind: "result", Application: assignments.at(call), Site: site, Callee: use, Inputs: inputs, Result: slot, Target: -1}}
 	}
 	return value(expr)
 }

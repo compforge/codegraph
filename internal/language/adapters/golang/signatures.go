@@ -52,10 +52,8 @@ func (c *checker) signatures(ctx context.Context, g *ir.Graph, paths []string, l
 				if obj := c.defs[ref]; obj != nil {
 					t = obj.Type()
 				}
-				if validType(t) {
-					if sig, ok := t.Underlying().(*types.Signature); ok {
-						params, results = sig.Params(), sig.Results()
-					}
+				if sig := signatureOf(t); sig != nil {
+					params, results = sig.Params(), sig.Results()
 				}
 				g.Signatures[ref] = ir.Signature{Parameters: slots(shape.Parameters, params), Results: slots(shape.Results, results)}
 			}

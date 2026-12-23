@@ -4,8 +4,18 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
+)
+
+// Both states exclude guesses by method name. An incomplete promotion
+// path still permits lookup through a known declaration in the snapshot.
+type selectionGap uint8
+
+const (
+	partialSelection selectionGap = iota + 1
+	illegalSelection
 )
 
 type literalKey struct {
@@ -16,22 +26,55 @@ type literalKey struct {
 // The application is keyed by the entire expression. In handlers[i]()
 // the signature belongs to the element, never to handlers or i.
 type application struct {
-	fun       types.TypeAndValue
-	signature *types.Signature
-	arguments []types.Type // named literal arguments only, in parameter order
-	indexed   bool
+	fun              types.TypeAndValue
+	signature        *types.Signature
+	result           types.Type
+	arguments        []types.Type // named literal arguments only, in parameter order
+	indexed          bool
+	invalidArguments bool
 }
 
-// An index can have a callable result, but the container and index
-// operands are never that element's runtime identity.
+// +spec=For a type parameter, go/types checks the common signature of
+// the type set. It records the call (even a void call), while the operand
+// still has the constraint interface as its underlying type.
+// +link=component://docs/languages.md#go
 func (a application) blocksTarget() bool {
-	return a.indexed || validType(a.fun.Type) && a.signature == nil && !a.fun.IsBuiltin()
+	// Indexed elements have results but never identify their container
+	// or index as the runtime target.
+	if a.indexed || a.fun.IsType() {
+		return true
+	}
+	if !validType(a.fun.Type) || a.fun.IsBuiltin() || a.signature != nil {
+		return false
+	}
+	_, parameter := types.Unalias(a.fun.Type).(*types.TypeParam)
+	return !parameter || a.result == nil
+}
+
+// A missing application permits signature recovery. A recorded void
+// call has an empty tuple, so no slot can be synthesized for it.
+func (a application) resultAt(slot int) (types.Type, bool) {
+	if tuple, ok := a.result.(*types.Tuple); ok {
+		if slot >= tuple.Len() {
+			return nil, false
+		}
+		return tuple.At(slot).Type(), true
+	}
+	return a.result, a.result == nil || slot == 0
+}
+
+func signatureOf(t types.Type) *types.Signature {
+	if !validType(t) {
+		return nil
+	}
+	sig, _ := t.Underlying().(*types.Signature)
+	return sig
 }
 
 // +spec=Only the file's own package view may publish its bindings. Test
 // files can use production declarations without replacing their objects.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File) {
+func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File, partial bool) {
 	path := c.site(file.Name).Path
 	b := goBindings{fset: c.fset}
 	at := func(n ast.Node) ir.SourceLocation { return ir.SourceLocation{Path: path, Span: b.at(n)} }
@@ -69,7 +112,7 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 				if imp, ok := info.Uses[id].(*types.PkgName); ok {
 					// A missing package is still eligible for snapshot recovery.
 					if imp.Imported().Complete() && !ast.IsExported(n.Sel.Name) {
-						c.rejected[at(n.Sel)] = true
+						c.selectionGaps[at(n.Sel)] = illegalSelection
 					}
 					continue
 				}
@@ -79,12 +122,13 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 			if info.Selections[n] == nil {
 				tv := info.Types[n.X]
 				if validType(tv.Type) && !c.ambiguousType(tv.Type) {
-					if p, ok := types.Unalias(tv.Type).(*types.Pointer); ok && !validType(p.Elem()) {
+					obj, index, indirect := types.LookupFieldOrMethod(tv.Type, tv.Addressable(), pkg, n.Sel.Name)
+					if obj == nil && index == nil && !indirect && c.missingEmbedding(tv.Type, map[types.Type]bool{}) {
+						c.selectionGaps[at(n.Sel)] = partialSelection
 						continue
 					}
-					obj, _, _ := types.LookupFieldOrMethod(tv.Type, tv.Addressable(), pkg, n.Sel.Name)
 					if obj == nil || tv.IsType() {
-						c.rejected[at(n.Sel)] = true
+						c.selectionGaps[at(n.Sel)] = illegalSelection
 					}
 				}
 			}
@@ -93,11 +137,20 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 			if !validType(t) || c.ambiguousType(t) {
 				continue
 			}
-			c.literals[at(n)] = t
 			if ptr, ok := t.Underlying().(*types.Pointer); ok {
 				t = ptr.Elem()
+				if !validType(t) || c.ambiguousType(t) {
+					continue
+				}
 			}
-			_, fields := t.Underlying().(*types.Struct)
+			c.literals[at(n)] = t
+			fields, indexed := false, false
+			switch t.Underlying().(type) {
+			case *types.Struct:
+				fields = true
+			case *types.Map, *types.Slice, *types.Array:
+				indexed = true
+			}
 			for _, elt := range n.Elts {
 				kv, ok := elt.(*ast.KeyValueExpr)
 				if !ok {
@@ -105,6 +158,9 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 				}
 				id, ok := kv.Key.(*ast.Ident)
 				if !ok {
+					continue
+				}
+				if !fields && !indexed && info.Uses[id] == nil {
 					continue
 				}
 				key := literalKey{field: fields}
@@ -118,22 +174,57 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 				c.keys[at(id)] = key
 			}
 		case *ast.CallExpr:
-			c.applications[at(n)] = checkedApplication(info, n)
+			c.applications[at(n)] = c.checkedApplication(info, n, partial)
 		}
 	}
 }
 
-func checkedApplication(info *types.Info, n *ast.CallExpr) application {
-	app := application{fun: info.Types[n.Fun]}
-	if !validType(app.fun.Type) {
+// Only missing embeddings can hide a promoted member. An unrelated
+// missing field type cannot invalidate a negative lookup.
+func (c *checker) missingEmbedding(t types.Type, seen map[types.Type]bool) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if !validType(t) || c.ambiguousType(t) {
+		return true
+	}
+	if tp, ok := types.Unalias(t).(*types.TypeParam); ok && !validType(tp.Constraint()) {
+		return true
+	}
+	if seen[t] || c.ctx.Err() != nil {
+		return false
+	}
+	seen[t] = true
+	switch x := t.Underlying().(type) {
+	case *types.Struct:
+		for field := range x.Fields() {
+			if field.Embedded() && c.missingEmbedding(field.Type(), seen) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for base := range x.EmbeddedTypes() {
+			if c.missingEmbedding(base, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *checker) checkedApplication(info *types.Info, n *ast.CallExpr, partial bool) application {
+	app := application{fun: info.Types[n.Fun], result: info.TypeOf(n)}
+	app.signature = signatureOf(app.fun.Type)
+	if index, ok := ast.Unparen(n.Fun).(*ast.IndexExpr); ok && !app.fun.IsType() {
+		_, instantiated := info.Instances[operandName(index.X)]
+		base := info.Types[index.X]
+		app.indexed = !instantiated && (validType(app.fun.Type) || base.IsValue() && signatureOf(base.Type) == nil)
+	}
+	if app.blocksTarget() || app.signature == nil || app.signature.Variadic() || n.Ellipsis.IsValid() {
 		return app
 	}
-	app.signature, _ = app.fun.Type.Underlying().(*types.Signature)
-	if _, ok := ast.Unparen(n.Fun).(*ast.IndexExpr); ok && !app.fun.IsType() {
-		_, instantiated := info.Instances[operandName(n.Fun)]
-		app.indexed = !instantiated
-	}
-	if app.signature == nil || app.signature.Variadic() || app.signature.Params().Len() != len(n.Args) {
+	app.invalidArguments = partial && c.invalidArguments(info, n, app.signature)
+	if app.invalidArguments || app.signature.Params().Len() != len(n.Args) {
 		return app
 	}
 	for i, arg := range n.Args {
@@ -150,6 +241,53 @@ func checkedApplication(info *types.Info, n *ast.CallExpr) application {
 		app.arguments[i] = info.TypeOf(arg)
 	}
 	return app
+}
+
+// +spec=Only definitive mismatches exclude an invocation from argument
+// flow. A single nested call can supply several slots. If the SDK cannot
+// align those operands, keep the unknown input in the callback join.
+// +link=component://docs/languages.md#go
+func (c *checker) invalidArguments(info *types.Info, call *ast.CallExpr, sig *types.Signature) bool {
+	id := operandName(call.Fun)
+	fn, ok := info.Uses[id].(*types.Func)
+	if !ok || fn.Signature().Recv() != nil {
+		return false
+	}
+	if len(call.Args) == 1 {
+		if nested, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
+			t := info.TypeOf(nested)
+			if _, tuple := t.(*types.Tuple); tuple || !validType(t) {
+				return false
+			}
+		}
+	}
+	if len(call.Args) != sig.Params().Len() {
+		return true
+	}
+	// go/types can retain an instance before checking its constraints.
+	if instance, ok := info.Instances[id]; ok {
+		if _, err := types.Instantiate(nil, fn.Signature(), slices.Collect(instance.TypeArgs.Types()), true); err != nil {
+			return true
+		}
+	}
+	for i, arg := range call.Args {
+		actual := info.TypeOf(arg)
+		if c.incomplete(actual) {
+			continue
+		}
+		formal := sig.Params().At(i).Type()
+		if param, ok := types.Unalias(formal).(*types.TypeParam); ok {
+			// Inference may leave a generic signature. Check independent
+			// constraints only, without guessing missing type arguments.
+			iface := param.Underlying().(*types.Interface)
+			if !c.incomplete(iface) && !types.Satisfies(types.Default(actual), iface) {
+				return true
+			}
+		} else if !c.incomplete(formal) && !types.AssignableTo(actual, formal) {
+			return true
+		}
+	}
+	return false
 }
 
 // go/types can keep one object after a redeclaration. Invalidate only

@@ -106,6 +106,7 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 		{"elided-nested", "", "map[string][]*S{\"item\": {{Key: Key}}}", "package app; type S struct { Key int }", codegraph.Field, "Key"},
 		{"elided-map-key", "", "map[S]int{{Key: Key}: 1}", "package app; type S struct { Key int }", codegraph.Field, "Key"},
 		{"elided-unknown", "", "[]Missing{{Key: Key}}", "", "", ""},
+		{"elided-pointer-unknown", "", "[]*Missing{{Key: Key}}", "", "", ""},
 		{"local-shadow", "type S struct { Other int }", "func() { type S struct { Key int }; _ = S{Key: Key} }", "", codegraph.Field, "Key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
