@@ -272,9 +272,15 @@ func (c *checker) possibleSlot(a, b types.Type) bool {
 	return false
 }
 
-// Type identity stops at a named declaration and its applied operands.
-// Anonymous containers and function types can hide invalid components.
 func (c *checker) incomplete(t types.Type) bool {
+	open, invalid := c.typeGaps(t)
+	return open || invalid
+}
+
+// Type identity stops at a named declaration and its applied operands.
+// A type parameter keeps inference open. Continue walking its siblings
+// since anonymous containers and function types can hide invalid types.
+func (c *checker) typeGaps(t types.Type) (open, invalid bool) {
 	seen := map[types.Type]bool{}
 	var missing func(types.Type) bool
 	missing = func(t types.Type) bool {
@@ -297,7 +303,7 @@ func (c *checker) incomplete(t types.Type) bool {
 				}
 			}
 		case *types.TypeParam:
-			return true
+			open = true
 		case *types.Union:
 			for i := range x.Len() {
 				if missing(x.Term(i).Type()) {
@@ -336,5 +342,6 @@ func (c *checker) incomplete(t types.Type) bool {
 		}
 		return false
 	}
-	return missing(t)
+	invalid = missing(t)
+	return open, invalid
 }

@@ -9,6 +9,8 @@ func callValidity() []fixture {
 	const first = "api.Use(Run,A{},1,int8(2),0)"
 	const plain = "(f func(),s Sink,n uint8)"
 	const zero = "api.Use(Run,A{},0)"
+	const partial = "[T any](f func(),s Sink,x Missing[T])"
+	const inferred = "api.Use(Run,A{},[]int{1})"
 	var out []fixture
 	for _, tc := range []struct {
 		id, signature, valid, other string
@@ -29,6 +31,15 @@ func callValidity() []fixture {
 		{"missing-type", "[T any](f func(),s Sink,x T)", zero, "api.Use[Missing](Other,B{},2)", []string{"Run", "Other"}, []string{"A", "B"}},
 		{"explicit-constraint", "[T ~int8](f func(),s Sink,n int)", "api.Use[int8](Run,A{},0)", "api.Use[int](Other,B{},missing)", []string{"Run"}, []string{"A"}},
 		{"partial-overflow", "(f func(),s Sink,n uint8,x int)", "api.Use(Run,A{},0,0)", "api.Use(Other,B{},1024,missing)", []string{"Run"}, []string{"A"}},
+		{"missing-formal", partial, inferred, "api.Use[int](Other,B{},[]int{2})", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"missing-formal-arity", partial, inferred, "api.Use(Other,B{},[]int{},0)", []string{"Run"}, []string{"A"}},
+		{"missing-formal-unknown-callback", partial, inferred, "api.Use(missing,B{},[]int{})", nil, []string{"A", "B"}},
+		{"missing-formal-type", "[T any](f func(),s Sink,x Missing[T],n int)", "api.Use(Run,A{},1,0)", "api.Use(Other,B{},1,false)", []string{"Run"}, []string{"A"}},
+		{"missing-formal-constraint", "[T ~int](f func(),s Sink,x Missing[T])", inferred, "api.Use[bool](Other,B{},1)", []string{"Run"}, []string{"A"}},
+		{"missing-formal-conflict", "[T,U any](f func(),s Sink,x Missing[T],a,b []U)", "api.Use(Run,A{},1,[]int{},[]int{})", "api.Use(Other,B{},1,[]int{},[]string{})", []string{"Run"}, []string{"A"}},
+		{"missing-formal-nested", "[T any](f func(),s Sink,x []Missing[T])", "api.Use(Run,A{},[][]int{})", "api.Use(Other,B{},[][]int{})", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"dependent-formal-conflict", "[T any,S ~[]T](f func(),s Sink,a,b S)", "api.Use(Run,A{},[]int{},[]int{})", "api.Use(Other,B{},[]int{},[]string{})", []string{"Run"}, []string{"A"}},
+		{"open-formal-conflict", "[T any](f func(),s Sink,a,b []T)", "api.Use(Run,A{},[]int{},[]int{})", "api.Use(Other,B{},[]int{},[]string{})", []string{"Run"}, []string{"A"}},
 		{"nested-body", "(f func(),s Sink,x func())", "api.Use(Run,A{},Run)", "api.Use(Other,B{},func(){missing()})", []string{"Run", "Other"}, []string{"A", "B"}},
 	} {
 		want := []string{"constrained receiver_type Use Sink.Send"}
