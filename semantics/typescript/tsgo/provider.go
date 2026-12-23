@@ -144,6 +144,9 @@ func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if ctx.Err() != nil {
 				return true
 			}
+			if ast.IsMethodDeclaration(n) && ast.IsClassDeclaration(n.Parent) {
+				checkContracts(ctx, c, sf, path, n, wanted, out)
+			}
 			if ast.IsPropertyAccessExpression(n) && ast.IsIdentifier(n.Name()) {
 				recv := n.AsPropertyAccessExpression().Expression
 				name := n.Name()

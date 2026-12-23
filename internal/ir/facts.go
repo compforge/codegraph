@@ -4,18 +4,6 @@ import "github.com/compforge/codegraph/pkg"
 
 type Span struct{ Start, End int }
 
-type MethodSignature struct {
-	Accessor   string
-	Generic    bool
-	Parameters []MethodParameter
-	Result     string
-}
-
-type MethodParameter struct {
-	Type               string
-	Optional, Variadic bool
-}
-
 type Declaration struct {
 	Name, QualifiedName, Kind string
 	// Entrypoint is recognized by language rules, independently of consumer policy.
@@ -32,8 +20,8 @@ type Declaration struct {
 	NameSpan Span
 	// SignatureSpan is the declaration header without its implementation body.
 	SignatureSpan Span
-	// Method retains detached signature facts for method contract resolution.
-	Method *MethodSignature
+	// Accessor distinguishes property reads and writes from method calls.
+	Accessor string
 	// Parent is the enclosing declaration index, or -1 for a file-level declaration.
 	Parent int
 	// Receiver is an explicit nonlexical member owner, bound by the language adapter.

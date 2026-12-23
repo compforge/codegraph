@@ -16,6 +16,7 @@ func Describe(language string) adapters.Capability {
 	cap.Limitations = []string{"Partial Compilation uses only admitted documents. Computed declarations, callbacks and flow-sensitive type inference have partial coverage."}
 	if language == "typescript" || language == "tsx" {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
+		cap.Limitations = append(cap.Limitations, "Method contracts require explicit heritage, unique source declarations and a checked, assignable signature.")
 	}
 	return cap
 }

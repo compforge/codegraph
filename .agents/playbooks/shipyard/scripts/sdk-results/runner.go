@@ -21,10 +21,19 @@ func document(path, source string) cg.Document {
 }
 
 // Use the candidate's fixtures with the module from the working directory.
-func run(before report, compare bool) (report, bool) {
+func run(before report, compare bool, language string) (report, bool) {
 	current := report{map[string]*total{}, map[string]sample{}}
 	regressed := false
-	suites := []func() []fixture{ordinary, nested, merged, methods, callbacks, genericDispatch, callValidity}
+	var suites []func() []fixture
+	if language == "go" || language == "all" {
+		suites = append(suites, ordinary, nested, merged, methods, callbacks, genericDispatch, callValidity)
+	}
+	if language == "typescript" || language == "all" {
+		suites = append(suites, typeScriptContracts)
+	}
+	if len(suites) == 0 {
+		fail("unknown language " + language)
+	}
 	for _, suite := range suites {
 		for _, f := range suite() {
 			data, err := json.Marshal([]any{f.docs, f.expected})
@@ -42,12 +51,18 @@ func run(before report, compare bool) (report, bool) {
 				if compare && old.Input != input {
 					fail("incompatible baseline case " + key)
 				}
-				graph, _, err := cg.Build(context.Background(), "probe", f.docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+				graph, build, err := cg.Build(context.Background(), "probe", f.docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					fail(fmt.Errorf("%s: %w", key, err))
 				}
 				s := f.check(f, graph)
 				s.Input = input
+				if len(build.Diagnostics) > 0 {
+					s.Diagnostics = map[string]int{}
+					for _, d := range build.Diagnostics {
+						s.Diagnostics[d.Code]++
+					}
+				}
 				if compare {
 					s.Added = difference(s, old)
 					s.Resolved = difference(old, s)
