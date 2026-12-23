@@ -83,16 +83,26 @@ checks. An unchanged failure count alone cannot establish a pass.
 
 ### Go result inference
 
-For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results.go)
+For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results)
 from both repository roots with the same Go toolchain. Set `base` and
 `candidate` to absolute checkout paths and keep both JSON reports.
 
 ```sh
-probe="$candidate/.agents/playbooks/shipyard/scripts/go-results.go"
+probe="$candidate/.agents/playbooks/shipyard/scripts/go-results"
 out=$(mktemp -d)
-(cd "$base" && GOWORK=off go run "$probe") > "$out/base.json"
-(cd "$candidate" && GOWORK=off go run "$probe" -base "$out/base.json") > "$out/candidate.json"
+(cd "$base" && GOWORK=off go run "$probe"/*.go) > "$out/base.json"
+(cd "$candidate" && GOWORK=off go run "$probe"/*.go -base "$out/base.json") > "$out/candidate.json"
 ```
+
+Use the same absolute candidate source files for both runs. Go resolves the
+CodeGraph module from the current checkout. Running the candidate package
+by directory from the base checkout would change that comparison.
+
+To add a suite, put a fixture generator in its own Go file in the probe
+directory and add it to the list in `runner.go`. Give each fixture a stable
+group and ID, its input documents and expected targets, and a check from
+`assertions.go`. Keep shared cases together, as in `methods.go`.
+Regenerate both reports when the cases or inputs change.
 
 Report passed/total by group and level, missing targets, unexpected or duplicate
 targets, and wrong confidence. The contracts and dispatch groups exercise
