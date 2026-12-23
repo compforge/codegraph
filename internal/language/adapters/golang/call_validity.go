@@ -1,0 +1,137 @@
+package golang
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+)
+
+type callValidity uint8
+
+const (
+	callUnknown callValidity = iota
+	callAccepted
+	callRejected
+)
+
+// Positions belong to one package view. Errors from a test view must
+// not change the validity of a production invocation.
+type diagnosticPositions []token.Pos
+
+func (d diagnosticPositions) within(expr ast.Expr) bool {
+	i, _ := slices.BinarySearch(d, expr.Pos())
+	return i < len(d) && d[i] < expr.End()
+}
+
+// +spec=Only a rejected call excludes its operands from callback and
+// interface argument flow. Unknown inputs retain independent evidence.
+// +link=component://docs/languages.md#go
+func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.CallExpr, sig *types.Signature, diagnostics diagnosticPositions) callValidity {
+	id := operandName(call.Fun)
+	fn, ok := info.Uses[id].(*types.Func)
+	if !ok || fn.Signature().Recv() != nil {
+		return callUnknown
+	}
+	if !diagnostics.within(call) {
+		return callAccepted
+	}
+	// CheckExpr isolates the call from demands on its result, e.g.
+	// assigning a void invocation. Reuse the checked package and scope.
+	if types.CheckExpr(c.fset, pkg, call.Pos(), call, nil) == nil {
+		return callAccepted
+	}
+	if len(call.Args) == 1 {
+		if nested, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
+			t := info.TypeOf(nested)
+			if _, tuple := t.(*types.Tuple); tuple || !validType(t) {
+				return callUnknown
+			}
+		}
+	}
+	if len(call.Args) != sig.Params().Len() {
+		return callRejected
+	}
+	// Even a rejected SDK expression can contain holes. An independent
+	// contradiction overrides those holes regardless of operand order.
+	evidence := c.typeArguments(info, call, id, fn.Signature())
+	if evidence == callRejected {
+		return callRejected
+	}
+	for i, arg := range call.Args {
+		actual, formal := info.TypeOf(arg), sig.Params().At(i).Type()
+		switch c.valueArgument(actual, formal) {
+		case callRejected:
+			return callRejected
+		case callUnknown:
+			evidence = callUnknown
+			continue
+		}
+		if diagnostics.within(arg) {
+			// Isolate failures in nested expressions and literal bodies.
+			// Otherwise an assignment diagnostic on a known parameter
+			// can independently reject e.g. an overflowing constant.
+			if types.CheckExpr(c.fset, pkg, arg.Pos(), arg, nil) != nil {
+				evidence = callUnknown
+			} else if !c.incomplete(formal) {
+				return callRejected
+			}
+		}
+	}
+	if evidence == callUnknown {
+		return callUnknown
+	}
+	// The SDK rejected a complete invocation, including cases where
+	// no instance was produced (e.g. conflicting inference).
+	return callRejected
+}
+
+func (c *checker) typeArguments(info *types.Info, call *ast.CallExpr, id *ast.Ident, decl *types.Signature) callValidity {
+	_, explicit := goTypeApplication(call.Fun)
+	if len(explicit) > decl.TypeParams().Len() {
+		return callRejected
+	}
+	for _, arg := range explicit {
+		if c.incomplete(info.TypeOf(arg)) {
+			return callUnknown
+		}
+	}
+	// Instances can be recorded before constraint checking. Revalidate
+	// complete SDK arguments even when a value operand is missing.
+	if instance, ok := info.Instances[id]; ok {
+		args := slices.Collect(instance.TypeArgs.Types())
+		if slices.ContainsFunc(args, c.incomplete) {
+			return callUnknown
+		}
+		if _, err := types.Instantiate(nil, decl, args, true); err != nil {
+			return callRejected
+		}
+	}
+	return callAccepted
+}
+
+// A nested expression may retain a known result type despite errors
+// inside it. Check that independent fact before inspecting diagnostics.
+func (c *checker) valueArgument(actual, formal types.Type) callValidity {
+	if c.incomplete(actual) {
+		return callUnknown
+	}
+	if param, ok := types.Unalias(formal).(*types.TypeParam); ok {
+		iface := param.Underlying().(*types.Interface)
+		if c.incomplete(iface) {
+			return callUnknown
+		}
+		// Never default a constant on behalf of type inference.
+		if basic, ok := actual.(*types.Basic); ok && basic.Info()&types.IsUntyped != 0 {
+			return callAccepted
+		}
+		// A sibling may select a named type to which this operand is
+		// assignable, even though its own type is outside the set.
+		if !types.Satisfies(actual, iface) && !types.AssignableTo(actual, param) {
+			return callRejected
+		}
+	} else if !c.incomplete(formal) && !types.AssignableTo(actual, formal) {
+		return callRejected
+	}
+	return callAccepted
+}

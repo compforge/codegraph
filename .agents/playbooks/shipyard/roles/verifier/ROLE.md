@@ -109,8 +109,12 @@ targets, and wrong confidence. The contracts and dispatch groups exercise
 method sets and observed literal injection. The callbacks group checks
 callable constraints, unknown inputs, indexing, conversions and stable values.
 The generic-dispatch group checks both inferred and explicit type arguments,
-parameter identity and independent injections. Both groups verify the
-evidence basis and source document. For ordinary, nested and merged result
+parameter identity and independent injections. The call-validity group
+checks callback and interface evidence from the same invocation. A rejected
+call contributes neither. In partial input, an unresolved sibling can
+coexist with a known callback while an unknown callback blocks its join.
+Check the evidence basis and source document for each injection.
+For ordinary, nested and merged result
 fixtures the final case flag supplies
 `Missing` only. Written `Factory` types remain unresolved. Inspect `Added`
 and `Resolved` findings even in failing cases. A case can improve and

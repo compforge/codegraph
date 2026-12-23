@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -26,12 +25,12 @@ type literalKey struct {
 // The application is keyed by the entire expression. In handlers[i]()
 // the signature belongs to the element, never to handlers or i.
 type application struct {
-	fun              types.TypeAndValue
-	signature        *types.Signature
-	result           types.Type
-	arguments        []types.Type // named literal arguments only, in parameter order
-	indexed          bool
-	invalidArguments bool
+	fun       types.TypeAndValue
+	signature *types.Signature
+	result    types.Type
+	arguments []types.Type // named literal arguments only, in parameter order
+	indexed   bool
+	validity  callValidity
 }
 
 // +spec=For a type parameter, go/types checks the common signature of
@@ -74,7 +73,7 @@ func signatureOf(t types.Type) *types.Signature {
 // +spec=Only the file's own package view may publish its bindings. Test
 // files can use production declarations without replacing their objects.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File, partial bool) {
+func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File, diagnostics diagnosticPositions) {
 	path := c.site(file.Name).Path
 	b := goBindings{fset: c.fset}
 	at := func(n ast.Node) ir.SourceLocation { return ir.SourceLocation{Path: path, Span: b.at(n)} }
@@ -174,7 +173,7 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 				c.keys[at(id)] = key
 			}
 		case *ast.CallExpr:
-			c.applications[at(n)] = c.checkedApplication(info, n, partial)
+			c.applications[at(n)] = c.checkedApplication(pkg, info, n, diagnostics)
 		}
 	}
 }
@@ -212,19 +211,24 @@ func (c *checker) missingEmbedding(t types.Type, seen map[types.Type]bool) bool 
 	return false
 }
 
-func (c *checker) checkedApplication(info *types.Info, n *ast.CallExpr, partial bool) application {
+func (c *checker) checkedApplication(pkg *types.Package, info *types.Info, n *ast.CallExpr, diagnostics diagnosticPositions) application {
 	app := application{fun: info.Types[n.Fun], result: info.TypeOf(n)}
 	app.signature = signatureOf(app.fun.Type)
 	if index, ok := ast.Unparen(n.Fun).(*ast.IndexExpr); ok && !app.fun.IsType() {
-		_, instantiated := info.Instances[operandName(index.X)]
+		// Failed inference can leave a generic function without an
+		// instance. The function declaration still rules out indexing.
+		id := operandName(index.X)
+		_, instantiated := info.Instances[id]
+		fn, _ := info.Uses[id].(*types.Func)
+		generic := fn != nil && fn.Signature().TypeParams().Len() != 0
 		base := info.Types[index.X]
-		app.indexed = !instantiated && (validType(app.fun.Type) || base.IsValue() && signatureOf(base.Type) == nil)
+		app.indexed = !generic && !instantiated && (validType(app.fun.Type) || base.IsValue() && signatureOf(base.Type) == nil)
 	}
 	if app.blocksTarget() || app.signature == nil || app.signature.Variadic() || n.Ellipsis.IsValid() {
 		return app
 	}
-	app.invalidArguments = partial && c.invalidArguments(info, n, app.signature)
-	if app.invalidArguments || app.signature.Params().Len() != len(n.Args) {
+	app.validity = c.callValidity(pkg, info, n, app.signature, diagnostics)
+	if app.validity == callRejected || app.signature.Params().Len() != len(n.Args) {
 		return app
 	}
 	for i, arg := range n.Args {
@@ -241,53 +245,6 @@ func (c *checker) checkedApplication(info *types.Info, n *ast.CallExpr, partial 
 		app.arguments[i] = info.TypeOf(arg)
 	}
 	return app
-}
-
-// +spec=Only definitive mismatches exclude an invocation from argument
-// flow. A single nested call can supply several slots. If the SDK cannot
-// align those operands, keep the unknown input in the callback join.
-// +link=component://docs/languages.md#go
-func (c *checker) invalidArguments(info *types.Info, call *ast.CallExpr, sig *types.Signature) bool {
-	id := operandName(call.Fun)
-	fn, ok := info.Uses[id].(*types.Func)
-	if !ok || fn.Signature().Recv() != nil {
-		return false
-	}
-	if len(call.Args) == 1 {
-		if nested, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
-			t := info.TypeOf(nested)
-			if _, tuple := t.(*types.Tuple); tuple || !validType(t) {
-				return false
-			}
-		}
-	}
-	if len(call.Args) != sig.Params().Len() {
-		return true
-	}
-	// go/types can retain an instance before checking its constraints.
-	if instance, ok := info.Instances[id]; ok {
-		if _, err := types.Instantiate(nil, fn.Signature(), slices.Collect(instance.TypeArgs.Types()), true); err != nil {
-			return true
-		}
-	}
-	for i, arg := range call.Args {
-		actual := info.TypeOf(arg)
-		if c.incomplete(actual) {
-			continue
-		}
-		formal := sig.Params().At(i).Type()
-		if param, ok := types.Unalias(formal).(*types.TypeParam); ok {
-			// Inference may leave a generic signature. Check independent
-			// constraints only, without guessing missing type arguments.
-			iface := param.Underlying().(*types.Interface)
-			if !c.incomplete(iface) && !types.Satisfies(types.Default(actual), iface) {
-				return true
-			}
-		} else if !c.incomplete(formal) && !types.AssignableTo(actual, formal) {
-			return true
-		}
-	}
-	return false
 }
 
 // go/types can keep one object after a redeclaration. Invalidate only

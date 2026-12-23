@@ -136,3 +136,66 @@ type Fields struct{};func(Fields)Send(Pair[[]string,int],struct{Value int;Name i
 		}
 	}
 }
+
+// +case=The direct reference survives regardless of argument validity.
+// A known callback still flows alongside missing sibling evidence.
+// +link=component://docs/languages.md#go
+func TestGoSDKCallbackCallValidity(t *testing.T) {
+	const partial = "func Use[T ~int8,V any](f func(),a,b T,v V){f()}"
+	const valid = "api.Use(Run,1,int8(2),0)"
+	for _, tc := range []struct {
+		id, decl, first, second string
+		want                    []string
+	}{
+		{"complete", partial, valid, "api.Use(Other,1,int8(2),0)", []string{"Run", "Other"}},
+		{"partial", partial, valid, "api.Use(Other,1,int8(2),unknown)", []string{"Run", "Other"}},
+		{"unknown-callback", partial, valid, "api.Use(unknown,1,int8(2),0)", nil},
+		{"overflow", "func Use(f func(),n uint8){f()}", "api.Use(Run,0)", "api.Use(Other,1024)", []string{"Run"}},
+		{"extra-types", "func Use[F ~func()](f F){f()}", "api.Use(Run)", "api.Use[int,int](Other)", []string{"Run"}},
+		{"conflict", "func Use[F ~func(),T any](f F,a,b T){f()}", "api.Use(Run,0,0)", "api.Use(Other,1,false)", []string{"Run"}},
+	} {
+		docs := []cg.Document{
+			{Path: "api/use.go", Content: []byte("package api;" + tc.decl)},
+			{Path: "app/boot.go", Content: []byte(`package app;import "example.org/api";func Run(){};func Other(){};func Boot(){
+` + tc.first + "\n" + tc.second + "}")},
+		}
+		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			t.Run(tc.id+"/"+string(level), func(t *testing.T) {
+				g, _, err := cg.Build(t.Context(), "validity", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]int{}
+				for i, name := range tc.want {
+					want[name] = i + 2
+				}
+				direct := map[int]bool{2: true, 3: true}
+				for _, edge := range g.Relations() {
+					if edge.Kind != cg.Calls {
+						continue
+					}
+					from, _ := g.Node(edge.Source)
+					to, _ := g.Node(edge.Target)
+					if from.Name == "Boot" && to.Name == "Use" {
+						delete(direct, edge.Location.Line)
+					}
+					if from.Name != "Use" {
+						continue
+					}
+					if want[to.Name] == 0 || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 {
+						t.Fatalf("unexpected callback %s %+v", to.Name, edge)
+					}
+					proof := edge.Evidence[0]
+					if proof.Basis != "callable_argument" || proof.Location == nil || proof.Location.Path != "app/boot.go" || proof.Location.Line != want[to.Name] {
+						t.Fatalf("%s proof %+v at %+v", to.Name, proof, proof.Location)
+					}
+					checkDependencyEvidence(t, g, edge.ID)
+					delete(want, to.Name)
+				}
+				if len(want)+len(direct) > 0 {
+					t.Fatalf("missing callbacks %v or references %v", want, direct)
+				}
+			})
+		}
+	}
+}

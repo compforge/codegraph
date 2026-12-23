@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -485,11 +486,17 @@ func (c *checker) check(view packageView) *types.Package {
 		Instances:  map[*ast.Ident]types.Instance{},
 		Uses:       map[*ast.Ident]types.Object{},
 	}
-	cfg := types.Config{Importer: imports, Error: func(error) {}}
+	var diagnostics diagnosticPositions
+	cfg := types.Config{Importer: imports, Error: func(err error) {
+		if e, ok := err.(types.Error); ok && e.Pos.IsValid() {
+			diagnostics = append(diagnostics, e.Pos)
+		}
+	}}
 	pkg, err := cfg.Check(c.index.Entities[view.root].QualifiedName, c.fset, files, &info)
 	if c.ctx.Err() != nil {
 		return nil
 	}
+	slices.Sort(diagnostics)
 	c.conflictingDeclarations(pkg, &info, files)
 	site := func(id *ast.Ident) (ir.SourceLocation, bool) {
 		at := c.site(id)
@@ -500,7 +507,7 @@ func (c *checker) check(view packageView) *types.Package {
 		if strings.HasSuffix(path, "_test.go") != view.tests {
 			continue
 		}
-		c.indexFile(pkg, &info, file, err != nil)
+		c.indexFile(pkg, &info, file, diagnostics)
 		for _, d := range file.Decls {
 			if c.ctx.Err() != nil {
 				return nil
