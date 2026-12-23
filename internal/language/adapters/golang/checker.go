@@ -14,19 +14,27 @@ import (
 
 // Only detached source identities leave this build. The extraction cache
 // never owns the FileSet or a package checked against another snapshot.
-type selectorChecker struct {
-	ctx       context.Context
-	index     *ir.Index
-	fset      *token.FileSet
-	files     map[string]*ast.File
-	decls     map[token.Pos]Ref
-	packages  map[packageView]*types.Package
-	selected  map[ir.SourceLocation]*types.Selection
-	merged    map[ir.SourceLocation]mergedMethod
-	callables map[ir.SourceLocation]checkedCallable
-	results   map[types.Type]*GoType
-	params    map[ir.SourceLocation]ir.TypeParameter
-	pending   map[ir.SourceLocation]Ref // imported type operands awaiting publication
+type checker struct {
+	ctx             context.Context
+	index           *ir.Index
+	fset            *token.FileSet
+	files           map[string]*ast.File
+	decls           map[token.Pos]Ref
+	packages        map[packageView]*types.Package
+	selected        map[ir.SourceLocation]*types.Selection
+	merged          map[ir.SourceLocation]mergedMethod
+	callables       map[ir.SourceLocation]checkedCallable
+	results         map[types.Type]*GoType
+	params          map[ir.SourceLocation]ir.TypeParameter
+	defs            map[Ref]types.Object
+	uses            map[ir.SourceLocation]types.Object
+	rejected        map[ir.SourceLocation]bool
+	keys            map[ir.SourceLocation]literalKey
+	applications    map[ir.SourceLocation]application
+	productionTypes map[types.Type]types.Type
+	literals        map[ir.SourceLocation]types.Type
+	ambiguous       map[types.Object]bool
+	methodSets      map[types.Type]*types.MethodSet
 }
 
 type mergedMethod struct {
@@ -68,45 +76,48 @@ type packageView struct {
 	tests bool
 }
 
-func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
-	return &selectorChecker{
-		ctx:       ctx,
-		index:     index,
-		fset:      token.NewFileSet(),
-		files:     map[string]*ast.File{},
-		decls:     map[token.Pos]Ref{},
-		packages:  map[packageView]*types.Package{},
-		selected:  map[ir.SourceLocation]*types.Selection{},
-		merged:    map[ir.SourceLocation]mergedMethod{},
-		callables: map[ir.SourceLocation]checkedCallable{},
-		results:   map[types.Type]*GoType{},
-		params:    map[ir.SourceLocation]ir.TypeParameter{},
-		pending:   map[ir.SourceLocation]Ref{},
+func newChecker() *checker {
+	return &checker{
+		fset:            token.NewFileSet(),
+		files:           map[string]*ast.File{},
+		decls:           map[token.Pos]Ref{},
+		packages:        map[packageView]*types.Package{},
+		selected:        map[ir.SourceLocation]*types.Selection{},
+		merged:          map[ir.SourceLocation]mergedMethod{},
+		callables:       map[ir.SourceLocation]checkedCallable{},
+		results:         map[types.Type]*GoType{},
+		params:          map[ir.SourceLocation]ir.TypeParameter{},
+		defs:            map[Ref]types.Object{},
+		uses:            map[ir.SourceLocation]types.Object{},
+		rejected:        map[ir.SourceLocation]bool{},
+		keys:            map[ir.SourceLocation]literalKey{},
+		applications:    map[ir.SourceLocation]application{},
+		productionTypes: map[types.Type]types.Type{},
+		literals:        map[ir.SourceLocation]types.Type{},
+		ambiguous:       map[types.Object]bool{},
+		methodSets:      map[types.Type]*types.MethodSet{},
 	}
 }
 
-// +spec=Charge the query before checking the package and each accepted
+// +spec=Charge every selector query and each accepted
 // declaration before publication, including when the package is cached.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, hints []*GoType, limit int) (bool, error) {
+func (c *checker) project(g *ir.Graph, at ir.SourceLocation, hints []*GoType, limit int) (bool, error) {
 	if err := g.Values.Charge(1); err != nil {
 		return false, err
 	}
-	c.check(packageView{root: c.index.Roots[at.Path], tests: strings.HasSuffix(at.Path, "_test.go")})
 	if err := c.ctx.Err(); err != nil {
 		return false, err
 	}
-	// Type names in an invalid expression can still have a unique SDK
-	// binding. Keep it for inference and the later member selection pass.
-	for site, ref := range c.pending {
-		b := ir.NameBinding{Targets: []ir.BindingTarget{{Ref: ref, Confidence: ir.Constrained}}}
-		if err := g.BindName(site, b, limit); err != nil {
-			return false, err
-		}
+	if c.fromMergedResult(at.Path, hints, true) {
+		return false, nil
 	}
-	clear(c.pending)
+	if c.rejected[at] {
+		g.Selections[at] = ir.Selection{Known: true}
+		return true, nil
+	}
 	selection := c.selected[at]
-	if selection == nil || c.fromMergedResult(at.Path, hints, true) {
+	if selection == nil {
 		return false, nil
 	}
 	var members []ir.MethodTarget
@@ -174,8 +185,8 @@ func namedReceiver(t types.Type) *types.Named {
 	return named
 }
 
-func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
-	if named := namedReceiver(t); named != nil {
+func (c *checker) typeIdentity(t types.Type) ir.Type {
+	if named := namedReceiver(t); named != nil && !c.ambiguous[named.Obj()] {
 		ref := c.decls[named.Obj().Pos()]
 		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
 			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
@@ -187,7 +198,7 @@ func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
 // +spec=Compare receiver identities after projection. Pair[A] and Pair[B]
 // can supply the same field but disagree about its value's methods.
 // +link=component://docs/compiler.md#不完整的泛型结果
-func (c *selectorChecker) conflictingReceivers(path string, values ir.TypeSet, ns *NamespaceIndex) bool {
+func (c *checker) conflictingReceivers(path string, values ir.TypeSet, ns *NamespaceIndex) bool {
 	var previous Ref
 	for _, value := range values {
 		source := c.index.Files[value.Structural.Path]
@@ -223,7 +234,7 @@ func (c *selectorChecker) conflictingReceivers(path string, values ir.TypeSet, n
 // +spec=The SDK supplies the signature at the call or its stable source.
 // A function type establishes result slots, never a runtime target.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) *GoType {
+func (c *checker) resultType(at ir.SourceLocation, slot int) *GoType {
 	sig := c.callables[at].signature
 	if sel := c.selected[at]; sel != nil {
 		sig, _ = sel.Type().Underlying().(*types.Signature)
@@ -237,7 +248,7 @@ func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) *GoType {
 // +spec=An invalid result does not invalidate the SDK's choice of callable
 // or its type arguments. Each origin binds its own receiver parameters.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex, origin *types.Func) (ir.Type, error) {
+func (c *checker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex, origin *types.Func) (ir.Type, error) {
 	instance := c.callables[at]
 	fn, args := instance.function, instance.arguments
 	var target, owner Ref
@@ -313,7 +324,7 @@ func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods 
 
 // Reuse shape identity across solver iterations. Follow type arguments,
 // never the underlying type of a named result, which can be recursive.
-func (c *selectorChecker) resultShape(t types.Type) *GoType {
+func (c *checker) resultShape(t types.Type) *GoType {
 	t = types.Unalias(t)
 	if shape, ok := c.results[t]; ok {
 		return shape
@@ -397,7 +408,7 @@ func (c *selectorChecker) resultShape(t types.Type) *GoType {
 // the host toolchain nor a test-only declaration supplies missing source.
 // +link=component://docs/languages.md#go
 type packageImports struct {
-	checker *selectorChecker
+	checker *checker
 	roots   map[string]Ref
 }
 
@@ -410,12 +421,12 @@ func (i packageImports) Import(path string) (*types.Package, error) {
 	return nil, fmt.Errorf("package %q unavailable in snapshot", path)
 }
 
-func (c *selectorChecker) parse(f Facts) *ast.File {
+func (c *checker) parse(f Facts) *ast.File {
 	if file := c.files[f.Path]; file != nil {
 		return file
 	}
 	file, err := parser.ParseFile(c.fset, f.Path, f.Source, parser.SkipObjectResolution)
-	if err != nil {
+	if err != nil || c.ctx.Err() != nil {
 		return nil
 	}
 	c.files[f.Path] = file
@@ -435,18 +446,13 @@ func (c *selectorChecker) parse(f Facts) *ast.File {
 	return file
 }
 
-func (c *selectorChecker) check(view packageView) *types.Package {
+func (c *checker) check(view packageView) *types.Package {
 	if pkg, seen := c.packages[view]; seen {
 		return pkg
 	}
 	// Recursive imports see an unavailable package, never a half-built scope.
 	c.packages[view] = nil
 	var files []*ast.File
-	type dotImport struct {
-		path string
-		root Ref
-	}
-	dotImports := map[dotImport]bool{}
 	imports := packageImports{checker: c, roots: map[string]Ref{}}
 	for _, entry := range c.index.Namespace(view.root).Contributions() {
 		if c.ctx.Err() != nil {
@@ -465,9 +471,6 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 			targets := c.index.ImportTargets(ir.ImportItemRef(f.Path, i, -1))
 			if len(targets) == 1 && c.index.Entities[targets[0]].Kind == "Package" {
 				imports.roots[imp.Path] = targets[0]
-				if imp.Alias == "." {
-					dotImports[dotImport{f.Path, targets[0]}] = true
-				}
 			}
 		}
 	}
@@ -475,30 +478,29 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		return nil
 	}
 	info := types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Implicits:  map[ast.Node]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Instances:  map[*ast.Ident]types.Instance{},
 		Uses:       map[*ast.Ident]types.Object{},
 	}
-	// +why=Recovery can pick the first of two conflicting declarations.
-	// Keep the snapshot binder's candidates in that case. An unrelated
-	// missing import need not discard a successfully checked local selection.
-	conflict := false
-	cfg := types.Config{Importer: imports, Error: func(err error) {
-		if e, ok := err.(types.Error); ok && !e.Soft {
-			if _, decl := c.decls[e.Pos]; decl {
-				conflict = true
-			}
-		}
-	}}
+	cfg := types.Config{Importer: imports, Error: func(error) {}}
 	pkg, err := cfg.Check(c.index.Entities[view.root].QualifiedName, c.fset, files, &info)
-	if conflict || c.ctx.Err() != nil {
+	if c.ctx.Err() != nil {
 		return nil
 	}
+	c.conflictingDeclarations(pkg, &info, files)
 	site := func(id *ast.Ident) (ir.SourceLocation, bool) {
 		at := c.site(id)
 		return at, strings.HasSuffix(at.Path, "_test.go") == view.tests
 	}
 	for _, file := range files {
+		path := c.site(file.Name).Path
+		if strings.HasSuffix(path, "_test.go") != view.tests {
+			continue
+		}
+		c.indexFile(pkg, &info, file)
 		for _, d := range file.Decls {
 			if c.ctx.Err() != nil {
 				return nil
@@ -517,9 +519,9 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		if c.ctx.Err() != nil {
 			return nil
 		}
-		if at, ok := site(expr.Sel); ok {
+		if at, ok := site(expr.Sel); ok && !c.ambiguous[selection.Obj()] && !c.ambiguousType(selection.Recv()) {
 			c.selected[at] = selection
-			if origins := c.interfaceMethods(selection); len(origins) > 1 {
+			if origins := c.interfaceMethods(selectionReceiver(selection), selection.Obj()); len(origins) > 1 {
 				merged := mergedMethod{methods: origins}
 				for _, method := range origins {
 					if !types.Identical(method.Type(), selection.Obj().Type()) {
@@ -535,19 +537,12 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		if c.ctx.Err() != nil {
 			return nil
 		}
+		at, ok := site(id)
+		if !ok || c.ambiguous[obj] {
+			continue
+		}
+		c.uses[at] = obj
 		switch obj.(type) {
-		case *types.TypeName:
-			// +spec=Unqualified names from dot imports keep their SDK
-			// identity, including in production declarations read by tests.
-			// +link=component://docs/compiler.md#不完整的泛型结果
-			if len(dotImports) == 0 || obj.Pkg() == nil || obj.Pkg() == pkg {
-				continue
-			}
-			at, _ := site(id)
-			ref := c.decls[obj.Pos()]
-			if ref.IsDeclaration() && c.index.Entities[ref].IsType() && dotImports[dotImport{at.Path, c.index.Roots[ref.Path]}] {
-				c.pending[at] = ref
-			}
 		case *types.Func, *types.Var:
 			t := obj.Type()
 			instance, instantiated := info.Instances[id]
@@ -558,7 +553,7 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 			if !ok {
 				continue
 			}
-			if at, ok := site(id); ok && c.selected[at] == nil {
+			if c.selected[at] == nil {
 				fn, _ := obj.(*types.Func)
 				c.callables[at] = checkedCallable{signature: sig, function: fn, arguments: instance.TypeArgs}
 			}
@@ -568,7 +563,7 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 	return pkg
 }
 
-func (c *selectorChecker) site(id *ast.Ident) ir.SourceLocation {
+func (c *checker) site(id *ast.Ident) ir.SourceLocation {
 	pos := c.fset.PositionFor(id.Pos(), false)
 	return ir.SourceLocation{Path: pos.Filename, Span: Span{Start: pos.Offset, End: pos.Offset + len(id.Name)}}
 }
@@ -576,7 +571,7 @@ func (c *selectorChecker) site(id *ast.Ident) ir.SourceLocation {
 // +spec=The original function or concrete method owns each type parameter
 // in its result, including renamed receiver parameters used only by tests.
 // +link=component://docs/compiler.md#不完整的泛型结果
-func (c *selectorChecker) resultParameters(pkg *types.Package, info *types.Info, fn *ast.FuncDecl, partial bool) {
+func (c *checker) resultParameters(pkg *types.Package, info *types.Info, fn *ast.FuncDecl, partial bool) {
 	owner := c.site(fn.Name)
 	ast.PreorderStack(fn.Type.Results, nil, func(n ast.Node, stack []ast.Node) bool {
 		if _, qualified := n.(*ast.SelectorExpr); qualified {
@@ -623,14 +618,14 @@ func selectionReceiver(s *types.Selection) types.Type {
 // +spec=Every distinct interface instance contributes its own result
 // operands. Deduplicate by source position only when publishing methods.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) interfaceMethods(s *types.Selection) []*types.Func {
-	fn, ok := s.Obj().(*types.Func)
+func (c *checker) interfaceMethods(receiver types.Type, obj types.Object) []*types.Func {
+	fn, ok := obj.(*types.Func)
 	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
 		return nil
 	}
 	var methods []*types.Func
 	seen := map[*types.Interface]bool{}
-	queue := []types.Type{selectionReceiver(s)}
+	queue := []types.Type{receiver}
 next:
 	for len(queue) > 0 {
 		if c.ctx.Err() != nil {

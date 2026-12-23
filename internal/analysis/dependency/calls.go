@@ -17,7 +17,7 @@ func Classify(ctx context.Context, g *ir.Graph) error {
 			}
 			site := ir.CallSite{Ordinal: i, Owner: ir.EnclosingDeclaration(f, c.Span)}
 			site.Callee = g.CalleeAt(path, c.CalleeSpan())
-			if site.Callee != nil && site.Callee.Operation == ir.TypeConversion {
+			if site.Callee != nil && site.Callee.Operation == ir.TypeConversion || g.Conversions[ir.SourceLocation{Path: path, Span: c.Span}] {
 				continue
 			}
 			g.Calls[path] = append(g.Calls[path], site)

@@ -331,6 +331,7 @@ func enrichGoCallTargets(f *Facts, nodes []*ast.CallExpr, assignments goBindings
 				}
 				return
 			}
+			site = assignments.at(e.Sel)
 			v.Values[site] = ir.ValueExpr{Op: ir.ValueName, Name: e.Sel.Name, Qualifier: pkg.Name}
 			v.CallbackNames = append(v.CallbackNames, site)
 		default:
@@ -343,12 +344,9 @@ func enrichGoCallTargets(f *Facts, nodes []*ast.CallExpr, assignments goBindings
 
 	for i := range f.Calls {
 		call := &f.Calls[i]
-		if call.Builtin {
-			continue
-		}
 		node := nodes[i]
 		args := node.Args
-		hints := usageHints{Arguments: make([]*GoType, len(args))}
+		var hints usageHints
 		// A possible named target of a mutable callee is insufficient
 		// evidence to inject its arguments into that target's body.
 		callee := assignments.stableSource(node.Fun)
@@ -363,17 +361,6 @@ func enrichGoCallTargets(f *Facts, nodes []*ast.CallExpr, assignments goBindings
 			if slots := v.Arguments[call.Span]; slots != nil {
 				slots[i] = at
 				operand(at, arg)
-			}
-			// Start with explicit construction sites, without guessing variable
-			// flow, generic substitution or the dynamic value of an interface.
-			if address, ok := arg.(*ast.UnaryExpr); ok && address.Op == token.AND {
-				arg = address.X
-			}
-			if literal, ok := arg.(*ast.CompositeLit); ok {
-				switch literal.Type.(type) {
-				case *ast.Ident, *ast.SelectorExpr:
-					hints.Arguments[i] = describe(literal.Type)
-				}
 			}
 		}
 		if call.Blocked {

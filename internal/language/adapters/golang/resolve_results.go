@@ -10,7 +10,7 @@ import (
 // each instance. The type inferred for a copied method can reflect just
 // the first embedded branch, as can a selection on the call's result.
 // +link=component://docs/compiler.md#不完整的泛型结果
-func (c *selectorChecker) fromMergedResult(path string, hints []*GoType, conflictsOnly bool) bool {
+func (c *checker) fromMergedResult(path string, hints []*GoType, conflictsOnly bool) bool {
 	if len(c.merged) == 0 {
 		return false
 	}
@@ -28,7 +28,7 @@ func (c *selectorChecker) fromMergedResult(path string, hints []*GoType, conflic
 	return false
 }
 
-func (c *selectorChecker) mergedResults(at ir.SourceLocation, slot int, methods *methodIndex, origins []*types.Func) (ir.TypeSet, error) {
+func (c *checker) mergedResults(at ir.SourceLocation, slot int, methods *methodIndex, origins []*types.Func) (ir.TypeSet, error) {
 	if err := methods.graph.Values.Charge(len(origins)); err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (c *selectorChecker) mergedResults(at ir.SourceLocation, slot int, methods 
 	return out, nil
 }
 
-func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+func (c *checker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
 	origin := ir.SourceLocation{Path: f.Path, Span: result.Site}
 	merged := c.merged[origin]
 	// A variable has its own signature even when the initializer is
@@ -96,7 +96,7 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 
 // Declarations and value flow are needed only when the checker could
 // not supply the requested result, e.g. an unavailable import or conflict.
-func (c *selectorChecker) declaredResults(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+func (c *checker) declaredResults(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
 	ctx, files := c.ctx, methods.graph.Scope.Files
 	var out ir.TypeSet
 	seen := map[Ref]bool{}
@@ -163,6 +163,9 @@ func (c *selectorChecker) declaredResults(f ir.Facts, result *GoType, methods *m
 					return nil
 				}
 				inputs = qualifierReceiver(hint.Module)
+			}
+			if c.rejected[ir.SourceLocation{Path: source.Path, Span: hint.Site}] {
+				return nil
 			}
 			selection, err := methods.selectMember(ctx, source, hint.Site, hint.Name, inputs, limit)
 			if err != nil {

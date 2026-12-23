@@ -36,10 +36,10 @@ func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (ir.BuildScope, []ir.Gap
 	for p, f := range scope.Files {
 		switch f.Language {
 		case "go":
-			if len(f.Imports) == 0 {
-				continue
+			f.References = packages.References(f, scope.Resolution)
+			if len(f.Imports) > 0 {
+				f.External = packages.ExternalUses(f, scope.Resolution)
 			}
-			f.External = packages.ExternalUses(f, scope.Resolution)
 		case "javascript", "typescript", "tsx":
 			module.ResolveImports(f, scope.Resolution, js.Resolve)
 			env := ecmascript.Environment(f, scope.Resolution.TypeScriptDeclarations)

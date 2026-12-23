@@ -81,3 +81,62 @@ func TestGoConversionRebind(t *testing.T) {
 		t.Fatalf("unexpected call after rebinding: %v", r.Diagnostics)
 	}
 }
+
+// +case=A spelling alone cannot decide whether a name denotes a builtin,
+// a package function, an indexed value, or a conversion.
+func TestGoSDKApplicationKinds(t *testing.T) {
+	docs := []codegraph.Document{
+		{Path: "lib/types.go", Content: []byte("package lib; type ID int;func Input()int{return 1};type Result struct{};func(Result) Run(){}")},
+		{Path: "app/names.go", Content: []byte(`package app
+ import "example.org/lib"
+ func len(x int) int{return x}
+ func new(x int) lib.Result{return lib.Result{}}
+ func append(int) {}
+ var handlers []func(int)
+ const index=0
+ type Alias=lib.ID
+ func F[T any](x T){}
+ `)},
+		{Path: "app/use.go", Content: []byte(`package app
+ import . "example.org/lib"
+ func Use(){append(len(1));new(0).Run();handlers[index](2);_=Alias(Input());_=(*ID)(nil);F[ID](0)}
+ func Shadow(len func(int)){len(3)}
+ func Invalid(f int){f(0)}
+ func Try(){Invalid(append)}
+ `)},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "kinds", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{"calls append": true, "calls len": true, "calls new": true, "calls Result.Run": true, "calls Input": true, "calls F": true, "reads handlers": true, "reads index": true, "uses_type Alias": true}
+		for _, e := range g.Relations() {
+			if e.Location.Path != "app/use.go" || !e.Kind.IsDependency() {
+				continue
+			}
+			from, _ := g.Node(e.Source)
+			to, _ := g.Node(e.Target)
+			if (from.Name == "Shadow" || from.Name == "Invalid") && e.Kind == codegraph.Calls {
+				t.Fatal("shadowed package function", e)
+			}
+			if from.Name != "Use" {
+				continue
+			}
+			key := string(e.Kind) + " " + to.QualifiedName
+			if key == "uses_type ID" {
+				continue
+			}
+			if !want[key] {
+				t.Fatalf("%s unexpected %s %+v", level, key, e)
+			}
+			delete(want, key)
+			if to.Location.Path == "lib/types.go" {
+				checkDependencyEvidence(t, g, e.ID)
+			}
+		}
+		if len(want) != 0 {
+			t.Fatalf("%s missing %v", level, want)
+		}
+	}
+}

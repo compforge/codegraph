@@ -50,7 +50,8 @@ func main() {
 	}
 	current := report{map[string]*total{}, map[string]sample{}}
 	regressed := false
-	for _, f := range append(append(ordinary(), nested()...), merged()...) {
+	cases := append(append(ordinary(), nested()...), merged()...)
+	for _, f := range append(cases, methods()...) {
 		data, err := json.Marshal([]any{f.docs, f.expected})
 		if err != nil {
 			fail(err)
@@ -148,6 +149,9 @@ type fixture struct {
 }
 
 func (f fixture) measure(graph *cg.Graph) sample {
+	if f.group == "contracts" || f.group == "dispatch" {
+		return f.measureMethods(graph)
+	}
 	var s sample
 	seen := map[string]bool{}
 	for _, edge := range graph.Relations() {
@@ -321,4 +325,104 @@ type Child[T any] interface{Left[T]};type Both[A,B any] interface{%s}`
 		}
 	}
 	return fixtures
+}
+
+// Vary one part of the method set at a time. The call through Service
+// and the additional candidate from an observed injection are independent.
+func methods() []fixture {
+	var out []fixture
+	for _, tc := range []struct {
+		name, required, provided, extra string
+		pointer, embedded, promoted     bool
+		basis                           string
+	}{
+		{name: "value", required: "int", provided: "int", basis: "value_method_set"},
+		{name: "pointer", required: "int", provided: "int", pointer: true, basis: "pointer_method_set"},
+		{name: "embedded", required: "int", provided: "int", embedded: true, basis: "value_method_set"},
+		{name: "promoted", required: "int", provided: "int", promoted: true, basis: "value_method_set"},
+		{name: "alias", required: "[]Alias", provided: "[]int", basis: "value_method_set"},
+		{name: "composite", required: "[]int", provided: "[]string"},
+		{name: "missing-other", required: "int", provided: "int", extra: ";Close()"},
+		{name: "variadic", required: "...int", provided: "[]int"},
+		{name: "partial", required: "[]Missing", provided: "[]Missing", basis: "method_name_set"},
+	} {
+		contract, origin := "type Service interface{Run("+tc.required+")"+tc.extra+"}", "Service.Run"
+		if tc.embedded {
+			contract = "type Base interface{Run(int)};type Service interface{Base}"
+			origin = "Base.Run"
+		}
+		recv, impl := "Worker", "type Worker struct{}"
+		if tc.promoted {
+			recv, impl = "Unit", "type Unit struct{};type Worker struct{Unit}"
+		}
+		target := recv + ".Run"
+		if tc.pointer {
+			recv = "*" + recv
+		}
+		value := "0"
+		if strings.HasPrefix(tc.required, "[]") {
+			value = "nil"
+		}
+		api := document("api/service.go", "package api;type Alias = int;"+contract+";func Use(s Service){s.Run("+value+")}")
+		impl += ";func(" + recv + ") Run(" + tc.provided + "){}"
+		var expects []string
+		if tc.basis == "method_name_set" {
+			expects = []string{"speculative method_name_set Worker Service"}
+		} else if tc.basis != "" {
+			expects = []string{"constrained " + tc.basis + " Worker Service", "constrained method_signature " + target + " " + origin}
+			if tc.embedded {
+				expects = append(expects, "constrained value_method_set Worker Base")
+			}
+			if tc.promoted {
+				expects = append(expects, "constrained value_method_set Unit Service")
+			}
+		}
+		out = append(out, fixture{"contracts", tc.name, []cg.Document{api, document("api/worker.go", "package api;"+impl)}, expects})
+		for _, arg := range []string{"Worker{}", "&Worker{}"} {
+			expected := []string{"constrained receiver_type Use " + origin}
+			if tc.embedded {
+				expected[0] = "constrained inherited_method Use " + origin
+			}
+			if tc.basis == "value_method_set" || tc.pointer && strings.HasPrefix(arg, "&") {
+				expected = append(expected, "speculative interface_argument Use "+target)
+			}
+			docs := []cg.Document{api, document("main/worker.go", "package main;"+impl), document("main/main.go", "package main;import \"example.org/api\";func Setup(){api.Use("+arg+")}")}
+			out = append(out, fixture{"dispatch", tc.name + "/" + arg, docs, expected})
+		}
+	}
+	return out
+}
+
+func (f fixture) measureMethods(g *cg.Graph) sample {
+	var result sample
+	want := map[string]string{}
+	for _, w := range f.expected {
+		confidence, target, _ := strings.Cut(w, " ")
+		want[target] = confidence
+	}
+	for _, edge := range g.Relations() {
+		if f.group == "contracts" && edge.Kind != cg.Implements || f.group == "dispatch" && (edge.Kind != cg.Calls || edge.Location.Path != f.docs[0].Path) {
+			continue
+		}
+		from, _ := g.Node(edge.Source)
+		to, _ := g.Node(edge.Target)
+		basis := ""
+		if len(edge.Evidence) == 1 {
+			basis = edge.Evidence[0].Basis
+		}
+		key := basis + " " + from.QualifiedName + " " + to.QualifiedName
+		if confidence, ok := want[key]; !ok {
+			result.Unexpected = append(result.Unexpected, key)
+		} else if string(edge.Confidence) != confidence {
+			result.Confidence = append(result.Confidence, key+" "+string(edge.Confidence))
+		}
+		delete(want, key)
+	}
+	for target := range want {
+		result.Missing = append(result.Missing, target)
+	}
+	slices.Sort(result.Missing)
+	slices.Sort(result.Unexpected)
+	slices.Sort(result.Confidence)
+	return result
 }

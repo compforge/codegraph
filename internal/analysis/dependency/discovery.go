@@ -169,15 +169,6 @@ func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Sp
 		if ref, ok := index.LocalImport(f, name, span, space); ok {
 			return &ref
 		}
-		if f.Language == "go" {
-			for i := range f.Imports {
-				ref := ir.ImportItemRef(f.Path, i, -1)
-				item := index.Entities[ref]
-				if item.Binding != nil && item.Binding.Form == "namespace" && item.Binding.LocalName == name {
-					return &ref
-				}
-			}
-		}
 	}
 	return nil
 }

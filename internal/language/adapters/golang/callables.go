@@ -15,6 +15,9 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 			}
 			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
 			b := ir.CallableBinding{Basis: "package_function", Targets: g.Names[at].Targets}
+			if len(b.Targets) > 0 && g.Index.Entities[b.Targets[0].Ref].IsType() {
+				continue
+			}
 			if call.Blocked {
 				// A variable may have several assignments. Method values need
 				// receiver selection, so only function operands are available now.
@@ -32,6 +35,9 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 						continue
 					}
 					for _, t := range g.Names[ir.SourceLocation{Path: path, Span: hint.NameSpan}].Targets {
+						if g.Index.Entities[t.Ref].IsType() {
+							continue
+						}
 						t.Confidence = t.Confidence.Weaker(ir.Constrained)
 						b.Targets = append(b.Targets, t)
 					}

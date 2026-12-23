@@ -2,26 +2,30 @@ package golang
 
 import "github.com/compforge/codegraph/internal/pass"
 
+// +spec=Create one checker per Go unit. Shared adapter registrations and
+// detached extraction facts must never retain a FileSet or package view.
+// +link=component://docs/pass.md#编译顺序
 func Passes() pass.Plan {
+	c := newChecker()
 	return pass.Plan{
 		Link: []pass.Step{
 			{Name: "imports", Run: bindImports},
-			{Name: "receivers", Run: bindReceivers},
-			{Name: "heritage", Run: bindHeritage},
+			{Name: "receivers", Run: c.bindReceivers},
+			{Name: "heritage", Run: c.bindHeritage},
 		},
 		Bind: []pass.Step{
-			{Name: "contracts", Run: contracts},
-			{Name: "names", Run: names},
-			{Name: "signatures", Run: signatures},
+			{Name: "contracts", Run: c.contracts},
+			{Name: "names", Run: c.names},
+			{Name: "signatures", Run: c.signatures},
 			{Name: "callables", Run: callables},
-			{Name: "inference", Run: expressions},
+			{Name: "inference", Run: c.expressions},
 			{Name: "members", Run: members},
-			{Name: "references", Run: references},
+			{Name: "references", Run: c.references},
 		},
 		Calls: []pass.Step{
-			{Name: "calls", Run: calls},
-			{Name: "arguments", Run: arguments},
-			{Name: "dispatch", Run: dispatch},
+			{Name: "calls", Run: c.calls},
+			{Name: "arguments", Run: c.arguments},
+			{Name: "dispatch", Run: c.dispatch},
 		},
 		Refine: []pass.Step{{Name: "type roles", Run: typeRoles}},
 	}

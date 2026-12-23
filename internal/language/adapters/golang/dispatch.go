@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"go/types"
 	"slices"
 	"strings"
 
@@ -11,68 +12,48 @@ import (
 
 // Only observed arguments to resolved package functions provide positional
 // evidence. No instance flow is implied by a shared parameter type.
-func arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	ns := &NamespaceIndex{Index: g.Index}
+func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		caller := g.Scope.Files[path]
 		for site, syntax := range g.CandidateCalls(caller) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			args := usage(syntax.Extension).Arguments
-			if len(args) == 0 {
+			if len(site.Targets) != 1 {
 				continue
 			}
-			for _, call := range site.Targets {
-				if call.Basis != "imported_function" && call.Basis != "package_function" {
+			call := site.Targets[0]
+			if call.Basis != "imported_function" && call.Basis != "package_function" {
+				continue
+			}
+			at := ir.SourceLocation{Path: path, Span: syntax.Span}
+			app := c.applications[at]
+			for slot, actual := range app.arguments {
+				if !validType(actual) || types.IsInterface(actual) || c.incomplete(actual) {
 					continue
 				}
-				signature := g.Signatures[call.Target]
-				if len(signature.Parameters) != len(args) {
+				param := app.signature.Params().At(slot).Type()
+				iface := c.contract(param)
+				if iface == nil || c.incomplete(param) || !types.AssignableTo(actual, param) {
 					continue
 				}
-				for slot, arg := range args {
-					if arg == nil {
-						continue
-					}
-					at := ir.SourceLocation{Path: path, Span: syntax.Span}
-					b := ir.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot}
-					if err := argument(g, ns, b, arg, limit); err != nil {
-						return err
-					}
+				p, a := c.typeIdentity(param).Symbol.Anchor, c.typeIdentity(actual).Symbol.Anchor
+				if !p.IsDeclaration() || !a.IsDeclaration() {
+					continue
 				}
+				if len(g.Arguments) >= g.Remaining(limit) {
+					return ErrEdgeLimit
+				}
+				b := ir.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot}
+				g.Arguments = append(g.Arguments, ir.InterfaceArgument{ArgumentBinding: b, ParameterType: p, ArgumentType: a})
 			}
 		}
 	}
 	return flow.BindArguments(ctx, g, paths, limit)
 }
 
-func argument(g *ir.Graph, ns *NamespaceIndex, b ir.ArgumentBinding, arg *GoType, limit int) error {
-	param := b.Parameter(g)
-	files := g.Scope.Files
-	parameters := []Ref{param.Symbol.Anchor}
-	if !param.Symbol.Anchor.IsDeclaration() {
-		parameters = goNamedTypeRefs(files[b.Callee.Path], typeShape(param.Structural.Shape), files, ns)
-	}
-	for _, p := range parameters {
-		if files[p.Path].Declarations[p.Declaration].Kind != "interface" {
-			continue
-		}
-		for _, a := range goNamedTypeRefs(files[b.Site.Path], arg, files, ns) {
-			kind := files[a.Path].Declarations[a.Declaration].Kind
-			if kind != "struct" && kind != "type" {
-				continue
-			}
-			if len(g.Arguments) >= g.Remaining(limit) {
-				return ErrEdgeLimit
-			}
-			g.Arguments = append(g.Arguments, ir.InterfaceArgument{ArgumentBinding: b, ParameterType: p, ArgumentType: a})
-		}
-	}
-	return nil
-}
-
 type dispatchTarget struct {
+	parameter types.Type
 	method    Ref
 	testOnly  bool
 	injection ir.SourceLocation
@@ -80,51 +61,50 @@ type dispatchTarget struct {
 
 // +spec=An interface argument supports a possible implementation, never an exact dispatch.
 // +link=component://docs/compiler.md
-func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	methods := methodsFor(g)
+func (c *checker) dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	candidates := map[Ref][]dispatchTarget{}
 	count := 0
 	for _, arg := range g.Arguments {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		p := arg.ParameterType
-		test := strings.HasSuffix(arg.Site.Path, "_test.go")
-		for i, member := range g.Scope.Files[p.Path].Declarations {
-			if member.Parent != p.Declaration || member.Kind != "method" || !exported(member.Name) {
+		app := c.applications[arg.Site]
+		param := app.signature.Params().At(arg.Slot).Type()
+		pairs, quality := c.match(app.arguments[arg.Slot], param.Underlying().(*types.Interface))
+		if quality != ir.Constrained {
+			continue
+		}
+		for _, pair := range pairs {
+			entry := dispatchTarget{parameter: param, method: pair.implementation, testOnly: strings.HasSuffix(arg.Site.Path, "_test.go") || strings.HasSuffix(pair.implementation.Path, "_test.go"), injection: arg.Site}
+			contract := pair.requirement
+			if slices.ContainsFunc(candidates[contract], func(old dispatchTarget) bool {
+				return old.method == entry.method && old.testOnly == entry.testOnly && types.Identical(old.parameter, param)
+			}) {
 				continue
 			}
-			contract := ir.DeclarationRef(p.Path, i)
-			targets, err := methods.lookup(ctx, []Ref{arg.ArgumentType}, member.Name, test, g.Remaining(limit))
-			if err != nil {
-				return err
+			if count >= g.Remaining(limit) {
+				return ErrEdgeLimit
 			}
-			for _, t := range targets {
-				entry := dispatchTarget{t.Ref, test || strings.HasSuffix(t.Path, "_test.go"), arg.Site}
-				if slices.ContainsFunc(candidates[contract], func(old dispatchTarget) bool { return old.method == entry.method && old.testOnly == entry.testOnly }) {
-					continue
-				}
-				if count >= g.Remaining(limit) {
-					return ErrEdgeLimit
-				}
-				candidates[contract] = append(candidates[contract], entry)
-				count++
-			}
+			candidates[contract] = append(candidates[contract], entry)
+			count++
 		}
 	}
 	for _, path := range paths {
-		for site := range g.CandidateCalls(g.Scope.Files[path]) {
+		for site, syntax := range g.CandidateCalls(g.Scope.Files[path]) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			seen := map[Ref]bool{}
 			for _, call := range site.Targets {
-				for _, c := range candidates[call.Target] {
-					if seen[c.method] || c.testOnly && !strings.HasSuffix(path, "_test.go") {
+				for _, target := range candidates[call.Target] {
+					if !c.matchesReceiver(path, syntax, target) {
 						continue
 					}
-					seen[c.method] = true
-					proof := ir.UseBinding{Target: c.method, Confidence: ir.Speculative, Basis: "interface_argument", Location: &c.injection}
+					if seen[target.method] || target.testOnly && !strings.HasSuffix(path, "_test.go") {
+						continue
+					}
+					seen[target.method] = true
+					proof := ir.UseBinding{Target: target.method, Confidence: ir.Speculative, Basis: "interface_argument", Location: &target.injection}
 					if err := g.BindCall(site, limit, proof); err != nil {
 						return err
 					}
@@ -132,10 +112,117 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			}
 		}
 	}
-	return dispatchFields(ctx, g, paths, methods.namespaces, limit)
+	return c.dispatchFields(ctx, g, paths, &NamespaceIndex{Index: g.Index, names: g.Names}, limit)
 }
 
-func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *NamespaceIndex, limit int) error {
+// A method declaration may occur in distinct named interfaces or
+// instantiations. It cannot carry injections across receiver identities.
+func (c *checker) matchesReceiver(path string, call ir.Call, target dispatchTarget) bool {
+	matches := func(span Span) bool {
+		sel := c.selected[ir.SourceLocation{Path: path, Span: span}]
+		if sel == nil {
+			return false
+		}
+		receiver := selectionReceiver(sel)
+		if types.Identical(receiver, target.parameter) {
+			return true
+		}
+		if target.testOnly || !strings.HasSuffix(path, "_test.go") {
+			return false
+		}
+		return !c.incomplete(receiver) && types.Identical(c.productionType(receiver), target.parameter)
+	}
+	if matches(call.NameSpan) {
+		return true
+	}
+	for _, m := range usage(call.Extension).Methods {
+		if matches(m.at) {
+			return true
+		}
+	}
+	for _, hint := range call.Targets {
+		if matches(hint.NameSpan) {
+			return true
+		}
+	}
+	return false
+}
+
+// +spec=Project a test receiver into the production checker by declaration
+// position. The SDK compares the resulting types, including aliases and
+// nested type arguments, independently of where an injection was observed.
+// +link=component://docs/languages.md#go
+func (c *checker) productionType(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if typ := c.productionTypes[t]; typ != nil {
+		return typ
+	}
+	// A test-only or ambiguous declaration keeps its distinct identity.
+	c.productionTypes[t] = t
+	var result types.Type
+	switch x := t.(type) {
+	case *types.Named:
+		obj, ok := c.defs[c.decls[x.Obj().Pos()]].(*types.TypeName)
+		if !ok || obj.Pos() != x.Obj().Pos() || c.ambiguous[x.Obj()] || obj.IsAlias() {
+			return t
+		}
+		result = obj.Type()
+		if x.TypeArgs().Len() > 0 {
+			args := make([]types.Type, 0, x.TypeArgs().Len())
+			for arg := range x.TypeArgs().Types() {
+				args = append(args, c.productionType(arg))
+			}
+			instance, err := types.Instantiate(nil, result, args, true)
+			if err != nil {
+				return t
+			}
+			result = instance
+		}
+	case *types.Pointer:
+		result = types.NewPointer(c.productionType(x.Elem()))
+	case *types.Slice:
+		result = types.NewSlice(c.productionType(x.Elem()))
+	case *types.Array:
+		result = types.NewArray(c.productionType(x.Elem()), x.Len())
+	case *types.Chan:
+		result = types.NewChan(x.Dir(), c.productionType(x.Elem()))
+	case *types.Map:
+		result = types.NewMap(c.productionType(x.Key()), c.productionType(x.Elem()))
+	case *types.Struct:
+		var fields []*types.Var
+		var tags []string
+		for field := range x.Fields() {
+			tags = append(tags, x.Tag(len(fields)))
+			fields = append(fields, types.NewField(field.Pos(), field.Pkg(), field.Name(), c.productionType(field.Type()), field.Embedded()))
+		}
+		result = types.NewStruct(fields, tags)
+	case *types.Signature:
+		tuple := func(slots *types.Tuple) *types.Tuple {
+			var vars []*types.Var
+			for v := range slots.Variables() {
+				vars = append(vars, types.NewVar(v.Pos(), v.Pkg(), v.Name(), c.productionType(v.Type())))
+			}
+			return types.NewTuple(vars...)
+		}
+		result = types.NewSignatureType(nil, nil, nil, tuple(x.Params()), tuple(x.Results()), x.Variadic())
+	case *types.Interface:
+		if !x.IsMethodSet() {
+			return t
+		}
+		var methods []*types.Func
+		for m := range x.Methods() {
+			sig := c.productionType(m.Signature()).(*types.Signature)
+			methods = append(methods, types.NewFunc(m.Pos(), m.Pkg(), m.Name(), sig))
+		}
+		result = types.NewInterfaceType(methods, nil).Complete()
+	default:
+		return t
+	}
+	c.productionTypes[t] = result
+	return result
+}
+
+func (c *checker) dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *NamespaceIndex, limit int) error {
 	r := callbackResolver{
 		ctx: ctx, graph: g,
 		owners:   make(map[ir.SourceLocation]ir.Ref),
@@ -154,7 +241,15 @@ func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *Namesp
 			if err := g.ChargeFlow(1 + len(obj.Fields)); err != nil {
 				return err
 			}
-			refs := goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
+			site := ir.SourceLocation{Path: path, Span: span}
+			var refs []Ref
+			if t := c.literals[site]; t != nil {
+				if ref := c.typeIdentity(t).Symbol.Anchor; ref.IsDeclaration() {
+					refs = []Ref{ref}
+				}
+			} else {
+				refs = goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
+			}
 			if len(refs) == 1 && completeStruct(g, refs[0], obj) {
 				r.owners[ir.SourceLocation{Path: path, Span: span}] = refs[0]
 			}
@@ -186,12 +281,18 @@ func dispatchFields(ctx context.Context, g *ir.Graph, paths []string, ns *Namesp
 				continue
 			}
 			decl := g.Scope.Files[field.Path].Declarations[field.Declaration]
-			if functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns) {
+			callable := false
+			if sel := c.selected[at]; sel != nil && validType(sel.Type()) {
+				_, callable = sel.Type().Underlying().(*types.Signature)
+			} else {
+				callable = functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns)
+			}
+			if callable {
 				r.owners[at] = ir.DeclarationRef(field.Path, decl.Parent)
 			}
 		}
 	}
-	return r.dispatch(paths, limit)
+	return r.dispatch(c, paths, limit)
 }
 
 // A keyed literal may initialize an embedded field itself, but not

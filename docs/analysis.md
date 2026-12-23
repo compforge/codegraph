@@ -1305,7 +1305,7 @@ const inspect: Forward<Job<Row>> = (key, rows) => rows.map(row => row.save())
 先检查已绑定的包身份，再决定走名称绑定或成员选择。Go 的 [签名提取](../internal/language/adapters/golang/extract_signatures.go)
 保留上游给出的顺序，[签名解析](../internal/language/adapters/golang/signatures.go)在本轮材料中确定类型身份。
 
-Go 在 `inference` 推导接收者类型，再由独立的 `members` 确定成员。
+Go 在 `inference` 读取本轮 SDK 成员选择，缺失时推导接收者类型，再由 `members` 补足有依据的成员。
 Python 在 `inference` 内先求出接收者类型，再按稳定的类型查找成员。
 TS 和 TSX 由 checker 处理链式表达式，适配器将成员声明的位置映射为仓内目标。
 读取属性、写入属性、调用方法各自过滤合法目标。

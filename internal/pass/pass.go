@@ -25,6 +25,6 @@ type Step struct {
 
 // Func receives the whole snapshot, the documents owned by this language,
 // and the remaining evidence allowance. Rules are registered before compilation.
-// +spec=Cross-pass state belongs to the semantic graph. Adapters are shared across builds.
+// +spec=Semantic facts belong to the graph. A fresh plan may also hold private SDK objects for this compilation.
 // +link=component://docs/compiler.md
 type Func func(ctx context.Context, graph *ir.Graph, paths []string, limit int) error

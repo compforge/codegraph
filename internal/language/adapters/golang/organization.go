@@ -3,10 +3,11 @@ package golang
 import (
 	"context"
 	"encoding/json"
+	"go/token"
+	"go/types"
 	"path"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -25,10 +26,7 @@ func ImportDir(module, imp string) (string, bool) {
 }
 
 func exported(name string) bool {
-	for _, r := range name {
-		return unicode.IsUpper(r)
-	}
-	return false
+	return token.IsExported(name)
 }
 
 type NamespaceIndex struct {
@@ -130,8 +128,15 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 	return imports
 }
 
-func bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
+func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
+	c.ctx, c.index = ctx, g.Index
 	index := g.Index
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c.check(packageView{root: index.Roots[path], tests: strings.HasSuffix(path, "_test.go")})
+	}
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -142,19 +147,19 @@ func bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) erro
 				continue
 			}
 			var targets []Ref
-			for _, target := range index.Namespace(index.Roots[name]).Members(d.Receiver) {
-				if !target.IsDeclaration() {
-					continue
+			fn, _ := c.defs[ir.DeclarationRef(name, i)].(*types.Func)
+			if fn != nil && fn.Signature().Recv() != nil && !c.ambiguousType(fn.Signature().Recv().Type()) {
+				if owner := namedReceiver(fn.Signature().Recv().Type()); owner != nil && owner.Obj().Pkg() == fn.Pkg() {
+					if ref := c.decls[owner.Obj().Pos()]; ref.IsDeclaration() {
+						targets = []Ref{ref}
+					}
 				}
-				switch index.Files[target.Path].Declarations[target.Declaration].Kind {
-				case "struct", "interface", "type", "type_alias":
-				default:
-					continue
+			} else {
+				for _, target := range index.Namespace(index.Roots[name]).Members(d.Receiver) {
+					if target.IsDeclaration() && index.Entities[target].IsType() && (!strings.HasSuffix(target.Path, "_test.go") || strings.HasSuffix(name, "_test.go")) {
+						targets = append(targets, target)
+					}
 				}
-				if strings.HasSuffix(target.Path, "_test.go") && !strings.HasSuffix(name, "_test.go") {
-					continue
-				}
-				targets = append(targets, target)
 			}
 			confidence := ir.Exact
 			if len(targets) == 0 {

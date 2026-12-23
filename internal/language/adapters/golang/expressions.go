@@ -86,11 +86,10 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 // A shape is immutable and belongs to its defining document. Only projections
 // need the worklist. Direct named receivers already carry their type.
 // +link=component://docs/compiler.md
-func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (checker *checker) expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
-	checker := newSelectorChecker(ctx, g.Index)
 	methods.parameters = checker.params
 	// Negative facts are only consumed once the worklist has settled.
 	rejected := map[ir.ExpressionKey]bool{}

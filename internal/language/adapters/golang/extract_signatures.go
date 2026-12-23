@@ -7,39 +7,6 @@ type functionSyntax struct {
 	literal, pointer bool
 }
 
-type methodSignature struct {
-	pointer             bool
-	parameters, results []string
-	variadic            bool
-}
-
-func method(d Declaration) *methodSignature {
-	if t := typeShape(d.Extension); t != nil {
-		return t.method
-	}
-	return nil
-}
-
-// Keep named method types as written for contract comparison. Unknown
-// composites still occupy one slot for each name, including blank names.
-func (b goBindings) fieldTypes(f *Facts, fields *ast.FieldList) []string {
-	if fields == nil {
-		return nil
-	}
-	slots := make([]string, 0, fields.NumFields())
-	for _, field := range fields.List {
-		expr := field.Type
-		if rest, ok := expr.(*ast.Ellipsis); ok {
-			expr = rest.Elt
-		}
-		at := b.at(expr)
-		for range max(1, len(field.Names)) {
-			slots = append(slots, string(f.Source[at.Start:at.End]))
-		}
-	}
-	return slots
-}
-
 func (b goBindings) applySignatures(f *Facts, functions map[Span]functionSyntax, describe func(ast.Expr) *GoType, callbacks map[Span]bool) {
 	for i := range f.Declarations {
 		d := &f.Declarations[i]
@@ -55,7 +22,7 @@ func (b goBindings) applySignatures(f *Facts, functions map[Span]functionSyntax,
 			_, variadic = params.List[len(params.List)-1].Type.(*ast.Ellipsis)
 		}
 		if d.Kind == "method" {
-			shape.method = &methodSignature{pointer: functions[d.NameSpan].pointer, parameters: b.fieldTypes(f, params), results: b.fieldTypes(f, fn.Results), variadic: variadic}
+			shape.pointerReceiver = functions[d.NameSpan].pointer
 		}
 		if variadic {
 			continue
