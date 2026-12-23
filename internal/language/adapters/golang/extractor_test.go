@@ -71,3 +71,28 @@ func TestComputedCalleeIdentity(t *testing.T) {
 		}
 	}
 }
+
+// +case=Repeated calls through a copied method use the receiver facts of
+// the source selector, just like a direct call.
+func TestGoSharedReceiverHints(t *testing.T) {
+	const src = "package p; func use(c Client){c.Load(); f:=c.Load; g:=f; f(); g()}"
+	f, err := Extract(t.Context(), ir.Facts{Path: "use.go", Language: "go", Source: []byte(src)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receivers := map[Span]*GoType{}
+	for _, ref := range f.References {
+		if ref.Member && ref.Name == "Load" {
+			receivers[ref.Span] = usage(ref.Extension).Receivers[0]
+		}
+	}
+	if len(receivers) != 2 || len(f.Calls) != 3 {
+		t.Fatal(f.Calls, receivers)
+	}
+	for _, call := range f.Calls {
+		methods := usage(call.Extension).Methods
+		if len(methods) != 1 || len(methods[0].receivers) != 1 || methods[0].receivers[0] != receivers[methods[0].at] {
+			t.Fatalf("call %s did not reuse source: %+v", call.Name, methods)
+		}
+	}
+}

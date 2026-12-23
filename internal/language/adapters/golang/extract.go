@@ -55,9 +55,9 @@ func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
 		}
 	}
 	describe := goTypeDescriber(f, fset, parameters)
+	b.receivers = extractGoReferences(f, file, fset, b, describe)
 	callbacks := enrichGoCallTargets(f, calls, b, describe)
 	b.applySignatures(f, functions, describe, callbacks)
-	extractGoReferences(f, file, fset, b, describe)
 	extractGoTypeRelations(f, file, fset)
 }
 

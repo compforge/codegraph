@@ -28,8 +28,7 @@ func qualifierReceiver(name string) []*GoType {
 func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consume func(Facts, Span, string, []*GoType) error) error {
 	for _, path := range paths {
 		f := m.graph.Scope.Files[path]
-		// References and applications can carry different shape objects
-		// for one selector. Solve and select the same occurrence once.
+		// A method value can supply multiple calls. Solve its selector once.
 		seen := make(map[Span]bool)
 		visit := func(at Span, name string, hints []*GoType) error {
 			if seen[at] {

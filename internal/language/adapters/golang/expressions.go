@@ -60,7 +60,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 	if shape.Parameter != nil {
 		t.Parameter = *shape.Parameter
 	} else if len(bindings) > 0 {
-		t.Parameter = m.resultParameter(path, shape, bindings)
+		t.Parameter = m.parameters[ir.SourceLocation{Path: path, Span: shape.Site}]
 	}
 	if t.Parameter.Valid() {
 		addressable = addressable || shape.Pointer
@@ -91,7 +91,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
 	checker := newSelectorChecker(ctx, g.Index)
-	methods.scopes = map[ir.SourceLocation]signatureScope{}
+	methods.parameters = checker.params
 	// Negative facts are only consumed once the worklist has settled.
 	rejected := map[ir.ExpressionKey]bool{}
 	rule := func(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
@@ -111,7 +111,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	}
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
 		site := ir.SourceLocation{Path: f.Path, Span: at}
-		if selected, err := checker.project(g, site, limit); err != nil || selected {
+		if selected, err := checker.project(g, site, hints, limit); err != nil || selected {
 			return err
 		}
 		allRejected := len(hints) > 0
@@ -121,6 +121,10 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 				if err := inference.Solve(ctx, &g.Values, key, rule); err != nil {
 					return err
 				}
+			}
+			if values := g.Values.Read(key); len(values) > 1 && checker.fromMergedResult(f.Path, []*GoType{hint}, false) && checker.conflictingReceivers(f.Path, values, methods.namespaces) {
+				g.Selections[site] = ir.Selection{Known: true}
+				return nil
 			}
 			allRejected = allRejected && rejected[key]
 		}

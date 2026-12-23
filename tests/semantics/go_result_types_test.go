@@ -540,10 +540,12 @@ type Mid[X,Y any] struct{ *Client[Y,X] }
 type Outer[X,Y any] struct{ Mid[X,Y] }
 type Defined[X,Y any] Client[Y,X]
 type Layer[X,Y any] Defined[X,Y]
-type Wrapper[X,Y any] struct{ *Layer[X,Y] }`
+type Wrapper[X,Y any] struct{ *Layer[X,Y] }
+type Loader[A,B any] interface{ Load() Row[B] }
+type Source[X,Y any] interface{ Loader[Y,X] }`
 	const imported = `package app
 import ("example.org/factory";"example.org/model")
-func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other], w factory.Wrapper[model.Item,model.Other]){
+func use(c *factory.Client[int,model.Item], outer *factory.Outer[model.Item,model.Other], w factory.Wrapper[model.Item,model.Other], s factory.Source[model.Item,model.Other]){
 `
 	const samePackage = `package factory
 import "example.org/model"
@@ -560,6 +562,7 @@ func use(c *Client[int,model.Item]){
 		{"app/use.go", imported, "outer.Method"},
 		{"app/use.go", imported, "w.Field"},
 		{"app/use.go", imported, "w.Checked"},
+		{"app/use.go", imported, "s.Load"},
 		{"factory/use_test.go", samePackage, "Open[int,model.Item]"},
 		{"factory/use_test.go", samePackage, "c.Method"},
 	} {
@@ -751,6 +754,70 @@ func use(c Client[Item]){
 				}
 				if missing == loaded {
 					t.Fatal(source, level, loaded, b.Report().Diagnostics)
+				}
+			}
+		}
+	}
+}
+
+// +case=Embedding order must not select one conflicting result, or hide
+// a usable branch while an alias is missing. Shared fields survive both.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoMergedInterfaceResults(t *testing.T) {
+	const factory = `package factory
+import "example.org/model"
+type Pair[K,V any] struct{Value V; Common *model.Control}
+type Row[T any] = Pair[Missing,*T]
+type Left[X,Y any] interface{Load()Row[X]}
+type Right[X,Y any] interface{Load()`
+	const app = `package app
+import("example.org/factory";"example.org/model")
+func Use(c factory.Both[model.A,model.B]){
+ f:=c.Load; row:=f()
+ x:=row.Value; x.Save(); _=x.Name; row.Common.Check()
+}`
+	for _, tc := range []struct {
+		result, right string
+		conflict      bool
+	}{
+		{"Alias[Y]", "Right[B,A]", false},
+		{"Row[Y]", "Right[A,B]", true},
+	} {
+		for _, embed := range []string{"Left[A,B];" + tc.right, tc.right + ";Left[A,B]"} {
+			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+				src := factory + tc.result + "};type Both[A,B any] interface{" + embed + "}"
+				b, _, err := buildTestBuilder(t.Context(), "merged", []codegraph.Document{
+					{Path: "factory/f.go", Content: []byte(src)},
+					{Path: "app/use.go", Content: []byte(app)},
+					{Path: "model/m.go", Content: []byte("package model;type A struct{Name string};func(*A)Save(){};type B struct{Name string};func(*B)Save(){};type Control struct{};func(*Control)Check(){}")},
+				}, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, extra := range []codegraph.Document{
+					{},
+					{Path: "factory/missing.go", Content: []byte("package factory;type Missing int")},
+					{Path: "factory/alias.go", Content: []byte("package factory;type Alias[T any]=Row[T]")},
+				} {
+					if extra.Path != "" {
+						if _, err := addDocumentsSync(b, t.Context(), extra); err != nil {
+							t.Fatal(err)
+						}
+					}
+					want := map[string]string{"reads Pair.Value": "factory/f.go", "reads Pair.Common": "factory/f.go", "calls Control.Check": "model/m.go"}
+					if !tc.conflict {
+						want["calls A.Save"] = "model/m.go"
+						want["reads A.Name"] = "model/m.go"
+					}
+					if !tc.conflict || extra.Path == "" {
+						want["reads Left.Load"] = "factory/f.go"
+						want["calls Left.Load"] = "factory/f.go"
+						if extra.Path != "factory/missing.go" {
+							want["reads Right.Load"] = "factory/f.go"
+							want["calls Right.Load"] = "factory/f.go"
+						}
+					}
+					checkGoResultEdges(t, b.Result(), "app/use.go", 4, want)
 				}
 			}
 		}

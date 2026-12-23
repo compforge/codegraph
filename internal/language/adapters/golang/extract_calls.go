@@ -80,7 +80,8 @@ type goBindings struct {
 	guards    map[*ast.Object]*ast.TypeSwitchStmt
 	sources   map[*ast.Object]ast.Expr // memoized stable initializers
 	selectors map[*ast.Object][]Span
-	unstable  map[*ast.Object]bool // storage can change independently of its initializer
+	receivers map[*ast.Ident][]*GoType // shared by the original selector and calls through its copies
+	unstable  map[*ast.Object]bool     // storage can change independently of its initializer
 }
 
 type goAssignment struct {
@@ -161,7 +162,7 @@ func goObjectTypeExpressions(id *ast.Ident, assignments goBindings, seen map[*as
 	return types
 }
 
-func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.Expr) *GoType, hints *usageHints) []CallTarget {
+func goCallableTargets(expr ast.Expr, assignments goBindings, hints *usageHints) []CallTarget {
 	var targets []CallTarget
 	seen := map[*ast.Object]bool{}
 	var visit func(ast.Expr)
@@ -187,9 +188,8 @@ func goCallableTargets(expr ast.Expr, assignments goBindings, describe func(ast.
 				targets = append(targets, CallTarget{NameSpan: assignments.at(e.Sel), Name: e.Sel.Name, Module: id.Name, Kind: "function", Basis: "callable_binding"})
 				return
 			}
-			receivers := goMemberReceiverTypes(e.X, assignments, describe)
 			var typed []*GoType
-			for _, recv := range receivers {
+			for _, recv := range assignments.receivers[e.Sel] {
 				if recv.Name == "" && !recv.projected() {
 					continue
 				}
@@ -390,7 +390,7 @@ func enrichGoCallTargets(f *Facts, nodes []*ast.CallExpr, assignments goBindings
 					v.Values[call.Span] = ir.ValueExpr{Op: ir.CallResult, Input: parameter(e)}
 				}
 			}
-			call.Targets = goCallableTargets(node.Fun, assignments, describe, &hints)
+			call.Targets = goCallableTargets(node.Fun, assignments, &hints)
 		}
 		call.Extension = hints
 	}

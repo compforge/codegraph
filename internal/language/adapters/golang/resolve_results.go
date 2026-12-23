@@ -1,8 +1,64 @@
 package golang
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"go/types"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +spec=When merged methods have no single complete SDK result, recover
+// each instance. The type inferred for a copied method can reflect just
+// the first embedded branch, as can a selection on the call's result.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func (c *selectorChecker) fromMergedResult(path string, hints []*GoType, conflictsOnly bool) bool {
+	if len(c.merged) == 0 {
+		return false
+	}
+	for _, hint := range hints {
+		if hint.Kind == "result" {
+			at := ir.SourceLocation{Path: path, Span: hint.Site}
+			if merged, ok := c.merged[at]; ok && (!conflictsOnly || merged.conflict) {
+				return true
+			}
+		}
+		if c.fromMergedResult(path, hint.Inputs, conflictsOnly) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *selectorChecker) mergedResults(at ir.SourceLocation, slot int, methods *methodIndex, origins []*types.Func) (ir.TypeSet, error) {
+	if err := methods.graph.Values.Charge(len(origins)); err != nil {
+		return nil, err
+	}
+	var out ir.TypeSet
+	for _, fn := range origins {
+		results := fn.Signature().Results()
+		if slot >= results.Len() {
+			continue
+		}
+		shape := c.resultShape(results.At(slot).Type())
+		if shape == nil || shape.partial {
+			applied, err := c.appliedResult(at, slot, methods, fn)
+			if err != nil {
+				return nil, err
+			}
+			if applied.Known() {
+				out = append(out, applied)
+				continue
+			}
+		}
+		if shape != nil {
+			out = append(out, structuralType(at.Path, shape))
+		}
+	}
+	return out, nil
+}
 
 func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *methodIndex, limit int) (ir.TypeSet, error) {
+	origin := ir.SourceLocation{Path: f.Path, Span: result.Site}
+	merged := c.merged[origin]
 	// A variable has its own signature even when the initializer is
 	// unavailable. Its stable source can additionally supply type arguments.
 	var checked ir.Type
@@ -11,13 +67,19 @@ func (c *selectorChecker) callResultTypes(f ir.Facts, result *GoType, methods *m
 			continue
 		}
 		at := ir.SourceLocation{Path: f.Path, Span: site}
+		if merged.conflict && (at == origin || result.Inputs[0].Declared == nil) {
+			return c.mergedResults(origin, result.Result, methods, merged.methods)
+		}
 		if shape := c.resultType(at, result.Result); shape != nil {
 			checked = structuralType(at.Path, shape)
 			if !shape.partial {
 				return ir.TypeSet{checked}, nil
 			}
 		}
-		applied, err := c.appliedResult(at, result.Result, methods)
+		if at == origin && len(merged.methods) > 0 {
+			return c.mergedResults(at, result.Result, methods, merged.methods)
+		}
+		applied, err := c.appliedResult(at, result.Result, methods, nil)
 		if err != nil {
 			return nil, err
 		}

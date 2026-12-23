@@ -580,14 +580,14 @@ func use(){
 	t.Fatal("missing members step")
 }
 
-// +case=A non-generic receiver can fix the arguments of its underlying
-// type. Only the missing key is unknown after indexing a nested alias.
+// +case=Both a defined receiver with fixed arguments and an interface
+// method retain the second argument through an incomplete nested alias.
 // +link=component://docs/compiler.md#不完整的泛型结果
 func TestGoNestedResultSelection(t *testing.T) {
-	const src = "package p; func use(c Local){var f Factory=c.Load; f()[0][1].Value.Save()}"
+	const src = "package p; func use(c Local, l Loader[Other,Item]){var f Factory=c.Load; f()[0][1].Value.Save(); l.Open()[0][1].Value.Save()}"
 	c := startProgram(t, map[string]string{
 		"use.go":    src,
-		"client.go": "package p; type Client[K,V any] struct{ Load func() []Row[V] }; type Local Client[Other,Item]",
+		"client.go": "package p; type Client[K,V any] struct{ Load func() []Row[V] }; type Local Client[Other,Item]; type Loader[K,V any] interface{Open() []Row[V]}",
 		"row.go":    "package p; type Row[T any]=map[int]Pair[Missing,*T]; type Pair[K,V any] struct{ Value V }",
 		"item.go":   "package p; type Item struct{}; func(*Item) Save(){}",
 		"other.go":  "package p; type Other struct{}; func(*Other) Save(){}",
@@ -599,16 +599,52 @@ func TestGoNestedResultSelection(t *testing.T) {
 		if step.name != "members" {
 			continue
 		}
-		for name, path := range map[string]string{"Load": "client.go", "Value": "row.go", "Save": "item.go"} {
-			start := strings.Index(src, name)
-			s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len(name)}}]
-			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != path || s.Members[0].Confidence != ir.Constrained {
-				t.Fatalf("want %s in %s, got %+v", name, path, s)
+		for name, path := range map[string]string{"Load": "client.go", "Open": "client.go", "Value": "row.go", "Save": "item.go"} {
+			for _, start := range []int{strings.Index(src, "."+name) + 1, strings.LastIndex(src, "."+name) + 1} {
+				s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + len(name)}}]
+				if !s.Known || len(s.Members) != 1 || s.Members[0].Path != path || s.Members[0].Confidence != ir.Constrained {
+					t.Fatalf("want %s in %s, got %+v", name, path, s)
+				}
 			}
 		}
 		return
 	}
 	t.Fatal("missing members step")
+}
+
+// +case=Two paths to a generic interface name one method declaration.
+// Its two instances may disagree only after projecting the shared field.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func TestGoMergedResultSelection(t *testing.T) {
+	const src = "package p;func use(c Both[A,B]){f:=c.Load;f().Value.Save()}"
+	for _, embed := range []string{"Left[X];Right[Y]", "Right[Y];Left[X]", "Right[X];Left[X]"} {
+		c := startProgram(t, map[string]string{
+			"use.go":    src,
+			"loader.go": "package p;type Loader[T any] interface{Load() Row[T]};type Left[T any] interface{Loader[T]};type Right[T any] interface{Loader[T]};type Both[X,Y any] interface{" + embed + "}",
+			"row.go":    "package p;type Row[T any]=Pair[Missing,*T];type Pair[K,V any]struct{Value V}",
+			"a.go":      "package p;type A struct{};func(*A)Save(){}",
+			"b.go":      "package p;type B struct{};func(*B)Save(){}",
+		})
+		for _, step := range c.passes() {
+			if err := step.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if step.name == "members" {
+				break
+			}
+		}
+		checkSourceMember(t, c, "use.go", strings.Index(src, "Load"), "loader.go", "Loader", "Load")
+		checkSourceMember(t, c, "use.go", strings.Index(src, "Value"), "row.go", "Pair", "Value")
+		start := strings.Index(src, "Save")
+		s := c.Selections[ir.SourceLocation{Path: "use.go", Span: ir.Span{Start: start, End: start + 4}}]
+		if strings.Contains(embed, "Right[X]") {
+			if !s.Known || len(s.Members) != 1 || s.Members[0].Path != "a.go" {
+				t.Fatalf("%s: missing shared receiver %+v", embed, s)
+			}
+		} else if !s.Known || len(s.Members) != 0 {
+			t.Fatalf("%s: conflicting receiver selected %+v", embed, s)
+		}
+	}
 }
 
 // +case=The SDK selects the same field for two defined types, but
