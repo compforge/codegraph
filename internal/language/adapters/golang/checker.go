@@ -22,10 +22,39 @@ type selectorChecker struct {
 	decls     map[token.Pos]Ref
 	packages  map[packageView]*types.Package
 	selected  map[ir.SourceLocation]*types.Selection
+	merged    map[ir.SourceLocation]mergedMethod
 	callables map[ir.SourceLocation]checkedCallable
 	results   map[types.Type]*GoType
 	params    map[ir.SourceLocation]ir.TypeParameter
 	pending   map[ir.SourceLocation]Ref // imported type operands awaiting publication
+}
+
+type mergedMethod struct {
+	methods  []*types.Func
+	conflict bool
+}
+
+// When SDK error recovery picks a representative, only a signature
+// supported by all usable declarations can identify the method.
+func (m mergedMethod) commonSignature() *types.Signature {
+	if !m.conflict {
+		return m.methods[0].Signature()
+	}
+	var common *types.Signature
+next:
+	for _, fn := range m.methods {
+		sig := fn.Signature()
+		for i := range sig.Results().Len() {
+			if types.Unalias(sig.Results().At(i).Type()) == types.Typ[types.Invalid] {
+				continue next
+			}
+		}
+		if common != nil && !types.Identical(common, sig) {
+			return nil
+		}
+		common = sig
+	}
+	return common
 }
 
 type checkedCallable struct {
@@ -48,6 +77,7 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 		decls:     map[token.Pos]Ref{},
 		packages:  map[packageView]*types.Package{},
 		selected:  map[ir.SourceLocation]*types.Selection{},
+		merged:    map[ir.SourceLocation]mergedMethod{},
 		callables: map[ir.SourceLocation]checkedCallable{},
 		results:   map[types.Type]*GoType{},
 		params:    map[ir.SourceLocation]ir.TypeParameter{},
@@ -58,7 +88,7 @@ func newSelectorChecker(ctx context.Context, index *ir.Index) *selectorChecker {
 // +spec=Charge the query before checking the package and each accepted
 // declaration before publication, including when the package is cached.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) (bool, error) {
+func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, hints []*GoType, limit int) (bool, error) {
 	if err := g.Values.Charge(1); err != nil {
 		return false, err
 	}
@@ -76,11 +106,11 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 	}
 	clear(c.pending)
 	selection := c.selected[at]
-	if selection == nil {
+	if selection == nil || c.fromMergedResult(at.Path, hints, true) {
 		return false, nil
 	}
 	var members []ir.MethodTarget
-	err := c.visitOrigins(selection, func(obj types.Object, inherited bool) error {
+	add := func(obj types.Object, inherited bool) error {
 		ref := c.decls[obj.Pos()]
 		if !ref.IsDeclaration() {
 			return nil
@@ -96,9 +126,32 @@ func (c *selectorChecker) project(g *ir.Graph, at ir.SourceLocation, limit int) 
 		}
 		members = append(members, ir.MethodTarget{BindingTarget: bindingTarget{Ref: ref, Confidence: ir.Constrained}, Inherited: inherited})
 		return nil
-	})
-	if err != nil {
-		return false, err
+	}
+	if merged, ok := c.merged[at]; ok {
+		sig := merged.commonSignature()
+		if sig == nil {
+			g.Selections[at] = ir.Selection{Known: true, Receiver: c.typeIdentity(selection.Recv())}
+			return true, nil
+		}
+		declared := map[token.Pos]bool{}
+		for _, method := range merged.methods {
+			if !declared[method.Pos()] && (!merged.conflict || types.Identical(method.Type(), sig)) {
+				declared[method.Pos()] = true
+				if err := add(method, true); err != nil {
+					return false, err
+				}
+			}
+		}
+	} else {
+		inherited := len(selection.Index()) > 1
+		if fn, ok := selection.Obj().(*types.Func); ok && types.IsInterface(fn.Signature().Recv().Type()) {
+			// An anonymous embedding may share the entire method set.
+			owner := fn.Signature().Recv().Type()
+			inherited = inherited || owner.Underlying() != selection.Recv().Underlying() || !types.Identical(owner, selection.Recv())
+		}
+		if err := add(selection.Obj(), inherited); err != nil {
+			return false, err
+		}
 	}
 	if len(members) == 0 {
 		return false, nil
@@ -131,6 +184,42 @@ func (c *selectorChecker) typeIdentity(t types.Type) ir.Type {
 	return ir.Type{}
 }
 
+// +spec=Compare receiver identities after projection. Pair[A] and Pair[B]
+// can supply the same field but disagree about its value's methods.
+// +link=component://docs/compiler.md#不完整的泛型结果
+func (c *selectorChecker) conflictingReceivers(path string, values ir.TypeSet, ns *NamespaceIndex) bool {
+	var previous Ref
+	for _, value := range values {
+		source := c.index.Files[value.Structural.Path]
+		refs := goNamedTypeRefs(source, typeShape(value.Structural.Shape), c.index.Files, ns)
+		if len(refs) != 1 {
+			continue
+		}
+		ref := refs[0]
+		if d := c.index.Files[ref.Path].Declarations[ref.Declaration]; d.Kind == "type_alias" {
+			root := c.index.Roots[ref.Path]
+			view := packageView{root: root, tests: root == c.index.Roots[path] && strings.HasSuffix(path, "_test.go")}
+			pkg := c.packages[view]
+			if pkg == nil {
+				continue
+			}
+			obj := pkg.Scope().Lookup(d.Name)
+			if obj == nil {
+				continue
+			}
+			ref = c.typeIdentity(obj.Type()).Symbol.Anchor
+			if !ref.IsDeclaration() {
+				continue
+			}
+		}
+		if previous.IsDeclaration() && previous != ref {
+			return true
+		}
+		previous = ref
+	}
+	return false
+}
+
 // +spec=The SDK supplies the signature at the call or its stable source.
 // A function type establishes result slots, never a runtime target.
 // +link=component://docs/compiler.md#go-成员选择
@@ -146,17 +235,21 @@ func (c *selectorChecker) resultType(at ir.SourceLocation, slot int) *GoType {
 }
 
 // +spec=An invalid result does not invalidate the SDK's choice of callable
-// or its type arguments. Bind only that declaration at the usage site.
+// or its type arguments. Each origin binds its own receiver parameters.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex) (ir.Type, error) {
+func (c *selectorChecker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex, origin *types.Func) (ir.Type, error) {
 	instance := c.callables[at]
 	fn, args := instance.function, instance.arguments
 	var target, owner Ref
 	if sel := c.selected[at]; sel != nil {
-		target = c.decls[sel.Obj().Pos()]
+		obj := sel.Obj()
+		if origin != nil {
+			obj = origin
+		}
+		target = c.decls[obj.Pos()]
 		owner = target
 		var named *types.Named
-		fn, _ = sel.Obj().(*types.Func)
+		fn, _ = obj.(*types.Func)
 		if fn != nil {
 			named = namedReceiver(fn.Signature().Recv().Type())
 		} else {
@@ -426,6 +519,16 @@ func (c *selectorChecker) check(view packageView) *types.Package {
 		}
 		if at, ok := site(expr.Sel); ok {
 			c.selected[at] = selection
+			if origins := c.interfaceMethods(selection); len(origins) > 1 {
+				merged := mergedMethod{methods: origins}
+				for _, method := range origins {
+					if !types.Identical(method.Type(), selection.Obj().Type()) {
+						merged.conflict = true
+						break
+					}
+				}
+				c.merged[at] = merged
+			}
 		}
 	}
 	for id, obj := range info.Uses {
@@ -517,24 +620,21 @@ func selectionReceiver(s *types.Selection) types.Type {
 	return recv
 }
 
-// +spec=An embedded interface can contribute several declarations for
-// one SDK method. An explicit declaration cuts off only its own branch.
+// +spec=Every distinct interface instance contributes its own result
+// operands. Deduplicate by source position only when publishing methods.
 // +link=component://docs/compiler.md#go-成员选择
-func (c *selectorChecker) visitOrigins(s *types.Selection, visit func(types.Object, bool) error) error {
-	promoted := len(s.Index()) > 1
+func (c *selectorChecker) interfaceMethods(s *types.Selection) []*types.Func {
 	fn, ok := s.Obj().(*types.Func)
 	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {
-		return visit(s.Obj(), promoted)
+		return nil
 	}
-	recv := selectionReceiver(s)
-
+	var methods []*types.Func
 	seen := map[*types.Interface]bool{}
-	declared := map[token.Pos]bool{}
-	queue := []types.Type{recv}
+	queue := []types.Type{selectionReceiver(s)}
 next:
 	for len(queue) > 0 {
-		if err := c.ctx.Err(); err != nil {
-			return err
+		if c.ctx.Err() != nil {
+			return nil
 		}
 		iface, _ := queue[0].Underlying().(*types.Interface)
 		queue = queue[1:]
@@ -543,26 +643,14 @@ next:
 		}
 		seen[iface] = true
 		for method := range iface.ExplicitMethods() {
-			if method.Id() != fn.Id() {
-				continue
+			if method.Id() == fn.Id() {
+				methods = append(methods, method)
+				continue next
 			}
-			// Equal method sets do not identify the declaring interface.
-			// Only an explicit method on the root can be a direct selection.
-			if iface == recv.Underlying() {
-				inherited := promoted || !types.Identical(method.Signature().Recv().Type(), recv)
-				return visit(method, inherited)
-			}
-			if !declared[method.Pos()] && types.Identical(method.Type(), fn.Type()) {
-				declared[method.Pos()] = true
-				if err := visit(method, true); err != nil {
-					return err
-				}
-			}
-			continue next
 		}
 		for embedded := range iface.EmbeddedTypes() {
 			queue = append(queue, embedded)
 		}
 	}
-	return nil
+	return methods
 }

@@ -111,7 +111,7 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 	}
 	return methods.visitSelectors(ctx, paths, func(f Facts, at Span, _ string, hints []*GoType) error {
 		site := ir.SourceLocation{Path: f.Path, Span: at}
-		if selected, err := checker.project(g, site, limit); err != nil || selected {
+		if selected, err := checker.project(g, site, hints, limit); err != nil || selected {
 			return err
 		}
 		allRejected := len(hints) > 0
@@ -121,6 +121,10 @@ func expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) er
 				if err := inference.Solve(ctx, &g.Values, key, rule); err != nil {
 					return err
 				}
+			}
+			if values := g.Values.Read(key); len(values) > 1 && checker.fromMergedResult(f.Path, []*GoType{hint}, false) && checker.conflictingReceivers(f.Path, values, methods.namespaces) {
+				g.Selections[site] = ir.Selection{Known: true}
+				return nil
 			}
 			allRejected = allRejected && rejected[key]
 		}

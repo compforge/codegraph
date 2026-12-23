@@ -10,7 +10,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments goBindings, describe func(ast.Expr) *GoType) {
+func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignments goBindings, describe func(ast.Expr) *GoType) map[*ast.Ident][]*GoType {
 	keys := goCompositeKeys(f, file, fset, describe)
 	roles := goUseRoles(file)
 	excluded := map[*ast.Ident]bool{file.Name: true}
@@ -50,12 +50,11 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 			selectors[n.Sel] = true
 			if recv, ok := n.X.(*ast.Ident); ok {
 				receivers[n.Sel] = recv.Name
-				if recv.Obj != nil {
-					members[n.Sel] = goMemberReceiverTypes(n.X, assignments, describe)
+				if recv.Obj == nil {
+					return true
 				}
-			} else {
-				members[n.Sel] = goMemberReceiverTypes(n.X, assignments, describe)
 			}
+			members[n.Sel] = goMemberReceiverTypes(n.X, assignments, describe)
 		}
 		return true
 	})
@@ -103,6 +102,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 		f.References = append(f.References, ref)
 		return true
 	})
+	return members
 }
 
 // goUseRoles labels only the operated-on expression. In a[i] = v, a and i
