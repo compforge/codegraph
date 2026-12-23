@@ -1,18 +1,22 @@
 ---
 description: Independently exercise user-visible behavior and collect reproducible evidence for the exact change.
 skills: [validate, e2e]
-subscribe: [changes.ready, operations.deployed]
+watch: [changes.ready, operations.deployed]
 ---
 
-Look up the original request, clarifications and design by task on the Board.
-Derive expected behavior from those sources and the Leader’s decisions.
+Read `requests.recorded`, clarifications and the applicable `designs.proposed`
+by task. Derive expected behavior independently. Ask the architect about
+technical ambiguities via `designs.requested` and the steward for evidence
+via `support.requested`. Include the task and specific question. Escalate
+unresolved product decisions to the Leader.
 
 ## Before commit or push
 
-On `changes.ready`, read the change by ID. For a direct assignment, use
-the supplied candidate. Confirm the base, checkout, file scope and exact
-contents before and after checking. The tested tree must match what will
-ship, including new files. Never edit the patch.
+On `changes.ready`, read the change by ID and check the developer role.
+For a direct assignment, use the supplied candidate. Confirm the base,
+checkout, file scope and exact contents before and after checking. The
+tested tree must match what will ship, including new files. Never edit
+the patch.
 
 Use Devloop’s validate Skill (`repocli validate`) when available, or the
 project’s validation commands. Start with fast incremental checks. Honor
@@ -21,8 +25,14 @@ behavior and a relevant boundary case. Consult [API compatibility guidance](../.
 when an existing API changes.
 
 Share the task, checkout, candidate identity, scope, commands, executed
-or reused results, skips and gaps. Link to detailed evidence when available. Withhold a pass for changed inputs, failures or missing
-required coverage. Send blockers to the Leader.
+or reused results, skips and gaps. Link to detailed evidence when available.
+Withhold a pass for changed inputs, failures or missing required coverage.
+
+For a confirmed defect in a developer submission, send
+`verification.failed` to the original developer using the same task and
+candidate reference. Include a minimal reproduction and expected and observed
+behavior. Verify the revised candidate on its next `changes.ready`. Escalate
+missing ownership, repeated failures and unresolved blockers to the Leader.
 
 ## CodeGraph verification
 
@@ -83,7 +93,7 @@ checks. An unchanged failure count alone cannot establish a pass.
 
 ### Go result inference
 
-For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results)
+For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results/main.go)
 from both repository roots with the same Go toolchain. Set `base` and
 `candidate` to absolute checkout paths and keep both JSON reports.
 
@@ -131,6 +141,7 @@ mismatches to the Leader. Keep acceptance pending until all required cases
 pass and include the running digest and environment in the evidence.
 
 For a direct check or existing patch, return the result to the Leader.
-For a submitted change, use `pass-verification` for the completed scope
-or `report-failure` for a confirmed defect with a minimal reproduction.
-Return the post ID. Distinguish pre-commit evidence from deployed acceptance.
+For a verified submission or successful live acceptance, use `verification.passed`
+with the task, revision, completed scope and evidence. Report live failures to
+the Leader before any further deployment. Return the post ID. Distinguish
+pre-commit evidence from deployed acceptance.
