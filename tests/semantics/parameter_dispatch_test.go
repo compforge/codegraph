@@ -38,6 +38,11 @@ func TestParameterDispatch(t *testing.T) {
 		{"recursive", "function run(fn:F){run(fn);fn()}", "run(load)", nil},
 		{"spread override", "function run(task:Job){task.execute()}", "run({execute:load,...unknown})", nil},
 		{"caller mutation", "function run(task:Job){task.execute()}", "const job={execute:load};job.execute=unknown;run(job)", nil},
+		{"setter", "function run(fn:F){fn()}", "const task={execute:load};function replace(x:{execute:()=>void}){x.execute=save};replace(task);run(task.execute)", nil},
+		{"forwarded setter", "function run(task:Job){task.execute()}", "const task={execute:load};function replace(x:{execute:()=>void}){x.execute=save};function forward(x:{execute:()=>void}){const alias=x;replace(alias)};forward(task);run(task)", nil},
+		{"returned setter", "function run(fn:F){fn()}", "const obj={run:load};function identity<T>(x:T){const alias=x;return alias};function set(x:typeof obj){x.run=save};set(identity(obj));run(obj.run)", nil},
+		{"returned read", "function run(fn:F){fn()}", "const obj={run:load};function identity<T>(x:T){return x};function set(x:typeof obj){x.run=save};set(obj);run(identity(obj).run)", nil},
+		{"returned other", "function run(fn:F){fn()}", "const obj={run:load};const other={run:load};function identity<T>(x:T){return x};function set(x:typeof obj){x.run=save};set(identity(other));run(obj.run)", []string{"load"}},
 		{"explicit this", "function run(this:void,fn:F){fn()}", "run(load)", []string{"load"}},
 		{"separate keys", "function run(task:Job & {skip:F}){task.execute()}", "run({execute:load,skip:save})", []string{"load"}},
 		{"no callers", "function run(fn:F){fn()}", "", nil},
@@ -536,5 +541,69 @@ func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 		if len(want) != 0 {
 			t.Fatalf("%v missing calls %v", level, want)
 		}
+	}
+}
+
+// +case=An unresolved caller blocks the whole callback join. Rebinding
+// cached TS/TSX inputs must restore both original argument locations.
+// +link=component://docs/analysis.md#跨函数值流
+func TestTypeScriptCallableSupplement(t *testing.T) {
+	const api = "type F=()=>void;export function wrap(fn:F){call(fn)}function call(cb:F){const copy=cb;copy()}"
+	const app = "import {wrap} from '../lib/api';import {run} from '../impl/task';import {late} from '../extra/more';export function main(){wrap(run);wrap(late)}"
+	docs := []cg.Document{
+		{Path: "lib/api.ts", Content: []byte(api)},
+		{Path: "app/main.tsx", Content: []byte(app)},
+		{Path: "impl/task.ts", Content: []byte("export function run(){}")},
+	}
+	more := cg.Document{Path: "extra/more.ts", Content: []byte("export function late(){}")}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		opts := cg.Options{Level: level, Admission: cg.AnalysisAdmission()}
+		builder, report, err := buildTestBuilder(t.Context(), "flow", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gap := false
+		for _, diag := range report.Diagnostics {
+			if diag.Code == "unresolved_call" && diag.Location.Path == "lib/api.ts" && diag.Location.StartByte == strings.Index(api, "copy()") {
+				gap = true
+			}
+		}
+		if !gap {
+			t.Fatal("missing unresolved callback", report.Diagnostics)
+		}
+		check := func(g *cg.Graph, complete bool) {
+			t.Helper()
+			var got []string
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls || edge.Location.Path != "lib/api.ts" || edge.Location.StartByte != strings.Index(api, "copy()") {
+					continue
+				}
+				from, _ := g.Node(edge.Source)
+				to, _ := g.Node(edge.Target)
+				if from.Name != "call" || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "callable_argument" {
+					t.Fatal(edge)
+				}
+				at := edge.Evidence[0].Location
+				if at == nil || at.Path != "app/main.tsx" || at.StartByte != strings.LastIndex(app, to.Name) || at.EndByte != at.StartByte+len(to.Name) {
+					t.Fatal(to, at)
+				}
+				checkDependencyEvidence(t, g, edge.ID)
+				got = append(got, to.Location.Path+":"+to.Name)
+			}
+			slices.Sort(got)
+			if !complete && len(got) != 0 || complete && !slices.Equal(got, []string{"extra/more.ts:late", "impl/task.ts:run"}) {
+				t.Fatalf("%s complete=%v targets %v", level, complete, got)
+			}
+		}
+		check(builder.Result(), false)
+		if _, err := addDocumentsSync(builder, t.Context(), more); err != nil {
+			t.Fatal(err)
+		}
+		check(builder.Result(), true)
+		fresh, _, err := cg.Build(t.Context(), "flow", append(docs, more), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(fresh, true)
 	}
 }

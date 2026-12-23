@@ -13,7 +13,12 @@ type ValueFlow struct {
 	// WriteSources maps a store to the expression evaluated at that write.
 	WriteSources map[Span]Span
 	Values       map[Span]ValueExpr
-	Static       map[Span]bool
+	// Alternatives retains every possible operand of a conditional expression.
+	Alternatives map[Span][]Span
+	// MutatedMembers records writes by binding site and property name.
+	// An empty name represents a write through an unknown key.
+	MutatedMembers map[Span]map[string]bool
+	Static         map[Span]bool
 	// ParameterSites preserves the entry definitions in positional order.
 	// Unmodeled patterns occupy their slot without supplying an identity.
 	ParameterSites map[Span][]Span

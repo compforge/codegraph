@@ -12,7 +12,7 @@ import (
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
-// +spec=Only supply missing receiver proofs before reference binding.
+// +spec=Batch contract checks and missing receiver proofs before reference binding.
 // Known selections and existing types keep their original meaning.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int, rules module.Rules) error {
@@ -40,10 +40,14 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 			})
 		}
 	}
-	if len(sites) == 0 {
+	methods, err := methodCandidates(ctx, g, paths, limit)
+	if err != nil {
+		return err
+	}
+	if len(sites)+len(methods) == 0 {
 		return nil
 	}
-	if err := g.Values.Charge(len(sites)); err != nil {
+	if err := g.Values.Charge(len(sites) + len(methods)); err != nil {
 		return err
 	}
 	project := pkg.ReceiverProject{
@@ -81,9 +85,19 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if provider == nil {
 		provider = tsgo.New(tsgo.Project{})
 	}
-	results, err := provider(ctx, project, slices.Clone(sites))
+	queries := slices.Clone(sites)
+	for _, m := range methods {
+		queries = append(queries, m.site)
+	}
+	results, err := provider(ctx, project, queries)
 	if err != nil {
 		return err
+	}
+	if err := recordMethods(ctx, g, methods, results); err != nil {
+		return err
+	}
+	if len(sites) == 0 {
+		return ctx.Err()
 	}
 	targets, err := indexSourceMembers(ctx, g, paths, results)
 	if err != nil {
@@ -213,7 +227,7 @@ func indexSourceMembers(ctx context.Context, g *ir.Graph, paths []string, result
 			for _, obj := range f.Values.Literals {
 				for name, field := range obj.Fields {
 					at := ir.SourceLocation{Path: path, Span: field.Key}
-					if wanted[at] {
+					if wanted[at] && !targets.members[at].IsDeclaration() {
 						targets.properties[at] = literalMember{name, field.Span}
 					}
 				}

@@ -91,22 +91,32 @@ baseline. Separate existing failures from new failures, race reports, panics
 and incomplete runs. Label a scoped pass with its scope and list outstanding
 checks. An unchanged failure count alone cannot establish a pass.
 
-### Go result inference
+### Differential SDK probes
 
-For Go calls, contracts, dispatch and result propagation, run the [Go probe](../../scripts/go-results/main.go)
-from both repository roots with the same Go toolchain. Set `base` and
-`candidate` to absolute checkout paths and keep both JSON reports.
+Run the [shared probe](../../scripts/sdk-results/main.go) from both repository roots
+with the same Go toolchain. Set `base` and `candidate` to absolute checkout
+paths. Select `typescript` for TS and TSX, `go` for Go or `all` for both
+(default). Keep both JSON reports outside the checkouts.
 
 ```sh
-probe="$candidate/.agents/playbooks/shipyard/scripts/go-results"
+probe="$candidate/.agents/playbooks/shipyard/scripts/sdk-results"
 out=$(mktemp -d)
-(cd "$base" && GOWORK=off go run "$probe"/*.go) > "$out/base.json"
-(cd "$candidate" && GOWORK=off go run "$probe"/*.go -base "$out/base.json") > "$out/candidate.json"
+lang=typescript
+(cd "$base" && GOWORK=off go run "$probe"/*.go -language "$lang") > "$out/base.json" &&
+(cd "$candidate" && GOWORK=off go run "$probe"/*.go -language "$lang" -base "$out/base.json") > "$out/candidate.json"
 ```
 
 Use the same absolute candidate source files for both runs. Go resolves the
 CodeGraph module from the current checkout. Running the candidate package
 by directory from the base checkout would change that comparison.
+
+Read `Totals` separately by group and level. Inspect `Results` for each
+case with `Added` or `Resolved` findings, including cases with both. The
+baseline records existing gaps. A comparison exits nonzero on new findings,
+incompatible inputs or execution errors. Only a completed comparison emits
+a candidate report. Report diagnostic counts by code separately. They never
+offset missing, duplicate or incorrect edges. Use `tests/corpus` for broader
+evaluation.
 
 To add a suite, put a fixture generator in its own Go file in the probe
 directory and add it to the list in `runner.go`. Give each fixture a stable
@@ -114,6 +124,39 @@ group and ID, its input documents and expected targets, and a check from
 `assertions.go`. Keep shared cases together, as in `methods.go`.
 Regenerate both reports when the cases or inputs change.
 
+### TypeScript method contracts
+
+Use `-language typescript` to compare the [contract suite](../../scripts/sdk-results/typescript.go).
+Read `ts-contracts` and `tsx-contracts` at O1 and O2. Each case checks the
+complete set of extends, implements and overrides edges. Verify both paths,
+qualified names, kind, basis and confidence. Method edges must start at the
+implementation name and carry the target name as their evidence location.
+A rejected method must preserve the explicit type clause.
+
+Contrast the inherited and reordered substitutions with wrong arguments,
+same-spelling local aliases and incompatible inferred returns. Check
+`missing-nested` and `missing-callback` for recovery types hidden in a field
+or parameter. Compare `partial`, `supplement` and `supplement-mismatch` with
+identical consumer source. Only the matching supplement should add `take`.
+The independent `ok` must remain in all three. The probe uses fresh builds.
+Run `TestTypeScriptContractSupplement` in `./tests/semantics` for incremental
+builds and supporting document and directory edges, and
+`TestTypeScriptContractBatch` in `./internal/pass/pipeline` for a custom
+provider's ordinary reads, omissions and wrong targets.
+
+### TypeScript callable values
+
+The [callable suite](../../scripts/sdk-results/typescript_callable.go) also
+runs under `-language typescript`. Check `ts-callables` and `tsx-callables`
+at O1 and O2. Each case keeps the direct call to `ok`. Compare the callback
+site, implementation and original supplying argument or factory call.
+The partial input blocks both targets until the missing caller value is
+supplied. Exercise `TestTypeScriptCallableSupplement` in `./tests/semantics`
+to check incremental builds and supporting document and directory edges.
+
+### Go result inference
+
+Use `-language go` for Go calls, contracts, dispatch and result propagation.
 Report passed/total by group and level, missing targets, unexpected or duplicate
 targets, and wrong confidence. The contracts and dispatch groups exercise
 method sets and observed literal injection. The callbacks group checks
@@ -126,11 +169,7 @@ coexist with a known callback while an unknown callback blocks its join.
 Check the evidence basis and source document for each injection.
 For ordinary, nested and merged result
 fixtures the final case flag supplies
-`Missing` only. Written `Factory` types remain unresolved. Inspect `Added`
-and `Resolved` findings even in failing cases. A case can improve and
-regress at once. A baseline records existing gaps. Comparison exits nonzero
-on new findings, incompatible inputs or execution errors. Only a completed
-comparison emits a candidate report. Use `tests/corpus` for broader evaluation.
+`Missing` only. Written `Factory` types remain unresolved.
 
 ## Acceptance and reporting
 

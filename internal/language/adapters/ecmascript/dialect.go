@@ -1,11 +1,16 @@
 package ecmascript
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"github.com/buke/typescript-go-internal/v7/pkg/ast"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
 
 type Dialect struct {
 	moduleSyntax
 	f      *Facts
 	layout *ir.ScopeFacts
+	bodies map[*ast.Node]Span
 }
 
 func recordExport(f *Facts, name, local string, span, nameSpan ir.Span, typeOnly bool) {

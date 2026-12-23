@@ -39,6 +39,22 @@ func (g *Graph) CandidateCalls(f Facts) iter.Seq2[*CallSite, Call] {
 	}
 }
 
+// BindCallee fills a missing navigation target only when the selected
+// property itself declares the callable body. Preserve lexical bindings.
+func (g *Graph) BindCallee(site *CallSite, target BindingTarget, limit int) error {
+	b := site.Callee
+	if b == nil || b.State != Unresolved {
+		return nil
+	}
+	if g.Remaining(limit) < 1 {
+		return ErrEvidenceLimit
+	}
+	b.Targets = []BindingTarget{target}
+	b.State, b.Basis, b.Reason = Bound, "callable_binding", ""
+	g.proofs++
+	return nil
+}
+
 func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error {
 	if len(proofs) > g.Remaining(limit) {
 		return ErrEvidenceLimit

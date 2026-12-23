@@ -2,8 +2,11 @@ package pkg
 
 import "context"
 
-// MemberSite locates one property access. Both half-open ranges are UTF-8
+// MemberSite locates a property access or a method contract. Both half-open ranges are UTF-8
 // byte offsets into sources[Path]. StartByte and EndByte cover the name.
+// For a method declaration the receiver range covers the final identifier
+// of one extends or implements clause. Providers can omit these sites or
+// return Method and the exact base Member after checking assignability.
 type MemberSite struct {
 	Path, Name                         string
 	StartByte, EndByte                 int

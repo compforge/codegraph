@@ -1182,6 +1182,17 @@ func Start() {
 未知输入会阻止合并。调用接收者未经过参数时，稳定初始化值提供 `callable_binding` 证据。
 字段的读取关系单独指向声明。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)。
 
+对于 TS / TSX，[SDK 语法投影](../internal/language/adapters/ecmascript/flow.go)在单文件提取时保留参数入口、实参表达式、对象键值和分支。
+checker 先选出成员声明。进入调用解析后，共享控制流和到达定义将读取关联到入口参数或稳定的初始化值。
+例如 `wrap(run)` 的函数体将形参转发给 `call(cb)`，最终 `cb()` 到 `run` 的 `callable_argument` 证据定位在最初的 `run` 实参。
+同一实现由多个位置传入时，保留每个位置。调用参数数量不匹配、展开导致位置不确定、改写参数或所读属性、
+转发成环、任一输入来源未知时，[分派](../internal/language/adapters/ecmascript/dispatch.go)保留缺口。
+例如 `replace(box)` 通过形参改写 `run` 时，本轮分析沿实参和别名回到 `box`，
+放弃 `box.run` 的初始化值。读取和写入沿相同的[返回值来源](#返回值来源)追踪。
+若 `identity` 原样返回形参，`replace(identity(box))` 也会使 `box.run` 失效。
+其他实例和同一对象的其他已知键仍可独立取证。
+显式 `this` 不占运行时槽位。解构模式和 rest 参数占位，但不提供可调用的入口。
+
 测试文档向非测试函数注入的替身只属于测试上下文。实参绑定按本轮 [TestTag](document.md) 跳过
 这类输入，保留测试调用生产函数的原始依赖。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)
 和[跨文档用例](../tests/semantics/parameter_dispatch_test.go)。
@@ -1336,12 +1347,13 @@ const second = wrap(save)
 first.execute()
 ```
 
-这段 TypeScript 示例描述跨调用返回值的回归目标。`first.execute()` 应只依赖 `load`。
-要证明这一点，需要将 `wrap` 的返回表达式与本次调用的实参对应起来。
-如果合并所有调用点，`save` 也会错误地成为候选。
+`first.execute()` 只依赖 `load`。TS / TSX [分派](../internal/language/adapters/ecmascript/dispatch.go)沿调用结果回到唯一绑定的函数体。
+遇到 `fn` 时只代入 `wrap(load)` 的实参，再回到调用方的环境继续追踪。另一处 `wrap(save)` 的输入不参与合并。
+`callable_result` 证据指向产生该值的调用表达式。显式返回类型不替代实现证据。
 
-当前 TypeScript 适配器按使用位置投影 checker 选中的声明。函数类型只能说明值可调用，
-无法单独确定实现。Go 的回调分派沿形参和稳定初始化值追踪，遇到工厂调用结果时保留缺口。
+所有正常返回路径都要提供函数值。分支、提前返回和 `finally` 的覆盖由共享控制流计算。
+缺失返回值、未建模的控制转移、递归结果、异步函数和生成器不能提供这样的证明。
+Go 的回调分派沿形参和稳定初始化值追踪，遇到工厂调用结果时保留缺口。
 [阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)和[公共图测试](../tests/semantics/returned_callable_test.go)
 保留多调用点、嵌套转发、返回闭包和异常清理的预期。
 

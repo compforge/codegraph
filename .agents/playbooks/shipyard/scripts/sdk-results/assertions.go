@@ -54,15 +54,9 @@ func checkInjection(f fixture, g *cg.Graph) sample {
 }
 
 func checkEdges(f fixture, g *cg.Graph, kind cg.RelationKind, injectionPath string) sample {
-	var result sample
-	want := map[string]string{}
-	for _, w := range f.expected {
-		confidence, target, _ := strings.Cut(w, " ")
-		want[target] = confidence
-	}
-	for _, edge := range g.Relations() {
+	return compareEdges(f, g, func(edge cg.Relation) string {
 		if edge.Kind != kind || kind == cg.Calls && edge.Location.Path != f.docs[0].Path {
-			continue
+			return ""
 		}
 		from, _ := g.Node(edge.Source)
 		to, _ := g.Node(edge.Target)
@@ -75,6 +69,22 @@ func checkEdges(f fixture, g *cg.Graph, kind cg.RelationKind, injectionPath stri
 			if len(edge.Evidence) != 1 || edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != injectionPath {
 				key += " wrong injection site"
 			}
+		}
+		return key
+	})
+}
+
+func compareEdges(f fixture, g *cg.Graph, identify func(cg.Relation) string) sample {
+	var result sample
+	want := map[string]string{}
+	for _, w := range f.expected {
+		confidence, target, _ := strings.Cut(w, " ")
+		want[target] = confidence
+	}
+	for _, edge := range g.Relations() {
+		key := identify(edge)
+		if key == "" {
+			continue
 		}
 		if confidence, ok := want[key]; !ok {
 			result.Unexpected = append(result.Unexpected, key)

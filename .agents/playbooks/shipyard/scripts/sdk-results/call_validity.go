@@ -11,6 +11,8 @@ func callValidity() []fixture {
 	const zero = "api.Use(Run,A{},0)"
 	const partial = "[T any](f func(),s Sink,x Missing[T])"
 	const inferred = "api.Use(Run,A{},[]int{1})"
+	const constraint = "[T ~[]Missing](f func(),s Sink,a,b T)"
+	const slices = "api.Use(Run,A{},[]int{},[]int{})"
 	var out []fixture
 	for _, tc := range []struct {
 		id, signature, valid, other string
@@ -40,6 +42,15 @@ func callValidity() []fixture {
 		{"missing-formal-nested", "[T any](f func(),s Sink,x []Missing[T])", "api.Use(Run,A{},[][]int{})", "api.Use(Other,B{},[][]int{})", []string{"Run", "Other"}, []string{"A", "B"}},
 		{"dependent-formal-conflict", "[T any,S ~[]T](f func(),s Sink,a,b S)", "api.Use(Run,A{},[]int{},[]int{})", "api.Use(Other,B{},[]int{},[]string{})", []string{"Run"}, []string{"A"}},
 		{"open-formal-conflict", "[T any](f func(),s Sink,a,b []T)", "api.Use(Run,A{},[]int{},[]int{})", "api.Use(Other,B{},[]int{},[]string{})", []string{"Run"}, []string{"A"}},
+		{"missing-constraint", constraint, slices, "api.Use(Other,B{},[]string{},[]string{})", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"missing-constraint-conflict", constraint, slices, "api.Use(Other,B{},[]int{},[]string{})", []string{"Run"}, []string{"A"}},
+		{"missing-constraint-unknown-callback", constraint, slices, "api.Use(missing,B{},[]int{},[]int{})", nil, []string{"A", "B"}},
+		{"missing-constraint-nested", constraint, slices, "api.Use(Other,B{},[]int{},values(missing))", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"missing-constraint-nested-conflict", constraint, slices, "api.Use(Other,B{},[]string{},values(missing))", []string{"Run"}, []string{"A"}},
+		{"missing-constraint-explicit", constraint, slices, "api.Use[[]int](Other,B{},[]int{},[]int{})", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"missing-constraint-instance", constraint, slices, "api.Use[[]int](Other,B{},[]int{},values(missing))", []string{"Run", "Other"}, []string{"A", "B"}},
+		{"missing-constraint-sibling", "[T ~int,U ~[]Missing](f func(),s Sink,x int)", "api.Use[int,[]int](Run,A{},0)", "api.Use[bool,[]int](Other,B{},missing)", []string{"Run"}, []string{"A"}},
+		{"missing-constraint-container", "[T ~[]Missing](f func(),s Sink,a,b []T)", "api.Use(Run,A{},[][]int{},[][]int{})", "api.Use(Other,B{},[][]int{},[][]string{})", []string{"Run"}, []string{"A"}},
 		{"nested-body", "(f func(),s Sink,x func())", "api.Use(Run,A{},Run)", "api.Use(Other,B{},func(){missing()})", []string{"Run", "Other"}, []string{"A", "B"}},
 	} {
 		want := []string{"constrained receiver_type Use Sink.Send"}
@@ -54,6 +65,7 @@ func callValidity() []fixture {
 			document("app/setup.go", `package app;import "example.org/api"
 type A struct{};func(A)Send(){}
 type B struct{};func(B)Send(){}
+func values(int)[]int{return nil}
 func get(int)uint8{return 0};func flag(int)bool{return true}
 func Run(){};func Other(){}
 func Boot(){`+tc.valid+";"+tc.other+"}"),

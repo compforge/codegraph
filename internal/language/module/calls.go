@@ -94,7 +94,9 @@ func (r *callableResolver) memberTargets(s ir.Selection) ([]bindingTarget, error
 	match := s.Members[0]
 	f := r.graph.Scope.Files[match.Path]
 	d := f.Declarations[match.Declaration]
-	if (d.Kind == "method" || d.Kind == "property" && d.Callable) && accessor(d) == "" {
+	// A property can own an initializer body yet be overwritten before
+	// the call. Only value flow can establish that the body still applies.
+	if d.Kind == "method" && d.Accessor == "" {
 		match.Confidence = match.Confidence.Weaker(ir.Constrained)
 		return []bindingTarget{match.BindingTarget}, nil
 	}

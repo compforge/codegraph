@@ -70,7 +70,7 @@ func selectUse(files map[string]ir.Facts, selection ir.Selection, use pkg.Relati
 			continue
 		}
 		if kind == "method" {
-			switch accessor(d) {
+			switch d.Accessor {
 			case "get":
 				if use == pkg.Writes || use == ir.ReadWriteUse || use == pkg.Calls {
 					continue
@@ -123,11 +123,4 @@ func selectCompoundUse(files map[string]ir.Facts, selection ir.Selection, use pk
 		}
 	}
 	return out
-}
-
-func accessor(d ir.Declaration) string {
-	if d.Method != nil {
-		return d.Method.Accessor
-	}
-	return ""
 }

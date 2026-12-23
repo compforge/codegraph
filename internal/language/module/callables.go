@@ -109,7 +109,9 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error
 		}
 	case ir.AliasValue:
 		targets, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
-	case ir.ValueName:
+	case ir.ValueName, ir.MemberValue:
+		// A namespace selector can be copied just like a named import.
+		// Only the module binder supplies a name for a qualified operand.
 		name := r.graph.Names[at]
 		if len(name.Targets) <= 1 {
 			targets = functions(r.graph, name)

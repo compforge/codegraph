@@ -272,7 +272,8 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 [跨文件测试](../tests/semantics/checker_projection_test.go)在 O1 和 O2 检查该调用及其文件、目录依赖。
 
 例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
-TypeScript 和 TSX 适配器在 [inference](pass.md#编译顺序) 阶段共同发起一次成员查询。
+TypeScript 和 TSX 适配器在 [inference](pass.md#编译顺序) 阶段将属性访问和
+[方法契约](languages.md#方法契约)合并为一次项目查询。仅有方法候选时也会查询。
 `O1` 先按构建目标筛选读取位置，`O2` 覆盖全部候选。适配器把 SDK 选中的声明映射为
 共享 IR 的 `Selection`，供后续引用和调用绑定使用。只有接收者类型时，仍可通过已知的类层次或库模型查找成员。
 [tsgo](../semantics/typescript/tsgo/provider.go) 使用第三方 Go SDK `github.com/buke/typescript-go-internal/v7`。
@@ -303,6 +304,15 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 `tsconfig.json` 由 SDK 独立解析，只为输出路径映射提供事实，项目查询的编译选项保持固定。
 
 查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。
+自定义 `ReceiverProvider` 可按 `MemberSite.StartByte` 所在的语法节点区分两类查询。
+属性访问仍以接收者表达式为范围。对于类的方法声明，成员范围覆盖实现方法名，
+接收者范围覆盖一条 `extends` 或 `implements` 子句中的最后一个类型名标识符。
+例如 `class C implements api.Sink<number> { take(x: number) {} }` 对应 `take` 和 `Sink`。
+只处理属性访问的提供方可跳过方法声明。证明签名可赋值后，提供方只返回 `Method: true`
+和 `Member` 指向的目标方法名位置。适配器对照已绑定的唯一候选发布方法关系，
+方法查询不写入接收者的表达式类型。
+
+
 只有成员声明全部来自内嵌标准库时，才接纳 `string`、`number`、`boolean` 或元素未知的数组。
 编译器还可以单独证明成员来源。例如，虚拟依赖声明 `interface Client { size: number; send(): void; callback: () => void }`。
 当接收者类型无法映射到共享 IR 时，`client.size` 的读取和 `client.send()` 的调用仍可归入外部依赖。
