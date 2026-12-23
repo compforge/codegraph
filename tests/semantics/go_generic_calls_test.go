@@ -199,3 +199,68 @@ func TestGoSDKCallbackCallValidity(t *testing.T) {
 		}
 	}
 }
+
+// +case=An omitted generic formal leaves independent inputs visible.
+// Supplying the type declaration removes only incompatible invocations.
+// +link=component://docs/languages.md#go
+func TestGoSDKPartialFormal(t *testing.T) {
+	docs := []cg.Document{
+		{Path: "api/use.go", Content: []byte(`package api
+type Sink interface{Send()}
+func Use[T any](f func(),s Sink,x Missing[T]){f();s.Send()}`)},
+		{Path: "app/boot.go", Content: []byte(`package app
+import "example.org/api"
+type A struct{};func(A)Send(){}
+type B struct{};func(B)Send(){}
+func Run(){};func Other(){}
+func Boot(){
+	api.Use(Run,A{},[]int{1})
+	api.Use(Other,B{},false)
+}`)},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		b, _, err := buildTestBuilder(t.Context(), "partial", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, complete := range []bool{false, true} {
+			want := map[string]int{"Run": 7, "A.Send": 7}
+			if complete {
+				if _, err := addDocumentsSync(b, t.Context(), cg.Document{Path: "api/type.go", Content: []byte("package api;type Missing[T any] []T")}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				want["Other"], want["B.Send"] = 8, 8
+			}
+			contract := false
+			g := b.Result()
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls || edge.Location.Path != "api/use.go" {
+					continue
+				}
+				to, _ := g.Node(edge.Target)
+				if to.QualifiedName == "Sink.Send" && edge.Confidence == cg.Constrained && !contract {
+					contract = true
+					continue
+				}
+				line := want[to.QualifiedName]
+				if line == 0 || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 {
+					t.Fatalf("%s complete=%v unexpected %s %+v", level, complete, to.QualifiedName, edge)
+				}
+				proof := edge.Evidence[0]
+				basis := "callable_argument"
+				if to.Name == "Send" {
+					basis = "interface_argument"
+				}
+				if proof.Basis != basis || proof.Location == nil || proof.Location.Path != "app/boot.go" || proof.Location.Line != line {
+					t.Fatalf("%s complete=%v %s proof %+v at %+v", level, complete, to.QualifiedName, proof, proof.Location)
+				}
+				checkDependencyEvidence(t, g, edge.ID)
+				delete(want, to.QualifiedName)
+			}
+			if !contract || len(want) != 0 {
+				t.Fatalf("%s complete=%v contract=%v missing %v", level, complete, contract, want)
+			}
+		}
+	}
+}

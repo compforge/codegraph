@@ -9,6 +9,11 @@ func TestGoSDKCallValidity(t *testing.T) {
 	const source = `package p
 func Use[T ~int8,V any](f func(),a,b T,v V){}
 func Count(f func(),a uint8,b int){}
+func Partial[T any](x Missing[T], n int){}
+func Nested[T any](x map[int][]Missing[T]){}
+func Pair[T any](a,b []T){}
+func Dependent[T any,S ~[]T](a,b S){}
+func Mixed[T,U any](x Missing[T],a,b []U){}
 func Run(){}
 func Number(int)int{return 0}
 func Boot(){
@@ -26,6 +31,12 @@ func Boot(){
 	Count(Run,Number(missing),0)
 	Count(Run,200+100,missing)
 	Count(Run,1)
+	Partial([]int{1},0)
+	Partial([]int{1},false)
+	Nested(map[int][][]int{})
+	Pair([]int{},[]string{})
+	Dependent([]int{},[]string{})
+	Mixed(1,[]int{},[]string{})
 }`
 	c, view := testChecker(t, map[string]string{"a.go": source})
 	c.check(view)
@@ -43,6 +54,12 @@ func Boot(){
 		"Count(Run,0,Number(missing))":   callUnknown,
 		"Count(Run,Number(missing),0)":   callRejected,
 		"Count(Run,200+100,missing)":     callRejected,
+		"Partial([]int{1},0)":            callUnknown,
+		"Partial([]int{1},false)":        callRejected,
+		"Nested(map[int][][]int{})":      callUnknown,
+		"Mixed(1,[]int{},[]string{})":    callRejected,
+		"Dependent([]int{},[]string{})":  callRejected,
+		"Pair([]int{},[]string{})":       callRejected,
 		"Count(Run,1)":                   callRejected,
 	}
 	for site, app := range c.applications {

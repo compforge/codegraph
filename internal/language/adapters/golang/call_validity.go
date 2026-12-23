@@ -69,13 +69,12 @@ func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.C
 		}
 		if diagnostics.within(arg) {
 			// Isolate failures in nested expressions and literal bodies.
-			// Otherwise an assignment diagnostic on a known parameter
-			// can independently reject e.g. an overflowing constant.
-			if types.CheckExpr(c.fset, pkg, arg.Pos(), arg, nil) != nil {
-				evidence = callUnknown
-			} else if !c.incomplete(formal) {
+			// A valid operand diagnosed against a declared formal can
+			// independently disprove assignment or generic inference.
+			if types.CheckExpr(c.fset, pkg, arg.Pos(), arg, nil) == nil {
 				return callRejected
 			}
+			evidence = callUnknown
 		}
 	}
 	if evidence == callUnknown {
@@ -116,11 +115,21 @@ func (c *checker) valueArgument(actual, formal types.Type) callValidity {
 	if c.incomplete(actual) {
 		return callUnknown
 	}
-	if param, ok := types.Unalias(formal).(*types.TypeParam); ok {
-		iface := param.Underlying().(*types.Interface)
-		if c.incomplete(iface) {
-			return callUnknown
-		}
+	param, _ := types.Unalias(formal).(*types.TypeParam)
+	if param != nil {
+		formal = param.Underlying()
+	}
+	open, invalid := c.typeGaps(formal)
+	if invalid {
+		return callUnknown
+	}
+	// Open types such as []T and constraints such as S ~[]T are
+	// declared. Leave their compatibility to whole-call inference.
+	if open {
+		return callAccepted
+	}
+	if param != nil {
+		iface := formal.(*types.Interface)
 		// Never default a constant on behalf of type inference.
 		if basic, ok := actual.(*types.Basic); ok && basic.Info()&types.IsUntyped != 0 {
 			return callAccepted
@@ -130,7 +139,7 @@ func (c *checker) valueArgument(actual, formal types.Type) callValidity {
 		if !types.Satisfies(actual, iface) && !types.AssignableTo(actual, param) {
 			return callRejected
 		}
-	} else if !c.incomplete(formal) && !types.AssignableTo(actual, formal) {
+	} else if !types.AssignableTo(actual, formal) {
 		return callRejected
 	}
 	return callAccepted
