@@ -172,7 +172,16 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 
 ### Go 成员选择
 
-[Go 适配器](../internal/language/adapters/golang/checker.go)在本轮包视图内运行 `go/types`。
+[Go 适配器](../internal/language/adapters/golang/checker.go)在 imports 完成后对每个包视图运行一次 `go/types`。
+只向 importer 提供能唯一定位到本轮生产包的导入。普通文件使用生产视图，包内测试文件使用包含测试的视图，
+导入其他包始终读取生产视图。适配器按物理文件和字节位置索引 `Defs`、`Uses`、`Implicits`、
+`Types`、`Instances` 和 `Selections`。这些 SDK 对象随编译计划释放，补料重建时只复用脱离 AST 的单文件事实。
+
+[位置索引](../internal/language/adapters/golang/sites.go)区分已绑定、明确排除和证据不足。
+例如 `Info.Selections` 没有条目时，若接收者类型可用，按可取址性和当前包查询 `LookupFieldOrMethod`。
+歧义、私有成员和不可取址的指针方法会留下已知的空选择，阻止同名回退。缺失导入、重复声明和无法唯一映射的
+源码位置仍可使用局部的语法线索。其他位置的检查结果继续有效。函数签名提供参数与结果，运行时目标仍需独立的值来源。
+
 例如 `(<-jobs).Run()` 的接收者类型来自 channel 的元素。checker 在 `Info.Selections` 中给出
 所选字段或方法，适配器按物理文件和字节位置关联已有声明，沿用 `ir.Selection` 供引用和调用共享。
 当 `Selection.Recv()` 能定位到仓内具名类型时，`Receiver.Symbol` 记录这个类型的声明身份。
@@ -249,7 +258,7 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 
 单文件 Facts 脱离语法树。第一次查询包时，适配器从接纳的源码重建本轮 `token.FileSet` 中的语法树。
 导入沿本轮绑定的唯一 Package 解析。普通源码和导入方只看生产文件，同包测试可同时使用生产声明。
-循环导入和缺失依赖保留局部信息。声明位置出现硬错误时，该包的恢复结果不参与成员投影。
+循环导入和缺失依赖保留局部信息。重复声明只使相关对象的恢复结果失去唯一性。
 缺少可用证据的位置沿用已有接收者推导。查询位置和每个采用的声明各消耗一个 `TypeSteps`。
 只有可映射到源码声明的候选才占用 `Evidence` 额度。匿名嵌入接口中没有对应声明的方法不占用该额度。
 单次 SDK 解析和类型检查在返回后检查取消，内部工作量不计入该预算。

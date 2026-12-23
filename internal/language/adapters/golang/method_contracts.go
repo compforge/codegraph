@@ -6,179 +6,306 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
-type interfaceContract struct {
-	owner   Ref
-	methods []Ref
+type methodPair struct{ implementation, requirement Ref }
+
+func (c *checker) methodSet(t types.Type) *types.MethodSet {
+	if set := c.methodSets[t]; set != nil {
+		return set
+	}
+	set := types.NewMethodSet(t)
+	c.methodSets[t] = set
+	return set
 }
 
-// +spec=`Only non-empty direct method sets are complete here. Embeddings and type terms require more than a local method comparison.`
-// +link=component://docs/languages.md
-func directContracts(f Facts) []interfaceContract {
-	excluded := map[int]bool{}
-	for _, h := range f.TypeRelations {
-		excluded[h.Owner] = true
+// +spec=Only ordinary nonempty interface method sets admit a structural
+// contract. A missing embedding can hide further requirements.
+// +link=component://docs/languages.md#go
+func (c *checker) contract(t types.Type) *types.Interface {
+	if !validType(t) || c.ambiguousType(t) {
+		return nil
 	}
-	methods := map[int][]Ref{}
-	for i, d := range f.Declarations {
-		if d.Kind == "method" && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "interface" {
-			methods[d.Parent] = append(methods[d.Parent], ir.DeclarationRef(f.Path, i))
-		}
+	iface, ok := t.Underlying().(*types.Interface)
+	if !ok || iface.Empty() || !iface.IsMethodSet() {
+		return nil
 	}
-	var out []interfaceContract
-	for i, d := range f.Declarations {
-		if d.Parent != -1 || excluded[i] || len(methods[i]) == 0 {
-			continue
+	seen := map[*types.Interface]bool{}
+	var complete func(*types.Interface) bool
+	complete = func(i *types.Interface) bool {
+		if seen[i] {
+			return true
 		}
-		for _, issue := range f.Issues {
-			if issue.Relation == "extends" && issue.Start >= d.Start && issue.End <= d.End {
-				excluded[i] = true
-				break
+		seen[i] = true
+		for base := range i.EmbeddedTypes() {
+			b, ok := base.Underlying().(*types.Interface)
+			if !ok || c.ambiguousType(base) || !complete(b) {
+				return false
 			}
 		}
-		if !excluded[i] {
-			out = append(out, interfaceContract{ir.DeclarationRef(f.Path, i), methods[i]})
-		}
+		return true
 	}
-	return out
+	if !complete(iface) {
+		return nil
+	}
+	return iface
 }
 
-func resolveImplementations(ctx context.Context, index *ir.Index, names []string, limit int) ([]Edge, error) {
-	contracts := map[Ref][]interfaceContract{}
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+func (c *checker) declaredType(ref Ref) *types.Named {
+	obj, ok := c.defs[ref].(*types.TypeName)
+	if !ok || obj.IsAlias() {
+		return nil
+	}
+	named, ok := obj.Type().(*types.Named)
+	if !ok || named.TypeParams().Len() != 0 || !validType(named) {
+		return nil
+	}
+	return named
+}
+
+func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	type contract struct {
+		ref   Ref
+		iface *types.Interface
+	}
+	interfaces := map[Ref][]contract{}
+	var owners []Ref
+	for _, p := range paths {
+		root := g.Index.Roots[p]
+		for i, d := range g.Scope.Files[p].Declarations {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if d.Parent >= 0 {
+				continue
+			}
+			ref := ir.DeclarationRef(p, i)
+			t := c.declaredType(ref)
+			if t == nil {
+				continue
+			}
+			if iface := c.contract(t); iface != nil {
+				interfaces[root] = append(interfaces[root], contract{ref, iface})
+			} else if !types.IsInterface(t) {
+				owners = append(owners, ref)
+			}
 		}
-		root := index.Roots[p]
-		contracts[root] = append(contracts[root], directContracts(index.Files[p])...)
 	}
 	var edges []Edge
-	for _, p := range names {
-		root := index.Roots[p]
-		for i, d := range index.Files[p].Declarations {
-			if d.Parent != -1 || d.Kind != "struct" && d.Kind != "type" {
+	seen := map[methodPair]bool{}
+	for _, owner := range owners {
+		t := c.declaredType(owner)
+		ptr := types.NewPointer(t)
+		for _, want := range interfaces[g.Index.Roots[owner.Path]] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !strings.HasSuffix(owner.Path, "_test.go") && strings.HasSuffix(want.ref.Path, "_test.go") {
 				continue
 			}
-			owner := ir.DeclarationRef(p, i)
-			for _, contract := range contracts[root] {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				if !strings.HasSuffix(p, "_test.go") && strings.HasSuffix(contract.owner.Path, "_test.go") {
+			// Test and production views have distinct type identities. Compare
+			// both operands in the owner's view.
+			iface := want.iface
+			if t.Obj().Pkg() != c.defs[want.ref].Pkg() {
+				obj := t.Obj().Pkg().Scope().Lookup(c.defs[want.ref].Name())
+				if obj == nil || c.ambiguous[obj] || c.decls[obj.Pos()] != want.ref {
 					continue
 				}
-				var err error
-				edges, err = contract.match(ctx, index, owner, edges, limit)
-				if err != nil {
-					return nil, err
+				iface = c.contract(obj.Type())
+				if iface == nil {
+					continue
+				}
+			}
+			actual, basis := types.Type(t), "value_method_set"
+			if !types.Implements(actual, iface) {
+				actual, basis = ptr, "pointer_method_set"
+			}
+			pairs, quality := c.match(actual, iface)
+			if quality == "" {
+				continue
+			}
+			if quality == ir.Speculative {
+				basis = "method_name_set"
+			}
+			if len(edges) >= limit {
+				return ErrEdgeLimit
+			}
+			edges = append(edges, g.Index.ContractEdge(owner, want.ref, "implements", basis, quality))
+			for _, pair := range pairs {
+				if seen[pair] {
+					continue
+				}
+				seen[pair] = true
+				if len(edges) >= limit {
+					return ErrEdgeLimit
+				}
+				edges = append(edges, g.Index.ContractEdge(pair.implementation, pair.requirement, "implements", "method_signature", quality))
+			}
+		}
+	}
+	return g.RecordRelations(edges, nil, ctx.Err())
+}
+
+// +spec=Publish a complete set of declaration pairs or none. Invalid
+// operands can compare identical under SDK error recovery, so a signature
+// with holes supports at most a type-level candidate.
+// +link=component://docs/languages.md#go
+func (c *checker) match(actual types.Type, iface *types.Interface) ([]methodPair, ir.Confidence) {
+	set := c.methodSet(actual)
+	var pairs []methodPair
+	partial := false
+	for required := range iface.Methods() {
+		if c.ctx.Err() != nil {
+			return nil, ""
+		}
+		sel := set.Lookup(required.Pkg(), required.Name())
+		if sel == nil {
+			return nil, ""
+		}
+		fn := sel.Obj().(*types.Func)
+		got := c.decls[fn.Origin().Pos()]
+		if !got.IsDeclaration() || c.ambiguous[fn.Origin()] {
+			return nil, ""
+		}
+		for _, origin := range c.interfaceMethods(iface, required) {
+			want := c.decls[origin.Origin().Pos()]
+			if !want.IsDeclaration() || c.ambiguous[origin.Origin()] {
+				return nil, ""
+			}
+			a, b := fn.Signature(), origin.Signature()
+			if c.incomplete(a) || c.incomplete(b) {
+				if !c.possible(a, b) {
+					return nil, ""
+				}
+				partial = true
+			} else if !types.Identical(a, b) {
+				return nil, ""
+			}
+			if got != want {
+				pairs = append(pairs, methodPair{got, want})
+			}
+		}
+	}
+	if partial {
+		return nil, ir.Speculative
+	}
+	if !types.Implements(actual, iface) {
+		return nil, ""
+	}
+	return pairs, ir.Constrained
+}
+
+// Recovery checks only the facts that survive a hole. A known mismatch
+// anywhere else rules out even the speculative type edge.
+func (c *checker) possible(a, b *types.Signature) bool {
+	if a.Variadic() != b.Variadic() {
+		return false
+	}
+	for _, slots := range [][2]*types.Tuple{{a.Params(), b.Params()}, {a.Results(), b.Results()}} {
+		x, y := slots[0], slots[1]
+		if x.Len() != y.Len() {
+			return false
+		}
+		for i := range x.Len() {
+			l, r := x.At(i).Type(), y.At(i).Type()
+			if !c.possibleSlot(l, r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Only recurse through a partially known container. Its other operands
+// can still disprove a match, e.g. map[int]Missing vs map[string]Missing.
+func (c *checker) possibleSlot(a, b types.Type) bool {
+	if !validType(a) || !validType(b) || types.Identical(a, b) {
+		return true
+	}
+	if !c.incomplete(a) && !c.incomplete(b) {
+		return false
+	}
+	b = types.Unalias(b)
+	switch x := types.Unalias(a).(type) {
+	case *types.Map:
+		y, ok := b.(*types.Map)
+		return ok && c.possibleSlot(x.Key(), y.Key()) && c.possibleSlot(x.Elem(), y.Elem())
+	case *types.Array:
+		y, ok := b.(*types.Array)
+		return ok && x.Len() == y.Len() && c.possibleSlot(x.Elem(), y.Elem())
+	case *types.Slice:
+		y, ok := b.(*types.Slice)
+		return ok && c.possibleSlot(x.Elem(), y.Elem())
+	case *types.Pointer:
+		y, ok := b.(*types.Pointer)
+		return ok && c.possibleSlot(x.Elem(), y.Elem())
+	case *types.Chan:
+		y, ok := b.(*types.Chan)
+		return ok && x.Dir() == y.Dir() && c.possibleSlot(x.Elem(), y.Elem())
+	case *types.Signature:
+		y, ok := b.(*types.Signature)
+		return ok && c.possible(x, y)
+	}
+	return false
+}
+
+// Type identity stops at a named declaration and its applied operands.
+// Anonymous containers and function types can hide invalid components.
+func (c *checker) incomplete(t types.Type) bool {
+	seen := map[types.Type]bool{}
+	var missing func(types.Type) bool
+	missing = func(t types.Type) bool {
+		if !validType(t) {
+			return true
+		}
+		t = types.Unalias(t)
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch x := t.(type) {
+		case *types.Named:
+			if c.ambiguous[x.Obj()] || x.TypeArgs().Len() != x.TypeParams().Len() {
+				return true
+			}
+			for arg := range x.TypeArgs().Types() {
+				if missing(arg) {
+					return true
+				}
+			}
+		case *types.TypeParam:
+			return true
+		case *types.Map:
+			return missing(x.Key()) || missing(x.Elem())
+		case interface{ Elem() types.Type }:
+			return missing(x.Elem())
+		case *types.Struct:
+			for field := range x.Fields() {
+				if missing(field.Type()) {
+					return true
+				}
+			}
+		case *types.Interface:
+			for m := range x.Methods() {
+				if missing(m.Type()) {
+					return true
+				}
+			}
+			for base := range x.EmbeddedTypes() {
+				if missing(base) {
+					return true
+				}
+			}
+		case *types.Signature:
+			for _, slots := range []*types.Tuple{x.Params(), x.Results()} {
+				for v := range slots.Variables() {
+					if missing(v.Type()) {
+						return true
+					}
 				}
 			}
 		}
+		return false
 	}
-	return edges, nil
-}
-
-// +why=`Buffer the method links until every requirement matches. A conflict invalidates the entire implementation.`
-func (c interfaceContract) match(ctx context.Context, index *ir.Index, owner Ref, edges []Edge, limit int) ([]Edge, error) {
-	members := index.Namespace(owner)
-	scope := index.Namespace(index.Roots[owner.Path])
-	includeTests := strings.HasSuffix(owner.Path, "_test.go")
-	confidence, basis := ir.Constrained, "value_method_set"
-	var matches []Ref
-	for _, required := range c.methods {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		want := index.Files[required.Path].Declarations[required.Declaration]
-		var found Ref
-		for _, ref := range members.Members(want.Name) {
-			if !ref.IsDeclaration() || !includeTests && strings.HasSuffix(ref.Path, "_test.go") {
-				continue
-			}
-			m := index.Files[ref.Path].Declarations[ref.Declaration]
-			if m.Kind != "method" || m.Receiver == "" {
-				continue
-			}
-			if found.IsDeclaration() {
-				return edges, nil
-			}
-			found = ref
-		}
-		if !found.IsDeclaration() {
-			return edges, nil
-		}
-		got := method(index.Files[found.Path].Declarations[found.Declaration])
-		quality := compareSignature(index, scope, got, method(want))
-		if quality == "" {
-			return edges, nil
-		}
-		confidence = confidence.Weaker(quality)
-		if got != nil && got.pointer {
-			basis = "pointer_method_set"
-		}
-		matches = append(matches, found)
-	}
-	if confidence == ir.Speculative {
-		basis = "method_name_set"
-		matches = nil
-	}
-	if len(edges)+1+len(matches) > limit {
-		return nil, ErrEdgeLimit
-	}
-	edges = append(edges, index.ContractEdge(owner, c.owner, "implements", basis, confidence))
-	for i, found := range matches {
-		edges = append(edges, index.ContractEdge(found, c.methods[i], "implements", "method_signature", confidence))
-	}
-	return edges, nil
-}
-
-// A missing type binding leaves a candidate. Only a proved conflict rules it out.
-func compareSignature(index *ir.Index, scope ir.Namespace, got, want *methodSignature) ir.Confidence {
-	if got == nil || want == nil {
-		return ir.Speculative
-	}
-	if got.variadic != want.variadic || len(got.parameters) != len(want.parameters) || len(got.results) != len(want.results) {
-		return ""
-	}
-	result := ir.Constrained
-	for _, pair := range [][2][]string{{got.parameters, want.parameters}, {got.results, want.results}} {
-		for i, a := range pair[0] {
-			b := pair[1][i]
-			left, builtinA := signatureType(index, scope, a)
-			right, builtinB := signatureType(index, scope, b)
-			switch {
-			case !left.IsDeclaration() && builtinA == nil, !right.IsDeclaration() && builtinB == nil:
-				result = ir.Speculative
-			case left != right, builtinA != nil && !types.Identical(builtinA, builtinB):
-				return ""
-			}
-		}
-	}
-	return result
-}
-
-// Compare declared types by identity and predeclared types with types.Identical
-// (byte and uint8, for example, have different spellings). A package declaration
-// shadows a builtin. Unresolved aliases and composite types stay unknown.
-func signatureType(index *ir.Index, scope ir.Namespace, name string) (Ref, types.Type) {
-	members := scope.Members(name)
-	if len(members) == 1 {
-		switch index.Entities[members[0]].Kind {
-		case pkg.Type, pkg.Struct, pkg.Interface:
-			return members[0], nil
-		}
-	}
-	if len(members) == 0 {
-		if t, ok := types.Universe.Lookup(name).(*types.TypeName); ok {
-			return Ref{}, t.Type()
-		}
-	}
-	return Ref{}, nil
-}
-
-func contracts(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	edges, err := resolveImplementations(ctx, g.Index, paths, limit)
-	return g.RecordRelations(edges, nil, err)
+	return missing(t)
 }

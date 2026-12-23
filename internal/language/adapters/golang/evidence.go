@@ -5,7 +5,7 @@ import (
 )
 
 type GoType struct {
-	method             *methodSignature
+	pointerReceiver    bool         // partial selection when the SDK has no usable receiver
 	symbol             *ir.SymbolID // SDK-projected named type, including inside a container from another file
 	Site               Span         // identifier of a callable, member or type operand
 	Kind, Name, Module string
@@ -55,7 +55,7 @@ type usageHints struct {
 	Key       *GoType
 	Receivers []*GoType
 	Methods   []methodSelector // method selectors, including those reached through local callables
-	Arguments []*GoType        // named composite literals in argument order; nil for other expressions
+
 }
 
 func (usageHints) Language() string   { return "go" }

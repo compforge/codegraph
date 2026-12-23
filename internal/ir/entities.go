@@ -61,6 +61,7 @@ type Index struct {
 	Resolution    ResolutionContext
 	Reaching      map[string]ReachingDefinitions
 	ModuleItems   map[string][]ModuleItem
+	DirectImports map[SourceLocation]Ref // compiler-resolved import uses, including implicit namespace names
 	Modules       map[ImportKey]ModuleMatch
 	Exports       map[ExportKey]ExportBinding
 	BoundImports  map[Ref]BoundImport

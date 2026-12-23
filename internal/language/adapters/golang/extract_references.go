@@ -60,11 +60,15 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 	})
 	ast.Inspect(file, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
-		if !ok || excluded[id] || id.Name == "_" || types.Universe.Lookup(id.Name) != nil && id.Obj == nil && keys[id] == nil && !selectors[id] || id.Obj != nil && id.Obj.Pos() == id.Pos() {
+		if !ok || excluded[id] || id.Name == "_" || id.Obj != nil && id.Obj.Pos() == id.Pos() {
 			return true
 		}
 		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
 		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
+		if types.Universe.Lookup(id.Name) != nil && id.Obj == nil && keys[id] == nil && !selectors[id] {
+			f.Predeclared = append(f.Predeclared, ref)
+			return true
+		}
 		if keys[id] != nil {
 			ref.Kind = ir.CompositeKeyUse
 		}

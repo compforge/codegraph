@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"go/types"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -39,7 +40,7 @@ func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts
 	return uniqueBindingTargets(out)
 }
 
-func resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Gap, error) {
+func (c *checker) resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Gap, error) {
 	var edges []Edge
 	var issues []Gap
 	add := func(e Edge) error {
@@ -61,24 +62,20 @@ func resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names 
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
-			var targets []bindingTarget
-			targets = goTypeTargets(f, hint.Name, hint.Module, files, namespaces)
 			var eligible []bindingTarget
-			for _, target := range targets {
-				if !target.IsDeclaration() {
-					continue
+			if obj := c.uses[ir.SourceLocation{Path: p, Span: hint.Operand}]; obj != nil {
+				if t, ok := obj.(*types.TypeName); ok && types.IsInterface(t.Type()) {
+					if ref := c.decls[obj.Pos()]; ref.IsDeclaration() {
+						eligible = append(eligible, bindingTarget{Ref: ref, Confidence: ir.Exact})
+					}
 				}
-				kind := files[target.Path].Declarations[target.Declaration].Kind
-				sourceKind := f.Declarations[hint.Owner].Kind
-				allowed := kind == "class" || kind == "interface"
-				if f.Language == "go" || hint.Kind == "implements" || sourceKind == "interface" {
-					allowed = kind == "interface"
-				}
-				if allowed {
-					eligible = append(eligible, target)
+			} else {
+				for _, target := range goTypeTargets(f, hint.Name, hint.Module, files, namespaces) {
+					if files[target.Path].Declarations[target.Declaration].Kind == "interface" {
+						eligible = append(eligible, target)
+					}
 				}
 			}
-			eligible = uniqueBindingTargets(eligible)
 			if len(eligible) == 0 {
 				issues = append(issues, Gap{Path: p, Code: "unresolved_type_relation", Reference: hint.Name, Relation: hint.Kind, Span: hint.Span})
 			}
@@ -92,6 +89,6 @@ func resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names 
 	return edges, issues, nil
 }
 
-func bindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{Index: g.Index}, limit))
+func (c *checker) bindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	return g.RecordRelations(c.resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{Index: g.Index}, limit))
 }

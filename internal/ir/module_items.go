@@ -151,6 +151,9 @@ func (x *Index) attachExports(f Facts) {
 // LocalImport identifies the source item for an inline import or a visible
 // import binding. Selecting obj.member does not bind member to the obj import.
 func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace) (Ref, bool) {
+	if item, ok := x.DirectImports[SourceLocation{Path: f.Path, Span: span}]; ok {
+		return item, true
+	}
 	if item, ok := f.Lexical.InlineImport(span); ok {
 		return item.Ref(f.Path), true
 	}

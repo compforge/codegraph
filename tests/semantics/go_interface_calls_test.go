@@ -72,3 +72,138 @@ func TestGoInterfaceArgumentCalls(t *testing.T) {
 		})
 	}
 }
+
+// +case=The same embedded declaration serves different instantiated
+// interfaces. An injection must agree with the receiver and every method.
+// +link=component://docs/languages.md#go
+func TestGoSDKInterfaceInjection(t *testing.T) {
+	docs := []codegraph.Document{
+		{Path: "api/service.go", Content: []byte(`package api
+ type Base[T any] interface{Run(T)}
+ type Service[T any] interface{Base[T];Close()}
+ type Other interface{Base[int]}
+ func Accept[T any](v Service[T]){}
+ func Poll(s Service[int]){s.Run(0)}
+ func Text(s Service[string]){s.Run("")}
+ func Independent(s Other){s.Run(0)}
+ `)},
+		{Path: "api/service_test.go", Content: []byte("package api;func TestPoll(s Service[int]){s.Run(0)};func TestText(s Service[string]){s.Run(\"\")}")},
+		{Path: "impl/worker.go", Content: []byte(`package impl
+ type Good struct{};func(*Good)Run(int){};func(*Good)Close(){}
+ type Worker struct{Good}
+ type Wrong struct{};func(Wrong)Run(string){};func(Wrong)Close(){}
+ type Missing struct{};func(Missing)Run(int){}
+ type Pointer struct{};func(*Pointer)Run(int){};func(*Pointer)Close(){}
+ `)},
+		{Path: "impl/setup.go", Content: []byte(`package impl
+ import "example.org/api"
+ func Setup(){api.Accept[int](&Worker{});api.Accept[int](Wrong{});api.Accept[int](Missing{});api.Accept[int](Pointer{})}
+ `)},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "interfaces", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{"Poll": true, "TestPoll": true}
+		for _, edge := range g.Relations() {
+			if edge.Kind != codegraph.Calls || edge.Confidence != codegraph.Speculative {
+				continue
+			}
+			from, _ := g.Node(edge.Source)
+			to, _ := g.Node(edge.Target)
+			if !want[from.Name] || to.QualifiedName != "Good.Run" || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "interface_argument" || edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != "impl/setup.go" {
+				t.Fatalf("%s %s -> %s %+v", level, from.Name, to.QualifiedName, edge)
+			}
+			checkDependencyEvidence(t, g, edge.ID)
+			delete(want, from.Name)
+		}
+		if len(want) != 0 {
+			t.Fatalf("%s missing injections %v", level, want)
+		}
+	}
+}
+
+// +case=Internal tests observe production injections for the same
+// instantiated interface. Test-only arguments cannot reach production.
+// +link=component://docs/languages.md#go
+func TestGoSDKInjectionViews(t *testing.T) {
+	docs := []codegraph.Document{
+		{Path: "p/prod.go", Content: []byte(`package p
+ type Sink[T any] interface{ Send(T) }
+ func Accept[T any](s Sink[T]){}
+ type Item struct{}
+ type Other struct{}
+ type Impl struct{}
+ func(Impl) Send(func(struct{Payload *Item})){}
+ func Inject(Sink[func(struct{Payload *Item})]){}
+ func Boot(){Inject(Impl{})}
+ func Work(s Sink[func(struct{Payload *Item})]){s.Send(nil)}
+ `)},
+		{Path: "p/prod_test.go", Content: []byte(`package p
+ import "example.org/other"
+ type Alias = Item
+ type Defined Item
+ type Mock struct{}
+ func(Mock) Send(func(struct{Payload *Item})){}
+ func Setup(){Inject(Mock{})}
+ func TestWork(s Sink[func(struct{Payload *Alias})]){s.Send(nil)}
+ func TestOther(s Sink[func(struct{Payload *Other})]){s.Send(nil)}
+ func TestExternal(s Sink[*Alias]){s.Send(nil)}
+ func TestDistinct(s Sink[*other.Item]){s.Send(nil)}
+ func TestDefined(s Sink[*Defined]){s.Send(nil)}
+ func TestReader(s Sink[interface{Read(map[*Alias]chan [2][]Item) *Alias}]){s.Send(nil)}
+ `)},
+		{Path: "other/item.go", Content: []byte("package other; type Item struct{}")},
+		{Path: "provider/boot.go", Content: []byte(`package provider
+ import "example.org/p"
+ type External struct{}
+ func(External) Send(*p.Item){}
+ type Nested struct{}
+ func(Nested) Send(func(struct{Payload *p.Other})){}
+ type Reader struct{}
+ func(Reader) Send(interface{Read(map[*p.Item]chan [2][]p.Item) *p.Item}){}
+ func Boot(){
+  p.Accept[*p.Item](External{})
+  p.Accept[func(struct{Payload *p.Other})](Nested{})
+  p.Accept[interface{Read(map[*p.Item]chan [2][]p.Item) *p.Item}](Reader{})
+ }
+ `)},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "views", docs, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]codegraph.Confidence{
+			"Work Sink.Send": codegraph.Constrained, "Work Impl.Send": codegraph.Speculative,
+			"TestWork Sink.Send": codegraph.Constrained, "TestWork Impl.Send": codegraph.Speculative,
+			"TestWork Mock.Send": codegraph.Speculative, "TestOther Sink.Send": codegraph.Constrained,
+			"TestOther Nested.Send":  codegraph.Speculative,
+			"TestExternal Sink.Send": codegraph.Constrained, "TestExternal External.Send": codegraph.Speculative,
+			"TestDistinct Sink.Send": codegraph.Constrained, "TestDefined Sink.Send": codegraph.Constrained,
+			"TestReader Sink.Send": codegraph.Constrained, "TestReader Reader.Send": codegraph.Speculative,
+		}
+		for _, edge := range g.Relations() {
+			if edge.Kind != codegraph.Calls {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if target.Name != "Send" {
+				continue
+			}
+			source, _ := g.Node(edge.Source)
+			key := source.Name + " " + target.QualifiedName
+			if edge.Confidence != want[key] {
+				t.Fatalf("%s unexpected %s %s", level, key, edge.Confidence)
+			}
+			if edge.Confidence == codegraph.Speculative && (len(edge.Evidence) != 1 || edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != target.Location.Path) {
+				t.Fatal(edge)
+			}
+			delete(want, key)
+		}
+		if len(want) != 0 {
+			t.Fatalf("%s missing %v", level, want)
+		}
+	}
+}

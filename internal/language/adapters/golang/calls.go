@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
+func (c *checker) calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
 	files := g.Scope.Files
 	methods := methodsFor(g)
 	for _, name := range names {
@@ -17,6 +17,11 @@ func calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
 		for site, call := range g.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			app := c.applications[ir.SourceLocation{Path: name, Span: call.Span}]
+			if app.blocksTarget() {
+				site.Gap = "dynamic_call"
+				continue
 			}
 			supplement, err := resolveCallTargets(ctx, f, call, files, methods, g.Remaining(limit))
 			if err != nil {
@@ -32,7 +37,7 @@ func calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
 				}
 			} else if call.Blocked {
 				site.Gap = "dynamic_call"
-			} else if !call.Builtin {
+			} else if !app.fun.IsBuiltin() && (!call.Builtin || validType(app.fun.Type)) {
 				site.Gap = "unresolved_call"
 			}
 		}

@@ -1465,3 +1465,29 @@ func TestGoProjectionEvidence(t *testing.T) {
 	}
 	t.Fatal("missing members step")
 }
+
+// +case=A fresh language unit owns its package views. Reuse the same
+// source positions in concurrent compilations to expose shared SDK state.
+func TestGoSDKPackageViews(t *testing.T) {
+	for _, name := range []string{"Left", "Right"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src := "package p;func Use(){" + name + "(); OnlyTest()}"
+			c := startProgram(t, map[string]string{"api.go": "package p;func " + name + "(){}", "use.go": src, "api_test.go": "package p;func OnlyTest(){};func Verify(){" + name + "();OnlyTest()}"})
+			for _, step := range c.passes() {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if step.name != "calls" {
+					continue
+				}
+				prod, test := c.Calls["use.go"], c.Calls["api_test.go"]
+				if len(prod) != 2 || len(test) != 2 || len(prod[0].Targets) != 1 || len(prod[1].Targets) != 0 || len(test[0].Targets) != 1 || len(test[1].Targets) != 1 || test[1].Targets[0].Target.Path != "api_test.go" {
+					t.Fatal(prod, test)
+				}
+				return
+			}
+			t.Fatal("missing calls")
+		})
+	}
+}

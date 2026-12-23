@@ -22,7 +22,7 @@ type callbackRead struct {
 	key   string
 }
 
-func (r *callbackResolver) dispatch(paths []string, limit int) error {
+func (r *callbackResolver) dispatch(c *checker, paths []string, limit int) error {
 	g := r.graph
 	if len(g.ParameterInputs) == 0 && len(r.owners) == 0 {
 		return r.ctx.Err()
@@ -36,7 +36,7 @@ func (r *callbackResolver) dispatch(paths []string, limit int) error {
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
-			if site.Gap == "" {
+			if site.Gap == "" || c.applications[ir.SourceLocation{Path: path, Span: call.Span}].blocksTarget() {
 				continue
 			}
 			expr := f.Values.Values[call.Span]
@@ -134,7 +134,7 @@ func (r *callbackResolver) trace(q callbackRead) ([]ir.UseBinding, error) {
 			target = ir.DeclarationRef(q.Path, i)
 		}
 	case ir.ValueName:
-		if names := g.Names[q.SourceLocation].Targets; len(names) == 1 {
+		if names := g.Names[q.SourceLocation].Targets; len(names) == 1 && !g.Index.Entities[names[0].Ref].IsType() {
 			target = names[0].Ref
 		}
 	}

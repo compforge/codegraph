@@ -98,6 +98,7 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 		{"cross-file-map", "", "M{Key: Key}", "package app; type M map[int]int", codegraph.Constant, "Key"},
 		{"cross-file-struct", "", "S{Key: Key}", "package app; type S struct { Key int }", codegraph.Field, "Key"},
 		{"cross-file-alias", "type A = S", "A{Key: Key}", "package app; type S struct { Key int }", codegraph.Field, "Key"},
+		{"promoted", "type Base struct{Key int};type S struct{Base}", "S{Key: Key}", "", "", ""},
 		{"unknown", "", "Missing{Key: Key}", "", "", ""},
 		{"cycle", "type S A; type A S", "S{Key: Key}", "", "", ""},
 		{"anonymous", "", "struct{ Key int }{Key: Key}", "", "", ""},

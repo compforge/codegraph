@@ -12,7 +12,7 @@ func TestExplicitTypeRelations(t *testing.T) {
 		path, source        string
 		extends, implements int
 	}{
-		{"main.go", `package app; type Base interface{Run()}; type Child interface{Base}; type Box struct{};func (Box) Run(){}`, 1, 1},
+		{"main.go", `package app; type Base interface{Run()}; type Child interface{Base}; type Box struct{};func (Box) Run(){}`, 1, 2},
 		{"main.py", "class Base: pass\nclass Other: pass\nclass Child(Base, Other): pass\n", 2, 0},
 		{"main.js", "class Base {}\nclass Child extends Base {}", 1, 0},
 		{"main.ts", "interface Base {}\ninterface Other {}\ninterface Child extends Base, Other {}\nclass Parent {}\nclass Box extends Parent implements Base, Other {}", 3, 2},
@@ -340,4 +340,53 @@ func TestNestedTypeRelationOwner(t *testing.T) {
 	if count != 1 {
 		t.Fatal(g.Relations(), report)
 	}
+}
+
+// +case=An embedded requirement belongs to its original declaration, as
+// does a promoted implementation, even when one uses an imported alias.
+// +link=component://docs/languages.md#go
+func TestGoSDKMethodSets(t *testing.T) {
+	checkContracts(t, []codegraph.Document{
+		{Path: "go.mod", Content: []byte("module example.org/app\n")},
+		{Path: "domain/key.go", Content: []byte("package domain;type Key string")},
+		{Path: "app/store.go", Content: []byte(`package app
+ import d "example.org/app/domain"
+ type Alias=d.Key
+ type Required interface{Read(map[string][]*Alias)}
+ type Store interface{Required}
+ type Empty interface{}
+ type Constraint interface{~int;Required}
+ type Generic[T any] interface{Read(T)}
+ type StillMissing interface{Unavailable;Required}
+ `)},
+		{Path: "app/workers.go", Content: []byte(`package app
+ import "example.org/app/domain"
+ type Base struct{}
+ func(*Base) Read(map[string][]*domain.Key){}
+ type Outer struct{*Base}
+ type Wrong struct{}
+ func(Wrong) Read(map[string][]domain.Key){}
+ type Other[T any] struct{}
+ func(Other[T]) Read(map[string][]*domain.Key){}
+ var Unrelated Missing
+ `)},
+	}, map[string]string{
+		"Base implements Required":           "pointer_method_set",
+		"Base implements Store":              "pointer_method_set",
+		"Outer implements Required":          "value_method_set",
+		"Outer implements Store":             "value_method_set",
+		"Base.Read implements Required.Read": "method_signature",
+	})
+}
+
+func TestGoSDKPartialMethodMismatch(t *testing.T) {
+	checkContracts(t, []codegraph.Document{{Path: "app.go", Content: []byte(`package app
+ type I interface{Save([]Missing,int)}
+ type A struct{};func(A)Save([]Missing,string){}
+ type B struct{};func(B)Save([]Missing){}
+ type C struct{};func(C)Save([]Missing,...int){}
+ type D struct{};func(D)Save(map[int]Missing,int){}
+ type J interface{Put(map[int]Missing)}
+ type E struct{};func(E)Put(map[string]Missing){}
+ `)}}, nil)
 }

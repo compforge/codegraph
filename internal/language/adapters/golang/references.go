@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for _, i := range g.MemberUses[path] {
@@ -23,14 +23,21 @@ func references(ctx context.Context, g *ir.Graph, paths []string, limit int) err
 				return err
 			}
 		}
-		// +spec=A Go callee bound to a single type denotes a conversion.
+		// +spec=Classify the entire callee before consulting fallback name bindings.
 		// +link=component://docs/languages.md#go
 		for _, call := range f.Calls {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			b := g.CalleeAt(path, call.CalleeSpan())
-			if b != nil && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType() {
+			app := c.applications[ir.SourceLocation{Path: path, Span: call.Span}]
+			if b == nil && app.fun.IsType() {
+				if g.Conversions == nil {
+					g.Conversions = map[ir.SourceLocation]bool{}
+				}
+				g.Conversions[ir.SourceLocation{Path: path, Span: call.Span}] = true
+			}
+			if b != nil && (app.fun.IsType() || !validType(app.fun.Type) && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType()) {
 				b.Operation = ir.TypeConversion
 			}
 		}

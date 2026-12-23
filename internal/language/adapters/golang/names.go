@@ -2,6 +2,7 @@ package golang
 
 import (
 	"context"
+	"go/types"
 	"path"
 	"strings"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func names(ctx context.Context, result *ir.Graph, names []string, limit int) error {
+func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, limit int) error {
 	files, ns := result.Scope.Files, &NamespaceIndex{Index: result.Index}
 	bind := func(path string, ordinal int, targets []Ref, c ir.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
@@ -30,7 +31,23 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 			}
 			targets := []Ref{}
 			confidence, basis := ir.Constrained, "lexical_name"
-			if usage(r.Extension).Key != nil {
+			site := ir.SourceLocation{Path: name, Span: r.Span}
+			obj := c.uses[site]
+			if r.Member || c.rejected[site] || c.selected[site] != nil {
+				result.DeferSelector(name, ordinal)
+				continue
+			}
+			if key, known := c.keys[site]; known {
+				if key.field {
+					if key.target.IsDeclaration() {
+						targets = append(targets, key.target)
+					}
+					if err := bind(name, ordinal, targets, ir.Constrained, "composite_field", "writes"); err != nil {
+						return err
+					}
+					continue
+				}
+			} else if usage(r.Extension).Key != nil {
 				var ordinary bool
 				var err error
 				targets, ordinary, err = goCompositeKeyTargets(ctx, f, r, files, ns, result.Remaining(limit))
@@ -44,7 +61,36 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 					continue
 				}
 			}
-			if r.Member || len(usage(r.Extension).Receivers) > 0 || r.Receiver != "" && len(imports[r.Receiver]) == 0 {
+			if obj != nil {
+				if _, ok := obj.(*types.PkgName); ok || obj.Pkg() == nil {
+					continue
+				}
+				ref := c.decls[obj.Pos()]
+				if !ref.IsDeclaration() {
+					continue
+				}
+				if ref.Path == name {
+					confidence, basis = ir.Exact, "lexical_binding"
+				} else if result.Index.Roots[ref.Path] != result.Index.Roots[name] {
+					basis = "imported_name"
+				}
+				operation := r.UseKind()
+				if _, isType := obj.(*types.TypeName); isType {
+					if operation != ir.CallTargetUse {
+						operation = pkg.UsesType
+					}
+					if err := result.BindName(site, ir.NameBinding{Targets: []bindingTarget{{Ref: ref, Confidence: confidence}}}, limit); err != nil {
+						return err
+					}
+				} else if operation == pkg.UsesType {
+					operation = pkg.Reads
+				}
+				if err := bind(name, ordinal, []Ref{ref}, confidence, basis, operation); err != nil {
+					return err
+				}
+				continue
+			}
+			if r.Receiver != "" && len(imports[r.Receiver]) == 0 {
 				result.DeferSelector(name, ordinal)
 				continue
 			}
@@ -54,7 +100,7 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 					targets = append(targets, ir.SourceRef(name, target))
 					confidence, basis = "exact", "lexical_binding"
 				}
-			} else if r.Receiver != "" && f.Language == "go" {
+			} else if r.Receiver != "" {
 				for _, targetPath := range imports[r.Receiver] {
 					for i, d := range files[targetPath].Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name && exported(d.Name) {
@@ -63,14 +109,9 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 					}
 				}
 				basis = "imported_name"
-			} else if r.Receiver == "" {
+			} else {
 				for _, targetPath := range ns.ScopeFiles(f) {
 					target := files[targetPath]
-					// Go package scope can cross files. Other languages stay file-local until
-					// explicit module bindings are resolved; never pair across languages.
-					if targetPath != name && (f.Language != "go" || target.Language != "go" || path.Dir(targetPath) != path.Dir(name) || target.Package != f.Package || strings.HasSuffix(targetPath, "_test.go") && !strings.HasSuffix(name, "_test.go")) {
-						continue
-					}
 					for i, d := range target.Declarations {
 						if d.Parent == -1 && d.Receiver == "" && d.Name == r.Name {
 							targets = append(targets, ir.SourceRef(targetPath, i))
@@ -80,7 +121,7 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 			}
 			// Imported module identifiers are not declaration references themselves.
 			moduleName := r.Receiver == "" && len(imports[r.Name]) > 0
-			if f.Language == "go" && r.Receiver == "" {
+			if r.Receiver == "" {
 				for _, imp := range f.Imports {
 					alias := imp.Alias
 					if alias == "" {
@@ -102,7 +143,21 @@ func names(ctx context.Context, result *ir.Graph, names []string, limit int) err
 			if _, ok := result.Names[site]; ok {
 				return nil
 			}
-			refs := functionTargets(f, result.CalleeAt(name, at), symbol, qualifier, imports, ns)
+			var refs []Ref
+			if c.rejected[site] || c.selected[site] != nil {
+				return nil
+			}
+			if obj := c.uses[site]; obj != nil {
+				fn, ok := obj.(*types.Func)
+				if !ok || fn.Signature().Recv() != nil {
+					return nil
+				}
+				if ref := c.decls[fn.Origin().Pos()]; ref.IsDeclaration() {
+					refs = []Ref{ref}
+				}
+			} else {
+				refs = functionTargets(f, result.CalleeAt(name, at), symbol, qualifier, imports, ns)
+			}
 			if len(refs) == 0 {
 				return nil
 			}

@@ -96,3 +96,38 @@ func TestGoSharedReceiverHints(t *testing.T) {
 		}
 	}
 }
+
+// +case=A test view shares the production syntax, never its checked
+// package. Repeated queries reuse the same package even after an error.
+func TestGoSDKViewCache(t *testing.T) {
+	ctx := t.Context()
+	files := map[string]Facts{}
+	for path, src := range map[string]string{"a.go": "package p;var X Missing", "a_test.go": "package p;type Missing int"} {
+		f, err := Extract(ctx, Facts{Path: path, Language: "go", Source: []byte(src)}, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = f
+	}
+	scope := ir.NewBuildScope(files, "")
+	org, err := (Adapter{}).Organize(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newChecker()
+	c.ctx, c.index = ctx, ir.NewIndex(files)
+	c.index.RegisterEntities(org)
+	for _, e := range org.Edges {
+		c.index.Add(e)
+	}
+	view := packageView{root: org.Roots["a.go"]}
+	prod := c.check(view)
+	if prod == nil || c.check(view) != prod || prod.Scope().Lookup("Missing") != nil {
+		t.Fatal("missing or contaminated production package")
+	}
+	view.tests = true
+	tests := c.check(view)
+	if tests == nil || c.check(view) != tests || tests == prod || tests.Scope().Lookup("Missing") == nil || len(c.files) != 2 {
+		t.Fatal("test view did not reuse production syntax")
+	}
+}

@@ -145,6 +145,7 @@ type TypeRelation struct {
 	Owner                     int
 	Blocked                   bool
 	Name, Module, Kind, Basis string
+	Operand                   Span // name token within an applied or qualified base
 	Span
 }
 
@@ -208,6 +209,7 @@ type Facts struct {
 	Imports                 []Import
 	Calls                   []Call
 	References              []Reference
+	Predeclared             []Reference // deferred until package-wide shadowing is known
 	localNames              map[Span]int
 	TypeRelations           []TypeRelation
 	ResourceReferences      []ResourceReference

@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"go/types"
 	"path"
 	"slices"
 	"strconv"
@@ -12,17 +13,31 @@ import (
 
 // PackageIndex preserves actual local package names when an external path
 // has the same basename but a different package declaration.
-type PackageIndex map[string][]string
+type PackageIndex struct {
+	names   map[string][]string
+	shadows map[packageNameKey]bool
+}
+type packageNameKey struct {
+	dir, pkg, name string
+	tests          bool
+}
 
 func NewPackageIndex(files map[string]ir.Facts) PackageIndex {
-	packages := PackageIndex{}
+	packages := PackageIndex{names: map[string][]string{}, shadows: map[packageNameKey]bool{}}
 
 	for p, f := range files {
-		if f.Language == "go" && f.Package != "" && !strings.HasSuffix(p, "_test.go") {
-			dir := path.Dir(p)
-			if !slices.Contains(packages[dir], f.Package) {
-				packages[dir] = append(packages[dir], f.Package)
+		if f.Language != "go" || f.Package == "" {
+			continue
+		}
+		dir := path.Dir(p)
+		tests := strings.HasSuffix(p, "_test.go")
+		for _, d := range f.Declarations {
+			if d.Parent < 0 && d.Receiver == "" && types.Universe.Lookup(d.Name) != nil {
+				packages.shadows[packageNameKey{dir, f.Package, d.Name, tests}] = true
 			}
+		}
+		if !tests && !slices.Contains(packages.names[dir], f.Package) {
+			packages.names[dir] = append(packages.names[dir], f.Package)
 		}
 	}
 	return packages
@@ -31,6 +46,36 @@ func NewPackageIndex(files map[string]ir.Facts) PackageIndex {
 type externalUses struct {
 	ir.ExternalImports
 	names map[string]bool
+}
+
+// +spec=Retain potentially shadowed predeclared names for the SDK without
+// counting every use of int or nil as a repository lookup. Do not append
+// into a shared extraction slice when new package documents arrive.
+func (packages PackageIndex) References(f Facts, resolution ir.ResolutionContext) []Reference {
+	if len(f.Predeclared) == 0 {
+		return f.References
+	}
+	imports := map[string]bool{}
+	for _, imp := range f.Imports {
+		if imp.Alias != "" {
+			imports[imp.Alias] = true
+			continue
+		}
+		if dir, ok := resolution.GoImportDir(imp.Path); ok {
+			for _, name := range packages.names[dir] {
+				imports[name] = true
+			}
+		}
+	}
+	refs := slices.Clip(f.References)
+	dir := path.Dir(f.Path)
+	for _, r := range f.Predeclared {
+		k := packageNameKey{dir: dir, pkg: f.Package, name: r.Name}
+		if imports[r.Name] || packages.shadows[k] || strings.HasSuffix(f.Path, "_test.go") && packages.shadows[packageNameKey{dir, f.Package, r.Name, true}] {
+			refs = append(refs, r)
+		}
+	}
+	return refs
 }
 
 // +spec=All supplied Go modules participate, including modules other than the importing file's owner.
@@ -49,7 +94,7 @@ func (packages PackageIndex) ExternalUses(f Facts, resolution ir.ResolutionConte
 		if dir, ok := resolution.GoImportDir(imp.Path); ok {
 			local[name] = true
 			if imp.Alias == "" {
-				for _, pkg := range packages[dir] {
+				for _, pkg := range packages.names[dir] {
 					local[pkg] = true
 				}
 			}

@@ -94,8 +94,8 @@ out=$(mktemp -d)
 (cd "$candidate" && GOWORK=off go run "$probe" -base "$out/base.json") > "$out/candidate.json"
 ```
 
-Report passed/total by group and level, missing targets, unexpected or
-duplicate targets, and wrong confidence. The final case flag supplies
+Report passed/total for ordinary, nested, merged, contracts and dispatch by group and level, missing targets, unexpected or
+duplicate targets, and wrong confidence. The contracts and dispatch groups exercise the complete method set and observed literal injection, including pointer-only, promoted, embedded, incomplete and incompatible methods. For result fixtures the final case flag supplies
 `Missing` only. Written `Factory` types remain unresolved. Inspect `Added`
 and `Resolved` findings even in failing cases. A case can improve and
 regress at once. A baseline records existing gaps. Comparison exits nonzero

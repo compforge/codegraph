@@ -156,11 +156,12 @@ func extractGoTypeRelations(f *Facts, file *ast.File, fset *token.FileSet) {
 			}
 			span := Span{Start: fset.Position(field.Pos()).Offset, End: fset.Position(field.End()).Offset}
 			name, module := goTypeHint(field.Type)
-			if name == "" {
+			id := operandName(field.Type)
+			if name == "" || id == nil {
 				f.Issues = append(f.Issues, Issue{Code: "unsupported_type_relation", Message: "interface type terms are not base-interface bindings", Subject: "relations", Relation: "extends", Span: span})
 				continue
 			}
-			f.TypeRelations = append(f.TypeRelations, TypeRelation{Owner: owner, Name: name, Module: module, Kind: "extends", Basis: "interface_embedding", Span: span})
+			f.TypeRelations = append(f.TypeRelations, TypeRelation{Operand: (goBindings{fset: fset}).at(id), Owner: owner, Name: name, Module: module, Kind: "extends", Basis: "interface_embedding", Span: span})
 		}
 		return true
 	})
