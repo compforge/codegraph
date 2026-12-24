@@ -8,6 +8,14 @@ import (
 )
 
 func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	return r.ResolveCalls(ctx, g, paths, limit, func(_ ir.SourceLocation, site *ir.CallSite, proofs []ir.UseBinding) error {
+		return g.BindCall(site, limit, proofs...)
+	})
+}
+
+// ResolveCalls separates classification from publication when the adapter
+// must check assignments before accepting a selected declaration.
+func (r Rules) ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, limit int, accept func(ir.SourceLocation, *ir.CallSite, []ir.UseBinding) error) error {
 	files := g.Scope.Files
 	ns := &NamespaceIndex{g.Index, r.Policy}
 	resolver := newCallableResolver(ctx, g)
@@ -32,7 +40,7 @@ func (r Rules) Calls(ctx context.Context, g *ir.Graph, paths []string, limit int
 				return err
 			}
 			if len(proofs) > 0 {
-				if err := g.BindCall(site, limit, proofs...); err != nil {
+				if err := accept(ir.SourceLocation{Path: path, Span: call.Span}, site, proofs); err != nil {
 					return err
 				}
 				continue

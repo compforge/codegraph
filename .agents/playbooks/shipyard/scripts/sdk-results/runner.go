@@ -29,7 +29,7 @@ func run(before report, compare bool, language string) (report, bool) {
 		suites = append(suites, ordinary, nested, merged, methods, callbacks, genericDispatch, callValidity)
 	}
 	if language == "typescript" || language == "all" {
-		suites = append(suites, typeScriptContracts, typeScriptCallables)
+		suites = append(suites, typeScriptContracts, typeScriptCallables, typeScriptMembers)
 	}
 	if len(suites) == 0 {
 		fail("unknown language " + language)

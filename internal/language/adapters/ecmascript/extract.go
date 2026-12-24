@@ -8,6 +8,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/frontend/syntax"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -34,6 +35,18 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 		owner = d.functionExpression(n, owner)
 	case ast.KindObjectLiteralExpression:
 		d.objectLiteral(n)
+	case ast.KindBindingElement, ast.KindElementAccessExpression:
+		if d.bodies != nil {
+			if recv, key := tsprogram.MemberOperand(n); recv != nil {
+				at, kind := d.span(key), ir.NameUse
+				if ast.IsElementAccessExpression(n) && ast.IsAssignmentTarget(n) {
+					kind = pkg.Writes
+				}
+				d.f.References = append(d.f.References, ir.Reference{Owner: owner, Span: at, Name: key.Text(), Kind: kind, Member: true, Receiver: d.text(recv), ComputedReceiver: true})
+				d.f.MemberReceivers[at] = d.span(recv)
+			}
+		}
+		owner = d.declaration(n, scope, owner)
 	case ast.KindHeritageClause:
 		d.heritage(n, owner)
 	case ast.KindBlock, ast.KindForStatement, ast.KindForOfStatement, ast.KindForInStatement, ast.KindCatchClause:
@@ -206,6 +219,9 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		if owner >= 0 {
 			decl.QualifiedName = d.f.Declarations[owner].QualifiedName + "." + text
 		}
+		if ast.IsBindingElement(n) && d.bodies != nil {
+			decl.ImmutableBinding = ast.IsVarConst(ast.GetRootDeclaration(n))
+		}
 		if ast.IsVariableDeclaration(n) {
 			decl.ImmutableBinding = ast.IsVarConst(n)
 			if v := n.Initializer(); v != nil && (ast.IsArrowFunction(v) || ast.IsFunctionExpression(v)) {
@@ -228,7 +244,7 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 				} else if ast.IsSetAccessorDeclaration(n) {
 					decl.Accessor = "set"
 				}
-				decl.ReplaceableMethod = ast.IsMethodDeclaration(n)
+				decl.ReplaceableMethod = ast.IsMethodDeclaration(n) || d.bodies != nil && ast.IsMethodSignatureDeclaration(n)
 			}
 		}
 		d.comments(n, &decl)
@@ -275,6 +291,9 @@ func (d *Dialect) computedReceiver(n *ast.Node) bool {
 
 func (d *Dialect) reference(n *ast.Node, owner int) {
 	p := n.Parent
+	if d.bodies != nil && ast.IsBindingElement(p) && p.AsBindingElement().PropertyName == n {
+		return
+	}
 	if ast.IsDeclarationNameOrImportPropertyName(n) && !ast.IsShorthandPropertyAssignment(p) {
 		return
 	}
@@ -357,6 +376,10 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 		var args []Span
 		for _, arg := range inv.Arguments {
 			if arg.Spread {
+				if d.f.Values.SpreadPrefixes == nil {
+					d.f.Values.SpreadPrefixes = map[Span][]Span{}
+				}
+				d.f.Values.SpreadPrefixes[c.Span] = args
 				args = nil
 				break
 			}

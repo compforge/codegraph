@@ -18,6 +18,7 @@ func Describe(language string) adapters.Capability {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
 		cap.Limitations = append(cap.Limitations,
 			"Method contracts require explicit heritage, unique source declarations and a checked, assignable signature.",
+			"Object destructuring and member dispatch require static keys. Ordered stores require a stable receiver in the same body.",
 			"Callback dispatch requires stable operands at every observed direct call. Factory results require a complete synchronous return summary.",
 		)
 	}

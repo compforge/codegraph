@@ -56,6 +56,10 @@ type callableResolver struct {
 // A copy reads its source at the assignment, before later writes. Only
 // reaching definitions can authorize following mutable initializers.
 func (r *callableResolver) copies(at ir.SourceLocation) ([]bindingTarget, error) {
+	decl := r.graph.Names[at].ValueSite
+	if v := r.graph.Scope.Files[at.Path].Values; v != nil && decl.Path == at.Path && v.CapturedWrites[decl.Span] {
+		return nil, nil
+	}
 	sites := r.graph.ValueSources(at)
 	if len(sites) == 0 {
 		// An immutable alias may live outside this CFG, e.g. an exported constant.
@@ -113,6 +117,10 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error
 		// A namespace selector can be copied just like a named import.
 		// Only the module binder supplies a name for a qualified operand.
 		name := r.graph.Names[at]
+		if expr.Op == ir.MemberValue && flow.MemberWrites != nil && len(name.Targets) == 0 {
+			// Member stores require the adapter's own complete source proof.
+			return nil, nil
+		}
 		if len(name.Targets) <= 1 {
 			targets = functions(r.graph, name)
 			if len(targets) == 0 {

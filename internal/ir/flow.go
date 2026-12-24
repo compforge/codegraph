@@ -51,8 +51,9 @@ type FlowEdge struct {
 // FlowVariable is local to one execution. Scope distinguishes lexical
 // bindings that coexist within the same execution, such as block locals.
 type FlowVariable struct {
-	Name  string
-	Scope int
+	Name     string
+	Scope    int
+	Receiver Span // Stable receiver of a property slot, empty for lexical names.
 }
 
 // Guard ties a class operand to the binding tested on a branch.

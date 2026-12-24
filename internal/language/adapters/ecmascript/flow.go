@@ -11,26 +11,30 @@ import (
 type flowReader struct {
 	*Dialect
 	reassigned map[Span]bool
+	origins    map[Span]ir.ObjectOrigin
+	parameters map[Span]bool
+	keys       map[string]bool
+	body       Span
+	seeds      []ir.FlowAction
+	slots      map[ir.FlowVariable]Span
+	uncertain  bool
 }
 
 func (d *Dialect) projectFlow() {
-	r := flowReader{Dialect: d, reassigned: map[Span]bool{}}
+	v := d.f.Values
+	v.MemberWrites = map[Span]ir.MemberStore{}
+	v.Origins = map[Span]ir.ObjectOrigin{}
+	v.MemberRoots = map[Span]Span{}
+	v.MemberPaths = map[Span]ir.MemberPath{}
+	v.Evaluations = map[Span]ir.Evaluation{}
+	v.CapturedWrites = map[Span]bool{}
+	r := flowReader{Dialect: d, reassigned: map[Span]bool{}, origins: v.Origins,
+		parameters: map[Span]bool{}, keys: map[string]bool{},
+		slots: map[ir.FlowVariable]Span{}, body: d.span(d.file.AsNode())}
+	r.indexWrites(d.file.AsNode())
 	d.f.StructuredFlow = ir.StructuredFlow{{}}
 	actions := r.actions(nil, d.file.AsNode())
-	d.f.StructuredFlow[0].Actions = actions
-	v := d.f.Values
-	for site := range r.reassigned {
-		// A captured write can execute outside the defining body's CFG.
-		delete(v.WriteSources, site)
-		delete(v.Values, site)
-	}
-	for _, params := range v.ParameterSites {
-		for slot, entry := range params {
-			if r.reassigned[entry] {
-				params[slot] = Span{}
-			}
-		}
-	}
+	d.f.StructuredFlow[0].Actions = append(r.seeds, actions...)
 	for i, decl := range d.f.Declarations {
 		if decl.Kind == "variable" && r.reassigned[decl.NameSpan] {
 			d.f.Declarations[i].Callable = false
@@ -56,23 +60,12 @@ func (r *flowReader) binding(n *ast.Node) Span {
 	return Span{}
 }
 
-func (r *flowReader) mutate(site Span, key string) {
-	if site.End == 0 {
-		return
-	}
-	v := r.f.Values
-	if v.MutatedMembers == nil {
-		v.MutatedMembers = map[Span]map[string]bool{}
-	}
-	if v.MutatedMembers[site] == nil {
-		v.MutatedMembers[site] = map[string]bool{}
-	}
-	v.MutatedMembers[site][key] = true
-}
-
 // +spec=The TypeScript this parameter occupies no runtime argument slot.
 // Unmodeled binding patterns still consume one. A rest value is an array.
 func (r *flowReader) function(n *ast.Node) {
+	nested := *r
+	r = &nested
+	r.body, r.seeds, r.slots, r.uncertain = r.span(n), nil, map[ir.FlowVariable]Span{}, false
 	body := ir.FlowBody{ResultSite: r.bodies[n], DeclaredResult: n.Type() != nil, Async: ast.IsAsyncFunction(n)}
 	if n.BodyData().AsteriskToken != nil {
 		body.ResultSite = Span{}
@@ -88,6 +81,8 @@ func (r *flowReader) function(n *ast.Node) {
 		var entry Span
 		if ast.IsIdentifier(p.Name()) && p.AsParameterDeclaration().DotDotDotToken == nil {
 			entry = r.span(p.Name())
+			r.origins[entry] = ir.ObjectOrigin{Root: entry}
+			r.parameters[entry] = true
 			body.Actions = r.access(body.Actions, p.Name(), ir.StoreName)
 		}
 		params = append(params, entry)
@@ -99,6 +94,7 @@ func (r *flowReader) function(n *ast.Node) {
 	if !ast.IsBlock(n.Body()) {
 		body.Actions = append(body.Actions, ir.FlowJump{Kind: ir.Return, Result: r.span(n.Body())})
 	}
+	body.Actions = append(r.seeds, body.Actions...)
 	r.f.StructuredFlow = append(r.f.StructuredFlow, body)
 }
 
@@ -123,10 +119,11 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 		})
 	case ast.KindTryStatement:
 		s := n.AsTryStatement()
-		a := &ir.FlowTry{Body: r.actions(nil, s.TryBlock), Finally: r.actions(nil, s.FinallyBlock)}
+		a := &ir.FlowTry{Body: r.actions(nil, s.TryBlock)}
 		if s.CatchClause != nil {
 			a.Handlers = []ir.FlowHandler{{CatchAll: true, Body: r.actions(nil, s.CatchClause)}}
 		}
+		a.Finally = r.actions(nil, s.FinallyBlock)
 		return append(out, a)
 	case ast.KindReturnStatement, ast.KindThrowStatement:
 		jump := ir.FlowJump{Kind: ir.Throw}
@@ -140,13 +137,48 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	case ast.KindForOfStatement, ast.KindForInStatement, ast.KindForStatement, ast.KindDoStatement, ast.KindWhileStatement, ast.KindSwitchStatement:
 		// An unmodeled transfer must not certify a complete return summary.
 		out = append(out, ir.FlowInvalidation{MayJump: true})
+		prev := r.uncertain
+		r.uncertain = true
+		defer func() { r.uncertain = prev }()
+	case ast.KindBinaryExpression:
+		b := n.AsBinaryExpression()
+		switch b.OperatorToken.Kind {
+		case ast.KindAmpersandAmpersandToken, ast.KindBarBarToken, ast.KindQuestionQuestionToken:
+			return append(out, &ir.FlowBranch{Condition: &ir.BranchCondition{Site: r.span(b.Left), Actions: r.actions(nil, b.Left)}, Yes: r.actions(nil, b.Right)})
+		case ast.KindEqualsToken:
+			left := ast.SkipOuterExpressions(b.Left, ast.OEKAll)
+			if ast.IsIdentifier(left) {
+				out = r.actions(out, b.Right)
+				if !r.uncertain {
+					r.write(r.span(left), r.span(b.Right))
+				}
+				return r.access(out, left, ir.StoreName)
+			}
+			if ast.IsPropertyAccessExpression(left) || ast.IsElementAccessExpression(left) {
+				out = r.receiver(out, left)
+				out = r.actions(out, b.Right)
+				if !r.uncertain {
+					r.write(r.span(left), r.span(b.Right))
+				}
+				out = r.member(out, r.span(left), ir.StoreName)
+				r.recordAssignment(n, left, b.Right)
+				return out
+			}
+		}
 	case ast.KindVariableDeclaration:
+		if ast.IsObjectBindingPattern(n.Name()) && n.Initializer() != nil {
+			out = r.actions(out, n.Initializer())
+			return r.destructure(out, n.Name(), r.span(n.Initializer()))
+		}
 		if ast.IsIdentifier(n.Name()) {
 			name := n.Name()
 			if x := n.Initializer(); x != nil {
 				out = r.actions(out, x)
 				at, input := r.span(name), r.span(x)
-				v.RecordWrite(at, input, v.Values[input])
+				r.write(at, input)
+				if !r.reassigned[at] {
+					r.origins[at] = r.origins[input]
+				}
 				if ast.IsVarConst(n) {
 					v.Values[at] = ir.ValueExpr{Op: ir.AliasValue, Input: input}
 				}
@@ -158,8 +190,11 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 			return out
 		}
 		if ast.IsAssignmentTarget(n) {
-			r.reassigned[r.binding(n)] = true
 			return r.access(out, n, ir.StoreName)
+		}
+		site := r.binding(n)
+		if !r.reassigned[site] {
+			r.origins[r.span(n)] = r.origins[site]
 		}
 		v.Values[r.span(n)] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text()}
 		return r.access(out, n, ir.LoadName)
@@ -174,26 +209,37 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 			Yes:       r.actions(nil, c.WhenTrue),
 			No:        r.actions(nil, c.WhenFalse),
 		})
+	case ast.KindNewExpression:
+		r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
 	case ast.KindObjectLiteralExpression:
+		r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
 		v.Values[r.span(n)] = ir.ValueExpr{Op: ir.ObjectValue}
 	case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
-		key := ""
-		if ast.IsPropertyAccessExpression(n) {
-			key = n.Name().Text()
-			v.Values[r.span(n)] = ir.ValueExpr{Op: ir.MemberValue, Name: key, Selector: r.span(n.Name()), Input: r.span(n.Expression())}
+		out = r.receiver(out, n)
+		kind := ir.LoadName
+		if memberWrite(n) {
+			kind = ir.StoreName
 		}
-		if ast.IsAssignmentTarget(n) || ast.IsDeleteExpression(n.Parent) {
-			site := r.binding(n.Expression())
-			if site.End == 0 {
-				site = r.span(n.Expression())
-			}
-			r.mutate(site, key)
-		}
+		return r.member(out, r.span(n), kind)
 	default:
 		if ast.IsOuterExpression(n, ast.OEKParentheses|ast.OEKAssertions) {
+			out = r.actions(out, n.Expression())
+			r.origins[r.span(n)] = r.origins[r.span(n.Expression())]
 			v.Values[r.span(n)] = ir.ValueExpr{Op: ir.AliasValue, Input: r.span(n.Expression())}
+			return out
 		}
 	}
 	n.ForEachChild(func(child *ast.Node) bool { out = r.actions(out, child); return false })
+	if ast.IsCallExpression(n) {
+		// Invocation follows evaluation of the callee and all arguments.
+		direct := directStatement(n) && !ast.IsOptionalChain(n)
+		r.evaluated(r.span(n), ir.Evaluation{Direct: direct, Forwarder: direct && r.forwarder(n)})
+	}
 	return out
+}
+
+func (r *flowReader) evaluated(site Span, event ir.Evaluation) {
+	order := r.f.Values.Evaluations
+	event.Body, event.Ordinal = r.body, len(order)+1
+	order[site] = event
 }
