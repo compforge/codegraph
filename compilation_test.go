@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
@@ -163,7 +164,18 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			index := model.IR
+			// A call remains inspectable even when its local initializer is
+			// folded and its navigation node is excluded from the graph.
+			const path = "web/app.ts"
+			offset := strings.Index(string(files[path].Source), "Work()")
+			before := inspect.At(index, path, offset)
+			if len(before) != 1 || before[0].Form != Calls || before[0].Direct == nil || len(before[0].Bindings) != 1 || before[0].Bindings[0].Target.Path != "web/lib.ts" {
+				t.Fatalf("missing imported call: %+v", before)
+			}
 			for round, policy := range []*AdmissionPolicy{nil, AnalysisAdmission(), nil} {
+				query := inspect.At(index, path, offset)
+				*query[0].Direct = ir.Ref{}
+				query[0].Bindings[0].Target = ir.Ref{}
 				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Analysis.SelectionSteps)
 				if err != nil {
 					t.Fatal(err)
@@ -200,7 +212,9 @@ func TestSemanticProjectionReplay(t *testing.T) {
 						}
 					}
 				}
-
+				if after := inspect.At(index, path, offset); !reflect.DeepEqual(before, after) {
+					t.Fatalf("round %d changed semantic query: %+v", round, after)
+				}
 			}
 		})
 	}

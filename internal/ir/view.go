@@ -34,20 +34,46 @@ func detached[T any](p *T) *T {
 
 func (v View) Gaps() iter.Seq[Gap] { return slices.Values(v.gaps) }
 
+func (u Use) detached() Use {
+	u.Direct = detached(u.Direct)
+	u.Bindings = slices.Clone(u.Bindings)
+	for i, b := range u.Bindings {
+		u.Bindings[i].Location = detached(b.Location)
+	}
+	return u
+}
+
 // Uses includes unresolved sites and roles omitted from navigation at O1.
 func (v View) Uses(path string) iter.Seq[Use] {
 	return func(yield func(Use) bool) {
 		for _, u := range v.uses[path] {
-			u.Direct = detached(u.Direct)
-			u.Bindings = slices.Clone(u.Bindings)
-			for i, b := range u.Bindings {
-				u.Bindings[i].Location = detached(b.Location)
-			}
-			if !yield(u) {
+			if !yield(u.detached()) {
 				return
 			}
 		}
 	}
+}
+
+// UseSpans yields document-local IDs in analysis order without copying bindings.
+func (v View) UseSpans(path string) iter.Seq2[int, Span] {
+	return func(yield func(int, Span) bool) {
+		for id, u := range v.uses[path] {
+			_, _, span := v.Syntax(path, u.UseSite)
+			if !yield(id, span) {
+				return
+			}
+		}
+	}
+}
+
+// Use returns a detached use and its optional diagnostic for an ID from UseSpans.
+func (v View) Use(path string, id int) (Use, *Gap) {
+	u := v.uses[path][id]
+	var gap *Gap
+	if u.gapID != 0 {
+		gap = detached(&v.gaps[u.gapID-1])
+	}
+	return u.detached(), gap
 }
 
 func (v View) Syntax(path string, site UseSite) (string, string, Span) {

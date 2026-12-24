@@ -23,7 +23,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 				if ref.Path != "" {
 					code, detail = "resource_not_loaded", "resource target is not a supplied file Document: "+ref.Path
 				}
-				g.Gaps = append(g.Gaps, ir.Gap{Code: code, Reference: detail, Relation: "uses_resource", Path: f.Path, Span: ref.Span})
+				g.RecordUseGap(&u, ir.Gap{Code: code, Reference: detail, Relation: "uses_resource", Path: f.Path, Span: ref.Span})
 			} else {
 				u.Bindings = []ir.UseBinding{{Target: target, Roles: ir.RoleResource, Confidence: ir.Exact, Basis: ref.Basis}}
 			}

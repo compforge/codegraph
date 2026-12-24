@@ -13,7 +13,7 @@
 |---|---|---|
 | [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
-| `ir.View` | 本轮语义索引的只读视图，供 Selection 和 Emission 查询实体、依赖、导航记录和源码位置 | 同一份分析结果可以按不同准入策略重复使用 |
+| `ir.View` | 本轮语义索引的只读视图，供[位置查询](backend.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
@@ -39,7 +39,9 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 [Compile](../internal/pass/pipeline/compiler.go) 完成所有阶段并检查关系端点后，返回本轮统计和 [ir.View](../internal/ir/view.go)。
 视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
-例如，检查未解析的调用可按文件遍历 `Uses`，通过 `Syntax` 读取原文位置，通过 `Gaps` 读取缺口。
+按文件遍历 `Uses` 可以检查全部使用，通过 `Syntax` 读取原文位置。`UseSpans` 只扫描指定文件的范围，
+命中后再用 `Use` 复制该条记录和分析时关联的诊断。扫描返回的编号仅在当前视图的该文件内有效，
+与 `UseSite.Ordinal` 在原始语法表中的下标含义不同。
 生成导航节点时只需遍历 `Occurrences`，用其中的边编号回查同一份证据。补料重新编译，上一轮视图保持有效。
 
 语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
