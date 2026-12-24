@@ -15,17 +15,30 @@ type ValueFlow struct {
 	Values       map[Span]ValueExpr
 	// Alternatives retains every possible operand of a conditional expression.
 	Alternatives map[Span][]Span
-	// MutatedMembers records writes by binding site and property name.
-	// An empty name represents a write through an unknown key.
-	MutatedMembers map[Span]map[string]bool
+	// MemberWrites identifies assignment targets. MemberRoots normalizes
+	// stable object aliases to one allocation or parameter entry per body.
+	MemberWrites map[Span]MemberStore
+	MemberRoots  map[Span]Span
+	// Origins maps stable arguments and right-hand sides to their
+	// allocation or parameter entry, without exposing SDK objects.
+	Origins map[Span]ObjectOrigin
+	// MemberPaths retains the reads used to normalize a nested receiver.
+	MemberPaths map[Span]MemberPath
+	// Evaluations orders member reads and call effects within one execution.
+	// Only reads known to occur once on a fresh receiver can precede effects.
+	Evaluations map[Span]Evaluation
+	// Captured stores can run outside the defining control flow.
+	CapturedWrites map[Span]bool
 	Static         map[Span]bool
 	// ParameterSites preserves the entry definitions in positional order.
 	// Unmodeled patterns occupy their slot without supplying an identity.
 	ParameterSites map[Span][]Span
 	// FixedArity requires a one-to-one positional match for modeled signatures.
 	FixedArity bool
-	// Arguments keeps positional expression sites only until the first spread.
-	Arguments map[Span][]Span
+	// Arguments keeps complete positional operands. Prefixes before
+	// a spread can supply write effects but cannot prove invocation.
+	Arguments      map[Span][]Span
+	SpreadPrefixes map[Span][]Span
 	// CallbackNames identifies function operands for the callables pass.
 	CallbackNames []Span
 	// Literals retain property operands separately from declared object types.
@@ -33,6 +46,28 @@ type ValueFlow struct {
 	// ReceiverUses lists selectors which can take the address of a value
 	// unless member lookup proves they are field accesses.
 	ReceiverUses map[Span][]Span
+}
+
+type ObjectOrigin struct {
+	Root Span
+	Read Span
+}
+
+type MemberStore struct {
+	Setter bool // A sole unconditional assignment between simple parameters.
+}
+
+type MemberPath struct {
+	Store       Span // Candidate straight-line assignment supplying this object.
+	Receiver    Span // Read that supplied the receiver, including through aliases.
+	Initializer Span // An earlier member read stored in the literal field.
+}
+
+type Evaluation struct {
+	Body      Span
+	Ordinal   int
+	Direct    bool // Unconditional expression statement in the body.
+	Forwarder bool // Sole direct call passing parameters in a synchronous body.
 }
 
 // ObjectLiteral keeps written keys and their source ranges. The adapter

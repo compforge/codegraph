@@ -2,7 +2,8 @@
 
 > **当前 SDK 编译边界**
 > TS 和 TSX 的成员选择由 [SDK checker](compiler.md#编译器提供的接收者类型) 提供。
-> 下文有关泛型推导、条件类型、索引、迭代、回调、返回摘要、判别字段和跨调用成员写入的规则保留为历史设计和回归目标。
+> [属性中的函数值](#属性中的函数值)、[跨函数值流](#跨函数值流)和[返回值来源](#返回值来源)记录当前的调用证据。
+> 下文有关泛型推导、条件类型、索引、迭代、回调类型、返回类型摘要、判别字段和跨调用成员写入摘要的规则保留为历史设计和回归目标。
 > 当前实现通过[跨文件样例](../tests/semantics/checker_projection_test.go)验证 checker 选中的目标和三层图证据。
 > 共享层保留[类型组合](../internal/analysis/types/composition.go)、[替换](../internal/analysis/types/substitution.go)、
 > [实参槽位读取](../internal/analysis/types/projection.go)
@@ -1146,10 +1147,35 @@ saved().save()
 [调用解析](../internal/language/module/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
 显式构造器可以重新赋值，因此含构造器实现的类暂不使用这条初始化证据。
 
-对 `task.execute = refresh` 后的 `task.execute()`，写入和调用是独立的使用位置。
-声明绑定本身无法证明赋入的函数在调用时仍然可达。当前共享层没有跨语句或跨函数的对象写入摘要。
-[阶段测试](../internal/pass/pipeline/callable_values_test.go)保留改写后的目标要求，
-[SDK 投影测试](../tests/semantics/checker_projection_test.go)验证字段初始化和不能确定实现的反例。
+TS / TSX 将静态成员访问和对象解构投影为同一类读取。解构中的属性名供 checker 确认源声明，
+局部名称接收该位置读到的值。例如：
+
+```ts
+const task = { run: load }
+const pair = { task }
+const { task: { run: old } } = pair
+if (flag) pair.task.run = refresh
+old()
+task.run()
+```
+
+`old()` 只调用 `load`。`pair.task` 和 `task` 指向同一个对象，`task.run()` 可以调用 `load` 或 `refresh`。
+[单文件投影](../internal/language/adapters/ecmascript/member_flow.go)用稳定的对象来源和静态键标识成员，
+[到达定义](#到达定义)为每次读取保存仍可达的初值或写入。普通赋值先求接收者和右值，再替换旧定义。
+任一分支缺少来源时保留调用缺口，后续确定的赋值可以重新建立证据。
+读取嵌套成员时还要核对每一层接收者。例如 `const prior = pair.task` 后替换 `pair.task`，
+`prior.run()` 仍从原对象取值，重新读取的 `pair.task.run()` 沿新定义取值。
+若动态键或跨函数写入使父属性的值无法确定，新的读取和转发实参都不能沿用旧对象上的写入。
+嵌套赋值在求接收者时确定可能写入的对象，在右值求值后才使这些对象的旧值失效。
+对仅执行一次形参间赋值的同步函数，分析器按同一次调用配对接收者和右值。
+逐层转发时，两项实参沿同一个调用点换位。只有每层都能证明无条件转发，
+并且父属性已换成独立对象时，才恢复原对象在这次写入之前的到达定义。
+去掉括号和类型断言后仍为字符串字面量的键可以确定，变量的类型断言不提供运行时键值。
+成员的声明选择仍供导航使用。改写方法不会让旧方法参与实参绑定，后续链式调用仍需要独立的 checker 证据。
+
+捕获写入、无法唯一定位的别名、动态键以及跨函数写入只用于排除不可靠的来源。
+解构默认值、rest 和对象展开不建立新的调用证明。
+见[到达定义与调用阶段](../internal/pass/pipeline/member_dispatch_test.go)和[三层图及补料验证](../tests/semantics/typescript_member_dispatch_test.go)。
 
 ### 跨函数值流
 
@@ -1185,10 +1211,15 @@ func Start() {
 对于 TS / TSX，[SDK 语法投影](../internal/language/adapters/ecmascript/flow.go)在单文件提取时保留参数入口、实参表达式、对象键值和分支。
 checker 先选出成员声明。进入调用解析后，共享控制流和到达定义将读取关联到入口参数或稳定的初始化值。
 例如 `wrap(run)` 的函数体将形参转发给 `call(cb)`，最终 `cb()` 到 `run` 的 `callable_argument` 证据定位在最初的 `run` 实参。
-同一实现由多个位置传入时，保留每个位置。调用参数数量不匹配、展开导致位置不确定、改写参数或所读属性、
+同一实现由多个位置传入时，保留每个位置。调用参数数量不匹配、展开导致位置不确定、写入来源未知、
 转发成环、任一输入来源未知时，[分派](../internal/language/adapters/ecmascript/dispatch.go)保留缺口。
 例如 `replace(box)` 通过形参改写 `run` 时，本轮分析沿实参和别名回到 `box`，
-放弃 `box.run` 的初始化值。读取和写入沿相同的[返回值来源](#返回值来源)追踪。
+对后续读取放弃 `box.run` 的初始化值。即使后面的可选参数或默认参数被省略，已提供的实参仍可能被改写。
+若 `box` 在本次调用中新建，且同一函数体内的 `const before = box.run` 先于所有可能改写该键的调用，
+`before()` 仍指向复制时的目标。调用效果发生在实参求值后。循环前的快照先于循环内的调用，
+循环内的读取则可能遇到上次迭代的写入。跨函数体读取和可能反复传入的形参也缺少顺序保证。
+见[写入前后的快照验证](../tests/semantics/typescript_member_dispatch_test.go)。
+读取和写入沿相同的[返回值来源](#返回值来源)追踪。
 若 `identity` 原样返回形参，`replace(identity(box))` 也会使 `box.run` 失效。
 其他实例和同一对象的其他已知键仍可独立取证。
 显式 `this` 不占运行时槽位。解构模式和 rest 参数占位，但不提供可调用的入口。

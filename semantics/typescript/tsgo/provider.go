@@ -147,9 +147,7 @@ func (p Project) receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if ast.IsMethodDeclaration(n) && ast.IsClassDeclaration(n.Parent) {
 				checkContracts(ctx, c, sf, path, n, wanted, out)
 			}
-			if ast.IsPropertyAccessExpression(n) && ast.IsIdentifier(n.Name()) {
-				recv := n.AsPropertyAccessExpression().Expression
-				name := n.Name()
+			if recv, name := tsprogram.MemberOperand(n); recv != nil {
 				site := pkg.MemberSite{Path: path, Name: name.Text(),
 					StartByte: scanner.GetTokenPosOfNode(name, sf, false), EndByte: name.End(),
 					ReceiverStartByte: scanner.GetTokenPosOfNode(recv, sf, false), ReceiverEndByte: recv.End()}
@@ -221,10 +219,24 @@ func receiverType(p *compiler.Program, c *checker.Checker, recv, name *ast.Node)
 		return pkg.ReceiverType{}, false
 	}
 	sym := c.GetSymbolAtLocation(name)
+	if ast.IsBindingElement(name.Parent) || ast.IsElementAccessExpression(name.Parent) {
+		sym = c.GetPropertyOfType(t, name.Text())
+	}
 	if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 {
 		return pkg.ReceiverType{}, false
 	}
 	roots := c.GetRootSymbols(sym)
+	if len(roots) == 1 && len(roots[0].Declarations) == 2 {
+		a, b := roots[0].Declarations[0], roots[0].Declarations[1]
+		if ast.IsAccessor(a) && ast.IsAccessor(b) && a.Kind != b.Kind && a.Parent == b.Parent && stableReceiver(c, t, recv) {
+			if ast.IsSetAccessorDeclaration(a) != ast.IsAssignmentTarget(name.Parent) {
+				a = b
+			}
+			if member := sourceName(a); member.Path != "" {
+				return pkg.ReceiverType{Member: member}, true
+			}
+		}
+	}
 	if proof, ok := sourceMember(c, t, recv, roots); ok {
 		return proof, true
 	}

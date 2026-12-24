@@ -108,7 +108,7 @@ func Passes(language string) pass.Plan {
 		calls = []pass.Step{
 			{Name: "control flow", Run: flow.Lower},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
-			{Name: "calls", Run: rules.Calls},
+			{Name: "calls", Run: memberCalls(rules)},
 			{Name: "arguments", Run: flow.BindArguments},
 			{Name: "dispatch", Run: dispatch},
 		}

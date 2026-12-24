@@ -51,7 +51,7 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 		for _, block := range flow.Blocks {
 			if v != nil {
 				for _, a := range block.Accesses {
-					source := parameters[a.Span] || v.WriteSources[a.Span].End != 0 || v.Values[a.Span].Op == ir.AliasValue
+					source := parameters[a.Span] || v.WriteSources[a.Span].End != 0 || v.Values[a.Span].Op == ir.AliasValue || v.Values[a.Span].Op == ir.MemberValue
 					if used[a.Variable] && a.Kind == ir.StoreName && source {
 						needed[a.Variable.Name] = true
 					}
@@ -73,7 +73,7 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 		block := &flow.Blocks[i]
 		accesses := block.Accesses[:0]
 		for _, a := range block.Accesses {
-			if needed[a.Variable.Name] {
+			if a.Variable.Receiver.End != 0 || needed[a.Variable.Name] {
 				accesses = append(accesses, a)
 			}
 		}

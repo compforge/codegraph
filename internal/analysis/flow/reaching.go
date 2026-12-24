@@ -46,7 +46,7 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 			if at == flow.Exit {
 				result.Exit = make(map[string]ir.DefinitionSet)
 				for variable, defs := range state {
-					if variable.Scope == 0 {
+					if variable.Scope == 0 && variable.Receiver.End == 0 {
 						result.Exit[variable.Name] = defs
 					}
 				}
