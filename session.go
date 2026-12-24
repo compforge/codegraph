@@ -455,7 +455,7 @@ func (g *session) stageDocuments(ctx context.Context, documents []Document, stag
 			name, data := document.Path, document.Content
 			issue := func(code, message string) {
 				failures[name] = Diagnostic{Code: code, Message: message, Subject: DocumentSubject,
-					Location: emission.Location(frontend.DocumentOnly(name, data), ir.Span{End: len(data)})}
+					Location: emission.Location(frontend.DocumentOnly(name, data).SourceFile(), ir.Span{End: len(data)})}
 			}
 			if !g.allowed(name) {
 				issue("out_of_scope", "file is outside allowed scope")
@@ -524,7 +524,7 @@ func (g *session) stageDocuments(ctx context.Context, documents []Document, stag
 			name := batch[i].Path
 			if result.err != nil {
 				failures[name] = Diagnostic{Code: "parse_error", Message: result.err.Error(), Subject: DocumentSubject,
-					Location: emission.Location(frontend.DocumentOnly(name, batch[i].Content), ir.Span{End: len(batch[i].Content)})}
+					Location: emission.Location(frontend.DocumentOnly(name, batch[i].Content).SourceFile(), ir.Span{End: len(batch[i].Content)})}
 				continue
 			}
 			staged[name] = result.facts

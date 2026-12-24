@@ -254,7 +254,9 @@ func (d *Dialect) imports(s *Statement, items ast.Seq[*ast.Alias], module *strin
 				i.From = *module
 				i.Path = i.From + "." + a.Name
 			}
-			if a.Name != "*" {
+			if a.Name == "*" {
+				i.Form = ir.FormWildcard
+			} else {
 				i.Names = []string{a.Name}
 			}
 		}
@@ -265,10 +267,12 @@ func (d *Dialect) imports(s *Statement, items ast.Seq[*ast.Alias], module *strin
 			local = i.Alias
 			at = Span{Start: max(item.Start, item.End-len(local)), End: item.End}
 		}
-		if local != "*" {
-			b := ir.ImportBinding{Local: local, Namespace: i.From == "", Span: s.Span, ItemSpan: item, NameSpan: at}
-			if !b.Namespace {
-				b.Name = a.Name
+		if i.Form != ir.FormWildcard {
+			b := ir.ImportBinding{Local: local, Span: s.Span, ItemSpan: item, NameSpan: at}
+			if i.From == "" {
+				b.Form = ir.FormNamespace
+			} else {
+				b.Form, b.Name = ir.FormNamed, a.Name
 			}
 			i.Bindings = []ir.ImportBinding{b}
 		}

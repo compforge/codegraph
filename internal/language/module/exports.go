@@ -9,14 +9,14 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 	f := ns.Files[key.Path]
 	imp := f.Imports[site.Import]
 	binding := imp.Bindings[site.Binding]
-	if binding.Namespace {
+	if binding.Form == ir.FormNamespace {
 		return nil
 	}
 	targets := ns.ModulePaths(f, imp)
 	rule := ir.ExportRule{Key: key, Confidence: ns.ImportConfidence(f, imp, len(targets)), TypeOnly: typeOnly || binding.TypeOnly}
 	if len(targets) == 0 {
 		switch {
-		case key.Name == "" || imp.Dynamic:
+		case key.Wildcard || imp.Form == ir.FormDynamic:
 			// An unenumerated wildcard cannot prove which names exist.
 			rule.Boundary = ir.ExportOpaque
 		case f.External != nil && f.External.Import(site.Import):
@@ -29,10 +29,11 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 		}
 		return g.AddExport(rule, limit)
 	}
-	rule.From.Name = binding.Name
-	if binding.Name == "*" {
-		rule.From.Name = ""
+	if binding.Form == ir.FormWildcard {
+		rule.From.Wildcard = true
 		rule.Exclude = "default"
+	} else {
+		rule.From.Name = binding.Name
 	}
 	for _, source := range targets {
 		rule.From.Path = source

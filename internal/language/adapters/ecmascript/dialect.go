@@ -13,11 +13,11 @@ type Dialect struct {
 	bodies map[*ast.Node]Span
 }
 
-func recordExport(f *Facts, name, local string, span, nameSpan ir.Span, typeOnly bool) {
+func recordExport(f *Facts, form, name, local string, span, nameSpan ir.Span, typeOnly bool) {
 	for _, e := range f.ExportItems {
 		if e.Name == name && e.Span == span {
 			return
 		}
 	}
-	f.ExportItems = append(f.ExportItems, ir.ExportItem{Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
+	f.ExportItems = append(f.ExportItems, ir.ExportItem{Form: form, Name: name, Local: local, Span: span, NameSpan: nameSpan, TypeOnly: typeOnly})
 }

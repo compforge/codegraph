@@ -143,7 +143,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	paths := b.namespaces.ModulePaths(f, imp)
 	confidence := b.namespaces.ImportConfidence(f, imp, len(paths))
 	bound := ir.BoundImport{Confidence: confidence, TypeOnly: item.Binding.TypeOnly}
-	if item.Binding.Form == "namespace" {
+	if item.Binding.Form == ir.FormNamespace {
 		bound.Namespace = true
 		// Python import a.b loads a.b but binds a. The loaded module
 		// proves neither the identity of a nor the members of a.
@@ -181,7 +181,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 	}
 	if len(bound.Declarations) == 0 {
 		switch {
-		case imp.Dynamic:
+		case imp.Form == ir.FormDynamic:
 			bound.Failure = "dynamic_specifier"
 		case len(paths) == 0:
 			bound.Failure = "module_not_loaded"
@@ -206,7 +206,7 @@ func (b moduleBinder) exportFailure(path string, binding ir.ExportBinding) strin
 	case ir.ExportUnavailable:
 		return "module_not_loaded"
 	case 0:
-		if len(binding.Items) == 0 && b.namespaces.Exports[ir.ExportKey{Path: path}].Boundary == 0 {
+		if len(binding.Items) == 0 && b.namespaces.Exports[ir.ExportKey{Path: path, Wildcard: true}].Boundary == 0 {
 			return "export_not_bound"
 		}
 	}
@@ -220,7 +220,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		if err := b.ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if item.Site.Binding < 0 || item.Binding.Form == "wildcard" || f.External != nil && f.External.Import(item.Site.Import) {
+		if item.Site.Binding < 0 || item.Binding.Form == ir.FormWildcard || f.External != nil && f.External.Import(item.Site.Import) {
 			continue
 		}
 		bound, err := b.bindImport(f, item)

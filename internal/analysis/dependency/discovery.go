@@ -190,27 +190,3 @@ func explicitRoles(form pkg.RelationKind) ir.Role {
 		return 0
 	}
 }
-
-// Explicit type clauses are structural edges from the heritage pass. Derived method
-// contracts do not introduce a new source occurrence.
-func RecordTypeUses(ctx context.Context, g *ir.Graph) error {
-	for _, path := range g.Scope.Names {
-		f := g.Scope.Files[path]
-		for i, h := range f.TypeRelations {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			kind := pkg.RelationKind(h.Kind)
-			var ids []int
-			for id, e := range g.Hierarchy.Clauses(ir.SourceRef(path, h.Owner)) {
-				if e.Kind == kind && e.Span == h.Span {
-					ids = append(ids, id)
-				}
-			}
-			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
-			site := ir.UseSite{Form: kind, Ordinal: i, Owner: h.Owner, Direct: direct}
-			g.Index.Occurrences[path] = append(g.Index.Occurrences[path], ir.Occurrence{UseSite: site, Kind: kind, Edges: ids})
-		}
-	}
-	return nil
-}

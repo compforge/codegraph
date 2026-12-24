@@ -17,7 +17,7 @@
 
 1. Builder 按材料和祖先目录的标签决定排除、保留 Document 或提取源码 Facts。
 2. 对接纳的材料按本轮执行计划推导语义事实。局部变量、字段和导入项都可以参与绑定。
-3. 在计划产生的内部 Index 上选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
+3. 通过 `ir.View` 读取分析结果，选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
 4. 按发布时的依赖归属装配公开节点、两端入选的关系及所需的源码使用位置。校验端点和发布预算后，Builder 原子发布只读 Graph。
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
@@ -64,8 +64,8 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 - 数据声明：模块、包或 namespace 作用域的 Variable、Constant。
 - 结构上下文：Document、Directory、Module、Package、Namespace。
 
-`GlobalVariablesOnly` 使用生产侧词法绑定和声明归属，将局部及类型内部的数据声明排除在初始选择之外，
-包含匿名函数内部和块级变量。上游 signature 明确识别的函数值声明仍可保留其原有 Variable 类别。
+`GlobalVariablesOnly` 根据 [IR 登记的局部性](ir.md#共享索引)将普通局部变量和常量排除在初始选择之外，
+包括匿名函数内部、块级和类型内部的声明。上游签名明确识别的函数值声明仍可保留其原有 Variable 类别。
 Import、Export、occurrence 在预设图中不发布，仍按当前计划参与解析与绑定。
 局部 Variable / Constant 及 Field / Property 默认不作为核心节点。
 启用 `IncludeDependencyBridges` 且允许 Function 时，函数值属性保留 `Property` 身份，独立承载函数体依赖。
@@ -81,7 +81,7 @@ Import、Export、occurrence 在预设图中不发布，仍按当前计划参与
 `GlobalVariablesOnly` 和 `IncludeDependencyBridges`，在选择 bridge 前确定依赖归属。
 
 - 仅用于函数内部计算的基本类型局部变量和临时值留在词法绑定与值流分析中。保留它们的作用域和遮蔽信息，避免误绑定同名全局声明。
-- 对于直接归属已选函数、方法、构造器或函数值声明的普通局部变量和常量，初始化表达式中的依赖归属到该 callable。此规则也覆盖对象类型的局部变量，无需先证明其类型是基本类型。
+- IR 通过 `InitializerOwner` 提供普通局部变量或常量的直接父级函数、方法、构造器或函数值声明。该父级入选时，选择策略可以将初始化表达式中的依赖归给它。此规则也覆盖对象类型的局部变量，无需先证明其类型是基本类型。
 - 被闭包捕获的存储有独立身份。上游签名识别的箭头函数变量也形成声明边界，可以捕获外层绑定。未开启上述组合时沿用原始声明归属。
 
 例如 `function handle() { const i: number = count(); }` 的完整图包含 `handle ─encloses→ i ─calls→ count`。

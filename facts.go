@@ -164,24 +164,25 @@ type FactCall struct {
 }
 
 func projectFacts(f ir.Facts) (Facts, error) {
-	out := Facts{raw: &f, Path: f.Path, Package: f.Package, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Manifest: emission.Manifest(f)}
+	source := f.SourceFile()
+	out := Facts{raw: &f, Path: f.Path, Package: f.Package, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Manifest: emission.Manifest(source)}
 	for _, d := range f.Declarations {
 		kind, err := declarationKind(d.Kind)
 		if err != nil {
 			return Facts{}, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		decl := FactDeclaration{Name: d.Name, QualifiedName: d.QualifiedName, Kind: kind, Location: emission.Location(f, d.Span)}
+		decl := FactDeclaration{Name: d.Name, QualifiedName: d.QualifiedName, Kind: kind, Location: emission.Location(source, d.Span)}
 		if d.SignatureSpan.End > d.SignatureSpan.Start {
 			decl.Signature = string(f.Source[d.SignatureSpan.Start:d.SignatureSpan.End])
-			decl.SignatureLocation = emission.LocationPtr(f, d.SignatureSpan)
+			decl.SignatureLocation = emission.LocationPtr(source, d.SignatureSpan)
 		}
 		if d.NameSpan.End > d.NameSpan.Start {
-			decl.NameLocation = emission.LocationPtr(f, d.NameSpan)
+			decl.NameLocation = emission.LocationPtr(source, d.NameSpan)
 		}
 		for _, m := range d.Comments {
-			decl.Markers = append(decl.Markers, Marker{Kind: MarkerKind(m.Kind), Text: m.Text, Location: emission.Location(f, m.Span)})
+			decl.Markers = append(decl.Markers, Marker{Kind: MarkerKind(m.Kind), Text: m.Text, Location: emission.Location(source, m.Span)})
 		}
-		decl.Documentation = emission.Documentation(f, d.Documentation)
+		decl.Documentation = emission.Documentation(source, d.Documentation)
 		out.Declarations = append(out.Declarations, decl)
 	}
 	imports := make([]FactImport, 0, len(f.Imports))
@@ -190,16 +191,16 @@ func projectFacts(f ir.Facts) (Facts, error) {
 		byStart[i.Span.Start] = append(byStart[i.Span.Start], j)
 		bindings := make([]FactImportBinding, 0, len(i.Bindings))
 		for _, b := range i.Bindings {
-			binding := FactImportBinding{Name: b.Name, Local: b.Local, Namespace: b.Namespace, ReExport: b.ReExport, TypeOnly: b.TypeOnly, Location: emission.Location(f, b.Span)}
+			binding := FactImportBinding{Name: b.Name, Local: b.Local, Namespace: b.Form == ir.FormNamespace, ReExport: b.ReExport, TypeOnly: b.TypeOnly, Location: emission.Location(source, b.Span)}
 			if b.ItemSpan.End > b.ItemSpan.Start {
-				binding.ItemLocation = emission.LocationPtr(f, b.ItemSpan)
+				binding.ItemLocation = emission.LocationPtr(source, b.ItemSpan)
 			}
 			if b.NameSpan.End > b.NameSpan.Start {
-				binding.NameLocation = emission.LocationPtr(f, b.NameSpan)
+				binding.NameLocation = emission.LocationPtr(source, b.NameSpan)
 			}
 			bindings = append(bindings, binding)
 		}
-		imports = append(imports, FactImport{Dynamic: i.Dynamic, Bindings: bindings, Alias: i.Alias, Path: i.Path, From: i.From, Relative: i.Relative, Binding: i.Binding, Names: append([]string(nil), i.Names...), Location: emission.Location(f, i.Span)})
+		imports = append(imports, FactImport{Dynamic: i.Form == ir.FormDynamic, Bindings: bindings, Alias: i.Alias, Path: i.Path, From: i.From, Relative: i.Relative, Binding: i.Binding, Names: append([]string(nil), i.Names...), Location: emission.Location(source, i.Span)})
 	}
 	out.Imports = imports
 	for _, s := range f.Statements {
@@ -212,19 +213,19 @@ func projectFacts(f ir.Facts) (Facts, error) {
 			}
 			out.Exports[e.Name] = e.Local
 		}
-		item := FactExport{Name: e.Name, Local: e.Local, Location: emission.Location(f, e.Span), TypeOnly: e.TypeOnly}
+		item := FactExport{Name: e.Name, Local: e.Local, Location: emission.Location(source, e.Span), TypeOnly: e.TypeOnly}
 		if e.NameSpan.End > e.NameSpan.Start {
-			item.NameLocation = emission.LocationPtr(f, e.NameSpan)
+			item.NameLocation = emission.LocationPtr(source, e.NameSpan)
 		}
 		out.ExportItems = append(out.ExportItems, item)
 	}
 	for _, call := range f.Invocations {
-		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: call.Constructor, Location: emission.Location(f, call.Span), Owner: call.Owner}
+		item := FactInvocation{Name: call.Name, Receiver: call.Receiver, Constructor: call.Constructor, Location: emission.Location(source, call.Span), Owner: call.Owner}
 		if call.Target != nil {
 			item.Target = &Callable{Module: call.Target.Module, Name: call.Target.Name}
 		}
 		for _, arg := range call.Arguments {
-			value := FactArgument{Spread: arg.Spread, Text: arg.Text, ModuleURL: arg.ModuleURL, Location: emission.Location(f, arg.Span)}
+			value := FactArgument{Spread: arg.Spread, Text: arg.Text, ModuleURL: arg.ModuleURL, Location: emission.Location(source, arg.Span)}
 			if arg.Literal != nil {
 				literal := *arg.Literal
 				value.Literal = &literal
@@ -245,12 +246,12 @@ func projectFacts(f ir.Facts) (Facts, error) {
 			}
 			targets = append(targets, FactCallTarget{Name: target.Name, ReceiverType: target.ReceiverType, Module: target.Module, Kind: kind, Basis: target.Basis})
 		}
-		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: emission.Location(f, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
+		call := FactCall{Targets: targets, Name: c.Name, Receiver: c.Receiver, Location: emission.Location(source, c.Span), Blocked: c.Blocked, Builtin: c.Builtin}
 		if c.NameSpan.End > c.NameSpan.Start {
-			call.NameLocation = emission.LocationPtr(f, c.NameSpan)
+			call.NameLocation = emission.LocationPtr(source, c.NameSpan)
 		}
 		for _, arg := range c.TypeArguments {
-			call.TypeArguments = append(call.TypeArguments, emission.Location(f, arg))
+			call.TypeArguments = append(call.TypeArguments, emission.Location(source, arg))
 		}
 		out.Calls = append(out.Calls, call)
 	}
@@ -262,10 +263,10 @@ func projectFacts(f ir.Facts) (Facts, error) {
 		if kind == DecoratorReference {
 			decorated = r.Decorated
 		}
-		out.References = append(out.References, FactReference{Kind: kind, Decorated: decorated, Name: r.Name, Receiver: r.Receiver, Location: emission.Location(f, r.Span), Owner: r.Owner})
+		out.References = append(out.References, FactReference{Kind: kind, Decorated: decorated, Name: r.Name, Receiver: r.Receiver, Location: emission.Location(source, r.Span), Owner: r.Owner})
 	}
 	for _, r := range f.TypeRelations {
-		out.TypeRelations = append(out.TypeRelations, FactTypeRelation{Blocked: r.Blocked, Owner: r.Owner, Name: r.Name, Module: r.Module, Kind: RelationKind(r.Kind), Basis: r.Basis, Location: emission.Location(f, r.Span)})
+		out.TypeRelations = append(out.TypeRelations, FactTypeRelation{Blocked: r.Blocked, Owner: r.Owner, Name: r.Name, Module: r.Module, Kind: RelationKind(r.Kind), Basis: r.Basis, Location: emission.Location(source, r.Span)})
 	}
 	for _, issue := range f.Issues {
 		out.Issues = append(out.Issues, emission.ExtractionDiagnostic(f, issue))

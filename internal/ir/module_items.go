@@ -8,6 +8,18 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +spec=The adapter records the syntax of each item. Quoted export names,
+// including "*", "default" and "", do not select a different form.
+// +link=component://docs/analysis.md#模块导出表
+const (
+	FormNamed      = "named"
+	FormDefault    = "default"
+	FormNamespace  = "namespace"
+	FormWildcard   = "wildcard"
+	FormSideEffect = "side_effect"
+	FormDynamic    = "dynamic"
+)
+
 // ModuleBinding contains source spelling only. BoundImport belongs to a single compilation.
 type ModuleBinding struct {
 	Specifier, ImportedName, LocalName, ExportedName, Form string
@@ -15,9 +27,9 @@ type ModuleBinding struct {
 }
 
 type ExportItem struct {
-	Name, Local    string
-	Span, NameSpan Span
-	TypeOnly       bool
+	Name, Local, Form string
+	Span, NameSpan    Span
+	TypeOnly          bool
 }
 
 type ModuleItem struct {
@@ -56,58 +68,34 @@ func ModuleItems(f Facts) []ModuleItem {
 			specifier = strings.Repeat(".", imp.Relative) + specifier
 		}
 		if len(imp.Bindings) == 0 {
-			form, local := "side_effect", imp.Alias
-			if f.Language == "go" {
-				form = "namespace"
-				if local == "_" {
-					form, local = "side_effect", ""
-				}
-				if local == "." {
-					form, local = "wildcard", ""
-				}
-			} else if f.Language == "python" {
-				form = "wildcard"
-			}
-			if imp.Dynamic {
-				form = "dynamic"
+			local := ""
+			if imp.Form == FormNamespace {
+				local = imp.Alias
 			}
 			site := ImportSite{Import: i, Binding: -1}
 			out = append(out, ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: specifier, Span: imp.Span,
-				Binding: ModuleBinding{Specifier: specifier, LocalName: local, Form: form}, Site: site, Owner: EnclosingDeclaration(f, imp.Span)})
+				Binding: ModuleBinding{Specifier: specifier, LocalName: local, Form: imp.Form}, Site: site, Owner: EnclosingDeclaration(f, imp.Span)})
 		}
 		for j, b := range imp.Bindings {
 			span := b.ItemSpan
 			if span.End <= span.Start {
 				span = b.Span
 			}
-			form := "named"
-			if b.Name == "default" {
-				form = "default"
-			}
-			if b.Namespace {
-				form = "namespace"
-			} else if b.Name == "*" {
-				form = "wildcard"
-			}
 			site := ImportSite{Import: i, Binding: j}
 			item := ModuleItem{Ref: site.Ref(f.Path), Kind: "Import", Name: cmp.Or(b.Local, b.Name, specifier), Span: span, NameSpan: b.NameSpan,
-				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: form, TypeOnly: b.TypeOnly}, Site: site, Owner: EnclosingDeclaration(f, b.Span)}
+				Binding: ModuleBinding{Specifier: specifier, ImportedName: b.Name, LocalName: b.Local, Form: b.Form, TypeOnly: b.TypeOnly}, Site: site, Owner: EnclosingDeclaration(f, b.Span)}
 			if b.ReExport {
 				item.Kind = "Export"
+				item.Name = b.Local
 				item.Binding.LocalName = ""
-				item.Binding.ExportedName = b.Local
-				if form == "wildcard" {
-					item.Binding.ExportedName = ""
+				if b.Form != FormWildcard {
+					item.Binding.ExportedName = b.Local
 				}
 			}
 			out = append(out, item)
 		}
 	}
 	for i, e := range f.ExportItems {
-		form := "named"
-		if e.Name == "default" {
-			form = "default"
-		}
 		// An SDK declaration may include its own export modifiers. The
 		// export belongs to the containing scope, just like the declaration.
 		owner := EnclosingDeclaration(f, e.Span)
@@ -115,7 +103,7 @@ func ModuleItems(f Facts) []ModuleItem {
 			owner = f.Declarations[owner].Parent
 		}
 		out = append(out, ModuleItem{Ref: ExportItemRef(f.Path, i), Kind: "Export", Name: e.Name, Span: e.Span, NameSpan: e.NameSpan,
-			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: owner})
+			Binding: ModuleBinding{LocalName: e.Local, ExportedName: e.Name, Form: e.Form, TypeOnly: e.TypeOnly}, Site: ImportSite{Import: -1, Binding: -1}, Owner: owner})
 	}
 	return out
 }

@@ -360,8 +360,8 @@ opts := codegraph.Options{
 | `FlowSteps` | [控制流与数据流](analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
-`BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 包含语义分析和 Graph Lowering 写入 IR 的实体、关系和证据。
+`BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
 `Selection` 记录选择理由与步数，`Publication` 统计公共值生成和索引建立的成本。
-即使 `O0` 跳过依赖分析和 Lowering，声明仍经过[实体选择和图生成](backend.md#图生成与准入)。
+`O0` 跳过依赖分析，声明仍经过[实体选择和图生成](backend.md#图生成与准入)。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、
 诊断及规模计数。查询额度独立于构图预算。

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/analysis/dependency"
-	"github.com/compforge/codegraph/internal/backend/lowering"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
@@ -18,7 +17,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// +case=An interface argument adds a possible target only after calls bind. Lowering preserves both proofs.
+// +case=An interface argument adds a possible target only after calls bind. Finalization preserves both proofs.
 // +link=component://docs/compiler.md
 func TestSemanticGraphPasses(t *testing.T) {
 	for _, level := range []pkg.AnalysisLevel{pkg.O2, pkg.O1} {
@@ -43,12 +42,15 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 	}
 	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), plan)
 	c := Config{Lookup: language.Lookup, Plan: plan, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
-	var lowered bool
+	var finalized bool
 	for _, p := range c.passes() {
 		if err := p.run(ctx); err != nil {
 			t.Fatalf("%s: %v", p.name, err)
 		}
-		if p.name != "lower dependencies" {
+		if p.name != "finalize dependencies" {
+			if c.Index.Occurrences != nil {
+				t.Fatalf("%s published occurrences prematurely", p.name)
+			}
 			for _, e := range c.Index.Edges {
 				if e.Kind == pkg.Calls {
 					t.Fatalf("%s published a call prematurely", p.name)
@@ -100,25 +102,25 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			if !found {
 				t.Fatal("use lost the interface or the implementation")
 			}
-		case "lower dependencies":
+		case "finalize dependencies":
 			for _, u := range c.Index.Occurrences["api.go"] {
 				if u.Kind != pkg.Calls {
 					continue
 				}
 				if len(u.Edges) != 2 {
-					t.Fatalf("wrong lowered occurrence: %v", u)
+					t.Fatalf("wrong call occurrence: %v", u)
 				}
 				for _, id := range u.Edges {
 					if c.Index.Edges[id].Kind != pkg.Calls {
 						t.Fatal("use points at an unrelated edge")
 					}
 				}
-				lowered = true
+				finalized = true
 			}
 		}
 	}
-	if !lowered {
-		t.Fatal("missing lowered call")
+	if !finalized {
+		t.Fatal("missing call occurrence")
 	}
 }
 
@@ -188,7 +190,7 @@ func TestCompositeKeyNeedsBinding(t *testing.T) {
 		if err := dependency.DiscoverUses(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		if err := lowering.Dependencies(t.Context(), g); err != nil {
+		if err := dependency.Finalize(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
 		if ops := g.Index.Occurrences[f.Path]; len(ops) != 1 || ops[0].Kind != want {
@@ -337,7 +339,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 	if !slices.ContainsFunc(c.Index.Edges, func(e ir.Edge) bool {
 		return e.Kind == pkg.Calls && e.Target == target && c.Index.Entities[e.Source].Name == "run"
 	}) {
-		t.Fatal("missing lowered call from run to Client.send")
+		t.Fatal("missing call from run to Client.send")
 	}
 }
 
@@ -867,6 +869,9 @@ func TestUseRefinementPasses(t *testing.T) {
 		var phases []string
 		for _, phase := range c.pipeline() {
 			phases = append(phases, phase.name)
+			if phase.name == "dependency finalization" && (len(phase.passes) != 1 || phase.passes[0].name != "finalize dependencies") {
+				t.Fatalf("finalization steps: %v", phase.passes)
+			}
 			for _, step := range phase.passes {
 				if err := step.run(t.Context()); err != nil {
 					t.Fatalf("%s: %v", step.name, err)
@@ -897,7 +902,7 @@ func TestUseRefinementPasses(t *testing.T) {
 			if !slices.Equal(phases, []string{"declaration analysis"}) {
 				t.Fatal(phases)
 			}
-		} else if !slices.Equal(phases[len(phases)-3:], []string{"dependency discovery", "dependency refinement", "graph lowering"}) {
+		} else if !slices.Equal(phases[len(phases)-3:], []string{"dependency discovery", "dependency refinement", "dependency finalization"}) {
 			t.Fatal(phases)
 		}
 	}

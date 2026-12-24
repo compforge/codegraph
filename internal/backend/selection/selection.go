@@ -32,7 +32,7 @@ func (r Result) Source(ref ir.Ref) ir.Ref       { return r.owners.source(ref) }
 func (r Result) Permits(kind pkg.NodeKind) bool { return r.policy.Permits(kind) }
 
 // Select computes the visible entities and dependency owners for this build.
-func Select(ctx context.Context, index *ir.Index, policy Policy, limit int) (Result, error) {
+func Select(ctx context.Context, index ir.View, policy Policy, limit int) (Result, error) {
 	started := time.Now()
 	selector := entitySelector{index: index, policy: policy, limit: limit}
 	selected, err := selector.collect(ctx)
@@ -77,10 +77,9 @@ func (owners dependencyOwners) source(ref ir.Ref) ir.Ref {
 // entitySelector selects semantic entities without constructing public Nodes.
 type entitySelector struct {
 	owners       dependencyOwners
-	index        *ir.Index
+	index        ir.View
 	policy       Policy
 	selected     selection
-	local        map[ir.Ref]bool
 	steps, limit int
 }
 
@@ -99,33 +98,19 @@ func (s *entitySelector) step(ctx context.Context) error {
 }
 func (s *entitySelector) collect(ctx context.Context) (selection, error) {
 	s.selected = selection{}
-	s.local = map[ir.Ref]bool{}
-	if s.policy.GlobalVariablesOnly || s.policy.IncludeDependencyBridges {
-		for name, f := range s.index.Files {
-			scopes := map[int]int{}
-			if f.Lexical != nil {
-				for _, b := range f.Lexical.Bindings {
-					if _, ok := scopes[b.Target]; !ok {
-						scopes[b.Target] = b.Scope
-					}
-				}
-			}
-			for i, d := range f.Declarations {
-				if err := s.step(ctx); err != nil {
-					return nil, err
-				}
-				kind := pkg.NodeKind(ir.ConcreteKind(d.Kind))
-				if (kind == pkg.Variable || kind == pkg.Constant) && !d.Callable && !globalDeclaration(f, i, scopes) {
-					s.local[ir.DeclarationRef(name, i)] = true
-				}
-			}
-		}
-	}
-	for ref, e := range s.index.Entities {
+	checkLocals := s.policy.GlobalVariablesOnly || s.policy.IncludeDependencyBridges
+	for ref, e := range s.index.Entities() {
 		if err := s.step(ctx); err != nil {
 			return nil, err
 		}
-		if !s.policy.Permits(pkg.NodeKind(e.Kind)) || (s.policy.GlobalVariablesOnly && s.local[ref]) {
+		// +why=Locality policies charge one step per declaration, including
+		// declarations excluded by the kind filter.
+		if checkLocals && ref.IsDeclaration() {
+			if err := s.step(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if !s.policy.Permits(pkg.NodeKind(e.Kind)) || (s.policy.GlobalVariablesOnly && e.Local) {
 			continue
 		}
 		reason := coreSelection
@@ -179,48 +164,36 @@ func (s *entitySelector) retainCrossDocumentUse(source, target ir.Ref, candidate
 // Structural ownership can enter a candidate; only dependency edges can leave it.
 func (s *entitySelector) bridges(ctx context.Context) error {
 	anchors, candidates := map[ir.Ref]bool{}, map[ir.Ref]bool{}
-	for id, n := range s.index.Entities {
+	if s.policy.GlobalVariablesOnly {
+		s.owners = dependencyOwners{}
+	}
+	for id, n := range s.index.Entities() {
+		if s.policy.GlobalVariablesOnly && n.Local {
+			if err := s.step(ctx); err != nil {
+				return err
+			}
+			if owner, ok := s.index.InitializerOwner(id); ok {
+				s.owners[id] = owner
+			}
+		}
 		if _, ok := s.selected[id]; ok {
 			switch pkg.NodeKind(n.Kind) {
 			case pkg.DocumentNodeKind, pkg.DirectoryNodeKind, pkg.Module, pkg.Package, pkg.Namespace, pkg.Import, pkg.Export, pkg.CallSite, pkg.ReadSite, pkg.WriteSite, pkg.TypeUse, pkg.CaptureSite, pkg.ResourceUse, pkg.DecoratorUse:
 			default:
 				anchors[id] = true
 			}
-		} else if n.Kind == pkg.Property && id.IsDeclaration() && s.policy.Permits(pkg.Function) && s.index.Files[id.Path].Declarations[id.Declaration].Callable {
+		} else if n.Kind == pkg.Property && id.IsDeclaration() && s.policy.Permits(pkg.Function) && n.Callable {
 			// Function-valued properties own their bodies even when their
 			// containing object or its local initializer is omitted.
 			s.selected[id] = bridgeSelection
 			anchors[id] = true
-		} else if s.local[id] || pkg.NodeKind(n.Kind) == pkg.Field || pkg.NodeKind(n.Kind) == pkg.Property {
+		} else if n.Local || pkg.NodeKind(n.Kind) == pkg.Field || pkg.NodeKind(n.Kind) == pkg.Property {
 			candidates[id] = true
-		}
-	}
-	// Local initializers execute inside their nearest callable. Keep captured
-	// bindings distinct because another callable depends on their identity.
-	if s.policy.GlobalVariablesOnly {
-		s.owners = dependencyOwners{}
-		for ref := range s.local {
-			if err := s.step(ctx); err != nil {
-				return err
-			}
-			decls := s.index.Files[ref.Path].Declarations
-			parent := decls[ref.Declaration].Parent
-			if parent < 0 {
-				continue
-			}
-			owner := ir.DeclarationRef(ref.Path, parent)
-			if !anchors[owner] {
-				continue
-			}
-			d := decls[parent]
-			if d.IsCallable() {
-				s.owners[ref] = owner
-			}
 		}
 	}
 	// A resource Document is a dependency endpoint for a local resource initializer.
 	// Other document context remains outside dependency bridge admission.
-	for _, edge := range s.index.Edges {
+	for edge := range s.index.Edges() {
 		if err := s.step(ctx); err != nil {
 			return err
 		}
@@ -233,11 +206,17 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			}
 		}
 	}
-	for ref := range s.owners {
-		delete(candidates, ref)
+	// Anchor membership is complete now. Captures above have already kept
+	// their own identities regardless of the order of declaration registration.
+	for ref, owner := range s.owners {
+		if anchors[owner] {
+			delete(candidates, ref)
+		} else {
+			delete(s.owners, ref)
+		}
 	}
 	forward, backward := map[ir.Ref][]ir.Ref{}, map[ir.Ref][]ir.Ref{}
-	for _, r := range s.index.Edges {
+	for r := range s.index.Edges() {
 		if err := s.step(ctx); err != nil {
 			return err
 		}
@@ -247,7 +226,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 		}
 		// +spec=A directly used member is an impact endpoint even when its type has no outgoing dependency.
 		if anchors[r.Source] && candidates[r.Target] {
-			kind := s.index.Entities[r.Target].Kind
+			kind := s.index.Info(r.Target).Kind
 			if r.Kind == pkg.Captures || (r.Kind == pkg.Uses || r.Kind == pkg.Reads || r.Kind == pkg.Writes) && (kind == pkg.Field || kind == pkg.Property) {
 				s.selected[r.Target] = bridgeSelection
 			}
@@ -318,26 +297,4 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func globalDeclaration(f ir.Facts, i int, scopes map[int]int) bool {
-	d := f.Declarations[i]
-	// Lexical bindings handle anonymous function bodies and block-scoped variables,
-	// neither of which necessarily has a declaration node as its parent.
-	if scopeIndex, ok := scopes[i]; ok {
-		scope := f.Lexical.Scopes[scopeIndex]
-		if scope.Kind == "module" || scope.Kind == "namespace" {
-			return true
-		}
-		// A namespace body has its own lexical block; nested blocks do not.
-		return scope.Kind == "block" && scope.Parent >= 0 && f.Lexical.Scopes[scope.Parent].Kind == "namespace"
-	}
-	for parent := d.Parent; parent >= 0; parent = f.Declarations[parent].Parent {
-		switch f.Declarations[parent].Kind {
-		case "module", "namespace":
-		default:
-			return false
-		}
-	}
-	return true
 }

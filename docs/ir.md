@@ -13,6 +13,7 @@
 |---|---|---|
 | [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
+| `ir.View` | 本轮语义索引的只读视图，供 Selection 和 Emission 查询实体、依赖、导航记录和源码位置 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
@@ -36,6 +37,11 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 ## 共享索引
 
+[Compile](../internal/pass/pipeline/compiler.go) 完成所有阶段并检查关系端点后，返回本轮统计和 [ir.View](../internal/ir/view.go)。
+视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
+例如，检查未解析的调用可按文件遍历 `Uses`，通过 `Syntax` 读取原文位置，通过 `Gaps` 读取缺口。
+生成导航节点时只需遍历 `Occurrences`，用其中的边编号回查同一份证据。补料重新编译，上一轮视图保持有效。
+
 语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
 Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
 Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码贡献。跨文件接收者归属
@@ -44,6 +50,12 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 
 `BuildScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
 `Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
+[登记源码声明](../internal/ir/entities.go)时，IR 根据声明签名记录 `Entity.Callable`，并结合词法作用域和声明归属，
+为普通变量和常量确定 `Entity.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
+`InitializerOwner` 只为局部变量或常量提供可调用的直接父声明。是否把初始化依赖归给它，由[发布策略](admission.md#局部绑定与依赖归属)决定。
+
+语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。
+[`ModuleItems`](../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
 `ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
@@ -52,7 +64,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
 
 [资源规则](resources.md)从单文件调用参数中提取本轮路径引用。资源 Pass 将引用绑定到已接纳的 Document，
-再由 Lowering 写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
+再由 `dependency.Finalize` 将依赖及导航记录写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
 
 `Index.Add` 按来源、目标、关系种类与源码位置登记边，合并并排序去重后的证据，再由证据推导置信度。Organizer 的 document 根发布为 `in_namespace`，根可为源码声明
 或合成实体。路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
@@ -117,7 +129,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 解析状态 `Status` 可表示已解析、多目标、动态、暂不支持或未解析。
 语言规则提供导入、词法遮蔽和标准库成员证据。分派完成后，仓内绑定优先，
 同一目标的多条证据只算一个候选。仅确定外部或内建边界也可以结束本次解析，
-此时没有可供 Lowering 发布的仓内端点。单个候选仍可能只有 `constrained` 置信度。
+此时没有仓内端点可供建立直接依赖。单个候选仍可能只有 `constrained` 置信度。
 
 `BuildReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
 `CrossDocument` 统计至少有一个跨文件目标的位置。调用与名称读取可各有一个位置，
@@ -129,7 +141,11 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 
 例如 `x += y` 只出现一次 `x`，同一目标同时有读和写两个角色。若只有目标证据，角色集合可以为空。
 若连目标也没有，仍然可以记录使用位置，供诊断和导航使用。
-[Lowering](backend.md#lowering) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
+[`dependency.Finalize`](analysis.md#依赖发现与细化) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
+
+对修饰器，`UseSite.Decorated` 标识被修饰声明。`ir.DecoratorBinding` 记录使用位置的所属声明或 Document
+到修饰器目标的绑定证据，只供内部使用。`Occurrence.Kind` 保留 `pkg.Decorates`，便于后端从应用位置分别生成
+[修饰关系与目标绑定](relations.md#源码使用与目标绑定)。
 
 对于联合类型中有多个来源的非调用属性，`Graph.PropertyReferences` 单独保留各分量经 SDK 验证的声明。
 [引用绑定](../internal/language/module/references.go)只在该位置没有直接选择时用它解析属性读写。

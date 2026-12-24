@@ -40,9 +40,15 @@ func Extract(ctx context.Context, f ir.Facts, timeout time.Duration) (ir.Facts, 
 		if err != nil {
 			return f, fmt.Errorf("parse %s: invalid import: %w", f.Path, err)
 		}
-		imp := Import{Path: name, Binding: path.Base(name), Span: Span{Start: fset.Position(spec.Pos()).Offset, End: fset.Position(spec.End()).Offset}}
+		imp := Import{Form: ir.FormNamespace, Path: name, Binding: path.Base(name), Span: Span{Start: fset.Position(spec.Pos()).Offset, End: fset.Position(spec.End()).Offset}}
 		if spec.Name != nil {
 			imp.Alias = spec.Name.Name
+			switch imp.Alias {
+			case ".":
+				imp.Form = ir.FormWildcard
+			case "_":
+				imp.Form = ir.FormSideEffect
+			}
 		}
 		f.Imports = append(f.Imports, imp)
 	}

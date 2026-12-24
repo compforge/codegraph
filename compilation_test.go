@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,12 +84,12 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	index := model.Index
-	entities := make(map[ir.Ref]ir.Entity)
-	for k, v := range index.Entities {
-		entities[k] = v
+	index := model.IR
+	entities := map[ir.Ref]ir.Entity{}
+	for ref := range index.Entities() {
+		entities[ref] = index.Entity(ref)
 	}
-	edges := append([]ir.Edge(nil), index.Edges...)
+	edges := slices.Collect(index.Edges())
 	bindings := append([]ir.Binding(nil), facts.raw.Lexical.Bindings...)
 	opts := Options{Admission: AnalysisAdmission()}
 	if err := defaults(&opts); err != nil {
@@ -104,10 +105,15 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, model.Scope.DocumentTags), nil); err != nil {
+		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(index.Entities, entities) || !reflect.DeepEqual(index.Edges, edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {
+		for ref, entity := range entities {
+			if !reflect.DeepEqual(index.Entity(ref), entity) {
+				t.Fatal("publication mutated entity", ref)
+			}
+		}
+		if !reflect.DeepEqual(slices.Collect(index.Edges()), edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {
 			t.Fatal("publication mutated semantics")
 		}
 		current := SelectionReport{Steps: selected.Report.Steps}
@@ -115,6 +121,148 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 			t.Fatal("selection work depends on map traversal order")
 		}
 		previous = current
+	}
+}
+
+// +case=One compilation supports both navigation and dependency-only publication.
+// Mutating nested values in one consumer must not affect the next consumer.
+// +link=component://docs/backend.md#emission
+func TestSemanticProjectionReplay(t *testing.T) {
+	docs := []Document{
+		{Path: "app.go", Content: []byte("package app\nfunc Entry(){ Work() }")},
+		{Path: "lib.go", Content: []byte("package app\nfunc Work(){}")},
+		{Path: "pkg/lib.py", Content: []byte("def Work(): pass\n")},
+		{Path: "pkg/app.py", Content: []byte("from .lib import Work\ndef mark(fn): return fn\n@mark\ndef entry(): Work()\n")},
+		{Path: "web/lib.ts", Content: []byte("export function Work(){return 1}")},
+		{Path: "web/app.ts", Content: []byte("import {Work} from './lib'; export function entry(){const local=Work(); return local}")},
+		{Path: "web/view.tsx", Content: []byte("import {Work} from './lib'; export function View(){return Work()}")},
+		{Path: "js/lib.js", Content: []byte("export function Work(){}")},
+		{Path: "js/app.js", Content: []byte("import {Work} from './lib.js'; export function entry(){Work()}")},
+	}
+	extractor := newTestExtractor(t, nil)
+	files := map[string]ir.Facts{}
+	for _, doc := range docs {
+		files[doc.Path] = *extractTestFacts(t, extractor, doc.Path, string(doc.Content)).raw
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			ctx := t.Context()
+			b, err := NewBuilder("replay", Options{Level: level, ModulePath: "example.org/app"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := pipeline.Plan(level)
+			scope, _ := language.Prepare(ir.NewBuildScope(files, b.opts.ModulePath), plan)
+			scope.DocumentTags = map[string][]Tag{}
+			for _, doc := range docs {
+				scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
+			}
+			config := pipeline.Config{Plan: plan, Lookup: language.Lookup, Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, FlowSteps: 10000, TypeSteps: 10000}}
+			model, err := config.Compile(ctx, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := model.IR
+			for round, policy := range []*AdmissionPolicy{nil, AnalysisAdmission(), nil} {
+				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Analysis.SelectionSteps)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, scope.DocumentTags), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, report, err := Build(ctx, "replay", docs, Options{Level: level, ModulePath: b.opts.ModulePath, Admission: policy})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(out.Nodes, want.nodes) || !reflect.DeepEqual(out.Relations, want.relations) || out.References != report.Publication.References {
+					t.Fatalf("round %d differs from a fresh build: %d nodes, %d relations, %d references", round, len(out.Nodes), len(out.Relations), out.References)
+				}
+				if round == 0 {
+					for _, n := range out.Nodes {
+						if len(n.Tags) > 0 {
+							n.Tags[0] = "changed"
+						}
+						if n.Binding != nil {
+							n.Binding.LocalName = "changed"
+						}
+						if n.Location != nil {
+							n.Location.Path = "changed"
+						}
+					}
+					for _, r := range out.Relations {
+						for i := range r.Evidence {
+							r.Evidence[i].Basis = "changed"
+							if loc := r.Evidence[i].Location; loc != nil {
+								loc.Path = "changed"
+							}
+						}
+					}
+				}
+
+			}
+		})
+	}
+}
+
+// +case=A decorator applies to the declaration even if its name is unresolved.
+// The binding points to the local definition or import with its own evidence.
+// +link=component://docs/backend.md#emission
+func TestDecoratorProjectionEvidence(t *testing.T) {
+	const path = "pkg/app.py"
+	const src = `from .lib import exported as remote
+def local(fn): return fn
+@remote
+@local
+@missing
+def entry(): pass
+`
+	docs := []Document{{Path: path, Content: []byte(src)}, {Path: "pkg/lib.py", Content: []byte("def exported(fn): return fn\n")}}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		g, _, err := Build(t.Context(), "decorators", docs, Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		uses := sourceReferences(g, Decorates, "")
+		want := 1 // Only the imported name crosses a document at O1.
+		if level == O2 {
+			want = 3
+		}
+		if len(uses) != want {
+			t.Fatalf("%s decorator uses: %+v", level, uses)
+		}
+		entry := sourceItem(t, g, Function, path, "entry")
+		for _, use := range uses {
+			if use.Kind != DecoratorUse || use.Location == nil || src[use.Location.StartByte:use.Location.EndByte] != "@"+use.Name || level == O1 && use.Name != "remote" {
+				t.Fatalf("%s decorator: %+v", level, use)
+			}
+			check := func(kind RelationKind, target Node, basis string) {
+				t.Helper()
+				edges := g.RelationsFrom(use.ID, kind)
+				if len(edges) != 1 || edges[0].Target != target.ID || edges[0].Location != *use.Location || edges[0].Confidence != Exact || !reflect.DeepEqual(edges[0].Evidence, []Evidence{{Basis: basis, Confidence: Exact}}) {
+					t.Fatalf("%s @%s %s to %s: %+v", level, use.Name, kind, target.Name, edges)
+				}
+			}
+			check(Decorates, entry, "source_modifier")
+			switch use.Name {
+			case "remote":
+				check(BindsTo, sourceItem(t, g, Import, path, "remote"), "local_import_binding")
+			case "local":
+				check(BindsTo, sourceItem(t, g, Function, path, "local"), "lexical_binding")
+			case "missing":
+				if edges := g.RelationsFrom(use.ID, BindsTo); len(edges) != 0 {
+					t.Fatal(edges)
+				}
+			default:
+				t.Fatal(use)
+			}
+		}
+		for _, r := range g.Relations() {
+			if r.Kind == Decorates && g.nodes[r.Source].Kind != DecoratorUse {
+				t.Fatalf("unexpected decorator source: %+v", r)
+			}
+		}
 	}
 }
 
@@ -314,7 +462,7 @@ function get(v:Item){return v.second}`)
 	lib := extractTestFacts(t, extractor, "lib.ts", `export interface Item { first:string }
 export interface Item { second:number }
 function local(){ interface Item { other:string } }`)
-	build := func(withLib bool) *ir.Graph {
+	build := func(withLib bool) ir.View {
 		t.Helper()
 		files := map[string]ir.Facts{"use.ts": *src.raw}
 		if withLib {
@@ -326,11 +474,11 @@ function local(){ interface Item { other:string } }`)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return model
+		return model.IR
 	}
-	find := func(m *ir.Graph) ir.ReferenceBinding {
+	find := func(m ir.View) ir.ReferenceBinding {
 		t.Helper()
-		for _, b := range m.Bindings {
+		for b := range m.Bindings() {
 			if b.Path == "use.ts" && src.raw.References[b.Reference].Name == "second" {
 				return b
 			}
@@ -354,7 +502,7 @@ function local(){ interface Item { other:string } }`)
 	var symbols []ir.Symbol
 	for i, d := range lib.raw.Declarations {
 		if d.Name == "Item" {
-			symbols = append(symbols, current.Index.SymbolOf(ir.DeclarationRef("lib.ts", i)))
+			symbols = append(symbols, current.SymbolOf(ir.DeclarationRef("lib.ts", i)))
 		}
 	}
 	if len(symbols) != 3 || symbols[0].ID != symbols[1].ID || symbols[0].ID == symbols[2].ID || len(symbols[0].Declarations) != 2 || len(symbols[2].Declarations) != 1 {

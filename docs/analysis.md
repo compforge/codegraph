@@ -247,6 +247,11 @@ export function run() { return load() }
 ECMAScript 的[本地导出](../internal/language/module/source_items.go)以同一规则确定可导入的声明和 `aliases` 的目标。
 函数表达式的私有名称不会参与模块级同名导出。直接导出的匿名函数按名称标记的源码区间匹配。
 
+适配器按语法区分具名项与通配项。[导出键](../internal/ir/exports.go)用 `Wildcard` 标记通配规则，`Name` 可以是空字符串。
+例如 `export { "*" as Work } from "./lib"` 只转发名称为 `"*"` 的目标。即使 `lib` 还导出了 `Extra`，这条语句也不会公开它。
+`export { "" as Work }` 同样只选一个名称。换成 `export * from "./lib"` 时，才按星号规则传播符合条件的名称。
+[跨文件测试](../tests/semantics/module_string_names_test.go)覆盖直接导入、转导出和补料后的目标。
+
 每个适配器在定义处标记声明可以出现在哪些位置。例如 TypeScript 的 interface 只用于类型位置，
 class 同时提供类型和值。Python 的模块变量既能被读取，也能出现在注解里。
 转导出保留定义语言给出的分类，`export type` 进一步限制该路径上可用于求值的目标。
@@ -1551,17 +1556,21 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 
 ## 依赖发现与细化
 
-一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。两个分析阶段通过同一份[使用与绑定模型](ir.md#使用位置与候选证据)把结果交给后端。
+一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。分析流水线围绕同一份[使用与绑定模型](ir.md#使用位置与候选证据)完成三个步骤。
 
 1. [Dependency Discovery](../internal/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
    `UseSite` 记录语法来源、序号、所属声明和直接导入项。每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
    空候选集表示尚未找到目标。已确定的调用角色和复合赋值的读写角色随绑定保留。
 2. [Dependency Refinement](../internal/analysis/dependency/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
    通用规则补充隐式读取和词法捕获。不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
+3. [`dependency.Finalize`](../internal/analysis/dependency/finalize.go) 在 `O1`、`O2` 的流水线末尾执行一次。
+   先为显式继承与实现子句记录导航位置，引用类型层次中已有的边。推导出的方法契约没有独立的源码使用位置。
+   再按每个绑定的角色登记直接依赖，按[分析计划](pass.md#分析目标与执行计划)保留导航记录。
+   `Occurrence` 引用索引中对应的边，同一位置的多个角色可以各自保留证据。
 
 例如 `item.save()` 可能既有接口方法目标，也有满足实参证据的实现候选。
 每个候选独立携带置信度。`O1` 下只要其中一个目标跨文件，就保留整个使用位置的候选集参与细化。
-[后端 Lowering](backend.md#lowering) 根据各自的角色生成依赖和导航记录。
+[图后端](backend.md#依赖与导航)读取这些结果，切换发布策略时无需重新生成依赖和导航记录。
 
 ## 设计依据
 

@@ -285,5 +285,5 @@ func TestCallsOnlyAdapter(t *testing.T) {
 
 func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup Lookup) (*ir.Graph, error) {
 	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
-	return config.Compile(ctx, scope)
+	return config.compile(ctx, scope)
 }

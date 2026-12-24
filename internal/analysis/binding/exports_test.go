@@ -22,10 +22,10 @@ func TestLinkExportRoutes(t *testing.T) {
 		{Key: api, Item: ir.ExportItemRef("api", 0)},
 		{Key: ir.ExportKey{Path: "mid", Name: "load"}, From: source, Confidence: ir.Exact},
 		{Key: api, From: ir.ExportKey{Path: "mid", Name: "load"}, Confidence: ir.Exact},
-		{Key: ir.ExportKey{Path: "a"}, From: ir.ExportKey{Path: "api"}, Confidence: ir.Exact},
-		{Key: ir.ExportKey{Path: "b"}, From: ir.ExportKey{Path: "a"}, Confidence: ir.Exact},
-		{Key: ir.ExportKey{Path: "a"}, From: ir.ExportKey{Path: "b"}, Confidence: ir.Exact},
-		{Key: ir.ExportKey{Path: "types"}, From: ir.ExportKey{Path: "b"}, Confidence: ir.Exact, TypeOnly: true},
+		{Key: ir.ExportKey{Path: "a", Wildcard: true}, From: ir.ExportKey{Path: "api", Wildcard: true}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "b", Wildcard: true}, From: ir.ExportKey{Path: "a", Wildcard: true}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "a", Wildcard: true}, From: ir.ExportKey{Path: "b", Wildcard: true}, Confidence: ir.Exact},
+		{Key: ir.ExportKey{Path: "types", Wildcard: true}, From: ir.ExportKey{Path: "b", Wildcard: true}, Confidence: ir.Exact, TypeOnly: true},
 	}
 	for _, reverse := range []bool{false, true} {
 		g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})

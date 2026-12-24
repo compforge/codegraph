@@ -592,10 +592,10 @@ func invocationTarget(f Facts, name, receiver string, use ir.Span) *ir.Callable 
 	if b.TypeOnly {
 		return nil
 	}
-	if receiver == "" && !b.Namespace && b.Name != "*" {
+	if receiver == "" && b.Form != ir.FormNamespace && b.Form != ir.FormWildcard {
 		return &ir.Callable{Module: imp.Path, Name: b.Name}
 	}
-	if receiver != "" && (b.Namespace || b.Name == "default") {
+	if receiver != "" && (b.Form == ir.FormNamespace || b.Form == ir.FormDefault) {
 		return &ir.Callable{Module: imp.Path, Name: name}
 	}
 	return nil

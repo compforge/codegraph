@@ -44,8 +44,8 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 				continue
 			}
 			b := item.Binding
-			key := ir.ExportKey{Path: path, Name: b.ExportedName}
-			if key.Name != "" {
+			key := ir.ExportKey{Path: path, Name: b.ExportedName, Wildcard: b.Form == ir.FormWildcard}
+			if !key.Wildcard {
 				if err := g.AddExport(ir.ExportRule{Key: key, Item: item.Ref}, limit); err != nil {
 					return err
 				}

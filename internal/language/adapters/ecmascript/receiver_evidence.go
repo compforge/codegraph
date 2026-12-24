@@ -96,7 +96,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 				target = resolution.Targets[0]
 				if resolution.ProjectWide {
 					project.Workspace[imp.Path] = target
-				} else if g.Scope.Resolution.TypeScriptProvider == nil && !imp.Dynamic && !strings.HasPrefix(imp.Path, ".") &&
+				} else if g.Scope.Resolution.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
 					!strings.HasPrefix(imp.Path, "/") && !strings.ContainsAny(imp.Path, "*:\\") && g.Scope.Files[target].Path != "" {
 					// An explicit bare import constrains just this occurrence.
 					batch.BindImport(path, imp.End, imp.Path, "/src/"+target)

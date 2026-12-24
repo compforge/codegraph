@@ -18,7 +18,7 @@ type Policy interface {
 // +link=component://docs/compiler.md
 func ResolveImports(f ir.Facts, resolution ir.ResolutionContext, resolve func(string, string) (ir.ImportResolution, bool)) {
 	for _, imp := range f.Imports {
-		if imp.Dynamic {
+		if imp.Form == ir.FormDynamic {
 			continue
 		}
 		explicit, supplied := resolution.Import(f, imp)
@@ -60,7 +60,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if imp.Dynamic || f.External != nil && f.External.Import(i) {
+			if imp.Form == ir.FormDynamic || f.External != nil && f.External.Import(i) {
 				continue
 			}
 			key := imp.Key(path)

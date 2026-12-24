@@ -1,4 +1,4 @@
-# 图模型、Kind 与 lowering
+# 图模型与 Kind
 
 `pkg` 承载独立于解析器与图引擎的公开值模型，包括 NodeKind、RelationKind、Node、Relation、Location、
 Tag、Confidence 和报告。根包通过 alias 保留导入兼容；`pkg` 不依赖 `internal`。
@@ -93,9 +93,9 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 独立身份，以及 type_of、returns、instantiates 等关系仍属覆盖检查项；签名文本不能
 替代这些关系，也不能将尚未实现的类别列为当前能力。具体语法支持由语言注册项和测试约束。
 
-## 分析事实与 lowering
+## 从分析事实到公共关系
 
-Lowering 将[语义图上的绑定和角色](analysis.md#依赖发现与细化)转换为公共图词汇。
+[依赖分析](analysis.md#依赖发现与细化)按每个绑定的角色登记依赖和导航记录。[图后端](backend.md)根据入选的端点生成公共关系。
 以 Go 的 `ID(Input())` 为例，若 `ID` 绑定到类型，外层表达式贡献 `uses_type`，内层贡献 `calls`。
 发布导航信息时还会得到 `TypeUse` 和 `CallSite`。每个角色都有自己的证据，语法上的括号不足以决定关系。
 

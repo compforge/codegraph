@@ -10,7 +10,7 @@ import (
 // ExtractionDiagnostic preserves source issues for both detached facts and graph reports.
 func ExtractionDiagnostic(f ir.Facts, issue ir.Issue) pkg.Diagnostic {
 	d := pkg.Diagnostic{Code: issue.Code, Message: issue.Message, Subject: pkg.DiagnosticSubject(issue.Subject),
-		Relation: pkg.RelationKind(issue.Relation), Location: Location(f, issue.Span)}
+		Relation: pkg.RelationKind(issue.Relation), Location: Location(f.SourceFile(), issue.Span)}
 	switch {
 	case strings.HasPrefix(issue.Code, "unsupported_"):
 		d.Resolution = pkg.Resolution{Origin: pkg.OriginUnknown, Status: pkg.StatusUnsupported}
@@ -42,6 +42,6 @@ func GapDiagnostic(f ir.Facts, gap ir.Gap) pkg.Diagnostic {
 	return pkg.Diagnostic{
 		Resolution: gap.Resolution, Code: gap.Code, Message: gap.Reference,
 		Reason: gap.Reason, ImportFailure: gap.ImportFailure,
-		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f, gap.Span),
+		Subject: pkg.RelationsSubject, Relation: kind, Location: Location(f.SourceFile(), gap.Span),
 	}
 }

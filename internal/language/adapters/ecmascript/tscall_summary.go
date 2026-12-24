@@ -90,8 +90,8 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch 
 			if env.Modules[spec] == nil || f.External == nil || !f.External.Import(i) || strings.Contains(spec, "*") {
 				continue
 			}
-			if _, explicit := g.Scope.Resolution.Import(f, imp); explicit || imp.Dynamic || slices.ContainsFunc(imp.Bindings, func(b ir.ImportBinding) bool {
-				return b.ReExport && (!shared || !b.TypeOnly || b.Name == "*" || b.Namespace)
+			if _, explicit := g.Scope.Resolution.Import(f, imp); explicit || imp.Form == ir.FormDynamic || slices.ContainsFunc(imp.Bindings, func(b ir.ImportBinding) bool {
+				return b.ReExport && (!shared || !b.TypeOnly || b.Form == ir.FormWildcard || b.Form == ir.FormNamespace)
 			}) {
 				continue
 			}
@@ -100,7 +100,7 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch 
 				wanted[spec] = map[string]bool{}
 			}
 			for _, b := range imp.Bindings {
-				if !b.Namespace {
+				if b.Form != ir.FormNamespace {
 					wanted[spec][b.Name] = wanted[spec][b.Name] || !b.TypeOnly
 				}
 			}

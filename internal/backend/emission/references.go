@@ -3,7 +3,7 @@ package emission
 import (
 	"context"
 	"fmt"
-	"maps"
+
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -24,11 +24,11 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 		return nil
 	}
 	a.stage = "source-use"
-	files, ids, nodes := a.files, a.ids, a.nodes
+	ids, nodes := a.ids, a.nodes
 	addRelation := a.addRelation
-	publish := func(f ir.Facts, use ir.Occurrence) error {
+	publish := func(f ir.SourceFile, use ir.Site) error {
 		kind, owner := use.Kind, use.Owner
-		name, receiver, span := use.Syntax(f)
+		name, receiver, span := use.Name, use.Receiver, use.Span
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -41,7 +41,7 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 		role := string(kind)
 		var resource *pkg.ResourceReference
 		if kind == pkg.UsesResource {
-			r := f.ResourceReferences[use.Ordinal]
+			r := use.Resource
 			resource = &pkg.ResourceReference{Expression: r.Expression, Path: r.Path}
 			role = "resource"
 		}
@@ -52,7 +52,7 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 
 		ownerRef := ir.SourceRef(f.Path, owner)
 		parent := ids[a.selected.Source(ownerRef)]
-		if _, exists := a.index.Entities[ownerRef]; !exists {
+		if !a.index.HasEntity(ownerRef) {
 			return fmt.Errorf("unpublished source-use owner: %s at %d", f.Path, span.Start)
 		}
 		loc := Location(f, span)
@@ -74,7 +74,7 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 			return addRelation(pkg.Relation{Source: id, Target: target, Kind: pkg.BindsTo, Location: loc, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "local_import_binding", Confidence: pkg.Exact}}})
 		}
 		for _, edgeID := range use.Edges {
-			binding := a.index.Edges[edgeID]
+			binding := a.index.Edge(edgeID)
 			// Derive both graph views from the same resolver output. This is a
 			// projection of evidence, never an independent name-based resolution.
 			relation := a.relation(binding)
@@ -85,9 +85,10 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 		}
 		return nil
 	}
-	for _, path := range slices.Sorted(maps.Keys(files)) {
-		for _, use := range a.index.Occurrences[path] {
-			if err := publish(files[path], use); err != nil {
+	for _, path := range slices.Sorted(a.index.Paths()) {
+		f := a.index.File(path)
+		for use := range a.index.Occurrences(path) {
+			if err := publish(f, use); err != nil {
 				return err
 			}
 		}

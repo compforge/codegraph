@@ -18,7 +18,7 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 |---|---|---|
 | [Frontend](docs/frontend.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [Semantic Analysis](docs/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
-| [Backend](docs/backend.md) | [backend/](internal/backend) | 将绑定转换为依赖关系，选择实体，生成公共图的节点、关系与证据 |
+| [Backend](docs/backend.md) | [backend/](internal/backend) | 通过 `ir.View` 读取分析结果，选择实体，生成公共图的节点、关系与证据 |
 | [IR](docs/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
 | [Pass 与 Pipeline](docs/pass.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
 | [语言适配器](docs/languages.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/analysis.md#泛型实例化) |
@@ -31,8 +31,8 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 |---|---|---|
 | 调用方 → Document | 获取同一快照的仓内源码、清单和配置，指定候选范围及可用的解析上下文 | [材料契约](docs/document.md) · [局部构图](local.go) |
 | Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [Frontend](internal/frontend/extract.go) · [语言注册](internal/language/registry.go) |
-| Facts → Semantic Graph | 建立本轮模块上下文，按分析目标编排 Phase 和 Pass，推导声明、绑定、使用和证据 | [构建协调](compilation.go) · [Pipeline](internal/pass/pipeline/pipeline.go) · [IR](internal/ir/graph.go) |
-| Semantic Graph → Graph | 投影直接依赖与导航记录，选择实体，装配公共节点、关系和三层索引 | [Lowering](internal/backend/lowering) · [Selection](internal/backend/selection) · [Emission](internal/backend/emission) · [分层](levels.go) |
+| Facts → Semantic Graph | 按分析目标推导声明、绑定与使用。`O1`、`O2` 在流水线末尾生成直接依赖和导航记录 | [构建协调](compilation.go) · [Pipeline](internal/pass/pipeline/pipeline.go) · [依赖分析](internal/analysis/dependency) |
+| Semantic Graph → Graph | 从同一只读视图选择实体并生成公共节点和关系，再建立三层索引 | [Selection](internal/backend/selection) · [Emission](internal/backend/emission) · [分层](levels.go) |
 | Graph → 消费者 | 查询 Symbol、Document、Directory 依赖及原始证据 | [只读图](graph.go) · [Cypher](cypher.go) · [社区发现](internal/community) |
 
 Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
@@ -66,7 +66,7 @@ IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language 
 - **保持公共模型独立。** 公共值和 Kind 定义在 [pkg](pkg)，根包组合生命周期，`internal` 不依赖根包。
   中间 Kind 在发布前映射到公共词表。AST 与引擎对象留在实现内部。消费者从 Node 和 Relation 读取事实。
 - **区分身份和组织。** `declares`、`encloses`、`contains` 分别表达源码贡献、词法嵌套和成员归属。
-  Scope 与 Binding 决定可见性。Directory 表达路径，Namespace 遵循语言规则。材料用可叠加的 Tags 分类，祖先标签不复制。
+  Scope 与 Binding 决定可见性。导入导出形式由适配器按语法记录，名称与形式分别传递。Directory 表达路径，Namespace 遵循语言规则。材料用可叠加的 Tags 分类，祖先标签不复制。
 - **保留不确定性。** 源码项有独立身份，缺少目标时不造占位符号。关系身份包含端点、种类和发生位置，与执行顺序及引擎编号无关。
   独立证据取最高档，必要推导链取最低档。Confidence 表达静态证据强度。
 - **让调用方决定策略。** 文件可达性与连续声明路径分别取证。工程边界、变更影响、测试选择、评审单元及执行策略由消费者决定。

@@ -54,7 +54,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 				x.Add(edge)
 				edge.Source = item
 				x.Add(edge)
-				if entity.Binding.Form == "namespace" && !target.IsDocument() {
+				if entity.Binding.Form == ir.FormNamespace && !target.IsDocument() {
 					edge.Kind = "aliases"
 					x.Add(edge)
 				}

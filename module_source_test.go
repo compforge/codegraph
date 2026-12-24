@@ -94,6 +94,44 @@ func TestSourceImportExportChain(t *testing.T) {
 	}
 }
 
+// +case=String names keep their own navigation item, even when the
+// forwarded name is empty. The default clause has separate syntax.
+// +link=component://docs/analysis.md#模块导出表
+func TestSourceModuleStringAliases(t *testing.T) {
+	g, _, err := Build(t.Context(), "names", []Document{
+		{Path: "lib.ts", Content: []byte(`function run(){} export {run as "*"}; export default run`)},
+		{Path: "api.ts", Content: []byte(`export {"*" as ""} from "./lib"`)},
+		{Path: "app.ts", Content: []byte(`import {"" as Work} from "./api"; import Main, {default as Alias} from "./lib"; Work()`)},
+	}, Options{Level: O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := sourceItem(t, g, Import, "app.ts", "Work")
+	api := sourceItem(t, g, Export, "api.ts", "")
+	star := sourceItem(t, g, Export, "lib.ts", "*")
+	for _, n := range []Node{work, api, star, sourceItem(t, g, Import, "app.ts", "Alias")} {
+		if n.Binding == nil || n.Binding.Form != "named" {
+			t.Fatalf("expected named item %q: %+v", n.Name, n.Binding)
+		}
+	}
+	if work.Binding.ImportedName != "" || api.Binding.ImportedName != "*" || api.Binding.ExportedName != "" || star.Binding.ExportedName != "*" {
+		t.Fatal(work.Binding, api.Binding, star.Binding)
+	}
+	for _, n := range []Node{sourceItem(t, g, Import, "app.ts", "Main"), sourceItem(t, g, Export, "lib.ts", "default")} {
+		if n.Binding == nil || n.Binding.Form != "default" {
+			t.Fatalf("expected default item %q: %+v", n.Name, n.Binding)
+		}
+	}
+	refs := sourceReferences(g, Calls, "Work")
+	if len(refs) != 1 {
+		t.Fatal(refs)
+	}
+	edgeTo(t, g, refs[0], work, BindsTo)
+	edgeTo(t, g, work, api, Aliases)
+	edgeTo(t, g, api, star, Aliases)
+	edgeTo(t, g, star, sourceItem(t, g, Function, "lib.ts", "run"), Aliases)
+}
+
 func TestSourceModuleFormsAndTypeOnly(t *testing.T) {
 	source := `import './side'; import type { A as B, C } from './types'; import * as ns from './lib'; export * from './lib'; export * as publicNS from './lib'; export /* public API */ type { B as PublicB };`
 	g, _, err := Build(context.Background(), "forms", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
@@ -275,7 +313,7 @@ func TestSourceDecoratorShadowing(t *testing.T) {
 
 func TestSourceGoImportPackageName(t *testing.T) {
 	docs := []Document{
-		{Path: "app.go", Content: []byte("package app\nimport (\"example/oddpath\"; ext \"external/mod\")\nfunc run(){ actual.Run(); ext.Work() }\n")},
+		{Path: "app.go", Content: []byte("package app\nimport (\"example/oddpath\"; ext \"external/mod\"; . \"external/dot\"; _ \"external/init\")\nfunc run(){ actual.Run(); ext.Work() }\n")},
 		{Path: "oddpath/lib.go", Content: []byte("package actual\nfunc Run(){}")},
 	}
 	g, _, err := Build(context.Background(), "go-import", docs, Options{ModulePath: "example"})
@@ -293,10 +331,16 @@ func TestSourceGoImportPackageName(t *testing.T) {
 			}
 		}
 	}
-	if actual.Binding == nil || actual.Binding.LocalName != "actual" || len(g.RelationsFrom(actual.ID, Aliases)) != 1 {
+	for spec, form := range map[string]string{"external/dot": "wildcard", "external/init": "side_effect"} {
+		n := sourceItem(t, g, Import, "app.go", spec)
+		if n.Binding == nil || n.Binding.Form != form || n.Binding.LocalName != "" || len(g.RelationsFrom(n.ID, Aliases)) != 0 {
+			t.Fatalf("%s: %+v", spec, n.Binding)
+		}
+	}
+	if actual.Binding == nil || actual.Binding.Form != "namespace" || actual.Binding.LocalName != "actual" || len(g.RelationsFrom(actual.ID, Aliases)) != 1 {
 		t.Fatal(actual)
 	}
-	if external.Binding == nil || external.Binding.LocalName != "ext" || len(g.RelationsFrom(external.ID, Aliases)) != 0 {
+	if external.Binding == nil || external.Binding.Form != "namespace" || external.Binding.LocalName != "ext" || len(g.RelationsFrom(external.ID, Aliases)) != 0 {
 		t.Fatal(external)
 	}
 }

@@ -55,10 +55,10 @@ func ExternalValue(f ir.Facts, name, qualifier string, at ir.Span) pkg.Declarati
 		}
 		imp := f.Imports[site.Import]
 		b := imp.Bindings[site.Binding]
-		if b.TypeOnly || b.Namespace != (qualifier != "") {
+		if b.TypeOnly || (b.Form == ir.FormNamespace) != (qualifier != "") {
 			return pkg.DeclarationBinding{}
 		}
-		if !b.Namespace {
+		if b.Form != ir.FormNamespace {
 			name = b.Name
 		}
 		return e.environment.Modules[imp.Path][name]
