@@ -69,25 +69,58 @@ export function run(table: Record<string, Row>) {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(step.name, err)
 		}
-		if step.name != "calls" {
-			continue
-		}
 		files := c.Scope.Files["app.ts"]
-		count := 0
-		for _, call := range files.Calls {
-			if call.Name == "save" {
+		switch step.name {
+		case "calls":
+			count := 0
+			for _, site := range c.Calls["app.ts"] {
+				call := files.Calls[site.Ordinal]
+				if call.ComputedReceiver && files.External.CallOrigin(call) != pkg.OriginUnknown {
+					t.Fatalf("classified computed result before discovery: %+v", call)
+				}
+				if call.Name != "save" {
+					if len(site.Targets) != 0 {
+						t.Fatal("repository target on library call", site)
+					}
+					continue
+				}
 				count++
+				checkSourceMember(t, c, "app.ts", call.NameSpan.Start, "model.ts", "Row", "save")
+				if len(site.Targets) != 1 || site.Targets[0].Target != c.Selections[ir.SourceLocation{Path: "app.ts", Span: call.NameSpan}].Members[0].Ref {
+					t.Fatal("wrong save target", site)
+				}
 			}
-			if (files.External.CallOrigin(call) == pkg.OriginBuiltin) == (call.Name == "save") {
-				t.Fatal(call)
+			if count != 2 {
+				t.Fatalf("save calls: %d", count)
 			}
+		case "discover uses":
+			// The checker classifies computed receivers at their selector.
+			// Discovery combines that evidence with the lexical origin.
+			counts := map[string]int{}
+			for _, use := range c.Uses["app.ts"] {
+				if use.Form != pkg.Calls {
+					continue
+				}
+				call := files.Calls[use.Ordinal]
+				counts[call.Name]++
+				if use.Status != pkg.StatusResolved {
+					t.Fatalf("unresolved %s: %+v", call.Name, use)
+				}
+				if call.Name == "save" {
+					if use.Origin != pkg.OriginRepository || len(use.Bindings) != 1 || use.Bindings[0].Target.Path != "model.ts" {
+						t.Fatal(use)
+					}
+				} else if use.Origin != pkg.OriginBuiltin || len(use.Bindings) != 0 {
+					t.Fatalf("library call %s: %+v", call.Name, use)
+				}
+			}
+			if len(counts) != 4 || counts["values"] != 2 || counts["map"] != 1 || counts["find"] != 1 || counts["save"] != 2 {
+				t.Fatal(counts)
+			}
+			return
 		}
-		if count != 2 {
-			t.Fatal(count)
-		}
-		return
 	}
-	t.Fatal("missing calls pass")
+	t.Fatal("missing use discovery")
 }
 
 // +case=Each read depends on its own insertions. A pending element does

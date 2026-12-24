@@ -69,12 +69,12 @@ func (b *builder) protected(at int, region *ir.FlowTry, outer targets) int {
 }
 
 type expansion struct {
-	reads  map[ir.Span]int
+	reads  map[ir.FlowAccess]int
 	routes map[cleanupRoute]continuation
 }
 
 func newExpansion() *expansion {
-	return &expansion{reads: make(map[ir.Span]int), routes: make(map[cleanupRoute]continuation)}
+	return &expansion{reads: make(map[ir.FlowAccess]int), routes: make(map[cleanupRoute]continuation)}
 }
 
 type continuation struct {
@@ -104,7 +104,12 @@ func (b *builder) resume(region *ir.FlowTry, outer targets, kind ir.JumpKind, fr
 		return route.resumes
 	}
 	entry := from.join(b, -1)
+	// The original snapshot still observes every execution. A separate
+	// read can witness the value carried to a normal successor only.
+	prior := b.pendingAbrupt
+	b.pendingAbrupt = true
 	end := b.sequence(b.mayThrow(entry, outer), region.Finally, outer)
+	b.pendingAbrupt = prior
 	to.add(end)
 	b.expansion.routes[key] = continuation{entry, end >= 0}
 	return end >= 0
@@ -152,11 +157,11 @@ func (b *builder) handle(at int, region *ir.FlowTry, dst targets) int {
 // state back into the distinct continuations.
 // +case=component://tests/semantics/python_reaching_test.go
 func (s *expansion) read(b *builder, at int, a ir.FlowAccess) int {
-	read, ok := s.reads[a.Span]
+	read, ok := s.reads[a]
 	if !ok {
 		read = b.Next(at)
-		b.Access(read, a.Variable, a.Span, a.Kind)
-		s.reads[a.Span] = read
+		b.Blocks[read].Accesses = append(b.Blocks[read].Accesses, a)
+		s.reads[a] = read
 	} else {
 		b.Connect(at, read)
 	}

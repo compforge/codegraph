@@ -25,7 +25,7 @@
 |---|---|---|
 | Go | [go/parser](../internal/language/adapters/golang/extractor.go) 提供声明、注释、签名、引用和调用 | [go/types](compiler.md#go-成员选择) 在快照内按包检查选择器，适配器投影已定位的声明 |
 | Python | [Gopy AST](../internal/language/adapters/python/extract.go) 提供声明、导入、表达式和部分控制流。同一棵树供符号表分析使用 | 模块绑定、相对导入和作用域分析 |
-| TypeScript、TSX、JavaScript | [TypeScript Go SDK](../internal/language/adapters/ecmascript/extract.go) 提供声明、引用、调用和模块语法 | 模块链接，TS 与 TSX 共享当前快照的[编译器接收者查询](compiler.md#编译器提供的接收者类型) |
+| TypeScript、TSX、JavaScript | [TypeScript Go SDK](../internal/language/adapters/ecmascript/extract.go) 提供声明、引用、调用和模块语法 | 三种语言共享模块链接和当前快照的[编译器接收者查询](compiler.md#编译器提供的接收者类型) |
 | 项目清单 | [专用读取器](../internal/language/adapters/project)读取 go.mod、pyproject.toml、package.json、tsconfig.json | 项目身份和模块搜索规则 |
 
 Python 适配器通过 Gopy 的 AST 节点身份关联符号表中的作用域。节点和编译器对象只在单文件提取期间有效。

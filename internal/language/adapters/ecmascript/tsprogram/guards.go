@@ -1,0 +1,674 @@
+package tsprogram
+
+import (
+	"context"
+	"slices"
+
+	"github.com/buke/typescript-go-internal/v7/pkg/ast"
+	"github.com/buke/typescript-go-internal/v7/pkg/bundled"
+	"github.com/buke/typescript-go-internal/v7/pkg/checker"
+	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// Keep writes local to one Program. A closure can observe a later store
+// in another function body, outside the SDK flow graph for that reference.
+type flowChecks struct {
+	*Batch
+	writes       map[*ast.SourceFile][]*ast.Node
+	constructors map[*ast.Node]constructorWrites
+}
+
+// +spec=A class narrowed into a primitive cannot be re-selected by
+// the location-independent annotation fallback. Publish a negative
+// proof only for that binding and the SDK's exact source class.
+// +link=component://docs/languages.md#成员选择与调用证据
+func (b *Batch) rejectedClass(c *checker.Checker, site pkg.MemberSite, recv *ast.Node, actual *checker.Type) bool {
+	if b.Expressions == nil || !ast.IsIdentifier(recv) || actual == nil || actual.Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
+		return false
+	}
+	if actual.Flags()&(checker.TypeFlagsNever|checker.TypeFlagsPrimitive) == 0 && !(actual.IsIntersection() && slices.ContainsFunc(actual.Types(), func(x *checker.Type) bool { return x.Flags()&checker.TypeFlagsPrimitive != 0 })) {
+		return false
+	}
+	s := c.GetSymbolAtLocation(recv)
+	d := uniqueValueDeclaration(s)
+	if d == nil || !ast.IsParameterDeclaration(d) || d.Type() == nil || conflictingReceiver(c, recv) {
+		return false
+	}
+	declared := c.GetTypeOfSymbol(s)
+	if !declared.IsClass() || declared == actual {
+		return false
+	}
+	class := closedDeclaration(c, declared)
+	if class == nil || !ast.IsClassDeclaration(class) {
+		return false
+	}
+	proof := MissingMember{Owner: sourceName(class), Binding: sourceName(d)}
+	if proof.Owner.Path == "" || proof.Binding.Path != site.Path {
+		return false
+	}
+	if b.Missing == nil {
+		b.Missing = map[pkg.MemberSite]MissingMember{}
+	}
+	b.Missing[site] = proof
+	return true
+}
+
+// +spec=Only the checker selects a narrowed type. Inspect its antecedents
+// for evidence that cannot justify a repository edge, including a guard on
+// an erased value or a write to the discriminant through an alias.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *ast.Node) (bool, error) {
+	if len(b.SignatureFiles) > 0 {
+		if ok, err := b.acceptsSummaryPath(ctx, c, recv); err != nil || !ok {
+			return false, err
+		}
+	}
+	if len(b.ReceiverSlots) > 0 {
+		if ok, err := b.receiverOwner(c, recv); err != nil || !ok {
+			return false, err
+		}
+	}
+	for n := ast.SkipParentheses(recv); ; {
+		if ast.IsAwaitExpression(n) {
+			return b.stableAwait(c, n)
+		}
+		if !ast.IsIdentifier(n) && !ast.IsAccessExpression(n) {
+			return true, nil
+		}
+		if ast.IsElementAccessExpression(n) {
+			key := ast.SkipParentheses(n.AsElementAccessExpression().ArgumentExpression)
+			if ast.IsIdentifier(key) && c.GetTypeAtLocation(key).Flags()&checker.TypeFlagsNumberLike != 0 {
+				sym := c.GetSymbolAtLocation(key)
+				if sym != nil && sym.ValueDeclaration != nil && !ast.IsVarConst(sym.ValueDeclaration) {
+					index := guardedRead{c: c, read: key, numericIndex: true}
+					if ok, err := index.check(ctx, b); err != nil || !ok {
+						return false, err
+					}
+				}
+			}
+		}
+		symbolNode := n
+		if _, key := MemberOperand(n); key != nil {
+			symbolNode = key
+		}
+		s := c.GetSymbolAtLocation(symbolNode)
+		if s != nil {
+			if len(b.SummaryTypes) > 0 {
+				if ok, err := b.indexedInput(c, s.ValueDeclaration); err != nil || !ok {
+					return false, err
+				}
+			}
+			if ok, err := b.stableField(ctx, c, s); err != nil || !ok {
+				return false, err
+			}
+			declared := c.GetTypeOfSymbol(s)
+			if declared.IsUnion() || declared.Flags()&checker.TypeFlagsAnyOrUnknown != 0 || declared.IsClass() {
+				actual := c.GetTypeAtLocation(n)
+				if actual != declared {
+					if declared.IsClass() && actual.IsIntersection() && slices.ContainsFunc(actual.Types(), func(t *checker.Type) bool { return t.Flags()&checker.TypeFlagsPrimitive != 0 }) {
+						return false, nil
+					}
+					g := guardedRead{c: c, read: n, declared: declared}
+					if ok, err := g.check(ctx, b); err != nil || !ok {
+						return false, err
+					}
+				}
+			}
+		}
+		if !ast.IsAccessExpression(n) {
+			if s != nil && s.ValueDeclaration != nil {
+				d := s.ValueDeclaration
+				if ast.IsVariableDeclaration(d) && d.Type() == nil && ast.IsVarConst(d) && d.Initializer() != nil && d.End() < n.End() && (ast.IsAccessExpression(d.Initializer()) || ast.IsAwaitExpression(d.Initializer())) {
+					n = d.Initializer()
+					continue
+				}
+			}
+			return true, nil
+		}
+		n = ast.SkipParentheses(n.Expression())
+	}
+}
+
+// +spec=A summary receiver slot belongs to the declaring interface.
+// It cannot select an argument from a subclass with a different owner.
+// +link=component://docs/languages.md#声明环境
+func (b flowChecks) receiverOwner(c *checker.Checker, n *ast.Node) (bool, error) {
+	for n != nil {
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		n = ast.SkipParentheses(n)
+		switch {
+		case ast.IsCallExpression(n), ast.IsAwaitExpression(n), ast.IsNonNullExpression(n):
+			n = n.Expression()
+			continue
+		case ast.IsIdentifier(n):
+			s := c.GetSymbolAtLocation(n)
+			if s == nil || s.ValueDeclaration == nil || s.ValueDeclaration.End() >= n.End() {
+				return true, nil
+			}
+			d := s.ValueDeclaration
+			if ast.IsBindingElement(d) {
+				n = d
+				continue
+			}
+			if !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Type() != nil {
+				return true, nil
+			}
+			n = d.Initializer()
+			continue
+		}
+		base, key := MemberOperand(n)
+		if base == nil {
+			if ast.IsElementAccessExpression(n) {
+				n = n.Expression()
+				continue
+			}
+			return true, nil
+		}
+		t := c.GetApparentType(c.GetNonNullableType(c.GetTypeAtLocation(base)))
+		if s := c.GetPropertyOfType(t, key.Text()); s != nil {
+			for _, root := range c.GetRootSymbols(s) {
+				for _, d := range root.Declarations {
+					f := ast.GetSourceFileOfNode(d)
+					if f == nil || !b.ReceiverSlots[f.FileName()][scanner.GetTokenPosOfNode(d, f, false)] {
+						continue
+					}
+					if t.Symbol() == nil || !slices.Contains(t.Symbol().Declarations, d.Parent) {
+						return false, nil
+					}
+				}
+			}
+		}
+		n = base
+	}
+	return true, nil
+}
+
+// A missing spread can change callback positions or the cardinality
+// of the tuple adopted by a library promise. Check only the operation
+// that supplied this awaited value, keeping unrelated arguments usable.
+func (b flowChecks) stableAwait(c *checker.Checker, n *ast.Node) (bool, error) {
+	value := ast.SkipParentheses(n.Expression())
+	// A merged global interface may retain the SDK's standard then()
+	// while also carrying a conflicting declaration from the repository.
+	for _, part := range c.GetTypeAtLocation(value).Distributed() {
+		s := part.Symbol()
+		if s == nil || len(s.Declarations) < 2 || c.GetPromisedTypeOfPromise(part) == nil {
+			continue
+		}
+		var library, local bool
+		for _, d := range s.Declarations {
+			if err := b.charge(); err != nil {
+				return false, err
+			}
+			if f := ast.GetSourceFileOfNode(d); f != nil && bundled.IsBundled(f.FileName()) {
+				library = true
+			} else {
+				local = true
+			}
+			if library && local {
+				return false, nil
+			}
+		}
+	}
+	for call := value; ast.IsCallExpression(call); {
+		base, key := MemberOperand(call.Expression())
+		if base == nil || !bundledSymbol(c.GetSymbolAtLocation(key)) {
+			break
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		t := c.GetTypeAtLocation(call)
+		if !bundledSymbol(t.Symbol()) || t.Symbol().Name != "Promise" {
+			break
+		}
+		for _, arg := range call.Arguments() {
+			arg = ast.SkipParentheses(arg)
+			if ast.IsSpreadElement(arg) && !checker.IsTupleType(c.GetTypeAtLocation(arg.Expression())) {
+				return false, nil
+			}
+			if ast.IsArrayLiteralExpression(arg) {
+				for _, item := range arg.Elements() {
+					if ast.IsSpreadElement(item) && c.GetTypeAtLocation(item.Expression()).Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
+						return false, nil
+					}
+				}
+			}
+		}
+		call = ast.SkipParentheses(base)
+	}
+	return true, nil
+}
+
+type constructorWrites struct {
+	keys    map[string]bool
+	dynamic bool
+}
+
+// +spec=Only a readonly instance initializer survives to an unannotated
+// field read. The receiver of a library callback also depends on it.
+// +link=component://docs/languages.md#javascript--typescript--tsx
+func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.Symbol) (bool, error) {
+	d := s.ValueDeclaration
+	if d != nil && ast.IsParameterDeclaration(d) && d.Type() == nil && d.Parent != nil && d.Parent.Parent != nil && ast.IsCallExpression(d.Parent.Parent) {
+		base, key := MemberOperand(d.Parent.Parent.Expression())
+		if base == nil || !bundledSymbol(c.GetSymbolAtLocation(key)) {
+			return true, nil
+		}
+		_, field := MemberOperand(ast.SkipParentheses(base))
+		if field == nil {
+			return true, nil
+		}
+		s = c.GetSymbolAtLocation(field)
+		if s == nil {
+			return true, nil
+		}
+		d = s.ValueDeclaration
+	}
+	if d == nil || !ast.IsPropertyDeclaration(d) || d.Type() != nil || d.Initializer() == nil ||
+		!ast.IsNewExpression(ast.SkipParentheses(d.Initializer())) || !ast.IsClassLike(d.Parent) {
+		return true, nil
+	}
+	key, ok := ast.TryGetTextOfPropertyName(d.Name())
+	if !ok || ast.HasStaticModifier(d) || !ast.HasModifier(d, ast.ModifierFlagsReadonly) {
+		return false, nil
+	}
+	writes, done := b.constructors[d.Parent]
+	if !done {
+		writes.keys = map[string]bool{}
+		for _, ctor := range d.Parent.Members() {
+			if !ast.IsConstructorDeclaration(ctor) || ctor.Body() == nil {
+				continue
+			}
+			var err error
+			var visit func(*ast.Node) bool
+			visit = func(n *ast.Node) bool {
+				if err = ctx.Err(); err != nil {
+					return true
+				}
+				if ast.IsAccessExpression(n) && ast.SkipParentheses(n.Expression()).Kind == ast.KindThisKeyword && ast.IsAssignmentTarget(n) && ast.GetThisContainer(n, false, false) == ctor {
+					if err = b.charge(); err != nil {
+						return true
+					}
+					_, name := MemberOperand(n)
+					if name == nil {
+						writes.dynamic = true
+						return true
+					}
+					writes.keys[name.Text()] = true
+				}
+				return n.ForEachChild(visit)
+			}
+			ctor.Body().ForEachChild(visit)
+			if err != nil {
+				return false, err
+			}
+		}
+		b.constructors[d.Parent] = writes
+	}
+	return !writes.dynamic && !writes.keys[key], nil
+}
+
+type guardedRead struct {
+	c            *checker.Checker
+	read         *ast.Node
+	declared     *checker.Type
+	numericIndex bool
+}
+
+func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
+	body := ast.GetContainingFunction(g.read)
+	for _, write := range b.writes[ast.GetSourceFileOfNode(g.read)] {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		writer := ast.GetContainingFunction(write)
+		// An assignment in the outer body completed before the closure
+		// was created. The checker already accounted for it at capture.
+		if g.numericIndex && writer != body {
+			if g.matches(g.read, write) && !g.numericStore(write) {
+				return false, nil
+			}
+			continue
+		}
+		if writer == body || body != nil && ast.IsFunctionExpressionOrArrowFunction(body) && writer == ast.GetContainingFunction(body) && write.End() <= body.Pos() {
+			continue
+		}
+		if g.matches(g.read, write) || g.mutates(write) {
+			return false, nil
+		}
+	}
+	var aliasGuard, backWrite bool
+	seen := map[*ast.FlowNode]bool{}
+	pending := []*ast.FlowNode{g.read.FlowNodeData().FlowNode}
+	for len(pending) > 0 {
+		flow := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if flow == nil || seen[flow] {
+			continue
+		}
+		seen[flow] = true
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		n := flow.Node
+		switch {
+		case g.numericIndex:
+			if flow.Flags&ast.FlowFlagsAssignment != 0 && ast.IsIdentifier(n) && g.matches(g.read, n) {
+				if !g.numericStore(n) {
+					return false, nil
+				}
+				if ast.IsBinaryExpression(n.Parent) && n.Parent.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+					continue
+				}
+			}
+		case flow.Flags&(ast.FlowFlagsCondition|ast.FlowFlagsCall) != 0:
+			if id := ast.SkipParentheses(n); ast.IsIdentifier(id) {
+				if s := g.c.GetSymbolAtLocation(id); s != nil && s.ValueDeclaration != nil {
+					d := s.ValueDeclaration
+					if ast.IsVariableDeclaration(d) && ast.IsVarConst(d) && d.Initializer() != nil {
+						source := ast.SkipParentheses(d.Initializer())
+						if g.concerns(source) {
+							if !g.validTag(source) {
+								return false, nil
+							}
+							aliasGuard = true
+						}
+					}
+				}
+			}
+			if !g.condition(n) {
+				return false, nil
+			}
+		case flow.Flags&ast.FlowFlagsSwitchClause != 0:
+			stmt := n.AsFlowSwitchClauseData().SwitchStatement.AsSwitchStatement()
+			if g.concerns(stmt.Expression) {
+				for _, clause := range stmt.CaseBlock.AsCaseBlock().Clauses.Nodes {
+					if ast.IsCaseClause(clause) && !g.caseValue(clause.AsCaseOrDefaultClause().Expression) {
+						return false, nil
+					}
+				}
+			}
+		case flow.Flags&ast.FlowFlagsAssignment != 0:
+			if ast.IsIdentifier(n) && n.Pos() > g.read.End() && g.matches(g.read, n) {
+				backWrite = true
+			}
+			if g.mutates(n) {
+				return false, nil
+			}
+			if ast.IsVariableDeclaration(n) && n.Initializer() != nil && g.matches(g.read, n.Name()) && g.unknownTag(ast.SkipParentheses(n.Initializer())) {
+				return false, nil
+			}
+		case flow.Flags&ast.FlowFlagsArrayMutation != 0 && ast.IsBinaryExpression(n):
+			if g.mutates(n.AsBinaryExpression().Left) {
+				return false, nil
+			}
+		}
+		if flow.Antecedent != nil {
+			pending = append(pending, flow.Antecedent)
+		}
+		for a := flow.Antecedents; a != nil; a = a.Next {
+			pending = append(pending, a.Flow)
+		}
+	}
+	// A direct guard is evaluated on every iteration. A cached condition
+	// from before the loop cannot prove a value replaced on its back edge.
+	return !(aliasGuard && backWrite), nil
+}
+
+// +spec=A declared number can survive a conflicting assignment in the
+// checker's recovery type. Check the store itself, including loop updates.
+// +link=component://docs/analysis.md#表达式类型
+func (g guardedRead) numericStore(n *ast.Node) bool {
+	update := n.Parent
+	if ast.IsBinaryExpression(update) && update.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
+		update = update.AsBinaryExpression().Right
+	}
+	return g.c.GetTypeAtLocation(update).Flags()&checker.TypeFlagsNumberLike != 0
+}
+
+// Compare lexical symbols and the entire property path. Only immutable
+// aliases can identify the same storage across an arbitrary flow edge.
+func (g guardedRead) matches(ref, n *ast.Node) bool {
+	ref = ast.SkipParentheses(ref)
+	n = ast.SkipParentheses(n)
+	for ast.IsAccessExpression(ref) {
+		_, property := MemberOperand(ref)
+		base, key := MemberOperand(n)
+		if base == nil || property == nil || key.Text() != property.Text() {
+			return false
+		}
+		ref = ast.SkipParentheses(ref.Expression())
+		n = ast.SkipParentheses(base)
+	}
+	if !ast.IsIdentifier(ref) {
+		return false
+	}
+	target := g.c.GetSymbolAtLocation(ref)
+	for ast.IsIdentifier(n) {
+		s := g.c.GetSymbolAtLocation(n)
+		if s == nil {
+			return false
+		}
+		if s == target {
+			return true
+		}
+		d := s.ValueDeclaration
+		if d == nil || !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Initializer() == nil || d.End() >= n.End() {
+			return false
+		}
+		n = ast.SkipParentheses(d.Initializer())
+	}
+	return false
+}
+
+func (g guardedRead) concerns(n *ast.Node) bool {
+	if g.matches(g.read, n) {
+		return true
+	}
+	recv, _ := MemberOperand(n)
+	return recv != nil && g.matches(g.read, recv)
+}
+
+func (g guardedRead) caseValue(n *ast.Node) bool {
+	n = ast.SkipParentheses(n)
+	if ast.IsPrimitiveLiteralValue(n, true) || n.Kind == ast.KindNullKeyword {
+		return true
+	}
+	if ast.IsPropertyAccessExpression(n) {
+		s := g.c.GetSymbolAtLocation(n.Name())
+		return s != nil && s.Flags&ast.SymbolFlagsEnumMember != 0 && !conflictingReceiver(g.c, n)
+	}
+	return false
+}
+
+func (g guardedRead) condition(n *ast.Node) bool {
+	n = ast.SkipParentheses(n)
+	if ast.IsCallExpression(n) {
+		sig := g.c.GetResolvedSignature(n)
+		if sig == nil {
+			return true
+		}
+		p := g.c.GetTypePredicateOfSignature(sig)
+		if p == nil || p.ParameterIndex() < 0 || int(p.ParameterIndex()) >= len(n.Arguments()) {
+			return true
+		}
+		i := int(p.ParameterIndex())
+		if !g.matches(g.read, n.Arguments()[i]) {
+			return true
+		}
+		if ast.IsOptionalChain(n) || conflictingReceiver(g.c, n.Expression()) {
+			return false
+		}
+		var writes func(*ast.Node) bool
+		writes = func(expr *ast.Node) bool {
+			if ast.IsFunctionLike(expr) {
+				return false
+			}
+			return ast.IsAssignmentTarget(expr) && g.matches(g.read, expr) || expr.ForEachChild(writes)
+		}
+		return !slices.ContainsFunc(n.Arguments()[i+1:], writes)
+	}
+	if !ast.IsBinaryExpression(n) {
+		return g.validTag(n)
+	}
+	expr := n.AsBinaryExpression()
+	l, r := ast.SkipParentheses(expr.Left), ast.SkipParentheses(expr.Right)
+	switch op := expr.OperatorToken.Kind; op {
+	case ast.KindInstanceOfKeyword:
+		if !g.matches(g.read, l) {
+			return true
+		}
+		// The bundled constructor and interface share the same symbol.
+		if bundledSymbol(g.c.GetSymbolAtLocation(r)) {
+			return true
+		}
+		return !conflictingReceiver(g.c, r)
+	case ast.KindInKeyword:
+		if !g.matches(g.read, r) {
+			return true
+		}
+		if !ast.IsStringOrNumericLiteralLike(l) {
+			return false
+		}
+		if g.declared.IsUnion() {
+			for _, t := range g.declared.Types() {
+				if len(g.c.GetIndexInfosOfType(t)) > 0 || incompleteBase(g.c, t) {
+					return false
+				}
+			}
+		}
+	case ast.KindEqualsEqualsToken, ast.KindExclamationEqualsToken, ast.KindEqualsEqualsEqualsToken, ast.KindExclamationEqualsEqualsToken:
+		if !g.concerns(l) {
+			l, r = r, l
+		}
+		if !g.concerns(l) {
+			return true
+		}
+		if op == ast.KindEqualsEqualsToken || op == ast.KindExclamationEqualsToken {
+			return r.Kind == ast.KindNullKeyword || ast.IsIdentifier(r) && g.c.IsUndefinedSymbol(g.c.GetSymbolAtLocation(r))
+		}
+		if ast.IsPropertyAccessExpression(r) && conflictingReceiver(g.c, r) {
+			return false
+		}
+		return g.validTag(l)
+	}
+	return true
+}
+
+func bundledSymbol(s *ast.Symbol) bool {
+	return s != nil && s.Flags&ast.SymbolFlagsAlias == 0 && len(s.Declarations) > 0 && !slices.ContainsFunc(s.Declarations, func(d *ast.Node) bool {
+		f := ast.GetSourceFileOfNode(d)
+		return f == nil || !bundled.IsBundled(f.FileName())
+	})
+}
+
+func incompleteBase(c *checker.Checker, t *checker.Type) bool {
+	if t.ObjectFlags()&checker.ObjectFlagsInterface == 0 || t.Symbol() == nil {
+		return false
+	}
+	for _, d := range t.Symbol().Declarations {
+		if ast.IsInterfaceDeclaration(d) && len(ast.GetExtendsHeritageClauseElements(d)) > len(c.GetBaseTypes(t)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g guardedRead) validTag(n *ast.Node) bool {
+	base, key := MemberOperand(n)
+	if base == nil || !g.matches(g.read, base) || !g.declared.IsUnion() {
+		return true
+	}
+	if used, name := MemberOperand(g.read.Parent); used == g.read && name.Text() != key.Text() {
+		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags&ast.SymbolFlagsOptional != 0 {
+			return false
+		}
+	}
+	for _, t := range g.declared.Types() {
+		p := g.c.GetPropertyOfType(t, key.Text())
+		if p != nil && p.Flags&ast.SymbolFlagsOptional != 0 && slices.ContainsFunc(p.Declarations, ast.HasQuestionToken) {
+			return false
+		}
+		if t.ObjectFlags()&checker.ObjectFlagsInterface != 0 {
+			var tag *checker.Type
+			for _, parent := range g.c.GetBaseTypes(t) {
+				if v := g.c.GetTypeOfPropertyOfType(parent, key.Text()); v != nil {
+					if tag != nil && tag != v {
+						return false
+					}
+					tag = v
+				}
+			}
+		}
+	}
+	return true
+}
+
+// A recovered any on the discriminant does not establish a variant
+// merely because the other fields happen to fit that variant.
+func (g guardedRead) unknownTag(obj *ast.Node) bool {
+	if !ast.IsObjectLiteralExpression(obj) || !g.declared.IsUnion() {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, p := range obj.Properties() {
+		if !ast.IsPropertyAssignment(p) {
+			continue
+		}
+		key, ok := ast.TryGetTextOfPropertyName(p.Name())
+		if !ok {
+			if len(seen) > 0 && ast.IsComputedPropertyName(p.Name()) {
+				// A later unknown property can replace any preceding tag.
+				name := g.c.GetTypeAtLocation(p.Name().Expression())
+				if !name.IsStringLiteral() || seen[checker.GetPropertyNameFromType(name)] {
+					return true
+				}
+			}
+			continue
+		}
+		tag := g.c.GetPropertyOfType(g.declared, key)
+		if tag != nil && tag.CheckFlags&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral {
+			if seen[key] || g.c.GetTypeAtLocation(p.Initializer()).Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
+				return true
+			}
+			seen[key] = true
+		}
+	}
+	return false
+}
+
+func (g guardedRead) mutates(n *ast.Node) bool {
+	if !ast.IsElementAccessExpression(n) && !ast.IsPropertyAccessExpression(n) {
+		return false
+	}
+	if g.matches(g.read, n) {
+		return true
+	}
+	if !g.matches(g.read, n.Expression()) {
+		return false
+	}
+	_, key := MemberOperand(n)
+	if key == nil {
+		return true
+	}
+	if !g.declared.IsUnion() {
+		return false
+	}
+	// A sibling assignment leaves the tested path alone.
+	p := g.c.GetPropertyOfType(g.declared, key.Text())
+	if p == nil {
+		return false
+	}
+	return p.CheckFlags&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral
+}

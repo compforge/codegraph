@@ -29,11 +29,6 @@ func (d diagnosticPositions) within(expr ast.Expr) bool {
 // interface argument flow. Unknown inputs retain independent evidence.
 // +link=component://docs/languages.md#go
 func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.CallExpr, sig *types.Signature, diagnostics diagnosticPositions) callValidity {
-	id := operandName(call.Fun)
-	fn, ok := info.Uses[id].(*types.Func)
-	if !ok || fn.Signature().Recv() != nil {
-		return callUnknown
-	}
 	if !diagnostics.within(call) {
 		return callAccepted
 	}
@@ -55,9 +50,18 @@ func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.C
 	}
 	// Even a rejected SDK expression can contain holes. An independent
 	// contradiction overrides those holes regardless of operand order.
-	evidence := c.typeArguments(info, call, id, fn.Signature())
-	if evidence == callRejected {
-		return callRejected
+	// The checked signature describes the operands of a method value,
+	// function literal or alias too. Only direct function calls can also
+	// validate type arguments against the original generic declaration.
+	evidence := callAccepted
+	id := operandName(call.Fun)
+	if fn, ok := info.Uses[id].(*types.Func); ok && fn.Signature().Recv() == nil {
+		evidence = c.typeArguments(info, call, id, fn.Signature())
+		if evidence == callRejected {
+			return callRejected
+		}
+	} else if diagnostics.within(call.Fun) {
+		evidence = callUnknown
 	}
 	for i, arg := range call.Args {
 		actual, formal := info.TypeOf(arg), sig.Params().At(i).Type()

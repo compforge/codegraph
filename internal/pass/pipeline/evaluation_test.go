@@ -21,12 +21,20 @@ export function run() { read().save() }`
 	start := strings.LastIndex(api, "build")
 	result := ir.ResultKey("api.ts", ir.Span{Start: start, End: start + len("build")})
 	var ref ir.Ref
+	var queried ir.Ref
+	var stages []string
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
 		case "signatures":
+			t.Fatal("unexpected eager signature pass")
+		case "names":
+			if _, ok := c.Values.Lookup(result); ok || len(c.Signatures) != 0 || len(c.Calls) != 0 {
+				t.Fatal("premature query evaluation")
+			}
+		case "inference":
 			for id := range c.Signatures {
 				if id.Path == "api.ts" && c.Scope.Files[id.Path].Declarations[id.Declaration].Name == "read" {
 					ref = id
@@ -36,22 +44,53 @@ export function run() { read().save() }`
 			if len(sig.Results) != 1 || sig.Results[0].Expression == nil || sig.Results[0].Expression.Operator != ir.ReturnType {
 				t.Fatalf("signature: %+v", sig)
 			}
-			if _, ok := c.Values.Lookup(result); ok {
-				t.Fatal("premature return inference")
+			appAt := sig.Results[0].Application
+			i := strings.Index(api, "ReturnType")
+			if appAt.Path != "api.ts" || appAt.Span != (ir.Span{Start: i, End: i + len("ReturnType<typeof build>")}) {
+				t.Fatal(appAt)
 			}
-		case "inference":
+			slot := ir.ExpressionKey{Path: appAt.Path, Span: appAt.Span, Role: ir.TypeArgument}
+			query := c.Values.Read(slot)
+			if len(query) != 1 {
+				t.Fatalf("query: %+v", query)
+			}
+			queried = query[0].Symbol.Anchor
+			if queried.Path != "api.ts" || !queried.IsDeclaration() || c.Scope.Files[queried.Path].Declarations[queried.Declaration].NameSpan != result.Span {
+				t.Fatal(queried)
+			}
 			start := strings.Index(app, "read()")
 			value, ok := c.Values.Lookup(ir.ExpressionKey{Path: "app.ts", Span: ir.Span{Start: start, End: start + len("read()")}})
 			if !ok || len(value.Types) != 1 || value.Types[0].Symbol.Anchor.Path != "model.ts" || !slices.Contains(value.Inputs, result) {
 				t.Fatalf("resolved: %+v", value)
 			}
+			if ts := c.Values.Read(result); len(ts) != 1 || !ts[0].SameType(value.Types[0]) || !slices.Contains(value.Inputs, slot) {
+				t.Fatalf("result: %+v, inputs: %+v", ts, value.Inputs)
+			}
+			checkSourceMember(t, c, "app.ts", start+len("read()."), "model.ts", "Row", "save")
 			if len(c.Calls) != 0 || c.Signatures[ref].Results[0].Expression == nil {
 				t.Fatal("query changed dispatch or signature")
 			}
-			return
+		case "dispatch":
+			if len(c.Calls["app.ts"]) == 0 {
+				t.Fatal("missing runtime calls")
+			}
+			for _, sites := range c.Calls {
+				for _, site := range sites {
+					for _, proof := range site.Targets {
+						if proof.Target == queried {
+							t.Fatal("type query dispatched", proof)
+						}
+					}
+				}
+			}
+		default:
+			continue
 		}
+		stages = append(stages, step.name)
 	}
-	t.Fatal("missing inference pass")
+	if !slices.Equal(stages, []string{"names", "inference", "dispatch"}) {
+		t.Fatal(stages)
+	}
 }
 
 // +case=Only the guarded use loses undefined. The inferred property and

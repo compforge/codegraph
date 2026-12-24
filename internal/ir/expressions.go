@@ -8,6 +8,8 @@ import (
 // types or member selections a compiler proves for a single snapshot.
 // +link=component://docs/ir.md#表达式值类型与绑定
 type ValueFlow struct {
+	// Syntax holds detached operand evidence interpreted only by its adapter.
+	Syntax Extension
 	// FunctionLiterals identifies the declaration owning an expression body.
 	FunctionLiterals map[Span]int
 	// WriteSources maps a store to the expression evaluated at that write.
@@ -27,6 +29,8 @@ type ValueFlow struct {
 	// Evaluations orders member reads and call effects within one execution.
 	// Only reads known to occur once on a fresh receiver can precede effects.
 	Evaluations map[Span]Evaluation
+	// Reassigned marks binding name sites with a write beyond their declaration.
+	Reassigned map[Span]bool
 	// Captured stores can run outside the defining control flow.
 	CapturedWrites map[Span]bool
 	Static         map[Span]bool
@@ -55,6 +59,10 @@ type ObjectOrigin struct {
 
 type MemberStore struct {
 	Setter bool // A sole unconditional assignment between simple parameters.
+	// ConstructedClass owns a constructor's write through this. PrototypeOf
+	// names the class-valued operand of an explicit prototype write.
+	ConstructedClass Ref
+	PrototypeOf      Span
 }
 
 type MemberPath struct {
@@ -223,6 +231,7 @@ const (
 // +link=component://docs/ir.md
 type ValueExpr struct {
 	Op              ValueOp
+	LocalScalar     bool // A same-body name read consumed only by a scalar operation.
 	Input           Span
 	Selector        Span // member token, separate from the receiver operand
 	Name, Qualifier string

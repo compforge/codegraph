@@ -5,7 +5,6 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // exports binds ECMAScript export items in the defining module.
@@ -16,8 +15,21 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		f := g.Scope.Files[path]
 		scope := g.Index.Namespace(g.Index.Roots[path])
 		items := g.Index.ModuleItems[path]
+		if len(items) == 0 {
+			continue
+		}
+		// +spec=Exports preserve the SDK's lexical meanings. In particular,
+		// a namespace containing only types cannot be queried as a value.
+		// +link=component://docs/languages.md#可见性与类型关系
+		spaces := make(map[int]ir.BindingSpace)
+		for _, local := range f.Lexical.Bindings {
+			if local.Scope == 0 && local.Target >= 0 {
+				spaces[local.Target] = local.Space
+			}
+		}
 		imports := map[string][]ir.ImportSite{}
 		for _, item := range items {
 			if item.Owner < 0 && item.Kind == "Import" && item.Binding.LocalName != "" {
@@ -45,15 +57,16 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 				continue
 			}
 			for _, ref := range scope.Members(b.LocalName) {
-				if !ref.IsDeclaration() || g.Index.Entities[ref].Kind == pkg.Property {
+				if !ref.IsDeclaration() || ref.Path != path || !module.MatchesLocalExport(f, item, ref.Declaration) {
 					continue
 				}
-				entity := g.Index.Entities[ref]
-				space := ir.ValueSpace
-				if entity.Kind == pkg.Interface || entity.Kind == pkg.TypeAlias {
-					space = ir.TypeSpace
-				} else if entity.IsType() {
-					space |= ir.TypeSpace
+				space := spaces[ref.Declaration]
+				if space == 0 {
+					// A directly exported expression has no module binding.
+					if item.NameSpan != f.Declarations[ref.Declaration].NameSpan {
+						continue
+					}
+					space = ir.ValueSpace
 				}
 				if err := g.AddExport(ir.ExportRule{Key: key, Declaration: ref, Space: space, TypeOnly: b.TypeOnly}, limit); err != nil {
 					return err

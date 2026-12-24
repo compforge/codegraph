@@ -36,9 +36,11 @@ type DeclarationParameter struct {
 	Nullable         bool   `json:"nullable,omitempty"`
 }
 
-// DeclarationSignature preserves overload metadata in a declaration summary.
-// The TypeScript checker resolves overloads from the project's declaration
-// files. A summary alone cannot select an overload for a call site.
+// DeclarationSignature records a result and partial input constraints.
+// The default adapter can project supported signatures into a virtual
+// declaration. The TypeScript checker selects the signature. Another
+// matching signature prevents using the result for member resolution.
+// Supply declaration files when the original parameter types matter.
 // Max is inclusive, or -1 for a rest parameter.
 // TypeParameter is one-based. Identity permits inference from a sole
 // parameter of the same type when the caller supplies no explicit type.

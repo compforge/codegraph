@@ -20,6 +20,7 @@ type sourcePositions struct {
 	crlf         []int
 	lines        []int
 	tokenEnds    []int
+	names        []Span
 	stringsByEnd map[int]Span
 	markers      map[int][]ir.Comment
 	decorators   map[int]int
@@ -83,6 +84,9 @@ func (d *Dialect) tokens() {
 				continue
 			}
 		}
+		if t.Kind == token.NAME {
+			d.names = append(d.names, at)
+		}
 		if t.Kind == token.STRING {
 			d.stringsByEnd[at.End] = at
 		}
@@ -93,6 +97,21 @@ func (d *Dialect) tokens() {
 			d.tokenEnds = append(d.tokenEnds, at.End)
 		}
 	}
+}
+
+// +why=Pattern captures and exception aliases carry a spelling, but Gopy
+// positions cover the entire construct. Never match a substring or a string literal.
+func (d *Dialect) token(s Span, name string) Span {
+	i := sort.Search(len(d.names), func(i int) bool { return d.names[i].Start >= s.Start })
+	for _, at := range d.names[i:] {
+		if at.End > s.End {
+			break
+		}
+		if d.text(at) == name {
+			return at
+		}
+	}
+	return Span{}
 }
 
 func (d *Dialect) span(p ast.Pos) Span {

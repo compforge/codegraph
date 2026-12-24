@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
@@ -14,7 +15,14 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				return err
 			}
 			ref := f.References[i]
-			selected := g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}]
+			at := ir.SourceLocation{Path: path, Span: ref.Span}
+			selected, exists := g.Selections[at]
+			if !exists {
+				switch ref.UseKind() {
+				case ir.NameUse, pkg.Reads, pkg.Writes:
+					selected = g.PropertyReferences[at]
+				}
+			}
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
 				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}

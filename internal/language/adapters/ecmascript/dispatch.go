@@ -40,17 +40,19 @@ type candidate struct {
 }
 
 type resolver struct {
-	ctx     context.Context
-	graph   *ir.Graph
-	calls   map[ir.SourceLocation]ir.Ref
-	inputs  map[ir.SourceLocation][]ir.ArgumentBinding
-	cache   map[operand][]candidate
-	writes  map[mutation]ir.SourceLocation
-	local   map[mutation]bool
-	changes map[ir.SourceLocation]bool
-	prior   map[ir.SourceLocation]ir.DefinitionSet
-	active  map[operand]bool
-	paths   map[selector]*selector
+	ctx          context.Context
+	graph        *ir.Graph
+	calls        map[ir.SourceLocation]ir.Ref
+	inputs       map[ir.SourceLocation][]ir.ArgumentBinding
+	cache        map[operand][]candidate
+	writes       map[mutation]ir.SourceLocation
+	lastWrite    map[mutation]ir.SourceLocation
+	local        map[mutation]bool
+	classChanges map[ir.SourceLocation]bool
+	changes      map[ir.SourceLocation]bool
+	prior        map[ir.SourceLocation]ir.DefinitionSet
+	active       map[operand]bool
+	paths        map[selector]*selector
 }
 
 // +spec=Only direct, unambiguous calls supply factory bodies. Dispatch
@@ -75,6 +77,14 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 	if err := r.indexWrites(paths); err != nil {
 		return err
 	}
+	return r.bindValues(paths, limit, false)
+}
+
+// +spec=Direct copies and stored implementations bind during calls.
+// An actual argument or factory result needs the later application index.
+// +link=component://docs/analysis.md#函数值绑定
+func (r *resolver) bindValues(paths []string, limit int, direct bool) error {
+	ctx, g := r.ctx, r.graph
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		for site, call := range g.CandidateCalls(f) {
@@ -88,17 +98,20 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			if expr.Op != ir.CallResult {
 				continue
 			}
-			if call.Receiver != "" && call.Imported {
-				// Namespace and imported receiver calls require the module
-				// binder's own target proof, including ambiguity checks.
-				continue
-			}
 			q := operand{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
+			if call.Receiver != "" && call.Imported && !g.MemberCallee(path, call).Known {
+				// Only a uniquely bound immutable export supplies an initializer.
+				decl := g.Names[q.SourceLocation].ValueSite
+				if decl.End == 0 || decl.Path == path {
+					continue
+				}
+				q.SourceLocation = decl
+			}
 			candidates, err := r.resolve(q)
 			if err != nil {
 				return err
 			}
-			if len(candidates) == 0 {
+			if len(candidates) == 0 || direct && slices.ContainsFunc(candidates, func(c candidate) bool { return c.basis != "callable_binding" }) {
 				continue
 			}
 			seen := map[candidate]bool{}
@@ -132,13 +145,14 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 func newResolver(ctx context.Context, g *ir.Graph) *resolver {
 	return &resolver{
 		ctx: ctx, graph: g, inputs: g.ParameterInputs, calls: map[ir.SourceLocation]ir.Ref{},
-		cache: map[operand][]candidate{}, writes: map[mutation]ir.SourceLocation{}, local: map[mutation]bool{}, changes: map[ir.SourceLocation]bool{},
+		cache: map[operand][]candidate{}, writes: map[mutation]ir.SourceLocation{}, lastWrite: map[mutation]ir.SourceLocation{}, local: map[mutation]bool{}, changes: map[ir.SourceLocation]bool{},
 		active: map[operand]bool{}, paths: map[selector]*selector{},
 	}
 }
 
 func (r *resolver) indexWrites(paths []string) error {
 	g := r.graph
+	classWrites := map[string]map[classWrite]bool{}
 	redirected, err := r.redirectStores(paths)
 	if err != nil {
 		return err
@@ -149,7 +163,7 @@ func (r *resolver) indexWrites(paths []string) error {
 		if f.Values == nil {
 			continue
 		}
-		for site := range f.Values.MemberWrites {
+		for site, store := range f.Values.MemberWrites {
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
@@ -160,6 +174,12 @@ func (r *resolver) indexWrites(paths []string) error {
 				continue
 			}
 			expr := f.Values.Values[site]
+			if write, ok := r.classWrite(path, store, expr); ok {
+				if classWrites[expr.Name] == nil {
+					classWrites[expr.Name] = map[classWrite]bool{}
+				}
+				classWrites[expr.Name][write] = true
+			}
 			if root := f.Values.MemberRoots[site]; root.End != 0 {
 				at := ir.SourceLocation{Path: path, Span: root}
 				r.local[mutation{at, expr.Name}] = true
@@ -185,7 +205,7 @@ func (r *resolver) indexWrites(paths []string) error {
 			}
 		}
 	}
-	return nil
+	return r.indexClassChanges(classWrites)
 }
 
 func (r *resolver) resolve(q operand) ([]candidate, error) {
@@ -266,6 +286,11 @@ func (r *resolver) trace(q operand) ([]candidate, error) {
 			}
 		}
 		if expr.Op == ir.MemberValue && !store {
+			if !q.initial && q.path == nil && q.frame == nil {
+				if src := r.assignedByCall(q.SourceLocation, expr); src.End != 0 {
+					return r.resolve(operand{SourceLocation: src})
+				}
+			}
 			if expr.Name == "" || r.replaced(q, expr) || r.staleResult(q.Path, expr) {
 				return nil, nil
 			}
@@ -277,7 +302,7 @@ func (r *resolver) trace(q operand) ([]candidate, error) {
 					if d.Accessor != "" {
 						return nil, nil
 					}
-					if q.initial || len(r.definitions(q.SourceLocation).Sites) == 0 {
+					if v.Literals[v.MemberRoots[q.Span]].Shape == nil && (q.initial || len(r.definitions(q.SourceLocation).Sites) == 0) {
 						if d.Kind == "method" {
 							return []candidate{{target, q.SourceLocation, "callable_binding"}}, nil
 						}
@@ -336,18 +361,31 @@ func (r *resolver) invalidate(q operand, key string) error {
 	}
 	if q.path == nil && q.frame == nil {
 		effect := mutation{q.SourceLocation, key}
-		if prev, seen := r.writes[effect]; seen {
-			if prev == q.effectAt || prev.End == 0 || r.before(prev, q.effectAt) {
-				if !q.initial {
-					return nil
+		first, seen := r.writes[effect]
+		last := r.lastWrite[effect]
+		if !seen {
+			r.writes[effect], r.lastWrite[effect] = q.effectAt, q.effectAt
+		} else {
+			// The earliest effect can invalidate a snapshot. A definite
+			// replacement must also come after every possible mutation.
+			if first != q.effectAt && !r.before(first, q.effectAt) {
+				if r.before(q.effectAt, first) {
+					r.writes[effect] = q.effectAt
+				} else {
+					r.writes[effect] = ir.SourceLocation{}
 				}
-				q.effectAt = prev
-			} else if !r.before(q.effectAt, prev) {
-				// Effects in different executions have no common ordering.
-				q.effectAt = ir.SourceLocation{}
+			}
+			if last != q.effectAt && !r.before(q.effectAt, last) {
+				if r.before(last, q.effectAt) {
+					r.lastWrite[effect] = q.effectAt
+				} else {
+					r.lastWrite[effect] = ir.SourceLocation{}
+				}
+			}
+			if !q.initial && r.writes[effect] == first && r.lastWrite[effect] == last {
+				return nil
 			}
 		}
-		r.writes[effect] = q.effectAt
 	}
 	sources, err := r.sources(q, true)
 	if err != nil {
@@ -382,13 +420,39 @@ func (r *resolver) mutated(at ir.SourceLocation, key string, read ir.SourceLocat
 }
 
 func (r *resolver) replaced(q operand, expr ir.ValueExpr) bool {
+	if r.classChanges[ir.SourceLocation{Path: q.Path, Span: expr.Selector}] {
+		return true
+	}
 	v := r.graph.Scope.Files[q.Path].Values
 	root := ir.SourceLocation{Path: q.Path, Span: v.MemberRoots[q.Span]}
 	base := ir.SourceLocation{Path: q.Path, Span: expr.Input}
 	if r.local[mutation{root, expr.Name}] && len(r.definitions(q.SourceLocation).Sites) == 0 {
 		return true
 	}
-	return r.mutated(root, expr.Name, q.SourceLocation) || r.mutated(base, expr.Name, q.SourceLocation) || r.mutated(r.graph.Names[base].ValueSite, expr.Name, q.SourceLocation)
+	decl := r.graph.Names[base].ValueSite
+	if !r.mutated(root, expr.Name, q.SourceLocation) && !r.mutated(base, expr.Name, q.SourceLocation) && !r.mutated(decl, expr.Name, q.SourceLocation) {
+		return false
+	}
+	// An unknown property store precedes a definite replacement only
+	// when all aliases have ordered effects and this exact slot reaches
+	// the read. An unordered closure or a later wildcard remains a veto.
+	defs := r.definitions(q.SourceLocation)
+	if root.End == 0 || v.Values[root.Span].Op != ir.ObjectValue || defs.MayBeUnbound || len(defs.Sites) != 1 {
+		return true
+	}
+	store := ir.SourceLocation{Path: q.Path, Span: defs.Sites[0]}
+	if v.MemberRoots[store.Span] != root.Span || v.Values[store.Span].Name != expr.Name ||
+		!v.Evaluations[store.Span].Direct || !r.before(store, q.SourceLocation) {
+		return true
+	}
+	for _, target := range []ir.SourceLocation{root, base, decl} {
+		for _, name := range []string{expr.Name, ""} {
+			if effect, ok := r.lastWrite[mutation{target, name}]; ok && !r.before(effect, store) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type provenance struct {
@@ -446,6 +510,14 @@ func (r *resolver) sources(q operand, effect bool) (provenance, error) {
 				src.inputs = append(src.inputs, q)
 			}
 			return src, nil
+		}
+		if v.Literals[q.Span].Shape != nil {
+			values, err := r.copyFor(q).copiedField(q.Path, q.Span, q.path.name, Span{}, map[Span]bool{})
+			if err != nil || !effect && (values.unknown || values.absent) {
+				return provenance{incomplete: true}, err
+			}
+			q.path = q.path.next
+			return r.alternatives(q, values.sites)
 		}
 		q.Span, q.path = fields[q.path.name].Value, q.path.next
 	case len(v.Alternatives[q.Span]) != 0:

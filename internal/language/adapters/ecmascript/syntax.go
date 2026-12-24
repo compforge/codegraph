@@ -13,7 +13,7 @@ import (
 type moduleSyntax struct {
 	file           *ast.SourceFile
 	declarations   map[Span]int
-	exported       map[int]bool
+	namespaces     []*ast.Node
 	dynamicImports map[*ast.Node]int
 	constants      []*ast.Node
 }
@@ -24,10 +24,8 @@ func (m *moduleSyntax) span(n *ast.Node) Span {
 
 func (m *moduleSyntax) projectModule(f *Facts) {
 	m.declarations = make(map[Span]int, len(f.Declarations))
-	m.exported = map[int]bool{}
 	for i, d := range f.Declarations {
 		m.declarations[d.NameSpan] = i
-
 	}
 	var interfaces []*ast.Node
 	var visit ast.Visitor
@@ -45,6 +43,8 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 			}
 		case ast.KindInterfaceDeclaration:
 			interfaces = append(interfaces, n)
+		case ast.KindModuleDeclaration:
+			m.namespaces = append(m.namespaces, n)
 		}
 		if ast.IsExportAssignment(n) || ast.HasSyntacticModifier(n, ast.ModifierFlagsExport) {
 			m.declarationExport(f, n)
@@ -205,9 +205,6 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 			name = "default"
 		}
 		recordExport(f, name, decl.Name, span, decl.NameSpan, false)
-		if decl.Parent >= 0 {
-			m.exported[i] = true
-		}
 		return true
 	}
 	switch {
@@ -226,6 +223,10 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 		value := ast.SkipParentheses(a.Expression)
 		if ast.IsIdentifier(value) {
 			recordExport(f, "default", value.Text(), span, m.span(value), false)
+			return
+		}
+		if i, ok := f.Values.FunctionLiterals[m.span(value)]; ok {
+			publish(f.Declarations[i].NameSpan)
 			return
 		}
 	case n.Name() != nil:

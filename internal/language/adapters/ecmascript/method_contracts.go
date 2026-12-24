@@ -20,6 +20,18 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 	var candidates []methodCandidate
 	for _, path := range paths {
 		f := index.Files[path]
+		if f.Language == "javascript" {
+			continue
+		}
+		// +spec=The hierarchy edge spans the applied base. The receiver
+		// provider expects only its terminal identifier, including for
+		// custom providers. Retain both ranges from the same syntax fact.
+		operands := map[ir.Span]ir.Span{}
+		for _, relation := range f.TypeRelations {
+			if relation.Operand.End > relation.Operand.Start {
+				operands[relation.Span] = relation.Operand
+			}
+		}
 		for i, d := range f.Declarations {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -53,9 +65,13 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 				if parent.Kind == pkg.Implements {
 					kind, basis = pkg.Implements, "interface_method"
 				}
+				operand, ok := operands[parent.Span]
+				if !ok {
+					operand = parent.Span
+				}
 				candidates = append(candidates, methodCandidate{
 					site: pkg.MemberSite{Path: path, Name: d.Name, StartByte: d.NameSpan.Start, EndByte: d.NameSpan.End,
-						ReceiverStartByte: parent.Span.Start, ReceiverEndByte: parent.Span.End},
+						ReceiverStartByte: operand.Start, ReceiverEndByte: operand.End},
 					edge: index.ContractEdge(source, target.Ref, kind, basis, target.Confidence.Weaker(ir.Constrained)),
 				})
 			}

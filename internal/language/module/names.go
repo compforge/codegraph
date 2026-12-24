@@ -81,7 +81,9 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 			if err != nil {
 				return err
 			}
-			if ref.TypeQualifier && len(b.Targets) > 0 {
+			// A type query selects a value through type-only import paths.
+			// Local queries retain their lexical read at the value declaration.
+			if (ref.TypeQualifier || ref.TypeQuery && b.Basis == "imported_binding") && len(b.Targets) > 0 {
 				b.Operation = pkg.UsesType
 			}
 			if (ref.TypeQualifier || ref.TypeQuery) && len(b.Targets) == 1 {
@@ -152,6 +154,9 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 		if _, exists := g.Names[at]; exists {
 			return nil
 		}
+		if g.Plan.DemandDriven && expr.LocalScalar {
+			return nil
+		}
 		binder.limit = g.Remaining(limit)
 		var b ir.NameBinding
 		var err error
@@ -167,6 +172,11 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 				return err
 			}
 		} else {
+			// A constructor and its callee can share the same source token.
+			// Charge the lookup once whichever operand is visited first.
+			if err := g.Values.Charge(1); err != nil {
+				return err
+			}
 			lookup := site
 			if _, guard := g.Flow[f.Path].Operands[site]; guard {
 				lookup = expr.Input
@@ -210,6 +220,9 @@ func (v moduleBinder) resolveName(f ir.Facts, name, qualifier string, at ir.Span
 		local = qualifier
 	}
 	bs := v.namespaces.VisibleBindings(f, local, at, space.meaning().Root(qualifier))
+	if space == valueDeclarations && len(bs) == 1 && bs[0].BeforeInitialization(f.Lexical, at) {
+		return ir.NameBinding{}, nil
+	}
 	if targets, state, err := v.importTargets(f, bs, name, qualifier != "", space); err != nil || state != ir.NotApplicable {
 		return ir.NameBinding{Targets: targets}, err
 	}

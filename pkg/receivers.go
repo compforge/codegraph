@@ -27,7 +27,8 @@ type ReceiverProject struct {
 // declaration name in the admitted sources. Class may identify the receiver
 // separately, including a derived class accessing a base member. A provider
 // that supplies only Class requests ordinary member lookup. For a factory
-// call, Function and CalleeEndByte identify the independently bound callee.
+// call, Function names the declaration and CalleeEndByte ends the full callee
+// expression in the file containing that call, including for copied results.
 // MemberOrigin and Builtin are alternatives for non-repository members.
 type ReceiverType struct {
 	MemberOrigin    TargetOrigin

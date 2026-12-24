@@ -97,8 +97,10 @@ func hasGuards(blocks []BasicBlock) bool {
 // current definitions and type proof. Writes replace both.
 type FlowAccess struct {
 	Span
-	Variable FlowVariable
-	Kind     AccessKind
+	Variable   FlowVariable
+	Kind       AccessKind
+	Snapshot   bool // Several slots can be read together at the same source span.
+	NormalOnly bool // Companion snapshot for a use after normal completion of finally.
 }
 
 type AccessKind uint8

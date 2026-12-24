@@ -1,0 +1,654 @@
+package ecmascript
+
+import (
+	"context"
+
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +spec=Use the checker at the original read unless runtime writes supply
+// different operands. A present empty set vetoes the stale receiver.
+// +link=component://docs/analysis.md#局部值流
+func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSite, limit int) (map[pkg.MemberSite][]tsprogram.Projection, error) {
+	out := map[pkg.MemberSite][]tsprogram.Projection{}
+	byPath := map[string]*receiverFlow{}
+	for _, s := range sites {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		p := byPath[s.Path]
+		if p == nil {
+			v := g.Scope.Files[s.Path].Values
+			if v == nil {
+				continue
+			}
+			syntax, ok := v.Syntax.(*valueSyntax)
+			if !ok {
+				continue
+			}
+			p = &receiverFlow{resolver: newResolver(ctx, g), path: s.Path, values: v, syntax: syntax, limit: limit, active: map[Span]bool{}}
+			byPath[s.Path] = p
+		}
+		recv := Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}
+		if history := p.syntax.arrayReads[recv]; history != nil {
+			items, err := p.arrayElements(recv, history)
+			if err != nil {
+				return nil, err
+			}
+			out[s] = items
+			continue
+		}
+		p.use = recv
+		expr := p.values.Values[recv]
+		call := expr.Op == ir.CallResult
+		if inputs := p.syntax.callbackInputs[recv]; len(inputs) > 0 {
+			if call {
+				known, stable := p.genericApplication(expr.Input)
+				if !stable {
+					if known {
+						out[s] = nil
+					}
+					continue
+				}
+			}
+			if err := g.ChargeFlow(len(inputs)); err != nil {
+				return nil, err
+			}
+			for _, input := range inputs {
+				out[s] = append(out[s], tsprogram.Projection{Operand: pkg.Location{Path: p.path, StartByte: input.site.Start, EndByte: input.site.End}, MapCallback: true, Spread: input.spread})
+			}
+			continue
+		}
+		callback := false
+		if call {
+			recv = expr.Input
+		} else if arg := p.mapCallback(expr); arg.End != 0 {
+			recv, call, callback = arg, true, true
+		}
+		p.optional = p.syntax.optional[Span{Start: s.StartByte, End: s.EndByte}]
+		if call && !callback && p.optional {
+			branches, err := p.mapReceivers(p.use, recv, s.Name)
+			if err != nil {
+				return nil, err
+			}
+			if len(branches) > 0 {
+				if err := g.ChargeFlow(len(branches)); err != nil {
+					return nil, err
+				}
+				for _, at := range branches {
+					out[s] = append(out[s], tsprogram.Projection{Operand: pkg.Location{Path: p.path, StartByte: at.Start, EndByte: at.End}, Property: "get", Call: true})
+				}
+				continue
+			}
+		}
+		result, err := p.read(recv, call)
+		if err != nil {
+			return nil, err
+		}
+		if callback {
+			if name := p.syntax.callbackBodies[recv]; name.End != 0 {
+				if err := lowerValueFlow(ctx, g, []string{p.path}, limit); err != nil {
+					return nil, err
+				}
+				exits := g.Flow[p.path].Functions[name]
+				if !exits.MayOmitValue && len(exits.Returns) > 0 {
+					call = false
+					result = reachingOperands{changed: true, sites: exits.Returns}
+				}
+			}
+		}
+		if !result.changed && call && !callback {
+			at := Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}
+			if method := p.values.Values[recv]; method.Op == ir.MemberValue && method.Name != "" && len(p.values.Arguments[at]) == 0 && len(p.values.MemberWrites) == 0 && len(p.syntax.calls) == 0 {
+				base := p.graph.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
+				if base.Path == p.path && p.values.Reassigned[base.Span] && !p.syntax.annotated[base.Span] {
+					value, err := p.read(method.Input, false)
+					if err != nil {
+						return nil, err
+					}
+					if value.changed {
+						out[s] = nil
+						if len(value.sites) == 1 {
+							source := value.sites[0]
+							out[s] = []tsprogram.Projection{{Operand: pkg.Location{Path: p.path, StartByte: source.Start, EndByte: source.End}, Property: method.Name, Call: true}}
+						}
+						continue
+					}
+				}
+			}
+			if access, ok := p.syntax.arguments[at]; ok {
+				values, changed, err := p.argumentValues(recv, access)
+				if err != nil {
+					return nil, err
+				}
+				if changed {
+					out[s] = values
+					continue
+				}
+			}
+			exits, ok, err := p.factoryReturns(at, recv)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out[s] = exits
+				continue
+			}
+		}
+		var fallback Span
+		if !result.changed && !call && expr.Op == ir.MemberValue && expr.Name != "" {
+			fallback, result, err = p.spreadFallback(p.values.MemberRoots[recv], expr.Name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !result.changed {
+			continue
+		}
+		out[s] = nil
+		if fallback.End != 0 && len(result.sites) > 0 {
+			out[s] = append(out[s], tsprogram.Projection{Operand: pkg.Location{Path: p.path, StartByte: fallback.Start, EndByte: fallback.End}, Property: expr.Name})
+		}
+		if call && !callback {
+			at := Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}
+			if _, spread := p.values.SpreadPrefixes[at]; spread || len(p.values.Arguments[at]) != 0 {
+				// A copied generic may still have an instantiated checker
+				// signature at the use. A replaced method cannot reuse it.
+				if !p.changed(s.Path, recv) && len(result.sites) > 0 {
+					delete(out, s)
+				}
+				continue
+			}
+		}
+		seen := map[Span]bool{}
+		for _, at := range result.sites {
+			if !seen[at] {
+				seen[at] = true
+				out[s] = append(out[s], tsprogram.Projection{Operand: pkg.Location{Path: s.Path, StartByte: at.Start, EndByte: at.End}, Call: call, MapCallback: callback, RequirePresent: result.requirePresent})
+			}
+		}
+	}
+	return out, ctx.Err()
+}
+
+type receiverFlow struct {
+	writtenMembers map[string]bool
+	use            Span
+	*resolver
+	path      string
+	values    *ir.ValueFlow
+	syntax    *valueSyntax
+	limit     int
+	ready     bool
+	active    map[Span]bool
+	optional  bool
+	setters   map[Span]Span
+	uncertain map[ir.FlowVariable]bool
+}
+
+// +spec=Keep both operands of a conditional map even when structural
+// inference collapses their value types. Only the SDK can establish
+// whether get is a library lookup with a compatible key on every path.
+// +link=component://docs/analysis.md#库签名实例化
+func (p *receiverFlow) mapReceivers(call, fn Span, member string) ([]Span, error) {
+	v := p.values
+	method := v.Values[fn]
+	if method.Op != ir.MemberValue || method.Name != "get" || v.Values[method.Input].Op != ir.ValueName || len(v.Arguments[call]) != 1 {
+		return nil, nil
+	}
+	if _, spread := v.SpreadPrefixes[call]; spread || len(p.syntax.calls) != 0 {
+		return nil, nil
+	}
+	base := p.graph.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
+	if base.Path != p.path || v.Reassigned[base.Span] || p.syntax.annotated[base.Span] || v.Values[base.Span].Op != ir.AliasValue {
+		return nil, nil
+	}
+	branches := v.Alternatives[v.WriteSources[base.Span]]
+	if len(branches) == 0 {
+		return nil, nil
+	}
+	// A dynamic write can replace either operation. A write to a
+	// different static key cannot replace get or the selected member.
+	if p.writtenMembers == nil && len(v.MemberWrites) > 0 {
+		if err := p.graph.ChargeFlow(len(v.MemberWrites)); err != nil {
+			return nil, err
+		}
+		p.writtenMembers = make(map[string]bool)
+		for at := range v.MemberWrites {
+			p.writtenMembers[v.Values[at].Name] = true
+		}
+	}
+	if p.writtenMembers[""] || p.writtenMembers["get"] || p.writtenMembers[member] {
+		return nil, nil
+	}
+	return branches, nil
+}
+
+// The indexed call supplies a query only. The SDK still has to establish
+// numeric indexing, the library declaration and the callback signature.
+func (p *receiverFlow) mapCallback(read ir.ValueExpr) Span {
+	if read.Op != ir.MemberValue || read.Name != "" {
+		return Span{}
+	}
+	call := p.values.Values[read.Input]
+	if call.Op != ir.CallResult {
+		return Span{}
+	}
+	fn := p.values.Values[call.Input]
+	args := p.values.Arguments[read.Input]
+	if fn.Op != ir.MemberValue || fn.Name != "map" || len(args) != 1 {
+		return Span{}
+	}
+	if _, spread := p.values.SpreadPrefixes[read.Input]; spread {
+		return Span{}
+	}
+	return args[0]
+}
+
+// +spec=The checker can include unreachable returns in an inferred
+// signature. Use the shared CFG for nested exits and finally replacement.
+// The provider also validates the corresponding SDK signature declaration.
+// +link=component://docs/analysis.md#返回值来源
+func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bool, error) {
+	if _, spread := p.values.SpreadPrefixes[call]; spread || len(p.values.Arguments[call]) != 0 || p.values.Values[fn].Op != ir.ValueName {
+		return nil, false, nil
+	}
+	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
+	if len(targets) != 1 || targets[0].Confidence != ir.Exact || !targets[0].IsDeclaration() {
+		return nil, false, nil
+	}
+	t := targets[0]
+	f := p.graph.Scope.Files[t.Path]
+	d := f.Declarations[t.Declaration]
+	if d.Kind != "function" || f.Values == nil {
+		return nil, false, nil
+	}
+	syntax, ok := f.Values.Syntax.(*valueSyntax)
+	if !ok || !syntax.complexReturns[d.NameSpan] {
+		return nil, false, nil
+	}
+	if f.Values.Reassigned[d.NameSpan] {
+		return nil, true, nil
+	}
+	if err := lowerValueFlow(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
+		return nil, false, err
+	}
+	summary := p.graph.Flow[t.Path].Functions[d.NameSpan]
+	if summary.MayOmitValue {
+		return nil, !p.optional, nil
+	}
+	if err := p.graph.ChargeFlow(len(summary.Returns)); err != nil {
+		return nil, false, err
+	}
+	var out []tsprogram.Projection
+	for _, site := range summary.Returns {
+		out = append(out, tsprogram.Projection{Operand: pkg.Location{Path: t.Path, StartByte: site.Start, EndByte: site.End}, Return: true})
+	}
+	return out, true, nil
+}
+
+func (p *receiverFlow) prepare() error {
+	if p.ready {
+		return nil
+	}
+	paths := []string{p.path}
+	if err := ensureReaching(p.ctx, p.graph, paths, p.limit); err != nil {
+		return err
+	}
+	p.ready = true
+	if err := p.indexWrites(paths); err != nil {
+		return err
+	}
+	return p.indexSetters()
+}
+
+type reachingOperands struct {
+	requirePresent bool
+	sites          []Span
+	changed        bool
+}
+
+// +spec=Only concrete constructions that reach this read can separate
+// structurally compatible classes. A later definite assignment kills
+// earlier uncertainty. A join retaining any unknown value has no proof.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func (p *receiverFlow) instances(loc ir.SourceLocation) (reachingOperands, error) {
+	gap := reachingOperands{changed: true}
+	if err := p.prepare(); err != nil {
+		return gap, err
+	}
+	defs := p.definitions(loc)
+	if defs.MayBeUnbound || len(defs.Sites) == 0 {
+		return gap, nil
+	}
+	if err := p.graph.ChargeFlow(len(defs.Sites)); err != nil {
+		return gap, err
+	}
+	var sites []Span
+	for _, store := range defs.Sites {
+		source := p.values.WriteSources[store]
+		if choices := p.values.Alternatives[source]; len(choices) > 0 {
+			if err := p.graph.ChargeFlow(len(choices)); err != nil {
+				return gap, err
+			}
+			for _, choice := range choices {
+				if !p.syntax.constructors[choice] {
+					return gap, nil
+				}
+				sites = append(sites, choice)
+			}
+			continue
+		}
+		if !p.syntax.constructors[source] {
+			return gap, nil
+		}
+		sites = append(sites, source)
+	}
+	return reachingOperands{changed: true, sites: sites}, nil
+}
+
+func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
+	gap := reachingOperands{changed: true}
+	if at.End == 0 || p.active[at] {
+		return gap, nil
+	}
+	if err := p.ctx.Err(); err != nil {
+		return gap, err
+	}
+	if err := p.graph.ChargeFlow(1); err != nil {
+		return gap, err
+	}
+	p.active[at] = true
+	defer delete(p.active, at)
+	v := p.values
+	expr := v.Values[at]
+	original := reachingOperands{sites: []Span{at}}
+	if pair, ok := p.syntax.fallback[at]; ok && !call && len(v.MemberWrites) == 0 && len(p.syntax.calls) == 0 {
+		left := v.Values[pair[0]]
+		root := v.MemberRoots[pair[0]]
+		if left.Name != "" && len(v.Alternatives[root]) > 0 {
+			fields, err := copyReader{resolver: p.resolver}.copiedField(p.path, left.Input, left.Name, Span{}, map[Span]bool{})
+			if err != nil || fields.unknown {
+				return gap, err
+			}
+			if fields.absent {
+				return p.join(append(fields.sites, pair[1]), false)
+			}
+		}
+	}
+	loc := ir.SourceLocation{Path: p.path, Span: at}
+	switch expr.Op {
+	case ir.AliasValue:
+		next, err := p.read(expr.Input, call)
+		if err != nil || next.changed {
+			return next, err
+		}
+	case ir.ValueName:
+		decl := p.graph.Names[loc].ValueSite
+		// +spec=The SDK can retain a pre-jump guard through break or
+		// continue despite a finally assignment. Reject a stale selection
+		// only if that store reaches the read without reaching the check.
+		// +link=component://docs/analysis.md#异常控制流
+		if check := p.syntax.cleanupChecks[at]; check.End != 0 {
+			if err := p.prepare(); err != nil {
+				return gap, err
+			}
+			before := p.definitions(ir.SourceLocation{Path: p.path, Span: check})
+			after := p.definitions(loc)
+			if err := p.graph.ChargeFlow(len(before.Sites) + len(after.Sites)); err != nil {
+				return gap, err
+			}
+			checked := map[Span]bool{}
+			for _, store := range before.Sites {
+				checked[store] = true
+			}
+			for _, store := range after.Sites {
+				if p.syntax.cleanupStores[store] && !checked[store] {
+					return gap, nil
+				}
+			}
+		}
+		if !call && at == p.use && p.syntax.instanceReads[at] && decl.Path == p.path && !v.CapturedWrites[decl.Span] {
+			return p.instances(loc)
+		}
+		if decl.Path != p.path || decl.End == 0 || p.syntax.annotated[decl.Span] {
+			return original, nil
+		}
+		if v.CapturedWrites[decl.Span] {
+			return gap, nil
+		}
+		if p.syntax.captures[at] && v.Values[decl.Span].Op != ir.AliasValue || v.Reassigned[decl.Span] {
+			if err := p.prepare(); err != nil {
+				return gap, err
+			}
+			defs := p.definitions(loc)
+			if defs.MayBeUnbound || len(defs.Sites) == 0 {
+				return gap, nil
+			}
+			return p.fromStores(defs.Sites, Span{}, Span{}, call)
+		}
+		input := v.WriteSources[decl.Span]
+		if input.End == 0 && v.Values[decl.Span].Op == ir.MemberValue {
+			input = decl.Span
+		}
+		if input.End != 0 {
+			next, err := p.read(input, call)
+			if call && next.sites != nil && v.Values[next.sites[0]].Op == ir.MemberValue {
+				next.changed = true
+			}
+			if err != nil || next.changed {
+				return next, err
+			}
+		}
+	case ir.MemberValue:
+		if expr.Name == "" {
+			return original, nil
+		}
+		root := v.MemberRoots[at]
+		if len(v.MemberWrites) > 0 || len(p.syntax.calls) > 0 && root.End != 0 {
+			if err := p.prepare(); err != nil {
+				return gap, err
+			}
+			if p.uncertain[ir.FlowVariable{Receiver: root, Name: expr.Name}] {
+				return gap, nil
+			}
+			if p.replaced(operand{SourceLocation: loc}, expr) {
+				return gap, nil
+			}
+			defs := p.definitions(loc)
+			if p.syntax.captures[at] && len(defs.Sites) == 0 {
+				return gap, nil
+			}
+			if len(defs.Sites) > 0 {
+				if defs.MayBeUnbound {
+					return gap, nil
+				}
+				if len(defs.Sites) != 1 || defs.Sites[0] != root {
+					return p.fromStores(defs.Sites, root, at, call)
+				}
+			}
+		}
+		if input := p.syntax.rest[root]; input.End != 0 {
+			origin := v.Origins[input].Root
+			slot := ir.FlowVariable{Receiver: origin, Name: expr.Name, Scope: p.graph.Scope.Files[p.path].Lexical.ScopeAt(origin)}
+			load := ir.FlowAccess{Variable: slot, Span: root, Kind: ir.LoadName, Snapshot: true}
+			if _, ok := p.graph.Index.Reaching[p.path].Snapshots[load]; ok {
+				sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, input, expr.Name, root, map[Span]bool{})
+				if err != nil || sources.unknown || sources.absent {
+					return gap, err
+				}
+				return p.join(sources.sites, call)
+			}
+		}
+		if !call && v.Literals[root].Shape != nil {
+			// A discriminated annotation still owns the selected variant.
+			// A surviving sibling initializer cannot override a later tag.
+			owner := p.graph.Names[ir.SourceLocation{Path: p.path, Span: expr.Input}].ValueSite
+			if owner.Path == p.path && p.syntax.annotated[owner.Span] {
+				return original, nil
+			}
+		}
+		if !call && v.Literals[root].Shape != nil && v.Literals[root].Fields[expr.Name].Value.End == 0 && p.typedSpread(root) {
+			return original, nil
+		}
+		if v.Literals[root].Shape != nil || len(v.Alternatives[root]) > 0 || call && p.conditionalObject(expr.Input) {
+			input := expr.Input
+			if len(v.Alternatives[root]) != 0 && v.Values[input].Op == ir.MemberValue {
+				// A stable enclosing property already identifies this
+				// allocation, including a guard on that same nested path.
+				input = root
+			}
+			sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, input, expr.Name, Span{}, map[Span]bool{})
+			// Missing alternatives can be excluded at the use by a later
+			// SDK guard, including a guard on a copied local.
+			if err == nil && !call && len(v.Alternatives[root]) != 0 && sources.absent && !sources.unknown {
+				if len(sources.sites) < 2 || at != p.use {
+					return original, nil
+				}
+				result, err := p.join(sources.sites, false)
+				result.requirePresent = !p.optional
+				return result, err
+			}
+			if err != nil || sources.unknown || sources.absent && !p.optional {
+				return gap, err
+			}
+			if p.optional {
+				filtered := sources.sites[:0]
+				for _, source := range sources.sites {
+					if !p.syntax.nullish[source] {
+						filtered = append(filtered, source)
+					}
+				}
+				sources.sites = filtered
+			}
+			return p.join(sources.sites, call)
+		}
+		if call {
+			if field := v.Literals[root].Fields[expr.Name].Value; field.End != 0 && v.Values[field].Op == ir.ValueName {
+				return p.join([]Span{field}, call)
+			}
+		}
+	}
+	if call && len(v.Alternatives[at]) > 0 {
+		return p.join(v.Alternatives[at], call)
+	}
+	return original, nil
+}
+
+// +spec=The first spread supplies a fallback only on alternatives missing
+// the requested key. Require a stable factory and let the SDK verify that
+// its result actually supplies a required data property.
+func (p *receiverFlow) spreadFallback(root Span, key string) (Span, reachingOperands, error) {
+	parts, _ := p.values.Literals[root].Shape.(literalOrder)
+	if len(parts) < 2 || !parts[0].spread {
+		return Span{}, reachingOperands{}, nil
+	}
+	base := parts[0].input
+	factory := p.values.Values[base]
+	if factory.Op != ir.CallResult || len(p.values.Arguments[base]) != 0 {
+		return Span{}, reachingOperands{}, nil
+	}
+	suffix, err := copyReader{resolver: p.resolver}.copiedParts(p.path, parts[1:], key, map[Span]bool{root: true})
+	if err != nil || !suffix.absent || suffix.unknown || len(suffix.sites) == 0 {
+		return Span{}, reachingOperands{}, err
+	}
+	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: factory.Input}].Targets
+	gap := reachingOperands{changed: true}
+	if len(targets) != 1 || !targets[0].IsDeclaration() || targets[0].Confidence != ir.Exact {
+		return Span{}, gap, nil
+	}
+	t := targets[0]
+	f := p.graph.Scope.Files[t.Path]
+	d := f.Declarations[t.Declaration]
+	if d.Kind != "function" || f.Values == nil || f.Values.Reassigned[d.NameSpan] {
+		return Span{}, gap, nil
+	}
+	result, err := p.join(suffix.sites, false)
+	return base, result, err
+}
+
+func (p *receiverFlow) conditionalObject(at Span) bool {
+	if p.values.Values[at].Op == ir.ValueName {
+		decl := p.graph.Names[ir.SourceLocation{Path: p.path, Span: at}].ValueSite
+		if decl.Path != p.path || p.values.Reassigned[decl.Span] {
+			return false
+		}
+		at = p.values.WriteSources[decl.Span]
+	}
+	return len(p.values.Alternatives[at]) != 0
+}
+
+func (p *receiverFlow) fromStores(stores []Span, root, read Span, call bool) (reachingOperands, error) {
+	initial := false
+	inputs := make([]Span, 0, len(stores))
+	coalesced := false
+	for _, at := range stores {
+		coalesced = coalesced || p.syntax.coalescing[at]
+	}
+	for _, at := range stores {
+		if at == root {
+			key := p.values.Values[read].Name
+			if obj, ok := p.values.Literals[root]; ok {
+				if obj.Shape != nil {
+					sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, root, key, Span{}, map[Span]bool{})
+					if err != nil || sources.unknown || sources.absent {
+						return reachingOperands{changed: true}, err
+					}
+					inputs = append(inputs, sources.sites...)
+				} else {
+					inputs = append(inputs, obj.Fields[key].Value)
+				}
+			} else {
+				// Include the checker's original declaration on the
+				// branch with no replacement.
+				initial = true
+			}
+			continue
+		}
+		source := p.values.WriteSources[at]
+		if input := p.setters[at]; input.End != 0 {
+			source = input
+		}
+		if source.End == 0 && p.values.Values[at].Op == ir.MemberValue {
+			if _, store := p.values.MemberWrites[at]; !store {
+				source = at
+			}
+		}
+		if coalesced && !p.syntax.coalescing[at] {
+			if choices := p.values.Alternatives[source]; len(choices) > 0 {
+				for _, choice := range choices {
+					if !p.syntax.nullish[choice] {
+						inputs = append(inputs, choice)
+					}
+				}
+				continue
+			}
+			if p.syntax.nullish[source] {
+				continue
+			}
+		}
+		inputs = append(inputs, source)
+	}
+	out, err := p.join(inputs, call)
+	if initial && (len(inputs) == 0 || len(out.sites) > 0) {
+		out.sites = append(out.sites, read)
+	}
+	return out, err
+}
+
+func (p *receiverFlow) join(inputs []Span, call bool) (reachingOperands, error) {
+	out := reachingOperands{changed: true}
+	for _, input := range inputs {
+		part, err := p.read(input, call)
+		if err != nil || len(part.sites) == 0 {
+			return reachingOperands{changed: true}, err
+		}
+		if err := p.graph.ChargeFlow(len(part.sites)); err != nil {
+			return reachingOperands{}, err
+		}
+		out.sites = append(out.sites, part.sites...)
+	}
+	return out, nil
+}

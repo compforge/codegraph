@@ -1,24 +1,35 @@
 package ecmascript
 
-import "github.com/compforge/codegraph/internal/ir"
+import (
+	"github.com/buke/typescript-go-internal/v7/pkg/ast"
+
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +spec=The SDK distinguishes type, value and namespace meanings. A namespace
+// containing only types does not shadow an outer runtime value.
+// +link=component://docs/languages.md#可见性与类型关系
+func declarationSpace(n *ast.Node) ir.BindingSpace {
+	meaning := ast.GetMeaningFromDeclaration(n)
+	var space ir.BindingSpace
+	if meaning&ast.SemanticMeaningType != 0 {
+		space |= ir.TypeSpace
+	}
+	if meaning&ast.SemanticMeaningValue != 0 {
+		space |= ir.ValueSpace
+	}
+	if meaning&ast.SemanticMeaningNamespace != 0 {
+		space |= ir.NamespaceSpace
+	}
+	return space
+}
 
 // AnalyzeScopes hoists var, including loop bindings, to the nearest variable
 // environment. Block declarations keep their written scope.
 func (*Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	table := facts.BeginAnalysis()
 	for _, b := range facts.Sites {
-		b.Space = ir.ValueSpace
 		switch b.Kind {
-		case "type_parameter":
-			b.Space = ir.TypeSpace
-		case "interface_declaration", "type_alias_declaration":
-			b.Kind, b.Space = "declaration", ir.TypeSpace
-		case "enum_declaration", "internal_module":
-			b.Kind, b.Space = "declaration", ir.AllSpaces
-		case "class_declaration":
-			b.Kind, b.Space = "declaration", ir.BothSpaces
-		case "function_declaration", "generator_function_declaration":
-			b.Kind = "declaration"
 		case "import":
 			// Export linking determines which meanings an alias supplies.
 			b.Space = ir.AllSpaces

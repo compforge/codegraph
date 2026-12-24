@@ -10,13 +10,25 @@ import (
 // +spec=Every body has independent jump targets. Only reachable exits
 // contribute to a result, and only the module supplies the file exit.
 // +link=component://docs/analysis.md#结构化控制流
-func Lower(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
+func Lower(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	return LowerWithEffects(ctx, g, paths, limit, nil)
+}
+
+type CallEffect func(path string, site ir.Span) (ir.FlowAccess, bool, error)
+
+// +spec=A call can supply one proven store. Resolve the effect at
+// invocation and route the store through the same exception edges.
+// +link=component://docs/analysis.md#属性中的函数值
+func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, effect CallEffect) error {
 	for _, path := range paths {
+		if _, ready := g.Flow[path]; ready {
+			continue
+		}
 		program := g.Scope.Files[path].StructuredFlow
 		if len(program) == 0 {
 			continue
 		}
-		b := builder{ctx: ctx, graph: g}
+		b := builder{ctx: ctx, graph: g, path: path, effect: effect}
 		for i, body := range program {
 			var returns returnExits
 			b.incomplete = false
@@ -47,11 +59,14 @@ func Lower(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 
 type builder struct {
 	ir.ControlFlow
-	ctx        context.Context
-	graph      *ir.Graph
-	expansion  *expansion
-	incomplete bool
-	err        error
+	ctx           context.Context
+	graph         *ir.Graph
+	path          string
+	effect        CallEffect
+	expansion     *expansion
+	incomplete    bool
+	pendingAbrupt bool
+	err           error
 }
 
 // A loop owns both targets. A switch shadows only the break target.
@@ -90,13 +105,30 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 		return -1
 	}
 	for _, action := range actions {
+		if call, ok := action.(ir.FlowCall); ok {
+			if b.effect == nil {
+				continue
+			}
+			write, found, err := b.effect(b.path, call.Span)
+			if err != nil {
+				b.err = err
+				return -1
+			}
+			if !found {
+				continue
+			}
+			action = write
+		}
 		switch a := action.(type) {
 		case ir.FlowAccess:
+			if a.Kind == ir.LoadName && a.Snapshot && a.NormalOnly && b.pendingAbrupt {
+				continue
+			}
 			if a.Kind == ir.LoadName && b.expansion != nil {
 				at = b.expansion.read(b, at, a)
 				continue
 			}
-			b.Access(at, a.Variable, a.Span, a.Kind)
+			b.Blocks[at].Accesses = append(b.Blocks[at].Accesses, a)
 			if a.Kind != ir.LoadName {
 				at = b.mayThrow(at, dst)
 			}
@@ -136,6 +168,8 @@ func (b *builder) sequence(at int, actions []ir.FlowAction, dst targets) int {
 		case *ir.FlowBranch:
 			yes, no := b.condition(at, a.Condition, dst)
 			at = b.Join(b.sequence(yes, a.Yes, dst), b.sequence(no, a.No, dst))
+		case *ir.FlowSwitch:
+			at = b.selection(at, a, dst)
 		case *ir.FlowLoop:
 			at = b.loop(at, a, dst)
 		case *ir.FlowTry:
@@ -185,6 +219,42 @@ func (b *builder) recordOperand(test *ir.BranchTest) {
 		b.Operands = map[ir.Span]ir.ValueExpr{}
 	}
 	b.Operands[test.Guard.Operand] = test.Operand
+}
+
+// +spec=Test labels in order on the unmatched path before entering default.
+// Fallthrough enters a body directly. Only break targets the switch exit.
+// +link=component://docs/analysis.md#结构化控制流
+func (b *builder) selection(unmatched int, s *ir.FlowSwitch, outer targets) int {
+	if b.err = b.graph.ChargeFlow(len(s.Clauses)); b.err != nil {
+		return -1
+	}
+	entries := make([]int, len(s.Clauses))
+	for i, clause := range s.Clauses {
+		entries[i] = -1
+		if clause.Condition == nil || clause.Duplicate {
+			continue
+		}
+		entries[i], unmatched = b.condition(unmatched, clause.Condition, outer)
+		if b.err != nil {
+			return -1
+		}
+	}
+
+	var breaks jumps
+	dst := outer
+	dst.breaks = &breaks
+	previous := -1
+	for i, clause := range s.Clauses {
+		entry := entries[i]
+		if clause.Condition == nil {
+			entry, unmatched = unmatched, -1
+		}
+		previous = b.sequence(b.Join(entry, previous), clause.Body, dst)
+		if b.err != nil {
+			return -1
+		}
+	}
+	return breaks.join(b, b.Join(unmatched, previous))
 }
 
 // +spec=Continue reaches the update before the next test. Break skips

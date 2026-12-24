@@ -21,10 +21,13 @@ func memberCalls(rules module.Rules) pass.Func {
 				break
 			}
 		}
-		if !hasWrites {
-			return rules.Calls(ctx, g, paths, limit)
-		}
 		r := newResolver(ctx, g)
+		if !hasWrites {
+			if err := rules.Calls(ctx, g, paths, limit); err != nil {
+				return err
+			}
+			return r.bindValues(paths, limit, true)
+		}
 		r.inputs = map[ir.SourceLocation][]ir.ArgumentBinding{}
 		type pending struct {
 			at     ir.SourceLocation
@@ -48,7 +51,7 @@ func memberCalls(rules module.Rules) pass.Func {
 				}
 			}
 			call := f.Calls[site.Ordinal]
-			if call.Receiver != "" && !call.Imported && f.Values.Values[at.Span].Op == ir.CallResult {
+			if call.Receiver != "" && (!call.Imported || g.MemberCallee(at.Path, call).Known) && f.Values.Values[at.Span].Op == ir.CallResult {
 				members = append(members, pending{at, site, proofs})
 				return nil
 			}
@@ -75,7 +78,7 @@ func memberCalls(rules module.Rules) pass.Func {
 				return err
 			}
 		}
-		return nil
+		return r.bindValues(paths, limit, true)
 	}
 }
 
@@ -104,13 +107,19 @@ func (r *resolver) memberChanged(path string, site Span) bool {
 		return false
 	}
 	source := v.MemberPaths[site].Initializer
-	if r.receiverChanged(path, site) || source.End != 0 && r.changed(path, source) {
+	sel := r.graph.Selections[ir.SourceLocation{Path: path, Span: expr.Selector}]
+	if source.End != 0 && r.changed(path, source) {
 		return true
 	}
-	for _, m := range r.graph.Selections[ir.SourceLocation{Path: path, Span: expr.Selector}].Members {
-		if r.graph.Scope.Files[m.Path].Declarations[m.Declaration].Accessor != "" {
-			return false
-		}
+	if r.receiverChanged(path, site) && !(sel.ProjectedOperand && r.rebound(path, site)) {
+		return true
+	}
+	members := sel.Members
+	if len(members) == 1 && r.graph.Scope.Files[members[0].Path].Declarations[members[0].Declaration].Accessor != "" {
+		return false
+	}
+	if v.Literals[v.MemberRoots[site]].Shape != nil && v.Literals[v.MemberRoots[site]].Fields[expr.Name].Value.End == 0 {
+		return true
 	}
 	if r.replaced(operand{SourceLocation: ir.SourceLocation{Path: path, Span: site}}, expr) {
 		return true
@@ -124,5 +133,6 @@ func (r *resolver) memberChanged(path string, site Span) bool {
 func (r *resolver) staleResult(path string, expr ir.ValueExpr) bool {
 	v := r.graph.Scope.Files[path].Values
 	recv := v.Values[expr.Input]
-	return recv.Op == ir.CallResult && r.changed(path, recv.Input)
+	sel := r.graph.Selections[ir.SourceLocation{Path: path, Span: expr.Selector}]
+	return !sel.ProjectedOperand && recv.Op == ir.CallResult && r.changed(path, recv.Input)
 }
