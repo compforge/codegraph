@@ -493,7 +493,7 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
 
 // +case=Decoded keys alone cannot dispatch. A later write or a checked
 // key can independently establish a repository target.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/analysis.md#索引签名
 func TestDecodedDataReads(t *testing.T) {
 	const use = `import {Row} from "../model/row"
 export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
@@ -512,42 +512,57 @@ export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
   JSON.parse(raw, (k,v) => row).unproven
   const parsed:Row = JSON.parse(raw)
   parsed.save()
+  const checked:unknown = data.key
+  if (typeof checked === "string") rows[checked].save()
 }`
+
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "data", []cg.Document{
-			{Path: "model/row.ts", Content: []byte("export class Row { save() {} }")},
-			{Path: "src/main.ts", Content: []byte(use)},
-		}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var calls, gaps []int
-		for _, edge := range g.Relations() {
-			if edge.Kind != cg.Calls {
-				continue
+		for _, file := range []string{"src/main.ts", "src/main.tsx"} {
+			g, report, err := cg.Build(t.Context(), "data", []cg.Document{
+				{Path: "model/row.ts", Content: []byte("export class Row { save() {} }")},
+				{Path: file, Content: []byte(use)},
+			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
 			}
-			target, _ := g.Node(edge.Target)
-			if target.QualifiedName != "Row.save" {
-				t.Fatalf("unexpected target: %+v", target)
+			var calls []int
+			for _, edge := range g.Relations() {
+				if edge.Kind != cg.Calls {
+					continue
+				}
+				target, _ := g.Node(edge.Target)
+				if target.QualifiedName != "Row.save" || target.Location == nil || target.Location.Path != "model/row.ts" || edge.Location.Path != file {
+					t.Fatalf("%s %s: unexpected call %+v to %+v", level, file, edge, target)
+				}
+				calls = append(calls, edge.Location.Line)
+				checkDependencyEvidence(t, g, edge.ID)
 			}
-			calls = append(calls, edge.Location.Line)
-			checkDependencyEvidence(t, g, edge.ID)
-		}
-		for _, d := range report.Diagnostics {
-			gaps = append(gaps, d.Location.Line)
-		}
-		slices.Sort(calls)
-		slices.Sort(gaps)
-		want := []int{7, 8, 11, 13}
-		if level == cg.O2 {
-			want = []int{7, 8, 9, 11, 13, 15}
-		}
-		if !slices.Equal(calls, []int{9, 10, 17}) || !slices.Equal(gaps, want) {
-			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Diagnostics)
+			slices.Sort(calls)
+			// Both reads of rows[data.key] have an any key, including the
+			// guarded access. The checked local on line 19 narrows to string.
+			if !slices.Equal(calls, []int{9, 17, 19}) {
+				t.Errorf("%s %s: Row.save at %v", level, file, calls)
+			}
+			want := []decodedGap{
+				{7, 3, cg.Calls, "action"}, {8, 8, cg.Writes, "entry"},
+				{10, 37, cg.Calls, "save"}, {11, 3, cg.Calls, "save"}, {13, 3, cg.Calls, "direct"},
+			}
+			if level == cg.O2 {
+				want = append(want, []decodedGap{
+					{5, 29, cg.Reads, "name"}, {6, 8, cg.Reads, "id"}, {9, 8, cg.Reads, "entry"},
+					{10, 19, cg.Reads, "key"}, {10, 47, cg.Reads, "key"}, {11, 13, cg.Reads, "key"},
+					{12, 44, cg.Reads, "label"}, {14, 19, cg.Reads, "nested"}, {14, 26, cg.Reads, "key"},
+					{15, 33, cg.Reads, "unproven"}, {18, 32, cg.Reads, "key"},
+				}...)
+			}
+			checkDecodedGaps(t, file, report.Diagnostics, want)
 		}
 	}
 }
 
+// +case=The builtin call has no result member proof. A shadowed JSON
+// parameter needs a real declaration to resolve either parse or its result.
+// +link=component://docs/analysis.md#索引签名
 func TestDecodedDataRequiresStandardCall(t *testing.T) {
 	const src = `export function read(raw:string) {
   const a = JSON.parse(raw, (_, x) => x)
@@ -569,20 +584,84 @@ func TestDecodedDataRequiresStandardCall(t *testing.T) {
 export function replaced(raw:string, JSON:any) {
   const result = JSON.parse(raw)
   return result.fake
+}
+import {Decoder} from "../model/decoder"
+export function custom(raw:string, JSON:Decoder) {
+  return JSON.parse(raw).fake
 }`
-	for _, file := range []string{"use.ts", "use.tsx"} {
-		_, report, err := cg.Build(t.Context(), "data", []cg.Document{{Path: file, Content: []byte(src)}}, cg.Options{Level: cg.O2, Admission: cg.AnalysisAdmission()})
-		if err != nil {
-			t.Fatal(err)
+
+	const model = "export class Item {fake:string = ''}; export class Decoder {parse(raw:string):Item {throw 0}}"
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, file := range []string{"src/use.ts", "src/use.tsx"} {
+			g, report, err := cg.Build(t.Context(), "data", []cg.Document{
+				{Path: file, Content: []byte(src)},
+				{Path: "model/decoder.ts", Content: []byte(model)},
+			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls, reads int
+			for _, edge := range g.Relations() {
+				target, _ := g.Node(edge.Target)
+				if edge.Kind == cg.Calls {
+					if target.QualifiedName != "Decoder.parse" || edge.Location.Line != 24 {
+						t.Fatalf("unexpected call %+v to %+v", edge, target)
+					}
+					calls++
+				} else if edge.Kind == cg.Reads && target.QualifiedName == "Item.fake" {
+					if edge.Location.Line != 24 {
+						t.Fatalf("unexpected read %+v", edge)
+					}
+					reads++
+				} else {
+					continue
+				}
+				if edge.Location.Path != file || target.Location == nil || target.Location.Path != "model/decoder.ts" {
+					t.Fatalf("wrong decoder source: %+v to %+v", edge, target)
+				}
+				checkDependencyEvidence(t, g, edge.ID)
+			}
+			if calls != 1 || reads != 1 {
+				t.Errorf("%s %s: typed parse calls %d, fake reads %d", level, file, calls, reads)
+			}
+			// Item.fake in another document keeps the read in the O1 plan.
+			// It cannot resolve the untyped shadow on line 20.
+			want := []decodedGap{{8, 3, cg.Calls, "action"}, {19, 18, cg.Calls, "parse"}, {20, 17, cg.Reads, "fake"}}
+			if level == cg.O2 {
+				want = append(want, []decodedGap{
+					{7, 8, cg.Reads, "nested"}, {7, 15, cg.Reads, "field"}, {10, 10, cg.Reads, "hidden"},
+					{12, 9, cg.Reads, "revived"}, {13, 5, cg.Reads, "unsafe"}, {14, 5, cg.Reads, "spread"},
+					{15, 5, cg.Reads, "explicit"}, {16, 5, cg.Reads, "empty"},
+				}...)
+			}
+			checkDecodedGaps(t, file, report.Diagnostics, want)
 		}
-		var gaps []string
-		for _, d := range report.Diagnostics {
-			gaps = append(gaps, d.Message)
+	}
+}
+
+type decodedGap struct {
+	line, column int
+	kind         cg.RelationKind
+	name         string
+}
+
+func checkDecodedGaps(t *testing.T, file string, got []cg.Diagnostic, want []decodedGap) {
+	t.Helper()
+	for _, d := range got {
+		code, status := "unresolved_reference", pkg.StatusUnresolved
+		if d.Relation == cg.Calls {
+			code, status = "dynamic_call", pkg.StatusDynamic
 		}
-		slices.Sort(gaps)
-		if !slices.Equal(gaps, []string{"action", "empty", "explicit", "fake", "hidden", "parse", "revived", "spread", "unsafe"}) {
-			t.Errorf("%s: %+v", file, report.Diagnostics)
+		gap := decodedGap{d.Location.Line, d.Location.Column, d.Relation, d.Message}
+		i := slices.Index(want, gap)
+		if i < 0 || d.Location.Path != file || d.Origin != pkg.OriginUnknown || d.Status != status || d.Code != code || d.Reason != "receiver_type_unknown" {
+			t.Errorf("unexpected diagnostic: %+v", d)
+			continue
 		}
+		want = slices.Delete(want, i, i+1)
+	}
+	if len(want) > 0 {
+		t.Errorf("%s missing diagnostics: %+v", file, want)
 	}
 }
 
@@ -698,7 +777,9 @@ export function run(rows: Row[], dict: Record<string, Row>, view: DataView, x: u
 		{"guard", "if (x instanceof Float32Array) rows[x.reverse().length].save()", row},
 		{"inherited", "dict[new TypeError().message.trim()].save()", row},
 		{"unknown", "rows[x.subarray(0).byteLength].save()", nil},
-		{"overload", "rows[new Uint8Array(8).reduce((a,b)=>a+b)].save()", nil},
+		{"overload", "rows[new Uint8Array(8).reduce((a,b)=>a+b)].save()", row},
+		{"spread index", "rows[Math.max(...[1,2])].save()", row},
+		{"wrong callback result", "rows[new Uint8Array(8).reduce((a,b)=>'x')].save()", nil},
 		{"shadowed type", "type Uint8Array = unknown; const a: Uint8Array = x; rows[a.byteLength].save()", nil},
 		{"type-only shadow", "type Uint8Array = unknown; rows[new Uint8Array(8).byteLength].save()", row},
 		{"shadowed value", "const Uint8Array = x; rows[new Uint8Array(8).byteLength].save()", nil},

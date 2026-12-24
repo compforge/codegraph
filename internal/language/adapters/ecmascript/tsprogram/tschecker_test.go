@@ -35,6 +35,100 @@ export function run(row:Row, flag:boolean) {
 	}
 }
 
+// +case=A missing import on one declaration of a generic ancestor defeats
+// exclusion. Supplying that module restores the exact method declaration.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestTSCheckerInheritedPresence(t *testing.T) {
+	const src = `import type {Base} from "./base"
+class Row {save(){}}
+class Other {save(){}}
+interface Entry extends Base<string> {value:Other}
+function run(x:Entry|{size:number;value:Row}) {
+ if ("size" in x) x.value.save()
+}`
+	const base = `import type {Extra} from "./extra"
+interface Known<T> {key:T}
+export interface Base<T> extends Known<T> {}
+export interface Base<T> extends Extra {}`
+	at := strings.Index(src, "x.value.save")
+	site := pkg.MemberSite{Path: "use.ts", Name: "save", ReceiverStartByte: at, ReceiverEndByte: at + len("x.value"), StartByte: at + len("x.value."), EndByte: at + len("x.value.save")}
+	project := pkg.ReceiverProject{Sources: map[string]string{"use.ts": src, "base.ts": base}}
+	run := func() (map[pkg.MemberSite]pkg.ReceiverType, error) {
+		return (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, nil)
+	}
+	if got, err := run(); err != nil || len(got) != 0 {
+		t.Fatalf("missing ancestor: %v, %v", got, err)
+	}
+	project.Sources["extra.ts"] = "export interface Extra {id:number}"
+	start := strings.Index(src, "save")
+	want := pkg.Location{Path: "use.ts", StartByte: start, EndByte: start + len("save")}
+	if got, err := run(); err != nil || got[site].Member != want {
+		t.Fatalf("complete ancestor: %v, %v, want %v", got, err, want)
+	}
+}
+
+// +case=The same conditional needs a real element type before a literal
+// can omit the optional receiver. Adding the declaration restores its target.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func TestTSCheckerOptionalRecovery(t *testing.T) {
+	const src = `class Row {save(){}}
+interface Page {row?: Row; entries: number[]}
+function run(flag:boolean, page:Page) {
+ const p=flag?page:{entries:[entry()]}
+ p.row?.save()
+}`
+	start := strings.Index(src, "p.row")
+	at := strings.LastIndex(src, "save")
+	site := pkg.MemberSite{Path: "use.ts", Name: "save", ReceiverStartByte: start, ReceiverEndByte: start + len("p.row"), StartByte: at, EndByte: at + len("save")}
+	sources := map[string]string{"use.ts": src}
+	for _, complete := range []bool{false, true} {
+		if complete {
+			sources["entry.ts"] = "function entry():number {return 1}"
+		}
+		got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: sources}, []pkg.MemberSite{site}, nil)
+		if err != nil || !complete && len(got) != 0 || complete && (got[site].Member.Path != "use.ts" || got[site].Member.StartByte != strings.Index(src, "save")) {
+			t.Fatalf("complete=%t got=%v err=%v", complete, got, err)
+		}
+	}
+}
+
+// +case=Shared const aliases are traversed once. An exhausted budget
+// must stop the proof before publishing the recovered member.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func TestTSCheckerOptionalAliasBudget(t *testing.T) {
+	const src = `class Row {save(){}}
+interface Page {row?: Row; entries: {items:number[]}}
+function run(flag:boolean, page:Page) {
+ const a=flag?page:{entries:{items:[]}}
+ const b=flag?a:a, c=flag?b:b, d=flag?c:c, e=flag?d:d
+ const f=flag?e:e, g=flag?f:f, h=flag?g:g, p=flag?h:h
+ p.row?.save()
+}`
+	start := strings.Index(src, "p.row")
+	at := strings.LastIndex(src, "save")
+	site := pkg.MemberSite{Path: "use.ts", Name: "save", ReceiverStartByte: start, ReceiverEndByte: start + len("p.row"), StartByte: at, EndByte: at + len("save")}
+	project := pkg.ReceiverProject{Sources: map[string]string{"use.ts": src}}
+	exhausted := errors.New("exhausted")
+	for _, limit := range []int{4, 64} {
+		steps := 0
+		batch := Batch{Charge: func(n int) error {
+			steps += n
+			if steps > limit {
+				return exhausted
+			}
+			return nil
+		}}
+		got, err := (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, &batch)
+		if limit == 4 {
+			if !errors.Is(err, exhausted) || len(got) != 0 || steps != limit+1 {
+				t.Fatalf("steps=%d got=%v err=%v", steps, got, err)
+			}
+		} else if err != nil || got[site].Member.StartByte != strings.Index(src, "save") {
+			t.Fatalf("steps=%d got=%v err=%v", steps, got, err)
+		}
+	}
+}
+
 // +case=Every reachable operand needs its own admitted declaration. A
 // partial set, erased binding or conflicting import cannot preserve a subset.
 // +link=component://docs/compiler.md#编译器提供的接收者类型

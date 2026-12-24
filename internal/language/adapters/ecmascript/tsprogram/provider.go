@@ -218,6 +218,13 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 						}
 						match.optional = optionalAlias(c, recv, t)
 					}
+					if projected, tupleErr := batch.projectTuple(ctx, c, origins, site, recv, name, t); tupleErr != nil {
+						err = tupleErr
+						return true
+					} else if projected {
+						checked = append(checked, match)
+						return n.ForEachChild(visit)
+					}
 					if typ, ok := receiverType(ctx, program, c, recv, name, origins, t, len(summaries) > 0); ok {
 						checked = append(checked, match)
 						out[site] = typ

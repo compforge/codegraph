@@ -47,16 +47,12 @@ func (b *Batch) awaitedSlot(c *checker.Checker, recv *ast.Node, t *checker.Type)
 		return t, nil
 	}
 	call := root.Initializer().Expression()
-	if !ast.IsCallExpression(call) || ast.IsOptionalChain(call) || len(call.TypeArguments()) != 0 || len(call.Arguments()) != 1 || !ast.IsPropertyAccessExpression(call.Expression()) {
-		return t, nil
+	if err := b.charge(); err != nil {
+		return nil, err
 	}
-	target := call.Expression()
-	if !ast.IsIdentifier(target.Expression()) || target.Name().Text() != "all" || !bundledSymbol(c.GetSymbolAtLocation(target.Expression())) || !bundledSymbol(c.GetSymbolAtLocation(target.Name())) {
-		return t, nil
-	}
-	array := call.Arguments()[0]
+	array, args := promiseTuple(c, call, "all")
 	slot := slices.Index(d.Parent.Elements(), d)
-	if !ast.IsArrayLiteralExpression(array) || slot < 0 || slot >= len(array.Elements()) || slices.ContainsFunc(array.Elements(), ast.IsSpreadElement) {
+	if array == nil || slot < 0 || slot >= len(args) {
 		return t, nil
 	}
 	if rest {
@@ -66,53 +62,10 @@ func (b *Batch) awaitedSlot(c *checker.Checker, recv *ast.Node, t *checker.Type)
 		// A const rest binding is still a mutable array. Limit recovery
 		// to a single use so that no intervening alias or write can
 		// change its slot. Normal SDK tuple reads need no compensation.
-		block := ast.FindAncestorKind(root, ast.KindBlock)
-		if block == nil || block != ast.FindAncestorKind(name, ast.KindBlock) {
-			return t, nil
-		}
-		var err error
-		var other func(*ast.Node) bool
-		other = func(ref *ast.Node) bool {
-			if err = b.charge(); err != nil {
-				return true
-			}
-			if ast.IsIdentifier(ref) {
-				if ref == d.Name() || ref == name || ref.Text() != name.Text() {
-					return false
-				}
-				if ast.IsShorthandPropertyAssignment(ref.Parent) && c.GetShorthandAssignmentValueSymbol(ref.Parent) == sym {
-					return true
-				}
-				return c.GetSymbolAtLocation(ref) == sym
-			}
-			return ref.ForEachChild(other)
-		}
-		if block.ForEachChild(other) {
+		if ok, err := b.soleTupleUse(c, root, name); err != nil || !ok {
 			return t, err
 		}
 		slot += offset
-	}
-	if err := b.charge(); err != nil {
-		return nil, err
-	}
-	sig := c.GetResolvedSignature(call)
-	if sig == nil || sig.Declaration() == nil || len(sig.Parameters()) != 1 || sig.Target() == nil || len(sig.Target().Parameters()) != 1 || len(sig.Target().TypeParameters()) != 1 {
-		return t, nil
-	}
-	fn := sig.Declaration()
-	if !ast.IsMethodSignatureDeclaration(fn) || !ast.IsInterfaceDeclaration(fn.Parent) || fn.Parent.Name().Text() != "PromiseConstructor" || fn.Name().Text() != "all" || !bundled.IsBundled(ast.GetSourceFileOfNode(fn).FileName()) {
-		return t, nil
-	}
-	if c.GetTypeOfSymbol(sig.Target().Parameters()[0]) != sig.Target().TypeParameters()[0] {
-		return t, nil
-	}
-	tuple := c.GetTypeOfSymbol(sig.Parameters()[0])
-	if !checker.IsTupleType(tuple) {
-		return t, nil
-	}
-	args := c.GetTypeArguments(tuple)
-	if len(args) != len(array.Elements()) {
-		return t, nil
 	}
 	source := array.Elements()[slot]
 	if !(ast.IsIdentifier(source) || ast.IsCallExpression(source)) || conflictingReceiver(c, source) {
@@ -128,14 +81,77 @@ func (b *Batch) awaitedSlot(c *checker.Checker, recv *ast.Node, t *checker.Type)
 		return nil, err
 	}
 	input := c.GetTypeAtLocation(source)
-	if input != args[slot] || !bundledSymbol(input.Symbol()) || input.Symbol().Name != "Promise" {
+	if input != args[slot] {
 		return t, nil
 	}
-	value := c.GetPromisedTypeOfPromise(input)
-	if value == nil || value.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 || c.IsNullableType(value) || c.GetPropertyOfType(value, "then") != nil {
+	value := promiseValue(c, input)
+	if value == nil || value.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 || c.IsNullableType(value) {
 		return t, nil
 	}
 	return value, nil
+}
+
+// The SDK must select the bundled tuple overload whose sole input
+// type parameter is the literal itself, with no displaced positions.
+func promiseTuple(c *checker.Checker, call *ast.Node, method string) (*ast.Node, []*checker.Type) {
+	if !ast.IsCallExpression(call) || ast.IsOptionalChain(call) || len(call.TypeArguments()) != 0 || len(call.Arguments()) != 1 || !ast.IsPropertyAccessExpression(call.Expression()) {
+		return nil, nil
+	}
+	target := call.Expression()
+	if !ast.IsIdentifier(target.Expression()) || target.Name().Text() != method || !bundledSymbol(c.GetSymbolAtLocation(target.Expression())) || !bundledSymbol(c.GetSymbolAtLocation(target.Name())) {
+		return nil, nil
+	}
+	array := call.Arguments()[0]
+	if !ast.IsArrayLiteralExpression(array) || slices.ContainsFunc(array.Elements(), ast.IsSpreadElement) {
+		return nil, nil
+	}
+	sig := c.GetResolvedSignature(call)
+	if sig == nil || sig.Declaration() == nil || len(sig.Parameters()) != 1 || sig.Target() == nil || len(sig.Target().Parameters()) != 1 || len(sig.Target().TypeParameters()) != 1 {
+		return nil, nil
+	}
+	fn := sig.Declaration()
+	if !ast.IsMethodSignatureDeclaration(fn) || !ast.IsInterfaceDeclaration(fn.Parent) || fn.Parent.Name().Text() != "PromiseConstructor" || fn.Name().Text() != method || !bundled.IsBundled(ast.GetSourceFileOfNode(fn).FileName()) {
+		return nil, nil
+	}
+	if c.GetTypeOfSymbol(sig.Target().Parameters()[0]) != sig.Target().TypeParameters()[0] {
+		return nil, nil
+	}
+	tuple := c.GetTypeOfSymbol(sig.Parameters()[0])
+	if !checker.IsTupleType(tuple) {
+		return nil, nil
+	}
+	args := c.GetTypeArguments(tuple)
+	if len(args) != len(array.Elements()) {
+		return nil, nil
+	}
+	return array, args
+}
+
+func (b *Batch) soleTupleUse(c *checker.Checker, root, name *ast.Node) (bool, error) {
+	sym := c.GetSymbolAtLocation(name)
+	block := ast.FindAncestorKind(root, ast.KindBlock)
+	if sym == nil || sym.ValueDeclaration == nil || block == nil || block != ast.FindAncestorKind(name, ast.KindBlock) {
+		return false, nil
+	}
+	var err error
+	var other func(*ast.Node) bool
+	other = func(ref *ast.Node) bool {
+		if err = b.charge(); err != nil {
+			return true
+		}
+		if ast.IsIdentifier(ref) {
+			if ref == sym.ValueDeclaration.Name() || ref == name || ref.Text() != name.Text() {
+				return false
+			}
+			if ast.IsShorthandPropertyAssignment(ref.Parent) && c.GetShorthandAssignmentValueSymbol(ref.Parent) == sym {
+				return true
+			}
+			return c.GetSymbolAtLocation(ref) == sym
+		}
+		return ref.ForEachChild(other)
+	}
+	used := block.ForEachChild(other)
+	return !used, err
 }
 
 // +spec=Read a source slot only when the SDK resolved the library

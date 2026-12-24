@@ -344,6 +344,7 @@ func TestOptionalMemberBranches(t *testing.T) {
 	const api = `import {Row} from "../model/items"
 import type {Entry} from "vendor"
 export interface Page { row?: Row; entries: Entry[]; message?: string }
+export function nested(): {row?:Row; entries:{items:Entry[]}} {throw 0}
 export function page(): Page { throw 0 }
 export async function fetch(): Promise<Page> { throw 0 }
 export type Choice = {row: Row} | {row?: undefined}
@@ -352,7 +353,7 @@ export type PageRows = Row[]
 export function cached(): {row?:Row; entries:PageRows} {throw 0}
 export function meta(): {row?:Row; entries:string} {throw 0}`
 	const head = `import {Row} from "../model/items"
-import {page, fetch, choose, cached, meta} from "../api/list"
+import {page, fetch, choose, cached, meta, nested} from "../api/list"
 export async function use(flag:boolean, other:boolean, key:string) {
 `
 	row := []string{"Row.save"}
@@ -367,6 +368,16 @@ export async function use(flag:boolean, other:boolean, key:string) {
 		{"declared null", "const p:{row:Row}|{row:null}=missing; p.row?.save()", row},
 		{"incompatible sibling", "const p=flag?page():{entries:[],message:1}; p.row?.save()", nil},
 		{"nonempty unknown", "const p=flag?page():{entries:[missing()]}; p.row?.save()", nil},
+		{"alias unknown", "const p=flag?page():{entries:[missing()]}; const q=(p); q.row?.save()", nil},
+		{"alias empty", "const p=flag?page():{entries:[]}; const q=(p); q.row?.save()", row},
+		{"fallback alias unknown", "const alt={entries:[missing()]}; const p=flag?page():alt; p.row?.save()", nil},
+		{"fallback alias retains union", "const alt={entries:[]}; const p=flag?page():alt; p.row?.save()", nil},
+		{"nested unknown", "const p=flag?nested():{entries:{items:[missing()]}}; p.row?.save()", nil},
+		{"nested empty", "const p=flag?nested():{entries:{items:[]}}; p.row?.save()", row},
+		{"nested independent row", "const p=flag?nested():{row:new Row(),entries:{items:[missing()]}}; p.row?.save()", row},
+		{"known element", "const p=flag?cached():{entries:[new Row()]}; p.row?.save()", row},
+		{"missing row value", "const p=flag?page():{row:missing(),entries:[]}; p.row?.save()", nil},
+		{"independent row", "const p=flag?page():{row:new Row(),entries:[missing()]}; p.row?.save()", row},
 		{"unknown element", "const p=flag?page():{entries:[]}; p.entries[0].save()", nil},
 		{"without guard", "const p=flag?page():{entries:[]}; p.row.save()", nil},
 		{"explicit undefined", "const x=choose().row; if(x) x.save()", row},
@@ -377,8 +388,9 @@ export async function use(flag:boolean, other:boolean, key:string) {
 	}
 }
 
-// +case=An inferred record with an equivalent scalar shape needs one
-// property target. A different field type or unknown field keeps both.
+// +case=Read the property declarations retained by the checker after
+// subtype reduction. An unresolved sibling can change which record
+// survives without erasing the selected field's source location.
 // +link=component://docs/analysis.md#缺失属性与类型拓宽
 func TestCommonRecordProperty(t *testing.T) {
 	const head = `interface Item {size:string | number; raw:unknown; note?:string}
@@ -390,13 +402,14 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 		want       []string
 	}{
 		{"guarded record", "const item=isItem(x)?x:{raw:x,size:typeof x==='number'?x:String(x)}; return item.size", []string{"size:string"}},
-		{"existing named union", "return (x?{raw:x,size:0}:ready).size", []string{"size:string", "size:0"}},
+		{"existing named union", "return (x?{raw:x,size:0}:ready).size", []string{"size:string"}},
+		{"explicit union", "const item:Item|{raw:unknown,size:0}=missing; return item.size", []string{"size:string", "size:0"}},
 		{"extra key", "const item=isItem(x)?x:{raw:x,size:0,other:1}; return item.size", []string{"size:string", "size:0"}},
 		{"missing key", "const item=isItem(x)?x:{size:0}; return item.size", []string{"size:string", "size:0"}},
 		{"incompatible key", "const item=isItem(x)?x:{raw:x,size:true}; return item.size", []string{"size:string", "size:true"}},
 		{"fallback", "return (value ?? {size:0,rank:1}).size", []string{"size:number"}},
 		{"mixed", "return (value ?? {size:0,rank:'x'}).size", []string{"size:number", "size:0"}},
-		{"unknown", "return (value ?? {size:0,rank:missing}).size", []string{"size:number", "size:0"}},
+		{"unknown", "return (value ?? {size:0,rank:missing}).size", []string{"size:0"}},
 		{"sibling literals", "return [{size:1},{size:2},{size:3}][0].size", []string{"size:1", "size:2", "size:3"}},
 		{"different keys", "return [{size:1},{size:2,n:1}][0].size", []string{"size:1", "size:2"}},
 		{"mapped", "return [{size:'a'}, ...ids.map(i=>({size:String(i)}))][0].size", []string{"size:'a'"}},
@@ -404,26 +417,34 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := head + tc.body + "\n}"
-			g, _, err := cg.Build(t.Context(), "common", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2})
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := map[int]bool{}
-			for _, part := range tc.want {
-				want[strings.Index(src, part)] = true
-			}
-			for _, r := range g.Relations() {
-				if r.Kind != cg.Reads || r.Location.StartByte != strings.LastIndex(src, "size") {
-					continue
+			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, path := range []string{"use.ts", "use.tsx"} {
+					g, _, err := cg.Build(t.Context(), "common", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: level})
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := map[int]bool{}
+					// O1 omits standalone reads with only same-file targets.
+					// O2 must retain every root selected by the checker.
+					if level == cg.O2 {
+						for _, part := range tc.want {
+							want[strings.Index(src, part)] = true
+						}
+					}
+					for _, r := range g.Relations() {
+						if r.Kind != cg.Reads || r.Location.StartByte != strings.LastIndex(src, "size") {
+							continue
+						}
+						n, _ := g.Node(r.Target)
+						if n.NameLocation == nil || n.NameLocation.Path != path || !want[n.NameLocation.StartByte] {
+							t.Fatalf("%s %s unexpected target %+v", level, path, n.NameLocation)
+						}
+						delete(want, n.NameLocation.StartByte)
+					}
+					if len(want) > 0 {
+						t.Fatalf("%s %s missing targets %v", level, path, want)
+					}
 				}
-				n, _ := g.Node(r.Target)
-				if n.NameLocation == nil || !want[n.NameLocation.StartByte] {
-					t.Fatalf("unexpected target %+v", n.NameLocation)
-				}
-				delete(want, n.NameLocation.StartByte)
-			}
-			if len(want) > 0 {
-				t.Fatalf("missing targets %v", want)
 			}
 		})
 	}

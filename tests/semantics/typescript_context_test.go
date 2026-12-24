@@ -496,7 +496,11 @@ export async function run(key:"a"|"b", invalid:"a"|"c", input:Record<string,unkn
 		{"unknown enumeration", "const t:Record<Missing,Row>=missing; Object.values(t).map(x=>x.save())", nil},
 		{"aliased enumeration", "const t:Record<Keys,Row>=missing; Object.values(t).map(x=>x.save())", row},
 		{"missing alternative", "table()[invalid].map(x=>x.save())", nil},
-		{"different values", "const t:{a:Row,b:Other}=missing; t[key].save()", []string{"Other.save", "Row.save"}},
+		// The static union has two method declarations and no concrete
+		// receiver sources. Narrowing the key selects just one declaration.
+		{"different values", "const t:{a:Row,b:Other}=missing; t[key].save()", nil},
+		{"first key", "const t:{a:Row,b:Other}=missing; if(key==='a') t[key].save()", row},
+		{"second key", "const t:{a:Row,b:Other}=missing; if(key==='a') return; t[key].save()", other},
 		{"guarded index", "const raw=input[key]; if(!Array.isArray(raw)) return;raw.map(x=>decode(x)).map(x=>x.save())", row},
 		{"unguarded index", "input[key].map(x=>decode(x)).map(x=>x.save())", nil},
 		{"fulfillment", "fetch().then(x=>x.save())", row},
@@ -733,7 +737,9 @@ export async function run(rows:Row[], flag:boolean){
 		{"callback unresolved", "(await load().then(x=>missing(x))).save()", nil},
 		{"rejection source", "(await load().then(x=>x,()=>new Other())).save()", nil},
 		{"spread", "(await load().then(...handlers)).save()", nil},
-		{"explicit", "(await load().then<Other>(convert)).save()", nil},
+		{"explicit", "(await load().then<Other>(convert)).save()", other},
+		{"spread explicit", "(await load().then<Other>(...[convert] as const)).save()", other},
+		{"explicit mismatch", "(await load().then<Other>(()=>1)).save()", nil},
 		{"custom", "new Custom().finally().save()", other},
 		{"thenable", "(await Promise.resolve(new Thenable())).save()", nil},
 		{"shadowed", "const Promise={resolve:(row:Row)=>new Other()}; Promise.resolve(rows[0]).save()", other},

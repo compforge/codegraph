@@ -46,9 +46,14 @@ func TestPythonSDKPositions(t *testing.T) {
 	const inner = "def job():\n        return '好'"
 	const first = "def run():\n    note = 'abc\\\nxyz'\n    " + inner + "  # comment\n    return job()"
 	const second = "async def next_job(): pass"
+	// +case=An empty line after an inline suite must not erase the
+	// method span or extend it into a sibling declaration.
+	const stub = "async def fetch(self): ..."
+	const ready = "def ready(self): pass"
+	const api = "class Service:\n    " + stub + "\n\n    " + ready
 	for _, newline := range []string{"\n", "\r\n"} {
 		raw := func(s string) string { return strings.ReplaceAll(s, "\n", newline) }
-		source := raw("\ufeff# 标记\n" + first + " # end\n\n" + second + ";")
+		source := raw("\ufeff# 标记\n" + first + " # end\n\n" + api + "\n\n" + second + ";")
 		f := Facts{Path: "api.py", Language: "python", Source: []byte(source), LineStarts: []int{0}}
 		for i, c := range source {
 			if c == '\n' {
@@ -59,7 +64,8 @@ func TestPythonSDKPositions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{"run": raw(first), "run.job": raw(inner), "next_job": raw(second)}
+		want := map[string]string{"run": raw(first), "run.job": raw(inner), "next_job": raw(second),
+			"Service": raw(api), "Service.fetch": stub, "Service.ready": ready}
 		for _, d := range got.Declarations {
 			if expected, ok := want[d.QualifiedName]; ok {
 				if text := source[d.Start:d.End]; text != expected {

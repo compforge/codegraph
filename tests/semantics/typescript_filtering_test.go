@@ -1,6 +1,10 @@
 package semantics_test
 
-import "testing"
+import (
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+)
 
 // +case=Selecting a branch preserves its generic payload and the other
 // intersection members through a cross-document chain.
@@ -63,9 +67,11 @@ export function run(raw:unknown, xs:Choice[]) {
 		{"generic tag", "const x = raw as Select<'row'>; x.value.save()", row},
 		{"generic tag reuse", "const x = raw as Select<'error'>; x.value.save()", other},
 		{"callback predicate", "xs.filter(isRow)[0].value.save()", row},
-		{"target union", "const x = raw as Extract<Choice,{kind:'row'}|{kind:'error'}>; x.value.save()", []string{"ErrorInfo.save", "Row.save"}},
+		{"target union", "const x = raw as Extract<Choice,{kind:'row'}|{kind:'error'}>; x.value.save()", nil},
+		{"guarded target union", "const x = raw as Extract<Choice,{kind:'row'}|{kind:'error'}>; if (x.kind === 'error') x.value.save()", other},
 		{"nested", "const x = raw as Exclude<Extract<Choice,{kind:string}>,{kind:'error'}>; x.value.save()", row},
-		{"unresolved callback target", "type Test = Extract<Choice,{kind:Missing}>; xs.find((x): x is Test => true)?.value.save()", []string{"ErrorInfo.save", "Row.save"}},
+		{"unresolved callback target", "type Test = Extract<Choice,{kind:Missing}>; xs.find((x): x is Test => true)?.value.save()", nil},
+		{"resolved callback target", "type Test = Extract<Choice,{kind:'row'}>; xs.find((x): x is Test => x.kind === 'row')?.value.save()", row},
 		{"literal key", "type K = Exclude<'row'|'err','err'>; const x = raw as Pick<{row:Row,err:ErrorInfo},K>; x.row.save()", row},
 		{"required field", "type A = {size:number, x:Row} | {x:ErrorInfo}; const a = raw as Extract<A,{size:number}>; a.x.save()", row},
 		{"optional field", "type A = {size?:number, x:Row} | {size:number, x:ErrorInfo}; const a = raw as Exclude<A,{size:number}>; a.x.save()", row},
@@ -100,7 +106,7 @@ export type Full = Extract<Entry, { size: number }>`
 	const head = `import type {Row, Other, Tagged, Optional, Sized, Meta, Entry, Full} from "../api/list"
 export function run(xs: Entry[], raw: unknown) {
 `
-	row, both := []string{"Row.save"}, []string{"Other.save", "Row.save"}
+	row, other := []string{"Row.save"}, []string{"Other.save"}
 	for _, tc := range []struct {
 		name, use string
 		want      []string
@@ -110,15 +116,42 @@ export function run(xs: Entry[], raw: unknown) {
 		{"callback", "xs.find((x): x is Full => 'size' in x && !!x.value.save())?.value.save()", []string{"Row.save", "Row.save"}},
 		{"exclude", "const x=raw as Exclude<Entry, {size:number}>; x.value.save()", []string{"Other.save"}},
 		{"diamond", "interface L extends Sized {}; interface R extends Sized {}; interface A extends L, R {value:Row}; const x=raw as A|{value:Other}; if ('size' in x) x.value.save()", row},
-		{"merged", "interface B {name:string}; interface B {id:number}; interface A extends B {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+		{"merged", "interface B {name:string}; interface B {id:number}; interface A extends B {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", row},
+		{"merged negative", "interface B {name:string}; interface B {id:number}; interface A extends B {value:Other}; const x=raw as A|{size:number;value:Row}; if (!('size' in x)) x.value.save()", other},
 		{"inherited target", "interface Selected extends Sized {}; const x=raw as Extract<Entry,Selected>; x.value.save()", row},
 		{"multiple", "interface A extends Tagged<'a'>, Sized {value:Row}; const x=raw as A|{value:Other}; if ('size' in x) x.value.save()", row},
-		{"optional", "interface A extends Optional {value:Other}; const x=raw as A|{value:Row}; if (!('size' in x)) x.value.save()", both},
+		{"optional", "interface A extends Optional {value:Other}; const x=raw as A|{value:Row}; if (!('size' in x)) x.value.save()", nil},
+		{"optional present", "interface A extends Optional {value:Other}; const x=raw as A|{value:Row}; if ('size' in x) x.value.save()", other},
 		{"required", "interface A extends Sized {value:Other}; const x=raw as A|{value:Row}; if (!('size' in x)) x.value.save()", row},
-		{"unresolved", "interface A extends Tagged<'a'>, Missing {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
-		{"open", "interface MapBase {[key:string]:unknown}; interface A extends MapBase {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
-		{"cycle", "interface A extends B {value:Other}; interface B extends A {}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", both},
+		{"complete merged bases", "interface A extends Tagged<'a'> {value:Other}; interface A extends Sized {}; const x=raw as A|{value:Row}; if ('size' in x) x.value.save()", other},
+		{"complete generic ancestor", "interface Base<T> extends Tagged<T> {}; interface A extends Base<'a'> {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", row},
+		// +case=Recovery can hide a base that supplies size. Its absence cannot narrow the receiver.
+		{"unresolved generic ancestor", "interface Base<T> extends Missing<T> {}; interface A extends Base<'a'> {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
+		{"unresolved", "interface A extends Tagged<'a'>, Missing {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
+		{"complete ancestor alias", "interface Base {id:number}; interface A extends Base {value:Other}; const x=raw as A|{size:number;value:Row}; const hasSize='size' in x; if (hasSize) x.value.save()", row},
+		{"unresolved ancestor alias", "interface Base extends Missing {}; interface A extends Base {value:Other}; const x=raw as A|{size:number;value:Row}; const hasSize='size' in x; if (hasSize) x.value.save()", nil},
+		{"negated alias chain", "interface Base extends Missing {}; interface A extends Base {value:Other}; const x=raw as A|{size:number;value:Row}; const absent=!('size' in x); const present=!absent; if (present) x.value.save()", nil},
+		{"unresolved ancestor", "interface Base extends Missing {}; interface A extends Base {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
+		{"unresolved merged base", "interface A extends Tagged<'a'> {value:Other}; interface A extends Missing {}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
+		{"open", "interface MapBase {[key:string]:unknown}; interface A extends MapBase {value:Other}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
+		{"cycle", "interface A extends B {value:Other}; interface B extends A {}; const x=raw as A|{size:number;value:Row}; if ('size' in x) x.value.save()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.use+"\n}", tc.want) })
 	}
+}
+
+// +case=Negating an optional field preserves independent reads and calls.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestOptionalFieldTruthiness(t *testing.T) {
+	const model = `export interface Base {id:string}
+export interface Choice {label:string}
+export type Plan = Base & ({option?:never}|{option:Choice})
+export interface Item {hint?:string; save():void}`
+	const use = `import type {Plan} from "./model"
+export function show(plan:Plan){if(!plan.option)return plan.id;return plan.option.label}
+export function test(plan:Plan){return !!plan.option && plan.option.label}`
+	checkMemberReads(t, model, use, "id", map[string]string{"return plan.id": "Base.id"}, cg.Constrained)
+	checkMemberReads(t, model, use, "label", map[string]string{"return plan.option.label": "Choice.label", "&& plan.option.label": "Choice.label"}, cg.Constrained)
+	checkModelCalls(t, model, "", `import type {Item} from "../model/items"
+export function run(x:Item|undefined,flag:boolean){if(x && (!x.hint || flag)) x.save()}`, []string{"Item.save"})
 }
