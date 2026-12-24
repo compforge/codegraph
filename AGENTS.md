@@ -18,7 +18,7 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 |---|---|---|
 | [Frontend](docs/frontend.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [Semantic Analysis](docs/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
-| [Backend](docs/backend.md) | [backend/](internal/backend) | 通过 `ir.View` 读取分析结果，选择实体，生成公共图的节点、关系与证据 |
+| [Backend](docs/backend.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 | [IR](docs/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
 | [Pass 与 Pipeline](docs/pass.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
 | [语言适配器](docs/languages.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/analysis.md#泛型实例化) |

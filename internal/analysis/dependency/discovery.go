@@ -51,7 +51,6 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				}
 			}
 			u.Resolve(origin, status)
-			g.Uses[path] = append(g.Uses[path], u)
 			if site.Gap != "" && len(site.Targets) == 0 {
 				name := c.Name
 				if f.Language == "go" && c.Receiver != "" {
@@ -62,12 +61,13 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				if site.Callee != nil && site.Callee.State == ir.Unresolved {
 					reason = site.Callee.Reason
 				}
-				g.Gaps = append(g.Gaps, ir.Gap{
+				g.RecordUseGap(&u, ir.Gap{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
 					ImportFailure: importFailure(g.Index, u.Direct, reason),
 				})
 			}
+			g.Uses[path] = append(g.Uses[path], u)
 		}
 		bound := make([]*ir.ReferenceBinding, len(f.References))
 		for _, id := range refs[path] {
@@ -122,7 +122,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 	u.Resolve(origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
-		g.Gaps = append(g.Gaps, ir.Gap{
+		g.RecordUseGap(&u, ir.Gap{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: "unresolved_reference",
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
 			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),
