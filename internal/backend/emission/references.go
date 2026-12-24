@@ -78,7 +78,6 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 			// Derive both graph views from the same resolver output. This is a
 			// projection of evidence, never an independent name-based resolution.
 			relation := a.relation(binding)
-			relation.ID = ""
 			relation.Source, relation.Kind = id, pkg.BindsTo
 			if err := addRelation(relation); err != nil {
 				return err

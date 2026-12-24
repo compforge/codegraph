@@ -159,3 +159,30 @@ func TestIndependentDefinitions(t *testing.T) {
 		t.Fatalf("exposed reads = %v, %v", exposed, err)
 	}
 }
+
+// +case=Replaying a store on the first branch leaves the last branch's
+// input intact. Transferring ownership still charges both edges in full.
+// +link=component://docs/compiler.md#数据流求解
+func TestReachingSiblingInputs(t *testing.T) {
+	var flow ir.ControlFlow
+	entry := flow.Entry()
+	x := ir.FlowVariable{Name: "x"}
+	original := ir.Span{Start: 1, End: 2}
+	read := ir.Span{Start: 5, End: 6}
+	flow.Access(entry, x, original, ir.StoreName)
+	left, right := flow.Split(entry, ir.Span{}, nil, true)
+	flow.Access(left, x, ir.Span{Start: 3, End: 4}, ir.StoreName)
+	flow.Access(right, x, read, ir.LoadName)
+	flow.Exit = right
+
+	// Six exposure steps, eight transfer steps and four edge steps.
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 18})
+	g.Flow["file"] = flow
+	if err := FindReachingDefinitions(t.Context(), g, []string{"file"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := g.Index.Reaching["file"].Uses[read]
+	if g.FlowSteps != 18 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
+		t.Fatalf("right branch: %+v, steps=%d", got, g.FlowSteps)
+	}
+}

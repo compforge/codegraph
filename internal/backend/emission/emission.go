@@ -31,6 +31,7 @@ type emitter struct {
 // Options supplies publication limits and document metadata from the caller.
 type Options struct {
 	MaxNodes, MaxRelations, MaxEvidence int
+	NodeCapacity, RelationCapacity      int
 	Language                            func(string) string
 	DocumentTags                        func(string, ir.Facts) []pkg.Tag
 	DirectoryTags                       func(string) []pkg.Tag
@@ -46,7 +47,12 @@ type Output struct {
 
 // Emit materializes a selection without mutating the semantic index.
 func Emit(ctx context.Context, index *ir.Index, selected selection.Result, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
-	a := &emitter{selected: selected, stage: "publication", index: index, files: index.Files, opts: opts, ids: map[ir.Ref]string{}, nodes: map[string]pkg.Node{}, relations: map[string]pkg.Relation{}}
+	a := &emitter{
+		selected: selected, stage: "publication", index: index, files: index.Files, opts: opts,
+		ids:       map[ir.Ref]string{},
+		nodes:     make(map[string]pkg.Node, opts.NodeCapacity),
+		relations: make(map[string]pkg.Relation, opts.RelationCapacity),
+	}
 	for ref := range selected.Refs() {
 		if err := ctx.Err(); err != nil {
 			return Output{}, err
@@ -87,7 +93,9 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 	if _, ok := a.nodes[r.Target]; !ok {
 		return nil
 	}
-	if r.ID == "" {
+	if r.Kind == pkg.InDirectory {
+		r.ID = Identity(r.Source, r.Target, r.Kind)
+	} else {
 		r.ID = Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
 	}
 	if _, exists := a.relations[r.ID]; exists {
@@ -105,7 +113,7 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 }
 func (a *emitter) relation(e ir.Edge) pkg.Relation {
 	loc := Location(a.files[e.Path], e.Span)
-	r := pkg.Relation{ID: Identity(a.ids[e.Source], a.ids[e.Target], e.Kind, loc.Path, loc.StartByte, loc.EndByte), Source: a.ids[e.Source], Target: a.ids[e.Target], Kind: pkg.RelationKind(e.Kind), Confidence: pkg.Confidence(e.Confidence), Location: loc}
+	r := pkg.Relation{Source: a.ids[e.Source], Target: a.ids[e.Target], Kind: e.Kind, Confidence: pkg.Confidence(e.Confidence), Location: loc}
 	for _, proof := range e.Evidence {
 		evidence := pkg.Evidence{Basis: proof.Basis, Confidence: pkg.Confidence(proof.Confidence)}
 		if proof.Location != nil {

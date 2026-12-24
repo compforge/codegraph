@@ -45,7 +45,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 					return err
 				}
 			}
-			if err := a.addRelation(pkg.Relation{ID: Identity(child, id, pkg.InDirectory), Source: child, Target: id, Kind: pkg.InDirectory, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "document_path", Confidence: pkg.Exact}}}); err != nil {
+			if err := a.addRelation(pkg.Relation{Source: child, Target: id, Kind: pkg.InDirectory, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "document_path", Confidence: pkg.Exact}}}); err != nil {
 				return err
 			}
 			if exists || parent == "." {
