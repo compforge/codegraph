@@ -53,25 +53,20 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	if problems := file.Diagnostics(); len(problems) > 0 {
 		return f, fmt.Errorf("parse %s: TypeScript syntax error TS%d at byte %d", f.Path, problems[0].Code(), problems[0].Pos())
 	}
-	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source))}
+	d := Dialect{moduleSyntax: moduleSyntax{file: file}, f: &f, layout: ir.NewScopeFacts(len(f.Source)), bodies: map[*ast.Node]Span{}}
 	f.MemberReceivers = map[Span]Span{}
-	f.Values = &ir.ValueFlow{Values: map[Span]ir.ValueExpr{}}
-	if f.Language == "typescript" || f.Language == "tsx" {
-		d.bodies = map[*ast.Node]Span{}
-		f.Values.ParameterSites = map[Span][]Span{}
-		f.Values.Arguments = map[Span][]Span{}
-		f.Values.FixedArity = true
+	f.Values = &ir.ValueFlow{
+		Values: map[Span]ir.ValueExpr{}, ParameterSites: map[Span][]Span{},
+		Arguments: map[Span][]Span{}, FixedArity: true,
 	}
 	d.visit(file.AsNode(), 0, -1)
 	d.projectModule(&f)
 	syntax.CollectLexicalImports(d.layout, &f)
 	f.Lexical = d.AnalyzeScopes(d.layout)
-	if d.bodies != nil {
-		d.projectFlow()
-	}
+	d.projectFlow()
 	d.bindDynamicImports(&f)
-	bindNamespaceUses(&f, d.exported)
 	syntax.BindModuleReferences(&f)
+	d.bindNamespaceUses(&f)
 	for i := range f.Invocations {
 		inv := &f.Invocations[i]
 		inv.Target = invocationTarget(f, inv.Name, inv.Receiver, inv.Span)
@@ -95,29 +90,8 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 
-func Passes(language string) pass.Plan {
+func Passes() pass.Plan {
 	rules := module.Rules{Policy: Adapter{}}
-	bind := []pass.Step{
-		{Name: "names", Run: rules.Names},
-		{Name: "references", Run: rules.References},
-	}
-	calls := []pass.Step{{Name: "calls", Run: rules.Calls}}
-	if language == "typescript" {
-		// Receiver selection stays entirely with the SDK. Only callable
-		// resolution needs local definitions and complete return summaries.
-		calls = []pass.Step{
-			{Name: "control flow", Run: flow.Lower},
-			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
-			{Name: "calls", Run: memberCalls(rules)},
-			{Name: "arguments", Run: flow.BindArguments},
-			{Name: "dispatch", Run: dispatch},
-		}
-		bind = []pass.Step{
-			{Name: "names", Run: rules.Names},
-			{Name: "inference", Run: inferMembers(rules)},
-			{Name: "references", Run: rules.References},
-		}
-	}
 	return pass.Plan{
 		Prepare: []pass.Step{
 			{Name: "module targets", Run: rules.ModuleTargets},
@@ -127,9 +101,29 @@ func Passes(language string) pass.Plan {
 			{Name: "imports", Run: rules.Imports},
 			{Name: "heritage", Run: heritage(rules)},
 		},
-		Bind:  bind,
-		Calls: calls,
+		Bind: []pass.Step{
+			{Name: "names", Run: rules.Names},
+			{Name: "inference", Run: inferMembers(rules)},
+			{Name: "references", Run: rules.References},
+		},
+		Calls: []pass.Step{
+			{Name: "control flow", Run: lowerValueFlow},
+			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
+			{Name: "calls", Run: memberCalls(rules)},
+			{Name: "arguments", Run: flow.BindArguments},
+			{Name: "dispatch", Run: dispatch},
+		},
 	}
+}
+
+// +spec=Only requests for runtime operands need definitions before reference
+// binding. The regular call passes complete the other files once per graph.
+// +link=component://docs/pass.md#编译顺序
+func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	if err := lowerValueFlow(ctx, g, paths, limit); err != nil {
+		return err
+	}
+	return flow.FindReachingDefinitions(ctx, g, paths, limit)
 }
 
 func inferMembers(rules module.Rules) pass.Func {

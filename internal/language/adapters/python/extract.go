@@ -12,7 +12,7 @@ import (
 )
 
 type Dialect struct {
-	stored map[int]map[string]bool
+	stored map[ir.FlowVariable]Span
 	sourcePositions
 
 	f           *Facts
@@ -23,14 +23,6 @@ type Dialect struct {
 }
 
 func (d *Dialect) text(s Span) string { return string(d.f.Source[s.Start:s.End]) }
-
-func (d *Dialect) token(s Span, name string) Span {
-	i := bytes.Index(d.f.Source[s.Start:s.End], []byte(name))
-	if i < 0 {
-		return Span{}
-	}
-	return Span{Start: s.Start + i, End: s.Start + i + len(name)}
-}
 
 func (d *Dialect) declare(scope, owner int, name, kind string, at, span Span) int {
 	q := name
@@ -118,6 +110,9 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 	if len(body) > 0 && first.Start >= s.NameSpan.End && first.Start < s.End {
 		header := bytes.TrimSpace(d.f.Source[s.Start:first.Start])
 		decl.SignatureSpan = Span{Start: s.Start, End: s.Start + len(header)}
+		if len(decorators) > 0 {
+			decl.SignatureSpan.Start = d.decoratorSpan(decorators[0]).Start
+		}
 		if expr, ok := body[0].(*ast.ExprStmt); ok {
 			if lit, ok := expr.Value.(*ast.Constant); ok {
 				if _, ok := lit.Value.(string); ok && !strings.HasPrefix(strings.ToLower(d.text(first)), "b") {
@@ -134,15 +129,18 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 		value := d.expression(e, scope, owner, ir.NameUse)
 		at := d.decoratorSpan(e)
 		if len(d.f.References) > before {
-			r := &d.f.References[before]
+			// Reading a decorator and applying it are distinct source uses.
+			r := d.f.References[before]
 			r.Kind = pkg.Decorates
 			r.Decorated = idx
 			r.Span = at
+			d.f.References = append(d.f.References, r)
 		}
 		prefix = append(prefix, Statement{Kind: "expression", Span: at, Value: value, Line: e.Position().Lineno})
 	}
 	for _, e := range bases {
 		b := d.expression(e, scope, idx, pkg.UsesType)
+		s.Prelude = append(s.Prelude, b)
 		t := ir.TypeRelation{Owner: idx, Name: b.Text, Kind: "extends", Basis: "extends", Span: b.Span, Space: ir.ValueSpace}
 		switch {
 		case b.Kind == "identifier":
@@ -152,8 +150,14 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 		default:
 			t.Blocked = true
 			t.Name = d.text(b.Span)
+			d.f.Issues = append(d.f.Issues, Issue{Code: "unsupported_type_relation", Message: "dynamic base expression does not identify a class", Subject: "relations", Relation: "extends", Span: b.Span})
 		}
 		d.f.TypeRelations = append(d.f.TypeRelations, t)
+	}
+	if class, ok := node.(*ast.ClassDef); ok {
+		for _, keyword := range class.Keywords {
+			s.Prelude = append(s.Prelude, d.expression(keyword.Value, scope, idx, ir.NameUse))
+		}
 	}
 	region := s.Span
 	if first.Start >= s.NameSpan.End && first.Start < s.End {
@@ -171,33 +175,67 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 			}
 		}
 		s.Target.Kind = "parameters"
-		for _, node := range ast.IterChildNodes(args) {
-			switch a := node.(type) {
-			case *ast.Arg:
-				if a == nil {
-					continue
+		d.parameters(args, func(a *ast.Arg, at Span, value ast.Expr) {
+			b := ir.Binding{Name: a.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: inner, Target: -1}
+			if a.Annotation != nil && a != args.Vararg && a != args.Kwarg {
+				if hint, ok := d.annotation(a.Annotation); ok {
+					b.Hints = []ir.CallTarget{hint}
 				}
-				at := d.span(a.Pos)
-				at.End = min(at.End, at.Start+len(a.Arg))
-				b := ir.Binding{Name: a.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: inner, Target: -1}
-				if a.Annotation != nil && a != args.Vararg && a != args.Kwarg {
-					if hint, ok := d.annotation(a.Annotation); ok {
-						b.Hints = []ir.CallTarget{hint}
-					}
-				} else if a.Annotation == nil && a == receiver {
-					b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: d.f.Declarations[owner].Name}}
-				}
-				d.layout.Add(b)
-				s.Target.Children = append(s.Target.Children, Expression{Kind: "identifier", Text: a.Arg, Span: at})
-				d.expression(a.Annotation, scope, idx, pkg.UsesType)
-			case ast.Expr:
-				s.Prelude = append(s.Prelude, d.expression(a, scope, owner, ir.NameUse))
+			} else if a.Annotation == nil && a == receiver {
+				b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: d.f.Declarations[owner].Name}}
 			}
-		}
+			// +spec=An annotation describes the entry value. Once Gopy
+			// reports another store, only reaching writes can prove its type.
+			if block := d.scopes[inner]; block != nil && block.Symbols[a.Arg]&symtable.DefLocal != 0 {
+				for _, hint := range b.Hints {
+					if site := hint.Annotation; site.End > 0 {
+						v := valueFlow(d.f)
+						v.RecordWrite(at, site, v.Values[site])
+					}
+				}
+				b.Hints = nil
+			}
+			d.layout.Add(b)
+			s.Target.Children = append(s.Target.Children, Expression{Kind: "identifier", Text: a.Arg, Span: at})
+			d.expression(a.Annotation, scope, idx, pkg.UsesType)
+			if value != nil {
+				s.Prelude = append(s.Prelude, d.expression(value, scope, owner, ir.NameUse))
+			}
+		})
 		d.expression(returns, scope, idx, pkg.UsesType)
 	}
 	s.Body = d.statements(body, inner, idx)
 	return prefix
+}
+
+// +spec=Positional defaults belong to the last N positional arguments across
+// the slash. Keyword-only defaults have one slot per argument, including nil.
+// +link=component://docs/languages.md#词法绑定与调用
+func (d *Dialect) parameters(args *ast.Arguments, visit func(*ast.Arg, Span, ast.Expr)) {
+	add := func(arg *ast.Arg, value ast.Expr) {
+		if arg == nil {
+			return
+		}
+		at := d.span(arg.Pos)
+		at.End = min(at.End, at.Start+len(arg.Arg))
+		visit(arg, at, value)
+	}
+	i := len(args.Defaults) - len(args.Posonlyargs) - len(args.Args)
+	for _, group := range []ast.Seq[*ast.Arg]{args.Posonlyargs, args.Args} {
+		for _, arg := range group {
+			var value ast.Expr
+			if i >= 0 {
+				value = args.Defaults[i]
+			}
+			add(arg, value)
+			i++
+		}
+	}
+	add(args.Vararg, nil)
+	for i, arg := range args.Kwonlyargs {
+		add(arg, args.KwDefaults[i])
+	}
+	add(args.Kwarg, nil)
 }
 
 func (d *Dialect) imports(s *Statement, items ast.Seq[*ast.Alias], module *string, level *int) {
@@ -264,10 +302,9 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 			s.Kind = "assignment"
 			s.Value = expr(n.Value)
 			for _, t := range n.Targets {
-				s.Target = d.store(t, scope, owner, s.Span)
-				if len(n.Targets) == 1 {
-					d.assignment(s.Target, s.Value)
-				}
+				target := d.store(t, scope, owner, s.Span)
+				s.Target = addTarget(s.Target, target)
+				d.assignment(target, s.Value)
 			}
 		case *ast.AnnAssign:
 			s.Kind = "assignment"
@@ -278,7 +315,7 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 		case *ast.Delete:
 			s.Kind = "delete_statement"
 			for _, target := range n.Targets {
-				s.Target = d.expression(target, scope, owner, pkg.Writes)
+				s.Target = addTarget(s.Target, d.expression(target, scope, owner, pkg.Writes))
 			}
 		case *ast.AugAssign:
 			s.Kind = "augmented_assignment"
@@ -294,12 +331,43 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 			s.Value = expr(n.Test)
 			s.Body = block(n.Body)
 			s.Else = block(n.Orelse)
-		case *ast.For:
+		case *ast.For, *ast.AsyncFor:
+			loop, ok := node.(*ast.For)
+			if !ok {
+				loop = (*ast.For)(node.(*ast.AsyncFor))
+			}
 			s.Kind = "for_statement"
-			s.Value = expr(n.Iter)
-			s.Target = expr(n.Target)
-			s.Body = block(n.Body)
-			s.Else = block(n.Orelse)
+			s.Value = expr(loop.Iter)
+			s.Target = expr(loop.Target)
+			s.Body = block(loop.Body)
+			s.Else = block(loop.Orelse)
+		case *ast.With, *ast.AsyncWith:
+			with, ok := node.(*ast.With)
+			if !ok {
+				with = (*ast.With)(node.(*ast.AsyncWith))
+			}
+			s.Kind = "with_statement"
+			for _, item := range with.Items {
+				value := expr(item.ContextExpr)
+				entry := Expression{Kind: "with_item", Span: value.Span, Children: []Expression{value}}
+				if item.OptionalVars != nil {
+					target := expr(item.OptionalVars)
+					entry.End = target.End
+					entry.Children = append(entry.Children, target)
+				}
+				s.Prelude = append(s.Prelude, entry)
+			}
+			s.Body = block(with.Body)
+		case *ast.Match:
+			s.Kind = "match_statement"
+			s.Value = expr(n.Subject)
+			for _, arm := range n.Cases {
+				c := Statement{Kind: "case_clause", Span: d.span(arm.Pattern.Position()), Line: arm.Pattern.Position().Lineno}
+				d.pattern(&c, arm.Pattern, scope, owner, map[string]bool{})
+				c.Value = expr(arm.Guard)
+				c.Body = block(arm.Body)
+				s.Body = append(s.Body, c)
+			}
 		case *ast.Try, *ast.TryStar:
 			// Both SDK nodes have identical suites. Only except* can
 			// continue matching subgroups after an earlier handler ran.
@@ -316,9 +384,9 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 				c := Statement{Kind: clause, Span: d.span(handler.Pos), Value: expr(handler.Type)}
 				if handler.Name != nil {
 					name := *handler.Name
-					at := d.token(c.Span, name)
+					at := d.token(Span{Start: c.Value.End, End: c.End}, name)
 					c.Target = Expression{Kind: "identifier", Text: name, Span: at}
-					d.layout.Add(ir.Binding{Name: name, NameSite: at, Span: at, Scope: scope, Kind: "local", Target: -1})
+					d.storeLocal(name, at, scope, owner)
 				}
 				c.Body = block(handler.Body)
 				s.Body = append(s.Body, c)
@@ -335,6 +403,9 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 		case *ast.Raise:
 			s.Kind = "raise_statement"
 			s.Value = expr(n.Exc)
+			if n.Cause != nil {
+				s.Prelude = append(s.Prelude, expr(n.Cause))
+			}
 		case *ast.ExprStmt:
 			s.Kind = "expression"
 			s.Value = expr(n.Value)
@@ -345,6 +416,12 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 			s.Kind = "break_statement"
 		case *ast.Continue:
 			s.Kind = "continue_statement"
+		case *ast.Assert:
+			s.Kind = "assert_statement"
+			s.Value = expr(n.Test)
+			if n.Msg != nil {
+				s.Prelude = []Expression{expr(n.Msg)}
+			}
 		case *ast.Pass:
 			continue
 		default:
@@ -353,11 +430,6 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 				switch v := child.(type) {
 				case ast.Expr:
 					expr(v)
-				case *ast.MatchCase:
-					// The symbol table owns pattern captures. Preserve reads
-					// and calls without assuming an arm always executes.
-					expr(v.Guard)
-					s.Body = append(s.Body, block(v.Body)...)
 				case ast.Stmt:
 					s.Body = append(s.Body, block(ast.Seq[ast.Stmt]{v})...)
 				}
@@ -368,21 +440,101 @@ func (d *Dialect) statements(nodes ast.Seq[ast.Stmt], scope, owner int) []Statem
 	return out
 }
 
+// Gopy exposes the binding names of as, star and rest patterns separately
+// from value operands. Only the latter are reads.
+func (d *Dialect) pattern(c *Statement, p ast.Pattern, scope, owner int, seen map[string]bool) {
+	region := d.span(p.Position())
+	for _, child := range ast.IterChildNodes(p) {
+		switch v := child.(type) {
+		case ast.Expr:
+			c.Prelude = append(c.Prelude, d.expression(v, scope, owner, ir.NameUse))
+			region.Start = max(region.Start, d.span(v.Position()).End)
+		case ast.Pattern:
+			d.pattern(c, v, scope, owner, seen)
+			region.Start = max(region.Start, d.span(v.Position()).End)
+		}
+	}
+	var name *string
+	switch v := p.(type) {
+	case *ast.MatchAs:
+		name = v.Name
+	case *ast.MatchStar:
+		name = v.Name
+	case *ast.MatchMapping:
+		name = v.Rest
+	}
+	// All alternatives in an OR pattern bind the same storage. Use
+	// the first binding site while retaining reads from each alternative.
+	if name == nil || seen[*name] {
+		return
+	}
+	at := d.token(region, *name)
+	if at.End == 0 {
+		return
+	}
+	seen[*name] = true
+	d.storeLocal(*name, at, scope, owner)
+	c.Target.Kind = "tuple"
+	c.Target.Children = append(c.Target.Children, Expression{Kind: "identifier", Text: *name, Span: at})
+}
+
+func addTarget(target, next Expression) Expression {
+	if target.End == 0 {
+		return next
+	}
+	if target.Kind != "targets" {
+		target = Expression{Kind: "targets", Span: target.Span, Children: []Expression{target}}
+	}
+	target.End = next.End
+	target.Children = append(target.Children, next)
+	return target
+}
+
+// Gopy classifies each name once per block. Mixed forms of assignment
+// update that same storage, including a cell read by a nested function.
+// +case=component://tests/semantics/python_sdk_flow_test.go
+func (d *Dialect) firstStore(name string, at Span, scope, owner int) bool {
+	if d.stored == nil {
+		d.stored = map[ir.FlowVariable]Span{}
+	}
+	slot := ir.FlowVariable{Name: name, Scope: scope}
+	_, existing := d.stored[slot]
+	if block := d.scopes[scope]; block != nil {
+		category := block.GetScope(name)
+		existing = existing || category == symtable.GlobalExplicit || category == symtable.Free || block.Symbols[name]&symtable.DefParam != 0
+	}
+	if existing {
+		d.reference(name, at, owner, pkg.Writes)
+		return false
+	}
+	d.stored[slot] = at
+	return true
+}
+
+func (d *Dialect) reference(name string, site Span, owner int, kind pkg.RelationKind) {
+	d.f.References = append(d.f.References, ir.Reference{Name: name, Kind: kind, Span: site, Owner: owner})
+}
+
+func (d *Dialect) storeLocal(name string, at Span, scope, owner int) {
+	// A module or class may still declare a variable or field later.
+	if d.layout.Scopes[scope].Kind != "function" || d.firstStore(name, at, scope, owner) {
+		d.layout.Add(ir.Binding{Name: name, NameSite: at, Span: at, Kind: "local", Scope: scope, Target: -1})
+	}
+}
+
 func (d *Dialect) store(node ast.Expr, scope, owner int, span Span) Expression {
 	if n, ok := node.(*ast.Name); ok {
 		at := d.span(n.Pos)
-		if d.stored == nil {
-			d.stored = map[int]map[string]bool{}
-		}
-		if d.stored[scope] == nil {
-			d.stored[scope] = map[string]bool{}
-		}
-		block := d.scopes[scope]
-		if d.stored[scope][n.Id] || block != nil && (block.GetScope(n.Id) == symtable.GlobalExplicit || block.GetScope(n.Id) == symtable.Free) {
-			d.f.References = append(d.f.References, ir.Reference{Name: n.Id, Kind: pkg.Writes, Span: at, Owner: owner})
+		if !d.firstStore(n.Id, at, scope, owner) {
 			return Expression{Kind: "identifier", Text: n.Id, Span: at}
 		}
-		d.stored[scope][n.Id] = true
+		// +spec=Ordinary function locals are lexical storage. A closure
+		// can promote the storage without taking ownership of its initializer.
+		// +case=component://tests/semantics/python_capture_parent_test.go
+		if d.layout.Scopes[scope].Kind == "function" {
+			d.layout.Add(ir.Binding{Name: n.Id, NameSite: at, Span: span, Kind: "local", Scope: scope, Target: -1})
+			return Expression{Kind: "identifier", Text: n.Id, Span: at}
+		}
 		kind := "variable"
 		if owner >= 0 && d.f.Declarations[owner].Kind == "class" {
 			kind = "field"
@@ -419,10 +571,10 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.Name:
 		e.Kind, e.Text = "identifier", n.Id
 		if n.Ctx == ast.Store && kind != ir.ReadWriteUse {
-			d.layout.Add(ir.Binding{Name: n.Id, NameSite: e.Span, Span: e.Span, Kind: "local", Scope: scope, Target: -1})
+			d.storeLocal(n.Id, e.Span, scope, owner)
 			return e
 		}
-		d.f.References = append(d.f.References, ir.Reference{Kind: kind, Span: e.Span, Name: n.Id, Owner: owner})
+		d.reference(n.Id, e.Span, owner, kind)
 		return e
 	case *ast.Attribute:
 		e.Kind, e.Text = "attribute", n.Attr
@@ -432,7 +584,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		}
 		at := Span{Start: max(e.Start, e.End-len(n.Attr)), End: e.End}
 		d.f.MemberReceivers[at] = receiver
-		if n.Ctx == ast.Store {
+		if n.Ctx == ast.Store && kind != ir.ReadWriteUse {
 			kind = pkg.Writes
 		}
 		d.f.References = append(d.f.References, ir.Reference{Name: n.Attr, Kind: kind, Span: at, Owner: owner, Receiver: d.text(receiver), Member: true})
@@ -462,18 +614,29 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.NamedExpr:
 		if id, ok := n.Target.(*ast.Name); ok {
 			at := d.span(id.Pos)
-			d.layout.Add(ir.Binding{Name: id.Id, NameSite: at, Span: e.Span, Kind: "named_expression", Scope: scope, Target: -1})
-			if _, ok := n.Value.(*ast.Name); ok {
-				d.namedValues[at] = d.span(n.Value.Position())
+			storage := namedScope(d.layout.Scopes, scope)
+			first := d.layout.Scopes[storage].Kind != "function" || d.firstStore(id.Id, at, storage, owner)
+			if first {
+				d.layout.Add(ir.Binding{Name: id.Id, NameSite: at, Span: e.Span, Kind: "named_expression", Scope: scope, Target: -1})
 			}
 			e.Kind = "named_expression"
-			e.Children = []Expression{{Kind: "identifier", Span: at, Text: id.Id}, d.expression(n.Value, scope, owner, kind)}
+			target := Expression{Kind: "identifier", Span: at, Text: id.Id}
+			value := d.expression(n.Value, scope, owner, kind)
+			e.Children = []Expression{target, value}
+			if scope == storage {
+				d.assignment(target, value)
+			} else if first && value.Kind == "identifier" {
+				d.namedValues[at] = value.Span
+			}
 			return e
 		}
 	case *ast.Starred:
 		e.Kind = "list_splat"
 	case *ast.Subscript:
 		e.Kind = "subscript"
+		if kind == pkg.Writes || kind == ir.ReadWriteUse {
+			kind = ir.NameUse
+		}
 	case *ast.Tuple:
 		e.Kind = "tuple"
 	case *ast.List:
@@ -496,6 +659,12 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		if e.Kind != "unknown" {
 			e.Text = d.text(e.Span)
 		}
+	case *ast.BoolOp:
+		e.Kind = "boolean_operator"
+		e.Text = "and"
+		if n.Op == ast.Or {
+			e.Text = "or"
+		}
 	case *ast.UnaryOp:
 		if n.Op == ast.Not {
 			e.Kind = "not_operator"
@@ -508,37 +677,32 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		return e
 	case *ast.Lambda:
 		e.Kind = "lambda"
-		scope = d.layout.AddScope(d.span(n.Body.Position()), scope, "function")
-		d.scopes[scope] = d.blocks[node]
-		for _, node := range ast.IterChildNodes(n.Args) {
-			if v, ok := node.(ast.Expr); ok {
-				d.expression(v, d.layout.Scopes[scope].Parent, owner, ir.NameUse)
+		inner := d.layout.AddScope(d.span(n.Body.Position()), scope, "function")
+		d.scopes[inner] = d.blocks[node]
+		params := Expression{Kind: "lambda_parameters"}
+		d.parameters(n.Args, func(a *ast.Arg, at Span, value ast.Expr) {
+			d.layout.Add(ir.Binding{Name: a.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: inner, Target: -1})
+			p := Expression{Kind: "identifier", Text: a.Arg, Span: at}
+			if value != nil {
+				v := d.expression(value, scope, owner, ir.NameUse)
+				p = Expression{Kind: "default_parameter", Span: Span{Start: at.Start, End: v.End}, Children: []Expression{p, v}}
 			}
-			if arg, ok := node.(*ast.Arg); ok && arg != nil {
-				at := d.span(arg.Pos)
-				d.layout.Add(ir.Binding{Name: arg.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: scope, Target: -1})
-			}
-		}
-
+			params.Children = append(params.Children, p)
+		})
 		before := len(d.f.Calls)
-		e.Children = []Expression{d.expression(n.Body, scope, owner, kind)}
+		e.Children = []Expression{params, d.expression(n.Body, inner, owner, kind)}
 		for i := before; i < len(d.f.Calls); i++ {
 			d.f.Calls[i].Blocked = true
 		}
 		return e
-	case *ast.GeneratorExp, *ast.ListComp, *ast.SetComp, *ast.DictComp:
-		e.Kind = "comprehension"
-		if _, ok := node.(*ast.GeneratorExp); ok {
-			e.Kind = "generator"
-		}
-		outer := scope
-		scope = d.layout.AddScope(e.Span, outer, e.Kind)
-		for _, child := range ast.IterChildNodes(node) {
-			if comp, ok := child.(*ast.Comprehension); ok {
-				d.layout.Scopes[scope].OuterExpression = d.span(comp.Iter.Position())
-				break
-			}
-		}
+	case *ast.GeneratorExp:
+		return d.comprehension(node, scope, owner, n.Generators, n.Elt)
+	case *ast.ListComp:
+		return d.comprehension(node, scope, owner, n.Generators, n.Elt)
+	case *ast.SetComp:
+		return d.comprehension(node, scope, owner, n.Generators, n.Elt)
+	case *ast.DictComp:
+		return d.comprehension(node, scope, owner, n.Generators, n.Key, n.Value)
 	}
 	for _, child := range ast.IterChildNodes(node) {
 		switch v := child.(type) {
@@ -546,13 +710,37 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 			e.Children = append(e.Children, d.expression(v, scope, owner, kind))
 		case *ast.Keyword:
 			e.Children = append(e.Children, d.expression(v.Value, scope, owner, kind))
-		case *ast.Comprehension:
-			d.expression(v.Target, scope, owner, kind)
-			d.expression(v.Iter, scope, owner, kind)
-			for _, cond := range v.Ifs {
-				d.expression(cond, scope, owner, kind)
-			}
 		}
+	}
+	return e
+}
+
+// +spec=Only the first iterable executes in the enclosing block. Its own
+// nested functions and comprehensions must also have that block as parent.
+// +link=component://docs/languages.md#词法绑定与调用
+func (d *Dialect) comprehension(node ast.Expr, outer, owner int, loops ast.Seq[*ast.Comprehension], results ...ast.Expr) Expression {
+	e := Expression{Kind: "comprehension", Span: d.span(node.Position())}
+	if _, ok := node.(*ast.GeneratorExp); ok {
+		e.Kind = "generator"
+	}
+	inner := d.layout.AddScope(e.Span, outer, e.Kind)
+	d.scopes[inner] = d.blocks[node]
+	for i, loop := range loops {
+		scope := inner
+		if i == 0 {
+			d.layout.Scopes[inner].OuterExpression = d.span(loop.Iter.Position())
+			scope = outer
+		}
+		iter := d.expression(loop.Iter, scope, owner, ir.NameUse)
+		target := d.expression(loop.Target, inner, owner, ir.NameUse)
+		clause := Expression{Kind: "for_in_clause", Span: Span{Start: target.Start, End: iter.End}, Children: []Expression{target, iter}}
+		for _, cond := range loop.Ifs {
+			clause.Children = append(clause.Children, d.expression(cond, inner, owner, ir.NameUse))
+		}
+		e.Children = append(e.Children, clause)
+	}
+	for _, result := range results {
+		e.Children = append(e.Children, d.expression(result, inner, owner, ir.NameUse))
 	}
 	return e
 }

@@ -1,4 +1,4 @@
-package tsgo
+package tsprogram
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
+
 	"github.com/compforge/codegraph/pkg"
 )
 

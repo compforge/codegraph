@@ -12,7 +12,12 @@ func Describe(language string) adapters.Capability {
 		Relations:     []string{"in_namespace", "occurs_in", "binds_to", "aliases", "decorates", "declares", "contains", "encloses", "imports", "uses", "calls", "reads", "writes", "uses_type", "captures", "extends"},
 		Markers:       []string{"spec", "case", "rule", "link", "doc"},
 	}
-	cap.Limitations = []string{"Partial Compilation uses only admitted documents. Complex patterns, comprehensions and exception flow have partial coverage."}
+	cap.Limitations = []string{
+		"Partial Compilation uses only admitted documents.",
+		"Pattern captures require unambiguous bindings. Dynamic matching and exhaustive case coverage are not inferred.",
+		"Comprehensions preserve lexical scope without predicting iteration counts or generator execution.",
+		"Context manager exception suppression and except* subgroup types remain unknown.",
+	}
 	cap.Organizations = []string{"Package", "Module"}
 	return cap
 }

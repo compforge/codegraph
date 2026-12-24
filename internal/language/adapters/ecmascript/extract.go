@@ -29,35 +29,55 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 	case ast.KindIdentifier, ast.KindPrivateIdentifier:
 		d.reference(n, owner)
 		return
-	case ast.KindCallExpression, ast.KindNewExpression:
+	case ast.KindCallExpression, ast.KindNewExpression, ast.KindTaggedTemplateExpression:
 		d.call(n, owner)
 	case ast.KindFunctionExpression, ast.KindArrowFunction:
 		owner = d.functionExpression(n, owner)
 	case ast.KindObjectLiteralExpression:
 		d.objectLiteral(n)
 	case ast.KindBindingElement, ast.KindElementAccessExpression:
-		if d.bodies != nil {
-			if recv, key := tsprogram.MemberOperand(n); recv != nil {
-				at, kind := d.span(key), ir.NameUse
-				if ast.IsElementAccessExpression(n) && ast.IsAssignmentTarget(n) {
-					kind = pkg.Writes
-				}
-				d.f.References = append(d.f.References, ir.Reference{Owner: owner, Span: at, Name: key.Text(), Kind: kind, Member: true, Receiver: d.text(recv), ComputedReceiver: true})
-				d.f.MemberReceivers[at] = d.span(recv)
+		if recv, key := tsprogram.MemberOperand(n); recv != nil {
+			at, kind := d.span(key), ir.NameUse
+			if ast.IsElementAccessExpression(n) && ast.IsAssignmentTarget(n) {
+				kind = pkg.Writes
 			}
+			d.f.References = append(d.f.References, ir.Reference{Owner: owner, Span: at, Name: key.Text(), Kind: kind, Member: true, Receiver: d.text(recv), ComputedReceiver: true})
+			d.f.MemberReceivers[at] = d.span(recv)
 		}
 		owner = d.declaration(n, scope, owner)
 	case ast.KindHeritageClause:
 		d.heritage(n, owner)
-	case ast.KindBlock, ast.KindForStatement, ast.KindForOfStatement, ast.KindForInStatement, ast.KindCatchClause:
-		scope = d.layout.AddScope(d.span(n), scope, "block")
+	case ast.KindIndexSignature:
+		// The signature can type an access without declaring a named field.
+		d.f.Issues = append(d.f.Issues, ir.Issue{Code: "unsupported_declaration", Subject: "declarations", Message: "index_signature", Span: d.span(n)})
+	case ast.KindCallSignature, ast.KindConstructSignature:
+		d.unsupportedDeclaration(n)
 	default:
 		owner = d.declaration(n, scope, owner)
 	}
-	if ast.IsFunctionLike(n) {
+	switch {
+	case ast.IsFunctionLikeOrClassStaticBlockDeclaration(n):
+		if ast.IsFunctionExpression(n) && n.Name() != nil {
+			// The expression name is private to the function, outside its parameters.
+			scope = d.layout.AddScope(d.span(n), scope, "declaration")
+			target := -1
+			if d.bodies[n].End > 0 {
+				target = owner
+			}
+			d.layout.Add(ir.Binding{Kind: "declaration", Space: declarationSpace(n), Name: n.Name().Text(), NameSite: d.span(n.Name()), Scope: scope, Target: target, Span: d.span(n)})
+		}
 		scope = d.layout.AddScope(d.span(n), scope, "function")
-	} else if ast.IsClassLike(n) || ast.IsInterfaceDeclaration(n) || ast.IsModuleDeclaration(n) || ast.IsTypeAliasDeclaration(n) {
+	case ast.IsModuleDeclaration(n):
+		scope = d.layout.AddScope(d.span(n), scope, "namespace")
+	case ast.IsClassLike(n), ast.IsInterfaceDeclaration(n), ast.IsTypeAliasDeclaration(n):
 		scope = d.layout.AddScope(d.span(n), scope, "declaration")
+		if ast.IsClassExpression(n) && n.Name() != nil {
+			d.layout.Add(ir.Binding{Kind: "declaration", Space: ir.BothSpaces, Name: n.Name().Text(), NameSite: d.span(n.Name()), Scope: scope, Target: owner, Span: d.span(n)})
+		}
+	// Body-local bindings are invisible to parameter initializers. A var
+	// still hoists to the function scope during AnalyzeScopes.
+	case ast.IsFunctionBlock(n), ast.IsModuleBlock(n), !ast.IsSourceFile(n) && ast.IsBlockScope(n, n.Parent):
+		scope = d.layout.AddScope(d.span(n), scope, "block")
 	}
 	n.ForEachChild(func(child *ast.Node) bool { d.visit(child, scope, owner); return false })
 }
@@ -66,14 +86,18 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 // replace the value even when callers cannot assign the field.
 // +link=component://docs/analysis.md#属性中的函数值
 func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
-	field := n.Parent
-	for ast.IsParenthesizedExpression(field) {
-		field = field.Parent
-	}
+	field := ast.WalkUpParenthesizedExpressions(n.Parent)
 	readonly := owner >= 0 && ast.IsPropertyDeclaration(field) && field.Initializer() != nil && ast.SkipParentheses(field.Initializer()) == n &&
 		ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) && !ast.HasStaticModifier(field) &&
 		ast.IsClassLike(field.Parent) && ast.GetFirstConstructorWithBody(field.Parent) == nil && d.f.Declarations[owner].Kind == "field"
-	if !readonly && (d.bodies == nil || ast.IsPropertyDeclaration(field) || ast.IsVariableDeclaration(n.Parent)) {
+	// +spec=Inline argument callbacks retain their lexical scope, but static
+	// dependencies inside them belong to the enclosing declaration. An IIFE
+	// instead supplies a separate callee.
+	// +link=component://docs/languages.md#javascript--typescript--tsx
+	if ast.IsCallOrNewExpression(field) && ast.SkipParentheses(field.Expression()) != n {
+		return owner
+	}
+	if !readonly && (ast.IsPropertyDeclaration(field) || ast.IsVariableDeclaration(field) && ast.IsIdentifier(field.Name())) {
 		return owner
 	}
 	at := d.span(n)
@@ -97,9 +121,7 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	}
 	i := len(d.f.Declarations)
 	d.f.Declarations = append(d.f.Declarations, ir.Declaration{Kind: kind, Callable: kind == "property", Name: name, QualifiedName: qualified, Parent: owner, NameSpan: site, Span: at})
-	if d.bodies != nil {
-		d.bodies[n] = site
-	}
+	d.bodies[n] = site
 	if kind == "property" {
 		d.f.Declarations[i].Span = d.span(field)
 	}
@@ -112,27 +134,50 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	return i
 }
 
-// Keep written property ranges independently of any later checker selection.
-// Only selected keys become graph entities, under the ordinary entity budget.
+type literalPart struct {
+	site, input Span
+	name        string
+	spread      bool
+}
+
+type literalOrder []literalPart
+
+func (literalOrder) Language() string { return "ecmascript" }
+
+// +spec=The keyed fields and the ordered spread operands refer to the
+// same SDK tokens. A spread or unknown key may replace an earlier field.
+// +link=component://docs/analysis.md#成员值流
 func (d *Dialect) objectLiteral(n *ast.Node) {
 	obj := ir.ObjectLiteral{Fields: make(map[string]ir.ObjectField)}
+	props := n.Properties()
+	order := make(literalOrder, len(props))
 	var lastOverride int
-	for _, p := range n.Properties() {
-		name := p.Name()
-		if name == nil || !ast.IsIdentifier(name) && !ast.IsStringLiteralLike(name) {
-			// A spread or computed key can overwrite any earlier initializer.
+	for i, p := range props {
+		part := &order[i]
+		part.site = d.span(p)
+		if ast.IsSpreadAssignment(p) {
+			part.spread, part.input = true, d.span(p.Expression())
 			lastOverride = p.End()
 			continue
 		}
-		field := ir.ObjectField{Span: d.span(p), Key: d.span(name)}
-		if ast.IsPropertyAssignment(p) {
-			field.Value = d.span(p.Initializer())
-		} else if ast.IsShorthandPropertyAssignment(p) {
-			field.Value = field.Key
+		name := p.Name()
+		key, known := ast.TryGetTextOfPropertyName(name)
+		if !known || key == "__proto__" && ast.IsPropertyAssignment(p) && !ast.IsComputedPropertyName(name) {
+			lastOverride = p.End()
+			continue
 		}
-		obj.Fields[name.Text()] = field
+		part.name = key
+		field := ir.ObjectField{Span: part.site, Key: d.span(name)}
+		if ast.IsPropertyAssignment(p) {
+			part.input = d.span(p.Initializer())
+		} else if ast.IsShorthandPropertyAssignment(p) {
+			part.input = field.Key
+		}
+		field.Value = part.input
+		obj.Fields[key] = field
 	}
-	if lastOverride != 0 {
+	if lastOverride != 0 || len(obj.Fields) < len(props) {
+		obj.Shape = order
 		for key, field := range obj.Fields {
 			if field.Key.Start < lastOverride {
 				field.Value = Span{}
@@ -149,10 +194,12 @@ func (d *Dialect) objectLiteral(n *ast.Node) {
 func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	var kind, binding string
 	switch n.Kind {
-	case ast.KindClassDeclaration, ast.KindClassExpression:
-		kind, binding = "class", "class_declaration"
+	case ast.KindClassDeclaration:
+		kind, binding = "class", "declaration"
+	case ast.KindClassExpression:
+		kind = "class"
 	case ast.KindFunctionDeclaration:
-		kind, binding = "function", "function_declaration"
+		kind, binding = "function", "declaration"
 	case ast.KindMethodDeclaration, ast.KindMethodSignature, ast.KindGetAccessor, ast.KindSetAccessor:
 		kind = "method"
 	case ast.KindPropertySignature:
@@ -160,22 +207,35 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	case ast.KindPropertyDeclaration:
 		kind = "field"
 	case ast.KindModuleDeclaration:
-		kind, binding = "namespace", "internal_module"
+		kind, binding = "namespace", "declaration"
 	case ast.KindEnumDeclaration:
-		kind, binding = "enum", "enum_declaration"
+		kind, binding = "enum", "declaration"
 	case ast.KindEnumMember:
 		kind = "constant"
 	case ast.KindInterfaceDeclaration:
-		kind, binding = "interface", "interface_declaration"
+		kind, binding = "interface", "declaration"
 	case ast.KindTypeAliasDeclaration:
-		kind, binding = "type_alias", "type_alias_declaration"
+		kind, binding = "type_alias", "declaration"
 	case ast.KindVariableDeclaration, ast.KindBindingElement:
-		kind, binding = "variable", "local"
-		if ast.IsVariableDeclaration(n) && !ast.IsVarConst(n) && !ast.IsVarLet(n) {
+		// +spec=Destructuring introduces lexical bindings without moving the
+		// initializer or defaults under any one of the bound names.
+		// +link=component://docs/analysis.md#解构与剩余绑定
+		if ast.IsVariableDeclaration(n) {
+			kind = "variable"
+		}
+		switch {
+		case ast.IsPartOfParameterDeclaration(n):
+			binding = "parameter"
+		case ast.IsBlockOrCatchScoped(n):
+			binding = "local"
+		default:
 			binding = "var"
 		}
 	case ast.KindParameter:
 		binding = "parameter"
+		if ast.IsParameterPropertyDeclaration(n, n.Parent) && owner >= 0 && d.f.Declarations[owner].Kind == "class" {
+			kind = "field"
+		}
 	case ast.KindTypeParameter:
 		binding = "type_parameter"
 	default:
@@ -183,6 +243,15 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	}
 	name := n.Name()
 	at := d.span(n)
+	// A field owns its initializer. The class member separator belongs to
+	// the surrounding list, just as for a variable declarator.
+	if ast.IsPropertyDeclaration(n) {
+		if init := n.Initializer(); init != nil {
+			at.End = init.End()
+		} else {
+			at.End = declarationHeaderEnd(n)
+		}
+	}
 	// The export statement and its declaration are distinct source items.
 	// Keep declaration modifiers such as async and abstract inside the header.
 	if mods := n.Modifiers(); mods != nil {
@@ -195,9 +264,16 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	}
 	var site Span
 	var text string
-	if name != nil && (ast.IsIdentifier(name) || ast.IsPrivateIdentifier(name) || ast.IsStringLiteralLike(name) || ast.IsNumericLiteral(name)) {
+	if name != nil {
+		if ast.IsBindingPattern(name) {
+			return owner
+		}
+		var ok bool
+		if text, ok = ast.TryGetTextOfPropertyName(name); !ok {
+			d.unsupportedDeclaration(n)
+			return owner
+		}
 		site = d.span(name)
-		text = name.Text()
 	} else if ast.IsFunctionDeclaration(n) && ast.HasSyntacticModifier(n, ast.ModifierFlagsDefault) {
 		token := scanner.GetRangeOfTokenAtPosition(d.file, n.Modifiers().End())
 		site = Span{Start: token.Pos(), End: token.End()}
@@ -206,6 +282,11 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		return owner
 	}
 	b := ir.Binding{Kind: binding, Name: text, NameSite: site, Scope: scope, Span: at, Target: -1}
+	// A class name is its static side. Even a missing selection must
+	// suppress the fallback that looks for unrelated instance methods.
+	if ast.IsClassDeclaration(n) {
+		b.Hints = []ir.CallTarget{{Kind: "method", Basis: "receiver_binding"}}
+	}
 	if ast.IsParameterDeclaration(n) || ast.IsVariableDeclaration(n) {
 		if t := n.Type(); t != nil && ast.IsTypeReferenceNode(t) {
 			id := t.AsTypeReferenceNode().TypeName
@@ -219,24 +300,25 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		if owner >= 0 {
 			decl.QualifiedName = d.f.Declarations[owner].QualifiedName + "." + text
 		}
-		if ast.IsBindingElement(n) && d.bodies != nil {
-			decl.ImmutableBinding = ast.IsVarConst(ast.GetRootDeclaration(n))
+		decl.SignatureSpan = d.signature(n)
+		if (kind == "method" || kind == "field") && ast.HasStaticModifier(n) {
+			if d.f.Values.Static == nil {
+				d.f.Values.Static = map[Span]bool{}
+			}
+			d.f.Values.Static[site] = true
 		}
 		if ast.IsVariableDeclaration(n) {
 			decl.ImmutableBinding = ast.IsVarConst(n)
-			if v := n.Initializer(); v != nil && (ast.IsArrowFunction(v) || ast.IsFunctionExpression(v)) {
-				decl.Callable = true
-				if d.bodies != nil {
-					d.bodies[v] = site
+			if v := n.Initializer(); v != nil {
+				if fn := ast.SkipParentheses(v); ast.IsFunctionExpressionOrArrowFunction(fn) {
+					decl.Callable = true
+					d.bodies[fn] = site
 				}
 			}
 		}
 		if ast.IsFunctionLike(n) {
 			if body := n.Body(); body != nil {
-				if d.bodies != nil {
-					d.bodies[n] = site
-				}
-				decl.SignatureSpan = Span{Start: at.Start, End: d.span(body).Start}
+				d.bodies[n] = site
 			}
 			if kind == "method" {
 				if ast.IsGetAccessorDeclaration(n) {
@@ -244,18 +326,59 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 				} else if ast.IsSetAccessorDeclaration(n) {
 					decl.Accessor = "set"
 				}
-				decl.ReplaceableMethod = ast.IsMethodDeclaration(n) || d.bodies != nil && ast.IsMethodSignatureDeclaration(n)
+				decl.ReplaceableMethod = ast.IsMethodDeclaration(n) || ast.IsMethodSignatureDeclaration(n)
 			}
 		}
 		d.comments(n, &decl)
 		owner = len(d.f.Declarations)
-		b.Target = owner
+		// The bare parameter and this.field share a token, not a binding.
+		if !ast.IsParameterDeclaration(n) {
+			b.Target = owner
+		}
 		d.f.Declarations = append(d.f.Declarations, decl)
 	}
 	if binding != "" {
+		b.Space = declarationSpace(n)
+		b.InitializedAtDeclaration = binding == "local"
 		d.layout.Add(b)
 	}
 	return owner
+}
+
+func (d *Dialect) unsupportedDeclaration(n *ast.Node) {
+	d.f.Issues = append(d.f.Issues, ir.Issue{Code: "unsupported_declaration", Subject: "declarations", Message: n.Kind.String(), Span: d.span(n)})
+}
+
+// +spec=The signature includes export modifiers while the declaration keeps
+// its own range. Body boundaries come from SDK nodes, even for empty classes.
+// +link=component://docs/frontend.md
+func (d *Dialect) signature(n *ast.Node) Span {
+	at := d.span(n)
+	switch {
+	case ast.IsClassLike(n), ast.IsInterfaceDeclaration(n), ast.IsEnumDeclaration(n):
+		// SDK member lists start immediately after the opening brace.
+		at.End = n.MemberList().Pos() - 1
+	case n.Body() != nil:
+		at.End = n.Body().Pos()
+	case ast.IsVariableDeclaration(n), ast.IsPropertyDeclaration(n), ast.IsPropertySignatureDeclaration(n), ast.IsEnumMember(n):
+		at.End = declarationHeaderEnd(n)
+		// Only the first declarator owns the shared keyword and modifiers.
+		if ast.IsVariableDeclaration(n) && ast.IsVariableDeclarationList(n.Parent) && ast.IsVariableStatement(n.Parent.Parent) && n.Parent.AsVariableDeclarationList().Declarations.Nodes[0] == n {
+			at.Start = d.span(n.Parent.Parent).Start
+		}
+	}
+	at.End = at.Start + len(strings.TrimSpace(d.file.Text()[at.Start:at.End]))
+	return at
+}
+
+func declarationHeaderEnd(n *ast.Node) int {
+	if typ := n.Type(); typ != nil {
+		return typ.End()
+	}
+	if token := n.PostfixToken(); token != nil {
+		return token.End()
+	}
+	return n.Name().End()
 }
 
 func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {
@@ -280,9 +403,6 @@ func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {
 // member. An external root can return a repository object.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func (d *Dialect) computedReceiver(n *ast.Node) bool {
-	if d.f.Language == "javascript" {
-		return false
-	}
 	for ast.IsPropertyAccessExpression(n) {
 		n = n.Expression()
 	}
@@ -291,13 +411,16 @@ func (d *Dialect) computedReceiver(n *ast.Node) bool {
 
 func (d *Dialect) reference(n *ast.Node, owner int) {
 	p := n.Parent
-	if d.bodies != nil && ast.IsBindingElement(p) && p.AsBindingElement().PropertyName == n {
+	if ast.IsTypeReferenceNode(p) && p.Parent != nil && ast.IsConstAssertion(p.Parent) {
+		return
+	}
+	if ast.IsBindingElement(p) && p.AsBindingElement().PropertyName == n {
 		return
 	}
 	if ast.IsDeclarationNameOrImportPropertyName(n) && !ast.IsShorthandPropertyAssignment(p) {
 		return
 	}
-	r := ir.Reference{Owner: owner, Span: d.span(n), Name: n.Text(), Kind: ir.NameUse}
+	r := ir.Reference{Owner: owner, Span: d.span(n), Name: n.Text(), Kind: ir.NameUse, TypeQuery: ast.IsPartOfTypeQuery(n)}
 	target := n
 	if ast.IsPropertyAccessExpression(p) && p.Name() == n {
 		target = p
@@ -308,25 +431,34 @@ func (d *Dialect) reference(n *ast.Node, owner int) {
 	} else if ast.IsQualifiedName(p) && p.AsQualifiedName().Right == n {
 		r.Member = true
 		r.Receiver = d.text(p.AsQualifiedName().Left)
+		d.f.MemberReceivers[r.Span] = d.span(p.AsQualifiedName().Left)
 	}
-	if ast.IsPartOfTypeNode(n) && !(ast.IsTypePredicateNode(p) && p.AsTypePredicateNode().ParameterName == n) {
+	if r.TypeQuery {
+		r.Kind = pkg.Reads
+	} else if ast.IsQualifiedName(p) && (p.AsQualifiedName().Left == n || ast.IsQualifiedName(p.Parent)) {
+		// In a type path A.B.C only C is a type. Both A and A.B qualify it.
+		r.Kind, r.TypeQualifier = pkg.UsesType, true
+	} else if ast.IsPartOfTypeNode(n) && !(ast.IsTypePredicateNode(p) && p.AsTypePredicateNode().ParameterName == n) {
 		r.Kind = pkg.UsesType
-		r.TypeQuery = ast.IsPartOfTypeQuery(n)
 	} else if ast.IsAssignmentTarget(target) {
 		r.Kind = pkg.Writes
 		if ast.IsPrefixUnaryExpression(target.Parent) || ast.IsPostfixUnaryExpression(target.Parent) || ast.IsAssignmentExpression(target.Parent, false) && !ast.IsAssignmentExpression(target.Parent, true) {
 			r.Kind = ir.ReadWriteUse
 		}
 	}
-	if ast.IsDecorator(target.Parent) && owner >= 0 {
-		r.Kind = pkg.Decorates
-		r.Decorated = owner
+	modifier := target.Parent
+	if ast.IsCallExpression(modifier) && modifier.Expression() == target {
+		modifier = modifier.Parent
+	}
+	if ast.IsDecorator(modifier) && owner >= 0 {
+		r.Kind, r.Decorated, r.Span = pkg.Decorates, owner, d.span(modifier)
+		r.Owner = d.f.Declarations[owner].Parent
 	}
 	d.f.References = append(d.f.References, r)
 }
 
 func (d *Dialect) call(n *ast.Node, owner int) {
-	fn := ast.SkipParentheses(n.Expression())
+	fn := ast.SkipParentheses(ast.GetInvokedExpression(n))
 	if fn.Kind == ast.KindImportKeyword {
 		return
 	}
@@ -334,6 +466,17 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 	switch {
 	case ast.IsIdentifier(fn):
 		c.Name = fn.Text()
+	case ast.IsElementAccessExpression(fn):
+		recv, key := tsprogram.MemberOperand(fn)
+		if key == nil || ast.IsNewExpression(n) {
+			c.Blocked, c.CalleeExpression = true, d.span(fn)
+			break
+		}
+		// A written static key can address the same selection as a dot
+		// property. It cannot justify a same-name fallback on its own.
+		c.Name, c.NameSpan, c.Receiver = key.Text(), d.span(key), d.text(recv)
+		c.ComputedReceiver = true
+		c.Targets = []ir.CallTarget{{Kind: "method", Name: c.Name, Basis: "receiver_binding"}}
 	case ast.IsPropertyAccessExpression(fn):
 		c.Name, c.NameSpan, c.Receiver = fn.Name().Text(), d.span(fn.Name()), d.text(fn.Expression())
 		c.ComputedReceiver = d.computedReceiver(fn.Expression())
@@ -341,7 +484,8 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 			target := ir.CallTarget{Kind: "method", Name: c.Name, Basis: "receiver_binding"}
 			if fn.Expression().Kind == ast.KindThisKeyword {
 				container := ast.GetThisContainer(fn.Expression(), false, false)
-				if container != nil && container.Parent != nil && ast.IsClassLike(container.Parent) && container.Parent.Name() != nil {
+				if container != nil && container.Parent != nil && ast.IsClassLike(container.Parent) && container.Parent.Name() != nil &&
+					(!ast.IsFunctionLike(container) || ast.GetThisParameter(container) == nil) {
 					target.ReceiverType = container.Parent.Name().Text()
 					target.Basis = "lexical_receiver"
 				}
@@ -351,6 +495,11 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 	default:
 		c.Blocked = true
 		c.CalleeExpression = d.span(fn)
+		if ast.IsAwaitExpression(fn) {
+			if value := ast.SkipParentheses(fn.Expression()); ast.IsIdentifier(value) {
+				c.NameSpan = d.span(value)
+			}
+		}
 	}
 	for _, t := range n.TypeArguments() {
 		c.TypeArguments = append(c.TypeArguments, d.span(t))
@@ -360,6 +509,10 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 		c.Targets = []ir.CallTarget{{Kind: "constructor", Name: c.Name, Module: c.Receiver, Basis: "constructor_syntax"}}
 	}
 	d.f.Calls = append(d.f.Calls, c)
+	// Template substitutions are not ordinary positional call arguments.
+	if ast.IsTaggedTemplateExpression(n) {
+		return
+	}
 	inv := ir.Invocation{Owner: owner, Span: c.Span, Name: c.Name, Receiver: c.Receiver, Constructor: ast.IsNewExpression(n)}
 	for _, v := range n.Arguments() {
 		arg := ir.Argument{Span: d.span(v), Text: d.text(v), Spread: ast.IsSpreadElement(v)}
@@ -372,7 +525,7 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 		}
 		inv.Arguments = append(inv.Arguments, arg)
 	}
-	if d.bodies != nil && ast.IsCallExpression(n) {
+	if ast.IsCallExpression(n) {
 		var args []Span
 		for _, arg := range inv.Arguments {
 			if arg.Spread {
@@ -386,7 +539,12 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 			args = append(args, arg.Span)
 		}
 		d.f.Values.Arguments[c.Span] = args
-		d.f.Values.Values[c.Span] = ir.ValueExpr{Op: ir.CallResult, Input: d.span(fn)}
+		operand := fn
+		if ast.IsIdentifier(fn) {
+			// A factory proof locates the complete callee, including parentheses.
+			operand = n.Expression()
+		}
+		d.f.Values.Values[c.Span] = ir.ValueExpr{Op: ir.CallResult, Input: d.span(operand)}
 	}
 	d.f.Invocations = append(d.f.Invocations, inv)
 }
@@ -412,7 +570,7 @@ func (d *Dialect) heritage(n *ast.Node, owner int) {
 		if !ast.IsIdentifier(v) {
 			continue
 		}
-		t.Name, t.Span = v.Text(), d.span(v)
+		t.Name, t.Operand, t.Span = v.Text(), d.span(v), d.span(base)
 		d.f.TypeRelations = append(d.f.TypeRelations, t)
 	}
 }

@@ -8,6 +8,52 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +case=A scalar read has no downstream identity consumer. Reading a
+// local as a callback, a captured name or an alias still needs a source.
+// +link=component://docs/pass.md#分析目标与执行计划
+func TestLocalOperandDemand(t *testing.T) {
+	const source = `import {send} from "./model"
+export function run() {
+  let count = 1
+  const outer = 1
+  const fn = send
+  const alias = fn
+  const fallback = fn || send
+  const capture = () => outer + 1
+  alias()
+  return count + count
+}`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		path := "app" + ext
+		for _, demand := range []bool{false, true} {
+			c := startProgram(t, map[string]string{path: source, "model.ts": "export function send() {}"})
+			c.Plan.DemandDriven = demand
+			for _, step := range c.passes() {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatal(step.name, err)
+				}
+			}
+			for _, text := range []string{"fn\n", "fn ||", "outer +", "count +"} {
+				start := strings.Index(source, text)
+				at := ir.Span{Start: start, End: start + len(strings.Fields(text)[0])}
+				_, bound := c.Names[ir.SourceLocation{Path: path, Span: at}]
+				if bound != (!demand || text != "count +") {
+					t.Fatalf("%s demand=%v operand %q bound=%v", path, demand, text, bound)
+				}
+				if text == "count +" {
+					if _, tracked := c.Index.Reaching[path].Uses[at]; tracked != bound {
+						t.Fatalf("scalar definition tracked=%v bound=%v", tracked, bound)
+					}
+				}
+			}
+			calls := c.Calls[path]
+			if len(calls) != 1 || len(calls[0].Targets) != 1 || calls[0].Targets[0].Target.Path != "model.ts" {
+				t.Fatalf("lost alias at %s demand=%v: %+v", path, demand, calls)
+			}
+		}
+	}
+}
+
 // +case=Only a standalone read can stop before typing its receiver. A local
 // property and a dictionary key must still carry a value to a remote method.
 // +link=component://docs/pass.md#成员读取的推导需求

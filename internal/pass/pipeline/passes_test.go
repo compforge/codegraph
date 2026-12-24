@@ -263,13 +263,12 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	shared := []string{"module targets", "exports", "imports", "heritage", "names", "references", "calls"}
 	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
 	typed := []string{"module targets", "exports", "imports", "heritage", "names", "inference", "references", "control flow", "reaching definitions", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
 		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "dispatch", "type roles"},
 		"python":     python,
-		"javascript": shared,
+		"javascript": typed,
 		"typescript": typed,
 		"tsx":        typed,
 		"gomod":      nil,
@@ -1379,14 +1378,14 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 	for _, u := range c.units {
 		units = append(units, u.scope.Names)
 	}
-	if !reflect.DeepEqual(units, [][]string{{"unrelated.js"}, {"a.ts", "b.tsx"}}) {
+	if !reflect.DeepEqual(units, [][]string{{"a.ts", "b.tsx", "unrelated.js"}}) {
 		t.Fatalf("compiler units: %v", units)
 	}
 	calls := 0
 	c.Scope.Resolution.TypeScriptProvider = func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 		calls++
 		sources := project.Sources
-		if len(sources) != 2 || sources["a.ts"] != local || sources["b.tsx"] != source || len(sites) != 3 {
+		if len(sources) != 3 || sources["a.ts"] != local || sources["b.tsx"] != source || sources["unrelated.js"] != "obj.trim()" || len(sites) != 4 {
 			t.Fatalf("wrong project or sites %v %v", sources, sites)
 		}
 		if len(c.Calls["a.ts"]) != 0 {
@@ -1395,6 +1394,12 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		out := map[pkg.MemberSite]pkg.ReceiverType{}
 		for _, s := range sites {
 			text := sources[s.Path]
+			if s.Path == "unrelated.js" {
+				if s.Name != "trim" || text[s.ReceiverStartByte:s.ReceiverEndByte] != "obj" || text[s.StartByte:s.EndByte] != "trim" {
+					t.Fatalf("wrong JavaScript site %+v", s)
+				}
+				continue
+			}
 			if text[s.StartByte:s.EndByte] != s.Name || text[s.ReceiverStartByte:s.ReceiverEndByte] != "x" {
 				t.Fatalf("wrong byte ranges %+v", s)
 			}

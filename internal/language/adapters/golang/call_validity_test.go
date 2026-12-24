@@ -18,9 +18,19 @@ func Bound[T Missing](a,b T){}
 func Constrained[T ~[]Missing](a,b T){}
 func Wrapped[T ~[]Missing](a,b []T){}
 func Values(int)[]int{return nil}
+type S struct{}
+func (S) Apply(f func(), n uint8){}
+func (S) Incomplete(f func(), n Missing[int]){}
 func Run(){}
 func Number(int)int{return 0}
 func Boot(){
+	s:=S{}
+	s.Apply(Run,200+100)
+	s.Incomplete(Run,missing)
+	s.Incomplete(false,missing)
+	bound:=s.Apply
+	bound(Run,1)
+	bound(Run,missing)
 	Use(Run,1,int8(2),0)
 	Use(Run,1,int8(2),missing)
 	Use(missing,1,int8(2),0)
@@ -53,6 +63,11 @@ func Boot(){
 	c, view := testChecker(t, map[string]string{"a.go": source})
 	c.check(view)
 	want := map[string]callValidity{
+		"s.Apply(Run,200+100)":           callRejected,
+		"s.Incomplete(Run,missing)":      callUnknown,
+		"s.Incomplete(false,missing)":    callRejected,
+		"bound(Run,1)":                   callAccepted,
+		"bound(Run,missing)":             callUnknown,
 		"Use(Run,1,int8(2),0)":           callAccepted,
 		"Use(Run,1,int8(2),missing)":     callUnknown,
 		"Use(missing,1,int8(2),0)":       callUnknown,

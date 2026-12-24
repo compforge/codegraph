@@ -131,5 +131,9 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 若连目标也没有，仍然可以记录使用位置，供诊断和导航使用。
 [Lowering](backend.md#lowering) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
 
+对于联合类型中有多个来源的非调用属性，`Graph.PropertyReferences` 单独保留各分量经 SDK 验证的声明。
+[引用绑定](../internal/language/module/references.go)只在该位置没有直接选择时用它解析属性读写。
+已有的空选择仍然有效。调用分派不能从这份记录推断运行时目标。
+
 `ir.Selection` 表达一次成员选择的结果。[后端的 Selection](backend.md#selection) 决定哪些实体在公共图中可见。
 一个参与成员解析的局部声明可以保留在 IR 中，最终图只发布它所帮助确定的跨文件依赖。

@@ -28,7 +28,7 @@ func (r Rules) ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, li
 			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
 			var proofs []ir.UseBinding
 			var err error
-			if selected := g.Selections[at]; selected.Known && len(call.Targets) > 0 && call.Targets[0].Kind == "method" {
+			if selected := g.MemberCallee(path, call); selected.Known {
 				proofs, err = resolver.memberProofs(selected)
 			} else {
 				proofs, err = resolveCallTargets(ctx, f, call, g, site, ns, g.Remaining(limit))

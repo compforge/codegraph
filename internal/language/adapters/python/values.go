@@ -4,6 +4,7 @@ import (
 	"github.com/tamnd/gopy/ast"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +spec=Resolve a class annotation at its definition site, outside the
@@ -33,6 +34,17 @@ func (d *Dialect) annotation(node ast.Expr) (ir.CallTarget, bool) {
 // unique class before a call can supply an instance type.
 // +link=component://docs/analysis.md#局部值流
 func (d *Dialect) assignment(target, value Expression) {
+	if (target.Kind == "tuple" || target.Kind == "list") && (value.Kind == "tuple" || value.Kind == "list") && len(target.Children) == len(value.Children) {
+		for i, t := range target.Children {
+			if t.Kind == "list_splat" || value.Children[i].Kind == "list_splat" {
+				return
+			}
+		}
+		for i, t := range target.Children {
+			d.assignment(t, value.Children[i])
+		}
+		return
+	}
 	if target.Kind != "identifier" {
 		return
 	}
@@ -74,6 +86,17 @@ func valueFlow(f *Facts) *ir.ValueFlow {
 func (d *Dialect) bindNamedValues(f *Facts) {
 	if len(d.namedValues) == 0 {
 		return
+	}
+	// +why=A nonlocal write can precede the comprehension in source.
+	// Resolve the cell after lexical redirects, before granting any alias.
+	// +case=component://tests/semantics/python_sdk_flow_test.go
+	for _, ref := range f.References {
+		if ref.Member || ref.Receiver != "" || (ref.Kind != pkg.Writes && ref.Kind != ir.ReadWriteUse) {
+			continue
+		}
+		if slot, ok := f.Lexical.FlowVariable(ref.Name, ref.Span); ok {
+			delete(d.namedValues, d.stored[slot])
+		}
 	}
 	for _, call := range f.Calls {
 		if call.Blocked || call.Imported || call.Receiver != "" {

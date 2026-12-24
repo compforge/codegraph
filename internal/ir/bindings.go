@@ -64,6 +64,9 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 // +spec=A known receiver with no legal member blocks speculative name fallback.
 // +link=component://docs/compiler.md
 type Selection struct {
+	// ProjectedOperand means every reaching receiver was checked at its
+	// actual source. The selected member itself can still be overwritten.
+	ProjectedOperand bool
 	MemberOrigin     pkg.TargetOrigin // An outside declaration can be known without a receiver type.
 	ExternalProperty bool             // A declared property can be read even when its result type is unknown.
 	ExternalCallable bool             // Every receiver proves the call is outside the repository.

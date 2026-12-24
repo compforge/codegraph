@@ -173,6 +173,38 @@ export function use() { output.label.trim(); valid.trim() }`
 	}
 }
 
+// +case=An unresolved initializer preserves an ordinary annotation. An
+// erased runtime alias or an unproven mixed declaration cannot supply it.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestPartialAnnotatedReceiver(t *testing.T) {
+	const source = `import type {erased} from './model'
+interface Handler { run():void }
+const partial:Handler = missing; const copy = partial
+const invalid:Handler = erased
+interface mixed {} const mixed:Handler = missing
+partial.run(); copy.run(); invalid.run(); mixed.run()`
+	project := pkg.ReceiverProject{Sources: map[string]string{
+		"app.ts": source, "model.ts": `export const erased={ run(){} }`,
+	}}
+	var sites []pkg.MemberSite
+	for _, name := range []string{"partial", "copy", "invalid", "mixed"} {
+		start := strings.Index(source, name+".run()")
+		end := start + len(name)
+		sites = append(sites, pkg.MemberSite{Path: "app.ts", Name: "run", ReceiverStartByte: start, ReceiverEndByte: end, StartByte: end + 1, EndByte: end + 4})
+	}
+	proofs, err := tsgo.New(tsgo.Project{})(t.Context(), project, sites)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := strings.Index(source, "run():void")
+	for i, site := range sites {
+		proof, ok := proofs[site]
+		if ok != (i < 2) || ok && (proof.Member.Path != "app.ts" || proof.Member.StartByte != member) {
+			t.Errorf("%s: proof %+v present %t", source[site.ReceiverStartByte:site.EndByte], proof, ok)
+		}
+	}
+}
+
 // +case=Caller-supplied import targets take priority even through a re-export.
 // A separate module still benefits from the same checker program.
 func TestExplicitImportTargets(t *testing.T) {
@@ -545,6 +577,60 @@ func TestSourceMemberLocation(t *testing.T) {
 		}
 		if count != tc.want {
 			t.Fatalf("%s %q: got %d reads, want %d", tc.path, tc.name, count, tc.want)
+		}
+	}
+}
+
+// +case=An imported result keeps the callee range in the factory's file.
+// Valid member coordinates cannot repair a mismatched function proof.
+func TestCopiedFactoryProofLocation(t *testing.T) {
+	const model = `export class Item { save(){} }
+export function make(){ return new Item() } export function fake(){ return new Item() }
+const alias=make; export const result=(alias)();`
+	const use = `import {result} from './factory'; export function run(){ result.save() }`
+	const path = "factory.ts"
+	sdk := tsgo.New(tsgo.Project{})
+	for _, corrupt := range []string{"", "function", "callee"} {
+		provider := func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+			out, err := sdk(ctx, project, sites)
+			for site, proof := range out {
+				if site.Path != "app.js" || site.Name != "save" {
+					continue
+				}
+				start := strings.Index(model, "make()")
+				if proof.Function.Path != path || proof.Function.StartByte != start || proof.Function.EndByte != start+4 ||
+					proof.CalleeEndByte != strings.Index(model, "(alias)")+len("(alias)") {
+					t.Fatalf("unexpected SDK proof %+v", proof)
+				}
+				switch corrupt {
+				case "function":
+					proof.Function.StartByte = strings.Index(model, "fake()")
+					proof.Function.EndByte = proof.Function.StartByte + 4
+				case "callee":
+					proof.CalleeEndByte--
+				}
+				out[site] = proof
+			}
+			return out, err
+		}
+		g, _, err := cg.Build(t.Context(), "locations", []cg.Document{
+			{Path: path, Content: []byte(model)}, {Path: "app.js", Content: []byte(use)},
+		}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls int
+		for _, edge := range g.Relations() {
+			if edge.Kind == cg.Calls && edge.Location.Path == "app.js" {
+				n, _ := g.Node(edge.Target)
+				if n.QualifiedName != "Item.save" || n.Location.Path != path {
+					t.Fatal(n, edge)
+				}
+				calls++
+			}
+		}
+		if (calls == 1) != (corrupt == "") || calls > 1 {
+			t.Errorf("corruption %q produced %d calls", corrupt, calls)
 		}
 	}
 }

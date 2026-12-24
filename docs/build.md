@@ -354,7 +354,8 @@ opts := codegraph.Options{
 | `RawUses` | 已接纳材料的调用、引用、类型关系及资源引用，包含外部使用 |
 | `Uses` | [实际参与语义解析的候选](../internal/ir/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
 | `Entities`、`Relations`、`Evidence` | 本轮语义图的实体、关系和证据。语言 Pass 展开候选时使用剩余证据额度 |
-| `TypeSteps`、`FlowSteps` | [联合推导与数据流求解](analysis.md#固定点求解)中任务执行、候选处理和状态传播的工作量 |
+| `TypeSteps` | 名称操作数求解、[接收者查询](compiler.md#编译器提供的接收者类型)、类型推导任务与候选处理的工作量 |
+| `FlowSteps` | [控制流与数据流](analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
 `BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 包含语义分析和 Graph Lowering 写入 IR 的实体、关系和证据。

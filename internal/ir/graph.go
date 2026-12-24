@@ -19,16 +19,19 @@ type Graph struct {
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
-	Flow        map[string]ControlFlow
-	FlowSteps   int
-	Conditions  map[string]map[Span]FlowCondition
-	Narrowed    map[string]map[Span]Type
-	Values      ValueGraph
-	Selections  map[SourceLocation]Selection
-	Bindings    []ReferenceBinding
-	Calls       map[string][]CallSite
-	Conversions map[SourceLocation]bool // proven type applications without a bindable callee token
-	Arguments   []InterfaceArgument
+	Flow       map[string]ControlFlow
+	FlowSteps  int
+	Conditions map[string]map[Span]FlowCondition
+	Narrowed   map[string]map[Span]Type
+	Values     ValueGraph
+	Selections map[SourceLocation]Selection
+	// PropertyReferences retains complete static alternatives for reads and writes only.
+	// These sources cannot select a runtime operand or a call target.
+	PropertyReferences map[SourceLocation]Selection
+	Bindings           []ReferenceBinding
+	Calls              map[string][]CallSite
+	Conversions        map[SourceLocation]bool // proven type applications without a bindable callee token
+	Arguments          []InterfaceArgument
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding
 	Uses            map[string][]Use

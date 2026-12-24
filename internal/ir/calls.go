@@ -10,6 +10,20 @@ func (c Call) CalleeSpan() Span {
 	return c.NameSpan
 }
 
+// A qualified import can name a module export or an instance member. Module
+// binding resolves exports before inference. A deferred selector on an imported
+// value can therefore use the same checked selection as a local receiver.
+func (g *Graph) MemberCallee(path string, c Call) Selection {
+	if len(c.Targets) > 0 {
+		if c.Targets[0].Kind != "method" {
+			return Selection{}
+		}
+	} else if !c.Imported || c.Receiver == "" {
+		return Selection{}
+	}
+	return g.Selections[SourceLocation{Path: path, Span: c.CalleeSpan()}]
+}
+
 // CallSite records one application after semantic classification. The callee
 // can bind to an interface while dispatch contributes additional targets.
 type CallSite struct {

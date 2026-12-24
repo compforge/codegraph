@@ -16,11 +16,17 @@ type FlowAction interface{ flowAction() }
 
 func (FlowAssume) flowAction()       {}
 func (FlowAccess) flowAction()       {}
+func (FlowCall) flowAction()         {}
 func (*FlowBranch) flowAction()      {}
 func (*FlowLoop) flowAction()        {}
+func (*FlowSwitch) flowAction()      {}
 func (*FlowTry) flowAction()         {}
 func (FlowJump) flowAction()         {}
 func (FlowInvalidation) flowAction() {}
+
+// FlowCall marks invocation after evaluating the callee and arguments.
+// A proven write depends on bindings in the current compilation.
+type FlowCall struct{ Span }
 
 type FlowBranch struct {
 	Condition *BranchCondition
@@ -46,6 +52,17 @@ type BranchTest struct {
 // FlowAssume introduces a fact on a path already selected by dispatch.
 // The source operand was evaluated before the new binding was installed.
 type FlowAssume struct{ Test BranchTest }
+
+// The adapter evaluates the selector once before entering the switch.
+type FlowSwitch struct {
+	Clauses []FlowClause
+}
+
+type FlowClause struct {
+	Condition *BranchCondition // nil for default
+	Body      []FlowAction
+	Duplicate bool // repeated side-effect-free label, reachable only by fallthrough
+}
 
 type FlowLoop struct {
 	Body, Update, Else []FlowAction

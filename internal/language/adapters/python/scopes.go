@@ -34,16 +34,14 @@ func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 		case "global_statement", "nonlocal_statement":
 			continue
 		case "named_expression":
-			for isComprehension(table.Scopes[b.Scope]) {
-				b.Scope = table.Scopes[b.Scope].Parent
-			}
+			b.Scope = namedScope(table.Scopes, b.Scope)
 			b.Kind = "local"
 		}
 		if b.Kind == "local" {
 			if directives[b.Scope][b.Name] != "" {
 				continue
 			}
-			if previous := table.Declared(b.Scope, b.Name, ir.BothSpaces); len(previous) == 1 && previous[0].Kind == "local" && previous[0].Target >= 0 {
+			if previous := table.Declared(b.Scope, b.Name, ir.BothSpaces); len(previous) == 1 && (previous[0].Kind == "parameter" || previous[0].Kind == "local" && previous[0].Target >= 0) {
 				continue
 			}
 		}
@@ -52,13 +50,12 @@ func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	d.scopes.apply(table)
 	for scope, names := range directives {
 		for name, directive := range names {
+			if d.scopes[scope] != nil {
+				continue
+			}
 			dest := 0
 			if directive == "nonlocal_statement" {
-				if cell, ok := d.scopes.cell(table, scope, name); ok {
-					dest = cell
-				} else {
-					dest = directives.nonlocal(table, scope, name)
-				}
+				dest = directives.nonlocal(table, scope, name)
 			}
 			table.Redirect(scope, name, dest)
 		}
@@ -66,8 +63,13 @@ func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	return table
 }
 
-func isComprehension(scope ir.Scope) bool {
-	return scope.Kind == "comprehension" || scope.Kind == "generator"
+// A named expression writes to the nearest enclosing non-comprehension
+// block, even in a generator whose body has not run yet.
+func namedScope(scopes []ir.Scope, scope int) int {
+	for scopes[scope].Kind == "comprehension" || scopes[scope].Kind == "generator" {
+		scope = scopes[scope].Parent
+	}
+	return scope
 }
 
 type scopeDirectives map[int]map[string]string

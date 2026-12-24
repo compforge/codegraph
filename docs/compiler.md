@@ -272,11 +272,16 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 [跨文件测试](../tests/semantics/checker_projection_test.go)在 O1 和 O2 检查该调用及其文件、目录依赖。
 
 例如 `read().toFixed()` 中，`read` 的返回类型可能由含有 `infer` 的条件类型计算得出。
-TypeScript 和 TSX 适配器在 [inference](pass.md#编译顺序) 阶段将属性访问和
-[方法契约](languages.md#方法契约)合并为一次项目查询。仅有方法候选时也会查询。
+JavaScript、TypeScript 和 TSX 在 [inference](pass.md#编译顺序) 阶段向同一项目查询属性访问。
+TypeScript 和 TSX 的[方法契约](languages.md#方法契约)候选也进入这次查询。仅有方法候选时也会查询。
 `O1` 先按构建目标筛选读取位置，`O2` 覆盖全部候选。适配器把 SDK 选中的声明映射为
 共享 IR 的 `Selection`，供后续引用和调用绑定使用。只有接收者类型时，仍可通过已知的类层次或库模型查找成员。
-[tsgo](../semantics/typescript/tsgo/provider.go) 使用第三方 Go SDK `github.com/buke/typescript-go-internal/v7`。
+[tsgo](../semantics/typescript/tsgo/provider.go) 负责冻结调用方配置，和内置适配器共用 [tsprogram](../internal/language/adapters/ecmascript/tsprogram/provider.go) 对 `github.com/buke/typescript-go-internal/v7` 的封装。
+默认适配器在同一次查询里核对实际到达的[操作数](../internal/language/adapters/ecmascript/tsprogram/projection.go)。
+例如，`x.row` 在两个分支分别写入不同的工厂结果，`x.row.save()` 要在两个结果上各自核对 `save` 的声明。
+若任一路径缺少证据，适配器保留缺口。对写入后再调用的函数，须在实际调用位置核对参数及签名，才能用返回类型查找下一跳成员。
+例如 `job.run = save` 后，`job.run().id` 不能沿用旧方法的返回类型。`run` 的声明可供导航，`calls` 的目标由[到达的函数值](analysis.md#属性中的函数值)确定。
+显式配置 `TypeScriptProvider` 时，适配器按请求位置接收结果，跳过默认的操作数查询和[摘要转换](languages.md#声明环境)。
 根包会链接这个 SDK。[生成声明环境](languages.md#声明环境)可以同时准备共享分析用的声明摘要和 checker 用的虚拟项目。
 也可以直接提供虚拟项目。
 
@@ -288,8 +293,8 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 })
 ```
 
-`tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 TS 和 TSX 源码放到虚拟目录
-`/src`，合用一个单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
+`tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
+`/src`，合用一个启用 `allowJs` 的单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
 两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
 
 当本轮接纳的 `package.json` 把包名或子路径唯一映射到仓内源码时，适配器将这个入口交给 checker。
@@ -317,11 +322,12 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 编译器还可以单独证明成员来源。例如，虚拟依赖声明 `interface Client { size: number; send(): void; callback: () => void }`。
 当接收者类型无法映射到共享 IR 时，`client.size` 的读取和 `client.send()` 的调用仍可归入外部依赖。
 `client.callback` 的属性读取有来源，但调用目标仍需独立证据。调用实参照常绑定。
-所有根声明必须一致指向内嵌标准库或显式提供的外部声明。可选成员、冲突属性、混有仓内声明的成员保留缺口。
-这条证据只写入 `ir.Selection.MemberOrigin`，不推断返回类型，也不增加图的端点。
+所有根声明须一致来自内嵌标准库或本轮提供的外部声明。属性冲突或混有仓内声明时保留缺口。
+普通项目查询跳过可选成员。默认适配器对[声明摘要](languages.md#声明环境)中的可选属性单独核对读取和可选调用。
+`ir.Selection.MemberOrigin` 记录来源。来源本身不能推出返回类型，也不增加图的端点。
 
 已有类型和成员选择保持原样。`any`、`unknown` 或位置不匹配时保留缺口。
-对于直接的标识符和属性访问链，变量或属性存在多份声明，或声明位置有绑定错误时，也保留缺口。
+变量或属性声明冲突、绑定错误时保留缺口。[联合类型的普通属性](languages.md#联合与交叉类型)可以分别来自多个无冲突的声明。
 对于调用方显式指定的导入，只有编译器解析到同一份唯一且确定的仓内文件时才能采用它的证据。
 若指定目标为空、存在歧义或解析不一致，该文件及其传递导入方均沿用常规分析结果。
 此检查不验证整个项目的类型正确性。
@@ -332,7 +338,14 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 接收者是 `Child`，调用指向 `Base.save`。只返回类的自定义 provider 仍走共享成员查找。
 
 对于 `identity(box.current).save()`，泛型实例化由 TypeScript checker 完成。
-直接调用的函数名还须由共享名称绑定指向同一声明。若同一类型参数从不同类实参推导，
+例如 `const load = fetchItem; const item = load(); item.save()` 中，checker 给出 `save` 的声明和工厂签名。
+适配器沿 `item` 和 `load` 的不可变初始化值定位调用及实际函数，核对签名的声明路径和字节范围。
+这条校验可以跨过值导入和重导出，`load` 的读取仍指向局部绑定。重赋值、循环别名和同一执行体内先读后初始化会中断证明。
+对于导入的实例（包括 `ns.item`），共享名称绑定必须找到唯一、稳定的值导出。局部 `let` 接收者使用 checker 在读取位置推导的类型。
+构造器写入 `this.save` 或显式写入类的 `prototype.save` 时，受影响实例仍可导航到声明，调用需有独立的函数值证据。
+[跨文件回归](../tests/semantics/ecmascript_checker_test.go)核对目标、来源与冲突用例。
+
+若同一类型参数从不同类实参推导，
 即使结构相容，也不足以确定唯一的方法实现。函数值属性的读取也不能单独证明调用实现。
 重载签名的返回类型可以不同，但用于成员选择的回调形参类型必须一致。
 [局部编译回归](../tests/semantics/type_arguments_test.go)覆盖缺少依赖、补入文件、显式撤销导入三个快照。
@@ -504,7 +517,7 @@ export async function run() {
 
 Go 和 Python 的表达式可能通过别名、赋值互相依赖。[表达式求解器](analysis.md#固定点求解)
 在候选增加或证据增强时重新调度读取过该输入的表达式。没有独立证据的环仍可没有目标。
-成员选择只消费稳定的接收者。TypeScript 和 TSX 在 SDK 内处理链式表达式，直接投影 checker 的结果。
+成员选择只消费稳定的接收者。JS、TS 和 TSX 在 SDK 内处理链式表达式，直接投影 checker 的结果。
 
 ### 数据流求解
 

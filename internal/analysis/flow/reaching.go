@@ -15,6 +15,9 @@ type definitionState map[ir.FlowVariable]ir.DefinitionSet
 // +case=component://tests/semantics/python_import_bindings_test.go
 func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
+		if _, ready := g.Index.Reaching[path]; ready {
+			continue
+		}
 		flow := g.Flow[path]
 		if len(flow.Blocks) == 0 {
 			continue
@@ -41,7 +44,14 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 				return err
 			}
 			state.apply(flow.Blocks[at], nil, func(a ir.FlowAccess, defs ir.DefinitionSet) {
-				result.Uses[a.Span] = defs
+				if a.Snapshot {
+					if result.Snapshots == nil {
+						result.Snapshots = make(map[ir.FlowAccess]ir.DefinitionSet)
+					}
+					result.Snapshots[a] = defs
+				} else {
+					result.Uses[a.Span] = defs
+				}
 			})
 			if at == flow.Exit {
 				result.Exit = make(map[string]ir.DefinitionSet)
@@ -53,6 +63,12 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 			}
 		}
 		for _, defs := range result.Uses {
+			proofs += len(defs.Sites)
+			if proofs > remaining {
+				return ir.ErrEvidenceLimit
+			}
+		}
+		for _, defs := range result.Snapshots {
 			proofs += len(defs.Sites)
 			if proofs > remaining {
 				return ir.ErrEvidenceLimit

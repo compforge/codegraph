@@ -1,0 +1,104 @@
+package tsprogram
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=Both actual map operands are required, including in a partially
+// compiled file. A duplicated source or a recovered key is not a pair.
+// +link=component://docs/analysis.md#库签名实例化
+func TestTSCheckerMap(t *testing.T) {
+	const head = `class A{save(){}} class B{save(){}}
+async function load(k:string):Promise<Map<string,B>>{throw 0}
+async function run(flag:boolean,x:ReadonlyMap<string,A>,y:Map<string,B>,z:Map<string,B>|undefined){
+ const m=flag?x:`
+	for _, tc := range []struct {
+		name, right, key string
+		count            int
+		want             bool
+	}{
+		{"pair", "y", "'k'", 2, true},
+		{"partial", "y", "'k'", 1, false},
+		{"duplicate", "y", "'k'", 0, false},
+		{"missing key", "y", "missing", 2, false},
+		{"valid fallback", "(z ?? await load('k'))", "'k'", 2, true},
+		{"missing argument", "(z ?? await load())", "'k'", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := head + tc.right + ";m.get(" + tc.key + ")?.save()}"
+			start := strings.LastIndex(src, "m.get(")
+			at := strings.LastIndex(src, "save()")
+			site := pkg.MemberSite{Path: "a.ts", Name: "save", StartByte: at, EndByte: at + 4, ReceiverStartByte: start, ReceiverEndByte: at - 2}
+			branch := func(start, end int) Projection {
+				return Projection{Property: "get", Call: true, Operand: pkg.Location{Path: "a.ts", StartByte: start, EndByte: end}}
+			}
+			pair := []Projection{branch(len(head)-2, len(head)-1), branch(len(head), len(head)+len(tc.right))}
+			if tc.count == 0 {
+				pair[1] = pair[0]
+			} else {
+				pair = pair[:tc.count]
+			}
+			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: pair}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"a.ts": src}}, []pkg.MemberSite{site}, &b)
+			proofs := b.Results[site]
+			if err != nil || len(got) > 0 || !tc.want && len(proofs) != 0 || tc.want && len(proofs) != 2 {
+				t.Fatal(got, proofs, err)
+			}
+			for i, proof := range proofs {
+				owner := strings.Index(src, []string{"A{", "B{"}[i])
+				member := owner + len("A{")
+				wantClass := pkg.Location{Path: "a.ts", StartByte: owner, EndByte: owner + 1}
+				wantMember := pkg.Location{Path: "a.ts", StartByte: member, EndByte: member + len("save")}
+				if proof.Class != wantClass || proof.Member != wantMember {
+					t.Fatalf("branch %d: %+v", i, proof)
+				}
+			}
+		})
+	}
+}
+
+// +case=Validate flow operands against the original SDK operation even
+// when their standalone type has the requested method.
+// +link=component://docs/analysis.md#回调返回类型
+func TestTSCheckerOperands(t *testing.T) {
+	const head = `class Row {save(){}}
+class Service { load(){ return new Row() } }
+class Custom { flatMap(f:()=>Row[]){return f()} }
+function batch<T>(items:(()=>T)[]):T {throw 0}
+function run(rows:Row[], flag:boolean, custom:Custom){
+ `
+	for _, tc := range []struct {
+		name, body, receiver, value string
+		input                       Projection
+		ok                          bool
+	}{
+		{"guard", "const o=flag?{item:new Row()}:{};if(o.item)o.item.save()", "o.item", "new Row()", Projection{RequirePresent: true}, true},
+		{"unguarded", "const o=flag?{item:new Row()}:{};o.item.save()", "o.item", "new Row()", Projection{RequirePresent: true}, false},
+		{"method", "let s=[];s=new Service();s.load().save()", "s.load()", "new Service()", Projection{Property: "load", Call: true}, true},
+		{"wrong method", "let s=[];s=new Service();s.other().save()", "s.other()", "new Service()", Projection{Property: "load", Call: true}, false},
+		{"batch", "batch([()=>new Row()]).save()", "batch([()=>new Row()])", "new Row()", Projection{MapCallback: true}, true},
+		{"async", "batch([async()=>new Row()]).save()", "batch([async()=>new Row()])", "new Row()", Projection{MapCallback: true}, false},
+		{"flat", "rows.flatMap(()=>[new Row()])[0].save()", "rows.flatMap(()=>[new Row()])[0]", "[new Row()]", Projection{MapCallback: true, Spread: true}, true},
+		{"map", "rows.map(()=>[new Row()])[0].save()", "rows.map(()=>[new Row()])[0]", "[new Row()]", Projection{MapCallback: true, Spread: true}, false},
+		{"shadow", "custom.flatMap(()=>[new Row()])[0].save()", "custom.flatMap(()=>[new Row()])[0]", "[new Row()]", Projection{MapCallback: true, Spread: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := head + tc.body + "}"
+			at := strings.LastIndex(src, tc.receiver+".save")
+			end := at + len(tc.receiver)
+			site := pkg.MemberSite{Path: "app.ts", Name: "save", ReceiverStartByte: at, ReceiverEndByte: end, StartByte: end + 1, EndByte: end + 5}
+			from := strings.LastIndex(src, tc.value)
+			input := tc.input
+			input.Operand = pkg.Location{Path: "app.ts", StartByte: from, EndByte: from + len(tc.value)}
+			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: {input}}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+			proofs := b.Results[site]
+			if err != nil || len(got) > 0 || (len(proofs) == 1) != tc.ok || len(proofs) > 1 || tc.ok && proofs[0].Member.StartByte != strings.Index(src, "save") {
+				t.Fatalf("got %v projections %v err %v", got, proofs, err)
+			}
+		})
+	}
+}

@@ -1,67 +1,103 @@
 package ecmascript
 
 import (
-	"strings"
+	"github.com/buke/typescript-go-internal/v7/pkg/ast"
+	"github.com/buke/typescript-go-internal/v7/pkg/binder"
+	"github.com/buke/typescript-go-internal/v7/pkg/core"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 )
 
-// Qualified namespace access is a lexical binding followed by explicit exports.
-// It is never a global search for a same-spelled declaration.
-func bindNamespaceUses(f *Facts, exported map[int]bool) {
-	member := func(owner int, name string) int {
-		target := -1
-		for i, d := range f.Declarations {
-			if d.Parent == owner && d.Name == name && exported[i] {
-				if target >= 0 {
-					return -1
-				}
-				target = i
-			}
-		}
-		return target
+// +spec=A namespace selector starts at its visible value symbol and follows
+// explicit SDK exports. A script can use only globals in the admitted file.
+// +link=component://docs/languages.md#可见性与类型关系
+func (m *moduleSyntax) bindNamespaceUses(f *Facts) {
+	if len(m.namespaces) == 0 {
+		return
 	}
-	for i := range f.References {
-		r := &f.References[i]
-		if r.Receiver == "" {
+	binder.BindSourceFile(m.file)
+	namespaces := make(map[*ast.Symbol]bool, len(m.namespaces))
+	for _, decl := range m.namespaces {
+		s := decl.Symbol()
+		if s == nil {
 			continue
 		}
-		parts := strings.Split(r.Receiver, ".")
-		bindings := f.Lexical.Lookup(parts[0], r.Span)
-		if len(bindings) != 1 || bindings[0].Target < 0 {
-			continue
+		code, message := "", ""
+		switch {
+		case !ast.IsIdentifier(decl.Name()) || decl.Flags&(ast.NodeFlagsAmbient|ast.NodeFlagsNestedNamespace) != 0 || decl.Body() == nil || !ast.IsModuleBlock(decl.Body()):
+			code, message = "unsupported_declaration", "ambient and dotted namespaces have no static member binding"
+		case len(s.Declarations) != 1:
+			code, message = "unsupported_namespace_merge", "merged namespace has multiple declarations"
 		}
-		target := bindings[0].Target
-		if f.Declarations[target].Kind != "namespace" {
-			continue
+		namespaces[s] = code == "" && !tsprogram.HasBindingError(m.file, decl.Name())
+		if code != "" {
+			f.Issues = append(f.Issues, ir.Issue{Code: code, Subject: "declarations", Message: message, Span: m.span(decl.Name())})
 		}
-		for _, name := range append(parts[1:], r.Name) {
-			if f.Declarations[target].Kind != "namespace" {
-				target = -1
+	}
+
+	resolver := binder.NameResolver{CompilerOptions: &core.CompilerOptions{}, Globals: m.file.Locals}
+	members := map[Span]int{}
+	var visit ast.Visitor
+	visit = func(n *ast.Node) bool {
+		if !ast.IsIdentifier(n) {
+			return n.ForEachChild(visit)
+		}
+		selector := namespaceSelector(n)
+		if selector == nil {
+			return false
+		}
+		s := resolver.Resolve(n, n.Text(), ast.SymbolFlagsValue|ast.SymbolFlagsExportValue|ast.SymbolFlagsAlias, nil, false, false)
+		if s != nil && s.ExportSymbol != nil {
+			s = s.ExportSymbol
+		}
+		for selector != nil {
+			valid, namespace := namespaces[s]
+			if !namespace {
 				break
 			}
-			target = member(target, name)
+			site := m.span(selector)
+			target := -1
+			if valid {
+				s = s.Exports[selector.Text()]
+				if s != nil && len(s.Declarations) == 1 && s.ValueDeclaration != nil && s.ValueDeclaration.Name() != nil && !tsprogram.HasBindingError(m.file, s.ValueDeclaration.Name()) {
+					if i, ok := m.declarations[m.span(s.ValueDeclaration.Name())]; ok {
+						target = i
+					}
+				}
+			}
+			members[site] = target
+			f.RecordLocal(site, target)
 			if target < 0 {
 				break
 			}
+			selector = namespaceSelector(selector.Parent)
 		}
-		f.RecordLocal(r.Span, target)
+		return false
 	}
+	m.file.ForEachChild(visit)
 	for i := range f.Calls {
 		c := &f.Calls[i]
-		// An unowned body has neither a static call nor a receiver candidate.
-		if c.Receiver == "" || c.Blocked && len(c.Targets) == 0 {
-			continue
-		}
-		for _, r := range f.References {
-			if r.Start < c.Start || r.End > c.End || r.Name != c.Name || r.Receiver != c.Receiver {
-				continue
+		if target, ok := members[c.NameSpan]; ok && c.Receiver != "" && len(c.Targets) > 0 && c.Targets[0].Kind == "method" {
+			if target < 0 || f.Declarations[target].Kind == "function" {
+				c.Blocked = target < 0
+				c.Targets = nil
 			}
-			if target, state := f.Local(r); state == ir.Bound && f.Declarations[target].Kind == "function" {
-				c.Blocked = false
-				c.Targets = nil // namespace membership is not a receiver-dispatch hypothesis
-			}
-			break
 		}
 	}
+}
+
+// Return the next selector token of the static access rooted at this operand.
+func namespaceSelector(operand *ast.Node) *ast.Node {
+	for ast.IsParenthesizedExpression(operand.Parent) {
+		operand = operand.Parent
+	}
+	p := operand.Parent
+	if ast.IsPropertyAccessExpression(p) && p.Expression() == operand {
+		return p.Name()
+	}
+	if ast.IsQualifiedName(p) && p.AsQualifiedName().Left == operand && ast.IsPartOfTypeQuery(p) {
+		return p.AsQualifiedName().Right
+	}
+	return nil
 }

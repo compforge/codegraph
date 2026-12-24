@@ -41,6 +41,23 @@ type Binding struct {
 	Span
 	NameSite Span
 	Hints    []CallTarget
+	// InitializedAtDeclaration keeps an earlier read in this execution from
+	// using the initializer. The declaration remains visible for navigation.
+	InitializedAtDeclaration bool
+}
+
+func (b Binding) BeforeInitialization(table *SymbolTable, read Span) bool {
+	return b.InitializedAtDeclaration && read.Start < b.NameSite.Start &&
+		table.executionScope(table.ScopeAt(read)) == table.executionScope(b.Scope)
+}
+
+func (l *ScopeLayout) executionScope(scope int) int {
+	for ; scope > 0; scope = l.Scopes[scope].Parent {
+		if l.Scopes[scope].Kind == "function" {
+			return scope
+		}
+	}
+	return 0
 }
 
 // ScopeLayout records lexical regions and syntax sites shared by both passes.

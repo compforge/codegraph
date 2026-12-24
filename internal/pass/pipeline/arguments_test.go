@@ -106,28 +106,41 @@ export function handle<T extends Row>(input: T) {}`,
 	}
 	expected := ir.ExpectedTypeKey("use.ts", at("row"))
 	var parameter ir.Type
+	var queried ir.Ref
+	var stages []string
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
 		case "signatures":
+			t.Fatal("unexpected eager signature pass")
+		case "names":
+			if _, ok := c.Values.Lookup(expected); ok || len(c.Signatures) != 0 || len(c.Calls) != 0 {
+				t.Fatal("premature query evaluation")
+			}
+		case "inference":
 			for ref, sig := range c.Signatures {
 				if ref.Path == "api.ts" && c.Scope.Files[ref.Path].Declarations[ref.Declaration].Name == "visit" {
 					target := sig.Parameter(0).Symbol.Anchor
 					if target.Path != "model.ts" || !target.IsDeclaration() || c.Scope.Files[target.Path].Declarations[target.Declaration].Name != "handle" {
 						t.Fatalf("signature target: %+v", target)
 					}
+					queried = target
 					parameter = c.Signatures[target].Parameter(0)
 				}
 			}
 			if parameter.Parameter.Owner.Path != "model.ts" {
 				t.Fatalf("missing symbolic parameter: %+v", parameter)
 			}
-			if _, ok := c.Values.Lookup(expected); ok {
-				t.Fatal("callback inferred during signature binding")
+			start := strings.Index(string(c.Scope.Files["api.ts"].Source), "typeof handle")
+			query := ir.ExpressionKey{Path: "api.ts", Span: ir.Span{Start: start, End: start + len("typeof handle")}}
+			callback := ir.ExpectedTypeKey("use.ts", at("row => row.save()"))
+			context, _ := c.Values.Lookup(callback)
+			input, _ := c.Values.Lookup(expected)
+			if ts := c.Values.Read(query); len(ts) != 1 || ts[0].Symbol.Anchor != queried || !slices.Contains(context.Inputs, query) || !slices.Contains(input.Inputs, callback) {
+				t.Fatalf("query %v, callback inputs %v, parameter inputs %v", ts, context.Inputs, input.Inputs)
 			}
-		case "inference":
 			got := c.Values.Read(expected)
 			if len(got) != 1 || !got[0].SameType(parameter) || len(c.Calls) != 0 {
 				t.Fatalf("expected type: %+v, classified calls: %d", got, len(c.Calls))
@@ -136,10 +149,27 @@ export function handle<T extends Row>(input: T) {}`,
 			if len(selection.Members) != 1 || selection.Members[0].Path != "model.ts" {
 				t.Fatalf("selection: %+v", selection)
 			}
-			return
+		case "dispatch":
+			if len(c.Calls["use.ts"]) == 0 {
+				t.Fatal("missing runtime calls")
+			}
+			for _, sites := range c.Calls {
+				for _, site := range sites {
+					for _, proof := range site.Targets {
+						if proof.Target == queried {
+							t.Fatal("type query dispatched", proof)
+						}
+					}
+				}
+			}
+		default:
+			continue
 		}
+		stages = append(stages, step.name)
 	}
-	t.Fatal("inference pass missing")
+	if !slices.Equal(stages, []string{"names", "inference", "dispatch"}) {
+		t.Fatal(stages)
+	}
 }
 
 // +case=Skipping a key in a Map entry demands only the value slot.

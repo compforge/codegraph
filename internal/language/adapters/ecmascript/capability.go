@@ -13,14 +13,20 @@ func Describe(language string) adapters.Capability {
 		Relations:     []string{"in_namespace", "occurs_in", "binds_to", "aliases", "exports", "decorates", "declares", "contains", "encloses", "imports", "uses", "calls", "reads", "writes", "uses_type", "captures", "extends"},
 		Markers:       []string{"spec", "case", "rule", "link", "doc"},
 	}
-	cap.Limitations = []string{"Partial Compilation uses only admitted documents. Computed declarations, callbacks and flow-sensitive type inference have partial coverage."}
+	cap.Limitations = []string{
+		"Partial Compilation uses only admitted documents. Computed declarations, callbacks and flow-sensitive type inference have partial coverage.",
+		"JS, TS and TSX share one checker. A factory result requires a callee binding consistent with the checked signature, including through immutable aliases.",
+		"With the default checker, union property origins support reads and writes only. Every alternative must support the operation.",
+		"Member dispatch requires a static key and a stable receiver. A replaced method needs independent evidence of the reaching function value.",
+		"Callback dispatch requires stable operands at every observed direct call. Factory results used as callables require a complete synchronous return summary.",
+	}
 	if language == "typescript" || language == "tsx" {
 		cap.Relations = append(cap.Relations, "implements", "overrides")
 		cap.Limitations = append(cap.Limitations,
-			"Method contracts require explicit heritage, unique source declarations and a checked, assignable signature.",
-			"Object destructuring and member dispatch require static keys. Ordered stores require a stable receiver in the same body.",
-			"Callback dispatch requires stable operands at every observed direct call. Factory results require a complete synchronous return summary.",
-		)
+			"Type queries can follow type-only re-exports to a value declaration. Runtime calls require a value binding.",
+			"Declaration summaries are scoped to TS and TSX documents under Root. External overload resolution requires declaration files.",
+			"Local namespace selectors require explicit exports on a single SDK namespace declaration.",
+			"Method contracts require explicit heritage, unique source declarations and a checked, assignable signature.")
 	}
 	return cap
 }

@@ -7,7 +7,7 @@ import "github.com/buke/typescript-go-internal/v7/pkg/ast"
 // A binding element names a local declaration. Query the property of
 // the initializer instead, retaining the written key as the read site.
 func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
-	if ast.IsPropertyAccessExpression(n) && ast.IsIdentifier(n.Name()) {
+	if ast.IsPropertyAccessExpression(n) && (ast.IsIdentifier(n.Name()) || ast.IsPrivateIdentifier(n.Name())) {
 		return n.Expression(), n.Name()
 	}
 	if ast.IsElementAccessExpression(n) {
@@ -32,4 +32,14 @@ func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
 		return n.Parent.Parent, key
 	}
 	return root.Initializer(), key
+}
+
+// HasBindingError detects SDK recovery at this declaration or name token.
+func HasBindingError(file *ast.SourceFile, d *ast.Node) bool {
+	for _, diag := range file.BindDiagnostics() {
+		if diag.Pos() < d.End() && diag.End() > d.Pos() {
+			return true
+		}
+	}
+	return false
 }

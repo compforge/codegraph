@@ -11,7 +11,6 @@ import (
 	"github.com/compforge/codegraph/internal/language/adapters/golang"
 	"github.com/compforge/codegraph/internal/language/adapters/project"
 	"github.com/compforge/codegraph/internal/language/adapters/python"
-	"github.com/compforge/codegraph/internal/pass"
 )
 
 type registration struct {
@@ -23,17 +22,14 @@ type registration struct {
 var registrations = []registration{
 	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Describe: golang.Describe, Passes: golang.Passes}},
 	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe, Passes: sync.OnceValue(python.Passes)}},
-	ecmascriptRegistration("javascript"),
-	ecmascriptRegistration("typescript"),
+	{"javascript", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
+	{"typescript", adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(ecmascript.Passes)}},
 	{"tsx", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
 	{"gomod", adapters.Adapter{Extractor: project.Extract, Organizer: project.Adapter{}, Describe: project.Describe}},
 	{"toml", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 	{"json", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 }
 
-func ecmascriptRegistration(language string) registration {
-	return registration{language, adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(func() pass.Plan { return ecmascript.Passes(language) })}}
-}
 func Lookup(name string) adapters.Adapter {
 	for _, r := range registrations {
 		if r.name == name {

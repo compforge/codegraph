@@ -39,6 +39,8 @@
    对保留的名字跟踪写入、删除、失效和循环回边，维持控制流的可达性。无法区分同名变量时保留各作用域的读写。
 2. **绑定**。仅跳过已经证明指向当前 callable 自身局部变量或常量的普通读写。调用目标、成员、捕获及尚未确定归属的引用继续解析。
    表达式和函数值仍可读取单文件操作数事实，所以 `createClient` 的返回类型可以参与 `send` 的选择。
+   对 JS / TS / TSX，SDK 确认算术或位运算直接消费了函数体内的局部值时，可以省去这些读取的操作数绑定。
+   逻辑表达式可以传递操作数本身，闭包也可能在稍后的调用中读取外层值，这两类读取仍保留绑定。
 3. **推导**。按[成员读取的推导需求](#成员读取的推导需求)选择独立求解的起点。被省去的读取仍可为其他表达式提供输入。
 4. **细化**。同一使用位置只要有一个跨文件目标，就细化整个候选集。仅指向本文件的普通名称可停在 `uses`。显式读写、类型转换和闭包捕获仍保留。
 5. **Lowering**。保留跨文件目标所在位置的导航记录和全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
@@ -52,7 +54,7 @@
 
 对 `panel.current.save()`，要分别决定是否发布 `current` 的读取，以及是否需要它的类型来解析 `save`。
 [成员读取计划](../internal/analysis/inference/demand.go)在名称和导入绑定完成后，处理仍需按接收者查找的普通成员。
-Python、TypeScript 和 TSX 在 `inference` 中使用这套规则。
+Python、JavaScript、TypeScript 和 TSX 在 `inference` 中使用这套规则。
 
 - 先从[命名空间成员、结构类型和对象字面量](../internal/ir/member_documents.go)汇总每个键可能指向的文档。
   这个索引只能排除不可能的跨文件读取。同名键出现在其他文件时，仍要检查接收者。没有接收者证据就不能连边。
@@ -60,9 +62,13 @@ Python、TypeScript 和 TSX 在 `inference` 中使用这套规则。
   一处读取只要可能跨文件，就保留整个查找过程，包括同一位置的本地候选。
 - TypeScript checker 能在分析整条表达式时使用中间成员。`current` 只在本文件声明时，`save` 仍能通过它找到仓内方法。
   字典的索引签名也能为某个没有独立声明的键提供值类型。
+  若后续接收者或其他文件引用的导出值需要中间选择作为证据，
+  [默认适配器](../internal/language/adapters/ecmascript/export_flow.go)会把相应位置补入同一次 SDK 查询。
+  同一位置只补一次，追踪输入和实际查询均计费。`O1` 仍省去原本不需要的独立读取。
 
-TS / TSX 在引用绑定前将 [checker 给出的成员声明](compiler.md#编译器提供的接收者类型)映射为同一份成员选择。
-查询和成功映射的选择分别计入 TypeSteps。提供方只给出接收者类型时，再按类型查找一次成员。
+JS / TS / TSX 在引用绑定前将 [checker 给出的成员声明](compiler.md#编译器提供的接收者类型)映射为同一份成员选择。
+每个查询位置和成功映射的成员候选分别计入 `TypeSteps`。默认 checker 在定位到待查表达式后，
+即使没有取得成员证明，实际执行的查询也占用预算。提供方只给出接收者类型时，再按类型查找一次成员。
 Python 先求出所需的接收者类型，再批量选择成员。读取和调用继续按各自的规则校验目标。
 
 [阶段测试](../internal/pass/pipeline/demand_test.go)检查独立读取、嵌套选择和混合候选。
@@ -119,15 +125,18 @@ def poll(c):
 ## 语言如何选择 Pass
 
 [语言注册表](../internal/language/registry.go) 通过 `CompileAs` 指定共用编译器的方言。
-TSX 和 TypeScript 共用一个编译单元，在同一轮查询中使用完整的已接纳路径集合，文档和声明仍保留原语言。
-JavaScript 单独编译。每个语言步骤接收上下文、本轮语义图、编译单元的文档路径和剩余证据额度。
+JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中使用完整的已接纳路径集合，文档和声明仍保留原语言。
+每个语言步骤接收上下文、本轮语义图、编译单元的文档路径和剩余证据额度。
 
 | 语言 | 参与的语言 Pass |
 |---|---|
 | [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch、type roles |
-| [JavaScript](../internal/language/adapters/ecmascript/adapter.go) | [共享模块规则](../internal/language/module/passes.go)提供 module targets、imports、heritage、names、references、calls，另在 exports 登记显式导出 |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference |
-| [TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 与 JavaScript 共用模块和显式导出规则，在 inference 共用一个 SDK Program，按需查询成员和方法契约。调用解析阶段运行 control flow、reaching definitions、calls、arguments、dispatch |
+| [JavaScript、TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 使用[共享模块规则](../internal/language/module/passes.go)和显式导出规则。在 inference 共用一个 SDK Program，按需查询成员及 TS / TSX 方法契约。调用解析阶段补齐 control flow 和 reaching definitions，再运行 calls、arguments、dispatch |
+
+当成员接收者的实际来源取决于写入顺序时，ECMAScript 的 `inference` 可提前请求相关文件的[到达定义](analysis.md#到达定义)。
+普通 checker 缩窄只依赖 SDK 项目。已求解的文件在同一张语义图内复用 CFG 和到达定义，
+`FlowSteps` 和证据预算只结算一次。[阶段测试](../internal/language/adapters/ecmascript/adapter_test.go)核对两种执行顺序的结果和预算。
 
 语言可以只参与 calls。供其他阶段消费的语义事实写回图。每次编译创建独立的语言计划，计划可持有本轮私有的 SDK 对象。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
@@ -164,7 +173,7 @@ Go 在 imports 绑定到 Package。receivers 根据已绑定的导入建立本�
 | guard operands | 控制流中的类型测试、名称与导入 | Python 实例测试引用的类值 |
 | flow conditions | CFG 边上的谓词、已绑定的类值和有序读写 | 每个读取位置的共同路径条件 |
 | type narrowing | 路径条件中的肯定实例测试 | 特定读取位置可证明的接收者类型 |
-| inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 TS 和 TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 表达式类型、成员选择、成员来源或 TS / TSX 方法契约 |
+| inference | Go 表达式，Python 的注解、构造、名称与到达定义，或 JS / TS / TSX 的[编译器查询](compiler.md#编译器提供的接收者类型) | 表达式类型、成员选择、成员来源或 TS / TSX 方法契约 |
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因及 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |

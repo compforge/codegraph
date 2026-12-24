@@ -6,6 +6,119 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+type classWrite struct {
+	class ir.Ref
+	// A nearer overriding method shadows a prototype store. An own property
+	// installed in a constructor also shadows the derived prototype.
+	prototypeMember ir.Ref
+}
+
+func (r *resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueExpr) (classWrite, bool) {
+	if store.ConstructedClass.IsDeclaration() {
+		return classWrite{class: store.ConstructedClass}, true
+	}
+	if store.PrototypeOf.End == 0 {
+		return classWrite{}, false
+	}
+	g := r.graph
+	binding := g.Names[ir.SourceLocation{Path: path, Span: store.PrototypeOf}]
+	if len(binding.Targets) != 1 || !binding.Targets[0].IsDeclaration() {
+		return classWrite{}, false
+	}
+	owner := binding.Targets[0].Ref
+	if g.Index.Files[owner.Path].Declarations[owner.Declaration].Kind != "class" {
+		return classWrite{}, false
+	}
+	w := classWrite{class: owner}
+	sel := g.Selections[ir.SourceLocation{Path: path, Span: expr.Selector}]
+	if len(sel.Members) == 1 {
+		w.prototypeMember = sel.Members[0].Ref
+	}
+	return w, true
+}
+
+// +spec=Constructor and prototype writes disqualify the original method for
+// direct calls and copied callables on affected instances. The member remains
+// available for navigation.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func (r *resolver) indexClassChanges(writes map[string]map[classWrite]bool) error {
+	if len(writes) == 0 {
+		return nil
+	}
+	g := r.graph
+	r.classChanges = map[ir.SourceLocation]bool{}
+	type selection struct{ class, member ir.Ref }
+	checked := map[selection]bool{}
+	// A projected union may contain the same inherited method on
+	// different classes. Deduplicating by method loses a prototype write.
+	var replaced func(ir.Selection) (bool, error)
+	replaced = func(sel ir.Selection) (bool, error) {
+		if err := r.ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := g.ChargeFlow(len(sel.Parts) + len(sel.Members)); err != nil {
+			return false, err
+		}
+		if len(sel.Parts) > 0 {
+			for _, part := range sel.Parts {
+				if changed, err := replaced(part); changed || err != nil {
+					return changed, err
+				}
+			}
+			return false, nil
+		}
+		for _, match := range sel.Members {
+			member := match.Ref
+			f := g.Index.Files[member.Path]
+			d := f.Declarations[member.Declaration]
+			if d.Parent < 0 || d.Accessor != "" || len(writes[d.Name])+len(writes[""]) == 0 || f.Values != nil && f.Values.Static[d.NameSpan] {
+				continue
+			}
+			key := selection{sel.Receiver.Symbol.Anchor, member}
+			if changed, ok := checked[key]; ok {
+				if changed {
+					return true, nil
+				}
+				continue
+			}
+			for _, name := range []string{d.Name, ""} {
+				for w := range writes[name] {
+					if err := g.ChargeFlow(1); err != nil {
+						return false, err
+					}
+					if w.prototypeMember.IsDeclaration() && w.prototypeMember != member {
+						continue
+					}
+					if key.class == w.class || !key.class.IsDeclaration() && (w.prototypeMember == member || ir.DeclarationRef(member.Path, d.Parent) == w.class) {
+						checked[key] = true
+						return true, nil
+					}
+					chain, err := g.Hierarchy.BasePath(r.ctx, key.class, w.class, g.ChargeFlow)
+					if err != nil {
+						return false, err
+					}
+					if len(chain) != 0 {
+						checked[key] = true
+						return true, nil
+					}
+				}
+			}
+			checked[key] = false
+		}
+		return false, nil
+	}
+	for at, sel := range g.Selections {
+		changed, err := replaced(sel)
+		if err != nil {
+			return err
+		}
+		if changed {
+			r.classChanges[at] = true
+		}
+	}
+	return nil
+}
+
 // An installation is a possible object written to a parent slot. Only a
 // straight-line assignment can prove the old object was disconnected.
 type installation struct {

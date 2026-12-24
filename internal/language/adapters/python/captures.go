@@ -10,7 +10,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // +why=Newly promoted storage is not a lexical container for later promotions.
 // +case=component://tests/semantics/python_capture_parent_test.go
 // +link=component://docs/compiler.md
-func retainCapturedLocals(f *Facts) {
+func (d *Dialect) retainCapturedLocals(f *Facts) {
 	if f.Lexical == nil {
 		return
 	}
@@ -28,26 +28,37 @@ func retainCapturedLocals(f *Facts) {
 			continue
 		}
 		b := bindings[0]
-		if b.Kind != "local" || b.Target >= 0 || f.Lexical.Scopes[b.Scope].Kind != "function" {
+		if (b.Kind != "local" && b.Kind != "parameter") || b.Target >= 0 || f.Lexical.Scopes[b.Scope].Kind != "function" {
 			continue
 		}
 		scope := f.Lexical.ScopeAt(r.Span)
-		crossed := false
-		for scope >= 0 && scope != b.Scope {
-			if f.Lexical.Scopes[scope].Kind == "function" {
-				crossed = true
+		if d.scopes[scope] != nil {
+			cell, ok := d.scopes.cell(f.Lexical, scope, r.Name)
+			if !ok || cell != b.Scope {
+				continue
 			}
-			scope = f.Lexical.Scopes[scope].Parent
-		}
-		if scope != b.Scope || !crossed {
+		} else if !crossesFunction(f.Lexical, scope, b.Scope) {
 			continue
 		}
 		parent := ir.EnclosingDeclaration(owners, b.Span)
-		if parent < 0 {
+		if parent < 0 || parent == r.Owner {
 			continue
 		}
 		target := len(f.Declarations)
 		f.Declarations = append(f.Declarations, ir.Declaration{Name: b.Name, QualifiedName: f.Declarations[parent].QualifiedName + "." + b.Name, Kind: "variable", Parent: parent, Span: b.Span, NameSpan: b.NameSite})
 		f.Lexical.Bindings[slots[b.NameSite]].Target = target
 	}
+}
+
+// +why=If Gopy rejects a directive, retain independent captures whose
+// lexical path still crosses a function in the recovered syntax.
+func crossesFunction(t *ir.SymbolTable, scope, owner int) bool {
+	crossed := false
+	for scope >= 0 && scope != owner {
+		if t.Scopes[scope].Kind == "function" {
+			crossed = true
+		}
+		scope = t.Scopes[scope].Parent
+	}
+	return scope == owner && crossed
 }

@@ -245,7 +245,14 @@ export function run(c: Client, mixed: Client | Local, xs: Client[]) {
     mixed.ambiguous()
     xs.notAnArrayMethod()
 }
-export function shadow<Client>(c: Client) { c.missing() }`)},
+export function shadow<Client>(c: Client) { c.missing() }
+export function erase(c: Client, other: unknown, u: any) {
+    c = other
+    c.replaced()
+    const copy: unknown = c
+    copy.opaque()
+    u.unchecked()
+}`)},
 		{Path: "outside/use.ts", Content: []byte(`import {Client} from "sdk"
 export function run(c: Client) { c.unclassified() }`)},
 	}
@@ -260,7 +267,7 @@ export function run(c: Client) { c.unclassified() }`)},
 		}
 	}
 	slices.Sort(gaps)
-	if !slices.Equal(gaps, []string{"ambiguous", "missing", "notAnArrayMethod", "unclassified", "untyped"}) {
+	if !slices.Equal(gaps, []string{"ambiguous", "missing", "notAnArrayMethod", "opaque", "replaced", "unchecked", "unclassified", "untyped"}) {
 		t.Errorf("gaps %v: %+v", gaps, report.Diagnostics)
 	}
 }
@@ -308,6 +315,40 @@ export function run(c: Client) { c.send() }`)}
 		}
 	}
 	t.Fatal("missing rebound call")
+}
+
+// +case=An exact bare-package mapping belongs only to its importer.
+// +link=component://docs/languages.md#外部接收者
+func TestExternalEnvironmentScopedMapping(t *testing.T) {
+	const src = "import {Client} from 'sdk'\nexport function run(c: Client) { c.send() }"
+	doc := cg.Document{Path: "app/use.ts", Content: []byte(src)}
+	b, _, err := buildTestBuilder(t.Context(), "scoped", []cg.Document{
+		doc, {Path: "app/other.ts", Content: []byte(src)},
+		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "lib/client.ts", Content: []byte("export class Client { send() {} }")},
+	}, cg.Options{Level: cg.O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := b.Extract(t.Context(), doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{
+		Document: doc.Path, Import: facts.Imports[0], Targets: []string{"lib/client.ts"}, Confidence: cg.Exact, Basis: "fixture",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	g, report, err := b.Build(t.Context())
+	if err != nil || len(report.Diagnostics) != 0 {
+		t.Fatal(err, report.Diagnostics)
+	}
+	target := g.Find("lib/client.ts", cg.Method, "Client.send")[0]
+	calls := g.RelationsTo(target.ID, cg.Calls)
+	if len(calls) != 1 || calls[0].Location.Path != doc.Path {
+		t.Fatal(calls)
+	}
+	checkDependencyEvidence(t, g, calls[0].ID)
 }
 
 // +case=A repository extension of an opaque type still owns its declared fields.

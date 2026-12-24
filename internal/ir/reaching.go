@@ -13,6 +13,7 @@ type DefinitionSet struct {
 // to consumers of the module. Neither contains cross-document targets.
 type ReachingDefinitions struct {
 	Uses         map[Span]DefinitionSet
+	Snapshots    map[FlowAccess]DefinitionSet
 	Exit         map[string]DefinitionSet
 	NoNormalExit bool
 }

@@ -43,8 +43,15 @@ func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 			for _, a := range block.Accesses {
 				// A guarded value can reach a receiver through an alias or
 				// a branch operand, before its binding is available to the plan.
-				if a.Kind == ir.LoadName && (receivers[a.Span] || v != nil && v.Values[a.Span].Op == ir.ValueName) {
+				if a.Kind != ir.LoadName {
+					continue
+				}
+				if receivers[a.Span] {
 					used[a.Variable] = true
+				} else if v != nil {
+					if expr := v.Values[a.Span]; expr.Op == ir.ValueName && !expr.LocalScalar {
+						used[a.Variable] = true
+					}
 				}
 			}
 		}

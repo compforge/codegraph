@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +case:id=parse_context_budget,desc=`Caller cancellation and document parse budget`,expect=`Context error without accepting parsed facts`
@@ -76,5 +79,38 @@ interface Item { c: boolean }`
 		if d := f.Declarations[f.DeclarationGroups[0][i]]; d.NameSpan.Start != at {
 			t.Errorf("unexpected interface %s at %d, want %d", d.Name, d.NameSpan.Start, at)
 		}
+	}
+}
+
+// +case=Type queries and runtime typeof keep separate facts at their operands.
+// The exported selector binds at its own token even across comments and parentheses.
+// +link=component://docs/languages.md#可见性与类型关系
+func TestTypeScriptNamespaceOperandFacts(t *testing.T) {
+	const src = `namespace Api { export function run(){} }
+type Result = typeof Api.run
+const kind = typeof Api.run
+function entry(){ return (Api /* scope */).run() }`
+	f, err := Extract(t.Context(), "entry.ts", []byte(src), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uses []ir.Reference
+	for _, r := range f.References {
+		if r.Name == "run" {
+			uses = append(uses, r)
+		}
+	}
+	if len(uses) != 3 || !uses[0].TypeQuery || uses[0].Kind != pkg.Reads || uses[1].TypeQuery ||
+		uses[2].TypeQuery || uses[2].Kind != ir.CallTargetUse {
+		t.Fatalf("selector occurrences = %+v", uses)
+	}
+	for _, r := range uses {
+		i, state := f.Local(r)
+		if state != ir.Bound || f.Declarations[i].NameSpan.Start != strings.Index(src, "run()") {
+			t.Errorf("selector at %v resolved to %d (%d)", r.Span, i, state)
+		}
+	}
+	if len(f.Calls) != 1 || f.Calls[0].Blocked || len(f.Calls[0].Targets) != 0 || f.Calls[0].NameSpan != uses[2].Span {
+		t.Fatalf("namespace call = %+v", f.Calls)
 	}
 }

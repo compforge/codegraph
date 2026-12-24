@@ -38,8 +38,14 @@ func (scopes compilerScopes) apply(t *ir.SymbolTable) {
 			switch block.GetScope(name) {
 			case symtable.GlobalExplicit:
 				t.Redirect(i, name, 0)
+			case symtable.Free:
+				if cell, ok := scopes.cell(t, i, name); ok {
+					t.Redirect(i, name, cell)
+				}
 			case symtable.Local, symtable.Cell:
-				if block.Symbols[name]&symtable.DefLocal != 0 && len(t.Declared(i, name, ir.ValueSpace)) == 0 {
+				// Gopy inlines non-generator comprehensions into their parent.
+				// The iteration target is still private to the original block.
+				if block.Symbols[name]&(symtable.DefLocal|symtable.DefCompIter) == symtable.DefLocal && len(t.Declared(i, name, ir.ValueSpace)) == 0 {
 					t.Redirect(i, name, -1)
 				}
 			}

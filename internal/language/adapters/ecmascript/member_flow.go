@@ -10,11 +10,46 @@ import (
 // A later reassignment or a write in a nested closure can invalidate a
 // receiver identity even when its initializer is syntactically unique.
 func (r *flowReader) indexWrites(n *ast.Node) bool {
+	if (ast.IsVariableDeclaration(n) || ast.IsBindingElement(n)) && n.Name() != nil && ast.IsIdentifier(n.Name()) {
+		decl := ast.GetRootDeclaration(n)
+		if ast.IsVariableDeclaration(decl) && decl.Initializer() != nil && ast.IsNewExpression(ast.SkipParentheses(decl.Initializer())) {
+			if r.constructedBindings == nil {
+				r.constructedBindings = map[Span]bool{}
+			}
+			r.constructedBindings[r.span(n.Name())] = true
+		}
+	}
+	if ast.IsBlock(n) && ast.IsTryStatement(n.Parent) && n.Parent.AsTryStatement().FinallyBlock == n {
+		prior := r.inCleanup
+		r.inCleanup = true
+		defer func() { r.inCleanup = prior }()
+	}
+	if ast.IsCallExpression(n) && len(n.Arguments()) >= 2 && ast.IsIdentifier(n.Expression()) {
+		for _, arg := range n.Arguments() {
+			if site := r.binding(arg); site.End != 0 {
+				r.passed[site] = true
+			}
+		}
+	}
 	if ast.IsIdentifier(n) && ast.IsAssignmentTarget(n) {
-		site := r.binding(n)
-		r.reassigned[site] = true
-		if fn := ast.GetContainingFunction(n); fn != nil && site.End != 0 && !contains(r.span(fn), site) {
-			r.f.Values.CapturedWrites[site] = true
+		if site := r.binding(n); site.End != 0 {
+			v := r.f.Values
+			if v.Reassigned == nil {
+				v.Reassigned = map[Span]bool{}
+			}
+			v.Reassigned[site] = true
+			if r.inCleanup {
+				if r.cleanupBindings == nil {
+					r.cleanupBindings = map[Span]bool{}
+					r.syntax.cleanupStores = map[Span]bool{}
+					r.syntax.cleanupChecks = map[Span]Span{}
+				}
+				r.cleanupBindings[site] = true
+				r.syntax.cleanupStores[r.span(n)] = true
+			}
+			if fn := ast.GetContainingFunction(n); fn != nil && !contains(r.span(fn), site) {
+				v.CapturedWrites[site] = true
+			}
 		}
 	}
 	if (ast.IsPropertyAccessExpression(n) || ast.IsElementAccessExpression(n)) && memberWrite(n) {
@@ -45,8 +80,41 @@ func (r *flowReader) receiver(out []ir.FlowAction, n *ast.Node) []ir.FlowAction 
 	} else if ast.IsElementAccessExpression(n) {
 		out = r.actions(out, n.AsElementAccessExpression().ArgumentExpression)
 	}
+	if ast.IsOptionalChainRoot(n) {
+		r.syntax.optional[expr.Selector] = true
+	}
 	r.f.Values.Values[r.span(n)] = expr
+	if len(r.syntax.cleanupCopies) > 0 && ast.IsIdentifier(n.Expression()) && ast.IsCallExpression(n.Parent) && n.Parent.Expression() == n && directStatement(n.Parent) {
+		r.syntax.postCleanupCalls[r.span(n)] = r.body
+	}
+	if memberWrite(n) {
+		r.f.Values.MemberWrites[r.span(n)] = r.memberStore(ast.SkipParentheses(n.Expression()))
+		if array := r.arrays[r.binding(n.Expression())]; array != nil {
+			out = r.arrayChange(out, array, r.span(n), nil)
+		}
+	} else if ast.IsElementAccessExpression(n) && expr.Name == "" {
+		out = r.arrayRead(out, n)
+	}
 	return out
+}
+
+func (r *flowReader) memberStore(recv *ast.Node) ir.MemberStore {
+	if ast.IsPrototypeAccess(recv) {
+		owner := ast.SkipParentheses(recv.Expression())
+		if ast.IsPropertyAccessExpression(owner) {
+			owner = owner.Name()
+		}
+		return ir.MemberStore{PrototypeOf: r.span(owner)}
+	}
+	if recv.Kind == ast.KindThisKeyword {
+		fn := ast.GetThisContainer(recv, false, false)
+		if ast.IsConstructorDeclaration(fn) && fn.Parent.Name() != nil {
+			if i, ok := r.declarations[r.span(fn.Parent.Name())]; ok {
+				return ir.MemberStore{ConstructedClass: ir.DeclarationRef(r.f.Path, i)}
+			}
+		}
+	}
+	return ir.MemberStore{}
 }
 
 // +spec=Copies of an object share its slots. A copied function reads the
@@ -60,14 +128,12 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 	root := receiver.Root
 	local := root.End != 0 && contains(r.body, root)
 	path := ir.MemberPath{Receiver: receiver.Read}
-	if kind == ir.StoreName {
-		v.MemberWrites[site] = ir.MemberStore{}
-	} else {
+	if kind != ir.StoreName {
 		// Keep the object observed by an earlier alias. A subsequent
 		// straight-line RHS is a candidate until the CFG confirms it.
 		field := r.origins[v.Literals[root].Fields[expr.Name].Value]
 		stable := !r.keys[expr.Name]
-		if !stable && local && !r.uncertain {
+		if !stable && local && !r.repeated {
 			store := r.slots[r.slot(root, expr.Name)]
 			stable = store.End == 0 || v.Evaluations[store].Direct
 			if stable && store.End != 0 {
@@ -86,28 +152,31 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 	if path != (ir.MemberPath{}) {
 		v.MemberPaths[site] = path
 	}
-	if root.End == 0 || expr.Name == "" || kind == ir.StoreName && (!local || r.uncertain) {
+	if root.End == 0 || expr.Name == "" || kind == ir.StoreName && !local {
 		return out
 	}
 	v.MemberRoots[site] = root
 	if !local {
+		if r.keys[expr.Name] || r.passed[root] {
+			r.capture(root, ir.FlowAccess{Variable: r.slot(root, expr.Name), Span: site, Kind: ir.LoadName})
+		}
 		return out
 	}
 	// A loop can revisit a read after a setter, and another invocation
 	// can receive the same object. A fresh local copied before a loop
 	// still precedes all call effects inside it.
-	if kind == ir.LoadName && !r.uncertain && !r.parameters[root] {
+	if kind == ir.LoadName && !r.repeated && !r.parameters[root] {
 		r.evaluated(site, ir.Evaluation{})
 	}
-	if !r.keys[expr.Name] {
+	if !r.keys[expr.Name] && !r.passed[root] {
 		return out
 	}
 	slot := r.slot(root, expr.Name)
-	if _, seeded := r.slots[slot]; !seeded {
-		r.slots[slot] = Span{}
-		r.seeds = append(r.seeds, ir.FlowAccess{Variable: slot, Span: root, Kind: ir.StoreName})
-	}
+	r.seed(slot)
 	if kind == ir.StoreName {
+		if r.slots[slot].End == 0 {
+			r.written[root] = append(r.written[root], expr.Name)
+		}
 		r.slots[slot] = site
 		if path.Receiver.End != 0 {
 			// Preserve the preceding definition if a parent replacement
@@ -124,8 +193,34 @@ func (r *flowReader) slot(root Span, name string) ir.FlowVariable {
 
 func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input Span) []ir.FlowAction {
 	v := r.f.Values
+	excluded := map[string]bool{}
 	for _, item := range pattern.Elements() {
+		// Rest allocates a distinct object. The checker owns its initial
+		// shape, while subsequent stores affect only this binding.
+		if item.AsBindingElement().DotDotDotToken != nil && ast.IsIdentifier(item.Name()) {
+			name := r.span(item.Name())
+			r.origins[name] = ir.ObjectOrigin{Root: name}
+			if excluded != nil {
+				for _, key := range r.written[r.origins[input].Root] {
+					if excluded[key] {
+						continue
+					}
+					if r.syntax.rest == nil {
+						r.syntax.rest = map[Span]Span{}
+					}
+					r.syntax.rest[name] = input
+					out = append(out, ir.FlowAccess{Variable: r.slot(r.origins[input].Root, key), Span: name, Kind: ir.LoadName, Snapshot: true})
+				}
+			}
+			out = r.access(out, item.Name(), ir.StoreName)
+			continue
+		}
 		_, key := tsprogram.MemberOperand(item)
+		if key == nil {
+			excluded = nil
+		} else if excluded != nil {
+			excluded[key.Text()] = true
+		}
 		if key == nil || item.Initializer() != nil {
 			// A default expression can execute its own stores, but only
 			// on the path where the selected property is undefined.
@@ -163,6 +258,13 @@ func (r *flowReader) recordAssignment(n, left, right *ast.Node) {
 	r.evaluated(site, ir.Evaluation{Direct: direct})
 	if direct && r.parameters[v.MemberRoots[site]] && r.parameters[r.origins[r.span(right)].Root] && soleStatement(n) {
 		v.MemberWrites[site] = ir.MemberStore{Setter: true}
+		if ast.IsIdentifier(left.Expression()) && ast.IsIdentifier(right) {
+			fn := n.Parent.Parent.Parent
+			name := r.bodies[fn]
+			if name.End != 0 {
+				r.recordSetter(name, site, r.span(right))
+			}
+		}
 	}
 }
 
