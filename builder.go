@@ -101,7 +101,7 @@ func (b *Builder) Add(facts ...Facts) error {
 			continue
 		}
 		if reason := b.excludedMaterial(doc); reason != "" {
-			excluded[raw.Path] = Diagnostic{Code: "excluded_material", Message: reason, Subject: DocumentSubject, Location: emission.Location(raw, ir.Span{End: len(raw.Source)})}
+			excluded[raw.Path] = Diagnostic{Code: "excluded_material", Message: reason, Subject: DocumentSubject, Location: emission.Location(raw.SourceFile(), ir.Span{End: len(raw.Source)})}
 			continue
 		}
 		if doc.size() > b.opts.MaxDocumentBytes || len(b.documents)+len(staged) >= b.opts.MaxDocuments || doc.size() > b.opts.MaxSourceBytes-total {
@@ -175,7 +175,7 @@ func (b *Builder) AddFailure(doc Document, failure error) error {
 	if doc.size() > b.opts.MaxDocumentBytes {
 		return fmt.Errorf("%w: %s", ErrBuildBudget, doc.Path)
 	}
-	b.failures[doc.Path] = Diagnostic{Code: "parse_error", Message: failure.Error(), Subject: DocumentSubject, Location: emission.Location(frontend.DocumentOnly(doc.Path, doc.Content), ir.Span{End: len(doc.Content)})}
+	b.failures[doc.Path] = Diagnostic{Code: "parse_error", Message: failure.Error(), Subject: DocumentSubject, Location: emission.Location(frontend.DocumentOnly(doc.Path, doc.Content).SourceFile(), ir.Span{End: len(doc.Content)})}
 	return nil
 }
 

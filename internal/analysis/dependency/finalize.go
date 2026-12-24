@@ -1,5 +1,4 @@
-// Package lowering translates semantic bindings into graph relations.
-package lowering
+package dependency
 
 import (
 	"context"
@@ -10,27 +9,69 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Dependencies turns resolved uses into edges and navigation records.
-// +spec=Lower each binding at its known precision. A refined binding
-// never consumes another edge or proof for the generic uses relation.
+// Finalize records canonical edges and their navigation occurrences.
+// +spec=Explicit heritage clauses keep their existing edges at every
+// navigation level. Refined uses contribute just their proven roles.
 // +link=component://docs/compiler.md#依赖发现与细化
-func Dependencies(ctx context.Context, g *ir.Graph) error {
+func Finalize(ctx context.Context, g *ir.Graph) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := g.Index.Err(); err != nil {
+		return err
+	}
+	if g.Plan.StructureOnly || g.Index.Occurrences != nil {
+		return nil
+	}
+	// A failed run cannot expose a partially populated navigation table.
+	out := make(map[string][]ir.Occurrence)
+	if err := recordTypeUses(ctx, g, out); err != nil {
+		return err
+	}
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]
 		for _, u := range g.Uses[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := lower(g.Index, f, u, g.Plan.Navigation(path, u)); err != nil {
+			if err := recordUse(g.Index, f, u, g.Plan.Navigation(path, u), out); err != nil {
 				return err
 			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.Index.Occurrences = out
+	return nil
+}
+
+// Explicit type clauses are structural edges from the heritage pass. Derived method
+// contracts do not introduce a new source occurrence.
+func recordTypeUses(ctx context.Context, g *ir.Graph, out map[string][]ir.Occurrence) error {
+	for _, path := range g.Scope.Names {
+		f := g.Scope.Files[path]
+		for i, h := range f.TypeRelations {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			kind := pkg.RelationKind(h.Kind)
+			var ids []int
+			for id, e := range g.Hierarchy.Clauses(ir.SourceRef(path, h.Owner)) {
+				if e.Kind == kind && e.Span == h.Span {
+					ids = append(ids, id)
+				}
+			}
+			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
+			site := ir.UseSite{Form: kind, Ordinal: i, Owner: h.Owner, Direct: direct}
+			out[path] = append(out[path], ir.Occurrence{UseSite: site, Kind: kind, Edges: ids})
 		}
 	}
 	return nil
 }
 
-func lower(x *ir.Index, f ir.Facts, u ir.Use, navigation bool) error {
-	occurrences := x.Occurrences[f.Path]
+func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[string][]ir.Occurrence) error {
+	occurrences := out[f.Path]
 	start := len(occurrences)
 	record := func(kind pkg.RelationKind, id int) {
 		if !navigation || kind.OccurrenceKind() == "" {
@@ -59,7 +100,7 @@ func lower(x *ir.Index, f ir.Facts, u ir.Use, navigation bool) error {
 			record(u.Form, -1)
 		}
 		if len(occurrences) > start {
-			x.Occurrences[f.Path] = occurrences
+			out[f.Path] = occurrences
 		}
 		return nil
 	}
@@ -68,6 +109,9 @@ func lower(x *ir.Index, f ir.Facts, u ir.Use, navigation bool) error {
 		for kind := range kinds(b.Roles) {
 			e := ir.Edge{Source: ir.SourceRef(f.Path, u.Owner), Target: b.Target, Kind: kind, Path: f.Path, Span: at,
 				Evidence: []ir.Evidence{{Basis: b.Basis, Confidence: b.Confidence, Location: b.Location}}}
+			if kind == pkg.Decorates {
+				e.Kind = ir.DecoratorBinding
+			}
 			x.Add(e)
 			if err := x.Err(); err != nil {
 				return err
@@ -78,7 +122,7 @@ func lower(x *ir.Index, f ir.Facts, u ir.Use, navigation bool) error {
 		}
 	}
 	if len(occurrences) > start {
-		x.Occurrences[f.Path] = occurrences
+		out[f.Path] = occurrences
 	}
 	return nil
 }

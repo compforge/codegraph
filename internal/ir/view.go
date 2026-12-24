@@ -1,0 +1,200 @@
+package ir
+
+import (
+	"iter"
+	"maps"
+	"slices"
+	"sort"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// View shares the completed index without exposing its mutable tables.
+// +spec=After analysis, each backend may project the same facts repeatedly.
+// Pointers and slices returned to callers are detached from the index.
+// +link=component://docs/ir.md#共享索引
+type View struct {
+	index    *Index
+	bindings []ReferenceBinding
+	uses     map[string][]Use
+	gaps     []Gap
+}
+
+func (g *Graph) View() View {
+	return View{index: g.Index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+}
+
+func detached[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func (v View) Gaps() iter.Seq[Gap] { return slices.Values(v.gaps) }
+
+// Uses includes unresolved sites and roles omitted from navigation at O1.
+func (v View) Uses(path string) iter.Seq[Use] {
+	return func(yield func(Use) bool) {
+		for _, u := range v.uses[path] {
+			u.Direct = detached(u.Direct)
+			u.Bindings = slices.Clone(u.Bindings)
+			for i, b := range u.Bindings {
+				u.Bindings[i].Location = detached(b.Location)
+			}
+			if !yield(u) {
+				return
+			}
+		}
+	}
+}
+
+func (v View) Syntax(path string, site UseSite) (string, string, Span) {
+	return site.Syntax(v.index.Files[path])
+}
+
+func (v View) Bindings() iter.Seq[ReferenceBinding] {
+	return func(yield func(ReferenceBinding) bool) {
+		for _, b := range v.bindings {
+			b.Targets = slices.Clone(b.Targets)
+			if !yield(b) {
+				return
+			}
+		}
+	}
+}
+
+func (v View) SymbolOf(ref Ref) Symbol {
+	s := v.index.SymbolOf(ref)
+	s.Declarations = slices.Clone(s.Declarations)
+	return s
+}
+
+// EntityInfo covers selection and identity. Only materialized entities need
+// detached comments, binding metadata and source locations.
+type EntityInfo struct {
+	Kind            pkg.NodeKind
+	Local, Callable bool
+	QualifiedName   string
+	Start           int
+}
+
+func (e Entity) info() EntityInfo {
+	info := EntityInfo{Kind: e.Kind, Local: e.Local, Callable: e.Callable, QualifiedName: e.QualifiedName}
+	if e.Location != nil {
+		info.Start = e.Location.Start
+	}
+	return info
+}
+
+func (v View) Info(ref Ref) EntityInfo { return v.index.Entities[ref].info() }
+
+func (v View) Entities() iter.Seq2[Ref, EntityInfo] {
+	return func(yield func(Ref, EntityInfo) bool) {
+		for r, e := range v.index.Entities {
+			if !yield(r, e.info()) {
+				return
+			}
+		}
+	}
+}
+
+func (v View) HasEntity(ref Ref) bool { _, ok := v.index.Entities[ref]; return ok }
+func (v View) Entity(ref Ref) Entity {
+	e := v.index.Entities[ref]
+	e.Binding = detached(e.Binding)
+	e.Location = detached(e.Location)
+	e.SignatureLocation = detached(e.SignatureLocation)
+	e.NameLocation = detached(e.NameLocation)
+	e.Comments = slices.Clone(e.Comments)
+	e.Documentation = slices.Clone(e.Documentation)
+	return e
+}
+
+func (v View) InitializerOwner(ref Ref) (Ref, bool) { return v.index.InitializerOwner(ref) }
+
+// EdgeView keeps proofs on the canonical edge, including when reached
+// through a navigation occurrence. Selection never needs to copy proofs.
+type EdgeView struct {
+	Source, Target Ref
+	Kind           pkg.RelationKind
+	Confidence     Confidence
+	Path           string
+	Span           Span
+	proofs         []Evidence
+}
+
+func (v View) Edge(id int) EdgeView {
+	e := v.index.Edges[id]
+	return EdgeView{Source: e.Source, Target: e.Target, Kind: e.Kind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
+}
+
+func (v View) Edges() iter.Seq[EdgeView] {
+	return func(yield func(EdgeView) bool) {
+		for id := range v.index.Edges {
+			if !yield(v.Edge(id)) {
+				return
+			}
+		}
+	}
+}
+
+func (e EdgeView) Evidence() iter.Seq[Evidence] {
+	return func(yield func(Evidence) bool) {
+		for _, p := range e.proofs {
+			p.Location = detached(p.Location)
+			if !yield(p) {
+				return
+			}
+		}
+	}
+}
+
+// Site is the source spelling of a recorded occurrence. A consumer has
+// no need for the adapter's syntax tables or lexical scopes.
+type Site struct {
+	Occurrence
+	Name, Receiver string
+	Span
+	Resource ResourceReference
+}
+
+func (v View) Occurrences(path string) iter.Seq[Site] {
+	return func(yield func(Site) bool) {
+		f := v.index.Files[path]
+		for _, u := range v.index.Occurrences[path] {
+			u.Direct = detached(u.Direct)
+			u.Edges = slices.Clone(u.Edges)
+			s := Site{Occurrence: u}
+			s.Name, s.Receiver, s.Span = u.Syntax(f)
+			if u.Kind == pkg.UsesResource {
+				s.Resource = f.ResourceReferences[u.Ordinal]
+			}
+			if !yield(s) {
+				return
+			}
+		}
+	}
+}
+
+func (v View) Paths() iter.Seq[string]     { return maps.Keys(v.index.Files) }
+func (v View) File(path string) SourceFile { return v.index.Files[path].SourceFile() }
+
+// SourceFile offers source coordinates and text without lending out buffers.
+type SourceFile struct {
+	Path, Language, Gitlink, Symlink string
+	source                           []byte
+	lines                            []int
+	manifest                         *Manifest
+}
+
+func (f Facts) SourceFile() SourceFile {
+	return SourceFile{Path: f.Path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, source: f.Source, lines: f.LineStarts, manifest: f.Manifest}
+}
+func (f SourceFile) Manifest() *Manifest   { return detached(f.manifest) }
+func (f SourceFile) Text(span Span) string { return string(f.source[span.Start:span.End]) }
+func (f SourceFile) Position(offset int) (line, column int) {
+	line = max(1, sort.Search(len(f.lines), func(i int) bool { return f.lines[i] > offset }))
+	return line, offset - f.lines[line-1] + 1
+}

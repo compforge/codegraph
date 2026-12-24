@@ -80,7 +80,41 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 	return c
 }
 
-func (a Config) Compile(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
+// Result separates the completed semantic facts from per-run diagnostics and costs.
+type Result struct {
+	IR       ir.View
+	Analysis pkg.AnalysisReport
+}
+
+// Compile finishes analysis and checks every endpoint before handing the
+// result to any consumer. Only passes have access to the working graph.
+func (a Config) Compile(ctx context.Context, scope ir.BuildScope) (*Result, error) {
+	g, err := a.compile(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	x := g.Index
+	for _, edge := range x.Edges {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		_, source := x.Entities[edge.Source]
+		_, target := x.Entities[edge.Target]
+		if !source || !target {
+			return nil, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
+		}
+	}
+	stats := pkg.AnalysisReport{
+		Entities: len(x.Entities), Relations: len(x.Edges), Evidence: x.EvidenceCount,
+		TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps, Resolutions: g.ResolutionCounts(),
+	}
+	for _, omitted := range g.OmittedMemberReads {
+		stats.OmittedMemberReads += len(omitted)
+	}
+	return &Result{IR: g.View(), Analysis: stats}, nil
+}
+
+func (a Config) compile(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
 	c := a.start(scope)
 	for _, phase := range c.pipeline() {
 		for _, p := range phase.passes {

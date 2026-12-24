@@ -56,15 +56,18 @@ type Comment struct {
 
 // ImportBinding distinguishes imported names from the local names they bind.
 type ImportBinding struct {
-	Name, Local         string
-	Namespace, ReExport bool
-	TypeOnly            bool
-	ItemSpan, NameSpan  Span
-	Span                // complete statement, for lexical scope and shadow checks
+	Name, Local        string
+	Form               string
+	ReExport           bool
+	TypeOnly           bool
+	ItemSpan, NameSpan Span
+	Span               // complete statement, for lexical scope and shadow checks
 }
 
 type Import struct {
-	Dynamic     bool
+	// Form describes a statement with no individual bindings. Otherwise
+	// each binding records its own form, including mixed import clauses.
+	Form        string
 	Alias, Path string
 	From        string
 	Relative    int
@@ -107,7 +110,7 @@ type Call struct {
 
 // Reference is a lexical identifier use, independently of whether a target exists.
 type Reference struct {
-	// Kind is a public operation or an intermediate use kind awaiting lowering.
+	// Kind is a public operation or an intermediate use kind awaiting refinement.
 	// Empty remains accepted for cached ordinary name uses; Decorated identifies a modifier target.
 	Kind           pkg.RelationKind
 	Decorated      int

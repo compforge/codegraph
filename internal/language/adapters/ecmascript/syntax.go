@@ -83,12 +83,12 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 }
 
 func (m *moduleSyntax) addImport(f *Facts, n *ast.Node) *ir.Import {
-	imp := ir.Import{Span: m.span(n)}
+	imp := ir.Import{Span: m.span(n), Form: ir.FormSideEffect}
 	if ast.IsStringLiteralLike(n) {
 		imp.Path = n.Text()
 	} else {
 		imp.Path = m.file.Text()[imp.Start:imp.End]
-		imp.Dynamic = true
+		imp.Form = ir.FormDynamic
 		f.Issues = append(f.Issues, ir.Issue{Code: "dynamic_import", Message: "import target is not a string literal", Subject: "relations", Relation: "imports", Span: imp.Span})
 	}
 	f.Imports = append(f.Imports, imp)
@@ -104,12 +104,12 @@ func (m *moduleSyntax) typeImport(f *Facts, n *ast.Node) {
 		source = source.AsLiteralTypeNode().Literal
 	}
 	imp := m.addImport(f, source)
-	b := ir.ImportBinding{TypeOnly: true, Span: m.span(n)}
+	b := ir.ImportBinding{Form: ir.FormNamed, TypeOnly: true, Span: m.span(n)}
 	if q := t.Qualifier; q != nil && ast.IsIdentifier(q) {
 		b.Name, b.NameSpan = q.Text(), m.span(q)
 		imp.Names = []string{b.Name}
 	} else {
-		b.Namespace = true
+		b.Form = ir.FormNamespace
 		if q != nil {
 			// None of the qualifier segments can name a local declaration.
 			at := m.span(q)
@@ -137,7 +137,7 @@ func (m *moduleSyntax) staticItems(f *Facts, stmt *ast.Node) {
 	case ast.KindImportEqualsDeclaration:
 		if imp != nil {
 			name := m.span(stmt.Name())
-			imp.Bindings = []ir.ImportBinding{{Span: span, NameSpan: name, ItemSpan: Span{Start: name.Start, End: stmt.AsImportEqualsDeclaration().ModuleReference.End()}, Namespace: true, Local: stmt.Name().Text(), TypeOnly: stmt.IsTypeOnly()}}
+			imp.Bindings = []ir.ImportBinding{{Span: span, NameSpan: name, ItemSpan: Span{Start: name.Start, End: stmt.AsImportEqualsDeclaration().ModuleReference.End()}, Form: ir.FormNamespace, Local: stmt.Name().Text(), TypeOnly: stmt.IsTypeOnly()}}
 		}
 		return
 	case ast.KindImportDeclaration:
@@ -147,7 +147,7 @@ func (m *moduleSyntax) staticItems(f *Facts, stmt *ast.Node) {
 		}
 		if name := clause.Name(); name != nil {
 			at := m.span(name)
-			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Span: span, NameSpan: at, ItemSpan: at, Name: "default", Local: name.Text(), TypeOnly: clause.IsTypeOnly()})
+			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Span: span, NameSpan: at, ItemSpan: at, Form: ir.FormDefault, Name: "default", Local: name.Text(), TypeOnly: clause.IsTypeOnly()})
 		}
 		items = clause.AsImportClause().NamedBindings
 		if items == nil {
@@ -162,13 +162,13 @@ func (m *moduleSyntax) staticItems(f *Facts, stmt *ast.Node) {
 				star = scanner.GetRangeOfTokenAtPosition(m.file, star.End())
 			}
 			at := Span{Start: star.Pos(), End: star.End()}
-			imp.Bindings = []ir.ImportBinding{{Span: span, ItemSpan: at, NameSpan: at, Name: "*", Local: "*", ReExport: true, TypeOnly: stmt.IsTypeOnly()}}
+			imp.Bindings = []ir.ImportBinding{{Span: span, ItemSpan: at, NameSpan: at, Form: ir.FormWildcard, Name: "*", Local: "*", ReExport: true, TypeOnly: stmt.IsTypeOnly()}}
 			return
 		}
 	}
 	reExport := ast.IsExportDeclaration(stmt)
 	if ast.IsNamespaceImport(items) || ast.IsNamespaceExport(items) {
-		b := ir.ImportBinding{Span: span, ItemSpan: m.span(items), NameSpan: m.span(items.Name()), Local: items.Name().Text(), Namespace: true, ReExport: reExport, TypeOnly: ast.IsTypeOnlyImportOrExportDeclaration(items)}
+		b := ir.ImportBinding{Span: span, ItemSpan: m.span(items), NameSpan: m.span(items.Name()), Local: items.Name().Text(), Form: ir.FormNamespace, ReExport: reExport, TypeOnly: ast.IsTypeOnlyImportOrExportDeclaration(items)}
 		if reExport {
 			b.Name = "*"
 		}
@@ -180,10 +180,10 @@ func (m *moduleSyntax) staticItems(f *Facts, stmt *ast.Node) {
 		name, alias := item.PropertyNameOrName().Text(), item.Name().Text()
 		only := ast.IsTypeOnlyImportOrExportDeclaration(item)
 		if imp == nil {
-			recordExport(f, alias, name, m.span(item), m.span(item.Name()), only)
+			recordExport(f, ir.FormNamed, alias, name, m.span(item), m.span(item.Name()), only)
 			continue
 		}
-		imp.Bindings = append(imp.Bindings, ir.ImportBinding{Span: span, ItemSpan: m.span(item), NameSpan: m.span(item.Name()), Name: name, Local: alias, ReExport: reExport, TypeOnly: only})
+		imp.Bindings = append(imp.Bindings, ir.ImportBinding{Span: span, ItemSpan: m.span(item), NameSpan: m.span(item.Name()), Form: ir.FormNamed, Name: name, Local: alias, ReExport: reExport, TypeOnly: only})
 		if !wholeModule {
 			imp.Names = append(imp.Names, name)
 		}
@@ -200,11 +200,11 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 			return false
 		}
 		decl := f.Declarations[i]
-		name := decl.Name
+		form, name := ir.FormNamed, decl.Name
 		if isDefault {
-			name = "default"
+			form, name = ir.FormDefault, "default"
 		}
-		recordExport(f, name, decl.Name, span, decl.NameSpan, false)
+		recordExport(f, form, name, decl.Name, span, decl.NameSpan, false)
 		return true
 	}
 	switch {
@@ -222,7 +222,7 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 		}
 		value := ast.SkipParentheses(a.Expression)
 		if ast.IsIdentifier(value) {
-			recordExport(f, "default", value.Text(), span, m.span(value), false)
+			recordExport(f, ir.FormDefault, "default", value.Text(), span, m.span(value), false)
 			return
 		}
 		if i, ok := f.Values.FunctionLiterals[m.span(value)]; ok {
@@ -241,7 +241,7 @@ func (m *moduleSyntax) declarationExport(f *Facts, n *ast.Node) {
 		}
 	}
 	if isDefault {
-		recordExport(f, "default", "", span, Span{}, false)
+		recordExport(f, ir.FormDefault, "default", "", span, Span{}, false)
 		f.Issues = append(f.Issues, ir.Issue{Code: "unresolved_export", Message: "default expression has no retained declaration", Subject: "relations", Relation: "exports", Span: span})
 	}
 }

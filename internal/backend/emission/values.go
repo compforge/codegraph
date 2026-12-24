@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"sort"
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -24,25 +23,23 @@ func Identity(parts ...any) string {
 	return fmt.Sprintf("%x", h[:])
 }
 
-func Location(f ir.Facts, span ir.Span) pkg.Location {
-	line := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.Start })
-	endLine := sort.Search(len(f.LineStarts), func(i int) bool { return f.LineStarts[i] > span.End })
-	if endLine == 0 {
-		endLine = 1
-	}
-	return pkg.Location{Path: f.Path, StartByte: span.Start, EndByte: span.End, Line: line, Column: span.Start - f.LineStarts[line-1] + 1, EndLine: endLine, EndColumn: span.End - f.LineStarts[endLine-1] + 1}
+func Location(f ir.SourceFile, span ir.Span) pkg.Location {
+	line, col := f.Position(span.Start)
+	endLine, endCol := f.Position(span.End)
+	return pkg.Location{Path: f.Path, StartByte: span.Start, EndByte: span.End, Line: line, Column: col, EndLine: endLine, EndColumn: endCol}
 }
 
-func LocationPtr(f ir.Facts, span ir.Span) *pkg.Location {
+func LocationPtr(f ir.SourceFile, span ir.Span) *pkg.Location {
 	loc := Location(f, span)
 	return &loc
 }
 
-func Manifest(f ir.Facts) *pkg.Manifest {
-	if f.Manifest == nil {
+func Manifest(f ir.SourceFile) *pkg.Manifest {
+	m := f.Manifest()
+	if m == nil {
 		return nil
 	}
-	m := f.Manifest
+
 	out := &pkg.Manifest{Format: m.Format, Name: m.Name, Version: m.Version, Project: m.Project, BuildSystem: m.BuildSystem, Workspace: m.Workspace}
 	if m.NameSpan.End > m.NameSpan.Start {
 		out.NameLocation = LocationPtr(f, m.NameSpan)
@@ -53,7 +50,7 @@ func Manifest(f ir.Facts) *pkg.Manifest {
 	return out
 }
 
-func Documentation(f ir.Facts, docs []ir.Documentation) []pkg.Documentation {
+func Documentation(f ir.SourceFile, docs []ir.Documentation) []pkg.Documentation {
 	var out []pkg.Documentation
 	for _, doc := range docs {
 		out = append(out, pkg.Documentation{Text: doc.Text, Location: Location(f, doc.Span)})

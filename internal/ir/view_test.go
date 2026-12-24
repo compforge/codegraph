@@ -1,0 +1,67 @@
+package ir
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=A consumer can change every nested result it receives without
+// changing a later consumer's target, source spelling or proof.
+// +link=component://docs/ir.md#共享索引
+func TestViewIsolatesConsumers(t *testing.T) {
+	const path = "app.ts"
+	ref := DeclarationRef(path, 0)
+	at := SourceLocation{Path: path, Span: Span{End: 3}}
+	file := Facts{Path: path, Source: []byte("run()"), LineStarts: []int{0}, Manifest: &Manifest{Name: "app"},
+		Calls: []Call{{Name: "run", Span: at.Span}}, DeclarationGroups: [][]int{{0, 1}}}
+	x := NewIndex(map[string]Facts{path: file})
+	x.declareSymbols(file)
+	x.Entities[ref] = Entity{Ref: ref, Binding: &ModuleBinding{LocalName: "run"}, Location: &at, NameLocation: &at, SignatureLocation: &at, Comments: []Comment{{Text: "comment"}}, Documentation: []Documentation{{Text: "doc"}}}
+	x.Add(Edge{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
+	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}
+	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
+	g := Graph{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
+		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, Gaps: []Gap{{Path: path}}}
+	v := g.View()
+	e := v.Entity(ref)
+	e.Binding.LocalName = ""
+	e.Location.Path, e.NameLocation.Path, e.SignatureLocation.Path = "", "", ""
+	e.Comments[0].Text, e.Documentation[0].Text = "", ""
+	v.File(path).Manifest().Name = ""
+	v.SymbolOf(ref).Declarations[0] = Ref{}
+	for b := range v.Bindings() {
+		b.Targets[0].Ref = Ref{}
+	}
+	for u := range v.Uses(path) {
+		*u.Direct = Ref{}
+		u.Bindings[0].Location.Path = ""
+		u.Bindings[0].Target = Ref{}
+	}
+	for o := range v.Occurrences(path) {
+		*o.Direct = Ref{}
+		o.Edges[0] = -1
+	}
+	for proof := range v.Edge(0).Evidence() {
+		proof.Location.Path = ""
+	}
+
+	e = v.Entity(DeclarationRef(path, 0))
+	if e.Binding.LocalName != "run" || e.Location.Path != path || e.NameLocation.Path != path || e.SignatureLocation.Path != path || e.Comments[0].Text != "comment" || e.Documentation[0].Text != "doc" || v.File(path).Manifest().Name != "app" {
+		t.Fatal("entity or source metadata shared with consumer")
+	}
+	u := slices.Collect(v.Uses(path))[0]
+	want := DeclarationRef(path, 0)
+	name, _, span := v.Syntax(path, u.UseSite)
+	if *u.Direct != want || u.Bindings[0].Target != want || u.Bindings[0].Location.Path != path || name != "run" || v.File(path).Text(span) != name {
+		t.Fatal("use changed")
+	}
+	if v.SymbolOf(want).Declarations[0] != want || slices.Collect(v.Bindings())[0].Targets[0].Ref != want || slices.Collect(v.Gaps())[0].Path != path {
+		t.Fatal("binding or gap changed")
+	}
+	o := slices.Collect(v.Occurrences(path))[0]
+	if *o.Direct != want || o.Edges[0] != 0 || slices.Collect(v.Edge(o.Edges[0]).Evidence())[0].Location.Path != path {
+		t.Fatal("navigation or proof changed")
+	}
+}

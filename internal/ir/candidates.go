@@ -6,9 +6,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// These kinds belong to binding and lowering, not the public graph vocabulary.
-// They share the open enum with public operations; package boundaries establish
-// visibility, never capitalization of serialized values.
+// Internal operations share the relation kind type with public operations.
 const (
 	CompositeKeyUse pkg.RelationKind = "composite_key_use"
 	TypeConversion  pkg.RelationKind = "type_conversion"
@@ -16,6 +14,9 @@ const (
 	CallTargetUse   pkg.RelationKind = "call_target_use"
 
 	ReadWriteUse pkg.RelationKind = "read_write_use"
+	// DecoratorBinding carries the owner's proof of the decorator value.
+	// Only the occurrence can decorate the modified declaration.
+	DecoratorBinding pkg.RelationKind = "decorator_binding"
 )
 
 // +spec=The use budget and language resolvers consume the same in-scope candidates.

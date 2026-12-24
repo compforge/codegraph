@@ -16,9 +16,9 @@ import (
 // +link=component://docs/build.md
 type emitter struct {
 	selected selection.Result
-	index    *ir.Index
-	files    map[string]ir.Facts
-	opts     Options
+	index    ir.View
+
+	opts Options
 
 	ids                  map[ir.Ref]string
 	nodes                map[string]pkg.Node
@@ -33,7 +33,7 @@ type Options struct {
 	MaxNodes, MaxRelations, MaxEvidence int
 	NodeCapacity, RelationCapacity      int
 	Language                            func(string) string
-	DocumentTags                        func(string, ir.Facts) []pkg.Tag
+	DocumentTags                        func(string) []pkg.Tag
 	DirectoryTags                       func(string) []pkg.Tag
 }
 
@@ -46,9 +46,9 @@ type Output struct {
 }
 
 // Emit materializes a selection without mutating the semantic index.
-func Emit(ctx context.Context, index *ir.Index, selected selection.Result, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
+func Emit(ctx context.Context, index ir.View, selected selection.Result, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
 	a := &emitter{
-		selected: selected, stage: "publication", index: index, files: index.Files, opts: opts,
+		selected: selected, stage: "publication", index: index, opts: opts,
 		ids:       map[ir.Ref]string{},
 		nodes:     make(map[string]pkg.Node, opts.NodeCapacity),
 		relations: make(map[string]pkg.Relation, opts.RelationCapacity),
@@ -57,12 +57,12 @@ func Emit(ctx context.Context, index *ir.Index, selected selection.Result, opts 
 		if err := ctx.Err(); err != nil {
 			return Output{}, err
 		}
-		e := index.Entities[ref]
 		switch {
 		case ref.IsDocument():
 			a.ids[ref] = DocumentID(ref.Path)
 		case ref.IsDeclaration():
-			a.ids[ref] = DeclarationID(ref.Path, pkg.NodeKind(e.Kind), e.QualifiedName, e.Location.Start)
+			e := index.Info(ref)
+			a.ids[ref] = DeclarationID(ref.Path, pkg.NodeKind(e.Kind), e.QualifiedName, e.Start)
 		default:
 			a.ids[ref] = "node:" + Identity(ref.SyntheticKey())
 		}
@@ -111,13 +111,13 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 	a.evidence += len(r.Evidence)
 	return nil
 }
-func (a *emitter) relation(e ir.Edge) pkg.Relation {
-	loc := Location(a.files[e.Path], e.Span)
+func (a *emitter) relation(e ir.EdgeView) pkg.Relation {
+	loc := Location(a.index.File(e.Path), e.Span)
 	r := pkg.Relation{Source: a.ids[e.Source], Target: a.ids[e.Target], Kind: e.Kind, Confidence: pkg.Confidence(e.Confidence), Location: loc}
-	for _, proof := range e.Evidence {
+	for proof := range e.Evidence() {
 		evidence := pkg.Evidence{Basis: proof.Basis, Confidence: pkg.Confidence(proof.Confidence)}
 		if proof.Location != nil {
-			evidence.Location = LocationPtr(a.files[proof.Location.Path], proof.Location.Span)
+			evidence.Location = LocationPtr(a.index.File(proof.Location.Path), proof.Location.Span)
 		}
 		r.Evidence = append(r.Evidence, evidence)
 	}
@@ -125,7 +125,7 @@ func (a *emitter) relation(e ir.Edge) pkg.Relation {
 }
 func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) error {
 	for ref := range a.ids {
-		e := a.index.Entities[ref]
+		e := a.index.Entity(ref)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -136,15 +136,16 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 			n.Binding = &b
 		}
 		if ref.IsDocument() {
-			n.Gitlink = a.files[ref.Path].Gitlink
-			n.Symlink = a.files[ref.Path].Symlink
+			f := a.index.File(ref.Path)
+			n.Gitlink = f.Gitlink
+			n.Symlink = f.Symlink
 			if n.Language == "" && n.Gitlink == "" && n.Symlink == "" {
 				n.Language = a.opts.Language(ref.Path)
 			}
-			n.Manifest = Manifest(a.files[ref.Path])
+			n.Manifest = Manifest(f)
 		}
 		if e.Location != nil {
-			f := a.files[e.Location.Path]
+			f := a.index.File(e.Location.Path)
 			n.Location = LocationPtr(f, e.Location.Span)
 			n.Documentation = Documentation(f, e.Documentation)
 			for _, m := range e.Comments {
@@ -152,13 +153,13 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 			}
 		}
 		if e.SignatureLocation != nil {
-			f := a.files[e.SignatureLocation.Path]
+			f := a.index.File(e.SignatureLocation.Path)
 			span := e.SignatureLocation.Span
-			n.Signature = string(f.Source[span.Start:span.End])
+			n.Signature = f.Text(span)
 			n.SignatureLocation = LocationPtr(f, span)
 		}
 		if e.NameLocation != nil {
-			n.NameLocation = LocationPtr(a.files[e.NameLocation.Path], e.NameLocation.Span)
+			n.NameLocation = LocationPtr(a.index.File(e.NameLocation.Path), e.NameLocation.Span)
 		}
 		if err := a.addNode(n); err != nil {
 			return err
@@ -173,12 +174,12 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 			}
 		}
 	}
-	for _, e := range a.index.Edges {
+	for e := range a.index.Edges() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		// Decorator occurrences own the public decorates relation, as in the full graph.
-		if e.Kind == pkg.Decorates {
+		if e.Kind == ir.DecoratorBinding {
 			continue
 		}
 		if e.Kind.IsDependency() {

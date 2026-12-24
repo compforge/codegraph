@@ -1,21 +1,21 @@
 # Backend · 从语义事实生成图
 
-[后端](../internal/backend)读取本轮 [Semantic Graph](ir.md)，生成带源码证据的节点、关系和诊断。
-名称解析、接收者推导和分派候选由[语义分析](analysis.md)提供。后端不再查找同名声明。
+[图后端](../internal/backend)通过 `ir.View` 读取本轮[语义索引](ir.md#共享索引)，生成带源码证据的节点、关系和诊断。
+[语义分析](analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
 
 ## 图生成与准入
 
-[Pipeline](pass.md#编译顺序) 调度 Lowering，随后由[构建协调器](../compilation.go)依次执行 Selection 和 Emission。
+[构建协调器](../compilation.go)在 [Pipeline](pass.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
 
-1. [Lowering](../internal/backend/lowering) 将绑定及角色转换为直接依赖和导航记录。这个阶段仍写入本轮 IR，与分析共用关系和证据预算。`O0` 跳过这一步。
-2. [Selection](../internal/backend/selection) 根据准入策略选择实体，确定需要保留的跨文件依赖端点，并记录初始化依赖应归属的调用者。
-3. [Emission](../internal/backend/emission) 使用选中的实体和依赖归属生成公共 ID、节点、关系与证据。Selection 和 Emission 都只读语义索引。
+1. [Selection](../internal/backend/selection) 按准入策略选择实体，保留所需的跨文件依赖端点，并确定初始化依赖的发布来源。
+2. [Emission](../internal/backend/emission) 根据入选实体和依赖归属生成公共 ID、节点、关系与证据。
 
-## Lowering
+`O0` 的视图只有声明分析结果，仍执行这两个步骤。`O1` 和 `O2` 还提供使用位置及其绑定证据。
 
-[Graph Lowering](../internal/backend/lowering/dependencies.go) 把每个已知角色投影为具体关系。已有目标、角色尚未细化时才发布 `uses`。
-无目标时只能保留适用的导航位置和诊断。`Occurrence` 是按角色组织的导航视图，复用依赖边的证据。
-源码中的继承和实现子句沿用类型层次已有的边，推导出来的方法契约不产生新的源码位置。
+## 依赖与导航
+
+一处使用已经确定目标、尚未细化角色时，图中可见 `uses`。角色明确后，图中可见相应的具体关系。
+无目标的位置仍可按分析级别和准入策略保留导航节点与诊断。
 
 例如 `run` 读取同文件的全局变量 `limit`，又调用另一个文件里的 `send`。
 
@@ -35,8 +35,8 @@ run → send                 calls               calls
 
 ## Selection
 
-[`Select`](../internal/backend/selection/selection.go) 在语义索引上选择实体，返回入选的 Ref 和依赖的有效来源。
-这一步会使用未发布的局部绑定。例如 [`run`](compiler.md#追踪一次方法调用) 中的两次调用有不同的源码归属。
+[`Select`](../internal/backend/selection/selection.go) 读取 IR 提供的局部性、可调用性和初始化所属声明，返回入选的 Ref 和依赖的有效来源。
+例如 [`run`](compiler.md#追踪一次方法调用) 中的两次调用有不同的源码归属。
 
 | 源码 | 分析阶段的来源 | `AnalysisAdmission()` 下的公共依赖 |
 |---|---|---|
@@ -52,7 +52,9 @@ run → send                 calls               calls
 [`Emit`](../internal/backend/emission/emission.go) 为入选实体分配公共 ID，再将两端可见的关系连起来。
 直接依赖与[源码使用位置](../internal/backend/emission/references.go)共用绑定证据。导航节点的身份取决于源码位置及角色，
 补入新的候选目标不会为原位置重新分配身份。若使用处直接引用导入项，`binds_to` 可以指向本地导入项，
-声明间依赖仍指向解析得到的目标。见[关系与证据](relations.md)。
+声明间依赖仍指向解析得到的目标。
+修饰器的内部绑定 `ir.DecoratorBinding` 只提供导航证据。公开的 `decorates` 从 `DecoratorUse` 指向被修饰声明，
+`binds_to` 则指向修饰器定义或导入项。见[关系与证据](relations.md#源码使用与目标绑定)。
 
 [诊断转换](../internal/backend/emission/diagnostics.go)保留位置与原因，内部使用形式映射到公共关系种类。
 [目录](../internal/backend/emission/directory.go)和[符号链接](../internal/backend/emission/symlink.go)依据已提供的材料生成。

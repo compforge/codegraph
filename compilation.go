@@ -3,7 +3,7 @@ package codegraph
 import (
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -111,7 +111,6 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	started := time.Now()
 	model, err := config.Compile(ctx, scope)
 
-	report.Analysis.Duration = time.Since(started)
 	if err != nil {
 		var limit *ir.LimitError
 		if errors.As(err, &limit) {
@@ -122,31 +121,16 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		}
 		return nil, err
 	}
-	issues = append(issues, model.Gaps...)
-	index := model.Index
-	for _, edge := range index.Edges {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		_, source := index.Entities[edge.Source]
-		_, target := index.Entities[edge.Target]
-		if !source || !target {
-			return nil, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
-		}
-	}
-	report.Analysis.Resolutions = model.ResolutionCounts()
-	for _, omitted := range model.OmittedMemberReads {
-		report.Analysis.OmittedMemberReads += len(omitted)
-	}
-	report.Analysis.Entities = len(index.Entities)
-	report.Analysis.Relations = len(index.Edges)
-	report.Analysis.Evidence = index.EvidenceCount
-	report.Analysis.TypeSteps = model.Values.Steps
-	report.Analysis.FlowSteps = model.FlowSteps
+	issues = slices.AppendSeq(issues, model.IR.Gaps())
+	stats := model.Analysis
+	stats.Duration = time.Since(started)
+	stats.Level = report.Analysis.Level
+	stats.RawUses, stats.Uses = report.Analysis.RawUses, report.Analysis.Uses
+	report.Analysis = stats
 	for _, i := range issues {
 		report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(c.files[i.Path], i))
 	}
-	selected, err := selection.Select(ctx, index, c.opts.Admission.selectionPolicy(), c.opts.Analysis.SelectionSteps)
+	selected, err := selection.Select(ctx, model.IR, c.opts.Admission.selectionPolicy(), c.opts.Analysis.SelectionSteps)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +138,7 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	started = time.Now()
 	opts := c.opts.emissionOptions(c.tags, scope.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = c.nodeCapacity, c.relationCapacity
-	out, err := emission.Emit(ctx, index, selected, opts, failures)
+	out, err := emission.Emit(ctx, model.IR, selected, opts, failures)
 	if err != nil {
 		return nil, err
 	}
@@ -206,11 +190,11 @@ func (o Options) emissionOptions(tags *TagMatcher, documents map[string][]Tag) e
 	return emission.Options{
 		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
 		Language: Language, DirectoryTags: tags.DirectoryTags,
-		DocumentTags: func(name string, f ir.Facts) []Tag {
+		DocumentTags: func(name string) []Tag {
 			if labels, ok := documents[name]; ok {
-				return labels
+				return slices.Clone(labels)
 			}
-			return tags.DocumentTags(Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
+			return tags.DocumentTags(Document{Path: name})
 		},
 	}
 }

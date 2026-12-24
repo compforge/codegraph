@@ -13,7 +13,7 @@ import (
 // +case=IR can be consumed without the compiler or an adapter. Shared
 // analyses can be run directly on IR, independently of pipeline order.
 // Graph generation consumes recorded facts without consulting adapters.
-// +spec=Only the pipeline schedules lowering. Selection and emission cannot feed back into analysis.
+// +spec=The analysis pipeline finishes all dependency proofs before the backend runs.
 // +link=component://docs/compiler.md#模型与职责
 func TestSemanticLayers(t *testing.T) {
 	const root = "github.com/compforge/codegraph/internal/"
@@ -64,7 +64,7 @@ func permittedImport(from, dependency string) bool {
 	case "analysis":
 		return target == "analysis"
 	case "pass":
-		return from == "pass/pipeline" && (target == "analysis" || dependency == "pass" || dependency == "language/adapters" || dependency == "backend/lowering")
+		return from == "pass/pipeline" && (target == "analysis" || dependency == "pass" || dependency == "language/adapters")
 	case "backend":
 		return from == "backend/emission" && dependency == "backend/selection"
 	}

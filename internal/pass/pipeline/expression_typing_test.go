@@ -128,7 +128,7 @@ type V = typeof lib.State.Ready`
 	}
 }
 
-// +case=The semantic graph knows the adopted payload before lowering.
+// +case=The semantic graph knows the adopted payload before finalization.
 // Cleanup does not contribute a second type argument.
 // +link=component://docs/analysis.md#库签名实例化
 func TestPromiseResultInputs(t *testing.T) {

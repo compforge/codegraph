@@ -1,8 +1,11 @@
 package ir
 
-// ExportKey identifies a public name in one document. An empty name
-// denotes a wildcard route or an unenumerated wildcard boundary.
-type ExportKey struct{ Path, Name string }
+// ExportKey distinguishes an unenumerated wildcard from a named
+// export, including the empty string allowed by ECMAScript.
+type ExportKey struct {
+	Path, Name string
+	Wildcard   bool
+}
 
 // ExportBoundary records where forwarding stopped without a declaration.
 // Multiple routes can reach different boundaries. None supplies a target.

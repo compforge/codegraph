@@ -43,7 +43,7 @@
    逻辑表达式可以传递操作数本身，闭包也可能在稍后的调用中读取外层值，这两类读取仍保留绑定。
 3. **推导**。按[成员读取的推导需求](#成员读取的推导需求)选择独立求解的起点。被省去的读取仍可为其他表达式提供输入。
 4. **细化**。同一使用位置只要有一个跨文件目标，就细化整个候选集。仅指向本文件的普通名称可停在 `uses`。显式读写、类型转换和闭包捕获仍保留。
-5. **Lowering**。保留跨文件目标所在位置的导航记录和全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
+5. **依赖与导航**。保留跨文件目标所在位置的导航记录和全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
    其他操作可省略使用节点，已推导的局部依赖仍可连接声明。缺少使用节点不能推出源码没有该使用。
 
 `Options.Analysis` 限制计划实际执行的工作量。预算耗尽时构建失败，编译器不会自动切换到较低精度。
@@ -100,7 +100,7 @@ def poll(c):
 
 ## 编译顺序
 
-[共享 Pipeline](../internal/pass/pipeline/pipeline.go) 负责声明结构、跨编译单元的同步和图投影。
+[共享 Pipeline](../internal/pass/pipeline/pipeline.go) 负责声明结构、跨编译单元的同步以及直接依赖和导航记录的生成。
 每个适配器通过 [pass.Plan](../internal/pass/pass.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
 同一个区间内，各单元按编译器名称排序，依次完成自己的步骤。跨单元读取只能依赖前一个同步点已经提交的事实。
 
@@ -120,7 +120,7 @@ def poll(c):
 | Call Resolution | `Calls` | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
 | Dependency Refinement | `Refine` → roles | 按绑定细化的类型、读写和捕获角色 |
-| Graph Lowering | type uses → lower dependencies | 有证据的符号依赖及导航记录 |
+| Dependency Finalization | [finalize dependencies](analysis.md#依赖发现与细化) | 有证据的符号依赖及导航记录 |
 
 ## 语言如何选择 Pass
 
@@ -184,8 +184,7 @@ Go 在 imports 绑定到 Package。receivers 根据已绑定的导入建立本�
 | resources | 显式启用的资源规则与 Document | 资源使用、目标和缺口 |
 | type roles | Go 名称绑定及其目标声明 | 由目标类型确定的类型用途 |
 | roles | 使用、候选、已有角色与词法嵌套 | 隐式读取、类型用途和捕获 |
-| type uses | 显式类型子句与已绑定关系 | 继承及实现子句的使用位置 |
-| lower dependencies | 细化后的绑定、所有者和证据 | 直接依赖及引用相同证据的导航记录 |
+| finalize dependencies | 显式类型子句与已绑定关系、细化后的绑定、所有者和证据 | 继承及实现子句的使用位置、直接依赖及引用相同证据的导航记录 |
 
 以 Go 的 `ID(Input())` 为例。语法提取保留内外两个表达式。当 `ID` 绑定到类型时，外层操作是
 `TypeConversion`，只有 `Input()` 进入调用解析。最终外层生成 `uses_type` 和 `TypeUse`，内层生成

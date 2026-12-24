@@ -28,7 +28,7 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		confidence := namespaces.ImportConfidence(f, imp, len(targets)+len(gitlinks))
 		if len(targets)+len(gitlinks) == 0 {
 			issue := Issue{Path: f.Path, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span}
-			if imp.Dynamic {
+			if imp.Form == ir.FormDynamic {
 				issue.ImportFailure = "dynamic_specifier"
 			}
 			issues = append(issues, issue)

@@ -74,19 +74,24 @@ confidence 不是概率，exact 也不承诺运行时行为或完整编译器类
 它不证明读取、写入或执行文件。核心不内置平台 API 名称，规则由调用方显式提供。
 详见 [资源引用](resources.md)。
 
-Import / Export 保存每项的名称、位置和 ModuleBinding：specifier、importedName、localName、
-exportedName、form、typeOnly。属性描述该源码项；aliases 表达它连接谁。specifier 不是已解析路径，
-侧效应导入和通配转导出不虚构本地名。通配项保留导入来源规则，查询具体公开名称时沿模块规则
-选取来源的具名 Export 或声明；不会把 `*` 伪装成模块别名。显式导出优先，default 不经通配传播。
+Import / Export 保存每项的名称、位置和 `ModuleBinding`。`specifier` 保存源码中的模块说明符，
+`importedName`、`localName`、`exportedName` 分别记录导入名、本地名和公开名。`typeOnly` 记录纯类型限制。
+语言适配器从语法确定 `form`，可取 `named`、`default`、`namespace`、`wildcard`、`side_effect` 或 `dynamic`。
+侧效应导入和通配转导出没有本地名。`aliases` 连接解析出的目标。
+
+例如 ECMAScript 的 `import Work from "./lib"` 是 `default`，`import {default as Work} from "./lib"` 是 `named`。
+Python 的 `from .lib import default as Work` 也是 `named`。查询[模块导出表](analysis.md#模块导出表)时，
+ECMAScript 的具名字符串 `"*"`、`""` 都按名称查找。显式导出优先于通配转导出，`export *` 不传播 `default`。
 Go 未显式命名的 import 只有获得唯一包身份后才补出 localName，不能从路径末段猜包名。
 
 `Document ─imports→ Module / Package` 的 `Relation.Location` 保留导入位置。模块解析能确定来源文件时，
 `Evidence.Location` 指向该目标 Document 的范围。每个候选文件保留自身的解析依据与精度。
 导入 gitlink 直接以 Document 为目标。文件投影只消费这两类[模块解析证据](graph.md#模块导入和声明使用)。
 
-修饰应用使用 DecoratorUse，decorates 指向被修饰声明，binds_to
-指向修饰器定义或导入绑定；即使修饰器不在图内，应用关系仍为源码事实。它不自动推导路由或
-handler 等业务角色。显式 extends / implements 子句保留独立 TypeUse，动态基类表达式保留
+发布 `DecoratorUse` 时，`decorates` 从该应用位置指向被修饰声明，`binds_to` 从同一位置指向直接引用的本地 Import
+或修饰器定义。即使修饰器目标未解析，仍可保留应用关系。修饰应用本身不推导路由或 handler 等业务角色。
+
+显式 extends / implements 子句保留独立 TypeUse，动态基类表达式保留
 源码及角色，但不将表达式中被调用的函数误连成基类。
 
 方法级 overrides 和 implements 从派生类或实现类型的方法指向契约方法。关系位置指向源方法名，

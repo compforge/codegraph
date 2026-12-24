@@ -71,7 +71,7 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if r.Key.Name != "" {
+		if !r.Key.Wildcard {
 			explicit[r.Key] = true
 		}
 		if r.From.Path != "" {
@@ -105,8 +105,8 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		f := t.State.fact
 		// Named re-exports have their own navigation node. A wildcard
 		// forwards the source item itself unless a local export wins.
-		sources := []ir.ExportKey{f.key, {Path: f.key.Path}}
-		if f.key.Name == "" {
+		sources := []ir.ExportKey{f.key, {Path: f.key.Path, Wildcard: true}}
+		if f.key.Wildcard {
 			sources = sources[:1]
 		}
 		for _, source := range sources {
@@ -118,9 +118,9 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 					continue
 				}
 				dest := r.Key
-				if source.Name == "" {
-					dest.Name = f.key.Name
-					if dest.Name != "" && (dest.Name == r.Exclude || explicit[dest]) {
+				if source.Wildcard {
+					dest.Name, dest.Wildcard = f.key.Name, f.key.Wildcard
+					if !dest.Wildcard && (r.Exclude != "" && dest.Name == r.Exclude || explicit[dest]) {
 						continue
 					}
 				} else if f.kind == exportItem {

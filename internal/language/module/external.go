@@ -40,7 +40,7 @@ func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal 
 	project := hasManifest(scope.Files, f, env.Manifest)
 	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env}
 	for i, imp := range f.Imports {
-		if _, mapped := scope.Resolution.Import(f, imp); mapped || imp.Dynamic || imp.Relative > 0 {
+		if _, mapped := scope.Resolution.Import(f, imp); mapped || imp.Form == ir.FormDynamic || imp.Relative > 0 {
 			continue
 		}
 		name := imp.Path

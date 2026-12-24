@@ -66,7 +66,7 @@ func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts)
 			if bareRelative {
 				child = imp.Path
 			}
-			if child != "*" && (bareRelative || child != imp.Path) {
+			if imp.Form != ir.FormWildcard && (bareRelative || child != imp.Path) {
 				paths = append(paths, path.Join(name, child)+".py", path.Join(name, child, "__init__.py"))
 			}
 		}

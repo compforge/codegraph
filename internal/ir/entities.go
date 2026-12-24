@@ -12,7 +12,10 @@ import (
 // Entity describes one graph endpoint. Identity provenance is independent of
 // its concrete kind and of its role as a symbol or namespace.
 type Entity struct {
-	Entrypoint                    bool
+	Entrypoint bool
+	Callable   bool
+	// Local marks a non-callable variable or constant outside module and namespace scope.
+	Local                         bool
 	Binding                       *ModuleBinding
 	Ref                           Ref
 	Kind                          pkg.NodeKind
@@ -76,14 +79,15 @@ type Index struct {
 	members       map[Ref]map[string][]Ref
 	contributions map[Ref][]int
 	imports       map[Ref][]Ref
-	Occurrences   map[string][]Occurrence
+	// Occurrences stays nil until dependency finalization succeeds.
+	Occurrences map[string][]Occurrence
 
 	// Built on demand once namespace membership is available.
 	memberDocuments MemberDocuments
 }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{Occurrences: make(map[string][]Occurrence), ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds
@@ -147,6 +151,7 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			x.Gitlinks[p] = ref
 		}
 		x.registerEntity(Entity{Ref: ref, Kind: "Document", Name: path.Base(p), Language: f.Language, Location: &SourceLocation{Path: p, Span: Span{End: len(f.Source)}}})
+		scopes := declarationScopes(f)
 		for i, d := range f.Declarations {
 			kind := ConcreteKind(d.Kind)
 			if kind == "" {
@@ -154,6 +159,10 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			}
 			ref := DeclarationRef(p, i)
 			e := Entity{Ref: ref, Kind: kind, Entrypoint: d.Entrypoint, Name: d.Name, QualifiedName: d.QualifiedName, Language: f.Language, Location: &SourceLocation{Path: p, Span: d.Span}, Comments: d.Comments, Documentation: d.Documentation}
+			e.Callable = d.IsCallable()
+			if !e.Callable && (kind == pkg.Variable || kind == pkg.Constant) {
+				e.Local = localDeclaration(f, i, scopes)
+			}
 			if d.NameSpan.End > d.NameSpan.Start {
 				e.NameLocation = &SourceLocation{Path: p, Span: d.NameSpan}
 			}
@@ -165,6 +174,62 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 		}
 	}
 	return nil
+}
+
+// A declaration can contribute more than one binding. The first one
+// determines its scope. Keep this lookup only while registering the file.
+func declarationScopes(f Facts) []*Scope {
+	if f.Lexical == nil || len(f.Lexical.Bindings) == 0 {
+		return nil
+	}
+	scopes := make([]*Scope, len(f.Declarations))
+	for _, b := range f.Lexical.Bindings {
+		if b.Target >= 0 && b.Target < len(scopes) && scopes[b.Target] == nil && b.Scope >= 0 && b.Scope < len(f.Lexical.Scopes) {
+			scopes[b.Target] = &f.Lexical.Scopes[b.Scope]
+		}
+	}
+	return scopes
+}
+
+// +spec=Bindings include anonymous functions and blocks without a declaration
+// parent. Only the block directly inside a namespace shares its global scope.
+// +link=component://docs/admission.md#局部绑定与依赖归属
+func localDeclaration(f Facts, i int, scopes []*Scope) bool {
+	if scopes != nil && scopes[i] != nil {
+		scope := scopes[i]
+		switch scope.Kind {
+		case "module", "namespace":
+			return false
+		case "block":
+			return scope.Parent < 0 || f.Lexical.Scopes[scope.Parent].Kind != "namespace"
+		}
+		return true
+	}
+	// AttachDeclarations validates parent ranges and nesting after registration.
+	parent := f.Declarations[i].Parent
+	for remaining := len(f.Declarations); parent >= 0 && parent < len(f.Declarations) && remaining > 0; remaining-- {
+		d := f.Declarations[parent]
+		if d.Kind != "module" && d.Kind != "namespace" {
+			return true
+		}
+		parent = d.Parent
+	}
+	return false
+}
+
+// InitializerOwner identifies only an immediate enclosing callable.
+// Capture and publication determine whether a dependency uses this owner.
+// +link=component://docs/admission.md#局部绑定与依赖归属
+func (x *Index) InitializerOwner(ref Ref) (Ref, bool) {
+	if !ref.IsDeclaration() || !x.Entities[ref].Local {
+		return Ref{}, false
+	}
+	decls := x.Files[ref.Path].Declarations
+	parent := decls[ref.Declaration].Parent
+	if parent < 0 || parent >= len(decls) || !decls[parent].IsCallable() {
+		return Ref{}, false
+	}
+	return DeclarationRef(ref.Path, parent), true
 }
 
 // PropertySite separates the declaration range from the navigation token.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/compforge/codegraph/internal/analysis/dependency"
-	"github.com/compforge/codegraph/internal/backend/lowering"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass"
 )
@@ -69,8 +68,7 @@ func (c *compilation) pipeline() []phase {
 	return append(phases, phase{"dependency discovery", []step{
 		shared("discover uses", dependency.DiscoverUses),
 		shared("resources", dependency.BindResources),
-	}}, refine, phase{"graph lowering", []step{
-		shared("type uses", dependency.RecordTypeUses),
-		shared("lower dependencies", lowering.Dependencies),
+	}}, refine, phase{"dependency finalization", []step{
+		shared("finalize dependencies", dependency.Finalize),
 	}})
 }

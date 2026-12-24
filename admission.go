@@ -103,7 +103,7 @@ func (b *Builder) admittedFiles(files map[string]ir.Facts) (map[string]ir.Facts,
 		d := Document{Path: name, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink}
 		if reason := b.excludedMaterial(d); reason != "" {
 			excluded = append(excluded, Diagnostic{Code: "excluded_material", Subject: DocumentSubject,
-				Message: reason, Location: emission.Location(f, ir.Span{End: len(f.Source)})})
+				Message: reason, Location: emission.Location(f.SourceFile(), ir.Span{End: len(f.Source)})})
 			continue
 		}
 		if !b.parsesDocument(d) {

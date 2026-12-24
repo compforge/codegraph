@@ -17,7 +17,7 @@ func (m *moduleSyntax) importCall(f *Facts, n *ast.Node) {
 	if len(args) == 0 || len(args) > 2 {
 		return
 	}
-	if imp := m.addImport(f, args[0]); !imp.Dynamic {
+	if imp := m.addImport(f, args[0]); imp.Form != ir.FormDynamic {
 		if m.dynamicImports == nil {
 			m.dynamicImports = map[*ast.Node]int{}
 		}
@@ -54,7 +54,7 @@ func (m *moduleSyntax) bindDynamicImports(f *Facts) {
 			}
 			at := m.span(key)
 			f.Lexical.AddInlineImport(at, i, len(imp.Bindings))
-			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Name: key.Text(), NameSpan: at, Span: at})
+			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Form: ir.FormNamed, Name: key.Text(), NameSpan: at, Span: at})
 		}
 	}
 	for _, decl := range m.constants {

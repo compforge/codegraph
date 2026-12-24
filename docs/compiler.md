@@ -54,9 +54,9 @@ Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
 |---|---|---|
 | Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../internal/ir/facts.go)，保留源码位置 |
-| Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、补充事实并写入 Semantic IR |
-| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 一次编译的 Semantic IR，由 [`ir.Graph`](../internal/ir/graph.go) 承载 |
-| Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端把绑定降低为直接依赖，再选择实体并生成公共关系 |
+| Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、推导并将依赖和导航记录写入 Semantic IR |
+| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](ir.md#共享索引) `ir.View` |
+| Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端按发布策略选择实体，把已有依赖和导航记录转换为公共节点与关系 |
 | 输出 | 汇编或目标文件，目标文件可参与链接 | 当前输出带源码证据的公共 Graph，支持符号、文件和目录查询 |
 
 LLVM IR 是表示形式，Module 是组织函数、全局变量等内容的容器。中端优化前后都可以使用 LLVM IR。
@@ -403,9 +403,9 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 同一快照的 Document（源码、清单、配置等）
     ↓ Frontend 提取单文件事实
 Facts + 本轮解析上下文
-    ↓ Semantic Analysis 按分析级别推导语义
+    ↓ Semantic Analysis 按分析级别推导语义，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
 Semantic IR（ir.Graph）
-    ↓ 当前图后端依次执行 Lowering → Selection → Emission
+    ↓ 图后端通过 ir.View 读取结果，依次执行 Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
 只读 Graph
@@ -430,7 +430,7 @@ Semantic IR（ir.Graph）
 | 编译阶段 | 交付的事实 | 实现入口 |
 |---|---|---|
 | [Frontend](frontend.md) | 语法结构、单文件词法绑定和源码位置 | [frontend/](../internal/frontend) |
-| [Semantic Analysis](analysis.md) | 名称、类型、调用候选与每个目标的证据 | [analysis/](../internal/analysis) |
+| [Semantic Analysis](analysis.md) | 名称、类型、调用候选、直接依赖与导航记录 | [analysis/](../internal/analysis) |
 | [Backend](backend.md) | 可发布的节点、关系和诊断 | [backend/](../internal/backend) |
 
 | 共享契约 | 负责的问题 | 实现入口 |
@@ -471,7 +471,7 @@ export async function run() {
 | references | 按位置和使用方式确定成员引用目标，保留未解析原因 | 识别调用位置的 callee，区分调用与类型转换 |
 | calls | 记录 `open` 和 `save` 两处直接调用及证据 | 后续可以补充分派候选并按使用位置汇集证据 |
 | discover uses → roles | 两个使用位置保留调用目标、角色及依据 | 为每个候选生成相应的关系 |
-| lower dependencies | `item.save()` 产生 `run → Session.save`。初始化中的调用按声明归属记录 | 发布时可以保留局部声明，也可以把初始化依赖归给 `run` |
+| `dependency.Finalize` | `item.save()` 产生 `run → Session.save`。初始化中的调用按声明归属记录 | 发布时可以保留局部声明，也可以把初始化依赖归给 `run` |
 
 对上面的两份文件执行 `Build`，只看 `app.ts` 发出的调用，结果如下。
 
@@ -528,7 +528,7 @@ Go 和 Python 的表达式可能通过别名、赋值互相依赖。[表达式�
 ## 依赖发现与细化
 
 [分析阶段](analysis.md#依赖发现与细化)先按使用位置汇集目标，再为每个目标补充角色。
-[后端](backend.md#lowering)将这些绑定转换为直接依赖和导航记录。`item.save()` 的调用角色已经明确，
+流水线末尾的 `dependency.Finalize` 按角色登记直接依赖和导航记录。`item.save()` 的调用角色已经明确，
 因此直接依赖为 `calls`，无需再为相同目标发布 `uses`。若缺边，依次检查目标、角色和[端点是否入选](backend.md#selection)。
 
 ## 验证边界

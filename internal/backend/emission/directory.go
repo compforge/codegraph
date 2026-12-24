@@ -13,7 +13,8 @@ type entry struct{ Path, Gitlink, Symlink string }
 func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[string]pkg.Diagnostic) error {
 	a.stage = "directory"
 	documents := map[string]entry{}
-	for p, f := range a.files {
+	for p := range a.index.Paths() {
+		f := a.index.File(p)
 		documents[p] = entry{Path: p, Gitlink: f.Gitlink, Symlink: f.Symlink}
 	}
 	for p, d := range failures {
@@ -25,7 +26,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 		docID := DocumentID(p)
 		if n, ok := a.nodes[docID]; ok {
 			n.Path = p
-			n.Tags = a.opts.DocumentTags(p, a.files[p])
+			n.Tags = a.opts.DocumentTags(p)
 			if err := a.addNode(n); err != nil {
 				return err
 			}

@@ -5,7 +5,7 @@
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器，将源码快照编译为可查询的依赖图。
 [前端](docs/frontend.md)逐份提取可复用的单文件事实。多语言共享图结构的 [Semantic IR](docs/ir.md)，共用一条默认的[语义分析流水线](docs/pass.md#编译顺序)。
 语言适配器声明参与哪些 Pass、提供哪些规则。编译器按[分析级别](docs/pass.md#分析目标与执行计划)逐步细化语义事实。
-[后端](docs/backend.md)将绑定转换为依赖，选择实体，生成带有源码证据的节点和关系。
+[语义分析](docs/analysis.md#依赖发现与细化)根据绑定和使用方式确定依赖。[后端](docs/backend.md)从只读的分析结果中选择实体，生成带有源码证据的节点和关系。
 提供同一快照的全部或部分文件，即可从符号、文件和目录三个层次查询依赖，追溯到原始调用位置或声明。
 
 CodeGraph 提供静态代码的**符号依赖视图**，重点描述声明之间的关系及其依据。
@@ -142,7 +142,7 @@ import 和源码使用节点不发布。
 |---|---|
 | 提交源码与清单、选择分析级别、分批补料 | [材料](docs/document.md) · [构图](docs/build.md) · [准入](docs/admission.md) |
 | 查询声明、文件和目录的依赖，回查源码位置 | [三层图](docs/graph.md) · [查询示例](docs/query.md) · [命名空间](docs/namespaces.md) |
-| 判断一条边表达什么、依据有多强 | [Kind 与 lowering](docs/kinds.md) · [关系与证据](docs/relations.md) |
+| 判断一条边表达什么、依据有多强 | [图模型与 Kind](docs/kinds.md) · [关系与证据](docs/relations.md) |
 | 理解各语言覆盖范围，为库或平台配置文件引用 | [语言能力](docs/languages.md) · [资源引用](docs/resources.md) |
 | 跟踪一次方法调用 | [编译总览](docs/compiler.md) · [前端](docs/frontend.md) · [语义分析](docs/analysis.md) · [后端](docs/backend.md) |
 | 增加 Pass 或接入语言 | [IR](docs/ir.md) · [Pass 与 Pipeline](docs/pass.md) · [语言适配器](docs/languages.md#语言接入) · [开发约定](AGENTS.md) |
