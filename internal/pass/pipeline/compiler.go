@@ -30,9 +30,10 @@ func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
 
 // Config configures the compiler. All mutable state belongs to a single run.
 type Config struct {
-	Plan   ir.AnalysisPlan
-	Limits ir.Limits
-	Lookup Lookup
+	Plan         ir.AnalysisPlan
+	Limits       ir.Limits
+	Lookup       Lookup
+	EdgeCapacity int
 }
 
 type languageUnit struct {
@@ -51,6 +52,7 @@ type compilation struct {
 func (a Config) start(scope ir.BuildScope) *compilation {
 	c := &compilation{Graph: ir.NewGraph(scope, a.Limits), limits: a.Limits}
 	c.Plan = a.Plan
+	c.Index.PreallocateEdges(a.EdgeCapacity)
 	groups := map[string][]string{}
 	compilers := map[string]string{}
 	for _, path := range scope.Names {

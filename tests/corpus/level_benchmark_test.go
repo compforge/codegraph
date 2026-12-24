@@ -69,4 +69,37 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 			b.ReportMetric(float64(analysis)/float64(b.N), "analysis-ns/op")
 		})
 	}
+	b.Run("SupplementO1", func(b *testing.B) {
+		config := opts
+		config.Level = cg.O1
+		last := len(facts) - 1
+		if last < 1 {
+			b.Fatal("supplement needs an initial document and an addition")
+		}
+		b.ReportAllocs()
+		var analysis int64
+		for b.Loop() {
+			b.StopTimer()
+			builder, err := cg.NewBuilder(repo.Commit, config)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if err := builder.Add(facts[:last]...); err != nil {
+				b.Fatal(err)
+			}
+			if _, _, err := builder.Build(ctx); err != nil {
+				b.Fatal(err)
+			}
+			b.StartTimer()
+			if err := builder.Add(facts[last]); err != nil {
+				b.Fatal(err)
+			}
+			_, r, err := builder.Build(ctx)
+			if err != nil {
+				b.Fatal(err)
+			}
+			analysis += r.Analysis.Duration.Nanoseconds()
+		}
+		b.ReportMetric(float64(analysis)/float64(b.N), "analysis-ns/op")
+	})
 }

@@ -40,23 +40,24 @@ func solveForward[V any, S ~map[ir.FlowVariable]V](ctx context.Context, g *ir.Gr
 		}
 		out := maps.Clone(inputs[at])
 		analysis.transfer(out, block)
-		for _, edge := range block.Successors {
+		for i, edge := range block.Successors {
 			if err := g.ChargeFlow(1 + len(out) + len(inputs[edge.To])); err != nil {
 				return err
 			}
 			incoming := out
 			guarded := edge.Guard != nil && analysis.guard != nil
-			if guarded {
+			current := inputs[edge.To]
+			// A guard mutates its input and a first arrival retains it.
+			// The last successor can take ownership of the private output.
+			if i+1 < len(block.Successors) && (guarded || current == nil) {
 				incoming = maps.Clone(out)
+			}
+			if guarded {
 				if err := analysis.guard(incoming, edge.Guard, g); err != nil {
 					return err
 				}
 			}
-			current := inputs[edge.To]
 			if current == nil {
-				if !guarded {
-					incoming = maps.Clone(incoming)
-				}
 				inputs[edge.To] = incoming
 				work.Schedule(&blocks[edge.To])
 				continue

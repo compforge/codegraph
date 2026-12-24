@@ -424,3 +424,84 @@ func TestFlowBudget(t *testing.T) {
 		t.Fatalf("expected flow budget exhaustion without publication, got %v, %v", graph, err)
 	}
 }
+
+// +case=Supplementing a missing target must produce the same publication
+// and diagnostics as supplying both files together, even at the exact limits.
+// +link=component://docs/build.md#构建预算
+func TestSupplementCapacity(t *testing.T) {
+	ctx := t.Context()
+	e := newTestExtractor(t, nil)
+	caller := extractTestFacts(t, e, "app/caller.go", "package app\nfunc Caller(){ Target(); Missing() }\n")
+	target := extractTestFacts(t, e, "app/target.go", "package app\nfunc Target(){}\n")
+	full := buildTestFacts(t, "rev", Options{}, caller, target)
+	want := full.Report()
+	exact := Options{MaxNodes: want.Nodes, MaxRelations: want.Relations, Analysis: AnalysisLimits{Relations: want.Analysis.Relations}}
+	for _, tc := range []struct {
+		name string
+		opts Options
+	}{
+		{"exact", exact},
+		{"Relations", Options{Analysis: AnalysisLimits{Relations: want.Analysis.Relations - 1}}},
+		{"MaxNodes", Options{MaxNodes: want.Nodes - 1}},
+		{"MaxRelations", Options{MaxRelations: want.Relations - 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, err := NewBuilder("rev", tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Add(caller); err != nil {
+				t.Fatal(err)
+			}
+			old, before, err := b.Build(ctx)
+			if err != nil || len(before.Diagnostics) <= len(want.Diagnostics) || len(want.Diagnostics) == 0 {
+				t.Fatalf("initial diagnostics %v, full %v, err=%v", before.Diagnostics, want.Diagnostics, err)
+			}
+			nodes, relations := old.Nodes(), old.Relations()
+			if err := b.Add(target); err != nil {
+				t.Fatal(err)
+			}
+			got, report, err := b.Build(ctx)
+			if !reflect.DeepEqual(old.Report(), before) || !reflect.DeepEqual(old.Nodes(), nodes) || !reflect.DeepEqual(old.Relations(), relations) {
+				t.Fatal("supplement mutated the previous publication")
+			}
+			if tc.name == "exact" {
+				if err != nil || !reflect.DeepEqual(semanticReport(report), semanticReport(want)) ||
+					!reflect.DeepEqual(got.Nodes(), full.Nodes()) || !reflect.DeepEqual(got.Relations(), full.Relations()) {
+					t.Fatalf("supplement differs from full build: %+v vs %+v, err=%v", report, want, err)
+				}
+				return
+			}
+			var budget *BuildBudgetError
+			if !errors.As(err, &budget) || budget.Resource != tc.name || budget.Used != budget.Limit || budget.Adding != 1 ||
+				got != nil || b.Result() != old || !reflect.DeepEqual(report, before) {
+				t.Fatalf("unexpected budget failure or publication: %v, %+v", err, report)
+			}
+		})
+	}
+}
+
+// +case=Both dependency and navigation IDs use the final published
+// endpoints. Directory membership has no occurrence coordinates.
+// +link=component://docs/build.md#统一发布三层图
+func TestPublishedRelationIDs(t *testing.T) {
+	seen := map[RelationKind]bool{}
+	for _, r := range built(t, Options{}).Relations() {
+		var want string
+		switch r.Kind {
+		case Calls, BindsTo:
+			want = emission.Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
+		case InDirectory:
+			want = emission.Identity(r.Source, r.Target, r.Kind)
+		default:
+			continue
+		}
+		if r.ID != want {
+			t.Fatalf("%s ID %q, want %q", r.Kind, r.ID, want)
+		}
+		seen[r.Kind] = true
+	}
+	if !seen[Calls] || !seen[BindsTo] || !seen[InDirectory] {
+		t.Fatalf("missing relation coverage: %v", seen)
+	}
+}

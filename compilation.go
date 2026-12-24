@@ -25,6 +25,10 @@ type compilation struct {
 	files       map[string]ir.Facts
 	failures    map[string]Diagnostic
 	diagnostics []Diagnostic
+
+	edgeCapacity     int
+	nodeCapacity     int
+	relationCapacity int
 }
 
 func (c *compilation) Run(ctx context.Context) (*Graph, error) {
@@ -96,8 +100,9 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	}
 	limits := c.opts.Analysis
 	config := pipeline.Config{
-		Lookup: language.Lookup,
-		Plan:   plan,
+		Lookup:       language.Lookup,
+		EdgeCapacity: c.edgeCapacity,
+		Plan:         plan,
 		Limits: ir.Limits{
 			Entities: limits.Entities, Relations: limits.Relations, Evidence: limits.Evidence,
 			TypeSteps: limits.TypeSteps, FlowSteps: limits.FlowSteps,
@@ -147,7 +152,9 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	}
 	report.Selection = selected.Report
 	started = time.Now()
-	out, err := emission.Emit(ctx, index, selected, c.opts.emissionOptions(c.tags, scope.DocumentTags), failures)
+	opts := c.opts.emissionOptions(c.tags, scope.DocumentTags)
+	opts.NodeCapacity, opts.RelationCapacity = c.nodeCapacity, c.relationCapacity
+	out, err := emission.Emit(ctx, index, selected, opts, failures)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +185,21 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
 	files, excluded := b.admittedFiles(files)
 	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
+	previous := &b.Result().report
+	work.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Analysis.Relations)
+	work.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.MaxNodes)
+	work.relationCapacity = rebuildCapacity(previous.Relations, b.opts.MaxRelations)
 	return work.Run(ctx)
+}
+
+// +spec=Only counts from the last successful publication size fresh storage.
+// Leave modest room for a small addition without reserving the entire budget.
+// +link=component://docs/build.md#构建预算
+func rebuildCapacity(previous, limit int) int {
+	if previous == 0 {
+		return 0
+	}
+	return previous + min(max(1, previous/64), limit-previous)
 }
 
 func (o Options) emissionOptions(tags *TagMatcher, documents map[string][]Tag) emission.Options {

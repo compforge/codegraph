@@ -227,11 +227,18 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 在准备好 TypeScript 参照后，以下命令用固定的 Doctor 材料比较三个分析级别的成本。
 
 ```sh
-go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$' -benchtime=3x -benchmem -count=3 -corpus=doctor
+go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$/^O[012]$' -benchtime=3x -benchmem -count=3 -corpus=doctor
 ```
 
 计时从创建 Builder、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
 `B/op` 计每次构图的累计分配字节数。材料准备、解析、独立参照和查询均在计时范围外。
+
+单独测量 O1 补料时，每次迭代先用新的 Builder 构建前 577 份文档。计时和分配统计只覆盖
+最后一份 Facts 的 `Add` 和随后的 `Build`，包含本轮全部 578 份文档的分析与发布。
+
+```sh
+go -C tests/corpus test -run '^$' -bench '^BenchmarkAnalysisLevels$/^SupplementO1$' -benchtime=1x -benchmem -count=1 -corpus=doctor
+```
 
 1.13.13 在 Doctor `2c6dd6edaf045ce126f3ad176d5036e68407561c` 的 578 份文档上使用相同的 workspace 解析上下文，
 不设置 Admission。下表为 Apple M4 Pro、Go 1.26.0 上三组测量的中位数，每组构图三次。

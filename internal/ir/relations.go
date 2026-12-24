@@ -26,6 +26,16 @@ func proofIdentity(e Evidence) proofKey {
 	}
 	return k
 }
+
+// PreallocateEdges sizes the empty occurrence table and its identity index.
+// registerEdge still charges each new relation and its evidence.
+func (x *Index) PreallocateEdges(capacity int) {
+	if len(x.Edges) == 0 && capacity > cap(x.Edges) {
+		x.Edges = make([]Edge, 0, capacity)
+		x.edgeIDs = make(map[edgeKey]int, capacity)
+	}
+}
+
 func (x *Index) registerEdge(e Edge) bool {
 	key := edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
 	i, exists := x.edgeIDs[key]
