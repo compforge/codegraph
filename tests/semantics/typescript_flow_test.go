@@ -303,7 +303,10 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		{"alternatives then refine", `if(x.kind==="a" || x.kind==="b"){ if(x.kind==="a")x.onlyA }`, []string{"A.onlyA"}},
 		{"exclude after join", `if(x.kind==="a" || x.kind==="b"){ if(x.kind!=="a")x.onlyB }`, []string{"B.onlyB"}},
 		{"negative join", `if(x.kind!=="a" || x.kind!=="b") x.onlyB`, nil},
-		{"exhausted", `if(x.kind==="b" || x.kind==="c") return; x.onlyA`, []string{"A.onlyA"}},
+		// The checker excludes whole constituents. Neither comparison
+		// alone excludes the constituent with kind "b" | "c".
+		{"exhausted", `if(x.kind==="b" || x.kind==="c") return; x.onlyA`, nil},
+		{"exhausted split", `function f(z:A|{kind:"b"}|{kind:"c"}){if(z.kind==="b" || z.kind==="c") return; z.onlyA}`, []string{"A.onlyA"}},
 		{"multi", `if (x.kind === "c") x.onlyB; else x.onlyA`, []string{"B.onlyB"}},
 		{"negation", `if (!(x.kind === "a")) throw 0; x.run().onlyA`, []string{"A.onlyA", "A.run"}},
 		{"number", `return x.code === 2 ? x.onlyB : x.onlyA`, []string{"A.onlyA", "B.onlyB"}},

@@ -154,7 +154,12 @@ export function check(choices:Row[], other:Other[], src:Source, unknownValue:unk
 		{"unknown", `pair({left:new Row(),right:unknownValue}).save()`, nil},
 		{"spread", `select({...src}).save()`, row},
 		{"overwritten", `select({choices,...unknownValue}).save()`, nil},
-		{"last write", `select({...unknownValue,choices}).save()`, row},
+		// +case=An unknown spread invalidates the generic input (TS2698).
+		// A valid spread preserves the final field's source.
+		// +link=component://docs/analysis.md#泛型实参推导
+		{"last write", `select({...unknownValue,choices}).save()`, nil},
+		{"valid last write", `const initial={choices:other}; select({...initial,choices}).save()`, row},
+		{"valid last spread", `const initial={choices:other}; select({...src,...initial}).save()`, other},
 		{"index alone", `const map:Record<string, Row>=missing; wrap(map).save()`, nil},
 		{"explicit", `select<Other>({choices}).save()`, other},
 		{"explicit unknown", `select<Unknown>({choices}).save()`, nil},
@@ -228,7 +233,9 @@ export function use(item:Row, choices:Row[], other:Other, src:Source, box:Box<Ot
 		{"spread overwrite", `open({item,...missing}).save()`, nil},
 		{"explicit", `open<Other>({item}).save()`, other},
 		{"merged", `merged({item,other}).save()`, nil},
-		{"base", `derived({item}).save()`, nil},
+		{"base", `derived({item}).save()`, row},
+		{"base missing item", `derived({}).save()`, nil},
+		{"base unresolved item", `derived({item:missing}).save()`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkModelCalls(t, model, api, head+tc.body+"\n}", tc.want) })
 	}

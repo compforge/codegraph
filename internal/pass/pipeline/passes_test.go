@@ -1266,34 +1266,65 @@ func TestDeclarationCallbackInputs(t *testing.T) {
 	}
 }
 
-// +case=A recursive read carries the data origin but cannot invent a
-// field declaration. A reviver is free to return non-data values.
+// +case=The SDK declares JSON.parse as returning any, with or without a
+// reviver. Only the call is builtin. A typed shadow has its own target.
 // +link=component://docs/analysis.md#索引签名
 func TestDecodedDataOperands(t *testing.T) {
-	var result ir.Type
-	const src = `export function read(raw:string) {
+	const src = `import {Decoder} from "./decoder"
+export function read(raw:string) {
   const data = JSON.parse(raw)
   const other = JSON.parse(raw, (k, v) => v)
   return [data.items[0].key, other.items.key]
+}
+export function custom(raw:string, JSON:Decoder) {
+  return JSON.parse(raw)
 }`
-	c := inferDeclarationContext(t, src, nil)
-	for _, text := range []string{"JSON.parse(raw)", "data.items", "data.items[0]", "other.items"} {
-		start := strings.Index(src, text)
-		site := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: start, End: start + len(text)}}
-		values := c.Values.Read(site)
-		if text == "other.items" {
-			if len(values) != 0 {
-				t.Errorf("reviver result: %+v", values)
+	c := startProgram(t, map[string]string{"use.ts": src, "decoder.ts": "export class Decoder { parse(raw:string):string {return raw} }"})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "inference":
+			for _, text := range []string{"JSON.parse(raw)", "JSON.parse(raw, (k, v) => v)", "data.items", "data.items[0]", "data.items[0].key", "other.items", "other.items.key"} {
+				start := strings.Index(src, text)
+				site := ir.ExpressionKey{Path: "use.ts", Span: ir.Span{Start: start, End: start + len(text)}}
+				if values := c.Values.Read(site); len(values) != 0 {
+					t.Errorf("%s: unexpected type %+v", text, values)
+				}
 			}
-			continue
-		}
-		if text == "JSON.parse(raw)" && len(values) == 1 {
-			result = values[0]
-		}
-		if len(values) != 1 || !result.Known() || result.IsUnknown() || !values[0].SameType(result) || !values[0].Nullable || values[0].Confidence != ir.Constrained {
-			t.Errorf("%s: %+v", text, values)
+			checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "parse"), "decoder.ts", "Decoder", "parse")
+		case "discover uses":
+			var builtins, unknown, custom int
+			for _, u := range c.Uses["use.ts"] {
+				name, _, span := u.Syntax(c.Scope.Files["use.ts"])
+				switch {
+				case u.Form == pkg.Calls && name == "parse":
+					if span.Start == strings.LastIndex(src, "JSON.parse") {
+						custom++
+						if u.Origin != pkg.OriginRepository || u.Status != pkg.StatusResolved || len(u.Bindings) != 1 || u.Bindings[0].Target.Path != "decoder.ts" {
+							t.Fatal("typed parse", u)
+						}
+					} else {
+						builtins++
+						if u.Origin != pkg.OriginBuiltin || u.Status != pkg.StatusResolved || len(u.Bindings) != 0 {
+							t.Fatal("standard parse", u)
+						}
+					}
+				case name == "items" || name == "key":
+					unknown++
+					if u.Form != ir.NameUse || u.Origin != pkg.OriginUnknown || u.Status != pkg.StatusUnresolved || len(u.Bindings) != 0 {
+						t.Fatalf("%s at %v: %+v", name, span, u)
+					}
+				}
+			}
+			if builtins != 2 || unknown != 4 || custom != 1 {
+				t.Fatalf("builtin calls %d, unknown reads %d, custom calls %d", builtins, unknown, custom)
+			}
+			return
 		}
 	}
+	t.Fatal("missing use discovery")
 }
 
 // +case=Read the requested argument at its type application. A pending

@@ -214,7 +214,8 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 		{"unknown", `const xs=await Promise.all(missing); xs[0].save()`, nil},
 		{"async only", `const ys:AsyncIterable<Item>=missing; const xs=await Promise.all(ys); xs[0].save()`, nil},
 		{"generic bound", `async function f<T extends Iterable<Promise<Item>>>(s:T){ const xs=await Promise.all(s); xs[0].save() }`, item},
-		{"explicit type", `const xs=await Promise.all<Other>(pending); xs[0].save()`, nil},
+		{"explicit type", `const xs=await Promise.all<Other>(pending); xs[0].save()`, other},
+		{"explicit type mismatch", `const xs=await Promise.all<Other>([1]); xs[0].save()`, nil},
 		{"unknown spread", `const xs=await Promise.all([item,...missing]); xs[0].save()`, nil},
 		{"flat callback", `matrix.flat().map(x=>x.save())`, item},
 		{"flat scalar", `matrix[0].flat()[0].save()`, item},
@@ -227,7 +228,11 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 		{"flat spread", `matrix.flat(...missing)[0].save()`, nil},
 		{"flat twice", `cube.flat().flat()[0].save()`, item},
 		{"flat promise", `pending.flat()[0].save()`, nil},
-		{"flat tuple", `const x: [Item,Other][] = missing; x.flat()[0].save()`, []string{"Item.save", "Other.save"}},
+		// +case=Flattened array access has no particular tuple slot.
+		// +link=component://docs/analysis.md#迭代与位置投影
+		{"flat tuple", `const x: [Item,Other][] = missing; x.flat()[0].save()`, nil},
+		{"flat tuple common member", `const x: [Item,Item][] = [[item,item]]; x.flat()[0].save()`, item},
+		{"consume tuple", `for(const x of [item,other] as const) x.save()`, []string{"Item.save", "Other.save"}},
 		{"flat shadow", `custom.flat()[0].save()`, other},
 		{"compose", `const xs=await Promise.all(matrix.map(async row=>row)); xs.flat().map(x=>x.save())`, item},
 	} {

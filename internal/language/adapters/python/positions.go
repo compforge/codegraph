@@ -50,7 +50,7 @@ func (d *Dialect) tokens() {
 		switch t.Kind {
 		case token.ENDMARKER, token.ERRORTOKEN:
 			return
-		case token.NL, token.NEWLINE, token.INDENT, token.DEDENT, token.ENCODING:
+		case token.INDENT, token.DEDENT, token.ENCODING:
 			continue
 		}
 		if t.End.Line <= 0 || t.End.Col < 0 || t.StartOffset < 0 || t.EndOffset < t.StartOffset {
@@ -63,6 +63,11 @@ func (d *Dialect) tokens() {
 		}
 		start := t.EndOffset - t.End.Col
 		d.lines[t.End.Line-1] = start
+		// +why=A single-line suite can end at column zero of the next
+		// line. On an empty line only the newline supplies that offset.
+		if t.Kind == token.NEWLINE || t.Kind == token.NL {
+			continue
+		}
 		at := Span{Start: d.original(t.StartOffset), End: d.original(t.EndOffset)}
 		if at.End > len(src) {
 			continue

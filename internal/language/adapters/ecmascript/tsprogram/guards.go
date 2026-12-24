@@ -79,6 +79,9 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 		}
 		if ast.IsElementAccessExpression(n) {
 			key := ast.SkipParentheses(n.AsElementAccessExpression().ArgumentExpression)
+			if ast.IsCallExpression(key) && bundledSymbol(c.GetSymbolAtLocation(key.Expression())) && invalidLibraryCall(c, key) {
+				return false, nil
+			}
 			if ast.IsIdentifier(key) && c.GetTypeAtLocation(key).Flags()&checker.TypeFlagsNumberLike != 0 {
 				sym := c.GetSymbolAtLocation(key)
 				if sym != nil && sym.ValueDeclaration != nil && !ast.IsVarConst(sym.ValueDeclaration) {
@@ -95,6 +98,11 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 		}
 		s := c.GetSymbolAtLocation(symbolNode)
 		if s != nil {
+			if s.Flags&ast.SymbolFlagsOptional != 0 && ast.IsAccessExpression(n) {
+				if ok, err := b.optionalSource(c, n.Expression(), s.Name); err != nil || !ok {
+					return false, err
+				}
+			}
 			if len(b.SummaryTypes) > 0 {
 				if ok, err := b.indexedInput(c, s.ValueDeclaration); err != nil || !ok {
 					return false, err
@@ -129,6 +137,89 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 		}
 		n = ast.SkipParentheses(n.Expression())
 	}
+}
+
+// +spec=The checker can fold a literal into a named type using an error
+// type in a sibling field. Only an omitted optional member depends on
+// that compatibility proof. An explicitly provided member stands alone.
+// +link=component://docs/analysis.md#缺失属性与类型拓宽
+func (b flowChecks) optionalSource(c *checker.Checker, base *ast.Node, name string) (bool, error) {
+	type source struct {
+		node   *ast.Node
+		nested bool
+	}
+	pending := []source{{node: base}}
+	seen := map[source]bool{}
+	for len(pending) != 0 {
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		last := len(pending) - 1
+		input := pending[last]
+		pending = pending[:last]
+		n := ast.SkipParentheses(input.node)
+		if input.nested {
+			t := c.GetTypeAtLocation(n)
+			if recoveredType(c, t) || recoveredType(c, c.GetElementTypeOfArrayType(t)) {
+				return false, nil
+			}
+		}
+		switch {
+		case ast.IsIdentifier(n):
+			d := uniqueValueDeclaration(c.GetSymbolAtLocation(n))
+			if d == nil || !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Type() != nil || d.Initializer() == nil ||
+				d.End() >= n.End() || ast.GetSourceFileOfNode(d) != ast.GetSourceFileOfNode(n) {
+				continue
+			}
+			// Distinct branches can share the same literal or alias chain.
+			next := source{d.Initializer(), input.nested}
+			if !seen[next] {
+				seen[next] = true
+				pending = append(pending, next)
+			}
+		case ast.IsConditionalExpression(n):
+			if !input.nested && c.GetTypeAtLocation(n).IsUnion() {
+				continue
+			}
+			x := n.AsConditionalExpression()
+			pending = append(pending, source{x.WhenTrue, input.nested}, source{x.WhenFalse, input.nested})
+		case ast.IsObjectLiteralExpression(n):
+			if !input.nested && c.GetPropertyOfType(c.GetTypeAtLocation(n), name) != nil {
+				continue
+			}
+			// Descend only through literal syntax, never the declared
+			// properties of an external or recursive field type.
+			for _, field := range n.Properties() {
+				if err := b.charge(); err != nil {
+					return false, err
+				}
+				if ast.IsPropertyAssignment(field) {
+					pending = append(pending, source{field.Initializer(), true})
+				} else if ast.IsShorthandPropertyAssignment(field) {
+					pending = append(pending, source{field.Name(), true})
+				}
+			}
+		case input.nested && ast.IsArrayLiteralExpression(n):
+			for _, item := range n.Elements() {
+				if err := b.charge(); err != nil {
+					return false, err
+				}
+				pending = append(pending, source{item, true})
+			}
+		}
+	}
+	return true, nil
+}
+
+// The SDK may return a signature even after rejecting a callback.
+// Only positional arguments can be checked against instantiated slots.
+// Spread cardinality is checked separately for awaited results.
+func invalidLibraryCall(c *checker.Checker, call *ast.Node) bool {
+	sig := c.GetResolvedSignature(call)
+	if sig == nil || sig.Flags()&checker.SignatureFlagsIsSignatureCandidateForOverloadFailure != 0 {
+		return true
+	}
+	return !slices.ContainsFunc(call.Arguments(), ast.IsSpreadElement) && !consistentArguments(c, call, sig)
 }
 
 // +spec=A summary receiver slot belongs to the declaring interface.
@@ -225,6 +316,9 @@ func (b flowChecks) stableAwait(c *checker.Checker, n *ast.Node) (bool, error) {
 		t := c.GetTypeAtLocation(call)
 		if !bundledSymbol(t.Symbol()) || t.Symbol().Name != "Promise" {
 			break
+		}
+		if len(call.TypeArguments()) != 0 && invalidLibraryCall(c, call) {
+			return false, nil
 		}
 		for _, arg := range call.Arguments() {
 			arg = ast.SkipParentheses(arg)
@@ -373,21 +467,44 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 				}
 			}
 		case flow.Flags&(ast.FlowFlagsCondition|ast.FlowFlagsCall) != 0:
-			if id := ast.SkipParentheses(n); ast.IsIdentifier(id) {
-				if s := g.c.GetSymbolAtLocation(id); s != nil && s.ValueDeclaration != nil {
-					d := s.ValueDeclaration
-					if ast.IsVariableDeclaration(d) && ast.IsVarConst(d) && d.Initializer() != nil {
-						source := ast.SkipParentheses(d.Initializer())
-						if g.concerns(source) {
-							if !g.validTag(source) {
-								return false, nil
-							}
-							aliasGuard = true
-						}
-					}
+			// Only an 'in' check needs the underlying operand. Keep ordinary
+			// truthiness tests intact so !x.field is never treated as a tag.
+			condition := ast.SkipParentheses(n)
+			test := guardOperand(condition)
+			for ast.IsIdentifier(test) {
+				s := g.c.GetSymbolAtLocation(test)
+				if s == nil || s.ValueDeclaration == nil {
+					break
 				}
+				d := s.ValueDeclaration
+				if !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Initializer() == nil {
+					break
+				}
+				source := ast.SkipParentheses(d.Initializer())
+				if test == condition && g.concerns(source) {
+					if !g.validTag(source) {
+						return false, nil
+					}
+					aliasGuard = true
+				}
+				// The checker can narrow through inferred const conditions.
+				// Follow earlier definitions to check the same evidence there.
+				if d.Type() != nil || d.End() >= test.End() {
+					break
+				}
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
+				if err := b.charge(); err != nil {
+					return false, err
+				}
+				test = guardOperand(source)
 			}
-			if !g.condition(n) {
+			if ast.IsBinaryExpression(test) && test.AsBinaryExpression().OperatorToken.Kind == ast.KindInKeyword {
+				if ok, err := g.presence(ctx, b, test.AsBinaryExpression()); err != nil || !ok {
+					return false, err
+				}
+			} else if !g.condition(condition) {
 				return false, nil
 			}
 		case flow.Flags&ast.FlowFlagsSwitchClause != 0:
@@ -492,8 +609,18 @@ func (g guardedRead) caseValue(n *ast.Node) bool {
 	return false
 }
 
+// Negation changes the selected branch, leaving its evidence requirements intact.
+func guardOperand(n *ast.Node) *ast.Node {
+	for {
+		n = ast.SkipOuterExpressions(n, ast.OEKParentheses|ast.OEKNonNullAssertions|ast.OEKSatisfies)
+		if !ast.IsPrefixUnaryExpression(n) || n.AsPrefixUnaryExpression().Operator != ast.KindExclamationToken {
+			return n
+		}
+		n = n.AsPrefixUnaryExpression().Operand
+	}
+}
+
 func (g guardedRead) condition(n *ast.Node) bool {
-	n = ast.SkipParentheses(n)
 	if ast.IsCallExpression(n) {
 		sig := g.c.GetResolvedSignature(n)
 		if sig == nil {
@@ -534,20 +661,6 @@ func (g guardedRead) condition(n *ast.Node) bool {
 			return true
 		}
 		return !conflictingReceiver(g.c, r)
-	case ast.KindInKeyword:
-		if !g.matches(g.read, r) {
-			return true
-		}
-		if !ast.IsStringOrNumericLiteralLike(l) {
-			return false
-		}
-		if g.declared.IsUnion() {
-			for _, t := range g.declared.Types() {
-				if len(g.c.GetIndexInfosOfType(t)) > 0 || incompleteBase(g.c, t) {
-					return false
-				}
-			}
-		}
 	case ast.KindEqualsEqualsToken, ast.KindExclamationEqualsToken, ast.KindEqualsEqualsEqualsToken, ast.KindExclamationEqualsEqualsToken:
 		if !g.concerns(l) {
 			l, r = r, l
@@ -573,16 +686,61 @@ func bundledSymbol(s *ast.Symbol) bool {
 	})
 }
 
+// +spec=An omitted base can hide the property tested by 'in'. The checker
+// appends resolved bases across all declarations of a merged interface.
+// Check that same total at every ancestor before trusting exclusion.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func (g guardedRead) presence(ctx context.Context, b flowChecks, expr *ast.BinaryExpression) (bool, error) {
+	if !g.matches(g.read, ast.SkipParentheses(expr.Right)) {
+		return true, nil
+	}
+	if !ast.IsStringOrNumericLiteralLike(ast.SkipParentheses(expr.Left)) {
+		return false, nil
+	}
+	if !g.declared.IsUnion() {
+		return true, nil
+	}
+	pending := slices.Clone(g.declared.Types())
+	seen := map[*checker.Type]bool{}
+	for len(pending) > 0 {
+		t := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if t.ObjectFlags()&checker.ObjectFlagsReference != 0 && t.Target() != nil {
+			t = t.Target()
+		}
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		if len(g.c.GetIndexInfosOfType(t)) > 0 || incompleteBase(g.c, t) {
+			return false, nil
+		}
+		if t.IsIntersection() {
+			pending = append(pending, t.Types()...)
+		} else if t.ObjectFlags()&checker.ObjectFlagsInterface != 0 {
+			pending = append(pending, g.c.GetBaseTypes(t)...)
+		}
+	}
+	return true, nil
+}
+
 func incompleteBase(c *checker.Checker, t *checker.Type) bool {
 	if t.ObjectFlags()&checker.ObjectFlagsInterface == 0 || t.Symbol() == nil {
 		return false
 	}
+	declared := 0
 	for _, d := range t.Symbol().Declarations {
-		if ast.IsInterfaceDeclaration(d) && len(ast.GetExtendsHeritageClauseElements(d)) > len(c.GetBaseTypes(t)) {
-			return true
+		if ast.IsInterfaceDeclaration(d) {
+			declared += len(ast.GetExtendsHeritageClauseElements(d))
 		}
 	}
-	return false
+	return declared > len(c.GetBaseTypes(t))
 }
 
 func (g guardedRead) validTag(n *ast.Node) bool {

@@ -417,16 +417,12 @@ saved?.save()
 - `saved` 的类型保留缺失分支。`?.` 只在当前接收者上排除空值，因此 `result.item?.save()` 可以指向
   `Row.save`，而 `result?.item.save()` 缺少同样的证据。普通写入和方法分派仍需检查所有分支。
 
-在数组元素或表达式返回值合并时，若新写出的对象和已有匿名类型具有完全相同的必选标量字段，
-可以将这些候选归约到首个等价类型。例如 `value ?? { size: 0 }` 中，若 `value` 的非空类型为 `{ size: number }`，
-读取 `size` 时就沿用原声明。只比较语法事实已经确定的 `string` 和 `number`，不会为比较而求解未读取的属性。
-可选键、字面量类型、展开源或不同字段都会阻止归约。同一表达式里全部直接写出的对象、显式联合和控制流汇合保留各自的来源。
-
-当条件表达式的一侧经类型谓词收窄为具名接口，另一侧是新写出的对象时，可以复用接口属性的声明。
-例如 `isEntry(x) ? x : {size: 0}`，若接口要求 `size: number` 且只多出可选字段，后续读取 `size` 指向接口。
-归约规则要求接口属性集合完整，对象提供全部必选键且没有额外键。
-它只使用已经确定的标量、条件分支和路径事实来核对值，目标为 `unknown` 的字段接受任意值。
-展开、缺少必选键、值类型不兼容或证据不足时保留各自的来源。
+TS / TSX 在条件表达式和 `??` 汇合时，由 checker 归约类型。普通属性读取按使用点保留的声明取证。
+例如 `ready` 的类型为 `Item`，而 `{raw: x, size: 0}` 满足 `Item` 的必选属性时，
+`(flag ? {raw: x, size: 0} : ready).size` 可以只指向 `Item.size`。
+在 `value ?? {size: 0, rank: 'x'}` 中，若两侧的 `rank` 分别为 `number` 和 `string`，checker 保留两种对象类型，`size` 可有两份[属性来源](languages.md#联合与交叉类型)。
+相邻字段类型未知时，仍按 checker 选中的 `size` 声明记录读取。该证据不能证明相邻字段的类型或方法调用目标。
+见[属性位置用例](../tests/semantics/typescript_objects_test.go)。
 
 #### 展开顺序
 
@@ -465,8 +461,11 @@ saved?.save()
 - 唯一匹配索引签名的属性读取按语言内建索引操作计入 `builtin`。它解释如何取得值，
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
 
-旧版库模型曾用开放索引描述 JSON 值的连续读取。当前 TS / TSX 适配器将索引表达式交给 checker，
-共享层不从一次读取推断键存在或后续成员可调用。
+TS / TSX 的内嵌标准库将 `JSON.parse` 的结果声明为 `any`。连续读取不会为它建立开放索引或仓内属性声明。
+在 TypeScript Go SDK v7.0.2 中，即使检查 `typeof data.key === "string"`，`data` 为 `any` 时，
+`rows[data.key]` 中的键仍是 `any`。先把 `data.key` 保存为 `unknown` 局部变量，再检查该变量，
+checker 可以在成功路径上给出 `string`。显式类型注解和可达写入也可为后续成员提供独立证据。
+见[解码数据用例](../tests/semantics/semantic_environment_test.go)。
 
 `Dynamic` 独立描述运行时形状有待确定的模型。旧版分析在擦除静态类型时仅保留唯一的动态模型。
 普通未知值没有索引能力，带索引的字符串表也不自动获得动态模型的行为。
@@ -553,6 +552,16 @@ items.forEach((item, i) => items[i]?.save())
 
 迭代有两个独立的问题。**每轮产出什么**由来源类型与消费方式共同决定，**跨轮传递什么**由循环或回调的状态约束决定。
 对于 TS / TSX，SDK 负责迭代元素和状态的推导。
+例如 `pair` 是类型为 `readonly [A, B]` 的参数，`for (const x of pair) x.save()` 逐个消费两个必选槽。
+[适配器](../internal/language/adapters/ecmascript/tsprogram/tuple_sources.go)逐槽核对仓内方法声明和实参，
+全部通过后按声明去重。可选槽或变长槽无法提供这样的固定位置证据。
+
+迭代 `await Promise.all([load(), other])` 的结果时，内嵌的固定元组签名保留了两个输入位置。
+对 `Promise.allSettled`，读取 `x.value` 还要求 checker 已将 `x` 收窄到成功结果。
+`flatMap` 的箭头函数直接返回 `[a, b] as const` 时，紧随其后的 `map` 也能按位置核对这两个来源。
+若 `xs` 只有 `[A, B][]` 类型，`xs.flat()[0]` 的结果为 `A | B`，扁平化后的普通数组类型没有保留输入槽的位置。
+仅凭这个联合类型不能把两份 `save` 声明都列为调用目标。见[迭代与集合用例](../tests/semantics/typescript_iteration_test.go)。
+
 在 TypeScript Go SDK v7.0.2 中，给定 `pending: Promise<Item>`，
 `const [, item] = await Promise.all([missing, pending])` 的已选签名能保留输入元组
 `[any, Promise<Item>]`，但结果可能退化为 `Promise<any>`。
@@ -957,7 +966,13 @@ declare const rows: Row[]
 visit(rows, row => row.save())
 ```
 
-这里要解析 `row.save()`，需要先知道回调参数 `row` 的类型。`visit` 的调用边此时还没有生成。
+TS / TSX 使用 checker 在调用位置实例化的签名。`rows` 约束 `T` 为 `Row`，回调中的 `row.save()`
+即可定位到 `Row.save`。调用结果为 `unknown` 时，适配器不会从局部字段重新推导类型参数。
+例如 `select({...input, choices})` 中，若 `input` 的类型为 `unknown`，即使 `choices` 写在最后，
+该展开也不合法。换成可展开的对象后，checker 可以从最后写入的 `choices` 推导元素类型。
+见[属性推导用例](../tests/semantics/type_arguments_test.go)。
+
+以下记录共享签名约束的求解过程。
 
 1. `signatures` 在声明环境中把 `items: readonly T[]` 编译成[签名约束](../internal/ir/signatures.go)。
    要求解 `T`，读取第一个值实参并去掉一层数组。对于 `Box<T[]>`，先核对 `Box` 的声明身份，

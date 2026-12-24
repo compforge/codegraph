@@ -66,8 +66,9 @@ export class Rows extends Pair<number,A> {}`, `import type { Rows } from "../api
 export function run(r: Rows) { r.row.save(); r.get().save() }`, []string{"A.save", "A.save"})
 }
 
-// +case=The same member name on two instances must resolve independently
-// on the positive and negative branches, including a union-valued tag.
+// +case=Two comparisons narrow the positive branch to A. The checker
+// retains A | B on the negative branch when both tags belong to one
+// instance, but leaves only B when each tag has its own instance.
 // +link=component://docs/analysis.md#控制流与类型收窄
 func TestTypeScriptDiscriminantInstances(t *testing.T) {
 	const model = `export class A { onlyA() {} }
@@ -76,9 +77,9 @@ export type Keys = "one" | "two"
 export interface Entry<K, V> { kind: K; row: V }`
 	const api = `import type { A, B, Keys, Entry } from "../model/items"
 interface Item<V, K> extends Entry<K, V> {}
-export type Items = Item<A, Keys> | Item<B, "three">
 export type Flags = Entry<true, A> | Entry<false, B>
-export type Codes = Entry<1, A> | Entry<2, B>`
+export type Codes = Entry<1, A> | Entry<2, B>
+export type Items = `
 	const use = `import type { Items, Flags, Codes } from "../api/list"
 export function run(x: Items, y: Flags, z: Codes) {
     if (x.kind === "one" || x.kind === "two") x.row.onlyA()
@@ -88,7 +89,10 @@ export function run(x: Items, y: Flags, z: Codes) {
     if (z.kind === 1) z.row.onlyA()
     else z.row.save()
 }`
-	checkModelCalls(t, model, api, use, []string{"A.onlyA", "A.onlyA", "A.onlyA", "B.save", "B.save", "B.save"})
+	checkModelCalls(t, model, api+`Item<A, Keys> | Item<B, "three">`, use,
+		[]string{"A.onlyA", "A.onlyA", "A.onlyA", "B.save", "B.save"})
+	checkModelCalls(t, model, api+`Item<A, "one"> | Item<A, "two"> | Item<B, "three">`, use,
+		[]string{"A.onlyA", "A.onlyA", "A.onlyA", "B.save", "B.save", "B.save"})
 }
 
 // +case=The switch selector is tested before specializing the receiver.

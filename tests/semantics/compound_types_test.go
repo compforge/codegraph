@@ -9,7 +9,8 @@ import (
 
 // +case=Compose the result of each member before selecting the next one, even
 // when two different instantiations share the same property declaration.
-// +link=component://docs/languages.md
+// A shared result field can have two reads even when the method has no unique target.
+// +link=component://docs/languages.md#联合与交叉类型
 func TestCompoundMemberChains(t *testing.T) {
 	const model = `export interface Left { label: string; first: string }
 export interface Right { label: number; second: number }
@@ -24,7 +25,7 @@ export type Masked = Omit<Left & Right, "first">
 export function open(): Promise<Reader> { throw 0 }`
 	const use = `import { Both, Either, Masked, open } from "./api"
 interface Left { first: number }
-export async function read(b: Both, e: Either, m: Masked) {
+export async function read(b: Both, e: Either, m: Masked, one: import("./model").A) {
  const r = await open()
  b.item.first
  b.item.second
@@ -36,6 +37,7 @@ export async function read(b: Both, e: Either, m: Masked) {
  r.id
  m.first
  m.second
+ one.load().first
 }`
 	for _, ext := range []string{".ts", ".tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
@@ -50,8 +52,8 @@ export async function read(b: Both, e: Either, m: Masked) {
 				5: {"Box.item", "Left.first"}, 6: {"Box.item", "Right.second"},
 				7: {"Box.item", "Left.label", "Right.label"}, 8: {"Box.item"},
 				9:  {"Box.rows", "Left.label", "Right.label"},
-				10: {"A.load", "B.load", "Left.label", "Right.label"}, 11: {"A.load", "B.load"},
-				12: {"id"}, 14: {"Right.second"},
+				10: {"Left.label", "Right.label"}, 11: {},
+				12: {"id"}, 14: {"Right.second"}, 15: {"A.load", "Left.first"},
 			}
 			for _, r := range g.Relations() {
 				if r.Location.Path != path || r.Location.Line < 5 || r.Kind != cg.Reads && r.Kind != cg.Calls {
@@ -72,6 +74,10 @@ export async function read(b: Both, e: Either, m: Masked) {
 				if idx < 0 || n.Location.Path != target || r.Confidence != cg.Constrained || (n.Name == "load") != (r.Kind == cg.Calls) {
 					t.Errorf("%s %s line %d: unexpected %s %s %s %s", ext, level, line, r.Kind, n.QualifiedName, n.Location.Path, r.Confidence)
 					continue
+				}
+				span := use[r.Location.StartByte:r.Location.EndByte]
+				if r.Kind == cg.Calls && span != "one.load()" || r.Kind == cg.Reads && span != n.Name {
+					t.Errorf("%s %s line %d: unexpected %s span %q for %s", ext, level, line, r.Kind, span, name)
 				}
 				want[line] = slices.Delete(want[line], idx, idx+1)
 			}
