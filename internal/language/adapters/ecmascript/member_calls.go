@@ -3,6 +3,7 @@ package ecmascript
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/binding"
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/module"
@@ -35,29 +36,29 @@ func memberCalls(rules module.Rules) pass.Func {
 			proofs []ir.UseBinding
 		}
 		var members []pending
-		err := rules.ResolveCalls(ctx, g, paths, limit, func(at ir.SourceLocation, site *ir.CallSite, proofs []ir.UseBinding) error {
+		direct := rules.DirectCalls(ctx, g)
+		direct.Defer = func(call ir.CallOperand, lookup ir.CallLookup, site *ir.CallSite, proofs []ir.UseBinding) (bool, error) {
+			at := call.Location()
 			f := g.Scope.Files[at.Path]
 			if f.Values == nil {
-				return g.BindCall(site, limit, proofs...)
+				return false, nil
 			}
-			if len(proofs) == 1 && proofs[0].Confidence != ir.Speculative && proofs[0].Target.IsDeclaration() {
-				target := proofs[0].Target
+			if target, ok := ir.SingleCallee(proofs); ok {
 				r.calls[at] = target
 				if err := flow.VisitArguments(g, at, target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
 					r.inputs[entry] = append(r.inputs[entry], b)
 					return nil
 				}); err != nil {
-					return err
+					return false, err
 				}
 			}
-			call := f.Calls[site.Ordinal]
-			if call.Receiver != "" && (!call.Imported || g.MemberCallee(at.Path, call).Known) && f.Values.Values[at.Span].Op == ir.CallResult {
+			if call.Receiver != "" && (!call.Imported || lookup == ir.SelectedMember) && f.Values.Values[at.Span].Op == ir.CallResult {
 				members = append(members, pending{at, site, proofs})
-				return nil
+				return true, nil
 			}
-			return g.BindCall(site, limit, proofs...)
-		})
-		if err != nil {
+			return false, nil
+		}
+		if err := binding.ResolveCalls(ctx, g, paths, limit, direct); err != nil {
 			return err
 		}
 		if err := r.indexWrites(paths); err != nil {

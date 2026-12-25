@@ -21,11 +21,12 @@ func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if len(site.Targets) != 1 || site.Targets[0].Confidence == ir.Speculative {
+			target, ok := ir.SingleCallee(site.Targets)
+			if !ok {
 				continue
 			}
 			at := ir.SourceLocation{Path: path, Span: call.Span}
-			if err := VisitArguments(g, at, site.Targets[0].Target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
+			if err := VisitArguments(g, at, target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
 				return g.BindArgument(entry, b, limit)
 			}); err != nil {
 				return err

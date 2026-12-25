@@ -203,3 +203,58 @@ class Client { send() {} }`
 		}
 	}
 }
+
+// +case=An implementation and its local copy have distinct lexical names.
+// Both invocations must reach the same cross-document declaration, each with
+// its own evidence in both aggregate levels. A namesake cannot replace it.
+// +link=component://docs/pass.md#调用解析的证据
+func TestDirectCallThroughCopy(t *testing.T) {
+	for _, tc := range []struct{ ext, source, lib, direct, basis string }{
+		{"go", `package app
+import "example.org/lib"
+func saved(){}
+func Run(){lib.Work();saved:=lib.Work;saved()}`, "package lib;func Work(){}", "lib.Work()", "imported_function"},
+		{"ts", `import {Work} from "../lib/jobs"
+function saved(){}
+export function Run(){Work();const saved=Work;saved()}`, "export function Work(){}", "Work()", "imported_binding"},
+		{"js", `import {Work} from "../lib/jobs"
+function saved(){}
+export function Run(){Work();const saved=Work;saved()}`, "export function Work(){}", "Work()", "imported_binding"},
+		{"py", "from lib.jobs import Work\ndef saved(): pass\ndef Run():\n    Work()\n    saved=Work\n    saved()\n", "def Work(): pass\n", "Work()", "imported_binding"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			app, lib := "app/main."+tc.ext, "lib/jobs."+tc.ext
+			for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+				docs := []cg.Document{{Path: app, Content: []byte(tc.source)}, {Path: lib, Content: []byte(tc.lib)}}
+				g, report, err := cg.Build(t.Context(), "copy", docs, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[string]string{}
+				if level != cg.O0 {
+					want[tc.direct] = tc.basis
+					want["saved()"] = "callable_binding"
+				}
+				for _, edge := range g.Relations() {
+					if edge.Kind != cg.Calls || edge.Location.Path != app {
+						continue
+					}
+					expr := tc.source[edge.Location.StartByte:edge.Location.EndByte]
+					from, _ := g.Node(edge.Source)
+					to, _ := g.Node(edge.Target)
+					if from.Name != "Run" || to.Location.Path != lib || to.Name != "Work" || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != want[expr] {
+						t.Fatalf("%s: %s -> %s.%s %+v", level, expr, to.Location.Path, to.Name, edge)
+					}
+					if expr == "saved()" && edge.Confidence != cg.Constrained {
+						t.Fatalf("copy: %+v", edge)
+					}
+					delete(want, expr)
+					checkDependencyEvidence(t, g, edge.ID)
+				}
+				if len(want) > 0 {
+					t.Fatalf("%s: missing %v, diagnostics %+v", level, want, report.Diagnostics)
+				}
+			}
+		})
+	}
+}

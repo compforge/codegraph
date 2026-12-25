@@ -3,50 +3,46 @@ package golang
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/binding"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
+
+func (c *checker) calls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	ns := &NamespaceIndex{Index: g.Index, names: g.Names}
+	return binding.ResolveCalls(ctx, g, paths, limit, binding.CallRules{
+		Lookup: func(q ir.CallOperand) (ir.DirectCall, error) {
+			if c.applications[q.Location()].blocksTarget() {
+				return ir.DirectCall{Lookup: ir.CallDisallowed}, nil
+			}
+			// A local variable may be assigned both a method value and a function.
+			if q.Blocked {
+				return ir.DirectCall{Lookup: ir.CallableAlternatives}, nil
+			}
+			return ir.DirectCall{Lookup: ir.CallableFallback}, nil
+		},
+		Hints: func(q ir.CallOperand, hints *binding.CallHints) error {
+			return methodHints(ctx, g, ns, q, hints)
+		},
+		Callable: func(q ir.CallOperand) (ir.CallableBinding, error) {
+			return g.Callables[q.CalleeLocation()], nil
+		},
+		Unbound: c.unboundCallee,
+	})
+}
 
 // +spec=Only go/types can confirm a builtin call. A declaration in
 // another file can shadow a predeclared name after extraction.
 // +link=component://docs/languages.md#引用与类型线索
-func (c *checker) calls(ctx context.Context, g *ir.Graph, names []string, limit int) error {
-	files := g.Scope.Files
-	methods := methodsFor(g)
-	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		f := files[name]
-		for site, call := range g.CandidateCalls(f) {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			app := c.applications[ir.SourceLocation{Path: name, Span: call.Span}]
-			if app.blocksTarget() {
-				site.Gap = "dynamic_call"
-				continue
-			}
-			supplement, err := resolveCallTargets(ctx, f, call, files, methods, g.Remaining(limit))
-			if err != nil {
-				return err
-			}
-			b := g.Callables[ir.SourceLocation{Path: name, Span: call.CalleeSpan()}]
-			if call.Blocked || len(supplement) == 0 {
-				supplement = append(supplement, b.Proofs()...)
-			}
-			if len(supplement) > 0 {
-				if err := g.BindCall(site, limit, supplement...); err != nil {
-					return err
-				}
-			} else if call.Blocked {
-				site.Gap = "dynamic_call"
-			} else if app.fun.IsBuiltin() {
-				site.Origin = pkg.OriginBuiltin
-			} else if !call.Builtin || validType(app.fun.Type) {
-				site.Gap = "unresolved_call"
-			}
-		}
+func (c *checker) unboundCallee(q ir.CallOperand) ir.UnboundCallee {
+	if q.Blocked {
+		return ir.DynamicCallee
 	}
-	return nil
+	fun := c.applications[q.Location()].fun
+	if fun.IsBuiltin() {
+		return ir.BuiltinCallee
+	}
+	if q.Builtin && !validType(fun.Type) {
+		return ir.PossibleBuiltin
+	}
+	return ir.UnknownCallee
 }

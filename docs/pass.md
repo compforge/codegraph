@@ -196,7 +196,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | members | Go 接收者类型、方法集及嵌入关系 | Go 引用和调用共享的成员选择 |
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因与 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
-| calls | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
+| [calls](../internal/analysis/binding/calls.go) | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
 | arguments | 直接目标、签名、实参 | 形参入口到调用点的索引。Go 另投影接口的类型实例、方法对应和接收者证据 |
 | [interface dispatch](../internal/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
 | [callback dispatch](../internal/language/adapters/golang/dispatch.go) | Go 的未解析调用、实参和直接字段初始化值 | 按稳定值来源[追踪回调](analysis.md#跨函数值流) |
@@ -218,9 +218,33 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 ## 调用解析的证据
 
+以[跨文档调用测试](../tests/semantics/callable_binding_test.go)的 TypeScript 用例为例，应用从库中导入 `Work`，先调用 `Work()`，
+再通过 `const saved = Work` 和 `saved()` 调用同一个函数。即使外层还有一个名为 `saved` 的函数，也能区分第二次调用的词法绑定、实际目标和传播条件。
+
+| 问题 | 本例的答案 |
+|---|---|
+| 源码在读谁 | `CallSite.Callee` 保留 `saved` 的词法绑定，供名称导航使用。 |
+| 调用了谁 | `CallSite.Targets` 指向库中的 `Work`，依据为 `callable_binding`。两次调用有各自的位置和依赖证据。 |
+| 可以沿哪个目标传播实参或返回值 | [SingleCallee](../internal/ir/direct_calls.go) 要求输入恰好一条证明，目标是声明，置信度不为 `speculative`。本例选中 `Work`。两条证明即使指向同一声明也不能通过。 |
+
+词法引用可能尚未解析，也可能没有登记，此时 `Callee` 可以为空。已有的词法绑定是否生成导航关系还取决于分析级别和发布策略。
+`SingleCallee` 只筛选目标，签名、槽位和调用有效性仍由各项分析检查。
+
 [调用分类](../internal/analysis/dependency/calls.go)按原始语法序号生成 `CallSite`，排除类型转换。
-`Callee` 是被调用表达式的词法绑定。变量可以保存另一个函数，接口方法也可以有多个实现，因此词法目标和调用目标分别记录。
-各语言用 [BindCall](../internal/ir/calls.go) 追加目标及其依据、置信度和证据位置。缺失时保留来源和缺口分类，依赖发现时再合并诊断。
+随后 [ResolveCalls](../internal/analysis/binding/calls.go) 依次访问仓内候选。适配器按需提供[直接调用证据](../internal/ir/direct_calls.go)，
+共享分析按以下顺序确定目标。
+
+1. 若检查结果已经排除目标，记录 `dynamic_call`。对于模块语言的已知成员选择，优先使用适用于调用的方法。
+   缺少适用方法时只从同一选择追踪字段值。已知空选择会阻止同名兜底。见[成员选择预算测试](../internal/language/module/call_targets_test.go)。
+2. 其余调用根据接收者、构造器和名称线索查找目标。按目标、依据和置信度三者去重，保留首次出现的顺序。
+   继承方法记录 `inherited_method`，推导的置信度取线索上限与目标证据中较弱的一档。下一次查找使用扣除已有不同证明后的余额。
+3. 普通调用只在无匹配时追踪[函数值](analysis.md#函数值绑定)。模块语言中，`Blocked` 禁止回退到普通函数值查找，例如 `new Box()` 仍可使用构造器线索。
+   Go 的局部变量可能同时接收方法值和普通函数，因此需要合并这两种来源。Go 已知接收者只排除该选择器的按名推测。
+4. [BindCall](../internal/ir/calls.go) 写入证明并扣除证据额度。若 ECMAScript 存在成员写入，
+   [写入分析](../internal/language/adapters/ecmascript/member_calls.go)先用临时调用和实参索引检查接收者与结果是否仍有效，
+   延后写入待核实的目标。后续实参绑定与工厂分析只读取已接受的证明。
+5. 缺少目标时根据操作数区分 `dynamic_call`、`unresolved_call` 和已确认的内建来源。
+   Go 仅有内建名称线索且类型信息缺失时不报未解析。依赖发现时再合并诊断。见[纯 IR 测试](../internal/analysis/binding/calls_test.go)。
 
 | 语言 | 直接调用和方法 | 泛型与间接调用 |
 |---|---|---|

@@ -215,6 +215,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
+| [CallOperand 与 DirectCall](../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](pass.md#调用解析的证据)逐个消费这些输入，检查点只保存已经写入 `CallSite` 的结果。 |
 | [ArgumentBinding](analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
 | [CallbackSource](../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。适配器按需提供一步，[求解器](analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
 | [InterfaceDispatch](../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](analysis.md#接口实参分派) 之间有效。 |
@@ -234,7 +235,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ValueFlow](../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](analysis.md#局部值流)来源。 |
 | [DefinitionSet](../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../internal/ir/bindings.go) | 记录[函数值来源](analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后直接写入 `CallSite.Targets`。 |
+| [CallableBinding](../internal/ir/bindings.go) | 记录[函数值来源](analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后按需提供给共享解析器。 |
 | [TypeQuery](../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
 | [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |

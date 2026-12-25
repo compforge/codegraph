@@ -13,7 +13,9 @@ func newCallableResolver(ctx context.Context, g *ir.Graph) callableResolver {
 // +spec=Resolve only classified calls after member selection. A copied
 // method can supply a target without replacing the lexical callee.
 // +link=component://docs/analysis.md#函数值绑定
-func (r *callableResolver) callableProofs(at ir.SourceLocation, call ir.Call, callee *ir.ReferenceBinding) ([]ir.UseBinding, error) {
+func (r *callableResolver) callable(call ir.CallOperand) (ir.CallableBinding, error) {
+	at := call.CalleeLocation()
+	callee := call.Callee
 	var targets []bindingTarget
 	var err error
 	if call.CalleeExpression.End != 0 {
@@ -26,11 +28,11 @@ func (r *callableResolver) callableProofs(at ir.SourceLocation, call ir.Call, ca
 		} else if call.Imported {
 			basis = "imported_binding"
 		}
-		return ir.CallableBinding{Targets: direct, Basis: basis}.Proofs(), nil
+		return ir.CallableBinding{Targets: direct, Basis: basis}, nil
 	} else {
 		targets, err = r.copies(at)
 	}
-	return ir.CallableBinding{Targets: targets, Basis: "callable_binding"}.Proofs(), err
+	return ir.CallableBinding{Targets: targets, Basis: "callable_binding"}, err
 }
 
 func functions(g *ir.Graph, b ir.NameBinding) []bindingTarget {

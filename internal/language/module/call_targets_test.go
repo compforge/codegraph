@@ -30,9 +30,12 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		if err := g.IndexHierarchy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		ns := &NamespaceIndex{Index: x}
 		call := ir.Call{Name: "run", Span: ir.Span{Start: 10, End: 20}, Targets: hints}
-		proofs, err := resolveCallTargets(context.Background(), f, call, g, &ir.CallSite{Owner: 0}, ns, 10)
+		f.Calls = []ir.Call{call}
+		g.Scope.Files[f.Path] = f
+		g.Calls = map[string][]ir.CallSite{f.Path: {{Owner: 0}}}
+		err := (Rules{}).Calls(t.Context(), g, []string{f.Path}, 10)
+		proofs := g.Calls[f.Path][0].Targets
 		if err != nil || len(proofs) != 2 {
 			t.Fatal(proofs, err)
 		}
@@ -55,5 +58,34 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	a, b := build([]ir.CallTarget{name, typed}), build([]ir.CallTarget{typed, name})
 	if !reflect.DeepEqual(a, b) {
 		t.Fatal(a, b)
+	}
+}
+
+// +case=Selected methods on every union branch already establish the call.
+// Traversing the stored-value path as well would exceed the flow allowance.
+// +link=component://docs/pass.md#调用解析的证据
+func TestDirectCallSelectionBudget(t *testing.T) {
+	name := ir.Span{Start: 2, End: 5}
+	f := ir.Facts{Path: "a.ts", Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "x", Targets: []ir.CallTarget{{Kind: "method"}}}},
+		Declarations: []ir.Declaration{{Kind: "method", Name: "run"}, {Kind: "method", Name: "run"}}}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{FlowSteps: 1})
+	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
+	s := ir.Selection{Known: true}
+	for i := range f.Declarations {
+		m := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef(f.Path, i), Confidence: ir.Exact}}
+		s.Parts = append(s.Parts, ir.Selection{Known: true, Members: []ir.MethodTarget{m}})
+	}
+	g.Selections[ir.SourceLocation{Path: f.Path, Span: name}] = s
+	if err := (Rules{}).Calls(t.Context(), g, g.Scope.Names, 2); err != nil {
+		t.Fatal(err)
+	}
+	site := g.Calls[f.Path][0]
+	if len(site.Targets) != 2 || g.FlowSteps != 0 || g.ProofCount() != 2 {
+		t.Fatal(site, g.FlowSteps, g.ProofCount())
+	}
+	for i, p := range site.Targets {
+		if p.Target != ir.DeclarationRef(f.Path, i) || p.Basis != "receiver_binding" || p.Confidence != ir.Constrained {
+			t.Fatal(p)
+		}
 	}
 }
