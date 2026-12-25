@@ -30,27 +30,31 @@ const (
 
 // Ref addresses an entity by document, declaration occurrence, or language-owned
 // synthetic key. None of these identity forms implies a Namespace or Symbol role.
+// +why=Gob needs all four fields. Encoding methods on Ref would also be
+// promoted to BindingTarget and hide its independent Confidence.
 type Ref struct {
 	Path        string
 	Declaration int
-	key         string
-	kind        refKind
+	Key         string
+	Provenance  refKind
 }
 
-func DocumentRef(path string) Ref { return Ref{Path: path, Declaration: -1, kind: documentEntity} }
-func DeclarationRef(path string, index int) Ref {
-	return Ref{Path: path, Declaration: index, kind: declarationEntity}
+func DocumentRef(path string) Ref {
+	return Ref{Path: path, Declaration: -1, Provenance: documentEntity}
 }
-func SyntheticRef(key string) Ref { return Ref{key: key, kind: syntheticEntity} }
+func DeclarationRef(path string, index int) Ref {
+	return Ref{Path: path, Declaration: index, Provenance: declarationEntity}
+}
+func SyntheticRef(key string) Ref { return Ref{Key: key, Provenance: syntheticEntity} }
 func SourceRef(path string, owner int) Ref {
 	if owner < 0 {
 		return DocumentRef(path)
 	}
 	return DeclarationRef(path, owner)
 }
-func (r Ref) IsDeclaration() bool  { return r.kind == declarationEntity }
-func (r Ref) IsDocument() bool     { return r.kind == documentEntity }
-func (r Ref) SyntheticKey() string { return r.key }
+func (r Ref) IsDeclaration() bool  { return r.Provenance == declarationEntity }
+func (r Ref) IsDocument() bool     { return r.Provenance == documentEntity }
+func (r Ref) SyntheticKey() string { return r.Key }
 
 type Evidence struct {
 	Basis      string

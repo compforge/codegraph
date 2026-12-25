@@ -10,10 +10,7 @@ import (
 // selection and source loading belong to the caller; this entrypoint never
 // discovers additional files implicitly.
 func Build(ctx context.Context, snapshot string, documents []Document, opts Options) (*Graph, BuildReport, error) {
-	if opts.TagLookup == nil {
-		opts.TagLookup = SnapshotTagLookup(documents)
-	}
-	g, err := NewBuilder(snapshot, opts)
+	g, err := documentBuilder(snapshot, documents, opts)
 	if err != nil {
 		return nil, BuildReport{}, err
 	}
@@ -25,6 +22,13 @@ func Build(ctx context.Context, snapshot string, documents []Document, opts Opti
 		return nil, r, err
 	}
 	return g.Result(), r, nil
+}
+
+func documentBuilder(snapshot string, documents []Document, opts Options) (*Builder, error) {
+	if opts.TagLookup == nil {
+		opts.TagLookup = SnapshotTagLookup(documents)
+	}
+	return NewBuilder(snapshot, opts)
 }
 
 // AddDocuments admits an explicit batch and starts background graph construction.

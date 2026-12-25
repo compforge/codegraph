@@ -14,7 +14,7 @@ import (
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
-// compilation owns one build attempt; only Builder may publish its completed result.
+// compilation owns one analysis attempt for Build or Compile.
 // +spec=Failure or cancellation discards this attempt without changing the last Graph.
 // +link=component://docs/build.md
 type compilation struct {
@@ -31,7 +31,7 @@ type compilation struct {
 	relationCapacity int
 }
 
-func (c *compilation) Run(ctx context.Context) (*Graph, error) {
+func (c *compilation) analyze(ctx context.Context) (*SemanticIR, error) {
 	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
 	plan := pipeline.Plan(c.opts.Level)
 	report.Analysis.Level = c.opts.Level
@@ -130,15 +130,36 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 	for _, i := range issues {
 		report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(c.files[i.Path], i))
 	}
-	selected, err := selection.Select(ctx, model.IR, c.opts.Admission.selectionPolicy(), c.opts.Analysis.SelectionSteps)
+	input := c.opts.publicationInput(report)
+	input.Failures, input.DocumentTags = failures, scope.DocumentTags
+	return &SemanticIR{view: model.IR, input: input}, nil
+}
+
+func (o Options) publicationInput(report BuildReport) publicationInput {
+	return publicationInput{
+		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Analysis.SelectionSteps,
+		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
+		QueryTimeout: o.QueryTimeout, MaxQueryHops: o.MaxQueryHops,
+		MaxResultRows: o.MaxResultRows, MaxResultBytes: o.MaxResultBytes,
+	}
+}
+
+func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts emission.Options) (*Graph, error) {
+	query := Options{
+		QueryTimeout: s.input.QueryTimeout, MaxQueryHops: s.input.MaxQueryHops,
+		MaxResultRows: s.input.MaxResultRows, MaxResultBytes: s.input.MaxResultBytes,
+	}
+	if s.input.Report.Analysis.Level == "" {
+		return newGraph(ctx, s.input.Report.Snapshot, query, map[string]Node{}, map[string]Relation{}, s.input.Report)
+	}
+	selected, err := selection.Select(ctx, s.view, policy, s.input.SelectionSteps)
 	if err != nil {
 		return nil, err
 	}
+	report := cloneReport(s.input.Report)
 	report.Selection = selected.Report
-	started = time.Now()
-	opts := c.opts.emissionOptions(c.tags, scope.DocumentTags)
-	opts.NodeCapacity, opts.RelationCapacity = c.nodeCapacity, c.relationCapacity
-	out, err := emission.Emit(ctx, model.IR, selected, opts, failures)
+	started := time.Now()
+	out, err := emission.Emit(ctx, s.view, selected, opts, s.input.Failures)
 	if err != nil {
 		return nil, err
 	}
@@ -158,22 +179,36 @@ func (c *compilation) Run(ctx context.Context) (*Graph, error) {
 		return a.Message < b.Message
 	})
 	report.Nodes, report.Relations = len(out.Nodes), len(out.Relations)
-	g, err := newGraph(ctx, c.snapshot, c.opts, out.Nodes, out.Relations, report)
+	g, err := newGraph(ctx, report.Snapshot, query, out.Nodes, out.Relations, report)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	g.report.Publication.Duration = time.Since(started)
 	return g, nil
 }
 
-func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
+func (b *Builder) compilation(files map[string]ir.Facts, failures map[string]Diagnostic) *compilation {
 	files, excluded := b.admittedFiles(files)
 	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	previous := &b.Result().report
 	work.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Analysis.Relations)
 	work.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.MaxNodes)
 	work.relationCapacity = rebuildCapacity(previous.Relations, b.opts.MaxRelations)
-	return work.Run(ctx)
+	return &work
+}
+
+func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
+	work := b.compilation(files, failures)
+	compiled, err := work.analyze(ctx)
+	if err != nil {
+		return nil, err
+	}
+	opts := b.opts.emissionOptions(b.tagMatcher, compiled.input.DocumentTags)
+	opts.NodeCapacity, opts.RelationCapacity = work.nodeCapacity, work.relationCapacity
+	return compiled.publish(ctx, compiled.input.Policy, opts)
 }
 
 // +spec=Only counts from the last successful publication size fresh storage.

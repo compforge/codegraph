@@ -10,19 +10,9 @@ import (
 	"github.com/compforge/codegraph/internal/language"
 )
 
-func lineStarts(source []byte) []int {
-	starts := []int{0}
-	for i, b := range source {
-		if b == '\n' {
-			starts = append(starts, i+1)
-		}
-	}
-	return starts
-}
-
 // DocumentOnly records source locations for a document without parsing it.
 func DocumentOnly(name string, source []byte) ir.Facts {
-	return ir.Facts{Path: name, Source: source, LineStarts: lineStarts(source)}
+	return ir.Facts{Path: name, Source: source, LineStarts: ir.LineStarts(source)}
 }
 
 // Extract delegates parsing and lowering to the selected frontend. Language

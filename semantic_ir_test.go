@@ -1,0 +1,288 @@
+package codegraph
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/backend/inspect"
+	"github.com/compforge/codegraph/internal/ir"
+)
+
+// +case=A process with only the analyzed artifact reconstructs the original
+// publication, source queries and all three levels, without running a parser.
+// +link=component://docs/ir.md#跨进程复用
+func TestSemanticIRRoundTrip(t *testing.T) {
+	if os.Getenv("CODEGRAPH_IR_CHILD") == "1" {
+		parseObserver = func(name string) { t.Errorf("unexpected parse of %s", name) }
+		defer func() { parseObserver = nil }()
+		s, err := DecodeSemanticIR(t.Context(), os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.Publish(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("result.json", publicationBytes(t, g, s.view), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	const src = `import { Item } from "../model/item"
+import { locate } from "asset-kit"
+/** 渲染 */
+export function render(
+  v: Item
+) {
+  const local = v.title
+  return [local,v.id,locate(0,'./view.html',import.meta.url),missing()]
+}`
+	docs := []Document{
+		{Path: "model/item.ts", Content: []byte("export interface Item { title:string }\nexport interface Item { id:number }")},
+		{Path: "src/run.ts", Content: []byte(src)},
+		{Path: "api/job.ts", Content: []byte("export function run(fn:()=>void){fn()}")},
+		{Path: "app/main.ts", Content: []byte("import {run} from '../api/job'; function load(){}; export function main(){run(load)}")},
+		{Path: "src/view.html", Content: []byte("π")},
+		{Path: "src/link", Symlink: "view.html"},
+		{Path: "src/missing", Symlink: "absent"},
+		{Path: "deps/external", Gitlink: strings.Repeat("a", 40)},
+		{Path: "bad/broken.go", Content: []byte("package app\nfunc broken( {")},
+		{Path: "package.json", Content: []byte(`{"name":"example","version":"1.0.1"}`)},
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			opts := Options{Level: level, ResourceReferences: assetRules(), TagRules: append(BuiltinTagRules(), TagRule{Name: "custom", Pattern: "^(src|bad|bad/broken.go)$"})}
+			want, _, err := Build(t.Context(), "roundtrip", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := Compile(t.Context(), "roundtrip", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if level == O2 && !slices.ContainsFunc(want.Relations(), func(r Relation) bool {
+				return r.Kind == Calls && r.Location.Path == "api/job.ts" && len(r.Evidence) > 0 &&
+					r.Evidence[0].Location != nil && r.Evidence[0].Location.Path == "app/main.ts"
+			}) {
+				t.Fatal("missing cross-file call evidence")
+			}
+			data := encodeIR(t, s)
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSemanticIRRoundTrip$")
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "CODEGRAPH_IR_CHILD=1")
+			cmd.Stdin = bytes.NewReader(data)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("reader: %v\n%s", err, output)
+			}
+			got, err := os.ReadFile(filepath.Join(cmd.Dir, "result.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := publicationBytes(t, want, s.view)
+			if !bytes.Equal(expected, got) {
+				i := 0
+				for i < min(len(got), len(expected)) && got[i] == expected[i] {
+					i++
+				}
+				t.Fatalf("publication mismatch at %d: want %.240s, got %.240s", i, expected[i:], got[i:])
+			}
+		})
+	}
+}
+
+func encodeIR(t *testing.T, s *SemanticIR) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := s.Encode(t.Context(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func publicationBytes(t *testing.T, g *Graph, v ir.View) []byte {
+	t.Helper()
+	report := g.Report()
+	report.Analysis.Duration, report.Selection.Duration, report.Publication.Duration = 0, 0, 0
+	rows := []any{}
+	for _, q := range []string{
+		"MATCH (:Function)-[r:uses_type]->(:Interface) RETURN r ORDER BY r.id",
+		"MATCH (:Document)-[r:depends_on]->(:Document) RETURN r ORDER BY r.id",
+		"MATCH (:Directory)-[r:depends_on]->(:Directory) RETURN r ORDER BY r.id",
+	} {
+		rows = append(rows, query(t, g, q, nil))
+	}
+	var uses [][]inspect.Match
+	for _, path := range slices.Sorted(v.Paths()) {
+		for _, span := range v.UseSpans(path) {
+			uses = append(uses, inspect.At(v, path, span.Start))
+		}
+	}
+	b, err := json.Marshal([]any{g.Nodes(), g.Relations(), report, rows, uses, slices.Collect(v.Bindings()), v.SymbolOf(ir.DeclarationRef("model/item.ts", 0))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestSemanticIRReselect(t *testing.T) {
+	docs := []Document{
+		{Path: "a.ts", Content: []byte("import {make} from './b'; export function run(){ const x=make().id; return x }")},
+		{Path: "b.ts", Content: []byte("export function make(){ return {id:1} }")},
+		{Path: "link", Symlink: "missing"},
+	}
+	opts := Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{}}, MaxResultRows: 1}
+	s, err := Compile(t.Context(), "select", docs, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := DecodeSemanticIR(t.Context(), bytes.NewReader(encodeIR(t, s)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if g, err := restored.Publish(ctx, nil); g != nil || !errors.Is(err, context.Canceled) {
+		t.Fatal(g, err)
+	}
+	for _, policy := range []*AdmissionPolicy{nil, AnalysisAdmission(), {}, nil} {
+		got, err := restored.Publish(t.Context(), policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantOpts := opts
+		if policy != nil {
+			wantOpts.Admission = &AdmissionPolicy{NodeKinds: policy.NodeKinds, GlobalVariablesOnly: policy.GlobalVariablesOnly, IncludeDependencyBridges: policy.IncludeDependencyBridges}
+		}
+		want, _, err := Build(t.Context(), "select", docs, wantOpts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) || !reflect.DeepEqual(got.Report().Diagnostics, want.Report().Diagnostics) {
+			t.Fatalf("policy %+v: publication mismatch", policy)
+		}
+		if policy != nil {
+			if _, err := got.Query(t.Context(), "MATCH (n) RETURN n", nil); !errors.Is(err, ErrQueryBudget) {
+				t.Fatalf("query budget: %v", err)
+			}
+		}
+	}
+}
+
+func TestSemanticIRErrors(t *testing.T) {
+	ctx := t.Context()
+	doc := Document{Path: "a.go", Content: []byte("package a\nfunc run(){}")}
+	for _, docs := range [][]Document{
+		{{Path: "../x"}},
+		{{Path: "a", Symlink: "other"}, {Path: "a/b"}},
+	} {
+		if s, err := Compile(ctx, "bad", docs, Options{}); s != nil || err == nil {
+			t.Fatalf("accepted invalid documents %v", docs)
+		}
+	}
+	if _, err := Compile(ctx, "bad", []Document{doc, {Path: doc.Path, Symlink: "other"}}, Options{}); !errors.Is(err, ErrSnapshotChanged) {
+		t.Fatal(err)
+	}
+
+	// The duplicate only consumes one slot. Publication may fail independently.
+	s, err := Compile(ctx, "limited", []Document{doc, doc}, Options{MaxDocuments: 1, MaxNodes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := encodeIR(t, s)
+	restored, err := DecodeSemanticIR(ctx, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := restored.Publish(ctx, nil); g != nil || !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(g, err)
+	}
+	g, err := restored.Publish(ctx, &AdmissionPolicy{NodeKinds: []NodeKind{}})
+	if err != nil || len(g.Nodes()) != 0 {
+		t.Fatal(g, err)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := Compile(cancelled, "cancel", nil, Options{}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := s.Encode(cancelled, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := DecodeSemanticIR(cancelled, bytes.NewReader(data)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	version := bytes.Clone(data)
+	version[len(semanticIRHeader)-1]++
+	s.input.SelectionSteps = 0
+	for name, invalid := range map[string][]byte{
+		"version": version, "short header": data[:2], "truncated": data[:len(data)-1],
+		"trailing": append(data, 0), "metadata": encodeIR(t, s),
+	} {
+		if got, err := DecodeSemanticIR(ctx, bytes.NewReader(invalid)); got != nil || err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+// +case=Failed parses retain their diagnostics without consuming admission
+// capacity, even when earlier documents have already exhausted the budget.
+// +link=component://docs/ir.md#跨进程复用
+func TestSemanticIRAdmission(t *testing.T) {
+	good := Document{Path: "a.go", Content: []byte("package a\nfunc Work() {}\n")}
+	bad := Document{Path: "bad.ts", Content: []byte("function {")}
+	for _, tc := range []struct {
+		name string
+		docs []Document
+		opts Options
+	}{
+		{"documents-first", []Document{bad, good}, Options{MaxDocuments: 1}},
+		{"documents-last", []Document{good, bad}, Options{MaxDocuments: 1}},
+		{"bytes-first", []Document{bad, good}, Options{MaxSourceBytes: int64(len(good.Content))}},
+		{"bytes-last", []Document{good, bad}, Options{MaxSourceBytes: int64(len(good.Content))}},
+		{"failed-only", []Document{bad}, Options{MaxSourceBytes: 1}},
+		{"empty", nil, Options{Level: O1, MaxQueryHops: 2, MaxResultRows: 3, MaxResultBytes: 128}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.opts.BuildConcurrency = 1
+			want, report, err := Build(t.Context(), "admission", tc.docs, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tc.docs) > 0 && (len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "parse_error") {
+				t.Fatalf("missing parse error: %+v", report)
+			}
+			s, err := Compile(t.Context(), "admission", tc.docs, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored, err := DecodeSemanticIR(t.Context(), bytes.NewReader(encodeIR(t, s)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, source := range []*SemanticIR{s, restored} {
+				got, err := source.Publish(t.Context(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) ||
+					!reflect.DeepEqual(semanticReport(got.Report()), semanticReport(report)) || got.limits != want.limits || got.timeout != want.timeout {
+					t.Fatalf("admission mismatch: got %+v, want %+v", got.Report(), report)
+				}
+			}
+		})
+	}
+}
