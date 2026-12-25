@@ -216,6 +216,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
 | [ArgumentBinding](analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
+| [CallbackSource](../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。适配器按需提供一步，[求解器](analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
 | [InterfaceDispatch](../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](analysis.md#接口实参分派) 之间有效。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |

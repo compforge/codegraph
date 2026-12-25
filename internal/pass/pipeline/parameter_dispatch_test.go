@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -188,4 +189,64 @@ func TestGoFieldInputs(t *testing.T) {
 		}
 	}
 	t.Fatal("missing field dispatch")
+}
+
+// +case=A cached parameter supplies two injections at each invocation.
+// With one proof left, the second invocation must remain untouched.
+// +link=component://docs/analysis.md#跨函数值流
+func TestGoCallbackEvidenceBudget(t *testing.T) {
+	const src = "package p;func Work(){};func Run(cb func()){cb();cb()};func Main(){Run(Work);Run(Work)}"
+	injections := []int{strings.Index(src, "Run(Work)") + len("Run("), strings.LastIndex(src, "Work")}
+	for _, available := range []int{3, 4} {
+		dispatched := false
+		c := startProgram(t, map[string]string{"main.go": src})
+		for _, step := range c.passes() {
+			if step.name != "callback dispatch" {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatal(step.name, err)
+				}
+				continue
+			}
+			dispatched = true
+			before := c.ProofCount()
+			c.limits.Evidence = c.Index.EvidenceCount + before + available
+			err := step.run(t.Context())
+			var limit *ir.LimitError
+			if available == 3 {
+				if !errors.As(err, &limit) || limit.Resource != "Evidence" {
+					t.Fatal(err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			for site, call := range c.CandidateCalls(c.Scope.Files["main.go"]) {
+				if call.Name != "cb" {
+					continue
+				}
+				calls++
+				if calls*2 > available {
+					if site.Gap == "" || len(site.Targets) != 0 {
+						t.Fatalf("partial call: %+v", site)
+					}
+					continue
+				}
+				if site.Gap != "" || len(site.Targets) != 2 {
+					t.Fatalf("incomplete call: %+v", site)
+				}
+				for i, proof := range site.Targets {
+					if proof.Location == nil || proof.Location.Start != injections[i] || proof.Basis != "callable_argument" {
+						t.Fatalf("proof %d: %+v", i, proof)
+					}
+				}
+			}
+			if calls != 2 || c.ProofCount()-before != available/2*2 {
+				t.Fatalf("calls=%d, proofs=%d", calls, c.ProofCount()-before)
+			}
+			break
+		}
+		if !dispatched {
+			t.Fatal("missing callback dispatch")
+		}
+	}
 }

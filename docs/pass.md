@@ -224,13 +224,19 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 | 语言 | 直接调用和方法 | 泛型与间接调用 |
 |---|---|---|
-| [Go](../internal/language/adapters/golang/calls.go) | 包函数、方法集、方法值和已知可调用对象提供候选。checker 排除类型转换并识别内建调用 | 实例化签名约束实参。共享分析由接口实参推导可能实现。随后 Go 适配器检查函数值的转发、字段归属和初始化 |
+| [Go](../internal/language/adapters/golang/calls.go) | 包函数、方法集、方法值和已知可调用对象提供候选。checker 排除类型转换并识别内建调用 | 实例化签名约束实参。共享分析由接口实参推导可能实现。随后 Go 适配器检查字段归属和初始化，共享求解器追踪函数值的转发 |
 | [JS / TS / TSX](../internal/language/adapters/ecmascript/adapter.go) | [模块规则](../internal/language/module/calls.go)优先采用已检查的成员选择，缺少选择时查找名称和可调用值。适配器还要检查写入是否使目标失效 | 类型实参和上下文类型可帮助定位接收者。调用实参、工厂返回值及写入顺序决定回调候选 |
 | [Python](../internal/language/adapters/python/adapter.go) | 模块规则消费名称、控制流收窄和成员证据，已知为空的选择阻止同名兜底 | 注解及类型变量能提供名称线索。当前计划在 `calls` 结束，没有独立的实参转发和回调分派步骤 |
 
 Go 与 ECMAScript 共用 [BindArguments](../internal/analysis/flow/arguments.go) 连接形参入口与调用位置。
 这个索引服务于值流，会排除测试向生产形参传入的值。接口方法分派另保留测试视图中的观察，
 在具体使用位置判断哪些实现可见。两种证据均在本轮计算，检查点只需保留分派完成的调用结果。
+
+Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver](../internal/analysis/flow/callbacks.go)
+从[单步来源](analysis.md#回调来源求解)推导候选。Go 先完成接口分派。ECMAScript 先索引直接调用和可能的写入，
+按调用帧解释工厂返回值。其 [calls](../internal/language/adapters/ecmascript/member_calls.go) 也使用同一算法，
+仅接受全部候选都有直接绑定的结果。[setter 分析](../internal/language/adapters/ecmascript/setter_flow.go)用它识别潜在写入者。
+各阶段的调用输入和缓存独立，写入失效分析仍遍历所有可能受影响的来源。
 
 ## 依赖发现的输入
 

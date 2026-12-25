@@ -3,18 +3,18 @@ package golang
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A selector and its keyed initializer must name the same direct field.
 // Receiver escapes invalidate the source even when its type is known.
-type callbackResolver struct {
+type callbackSources struct {
 	ctx          context.Context
 	applications map[ir.SourceLocation]application
 	graph        *ir.Graph
 	owners       map[ir.SourceLocation]ir.Ref
 	unsafe       map[ir.SourceLocation]bool
-	resolved     map[callbackRead][]ir.UseBinding
 }
 
 type callbackRead struct {
@@ -23,11 +23,20 @@ type callbackRead struct {
 	key   string
 }
 
-func (r *callbackResolver) dispatch(paths []string, limit int) error {
+func (r *callbackSources) dispatch(paths []string, limit int) error {
 	g := r.graph
 	if len(g.ParameterInputs) == 0 && len(r.owners) == 0 {
 		return r.ctx.Err()
 	}
+	solver := flow.NewCallbackSolver(r.ctx, g, flow.CallbackRules[callbackRead]{
+		Admit: func(q callbackRead) bool { return q.End != 0 && !r.unsafe[q.SourceLocation] },
+		Read:  r.read,
+		Argument: func(q callbackRead, at ir.SourceLocation) callbackRead {
+			q.SourceLocation = at
+			return q
+		},
+		Rejected: func(at ir.SourceLocation) bool { return r.applications[at].validity == callRejected },
+	})
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {
@@ -44,15 +53,22 @@ func (r *callbackResolver) dispatch(paths []string, limit int) error {
 			if expr.Op != ir.CallResult && expr.Op != ir.MethodResult {
 				continue
 			}
-			proofs, err := r.input(path, expr)
+			candidates, err := solver.Resolve(r.input(path, expr))
 			if err != nil {
 				return err
 			}
-			if len(proofs) == 0 {
+			if len(candidates) == 0 {
 				continue
 			}
-			if err := g.BindCall(site, limit, proofs...); err != nil {
-				return err
+			// Check the budget for the entire cached result before
+			// materializing any proof or changing the call.
+			if len(candidates) > g.Remaining(limit) {
+				return ir.ErrEvidenceLimit
+			}
+			for _, candidate := range candidates {
+				if err := g.BindCall(site, limit, candidate.Binding()); err != nil {
+					return err
+				}
 			}
 			site.Gap = ""
 		}
@@ -60,73 +76,50 @@ func (r *callbackResolver) dispatch(paths []string, limit int) error {
 	return r.ctx.Err()
 }
 
-func (r *callbackResolver) input(path string, expr ir.ValueExpr) ([]ir.UseBinding, error) {
+func (r *callbackSources) input(path string, expr ir.ValueExpr) callbackRead {
 	q := callbackRead{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
 	if expr.Op != ir.CallResult {
 		q.key = expr.Name
 		q.owner = r.owners[ir.SourceLocation{Path: path, Span: expr.Selector}]
 		if q.key == "" || !q.owner.IsDeclaration() {
-			return nil, nil
+			return callbackRead{}
 		}
 	}
-	return r.resolve(q)
+	return q
 }
 
-func (r *callbackResolver) resolve(q callbackRead) ([]ir.UseBinding, error) {
-	if q.End == 0 || r.unsafe[q.SourceLocation] {
-		return nil, nil
-	}
-	if proofs, ok := r.resolved[q]; ok {
-		return proofs, nil
-	}
-	if err := r.ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := r.graph.ChargeFlow(1); err != nil {
-		return nil, err
-	}
-	// A forwarding cycle supplies no independent value.
-	r.resolved[q] = nil
-	proofs, err := r.trace(q)
-	r.resolved[q] = proofs
-	return proofs, err
-}
+type callbackSource = ir.CallbackSource[callbackRead]
 
-func (r *callbackResolver) trace(q callbackRead) ([]ir.UseBinding, error) {
+func (r *callbackSources) read(q callbackRead) (callbackSource, error) {
 	g := r.graph
 	if inputs := g.ParameterInputs[q.SourceLocation]; len(inputs) > 0 {
-		return r.incoming(q, inputs)
+		return callbackSource{Kind: ir.CallbackArguments, Arguments: inputs}, nil
 	}
 	v := g.Scope.Files[q.Path].Values
 	expr := v.Values[q.Span]
 	if expr.Op == ir.AliasValue {
 		source := q
 		source.Span = expr.Input
-		proofs, err := r.resolve(source)
-		// Keep the written initializer as evidence when its alias names
-		// a function. Forwarded arguments retain their caller's location.
-		if q.key == "" && len(proofs) == 1 && proofs[0].Basis == "callable_binding" {
-			proof := proofs[0]
-			proof.Location = &q.SourceLocation
-			return []ir.UseBinding{proof}, nil
+		if q.key == "" {
+			return callbackSource{Kind: ir.CallbackAlias, At: q.SourceLocation, Next: source}, nil
 		}
-		return proofs, err
+		return callbackSource{Kind: ir.CallbackForward, Next: source}, nil
 	}
 	if q.key != "" {
 		if expr.Op != ir.ObjectValue || r.owners[q.SourceLocation] != q.owner {
-			return nil, nil
+			return callbackSource{}, nil
 		}
 		// +spec=An omitted field of a complete keyed literal is a known
 		// zero value. An unknown input prevents the entire join.
 		// +link=component://docs/analysis.md#跨函数值流
 		field, ok := v.Literals[q.Span].Fields[q.key]
 		if !ok {
-			return []ir.UseBinding{}, nil
+			return callbackSource{Kind: ir.CallbackEmpty}, nil
 		}
-		return r.resolve(callbackRead{SourceLocation: ir.SourceLocation{Path: q.Path, Span: field.Value}})
+		return callbackSource{Kind: ir.CallbackForward, Next: callbackRead{SourceLocation: ir.SourceLocation{Path: q.Path, Span: field.Value}}}, nil
 	}
 	if expr.Op == ir.MemberValue {
-		return r.input(q.Path, expr)
+		return callbackSource{Kind: ir.CallbackForward, Next: r.input(q.Path, expr)}, nil
 	}
 	var target ir.Ref
 	switch expr.Op {
@@ -140,37 +133,7 @@ func (r *callbackResolver) trace(q callbackRead) ([]ir.UseBinding, error) {
 		}
 	}
 	if !target.IsDeclaration() {
-		return nil, nil
+		return callbackSource{}, nil
 	}
-	return []ir.UseBinding{{Target: target, Confidence: ir.Constrained, Basis: "callable_binding", Location: &q.SourceLocation}}, nil
-}
-
-// +spec=Forwarding preserves the original caller's evidence. Only a
-// locally bound function acquires the current argument as its source.
-// +link=component://docs/analysis.md#跨函数值流
-func (r *callbackResolver) incoming(q callbackRead, inputs []ir.ArgumentBinding) ([]ir.UseBinding, error) {
-	out := []ir.UseBinding{}
-	for _, input := range inputs {
-		// Rejected calls supply no operands. Unknown operands still
-		// prevent a complete callback join.
-		if r.applications[input.Site].validity == callRejected {
-			continue
-		}
-		at := input.Operand(r.graph)
-		q.SourceLocation = at
-		proofs, err := r.resolve(q)
-		if err != nil || proofs == nil {
-			return nil, err
-		}
-		if err := r.graph.ChargeFlow(len(proofs)); err != nil {
-			return nil, err
-		}
-		for _, proof := range proofs {
-			if proof.Basis == "callable_binding" {
-				proof.Confidence, proof.Basis, proof.Location = ir.Speculative, "callable_argument", &at
-			}
-			out = append(out, proof)
-		}
-	}
-	return out, nil
+	return callbackSource{Kind: ir.CallbackBinding, Target: target, At: q.SourceLocation}, nil
 }
