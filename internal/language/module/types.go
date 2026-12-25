@@ -22,5 +22,5 @@ func (v moduleBinder) heritageTargets(f ir.Facts, h ir.TypeRelation, limit int) 
 			eligible = append(eligible, t)
 		}
 	}
-	return uniqueBindingTargets(eligible), nil
+	return v.namespaces.UniqueBindingTargets(eligible), nil
 }

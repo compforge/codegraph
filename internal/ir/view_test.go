@@ -15,9 +15,11 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	ref := DeclarationRef(path, 0)
 	at := SourceLocation{Path: path, Span: Span{End: 3}}
 	file := Facts{Path: path, Source: []byte("run()"), LineStarts: []int{0}, Manifest: &Manifest{Name: "app"},
-		Calls: []Call{{Name: "run", Span: at.Span}}, DeclarationGroups: [][]int{{0, 1}}}
+		Calls: []Call{{Name: "run", Span: at.Span}}, Declarations: make([]Declaration, 2), DeclarationGroups: [][]int{{0, 1}}}
 	x := NewIndex(map[string]Facts{path: file})
-	x.declareSymbols(file)
+	if err := x.declareSymbols(file); err != nil {
+		t.Fatal(err)
+	}
 	x.Entities[ref] = Entity{Ref: ref, Binding: &ModuleBinding{LocalName: "run"}, Location: &at, NameLocation: &at, SignatureLocation: &at, Comments: []Comment{{Text: "comment"}}, Documentation: []Documentation{{Text: "doc"}}}
 	x.Add(Edge{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
 	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}

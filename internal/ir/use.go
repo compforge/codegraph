@@ -53,21 +53,24 @@ func (g *Graph) RecordUseGap(u *Use, gap Gap) {
 	u.gapID = len(g.Gaps)
 }
 
-// +spec=Multiple proofs for one declaration do not make the use ambiguous.
-// +link=component://docs/compiler.md#仓内依赖与分析边界
-func (u *Use) Resolve(origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
+// +spec=Multiple declarations or proofs of one symbol resolve a single use.
+// +link=component://docs/ir.md#声明与符号身份
+func (u *Use) Resolve(x *Index, origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
 	if len(u.Bindings) > 0 {
-		origin, status = pkg.OriginRepository, pkg.StatusResolved
-		for _, b := range u.Bindings[1:] {
-			if b.Target != u.Bindings[0].Target {
-				status = pkg.StatusAmbiguous
-				break
-			}
-		}
+		origin, status = pkg.OriginRepository, x.repositoryStatus(u.Bindings)
 	} else if origin.OutsideRepository() {
 		status = pkg.StatusResolved
 	}
 	u.Resolution = pkg.Resolution{Origin: origin, Status: status}
+}
+
+func (x *Index) repositoryStatus(bindings []UseBinding) pkg.ResolutionStatus {
+	for _, b := range bindings[1:] {
+		if !x.sameTarget(bindings[0].Target, b.Target) {
+			return pkg.StatusAmbiguous
+		}
+	}
+	return pkg.StatusResolved
 }
 
 // ResolutionCounts measures semantic uses before publication limits and

@@ -93,17 +93,10 @@ func (a Config) Compile(ctx context.Context, scope ir.BuildScope) (*Result, erro
 	if err != nil {
 		return nil, err
 	}
-	x := g.Index
-	for _, edge := range x.Edges {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		_, source := x.Entities[edge.Source]
-		_, target := x.Entities[edge.Target]
-		if !source || !target {
-			return nil, fmt.Errorf("analysis relation has unregistered endpoint: kind=%s path=%s start=%d", edge.Kind, edge.Path, edge.Span.Start)
-		}
+	if err := g.Verify(ctx); err != nil {
+		return nil, err
 	}
+	x := g.Index
 	stats := pkg.AnalysisReport{
 		Entities: len(x.Entities), Relations: len(x.Edges), Evidence: x.EvidenceCount,
 		TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps, Resolutions: g.ResolutionCounts(),

@@ -42,7 +42,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 						b.Targets = append(b.Targets, t)
 					}
 				}
-				b.Targets = ir.UniqueBindingTargets(b.Targets)
+				b.Targets = g.Index.UniqueBindingTargets(b.Targets)
 			} else if call.Receiver != "" {
 				b.Basis = "imported_function"
 			}

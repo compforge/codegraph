@@ -144,7 +144,9 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 			return err
 		}
 		f := x.Files[p]
-		x.declareSymbols(f)
+		if err := x.declareSymbols(f); err != nil {
+			return err
+		}
 		x.addModuleItems(f)
 		ref := DocumentRef(p)
 		if f.Gitlink != "" {

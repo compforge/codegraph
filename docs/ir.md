@@ -19,6 +19,36 @@
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
 
+## 声明与符号身份
+
+例如 `item.ts` 中两段 `export interface Item` 分别声明 `title` 和 `id`。
+`app.ts` 导入 `Item` 后，`run(v: Item)` 的类型注解使用了一个符号，导航时需要找到两段声明。
+
+| 概念 | 本轮身份 | 负责的事实 |
+|---|---|---|
+| [Declaration](../internal/ir/facts.go) | `DeclarationRef(文件路径, 声明序号)` | 一个源码声明及其名称、范围与词法归属，作为导航和证据端点 |
+| [Symbol](../internal/ir/symbols.go) | `SymbolID.Anchor` 取声明组的首个 Ref，独立声明以自身为锚点 | 一个逻辑目标和它的全部声明，供绑定判等、具名类型和成员查找使用 |
+| [Use](../internal/ir/use.go) | 文件路径、语法表与原始序号 | 一次使用及其所属声明、直接导入项、解析状态和逐条绑定证据 |
+
+[TypeScript 前端](../internal/language/adapters/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
+`Facts.DeclarationGroups`。[Index](../internal/ir/entities.go) 登记声明时建立反向索引。
+不同作用域的同名接口仍然独立。查找 `v.title` 时先查所有声明的直接成员，再沿基类查找，
+因此一段声明里的直接属性可以遮蔽另一段引入的继承属性。
+
+在每个查找空间内，绑定按逻辑目标判定歧义，导入项、导出项等独立实体沿用各自的 Ref。
+到达同一 Ref 的多条路径取最强证据。不同声明分别保留置信度和预算开销，共用符号不会补强较弱的路径。
+同一位置的多个 `exact` 目标只有指向不同实体时才构成 `conflicting_binding`。
+
+在[跨文件示例](../tests/semantics/symbol_identity_test.go)中，O1 和 O2 都记录一次已解析的跨文件类型使用。
+`TypeUse` 的 `binds_to` 指向本地导入项，`run` 的两条 `uses_type` 分别指向原始接口声明。
+通过相对路径直接导入时，若 checker 确认同一符号的所有声明都是该模块内的接口，
+显式注解下唯一的直接数据属性可以获得 `exact` 读取证据。转导出、混合声明和继承属性不适用这条规则。
+
+声明组至少含两个有效序号，每个序号只能出现一次。注册时拒绝越界、重复或交叠的声明组。
+[Graph.Verify](../internal/ir/verify.go) 在交出只读视图前核对符号锚点和反向索引、使用位置、绑定目标和关系端点，
+并检查仓内解析状态是否与独立目标数一致。外部和内建使用没有仓内绑定。
+校验只检查分析计划保留的事实，允许未解析使用和空角色集合。失败或取消时不发布本轮结果。
+
 ## 分支与路径条件
 
 [StructuredFlow](../internal/ir/structured_flow.go) 属于 `Facts`。第一项是模块，后续各项是独立执行的函数或类体。
@@ -37,7 +67,7 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 ## 共享索引
 
-[Compile](../internal/pass/pipeline/compiler.go) 完成所有阶段并检查关系端点后，返回本轮统计和 [ir.View](../internal/ir/view.go)。
+[Compile](../internal/pass/pipeline/compiler.go) 完成所有阶段并通过 [IR 校验](#声明与符号身份)后，返回本轮统计和 [ir.View](../internal/ir/view.go)。
 视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
 按文件遍历 `Uses` 可以检查全部使用，通过 `Syntax` 读取原文位置。`UseSpans` 只扫描指定文件的范围，
 命中后再用 `Use` 复制该条记录和分析时关联的诊断。扫描返回的编号仅在当前视图的该文件内有效，
@@ -72,10 +102,6 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 或合成实体。路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
 不同种类或源码位置的边分别保留。同一条边可以有多份独立证据。语言阶段提供单条贡献时可用
 内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
-
-以同一词法作用域内的两段 TypeScript `interface Item` 为例。两段声明共用一个 `SymbolID`，
-各自保留声明位置。解析 `item.title` 时先在所有直接声明里查找 `title`，找不到才沿基类查找。
-这样一段声明里的直接属性可以遮蔽另一段声明引入的继承属性。不同作用域里的同名接口保持独立。
 
 ## 表达式、值、类型与绑定
 

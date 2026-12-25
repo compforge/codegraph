@@ -1,5 +1,7 @@
 package ir
 
+import "fmt"
+
 // SymbolID identifies a logical symbol inside a snapshot. Its anchor is a
 // declaration for navigation, not the complete set of contributing sites.
 type SymbolID struct{ Anchor Ref }
@@ -18,18 +20,32 @@ func (x *Index) SymbolOf(r Ref) Symbol {
 	return Symbol{ID: SymbolID{Anchor: r}, Declarations: []Ref{r}}
 }
 
-func (x *Index) declareSymbols(f Facts) {
-	for _, group := range f.DeclarationGroups {
-		s := &Symbol{}
-		for _, i := range group {
-			s.Declarations = append(s.Declarations, DeclarationRef(f.Path, i))
+// +spec=Only declarations grouped by the frontend share a target. Keep the
+// original Ref for navigation, evidence, and independently named source items.
+// +link=component://docs/ir.md#声明与符号身份
+func (x *Index) sameTarget(a, b Ref) bool {
+	return a == b || x.SymbolOf(a).ID == x.SymbolOf(b).ID
+}
+
+func (x *Index) declareSymbols(f Facts) error {
+	for n, group := range f.DeclarationGroups {
+		if len(group) < 2 {
+			return fmt.Errorf("%s: declaration group %d has %d members", f.Path, n, len(group))
 		}
-		s.ID = SymbolID{Anchor: s.Declarations[0]}
 		if x.groups == nil {
 			x.groups = make(map[Ref]*Symbol)
 		}
-		for _, r := range s.Declarations {
-			x.groups[r] = s
+		s := &Symbol{ID: SymbolID{Anchor: DeclarationRef(f.Path, group[0])}, Declarations: make([]Ref, len(group))}
+		for j, i := range group {
+			r := DeclarationRef(f.Path, i)
+			if i < 0 || i >= len(f.Declarations) {
+				return fmt.Errorf("%s: declaration group %d has invalid ordinal %d", f.Path, n, i)
+			}
+			if x.groups[r] != nil {
+				return fmt.Errorf("%s: declaration group %d repeats ordinal %d", f.Path, n, i)
+			}
+			s.Declarations[j], x.groups[r] = r, s
 		}
 	}
+	return nil
 }

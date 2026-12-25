@@ -12,13 +12,8 @@ func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding,
 		targets, _, err := v.useImportTargets(f, r.Name, "", r.Span, allDeclarations)
 		return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
-	refs, confidence := v.lexicalReferenceTargets(f, r)
-	if len(refs) > 0 {
-		result := ir.ReferenceBinding{Basis: "lexical_binding"}
-		for _, ref := range refs {
-			result.Targets = append(result.Targets, bindingTarget{Ref: ref, Confidence: confidence})
-		}
-		return result, nil
+	if targets := v.lexicalReferenceTargets(f, r); len(targets) > 0 {
+		return ir.ReferenceBinding{Basis: "lexical_binding", Targets: targets}, nil
 	}
 	if _, state := f.Local(r); state == ir.NotApplicable {
 		space := valueDeclarations
@@ -56,7 +51,7 @@ func (v moduleBinder) enumMember(owner bindingTarget, name string) (ir.Reference
 			result.Targets = append(result.Targets, bindingTarget{Ref: target, Confidence: owner.Confidence})
 		}
 	}
-	result.Targets = ir.ConstrainAmbiguous(result.Targets)
+	result.Targets = v.namespaces.ConstrainAmbiguous(result.Targets)
 	return result, nil
 }
 

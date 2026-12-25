@@ -25,9 +25,9 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 			origin := f.TypeRelationOrigin(h)
 			switch {
 			case h.Blocked:
-				u.Resolve(pkg.OriginUnknown, pkg.StatusUnsupported)
+				u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnsupported)
 			case origin.OutsideRepository():
-				u.Resolve(origin, pkg.StatusResolved)
+				u.Resolve(g.Index, origin, pkg.StatusResolved)
 			default:
 				targets, err := lookup(f, h, limit)
 				if err != nil {
@@ -45,7 +45,7 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 					}
 					u.Bindings = append(u.Bindings, b)
 				}
-				u.Resolve(origin, pkg.StatusUnresolved)
+				u.Resolve(g.Index, origin, pkg.StatusUnresolved)
 				if len(targets) == 0 {
 					g.RecordUseGap(&u, ir.Gap{Resolution: u.Resolution, Path: path, Code: "unresolved_type_relation", Reference: h.Name, Relation: h.Kind, Span: h.Span})
 				}

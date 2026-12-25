@@ -8,5 +8,3 @@ type Issue = ir.Gap
 type bindingTarget = ir.BindingTarget
 
 var ErrEdgeLimit = ir.ErrEdgeLimit
-
-func uniqueBindingTargets(t []bindingTarget) []bindingTarget { return ir.UniqueBindingTargets(t) }

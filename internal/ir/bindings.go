@@ -2,7 +2,7 @@ package ir
 
 import "github.com/compforge/codegraph/pkg"
 
-func UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
+func (x *Index) UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 	out := make([]BindingTarget, 0, len(targets))
 	indexes := map[Ref]int{}
 	for _, target := range targets {
@@ -14,11 +14,20 @@ func UniqueBindingTargets(targets []BindingTarget) []BindingTarget {
 			out = append(out, target)
 		}
 	}
-	return ConstrainAmbiguous(out)
+	return x.ConstrainAmbiguous(out)
 }
 
-func ConstrainAmbiguous(out []BindingTarget) []BindingTarget {
-	if len(out) > 1 {
+func (x *Index) ambiguous(targets []BindingTarget) bool {
+	for i := 1; i < len(targets); i++ {
+		if !x.sameTarget(targets[0].Ref, targets[i].Ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func (x *Index) ConstrainAmbiguous(out []BindingTarget) []BindingTarget {
+	if x.ambiguous(out) {
 		for i := range out {
 			out[i].Confidence = out[i].Confidence.Weaker(Constrained)
 		}
@@ -127,7 +136,7 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 		}
 		out.callees[SourceLocation{Path: f.Path, Span: r.Span}] = len(out.Bindings)
 	}
-	b.State = TargetState(b.Targets)
+	b.State = out.Index.TargetState(b.Targets)
 	if b.State != Unresolved {
 		b.Reason = ""
 	}

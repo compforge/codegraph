@@ -79,10 +79,20 @@ func directSymbol(c *checker.Checker, id *ast.Node) *ast.Symbol {
 	}
 	m := c.GetSymbolAtLocation(imp.ModuleSpecifier())
 	target := c.GetAliasedSymbol(s)
-	if m != nil && len(m.Declarations) == 1 && target != nil && len(target.Declarations) == 1 && m.Declarations[0] == ast.GetSourceFileOfNode(target.Declarations[0]).AsNode() {
-		return target
+	if m == nil || len(m.Declarations) != 1 || target == nil || len(target.Declarations) == 0 {
+		return nil
 	}
-	return nil
+	// A split interface can prove an annotation only when every part belongs
+	// to the module imported here. Do not follow re-exports or mixed symbols.
+	for _, d := range target.Declarations {
+		if len(target.Declarations) > 1 && (!ast.IsTypeReferenceNode(id.Parent) || !ast.IsInterfaceDeclaration(d)) {
+			return nil
+		}
+		if m.Declarations[0] != ast.GetSourceFileOfNode(d).AsNode() {
+			return nil
+		}
+	}
+	return target
 }
 
 // A local alias can hide a configured import or a computed type. Check
