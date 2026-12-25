@@ -80,50 +80,40 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 	return c
 }
 
-// Result separates the completed semantic facts from per-run diagnostics and costs.
-type Result struct {
-	IR       ir.View
-	Analysis pkg.AnalysisReport
-}
-
-// Compile finishes analysis and checks every endpoint before handing the
-// result to any consumer. Only passes have access to the working graph.
-func (a Config) Compile(ctx context.Context, scope ir.BuildScope) (*Result, error) {
-	g, err := a.compile(ctx, scope)
-	if err != nil {
-		return nil, err
-	}
-	if err := g.Verify(ctx); err != nil {
-		return nil, err
-	}
-	x := g.Index
-	stats := pkg.AnalysisReport{
-		Entities: len(x.Entities), Relations: len(x.Edges), Evidence: x.EvidenceCount,
-		TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps, Resolutions: g.ResolutionCounts(),
-	}
-	for _, omitted := range g.OmittedMemberReads {
-		stats.OmittedMemberReads += len(omitted)
-	}
-	return &Result{IR: g.View(), Analysis: stats}, nil
-}
-
-func (a Config) compile(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
+// Begin runs through the last language pass. No adapter state is needed to finish.
+func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
 	c := a.start(scope)
-	for _, phase := range c.pipeline() {
+	if err := c.run(ctx, c.prefix()); err != nil {
+		return nil, err
+	}
+	return c.Graph, nil
+}
+
+// Finish completes a fresh or restored graph before any backend can read it.
+func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
+	c := compilation{Graph: g, limits: limits}
+	if err := c.run(ctx, c.suffix()); err != nil {
+		return err
+	}
+	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)
+	return g.Verify(ctx)
+}
+
+func (c *compilation) run(ctx context.Context, phases []phase) error {
+	for _, phase := range phases {
 		for _, p := range phase.passes {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return err
 			}
 			if err := p.run(ctx); err != nil {
-				return nil, fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+				return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
 			}
 			if err := c.check(ctx); err != nil {
-				return nil, fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+				return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
 			}
 		}
 	}
-	c.Gaps = append(c.Gaps, c.Index.Conflicts()...)
-	return c.Graph, nil
+	return ctx.Err()
 }
 
 func (c *compilation) check(ctx context.Context) error {

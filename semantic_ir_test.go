@@ -21,9 +21,19 @@ import (
 // publication, source queries and all three levels, without running a parser.
 // +link=component://docs/ir.md#跨进程复用
 func TestSemanticIRRoundTrip(t *testing.T) {
-	if os.Getenv("CODEGRAPH_IR_CHILD") == "1" {
+	if stage := os.Getenv("CODEGRAPH_IR_CHILD"); stage != "" {
 		parseObserver = func(name string) { t.Errorf("unexpected parse of %s", name) }
 		defer func() { parseObserver = nil }()
+		if stage == "resume" {
+			s, err := ResumeSemanticIR(t.Context(), os.Stdin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("result", encodeIR(t, s), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
 		s, err := DecodeSemanticIR(t.Context(), os.Stdin)
 		if err != nil {
 			t.Fatal(err)
@@ -32,7 +42,7 @@ func TestSemanticIRRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile("result.json", publicationBytes(t, g, s.view), 0600); err != nil {
+		if err := os.WriteFile("result", publicationBytes(t, g, s.view), 0600); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -49,6 +59,9 @@ export function render(
 	docs := []Document{
 		{Path: "model/item.ts", Content: []byte("export interface Item { title:string }\nexport interface Item { id:number }")},
 		{Path: "src/run.ts", Content: []byte(src)},
+		{Path: "src/child.ts", Content: []byte("import {Base} from '../model/base'; export class Child extends Base {}")},
+		{Path: "model/base.ts", Content: []byte("export class Base {}")},
+		{Path: "src/closure.go", Content: []byte("package src\nfunc outer() func() int { x := 2; return func() int { return x } }")},
 		{Path: "api/job.ts", Content: []byte("export function run(fn:()=>void){fn()}")},
 		{Path: "app/main.ts", Content: []byte("import {run} from '../api/job'; function load(){}; export function main(){run(load)}")},
 		{Path: "src/view.html", Content: []byte("π")},
@@ -75,32 +88,45 @@ export function render(
 			}) {
 				t.Fatal("missing cross-file call evidence")
 			}
-			data := encodeIR(t, s)
-			exe, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSemanticIRRoundTrip$")
-			cmd.Dir = t.TempDir()
-			cmd.Env = append(os.Environ(), "CODEGRAPH_IR_CHILD=1")
-			cmd.Stdin = bytes.NewReader(data)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("reader: %v\n%s", err, output)
-			}
-			got, err := os.ReadFile(filepath.Join(cmd.Dir, "result.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
 			expected := publicationBytes(t, want, s.view)
-			if !bytes.Equal(expected, got) {
-				i := 0
-				for i < min(len(got), len(expected)) && got[i] == expected[i] {
-					i++
+			check := func(data []byte) {
+				t.Helper()
+				got := runIRChild(t, "publish", data)
+				if !bytes.Equal(expected, got) {
+					i := 0
+					for i < min(len(got), len(expected)) && got[i] == expected[i] {
+						i++
+					}
+					t.Fatalf("publication mismatch at %d: want %.240s, got %.240s", i, expected[i:], got[i:])
 				}
-				t.Fatalf("publication mismatch at %d: want %.240s, got %.240s", i, expected[i:], got[i:])
+			}
+			check(encodeIR(t, s))
+			if level != O0 {
+				check(runIRChild(t, "resume", writeCheckpoint(t, "roundtrip", docs, opts)))
 			}
 		})
 	}
+}
+
+// Each child sees only its input artifact and an empty working directory.
+func runIRChild(t *testing.T, stage string, data []byte) []byte {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestSemanticIRRoundTrip$")
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "CODEGRAPH_IR_CHILD="+stage)
+	cmd.Stdin = bytes.NewReader(data)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", stage, err, output)
+	}
+	got, err := os.ReadFile(filepath.Join(cmd.Dir, "result"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func encodeIR(t *testing.T, s *SemanticIR) []byte {
@@ -273,7 +299,11 @@ func TestSemanticIRAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, source := range []*SemanticIR{s, restored} {
+			resumed, err := ResumeSemanticIR(t.Context(), bytes.NewReader(writeCheckpoint(t, "admission", tc.docs, tc.opts)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, source := range []*SemanticIR{s, restored, resumed} {
 				got, err := source.Publish(t.Context(), nil)
 				if err != nil {
 					t.Fatal(err)

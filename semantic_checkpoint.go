@@ -1,0 +1,86 @@
+package codegraph
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/pass/pipeline"
+)
+
+const checkpointMagic = "CodeGraph Before RefineUses\x00\x01"
+
+type checkpointHeader struct {
+	Metadata artifactHeader
+	Level    AnalysisLevel // Empty batches have no level in the public report.
+	Limits   AnalysisLimits
+}
+
+// WriteSemanticCheckpoint runs O1 or O2 through language refinement and writes
+// a trusted, source-bearing checkpoint. Discard partial output on error.
+// +spec=No shared role refinement, dependency finalization or publication runs here.
+// +link=component://docs/ir.md#恢复依赖分析
+func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, documents []Document, opts Options) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	b, err := documentBuilder(snapshot, documents, opts)
+	if err != nil {
+		return err
+	}
+	if b.opts.Level == O0 {
+		return fmt.Errorf("semantic checkpoint requires O1 or O2")
+	}
+	pending, err := b.beginDocuments(ctx, documents)
+	if err != nil {
+		return err
+	}
+	h := checkpointHeader{Metadata: pending.input.header(), Level: b.opts.Level, Limits: b.opts.Analysis}
+	return writeArtifact(ctx, w, checkpointMagic, h, pending.graph.View())
+}
+
+// ResumeSemanticIR finishes one trusted checkpoint without reading workspace
+// files or invoking language adapters. Encode the result for later publication.
+// +spec=Resuming uses the original plan, evidence and remaining analysis budgets.
+// +link=component://docs/ir.md#恢复依赖分析
+func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
+	var h checkpointHeader
+	reader, dec, err := readHeader(ctx, r, checkpointMagic, &h)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.check(); err != nil {
+		return nil, err
+	}
+	limits := h.Limits.irLimits()
+	g, err := ir.DecodeCheckpoint(ctx, dec, pipeline.Plan(h.Level), limits)
+	if err != nil {
+		return nil, fmt.Errorf("decode semantic checkpoint: %w", err)
+	}
+	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+		return nil, err
+	}
+	pending := pendingAnalysis{graph: g, limits: limits, input: h.Metadata.Input}
+	return pending.finish(ctx)
+}
+
+func (h checkpointHeader) check() error {
+	p := h.Metadata.Input
+	r, l := p.Report, h.Limits
+	a := r.Analysis
+	if (h.Level != O1 && h.Level != O2) || (a.Level != "" && a.Level != h.Level) ||
+		r.Materials.Submitted != r.Materials.Accepted+r.Materials.Excluded+r.Materials.Failed ||
+		r.Materials.Excluded < 0 || r.Materials.Failed < 0 ||
+		a.Entities != 0 || a.Relations != 0 || a.Evidence != 0 || len(a.Resolutions) != 0 {
+		return fmt.Errorf("invalid semantic checkpoint stage or report")
+	}
+	if l.Entities <= 0 || l.Relations <= 0 || l.Evidence <= 0 || l.RawUses <= 0 || l.Uses <= 0 ||
+		l.TypeSteps <= 0 || l.FlowSteps <= 0 || l.SelectionSteps != p.SelectionSteps ||
+		a.Duration < 0 || a.RawUses < 0 || a.RawUses > l.RawUses || a.Uses < 0 || a.Uses > l.Uses ||
+		a.TypeSteps < 0 || a.TypeSteps > l.TypeSteps || a.FlowSteps < 0 || a.FlowSteps > l.FlowSteps ||
+		a.OmittedMemberReads < 0 {
+		return fmt.Errorf("invalid semantic checkpoint budgets or counts")
+	}
+	return nil
+}

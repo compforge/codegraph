@@ -23,7 +23,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 	config := Config{Plan: ir.AnalysisPlan{StructureOnly: true}, Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}, Lookup: func(string) adapters.Adapter {
 		return adapters.Adapter{Passes: func() pass.Plan { t.Fatal("initialized analysis during O0"); return pass.Plan{} }}
 	}}
-	if _, err := config.Compile(t.Context(), scope); err != nil {
+	if _, err := config.compile(t.Context(), scope); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -286,4 +286,12 @@ func TestCallsOnlyAdapter(t *testing.T) {
 func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup Lookup) (*ir.Graph, error) {
 	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
 	return config.compile(ctx, scope)
+}
+
+func (a Config) compile(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
+	g, err := a.Begin(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	return g, Finish(ctx, g, a.Limits)
 }

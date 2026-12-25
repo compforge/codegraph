@@ -42,7 +42,17 @@ func (g *Graph) verifyArtifact(ctx context.Context) error {
 					return fmt.Errorf("%s: gap %d does not belong to use %d", path, u.GapID, u.Ordinal)
 				}
 			}
+			if u.Form == pkg.Decorates && (u.Decorated < -1 || u.Decorated >= len(f.Declarations)) {
+				return fmt.Errorf("%s: invalid decorated declaration %d", path, u.Decorated)
+			}
 			for _, b := range u.Bindings {
+				const roles = RoleRead | RoleWrite | RoleType | RoleCall | RoleCapture | RoleResource | RoleDecorator
+				if b.Roles&^roles != 0 ||
+					(u.Form == pkg.UsesResource && b.Roles != RoleResource) ||
+					(u.Form != pkg.UsesResource && b.Roles&RoleResource != 0) ||
+					(b.Roles&RoleDecorator != 0 && u.Form != pkg.Decorates) {
+					return fmt.Errorf("%s: invalid roles for use %d", path, u.Ordinal)
+				}
 				if !x.validLocation(b.Location) || !b.Confidence.Valid() {
 					return fmt.Errorf("%s: invalid proof for use %d", path, u.Ordinal)
 				}
@@ -80,7 +90,15 @@ func (g *Graph) verifyArtifact(ctx context.Context) error {
 			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
 		}
 		var strongest Confidence
+		seen := make(map[proofKey]bool)
 		for _, proof := range e.Evidence {
+			if len(e.Evidence) > 1 {
+				key := proofIdentity(proof)
+				if seen[key] {
+					return fmt.Errorf("duplicate evidence for edge %d", i)
+				}
+				seen[key] = true
+			}
 			if !x.validLocation(proof.Location) || !proof.Confidence.Valid() {
 				return fmt.Errorf("invalid evidence for edge %d", i)
 			}

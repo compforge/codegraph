@@ -81,11 +81,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
 	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": *facts.raw}, "")
 	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-	model, err := config.Compile(ctx, scope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	index := model.IR
+	index := compileView(t, config, scope)
 	entities := map[ir.Ref]ir.Entity{}
 	for ref := range index.Entities() {
 		entities[ref] = index.Entity(ref)
@@ -159,11 +155,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
 			}
 			config := pipeline.Config{Plan: plan, Lookup: language.Lookup, Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, FlowSteps: 10000, TypeSteps: 10000}}
-			model, err := config.Compile(ctx, scope)
-			if err != nil {
-				t.Fatal(err)
-			}
-			index := model.IR
+			index := compileView(t, config, scope)
 			// A call remains inspectable even when its local initializer is
 			// folded and its navigation node is excluded from the graph.
 			const path = "web/app.ts"
@@ -484,11 +476,7 @@ function local(){ interface Item { other:string } }`)
 		}
 		scope, _ := language.Prepare(ir.NewBuildScope(files, ""), ir.AnalysisPlan{})
 		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-		model, err := config.Compile(t.Context(), scope)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return model.IR
+		return compileView(t, config, scope)
 	}
 	find := func(m ir.View) ir.ReferenceBinding {
 		t.Helper()
@@ -666,4 +654,16 @@ func TestPublishedRelationIDs(t *testing.T) {
 	if !seen[Calls] || !seen[BindsTo] || !seen[InDirectory] {
 		t.Fatalf("missing relation coverage: %v", seen)
 	}
+}
+
+func compileView(t *testing.T, config pipeline.Config, scope ir.BuildScope) ir.View {
+	t.Helper()
+	g, err := config.Begin(t.Context(), scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pipeline.Finish(t.Context(), g, config.Limits); err != nil {
+		t.Fatal(err)
+	}
+	return g.View()
 }

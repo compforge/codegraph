@@ -57,10 +57,37 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 语法表和边保持原序，确保同一位置的多次使用各自关联正确的诊断和边。
 解码时校验路径、范围、引用和表下标，重建行表和符号反向索引，供位置查询和发布共享。
 文档和祖先目录的标签、语言回退值以及解析失败信息随产物保存。恢复无需源码目录、语言 SDK、标签回调或运行时缓存。
-产物不包含最终公共图，不能从分析中途继续执行 Pass。
+完整产物由 `DecodeSemanticIR` 读取，发布时生成公共图。
 
-**产物含已接纳文档的源字节，请按源码保护。** v1 使用带版本头的 Go gob 格式，仅用于可信来源和匹配版本的读写端。
+**完整产物和检查点都含已接纳文档的源字节，请按源码保护。** 两者使用带阶段和版本头的 Go gob 格式，仅用于可信来源和匹配版本的读写端。
 未知版本、数据截断或校验失败会返回错误。编码失败时应丢弃已写出的部分内容。
+
+## 恢复依赖分析
+
+需要在另一个进程中完成依赖分析时，用 [`WriteSemanticCheckpoint`](../semantic_checkpoint.go) 保存所有语言完成
+`Refine` 后的检查点。检查点保留每个 Use 的候选、证据和未解析状态。例如 Go 的 `Item{N: remote}` 中，语言 Pass 已标记
+`Item` 的类型用途，另一个文件中声明的 `remote` 由恢复后的共享 Pass 标记为读取。
+
+```go
+// 第一个进程写入检查点。默认级别为 O2，也可以指定 O1。
+func checkpoint(ctx context.Context, w io.Writer, snapshot string, docs []codegraph.Document) error {
+    return codegraph.WriteSemanticCheckpoint(ctx, w, snapshot, docs, codegraph.Options{})
+}
+
+// 第二个进程从检查点恢复，写出完整的 Semantic IR，供第三个进程用上面的 publish 发布。
+func resume(ctx context.Context, r io.Reader, w io.Writer) error {
+    analyzed, err := codegraph.ResumeSemanticIR(ctx, r)
+    if err != nil {
+        return err
+    }
+    return analyzed.Encode(ctx, w)
+}
+```
+
+`ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算运行[共享依赖分析](pass.md#编译顺序)。
+恢复时按已有边的顺序重建索引并统计已用证据。显式继承子句的导航记录复用原边，新增边和证据各自占用预算。
+取消、校验失败或超限时丢弃本轮结果，可以重新读取检查点。修改分析级别或预算需要重新生成检查点。
+`O0` 仅构建声明结构，写入检查点会返回错误，可直接用 `Compile` 生成完整产物。
 
 ## 声明与符号身份
 

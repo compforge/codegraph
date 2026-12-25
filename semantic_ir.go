@@ -48,11 +48,18 @@ func Compile(ctx context.Context, snapshot string, documents []Document, opts Op
 	if err != nil {
 		return nil, err
 	}
+	pending, err := b.beginDocuments(ctx, documents)
+	if err != nil {
+		return nil, err
+	}
+	return pending.finish(ctx)
+}
+
+func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pendingAnalysis, error) {
 	// An empty admission returns the initial Builder result without running
 	// any stages. Its report has no analysis level, even with an explicit Level.
 	if len(documents) == 0 {
-		view := ir.NewGraph(ir.BuildScope{}, ir.Limits{}).View()
-		return &SemanticIR{view: view, input: b.opts.publicationInput(b.Report())}, nil
+		return &pendingAnalysis{graph: ir.NewGraph(ir.BuildScope{}, ir.Limits{}), input: b.opts.publicationInput(b.Report())}, nil
 	}
 	session, err := b.documentSession()
 	if err != nil {
@@ -61,7 +68,7 @@ func Compile(ctx context.Context, snapshot string, documents []Document, opts Op
 	if err := session.stageBatch(ctx, documents); err != nil {
 		return nil, err
 	}
-	s, err := b.compilation(b.documents, b.failures).analyze(ctx)
+	s, err := b.compilation(b.documents, b.failures).begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -138,60 +145,78 @@ func (s *SemanticIR) Encode(ctx context.Context, w io.Writer) error {
 	if s == nil || s.input.Report.Snapshot == "" {
 		return fmt.Errorf("missing semantic IR")
 	}
-	if _, err := io.WriteString(w, semanticIRHeader); err != nil {
+	return writeArtifact(ctx, w, semanticIRHeader, s.input.header(), s.view)
+}
+
+func (p publicationInput) header() artifactHeader {
+	return artifactHeader{Input: p, HasKindFilter: p.Policy.NodeKinds != nil}
+}
+
+func writeArtifact(ctx context.Context, w io.Writer, magic string, header any, view ir.View) error {
+	if _, err := io.WriteString(w, magic); err != nil {
 		return err
 	}
 	enc := gob.NewEncoder(w)
-	if err := enc.Encode(artifactHeader{Input: s.input, HasKindFilter: s.input.Policy.NodeKinds != nil}); err != nil {
+	if err := enc.Encode(header); err != nil {
 		return fmt.Errorf("encode semantic IR metadata: %w", err)
 	}
-	return s.view.Encode(ctx, enc)
+	return view.Encode(ctx, enc)
 }
 
 // DecodeSemanticIR reads one complete, trusted artifact from the same format
 // version. It does not access the workspace or invoke language adapters.
 func DecodeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	reader := bufio.NewReader(r)
-	var magic [len(semanticIRHeader)]byte
-	if _, err := io.ReadFull(reader, magic[:]); err != nil {
-		return nil, fmt.Errorf("read semantic IR header: %w", err)
-	}
-	if string(magic[:]) != semanticIRHeader {
-		return nil, fmt.Errorf("unsupported semantic IR format or version")
-	}
-	dec := gob.NewDecoder(reader)
 	var h artifactHeader
-	if err := dec.Decode(&h); err != nil {
-		return nil, fmt.Errorf("decode semantic IR metadata: %w", err)
-	}
-	if !h.HasKindFilter && h.Input.Policy.NodeKinds != nil {
-		return nil, fmt.Errorf("inconsistent semantic IR kind filter")
-	}
-	if h.HasKindFilter && h.Input.Policy.NodeKinds == nil {
-		h.Input.Policy.NodeKinds = []NodeKind{}
+	reader, dec, err := readHeader(ctx, r, semanticIRHeader, &h)
+	if err != nil {
+		return nil, err
 	}
 	view, err := ir.DecodeView(ctx, dec)
 	if err != nil {
 		return nil, fmt.Errorf("decode semantic IR: %w", err)
 	}
-	if _, err := reader.ReadByte(); err != io.EOF {
-		if err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("trailing semantic IR data")
-	}
-	s := &SemanticIR{view: view, input: h.Input}
-	if err := s.checkInput(ctx); err != nil {
+	if err := h.checkInput(ctx, reader, view); err != nil {
 		return nil, err
 	}
-	return s, nil
+	return &SemanticIR{view: view, input: h.Input}, nil
 }
 
-func (s *SemanticIR) checkInput(ctx context.Context) error {
-	p := &s.input
+func readHeader(ctx context.Context, r io.Reader, magic string, header any) (*bufio.Reader, *gob.Decoder, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	reader := bufio.NewReader(r)
+	data := make([]byte, len(magic))
+	if _, err := io.ReadFull(reader, data); err != nil {
+		return nil, nil, fmt.Errorf("read semantic IR header: %w", err)
+	}
+	if string(data) != magic {
+		return nil, nil, fmt.Errorf("unsupported semantic IR stage, format or version")
+	}
+	dec := gob.NewDecoder(reader)
+	if err := dec.Decode(header); err != nil {
+		return nil, nil, fmt.Errorf("decode semantic IR metadata: %w", err)
+	}
+	return reader, dec, nil
+}
+
+func (h *artifactHeader) checkInput(ctx context.Context, reader *bufio.Reader, view ir.View) error {
+	if _, err := reader.ReadByte(); err != io.EOF {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("trailing semantic IR data")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p := &h.Input
+	if !h.HasKindFilter && p.Policy.NodeKinds != nil {
+		return fmt.Errorf("inconsistent semantic IR kind filter")
+	}
+	if h.HasKindFilter && p.Policy.NodeKinds == nil {
+		p.Policy.NodeKinds = []NodeKind{}
+	}
 	r := p.Report
 	empty := r.Materials == (MaterialReport{}) && len(p.Failures) == 0 && r.Analysis.Level == ""
 	if r.Snapshot == "" || (!empty && r.Analysis.Level != O0 && r.Analysis.Level != O1 && r.Analysis.Level != O2) ||
@@ -199,12 +224,12 @@ func (s *SemanticIR) checkInput(ctx context.Context) error {
 		p.MaxQueryHops <= 0 || p.MaxResultRows <= 0 || p.MaxResultBytes <= 0 || p.QueryTimeout <= 0 {
 		return fmt.Errorf("invalid semantic IR metadata or budgets")
 	}
-	if r.Materials.Accepted != len(r.Documents) || !slices.Equal(r.Documents, slices.Sorted(s.view.Paths())) {
+	if r.Materials.Accepted != len(r.Documents) || !slices.Equal(r.Documents, slices.Sorted(view.Paths())) {
 		return fmt.Errorf("inconsistent semantic IR document list")
 	}
 	documents := make(map[string]Document, len(r.Documents)+len(p.Failures))
 	for _, name := range r.Documents {
-		f := s.view.File(name)
+		f := view.File(name)
 		documents[name] = Document{Path: name, Gitlink: f.Gitlink, Symlink: f.Symlink}
 	}
 	for name, d := range p.Failures {

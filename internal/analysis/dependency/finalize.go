@@ -2,6 +2,7 @@ package dependency
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"slices"
 
@@ -80,7 +81,11 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 	_, _, at := u.Syntax(f)
 	for _, b := range u.Bindings {
 		if u.IsHeritage() {
-			record(u.Form, x.EdgeID(heritageEdge(f.Path, at, u.UseSite, b)))
+			id, ok := x.EdgeID(heritageEdge(f.Path, at, u.UseSite, b))
+			if !ok {
+				return fmt.Errorf("%s: missing %s edge for clause %d", f.Path, u.Form, u.Ordinal)
+			}
+			record(u.Form, id)
 			continue
 		}
 		for kind := range kinds(b.Roles) {
@@ -94,7 +99,8 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 				return err
 			}
 			if navigation {
-				record(kind, x.EdgeID(e))
+				id, _ := x.EdgeID(e) // Add succeeded.
+				record(kind, id)
 			}
 		}
 	}

@@ -186,3 +186,13 @@ func TestHeritageIdentity(t *testing.T) {
 		t.Fatal(sites)
 	}
 }
+
+func TestFinalizeMissingHeritageEdge(t *testing.T) {
+	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends"}}}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+	g.Index.Add(ir.Edge{Kind: pkg.Declares, Path: f.Path, Confidence: ir.Exact})
+	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
+	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {
+		t.Fatal("missing clause linked to unrelated edge zero")
+	}
+}

@@ -854,7 +854,7 @@ export function unused() { return new Item() }`
 // Tests inspect intermediate facts at every pass boundary, including within phases.
 func (c *compilation) passes() []step {
 	var steps []step
-	for _, phase := range c.pipeline() {
+	for _, phase := range append(c.prefix(), c.suffix()...) {
 		steps = append(steps, phase.passes...)
 	}
 	return steps
@@ -867,7 +867,7 @@ func TestUseRefinementPasses(t *testing.T) {
 		c := startProgram(t, map[string]string{"a.go": "package p\nvar local = 0\nfunc get() int {return local + remote}", "b.go": "package p\nvar remote = 1"})
 		c.Plan = Plan(level)
 		var phases []string
-		for _, phase := range c.pipeline() {
+		for _, phase := range append(c.prefix(), c.suffix()...) {
 			phases = append(phases, phase.name)
 			if phase.name == "dependency finalization" && (len(phase.passes) != 1 || phase.passes[0].name != "finalize dependencies") {
 				t.Fatalf("finalization steps: %v", phase.passes)
@@ -902,7 +902,7 @@ func TestUseRefinementPasses(t *testing.T) {
 			if !slices.Equal(phases, []string{"declaration analysis"}) {
 				t.Fatal(phases)
 			}
-		} else if !slices.Equal(phases[len(phases)-3:], []string{"dependency discovery", "dependency refinement", "dependency finalization"}) {
+		} else if !slices.Equal(phases[len(phases)-4:], []string{"dependency discovery", "language refinement", "dependency refinement", "dependency finalization"}) {
 			t.Fatal(phases)
 		}
 	}
