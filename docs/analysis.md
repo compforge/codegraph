@@ -1131,11 +1131,12 @@ export function run() {
 TS / TSX 的 checker 在使用点选择成员。对直接调用的结果，适配器还会核对 checker 与名称绑定给出的函数身份。
 上例中，适配器沿 `const` 初始化值找到 `fetchItem`，核对签名的声明位置后采用 `save` 的选择。见[别名与冲突测试](../tests/semantics/ecmascript_checker_test.go)。
 
-[模块语言](../internal/language/module/calls.go)在调用分类后读取已选中的成员和名称。
-已知方法直接提供目标。其余调用按需追踪[函数值来源](../internal/language/module/callables.go)，
+[直接调用解析](pass.md#调用解析的证据)在调用分类后按需读取成员、接收者线索和函数值。
+[模块语言](../internal/language/module/calls.go)对已选中的方法直接提供声明。已知成员中的函数值只能取自该选择。
+普通名称及计算得到的操作数按需追踪[函数值来源](../internal/language/module/callables.go)，
 只在本轮分派中缓存结果。对 Python 的多条到达定义，沿 `ValueFlow.WriteSources` 找到每次赋值的右侧，
 所有分支都有依据时才合并并去重。遇到循环别名或未知来源就停止。
-[阶段测试](../internal/pass/pipeline/callable_values_test.go)覆盖完整和缺少导入文件的输入。每个最终目标只消耗一次调用证据预算。
+[阶段测试](../internal/pass/pipeline/callable_values_test.go)覆盖完整和缺少导入文件的输入。每条写入调用点的证明只消耗一次调用证据预算。
 
 Go 在声明顺序确定后，通过 `ValueFlow.FunctionLiterals` 将完整的函数表达式范围映射到声明。
 `CallableBinding` 保存调用点的目标，`Call.CalleeSpan()` 区分计算得到的被调用表达式与其内部的调用。
@@ -1652,6 +1653,9 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 
 ## 设计依据
 
+- LLVM 的 [CallBase](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/IR/InstrTypes.h#L1409-L1425)
+  分别提供调用操作数和可直接确定的函数。CodeGraph 还需保留源码中的词法绑定、候选及其独立证据，
+  由[下游分析](pass.md#调用解析的证据)判断能否沿唯一目标传播。
 - Clang 的 [emitCatchDispatchBlock](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/CodeGen/CGException.cpp#L981-L1044)
   依次测试处理分支，[EmitBranchThroughCleanup](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/lib/CodeGen/CGCleanup.cpp#L1119-L1175)
   记录跳转穿过清理作用域后的目的地。CodeGraph 在建图时区分处理分支与清理路径。

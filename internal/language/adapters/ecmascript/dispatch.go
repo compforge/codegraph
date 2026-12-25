@@ -66,8 +66,8 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if len(site.Targets) == 1 && site.Targets[0].Confidence != ir.Speculative && site.Targets[0].Target.IsDeclaration() {
-				r.calls[ir.SourceLocation{Path: path, Span: call.Span}] = site.Targets[0].Target
+			if target, ok := ir.SingleCallee(site.Targets); ok {
+				r.calls[ir.SourceLocation{Path: path, Span: call.Span}] = target
 			}
 		}
 	}

@@ -3,35 +3,18 @@ package golang
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/binding"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map[string]ir.Facts, methods *methodIndex, limit int) ([]ir.UseBinding, error) {
-	var proofs []ir.UseBinding
-
-	type proofKey struct {
-		Target     Ref
-		Basis      string
-		Confidence ir.Confidence
-	}
-	seen := map[proofKey]bool{}
-	add := func(target Ref, basis string, confidence ir.Confidence) error {
-		proof := proofKey{target, basis, confidence}
-		if seen[proof] {
-			return nil
-		}
-		if len(proofs) >= limit {
-			return ErrEdgeLimit
-		}
-		seen[proof] = true
-		proofs = append(proofs, ir.UseBinding{Target: target, Confidence: confidence, Basis: basis})
-		return nil
-	}
+func methodHints(ctx context.Context, g *ir.Graph, ns *NamespaceIndex, call ir.CallOperand, hints *binding.CallHints) error {
+	files := g.Scope.Files
+	f := files[call.Path]
 	// A typed selector uses the same lookup for calls, method values and
 	// result propagation. Failed selection must not fall back to a namesake.
 	var fallback []string
 	bindMethod := func(selector methodSelector) error {
-		selection := methods.graph.Selections[ir.SourceLocation{Path: f.Path, Span: selector.at}]
+		selection := g.Selections[ir.SourceLocation{Path: f.Path, Span: selector.at}]
 		// An unnamed interface can have a signature without a source
 		// member. Keep speculative candidates only for untyped operands.
 		if selector.allowName && len(selection.Members) == 0 && !selection.Known {
@@ -41,11 +24,7 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 			if files[m.Path].Declarations[m.Declaration].Kind != "method" {
 				continue
 			}
-			basis := "receiver_type"
-			if m.Inherited {
-				basis = "inherited_method"
-			}
-			if err := add(m.Ref, basis, ir.Constrained); err != nil {
+			if err := hints.Add(m, "receiver_type", ir.Constrained); err != nil {
 				return err
 			}
 		}
@@ -53,12 +32,12 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 	}
 	if !call.Blocked && call.Receiver != "" {
 		if err := bindMethod(methodSelector{at: call.NameSpan, name: call.Name}); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, selector := range usage(call.Extension).Methods {
 		if err := bindMethod(selector); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, hint := range call.Targets {
@@ -66,31 +45,32 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, files map
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		// A package-local method expression looks like an imported function
 		// until name binding has established the package namespace.
-		if hint.Module != "" && len(methods.namespaces.importedFiles(f)[hint.Module]) == 0 {
+		if hint.Module != "" && len(ns.importedFiles(f)[hint.Module]) == 0 {
 			if err := bindMethod(methodSelector{at: hint.NameSpan, name: hint.Name}); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	for _, method := range fallback {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		paths := methods.namespaces.ScopeFiles(f)
+		paths := ns.ScopeFiles(f)
 		for _, name := range paths {
 			for i, d := range files[name].Declarations {
 				if d.Name != method || d.Kind != "method" {
 					continue
 				}
-				if err := add(ir.SourceRef(name, i), "method_name", ir.Speculative); err != nil {
-					return nil, err
+				target := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ir.SourceRef(name, i), Confidence: ir.Speculative}}
+				if err := hints.Add(target, "method_name", ir.Speculative); err != nil {
+					return err
 				}
 			}
 		}
 	}
-	return proofs, nil
+	return nil
 }

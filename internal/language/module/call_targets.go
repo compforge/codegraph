@@ -3,27 +3,27 @@ package module
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/binding"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Graph, site *ir.CallSite, ns *NamespaceIndex, limit int) ([]ir.UseBinding, error) {
+func receiverHints(ctx context.Context, g *ir.Graph, ns *NamespaceIndex, call ir.CallOperand, hints *binding.CallHints) error {
 	files := g.Scope.Files
-	var proofs []ir.UseBinding
-	source := ir.SourceRef(f.Path, site.Owner)
-	type proofKey struct {
-		Target     Ref
-		Basis      string
-		Confidence ir.Confidence
-	}
-	seen := map[proofKey]bool{}
+	f := files[call.Path]
 	for _, hint := range call.Targets {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
-		var targets []bindingTarget
-		inherited := map[Ref]bool{}
-
-		binder := moduleBinder{ctx, files, limit - len(proofs), ns}
+		ceiling := ir.Constrained
+		if hint.Kind == "method" && hint.ReceiverType == "" {
+			ceiling = ir.Speculative
+		}
+		offer := func(t ir.MethodTarget) error {
+			if t.IsDeclaration() && files[t.Path].Declarations[t.Declaration].Accessor != "" {
+				return nil
+			}
+			return hints.Add(t, hint.Basis, ceiling)
+		}
 		typeName := hint.ReceiverType
 		if hint.Kind == "constructor" {
 			typeName = hint.Name
@@ -41,7 +41,7 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Gra
 			// self/this denotes its lexical class, including nested classes that do
 			// not bind as a top-level name in this module.
 			if hint.Basis == "lexical_receiver" {
-				for owner := site.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
+				for owner := call.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
 					d := f.Declarations[owner]
 					if d.Kind == "class" && d.Name == typeName {
 						classes = append(classes, bindingTarget{Ref: ir.SourceRef(f.Path, owner), Confidence: ir.Exact})
@@ -53,9 +53,10 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Gra
 				if hint.NameSpan.End > hint.NameSpan.Start {
 					at = hint.NameSpan
 				}
+				binder := moduleBinder{ctx, files, hints.Remaining(), ns}
 				binding, err := binder.resolveName(f, typeName, hint.Module, at, valueDeclarations)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				for _, target := range binding.Targets {
 					if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Kind == "class" {
@@ -65,58 +66,41 @@ func resolveCallTargets(ctx context.Context, f ir.Facts, call ir.Call, g *ir.Gra
 			}
 		}
 		if hint.Kind == "constructor" {
-			targets = append(targets, classes...)
+			for _, class := range classes {
+				if err := offer(ir.MethodTarget{BindingTarget: class}); err != nil {
+					return err
+				}
+			}
 		} else if len(classes) > 0 {
 			// A lexical this in a static member denotes the class. Other
 			// receiver hints describe instances (annotations or new).
-			static := hint.Basis == "lexical_receiver" && source.IsDeclaration() && isStatic(f, f.Declarations[source.Declaration])
+			static := hint.Basis == "lexical_receiver" && call.Owner >= 0 && isStatic(f, f.Declarations[call.Owner])
 			found, err := g.Hierarchy.Lookup(ctx, classes, hint.Name, func(r Ref) bool {
 				target := files[r.Path]
 				return isStatic(target, target.Declarations[r.Declaration]) == static
-			}, limit-len(proofs))
+			}, hints.Remaining())
 			if err != nil {
-				return nil, err
+				return err
 			}
 			for _, target := range found {
-				targets = append(targets, target.BindingTarget)
-				inherited[target.Ref] = target.Inherited
+				if err := offer(target); err != nil {
+					return err
+				}
 			}
 		} else if hint.Basis == "method_name" {
 			for i, d := range f.Declarations {
 				// A signature or an unrelated object literal cannot supply
 				// an implementation by spelling alone.
 				if d.Kind == "method" && d.Name == hint.Name && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "class" && !isStatic(f, d) {
-					targets = append(targets, bindingTarget{Ref: ir.SourceRef(f.Path, i), Confidence: ir.Speculative})
+					target := ir.MethodTarget{BindingTarget: bindingTarget{Ref: ir.SourceRef(f.Path, i), Confidence: ir.Speculative}}
+					if err := offer(target); err != nil {
+						return err
+					}
 				}
 			}
 		}
-		for _, target := range targets {
-			if target.IsDeclaration() && files[target.Path].Declarations[target.Declaration].Accessor != "" {
-				continue
-			}
-			basis := hint.Basis
-			confidence := ir.Constrained
-			if hint.Kind == "method" && hint.ReceiverType == "" {
-				confidence = ir.Speculative
-			}
-			if inherited[target.Ref] {
-				basis = "inherited_method"
-			}
-			// Deduplicate proofs, not targets: a later hint may supply stronger evidence.
-			confidence = confidence.Weaker(target.Confidence)
-			proof := proofKey{target.Ref, basis, confidence}
-			if seen[proof] {
-				continue
-			}
-			if len(proofs) >= limit {
-				return nil, ErrEdgeLimit
-			}
-			seen[proof] = true
-
-			proofs = append(proofs, ir.UseBinding{Target: target.Ref, Confidence: confidence, Basis: basis})
-		}
 	}
-	return proofs, nil
+	return nil
 }
 
 func isStatic(f ir.Facts, d ir.Declaration) bool {
