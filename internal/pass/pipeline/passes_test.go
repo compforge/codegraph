@@ -42,6 +42,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 	}
 	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), plan)
 	c := Config{Lookup: language.Lookup, Plan: plan, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	var injection ir.SourceLocation
 	var finalized bool
 	for _, p := range c.passes() {
 		if err := p.run(ctx); err != nil {
@@ -76,20 +77,21 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			if got := c.Calls["api.go"][0].Targets; len(got) != 1 || got[0].Target.Path != "api.go" {
 				t.Fatalf("direct targets: %v", got)
 			}
-			if len(c.Arguments) != 0 {
+			if len(c.InterfaceDispatch.Arguments) != 0 {
 				t.Fatal("arguments inferred before their pass")
 			}
 		case "arguments":
-			if len(c.Arguments) != 1 {
-				t.Fatalf("arguments: %v", c.Arguments)
+			if len(c.InterfaceDispatch.Arguments) != 1 {
+				t.Fatalf("arguments: %v", c.InterfaceDispatch.Arguments)
 			}
-			a := c.Arguments[0]
+			a := c.InterfaceDispatch.Arguments[0]
+			injection = a.Site
 			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Entities[a.ParameterType].Name != "Sink" || c.Index.Entities[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
 			}
-		case "dispatch":
+		case "interface dispatch":
 			got := c.Calls["api.go"][0].Targets
-			if len(got) != 2 || got[1].Target.Path != "client.go" || got[1].Confidence != ir.Speculative || got[1].Location == nil || *got[1].Location != c.Arguments[0].Site {
+			if len(got) != 2 || got[1].Target.Path != "client.go" || got[1].Confidence != ir.Speculative || got[1].Location == nil || *got[1].Location != injection {
 				t.Fatalf("dispatch: %v", got)
 			}
 		case "discover uses":
@@ -274,7 +276,7 @@ func TestLanguagePassPlans(t *testing.T) {
 	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
 	typed := []string{"module targets", "exports", "imports", "heritage", "names", "inference", "references", "control flow", "reaching definitions", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
-		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "dispatch"},
+		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "interface dispatch", "callback dispatch"},
 		"python":     python,
 		"javascript": typed,
 		"typescript": typed,

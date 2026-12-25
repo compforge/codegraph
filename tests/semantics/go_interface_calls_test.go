@@ -2,6 +2,8 @@ package semantics_test
 
 import (
 	"context"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph"
@@ -204,6 +206,77 @@ func TestGoSDKInjectionViews(t *testing.T) {
 		}
 		if len(want) != 0 {
 			t.Fatalf("%s missing %v", level, want)
+		}
+	}
+}
+
+// +case=A type parameter can itself be the receiver. Two slots instantiated
+// with the same interface contribute separate implementations.
+// +link=component://docs/analysis.md#接口实参分派
+func TestGoInterfaceTypeParameterDispatch(t *testing.T) {
+	docs := []codegraph.Document{
+		{Path: "api/run.go", Content: []byte(`package api
+type Sink interface { Send() }
+func Apply[T Sink](first, second T) { second.Send() }`)},
+		{Path: "impl/send.go", Content: []byte(`package impl
+type A struct{}; func(A) Send(){}
+type B struct{}; func(B) Send(){}`)},
+		{Path: "app/setup.go", Content: []byte(`package app
+import ("example.org/api"; "example.org/impl")
+func Boot() { api.Apply[api.Sink](impl.A{}, impl.B{}) }`)},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O0, codegraph.O1, codegraph.O2} {
+		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
+		g, _, err := codegraph.Build(t.Context(), "type-param", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _, err := buildTestBuilder(t.Context(), "type-param", docs[:2], opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, edge := range b.Result().Relations() {
+			if edge.Kind == codegraph.Calls && edge.Confidence == codegraph.Speculative {
+				t.Fatalf("%s: missing injection produced %+v", level, edge)
+			}
+		}
+		if _, err := addDocumentsSync(b, t.Context(), docs[2]); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(g.Relations(), b.Result().Relations()) {
+			t.Fatalf("%s: supplemented relations differ from fresh build", level)
+		}
+		var implementations, contracts int
+		for _, edge := range g.Relations() {
+			if edge.Kind != codegraph.Calls || edge.Location.Path != "api/run.go" {
+				continue
+			}
+			to, _ := g.Node(edge.Target)
+			if to.QualifiedName == "Sink.Send" && edge.Confidence == codegraph.Constrained {
+				contracts++
+				continue
+			}
+			if to.QualifiedName != "B.Send" || edge.Confidence != codegraph.Speculative || len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "interface_argument" || edge.Evidence[0].Location == nil || edge.Evidence[0].Location.Path != "app/setup.go" {
+				t.Fatal(level, to.QualifiedName, edge)
+			}
+			checkDependencyEvidence(t, g, edge.ID)
+			for _, q := range []string{
+				"MATCH (:Document {path:'api/run.go'})-[d:depends_on]->(:Document {path:'impl/send.go'}) RETURN d",
+				"MATCH (:Directory {path:'api'})-[d:depends_on]->(:Directory {path:'impl'}) RETURN d",
+			} {
+				rows := query(t, g, q, nil)
+				if len(rows) != 1 || !slices.Contains(rows[0]["d"].(codegraph.Relation).SourceRelationIDs, edge.ID) {
+					t.Fatal(level, q, rows)
+				}
+			}
+			implementations++
+		}
+		want := 1
+		if level == codegraph.O0 {
+			want = 0
+		}
+		if implementations != want || contracts != want {
+			t.Fatalf("%s: %d implementations and %d contracts", level, implementations, contracts)
 		}
 	}
 }

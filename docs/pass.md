@@ -137,7 +137,7 @@ JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中
 
 | 语言 | 参与的语言 Pass |
 |---|---|
-| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、dispatch |
+| [Go](../internal/language/adapters/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、calls、arguments、interface dispatch、callback dispatch |
 | [Python](../internal/language/adapters/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference，语言步骤以 calls 结束 |
 | [JavaScript、TypeScript、TSX](../internal/language/adapters/ecmascript/adapter.go) | 使用[共享模块规则](../internal/language/module/passes.go)和显式导出规则。在 inference 共用一个 SDK Program，按需查询成员及 TS / TSX 方法契约。调用解析阶段补齐 control flow 和 reaching definitions，再运行 calls、arguments、dispatch |
 
@@ -197,8 +197,10 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | references | 普通引用、成员选择、使用方式 | 成员引用目标、未解析原因与 Go 类型转换分类 |
 | classify applications | 调用语法及 callee 的绑定 | 保留真正的调用及待解析调用，排除已证明的类型转换 |
 | calls | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、签名、实参 | 形参入口到调用点的索引，以及可赋给 Go 接口形参的具体字面量类型 |
-| dispatch | 实参绑定、接口调用或未解析调用 | 保留 Go 接口目标，补充可能的实现。按实参和直接字段初始化值[追踪回调](analysis.md#跨函数值流)。TS / TSX 还使用[返回值来源](analysis.md#返回值来源) |
+| arguments | 直接目标、签名、实参 | 形参入口到调用点的索引。Go 另投影接口的类型实例、方法对应和接收者证据 |
+| [interface dispatch](../internal/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
+| [callback dispatch](../internal/language/adapters/golang/dispatch.go) | Go 的未解析调用、实参和直接字段初始化值 | 按稳定值来源[追踪回调](analysis.md#跨函数值流) |
+| [dispatch](../internal/language/adapters/ecmascript/dispatch.go) | JS / TS / TSX 的实参、写入、回调与[返回值来源](analysis.md#返回值来源) | 按调用上下文确定可能的函数目标 |
 | [prepare discovery](../internal/analysis/dependency/prepare.go) | 语言规则、绑定、分派结果、词法遮蔽、分析计划、外部环境、成员选择及可见导入 | 按文档登记的规则、调用与引用来源、引用参与标记、直接导入项和导入失败原因 |
 | [discover uses](../internal/analysis/dependency/discovery.go) | 原始语法项、调用与引用来源、候选、文档级规则和已确定的导入项 | Use、各候选的证据和已知角色、局部诊断 |
 | [resources](../internal/analysis/dependency/resources.go) | 由显式规则生成的资源引用与本轮 Document | 资源使用、目标和缺口 |
@@ -213,6 +215,22 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 分派 Pass 根据这条证据给 `s.Send()` 补充 `Client.Send`，同时保留 `Sink.Send`。
 这种对应无法证明具体实例流到特定调用，新增实现候选的置信度为 `speculative`。
 [阶段测试](../internal/pass/pipeline/passes_test.go) 在依赖关系生成前分别检查这些中间事实。
+
+## 调用解析的证据
+
+[调用分类](../internal/analysis/dependency/calls.go)按原始语法序号生成 `CallSite`，排除类型转换。
+`Callee` 是被调用表达式的词法绑定。变量可以保存另一个函数，接口方法也可以有多个实现，因此词法目标和调用目标分别记录。
+各语言用 [BindCall](../internal/ir/calls.go) 追加目标及其依据、置信度和证据位置。缺失时保留来源和缺口分类，依赖发现时再合并诊断。
+
+| 语言 | 直接调用和方法 | 泛型与间接调用 |
+|---|---|---|
+| [Go](../internal/language/adapters/golang/calls.go) | 包函数、方法集、方法值和已知可调用对象提供候选。checker 排除类型转换并识别内建调用 | 实例化签名约束实参。共享分析由接口实参推导可能实现。随后 Go 适配器检查函数值的转发、字段归属和初始化 |
+| [JS / TS / TSX](../internal/language/adapters/ecmascript/adapter.go) | [模块规则](../internal/language/module/calls.go)优先采用已检查的成员选择，缺少选择时查找名称和可调用值。适配器还要检查写入是否使目标失效 | 类型实参和上下文类型可帮助定位接收者。调用实参、工厂返回值及写入顺序决定回调候选 |
+| [Python](../internal/language/adapters/python/adapter.go) | 模块规则消费名称、控制流收窄和成员证据，已知为空的选择阻止同名兜底 | 注解及类型变量能提供名称线索。当前计划在 `calls` 结束，没有独立的实参转发和回调分派步骤 |
+
+Go 与 ECMAScript 共用 [BindArguments](../internal/analysis/flow/arguments.go) 连接形参入口与调用位置。
+这个索引服务于值流，会排除测试向生产形参传入的值。接口方法分派另保留测试视图中的观察，
+在具体使用位置判断哪些实现可见。两种证据均在本轮计算，检查点只需保留分派完成的调用结果。
 
 ## 依赖发现的输入
 

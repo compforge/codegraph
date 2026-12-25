@@ -131,7 +131,7 @@ func TestGoParameterInputs(t *testing.T) {
 			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Operand(c.Graph) != actual {
 				t.Fatalf("inputs: %+v", inputs)
 			}
-		case "dispatch":
+		case "callback dispatch":
 			for site, syntax := range c.CandidateCalls(c.Scope.Files["api.go"]) {
 				if syntax.Name != "copy" {
 					continue
@@ -157,7 +157,7 @@ func TestGoFieldInputs(t *testing.T) {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(step.name, err)
 		}
-		if step.name != "arguments" && step.name != "dispatch" {
+		if step.name != "arguments" && step.name != "callback dispatch" {
 			continue
 		}
 		for site, call := range c.CandidateCalls(f) {

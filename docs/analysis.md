@@ -1245,6 +1245,37 @@ task.run()
 捕获写入、动态键和无法唯一定位的别名可能使旧值失效。解构默认值和 rest 不提供调用证明。
 见[到达定义与调用阶段](../internal/pass/pipeline/member_dispatch_test.go)和[三层图及补料验证](../tests/semantics/typescript_member_dispatch_test.go)。
 
+### 接口实参分派
+
+```go
+type Sink interface { Send() }
+func Apply[T Sink](first, second T) { second.Send() }
+func Boot() { Apply[Sink](A{}, B{}) }
+```
+
+假设 `A` 和 `B` 都实现了 `Sink`。在 `Apply` 内，`second.Send()` 的直接目标是 `Sink.Send`。
+两个形参实例化后的类型相同，原始类型也都是 `T`。只有 `second` 的入口位置能把这次调用与第二个槽位对应起来。
+
+1. [Go 适配器](../internal/language/adapters/golang/interface_arguments.go)在唯一包函数目标上检查实参可赋值性，
+   复用[完整方法集匹配](../internal/language/adapters/golang/method_contracts.go)。
+   每个合格槽位记录契约方法与实现方法的对应、注入位置、形参实例及测试可见性。
+   只有发生特化时才记下原始类型 `OpenParameterType` 和声明位置 `ParameterOrigin`。
+2. 接口实参槽位数受阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制候选数。
+   每个实参的方法集匹配完成后，按契约方法把候选加入 [IR 索引](../internal/ir/interface_dispatch.go)。
+   同一契约、实现、形参特化和可见范围只保留首个注入位置。新增候选超过额度时立即停止投影。
+3. 适配器只为索引中的契约方法收集接收者证据。它从直接选择器、方法值及调用线索取得接收者，
+   为稳定别名保留形参来源。类型按声明分组，用 `types.Identical` 判等后分配编译单元内的 `DispatchTypeID`。
+   例如 `Sink[int]` 与 `Sink[string]` 可共享方法声明，却有不同实例。别名沿用同一实例，指针和值分别匹配方法集。
+4. [共享分派](../internal/analysis/flow/interface_dispatch.go)按直接调用目标查找候选。
+   具体接收者要求实例相同，开放接收者还要与原始类型和形参来源一致。测试调用可以使用投影到生产视图的接收者，
+   测试注入或测试实现不能用于生产调用。未知实例不证明匹配。
+   每次调用按实现去重，在契约目标之后追加 `speculative` 的 `interface_argument` 证据。本例追加 `B.Send`，
+   证据位置是 `Boot` 内的注入调用。候选本身不扣费，写入调用目标时由 `BindCall` 计费。
+
+[纯 IR 测试](../internal/analysis/flow/interface_dispatch_test.go)只提供直接目标及两侧证据，
+[阶段测试](../internal/pass/pipeline/arguments_test.go)核对 SDK 的投影和消费顺序，
+[跨包测试](../tests/semantics/go_interface_calls_test.go)从文件和目录依赖回查同一条调用关系。
+
 ### 跨函数值流
 
 ```go
@@ -1316,7 +1347,7 @@ checker 先选出成员声明。进入调用解析后，共享控制流和到达
    数组元素、形参和返回表达式各自保留一步投影。括号与条件分支沿用外层期望类型。
 2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
    [ArgumentBinding](../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
-   此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存接口派发需要的具体实参证据。
+   此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存[接口分派](#接口实参分派)需要的具体实参证据。
 3. `row.save()` 需要接收者时，`row` 的绑定读取 `ExpectedTypeKey`。
    上下文规则 在签名定义处解释回调形参类型。
    如果 `store()` 的返回类型尚未确定，求解器等待成员选择产生证据，再调度读取它的任务。

@@ -217,8 +217,8 @@ Partial Compilation 只检查本轮接纳的包。未得到可用的选择结果
 解析静态同包函数及模块内导入函数调用；显式接收者、局部初始化和函数/方法别名可提出调用候选。
 重赋值保留可能目标，不作语句流判定。接收者未知时仅在同包按方法名提出候选，不匹配普通函数。
 
-对已解析的定长包函数调用，按实例化后的签名检查传给具名接口的 `T{}` 和 `&T{}`。
-只有实际表达式可赋给形参且方法映射完整时，才在原接口调用之外增加 speculative / interface_argument，
+对已解析的定长包函数调用，[Go 适配器](../internal/language/adapters/golang/interface_arguments.go)按实例化后的签名检查传给具名接口的 `T{}` 和 `&T{}`。
+只有实际表达式可赋给形参且方法映射完整时，[共享分派](analysis.md#接口实参分派)才在原接口调用之外增加 speculative / interface_argument，
 证据指向注入位置。值实参不会自动取址。嵌入接口与提升方法保留原声明，接口身份和类型实参共同限定候选。
 接收者类型已具体化时，不同对象可共享同一接口候选。
 在 [泛型函数体](../tests/semantics/go_generic_calls_test.go)中，`Inject[T](s Sink[T], t T)` 的 `s.Send(t)`

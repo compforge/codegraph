@@ -8,8 +8,6 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-type methodPair struct{ implementation, requirement Ref }
-
 func (c *checker) methodSet(t types.Type) *types.MethodSet {
 	if set := c.methodSets[t]; set != nil {
 		return set
@@ -92,7 +90,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 		}
 	}
 	var edges []Edge
-	seen := map[methodPair]bool{}
+	seen := map[ir.MethodImplementation]bool{}
 	for _, owner := range owners {
 		t := c.declaredType(owner)
 		ptr := types.NewPointer(t)
@@ -139,7 +137,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 				if len(edges) >= limit {
 					return ErrEdgeLimit
 				}
-				edges = append(edges, g.Index.ContractEdge(pair.implementation, pair.requirement, "implements", "method_signature", quality))
+				edges = append(edges, g.Index.ContractEdge(pair.Implementation, pair.Requirement, "implements", "method_signature", quality))
 			}
 		}
 	}
@@ -150,9 +148,9 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 // operands can compare identical under SDK error recovery, so a signature
 // with holes supports at most a type-level candidate.
 // +link=component://docs/languages.md#go
-func (c *checker) match(actual types.Type, iface *types.Interface) ([]methodPair, ir.Confidence) {
+func (c *checker) match(actual types.Type, iface *types.Interface) ([]ir.MethodImplementation, ir.Confidence) {
 	set := c.methodSet(actual)
-	var pairs []methodPair
+	var pairs []ir.MethodImplementation
 	partial := false
 	for required := range iface.Methods() {
 		if c.ctx.Err() != nil {
@@ -182,7 +180,7 @@ func (c *checker) match(actual types.Type, iface *types.Interface) ([]methodPair
 				return nil, ""
 			}
 			if got != want {
-				pairs = append(pairs, methodPair{got, want})
+				pairs = append(pairs, ir.MethodImplementation{Requirement: want, Implementation: got, TestOnly: strings.HasSuffix(got.Path, "_test.go")})
 			}
 		}
 	}
