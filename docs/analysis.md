@@ -1562,14 +1562,15 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 按源码顺序处理子句，适配器负责查找合法的基类或接口。共享逻辑用同一份候选证据记录 `Use` 和结构边，
 供后续成员查找和方法契约推导使用。
 
-调用解析完成后，流水线继续处理使用位置。
+调用解析结束后，[PrepareDiscovery](../internal/analysis/dependency/prepare.go) 根据可见绑定和到达定义补齐显式子句的直接导入项，
+同时保存调用与引用的来源、直接导入项及其失败原因。随后流水线处理使用位置。
 
 1. [Dependency Discovery](../internal/analysis/dependency/discovery.go) 将引用、调用和资源的解析结果按源码位置组织为 `Use`。
-   此时到达定义已就绪，可以补齐显式子句的直接导入项。`UseSite` 记录语法来源、序号、所属声明和直接导入项。
+   `UseSite` 记录语法来源、序号、所属声明和直接导入项。
    每份目标证据形成一个 `UseBinding`，保存目标、依据、置信度和可选的证据位置。
-   空候选集表示尚未找到目标。已确定的调用角色和复合赋值的读写角色随绑定保留。
-2. [Dependency Refinement](../internal/analysis/dependency/refinement.go) 在已有绑定上补充 `Role` 集合。例如 Go 适配器根据目标声明判定类型用途，
-   通用规则补充隐式读取和词法捕获。不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
+   空候选集表示没有仓内目标。已确定的调用和读写角色随绑定保留，Go 类型用途按[文档规则和候选声明](pass.md#依赖发现的输入)补齐。
+2. [Dependency Refinement](../internal/analysis/dependency/refinement.go) 在已有绑定上补充隐式读取、调用目标的类型用途和词法捕获。
+   不同候选独立细化。`x += y` 的 `x` 同时读写，内层函数还可能捕获它。
 3. [`dependency.Finalize`](../internal/analysis/dependency/finalize.go) 在 `O1`、`O2` 的流水线末尾执行一次。
    先为显式子句记录导航位置，按绑定目标引用已有的 `extends` 或 `implements` 边，避免凭 `RoleType` 再生成 `uses_type`。
    推导出的方法契约没有独立的源码使用位置。其余使用按绑定的角色登记直接依赖，按[分析计划](pass.md#分析目标与执行计划)保留导航记录。

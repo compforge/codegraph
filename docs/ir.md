@@ -13,6 +13,7 @@
 |---|---|---|
 | [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.DiscoveryInputs`](../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | `ir.View` | 本轮语义索引的只读视图，供[位置查询](backend.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
@@ -64,9 +65,9 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 
 ## 恢复依赖分析
 
-需要在另一个进程中完成依赖分析时，用 [`WriteSemanticCheckpoint`](../semantic_checkpoint.go) 保存所有语言完成
-`Refine` 后的检查点。检查点保留每个 Use 的候选、证据和未解析状态。例如 Go 的 `Item{N: remote}` 中，语言 Pass 已标记
-`Item` 的类型用途，另一个文件中声明的 `remote` 由恢复后的共享 Pass 标记为读取。
+[`WriteSemanticCheckpoint`](../semantic_checkpoint.go) 在[依赖准备](pass.md#依赖发现的输入)结束后、依赖发现开始前保存检查点。
+例如 Go 的 `Item{N: remote}` 已有名称绑定。恢复后，依赖发现将 `Item` 标记为类型用途，
+角色细化将另一个文件中声明的 `remote` 标记为读取。
 
 ```go
 // 第一个进程写入检查点。默认级别为 O2，也可以指定 O1。
@@ -88,6 +89,27 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 恢复时按已有边的顺序重建索引并统计已用证据。显式继承子句的导航记录复用原边，新增边和证据各自占用预算。
 取消、校验失败或超限时丢弃本轮结果，可以重新读取检查点。修改分析级别或预算需要重新生成检查点。
 `O0` 仅构建声明结构，写入检查点会返回错误，可直接用 `Compile` 生成完整产物。
+
+### 发现前的保存点
+
+完整产物与检查点共用 [`graphRecord`](../internal/ir/artifact.go)，保存源码、语法表、声明、绑定、资源引用、已有边与缺口。
+类型层次建立时已为显式继承和实现子句生成 `Use` 和结构边。此时调用、引用和资源尚未生成 `Use`，
+也没有最终的导航记录。不能根据 `Use` 是否为空判断阶段。
+
+[检查点](../internal/ir/discovery_checkpoint.go)按路径顺序逐份写入 `fileDiscoveryRecord`，每次只需为一份文档整理发现输入。
+文档内的绑定索引 `BindingIndices` 由 `Graph.Bindings` 重建。
+
+- 调用保留原序号、所属声明、callee 区间、分派证据、来源和缺口分类。类型转换会使序号跳号，另存排除数量核对完整性。
+  恢复时按原绑定顺序用文档与 callee 区间重建 [CallSite.Callee](../internal/ir/calls.go)，不重复存储绑定。
+  这样可以保留独立的函数值读取，并让未解析调用只报告一次 callee 的绑定失败。
+- 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
+- [直接导入](../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
+  调用和引用只记录唯一可见的导入项及其失败原因。资源目标由恢复后的 `BindResources` 在同一批文档中查找。
+
+读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
+直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、成员选择、词法表或到达定义。
+两条路径按相同顺序追加使用和诊断，保持 `GapID` 与使用位置的对应关系。见[阶段测试](../semantic_checkpoint_test.go)
+和[跨进程对照](../semantic_ir_test.go)。
 
 ## 声明与符号身份
 

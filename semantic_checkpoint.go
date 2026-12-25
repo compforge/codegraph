@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
-const checkpointMagic = "CodeGraph Before RefineUses\x00\x01"
+const checkpointMagic = "CodeGraph Before DiscoverUses\x00\x02"
 
 type checkpointHeader struct {
 	Metadata artifactHeader
@@ -17,9 +17,9 @@ type checkpointHeader struct {
 	Limits   AnalysisLimits
 }
 
-// WriteSemanticCheckpoint runs O1 or O2 through language refinement and writes
+// WriteSemanticCheckpoint runs O1 or O2 through dependency preparation and writes
 // a trusted, source-bearing checkpoint. Discard partial output on error.
-// +spec=No shared role refinement, dependency finalization or publication runs here.
+// +spec=Discovery, resource binding and all later passes run only on resume.
 // +link=component://docs/ir.md#恢复依赖分析
 func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, documents []Document, opts Options) error {
 	if err := ctx.Err(); err != nil {
@@ -37,7 +37,7 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 		return err
 	}
 	h := checkpointHeader{Metadata: pending.input.header(), Level: b.opts.Level, Limits: b.opts.Analysis}
-	return writeArtifact(ctx, w, checkpointMagic, h, pending.graph.View())
+	return writeArtifact(ctx, w, checkpointMagic, h, pending.graph.EncodeCheckpoint)
 }
 
 // ResumeSemanticIR finishes one trusted checkpoint without reading workspace
@@ -45,6 +45,9 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 // +spec=Resuming uses the original plan, evidence and remaining analysis budgets.
 // +link=component://docs/ir.md#恢复依赖分析
 func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var h checkpointHeader
 	reader, dec, err := readHeader(ctx, r, checkpointMagic, &h)
 	if err != nil {

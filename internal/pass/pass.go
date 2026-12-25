@@ -7,15 +7,15 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// Plan holds the ordered work of one compiler between shared IR operations.
+// Plan declares the steps and discovery rules contributed by one compiler.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
 // +link=component://docs/pass.md#编译顺序
 type Plan struct {
-	Prepare []Step // before export linking
-	Link    []Step // before hierarchy indexing
-	Bind    []Step // before application classification
-	Calls   []Step // before dependency discovery
-	Refine  []Step // before role refinement
+	Prepare        []Step // before export linking
+	Link           []Step // before hierarchy indexing
+	Bind           []Step // before application classification
+	Calls          []Step // before dependency preparation
+	DiscoveryRules ir.DiscoveryRules
 }
 
 type Step struct {

@@ -79,3 +79,4 @@ IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language 
 3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。
    固定语料的独立评测运行 `make eval`，见[环境准备与证据](docs/corpus.md#执行与证据)。
 4. 代码改动在同一提交更新 [VERSION](VERSION)。专题契约放在对应的 `docs/` 文档，保留源码 marker 引用的章节锚点。
+5. 数据格式按当前需求设计，开发时无需兼容历史数据。

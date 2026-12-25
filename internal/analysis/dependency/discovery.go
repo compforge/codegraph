@@ -7,27 +7,16 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// DiscoverUses joins source sites with proofs after dispatch has completed.
+// DiscoverUses consumes the per-document facts produced by PrepareDiscovery.
 // A bare name can already identify a dependency before its role is known.
 // +link=component://docs/compiler.md#依赖发现与细化
 func DiscoverUses(ctx context.Context, g *ir.Graph) error {
-	refs := make(map[string][]int)
-	for i, b := range g.Bindings {
-		refs[b.Path] = append(refs[b.Path], i)
-	}
 	for _, path := range g.Scope.Names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		f := g.Scope.Files[path]
-		// Direct imports depend on reaching definitions computed after linking.
-		for i := range g.Uses[path] {
-			u := &g.Uses[path][i]
-			if u.IsHeritage() {
-				h := f.TypeRelations[u.Ordinal]
-				u.Direct = directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
-			}
-		}
+		inputs := g.Discovery[path]
 		calls := map[ir.Span]*ir.CallSite{}
 		for i := range g.Calls[path] {
 			if err := ctx.Err(); err != nil {
@@ -39,23 +28,15 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			if callee.End > callee.Start {
 				calls[callee] = site
 			}
-			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
+			direct := inputs.CallImports[site.Ordinal]
 			u := ir.Use{
-				UseSite:  ir.UseSite{Form: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct},
+				UseSite:  ir.UseSite{Form: pkg.Calls, Ordinal: site.Ordinal, Owner: site.Owner, Direct: direct.Item},
 				Bindings: site.Targets,
 			}
 			origin, status := pkg.OriginUnknown, pkg.StatusUnresolved
 			if len(site.Targets) == 0 {
 				if site.Origin.OutsideRepository() {
 					origin = site.Origin
-				} else {
-					if f.External != nil {
-						origin = f.External.CallOrigin(c)
-					}
-					selection := g.Selections[ir.SourceLocation{Path: path, Span: callee}]
-					origin = memberOrigin(selection, c.Name, pkg.Calls, origin)
-				}
-				if origin.OutsideRepository() {
 					site.Gap = ""
 				}
 				if site.Gap == "dynamic_call" {
@@ -65,7 +46,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			u.Resolve(g.Index, origin, status)
 			if site.Gap != "" && len(site.Targets) == 0 {
 				name := c.Name
-				if f.Language == "go" && c.Receiver != "" {
+				if inputs.Rules.QualifyCallDiagnostics && c.Receiver != "" {
 					name = c.Receiver + "." + name
 				}
 				// The call subsumes the callee diagnostic. Preserve its binding failure.
@@ -76,40 +57,38 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 				g.RecordUseGap(&u, ir.Gap{
 					Resolution: u.Resolution, Path: path, Span: c.Span, Code: site.Gap,
 					Reference: name, Relation: string(pkg.Calls), Reason: reason,
-					ImportFailure: importFailure(g.Index, u.Direct, reason),
+					ImportFailure: importFailure(direct, reason),
 				})
 			}
 			g.Uses[path] = append(g.Uses[path], u)
 		}
-		bound := make([]*ir.ReferenceBinding, len(f.References))
-		for _, id := range refs[path] {
-			b := &g.Bindings[id]
+		bound := make([]*ir.ReferenceBinding, len(inputs.References))
+		for _, index := range inputs.BindingIndices {
+			b := &g.Bindings[index]
 			bound[b.Reference] = b
 		}
-		for i, r := range f.References {
+		for i, site := range inputs.References {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if g.OmittedMemberReads[path][i] {
-				continue
+			if site.Included {
+				reference(g, f, i, inputs, bound[i], calls[f.References[i].Span])
 			}
-			target, local := f.Local(r)
-			if !r.Candidate(local) || g.Plan.OmitReference(f, r, target, local) {
-				continue
-			}
-			reference(g, f, i, bound[i], calls[r.Span], local)
 		}
+		delete(g.Discovery, path)
 	}
 	return nil
 }
 
 // +spec=Only a matching invoked declaration can subsume a callee read.
 // +why=Reading a function variable and calling the function it holds are distinct facts.
-func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.CallSite, local ir.MatchState) {
+func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir.ReferenceBinding, call *ir.CallSite) {
 	r := f.References[i]
+	site := inputs.References[i]
+	direct := inputs.ReferenceImports[i]
 	u := ir.Use{UseSite: ir.UseSite{
 		Form: r.UseKind(), Ordinal: i, Owner: r.Owner, Decorated: r.Decorated,
-		Direct: directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable),
+		Direct: direct.Item,
 	}}
 	if b != nil {
 		roles := explicitRoles(b.Operation)
@@ -122,67 +101,34 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 		if len(b.Targets) > 0 && len(u.Bindings) == 0 {
 			return // The call already accounts for all callee targets.
 		}
-	}
-	origin := pkg.OriginUnknown
-	if len(u.Bindings) == 0 {
-		if f.External != nil {
-			origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
+		if roles == 0 && inputs.Rules.TypeOnlyDeclarations && (u.Form == ir.NameUse || u.Form == ir.CompositeKeyUse) && !g.Plan.DeferName(f.Path, u) {
+			for j := range u.Bindings {
+				if g.Index.Entities[u.Bindings[j].Target].IsType() {
+					u.Bindings[j].Roles = ir.RoleType
+				}
+			}
 		}
-		selected := g.Selections[ir.SourceLocation{Path: f.Path, Span: r.Span}]
-		origin = memberOrigin(selected, r.Name, r.UseKind(), origin)
 	}
+	origin := site.Origin()
 	u.Resolve(g.Index, origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
 		g.RecordUseGap(&u, ir.Gap{
 			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: "unresolved_reference",
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
-			ImportFailure: importFailure(g.Index, u.Direct, b.Reason),
+			ImportFailure: importFailure(direct, b.Reason),
 		})
 	}
 	g.Uses[f.Path] = append(g.Uses[f.Path], u)
 }
 
-// +spec=Only a unanimous union can classify a member without a repository
-// target. A builtin property alone does not establish a callable.
-func memberOrigin(s ir.Selection, name string, operation pkg.RelationKind, fallback pkg.TargetOrigin) pkg.TargetOrigin {
-	if len(s.Parts) == 0 && s.MemberOrigin.OutsideRepository() && (operation != pkg.Calls || s.ExternalCallable) {
-		return s.MemberOrigin
-	}
-	if s.Receiver.IsExternal() && s.Receiver.AllowsMember(name) {
-		return pkg.OriginExternal
-	}
-	if len(s.Parts) == 0 || s.PartsKind() != ir.Union {
-		return fallback
-	}
-	origin := memberOrigin(s.Parts[0], name, operation, pkg.OriginUnknown)
-	for _, part := range s.Parts[1:] {
-		if origin != memberOrigin(part, name, operation, pkg.OriginUnknown) {
-			return fallback
-		}
-	}
-	if origin.OutsideRepository() {
-		return origin
-	}
-	return fallback
-}
-
 // +spec=Propagate an import failure only along a unique direct source binding.
 // +why=Shadowing, member access and multiple reaching imports can change the target.
-func importFailure(index *ir.Index, direct *ir.Ref, reason string) string {
-	if reason != "import_target_unknown" || direct == nil {
+func importFailure(direct ir.DirectImport, reason string) string {
+	if reason != "import_target_unknown" {
 		return ""
 	}
-	return index.BoundImports[*direct].Failure
-}
-
-func directImport(index *ir.Index, f ir.Facts, name, receiver string, span ir.Span, space ir.BindingSpace, allowed bool) *ir.Ref {
-	if allowed && receiver == "" {
-		if ref, ok := index.LocalImport(f, name, span, space); ok {
-			return &ref
-		}
-	}
-	return nil
+	return direct.Failure
 }
 
 // Syntax, language binding and dispatch can already establish some roles.

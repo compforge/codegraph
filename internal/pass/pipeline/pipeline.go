@@ -32,7 +32,7 @@ func (p *phase) add(c *compilation, unit languageUnit, steps []pass.Step) {
 
 // +spec=All units publish their inputs before a shared operation consumes them.
 // +link=component://docs/pass.md#编译顺序
-func (c *compilation) prefix() []phase {
+func (c *compilation) resolutionPhases() []phase {
 	phases := []phase{{"declaration analysis", []step{
 		{"declarations", c.declare},
 		{"organization", c.organize},
@@ -46,34 +46,31 @@ func (c *compilation) prefix() []phase {
 	link := phase{name: "type hierarchy"}
 	bind := phase{name: "binding and inference"}
 	calls := phase{name: "call resolution"}
-	refine := phase{name: "language refinement"}
 	for _, u := range c.units {
 		prepare.add(c, u, u.passes.Prepare)
 		link.add(c, u, u.passes.Link)
 		bind.add(c, u, u.passes.Bind)
 		calls.add(c, u, u.passes.Calls)
-		refine.add(c, u, u.passes.Refine)
 	}
 	prepare.passes = append(prepare.passes, step{"link exports", c.linkExports})
 	link.passes = append(link.passes, step{"hierarchy", c.IndexHierarchy})
 	bind.passes = append(bind.passes, c.shared("classify applications", dependency.Classify))
-	phases = append(phases, prepare, link, bind)
-	if len(calls.passes) > 0 {
-		phases = append(phases, calls)
-	}
-	return append(phases, phase{"dependency discovery", []step{
-		c.shared("discover uses", dependency.DiscoverUses),
-		c.shared("resources", dependency.BindResources),
-	}}, refine)
+	return append(phases, prepare, link, bind, calls, phase{"dependency preparation", []step{
+		{"prepare discovery", c.prepareDiscovery},
+	}})
 }
 
 // +spec=Only shared operations run after the checkpoint. A resumed compilation has no language units.
 // +link=component://docs/pass.md#编译顺序
-func (c *compilation) suffix() []phase {
+func (c *compilation) dependencyPhases() []phase {
 	if c.Plan.StructureOnly {
 		return nil
 	}
 	return []phase{
+		{"dependency discovery", []step{
+			c.shared("discover uses", dependency.DiscoverUses),
+			c.shared("resources", dependency.BindResources),
+		}},
 		{"dependency refinement", []step{c.shared("roles", dependency.RefineUses)}},
 		{"dependency finalization", []step{c.shared("finalize dependencies", dependency.Finalize)}},
 	}

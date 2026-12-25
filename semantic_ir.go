@@ -145,14 +145,14 @@ func (s *SemanticIR) Encode(ctx context.Context, w io.Writer) error {
 	if s == nil || s.input.Report.Snapshot == "" {
 		return fmt.Errorf("missing semantic IR")
 	}
-	return writeArtifact(ctx, w, semanticIRHeader, s.input.header(), s.view)
+	return writeArtifact(ctx, w, semanticIRHeader, s.input.header(), s.view.Encode)
 }
 
 func (p publicationInput) header() artifactHeader {
 	return artifactHeader{Input: p, HasKindFilter: p.Policy.NodeKinds != nil}
 }
 
-func writeArtifact(ctx context.Context, w io.Writer, magic string, header any, view ir.View) error {
+func writeArtifact(ctx context.Context, w io.Writer, magic string, header any, encode func(context.Context, *gob.Encoder) error) error {
 	if _, err := io.WriteString(w, magic); err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func writeArtifact(ctx context.Context, w io.Writer, magic string, header any, v
 	if err := enc.Encode(header); err != nil {
 		return fmt.Errorf("encode semantic IR metadata: %w", err)
 	}
-	return view.Encode(ctx, enc)
+	return encode(ctx, enc)
 }
 
 // DecodeSemanticIR reads one complete, trusted artifact from the same format

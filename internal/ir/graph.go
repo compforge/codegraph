@@ -34,6 +34,7 @@ type Graph struct {
 	Arguments          []InterfaceArgument
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding
+	Discovery       map[string]*DiscoveryInputs
 	Uses            map[string][]Use
 	Gaps            []Gap
 	proofs          int

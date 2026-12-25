@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/compforge/codegraph/internal/analysis/binding"
+	"github.com/compforge/codegraph/internal/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -44,4 +45,18 @@ func (c *compilation) structure(ctx context.Context) error {
 		return err
 	}
 	return c.Index.AttachDeclarations(ctx, c.Scope.Names)
+}
+
+// +spec=Every document participates, even if its language has no call passes.
+// +link=component://docs/pass.md#依赖发现的输入
+func (c *compilation) prepareDiscovery(ctx context.Context) error {
+	for _, unit := range c.units {
+		for _, path := range unit.scope.Names {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			c.DiscoveryFor(path).Rules = unit.passes.DiscoveryRules
+		}
+	}
+	return dependency.PrepareDiscovery(ctx, c.Graph)
 }
