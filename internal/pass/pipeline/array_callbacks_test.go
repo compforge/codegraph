@@ -95,7 +95,7 @@ export function run(table: Record<string, Row>) {
 			}
 		case "discover uses":
 			// The checker classifies computed receivers at their selector.
-			// Discovery combines that evidence with the lexical origin.
+			// The prepare discovery step combines that evidence with the lexical origin.
 			counts := map[string]int{}
 			for _, use := range c.Uses["app.ts"] {
 				if use.Form != pkg.Calls {

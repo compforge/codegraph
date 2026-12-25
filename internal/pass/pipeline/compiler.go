@@ -80,10 +80,10 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 	return c
 }
 
-// Begin runs through the last language pass. No adapter state is needed to finish.
+// Begin runs through dependency preparation for O1 and O2. No adapter state is needed to finish.
 func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
 	c := a.start(scope)
-	if err := c.run(ctx, c.prefix()); err != nil {
+	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return nil, err
 	}
 	return c.Graph, nil
@@ -92,7 +92,7 @@ func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, erro
 // Finish completes a fresh or restored graph before any backend can read it.
 func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	c := compilation{Graph: g, limits: limits}
-	if err := c.run(ctx, c.suffix()); err != nil {
+	if err := c.run(ctx, c.dependencyPhases()); err != nil {
 		return err
 	}
 	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)

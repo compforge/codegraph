@@ -34,7 +34,7 @@ type CallSite struct {
 	Ordinal, Owner int
 	Callee         *ReferenceBinding
 	Targets        []UseBinding
-	Origin         pkg.TargetOrigin // Checked origin outside the repository, used only without targets.
+	Origin         pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.
 	Gap            string
 }
 

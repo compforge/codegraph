@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
@@ -77,20 +78,14 @@ func TestCheckpointErrors(t *testing.T) {
 	}
 	version := bytes.Clone(data)
 	version[len(checkpointMagic)-1]++
-	for name, invalid := range map[string][]byte{"version": version, "full": encodeIR(t, s), "truncated": data[:len(data)-1], "trailing": append(data, 0)} {
+	for name, invalid := range map[string][]byte{
+		"version": version, "full": encodeIR(t, s), "truncated": data[:len(data)-1], "trailing": append(data, 0),
+	} {
 		if got, err := ResumeSemanticIR(ctx, bytes.NewReader(invalid)); got != nil || err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
-	var h checkpointHeader
-	_, dec, err := readHeader(ctx, bytes.NewReader(data), checkpointMagic, &h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := ir.DecodeCheckpoint(ctx, dec, pipeline.Plan(h.Level), h.Limits.irLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
+	h, g := decodeDiscovery(t, data)
 	for name, damage := range map[string]func(*checkpointHeader){
 		"level":        func(h *checkpointHeader) { h.Level = O0 },
 		"plan":         func(h *checkpointHeader) { h.Level = O1 },
@@ -101,7 +96,7 @@ func TestCheckpointErrors(t *testing.T) {
 		bad := h
 		damage(&bad)
 		out.Reset()
-		if err := writeArtifact(ctx, &out, checkpointMagic, bad, g.View()); err != nil {
+		if err := writeArtifact(ctx, &out, checkpointMagic, bad, g.EncodeCheckpoint); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := ResumeSemanticIR(ctx, &out); got != nil || err == nil {
@@ -113,7 +108,25 @@ func TestCheckpointErrors(t *testing.T) {
 	}
 }
 
-// +case=Go has classified the type operand, while shared reads and navigation still await the next process.
+func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
+	t.Helper()
+	ctx := t.Context()
+	var h checkpointHeader
+	reader, dec, err := readHeader(ctx, bytes.NewReader(data), checkpointMagic, &h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := ir.DecodeCheckpoint(ctx, dec, pipeline.Plan(h.Level), h.Limits.irLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+		t.Fatal(err)
+	}
+	return h, g
+}
+
+// +case=The writer stops before discovery. Resuming discovers uses and refines only unclassified bindings.
 // +link=component://docs/ir.md#恢复依赖分析
 func TestCheckpointRefinement(t *testing.T) {
 	docs := []Document{
@@ -122,13 +135,14 @@ func TestCheckpointRefinement(t *testing.T) {
 	}
 	for _, level := range []AnalysisLevel{O1, O2} {
 		data := writeCheckpoint(t, "snapshot", docs, Options{Level: level})
-		var h checkpointHeader
-		_, dec, err := readHeader(t.Context(), bytes.NewReader(data), checkpointMagic, &h)
-		if err != nil {
+		_, g := decodeDiscovery(t, data)
+		if len(g.Uses["a.go"]) != 0 || len(g.Bindings) == 0 || len(g.Index.Occurrences) != 0 {
+			t.Fatalf("expected bindings before discovery, got %+v", g.Uses)
+		}
+		if err := dependency.DiscoverUses(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
-		g, err := ir.DecodeCheckpoint(t.Context(), dec, pipeline.Plan(level), h.Limits.irLimits())
-		if err != nil {
+		if err := dependency.BindResources(t.Context(), g); err != nil {
 			t.Fatal(err)
 		}
 		check := func(v ir.View, want ir.Role) {
@@ -150,5 +164,78 @@ func TestCheckpointRefinement(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(s.view, ir.RoleRead)
+	}
+}
+
+// +case=Only heritage uses exist in the checkpoint. Missing import diagnostics
+// and resource uses appear on resume, with the original source item and gap IDs.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointBeforeDiscovery(t *testing.T) {
+	const main = "page.ts"
+	docs := []Document{
+		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
+		{Path: "api.ts", Content: []byte("export class Base {}")},
+		{Path: main, Content: []byte(`import {Base, missing} from "./api"
+import {locate} from "asset-kit"
+export class Page extends Base {}
+export function run(s:string) {
+  missing()
+  s.trim()
+  locate(0, "./view.html", import.meta.url)
+  return missing
+}`)},
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		opts := Options{Level: level, ResourceReferences: assetRules()}
+		data := writeCheckpoint(t, "before discovery", docs, opts)
+		h, g := decodeDiscovery(t, data)
+		f := g.Scope.Files[main]
+		before := g.Uses[main]
+		if len(before) != 1 || before[0].Form != Extends || before[0].Direct == nil || len(before[0].Bindings) != 1 || len(f.ResourceReferences) != 1 {
+			t.Fatalf("%s: expected only the bound heritage clause, got %+v", level, before)
+		}
+		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
+			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
+		}
+		if f.External != nil || f.Lexical != nil || f.Values != nil || g.Index.Reaching != nil || g.Index.BoundImports != nil || g.Selections != nil {
+			t.Fatal("retained runtime state")
+		}
+		for _, gap := range g.Gaps {
+			switch gap.Code {
+			case "unresolved_call", "unresolved_reference", "resource_not_loaded":
+				t.Fatal("premature discovery gap", gap)
+			}
+		}
+		if err := pipeline.Finish(t.Context(), g, h.Limits.irLimits()); err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]int{}
+		for _, u := range g.Uses[main] {
+			name, _, _ := u.Syntax(f)
+			if name == "locate" && u.Origin == OriginExternal || name == "trim" && u.Origin == OriginBuiltin {
+				switch u.Form {
+				case Calls:
+					seen[name]++
+				case ir.CallTargetUse:
+					seen[name+" reference"]++
+				}
+			}
+			if u.GapID == 0 {
+				continue
+			}
+			gap := g.Gaps[u.GapID-1]
+			if name == "missing" && (u.Direct == nil || gap.Reason != "import_target_unknown" || gap.ImportFailure != "export_not_bound") {
+				t.Fatal(u, gap)
+			}
+			if name == "missing" || u.Form == UsesResource {
+				seen[gap.Code]++
+			}
+		}
+		if !reflect.DeepEqual(seen, map[string]int{
+			"trim": 1, "trim reference": 1, "locate": 1, "locate reference": 1,
+			"unresolved_call": 1, "unresolved_reference": 1, "resource_not_loaded": 1,
+		}) {
+			t.Fatal(level, seen, g.Gaps)
+		}
 	}
 }

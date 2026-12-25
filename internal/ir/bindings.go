@@ -130,12 +130,7 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	if b.Operation == "" {
 		b.Operation = r.UseKind()
 	}
-	if r.UseKind() == CallTargetUse {
-		if out.callees == nil {
-			out.callees = map[SourceLocation]int{}
-		}
-		out.callees[SourceLocation{Path: f.Path, Span: r.Span}] = len(out.Bindings)
-	}
+	out.indexCallee(f.Path, r, len(out.Bindings))
 	b.State = out.Index.TargetState(b.Targets)
 	if b.State != Unresolved {
 		b.Reason = ""
@@ -143,6 +138,16 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	out.Bindings = append(out.Bindings, b)
 	out.proofs += len(b.Targets)
 	return nil
+}
+
+// The syntax identifies a callee even if binding later classifies a conversion.
+func (out *Graph) indexCallee(path string, r Reference, id int) {
+	if r.UseKind() == CallTargetUse {
+		if out.callees == nil {
+			out.callees = map[SourceLocation]int{}
+		}
+		out.callees[SourceLocation{Path: path, Span: r.Span}] = id
+	}
 }
 
 // CallableBinding records named function targets. Go needs these before

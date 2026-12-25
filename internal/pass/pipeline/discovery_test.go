@@ -1,0 +1,134 @@
+package pipeline
+
+import (
+	"testing"
+
+	"github.com/compforge/codegraph/internal/analysis/dependency"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=After dispatch the shared passes can discover unbound external sites,
+// checked builtins and shadowed names without a language environment.
+// +link=component://docs/pass.md#依赖发现的输入
+func TestDiscoveryWithoutLanguageState(t *testing.T) {
+	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			c := startProgram(t, map[string]string{
+				"a.go":         "package p; func run(){ _ = ID(1); _ = len(values); missing.Send() }",
+				"b.go":         "package p; type ID int; var values []int",
+				"package.json": `{"name":"app"}`,
+				"app.ts":       `import {load} from "vendor"; class Item {}; function run(s:string){ load(); s.trim(); return Item }`,
+				"app.py":       "def shadow(len):\n    return len()\n",
+			})
+			c.Plan = Plan(level)
+			prepared := false
+			for _, step := range c.passes() {
+				if err := step.run(t.Context()); err != nil {
+					t.Fatal(step.name, err)
+				}
+				if step.name == "prepare discovery" {
+					prepared = true
+					if !c.Discovery["a.go"].Rules.TypeOnlyDeclarations || c.Discovery["app.ts"].Rules.TypeOnlyDeclarations {
+						t.Fatal("incorrect type and value spaces")
+					}
+					for path, f := range c.Scope.Files {
+						f.External, f.Lexical = nil, nil
+						f.Language = ""
+						c.Scope.Files[path] = f
+					}
+					c.Selections = nil
+					c.Index.DirectImports, c.Index.BoundImports, c.Index.Reaching = nil, nil, nil
+				}
+			}
+			if !prepared {
+				t.Fatal("missing prepare discovery step")
+			}
+			find := func(path string, form pkg.RelationKind, ordinal int, want pkg.TargetOrigin) ir.Use {
+				t.Helper()
+				for _, u := range c.Uses[path] {
+					if u.Form != form || u.Ordinal != ordinal {
+						continue
+					}
+					if u.Origin != want || want.OutsideRepository() && (u.Status != pkg.StatusResolved || len(u.Bindings) != 0 || u.GapID != 0) {
+						t.Fatalf("%s: got %+v, want %s", path, u, want)
+					}
+					return u
+				}
+				t.Fatalf("%s: missing %s[%d]", path, form, ordinal)
+				return ir.Use{}
+			}
+			// ID(1) is a conversion. The remaining calls keep their original ordinals.
+			find("a.go", pkg.Calls, 1, pkg.OriginBuiltin)
+			call := find("a.go", pkg.Calls, 2, pkg.OriginUnknown)
+			callee := find("a.go", ir.CallTargetUse, 3, pkg.OriginUnknown)
+			if call.GapID == 0 || c.Gaps[call.GapID-1].Reference != "missing.Send" || callee.GapID != 0 {
+				t.Fatal(call, callee, c.Gaps)
+			}
+			shadow := find("app.py", pkg.Calls, 0, pkg.OriginUnknown)
+			if shadow.Status != pkg.StatusDynamic || shadow.GapID == 0 || c.Gaps[shadow.GapID-1].Code != "dynamic_call" {
+				t.Fatal(shadow, c.Gaps)
+			}
+			load := find("app.ts", pkg.Calls, 0, pkg.OriginExternal)
+			ref := find("app.ts", ir.CallTargetUse, 0, pkg.OriginExternal)
+			if load.Direct == nil || ref.Direct == nil || *load.Direct != *ref.Direct {
+				t.Fatal(load, ref)
+			}
+			find("app.ts", pkg.Calls, 1, pkg.OriginBuiltin)
+			find("app.ts", ir.CallTargetUse, 2, pkg.OriginBuiltin)
+			item := find("app.ts", ir.NameUse, 3, pkg.OriginRepository)
+			var want ir.Role
+			if level == pkg.O2 {
+				want = ir.RoleRead
+			}
+			if len(item.Bindings) != 1 || item.Bindings[0].Roles != want || item.Bindings[0].Confidence != ir.Exact {
+				t.Fatal(item)
+			}
+		})
+	}
+}
+
+// +case=Partial binding can leave Go names unclassified. Refine only
+// implicit roles, using the full target set to decide whether O1 defers.
+func TestDiscoveryTypeRoles(t *testing.T) {
+	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+		f := ir.Facts{Path: "a.go", References: []ir.Reference{
+			{Name: "X"}, {Name: "X"}, {Name: "X", Kind: ir.CompositeKeyUse}, {Name: "X", Kind: ir.CompositeKeyUse},
+		}}
+		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+		g.Plan = Plan(level)
+		g.DiscoveryFor(f.Path).Rules.TypeOnlyDeclarations = true
+		local := ir.BindingTarget{Ref: ir.DeclarationRef(f.Path, 0), Confidence: ir.Constrained}
+		remote := ir.BindingTarget{Ref: ir.DeclarationRef("b.go", 0), Confidence: ir.Speculative}
+		g.Index.Entities[local.Ref] = ir.Entity{Ref: local.Ref, Kind: pkg.Struct}
+		g.Index.Entities[remote.Ref] = ir.Entity{Ref: remote.Ref, Kind: pkg.Variable}
+		for i, b := range []ir.ReferenceBinding{
+			{Targets: []ir.BindingTarget{local}},
+			{Targets: []ir.BindingTarget{local, remote}, Basis: "lexical_name"},
+			{Targets: []ir.BindingTarget{local}},
+			{Targets: []ir.BindingTarget{local}, Operation: pkg.Writes},
+		} {
+			if err := g.Bind(f, i, b, 5); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := dependency.PrepareDiscovery(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if err := dependency.DiscoverUses(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		uses := g.Uses[f.Path]
+		want := ir.RoleType
+		if level == pkg.O1 {
+			want = 0
+		}
+		if len(uses) != 4 || uses[0].Bindings[0].Roles != want || uses[2].Bindings[0].Roles != ir.RoleType || uses[3].Bindings[0].Roles != ir.RoleWrite {
+			t.Fatal(level, uses)
+		}
+		mixed := uses[1].Bindings
+		if len(mixed) != 2 || mixed[0].Roles != ir.RoleType || mixed[1].Roles != 0 || mixed[1].Confidence != ir.Speculative || mixed[1].Basis != "lexical_name" {
+			t.Fatal(level, mixed)
+		}
+	}
+}

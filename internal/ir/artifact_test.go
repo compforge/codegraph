@@ -51,30 +51,30 @@ func TestArtifactIdentity(t *testing.T) {
 }
 
 func TestArtifactInvalidReferences(t *testing.T) {
-	for name, damage := range map[string]func(*viewRecord){
-		"path":      func(d *viewRecord) { d.Files[0].Path = "/bad" },
-		"duplicate": func(d *viewRecord) { d.Entities = append(d.Entities, d.Entities[0]) },
-		"group":     func(d *viewRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
-		"parent":    func(d *viewRecord) { d.Files[0].Declarations[0].Parent = 10 },
-		"cycle": func(d *viewRecord) {
+	for name, damage := range map[string]func(*graphRecord){
+		"path":      func(d *graphRecord) { d.Files[0].Path = "/bad" },
+		"duplicate": func(d *graphRecord) { d.Entities = append(d.Entities, d.Entities[0]) },
+		"group":     func(d *graphRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
+		"parent":    func(d *graphRecord) { d.Files[0].Declarations[0].Parent = 10 },
+		"cycle": func(d *graphRecord) {
 			d.Files[0].Declarations[0].Parent = 1
 			d.Files[0].Declarations[1].Parent = 0
 		},
-		"mixed resource roles": func(d *viewRecord) {
+		"mixed resource roles": func(d *graphRecord) {
 			f := &d.Files[0]
 			f.ResourceReferences = []ResourceReference{{Owner: -1, Path: f.Path}}
 			f.Uses[0].Form = pkg.UsesResource
 			f.Uses[0].Bindings = []UseBinding{{Target: DocumentRef(f.Path), Confidence: Exact, Roles: RoleResource | RoleRead}}
 		},
-		"role":            func(d *viewRecord) { d.Files[0].Uses[0].Bindings[0].Roles = RoleResource },
-		"duplicate proof": func(d *viewRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
-		"syntax":          func(d *viewRecord) { d.Files[0].References[0].Span.End = 1 },
-		"gap":             func(d *viewRecord) { d.Files[0].Uses[0].GapID = 1 },
-		"target":          func(d *viewRecord) { d.Edges[0].Target = Ref{} },
-		"proof":           func(d *viewRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
-		"ordinal":         func(d *viewRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
-		"edge":            func(d *viewRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
-		"direct":          func(d *viewRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
+		"role":            func(d *graphRecord) { d.Files[0].Uses[0].Bindings[0].Roles = RoleResource },
+		"duplicate proof": func(d *graphRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
+		"syntax":          func(d *graphRecord) { d.Files[0].References[0].Span.End = 1 },
+		"gap":             func(d *graphRecord) { d.Files[0].Uses[0].GapID = 1 },
+		"target":          func(d *graphRecord) { d.Edges[0].Target = Ref{} },
+		"proof":           func(d *graphRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
+		"ordinal":         func(d *graphRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
+		"edge":            func(d *graphRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
+		"direct":          func(d *graphRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
@@ -84,7 +84,7 @@ func TestArtifactInvalidReferences(t *testing.T) {
 			if err := g.View().Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
 				t.Fatal(err)
 			}
-			var d viewRecord
+			var d graphRecord
 			if err := gob.NewDecoder(&buf).Decode(&d); err != nil {
 				t.Fatal(err)
 			}
@@ -103,6 +103,9 @@ func TestArtifactInvalidReferences(t *testing.T) {
 // +link=component://docs/ir.md#恢复依赖分析
 func TestCheckpointIndex(t *testing.T) {
 	g := mergedGraph(t)
+	site := g.Uses["types.ts"][0].UseSite
+	g.Uses = nil
+	g.DiscoveryFor("types.ts")
 	x := g.Index
 	last := len(x.Edges) - 1
 	edge := x.Edges[last]
@@ -113,7 +116,7 @@ func TestCheckpointIndex(t *testing.T) {
 	decode := func() (*Graph, error) {
 		t.Helper()
 		var buf bytes.Buffer
-		if err := g.View().Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
+		if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&buf)); err != nil {
 			t.Fatal(err)
 		}
 		return DecodeCheckpoint(t.Context(), gob.NewDecoder(&buf), AnalysisPlan{DemandDriven: true}, limits)
@@ -135,7 +138,7 @@ func TestCheckpointIndex(t *testing.T) {
 	if !errors.Is(y.Err(), ErrEvidenceLimit) {
 		t.Fatal(y.Err())
 	}
-	x.Occurrences = map[string][]Occurrence{"types.ts": {{UseSite: g.Uses["types.ts"][0].UseSite, Kind: pkg.UsesType}}}
+	x.Occurrences = map[string][]Occurrence{"types.ts": {{UseSite: site, Kind: pkg.UsesType}}}
 	if _, err := decode(); err == nil {
 		t.Fatal("accepted finalized navigation")
 	}

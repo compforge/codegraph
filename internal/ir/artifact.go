@@ -38,7 +38,9 @@ type syntaxRecord struct {
 	Span           Span
 }
 
-type viewRecord struct {
+// graphRecord preserves semantic facts shared by checkpoints and completed
+// artifacts. Only a completed graph contains navigation occurrences.
+type graphRecord struct {
 	Files    []fileRecord
 	Entities []Entity
 	Edges    []Edge
@@ -67,10 +69,14 @@ func (v View) fileRecord(path string) fileRecord {
 	return out
 }
 
-// Encode writes just the read-only backend inputs, never the working Graph,
-// adapter extensions or runtime indexes. Edges are addressed by ordinal.
+// Encode writes the completed semantic graph for the backend.
 func (v View) Encode(ctx context.Context, enc *gob.Encoder) error {
-	data := viewRecord{Edges: v.index.Edges, Bindings: v.bindings, Gaps: v.gaps}
+	return encodeGraph(ctx, enc, v)
+}
+
+// Encode only durable facts. Adapters and runtime indexes stay in memory.
+func encodeGraph(ctx context.Context, enc *gob.Encoder, v View) error {
+	data := graphRecord{Edges: v.index.Edges, Bindings: v.bindings, Gaps: v.gaps}
 	for path := range v.Paths() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -143,54 +149,18 @@ func DecodeView(ctx context.Context, dec *gob.Decoder) (View, error) {
 	return g.View(), nil
 }
 
-// DecodeCheckpoint restores only the mutable indexes needed by the suffix.
-// +spec=Existing edges retain their original IDs and consume budget exactly once.
-// +link=component://docs/ir.md#恢复依赖分析
-func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, limits Limits) (*Graph, error) {
-	g, err := decodeGraph(ctx, dec)
-	if err != nil {
-		return nil, err
-	}
-	x := g.Index
-	if plan.StructureOnly || len(x.Occurrences) != 0 {
-		return nil, fmt.Errorf("expected graph before dependency finalization")
-	}
-	x.Occurrences = nil
-	x.limits = limits
-	if len(x.Entities) > limits.Entities || len(x.Edges) > limits.Relations {
-		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
-	}
-	x.edgeIDs = make(map[edgeKey]int, len(x.Edges))
-	for id, edge := range x.Edges {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		key := edge.identity()
-		if _, exists := x.edgeIDs[key]; exists {
-			return nil, fmt.Errorf("duplicate edge %d", id)
-		}
-		x.edgeIDs[key] = id
-		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
-			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
-		}
-		x.EvidenceCount += len(edge.Evidence)
-	}
-	g.Scope, g.Plan = NewBuildScope(x.Files, ""), plan
-	return g, nil
-}
-
 func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Graph, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var data viewRecord
+	var data graphRecord
 	if err := dec.Decode(&data); err != nil {
 		return nil, err
 	}
 	return data.restore(ctx)
 }
 
-func (d *viewRecord) restore(ctx context.Context) (*Graph, error) {
+func (d *graphRecord) restore(ctx context.Context) (*Graph, error) {
 	x := &Index{
 		Files: make(map[string]Facts, len(d.Files)), Entities: make(map[Ref]Entity, len(d.Entities)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),

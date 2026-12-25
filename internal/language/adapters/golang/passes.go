@@ -1,6 +1,9 @@
 package golang
 
-import "github.com/compforge/codegraph/internal/pass"
+import (
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/pass"
+)
 
 // +spec=Create one checker per Go unit. Shared adapter registrations and
 // detached extraction facts must never retain a FileSet or package view.
@@ -8,6 +11,10 @@ import "github.com/compforge/codegraph/internal/pass"
 func Passes() pass.Plan {
 	c := newChecker()
 	return pass.Plan{
+		// +spec=Go type declarations cannot provide runtime values, even
+		// when an incomplete package leaves a name without an SDK object.
+		// +link=component://docs/pass.md#依赖发现的输入
+		DiscoveryRules: ir.DiscoveryRules{TypeOnlyDeclarations: true, QualifyCallDiagnostics: true},
 		Link: []pass.Step{
 			{Name: "imports", Run: bindImports},
 			{Name: "receivers", Run: c.bindReceivers},
@@ -27,6 +34,5 @@ func Passes() pass.Plan {
 			{Name: "arguments", Run: c.arguments},
 			{Name: "dispatch", Run: c.dispatch},
 		},
-		Refine: []pass.Step{{Name: "type roles", Run: typeRoles}},
 	}
 }

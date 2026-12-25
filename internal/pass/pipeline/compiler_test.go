@@ -23,8 +23,48 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 	config := Config{Plan: ir.AnalysisPlan{StructureOnly: true}, Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}, Lookup: func(string) adapters.Adapter {
 		return adapters.Adapter{Passes: func() pass.Plan { t.Fatal("initialized analysis during O0"); return pass.Plan{} }}
 	}}
-	if _, err := config.compile(t.Context(), scope); err != nil {
+	g, err := config.compile(t.Context(), scope)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if g.Discovery != nil {
+		t.Fatal("allocated discovery inputs at O0")
+	}
+}
+
+// +case=Preparation applies the language rules even without call passes and
+// selects references in documents without a language plan.
+// +link=component://docs/pass.md#依赖发现的输入
+func TestDiscoveryWithoutCallPasses(t *testing.T) {
+	files := map[string]ir.Facts{
+		"a": {Path: "a", Language: "typed", References: []ir.Reference{{Name: "Item", Owner: -1}}},
+		"b": {Path: "b", Language: "plain", References: []ir.Reference{{Name: "value", Owner: -1}}},
+	}
+	rules := ir.DiscoveryRules{TypeOnlyDeclarations: true}
+	config := Config{
+		Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10},
+		Lookup: func(language string) adapters.Adapter {
+			if language == "typed" {
+				return adapters.Adapter{Passes: fixedPasses(pass.Plan{DiscoveryRules: rules})}
+			}
+			return adapters.Adapter{}
+		},
+	}
+	g, err := config.Begin(t.Context(), ir.NewBuildScope(files, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]ir.DiscoveryRules{"a": rules, "b": {}} {
+		in := g.Discovery[path]
+		if in == nil || in.Rules != want || len(in.References) != 1 || !in.References[0].Included || len(g.Uses[path]) != 0 {
+			t.Fatalf("%s: unexpected discovery inputs %+v", path, in)
+		}
+	}
+	if err := Finish(t.Context(), g, config.Limits); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Discovery) != 0 || len(g.Uses["a"]) != 1 || len(g.Uses["b"]) != 1 {
+		t.Fatal("discovery did not consume both documents")
 	}
 }
 
@@ -70,7 +110,6 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			Link:    []pass.Step{run("receivers")},
 			Bind:    []pass.Step{run("contracts"), run("custom " + name)},
 			Calls:   []pass.Step{run("calls")},
-			Refine:  []pass.Step{run("roles")},
 		}
 		return adapters.Adapter{
 			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
@@ -90,7 +129,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	want := []string{
 		"organize:alpha", "organize:beta", "prepare:alpha", "prepare:beta",
 		"receivers:alpha", "receivers:beta", "contracts:alpha", "custom alpha:alpha",
-		"contracts:beta", "custom beta:beta", "calls:alpha", "calls:beta", "roles:alpha", "roles:beta",
+		"contracts:beta", "custom beta:beta", "calls:alpha", "calls:beta",
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("pass barriers: %v", events)
@@ -115,7 +154,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
-	for _, id := range []string{"organize", "prepare", "link", "bind", "calls", "refine", "cancel", "nodes", "edges"} {
+	for _, id := range []string{"organize", "prepare", "link", "bind", "calls", "cancel", "nodes", "edges"} {
 		t.Run(id, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -140,7 +179,6 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					"link":    {Link: fail},
 					"bind":    {Bind: fail},
 					"calls":   {Calls: fail},
-					"refine":  {Refine: fail},
 				}[id]
 				return adapters.Adapter{
 					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
