@@ -46,11 +46,15 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			}
 			origin, status := pkg.OriginUnknown, pkg.StatusUnresolved
 			if len(site.Targets) == 0 {
-				if f.External != nil {
-					origin = f.External.CallOrigin(c)
+				if site.Origin.OutsideRepository() {
+					origin = site.Origin
+				} else {
+					if f.External != nil {
+						origin = f.External.CallOrigin(c)
+					}
+					selection := g.Selections[ir.SourceLocation{Path: path, Span: callee}]
+					origin = memberOrigin(selection, c.Name, pkg.Calls, origin)
 				}
-				selection := g.Selections[ir.SourceLocation{Path: path, Span: callee}]
-				origin = memberOrigin(selection, c.Name, pkg.Calls, origin)
 				if origin.OutsideRepository() {
 					site.Gap = ""
 				}

@@ -3,8 +3,12 @@ package pipeline
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // +case=Module adapters publish the final call proof once. A missing
@@ -243,4 +247,55 @@ func TestGoLiteralCallableBinding(t *testing.T) {
 		return
 	}
 	t.Fatal("missing callables pass")
+}
+
+// +case=The same predeclared name can denote a builtin, a local function
+// or a dynamic parameter. A conversion never contributes a call.
+// +link=component://docs/languages.md#引用与类型线索
+func TestGoBuiltinCallOrigin(t *testing.T) {
+	const src = `package p
+func Size(s string) int { return (len)(s) }
+func Push(s []int) []int { return append(s, 1) }
+func Local() int { len := func(string) int { return 7 }; return len("abc") }
+func Param(len func(string) int) int { return len("abc") }
+func Convert(n int) int { return int(n) }`
+	f, err := frontend.Extract(t.Context(), "app.go", []byte(src), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+		t.Run(string(level), func(t *testing.T) {
+			plan := Plan(level)
+			scope, _ := language.Prepare(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), plan)
+			config := Config{Lookup: language.Lookup, Plan: plan, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}
+			g, err := config.compile(t.Context(), scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := map[string]ir.Use{}
+			for _, u := range g.Uses[f.Path] {
+				if u.Form == pkg.Calls {
+					calls[f.Declarations[u.Owner].Name] = u
+				}
+			}
+			if len(g.Calls[f.Path]) != 4 || len(calls) != 4 {
+				t.Fatalf("calls including conversions: %+v", calls)
+			}
+			for _, name := range []string{"Size", "Push"} {
+				if u := calls[name]; u.Origin != pkg.OriginBuiltin || u.Status != pkg.StatusResolved || len(u.Bindings) != 0 {
+					t.Errorf("%s: %+v", name, u)
+				}
+			}
+			local := calls["Local"]
+			if local.Origin != pkg.OriginRepository || local.Status != pkg.StatusResolved || len(local.Bindings) != 1 ||
+				local.Bindings[0].Basis != "callable_binding" || g.Index.Entities[local.Bindings[0].Target].Name != "func" {
+				t.Fatalf("local: %+v", local)
+			}
+			param := calls["Param"]
+			if param.Origin != pkg.OriginUnknown || param.Status != pkg.StatusDynamic || len(param.Bindings) != 0 ||
+				len(g.Gaps) != 1 || g.Gaps[0].Code != "dynamic_call" || g.Gaps[0].Span != f.Calls[param.Ordinal].Span {
+				t.Fatalf("parameter: %+v, gaps: %+v", param, g.Gaps)
+			}
+		})
+	}
 }
