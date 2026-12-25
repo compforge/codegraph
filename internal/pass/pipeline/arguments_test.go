@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -592,4 +593,45 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 		}
 	}
 	t.Fatal("missing interface dispatch")
+}
+
+// +case=Method candidates can exhaust the allowance while argument slots
+// still fit. Stop projection before building the remaining specializations.
+// +link=component://docs/analysis.md#接口实参分派
+func TestGoInterfaceProjectionBudget(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"api.go": `package p
+type Port[T any] interface { Open(); Close() }
+func Accept[T any](p Port[T], f func()) { f() }`,
+		"impl.go": `package p
+type Worker struct{}
+func (Worker) Open() {}
+func (Worker) Close() {}
+func Run() {}
+func Boot(){ Accept[int](Worker{}, Run); Accept[string](Worker{}, Run); Accept[bool](Worker{}, Run) }`,
+	})
+	for _, step := range c.passes() {
+		if step.name != "arguments" {
+			if err := step.run(t.Context()); err != nil {
+				t.Fatal(step.name, err)
+			}
+			continue
+		}
+		// Three callback bindings leave room for three method candidates.
+		// The second specialization would need a fourth.
+		remaining := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount)
+		c.limits.Evidence -= remaining - 6
+		var limit *ir.LimitError
+		if err := step.run(t.Context()); !errors.As(err, &limit) || limit.Resource != "Evidence" {
+			t.Fatalf("expected evidence limit during arguments, got %v", err)
+		}
+		if left := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount); left != 3 {
+			t.Fatalf("remaining evidence = %d, want 3", left)
+		}
+		if len(c.InterfaceDispatch.Arguments) != 0 {
+			t.Fatal("published a partial interface projection")
+		}
+		return
+	}
+	t.Fatal("missing arguments pass")
 }

@@ -14,11 +14,17 @@ import (
 // an interface argument. General callback inputs follow their own flow rules.
 // +link=component://docs/analysis.md#接口实参分派
 func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	dispatch := &g.InterfaceDispatch
+	// Slots are bounded by the allowance on entry. Callback bindings spend
+	// evidence before we expand any interface method sets.
+	slotLimit := g.Remaining(limit)
+	if err := flow.BindArguments(ctx, g, paths, limit); err != nil {
+		return err
+	}
+	candidateLimit := g.Remaining(limit)
+	var dispatch ir.InterfaceDispatch
 	instances := dispatchTypes{byName: make(map[*types.TypeName][]dispatchType)}
 	type assignment struct{ actual, parameter ir.DispatchTypeID }
 	methods := make(map[assignment][]ir.MethodImplementation)
-	requirements := make(map[ir.Ref]bool)
 	for _, path := range paths {
 		caller := g.Scope.Files[path]
 		for site, syntax := range g.CandidateCalls(caller) {
@@ -51,7 +57,7 @@ func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, li
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if len(dispatch.Arguments) >= g.Remaining(limit) {
+				if len(dispatch.Arguments) >= slotLimit {
 					return ErrEdgeLimit
 				}
 				// Share the complete mapping across repeated injections. Preserve
@@ -62,9 +68,6 @@ func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, li
 					matched, quality := c.match(actual, iface)
 					if quality == ir.Constrained {
 						pairs = matched
-						for _, pair := range pairs {
-							requirements[pair.Requirement] = true
-						}
 					}
 					methods[key] = pairs
 				}
@@ -81,17 +84,20 @@ func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, li
 					arg.OpenParameterType = instances.intern(origin.Type())
 					arg.ParameterOrigin = ir.ParameterOrigin{Path: pos.Filename, Offset: pos.Offset}
 				}
-				dispatch.Arguments = append(dispatch.Arguments, arg)
+				if err := dispatch.AddArgument(ctx, arg, candidateLimit); err != nil {
+					return err
+				}
 			}
 		}
 	}
-	if err := flow.BindArguments(ctx, g, paths, limit); err != nil || len(requirements) == 0 {
-		return err
+	g.InterfaceDispatch = dispatch
+	if dispatch.CandidateCount == 0 {
+		return ctx.Err()
 	}
-	return c.projectInterfaceCalls(ctx, g, paths, &instances, requirements)
+	return c.projectInterfaceCalls(ctx, g, paths, &instances)
 }
 
-func (c *checker) projectInterfaceCalls(ctx context.Context, g *ir.Graph, paths []string, instances *dispatchTypes, requirements map[ir.Ref]bool) error {
+func (c *checker) projectInterfaceCalls(ctx context.Context, g *ir.Graph, paths []string, instances *dispatchTypes) error {
 	dispatch := &g.InterfaceDispatch
 	dispatch.Calls = make(map[string][]ir.InterfaceCall)
 	for _, path := range paths {
@@ -102,7 +108,7 @@ func (c *checker) projectInterfaceCalls(ctx context.Context, g *ir.Graph, paths 
 			}
 			// Only the direct calls pass has bound targets here. Its CandidateCalls
 			// iteration already excluded external calls.
-			if !slices.ContainsFunc(site.Targets, func(p ir.UseBinding) bool { return requirements[p.Target] }) {
+			if !slices.ContainsFunc(site.Targets, func(p ir.UseBinding) bool { return len(dispatch.ByMethod[p.Target]) != 0 }) {
 				continue
 			}
 			call := ir.InterfaceCall{CallIndex: i, InTest: strings.HasSuffix(path, "_test.go")}

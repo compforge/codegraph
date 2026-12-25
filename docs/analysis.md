@@ -1260,15 +1260,17 @@ func Boot() { Apply[Sink](A{}, B{}) }
    复用[完整方法集匹配](../internal/language/adapters/golang/method_contracts.go)。
    每个合格槽位记录契约方法与实现方法的对应、注入位置、形参实例及测试可见性。
    只有发生特化时才记下原始类型 `OpenParameterType` 和声明位置 `ParameterOrigin`。
-2. 已观察到注入的契约方法需要接收者证据。适配器从直接选择器、方法值及调用线索取得实际接收者，
+2. 接口实参槽位数受阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制候选数。
+   每个实参的方法集匹配完成后，按契约方法把候选加入 [IR 索引](../internal/ir/interface_dispatch.go)。
+   同一契约、实现、形参特化和可见范围只保留首个注入位置。新增候选超过额度时立即停止投影。
+3. 适配器只为索引中的契约方法收集接收者证据。它从直接选择器、方法值及调用线索取得接收者，
    为稳定别名保留形参来源。类型按声明分组，用 `types.Identical` 判等后分配编译单元内的 `DispatchTypeID`。
    例如 `Sink[int]` 与 `Sink[string]` 可共享方法声明，却有不同实例。别名沿用同一实例，指针和值分别匹配方法集。
-3. [共享分派](../internal/analysis/flow/interface_dispatch.go)按契约方法索引候选，和直接调用目标匹配。
+4. [共享分派](../internal/analysis/flow/interface_dispatch.go)按直接调用目标查找候选。
    具体接收者要求实例相同，开放接收者还要与原始类型和形参来源一致。测试调用可以使用投影到生产视图的接收者，
    测试注入或测试实现不能用于生产调用。未知实例不证明匹配。
-4. 同一契约、实现、形参特化和可见范围只保留首个注入位置。每次调用按实现去重，
-   在契约目标之后追加 `speculative` 的 `interface_argument` 证据。本例追加 `B.Send`，
-   证据位置是 `Boot` 内的注入调用。候选集合受剩余证据额度限制，写入调用目标时由 `BindCall` 计费。
+   每次调用按实现去重，在契约目标之后追加 `speculative` 的 `interface_argument` 证据。本例追加 `B.Send`，
+   证据位置是 `Boot` 内的注入调用。候选本身不扣费，写入调用目标时由 `BindCall` 计费。
 
 [纯 IR 测试](../internal/analysis/flow/interface_dispatch_test.go)只提供直接目标及两侧证据，
 [阶段测试](../internal/pass/pipeline/arguments_test.go)核对 SDK 的投影和消费顺序，
