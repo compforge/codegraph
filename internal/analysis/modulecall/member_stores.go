@@ -1,6 +1,8 @@
 package modulecall
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -41,9 +43,26 @@ func (r *Resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueEx
 // direct calls and copied callables on affected instances. The member remains
 // available for navigation.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func (r *Resolver) indexClassChanges(writes map[string]map[classWrite]bool) error {
-	if len(writes) == 0 {
+func (r *Resolver) indexClassChanges(sets map[string]map[classWrite]bool) error {
+	if len(sets) == 0 {
 		return nil
+	}
+	// +spec=The first matching write stops the search. Order each deduplicated
+	// set by declaration identity, independent of member store collection order.
+	// +link=component://docs/ir.md#恢复依赖分析
+	writes := make(map[string][]classWrite, len(sets))
+	for name, set := range sets {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		writes[name] = slices.SortedFunc(maps.Keys(set), func(a, b classWrite) int {
+			return cmp.Or(
+				cmp.Compare(a.class.Path, b.class.Path),
+				cmp.Compare(a.class.Declaration, b.class.Declaration),
+				cmp.Compare(a.prototypeMember.Path, b.prototypeMember.Path),
+				cmp.Compare(a.prototypeMember.Declaration, b.prototypeMember.Declaration),
+			)
+		})
 	}
 	g := r.graph
 	r.classChanges = map[ir.SourceLocation]bool{}
@@ -82,7 +101,7 @@ func (r *Resolver) indexClassChanges(writes map[string]map[classWrite]bool) erro
 				continue
 			}
 			for _, name := range []string{d.Name, ""} {
-				for w := range writes[name] {
+				for _, w := range writes[name] {
 					if err := g.ChargeFlow(1); err != nil {
 						return false, err
 					}
@@ -107,8 +126,19 @@ func (r *Resolver) indexClassChanges(writes map[string]map[classWrite]bool) erro
 		}
 		return false, nil
 	}
-	for at, sel := range g.Selections {
-		changed, err := replaced(sel)
+	// Visit sites in source order so a tight limit rejects the same charge.
+	sites := make([]ir.SourceLocation, 0, len(g.Selections))
+	for at := range g.Selections {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		sites = append(sites, at)
+	}
+	slices.SortFunc(sites, func(a, b ir.SourceLocation) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
+	})
+	for _, at := range sites {
+		changed, err := replaced(g.Selections[at])
 		if err != nil {
 			return err
 		}
