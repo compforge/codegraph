@@ -1,6 +1,7 @@
 package golang
 
 import (
+	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass"
 )
@@ -32,7 +33,8 @@ func Passes() pass.Plan {
 		Calls: []pass.Step{
 			{Name: "calls", Run: c.calls},
 			{Name: "arguments", Run: c.arguments},
-			{Name: "dispatch", Run: c.dispatch},
+			{Name: "interface dispatch", Run: flow.DispatchInterfaces},
+			{Name: "callback dispatch", Run: c.dispatchCallbacks},
 		},
 	}
 }

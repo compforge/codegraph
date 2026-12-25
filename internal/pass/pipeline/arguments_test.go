@@ -495,25 +495,44 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		func Run(){}
 		func Boot(){Pair[int](A{}, B{}, 0); Apply(Run); Invalid(Run)}`,
 	})
+	var injection ir.SourceLocation
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(step.name, err)
 		}
 		switch step.name {
 		case "arguments":
-			if len(c.Arguments) != 2 || c.Arguments[0].Slot != 0 || c.Arguments[1].Slot != 1 || c.Index.Entities[c.Arguments[1].Callee].Name != "Pair" {
-				t.Fatal(c.Arguments)
+			args := c.InterfaceDispatch.Arguments
+			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || c.Index.Entities[args[1].Callee].Name != "Pair" {
+				t.Fatal(args)
+			}
+			injection = args[1].Site
+			receivers := c.InterfaceDispatch.Calls["api.go"]
+			if len(receivers) != 1 || len(receivers[0].Receivers) != 1 ||
+				args[0].ParameterInstance == 0 || args[0].ParameterInstance != args[1].ParameterInstance ||
+				args[0].OpenParameterType == 0 || args[0].OpenParameterType != args[1].OpenParameterType ||
+				args[0].ParameterOrigin == args[1].ParameterOrigin {
+				t.Fatal(args, receivers)
+			}
+			recv := receivers[0].Receivers[0]
+			if recv.Instance != args[1].OpenParameterType || recv.ParameterOrigin != args[1].ParameterOrigin || len(args[1].Methods) != 1 {
+				t.Fatal(args, recv)
 			}
 			calls := c.Calls["api.go"]
 			if len(calls) != 3 || len(calls[0].Targets) != 1 || calls[0].Targets[0].Confidence != ir.Constrained || len(calls[1].Targets) != 0 {
 				t.Fatal(calls)
 			}
-		case "dispatch":
+		case "interface dispatch":
+			calls := c.Calls["api.go"]
+			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 0 || c.InterfaceDispatch.Arguments != nil || c.InterfaceDispatch.Calls != nil {
+				t.Fatal(calls)
+			}
+		case "callback dispatch":
 			calls := c.Calls["api.go"]
 			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Gap == "" {
 				t.Fatal(calls)
 			}
-			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != c.Arguments[1].Site || c.Index.Entities[p.Target].QualifiedName != "B.Send" {
+			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Index.Entities[p.Target].QualifiedName != "B.Send" {
 				t.Fatal(p, c.Index.Entities[p.Target])
 			}
 			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Entities[p.Target].Name != "Run" {
@@ -523,4 +542,54 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		}
 	}
 	t.Fatal("missing dispatch")
+}
+
+// +case=Repeated pointer literals share a checked method set. Conversions
+// occupy syntax ordinals but no slots in the classified call table.
+// +link=component://docs/analysis.md#接口实参分派
+func TestGoInterfaceDispatchInputs(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"api.go": `package p
+type Sink[T any] interface { Send(T) }
+func Accept[T any](s Sink[T]) {}
+type ID int
+func Poll(s Sink[int]) { _ = ID(0); send := s.Send; send(1) }`,
+		"impl.go": `package p
+type Client[T any] struct{}
+func (*Client[T])Send(T){}
+type Alias = int
+func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Accept[string](&Client[string]{}) }`,
+	})
+	var injection ir.SourceLocation
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatal(step.name, err)
+		}
+		switch step.name {
+		case "arguments":
+			args := c.InterfaceDispatch.Arguments
+			if len(args) != 3 || len(args[0].Methods) != 1 || len(args[1].Methods) != 1 || len(args[2].Methods) != 1 {
+				t.Fatal(args)
+			}
+			if args[0].ParameterInstance != args[1].ParameterInstance || args[0].ParameterInstance == args[2].ParameterInstance || &args[0].Methods[0] != &args[1].Methods[0] {
+				t.Fatal(args)
+			}
+			injection = args[0].Site
+			calls := c.InterfaceDispatch.Calls["api.go"]
+			if len(calls) != 1 || calls[0].CallIndex != 0 || c.Calls["api.go"][0].Ordinal != 1 || len(calls[0].Receivers) != 1 || calls[0].Receivers[0].Instance != args[0].ParameterInstance {
+				t.Fatal(calls, c.Calls["api.go"])
+			}
+			// The shared step only needs direct targets and the projected facts.
+			c.Scope.Files = nil
+			c.Selections = nil
+			c.Bindings = nil
+		case "interface dispatch":
+			proofs := c.Calls["api.go"][0].Targets
+			if len(proofs) != 2 || proofs[1].Location == nil || *proofs[1].Location != injection || proofs[1].Confidence != ir.Speculative {
+				t.Fatal(proofs)
+			}
+			return
+		}
+	}
+	t.Fatal("missing interface dispatch")
 }

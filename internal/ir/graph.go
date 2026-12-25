@@ -31,7 +31,7 @@ type Graph struct {
 	Bindings           []ReferenceBinding
 	Calls              map[string][]CallSite
 	Conversions        map[SourceLocation]bool // proven type applications without a bindable callee token
-	Arguments          []InterfaceArgument
+	InterfaceDispatch  InterfaceDispatch
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding
 	Discovery       map[string]*DiscoveryInputs

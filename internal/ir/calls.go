@@ -130,12 +130,6 @@ func (b ArgumentBinding) Parameter(g *Graph) Type {
 	return g.Signatures[b.Callee].Parameter(b.Slot)
 }
 
-// InterfaceArgument adds concrete dispatch evidence to a bound argument.
-type InterfaceArgument struct {
-	ArgumentBinding
-	ParameterType, ArgumentType Ref
-}
-
 func (s *CallSite) Invokes(target Ref) bool {
 	if s != nil {
 		for _, p := range s.Targets {
