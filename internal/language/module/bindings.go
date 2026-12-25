@@ -70,7 +70,7 @@ func (b moduleBinder) lookupExports(paths []string, confidence ir.Confidence, na
 			out = append(out, target)
 		}
 	}
-	return uniqueBindingTargets(out), nil
+	return b.namespaces.UniqueBindingTargets(out), nil
 }
 
 // +spec=Select the visible source item before looking through its linked exports.
@@ -115,8 +115,8 @@ func (b moduleBinder) importTargets(f ir.Facts, bs []ir.Binding, name string, qu
 			out = append(out, t)
 		}
 	}
-	out = uniqueBindingTargets(out)
-	return out, ir.TargetState(out), nil
+	out = b.namespaces.UniqueBindingTargets(out)
+	return out, b.namespaces.TargetState(out), nil
 }
 
 func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
@@ -135,7 +135,7 @@ func (b moduleBinder) itemTargets(ref Ref, name string, qualified bool, space lo
 			return nil, ir.Unresolved, err
 		}
 	}
-	return targets, ir.TargetState(targets), nil
+	return targets, b.namespaces.TargetState(targets), nil
 }
 
 func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport, error) {

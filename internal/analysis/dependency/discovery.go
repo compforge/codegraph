@@ -62,7 +62,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 					status = pkg.StatusDynamic
 				}
 			}
-			u.Resolve(origin, status)
+			u.Resolve(g.Index, origin, status)
 			if site.Gap != "" && len(site.Targets) == 0 {
 				name := c.Name
 				if f.Language == "go" && c.Receiver != "" {
@@ -131,7 +131,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, b *ir.ReferenceBinding, call *ir.
 		selected := g.Selections[ir.SourceLocation{Path: f.Path, Span: r.Span}]
 		origin = memberOrigin(selected, r.Name, r.UseKind(), origin)
 	}
-	u.Resolve(origin, pkg.StatusUnresolved)
+	u.Resolve(g.Index, origin, pkg.StatusUnresolved)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
 		g.RecordUseGap(&u, ir.Gap{

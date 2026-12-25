@@ -141,7 +141,7 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 	if err != nil {
 		return err
 	}
-	table, err := closure.bindings(ctx)
+	table, err := closure.bindings(ctx, g.Index)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 }
 
 // Count ambiguity within each lookup space only after convergence.
-func (c *exportClosure) bindings(ctx context.Context) (map[ir.ExportKey]ir.ExportBinding, error) {
+func (c *exportClosure) bindings(ctx context.Context, index *ir.Index) (map[ir.ExportKey]ir.ExportBinding, error) {
 	table := make(map[ir.ExportKey]ir.ExportBinding)
 	for _, proof := range c.order {
 		f := proof.fact
@@ -184,11 +184,11 @@ func (c *exportClosure) bindings(ctx context.Context) (map[ir.ExportKey]ir.Expor
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		b.Items = ir.ConstrainAmbiguous(b.Items)
-		b.Types = ir.ConstrainAmbiguous(b.Types)
-		b.QueriedValues = ir.ConstrainAmbiguous(b.QueriedValues)
-		b.Declarations = ir.ConstrainAmbiguous(b.Declarations)
-		b.Values = ir.ConstrainAmbiguous(b.Values)
+		b.Items = index.ConstrainAmbiguous(b.Items)
+		b.Types = index.ConstrainAmbiguous(b.Types)
+		b.QueriedValues = index.ConstrainAmbiguous(b.QueriedValues)
+		b.Declarations = index.ConstrainAmbiguous(b.Declarations)
+		b.Values = index.ConstrainAmbiguous(b.Values)
 		table[k] = b
 	}
 	return table, nil

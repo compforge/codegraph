@@ -37,7 +37,7 @@ func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts
 			}
 		}
 	}
-	return uniqueBindingTargets(out)
+	return namespaces.UniqueBindingTargets(out)
 }
 
 func (c *checker) bindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {

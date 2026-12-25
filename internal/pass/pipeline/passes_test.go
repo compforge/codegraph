@@ -1606,3 +1606,37 @@ func TestTypeScriptContractBatch(t *testing.T) {
 		})
 	}
 }
+
+// +case=Local annotations and imported heritage clauses retain both exact declaration proofs.
+// +link=component://docs/ir.md#声明与符号身份
+func TestMergedInterfaceUses(t *testing.T) {
+	c := startProgram(t, map[string]string{
+		"item.ts": "export interface Item {title:string}; export interface Item {id:number}; function local(x:Item){}",
+		"app.ts":  "import {Item} from './item'; export interface Row extends Item {}",
+	})
+	for _, step := range c.passes() {
+		if err := step.run(t.Context()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+	}
+	for path, form := range map[string]pkg.RelationKind{"item.ts": pkg.UsesType, "app.ts": pkg.Extends} {
+		count := 0
+		for _, u := range c.Uses[path] {
+			if u.Form != form {
+				continue
+			}
+			count++
+			if u.Status != pkg.StatusResolved || len(u.Bindings) != 2 || u.Bindings[0].Target == u.Bindings[1].Target {
+				t.Fatalf("%s: %+v", path, u)
+			}
+			for _, b := range u.Bindings {
+				if b.Confidence != ir.Exact || b.Roles != ir.RoleType || b.Target.Path != "item.ts" || len(c.Index.SymbolOf(b.Target).Declarations) != 2 {
+					t.Fatalf("%s: %+v", path, b)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("%s: expected one %s, got %+v", path, form, c.Uses[path])
+		}
+	}
+}

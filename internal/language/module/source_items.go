@@ -50,7 +50,7 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 					}
 				}
 			}
-			for _, target := range uniqueBindingTargets(targets) {
+			for _, target := range namespaces.UniqueBindingTargets(targets) {
 				if err := add(item, target.Ref, "aliases", target.Confidence, "local_export"); err != nil {
 					return nil, err
 				}

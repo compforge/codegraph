@@ -2,31 +2,24 @@ package module
 
 import "github.com/compforge/codegraph/internal/ir"
 
-// lexicalReferenceTargets is shared by identifier uses and direct calls.
+// lexicalReferenceTargets keeps each visible declaration as a navigation target.
 // Ambiguous retained bindings are candidates; an unrepresented binding blocks
 // fallback even if a same-named declaration exists elsewhere in the module.
-func (v moduleBinder) lexicalReferenceTargets(f ir.Facts, r ir.Reference) ([]Ref, ir.Confidence) {
+func (v moduleBinder) lexicalReferenceTargets(f ir.Facts, r ir.Reference) []bindingTarget {
 	target, state := f.Local(r)
 	if state == ir.Bound {
-		return []Ref{ir.DeclarationRef(f.Path, target)}, ir.Exact
+		return []bindingTarget{{Ref: ir.DeclarationRef(f.Path, target), Confidence: ir.Exact}}
 	}
 	if state != ir.Candidates && (state != ir.NotApplicable || r.Receiver != "" || r.Member || v.namespaces.Reaching[f.Path].Uses == nil) {
-		return nil, ir.Exact
+		return nil
 	}
 	bindings := v.namespaces.VisibleBindings(f, r.Name, r.Span, r.Space())
-	var targets []Ref
-	seen := map[int]bool{}
+	targets := make([]bindingTarget, 0, len(bindings))
 	for _, b := range bindings {
 		if b.Target < 0 {
-			return nil, ir.Exact
+			return nil
 		}
-		if !seen[b.Target] {
-			targets = append(targets, ir.DeclarationRef(f.Path, b.Target))
-			seen[b.Target] = true
-		}
+		targets = append(targets, bindingTarget{Ref: ir.DeclarationRef(f.Path, b.Target), Confidence: ir.Exact})
 	}
-	if len(bindings) == 1 {
-		return targets, ir.Exact
-	}
-	return targets, ir.Constrained
+	return v.namespaces.UniqueBindingTargets(targets)
 }

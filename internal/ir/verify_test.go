@@ -1,0 +1,124 @@
+package ir
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+func TestInvalidDeclarationGroups(t *testing.T) {
+	for _, groups := range [][][]int{{{}}, {{0}}, {{-1, 0}}, {{0, 3}}, {{1, 1}}, {{0, 1}, {2, 1}}} {
+		f := Facts{Path: "types.ts", Declarations: make([]Declaration, 3), DeclarationGroups: groups}
+		x := NewIndex(map[string]Facts{f.Path: f})
+		if err := x.AddSources(t.Context(), []string{f.Path}); err == nil || !strings.Contains(err.Error(), "types.ts: declaration group") {
+			t.Errorf("groups %v: %v", groups, err)
+		}
+	}
+}
+
+func mergedGraph(t *testing.T) *Graph {
+	t.Helper()
+	d := Declaration{Kind: "interface", Name: "Item", Parent: -1}
+	f := Facts{
+		Path: "types.ts", Declarations: []Declaration{d, d, d}, DeclarationGroups: [][]int{{0, 1}},
+		References: []Reference{{Kind: pkg.UsesType, Owner: -1}},
+	}
+	g := NewGraph(NewBuildScope(map[string]Facts{f.Path: f}, ""), Limits{})
+	if err := g.Index.AddSources(t.Context(), g.Scope.Names); err != nil {
+		t.Fatal(err)
+	}
+	g.Uses[f.Path] = []Use{{
+		UseSite:    UseSite{Form: pkg.UsesType, Owner: -1},
+		Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusResolved},
+		Bindings:   []UseBinding{{Target: DeclarationRef(f.Path, 0), Confidence: Exact}, {Target: DeclarationRef(f.Path, 1), Confidence: Constrained}},
+	}}
+	return g
+}
+
+// +case=Distinct declaration proofs keep their strength even when they share a symbol.
+func TestBindingIdentity(t *testing.T) {
+	g := mergedGraph(t)
+	x := g.Index
+	a, b, c := DeclarationRef("types.ts", 0), DeclarationRef("types.ts", 1), DeclarationRef("types.ts", 2)
+	mixed := x.UniqueBindingTargets([]BindingTarget{{a, Speculative}, {b, Constrained}, {a, Exact}})
+	if !slices.Equal(mixed, []BindingTarget{{a, Exact}, {b, Constrained}}) || x.TargetState(mixed) != Candidates {
+		t.Fatalf("mixed strengths: %+v", mixed)
+	}
+	exact := x.UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Exact}})
+	if len(exact) != 2 || x.TargetState(exact) != Bound {
+		t.Fatalf("one symbol: %+v", exact)
+	}
+	for _, refs := range [][]Ref{
+		{a, b, c},
+		{ExportItemRef("types.ts", 0), ExportItemRef("types.ts", 1)},
+		{ImportItemRef("app.ts", 0, 0), ImportItemRef("app.ts", 0, 1)},
+	} {
+		var targets []BindingTarget
+		var u Use
+		for _, r := range refs {
+			targets = append(targets, BindingTarget{r, Exact})
+			u.Bindings = append(u.Bindings, UseBinding{Target: r})
+		}
+		u.Resolve(x, pkg.OriginUnknown, pkg.StatusUnresolved)
+		targets = x.UniqueBindingTargets(targets)
+		if u.Status != pkg.StatusAmbiguous || len(targets) != len(refs) || x.TargetState(targets) != Candidates {
+			t.Fatalf("distinct targets: %+v, %+v", targets, u)
+		}
+		for _, target := range targets {
+			if target.Confidence != Constrained {
+				t.Fatal(targets)
+			}
+		}
+	}
+	edge := Edge{Source: DocumentRef("types.ts"), Kind: pkg.UsesType, Confidence: Exact, Path: "types.ts"}
+	for _, r := range []Ref{a, b} {
+		edge.Target = r
+		x.Add(edge)
+	}
+	if gaps := x.Conflicts(); len(gaps) != 0 {
+		t.Fatal(gaps)
+	}
+	edge.Target = c
+	x.Add(edge)
+	if gaps := x.Conflicts(); len(gaps) != 1 || gaps[0].Code != "conflicting_binding" {
+		t.Fatal(gaps)
+	}
+}
+
+// +case=Reject inconsistent identities even when every relation endpoint exists.
+// +link=component://docs/ir.md#声明与符号身份
+func TestVerify(t *testing.T) {
+	g := mergedGraph(t)
+	if err := g.Verify(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := g.Verify(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for name, damage := range map[string]func(*Graph, *Use){
+		"anchor":          func(g *Graph, u *Use) { g.Index.groups[u.Bindings[0].Target].ID.Anchor = u.Bindings[1].Target },
+		"backlink":        func(g *Graph, u *Use) { delete(g.Index.groups, u.Bindings[1].Target) },
+		"ordinal":         func(_ *Graph, u *Use) { u.Ordinal = 1 },
+		"table":           func(_ *Graph, u *Use) { u.Form = pkg.Calls },
+		"dangling":        func(_ *Graph, u *Use) { u.Bindings[0].Target = DeclarationRef("types.ts", 3) },
+		"false ambiguity": func(_ *Graph, u *Use) { u.Status = pkg.StatusAmbiguous },
+		"lost ambiguity":  func(_ *Graph, u *Use) { u.Bindings[1].Target = DeclarationRef("types.ts", 2) },
+		"builtin":         func(_ *Graph, u *Use) { u.Origin = pkg.OriginBuiltin },
+		"empty":           func(_ *Graph, u *Use) { u.Bindings = nil },
+		"relation":        func(g *Graph, _ *Use) { g.Index.Edges[0].Target = DocumentRef("missing") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := mergedGraph(t)
+			damage(g, &g.Uses["types.ts"][0])
+			if err := g.Verify(t.Context()); err == nil || !strings.Contains(err.Error(), "types.ts") {
+				t.Fatalf("verify: %v", err)
+			}
+		})
+	}
+}

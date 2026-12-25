@@ -80,7 +80,7 @@ func (r *callableResolver) copies(at ir.SourceLocation) ([]bindingTarget, error)
 		}
 		targets = append(targets, next...)
 	}
-	return uniqueBindingTargets(targets), nil
+	return r.graph.Index.UniqueBindingTargets(targets), nil
 }
 
 func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error) {

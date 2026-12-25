@@ -35,7 +35,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 					return err
 				}
 				if len(b.Targets) > 1 && len(b.Targets) > len(use.Members) {
-					b.Targets = ir.UniqueBindingTargets(b.Targets)
+					b.Targets = g.Index.UniqueBindingTargets(b.Targets)
 				}
 			}
 			if err := g.Bind(f, i, b, limit); err != nil {

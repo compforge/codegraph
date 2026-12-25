@@ -70,15 +70,17 @@ func (r Reference) Space() BindingSpace {
 	return ValueSpace
 }
 
-func TargetState(targets []BindingTarget) MatchState {
+func (x *Index) TargetState(targets []BindingTarget) MatchState {
 	if len(targets) == 0 {
 		return Unresolved
 	}
-	if len(targets) > 1 {
+	if x.ambiguous(targets) {
 		return Candidates
 	}
-	if targets[0].Confidence != Exact {
-		return Candidates
+	for _, target := range targets {
+		if target.Confidence != Exact {
+			return Candidates
+		}
 	}
 	return Bound
 }

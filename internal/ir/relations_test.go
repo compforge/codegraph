@@ -70,17 +70,18 @@ func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 }
 
 func TestBindingRoutesAndAmbiguity(t *testing.T) {
+	x := NewIndex(nil)
 	a, b := DocumentRef("a"), DocumentRef("b")
-	got := UniqueBindingTargets([]BindingTarget{{a, Speculative}, {a, Exact}})
+	got := x.UniqueBindingTargets([]BindingTarget{{a, Speculative}, {a, Exact}})
 	if len(got) != 1 || got[0].Confidence != Exact {
 		t.Fatal(got)
 	}
-	got = UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Speculative}})
+	got = x.UniqueBindingTargets([]BindingTarget{{a, Exact}, {b, Speculative}})
 	if len(got) != 2 || got[0].Confidence != Constrained || got[1].Confidence != Speculative {
 		t.Fatal(got)
 	}
 	for _, c := range []Confidence{Constrained, Speculative} {
-		if TargetState([]BindingTarget{{a, c}}) != Candidates {
+		if x.TargetState([]BindingTarget{{a, c}}) != Candidates {
 			t.Fatal(c)
 		}
 	}
