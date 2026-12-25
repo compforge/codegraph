@@ -148,6 +148,9 @@ Cypher 可按 `n.entrypoint = true` 查询。Go 将没有接收者、类型参�
 同文件可证明的词法引用为 exact，同包跨文件和 import 名称匹配的引用为 constrained。
 同组多名称 var/const 的引用按各自声明绑定，局部同名声明遵循词法遮蔽。
 
+`O1` 和 `O2` 将 `go/types` 确认的预声明函数调用计入 `builtin / resolved`，保留实参中的独立依赖。
+例如 `len(s)` 在补入同包的 `func len` 后改为指向该声明，先前发布的图仍保留原有解析结果。
+
 当 `T(x)` 或 `pkg.T(x)` 中的 `T` 唯一绑定到类型声明或类型别名时，按类型转换处理。
 保留 `uses_type` 和对应的 `TypeUse`，不发布 `CallSite`，也不产生调用诊断。
 按完整 callee 表达式是否表示类型判定，SDK 缺失时再查唯一的类型绑定。参数中的调用、遮蔽类型名的局部函数值仍独立解析。

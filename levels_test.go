@@ -156,3 +156,51 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 		}
 	}
 }
+
+// +case=Adding a package declaration rebinds a predeclared name in the
+// next publication. The earlier graph retains the builtin resolution.
+// +link=component://docs/languages.md#引用与类型线索
+func TestGoBuiltinRebinding(t *testing.T) {
+	app := Document{Path: "app.go", Content: []byte(`package p; func Size() int { return len("abc") }`)}
+	def := Document{Path: "defs.go", Content: []byte(`package p; func len(string) int { return 7 }`)}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			b, r, err := buildTestBuilder(t.Context(), "builtin", []Document{app}, Options{Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := b.Result()
+			builtin := ResolutionCount{Resolution: Resolution{Origin: OriginBuiltin, Status: StatusResolved}, Count: 1}
+			if len(r.Diagnostics) != 0 || r.Analysis.Uses != 1 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{builtin}) {
+				t.Fatalf("builtin: %+v", r)
+			}
+			if level == O1 && r.Publication.References != 0 || level == O2 && r.Publication.References != 1 {
+				t.Fatalf("builtin navigation: %+v", r.Publication)
+			}
+			r, err = b.addDocumentsSync(t.Context(), def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after := b.Result()
+			rebound := ResolutionCount{Resolution: Resolution{Origin: OriginRepository, Status: StatusResolved}, Count: 1, CrossDocument: 1}
+			if len(r.Diagnostics) != 0 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{rebound}) {
+				t.Fatalf("rebound: %+v", r)
+			}
+			entry := after.Find(app.Path, Function, "Size")[0].ID
+			target := after.Find(def.Path, Function, "len")[0].ID
+			calls := after.RelationsFrom(entry, Calls)
+			if len(calls) != 1 || calls[0].Target != target || !slices.Equal(calls[0].Evidence, []Evidence{{Basis: "package_function", Confidence: Exact}}) {
+				t.Fatalf("rebound call: %+v", calls)
+			}
+			files := after.levels.documents.outgoing[DocumentID(app.Path)][directEdge[DocumentRelationKind]{DocumentID(def.Path), DocumentDependsOn}]
+			symbols := after.levels.symbols.outgoing[entry][directEdge[SymbolRelationKind]{target, SymbolCalls}]
+			if !slices.Equal(symbols, []string{calls[0].ID}) || !slices.Equal(files, symbols) || len(after.levels.directories.outgoing) != 0 {
+				t.Fatalf("same-package dependency: symbols %v, files %v, directories %v", symbols, files, after.levels.directories.outgoing)
+			}
+			if !slices.Equal(before.Report().Analysis.Resolutions, []ResolutionCount{builtin}) || len(before.RelationsFrom(entry, Calls)) != 0 ||
+				len(before.levels.documents.outgoing) != 0 || len(before.Find(def.Path, Function, "len")) != 0 {
+				t.Fatal("supplement changed the builtin publication")
+			}
+		})
+	}
+}

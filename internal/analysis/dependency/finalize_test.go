@@ -58,20 +58,24 @@ func TestFinalizeByBindingRole(t *testing.T) {
 // +link=component://docs/compiler.md#依赖发现与细化
 func TestFinalizeOccurrencesOnce(t *testing.T) {
 	clause, modifier := ir.Span{Start: 10, End: 14}, ir.Span{Start: 20, End: 25}
-	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends", Owner: 0, Name: "Base", Span: clause}},
+	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends", Basis: "extends", Owner: 0, Name: "Base", Span: clause}},
 		References: []ir.Reference{{Name: "mark", Kind: pkg.Decorates, Owner: 0, Decorated: 1, Span: modifier}}}
 	owner, base, decorator := ir.DeclarationRef(f.Path, 0), ir.DeclarationRef(f.Path, 2), ir.DeclarationRef("other", 0)
 	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{Relations: 3, Evidence: 4})
 	g.Plan.DemandDriven = true
-	g.Index.Add(ir.Edge{Source: owner, Target: base, Path: f.Path, Kind: pkg.Extends, Span: clause, Basis: "extends", Confidence: ir.Exact})
+	if err := BindHeritage(t.Context(), g, g.Scope.Names, 4, func(ir.Facts, ir.TypeRelation, int) ([]ir.BindingTarget, error) {
+		return []ir.BindingTarget{{Ref: base, Confidence: ir.Exact}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	g.Index.Add(ir.Edge{Source: ir.DeclarationRef(f.Path, 1), Target: decorator, Path: f.Path, Kind: pkg.Implements, Span: modifier, Basis: "method_contract", Confidence: ir.Constrained})
-	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
+	g.Uses[f.Path] = append(g.Uses[f.Path], ir.Use{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "binding", Confidence: ir.Exact},
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "alias", Confidence: ir.Constrained},
-	}}}
+	}})
 	for range 2 {
 		if err := Finalize(t.Context(), g); err != nil {
 			t.Fatal(err)
@@ -132,5 +136,53 @@ func TestMixedBoundaryUse(t *testing.T) {
 	got := g.Index.Occurrences["a"]
 	if len(got) != 1 || got[0].Kind != pkg.Reads || len(got[0].Edges) != 2 || len(g.Index.Edges) != 2 {
 		t.Fatal(got, g.Index.Edges)
+	}
+}
+
+// +case=Coincident clauses have independent targets and gaps before
+// navigation exists. Only the bound clause can navigate its edges.
+func TestHeritageIdentity(t *testing.T) {
+	span := ir.Span{Start: 4, End: 8}
+	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{
+		{Kind: "extends", Name: "Missing", Span: span},
+		{Kind: "extends", Name: "Base", Span: span, Basis: "extends"},
+		{Kind: "extends", Name: "Other", Span: span},
+	}}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{Relations: 2, Evidence: 2})
+	lookup := func(_ ir.Facts, h ir.TypeRelation, remaining int) ([]ir.BindingTarget, error) {
+		if h.Name == "Other" && remaining != 0 {
+			t.Fatal("remaining evidence", remaining)
+		}
+		if h.Name != "Base" {
+			return nil, nil
+		}
+		return []ir.BindingTarget{
+			{Ref: ir.DeclarationRef("a", 0), Confidence: ir.Constrained},
+			{Ref: ir.DeclarationRef("b", 0), Confidence: ir.Constrained},
+		}, nil
+	}
+	if err := BindHeritage(t.Context(), g, g.Scope.Names, 2, lookup); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Gaps) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
+		t.Fatal(g.Gaps, g.ResolutionCounts(), g.Index.Occurrences)
+	}
+	v := g.View()
+	uses := slices.Collect(v.Uses(f.Path))
+	if len(uses) != 3 || uses[1].Status != pkg.StatusAmbiguous || len(uses[1].Bindings) != 2 {
+		t.Fatal(uses)
+	}
+	for id, got := range v.UseSpans(f.Path) {
+		u, gap := v.Use(f.Path, id)
+		if got != span || u.Ordinal != id || (gap != nil) != (id != 1) || gap != nil && gap.Reference != f.TypeRelations[id].Name {
+			t.Fatal(id, got, u, gap)
+		}
+	}
+	if err := Finalize(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	sites := g.Index.Occurrences[f.Path]
+	if len(sites) != 3 || len(sites[0].Edges) != 0 || !slices.Equal(sites[1].Edges, []int{0, 1}) || len(sites[2].Edges) != 0 {
+		t.Fatal(sites)
 	}
 }

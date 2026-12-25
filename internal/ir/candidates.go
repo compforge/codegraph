@@ -43,9 +43,16 @@ func (p AnalysisPlan) CandidateReferences(f Facts) iter.Seq2[int, Reference] {
 	}
 }
 
+func (f Facts) TypeRelationOrigin(h TypeRelation) pkg.TargetOrigin {
+	if f.External == nil {
+		return pkg.OriginUnknown
+	}
+	return f.External.TypeRelationOrigin(h)
+}
+
 func (f Facts) CandidateTypes(yield func(TypeRelation) bool) {
 	for _, h := range f.TypeRelations {
-		if (f.External == nil || !f.External.TypeRelation(h)) && !yield(h) {
+		if !f.TypeRelationOrigin(h).OutsideRepository() && !yield(h) {
 			return
 		}
 	}

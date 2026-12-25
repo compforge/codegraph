@@ -159,3 +159,116 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 	}
 	return result.IR
 }
+
+// +case=Supplementing a base rebinds the clause in the new view only.
+// Its direct import and source identity survive independently of its target.
+// +link=component://docs/backend.md#按源码位置查询
+func TestSemanticQueryHeritage(t *testing.T) {
+	const js = "import {Base as Parent} from './base'; class Child extends Parent {}"
+	extractor := newTestExtractor(t, nil)
+	for _, tc := range []struct {
+		ext, source, base, basis string
+		form                     RelationKind
+	}{
+		{"go", `package app; import "example.org/app/lib"; type Child interface{lib.Base}`, "package lib; type Base interface{Run()}", "interface_embedding", Extends},
+		{"py", "from .base import Base as Parent\nclass Child(Parent): pass\n", "class Base: pass\n", "extends", Extends},
+		{"js", js, "export class Base {}", "extends", Extends},
+		{"ts", js, "export class Base {}", "extends", Extends},
+		{"tsx", "import type {Base as Parent} from './base'; class Child implements Parent {}", "export interface Base {}", "implements", Implements},
+	} {
+		path, lib := "lib/entry."+tc.ext, "lib/base."+tc.ext
+		if tc.ext == "go" {
+			path = "app.go"
+		}
+		entry := extractTestFacts(t, extractor, path, tc.source)
+		base := extractTestFacts(t, extractor, lib, tc.base)
+		pos := entry.raw.TypeRelations[0].Start
+		if got := inspect.At(compileQueryIR(t, O0, entry, base), path, pos); len(got) != 0 {
+			t.Fatalf("%s O0: %+v", path, got)
+		}
+		for _, level := range []AnalysisLevel{O1, O2} {
+			t.Run(tc.ext+"/"+string(level), func(t *testing.T) {
+				clause := func(v ir.View) inspect.Match {
+					t.Helper()
+					var matches []inspect.Match
+					for _, m := range inspect.At(v, path, pos) {
+						if m.Form == tc.form {
+							matches = append(matches, m)
+						}
+					}
+					if len(matches) != 1 || matches[0].Ordinal != 0 || v.Entity(matches[0].Owner).Name != "Child" {
+						t.Fatalf("clause: %+v", matches)
+					}
+					return matches[0]
+				}
+				old := compileQueryIR(t, level, entry)
+				missing := clause(old)
+				if missing.Origin != OriginUnknown || missing.Status != StatusUnresolved || len(missing.Bindings) != 0 ||
+					missing.Gap == nil || missing.Gap.Code != "unresolved_type_relation" || missing.Gap.Resolution != missing.Resolution {
+					t.Fatalf("missing base: %+v, gap %+v", missing, missing.Gap)
+				}
+				current := compileQueryIR(t, level, entry, base)
+				got := clause(current)
+				want := ir.UseBinding{Target: ir.DeclarationRef(lib, 0), Roles: ir.RoleType, Basis: tc.basis, Confidence: Exact}
+				if got.Origin != OriginRepository || got.Status != StatusResolved || got.Gap != nil ||
+					len(got.Bindings) != 1 || got.Bindings[0] != want || !reflect.DeepEqual(got.UseSite, missing.UseSite) {
+					t.Fatalf("resolved base: %+v, want %+v", got, want)
+				}
+				if tc.ext == "go" {
+					if got.Name != "Base" || got.Receiver != "lib" || got.Direct != nil {
+						t.Fatal(got)
+					}
+				} else if got.Name != "Parent" || got.Direct == nil || *got.Direct != ir.ImportItemRef(path, 0, 0) {
+					t.Fatalf("direct import: %+v", got)
+				}
+				changed := clause(current)
+				changed.Bindings[0].Basis = "changed"
+				if changed.Direct != nil {
+					*changed.Direct = ir.Ref{}
+				}
+				clause(old).Gap.Code = "changed"
+				if !reflect.DeepEqual(clause(current), got) || !reflect.DeepEqual(clause(old), missing) {
+					t.Fatal("query mutated a published view")
+				}
+			})
+		}
+	}
+}
+
+// +case=An external base, a builtin and an unsupported expression retain
+// their ordinals. Only the unbound name gets a semantic clause diagnostic.
+func TestSemanticQueryBaseOrigins(t *testing.T) {
+	const path = "entry.py"
+	const src = "from sdk import Parent\nclass Child(Parent, object, make(), Missing): pass\n"
+	extractor := newTestExtractor(t, nil)
+	entry := extractTestFacts(t, extractor, path, src)
+	project := extractTestFacts(t, extractor, "pyproject.toml", "[project]\nname='app'\n")
+	v := compileQueryIR(t, O2, project, entry)
+	want := []Resolution{
+		{Origin: OriginExternal, Status: StatusResolved},
+		{Origin: OriginBuiltin, Status: StatusResolved},
+		{Origin: OriginUnknown, Status: StatusUnsupported},
+		{Origin: OriginUnknown, Status: StatusUnresolved},
+	}
+	var n int
+	for id, span := range v.UseSpans(path) {
+		u, gap := v.Use(path, id)
+		if u.Form != Extends {
+			continue
+		}
+		if n >= len(want) || u.Ordinal != n || u.Resolution != want[n] || len(u.Bindings) != 0 ||
+			(gap != nil) != (u.Status == StatusUnresolved) {
+			t.Fatalf("clause %d: %+v, gap %+v", n, u, gap)
+		}
+		if n == 0 {
+			got := inspect.At(v, path, span.Start)
+			if len(got) != 2 || got[0].Form != Extends || got[1].Form != UsesType {
+				t.Fatalf("overlapping base and type reference: %+v", got)
+			}
+		}
+		n++
+	}
+	if n != len(want) {
+		t.Fatalf("got %d clauses, want %d", n, len(want))
+	}
+}

@@ -212,7 +212,12 @@ func (e externalUses) externalReference(r ir.Reference, local bool) bool {
 	return e.names[r.Name]
 }
 
-func (e externalUses) TypeRelation(h ir.TypeRelation) bool { return e.names[h.Module] }
+func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
+	if e.names[h.Module] {
+		return pkg.OriginExternal
+	}
+	return pkg.OriginUnknown
+}
 
 // +spec=Only classify a projected receiver after inference, using the
 // imports of the document that supplied its type. A missing projection or

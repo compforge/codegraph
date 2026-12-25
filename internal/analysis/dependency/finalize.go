@@ -25,9 +25,6 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 	}
 	// A failed run cannot expose a partially populated navigation table.
 	out := make(map[string][]ir.Occurrence)
-	if err := recordTypeUses(ctx, g, out); err != nil {
-		return err
-	}
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]
 		for _, u := range g.Uses[path] {
@@ -43,30 +40,6 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 		return err
 	}
 	g.Index.Occurrences = out
-	return nil
-}
-
-// Explicit type clauses are structural edges from the heritage pass. Derived method
-// contracts do not introduce a new source occurrence.
-func recordTypeUses(ctx context.Context, g *ir.Graph, out map[string][]ir.Occurrence) error {
-	for _, path := range g.Scope.Names {
-		f := g.Scope.Files[path]
-		for i, h := range f.TypeRelations {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			kind := pkg.RelationKind(h.Kind)
-			var ids []int
-			for id, e := range g.Hierarchy.Clauses(ir.SourceRef(path, h.Owner)) {
-				if e.Kind == kind && e.Span == h.Span {
-					ids = append(ids, id)
-				}
-			}
-			direct := directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
-			site := ir.UseSite{Form: kind, Ordinal: i, Owner: h.Owner, Direct: direct}
-			out[path] = append(out[path], ir.Occurrence{UseSite: site, Kind: kind, Edges: ids})
-		}
-	}
 	return nil
 }
 
@@ -106,6 +79,10 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 	}
 	_, _, at := u.Syntax(f)
 	for _, b := range u.Bindings {
+		if u.IsHeritage() {
+			record(u.Form, x.EdgeID(heritageEdge(f.Path, at, u.UseSite, b)))
+			continue
+		}
 		for kind := range kinds(b.Roles) {
 			e := ir.Edge{Source: ir.SourceRef(f.Path, u.Owner), Target: b.Target, Kind: kind, Path: f.Path, Span: at,
 				Evidence: []ir.Evidence{{Basis: b.Basis, Confidence: b.Confidence, Location: b.Location}}}

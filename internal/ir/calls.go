@@ -1,6 +1,10 @@
 package ir
 
-import "iter"
+import (
+	"iter"
+
+	"github.com/compforge/codegraph/pkg"
+)
 
 // CalleeSpan keeps a computed call distinct from calls inside its operand.
 func (c Call) CalleeSpan() Span {
@@ -30,6 +34,7 @@ type CallSite struct {
 	Ordinal, Owner int
 	Callee         *ReferenceBinding
 	Targets        []UseBinding
+	Origin         pkg.TargetOrigin // Checked origin outside the repository, used only without targets.
 	Gap            string
 }
 

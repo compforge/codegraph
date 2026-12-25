@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -36,5 +37,6 @@ func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 }
 
 func (r Rules) Heritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return g.RecordRelations(resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{g.Index, r.Policy}, limit))
+	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, namespaces: &NamespaceIndex{g.Index, r.Policy}}
+	return dependency.BindHeritage(ctx, g, paths, limit, binder.heritageTargets)
 }

@@ -141,8 +141,8 @@ func (e externalUses) ReferenceOrigin(r ir.Reference, _ bool) pkg.TargetOrigin {
 	return e.origin(r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), r.TypeQuery)
 }
 
-func (e externalUses) TypeRelation(h ir.TypeRelation) bool {
-	return e.origin(h.Name, h.Module, h.Span, h.Space.Root(h.Module), false).OutsideRepository()
+func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
+	return e.origin(h.Name, h.Module, h.Span, h.Space.Root(h.Module), false)
 }
 
 // +spec=Only a proven external import supplies an opaque receiver.

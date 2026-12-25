@@ -1,67 +1,26 @@
 package module
 
-import (
-	"context"
+import "github.com/compforge/codegraph/internal/ir"
 
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
-)
-
-func resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
-	var edges []Edge
-	var issues []Issue
-	add := func(e Edge) error {
-		if len(edges) >= limit {
-			return ErrEdgeLimit
-		}
-		edges = append(edges, e)
-		return nil
+func (v moduleBinder) heritageTargets(f ir.Facts, h ir.TypeRelation, limit int) ([]bindingTarget, error) {
+	v.limit = limit
+	lookup := typeDeclarations
+	if h.Space == ir.ValueSpace {
+		lookup = valueDeclarations
 	}
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		f := files[p]
-		for hint := range f.CandidateTypes {
-			if hint.Blocked {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
-			lookup := typeDeclarations
-			if hint.Space == ir.ValueSpace {
-				lookup = valueDeclarations
-			}
-			binding, err := binder.resolveName(f, hint.Name, hint.Module, hint.Span, lookup)
-			if err != nil {
-				return nil, nil, err
-			}
-			var eligible []bindingTarget
-			for _, target := range binding.Targets {
-				if !target.IsDeclaration() {
-					continue
-				}
-				kind := files[target.Path].Declarations[target.Declaration].Kind
-				allowed := kind == "class"
-				if hint.Space == ir.TypeSpace {
-					allowed = kind == "interface"
-				}
-				if allowed {
-					eligible = append(eligible, target)
-				}
-			}
-			eligible = uniqueBindingTargets(eligible)
-			if len(eligible) == 0 {
-				issues = append(issues, Issue{Path: p, Code: "unresolved_type_relation", Reference: hint.Name, Relation: hint.Kind, Span: hint.Span})
-			}
-			for _, target := range eligible {
-				if err := add(Edge{Source: ir.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
-					return nil, nil, err
-				}
-			}
+	binding, err := v.resolveName(f, h.Name, h.Module, h.Span, lookup)
+	if err != nil {
+		return nil, err
+	}
+	want := "class"
+	if h.Space == ir.TypeSpace {
+		want = "interface"
+	}
+	var eligible []bindingTarget
+	for _, t := range binding.Targets {
+		if t.IsDeclaration() && v.files[t.Path].Declarations[t.Declaration].Kind == want {
+			eligible = append(eligible, t)
 		}
 	}
-	return edges, issues, nil
+	return uniqueBindingTargets(eligible), nil
 }
