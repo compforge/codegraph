@@ -244,7 +244,7 @@ type PropertySite struct {
 // binding or adding a member to the surrounding function or module.
 // +link=component://docs/analysis.md#对象字面量
 func (x *Index) LiteralProperty(at PropertySite, name string) Ref {
-	ref := Ref{Path: at.Path, Declaration: -1, kind: syntheticEntity, key: fmt.Sprintf("literal-property:%q:%d", at.Path, at.Key.Start)}
+	ref := Ref{Path: at.Path, Declaration: -1, Provenance: syntheticEntity, Key: fmt.Sprintf("literal-property:%q:%d", at.Path, at.Key.Start)}
 	if _, ok := x.Entities[ref]; ok {
 		return ref
 	}

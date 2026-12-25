@@ -19,6 +19,49 @@
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
 
+## 跨进程复用
+
+需要在另一个进程中发布同一份分析结果时，用 [`Compile`](../semantic_ir.go) 接收与 `Build` 相同的快照、文档和选项。
+两者共享文档校验和提取流程。解析失败保留诊断，不占用已接纳的文件数和源码总字节预算。
+空批次沿用初始空图的报告，分析级别为空。`Compile` 在分析、依赖投影和诊断收集完成后返回只读的 `*SemanticIR`。普通 `Build` 直接进入
+[Selection 和 Emission](backend.md)，无需编码。
+
+```go
+// 写入一个完整产物，w 为 io.Writer。
+func analyze(ctx context.Context, w io.Writer, snapshot string, docs []codegraph.Document, opts codegraph.Options) error {
+    analyzed, err := codegraph.Compile(ctx, snapshot, docs, opts)
+    if err != nil {
+        return err
+    }
+    return analyzed.Encode(ctx, w)
+}
+
+// 另一进程只需读取该产物，r 在产物末尾返回 EOF。
+func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
+    analyzed, err := codegraph.DecodeSemanticIR(ctx, r)
+    if err != nil {
+        return nil, err
+    }
+    return analyzed.Publish(ctx, nil)
+}
+```
+
+`Publish(ctx, nil)` 沿用保存的发布策略。要在同一份 IR 上再次选择实体，可传入 `AnalysisAdmission()` 或自定义
+`*AdmissionPolicy`。只有 `NodeKinds`、`GlobalVariablesOnly` 和 `IncludeDependencyBridges` 生效。
+例如 `&AdmissionPolicy{}` 选择全部种类，显式空的 `NodeKinds` 不选择任何种类。
+材料范围、解析标签、分析级别与预算在编译时确定。改变这些条件需要重新编译。
+每次发布重新构建三层索引，通过 `Graph.Report()` 读取编译诊断和本次发布的统计。
+发布取消或超限后仍可复用原 IR。
+
+[产物](../internal/ir/artifact.go)保留实体、声明组、绑定、Use、缺口、导航记录、边及其逐条证据。
+语法表和边保持原序，确保同一位置的多次使用各自关联正确的诊断和边。
+解码时校验路径、范围、引用和表下标，重建行表和符号反向索引，供位置查询和发布共享。
+文档和祖先目录的标签、语言回退值以及解析失败信息随产物保存。恢复无需源码目录、语言 SDK、标签回调或运行时缓存。
+产物不包含最终公共图，不能从分析中途继续执行 Pass。
+
+**产物含已接纳文档的源字节，请按源码保护。** v1 使用带版本头的 Go gob 格式，仅用于可信来源和匹配版本的读写端。
+未知版本、数据截断或校验失败会返回错误。编码失败时应丢弃已写出的部分内容。
+
 ## 声明与符号身份
 
 例如 `item.ts` 中两段 `export interface Item` 分别声明 `title` 和 `id`。

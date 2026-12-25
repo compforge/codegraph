@@ -131,6 +131,26 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 	g.asyncMu.Lock()
 	defer g.asyncMu.Unlock()
 
+	previous := len(g.pending)
+	tasks, err := g.submitExtractions(ctx, documents)
+	if err != nil {
+		return nil, err
+	}
+	if len(g.pending) > previous {
+		work := &buildWork{done: make(chan struct{})}
+		g.pendingWorks = append(g.pendingWorks, work)
+		g.latestWork = work
+		if !g.building {
+			g.building = true
+			go g.buildQueued()
+		}
+	}
+	return tasks, nil
+}
+
+// submitExtractions validates the entire batch and queues one task per new
+// document. The caller owns the session or holds asyncMu.
+func (g *session) submitExtractions(ctx context.Context, documents []Document) ([]pond.ResultTask[Facts], error) {
 	seen := make(map[string]Document, len(documents))
 	g.mu.RLock()
 	for _, document := range documents {
@@ -171,7 +191,6 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 	}
 
 	tasks := make([]pond.ResultTask[Facts], 0, len(documents))
-	newDocuments := false
 	for _, document := range documents {
 		if old, ok := g.documentTasks[document.ID()]; ok && !old.failed {
 			tasks = append(tasks, old.task)
@@ -193,18 +212,40 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 		g.documentTasks[owned.ID()] = documentTask{document: owned, ctx: ctx, task: task}
 		g.pending = append(g.pending, owned)
 		tasks = append(tasks, task)
-		newDocuments = true
-	}
-	if newDocuments {
-		work := &buildWork{done: make(chan struct{})}
-		g.pendingWorks = append(g.pendingWorks, work)
-		g.latestWork = work
-		if !g.building {
-			g.building = true
-			go g.buildQueued()
-		}
 	}
 	return tasks, nil
+}
+
+// A failed parse produces a diagnostic and consumes no admitted source budget.
+// +link=component://docs/ir.md#跨进程复用
+func (entry documentTask) collect(parseFailures map[string]error, prepared map[string]ir.Facts) error {
+	facts, err := entry.task.Wait()
+	if err != nil {
+		parseFailures[entry.document.Path] = err
+		return entry.ctx.Err()
+	}
+	prepared[entry.document.Path] = *facts.raw
+	return nil
+}
+
+// stageBatch joins a single private Compile batch. Build joins the same
+// tasks in buildAvailable, where multiple admissions may be coalesced.
+func (g *session) stageBatch(ctx context.Context, documents []Document) error {
+	if _, err := g.submitExtractions(ctx, documents); err != nil {
+		return err
+	}
+	if g.asyncPool == nil {
+		return ctx.Err()
+	}
+	g.asyncPool.StopAndWait()
+	parseFailures := make(map[string]error)
+	prepared := make(map[string]ir.Facts, len(g.pending))
+	for _, doc := range g.pending {
+		if err := g.documentTasks[doc.ID()].collect(parseFailures, prepared); err != nil {
+			return err
+		}
+	}
+	return g.stageDocuments(ctx, g.pending, g.documents, g.failures, 0, parseFailures, prepared)
 }
 
 // buildQueued continuously consumes admitted batches. Parsing remains bounded
@@ -277,14 +318,9 @@ func (g *session) buildAvailable() (BuildReport, error, []*buildWork) {
 			stops = append(stops, context.AfterFunc(entry.ctx, cancel))
 		}
 		documents = append(documents, batch...)
-		for i, entry := range tasks {
-			if facts, err := entry.task.Wait(); err != nil {
-				parseFailures[batch[i].Path] = err
-				if ctxErr := entry.ctx.Err(); ctxErr != nil {
-					canceled = ctxErr
-				}
-			} else {
-				prepared[batch[i].Path] = *facts.raw
+		for _, entry := range tasks {
+			if err := entry.collect(parseFailures, prepared); err != nil {
+				canceled = err
 			}
 		}
 		// ResultTask can resolve on cancellation before its parser exits.

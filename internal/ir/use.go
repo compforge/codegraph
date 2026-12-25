@@ -43,14 +43,14 @@ type Use struct {
 	pkg.Resolution
 	UseSite
 	Bindings []UseBinding
-	gapID    int // One-based index into Graph.Gaps, zero when this use emitted no gap.
+	GapID    int // One-based index into Graph.Gaps, zero when this use emitted no gap.
 }
 
 // +spec=A diagnostic belongs to the use that emitted it, even when several uses share a span.
 // +link=component://docs/ir.md#共享索引
 func (g *Graph) RecordUseGap(u *Use, gap Gap) {
 	g.Gaps = append(g.Gaps, gap)
-	u.gapID = len(g.Gaps)
+	u.GapID = len(g.Gaps)
 }
 
 // +spec=Multiple declarations or proofs of one symbol resolve a single use.

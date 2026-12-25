@@ -237,3 +237,14 @@ type Expression struct {
 	Kind, Text string
 	Children   []Expression
 }
+
+// LineStarts maps byte offsets to lines in the original document.
+func LineStarts(source []byte) []int {
+	starts := []int{0}
+	for i, b := range source {
+		if b == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}

@@ -1,0 +1,159 @@
+package ir
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// Loaded records have not passed through the producers that normally guarantee
+// valid source ranges and table indexes. Check them before exposing the View.
+func (g *Graph) verifyArtifact(ctx context.Context) error {
+	x := g.Index
+	for path, f := range x.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if e, ok := x.Entities[DocumentRef(path)]; !ok || e.Kind != pkg.DocumentNodeKind {
+			return fmt.Errorf("%s: missing document", path)
+		}
+		for i := range f.Declarations {
+			if _, ok := x.Entities[DeclarationRef(path, i)]; !ok {
+				return fmt.Errorf("%s: missing declaration %d", path, i)
+			}
+		}
+		if m := f.Manifest; m != nil && (!inSource(m.NameSpan, f.Source) || !inSource(m.VersionSpan, f.Source)) {
+			return fmt.Errorf("%s: invalid manifest location", path)
+		}
+		for i, r := range f.ResourceReferences {
+			if !inSource(r.Span, f.Source) {
+				return fmt.Errorf("%s: invalid resource location %d", path, i)
+			}
+		}
+		for _, u := range g.Uses[path] {
+			if u.GapID < 0 || u.GapID > len(g.Gaps) {
+				return fmt.Errorf("%s: invalid gap ID %d", path, u.GapID)
+			}
+			if u.GapID != 0 {
+				gap := g.Gaps[u.GapID-1]
+				_, _, span := u.Syntax(f)
+				if gap.Path != path || gap.Span != span {
+					return fmt.Errorf("%s: gap %d does not belong to use %d", path, u.GapID, u.Ordinal)
+				}
+			}
+			for _, b := range u.Bindings {
+				if !x.validLocation(b.Location) || !b.Confidence.Valid() {
+					return fmt.Errorf("%s: invalid proof for use %d", path, u.Ordinal)
+				}
+			}
+		}
+		for _, o := range x.Occurrences[path] {
+			if err := x.verifyOccurrence(&f, o); err != nil {
+				return fmt.Errorf("%s: %s occurrence %d: %w", path, o.Kind, o.Ordinal, err)
+			}
+		}
+	}
+	for _, e := range x.Entities {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !x.validRef(e.Ref) || !e.Kind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
+			return fmt.Errorf("invalid entity %+v", e.Ref)
+		}
+		for _, c := range e.Comments {
+			if e.Location == nil || !inSource(c.Span, x.Files[e.Location.Path].Source) {
+				return fmt.Errorf("invalid comment for %+v", e.Ref)
+			}
+		}
+		for _, d := range e.Documentation {
+			if e.Location == nil || !inSource(d.Span, x.Files[e.Location.Path].Source) {
+				return fmt.Errorf("invalid documentation for %+v", e.Ref)
+			}
+		}
+	}
+	for i, e := range x.Edges {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !x.validLocation(&SourceLocation{e.Path, e.Span}) || !e.Kind.IsPublic() && e.Kind != DecoratorBinding {
+			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
+		}
+		var strongest Confidence
+		for _, proof := range e.Evidence {
+			if !x.validLocation(proof.Location) || !proof.Confidence.Valid() {
+				return fmt.Errorf("invalid evidence for edge %d", i)
+			}
+			strongest = strongest.Stronger(proof.Confidence)
+		}
+		if !e.Confidence.Valid() || strongest != e.Confidence {
+			return fmt.Errorf("inconsistent confidence for edge %d", i)
+		}
+	}
+	for i, gap := range g.Gaps {
+		if !x.validLocation(&SourceLocation{gap.Path, gap.Span}) {
+			return fmt.Errorf("invalid gap %d at %s", i, gap.Path)
+		}
+	}
+	for _, b := range g.Bindings {
+		if b.Reference < 0 || b.Reference >= len(x.Files[b.Path].References) {
+			return fmt.Errorf("%s: invalid binding ordinal %d", b.Path, b.Reference)
+		}
+		for _, t := range b.Targets {
+			if _, ok := x.Entities[t.Ref]; !ok || !t.Confidence.Valid() {
+				return fmt.Errorf("%s: invalid binding target %+v", b.Path, t.Ref)
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func inSource(span Span, source []byte) bool {
+	return span.Start >= 0 && span.End >= span.Start && span.End <= len(source)
+}
+
+func (x *Index) validLocation(loc *SourceLocation) bool {
+	if loc == nil {
+		return true
+	}
+	f, ok := x.Files[loc.Path]
+	return ok && inSource(loc.Span, f.Source)
+}
+
+func (x *Index) validRef(ref Ref) bool {
+	f, ok := x.Files[ref.Path]
+	switch ref.Provenance {
+	case documentEntity:
+		return ok && ref == DocumentRef(ref.Path)
+	case declarationEntity:
+		return ok && ref.Key == "" && ref.Declaration >= 0 && ref.Declaration < len(f.Declarations)
+	case syntheticEntity:
+		return ref.Key != "" && (ref.Path == "" && ref.Declaration == 0 || ok && ref.Declaration == -1)
+	}
+	return false
+}
+
+func (x *Index) verifyOccurrence(f *Facts, o Occurrence) error {
+	if !o.validSyntax(f) || o.Kind.OccurrenceKind() == "" || (o.Kind == pkg.UsesResource) != (o.Form == pkg.UsesResource) || o.Owner < -1 || o.Owner >= len(f.Declarations) {
+		return fmt.Errorf("invalid syntax or owner")
+	}
+	if o.Kind == pkg.Decorates && (o.Decorated < -1 || o.Decorated >= len(f.Declarations)) {
+		return fmt.Errorf("invalid decorated declaration %d", o.Decorated)
+	}
+	if o.Direct != nil {
+		if _, ok := x.Entities[*o.Direct]; !ok {
+			return fmt.Errorf("invalid direct binding %+v", *o.Direct)
+		}
+	}
+	_, _, span := o.Syntax(*f)
+	for _, id := range o.Edges {
+		if id < 0 || id >= len(x.Edges) {
+			return fmt.Errorf("invalid edge ID %d", id)
+		}
+		e := x.Edges[id]
+		if e.Path != f.Path || e.Span != span || e.Source != SourceRef(f.Path, o.Owner) || e.Kind != o.Kind && !(e.Kind == DecoratorBinding && o.Kind == pkg.Decorates) {
+			return fmt.Errorf("mismatched edge %d", id)
+		}
+	}
+	return nil
+}

@@ -70,8 +70,8 @@ func (v View) UseSpans(path string) iter.Seq2[int, Span] {
 func (v View) Use(path string, id int) (Use, *Gap) {
 	u := v.uses[path][id]
 	var gap *Gap
-	if u.gapID != 0 {
-		gap = detached(&v.gaps[u.gapID-1])
+	if u.GapID != 0 {
+		gap = detached(&v.gaps[u.GapID-1])
 	}
 	return u.detached(), gap
 }
