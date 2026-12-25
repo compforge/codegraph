@@ -331,3 +331,85 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		}
 	}
 }
+
+// +case=Subclasses share a method but only three prototypes replace it.
+// Replaying the same bytes must charge the same lookup work, including
+// the operation that first exceeds a tight budget.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointClassWriteBudget(t *testing.T) {
+	const run = `import {A,B,C,D,replacement} from '../api/model'
+export function run() {
+  A.prototype.save = replacement
+  B.prototype.save = replacement
+  C.prototype.save = replacement
+  new A().save()
+  new B().save()
+  new C().save()
+  new D().save()
+}`
+	docs := []Document{
+		{Path: "api/model.js", Content: []byte(`export function replacement() {}
+export class Base {save(){}}
+export class A extends Base {}
+export class B extends Base {}
+export class C extends Base {}
+export class D extends Base {}`)},
+		{Path: "app/run.js", Content: []byte(run)},
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			ctx := t.Context()
+			opts := Options{Level: level}
+			baseline, err := Compile(ctx, "prototype", docs, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			total := baseline.input.Report.Analysis.FlowSteps
+			check := func(s *SemanticIR) {
+				t.Helper()
+				if got := s.input.Report.Analysis.FlowSteps; got != total {
+					t.Fatalf("flow steps %d, want %d", got, total)
+				}
+				var calls []string
+				for e := range s.view.Edges() {
+					if e.Kind == Calls && e.Path == "app/run.js" && s.view.Info(e.Target).QualifiedName == "Base.save" {
+						calls = append(calls, run[e.Span.Start:e.Span.End])
+					}
+				}
+				if len(calls) != 1 || calls[0] != "new D().save()" {
+					t.Fatalf("unexpected Base.save calls %v", calls)
+				}
+			}
+			check(baseline)
+			for _, limit := range []int{total, total - 1} {
+				opts.Analysis.FlowSteps = limit
+				data := writeCheckpoint(t, "prototype", docs, opts)
+				direct, err := Compile(ctx, "prototype", docs, opts)
+				var want *BuildBudgetError
+				if limit == total {
+					if err != nil {
+						t.Fatal(err)
+					}
+					check(direct)
+				} else if direct != nil || !errors.As(err, &want) || want.Stage != "analysis" ||
+					want.Resource != "FlowSteps" || want.Limit != limit || want.Used+want.Adding != total {
+					t.Fatalf("short budget %d: %v", limit, err)
+				}
+				for i := range 16 {
+					restored, err := ResumeSemanticIR(ctx, bytes.NewReader(data))
+					if limit == total {
+						if err != nil {
+							t.Fatalf("replay %d at %d steps: %v", i, total, err)
+						}
+						check(restored)
+						continue
+					}
+					var got *BuildBudgetError
+					if restored != nil || !errors.As(err, &got) || *got != *want {
+						t.Fatalf("replay %d at %d steps: got %v, want %v", i, limit, err, want)
+					}
+				}
+			}
+		})
+	}
+}
