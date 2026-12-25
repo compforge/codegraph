@@ -16,6 +16,10 @@ type UseSite struct {
 	Direct                    *Ref
 }
 
+func (u UseSite) IsHeritage() bool {
+	return u.Form == pkg.Extends || u.Form == pkg.Implements
+}
+
 func (u UseSite) Syntax(f Facts) (string, string, Span) {
 	switch u.Form {
 	case pkg.Calls:
@@ -72,6 +76,10 @@ func (g *Graph) ResolutionCounts() []pkg.ResolutionCount {
 	counts := map[pkg.Resolution]pkg.ResolutionCount{}
 	for path, uses := range g.Uses {
 		for _, u := range uses {
+			// Structural clauses are budgeted separately from resolution statistics.
+			if u.IsHeritage() {
+				continue
+			}
 			c := counts[u.Resolution]
 			c.Resolution = u.Resolution
 			c.Count++

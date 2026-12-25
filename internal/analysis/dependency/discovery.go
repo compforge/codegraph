@@ -20,6 +20,14 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 			return err
 		}
 		f := g.Scope.Files[path]
+		// Direct imports depend on reaching definitions computed after linking.
+		for i := range g.Uses[path] {
+			u := &g.Uses[path][i]
+			if u.IsHeritage() {
+				h := f.TypeRelations[u.Ordinal]
+				u.Direct = directImport(g.Index, f, h.Name, h.Module, h.Span, h.Space, !h.Blocked)
+			}
+		}
 		calls := map[ir.Span]*ir.CallSite{}
 		for i := range g.Calls[path] {
 			if err := ctx.Err(); err != nil {

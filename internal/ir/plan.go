@@ -36,5 +36,5 @@ func (p AnalysisPlan) DeferName(path string, u Use) bool {
 // Keep the entire target set at a boundary site. Local declarations can
 // share a call site with cross-document dispatch candidates.
 func (p AnalysisPlan) Navigation(path string, u Use) bool {
-	return !p.DemandDriven || u.Form == pkg.UsesResource || u.crossesDocument(path)
+	return !p.DemandDriven || u.IsHeritage() || u.Form == pkg.UsesResource || u.crossesDocument(path)
 }

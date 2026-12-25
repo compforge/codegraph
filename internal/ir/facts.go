@@ -174,7 +174,7 @@ type ExternalUses interface {
 	Import(int) bool
 	CallOrigin(Call) pkg.TargetOrigin
 	ReferenceOrigin(Reference, bool) pkg.TargetOrigin
-	TypeRelation(TypeRelation) bool
+	TypeRelationOrigin(TypeRelation) pkg.TargetOrigin
 }
 
 type ExternalImports map[int]bool

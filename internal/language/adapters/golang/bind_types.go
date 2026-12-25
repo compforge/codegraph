@@ -4,8 +4,8 @@ import (
 	"context"
 	"go/types"
 
+	"github.com/compforge/codegraph/internal/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
 )
 
 func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts, namespaces *NamespaceIndex) []bindingTarget {
@@ -40,55 +40,23 @@ func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts
 	return uniqueBindingTargets(out)
 }
 
-func (c *checker) resolveTypeRelations(ctx context.Context, files map[string]ir.Facts, names []string, namespaces *NamespaceIndex, limit int) ([]Edge, []Gap, error) {
-	var edges []Edge
-	var issues []Gap
-	add := func(e Edge) error {
-		if len(edges) >= limit {
-			return ErrEdgeLimit
-		}
-		edges = append(edges, e)
-		return nil
-	}
-	for _, p := range names {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		f := files[p]
-		for hint := range f.CandidateTypes {
-			if hint.Blocked {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			var eligible []bindingTarget
-			if obj := c.uses[ir.SourceLocation{Path: p, Span: hint.Operand}]; obj != nil {
-				if t, ok := obj.(*types.TypeName); ok && types.IsInterface(t.Type()) {
-					if ref := c.decls[obj.Pos()]; ref.IsDeclaration() {
-						eligible = append(eligible, bindingTarget{Ref: ref, Confidence: ir.Exact})
-					}
-				}
-			} else {
-				for _, target := range goTypeTargets(f, hint.Name, hint.Module, files, namespaces) {
-					if files[target.Path].Declarations[target.Declaration].Kind == "interface" {
-						eligible = append(eligible, target)
-					}
-				}
-			}
-			if len(eligible) == 0 {
-				issues = append(issues, Gap{Path: p, Code: "unresolved_type_relation", Reference: hint.Name, Relation: hint.Kind, Span: hint.Span})
-			}
-			for _, target := range eligible {
-				if err := add(Edge{Source: ir.SourceRef(p, hint.Owner), Target: target.Ref, Kind: pkg.RelationKind(hint.Kind), Confidence: target.Confidence, Basis: hint.Basis, Path: p, Span: hint.Span}); err != nil {
-					return nil, nil, err
-				}
-			}
-		}
-	}
-	return edges, issues, nil
-}
-
 func (c *checker) bindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return g.RecordRelations(c.resolveTypeRelations(ctx, g.Scope.Files, paths, &NamespaceIndex{Index: g.Index}, limit))
+	ns := &NamespaceIndex{Index: g.Index}
+	return dependency.BindHeritage(ctx, g, paths, limit, func(f ir.Facts, h ir.TypeRelation, _ int) ([]bindingTarget, error) {
+		var eligible []bindingTarget
+		if obj := c.uses[ir.SourceLocation{Path: f.Path, Span: h.Operand}]; obj != nil {
+			if t, ok := obj.(*types.TypeName); ok && types.IsInterface(t.Type()) {
+				if ref := c.decls[obj.Pos()]; ref.IsDeclaration() {
+					eligible = append(eligible, bindingTarget{Ref: ref, Confidence: ir.Exact})
+				}
+			}
+		} else {
+			for _, target := range goTypeTargets(f, h.Name, h.Module, g.Scope.Files, ns) {
+				if g.Scope.Files[target.Path].Declarations[target.Declaration].Kind == "interface" {
+					eligible = append(eligible, target)
+				}
+			}
+		}
+		return eligible, nil
+	})
 }
