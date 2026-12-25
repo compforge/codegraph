@@ -75,15 +75,18 @@ func (a Config) start(scope ir.BuildScope) *compilation {
 		if !c.Plan.StructureOnly && adapter.Passes != nil {
 			unit.passes = adapter.Passes()
 		}
+		if !c.Plan.StructureOnly {
+			c.CallPlans = append(c.CallPlans, ir.CallPlan{Name: name, Paths: local.Names, Strategy: unit.passes.Calls})
+		}
 		c.units = append(c.units, unit)
 	}
 	return c
 }
 
-// Begin runs through dependency preparation for O1 and O2. No adapter state is needed to finish.
+// Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
 func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
 	c := a.start(scope)
-	if err := c.run(ctx, c.resolutionPhases()); err != nil {
+	if err := c.run(ctx, c.preparationPhases()); err != nil {
 		return nil, err
 	}
 	return c.Graph, nil
@@ -92,7 +95,7 @@ func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, erro
 // Finish completes a fresh or restored graph before any backend can read it.
 func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	c := compilation{Graph: g, limits: limits}
-	if err := c.run(ctx, c.dependencyPhases()); err != nil {
+	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}
 	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)

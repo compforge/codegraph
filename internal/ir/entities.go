@@ -107,7 +107,12 @@ func (x *Index) Add(e Edge) {
 	if !x.registerEdge(e) {
 		return
 	}
-	e = x.Edges[len(x.Edges)-1]
+	x.indexEdge(len(x.Edges) - 1)
+}
+
+// indexEdge rebuilds lookup tables without adding or charging the edge.
+func (x *Index) indexEdge(id int) {
+	e := x.Edges[id]
 	switch e.Kind {
 	case "imports":
 		if x.imports == nil {
@@ -115,7 +120,7 @@ func (x *Index) Add(e Edge) {
 		}
 		x.imports[e.Source] = append(x.imports[e.Source], e.Target)
 	case "declares":
-		x.contributions[e.Target] = append(x.contributions[e.Target], len(x.Edges)-1)
+		x.contributions[e.Target] = append(x.contributions[e.Target], id)
 	case "contains":
 		name := x.Entities[e.Target].Name
 		if x.members[e.Source] == nil {

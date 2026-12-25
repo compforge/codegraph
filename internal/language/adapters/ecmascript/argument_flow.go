@@ -127,7 +127,7 @@ func (p *receiverFlow) argumentValues(fn Span, access ir.FlowAccess) ([]tsprogra
 	if len(defs.Sites) == 1 && defs.Sites[0] == root && !defs.MayBeUnbound {
 		return nil, false, nil
 	}
-	if defs.MayBeUnbound || p.mutated(ir.SourceLocation{Path: p.path, Span: root}, key, ir.SourceLocation{Path: p.path, Span: access.Span}) || p.uncertain[ir.FlowVariable{Receiver: root, Name: key}] {
+	if defs.MayBeUnbound || p.Mutated(ir.SourceLocation{Path: p.path, Span: root}, key, ir.SourceLocation{Path: p.path, Span: access.Span}) || p.uncertain[ir.FlowVariable{Receiver: root, Name: key}] {
 		return nil, true, nil
 	}
 	var inputs []Span

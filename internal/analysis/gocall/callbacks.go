@@ -1,4 +1,4 @@
-package golang
+package gocall
 
 import (
 	"context"
@@ -10,11 +10,10 @@ import (
 // A selector and its keyed initializer must name the same direct field.
 // Receiver escapes invalidate the source even when its type is known.
 type callbackSources struct {
-	ctx          context.Context
-	applications map[ir.SourceLocation]application
-	graph        *ir.Graph
-	owners       map[ir.SourceLocation]ir.Ref
-	unsafe       map[ir.SourceLocation]bool
+	ctx    context.Context
+	graph  *ir.Graph
+	owners map[ir.SourceLocation]ir.Ref
+	unsafe map[ir.SourceLocation]bool
 }
 
 type callbackRead struct {
@@ -35,7 +34,7 @@ func (r *callbackSources) dispatch(paths []string, limit int) error {
 			q.SourceLocation = at
 			return q
 		},
-		Rejected: func(at ir.SourceLocation) bool { return r.applications[at].validity == callRejected },
+		Rejected: func(at ir.SourceLocation) bool { return g.GoCalls.Applications[at].Rejected },
 	})
 	for _, path := range paths {
 		f := g.Scope.Files[path]
@@ -46,7 +45,7 @@ func (r *callbackSources) dispatch(paths []string, limit int) error {
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
-			if site.Gap == "" || r.applications[ir.SourceLocation{Path: path, Span: call.Span}].blocksTarget() {
+			if site.Gap == "" || g.GoCalls.Applications[ir.SourceLocation{Path: path, Span: call.Span}].Disallowed {
 				continue
 			}
 			expr := f.Values.Values[call.Span]

@@ -67,6 +67,10 @@ export function render(
 		{Path: "src/partial.ts", Content: []byte(`import {missing} from "../model/base"; export function partial(){missing(); return missing}`)},
 		{Path: "src/dec.py", Content: []byte("def mark(fn): return fn\n@mark\ndef render(): return len([])\n")},
 		{Path: "src/run.go", Content: []byte("package src; type ID int; func run(){ _ = ID(outer()()); missing.Send() }")},
+		{Path: "src/interface.go", Content: []byte("package src; type Sink interface{Send()}; func invoke(s Sink, f func()){s.Send(); f()}")},
+		{Path: "src/client.go", Content: []byte("package src; type Client struct{}; func(Client) Send(){}; func work(){}; func boot(){invoke(Client{},work)}")},
+		{Path: "parent.py", Content: []byte("class Base:\n    def call(self): pass\n")},
+		{Path: "child.py", Content: []byte("from parent import Base\nclass Child(Base): pass\ndef start(x: Child): x.call()\n")},
 		{Path: "src/view.html", Content: []byte("π")},
 		{Path: "src/link", Symlink: "view.html"},
 		{Path: "src/missing", Symlink: "absent"},
@@ -90,6 +94,19 @@ export function render(
 					r.Evidence[0].Location != nil && r.Evidence[0].Location.Path == "app/main.ts"
 			}) {
 				t.Fatal("missing cross-file call evidence")
+			}
+			if level != O0 {
+				for _, proof := range []struct{ path, basis string }{
+					{"src/interface.go", "interface_argument"},
+					{"src/interface.go", "callable_argument"},
+					{"child.py", "inherited_method"},
+				} {
+					if !slices.ContainsFunc(want.Relations(), func(r Relation) bool {
+						return r.Kind == Calls && r.Location.Path == proof.path && slices.ContainsFunc(r.Evidence, func(e Evidence) bool { return e.Basis == proof.basis })
+					}) {
+						t.Fatalf("%s: missing %s proof", proof.path, proof.basis)
+					}
+				}
 			}
 			expected := publicationBytes(t, want, s.view)
 			check := func(data []byte) {

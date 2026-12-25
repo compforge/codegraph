@@ -35,8 +35,8 @@ func (g *Graph) DiscoveryFor(path string) *DiscoveryInputs {
 	return inputs
 }
 
-// IndexReferenceBinding groups binding indices by document after dispatch has filled
-// any missing targets. Checkpoint decoding uses the same binding order.
+// IndexReferenceBinding groups lexical bindings in their original order.
+// Use.Resolve gives later dispatch proofs precedence over this fallback.
 func (g *Graph) IndexReferenceBinding(i int) {
 	b := &g.Bindings[i]
 	inputs := g.DiscoveryFor(b.Path)

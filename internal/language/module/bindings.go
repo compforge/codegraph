@@ -7,10 +7,18 @@ import (
 )
 
 type moduleBinder struct {
-	ctx        context.Context
-	files      map[string]ir.Facts
-	limit      int
-	namespaces *NamespaceIndex
+	ctx         context.Context
+	files       map[string]ir.Facts
+	limit       int
+	namespaces  *NamespaceIndex
+	lookupWidth *int
+}
+
+func (b moduleBinder) fits(n int) bool {
+	if b.lookupWidth != nil {
+		*b.lookupWidth = max(*b.lookupWidth, n)
+	}
+	return n <= b.limit
 }
 
 type lookupSpace uint8
@@ -59,7 +67,7 @@ func (b moduleBinder) lookupExports(paths []string, confidence ir.Confidence, na
 		}
 		binding := b.namespaces.Exports[ir.ExportKey{Path: path, Name: name}]
 		targets := space.selectTargets(binding)
-		if len(targets) > b.limit-len(out) {
+		if !b.fits(len(out) + len(targets)) {
 			return nil, ErrEdgeLimit
 		}
 		if len(paths) == 1 && confidence == ir.Exact {
@@ -107,7 +115,7 @@ func (b moduleBinder) importTargets(f ir.Facts, bs []ir.Binding, name string, qu
 		if err != nil || state == ir.NotApplicable {
 			return nil, state, err
 		}
-		if len(targets) > b.limit-len(out) {
+		if !b.fits(len(out) + len(targets)) {
 			return nil, ir.Unresolved, ErrEdgeLimit
 		}
 		for _, t := range targets {

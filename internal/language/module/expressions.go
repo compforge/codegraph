@@ -9,7 +9,7 @@ import (
 )
 
 func (r Rules) values(ctx context.Context, g *ir.Graph, limit int) *valueResolver {
-	return &valueResolver{moduleBinder: moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}, graph: g}
+	return &valueResolver{moduleBinder: moduleBinder{ctx: ctx, files: g.Scope.Files, limit: limit, namespaces: &NamespaceIndex{g.Index, r.Policy}}, graph: g}
 }
 
 // MemberLookup resolves a known receiver when the adapter lacks a direct

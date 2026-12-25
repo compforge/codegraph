@@ -51,7 +51,7 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 			}
 		}
 	}
-	binder := moduleBinder{ctx, files, limit - len(edges), namespaces}
+	binder := moduleBinder{ctx: ctx, files: files, limit: limit - len(edges), namespaces: namespaces}
 	symbolEdges, gaps, err := binder.importEdges(f)
 	if err != nil {
 		return nil, nil, err

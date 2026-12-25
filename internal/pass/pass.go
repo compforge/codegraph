@@ -14,7 +14,8 @@ type Plan struct {
 	Prepare        []Step // before export linking
 	Link           []Step // before hierarchy indexing
 	Bind           []Step // before application classification
-	Calls          []Step // before dependency preparation
+	PrepareCalls   []Step // before the call resolution checkpoint
+	Calls          ir.CallStrategy
 	DiscoveryRules ir.DiscoveryRules
 }
 

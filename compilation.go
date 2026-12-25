@@ -142,6 +142,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
 			return nil, analysisError(err, a.limits.Evidence)
 		}
 		stats := &report.Analysis
+		stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
 		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Entities), len(g.Index.Edges), g.Index.EvidenceCount
 		stats.Resolutions = g.ResolutionCounts()
 		stats.Duration += time.Since(started)

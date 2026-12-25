@@ -3,6 +3,7 @@ package ecmascript
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/modulecall"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/pkg"
@@ -28,7 +29,7 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 			if !ok {
 				continue
 			}
-			p = &receiverFlow{resolver: newResolver(ctx, g), path: s.Path, values: v, syntax: syntax, limit: limit, active: map[Span]bool{}}
+			p = &receiverFlow{Resolver: modulecall.NewResolver(ctx, g), ctx: ctx, graph: g, path: s.Path, values: v, syntax: syntax, limit: limit, active: map[Span]bool{}}
 			byPath[s.Path] = p
 		}
 		recv := Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}
@@ -156,7 +157,7 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 			if _, spread := p.values.SpreadPrefixes[at]; spread || len(p.values.Arguments[at]) != 0 {
 				// A copied generic may still have an instantiated checker
 				// signature at the use. A replaced method cannot reuse it.
-				if !p.changed(s.Path, recv) && len(result.sites) > 0 {
+				if !p.Changed(s.Path, recv) && len(result.sites) > 0 {
 					delete(out, s)
 				}
 				continue
@@ -176,7 +177,9 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 type receiverFlow struct {
 	writtenMembers map[string]bool
 	use            Span
-	*resolver
+	*modulecall.Resolver
+	ctx       context.Context
+	graph     *ir.Graph
 	path      string
 	values    *ir.ValueFlow
 	syntax    *valueSyntax
@@ -298,7 +301,7 @@ func (p *receiverFlow) prepare() error {
 		return err
 	}
 	p.ready = true
-	if err := p.indexWrites(paths); err != nil {
+	if err := p.IndexWrites(paths); err != nil {
 		return err
 	}
 	return p.indexSetters()
@@ -319,7 +322,7 @@ func (p *receiverFlow) instances(loc ir.SourceLocation) (reachingOperands, error
 	if err := p.prepare(); err != nil {
 		return gap, err
 	}
-	defs := p.definitions(loc)
+	defs := p.Definitions(loc)
 	if defs.MayBeUnbound || len(defs.Sites) == 0 {
 		return gap, nil
 	}
@@ -369,12 +372,12 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		left := v.Values[pair[0]]
 		root := v.MemberRoots[pair[0]]
 		if left.Name != "" && len(v.Alternatives[root]) > 0 {
-			fields, err := copyReader{resolver: p.resolver}.copiedField(p.path, left.Input, left.Name, Span{}, map[Span]bool{})
-			if err != nil || fields.unknown {
+			fields, err := p.CopiedField(p.path, left.Input, left.Name, Span{})
+			if err != nil || fields.Unknown {
 				return gap, err
 			}
-			if fields.absent {
-				return p.join(append(fields.sites, pair[1]), false)
+			if fields.Absent {
+				return p.join(append(fields.Sites, pair[1]), false)
 			}
 		}
 	}
@@ -395,8 +398,8 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			if err := p.prepare(); err != nil {
 				return gap, err
 			}
-			before := p.definitions(ir.SourceLocation{Path: p.path, Span: check})
-			after := p.definitions(loc)
+			before := p.Definitions(ir.SourceLocation{Path: p.path, Span: check})
+			after := p.Definitions(loc)
 			if err := p.graph.ChargeFlow(len(before.Sites) + len(after.Sites)); err != nil {
 				return gap, err
 			}
@@ -423,7 +426,7 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			if err := p.prepare(); err != nil {
 				return gap, err
 			}
-			defs := p.definitions(loc)
+			defs := p.Definitions(loc)
 			if defs.MayBeUnbound || len(defs.Sites) == 0 {
 				return gap, nil
 			}
@@ -454,10 +457,10 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			if p.uncertain[ir.FlowVariable{Receiver: root, Name: expr.Name}] {
 				return gap, nil
 			}
-			if p.replaced(operand{SourceLocation: loc}, expr) {
+			if p.Replaced(loc, expr) {
 				return gap, nil
 			}
-			defs := p.definitions(loc)
+			defs := p.Definitions(loc)
 			if p.syntax.captures[at] && len(defs.Sites) == 0 {
 				return gap, nil
 			}
@@ -475,11 +478,11 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			slot := ir.FlowVariable{Receiver: origin, Name: expr.Name, Scope: p.graph.Scope.Files[p.path].Lexical.ScopeAt(origin)}
 			load := ir.FlowAccess{Variable: slot, Span: root, Kind: ir.LoadName, Snapshot: true}
 			if _, ok := p.graph.Index.Reaching[p.path].Snapshots[load]; ok {
-				sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, input, expr.Name, root, map[Span]bool{})
-				if err != nil || sources.unknown || sources.absent {
+				sources, err := p.CopiedField(p.path, input, expr.Name, root)
+				if err != nil || sources.Unknown || sources.Absent {
 					return gap, err
 				}
-				return p.join(sources.sites, call)
+				return p.join(sources.Sites, call)
 			}
 		}
 		if !call && v.Literals[root].Shape != nil {
@@ -500,30 +503,30 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 				// allocation, including a guard on that same nested path.
 				input = root
 			}
-			sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, input, expr.Name, Span{}, map[Span]bool{})
+			sources, err := p.CopiedField(p.path, input, expr.Name, Span{})
 			// Missing alternatives can be excluded at the use by a later
 			// SDK guard, including a guard on a copied local.
-			if err == nil && !call && len(v.Alternatives[root]) != 0 && sources.absent && !sources.unknown {
-				if len(sources.sites) < 2 || at != p.use {
+			if err == nil && !call && len(v.Alternatives[root]) != 0 && sources.Absent && !sources.Unknown {
+				if len(sources.Sites) < 2 || at != p.use {
 					return original, nil
 				}
-				result, err := p.join(sources.sites, false)
+				result, err := p.join(sources.Sites, false)
 				result.requirePresent = !p.optional
 				return result, err
 			}
-			if err != nil || sources.unknown || sources.absent && !p.optional {
+			if err != nil || sources.Unknown || sources.Absent && !p.optional {
 				return gap, err
 			}
 			if p.optional {
-				filtered := sources.sites[:0]
-				for _, source := range sources.sites {
+				filtered := sources.Sites[:0]
+				for _, source := range sources.Sites {
 					if !p.syntax.nullish[source] {
 						filtered = append(filtered, source)
 					}
 				}
-				sources.sites = filtered
+				sources.Sites = filtered
 			}
-			return p.join(sources.sites, call)
+			return p.join(sources.Sites, call)
 		}
 		if call {
 			if field := v.Literals[root].Fields[expr.Name].Value; field.End != 0 && v.Values[field].Op == ir.ValueName {
@@ -542,16 +545,16 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 // its result actually supplies a required data property.
 func (p *receiverFlow) spreadFallback(root Span, key string) (Span, reachingOperands, error) {
 	parts, _ := p.values.Literals[root].Shape.(literalOrder)
-	if len(parts) < 2 || !parts[0].spread {
+	if len(parts) < 2 || !parts[0].Spread {
 		return Span{}, reachingOperands{}, nil
 	}
-	base := parts[0].input
+	base := parts[0].Input
 	factory := p.values.Values[base]
 	if factory.Op != ir.CallResult || len(p.values.Arguments[base]) != 0 {
 		return Span{}, reachingOperands{}, nil
 	}
-	suffix, err := copyReader{resolver: p.resolver}.copiedParts(p.path, parts[1:], key, map[Span]bool{root: true})
-	if err != nil || !suffix.absent || suffix.unknown || len(suffix.sites) == 0 {
+	suffix, err := p.CopiedSuffix(p.path, root, parts[1:], key)
+	if err != nil || !suffix.Absent || suffix.Unknown || len(suffix.Sites) == 0 {
 		return Span{}, reachingOperands{}, err
 	}
 	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: factory.Input}].Targets
@@ -565,7 +568,7 @@ func (p *receiverFlow) spreadFallback(root Span, key string) (Span, reachingOper
 	if d.Kind != "function" || f.Values == nil || f.Values.Reassigned[d.NameSpan] {
 		return Span{}, gap, nil
 	}
-	result, err := p.join(suffix.sites, false)
+	result, err := p.join(suffix.Sites, false)
 	return base, result, err
 }
 
@@ -592,11 +595,11 @@ func (p *receiverFlow) fromStores(stores []Span, root, read Span, call bool) (re
 			key := p.values.Values[read].Name
 			if obj, ok := p.values.Literals[root]; ok {
 				if obj.Shape != nil {
-					sources, err := copyReader{resolver: p.resolver}.copiedField(p.path, root, key, Span{}, map[Span]bool{})
-					if err != nil || sources.unknown || sources.absent {
+					sources, err := p.CopiedField(p.path, root, key, Span{})
+					if err != nil || sources.Unknown || sources.Absent {
 						return reachingOperands{changed: true}, err
 					}
-					inputs = append(inputs, sources.sites...)
+					inputs = append(inputs, sources.Sites...)
 				} else {
 					inputs = append(inputs, obj.Fields[key].Value)
 				}

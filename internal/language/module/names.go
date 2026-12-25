@@ -56,7 +56,7 @@ func (v moduleBinder) enumMember(owner bindingTarget, name string) (ir.Reference
 }
 
 func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	binder := moduleBinder{ctx, g.Scope.Files, limit, &NamespaceIndex{g.Index, r.Policy}}
+	binder := moduleBinder{ctx: ctx, files: g.Scope.Files, limit: limit, namespaces: &NamespaceIndex{g.Index, r.Policy}}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		var enums map[ir.Span]bindingTarget

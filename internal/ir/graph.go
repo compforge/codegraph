@@ -29,6 +29,9 @@ type Graph struct {
 	// These sources cannot select a runtime operand or a call target.
 	PropertyReferences map[SourceLocation]Selection
 	Bindings           []ReferenceBinding
+	CallPlans          []CallPlan
+	GoCalls            GoCallInputs
+	ModuleCalls        ModuleCallInputs
 	Calls              map[string][]CallSite
 	Conversions        map[SourceLocation]bool // proven type applications without a bindable callee token
 	InterfaceDispatch  InterfaceDispatch

@@ -1,124 +1,122 @@
 package golang
 
 import (
-	"context"
 	"go/types"
 	"slices"
-	"strings"
 
-	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// +spec=Only a checked assignment to a resolved package function supplies
-// an interface argument. General callback inputs follow their own flow rules.
-// +link=component://docs/analysis.md#接口实参分派
-func (c *checker) arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	// Slots are bounded by the allowance on entry. Callback bindings spend
-	// evidence before we expand any interface method sets.
-	slotLimit := g.Remaining(limit)
-	if err := flow.BindArguments(ctx, g, paths, limit); err != nil {
-		return err
-	}
-	candidateLimit := g.Remaining(limit)
-	var dispatch ir.InterfaceDispatch
-	instances := dispatchTypes{byName: make(map[*types.TypeName][]dispatchType)}
-	type assignment struct{ actual, parameter ir.DispatchTypeID }
-	methods := make(map[assignment][]ir.MethodImplementation)
-	for _, path := range paths {
-		caller := g.Scope.Files[path]
-		for site, syntax := range g.CandidateCalls(caller) {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if len(site.Targets) != 1 {
-				continue
-			}
-			call := site.Targets[0]
-			if call.Basis != "imported_function" && call.Basis != "package_function" {
-				continue
-			}
-			at := ir.SourceLocation{Path: path, Span: syntax.Span}
-			app := c.applications[at]
-			for slot, actual := range app.arguments {
-				if !validType(actual) || types.IsInterface(actual) || c.incomplete(actual) {
-					continue
-				}
-				formal := app.signature.Params().At(slot)
-				param := formal.Type()
-				iface := c.contract(param)
-				if iface == nil || c.incomplete(param) || !types.AssignableTo(actual, param) {
-					continue
-				}
-				parameterType, argumentType := c.typeIdentity(param).Symbol.Anchor, c.typeIdentity(actual).Symbol.Anchor
-				if !parameterType.IsDeclaration() || !argumentType.IsDeclaration() {
-					continue
-				}
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if len(dispatch.Arguments) >= slotLimit {
-					return ErrEdgeLimit
-				}
-				// Share the complete mapping across repeated injections. Preserve
-				// pointer method sets and every instantiated type argument.
-				key := assignment{instances.intern(actual), instances.intern(param)}
-				pairs, known := methods[key]
-				if !known {
-					matched, quality := c.match(actual, iface)
-					if quality == ir.Constrained {
-						pairs = matched
-					}
-					methods[key] = pairs
-				}
-				arg := ir.InterfaceArgument{
-					ArgumentBinding:   ir.ArgumentBinding{Site: at, Callee: call.Target, Slot: slot},
-					ParameterType:     parameterType,
-					ArgumentType:      argumentType,
-					ParameterInstance: key.parameter,
-					Methods:           pairs,
-					TestOnly:          strings.HasSuffix(path, "_test.go"),
-				}
-				if origin := formal.Origin(); !types.Identical(origin.Type(), param) {
-					pos := c.fset.PositionFor(origin.Pos(), false)
-					arg.OpenParameterType = instances.intern(origin.Type())
-					arg.ParameterOrigin = ir.ParameterOrigin{Path: pos.Filename, Offset: pos.Offset}
-				}
-				if err := dispatch.AddArgument(ctx, arg, candidateLimit); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	g.InterfaceDispatch = dispatch
-	if dispatch.CandidateCount == 0 {
-		return ctx.Err()
-	}
-	return c.projectInterfaceCalls(ctx, g, paths, &instances)
+type interfaceAssignment struct{ actual, parameter ir.DispatchTypeID }
+type parameterSpecialization struct {
+	instance, open ir.DispatchTypeID
+	origin         ir.ParameterOrigin
 }
 
-func (c *checker) projectInterfaceCalls(ctx context.Context, g *ir.Graph, paths []string, instances *dispatchTypes) error {
-	dispatch := &g.InterfaceDispatch
-	dispatch.Calls = make(map[string][]ir.InterfaceCall)
-	for _, path := range paths {
-		f := g.Scope.Files[path]
-		for i, site := range g.Calls[path] {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			// Only the direct calls pass has bound targets here. Its CandidateCalls
-			// iteration already excluded external calls.
-			if !slices.ContainsFunc(site.Targets, func(p ir.UseBinding) bool { return len(dispatch.ByMethod[p.Target]) != 0 }) {
-				continue
-			}
-			call := ir.InterfaceCall{CallIndex: i, InTest: strings.HasSuffix(path, "_test.go")}
-			call.Receivers = c.interfaceReceivers(f, f.Calls[site.Ordinal], instances, call.InTest)
-			if len(call.Receivers) > 0 {
-				dispatch.Calls[path] = append(dispatch.Calls[path], call)
-			}
+type interfaceProjection struct {
+	input                      *ir.GoCallInputs
+	instances                  dispatchTypes
+	methods                    map[interfaceAssignment]int
+	byDeclaration              map[[2]ir.Ref]int
+	counted                    map[parameterSpecialization]bool
+	limit, slots, requirements int
+}
+
+func newInterfaceProjection(in *ir.GoCallInputs, limit int) interfaceProjection {
+	return interfaceProjection{
+		input: in, limit: limit,
+		instances:     dispatchTypes{byName: make(map[*types.TypeName][]dispatchType)},
+		methods:       make(map[interfaceAssignment]int),
+		byDeclaration: make(map[[2]ir.Ref]int),
+		counted:       make(map[parameterSpecialization]bool),
+	}
+}
+
+// +spec=The function binding is necessary for a checked injection. A
+// selector can still take precedence when the direct call is resolved.
+// +link=component://docs/analysis.md#接口实参分派
+func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.GoApplication, q ir.CallOperand, app application) {
+	b := g.Callables[q.CalleeLocation()]
+	if len(b.Targets) != 1 || b.Basis != "imported_function" && b.Basis != "package_function" {
+		return
+	}
+	mandatory := true
+	for _, selector := range input.Selectors {
+		if selector.Fallback != "" || len(g.Selections[ir.SourceLocation{Path: q.Path, Span: selector.At}].Members) > 0 {
+			mandatory = false
+			break
 		}
 	}
-	return ctx.Err()
+	for slot, actual := range app.arguments {
+		if !validType(actual) || types.IsInterface(actual) || c.incomplete(actual) {
+			continue
+		}
+		formal := app.signature.Params().At(slot)
+		param := formal.Type()
+		iface := c.contract(param)
+		if iface == nil || c.incomplete(param) || !types.AssignableTo(actual, param) {
+			continue
+		}
+		parameterType, argumentType := c.typeIdentity(param).Symbol.Anchor, c.typeIdentity(actual).Symbol.Anchor
+		if !parameterType.IsDeclaration() || !argumentType.IsDeclaration() {
+			continue
+		}
+		key := interfaceAssignment{p.instances.intern(actual), p.instances.intern(param)}
+		set, known := p.methods[key]
+		if !known {
+			pairs, quality := c.match(actual, iface)
+			if quality != ir.Constrained {
+				pairs = nil
+			}
+			set = p.internMethods(argumentType, parameterType, pairs)
+			p.methods[key] = set
+		}
+		arg := ir.GoInterfaceSlot{Slot: slot, MethodSet: set, ParameterType: parameterType,
+			ArgumentType: argumentType, ParameterInstance: key.parameter}
+		if origin := formal.Origin(); !types.Identical(origin.Type(), param) {
+			pos := c.fset.PositionFor(origin.Pos(), false)
+			arg.OpenParameterType = p.instances.intern(origin.Type())
+			arg.ParameterOrigin = ir.ParameterOrigin{Path: pos.Filename, Offset: pos.Offset}
+		}
+		input.Slots = append(input.Slots, arg)
+		if mandatory && p.exceedsAllowance(arg) {
+			p.input.Truncated = true
+			return
+		}
+	}
+}
+
+// Type arguments affect assignability, but two complete matches
+// can point at the same declarations in every method slot.
+func (p *interfaceProjection) internMethods(actual, param ir.Ref, pairs []ir.MethodImplementation) int {
+	decls := [2]ir.Ref{actual, param}
+	if set, ok := p.byDeclaration[decls]; ok && slices.Equal(p.input.MethodSets[set], pairs) {
+		return set
+	}
+	set := len(p.input.MethodSets)
+	p.input.MethodSets = append(p.input.MethodSets, pairs)
+	p.byDeclaration[decls] = set
+	return set
+}
+
+// +spec=Stop expanding SDK method sets only when the retained prefix
+// alone must fail. Each specialization needs at least one implementation
+// per distinct requirement in its first complete set. Later injections
+// may collapse with it. Only argument binding knows the actual allowance.
+// +link=component://docs/analysis.md#接口实参分派
+func (p *interfaceProjection) exceedsAllowance(slot ir.GoInterfaceSlot) bool {
+	p.slots++
+	key := parameterSpecialization{slot.ParameterInstance, slot.OpenParameterType, slot.ParameterOrigin}
+	set := p.input.MethodSets[slot.MethodSet]
+	if len(set) > 0 && !p.counted[key] {
+		p.counted[key] = true
+		required := make(map[ir.Ref]bool, len(set))
+		for _, pair := range set {
+			required[pair.Requirement] = true
+		}
+		p.requirements += len(required)
+	}
+	return p.slots > p.limit || p.requirements > p.limit
 }
 
 // Intern only the types of observed interface assignments. A selector can look up an instance

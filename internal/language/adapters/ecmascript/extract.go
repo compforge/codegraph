@@ -134,13 +134,7 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	return i
 }
 
-type literalPart struct {
-	site, input Span
-	name        string
-	spread      bool
-}
-
-type literalOrder []literalPart
+type literalOrder []ir.LiteralPart
 
 func (literalOrder) Language() string { return "ecmascript" }
 
@@ -154,9 +148,9 @@ func (d *Dialect) objectLiteral(n *ast.Node) {
 	var lastOverride int
 	for i, p := range props {
 		part := &order[i]
-		part.site = d.span(p)
+		part.Site = d.span(p)
 		if ast.IsSpreadAssignment(p) {
-			part.spread, part.input = true, d.span(p.Expression())
+			part.Spread, part.Input = true, d.span(p.Expression())
 			lastOverride = p.End()
 			continue
 		}
@@ -166,14 +160,14 @@ func (d *Dialect) objectLiteral(n *ast.Node) {
 			lastOverride = p.End()
 			continue
 		}
-		part.name = key
-		field := ir.ObjectField{Span: part.site, Key: d.span(name)}
+		part.Name = key
+		field := ir.ObjectField{Span: part.Site, Key: d.span(name)}
 		if ast.IsPropertyAssignment(p) {
-			part.input = d.span(p.Initializer())
+			part.Input = d.span(p.Initializer())
 		} else if ast.IsShorthandPropertyAssignment(p) {
-			part.input = field.Key
+			part.Input = field.Key
 		}
-		field.Value = part.input
+		field.Value = part.Input
 		obj.Fields[key] = field
 	}
 	if lastOverride != 0 || len(obj.Fields) < len(props) {

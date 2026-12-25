@@ -102,17 +102,17 @@ func Passes() pass.Plan {
 			{Name: "heritage", Run: heritage(rules)},
 		},
 		Bind: []pass.Step{
+			{Name: "object operands", Run: objectOperands},
 			{Name: "names", Run: rules.Names},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},
 		},
-		Calls: []pass.Step{
+		PrepareCalls: []pass.Step{
 			{Name: "control flow", Run: lowerValueFlow},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
-			{Name: "calls", Run: memberCalls(rules)},
-			{Name: "arguments", Run: flow.BindArguments},
-			{Name: "dispatch", Run: dispatch},
+			{Name: "receiver operands", Run: rules.PrepareCalls},
 		},
+		Calls: ir.ECMACalls,
 	}
 }
 

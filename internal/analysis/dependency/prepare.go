@@ -8,7 +8,7 @@ import (
 )
 
 // PrepareDiscovery selects references, resolves call and reference origins,
-// and records direct imports once reaching definitions and dispatch are complete.
+// and records direct imports once reaching definitions are available.
 // +spec=Repository proofs outrank external origins. A checked call origin
 // takes precedence over selector and lexical evidence.
 // +link=component://docs/pass.md#依赖发现的输入
@@ -41,15 +41,8 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			c := f.Calls[site.Ordinal]
 			direct := directImport(g.Index, f, c.Name, c.Receiver, c.NameSpan, ir.ValueSpace, c.Imported)
 			recordImport(g.Index, &inputs.CallImports, site.Ordinal, direct)
-			if len(site.Targets) != 0 || site.Origin.OutsideRepository() {
-				continue
-			}
-			origin := pkg.OriginUnknown
-			if f.External != nil {
-				origin = f.External.CallOrigin(c)
-			}
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: c.CalleeSpan()}]
-			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, origin)
+			site.Origin = memberOrigin(selected, c.Name, pkg.Calls, site.Origin)
 		}
 		for i, r := range f.References {
 			if err := ctx.Err(); err != nil {

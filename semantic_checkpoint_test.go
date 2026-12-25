@@ -50,6 +50,50 @@ func TestCheckpointBudget(t *testing.T) {
 	}
 }
 
+// +case=TypeScript flow preparation and Go callback dispatch share one
+// allowance. Both entry points reject the same operation on either side
+// of the checkpoint and finish at the same exact limit.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointSharedFlowBudget(t *testing.T) {
+	ctx := t.Context()
+	docs := []Document{
+		{Path: "run.go", Content: []byte("package p; func Work(){}; func Run(f func()){f()}; func Main(){Run(Work)}")},
+		{Path: "run.ts", Content: []byte("function work() {} const saved = work; saved()")},
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		opts := Options{Level: level}
+		s, err := Compile(ctx, "mixed", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total := s.input.Report.Analysis.FlowSteps
+		for _, limit := range []int{1, total - 1, total} {
+			opts.Analysis.FlowSteps = limit
+			direct, directErr := Compile(ctx, "mixed", docs, opts)
+			var buf bytes.Buffer
+			var restored *SemanticIR
+			err := WriteSemanticCheckpoint(ctx, &buf, "mixed", docs, opts)
+			if (limit == 1) != (err != nil) {
+				t.Fatalf("%s: unexpected preparation result at %d steps: %v", level, limit, err)
+			}
+			if err == nil {
+				restored, err = ResumeSemanticIR(ctx, &buf)
+			}
+			if limit == total {
+				if directErr != nil || err != nil || direct.input.Report.Analysis.FlowSteps != total || restored.input.Report.Analysis.FlowSteps != total {
+					t.Fatalf("%s: expected %d flow steps, direct %v, checkpoint %v", level, total, directErr, err)
+				}
+				continue
+			}
+			var a, b *BuildBudgetError
+			if direct != nil || restored != nil || !errors.As(directErr, &a) || !errors.As(err, &b) || *a != *b ||
+				a.Stage != "analysis" || a.Resource != "FlowSteps" || a.Limit != limit || a.Used > limit || a.Used+a.Adding <= limit {
+				t.Fatalf("%s: limit %d, direct %v, checkpoint %v", level, limit, directErr, err)
+			}
+		}
+	}
+}
+
 func TestCheckpointErrors(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{{Path: "main.ts", Content: []byte("function f() {} f()")}}
@@ -197,8 +241,13 @@ export function run(s:string) {
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
 		}
-		if f.External != nil || f.Lexical != nil || f.Values != nil || g.Index.Reaching != nil || g.Index.BoundImports != nil || g.Selections != nil {
-			t.Fatal("retained runtime state")
+		if f.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || len(g.ParameterInputs) > 0 {
+			t.Fatal("invalid call resolution inputs")
+		}
+		for _, site := range g.Calls[main] {
+			if site.Gap != "" || len(site.Targets) != 0 {
+				t.Fatal("premature call resolution", site)
+			}
 		}
 		for _, gap := range g.Gaps {
 			switch gap.Code {
@@ -236,6 +285,49 @@ export function run(s:string) {
 			"unresolved_call": 1, "unresolved_reference": 1, "resource_not_loaded": 1,
 		}) {
 			t.Fatal(level, seen, g.Gaps)
+		}
+	}
+}
+
+// +case=The writer records value sources and the lexical callee. Only the
+// reader connects the positional argument and pays for resolving the callback.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointBeforeCallResolution(t *testing.T) {
+	docs := []Document{
+		{Path: "caller.go", Content: []byte("package p; func Work(){}; func Main(){Run(Work)}")},
+		{Path: "api.go", Content: []byte("package p; func Run(f func()){f()}")},
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		opts := Options{Level: level}
+		ctx := t.Context()
+		_, report, err := Build(ctx, "call", docs, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps := report.Analysis.FlowSteps
+		h, g := decodeDiscovery(t, writeCheckpoint(t, "call", docs, opts))
+		if len(g.CallPlans) != 1 || g.CallPlans[0].Strategy != ir.GoCalls || len(g.ParameterInputs) != 0 || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
+			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.CallPlans, g.FlowSteps, steps)
+		}
+		for path, sites := range g.Calls {
+			if len(sites[0].Targets) != 0 || sites[0].Gap != "" {
+				t.Fatal(path, sites)
+			}
+		}
+		if err := pipeline.Finish(ctx, g, h.Limits.irLimits()); err != nil {
+			t.Fatal(err)
+		}
+		got := g.Calls["api.go"][0].Targets
+		if len(got) != 1 || got[0].Basis != "callable_argument" || got[0].Location == nil || got[0].Location.Path != "caller.go" || g.FlowSteps != steps {
+			t.Fatalf("%s: unexpected callback %+v, steps %d/%d", level, got, g.FlowSteps, steps)
+		}
+		opts.Analysis.FlowSteps = steps - 1
+		data := writeCheckpoint(t, "call", docs, opts)
+		_, _, direct := Build(ctx, "call", docs, opts)
+		result, resumed := ResumeSemanticIR(ctx, bytes.NewReader(data))
+		var a, b *BuildBudgetError
+		if result != nil || !errors.As(direct, &a) || !errors.As(resumed, &b) || *a != *b || a.Resource != "FlowSteps" {
+			t.Fatalf("%s: short flow budget: direct %v, resumed %v", level, direct, resumed)
 		}
 	}
 }

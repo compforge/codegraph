@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/analysis/modulecall"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -34,7 +35,10 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		f.Calls = []ir.Call{call}
 		g.Scope.Files[f.Path] = f
 		g.Calls = map[string][]ir.CallSite{f.Path: {{Owner: 0}}}
-		err := (Rules{}).Calls(t.Context(), g, []string{f.Path}, 10)
+		if err := (Rules{}).PrepareCalls(t.Context(), g, []string{f.Path}, 10); err != nil {
+			t.Fatal(err)
+		}
+		err := modulecall.Resolve(t.Context(), g, []string{f.Path}, 10)
 		proofs := g.Calls[f.Path][0].Targets
 		if err != nil || len(proofs) != 2 {
 			t.Fatal(proofs, err)
@@ -76,7 +80,7 @@ func TestDirectCallSelectionBudget(t *testing.T) {
 		s.Parts = append(s.Parts, ir.Selection{Known: true, Members: []ir.MethodTarget{m}})
 	}
 	g.Selections[ir.SourceLocation{Path: f.Path, Span: name}] = s
-	if err := (Rules{}).Calls(t.Context(), g, g.Scope.Names, 2); err != nil {
+	if err := modulecall.Resolve(t.Context(), g, g.Scope.Names, 2); err != nil {
 		t.Fatal(err)
 	}
 	site := g.Calls[f.Path][0]
@@ -86,6 +90,43 @@ func TestDirectCallSelectionBudget(t *testing.T) {
 	for i, p := range site.Targets {
 		if p.Target != ir.DeclarationRef(f.Path, i) || p.Basis != "receiver_binding" || p.Confidence != ir.Constrained {
 			t.Fatal(p)
+		}
+	}
+}
+
+// +case=Two namespace routes to one class consume lookup capacity before
+// deduplication. A known empty selection suppresses that lookup entirely.
+// +link=component://docs/pass.md#调用解析的证据
+func TestDeferredReceiverLookupLimit(t *testing.T) {
+	name := ir.Span{Start: 15, End: 18}
+	hint := ir.CallTarget{Kind: "method", Name: "run", ReceiverType: "Box", Module: "lib"}
+	f := ir.Facts{Path: "use.ts", Lexical: ir.NewScopeFacts(30).BeginAnalysis(), Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "box", Targets: []ir.CallTarget{hint}}}}
+	f.Lexical.Add(ir.Binding{Name: "lib", Kind: "import", Target: -1, Span: ir.Span{Start: 1, End: 4}})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
+	g.Index.BoundImports = map[ir.Ref]ir.BoundImport{ir.ImportItemRef(f.Path, 0, 0): {Namespace: true, MemberModules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}
+	g.Index.Exports = map[ir.ExportKey]ir.ExportBinding{}
+	for _, path := range []string{"a.ts", "b.ts"} {
+		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = ir.ExportBinding{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}
+	}
+	for _, limit := range []int{1, 2} {
+		g.ModuleCalls = ir.ModuleCallInputs{}
+		if err := (Rules{}).PrepareCalls(t.Context(), g, g.Scope.Names, limit); err != nil {
+			t.Fatal(err)
+		}
+		key, _ := hint.ReceiverName(f.Path, name)
+		b := g.ModuleCalls.Names[key]
+		if b.LookupWidth != 2 || b.Truncated != (limit == 1) || limit == 2 && len(b.Targets) != 1 {
+			t.Fatal(b)
+		}
+		g.Selections[key.SourceLocation] = ir.Selection{Known: true}
+		if err := modulecall.Resolve(t.Context(), g, g.Scope.Names, 1); err != nil {
+			t.Fatal(err)
+		}
+		delete(g.Selections, key.SourceLocation)
+		g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
+		if err := modulecall.Resolve(t.Context(), g, g.Scope.Names, 1); err != ir.ErrEdgeLimit {
+			t.Fatalf("lookup width lost: %v", err)
 		}
 	}
 }
