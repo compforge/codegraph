@@ -36,8 +36,12 @@ func (x *Index) PreallocateEdges(capacity int) {
 	}
 }
 
+func (e Edge) identity() edgeKey {
+	return edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
+}
+
 func (x *Index) registerEdge(e Edge) bool {
-	key := edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
+	key := e.identity()
 	i, exists := x.edgeIDs[key]
 	if !exists {
 		if !x.reserve("Relations", len(x.Edges), 1, x.limits.Relations) {
@@ -129,6 +133,7 @@ func (x *Index) Conflicts() []Gap {
 }
 
 // EdgeID returns the canonical index of a successfully recorded edge.
-func (x *Index) EdgeID(e Edge) int {
-	return x.edgeIDs[edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}]
+func (x *Index) EdgeID(e Edge) (int, bool) {
+	id, ok := x.edgeIDs[e.identity()]
+	return id, ok
 }

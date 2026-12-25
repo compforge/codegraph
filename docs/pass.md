@@ -119,8 +119,14 @@ def poll(c):
 | Binding and Inference | `Bind` → classify applications | 名称、成员选择、引用目标和调用分类 |
 | Call Resolution | `Calls` | 直接调用、实参绑定和可能的分派目标 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
-| Dependency Refinement | `Refine` → roles | 按绑定细化的类型、读写和捕获角色 |
+| Language Refinement | `Refine` | 语言规则确定的候选角色，例如 Go 的类型用途 |
+| Dependency Refinement | roles | 按绑定与词法嵌套补充隐式读取、类型用途和捕获 |
 | Dependency Finalization | [finalize dependencies](analysis.md#依赖发现与细化) | 有证据的符号依赖及导航记录 |
+
+在 O1 和 O2 下，[`Begin`](../internal/pass/pipeline/compiler.go) 执行到 Language Refinement 结束。
+此时可写入[检查点](ir.md#恢复依赖分析)。直接构建和跨进程恢复共用 `Finish`，依次执行
+[`RefineUses`](../internal/analysis/dependency/refinement.go) 与 [`Finalize`](../internal/analysis/dependency/finalize.go)，
+收集绑定冲突并校验语义图。这个阶段只读取检查点能保存的语义事实和重建的索引，语言 SDK 的工作在 `Begin` 返回前完成。
 
 ## 语言如何选择 Pass
 

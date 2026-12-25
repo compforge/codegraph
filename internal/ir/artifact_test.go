@@ -3,6 +3,7 @@ package ir
 import (
 	"bytes"
 	"encoding/gob"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -55,13 +56,25 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		"duplicate": func(d *viewRecord) { d.Entities = append(d.Entities, d.Entities[0]) },
 		"group":     func(d *viewRecord) { d.Files[0].DeclarationGroups[0][0] = -1 },
 		"parent":    func(d *viewRecord) { d.Files[0].Declarations[0].Parent = 10 },
-		"syntax":    func(d *viewRecord) { d.Files[0].References[0].Span.End = 1 },
-		"gap":       func(d *viewRecord) { d.Files[0].Uses[0].GapID = 1 },
-		"target":    func(d *viewRecord) { d.Edges[0].Target = Ref{} },
-		"proof":     func(d *viewRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
-		"ordinal":   func(d *viewRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
-		"edge":      func(d *viewRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
-		"direct":    func(d *viewRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
+		"cycle": func(d *viewRecord) {
+			d.Files[0].Declarations[0].Parent = 1
+			d.Files[0].Declarations[1].Parent = 0
+		},
+		"mixed resource roles": func(d *viewRecord) {
+			f := &d.Files[0]
+			f.ResourceReferences = []ResourceReference{{Owner: -1, Path: f.Path}}
+			f.Uses[0].Form = pkg.UsesResource
+			f.Uses[0].Bindings = []UseBinding{{Target: DocumentRef(f.Path), Confidence: Exact, Roles: RoleResource | RoleRead}}
+		},
+		"role":            func(d *viewRecord) { d.Files[0].Uses[0].Bindings[0].Roles = RoleResource },
+		"duplicate proof": func(d *viewRecord) { d.Edges[0].Evidence = append(d.Edges[0].Evidence, d.Edges[0].Evidence[0]) },
+		"syntax":          func(d *viewRecord) { d.Files[0].References[0].Span.End = 1 },
+		"gap":             func(d *viewRecord) { d.Files[0].Uses[0].GapID = 1 },
+		"target":          func(d *viewRecord) { d.Edges[0].Target = Ref{} },
+		"proof":           func(d *viewRecord) { d.Edges[0].Evidence[0].Location = &SourceLocation{Path: "missing"} },
+		"ordinal":         func(d *viewRecord) { d.Files[0].Occurrences[0].Ordinal = -1 },
+		"edge":            func(d *viewRecord) { d.Files[0].Occurrences[0].Edges = []int{len(d.Edges)} },
+		"direct":          func(d *viewRecord) { d.Files[0].Occurrences[0].Direct = &Ref{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
@@ -83,5 +96,54 @@ func TestArtifactInvalidReferences(t *testing.T) {
 				t.Fatalf("accepted invalid %s", name)
 			}
 		})
+	}
+}
+
+// +case=Restoring the edge index preserves ordinals and charges only additional proofs.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointIndex(t *testing.T) {
+	g := mergedGraph(t)
+	x := g.Index
+	last := len(x.Edges) - 1
+	edge := x.Edges[last]
+	edge.Evidence = nil
+	edge.Basis = "additional"
+	x.Add(edge)
+	limits := Limits{Entities: len(x.Entities), Relations: len(x.Edges), Evidence: x.EvidenceCount}
+	decode := func() (*Graph, error) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := g.View().Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
+			t.Fatal(err)
+		}
+		return DecodeCheckpoint(t.Context(), gob.NewDecoder(&buf), AnalysisPlan{DemandDriven: true}, limits)
+	}
+	got, err := decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	y := got.Index
+	if !got.Plan.DemandDriven || !slices.Equal(got.Scope.Names, g.Scope.Names) || y.Occurrences != nil || !reflect.DeepEqual(y.Edges, x.Edges) {
+		t.Fatal("restored graph lost plan, order or stage")
+	}
+	y.Add(edge)
+	if id, ok := y.EdgeID(edge); !ok || id != last || y.Err() != nil || y.EvidenceCount != x.EvidenceCount {
+		t.Fatal("old edge or proof charged twice")
+	}
+	edge.Basis = "new"
+	y.Add(edge)
+	if !errors.Is(y.Err(), ErrEvidenceLimit) {
+		t.Fatal(y.Err())
+	}
+	x.Occurrences = map[string][]Occurrence{"types.ts": {{UseSite: g.Uses["types.ts"][0].UseSite, Kind: pkg.UsesType}}}
+	if _, err := decode(); err == nil {
+		t.Fatal("accepted finalized navigation")
+	}
+	x.Occurrences = nil
+	limits.Relations++
+	limits.Evidence += len(x.Edges[0].Evidence)
+	x.Edges = append(x.Edges, x.Edges[0])
+	if _, err := decode(); err == nil {
+		t.Fatal("accepted duplicate edge")
 	}
 }

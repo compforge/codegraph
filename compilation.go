@@ -31,7 +31,14 @@ type compilation struct {
 	relationCapacity int
 }
 
-func (c *compilation) analyze(ctx context.Context) (*SemanticIR, error) {
+// pendingAnalysis owns the graph until the shared dependency passes complete.
+type pendingAnalysis struct {
+	graph  *ir.Graph
+	limits ir.Limits
+	input  publicationInput
+}
+
+func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
 	plan := pipeline.Plan(c.opts.Level)
 	report.Analysis.Level = c.opts.Level
@@ -103,36 +110,64 @@ func (c *compilation) analyze(ctx context.Context) (*SemanticIR, error) {
 		Lookup:       language.Lookup,
 		EdgeCapacity: c.edgeCapacity,
 		Plan:         plan,
-		Limits: ir.Limits{
-			Entities: limits.Entities, Relations: limits.Relations, Evidence: limits.Evidence,
-			TypeSteps: limits.TypeSteps, FlowSteps: limits.FlowSteps,
-		},
+		Limits:       limits.irLimits(),
 	}
 	started := time.Now()
-	model, err := config.Compile(ctx, scope)
-
+	g, err := config.Begin(ctx, scope)
 	if err != nil {
-		var limit *ir.LimitError
-		if errors.As(err, &limit) {
-			err = &BuildBudgetError{Stage: "analysis", Resource: limit.Resource, Used: limit.Used, Adding: limit.Adding, Limit: limit.Limit}
-		}
-		if errors.Is(err, ir.ErrEvidenceLimit) {
-			err = &BuildBudgetError{Stage: "analysis", Resource: "Evidence", Used: c.opts.Analysis.Evidence, Adding: 1, Limit: c.opts.Analysis.Evidence}
-		}
-		return nil, err
+		return nil, analysisError(err, limits.Evidence)
 	}
-	issues = slices.AppendSeq(issues, model.IR.Gaps())
-	stats := model.Analysis
+	stats := &report.Analysis
 	stats.Duration = time.Since(started)
-	stats.Level = report.Analysis.Level
-	stats.RawUses, stats.Uses = report.Analysis.RawUses, report.Analysis.Uses
-	report.Analysis = stats
+	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
+	for _, omitted := range g.OmittedMemberReads {
+		stats.OmittedMemberReads += len(omitted)
+	}
 	for _, i := range issues {
 		report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(c.files[i.Path], i))
 	}
 	input := c.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
-	return &SemanticIR{view: model.IR, input: input}, nil
+	return &pendingAnalysis{graph: g, limits: config.Limits, input: input}, nil
+}
+
+func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	g, report := a.graph, &a.input.Report
+	if report.Analysis.Level != "" {
+		started := time.Now()
+		if err := pipeline.Finish(ctx, g, a.limits); err != nil {
+			return nil, analysisError(err, a.limits.Evidence)
+		}
+		stats := &report.Analysis
+		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Entities), len(g.Index.Edges), g.Index.EvidenceCount
+		stats.Resolutions = g.ResolutionCounts()
+		stats.Duration += time.Since(started)
+		for _, gap := range g.Gaps {
+			report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &SemanticIR{view: g.View(), input: a.input}, nil
+}
+
+func (l AnalysisLimits) irLimits() ir.Limits {
+	return ir.Limits{Entities: l.Entities, Relations: l.Relations, Evidence: l.Evidence, TypeSteps: l.TypeSteps, FlowSteps: l.FlowSteps}
+}
+
+func analysisError(err error, evidence int) error {
+	var limit *ir.LimitError
+	if errors.As(err, &limit) {
+		return &BuildBudgetError{Stage: "analysis", Resource: limit.Resource, Used: limit.Used, Adding: limit.Adding, Limit: limit.Limit}
+	}
+	if errors.Is(err, ir.ErrEvidenceLimit) {
+		return &BuildBudgetError{Stage: "analysis", Resource: "Evidence", Used: evidence, Adding: 1, Limit: evidence}
+	}
+	return err
 }
 
 func (o Options) publicationInput(report BuildReport) publicationInput {
@@ -202,7 +237,11 @@ func (b *Builder) compilation(files map[string]ir.Facts, failures map[string]Dia
 
 func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
 	work := b.compilation(files, failures)
-	compiled, err := work.analyze(ctx)
+	pending, err := work.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	compiled, err := pending.finish(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Only the syntax needed by View survives analysis. Store each table in its
+// Keep the syntax needed by shared dependency passes and View. Store each table in its
 // original order so omitted uses never renumber the retained ones.
 // +link=component://docs/ir.md#跨进程复用
 type fileRecord struct {
@@ -106,6 +106,20 @@ func (r *fileRecord) facts() (Facts, error) {
 		}
 		f.Declarations = append(f.Declarations, Declaration{Kind: d.Kind, Parent: d.Parent, Callable: d.Callable})
 	}
+	// Capture analysis walks parent chains. Forward references are legal,
+	// but every chain must terminate at a root.
+	seen := make([]int, len(r.Declarations))
+	for i := range r.Declarations {
+		for j := i; j >= 0; j = r.Declarations[j].Parent {
+			if seen[j] == i+1 {
+				return Facts{}, fmt.Errorf("parent cycle at declaration %d", j)
+			}
+			if seen[j] != 0 {
+				break
+			}
+			seen[j] = i + 1
+		}
+	}
 	for _, c := range r.Calls {
 		f.Calls = append(f.Calls, Call{Name: c.Name, Receiver: c.Receiver, Span: c.Span})
 	}
@@ -122,17 +136,61 @@ func (r *fileRecord) facts() (Facts, error) {
 // +spec=Never re-run analysis or reinsert edges: occurrence IDs refer to the original edge order.
 // +link=component://docs/ir.md#跨进程复用
 func DecodeView(ctx context.Context, dec *gob.Decoder) (View, error) {
-	if err := ctx.Err(); err != nil {
+	g, err := decodeGraph(ctx, dec)
+	if err != nil {
 		return View{}, err
+	}
+	return g.View(), nil
+}
+
+// DecodeCheckpoint restores only the mutable indexes needed by the suffix.
+// +spec=Existing edges retain their original IDs and consume budget exactly once.
+// +link=component://docs/ir.md#恢复依赖分析
+func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, limits Limits) (*Graph, error) {
+	g, err := decodeGraph(ctx, dec)
+	if err != nil {
+		return nil, err
+	}
+	x := g.Index
+	if plan.StructureOnly || len(x.Occurrences) != 0 {
+		return nil, fmt.Errorf("expected graph before dependency finalization")
+	}
+	x.Occurrences = nil
+	x.limits = limits
+	if len(x.Entities) > limits.Entities || len(x.Edges) > limits.Relations {
+		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
+	}
+	x.edgeIDs = make(map[edgeKey]int, len(x.Edges))
+	for id, edge := range x.Edges {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		key := edge.identity()
+		if _, exists := x.edgeIDs[key]; exists {
+			return nil, fmt.Errorf("duplicate edge %d", id)
+		}
+		x.edgeIDs[key] = id
+		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
+			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
+		}
+		x.EvidenceCount += len(edge.Evidence)
+	}
+	g.Scope, g.Plan = NewBuildScope(x.Files, ""), plan
+	return g, nil
+}
+
+func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Graph, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	var data viewRecord
 	if err := dec.Decode(&data); err != nil {
-		return View{}, err
+		return nil, err
 	}
 	return data.restore(ctx)
 }
 
-func (d *viewRecord) restore(ctx context.Context) (View, error) {
+func (d *viewRecord) restore(ctx context.Context) (*Graph, error) {
 	x := &Index{
 		Files: make(map[string]Facts, len(d.Files)), Entities: make(map[Ref]Entity, len(d.Entities)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
@@ -140,32 +198,35 @@ func (d *viewRecord) restore(ctx context.Context) (View, error) {
 	g := Graph{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}
 	for i := range d.Files {
 		if err := ctx.Err(); err != nil {
-			return View{}, err
+			return nil, err
 		}
 		r := &d.Files[i]
 		if _, exists := x.Files[r.Path]; exists || !fs.ValidPath(r.Path) {
-			return View{}, fmt.Errorf("invalid or duplicate document %q", r.Path)
+			return nil, fmt.Errorf("invalid or duplicate document %q", r.Path)
 		}
 		f, err := r.facts()
 		if err != nil {
-			return View{}, fmt.Errorf("%s: %w", r.Path, err)
+			return nil, fmt.Errorf("%s: %w", r.Path, err)
 		}
 		if err := x.declareSymbols(f); err != nil {
-			return View{}, err
+			return nil, err
 		}
-		x.Files[f.Path], g.Uses[f.Path], x.Occurrences[f.Path] = f, r.Uses, r.Occurrences
+		x.Files[f.Path], g.Uses[f.Path] = f, r.Uses
+		if len(r.Occurrences) != 0 {
+			x.Occurrences[f.Path] = r.Occurrences
+		}
 	}
 	for _, e := range d.Entities {
 		if _, exists := x.Entities[e.Ref]; exists {
-			return View{}, fmt.Errorf("duplicate entity %+v", e.Ref)
+			return nil, fmt.Errorf("duplicate entity %+v", e.Ref)
 		}
 		x.Entities[e.Ref] = e
 	}
 	if err := g.Verify(ctx); err != nil {
-		return View{}, err
+		return nil, err
 	}
 	if err := g.verifyArtifact(ctx); err != nil {
-		return View{}, err
+		return nil, err
 	}
-	return g.View(), nil
+	return &g, nil
 }

@@ -153,11 +153,7 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 		Plan: plan, Lookup: language.Lookup,
 		Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000},
 	}
-	result, err := config.Compile(t.Context(), scope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return result.IR
+	return compileView(t, config, scope)
 }
 
 // +case=Supplementing a base rebinds the clause in the new view only.
