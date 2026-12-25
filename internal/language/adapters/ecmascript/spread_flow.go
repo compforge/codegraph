@@ -5,6 +5,7 @@ import (
 
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
+	"github.com/compforge/codegraph/internal/analysis/modulecall"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -32,13 +33,13 @@ func (r *flowReader) literal(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	}
 	for i, p := range n.Properties() {
 		out = r.actions(out, p)
-		if len(parts) == 0 || !parts[i].spread {
+		if len(parts) == 0 || !parts[i].Spread {
 			continue
 		}
 		entry := parts[i]
-		root := r.origins[entry.input].Root
+		root := r.origins[entry.Input].Root
 		for _, key := range r.written[root] {
-			read := ir.FlowAccess{Variable: r.slot(root, key), Span: entry.site, Kind: ir.LoadName, Snapshot: true}
+			read := ir.FlowAccess{Variable: r.slot(root, key), Span: entry.Site, Kind: ir.LoadName, Snapshot: true}
 			out = append(out, read)
 			if normal {
 				read.NormalOnly = true
@@ -102,16 +103,16 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 	if root.End == 0 {
 		return nil, nil
 	}
-	read := copyReader{resolver: newResolver(ctx, g)}
-	fields, err := read.copiedField(t.Path, root, field.Name, Span{}, map[Span]bool{})
-	if err != nil || fields.unknown || fields.absent || len(fields.sites) == 0 {
+	read := modulecall.NewResolver(ctx, g)
+	fields, err := read.CopiedField(t.Path, root, field.Name, Span{})
+	if err != nil || fields.Unknown || fields.Absent || len(fields.Sites) == 0 {
 		return nil, err
 	}
-	if err := g.ChargeFlow(len(fields.sites)); err != nil {
+	if err := g.ChargeFlow(len(fields.Sites)); err != nil {
 		return nil, err
 	}
 	out := []pkg.Location{{Path: t.Path, StartByte: d.NameSpan.Start, EndByte: d.NameSpan.End}}
-	for _, at := range fields.sites {
+	for _, at := range fields.Sites {
 		if !contains(root, at) || values.Values[at].Op != ir.ValueName {
 			return nil, nil
 		}
@@ -129,188 +130,22 @@ func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *i
 func (p *receiverFlow) typedSpread(root Span) bool {
 	parts, _ := p.values.Literals[root].Shape.(literalOrder)
 	for _, part := range parts {
-		if !part.spread {
+		if !part.Spread {
 			continue
 		}
-		expr := p.values.Values[part.input]
+		expr := p.values.Values[part.Input]
 		if expr.Op == ir.CallResult {
 			return true
 		}
 		if expr.Op == ir.AliasValue && len(p.values.Alternatives[expr.Input]) == 0 && p.values.Values[p.values.Origins[expr.Input].Root].Op != ir.ObjectValue {
 			return true
 		}
-		if expr.Op == ir.ValueName && !p.syntax.nullish[part.input] {
-			decl := p.graph.Names[ir.SourceLocation{Path: p.path, Span: part.input}].ValueSite
+		if expr.Op == ir.ValueName && !p.syntax.nullish[part.Input] {
+			decl := p.graph.Names[ir.SourceLocation{Path: p.path, Span: part.Input}].ValueSite
 			if decl.End != 0 && (p.values.WriteSources[decl.Span].End == 0 || p.values.Reassigned[decl.Span]) {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-type copyReader struct {
-	*resolver
-	normal Span
-}
-
-// +spec=A copy used inside cleanup can observe an implicit exception.
-// Only a subsequent direct call from the same top-level block can rule
-// out abrupt exits, and only for its unique reaching assignment.
-// +link=component://docs/analysis.md#异常控制流
-func (r *resolver) copyFor(q operand) copyReader {
-	reader := copyReader{resolver: r}
-	read := q.path.read
-	v := r.graph.Scope.Files[q.Path].Values
-	s, ok := v.Syntax.(*valueSyntax)
-	if !ok || read.Path != q.Path || q.frame != nil {
-		return reader
-	}
-	region := s.cleanupCopies[q.Span]
-	body := s.postCleanupCalls[read.Span]
-	if region.End == 0 || body.End == 0 || !contains(body, region) || read.Start < region.End {
-		return reader
-	}
-	defs := r.definitions(ir.SourceLocation{Path: q.Path, Span: v.Values[read.Span].Input})
-	if len(defs.Sites) == 1 && !defs.MayBeUnbound && v.WriteSources[defs.Sites[0]] == q.Span {
-		reader.normal = q.Span
-	}
-	return reader
-}
-
-type fieldValues struct {
-	sites   []Span
-	absent  bool
-	unknown bool
-}
-
-// +spec=Only a missing key can expose an earlier initializer. A present
-// undefined value overwrites it even when optional chaining skips the call.
-func (r copyReader) copiedField(path string, at Span, key string, spread Span, seen map[Span]bool) (fieldValues, error) {
-	gap := fieldValues{unknown: true}
-	if err := r.ctx.Err(); err != nil {
-		return gap, err
-	}
-	if err := r.graph.ChargeFlow(1); err != nil {
-		return gap, err
-	}
-	if at.End == 0 || seen[at] {
-		return gap, nil
-	}
-	seen[at] = true
-	defer delete(seen, at)
-	f := r.graph.Scope.Files[path]
-	v := f.Values
-	s, _ := v.Syntax.(*valueSyntax)
-	if s != nil && s.nullish[at] {
-		return fieldValues{absent: true}, nil
-	}
-	expr := v.Values[at]
-	if expr.Op == ir.AliasValue {
-		return r.copiedField(path, expr.Input, key, spread, seen)
-	}
-	if expr.Op == ir.ValueName {
-		decl := r.graph.Names[ir.SourceLocation{Path: path, Span: at}].ValueSite
-		if decl.Path != path || v.Reassigned[decl.Span] {
-			return gap, nil
-		}
-		source := v.WriteSources[decl.Span]
-		if spread.End != 0 {
-			root := v.Origins[at].Root
-			slot := ir.FlowVariable{Receiver: root, Name: key, Scope: f.Lexical.ScopeAt(root)}
-			load := ir.FlowAccess{Variable: slot, Span: spread, Kind: ir.LoadName, Snapshot: true}
-			defs, ok := r.graph.Index.Reaching[path].Snapshots[load]
-			if ok && r.normal.End != 0 && contains(r.normal, spread) {
-				load.NormalOnly = true
-				defs, ok = r.graph.Index.Reaching[path].Snapshots[load]
-				if !ok {
-					return gap, nil
-				}
-			}
-			if ok {
-				if defs.MayBeUnbound {
-					return gap, nil
-				}
-				var out fieldValues
-				for _, store := range defs.Sites {
-					if store == root {
-						initial, err := r.copiedField(path, source, key, Span{}, seen)
-						if err != nil || initial.unknown {
-							return gap, err
-						}
-						out.absent = initial.absent
-						out.sites = append(out.sites, initial.sites...)
-					} else if input := v.WriteSources[store]; input.End != 0 {
-						out.sites = append(out.sites, input)
-					} else {
-						return gap, nil
-					}
-				}
-				return out, nil
-			}
-		}
-		if obj, ok := v.Literals[source]; ok && obj.Shape == nil && len(obj.Fields) == 0 {
-			return gap, nil
-		}
-		return r.copiedField(path, source, key, spread, seen)
-	}
-	if choices := v.Alternatives[at]; len(choices) > 0 {
-		var out fieldValues
-		for _, choice := range choices {
-			next, err := r.copiedField(path, choice, key, spread, seen)
-			if err != nil || next.unknown {
-				return gap, err
-			}
-			if err := r.graph.ChargeFlow(len(next.sites)); err != nil {
-				return gap, err
-			}
-			out.absent = out.absent || next.absent
-			out.sites = append(out.sites, next.sites...)
-		}
-		return out, nil
-	}
-	obj, ok := v.Literals[at]
-	if !ok {
-		return gap, nil
-	}
-	parts, ordered := obj.Shape.(literalOrder)
-	if !ordered {
-		field, exists := obj.Fields[key]
-		if !exists {
-			return fieldValues{absent: true}, nil
-		}
-		return fieldValues{sites: []Span{field.Value}}, nil
-	}
-	return r.copiedParts(path, parts, key, seen)
-}
-
-func (r copyReader) copiedParts(path string, parts literalOrder, key string, seen map[Span]bool) (fieldValues, error) {
-	gap := fieldValues{unknown: true}
-	if err := r.graph.ChargeFlow(len(parts)); err != nil {
-		return gap, err
-	}
-	var out fieldValues
-	for i := len(parts) - 1; i >= 0; i-- {
-		part := parts[i]
-		if part.spread {
-			next, err := r.copiedField(path, part.input, key, part.site, seen)
-			if err != nil || next.unknown {
-				return gap, err
-			}
-			if err := r.graph.ChargeFlow(len(next.sites)); err != nil {
-				return gap, err
-			}
-			out.sites = append(out.sites, next.sites...)
-			if !next.absent {
-				return out, nil
-			}
-		} else if part.name == "" {
-			return gap, nil
-		} else if part.name == key {
-			out.sites = append(out.sites, part.input)
-			return out, nil
-		}
-	}
-	out.absent = true
-	return out, nil
 }

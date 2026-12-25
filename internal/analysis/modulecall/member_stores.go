@@ -1,4 +1,4 @@
-package ecmascript
+package modulecall
 
 import (
 	"slices"
@@ -13,7 +13,7 @@ type classWrite struct {
 	prototypeMember ir.Ref
 }
 
-func (r *resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueExpr) (classWrite, bool) {
+func (r *Resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueExpr) (classWrite, bool) {
 	if store.ConstructedClass.IsDeclaration() {
 		return classWrite{class: store.ConstructedClass}, true
 	}
@@ -41,7 +41,7 @@ func (r *resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueEx
 // direct calls and copied callables on affected instances. The member remains
 // available for navigation.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func (r *resolver) indexClassChanges(writes map[string]map[classWrite]bool) error {
+func (r *Resolver) indexClassChanges(writes map[string]map[classWrite]bool) error {
 	if len(writes) == 0 {
 		return nil
 	}
@@ -133,7 +133,7 @@ type installations map[mutation][]installation
 // +spec=Pair the receiver and RHS from the same application. A setter
 // establishes at most a write effect, never a positive invocation proof.
 // +link=component://docs/analysis.md#属性中的函数值
-func (r *resolver) installations(paths []string) (installations, error) {
+func (r *Resolver) installations(paths []string) (installations, error) {
 	all := installations{}
 	for _, path := range paths {
 		f := r.graph.Scope.Files[path]
@@ -181,7 +181,7 @@ type formalPair struct {
 	direct   bool
 }
 
-func (r *resolver) forwardStore(all installations, key string, seed formalPair) error {
+func (r *Resolver) forwardStore(all installations, key string, seed formalPair) error {
 	queue := []formalPair{seed}
 	seen := map[formalPair]bool{seed: true}
 	for len(queue) > 0 {
@@ -240,7 +240,7 @@ func (r *resolver) forwardStore(all installations, key string, seed formalPair) 
 
 // Decide destinations at receiver evaluation. Invalidation starts later,
 // when the leaf assignment commits, so a prior function copy keeps its value.
-func (r *resolver) redirectStores(paths []string) (map[ir.SourceLocation]bool, error) {
+func (r *Resolver) redirectStores(paths []string) (map[ir.SourceLocation]bool, error) {
 	all, err := r.installations(paths)
 	if err != nil || len(all) == 0 {
 		return nil, err
@@ -309,7 +309,7 @@ func disjoint(v *ir.ValueFlow, read ir.SourceLocation, value operand) bool {
 
 // A disconnected store is transparent to its former receiver. Expand
 // only the affected joins and keep the original read's entry definition.
-func (r *resolver) replay(path string, detached map[Span]bool) error {
+func (r *Resolver) replay(path string, detached map[Span]bool) error {
 	if r.prior == nil {
 		r.prior = map[ir.SourceLocation]ir.DefinitionSet{}
 	}
@@ -350,7 +350,7 @@ func (r *resolver) replay(path string, detached map[Span]bool) error {
 	return nil
 }
 
-func (r *resolver) definitions(at ir.SourceLocation) ir.DefinitionSet {
+func (r *Resolver) Definitions(at ir.SourceLocation) ir.DefinitionSet {
 	if defs, ok := r.prior[at]; ok {
 		return defs
 	}
@@ -369,7 +369,7 @@ func (all installations) stable(v *ir.ValueFlow, path string, read Span) bool {
 
 // A fresh traversal can use the replacement's slots only when the
 // selected parent store is the unique reaching definition.
-func (r *resolver) rebound(path string, site Span) bool {
+func (r *Resolver) rebound(path string, site Span) bool {
 	v := r.graph.Scope.Files[path].Values
 	parent := v.MemberPaths[site].Receiver
 	store := v.MemberPaths[parent].Store
@@ -377,7 +377,7 @@ func (r *resolver) rebound(path string, site Span) bool {
 		return false
 	}
 	at := ir.SourceLocation{Path: path, Span: parent}
-	defs := r.definitions(at)
+	defs := r.Definitions(at)
 	return !defs.MayBeUnbound && len(defs.Sites) == 1 && defs.Sites[0] == store &&
-		!r.replaced(operand{SourceLocation: at}, v.Values[parent])
+		!r.Replaced(at, v.Values[parent])
 }

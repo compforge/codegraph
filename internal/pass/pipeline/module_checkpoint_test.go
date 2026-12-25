@@ -1,0 +1,129 @@
+package pipeline
+
+import (
+	"bytes"
+	"encoding/gob"
+	"errors"
+	"maps"
+	"testing"
+	"time"
+
+	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=The callee of an object copy, a setter and a returned callback
+// depends on different operands. Changing a restored input must affect
+// only the corresponding call, even after removing all source bytes.
+// +link=component://docs/pass.md#调用解析的证据
+func TestModuleCallCheckpoint(t *testing.T) {
+	ctx := t.Context()
+	files := map[string]ir.Facts{}
+	for path, src := range map[string]string{
+		"impl.ts": `export function first(){}; export function last(){}
+  export function make(fn:()=>void){return fn}
+  export function set(o:{run:()=>void},fn:()=>void){o.run=fn}`,
+		"use.js": `import {first,last,set,make} from './impl'
+  export function start(){
+   const o={run:first}; o.run=last; const copy={...o}; o.run=first; copy.run()
+   const box={run:first}; set(box,last); box.run()
+   const f=make(first); f()
+  }`,
+		"a.py":   "def first(): pass\nclass Base:\n    def run(self): pass\nclass Child(Base): pass\n",
+		"b.py":   "def last(): pass\n",
+		"use.py": "from a import Child\ndef choose():\n    c = Child()\n    c.run()\n    from a import first as f\n    saved = f\n    from b import last as f\n    saved()\n    f()\n",
+	} {
+		f, err := frontend.Extract(ctx, path, []byte(src), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[path] = f
+	}
+	cfg := Config{Lookup: language.Lookup, Plan: Plan(pkg.O2), Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000}}
+	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), cfg.Plan)
+	g, err := cfg.Begin(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&data)); err != nil {
+		t.Fatal(err)
+	}
+	restore := func(limits ir.Limits) *ir.Graph {
+		t.Helper()
+		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), cfg.Plan, limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for path, f := range r.Scope.Files {
+			if f.Lexical != nil || f.External != nil || f.Values != nil && f.Values.Syntax != nil {
+				t.Fatalf("%s: retained adapter state", path)
+			}
+			for _, s := range r.Calls[path] {
+				if len(s.Targets) > 0 || s.Gap != "" {
+					t.Fatalf("%s: resolved at checkpoint: %+v", path, s)
+				}
+			}
+			f.Source = nil
+			r.Scope.Files[path] = f
+			r.Index.Files[path] = f
+		}
+		if len(r.ParameterInputs) != 0 {
+			t.Fatal("premature arguments")
+		}
+		return r
+	}
+	finish := func(r *ir.Graph) map[string]string {
+		t.Helper()
+		if err := Finish(ctx, r, cfg.Limits); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, path := range []string{"use.js", "use.py"} {
+			for _, site := range r.Calls[path] {
+				span := r.Scope.Files[path].Calls[site.Ordinal].Span
+				key := path + ":" + string(files[path].Source[span.Start:span.End])
+				for _, proof := range site.Targets {
+					got[key] += r.Index.Entities[proof.Target].Name
+				}
+			}
+		}
+		return got
+	}
+	want := map[string]string{
+		"use.js:copy.run()":    "last",
+		"use.js:set(box,last)": "set",
+		"use.js:box.run()":     "last",
+		"use.js:make(first)":   "make",
+		"use.js:f()":           "first",
+		"use.py:saved()":       "first",
+		"use.py:f()":           "last",
+		"use.py:Child()":       "Child",
+		"use.py:c.run()":       "run",
+	}
+	if got := finish(g); !maps.Equal(got, want) {
+		t.Fatalf("direct: %v", got)
+	}
+	restored := restore(cfg.Limits)
+	if got := finish(restored); !maps.Equal(got, want) || restored.FlowSteps != g.FlowSteps || restored.ProofCount() != g.ProofCount() {
+		t.Fatalf("restored: %v, flow %d/%d, proofs %d/%d", got, restored.FlowSteps, g.FlowSteps, restored.ProofCount(), g.ProofCount())
+	}
+	changed := restore(cfg.Limits)
+	clear(changed.ModuleCalls.Objects["impl.ts"].Setters)
+	clear(changed.Flow["impl.ts"].Functions)
+	clear(changed.ModuleCalls.Names)
+	delete(want, "use.py:Child()")
+	delete(want, "use.js:box.run()")
+	delete(want, "use.js:f()")
+	if got := finish(changed); !maps.Equal(got, want) {
+		t.Fatalf("without receiver, setter and return operands: %v", got)
+	}
+	short := cfg.Limits
+	short.FlowSteps = g.FlowSteps - 1
+	var limit *ir.LimitError
+	if err := Finish(ctx, restore(short), short); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
+		t.Fatalf("expected call resolution flow limit, got %v", err)
+	}
+}

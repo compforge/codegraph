@@ -172,7 +172,7 @@ box.row.save()
 经由别名或被调用函数改写属性后恢复调用目标，仍是[跨文件回归目标](../tests/semantics/callable_values_test.go)。
 
 `WriteSources` 可以标明适配器已经证明的初始化值或局部赋值来源。
-例如 [Go 的直接字段分派](../internal/language/adapters/golang/callbacks.go)还要求已知字段归属、有效的初始化位置和安全的接收者。
+例如 [Go 的直接字段分派](../internal/analysis/gocall/callbacks.go)还要求已知字段归属、有效的初始化位置和安全的接收者。
 缺少目标文档或无法证明来源时，保留当前快照能确定的声明和使用。
 
 ### 闭包捕获
@@ -1132,8 +1132,8 @@ TS / TSX 的 checker 在使用点选择成员。对直接调用的结果，适�
 上例中，适配器沿 `const` 初始化值找到 `fetchItem`，核对签名的声明位置后采用 `save` 的选择。见[别名与冲突测试](../tests/semantics/ecmascript_checker_test.go)。
 
 [直接调用解析](pass.md#调用解析的证据)在调用分类后按需读取成员、接收者线索和函数值。
-[模块语言](../internal/language/module/calls.go)对已选中的方法直接提供声明。已知成员中的函数值只能取自该选择。
-普通名称及计算得到的操作数按需追踪[函数值来源](../internal/language/module/callables.go)，
+[模块语言](../internal/analysis/modulecall/calls.go)对已选中的方法直接提供声明。已知成员中的函数值只能取自该选择。
+普通名称及计算得到的操作数按需追踪[函数值来源](../internal/analysis/modulecall/callables.go)，
 只在本轮分派中缓存结果。对 Python 的多条到达定义，沿 `ValueFlow.WriteSources` 找到每次赋值的右侧，
 所有分支都有依据时才合并并去重。遇到循环别名或未知来源就停止。
 [阶段测试](../internal/pass/pipeline/callable_values_test.go)覆盖完整和缺少导入文件的输入。每条写入调用点的证明只消耗一次调用证据预算。
@@ -1210,7 +1210,7 @@ saved().save()
 
 成员声明可以支撑导航。要把调用指向具体函数体，还需要能验证的函数值来源。
 例如 `class Task { readonly run = () => work() }` 中，TS 适配器记录字段、初始化表达式与函数体，
-[调用解析](../internal/language/module/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
+[调用解析](../internal/analysis/modulecall/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
 显式构造器可以重新赋值，因此含构造器实现的类暂不使用这条初始化证据。
 
 TS / TSX 将静态成员访问和对象解构投影为同一类读取。解构中的属性名供 checker 确认源声明，
@@ -1257,16 +1257,15 @@ func Boot() { Apply[Sink](A{}, B{}) }
 假设 `A` 和 `B` 都实现了 `Sink`。在 `Apply` 内，`second.Send()` 的直接目标是 `Sink.Send`。
 两个形参实例化后的类型相同，原始类型也都是 `T`。只有 `second` 的入口位置能把这次调用与第二个槽位对应起来。
 
-1. [Go 适配器](../internal/language/adapters/golang/interface_arguments.go)在唯一包函数目标上检查实参可赋值性，
-   复用[完整方法集匹配](../internal/language/adapters/golang/method_contracts.go)。
-   每个合格槽位记录契约方法与实现方法的对应、注入位置、形参实例及测试可见性。
-   只有发生特化时才记下原始类型 `OpenParameterType` 和声明位置 `ParameterOrigin`。
-2. 接口实参槽位数受阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制候选数。
-   每个实参的方法集匹配完成后，按契约方法把候选加入 [IR 索引](../internal/ir/interface_dispatch.go)。
-   同一契约、实现、形参特化和可见范围只保留首个注入位置。新增候选超过额度时立即停止投影。
-3. 适配器只为索引中的契约方法收集接收者证据。它从直接选择器、方法值及调用线索取得接收者，
-   为稳定别名保留形参来源。类型按声明分组，用 `types.Identical` 判等后分配编译单元内的 `DispatchTypeID`。
-   例如 `Sink[int]` 与 `Sink[string]` 可共享方法声明，却有不同实例。别名沿用同一实例，指针和值分别匹配方法集。
+1. [Go 适配器](../internal/language/adapters/golang/interface_arguments.go)检查预绑定函数的实参可赋值性，
+   复用[完整方法集匹配](../internal/language/adapters/golang/method_contracts.go)。同一份方法对应表可供多个槽位引用。
+   实例按声明分组，使用 `types.Identical` 判等。例如 `Sink[int]` 与 `Sink[string]` 可以共享方法声明，实例仍不同。
+   对特化后的形参保留原始类型 `OpenParameterType` 和声明位置 `ParameterOrigin`，对稳定接收者别名保留形参来源。
+2. 准备阶段只按必然占用的槽位和方法候选数下界限制展开。下界已超额时保留首个越界组，停止后续方法集匹配。
+   最终是否接纳实参由[调用解析](pass.md#调用解析的证据)决定。截断的输入无法在提高额度后继续使用。
+3. [实参绑定](../internal/analysis/gocall/arguments.go)只处理确认为唯一包函数或导入函数的调用。
+   槽位数受本阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制[候选索引](../internal/ir/interface_dispatch.go)。
+   同一契约、实现、形参特化和可见范围只保留首个注入位置。
 4. [共享分派](../internal/analysis/flow/interface_dispatch.go)按直接调用目标查找候选。
    具体接收者要求实例相同，开放接收者还要与原始类型和形参来源一致。测试调用可以使用投影到生产视图的接收者，
    测试注入或测试实现不能用于生产调用。未知实例不证明匹配。
@@ -1300,8 +1299,8 @@ Document 与 Directory 的依赖都能回查这条 Symbol 关系。若另一个�
 
 #### 回调来源求解
 
-[CallbackSolver](../internal/analysis/flow/callbacks.go)从一次读取出发，按需向适配器取得一步 [CallbackSource](../internal/ir/callbacks.go)。
-适配器判断这次读取是否有效，并给出直接绑定或下一步的输入。求解器负责沿输入递归、检测循环、合并候选和确定证据位置。
+[CallbackSolver](../internal/analysis/flow/callbacks.go)从一次读取出发，按需从调用规则取得一步 [CallbackSource](../internal/ir/callbacks.go)。
+规则根据 IR 判断这次读取是否有效，并给出直接绑定或下一步的输入。求解器负责沿输入递归、检测循环、合并候选和确定证据位置。
 
 | 单步来源 | 求解方式 |
 |---|---|
@@ -1316,7 +1315,7 @@ JS / TS 还区分选择路径、调用帧和是否读取初始值。检测递归
 候选按输入顺序保留，直到发布时才按语言规则处理重复项。见[纯 IR 测试](../internal/analysis/flow/callbacks_test.go)。
 
 每次准入的读取消耗一步 `FlowSteps`，Go 的缓存命中免计。合并每组输入时按该组的候选个数计费。
-直接转向另一读取和改写别名位置无需合并。适配器枚举到达定义、实参或返回位置的开销另计。
+直接转向另一读取和改写别名位置无需合并。调用规则枚举到达定义、实参或返回位置的开销另计。
 实参绑定和调用证明消耗 `Evidence`。Go 在写入前检查整组额度，JS / TS 按目标、来源位置和依据去重后逐项写入。
 
 #### 语言规则
@@ -1339,7 +1338,7 @@ func Start() {
 2. [实参绑定](../internal/analysis/flow/arguments.go)读取唯一绑定且置信度至少为 `constrained` 的调用。
    按被调声明和位置，把调用点登记到形参的入口定义。固定参数表要求实参数与槽位数一致。
    无法对齐的调用保留为未知输入，避免只采信其他调用方。
-3. [Go 回调分派](../internal/language/adapters/golang/callbacks.go)检查尚有缺口的调用。
+3. [Go 回调分派](../internal/analysis/gocall/callbacks.go)检查尚有缺口的调用。
    SDK 的调用有效性、字段归属与接收者逃逸决定哪些来源可以交给共享求解器。
 
 对结构体字段，分派按接收者的值来源追踪 `MethodResult`。选择器和 `ObjectValue` 所属的结构体声明必须一致。
@@ -1351,7 +1350,7 @@ func Start() {
 对于 JS / TS / TSX，[SDK 语法投影](../internal/language/adapters/ecmascript/flow.go)在单文件提取时保留参数入口、实参表达式、对象键值和分支。
 checker 先选出成员声明。进入调用解析后，共享控制流和到达定义将读取关联到入口参数或稳定的初始化值。
 同一实现由多个位置传入时，保留每个位置。调用参数数量不匹配、展开导致位置不确定、写入来源未知、
-转发成环、任一输入来源未知时，[分派](../internal/language/adapters/ecmascript/dispatch.go)保留缺口。
+转发成环、任一输入来源未知时，[分派](../internal/analysis/modulecall/dispatch.go)保留缺口。
 例如 `replace(box)` 通过形参改写 `run` 时，本轮分析沿实参和别名回到 `box`，
 对后续读取放弃 `box.run` 的初始化值。即使后面的可选参数或默认参数被省略，已提供的实参仍可能被改写。
 若 `box` 在本次调用中新建，且同一函数体内的 `const before = box.run` 先于所有可能改写该键的调用，
@@ -1521,7 +1520,7 @@ const second = wrap(save)
 first.execute()
 ```
 
-`first.execute()` 只依赖 `load`。TS / TSX [分派](../internal/language/adapters/ecmascript/dispatch.go)沿调用结果回到唯一绑定的函数体。
+`first.execute()` 只依赖 `load`。TS / TSX [分派](../internal/analysis/modulecall/dispatch.go)沿调用结果回到唯一绑定的函数体。
 遇到 `fn` 时只代入 `wrap(load)` 的实参，再回到调用方的环境继续追踪。另一处 `wrap(save)` 的输入不参与合并。
 `callable_result` 证据指向产生该值的调用表达式。显式返回类型不替代实现证据。
 

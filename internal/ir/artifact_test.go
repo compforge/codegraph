@@ -106,6 +106,7 @@ func TestCheckpointIndex(t *testing.T) {
 	site := g.Uses["types.ts"][0].UseSite
 	g.Uses = nil
 	g.DiscoveryFor("types.ts")
+	g.CallPlans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	x := g.Index
 	last := len(x.Edges) - 1
 	edge := x.Edges[last]
@@ -117,7 +118,7 @@ func TestCheckpointIndex(t *testing.T) {
 		t.Helper()
 		var buf bytes.Buffer
 		if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&buf)); err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
 		return DecodeCheckpoint(t.Context(), gob.NewDecoder(&buf), AnalysisPlan{DemandDriven: true}, limits)
 	}

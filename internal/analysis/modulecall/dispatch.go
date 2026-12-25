@@ -1,4 +1,4 @@
-package ecmascript
+package modulecall
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
 )
+
+type Span = ir.Span
 
 type application struct {
 	site   ir.SourceLocation
@@ -36,7 +38,9 @@ type mutation struct {
 
 type callbackSource = ir.CallbackSource[operand]
 
-type resolver struct {
+// Resolver tracks the stores and callable values observed in one analysis.
+// Receiver inference and call dispatch each use their own instance.
+type Resolver struct {
 	ctx          context.Context
 	graph        *ir.Graph
 	calls        map[ir.SourceLocation]ir.Ref
@@ -55,8 +59,8 @@ type resolver struct {
 // +spec=Only direct, unambiguous calls supply factory bodies. Dispatch
 // candidates from one query must never become another query's inputs.
 // +link=component://docs/analysis.md#跨函数值流
-func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	r := newResolver(ctx, g)
+func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	r := NewResolver(ctx, g)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {
@@ -71,7 +75,7 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 			}
 		}
 	}
-	if err := r.indexWrites(paths); err != nil {
+	if err := r.IndexWrites(paths); err != nil {
 		return err
 	}
 	return r.bindValues(paths, limit, false)
@@ -80,7 +84,7 @@ func dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 // +spec=Direct copies and stored implementations bind during calls.
 // An actual argument or factory result needs the later application index.
 // +link=component://docs/analysis.md#函数值绑定
-func (r *resolver) bindValues(paths []string, limit int, direct bool) error {
+func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 	ctx, g := r.ctx, r.graph
 	for _, path := range paths {
 		f := g.Scope.Files[path]
@@ -136,8 +140,8 @@ func (r *resolver) bindValues(paths []string, limit int, direct bool) error {
 	return ctx.Err()
 }
 
-func newResolver(ctx context.Context, g *ir.Graph) *resolver {
-	r := &resolver{
+func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
+	r := &Resolver{
 		ctx: ctx, graph: g, inputs: g.ParameterInputs, calls: map[ir.SourceLocation]ir.Ref{},
 		writes: map[mutation]ir.SourceLocation{}, lastWrite: map[mutation]ir.SourceLocation{}, local: map[mutation]bool{}, changes: map[ir.SourceLocation]bool{},
 		activeWrites: map[operand]bool{}, paths: map[selector]*selector{},
@@ -155,7 +159,11 @@ func newResolver(ctx context.Context, g *ir.Graph) *resolver {
 	return r
 }
 
-func (r *resolver) indexWrites(paths []string) error {
+func (r *Resolver) Candidates(at ir.SourceLocation) ([]ir.CallbackCandidate, error) {
+	return r.callbacks.Resolve(operand{SourceLocation: at})
+}
+
+func (r *Resolver) IndexWrites(paths []string) error {
 	g := r.graph
 	classWrites := map[string]map[classWrite]bool{}
 	redirected, err := r.redirectStores(paths)
@@ -213,13 +221,13 @@ func (r *resolver) indexWrites(paths []string) error {
 	return r.indexClassChanges(classWrites)
 }
 
-func (r *resolver) canRead(q operand) bool {
+func (r *Resolver) canRead(q operand) bool {
 	if q.End == 0 {
 		return false
 	}
 	if key := q.path; key != nil {
 		// A read from a different body has no ordering against local stores.
-		if r.mutated(q.SourceLocation, key.name, key.read) || r.local[mutation{q.SourceLocation, key.name}] && key.initial != q.SourceLocation {
+		if r.Mutated(q.SourceLocation, key.name, key.read) || r.local[mutation{q.SourceLocation, key.name}] && key.initial != q.SourceLocation {
 			return false
 		}
 	}
@@ -232,7 +240,7 @@ func cycleKey(q operand) operand {
 	return q
 }
 
-func (r *resolver) read(q operand) (callbackSource, error) {
+func (r *Resolver) read(q operand) (callbackSource, error) {
 	g := r.graph
 	v := g.Scope.Files[q.Path].Values
 	if v == nil {
@@ -247,7 +255,7 @@ func (r *resolver) read(q operand) (callbackSource, error) {
 	case ir.ValueName, ir.MemberValue:
 		_, store := v.MemberWrites[q.Span]
 		if expr.Op == ir.MemberValue && r.receiverChanged(q.Path, q.Span) {
-			if store && !r.rebound(q.Path, q.Span) || !store && r.replaced(q, expr) {
+			if store && !r.rebound(q.Path, q.Span) || !store && r.Replaced(q.SourceLocation, expr) {
 				return callbackSource{}, nil
 			}
 			// Revisit the actual receiver instead of its original allocation.
@@ -270,7 +278,7 @@ func (r *resolver) read(q operand) (callbackSource, error) {
 					return callbackSource{Kind: ir.CallbackForward, Next: operand{SourceLocation: src}}, nil
 				}
 			}
-			if expr.Name == "" || r.replaced(q, expr) || r.staleResult(q.Path, expr) {
+			if expr.Name == "" || r.Replaced(q.SourceLocation, expr) || r.staleResult(q.Path, expr) {
 				return callbackSource{}, nil
 			}
 			if q.path == nil {
@@ -281,7 +289,7 @@ func (r *resolver) read(q operand) (callbackSource, error) {
 					if d.Accessor != "" {
 						return callbackSource{}, nil
 					}
-					if v.Literals[v.MemberRoots[q.Span]].Shape == nil && (q.initial || len(r.definitions(q.SourceLocation).Sites) == 0) {
+					if g.ModuleCalls.Objects[q.Path].Order[v.MemberRoots[q.Span]] == nil && (q.initial || len(r.Definitions(q.SourceLocation).Sites) == 0) {
 						if d.Kind == "method" {
 							return callbackSource{Kind: ir.CallbackBinding, Target: target, At: q.SourceLocation}, nil
 						}
@@ -304,7 +312,7 @@ func (r *resolver) read(q operand) (callbackSource, error) {
 // Reads instead require a complete join. Both traverse the same aliases,
 // including the application that produced a returned object.
 // +link=component://docs/analysis.md#跨函数值流
-func (r *resolver) invalidate(q operand, key string) error {
+func (r *Resolver) invalidate(q operand, key string) error {
 	guard := cycleKey(q)
 	if q.End == 0 || r.activeWrites[guard] {
 		return nil
@@ -359,7 +367,7 @@ func (r *resolver) invalidate(q operand, key string) error {
 
 // A read can survive only when it precedes every possible effect. The
 // syntax adapter supplies order within a body, never across callbacks.
-func (r *resolver) before(read, write ir.SourceLocation) bool {
+func (r *Resolver) before(read, write ir.SourceLocation) bool {
 	if read.Path != write.Path || read.End == 0 || write.End == 0 {
 		return false
 	}
@@ -368,7 +376,7 @@ func (r *resolver) before(read, write ir.SourceLocation) bool {
 	return a.Ordinal > 0 && a.Body == b.Body && a.Ordinal < b.Ordinal
 }
 
-func (r *resolver) mutated(at ir.SourceLocation, key string, read ir.SourceLocation) bool {
+func (r *Resolver) Mutated(at ir.SourceLocation, key string, read ir.SourceLocation) bool {
 	for _, name := range []string{key, ""} {
 		if write, ok := r.writes[mutation{at, name}]; ok && !r.before(read, write) {
 			return true
@@ -377,30 +385,30 @@ func (r *resolver) mutated(at ir.SourceLocation, key string, read ir.SourceLocat
 	return false
 }
 
-func (r *resolver) replaced(q operand, expr ir.ValueExpr) bool {
+func (r *Resolver) Replaced(q ir.SourceLocation, expr ir.ValueExpr) bool {
 	if r.classChanges[ir.SourceLocation{Path: q.Path, Span: expr.Selector}] {
 		return true
 	}
 	v := r.graph.Scope.Files[q.Path].Values
 	root := ir.SourceLocation{Path: q.Path, Span: v.MemberRoots[q.Span]}
 	base := ir.SourceLocation{Path: q.Path, Span: expr.Input}
-	if r.local[mutation{root, expr.Name}] && len(r.definitions(q.SourceLocation).Sites) == 0 {
+	if r.local[mutation{root, expr.Name}] && len(r.Definitions(q).Sites) == 0 {
 		return true
 	}
 	decl := r.graph.Names[base].ValueSite
-	if !r.mutated(root, expr.Name, q.SourceLocation) && !r.mutated(base, expr.Name, q.SourceLocation) && !r.mutated(decl, expr.Name, q.SourceLocation) {
+	if !r.Mutated(root, expr.Name, q) && !r.Mutated(base, expr.Name, q) && !r.Mutated(decl, expr.Name, q) {
 		return false
 	}
 	// An unknown property store precedes a definite replacement only
 	// when all aliases have ordered effects and this exact slot reaches
 	// the read. An unordered closure or a later wildcard remains a veto.
-	defs := r.definitions(q.SourceLocation)
+	defs := r.Definitions(q)
 	if root.End == 0 || v.Values[root.Span].Op != ir.ObjectValue || defs.MayBeUnbound || len(defs.Sites) != 1 {
 		return true
 	}
 	store := ir.SourceLocation{Path: q.Path, Span: defs.Sites[0]}
 	if v.MemberRoots[store.Span] != root.Span || v.Values[store.Span].Name != expr.Name ||
-		!v.Evaluations[store.Span].Direct || !r.before(store, q.SourceLocation) {
+		!v.Evaluations[store.Span].Direct || !r.before(store, q) {
 		return true
 	}
 	for _, target := range []ir.SourceLocation{root, base, decl} {
@@ -413,7 +421,7 @@ func (r *resolver) replaced(q operand, expr ir.ValueExpr) bool {
 	return false
 }
 
-func (r *resolver) sources(q operand, effect bool) (callbackSource, error) {
+func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 	g := r.graph
 	v := g.Scope.Files[q.Path].Values
 	var src callbackSource
@@ -425,7 +433,7 @@ func (r *resolver) sources(q operand, effect bool) (callbackSource, error) {
 	switch {
 	case expr.Op == ir.MemberValue && !store:
 		if !q.initial && (effect || !r.receiverChanged(q.Path, q.Span) || r.rebound(q.Path, q.Span)) {
-			defs := r.definitions(q.SourceLocation)
+			defs := r.Definitions(q.SourceLocation)
 			if len(defs.Sites) != 0 {
 				src, err := r.alternatives(q, defs.Sites)
 				for i, input := range src.Inputs {
@@ -466,13 +474,13 @@ func (r *resolver) sources(q operand, effect bool) (callbackSource, error) {
 			}
 			return src, nil
 		}
-		if v.Literals[q.Span].Shape != nil {
+		if g.ModuleCalls.Objects[q.Path].Order[q.Span] != nil {
 			values, err := r.copyFor(q).copiedField(q.Path, q.Span, q.path.name, Span{}, map[Span]bool{})
-			if err != nil || !effect && (values.unknown || values.absent) {
+			if err != nil || !effect && (values.Unknown || values.Absent) {
 				return callbackSource{}, err
 			}
 			q.path = q.path.next
-			return r.alternatives(q, values.sites)
+			return r.alternatives(q, values.Sites)
 		}
 		q.Span, q.path = fields[q.path.name].Value, q.path.next
 	case len(v.Alternatives[q.Span]) != 0:
@@ -509,7 +517,7 @@ func (r *resolver) sources(q operand, effect bool) (callbackSource, error) {
 	return src, nil
 }
 
-func (r *resolver) alternatives(q operand, sites []Span) (callbackSource, error) {
+func (r *Resolver) alternatives(q operand, sites []Span) (callbackSource, error) {
 	if err := r.graph.ChargeFlow(len(sites)); err != nil {
 		return callbackSource{}, err
 	}
@@ -523,7 +531,7 @@ func (r *resolver) alternatives(q operand, sites []Span) (callbackSource, error)
 
 // A supplied argument can be mutated even if an optional trailing
 // argument is absent. Positive invocation proofs still require fixed arity.
-func (r *resolver) argument(arg ir.ArgumentBinding, effect bool) ir.SourceLocation {
+func (r *Resolver) argument(arg ir.ArgumentBinding, effect bool) ir.SourceLocation {
 	if effect {
 		v := r.graph.Scope.Files[arg.Site.Path].Values
 		args := v.Arguments[arg.Site.Span]
@@ -539,7 +547,7 @@ func (r *resolver) argument(arg ir.ArgumentBinding, effect bool) ir.SourceLocati
 
 // +spec=Substitute only arguments from the application that produced
 // this result. Reading a formal restores the caller's environment.
-func (r *resolver) parameter(q operand, effect bool) (callbackSource, error) {
+func (r *Resolver) parameter(q operand, effect bool) (callbackSource, error) {
 	g := r.graph
 	var src callbackSource
 	if a := q.frame; a != nil {
@@ -577,7 +585,7 @@ func (r *resolver) parameter(q operand, effect bool) (callbackSource, error) {
 // +spec=Only complete synchronous returns can establish a callable.
 // Recursive applications cannot prove themselves.
 // +link=component://docs/analysis.md#返回值来源
-func (r *resolver) returned(q operand, effect bool) (callbackSource, error) {
+func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 	ref, ok := r.calls[q.SourceLocation]
 	if !ok {
 		return callbackSource{}, nil

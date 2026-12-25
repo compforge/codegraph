@@ -3,6 +3,7 @@ package module
 import (
 	"context"
 
+	"github.com/compforge/codegraph/internal/analysis/binding"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -26,7 +27,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
 				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
-				use := selectUse(g.Scope.Files, selected, ref.UseKind())
+				use := binding.SelectUse(g.Scope.Files, selected, ref.UseKind())
 				for _, match := range use.Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
 				}
@@ -46,7 +47,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 	return ctx.Err()
 }
 
-// Materialize only after every required union branch has passed selectUse.
+// Materialize only after every required union branch has passed binding.SelectUse.
 // Different instantiations or spreads can lead back to the same key.
 func appendProperties(index *ir.Index, s ir.Selection, name string, targets []ir.BindingTarget) []ir.BindingTarget {
 	if s.Property != nil {

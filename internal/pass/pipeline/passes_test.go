@@ -273,10 +273,10 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePassPlans(t *testing.T) {
-	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "calls"}
-	typed := []string{"module targets", "exports", "imports", "heritage", "names", "inference", "references", "control flow", "reaching definitions", "calls", "arguments", "dispatch"}
+	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "control flow", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
-		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "calls", "arguments", "interface dispatch", "callback dispatch"},
+		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "prepare Go calls", "calls", "arguments", "interface dispatch", "callback dispatch"},
 		"python":     python,
 		"javascript": typed,
 		"typescript": typed,
@@ -286,7 +286,7 @@ func TestLanguagePassPlans(t *testing.T) {
 		c := Config{Lookup: language.Lookup}.start(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}, ""))
 		plan := c.units[0].passes
 		var got []string
-		for _, steps := range [][]pass.Step{plan.Prepare, plan.Link, plan.Bind, plan.Calls} {
+		for _, steps := range [][]pass.Step{plan.Prepare, plan.Link, plan.Bind, plan.PrepareCalls, callSteps(plan.Calls)} {
 			for _, step := range steps {
 				got = append(got, step.Name)
 			}
@@ -862,7 +862,7 @@ export function unused() { return new Item() }`
 // Tests inspect intermediate facts at every pass boundary, including within phases.
 func (c *compilation) passes() []step {
 	var steps []step
-	for _, phase := range append(c.resolutionPhases(), c.dependencyPhases()...) {
+	for _, phase := range append(c.preparationPhases(), c.resolutionPhases()...) {
 		steps = append(steps, phase.passes...)
 	}
 	return steps
@@ -875,7 +875,7 @@ func TestUseRefinementPasses(t *testing.T) {
 		c := startProgram(t, map[string]string{"a.go": "package p\nvar local = 0\nfunc get() int {return local + remote}", "b.go": "package p\nvar remote = 1"})
 		c.Plan = Plan(level)
 		var phases []string
-		for _, phase := range append(c.resolutionPhases(), c.dependencyPhases()...) {
+		for _, phase := range append(c.preparationPhases(), c.resolutionPhases()...) {
 			phases = append(phases, phase.name)
 			if phase.name == "dependency finalization" && (len(phase.passes) != 1 || phase.passes[0].name != "finalize dependencies") {
 				t.Fatalf("finalization steps: %v", phase.passes)
@@ -910,7 +910,7 @@ func TestUseRefinementPasses(t *testing.T) {
 			if !slices.Equal(phases, []string{"declaration analysis"}) {
 				t.Fatal(phases)
 			}
-		} else if !slices.Equal(phases[len(phases)-5:], []string{"call resolution", "dependency preparation", "dependency discovery", "dependency refinement", "dependency finalization"}) {
+		} else if !slices.Equal(phases[len(phases)-5:], []string{"dependency preparation", "call resolution", "dependency discovery", "dependency refinement", "dependency finalization"}) {
 			t.Fatal(phases)
 		}
 	}

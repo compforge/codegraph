@@ -65,9 +65,9 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 
 ## 恢复依赖分析
 
-[`WriteSemanticCheckpoint`](../semantic_checkpoint.go) 在[依赖准备](pass.md#依赖发现的输入)结束后、依赖发现开始前保存检查点。
-例如 Go 的 `Item{N: remote}` 已有名称绑定。恢复后，依赖发现将 `Item` 标记为类型用途，
-角色细化将另一个文件中声明的 `remote` 标记为读取。
+[`WriteSemanticCheckpoint`](../semantic_checkpoint.go) 在[调用解析](pass.md#调用解析的证据)前保存检查点。
+例如 `Run(Work)` 的名称绑定已经指向声明，`Run` 中的 `f()` 仍没有调用目标。恢复后先解析 `Run`，
+再沿形参位置连接实参 `Work`，最后为 `f()` 生成指向 `Work` 的调用证明，证据位置保留在注入点。
 
 ```go
 // 第一个进程写入检查点。默认级别为 O2，也可以指定 O1。
@@ -85,29 +85,36 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 }
 ```
 
-`ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算运行[共享依赖分析](pass.md#编译顺序)。
+`ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算执行[调用解析和依赖分析](pass.md#编译顺序)。
 恢复时按已有边的顺序重建索引并统计已用证据。显式继承子句的导航记录复用原边，新增边和证据各自占用预算。
+同一批次的语言单元共享分析预算，按 Pass 的实际执行顺序计量。例如，TypeScript 的控制流准备先于 Go 的调用解析。
+超限时，[预算错误](build.md#构建预算)中的 `Used` 是首个被拒操作之前的用量，`Adding` 是该操作申请的增量。
 取消、校验失败或超限时丢弃本轮结果，可以重新读取检查点。修改分析级别或预算需要重新生成检查点。
 `O0` 仅构建声明结构，写入检查点会返回错误，可直接用 `Compile` 生成完整产物。
 
-### 发现前的保存点
+### 调用解析前的保存点
 
 完整产物与检查点共用 [`graphRecord`](../internal/ir/artifact.go)，保存源码、语法表、声明、绑定、资源引用、已有边与缺口。
 类型层次建立时已为显式继承和实现子句生成 `Use` 和结构边。此时调用、引用和资源尚未生成 `Use`，
 也没有最终的导航记录。不能根据 `Use` 是否为空判断阶段。
 
-[检查点](../internal/ir/discovery_checkpoint.go)按路径顺序逐份写入 `fileDiscoveryRecord`，每次只需为一份文档整理发现输入。
-文档内的绑定索引 `BindingIndices` 由 `Graph.Bindings` 重建。
+[`resolutionRecord`](../internal/ir/call_checkpoint.go) 保存[编译单元和调用策略](../internal/ir/call_plan.go)、
+名称和函数值绑定、显式类型子句的边序号，以及 [Go](../internal/ir/go_calls.go) 和[模块语言](../internal/ir/module_calls.go)的调用操作数。
+按边序重建成员索引时，只有原类型层次中的子句可以参与基类查找。保存的工作量区分绑定证明、边证据、类型步数和数据流步数。
+文档标签随发布输入保存，恢复实参绑定前交回分析作用域，以区分测试代码与生产代码。
 
-- 调用保留原序号、所属声明、callee 区间、分派证据、来源和缺口分类。类型转换会使序号跳号，另存排除数量核对完整性。
-  恢复时按原绑定顺序用文档与 callee 区间重建 [CallSite.Callee](../internal/ir/calls.go)，不重复存储绑定。
-  这样可以保留独立的函数值读取，并让未解析调用只报告一次 callee 的绑定失败。
+[逐文档记录](../internal/ir/discovery_checkpoint.go)按路径顺序写入，每次只需为一份文档整理输入。
+
+- 调用保留原序号、所属声明、名称和计算表达式区间、语法线索、仓外准入判定与来源。类型转换会使序号跳号，另存排除数量核对完整性。
+  恢复时从原绑定表重建 `BindingIndices`，按文档和区间将 [CallSite.Callee](../internal/ir/calls.go) 指向同一份词法绑定。
+- 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入、到达定义和函数返回摘要。
+  直接目标、调用缺口、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
 - [直接导入](../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
   调用和引用只记录唯一可见的导入项及其失败原因。资源目标由恢复后的 `BindResources` 在同一批文档中查找。
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
-直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、成员选择、词法表或到达定义。
+直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、适配器实例、词法表或类型推导缓存。
 两条路径按相同顺序追加使用和诊断，保持 `GapID` 与使用位置的对应关系。见[阶段测试](../semantic_checkpoint_test.go)
 和[跨进程对照](../semantic_ir_test.go)。
 
@@ -215,9 +222,9 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 |---|---|
 | [ExpressionKey](../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
-| [CallOperand 与 DirectCall](../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](pass.md#调用解析的证据)逐个消费这些输入，检查点只保存已经写入 `CallSite` 的结果。 |
+| [CallOperand 与 DirectCall](../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](pass.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
 | [ArgumentBinding](analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
-| [CallbackSource](../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。适配器按需提供一步，[求解器](analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
+| [CallbackSource](../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
 | [InterfaceDispatch](../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](analysis.md#接口实参分派) 之间有效。 |
 | [Value](../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |

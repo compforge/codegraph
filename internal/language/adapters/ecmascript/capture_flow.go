@@ -8,6 +8,7 @@ import (
 )
 
 type valueSyntax struct {
+	scopes           map[Span]int
 	literalFactories map[Span]bool
 	instanceReads    map[Span]bool
 	constructors     map[Span]bool
@@ -27,7 +28,7 @@ type valueSyntax struct {
 	coalescing       map[Span]bool
 	nullish          map[Span]bool
 	optional         map[Span]bool
-	setters          map[Span]setterSlots
+	setters          map[Span]ir.SetterSlots
 	calls            []Span
 	callbackBodies   map[Span]Span
 	rest             map[Span]Span
@@ -132,4 +133,39 @@ func stableCapture(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, sta
 		}
 	}
 	return true, nil
+}
+
+// +spec=Receiver inference and later invocation checks read the same
+// object operands. Retain slot scopes and literal order without syntax.
+// +link=component://docs/analysis.md#成员值流
+func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
+	if g.ModuleCalls.Objects == nil {
+		g.ModuleCalls.Objects = map[string]ir.ObjectFlow{}
+	}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		f := g.Scope.Files[path]
+		v := f.Values
+		if v == nil || v.MemberWrites == nil {
+			continue
+		}
+		var o ir.ObjectFlow
+		if s, ok := v.Syntax.(*valueSyntax); ok {
+			o.Nullish, o.Setters = s.nullish, s.setters
+			o.CleanupCopies, o.PostCleanupCalls = s.cleanupCopies, s.postCleanupCalls
+			o.Scopes = s.scopes
+		}
+		for root, lit := range v.Literals {
+			if parts, ok := lit.Shape.(literalOrder); ok {
+				if o.Order == nil {
+					o.Order = map[Span][]ir.LiteralPart{}
+				}
+				o.Order[root] = parts
+			}
+		}
+		g.ModuleCalls.Objects[path] = o
+	}
+	return ctx.Err()
 }

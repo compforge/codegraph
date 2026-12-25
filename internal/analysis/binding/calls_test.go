@@ -10,22 +10,13 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-type callOrigins struct{ ir.ExternalUses }
-
-func (callOrigins) CallOrigin(c ir.Call) pkg.TargetOrigin {
-	if c.Name == "external" {
-		return pkg.OriginExternal
-	}
-	return pkg.OriginUnknown
-}
-
 func directCallGraph(names ...string) *ir.Graph {
-	f := ir.Facts{Path: "app", External: callOrigins{}}
+	f := ir.Facts{Path: "app"}
 	var sites []ir.CallSite
 	for i, name := range names {
 		f.Calls = append(f.Calls, ir.Call{Name: name, Span: ir.Span{Start: i * 10, End: i*10 + 9}})
 		if name != "conversion" {
-			sites = append(sites, ir.CallSite{Ordinal: i, Owner: 7})
+			sites = append(sites, ir.CallSite{Ordinal: i, Owner: 7, Excluded: name == "external"})
 		}
 	}
 	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})

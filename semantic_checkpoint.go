@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
-const checkpointMagic = "CodeGraph Before DiscoverUses\x00\x02"
+const checkpointMagic = "CodeGraph Before Call Resolution\x00\x03"
 
 type checkpointHeader struct {
 	Metadata artifactHeader
@@ -17,9 +17,9 @@ type checkpointHeader struct {
 	Limits   AnalysisLimits
 }
 
-// WriteSemanticCheckpoint runs O1 or O2 through dependency preparation and writes
+// WriteSemanticCheckpoint prepares O1 or O2 inputs for call resolution and writes
 // a trusted, source-bearing checkpoint. Discard partial output on error.
-// +spec=Discovery, resource binding and all later passes run only on resume.
+// +spec=Call resolution, discovery and all later passes run only on resume.
 // +link=component://docs/ir.md#恢复依赖分析
 func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, documents []Document, opts Options) error {
 	if err := ctx.Err(); err != nil {
@@ -64,6 +64,11 @@ func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
 	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
 		return nil, err
 	}
+	a := h.Metadata.Input.Report.Analysis
+	if a.TypeSteps != g.Values.Steps || a.FlowSteps != g.FlowSteps {
+		return nil, fmt.Errorf("inconsistent semantic checkpoint work counts")
+	}
+	g.Scope.DocumentTags = h.Metadata.Input.DocumentTags
 	pending := pendingAnalysis{graph: g, limits: limits, input: h.Metadata.Input}
 	return pending.finish(ctx)
 }

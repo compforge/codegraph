@@ -188,7 +188,15 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 }
 
 func (r *flowReader) slot(root Span, name string) ir.FlowVariable {
-	return ir.FlowVariable{Receiver: root, Name: name, Scope: r.f.Lexical.ScopeAt(root)}
+	if r.syntax.scopes == nil {
+		r.syntax.scopes = map[Span]int{}
+	}
+	scope, ok := r.syntax.scopes[root]
+	if !ok {
+		scope = r.f.Lexical.ScopeAt(root)
+		r.syntax.scopes[root] = scope
+	}
+	return ir.FlowVariable{Receiver: root, Name: name, Scope: scope}
 }
 
 func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input Span) []ir.FlowAction {

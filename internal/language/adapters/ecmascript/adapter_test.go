@@ -27,10 +27,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 	}, "")
 	paths := []string{"a.ts", "b.ts", "empty.ts", "none.ts"}
 	complete := func(g *ir.Graph) error {
-		for _, step := range Passes().Calls {
-			if step.Name == "calls" {
-				break
-			}
+		for _, step := range Passes().PrepareCalls {
 			if err := step.Run(t.Context(), g, paths, 2); err != nil {
 				return err
 			}

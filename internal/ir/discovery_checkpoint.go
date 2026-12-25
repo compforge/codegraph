@@ -8,25 +8,38 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// fileDiscoveryRecord carries the inputs needed to discover uses in one
+// fileInputRecord carries call and discovery inputs in one
 // document. Syntax and bindings are shared through graphRecord. Original
 // ordinals distinguish sites sharing a span.
 // +link=component://docs/ir.md#恢复依赖分析
-type fileDiscoveryRecord struct {
+type fileInputRecord struct {
 	Path                          string
 	Rules                         DiscoveryRules
 	CallImports, ReferenceImports map[int]DirectImport
 	ConversionCount               int
 	Calls                         []callRecord
 	References                    []referenceRecord
+	Declarations                  []declarationInput
+	Values                        *ValueFlow
+	Functions                     map[Span]FunctionSummary
+	Reaching                      ReachingDefinitions
+	Selections                    map[Span]selectionRecord
+}
+
+type declarationInput struct {
+	Name, Accessor                      string
+	NameSpan, SignatureSpan, Span       Span
+	ImmutableBinding, ReplaceableMethod bool
 }
 
 type callRecord struct {
-	Ordinal, Owner int
-	Callee         Span
-	Targets        []UseBinding
-	Origin         pkg.TargetOrigin
-	Gap            string
+	Ordinal, Owner                               int
+	NameSpan, CalleeExpression                   Span
+	TypeArguments                                []Span
+	Hints                                        []CallTarget
+	Imported, Blocked, Builtin, ComputedReceiver bool
+	Origin                                       pkg.TargetOrigin
+	Excluded                                     bool
 }
 
 type referenceRecord struct {
@@ -35,31 +48,61 @@ type referenceRecord struct {
 	Origin           uint8
 }
 
-// EncodeCheckpoint writes the semantic graph, then buffers discovery inputs
+// EncodeCheckpoint writes the semantic graph, then streams inputs
 // one document at a time in scope order.
 // +spec=Never serialize the adapter, lexical indexes or callee pointers.
 // +link=component://docs/ir.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
+	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.ParameterInputs) != 0 || len(g.InterfaceDispatch.Arguments) != 0 || len(g.InterfaceDispatch.Calls) != 0 {
+		return fmt.Errorf("expected graph before call resolution")
+	}
 	if err := encodeGraph(ctx, enc, g.View()); err != nil {
 		return err
 	}
-	if err := enc.Encode(len(g.Scope.Names)); err != nil {
-		return err
+	if err := enc.Encode(g.resolutionRecord()); err != nil {
+		return fmt.Errorf("encode call resolution inputs: %w", err)
+	}
+	sites := map[string][]Span{}
+	for loc := range g.Selections {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		sites[loc.Path] = append(sites[loc.Path], loc.Span)
 	}
 	for _, path := range g.Scope.Names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		f, inputs := g.Scope.Files[path], g.Discovery[path]
-		d := fileDiscoveryRecord{
-			Path: path, Rules: inputs.Rules,
+		if inputs == nil {
+			return fmt.Errorf("%s: missing dependency inputs", path)
+		}
+		d := fileInputRecord{
+			Values: checkpointValues(f.Values), Functions: g.Flow[path].Functions, Reaching: g.Index.Reaching[path],
+			Declarations: make([]declarationInput, len(f.Declarations)),
+			Path:         path, Rules: inputs.Rules,
 			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
 			ConversionCount: len(f.Calls) - len(g.Calls[path]),
 			Calls:           make([]callRecord, len(g.Calls[path])),
 			References:      make([]referenceRecord, len(f.References)),
 		}
+		for i, decl := range f.Declarations {
+			d.Declarations[i] = declarationInput{decl.Name, decl.Accessor, decl.NameSpan, decl.SignatureSpan, decl.Span, decl.ImmutableBinding, decl.ReplaceableMethod}
+		}
+		if len(sites[path]) > 0 {
+			d.Selections = make(map[Span]selectionRecord, len(sites[path]))
+			for _, at := range sites[path] {
+				d.Selections[at] = selectedOperands(g.Selections[SourceLocation{Path: path, Span: at}])
+			}
+		}
 		for i, site := range g.Calls[path] {
-			d.Calls[i] = callRecord{site.Ordinal, site.Owner, f.Calls[site.Ordinal].CalleeSpan(), site.Targets, site.Origin, site.Gap}
+			if len(site.Targets) != 0 || site.Gap != "" {
+				return fmt.Errorf("%s: call %d already resolved", path, site.Ordinal)
+			}
+			c := f.Calls[site.Ordinal]
+			d.Calls[i] = callRecord{Ordinal: site.Ordinal, Owner: site.Owner, Origin: site.Origin, Excluded: site.Excluded,
+				NameSpan: c.NameSpan, CalleeExpression: c.CalleeExpression, TypeArguments: c.TypeArguments, Hints: c.Targets,
+				Imported: c.Imported, Blocked: c.Blocked, Builtin: c.Builtin, ComputedReceiver: c.ComputedReceiver}
 		}
 		for i, site := range inputs.References {
 			r := f.References[i]
@@ -72,7 +115,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 	return ctx.Err()
 }
 
-// DecodeCheckpoint restores discovery inputs and the indexes needed to finish analysis.
+// DecodeCheckpoint restores call and discovery inputs and the indexes needed to finish analysis.
 // +spec=Existing edges retain their original IDs and consume budget exactly once.
 // +link=component://docs/ir.md#恢复依赖分析
 func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, limits Limits) (*Graph, error) {
@@ -82,13 +125,15 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	}
 	x := g.Index
 	if plan.StructureOnly || len(x.Occurrences) != 0 {
-		return nil, fmt.Errorf("expected graph before dependency discovery")
+		return nil, fmt.Errorf("expected graph before call resolution")
 	}
 	x.Occurrences = nil
 	x.limits = limits
 	if len(x.Entities) > limits.Entities || len(x.Edges) > limits.Relations {
 		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
 	}
+	x.members = make(map[Ref]map[string][]Ref)
+	x.contributions = make(map[Ref][]int)
 	x.edgeIDs = make(map[edgeKey]int, len(x.Edges))
 	for id, edge := range x.Edges {
 		if err := ctx.Err(); err != nil {
@@ -103,28 +148,34 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}
 		x.edgeIDs[key] = id
+		x.indexEdge(id)
 		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
 			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
 		}
 		x.EvidenceCount += len(edge.Evidence)
 	}
 	g.Scope, g.Plan = NewBuildScope(x.Files, ""), plan
-	if err := g.decodeDiscovery(ctx, dec); err != nil {
+	var r resolutionRecord
+	if err := dec.Decode(&r); err != nil {
+		return nil, fmt.Errorf("decode call resolution inputs: %w", err)
+	}
+	if err := r.restore(ctx, g); err != nil {
+		return nil, err
+	}
+	if err := g.decodeFiles(ctx, dec); err != nil {
+		return nil, err
+	}
+	if err := g.GoCalls.Validate(g); err != nil {
+		return nil, err
+	}
+	if err := g.ModuleCalls.Validate(g); err != nil {
 		return nil, err
 	}
 	return g, nil
 }
 
-// decodeDiscovery extends the decoded checkpoint with the inputs for
-// DiscoverUses. Rebuild lookup indexes from bindings without charging proofs.
-func (g *Graph) decodeDiscovery(ctx context.Context, dec *gob.Decoder) error {
-	var count int
-	if err := dec.Decode(&count); err != nil {
-		return err
-	}
-	if count != len(g.Scope.Names) {
-		return fmt.Errorf("inconsistent discovery document count %d", count)
-	}
+// Rebuild lookup indexes from bindings without charging proofs.
+func (g *Graph) decodeFiles(ctx context.Context, dec *gob.Decoder) error {
 	for _, gap := range g.Gaps {
 		switch gap.Code {
 		case "unresolved_call", "dynamic_call", "unresolved_reference", "unresolved_resource", "resource_not_loaded":
@@ -149,7 +200,7 @@ func (g *Graph) decodeDiscovery(ctx context.Context, dec *gob.Decoder) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var d fileDiscoveryRecord
+		var d fileInputRecord
 		if err := dec.Decode(&d); err != nil {
 			return fmt.Errorf("%s: decode discovery inputs: %w", path, err)
 		}
@@ -160,10 +211,39 @@ func (g *Graph) decodeDiscovery(ctx context.Context, dec *gob.Decoder) error {
 	return ctx.Err()
 }
 
-func (d *fileDiscoveryRecord) restore(g *Graph, f Facts) error {
-	if d.ConversionCount < 0 || d.ConversionCount != len(f.Calls)-len(d.Calls) ||
+func (d *fileInputRecord) restore(g *Graph, f Facts) error {
+	if len(d.Declarations) != len(f.Declarations) || d.ConversionCount < 0 || d.ConversionCount != len(f.Calls)-len(d.Calls) ||
 		d.Path != f.Path || len(d.References) != len(f.References) || len(g.Uses[f.Path]) != len(f.TypeRelations) {
 		return fmt.Errorf("inconsistent discovery tables")
+	}
+	for i, decl := range d.Declarations {
+		if !inSource(decl.NameSpan, f.Source) || !inSource(decl.Span, f.Source) || !inSource(decl.SignatureSpan, f.Source) {
+			return fmt.Errorf("invalid declaration input %d", i)
+		}
+		out := &f.Declarations[i]
+		out.Name, out.Accessor, out.NameSpan, out.SignatureSpan, out.Span = decl.Name, decl.Accessor, decl.NameSpan, decl.SignatureSpan, decl.Span
+		out.ImmutableBinding, out.ReplaceableMethod = decl.ImmutableBinding, decl.ReplaceableMethod
+	}
+	if d.Values != nil {
+		for at, decl := range d.Values.FunctionLiterals {
+			if !inSource(at, f.Source) || decl < 0 || decl >= len(f.Declarations) {
+				return fmt.Errorf("invalid function literal %v", at)
+			}
+		}
+	}
+	f.Values = d.Values
+	g.Scope.Files[f.Path] = f
+	g.Flow[f.Path] = ControlFlow{Functions: d.Functions}
+	g.Index.Reaching[f.Path] = d.Reaching
+	for at, r := range d.Selections {
+		if !inSource(at, f.Source) {
+			return fmt.Errorf("invalid selection site %v", at)
+		}
+		s, err := r.restore(g.Index)
+		if err != nil {
+			return fmt.Errorf("selection %v: %w", at, err)
+		}
+		g.Selections[SourceLocation{Path: f.Path, Span: at}] = s
 	}
 	validOwner := func(i int) bool { return i >= -1 && i < len(f.Declarations) }
 	validImport := func(item *Ref) bool {
@@ -215,11 +295,15 @@ func (d *fileDiscoveryRecord) restore(g *Graph, f Facts) error {
 	calls := make([]CallSite, len(d.Calls))
 	last, imports := -1, 0
 	for i, c := range d.Calls {
-		if c.Ordinal <= last || c.Ordinal >= len(f.Calls) || !validOwner(c.Owner) || !inSource(c.Callee, f.Source) {
+		if c.Ordinal <= last || c.Ordinal >= len(f.Calls) || !validOwner(c.Owner) || !inSource(c.NameSpan, f.Source) || !inSource(c.CalleeExpression, f.Source) {
 			return fmt.Errorf("invalid call input %d", c.Ordinal)
 		}
-		span := f.Calls[c.Ordinal].Span
-		if c.Callee.Start != c.Callee.End && (c.Callee.Start < span.Start || c.Callee.End > span.End) {
+		syntax := &f.Calls[c.Ordinal]
+		syntax.NameSpan, syntax.CalleeExpression = c.NameSpan, c.CalleeExpression
+		syntax.TypeArguments, syntax.Targets = c.TypeArguments, c.Hints
+		syntax.Blocked, syntax.Builtin, syntax.Imported, syntax.ComputedReceiver = c.Blocked, c.Builtin, c.Imported, c.ComputedReceiver
+		callee := syntax.CalleeSpan()
+		if callee.Start != callee.End && (callee.Start < syntax.Start || callee.End > syntax.End) {
 			return fmt.Errorf("callee outside call %d", c.Ordinal)
 		}
 		last = c.Ordinal
@@ -229,17 +313,10 @@ func (d *fileDiscoveryRecord) restore(g *Graph, f Facts) error {
 			}
 			imports++
 		}
-		if c.Origin != "" && c.Origin != pkg.OriginUnknown && !c.Origin.OutsideRepository() ||
-			c.Gap != "" && c.Gap != "dynamic_call" && c.Gap != "unresolved_call" {
-			return fmt.Errorf("invalid call resolution %d", c.Ordinal)
+		if c.Origin != "" && c.Origin != pkg.OriginUnknown && !c.Origin.OutsideRepository() || c.Excluded && !c.Origin.OutsideRepository() {
+			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
-		for _, target := range c.Targets {
-			if _, ok := g.Index.Entities[target.Target]; !ok || target.Roles != RoleCall || !target.Confidence.Valid() || !g.Index.validLocation(target.Location) {
-				return fmt.Errorf("invalid call proof %d", c.Ordinal)
-			}
-		}
-		f.Calls[c.Ordinal].CalleeExpression = c.Callee
-		calls[i] = CallSite{Ordinal: c.Ordinal, Owner: c.Owner, Targets: c.Targets, Origin: c.Origin, Gap: c.Gap, Callee: g.CalleeAt(f.Path, c.Callee)}
+		calls[i] = CallSite{Ordinal: c.Ordinal, Owner: c.Owner, Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee)}
 	}
 	if imports != len(d.CallImports) {
 		return fmt.Errorf("direct import for missing call")

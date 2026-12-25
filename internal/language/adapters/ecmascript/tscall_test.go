@@ -71,10 +71,10 @@ func TestTSCallLiteralOrder(t *testing.T) {
 	}
 	for _, obj := range f.Values.Literals {
 		order, _ := obj.Shape.(literalOrder)
-		if len(order) != 3 || !order[1].spread || src[order[1].input.Start:order[1].input.End] != "copy" || order[0].name != "first" || order[2].name != "last" {
+		if len(order) != 3 || !order[1].Spread || src[order[1].Input.Start:order[1].Input.End] != "copy" || order[0].Name != "first" || order[2].Name != "last" {
 			t.Fatal(order)
 		}
-		if obj.Fields["first"].Value.End != 0 || obj.Fields["last"].Value != order[2].input || src[order[2].input.Start:order[2].input.End] != "after" {
+		if obj.Fields["first"].Value.End != 0 || obj.Fields["last"].Value != order[2].Input || src[order[2].Input.Start:order[2].Input.End] != "after" {
 			t.Fatal(obj.Fields)
 		}
 	}

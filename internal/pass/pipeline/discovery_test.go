@@ -8,7 +8,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// +case=After dispatch the shared passes can discover unbound external sites,
+// +case=After preparation the shared passes can discover unbound external sites,
 // checked builtins and shadowed names without a language environment.
 // +link=component://docs/pass.md#依赖发现的输入
 func TestDiscoveryWithoutLanguageState(t *testing.T) {
@@ -37,8 +37,8 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 						f.Language = ""
 						c.Scope.Files[path] = f
 					}
-					c.Selections = nil
-					c.Index.DirectImports, c.Index.BoundImports, c.Index.Reaching = nil, nil, nil
+
+					c.Index.DirectImports, c.Index.BoundImports = nil, nil
 				}
 			}
 			if !prepared {

@@ -36,6 +36,7 @@ type CallSite struct {
 	Targets        []UseBinding
 	Origin         pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.
 	Gap            string
+	Excluded       bool // External admission is independent of a selected member’s fallback origin.
 }
 
 // CalleeAt exposes the name binding before applications are classified.
@@ -51,7 +52,7 @@ func (g *Graph) CandidateCalls(f Facts) iter.Seq2[*CallSite, Call] {
 		for i := range g.Calls[f.Path] {
 			site := &g.Calls[f.Path][i]
 			c := f.Calls[site.Ordinal]
-			if (f.External == nil || !f.External.CallOrigin(c).OutsideRepository()) && !yield(site, c) {
+			if !site.Excluded && !yield(site, c) {
 				return
 			}
 		}

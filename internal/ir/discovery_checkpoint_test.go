@@ -17,45 +17,44 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 	const path = "types.ts"
 	target := DeclarationRef(path, 0)
 	premature := mergedGraph(t).Uses[path]
-	for name, damage := range map[string]func(*graphRecord, *fileDiscoveryRecord){
-		"valid":        nil,
-		"document":     func(_ *graphRecord, d *fileDiscoveryRecord) { d.Path = "other.ts" },
-		"missing call": func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls = d.Calls[1:] },
-		"duplicate":    func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[1].Ordinal = 0 },
-		"ordinal":      func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[1].Ordinal = 2 },
-		"callee":       func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[1].Callee = d.Calls[0].Callee },
-		"call owner":   func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Owner = -2 },
-		"call origin":  func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Origin = "bogus" },
-		"call gap":     func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Gap = "unresolved_reference" },
-		"target":       func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Targets[0].Target = Ref{} },
-		"role":         func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Targets[0].Roles = RoleRead },
-		"confidence":   func(_ *graphRecord, d *fileDiscoveryRecord) { d.Calls[0].Targets[0].Confidence = "" },
-		"proof": func(_ *graphRecord, d *fileDiscoveryRecord) {
-			d.Calls[0].Targets[0].Location = &SourceLocation{Path: "other.ts"}
+	for name, damage := range map[string]func(*graphRecord, *fileInputRecord){
+		"valid":               nil,
+		"document":            func(_ *graphRecord, d *fileInputRecord) { d.Path = "other.ts" },
+		"missing call":        func(_ *graphRecord, d *fileInputRecord) { d.Calls = d.Calls[1:] },
+		"duplicate":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 0 },
+		"ordinal":             func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].Ordinal = 2 },
+		"callee":              func(_ *graphRecord, d *fileInputRecord) { d.Calls[1].NameSpan = d.Calls[0].NameSpan },
+		"call owner":          func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Owner = -2 },
+		"call origin":         func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Origin = "bogus" },
+		"admission":           func(_ *graphRecord, d *fileInputRecord) { d.Calls[0].Excluded = true },
+		"invalid declaration": func(_ *graphRecord, d *fileInputRecord) { d.Declarations[0].NameSpan.End = 100 },
+		"invalid literal":     func(_ *graphRecord, d *fileInputRecord) { d.Values = &ValueFlow{FunctionLiterals: map[Span]int{{}: 3}} },
+		"member document": func(_ *graphRecord, d *fileInputRecord) {
+			d.Selections = map[Span]selectionRecord{{}: {Kind: Union, Parts: []selectionRecord{{Kind: Union, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DocumentRef(path), Confidence: Exact}}}}}}}
 		},
-		"call import": func(_ *graphRecord, d *fileDiscoveryRecord) { d.CallImports = map[int]DirectImport{0: {Item: &target}} },
-		"reference import": func(_ *graphRecord, d *fileDiscoveryRecord) {
+		"call import": func(_ *graphRecord, d *fileInputRecord) { d.CallImports = map[int]DirectImport{0: {Item: &target}} },
+		"reference import": func(_ *graphRecord, d *fileInputRecord) {
 			d.ReferenceImports = map[int]DirectImport{1: {Item: &target}}
 		},
-		"missing reference": func(_ *graphRecord, d *fileDiscoveryRecord) { d.References = nil },
-		"reference owner":   func(_ *graphRecord, d *fileDiscoveryRecord) { d.References[0].Owner = 3 },
-		"decorated":         func(_ *graphRecord, d *fileDiscoveryRecord) { d.References[0].Decorated = 3 },
-		"origin":            func(_ *graphRecord, d *fileDiscoveryRecord) { d.References[0].Origin = 255 },
-		"reference kind":    func(v *graphRecord, _ *fileDiscoveryRecord) { v.Files[0].References[0].Kind = pkg.UsesResource },
-		"resource owner": func(v *graphRecord, _ *fileDiscoveryRecord) {
+		"missing reference": func(_ *graphRecord, d *fileInputRecord) { d.References = nil },
+		"reference owner":   func(_ *graphRecord, d *fileInputRecord) { d.References[0].Owner = 3 },
+		"decorated":         func(_ *graphRecord, d *fileInputRecord) { d.References[0].Decorated = 3 },
+		"origin":            func(_ *graphRecord, d *fileInputRecord) { d.References[0].Origin = 255 },
+		"reference kind":    func(v *graphRecord, _ *fileInputRecord) { v.Files[0].References[0].Kind = pkg.UsesResource },
+		"resource owner": func(v *graphRecord, _ *fileInputRecord) {
 			v.Files[0].ResourceReferences = []ResourceReference{{Owner: 3}}
 		},
-		"dependency": func(v *graphRecord, _ *fileDiscoveryRecord) { v.Edges[0].Kind = pkg.Decorates },
-		"binding state": func(v *graphRecord, _ *fileDiscoveryRecord) {
+		"dependency": func(v *graphRecord, _ *fileInputRecord) { v.Edges[0].Kind = pkg.Decorates },
+		"binding state": func(v *graphRecord, _ *fileInputRecord) {
 			v.Bindings = []ReferenceBinding{{Path: path, State: Bound}}
 		},
-		"missing target": func(_ *graphRecord, d *fileDiscoveryRecord) {
+		"missing target": func(_ *graphRecord, d *fileInputRecord) {
 			var site ReferenceInput
 			site.SetOrigin(pkg.OriginRepository)
 			d.References[0].Origin = site.origin
 		},
-		"premature diagnostic": func(v *graphRecord, _ *fileDiscoveryRecord) { v.Gaps = []Gap{{Code: "unresolved_call", Path: path}} },
-		"premature use":        func(v *graphRecord, _ *fileDiscoveryRecord) { v.Files[0].Uses = premature },
+		"premature diagnostic": func(v *graphRecord, _ *fileInputRecord) { v.Gaps = []Gap{{Code: "unresolved_call", Path: path}} },
+		"premature use":        func(v *graphRecord, _ *fileInputRecord) { v.Files[0].Uses = premature },
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
@@ -68,11 +67,11 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			f.Source = []byte("f();g()")
 			f.Calls = []syntaxRecord{{Span: Span{0, 3}}, {Span: Span{4, 7}}}
 			f.References[0].Kind = pkg.Decorates
-			d := fileDiscoveryRecord{
-				Path: path, References: []referenceRecord{{Included: true}},
+			d := fileInputRecord{
+				Path: path, Declarations: make([]declarationInput, len(f.Declarations)), References: []referenceRecord{{Included: true}},
 				Calls: []callRecord{
-					{Callee: Span{0, 1}, Targets: []UseBinding{{Target: target, Roles: RoleCall, Confidence: Exact}}},
-					{Ordinal: 1, Callee: Span{4, 5}, Origin: pkg.OriginExternal},
+					{NameSpan: Span{0, 1}},
+					{Ordinal: 1, NameSpan: Span{4, 5}, Origin: pkg.OriginExternal},
 				},
 			}
 			if damage != nil {
@@ -80,7 +79,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			}
 			var buf bytes.Buffer
 			enc := gob.NewEncoder(&buf)
-			for _, item := range []any{graph, 1, d} {
+			for _, item := range []any{graph, resolutionRecord{Plans: []CallPlan{{Paths: g.Scope.Names}}}, d} {
 				if err := enc.Encode(item); err != nil {
 					t.Fatal(err)
 				}
@@ -91,5 +90,43 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 				t.Fatalf("decoded=%t, error=%v", got != nil, err)
 			}
 		})
+	}
+}
+
+// +case=Each document occurs once in the ordered program. Bad operands,
+// spent work and a precomputed result are rejected at the boundary.
+// +link=component://docs/ir.md#恢复依赖分析
+func TestCheckpointCallPlan(t *testing.T) {
+	g := mergedGraph(t)
+	g.Uses = nil
+	g.CallPlans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	g.DiscoveryFor("types.ts")
+	g.Index.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
+	for name, damage := range map[string]func(*resolutionRecord){
+		"missing":   func(r *resolutionRecord) { r.Plans = nil },
+		"duplicate": func(r *resolutionRecord) { r.Plans = append(r.Plans, CallPlan{Name: "second", Paths: g.Scope.Names}) },
+		"strategy":  func(r *resolutionRecord) { r.Plans = []CallPlan{{Strategy: 255, Paths: g.Scope.Names}} },
+		"hierarchy": func(r *resolutionRecord) { r.Clauses = map[Ref][]int{{}: {0}} },
+		"flow":      func(r *resolutionRecord) { r.FlowSteps = 11 },
+		"types":     func(r *resolutionRecord) { r.TypeSteps = -1 },
+		"proofs":    func(r *resolutionRecord) { r.Proofs = 101 },
+		"operand": func(r *resolutionRecord) {
+			r.Names = map[SourceLocation]NameBinding{{Path: "types.ts"}: {Targets: []BindingTarget{{Ref: DeclarationRef("types.ts", 3), Confidence: Exact}}}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := g.resolutionRecord()
+			damage(&r)
+			if err := r.restore(t.Context(), g); err == nil {
+				t.Fatal("accepted damaged input")
+			}
+		})
+	}
+	for _, site := range []CallSite{{Gap: "unresolved_call"}, {Targets: []UseBinding{{Roles: RoleCall}}}} {
+		g.Calls["types.ts"] = []CallSite{site}
+		var buf bytes.Buffer
+		if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&buf)); err == nil {
+			t.Fatal("saved a resolved call")
+		}
 	}
 }

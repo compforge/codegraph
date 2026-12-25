@@ -106,10 +106,10 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			}}
 		}
 		passes := pass.Plan{
-			Prepare: []pass.Step{run("prepare")},
-			Link:    []pass.Step{run("receivers")},
-			Bind:    []pass.Step{run("contracts"), run("custom " + name)},
-			Calls:   []pass.Step{run("calls")},
+			Prepare:      []pass.Step{run("prepare")},
+			Link:         []pass.Step{run("receivers")},
+			Bind:         []pass.Step{run("contracts"), run("custom " + name)},
+			PrepareCalls: []pass.Step{run("calls")},
 		}
 		return adapters.Adapter{
 			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
@@ -178,7 +178,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					"prepare": {Prepare: fail},
 					"link":    {Link: fail},
 					"bind":    {Bind: fail},
-					"calls":   {Calls: fail},
+					"calls":   {PrepareCalls: fail},
 				}[id]
 				return adapters.Adapter{
 					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
@@ -297,7 +297,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 
 // +case=A language can consume facts from other languages without running any binding pass.
 // +link=component://docs/compiler.md
-func TestCallsOnlyAdapter(t *testing.T) {
+func TestCallPreparationOnlyAdapter(t *testing.T) {
 	files := map[string]ir.Facts{
 		"a": {Path: "a", Language: "consumer"},
 		"b": {Path: "b", Language: "producer"},
@@ -311,7 +311,7 @@ func TestCallsOnlyAdapter(t *testing.T) {
 				return nil
 			}}}})}
 		}
-		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Calls: []pass.Step{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{PrepareCalls: []pass.Step{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
 			return nil
 		}}}})}

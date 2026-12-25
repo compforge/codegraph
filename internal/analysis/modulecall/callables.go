@@ -1,4 +1,4 @@
-package module
+package modulecall
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 )
 
 func newCallableResolver(ctx context.Context, g *ir.Graph) callableResolver {
-	return callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation][]bindingTarget)}
+	return callableResolver{ctx: ctx, graph: g, cache: make(map[ir.SourceLocation][]ir.BindingTarget)}
 }
 
 // +spec=Resolve only classified calls after member selection. A copied
@@ -16,7 +16,7 @@ func newCallableResolver(ctx context.Context, g *ir.Graph) callableResolver {
 func (r *callableResolver) callable(call ir.CallOperand) (ir.CallableBinding, error) {
 	at := call.CalleeLocation()
 	callee := call.Callee
-	var targets []bindingTarget
+	var targets []ir.BindingTarget
 	var err error
 	if call.CalleeExpression.End != 0 {
 		// The last token of a computed callee represents only one operand.
@@ -35,8 +35,8 @@ func (r *callableResolver) callable(call ir.CallOperand) (ir.CallableBinding, er
 	return ir.CallableBinding{Targets: targets, Basis: "callable_binding"}, err
 }
 
-func functions(g *ir.Graph, b ir.NameBinding) []bindingTarget {
-	var targets []bindingTarget
+func functions(g *ir.Graph, b ir.NameBinding) []ir.BindingTarget {
+	var targets []ir.BindingTarget
 	for _, t := range b.Targets {
 		if !t.IsDeclaration() {
 			continue
@@ -52,12 +52,12 @@ func functions(g *ir.Graph, b ir.NameBinding) []bindingTarget {
 type callableResolver struct {
 	ctx   context.Context
 	graph *ir.Graph
-	cache map[ir.SourceLocation][]bindingTarget
+	cache map[ir.SourceLocation][]ir.BindingTarget
 }
 
 // A copy reads its source at the assignment, before later writes. Only
 // reaching definitions can authorize following mutable initializers.
-func (r *callableResolver) copies(at ir.SourceLocation) ([]bindingTarget, error) {
+func (r *callableResolver) copies(at ir.SourceLocation) ([]ir.BindingTarget, error) {
 	decl := r.graph.Names[at].ValueSite
 	if v := r.graph.Scope.Files[at.Path].Values; v != nil && decl.Path == at.Path && v.CapturedWrites[decl.Span] {
 		return nil, nil
@@ -71,7 +71,7 @@ func (r *callableResolver) copies(at ir.SourceLocation) ([]bindingTarget, error)
 		return r.operand(ir.SourceLocation{Path: at.Path, Span: sites[0]})
 	}
 	// Every reaching assignment needs a target before the join can publish.
-	var targets []bindingTarget
+	var targets []ir.BindingTarget
 	for _, site := range sites {
 		next, err := r.operand(ir.SourceLocation{Path: at.Path, Span: site})
 		if err != nil || len(next) == 0 {
@@ -85,7 +85,7 @@ func (r *callableResolver) copies(at ir.SourceLocation) ([]bindingTarget, error)
 	return r.graph.Index.UniqueBindingTargets(targets), nil
 }
 
-func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error) {
+func (r *callableResolver) operand(at ir.SourceLocation) ([]ir.BindingTarget, error) {
 	if at.End <= at.Start {
 		return nil, nil
 	}
@@ -106,12 +106,12 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error
 	// the complete set, even when another branch has a named target.
 	r.cache[at] = nil
 	expr := flow.Values[at.Span]
-	var targets []bindingTarget
+	var targets []ir.BindingTarget
 	var err error
 	switch expr.Op {
 	case ir.FunctionType:
 		if i, ok := flow.FunctionLiterals[at.Span]; ok {
-			targets = []bindingTarget{{Ref: ir.DeclarationRef(at.Path, i), Confidence: ir.Constrained}}
+			targets = []ir.BindingTarget{{Ref: ir.DeclarationRef(at.Path, i), Confidence: ir.Constrained}}
 		}
 	case ir.AliasValue:
 		targets, err = r.operand(ir.SourceLocation{Path: at.Path, Span: expr.Input})
@@ -119,7 +119,7 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]bindingTarget, error
 		// A namespace selector can be copied just like a named import.
 		// Only the module binder supplies a name for a qualified operand.
 		name := r.graph.Names[at]
-		if expr.Op == ir.MemberValue && flow.MemberWrites != nil && len(name.Targets) == 0 {
+		if _, tracked := r.graph.ModuleCalls.Objects[at.Path]; expr.Op == ir.MemberValue && tracked && len(name.Targets) == 0 {
 			// Member stores require the adapter's own complete source proof.
 			return nil, nil
 		}

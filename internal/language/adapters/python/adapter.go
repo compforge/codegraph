@@ -86,6 +86,7 @@ func Passes() pass.Plan {
 			{Name: "inference", Run: rules.Inference},
 			{Name: "references", Run: rules.References},
 		},
-		Calls: []pass.Step{{Name: "calls", Run: rules.Calls}},
+		PrepareCalls: []pass.Step{{Name: "receiver operands", Run: rules.PrepareCalls}},
+		Calls:        ir.ModuleCalls,
 	}
 }
