@@ -1278,6 +1278,48 @@ func Boot() { Apply[Sink](A{}, B{}) }
 
 ### 跨函数值流
 
+Go、JS 和 TS 都可以沿 `Main → Forward → Run` 传递同一个函数值。
+[跨文档用例](../tests/semantics/parameter_dispatch_test.go)把 `Main` 和 `Work` 放在应用目录，把 `Forward` 和 `Run` 放在 API 目录。
+
+```go
+func Main() { api.Forward(Work) }
+func Forward(f func()) { Run(f) }
+func Run(cb func()) { cb() }
+```
+
+```ts
+function Main() { Forward(Work) }
+function Forward(f: () => void) { Run(f) }
+function Run(cb: () => void) { cb() }
+```
+
+两种写法都在 `Run` 的 `cb()` 处生成一条到 `Work` 的 `speculative` 调用。
+`callable_argument` 证据指向 `Main` 写下的实参 `Work`。`Run(f)` 只是转发，不能覆盖最初的注入位置。
+Document 与 Directory 的依赖都能回查这条 Symbol 关系。若另一个调用者传入来源未知的函数，合并就会失败。
+
+#### 回调来源求解
+
+[CallbackSolver](../internal/analysis/flow/callbacks.go)从一次读取出发，按需向适配器取得一步 [CallbackSource](../internal/ir/callbacks.go)。
+适配器判断这次读取是否有效，并给出直接绑定或下一步的输入。求解器负责沿输入递归、检测循环、合并候选和确定证据位置。
+
+| 单步来源 | 求解方式 |
+|---|---|
+| `CallbackBinding` | 仓内声明提供 `constrained` 的 `callable_binding` 证据。 |
+| `CallbackForward`、`CallbackAlias` | 前者沿用全部证明。后者遇到唯一直接绑定时，把证据移到写下别名的位置。 |
+| `CallbackArguments` | 沿形参入口的 `ArgumentBinding` 按槽位读取实参。首次注入直接绑定时改为 `callable_argument`，后续转发保留原证据。明确拒绝的调用跳过，缺失实参使合并失败。 |
+| `CallbackAlternatives`、`CallbackResult` | 所有分支都要能解释。普通分支保留各自证据，[工厂结果](#返回值来源)把证据改为生产该值的调用位置和 `callable_result`。 |
+| `CallbackEmpty`、`CallbackUnknown` | 已知空可与其他候选合并。全部调用被拒绝时结果也为空。没有输入、来源未知或转发循环都会阻止整组合并。 |
+
+求解缓存只在同一批调用和写入事实内有效。Go 的读取身份含位置、直接字段所属声明和键。
+JS / TS 还区分选择路径、调用帧和是否读取初始值。检测递归时忽略不断增长的选择路径，仍区分调用帧。
+候选按输入顺序保留，直到发布时才按语言规则处理重复项。见[纯 IR 测试](../internal/analysis/flow/callbacks_test.go)。
+
+每次准入的读取消耗一步 `FlowSteps`，Go 的缓存命中免计。合并每组输入时按该组的候选个数计费。
+直接转向另一读取和改写别名位置无需合并。适配器枚举到达定义、实参或返回位置的开销另计。
+实参绑定和调用证明消耗 `Evidence`。Go 在写入前检查整组额度，JS / TS 按目标、来源位置和依据去重后逐项写入。
+
+#### 语言规则
+
 ```go
 type Job struct{ Run func() }
 func Use(job Job) { job.Run() }
@@ -1296,10 +1338,8 @@ func Start() {
 2. [实参绑定](../internal/analysis/flow/arguments.go)读取唯一绑定且置信度至少为 `constrained` 的调用。
    按被调声明和位置，把调用点登记到形参的入口定义。固定参数表要求实参数与槽位数一致。
    无法对齐的调用保留为未知输入，避免只采信其他调用方。
-3. [Go 回调分派](../internal/language/adapters/golang/callbacks.go)只处理尚无目标的调用。
-   按读取位置、字段归属和键缓存候选。转发成环或任一输入未知时保留调用缺口。
-   所有已观察到的输入都能解释时，合并为 `speculative` 候选，证据保留原始实参的位置。
-   索引与遍历消耗 `FlowSteps`，实参绑定与调用证明受 `Evidence` 限制。
+3. [Go 回调分派](../internal/language/adapters/golang/callbacks.go)检查尚有缺口的调用。
+   SDK 的调用有效性、字段归属与接收者逃逸决定哪些来源可以交给共享求解器。
 
 对结构体字段，分派按接收者的值来源追踪 `MethodResult`。选择器和 `ObjectValue` 所属的结构体声明必须一致。
 例如 `Use(Job{Run: load})` 与 `Use(Job{})` 都到达 `job.Run()`。后者省略的直接字段为零值，
@@ -1307,9 +1347,8 @@ func Start() {
 未知输入会阻止合并。调用接收者未经过参数时，稳定初始化值提供 `callable_binding` 证据。
 字段的读取关系单独指向声明。见[阶段测试](../internal/pass/pipeline/parameter_dispatch_test.go)。
 
-对于 TS / TSX，[SDK 语法投影](../internal/language/adapters/ecmascript/flow.go)在单文件提取时保留参数入口、实参表达式、对象键值和分支。
+对于 JS / TS / TSX，[SDK 语法投影](../internal/language/adapters/ecmascript/flow.go)在单文件提取时保留参数入口、实参表达式、对象键值和分支。
 checker 先选出成员声明。进入调用解析后，共享控制流和到达定义将读取关联到入口参数或稳定的初始化值。
-例如 `wrap(run)` 的函数体将形参转发给 `call(cb)`，最终 `cb()` 到 `run` 的 `callable_argument` 证据定位在最初的 `run` 实参。
 同一实现由多个位置传入时，保留每个位置。调用参数数量不匹配、展开导致位置不确定、写入来源未知、
 转发成环、任一输入来源未知时，[分派](../internal/language/adapters/ecmascript/dispatch.go)保留缺口。
 例如 `replace(box)` 通过形参改写 `run` 时，本轮分析沿实参和别名回到 `box`，

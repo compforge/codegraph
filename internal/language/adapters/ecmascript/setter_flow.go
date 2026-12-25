@@ -124,12 +124,12 @@ func (p *receiverFlow) indexSetters() error {
 				continue
 			}
 		}
-		possible, err := p.resolve(operand{SourceLocation: fn})
+		possible, err := p.callbacks.Resolve(operand{SourceLocation: fn})
 		if err != nil {
 			return err
 		}
 		for _, c := range possible {
-			write, input := setterStore(p.graph, p.path, site, c.target)
+			write, input := setterStore(p.graph, p.path, site, c.Target)
 			if input.End != 0 {
 				p.uncertain[ir.FlowVariable{Receiver: write.Variable.Receiver, Name: write.Variable.Name}] = true
 			}

@@ -9,11 +9,10 @@ import (
 
 func (c *checker) dispatchCallbacks(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	ns := &NamespaceIndex{Index: g.Index, names: g.Names}
-	r := callbackResolver{
+	r := callbackSources{
 		ctx: ctx, graph: g, applications: c.applications,
-		owners:   make(map[ir.SourceLocation]ir.Ref),
-		unsafe:   make(map[ir.SourceLocation]bool),
-		resolved: make(map[callbackRead][]ir.UseBinding),
+		owners: make(map[ir.SourceLocation]ir.Ref),
+		unsafe: make(map[ir.SourceLocation]bool),
 	}
 	for _, path := range paths {
 		f := g.Scope.Files[path]

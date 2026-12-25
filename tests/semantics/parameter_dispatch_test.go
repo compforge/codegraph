@@ -607,3 +607,68 @@ func TestTypeScriptCallableSupplement(t *testing.T) {
 		check(fresh, true)
 	}
 }
+
+// +case=Main supplies Work to Forward. Run owns the callback invocation,
+// while both dependency projections retain the original injection proof.
+// +link=component://docs/analysis.md#跨函数值流
+func TestForwardedCallbackEvidence(t *testing.T) {
+	for _, tc := range []struct{ ext, api, app, other string }{
+		{"go", `package api
+func Forward(f func()){Run(f)}
+func Run(cb func()){cb()}`, `package app
+import "example.org/api"
+func Work(){}
+func Main(){api.Forward(Work)}`, `func Other(f func()){api.Forward(f)}`},
+		{"ts", `export function Forward(f:()=>void){Run(f)}
+function Run(cb:()=>void){cb()}`, `import {Forward} from '../api/run'
+function Work(){}
+export function Main(){Forward(Work)}`, `export function Other(f:()=>void){Forward(f)}`},
+		{"js", `export function Forward(f){Run(f)}
+function Run(cb){cb()}`, `import {Forward} from '../api/run'
+function Work(){}
+export function Main(){Forward(Work)}`, `export function Other(f){Forward(f)}`},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			api, app := "api/run."+tc.ext, "app/main."+tc.ext
+			for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+				for _, unknown := range []bool{false, true} {
+					main := tc.app
+					if unknown {
+						main += "\n" + tc.other
+					}
+					g, _, err := cg.Build(t.Context(), "forward", []cg.Document{
+						{Path: api, Content: []byte(tc.api)}, {Path: app, Content: []byte(main)},
+					}, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
+					if err != nil {
+						t.Fatal(err)
+					}
+					found := 0
+					for _, edge := range g.Relations() {
+						if edge.Kind != cg.Calls || edge.Location.Path != api || tc.api[edge.Location.StartByte:edge.Location.EndByte] != "cb()" {
+							continue
+						}
+						found++
+						from, _ := g.Node(edge.Source)
+						to, _ := g.Node(edge.Target)
+						if from.Name != "Run" || to.Name != "Work" || to.Location.Path != app || edge.Confidence != cg.Speculative || len(edge.Evidence) != 1 {
+							t.Fatalf("%s: %s -> %s %+v", level, from.Name, to.Name, edge)
+						}
+						proof := edge.Evidence[0]
+						at := proof.Location
+						if proof.Basis != "callable_argument" || at == nil || at.Path != app || at.StartByte != strings.LastIndex(main, "Work") || main[at.StartByte:at.EndByte] != "Work" {
+							t.Fatalf("%s: %+v at %+v", level, proof, at)
+						}
+						checkDependencyEvidence(t, g, edge.ID)
+					}
+					want := 0
+					if !unknown && level != cg.O0 {
+						want = 1
+					}
+					if found != want {
+						t.Fatalf("%s unknown=%v: got %d calls, want %d", level, unknown, found, want)
+					}
+				}
+			}
+		})
+	}
+}
