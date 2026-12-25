@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"context"
 	"iter"
 	"maps"
 	"slices"
@@ -22,6 +23,59 @@ type View struct {
 
 func (g *Graph) View() View {
 	return View{index: g.Index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+}
+
+// Retain keeps a completed view beyond the lifetime of its compilation.
+// +spec=Share immutable results, but never retain the working index or
+// mutate a file that the builder may reuse for a later snapshot.
+// +link=component://docs/ir.md#事实的生命周期
+func (v View) Retain(ctx context.Context) (View, error) {
+	x := v.index
+	out := &Index{
+		Files:       make(map[string]Facts, len(x.Files)),
+		Entities:    x.Entities,
+		Edges:       x.Edges,
+		Occurrences: x.Occurrences,
+		groups:      x.groups,
+	}
+	for path, f := range x.Files {
+		if err := ctx.Err(); err != nil {
+			return View{}, err
+		}
+		out.Files[path] = f.viewFacts()
+	}
+	if err := ctx.Err(); err != nil {
+		return View{}, err
+	}
+	v.index = out
+	return v, nil
+}
+
+// Preserve the same syntax and original ordinals as fileRecord. Even a
+// single slice into a full syntax table would keep its extensions alive.
+func (f Facts) viewFacts() Facts {
+	out := Facts{
+		Path: f.Path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink,
+		Source: f.Source, LineStarts: f.LineStarts, Manifest: f.Manifest,
+		DeclarationGroups: f.DeclarationGroups, ResourceReferences: f.ResourceReferences,
+		Declarations:  make([]Declaration, len(f.Declarations)),
+		Calls:         make([]Call, len(f.Calls)),
+		References:    make([]Reference, len(f.References)),
+		TypeRelations: make([]TypeRelation, len(f.TypeRelations)),
+	}
+	for i, d := range f.Declarations {
+		out.Declarations[i] = Declaration{Kind: d.Kind, Parent: d.Parent, Callable: d.Callable}
+	}
+	for i, c := range f.Calls {
+		out.Calls[i] = Call{Name: c.Name, Receiver: c.Receiver, Span: c.Span}
+	}
+	for i, r := range f.References {
+		out.References[i] = Reference{Name: r.Name, Receiver: r.Receiver, Kind: r.Kind, Span: r.Span}
+	}
+	for i, h := range f.TypeRelations {
+		out.TypeRelations[i] = TypeRelation{Name: h.Name, Module: h.Module, Kind: h.Kind, Span: h.Span}
+	}
+	return out
 }
 
 func detached[T any](p *T) *T {

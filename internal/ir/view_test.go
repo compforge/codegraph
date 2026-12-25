@@ -1,11 +1,56 @@
 package ir
 
 import (
+	"context"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/pkg"
 )
+
+// +case=A retained view keeps exactly the syntax of the durable artifact.
+// Neither retaining nor publishing may erase the original file's analysis inputs.
+// +link=component://docs/ir.md#事实的生命周期
+func TestRetainedView(t *testing.T) {
+	g := mergedGraph(t)
+	const path = "types.ts"
+	f := g.Index.Files[path]
+	f.Source = []byte("run()")
+	f.LineStarts = LineStarts(f.Source)
+	f.Language = "typescript"
+	f.Values = &ValueFlow{}
+	f.Lexical = &SymbolTable{}
+	f.Calls = []Call{{Name: "run", Span: Span{End: 5}, Targets: []CallTarget{{Name: "run"}}}}
+	f.TypeRelations = []TypeRelation{{Name: "Item", Module: "lib", Kind: "extends", Basis: "syntax"}}
+	f.ResourceReferences = []ResourceReference{{Name: "page"}}
+	g.Index.Files[path] = f
+	g.Index.Reaching = map[string]ReachingDefinitions{path: {}}
+	borrowed := g.View()
+	record := borrowed.fileRecord(path)
+	want, err := record.facts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := borrowed.Retain(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.index == g.Index || got.index.Reaching != nil || got.index.edgeIDs != nil {
+		t.Fatal("retained analysis indexes")
+	}
+	if !reflect.DeepEqual(got.index.Files[path], want) || !reflect.DeepEqual(got.fileRecord(path), record) {
+		t.Fatal("retained view and artifact disagree")
+	}
+	if !reflect.DeepEqual(g.Index.Files[path], f) || len(f.Calls[0].Targets) != 1 || f.Declarations[0].Name != "Item" {
+		t.Fatal("retaining a view changed cached facts")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if v, err := borrowed.Retain(ctx); err != context.Canceled || v.index != nil {
+		t.Fatalf("canceled retention returned view=%t err=%v", v.index != nil, err)
+	}
+}
 
 // +case=A consumer can change every nested result it receives without
 // changing a later consumer's target, source spelling or proof.

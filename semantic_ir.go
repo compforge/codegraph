@@ -52,7 +52,7 @@ func Compile(ctx context.Context, snapshot string, documents []Document, opts Op
 	if err != nil {
 		return nil, err
 	}
-	return pending.finish(ctx)
+	return pending.snapshot(ctx)
 }
 
 func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pendingAnalysis, error) {

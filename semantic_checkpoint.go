@@ -70,7 +70,7 @@ func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
 	}
 	g.Scope.DocumentTags = h.Metadata.Input.DocumentTags
 	pending := pendingAnalysis{graph: g, limits: limits, input: h.Metadata.Input}
-	return pending.finish(ctx)
+	return pending.snapshot(ctx)
 }
 
 func (h checkpointHeader) check() error {

@@ -109,6 +109,13 @@ export function render(
 				}
 			}
 			expected := publicationBytes(t, want, s.view)
+			direct, err := s.Publish(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(expected, publicationBytes(t, direct, s.view)) {
+				t.Fatal("retained SemanticIR and immediate Build published different graphs")
+			}
 			check := func(data []byte) {
 				t.Helper()
 				got := runIRChild(t, "publish", data)

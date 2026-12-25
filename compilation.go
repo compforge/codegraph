@@ -131,6 +131,20 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	return &pendingAnalysis{graph: g, limits: config.Limits, input: input}, nil
 }
 
+// Compile and ResumeSemanticIR return long-lived results. Build publishes
+// immediately and can borrow the working index for that one operation.
+func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
+	s, err := a.finish(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.view, err = s.view.Retain(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
