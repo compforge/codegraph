@@ -38,9 +38,11 @@ class Box:
         self.assertEqual(
             content[run["nameSite"]["start"] : run["nameSite"]["end"]], b"run"
         )
-        self.assertTrue(
-            content[run["span"]["start"] : run["span"]["end"]].endswith(b"# trailing")
-        )
+        # CPython ends both nested definitions at the last code token.
+        box = declarations[result["symbols"]["src/model.py:Box"][0]]
+        end = content.index(b"  # trailing")
+        self.assertEqual(run["span"]["end"], end)
+        self.assertEqual(box["span"]["end"], end)
         refs = result["oracle"]["references"].values()
         use = next(r for r in refs if r["name"] == "café")
         self.assertEqual(

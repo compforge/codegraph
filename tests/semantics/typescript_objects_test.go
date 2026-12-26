@@ -449,3 +449,63 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 		})
 	}
 }
+
+// +case=An optional field has a stable declaration even when absent at runtime.
+// Reading its value cannot prove a write or a callback implementation.
+// +link=component://docs/languages.md#联合与交叉类型
+func TestOptionalPropertyReads(t *testing.T) {
+	const model = `export interface Options { label?: string; notify?: () => void }
+export interface Other { label?: string }
+export const defaults: Options = {}`
+	const app = `import type {Options, Other} from "../model/options"
+export function run(o: Options, either: Options | Other) {
+  const first = o.label
+  const second = o["label"]
+  const callback = o.notify
+  o.notify?.()
+  o.label = "new"
+  return [first, second, callback, either.label]
+}`
+	const js = `import {defaults} from "../model/options"
+export function title() { return defaults.label }`
+	docs := []cg.Document{
+		{Path: "model/options.ts", Content: []byte(model)},
+		{Path: "app/use.ts", Content: []byte(app)},
+		{Path: "app/title.js", Content: []byte(js)},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, _, err := cg.Build(t.Context(), "optional-reads", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		type site struct {
+			path string
+			at   int
+		}
+		want := map[site]string{
+			{"app/use.ts", strings.Index(app, "label")}:   "label",
+			{"app/use.ts", strings.Index(app, `"label"`)}: "label",
+			{"app/use.ts", strings.Index(app, "notify")}:  "notify",
+			{"app/title.js", strings.Index(js, "label")}:  "label",
+		}
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Reads && edge.Kind != cg.Writes && edge.Kind != cg.Calls {
+				continue
+			}
+			n, _ := g.Node(edge.Target)
+			if n.Name != "label" && n.Name != "notify" {
+				continue
+			}
+			at := site{edge.Location.Path, edge.Location.StartByte}
+			if edge.Kind != cg.Reads || edge.Confidence != cg.Constrained || n.Name != want[at] ||
+				n.NameLocation == nil || n.NameLocation.Path != "model/options.ts" || n.NameLocation.StartByte != strings.Index(model, n.Name) {
+				t.Fatalf("%s unexpected %s: %+v", level, n.QualifiedName, edge)
+			}
+			checkDependencyEvidence(t, g, edge.ID)
+			delete(want, at)
+		}
+		if len(want) > 0 {
+			t.Errorf("%s missing %v", level, want)
+		}
+	}
+}

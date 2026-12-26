@@ -306,7 +306,10 @@ Scope/Binding 区分签名表达式与函数体：参数类型、默认值、返
 函数体内的 `global` 将读写重定向到模块，`nonlocal` 指向最近的外层函数绑定。
 先收集作用域内的绑定，再处理指令，允许外层赋值位于内层函数定义之后。
 捕获仍指向同一份外层存储。动态重绑定和执行顺序不在这个模型中。
-实例首参数、显式类型及局部实例初始化可定位类方法；类构造调用指向 Class。
+实例首参数、显式类型及局部实例初始化可定位类方法。类构造调用指向 Class。
+无装饰器的实例方法中，未标注且未被重新赋值的首个位置参数按所属类推导类型，参数名可以自定。
+[传递绑定方法](../tests/semantics/python_sdk_flow_test.go)时，`submit(worker.run)` 对 `run` 产生 `reads`。
+直接调用 `worker.run()` 复用同一次成员选择，依据为 `receiver_binding`，继承的方法仍用 `inherited_method`。
 函数形参的具名类型在签名位置绑定，可引用本地类、导入别名或模块别名下的类；缺少该类的源码时保留调用诊断。
 接收者未知时仅在同模块按方法名提出候选，运行时 MRO 不在查找模型内。
 
@@ -542,6 +545,10 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 |---|---|
 | `A & B` | 收集提供该操作的组成类型的声明。例如 `Client & { close(): void }` 可同时访问 `Client` 的成员和 `close`。 |
 | `A \| B` | 所有分支都必须支持本次操作。只有一方声明的成员需进一步收窄才能使用。 |
+
+对于非联合、非交叉的接收者，若 checker 将读取唯一定位到显式声明的[可选属性](../tests/semantics/typescript_objects_test.go)，
+`options.label` 和 `options["label"]` 可产生 `constrained` 的 `reads`。这一依据只说明属性的声明位置，
+无法保证运行时一定有值，也不用于推导写入或回调目标。JavaScript 读取 TypeScript 导出的对象时沿用此规则。
 
 默认适配器可为 `x.id` 保留多个[普通属性来源](../internal/language/adapters/ecmascript/tsprogram/tscall_properties.go)。
 各分支的 `id` 都须是必选、不可调用且可定位的仓内属性。写入 `x.id = value` 还要求每个属性都可写且能接受 `value`。

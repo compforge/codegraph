@@ -345,3 +345,50 @@ func TestPythonSDKNamedValueOverwritten(t *testing.T) {
 		})
 	}
 }
+
+// +case=Passing a bound method reads the method without invoking it.
+// Only the original instance parameter supplies the implicit receiver.
+// +link=component://docs/languages.md#python
+func TestPythonBoundMethodReads(t *testing.T) {
+	const src = `from lib.base import Base
+class Worker(Base):
+    def start(worker, submit):
+        submit(worker.run)
+        submit(target=worker.stop)
+    def stop(self): pass
+    def changed(self, other):
+        self = other
+        return self.stop
+    @staticmethod
+    def detached(self):
+        return self.stop
+`
+	docs := []cg.Document{
+		{Path: "app/main.py", Content: []byte(src)},
+		{Path: "lib/base.py", Content: []byte("class Base:\n    def run(self): pass\n")},
+	}
+	g, _, err := cg.Build(t.Context(), "callbacks", docs, cg.Options{Admission: cg.AnalysisAdmission()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{strings.Index(src, "run"): "Base.run", strings.Index(src, "stop"): "Worker.stop"}
+	for _, edge := range g.Relations() {
+		if edge.Location.Path != "app/main.py" || edge.Kind != cg.Reads && edge.Kind != cg.Calls {
+			continue
+		}
+		n, _ := g.Node(edge.Target)
+		if n.Kind != cg.Method {
+			continue
+		}
+		if edge.Kind != cg.Reads || edge.Confidence != cg.Constrained || n.QualifiedName != want[edge.Location.StartByte] {
+			t.Fatalf("unexpected %s: %+v", n.QualifiedName, edge)
+		}
+		if n.Name == "run" {
+			checkDependencyEvidence(t, g, edge.ID)
+		}
+		delete(want, edge.Location.StartByte)
+	}
+	if len(want) > 0 {
+		t.Errorf("missing %v", want)
+	}
+}

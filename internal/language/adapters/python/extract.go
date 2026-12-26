@@ -181,8 +181,6 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 				if hint, ok := d.annotation(a.Annotation); ok {
 					b.Hints = []ir.CallTarget{hint}
 				}
-			} else if a.Annotation == nil && a == receiver {
-				b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: d.f.Declarations[owner].Name}}
 			}
 			// +spec=An annotation describes the entry value. Once Gopy
 			// reports another store, only reaching writes can prove its type.
@@ -194,6 +192,14 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 					}
 				}
 				b.Hints = nil
+			} else if a == receiver && a.Annotation == nil {
+				// +spec=An unchanged instance parameter supplies the same type
+				// for a bound method read and a call. Resolve the class at its
+				// definition, outside the method's local scope.
+				// +link=component://docs/languages.md#python
+				class := d.f.Declarations[owner]
+				valueFlow(d.f).Values[at] = ir.ValueExpr{Op: ir.NamedType, Name: class.Name, Input: class.NameSpan}
+				b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: class.Name}}
 			}
 			d.layout.Add(b)
 			s.Target.Children = append(s.Target.Children, Expression{Kind: "identifier", Text: a.Arg, Span: at})
