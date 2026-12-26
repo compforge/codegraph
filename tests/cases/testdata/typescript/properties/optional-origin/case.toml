@@ -1,4 +1,4 @@
-description = "Read an optional property through a composite type only when it has one declared origin"
+description = "Track reads and checked assignments to optional fields with a single declared origin"
 
 [[relations]]
 source = "app/main.ts#title"
@@ -69,10 +69,48 @@ targets = []
 source = "app/main.ts#update"
 kind = "writes"
 expression = "label"
-targets = []
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
 
 [[relations]]
 source = "app/main.ts#update"
 kind = "calls"
 expression = "job.notify?.()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#bracket"
+kind = "writes"
+expression = '"label"'
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#invalid"
+kind = "writes"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#frozen"
+kind = "writes"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#unchecked"
+kind = "writes"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#replace"
+kind = "writes"
+expression = "notify"
+targets = []
+
+[[relations]]
+source = "app/main.ts#compound"
+kind = "writes"
+expression = "label"
 targets = []

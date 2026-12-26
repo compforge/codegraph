@@ -570,6 +570,11 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 例如 [Job 和 Task](../tests/cases/testdata/typescript/properties/optional-origin/) 分别通过交叉类型引入同一份 `Options.label`，
 因此从 `Job` 或 `Job | Task` 读取 `label` 都能找到该声明。JavaScript 读取 TypeScript 导出的对象时沿用此规则。
 
+对显式声明的可选数据字段，`job.label = "done"` 和 `job["label"] = "done"` 可以产生 `constrained` 的 `writes`。
+默认 checker 须在非联合接收者上定位到唯一可写的仓内声明，并确认右值类型可赋给该字段。
+只读字段、映射产生的可选键、回调字段、复合赋值以及类型为 `any` 或 `unknown` 的右值保留缺口。
+写入关系只记录这次赋值的目标，后续读取仍需独立判断值是否存在。
+
 映射类型中的可选属性也能保留字段来源。例如在 `Partial<Job>` 上读取 `label`，或在
 `Readonly<Partial<Pick<Job, "size">>>` 上读取原本必选的 `size`，checker 必须将映射属性和原始符号
 关联到同一个字段声明。仓内字段产生 `constrained` 的 `reads`，依赖声明只提供外部来源。
