@@ -20,13 +20,15 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Project describes supplemental files outside the admitted snapshot.
-// Files and Roots use paths relative to /node_modules. Paths provides
-// TypeScript import mappings relative to /src, the admitted source tree.
-type Project struct {
-	Files map[string]string   `json:"files"`
-	Roots []string            `json:"roots"`
-	Paths map[string][]string `json:"paths"`
+// Project owns the virtual checker inputs for one snapshot.
+type Project pkg.TypeScriptProject
+
+func (p Project) Clone() Project {
+	out := Project{Files: maps.Clone(p.Files), Roots: slices.Clone(p.Roots), Paths: maps.Clone(p.Paths)}
+	for name, targets := range p.Paths {
+		out.Paths[name] = slices.Clone(targets)
+	}
+	return out
 }
 
 func validPath(name string) bool {

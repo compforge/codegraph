@@ -45,6 +45,7 @@ type ResolutionContext struct {
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
 	External               map[string]ExternalUses
+	TypeScriptProject      *pkg.TypeScriptProject
 	TypeScriptProvider     pkg.ReceiverProvider
 	TypeScriptDeclarations *pkg.TypeScriptDeclarations
 	GoModules              map[string]string

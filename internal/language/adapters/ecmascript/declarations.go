@@ -5,12 +5,44 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/pkg"
 )
+
+// CopyProject accepts only type evidence. Runtime sources must be admitted
+// as Documents to participate in repository bindings.
+// +link=component://docs/languages.md#声明环境
+func CopyProject(src *pkg.TypeScriptProject, limit int) (*pkg.TypeScriptProject, int, error) {
+	cost := len(src.Files) + len(src.Roots) + len(src.Paths)
+	for _, targets := range src.Paths {
+		cost += len(targets)
+	}
+	if cost > limit {
+		return nil, 0, fmt.Errorf("%w: TypeScript project", pkg.ErrBuildBudget)
+	}
+	for name := range src.Files {
+		if !fs.ValidPath(name) || strings.ContainsRune(name, '\\') ||
+			(path.Base(name) != "package.json" && !declarationFile(name)) {
+			return nil, 0, fmt.Errorf("invalid TypeScript declaration file %q", name)
+		}
+	}
+	for _, name := range src.Roots {
+		if _, ok := src.Files[name]; !ok || !declarationFile(name) {
+			return nil, 0, fmt.Errorf("invalid TypeScript declaration root %q", name)
+		}
+	}
+	out := pkg.TypeScriptProject(tsprogram.Project(*src).Clone())
+	return &out, cost, nil
+}
+
+func declarationFile(name string) bool {
+	return strings.HasSuffix(name, ".d.ts") || strings.HasSuffix(name, ".d.mts") || strings.HasSuffix(name, ".d.cts")
+}
 
 // CopyDeclarations validates and freezes the caller's declaration snapshot.
 // Recursive types refer to IDs, so checking the finite inventory is sufficient.

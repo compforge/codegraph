@@ -8,6 +8,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+type TypeScriptProject = pkg.TypeScriptProject
 type TypeScriptDeclarations = pkg.TypeScriptDeclarations
 type DeclarationMembers = pkg.DeclarationMembers
 type DeclarationProjection = pkg.DeclarationProjection

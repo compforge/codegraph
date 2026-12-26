@@ -1,5 +1,15 @@
 package pkg
 
+// TypeScriptProject supplies dependency declarations and package manifests
+// to the in-memory checker. These files cannot become graph endpoints.
+// Files and Roots use paths relative to /node_modules. Paths provides
+// TypeScript import mappings relative to /src, the admitted source tree.
+type TypeScriptProject struct {
+	Files map[string]string   `json:"files"`
+	Roots []string            `json:"roots"`
+	Paths map[string][]string `json:"paths"`
+}
+
 // TypeScriptDeclarations describes an optional snapshot-local library.
 // It contains no graph endpoints. Root limits visibility to a directory
 // (empty or "." for the whole snapshot).
