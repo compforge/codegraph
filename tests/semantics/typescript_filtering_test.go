@@ -155,3 +155,36 @@ export function test(plan:Plan){return !!plan.option && plan.option.label}`
 	checkModelCalls(t, model, "", `import type {Item} from "../model/items"
 export function run(x:Item|undefined,flag:boolean){if(x && (!x.hint || flag)) x.save()}`, []string{"Item.save"})
 }
+
+// +case=An optional tag can rule out a nullish receiver without proving
+// which of several object types supplied it. Later writes still count.
+// +link=component://docs/languages.md#联合类型的条件收窄
+func TestOptionalReceiverGuards(t *testing.T) {
+	const model = `export interface Item { kind?: "item"; name: string; save(): void }
+export interface Other { kind?: "other"; name: string; save(): void }`
+	const use = `import type {Item, Other} from "./model"
+export function nested(box: { value?: Item }) {
+  if (!box.value?.kind) return
+  return box.value.name
+}
+export async function load(source: Promise<Item | null>) {
+  const result = await source
+  if (result?.kind) return result.name
+}
+export function variant(choice?: Item | Other) {
+  if (choice?.kind === "item") return choice.name
+}
+export function replaced(item?: Item) {
+  if (!item?.kind) return
+  item = undefined
+  return item.name
+}`
+	checkMemberReads(t, model, use, "name", map[string]string{
+		"box.value.name": "Item.name",
+		"result.name":    "Item.name",
+	}, cg.Constrained)
+	const head = `import type {Item, Other} from "../model/items"
+export function run(item?: Item, choice?: Item | Other) {`
+	checkModelCalls(t, model, "", head+`if (item?.kind) item.save()}`, []string{"Item.save"})
+	checkModelCalls(t, model, "", head+`if (choice?.kind === "item") choice.save()}`, nil)
+}

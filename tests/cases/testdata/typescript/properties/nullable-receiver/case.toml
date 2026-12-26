@@ -1,0 +1,39 @@
+description = "Keep the declared receiver when checking an optional field rules out null and undefined"
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "seat"
+targets = ["model/ticket.ts#Ticket.seat"]
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "zone"
+targets = ["model/ticket.ts#Ticket.zone"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#assigned"
+kind = "reads"
+expression = "seat"
+targets = ["model/ticket.ts#Ticket.seat"]
+
+[[relations]]
+source = "app/main.ts#assigned"
+kind = "reads"
+expression = '"seat"'
+targets = ["model/ticket.ts#Ticket.seat"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#lookup"
+kind = "reads"
+expression = "seat"
+targets = ["model/ticket.ts#Ticket.seat"]
+
+[[relations]]
+source = "app/main.ts#lookup"
+kind = "reads"
+expression = "zone"
+targets = []
