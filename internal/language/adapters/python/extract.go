@@ -663,18 +663,25 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		case nil:
 			e.Kind = "none"
 		case string:
-			e.Kind = "string"
 			if strings.ContainsAny(d.text(e.Span), "\r\n") {
 				e.Kind = "unknown"
+			} else {
+				e.Kind, e.Text = "string", v
 			}
+			return e
 		case bool:
 			e.Kind = "false"
 			if v {
 				e.Kind = "true"
 			}
 		}
-		if e.Kind != "unknown" {
-			e.Text = d.text(e.Span)
+		e.Text = d.text(e.Span)
+	case *ast.BinOp:
+		switch n.Op {
+		case ast.Div:
+			e.Kind, e.Text = "binary_operator", "/"
+		case ast.Add:
+			e.Kind, e.Text = "binary_operator", "+"
 		}
 	case *ast.Compare:
 		if len(n.Ops) == 1 {
