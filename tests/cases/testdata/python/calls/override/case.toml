@@ -1,0 +1,14 @@
+description = "An override hides the inherited method"
+diagnostics = []
+
+[[symbols]]
+name = "main.py#Child.run"
+kind = "Method"
+
+[[relations]]
+source = "main.py#Child.entry"
+kind = "calls"
+expression = "self.run()"
+targets = ["main.py#Child.run"]
+basis = "receiver_binding"
+confidence = "constrained"

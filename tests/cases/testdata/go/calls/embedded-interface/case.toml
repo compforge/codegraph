@@ -1,0 +1,14 @@
+description = "Resolve a method through two embedded interfaces"
+diagnostics = []
+
+[[symbols]]
+name = "main.go#Base.Run"
+kind = "Method"
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "c.Run()"
+targets = ["main.go#Base.Run"]
+basis = "inherited_method"
+confidence = "constrained"

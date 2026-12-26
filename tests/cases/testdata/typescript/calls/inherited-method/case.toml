@@ -1,0 +1,14 @@
+description = "Resolve the inherited method in TS"
+diagnostics = []
+
+[[symbols]]
+name = "main.ts#Base.run"
+kind = "Method"
+
+[[relations]]
+source = "main.ts#entry"
+kind = "calls"
+expression = "c.run()"
+targets = ["main.ts#Base.run"]
+basis = "inherited_method"
+confidence = "constrained"

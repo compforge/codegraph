@@ -1,0 +1,8 @@
+description = "A cycle cannot supply a missing method"
+diagnostics = ["dynamic_call"]
+
+[[relations]]
+source = "main.ts#entry"
+kind = "calls"
+expression = "a.missing()"
+targets = []

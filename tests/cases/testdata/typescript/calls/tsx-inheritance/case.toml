@@ -1,0 +1,14 @@
+description = "Resolve the inherited method in TSX"
+diagnostics = []
+
+[[symbols]]
+name = "main.tsx#Base.run"
+kind = "Method"
+
+[[relations]]
+source = "main.tsx#Child.entry"
+kind = "calls"
+expression = "this.run()"
+targets = ["main.tsx#Base.run"]
+basis = "inherited_method"
+confidence = "constrained"

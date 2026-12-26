@@ -1,0 +1,27 @@
+description = "A re-export preserves both the import path and the original declaration"
+diagnostics = []
+
+[[relations]]
+source = "app/main.js#start"
+kind = "calls"
+expression = "run()"
+targets = ["lib/work.js#work"]
+
+[[relations]]
+source = "app/main.js#load"
+kind = "reads"
+expression = "run"
+targets = ["lib/work.js#work"]
+
+[[documents]]
+source = "app/main.js"
+target = "api/index.js"
+
+[[directories]]
+source = "api"
+target = "lib"
+
+[[directories]]
+source = "lib"
+target = "app"
+absent = true

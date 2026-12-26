@@ -1,0 +1,14 @@
+description = "Resolve the inherited method in JS"
+diagnostics = []
+
+[[symbols]]
+name = "main.js#Base.run"
+kind = "Method"
+
+[[relations]]
+source = "main.js#Child.entry"
+kind = "calls"
+expression = "this.run()"
+targets = ["main.js#Base.run"]
+basis = "inherited_method"
+confidence = "constrained"

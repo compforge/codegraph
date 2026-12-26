@@ -138,6 +138,12 @@ func main() {
 Output: `Entry`. Successful construction may still report local analysis gaps; callers decide
 which gaps matter to their task. More executable examples are in [example_test.go](example_test.go).
 
+## Language cases
+
+Run `make test-cases` to check small source projects with the public graph API.
+Use `make test-cases CASE=go/calls` to focus on one feature. See the
+[case guide](tests/cases/README.md) for examples and the assertion format.
+
 ## Evaluate coverage
 
 Run `make setup-typescript-corpus` once, then `make eval` to compare pinned Go, Python and TypeScript

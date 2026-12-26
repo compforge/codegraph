@@ -1,0 +1,18 @@
+description = "Keep both declarations from independent bases"
+diagnostics = []
+
+[[symbols]]
+name = "main.py#A.run"
+kind = "Method"
+
+[[symbols]]
+name = "main.py#B.run"
+kind = "Method"
+
+[[relations]]
+source = "main.py#Child.entry"
+kind = "calls"
+expression = "self.run()"
+targets = ["main.py#A.run", "main.py#B.run"]
+basis = "inherited_method"
+confidence = "constrained"

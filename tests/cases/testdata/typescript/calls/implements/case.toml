@@ -1,0 +1,7 @@
+description = "An implements clause supplies no method body"
+
+[[relations]]
+source = "main.ts#Child.entry"
+kind = "calls"
+expression = "this.run()"
+targets = []
