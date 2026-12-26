@@ -12,17 +12,17 @@ func ModuleEntity(root, name string) ir.Entity {
 	return ir.Entity{Ref: ir.SyntheticRef(string(data)), Kind: "Module", Name: name, QualifiedName: name, Language: "go"}
 }
 
-// ManifestResolution applies supplied source declarations before organization
+// ConfigureModules applies supplied source declarations before organization
 // and binding. It copies context so another build or old Graph cannot be changed.
 // +spec=`A supplied go.mod declaration wins over conflicting caller hints, with a diagnostic`
-func ManifestResolution(scope ir.BuildScope) (ir.ResolutionContext, []ir.Gap) {
-	resolution := scope.Resolution.WithGoModule(scope.Module)
+func ConfigureModules(scope *ir.BuildScope, paths []string) []ir.Gap {
+	resolution := &scope.Resolution
 	modules := make(map[string]string, len(resolution.GoModules))
 	for root, name := range resolution.GoModules {
 		modules[root] = name
 	}
 	var gaps []ir.Gap
-	for _, p := range scope.Names {
+	for _, p := range paths {
 		f := scope.Files[p]
 		if f.Manifest == nil || f.Manifest.Format != "gomod" || f.Manifest.Name == "" {
 			continue
@@ -34,5 +34,5 @@ func ManifestResolution(scope ir.BuildScope) (ir.ResolutionContext, []ir.Gap) {
 		modules[root] = name
 	}
 	resolution.GoModules = modules
-	return resolution, gaps
+	return gaps
 }

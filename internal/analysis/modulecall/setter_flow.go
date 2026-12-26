@@ -16,7 +16,7 @@ func SetterStore(g *ir.Graph, path string, site Span, ref ir.Ref) (ir.FlowVariab
 		return none, Span{}
 	}
 	name := owner.Declarations[ref.Declaration].NameSpan
-	slots, ok := g.ModuleCalls.Objects[ref.Path].Setters[name]
+	slots, ok := g.CallInputs.Modules.Objects[ref.Path].Setters[name]
 	if !ok || owner.Values.Reassigned[name] {
 		return none, Span{}
 	}

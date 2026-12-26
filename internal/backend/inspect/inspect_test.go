@@ -23,7 +23,7 @@ func TestAtNestedUses(t *testing.T) {
 		Calls:      []ir.Call{{Name: "π", Span: outer}, {Name: "fn", Span: inner}},
 		References: []ir.Reference{{Name: "fn", Span: name}},
 	}
-	v := (&ir.Graph{Index: ir.NewIndex(map[string]ir.Facts{path: f}), Uses: map[string][]ir.Use{path: {
+	v := (&ir.Result{Index: ir.NewIndex(map[string]ir.Facts{path: f}), Uses: map[string][]ir.Use{path: {
 		{UseSite: ir.UseSite{Form: pkg.Calls, Owner: -1}},
 		{UseSite: ir.UseSite{Form: pkg.Calls, Ordinal: 1, Owner: -1}},
 		{UseSite: ir.UseSite{Form: ir.CallTargetUse, Owner: -1}},
@@ -60,7 +60,7 @@ func TestAtCoincidentUses(t *testing.T) {
 	f := ir.Facts{Path: path, Source: []byte("load()"), ResourceReferences: []ir.ResourceReference{
 		{Name: "first", Span: span}, {Name: "second", Span: span}, {Name: "third", Span: span},
 	}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{path: f}, ""), ir.Limits{})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{path: f}), ir.Limits{})
 	for i, code := range []string{"resource_not_loaded", "unresolved_resource", ""} {
 		u := ir.Use{UseSite: ir.UseSite{Form: pkg.UsesResource, Ordinal: i, Owner: -1}}
 		if code != "" {

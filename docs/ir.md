@@ -1,7 +1,7 @@
 # Semantic IR
 
 [Semantic IR](compiler.md#编译阶段与术语) 是本轮语义分析产生的程序表示。它的图结构称为 Semantic Graph，
-由 `ir.Graph` 承载。例如跨文件转导出可以指向一份外部声明摘要。这个来源能帮助推导调用结果，
+编译中的工作图为 `ir.Graph`，供后端读取的结果由 `ir.Result` 承载。例如跨文件转导出可以指向一份外部声明摘要。这个来源能帮助推导调用结果，
 即使公共图中没有对应的外部声明节点。
 
 [IR 包](../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](pass.md) 约定何时能读取这些事实，
@@ -13,7 +13,9 @@
 |---|---|---|
 | [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
-| [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、分析计划、控制流、类型推导和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.CallInputs`](../internal/ir/call_plan.go) | 编译单元的调用操作序列、检查器证据与模块操作数 | 可以跨检查点，完成分析后释放 |
+| [`ir.Result`](../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | `ir.View` | 本轮语义索引的只读视图，供[位置查询](backend.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
@@ -108,8 +110,8 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 类型层次建立时已为显式继承和实现子句生成 `Use` 和结构边。此时调用、引用和资源尚未生成 `Use`，
 也没有最终的导航记录。不能根据 `Use` 是否为空判断阶段。
 
-[`resolutionRecord`](../internal/ir/call_checkpoint.go) 保存[编译单元和调用策略](../internal/ir/call_plan.go)、
-名称和函数值绑定、显式类型子句的边序号，以及 [Go](../internal/ir/go_calls.go) 和[模块语言](../internal/ir/module_calls.go)的调用操作数。
+[`resolutionRecord`](../internal/ir/call_checkpoint.go) 保存[编译单元和调用操作序列](../internal/ir/call_plan.go)、
+名称和函数值绑定、显式类型子句的边序号，以及[经过类型检查的应用](../internal/ir/checked_calls.go)和[模块语言](../internal/ir/module_calls.go)的调用操作数。
 按边序重建成员索引时，只有原类型层次中的子句可以参与基类查找。保存的工作量区分绑定证明、边证据、类型步数和数据流步数。
 文档标签随发布输入保存，恢复实参绑定前交回分析作用域，以区分测试代码与生产代码。
 

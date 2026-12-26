@@ -9,7 +9,7 @@ import (
 
 // Loaded records have not passed through the producers that normally guarantee
 // valid source ranges and table indexes. Check them before exposing the View.
-func (g *Graph) verifyArtifact(ctx context.Context) error {
+func (g *Result) verifyArtifact(ctx context.Context) error {
 	x := g.Index
 	for path, f := range x.Files {
 		if err := ctx.Err(); err != nil {

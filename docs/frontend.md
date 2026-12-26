@@ -4,6 +4,20 @@
 以 [`item.save()`](compiler.md#追踪一次方法调用) 为例，前端记录 `item` 在哪里声明、接收者和方法名的范围、调用所属函数。
 `save` 最终指向哪个跨文件声明，要等[语义分析](analysis.md)结合本轮材料才能确定。
 
+## 快照准备
+
+提取的 Facts 只依赖一份文档。[快照准备](../internal/language/scope.go)在材料准入后执行一次，
+按照注册表的 `CompileAs` 将方言归入同一编译单元。单元的路径按文件名排序，原文档保留自己的语言标识。
+例如只有一个 `.js` 文件时，也会使用 ECMAScript 适配器，且无需创建 Go 包索引或 Python 模块索引。
+
+1. 所有单元先执行 `Configure`。例如 [go.mod](../internal/language/adapters/golang/manifest.go) 声明覆盖调用方的冲突提示并保留诊断。O0 也需要这些信息来组织声明。
+2. O1 和 O2 再按单元执行 `Prepare`。适配器可读取全部已接纳材料，为本单元的文件准备绑定环境。
+   [Go](../internal/language/adapters/golang/scope.go) 遇到跨文件遮蔽时复制受影响的引用表，
+   [Python](../internal/language/adapters/python/scope.go) 判断模块来源，
+   [ECMAScript](../internal/language/adapters/ecmascript/scope.go) 根据项目配置解析导入。
+3. [编译输入](../internal/pass/pass.go)携带本轮作用域及每个单元的路径、组织规则和分析步骤。
+   参与预算计数、组织和绑定的文档来自同一次分组。快照环境随本轮编译释放。
+
 ## 解析与提取
 
 [Builder 的材料准入](admission.md#材料准入)先决定哪些文件可以提供证据。[Extractor](../extractor.go)管理缓存和解析任务。

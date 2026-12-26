@@ -30,6 +30,6 @@ func Passes() pass.Plan {
 			{Name: "references", Run: c.references},
 		},
 		PrepareCalls: []pass.Step{{Name: "prepare Go calls", Run: c.prepareCalls}},
-		Calls:        ir.GoCalls,
+		Calls:        []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks},
 	}
 }

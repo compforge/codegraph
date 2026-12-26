@@ -7,6 +7,26 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// Input is the complete front-end contribution for a single compilation.
+// +spec=The pipeline needs neither a registry nor the original file dialects.
+// +link=component://docs/compiler.md#模型与职责
+type Input struct {
+	Scope ir.BuildScope
+	Plan  ir.AnalysisPlan
+	Units []Unit
+}
+
+type Unit struct {
+	Name      string
+	Paths     []string
+	Organizer Organizer
+	Passes    Plan
+}
+
+type Organizer interface {
+	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
+}
+
 // Plan declares the steps and discovery rules contributed by one compiler.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
 // +link=component://docs/pass.md#编译顺序
@@ -15,7 +35,7 @@ type Plan struct {
 	Link           []Step // before hierarchy indexing
 	Bind           []Step // before application classification
 	PrepareCalls   []Step // before the call resolution checkpoint
-	Calls          ir.CallStrategy
+	Calls          []ir.CallOperation
 	DiscoveryRules ir.DiscoveryRules
 }
 

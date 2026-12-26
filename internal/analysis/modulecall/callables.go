@@ -119,7 +119,7 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]ir.BindingTarget, er
 		// A namespace selector can be copied just like a named import.
 		// Only the module binder supplies a name for a qualified operand.
 		name := r.graph.Names[at]
-		if _, tracked := r.graph.ModuleCalls.Objects[at.Path]; expr.Op == ir.MemberValue && tracked && len(name.Targets) == 0 {
+		if _, tracked := r.graph.CallInputs.Modules.Objects[at.Path]; expr.Op == ir.MemberValue && tracked && len(name.Targets) == 0 {
 			// Member stores require the adapter's own complete source proof.
 			return nil, nil
 		}

@@ -14,7 +14,7 @@ type parameterSpecialization struct {
 }
 
 type interfaceProjection struct {
-	input                      *ir.GoCallInputs
+	input                      *ir.CheckedCallInputs
 	instances                  dispatchTypes
 	methods                    map[interfaceAssignment]int
 	byDeclaration              map[[2]ir.Ref]int
@@ -22,7 +22,7 @@ type interfaceProjection struct {
 	limit, slots, requirements int
 }
 
-func newInterfaceProjection(in *ir.GoCallInputs, limit int) interfaceProjection {
+func newInterfaceProjection(in *ir.CheckedCallInputs, limit int) interfaceProjection {
 	return interfaceProjection{
 		input: in, limit: limit,
 		instances:     dispatchTypes{byName: make(map[*types.TypeName][]dispatchType)},
@@ -35,7 +35,7 @@ func newInterfaceProjection(in *ir.GoCallInputs, limit int) interfaceProjection 
 // +spec=The function binding is necessary for a checked injection. A
 // selector can still take precedence when the direct call is resolved.
 // +link=component://docs/analysis.md#接口实参分派
-func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.GoApplication, q ir.CallOperand, app application) {
+func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.CheckedApplication, q ir.CallOperand, app application) {
 	b := g.Callables[q.CalleeLocation()]
 	if len(b.Targets) != 1 || b.Basis != "imported_function" && b.Basis != "package_function" {
 		return
@@ -71,7 +71,7 @@ func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.Go
 			set = p.internMethods(argumentType, parameterType, pairs)
 			p.methods[key] = set
 		}
-		arg := ir.GoInterfaceSlot{Slot: slot, MethodSet: set, ParameterType: parameterType,
+		arg := ir.InterfaceSlot{Slot: slot, MethodSet: set, ParameterType: parameterType,
 			ArgumentType: argumentType, ParameterInstance: key.parameter}
 		if origin := formal.Origin(); !types.Identical(origin.Type(), param) {
 			pos := c.fset.PositionFor(origin.Pos(), false)
@@ -104,7 +104,7 @@ func (p *interfaceProjection) internMethods(actual, param ir.Ref, pairs []ir.Met
 // per distinct requirement in its first complete set. Later injections
 // may collapse with it. Only argument binding knows the actual allowance.
 // +link=component://docs/analysis.md#接口实参分派
-func (p *interfaceProjection) exceedsAllowance(slot ir.GoInterfaceSlot) bool {
+func (p *interfaceProjection) exceedsAllowance(slot ir.InterfaceSlot) bool {
 	p.slots++
 	key := parameterSpecialization{slot.ParameterInstance, slot.OpenParameterType, slot.ParameterOrigin}
 	set := p.input.MethodSets[slot.MethodSet]

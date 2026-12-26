@@ -13,7 +13,7 @@ import (
 func TestLoweringLimits(t *testing.T) {
 	selector := &ir.FlowBranch{Condition: &ir.BranchCondition{Actions: []ir.FlowAction{ir.FlowAccess{Kind: ir.LoadName}}}}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{selector}}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"src": f}, "")
+	scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
 	paths := []string{"src"}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -23,12 +23,14 @@ func (c *compilation) declare(ctx context.Context) error {
 func (c *compilation) organize(ctx context.Context) error {
 	var edges []ir.Edge
 	for _, u := range c.units {
-		if u.organizer == nil {
+		if u.Organizer == nil {
 			continue
 		}
-		org, err := u.organizer.Organize(ctx, u.scope)
+		local := c.Scope
+		local.Names = u.Paths
+		org, err := u.Organizer.Organize(ctx, local)
 		if err != nil {
-			return fmt.Errorf("%s: %w", u.name, err)
+			return fmt.Errorf("%s: %w", u.Name, err)
 		}
 		c.Index.RegisterEntities(org)
 		edges = append(edges, org.Edges...)
@@ -51,11 +53,11 @@ func (c *compilation) structure(ctx context.Context) error {
 // +link=component://docs/pass.md#依赖发现的输入
 func (c *compilation) prepareDiscovery(ctx context.Context) error {
 	for _, unit := range c.units {
-		for _, path := range unit.scope.Names {
+		for _, path := range unit.Paths {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			c.DiscoveryFor(path).Rules = unit.passes.DiscoveryRules
+			c.DiscoveryFor(path).Rules = unit.Passes.DiscoveryRules
 		}
 	}
 	return dependency.PrepareDiscovery(ctx, c.Graph)

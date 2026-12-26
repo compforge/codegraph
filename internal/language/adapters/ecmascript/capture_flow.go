@@ -139,8 +139,8 @@ func stableCapture(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, sta
 // object operands. Retain slot scopes and literal order without syntax.
 // +link=component://docs/analysis.md#成员值流
 func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
-	if g.ModuleCalls.Objects == nil {
-		g.ModuleCalls.Objects = map[string]ir.ObjectFlow{}
+	if g.CallInputs.Modules.Objects == nil {
+		g.CallInputs.Modules.Objects = map[string]ir.ObjectFlow{}
 	}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -165,7 +165,7 @@ func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) err
 				o.Order[root] = parts
 			}
 		}
-		g.ModuleCalls.Objects[path] = o
+		g.CallInputs.Modules.Objects[path] = o
 	}
 	return ctx.Err()
 }

@@ -11,7 +11,7 @@ import (
 // +spec=Check the uses retained by the plan, including unresolved sites and
 // bindings without roles. Neither absent uses nor missing roles imply errors.
 // +link=component://docs/ir.md#声明与符号身份
-func (g *Graph) Verify(ctx context.Context) error {
+func (g *Result) Verify(ctx context.Context) error {
 	x := g.Index
 	if err := x.verifySymbols(ctx); err != nil {
 		return err

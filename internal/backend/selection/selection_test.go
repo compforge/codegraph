@@ -65,7 +65,7 @@ func TestAdmissionDependencyBridges(t *testing.T) {
 
 func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, relations map[string]pkg.Relation, selected map[string]pkg.Node, local map[string]bool) error {
 	index := ir.NewIndex(nil)
-	selector := entitySelector{index: (&ir.Graph{Index: index}).View(), selected: selection{}, limit: 100000}
+	selector := entitySelector{index: (&ir.Result{Index: index}).View(), selected: selection{}, limit: 100000}
 	for id, n := range nodes {
 		ref := ir.SyntheticRef(id)
 		index.RegisterEntities(ir.Organization{Entities: []ir.Entity{{Ref: ref, Kind: n.Kind, Local: local[id]}}})

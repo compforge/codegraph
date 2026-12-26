@@ -2,63 +2,64 @@ package language
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
-	"github.com/compforge/codegraph/internal/language/adapters/golang"
-	"github.com/compforge/codegraph/internal/language/adapters/python"
-	"github.com/compforge/codegraph/internal/language/module"
+	"github.com/compforge/codegraph/internal/language/adapters"
+	"github.com/compforge/codegraph/internal/pass"
 )
 
-// Prepare attaches snapshot-specific binding decisions without changing cached facts.
-func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (ir.BuildScope, []ir.Gap) {
+type Registry func(string) adapters.Adapter
+
+func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
+	return Registry(Lookup).Prepare(scope, plan)
+}
+
+// +spec=Group dialects once. Apply every project configuration before
+// preparing any binding environment, independently of unit name order.
+// +link=component://docs/frontend.md
+func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
+	groups := map[string][]string{}
+	// Resolve each dialect and its compiler once for this snapshot.
+	adaptersByName := map[string]adapters.Adapter{}
+	adapterFor := func(name string) adapters.Adapter {
+		a, ok := adaptersByName[name]
+		if !ok {
+			a = lookup(name)
+			adaptersByName[name] = a
+		}
+		return a
+	}
+	for _, path := range scope.Names {
+		lang := scope.Files[path].Language
+		name := adapterFor(lang).CompileAs
+		if name == "" {
+			name = lang
+		}
+		groups[name] = append(groups[name], path)
+	}
+
 	var gaps []ir.Gap
-	scope.Resolution, gaps = golang.ManifestResolution(scope)
-	if plan.StructureOnly {
-		return scope, gaps
+	var units []pass.Unit
+	for _, name := range slices.Sorted(maps.Keys(groups)) {
+		a := adapterFor(name)
+		paths := groups[name]
+		if a.Configure != nil {
+			gaps = append(gaps, a.Configure(&scope, paths)...)
+		}
+		units = append(units, pass.Unit{Name: name, Paths: paths, Organizer: a.Organizer})
 	}
-	packages := golang.NewPackageIndex(scope.Files)
-	py := python.NewModuleIndex(scope.Files)
-	js := ecmascript.NewModuleResolver(func(path string) (string, bool) {
-		f, ok := scope.Files[path]
-		return f.Language, ok
-	})
-	for _, f := range scope.Files {
-		if f.ImportConfig != nil || f.Manifest != nil {
-			js.AddImportConfig(f)
+	if !plan.StructureOnly {
+		scope.Resolution.External = make(map[string]ir.ExternalUses)
+		for i, unit := range units {
+			a := adapterFor(unit.Name)
+			if a.Prepare != nil {
+				a.Prepare(&scope, unit.Paths)
+			}
+			if a.Passes != nil {
+				units[i].Passes = a.Passes()
+			}
 		}
 	}
-	scope.Resolution.Imports = maps.Clone(scope.Resolution.Imports)
-	if scope.Resolution.Imports == nil {
-		scope.Resolution.Imports = map[ir.ImportKey]ir.ImportResolution{}
-	}
-	scope.Resolution.External = make(map[string]ir.ExternalUses)
-	var projected map[string]ir.Facts
-	for p, f := range scope.Files {
-		switch f.Language {
-		case "go":
-			// A declaration in a different file can shadow a predeclared
-			// name. Only that projection needs a private reference table.
-			if refs := packages.References(f, scope.Resolution); len(refs) > len(f.References) {
-				if projected == nil {
-					projected = maps.Clone(scope.Files)
-				}
-				f.References = refs
-				projected[p] = f
-			}
-			if len(f.Imports) > 0 {
-				scope.Resolution.External[p] = packages.ExternalUses(f, scope.Resolution)
-			}
-		case "javascript", "typescript", "tsx":
-			module.ResolveImports(f, scope.Resolution, js.Resolve)
-			env := ecmascript.Environment(f, scope.Resolution.TypeScriptDeclarations)
-			scope.Resolution.External[p] = env.ExternalUses(scope, f, js.IsExternal)
-		case "python":
-			scope.Resolution.External[p] = python.Environment().ExternalUses(scope, f, py.IsExternal)
-		}
-	}
-	if projected != nil {
-		scope.Files = projected
-	}
-	return scope, gaps
+	return pass.Input{Scope: scope, Plan: plan, Units: units}, gaps
 }

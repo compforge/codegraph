@@ -26,7 +26,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 		}
 		var roots []ir.BindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			roots = g.ModuleCalls.Annotations[ir.SourceLocation{Path: f.Path, Span: hint.Annotation}]
+			roots = g.CallInputs.Modules.Annotations[ir.SourceLocation{Path: f.Path, Span: hint.Annotation}]
 		} else if key, ok := hint.ReceiverName(f.Path, call.NameSpan); ok {
 			if hint.Basis == "lexical_receiver" {
 				for owner := call.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
@@ -37,7 +37,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 					}
 				}
 			} else {
-				b := g.ModuleCalls.Names[key]
+				b := g.CallInputs.Modules.Names[key]
 				if b.LookupWidth > hints.Remaining() || b.Truncated {
 					return ir.ErrEdgeLimit
 				}

@@ -21,7 +21,7 @@ type View struct {
 	gaps     []Gap
 }
 
-func (g *Graph) View() View {
+func (g *Result) View() View {
 	return View{index: g.Index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
 }
 

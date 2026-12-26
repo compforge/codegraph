@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
-const checkpointMagic = "CodeGraph Before Call Resolution\x00\x03"
+const checkpointMagic = "CodeGraph Before Call Resolution\x00\x04"
 
 type checkpointHeader struct {
 	Metadata artifactHeader

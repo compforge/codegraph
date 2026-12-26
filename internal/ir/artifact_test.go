@@ -106,7 +106,7 @@ func TestCheckpointIndex(t *testing.T) {
 	site := g.Uses["types.ts"][0].UseSite
 	g.Uses = nil
 	g.DiscoveryFor("types.ts")
-	g.CallPlans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	g.CallInputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	x := g.Index
 	last := len(x.Edges) - 1
 	edge := x.Edges[last]

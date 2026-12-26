@@ -10,7 +10,7 @@ import (
 // method lookup. A checked selection can still exclude every hint.
 // +link=component://docs/pass.md#调用解析的证据
 func (r Rules) PrepareCalls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	m := &g.ModuleCalls
+	m := &g.CallInputs.Modules
 	if m.Names == nil {
 		m.Names = map[ir.ReceiverName]ir.ReceiverBinding{}
 		m.Annotations = map[ir.SourceLocation][]ir.BindingTarget{}

@@ -40,8 +40,8 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), plan)
-	c := Config{Lookup: language.Lookup, Plan: plan, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	input, _ := language.Prepare(ir.NewBuildScope(files), plan)
+	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	var injection ir.SourceLocation
 	var finalized bool
 	for _, p := range c.passes() {
@@ -129,7 +129,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 // +case=An extra call proof is charged before it can change the graph.
 func TestProofBudgetAcrossPasses(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Kind: ir.CallTargetUse}}, Calls: []ir.Call{{}}}
-	graph := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}, ""), ir.Limits{})
+	graph := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	target := ir.DocumentRef("b")
 	if err := graph.Bind(f, 0, ir.ReferenceBinding{Targets: []ir.BindingTarget{{Ref: target}}}, 1); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestCallAndReferenceGaps(t *testing.T) {
 	token := ir.Span{Start: 2, End: 5}
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}}, Calls: []ir.Call{{Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 7}}}}
 	for _, candidate := range []bool{true, false} {
-		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}, ""), ir.Limits{})
+		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 		if err := g.Bind(f, 0, ir.ReferenceBinding{Reason: "member_not_bound"}, 2); err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +180,7 @@ func TestCallAndReferenceGaps(t *testing.T) {
 // +case=An unresolved composite key may still be a value expression. Only a proven field is a write.
 func TestCompositeKeyNeedsBinding(t *testing.T) {
 	f := ir.Facts{Path: "a.go", Language: "go", References: []ir.Reference{{Kind: ir.CompositeKeyUse, Name: "Key", Owner: -1}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, "")
+	scope := ir.NewBuildScope(map[string]ir.Facts{f.Path: f})
 	for _, resolved := range []bool{false, true} {
 		g := ir.NewGraph(scope, ir.Limits{})
 		b := ir.ReferenceBinding{Operation: pkg.Writes, Basis: "composite_field"}
@@ -222,8 +222,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), ir.AnalysisPlan{})
-	c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	input, _ := language.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
 		// Each compiler prepares its own export rules. All module targets must
 		// be ready when the shared linker starts.
@@ -283,8 +283,9 @@ func TestLanguagePassPlans(t *testing.T) {
 		"tsx":        typed,
 		"gomod":      nil,
 	} {
-		c := Config{Lookup: language.Lookup}.start(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}, ""))
-		plan := c.units[0].passes
+		input, _ := language.Prepare(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}), ir.AnalysisPlan{})
+		c := Config{}.start(input)
+		plan := c.units[0].Passes
 		var got []string
 		for _, steps := range [][]pass.Step{plan.Prepare, plan.Link, plan.Bind, plan.PrepareCalls, callSteps(plan.Calls)} {
 			for _, step := range steps {
@@ -762,6 +763,11 @@ func checkSourceMember(t *testing.T, c *compilation, path string, start int, tar
 
 func startProgram(t *testing.T, sources map[string]string) *compilation {
 	t.Helper()
+	return Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(prepareProgram(t, sources))
+}
+
+func prepareProgram(t *testing.T, sources map[string]string) pass.Input {
+	t.Helper()
 	files := map[string]ir.Facts{}
 	for path, src := range sources {
 		f, err := frontend.Extract(t.Context(), path, []byte(src), time.Second)
@@ -770,8 +776,8 @@ func startProgram(t *testing.T, sources map[string]string) *compilation {
 		}
 		files[path] = f
 	}
-	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), ir.AnalysisPlan{})
-	return Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	input, _ := language.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	return input
 }
 
 // +case=An alias retains its own identity when the SDK selects a result member before dispatch.
@@ -1197,10 +1203,10 @@ func inferDeclarationContext(t *testing.T, src string, env *pkg.TypeScriptDeclar
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f}, "")
+	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f})
 	scope.Resolution.TypeScriptDeclarations = env
-	scope, _ = language.Prepare(scope, ir.AnalysisPlan{})
-	c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(scope)
+	input, _ := language.Prepare(scope, ir.AnalysisPlan{})
+	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(err)
@@ -1420,7 +1426,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 	c := startProgram(t, map[string]string{"a.ts": local, "b.tsx": source, "unrelated.js": "obj.trim()"})
 	var units [][]string
 	for _, u := range c.units {
-		units = append(units, u.scope.Names)
+		units = append(units, u.Paths)
 	}
 	if !reflect.DeepEqual(units, [][]string{{"a.ts", "b.tsx", "unrelated.js"}}) {
 		t.Fatalf("compiler units: %v", units)

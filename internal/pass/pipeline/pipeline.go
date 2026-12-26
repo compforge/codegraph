@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/compforge/codegraph/internal/analysis/checkedcall"
 	"github.com/compforge/codegraph/internal/analysis/dependency"
 	"github.com/compforge/codegraph/internal/analysis/flow"
-	"github.com/compforge/codegraph/internal/analysis/gocall"
 	"github.com/compforge/codegraph/internal/analysis/modulecall"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/pass"
@@ -50,10 +50,10 @@ func (c *compilation) preparationPhases() []phase {
 	bind := phase{name: "binding and inference"}
 	calls := phase{name: "call preparation"}
 	for _, u := range c.units {
-		prepare.add(c, u.name, u.scope.Names, u.passes.Prepare)
-		link.add(c, u.name, u.scope.Names, u.passes.Link)
-		bind.add(c, u.name, u.scope.Names, u.passes.Bind)
-		calls.add(c, u.name, u.scope.Names, u.passes.PrepareCalls)
+		prepare.add(c, u.Name, u.Paths, u.Passes.Prepare)
+		link.add(c, u.Name, u.Paths, u.Passes.Link)
+		bind.add(c, u.Name, u.Paths, u.Passes.Bind)
+		calls.add(c, u.Name, u.Paths, u.Passes.PrepareCalls)
 	}
 	prepare.passes = append(prepare.passes, step{"link exports", c.linkExports})
 	link.passes = append(link.passes, step{"hierarchy", c.IndexHierarchy})
@@ -70,8 +70,8 @@ func (c *compilation) resolutionPhases() []phase {
 		return nil
 	}
 	calls := phase{name: "call resolution"}
-	for _, plan := range c.CallPlans {
-		calls.add(c, plan.Name, plan.Paths, callSteps(plan.Strategy))
+	for _, plan := range c.CallInputs.Plans {
+		calls.add(c, plan.Name, plan.Paths, callSteps(plan.Operations))
 	}
 	return []phase{
 		calls,
@@ -88,24 +88,22 @@ func (c *compilation) shared(name string, run func(context.Context, *ir.Graph) e
 	return step{name, func(ctx context.Context) error { return run(ctx, c.Graph) }}
 }
 
-// +spec=The plan selects a fixed program over IR. Resuming never constructs an adapter.
-func callSteps(strategy ir.CallStrategy) []pass.Step {
-	switch strategy {
-	case ir.GoCalls:
-		return []pass.Step{
-			{Name: "calls", Run: gocall.Resolve},
-			{Name: "arguments", Run: gocall.Arguments},
-			{Name: "interface dispatch", Run: flow.DispatchInterfaces},
-			{Name: "callback dispatch", Run: gocall.DispatchCallbacks},
-		}
-	case ir.ModuleCalls:
-		return []pass.Step{{Name: "calls", Run: modulecall.Resolve}}
-	case ir.ECMACalls:
-		return []pass.Step{
-			{Name: "calls", Run: modulecall.ResolveECMA},
-			{Name: "arguments", Run: flow.BindArguments},
-			{Name: "dispatch", Run: modulecall.Dispatch},
-		}
+// Resuming only needs the operations declared in the checkpoint.
+var callOperations = [...]pass.Step{
+	ir.ResolveChecked:         {Name: "calls", Run: checkedcall.Resolve},
+	ir.ResolveModule:          {Name: "calls", Run: modulecall.Resolve},
+	ir.ResolveMutableMembers:  {Name: "calls", Run: modulecall.ResolveMutableMembers},
+	ir.BindArguments:          {Name: "arguments", Run: flow.BindArguments},
+	ir.BindInterfaceArguments: {Name: "arguments", Run: checkedcall.Arguments},
+	ir.DispatchInterfaces:     {Name: "interface dispatch", Run: flow.DispatchInterfaces},
+	ir.DispatchCallbacks:      {Name: "callback dispatch", Run: checkedcall.DispatchCallbacks},
+	ir.DispatchValues:         {Name: "dispatch", Run: modulecall.Dispatch},
+}
+
+func callSteps(ops []ir.CallOperation) []pass.Step {
+	steps := make([]pass.Step, len(ops))
+	for i, op := range ops {
+		steps[i] = callOperations[op]
 	}
-	return nil
+	return steps
 }

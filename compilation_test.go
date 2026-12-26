@@ -13,6 +13,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/pass"
 	"github.com/compforge/codegraph/internal/pass/pipeline"
 )
 
@@ -79,9 +80,10 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	ctx := context.Background()
 	extractor := newTestExtractor(t, nil)
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
-	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": *facts.raw}, "")
-	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-	index := compileView(t, config, scope)
+	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": *facts.raw})
+	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
+	input, _ := language.Prepare(scope, ir.AnalysisPlan{})
+	index := compileView(t, config, input)
 	entities := map[ir.Ref]ir.Entity{}
 	for ref := range index.Entities() {
 		entities[ref] = index.Entity(ref)
@@ -149,13 +151,15 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			plan := pipeline.Plan(level)
-			scope, _ := language.Prepare(ir.NewBuildScope(files, b.opts.ModulePath), plan)
-			scope.DocumentTags = map[string][]Tag{}
+			scope := ir.NewBuildScope(files)
+			scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
+			input, _ := language.Prepare(scope, plan)
+			input.Scope.DocumentTags = map[string][]Tag{}
 			for _, doc := range docs {
-				scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
+				input.Scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
 			}
-			config := pipeline.Config{Plan: plan, Lookup: language.Lookup, Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, FlowSteps: 10000, TypeSteps: 10000}}
-			index := compileView(t, config, scope)
+			config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, FlowSteps: 10000, TypeSteps: 10000}}
+			index := compileView(t, config, input)
 			// A call remains inspectable even when its local initializer is
 			// folded and its navigation node is excluded from the graph.
 			const path = "web/app.ts"
@@ -172,7 +176,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, scope.DocumentTags), nil)
+				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -474,9 +478,9 @@ function local(){ interface Item { other:string } }`)
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		scope, _ := language.Prepare(ir.NewBuildScope(files, ""), ir.AnalysisPlan{})
-		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}, Lookup: language.Lookup}
-		return compileView(t, config, scope)
+		input, _ := language.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
+		return compileView(t, config, input)
 	}
 	find := func(m ir.View) ir.ReferenceBinding {
 		t.Helper()
@@ -656,9 +660,9 @@ func TestPublishedRelationIDs(t *testing.T) {
 	}
 }
 
-func compileView(t *testing.T, config pipeline.Config, scope ir.BuildScope) ir.View {
+func compileView(t *testing.T, config pipeline.Config, input pass.Input) ir.View {
 	t.Helper()
-	g, err := config.Begin(t.Context(), scope)
+	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}

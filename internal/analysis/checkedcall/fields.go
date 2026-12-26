@@ -1,4 +1,4 @@
-package gocall
+package checkedcall
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func DispatchCallbacks(ctx context.Context, g *ir.Graph, paths []string, limit i
 				return err
 			}
 			site := ir.SourceLocation{Path: path, Span: span}
-			if owner, ok := g.GoCalls.LiteralTypes[site]; ok && completeStruct(g, owner, obj) {
+			if owner, ok := g.CallInputs.Checked.LiteralTypes[site]; ok && completeStruct(g, owner, obj) {
 				r.owners[site] = owner
 			}
 		}
@@ -52,7 +52,7 @@ func DispatchCallbacks(ctx context.Context, g *ir.Graph, paths []string, limit i
 			}
 			at := ir.SourceLocation{Path: path, Span: expr.Selector}
 			field, ok := g.DirectField(at)
-			if !ok || g.GoCalls.CallableFields[at] != field {
+			if !ok || g.CallInputs.Checked.CallableFields[at] != field {
 				continue
 			}
 			decl := g.Scope.Files[field.Path].Declarations[field.Declaration]

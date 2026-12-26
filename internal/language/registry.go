@@ -20,12 +20,12 @@ type registration struct {
 
 // Only immutable definitions are shared across snapshots.
 var registrations = []registration{
-	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Describe: golang.Describe, Passes: golang.Passes}},
-	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Describe: python.Describe, Passes: sync.OnceValue(python.Passes)}},
+	{"go", adapters.Adapter{Extractor: golang.Extract, Organizer: golang.Adapter{}, Prepare: golang.Prepare, Describe: golang.Describe, Passes: golang.Passes}},
+	{"python", adapters.Adapter{Extractor: python.Extract, Organizer: python.Adapter{}, Prepare: python.Prepare, Describe: python.Describe, Passes: sync.OnceValue(python.Passes)}},
 	{"javascript", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
-	{"typescript", adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Describe: ecmascript.Describe, Passes: sync.OnceValue(ecmascript.Passes)}},
+	{"typescript", adapters.Adapter{Extractor: ecmascript.Extract, Organizer: ecmascript.Adapter{}, Prepare: ecmascript.Prepare, Describe: ecmascript.Describe, Passes: sync.OnceValue(ecmascript.Passes)}},
 	{"tsx", adapters.Adapter{Extractor: ecmascript.Extract, Describe: ecmascript.Describe, CompileAs: "typescript"}},
-	{"gomod", adapters.Adapter{Extractor: project.Extract, Organizer: project.Adapter{}, Describe: project.Describe}},
+	{"gomod", adapters.Adapter{Extractor: project.Extract, Organizer: project.Adapter{}, Configure: golang.ConfigureModules, Describe: project.Describe}},
 	{"toml", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 	{"json", adapters.Adapter{Extractor: project.Extract, Describe: project.Describe}},
 }

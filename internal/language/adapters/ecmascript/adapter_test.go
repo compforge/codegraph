@@ -24,7 +24,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		"a.ts": facts("a.ts"), "b.ts": facts("b.ts"),
 		"empty.ts": {Path: "empty.ts", StructuredFlow: ir.StructuredFlow{{}}},
 		"none.ts":  {Path: "none.ts"},
-	}, "")
+	})
 	paths := []string{"a.ts", "b.ts", "empty.ts", "none.ts"}
 	complete := func(g *ir.Graph) error {
 		for _, step := range Passes().PrepareCalls {

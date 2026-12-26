@@ -75,7 +75,7 @@ func (x *Index) repositoryStatus(bindings []UseBinding) pkg.ResolutionStatus {
 
 // ResolutionCounts measures semantic uses before publication limits and
 // navigation filtering. Mixed sites count once if any target crosses files.
-func (g *Graph) ResolutionCounts() []pkg.ResolutionCount {
+func (g *Result) ResolutionCounts() []pkg.ResolutionCount {
 	counts := map[pkg.Resolution]pkg.ResolutionCount{}
 	for path, uses := range g.Uses {
 		for _, u := range uses {

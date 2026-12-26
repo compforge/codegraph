@@ -2,13 +2,13 @@ package ir
 
 import "fmt"
 
-// GoCallInputs records checker observations that cannot be recovered from
+// CheckedCallInputs records checker observations that cannot be recovered from
 // names and selections alone.
 // +spec=Build targets, argument bindings and dispatch indexes only when
 // the compilation consumes these inputs.
 // +link=component://docs/analysis.md#接口实参分派
-type GoCallInputs struct {
-	Applications   map[SourceLocation]GoApplication
+type CheckedCallInputs struct {
+	Applications   map[SourceLocation]CheckedApplication
 	MethodScopes   map[string]int // Index into ScopeFiles for each document admitting speculative lookup.
 	ScopeFiles     [][]string     // Shared by all documents in the same package view.
 	LiteralTypes   map[SourceLocation]Ref
@@ -17,34 +17,34 @@ type GoCallInputs struct {
 	Truncated      bool // The retained prefix alone exceeds the evidence allowance.
 }
 
-type GoApplication struct {
+type CheckedApplication struct {
 	Disallowed, Rejected bool // Operand cannot name a body vs. arguments contradict its signature.
 	Builtin, UnknownType bool
 	InTest               bool
-	Selectors            []GoSelector
-	Slots                []GoInterfaceSlot
+	Selectors            []CheckedSelector
+	Slots                []InterfaceSlot
 	Receivers            []InterfaceReceiver
 }
 
-type GoSelector struct {
+type CheckedSelector struct {
 	At       Span
 	Fallback string // Only untyped variables permit lookup by spelling.
 }
 
-// GoInterfaceSlot describes assignability, independently of which function
+// InterfaceSlot describes assignability, independently of which function
 // will be invoked. Distinct instances can share identical declaration pairs.
-type GoInterfaceSlot struct {
+type InterfaceSlot struct {
 	Slot, MethodSet                      int
 	ParameterType, ArgumentType          Ref
 	ParameterInstance, OpenParameterType DispatchTypeID
 	ParameterOrigin                      ParameterOrigin
 }
 
-func (in *GoCallInputs) Validate(g *Graph) error {
+func (in *CheckedCallInputs) Validate(g *Graph) error {
 	x := g.Index
 	decl := func(r Ref) bool { return r.IsDeclaration() && x.validRef(r) }
-	for _, plan := range g.CallPlans {
-		if plan.Strategy != GoCalls {
+	for _, plan := range g.CallInputs.Plans {
+		if len(plan.Operations) == 0 || plan.Operations[0] != ResolveChecked {
 			continue
 		}
 		for _, path := range plan.Paths {
