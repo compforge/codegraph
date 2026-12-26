@@ -79,7 +79,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 					continue
 				}
 				in := c.CallInputs.Checked
-				if err := in.Validate(c.Graph); err != nil {
+				if err := in.Validate(t.Context(), c.Graph); err != nil {
 					t.Fatal(err)
 				}
 				slots := 0
@@ -200,11 +200,11 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 		}
 	}
 	delete(in.MethodScopes, "b.go")
-	if err := in.Validate(r); err == nil {
+	if err := in.Validate(t.Context(), r); err == nil {
 		t.Fatal("missing scope accepted as index zero")
 	}
 	in.MethodScopes["b.go"] = len(in.ScopeFiles)
-	if err := in.Validate(r); err == nil {
+	if err := in.Validate(t.Context(), r); err == nil {
 		t.Fatal("invalid scope index accepted")
 	}
 }

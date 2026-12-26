@@ -36,20 +36,8 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 	if r.Proofs < 0 || r.Proofs > l.Evidence || r.TypeSteps < 0 || r.TypeSteps > l.TypeSteps || r.FlowSteps < 0 || r.FlowSteps > l.FlowSteps {
 		return fmt.Errorf("invalid checkpoint work counts")
 	}
-	seen := make(map[string]bool, len(x.Files))
-	for i, p := range r.Plans {
-		if len(p.Paths) == 0 || !p.Valid() || i > 0 && r.Plans[i-1].Name >= p.Name {
-			return fmt.Errorf("invalid call plan %q", p.Name)
-		}
-		for j, path := range p.Paths {
-			if _, ok := x.Files[path]; !ok || seen[path] || j > 0 && p.Paths[j-1] >= path {
-				return fmt.Errorf("invalid document %q in call plan %q", path, p.Name)
-			}
-			seen[path] = true
-		}
-	}
-	if len(seen) != len(x.Files) {
-		return fmt.Errorf("incomplete call plans")
+	if err := r.CallInputs.VerifyPlans(x.Files); err != nil {
+		return err
 	}
 	for owner, ids := range r.Clauses {
 		for i, id := range ids {
@@ -62,25 +50,12 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 			}
 		}
 	}
-	for site, b := range r.Names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !x.validLocation(&site) || b.ValueSite != (SourceLocation{}) && !x.validLocation(&b.ValueSite) || !x.validOperands(b.Targets) {
-			return fmt.Errorf("invalid name operand at %v", site)
-		}
-	}
-	for site, b := range r.Callables {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !x.validLocation(&site) || len(b.Targets) == 0 || !x.validOperands(b.Targets) {
-			return fmt.Errorf("invalid callable operand at %v", site)
-		}
-	}
 	g.Hierarchy = &TypeHierarchy{index: x, clauses: r.Clauses}
 	g.CallInputs = r.CallInputs
 	g.Names, g.Callables = r.Names, r.Callables
+	if err := g.verifyNames(ctx); err != nil {
+		return err
+	}
 	g.Values = NewValueGraph(l.TypeSteps)
 	g.proofs, g.Values.Steps, g.FlowSteps = r.Proofs, r.TypeSteps, r.FlowSteps
 	g.Selections = make(map[SourceLocation]Selection)
@@ -121,21 +96,13 @@ func selectedOperands(s Selection) selectionRecord {
 func (r selectionRecord) restore(x *Index) (Selection, error) {
 	s := Selection{Known: r.Known, ProjectedOperand: r.ProjectedOperand, ExternalProperty: r.ExternalProperty,
 		Members: r.Members, Property: r.Property, Receiver: Type{Symbol: r.Receiver}}
-	if a := r.Receiver.Anchor; a != (Ref{}) && !x.validRef(a) {
-		return Selection{}, fmt.Errorf("invalid receiver %v", a)
-	}
 	if r.Kind == Intersection {
 		s.Receiver.Compound = &Composition[Type]{Kind: Intersection}
 	} else if r.Kind != Union {
 		return Selection{}, fmt.Errorf("invalid selection operator %d", r.Kind)
 	}
-	if p := s.Property; p != nil && (!x.validLocation(&p.SourceLocation) || !inSource(p.Key, x.Files[p.Path].Source)) {
-		return Selection{}, fmt.Errorf("invalid property %v", p)
-	}
-	for _, m := range s.Members {
-		if _, ok := x.Entities[m.Ref]; !ok || !m.IsDeclaration() || !m.Confidence.Valid() {
-			return Selection{}, fmt.Errorf("invalid member %v", m.Ref)
-		}
+	if err := x.verifySelection(s); err != nil {
+		return Selection{}, err
 	}
 	for _, part := range r.Parts {
 		v, err := part.restore(x)

@@ -14,6 +14,14 @@ make test-cases CASE=go/calls
 make test-cases CASE=go/calls/method-values
 ```
 
+语言案例默认开启[阶段验证](../../docs/pass.md#阶段验证与调试)。调试单个案例时，`CASE_TRACE=1` 输出各 Pass 的耗时和工作量增量，
+`DUMP_AFTER` 选择阶段，`DUMP_PATH` 可选填案例内的源文件路径。例如，下面的命令可以看到 `q.Send()` 通过接收者类型解析到 `Queue.Send`，
+而 `copy()` 通过可调用值绑定指向同一方法。
+
+```sh
+make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolution" DUMP_PATH=app/use.go
+```
+
 常规 `go test ./...` 也会运行这些案例。需要对照编译器时，首次执行 `make setup-typescript-corpus`，
 再运行 `make test-case-oracles`。它复用四种语言的 `imports/alias-shadowing` 项目，
 另外检查独立参照和六种提交顺序与并发组合。结果写入 `.case-results/`，可用 `CASE_REPORT_DIR` 指定其他位置。

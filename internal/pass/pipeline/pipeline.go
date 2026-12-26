@@ -14,17 +14,19 @@ import (
 
 type step struct {
 	name string
+	unit string
 	run  func(context.Context) error
 }
 
 type phase struct {
 	name   string
 	passes []step
+	verify func(context.Context) error
 }
 
 func (p *phase) add(c *compilation, name string, paths []string, steps []pass.Step) {
 	for _, s := range steps {
-		p.passes = append(p.passes, step{s.Name, func(ctx context.Context) error {
+		p.passes = append(p.passes, step{name: s.Name, unit: name, run: func(ctx context.Context) error {
 			if err := s.Run(ctx, c.Graph, paths, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
 				return fmt.Errorf("%s: %w", name, c.contributionError(err))
 			}
@@ -36,18 +38,18 @@ func (p *phase) add(c *compilation, name string, paths []string, steps []pass.St
 // +spec=All units publish their inputs before a shared operation consumes them.
 // +link=component://docs/pass.md#编译顺序
 func (c *compilation) preparationPhases() []phase {
-	phases := []phase{{"declaration analysis", []step{
-		{"declarations", c.declare},
-		{"organization", c.organize},
-		{"structure", c.structure},
+	phases := []phase{{name: "declaration analysis", verify: c.VerifyDeclarations, passes: []step{
+		{name: "declarations", run: c.declare},
+		{name: "organization", run: c.organize},
+		{name: "structure", run: c.structure},
 	}}}
 	if c.Plan.StructureOnly {
 		return phases
 	}
 
-	prepare := phase{name: "module preparation"}
-	link := phase{name: "type hierarchy"}
-	bind := phase{name: "binding and inference"}
+	prepare := phase{name: "module preparation", verify: c.Verify}
+	link := phase{name: "type hierarchy", verify: c.Verify}
+	bind := phase{name: "binding and inference", verify: c.VerifyBindings}
 	calls := phase{name: "call preparation"}
 	for _, u := range c.units {
 		prepare.add(c, u.Name, u.Paths, u.Passes.Prepare)
@@ -55,11 +57,12 @@ func (c *compilation) preparationPhases() []phase {
 		bind.add(c, u.Name, u.Paths, u.Passes.Bind)
 		calls.add(c, u.Name, u.Paths, u.Passes.PrepareCalls)
 	}
-	prepare.passes = append(prepare.passes, step{"link exports", c.linkExports})
-	link.passes = append(link.passes, step{"hierarchy", c.IndexHierarchy})
+	prepare.passes = append(prepare.passes, step{name: "link exports", run: c.linkExports})
+	link.passes = append(link.passes, step{name: "hierarchy", run: c.IndexHierarchy})
 	bind.passes = append(bind.passes, c.shared("classify applications", dependency.Classify))
-	return append(phases, prepare, link, bind, calls, phase{"dependency preparation", []step{
-		{"prepare discovery", c.prepareDiscovery},
+	calls.passes = append(calls.passes, step{name: "verify call inputs", run: c.VerifyCallInputs})
+	return append(phases, prepare, link, bind, calls, phase{name: "dependency preparation", verify: c.VerifyDiscovery, passes: []step{
+		{name: "prepare discovery", run: c.prepareDiscovery},
 	}})
 }
 
@@ -69,23 +72,23 @@ func (c *compilation) resolutionPhases() []phase {
 	if c.Plan.StructureOnly {
 		return nil
 	}
-	calls := phase{name: "call resolution"}
+	calls := phase{name: "call resolution", verify: c.VerifyCalls}
 	for _, plan := range c.CallInputs.Plans {
 		calls.add(c, plan.Name, plan.Paths, callSteps(plan.Operations))
 	}
 	return []phase{
 		calls,
-		{"dependency discovery", []step{
+		{name: "dependency discovery", verify: c.Verify, passes: []step{
 			c.shared("discover uses", dependency.DiscoverUses),
 			c.shared("resources", dependency.BindResources),
 		}},
-		{"dependency refinement", []step{c.shared("roles", dependency.RefineUses)}},
-		{"dependency finalization", []step{c.shared("finalize dependencies", dependency.Finalize)}},
+		{name: "dependency refinement", verify: c.Verify, passes: []step{c.shared("roles", dependency.RefineUses)}},
+		{name: "dependency finalization", passes: []step{c.shared("finalize dependencies", dependency.Finalize)}},
 	}
 }
 
 func (c *compilation) shared(name string, run func(context.Context, *ir.Graph) error) step {
-	return step{name, func(ctx context.Context) error { return run(ctx, c.Graph) }}
+	return step{name: name, run: func(ctx context.Context) error { return run(ctx, c.Graph) }}
 }
 
 // Resuming only needs the operations declared in the checkpoint.

@@ -117,7 +117,7 @@ def poll(c):
 | Module Preparation | `Prepare` → link exports | 各单元的局部事实、模块目标和共享导出表 |
 | Type Hierarchy | `Link` → hierarchy | 导入绑定、接收者归属和类型层次索引 |
 | Binding and Inference | `Bind` → classify applications | 名称、成员选择、引用目标和调用分类 |
-| Call Preparation | `PrepareCalls` | 选择器、接口方法对应、接收者线索和到达定义 |
+| Call Preparation | `PrepareCalls` → verify call inputs | 选择器、接口方法对应、接收者线索和到达定义 |
 | Dependency Preparation | prepare discovery | 按文档交付[依赖发现的输入](#依赖发现的输入) |
 | Call Resolution | 按单元声明的 `Calls` 操作序列执行 | 直接调用、实参绑定、分派目标和缺口 |
 | Dependency Discovery | discover uses → resources | 使用位置、候选绑定与各自的依据 |
@@ -130,6 +130,33 @@ def poll(c):
 [`DiscoverUses`](../internal/analysis/dependency/discovery.go)、[`BindResources`](../internal/analysis/dependency/resources.go)、
 [`RefineUses`](../internal/analysis/dependency/refinement.go) 与 [`Finalize`](../internal/analysis/dependency/finalize.go)，
 收集绑定冲突并校验语义图。这个阶段只读取检查点能保存的语义事实和重建的索引，语言 SDK 的工作在 `Begin` 返回前完成。
+
+## 阶段验证与调试
+
+直接编译与检查点恢复共用调用计划和操作数的校验。每个文件必须恰好属于一个单元，调用操作必须按合法顺序排列。
+直接编译在 `call preparation` 结束前检查 checked 和 module 两类输入，恢复时在解码检查点时检查。
+例如，缺失 checked application 会在进入调用解析前报错。缺少可证明的调用目标仍允许保留为未解析状态。
+
+需要定位一条丢失的调用边时，可以给本次编译打开[调试选项](../compiler_debug.go)。
+
+```go
+debugCtx := codegraph.WithCompilerDebug(ctx, codegraph.CompilerDebug{
+    VerifyPhases: true,
+    Trace:        os.Stderr,
+    Dump:         os.Stdout,
+    DumpAfter:    "call resolution",
+    Path:         "app/use.go",
+})
+graph, report, err := codegraph.Build(debugCtx, snapshot, docs, opts)
+```
+
+- `VerifyPhases` 在各阶段检查已交付的事实，包括声明身份、绑定与成员选择、依赖发现输入、调用与实参、使用位置和最终导航索引。错误带上阶段名称。
+- `Trace` 为每个 Pass 输出一行，记录阶段、单元、耗时、执行结果和工作量增量。`calls` 统计调用位置，`targets` 统计这些位置的候选目标。阶段验证与快照输出耗时单独排除在 Pass 计时之外。
+- `Dump` 输出阶段结束时的文本快照。`DumpAfter` 精确匹配上表阶段名的小写形式，留空选择所有实际运行的阶段。`Path` 限定事实来源文件，跨文件目标仍保留。可先在 `binding and inference` 查找 `bind` 和 `select`，再在 `call resolution` 对照 `call` 的目标与依据，最后在 `dependency finalization` 核对 `use` 和 `edge`。
+
+三项默认关闭，可独立使用。`Build`、`Compile`、`WriteSemanticCheckpoint` 和 `ResumeSemanticIR` 均读取传入的 context。
+检查点不保存调试设置，恢复时只追踪后续阶段。输出同步写入，写入失败会中止编译。调用方管理 writer 的生命周期与并发访问。
+输出包含文件路径和符号名，分享前请检查内容。可用[语言案例](../tests/cases/README.md#运行)直接复现。
 
 ## 语言如何选择 Pass
 

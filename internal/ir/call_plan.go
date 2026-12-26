@@ -1,5 +1,7 @@
 package ir
 
+import "fmt"
+
 // CallInputs belongs to the call resolution phase. Only detached operands
 // and the operations that consume them cross the checkpoint.
 type CallInputs struct {
@@ -64,4 +66,24 @@ func (p CallPlan) Valid() bool {
 		previous = op
 	}
 	return true
+}
+
+// VerifyPlans checks the same ordered partition on fresh and replayed inputs.
+func (in *CallInputs) VerifyPlans(files map[string]Facts) error {
+	seen := make(map[string]bool, len(files))
+	for i, p := range in.Plans {
+		if len(p.Paths) == 0 || !p.Valid() || i > 0 && in.Plans[i-1].Name >= p.Name {
+			return fmt.Errorf("invalid call plan %q", p.Name)
+		}
+		for j, path := range p.Paths {
+			if _, ok := files[path]; !ok || seen[path] || j > 0 && p.Paths[j-1] >= path {
+				return fmt.Errorf("invalid document %q in call plan %q", path, p.Name)
+			}
+			seen[path] = true
+		}
+	}
+	if len(seen) != len(files) {
+		return fmt.Errorf("incomplete call plans")
+	}
+	return nil
 }
