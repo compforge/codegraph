@@ -120,3 +120,35 @@ function run<K extends keyof Options>(patch: Partial<Options>, open: Pick<Partia
 		}
 	}
 }
+
+// +case=The checker can flatten union properties to local roots even if
+// one branch has no direct declaration. Never publish a partial set.
+// +link=component://docs/languages.md#联合与交叉类型
+func TestOptionalUnionFieldEvidence(t *testing.T) {
+	const src = `import type { Other } from "library"
+interface Item { label: string }
+interface Draft { label?: string }
+function read(pair: Item | Draft, mixed: Item | Draft | Other,
+  mapped: Item | Partial<Draft>, callback: Item | { label?: () => void },
+  missing: Item | Draft | { [key: string]: string }) {
+  return [pair.label, mixed.label, mapped.label, callback.label, missing.label]
+}`
+	sdk := Project{Files: map[string]string{"library/index.d.ts": "export interface Other { label?: string }"}}
+	project := pkg.ReceiverProject{Sources: map[string]string{"main.ts": src}}
+	batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{}}
+	var sites []pkg.MemberSite
+	for _, recv := range []string{"pair", "mixed", "mapped", "callback", "missing"} {
+		start := strings.Index(src, recv+".label")
+		key := start + len(recv) + 1
+		site := pkg.MemberSite{Path: "main.ts", Name: "label", StartByte: key, EndByte: key + 5, ReceiverStartByte: start, ReceiverEndByte: key - 1}
+		sites = append(sites, site)
+		batch.PropertyUses[site] = pkg.Reads
+	}
+	got, err := sdk.Receivers(t.Context(), project, sites, &batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 || len(batch.Results) != 1 || len(batch.Results[sites[0]]) != 2 {
+		t.Fatalf("receivers %v, property origins %v", got, batch.Results)
+	}
+}

@@ -9,6 +9,14 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+func declaredField(field *ast.Symbol) bool {
+	if field == nil || field.CheckFlags&(ast.CheckFlagsPartial|ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) != 0 || len(field.Declarations) != 1 {
+		return false
+	}
+	d := field.Declarations[0]
+	return ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)
+}
+
 // +spec=A mapped property can become optional even when its source was
 // required. The checker retains a synthetic origin across key remapping,
 // so require the mapped symbol itself to link to the same declaration.
@@ -59,10 +67,10 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	roots := c.GetRootSymbols(property)
+	optional := property.Flags&ast.SymbolFlagsOptional != 0
 	// +spec=One declared origin proves a read, never presence or dispatch.
 	// +link=component://docs/languages.md#联合与交叉类型
-	if use == pkg.Reads && property.Flags&ast.SymbolFlagsOptional != 0 &&
-		len(roots) == 1 && len(roots[0].Declarations) == 1 {
+	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations) == 1 {
 		d := roots[0].Declarations[0]
 		if optionalPropertyOrigin(property, d) {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
@@ -76,13 +84,8 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			return []pkg.ReceiverType{proof}, nil
 		}
 	}
-	// The checker widens {item: value} | {} with a synthetic optional
-	// item: undefined. Keep the real key of a guarded read. A declared
-	// optional member or a write cannot use this evidence.
-	widened := property.Flags&ast.SymbolFlagsOptional != 0
-	if widened {
-		next := name.Parent.Parent
-		if use != pkg.Reads || !t.IsUnion() || !ast.IsAccessExpression(next) || next.Expression() != name.Parent || !ast.IsOptionalChainRoot(next) {
+	if optional {
+		if use != pkg.Reads || !t.IsUnion() {
 			return nil, nil
 		}
 	} else if len(roots) < 2 {
@@ -114,9 +117,16 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			return nil, nil
 		}
 	}
+	// +spec=An optional union read needs a declared field on every branch.
+	// Flattened roots alone can omit a branch with no source declaration.
+	// +link=component://docs/languages.md#联合与交叉类型
+	declaredUnion := optional && len(roots) > 1
 	for _, alt := range t.Distributed() {
 		if err := b.charge(); err != nil {
 			return nil, err
+		}
+		if declaredUnion {
+			declaredUnion = declaredField(c.GetPropertyOfType(alt, site.Name))
 		}
 		value := c.GetTypeOfPropertyOfType(alt, site.Name)
 		if value == nil || value.Flags()&checker.TypeFlagsAnyOrUnknown != 0 || assigned != nil && !c.IsTypeAssignableTo(assigned, value) {
@@ -131,6 +141,15 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			}
 		}
 	}
+	// The checker widens {item: value} | {} with a synthetic optional
+	// item: undefined. Keep only real keys of a guarded read.
+	widened := optional && !declaredUnion
+	if widened {
+		next := name.Parent.Parent
+		if !ast.IsAccessExpression(next) || next.Expression() != name.Parent || !ast.IsOptionalChainRoot(next) {
+			return nil, nil
+		}
+	}
 	var proofs []pkg.ReceiverType
 	seen := map[pkg.Location]bool{}
 	for _, root := range roots {
@@ -140,7 +159,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if err := b.charge(); err != nil {
 			return nil, err
 		}
-		if len(root.Declarations) != 1 {
+		if len(root.Declarations) != 1 || !declaredUnion && root.Flags&ast.SymbolFlagsOptional != 0 {
 			return nil, nil
 		}
 		d := root.Declarations[0]
@@ -155,7 +174,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if assigned != nil && (root.CheckFlags&ast.CheckFlagsReadonly != 0 || ast.HasSyntacticModifier(d, ast.ModifierFlagsReadonly)) {
 			return nil, nil
 		}
-		proof, ok := sourceMember(c, t, recv, []*ast.Symbol{root})
+		proof, ok := sourceMemberDeclaration(c, t, recv, d)
 		if !ok {
 			return nil, nil
 		}

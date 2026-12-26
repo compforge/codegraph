@@ -570,7 +570,9 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 这份证据只说明声明位置，无法保证运行时一定有值，也不用于推导写入或回调目标。
 
 默认适配器可为 `x.id` 保留多个[普通属性来源](../internal/language/adapters/ecmascript/tsprogram/tscall_properties.go)。
-各分支的 `id` 都须是必选、不可调用且可定位的仓内属性。写入 `x.id = value` 还要求每个属性都可写且能接受 `value`。
+各分支的 `id` 都须是不可调用且可定位的仓内属性。对于[含可选字段的联合类型](../tests/cases/testdata/typescript/properties/union-origin/)，
+每个分支都显式声明了该字段时，读取会分别指向这些声明。按必选判别字段收窄后，只保留选中分支的声明。
+缺少字段的分支不能靠其他分支的同名声明补齐。写入 `x.id = value` 还要求每个属性都必选、可写且能接受 `value`。
 这些来源只用于 `reads` 和 `writes`。仅凭静态类型解析仓内方法调用时，checker 必须在使用点选中唯一的方法声明。
 [对象类型字面量中的方法签名](../tests/cases/testdata/typescript/calls/type-literal-method/)与接口方法遵循同一规则。
 例如 `type ManagedJob = Job & { close(): void }` 中，若只有字面量声明了 `close`，

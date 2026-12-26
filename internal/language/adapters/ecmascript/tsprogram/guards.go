@@ -59,7 +59,7 @@ func (b *Batch) rejectedClass(c *checker.Checker, site pkg.MemberSite, recv *ast
 // for evidence that cannot justify a repository edge, including a guard on
 // an erased value or a write to the discriminant through an alias.
 // +link=component://docs/analysis.md#控制流与类型收窄
-func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *ast.Node) (bool, error) {
+func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *ast.Node, propertyRead bool) (bool, error) {
 	if len(b.SignatureFiles) > 0 {
 		if ok, err := b.acceptsSummaryPath(ctx, c, recv); err != nil || !ok {
 			return false, err
@@ -118,7 +118,7 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 					if declared.IsClass() && actual.IsIntersection() && slices.ContainsFunc(actual.Types(), func(t *checker.Type) bool { return t.Flags()&checker.TypeFlagsPrimitive != 0 }) {
 						return false, nil
 					}
-					g := guardedRead{c: c, read: n, declared: declared}
+					g := guardedRead{c: c, read: n, declared: declared, propertyRead: propertyRead && n == recv}
 					if ok, err := g.check(ctx, b); err != nil || !ok {
 						return false, err
 					}
@@ -411,6 +411,7 @@ type guardedRead struct {
 	c            *checker.Checker
 	read         *ast.Node
 	declared     *checker.Type
+	propertyRead bool
 	numericIndex bool
 }
 
@@ -756,7 +757,13 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	}
 	if used, name := MemberOperand(g.read.Parent); used == g.read && name.Text() != key.Text() {
 		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags&ast.SymbolFlagsOptional != 0 {
-			return false
+			// A required discriminant selects a field declaration without
+			// proving the field is present on the selected variant.
+			tag := g.c.GetPropertyOfType(g.declared, key.Text())
+			if !g.propertyRead || tag == nil || tag.Flags&ast.SymbolFlagsOptional != 0 ||
+				tag.CheckFlags&ast.CheckFlagsNonUniformAndLiteral != ast.CheckFlagsNonUniformAndLiteral {
+				return false
+			}
 		}
 	}
 	for _, t := range g.declared.Types() {

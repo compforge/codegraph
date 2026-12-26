@@ -1,0 +1,53 @@
+description = "Read every declared value field of a union while keeping optional writes and callback dispatch unresolved"
+
+[[relations]]
+source = "app/main.ts#read"
+kind = "reads"
+expression = "value"
+targets = ["model/result.ts#Ready.value", "model/result.ts#Pending.value"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#bracket"
+kind = "reads"
+expression = '"value"'
+targets = ["model/result.ts#Ready.value", "model/result.ts#Pending.value"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#narrowed"
+kind = "reads"
+expression = "kind"
+targets = ["model/result.ts#Ready.kind", "model/result.ts#Pending.kind"]
+
+[[relations]]
+source = "app/main.ts#narrowed"
+kind = "reads"
+expression = "value"
+targets = ["model/result.ts#Pending.value"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#narrowed"
+kind = "reads"
+expression = '"value"'
+targets = ["model/result.ts#Ready.value"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#missing"
+kind = "reads"
+expression = "value"
+targets = []
+
+[[relations]]
+source = "app/main.ts#write"
+kind = "writes"
+expression = "value"
+targets = []
+
+[[relations]]
+source = "app/main.ts#invoke"
+kind = "calls"
+expression = "result.value?.()"
+targets = []
