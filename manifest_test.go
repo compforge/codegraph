@@ -210,9 +210,9 @@ func TestManifestContextConflictAndIsolation(t *testing.T) {
 	f := extractTestFacts(t, e, "go.mod", "module example.org/actual\n")
 	f.Manifest.Name = "corrupted"
 	f.Manifest.NameLocation.StartByte = 999
-	context := ResolutionContext{GoModules: map[string]string{".": "example.org/hint"}}
-	g := buildTestFacts(t, "s", Options{ResolutionContext: context}, f, extractTestFacts(t, e, "a.go", "package app\n"))
-	if context.GoModules["."] != "example.org/hint" || !hasDiagnostic(g.Report(), "conflicting_module_context") {
+	context := Options{Components: []Component{{Root: ".", GoModule: "example.org/hint"}}}
+	g := buildTestFacts(t, "s", context, f, extractTestFacts(t, e, "a.go", "package app\n"))
+	if context.Components[0].GoModule != "example.org/hint" || !hasDiagnostic(g.Report(), "conflicting_module_context") {
 		t.Fatal(g.Report(), context)
 	}
 	d, _ := g.Document("go.mod")

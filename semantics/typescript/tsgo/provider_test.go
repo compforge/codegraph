@@ -51,7 +51,7 @@ export function invalid() { value.label.noSuchMethod() }
 			provider := tsgo.New(p)
 			p.Files["model/index.d.ts"] = ""
 			p.Paths["@model"][0] = "missing"
-			if err := b.SetResolutionContext(cg.ResolutionContext{TypeScriptProvider: provider}); err != nil {
+			if err := b.SetInputs([]cg.Component{{Root: ".", TypeScriptProvider: provider}}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -100,7 +100,7 @@ export function invalid() { value.label.noSuchMethod() }
 // project cannot displace that build's published graph.
 func TestProjectInputsAndFailure(t *testing.T) {
 	provider := tsgo.New(tsgo.Project{})
-	b, err := cg.NewBuilder("inputs", cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+	b, err := cg.NewBuilder("inputs", cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestProjectInputsAndFailure(t *testing.T) {
 		{Files: map[string]string{"a": "", "a/x.d.ts": ""}},
 		{Roots: []string{"missing.d.ts"}},
 	} {
-		if err := b.SetResolutionContext(cg.ResolutionContext{TypeScriptProvider: tsgo.New(project)}); err != nil {
+		if err := b.SetInputs([]cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(project)}}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := b.Build(t.Context()); err == nil || b.Result() != last {
@@ -157,7 +157,7 @@ export function use() { output.label.trim(); valid.trim() }`
 	} {
 		p := tsgo.Project{Files: map[string]string{"model/index.d.ts": declarations + "; export declare const valid: string"}}
 		_, report, err := cg.Build(t.Context(), "declarations", []cg.Document{{Path: "app.ts", Content: []byte(source)}},
-			cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: tsgo.New(p)}})
+			cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(p)}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,10 +224,10 @@ func TestExplicitImportTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, targets := range [][]string{nil, {"other.ts"}, {"source.ts", "other.ts"}, {"source.ts"}} {
-		rc := cg.ResolutionContext{TypeScriptProvider: tsgo.New(tsgo.Project{}), Imports: []cg.ImportResolution{{
+		rc := cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(tsgo.Project{})}}, Imports: []cg.ImportResolution{{
 			Document: "bridge.ts", Import: f.Imports[0], Targets: targets, Confidence: cg.Exact, Basis: "fixture",
 		}}}
-		_, report, err := cg.Build(t.Context(), "targets", docs, cg.Options{ResolutionContext: rc})
+		_, report, err := cg.Build(t.Context(), "targets", docs, rc)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -272,7 +272,7 @@ func TestPartialCompilationClass(t *testing.T) {
 			if err = b.Add(f); err != nil {
 				t.Fatal(err)
 			}
-		} else if err = b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{Document: "app.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}}); err != nil {
+		} else if err = b.SetInputs(nil, []cg.ImportResolution{{Document: "app.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}); err != nil {
 			t.Fatal(err)
 		}
 		g, report, err := b.Build(t.Context())
@@ -385,9 +385,9 @@ func TestWorkspaceReceiver(t *testing.T) {
 		}
 	}
 	provider := tsgo.New(tsgo.Project{})
-	check := func(name string, rc cg.ResolutionContext, want bool) {
+	check := func(name string, rc cg.Options, want bool) {
 		t.Helper()
-		if err := b.SetResolutionContext(rc); err != nil {
+		if err := b.SetInputs(rc.Components, rc.Imports); err != nil {
 			t.Fatal(err)
 		}
 		_, report, err := b.Build(t.Context())
@@ -404,17 +404,17 @@ func TestWorkspaceReceiver(t *testing.T) {
 			t.Errorf("%s known=%v diagnostics=%+v", name, known, report.Diagnostics)
 		}
 	}
-	rc := cg.ResolutionContext{TypeScriptProvider: provider}
+	rc := cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}}
 	add("lib/api.ts", api)
 	check("no manifest", rc, false)
 	add("lib/package.json", manifest)
 	check("inferred", rc, true)
-	check("default checker", cg.ResolutionContext{}, true)
+	check("default checker", cg.Options{}, true)
 	for _, key := range []string{"@demo/core/api", "@demo/*"} {
-		check("conflicting path "+key, cg.ResolutionContext{TypeScriptProvider: tsgo.New(tsgo.Project{
+		check("conflicting path "+key, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(tsgo.Project{
 			Paths: map[string][]string{key: {"../node_modules/shadow.d.ts"}},
 			Files: map[string]string{"shadow.d.ts": "export declare function read():number"},
-		})}, false)
+		})}}}, false)
 	}
 	for _, tc := range []struct {
 		name       string
@@ -427,7 +427,7 @@ func TestWorkspaceReceiver(t *testing.T) {
 		{"ambiguous", []string{"lib/api.ts", "alt.ts"}, cg.Exact, false},
 		{"unconfirmed", []string{"lib/api.ts"}, cg.Constrained, false},
 	} {
-		check(tc.name, cg.ResolutionContext{Imports: []cg.ImportResolution{{
+		check(tc.name, cg.Options{Imports: []cg.ImportResolution{{
 			Document: "app.tsx", Import: f.Imports[0], Targets: tc.targets, Confidence: tc.confidence, Basis: "package_entry",
 		}}}, tc.want)
 	}
@@ -498,7 +498,7 @@ func TestExternalMemberDispatch(t *testing.T) {
 	g, report, err := cg.Build(t.Context(), "members", []cg.Document{
 		{Path: "main.ts", Content: []byte(source)},
 		{Path: "lib.ts", Content: []byte("export function arg(){return 1}")},
-	}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+	}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +597,7 @@ func TestSourceMemberLocation(t *testing.T) {
 		}
 		g, _, err := cg.Build(t.Context(), "proof", []cg.Document{
 			{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte("export function read(v:any){return v.left}")},
-		}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+		}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -649,7 +649,7 @@ const alias=make; export const result=(alias)();`
 		}
 		g, _, err := cg.Build(t.Context(), "locations", []cg.Document{
 			{Path: path, Content: []byte(model)}, {Path: "app.js", Content: []byte(use)},
-		}, cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptProvider: provider}})
+		}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 		if err != nil {
 			t.Fatal(err)
 		}

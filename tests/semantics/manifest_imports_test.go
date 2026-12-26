@@ -95,7 +95,7 @@ func TestSourceMappingBoundaries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				opts.ResolutionContext.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
+				opts.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
 			}
 			g, r, err := cg.Build(t.Context(), "boundaries", docs, opts)
 			if err != nil {
@@ -135,7 +135,7 @@ export function run(rows:Record<string,Row>){rows[key]?.save()}`)},
 	for _, mapped := range []bool{false, true} {
 		var opts cg.Options
 		if mapped {
-			opts.ResolutionContext.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
+			opts.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
 		}
 		g, _, err := cg.Build(t.Context(), "index", docs, opts)
 		if err != nil {

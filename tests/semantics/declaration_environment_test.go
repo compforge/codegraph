@@ -12,8 +12,7 @@ import (
 )
 
 func declarationOptions() cg.Options {
-	return cg.Options{ResolutionContext: cg.ResolutionContext{TypeScriptDeclarations: &cg.TypeScriptDeclarations{
-		Root: "app",
+	return cg.Options{Components: []cg.Component{{Root: "app", TypeScriptDeclarations: &cg.TypeScriptDeclarations{
 		Globals: map[string]cg.DeclarationBinding{
 			"runtime": {Value: "host"},
 			"Signal":  {Type: "signal"},
@@ -26,7 +25,7 @@ func declarationOptions() cg.Options {
 			"signal": {Methods: map[string]string{"check": "?"}},
 			"tool":   {Methods: map[string]string{"add": "tool", "text": "string", "mixed": "?", "fetch": "Promise<string>"}},
 		},
-	}}}
+	}}}}
 }
 
 // +case=Receiver-only proofs use the declared base inside its root.
@@ -43,7 +42,7 @@ export function use(x: Local) { x.text(); x.add() }`
 			opts.Level = level
 			opts.Admission = cg.AnalysisAdmission()
 			local, app := root+"/lib/model.ts", root+"/src/main.tsx"
-			opts.ResolutionContext.TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+			opts.Components[0].TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 				out := map[pkg.MemberSite]pkg.ReceiverType{}
 				start := strings.Index(model, "Local")
 				for _, site := range sites {
@@ -175,7 +174,7 @@ export function run(source:Source<Row>, key:string) {
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				opts := declarationOptions()
 				opts.Level = level
-				env := opts.ResolutionContext.TypeScriptDeclarations
+				env := opts.Components[0].TypeScriptDeclarations
 				env.Modules["tools"]["select"] = cg.DeclarationBinding{Value: "?", Call: "channel", IndexedResult: true}
 				env.Types["channel"] = cg.DeclarationMembers{
 					Methods:    map[string]string{"handle": "this"},
@@ -274,7 +273,7 @@ export function run(c:Child, row:Row, args:string[]){
 		for _, file := range []string{"app/use.ts", "app/use.tsx"} {
 			opts := declarationOptions()
 			opts.Level = level
-			d := opts.ResolutionContext.TypeScriptDeclarations
+			d := opts.Components[0].TypeScriptDeclarations
 			d.Modules["tools"]["identity"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{{Min: 1, Max: 1, TypeParameter: 1, Identity: true, Result: "?"}}}
 			d.Types["tool"] = cg.DeclarationMembers{Properties: map[string]string{"version": "string"}, Methods: map[string]string{"add": "this", "makeBase": "tool", "text": "string", "get": "?", "label": "?", "choice": "?"}, Overloads: map[string][]cg.DeclarationSignature{
 				"get":    {{Min: 0, Max: 0, Result: "?", TypeParameter: 1}},
@@ -328,7 +327,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
-		env := opts.ResolutionContext.TypeScriptDeclarations
+		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools/api"] = map[string]cg.DeclarationBinding{
 			"Tool": {Type: "tool"}, "disabled": {Value: "boolean"},
 		}
@@ -392,7 +391,7 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
-		opts.ResolutionContext.TypeScriptDeclarations.Modules["tools"]["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{
+		opts.Components[0].TypeScriptDeclarations.Modules["tools"]["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{
 			{Min: 1, Max: 2, Result: "string", Options: []cg.DeclarationOption{{Argument: 1, Property: "rich", Kind: "boolean", Value: "false"}}},
 			{Min: 2, Max: 2, Result: "host", Options: []cg.DeclarationOption{rich}},
 			{Min: 2, Max: 2, Result: "?", Options: []cg.DeclarationOption{rich, {Argument: 1, Property: "mode", Kind: "string", Value: "raw", Required: true}}},
@@ -444,7 +443,7 @@ export function use(rows: Record<string,Row>) {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
-		d := opts.ResolutionContext.TypeScriptDeclarations
+		d := opts.Components[0].TypeScriptDeclarations
 		d.Types["task"] = cg.DeclarationMembers{
 			Methods:            map[string]string{"run": "?"},
 			Parameters:         map[string][]cg.DeclarationParameter{"run": {{Type: "?"}, {Type: "host"}}},
@@ -505,7 +504,7 @@ export function run(tool: Tool, table: Record<string,Row>) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
-		d := opts.ResolutionContext.TypeScriptDeclarations
+		d := opts.Components[0].TypeScriptDeclarations
 		d.Types["tool"] = cg.DeclarationMembers{Properties: map[string]string{"key": "Nullable<string>", "next": "Nullable<host>"}}
 		d.Modules["tools"]["lookup"] = cg.DeclarationBinding{Value: "?", Call: "Nullable<string>"}
 		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(use)}}
@@ -591,7 +590,7 @@ func TestForwardedDeclarationBoundaries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := declarationOptions()
-			opts.ResolutionContext.TypeScriptDeclarations.Modules["other"] = map[string]cg.DeclarationBinding{"create": {Value: "?", Call: "tool"}}
+			opts.Components[0].TypeScriptDeclarations.Modules["other"] = map[string]cg.DeclarationBinding{"create": {Value: "?", Call: "tool"}}
 			_, r, err := cg.Build(t.Context(), "boundaries", []cg.Document{
 				{Path: "app/a.ts", Content: []byte(`export {create as make} from 'tools'`)},
 				{Path: "app/b.ts", Content: []byte(`export {create as make} from 'other'`)},
@@ -630,7 +629,7 @@ export function run(rows: Record<string, Row>) {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
-		env := opts.ResolutionContext.TypeScriptDeclarations
+		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools"]["read"] = cg.DeclarationBinding{Value: "?", Call: "result"}
 		env.Types["result"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string"}, Variants: []string{"ok", "failed"}}
 		env.Types["ok"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string", "key": "string"}, Literals: map[string]string{"kind": "ok"}}
@@ -704,7 +703,7 @@ export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				opts := declarationOptions()
 				opts.Level = level
-				env := opts.ResolutionContext.TypeScriptDeclarations
+				env := opts.Components[0].TypeScriptDeclarations
 				env.Modules["tools"]["Pair"] = cg.DeclarationBinding{Type: "pair", Value: "?", Construct: "pair"}
 				slots := map[string]cg.DeclarationProjection{"item": {TypeParameter: 2}, "first": {TypeParameter: 1}, "values": {TypeParameter: 2}, "read": {TypeParameter: 2, Nullable: true}, "load": {TypeParameter: 1}}
 				if tc.name == "old summary" {
@@ -770,7 +769,7 @@ export async function run(table:Record<string,Row>, local:Map<Key,Row>){
 				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 					opts := declarationOptions()
 					opts.Level = level
-					env := opts.ResolutionContext.TypeScriptDeclarations
+					env := opts.Components[0].TypeScriptDeclarations
 					env.Modules["tools"]["result"] = cg.DeclarationBinding{Value: "result"}
 					env.Types["result"] = cg.DeclarationMembers{
 						Properties: map[string]string{"rows": "Map<string,Row>", "group": "Set<Row>", "all": "ReadonlySet<Row>", "unknown": "?", "maybe": "Nullable<Map<string,Row>>"},

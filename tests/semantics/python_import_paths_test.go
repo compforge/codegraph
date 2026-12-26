@@ -188,7 +188,7 @@ func TestPythonSiblingBoundaries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				opts.ResolutionContext.Imports = []codegraph.ImportResolution{{Document: facts.Path, Import: facts.Imports[0], Confidence: codegraph.Exact}}
+				opts.Imports = []codegraph.ImportResolution{{Document: facts.Path, Import: facts.Imports[0], Confidence: codegraph.Exact}}
 			}
 			g, _, err := codegraph.Build(t.Context(), "boundary", docs, opts)
 			if err != nil {

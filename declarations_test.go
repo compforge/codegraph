@@ -21,11 +21,11 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 		Modules: map[string]map[string]DeclarationBinding{"tools": {"make": {Value: "?", Call: "tool"}}},
 		Types:   map[string]DeclarationMembers{"host": {Properties: map[string]string{"label": "string"}}, "tool": {Methods: map[string]string{"text": "string"}}},
 	}
-	rc := ResolutionContext{TypeScriptDeclarations: model}
-	if _, err := NewBuilder("small", Options{ResolutionContext: rc, MaxEvidence: 3}); !errors.Is(err, ErrBuildBudget) {
+	rc := Options{Components: []Component{{Root: ".", TypeScriptDeclarations: model}}}
+	if _, err := NewBuilder("small", Options{Components: rc.Components, MaxEvidence: 3}); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	b, err := NewBuilder("app", Options{ResolutionContext: rc})
+	b, err := NewBuilder("app", rc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,15 +40,15 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	if err != nil || len(report.Diagnostics) != 0 {
 		t.Fatalf("%v %+v", err, report.Diagnostics)
 	}
-	frozen := b.resolution.TypeScriptDeclarations
-	if err := b.SetResolutionContext(ResolutionContext{TypeScriptDeclarations: &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"runtime": {Value: "absent"}}}}); err == nil {
+	frozen := b.resolution.Components["."].TypeScriptDeclarations
+	if err := b.SetInputs([]Component{{Root: ".", TypeScriptDeclarations: &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"runtime": {Value: "absent"}}}}}, nil); err == nil {
 		t.Fatal("bad reference accepted")
 	}
-	if b.Result() != first || b.resolution.TypeScriptDeclarations != frozen {
+	if b.Result() != first || b.resolution.Components["."].TypeScriptDeclarations != frozen {
 		t.Fatal("failed update replaced previous state")
 	}
-	mapped := ResolutionContext{TypeScriptDeclarations: frozen, Imports: []ImportResolution{{Document: "app.ts", Import: app.Imports[0], Targets: []string{"local.ts"}, Confidence: Exact}}}
-	if err := b.SetResolutionContext(mapped); err != nil {
+	mapped := Options{Components: []Component{{Root: ".", TypeScriptDeclarations: frozen}}, Imports: []ImportResolution{{Document: "app.ts", Import: app.Imports[0], Targets: []string{"local.ts"}, Confidence: Exact}}}
+	if err := b.SetInputs(mapped.Components, mapped.Imports); err != nil {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(t.Context())
@@ -59,7 +59,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("expected local make and text calls: %+v", calls)
 	}
-	if err := b.SetResolutionContext(ResolutionContext{}); err != nil {
+	if err := b.SetInputs(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, report, err = b.Build(t.Context())
@@ -80,20 +80,20 @@ func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
 			Overloads: map[string][]DeclarationSignature{"add": method},
 		}},
 	}
-	if _, err := ecmascript.CopyDeclarations(model, 4); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 4); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(model, 5)
+	frozen, _, err := ecmascript.CopyDeclarations(model, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	call[0] = DeclarationSignature{Result: "this"}
-	if _, err := ecmascript.CopyDeclarations(model, 5); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 5); err == nil {
 		t.Fatal("accepted this without a receiver")
 	}
 	call[0] = DeclarationSignature{Result: "string"}
 	method[0].Min = -1
-	if _, err := ecmascript.CopyDeclarations(model, 5); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 5); err == nil {
 		t.Fatal("accepted negative minimum arity")
 	}
 	if !frozen.Globals["identity"].Overloads[0].Identity || frozen.Types["tool"].Overloads["add"][0].Min != 1 {
@@ -109,10 +109,10 @@ func TestOptionalDeclarationProperties(t *testing.T) {
 		Properties: map[string]string{"id": "number"}, Methods: map[string]string{"read": "?"},
 		OptionalProperties: optional,
 	}}}
-	if _, err := ecmascript.CopyDeclarations(model, 3); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 3); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(model, 4)
+	frozen, _, err := ecmascript.CopyDeclarations(model, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestOptionalDeclarationProperties(t *testing.T) {
 	}
 	for name, ref := range map[string]string{"id": "string", "read": "string", "other": "missing"} {
 		optional[name] = ref
-		if _, err := ecmascript.CopyDeclarations(model, 4); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 4); err == nil {
 			t.Errorf("accepted invalid optional property %s", name)
 		}
 		delete(optional, name)
@@ -136,10 +136,10 @@ func TestDeclarationOptionOwnership(t *testing.T) {
 	options := []DeclarationOption{option}
 	sigs := []DeclarationSignature{{Min: 1, Max: 1, Result: "string", Options: options}}
 	model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"pick": {Call: "?", Overloads: sigs}}}
-	if _, err := ecmascript.CopyDeclarations(model, 2); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 2); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(model, 3)
+	frozen, _, err := ecmascript.CopyDeclarations(model, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestDeclarationOptionOwnership(t *testing.T) {
 		{Kind: "string"}, {Property: "rich", Kind: "boolean", Value: "yes"}, {Property: "rich", Kind: "unknown"},
 	} {
 		options[0] = bad
-		if _, err := ecmascript.CopyDeclarations(model, 3); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 3); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
@@ -168,21 +168,21 @@ func TestDeclarationParameterOwnership(t *testing.T) {
 		Globals: map[string]DeclarationBinding{"start": {Call: "?", Parameters: inputs}},
 		Types:   map[string]DeclarationMembers{"task": {Methods: map[string]string{"run": "?"}, Parameters: methods}},
 	}
-	if _, err := ecmascript.CopyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(model, 7)
+	frozen, _, err := ecmascript.CopyDeclarations(model, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inputs[1].Type = "missing"
-	if _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
 		t.Fatal("accepted a dangling parameter type")
 	}
 	inputs[1].Type = "number"
 	delete(methods, "run")
 	methods["absent"] = inputs
-	if _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
 		t.Fatal("accepted parameters without a method")
 	}
 	for _, params := range [][]DeclarationParameter{frozen.Globals["start"].Parameters, frozen.Types["task"].Parameters["run"]} {
@@ -197,7 +197,7 @@ func TestDeclarationParameterOwnership(t *testing.T) {
 func TestDeclarationNullableReferences(t *testing.T) {
 	for _, ref := range []string{"Nullable<?>", "Nullable<missing>", "Nullable<>", "Nullable<string", "Nullable<Nullable<string>>", "Nullable<string>[]", "Promise<Nullable<string>>"} {
 		model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"read": {Call: ref}}}
-		if _, err := ecmascript.CopyDeclarations(model, 1); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 1); err == nil {
 			t.Errorf("accepted %q", ref)
 		}
 	}
@@ -209,7 +209,7 @@ func TestIndexedDeclarationValidation(t *testing.T) {
 		{Call: "?", Parameters: []DeclarationParameter{{Type: "?", ReceiverArgument: true}}},
 	} {
 		env := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"select": binding}}
-		if _, err := ecmascript.CopyDeclarations(env, 10); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(env, 10); err == nil {
 			t.Fatalf("accepted %+v", binding)
 		}
 	}
@@ -223,21 +223,21 @@ func TestDeclarationVariants(t *testing.T) {
 		"yes":    {Properties: map[string]string{"ready": "boolean"}, Literals: tags},
 		"no":     {},
 	}}
-	if _, err := ecmascript.CopyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 6); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(model, 7)
+	frozen, _, err := ecmascript.CopyDeclarations(model, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tags["ready"] = "maybe"
-	if _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
 		t.Error("accepted invalid boolean literal")
 	}
 	tags["ready"] = "true"
 	for _, id := range []string{"missing", "choice", "no"} {
 		parts[0] = id
-		if _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 7); err == nil {
 			t.Errorf("accepted invalid variant %q", id)
 		}
 	}
@@ -251,16 +251,16 @@ func TestDeclarationVariants(t *testing.T) {
 func TestDeclarationProjectionOwnership(t *testing.T) {
 	results := map[string]DeclarationProjection{"item": {TypeParameter: 2}}
 	env := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"box": {Properties: map[string]string{"item": "?", "title": "string"}, ReceiverResults: results}}}
-	if _, err := ecmascript.CopyDeclarations(env, 3); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(env, 3); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	frozen, err := ecmascript.CopyDeclarations(env, 4)
+	frozen, _, err := ecmascript.CopyDeclarations(env, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for key, slot := range map[string]int{"item": 0, "title": 1, "missing": 1} {
 		results[key] = DeclarationProjection{TypeParameter: slot}
-		if _, err := ecmascript.CopyDeclarations(env, 4); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(env, 4); err == nil {
 			t.Fatal("accepted invalid projection", key)
 		}
 		delete(results, key)
@@ -278,15 +278,15 @@ func TestDeclarationApplications(t *testing.T) {
 		Globals: map[string]DeclarationBinding{"rows": {Value: "Nullable<Promise<Map<string,row>>>"}},
 		Types:   map[string]DeclarationMembers{"row": {}, "Map": {}, "a,b": {}},
 	}
-	if _, err := ecmascript.CopyDeclarations(model, 5); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := ecmascript.CopyDeclarations(model, 5); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	if _, err := ecmascript.CopyDeclarations(model, 6); err != nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 6); err != nil {
 		t.Fatal(err)
 	}
 	for _, ref := range []string{"Map", "a,b", "Set<boolean>", "ReadonlySet<row>[]", "ReadonlyMap<row,number>"} {
 		model.Globals["rows"] = DeclarationBinding{Value: ref}
-		if _, err := ecmascript.CopyDeclarations(model, 6); err != nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 6); err != nil {
 			t.Error(ref, err)
 		}
 	}
@@ -296,7 +296,7 @@ func TestDeclarationApplications(t *testing.T) {
 		"Promise<Map<string,?>>", "ecmascript.Set<row>", "Other<row>",
 	} {
 		model.Globals["rows"] = DeclarationBinding{Value: ref}
-		if _, err := ecmascript.CopyDeclarations(model, 10); err == nil {
+		if _, _, err := ecmascript.CopyDeclarations(model, 10); err == nil {
 			t.Errorf("accepted %q", ref)
 		}
 	}
@@ -305,7 +305,7 @@ func TestDeclarationApplications(t *testing.T) {
 		Properties:      map[string]string{"rows": "Map<string,row>"},
 		ReceiverResults: map[string]DeclarationProjection{"rows": {TypeParameter: 1}},
 	}
-	if _, err := ecmascript.CopyDeclarations(model, 10); err == nil {
+	if _, _, err := ecmascript.CopyDeclarations(model, 10); err == nil {
 		t.Fatal("accepted a receiver slot on a concrete application")
 	}
 }

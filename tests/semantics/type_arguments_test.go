@@ -438,7 +438,7 @@ export class Item extends Base {}`
 		check(0)
 		add("lib/model.ts", model)
 		check(1)
-		if err = b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{Document: "app/use.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}}); err != nil {
+		if err = b.SetInputs(nil, []cg.ImportResolution{{Document: "app/use.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}); err != nil {
 			t.Fatal(err)
 		}
 		check(0)

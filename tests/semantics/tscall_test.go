@@ -54,7 +54,7 @@ export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.k
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level = level
-		env := opts.ResolutionContext.TypeScriptDeclarations
+		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools"]["data"] = cg.DeclarationBinding{Value: "data"}
 		env.Types["data"] = cg.DeclarationMembers{Properties: map[string]string{"rows": "ReadonlyMap<string,external>"}}
 		env.Types["external"] = cg.DeclarationMembers{Properties: map[string]string{"key": "string"}}
@@ -137,9 +137,9 @@ func TestTSCallMixedImportMapping(t *testing.T) {
 			if mapped {
 				imp.Targets = []string{"model/impl.ts"}
 			}
-			ctx := opts.ResolutionContext
+			ctx := opts
 			ctx.Imports = []cg.ImportResolution{imp}
-			if err := b.SetResolutionContext(ctx); err != nil {
+			if err := b.SetInputs(ctx.Components, ctx.Imports); err != nil {
 				t.Fatal(err)
 			}
 			g, report, err := b.Build(t.Context())
@@ -186,7 +186,7 @@ export function use(table:Record<string,Row>){
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level = level
-		d := opts.ResolutionContext.TypeScriptDeclarations
+		d := opts.Components[0].TypeScriptDeclarations
 		d.Globals["data"] = cg.DeclarationBinding{Value: "host"}
 		d.Types["host"] = cg.DeclarationMembers{Properties: map[string]string{"rows": "Map<string,external>"}}
 		d.Types["external"] = cg.DeclarationMembers{Properties: map[string]string{"key": "string"}}
@@ -279,7 +279,7 @@ export function use(rows:Record<string,Row>, mode:string, input:any, args:any[],
 		for _, group := range [][]cg.DeclarationSignature{{host, raw}, {raw, host}} {
 			opts := declarationOptions()
 			opts.Level = level
-			tools := opts.ResolutionContext.TypeScriptDeclarations.Modules["tools"]
+			tools := opts.Components[0].TypeScriptDeclarations.Modules["tools"]
 			tools["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: group}
 			tools["identity"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{{Min: 1, Max: 1, Result: "?", TypeParameter: 1, Identity: true}}}
 			tools["fixed"] = cg.DeclarationBinding{Value: "?", Call: "host"}
@@ -323,7 +323,7 @@ func TestTSCallProjectedOwner(t *testing.T) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level = level
-		env := opts.ResolutionContext.TypeScriptDeclarations
+		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools"]["Pair"] = cg.DeclarationBinding{Value: "?", Type: "pair", Construct: "pair"}
 		env.Types["pair"] = cg.DeclarationMembers{Properties: map[string]string{"item": "?"}, Methods: map[string]string{"read": "?"}, ReceiverResults: map[string]cg.DeclarationProjection{"item": {TypeParameter: 2}, "read": {TypeParameter: 2}}}
 		g, _, err := cg.Build(t.Context(), "owners", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte("export class Row {save(){}}")}}, opts)
@@ -360,7 +360,7 @@ export function run(table:Record<string,Row>){
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level = level
-		env := opts.ResolutionContext.TypeScriptDeclarations
+		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools"]["data"] = cg.DeclarationBinding{Value: "data"}
 		env.Types["data"] = cg.DeclarationMembers{Properties: map[string]string{"rows": "ReadonlyMap<string,Row>"}}
 		env.Types["Row"] = cg.DeclarationMembers{Properties: map[string]string{"key": "string"}, Methods: map[string]string{"save": "?"}}
@@ -392,9 +392,9 @@ export function run(table:Record<string,Row>){
 		if err != nil {
 			t.Fatal(err)
 		}
-		reset := func(context cg.ResolutionContext, want int) {
+		reset := func(context cg.Options, want int) {
 			t.Helper()
-			if err := b.SetResolutionContext(context); err != nil {
+			if err := b.SetInputs(context.Components, context.Imports); err != nil {
 				t.Fatal(err)
 			}
 			g, _, err := b.Build(t.Context())
@@ -403,11 +403,11 @@ export function run(table:Record<string,Row>){
 			}
 			check(g, want)
 		}
-		other := *env
+		other := opts.Components[0]
 		other.Root = "application"
-		reset(cg.ResolutionContext{TypeScriptDeclarations: &other}, 0)
-		reset(cg.ResolutionContext{TypeScriptDeclarations: env, Imports: []cg.ImportResolution{{Document: doc.Path, Import: facts.Imports[1], Confidence: cg.Exact}}}, 0)
-		reset(opts.ResolutionContext, 1)
+		reset(cg.Options{Components: []cg.Component{other}}, 0)
+		reset(cg.Options{Components: opts.Components, Imports: []cg.ImportResolution{{Document: doc.Path, Import: facts.Imports[1], Confidence: cg.Exact}}}, 0)
+		reset(opts, 1)
 	}
 }
 

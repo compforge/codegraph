@@ -287,14 +287,15 @@ TypeScript 和 TSX 的[方法契约](languages.md#方法契约)候选也进入�
 
 ```go
 // import "github.com/compforge/codegraph"
-opts.ResolutionContext.TypeScriptProject = &codegraph.TypeScriptProject{
+library := &codegraph.TypeScriptLibrary{
     Files: map[string]string{"models/index.d.ts": "export declare function read(): number"},
     Paths: map[string][]string{"@models": {"../node_modules/models/index.d.ts"}},
 }
+opts.Components = []codegraph.Component{{Root: "app", TypeScriptLibrary: library}}
 ```
 
 Builder 接收配置时复制声明项目。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
-`/src`，合用一个启用 `allowJs` 的单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
+`/src`，每个有查询的组件使用独立的单线程 Program，启用 `allowJs`。仅本组件源码作为根文件，跨组件导入可继续访问同一快照中的源码。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
 两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
 
 当本轮接纳的 `package.json` 把包名或子路径唯一映射到仓内源码时，适配器将这个入口交给 checker。
@@ -305,7 +306,7 @@ Builder 接收配置时复制声明项目。每次有待查成员时，适配器
 
 [编译器宿主](../internal/language/adapters/ecmascript/tsprogram/program.go)使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
 [标准库事实](languages.md#标准库类型模型)从独立的空程序按需提取一次。项目查询按当前快照创建程序，补料或调用
-`SetResolutionContext` 后，下次构建会重新查询。`O0` 或没有待查成员时跳过项目 checker。
+`SetInputs` 后，下次构建会重新查询。`O0` 或没有待查成员时跳过项目 checker。
 `tsconfig.json` 由 SDK 独立解析，只为输出路径映射提供事实，项目查询的编译选项保持固定。
 
 查询按文档路径、成员名、接收者和成员的 UTF-8 字节区间匹配。

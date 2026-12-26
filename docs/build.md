@@ -59,7 +59,7 @@ documents := []codegraph.Document{
 `lib.Work()` 可以绑定到 `lib/work.go` 中的声明。分析 `fmt.Println(lib.Work())` 时，无需提供 `fmt` 的源码。
 
 `Extract` 提取单 Document 事实而不发布图状态，适合构图前探索 import 或其他线索。
-这些 Facts 用于生产侧选择材料和提供 ResolutionContext，语句线索的语言覆盖见 [语言能力](languages.md)。
+这些 Facts 用于生产侧选择材料和提供组件和导入证据，语句线索的语言覆盖见 [语言能力](languages.md)。
 同内容的后续构建复用提取缓存。消费侧从已发布 Graph 的 Node + Relation 读取代码事实；
 outline、声明文档展示和调用链等结果均从图生成。
 
@@ -85,7 +85,7 @@ outline、声明文档展示和调用链等结果均从图生成。
 
 完整图直接提交相关 Document 即可。按需构图的调用方可先用 Extractor 提取配置和种子文件的 Facts，
 再用 `NewImportResolver(paths, configs...)` 在同一快照的候选路径中查询 JS/TS 的配置映射。
-`Resolve(document, imp)` 命中时返回 ImportResolution，可据此选择补料并填入 ResolutionContext.Imports。
+`Resolve(document, imp)` 命中时返回 ImportResolution，可据此选择补料并填入 Options.Imports。
 未命中时继续使用语言默认规则。候选路径不会触发读取，也不会提前创建图节点。
 
 ## 仓内目标与外部依赖
@@ -169,7 +169,7 @@ Extractor 限制并发、单文件字节和解析时间；共享 Extractor 可�
 调用方持有有界 ExtractionCache，缓存身份包含路径、材料类型及内容，容量不足时照常提取。
 显式传递 Facts 不依赖缓存命中；缓存契约见 [源码材料](document.md#源码材料)。
 
-Builder 接纳 Facts 和快照专属 ResolutionContext；后者承载调用方已获得的模块根与导入路径证据，
+Builder 接纳 Facts 和快照专属的组件和导入证据；后者承载调用方已获得的模块根与导入路径证据，
 其精度限制后续绑定。新增、删除或重命名依赖，以及模块上下文变化，都需要对本轮全部材料重新组织与绑定。
 语言适配器解释显式材料中的清单；文件获取、工程边界与探索范围由调用方负责。
 
@@ -212,14 +212,27 @@ _ = report
 `Extractor.Submit` 有界异步提取并复制输入，任务的每次 Wait 返回独立检查视图。
 Facts 内部持有完整只读材料，公开字段用于检查；修改字段不改变构图输入，`View` 可重新取得视图。
 `Builder.Add` 原子接纳一个 Facts 批次；同路径不同内容需要另建 Builder。
-`Build` 返回只读 Graph，后续补充材料或修改 ResolutionContext 不改变既有结果。
+`Build` 返回只读 Graph，后续补充材料或替换组件和导入证据 不改变既有结果。
 失败构建保留 `Builder.Result`。单文件解析错误可用 `AddFailure` 保留材料身份与诊断，
 取消和预算失败应直接返回。
 
-`ResolutionContext.GoModules` 提供模块根映射；ModulePath 填充缺省根，显式 `.` 映射优先，
+调用方通过 `Options.Components` 提供快照内的组件。`Root` 是仓库相对目录，仓库根写作 `.`。
+同根重复输入会报错。文档选择最深的匹配根，未归属的文档仍参与分析。
+`Manifests` 列出组件根下的仓库相对路径，供 JS / TS 与 Python 判断包边界。
+路径只提供存在性证据。要解析清单内容，仍须把对应 Document 交给 Builder。
+CodeGraph 不扫描工作区、安装依赖或创建 Component 图节点。
+
+```go
+opts.Components = []codegraph.Component{
+    {Root: "service", GoModule: "example.org/service"},
+    {Root: "web", Manifests: []string{"web/package.json"}},
+}
+```
+
+`Component.GoModule` 提供模块根映射；ModulePath 填充缺省根，显式 `.` 映射优先，
 已提供的 go.mod 声明优先于同根提示并报告冲突，包组织与导入解析使用同一份模块上下文。`Imports` 提供具体导入位置的模块候选、
 精度上限和依据。省略的导入沿用语言规则，显式空候选表示已知未解析。
-上下文在接纳时复制，可用 `SetResolutionContext` 在下一次 Build 前替换。
+上下文在接纳时复制，可用 `Builder.SetInputs(components, imports)` 在下一次 Build 前替换。
 
 跨快照共享 Extractor，并通过其 `ExtractionOptions.Cache` 配置有界缓存；
 也可直接复用已持有的 Facts。两种方式都不复用绑定关系，不绕过构图预算。

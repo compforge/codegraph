@@ -53,7 +53,7 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 		}
 		facts = append(facts, f)
 	}
-	opts.ResolutionContext = workspaceResolution(entries, facts)
+	opts.Imports = workspaceResolution(entries, facts)
 	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
 		b.Run(string(level), func(b *testing.B) {
 			config := opts

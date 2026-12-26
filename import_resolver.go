@@ -46,7 +46,7 @@ func NewImportResolver(paths []string, configs ...Facts) (*ImportResolver, error
 	return &ImportResolver{js: js}, nil
 }
 
-// Resolve returns a proposed input for ResolutionContext.Imports. False
+// Resolve returns a proposed input for Options.Imports. False
 // leaves the occurrence to existing language rules or caller evidence.
 // A proposed target only participates in binding once admitted to the graph.
 func (r *ImportResolver) Resolve(document string, imp FactImport) (ImportResolution, bool) {

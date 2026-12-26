@@ -280,8 +280,8 @@ func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string,
 	if len(entries) > 0 {
 		source := evaluate(o, a)
 		control = &source
-		opts.ResolutionContext = workspaceResolution(entries, a.Facts)
-		a, err = observeWorkspace(ctx, b, a, opts.ResolutionContext)
+		opts.Imports = workspaceResolution(entries, a.Facts)
+		a, err = observeWorkspace(ctx, b, a, opts.Imports)
 		if err != nil {
 			return observed{}, nil, nil, err
 		}

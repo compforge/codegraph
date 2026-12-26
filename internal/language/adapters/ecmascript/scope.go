@@ -26,7 +26,7 @@ func Prepare(scope *ir.BuildScope, paths []string) {
 	for _, p := range paths {
 		f := files[p]
 		module.ResolveImports(f, scope.Resolution, resolver.Resolve)
-		env := Environment(f, scope.Resolution.TypeScriptDeclarations)
+		env := Environment(f, scope.Resolution.Owner(p).TypeScriptDeclarations)
 		scope.Resolution.External[p] = env.ExternalUses(*scope, f, resolver.IsExternal)
 	}
 }

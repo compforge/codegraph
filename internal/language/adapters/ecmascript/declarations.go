@@ -14,10 +14,10 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// CopyProject accepts only type evidence. Runtime sources must be admitted
+// CopyLibrary accepts only type evidence. Runtime sources must be admitted
 // as Documents to participate in repository bindings.
 // +link=component://docs/languages.md#声明环境
-func CopyProject(src *pkg.TypeScriptProject, limit int) (*pkg.TypeScriptProject, int, error) {
+func CopyLibrary(src *pkg.TypeScriptLibrary, limit int) (*pkg.TypeScriptLibrary, int, error) {
 	cost := len(src.Files) + len(src.Roots) + len(src.Paths)
 	for _, targets := range src.Paths {
 		cost += len(targets)
@@ -36,7 +36,7 @@ func CopyProject(src *pkg.TypeScriptProject, limit int) (*pkg.TypeScriptProject,
 			return nil, 0, fmt.Errorf("invalid TypeScript declaration root %q", name)
 		}
 	}
-	out := pkg.TypeScriptProject(tsprogram.Project(*src).Clone())
+	out := pkg.TypeScriptLibrary(tsprogram.Project(*src).Clone())
 	return &out, cost, nil
 }
 
@@ -46,12 +46,9 @@ func declarationFile(name string) bool {
 
 // CopyDeclarations validates and freezes the caller's declaration snapshot.
 // Recursive types refer to IDs, so checking the finite inventory is sufficient.
-func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScriptDeclarations, error) {
+func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScriptDeclarations, int, error) {
 	if src == nil {
-		return nil, nil
-	}
-	if src.Root != "" && !fs.ValidPath(src.Root) {
-		return nil, fmt.Errorf("invalid declaration root %q", src.Root)
+		return nil, 0, nil
 	}
 	signatureCost := func(sigs []pkg.DeclarationSignature) int {
 		count := len(sigs)
@@ -80,7 +77,7 @@ func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScri
 		}
 	}
 	if count > limit {
-		return nil, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
+		return nil, 0, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
 	}
 
 	missing := func(t ir.Type) bool {
@@ -153,73 +150,73 @@ func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScri
 		}
 		return nil
 	}
-	out := &pkg.TypeScriptDeclarations{Root: src.Root, Globals: maps.Clone(src.Globals), Modules: maps.Clone(src.Modules), Types: maps.Clone(src.Types)}
+	out := &pkg.TypeScriptDeclarations{Globals: maps.Clone(src.Globals), Modules: maps.Clone(src.Modules), Types: maps.Clone(src.Types)}
 	if err := bindings(out.Globals); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for name, exports := range src.Modules {
 		out.Modules[name] = maps.Clone(exports)
 		if err := bindings(out.Modules[name]); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	for id, s := range src.Types {
 		if strings.ContainsAny(id, "<>[]") {
-			return nil, fmt.Errorf("invalid declaration ID %q", id)
+			return nil, 0, fmt.Errorf("invalid declaration ID %q", id)
 		}
 		switch id {
 		case "", "this", "string", "number", "boolean", "?":
-			return nil, fmt.Errorf("invalid declaration ID %q", id)
+			return nil, 0, fmt.Errorf("invalid declaration ID %q", id)
 		}
 		for i, members := range []map[string]string{s.Methods, s.Properties} {
 			for key, ref := range members {
 				if !valid(ref) && !(i == 0 && ref == "this") {
-					return nil, fmt.Errorf("invalid member %s.%s type %q", id, key, ref)
+					return nil, 0, fmt.Errorf("invalid member %s.%s type %q", id, key, ref)
 				}
 			}
 		}
 		for key, ref := range s.OptionalProperties {
 			if !valid(ref) || s.Properties[key] != "" || s.Methods[key] != "" {
-				return nil, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
+				return nil, 0, fmt.Errorf("invalid optional property %s.%s type %q", id, key, ref)
 			}
 		}
 		for name, projection := range s.ReceiverResults {
 			ref := cmp.Or(s.Properties[name], s.OptionalProperties[name], s.Methods[name])
 			if s.Properties[name] != "" && s.Methods[name] != "" {
-				return nil, fmt.Errorf("ambiguous receiver result %s.%s", id, name)
+				return nil, 0, fmt.Errorf("ambiguous receiver result %s.%s", id, name)
 			}
 			base, _, _ := splitDeclarationType(ref)
 			if projection.TypeParameter < 1 || base != "?" || len(s.Overloads[name]) != 0 {
-				return nil, fmt.Errorf("invalid receiver result %s.%s", id, name)
+				return nil, 0, fmt.Errorf("invalid receiver result %s.%s", id, name)
 			}
 		}
 		if len(s.Variants) == 1 {
-			return nil, fmt.Errorf("incomplete union for %s", id)
+			return nil, 0, fmt.Errorf("incomplete union for %s", id)
 		}
 		seen := make(map[string]bool, len(s.Variants))
 		for _, part := range s.Variants {
 			if variant, ok := src.Types[part]; !ok || seen[part] || len(variant.Variants) != 0 {
-				return nil, fmt.Errorf("invalid variant %q for %s", part, id)
+				return nil, 0, fmt.Errorf("invalid variant %q for %s", part, id)
 			}
 			seen[part] = true
 		}
 		for name, value := range s.Literals {
 			kind := s.Properties[name]
 			if kind != "string" && !(kind == "boolean" && (value == "true" || value == "false")) {
-				return nil, fmt.Errorf("invalid literal for %s.%s", id, name)
+				return nil, 0, fmt.Errorf("invalid literal for %s.%s", id, name)
 			}
 		}
 		parameters := maps.Clone(s.Parameters)
 		for name, params := range parameters {
 			if params == nil || (s.Methods[name] == "" && s.OptionalProperties[name] == "") || !validParameters(params, s.Methods[name] != "") {
-				return nil, fmt.Errorf("invalid parameters for %s.%s", id, name)
+				return nil, 0, fmt.Errorf("invalid parameters for %s.%s", id, name)
 			}
 			parameters[name] = slices.Clone(params)
 		}
 		sets := maps.Clone(s.Overloads)
 		for name, sigs := range sets {
 			if s.Methods[name] != "?" || len(sigs) == 0 || !validSignatures(sigs, true) {
-				return nil, fmt.Errorf("invalid signatures for %s.%s", id, name)
+				return nil, 0, fmt.Errorf("invalid signatures for %s.%s", id, name)
 			}
 			sets[name] = cloneSignatures(sigs)
 		}
@@ -230,9 +227,9 @@ func CopyDeclarations(src *pkg.TypeScriptDeclarations, limit int) (*pkg.TypeScri
 		}
 	}
 	if count > limit {
-		return nil, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
+		return nil, 0, fmt.Errorf("%w: TypeScript declarations", pkg.ErrBuildBudget)
 	}
-	return out, nil
+	return out, count, nil
 }
 
 func cloneSignatures(sigs []pkg.DeclarationSignature) []pkg.DeclarationSignature {

@@ -2,7 +2,6 @@ package ecmascript
 
 import (
 	"context"
-	"strings"
 
 	"github.com/compforge/codegraph/internal/analysis/inference"
 	"github.com/compforge/codegraph/internal/ir"
@@ -19,9 +18,7 @@ func Environment(f ir.Facts, d *pkg.TypeScriptDeclarations) module.Environment {
 	if d == nil || (f.Language != "typescript" && f.Language != "tsx") {
 		return env
 	}
-	if d.Root == "" || d.Root == "." || strings.HasPrefix(f.Path, d.Root+"/") {
-		env.Globals, env.Modules = d.Globals, d.Modules
-	}
+	env.Globals, env.Modules = d.Globals, d.Modules
 	return env
 }
 
@@ -29,8 +26,8 @@ func Environment(f ir.Facts, d *pkg.TypeScriptDeclarations) module.Environment {
 // a repository edge. The shared hierarchy propagates its opaque ID.
 func heritage(rules module.Rules) pass.Func {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-		if g.Scope.Resolution.TypeScriptDeclarations != nil {
-			for _, path := range paths {
+		for _, path := range paths {
+			if g.Scope.Resolution.Owner(path).TypeScriptDeclarations != nil {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -68,7 +65,7 @@ func memberLookup(g *ir.Graph, local inference.MemberRule) inference.MemberRule 
 			return s, err
 		}
 		if id := g.DeclarationBases[t.Symbol.Anchor]; id != "" && len(t.Layers) == 0 {
-			shape := g.Scope.Resolution.TypeScriptDeclarations.Types[id]
+			shape := g.Scope.Resolution.Owner(t.Symbol.Anchor.Path).TypeScriptDeclarations.Types[id]
 			_, method := shape.Methods[name]
 			_, property := shape.Properties[name]
 			_, optional := shape.OptionalProperties[name]

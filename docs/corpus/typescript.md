@@ -30,7 +30,7 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 
 CodeGraph 对同一批已提取材料构图两次。纯源码对照组不提供模块候选，主评测从 profile 列出的
 workspace 读取 `package.json`，只将包名和明确指向已纳入源码的无条件根入口（`exports` 字符串
-或 `exports["."]` 字符串）通过 `ResolutionContext` 提供给构图及裁剪评测。子路径与条件导出不作猜测。
+或 `exports["."]` 字符串）通过 `Options.Imports` 提供给构图及裁剪评测。子路径与条件导出不作猜测。
 这一步不读取编译器的绑定答案，生产库仍由调用方提供工程上下文。
 [依赖覆盖](../corpus.md#依赖覆盖)在主评测和 `source_only/` 对照中分别计分。
 `graph.json` 保存主评测图，重评时只使用保留的图。

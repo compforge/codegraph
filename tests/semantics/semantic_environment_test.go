@@ -289,7 +289,7 @@ export function run(c: Client) { c.send() }`)}
 		t.Fatal(err)
 	}
 	resolution := cg.ImportResolution{Document: doc.Path, Import: facts.Imports[0], Confidence: cg.Exact, Basis: "workspace_manifest"}
-	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{resolution}}); err != nil {
+	if err := b.SetInputs(nil, []cg.ImportResolution{resolution}); err != nil {
 		t.Fatal(err)
 	}
 	_, report, err = b.Build(ctx)
@@ -297,7 +297,7 @@ export function run(c: Client) { c.send() }`)}
 		t.Fatal(err, report.Diagnostics)
 	}
 	resolution.Targets = []string{"lib/client.ts"}
-	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{resolution}}); err != nil {
+	if err := b.SetInputs(nil, []cg.ImportResolution{resolution}); err != nil {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(ctx)
@@ -334,9 +334,9 @@ func TestExternalEnvironmentScopedMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SetResolutionContext(cg.ResolutionContext{Imports: []cg.ImportResolution{{
+	if err := b.SetInputs(nil, []cg.ImportResolution{{
 		Document: doc.Path, Import: facts.Imports[0], Targets: []string{"lib/client.ts"}, Confidence: cg.Exact, Basis: "fixture",
-	}}}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(t.Context())
@@ -372,18 +372,18 @@ export function read(job: Job) { return [job.result.label, job.input.size] }`)},
 	if err != nil || len(facts.Imports) != 2 {
 		t.Fatal(err, facts.Imports)
 	}
-	var rc cg.ResolutionContext
+	var rc []cg.ImportResolution
 	for _, imp := range facts.Imports {
-		rc.Imports = append(rc.Imports, cg.ImportResolution{
+		rc = append(rc, cg.ImportResolution{
 			Document: model.Path, Import: imp, Targets: []string{"sdk/types.ts"}, Confidence: cg.Exact, Basis: "fixture",
 		})
 	}
 	for _, mapped := range []bool{true, false} {
 		if !mapped {
 			// An explicit miss for the second use must invalidate the earlier proof.
-			rc.Imports[1].Targets = nil
+			rc[1].Targets = nil
 		}
-		if err := b.SetResolutionContext(rc); err != nil {
+		if err := b.SetInputs(nil, rc); err != nil {
 			t.Fatal(err)
 		}
 		g, _, err := b.Build(ctx)
@@ -458,14 +458,14 @@ export function check(x: unknown, y: unknown) {
     if (y instanceof Error) { y = 1; return y.name.trim() }
     return y.message.trim()
 }`
-	augmented := &cg.TypeScriptProject{
+	augmented := &cg.TypeScriptLibrary{
 		Files: map[string]string{"runtime.d.ts": "interface Error { context?: string } interface Date { zone?: string }"},
 		Roots: []string{"runtime.d.ts"},
 	}
-	for _, project := range []*cg.TypeScriptProject{nil, augmented} {
+	for _, project := range []*cg.TypeScriptLibrary{nil, augmented} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			_, report, err := cg.Build(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{
-				Level: level, ResolutionContext: cg.ResolutionContext{TypeScriptProject: project},
+				Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: project}},
 			})
 			if err != nil {
 				t.Fatal(err)

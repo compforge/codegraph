@@ -280,7 +280,7 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 语言案例源码和审定的场景配置不参与真实项目的评测器摘要。
 
 Go 场景显式选择三个 module root，通过编译器加载它们的源码与类型信息。生产侧仅接收 Documents
-和调用方提供的 `GoModules`，不扫描仓库。TS 编译器参照的 `includeJavaScript` profile 显式纳入 JS，
+和调用方提供的 `Component.GoModule`，不扫描仓库。TS 编译器参照的 `includeJavaScript` profile 显式纳入 JS，
 既有 TypeScript 仓库 profile 不因此扩大输入。
 
 每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
