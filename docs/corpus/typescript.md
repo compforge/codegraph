@@ -10,6 +10,8 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 
 ## 成员目标
 
+内联类型导入修复前后的跨文件命中与多声明候选核对见[属性复测](../../tests/corpus/history/typescript/inline-type-imports.md)。
+
 `report.json` 的 `evaluation.measurements["property_targets/all"]` 单独度量编译器能唯一定位到
 源码属性声明的引用。`expected` 来自编译器，`found` 按引用位置去重，`unexpected` 记录指向其他声明的边。
 简写解构同时产生局部声明和属性读取，参照从绑定模式的类型查找原属性，分别核对这两个角色。

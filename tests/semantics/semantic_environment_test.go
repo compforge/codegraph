@@ -351,6 +351,66 @@ func TestExternalEnvironmentScopedMapping(t *testing.T) {
 	checkDependencyEvidence(t, g, calls[0].ID)
 }
 
+// +case=An inline import type and a named import can share a package.
+// A dependent file must retain both property targets when the two mappings agree.
+// +link=component://docs/compiler.md#编译器提供的接收者类型
+func TestInlineTypeImportResolution(t *testing.T) {
+	ctx := t.Context()
+	model := cg.Document{Path: "model/job.ts", Content: []byte(`import type { Result } from "sdk"
+export interface Job { result: Result; input: import("sdk").Input }`)}
+	b, _, err := buildTestBuilder(ctx, "inline", []cg.Document{
+		model,
+		{Path: "sdk/types.ts", Content: []byte(`export interface Result { label: string }
+export interface Input { size: number }`)},
+		{Path: "app/read.ts", Content: []byte(`import type { Job } from "../model/job"
+export function read(job: Job) { return [job.result.label, job.input.size] }`)},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := b.Extract(ctx, model)
+	if err != nil || len(facts.Imports) != 2 {
+		t.Fatal(err, facts.Imports)
+	}
+	var rc cg.ResolutionContext
+	for _, imp := range facts.Imports {
+		rc.Imports = append(rc.Imports, cg.ImportResolution{
+			Document: model.Path, Import: imp, Targets: []string{"sdk/types.ts"}, Confidence: cg.Exact, Basis: "fixture",
+		})
+	}
+	for _, mapped := range []bool{true, false} {
+		if !mapped {
+			// An explicit miss for the second use must invalidate the earlier proof.
+			rc.Imports[1].Targets = nil
+		}
+		if err := b.SetResolutionContext(rc); err != nil {
+			t.Fatal(err)
+		}
+		g, _, err := b.Build(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"Result.label", "Input.size"} {
+			target := g.Find("sdk/types.ts", cg.Property, name)
+			if len(target) != 1 {
+				t.Fatalf("%s: %v", name, target)
+			}
+			reads := g.RelationsTo(target[0].ID, cg.Reads)
+			if !mapped {
+				if len(reads) != 0 {
+					t.Errorf("%s: conflicting mapping retained %v", name, reads)
+				}
+				continue
+			}
+			if len(reads) != 1 || reads[0].Location.Path != "app/read.ts" {
+				t.Errorf("%s: got reads %v", name, reads)
+				continue
+			}
+			checkDependencyEvidence(t, g, reads[0].ID)
+		}
+	}
+}
+
 // +case=A repository extension of an opaque type still owns its declared fields.
 // +link=component://docs/compiler.md#语义环境
 func TestExternalEnvironmentIntersection(t *testing.T) {

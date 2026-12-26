@@ -17,6 +17,8 @@ func TestTSCallSummaryHost(t *testing.T) {
 	opts := ast.SourceFileParseOptions{FileName: path, Path: path}
 	var batch Batch
 	batch.BindSummary("app.ts", strings.Index(text, "\n"), "tools", ".codegraph/0.d.ts")
+	// Even with a matching per-use mapping, a runtime import is not a type import.
+	batch.BindImport("app.ts", strings.LastIndex(text, ")"), "tools", "/src/tools.ts")
 	first, last := strings.Index(text, "runtime"), strings.LastIndex(text, "runtime")
 	for _, pos := range []int{first, last} {
 		batch.BindGlobal("app.ts", pos, pos+len("runtime"), "runtime")

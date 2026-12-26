@@ -96,7 +96,13 @@ func (h summaryHost) GetSourceFile(opts ast.SourceFileParseOptions) *ast.SourceF
 	if len(uses) > 0 {
 		for _, n := range f.Imports() {
 			use, ok := uses[n.End()]
-			if ok && !use.global && ast.IsStringLiteral(n) && n.Text() == use.spec && n.Parent != nil && (ast.IsImportDeclaration(n.Parent) || ast.IsExportDeclaration(n.Parent)) {
+			if !ok || use.global || !ast.IsStringLiteral(n) || n.Text() != use.spec || n.Parent == nil {
+				continue
+			}
+			// An inline import type wraps its specifier in a LiteralType.
+			// Runtime import calls must keep their original module keys.
+			decl := ast.TryGetImportFromModuleSpecifier(n)
+			if decl != nil && (ast.IsImportDeclaration(decl) || ast.IsExportDeclaration(decl) || ast.IsImportTypeNode(decl)) {
 				n.AsStringLiteral().Text = use.target
 			}
 		}
