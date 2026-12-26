@@ -1,0 +1,39 @@
+description = "Read an optional property through a composite type only when it has one declared origin"
+
+[[relations]]
+source = "app/main.ts#title"
+kind = "reads"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#shared"
+kind = "reads"
+expression = '"label"'
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#ambiguous"
+kind = "reads"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#mapped"
+kind = "reads"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#update"
+kind = "writes"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#update"
+kind = "calls"
+expression = "job.notify?.()"
+targets = []
