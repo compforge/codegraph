@@ -103,6 +103,7 @@ function run(side: Left | Right, args: any[]) {
   unknown(i => i.label)
   second(...args, j => j.label)
   overloaded(k => k.label)
+  overloaded(({ label }) => label)
   new Overloaded().visit(l => l.label)
 }`
 	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})

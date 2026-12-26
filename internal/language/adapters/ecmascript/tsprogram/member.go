@@ -4,8 +4,8 @@ import "github.com/buke/typescript-go-internal/v7/pkg/ast"
 
 // MemberOperand keeps the same receiver and key ranges in the syntax
 // facts and the checker project, including nested binding patterns.
-// A binding element names a local declaration. Query the property of
-// the initializer instead, retaining the written key as the read site.
+// A binding name declares a local. Query the source object at the
+// written key, independently of the name receiving its value.
 func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
 	if ast.IsPropertyAccessExpression(n) && (ast.IsIdentifier(n.Name()) || ast.IsPrivateIdentifier(n.Name())) {
 		return n.Expression(), n.Name()
@@ -24,8 +24,24 @@ func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
 	if key == nil {
 		key = n.Name()
 	}
+	if !ast.IsIdentifier(key) && !ast.IsStringLiteralLike(key) {
+		return nil, nil
+	}
+	// +spec=The checker types each pattern from the argument or iteration
+	// element. A default initializer alone cannot represent that input.
+	// +link=component://docs/analysis.md#解构与剩余绑定
 	root := ast.GetRootDeclaration(n)
-	if !ast.IsVariableDeclaration(root) || root.Initializer() == nil || !(ast.IsIdentifier(key) || ast.IsStringLiteralLike(key)) {
+	switch {
+	case ast.IsParameterDeclaration(root):
+		if ast.IsFunctionLikeDeclaration(root.Parent) && root.Parent.Body() != nil {
+			return n.Parent, key
+		}
+		return nil, nil
+	case !ast.IsVariableDeclaration(root):
+		return nil, nil
+	case ast.IsVariableDeclarationList(root.Parent) && ast.IsForOfStatement(root.Parent.Parent):
+		return n.Parent, key
+	case root.Initializer() == nil:
 		return nil, nil
 	}
 	if ast.IsBindingElement(n.Parent.Parent) {

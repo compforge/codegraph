@@ -587,6 +587,11 @@ func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
 	if base, _ := MemberOperand(recv); base != nil && base.Kind == ast.KindThisKeyword {
 		return contextualInputs(c, ast.GetThisContainer(base, true, false))
 	}
+	if ast.IsObjectBindingPattern(recv) {
+		// Nested keys still depend on the callback's entire argument.
+		root := ast.GetRootDeclaration(recv.Parent)
+		return !ast.IsParameterDeclaration(root) || stableParameter(c, root, c.GetTypeAtLocation(root.Name()))
+	}
 	if !ast.IsIdentifier(recv) {
 		return true
 	}
@@ -595,7 +600,11 @@ func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
 		return true
 	}
 	decl := sym.Declarations[0]
-	if !ast.IsParameterDeclaration(decl) || decl.Type() != nil {
+	return !ast.IsParameterDeclaration(decl) || stableParameter(c, decl, t)
+}
+
+func stableParameter(c *checker.Checker, decl *ast.Node, t *checker.Type) bool {
+	if decl.Type() != nil {
 		return true
 	}
 	fn := decl.Parent

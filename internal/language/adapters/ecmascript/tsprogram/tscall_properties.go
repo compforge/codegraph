@@ -18,7 +18,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	if use != pkg.Reads && use != pkg.Writes {
 		return nil, nil
 	}
-	if !ast.IsAccessExpression(name.Parent) || conflictingReceiver(c, recv) {
+	if !(ast.IsAccessExpression(name.Parent) || ast.IsBindingElement(name.Parent)) || conflictingReceiver(c, recv) {
 		return nil, nil
 	}
 	// A defaulted binding may come from the initializer instead of the
