@@ -1314,7 +1314,7 @@ export function custom(raw:string, JSON:Decoder) {
 			}
 			checkSourceMember(t, c, "use.ts", strings.LastIndex(src, "parse"), "decoder.ts", "Decoder", "parse")
 		case "discover uses":
-			var builtins, unknown, custom int
+			var builtins, dynamic, custom int
 			for _, u := range c.Uses["use.ts"] {
 				name, _, span := u.Syntax(c.Scope.Files["use.ts"])
 				switch {
@@ -1331,14 +1331,14 @@ export function custom(raw:string, JSON:Decoder) {
 						}
 					}
 				case name == "items" || name == "key":
-					unknown++
-					if u.Form != ir.NameUse || u.Origin != pkg.OriginUnknown || u.Status != pkg.StatusUnresolved || len(u.Bindings) != 0 {
+					dynamic++
+					if u.Form != ir.NameUse || u.Origin != pkg.OriginUnknown || u.Status != pkg.StatusDynamic || len(u.Bindings) != 0 || u.GapID == 0 || c.Gaps[u.GapID-1].Code != "dynamic_reference" {
 						t.Fatalf("%s at %v: %+v", name, span, u)
 					}
 				}
 			}
-			if builtins != 2 || unknown != 4 || custom != 1 {
-				t.Fatalf("builtin calls %d, unknown reads %d, custom calls %d", builtins, unknown, custom)
+			if builtins != 2 || dynamic != 4 || custom != 1 {
+				t.Fatalf("builtin calls %d, dynamic reads %d, custom calls %d", builtins, dynamic, custom)
 			}
 			return
 		}

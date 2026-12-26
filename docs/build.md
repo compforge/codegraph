@@ -325,7 +325,7 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 | `internal` | 已定位到仓内的绑定问题，例如已加载的模块找不到具名导出，或 Go 方法缺少包内接收者声明 |
 | `external` | 诊断明确指向内建或外部目标。已解析到这些边界的正常使用只计入 `Analysis.Resolutions` |
 | `environment` | 当前没有可用的静态导入目标、资源或材料，或模块上下文冲突。仍需检查路径、配置和准入范围 |
-| `dynamic` | 动态导入，或没有更具体绑定失败原因的动态调用。更完整的分析仍可能找到目标 |
+| `dynamic` | 动态导入、已证实的动态成员访问，以及没有更具体绑定失败原因的动态调用 |
 | `unsupported` | 提取或分析能力受限，例如仅能提供声明大纲 |
 | `unknown` | 证据不足，例如接收者类型未知、无法判断归属的成员或名称 |
 
@@ -336,6 +336,13 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 仓内模块也能[转导出](analysis.md#模块导出表)外部名称。唯一来源命中[声明摘要](languages.md#声明环境)时，
 导入项可直接使用外部契约。只知道外部边界时，`external_reexport` 归入 `external`，
 模块候选不唯一或转导出链无法判明来源时保留 `unknown`。
+
+成员绑定优先保留已解析的目标。未绑定时，若接收者在使用点仍具有明确的动态类型证据，
+读写记录 `dynamic_reference`，调用记录 `dynamic_call`，两者均为 `Status=dynamic`、
+`Reason=dynamic_receiver`。例如 TypeScript 的显式 `any` 注解、断言和声明返回 `any` 的调用
+（如 `JSON.parse`）。检查器可以沿同文件的 `const` 别名追踪来源。类型守卫恢复具体类型后
+按正常规则绑定。隐式 `any`、错误恢复类型和 `unknown` 本身不足以证明动态访问。
+场景和回归用例见[静态分析的边界](static-analysis-limits.md)。
 
 当调用覆盖了被调表达式的诊断时，`Reason` 保留被调表达式的绑定失败原因。
 例如 `x.start()` 可以同时具有 `Code=dynamic_call` 和 `Reason=receiver_type_unknown`，

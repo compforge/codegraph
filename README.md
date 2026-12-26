@@ -163,6 +163,7 @@ The topic guides are in Chinese.
 | Supply source and manifests, choose an analysis level, or add files in batches | [Documents](docs/document.md) · [Build](docs/build.md) · [Admission](docs/admission.md) |
 | Query dependencies and trace them to source locations | [Graph levels](docs/graph.md) · [Queries](docs/query.md) · [Namespaces](docs/namespaces.md) |
 | Interpret an edge and its evidence | [Graph model and kinds](docs/kinds.md) · [Relations and evidence](docs/relations.md) |
+| Distinguish dynamic access from missing inputs and analysis gaps | [Limits of static analysis](docs/static-analysis-limits.md) · [Diagnostics](docs/build.md#诊断分类) |
 | Check language coverage or configure file references for a library | [Languages](docs/languages.md) · [Resources](docs/resources.md) |
 | Trace a method call | [Compiler overview](docs/compiler.md) · [Frontend](docs/frontend.md) · [Semantic analysis](docs/analysis.md) · [Backend](docs/backend.md) |
 | Add a pass or a language adapter | [IR](docs/ir.md) · [Passes and pipeline](docs/pass.md) · [Language adapters](docs/languages.md#语言接入) · [Contributor guide](AGENTS.md) |

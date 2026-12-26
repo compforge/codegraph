@@ -72,7 +72,7 @@ func TestDestructuringPropertyDoesNotBindLocalName(t *testing.T) {
 	}
 	localized := false
 	for _, d := range g.Report().Diagnostics {
-		if d.Code == "unresolved_reference" && d.Location.StartByte == property {
+		if d.Code == "dynamic_reference" && d.Reason == "dynamic_receiver" && d.Location.StartByte == property {
 			localized = true
 		}
 	}

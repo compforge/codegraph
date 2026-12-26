@@ -612,15 +612,15 @@ export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
 				t.Errorf("%s %s: Row.save at %v", level, file, calls)
 			}
 			want := []decodedGap{
-				{7, 3, cg.Calls, "action"}, {8, 8, cg.Writes, "entry"},
-				{10, 37, cg.Calls, "save"}, {11, 3, cg.Calls, "save"}, {13, 3, cg.Calls, "direct"},
+				{7, 3, cg.Calls, "action", cg.DiagnosticDynamic}, {8, 8, cg.Writes, "entry", cg.DiagnosticDynamic},
+				{10, 37, cg.Calls, "save", cg.DiagnosticUnknown}, {11, 3, cg.Calls, "save", cg.DiagnosticUnknown}, {13, 3, cg.Calls, "direct", cg.DiagnosticDynamic},
 			}
 			if level == cg.O2 {
 				want = append(want, []decodedGap{
-					{5, 29, cg.Reads, "name"}, {6, 8, cg.Reads, "id"}, {9, 8, cg.Reads, "entry"},
-					{10, 19, cg.Reads, "key"}, {10, 47, cg.Reads, "key"}, {11, 13, cg.Reads, "key"},
-					{12, 44, cg.Reads, "label"}, {14, 19, cg.Reads, "nested"}, {14, 26, cg.Reads, "key"},
-					{15, 33, cg.Reads, "unproven"}, {18, 32, cg.Reads, "key"},
+					{5, 29, cg.Reads, "name", cg.DiagnosticDynamic}, {6, 8, cg.Reads, "id", cg.DiagnosticDynamic}, {9, 8, cg.Reads, "entry", cg.DiagnosticDynamic},
+					{10, 19, cg.Reads, "key", cg.DiagnosticDynamic}, {10, 47, cg.Reads, "key", cg.DiagnosticDynamic}, {11, 13, cg.Reads, "key", cg.DiagnosticDynamic},
+					{12, 44, cg.Reads, "label", cg.DiagnosticUnknown}, {14, 19, cg.Reads, "nested", cg.DiagnosticDynamic}, {14, 26, cg.Reads, "key", cg.DiagnosticDynamic},
+					{15, 33, cg.Reads, "unproven", cg.DiagnosticDynamic}, {18, 32, cg.Reads, "key", cg.DiagnosticDynamic},
 				}...)
 			}
 			checkDecodedGaps(t, file, report.Diagnostics, want)
@@ -694,12 +694,12 @@ export function custom(raw:string, JSON:Decoder) {
 			}
 			// Item.fake in another document keeps the read in the O1 plan.
 			// It cannot resolve the untyped shadow on line 20.
-			want := []decodedGap{{8, 3, cg.Calls, "action"}, {19, 18, cg.Calls, "parse"}, {20, 17, cg.Reads, "fake"}}
+			want := []decodedGap{{8, 3, cg.Calls, "action", cg.DiagnosticDynamic}, {19, 18, cg.Calls, "parse", cg.DiagnosticDynamic}, {20, 17, cg.Reads, "fake", cg.DiagnosticUnknown}}
 			if level == cg.O2 {
 				want = append(want, []decodedGap{
-					{7, 8, cg.Reads, "nested"}, {7, 15, cg.Reads, "field"}, {10, 10, cg.Reads, "hidden"},
-					{12, 9, cg.Reads, "revived"}, {13, 5, cg.Reads, "unsafe"}, {14, 5, cg.Reads, "spread"},
-					{15, 5, cg.Reads, "explicit"}, {16, 5, cg.Reads, "empty"},
+					{7, 8, cg.Reads, "nested", cg.DiagnosticDynamic}, {7, 15, cg.Reads, "field", cg.DiagnosticDynamic}, {10, 10, cg.Reads, "hidden", cg.DiagnosticUnknown},
+					{12, 9, cg.Reads, "revived", cg.DiagnosticDynamic}, {13, 5, cg.Reads, "unsafe", cg.DiagnosticDynamic}, {14, 5, cg.Reads, "spread", cg.DiagnosticUnknown},
+					{15, 5, cg.Reads, "explicit", cg.DiagnosticUnknown}, {16, 5, cg.Reads, "empty", cg.DiagnosticUnknown},
 				}...)
 			}
 			checkDecodedGaps(t, file, report.Diagnostics, want)
@@ -711,18 +711,22 @@ type decodedGap struct {
 	line, column int
 	kind         cg.RelationKind
 	name         string
+	category     cg.DiagnosticCategory
 }
 
 func checkDecodedGaps(t *testing.T, file string, got []cg.Diagnostic, want []decodedGap) {
 	t.Helper()
 	for _, d := range got {
-		code, status := "unresolved_reference", pkg.StatusUnresolved
+		code, status, reason := "unresolved_reference", pkg.StatusUnresolved, "receiver_type_unknown"
+		if d.Category() == cg.DiagnosticDynamic {
+			code, status, reason = "dynamic_reference", pkg.StatusDynamic, "dynamic_receiver"
+		}
 		if d.Relation == cg.Calls {
 			code, status = "dynamic_call", pkg.StatusDynamic
 		}
-		gap := decodedGap{d.Location.Line, d.Location.Column, d.Relation, d.Message}
+		gap := decodedGap{d.Location.Line, d.Location.Column, d.Relation, d.Message, d.Category()}
 		i := slices.Index(want, gap)
-		if i < 0 || d.Location.Path != file || d.Origin != pkg.OriginUnknown || d.Status != status || d.Code != code || d.Reason != "receiver_type_unknown" {
+		if i < 0 || d.Location.Path != file || d.Origin != pkg.OriginUnknown || d.Status != status || d.Code != code || d.Reason != reason {
 			t.Errorf("unexpected diagnostic: %+v", d)
 			continue
 		}

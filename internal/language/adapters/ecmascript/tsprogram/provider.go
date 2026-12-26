@@ -141,6 +141,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		pending.ExternalNames = nil
 		pending.declarations = nil
 		pending.Properties = nil
+		pending.DynamicReceivers = nil
 		pending.Missing = nil
 		pending.Arrays = nil
 		if batch.Expressions != nil {
@@ -232,6 +233,12 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 					}
 					if batch.rejectedClass(c, site, recv, t) {
 						return n.ForEachChild(visit)
+					}
+					if dynamic, checkErr := batch.dynamicReceiver(c, recv, t); checkErr != nil {
+						err = checkErr
+						return true
+					} else if dynamic {
+						batch.DynamicReceivers = append(batch.DynamicReceivers, site)
 					}
 					match := checkedSite{site: site, recv: recv, name: name, typ: t}
 					if batch.Expressions != nil && t != nil && t.IsUnion() && len(t.Types()) == 2 && ast.IsIdentifier(recv) && (t.Types()[0].Flags()|t.Types()[1].Flags())&checker.TypeFlagsUndefined != 0 {
