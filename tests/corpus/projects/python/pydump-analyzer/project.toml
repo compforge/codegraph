@@ -1,0 +1,4 @@
+repository = "https://github.com/compforge/pydump"
+commit = "17bd4fe5fe84cad0703ed86abc445276b757a2ba"
+archiveSHA256 = "102a78383230599f157d9efff1b6af7bf3984d47fd83784c8b1553800b096f26"
+sourceRoot = "analyzer/python/src/pydump_analyzer"

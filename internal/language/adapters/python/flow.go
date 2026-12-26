@@ -8,17 +8,19 @@ import (
 )
 
 type flowReader struct {
-	lexical *ir.SymbolTable
-	refs    []ir.Reference
-	stores  []*ir.Binding
-	bodies  ir.StructuredFlow
+	optionalParameters map[Span]Expression
+	lexical            *ir.SymbolTable
+	refs               []ir.Reference
+	stores             []*ir.Binding
+	bodies             ir.StructuredFlow
 }
 
-func extractFlow(f *Facts) ir.StructuredFlow {
+func (d *Dialect) extractFlow() ir.StructuredFlow {
+	f := d.f
 	if len(f.Statements) == 0 {
 		return nil
 	}
-	b := flowReader{lexical: f.Lexical, refs: f.References, bodies: ir.StructuredFlow{{}}}
+	b := flowReader{optionalParameters: d.optionalParameters, lexical: f.Lexical, refs: f.References, bodies: ir.StructuredFlow{{}}}
 	module := b.statements(f.Statements)
 	b.bodies[0].Actions = module
 	return b.bodies

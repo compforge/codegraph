@@ -122,6 +122,7 @@ func checkpointValues(v *ValueFlow) *ValueFlow {
 	}
 	out := *v
 	out.Syntax = nil
+	out.ResultAnnotations = nil // Inference has already selected the members.
 	if v.Literals != nil {
 		out.Literals = make(map[Span]ObjectLiteral, len(v.Literals))
 		for at, literal := range v.Literals {

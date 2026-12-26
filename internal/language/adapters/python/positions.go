@@ -43,10 +43,15 @@ func (d *Dialect) tokens() {
 	d.stringsByEnd = map[int]Span{}
 	d.markers = map[int][]ir.Comment{}
 	d.decorators = map[int]int{}
+	var literal Span
 	it := lexer.FromString(string(src), lexer.ModeFile)
 	it.SetExtraTokens(true)
 	for {
 		t := it.Get()
+		// Adjacent string tokens form one literal, even across a continued line.
+		if t.Kind != token.STRING && t.Kind != token.NL && t.Kind != token.COMMENT {
+			literal = Span{}
+		}
 		switch t.Kind {
 		case token.ENDMARKER, token.ERRORTOKEN:
 			return
@@ -93,7 +98,11 @@ func (d *Dialect) tokens() {
 			d.names = append(d.names, at)
 		}
 		if t.Kind == token.STRING {
-			d.stringsByEnd[at.End] = at
+			if literal.End == 0 {
+				literal.Start = at.Start
+			}
+			literal.End = at.End
+			d.stringsByEnd[at.End] = literal
 		}
 		// Only the last code token on each line can end a suite.
 		if n := len(d.tokenEnds); n > 0 && d.tokenEnds[n-1] > d.original(start) {
@@ -159,4 +168,19 @@ func (d *Dialect) literal(at Span) Span {
 		return s
 	}
 	return at
+}
+
+// +tmp:text=`Gopy v0.12.3 can propagate a string's line-one start into an attribute and its call.`,until=`Gopy preserves string receiver start lines`
+// +link=component://docs/frontend.md#语法事实与语言规则
+func (d *Dialect) memberReceiver(node ast.Expr, enclosing *Span) Span {
+	at := d.span(node.Position())
+	if _, ok := node.(*ast.Constant); !ok {
+		return at
+	}
+	receiver := d.literal(at)
+	// Parentheses can give the enclosing expression its own start.
+	if enclosing.Start == at.Start {
+		enclosing.Start = receiver.Start
+	}
+	return receiver
 }

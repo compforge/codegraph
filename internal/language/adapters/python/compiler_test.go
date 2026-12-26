@@ -82,3 +82,19 @@ func TestPythonSDKPositions(t *testing.T) {
 		}
 	}
 }
+
+// +case=An inherited literal start changes with the token. Parentheses
+// keep their own source range, including around adjacent strings.
+// +link=component://docs/frontend.md#语法事实与语言规则
+func TestPythonLiteralCalls(t *testing.T) {
+	for _, expr := range []string{`'好'.join(items)`, `'ab' 'cd'.format(items)`, `("abc").format(items)`, `("abc".format)(items)`} {
+		source := "# heading\r\ndef report(items):\r\n    return " + expr + "\r\n"
+		got, err := Extract(t.Context(), Facts{Path: "report.py", Language: "python", Source: []byte(source)}, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Calls) != 1 || source[got.Calls[0].Start:got.Calls[0].End] != expr {
+			t.Fatalf("want %q, got %+v", expr, got.Calls)
+		}
+	}
+}

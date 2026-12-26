@@ -1,0 +1,827 @@
+[
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/__main__.py",
+      "line": 3,
+      "text": "main()",
+      "name": "main"
+    },
+    "class": "internal",
+    "reason": "The package entry point calls the main function imported from cli.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "qualifiedName": "main"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/__main__.py",
+      "line": 3,
+      "text": "main",
+      "name": "main"
+    },
+    "class": "internal",
+    "reason": "The package entry point calls the main function imported from cli.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "qualifiedName": "main"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 44,
+      "text": "load_heap(heap_file)",
+      "name": "load_heap"
+    },
+    "class": "internal",
+    "reason": "The reader function is imported directly and has no local replacement.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "qualifiedName": "load_heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 44,
+      "text": "load_heap",
+      "name": "load_heap"
+    },
+    "class": "internal",
+    "reason": "The reader function is imported directly and has no local replacement.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "qualifiedName": "load_heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 46,
+      "text": "build_heap_analysis(heap_file=heap_file, heap=heap)",
+      "name": "build_heap_analysis"
+    },
+    "class": "internal",
+    "reason": "The JSON output uses the analysis builder imported from report.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "qualifiedName": "build_heap_analysis"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 46,
+      "text": "build_heap_analysis",
+      "name": "build_heap_analysis"
+    },
+    "class": "internal",
+    "reason": "The JSON output uses the analysis builder imported from report.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "qualifiedName": "build_heap_analysis"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 48,
+      "text": "heap.close()",
+      "name": "heap.close"
+    },
+    "class": "internal",
+    "reason": "The local heap is the result of reader.load_heap, annotated as the imported Heap. No intervening assignment changes the receiver.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.close"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 48,
+      "text": "heap.close",
+      "name": "close"
+    },
+    "class": "internal",
+    "reason": "The local heap is the result of reader.load_heap, annotated as the imported Heap. No intervening assignment changes the receiver.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.close"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 52,
+      "text": "load_heap(heap_file)",
+      "name": "load_heap"
+    },
+    "class": "internal",
+    "reason": "The reader function is imported directly and has no local replacement.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "qualifiedName": "load_heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 52,
+      "text": "load_heap",
+      "name": "load_heap"
+    },
+    "class": "internal",
+    "reason": "The reader function is imported directly and has no local replacement.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "qualifiedName": "load_heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 54,
+      "text": "retained_heap_with_cache(heap_file, heap)",
+      "name": "retained_heap_with_cache"
+    },
+    "class": "internal",
+    "reason": "The retained calculation uses the named import from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "retained_heap_with_cache"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 54,
+      "text": "retained_heap_with_cache",
+      "name": "retained_heap_with_cache"
+    },
+    "class": "internal",
+    "reason": "The retained calculation uses the named import from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "retained_heap_with_cache"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 57,
+      "text": "build_heap_analysis(\n                    heap_file=heap_file,\n                    heap=heap,\n                    retained=retained,\n                    top_n=top_n,\n                )",
+      "name": "build_heap_analysis"
+    },
+    "class": "internal",
+    "reason": "The JSON output uses the analysis builder imported from report.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "qualifiedName": "build_heap_analysis"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 57,
+      "text": "build_heap_analysis",
+      "name": "build_heap_analysis"
+    },
+    "class": "internal",
+    "reason": "The JSON output uses the analysis builder imported from report.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "qualifiedName": "build_heap_analysis"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 67,
+      "text": "heap.close()",
+      "name": "heap.close"
+    },
+    "class": "internal",
+    "reason": "The local heap is the result of reader.load_heap, annotated as the imported Heap. No intervening assignment changes the receiver.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.close"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 67,
+      "text": "heap.close",
+      "name": "close"
+    },
+    "class": "internal",
+    "reason": "The local heap is the result of reader.load_heap, annotated as the imported Heap. No intervening assignment changes the receiver.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.close"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 70,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 70,
+      "text": "RetainedHeap",
+      "name": "RetainedHeap"
+    },
+    "class": "internal",
+    "reason": "The annotation names RetainedHeap imported directly from pydump_analyzer.retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "RetainedHeap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 80,
+      "text": "objects_sorted_by_retained_heap(heap, retained)",
+      "name": "objects_sorted_by_retained_heap"
+    },
+    "class": "internal",
+    "reason": "The iteration slices the result of the sorting function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "objects_sorted_by_retained_heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 80,
+      "text": "objects_sorted_by_retained_heap",
+      "name": "objects_sorted_by_retained_heap"
+    },
+    "class": "internal",
+    "reason": "The iteration slices the result of the sorting function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "objects_sorted_by_retained_heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 82,
+      "text": "heap.string_representation(obj)",
+      "name": "heap.string_representation"
+    },
+    "class": "internal",
+    "reason": "The heap parameter is annotated with the imported Heap class, which defines string_representation.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.string_representation"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 82,
+      "text": "heap.string_representation",
+      "name": "string_representation"
+    },
+    "class": "internal",
+    "reason": "The heap parameter is annotated with the imported Heap class, which defines string_representation.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.string_representation"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 98,
+      "text": "total_heap_size(heap)",
+      "name": "total_heap_size"
+    },
+    "class": "internal",
+    "reason": "The size calculation calls the module function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "total_heap_size"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/cli.py",
+      "line": 98,
+      "text": "total_heap_size",
+      "name": "total_heap_size"
+    },
+    "class": "internal",
+    "reason": "The size calculation calls the module function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "total_heap_size"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 56,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 64,
+      "text": "HeapFlags(with_str_repr=bool(self._read_u64() & FLAG_WITH_STR_REPR))",
+      "name": "HeapFlags"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapFlags class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapFlags"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 64,
+      "text": "HeapFlags",
+      "name": "HeapFlags"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapFlags class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapFlags"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 66,
+      "text": "HeapHeader(version, created_at, flags, well_known_types)",
+      "name": "HeapHeader"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapHeader class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapHeader"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 66,
+      "text": "HeapHeader",
+      "name": "HeapHeader"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapHeader class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapHeader"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 85,
+      "text": "Heap(header, threads, objects, types, self._source)",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported Heap class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 85,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported Heap class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 102,
+      "text": "HeapThreadFrame(file_name, line_number, function_name, local_variables)",
+      "name": "HeapThreadFrame"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapThreadFrame class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapThreadFrame"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 102,
+      "text": "HeapThreadFrame",
+      "name": "HeapThreadFrame"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapThreadFrame class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapThreadFrame"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 104,
+      "text": "HeapThread(name, is_alive, is_daemon, frames)",
+      "name": "HeapThread"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapThread class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapThread"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 104,
+      "text": "HeapThread",
+      "name": "HeapThread"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapThread class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapThread"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 118,
+      "text": "HeapHeader",
+      "name": "HeapHeader"
+    },
+    "class": "internal",
+    "reason": "The annotation names HeapHeader imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapHeader"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 145,
+      "text": "HeapObject(\n                address,\n                type_address,\n                size,\n                referents,\n                content,\n                string_offset,\n            )",
+      "name": "HeapObject"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapObject class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapObject"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 145,
+      "text": "HeapObject",
+      "name": "HeapObject"
+    },
+    "class": "internal",
+    "reason": "The reader constructs the imported HeapObject class. The source declares the class in model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapObject"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/reader.py",
+      "line": 239,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 78,
+      "text": "HeapThread",
+      "name": "HeapThread"
+    },
+    "class": "internal",
+    "reason": "The annotation names HeapThread imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapThread"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 78,
+      "text": "RetainedHeap",
+      "name": "RetainedHeap"
+    },
+    "class": "internal",
+    "reason": "The annotation names RetainedHeap imported directly from pydump_analyzer.retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "RetainedHeap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 103,
+      "text": "retained.get_for_thread(thread.name)",
+      "name": "retained.get_for_thread"
+    },
+    "class": "internal",
+    "reason": "The conditional expression excludes None from the parameter annotated RetainedHeap | None.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "RetainedHeap.get_for_thread"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 103,
+      "text": "retained.get_for_thread",
+      "name": "get_for_thread"
+    },
+    "class": "internal",
+    "reason": "The conditional expression excludes None from the parameter annotated RetainedHeap | None.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "RetainedHeap.get_for_thread"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 109,
+      "text": "HeapObject",
+      "name": "HeapObject"
+    },
+    "class": "internal",
+    "reason": "The annotation names HeapObject imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "HeapObject"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 110,
+      "text": "heap.string_representation(obj)",
+      "name": "heap.string_representation"
+    },
+    "class": "internal",
+    "reason": "The heap parameter is annotated with the imported Heap class, which defines string_representation.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.string_representation"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 110,
+      "text": "heap.string_representation",
+      "name": "string_representation"
+    },
+    "class": "internal",
+    "reason": "The heap parameter is annotated with the imported Heap class, which defines string_representation.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap.string_representation"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 117,
+      "text": "objects_sorted_by_retained_heap(heap, retained)",
+      "name": "objects_sorted_by_retained_heap"
+    },
+    "class": "internal",
+    "reason": "The iteration slices the result of the sorting function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "objects_sorted_by_retained_heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 117,
+      "text": "objects_sorted_by_retained_heap",
+      "name": "objects_sorted_by_retained_heap"
+    },
+    "class": "internal",
+    "reason": "The iteration slices the result of the sorting function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "objects_sorted_by_retained_heap"
+    }
+  },
+  {
+    "relation": "calls",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 153,
+      "text": "total_heap_size(heap)",
+      "name": "total_heap_size"
+    },
+    "class": "internal",
+    "reason": "The size calculation calls the module function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "total_heap_size"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/report.py",
+      "line": 153,
+      "text": "total_heap_size",
+      "name": "total_heap_size"
+    },
+    "class": "internal",
+    "reason": "The size calculation calls the module function imported from retained.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "qualifiedName": "total_heap_size"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "line": 55,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "line": 70,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "line": 238,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "line": 256,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  },
+  {
+    "relation": "references",
+    "source": {
+      "path": "analyzer/python/src/pydump_analyzer/retained.py",
+      "line": 263,
+      "text": "Heap",
+      "name": "Heap"
+    },
+    "class": "internal",
+    "reason": "The annotation names Heap imported directly from pydump_analyzer.model.",
+    "target": {
+      "path": "analyzer/python/src/pydump_analyzer/model.py",
+      "qualifiedName": "Heap"
+    }
+  }
+]

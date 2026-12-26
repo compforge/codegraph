@@ -167,7 +167,7 @@ make test-cases                          # 本地语言案例
 make test-case-oracles                   # 四组本地案例与独立参照
 make eval                                # 三语言统一评分表与证据；全部六个固定仓库
 make test-corpus                         # 同一评测入口，允许下载源码及 Go 依赖
-make test-python-corpus                  # python-stdx、agentue，仅静态分析源码
+make test-python-corpus                  # python-stdx、agentue、pydump-analyzer，仅静态分析源码
 make test-typescript-corpus              # Doctor，仅静态分析源码
 make test-corpus CORPUS=go-stdx,agentgo    # 精确选择语料
 ```

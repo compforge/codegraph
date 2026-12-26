@@ -54,7 +54,7 @@ test-corpus:
 
 # Pure source analysis: no package imports, application execution or services.
 test-python-corpus:
-	$(MAKE) test-corpus CORPUS=python-stdx,agentue
+	$(MAKE) test-corpus CORPUS=python-stdx,agentue,pydump-analyzer
 
 # Install only the pinned compiler oracle; never install target application code.
 setup-typescript-corpus:

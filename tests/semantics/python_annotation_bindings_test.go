@@ -123,6 +123,9 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 		{"external namespace", "import external as lib\ndef poll(c: lib.Clock):\n    c.tick()", ""},
 		{"external alias", "from external import Clock as Timer\ndef poll(c: Timer):\n    c.tick()", ""},
 		{"body import", "def poll(c: Clock):\n    from external import Clock\n    c.tick()", "app.py:Clock.tick"},
+		{"non-null branch", "def poll(c: Clock | None):\n    if c is not None: c.tick()", "app.py:Clock.tick"},
+		{"reversed guard", "import clocks as lib\ndef poll(c: None | lib.Clock):\n    if None is c: return\n    c.tick()", "clocks.py:Clock.tick"},
+		{"nullable shadow", "def poll(Clock: Clock | None):\n    if Clock is not None: Clock.tick()", "app.py:Clock.tick"},
 		{"parameter shadows class", "def poll(Clock: Clock):\n    Clock.tick()", "app.py:Clock.tick"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,6 +153,94 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 				t.Fatalf("want constrained %s, got %v", tc.target, rows)
 			}
 		})
+	}
+}
+
+// +case=The result belongs to the callee's scope. Async, generator and
+// decorated calls do not necessarily return the annotated instance.
+// +link=component://docs/languages.md#模块与导入
+func TestPythonResultAnnotations(t *testing.T) {
+	const factory = `import lib.model as lib
+def make() -> lib.Clock:
+    return lib.Clock()
+
+async def later() -> lib.Clock:
+    return lib.Clock()
+
+def items() -> lib.Clock:
+    yield lib.Clock()
+
+@wrap
+def wrapped() -> lib.Clock:
+    return lib.Clock()
+
+def maybe() -> lib.Clock | None:
+    return None
+`
+	const app = `import factory
+from factory import make as create
+from lib.model import Clock as Timer, Other as Clock
+
+def run(unknown):
+    current = create()
+    saved = current
+    current = unknown
+    saved.tick()
+    current.tick()
+    direct = factory.make()
+    direct.tick()
+    pending = factory.later()
+    pending.tick()
+    iterator = factory.items()
+    iterator.tick()
+    decorated = factory.wrapped()
+    decorated.tick()
+    optional = factory.maybe()
+    optional.tick()
+
+def uncertain(item: Timer | None, either: Timer | Clock | None):
+    item.tick()
+    if item is None:
+        item.tick()
+    if item != None:
+        item.tick()
+    if either is not None:
+        either.tick()
+
+def overwritten(item: Timer | None, replacement):
+    item = replacement
+    if item is not None:
+        item.tick()
+`
+	const model = "class Clock:\n    def tick(self): pass\nclass Other:\n    def tick(self): pass\n"
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "result", []codegraph.Document{
+			{Path: "app.py", Content: []byte(app)},
+			{Path: "factory.py", Content: []byte(factory)},
+			{Path: "lib/model.py", Content: []byte(model)},
+		}, codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls []string
+		for _, r := range g.Relations() {
+			if r.Kind != codegraph.Calls || r.Location.Path != "app.py" {
+				continue
+			}
+			n, _ := g.Node(r.Target)
+			if n.Name != "tick" {
+				continue
+			}
+			if n.Location.Path != "lib/model.py" || n.QualifiedName != "Clock.tick" || r.Confidence != codegraph.Constrained {
+				t.Fatalf("%s: %+v -> %+v", level, r, n)
+			}
+			calls = append(calls, app[r.Location.StartByte:r.Location.EndByte])
+			checkDependencyEvidence(t, g, r.ID)
+		}
+		slices.Sort(calls)
+		if !slices.Equal(calls, []string{"direct.tick()", "saved.tick()"}) {
+			t.Fatalf("%s got %v", level, calls)
+		}
 	}
 }
 

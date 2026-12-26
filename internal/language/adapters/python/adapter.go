@@ -44,7 +44,7 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 	syntax.BindModuleReferences(&f)
 	d.retainCapturedLocals(&f)
 	d.bindNamedValues(&f)
-	f.StructuredFlow = extractFlow(&f)
+	f.StructuredFlow = d.extractFlow()
 	limitContext(&f)
 	if time.Since(start) >= timeout {
 		return f, context.DeadlineExceeded
