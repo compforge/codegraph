@@ -27,7 +27,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 		}
 		f := x.Files[name]
 		for i, imp := range f.Imports {
-			if f.External != nil && f.External.Import(i) {
+			if x.Resolution.ExternalImport(f.Path, i) {
 				continue
 			}
 			var targets []Ref

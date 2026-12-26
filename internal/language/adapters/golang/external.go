@@ -238,8 +238,7 @@ func (m *methodIndex) externalProjection(path string, hints []*GoType) bool {
 			return false
 		}
 		for _, value := range values {
-			source := m.graph.Scope.Files[value.Structural.Path]
-			ext, ok := source.External.(externalUses)
+			ext, ok := m.graph.Scope.Resolution.External[value.Structural.Path].(externalUses)
 			if !ok || !ext.names[typeShape(value.Structural.Shape).Module] {
 				return false
 			}

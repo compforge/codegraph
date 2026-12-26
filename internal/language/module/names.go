@@ -60,7 +60,7 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		var enums map[ir.Span]bindingTarget
-		for i, ref := range g.Plan.CandidateReferences(f) {
+		for i, ref := range g.Scope.Resolution.CandidateReferences(f, g.Plan) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -109,7 +109,7 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 		}
 		// Some calls have no expression result to type, including module
 		// qualifiers. Complete their operand bindings from this phase's references.
-		for call := range f.CandidateCalls {
+		for call := range g.Scope.Resolution.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

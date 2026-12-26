@@ -57,7 +57,7 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 			}
 			continue
 		}
-		if f.External != nil && f.External.Import(item.Site.Import) {
+		if namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
 			continue
 		}
 		imp := f.Imports[item.Site.Import]

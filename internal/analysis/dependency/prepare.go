@@ -24,6 +24,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			return err
 		}
 		f := g.Scope.Files[path]
+		external := g.Scope.Resolution.External[path]
 		inputs := g.DiscoveryFor(path)
 		// Direct imports depend on reaching definitions computed after linking.
 		for i := range g.Uses[path] {
@@ -63,8 +64,8 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 				continue
 			}
 			origin := pkg.OriginUnknown
-			if f.External != nil {
-				origin = f.External.ReferenceOrigin(r, local != ir.NotApplicable)
+			if external != nil {
+				origin = external.ReferenceOrigin(r, local != ir.NotApplicable)
 			}
 			selected := g.Selections[ir.SourceLocation{Path: path, Span: r.Span}]
 			site.SetOrigin(memberOrigin(selected, r.Name, r.UseKind(), origin))

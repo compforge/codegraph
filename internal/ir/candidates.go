@@ -21,39 +21,48 @@ const (
 
 // +spec=The use budget and language resolvers consume the same in-scope candidates.
 // +link=component://docs/kinds.md
-func (f Facts) CandidateCalls(yield func(Call) bool) {
-	for _, c := range f.Calls {
-		if (f.External == nil || !f.External.CallOrigin(c).OutsideRepository()) && !yield(c) {
-			return
-		}
-	}
-}
-
-func (p AnalysisPlan) CandidateReferences(f Facts) iter.Seq2[int, Reference] {
-	return func(yield func(int, Reference) bool) {
-		for i, r := range f.References {
-			target, state := f.Local(r)
-			if !r.Candidate(state) || p.OmitReference(f, r, target, state) || f.External != nil && f.External.ReferenceOrigin(r, state != NotApplicable).OutsideRepository() {
-				continue
-			}
-			if !yield(i, r) {
+func (r ResolutionContext) CandidateCalls(f Facts) iter.Seq[Call] {
+	external := r.External[f.Path]
+	return func(yield func(Call) bool) {
+		for _, c := range f.Calls {
+			if (external == nil || !external.CallOrigin(c).OutsideRepository()) && !yield(c) {
 				return
 			}
 		}
 	}
 }
 
-func (f Facts) TypeRelationOrigin(h TypeRelation) pkg.TargetOrigin {
-	if f.External == nil {
-		return pkg.OriginUnknown
+func (r ResolutionContext) CandidateReferences(f Facts, plan AnalysisPlan) iter.Seq2[int, Reference] {
+	external := r.External[f.Path]
+	return func(yield func(int, Reference) bool) {
+		for i, ref := range f.References {
+			target, state := f.Local(ref)
+			if !ref.Candidate(state) || plan.OmitReference(f, ref, target, state) {
+				continue
+			}
+			if external != nil && external.ReferenceOrigin(ref, state != NotApplicable).OutsideRepository() {
+				continue
+			}
+			if !yield(i, ref) {
+				return
+			}
+		}
 	}
-	return f.External.TypeRelationOrigin(h)
 }
 
-func (f Facts) CandidateTypes(yield func(TypeRelation) bool) {
-	for _, h := range f.TypeRelations {
-		if !f.TypeRelationOrigin(h).OutsideRepository() && !yield(h) {
-			return
+func (r ResolutionContext) TypeRelationOrigin(path string, h TypeRelation) pkg.TargetOrigin {
+	if external := r.External[path]; external != nil {
+		return external.TypeRelationOrigin(h)
+	}
+	return pkg.OriginUnknown
+}
+
+func (r ResolutionContext) CandidateTypes(f Facts) iter.Seq[TypeRelation] {
+	return func(yield func(TypeRelation) bool) {
+		for _, h := range f.TypeRelations {
+			if !r.TypeRelationOrigin(f.Path, h).OutsideRepository() && !yield(h) {
+				return
+			}
 		}
 	}
 }

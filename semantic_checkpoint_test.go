@@ -241,7 +241,7 @@ export function run(s:string) {
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
 		}
-		if f.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || len(g.ParameterInputs) > 0 {
+		if g.Scope.Resolution.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || len(g.ParameterInputs) > 0 {
 			t.Fatal("invalid call resolution inputs")
 		}
 		for _, site := range g.Calls[main] {

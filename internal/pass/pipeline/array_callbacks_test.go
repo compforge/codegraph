@@ -75,7 +75,7 @@ export function run(table: Record<string, Row>) {
 			count := 0
 			for _, site := range c.Calls["app.ts"] {
 				call := files.Calls[site.Ordinal]
-				if call.ComputedReceiver && files.External.CallOrigin(call) != pkg.OriginUnknown {
+				if call.ComputedReceiver && c.Scope.Resolution.External[files.Path].CallOrigin(call) != pkg.OriginUnknown {
 					t.Fatalf("classified computed result before discovery: %+v", call)
 				}
 				if call.Name != "save" {

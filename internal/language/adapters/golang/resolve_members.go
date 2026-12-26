@@ -48,7 +48,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 			}
 		}
 		imports := m.namespaces.importedFiles(f)
-		for call := range f.CandidateCalls {
+		for call := range m.graph.Scope.Resolution.CandidateCalls(f) {
 			if !call.Blocked && call.Receiver != "" && len(imports[call.Receiver]) == 0 {
 				if err := visit(call.NameSpan, call.Name, qualifierReceiver(call.Receiver)); err != nil {
 					return err

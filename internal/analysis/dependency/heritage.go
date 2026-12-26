@@ -22,7 +22,7 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 				return err
 			}
 			u := ir.Use{UseSite: ir.UseSite{Form: pkg.RelationKind(h.Kind), Ordinal: i, Owner: h.Owner}}
-			origin := f.TypeRelationOrigin(h)
+			origin := g.Scope.Resolution.TypeRelationOrigin(path, h)
 			switch {
 			case h.Blocked:
 				u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnsupported)

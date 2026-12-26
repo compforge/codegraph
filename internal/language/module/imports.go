@@ -17,7 +17,7 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 		return nil
 	}
 	for i, imp := range f.Imports {
-		if f.External != nil && f.External.Import(i) {
+		if namespaces.Resolution.ExternalImport(f.Path, i) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

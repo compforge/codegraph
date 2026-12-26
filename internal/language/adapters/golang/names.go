@@ -25,7 +25,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 	for _, name := range names {
 		f := files[name]
 		imports := ns.importedFiles(f)
-		for ordinal, r := range result.Plan.CandidateReferences(f) {
+		for ordinal, r := range result.Scope.Resolution.CandidateReferences(f, result.Plan) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -182,7 +182,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 				}
 			}
 		}
-		for call := range f.CandidateCalls {
+		for call := range result.Scope.Resolution.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
