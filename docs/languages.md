@@ -250,6 +250,9 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 函数内的同名 import 遮蔽外层导入，其他函数仍使用各自可见的[导入项](analysis.md#从导入项到使用位置)。显式导入的类可以参与构造与方法绑定。
 参数的简单类型注解和单层限定名（例如 `sdk.Client`）在函数定义处绑定。函数体中的同名参数或局部赋值不会改变注解的来源。
 对于 `client = sdk.Client()`，适配器记录调用和写入位置，只有本轮快照能唯一绑定到类时，才把调用结果作为实例。
+对于 `stream = open_stream()`，若调用唯一指向无装饰器的模块级同步函数，且该函数不是生成器，
+其简单返回注解可用于后续 `stream.close()`。在函数定义处解析注解，允许导入别名和单层模块限定名。
+赋值仍服从到达定义，返回类型证据最多为 `constrained`。
 [Partial Compilation 回归](../tests/semantics/python_annotation_bindings_test.go)覆盖缺少模块、同名类、补入模块及改写前的副本。
 
 同名导入与简单赋值按[到达定义](analysis.md#到达定义)解析。分支内读取本路径的写入，汇合处合并仍可达的候选，
@@ -285,6 +288,10 @@ Gopy v0.12.3 生成的 `MatchMapping` 和 `MatchClass` 会丢失部分嵌套模�
 不执行包初始化或动态搜索路径；星号导入、未起 alias 的多段模块属性及动态属性查找保留未解析事实。
 
 ### 词法绑定与调用
+
+对未改写的 `x: T | None` 或 `x: None | T` 参数，`x is not None` 的真分支与 `x is None` 的假分支
+可将接收者收窄至签名处的唯一类 `T`。支持反向比较与提前退出。`==`、`!=` 和多类联合不提供这份证据。
+见[可空参数与返回注解](../tests/cases/testdata/python/calls/annotated-results/)。
 
 `if` 和条件表达式中的内建 `isinstance(x, C)` 可以约束分支内的接收者，支持 `not` 和 `return`、`raise` 提前退出。
 `x` 可以没有类型注解，`C` 需要解析到唯一类。支持导入别名及单层模块限定名。循环条件在每次测试成功的路径上提供证据。多类元组和自定义谓词不提供该证据。

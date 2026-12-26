@@ -98,15 +98,20 @@ type valueResolver struct {
 // operands stay unknown. SDK-selected declarations arrive as selections.
 // +link=component://docs/pass.md#成员读取的推导需求
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
-	if t := v.graph.Narrowed[site.Path][site.Span]; t.Known() {
+	f := v.files[site.Path]
+	if t := v.graph.Narrowed[site.Path][site.Span]; site.Role == ir.ExpressionType && t.Known() {
 		return ir.TypeSet{t}, nil
 	}
-	f := v.files[site.Path]
-	expr, guard := v.graph.Flow[site.Path].Operands[site.Span]
-	if site.Role == ir.DeclarationType || !guard {
-		if f.Values == nil {
-			return nil, nil
-		}
+	guard, guarded := v.graph.Flow[site.Path].Operands[site.Span]
+	var expr ir.ValueExpr
+	switch {
+	case site.Role == ir.ExpressionType && guarded:
+		expr = guard
+	case f.Values == nil:
+		return nil, nil
+	case site.Role == ir.FunctionResult:
+		expr = f.Values.ResultAnnotations[site.Span]
+	default:
 		expr = f.Values.Values[site.Span]
 	}
 	switch expr.Op {
@@ -121,12 +126,8 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (i
 		return v.bindingType(b, read), nil
 	case ir.AliasValue:
 		return read(ir.ExpressionKey{Path: site.Path, Span: expr.Input}), nil
-	case ir.NamedType, ir.ConstructedType:
-		t, err := v.instance(f, expr)
-		if err != nil || !t.Known() {
-			return nil, err
-		}
-		return ir.TypeSet{t}, nil
+	case ir.NamedType, ir.CallResult:
+		return v.instance(f, expr, read)
 	}
 	return nil, nil
 }
@@ -149,36 +150,51 @@ func (v *valueResolver) joinWrites(path string, sites []ir.Span, read inference.
 	return ir.TypeSet{types.Join(parts)}, nil
 }
 
-// +why=Annotations use the definition scope. Construction requires a single
-// class at the call site, even when a same-named function is also visible.
-func (v *valueResolver) instance(f ir.Facts, expr ir.ValueExpr) (ir.Type, error) {
+// +spec=A unique callee supplies either a constructed class or the result
+// of a function. Resolve its annotation in the defining file and scope.
+// +link=component://docs/languages.md#模块与导入
+func (v *valueResolver) instance(f ir.Facts, expr ir.ValueExpr, read inference.ReadType) (ir.TypeSet, error) {
 	space := ir.TypeSpace
 	var targets []bindingTarget
-	if expr.Op == ir.ConstructedType {
+	if expr.Op == ir.CallResult {
 		space = ir.ValueSpace
 		targets = v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 	} else {
 		b, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
 		if err != nil {
-			return ir.Type{}, err
+			return nil, err
 		}
 		targets = b.Targets
 	}
 	if len(targets) == 0 && v.externalType(f, expr, space) {
-		return ir.Type{Intrinsic: ir.External, Confidence: ir.Constrained}, nil
+		return ir.TypeSet{{Intrinsic: ir.External, Confidence: ir.Constrained}}, nil
 	}
 	if len(targets) != 1 || !targets[0].IsDeclaration() {
-		return ir.Type{}, nil
+		return nil, nil
 	}
 	target := targets[0]
-	if v.files[target.Path].Declarations[target.Declaration].Kind != "class" {
-		return ir.Type{}, nil
+	file := v.files[target.Path]
+	decl := file.Declarations[target.Declaration]
+	if expr.Op == ir.CallResult && decl.Kind == "function" {
+		if file.Values == nil || file.Values.ResultAnnotations[decl.NameSpan].Op != ir.NamedType {
+			return nil, nil
+		}
+		result := read(ir.ResultKey(target.Path, decl.NameSpan))
+		if len(result) != 1 {
+			return nil, nil
+		}
+		t := result[0]
+		t.Confidence = t.Confidence.Weaker(target.Confidence).Weaker(ir.Constrained)
+		return ir.TypeSet{t}, nil
+	}
+	if decl.Kind != "class" {
+		return nil, nil
 	}
 	t := ir.Type{Symbol: v.namespaces.SymbolOf(target.Ref).ID, Confidence: target.Confidence}
-	if expr.Op == ir.ConstructedType {
+	if expr.Op == ir.CallResult {
 		t.Confidence = t.Confidence.Weaker(ir.Constrained)
 	}
-	return t, nil
+	return ir.TypeSet{t}, nil
 }
 
 func wrappedBy(t ir.Type, layer ir.TypeLayer) bool {

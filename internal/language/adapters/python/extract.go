@@ -15,11 +15,12 @@ type Dialect struct {
 	stored map[ir.FlowVariable]Span
 	sourcePositions
 
-	f           *Facts
-	layout      *ir.ScopeFacts
-	blocks      map[any]*symtable.Entry
-	scopes      compilerScopes
-	namedValues map[Span]Span
+	f                  *Facts
+	layout             *ir.ScopeFacts
+	blocks             map[any]*symtable.Entry
+	scopes             compilerScopes
+	namedValues        map[Span]Span
+	optionalParameters map[Span]Expression
 }
 
 func (d *Dialect) text(s Span) string { return string(d.f.Source[s.Start:s.End]) }
@@ -177,22 +178,23 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 		s.Target.Kind = "parameters"
 		d.parameters(args, func(a *ast.Arg, at Span, value ast.Expr) {
 			b := ir.Binding{Name: a.Arg, NameSite: at, Span: at, Kind: "parameter", Scope: inner, Target: -1}
+			block := d.scopes[inner]
+			reassigned := block != nil && block.Symbols[a.Arg]&symtable.DefLocal != 0
+			annotation := d.expression(a.Annotation, scope, idx, pkg.UsesType)
 			if a.Annotation != nil && a != args.Vararg && a != args.Kwarg {
-				if hint, ok := d.annotation(a.Annotation); ok {
-					b.Hints = []ir.CallTarget{hint}
-				}
-			}
-			// +spec=An annotation describes the entry value. Once Gopy
-			// reports another store, only reaching writes can prove its type.
-			if block := d.scopes[inner]; block != nil && block.Symbols[a.Arg]&symtable.DefLocal != 0 {
-				for _, hint := range b.Hints {
-					if site := hint.Annotation; site.End > 0 {
-						v := valueFlow(d.f)
-						v.RecordWrite(at, site, v.Values[site])
+				// +spec=Only reaching writes can prove the type of a rebound parameter.
+				if typ, ok := d.annotation(a.Annotation); ok {
+					v := valueFlow(d.f)
+					if reassigned {
+						v.RecordWrite(at, typ.Input, typ)
+					} else {
+						v.Values[typ.Input] = typ
+						b.Hints = []ir.CallTarget{{Kind: "method", Basis: "receiver_type", ReceiverType: typ.Name, Annotation: typ.Input}}
 					}
+				} else if block != nil && !reassigned {
+					d.recordOptionalParameter(at, a.Annotation, annotation)
 				}
-				b.Hints = nil
-			} else if a == receiver && a.Annotation == nil {
+			} else if a == receiver && a.Annotation == nil && !reassigned {
 				// +spec=An unchanged instance parameter supplies the same type
 				// for a bound method read and a call. Resolve the class at its
 				// definition, outside the method's local scope.
@@ -203,12 +205,14 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 			}
 			d.layout.Add(b)
 			s.Target.Children = append(s.Target.Children, Expression{Kind: "identifier", Text: a.Arg, Span: at})
-			d.expression(a.Annotation, scope, idx, pkg.UsesType)
 			if value != nil {
 				s.Prelude = append(s.Prelude, d.expression(value, scope, owner, ir.NameUse))
 			}
 		})
 		d.expression(returns, scope, idx, pkg.UsesType)
+		if fn, ok := node.(*ast.FunctionDef); ok && owner < 0 {
+			d.recordResult(fn, s.NameSpan)
+		}
 	}
 	s.Body = d.statements(body, inner, idx)
 	return prefix
@@ -588,7 +592,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		return e
 	case *ast.Attribute:
 		e.Kind, e.Text = "attribute", n.Attr
-		receiver := d.span(n.Value.Position())
+		receiver := d.memberReceiver(n.Value, &e.Span)
 		if root, ok := n.Value.(*ast.Name); ok {
 			valueFlow(d.f).Values[receiver] = ir.ValueExpr{Op: ir.ValueName, Name: root.Id}
 		}
@@ -602,14 +606,14 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.Call:
 		e.Kind = "call"
 		at := d.span(n.Func.Position())
-		c := ir.Call{Span: e.Span, NameSpan: at}
+		c := ir.Call{NameSpan: at}
 		switch fn := n.Func.(type) {
 		case *ast.Name:
 			c.Name = fn.Id
 		case *ast.Attribute:
 			c.Name = fn.Attr
 			c.NameSpan.Start = max(at.Start, at.End-len(fn.Attr))
-			c.Receiver = d.text(d.span(fn.Value.Position()))
+			c.Receiver = d.text(d.memberReceiver(fn.Value, &e.Span))
 			if _, simple := fn.Value.(*ast.Name); !simple {
 				c.Targets = []ir.CallTarget{{Kind: "method", Name: c.Name, Basis: "receiver_binding"}}
 			}
@@ -617,6 +621,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 			c.Blocked = true
 			c.CalleeExpression = at
 		}
+		c.Span = e.Span
 		d.f.Calls = append(d.f.Calls, c)
 		if fn, ok := n.Func.(*ast.Name); ok {
 			valueFlow(d.f).Values[at] = ir.ValueExpr{Op: ir.ValueName, Name: fn.Id}
@@ -655,6 +660,8 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		e.Span = d.literal(e.Span)
 		e.Kind = "integer"
 		switch v := n.Value.(type) {
+		case nil:
+			e.Kind = "none"
 		case string:
 			e.Kind = "string"
 			if strings.ContainsAny(d.text(e.Span), "\r\n") {
@@ -668,6 +675,15 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		}
 		if e.Kind != "unknown" {
 			e.Text = d.text(e.Span)
+		}
+	case *ast.Compare:
+		if len(n.Ops) == 1 {
+			switch n.Ops[0] {
+			case ast.Is:
+				e.Kind = "is"
+			case ast.IsNot:
+				e.Kind = "is_not"
+			}
 		}
 	case *ast.BoolOp:
 		e.Kind = "boolean_operator"

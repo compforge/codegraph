@@ -10,7 +10,7 @@ import (
 // +spec=Resolve a class annotation at its definition site, outside the
 // function body. Imports and actual targets belong to the current snapshot.
 // +link=component://docs/languages.md#模块与导入
-func (d *Dialect) annotation(node ast.Expr) (ir.CallTarget, bool) {
+func (d *Dialect) annotation(node ast.Expr) (ir.ValueExpr, bool) {
 	at := d.span(node.Position())
 	typ := ir.ValueExpr{Op: ir.NamedType, Input: at}
 	switch n := node.(type) {
@@ -19,19 +19,37 @@ func (d *Dialect) annotation(node ast.Expr) (ir.CallTarget, bool) {
 	case *ast.Attribute:
 		root, ok := n.Value.(*ast.Name)
 		if !ok {
-			return ir.CallTarget{}, false
+			return ir.ValueExpr{}, false
 		}
 		typ.Name, typ.Qualifier = n.Attr, root.Id
 	default:
-		return ir.CallTarget{}, false
+		return ir.ValueExpr{}, false
 	}
-	valueFlow(d.f).Values[at] = typ
-	return ir.CallTarget{Kind: "method", Basis: "receiver_type", ReceiverType: typ.Name, Annotation: at}, true
+	return typ, true
+}
+
+// +spec=Only an undecorated synchronous function can directly supply
+// its declared result. A generator call returns an iterator.
+// +link=component://docs/languages.md#模块与导入
+func (d *Dialect) recordResult(fn *ast.FunctionDef, name Span) {
+	block := d.blocks[fn]
+	if fn.Returns == nil || len(fn.DecoratorList) != 0 || block == nil || block.Generator {
+		return
+	}
+	typ, ok := d.annotation(fn.Returns)
+	if !ok {
+		return
+	}
+	v := valueFlow(d.f)
+	if v.ResultAnnotations == nil {
+		v.ResultAnnotations = make(map[Span]ir.ValueExpr)
+	}
+	v.ResultAnnotations[name] = typ
 }
 
 // +spec=The right-hand side belongs to this write. A later store can
-// replace it without changing earlier copies. The binder must confirm a
-// unique class before a call can supply an instance type.
+// replace it without changing earlier copies. Binding identifies the
+// callee before inference consults its result.
 // +link=component://docs/analysis.md#局部值流
 func (d *Dialect) assignment(target, value Expression) {
 	if (target.Kind == "tuple" || target.Kind == "list") && (value.Kind == "tuple" || value.Kind == "list") && len(target.Children) == len(value.Children) {
@@ -57,7 +75,7 @@ func (d *Dialect) assignment(target, value Expression) {
 			return
 		}
 		fn := value.Children[0]
-		operand = ir.ValueExpr{Op: ir.ConstructedType, Name: fn.Text, Input: fn.Span}
+		operand = ir.ValueExpr{Op: ir.CallResult, Name: fn.Text, Input: fn.Span}
 		switch fn.Kind {
 		case "identifier":
 		case "attribute":

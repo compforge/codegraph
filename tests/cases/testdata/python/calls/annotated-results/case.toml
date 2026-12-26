@@ -1,0 +1,27 @@
+description = "Resolve a factory result and a guarded nullable parameter at their annotation sites"
+
+[[relations]]
+source = "app.py#process"
+kind = "calls"
+expression = "open_stream()"
+targets = ["reader.py#open_stream"]
+
+[[relations]]
+source = "app.py#process"
+kind = "calls"
+expression = "stream.close()"
+targets = ["model.py#Stream.close"]
+confidence = "constrained"
+
+[[relations]]
+source = "app.py#finish"
+kind = "calls"
+expression = "stream.close()"
+targets = ["model.py#Stream.close"]
+confidence = "constrained"
+
+[[relations]]
+source = "app.py#uncertain"
+kind = "calls"
+expression = "stream.close()"
+targets = []

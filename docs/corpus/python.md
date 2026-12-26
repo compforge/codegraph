@@ -5,7 +5,7 @@ Python 评测把源码事实覆盖与目标绑定正确性分开测量。CPython
 
 ## 材料与参照
 
-[Python 项目目录](../../tests/corpus/projects/python/) 下的 `project.toml` 分别固定 python-stdx 和 agentue 的 commit、源码压缩包 SHA-256 及源码根目录。
+[Python 项目目录](../../tests/corpus/projects/python/) 下的 `project.toml` 分别固定 python-stdx、agentue 和 pydump-analyzer 的 commit、源码压缩包 SHA-256 及源码根目录。
 评测器复用公共语料下载和校验流程；输入清单记录仓库全部 `.py` 文件的摘要，以及是否属于指定源码根。
 测试、示例和其他根目录之外的源码保留为排除项。各仓库独立构图，外部依赖不加载为本仓库声明。
 
@@ -24,6 +24,12 @@ CPython 在隔离模式下运行测试层的参照脚本，只读取和解析源
 
 没有审定的目标全部保持 unknown。清单不会根据 CodeGraph 输出生成或自动更新；源码变化必须重新审定。
 这里比较的是源码可支持的声明绑定，不承诺对象在任意 monkey patch、子类替换或动态导入后的运行时目标。
+
+[pydump-analyzer](../../tests/corpus/projects/python/pydump-analyzer/) 选取 Pydump 的离线分析器，
+只纳入 `analyzer/python/src/pydump_analyzer` 下的 7 份源码。清单审定 21 处跨文件调用、对应的
+21 处被调用名称引用及 13 处类型引用。调用表达式和名称使用不同的字节范围，分别计分。
+其中 `load_heap` 的返回注解决定 `heap.close()` 的接收者，`retained is not None` 确定条件表达式中
+`retained.get_for_thread(...)` 所在的分支。两种情况都包含在[离线案例](../../tests/cases/testdata/python/calls/annotated-results/)中。
 
 ## 评分与边界
 

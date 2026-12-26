@@ -34,6 +34,9 @@ type ValueFlow struct {
 	// Captured stores can run outside the defining control flow.
 	CapturedWrites map[Span]bool
 	Static         map[Span]bool
+	// ResultAnnotations maps a function name to its declared result operand.
+	// The operand retains its own lookup site in the definition scope.
+	ResultAnnotations map[Span]ValueExpr
 	// ParameterSites preserves the entry definitions in positional order.
 	// Unmodeled patterns occupy their slot without supplying an identity.
 	ParameterSites map[Span][]Span
@@ -252,7 +255,6 @@ type ValueOp uint8
 
 const (
 	NamedType ValueOp = iota + 1
-	ConstructedType
 	ValueName
 	AliasValue
 	FunctionType

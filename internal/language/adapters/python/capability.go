@@ -14,6 +14,8 @@ func Describe(language string) adapters.Capability {
 	}
 	cap.Limitations = []string{
 		"Partial Compilation uses only admitted documents.",
+		"Assigned calls can use a simple class return annotation on an undecorated synchronous module function that does not yield.",
+		"An unchanged T | None parameter can narrow to T on the non-None branch of an identity comparison.",
 		"Pattern captures require unambiguous bindings. Dynamic matching and exhaustive case coverage are not inferred.",
 		"Comprehensions preserve lexical scope without predicting iteration counts or generator execution.",
 		"Context manager exception suppression and except* subgroup types remain unknown.",
