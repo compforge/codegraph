@@ -24,6 +24,45 @@ targets = []
 source = "app/main.ts#mapped"
 kind = "reads"
 expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#patch"
+kind = "reads"
+expression = '"size"'
+targets = ["model/options.ts#Options.size"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#visible"
+kind = "reads"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#overlap"
+kind = "reads"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#renamed"
+kind = "reads"
+expression = "copy_label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#change"
+kind = "writes"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#change"
+kind = "calls"
+expression = "job.notify?.()"
 targets = []
 
 [[relations]]

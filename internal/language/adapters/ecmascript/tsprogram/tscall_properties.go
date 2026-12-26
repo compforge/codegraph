@@ -9,6 +9,20 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +spec=A mapped property can become optional even when its source was
+// required. The checker retains a synthetic origin across key remapping,
+// so require the mapped symbol itself to link to the same declaration.
+// +link=component://docs/languages.md#联合与交叉类型
+func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
+	if property.CheckFlags&ast.CheckFlagsSynthetic != 0 || !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) {
+		return false
+	}
+	if property.CheckFlags&ast.CheckFlagsMapped == 0 {
+		return ast.HasQuestionToken(d)
+	}
+	return len(property.Declarations) == 1 && property.Declarations[0] == d
+}
+
 // +spec=An ordinary field use may refer to several declarations. Every
 // alternative must support the use. These are property origins only and
 // never supply runtime call targets.
@@ -45,14 +59,12 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	roots := c.GetRootSymbols(property)
-	// +spec=An intersection or union can preserve one declared optional
-	// property. Its origin proves a read, never presence or dispatch.
+	// +spec=One declared origin proves a read, never presence or dispatch.
 	// +link=component://docs/languages.md#联合与交叉类型
 	if use == pkg.Reads && property.Flags&ast.SymbolFlagsOptional != 0 &&
-		property.CheckFlags&(ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) == 0 &&
 		len(roots) == 1 && len(roots[0].Declarations) == 1 {
 		d := roots[0].Declarations[0]
-		if (ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) && ast.HasQuestionToken(d) {
+		if optionalPropertyOrigin(property, d) {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
 			if !ok {
 				return nil, nil

@@ -1,5 +1,6 @@
 export interface Options {
   label?: string
+  size: number
   notify?: () => void
 }
 

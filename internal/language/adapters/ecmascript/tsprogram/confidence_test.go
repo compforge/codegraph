@@ -78,3 +78,45 @@ function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:Thr
 		}
 	}
 }
+
+// +case=The same mapped field has one source location or an external
+// origin depending on the admitted project. An open key proves neither.
+// +link=component://docs/languages.md#联合与交叉类型
+func TestMappedOptionalRead(t *testing.T) {
+	const model = "export interface Options { label: string; size: number }"
+	const src = `import type { Options } from "options"
+function run<K extends keyof Options>(patch: Partial<Options>, open: Pick<Partial<Options>, K>) {
+  return [patch.label, open.label]
+}`
+	var sites []pkg.MemberSite
+	for _, recv := range []string{"patch", "open"} {
+		start := strings.Index(src, recv+".label")
+		key := start + len(recv) + 1
+		sites = append(sites, pkg.MemberSite{Path: "main.ts", Name: "label", StartByte: key, EndByte: key + 5, ReceiverStartByte: start, ReceiverEndByte: key - 1})
+	}
+	for _, external := range []bool{false, true} {
+		var sdk Project
+		p := pkg.ReceiverProject{Sources: map[string]string{"main.ts": src}}
+		if external {
+			sdk.Files = map[string]string{"options/index.d.ts": model}
+		} else {
+			p.Sources["model.ts"] = model
+			p.Workspace = map[string]string{"options": "model.ts"}
+		}
+		batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{sites[0]: pkg.Reads, sites[1]: pkg.Reads}}
+		got, err := sdk.Receivers(t.Context(), p, sites, &batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := got[sites[1]]; ok || len(batch.Results[sites[1]]) != 0 {
+			t.Fatalf("open key: %v %v", got, batch.Results)
+		}
+		if external {
+			if got[sites[0]] != (pkg.ReceiverType{MemberOrigin: pkg.OriginExternal}) || len(batch.Results[sites[0]]) != 0 {
+				t.Fatalf("external: %v %v", got, batch.Results)
+			}
+		} else if read := batch.Results[sites[0]]; len(read) != 1 || read[0].Member.Path != "model.ts" || read[0].Member.StartByte != strings.Index(model, "label") || len(got) != 0 {
+			t.Fatalf("local: %v %v", got, read)
+		}
+	}
+}

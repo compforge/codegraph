@@ -112,8 +112,7 @@ func (b *Batch) optionalDependency(c *checker.Checker, site pkg.MemberSite, recv
 		}
 		return pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: invoked}, true
 	}
-	if !read || sym.CheckFlags&(ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) != 0 ||
-		!(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) || !ast.HasQuestionToken(d) || !stableReceiver(c, t, recv) {
+	if !read || !optionalPropertyOrigin(sym, d) || !stableReceiver(c, t, recv) {
 		return pkg.ReceiverType{}, false
 	}
 	return pkg.ReceiverType{MemberOrigin: pkg.OriginExternal}, true
