@@ -52,8 +52,8 @@ func checkedValue(key ir.ExpressionKey, t *checker.Type) CheckedValue {
 		v.Intrinsic = ir.Boolean
 	case t.ObjectFlags()&checker.ObjectFlagsClassOrInterface != 0:
 		sym := t.Symbol()
-		if sym != nil && len(sym.Declarations) == 1 {
-			d := sym.Declarations[0]
+		if sym != nil && len(sym.Declarations()) == 1 {
+			d := sym.Declarations()[0]
 			if ast.IsClassDeclaration(d) || ast.IsInterfaceDeclaration(d) {
 				v.Declaration = sourceName(d)
 			}
@@ -128,7 +128,7 @@ func (b *Batch) recordReturn(ctx context.Context, c *checker.Checker, origins re
 		return nil
 	}
 	t := c.GetTypeAtLocation(operand)
-	if t.Symbol() == nil || len(t.Symbol().Declarations) != 1 || len(t.Symbol().Declarations[0].TypeParameters()) != 0 {
+	if t.Symbol() == nil || len(t.Symbol().Declarations()) != 1 || len(t.Symbol().Declarations()[0].TypeParameters()) != 0 {
 		return nil
 	}
 	value := checkedValue(expressionKey(decl.Path, operand, ir.ExpressionType), t)

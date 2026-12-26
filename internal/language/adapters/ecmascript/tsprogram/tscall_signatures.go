@@ -20,7 +20,7 @@ func (b *Batch) acceptsSummaryCall(c *checker.Checker, call *ast.Node) (bool, er
 	}
 	decl := chosen.Declaration()
 	file := ast.GetSourceFileOfNode(decl)
-	if file == nil || !b.SignatureFiles[file.FileName()] || (!ast.IsCallSignatureDeclaration(decl) && !ast.IsMethodSignatureDeclaration(decl)) {
+	if file == nil || !b.SignatureFiles[file.FileName().AsString()] || (!ast.IsCallSignatureDeclaration(decl) && !ast.IsMethodSignatureDeclaration(decl)) {
 		return true, nil
 	}
 	candidates := c.GetCallSignatures(c.GetTypeAtLocation(call.Expression()))
@@ -85,7 +85,7 @@ func summaryIdentity(c *checker.Checker, selected *checker.Signature, files map[
 		return false
 	}
 	d := selected.Declaration()
-	if !files[ast.GetSourceFileOfNode(d).FileName()] {
+	if !files[ast.GetSourceFileOfNode(d).FileName().AsString()] {
 		return false
 	}
 	sig := selected.Target()
@@ -156,7 +156,7 @@ func (b flowChecks) acceptsSummaryPath(ctx context.Context, c *checker.Checker, 
 					}
 				}
 				// A spread can retain a declaration in another object or file.
-				if selected != nil && selected.ValueDeclaration != nil && selected.ValueDeclaration.Parent == n && field != selected.ValueDeclaration {
+				if selected != nil && selected.ValueDeclaration() != nil && selected.ValueDeclaration().Parent == n && field != selected.ValueDeclaration() {
 					continue
 				}
 				switch {
@@ -168,9 +168,9 @@ func (b flowChecks) acceptsSummaryPath(ctx context.Context, c *checker.Checker, 
 					pending = append(pending, source{field.Expression(), key})
 					// A required own key selected from this literal overwrites
 					// every earlier spread. Later inputs have already been checked.
-					if selected != nil && selected.ValueDeclaration != nil && selected.Flags&ast.SymbolFlagsOptional == 0 && selected.CheckFlags&ast.CheckFlagsPartial == 0 {
+					if selected != nil && selected.ValueDeclaration() != nil && selected.Flags()&ast.SymbolFlagsOptional == 0 && selected.CheckFlags()&ast.CheckFlagsPartial == 0 {
 						obj := ast.SkipParentheses(field.Expression())
-						if ast.IsObjectLiteralExpression(obj) && selected.ValueDeclaration.Parent == obj {
+						if ast.IsObjectLiteralExpression(obj) && selected.ValueDeclaration().Parent == obj {
 							break fields
 						}
 					}

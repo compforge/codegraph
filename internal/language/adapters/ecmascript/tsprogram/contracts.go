@@ -18,9 +18,11 @@ func checkContracts(ctx context.Context, c *checker.Checker, sf *ast.SourceFile,
 	}
 	site := pkg.MemberSite{Path: path, Name: name.Text(), StartByte: scanner.GetTokenPosOfNode(name, sf, false), EndByte: name.End()}
 	check := func(base *ast.Node) {
-		token := base.Expression()
+		token := ast.GetHeritageClauseElementName(base)
 		if ast.IsPropertyAccessExpression(token) {
 			token = token.Name()
+		} else if ast.IsQualifiedName(token) {
+			token = token.AsQualifiedName().Right
 		}
 		site.ReceiverStartByte = scanner.GetTokenPosOfNode(token, sf, false)
 		site.ReceiverEndByte = token.End()
@@ -49,15 +51,15 @@ func checkContracts(ctx context.Context, c *checker.Checker, sf *ast.SourceFile,
 func contractMethod(ctx context.Context, c *checker.Checker, impl, base *ast.Node) pkg.Location {
 	name := impl.Name()
 	sym := c.GetSymbolAtLocation(name)
-	if sym == nil || len(sym.Declarations) != 1 || sym.Declarations[0] != impl {
+	if sym == nil || len(sym.Declarations()) != 1 || sym.Declarations()[0] != impl {
 		return pkg.Location{}
 	}
 	parent := c.GetTypeAtLocation(base)
 	static := ast.HasSyntacticModifier(impl, ast.ModifierFlagsStatic)
 	if static {
-		parent = c.GetTypeAtLocation(base.Expression())
+		parent = c.GetTypeAtLocation(ast.GetHeritageClauseElementName(base))
 	}
-	if parent.Symbol() == nil || len(parent.Symbol().Declarations) != 1 {
+	if parent.Symbol() == nil || len(parent.Symbol().Declarations()) != 1 {
 		return pkg.Location{}
 	}
 	member := c.GetPropertyOfType(parent, name.Text())
@@ -65,10 +67,10 @@ func contractMethod(ctx context.Context, c *checker.Checker, impl, base *ast.Nod
 		return pkg.Location{}
 	}
 	roots := c.GetRootSymbols(member)
-	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return pkg.Location{}
 	}
-	decl := roots[0].Declarations[0]
+	decl := roots[0].Declarations()[0]
 	if !ast.IsMethodDeclaration(decl) && !ast.IsMethodSignatureDeclaration(decl) || decl.Parent == impl.Parent ||
 		ast.HasSyntacticModifier(decl, ast.ModifierFlagsPrivate) ||
 		static != ast.HasSyntacticModifier(decl, ast.ModifierFlagsStatic) ||
@@ -133,12 +135,12 @@ func knownMethod(ctx context.Context, c *checker.Checker, t *checker.Type) bool 
 			// Inspect applied arguments on every occurrence but expand a recursive
 			// source shape only once. Library declaration graphs stay opaque.
 			sym := t.Symbol()
-			if sym == nil || expanded[sym] || len(sym.Declarations) == 0 {
+			if sym == nil || expanded[sym] || len(sym.Declarations()) == 0 {
 				continue
 			}
 			expanded[sym] = true
-			file := ast.GetSourceFileOfNode(sym.Declarations[0])
-			if file == nil || !strings.HasPrefix(file.FileName(), "/src/") {
+			file := ast.GetSourceFileOfNode(sym.Declarations()[0])
+			if file == nil || !strings.HasPrefix(file.FileName().AsString(), "/src/") {
 				continue
 			}
 			for _, prop := range c.GetPropertiesOfType(t) {

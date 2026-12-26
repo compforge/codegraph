@@ -458,22 +458,30 @@ export function check(x: unknown, y: unknown) {
     if (y instanceof Error) { y = 1; return y.name.trim() }
     return y.message.trim()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		_, report, err := cg.Build(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var lines []int
-		for _, d := range report.Diagnostics {
-			if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
-				lines = append(lines, d.Location.Line)
-			} else if d.Location.Line < 10 {
-				t.Errorf("unexpected diagnostic %+v", d)
+	augmented := &cg.TypeScriptProject{
+		Files: map[string]string{"runtime.d.ts": "interface Error { context?: string } interface Date { zone?: string }"},
+		Roots: []string{"runtime.d.ts"},
+	}
+	for _, project := range []*cg.TypeScriptProject{nil, augmented} {
+		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			_, report, err := cg.Build(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{
+				Level: level, ResolutionContext: cg.ResolutionContext{TypeScriptProject: project},
+			})
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		slices.Sort(lines)
-		if !slices.Equal(lines, []int{10, 11, 12}) {
-			t.Fatalf("%s gaps %+v", level, report.Diagnostics)
+			var lines []int
+			for _, d := range report.Diagnostics {
+				if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
+					lines = append(lines, d.Location.Line)
+				} else if d.Location.Line < 10 {
+					t.Errorf("unexpected diagnostic %+v", d)
+				}
+			}
+			slices.Sort(lines)
+			if !slices.Equal(lines, []int{10, 11, 12}) {
+				t.Fatalf("%s gaps %+v", level, report.Diagnostics)
+			}
 		}
 	}
 }

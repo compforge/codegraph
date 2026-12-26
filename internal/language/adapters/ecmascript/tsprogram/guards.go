@@ -84,7 +84,7 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 			}
 			if ast.IsIdentifier(key) && c.GetTypeAtLocation(key).Flags()&checker.TypeFlagsNumberLike != 0 {
 				sym := c.GetSymbolAtLocation(key)
-				if sym != nil && sym.ValueDeclaration != nil && !ast.IsVarConst(sym.ValueDeclaration) {
+				if sym != nil && sym.ValueDeclaration() != nil && !ast.IsVarConst(sym.ValueDeclaration()) {
 					index := guardedRead{c: c, read: key, numericIndex: true}
 					if ok, err := index.check(ctx, b); err != nil || !ok {
 						return false, err
@@ -98,13 +98,13 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 		}
 		s := c.GetSymbolAtLocation(symbolNode)
 		if s != nil {
-			if s.Flags&ast.SymbolFlagsOptional != 0 && ast.IsAccessExpression(n) {
-				if ok, err := b.optionalSource(c, n.Expression(), s.Name); err != nil || !ok {
+			if s.Flags()&ast.SymbolFlagsOptional != 0 && ast.IsAccessExpression(n) {
+				if ok, err := b.optionalSource(c, n.Expression(), s.Name()); err != nil || !ok {
 					return false, err
 				}
 			}
 			if len(b.SummaryTypes) > 0 {
-				if ok, err := b.indexedInput(c, s.ValueDeclaration); err != nil || !ok {
+				if ok, err := b.indexedInput(c, s.ValueDeclaration()); err != nil || !ok {
 					return false, err
 				}
 			}
@@ -126,8 +126,8 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 			}
 		}
 		if !ast.IsAccessExpression(n) {
-			if s != nil && s.ValueDeclaration != nil {
-				d := s.ValueDeclaration
+			if s != nil && s.ValueDeclaration() != nil {
+				d := s.ValueDeclaration()
 				if ast.IsVariableDeclaration(d) && d.Type() == nil && ast.IsVarConst(d) && d.Initializer() != nil && d.End() < n.End() && (ast.IsAccessExpression(d.Initializer()) || ast.IsAwaitExpression(d.Initializer())) {
 					n = d.Initializer()
 					continue
@@ -237,10 +237,10 @@ func (b flowChecks) receiverOwner(c *checker.Checker, n *ast.Node) (bool, error)
 			continue
 		case ast.IsIdentifier(n):
 			s := c.GetSymbolAtLocation(n)
-			if s == nil || s.ValueDeclaration == nil || s.ValueDeclaration.End() >= n.End() {
+			if s == nil || s.ValueDeclaration() == nil || s.ValueDeclaration().End() >= n.End() {
 				return true, nil
 			}
-			d := s.ValueDeclaration
+			d := s.ValueDeclaration()
 			if ast.IsBindingElement(d) {
 				n = d
 				continue
@@ -262,12 +262,12 @@ func (b flowChecks) receiverOwner(c *checker.Checker, n *ast.Node) (bool, error)
 		t := c.GetApparentType(c.GetNonNullableType(c.GetTypeAtLocation(base)))
 		if s := c.GetPropertyOfType(t, key.Text()); s != nil {
 			for _, root := range c.GetRootSymbols(s) {
-				for _, d := range root.Declarations {
+				for _, d := range root.Declarations() {
 					f := ast.GetSourceFileOfNode(d)
-					if f == nil || !b.ReceiverSlots[f.FileName()][scanner.GetTokenPosOfNode(d, f, false)] {
+					if f == nil || !b.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
 						continue
 					}
-					if t.Symbol() == nil || !slices.Contains(t.Symbol().Declarations, d.Parent) {
+					if t.Symbol() == nil || !slices.Contains(t.Symbol().Declarations(), d.Parent) {
 						return false, nil
 					}
 				}
@@ -287,15 +287,15 @@ func (b flowChecks) stableAwait(c *checker.Checker, n *ast.Node) (bool, error) {
 	// while also carrying a conflicting declaration from the repository.
 	for _, part := range c.GetTypeAtLocation(value).Distributed() {
 		s := part.Symbol()
-		if s == nil || len(s.Declarations) < 2 || c.GetPromisedTypeOfPromise(part) == nil {
+		if s == nil || len(s.Declarations()) < 2 || c.GetPromisedTypeOfPromise(part) == nil {
 			continue
 		}
 		var library, local bool
-		for _, d := range s.Declarations {
+		for _, d := range s.Declarations() {
 			if err := b.charge(); err != nil {
 				return false, err
 			}
-			if f := ast.GetSourceFileOfNode(d); f != nil && bundled.IsBundled(f.FileName()) {
+			if f := ast.GetSourceFileOfNode(d); f != nil && bundled.IsBundled(f.FileName().AsString()) {
 				library = true
 			} else {
 				local = true
@@ -314,7 +314,7 @@ func (b flowChecks) stableAwait(c *checker.Checker, n *ast.Node) (bool, error) {
 			return false, err
 		}
 		t := c.GetTypeAtLocation(call)
-		if !bundledSymbol(t.Symbol()) || t.Symbol().Name != "Promise" {
+		if !bundledSymbol(t.Symbol()) || t.Symbol().Name() != "Promise" {
 			break
 		}
 		if len(call.TypeArguments()) != 0 && invalidLibraryCall(c, call) {
@@ -347,7 +347,7 @@ type constructorWrites struct {
 // field read. The receiver of a library callback also depends on it.
 // +link=component://docs/languages.md#javascript--typescript--tsx
 func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.Symbol) (bool, error) {
-	d := s.ValueDeclaration
+	d := s.ValueDeclaration()
 	if d != nil && ast.IsParameterDeclaration(d) && d.Type() == nil && d.Parent != nil && d.Parent.Parent != nil && ast.IsCallExpression(d.Parent.Parent) {
 		base, key := MemberOperand(d.Parent.Parent.Expression())
 		if base == nil || !bundledSymbol(c.GetSymbolAtLocation(key)) {
@@ -361,7 +361,7 @@ func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.
 		if s == nil {
 			return true, nil
 		}
-		d = s.ValueDeclaration
+		d = s.ValueDeclaration()
 	}
 	if d == nil || !ast.IsPropertyDeclaration(d) || d.Type() != nil || d.Initializer() == nil ||
 		!ast.IsNewExpression(ast.SkipParentheses(d.Initializer())) || !ast.IsClassLike(d.Parent) {
@@ -474,10 +474,10 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 			test := guardOperand(condition)
 			for ast.IsIdentifier(test) {
 				s := g.c.GetSymbolAtLocation(test)
-				if s == nil || s.ValueDeclaration == nil {
+				if s == nil || s.ValueDeclaration() == nil {
 					break
 				}
-				d := s.ValueDeclaration
+				d := s.ValueDeclaration()
 				if !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Initializer() == nil {
 					break
 				}
@@ -512,7 +512,7 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 			stmt := n.AsFlowSwitchClauseData().SwitchStatement.AsSwitchStatement()
 			if g.concerns(stmt.Expression) {
 				for _, clause := range stmt.CaseBlock.AsCaseBlock().Clauses.Nodes {
-					if ast.IsCaseClause(clause) && !g.caseValue(clause.AsCaseOrDefaultClause().Expression) {
+					if ast.IsCaseClause(clause) && !g.caseValue(clause.AsCaseClause().Expression) {
 						return false, nil
 					}
 				}
@@ -581,7 +581,7 @@ func (g guardedRead) matches(ref, n *ast.Node) bool {
 		if s == target {
 			return true
 		}
-		d := s.ValueDeclaration
+		d := s.ValueDeclaration()
 		if d == nil || !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Initializer() == nil || d.End() >= n.End() {
 			return false
 		}
@@ -605,7 +605,7 @@ func (g guardedRead) caseValue(n *ast.Node) bool {
 	}
 	if ast.IsPropertyAccessExpression(n) {
 		s := g.c.GetSymbolAtLocation(n.Name())
-		return s != nil && s.Flags&ast.SymbolFlagsEnumMember != 0 && !conflictingReceiver(g.c, n)
+		return s != nil && s.Flags()&ast.SymbolFlagsEnumMember != 0 && !conflictingReceiver(g.c, n)
 	}
 	return false
 }
@@ -657,8 +657,8 @@ func (g guardedRead) condition(n *ast.Node) bool {
 		if !g.matches(g.read, l) {
 			return true
 		}
-		// The bundled constructor and interface share the same symbol.
-		if bundledSymbol(g.c.GetSymbolAtLocation(r)) {
+		symbol := g.c.GetSymbolAtLocation(r)
+		if bundledSymbol(symbol) || augmentedLibraryConstructor(symbol) {
 			return true
 		}
 		return !conflictingReceiver(g.c, r)
@@ -680,10 +680,31 @@ func (g guardedRead) condition(n *ast.Node) bool {
 	return true
 }
 
+// +spec=An ambient interface can extend the instance type without
+// replacing the library value used by instanceof. Only this guard
+// depends solely on the constructor. Members retain their own origins.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func augmentedLibraryConstructor(s *ast.Symbol) bool {
+	value := uniqueValueDeclaration(s)
+	if value == nil || !ast.IsVariableDeclaration(value) || s.Flags()&ast.SymbolFlagsAlias != 0 {
+		return false
+	}
+	for _, d := range s.Declarations() {
+		file := ast.GetSourceFileOfNode(d)
+		if file == nil || HasBindingError(file, d) {
+			return false
+		}
+		if !bundled.IsBundled(file.FileName().AsString()) && (!dependencyFile(file) || !ast.IsInterfaceDeclaration(d)) {
+			return false
+		}
+	}
+	return true
+}
+
 func bundledSymbol(s *ast.Symbol) bool {
-	return s != nil && s.Flags&ast.SymbolFlagsAlias == 0 && len(s.Declarations) > 0 && !slices.ContainsFunc(s.Declarations, func(d *ast.Node) bool {
+	return s != nil && s.Flags()&ast.SymbolFlagsAlias == 0 && len(s.Declarations()) > 0 && !slices.ContainsFunc(s.Declarations(), func(d *ast.Node) bool {
 		f := ast.GetSourceFileOfNode(d)
-		return f == nil || !bundled.IsBundled(f.FileName())
+		return f == nil || !bundled.IsBundled(f.FileName().AsString())
 	})
 }
 
@@ -736,7 +757,7 @@ func incompleteBase(c *checker.Checker, t *checker.Type) bool {
 		return false
 	}
 	declared := 0
-	for _, d := range t.Symbol().Declarations {
+	for _, d := range t.Symbol().Declarations() {
 		if ast.IsInterfaceDeclaration(d) {
 			declared += len(ast.GetExtendsHeritageClauseElements(d))
 		}
@@ -756,19 +777,19 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 		return true
 	}
 	if used, name := MemberOperand(g.read.Parent); used == g.read && name.Text() != key.Text() {
-		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags&ast.SymbolFlagsOptional != 0 {
+		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags()&ast.SymbolFlagsOptional != 0 {
 			// A required discriminant selects a field declaration without
 			// proving the field is present on the selected variant.
 			tag := g.c.GetPropertyOfType(g.declared, key.Text())
-			if !g.propertyRead || tag == nil || tag.Flags&ast.SymbolFlagsOptional != 0 ||
-				tag.CheckFlags&ast.CheckFlagsNonUniformAndLiteral != ast.CheckFlagsNonUniformAndLiteral {
+			if !g.propertyRead || tag == nil || tag.Flags()&ast.SymbolFlagsOptional != 0 ||
+				tag.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral != ast.CheckFlagsNonUniformAndLiteral {
 				return false
 			}
 		}
 	}
 	for _, t := range g.declared.Types() {
 		p := g.c.GetPropertyOfType(t, key.Text())
-		if p != nil && p.Flags&ast.SymbolFlagsOptional != 0 && slices.ContainsFunc(p.Declarations, ast.HasQuestionToken) {
+		if p != nil && p.Flags()&ast.SymbolFlagsOptional != 0 && slices.ContainsFunc(p.Declarations(), ast.HasQuestionToken) {
 			return false
 		}
 		if t.ObjectFlags()&checker.ObjectFlagsInterface != 0 {
@@ -809,7 +830,7 @@ func (g guardedRead) unknownTag(obj *ast.Node) bool {
 			continue
 		}
 		tag := g.c.GetPropertyOfType(g.declared, key)
-		if tag != nil && tag.CheckFlags&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral {
+		if tag != nil && tag.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral {
 			if seen[key] || g.c.GetTypeAtLocation(p.Initializer()).Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
 				return true
 			}
@@ -841,5 +862,5 @@ func (g guardedRead) mutates(n *ast.Node) bool {
 	if p == nil {
 		return false
 	}
-	return p.CheckFlags&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral
+	return p.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral
 }

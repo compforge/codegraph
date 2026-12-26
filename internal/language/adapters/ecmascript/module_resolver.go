@@ -51,11 +51,11 @@ func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 		uniqueProvider(s.packages, m.Name, &packageEntry{entry, path.Dir(f.Path)})
 	}
 	if cfg, ok := f.ImportConfig.(*project.TSConfig); ok {
-		base := path.Join("/src", path.Dir(f.Path))
+		base := tspath.RootedDirectoryPath(path.Join("/src", path.Dir(f.Path)))
 		layout := &outputLayout{
 			root: cfg.RootDir, files: map[string]bool{},
-			include: vfsmatch.NewSpecMatcher(cfg.Include, base, vfsmatch.UsageFiles, true),
-			exclude: vfsmatch.NewSpecMatcher(cfg.Exclude, base, vfsmatch.UsageExclude, true),
+			include: vfsmatch.NewSpecMatcher(cfg.Include, base, vfsmatch.UsageFiles, tspath.CaseSensitive),
+			exclude: vfsmatch.NewSpecMatcher(cfg.Exclude, base, vfsmatch.UsageExclude, tspath.CaseSensitive),
 		}
 		for _, src := range cfg.Files {
 			layout.files[src] = true

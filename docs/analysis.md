@@ -467,7 +467,7 @@ TS / TSX 在条件表达式和 `??` 汇合时，由 checker 归约类型。普�
   不证明运行时一定存在该键，也不为写入、调用或值上的后续操作提供目标。联合类型的每个分支都要有证据。
 
 TS / TSX 的内嵌标准库将 `JSON.parse` 的结果声明为 `any`。连续读取不会为它建立开放索引或仓内属性声明。
-在 TypeScript Go SDK v7.0.2 中，即使检查 `typeof data.key === "string"`，`data` 为 `any` 时，
+在 TypeScript Go SDK v7.1.2 中，即使检查 `typeof data.key === "string"`，`data` 为 `any` 时，
 `rows[data.key]` 中的键仍是 `any`。先把 `data.key` 保存为 `unknown` 局部变量，再检查该变量，
 checker 可以在成功路径上给出 `string`。显式类型注解和可达写入也可为后续成员提供独立证据。
 见[解码数据用例](../tests/semantics/semantic_environment_test.go)。
@@ -567,7 +567,7 @@ items.forEach((item, i) => items[i]?.save())
 若 `xs` 只有 `[A, B][]` 类型，`xs.flat()[0]` 的结果为 `A | B`，扁平化后的普通数组类型没有保留输入槽的位置。
 仅凭这个联合类型不能把两份 `save` 声明都列为调用目标。见[迭代与集合用例](../tests/semantics/typescript_iteration_test.go)。
 
-在 TypeScript Go SDK v7.0.2 中，给定 `pending: Promise<Item>`，
+在 TypeScript Go SDK v7.1.2 中，给定 `pending: Promise<Item>`，
 `const [, item] = await Promise.all([missing, pending])` 的已选签名能保留输入元组
 `[any, Promise<Item>]`，但结果可能退化为 `Promise<any>`。
 [默认适配器](../internal/language/adapters/ecmascript/tsprogram/binding_input.go)仅在确认内嵌的固定元组重载、
@@ -613,7 +613,7 @@ rows.flat().map(row => row.save())
 若 `loadRows` 返回 `Promise<Row[][]>`，第二个位置的结果为 `Row[][]`。`flat()` 展开一层后，`map` 的回调参数为 `Row`。
 直接迭代整个元组则需要核对所有元素来源。
 
-TypeScript Go SDK v7.0.2 遇到未解析的相邻实参时，可能已确定输入元组，仍把 `Promise.all` 的结果推为 `Promise<any>`。
+TypeScript Go SDK v7.1.2 遇到未解析的相邻实参时，可能已确定输入元组，仍把 `Promise.all` 的结果推为 `Promise<any>`。
 [临时适配](../internal/language/adapters/ecmascript/tsprogram/binding_input.go)只在内嵌标准库的元组重载和无展开的数组字面量上，核对 `const` 解构位置与相应实参的类型。
 两者须指向同一内嵌 `Promise` 实例类型。适配器向 SDK 查询这一层的结果，结果未知、可空或仍有 `then` 成员时保留缺口。
 自定义 `Promise.all`、带默认值或剩余元素的目标不使用这项证明。SDK 能独立保留各输出位置后可移除适配。见[位置测试](../internal/language/adapters/ecmascript/tsprogram/awaited_slot_test.go)。

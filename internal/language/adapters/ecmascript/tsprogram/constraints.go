@@ -17,10 +17,10 @@ type CheckedSignature struct {
 }
 
 func parameter(t *checker.Type) (ir.TypeParameter, *ast.Node) {
-	if t == nil || !t.IsTypeParameter() || t.Symbol() == nil || len(t.Symbol().Declarations) != 1 {
+	if t == nil || !t.IsTypeParameter() || t.Symbol() == nil || len(t.Symbol().Declarations()) != 1 {
 		return ir.TypeParameter{}, nil
 	}
-	d := t.Symbol().Declarations[0]
+	d := t.Symbol().Declarations()[0]
 	if !ast.IsTypeParameterDeclaration(d) || !ast.IsFunctionDeclaration(d.Parent) || d.Parent.Name() == nil {
 		return ir.TypeParameter{}, nil
 	}

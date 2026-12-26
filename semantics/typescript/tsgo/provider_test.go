@@ -526,6 +526,34 @@ func TestExternalMemberDispatch(t *testing.T) {
 	}
 }
 
+// +case=Extending an instance interface preserves the library constructor.
+// A second value declaration cannot justify the same narrowing.
+// +link=component://docs/analysis.md#控制流与类型收窄
+func TestAugmentedInstanceGuard(t *testing.T) {
+	const source = `function describe(value: unknown) {
+  if (value instanceof Error) return value.message
+}`
+	start := strings.Index(source, "value.message")
+	site := pkg.MemberSite{Path: "app.ts", Name: "message", ReceiverStartByte: start, ReceiverEndByte: start + 5, StartByte: start + 6, EndByte: start + 13}
+	input := pkg.ReceiverProject{Sources: map[string]string{"app.ts": source}}
+	for _, tc := range []struct {
+		ambient string
+		want    pkg.TargetOrigin
+	}{
+		{"interface Error { context?: string }", pkg.OriginBuiltin},
+		{"declare var Error: ErrorConstructor", ""},
+	} {
+		project := tsgo.Project{Files: map[string]string{"ambient.d.ts": tc.ambient}, Roots: []string{"ambient.d.ts"}}
+		got, err := tsgo.New(project)(t.Context(), input, []pkg.MemberSite{site})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[site].MemberOrigin != tc.want {
+			t.Errorf("%s: got %+v, want origin %q", tc.ambient, got[site], tc.want)
+		}
+	}
+}
+
 // +case=An ambient extension of a standard interface belongs only to its project.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
 func TestStandardLibraryIsolation(t *testing.T) {

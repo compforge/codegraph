@@ -266,6 +266,9 @@ func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {
 		count                    int
 	}{
 		{"app.ts", `import * as lib from './base';class Child extends lib.Base<string> implements lib.Contract {}`, `export class Base<T> {} export interface Contract {}`, 2},
+		// +case=Interface heritage retains the qualified type and its arguments.
+		// +link=component://docs/languages.md#sdk-迁移范围
+		{"app.ts", `import type * as lib from './base';interface Child extends lib.Base<string> {}`, `export interface Base<T> {}`, 1},
 		{"app.py", "import base as lib\nclass Child(lib.Base): pass\n", "class Base: pass\n", 1},
 		{"app.js", `class Base {} function make(Base) { class Child extends Base {} }`, "", 0},
 		// A parameter shadows a value used by extends, but not an interface used by implements.

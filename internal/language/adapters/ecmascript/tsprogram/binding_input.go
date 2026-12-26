@@ -15,7 +15,7 @@ func expressionKey(path string, n *ast.Node, role ir.ExpressionRole) ir.Expressi
 	return ir.ExpressionKey{Path: path, Span: ir.Span{Start: scanner.GetTokenPosOfNode(n, ast.GetSourceFileOfNode(n), false), End: n.End()}, Role: role}
 }
 
-// +tmp:text=`v7.0.2 Promise.all([missing,pending]) resolves a fixed tuple input but returns Promise<any>`,until=`the checker preserves independent awaited output slots`
+// +tmp:text=`v7.1.2 Promise.all([missing,pending]) resolves a fixed tuple input but returns Promise<any>`,until=`the checker preserves independent awaited output slots`
 // Only the selected bundled tuple overload can supply this slot. No
 // substitution, thenable unwrapping or user-defined overload is inferred.
 // +case=component://internal/pass/pipeline/arguments_test.go
@@ -110,7 +110,7 @@ func promiseTuple(c *checker.Checker, call *ast.Node, method string) (*ast.Node,
 		return nil, nil
 	}
 	fn := sig.Declaration()
-	if !ast.IsMethodSignatureDeclaration(fn) || !ast.IsInterfaceDeclaration(fn.Parent) || fn.Parent.Name().Text() != "PromiseConstructor" || fn.Name().Text() != method || !bundled.IsBundled(ast.GetSourceFileOfNode(fn).FileName()) {
+	if !ast.IsMethodSignatureDeclaration(fn) || !ast.IsInterfaceDeclaration(fn.Parent) || fn.Parent.Name().Text() != "PromiseConstructor" || fn.Name().Text() != method || !bundled.IsBundled(ast.GetSourceFileOfNode(fn).FileName().AsString()) {
 		return nil, nil
 	}
 	if c.GetTypeOfSymbol(sig.Target().Parameters()[0]) != sig.Target().TypeParameters()[0] {
@@ -130,7 +130,7 @@ func promiseTuple(c *checker.Checker, call *ast.Node, method string) (*ast.Node,
 func (b *Batch) soleTupleUse(c *checker.Checker, root, name *ast.Node) (bool, error) {
 	sym := c.GetSymbolAtLocation(name)
 	block := ast.FindAncestorKind(root, ast.KindBlock)
-	if sym == nil || sym.ValueDeclaration == nil || block == nil || block != ast.FindAncestorKind(name, ast.KindBlock) {
+	if sym == nil || sym.ValueDeclaration() == nil || block == nil || block != ast.FindAncestorKind(name, ast.KindBlock) {
 		return false, nil
 	}
 	var err error
@@ -140,7 +140,7 @@ func (b *Batch) soleTupleUse(c *checker.Checker, root, name *ast.Node) (bool, er
 			return true
 		}
 		if ast.IsIdentifier(ref) {
-			if ref == sym.ValueDeclaration.Name() || ref == name || ref.Text() != name.Text() {
+			if ref == sym.ValueDeclaration().Name() || ref == name || ref.Text() != name.Text() {
 				return false
 			}
 			if ast.IsShorthandPropertyAssignment(ref.Parent) && c.GetShorthandAssignmentValueSymbol(ref.Parent) == sym {
@@ -182,7 +182,7 @@ func (b *Batch) bindingInput(c *checker.Checker, d *ast.Node, declared *CheckedV
 		return err
 	}
 	sig := c.GetResolvedSignature(call)
-	if sig == nil || sig.Declaration() == nil || !ast.IsMethodSignatureDeclaration(sig.Declaration()) || !bundled.IsBundled(ast.GetSourceFileOfNode(sig.Declaration()).FileName()) {
+	if sig == nil || sig.Declaration() == nil || !ast.IsMethodSignatureDeclaration(sig.Declaration()) || !bundled.IsBundled(ast.GetSourceFileOfNode(sig.Declaration()).FileName().AsString()) {
 		return nil
 	}
 	fn := sig.Declaration()

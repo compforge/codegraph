@@ -549,9 +549,9 @@ func (r *flowReader) selection(out []ir.FlowAction, s *ast.SwitchStatement) []ir
 	sw := &ir.FlowSwitch{}
 	seen := map[string]bool{}
 	for _, node := range s.CaseBlock.AsCaseBlock().Clauses.Nodes {
-		clause := node.AsCaseOrDefaultClause()
 		var c ir.FlowClause
-		if x := clause.Expression; x != nil {
+		if ast.IsCaseClause(node) {
+			x := node.AsCaseClause().Expression
 			c.Condition = &ir.BranchCondition{Site: r.span(x), Actions: r.actions(nil, x)}
 			switch x.Kind {
 			case ast.KindTrueKeyword, ast.KindFalseKeyword, ast.KindNullKeyword, ast.KindStringLiteral, ast.KindNumericLiteral:
@@ -559,7 +559,7 @@ func (r *flowReader) selection(out []ir.FlowAction, s *ast.SwitchStatement) []ir
 				c.Duplicate, seen[key] = seen[key], true
 			}
 		}
-		for _, stmt := range clause.Statements.Nodes {
+		for _, stmt := range node.Statements() {
 			c.Body = r.actions(c.Body, stmt)
 		}
 		sw.Clauses = append(sw.Clauses, c)

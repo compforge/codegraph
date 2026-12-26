@@ -123,14 +123,14 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 			return pkg.ReceiverType{}, false
 		}
 		s := c.GetPropertyOfType(t, input.Property)
-		if s == nil || s.Flags&ast.SymbolFlagsOptional != 0 || s.CheckFlags&ast.CheckFlagsPartial != 0 {
+		if s == nil || s.Flags()&ast.SymbolFlagsOptional != 0 || s.CheckFlags()&ast.CheckFlagsPartial != 0 {
 			return pkg.ReceiverType{}, false
 		}
 		roots := c.GetRootSymbols(s)
-		if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+		if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 			return pkg.ReceiverType{}, false
 		}
-		d := roots[0].Declarations[0]
+		d := roots[0].Declarations()[0]
 		if input.Call && input.Property == "get" && ast.IsCallExpression(recv) && len(recv.Arguments()) == 1 {
 			t = lookupResult(c, recv, operand, d, t)
 		} else if sourceName(d).Path == "" {
@@ -168,7 +168,7 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 				return pkg.ReceiverType{}, false
 			}
 			sym := c.GetPropertyOfType(baseType, key.Text())
-			if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 || conflictingReceiver(c, base) {
+			if sym == nil || sym.Flags()&ast.SymbolFlagsOptional != 0 || conflictingReceiver(c, base) {
 				return pkg.ReceiverType{}, false
 			}
 			member, ok := sourceMember(c, baseType, base, c.GetRootSymbols(sym))
@@ -197,7 +197,7 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 	// Use that same instance for the member and its owning class.
 	t = c.GetNonNullableType(t)
 	sym := c.GetPropertyOfType(t, name)
-	if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 || sym.CheckFlags&ast.CheckFlagsPartial != 0 {
+	if sym == nil || sym.Flags()&ast.SymbolFlagsOptional != 0 || sym.CheckFlags()&ast.CheckFlagsPartial != 0 {
 		return pkg.ReceiverType{}, false
 	}
 	proof, ok := sourceMember(c, t, operand, c.GetRootSymbols(sym))
@@ -239,7 +239,7 @@ func methodResult(c *checker.Checker, call *ast.Node, obj *checker.Type, propert
 	return c.GetReturnTypeOfSignature(sigs[0])
 }
 
-// +tmp:text=`v7.0.2 getContainingObjectLiteral misses parentheses around a function property`,until=`the SDK types this in {run:(function(){this.item})}`
+// +tmp:text=`v7.1.2 getContainingObjectLiteral misses parentheses around a function property`,until=`the SDK types this in {run:(function(){this.item})}`
 // Limit the workaround to uncontextualized literals. An explicit this,
 // ThisType, or an outer contextual signature always belongs to the checker.
 func literalThis(c *checker.Checker, n *ast.Node) *checker.Type {
@@ -271,8 +271,8 @@ func readType(c *checker.Checker, n *ast.Node) *checker.Type {
 		}
 	}
 	if ast.IsIdentifier(n) {
-		if s := c.GetSymbolAtLocation(n); s != nil && s.ValueDeclaration != nil && ast.IsBindingElement(s.ValueDeclaration) && ast.GetRootDeclaration(s.ValueDeclaration).End() < n.End() && c.GetTypeAtLocation(n).Flags()&checker.TypeFlagsAny != 0 {
-			n = s.ValueDeclaration
+		if s := c.GetSymbolAtLocation(n); s != nil && s.ValueDeclaration() != nil && ast.IsBindingElement(s.ValueDeclaration()) && ast.GetRootDeclaration(s.ValueDeclaration()).End() < n.End() && c.GetTypeAtLocation(n).Flags()&checker.TypeFlagsAny != 0 {
+			n = s.ValueDeclaration()
 		}
 	}
 	if !ast.IsBindingElement(n) {
@@ -349,7 +349,7 @@ func (origins receiverOrigins) declaredRead(ctx context.Context, c *checker.Chec
 	if len(roots) != 1 {
 		return false
 	}
-	for _, d := range roots[0].Declarations {
+	for _, d := range roots[0].Declarations() {
 		if ast.IsGetAccessorDeclaration(d) {
 			return true
 		}
@@ -366,7 +366,7 @@ func (origins receiverOrigins) declaredRead(ctx context.Context, c *checker.Chec
 		return false
 	}
 	annotation := sig.Declaration().Type()
-	for _, d := range roots[0].Declarations {
+	for _, d := range roots[0].Declarations() {
 		if ast.IsPropertySignatureDeclaration(d) && d.Parent == annotation {
 			return true
 		}
@@ -426,7 +426,7 @@ func arrayInput(c *checker.Checker, read, value *ast.Node, spread bool) bool {
 	if sig == nil || sig.Declaration() == nil {
 		return false
 	}
-	for _, d := range s.Declarations {
+	for _, d := range s.Declarations() {
 		if d == sig.Declaration() {
 			return true
 		}
@@ -473,7 +473,7 @@ func argumentField(c *checker.Checker, call *ast.Node, key string) bool {
 		return false
 	}
 	fields := c.GetPropertiesOfType(obj)
-	if len(fields) != 1 || fields[0].Name != key || fields[0].Flags&ast.SymbolFlagsOptional != 0 || len(fields[0].Declarations) != 1 || !ast.IsPropertySignatureDeclaration(fields[0].Declarations[0]) {
+	if len(fields) != 1 || fields[0].Name() != key || fields[0].Flags()&ast.SymbolFlagsOptional != 0 || len(fields[0].Declarations()) != 1 || !ast.IsPropertySignatureDeclaration(fields[0].Declarations()[0]) {
 		return false
 	}
 	return c.GetTypeOfPropertyOfType(obj, key) == sig.TypeParameters()[0]

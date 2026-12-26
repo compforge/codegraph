@@ -12,6 +12,10 @@
 
 ### SDK 迁移范围
 
+TypeScript Go SDK v7.1.2 要求 Go 1.27 或以上版本。源码和配置解析使用区分大小写的虚拟文件系统。
+`class extends` 的基类是值表达式，`implements` 和 `interface extends` 引用类型。
+适配器通过 SDK 的 `GetHeritageClauseElementName` 读取两种节点，保留限定名和类型实参的源码范围。
+
 单文件声明、导入、显式导出、具名引用和调用优先使用 SDK 语法节点。
 JS、TS 和 TSX 的成员推导由 [TypeScript checker](compiler.md#编译器提供的接收者类型) 负责。
 Partial Compilation 只使用本轮接纳的文件和显式提供的依赖。无法在当前快照定位声明时，保留未解析的使用位置。
@@ -447,6 +451,9 @@ JS / TS / TSX 对 `const` 函数别名沿初始化位置追踪，支持连续别
 TS / TSX 的 [控制流分析](analysis.md#控制流与类型收窄)覆盖 `if`、三元表达式、`&&`、`||` 和 `??` 的短路路径，以及 `return` 和 `throw`。
 `??` 与解构默认值的右侧只在需要时执行。它们的条件不能用作左侧的真值判断。
 局部变量或参数通过 `instanceof` 检查后，可在匹配路径读取实例字段或调用方法。重新赋值会使旧类型证据失效。
+依赖声明扩展标准库接口时，若构造器仍由标准库唯一提供，`instanceof` 的收窄依然有效。
+例如依赖扩展了 `Error` 接口，`err instanceof Error` 分支内的 `err.message` 仍属于标准库。
+若依赖同时声明同名构造器值，不能仅凭接口合并确认其来源。参见[构造器来源测试](../semantics/typescript/tsgo/provider_test.go)。
 在 `if (x instanceof Holder) { const h = x; h.job.Run() }` 中，`h` 继承该读取位置的类型。
 若 `Holder.job` 的声明类型为 `Job`，[联合推导](analysis.md#固定点求解)可沿字段或有返回注解的方法找到跨文件的 `Job.Run`。
 未被遮蔽的 `Array.isArray(value)` 可将显式 `unknown` 收窄为 `unknown[]`。检查支持局部变量、参数和静态成员路径。
@@ -606,7 +613,7 @@ TS / TSX 的[方法值与调用签名](analysis.md#方法值与调用签名)保�
 #### 联合类型的条件收窄
 
 TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a"`，`B.kind` 为 `"b" | "c"` 时，
-`if (x.kind === "b" || x.kind === "c") return` 之后，TypeScript Go SDK v7.0.2 仍保留 `A | B`。
+`if (x.kind === "b" || x.kind === "c") return` 之后，TypeScript Go SDK v7.1.2 仍保留 `A | B`。
 将 `"b"` 和 `"c"` 分成两个独立的联合分支时，checker 可以逐个排除它们，留下 `A`。
 [判别字段用例](../tests/semantics/typescript_flow_test.go)分别检查这两种声明。
 

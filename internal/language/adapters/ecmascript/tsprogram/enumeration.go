@@ -28,7 +28,7 @@ func (b *Batch) coversEnumeration(ctx context.Context, c *checker.Checker, recv 
 		return true, nil
 	}
 	d := sig.Declaration()
-	if !ast.IsMethodSignatureDeclaration(d) || !ast.IsIdentifier(d.Name()) || !ast.IsInterfaceDeclaration(d.Parent) || d.Parent.Name().Text() != "ObjectConstructor" || !bundled.IsBundled(ast.GetSourceFileOfNode(d).FileName()) {
+	if !ast.IsMethodSignatureDeclaration(d) || !ast.IsIdentifier(d.Name()) || !ast.IsInterfaceDeclaration(d.Parent) || d.Parent.Name().Text() != "ObjectConstructor" || !bundled.IsBundled(ast.GetSourceFileOfNode(d).FileName().AsString()) {
 		return true, nil
 	}
 	elem := c.GetElementTypeOfArrayType(c.GetTypeAtLocation(call))
@@ -120,7 +120,7 @@ func (b *Batch) enumerationInputs(ctx context.Context, c *checker.Checker, arg *
 			return false
 		}
 		roots := c.GetRootSymbols(prop)
-		return len(roots) == 1 && len(roots[0].Declarations) == 1 && sourceName(roots[0].Declarations[0]) == member
+		return len(roots) == 1 && len(roots[0].Declarations()) == 1 && sourceName(roots[0].Declarations()[0]) == member
 	}
 	type source struct {
 		node, spread *ast.Node
@@ -205,15 +205,15 @@ func (b *Batch) enumerationInputs(ctx context.Context, c *checker.Checker, arg *
 				// The SDK may have selected a later explicit write for this
 				// finite key. That write was checked on the enclosing object.
 				if spread := item.spread; spread != nil {
-					prop := c.GetPropertyOfType(c.GetTypeAtLocation(spread.Parent), field.Name)
-					if prop != nil && len(prop.Declarations) == 1 {
-						d := prop.Declarations[0]
+					prop := c.GetPropertyOfType(c.GetTypeAtLocation(spread.Parent), field.Name())
+					if prop != nil && len(prop.Declarations()) == 1 {
+						d := prop.Declarations()[0]
 						if d.Parent == spread.Parent && d.Pos() >= spread.End() {
 							continue
 						}
 					}
 				}
-				if !agrees(c.GetTypeOfPropertyOfType(part, field.Name)) {
+				if !agrees(c.GetTypeOfPropertyOfType(part, field.Name())) {
 					return false, nil
 				}
 			}

@@ -36,10 +36,10 @@ func (b *Batch) constructorInput(c *checker.Checker, call *ast.Node, expr *Expre
 		return nil
 	}
 	roots := c.GetRootSymbols(sym)
-	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return nil
 	}
-	d := roots[0].Declarations[0]
+	d := roots[0].Declarations()[0]
 	if !ast.IsParameterPropertyDeclaration(d, d.Parent) || d.Type() == nil || d.Initializer() != nil || !ast.IsClassDeclaration(d.Parent.Parent) {
 		return nil
 	}
@@ -59,13 +59,13 @@ func (b *Batch) constructorInput(c *checker.Checker, call *ast.Node, expr *Expre
 		return err
 	}
 	slot := c.GetTypeFromTypeNode(d.Type())
-	if !slot.IsTypeParameter() || slot.Symbol() == nil || len(slot.Symbol().Declarations) != 1 {
+	if !slot.IsTypeParameter() || slot.Symbol() == nil || len(slot.Symbol().Declarations()) != 1 {
 		return nil
 	}
-	index := slices.Index(d.Parent.Parent.TypeParameters(), slot.Symbol().Declarations[0])
+	index := slices.Index(d.Parent.Parent.TypeParameters(), slot.Symbol().Declarations()[0])
 	instance := c.GetTypeAtLocation(outer)
 	collection := c.GetTypeAtLocation(inner)
-	if index < 0 || instance.ObjectFlags()&checker.ObjectFlagsReference == 0 || collection.ObjectFlags()&checker.ObjectFlagsReference == 0 || !bundledSymbol(collection.Symbol()) || collection.Symbol().Name != "Map" {
+	if index < 0 || instance.ObjectFlags()&checker.ObjectFlagsReference == 0 || collection.ObjectFlags()&checker.ObjectFlagsReference == 0 || !bundledSymbol(collection.Symbol()) || collection.Symbol().Name() != "Map" {
 		return nil
 	}
 	args := c.GetTypeArguments(instance)
@@ -82,7 +82,7 @@ func (b *Batch) constructorInput(c *checker.Checker, call *ast.Node, expr *Expre
 	read := checkedValue(application, element[1])
 	parameter := expressionKey(path, outer, ir.TypeArgument)
 	parameter.Slot = index
-	argument := CheckedValue{Key: parameter, Library: collection.Symbol().Name, Application: ir.SourceLocation{Path: path, Span: application.Span}}
+	argument := CheckedValue{Key: parameter, Library: collection.Symbol().Name(), Application: ir.SourceLocation{Path: path, Span: application.Span}}
 	expr.Inputs = append(expr.Inputs, argument, read)
 	expr.Value.Inputs = []ir.ExpressionKey{parameter, application}
 	return nil
