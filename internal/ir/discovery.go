@@ -41,7 +41,10 @@ func (g *Graph) IndexReferenceBinding(i int) {
 	b := &g.Bindings[i]
 	inputs := g.DiscoveryFor(b.Path)
 	inputs.BindingIndices = append(inputs.BindingIndices, i)
-	origin := pkg.OriginUnknown
+	origin := b.Origin
+	if origin == "" {
+		origin = pkg.OriginUnknown
+	}
 	if len(b.Targets) > 0 {
 		origin = pkg.OriginRepository
 	}

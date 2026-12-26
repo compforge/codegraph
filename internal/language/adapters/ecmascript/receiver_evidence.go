@@ -65,14 +65,35 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if err != nil {
 		return err
 	}
-	if len(sites)+len(methods) == 0 {
+	batch := tsprogram.Batch{Charge: g.Values.Charge}
+	if g.Scope.Resolution.TypeScriptProvider == nil && g.Scope.Resolution.TypeScriptProject != nil {
+		batch.Names = make(map[pkg.Location]tsprogram.NameUse)
+		for i, b := range g.Bindings {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if b.State != ir.Unresolved || b.Basis != "" {
+				continue
+			}
+			file := g.Scope.Files[b.Path]
+			if file.Language != "typescript" && file.Language != "tsx" {
+				continue
+			}
+			ref := file.References[b.Reference]
+			if ref.Member || ref.Receiver != "" || ref.BindingRoot != "" || ref.ComputedReceiver {
+				continue
+			}
+			at := pkg.Location{Path: b.Path, StartByte: ref.Start, EndByte: ref.End}
+			batch.Names[at] = tsprogram.NameUse{Binding: i, Space: ref.Space()}
+		}
+	}
+	if len(sites)+len(methods)+len(batch.Names) == 0 {
 		return nil
 	}
-	if err := g.Values.Charge(len(sites) + len(methods)); err != nil {
+	if err := g.Values.Charge(len(sites) + len(methods) + len(batch.Names)); err != nil {
 		return err
 	}
 	operands := make(receiverOperands)
-	batch := tsprogram.Batch{Charge: g.Values.Charge}
 	project := pkg.ReceiverProject{
 		Sources:   make(map[string]string, len(paths)),
 		Imports:   make(map[string]map[string]string),
@@ -158,6 +179,9 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	}
 	if err != nil {
 		return err
+	}
+	for _, i := range batch.ExternalNames {
+		g.Bindings[i].Origin = pkg.OriginExternal
 	}
 	if err := recordMethods(ctx, g, methods, results); err != nil {
 		return err

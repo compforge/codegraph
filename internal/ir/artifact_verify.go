@@ -122,6 +122,9 @@ func (g *Result) verifyReferences(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if b.Origin != "" && (!b.Origin.OutsideRepository() || len(b.Targets) != 0) {
+			return fmt.Errorf("%s: inconsistent reference origin %q", b.Path, b.Origin)
+		}
 		if b.Reference < 0 || b.Reference >= len(x.Files[b.Path].References) {
 			return fmt.Errorf("%s: invalid binding ordinal %d", b.Path, b.Reference)
 		}

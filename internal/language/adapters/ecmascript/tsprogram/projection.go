@@ -610,6 +610,8 @@ func mapperSignature(c *checker.Checker, resolved *checker.Signature) *checker.S
 // Batch adds runtime operand queries for the default adapter. A missing key
 // uses the original receiver. An empty slice explicitly rules that proof out.
 type Batch struct {
+	Names           map[pkg.Location]NameUse
+	ExternalNames   []int
 	SignatureFiles  map[string]bool
 	ExternalImports map[pkg.Location]bool
 	SummaryTypes    map[string]map[string]string
