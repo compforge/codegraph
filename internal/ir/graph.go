@@ -35,6 +35,8 @@ type Graph struct {
 	Narrowed   map[string]map[Span]Type
 	Values     ValueGraph
 	Selections map[SourceLocation]Selection
+	// DynamicReceivers records use-site evidence for otherwise unbound selectors.
+	DynamicReceivers map[SourceLocation]bool
 	// PropertyReferences retains complete static alternatives for reads and writes only.
 	// These sources cannot select a runtime operand or a call target.
 	PropertyReferences map[SourceLocation]Selection

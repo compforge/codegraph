@@ -624,8 +624,11 @@ type Batch struct {
 	PropertyUses    map[pkg.MemberSite]pkg.RelationKind
 	Missing         map[pkg.MemberSite]MissingMember
 	Expressions     map[pkg.Location]Expression
-	Properties      map[pkg.MemberSite]PropertyProof
-	Projections     map[pkg.MemberSite][]Projection
-	Results         map[pkg.MemberSite][]pkg.ReceiverType
-	Charge          func(int) error
+	// DynamicReceivers keeps fallback evidence separate from resolved targets.
+	DynamicReceivers []pkg.MemberSite
+
+	Properties  map[pkg.MemberSite]PropertyProof
+	Projections map[pkg.MemberSite][]Projection
+	Results     map[pkg.MemberSite][]pkg.ReceiverType
+	Charge      func(int) error
 }

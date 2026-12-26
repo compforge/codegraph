@@ -1,0 +1,26 @@
+description = "Dynamic access has no static target until an assertion restores the receiver type"
+diagnostics = ["dynamic_reference", "dynamic_reference", "dynamic_call"]
+
+[[relations]]
+source = "main.ts#entry"
+kind = "reads"
+expression = "label"
+targets = []
+
+[[relations]]
+source = "main.ts#entry"
+kind = "writes"
+expression = "name"
+targets = []
+
+[[relations]]
+source = "main.ts#entry"
+kind = "calls"
+expression = "input.save()"
+targets = []
+
+[[relations]]
+source = "main.ts#entry"
+kind = "reads"
+expression = "id"
+targets = ["main.ts#User.id"]
