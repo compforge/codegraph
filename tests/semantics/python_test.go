@@ -128,3 +128,26 @@ func TestImportBindingFacts(t *testing.T) {
 		t.Fatalf("go import = %+v", goFacts.Imports)
 	}
 }
+
+// +case=Consumers can evaluate path joins and concatenation without parsing Python source.
+func TestPythonPathExpressionFacts(t *testing.T) {
+	extractor, err := codegraph.NewExtractor(codegraph.ExtractionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := extractor.Extract(context.Background(), codegraph.Document{Path: "entry.py", Content: []byte(`vendor = root / ('plug' + "ins")
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := codegraph.Expression{Kind: "binary_operator", Text: "/", Children: []codegraph.Expression{
+		{Kind: "identifier", Text: "root"},
+		{Kind: "binary_operator", Text: "+", Children: []codegraph.Expression{
+			{Kind: "string", Text: "plug"},
+			{Kind: "string", Text: "ins"},
+		}},
+	}}
+	if len(facts.Statements) != 1 || !reflect.DeepEqual(facts.Statements[0].Value, want) {
+		t.Fatalf("path expression: %+v", facts.Statements)
+	}
+}
