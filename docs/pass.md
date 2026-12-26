@@ -246,7 +246,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 3. 普通调用只在无匹配时追踪[函数值](analysis.md#函数值绑定)。模块语言中，`Blocked` 禁止回退到普通函数值查找，例如 `new Box()` 仍可使用构造器线索。
    Go 的局部变量可能同时接收方法值和普通函数，因此需要合并这两种来源。Go 已知接收者只排除该选择器的按名推测。
    直接调用 `q.Send()` 时，选择器就在调用点，记录 `receiver_type` 或 `inherited_method`。
-   [保存方法值或方法表达式](../tests/semantics/go_member_references_test.go)后再调用，如 `send := q.Send; send()`，
+   [保存方法值或方法表达式](../tests/cases/testdata/go/calls/method-values/)后再调用，如 `send := q.Send; send()`，
    调用目标仍是方法声明，依据为 `callable_binding`。即使方法来自嵌入类型，调用点的 `send` 也只指代局部变量。
 4. [BindCall](../internal/ir/calls.go) 写入证明并扣除证据额度。若 ECMAScript 存在成员写入，
    [写入分析](../internal/analysis/modulecall/member_calls.go)先用临时调用和实参索引检查接收者与结果是否仍有效，

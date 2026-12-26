@@ -1,0 +1,7 @@
+description = "A non-test file cannot select a method defined only in a test file"
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "b.Run()"
+targets = []

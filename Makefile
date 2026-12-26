@@ -1,4 +1,4 @@
-.PHONY: fmt fix lint test build eval test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
+.PHONY: fmt fix lint test build eval test-cases test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
 
 PYTHON ?= python3
 NODE ?= node
@@ -8,8 +8,11 @@ CORPUS_REPORT_DIR ?= $(CURDIR)/.corpus-results
 CORPUS_REEVALUATE_DIR ?=
 CORPUS_BASELINE_DIR ?=
 
+# Cases may intentionally contain incomplete or malformed source.
+GO_FILES = $$(find . -name '*.go' -not -path './.git/*' -not -path './tests/cases/testdata/*')
+
 fmt:
-	gofmt -w $$(find . -name '*.go' -not -path './.git/*')
+	gofmt -w $(GO_FILES)
 
 fix: fmt
 	ruff check --fix tests/corpus/python
@@ -20,7 +23,7 @@ lint:
 	$(NODE) --check tests/corpus/typescript/oracle.test.mjs
 	ruff check tests/corpus/python
 	ruff format --check tests/corpus/python
-	@test -z "$$(gofmt -l $$(find . -name '*.go' -not -path './.git/*'))"
+	@test -z "$$(gofmt -l $(GO_FILES))"
 	go vet ./...
 	cd tests/corpus && go vet ./...
 
@@ -33,6 +36,9 @@ test:
 build:
 	go build ./...
 	cd tests/corpus && go test -run '^$$' ./...
+
+test-cases:
+	go test -count=1 -v ./tests/cases -args -language "$(LANGUAGE)" -case "$(CASE)"
 
 # Evaluate all selected languages and print their shared scorecard.
 eval: test-corpus

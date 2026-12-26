@@ -1,0 +1,37 @@
+description = "Distinguish direct calls, saved methods, copies and method expressions"
+
+[[symbols]]
+name = "lib/queue.go#Queue.Send"
+kind = "Method"
+
+[[relations]]
+source = "app/use.go#Use"
+kind = "calls"
+expression = "q.Send()"
+targets = ["lib/queue.go#Queue.Send"]
+basis = "receiver_type"
+confidence = "constrained"
+
+[[relations]]
+source = "app/use.go#Use"
+kind = "calls"
+expression = "Send()"
+targets = ["lib/queue.go#Queue.Send"]
+basis = "callable_binding"
+confidence = "constrained"
+
+[[relations]]
+source = "app/use.go#Use"
+kind = "calls"
+expression = "copy()"
+targets = ["lib/queue.go#Queue.Send"]
+basis = "callable_binding"
+confidence = "constrained"
+
+[[relations]]
+source = "app/use.go#Use"
+kind = "calls"
+expression = "dispatch(q)"
+targets = ["lib/queue.go#Queue.Send"]
+basis = "callable_binding"
+confidence = "constrained"

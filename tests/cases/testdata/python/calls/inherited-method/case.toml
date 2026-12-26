@@ -1,0 +1,14 @@
+description = "Resolve an inherited instance method"
+diagnostics = []
+
+[[symbols]]
+name = "main.py#Base.run"
+kind = "Method"
+
+[[relations]]
+source = "main.py#Child.entry"
+kind = "calls"
+expression = "self.run()"
+targets = ["main.py#Base.run"]
+basis = "inherited_method"
+confidence = "constrained"
