@@ -329,6 +329,9 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
 已有类型和成员选择保持原样。`any`、`unknown` 或位置不匹配时保留缺口。
 变量或属性声明冲突、绑定错误时保留缺口。[联合类型的普通属性](languages.md#联合与交叉类型)可以分别来自多个无冲突的声明。
 对于调用方显式指定的导入，只有编译器解析到同一份唯一且确定的仓内文件时才能采用它的证据。
+同一文件可以同时使用 `import type { Result } from "sdk"` 和 `import("sdk").Input`。
+默认适配器按[各自的导入位置](../tests/semantics/semantic_environment_test.go)应用显式映射，保留原始源码和字节范围。
+运行时调用 `import("sdk")` 不参与这类静态改写。
 若指定目标为空、存在歧义或解析不一致，该文件及其传递导入方均沿用常规分析结果。
 此检查不验证整个项目的类型正确性。
 当 checker 选中唯一的仓内成员声明时，适配器将声明名的路径和 UTF-8 字节区间写入
