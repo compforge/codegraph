@@ -50,7 +50,7 @@ func (b *Batch) recordProperty(c *checker.Checker, site pkg.MemberSite, result p
 
 func missingKeyDomain(t *checker.Type) bool {
 	alias := t.Alias()
-	if !bundledSymbol(alias.Symbol()) || alias.Symbol().Name != "Record" {
+	if !bundledSymbol(alias.Symbol()) || alias.Symbol().Name() != "Record" {
 		return false
 	}
 	args := alias.TypeArguments()
@@ -71,11 +71,11 @@ func indexedRead(c *checker.Checker, t *checker.Type, name *ast.Node, sym *ast.S
 		return false
 	}
 	if sym != nil {
-		if len(sym.Declarations) == 1 && ast.IsIndexSignatureDeclaration(sym.Declarations[0]) {
+		if len(sym.Declarations()) == 1 && ast.IsIndexSignatureDeclaration(sym.Declarations()[0]) {
 			return c.GetStringIndexType(c.GetNonNullableType(t)) != nil
 		}
-		return sym.CheckFlags&ast.CheckFlagsMapped != 0 &&
-			sym.CheckFlags&ast.CheckFlagsPartial == 0 && len(sym.Declarations) == 0
+		return sym.CheckFlags()&ast.CheckFlagsMapped != 0 &&
+			sym.CheckFlags()&ast.CheckFlagsPartial == 0 && len(sym.Declarations()) == 0
 	}
 	t = c.GetNonNullableType(t)
 	return t.Flags()&checker.TypeFlagsAnyOrUnknown == 0 && c.GetStringIndexType(t) != nil
@@ -91,8 +91,8 @@ func validIndexKey(c *checker.Checker, access *ast.Node) bool {
 	}
 	key := ast.SkipParentheses(access.AsElementAccessExpression().ArgumentExpression)
 	if ast.IsIdentifier(key) {
-		if s := c.GetSymbolAtLocation(key); s != nil && s.ValueDeclaration != nil {
-			root := ast.GetRootDeclaration(s.ValueDeclaration)
+		if s := c.GetSymbolAtLocation(key); s != nil && s.ValueDeclaration() != nil {
+			root := ast.GetRootDeclaration(s.ValueDeclaration())
 			if ast.IsVariableDeclaration(root) && ast.IsVariableDeclarationList(root.Parent) && ast.IsForOfStatement(root.Parent.Parent) {
 				source := ast.SkipParentheses(root.Parent.Parent.AsForInOrOfStatement().Expression)
 				if ast.IsCallExpression(source) {
@@ -129,13 +129,13 @@ func opaqueKey(c *checker.Checker, n *ast.Node) bool {
 		return false
 	}
 	s := c.GetSymbolAtLocation(n)
-	if s == nil || len(s.Declarations) != 1 {
+	if s == nil || len(s.Declarations()) != 1 {
 		return false
 	}
-	if s.Flags&ast.SymbolFlagsAlias != 0 {
-		return packageAlias(c, s) && !ast.IsTypeOnlyImportDeclaration(s.Declarations[0])
+	if s.Flags()&ast.SymbolFlagsAlias != 0 {
+		return packageAlias(c, s) && !ast.IsTypeOnlyImportDeclaration(s.Declarations()[0])
 	}
-	decl := s.Declarations[0]
+	decl := s.Declarations()[0]
 	if !ast.IsParameterDeclaration(decl) && !ast.IsVariableDeclaration(decl) || decl.Type() == nil || !ast.IsTypeReferenceNode(decl.Type()) {
 		return false
 	}
@@ -146,13 +146,13 @@ func opaqueKey(c *checker.Checker, n *ast.Node) bool {
 	if member == "" || bound == nil {
 		return false
 	}
-	if bound.Flags&ast.SymbolFlagsAlias != 0 {
+	if bound.Flags()&ast.SymbolFlagsAlias != 0 {
 		bound = c.GetAliasedSymbol(bound)
 	}
-	if bound == nil || len(bound.Declarations) != 1 || !ast.IsInterfaceDeclaration(bound.Declarations[0]) {
+	if bound == nil || len(bound.Declarations()) != 1 || !ast.IsInterfaceDeclaration(bound.Declarations()[0]) {
 		return false
 	}
-	bases := ast.GetExtendsHeritageClauseElements(bound.Declarations[0])
+	bases := ast.GetExtendsHeritageClauseElements(bound.Declarations()[0])
 	if len(bases) != 1 || len(bases[0].TypeArguments()) != 2 {
 		return false
 	}
@@ -160,11 +160,11 @@ func opaqueKey(c *checker.Checker, n *ast.Node) bool {
 	if !ast.IsTypeReferenceNode(first) || !packageAlias(c, c.GetSymbolAtLocation(first.AsTypeReferenceNode().TypeName)) {
 		return false
 	}
-	utility := c.GetSymbolAtLocation(bases[0].Expression())
+	utility := c.GetSymbolAtLocation(ast.GetHeritageClauseElementName(bases[0]))
 	if !bundledSymbol(utility) {
 		return false
 	}
-	if utility.Name != "Pick" && utility.Name != "Omit" {
+	if utility.Name() != "Pick" && utility.Name() != "Omit" {
 		return false
 	}
 	// A missing package erases the base, but the checker still exposes
@@ -189,17 +189,17 @@ func opaqueKey(c *checker.Checker, n *ast.Node) bool {
 		}
 		match = match || checker.GetPropertyNameFromType(k) == member
 	}
-	return match == (utility.Name == "Pick")
+	return match == (utility.Name() == "Pick")
 }
 
 func packageAlias(c *checker.Checker, s *ast.Symbol) bool {
-	if s == nil || s.Flags&ast.SymbolFlagsAlias == 0 || len(s.Declarations) != 1 {
+	if s == nil || s.Flags()&ast.SymbolFlagsAlias == 0 || len(s.Declarations()) != 1 {
 		return false
 	}
-	if resolved := c.GetAliasedSymbol(s); resolved != nil && len(resolved.Declarations) != 0 {
+	if resolved := c.GetAliasedSymbol(s); resolved != nil && len(resolved.Declarations()) != 0 {
 		return false
 	}
-	imp := ast.FindAncestorKind(s.Declarations[0], ast.KindImportDeclaration)
+	imp := ast.FindAncestorKind(s.Declarations()[0], ast.KindImportDeclaration)
 	if imp == nil {
 		return false
 	}

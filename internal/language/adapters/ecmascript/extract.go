@@ -555,11 +555,14 @@ func (d *Dialect) heritage(n *ast.Node, owner int) {
 		space = ir.ValueSpace
 	}
 	for _, base := range clause.Types.Nodes {
-		v := base.Expression()
+		v := ast.GetHeritageClauseElementName(base)
 		t := ir.TypeRelation{Owner: owner, Kind: kind, Basis: kind, Space: space}
 		if ast.IsPropertyAccessExpression(v) {
 			t.Module = d.text(v.Expression())
 			v = v.Name()
+		} else if ast.IsQualifiedName(v) {
+			t.Module = d.text(v.AsQualifiedName().Left)
+			v = v.AsQualifiedName().Right
 		}
 		if !ast.IsIdentifier(v) {
 			continue

@@ -14,14 +14,14 @@ import (
 // source file. A same-named type in the repository has its own identity.
 // +link=component://docs/languages.md#声明环境
 func (b *Batch) summaryID(t *checker.Type) string {
-	if len(b.SummaryTypes) == 0 || t == nil || t.Symbol() == nil || len(t.Symbol().Declarations) != 1 {
+	if len(b.SummaryTypes) == 0 || t == nil || t.Symbol() == nil || len(t.Symbol().Declarations()) != 1 {
 		return ""
 	}
-	d := t.Symbol().Declarations[0]
+	d := t.Symbol().Declarations()[0]
 	if !ast.IsInterfaceDeclaration(d) {
 		return ""
 	}
-	return b.SummaryTypes[ast.GetSourceFileOfNode(d).FileName()][d.Name().Text()]
+	return b.SummaryTypes[ast.GetSourceFileOfNode(d).FileName().AsString()][d.Name().Text()]
 }
 
 func (b *Batch) inputType(c *checker.Checker, key ir.ExpressionKey, t *checker.Type) CheckedValue {
@@ -80,7 +80,7 @@ func (b *Batch) indexedCallback(c *checker.Checker, fn, call *ast.Node, callback
 	}
 	sig := c.GetResolvedSignature(call)
 	i := slices.Index(call.Arguments(), fn)
-	if sig == nil || sig.Declaration() == nil || sig.Declaration().Parent != t.Symbol().Declarations[0] || i < 0 || i >= len(sig.Parameters()) || c.GetTypeOfSymbol(sig.Parameters()[i]) != args[0] || !consistentArguments(c, call, sig) {
+	if sig == nil || sig.Declaration() == nil || sig.Declaration().Parent != t.Symbol().Declarations()[0] || i < 0 || i >= len(sig.Parameters()) || c.GetTypeOfSymbol(sig.Parameters()[i]) != args[0] || !consistentArguments(c, call, sig) {
 		return nil
 	}
 	key := expressionKey(path, base, ir.ExpressionType)
@@ -100,11 +100,11 @@ func (b *Batch) summaryCollection(c *checker.Checker, await *ast.Node, value *Ch
 		return err
 	}
 	sig := c.GetResolvedSignature(call)
-	if sig == nil || sig.Declaration() == nil || !ast.IsCallSignatureDeclaration(sig.Declaration()) || len(b.SummaryTypes[ast.GetSourceFileOfNode(sig.Declaration()).FileName()]) == 0 || !consistentArguments(c, call, sig) {
+	if sig == nil || sig.Declaration() == nil || !ast.IsCallSignatureDeclaration(sig.Declaration()) || len(b.SummaryTypes[ast.GetSourceFileOfNode(sig.Declaration()).FileName().AsString()]) == 0 || !consistentArguments(c, call, sig) {
 		return nil
 	}
 	promise := c.GetTypeAtLocation(call)
-	if !bundledSymbol(promise.Symbol()) || promise.Symbol().Name != "Promise" {
+	if !bundledSymbol(promise.Symbol()) || promise.Symbol().Name() != "Promise" {
 		return nil
 	}
 	payload := c.GetPromisedTypeOfPromise(promise)
@@ -115,7 +115,7 @@ func (b *Batch) summaryCollection(c *checker.Checker, await *ast.Node, value *Ch
 	if len(args) == 0 {
 		return nil
 	}
-	result := CheckedValue{Key: expressionKey(value.Key.Path, call, ir.ExpressionType), Library: payload.Symbol().Name, Layers: []ir.TypeLayer{ir.PromiseLayer}}
+	result := CheckedValue{Key: expressionKey(value.Key.Path, call, ir.ExpressionType), Library: payload.Symbol().Name(), Layers: []ir.TypeLayer{ir.PromiseLayer}}
 	for _, arg := range args {
 		if err := b.charge(); err != nil {
 			return err
@@ -161,25 +161,25 @@ func (b *Batch) projectedProperty(c *checker.Checker, n *ast.Node, expr *Express
 		return nil
 	}
 	roots := c.GetRootSymbols(member)
-	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return nil
 	}
-	d := roots[0].Declarations[0]
-	if !ast.IsPropertySignatureDeclaration(d) || d.Type() == nil || d.Parent != t.Symbol().Declarations[0] {
+	d := roots[0].Declarations()[0]
+	if !ast.IsPropertySignatureDeclaration(d) || d.Type() == nil || d.Parent != t.Symbol().Declarations()[0] {
 		return nil
 	}
 	f := ast.GetSourceFileOfNode(d)
-	if !b.ReceiverSlots[f.FileName()][scanner.GetTokenPosOfNode(d, f, false)] {
+	if !b.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
 		return nil
 	}
 	if err := b.charge(); err != nil {
 		return err
 	}
 	param := c.GetTypeFromTypeNode(d.Type())
-	if !param.IsTypeParameter() || param.Symbol() == nil || len(param.Symbol().Declarations) != 1 {
+	if !param.IsTypeParameter() || param.Symbol() == nil || len(param.Symbol().Declarations()) != 1 {
 		return nil
 	}
-	slot := slices.Index(d.Parent.TypeParameters(), param.Symbol().Declarations[0])
+	slot := slices.Index(d.Parent.TypeParameters(), param.Symbol().Declarations()[0])
 	if slot < 0 || slot >= len(app.TypeArguments()) {
 		return nil
 	}

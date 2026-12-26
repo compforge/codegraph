@@ -63,7 +63,7 @@ func (b *Batch) projectTuple(ctx context.Context, c *checker.Checker, origins re
 				if err := b.charge(); err != nil {
 					return false, err
 				}
-				if !bundledSymbol(part.Symbol()) || part.Symbol().Name != "PromiseFulfilledResult" {
+				if !bundledSymbol(part.Symbol()) || part.Symbol().Name() != "PromiseFulfilledResult" {
 					return false, nil
 				}
 			}
@@ -109,7 +109,7 @@ func (b *Batch) projectTuple(ctx context.Context, c *checker.Checker, origins re
 			return true, nil
 		}
 		prop := c.GetPropertyOfType(v.typ, site.Name)
-		if prop == nil || prop.Flags&ast.SymbolFlagsMethod == 0 || !applicableMethod(c, v.typ, access, access.Parent) {
+		if prop == nil || prop.Flags()&ast.SymbolFlagsMethod == 0 || !applicableMethod(c, v.typ, access, access.Parent) {
 			return true, nil
 		}
 		proof, ok := sourceMember(c, v.typ, v.node, c.GetRootSymbols(prop))
@@ -181,7 +181,7 @@ func (b *Batch) cacheSources(c *checker.Checker, d *ast.Node, t *checker.Type) (
 }
 
 func promiseValue(c *checker.Checker, t *checker.Type) *checker.Type {
-	if !bundledSymbol(t.Symbol()) || t.Symbol().Name != "Promise" {
+	if !bundledSymbol(t.Symbol()) || t.Symbol().Name() != "Promise" {
 		return nil
 	}
 	value := c.GetPromisedTypeOfPromise(t)

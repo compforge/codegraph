@@ -27,7 +27,7 @@ func (m *moduleSyntax) bindNamespaceUses(f *Facts) {
 		switch {
 		case !ast.IsIdentifier(decl.Name()) || decl.Flags&(ast.NodeFlagsAmbient|ast.NodeFlagsNestedNamespace) != 0 || decl.Body() == nil || !ast.IsModuleBlock(decl.Body()):
 			code, message = "unsupported_declaration", "ambient and dotted namespaces have no static member binding"
-		case len(s.Declarations) != 1:
+		case len(s.Declarations()) != 1:
 			code, message = "unsupported_namespace_merge", "merged namespace has multiple declarations"
 		}
 		namespaces[s] = code == "" && !tsprogram.HasBindingError(m.file, decl.Name())
@@ -48,8 +48,8 @@ func (m *moduleSyntax) bindNamespaceUses(f *Facts) {
 			return false
 		}
 		s := resolver.Resolve(n, n.Text(), ast.SymbolFlagsValue|ast.SymbolFlagsExportValue|ast.SymbolFlagsAlias, nil, false, false)
-		if s != nil && s.ExportSymbol != nil {
-			s = s.ExportSymbol
+		if s != nil && s.ExportSymbol() != nil {
+			s = s.ExportSymbol()
 		}
 		for selector != nil {
 			valid, namespace := namespaces[s]
@@ -59,9 +59,9 @@ func (m *moduleSyntax) bindNamespaceUses(f *Facts) {
 			site := m.span(selector)
 			target := -1
 			if valid {
-				s = s.Exports[selector.Text()]
-				if s != nil && len(s.Declarations) == 1 && s.ValueDeclaration != nil && s.ValueDeclaration.Name() != nil && !tsprogram.HasBindingError(m.file, s.ValueDeclaration.Name()) {
-					if i, ok := m.declarations[m.span(s.ValueDeclaration.Name())]; ok {
+				s = s.Exports().Get(selector.Text())
+				if s != nil && len(s.Declarations()) == 1 && s.ValueDeclaration() != nil && s.ValueDeclaration().Name() != nil && !tsprogram.HasBindingError(m.file, s.ValueDeclaration().Name()) {
+					if i, ok := m.declarations[m.span(s.ValueDeclaration().Name())]; ok {
 						target = i
 					}
 				}

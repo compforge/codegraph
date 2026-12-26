@@ -13,9 +13,9 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/diagnostics"
 	"github.com/buke/typescript-go-internal/v7/pkg/tsoptions"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
+	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfstest"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 )
 
 // TSConfig contains only the detached per-file emit layout. RootDir,
@@ -38,8 +38,8 @@ func ExtractTSConfig(ctx context.Context, f ir.Facts, timeout time.Duration) (ir
 		return f, err
 	}
 	name := path.Join("/src", f.Path)
-	host := tsprogram.Host(map[string]string{name: string(f.Source)})
-	config, problems := tsoptions.GetParsedCommandLineOfConfigFile(name, nil, nil, host, nil)
+	host := tsoptions.NewDefaultParseConfigHost(vfstest.FromMap(map[string]string{name: string(f.Source)}, tspath.CaseSensitive))
+	config, problems := tsoptions.GetParsedCommandLineOfConfigFile(tspath.RootedFilePath(name), nil, nil, host, nil)
 	if err := parseCtx.Err(); err != nil {
 		return f, err
 	}
@@ -85,7 +85,7 @@ func ExtractTSConfig(ctx context.Context, f ir.Facts, timeout time.Duration) (ir
 	}
 	cfg := &TSConfig{RootDir: root, OutDir: out, PreserveJSX: opt.Jsx == core.JsxEmitPreserve}
 	for _, file := range config.LiteralFileNames() {
-		if src, inside := strings.CutPrefix(file, "/src/"); inside {
+		if src, inside := strings.CutPrefix(file.AsString(), "/src/"); inside {
 			cfg.Files = append(cfg.Files, src)
 		}
 	}
@@ -95,17 +95,17 @@ func ExtractTSConfig(ctx context.Context, f ir.Facts, timeout time.Duration) (ir
 		cfg.Include = []string{"**/*"}
 	}
 	if !raw.Has("exclude") {
-		cfg.Exclude = []string{opt.OutDir}
+		cfg.Exclude = []string{opt.OutDir.AsString()}
 	}
 	f.ImportConfig = cfg
 	return f, ctx.Err()
 }
 
-func snapshotDir(name string) (string, bool) {
+func snapshotDir(name tspath.RootedDirectoryPath) (string, bool) {
 	if name == "/src" {
 		return ".", true
 	}
-	return strings.CutPrefix(name, "/src/")
+	return strings.CutPrefix(name.AsString(), "/src/")
 }
 
 func configPatterns(value any) []string {

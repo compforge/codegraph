@@ -2,19 +2,17 @@
 package tsprogram
 
 import (
+	"context"
+
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 	"github.com/buke/typescript-go-internal/v7/pkg/bundled"
 	"github.com/buke/typescript-go-internal/v7/pkg/collections"
 	"github.com/buke/typescript-go-internal/v7/pkg/compiler"
 	"github.com/buke/typescript-go-internal/v7/pkg/core"
 	"github.com/buke/typescript-go-internal/v7/pkg/tsoptions"
+	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfstest"
 )
-
-// New uses the same compiler profile for the standard library and every snapshot.
-func New(files map[string]string, roots []string, paths *collections.OrderedMap[string, []string]) *compiler.Program {
-	return newProgram(Host(files), roots, paths)
-}
 
 const GlobalSummaryFile = ".codegraph/globals.d.ts"
 
@@ -56,14 +54,14 @@ type summaryHost struct {
 
 // GetSourceFile returns a fresh, unbound tree. Change only decoded
 // keys, preserving the source text and all byte offsets.
-// +tmp:text=`v7.0.2 path mappings apply program-wide`,until=`the SDK accepts per-import resolution and scoped global bindings`
+// +tmp:text=`SDK path mappings apply program-wide`,until=`the SDK accepts per-import resolution and scoped global bindings`
 // +link=component://docs/languages.md#声明环境
 func (h summaryHost) GetSourceFile(opts ast.SourceFileParseOptions) *ast.SourceFile {
 	f := h.CompilerHost.GetSourceFile(opts)
 	if f == nil {
 		return nil
 	}
-	uses := h.imports[opts.FileName]
+	uses := h.imports[opts.FileName.AsString()]
 	ambient := opts.FileName == "/node_modules/"+GlobalSummaryFile
 	renameGlobals := ambient
 	for _, use := range uses {
@@ -110,7 +108,8 @@ func (h summaryHost) GetSourceFile(opts ast.SourceFileParseOptions) *ast.SourceF
 	return f
 }
 
-func newProgram(host compiler.CompilerHost, roots []string, paths *collections.OrderedMap[string, []string]) *compiler.Program {
+// New uses the same compiler profile for the standard library and every snapshot.
+func New(ctx context.Context, host compiler.CompilerHost, roots []tspath.RootedFilePath, paths *collections.OrderedMap[string, []string]) (*compiler.Program, error) {
 	opts := &core.CompilerOptions{
 		Target: core.ScriptTargetES2022, Module: core.ModuleKindESNext,
 		ModuleResolution: core.ModuleResolutionKindBundler, AllowImportingTsExtensions: core.TSTrue,
@@ -118,13 +117,16 @@ func newProgram(host compiler.CompilerHost, roots []string, paths *collections.O
 		Jsx: core.JsxEmitReactJSX, Lib: []string{"lib.es2023.d.ts"}, Types: []string{},
 		Paths: paths, PathsBasePath: "/src",
 	}
-	return compiler.NewProgram(compiler.ProgramOptions{
-		Config: &tsoptions.ParsedCommandLine{ParsedConfig: &core.ParsedOptions{FileNames: roots, CompilerOptions: opts}},
-		Host:   host, SingleThreaded: core.TSTrue,
+	return compiler.NewProgram(ctx, compiler.ProgramOptions{
+		ProgramConfig: compiler.ProgramConfig{
+			Config:         tsoptions.NewParsedCommandLine(opts, roots, nil, "/src", tspath.CaseSensitive),
+			SingleThreaded: core.TSTrue,
+		},
+		ProgramHosts: compiler.ProgramHosts{Host: host},
 	})
 }
 
 // Host exposes admitted virtual files and the SDK library only.
 func Host(files map[string]string) compiler.CompilerHost {
-	return compiler.NewCompilerHost("/src", bundled.WrapFS(vfstest.FromMap(files, true)), bundled.LibPath(), nil, nil)
+	return compiler.NewCompilerHost(bundled.WrapFS(vfstest.FromMap(files, tspath.CaseSensitive)), bundled.LibPath(), nil, nil, nil)
 }

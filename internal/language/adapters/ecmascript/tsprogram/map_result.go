@@ -30,7 +30,7 @@ func mapBranches(c *checker.Checker, call *ast.Node) *ast.ConditionalExpression 
 
 func libraryMap(t *checker.Type) bool {
 	s := t.Symbol()
-	return t.ObjectFlags()&checker.ObjectFlagsReference != 0 && bundledSymbol(s) && (s.Name == "Map" || s.Name == "ReadonlyMap")
+	return t.ObjectFlags()&checker.ObjectFlagsReference != 0 && bundledSymbol(s) && (s.Name() == "Map" || s.Name() == "ReadonlyMap")
 }
 
 // Keep the original checker result for a narrowed read as well as for

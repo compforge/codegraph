@@ -17,7 +17,7 @@ type NameUse struct {
 }
 
 func dependencyFile(file *ast.SourceFile) bool {
-	return file != nil && file.IsDeclarationFile && strings.HasPrefix(file.FileName(), "/node_modules/")
+	return file != nil && file.IsDeclarationFile && strings.HasPrefix(file.FileName().AsString(), "/node_modules/")
 }
 
 // +spec=Check the identifier at its exact location and in its requested
@@ -25,27 +25,27 @@ func dependencyFile(file *ast.SourceFile) bool {
 // +link=component://docs/languages.md#声明环境
 func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool {
 	s := c.GetSymbolAtLocation(n)
-	if s == nil || s.Flags&ast.SymbolFlagsAlias != 0 || len(s.Declarations) == 0 {
+	if s == nil || s.Flags()&ast.SymbolFlagsAlias != 0 || len(s.Declarations()) == 0 {
 		return false
 	}
 	switch space {
 	case ir.ValueSpace:
-		if s.Flags&ast.SymbolFlagsValue == 0 {
+		if s.Flags()&ast.SymbolFlagsValue == 0 {
 			return false
 		}
 	case ir.TypeSpace:
-		if s.Flags&ast.SymbolFlagsType == 0 {
+		if s.Flags()&ast.SymbolFlagsType == 0 {
 			return false
 		}
 	case ir.NamespaceSpace:
-		if s.Flags&ast.SymbolFlagsNamespace == 0 {
+		if s.Flags()&ast.SymbolFlagsNamespace == 0 {
 			return false
 		}
 	default:
 		return false
 	}
 	variables := 0
-	for _, d := range s.Declarations {
+	for _, d := range s.Declarations() {
 		file := ast.GetSourceFileOfNode(d)
 		if !dependencyFile(file) || HasBindingError(file, d) {
 			return false
@@ -62,11 +62,11 @@ func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool
 // on every variable, since the checker can recover using just the first one.
 // +link=component://docs/languages.md#声明环境
 func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
-	if symbol.Flags&ast.SymbolFlagsVariable == 0 {
+	if symbol.Flags()&ast.SymbolFlagsVariable == 0 {
 		return false
 	}
 	var common *checker.Type
-	for _, d := range symbol.Declarations {
+	for _, d := range symbol.Declarations() {
 		file := ast.GetSourceFileOfNode(d)
 		if !dependencyFile(file) {
 			return false
@@ -95,15 +95,15 @@ func (b *Batch) optionalDependency(c *checker.Checker, site pkg.MemberSite, recv
 		return pkg.ReceiverType{}, false
 	}
 	roots := c.GetRootSymbols(sym)
-	if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return pkg.ReceiverType{}, false
 	}
-	d := roots[0].Declarations[0]
+	d := roots[0].Declarations()[0]
 	file := ast.GetSourceFileOfNode(d)
 	if !dependencyFile(file) || HasBindingError(file, d) {
 		return pkg.ReceiverType{}, false
 	}
-	if len(b.summaries) > 0 && strings.HasPrefix(file.FileName(), "/node_modules/.codegraph/") && ast.IsPropertySignatureDeclaration(d) {
+	if len(b.summaries) > 0 && strings.HasPrefix(file.FileName().AsString(), "/node_modules/.codegraph/") && ast.IsPropertySignatureDeclaration(d) {
 		call := name.Parent.Parent
 		invoked := call != nil && ast.IsCallExpression(call) && call.Expression() == name.Parent && ast.IsOptionalChainRoot(call)
 		if invoked {

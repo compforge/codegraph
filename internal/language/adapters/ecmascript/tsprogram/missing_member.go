@@ -21,14 +21,14 @@ type externalSource struct {
 
 func (x *externalSource) imported(id *ast.Node, value bool) bool {
 	s := x.GetSymbolAtLocation(id)
-	if s == nil || s.Flags&ast.SymbolFlagsAlias == 0 || len(s.Declarations) != 1 {
+	if s == nil || s.Flags()&ast.SymbolFlagsAlias == 0 || len(s.Declarations()) != 1 {
 		return false
 	}
-	d := s.Declarations[0]
+	d := s.Declarations()[0]
 	if value && ast.IsTypeOnlyImportDeclaration(d) || sourceName(d).Path == "" {
 		return false
 	}
-	if target := x.GetAliasedSymbol(s); target != nil && len(target.Declarations) > 0 {
+	if target := x.GetAliasedSymbol(s); target != nil && len(target.Declarations()) > 0 {
 		return false
 	}
 	imp := ast.FindAncestorKind(d, ast.KindImportDeclaration)
@@ -103,13 +103,13 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 			return true
 		}
 		s := x.GetSymbolAtLocation(id)
-		if s != nil && s.Flags&ast.SymbolFlagsAlias != 0 {
+		if s != nil && s.Flags()&ast.SymbolFlagsAlias != 0 {
 			s = x.GetAliasedSymbol(s)
 		}
-		if s == nil || len(s.Declarations) != 1 {
+		if s == nil || len(s.Declarations()) != 1 {
 			return false
 		}
-		d := s.Declarations[0]
+		d := s.Declarations()[0]
 		return ast.IsTypeAliasDeclaration(d) && len(d.TypeParameters()) == 0 && len(n.TypeArguments()) == 0 && sourceName(d).Path != "" && x.external(d.Type(), element)
 	}
 	return false
@@ -124,8 +124,8 @@ func (x *externalSource) extension(n *ast.Node) *checker.Type {
 	if x.err = x.charge(); x.err != nil {
 		return nil
 	}
-	if s := x.GetSymbolAtLocation(n.Name()); s != nil && len(s.Declarations) == 1 {
-		d := s.Declarations[0]
+	if s := x.GetSymbolAtLocation(n.Name()); s != nil && len(s.Declarations()) == 1 {
+		d := s.Declarations()[0]
 		if !ast.IsPropertySignatureDeclaration(d) || d.Type() == nil || !ast.IsIntersectionTypeNode(d.Type()) ||
 			sourceName(d).Path == "" || conflictingReceiver(x.Checker, n) {
 			return nil
@@ -141,7 +141,7 @@ func (x *externalSource) extension(n *ast.Node) *checker.Type {
 		return local
 	}
 	if base := x.extension(n.Expression()); base != nil {
-		if sym := x.GetPropertyOfType(base, n.Name().Text()); sym != nil && sym.Flags&ast.SymbolFlagsOptional == 0 {
+		if sym := x.GetPropertyOfType(base, n.Name().Text()); sym != nil && sym.Flags()&ast.SymbolFlagsOptional == 0 {
 			return x.GetTypeOfPropertyOfType(base, n.Name().Text())
 		}
 	}
@@ -203,17 +203,17 @@ func (b *Batch) missingMember(c *checker.Checker, site pkg.MemberSite, recv, nam
 }
 
 func closedDeclaration(c *checker.Checker, t *checker.Type) *ast.Node {
-	if t.Symbol() == nil || len(t.Symbol().Declarations) != 1 || len(c.GetIndexInfosOfType(t)) != 0 {
+	if t.Symbol() == nil || len(t.Symbol().Declarations()) != 1 || len(c.GetIndexInfosOfType(t)) != 0 {
 		return nil
 	}
-	owner := t.Symbol().Declarations[0]
+	owner := t.Symbol().Declarations()[0]
 	if !ast.IsTypeLiteralNode(owner) {
 		if t.ObjectFlags()&checker.ObjectFlagsClassOrInterface == 0 || !(ast.IsClassDeclaration(owner) || ast.IsInterfaceDeclaration(owner)) || len(ast.GetExtendsHeritageClauseElements(owner)) != 0 {
 			return nil
 		}
 	}
 	file := ast.GetSourceFileOfNode(owner)
-	if file == nil || !strings.HasPrefix(file.FileName(), "/src/") || len(file.Diagnostics()) != 0 || HasBindingError(file, owner) {
+	if file == nil || !strings.HasPrefix(file.FileName().AsString(), "/src/") || len(file.Diagnostics()) != 0 || HasBindingError(file, owner) {
 		return nil
 	}
 	return owner
@@ -246,10 +246,10 @@ func (b *Batch) unresolvedUnion(c *checker.Checker, t *checker.Type, name string
 			continue
 		}
 		roots := c.GetRootSymbols(sym)
-		if len(roots) != 1 || len(roots[0].Declarations) != 1 {
+		if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 			return false, nil
 		}
-		decl := roots[0].Declarations[0]
+		decl := roots[0].Declarations()[0]
 		if first != nil && first != decl {
 			distinct = true
 		}

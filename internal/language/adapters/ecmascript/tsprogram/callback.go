@@ -73,7 +73,7 @@ func indexedFactory(c *checker.Checker, call *ast.Node) (owner *ast.Node, indexe
 		return nil, false
 	}
 	d := sig.Declaration()
-	if !ast.IsCallSignatureDeclaration(d) || len(d.TypeParameters()) != 2 || !strings.HasPrefix(ast.GetSourceFileOfNode(d).FileName(), "/node_modules/.codegraph/") {
+	if !ast.IsCallSignatureDeclaration(d) || len(d.TypeParameters()) != 2 || !strings.HasPrefix(ast.GetSourceFileOfNode(d).FileName().AsString(), "/node_modules/.codegraph/") {
 		return nil, false
 	}
 	args := call.Arguments()
@@ -89,7 +89,7 @@ func indexedFactory(c *checker.Checker, call *ast.Node) (owner *ast.Node, indexe
 		return nil, true
 	}
 	member := c.GetPropertyOfType(t, key.Text())
-	if member == nil || member.Flags&ast.SymbolFlagsOptional != 0 || len(c.GetRootSymbols(member)) != 1 {
+	if member == nil || member.Flags()&ast.SymbolFlagsOptional != 0 || len(c.GetRootSymbols(member)) != 1 {
 		return nil, true
 	}
 	value := c.GetTypeOfPropertyOfType(t, key.Text())
@@ -176,7 +176,7 @@ func compatibleImplementation(c *checker.Checker, call, fn, decl *ast.Node, t *c
 	if arg < 0 || param < 0 {
 		return false
 	}
-	for _, impl := range s.Declarations {
+	for _, impl := range s.Declarations() {
 		if !ast.IsFunctionDeclaration(impl) || impl.Body() == nil {
 			continue
 		}

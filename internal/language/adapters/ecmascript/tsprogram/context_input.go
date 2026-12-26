@@ -139,10 +139,10 @@ func (b *Batch) callbackResult(c *checker.Checker, d, fn, call *ast.Node, expect
 	}
 	obj := parent.Parent
 	owner := c.GetContextualType(obj, checker.ContextFlagsNone)
-	if owner == nil || owner.Symbol() == nil || len(owner.Symbol().Declarations) != 1 {
+	if owner == nil || owner.Symbol() == nil || len(owner.Symbol().Declarations()) != 1 {
 		return nil
 	}
-	declared := owner.Symbol().Declarations[0]
+	declared := owner.Symbol().Declarations()[0]
 	if !ast.IsInterfaceDeclaration(declared) && !ast.IsClassDeclaration(declared) {
 		return nil
 	}

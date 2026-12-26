@@ -29,12 +29,12 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 		return f, context.DeadlineExceeded
 	}
 	start := time.Now()
-	name := "/src/" + f.Path
+	name := tspath.RootedFilePath("/src/" + f.Path)
 	kind := core.GetScriptKindFromFileName(name)
 	if kind == core.ScriptKindUnknown {
 		kind = core.ScriptKindJS
 	}
-	opts := ast.SourceFileParseOptions{FileName: name, Path: tspath.Path(name)}
+	opts := ast.SourceFileParseOptions{FileName: name, PathKey: tspath.CaseSensitive.PathKey(name.AsPath())}
 	source := string(f.Source)
 	file := parser.ParseSourceFile(opts, source, kind)
 	// A generic arrow can be read as JSX in a partial TSX document.

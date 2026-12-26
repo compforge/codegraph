@@ -64,12 +64,12 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 	seen := map[*ast.Symbol]bool{}
 	for _, n := range nodes {
 		s := n.Symbol()
-		if s == nil || len(s.Declarations) < 2 || seen[s] {
+		if s == nil || len(s.Declarations()) < 2 || seen[s] {
 			continue
 		}
 		seen[s] = true
 		var group []int
-		for _, d := range s.Declarations {
+		for _, d := range s.Declarations() {
 			if ast.IsInterfaceDeclaration(d) {
 				if i, ok := m.declarations[m.span(d.Name())]; ok && f.Declarations[i].Kind == "interface" {
 					group = append(group, i)

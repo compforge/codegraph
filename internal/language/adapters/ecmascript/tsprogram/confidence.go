@@ -27,7 +27,7 @@ func (b *Batch) directProperty(c *checker.Checker, site pkg.MemberSite, recv, na
 	if !ok || err != nil {
 		return 0, err
 	}
-	if len(t.Symbol().Declarations) > 1 {
+	if len(t.Symbol().Declarations()) > 1 {
 		return MergedProperty, nil
 	}
 	return DirectProperty, nil
@@ -38,11 +38,11 @@ func declaredDataProperty(c *checker.Checker, t *checker.Type, key string) *ast.
 		return nil
 	}
 	prop := c.GetPropertyOfType(t, key)
-	if prop == nil || len(prop.Declarations) != 1 || prop.Flags&ast.SymbolFlagsOptional != 0 || prop.CheckFlags&ast.CheckFlagsMapped != 0 {
+	if prop == nil || len(prop.Declarations()) != 1 || prop.Flags()&ast.SymbolFlagsOptional != 0 || prop.CheckFlags()&ast.CheckFlagsMapped != 0 {
 		return nil
 	}
-	d := prop.Declarations[0]
-	if !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) || d.Type() == nil || !ast.IsIdentifier(d.Name()) || !slices.Contains(t.Symbol().Declarations, d.Parent) {
+	d := prop.Declarations()[0]
+	if !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) || d.Type() == nil || !ast.IsIdentifier(d.Name()) || !slices.Contains(t.Symbol().Declarations(), d.Parent) {
 		return nil
 	}
 	return d
@@ -67,28 +67,28 @@ func directSymbol(c *checker.Checker, id *ast.Node) *ast.Symbol {
 	if s == nil {
 		return nil
 	}
-	if s.Flags&ast.SymbolFlagsAlias == 0 {
+	if s.Flags()&ast.SymbolFlagsAlias == 0 {
 		return s
 	}
-	if len(s.Declarations) != 1 {
+	if len(s.Declarations()) != 1 {
 		return nil
 	}
-	imp := ast.FindAncestorKind(s.Declarations[0], ast.KindImportDeclaration)
+	imp := ast.FindAncestorKind(s.Declarations()[0], ast.KindImportDeclaration)
 	if imp == nil || !tspath.IsExternalModuleNameRelative(imp.ModuleSpecifier().Text()) {
 		return nil
 	}
 	m := c.GetSymbolAtLocation(imp.ModuleSpecifier())
 	target := c.GetAliasedSymbol(s)
-	if m == nil || len(m.Declarations) != 1 || target == nil || len(target.Declarations) == 0 {
+	if m == nil || len(m.Declarations()) != 1 || target == nil || len(target.Declarations()) == 0 {
 		return nil
 	}
 	// A split interface can prove an annotation only when every part belongs
 	// to the module imported here. Do not follow re-exports or mixed symbols.
-	for _, d := range target.Declarations {
-		if len(target.Declarations) > 1 && (!ast.IsTypeReferenceNode(id.Parent) || !ast.IsInterfaceDeclaration(d)) {
+	for _, d := range target.Declarations() {
+		if len(target.Declarations()) > 1 && (!ast.IsTypeReferenceNode(id.Parent) || !ast.IsInterfaceDeclaration(d)) {
 			return nil
 		}
-		if m.Declarations[0] != ast.GetSourceFileOfNode(d).AsNode() {
+		if m.Declarations()[0] != ast.GetSourceFileOfNode(d).AsNode() {
 			return nil
 		}
 	}
@@ -125,13 +125,13 @@ func (b *Batch) directAnnotation(c *checker.Checker, n *ast.Node) (bool, error) 
 			}
 			args := n.TypeArguments()
 			if len(args) == 0 {
-				if s.Flags&ast.SymbolFlagsTypeAlias == 0 {
+				if s.Flags()&ast.SymbolFlagsTypeAlias == 0 {
 					return true, nil
 				}
-				if len(s.Declarations) != 1 || !ast.IsTypeAliasDeclaration(s.Declarations[0]) || len(s.Declarations[0].TypeParameters()) != 0 {
+				if len(s.Declarations()) != 1 || !ast.IsTypeAliasDeclaration(s.Declarations()[0]) || len(s.Declarations()[0].TypeParameters()) != 0 {
 					return false, nil
 				}
-				n = s.Declarations[0].Type()
+				n = s.Declarations()[0].Type()
 				continue
 			}
 			if len(args) != 1 || !bundledSymbol(s) {

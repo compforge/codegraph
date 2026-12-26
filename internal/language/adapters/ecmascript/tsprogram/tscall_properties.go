@@ -10,10 +10,10 @@ import (
 )
 
 func declaredField(field *ast.Symbol) bool {
-	if field == nil || field.CheckFlags&(ast.CheckFlagsPartial|ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) != 0 || len(field.Declarations) != 1 {
+	if field == nil || field.CheckFlags()&(ast.CheckFlagsPartial|ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) != 0 || len(field.Declarations()) != 1 {
 		return false
 	}
-	d := field.Declarations[0]
+	d := field.Declarations()[0]
 	return ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)
 }
 
@@ -22,13 +22,13 @@ func declaredField(field *ast.Symbol) bool {
 // so require the mapped symbol itself to link to the same declaration.
 // +link=component://docs/languages.md#联合与交叉类型
 func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
-	if property.CheckFlags&ast.CheckFlagsSynthetic != 0 || !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) {
+	if property.CheckFlags()&ast.CheckFlagsSynthetic != 0 || !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) {
 		return false
 	}
-	if property.CheckFlags&ast.CheckFlagsMapped == 0 {
+	if property.CheckFlags()&ast.CheckFlagsMapped == 0 {
 		return ast.HasQuestionToken(d)
 	}
-	return len(property.Declarations) == 1 && property.Declarations[0] == d
+	return len(property.Declarations()) == 1 && property.Declarations()[0] == d
 }
 
 // +spec=An ordinary field use may refer to several declarations. Every
@@ -63,15 +63,15 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	property := c.GetPropertyOfType(t, site.Name)
-	if property == nil || property.CheckFlags&ast.CheckFlagsPartial != 0 {
+	if property == nil || property.CheckFlags()&ast.CheckFlagsPartial != 0 {
 		return nil, nil
 	}
 	roots := c.GetRootSymbols(property)
-	optional := property.Flags&ast.SymbolFlagsOptional != 0
+	optional := property.Flags()&ast.SymbolFlagsOptional != 0
 	// +spec=One declared origin proves a read, never presence or dispatch.
 	// +link=component://docs/languages.md#联合与交叉类型
-	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations) == 1 {
-		d := roots[0].Declarations[0]
+	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations()) == 1 {
+		d := roots[0].Declarations()[0]
 		if optionalPropertyOrigin(property, d) {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
 			if !ok {
@@ -96,7 +96,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			param := uniqueValueDeclaration(c.GetSymbolAtLocation(recv))
 			d := declaredDataProperty(c, t, site.Name)
 			if param == nil || !ast.IsParameterDeclaration(param) || param.Type() == nil || d == nil ||
-				len(roots[0].Declarations) != 1 || roots[0].Declarations[0] != d {
+				len(roots[0].Declarations()) != 1 || roots[0].Declarations()[0] != d {
 				return nil, nil
 			}
 			value := c.GetTypeOfPropertyOfType(t, site.Name)
@@ -109,7 +109,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	var assigned *checker.Type
 	if use == pkg.Writes {
 		expr := name.Parent.Parent
-		if !ast.IsAssignmentExpression(expr, true) || expr.AsBinaryExpression().Left != name.Parent || property.CheckFlags&ast.CheckFlagsReadonly != 0 {
+		if !ast.IsAssignmentExpression(expr, true) || expr.AsBinaryExpression().Left != name.Parent || property.CheckFlags()&ast.CheckFlagsReadonly != 0 {
 			return nil, nil
 		}
 		assigned = c.GetTypeAtLocation(expr.AsBinaryExpression().Right)
@@ -159,10 +159,10 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if err := b.charge(); err != nil {
 			return nil, err
 		}
-		if len(root.Declarations) != 1 || !declaredUnion && root.Flags&ast.SymbolFlagsOptional != 0 {
+		if len(root.Declarations()) != 1 || !declaredUnion && root.Flags()&ast.SymbolFlagsOptional != 0 {
 			return nil, nil
 		}
-		d := root.Declarations[0]
+		d := root.Declarations()[0]
 		if widened && !ast.IsPropertyAssignment(d) && !ast.IsShorthandPropertyAssignment(d) {
 			return nil, nil
 		}
@@ -171,7 +171,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		default:
 			return nil, nil
 		}
-		if assigned != nil && (root.CheckFlags&ast.CheckFlagsReadonly != 0 || ast.HasSyntacticModifier(d, ast.ModifierFlagsReadonly)) {
+		if assigned != nil && (root.CheckFlags()&ast.CheckFlagsReadonly != 0 || ast.HasSyntacticModifier(d, ast.ModifierFlagsReadonly)) {
 			return nil, nil
 		}
 		proof, ok := sourceMemberDeclaration(c, t, recv, d)

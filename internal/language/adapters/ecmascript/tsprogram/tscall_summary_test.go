@@ -14,7 +14,7 @@ func TestTSCallSummaryHost(t *testing.T) {
 	const text = `import {data} from "tools"
  export const obj={runtime}; export const key=runtime.label; export const other=import("tools")`
 	const path = "/src/app.ts"
-	opts := ast.SourceFileParseOptions{FileName: path, Path: path}
+	opts := ast.SourceFileParseOptions{FileName: path, PathKey: path}
 	var batch Batch
 	batch.BindSummary("app.ts", strings.Index(text, "\n"), "tools", ".codegraph/0.d.ts")
 	// Even with a matching per-use mapping, a runtime import is not a type import.

@@ -118,7 +118,7 @@ func (b *Batch) awaitInputs(c *checker.Checker, n *ast.Node, value *CheckedValue
 			return err
 		}
 		typ := c.GetTypeAtLocation(call)
-		if !bundledSymbol(typ.Symbol()) || typ.Symbol().Name != "Promise" {
+		if !bundledSymbol(typ.Symbol()) || typ.Symbol().Name() != "Promise" {
 			break
 		}
 		payload := c.GetPromisedTypeOfPromise(typ)

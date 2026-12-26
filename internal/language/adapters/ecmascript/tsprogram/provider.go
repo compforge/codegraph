@@ -16,6 +16,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/compiler"
 	"github.com/buke/typescript-go-internal/v7/pkg/core"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
+	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 
 	"github.com/compforge/codegraph/pkg"
 )
@@ -35,16 +36,16 @@ func validPath(name string) bool {
 	return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, '\\')
 }
 
-func (p Project) program(project pkg.ReceiverProject, summaries summaryImports) (*compiler.Program, error) {
+func (p Project) program(ctx context.Context, project pkg.ReceiverProject, summaries summaryImports) (*compiler.Program, error) {
 	sources := project.Sources
 	files := make(map[string]string, len(p.Files)+len(sources))
-	roots := make([]string, 0, len(sources)+len(p.Roots))
+	roots := make([]tspath.RootedFilePath, 0, len(sources)+len(p.Roots))
 	for name, source := range sources {
 		if !validPath(name) {
 			return nil, fmt.Errorf("invalid TypeScript source path %q", name)
 		}
 		files["/src/"+name] = source
-		roots = append(roots, "/src/"+name)
+		roots = append(roots, tspath.RootedFilePath("/src/"+name))
 	}
 	slices.Sort(roots)
 	for name, data := range p.Files {
@@ -65,7 +66,7 @@ func (p Project) program(project pkg.ReceiverProject, summaries summaryImports) 
 		if _, ok := p.Files[name]; !ok {
 			return nil, fmt.Errorf("missing TypeScript dependency root %q", name)
 		}
-		roots = append(roots, "/node_modules/"+name)
+		roots = append(roots, tspath.RootedFilePath("/node_modules/"+name))
 	}
 	paths := new(collections.OrderedMap[string, []string])
 	var patterns []core.Pattern
@@ -92,7 +93,7 @@ func (p Project) program(project pkg.ReceiverProject, summaries summaryImports) 
 	if len(summaries) > 0 {
 		host = summaryHost{host, summaries}
 	}
-	return newProgram(host, roots, paths), nil
+	return New(ctx, host, roots, paths)
 }
 
 func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite, batch *Batch) (map[pkg.MemberSite]pkg.ReceiverType, error) {
@@ -104,7 +105,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 	if batch != nil {
 		summaries = batch.summaries
 	}
-	program, err := p.program(project, summaries)
+	program, err := p.program(ctx, project, summaries)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +167,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		sf := program.GetSourceFile("/src/" + path)
-		if sf == nil || blocked[sf.FileName()] || sf.Text() != sources[path] {
+		sf := program.GetSourceFile(tspath.RootedFilePath("/src/" + path))
+		if sf == nil || blocked[sf.FileName().AsString()] || sf.Text() != sources[path] {
 			continue
 		}
 		type checkedSite struct {
@@ -284,11 +285,11 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 					call := match.name.Parent.Parent
 					out[match.site] = pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: ast.IsCallExpression(call) && call.Expression() == match.name.Parent}
 				} else if local := x.extension(match.recv); local != nil {
-					if sym := c.GetPropertyOfType(local, match.site.Name); sym != nil && sym.Flags&ast.SymbolFlagsOptional == 0 {
+					if sym := c.GetPropertyOfType(local, match.site.Name); sym != nil && sym.Flags()&ast.SymbolFlagsOptional == 0 {
 						if proof, ok := sourceMember(c, local, match.recv, c.GetRootSymbols(sym)); ok {
 							out[match.site] = proof
 						} else if bundledSymbol(sym) {
-							out[match.site] = pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin, Method: sym.Flags&ast.SymbolFlagsMethod != 0}
+							out[match.site] = pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin, Method: sym.Flags()&ast.SymbolFlagsMethod != 0}
 						}
 					}
 				}
@@ -414,7 +415,7 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 	users := map[string][]string{}
 	var pending []string
 	for _, file := range program.SourceFiles() {
-		name := file.FileName()
+		name := file.FileName().AsString()
 		want := imports[strings.TrimPrefix(name, "/src/")]
 		matched := make(map[string]bool)
 		conflict := false
@@ -422,7 +423,7 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 			resolved := program.GetResolvedModuleFromModuleSpecifier(file, spec)
 			target := ""
 			if resolved != nil && resolved.ResolvedFileName != "" {
-				target = resolved.ResolvedFileName
+				target = resolved.ResolvedFileName.AsString()
 				users[target] = append(users[target], name)
 			}
 			// A written import may guess a private name, even via a relative
@@ -485,15 +486,15 @@ func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checke
 	if indexedRead(c, t, name, sym) {
 		return pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin}, true
 	}
-	if sym == nil || sym.CheckFlags&ast.CheckFlagsPartial != 0 {
+	if sym == nil || sym.CheckFlags()&ast.CheckFlagsPartial != 0 {
 		return pkg.ReceiverType{}, false
 	}
-	if sym.Flags&ast.SymbolFlagsOptional != 0 {
+	if sym.Flags()&ast.SymbolFlagsOptional != 0 {
 		return b.optionalDependency(c, site, recv, name, t, sym)
 	}
 	roots := c.GetRootSymbols(sym)
-	if len(roots) == 1 && len(roots[0].Declarations) == 2 {
-		a, b := roots[0].Declarations[0], roots[0].Declarations[1]
+	if len(roots) == 1 && len(roots[0].Declarations()) == 2 {
+		a, b := roots[0].Declarations()[0], roots[0].Declarations()[1]
 		if ast.IsAccessor(a) && ast.IsAccessor(b) && a.Kind != b.Kind && a.Parent == b.Parent && stableReceiver(c, t, recv) {
 			if ast.IsSetAccessorDeclaration(a) != ast.IsAssignmentTarget(name.Parent) {
 				a = b
@@ -509,19 +510,19 @@ func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checke
 	var origin pkg.TargetOrigin
 	method := true
 	for _, root := range roots {
-		if len(root.Declarations) == 0 || root.Flags&ast.SymbolFlagsOptional != 0 {
+		if len(root.Declarations()) == 0 || root.Flags()&ast.SymbolFlagsOptional != 0 {
 			return pkg.ReceiverType{}, false
 		}
-		for _, d := range root.Declarations {
+		for _, d := range root.Declarations() {
 			file := ast.GetSourceFileOfNode(d)
 			if file == nil || !file.IsDeclarationFile || HasBindingError(file, d) {
 				return pkg.ReceiverType{}, false
 			}
 			var from pkg.TargetOrigin
 			switch {
-			case bundled.IsBundled(file.FileName()) && p.IsSourceFileDefaultLibrary(file.Path()):
+			case bundled.IsBundled(file.FileName().AsString()) && p.IsSourceFileDefaultLibrary(file.PathKey()):
 				from = pkg.OriginBuiltin
-			case strings.HasPrefix(file.FileName(), "/node_modules/"):
+			case strings.HasPrefix(file.FileName().AsString(), "/node_modules/"):
 				from = pkg.OriginExternal
 			default:
 				return pkg.ReceiverType{}, false
@@ -533,7 +534,7 @@ func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checke
 			switch {
 			case ast.IsMethodDeclaration(d), ast.IsMethodSignatureDeclaration(d):
 			case ast.IsPropertyDeclaration(d), ast.IsPropertySignatureDeclaration(d):
-				if len(root.Declarations) != 1 {
+				if len(root.Declarations()) != 1 {
 					return pkg.ReceiverType{}, false
 				}
 				method = false
@@ -568,10 +569,10 @@ func sourceToken(token *ast.Node) pkg.Location {
 		return pkg.Location{}
 	}
 	file := ast.GetSourceFileOfNode(token)
-	if file == nil || !strings.HasPrefix(file.FileName(), "/src/") || HasBindingError(file, token) {
+	if file == nil || !strings.HasPrefix(file.FileName().AsString(), "/src/") || HasBindingError(file, token) {
 		return pkg.Location{}
 	}
-	return pkg.Location{Path: strings.TrimPrefix(file.FileName(), "/src/"), StartByte: scanner.GetTokenPosOfNode(token, file, false), EndByte: token.End()}
+	return pkg.Location{Path: strings.TrimPrefix(file.FileName().AsString(), "/src/"), StartByte: scanner.GetTokenPosOfNode(token, file, false), EndByte: token.End()}
 }
 
 // An open key set cannot prove that the property survived a mapped
@@ -597,10 +598,10 @@ func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
 		return true
 	}
 	sym := c.GetSymbolAtLocation(recv)
-	if sym == nil || len(sym.Declarations) != 1 {
+	if sym == nil || len(sym.Declarations()) != 1 {
 		return true
 	}
-	decl := sym.Declarations[0]
+	decl := sym.Declarations()[0]
 	return !ast.IsParameterDeclaration(decl) || stableParameter(c, decl, t)
 }
 
@@ -630,7 +631,7 @@ func stableParameter(c *checker.Checker, decl *ast.Node, t *checker.Type) bool {
 	// by arity, explicit type arguments and seed. Unapplied overloads retain
 	// unrelated type parameters and cannot verify this input slot.
 	if resolved := c.GetResolvedSignature(call); resolved != nil && resolved.Declaration() != nil &&
-		bundled.IsBundled(ast.GetSourceFileOfNode(resolved.Declaration()).FileName()) {
+		bundled.IsBundled(ast.GetSourceFileOfNode(resolved.Declaration()).FileName().AsString()) {
 		index := slices.Index(call.Arguments(), fn)
 		if index < 0 || len(call.Arguments()) < resolved.MinArgumentCount() {
 			return false
@@ -690,10 +691,10 @@ func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*
 	}
 	var d *ast.Node
 	for _, root := range roots {
-		if len(root.Declarations) != 1 || root.Flags&ast.SymbolFlagsOptional != 0 || d != nil && d != root.Declarations[0] {
+		if len(root.Declarations()) != 1 || root.Flags()&ast.SymbolFlagsOptional != 0 || d != nil && d != root.Declarations()[0] {
 			return pkg.ReceiverType{}, false
 		}
-		d = root.Declarations[0]
+		d = root.Declarations()[0]
 	}
 	return sourceMemberDeclaration(c, t, recv, d)
 }
@@ -725,8 +726,8 @@ func sourceMemberDeclaration(c *checker.Checker, t *checker.Type, recv, d *ast.N
 	if proof.Member.Path == "" {
 		return pkg.ReceiverType{}, false
 	}
-	if class := c.GetApparentType(t).Symbol(); class != nil && len(class.Declarations) == 1 {
-		decl := class.Declarations[0]
+	if class := c.GetApparentType(t).Symbol(); class != nil && len(class.Declarations()) == 1 {
+		decl := class.Declarations()[0]
 		if ast.IsClassDeclaration(decl) && decl.Name() != nil {
 			proof.Class = sourceName(decl)
 		}
@@ -750,9 +751,9 @@ type receiverOrigin struct {
 // Resolve each alias before discarding its identity: a type-only re-export can
 // resolve to a class or function without providing its runtime value here.
 func runtimeTarget(c *checker.Checker, s *ast.Symbol) *ast.Symbol {
-	if s != nil && s.Flags&ast.SymbolFlagsAlias != 0 {
+	if s != nil && s.Flags()&ast.SymbolFlagsAlias != 0 {
 		target := c.GetAliasedSymbol(s)
-		if len(s.Declarations) != 1 || c.GetTypeOnlyAliasDeclaration(s) != nil || HasBindingError(ast.GetSourceFileOfNode(s.Declarations[0]), s.Declarations[0]) {
+		if len(s.Declarations()) != 1 || c.GetTypeOnlyAliasDeclaration(s) != nil || HasBindingError(ast.GetSourceFileOfNode(s.Declarations()[0]), s.Declarations()[0]) {
 			return nil
 		}
 		return target
@@ -784,7 +785,7 @@ func (origins receiverOrigins) origin(ctx context.Context, c *checker.Checker, e
 			break
 		}
 		d := uniqueValueDeclaration(s)
-		mixed := len(s.Declarations) > 1 && s.Flags&ast.SymbolFlagsVariable != 0
+		mixed := len(s.Declarations()) > 1 && s.Flags()&ast.SymbolFlagsVariable != 0
 		origins.copies[id] = receiverOrigin{mixed: mixed}
 		copies = append(copies, id)
 		// A mutable local's initializer cannot identify the current value.
@@ -961,11 +962,11 @@ func resultContract(c *checker.Checker, n, fn *ast.Node) bool {
 		return false
 	}
 	s := c.GetSymbolAtLocation(key)
-	if s == nil || s.Flags&ast.SymbolFlagsOptional != 0 {
+	if s == nil || s.Flags()&ast.SymbolFlagsOptional != 0 {
 		return false
 	}
 	roots := c.GetRootSymbols(s)
-	return len(roots) == 1 && len(roots[0].Declarations) == 1 && roots[0].Declarations[0] == fn && sourceName(fn).Path != ""
+	return len(roots) == 1 && len(roots[0].Declarations()) == 1 && roots[0].Declarations()[0] == fn && sourceName(fn).Path != ""
 }
 
 // +why=Structural compatibility can collapse distinct class symbols to
@@ -1013,12 +1014,12 @@ func consistentFields(c *checker.Checker, seen map[*checker.Type]*ast.Symbol, pa
 		return true
 	}
 	for _, field := range c.GetPropertiesOfType(param) {
-		input := c.GetTypeOfPropertyOfType(param, field.Name)
+		input := c.GetTypeOfPropertyOfType(param, field.Name())
 		if input == nil {
 			continue
 		}
-		actual := c.GetTypeOfPropertyOfType(got, field.Name)
-		if field.Flags&ast.SymbolFlagsOptional != 0 {
+		actual := c.GetTypeOfPropertyOfType(got, field.Name())
+		if field.Flags()&ast.SymbolFlagsOptional != 0 {
 			for _, part := range input.Distributed() {
 				if !part.IsTypeParameter() {
 					continue
@@ -1077,10 +1078,10 @@ func recoveredType(c *checker.Checker, t *checker.Type) bool {
 
 func ambientTypeValue(sym *ast.Symbol, value *ast.Node) bool {
 	file := ast.GetSourceFileOfNode(value)
-	if file == nil || !file.IsDeclarationFile || !strings.HasPrefix(file.FileName(), "/node_modules/") || len(sym.Declarations) != 2 || value.Type() == nil {
+	if file == nil || !file.IsDeclarationFile || !strings.HasPrefix(file.FileName().AsString(), "/node_modules/") || len(sym.Declarations()) != 2 || value.Type() == nil {
 		return false
 	}
-	for _, d := range sym.Declarations {
+	for _, d := range sym.Declarations() {
 		if d != value && (!ast.IsTypeAliasDeclaration(d) || ast.GetSourceFileOfNode(d) != file) {
 			return false
 		}
@@ -1176,7 +1177,7 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 			return true
 		}
 		for _, root := range c.GetRootSymbols(sym) {
-			if len(root.Declarations) > 1 && root.Flags&(ast.SymbolFlagsProperty|ast.SymbolFlagsVariable) != 0 && !bundledSymbol(root) && !sameAmbientVariable(c, root) {
+			if len(root.Declarations()) > 1 && root.Flags()&(ast.SymbolFlagsProperty|ast.SymbolFlagsVariable) != 0 && !bundledSymbol(root) && !sameAmbientVariable(c, root) {
 				d := uniqueValueDeclaration(root)
 				// A .d.ts type alias and its single ambient const occupy independent
 				// spaces. A constructor may use the value without an initializer.
@@ -1184,7 +1185,7 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 					return true
 				}
 			}
-			for _, d := range root.Declarations {
+			for _, d := range root.Declarations() {
 				file := ast.GetSourceFileOfNode(d)
 				if file == nil || HasBindingError(file, d) || unstableQuery(c, d.Type()) {
 					return true
@@ -1213,7 +1214,7 @@ func unstableQuery(c *checker.Checker, annotation *ast.Node) bool {
 			}
 			for part := n.AsTypeQueryNode().ExprName; ; part = part.AsQualifiedName().Left {
 				if symbol := c.GetSymbolAtLocation(part); symbol != nil {
-					d := c.SkipAlias(symbol).ValueDeclaration
+					d := c.SkipAlias(symbol).ValueDeclaration()
 					if d != nil && ast.IsVariableDeclaration(d) && !ast.IsVarConst(d) &&
 						ast.GetSourceFileOfNode(d) != ast.GetSourceFileOfNode(n) {
 						return true
@@ -1237,13 +1238,13 @@ func unstableQuery(c *checker.Checker, annotation *ast.Node) bool {
 // +spec=A co-declared type does not compete with a symbol's runtime value.
 // +link=component://docs/languages.md#可见性与类型关系
 func uniqueValueDeclaration(sym *ast.Symbol) *ast.Node {
-	if sym == nil || sym.ValueDeclaration == nil {
+	if sym == nil || sym.ValueDeclaration() == nil {
 		return nil
 	}
-	for _, d := range sym.Declarations {
-		if d != sym.ValueDeclaration && ast.GetMeaningFromDeclaration(d)&ast.SemanticMeaningValue != 0 {
+	for _, d := range sym.Declarations() {
+		if d != sym.ValueDeclaration() && ast.GetMeaningFromDeclaration(d)&ast.SemanticMeaningValue != 0 {
 			return nil
 		}
 	}
-	return sym.ValueDeclaration
+	return sym.ValueDeclaration()
 }
