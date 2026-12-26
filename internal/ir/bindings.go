@@ -114,6 +114,7 @@ type ReferenceBinding struct {
 	Path          string
 	Reference     int
 	Operation     pkg.RelationKind
+	Origin        pkg.TargetOrigin // A checked outside declaration without a repository target.
 	Targets       []BindingTarget
 	Basis, Reason string
 	State         MatchState

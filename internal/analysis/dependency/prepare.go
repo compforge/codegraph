@@ -60,7 +60,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			site.Included = true
 			direct := directImport(g.Index, f, r.Name, r.Receiver, r.Span, r.Space().Root(r.Receiver), local == ir.NotApplicable)
 			recordImport(g.Index, &inputs.ReferenceImports, i, direct)
-			if site.Origin() == pkg.OriginRepository {
+			if site.Origin() != pkg.OriginUnknown {
 				continue
 			}
 			origin := pkg.OriginUnknown

@@ -99,3 +99,94 @@ func TestProjectInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// +case=Repeated ambient variables can share a declaration type and namespace.
+// An optional property proves its read, without proving callback dispatch.
+// +link=component://docs/languages.md#声明环境
+func TestDependencyPropertyOrigins(t *testing.T) {
+	const src = `export function run() {
+  runtime.settings
+  runtime.settings.label
+  runtime.settings["label"]
+  runtime.settings.notify?.()
+  runtime.settings.missing
+  conflict.settings
+  runtime.settings.label = "value"
+}
+export function shadow(runtime: any) { return runtime.settings }
+declare const mixed: Settings | { label?: number }
+mixed.label`
+	project := cg.TypeScriptProject{
+		Files: map[string]string{
+			"env/globals.d.ts": `interface Settings { label?: string; notify?: () => void }
+interface Runtime { settings: Settings }
+declare var runtime: Runtime
+declare var conflict: Runtime`,
+			"env/extensions.d.ts": `export {}
+declare global {
+  var runtime: Runtime
+  namespace runtime { type Label = string }
+  var conflict: { other: number }
+}`,
+		}, Roots: []string{"env/globals.d.ts", "env/extensions.d.ts"},
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, ResolutionContext: cg.ResolutionContext{TypeScriptProject: &project}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gaps := map[int]string{5: "notify", 8: "label"}
+		if level == cg.O2 {
+			gaps[6] = "missing"
+			gaps[7] = "settings"
+			gaps[10] = "settings"
+			gaps[12] = "label"
+		}
+		for _, d := range report.Diagnostics {
+			if d.Code != "unresolved_reference" && d.Code != "dynamic_call" {
+				continue
+			}
+			if gaps[d.Location.Line] == d.Message {
+				delete(gaps, d.Location.Line)
+			} else if d.Location.Line >= 2 && d.Location.Line <= 4 {
+				t.Errorf("%v unexpected diagnostic %+v", level, d)
+			}
+		}
+		if len(gaps) != 0 {
+			t.Errorf("%v missing gaps %v, got %+v", level, gaps, report.Diagnostics)
+		}
+		for _, n := range g.Nodes() {
+			if n.Location != nil && n.Location.Path != "app.ts" {
+				t.Errorf("dependency endpoint %+v", n)
+			}
+		}
+	}
+}
+
+// +case=An ambient type and an ambient value are separate lookups even
+// when there are no member queries. A local binding still owns its uses.
+// +link=component://docs/languages.md#声明环境
+func TestDependencyNames(t *testing.T) {
+	const src = `export const first = buildID
+export type Unit = RuntimeInfo
+export const wrong = RuntimeInfo
+export const missing = unknownID
+export function run(buildID: number) { return buildID }`
+	p := &cg.TypeScriptProject{
+		Files: map[string]string{"env/index.d.ts": "declare const buildID: string; interface RuntimeInfo { label: string }"},
+		Roots: []string{"env/index.d.ts"},
+	}
+	_, report, err := cg.Build(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, ResolutionContext: cg.ResolutionContext{TypeScriptProject: p}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps []string
+	for _, d := range report.Diagnostics {
+		if d.Code == "unresolved_reference" {
+			gaps = append(gaps, d.Message)
+		}
+	}
+	if !slices.Equal(gaps, []string{"RuntimeInfo", "unknownID"}) {
+		t.Fatalf("unexpected name gaps: %+v", report.Diagnostics)
+	}
+}

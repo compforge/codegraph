@@ -120,11 +120,17 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		wanted[site] = true
 		files[site.Path] = true
 	}
+	if batch != nil {
+		for at := range batch.Names {
+			files[at.Path] = true
+		}
+	}
 	result := batch
 	if batch == nil {
 		batch = &Batch{}
 	} else {
 		pending := *batch
+		pending.ExternalNames = nil
 		pending.declarations = nil
 		pending.Properties = nil
 		pending.Missing = nil
@@ -177,6 +183,12 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if ctx.Err() != nil {
 				return true
 			}
+			if len(batch.Names) > 0 && ast.IsIdentifier(n) {
+				at := pkg.Location{Path: path, StartByte: scanner.GetTokenPosOfNode(n, sf, false), EndByte: n.End()}
+				if use, ok := batch.Names[at]; ok && dependencyName(c, n, use.Space) {
+					batch.ExternalNames = append(batch.ExternalNames, use.Binding)
+				}
+			}
 			if ends[path][n.End()] && (ast.IsExpression(n) || ast.IsBindingElement(n)) {
 				at := pkg.Location{Path: path, StartByte: scanner.GetTokenPosOfNode(n, sf, false), EndByte: n.End()}
 				if old, ok := positions[at]; ok && old == nil {
@@ -227,7 +239,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 						checked = append(checked, match)
 						return n.ForEachChild(visit)
 					}
-					if typ, ok := receiverType(ctx, program, c, recv, name, origins, t, len(summaries) > 0); ok {
+					if typ, ok := batch.receiverType(ctx, program, c, site, recv, name, origins, t); ok {
 						checked = append(checked, match)
 						out[site] = typ
 					} else if len(batch.ExternalImports) != 0 && t != nil && t.Flags()&checker.TypeFlagsAny != 0 {
@@ -453,7 +465,7 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 // +spec=All declarations behind a member must agree on its origin. A
 // property can establish a read even when its value has no known type.
 // +link=component://docs/compiler.md#编译器提供的接收者类型
-func receiverType(ctx context.Context, p *compiler.Program, c *checker.Checker, recv, name *ast.Node, origins receiverOrigins, t *checker.Type, summary bool) (pkg.ReceiverType, bool) {
+func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, origins receiverOrigins, t *checker.Type) (pkg.ReceiverType, bool) {
 	if t != nil && ast.IsOptionalChain(recv) && !ast.IsOutermostOptionalChain(recv) {
 		// A continuing optional chain carries the SDK's short-circuit
 		// marker. Preserve any actual undefined in the property type.
@@ -471,26 +483,11 @@ func receiverType(ctx context.Context, p *compiler.Program, c *checker.Checker, 
 	if indexedRead(c, t, name, sym) {
 		return pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin}, true
 	}
-	if summary && sym != nil && sym.Flags&ast.SymbolFlagsOptional != 0 && sym.CheckFlags&ast.CheckFlagsPartial == 0 && !c.GetNonNullableType(t).IsUnion() {
-		// Optional existence is enough for a read. Calls additionally require
-		// an actual optional invocation of a declared callback signature.
-		roots := c.GetRootSymbols(sym)
-		if len(roots) == 1 && len(roots[0].Declarations) == 1 {
-			d := roots[0].Declarations[0]
-			file := ast.GetSourceFileOfNode(d)
-			if file != nil && file.IsDeclarationFile && strings.HasPrefix(file.FileName(), "/node_modules/.codegraph/") && ast.IsPropertySignatureDeclaration(d) && !HasBindingError(file, d) {
-				call := name.Parent.Parent
-				invoked := call != nil && ast.IsCallExpression(call) && call.Expression() == name.Parent && ast.IsOptionalChainRoot(call)
-				if invoked {
-					sig := c.GetResolvedSignature(call)
-					invoked = sig != nil && sig.Declaration() == d.Type() && consistentArguments(c, call, sig)
-				}
-				return pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: invoked}, true
-			}
-		}
-	}
-	if sym == nil || sym.Flags&ast.SymbolFlagsOptional != 0 || sym.CheckFlags&ast.CheckFlagsPartial != 0 {
+	if sym == nil || sym.CheckFlags&ast.CheckFlagsPartial != 0 {
 		return pkg.ReceiverType{}, false
+	}
+	if sym.Flags&ast.SymbolFlagsOptional != 0 {
+		return b.optionalDependency(c, site, recv, name, t, sym)
 	}
 	roots := c.GetRootSymbols(sym)
 	if len(roots) == 1 && len(roots[0].Declarations) == 2 {
@@ -1177,7 +1174,7 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 			return true
 		}
 		for _, root := range c.GetRootSymbols(sym) {
-			if len(root.Declarations) > 1 && root.Flags&(ast.SymbolFlagsProperty|ast.SymbolFlagsVariable) != 0 && !bundledSymbol(root) {
+			if len(root.Declarations) > 1 && root.Flags&(ast.SymbolFlagsProperty|ast.SymbolFlagsVariable) != 0 && !bundledSymbol(root) && !sameAmbientVariable(c, root) {
 				d := uniqueValueDeclaration(root)
 				// A .d.ts type alias and its single ambient const occupy independent
 				// spaces. A constructor may use the value without an initializer.
