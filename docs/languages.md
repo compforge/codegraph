@@ -546,9 +546,13 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 | `A & B` | 收集提供该操作的组成类型的声明。例如 `Client & { close(): void }` 可同时访问 `Client` 的成员和 `close`。 |
 | `A \| B` | 所有分支都必须支持本次操作。只有一方声明的成员需进一步收窄才能使用。 |
 
-对于非联合、非交叉的接收者，若 checker 将读取唯一定位到显式声明的[可选属性](../tests/semantics/typescript_objects_test.go)，
-`options.label` 和 `options["label"]` 可产生 `constrained` 的 `reads`。这一依据只说明属性的声明位置，
-无法保证运行时一定有值，也不用于推导写入或回调目标。JavaScript 读取 TypeScript 导出的对象时沿用此规则。
+若 checker 将读取唯一定位到显式声明的[可选属性](../tests/semantics/typescript_objects_test.go)，
+`options.label` 和 `options["label"]` 可产生 `constrained` 的 `reads`。
+例如 [Job 和 Task](../tests/cases/testdata/typescript/properties/optional-origin/) 分别通过交叉类型引入同一份 `Options.label`，
+因此从 `Job` 或 `Job | Task` 读取 `label` 都能找到该声明。若两个类型各自声明了可选的 `label`，
+或属性由映射类型或类型拓宽产生，这条规则不选择目标。
+这份证据只说明声明位置，无法保证运行时一定有值，也不用于推导写入或回调目标。
+JavaScript 读取 TypeScript 导出的对象时沿用此规则。
 
 默认适配器可为 `x.id` 保留多个[普通属性来源](../internal/language/adapters/ecmascript/tsprogram/tscall_properties.go)。
 各分支的 `id` 都须是必选、不可调用且可定位的仓内属性。写入 `x.id = value` 还要求每个属性都可写且能接受 `value`。

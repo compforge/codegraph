@@ -45,11 +45,12 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	roots := c.GetRootSymbols(property)
-	// +spec=A declared optional key can identify a read without proving
-	// presence. Keep this proof out of dispatch and synthetic union keys.
+	// +spec=An intersection or union can preserve one declared optional
+	// property. Its origin proves a read, never presence or dispatch.
 	// +link=component://docs/languages.md#联合与交叉类型
-	if use == pkg.Reads && property.Flags&ast.SymbolFlagsOptional != 0 && property.CheckFlags&ast.CheckFlagsMapped == 0 &&
-		!t.IsUnion() && !t.IsIntersection() && len(roots) == 1 && len(roots[0].Declarations) == 1 {
+	if use == pkg.Reads && property.Flags&ast.SymbolFlagsOptional != 0 &&
+		property.CheckFlags&(ast.CheckFlagsMapped|ast.CheckFlagsSynthetic) == 0 &&
+		len(roots) == 1 && len(roots[0].Declarations) == 1 {
 		d := roots[0].Declarations[0]
 		if (ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) && ast.HasQuestionToken(d) {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
