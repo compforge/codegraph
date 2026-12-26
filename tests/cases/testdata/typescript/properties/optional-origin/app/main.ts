@@ -16,6 +16,31 @@ export function mapped(job: Partial<Job>) {
   return job.label
 }
 
+type Patch<T> = Readonly<Partial<Pick<T, keyof T>>>
+
+export function patch(job: Patch<Job>) {
+  return job["size"]
+}
+
+export function visible(job: Omit<Job, "id"> & { key: string }) {
+  return job.label
+}
+
+export function overlap(job: Partial<Job & Other>) {
+  return job.label
+}
+
+type Rename<T> = { [K in keyof T as `copy_${K & string}`]?: T[K] }
+
+export function renamed(job: Rename<Job>) {
+  return job.copy_label
+}
+
+export function change(job: Partial<Job>) {
+  job.label = "ready"
+  job.notify?.()
+}
+
 export function update(job: Job) {
   job.label = "done"
   job.notify?.()
