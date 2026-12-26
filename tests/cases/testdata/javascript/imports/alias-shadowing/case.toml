@@ -1,0 +1,37 @@
+description = "Distinguish an imported alias in object members from a nested function"
+
+[[relations]]
+source = "src/main.js#entry"
+kind = "calls"
+expression = "run()"
+targets = ["src/lib.js#work"]
+
+[[relations]]
+source = "src/main.js#local.method"
+kind = "calls"
+expression = "run()"
+targets = ["src/lib.js#work"]
+
+[[relations]]
+source = "src/main.js#local.fn"
+kind = "calls"
+expression = "run()"
+targets = ["src/lib.js#work"]
+
+[[relations]]
+source = "src/main.js#entry"
+kind = "calls"
+expression = "local.method()"
+targets = ["src/main.js#local.method"]
+
+[[relations]]
+source = "src/main.js#entry"
+kind = "calls"
+expression = "local.fn()"
+targets = ["src/main.js#local.fn"]
+
+[[relations]]
+source = "src/main.js#shadow"
+kind = "calls"
+expression = "run()"
+targets = ["src/main.js#shadow.run"]

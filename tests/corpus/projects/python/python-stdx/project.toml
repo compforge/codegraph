@@ -1,0 +1,4 @@
+repository = "https://github.com/compforge/python-stdx"
+commit = "71b0ea49a0f72d9af7b08d70e9400997d63aed29"
+archiveSHA256 = "059613b60bd573796cd6cd6fd64bc443952b21bb6ff456ddb03643bc737f13a5"
+sourceRoot = "src/python_stdx"

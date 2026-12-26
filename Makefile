@@ -1,8 +1,9 @@
-.PHONY: fmt fix lint test build eval test-cases test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
+.PHONY: fmt fix lint test build eval test-cases test-case-oracles test-corpus test-python-corpus setup-typescript-corpus test-typescript-corpus
 
 PYTHON ?= python3
 NODE ?= node
 
+CASE_REPORT_DIR ?= $(CURDIR)/.case-results
 CORPUS ?= all
 CORPUS_REPORT_DIR ?= $(CURDIR)/.corpus-results
 CORPUS_REEVALUATE_DIR ?=
@@ -15,21 +16,21 @@ fmt:
 	gofmt -w $(GO_FILES)
 
 fix: fmt
-	ruff check --fix tests/corpus/python
-	ruff format tests/corpus/python
+	ruff check --fix tests/corpus/oracle/python
+	ruff format tests/corpus/oracle/python
 
 lint:
-	$(NODE) --check tests/corpus/typescript/oracle.mjs
-	$(NODE) --check tests/corpus/typescript/oracle.test.mjs
-	ruff check tests/corpus/python
-	ruff format --check tests/corpus/python
+	$(NODE) --check tests/corpus/oracle/typescript/oracle.mjs
+	$(NODE) --check tests/corpus/oracle/typescript/oracle.test.mjs
+	ruff check tests/corpus/oracle/python
+	ruff format --check tests/corpus/oracle/python
 	@test -z "$$(gofmt -l $(GO_FILES))"
 	go vet ./...
 	cd tests/corpus && go vet ./...
 
 test:
-	$(NODE) --test tests/corpus/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
-	$(PYTHON) -m unittest discover -s tests/corpus/python -p 'test_*.py'
+	$(NODE) --test tests/corpus/oracle/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
+	$(PYTHON) -m unittest discover -s tests/corpus/oracle/python -p 'test_*.py'
 	go test -race -count=1 ./...
 	cd tests/corpus && go test -race -count=1 ./...
 
@@ -40,12 +41,15 @@ build:
 test-cases:
 	go test -count=1 -v ./tests/cases -args -language "$(LANGUAGE)" -case "$(CASE)"
 
+test-case-oracles:
+	cd tests/corpus/evaluation && go test -v -run '^TestCaseOracles$$' -count=1 -python='$(PYTHON)' -node='$(NODE)' -case-report-dir='$(CASE_REPORT_DIR)'
+
 # Evaluate all selected languages and print their shared scorecard.
 eval: test-corpus
 
 # Explicit network corpus; ordinary test runs only the evaluator's local contracts.
 test-corpus:
-	cd tests/corpus && go test -v -run '^(TestRepositories|TestSemanticFixtures)$$' -count=1 -timeout=20m -python='$(PYTHON)' -node='$(NODE)' -corpus='$(CORPUS)' -report-dir='$(CORPUS_REPORT_DIR)' -baseline-dir='$(CORPUS_BASELINE_DIR)' -reevaluate-dir='$(CORPUS_REEVALUATE_DIR)'
+	cd tests/corpus/evaluation && go test -v -run '^TestRepositories$$' -count=1 -timeout=20m -python='$(PYTHON)' -node='$(NODE)' -corpus='$(CORPUS)' -report-dir='$(CORPUS_REPORT_DIR)' -baseline-dir='$(CORPUS_BASELINE_DIR)' -reevaluate-dir='$(CORPUS_REEVALUATE_DIR)'
 
 # Pure source analysis: no package imports, application execution or services.
 test-python-corpus:
@@ -53,7 +57,7 @@ test-python-corpus:
 
 # Install only the pinned compiler oracle; never install target application code.
 setup-typescript-corpus:
-	cd tests/corpus/typescript && npm ci --ignore-scripts --no-audit --no-fund
+	cd tests/corpus/oracle/typescript && npm ci --ignore-scripts --no-audit --no-fund
 
 test-typescript-corpus:
 	$(MAKE) test-corpus CORPUS=doctor

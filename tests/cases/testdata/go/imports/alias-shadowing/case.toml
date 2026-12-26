@@ -1,0 +1,31 @@
+description = "Resolve aliases across module roots and a local that shadows an import"
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "local.Work()"
+targets = ["lib/lib.go#Work"]
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "child.Work()"
+targets = ["nested/lib/lib.go#Work"]
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "peer.Work()"
+targets = ["peer/lib/lib.go#Work"]
+
+[[relations]]
+source = "main.go#Shadow"
+kind = "calls"
+expression = "child.Work()"
+targets = ["lib/lib.go#worker.Work"]
+
+[[relations]]
+source = "lib/lib.go#server.Create"
+kind = "calls"
+expression = "s.service.Work()"
+targets = ["lib/lib.go#worker.Work"]

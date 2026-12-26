@@ -431,7 +431,7 @@ test("collect JSDoc imports without resolving source dependencies", t => {
   write("lib/sub.d.ts", "export interface Row { label: string }");
   const ignored = write("ignored.ts", "export {}");
   const unrelated = write("node_modules/unrelated/package.json", { name: "unrelated" });
-  const ts = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url))("typescript");
+  const ts = createRequire(new URL("../../tests/corpus/oracle/typescript/package.json", import.meta.url))("typescript");
   const exists = t.mock.method(ts.sys, "fileExists");
   const read = t.mock.method(ts.sys, "readFile");
   const result = declarations([], { project: [project], package: [manifest] });

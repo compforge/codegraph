@@ -14,7 +14,11 @@ make test-cases CASE=go/calls
 make test-cases CASE=go/calls/method-values
 ```
 
-常规 `go test ./...` 也会运行这些案例。需要控制构建顺序、补料、预算或分析级别时，使用
+常规 `go test ./...` 也会运行这些案例。需要对照编译器时，首次执行 `make setup-typescript-corpus`，
+再运行 `make test-case-oracles`。它复用四种语言的 `imports/alias-shadowing` 项目，
+另外检查独立参照和六种提交顺序与并发组合。结果写入 `.case-results/`，可用 `CASE_REPORT_DIR` 指定其他位置。
+
+需要控制构建顺序、补料、预算或分析级别时，使用
 [公共 API 测试](../semantics/)。真实项目和独立参照见[仓库评测](../../docs/corpus.md)。
 
 ## 添加案例

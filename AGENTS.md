@@ -78,6 +78,6 @@ IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language 
    语言能力变化同步更新注册声明与契约测试，区分 grammar、声明提取和引用绑定。
 2. 根包验证公共模型、补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
 3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。
-   固定语料的独立评测运行 `make eval`，见[环境准备与证据](docs/corpus.md#执行与证据)。
+   真实仓库评测运行 `make eval`。用 `make test-case-oracles` 单独核对四组语言案例与编译器答案，见[环境准备与证据](docs/corpus.md#执行与证据)。
 4. 代码改动在同一提交更新 [VERSION](VERSION)。专题契约放在对应的 `docs/` 文档，保留源码 marker 引用的章节锚点。
 5. 数据格式按当前需求设计，开发时无需兼容历史数据。
