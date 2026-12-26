@@ -268,7 +268,9 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			return nil, err
 		}
 		for _, match := range checked {
-			if ok, err := flow.acceptsFlow(ctx, c, match.recv); err != nil {
+			propertyRead := batch.PropertyUses[match.site] == pkg.Reads &&
+				(out[match.site].Member.Path != "" || len(batch.Results[match.site]) > 0)
+			if ok, err := flow.acceptsFlow(ctx, c, match.recv, propertyRead); err != nil {
 				return nil, err
 			} else if !ok {
 				delete(out, match.site)
@@ -329,7 +331,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if !presentRead(c, recv) {
 				continue
 			}
-			if ok, err := flow.acceptsFlow(ctx, c, recv); err != nil {
+			if ok, err := flow.acceptsFlow(ctx, c, recv, false); err != nil {
 				return nil, err
 			} else if !ok {
 				continue
@@ -359,7 +361,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				all = nil
 				break
 			}
-			if valid, err := flow.acceptsFlow(ctx, c, operand); err != nil {
+			if valid, err := flow.acceptsFlow(ctx, c, operand, false); err != nil {
 				return nil, err
 			} else if !valid {
 				all = nil

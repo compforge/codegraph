@@ -147,6 +147,15 @@ export function use(x: Item, flag: boolean, other: boolean) {
 	checkPropertyOrigins(t, model, use, "id: number")
 }
 
+// +case=Distinct fields in the same alias keep their own source offsets.
+// +link=component://docs/languages.md#联合与交叉类型
+func TestOptionalUnionPropertyOrigins(t *testing.T) {
+	const model = `export type Result<T> = { id: 1 } | { id?: T }`
+	const use = `import type {Result} from "../model/items"
+export function read(result: Result<string>) { return result.id }`
+	checkPropertyOrigins(t, model, use, "id?: T")
+}
+
 // +case=Each reachable key retains its own cross-document evidence.
 // A missing branch falls back to the earlier property without a synthetic key.
 // +link=component://docs/analysis.md#成员值流
@@ -479,14 +488,17 @@ export function title() { return defaults.label }`
 			t.Fatal(err)
 		}
 		type site struct {
-			path string
-			at   int
+			path       string
+			at, target int
 		}
+		label, other := strings.Index(model, "label"), strings.LastIndex(model, "label")
 		want := map[site]string{
-			{"app/use.ts", strings.Index(app, "label")}:   "label",
-			{"app/use.ts", strings.Index(app, `"label"`)}: "label",
-			{"app/use.ts", strings.Index(app, "notify")}:  "notify",
-			{"app/title.js", strings.Index(js, "label")}:  "label",
+			{"app/use.ts", strings.Index(app, "label"), label}:                           "label",
+			{"app/use.ts", strings.Index(app, `"label"`), label}:                         "label",
+			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify")}: "notify",
+			{"app/use.ts", strings.LastIndex(app, "label"), label}:                       "label",
+			{"app/use.ts", strings.LastIndex(app, "label"), other}:                       "label",
+			{"app/title.js", strings.Index(js, "label"), label}:                          "label",
 		}
 		for _, edge := range g.Relations() {
 			if edge.Kind != cg.Reads && edge.Kind != cg.Writes && edge.Kind != cg.Calls {
@@ -496,9 +508,11 @@ export function title() { return defaults.label }`
 			if n.Name != "label" && n.Name != "notify" {
 				continue
 			}
-			at := site{edge.Location.Path, edge.Location.StartByte}
-			if edge.Kind != cg.Reads || edge.Confidence != cg.Constrained || n.Name != want[at] ||
-				n.NameLocation == nil || n.NameLocation.Path != "model/options.ts" || n.NameLocation.StartByte != strings.Index(model, n.Name) {
+			if n.NameLocation == nil || n.NameLocation.Path != "model/options.ts" {
+				t.Fatalf("%s unexpected target %+v", level, n)
+			}
+			at := site{edge.Location.Path, edge.Location.StartByte, n.NameLocation.StartByte}
+			if edge.Kind != cg.Reads || edge.Confidence != cg.Constrained || n.Name != want[at] {
 				t.Fatalf("%s unexpected %s: %+v", level, n.QualifiedName, edge)
 			}
 			checkDependencyEvidence(t, g, edge.ID)
