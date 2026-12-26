@@ -141,7 +141,8 @@ func (h *CallHints) Add(target ir.MethodTarget, basis string, ceiling ir.Confide
 }
 
 func methodProof(target ir.MethodTarget, basis string, ceiling ir.Confidence) ir.UseBinding {
-	if target.Inherited {
+	// Promotion describes the selection, not a later call through a variable.
+	if target.Inherited && basis != "callable_binding" {
 		basis = "inherited_method"
 	}
 	return ir.UseBinding{Target: target.Ref, Confidence: ceiling.Weaker(target.Confidence), Basis: basis}

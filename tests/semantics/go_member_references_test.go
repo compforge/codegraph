@@ -9,6 +9,53 @@ import (
 	"github.com/compforge/codegraph"
 )
 
+// +case=Saving a method in a same-named local changes the call evidence,
+// even when the receiver and the selected declaration stay the same.
+// +link=component://docs/pass.md#调用解析的证据
+func TestGoSavedMethodCalls(t *testing.T) {
+	const app = `package app
+import "example.org/lib"
+func Use(q lib.Queue) {
+	q.Send()
+	_, Send := q, q.Send
+	Send()
+	copy := Send
+	copy()
+	dispatch := lib.Queue.Send
+	dispatch(q)
+}`
+	docs := []codegraph.Document{
+		{Path: "app/use.go", Content: []byte(app)},
+		{Path: "lib/queue.go", Content: []byte("package lib; type Queue struct{}; func (Queue) Send(){}")},
+	}
+	g, _, err := codegraph.Build(t.Context(), "saved-method", docs, codegraph.Options{ModulePath: "example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"q.Send()":    "receiver_type",
+		"Send()":      "callable_binding",
+		"copy()":      "callable_binding",
+		"dispatch(q)": "callable_binding",
+	}
+	for _, edge := range g.Relations() {
+		if edge.Kind != codegraph.Calls || edge.Location.Path != "app/use.go" {
+			continue
+		}
+		at := app[edge.Location.StartByte:edge.Location.EndByte]
+		n, _ := g.Node(edge.Target)
+		if n.Location.Path != "lib/queue.go" || n.QualifiedName != "Queue.Send" || edge.Confidence != codegraph.Constrained ||
+			len(edge.Evidence) != 1 || edge.Evidence[0].Basis != want[at] {
+			t.Errorf("%s: %s %s %+v", at, n.QualifiedName, edge.Confidence, edge.Evidence)
+		}
+		delete(want, at)
+		checkDependencyEvidence(t, g, edge.ID)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing %v", want)
+	}
+}
+
 func TestGoMemberReferenceReceivers(t *testing.T) {
 	for _, tc := range []struct{ name, setup, expr, target string }{
 		{"parameter", "", "box.Value", "Box.Value"},
@@ -307,8 +354,14 @@ func Use(in <-chan m.Job){
 			if n.Location.Path != "lib/job.go" || n.QualifiedName != want[at] || edge.Confidence != codegraph.Constrained {
 				t.Fatalf("%s %q: %+v -> %+v", level, at, edge, n)
 			}
-			if edge.Kind == codegraph.Calls && (len(edge.Evidence) != 1 || edge.Evidence[0].Basis != "inherited_method") {
-				t.Fatal(edge)
+			if edge.Kind == codegraph.Calls {
+				basis := "inherited_method"
+				if at == "f()" {
+					basis = "callable_binding"
+				}
+				if len(edge.Evidence) != 1 || edge.Evidence[0].Basis != basis {
+					t.Fatal(edge)
+				}
 			}
 			delete(want, at)
 			checkDependencyEvidence(t, g, edge.ID)

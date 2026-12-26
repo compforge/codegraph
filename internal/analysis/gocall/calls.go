@@ -61,11 +61,18 @@ func methodHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints *b
 		if selector.Fallback != "" && len(selection.Members) == 0 && !selection.Known {
 			fallback = append(fallback, selector.Fallback)
 		}
+		// A selector outside the callee supplied a stored function value.
+		// The call names the local binding, even if it shares the method name.
+		// +link=component://docs/pass.md#调用解析的证据
+		basis := "receiver_type"
+		if selector.At != call.NameSpan {
+			basis = "callable_binding"
+		}
 		for _, m := range selection.Members {
 			if files[m.Path].Declarations[m.Declaration].Kind != "method" {
 				continue
 			}
-			if err := hints.Add(m, "receiver_type", ir.Constrained); err != nil {
+			if err := hints.Add(m, basis, ir.Constrained); err != nil {
 				return err
 			}
 		}
