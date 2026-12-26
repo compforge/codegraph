@@ -1,6 +1,7 @@
 package semantics_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -460,9 +461,9 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 }
 
 // +case=An optional field has a stable declaration even when absent at runtime.
-// Reading its value cannot prove a write or a callback implementation.
+// A checked assignment records a write. Reading a callback cannot prove its implementation.
 // +link=component://docs/languages.md#联合与交叉类型
-func TestOptionalPropertyReads(t *testing.T) {
+func TestOptionalPropertyAccess(t *testing.T) {
 	const model = `export interface Options { label?: string; notify?: () => void }
 export interface Other { label?: string }
 export const defaults: Options = {}`
@@ -483,22 +484,24 @@ export function title() { return defaults.label }`
 		{Path: "app/title.js", Content: []byte(js)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "optional-reads", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Build(t.Context(), "optional-access", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
 		type site struct {
 			path       string
 			at, target int
+			kind       cg.RelationKind
 		}
 		label, other := strings.Index(model, "label"), strings.LastIndex(model, "label")
 		want := map[site]string{
-			{"app/use.ts", strings.Index(app, "label"), label}:                           "label",
-			{"app/use.ts", strings.Index(app, `"label"`), label}:                         "label",
-			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify")}: "notify",
-			{"app/use.ts", strings.LastIndex(app, "label"), label}:                       "label",
-			{"app/use.ts", strings.LastIndex(app, "label"), other}:                       "label",
-			{"app/title.js", strings.Index(js, "label"), label}:                          "label",
+			{"app/use.ts", strings.Index(app, `label = "new"`), label, cg.Writes}:                  "label",
+			{"app/use.ts", strings.Index(app, "label"), label, cg.Reads}:                           "label",
+			{"app/use.ts", strings.Index(app, `"label"`), label, cg.Reads}:                         "label",
+			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify"), cg.Reads}: "notify",
+			{"app/use.ts", strings.LastIndex(app, "label"), label, cg.Reads}:                       "label",
+			{"app/use.ts", strings.LastIndex(app, "label"), other, cg.Reads}:                       "label",
+			{"app/title.js", strings.Index(js, "label"), label, cg.Reads}:                          "label",
 		}
 		for _, edge := range g.Relations() {
 			if edge.Kind != cg.Reads && edge.Kind != cg.Writes && edge.Kind != cg.Calls {
@@ -511,8 +514,8 @@ export function title() { return defaults.label }`
 			if n.NameLocation == nil || n.NameLocation.Path != "model/options.ts" {
 				t.Fatalf("%s unexpected target %+v", level, n)
 			}
-			at := site{edge.Location.Path, edge.Location.StartByte, n.NameLocation.StartByte}
-			if edge.Kind != cg.Reads || edge.Confidence != cg.Constrained || n.Name != want[at] {
+			at := site{edge.Location.Path, edge.Location.StartByte, n.NameLocation.StartByte, edge.Kind}
+			if edge.Confidence != cg.Constrained || n.Name != want[at] {
 				t.Fatalf("%s unexpected %s: %+v", level, n.QualifiedName, edge)
 			}
 			checkDependencyEvidence(t, g, edge.ID)
@@ -521,5 +524,40 @@ export function title() { return defaults.label }`
 		if len(want) > 0 {
 			t.Errorf("%s missing %v", level, want)
 		}
+	}
+}
+
+// +case=Rejected writes keep their source diagnostics. Neither a field
+// spelling nor the declared type of the receiver is enough to bind them.
+// +link=component://docs/languages.md#联合与交叉类型
+func TestOptionalWriteDiagnostics(t *testing.T) {
+	const src = `class Entry { readonly immutable?: string; count?: number }
+export function update(row: Entry, value: unknown) {
+ row.immutable = "invalid"
+ row.count = value
+ row.count = "invalid"
+ row.count = 7
+}`
+	g, report, err := cg.Build(t.Context(), "field-writes", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps, writes []int
+	for _, d := range report.Diagnostics {
+		if d.Code == "unresolved_reference" {
+			gaps = append(gaps, d.Location.Line)
+		}
+	}
+	for _, edge := range g.Relations() {
+		if edge.Kind == cg.Writes {
+			n, _ := g.Node(edge.Target)
+			if n.QualifiedName != "Entry.count" || edge.Confidence != cg.Constrained {
+				t.Fatalf("unexpected write %+v -> %+v", edge, n)
+			}
+			writes = append(writes, edge.Location.Line)
+		}
+	}
+	if !slices.Equal(gaps, []int{3, 4, 5}) || !slices.Equal(writes, []int{6}) {
+		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Diagnostics)
 	}
 }

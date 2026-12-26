@@ -45,3 +45,27 @@ export function update(job: Job) {
   job.label = "done"
   job.notify?.()
 }
+
+export function bracket(job: Job) {
+  job["label"] = "updated"
+}
+
+export function invalid(job: Job) {
+  job.label = 42
+}
+
+export function frozen(job: Readonly<Job>) {
+  job.label = "new"
+}
+
+export function unchecked(job: Job, value: any) {
+  job.label = value
+}
+
+export function replace(job: Job) {
+  job.notify = () => {}
+}
+
+export function compound(job: Job) {
+  job.label += "!"
+}

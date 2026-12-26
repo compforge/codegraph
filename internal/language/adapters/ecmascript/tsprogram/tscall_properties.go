@@ -84,8 +84,17 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			return []pkg.ReceiverType{proof}, nil
 		}
 	}
-	if optional {
-		if use != pkg.Reads || !t.IsUnion() {
+	// +spec=An optional assignment needs one explicit field. The write
+	// checks below also require a writable target and an assignable value.
+	// +link=component://docs/languages.md#联合与交叉类型
+	optionalWrite := optional && use == pkg.Writes
+	if optionalWrite {
+		if t.IsUnion() || len(roots) != 1 || !declaredField(property) ||
+			!ast.HasQuestionToken(property.Declarations()[0]) || ast.IsOptionalChain(name.Parent) {
+			return nil, nil
+		}
+	} else if optional {
+		if !t.IsUnion() {
 			return nil, nil
 		}
 	} else if len(roots) < 2 {
@@ -109,11 +118,11 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	var assigned *checker.Type
 	if use == pkg.Writes {
 		expr := name.Parent.Parent
-		if !ast.IsAssignmentExpression(expr, true) || expr.AsBinaryExpression().Left != name.Parent || property.CheckFlags()&ast.CheckFlagsReadonly != 0 {
+		if !ast.IsAssignmentExpression(expr, true) || expr.AsBinaryExpression().Left != name.Parent || c.IsReadonlySymbol(property) {
 			return nil, nil
 		}
 		assigned = c.GetTypeAtLocation(expr.AsBinaryExpression().Right)
-		if assigned.Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
+		if assigned.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
 			return nil, nil
 		}
 	}
@@ -143,7 +152,8 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	// The checker widens {item: value} | {} with a synthetic optional
 	// item: undefined. Keep only real keys of a guarded read.
-	widened := optional && !declaredUnion
+	declaredOptional := optionalWrite || declaredUnion
+	widened := optional && !declaredOptional
 	if widened {
 		next := name.Parent.Parent
 		if !ast.IsAccessExpression(next) || next.Expression() != name.Parent || !ast.IsOptionalChainRoot(next) {
@@ -159,7 +169,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if err := b.charge(); err != nil {
 			return nil, err
 		}
-		if len(root.Declarations()) != 1 || !declaredUnion && root.Flags()&ast.SymbolFlagsOptional != 0 {
+		if len(root.Declarations()) != 1 || !declaredOptional && root.Flags()&ast.SymbolFlagsOptional != 0 {
 			return nil, nil
 		}
 		d := root.Declarations()[0]
@@ -171,7 +181,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		default:
 			return nil, nil
 		}
-		if assigned != nil && (root.CheckFlags()&ast.CheckFlagsReadonly != 0 || ast.HasSyntacticModifier(d, ast.ModifierFlagsReadonly)) {
+		if assigned != nil && c.IsReadonlySymbol(root) {
 			return nil, nil
 		}
 		proof, ok := sourceMemberDeclaration(c, t, recv, d)
