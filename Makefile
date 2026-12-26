@@ -39,7 +39,8 @@ build:
 	cd tests/corpus && go test -run '^$$' ./...
 
 test-cases:
-	go test -count=1 -v ./tests/cases -args -language "$(LANGUAGE)" -case "$(CASE)"
+	go test -count=1 -v ./tests/cases -args -language "$(LANGUAGE)" -case "$(CASE)" \
+		-trace-passes=$(or $(CASE_TRACE),false) -dump-after "$(DUMP_AFTER)" -dump-path "$(DUMP_PATH)"
 
 test-case-oracles:
 	cd tests/corpus/evaluation && go test -v -run '^TestCaseOracles$$' -count=1 -python='$(PYTHON)' -node='$(NODE)' -case-report-dir='$(CASE_REPORT_DIR)'

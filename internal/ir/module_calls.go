@@ -1,6 +1,9 @@
 package ir
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
 // ModuleCallInputs preserves the lexical and object facts consulted by
 // module calls. Receiver lookup, joins and application-specific writes
@@ -49,23 +52,35 @@ type SetterSlots struct {
 	Key             string
 }
 
-func (m *ModuleCallInputs) Validate(g *Graph) error {
+func (m *ModuleCallInputs) Validate(ctx context.Context, g *Graph) error {
 	for at := range m.Shadowed {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !g.Index.validLocation(&at) {
 			return fmt.Errorf("%s: invalid shadowed callee %v", at.Path, at.Span)
 		}
 	}
 	for at, targets := range m.Annotations {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !g.Index.validLocation(&at) || !g.Index.validOperands(targets) {
 			return fmt.Errorf("%s: invalid receiver annotation %v", at.Path, at.Span)
 		}
 	}
 	for key, b := range m.Names {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if key.Name == "" || b.LookupWidth < 0 || !g.Index.validLocation(&key.SourceLocation) || !g.Index.validOperands(b.Targets) {
 			return fmt.Errorf("%s: invalid receiver name %v", key.Path, key.Span)
 		}
 	}
 	for path, obj := range m.Objects {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		f := g.Scope.Files[path]
 		if f.Values == nil {
 			return fmt.Errorf("%s: missing object operands", path)

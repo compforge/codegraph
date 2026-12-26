@@ -50,9 +50,9 @@ func (a Config) start(input pass.Input) *compilation {
 // Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
 func (a Config) Begin(ctx context.Context, input pass.Input) (*ir.Graph, error) {
 	c := a.start(input)
-	for _, plan := range c.CallInputs.Plans {
-		if !plan.Valid() {
-			return nil, fmt.Errorf("invalid call plan %q", plan.Name)
+	if !c.Plan.StructureOnly {
+		if err := c.CallInputs.VerifyPlans(c.Scope.Files); err != nil {
+			return nil, err
 		}
 	}
 	if err := c.run(ctx, c.preparationPhases()); err != nil {
@@ -74,20 +74,34 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	}
 	g.CallInputs = ir.CallInputs{}
 	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)
+	if debug(ctx).VerifyPhases {
+		if err := g.VerifyFinal(ctx); err != nil {
+			return fmt.Errorf("final result: %w", err)
+		}
+		return nil
+	}
 	return g.Verify(ctx)
 }
 
 func (c *compilation) run(ctx context.Context, phases []phase) error {
+	opts := debug(ctx)
 	for _, phase := range phases {
 		for _, p := range phase.passes {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := p.run(ctx); err != nil {
+			if err := c.runStep(ctx, opts.Trace, phase.name, p); err != nil {
 				return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
 			}
-			if err := c.check(ctx); err != nil {
-				return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+		}
+		if opts.VerifyPhases && phase.verify != nil {
+			if err := phase.verify(ctx); err != nil {
+				return fmt.Errorf("%s: verify: %w", phase.name, err)
+			}
+		}
+		if opts.Dump != nil && (opts.DumpAfter == "" || opts.DumpAfter == phase.name) {
+			if err := c.dump(ctx, opts.Dump, phase.name, opts.Path); err != nil {
+				return fmt.Errorf("%s: dump: %w", phase.name, err)
 			}
 		}
 	}

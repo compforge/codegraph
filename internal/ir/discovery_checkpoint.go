@@ -165,10 +165,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	if err := g.decodeFiles(ctx, dec); err != nil {
 		return nil, err
 	}
-	if err := g.CallInputs.Checked.Validate(g); err != nil {
-		return nil, err
-	}
-	if err := g.CallInputs.Modules.Validate(g); err != nil {
+	if err := g.VerifyCallInputs(ctx); err != nil {
 		return nil, err
 	}
 	return g, nil

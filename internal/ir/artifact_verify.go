@@ -113,7 +113,15 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			return fmt.Errorf("invalid gap %d at %s", i, gap.Path)
 		}
 	}
+	return g.verifyReferences(ctx)
+}
+
+func (g *Result) verifyReferences(ctx context.Context) error {
+	x := g.Index
 	for _, b := range g.Bindings {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if b.Reference < 0 || b.Reference >= len(x.Files[b.Path].References) {
 			return fmt.Errorf("%s: invalid binding ordinal %d", b.Path, b.Reference)
 		}
