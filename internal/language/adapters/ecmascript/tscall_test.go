@@ -113,6 +113,41 @@ func TestTSCallBindingSites(t *testing.T) {
 	}
 }
 
+// +case=Only runtime object keys read properties. The name receiving
+// the value has its own lexical binding, including when the key is renamed.
+// +link=component://docs/analysis.md#解构与剩余绑定
+func TestObjectBindingReads(t *testing.T) {
+	const src = `type Handler = ({ signature }: Row) => void
+declare function ambient({ declared }: Row): void
+function run({ title: local, ...rest }: Row, [first]: Row[]) {
+  for (const { owner } of rest.items) use(owner)
+  for (const { length } in rest) use(length)
+  return local
+}`
+	f, err := Extract(t.Context(), Facts{Path: "app.ts", Source: []byte(src)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"title": "{ title: local, ...rest }", "owner": "{ owner }", "items": "rest"}
+	for _, r := range f.References {
+		if !r.Member {
+			continue
+		}
+		receiver := f.MemberReceivers[r.Span]
+		if pattern, ok := want[r.Name]; !ok || src[receiver.Start:receiver.End] != pattern || src[r.Start:r.End] != r.Name {
+			t.Fatalf("unexpected key or receiver %v at %v", r, receiver)
+		}
+		delete(want, r.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing reads %v", want)
+	}
+	start := strings.LastIndex(src, "local")
+	if bound := f.Lexical.Lookup("local", Span{Start: start, End: start + len("local")}); len(bound) != 1 || bound[0].NameSite.Start != strings.Index(src, "local") {
+		t.Fatalf("renamed binding %v", bound)
+	}
+}
+
 // +case=The complete applied base is evidence while its final token names the target.
 func TestTSCallDeclarationRanges(t *testing.T) {
 	const src = "/* λ */ export abstract class Child extends api.Base<number> { ['save']() {} row?: R = init(); } export const a = 1, b = 2;"

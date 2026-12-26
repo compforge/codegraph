@@ -399,6 +399,10 @@ TypeScript 的接口和类型别名提供类型，函数、变量和参数提供
 初始化表达式产生的依赖归属外围声明。共享同一初始化表达式的绑定名不单独发布为 Variable 节点。
 在 `const {label} = item` 和 `const {label: text} = item` 中，`label` 都是对 `item` 的属性读取，
 前者同时声明局部变量 `label`，后者声明 `text`。
+[函数参数和 `for…of` 声明](../tests/cases/testdata/typescript/properties/binding-reads/)也按写出的键记录读取。
+在 `jobs.map(({ owner: { name } }) => name)` 中，checker 先确定回调参数的类型，再按各层解构模式定位
+`owner` 和 `name` 的声明。不同重载对回调参数类型有分歧时，不能凭其中一个签名选定来源。
+纯类型签名、数组位置和 `...rest` 的局部名称不产生具名属性读取。
 
 TS / TSX 的成员读写从接收者向前追溯参数、变量、属性与具名函数返回值的显式类型。
 `this.job.run()` 可以沿当前类的实例字段、私有字段或构造器参数属性定位 `run`。

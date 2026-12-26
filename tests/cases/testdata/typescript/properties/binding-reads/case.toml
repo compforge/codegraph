@@ -1,0 +1,39 @@
+description = "Read declared properties at binding keys in parameters, callbacks and for-of loops"
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "title"
+targets = ["model/job.ts#Job.title"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "rank"
+targets = ["model/job.ts#Job.rank"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#names"
+kind = "reads"
+expression = "owner"
+targets = ["model/job.ts#Job.owner"]
+
+[[relations]]
+source = "app/main.ts#names"
+kind = "reads"
+expression = "name"
+targets = ["model/job.ts#Owner.name"]
+
+[[relations]]
+source = "app/main.ts#first"
+kind = "reads"
+expression = "title"
+targets = ["model/job.ts#Job.title"]
+
+[[relations]]
+source = "app/main.ts#unknown"
+kind = "reads"
+expression = "title"
+targets = []
