@@ -597,6 +597,12 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 将 `"b"` 和 `"c"` 分成两个独立的联合分支时，checker 可以逐个排除它们，留下 `A`。
 [判别字段用例](../tests/semantics/typescript_flow_test.go)分别检查这两种声明。
 
+对[可空接收者](../tests/cases/testdata/typescript/properties/nullable-receiver/)，
+`ticket: Ticket | null | undefined` 经过 `if (!ticket?.seat) return` 后，checker 在读取位置只保留 `Ticket`。
+即使 `seat` 是可选属性，`ticket.zone` 和 `ticket["seat"]` 也能指向 `Ticket` 中的声明。
+若条件允许接收者为空，或后续写入使原先的收窄失效，则不能沿用该结论。
+当去掉空值后仍有多个对象类型时，[可选标签](../tests/semantics/typescript_filtering_test.go)无法单独证明某一分支。
+
 以下保留历史设计和回归目标。
 
 直接调用有显式类型谓词的函数时，成功路径可以按被测试的形参位置收窄局部变量或参数。

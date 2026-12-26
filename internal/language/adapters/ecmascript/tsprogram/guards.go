@@ -748,6 +748,12 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	if base == nil || !g.matches(g.read, base) || !g.declared.IsUnion() {
 		return true
 	}
+	// +spec=An optional field can establish that its receiver exists.
+	// Only choosing between distinct variants requires a discriminant.
+	// +link=component://docs/languages.md#联合类型的条件收窄
+	if present := g.c.GetNonNullableType(g.declared); !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
+		return true
+	}
 	if used, name := MemberOperand(g.read.Parent); used == g.read && name.Text() != key.Text() {
 		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags&ast.SymbolFlagsOptional != 0 {
 			return false
