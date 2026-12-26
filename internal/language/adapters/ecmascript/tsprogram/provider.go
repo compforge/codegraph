@@ -22,7 +22,7 @@ import (
 )
 
 // Project owns the virtual checker inputs for one snapshot.
-type Project pkg.TypeScriptProject
+type Project pkg.TypeScriptLibrary
 
 func (p Project) Clone() Project {
 	out := Project{Files: maps.Clone(p.Files), Roots: slices.Clone(p.Roots), Paths: maps.Clone(p.Paths)}
@@ -36,7 +36,7 @@ func validPath(name string) bool {
 	return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, '\\')
 }
 
-func (p Project) program(ctx context.Context, project pkg.ReceiverProject, summaries summaryImports) (*compiler.Program, error) {
+func (p Project) program(ctx context.Context, project pkg.ReceiverProject, sourceRoots []string, summaries summaryImports) (*compiler.Program, error) {
 	sources := project.Sources
 	files := make(map[string]string, len(p.Files)+len(sources))
 	roots := make([]tspath.RootedFilePath, 0, len(sources)+len(p.Roots))
@@ -45,6 +45,11 @@ func (p Project) program(ctx context.Context, project pkg.ReceiverProject, summa
 			return nil, fmt.Errorf("invalid TypeScript source path %q", name)
 		}
 		files["/src/"+name] = source
+		if sourceRoots == nil {
+			roots = append(roots, tspath.RootedFilePath("/src/"+name))
+		}
+	}
+	for _, name := range sourceRoots {
 		roots = append(roots, tspath.RootedFilePath("/src/"+name))
 	}
 	slices.Sort(roots)
@@ -101,11 +106,13 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		return nil, err
 	}
 	sources := project.Sources
+	var sourceRoots []string
 	var summaries summaryImports
 	if batch != nil {
 		summaries = batch.summaries
+		sourceRoots = batch.SourceRoots
 	}
-	program, err := p.program(ctx, project, summaries)
+	program, err := p.program(ctx, project, sourceRoots, summaries)
 	if err != nil {
 		return nil, err
 	}

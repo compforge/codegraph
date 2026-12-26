@@ -44,12 +44,22 @@ func (imports ExternalImports) Import(i int) bool { return imports[i] }
 type ResolutionContext struct {
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
-	External               map[string]ExternalUses
-	TypeScriptProject      *pkg.TypeScriptProject
-	TypeScriptProvider     pkg.ReceiverProvider
-	TypeScriptDeclarations *pkg.TypeScriptDeclarations
-	GoModules              map[string]string
-	Imports                map[ImportKey]ImportResolution
+	External   map[string]ExternalUses
+	Components map[string]pkg.Component
+	GoModules  map[string]string
+	Imports    map[ImportKey]ImportResolution
+}
+
+// Owner returns the deepest component. An unowned document has no caller hints.
+func (r ResolutionContext) Owner(document string) pkg.Component {
+	for root := path.Dir(document); ; root = path.Dir(root) {
+		if c, ok := r.Components[root]; ok {
+			return c
+		}
+		if root == "." {
+			return pkg.Component{}
+		}
+	}
 }
 
 func (r ResolutionContext) ExternalImport(path string, ordinal int) bool {

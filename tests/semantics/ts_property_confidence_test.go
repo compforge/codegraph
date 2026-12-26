@@ -20,7 +20,8 @@ func TestTSPropertyProviderConfidence(t *testing.T) {
 			want := cg.Exact
 			if custom {
 				want = cg.Constrained
-				opts.ResolutionContext.TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+				opts.Components = []cg.Component{{Root: "."}}
+				opts.Components[0].TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 					out := map[pkg.MemberSite]pkg.ReceiverType{}
 					at := strings.Index(model, "label")
 					for _, s := range sites {

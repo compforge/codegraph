@@ -30,7 +30,7 @@ func TestGoModuleOrganizationAndNavigation(t *testing.T) {
 		{Path: "nested/lib/a.go", Content: []byte("package lib\nfunc Work(){}\n")},
 		{Path: "nested/deeper/a.go", Content: []byte("package deep\n")},
 	}
-	opts := cg.Options{ModulePath: "example.org/root", ResolutionContext: cg.ResolutionContext{GoModules: map[string]string{"nested": "example.org/child", "unused": "example.org/unused"}}}
+	opts := cg.Options{ModulePath: "example.org/root", Components: []cg.Component{{Root: "nested", GoModule: "example.org/child"}, {Root: "unused", GoModule: "example.org/unused"}}}
 	builder, _, err := buildTestBuilder(ctx, "modules", docs[:1], opts)
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestGoModuleContextReorganizesStablePackages(t *testing.T) {
 	if err != nil || len(old) != 1 {
 		t.Fatal(old, err)
 	}
-	if err := b.SetResolutionContext(cg.ResolutionContext{GoModules: map[string]string{".": "example.org/root", "a": "example.org/child"}}); err != nil {
+	if err := b.SetInputs([]cg.Component{{Root: ".", GoModule: "example.org/root"}, {Root: "a", GoModule: "example.org/child"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, _, err := b.Build(ctx)
@@ -202,7 +202,7 @@ func TestGoModuleContextReorganizesStablePackages(t *testing.T) {
 	if node, _ := before.Node(old[0].Node.ID); node.QualifiedName != "a/lib:lib" {
 		t.Fatal("old publication changed", node)
 	}
-	if err := b.SetResolutionContext(cg.ResolutionContext{}); err != nil {
+	if err := b.SetInputs(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	restored, _, err := b.Build(ctx)

@@ -1,10 +1,22 @@
 package pkg
 
-// TypeScriptProject supplies dependency declarations and package manifests
+// Component supplies snapshot-local resolution evidence. Root and Manifests
+// are repository-relative paths. Only admitted documents become graph nodes.
+type Component struct {
+	Root                   string
+	Manifests              []string
+	GoModule               string
+	TypeScriptLibrary      *TypeScriptLibrary
+	TypeScriptDeclarations *TypeScriptDeclarations
+	// A custom checker owns its library inputs.
+	TypeScriptProvider ReceiverProvider `json:"-"`
+}
+
+// TypeScriptLibrary supplies dependency declarations and package manifests
 // to the in-memory checker. These files cannot become graph endpoints.
 // Files and Roots use paths relative to /node_modules. Paths provides
 // TypeScript import mappings relative to /src, the admitted source tree.
-type TypeScriptProject struct {
+type TypeScriptLibrary struct {
 	Files map[string]string   `json:"files"`
 	Roots []string            `json:"roots"`
 	Paths map[string][]string `json:"paths"`
@@ -15,7 +27,6 @@ type TypeScriptProject struct {
 // (empty or "." for the whole snapshot).
 // +link=component://docs/languages.md#声明环境
 type TypeScriptDeclarations struct {
-	Root    string                                   `json:"root,omitempty"`
 	Globals map[string]DeclarationBinding            `json:"globals"`
 	Modules map[string]map[string]DeclarationBinding `json:"modules"`
 	Types   map[string]DeclarationMembers            `json:"types"`

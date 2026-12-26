@@ -36,7 +36,7 @@ func TestSourceMappingExploration(t *testing.T) {
 		t.Fatal("fabricated facts")
 	}
 	// Candidate names alone cannot provide graph endpoints.
-	b, err := NewBuilder("sparse", Options{ResolutionContext: ResolutionContext{Imports: []ImportResolution{match}}})
+	b, err := NewBuilder("sparse", Options{Imports: []ImportResolution{match}})
 	if err != nil {
 		t.Fatal(err)
 	}

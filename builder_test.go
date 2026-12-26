@@ -134,20 +134,20 @@ func TestBuilderPublicationBudgetsAndLazyQueries(t *testing.T) {
 	}
 }
 
-func TestFactsResolutionContextIsSnapshotOwned(t *testing.T) {
+func TestFactsImportEvidenceIsSnapshotOwned(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	caller := extractTestFacts(t, e, "caller.py", "from dep import run\ndef caller():\n    return run()\n")
 	one := extractTestFacts(t, e, "v1.py", "def run():\n    pass\n")
 	two := extractTestFacts(t, e, "v2.py", "def run():\n    pass\n")
-	contextFor := func(target string) ResolutionContext {
-		return ResolutionContext{Imports: []ImportResolution{{Document: "caller.py", Import: caller.Imports[0], Targets: []string{target}, Confidence: Speculative, Basis: "catalog_candidate"}}}
+	contextFor := func(target string) []ImportResolution {
+		return []ImportResolution{{Document: "caller.py", Import: caller.Imports[0], Targets: []string{target}, Confidence: Speculative, Basis: "catalog_candidate"}}
 	}
 	resolution := contextFor("v1.py")
-	builder, err := NewBuilder("before", Options{ResolutionContext: resolution})
+	builder, err := NewBuilder("before", Options{Imports: resolution})
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolution.Imports[0].Targets[0] = "v2.py"
+	resolution[0].Targets[0] = "v2.py"
 	if err := builder.Add(caller, one, two); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestFactsResolutionContextIsSnapshotOwned(t *testing.T) {
 		}
 	}
 	check(first, "v1.py")
-	if err := builder.SetResolutionContext(contextFor("v2.py")); err != nil {
+	if err := builder.SetInputs(nil, contextFor("v2.py")); err != nil {
 		t.Fatal(err)
 	}
 	second, _, err := builder.Build(context.Background())
@@ -182,13 +182,13 @@ func TestFactsNestedGoModuleContext(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	caller := extractTestFacts(t, e, "cmd/main.go", "package main\nimport \"example/lib\"\nfunc main(){ lib.Work() }\n")
 	target := extractTestFacts(t, e, "modules/lib/work.go", "package lib\nfunc Work(){}\n")
-	opts := Options{ResolutionContext: ResolutionContext{GoModules: map[string]string{".": "example/app", "modules/lib": "example/lib"}}}
+	opts := Options{Components: []Component{{Root: ".", GoModule: "example/app"}, {Root: "modules/lib", GoModule: "example/lib"}}}
 	g := buildTestFacts(t, "go", opts, caller, target)
 	calls := g.RelationsFrom(g.Find("cmd/main.go", Function, "main")[0].ID, Calls)
 	if len(calls) != 1 {
 		t.Fatalf("nested module call not bound: %+v", g.Report())
 	}
-	opts.ResolutionContext.GoModules["modules/lib"] = "example/renamed"
+	opts.Components[1].GoModule = "example/renamed"
 	after := buildTestFacts(t, "renamed-module", opts, caller, target)
 	if len(after.RelationsFrom(after.Find("cmd/main.go", Function, "main")[0].ID, Calls)) != 0 {
 		t.Fatal("module configuration reused old binding")
@@ -202,5 +202,33 @@ func TestBuildConcurrencyOptions(t *testing.T) {
 	g, err := NewBuilder("rev", Options{})
 	if err != nil || g.opts.BuildConcurrency != min(runtime.GOMAXPROCS(0), 4) {
 		t.Fatalf("automatic concurrency: %v, %v", g, err)
+	}
+}
+
+// +case=Invalid components fail atomically. Component evidence shares one budget.
+// +link=component://docs/build.md
+func TestComponentInputs(t *testing.T) {
+	c := Component{Root: "app", Manifests: []string{"app/package.json"}}
+	b, err := NewBuilder("snapshot", Options{Components: []Component{c}, MaxEvidence: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Manifests[0] = "elsewhere/package.json"
+	for _, bad := range [][]Component{
+		{c}, {{Root: "."}, {Root: "."}}, {{Root: "../app"}}, {{Root: ""}},
+	} {
+		if err := b.SetInputs(bad, nil); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	d := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"item": {Value: "?"}}}
+	if err := b.SetInputs([]Component{{Root: "a", TypeScriptDeclarations: d}, {Root: "b", TypeScriptDeclarations: d}}, nil); !errors.Is(err, ErrBuildBudget) {
+		t.Fatal(err)
+	}
+	if got := b.resolution.Owner("app/index.ts").Manifests; len(got) != 1 || got[0] != "app/package.json" {
+		t.Fatal(got)
+	}
+	if got := b.resolution.Owner("application/index.ts"); got.Root != "" {
+		t.Fatal(got)
 	}
 }

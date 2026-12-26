@@ -93,8 +93,8 @@ Signature 与 SignatureLocation 保存声明头原文及位置，实现体由声
 | JS/TS | 文件形成 Module，路径用于身份及相对导入 | 文件内显式 Namespace、Class 等按语言规则组织；目录不成为父 Module |
 
 Go 同目录同 package 名的已加载文件共同贡献 Package；测试文件不成为生产 import 的目标。
-调用方通过 `ModulePath` 或 `ResolutionContext.GoModules` 提供模块边界时，构造
-`Module ─contains→ Package`，多个 Package 可由此找到共同模块。ModulePath 作为根映射的简写，与 GoModules 统一后用于组织和导入解析；显式 `.` 映射优先。
+调用方通过 `ModulePath` 或 `Component.GoModule` 提供模块边界时，构造
+`Module ─contains→ Package`，多个 Package 可由此找到共同模块。ModulePath 作为根映射的简写，与组件模块 统一后用于组织和导入解析；显式 `.` 映射优先。
 最具体的 module 根决定归属，
 嵌套 module 相互独立；Go 目录层次不产生父子 Package。没有 module 上下文时保留 Package 根。
 Module 表达模块内的包组织，文件词法作用域与同包绑定仍由 Package 及 Scope/Binding 决定。

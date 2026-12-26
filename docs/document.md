@@ -186,7 +186,7 @@ LinksTo 不属于源码语义的 IsDependency 集合，材料依赖消费者显�
 - pyproject 支持普通、引号、点号和内联表的单行字符串元数据。多行字符串及不支持的字段值
   保留 unsupported_manifest 诊断；没有静态 version 不代表项目没有版本。
 
-显式提供的 go.mod 声明优先于同根的 ModulePath / GoModules 提示，冲突发布
+显式提供的 go.mod 声明优先于同根的 ModulePath / Component.GoModule 提示，冲突发布
 conflicting_module_context 诊断。不同根按最近模块边界组织，嵌套 module 是独立所有者。
 补充清单会在下一次 Build 重新组织和绑定；同一快照中替换清单内容仍属于材料冲突。
 默认规则按路径添加 manifest 标签，解析失败仍保留该标签；失败清单不发布猜测的元数据或声明。
@@ -264,7 +264,7 @@ Extract 返回带 Gitlink 的事实；入图后仍是 Document，可通过 Node.
 
 - JS/TS/TSX 相对路径支持直接指向边界或其内部路径。
 - Python 使用模块路径规则：显式相对导入可为 exact，绝对导入仍为 constrained。
-- Go 使用调用方提供的 ModulePath / GoModules 组织 Module 与 Package，并将模块内导入换算为路径。
+- Go 使用调用方提供的 ModulePath / Component.GoModule 组织 Module 与 Package，并将模块内导入换算为路径。
 
 路径前缀按目录段匹配，sdk-extra 不属于 sdk。@example/sdk 等包名不能从 commit 推断，
 缺少路径证据时仍保留未解析导入。内部 Module、Package、声明与调用需要子仓源码；

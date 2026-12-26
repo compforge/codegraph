@@ -16,7 +16,6 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
-	"github.com/compforge/codegraph/pkg"
 )
 
 // Builder collects complete Facts for one source snapshot and publishes a new
@@ -46,7 +45,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	if err := defaults(&opts); err != nil {
 		return nil, err
 	}
-	resolution, err := compileResolution(opts.ResolutionContext, opts.MaxEvidence)
+	resolution, err := compileResolution(opts.Components, opts.Imports, opts.MaxEvidence)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +61,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	tagMatcher = tagMatcher.WithLookup(opts.TagLookup)
 	opts.TagLookup = nil
 	opts.TagRules = nil // Only the detached compiled rules are used after construction.
-	opts.ResolutionContext = ResolutionContext{}
+	opts.Components, opts.Imports = nil, nil
 	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
 	b.resolution = resolution
 	b.tagMatcher = tagMatcher
@@ -218,8 +217,11 @@ type Options struct {
 	// Nil selects BuiltinTagRules; an explicit empty slice disables all tags.
 	TagRules []TagRule
 	// TagLookup supplies stable snapshot path facts during admission and publication.
-	TagLookup         TagLookup
-	ResolutionContext ResolutionContext
+	TagLookup TagLookup
+	// Components scope language evidence to the deepest owning root.
+	Components []Component
+	// Imports records per-occurrence decisions. An empty target list is authoritative.
+	Imports []ImportResolution
 	// ResourceReferences supplies explicit API semantics; nil enables none.
 	ResourceReferences []ResourceReferenceRule
 	// ExtractionCache optionally shares raw facts across snapshots; graph budgets
@@ -229,7 +231,7 @@ type Options struct {
 	// Zero selects min(GOMAXPROCS, 4); one extracts serially.
 	BuildConcurrency int
 	// ModulePath supplies the root Go module identity for package organization
-	// and import resolution. More specific ResolutionContext.GoModules win;
+	// and import resolution. More specific component modules win;
 	// supplied go.mod declarations override same-root hints with diagnostics.
 	ModulePath string
 	Scope      []string
@@ -296,24 +298,6 @@ func defaults(o *Options) error {
 	return nil
 }
 
-// ResolutionContext supplies snapshot-specific repository knowledge. It never
-// loads files: only supplied Facts can become graph endpoints. Omitted imports
-// use language defaults; an explicit empty Targets list means known unresolved.
-type ResolutionContext struct {
-	// TypeScriptProject supplies a virtual library to the built-in checker.
-	// TypeScriptDeclarations, when present, supplies the binder's public names.
-	TypeScriptProject *TypeScriptProject
-	// TypeScriptProvider overrides the default in-memory TS/TSX checker.
-	// A custom provider owns its inputs and cannot be combined with TypeScriptProject.
-	TypeScriptProvider pkg.ReceiverProvider `json:"-"`
-	// TypeScriptDeclarations supplies opt-in external evidence for TS and TSX.
-	TypeScriptDeclarations *TypeScriptDeclarations
-	// GoModules maps snapshot-relative module roots to module import paths.
-	GoModules map[string]string
-	// Imports supplies lexical module targets for Python and JavaScript/TypeScript.
-	Imports []ImportResolution
-}
-
 // ImportResolution identifies a lexical import occurrence and supplies its
 // candidate module documents. Targets exclude merely incidental dependencies
 // (for example Python ancestor initializers). Confidence caps every derived
@@ -326,17 +310,54 @@ type ImportResolution struct {
 	Basis      string
 }
 
-func compileResolution(context ResolutionContext, limit int) (ir.ResolutionContext, error) {
-	out := ir.ResolutionContext{GoModules: map[string]string{}, Imports: map[ir.ImportKey]ir.ImportResolution{}}
-	out.TypeScriptProvider = context.TypeScriptProvider
-	used := len(context.GoModules)
-	for root, module := range context.GoModules {
-		if !fs.ValidPath(root) || strings.TrimSpace(module) == "" {
-			return out, fmt.Errorf("invalid Go module mapping %q", root)
+// +spec=Component roots select evidence without restricting cross-component edges.
+// +link=component://docs/build.md
+func compileResolution(components []Component, imports []ImportResolution, limit int) (ir.ResolutionContext, error) {
+	out := ir.ResolutionContext{Components: map[string]Component{}, GoModules: map[string]string{}, Imports: map[ir.ImportKey]ir.ImportResolution{}}
+	used := len(components)
+	for _, c := range components {
+		used += len(c.Manifests)
+		if used > limit {
+			return out, fmt.Errorf("%w: components", ErrBuildBudget)
 		}
-		out.GoModules[root] = module
+		if !fs.ValidPath(c.Root) || strings.ContainsRune(c.Root, '\\') {
+			return out, fmt.Errorf("invalid component root %q", c.Root)
+		}
+		if _, ok := out.Components[c.Root]; ok {
+			return out, fmt.Errorf("duplicate component root %q", c.Root)
+		}
+		c.Manifests = append([]string(nil), c.Manifests...)
+		for _, name := range c.Manifests {
+			if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || path.Dir(name) != c.Root {
+				return out, fmt.Errorf("invalid manifest %q for component %q", name, c.Root)
+			}
+		}
+		if c.GoModule != "" {
+			if strings.TrimSpace(c.GoModule) == "" {
+				return out, fmt.Errorf("invalid Go module for %q", c.Root)
+			}
+			out.GoModules[c.Root] = c.GoModule
+		}
+		if c.TypeScriptLibrary != nil && c.TypeScriptProvider != nil {
+			return out, fmt.Errorf("component %q supplies both TypeScriptLibrary and TypeScriptProvider", c.Root)
+		}
+		var cost int
+		var err error
+		if c.TypeScriptLibrary != nil {
+			c.TypeScriptLibrary, cost, err = ecmascript.CopyLibrary(c.TypeScriptLibrary, limit-used)
+			if err != nil {
+				return out, fmt.Errorf("component %q: %w", c.Root, err)
+			}
+			used += cost
+		}
+		c.TypeScriptDeclarations, cost, err = ecmascript.CopyDeclarations(c.TypeScriptDeclarations, limit-used)
+		if err != nil {
+			return out, fmt.Errorf("component %q: %w", c.Root, err)
+		}
+		used += cost
+		out.Components[c.Root] = c
 	}
-	for _, entry := range context.Imports {
+	for _, entry := range imports {
 		used += 1 + len(entry.Targets)
 		if used > limit {
 			return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
@@ -361,32 +382,13 @@ func compileResolution(context ResolutionContext, limit int) (ir.ResolutionConte
 		}
 		out.Imports[key] = ir.ImportResolution{Targets: targets, Confidence: ir.Confidence(entry.Confidence), Basis: entry.Basis}
 	}
-	if used > limit {
-		return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
-	}
-	var err error
-	if project := context.TypeScriptProject; project != nil {
-		if context.TypeScriptProvider != nil {
-			return out, fmt.Errorf("TypeScriptProject cannot be combined with TypeScriptProvider")
-		}
-		if d := context.TypeScriptDeclarations; d != nil && d.Root != "" && d.Root != "." {
-			return out, fmt.Errorf("TypeScriptProject requires a project-wide declaration scope")
-		}
-		var cost int
-		out.TypeScriptProject, cost, err = ecmascript.CopyProject(project, limit-used)
-		if err != nil {
-			return out, err
-		}
-		used += cost
-	}
-	out.TypeScriptDeclarations, err = ecmascript.CopyDeclarations(context.TypeScriptDeclarations, limit-used)
-	return out, err
+	return out, nil
 }
 
-// SetResolutionContext replaces repository knowledge before the next Build.
-// It copies all input collections; previously published graphs remain unchanged.
-func (b *Builder) SetResolutionContext(context ResolutionContext) error {
-	resolution, err := compileResolution(context, b.opts.MaxEvidence)
+// SetInputs replaces all component and import evidence for the next Build.
+// An invalid update leaves the previous inputs and published graph intact.
+func (b *Builder) SetInputs(components []Component, imports []ImportResolution) error {
+	resolution, err := compileResolution(components, imports, b.opts.MaxEvidence)
 	if err != nil {
 		return err
 	}

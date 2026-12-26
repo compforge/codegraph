@@ -44,7 +44,7 @@ func TestCaseOracles(t *testing.T) {
 			switch language {
 			case "go":
 				o, docs, _, err = oracle.LoadGo(ctx, root, ".", "nested", "peer")
-				opts.ResolutionContext.GoModules = map[string]string{".": "example.org/root", "nested": "example.org/root/child", "peer": "example.org/peer"}
+				opts.Components = []cg.Component{{Root: ".", GoModule: "example.org/root"}, {Root: "nested", GoModule: "example.org/root/child"}, {Root: "peer", GoModule: "example.org/peer"}}
 			case "python":
 				o, docs, _, _, err = loadPythonOracle(ctx, root, ".", filepath.Join("testdata", language, "bindings.json"))
 			default:

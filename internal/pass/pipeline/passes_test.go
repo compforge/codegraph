@@ -1197,14 +1197,14 @@ export function run(callback:Handler, task:Task) {
 	t.Fatal("inference pass missing")
 }
 
-func inferDeclarationContext(t *testing.T, src string, env *pkg.TypeScriptDeclarations) *compilation {
+func inferDeclarationContext(t *testing.T, src, root string, env *pkg.TypeScriptDeclarations) *compilation {
 	t.Helper()
 	f, err := frontend.Extract(t.Context(), "use.ts", []byte(src), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f})
-	scope.Resolution.TypeScriptDeclarations = env
+	scope.Resolution.Components = map[string]pkg.Component{root: {Root: root, TypeScriptDeclarations: env}}
 	input, _ := language.Prepare(scope, ir.AnalysisPlan{})
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
@@ -1224,7 +1224,7 @@ func inferDeclarationContext(t *testing.T, src string, env *pkg.TypeScriptDeclar
 func TestIndexedDeclarationOperand(t *testing.T) {
 	const src = `class Source {send(text:string){}}
 export function run(owner:Source){select(owner,"send").handle(value=>value.trim())}`
-	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
 		Globals: map[string]pkg.DeclarationBinding{"select": {Value: "?", Call: "channel", IndexedResult: true}},
 		Types: map[string]pkg.DeclarationMembers{"channel": {
 			Methods:    map[string]string{"handle": "this"},
@@ -1262,7 +1262,7 @@ export function run(owner:Source){select(owner,"send").handle(value=>value.trim(
 // +link=component://docs/languages.md#声明环境
 func TestDeclarationCallbackInputs(t *testing.T) {
 	const src = "start({ run: input => input?.trim() })"
-	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
 		Globals: map[string]pkg.DeclarationBinding{"start": {Call: "?", Parameters: []pkg.DeclarationParameter{{Type: "task"}}}},
 		Types: map[string]pkg.DeclarationMembers{"task": {
 			Methods:    map[string]string{"run": "?"},
@@ -1351,7 +1351,7 @@ export function custom(raw:string, JSON:Decoder) {
 // +link=component://docs/languages.md#声明环境
 func TestDeclarationReceiverInputs(t *testing.T) {
 	const src = "function run(p:Pair<Missing,string>){p.item.trim()}"
-	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
 		Globals: map[string]pkg.DeclarationBinding{"Pair": {Type: "pair"}},
 		Types:   map[string]pkg.DeclarationMembers{"pair": {Properties: map[string]string{"item": "?"}, ReceiverResults: map[string]pkg.DeclarationProjection{"item": {TypeParameter: 2}}}},
 	})
@@ -1432,7 +1432,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 		t.Fatalf("compiler units: %v", units)
 	}
 	calls := 0
-	c.Scope.Resolution.TypeScriptProvider = func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+	c.Scope.Resolution.Components = map[string]pkg.Component{".": {Root: ".", TypeScriptProvider: func(ctx context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 		calls++
 		sources := project.Sources
 		if len(sources) != 3 || sources["a.ts"] != local || sources["b.tsx"] != source || sources["unrelated.js"] != "obj.trim()" || len(sites) != 4 {
@@ -1467,7 +1467,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 			out[s] = pkg.ReceiverType{Builtin: "number"}
 		}
 		return out, nil
-	}
+	}}}
 	for _, step := range c.passes() {
 		if err := step.run(t.Context()); err != nil {
 			t.Fatal(err)
@@ -1556,7 +1556,7 @@ func TestTypeScriptContractBatch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			c := startProgram(t, map[string]string{"api.ts": api, "use.tsx": src})
 			calls := 0
-			c.Scope.Resolution.TypeScriptProvider = func(_ context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+			c.Scope.Resolution.Components = map[string]pkg.Component{".": {Root: ".", TypeScriptProvider: func(_ context.Context, project pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 				calls++
 				if len(sites) != 2 || len(project.Sources) != 2 {
 					t.Fatalf("unexpected batch %v", sites)
@@ -1584,7 +1584,7 @@ func TestTypeScriptContractBatch(t *testing.T) {
 					}
 				}
 				return out, nil
-			}
+			}}}
 			for _, step := range c.passes() {
 				if err := step.run(t.Context()); err != nil {
 					t.Fatal(step.name, err)

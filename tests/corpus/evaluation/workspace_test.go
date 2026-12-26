@@ -66,12 +66,12 @@ func workspaceEntries(root, profile string, docs []cg.Document) (map[string]stri
 	return owners, entries, nil
 }
 
-func workspaceResolution(entries map[string]string, facts []cg.Facts) cg.ResolutionContext {
-	var rc cg.ResolutionContext
+func workspaceResolution(entries map[string]string, facts []cg.Facts) []cg.ImportResolution {
+	var rc []cg.ImportResolution
 	for _, f := range facts {
 		for _, imp := range f.Imports {
 			if target := entries[imp.Path]; target != "" && !imp.Dynamic {
-				rc.Imports = append(rc.Imports, cg.ImportResolution{Document: f.Path, Import: imp, Targets: []string{target}, Confidence: cg.Exact, Basis: "workspace_manifest"})
+				rc = append(rc, cg.ImportResolution{Document: f.Path, Import: imp, Targets: []string{target}, Confidence: cg.Exact, Basis: "workspace_manifest"})
 			}
 		}
 	}
@@ -79,8 +79,8 @@ func workspaceResolution(entries map[string]string, facts []cg.Facts) cg.Resolut
 }
 
 // Rebind the same admitted documents, including any local extraction failures.
-func observeWorkspace(ctx context.Context, b *cg.Builder, a observed, rc cg.ResolutionContext) (observed, error) {
-	if err := b.SetResolutionContext(rc); err != nil {
+func observeWorkspace(ctx context.Context, b *cg.Builder, a observed, rc []cg.ImportResolution) (observed, error) {
+	if err := b.SetInputs(nil, rc); err != nil {
 		return observed{}, err
 	}
 	g, report, err := b.Build(ctx)

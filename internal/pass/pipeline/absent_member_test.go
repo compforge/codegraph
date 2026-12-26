@@ -70,13 +70,13 @@ export interface Incomplete extends MissingBase {}`
 			c.Plan.DemandDriven = demand
 			calls := 0
 			if custom {
-				c.Scope.Resolution.TypeScriptProvider = func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+				c.Scope.Resolution.Components = map[string]pkg.Component{".": {Root: ".", TypeScriptProvider: func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 					calls++
 					if len(sites) != 3 {
 						t.Fatalf("unexpected custom queries: %v", sites)
 					}
 					return nil, nil
-				}
+				}}}
 			}
 			for _, step := range c.passes() {
 				if err := step.run(t.Context()); err != nil {

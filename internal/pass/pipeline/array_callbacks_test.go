@@ -171,7 +171,7 @@ func TestDeclarationCollectionOperands(t *testing.T) {
   rows.forEach((item, key) => item.label.trim() + key.trim());
   [...rows.values()].map(entry => entry.label.trim())
 }`
-	c := inferDeclarationContext(t, src, &pkg.TypeScriptDeclarations{
+	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
 		Globals: map[string]pkg.DeclarationBinding{"load": {Call: "Promise<Map<string,row>>"}},
 		Types:   map[string]pkg.DeclarationMembers{"row": {Properties: map[string]string{"label": "string"}}},
 	})

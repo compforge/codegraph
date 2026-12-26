@@ -90,7 +90,7 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 
 ## Go
 
-同目录同 package 名的源码贡献 Package；提供 go.mod 或 ModulePath / GoModules 时，Module
+同目录同 package 名的源码贡献 Package；提供 go.mod 或 ModulePath / Component.GoModule 时，Module
 通过 contains 组织所辖 Package。最具体模块根决定归属，目录嵌套不推导父子包或父子模块。
 
 ### 声明与组织
@@ -862,8 +862,9 @@ var env tsgo.Environment
 if err := json.Unmarshal(data, &env); err != nil {
     return err
 }
-opts.ResolutionContext.TypeScriptDeclarations = &env.Declarations
-opts.ResolutionContext.TypeScriptProject = &env.Project
+opts.Components = []codegraph.Component{{
+    Root: "app", TypeScriptDeclarations: &env.Declarations, TypeScriptLibrary: &env.Project,
+}}
 ```
 
 - 生成器只打包声明编译实际读取的安装目录内的声明文件和包清单。应用源码只用于选择入口。
@@ -874,17 +875,17 @@ opts.ResolutionContext.TypeScriptProject = &env.Project
   项目有自定义 `typeRoots` 或未列出 `types` 时，不为整组项目推断公共类型包。
   如需不同的全局类型环境，请分别生成并使用。
 - 源码、仓内清单和显式导入决定仍由构图方提供。[仓内入口](compiler.md#编译器提供的接收者类型)随每轮构建重算。
-  生成器不会复制完整的 `tsconfig`。虚拟项目对整个构建生效，与之配套的摘要必须使用空的 `Root` 或 `.`。
+  生成器不会复制完整的 `tsconfig`。同一组件的库和摘要共享组件根。
 
-`TypeScriptProject` 为内置 checker 提供已选中的声明和包清单。`Files` 只接受相对路径的
+`TypeScriptLibrary` 为内置 checker 提供已选中的声明和包清单。`Files` 只接受相对路径的
 `.d.ts`、`.d.mts`、`.d.cts` 和 `package.json`。`Roots` 必须指向其中的声明。
 每个文件、根入口、路径映射及其目标与声明摘要共用 `MaxEvidence` 预算。
 这些材料只用于证明符号来源与类型，图中只发布接纳的 Document 和仓内依赖。
 第三方调用不会创建外部图端点，证据不足的调用保留诊断。
 [联合分析测试](../semantics/typescript/tsgo/project_test.go)同时核对外部成员、仓内属性读取、跨文件调用和同名变量遮蔽。
-自定义 `TypeScriptProvider` 自行管理输入，不能与 `TypeScriptProject` 同时指定。
+自定义 `TypeScriptProvider` 自行管理输入，不能与 `TypeScriptLibrary` 同时指定。
 
-**重载解析。** 需要完整参数类型或泛型约束时，通过 `TypeScriptProject` 给 checker 提供声明文件。
+**重载解析。** 需要完整参数类型或泛型约束时，通过 `TypeScriptLibrary` 给 checker 提供声明文件。
 只传 `TypeScriptDeclarations` 时，默认适配器把支持的摘要签名按记录顺序写入本轮虚拟声明，由 checker 选择签名并实例化。
 摘要只保留部分输入约束。推导结果说明调用成立时可能返回什么，无法证明实参满足原声明的全部要求。
 见[声明文件测试](../semantics/typescript/tsgo/provider_test.go)和[摘要测试](../tests/semantics/declaration_environment_test.go)。
@@ -896,12 +897,11 @@ var env codegraph.TypeScriptDeclarations
 if err := json.Unmarshal(data, &env); err != nil {
     return err
 }
-env.Root = "app"
-opts.ResolutionContext.TypeScriptDeclarations = &env
+opts.Components = []codegraph.Component{{Root: "app", TypeScriptDeclarations: &env}}
 ```
 
-`Root` 限定可引入这些声明的 TS / TSX 文档目录，留空或填 `.` 表示整个快照。
-`NewBuilder` 和 `SetResolutionContext` 交给[适配器](../internal/language/adapters/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
+`Root` 限定可引入这些声明的 TS / TSX 文档目录，`.` 覆盖没有更深组件的路径。
+`NewBuilder` 和 `SetInputs` 交给[适配器](../internal/language/adapters/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
 `MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
 显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
 
@@ -957,7 +957,7 @@ SDK 的路径映射对整个 Program 生效，无法按导入文件限定摘要�
 同样的限制适用于 Promise 内部的值。使用新摘要前请先将读取方升级至 1.13.54 或更高版本。
 旧摘要仍可读取，重新生成后才能获得新增的类型信息。
 
-传入 `TypeScriptProject` 时，默认 checker 按源码位置区分全局名称的值、类型与命名空间。
+传入 `TypeScriptLibrary` 时，默认 checker 按源码位置区分全局名称的值、类型与命名空间。
 只有声明全部来自传入的依赖文件，且没有仓内绑定时，才将该名称标为外部来源。
 多个声明文件可以用 `var` 声明同一全局对象并扩展同名 namespace，前提是各处注解解析到同一个对象类型。
 类型冲突、局部遮蔽和缺失成员保留各自的绑定结果。单一外部可选属性可以证明读取来源，

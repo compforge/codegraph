@@ -20,12 +20,10 @@ export function unknown(expect:any) { expect(0).not.equal(2) }`
 export declare function expect<T>(actual:T): Match<T>`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		project := tsgo.Project{Files: map[string]string{"checks/index.d.ts": lib}}
-		opts := cg.Options{Level: level, ResolutionContext: cg.ResolutionContext{
-			TypeScriptProject: &project,
+		opts := cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project,
 			TypeScriptDeclarations: &cg.TypeScriptDeclarations{Modules: map[string]map[string]cg.DeclarationBinding{
 				"checks": {"expect": {Value: "?", Call: "?"}},
-			}},
-		}}
+			}}}}}
 		b, err := cg.NewBuilder("snapshot", opts)
 		if err != nil {
 			t.Fatal(err)
@@ -82,19 +80,19 @@ export function run(): Row { return {id: 1} }`)},
 }
 
 func TestProjectInputs(t *testing.T) {
-	p := &cg.TypeScriptProject{Files: map[string]string{"lib/index.d.ts": "export {}"}}
-	for _, rc := range []cg.ResolutionContext{
-		{TypeScriptProject: &cg.TypeScriptProject{Files: map[string]string{"lib/index.ts": "export {}"}}},
-		{TypeScriptProject: &cg.TypeScriptProject{Files: map[string]string{"../app.d.ts": "export {}"}}},
-		{TypeScriptProject: &cg.TypeScriptProject{Roots: []string{"missing.d.ts"}}},
-		{TypeScriptProject: p, TypeScriptProvider: tsgo.New(*p)},
-		{TypeScriptProject: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Root: "app"}},
+	p := &cg.TypeScriptLibrary{Files: map[string]string{"lib/index.d.ts": "export {}"}}
+	for _, rc := range []cg.Component{
+		{Root: ".", TypeScriptLibrary: &cg.TypeScriptLibrary{Files: map[string]string{"lib/index.ts": "export {}"}}},
+		{Root: ".", TypeScriptLibrary: &cg.TypeScriptLibrary{Files: map[string]string{"../app.d.ts": "export {}"}}},
+		{Root: ".", TypeScriptLibrary: &cg.TypeScriptLibrary{Roots: []string{"missing.d.ts"}}},
+		{Root: ".", TypeScriptLibrary: p, TypeScriptProvider: tsgo.New(*p)},
+		{Root: "../app", TypeScriptLibrary: p},
 	} {
-		if _, err := cg.NewBuilder("invalid", cg.Options{ResolutionContext: rc}); err == nil {
+		if _, err := cg.NewBuilder("invalid", cg.Options{Components: []cg.Component{rc}}); err == nil {
 			t.Fatal("accepted invalid project", rc)
 		}
 	}
-	opts := cg.Options{MaxEvidence: 1, ResolutionContext: cg.ResolutionContext{TypeScriptProject: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Globals: map[string]cg.DeclarationBinding{"runtime": {Value: "?"}}}}}
+	opts := cg.Options{MaxEvidence: 2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Globals: map[string]cg.DeclarationBinding{"runtime": {Value: "?"}}}}}}
 	if _, err := cg.NewBuilder("budget", opts); !errors.Is(err, cg.ErrBuildBudget) {
 		t.Fatal(err)
 	}
@@ -116,7 +114,7 @@ func TestDependencyPropertyOrigins(t *testing.T) {
 export function shadow(runtime: any) { return runtime.settings }
 declare const mixed: Settings | { label?: number }
 mixed.label`
-	project := cg.TypeScriptProject{
+	project := cg.TypeScriptLibrary{
 		Files: map[string]string{
 			"env/globals.d.ts": `interface Settings { label?: string; notify?: () => void }
 interface Runtime { settings: Settings }
@@ -131,7 +129,7 @@ declare global {
 		}, Roots: []string{"env/globals.d.ts", "env/extensions.d.ts"},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, ResolutionContext: cg.ResolutionContext{TypeScriptProject: &project}})
+		g, report, err := cg.Build(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,11 +170,11 @@ export type Unit = RuntimeInfo
 export const wrong = RuntimeInfo
 export const missing = unknownID
 export function run(buildID: number) { return buildID }`
-	p := &cg.TypeScriptProject{
+	p := &cg.TypeScriptLibrary{
 		Files: map[string]string{"env/index.d.ts": "declare const buildID: string; interface RuntimeInfo { label: string }"},
 		Roots: []string{"env/index.d.ts"},
 	}
-	_, report, err := cg.Build(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, ResolutionContext: cg.ResolutionContext{TypeScriptProject: p}})
+	_, report, err := cg.Build(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,5 +186,47 @@ export function run(buildID: number) { return buildID }`
 	}
 	if !slices.Equal(gaps, []string{"RuntimeInfo", "unknownID"}) {
 		t.Fatalf("unexpected name gaps: %+v", report.Diagnostics)
+	}
+}
+
+// +case=Nested components may resolve the same global to different types
+// while retaining calls into an imported repository document.
+// +link=component://docs/build.md
+func TestComponentLibraries(t *testing.T) {
+	component := func(root, result string) cg.Component {
+		return cg.Component{Root: root, TypeScriptLibrary: &cg.TypeScriptLibrary{
+			Files: map[string]string{"env.d.ts": "declare function read(): " + result},
+			Roots: []string{"env.d.ts"},
+		}}
+	}
+	docs := []cg.Document{
+		{Path: "model.ts", Content: []byte("export function shared() {return 1}")},
+		{Path: "app/a.ts", Content: []byte(`import {shared} from "../model"; shared(); read().trim(); read().toFixed()`)},
+		{Path: "app/nested/b.ts", Content: []byte(`import {shared} from "../../model"; shared(); read().trim(); read().toFixed()`)},
+	}
+	for _, components := range [][]cg.Component{
+		{component("app", "string"), component("app/nested", "number")},
+		{component("app/nested", "number"), component("app", "string")},
+	} {
+		g, report, err := cg.Build(t.Context(), "roots", docs, cg.Options{Components: components})
+		if err != nil {
+			t.Fatal(err)
+		}
+		missing := map[string]string{"app/a.ts": "toFixed", "app/nested/b.ts": "trim"}
+		for _, d := range report.Diagnostics {
+			if d.Message == "trim" || d.Message == "toFixed" {
+				if missing[d.Location.Path] != d.Message {
+					t.Errorf("wrong library: %+v", d)
+				}
+				delete(missing, d.Location.Path)
+			}
+		}
+		if len(missing) != 0 {
+			t.Errorf("missing diagnostics %v: %+v", missing, report.Diagnostics)
+		}
+		targets := g.Find("model.ts", cg.Function, "shared")
+		if len(targets) != 1 || len(g.RelationsTo(targets[0].ID, cg.Calls)) != 2 || len(report.Documents) != len(docs) {
+			t.Fatalf("lost source calls or admitted a library: %+v", report)
+		}
 	}
 }

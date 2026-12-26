@@ -8,7 +8,9 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-type TypeScriptProject = pkg.TypeScriptProject
+// Component supplies the analysis inputs for a repository-relative root.
+type Component = pkg.Component
+type TypeScriptLibrary = pkg.TypeScriptLibrary
 type TypeScriptDeclarations = pkg.TypeScriptDeclarations
 type DeclarationMembers = pkg.DeclarationMembers
 type DeclarationProjection = pkg.DeclarationProjection

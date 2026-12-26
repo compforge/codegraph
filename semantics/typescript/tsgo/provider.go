@@ -9,7 +9,7 @@ import (
 )
 
 // Environment is the JSON output of declarations.mjs --environment.
-// Pass both fields to ResolutionContext to retain the built-in checker's
+// Pass both fields to the owning Component to retain the built-in checker's
 // repository property and call analysis.
 // +link=component://docs/languages.md#声明环境
 type Environment struct {
@@ -18,7 +18,7 @@ type Environment struct {
 }
 
 // Project is the virtual dependency tree consumed by the TypeScript checker.
-type Project = pkg.TypeScriptProject
+type Project = pkg.TypeScriptLibrary
 
 // New freezes the supplied environment. Each invocation builds a new program
 // from the admitted JS, TS and TSX sources and the SDK's embedded ES2023 library.

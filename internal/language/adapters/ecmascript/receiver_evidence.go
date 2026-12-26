@@ -20,9 +20,29 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
 		return err
 	}
+	// Keep the snapshot available for imported sources. Only owned paths are
+	// checker roots and query sites, so sibling scripts cannot add ambient names.
+	groups := map[string][]string{}
+	var roots []string
+	for _, name := range paths {
+		root := g.Scope.Resolution.Owner(name).Root
+		if groups[root] == nil {
+			roots = append(roots, root)
+		}
+		groups[root] = append(groups[root], name)
+	}
+	for _, root := range roots {
+		if err := componentMembers(ctx, g, groups[root], paths, g.Scope.Resolution.Components[root], limit, rules); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string, component pkg.Component, limit int, rules module.Rules) error {
 	var sites []pkg.MemberSite
 	var propertyUses map[pkg.MemberSite]pkg.RelationKind
-	if g.Scope.Resolution.TypeScriptProvider == nil {
+	if component.TypeScriptProvider == nil {
 		propertyUses = map[pkg.MemberSite]pkg.RelationKind{}
 	}
 	for _, path := range paths {
@@ -54,7 +74,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 			}
 		}
 	}
-	if g.Plan.DemandDriven && g.Scope.Resolution.TypeScriptProvider == nil {
+	if g.Plan.DemandDriven && component.TypeScriptProvider == nil {
 		var err error
 		sites, err = appendOperandSelectors(ctx, g, paths, sites)
 		if err != nil {
@@ -65,14 +85,14 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if err != nil {
 		return err
 	}
-	batch := tsprogram.Batch{Charge: g.Values.Charge}
-	if g.Scope.Resolution.TypeScriptProvider == nil && g.Scope.Resolution.TypeScriptProject != nil {
+	batch := tsprogram.Batch{Charge: g.Values.Charge, SourceRoots: paths}
+	if component.TypeScriptProvider == nil && component.TypeScriptLibrary != nil {
 		batch.Names = make(map[pkg.Location]tsprogram.NameUse)
 		for i, b := range g.Bindings {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if b.State != ir.Unresolved || b.Basis != "" {
+			if b.State != ir.Unresolved || b.Basis != "" || g.Scope.Resolution.Owner(b.Path).Root != component.Root {
 				continue
 			}
 			file := g.Scope.Files[b.Path]
@@ -95,11 +115,11 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	}
 	operands := make(receiverOperands)
 	project := pkg.ReceiverProject{
-		Sources:   make(map[string]string, len(paths)),
+		Sources:   make(map[string]string, len(sources)),
 		Imports:   make(map[string]map[string]string),
 		Workspace: make(map[string]string),
 	}
-	for _, path := range paths {
+	for _, path := range sources {
 		f := g.Scope.Files[path]
 		project.Sources[path] = string(f.Source)
 		for _, imp := range f.Imports {
@@ -117,7 +137,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 				target = resolution.Targets[0]
 				if resolution.ProjectWide {
 					project.Workspace[imp.Path] = target
-				} else if g.Scope.Resolution.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
+				} else if component.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
 					!strings.HasPrefix(imp.Path, "/") && !strings.ContainsAny(imp.Path, "*:\\") && g.Scope.Files[target].Path != "" {
 					// An explicit bare import constrains just this occurrence.
 					batch.BindImport(path, imp.End, imp.Path, "/src/"+target)
@@ -129,7 +149,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 			targets[imp.Path] = target
 		}
 	}
-	provider := g.Scope.Resolution.TypeScriptProvider
+	provider := component.TypeScriptProvider
 	queries := slices.Clone(sites)
 	for _, m := range methods {
 		queries = append(queries, m.site)
@@ -139,7 +159,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 		results, err = provider(ctx, project, queries)
 	} else {
 		batch.ExternalImports = map[pkg.Location]bool{}
-		for _, path := range paths {
+		for _, path := range sources {
 			f := g.Scope.Files[path]
 			external := g.Scope.Resolution.External[path]
 			if f.Language == "javascript" || external == nil {
@@ -171,7 +191,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 				}
 			}
 		}
-		sdk, prepErr := declarationProject(ctx, g, paths, &batch)
+		sdk, prepErr := declarationProject(ctx, g, paths, component, &batch)
 		if prepErr != nil {
 			return prepErr
 		}
@@ -189,7 +209,7 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 	if len(sites) == 0 {
 		return ctx.Err()
 	}
-	targets, err := indexSourceMembers(ctx, g, paths, results, &batch)
+	targets, err := indexSourceMembers(ctx, g, sources, results, &batch)
 	if err != nil {
 		return err
 	}
