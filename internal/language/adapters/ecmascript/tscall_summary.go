@@ -22,6 +22,11 @@ import (
 // current program. The SDK path map cannot express per-document scope.
 // +link=component://docs/languages.md#声明环境
 func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch *tsprogram.Batch) (tsprogram.Project, error) {
+	// Native declarations supply checker input only. Keep the same batch for
+	// repository properties, projections and explicit per-import decisions.
+	if project := g.Scope.Resolution.TypeScriptProject; project != nil {
+		return tsprogram.Project(*project), nil
+	}
 	var project tsprogram.Project
 	d := g.Scope.Resolution.TypeScriptDeclarations
 	if d == nil || len(d.Modules)+len(d.Globals) == 0 {

@@ -300,8 +300,11 @@ func defaults(o *Options) error {
 // loads files: only supplied Facts can become graph endpoints. Omitted imports
 // use language defaults; an explicit empty Targets list means known unresolved.
 type ResolutionContext struct {
+	// TypeScriptProject supplies a virtual library to the built-in checker.
+	// TypeScriptDeclarations, when present, supplies the binder's public names.
+	TypeScriptProject *TypeScriptProject
 	// TypeScriptProvider overrides the default in-memory TS/TSX checker.
-	// Use semantics/typescript/tsgo.New with an explicit virtual project.
+	// A custom provider owns its inputs and cannot be combined with TypeScriptProject.
 	TypeScriptProvider pkg.ReceiverProvider `json:"-"`
 	// TypeScriptDeclarations supplies opt-in external evidence for TS and TSX.
 	TypeScriptDeclarations *TypeScriptDeclarations
@@ -362,6 +365,20 @@ func compileResolution(context ResolutionContext, limit int) (ir.ResolutionConte
 		return out, fmt.Errorf("%w: resolution context", ErrBuildBudget)
 	}
 	var err error
+	if project := context.TypeScriptProject; project != nil {
+		if context.TypeScriptProvider != nil {
+			return out, fmt.Errorf("TypeScriptProject cannot be combined with TypeScriptProvider")
+		}
+		if d := context.TypeScriptDeclarations; d != nil && d.Root != "" && d.Root != "." {
+			return out, fmt.Errorf("TypeScriptProject requires a project-wide declaration scope")
+		}
+		var cost int
+		out.TypeScriptProject, cost, err = ecmascript.CopyProject(project, limit-used)
+		if err != nil {
+			return out, err
+		}
+		used += cost
+	}
 	out.TypeScriptDeclarations, err = ecmascript.CopyDeclarations(context.TypeScriptDeclarations, limit-used)
 	return out, err
 }

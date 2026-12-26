@@ -851,7 +851,7 @@ if err := json.Unmarshal(data, &env); err != nil {
     return err
 }
 opts.ResolutionContext.TypeScriptDeclarations = &env.Declarations
-opts.ResolutionContext.TypeScriptProvider = tsgo.New(env.Project)
+opts.ResolutionContext.TypeScriptProject = &env.Project
 ```
 
 - 生成器只打包声明编译实际读取的安装目录内的声明文件和包清单。应用源码只用于选择入口。
@@ -862,9 +862,17 @@ opts.ResolutionContext.TypeScriptProvider = tsgo.New(env.Project)
   项目有自定义 `typeRoots` 或未列出 `types` 时，不为整组项目推断公共类型包。
   如需不同的全局类型环境，请分别生成并使用。
 - 源码、仓内清单和显式导入决定仍由构图方提供。[仓内入口](compiler.md#编译器提供的接收者类型)随每轮构建重算。
-  生成器不会复制完整的 `tsconfig`。checker 对整个构建生效，下面的 `Root` 只限定声明摘要。
+  生成器不会复制完整的 `tsconfig`。虚拟项目对整个构建生效，与之配套的摘要必须使用空的 `Root` 或 `.`。
 
-**重载解析。** 需要完整参数类型或泛型约束时，通过 `tsgo.New(env.Project)` 给 checker 提供声明文件。
+`TypeScriptProject` 为内置 checker 提供已选中的声明和包清单。`Files` 只接受相对路径的
+`.d.ts`、`.d.mts`、`.d.cts` 和 `package.json`。`Roots` 必须指向其中的声明。
+每个文件、根入口、路径映射及其目标与声明摘要共用 `MaxEvidence` 预算。
+这些材料只用于证明符号来源与类型，图中只发布接纳的 Document 和仓内依赖。
+第三方调用不会创建外部图端点，证据不足的调用保留诊断。
+[联合分析测试](../semantics/typescript/tsgo/project_test.go)同时核对外部成员、仓内属性读取、跨文件调用和同名变量遮蔽。
+自定义 `TypeScriptProvider` 自行管理输入，不能与 `TypeScriptProject` 同时指定。
+
+**重载解析。** 需要完整参数类型或泛型约束时，通过 `TypeScriptProject` 给 checker 提供声明文件。
 只传 `TypeScriptDeclarations` 时，默认适配器把支持的摘要签名按记录顺序写入本轮虚拟声明，由 checker 选择签名并实例化。
 摘要只保留部分输入约束。推导结果说明调用成立时可能返回什么，无法证明实参满足原声明的全部要求。
 见[声明文件测试](../semantics/typescript/tsgo/provider_test.go)和[摘要测试](../tests/semantics/declaration_environment_test.go)。

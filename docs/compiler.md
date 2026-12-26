@@ -286,14 +286,14 @@ TypeScript 和 TSX 的[方法契约](languages.md#方法契约)候选也进入�
 也可以直接提供虚拟项目。
 
 ```go
-// import "github.com/compforge/codegraph/semantics/typescript/tsgo"
-opts.ResolutionContext.TypeScriptProvider = tsgo.New(tsgo.Project{
+// import "github.com/compforge/codegraph"
+opts.ResolutionContext.TypeScriptProject = &codegraph.TypeScriptProject{
     Files: map[string]string{"models/index.d.ts": "export declare function read(): number"},
     Paths: map[string][]string{"@models": {"../node_modules/models/index.d.ts"}},
-})
+}
 ```
 
-`tsgo.New` 复制配置。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
+Builder 接收配置时复制声明项目。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
 `/src`，合用一个启用 `allowJs` 的单线程 Program。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
 两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
 
