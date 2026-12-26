@@ -144,12 +144,15 @@ Run `make test-cases` to check small source projects with the public graph API.
 Use `make test-cases CASE=go/calls` to focus on one feature. See the
 [case guide](tests/cases/README.md) for examples and the assertion format.
 
-## Evaluate coverage
+Use `make test-case-oracles` to compare the four alias and shadowing cases with compiler answers.
+Run `make setup-typescript-corpus` before the first compiler check.
 
-Run `make setup-typescript-corpus` once, then `make eval` to compare pinned Go, Python and TypeScript
+## Evaluate real projects
+
+Run `make eval` to compare pinned Go, Python and TypeScript
 repositories with independent language references. The scorecard separates symbols, call/reference
 targets and namespace organization, retaining missing and unassessed facts. See
-[corpus evaluation](docs/corpus.md) for prerequisites, metrics and evidence.
+[project configuration](tests/corpus/README.md) and [corpus evaluation](docs/corpus.md) for prerequisites, metrics and evidence.
 
 ## Further reading
 

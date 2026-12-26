@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/compforge/codegraph v0.0.0
+	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/mod v0.43.0
 	golang.org/x/tools v0.53.0
 )
@@ -19,7 +20,6 @@ require (
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
-	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/tamnd/gopy v0.12.3 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	golang.org/x/exp v0.0.0-20240506185415-9bf2ced13842 // indirect

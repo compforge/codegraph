@@ -1,0 +1,4 @@
+repository = "https://github.com/compforge/agentue"
+commit = "07742f0f3822e73646d49b9b46ca21dcac727a3b"
+archiveSHA256 = "bfd21c8807268bbb44ea2f0ec3986159de3c9cc37dbc2e6f72d94c7eabbf3442"
+sourceRoot = "sdks/python/src/agentue"

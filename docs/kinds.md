@@ -137,4 +137,4 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。兼容常量 `Reference` 和 `References` 不在[公共词表](../pkg/kinds.go)中。
 
 [依赖覆盖](corpus.md#依赖覆盖)按使用位置和目标检验绑定，具体角色由[语义用例](../tests/semantics)核对。
-历史测量见[源码使用关系的固定基线验证](../tests/corpus/occurrence-baseline.md)。
+历史测量见[源码使用关系的固定基线验证](../tests/corpus/history/occurrence-baseline.md)。

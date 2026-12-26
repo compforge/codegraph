@@ -2,11 +2,11 @@
 
 首个语料为 [compforge/doctor](https://github.com/compforge/doctor)。它包含 CLI、Plugin SDK、
 Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、类成员、泛型及异步调用。
-固定 commit 和压缩包 SHA-256 见 [repos.json](../../tests/corpus/typescript/repos.json)，
-源码范围见 [doctor.json](../../tests/corpus/typescript/doctor.json)。首次测量见
-[测量记录](../../tests/corpus/typescript/first-run.md)，循环与 catch 声明修复的复测见
-[控制语句绑定复测](../../tests/corpus/typescript/control-bindings.md)，剩余声明缺口的修复见
-[生成器与私有方法声明复测](../../tests/corpus/typescript/callable-declarations.md)。
+固定 commit 和压缩包 SHA-256 见 [project.toml](../../tests/corpus/projects/typescript/doctor/project.toml)，
+源码范围见 [profile.json](../../tests/corpus/projects/typescript/doctor/profile.json)。首次测量见
+[测量记录](../../tests/corpus/history/typescript/first-run.md)，循环与 catch 声明修复的复测见
+[控制语句绑定复测](../../tests/corpus/history/typescript/control-bindings.md)，剩余声明缺口的修复见
+[生成器与私有方法声明复测](../../tests/corpus/history/typescript/callable-declarations.md)。
 
 ## 成员目标
 

@@ -5,7 +5,7 @@ Python 评测把源码事实覆盖与目标绑定正确性分开测量。CPython
 
 ## 材料与参照
 
-`tests/corpus/python/repos.json` 固定 python-stdx 和 agentue 的 commit、源码压缩包 SHA-256 及源码根目录。
+[Python 项目目录](../../tests/corpus/projects/python/) 下的 `project.toml` 分别固定 python-stdx 和 agentue 的 commit、源码压缩包 SHA-256 及源码根目录。
 评测器复用公共语料下载和校验流程；输入清单记录仓库全部 `.py` 文件的摘要，以及是否属于指定源码根。
 测试、示例和其他根目录之外的源码保留为排除项。各仓库独立构图，外部依赖不加载为本仓库声明。
 
@@ -57,9 +57,9 @@ make test-python-corpus CORPUS_BASELINE_DIR=/path/to/reviewed-reports
 基线比较复用[公共机制](../corpus.md#回归与语料维护)。Python 脚本、契约测试、固定仓库清单和审定绑定
 共同进入评测器摘要。改动参照或扩大绑定清单后需要新建基线，不能将分母变化解释为解析质量变化。
 
-固定快照的首次测量与已核对缺口见[首轮记录](../../tests/corpus/python/first-run.md)。
+固定快照的首次测量与已核对缺口见[首轮记录](../../tests/corpus/history/python/first-run.md)。
 
-参数注解与遮蔽修复的同基线结果见[注解绑定复测](../../tests/corpus/python/annotation-bindings.md)。
+参数注解与遮蔽修复的同基线结果见[注解绑定复测](../../tests/corpus/history/python/annotation-bindings.md)。
 
 组织身份、源码贡献、直接成员以及可由当前 profile 确定的源码模块导入，现由公共 corpus 评分器
 单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](../corpus.md)。

@@ -1,0 +1,19 @@
+description = "Resolve relative re-exports without crossing a local definition"
+
+[[relations]]
+source = "pkg/sub/main.py#entry"
+kind = "calls"
+expression = "run()"
+targets = ["pkg/impl.py#work"]
+
+[[relations]]
+source = "pkg/sub/main.py#entry"
+kind = "calls"
+expression = "alias()"
+targets = ["pkg/impl.py#work"]
+
+[[relations]]
+source = "pkg/sub/main.py#shadow"
+kind = "calls"
+expression = "alias()"
+targets = ["pkg/sub/main.py#shadow.alias"]

@@ -6,7 +6,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const require = createRequire(new URL("../../tests/corpus/typescript/package.json", import.meta.url));
+const require = createRequire(new URL("../../tests/corpus/oracle/typescript/package.json", import.meta.url));
 const ts = require("typescript");
 const declarationFile = /\.d\.[cm]?ts$/;
 
