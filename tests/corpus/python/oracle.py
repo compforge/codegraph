@@ -38,18 +38,6 @@ class Source:
             "end": self.offsets[node.end_lineno - 1] + node.end_col_offset,
         }
 
-    def definition_span(self, node: ast.AST) -> dict:
-        span = self.site(node)
-        # CPython omits trailing comments while concrete syntax ranges include
-        # them. Normalize only same-line trailing trivia using stdlib tokens.
-        for token in self.tokens:
-            if token.type == tokenize.COMMENT and token.start[0] == node.end_lineno:
-                comment = self.token_site(token)
-                between = self.text.encode("utf-8")[span["end"] : comment["start"]]
-                if comment["start"] >= span["end"] and not between.strip():
-                    span["end"] = comment["end"]
-        return span
-
     def token_site(self, token: tokenize.TokenInfo) -> dict:
         def offset(position: tuple[int, int]) -> int:
             row, col = position
@@ -152,9 +140,7 @@ def collect(root: Path, source_root: str) -> dict:
                 "name": name,
                 "kind": kind,
                 "nameSite": name_site,
-                "span": source.definition_span(node)
-                if supported
-                else source.site(node),
+                "span": source.site(node),
                 "supported": supported,
             }
             if not supported:

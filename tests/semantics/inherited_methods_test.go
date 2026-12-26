@@ -48,7 +48,7 @@ func TestInheritedMethodOverrideAndMultipleBases(t *testing.T) {
 		targets []string
 		basis   string
 	}{
-		{"class Base:\n    def run(self): pass\nclass Child(Base):\n    def run(self): pass\n    def entry(self): self.run()\n", []string{"Child.run"}, "lexical_receiver"},
+		{"class Base:\n    def run(self): pass\nclass Child(Base):\n    def run(self): pass\n    def entry(self): self.run()\n", []string{"Child.run"}, "receiver_binding"},
 		{"class A:\n    def run(self): pass\nclass B:\n    def run(self): pass\nclass Child(A,B):\n    def entry(self): self.run()\n", []string{"A.run", "B.run"}, "inherited_method"},
 		{"class Base:\n    def run(self): pass\nclass A(Base): pass\nclass B(Base): pass\nclass Child(A,B):\n    def entry(self): self.run()\n", []string{"Base.run"}, "inherited_method"},
 	} {

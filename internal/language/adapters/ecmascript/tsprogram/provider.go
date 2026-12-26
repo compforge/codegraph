@@ -685,6 +685,10 @@ func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*
 		}
 		d = root.Declarations[0]
 	}
+	return sourceMemberDeclaration(c, t, recv, d)
+}
+
+func sourceMemberDeclaration(c *checker.Checker, t *checker.Type, recv, d *ast.Node) (pkg.ReceiverType, bool) {
 	if ast.IsMethodSignatureDeclaration(d) && !ast.IsInterfaceDeclaration(d.Parent) {
 		return pkg.ReceiverType{}, false
 	}

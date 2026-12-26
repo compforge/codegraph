@@ -45,6 +45,24 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	roots := c.GetRootSymbols(property)
+	// +spec=A declared optional key can identify a read without proving
+	// presence. Keep this proof out of dispatch and synthetic union keys.
+	// +link=component://docs/languages.md#联合与交叉类型
+	if use == pkg.Reads && property.Flags&ast.SymbolFlagsOptional != 0 && property.CheckFlags&ast.CheckFlagsMapped == 0 &&
+		!t.IsUnion() && !t.IsIntersection() && len(roots) == 1 && len(roots[0].Declarations) == 1 {
+		d := roots[0].Declarations[0]
+		if (ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) && ast.HasQuestionToken(d) {
+			proof, ok := sourceMemberDeclaration(c, t, recv, d)
+			if !ok {
+				return nil, nil
+			}
+			proof, ok = origins.factoryProof(ctx, c, recv, proof)
+			if !ok {
+				return nil, nil
+			}
+			return []pkg.ReceiverType{proof}, nil
+		}
+	}
 	// The checker widens {item: value} | {} with a synthetic optional
 	// item: undefined. Keep the real key of a guarded read. A declared
 	// optional member or a write cannot use this evidence.
