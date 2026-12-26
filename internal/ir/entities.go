@@ -43,16 +43,15 @@ type BuildScope struct {
 	Resolution   ResolutionContext
 	Files        map[string]Facts
 	Names        []string
-	Module       string
 }
 
-func NewBuildScope(files map[string]Facts, module string) BuildScope {
+func NewBuildScope(files map[string]Facts) BuildScope {
 	names := make([]string, 0, len(files))
 	for p := range files {
 		names = append(names, p)
 	}
 	sort.Strings(names)
-	return BuildScope{Files: files, Names: names, Module: module}
+	return BuildScope{Files: files, Names: names}
 }
 
 // Index owns all entities and relation evidence for one build. Namespace views

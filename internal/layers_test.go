@@ -64,7 +64,7 @@ func permittedImport(from, dependency string) bool {
 	case "analysis":
 		return target == "analysis"
 	case "pass":
-		return from == "pass/pipeline" && (target == "analysis" || dependency == "pass" || dependency == "language/adapters")
+		return from == "pass/pipeline" && (target == "analysis" || dependency == "pass")
 	case "backend":
 		return from == "backend/emission" && dependency == "backend/selection"
 	}

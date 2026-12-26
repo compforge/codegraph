@@ -96,7 +96,7 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		f := ir.Facts{Path: "a.go", References: []ir.Reference{
 			{Name: "X"}, {Name: "X"}, {Name: "X", Kind: ir.CompositeKeyUse}, {Name: "X", Kind: ir.CompositeKeyUse},
 		}}
-		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 		g.Plan = Plan(level)
 		g.DiscoveryFor(f.Path).Rules.TypeOnlyDeclarations = true
 		local := ir.BindingTarget{Ref: ir.DeclarationRef(f.Path, 0), Confidence: ir.Constrained}

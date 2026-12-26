@@ -27,7 +27,7 @@ func TestSwitchDefinitions(t *testing.T) {
 	check := func(actions []ir.FlowAction, want map[ir.Span][]ir.Span) {
 		t.Helper()
 		f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: actions}}}
-		scope := ir.NewBuildScope(map[string]ir.Facts{"src": f}, "")
+		scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
 		paths := []string{"src"}
 		g := ir.NewGraph(scope, ir.Limits{FlowSteps: len(actions)})
 		var limit *ir.LimitError

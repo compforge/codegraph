@@ -13,10 +13,6 @@ import (
 // Project-wide compiler results belong to the current compilation's passes.
 type Extractor func(context.Context, ir.Facts, time.Duration) (ir.Facts, error)
 
-type Organizer interface {
-	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
-}
-
 type Capability struct {
 	Entrypoints                                                                           bool
 	Documentation                                                                         bool
@@ -25,7 +21,11 @@ type Capability struct {
 }
 type Adapter struct {
 	Extractor Extractor
-	Organizer Organizer
+	Organizer pass.Organizer
+	// Configure contributes project metadata even at O0. Prepare runs once
+	// per active unit with the complete snapshot and its owned paths.
+	Configure func(*ir.BuildScope, []string) []ir.Gap
+	Prepare   func(*ir.BuildScope, []string)
 	// Passes supplies optional snapshot analyses. Extraction and structure-only
 	// builds need no analysis state.
 	Passes func() pass.Plan

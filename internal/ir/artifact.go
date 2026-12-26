@@ -149,7 +149,7 @@ func DecodeView(ctx context.Context, dec *gob.Decoder) (View, error) {
 	return g.View(), nil
 }
 
-func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Graph, error) {
+func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -160,12 +160,12 @@ func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Graph, error) {
 	return data.restore(ctx)
 }
 
-func (d *graphRecord) restore(ctx context.Context) (*Graph, error) {
+func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 	x := &Index{
 		Files: make(map[string]Facts, len(d.Files)), Entities: make(map[Ref]Entity, len(d.Entities)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
 	}
-	g := Graph{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}
+	g := Result{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}
 	for i := range d.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, err

@@ -15,7 +15,7 @@ CodeGraph 负责限定本轮输入、合并证据、维护通用身份和索引�
 并完成跨文档链接。迁移一类事实时，用声明身份、源码位置、补料前后的绑定和后端图验证替代路径，随后移除重复规则和空置的调度点。
 
 **Semantic IR（语义中间表示）** 是语义分析与后端之间共享的程序表示。
-它以图组织声明、作用域、控制流、类型和绑定，因此也称 **Semantic Graph**。
+编译期间，`ir.Graph` 组织作用域、控制流、类型和绑定。分析完成后，`ir.Result` 中的索引、引用绑定、使用点和缺口构成可查询的语义结果。
 当前的[图后端](backend.md)从中选择有源码证据的关系，生成只读的公共 `Graph`。
 其中的 **Symbol Graph** 表达已发布声明之间的关系，Document Graph 和 Directory Graph
 把依赖聚合到文件和目录。材料不完整时，图后端仍能发布已知关系，并保留候选和诊断。
@@ -53,7 +53,7 @@ Coding RAG 可以从相关符号取回定义和调用上下文。传播范围、
 
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
 |---|---|---|
-| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../internal/ir/facts.go)，保留源码位置 |
+| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../internal/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
 | Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、推导并将依赖和导航记录写入 Semantic IR |
 | Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](ir.md#共享索引) `ir.View` |
 | Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端按发布策略选择实体，把已有依赖和导航记录转换为公共节点与关系 |
@@ -406,8 +406,10 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 同一快照的 Document（源码、清单、配置等）
     ↓ Frontend 提取单文件事实
 Facts + 本轮解析上下文
-    ↓ Semantic Analysis 按分析级别推导语义，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
-Semantic IR（ir.Graph）
+    ↓ Frontend 按适配器准备快照与编译单元
+pass.Input
+    ↓ Compiler 在 ir.Graph 上运行 Pipeline，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
+Semantic IR（ir.Result）
     ↓ 图后端通过 ir.View 读取结果，依次执行 Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
@@ -417,7 +419,7 @@ Semantic IR（ir.Graph）
 | 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
 | [Facts](../facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
-| [Semantic IR](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 一次编译私有，跨 Pass 共享，补料后重建 |
+| [Semantic IR](../internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 按快照生成，可保存、加载和重复发布 |
 | [Graph](graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
 公共图的 Symbol 层记录被选中的声明及其依赖。例如，局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
@@ -428,13 +430,15 @@ Semantic IR（ir.Graph）
 
 [Extractor](../extractor.go) 逐份处理 Document。[Builder](../builder.go) 持有同一快照接纳的材料。
 [一次构建](../compilation.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
-[语言规则](../internal/language/scope.go)为本轮查找准备[外部依赖](build.md#仓内目标与外部依赖)的判定环境。
+[Frontend](../internal/language/scope.go) 按编译单元准备[外部依赖](build.md#仓内目标与外部依赖)的判定环境。
+[pass.Input](../internal/pass/pass.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
+预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
 绑定和调用分类完成后，适配器提供调用操作数，依赖准备阶段结合成员证据和可见导入，确定[依赖发现的输入](pass.md#依赖发现的输入)。
 此时可写入[检查点](ir.md#恢复依赖分析)，在另一个进程中解析直接调用、绑定实参、分派接口和回调，再完成发现、细化与依赖生成。
 
 | 编译阶段 | 交付的事实 | 实现入口 |
 |---|---|---|
-| [Frontend](frontend.md) | 语法结构、单文件词法绑定和源码位置 | [frontend/](../internal/frontend) |
+| [Frontend](frontend.md) | 语法结构、单文件词法绑定、源码位置和本轮编译单元 | [提取](../internal/frontend)与[快照准备](../internal/language/scope.go) |
 | [Semantic Analysis](analysis.md) | 名称、类型、调用候选、直接依赖与导航记录 | [analysis/](../internal/analysis) |
 | [Backend](backend.md) | 可发布的节点、关系和诊断 | [backend/](../internal/backend) |
 

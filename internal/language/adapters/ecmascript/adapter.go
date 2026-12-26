@@ -112,7 +112,7 @@ func Passes() pass.Plan {
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "receiver operands", Run: rules.PrepareCalls},
 		},
-		Calls: ir.ECMACalls,
+		Calls: []ir.CallOperation{ir.ResolveMutableMembers, ir.BindArguments, ir.DispatchValues},
 	}
 }
 

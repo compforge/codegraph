@@ -79,7 +79,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			}
 			var buf bytes.Buffer
 			enc := gob.NewEncoder(&buf)
-			for _, item := range []any{graph, resolutionRecord{Plans: []CallPlan{{Paths: g.Scope.Names}}}, d} {
+			for _, item := range []any{graph, resolutionRecord{CallInputs: CallInputs{Plans: []CallPlan{{Paths: g.Scope.Names}}}}, d} {
 				if err := enc.Encode(item); err != nil {
 					t.Fatal(err)
 				}
@@ -99,13 +99,24 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 func TestCheckpointCallPlan(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = nil
-	g.CallPlans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	g.CallInputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	g.DiscoveryFor("types.ts")
 	g.Index.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
 	for name, damage := range map[string]func(*resolutionRecord){
 		"missing":   func(r *resolutionRecord) { r.Plans = nil },
 		"duplicate": func(r *resolutionRecord) { r.Plans = append(r.Plans, CallPlan{Name: "second", Paths: g.Scope.Names}) },
-		"strategy":  func(r *resolutionRecord) { r.Plans = []CallPlan{{Strategy: 255, Paths: g.Scope.Names}} },
+		"unknown operation": func(r *resolutionRecord) {
+			r.Plans = []CallPlan{{Operations: []CallOperation{255}, Paths: g.Scope.Names}}
+		},
+		"duplicate resolution": func(r *resolutionRecord) {
+			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveModule, ResolveModule}, Paths: g.Scope.Names}}
+		},
+		"missing arguments": func(r *resolutionRecord) {
+			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveChecked, DispatchInterfaces}, Paths: g.Scope.Names}}
+		},
+		"wrong operands": func(r *resolutionRecord) {
+			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveModule, BindInterfaceArguments}, Paths: g.Scope.Names}}
+		},
 		"hierarchy": func(r *resolutionRecord) { r.Clauses = map[Ref][]int{{}: {0}} },
 		"flow":      func(r *resolutionRecord) { r.FlowSteps = 11 },
 		"types":     func(r *resolutionRecord) { r.TypeSteps = -1 },

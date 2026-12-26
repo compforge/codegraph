@@ -289,7 +289,7 @@ func (r *Resolver) read(q operand) (callbackSource, error) {
 					if d.Accessor != "" {
 						return callbackSource{}, nil
 					}
-					if g.ModuleCalls.Objects[q.Path].Order[v.MemberRoots[q.Span]] == nil && (q.initial || len(r.Definitions(q.SourceLocation).Sites) == 0) {
+					if g.CallInputs.Modules.Objects[q.Path].Order[v.MemberRoots[q.Span]] == nil && (q.initial || len(r.Definitions(q.SourceLocation).Sites) == 0) {
 						if d.Kind == "method" {
 							return callbackSource{Kind: ir.CallbackBinding, Target: target, At: q.SourceLocation}, nil
 						}
@@ -474,7 +474,7 @@ func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 			}
 			return src, nil
 		}
-		if g.ModuleCalls.Objects[q.Path].Order[q.Span] != nil {
+		if g.CallInputs.Modules.Objects[q.Path].Order[q.Span] != nil {
 			values, err := r.copyFor(q).copiedField(q.Path, q.Span, q.path.name, Span{}, map[Span]bool{})
 			if err != nil || !effect && (values.Unknown || values.Absent) {
 				return callbackSource{}, err

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
 )
 
 // +case=Two open parameters share a checked method set across 64
@@ -45,8 +44,9 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 			if tc.reject {
 				source = strings.Replace(source, ",true)", ",42)", instances-1)
 			}
-			scope := startProgram(t, map[string]string{"api.go": source}).Scope
-			c := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 1000, Relations: 10000, Evidence: 10000}}.start(scope)
+			input := prepareProgram(t, map[string]string{"api.go": source})
+
+			c := Config{Limits: ir.Limits{Entities: 1000, Relations: 10000, Evidence: 10000}}.start(input)
 			const allowance = 14 * methods
 			for _, step := range c.passes() {
 				if step.name == "prepare Go calls" {
@@ -78,7 +78,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 				if step.name != "prepare Go calls" {
 					continue
 				}
-				in := c.GoCalls
+				in := c.CallInputs.Checked
 				if err := in.Validate(c.Graph); err != nil {
 					t.Fatal(err)
 				}
@@ -107,13 +107,14 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 // leaves the method proof intact while blocking the field callback.
 // +link=component://docs/analysis.md#跨函数值流
 func TestGoCheckpointOperands(t *testing.T) {
-	scope := startProgram(t, map[string]string{
+	input := prepareProgram(t, map[string]string{
 		"api.go": "package p; type Sink interface{ Send() }; type Job struct{ Run func() }; func Use(s Sink, j Job){ s.Send(); j.Run() }",
 		"app.go": "package p; type Worker struct{}; func(Worker) Send(){}; func Work(){}; func Boot(){ Use(Worker{}, Job{Run:Work}) }",
-	}).Scope
+	})
 	ctx := t.Context()
-	cfg := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300, TypeSteps: 10000, FlowSteps: 10000}}
-	g, err := cfg.Begin(ctx, scope)
+	cfg := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300, TypeSteps: 10000, FlowSteps: 10000}}
+
+	g, err := cfg.Begin(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(restored.InterfaceDispatch.Arguments) != 0 || len(restored.ParameterInputs) != 0 || len(restored.GoCalls.MethodSets) != 1 {
+			if len(restored.InterfaceDispatch.Arguments) != 0 || len(restored.ParameterInputs) != 0 || len(restored.CallInputs.Checked.MethodSets) != 1 {
 				t.Fatal("expected independent method evidence before argument binding")
 			}
 			for path, f := range restored.Scope.Files {
@@ -146,7 +147,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			case "no callable":
 				restored.Callables = nil
 			case "no literal type":
-				restored.GoCalls.LiteralTypes = nil
+				restored.CallInputs.Checked.LiteralTypes = nil
 			}
 			if err := Finish(ctx, restored, cfg.Limits); err != nil {
 				t.Fatal(err)
@@ -166,14 +167,15 @@ func TestGoCheckpointOperands(t *testing.T) {
 // callers. Test callers see one extra method from the test view.
 // +link=component://docs/languages.md#go
 func TestGoCheckpointMethodScopes(t *testing.T) {
-	scope := startProgram(t, map[string]string{
+	input := prepareProgram(t, map[string]string{
 		"a.go":      "package p; type T struct{}; func(T) Run(){}; func A(x interface{Run()}){x.Run()}",
 		"b.go":      "package p; func B(x interface{Run()}){x.Run()}",
 		"c_test.go": "package p; type Fake struct{}; func(Fake) Run(){}; func C(x interface{Run()}){x.Run()}",
-	}).Scope
+	})
 	ctx := t.Context()
-	cfg := Config{Lookup: language.Lookup, Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300, TypeSteps: 10000, FlowSteps: 10000}}
-	g, err := cfg.Begin(ctx, scope)
+	cfg := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300, TypeSteps: 10000, FlowSteps: 10000}}
+
+	g, err := cfg.Begin(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +187,7 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := r.GoCalls
+	in := r.CallInputs.Checked
 	if len(in.ScopeFiles) != 2 || len(in.MethodScopes) != 3 || in.MethodScopes["a.go"] != in.MethodScopes["b.go"] || in.MethodScopes["a.go"] == in.MethodScopes["c_test.go"] {
 		t.Fatalf("scope indexes=%v, files=%v", in.MethodScopes, in.ScopeFiles)
 	}

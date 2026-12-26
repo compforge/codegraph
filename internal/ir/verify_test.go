@@ -27,7 +27,7 @@ func mergedGraph(t *testing.T) *Graph {
 		Path: "types.ts", Declarations: []Declaration{d, d, d}, DeclarationGroups: [][]int{{0, 1}},
 		References: []Reference{{Kind: pkg.UsesType, Owner: -1}},
 	}
-	g := NewGraph(NewBuildScope(map[string]Facts{f.Path: f}, ""), Limits{})
+	g := NewGraph(NewBuildScope(map[string]Facts{f.Path: f}), Limits{})
 	if err := g.Index.AddSources(t.Context(), g.Scope.Names); err != nil {
 		t.Fatal(err)
 	}

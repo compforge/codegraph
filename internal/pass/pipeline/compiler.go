@@ -5,16 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/pass"
 	"github.com/compforge/codegraph/pkg"
 )
-
-type Lookup func(string) adapters.Adapter
 
 // Plan selects the work required by the analysis level. Budgets remain hard limits.
 func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
@@ -30,62 +25,36 @@ func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
 
 // Config configures the compiler. All mutable state belongs to a single run.
 type Config struct {
-	Plan         ir.AnalysisPlan
 	Limits       ir.Limits
-	Lookup       Lookup
 	EdgeCapacity int
-}
-
-type languageUnit struct {
-	name      string
-	scope     ir.BuildScope
-	organizer adapters.Organizer
-	passes    pass.Plan
 }
 
 type compilation struct {
 	*ir.Graph
 	limits ir.Limits
-	units  []languageUnit
+	units  []pass.Unit
 }
 
-func (a Config) start(scope ir.BuildScope) *compilation {
-	c := &compilation{Graph: ir.NewGraph(scope, a.Limits), limits: a.Limits}
-	c.Plan = a.Plan
+func (a Config) start(input pass.Input) *compilation {
+	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
+	c.Plan = input.Plan
 	c.Index.PreallocateEdges(a.EdgeCapacity)
-	groups := map[string][]string{}
-	compilers := map[string]string{}
-	for _, path := range scope.Names {
-		lang := scope.Files[path].Language
-		name, ok := compilers[lang]
-		if !ok {
-			name = a.Lookup(lang).CompileAs
-			if name == "" {
-				name = lang
-			}
-			compilers[lang] = name
+	if !c.Plan.StructureOnly {
+		for _, u := range c.units {
+			c.CallInputs.Plans = append(c.CallInputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Passes.Calls})
 		}
-		groups[name] = append(groups[name], path)
-	}
-	for _, name := range slices.Sorted(maps.Keys(groups)) {
-		adapter := a.Lookup(name)
-		local := scope
-		local.Names = groups[name]
-		unit := languageUnit{name: name, scope: local, organizer: adapter.Organizer}
-		if !c.Plan.StructureOnly && adapter.Passes != nil {
-			unit.passes = adapter.Passes()
-		}
-		if !c.Plan.StructureOnly {
-			c.CallPlans = append(c.CallPlans, ir.CallPlan{Name: name, Paths: local.Names, Strategy: unit.passes.Calls})
-		}
-		c.units = append(c.units, unit)
 	}
 	return c
 }
 
 // Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
-func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
-	c := a.start(scope)
+func (a Config) Begin(ctx context.Context, input pass.Input) (*ir.Graph, error) {
+	c := a.start(input)
+	for _, plan := range c.CallInputs.Plans {
+		if !plan.Valid() {
+			return nil, fmt.Errorf("invalid call plan %q", plan.Name)
+		}
+	}
 	if err := c.run(ctx, c.preparationPhases()); err != nil {
 		return nil, err
 	}
@@ -103,6 +72,7 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}
+	g.CallInputs = ir.CallInputs{}
 	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)
 	return g.Verify(ctx)
 }

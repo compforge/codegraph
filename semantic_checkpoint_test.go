@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/analysis/dependency"
@@ -306,8 +307,8 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		}
 		steps := report.Analysis.FlowSteps
 		h, g := decodeDiscovery(t, writeCheckpoint(t, "call", docs, opts))
-		if len(g.CallPlans) != 1 || g.CallPlans[0].Strategy != ir.GoCalls || len(g.ParameterInputs) != 0 || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
-			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.CallPlans, g.FlowSteps, steps)
+		if len(g.CallInputs.Plans) != 1 || !slices.Equal(g.CallInputs.Plans[0].Operations, []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks}) || len(g.ParameterInputs) != 0 || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
+			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.CallInputs.Plans, g.FlowSteps, steps)
 		}
 		for path, sites := range g.Calls {
 			if len(sites[0].Targets) != 0 || sites[0].Gap != "" {

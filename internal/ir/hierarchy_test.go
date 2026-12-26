@@ -23,7 +23,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	} {
 		x.Add(e)
 	}
-	g := &Graph{Index: x}
+	g := &Graph{Result: Result{Index: x}}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 
 // +case=Only extends permits inherited member lookup. Contracts derived later cannot change the hierarchy.
 func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
-	g := NewGraph(NewBuildScope(map[string]Facts{}, ""), Limits{})
+	g := NewGraph(NewBuildScope(map[string]Facts{}), Limits{})
 	class, contract, method := SyntheticRef("C"), SyntheticRef("I"), SyntheticRef("send")
 	g.Index.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "send"}}})
 	g.Index.Add(Edge{Source: contract, Target: method, Kind: "contains", Confidence: Exact})
@@ -85,7 +85,7 @@ func TestGenericBasePath(t *testing.T) {
 		{"unrelated base", []Edge{{Source: child, Target: right, Kind: "extends"}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := NewGraph(NewBuildScope(map[string]Facts{}, ""), Limits{})
+			g := NewGraph(NewBuildScope(map[string]Facts{}), Limits{})
 			outer := Edge{Source: child, Target: left, Kind: "extends"}
 			inner := Edge{Source: left, Target: base, Kind: "extends"}
 			g.Index.Add(outer)
@@ -129,7 +129,7 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 		{Source: branch, Target: contract, Kind: "extends"},
 		{Source: cycle, Target: cycle, Kind: "extends"},
 	}
-	g := &Graph{Index: idx, DeclarationBases: map[Ref]string{base: "tool"}}
+	g := &Graph{Result: Result{Index: idx}, DeclarationBases: map[Ref]string{base: "tool"}}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}

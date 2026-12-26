@@ -29,7 +29,7 @@ func directCalls(ctx context.Context, g *ir.Graph) binding.CallRules {
 				return ir.DynamicCallee
 			}
 			// A shadowing local may still hold a proven callable.
-			if g.ModuleCalls.Shadowed[q.CalleeLocation()] {
+			if g.CallInputs.Modules.Shadowed[q.CalleeLocation()] {
 				return ir.DynamicCallee
 			}
 			return ir.UnknownCallee

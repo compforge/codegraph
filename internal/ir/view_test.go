@@ -69,7 +69,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	x.Add(Edge{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
 	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}
 	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
-	g := Graph{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
+	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
 		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, Gaps: []Gap{{Path: path}}}
 	v := g.View()
 	e := v.Entity(ref)

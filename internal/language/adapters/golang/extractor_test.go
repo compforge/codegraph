@@ -123,7 +123,7 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		}
 		files[path] = f
 	}
-	scope := ir.NewBuildScope(files, "")
+	scope := ir.NewBuildScope(files)
 	org, err := (Adapter{}).Organize(ctx, scope)
 	if err != nil {
 		t.Fatal(err)

@@ -87,6 +87,6 @@ func Passes() pass.Plan {
 			{Name: "references", Run: rules.References},
 		},
 		PrepareCalls: []pass.Step{{Name: "receiver operands", Run: rules.PrepareCalls}},
-		Calls:        ir.ModuleCalls,
+		Calls:        []ir.CallOperation{ir.ResolveModule},
 	}
 }

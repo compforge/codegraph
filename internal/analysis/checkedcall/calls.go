@@ -1,6 +1,6 @@
-// Package gocall resolves calls from checked applications, selector sites
+// Package checkedcall resolves calls from checked applications, selector sites
 // and function values. It uses only detached semantic facts.
-package gocall
+package checkedcall
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 func Resolve(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	return binding.ResolveCalls(ctx, g, paths, limit, binding.CallRules{
 		Lookup: func(q ir.CallOperand) (ir.DirectCall, error) {
-			if g.GoCalls.Applications[q.Location()].Disallowed {
+			if g.CallInputs.Checked.Applications[q.Location()].Disallowed {
 				return ir.DirectCall{Lookup: ir.CallDisallowed}, nil
 			}
 			// A local variable may be assigned both a method value and a function.
@@ -28,7 +28,7 @@ func Resolve(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 			return g.Callables[q.CalleeLocation()], nil
 		},
 		Unbound: func(q ir.CallOperand) ir.UnboundCallee {
-			return unboundCallee(q, g.GoCalls.Applications[q.Location()])
+			return unboundCallee(q, g.CallInputs.Checked.Applications[q.Location()])
 		},
 	})
 }
@@ -36,7 +36,7 @@ func Resolve(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 // +spec=Only go/types can confirm a builtin call. A declaration in
 // another file can shadow a predeclared name after extraction.
 // +link=component://docs/languages.md#引用与类型线索
-func unboundCallee(q ir.CallOperand, app ir.GoApplication) ir.UnboundCallee {
+func unboundCallee(q ir.CallOperand, app ir.CheckedApplication) ir.UnboundCallee {
 	switch {
 	case q.Blocked:
 		return ir.DynamicCallee
@@ -52,7 +52,7 @@ func unboundCallee(q ir.CallOperand, app ir.GoApplication) ir.UnboundCallee {
 func methodHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints *binding.CallHints) error {
 	files := g.Scope.Files
 	var fallback []string
-	for _, selector := range g.GoCalls.Applications[call.Location()].Selectors {
+	for _, selector := range g.CallInputs.Checked.Applications[call.Location()].Selectors {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -77,12 +77,12 @@ func methodHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints *b
 			}
 		}
 	}
-	scope, ok := g.GoCalls.MethodScopes[call.Path]
+	scope, ok := g.CallInputs.Checked.MethodScopes[call.Path]
 	if !ok {
 		return nil
 	}
 	for _, method := range fallback {
-		for _, name := range g.GoCalls.ScopeFiles[scope] {
+		for _, name := range g.CallInputs.Checked.ScopeFiles[scope] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

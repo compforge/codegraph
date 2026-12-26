@@ -9,8 +9,8 @@ import (
 
 func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	ns := &NamespaceIndex{Index: g.Index, names: g.Names}
-	in := &g.GoCalls
-	in.Applications = make(map[ir.SourceLocation]ir.GoApplication)
+	in := &g.CallInputs.Checked
+	in.Applications = make(map[ir.SourceLocation]ir.CheckedApplication)
 	in.MethodScopes = make(map[string]int)
 	scopes := make(map[packageView]int)
 	in.LiteralTypes = make(map[ir.SourceLocation]ir.Ref)
@@ -25,16 +25,16 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 			}
 			at := ir.SourceLocation{Path: path, Span: call.Span}
 			app := c.applications[at]
-			input := ir.GoApplication{
+			input := ir.CheckedApplication{
 				Disallowed: app.blocksTarget(), Rejected: app.validity == callRejected,
 				Builtin: app.fun.IsBuiltin(), UnknownType: !validType(app.fun.Type),
 				InTest: strings.HasSuffix(path, "_test.go"),
 			}
 			if !call.Blocked && call.Receiver != "" {
-				input.Selectors = append(input.Selectors, ir.GoSelector{At: call.NameSpan})
+				input.Selectors = append(input.Selectors, ir.CheckedSelector{At: call.NameSpan})
 			}
 			for _, method := range usage(call.Extension).Methods {
-				selector := ir.GoSelector{At: method.at}
+				selector := ir.CheckedSelector{At: method.at}
 				if method.allowName {
 					selector.Fallback = method.name
 					if _, ok := in.MethodScopes[path]; !ok {
@@ -47,7 +47,7 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 			// until name binding establishes the package namespace.
 			for _, hint := range call.Targets {
 				if hint.Kind != "method" && hint.Module != "" && len(ns.importedFiles(f)[hint.Module]) == 0 {
-					input.Selectors = append(input.Selectors, ir.GoSelector{At: hint.NameSpan})
+					input.Selectors = append(input.Selectors, ir.CheckedSelector{At: hint.NameSpan})
 				}
 			}
 			// A nonempty callable binding costs at least one direct
@@ -100,7 +100,7 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 // +spec=Preserve package contribution order and test visibility without
 // copying the entire package file list into every document's checkpoint.
 // +link=component://docs/languages.md#go
-func internMethodScope(in *ir.GoCallInputs, ns *NamespaceIndex, scopes map[packageView]int, f Facts, tests bool) int {
+func internMethodScope(in *ir.CheckedCallInputs, ns *NamespaceIndex, scopes map[packageView]int, f Facts, tests bool) int {
 	root, ok := ns.Roots[f.Path]
 	if !ok {
 		root = ir.DocumentRef(f.Path)

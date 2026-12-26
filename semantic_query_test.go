@@ -148,12 +148,14 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 		files[input.Path] = *input.raw
 	}
 	plan := pipeline.Plan(level)
-	scope, _ := language.Prepare(ir.NewBuildScope(files, "example.org/app"), plan)
+	scope := ir.NewBuildScope(files)
+	scope.Resolution = scope.Resolution.WithGoModule("example.org/app")
+	input, _ := language.Prepare(scope, plan)
 	config := pipeline.Config{
-		Plan: plan, Lookup: language.Lookup,
+
 		Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000},
 	}
-	return compileView(t, config, scope)
+	return compileView(t, config, input)
 }
 
 // +case=Supplementing a base rebinds the clause in the new view only.

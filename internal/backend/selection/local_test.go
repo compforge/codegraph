@@ -43,11 +43,11 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 33},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := Select(t.Context(), (&ir.Graph{Index: x}).View(), tc.policy, tc.steps)
+			result, err := Select(t.Context(), (&ir.Result{Index: x}).View(), tc.policy, tc.steps)
 			if err != nil || result.Report.Steps != tc.steps {
 				t.Fatal(result.Report, err)
 			}
-			_, err = Select(t.Context(), (&ir.Graph{Index: x}).View(), tc.policy, tc.steps-1)
+			_, err = Select(t.Context(), (&ir.Result{Index: x}).View(), tc.policy, tc.steps-1)
 			var budget *pkg.BuildBudgetError
 			if !errors.As(err, &budget) || budget.Resource != "SelectionSteps" || budget.Used != tc.steps-1 || budget.Adding != 1 {
 				t.Fatal(err)

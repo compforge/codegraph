@@ -11,7 +11,7 @@ import (
 // +spec=Keep the SDK selection for navigation. A replaced method cannot
 // seed argument or result propagation before its value is known.
 // +link=component://docs/analysis.md#属性中的函数值
-func ResolveECMA(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	hasWrites := false
 	for _, path := range paths {
 		if v := g.Scope.Files[path].Values; v != nil && len(v.MemberWrites) > 0 {
@@ -115,7 +115,7 @@ func (r *Resolver) memberChanged(path string, site Span) bool {
 	if len(members) == 1 && r.graph.Scope.Files[members[0].Path].Declarations[members[0].Declaration].Accessor != "" {
 		return false
 	}
-	if r.graph.ModuleCalls.Objects[path].Order[v.MemberRoots[site]] != nil && v.Literals[v.MemberRoots[site]].Fields[expr.Name].Value.End == 0 {
+	if r.graph.CallInputs.Modules.Objects[path].Order[v.MemberRoots[site]] != nil && v.Literals[v.MemberRoots[site]].Fields[expr.Name].Value.End == 0 {
 		return true
 	}
 	if r.Replaced(ir.SourceLocation{Path: path, Span: site}, expr) {

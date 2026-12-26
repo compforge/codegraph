@@ -1,4 +1,4 @@
-package gocall
+package checkedcall
 
 import (
 	"context"
@@ -33,7 +33,7 @@ func Arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 				continue
 			}
 			at := ir.SourceLocation{Path: path, Span: syntax.Span}
-			app := g.GoCalls.Applications[at]
+			app := g.CallInputs.Checked.Applications[at]
 			if app.Rejected {
 				continue
 			}
@@ -46,7 +46,7 @@ func Arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 					ParameterType:   slot.ParameterType, ArgumentType: slot.ArgumentType,
 					ParameterInstance: slot.ParameterInstance, OpenParameterType: slot.OpenParameterType,
 					ParameterOrigin: slot.ParameterOrigin, TestOnly: app.InTest,
-					Methods: g.GoCalls.MethodSets[slot.MethodSet],
+					Methods: g.CallInputs.Checked.MethodSets[slot.MethodSet],
 				}
 				if err := dispatch.AddArgument(ctx, arg, candidateLimit); err != nil {
 					return err
@@ -54,7 +54,7 @@ func Arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 			}
 		}
 	}
-	if g.GoCalls.Truncated {
+	if g.CallInputs.Checked.Truncated {
 		return fmt.Errorf("inconsistent evidence allowance for truncated interface inputs")
 	}
 	if dispatch.CandidateCount > 0 {
@@ -69,7 +69,7 @@ func Arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 					continue
 				}
 				at := ir.SourceLocation{Path: path, Span: f.Calls[site.Ordinal].Span}
-				app := g.GoCalls.Applications[at]
+				app := g.CallInputs.Checked.Applications[at]
 				if len(app.Receivers) > 0 {
 					call := ir.InterfaceCall{CallIndex: i, InTest: app.InTest, Receivers: app.Receivers}
 					dispatch.Calls[path] = append(dispatch.Calls[path], call)

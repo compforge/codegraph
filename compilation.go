@@ -72,10 +72,11 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := ir.NewBuildScope(c.files, c.opts.ModulePath)
-	scope.Resolution = c.resolution
+	scope := ir.NewBuildScope(c.files)
+	scope.Resolution = c.resolution.WithGoModule(c.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
-	scope, issues := language.Prepare(scope, plan)
+	prepared, issues := language.Prepare(scope, plan)
+	scope = prepared.Scope
 	for _, p := range report.Documents {
 		f := scope.Files[p]
 		scope.DocumentTags[p] = c.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
@@ -107,13 +108,11 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	}
 	limits := c.opts.Analysis
 	config := pipeline.Config{
-		Lookup:       language.Lookup,
 		EdgeCapacity: c.edgeCapacity,
-		Plan:         plan,
 		Limits:       limits.irLimits(),
 	}
 	started := time.Now()
-	g, err := config.Begin(ctx, scope)
+	g, err := config.Begin(ctx, prepared)
 	if err != nil {
 		return nil, analysisError(err, limits.Evidence)
 	}

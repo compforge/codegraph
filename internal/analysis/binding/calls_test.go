@@ -19,7 +19,7 @@ func directCallGraph(names ...string) *ir.Graph {
 			sites = append(sites, ir.CallSite{Ordinal: i, Owner: 7, Excluded: name == "external"})
 		}
 	}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 	g.Calls[f.Path] = sites
 	return g
 }

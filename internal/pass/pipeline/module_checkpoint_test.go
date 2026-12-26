@@ -41,13 +41,13 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		}
 		files[path] = f
 	}
-	cfg := Config{Lookup: language.Lookup, Plan: Plan(pkg.O2), Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000}}
-	scope, _ := language.Prepare(ir.NewBuildScope(files, ""), cfg.Plan)
-	g, err := cfg.Begin(ctx, scope)
+	cfg := Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000}}
+	input, _ := language.Prepare(ir.NewBuildScope(files), Plan(pkg.O2))
+	g, err := cfg.Begin(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
+	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
 		t.Fatal("call resolution retained an adapter environment or changed the input scope")
 	}
 	var data bytes.Buffer
@@ -56,7 +56,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	}
 	restore := func(limits ir.Limits) *ir.Graph {
 		t.Helper()
-		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), cfg.Plan, limits)
+		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), input.Plan, limits)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,9 +117,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		t.Fatalf("restored: %v, flow %d/%d, proofs %d/%d", got, restored.FlowSteps, g.FlowSteps, restored.ProofCount(), g.ProofCount())
 	}
 	changed := restore(cfg.Limits)
-	clear(changed.ModuleCalls.Objects["impl.ts"].Setters)
+	clear(changed.CallInputs.Modules.Objects["impl.ts"].Setters)
 	clear(changed.Flow["impl.ts"].Functions)
-	clear(changed.ModuleCalls.Names)
+	clear(changed.CallInputs.Modules.Names)
 	delete(want, "use.py:Child()")
 	delete(want, "use.js:box.run()")
 	delete(want, "use.js:f()")

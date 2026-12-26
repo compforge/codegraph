@@ -15,7 +15,7 @@ func TestFinalizeByBindingRole(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x", Owner: -1}}}
 	x, y := ir.DocumentRef("b"), ir.DocumentRef("c")
 	build := func(limit int) (*ir.Index, error) {
-		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}, ""), ir.Limits{Relations: limit, Evidence: 3})
+		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{Relations: limit, Evidence: 3})
 		g.Uses["a"] = []ir.Use{{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
 			{Target: x, Roles: ir.RoleRead | ir.RoleWrite, Basis: "assignment", Confidence: ir.Constrained},
 			{Target: y, Roles: ir.RoleType, Basis: "annotation", Confidence: ir.Speculative},
@@ -61,7 +61,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends", Basis: "extends", Owner: 0, Name: "Base", Span: clause}},
 		References: []ir.Reference{{Name: "mark", Kind: pkg.Decorates, Owner: 0, Decorated: 1, Span: modifier}}}
 	owner, base, decorator := ir.DeclarationRef(f.Path, 0), ir.DeclarationRef(f.Path, 2), ir.DeclarationRef("other", 0)
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{Relations: 3, Evidence: 4})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{Relations: 3, Evidence: 4})
 	g.Plan.DemandDriven = true
 	if err := BindHeritage(t.Context(), g, g.Scope.Names, 4, func(ir.Facts, ir.TypeRelation, int) ([]ir.BindingTarget, error) {
 		return []ir.BindingTarget{{Ref: base, Confidence: ir.Exact}}, nil
@@ -101,7 +101,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 // +case=Cancellation and a failed second proof cannot publish partial navigation.
 func TestFinalizeFailure(t *testing.T) {
 	f := ir.Facts{Path: "file", References: []ir.Reference{{Name: "x", Owner: -1}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{Evidence: 1})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{Evidence: 1})
 	g.Uses[f.Path] = []ir.Use{
 		{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}},
 		{UseSite: ir.UseSite{Form: ir.ReadWriteUse, Owner: -1}, Bindings: []ir.UseBinding{{Target: ir.DocumentRef("b"), Roles: ir.RoleRead | ir.RoleWrite, Confidence: ir.Exact}}},
@@ -121,7 +121,7 @@ func TestFinalizeFailure(t *testing.T) {
 // +case=A cross-document candidate makes the whole site relevant, including local alternatives.
 func TestMixedBoundaryUse(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x", Owner: -1}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}, ""), ir.Limits{})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	g.Plan.DemandDriven = true
 	g.Uses["a"] = []ir.Use{{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
 		{Target: ir.DeclarationRef("a", 0), Confidence: ir.Constrained},
@@ -148,7 +148,7 @@ func TestHeritageIdentity(t *testing.T) {
 		{Kind: "extends", Name: "Base", Span: span, Basis: "extends"},
 		{Kind: "extends", Name: "Other", Span: span},
 	}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{Relations: 2, Evidence: 2})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{Relations: 2, Evidence: 2})
 	lookup := func(_ ir.Facts, h ir.TypeRelation, remaining int) ([]ir.BindingTarget, error) {
 		if h.Name == "Other" && remaining != 0 {
 			t.Fatal("remaining evidence", remaining)
@@ -189,7 +189,7 @@ func TestHeritageIdentity(t *testing.T) {
 
 func TestFinalizeMissingHeritageEdge(t *testing.T) {
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends"}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}, ""), ir.Limits{})
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 	g.Index.Add(ir.Edge{Kind: pkg.Declares, Path: f.Path, Confidence: ir.Exact})
 	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
 	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {

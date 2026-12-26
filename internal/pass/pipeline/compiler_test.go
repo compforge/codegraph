@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language"
 	"github.com/compforge/codegraph/internal/language/adapters"
 	"github.com/compforge/codegraph/internal/pass"
 )
@@ -19,11 +20,13 @@ func fixedPasses(plan pass.Plan) func() pass.Plan {
 // +case=Structure-only compilation never initializes a language analysis.
 // +link=component://docs/pass.md
 func TestStructureWithoutAnalysis(t *testing.T) {
-	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}}, "")
-	config := Config{Plan: ir.AnalysisPlan{StructureOnly: true}, Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}, Lookup: func(string) adapters.Adapter {
+	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
+	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
+	lookup := func(string) adapters.Adapter {
 		return adapters.Adapter{Passes: func() pass.Plan { t.Fatal("initialized analysis during O0"); return pass.Plan{} }}
-	}}
-	g, err := config.compile(t.Context(), scope)
+	}
+	input, _ := language.Registry(lookup).Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
+	g, err := config.compile(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,14 +46,15 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	rules := ir.DiscoveryRules{TypeOnlyDeclarations: true}
 	config := Config{
 		Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10},
-		Lookup: func(language string) adapters.Adapter {
-			if language == "typed" {
-				return adapters.Adapter{Passes: fixedPasses(pass.Plan{DiscoveryRules: rules})}
-			}
-			return adapters.Adapter{}
-		},
 	}
-	g, err := config.Begin(t.Context(), ir.NewBuildScope(files, ""))
+	lookup := func(language string) adapters.Adapter {
+		if language == "typed" {
+			return adapters.Adapter{Passes: fixedPasses(pass.Plan{DiscoveryRules: rules})}
+		}
+		return adapters.Adapter{}
+	}
+	input, _ := language.Registry(lookup).Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +125,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			Passes: fixedPasses(passes),
 		}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 20, 20, 100, lookup)
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 20, 20, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +194,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					Passes: fixedPasses(plan),
 				}
 			}
-			index, err := buildFixture(ctx, ir.NewBuildScope(files, ""), nodes, edges, 100, lookup)
+			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
 			if id == "bind" && (err == nil || !strings.Contains(err.Error(), "binding and inference: probe step: probe: adapter failed")) {
 				t.Fatalf("missing phase, pass or language context: %v", err)
 			}
@@ -223,7 +227,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 			}}, nil
 		})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 5, 9, 100, lookup)
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 5, 9, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,11 +287,11 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			{Name: "check allowance", Run: check},
 		}})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 2, 1, 2, lookup)
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 2, lookup)
 	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
 		t.Fatal(model, err)
 	}
-	if _, err := buildFixture(context.Background(), ir.NewBuildScope(files, ""), 2, 1, 1, lookup); err == nil {
+	if _, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 1, lookup); err == nil {
 		t.Fatal("evidence budget ignored")
 	}
 	if checks != 1 {
@@ -316,20 +320,50 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 			return nil
 		}}}})}
 	}
-	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files, ""), 5, 5, 5, lookup); err != nil || !observed {
+	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files), 5, 5, 5, lookup); err != nil || !observed {
 		t.Fatalf("observed=%v err=%v", observed, err)
 	}
 }
 
-func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup Lookup) (*ir.Graph, error) {
-	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}, Lookup: lookup}
-	return config.compile(ctx, scope)
+func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup language.Registry) (*ir.Graph, error) {
+	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}}
+	input, _ := lookup.Prepare(scope, ir.AnalysisPlan{})
+	return config.compile(ctx, input)
 }
 
-func (a Config) compile(ctx context.Context, scope ir.BuildScope) (*ir.Graph, error) {
-	g, err := a.Begin(ctx, scope)
+func (a Config) compile(ctx context.Context, input pass.Input) (*ir.Graph, error) {
+	g, err := a.Begin(ctx, input)
 	if err != nil {
 		return nil, err
 	}
 	return g, Finish(ctx, g, a.Limits)
+}
+
+// +case=An adapter can compose module lookup and argument binding without
+// registering a language in the pipeline. A consumer cannot precede lookup.
+// +link=component://docs/pass.md#编译顺序
+func TestCallOperationComposition(t *testing.T) {
+	scope := ir.NewBuildScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
+	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
+	registry := language.Registry(func(string) adapters.Adapter {
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}
+	})
+	input, _ := registry.Prepare(scope, ir.AnalysisPlan{})
+	g, err := config.Begin(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.CallInputs.Plans) != 1 || !reflect.DeepEqual(g.CallInputs.Plans[0].Operations, input.Units[0].Passes.Calls) {
+		t.Fatalf("call plans=%v", g.CallInputs.Plans)
+	}
+	if err := Finish(t.Context(), g, config.Limits); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.CallInputs, ir.CallInputs{}) {
+		t.Fatal("retained call inputs")
+	}
+	input.Units[0].Passes.Calls = []ir.CallOperation{ir.BindArguments}
+	if _, err := config.Begin(t.Context(), input); err == nil || !strings.Contains(err.Error(), "fixture") {
+		t.Fatalf("invalid plan error=%v", err)
+	}
 }

@@ -119,11 +119,11 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 // +spec=Existing edges retain their original IDs and consume budget exactly once.
 // +link=component://docs/ir.md#恢复依赖分析
 func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, limits Limits) (*Graph, error) {
-	g, err := decodeGraph(ctx, dec)
+	result, err := decodeGraph(ctx, dec)
 	if err != nil {
 		return nil, err
 	}
-	x := g.Index
+	x := result.Index
 	if plan.StructureOnly || len(x.Occurrences) != 0 {
 		return nil, fmt.Errorf("expected graph before call resolution")
 	}
@@ -154,7 +154,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		}
 		x.EvidenceCount += len(edge.Evidence)
 	}
-	g.Scope, g.Plan = NewBuildScope(x.Files, ""), plan
+	g := &Graph{Result: *result, Scope: NewBuildScope(x.Files), Plan: plan}
 	var r resolutionRecord
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("decode call resolution inputs: %w", err)
@@ -165,10 +165,10 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	if err := g.decodeFiles(ctx, dec); err != nil {
 		return nil, err
 	}
-	if err := g.GoCalls.Validate(g); err != nil {
+	if err := g.CallInputs.Checked.Validate(g); err != nil {
 		return nil, err
 	}
-	if err := g.ModuleCalls.Validate(g); err != nil {
+	if err := g.CallInputs.Modules.Validate(g); err != nil {
 		return nil, err
 	}
 	return g, nil

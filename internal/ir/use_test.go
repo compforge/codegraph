@@ -16,7 +16,7 @@ func TestUseResolution(t *testing.T) {
 	}
 	u.Bindings = append(u.Bindings, UseBinding{Target: SourceRef("b", 0)})
 	u.Resolve(x, pkg.OriginUnknown, pkg.StatusDynamic)
-	g := Graph{Uses: map[string][]Use{"a": {u}}}
+	g := Result{Uses: map[string][]Use{"a": {u}}}
 	counts := g.ResolutionCounts()
 	if len(counts) != 1 || counts[0].Status != pkg.StatusAmbiguous || counts[0].Count != 1 || counts[0].CrossDocument != 1 {
 		t.Fatal(counts)

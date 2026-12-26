@@ -12,19 +12,16 @@ import (
 // edges added later by binding are not bases, even if they also say implements.
 // +link=component://docs/ir.md#恢复依赖分析
 type resolutionRecord struct {
-	Plans                        []CallPlan
+	CallInputs
 	Clauses                      map[Ref][]int
 	Names                        map[SourceLocation]NameBinding
 	Callables                    map[SourceLocation]CallableBinding
-	GoCalls                      GoCallInputs
-	ModuleCalls                  ModuleCallInputs
 	Proofs, TypeSteps, FlowSteps int
 }
 
 func (g *Graph) resolutionRecord() resolutionRecord {
 	r := resolutionRecord{
-		Plans: g.CallPlans, Names: g.Names, Callables: g.Callables,
-		GoCalls: g.GoCalls, ModuleCalls: g.ModuleCalls,
+		CallInputs: g.CallInputs, Names: g.Names, Callables: g.Callables,
 		Proofs: g.proofs, TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps,
 	}
 	if g.Hierarchy != nil {
@@ -41,7 +38,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 	}
 	seen := make(map[string]bool, len(x.Files))
 	for i, p := range r.Plans {
-		if len(p.Paths) == 0 || p.Strategy > ECMACalls || i > 0 && r.Plans[i-1].Name >= p.Name {
+		if len(p.Paths) == 0 || !p.Valid() || i > 0 && r.Plans[i-1].Name >= p.Name {
 			return fmt.Errorf("invalid call plan %q", p.Name)
 		}
 		for j, path := range p.Paths {
@@ -82,7 +79,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 		}
 	}
 	g.Hierarchy = &TypeHierarchy{index: x, clauses: r.Clauses}
-	g.CallPlans, g.GoCalls, g.ModuleCalls = r.Plans, r.GoCalls, r.ModuleCalls
+	g.CallInputs = r.CallInputs
 	g.Names, g.Callables = r.Names, r.Callables
 	g.Values = NewValueGraph(l.TypeSteps)
 	g.proofs, g.Values.Steps, g.FlowSteps = r.Proofs, r.TypeSteps, r.FlowSteps
