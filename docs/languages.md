@@ -553,6 +553,9 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 默认适配器可为 `x.id` 保留多个[普通属性来源](../internal/language/adapters/ecmascript/tsprogram/tscall_properties.go)。
 各分支的 `id` 都须是必选、不可调用且可定位的仓内属性。写入 `x.id = value` 还要求每个属性都可写且能接受 `value`。
 这些来源只用于 `reads` 和 `writes`。仅凭静态类型解析仓内方法调用时，checker 必须在使用点选中唯一的方法声明。
+[对象类型字面量中的方法签名](../tests/cases/testdata/typescript/calls/type-literal-method/)与接口方法遵循同一规则。
+例如 `type ManagedJob = Job & { close(): void }` 中，若只有字面量声明了 `close`，
+`job.close()` 的 `calls` 边指向这份签名，置信度为 `constrained`。同名重载缺少唯一声明时保留未知。
 例如 `tag.value` 的两个分支各有自己的 `save` 时，`tag.value.save()` 缺少唯一目标。
 [按判别字段收窄](../tests/semantics/checker_projection_test.go)后可以指向所选分支的方法。
 对于 `get().item?.save()`，如果返回值由 `{item: value}` 和 `{}` 两种字面量组成，

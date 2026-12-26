@@ -689,9 +689,6 @@ func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*
 }
 
 func sourceMemberDeclaration(c *checker.Checker, t *checker.Type, recv, d *ast.Node) (pkg.ReceiverType, bool) {
-	if ast.IsMethodSignatureDeclaration(d) && !ast.IsInterfaceDeclaration(d.Parent) {
-		return pkg.ReceiverType{}, false
-	}
 	if t.IsIntersection() && ast.IsClassDeclaration(d.Parent) && slices.ContainsFunc(t.Types(), func(part *checker.Type) bool { return part.Flags()&checker.TypeFlagsPrimitive != 0 }) {
 		return pkg.ReceiverType{}, false
 	}

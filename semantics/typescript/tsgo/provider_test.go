@@ -451,17 +451,23 @@ cache.get({}); mixed.size; maybe.size; maybe?.size; local.open(); erased.open()`
 	check := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": `
  export interface Client { open():void; size:number; callback:()=>void; optional?:string; bad:string }
  export interface Client { bad:number }`}})
+	open := strings.Index(source, "open():void")
+	local := pkg.ReceiverType{Member: pkg.Location{Path: "app.ts", StartByte: open, EndByte: open + len("open")}}
+	external := pkg.ReceiverType{MemberOrigin: pkg.OriginExternal}
+	externalMethod := pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: true}
+	builtin := pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin}
+	builtinMethod := pkg.ReceiverType{MemberOrigin: pkg.OriginBuiltin, Method: true}
+	unknown := pkg.ReceiverType{}
 	checks := []struct {
-		expr   string
-		origin pkg.TargetOrigin
-		method bool
+		expr string
+		want pkg.ReceiverType
 	}{
-		{"remote.open", pkg.OriginExternal, true}, {"remote.size", pkg.OriginExternal, false},
-		{"remote.callback", pkg.OriginExternal, false}, {"remote.optional", "", false}, {"remote.bad", "", false},
-		{"view.buffer", pkg.OriginBuiltin, false}, {"bytes.subarray", pkg.OriginBuiltin, true},
-		{"bytes.reduce", pkg.OriginBuiltin, true}, {"failure.message", pkg.OriginBuiltin, false},
-		{"cache.get", pkg.OriginBuiltin, true}, {"mixed.size", "", false}, {"maybe.size", "", false},
-		{"maybe?.size", pkg.OriginExternal, false}, {"local.open", "", false}, {"erased.open", "", false},
+		{"remote.open", externalMethod}, {"remote.size", external},
+		{"remote.callback", external}, {"remote.optional", unknown}, {"remote.bad", unknown},
+		{"view.buffer", builtin}, {"bytes.subarray", builtinMethod},
+		{"bytes.reduce", builtinMethod}, {"failure.message", builtin},
+		{"cache.get", builtinMethod}, {"mixed.size", unknown}, {"maybe.size", unknown},
+		{"maybe?.size", external}, {"local.open", local}, {"erased.open", unknown},
 	}
 	var sites []pkg.MemberSite
 	for _, tc := range checks {
@@ -476,8 +482,8 @@ cache.get({}); mixed.size; maybe.size; maybe?.size; local.open(); erased.open()`
 	}
 	for i, tc := range checks {
 		proof, ok := got[sites[i]]
-		if ok != (tc.origin != "") || proof.MemberOrigin != tc.origin || proof.Method != tc.method {
-			t.Errorf("%s: %+v", tc.expr, proof)
+		if ok != (tc.want != unknown) || proof != tc.want {
+			t.Errorf("%s: got %+v (present=%t), want %+v", tc.expr, proof, ok, tc.want)
 		}
 	}
 }

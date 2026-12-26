@@ -1,0 +1,27 @@
+description = "Bind a unique method signature in an intersection without guessing between declarations"
+
+[[relations]]
+source = "app/main.ts#finish"
+kind = "calls"
+expression = "job.close()"
+targets = ["api/job.ts#ManagedJob.close"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#finish"
+kind = "calls"
+expression = "other.close()"
+targets = ["api/job.ts#OtherJob.close"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#ambiguous"
+kind = "calls"
+expression = "job.close()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#ambiguous"
+kind = "calls"
+expression = "overloaded.close()"
+targets = []
