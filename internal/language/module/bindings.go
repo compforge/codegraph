@@ -197,7 +197,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 			bound.Failure = "ambiguous_module"
 		default:
 			binding := b.namespaces.Exports[ir.ExportKey{Path: paths[0], Name: item.Binding.ImportedName}]
-			if e, ok := f.External.(*externalUses); !ok || !e.bindForwarded(item, binding) {
+			if e, ok := b.namespaces.Resolution.External[f.Path].(*externalUses); !ok || !e.bindForwarded(item, binding) {
 				bound.Failure = b.exportFailure(paths[0], binding)
 			}
 		}
@@ -228,7 +228,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		if err := b.ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if item.Site.Binding < 0 || item.Binding.Form == ir.FormWildcard || f.External != nil && f.External.Import(item.Site.Import) {
+		if item.Site.Binding < 0 || item.Binding.Form == ir.FormWildcard || b.namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
 			continue
 		}
 		bound, err := b.bindImport(f, item)

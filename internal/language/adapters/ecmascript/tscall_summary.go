@@ -40,9 +40,10 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch 
 			return project, err
 		}
 		f := g.Scope.Files[path]
+		external := g.Scope.Resolution.External[path]
 		maxSource = max(maxSource, len(f.Source))
 		env := Environment(f, d)
-		if len(env.Globals) != 0 && f.External != nil {
+		if len(env.Globals) != 0 && external != nil {
 			bind := func(name string, at ir.Span) {
 				if at.Start < 0 || at.End > len(f.Source) || at.Start >= at.End || string(f.Source[at.Start:at.End]) != name {
 					return
@@ -65,7 +66,7 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch 
 				if _, ordinary := f.Values.Arguments[call.Span]; !ordinary {
 					continue
 				}
-				if len(f.Lexical.LookupIn(call.Name, call.NameSpan, ir.ValueSpace)) == 0 && module.ExternalValue(f, call.Name, "", call.NameSpan).Call != "" {
+				if len(f.Lexical.LookupIn(call.Name, call.NameSpan, ir.ValueSpace)) == 0 && module.ExternalValue(g.Scope.Resolution, f, call.Name, "", call.NameSpan).Call != "" {
 					bind(call.Name, call.NameSpan)
 				}
 			}
@@ -80,14 +81,14 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, batch 
 				if len(f.Lexical.LookupIn(name, r.Span, r.Space())) != 0 {
 					continue
 				}
-				if f.External.ReferenceOrigin(r, false) == pkg.OriginExternal {
+				if external.ReferenceOrigin(r, false) == pkg.OriginExternal {
 					bind(name, r.Span)
 				}
 			}
 		}
 		for i, imp := range f.Imports {
 			spec := imp.Path
-			if env.Modules[spec] == nil || f.External == nil || !f.External.Import(i) || strings.Contains(spec, "*") {
+			if env.Modules[spec] == nil || external == nil || !external.Import(i) || strings.Contains(spec, "*") {
 				continue
 			}
 			if _, explicit := g.Scope.Resolution.Import(f, imp); explicit || imp.Form == ir.FormDynamic || slices.ContainsFunc(imp.Bindings, func(b ir.ImportBinding) bool {

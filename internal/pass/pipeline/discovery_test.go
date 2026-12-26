@@ -33,11 +33,12 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 						t.Fatal("incorrect type and value spaces")
 					}
 					for path, f := range c.Scope.Files {
-						f.External, f.Lexical = nil, nil
+						f.Lexical = nil
 						f.Language = ""
 						c.Scope.Files[path] = f
 					}
 
+					c.Scope.Resolution.External, c.Index.Resolution.External = nil, nil
 					c.Index.DirectImports, c.Index.BoundImports = nil, nil
 				}
 			}

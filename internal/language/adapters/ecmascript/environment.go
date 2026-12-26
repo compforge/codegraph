@@ -46,7 +46,7 @@ func recordDeclarationBases(g *ir.Graph, f ir.Facts) {
 		if h.Kind != "extends" || h.Blocked || h.Owner < 0 || f.Declarations[h.Owner].Kind != "class" {
 			continue
 		}
-		b := module.ExternalValue(f, h.Name, h.Module, h.Span)
+		b := module.ExternalValue(g.Scope.Resolution, f, h.Name, h.Module, h.Span)
 		id := declarationType(b.Construct).DeclarationID()
 		if id == "" {
 			continue

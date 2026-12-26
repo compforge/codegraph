@@ -148,18 +148,19 @@ func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
 // +spec=Only a proven external import supplies an opaque receiver.
 // +link=component://docs/compiler.md#语义环境
 func (v *valueResolver) externalType(f ir.Facts, expr ir.ValueExpr, space ir.BindingSpace) bool {
-	if f.External == nil {
+	external := v.graph.Scope.Resolution.External[f.Path]
+	if external == nil {
 		return false
 	}
 	if item, ok := f.Lexical.InlineImport(expr.Input); ok {
-		return f.External.Import(item.Import)
+		return external.Import(item.Import)
 	}
 	name := expr.Name
 	if expr.Qualifier != "" {
 		name, _, _ = strings.Cut(expr.Qualifier, ".")
 	}
 	i, ok := v.importBinding(f, name, expr.Input, space.Root(expr.Qualifier))
-	return ok && f.External.Import(i)
+	return ok && external.Import(i)
 }
 
 func (v *valueResolver) importBinding(f ir.Facts, name string, at ir.Span, space ir.BindingSpace) (int, bool) {

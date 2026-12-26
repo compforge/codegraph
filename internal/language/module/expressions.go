@@ -72,7 +72,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 			ref := f.References[i]
 			demand(ref.Span, ref.Name)
 		}
-		for call := range f.CandidateCalls {
+		for call := range g.Scope.Resolution.CandidateCalls(f) {
 			demand(call.CalleeSpan(), call.Name)
 			for _, hint := range call.Targets {
 				if hint.Annotation.End > hint.Annotation.Start {

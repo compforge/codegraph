@@ -120,11 +120,12 @@ func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int,
 		batch.ExternalImports = map[pkg.Location]bool{}
 		for _, path := range paths {
 			f := g.Scope.Files[path]
-			if f.Language == "javascript" || f.External == nil {
+			external := g.Scope.Resolution.External[path]
+			if f.Language == "javascript" || external == nil {
 				continue
 			}
 			for i, imp := range f.Imports {
-				if f.External.Import(i) {
+				if external.Import(i) {
 					batch.ExternalImports[pkg.Location{Path: path, StartByte: imp.Start, EndByte: imp.End}] = true
 				}
 			}

@@ -19,9 +19,9 @@ func (r Rules) ForwardExport(g *ir.Graph, key ir.ExportKey, site ir.ImportSite, 
 		case key.Wildcard || imp.Form == ir.FormDynamic:
 			// An unenumerated wildcard cannot prove which names exist.
 			rule.Boundary = ir.ExportOpaque
-		case f.External != nil && f.External.Import(site.Import):
+		case ns.Resolution.ExternalImport(f.Path, site.Import):
 			rule.Boundary = ir.ExportExternal
-			if e, ok := f.External.(*externalUses); ok && e.environment.Modules != nil {
+			if e, ok := ns.Resolution.External[f.Path].(*externalUses); ok && e.environment.Modules != nil {
 				rule.External = ir.ExternalSymbol{Module: imp.Path, Name: binding.Name}
 			}
 		default:

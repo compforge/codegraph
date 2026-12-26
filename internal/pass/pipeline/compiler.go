@@ -89,6 +89,11 @@ func (a Config) Begin(ctx context.Context, scope ir.BuildScope) (*ir.Graph, erro
 	if err := c.run(ctx, c.preparationPhases()); err != nil {
 		return nil, err
 	}
+	// +spec=Call resolution and publication consume only prepared facts.
+	// Release the language environments on both views of the build.
+	// +link=component://docs/ir.md#事实的生命周期
+	c.Scope.Resolution = ir.ResolutionContext{}
+	c.Index.Resolution = ir.ResolutionContext{}
 	return c.Graph, nil
 }
 

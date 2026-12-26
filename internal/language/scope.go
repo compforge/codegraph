@@ -32,22 +32,33 @@ func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (ir.BuildScope, []ir.Gap
 	if scope.Resolution.Imports == nil {
 		scope.Resolution.Imports = map[ir.ImportKey]ir.ImportResolution{}
 	}
-	scope.Files = maps.Clone(scope.Files)
+	scope.Resolution.External = make(map[string]ir.ExternalUses)
+	var projected map[string]ir.Facts
 	for p, f := range scope.Files {
 		switch f.Language {
 		case "go":
-			f.References = packages.References(f, scope.Resolution)
+			// A declaration in a different file can shadow a predeclared
+			// name. Only that projection needs a private reference table.
+			if refs := packages.References(f, scope.Resolution); len(refs) > len(f.References) {
+				if projected == nil {
+					projected = maps.Clone(scope.Files)
+				}
+				f.References = refs
+				projected[p] = f
+			}
 			if len(f.Imports) > 0 {
-				f.External = packages.ExternalUses(f, scope.Resolution)
+				scope.Resolution.External[p] = packages.ExternalUses(f, scope.Resolution)
 			}
 		case "javascript", "typescript", "tsx":
 			module.ResolveImports(f, scope.Resolution, js.Resolve)
 			env := ecmascript.Environment(f, scope.Resolution.TypeScriptDeclarations)
-			f.External = env.ExternalUses(scope, f, js.IsExternal)
+			scope.Resolution.External[p] = env.ExternalUses(scope, f, js.IsExternal)
 		case "python":
-			f.External = python.Environment().ExternalUses(scope, f, py.IsExternal)
+			scope.Resolution.External[p] = python.Environment().ExternalUses(scope, f, py.IsExternal)
 		}
-		scope.Files[p] = f
+	}
+	if projected != nil {
+		scope.Files = projected
 	}
 	return scope, gaps
 }

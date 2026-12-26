@@ -12,10 +12,15 @@
 | 持有者 | 保存的内容 | 复用边界 |
 |---|---|---|
 | [`ir.Facts`](../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
+| [`ir.ResolutionContext`](../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
 | [`ir.Graph`](../internal/ir/graph.go) | 本轮 BuildScope、Index、控制流、类型、绑定、候选和缺口 | 当前编译的 Pass 共享，补料后重建 |
 | [`ir.DiscoveryInputs`](../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | `ir.View` | 本轮语义索引的只读视图，供[位置查询](backend.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
+
+同一份单文件事实可以同时参与不同快照。例如一个快照把 `lib.Run()` 识别为仓外调用，
+另一个快照加入了 `lib/go.mod` 和实现，就能绑定到仓内声明。两次编译各自维护来源判断。
+Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引用，缓存中的原始引用序号保持不变。
 
 普通 `Build` 在分析结束后立即发布，直接借用本轮索引。
 `Compile` 和 `ResumeSemanticIR` 返回的 `SemanticIR` 可以长期持有。它们与分析结果共享不可变的源码、

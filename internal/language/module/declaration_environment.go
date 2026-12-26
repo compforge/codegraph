@@ -35,8 +35,8 @@ func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBindin
 // +spec=Only a visible external import or an unshadowed ambient name can
 // introduce a library type. Snapshot-local targets always win.
 // +link=component://docs/languages.md#声明环境
-func ExternalValue(f ir.Facts, name, qualifier string, at ir.Span) pkg.DeclarationBinding {
-	e, ok := f.External.(*externalUses)
+func ExternalValue(resolution ir.ResolutionContext, f ir.Facts, name, qualifier string, at ir.Span) pkg.DeclarationBinding {
+	e, ok := resolution.External[f.Path].(*externalUses)
 	if !ok || f.Lexical == nil || name == "" {
 		return pkg.DeclarationBinding{}
 	}

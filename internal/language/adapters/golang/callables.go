@@ -9,7 +9,7 @@ import (
 func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		for call := range f.CandidateCalls {
+		for call := range g.Scope.Resolution.CandidateCalls(f) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

@@ -91,13 +91,13 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 			continue
 		}
 		uses := len(f.ResourceReferences)
-		for range f.CandidateCalls {
+		for range scope.Resolution.CandidateCalls(f) {
 			uses++
 		}
-		for range f.CandidateTypes {
+		for range scope.Resolution.CandidateTypes(f) {
 			uses++
 		}
-		for range plan.CandidateReferences(f) {
+		for range scope.Resolution.CandidateReferences(f, plan) {
 			uses++
 		}
 		if uses > c.opts.Analysis.Uses-report.Analysis.Uses {

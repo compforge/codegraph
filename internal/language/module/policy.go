@@ -60,7 +60,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if imp.Form == ir.FormDynamic || f.External != nil && f.External.Import(i) {
+			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(f.Path, i) {
 				continue
 			}
 			key := imp.Key(path)

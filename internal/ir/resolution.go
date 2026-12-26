@@ -28,11 +28,32 @@ type ModuleMatch struct {
 	Gitlinks  []string
 }
 
+// ExternalUses belongs to one build. Source facts remain available for navigation
+// and can be rebound when the caller supplies more modules.
+type ExternalUses interface {
+	Import(int) bool
+	CallOrigin(Call) pkg.TargetOrigin
+	ReferenceOrigin(Reference, bool) pkg.TargetOrigin
+	TypeRelationOrigin(TypeRelation) pkg.TargetOrigin
+}
+
+type ExternalImports map[int]bool
+
+func (imports ExternalImports) Import(i int) bool { return imports[i] }
+
 type ResolutionContext struct {
+	// External holds per-document origin rules for this snapshot, including
+	// forwarded imports learned during linking. It never enters cached Facts.
+	External               map[string]ExternalUses
 	TypeScriptProvider     pkg.ReceiverProvider
 	TypeScriptDeclarations *pkg.TypeScriptDeclarations
 	GoModules              map[string]string
 	Imports                map[ImportKey]ImportResolution
+}
+
+func (r ResolutionContext) ExternalImport(path string, ordinal int) bool {
+	e := r.External[path]
+	return e != nil && e.Import(ordinal)
 }
 
 func (i Import) Key(document string) ImportKey {

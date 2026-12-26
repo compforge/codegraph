@@ -47,6 +47,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
+		t.Fatal("call resolution retained an adapter environment or changed the input scope")
+	}
 	var data bytes.Buffer
 	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&data)); err != nil {
 		t.Fatal(err)
@@ -57,8 +60,11 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {
+			t.Fatal("restored an adapter environment")
+		}
 		for path, f := range r.Scope.Files {
-			if f.Lexical != nil || f.External != nil || f.Values != nil && f.Values.Syntax != nil {
+			if f.Lexical != nil || f.Values != nil && f.Values.Syntax != nil {
 				t.Fatalf("%s: retained adapter state", path)
 			}
 			for _, s := range r.Calls[path] {
