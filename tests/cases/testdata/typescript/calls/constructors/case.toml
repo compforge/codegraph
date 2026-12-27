@@ -1,0 +1,78 @@
+description = "Bind a class alias to its class and invoke the explicit constructor body"
+diagnostics = []
+
+[[symbols]]
+name = "src/lib/box.ts:4#Box.constructor"
+kind = "Constructor"
+
+[[symbols]]
+name = "src/lib/box.ts#Box.value"
+kind = "Field"
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "calls"
+expression = 'new Package("item")'
+targets = ["src/lib/box.ts#Box.constructor"]
+basis = "constructor_implementation"
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "calls"
+expression = 'new Package("item").size()'
+targets = ["src/lib/box.ts#Box.size"]
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "calls"
+expression = 'new Tagged("one")'
+targets = ["src/lib/box.ts:12#Tagged.constructor"]
+basis = "constructor_implementation"
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "calls"
+expression = 'new Empty("two")'
+basis = "constructor_syntax"
+targets = ["src/lib/box.ts#Empty"]
+
+[[relations]]
+source = "src/lib/box.ts#Box.constructor"
+kind = "calls"
+expression = "track(value)"
+targets = ["src/lib/box.ts#track"]
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "uses_type"
+expression = "Package"
+targets = ["src/lib/box.ts#Box"]
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "uses_type"
+expression = "Tagged"
+targets = ["src/lib/box.ts#Tagged"]
+
+[[relations]]
+source = "src/main.ts#create"
+kind = "uses_type"
+expression = "Empty"
+targets = ["src/lib/box.ts#Empty"]
+
+[[relations]]
+source = "src/lib/box.ts#Box.size"
+kind = "reads"
+expression = "value"
+targets = ["src/lib/box.ts#Box.value"]
+
+[[documents]]
+source = "src/main.ts"
+target = "src/lib/box.ts"
+
+[[directories]]
+source = "src"
+target = "src/lib"
+
+[oracle]
+calls = 4

@@ -36,10 +36,10 @@ func bindingObservation(a observed) observed {
 			add(r)
 		case cg.Calls:
 			add(r)
-			// An indirect call identifies the invoked function. A separate
-			// read binds the token to its variable, parameter or field.
+			// A separate use binds the token to the class, variable,
+			// parameter or field that supplies the invoked function.
 			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool {
-				return e.Basis != "callable_binding" && e.Basis != "callable_argument"
+				return e.Basis != "callable_binding" && e.Basis != "callable_argument" && e.Basis != "constructor_implementation"
 			}) {
 				continue
 			}

@@ -101,7 +101,7 @@ type FactReference struct {
 }
 
 // FactCallTarget records a syntax-based callable candidate before graph binding.
-// Kind describes the callable form; Constructor candidates bind to Class nodes.
+// Kind describes the callable form; a Constructor candidate names the class before dispatch.
 // Module is a source import qualifier, not a fetched dependency identity.
 type FactCallTarget struct {
 	Name, ReceiverType, Module string

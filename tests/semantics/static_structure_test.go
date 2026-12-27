@@ -74,6 +74,31 @@ func TestNamespaceBindingsAndCoverage(t *testing.T) {
 	}
 }
 
+// +case=An explicit constructor has its own body and belongs to the class.
+// +link=component://docs/frontend/typescript.md#构造器
+func TestConstructorOwnership(t *testing.T) {
+	for _, path := range []string{"box.js", "box.ts", "box.tsx"} {
+		t.Run(path, func(t *testing.T) {
+			const src = `class Box { constructor(value) { this.value = value } }`
+			g, _, err := cg.Build(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			classes := g.Find(path, cg.Class, "Box")
+			ctors := g.Find(path, cg.Constructor, "Box.constructor")
+			if len(classes) != 1 || len(ctors) != 1 || ctors[0].Signature != "constructor(value)" {
+				t.Fatal(classes, ctors)
+			}
+			for _, kind := range []cg.RelationKind{cg.Contains, cg.Encloses} {
+				edges := g.RelationsTo(ctors[0].ID, kind)
+				if len(edges) != 1 || edges[0].Source != classes[0].ID {
+					t.Fatalf("%s: %v", kind, edges)
+				}
+			}
+		})
+	}
+}
+
 func TestDeclarationMapping(t *testing.T) {
 	for _, tc := range []struct {
 		path, source string

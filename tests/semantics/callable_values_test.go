@@ -216,7 +216,7 @@ export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string, one:J
 		{"named field", "jobs.named().save()", []string{"load", "Row.save"}},
 		{"inline field", "jobs.inline().save()", []string{"Jobs.inline.=>", "Row.save"}},
 		{"mutable field", "jobs.change()", nil},
-		{"overwritten field", "new Modified().run()", []string{"Modified"}},
+		{"overwritten field", "new Modified().run()", []string{"Modified.constructor"}},
 		{"getter", "jobs.current()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
