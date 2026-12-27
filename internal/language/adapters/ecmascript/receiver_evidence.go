@@ -104,7 +104,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string,
 				continue
 			}
 			at := pkg.Location{Path: b.Path, StartByte: ref.Start, EndByte: ref.End}
-			batch.Names[at] = tsprogram.NameUse{Binding: i, Space: ref.Space()}
+			batch.Names[at] = tsprogram.NameUse{Binding: i, Space: ref.Space(), Callee: ref.UseKind() == ir.CallTargetUse}
 		}
 	}
 	if len(sites)+len(methods)+len(batch.Names) == 0 {

@@ -199,7 +199,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			}
 			if len(batch.Names) > 0 && ast.IsIdentifier(n) {
 				at := pkg.Location{Path: path, StartByte: scanner.GetTokenPosOfNode(n, sf, false), EndByte: n.End()}
-				if use, ok := batch.Names[at]; ok && dependencyName(c, n, use.Space) {
+				if use, ok := batch.Names[at]; ok && dependencyName(c, n, use.Space) &&
+					(!use.Callee || dependencyInvocation(c, n)) {
 					batch.ExternalNames = append(batch.ExternalNames, use.Binding)
 				}
 			}
@@ -215,13 +216,26 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if ast.IsMethodDeclaration(n) && ast.IsClassDeclaration(n.Parent) {
 				checkContracts(ctx, c, sf, path, n, wanted, out)
 			}
-			if recv, name := MemberOperand(n); recv != nil {
+			recv, name := MemberOperand(n)
+			if ast.IsQualifiedName(n) && len(batch.Names) > 0 {
+				recv, name = n.AsQualifiedName().Left, n.AsQualifiedName().Right
+			}
+			if recv != nil {
 				site := pkg.MemberSite{Path: path, Name: name.Text(),
 					StartByte: scanner.GetTokenPosOfNode(name, sf, false), EndByte: name.End(),
 					ReceiverStartByte: scanner.GetTokenPosOfNode(recv, sf, false), ReceiverEndByte: recv.End()}
 				if wanted[site] {
 					if err = batch.charge(); err != nil {
 						return true
+					}
+					if ast.IsQualifiedName(n) || ast.IsPropertyAccessExpression(n) {
+						if proof, ok := batch.namespaceExport(c, recv, name); ok {
+							out[site] = proof
+							return n.ForEachChild(visit)
+						}
+						if ast.IsQualifiedName(n) {
+							return n.ForEachChild(visit)
+						}
 					}
 					if inputs, replace := batch.Projections[site]; replace {
 						if len(inputs) > 0 && (inputs[0].Factory.Path != "" && c.GetTypeAtLocation(recv).Flags()&checker.TypeFlagsAny == 0 || origins.declaredRead(ctx, c, recv) || len(inputs) == 2 && inputs[0].Call && inputs[0].Property == "get" && ordinaryLookup(c, recv)) {

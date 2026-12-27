@@ -25,6 +25,11 @@ func Classify(ctx context.Context, g *ir.Graph) error {
 				site.Origin = external.CallOrigin(c)
 				site.Excluded = site.Origin.OutsideRepository()
 			}
+			// A checked callee is fallback evidence. Keep the application in
+			// dispatch so a repository target can still take precedence.
+			if !site.Excluded && site.Callee != nil && site.Callee.Origin.OutsideRepository() {
+				site.Origin = site.Callee.Origin
+			}
 			g.Calls[path] = append(g.Calls[path], site)
 		}
 	}
