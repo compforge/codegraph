@@ -207,3 +207,31 @@ export function notes(entries: readonly Entry[]) {
 		"[entry.note":       "Detail.note",
 	}, cg.Constrained)
 }
+
+// +case=Reading a sibling after a discriminant check preserves the
+// selected declaration. Optional fields alone cannot establish a call.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestExclusiveFieldReads(t *testing.T) {
+	const model = `export interface Detail { kind: "detail"; note?: string; author?: string }
+export type Entry = Detail | { kind: "empty" }
+export interface Full { picture: { url: string }; title: string; save(): void }
+export interface Empty { picture?: never; title: string }
+export type Page = Full | Empty`
+	const use = `import type {Entry, Page} from "./model"
+export function label(book: { entry: Entry }) {
+  const entry = book.entry
+  if (entry.kind !== "detail") return
+  if (entry.note) return entry.author
+}
+export function display(page: Page) {
+  if (page.picture) {
+    page.save()
+    return page.title
+  }
+  const fallback = page.title
+  return fallback
+}`
+	checkMemberReads(t, model, use, "author", map[string]string{"entry.author": "Detail.author"}, cg.Constrained)
+	checkMemberReads(t, model, use, "title", map[string]string{"page.title": "Full.title", "fallback = page.title": "Empty.title"}, cg.Constrained)
+	checkMemberReads(t, model, use, "save", nil, cg.Constrained)
+}

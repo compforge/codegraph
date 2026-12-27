@@ -435,9 +435,15 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 若还要从 `row` 的多个类型中选出一个分支，外层变量的注解不足以确定 `id` 的来源。
 这条规则仅适用于读取，写入和方法调用仍需各自的证据。
 
+在[互斥字段案例](../../tests/cases/testdata/typescript/properties/exclusive-fields/)中，
+`picture` 在一个分支上必选，另一个分支显式声明 `picture?: never`。
+当 checker 已选定两个分支中的一个，适配器可沿 `const text = page.text` 继续定位 `text.body` 的声明。
+普通可选字段不提供这种互斥证据。分支选择来自 checker，字段读取本身不能证明方法调用目标。
+
 [重复读取可选字段的案例](../../tests/cases/testdata/typescript/properties/variant-field/)先用必选标签 `entry.kind` 选定 `Detail`。
 在 `entry["note"] ? [entry.note] : []` 中，checker 在条件和分支中都给出同一个 `Detail`。
-即使 `note` 可选，两处读取也都指向 `Detail.note`。这条规则只确定属性声明，不证明属性值可调用。
+即使 `note` 可选，两处读取也都指向 `Detail.note`。
+检查 `entry.note` 前后若始终是同一分支，`entry.author` 也可指向 `Detail.author`。这条规则只确定属性声明，不证明属性值可调用。
 
 以下保留历史设计和回归目标。
 
