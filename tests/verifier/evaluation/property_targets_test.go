@@ -2,7 +2,7 @@ package evaluation_test
 
 import (
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 // Compare the compiler's unique property targets by identifier span.

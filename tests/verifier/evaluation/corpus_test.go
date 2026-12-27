@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -17,7 +16,7 @@ import (
 	"time"
 
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 var corpusNames = flag.String("corpus", "", "pinned repositories: all or comma-separated names; empty skips network corpus")
@@ -88,7 +87,7 @@ func TestRepositories(t *testing.T) {
 			t.Fatal("evidence source directory must differ from output directory")
 		}
 	}
-	repos, err := repositories(os.DirFS("../projects"))
+	repos, err := repositories(os.DirFS(projectsDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +137,7 @@ func TestRepositories(t *testing.T) {
 				r.Subject.BuildInfo = info.String()
 			}
 			r.Subject.Revision = gitOutput(t, "rev-parse", "HEAD")
-			diff := gitOutput(t, "diff", "HEAD", "--", ".", ":!tests/corpus", ":!docs", ":!AGENTS.md", ":!README.md", ":!README.zh-CN.md")
+			diff := gitOutput(t, "diff", "HEAD", "--", ".", ":!tests", ":!docs", ":!AGENTS.md", ":!README.md", ":!README.zh-CN.md")
 			r.Subject.DiffSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(diff)))
 			r.Evaluator.SourceSHA256 = evaluatorHash(t, repo)
 			r.Subject.SourceSHA256 = sourceHash(t)
@@ -153,24 +152,14 @@ func TestRepositories(t *testing.T) {
 				r.Error = err.Error()
 				t.Fatal(err)
 			}
-			var o *oracle.Snapshot
-			var docs []cg.Document
-			var inventory []oracle.InputFile
-			var entries map[string]string
-			if repo.Language == "python" {
-				var version string
-				o, docs, inventory, version, err = loadPythonOracle(ctx, root, repo.SourceRoot, repo.file("bindings.json"))
-				r.Evaluator.Toolchain += "; CPython " + version
-			} else if repo.Language == "typescript" {
-				var version string
-				profile := repo.file("profile.json")
-				o, docs, inventory, version, err = loadTypeScriptOracle(ctx, root, profile)
-				if err == nil {
-					o.Workspaces, entries, err = workspaceEntries(root, profile, docs)
-				}
+			inputs := oracleInputs{Language: repo.Language, SourceRoot: repo.SourceRoot, ConfigDir: repo.file("")}
+			o, docs, inventory, version, err := inputs.load(ctx, root)
+			if version != "" {
 				r.Evaluator.Toolchain += "; " + version
-			} else {
-				o, docs, inventory, err = oracle.LoadGo(ctx, root)
+			}
+			var entries map[string]string
+			if err == nil && repo.Language == "typescript" {
+				o.Workspaces, entries, err = workspaceEntries(root, repo.file("profile.json"), docs)
 			}
 			if err != nil {
 				r.Error = err.Error()
@@ -248,17 +237,6 @@ func gitOutput(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func writeJSON(t *testing.T, name string, v any) {
-	t.Helper()
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(name, append(data, '\n'), 0644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func corpusOptions(module string) cg.Options {
 	// The pinned TypeScript corpus alone has about 90k reference sites plus
 	// declarations and other source items. Budget the published graph, not just
@@ -296,109 +274,4 @@ func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (
 		return observed{}, err
 	}
 	return observeSources(ctx, builder, docs)
-}
-
-func observeSources(ctx context.Context, builder *cg.Builder, docs []cg.Document) (observed, error) {
-	if err := builder.AddDocuments(ctx, docs...); err != nil {
-		return observed{}, err
-	}
-	report, err := builder.Wait(ctx)
-	g := builder.Result()
-	if err != nil {
-		return observed{}, err
-	}
-	a := observed{Nodes: g.Nodes(), Relations: g.Relations(), Report: report}
-	failedDocuments := map[string]bool{}
-	for _, d := range report.Diagnostics {
-		if d.Code == "parse_error" {
-			failedDocuments[d.Location.Path] = true
-		}
-	}
-	for _, doc := range docs {
-		// A local parser gap is measurable missing evidence, not an oracle or
-		// whole-build failure. Do not retry its extraction and erase that distinction.
-		if failedDocuments[doc.Path] {
-			continue
-		}
-		facts, err := builder.Extract(ctx, doc)
-		if err != nil {
-			return observed{}, err
-		}
-		a.Facts = append(a.Facts, facts)
-	}
-	return observeQueries(ctx, g, a)
-}
-
-func observeQueries(ctx context.Context, g *cg.Graph, a observed) (observed, error) {
-	// Compare every original fact with the direct accessors. Cypher also exposes
-	// document and directory dependencies derived from those same facts.
-	for _, check := range []struct {
-		query, key string
-		values     map[string]any
-	}{
-		{"MATCH (n) RETURN n", "n", nodeValues(a.Nodes)},
-		{"MATCH ()-[r]->() WHERE r.kind <> 'depends_on' RETURN r", "r", relationValues(a.Relations)},
-	} {
-		rows, err := g.Query(ctx, check.query, nil)
-		if err != nil {
-			return observed{}, err
-		}
-		if len(rows) != len(check.values) {
-			return observed{}, fmt.Errorf("query projection count: %s", check.query)
-		}
-		seen := map[string]bool{}
-		for _, row := range rows {
-			value := row[check.key]
-			var id string
-			switch v := value.(type) {
-			case cg.Node:
-				id = v.ID
-			case cg.Relation:
-				id = v.ID
-			}
-			if seen[id] || !reflect.DeepEqual(check.values[id], value) {
-				return observed{}, fmt.Errorf("query projection differs: %s", id)
-			}
-			seen[id] = true
-		}
-	}
-	edges, err := observeDependencies(ctx, g)
-	if err != nil {
-		return observed{}, err
-	}
-	a.Dependencies = edges
-	return a, nil
-}
-
-// Keep published endpoints so re-evaluation never reconstructs old levels with a new projector.
-func observeDependencies(ctx context.Context, g *cg.Graph) ([]dependencyEdge, error) {
-	rows, err := g.Query(ctx, "MATCH (s)-[:depends_on]->(t) RETURN s.id AS src, t.id AS dst ORDER BY s.id, t.id", nil)
-	if err != nil {
-		return nil, fmt.Errorf("observe dependency levels: %w", err)
-	}
-	edges := make([]dependencyEdge, 0, len(rows))
-	for _, row := range rows {
-		src, okS := row["src"].(string)
-		dst, okT := row["dst"].(string)
-		if !okS || !okT || src == "" || dst == "" {
-			return nil, fmt.Errorf("missing dependency endpoints: %v", row)
-		}
-		edges = append(edges, dependencyEdge{src, dst})
-	}
-	return edges, nil
-}
-
-func nodeValues(nodes []cg.Node) map[string]any {
-	out := map[string]any{}
-	for _, n := range nodes {
-		out[n.ID] = n
-	}
-	return out
-}
-func relationValues(edges []cg.Relation) map[string]any {
-	out := map[string]any{}
-	for _, r := range edges {
-		out[r.ID] = r
-	}
-	return out
 }

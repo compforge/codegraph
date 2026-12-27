@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 // +spec=Attribute a diagnostic only to the same operation at the exact UTF-8 range.

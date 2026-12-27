@@ -6,7 +6,7 @@ import (
 	"flag"
 	"fmt"
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 	"os"
 	"path/filepath"
 	"reflect"

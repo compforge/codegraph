@@ -1,4 +1,4 @@
-package cases_test
+package cases
 
 import (
 	"path"
@@ -10,7 +10,7 @@ import (
 	cg "github.com/compforge/codegraph"
 )
 
-func checkCase(t *testing.T, spec caseSpec, docs []cg.Document, g *cg.Graph, report cg.BuildReport) {
+func checkCase(t *testing.T, spec Case, docs []cg.Document, g *cg.Graph, report cg.BuildReport) {
 	for _, want := range spec.Symbols {
 		n := symbol(t, g, want.Name)
 		if n.Kind != want.Kind {

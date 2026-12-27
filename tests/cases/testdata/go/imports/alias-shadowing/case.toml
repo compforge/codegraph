@@ -29,3 +29,7 @@ source = "lib/lib.go#server.Create"
 kind = "calls"
 expression = "s.service.Work()"
 targets = ["lib/lib.go#worker.Work"]
+
+[oracle]
+calls = 5
+checkShadowing = true

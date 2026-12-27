@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 var pythonExecutable = flag.String("python", "python3", "CPython executable for Python corpus syntax oracle")

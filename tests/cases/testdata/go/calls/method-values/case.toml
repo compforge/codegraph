@@ -35,3 +35,6 @@ expression = "dispatch(q)"
 targets = ["lib/queue.go#Queue.Send"]
 basis = "callable_binding"
 confidence = "constrained"
+
+[oracle]
+calls = 1

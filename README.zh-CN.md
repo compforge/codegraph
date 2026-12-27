@@ -132,6 +132,9 @@ import 和源码使用节点不发布。
 
 ## 评估覆盖
 
+用 `make test-cases` 运行本地语言案例。需要编译器或人工审定的独立参照时，运行
+`make test-case-oracles`，也可用 `CASE=go/calls/method-values` 选择[单个案例](docs/verifier/cases.md#固定语义场景)。
+
 首次运行 `make setup-typescript-corpus`，随后用 `make eval` 对固定 Go、Python、TypeScript 仓库
 进行独立参照评测。评分表分别呈现符号、调用／引用目标和 namespace 组织结构，保留缺失与未评估项。
 环境准备、指标口径和证据入口见[真实仓库评测](docs/verifier/corpus.md)。

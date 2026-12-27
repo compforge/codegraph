@@ -12,7 +12,7 @@ import (
 // files read before downloading any target source.
 // +link=component://docs/verifier/corpus.md#添加项目
 func TestProjectInputs(t *testing.T) {
-	projects, err := repositories(os.DirFS("../projects"))
+	projects, err := repositories(os.DirFS(projectsDir))
 	if err != nil {
 		t.Fatal(err)
 	}
