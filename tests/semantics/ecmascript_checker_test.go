@@ -11,7 +11,7 @@ import (
 
 // +case=A factory alias keeps its lexical read while the SDK's method and the
 // callable value point through a re-export to the same implementation file.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestECMAScriptFactoryAliases(t *testing.T) {
 	const model = `export class Item { save() {} } export function fetchItem() { return new Item() }`
 	for _, tc := range []struct{ name, path, imports, local string }{

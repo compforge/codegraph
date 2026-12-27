@@ -48,7 +48,7 @@ func Registered() []string {
 
 // Detect selects explicit SDK inputs only. Other files are still eligible
 // for document and resource edges, without a speculative syntax outline.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func Detect(name string) string {
 	switch project.Format(name) {
 	case "gomod":

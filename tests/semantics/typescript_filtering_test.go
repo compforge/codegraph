@@ -8,7 +8,7 @@ import (
 
 // +case=Selecting a branch preserves its generic payload and the other
 // intersection members through a cross-document chain.
-// +link=component://docs/analysis.md#联合类型筛选
+// +link=component://docs/compiler/analysis.md#联合类型筛选
 func TestTypeScriptUnionFiltering(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class ErrorInfo { save() {} }`
@@ -91,7 +91,7 @@ export function run(raw:unknown, xs:Choice[]) {
 
 // +case=The same inherited shape discriminates the callback input and
 // the predicate's result. Unbound or open bases cannot prove absence.
-// +link=component://docs/analysis.md#联合类型筛选
+// +link=component://docs/compiler/analysis.md#联合类型筛选
 func TestTypeScriptInheritedPresence(t *testing.T) {
 	const model = `export class Row { save() {return true} }
 export class Other { save() {return true} }
@@ -141,7 +141,7 @@ export function run(xs: Entry[], raw: unknown) {
 }
 
 // +case=Negating an optional field preserves independent reads and calls.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestOptionalFieldTruthiness(t *testing.T) {
 	const model = `export interface Base {id:string}
 export interface Choice {label:string}
@@ -158,7 +158,7 @@ export function run(x:Item|undefined,flag:boolean){if(x && (!x.hint || flag)) x.
 
 // +case=An optional tag can rule out a nullish receiver without proving
 // which of several object types supplied it. Later writes still count.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestOptionalReceiverGuards(t *testing.T) {
 	const model = `export interface Item { kind?: "item"; name: string; save(): void }
 export interface Other { kind?: "other"; name: string; save(): void }`

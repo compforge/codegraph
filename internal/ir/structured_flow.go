@@ -2,7 +2,7 @@ package ir
 
 // StructuredFlow retains evaluation order without parser nodes or CFG block IDs.
 // The first body is the module. Other bodies have independent entries.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 type StructuredFlow []FlowBody
 
 type FlowBody struct {

@@ -10,7 +10,7 @@ import (
 )
 
 // +case=Only the guarded lexical binding can supply an instance method.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestTypeScriptFlow(t *testing.T) {
 	for _, ext := range []string{"ts", "tsx"} {
 		for _, tc := range []struct {
@@ -162,7 +162,7 @@ func TestTSXGuardInJSX(t *testing.T) {
 
 // +case=Runtime checks refine only the tested storage. A deferred use
 // also needs a stable binding between creation and execution.
-// +link=component://docs/analysis.md#运行时类型检查
+// +link=component://docs/compiler/analysis.md#运行时类型检查
 func TestTypeScriptRuntimeGuards(t *testing.T) {
 	const model = `export class Row {save(){}}
 export class Other {save(){}}`
@@ -243,7 +243,7 @@ func TestTypeScriptNarrowedRead(t *testing.T) {
 
 // +case=Read a discriminant before narrowing. Only receiver loads on paths
 // that retain the proof can select a variant-specific member.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestTypeScriptDiscriminants(t *testing.T) {
 	const model = `import type { Tag } from "./tags"
 type Kind = Tag
@@ -392,7 +392,7 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 
 // +case=Only a guard on the same value at every continuing predecessor
 // can remove an absent property from the receiver of a cross-file call.
-// +link=component://docs/analysis.md#空值收窄
+// +link=component://docs/compiler/analysis.md#空值收窄
 func TestNullishNarrowing(t *testing.T) {
 	const model = `export class Row { ready=true; save(){} onlyA(){} }
 export class Other { save(){} }`
@@ -458,7 +458,7 @@ export function run(row:Row, other:Other, flag:boolean, key:string) {
 }
 
 // +case=Only a successful predicate on the live argument supplies the declared type.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptPredicateFlow(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Child extends Row { save() {} }`
@@ -511,7 +511,7 @@ export function run(x:unknown, y:unknown, flag:boolean, child:Child) { `
 
 // +case=Only normal completion proves an assertion. A bypass, a throw,
 // a later write or an ignored boolean predicate cannot supply the target.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptAssertionFlow(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Child extends Row { save() {} }`

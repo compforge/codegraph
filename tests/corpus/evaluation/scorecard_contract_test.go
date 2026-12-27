@@ -56,7 +56,7 @@ func TestScorecardEmptyDenominatorsAreNull(t *testing.T) {
 }
 
 // +case=Workspace boundaries contribute to the cross-document totals only.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func TestScorecardSymbolBoundaries(t *testing.T) {
 	e := evaluation{Measurements: map[string]*measurement{
 		"boundary/cross_workspace/dependencies":   {Expected: 2, Found: 1},

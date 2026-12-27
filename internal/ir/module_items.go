@@ -10,7 +10,7 @@ import (
 
 // +spec=The adapter records the syntax of each item. Quoted export names,
 // including "*", "default" and "", do not select a different form.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 const (
 	FormNamed      = "named"
 	FormDefault    = "default"
@@ -155,7 +155,7 @@ func (x *Index) LocalImport(f Facts, name string, span Span, space BindingSpace)
 // BoundImport keeps the immediate navigation targets and the declarations
 // reachable through one source item. Namespace members are queried on demand.
 // +spec=Compilation never writes resolved endpoints back into cached file facts.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type BoundImport struct {
 	ExportBinding
 	Failure       string // Failure of this named import, before looking up uses.

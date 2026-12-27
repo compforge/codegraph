@@ -10,7 +10,7 @@ import (
 
 // +case=The same generic declaration serves distinct callers, including a callback
 // whose contextual type depends on another argument at that very call.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeScriptInferredTypeArguments(t *testing.T) {
 	const lib = `export interface Box<T> { current: T }
 export function box<T>(value: T): Box<T> { return { current: value } }
@@ -121,7 +121,7 @@ export async function run(
 }
 
 // +case=Object properties supply independent evidence for callbacks and results across documents.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeScriptPropertyInference(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }
@@ -156,7 +156,7 @@ export function check(choices:Row[], other:Other[], src:Source, unknownValue:unk
 		{"overwritten", `select({choices,...unknownValue}).save()`, nil},
 		// +case=An unknown spread invalidates the generic input (TS2698).
 		// A valid spread preserves the final field's source.
-		// +link=component://docs/analysis.md#泛型实参推导
+		// +link=component://docs/compiler/analysis.md#泛型实参推导
 		{"last write", `select({...unknownValue,choices}).save()`, nil},
 		{"valid last write", `const initial={choices:other}; select({...initial,choices}).save()`, row},
 		{"valid last spread", `const initial={choices:other}; select({...src,...initial}).save()`, other},
@@ -174,7 +174,7 @@ export function check(choices:Row[], other:Other[], src:Source, unknownValue:unk
 }
 
 // +case=Infer the slot from data fields before typing the method or callback.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeScriptInterfaceInference(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }
@@ -243,7 +243,7 @@ export function use(item:Row, choices:Row[], other:Other, src:Source, box:Box<Ot
 
 // +case=Constructors share class slots across their parameters and members,
 // with a separate substitution for every new expression.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeScriptConstructorArguments(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`
@@ -299,7 +299,7 @@ export function run(row:Row, other:Other, rows:Row[], pairs:readonly (readonly [
 
 // +case=A callback result can occur after several property and array
 // projections. Only the caller owns the solution to each type parameter.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeScriptNestedCallbackResults(t *testing.T) {
 	const model = `export class Row { save() {} onlyA() {} }
 export class Other { save() {} }
@@ -370,7 +370,7 @@ export async function use(unknownValue:unknown, row:Row, other:Other) {
 
 // +case=Rebuild the same TSX use without its peer, with the peer, and
 // after import resolution explicitly revokes access to that peer.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestSourceMemberPartialCompilation(t *testing.T) {
 	const use = `import {identity, Box, Item} from "../lib/model"
 class Base {save(){}}

@@ -9,7 +9,7 @@ import (
 
 // +spec=Every continuing predecessor must support the fact reaching a load.
 // +why=Reads share immutable conditions. Never mutate a predecessor or sibling path.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 // +case=component://internal/analysis/flow/conditions_test.go
 func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
@@ -102,7 +102,7 @@ func sameTest(a, b ir.InstanceTest) bool {
 
 // +spec=Keep only tests proven on every incoming path at the weakest
 // shared confidence. A different class or polarity is not a match.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func (env conditionState) join(other conditionState, g *ir.Graph) (bool, error) {
 	changed := false
 	for name, current := range env {

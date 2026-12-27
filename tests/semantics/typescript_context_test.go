@@ -9,7 +9,7 @@ import (
 
 // +case=Resolve each parameter at the declaration or type application that
 // supplied it, even with a same-named local type or a method named map.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestContextualSignatures(t *testing.T) {
 	const model = `export class Item { save() {} }
 export type Handler = (this: void, key: string, item: Item) => void`
@@ -121,7 +121,7 @@ function run(side: Left | Right, args: any[]) {
 
 // +case=A type query carries the original generic signature through a callback
 // and an array operation. Its operand is never invoked by the query.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestTypeQueryContext(t *testing.T) {
 	const model = `export interface Choice { name: string }
 export async function choose<T extends Choice>(input: { choices: readonly T[] }) {
@@ -199,7 +199,7 @@ export async function load(path: string) {
 
 // +case=The nearest value binding wins. An overload implementation, unknown
 // operand or missing parameter slot cannot supply a contextual type.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestTypeQueryBoundaries(t *testing.T) {
 	const src = `interface Row { name: string }
 function handle(row: Row) {}
@@ -243,7 +243,7 @@ const picked: Pick<typeof handle, "x"> = g => g.name`
 
 // +case=Nested expected types flow through expression positions. The same
 // generic wrapper may be specialized independently in two different contexts.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestExpressionContext(t *testing.T) {
 	const model = `export class Row { save(): string { return "" } }
 export class Other { save(): string { return "" } }
@@ -297,7 +297,7 @@ export function run(flag:boolean) {
 
 // +case=The expected signature supplies positions across a fixed prefix
 // and a rest parameter, including a parameter list projected from a method.
-// +link=component://docs/analysis.md#形参位置与剩余参数
+// +link=component://docs/compiler/analysis.md#形参位置与剩余参数
 func TestContextualRestParameters(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }
@@ -360,7 +360,7 @@ export function check() {
 
 // +case=An async factory supplies the expected type of its returned value.
 // Assignment takes its contract from the target, independent of prior stores.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestCallbackResultAndAssignmentContext(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }
@@ -416,7 +416,7 @@ export function run(hooks: Hooks<Row>, handler: Handler<Row>, flag:boolean, key:
 
 // +case=The bound supplies a literal's context while the literal supplies
 // the inferred result. An explicit type argument owns both projections.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestConstrainedLiteralContext(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }
@@ -460,7 +460,7 @@ export function run(row:Row, other:Other, registry:Registry<Row>){
 // +case=Receiver information can arrive through an inline signature, a
 // computed index or a modeled callback. Missing alternatives cannot borrow
 // another branch's signature.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestCallbackReceiverSources(t *testing.T) {
 	const model = `export class Row {save() {}}
 export class Other {save() {}}`
@@ -517,7 +517,7 @@ export async function run(key:"a"|"b", invalid:"a"|"c", input:Record<string,unkn
 
 // +case=An inner method keeps its own type parameter. Outer bindings,
 // named members and declared bounds remain usable inside the callback.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestNestedMethodContext(t *testing.T) {
 	const model = `export class Row {save() {}}
 export class Other {save() {}}
@@ -555,7 +555,7 @@ export function run() {
 
 // +case=An intersection parameter can supply independent constraints
 // for a callback on another constituent. All sources must agree.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestIntersectionArgumentContext(t *testing.T) {
 	const model = `export class Row {save() {}}
 export class Other {save() {}}`
@@ -588,7 +588,7 @@ export function run(rows:Row[],row:Row,other:Other) {
 
 // +case=An outer contract contextualizes both alternatives. In its absence
 // a fallback can read the left operand's type without reading the joined result.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestFallbackContext(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`
@@ -636,7 +636,7 @@ export async function run(opts: Options, rows: Row[], flag: boolean) { `
 
 // +case=Only a proven omission removes an optional inference source.
 // A written key must agree even when the first field fully determines T.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestOptionalInference(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`
@@ -665,7 +665,7 @@ export function run(main: Row, key: string) { `
 }
 
 // +case=A type alias cannot hide the namespace in a qualified annotation.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestQualifiedAnnotationShadow(t *testing.T) {
 	checkModelCalls(t, "export class Row { save() {} }", "export {}",
 		`import type * as lib from '../model/items'
@@ -678,7 +678,7 @@ export function run() {
 
 // +case=A local declared without an initializer may acquire a type before
 // a query. Only stable reaching writes can supply a deferred parameter.
-// +link=component://docs/analysis.md#闭包捕获
+// +link=component://docs/compiler/analysis.md#闭包捕获
 func TestTypeQueryLocalWrites(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`
@@ -708,7 +708,7 @@ export function run(flag:boolean) {
 
 // +case=Async chains preserve, replace or adopt a result only when the
 // selected signature supplies all sources of a successful value.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/frontend/typescript.md#标准库类型模型
 func TestPromiseResultFlow(t *testing.T) {
 	const model = `export class Row {save(){}}
 export class Other {save(){}}`

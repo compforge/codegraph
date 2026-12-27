@@ -11,7 +11,7 @@ import (
 
 // +case=Two injections of one target survive aliases and forwarding. The
 // slot, original operand, factory application and direct copy stay distinct.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestCallbackProvenance(t *testing.T) {
 	type source = ir.CallbackSource[ir.SourceLocation]
 	at := func(n int) ir.SourceLocation {

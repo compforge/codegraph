@@ -9,7 +9,7 @@ import (
 
 // +case=Export navigation and the imported call select the same declaration,
 // even with unrelated function expressions at module scope.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func TestLocalExportAliases(t *testing.T) {
 	const lib = `let other
 other = () => 0
@@ -48,7 +48,7 @@ export default () => 1`
 
 // +case=A type-only route can query a runtime declaration across a cycle.
 // Distinct value declarations remain separate constrained candidates.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptCyclicValueQueries(t *testing.T) {
 	const src = `import {type load} from '../bridge/a';
 export type Signature = typeof load;
@@ -99,7 +99,7 @@ export function invalid(){ return load() }`
 
 // +case=Shared type/value names authorize factory results only through a
 // stable runtime origin, including returned copies and const arrow factories.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptMixedFactoryValues(t *testing.T) {
 	const model = `export class A { save(){} } export class B { save(){} }
 export const obj=new A(); export interface make{}; export const make=()=>new A()`
@@ -129,7 +129,7 @@ interface x{} let x=new A(); x=new B(); export function entry(){x.save()}`, []cg
 
 // +case=A mixed factory binding uses the unique runtime declaration reached
 // through a barrel, including when the constructor itself is imported.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptMixedFactoryExports(t *testing.T) {
 	const src = `import {obj,C} from '../bridge';
 function instance(){return obj} function construct(){return new C()}

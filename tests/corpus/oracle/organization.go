@@ -29,7 +29,7 @@ func CompleteOrganizations(o *Snapshot) {
 	for key, d := range o.Declarations {
 		// +spec=Object keys have independently known declaration ranges,
 		// even when only selected keys are published. They own no namespace.
-		// +link=component://docs/corpus.md#依赖覆盖
+		// +link=component://docs/verifier/corpus.md#依赖覆盖
 		if d.Supported || d.Reason == "object_property" {
 			o.Relations = append(o.Relations, Relation{"file:" + d.Span.Path, key, cg.Declares, d.Span})
 		}

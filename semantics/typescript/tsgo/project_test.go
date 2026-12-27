@@ -10,7 +10,7 @@ import (
 )
 
 // +case=The checker can prove external members while publishing only the local property read and call.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestProjectAndRepositoryEvidence(t *testing.T) {
 	const src = `import {expect} from "checks"
 import {run} from "./model"
@@ -100,7 +100,7 @@ func TestProjectInputs(t *testing.T) {
 
 // +case=Repeated ambient variables can share a declaration type and namespace.
 // An optional property proves its read, without proving callback dispatch.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDependencyPropertyOrigins(t *testing.T) {
 	const src = `export function run() {
   runtime.settings
@@ -167,7 +167,7 @@ declare global {
 
 // +case=An ambient type and an ambient value are separate lookups even
 // when there are no member queries. A local binding still owns its uses.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDependencyNames(t *testing.T) {
 	const src = `export const first = buildID
 export type Unit = RuntimeInfo
@@ -238,7 +238,7 @@ func TestComponentLibraries(t *testing.T) {
 // +case=Global namespace aliases and merged interfaces retain their dependency
 // origin. An erased import, a missing module or conflicting variables cannot
 // establish a runtime value.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestAmbientDependencyNames(t *testing.T) {
 	const src = `export const api = Runtime
 export type Options = Runtime.Options

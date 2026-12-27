@@ -79,7 +79,7 @@ func (packages PackageIndex) References(f Facts, resolution ir.ResolutionContext
 }
 
 // +spec=All supplied Go modules participate, including modules other than the importing file's owner.
-// +link=component://docs/kinds.md
+// +link=component://docs/backend/kinds.md
 func (packages PackageIndex) ExternalUses(f Facts, resolution ir.ResolutionContext) ir.ExternalUses {
 	if _, _, known := resolution.GoModule(path.Dir(f.Path)); !known {
 		return nil
@@ -222,7 +222,7 @@ func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
 // +spec=Only classify a projected receiver after inference, using the
 // imports of the document that supplied its type. A missing projection or
 // a mixture of origins cannot prove that a selector is external.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (m *methodIndex) externalProjection(path string, hints []*GoType) bool {
 	for _, hint := range hints {
 		if !hint.projected() {

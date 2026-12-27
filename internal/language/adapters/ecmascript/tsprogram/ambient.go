@@ -24,7 +24,7 @@ func dependencyFile(file *ast.SourceFile) bool {
 // +spec=Check the identifier at its exact location and in its requested
 // namespace. A global import alias and its target must both come from
 // dependencies. Type-only aliases cannot establish a runtime value.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool {
 	s := c.GetSymbolAtLocation(n)
 	if s != nil && s.Flags()&ast.SymbolFlagsAlias != 0 {
@@ -70,7 +70,7 @@ func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool
 
 // +spec=Check the requested namespace export independently of its
 // global alias. An invocation also needs a matching external signature.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) namespaceExport(c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
 	if len(b.Names) == 0 || !ast.IsIdentifier(recv) {
 		return pkg.ReceiverType{}, false
@@ -97,7 +97,7 @@ func (b *Batch) namespaceExport(c *checker.Checker, recv, name *ast.Node) (pkg.R
 
 // +spec=Match the invocation kind as well as the arguments. The checker
 // can recover a new expression with a call signature.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func dependencyInvocation(c *checker.Checker, expr *ast.Node) bool {
 	call := expr.Parent
 	if !(ast.IsNewExpression(call) || ast.IsCallExpression(call)) || call.Expression() != expr {
@@ -120,7 +120,7 @@ func dependencyInvocation(c *checker.Checker, expr *ast.Node) bool {
 // +spec=Ambient var declarations can merge across dependency files, including
 // an interface or namespace of the same name. Check every variable's object
 // type since the checker can recover using just the first declaration.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
 	if symbol.Flags()&ast.SymbolFlagsVariable == 0 {
 		return false
@@ -148,7 +148,7 @@ func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
 
 // +spec=One optional dependency property can establish a read. Dispatch
 // requires a generated callback signature and a matching optional invocation.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) optionalDependency(c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, t *checker.Type, sym *ast.Symbol) (pkg.ReceiverType, bool) {
 	read := b.PropertyUses[site] == pkg.Reads
 	if !read && len(b.summaries) == 0 || c.GetNonNullableType(t).IsUnion() {

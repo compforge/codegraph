@@ -4,7 +4,7 @@ import "testing"
 
 // +case=The declaration, expression result and expected callback types can
 // name different symbols. Verify the selected owner at both inference levels.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func TestExpressionTyping(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`

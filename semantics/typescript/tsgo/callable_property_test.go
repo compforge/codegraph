@@ -10,7 +10,7 @@ import (
 // +case=A factory returns a dependency API whose operations can be declared as
 // properties or synthesized by a finite mapping. Only the factory and argument
 // calls have repository endpoints.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestDependencyCallableProperties(t *testing.T) {
 	const src = `import {open, payload} from "./factory"
 export function run() {

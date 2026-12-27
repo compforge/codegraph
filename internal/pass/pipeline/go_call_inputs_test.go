@@ -14,7 +14,7 @@ import (
 // +case=Two open parameters share a checked method set across 64
 // specializations. Stop before expanding all of them, but retain enough
 // inputs to fail the real argument pass after direct calls are bound.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestGoCheckedSlotBudget(t *testing.T) {
 	const methods, instances = 24, 64
 	var src strings.Builder
@@ -105,7 +105,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 // +case=Removing the package callable after decoding prevents both the
 // interface injection and the callback. Removing only the literal type
 // leaves the method proof intact while blocking the field callback.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoCheckpointOperands(t *testing.T) {
 	input := prepareProgram(t, map[string]string{
 		"api.go": "package p; type Sink interface{ Send() }; type Job struct{ Run func() }; func Use(s Sink, j Job){ s.Send(); j.Run() }",
@@ -165,7 +165,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 
 // +case=Speculative lookup shares one package view across production
 // callers. Test callers see one extra method from the test view.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoCheckpointMethodScopes(t *testing.T) {
 	input := prepareProgram(t, map[string]string{
 		"a.go":      "package p; type T struct{}; func(T) Run(){}; func A(x interface{Run()}){x.Run()}",

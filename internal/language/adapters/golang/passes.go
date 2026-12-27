@@ -7,13 +7,13 @@ import (
 
 // +spec=Create one checker per Go unit. Shared adapter registrations and
 // detached extraction facts must never retain a FileSet or package view.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func Passes() pass.Plan {
 	c := newChecker()
 	return pass.Plan{
 		// +spec=Go type declarations cannot provide runtime values, even
 		// when an incomplete package leaves a name without an SDK object.
-		// +link=component://docs/pass.md#依赖发现的输入
+		// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 		DiscoveryRules: ir.DiscoveryRules{TypeOnlyDeclarations: true, QualifyCallDiagnostics: true},
 		Link: []pass.Step{
 			{Name: "imports", Run: bindImports},

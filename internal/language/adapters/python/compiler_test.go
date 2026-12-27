@@ -41,7 +41,7 @@ func TestCompilerScopes(t *testing.T) {
 
 // +case=CRLF, UTF-8, a continued string and nested suites all use
 // original source bytes. Neither comments nor the next sibling leak in.
-// +link=component://docs/frontend.md#语法事实与语言规则
+// +link=component://docs/frontend/README.md#语法事实与语言规则
 func TestPythonSDKPositions(t *testing.T) {
 	const inner = "def job():\n        return '好'"
 	const first = "def run():\n    note = 'abc\\\nxyz'\n    " + inner + "  # comment\n    return job()"
@@ -85,7 +85,7 @@ func TestPythonSDKPositions(t *testing.T) {
 
 // +case=An inherited literal start changes with the token. Parentheses
 // keep their own source range, including around adjacent strings.
-// +link=component://docs/frontend.md#语法事实与语言规则
+// +link=component://docs/frontend/README.md#语法事实与语言规则
 func TestPythonLiteralCalls(t *testing.T) {
 	for _, expr := range []string{`'好'.join(items)`, `'ab' 'cd'.format(items)`, `("abc").format(items)`, `("abc".format)(items)`} {
 		source := "# heading\r\ndef report(items):\r\n    return " + expr + "\r\n"
@@ -101,7 +101,7 @@ func TestPythonLiteralCalls(t *testing.T) {
 
 // +case=A multiline token can supply both the opening and closing offsets
 // of a docstring in a file with a BOM and CRLF line endings.
-// +link=component://docs/python.md
+// +link=component://docs/frontend/python.md
 func TestMultilineDocstringOffsets(t *testing.T) {
 	const doc = "r\"\"\"first\r\n    末行\"\"\""
 	source := "\ufeffclass Note:\r\n    " + doc + "\r\n"

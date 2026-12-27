@@ -74,7 +74,7 @@ func optionalAlias(c *checker.Checker, recv *ast.Node, t *checker.Type) bool {
 
 // +spec=A contextual parameter and the load using it have independent
 // types. Never copy a flow-narrowed type back to the declaration.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func (b flowChecks) recordExpression(ctx context.Context, c *checker.Checker, site pkg.MemberSite, recv *ast.Node, t *checker.Type, optional bool) error {
 	if b.Expressions == nil {
 		return nil
@@ -111,7 +111,7 @@ func (b flowChecks) recordExpression(ctx context.Context, c *checker.Checker, si
 
 // +spec=Only the sole reachable new expression of a checked direct
 // return supplies this result. A narrowing at the caller cannot affect it.
-// +link=component://docs/analysis.md#函数摘要
+// +link=component://docs/compiler/analysis.md#函数摘要
 func (b *Batch) recordReturn(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, operand *ast.Node, input Projection, proof pkg.ReceiverType) error {
 	if !ast.IsNewExpression(operand) || proof.Class.Path == "" {
 		return nil
@@ -144,7 +144,7 @@ func (b *Batch) recordReturn(ctx context.Context, c *checker.Checker, origins re
 
 // +spec=Namespace reads and direct imports share the source declaration.
 // The adapter will also check its value binding before recording any inputs.
-// +link=component://docs/analysis.md#声明类型
+// +link=component://docs/compiler/analysis.md#声明类型
 func (b *Batch) expressionInputs(c *checker.Checker, recv *ast.Node, expr *Expression, optional bool) error {
 	if ast.IsCallExpression(recv) {
 		if len(b.SummaryTypes) > 0 && b.summaryID(c.GetTypeAtLocation(recv)) != "" {

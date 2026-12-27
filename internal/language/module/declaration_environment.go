@@ -7,7 +7,7 @@ import (
 
 // +spec=Only a unique external name with a declaration in this build can
 // supply a forwarded contract. Keep the local module and its source items.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBinding) bool {
 	if e.environment.Modules == nil || binding.Boundary != ir.ExportExternal || len(binding.External) == 0 {
 		return false
@@ -34,7 +34,7 @@ func (e *externalUses) bindForwarded(item ir.ModuleItem, binding ir.ExportBindin
 // ExternalValue resolves a value for a language adapter.
 // +spec=Only a visible external import or an unshadowed ambient name can
 // introduce a library type. Snapshot-local targets always win.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func ExternalValue(resolution ir.ResolutionContext, f ir.Facts, name, qualifier string, at ir.Span) pkg.DeclarationBinding {
 	e, ok := resolution.External[f.Path].(*externalUses)
 	if !ok || f.Lexical == nil || name == "" {

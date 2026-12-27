@@ -10,7 +10,7 @@ import (
 
 // +spec=Keep the SDK selection for navigation. A replaced method cannot
 // seed argument or result propagation before its value is known.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	hasWrites := false
 	for _, path := range paths {
@@ -81,7 +81,7 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 
 // +spec=A leaf definition belongs to the object reached at that read.
 // Validate every parent at its own read site, including an earlier copy.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func (r *Resolver) receiverChanged(path string, site Span) bool {
 	parent := r.graph.Scope.Files[path].Values.MemberPaths[site].Receiver
 	return parent.End != 0 && r.Changed(path, parent)

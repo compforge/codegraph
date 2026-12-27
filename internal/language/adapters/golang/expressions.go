@@ -29,7 +29,7 @@ func (s goSelection) mapper() ir.TypeMapper {
 // +spec=Resolve arguments in the application document before binding the
 // declaration's slots. Only field projection needs an instance, while the
 // published selection always names the original member.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (s *goSelector) bind(root Ref, path string, shape *GoType, outer ir.TypeMapper) (*ir.Substitution, error) {
 	if !s.project || len(shape.Arguments) == 0 {
 		return nil, nil
@@ -85,7 +85,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 
 // A shape is immutable and belongs to its defining document. Only projections
 // need the worklist. Direct named receivers already carry their type.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (checker *checker) expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	methods := methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
@@ -158,7 +158,7 @@ func inferReceiver(ctx context.Context, source ir.Facts, hint *GoType, files map
 		}
 		// +spec=An anonymous struct needs no declaration identity to supply
 		// the type of its next selector. Keep the declaring file for imports.
-		// +link=component://docs/compiler.md#固定点求解
+		// +link=component://docs/compiler/README.md#固定点求解
 		for _, input := range hint.Inputs {
 			if !input.projected() && input.Kind != "struct" {
 				continue

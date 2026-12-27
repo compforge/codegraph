@@ -11,7 +11,7 @@ import (
 
 // +spec=A namespace selector starts at its visible value symbol and follows
 // explicit SDK exports. A script can use only globals in the admitted file.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func (m *moduleSyntax) bindNamespaceUses(f *Facts) {
 	if len(m.namespaces) == 0 {
 		return

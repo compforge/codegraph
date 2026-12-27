@@ -6,7 +6,7 @@ import (
 
 // ValueFlow retains file-local operands and writes independently of the
 // types or member selections a compiler proves for a single snapshot.
-// +link=component://docs/ir.md#表达式值类型与绑定
+// +link=component://docs/compiler/ir.md#表达式值类型与绑定
 type ValueFlow struct {
 	// Syntax holds detached operand evidence interpreted only by its adapter.
 	Syntax Extension
@@ -117,7 +117,7 @@ func (v *ValueFlow) HasOperand(site Span) bool {
 
 // +spec=A read depends on the operands of all its reaching writes. A path
 // without a value or a store without a modeled source prevents a partial join.
-// +link=component://docs/analysis.md#局部值流
+// +link=component://docs/compiler/analysis.md#局部值流
 func (g *Graph) ValueSources(at SourceLocation) []Span {
 	defs := g.Index.Reaching[at.Path].Uses[at.Span]
 	flow := g.Scope.Files[at.Path].Values
@@ -192,7 +192,7 @@ func (f MemberFilter) equal(other MemberFilter) bool {
 
 // TypeExpression operates on slot zero of the written application.
 // Binary operations read their key domain or target type from slot one.
-// +link=component://docs/analysis.md#类型求值
+// +link=component://docs/compiler/analysis.md#类型求值
 type TypeExpression struct {
 	Operator            TypeOperator
 	Member              string
@@ -231,7 +231,7 @@ const (
 
 // ValueExpr records an operand supplied by an adapter. Source identities
 // survive rebinding. Inferred types and type modifiers belong to Type.
-// +link=component://docs/ir.md
+// +link=component://docs/compiler/ir.md
 type ValueExpr struct {
 	Op              ValueOp
 	LocalScalar     bool // A same-body name read consumed only by a scalar operation.

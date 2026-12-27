@@ -25,7 +25,7 @@ type TypeScriptLibrary struct {
 // TypeScriptDeclarations describes an optional snapshot-local library.
 // It contains no graph endpoints. Root limits visibility to a directory
 // (empty or "." for the whole snapshot).
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 type TypeScriptDeclarations struct {
 	Globals map[string]DeclarationBinding            `json:"globals"`
 	Modules map[string]map[string]DeclarationBinding `json:"modules"`

@@ -19,7 +19,7 @@ func (c *checker) methodSet(t types.Type) *types.MethodSet {
 
 // +spec=Only ordinary nonempty interface method sets admit a structural
 // contract. A missing embedding can hide further requirements.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (c *checker) contract(t types.Type) *types.Interface {
 	if !validType(t) || c.ambiguousType(t) {
 		return nil
@@ -147,7 +147,7 @@ func (c *checker) contracts(ctx context.Context, g *ir.Graph, paths []string, li
 // +spec=Publish a complete set of declaration pairs or none. Invalid
 // operands can compare identical under SDK error recovery, so a signature
 // with holes supports at most a type-level candidate.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (c *checker) match(actual types.Type, iface *types.Interface) ([]ir.MethodImplementation, ir.Confidence) {
 	set := c.methodSet(actual)
 	var pairs []ir.MethodImplementation

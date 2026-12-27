@@ -6,7 +6,7 @@
 | 想改变什么 | 使用哪个选项 | 对结果的影响 |
 |---|---|---|
 | 排除文件或只保留文件身份 | [`ExcludedTags`、`ParseTags`](#材料准入) | 改变本轮可用的绑定依据 |
-| 减少局部语义推导 | [`Options.Level`](pass.md#分析目标与执行计划) | `O1` 优先求出跨文件目标，保留必要的局部推导 |
+| 减少局部语义推导 | [`Options.Level`](compiler/pipeline.md#分析目标与执行计划) | `O1` 优先求出跨文件目标，保留必要的局部推导 |
 | 精简节点并保留依赖 | [`NodeKinds`、局部归属和 bridge 规则](#发布实体选择) | 从计划已有的依赖中选择来源和可见端点 |
 | 设置工作量上限 | [构建预算](build.md#构建预算) | 超限时本轮构建失败 |
 
@@ -64,7 +64,7 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 - 数据声明：模块、包或 namespace 作用域的 Variable、Constant。
 - 结构上下文：Document、Directory、Module、Package、Namespace。
 
-`GlobalVariablesOnly` 根据 [IR 登记的局部性](ir.md#共享索引)将普通局部变量和常量排除在初始选择之外，
+`GlobalVariablesOnly` 根据 [IR 登记的局部性](compiler/ir.md#共享索引)将普通局部变量和常量排除在初始选择之外，
 包括匿名函数内部、块级和类型内部的声明。上游签名明确识别的函数值声明仍可保留其原有 Variable 类别。
 Import、Export、occurrence 在预设图中不发布，仍按当前计划参与解析与绑定。
 局部 Variable / Constant 及 Field / Property 默认不作为核心节点。
@@ -149,7 +149,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 比较两种发布策略时，先核对 `BuildReport.Materials` 和 `Analysis`，确认可用材料与推导结果相同。
 再用 `Selection` 解释核心实体、上下文和 bridge 的数量，用 `Publication` 核对发布成本。
 例如省略 `CallSite` 可以降低发布成本，分析调用目标的工作仍计入[构建预算](build.md#构建预算)。
-[跨文件依赖保留率](corpus.md#跨文件依赖保留率)按原始证据检查这些选择对三层结果的影响。
+[跨文件依赖保留率](verifier/corpus.md#跨文件依赖保留率)按原始证据检查这些选择对三层结果的影响。
 
 ## 验证边界
 

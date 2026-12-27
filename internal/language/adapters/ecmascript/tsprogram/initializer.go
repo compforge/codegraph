@@ -11,7 +11,7 @@ import (
 
 // +spec=A type assertion takes its type from the target. A satisfies
 // expression keeps the checked operand type, including literal identity.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func (b *Batch) initializerInputs(c *checker.Checker, n *ast.Node, selected *CheckedValue, expr *Expression) error {
 	path := selected.Key.Path
 	var input CheckedValue

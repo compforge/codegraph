@@ -10,7 +10,7 @@ import { declarations } from "./declarations.mjs";
 
 // +case=Only unanimous overloads provide results. Type-only re-exports
 // preserve their type without providing a constructor.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("compile ambient and named declarations without evaluating a package", t => {
   const dir = mkdtempSync(join(tmpdir(), "declarations-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -71,7 +71,7 @@ function compileModels(t, source) {
 
 // +case=Recursive return models can agree without sharing a checker type.
 // Preserve the original overload ranges and keep distinguishable results apart.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("share equivalent declaration results only across overlapping overloads", t => {
   const { modules, types } = compileModels(t, `
     export interface Left { next: Left; read(): string; again(): this }
@@ -141,7 +141,7 @@ test("keep distinct results when refinement exceeds its budget", t => {
 
 // +case=An ambient namespace alias exposes only its public value members.
 // A module-local import is never a global.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("follow global import aliases without exporting module-local names", t => {
   const dir = mkdtempSync(join(tmpdir(), "declarations-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -165,7 +165,7 @@ test("follow global import aliases without exporting module-local names", t => {
 
 // +case=Use import conditions for the requested public names. Neither
 // private paths nor another package's declarations can back a missing export.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("resolve explicit root and subpath declaration entries", t => {
   const dir = mkdtempSync(join(tmpdir(), "declarations-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -208,7 +208,7 @@ function workspace(t) {
 
 // +case=Project selection includes source files outside the config directory.
 // Repeated projects, imports and package manifests yield one sorted entry per name.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("select public declarations from workspace source imports", t => {
   const write = workspace(t);
   const core = write("core/package.json", { name: "core", types: "index.d.ts" });
@@ -255,7 +255,7 @@ test("select public declarations from workspace source imports", t => {
 
 // +case=Only direct imports select installed manifests. Manual and installed
 // selections must generate the same summary, including scoped subpaths.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("select installed declarations from one explicit directory", t => {
   const write = workspace(t);
   const project = write("app/tsconfig.json", { files: ["main.ts"] });
@@ -298,7 +298,7 @@ test("select installed declarations from one explicit directory", t => {
 // +case=The portable environment contains only selected declaration inputs.
 // Project source, unrelated packages and ambient packages unique to one
 // project stay out of the checker.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("derive a portable checker environment from project imports and shared types", t => {
   const write = workspace(t);
   const cli = fileURLToPath(new URL("./declarations.mjs", import.meta.url));
@@ -372,7 +372,7 @@ test("reject transitive declaration symlinks outside the environment", t => {
 
 // +case=Discovered packages have the same strict public-entry and version
 // checks as manual packages. Links cannot import a package from outside the root.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("reject conflicting and invalid installed package selections", t => {
   const write = workspace(t);
   const project = write("tsconfig.json", { files: ["main.ts"] });
@@ -413,7 +413,7 @@ test("reject conflicting and invalid installed package selections", t => {
 
 // +case=Collect JS import types without probing relative imports or
 // installed dependencies outside the selected project files.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("collect JSDoc imports without resolving source dependencies", t => {
   const write = workspace(t);
   const project = write("tsconfig.json", { compilerOptions: { allowJs: true }, files: ["main.js"] });
@@ -444,7 +444,7 @@ test("collect JSDoc imports without resolving source dependencies", t => {
 
 // +case=An unresolved selected import or a conflicting manifest must fail
 // even if another import has a usable declaration.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("report invalid project imports without falling back to private declarations", t => {
   const write = workspace(t);
   const project = write("tsconfig.json", { files: ["main.ts"] });
@@ -499,7 +499,7 @@ test("report invalid project imports without falling back to private declaration
 
 // +case=Optional members affect overload equivalence and cannot be
 // promoted to a required field or callable.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("distinguish optional property types in return shapes", t => {
   const { modules: { models }, types } = compileModels(t, `
     export interface A { key?: string; nested?: A; check?(): void; data?: unknown }
@@ -517,7 +517,7 @@ test("distinguish optional property types in return shapes", t => {
 
 // +case=Omitting the tail only removes a later candidate with the same
 // input prefix. Direct objects must satisfy every viable shape's shared tags.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("retain overload inputs that discriminate return types", t => {
   const { modules: { models } } = compileModels(t, `
     export function choose(key: string): string
@@ -538,7 +538,7 @@ test("retain overload inputs that discriminate return types", t => {
 
 // +case=Preserve positions across conflicting parameters. A shared
 // result alone does not make two callback contracts interchangeable.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("keep common fixed inputs for contextual typing", t => {
   const { modules: { models }, types } = compileModels(t, `
     export interface Event { id: string }
@@ -566,7 +566,7 @@ test("keep common fixed inputs for contextual typing", t => {
 });
 
 // +case=Optional callback inputs distinguish otherwise identical return models.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("keep optional callback signatures separate from optional data", t => {
   const { modules: { models }, types } = compileModels(t, `
     export interface A { notify?: (message: string) => void; done?: () => void }
@@ -583,7 +583,7 @@ test("keep optional callback signatures separate from optional data", t => {
 
 // +case=An array or Promise does not hide a reachable callback input.
 // A new object beyond the member limit stays opaque inside its container.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("count member traversal independently from a single container", t => {
   const { modules: { models }, types } = compileModels(t, `
     export { Root }
@@ -608,7 +608,7 @@ test("count member traversal independently from a single container", t => {
 
 // +case=Many instantiations of a single declaration cannot consume another
 // declaration's budget, hide exports or invalidate previously admitted IDs.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("bound generic fanout per declaration and warn only on the CLI", t => {
   const write = workspace(t);
   const indices = Array.from({ length: 258 }, (_, i) => i);
@@ -653,7 +653,7 @@ test("bound generic fanout per declaration and warn only on the CLI", t => {
 
 // +case=Only resolved alternatives with the same usable type may feed
 // the next operation. A nullish branch belongs to the whole value.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("preserve shared declaration alternatives without choosing a branch", t => {
   const { modules: { models }, types } = compileModels(t, `
     export interface Row { key: string }
@@ -694,7 +694,7 @@ test("preserve shared declaration alternatives without choosing a branch", t => 
 
 // +case=The common surface does not expose branch-only members. A
 // discriminant retains its value only on the constituent that declares it.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("preserve declared object unions and intersections", t => {
   const { modules: { models }, types } = compileModels(t, `
     export interface Open {
@@ -731,7 +731,7 @@ test("preserve declared object unions and intersections", t => {
 });
 
 // +case=An indexed factory retains only the exact selected signature.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("indexed result parameters preserve checker identity", t => {
   const dir = mkdtempSync(join(tmpdir(), "declarations-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -761,7 +761,7 @@ test("indexed result parameters preserve checker identity", t => {
 });
 
 // +case=Projection follows the checker parameter identity on the receiver.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("receiver results distinguish instantiations, overloads and local parameters", t => {
   const dir = mkdtempSync(join(tmpdir(), "declarations-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -796,7 +796,7 @@ test("receiver results distinguish instantiations, overloads and local parameter
 
 // +case=Select the library by symbol, with no partial applications, even
 // when the other slot is a known type or a local type has the same name.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("retain concrete standard collection arguments in declarations", t => {
   const { modules, types } = compileModels(t, `
     export interface Row { key: string }
@@ -839,7 +839,7 @@ test("an augmented standard symbol cannot supply collection slots", t => {
 
 // +case=Neither argument of an opaque application can displace a later
 // valid member. A previously admitted type keeps its identity and budget.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 test("discard newly admitted arguments of unknown collections", t => {
   const indices = Array.from({ length: 256 }, (_, i) => i);
   const { modules, types } = compileModels(t, `

@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Receiver types must survive a local projection before a cross-file call.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestProjectedReceivers(t *testing.T) {
 	const jobClass = "export class Job {Run(){}}"
 	const holder = jobClass + " export class Holder { job: Job; getJob(): Job { return this.job } }"
@@ -72,7 +72,7 @@ func TestProjectedReceivers(t *testing.T) {
 }
 
 // +case=Receiver evidence follows its function across arrows and stops at a new receiver.
-// +link=component://docs/analysis.md#接收者绑定
+// +link=component://docs/compiler/analysis.md#接收者绑定
 func TestTypeScriptReceiverBinding(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }

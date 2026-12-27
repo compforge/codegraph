@@ -96,7 +96,7 @@ func newChecker() *checker {
 
 // +spec=Charge every selector query and each accepted
 // declaration before publication, including when the package is cached.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func (c *checker) project(g *ir.Graph, at ir.SourceLocation, hints []*GoType, limit int) (bool, error) {
 	if err := g.Values.Charge(1); err != nil {
 		return false, err
@@ -192,7 +192,7 @@ func (c *checker) typeIdentity(t types.Type) ir.Type {
 
 // +spec=Compare receiver identities after projection. Pair[A] and Pair[B]
 // can supply the same field but disagree about its value's methods.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func (c *checker) conflictingReceivers(path string, values ir.TypeSet, ns *NamespaceIndex) bool {
 	var previous Ref
 	for _, value := range values {
@@ -228,7 +228,7 @@ func (c *checker) conflictingReceivers(path string, values ir.TypeSet, ns *Names
 
 // +spec=The SDK supplies the signature at the call or its stable source.
 // A function type establishes result slots, never a runtime target.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func (c *checker) resultType(at ir.SourceLocation, slot int) *GoType {
 	t := c.instances[at].Type
 	if sel := c.selected[at]; sel != nil {
@@ -245,7 +245,7 @@ func (c *checker) resultType(at ir.SourceLocation, slot int) *GoType {
 
 // +spec=An invalid result does not invalidate the SDK's choice of callable
 // or its type arguments. Each origin binds its own receiver parameters.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func (c *checker) appliedResult(at ir.SourceLocation, slot int, methods *methodIndex, origin *types.Func) (ir.Type, error) {
 	fn, _ := c.uses[at].(*types.Func)
 	args := c.instances[at].TypeArgs
@@ -304,7 +304,7 @@ func (c *checker) appliedResult(at ir.SourceLocation, slot int, methods *methodI
 	if throughDefinition {
 		// +spec=Selection.Index stops at the receiver of the field. A
 		// defined type may reorder arguments on the way to its declaration.
-		// +link=component://docs/compiler.md#不完整的泛型结果
+		// +link=component://docs/frontend/go.md#不完整的泛型结果
 		use := c.index.Files[at.Path]
 		lookup := goSelector{use: &use, name: decl.Name, files: c.index.Files, methods: methods, project: true}
 		root := goSelection{Ref: owner, frame: &frame, fieldsOnly: true}
@@ -393,7 +393,7 @@ func (c *checker) resultShape(t types.Type) *GoType {
 			shape = &GoType{Name: typ.Obj().Name(), Bound: true, Target: id.Anchor.Declaration, symbol: &id}
 			// +spec=Keep each applied argument in its original slot, even
 			// when another argument has no projectable source identity.
-			// +link=component://docs/compiler.md#go-成员选择
+			// +link=component://docs/frontend/go.md#go-成员选择
 			for arg := range typ.TypeArgs().Types() {
 				child := c.resultShape(arg)
 				shape.Arguments = append(shape.Arguments, child)
@@ -407,7 +407,7 @@ func (c *checker) resultShape(t types.Type) *GoType {
 
 // +spec=An import must resolve to one admitted production package. Neither
 // the host toolchain nor a test-only declaration supplies missing source.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 type packageImports struct {
 	checker *checker
 	roots   map[string]Ref
@@ -564,7 +564,7 @@ func (c *checker) site(id *ast.Ident) ir.SourceLocation {
 
 // +spec=The original function or concrete method owns each type parameter
 // in its result, including renamed receiver parameters used only by tests.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func (c *checker) resultParameters(pkg *types.Package, info *types.Info, fn *ast.FuncDecl, partial bool) {
 	owner := c.site(fn.Name)
 	ast.PreorderStack(fn.Type.Results, nil, func(n ast.Node, stack []ast.Node) bool {
@@ -611,7 +611,7 @@ func selectionReceiver(s *types.Selection) types.Type {
 
 // +spec=Every distinct interface instance contributes its own result
 // operands. Deduplicate by source position only when publishing methods.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func (c *checker) interfaceMethods(receiver types.Type, obj types.Object) []*types.Func {
 	fn, ok := obj.(*types.Func)
 	if !ok || !types.IsInterface(fn.Signature().Recv().Type()) {

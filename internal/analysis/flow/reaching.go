@@ -11,7 +11,7 @@ type definitionState map[ir.FlowVariable]ir.DefinitionSet
 
 // +spec=A store replaces all earlier definitions of the name. At a join take
 // the union of definitions from continuing paths, including absent values.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 // +case=component://tests/semantics/python_import_bindings_test.go
 func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
@@ -83,7 +83,7 @@ func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, l
 // +spec=Only upward-exposed reads need incoming definitions. A load
 // before the first local store can consume a predecessor's value,
 // including a loop back edge. Module bindings also feed the exit index.
-// +link=component://docs/analysis.md#到达定义
+// +link=component://docs/compiler/analysis.md#到达定义
 func exposedReads(g *ir.Graph, flow ir.ControlFlow) (map[ir.FlowVariable]bool, error) {
 	exposed := make(map[ir.FlowVariable]bool)
 	written := make(map[ir.FlowVariable]int)

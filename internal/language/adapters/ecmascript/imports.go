@@ -9,7 +9,7 @@ import (
 )
 
 // +spec=The specifiers . and .. denote directories even when the directory name has a file extension.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts) []string {
 	directory := imp.Path == "." || imp.Path == ".."
 	if !directory && !strings.HasPrefix(imp.Path, "./") && !strings.HasPrefix(imp.Path, "../") {

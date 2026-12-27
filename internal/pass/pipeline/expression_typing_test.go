@@ -10,7 +10,7 @@ import (
 
 // +case=The target of an assertion and the operand of a contextual
 // constraint are distinct solver inputs. Tuple slots stay demand-driven.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func TestExpressionTypingInputs(t *testing.T) {
 	const src = `import { Row, Other, first } from "./model"
 export function run(raw: unknown) {
@@ -64,7 +64,7 @@ export function first(): Row {throw 0}`
 
 // +case=An update keeps its entry and step as inputs, without depending
 // on itself. Selecting join demands only the outer array of a library result.
-// +link=component://docs/analysis.md`表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func TestNumericAndArrayInputs(t *testing.T) {
 	const src = `export function run(rows: string[], step: number) {
   for (let i = 0; i < rows.length; i += step) rows[i + 1].trim()
@@ -105,7 +105,7 @@ func TestNumericAndArrayInputs(t *testing.T) {
 
 // +case=Each segment of a qualified type keeps its own lookup space and
 // the complete source range of the preceding path.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestQualifiedTypeSpaces(t *testing.T) {
 	const src = `import type * as lib from "./model"
 type T = lib.State.Ready
@@ -130,7 +130,7 @@ type V = typeof lib.State.Ready`
 
 // +case=The semantic graph knows the adopted payload before finalization.
 // Cleanup does not contribute a second type argument.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestPromiseResultInputs(t *testing.T) {
 	const src = `import {load} from "./api"
 export async function run() {

@@ -8,7 +8,7 @@ import (
 
 // +spec=The SDK distinguishes type, value and namespace meanings. A namespace
 // containing only types does not shadow an outer runtime value.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func declarationSpace(n *ast.Node) ir.BindingSpace {
 	meaning := ast.GetMeaningFromDeclaration(n)
 	var space ir.BindingSpace

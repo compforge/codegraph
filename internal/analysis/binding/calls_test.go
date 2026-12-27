@@ -27,7 +27,7 @@ func directCallGraph(names ...string) *ir.Graph {
 // +case=An authoritative selection excludes name hints and generic value
 // lookup, including for empty selections. A stored implementation leaves
 // the lexical callee and original ordinal intact.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestDirectCallSelection(t *testing.T) {
 	g := directCallGraph("conversion", "method", "external", "empty", "field", "disabled")
 	method := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef("base", 1), Confidence: ir.Exact}, Inherited: true}
@@ -86,7 +86,7 @@ func TestDirectCallSelection(t *testing.T) {
 
 // +case=Proofs are distinct by basis and bounded confidence. Hint order
 // survives duplicates, while assignments can also contribute a function.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestDirectCallHints(t *testing.T) {
 	method := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ir.DeclarationRef("api", 0), Confidence: ir.Exact}}
 	for _, tc := range []struct {

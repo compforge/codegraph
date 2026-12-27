@@ -63,7 +63,7 @@ func TestFlowConditions(t *testing.T) {
 
 // +case=Two different sites can test the same class. A join keeps only
 // common signed facts without changing the stronger incoming path.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestInstanceJoin(t *testing.T) {
 	x := ir.FlowVariable{Name: "value"}
 	class := func(i int, confidence ir.Confidence) *ir.Type {
@@ -94,7 +94,7 @@ func TestInstanceJoin(t *testing.T) {
 
 // +case=Unbound operands add no fact. Repeated bound tests do not duplicate
 // a condition, and extending a branch leaves the original snapshot intact.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestInstanceAssumptions(t *testing.T) {
 	env := conditionState{}
 	guard := ir.Guard{Variable: ir.FlowVariable{Name: "x"}}
@@ -117,7 +117,7 @@ func TestInstanceAssumptions(t *testing.T) {
 
 // +case=A guard in one function does not make independent bodies inputs
 // to condition solving. Other analyses still see every entry.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestGuardedEntries(t *testing.T) {
 	x := ir.FlowVariable{Name: "value"}
 	var cfg ir.ControlFlow

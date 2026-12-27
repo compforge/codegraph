@@ -21,7 +21,7 @@ func (d *Dialect) text(n *ast.Node) string {
 }
 
 // +spec=All declaration and use locations come from the SDK tree for the admitted document.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 	switch n.Kind {
 	case ast.KindImportDeclaration, ast.KindImportEqualsDeclaration, ast.KindExportDeclaration:
@@ -84,7 +84,7 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 
 // +spec=A readonly initializer owns a function body. A constructor can
 // replace the value even when callers cannot assign the field.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	field := ast.WalkUpParenthesizedExpressions(n.Parent)
 	readonly := owner >= 0 && ast.IsPropertyDeclaration(field) && field.Initializer() != nil && ast.SkipParentheses(field.Initializer()) == n &&
@@ -93,7 +93,7 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	// +spec=Inline argument callbacks retain their lexical scope, but static
 	// dependencies inside them belong to the enclosing declaration. An IIFE
 	// instead supplies a separate callee.
-	// +link=component://docs/languages.md#javascript--typescript--tsx
+	// +link=component://docs/frontend/javascript.md#模块绑定
 	if ast.IsCallOrNewExpression(field) && ast.SkipParentheses(field.Expression()) != n {
 		return owner
 	}
@@ -140,7 +140,7 @@ func (literalOrder) Language() string { return "ecmascript" }
 
 // +spec=The keyed fields and the ordered spread operands refer to the
 // same SDK tokens. A spread or unknown key may replace an earlier field.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func (d *Dialect) objectLiteral(n *ast.Node) {
 	obj := ir.ObjectLiteral{Fields: make(map[string]ir.ObjectField)}
 	props := n.Properties()
@@ -213,7 +213,7 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	case ast.KindVariableDeclaration, ast.KindBindingElement:
 		// +spec=Destructuring introduces lexical bindings without moving the
 		// initializer or defaults under any one of the bound names.
-		// +link=component://docs/analysis.md#解构与剩余绑定
+		// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 		if ast.IsVariableDeclaration(n) {
 			kind = "variable"
 		}
@@ -345,7 +345,7 @@ func (d *Dialect) unsupportedDeclaration(n *ast.Node) {
 
 // +spec=The signature includes export modifiers while the declaration keeps
 // its own range. Body boundaries come from SDK nodes, even for empty classes.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func (d *Dialect) signature(n *ast.Node) Span {
 	at := d.span(n)
 	switch {
@@ -395,7 +395,7 @@ func (d *Dialect) comments(n *ast.Node, decl *ir.Declaration) {
 
 // +spec=The origin of a call or index result comes from the selected
 // member. An external root can return a repository object.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (d *Dialect) computedReceiver(n *ast.Node) bool {
 	for ast.IsPropertyAccessExpression(n) {
 		n = n.Expression()

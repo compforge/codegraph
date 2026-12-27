@@ -5,7 +5,7 @@ import "testing"
 // +case=The SDK must prove the same source member for every possible
 // value. A fallback may be empty, but two classes can be structurally
 // compatible while declaring different methods.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestTSEnumerationCoverage(t *testing.T) {
 	const model = "export class Row { save(){} }\nexport class Other { save(){} }"
 	const head = `import {Row, Other} from "../model/items"

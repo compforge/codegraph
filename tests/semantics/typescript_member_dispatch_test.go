@@ -11,7 +11,7 @@ import (
 
 // +case=The checker identifies the declared method at the written key.
 // Calls use each read's own value, even when the receiver has several names.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestTypeScriptMemberDispatch(t *testing.T) {
 	const api = "export class Task { run(){} }; export function save(){}; export function set(x:Task,next=save){x.run=next}"
 	const pre = "import {Task,save,set} from '../api/tasks'; export function start(job:Task,flag:boolean,key:string){"
@@ -127,7 +127,7 @@ func TestTypeScriptMemberSupplement(t *testing.T) {
 
 // +case=A setter can change later member reads, but cannot redirect a
 // function already copied out. A different body or loop has no such order.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestTypeScriptMemberSetterSnapshot(t *testing.T) {
 	const api = "import {save} from '../impl/tasks';type Box={run:()=>void};export function set(box:Box,next=save){box.run=next};export function forward(box:Box){set(box)};export class Task {run(){}}"
 	const head = "import * as lib from '../api/set';import {run,save} from '../impl/tasks';export function start(flag:boolean){const box={run,other:save};"
@@ -188,7 +188,7 @@ func TestTypeScriptMemberSetterSnapshot(t *testing.T) {
 
 // +case=Replacing a parent can disconnect a stored function from a fresh
 // traversal. An earlier object alias and function copy remain usable.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestTypeScriptMemberParentReplacement(t *testing.T) {
 	const api = "import {save} from '../impl/tasks';type F=()=>void;export class Task{run(){}};" +
 		"export function set(box:{inner:{run:F}}){box.inner={run:save}};export function call(fn:F){fn()};" +

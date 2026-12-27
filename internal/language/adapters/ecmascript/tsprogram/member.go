@@ -29,7 +29,7 @@ func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
 	}
 	// +spec=The checker types each pattern from the argument or iteration
 	// element. A default initializer alone cannot represent that input.
-	// +link=component://docs/analysis.md#解构与剩余绑定
+	// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 	root := ast.GetRootDeclaration(n)
 	switch {
 	case ast.IsParameterDeclaration(root):
@@ -62,7 +62,7 @@ func HasBindingError(file *ast.SourceFile, d *ast.Node) bool {
 
 // +spec=Only consecutive signatures and one final body on the same class
 // form a method implementation. Use the SDK symbol's declarations in order.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func OverloadImplementation(symbol *ast.Symbol) *ast.Node {
 	decls := symbol.Declarations()
 	if len(decls) < 2 || symbol.Flags()&ast.SymbolFlagsOptional != 0 {

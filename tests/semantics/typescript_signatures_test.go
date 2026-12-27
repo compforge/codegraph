@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Repository signatures and library signatures preserve the selected
 // type through the same nested applications, with no library declarations.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestTypeScriptSignatures(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`
@@ -97,7 +97,7 @@ export function run(key:string, index:number, opaque:unknown) {
 
 // +case=An imported key can be opaque while a local dictionary still constrains
 // every successful read. A missing local type or an excluded key is not evidence.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestTypeScriptOpaqueIndex(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }`

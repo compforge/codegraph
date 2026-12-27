@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Navigation through a re-export and a direct call to its implementation prove different file edges.
-// +link=component://docs/graph.md
+// +link=component://docs/backend/graph.md
 func TestDocumentImportProjection(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte("import { run } from '../api/index'; export function start() { run() }")},
@@ -138,7 +138,7 @@ func TestDocumentMixedImportProofs(t *testing.T) {
 }
 
 // +case=A concrete type argument can prove a dependency absent from the consumer's imports.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestAppliedTypeDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/read.ts", Content: []byte("import type { Result } from '../api/result'; export function read(r: Result) { return r.item.title }")},
@@ -176,7 +176,7 @@ func TestAppliedTypeDependency(t *testing.T) {
 
 // +case=Both projections retain the two declarations behind one union read.
 // A branch-only field contributes no evidence.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestCompoundTypeDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte("import { Item } from '../api/item'; function read(x: Item) { return [x.label, x.extra] }")},
@@ -188,7 +188,7 @@ func TestCompoundTypeDependency(t *testing.T) {
 
 // +case=The guard reads both tags. Only the surviving branch contributes
 // the subsequent read to the document and directory projections.
-// +link=component://docs/analysis.md
+// +link=component://docs/compiler/analysis.md
 func TestDiscriminantDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte(`import { Item } from '../api/item'; function read(x: Item) { if(x.kind !== "a") return; return x.label }`)},
@@ -200,7 +200,7 @@ func TestDiscriminantDependency(t *testing.T) {
 
 // +case=A caller without a model import depends on the returned model's
 // member at both projection levels.
-// +link=component://docs/analysis.md#函数摘要
+// +link=component://docs/compiler/analysis.md#函数摘要
 func TestReturnInferenceDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte(`import { load } from "../api/item"; export function read() { return load().label }`)},
@@ -212,7 +212,7 @@ func TestReturnInferenceDependency(t *testing.T) {
 
 // +case=The callback's contextual parameter reaches a model outside the
 // caller's imports, preserving member evidence at both projection levels.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestContextualDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte(`import { visit } from "../api/item"; export function read() { visit(row => row.label) }`)},
@@ -224,7 +224,7 @@ func TestContextualDependency(t *testing.T) {
 
 // +case=The exported instance and the member it exposes belong to
 // different documents. Both projection levels retain the direct read.
-// +link=component://docs/analysis.md#声明类型
+// +link=component://docs/compiler/analysis.md#声明类型
 func TestDeclarationTypeDependency(t *testing.T) {
 	docs := []Document{
 		{Path: "app/use.ts", Content: []byte(`import { item } from "../api/item"; export function read() { return item.label }`)},

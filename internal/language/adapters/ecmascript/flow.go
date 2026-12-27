@@ -51,7 +51,7 @@ func (d *Dialect) projectFlow() {
 	// +spec=A constructed receiver, including one obtained by destructuring,
 	// needs a selection or a concrete callable. A method with the same
 	// spelling in an unrelated local class supplies neither.
-	// +link=component://docs/compiler.md#编译器提供的接收者类型
+	// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 	if len(r.constructedBindings) > 0 {
 		for i := range d.f.Calls {
 			call := &d.f.Calls[i]
@@ -178,7 +178,7 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 
 // +spec=Arithmetic and bitwise operations consume a value without
 // forwarding its identity. A logical expression can forward either operand.
-// +link=component://docs/pass.md#分析目标与执行计划
+// +link=component://docs/compiler/pipeline.md#分析目标与执行计划
 func (r *flowReader) localScalar(n *ast.Node, binding Span) bool {
 	if binding.End == 0 || !ast.IsBinaryExpression(n.Parent) {
 		return false
@@ -506,7 +506,7 @@ func (r *flowReader) evaluated(site Span, event ir.Evaluation) {
 
 // +spec=The iterable and initializer run once. Continue reaches the next
 // binding or update before the body is entered again.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func (r *flowReader) loop(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	loop := &ir.FlowLoop{}
 	var test, body, update, binding *ast.Node

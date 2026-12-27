@@ -17,7 +17,7 @@ import (
 // +case=The callee of an object copy, a setter and a returned callback
 // depends on different operands. Changing a restored input must affect
 // only the corresponding call, even after removing all source bytes.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestModuleCallCheckpoint(t *testing.T) {
 	ctx := t.Context()
 	files := map[string]ir.Facts{}

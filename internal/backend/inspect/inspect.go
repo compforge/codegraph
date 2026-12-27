@@ -21,7 +21,7 @@ type Match struct {
 // At returns all recorded uses containing a zero-based byte offset.
 // +spec=Nested calls and callee reads overlap. Prefer narrower spans and
 // preserve discovery order for ties, including distinct uses of one span.
-// +link=component://docs/backend.md#按源码位置查询
+// +link=component://docs/backend/README.md#按源码位置查询
 func At(view ir.View, path string, offset int) []Match {
 	var matches []Match
 	for id, span := range view.UseSpans(path) {

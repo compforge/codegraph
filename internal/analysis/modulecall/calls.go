@@ -58,7 +58,7 @@ func (r *callableResolver) lookup(q ir.CallOperand) (ir.DirectCall, error) {
 }
 
 // +spec=Every union alternative must identify a callable.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func (r *callableResolver) memberTargets(s ir.Selection) ([]ir.BindingTarget, error) {
 	if len(s.Parts) > 0 {
 		var targets []ir.BindingTarget

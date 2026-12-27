@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Receiver types follow the values reaching each read, including
 // across a throwing call, a loop back edge and a copy made before a write.
-// +link=component://docs/analysis.md#局部值流
+// +link=component://docs/compiler/analysis.md#局部值流
 func TestTypeScriptLocalValueFlow(t *testing.T) {
 	const model = `export class Row { save() {} onlyA() {} }
 export class Other { save() {} }`
@@ -69,7 +69,7 @@ export async function use(flag: boolean) { `
 
 // +case=Member reads depend on the last writes on each continuing path.
 // Spreading a value snapshots its fields at the source read.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func TestTypeScriptMemberValueFlow(t *testing.T) {
 	const model = `export class A { save() {} onlyA() {} }
 export class B { save() {} }`
@@ -192,7 +192,7 @@ export function use(flag:boolean, key:string) { `
 
 // +case=A closure can reuse the definitions at creation only while its
 // captured storage remains stable on all continuations.
-// +link=component://docs/analysis.md#闭包捕获
+// +link=component://docs/compiler/analysis.md#闭包捕获
 func TestTypeScriptCaptures(t *testing.T) {
 	const model = `export class A { save() {} }
 export class B { save() {} }`
@@ -248,7 +248,7 @@ export async function use(flag:boolean) { `
 }
 
 // +case=Calling a choice directly preserves every possible return type, just like calling its local copy.
-// +link=component://docs/analysis.md#方法值与调用签名
+// +link=component://docs/compiler/analysis.md#方法值与调用签名
 func TestTypeScriptExpressionCallee(t *testing.T) {
 	const model = `export class Row { save() {} onlyA() {} }
 export class Other { save() {} }`

@@ -32,7 +32,7 @@ CodeGraph 对同一批已提取材料构图两次。纯源码对照组不提供�
 workspace 读取 `package.json`，只将包名和明确指向已纳入源码的无条件根入口（`exports` 字符串
 或 `exports["."]` 字符串）通过 `Options.Imports` 提供给构图及裁剪评测。子路径与条件导出不作猜测。
 这一步不读取编译器的绑定答案，生产库仍由调用方提供工程上下文。
-[依赖覆盖](../corpus.md#依赖覆盖)在主评测和 `source_only/` 对照中分别计分。
+[依赖覆盖](corpus.md#依赖覆盖)在主评测和 `source_only/` 对照中分别计分。
 `graph.json` 保存主评测图，重评时只使用保留的图。
 
 这是**源码限定 profile**：不安装 Doctor 的第三方依赖、不运行其脚本、测试或业务代码。
@@ -63,7 +63,7 @@ workspace 读取 `package.json`，只将包名和明确指向已纳入源码的�
 函数表达式的内部名称、`function` 关键字或箭头的 `=>` 标识声明位置。函数体内的直接调用仍按原口径评分。
 
 总量分母独立于 CodeGraph 输出，不能通过少输出声明来减少期望目标。exact 正确/错误、非 exact
-命中/其他目标、最大候选数、未评估及局部诊断/静默缺口沿用[统一评分](../corpus.md)。
+命中/其他目标、最大候选数、未评估及局部诊断/静默缺口沿用[统一评分](corpus.md)。
 额外语法事实需要逐项审定，不自动等同于错误绑定。方法签名可解析不代表已经证明实际运行时目标。
 
 Module 身份、declares/contains、内部关系的来源与位置、编译器解析的源码模块 imports 单独评分。
@@ -104,7 +104,7 @@ make test-typescript-corpus \
 ```
 
 默认产物为 `.corpus-results/doctor/{summary.md,report.json,oracle.json,graph.json}`。
-`make test-corpus` 同时评测全部六仓；`make test` 只跑本地参照器和库契约，不下载 Doctor。
+`make test-corpus` 评测项目清单中的所有仓库；`make test` 只跑本地参照器和库契约，不下载 Doctor。
 `make test-corpus NODE=/path/to/node` 可指定参照器的 Node。
 
 参照契约覆盖别名、重导出、workspace exports、简写属性、UTF-8 位置、构造函数、计算属性、
@@ -113,4 +113,4 @@ make test-typescript-corpus \
 
 
 组织身份、源码贡献、直接成员以及可由当前 profile 确定的源码模块导入，现由公共 corpus 评分器
-单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](../corpus.md)。
+单独评估；同端点的不同关系和不同发生位置保留独立分母。身份与显式重评规则见[真实仓库评测](corpus.md)。

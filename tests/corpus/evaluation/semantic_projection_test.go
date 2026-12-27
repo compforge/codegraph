@@ -65,7 +65,7 @@ func bindingObservation(a observed) observed {
 
 // +spec=Only the callee token denotes the invocation target. Receiver text
 // can be absent on a reference, and arguments may repeat the same name.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func calleeLocations(files []cg.Facts) map[cg.Location]cg.Location {
 	names := make(map[cg.Location]cg.Location)
 	for _, f := range files {
@@ -93,7 +93,7 @@ func calleeLocations(files []cg.Facts) map[cg.Location]cg.Location {
 }
 
 // +case=The binding metric must not invent a second lexical target for an indirect call.
-// +link=component://docs/corpus.md
+// +link=component://docs/verifier/corpus.md
 func TestCallableObservation(t *testing.T) {
 	token := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 14}
 	expr := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 16}
@@ -113,7 +113,7 @@ func TestCallableObservation(t *testing.T) {
 
 // +case=A callback argument contributes a call target without changing
 // the selector's own binding. Independent direct evidence still counts.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func TestCallbackFieldObservation(t *testing.T) {
 	token := cg.Location{Path: "run.go", StartByte: 12, EndByte: 16}
 	expr := cg.Location{Path: "run.go", StartByte: 10, EndByte: 18}
@@ -147,7 +147,7 @@ func TestSelectorObservation(t *testing.T) {
 
 // +case=An interface call has a statically named member even when the
 // implementation is selected at runtime. Compare both source ranges.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func TestChainedCalleeToken(t *testing.T) {
 	const src = `package p
 type Reader interface{Load()}

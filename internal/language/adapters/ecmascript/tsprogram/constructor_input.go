@@ -11,7 +11,7 @@ import (
 
 // +spec=A parameter property connects the instance to one constructor
 // argument. The instantiated SDK types must agree at each of these sites.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func (b *Batch) constructorInput(c *checker.Checker, call *ast.Node, expr *Expression) error {
 	if !ast.IsPropertyAccessExpression(call.Expression()) {
 		return nil

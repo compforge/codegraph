@@ -12,7 +12,7 @@ import (
 // +spec=Retain the checked numeric update consumed by a subscript.
 // Its initial operand comes from the loop declaration. A second writer
 // prevents treating this pair of inputs as complete.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func (b flowChecks) indexUpdate(ctx context.Context, c *checker.Checker, read *ast.Node, out *Expression) error {
 	index := ast.SkipParentheses(read.AsElementAccessExpression().ArgumentExpression)
 	loop := ast.FindAncestorKind(read, ast.KindForStatement)

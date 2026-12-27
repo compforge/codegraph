@@ -10,7 +10,7 @@ import (
 
 // +case=Signatures keep a forward return query symbolic. The first use
 // subscribes to the inferred result without dispatching the queried function.
-// +link=component://docs/analysis.md#类型求值
+// +link=component://docs/compiler/analysis.md#类型求值
 func TestDeferredTypeEvaluation(t *testing.T) {
 	const api = `import { Row } from "./model"
 export function read(): ReturnType<typeof build> { throw 0 }
@@ -95,7 +95,7 @@ export function run() { read().save() }`
 
 // +case=Only the guarded use loses undefined. The inferred property and
 // the alias retain both alternatives before dispatch.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestWidenedPropertyBeforeDispatch(t *testing.T) {
 	const app = `import {Row} from "./model"
 export function run(flag:boolean,row:Row){

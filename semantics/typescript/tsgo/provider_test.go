@@ -12,7 +12,7 @@ import (
 
 // +case=Changing only the virtual project rechecks the same source spans.
 // A shadowed alias and opaque or invalid receivers keep their original gaps.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestProjectReceiverEvidence(t *testing.T) {
 	const source = `import {output as value} from "@model"
 import {make} from "./lib/model"
@@ -175,7 +175,7 @@ export function use() { output.label.trim(); valid.trim() }`
 
 // +case=An unresolved initializer preserves an ordinary annotation. An
 // erased runtime alias or an unproven mixed declaration cannot supply it.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestPartialAnnotatedReceiver(t *testing.T) {
 	const source = `import type {erased} from './model'
 interface Handler { run():void }
@@ -247,7 +247,7 @@ func TestExplicitImportTargets(t *testing.T) {
 // +case=The default checker recovers an instance returned by a conditional
 // type only after its declaration has been admitted. A local namesake cannot
 // receive the call, and an explicit unresolved import invalidates the proof.
-// +link=component://docs/compiler.md#局部编译
+// +link=component://docs/compiler/README.md#局部编译
 func TestPartialCompilationClass(t *testing.T) {
 	const use = "import { load } from './model'; class Item { save(){} } export function run(){ load().save() }"
 	const model = "// 名称\nexport class Item { save(){} } type Value<T> = T extends { item: infer R } ? R : never; export declare function load(): Value<{item: Item}>"
@@ -358,7 +358,7 @@ func TestAmbiguousFactory(t *testing.T) {
 
 // +case=The same checker learns a workspace subpath only from the admitted
 // manifest. Replacing the project or adding a duplicate removes the proof.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestWorkspaceReceiver(t *testing.T) {
 	const manifest = `{"name":"@demo/core","exports":{"./api":"./api.ts"}}`
 	const source = "import {read} from '@demo/core/api'; export function run(){ return read().toFixed() }"
@@ -437,7 +437,7 @@ func TestWorkspaceReceiver(t *testing.T) {
 
 // +case=Origin belongs to the exact member. A callback property is a read,
 // and a local union arm or merged declaration prevents an external proof.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestMemberOrigins(t *testing.T) {
 	const source = `import type {Client} from "sdk"
 declare const remote: Client, cache: WeakMap<object, string>
@@ -528,7 +528,7 @@ func TestExternalMemberDispatch(t *testing.T) {
 
 // +case=Extending an instance interface preserves the library constructor.
 // A second value declaration cannot justify the same narrowing.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestAugmentedInstanceGuard(t *testing.T) {
 	const source = `function describe(value: unknown) {
   if (value instanceof Error) return value.message
@@ -555,7 +555,7 @@ func TestAugmentedInstanceGuard(t *testing.T) {
 }
 
 // +case=An ambient extension of a standard interface belongs only to its project.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestStandardLibraryIsolation(t *testing.T) {
 	const source = "declare const text: string; text.extra()"
 	start := strings.Index(source, "text.extra")
@@ -578,7 +578,7 @@ func TestStandardLibraryIsolation(t *testing.T) {
 
 // +case=Only a matching declaration name span from an admitted file can
 // produce a source read, even when a custom provider supplies the proof.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestSourceMemberLocation(t *testing.T) {
 	const model = "export interface Record { left: number; right: number }"
 	for _, tc := range []struct {
@@ -671,7 +671,7 @@ const alias=make; export const result=(alias)();`
 
 // +case=Overloads that differ only in result type agree on the callback
 // receiver. A conflicting parameter in another overload blocks that proof.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestSourceMemberOverloads(t *testing.T) {
 	const source = `interface Item { label: string }
 declare function choose(f:(v: Item)=>number):number
@@ -696,7 +696,7 @@ uncertain(v=>v.label)`
 
 // +case=The checker selects overloads and projects index values from supplied
 // declarations. A missing or unknown result cannot supply a string method.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationSignatureOptions(t *testing.T) {
 	check := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": `
 export function pick():unknown

@@ -10,7 +10,7 @@ import (
 
 // +case=Every checked-in project can be discovered and its companion
 // files read before downloading any target source.
-// +link=component://tests/corpus/README.md
+// +link=component://docs/verifier/corpus.md#添加项目
 func TestProjectInputs(t *testing.T) {
 	projects, err := repositories(os.DirFS("../projects"))
 	if err != nil {

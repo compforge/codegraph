@@ -10,7 +10,7 @@ import (
 // Verify checks the completed graph before any consumer obtains a View.
 // +spec=Check the uses retained by the plan, including unresolved sites and
 // bindings without roles. Neither absent uses nor missing roles imply errors.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func (g *Result) Verify(ctx context.Context) error {
 	x := g.Index
 	if err := x.verifySymbols(ctx); err != nil {

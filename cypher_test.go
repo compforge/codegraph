@@ -8,7 +8,7 @@ import (
 )
 
 // +case=File reachability survives a change of callee that breaks the declaration chain.
-// +link=component://docs/query.md
+// +link=component://docs/backend/query.md
 func TestCypherLevelPaths(t *testing.T) {
 	for _, callee := range []string{"Other", "Forward"} {
 		t.Run(callee, func(t *testing.T) {

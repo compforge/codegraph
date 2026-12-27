@@ -17,7 +17,7 @@ func verificationConfig() Config {
 }
 
 // +case=Missing call operands fail before discovery, even with debugging off.
-// +link=component://docs/pass.md#阶段验证与调试
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func TestVerifyCallPreparation(t *testing.T) {
 	for _, name := range []string{"checked", "module", "binding"} {
 		t.Run(name, func(t *testing.T) {

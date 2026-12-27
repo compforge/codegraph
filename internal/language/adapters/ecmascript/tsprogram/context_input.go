@@ -11,7 +11,7 @@ import (
 
 // +spec=Context comes from the containing expression. Only the declared
 // parameter and the instantiated callback signature supply parameter types.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func (b *Batch) callbackInputs(c *checker.Checker, d *ast.Node, expected *CheckedValue, expr *Expression) error {
 	path := expected.Key.Path
 	fn := d.Parent

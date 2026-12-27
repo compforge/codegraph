@@ -15,7 +15,7 @@ type Policy interface {
 
 // ResolveImports supplements the isolated build context before external-use
 // classification. Explicit caller entries, including empty targets, win.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func ResolveImports(f ir.Facts, resolution ir.ResolutionContext, resolve func(string, string) (ir.ImportResolution, bool)) {
 	for _, imp := range f.Imports {
 		if imp.Form == ir.FormDynamic {
@@ -48,7 +48,7 @@ type NamespaceIndex struct {
 }
 
 // +spec=Resolve paths before following re-exports, including chains across JS, TS and TSX.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
 	if x.Modules == nil {

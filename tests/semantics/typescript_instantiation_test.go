@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Two instances share source declarations but produce distinct member targets.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func TestTypeScriptInstantiation(t *testing.T) {
 	const lib = `export interface Box<T> { current:T; map<T>(arg:T):T; get():T }
 export type Alias<U> = Box<U>
@@ -107,7 +107,7 @@ export function test<T>(box:Alias<A>, other:Alias<T>, item:B){
 
 // +case=Only omitted type arguments can use defaults. A default may
 // reference earlier parameters without changing the generic declaration.
-// +link=component://docs/analysis.md#泛型默认实参
+// +link=component://docs/compiler/analysis.md#泛型默认实参
 func TestTypeScriptTypeDefaults(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Other { save() {} }

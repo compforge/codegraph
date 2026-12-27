@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Selector lookup stops at the shallowest depth before checking pointer receiver eligibility.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestGoPromotedMethods(t *testing.T) {
 	for _, tc := range []struct{ name, expr, want string }{
 		{"value", "v.Get()", "Base.Get"},
@@ -208,7 +208,7 @@ func TestGoMethodFallbackNeedsUnknownReceiver(t *testing.T) {
 
 // +case=An invalid projection blocks speculative calls at that use only.
 // A missing operand still allows speculation, and a legal receive binds.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoRejectedProjectionFallback(t *testing.T) {
 	const src = `package app
 type T struct{}; func(T) Save(){}

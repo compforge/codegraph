@@ -3,7 +3,7 @@ package ir
 // CallbackSource is one step in the provenance of a callable value.
 // Q identifies a read in its evaluation context. Sources borrow their
 // input lists for one query and never become part of a saved graph.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 type CallbackSource[Q comparable] struct {
 	Kind      CallbackSourceKind
 	At        SourceLocation    // Evidence for a binding, written alias or result.

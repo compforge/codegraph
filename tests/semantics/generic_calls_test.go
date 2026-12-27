@@ -8,7 +8,7 @@ import (
 )
 
 // +case=An instantiated function has one call site even when its result is assigned or returned.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoGenericApplications(t *testing.T) {
 	const src = `package app
 import m "example.org/model"
@@ -60,7 +60,7 @@ func Pick[T any](v T) T {return v}`)},
 }
 
 // +case=Await applies to the call result. Neither await nor its comments belong to the callee.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestAwaitedGenericApplications(t *testing.T) {
 	const lib = `export class Item { save() {} }
 export async function load<T>(x: number): Promise<Item> { return new Item() }`

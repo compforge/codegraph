@@ -38,7 +38,7 @@
 - 可选位置的 JSON/Cypher 投影、返回位置副本、节点/关系预算及取消回滚。
 
 `make fix lint test build test-corpus` 全部通过，包含根模块与评测模块的 race 测试。
-原始证据位于 `.corpus-results/<repo>/`；模型与语言边界见[命名空间组织](../../../docs/namespaces.md)。
+原始证据位于 `.corpus-results/<repo>/`；模型与语言边界见[命名空间组织](../../../docs/backend/namespaces.md)。
 
 ## 消费方接入
 

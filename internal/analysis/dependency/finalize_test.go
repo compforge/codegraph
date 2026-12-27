@@ -55,7 +55,7 @@ func TestFinalizeByBindingRole(t *testing.T) {
 // +case=Explicit local clauses retain navigation at O1. A derived
 // method contract has no source clause. A decorator's binding proves
 // the value read by its owner, distinct from the modified declaration.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func TestFinalizeOccurrencesOnce(t *testing.T) {
 	clause, modifier := ir.Span{Start: 10, End: 14}, ir.Span{Start: 20, End: 25}
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends", Basis: "extends", Owner: 0, Name: "Base", Span: clause}},

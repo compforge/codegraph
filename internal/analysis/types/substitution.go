@@ -9,7 +9,7 @@ import (
 
 // +spec=Read an argument at its application site, then interpret it under
 // the remaining outer bindings. Never specialize the shared declaration.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
 	if len(frames) == 0 || !t.Known() {
 		return t, nil
@@ -90,7 +90,7 @@ func Substitute(t ir.Type, frames ir.TypeMapper, read func(ir.ExpressionKey) (ir
 
 // +spec=Instantiate a declaration's default with only its earlier arguments.
 // Keep this prefix on lazy types so a nested reference cannot bypass it.
-// +link=component://docs/analysis.md#泛型默认实参
+// +link=component://docs/compiler/analysis.md#泛型默认实参
 func DefaultArgument(frame ir.Substitution, slot int, read func(ir.ExpressionKey) (ir.Type, error), charge func(int) error) (ir.Type, error) {
 	if err := charge(1); err != nil {
 		return ir.Type{}, err

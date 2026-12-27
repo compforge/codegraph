@@ -19,7 +19,7 @@ func symbolEndpoint(d oracle.Declaration) bool {
 
 // +spec=One ordered declaration pair earns one hit, regardless of how often
 // the source uses the target. A sibling declaration cannot earn that hit.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func measureSymbolPairs(e *evaluation, o *oracle.Snapshot, relations []cg.Relation, keys map[string]string) {
 	owners := map[string][]string{}
 	for id, d := range o.Declarations {
@@ -83,7 +83,7 @@ func measureSymbolPairs(e *evaluation, o *oracle.Snapshot, relations []cg.Relati
 
 // +spec=At independently resolved sites count distinct emitted cross-file
 // targets, including a remote candidate when the oracle selected a local.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func measureSymbolTargets(e *evaluation, o *oracle.Snapshot, kind cg.RelationKind, truth map[string]oracle.Occurrence, candidates map[oracle.Site]map[string]bool, keys, paths map[string]string) {
 	metric := "symbol_targets/cross_document/" + string(kind)
 	m := e.metric(metric)

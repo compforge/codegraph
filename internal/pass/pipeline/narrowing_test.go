@@ -8,7 +8,7 @@ import (
 )
 
 // +case=The guard class, narrowed instance, selected method and call are separate semantic facts.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonNarrowingStages(t *testing.T) {
 	const src = "from lib import Message as Event\ndef send(x): return x.encode() if isinstance(x, Event) else x\n"
 	c := startProgram(t, map[string]string{"app.py": src, "lib.py": "class Message:\n    def encode(self):pass\n"})
@@ -71,7 +71,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 }
 
 // +case=The checker selects the corresponding declaration in each branch of a discriminated union.
-// +link=component://docs/analysis.md
+// +link=component://docs/compiler/analysis.md
 func TestDiscriminantStages(t *testing.T) {
 	const model = `export interface A {kind: "a"; left: string}
 export interface B {kind: "b"; right: string}
@@ -110,7 +110,7 @@ export type Both = A | B`
 }
 
 // +case=The same property spelling on different branches maps to different owners.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestInheritedDiscriminantStages(t *testing.T) {
 	const model = `export interface Tag<K> {kind: K}
 interface Base<T> extends Tag<T> {}
@@ -127,7 +127,7 @@ function run(r: Result) { if (r.kind === "a") return r.message; return r.message
 
 // +spec=The SDK selects source declarations before calls bind, even when
 // the shared pipeline has no local control-flow graph for these files.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func checkSelections(t *testing.T, sources map[string]string, check func(*compilation)) {
 	t.Helper()
 	for _, demand := range []bool{false, true} {
@@ -162,7 +162,7 @@ func checkRowSave(t *testing.T, src, model string) {
 
 // +case=The path excludes a category before inference. A captured
 // use inherits the guard without changing the parameter declaration.
-// +link=component://docs/analysis.md#运行时类型检查
+// +link=component://docs/compiler/analysis.md#运行时类型检查
 func TestRuntimeGuardStages(t *testing.T) {
 	const src = `import {Row} from "./model"
 export function later(x: Row | number) {
@@ -173,7 +173,7 @@ export function later(x: Row | number) {
 }
 
 // +case=The array test and the predicate passed to find select the element method.
-// +link=component://docs/analysis.md#部分类型信息
+// +link=component://docs/compiler/analysis.md#部分类型信息
 func TestArrayGuardStages(t *testing.T) {
 	const src = `import { isRow } from "./model"
 export function use(input: unknown) {
@@ -186,7 +186,7 @@ export function isRow(x: unknown): x is Row { return x instanceof Row }`
 }
 
 // +case=Only the guarded read can use a potentially missing property.
-// +link=component://docs/analysis.md#空值收窄
+// +link=component://docs/compiler/analysis.md#空值收窄
 func TestNullishGuardStages(t *testing.T) {
 	const src = `import {Row} from "./model"
 export function run(row:Row, flag:boolean){
@@ -199,7 +199,7 @@ export function run(row:Row, flag:boolean){
 }
 
 // +case=An imported enum case selects a member only available on that branch.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestEnumDiscriminantStages(t *testing.T) {
 	const model = `export enum Kind { Ready=1 }
 export class Row { save(){} }
@@ -211,7 +211,7 @@ function read(x:Event){switch(x.kind){case K.Ready:return x.data.save()}}`
 
 // +case=Object tags refine loads of the annotated variable. The
 // property selected by a destructuring read still belongs to the model.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestObjectAssignmentStages(t *testing.T) {
 	const model = `export type Entry = {kind:"empty"} | {kind:"data"; value:string}`
 	const src = `import type {Entry} from "./model"
@@ -238,7 +238,7 @@ function read(other: Entry, value: string) {
 
 // +case=Call binding chooses the tested slot before the successful path
 // carries a type from the predicate's module to the guarded load.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestPredicateStages(t *testing.T) {
 	t.Run("boolean result", func(t *testing.T) {
 		checkPredicateStages(t, "value is Row { return value instanceof Row }", "if (!check(id,x)) return;")

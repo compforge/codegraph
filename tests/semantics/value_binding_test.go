@@ -771,7 +771,7 @@ func TestOptionalCallReceiver(t *testing.T) {
 
 // +case=Both catalogs identify find. Only the populated array supplies
 // Row through T[number]. The empty array cannot borrow a declaration named T.
-// +link=component://docs/analysis.md#类型求值
+// +link=component://docs/compiler/analysis.md#类型求值
 func TestGenericReceiverBinding(t *testing.T) {
 	const model = `interface T { hidden: string }
 export interface Meta { title: string }
@@ -1304,7 +1304,7 @@ function read(input: Pick<Model, "visible">) { return [input.own, input.visible]
 }
 
 // +case=A function-valued property owns its body without declaring its key as a lexical name.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestObjectCallbackOwners(t *testing.T) {
 	const src = `import {work, Job} from "./lib"
 export function make() {
@@ -1356,7 +1356,7 @@ function outside(){run()}
 
 // +case=Destructured callback parameters hide both imports and outer variables.
 // Method signatures and unrelated literal methods do not implement an unknown receiver.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestCallbackBindingBoundaries(t *testing.T) {
 	const source = `import {work} from "./lib"
 interface Other { push(x: unknown): void }
@@ -1424,7 +1424,7 @@ export default {run: () => run()}
 }
 
 // +case=Sibling literals have distinct source identities. Defining a deferred function never implies calling it.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestDeferredFunctionOwners(t *testing.T) {
 	const src = `import {work} from "./lib"
 export function make() {
@@ -1498,7 +1498,7 @@ export default () => 1`
 }
 
 // +case=An applied type can supply a member type across documents. A shadowing method parameter or unknown argument cannot.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestAppliedMemberTypes(t *testing.T) {
 	const model = `export interface Row { title: string }
 export interface Box<T> { payload: T; rows: T[] }
@@ -1524,7 +1524,7 @@ export async function read(r: Result, b: Box<Box<Row>>, s: Store<Row>, q: lib.Bo
 
 // +case=Enum qualifiers use namespace lookup, while typeof queries the
 // value declaration. Neither licenses a runtime read through a type-only import.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestEnumTypeMembers(t *testing.T) {
 	const model = `export enum State { Idle, Ready = "ready" }
 export class Other { static Ready = 1 }`
@@ -1590,7 +1590,7 @@ export function nested() {
 }
 
 // +case=Only a value binding to the enum object can prove a constant read.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestEnumMemberReads(t *testing.T) {
 	const model = `export enum State { Idle, Ready = "ready" }`
 	const use = `import { State as S } from "./model"

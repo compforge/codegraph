@@ -33,7 +33,7 @@ func (w *Worklist[T]) Schedule(t *Task[T]) {
 // error. The final cancellation check covers cancellation in the last visit.
 // +spec=A task becomes eligible again before its transfer runs.
 // +why=A self-loop may strengthen its own input during the visit.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func (w *Worklist[T]) Solve(ctx context.Context, visit func(*Task[T]) error) error {
 	for w.head != nil {
 		if err := ctx.Err(); err != nil {

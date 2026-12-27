@@ -12,7 +12,7 @@ import (
 // +spec=Only a checked assignment to a unique package function supplies
 // an interface argument. Callback bindings spend evidence before method
 // candidates are admitted, but do not reduce the slot allowance.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func Arguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	slotLimit := g.Remaining(limit)
 	if err := flow.BindArguments(ctx, g, paths, limit); err != nil {

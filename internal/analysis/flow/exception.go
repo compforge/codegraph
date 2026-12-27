@@ -27,7 +27,7 @@ func (r returnExits) uniqueResults() []ir.Span {
 
 // +spec=An implicit exception can observe the entry state or any state
 // after a mutation. End the block before a later write can kill that state.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func (b *builder) mayThrow(at int, dst targets) int {
 	if dst.throws == nil || at < 0 {
 		return at
@@ -171,7 +171,7 @@ func (s *expansion) read(b *builder, at int, a ir.FlowAccess) int {
 // +spec=Subgroups are matched in order. A handler failure is deferred
 // until later handlers have seen the remainder and the preceding writes.
 // Only a path with a match and no deferred failure can finish normally.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func (b *builder) subgroups(unmatched int, handlers []ir.FlowHandler, dst targets) int {
 	if b.expansion == nil {
 		b.expansion = newExpansion()

@@ -8,7 +8,7 @@ import (
 
 // RefineUses adds implicit reads and lexical captures after language rules.
 // +spec=Only a bound name with an implicit role can remain a generic use.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func RefineUses(ctx context.Context, g *ir.Graph) error {
 	for _, path := range g.Scope.Names {
 		for _, u := range g.Uses[path] {

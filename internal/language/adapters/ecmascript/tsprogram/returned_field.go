@@ -49,7 +49,7 @@ func (b *Batch) checkFactoryBody(ctx context.Context, body *ast.Node, reject fun
 // +spec=An unknown spread can erase the type of the entire returned
 // object. Flow supplies the surviving writers. The checker must agree
 // on the factory, concrete construction and member at every writer.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func (b *Batch) returnedField(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv *ast.Node, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType) (bool, error) {
 	if !ast.IsPropertyAccessExpression(recv) || !ast.IsCallExpression(recv.Expression()) || b.Expressions == nil || proofs[0].Class.Path == "" {
 		return false, nil

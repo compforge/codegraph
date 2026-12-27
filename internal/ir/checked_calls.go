@@ -9,7 +9,7 @@ import (
 // names and selections alone.
 // +spec=Build targets, argument bindings and dispatch indexes only when
 // the compilation consumes these inputs.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 type CheckedCallInputs struct {
 	Applications   map[SourceLocation]CheckedApplication
 	MethodScopes   map[string]int // Index into ScopeFiles for each document admitting speculative lookup.

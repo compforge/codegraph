@@ -11,7 +11,7 @@ type DiscoveryRules struct {
 // DiscoveryInputs belongs to one document from dependency preparation until
 // DiscoverUses consumes it. Neither the rules nor the decisions enter Facts.
 // +spec=Keep original reference ordinals, even for sites skipped by the binder.
-// +link=component://docs/pass.md#依赖发现的输入
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 type DiscoveryInputs struct {
 	Rules      DiscoveryRules
 	References []ReferenceInput

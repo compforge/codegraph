@@ -20,7 +20,7 @@ import (
 
 // +spec=Bind each approved import to its own declaration file in the
 // current program. The SDK path map cannot express per-document scope.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func declarationProject(ctx context.Context, g *ir.Graph, paths []string, component pkg.Component, batch *tsprogram.Batch) (tsprogram.Project, error) {
 	// Native declarations supply checker input only. Keep the same batch for
 	// repository properties, projections and explicit per-import decisions.
@@ -373,7 +373,7 @@ func (m *summaryModule) chargeSignatures(g *ir.Graph, sigs []pkg.DeclarationSign
 // slots in declaration order. Unrecorded parameter types are unknown.
 // The SDK owns selection and instantiation. Its result needs a separate
 // conflict check before it can supply a repository dependency.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (m *summaryModule) signatures(name string, sigs []pkg.DeclarationSignature) string {
 	if !m.supports(sigs) {
 		return ""
@@ -472,7 +472,7 @@ func (m *summaryModule) generics(id string) (string, string) {
 
 // +spec=Receiver projections name the receiver's own parameter, independent
 // of method type arguments. The SDK instantiates it at the actual use.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (m *summaryModule) member(ref string, p pkg.DeclarationProjection) string {
 	if p.TypeParameter == 0 || p.TypeParameter > m.maxSource {
 		return m.ref(ref)

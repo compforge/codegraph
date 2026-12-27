@@ -96,7 +96,7 @@ func TestSourceImportExportChain(t *testing.T) {
 
 // +case=String names keep their own navigation item, even when the
 // forwarded name is empty. The default clause has separate syntax.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func TestSourceModuleStringAliases(t *testing.T) {
 	g, _, err := Build(t.Context(), "names", []Document{
 		{Path: "lib.ts", Content: []byte(`function run(){} export {run as "*"}; export default run`)},

@@ -17,7 +17,7 @@ type tupleSource struct {
 
 // +spec=The consumer must visit the fixed positions, or read the result of
 // a cache assignment in a specific position. A union alone has no sources.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func (b *Batch) projectTuple(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv, name *ast.Node, t *checker.Type) (bool, error) {
 	access := name.Parent
 	if b.Expressions == nil || t == nil || !ast.IsPropertyAccessExpression(access) || !ast.IsCallExpression(access.Parent) || access.Parent.Expression() != access {
@@ -129,7 +129,7 @@ func (b *Batch) projectTuple(ctx context.Context, c *checker.Checker, origins re
 
 // +spec=The checker may retain either of two structurally compatible
 // promises. Check both sources at this slot unless the read was narrowed.
-// +link=component://docs/languages.md#局部值的来源
+// +link=component://docs/frontend/typescript.md#局部值的来源
 func (b *Batch) cacheSources(c *checker.Checker, d *ast.Node, t *checker.Type) ([]tupleSource, error) {
 	root := d.Parent.Parent
 	if d.AsBindingElement().DotDotDotToken != nil || !ast.IsVariableDeclaration(root) || !ast.IsVarConst(root) || root.Type() != nil || root.Initializer() == nil || !ast.IsAwaitExpression(root.Initializer()) {

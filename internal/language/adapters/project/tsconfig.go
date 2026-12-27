@@ -30,7 +30,7 @@ func (*TSConfig) Language() string { return "typescript" }
 
 // +spec=The compiler sees a single configuration document. Missing project
 // files are expected in Partial Compilation. No host files are discoverable.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func ExtractTSConfig(ctx context.Context, f ir.Facts, timeout time.Duration) (ir.Facts, error) {
 	parseCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

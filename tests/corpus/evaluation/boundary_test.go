@@ -24,7 +24,7 @@ type dependency struct{ document, target string }
 
 // +spec=Any direct use establishes the document-to-declaration dependency.
 // A navigation edge or an import alone never supplies this proof.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func directUses(relations []cg.Relation, nodeKeys map[string]string) map[dependency]bool {
 	uses := map[dependency]bool{}
 	for _, r := range relations {
@@ -52,7 +52,7 @@ func supportedEvidence(r cg.Relation) bool {
 }
 
 // +spec=One correct use establishes a document's dependency on a declaration. Calls and references share this denominator.
-// +link=component://docs/corpus/typescript.md
+// +link=component://docs/verifier/typescript.md
 func measureBoundaries(e *evaluation, o *oracle.Snapshot, refs, calls map[string]targetScore, uses map[dependency]bool, edges []dependencyEdge) {
 	pairs := map[dependency]bool{}
 	for _, group := range []struct {
@@ -124,7 +124,7 @@ func measureBoundaries(e *evaluation, o *oracle.Snapshot, refs, calls map[string
 }
 
 // +spec=Any published direct dependency can support an expected ordered pair. Other graph edges have no negative oracle.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func measureLevel(e *evaluation, level string, expected, actual map[dependencyEdge]bool, id func(string) string) {
 	m := e.metric("boundary/" + level + "_pairs")
 	m.Expected = len(expected)

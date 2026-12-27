@@ -9,7 +9,7 @@ import (
 // +spec=When merged methods have no single complete SDK result, recover
 // each instance. The type inferred for a copied method can reflect just
 // the first embedded branch, as can a selection on the call's result.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func (c *checker) fromMergedResult(path string, hints []*GoType, conflictsOnly bool) bool {
 	if len(c.merged) == 0 {
 		return false

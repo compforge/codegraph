@@ -68,7 +68,7 @@ func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 }
 
 // +spec=An emitted path must have one admitted source and one owning layout.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (s ModuleResolver) sourceForOutput(name string) string {
 	if _, present := s.lookup(name); present || len(s.outputs) == 0 || !fs.ValidPath(name) {
 		return ""

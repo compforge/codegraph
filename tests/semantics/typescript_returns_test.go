@@ -9,7 +9,7 @@ import (
 
 // +case=An unannotated function can supply a cross-file receiver only when
 // every value-producing exit is understood. Nested bodies have separate exits.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestTypeScriptReturnInference(t *testing.T) {
 	const model = `export class A {kind: "a"; label: string; run(){} }
 export class B {kind: "b"; label: string; other(){} }

@@ -71,7 +71,7 @@ type ScopeLayout struct {
 
 // ScopeFacts records binding sites in their written scopes. Collection cannot
 // look names up in a partial table. Only analysis assigns binding ownership.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type ScopeFacts struct {
 	ScopeLayout
 	Sites []Binding
@@ -88,7 +88,7 @@ func (f *ScopeFacts) Add(b Binding) { f.Sites = append(f.Sites, b) }
 
 // SymbolTable is detached, immutable after extraction, and shared by every use pass.
 // +spec=Bindings without declaration targets still shadow outer names; snapshot binding results never enter this table.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type SymbolTable struct {
 	ScopeLayout
 	Bindings  []Binding
@@ -256,7 +256,7 @@ func (l *SymbolTable) Lookup(name string, use Span) []Binding {
 }
 
 // +spec=Only bindings in the requested space shadow outer declarations.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (l *SymbolTable) LookupIn(name string, use Span, space BindingSpace) []Binding {
 	for scope := l.ScopeAt(use); scope >= 0; {
 		if destination, ok := l.redirects[scope][name]; ok {

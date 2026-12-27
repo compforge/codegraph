@@ -17,7 +17,7 @@ import (
 
 // SemanticIR is the immutable result of analyzing one snapshot, before node
 // selection. It can be encoded or published repeatedly, including concurrently.
-// +link=component://docs/ir.md#跨进程复用
+// +link=component://docs/compiler/ir.md#跨进程复用
 type SemanticIR struct {
 	view  ir.View
 	input publicationInput
@@ -39,7 +39,7 @@ type publicationInput struct {
 
 // Compile analyzes the same explicit batch as Build and stops before selection.
 // +spec=Material admission, analysis and diagnostics are fixed at compile time.
-// +link=component://docs/ir.md#跨进程复用
+// +link=component://docs/compiler/ir.md#跨进程复用
 func Compile(ctx context.Context, snapshot string, documents []Document, opts Options) (*SemanticIR, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

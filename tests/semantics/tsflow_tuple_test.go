@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Fixed positions carry distinct methods only while every consumed
 // value supports the invocation. An ordinary index has no such evidence.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTupleMethodSources(t *testing.T) {
 	const model = `export class A { readonly tag="a"; save(n:number) {} }
  export class B { readonly tag="b"; save(n:number) {} }
@@ -37,7 +37,7 @@ func TestTupleMethodSources(t *testing.T) {
 
 // +case=Both remaining alternatives inherit one method. The third slot
 // remains an independent target only at the unguarded call.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTupleNarrowedMethod(t *testing.T) {
 	const model = `export class Root { save() {} }
 export class A extends Root { readonly tag="a" }
@@ -59,7 +59,7 @@ export function run(tuple: readonly [A,B,C]) { for(const v of tuple) `
 
 // +case=The SDK can keep either of two structurally compatible promises
 // after reduction. Ordinary immediate values retain their original proof.
-// +link=component://docs/languages.md#局部值的来源
+// +link=component://docs/frontend/typescript.md#局部值的来源
 func TestTupleCacheRead(t *testing.T) {
 	const model = `export class Row{save(){}}
 export class Key{save(){}}`

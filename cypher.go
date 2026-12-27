@@ -48,7 +48,7 @@ func (l *graphLevels) relationLevel(r Relation) string {
 }
 
 // +spec=Cypher indexes each direct dependency once per level. Its proofs are original relation IDs, never inferred paths.
-// +link=component://docs/graph.md
+// +link=component://docs/backend/graph.md
 func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, level graphLevel[N, R], facts map[string]Relation, name string) error {
 	for source, edges := range level.outgoing {
 		for edge, proofs := range edges {

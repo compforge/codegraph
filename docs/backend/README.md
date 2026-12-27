@@ -1,20 +1,27 @@
 # Backend · 从语义事实生成图
 
-[图后端](../internal/backend)通过 `ir.View` 读取本轮[语义索引](ir.md#共享索引)，生成带源码证据的节点、关系和诊断。
-[语义分析](analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
+[图后端](../../internal/backend)通过 `ir.View` 读取本轮[语义索引](../compiler/ir.md#共享索引)，生成带源码证据的节点、关系和诊断。
+[语义分析](../compiler/analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
+
+| 专题 | 核心问题 |
+|---|---|
+| [三层图](graph.md) | Symbol 依赖如何聚合到 Document 和 Directory |
+| [Kind](kinds.md) · [关系与证据](relations.md) | 节点和关系如何分类，如何保留每次使用的依据 |
+| [命名空间](namespaces.md) | package、module 和路径如何组织 |
+| [查询](query.md) | 如何从图回查声明、依赖和源码位置 |
 
 ## 图生成与准入
 
-[构建协调器](../compilation.go)在 [Pipeline](pass.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
+[构建协调器](../../compilation.go)在 [Pipeline](../compiler/pipeline.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
 
-1. [Selection](../internal/backend/selection) 按准入策略选择实体，保留所需的跨文件依赖端点，并确定初始化依赖的发布来源。
-2. [Emission](../internal/backend/emission) 根据入选实体和依赖归属生成公共 ID、节点、关系与证据。
+1. [Selection](../../internal/backend/selection) 按准入策略选择实体，保留所需的跨文件依赖端点，并确定初始化依赖的发布来源。
+2. [Emission](../../internal/backend/emission) 根据入选实体和依赖归属生成公共 ID、节点、关系与证据。
 
 `O0` 的视图只有声明分析结果，仍执行这两个步骤。`O1` 和 `O2` 还提供使用位置及其绑定证据。
 
 ## 按源码位置查询
 
-内部查询 [inspect.At](../internal/backend/inspect) 直接读取同一份 `ir.View`，无需生成公共图。
+内部查询 [inspect.At](../../internal/backend/inspect) 直接读取同一份 `ir.View`，无需生成公共图。
 传入文档路径和从零开始的 UTF-8 字节偏移，返回范围 `[Start, End)` 覆盖该位置的所有 `Use`。
 例如在 `fn(Work())` 的 `W` 上，若分析记录了两个调用，结果先列出 `Work()`，再列出外层调用。
 更短的范围排在前面，等长时保留分析顺序。
@@ -49,8 +56,8 @@ run → send                 calls               calls
 
 ## Selection
 
-[`Select`](../internal/backend/selection/selection.go) 读取 IR 提供的局部性、可调用性和初始化所属声明，返回入选的 Ref 和依赖的有效来源。
-例如 [`run`](compiler.md#追踪一次方法调用) 中的两次调用有不同的源码归属。
+[`Select`](../../internal/backend/selection/selection.go) 读取 IR 提供的局部性、可调用性和初始化所属声明，返回入选的 Ref 和依赖的有效来源。
+例如 [`run`](../compiler/README.md#追踪一次方法调用) 中的两次调用有不同的源码归属。
 
 | 源码 | 分析阶段的来源 | `AnalysisAdmission()` 下的公共依赖 |
 |---|---|---|
@@ -58,30 +65,30 @@ run → send                 calls               calls
 | `item.save()` | 函数 `run` | `run → Session.save` |
 
 `item` 参与了类型推导。省略它的节点后，初始化调用保留原位置和目标，来源归到 `run`。
-闭包捕获的绑定要保留独立身份。跨文件依赖的端点和路径保留条件见[发布实体选择](admission.md#发布实体选择)。
+闭包捕获的绑定要保留独立身份。跨文件依赖的端点和路径保留条件见[发布实体选择](../admission.md#发布实体选择)。
 `SelectionSteps` 限制选择和传播工作，报告分别记录核心实体、补入的 bridge 和上下文实体。
 
 ## Emission
 
-[`Emit`](../internal/backend/emission/emission.go) 为入选实体分配公共 ID，再将两端可见的关系连起来。
-直接依赖与[源码使用位置](../internal/backend/emission/references.go)共用绑定证据。导航节点的身份取决于源码位置及角色，
+[`Emit`](../../internal/backend/emission/emission.go) 为入选实体分配公共 ID，再将两端可见的关系连起来。
+直接依赖与[源码使用位置](../../internal/backend/emission/references.go)共用绑定证据。导航节点的身份取决于源码位置及角色，
 补入新的候选目标不会为原位置重新分配身份。若使用处直接引用导入项，`binds_to` 可以指向本地导入项，
 声明间依赖仍指向解析得到的目标。
 修饰器的内部绑定 `ir.DecoratorBinding` 只提供导航证据。公开的 `decorates` 从 `DecoratorUse` 指向被修饰声明，
 `binds_to` 则指向修饰器定义或导入项。见[关系与证据](relations.md#源码使用与目标绑定)。
 
-[诊断转换](../internal/backend/emission/diagnostics.go)保留位置与原因，内部使用形式映射到公共关系种类。
-[目录](../internal/backend/emission/directory.go)和[符号链接](../internal/backend/emission/symlink.go)依据已提供的材料生成。
-公共节点、关系与证据分别受[发布预算](build.md#构建预算)限制。失败时整批结果丢弃。
+[诊断转换](../../internal/backend/emission/diagnostics.go)保留位置与原因，内部使用形式映射到公共关系种类。
+[目录](../../internal/backend/emission/directory.go)和[符号链接](../../internal/backend/emission/symlink.go)依据已提供的材料生成。
+公共节点、关系与证据分别受[发布预算](../build.md#构建预算)限制。失败时整批结果丢弃。
 
 ## 索引与发布
 
-[构建协调器](../compilation.go)取得公共值后[建立三层索引](../levels.go)，成功后由 Builder 一次发布。
-[Graph Store](../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
+[构建协调器](../../compilation.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Builder 一次发布。
+[Graph Store](../../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
 
-回到 [`item.save()`](compiler.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，
+回到 [`item.save()`](../compiler/README.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，
 沿 `app.ts → model.ts` 查文件依赖，也可以在发布了 `CallSite` 时查询源码位置。
 这三种查询的共同依据是同一处调用的绑定结果。聚合保留原始关系 ID，便于[回查](query.md#回查聚合证据)。
 
-[发布策略](admission.md#跨文件依赖保留)定义局部初始化依赖的来源和保留跨文件依赖所需的端点。
-[三层图一致性检查](corpus.md#跨文件依赖保留率)分别验证分析深度和发布范围变化对依赖的影响。
+[发布策略](../admission.md#跨文件依赖保留)定义局部初始化依赖的来源和保留跨文件依赖所需的端点。
+[三层图一致性检查](../verifier/corpus.md#跨文件依赖保留率)分别验证分析深度和发布范围变化对依赖的影响。

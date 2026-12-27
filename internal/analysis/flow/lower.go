@@ -9,7 +9,7 @@ import (
 
 // +spec=Every body has independent jump targets. Only reachable exits
 // contribute to a result, and only the module supplies the file exit.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func Lower(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	return LowerWithEffects(ctx, g, paths, limit, nil)
 }
@@ -18,7 +18,7 @@ type CallEffect func(path string, site ir.Span) (ir.FlowAccess, bool, error)
 
 // +spec=A call can supply one proven store. Resolve the effect at
 // invocation and route the store through the same exception edges.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, effect CallEffect) error {
 	for _, path := range paths {
 		if _, ready := g.Flow[path]; ready {
@@ -223,7 +223,7 @@ func (b *builder) recordOperand(test *ir.BranchTest) {
 
 // +spec=Test labels in order on the unmatched path before entering default.
 // Fallthrough enters a body directly. Only break targets the switch exit.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func (b *builder) selection(unmatched int, s *ir.FlowSwitch, outer targets) int {
 	if b.err = b.graph.ChargeFlow(len(s.Clauses)); b.err != nil {
 		return -1

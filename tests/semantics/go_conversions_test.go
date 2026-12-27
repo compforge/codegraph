@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Only the callee binding can distinguish a Go conversion from a nested call or a shadowing callback.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoConversionTargets(t *testing.T) {
 	g, r, err := codegraph.Build(t.Context(), "conversions", []codegraph.Document{
 		{Path: "go.mod", Content: []byte("module example.org/app\n")},

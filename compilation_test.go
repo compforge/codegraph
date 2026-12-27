@@ -125,7 +125,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 
 // +case=One compilation supports both navigation and dependency-only publication.
 // Mutating nested values in one consumer must not affect the next consumer.
-// +link=component://docs/backend.md#emission
+// +link=component://docs/backend/README.md#emission
 func TestSemanticProjectionReplay(t *testing.T) {
 	docs := []Document{
 		{Path: "app.go", Content: []byte("package app\nfunc Entry(){ Work() }")},
@@ -218,7 +218,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 
 // +case=A decorator applies to the declaration even if its name is unresolved.
 // The binding points to the local definition or import with its own evidence.
-// +link=component://docs/backend.md#emission
+// +link=component://docs/backend/README.md#emission
 func TestDecoratorProjectionEvidence(t *testing.T) {
 	const path = "pkg/app.py"
 	const src = `from .lib import exported as remote

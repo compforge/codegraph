@@ -39,7 +39,7 @@ type graphLevels struct {
 
 // +spec=Document dependencies preserve the original proof and exclude self edges.
 // +case=component://document_dependencies_test.go
-// +link=component://docs/graph.md
+// +link=component://docs/backend/graph.md
 func (l *graphLevels) documentDependency(source, target, id string) {
 	if source != target {
 		l.documents.link(source, target, DocumentDependsOn, id)
@@ -66,7 +66,7 @@ func documentKind(n Node) DocumentKind {
 }
 
 // +spec=All three levels use only admitted nodes and relations from this build. A directory edge needs published membership.
-// +link=component://docs/graph.md
+// +link=component://docs/backend/graph.md
 func (g *Graph) buildLevels(ctx context.Context) error {
 	parent := make(map[string]string)
 	l := graphLevels{

@@ -15,7 +15,7 @@ import (
 
 // +spec=Batch contract checks and missing receiver proofs before reference binding.
 // Known selections and existing types keep their original meaning.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int, rules module.Rules) error {
 	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
 		return err
@@ -554,7 +554,7 @@ func (targets sourceMembers) propertySelection(ctx context.Context, g *ir.Graph,
 
 // +spec=The checker proves a declaration per reaching value. Require every
 // origin before selecting the operation. A known gap precludes name fallback.
-// +link=component://docs/analysis.md#复合类型与候选集合
+// +link=component://docs/compiler/analysis.md#复合类型与候选集合
 func (targets sourceMembers) projectedSelection(ctx context.Context, g *ir.Graph, site pkg.MemberSite, inputs []tsprogram.Projection, proofs []pkg.ReceiverType, operands receiverOperands) (ir.Selection, error) {
 	gap := ir.Selection{Known: true}
 	if len(proofs) == 0 || len(proofs) != len(inputs) {
@@ -626,7 +626,7 @@ func (operands receiverOperands) forFile(f ir.Facts) receiverSites {
 
 // +spec=An imported instance needs a unique stable value binding. For factory
 // results, the invocation must also agree with the checker's function identity.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func matchesReceiver(ctx context.Context, g *ir.Graph, site pkg.MemberSite, proof pkg.ReceiverType, factory, called bool, operands receiverOperands) (bool, error) {
 	at := ir.SourceLocation{Path: site.Path, Span: Span{Start: site.ReceiverStartByte, End: site.ReceiverEndByte}}
 	mixed, constructor := false, false

@@ -20,7 +20,7 @@ type forwardAnalysis[S any] struct {
 // block, while an empty map denotes a reached block without known facts.
 // +why=A loop may change a read before a store even when the store leaves
 // the same output. Materialize reads from final inputs after convergence.
-// +link=component://docs/compiler.md#数据流求解
+// +link=component://docs/compiler/README.md#数据流求解
 func solveForward[V any, S ~map[ir.FlowVariable]V](ctx context.Context, g *ir.Graph, flow ir.ControlFlow, analysis forwardAnalysis[S]) ([]S, error) {
 	inputs := make([]S, len(flow.Blocks))
 	var work fixpoint.Worklist[int]

@@ -2,7 +2,7 @@ package ir
 
 // CallOperand identifies the source expression and its lexical context.
 // Callee may denote a variable holding a function, or be absent altogether.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 type CallOperand struct {
 	Path string
 	*Call
@@ -49,7 +49,7 @@ const (
 // SingleCallee identifies a declaration safe for argument and result flow.
 // +spec=Two independent proofs remain ambiguous even if they name the same
 // declaration. The lexical callee alone never supplies an implementation.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func SingleCallee(proofs []UseBinding) (Ref, bool) {
 	if len(proofs) != 1 || proofs[0].Confidence == Speculative || !proofs[0].Target.IsDeclaration() {
 		return Ref{}, false

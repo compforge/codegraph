@@ -11,7 +11,7 @@ import (
 
 // +case=Two distinct declared methods and one missing method both block
 // fallback to an unrelated local. A plain untyped JS call remains speculative.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestUnionMethodFallback(t *testing.T) {
 	const model = "export class A {save(){}} export class B {save(){}} export class C {}"
 	for _, ext := range []string{".ts", ".tsx", ".js"} {
@@ -53,7 +53,7 @@ func TestUnionMethodFallback(t *testing.T) {
 
 // +case=An unrelated method can require a lookup but cannot resolve
 // a call on a closed receiver. Unknown types and provider silence stay open.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestAbsentMemberProof(t *testing.T) {
 	const src = `import type {Closed, Incomplete} from "./model"
 class Decoy { missing(){} }

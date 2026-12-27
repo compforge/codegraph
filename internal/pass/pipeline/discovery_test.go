@@ -10,7 +10,7 @@ import (
 
 // +case=After preparation the shared passes can discover unbound external sites,
 // checked builtins and shadowed names without a language environment.
-// +link=component://docs/pass.md#依赖发现的输入
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func TestDiscoveryWithoutLanguageState(t *testing.T) {
 	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
 		t.Run(string(level), func(t *testing.T) {

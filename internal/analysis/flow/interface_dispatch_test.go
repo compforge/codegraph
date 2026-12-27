@@ -11,7 +11,7 @@ import (
 
 // +case=IR alone can explain dispatch. Change only the receiver or its
 // parameter and the same checked method sets produce different targets.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestDispatchInterfaces(t *testing.T) {
 	const path = "consumer"
 	contract := ir.DeclarationRef("api", 0)
@@ -91,7 +91,7 @@ func TestDispatchInterfaces(t *testing.T) {
 
 // +case=Repeated injections share a candidate, but each successful call
 // binding spends evidence. Candidate overflow and cancellation stop dispatch.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestInterfaceDispatchLimits(t *testing.T) {
 	contract := ir.DeclarationRef("api", 0)
 	arg := ir.InterfaceArgument{ParameterInstance: 1, Methods: []ir.MethodImplementation{{Requirement: contract, Implementation: ir.DeclarationRef("impl", 0)}}}

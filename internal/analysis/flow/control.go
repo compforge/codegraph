@@ -7,7 +7,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // +why=VisibleBindings asks for imports and ambiguous bindings, exports
 // read the module exit, callables read callee and callback sites, and narrowing needs
 // guarded receivers. Keep all scopes of a name when in doubt.
-// +link=component://docs/compiler.md#分析目标与执行计划
+// +link=component://docs/compiler/README.md#分析目标与执行计划
 func restrictToConsumers(flow *ir.ControlFlow, f ir.Facts) {
 	needed := make(map[string]bool)
 	if table := f.Lexical; table != nil {

@@ -7,7 +7,7 @@ import (
 )
 
 // +spec=Only an application's own callee binding can reclassify it as a conversion.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func Classify(ctx context.Context, g *ir.Graph) error {
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]

@@ -5,7 +5,7 @@ import "slices"
 // Inputs records distinct dependencies in first-read order. Most expressions
 // have few operands. Wide array literals need indexed membership to avoid
 // rescanning every preceding element on every solver visit.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 type Inputs[T comparable] struct {
 	ordered []T
 	seen    map[T]struct{}

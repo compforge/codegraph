@@ -9,7 +9,7 @@ import (
 
 // +case=Array joins and index proofs carry targets through an imported factory.
 // The caller has no direct import of the model, even in the directory graph.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func TestTypeScriptArrayInference(t *testing.T) {
 	const model = `export class A { save() {} onlyA() {} }
 export class B { save() {} }`
@@ -88,7 +88,7 @@ export async function run(i: number, key: string, flag: boolean, missing: unknow
 
 // +case=Mapping preserves the callback's output, including async and nested
 // array layers. An unknown result must never fall back to the input element.
-// +link=component://docs/analysis.md#回调返回类型
+// +link=component://docs/compiler/analysis.md#回调返回类型
 func TestTypeScriptArrayCallbackResults(t *testing.T) {
 	const model = `export class Input { save() {} row: Row; children: Row[] }
 export class Row { save() {} }

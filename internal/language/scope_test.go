@@ -14,7 +14,7 @@ import (
 
 // +case=The same extraction can be external in one snapshot and local in
 // another. Package shadowing adds references only to the second snapshot.
-// +link=component://docs/ir.md#事实的生命周期
+// +link=component://docs/compiler/ir.md#事实的生命周期
 func TestSnapshotResolution(t *testing.T) {
 	extract := func(path, src string) ir.Facts {
 		t.Helper()
@@ -70,7 +70,7 @@ func run(){ lib.Run(len("abc")) }`)
 
 // +case=Project configuration precedes preparation even when its unit
 // sorts last. Dialects share one environment while retaining their tags.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func TestPrepareUnits(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{
 		"a": {Language: "dialect"}, "b": {Language: "base"}, "z": {Language: "project"},
@@ -110,7 +110,7 @@ func TestPrepareUnits(t *testing.T) {
 }
 
 // +case=An isolated go.mod still overrides the caller's root at O0.
-// +link=component://docs/ir.md#事实的生命周期
+// +link=component://docs/compiler/ir.md#事实的生命周期
 func TestManifestOnlyScope(t *testing.T) {
 	f, err := frontend.Extract(t.Context(), "go.mod", []byte("module example.org/actual\n"), time.Second)
 	if err != nil {

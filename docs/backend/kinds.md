@@ -26,7 +26,7 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 章节式的大纲是这些事实的一种读取方式。
 
 [三层图](graph.md) 为 Symbol、Document、Directory 分别定义节点和边的枚举，
-见 [分层枚举](../pkg/levels.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
+见 [分层枚举](../../pkg/levels.go)。例如两处调用可以共同证明一条文件间的 `depends_on`，
 每次调用的 `calls` 仍保留在原始路径中。Cypher 使用 `depends_on` 返回这些聚合边，原始事实集合保持不变。
 
 ## NodeKind 与 RelationKind
@@ -36,7 +36,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 所需的程序结构，能否区分含义不同的联系。消费需求暴露的信息缺口应回到这一层审视。
 
 当前节点按所表达的代码对象分组如下；分组用于解释语义，不增加图标签或新的节点身份。
-完整枚举见 [pkg/model.go](../pkg/model.go) 和[公共词表](../pkg/kinds.go)，各语言实际提取范围见 [语言能力](languages.md)。
+完整枚举见 [pkg/model.go](../../pkg/model.go) 和[公共词表](../../pkg/kinds.go)，各语言实际提取范围见 [语言能力](../frontend/README.md)。
 
 | 对象 | 当前 NodeKind | 分类依据 |
 |---|---|---|
@@ -95,7 +95,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 
 ## 从分析事实到公共关系
 
-[依赖分析](analysis.md#依赖发现与细化)按每个绑定的角色登记依赖和导航记录。[图后端](backend.md)根据入选的端点生成公共关系。
+[依赖分析](../compiler/analysis.md#依赖发现与细化)按每个绑定的角色登记依赖和导航记录。[图后端](README.md)根据入选的端点生成公共关系。
 以 Go 的 `ID(Input())` 为例，若 `ID` 绑定到类型，外层表达式贡献 `uses_type`，内层贡献 `calls`。
 发布导航信息时还会得到 `TypeUse` 和 `CallSite`。每个角色都有自己的证据，语法上的括号不足以决定关系。
 
@@ -125,8 +125,8 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 `O2` 可保留没有目标的发生点，`O1` 优先保留有跨文件目标的发生点，`O0` 跳过使用解析。
 `AnalysisAdmission()` 进一步省略发生点，依赖关系无需借助中间节点才能成立。
 
-[语义候选](../internal/ir/candidates.go)由分析计划和[仓内范围](build.md#仓内目标与外部依赖)共同确定。
-语法记录、参与绑定的候选和发布对象分别计费，见[构建预算](build.md#构建预算)。
+[语义候选](../../internal/ir/candidates.go)由分析计划和[仓内范围](../build.md#仓内目标与外部依赖)共同确定。
+语法记录、参与绑定的候选和发布对象分别计费，见[构建预算](../build.md#构建预算)。
 
 调用和被调名称都未解析时，使用解析器提供的名称字节范围合并同一个调用点的诊断。
 接收者、实参和内部调用的独立缺口仍会报告。Python 和 ECMAScript 的标准内建名称按词法作用域
@@ -134,7 +134,7 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 
 查询语义依赖时使用 `RelationKind.IsUse()` 或[通用依赖筛选](query.md#按依赖查询)。
 `IsDependency()` 还包含 `depends_on`。文件依赖可以来自已定位到文件的导入，见[模块导入和声明使用](graph.md#模块导入和声明使用)。
-源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。兼容常量 `Reference` 和 `References` 不在[公共词表](../pkg/kinds.go)中。
+源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。兼容常量 `Reference` 和 `References` 不在[公共词表](../../pkg/kinds.go)中。
 
-[依赖覆盖](corpus.md#依赖覆盖)按使用位置和目标检验绑定，具体角色由[语义用例](../tests/semantics)核对。
-历史测量见[源码使用关系的固定基线验证](../tests/corpus/history/occurrence-baseline.md)。
+[依赖覆盖](../verifier/corpus.md#依赖覆盖)按使用位置和目标检验绑定，具体角色由[语义用例](../../tests/semantics)核对。
+历史测量见[源码使用关系的固定基线验证](../../tests/corpus/history/occurrence-baseline.md)。

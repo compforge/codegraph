@@ -83,7 +83,7 @@ func (p Project) program(ctx context.Context, project pkg.ReceiverProject, sourc
 	}
 	// +spec=Workspace entries belong to this build only. Respect exact and
 	// wildcard caller mappings, then check each import against the program.
-	// +link=component://docs/compiler.md#编译器提供的接收者类型
+	// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 	for _, name := range slices.Sorted(maps.Keys(project.Workspace)) {
 		target := project.Workspace[name]
 		if _, ok := sources[target]; !ok {
@@ -447,7 +447,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 
 // +spec=Explicit import decisions constrain checker evidence. When a
 // resolution disagrees, decline the file and its transitive importers.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func conflictingImports(program *compiler.Program, imports map[string]map[string]string, summaries summaryImports) map[string]bool {
 	if len(imports) == 0 && len(summaries) == 0 {
 		return nil
@@ -507,7 +507,7 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 
 // +spec=All declarations behind a member must agree on its origin. A
 // property can establish a read even when its value has no known type.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, origins receiverOrigins, t *checker.Type) (pkg.ReceiverType, bool) {
 	if t != nil && ast.IsOptionalChain(recv) && !ast.IsOutermostOptionalChain(recv) {
 		// A continuing optional chain carries the SDK's short-circuit
@@ -724,7 +724,7 @@ func openOperand(t *checker.Type) bool {
 
 // +spec=Map the selected symbol back to its source, including instantiated
 // signatures. A union with distinct declarations has no single target.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*ast.Symbol) (pkg.ReceiverType, bool) {
 	if len(roots) == 0 {
 		return pkg.ReceiverType{}, false
@@ -983,7 +983,7 @@ func indexedContract(c *checker.Checker, callee, fn *ast.Node) bool {
 // +spec=A parameter supplies its declared result contract, independently
 // of the callable that will execute. For a copied method each reaching
 // expression must still select the signature's original declaration.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func resultContract(c *checker.Checker, n, fn *ast.Node) bool {
 	n = ast.SkipParentheses(n)
 	if ast.IsIdentifier(n) {
@@ -1253,7 +1253,7 @@ func conflictingReceiver(c *checker.Checker, recv *ast.Node) bool {
 
 // +spec=A type query may refer to an erased alias. An imported mutable
 // value or an overloaded signature cannot identify one stable origin.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func unstableQuery(c *checker.Checker, annotation *ast.Node) bool {
 	if annotation == nil {
 		return false
@@ -1288,7 +1288,7 @@ func unstableQuery(c *checker.Checker, annotation *ast.Node) bool {
 }
 
 // +spec=A co-declared type does not compete with a symbol's runtime value.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func uniqueValueDeclaration(sym *ast.Symbol) *ast.Node {
 	if sym == nil || sym.ValueDeclaration() == nil {
 		return nil

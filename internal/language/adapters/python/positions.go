@@ -14,7 +14,7 @@ import (
 
 // +spec=Gopy counts bytes in its normalized buffer. All published spans
 // must index the original document, including a BOM and CRLF pairs.
-// +link=component://docs/frontend.md#语法事实与语言规则
+// +link=component://docs/frontend/README.md#语法事实与语言规则
 type sourcePositions struct {
 	bom        int
 	crlf       []int

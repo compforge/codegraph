@@ -7,7 +7,7 @@ import (
 
 // +spec=Call resolution consumes the same detached operands on a direct
 // compilation and after checkpoint restoration.
-// +link=component://docs/pass.md#阶段验证与调试
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func (g *Graph) VerifyCallInputs(ctx context.Context) error {
 	if err := g.CallInputs.Checked.Validate(ctx, g); err != nil {
 		return err

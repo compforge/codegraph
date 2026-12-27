@@ -118,7 +118,7 @@ func TestIndexedDirectAndIndirectEvidence(t *testing.T) {
 
 // +case=The consumer imports only the producer. Both model dependencies
 // must come from the proven member reads, including the early-return path.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 	for _, guard := range []string{"r.ok", "'value' in r"} {
 		docs := []Document{
@@ -159,7 +159,7 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 
 // +case=Adding a package declaration rebinds a predeclared name in the
 // next publication. The earlier graph retains the builtin resolution.
-// +link=component://docs/languages.md#引用与类型线索
+// +link=component://docs/frontend/go.md#引用与类型线索
 func TestGoBuiltinRebinding(t *testing.T) {
 	app := Document{Path: "app.go", Content: []byte(`package p; func Size() int { return len("abc") }`)}
 	def := Document{Path: "defs.go", Content: []byte(`package p; func len(string) int { return 7 }`)}

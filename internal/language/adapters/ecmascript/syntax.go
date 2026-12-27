@@ -65,7 +65,7 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 }
 
 // +spec=Only the file binder can establish a shared interface symbol.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 	seen := map[*ast.Symbol]bool{}
 	for _, n := range nodes {
@@ -90,7 +90,7 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 
 // +spec=Anchor a method group at its implementation. Each overload
 // retains its own declaration, scope, and source dependencies.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func (m *moduleSyntax) groupOverloads(f *Facts, signatures []*ast.Node) {
 	for _, n := range signatures {
 		s := n.Symbol()
@@ -134,7 +134,7 @@ func (m *moduleSyntax) addImport(f *Facts, n *ast.Node) *ir.Import {
 }
 
 // +spec=An inline type import selects an export at this use only. It introduces no name in the enclosing scope.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (m *moduleSyntax) typeImport(f *Facts, n *ast.Node) {
 	t := n.AsImportTypeNode()
 	source := t.Argument

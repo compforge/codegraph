@@ -101,7 +101,7 @@ func (s *CallbackSolver[Q]) solve(q Q, src ir.CallbackSource[Q]) ([]ir.CallbackC
 // +spec=Every observed operand must be explained. Only the first injection
 // of a binding establishes argument evidence. A factory result identifies
 // its application even when it returns a forwarded argument.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func (s *CallbackSolver[Q]) join(q Q, src ir.CallbackSource[Q]) ([]ir.CallbackCandidate, error) {
 	n := len(src.Inputs)
 	if src.Kind == ir.CallbackArguments {

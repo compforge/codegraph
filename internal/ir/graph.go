@@ -3,7 +3,7 @@ package ir
 
 // Result contains the semantic facts exposed through View. It can be
 // verified and loaded without creating any compiler working state.
-// +link=component://docs/ir.md#事实的生命周期
+// +link=component://docs/compiler/ir.md#事实的生命周期
 type Result struct {
 	Index    *Index
 	Bindings []ReferenceBinding
@@ -14,7 +14,7 @@ type Result struct {
 // Graph is the working IR for one build. Binding, classification and
 // dispatch add facts to it before projection creates the public graph.
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type Graph struct {
 	Result
 	Plan             AnalysisPlan

@@ -129,7 +129,7 @@ func TestClosureResultBinding(t *testing.T) {
 
 // +case=The grouped callee and its operands have distinct source sites.
 // A signature can establish the result without identifying every implementation.
-// +link=component://docs/analysis.md#方法值与调用签名
+// +link=component://docs/compiler/analysis.md#方法值与调用签名
 func TestTypeScriptComputedCalleeTargets(t *testing.T) {
 	const api = `export class Row { save() {} }
 export function load(): Row { return new Row() }
@@ -181,7 +181,7 @@ export function run(flag: boolean, options: { pick?: () => Row }) {
 }
 
 // +case=Dispatching an immediately invoked function must not turn the function body into receiver text.
-// +link=component://docs/analysis.md#方法值与调用签名
+// +link=component://docs/compiler/analysis.md#方法值与调用签名
 func TestComputedCalleeSourceSite(t *testing.T) {
 	const src = `export function run(client: Client) { (() => client.send())() }
 class Client { send() {} }`
@@ -207,7 +207,7 @@ class Client { send() {} }`
 // +case=An implementation and its local copy have distinct lexical names.
 // Both invocations must reach the same cross-document declaration, each with
 // its own evidence in both aggregate levels. A namesake cannot replace it.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestDirectCallThroughCopy(t *testing.T) {
 	for _, tc := range []struct{ ext, source, lib, direct, basis string }{
 		{"go", `package app

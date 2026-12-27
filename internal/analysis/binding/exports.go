@@ -59,7 +59,7 @@ func (c *exportClosure) offer(f exportFact, confidence ir.Confidence) error {
 }
 
 // +spec=Link exports after every language has contributed. Propagate a proof only when it is new or stronger.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 	if len(g.ExportRules) == 0 {
 		return ctx.Err()

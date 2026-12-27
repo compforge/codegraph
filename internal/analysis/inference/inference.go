@@ -53,7 +53,7 @@ func (r *expressions) schedule(key ir.ExpressionKey) *fixpoint.Task[expression] 
 
 // +spec=Only a new type or stronger evidence wakes readers. Record each
 // dependency once, including cache hits and reads of unresolved operands.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func (r *expressions) solve(ctx context.Context, rule TypeRule) error {
 	return r.queue.Solve(ctx, func(task *fixpoint.Task[expression]) error {
 		if err := r.values.Charge(1); err != nil {

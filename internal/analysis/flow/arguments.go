@@ -10,7 +10,7 @@ import (
 
 // +spec=Record every observed direct call, including a missing operand.
 // Dropping an unknown slot would make the remaining callers look complete.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]

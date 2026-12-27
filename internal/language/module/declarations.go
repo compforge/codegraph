@@ -7,7 +7,7 @@ import (
 
 // +spec=All readers depend on the type at the original binding. Apply
 // route evidence to the load without mutating the shared type.
-// +link=component://docs/analysis.md#声明类型
+// +link=component://docs/compiler/analysis.md#声明类型
 func (v *valueResolver) bindingType(b ir.NameBinding, read inference.ReadType) ir.TypeSet {
 	confidence := ir.Exact
 	if len(b.Targets) == 1 && b.Targets[0].IsDeclaration() {

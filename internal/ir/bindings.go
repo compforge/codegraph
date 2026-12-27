@@ -71,7 +71,7 @@ func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
 
 // Selection records lookup before filtering by read, write or invocation.
 // +spec=A known receiver with no legal member blocks speculative name fallback.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type Selection struct {
 	// ProjectedOperand means every reaching receiver was checked at its
 	// actual source. The selected member itself can still be overwritten.
@@ -154,7 +154,7 @@ func (out *Graph) indexCallee(path string, r Reference, id int) {
 // CallableBinding records named function targets. Go needs these before
 // inferring call results. Module adapters resolve them at dispatch.
 // +spec=The lexical binding survives even when an alias invokes another declaration.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type CallableBinding struct {
 	Targets []BindingTarget
 	Basis   string

@@ -20,7 +20,7 @@ const (
 )
 
 // +spec=The use budget and language resolvers consume the same in-scope candidates.
-// +link=component://docs/kinds.md
+// +link=component://docs/backend/kinds.md
 func (r ResolutionContext) CandidateCalls(f Facts) iter.Seq[Call] {
 	external := r.External[f.Path]
 	return func(yield func(Call) bool) {

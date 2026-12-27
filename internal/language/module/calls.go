@@ -8,7 +8,7 @@ import (
 
 // +spec=Keep the lexical inputs of receiver hints independently of the
 // method lookup. A checked selection can still exclude every hint.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func (r Rules) PrepareCalls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	m := &g.CallInputs.Modules
 	if m.Names == nil {

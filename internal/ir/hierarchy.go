@@ -16,7 +16,7 @@ func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis st
 
 // TypeHierarchy indexes only explicit type clauses. Later method contracts
 // can also produce implements edges, but never become bases for lookup.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type TypeHierarchy struct {
 	index   *Index
 	clauses map[Ref][]int
@@ -128,7 +128,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 
 // +spec=Generic arguments require one path to the declaring base. A
 // shared member identity does not make two applications interchangeable.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge func(int) error) ([]Edge, error) {
 	// Track predecessors instead of enumerating paths through a diamond.
 	// A second incoming clause invalidates that step and every path using it.
@@ -171,7 +171,7 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 
 // Propagate an external instance model only along a unique chain of
 // extends clauses. A local member lookup still runs before the model.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]string) error {
 	children := map[Ref][]Ref{}
 	for child := range h.clauses {

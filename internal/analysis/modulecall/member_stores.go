@@ -42,14 +42,14 @@ func (r *Resolver) classWrite(path string, store ir.MemberStore, expr ir.ValueEx
 // +spec=Constructor and prototype writes disqualify the original method for
 // direct calls and copied callables on affected instances. The member remains
 // available for navigation.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (r *Resolver) indexClassChanges(sets map[string]map[classWrite]bool) error {
 	if len(sets) == 0 {
 		return nil
 	}
 	// +spec=The first matching write stops the search. Order each deduplicated
 	// set by declaration identity, independent of member store collection order.
-	// +link=component://docs/ir.md#恢复依赖分析
+	// +link=component://docs/compiler/ir.md#恢复依赖分析
 	writes := make(map[string][]classWrite, len(sets))
 	for name, set := range sets {
 		if err := r.ctx.Err(); err != nil {
@@ -162,7 +162,7 @@ type installations map[mutation][]installation
 
 // +spec=Pair the receiver and RHS from the same application. A setter
 // establishes at most a write effect, never a positive invocation proof.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func (r *Resolver) installations(paths []string) (installations, error) {
 	all := installations{}
 	for _, path := range paths {

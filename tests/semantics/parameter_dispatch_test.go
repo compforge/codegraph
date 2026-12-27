@@ -10,7 +10,7 @@ import (
 
 // +case=Implementation candidates need an actual value for the right slot
 // at every observed call, even across module and language boundaries.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestParameterDispatch(t *testing.T) {
 	const model = "export function load(){}; export function save(){}"
 	const head = "type F=()=>void; interface Job { execute:F }; "
@@ -165,7 +165,7 @@ func TestParameterDispatchEvidence(t *testing.T) {
 
 // +case=Observed callback arguments supply candidate targets for an
 // invocation inside a closure, even across a forwarding function.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoParameterDispatch(t *testing.T) {
 	const api = `package api
 type Action func()
@@ -220,7 +220,7 @@ func Load(){};func Main(){
 }
 
 // +case=Only aligned, stable, complete inputs justify a callback target.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoParameterDispatchGuards(t *testing.T) {
 	for _, tc := range []struct {
 		name, decl, use string
@@ -290,7 +290,7 @@ func TestGoParameterDispatchGuards(t *testing.T) {
 
 // +case=The selected field remains a read. A closure calls only values
 // passed through the matching slot, including through a forwarding copy.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoFieldDispatch(t *testing.T) {
 	const api = `package api
 type Hook func()
@@ -393,7 +393,7 @@ func Main(){
 
 // +case=An initialized embedded field is a valid key. Its own callback
 // cannot displace the directly declared field passed to another function.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoFieldAsArgument(t *testing.T) {
 	const src = `package p
 type Hook func()
@@ -450,7 +450,7 @@ func Main(){
 
 // +case=Unknown sources block the complete join. A proven omitted key
 // alone cannot establish an implementation.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoFieldDispatchGuards(t *testing.T) {
 	const prefix = `package p
 type Hook func()
@@ -500,7 +500,7 @@ func Load(){}
 
 // +case=A local call and a forwarded argument can share the same keyed
 // initializer. Each call retains its own evidence even when the read is cached.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 	const api = "package p; type Job struct{ Run func() }; func Use(j Job){j.Run()}"
 	const app = "package p; func Load(){}; func Main(){f:=Load; x:=Job{Run:f}; Use(x); x.Run()}"
@@ -546,7 +546,7 @@ func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 
 // +case=An unresolved caller blocks the whole callback join. Rebinding
 // cached TS/TSX inputs must restore both original argument locations.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestTypeScriptCallableSupplement(t *testing.T) {
 	const api = "type F=()=>void;export function wrap(fn:F){call(fn)}function call(cb:F){const copy=cb;copy()}"
 	const app = "import {wrap} from '../lib/api';import {run} from '../impl/task';import {late} from '../extra/more';export function main(){wrap(run);wrap(late)}"
@@ -610,7 +610,7 @@ func TestTypeScriptCallableSupplement(t *testing.T) {
 
 // +case=Main supplies Work to Forward. Run owns the callback invocation,
 // while both dependency projections retain the original injection proof.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestForwardedCallbackEvidence(t *testing.T) {
 	for _, tc := range []struct{ ext, api, app, other string }{
 		{"go", `package api

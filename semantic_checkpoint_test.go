@@ -24,7 +24,7 @@ func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Option
 }
 
 // +case=The writer has enough budget for the language passes but only the reader charges the last direct dependency.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointBudget(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{{Path: "a.go", Content: []byte("package a\nvar x int\nfunc caller(){x++; x++; x++}")}}
@@ -54,7 +54,7 @@ func TestCheckpointBudget(t *testing.T) {
 // +case=TypeScript flow preparation and Go callback dispatch share one
 // allowance. Both entry points reject the same operation on either side
 // of the checkpoint and finish at the same exact limit.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointSharedFlowBudget(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{
@@ -172,7 +172,7 @@ func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
 }
 
 // +case=The writer stops before discovery. Resuming discovers uses and refines only unclassified bindings.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointRefinement(t *testing.T) {
 	docs := []Document{
 		{Path: "a.go", Content: []byte("package p\nfunc get() int { return Item{N:remote}.N }")},
@@ -214,7 +214,7 @@ func TestCheckpointRefinement(t *testing.T) {
 
 // +case=Only heritage uses exist in the checkpoint. Missing import diagnostics
 // and resource uses appear on resume, with the original source item and gap IDs.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointBeforeDiscovery(t *testing.T) {
 	const main = "page.ts"
 	docs := []Document{
@@ -292,7 +292,7 @@ export function run(s:string) {
 
 // +case=The writer records value sources and the lexical callee. Only the
 // reader connects the positional argument and pays for resolving the callback.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointBeforeCallResolution(t *testing.T) {
 	docs := []Document{
 		{Path: "caller.go", Content: []byte("package p; func Work(){}; func Main(){Run(Work)}")},
@@ -336,7 +336,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 // +case=Subclasses share a method but only three prototypes replace it.
 // Replaying the same bytes must charge the same lookup work, including
 // the operation that first exceeds a tight budget.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestCheckpointClassWriteBudget(t *testing.T) {
 	const run = `import {A,B,C,D,replacement} from '../api/model'
 export function run() {

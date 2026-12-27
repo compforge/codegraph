@@ -5,7 +5,26 @@
 - [依赖覆盖](#依赖覆盖)用独立参照检查使用位置和目标。目标漏绑时，同一对文件间的其他证据仍可能支撑聚合边。
 - [依赖保留](#跨文件依赖保留率)在相同材料上比较分析级别和发布策略。即使保留率达到 100%，两次构建也可能漏掉同一条依赖。
 
-[评测模块](../tests/corpus/README.md)通过公共 API 观察结果。运行方式、门禁与产物见[执行与证据](#执行与证据)。
+[tests/corpus](../../tests/corpus/) 通过公共 API 观察结果。运行方式见[执行与证据](#执行与证据)，本地案例与独立参照见[固定语义场景](cases.md#固定语义场景)。
+
+## 项目目录
+
+每个 [project.toml](../../tests/corpus/projects/go/go-stdx/project.toml) 固定一份源码。项目目录名是 `CORPUS` 选择器和报告目录名，父目录指定语言。
+
+| 目录 | 职责 |
+|---|---|
+| [projects/](../../tests/corpus/projects/) | 仓库、完整提交、归档摘要和分析范围 |
+| [oracle/](../../tests/corpus/oracle/) | Go 编译器、CPython 和 TypeScript Compiler API 提供的独立参照 |
+| [evaluation/](../../tests/corpus/evaluation/) | 输入校验、公共 API 观测、评分、基线对比与报告 |
+| [history/](../../tests/corpus/history/) | 已发布版本的评测记录 |
+
+## 添加项目
+
+1. 在 `tests/corpus/projects/<language>/<name>/` 写 `project.toml`。项目名在各语言之间唯一，保留 `all` 和逗号给选择器使用。
+2. 填入 GitHub 仓库地址、完整 commit 和下载归档的 `archiveSHA256`。归档缓存在本机，校验通过后才解包。
+3. Go 使用根模块的生产包。Python 填写 `sourceRoot` 并提供人工核对的 [bindings.json](../../tests/corpus/projects/python/agentue/bindings.json)。
+   TypeScript 用 [profile.json](../../tests/corpus/projects/typescript/doctor/profile.json) 指定 tsconfig、源码根和工作区。
+4. 运行 `make test-corpus CORPUS=<name>`。对照源码和独立参照核实差异，将可复现的问题缩减为最小语言案例。
 
 ## 仓库输入与评测范围
 
@@ -14,13 +33,13 @@
 
 | 语料 | CodeGraph 的输入 | 独立参照 |
 |---|---|---|
-| [Go](#go-语料与参照) | 所选 Go 源码和 `ModulePath` | Go 工具链使用原仓库的模块配置 |
-| [Python](corpus/python.md) | 指定源码根下的 Python 源码 | CPython AST 和人工审定的有限绑定清单 |
-| [TypeScript](corpus/typescript.md#输入与独立参照) | 源码和从 workspace 清单提取的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
+| [Go](go.md#go-语料与参照) | 所选 Go 源码和 `ModulePath` | Go 工具链使用原仓库的模块配置 |
+| [Python](python.md) | 指定源码根下的 Python 源码 | CPython AST 和人工审定的有限绑定清单 |
+| [TypeScript](typescript.md#输入与独立参照) | 源码和从 workspace 清单提取的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
 
-[仓库评测入口](../tests/corpus/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
-清单字段由[格式参照](../tests/corpus/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../tests/semantics/external_imports_test.go)验证。
-排查 `unresolved_import` 时先核对实际提供的[项目上下文](build.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
+[仓库评测入口](../../tests/corpus/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
+清单字段由[格式参照](../../tests/corpus/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../../tests/semantics/external_imports_test.go)验证。
+排查 `unresolved_import` 时先核对实际提供的[项目上下文](../build.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
 
 ## 依赖覆盖
 
@@ -52,7 +71,7 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 未知目标、动态派发和无法比较的声明（例如对象字面量的键）不进入精确率分母。
 `Other targets` 表示与参照不一致、需核实的候选，`Unassessed` 记录缺少参照或目标位置的候选。
 
-[符号对评测](../tests/corpus/evaluation/symbol_pairs_test.go)从独立参照的仓内调用和引用出发，
+[符号对评测](../../tests/corpus/evaluation/symbol_pairs_test.go)从独立参照的仓内调用和引用出发，
 取包围使用位置的最内层可识别声明作为来源。来源和目标都接纳有独立名称位置的属性声明、参数属性和方法签名。
 这些成员可以超出原有声明范围评分契约，因此符号对与下方按位置计分的指标分母不同。普通对象字面量的键不单独拥有初始化表达式中的引用。
 顶层语句、并列且无法唯一确定的来源另计。导入、包含关系和同文件中的另一个调用者都不能替代期望的边。
@@ -63,7 +82,7 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 例如 `a.reader.load(load)` 的调用目标只能回填到选择器 `load`，实参按自己的绑定计分。
 间接调用中，函数变量、形参或字段的名称绑定由其读取证据提供，调用关系单独保留实际目标。
 旧产物没有名称位置时，评测只采用调用范围内名称及接收者均匹配的唯一引用。
-读取、写入等其他角色由独立语义用例验证。见[绑定评测](../tests/corpus/evaluation/semantic_projection_test.go)和[分层用例](../tests/corpus/evaluation/boundary_test.go)。
+读取、写入等其他角色由独立语义用例验证。见[绑定评测](../../tests/corpus/evaluation/semantic_projection_test.go)和[分层用例](../../tests/corpus/evaluation/boundary_test.go)。
 
 同一批仓内引用与调用还提供两层独立的检查。
 
@@ -86,9 +105,9 @@ Analysis admission 保留率另行比较完整图与裁剪图，不参与参照�
 
 ## 诊断归因
 
-每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](build.md#诊断分类)。
+每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](../build.md#诊断分类)。
 `evaluation.diagnosticCategories` 直接统计本次构建的诊断，包含零值，分类不读取独立参照。
-[归因](../tests/corpus/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
+[归因](../../tests/corpus/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
 再按文件、UTF-8 字节范围和操作匹配独立参照。未匹配的位置归入 `unassessed`。
 TypeScript 使用引用声明或调用签名区分同文件、跨文件、标准库、外部库、支持文件、混合与未知。
 仓内调用再区分有函数体和仅有签名。签名可解释诊断，无法单独证明运行时目标。
@@ -98,42 +117,7 @@ TypeScript 使用引用声明或调用签名区分同文件、跨文件、标准
 基线身份一致时，`delta` 汇总诊断分组和各级工作量变化。阶段耗时是语义分析、选择和发布的实测时间之和，
 不含获取材料和语法提取。时间和诊断变化只供观察，回归判断看依赖、目标及其证据。
 
-## Go 语料与参照
-
-[Go 项目目录](../tests/corpus/projects/go/) 下的 `project.toml` 分别固定 go-stdx、agentgo、repokit 的完整 commit 和源码压缩包 SHA-256。
-原 `repocli` 项目使用仓库现名 `repokit` 选择和保存报告，固定提交与归档摘要保持不变。
-下载内容必须通过校验；缓存只保存压缩包，每次运行解压到独立临时目录。源码保留原始许可证。
-依赖解析使用原仓库的 go.mod/go.sum 与只读 module 模式，不使用本机 go.work。
-
-当前 profile 选择根 Go module 在 **linux/amd64、CGO_ENABLED=0** 下的非测试包，包括可编译的
-examples。所有 `.go` 文件都进入输入清单，记录摘要及纳入/排除状态；测试文件、平台不匹配文件、
-testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所有平台和构建标签。
-
-参照使用官方 `go/packages` 加载源码和类型信息，再独立收集 `go/ast` 声明、调用表达式、import，
-以及 `go/types` 的定义和使用绑定。生产适配器和参照侧都使用 Go AST 和 `go/types`。
-参照侧独立加载包和核对目标，不调用 CodeGraph 内部提取和绑定逻辑。
-
-参照加载或类型检查失败会保留 error 报告并使命令失败，不把残缺参照当成完整空答案。
-参照目标使用源码路径与标识符字节位置，比较时不依赖 CodeGraph 生成的 ID。
-
-[标识符绑定观测](../tests/corpus/evaluation/semantic_projection_test.go)保留完整调用，再对照名称位置。
-普通直接调用可同时证明名称绑定。经函数别名调用时，`calls` 指向函数，`reads` 指向别名。
-当全部证据来自 `callable_binding` 或 `callable_argument` 时，评测不把调用目标再投影为名称引用。
-例如 `cfg.Load()` 中的 `Load` 引用字段，实参提供的函数只计入调用目标。有独立直接绑定证据时仍按名称位置计分。
-
-## Go 评分口径
-
-| 测量 | 分母和比较内容 |
-|---|---|
-| declarations/all | 非空白、非 import 别名和标签的源码定义；包含参数、短变量声明等图契约外绑定 |
-| declarations/contract/* | 当前声明契约内的函数、函数字面量、类型、显式单名称 var/const、命名类型成员；比较名称、类别与完整范围 |
-| reference_facts | 类型检查器识别的标识符使用位置；内建名称及包限定符单列排除 |
-| call_expressions | AST 调用表达式位置；分别报告普通调用、动态调用、内建函数与类型转换 |
-| import_facts | import 路径与源码发生位置 |
-| references/calls target hits | 可静态确定且目标为已纳入图声明类别的内部使用位置，正确目标出现在图边中即命中 |
-
-Go 函数字面量由参照侧的 `ast.FuncLit` 确定范围，用 `func` 关键字定位。两个闭包即使调用相同目标，
-各自的调用关系也必须匹配对应的闭包声明和调用位置。仅命中目标不足以证明调用者正确。
+## 命中与误连
 
 `found / expected` 表达召回；`unexpected` 保留无法对应参照的输出。声明整体口径与契约口径同时
 展示，避免缩小支持范围掩盖真实缺口。关系的目标命中率也不代表所有这些绑定形式都已被库承诺支持。
@@ -160,12 +144,12 @@ CodeGraph 接口相互一致当成语义正确的 ground truth。
 
 ## 执行与证据
 
+从仓库根目录执行。首次使用 TypeScript 参照先安装锁定的编译器依赖。
+
 ```sh
 make setup-typescript-corpus             # 首次安装锁定的 TypeScript 编译器参照
 make lint test build                     # 库测试和评测器本地契约；真实仓库评测显示 skipped
-make test-cases                          # 本地语言案例
-make test-case-oracles                   # 四组本地案例与独立参照
-make eval                                # 三语言统一评分表与证据；全部六个固定仓库
+make eval                                # 三语言统一评分表与证据；所有固定仓库
 make test-corpus                         # 同一评测入口，允许下载源码及 Go 依赖
 make test-python-corpus                  # python-stdx、agentue、pydump-analyzer，仅静态分析源码
 make test-typescript-corpus              # Doctor，仅静态分析源码
@@ -255,7 +239,7 @@ go -C tests/corpus/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^
 TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播和导航记录装配的工作，类型推导的范围基本不变。
 上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
 
-从 1.13.16 起，`TypeSteps` 也包含[联合推导](analysis.md#固定点求解)中的成员分析任务和成员候选。
+从 1.13.16 起，`TypeSteps` 也包含[联合推导](../compiler/analysis.md#固定点求解)中的成员分析任务和成员候选。
 升级时，若设置了自定义上限，应在同一批材料上重新测量 `BuildReport.Analysis.TypeSteps`。
 跨版本比较耗时请使用上面的基准命令。
 
@@ -267,31 +251,6 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 各仓库 `report.json` 的 `projection` 记录完整图和分析图的节点数 `fullNodes`、`nodes`。
 为便于比较使用位置的保留率，`total` 和 `retained` 单独统计 `uses`、`calls`、`reads`、`writes` 和
 `uses_type`，按使用位置、目标声明 ID、关系种类和置信度去重。逐条检查还覆盖继承和覆写等其他直接依赖。
-
-## 固定语义场景
-
-`make test-case-oracles` 从 [Cases](../tests/cases/README.md) 复用 Go、Python、TypeScript 与 JavaScript 的
-`imports/alias-shadowing` 源码，单独运行 [TestCaseOracles](../tests/corpus/evaluation/case_oracles_test.go)。
-[参照配置](../tests/corpus/evaluation/testdata/) 提供 Python 人工绑定和 TypeScript 编译器的分析范围。
-检查组织结构和绑定目标时，还会注入跨 namespace 同名错误目标，验证组织正确不会掩盖绑定错误。
-
-默认写入 `.case-results/summary.md`、`summary.json` 及各语言的独立参照、实际图和评分。
-`make test` 也检查这些场景，默认不写报告。`make eval` 和 `make test-corpus` 只运行真实仓库。
-语言案例源码和审定的场景配置不参与真实项目的评测器摘要。
-
-Go 场景显式选择三个 module root，通过编译器加载它们的源码与类型信息。生产侧仅接收 Documents
-和调用方提供的 `Component.GoModule`，不扫描仓库。TS 编译器参照的 `includeJavaScript` profile 显式纳入 JS，
-既有 TypeScript 仓库 profile 不因此扩大输入。
-
-每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
-Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。这是构建一致性检查，独立参照才负责
-语义正确性。失败重试、取消、预算及跨快照拒绝由根包的 Extractor、Session、Builder 契约测试覆盖。
-
-`contracts=passed` 表示组织、绑定和构建行为符合场景契约，不表示每个静态目标都已解析。
-Go 场景要求结构体的提升方法命中原声明。JS 和 TS 场景要求 `fn: () => run()` 中的 `run()` 命中导入的函数。
-可选的 `known-call-gaps.json` 按唯一源码表达式记录尚未解析的调用。缺口仍保留在召回分母中，必须有对应局部诊断。
-新增遗漏、静默遗漏和错误目标都会失败。缺口被修复后须审定并删除对应记录。
-动态目标另列未评估，不加入这份缺口清单。
 
 ## 回归与语料维护
 
@@ -352,8 +311,8 @@ schema 1/2 的 candidate 仅在评测器中保留为历史未分级档，不根�
 重评时，若旧图缺少 `dependencies` 或该字段为 null，文件对和目录对均标为未测。
 空数组则表示查询没有返回依赖，参照中存在的端点对全部计为遗漏。
 
-关系与组织模型的六仓比较见 [0.8 评测记录](../tests/corpus/history/semantic-contracts.md)；
-历史四档 confidence 的拓扑与分级对照见 [0.9 评测记录](../tests/corpus/history/confidence-tiers.md)。
+关系与组织模型的六仓比较见 [0.8 评测记录](../../tests/corpus/history/semantic-contracts.md)；
+历史四档 confidence 的拓扑与分级对照见 [0.9 评测记录](../../tests/corpus/history/confidence-tiers.md)。
 
 ## 固定 Doctor 语料的发布成本
 

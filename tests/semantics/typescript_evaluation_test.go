@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Call targets follow composed type expressions across modules.
 // The caller sees only the API and has no import of either concrete class.
-// +link=component://docs/analysis.md#类型求值
+// +link=component://docs/compiler/analysis.md#类型求值
 func TestTypeScriptTypeEvaluation(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Key { save() {} }`
@@ -112,7 +112,7 @@ export function run(rows:Box<Row>, keys:Box<Key>) {
 
 // +case=Key aliases resolve in their declaring scope. A filtered constituent
 // can supply a callback contract without exposing a removed member.
-// +link=component://docs/analysis.md#类型求值
+// +link=component://docs/compiler/analysis.md#类型求值
 func TestUtilityMemberKeys(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Key { save() {} }

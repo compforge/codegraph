@@ -9,7 +9,7 @@ import (
 )
 
 // +case=The branch, the join and the module exit each consume their own definitions.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonReachingCalls(t *testing.T) {
 	for _, tc := range []struct {
 		name, src string

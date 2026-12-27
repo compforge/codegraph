@@ -12,7 +12,7 @@ import (
 
 // +spec=Private names of declaration shapes are scoped to a single SDK
 // source file. A same-named type in the repository has its own identity.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) summaryID(t *checker.Type) string {
 	if len(b.SummaryTypes) == 0 || t == nil || t.Symbol() == nil || len(t.Symbol().Declarations()) != 1 {
 		return ""

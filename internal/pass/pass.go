@@ -9,7 +9,7 @@ import (
 
 // Input is the complete front-end contribution for a single compilation.
 // +spec=The pipeline needs neither a registry nor the original file dialects.
-// +link=component://docs/compiler.md#模型与职责
+// +link=component://AGENTS.md#模型与职责
 type Input struct {
 	Scope ir.BuildScope
 	Plan  ir.AnalysisPlan
@@ -29,7 +29,7 @@ type Organizer interface {
 
 // Plan declares the steps and discovery rules contributed by one compiler.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 type Plan struct {
 	Prepare        []Step // before export linking
 	Link           []Step // before hierarchy indexing
@@ -47,5 +47,5 @@ type Step struct {
 // Func receives the whole snapshot, the documents owned by this language,
 // and the remaining evidence allowance. Rules are registered before compilation.
 // +spec=Semantic facts belong to the graph. A fresh plan may also hold private SDK objects for this compilation.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 type Func func(ctx context.Context, graph *ir.Graph, paths []string, limit int) error

@@ -14,7 +14,7 @@ import (
 // analyses can be run directly on IR, independently of pipeline order.
 // Graph generation consumes recorded facts without consulting adapters.
 // +spec=The analysis pipeline finishes all dependency proofs before the backend runs.
-// +link=component://docs/compiler.md#模型与职责
+// +link=component://AGENTS.md#模型与职责
 func TestSemanticLayers(t *testing.T) {
 	const root = "github.com/compforge/codegraph/internal/"
 	for _, dir := range []string{"ir", "analysis", "pass", "language", "frontend", "backend"} {

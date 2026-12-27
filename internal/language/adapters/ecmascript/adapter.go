@@ -118,7 +118,7 @@ func Passes() pass.Plan {
 
 // +spec=Only requests for runtime operands need definitions before reference
 // binding. The regular call passes complete the other files once per graph.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	if err := lowerValueFlow(ctx, g, paths, limit); err != nil {
 		return err

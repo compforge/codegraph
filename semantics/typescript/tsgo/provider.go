@@ -11,7 +11,7 @@ import (
 // Environment is the JSON output of declarations.mjs --environment.
 // Pass both fields to the owning Component to retain the built-in checker's
 // repository property and call analysis.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 type Environment struct {
 	Declarations pkg.TypeScriptDeclarations `json:"declarations"`
 	Project      Project                    `json:"project"`

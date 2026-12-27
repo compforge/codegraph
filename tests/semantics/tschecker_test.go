@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Private fields keep structurally similar map values distinct.
 // A guard on the map determines which instantiated method survives.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestTSCheckerMapPrivate(t *testing.T) {
 	const head = `import {A,B} from '../model/items'
 export function run(flag:boolean,a:ReadonlyMap<string,A>,b:Map<string,B>){
@@ -30,7 +30,7 @@ export function run(flag:boolean,a:ReadonlyMap<string,A>,b:Map<string,B>){
 // +case=An independent guard on the selected map restricts which
 // source can reach the lookup. In a plain join both value methods
 // must accept the call.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestTSCheckerMapCalls(t *testing.T) {
 	const model = `export class A {save(){} onlyA(){}}
 export class B {save(k:number){} onlyB(){}}`
@@ -44,7 +44,7 @@ export function run(flag:boolean,a:ReadonlyMap<string,A>,b:Map<string,B>){
 // +case=An unrelated broken tuple element does not erase a fixed
 // awaited rest slot. A possible write, missing slot or unknown spread
 // invalidates recovery of that slot.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTSCheckerAwaitedRest(t *testing.T) {
 	const model = "export class Row {save(){}}"
 	const head = "import {Row} from '../model/items';export async function run(p:Promise<Row>,k:number){"
@@ -66,7 +66,7 @@ func TestTSCheckerAwaitedRest(t *testing.T) {
 
 // +case=An impossible primitive guard must not recover the receiver's
 // original annotation through the ordinary call binder.
-// +link=component://docs/languages.md#成员选择与调用证据
+// +link=component://docs/frontend/typescript.md#成员选择与调用证据
 func TestTSCheckerRejectedClass(t *testing.T) {
 	const model = "export class Other {save(){}}"
 	const head = `import {Other} from "../model/items"
@@ -77,7 +77,7 @@ export function use(other:Other){`
 
 // +case=A short circuit protects the whole chain, while an optional
 // intermediate property still needs its own guard.
-// +link=component://docs/analysis.md#空值收窄
+// +link=component://docs/compiler/analysis.md#空值收窄
 func TestTSCheckerChain(t *testing.T) {
 	const model = "export class Row {save(){}}"
 	const head = `import {Row} from "../model/items"
@@ -97,7 +97,7 @@ export function use(a:{row:Row}|undefined,b:{row?:Row}|undefined){`
 
 // +case=The selected library overload and the factory body preserve their
 // independent origins when other declarations in the same file are partial.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestTSCheckerPartialInputs(t *testing.T) {
 	const model = "export class Row { save(){} } export class Total { save(){} }"
 	const api = `import {Row,Total} from "../model/items"
@@ -124,7 +124,7 @@ export function run(rows:Row[],seed:Total) {
 
 // +case=An inapplicable recovered signature cannot justify a result,
 // even for a member or a reaching copy. A separate unresolved name is local.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestTSCheckerFactoryArguments(t *testing.T) {
 	const model = "export class Row { save(){} }"
 	const api = `import {Row} from "../model/items"
@@ -153,7 +153,7 @@ export function run(obj:Service, row:Row){
 
 // +case=The last store to a numeric key is identified by binding and
 // reachability. A later invalid store cannot retroactively change an access.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func TestTSCheckerIndexStores(t *testing.T) {
 	const model = "export class Row { save(){} }"
 	const head = "import {Row} from '../model/items'; export function run(rows:Row[], flag:boolean) {let i=0; "

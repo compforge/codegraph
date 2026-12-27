@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Errors in result context, nested bodies, and sibling operands
 // have different implications for a direct call within the same view.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKCallValidity(t *testing.T) {
 	const source = `package p
 func Use[T ~int8,V any](f func(),a,b T,v V){}

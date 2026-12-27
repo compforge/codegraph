@@ -10,7 +10,7 @@ import (
 
 // +case=Use the defining module for declared and inferred types, even if
 // the caller shadows the type name or reaches it through another module.
-// +link=component://docs/analysis.md#声明类型
+// +link=component://docs/compiler/analysis.md#声明类型
 func TestImportedValueTypes(t *testing.T) {
 	const model = `export interface Service { label: string; run(): void }
 export class Client { count = 0; save() {} }

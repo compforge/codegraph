@@ -43,7 +43,7 @@ def build():
 
 // +case=Defaults run in the enclosing block. A later pattern capture
 // shadows the import throughout that block, unlike a parameter in the body.
-// +link=component://docs/languages.md#词法绑定与调用
+// +link=component://docs/frontend/python.md#词法绑定与调用
 func TestPythonSDKDefaultPatternScope(t *testing.T) {
 	const params = "v=load(), /, *, flag=mode(), load=None"
 	// The smallest enclosing declaration owns the call. Only def
@@ -269,7 +269,7 @@ func TestPythonSDKSharedCell(t *testing.T) {
 }
 
 // +case=Only a write to the same cell invalidates the comprehension alias.
-// +link=component://docs/languages.md#词法绑定与调用
+// +link=component://docs/frontend/python.md#词法绑定与调用
 func TestPythonSDKNamedValueCell(t *testing.T) {
 	const bind = "    [(run := work) for i in [1]]\n"
 	for _, tc := range []struct {
@@ -348,7 +348,7 @@ func TestPythonSDKNamedValueOverwritten(t *testing.T) {
 
 // +case=Passing a bound method reads the method without invoking it.
 // Only the original instance parameter supplies the implicit receiver.
-// +link=component://docs/languages.md#python
+// +link=component://docs/frontend/python.md#语言能力与限制
 func TestPythonBoundMethodReads(t *testing.T) {
 	const src = `from lib.base import Base
 class Worker(Base):

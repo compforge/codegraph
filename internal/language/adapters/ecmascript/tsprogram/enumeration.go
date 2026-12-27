@@ -13,7 +13,7 @@ import (
 // +spec=An enumeration overload can omit an open index when a spread
 // adds a named field. Verify coverage of the selected declaration without
 // synthesizing any element types or call targets.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 // +case=component://tests/semantics/typescript_collections_test.go
 func (b *Batch) coversEnumeration(ctx context.Context, c *checker.Checker, recv *ast.Node, key string, member pkg.Location) (bool, error) {
 	if member.Path == "" {

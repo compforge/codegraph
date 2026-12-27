@@ -11,7 +11,7 @@ import (
 // leave a named selector whose possible endpoints cannot cross documents.
 // +why=Calls and stores can carry a different symbol through a local property.
 // The solver can still demand the selector as an input to any other proof.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func PlanMemberReads(ctx context.Context, g *ir.Graph, paths []string) error {
 	if !g.Plan.DemandDriven {
 		return nil

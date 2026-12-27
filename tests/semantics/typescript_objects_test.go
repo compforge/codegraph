@@ -10,7 +10,7 @@ import (
 
 // +case=An inferred property can supply a cross-document call without
 // manufacturing a declaration for its anonymous container.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestTypeScriptObjectLiteral(t *testing.T) {
 	const model = `export class A { save() {} onlyA() {} }
 export class B { save() {} }`
@@ -64,7 +64,7 @@ export function run(flag:boolean, key:string, mystery:unknown) {
 }
 
 // +case=Reads and writes target the winning key. A callee read alone cannot prove dispatch.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestTypeScriptLiteralPropertyTargets(t *testing.T) {
 	const model = `export function make() {
   const row = 1
@@ -136,7 +136,7 @@ export function use(flag:boolean, rest:unknown) {
 }
 
 // +case=One key reached through two spreads is one candidate alongside a distinct declared member.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestTypeScriptUnionPropertyOrigins(t *testing.T) {
 	const model = `export interface Item { id: number }
 export function make() { return { id: 1, unused: 2 } }`
@@ -149,7 +149,7 @@ export function use(x: Item, flag: boolean, other: boolean) {
 }
 
 // +case=Distinct fields in the same alias keep their own source offsets.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestOptionalUnionPropertyOrigins(t *testing.T) {
 	const model = `export type Result<T> = { id: 1 } | { id?: T }`
 	const use = `import type {Result} from "../model/items"
@@ -159,7 +159,7 @@ export function read(result: Result<string>) { return result.id }`
 
 // +case=Each reachable key retains its own cross-document evidence.
 // A missing branch falls back to the earlier property without a synthetic key.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func TestOptionalSpreadEvidence(t *testing.T) {
 	const model = `export function get(flag:boolean) {
   return {id: 0, ...(flag ? {id: 1} : {})}
@@ -211,7 +211,7 @@ func checkPropertyOrigins(t *testing.T, model, use, first string) {
 
 // +case=Both the inherited declaration and the key of a conditional copy
 // can supply the same read. An omitted key has no proof on the first path.
-// +link=component://docs/analysis.md#接收者绑定
+// +link=component://docs/compiler/analysis.md#接收者绑定
 func TestFilteredBaseAndLiteralSources(t *testing.T) {
 	const model = `export interface Fields { title:string; hidden:string }
 export interface View extends Omit<Fields,"hidden"> { }`
@@ -256,7 +256,7 @@ export function use(view:View,flag:boolean) {
 
 // +case=Only missing keys on fresh alternatives can widen a read.
 // Unknown operands and explicit unions still need a complete proof.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestObjectLiteralWidening(t *testing.T) {
 	const model = `export class Row {save(){} onlyA(){}}
 export class Other {save(){}}`
@@ -313,7 +313,7 @@ export function use(flag:boolean, key:string, row:Row, other:Other, unknownValue
 
 // +case=A widened property has one real key. The absent branch supplies
 // neither a property declaration nor an additional graph target.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestOptionalPropertyEvidence(t *testing.T) {
 	const model = `export class Row {save(){}}
 export function get(flag:boolean){return flag?{item:new Row()}:{} }`
@@ -348,7 +348,7 @@ export function run(flag:boolean){get(flag).item?.save()}`
 
 // +case=Reading a guarded optional field only needs the outer type of an
 // empty sibling array. An unresolved element still cannot supply a target.
-// +link=component://docs/analysis.md#缺失属性与类型拓宽
+// +link=component://docs/compiler/analysis.md#缺失属性与类型拓宽
 func TestOptionalMemberBranches(t *testing.T) {
 	const model = `export class Row { save() {} }`
 	const api = `import {Row} from "../model/items"
@@ -401,7 +401,7 @@ export async function use(flag:boolean, other:boolean, key:string) {
 // +case=Read the property declarations retained by the checker after
 // subtype reduction. An unresolved sibling can change which record
 // survives without erasing the selected field's source location.
-// +link=component://docs/analysis.md#缺失属性与类型拓宽
+// +link=component://docs/compiler/analysis.md#缺失属性与类型拓宽
 func TestCommonRecordProperty(t *testing.T) {
 	const head = `interface Item {size:string | number; raw:unknown; note?:string}
 function isItem(x:unknown):x is Item {return true}
@@ -462,7 +462,7 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 
 // +case=An optional field has a stable declaration even when absent at runtime.
 // A checked assignment records a write. Reading a callback cannot prove its implementation.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestOptionalPropertyAccess(t *testing.T) {
 	const model = `export interface Options { label?: string; notify?: () => void }
 export interface Other { label?: string }
@@ -529,7 +529,7 @@ export function title() { return defaults.label }`
 
 // +case=Rejected writes keep their source diagnostics. Neither a field
 // spelling nor the declared type of the receiver is enough to bind them.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestOptionalWriteDiagnostics(t *testing.T) {
 	const src = `class Entry { readonly immutable?: string; count?: number }
 export function update(row: Entry, value: unknown) {

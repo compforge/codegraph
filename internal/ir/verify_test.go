@@ -90,7 +90,7 @@ func TestBindingIdentity(t *testing.T) {
 }
 
 // +case=Reject inconsistent identities even when every relation endpoint exists.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func TestVerify(t *testing.T) {
 	g := mergedGraph(t)
 	if err := g.Verify(t.Context()); err != nil {

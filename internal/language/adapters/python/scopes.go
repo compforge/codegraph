@@ -4,7 +4,7 @@ import "github.com/compforge/codegraph/internal/ir"
 
 // +spec=Directives apply to the entire block. A named expression binds outside all enclosing comprehensions, up to the first function or module.
 // +why=An enclosing binding may follow the nested function that names it.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 // +case=component://tests/semantics/scope_analysis_test.go
 func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	table := facts.BeginAnalysis()

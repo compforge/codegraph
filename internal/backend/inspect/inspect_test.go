@@ -12,7 +12,7 @@ import (
 
 // +case=The read of a function value and both enclosing calls remain
 // independently addressable even without navigation occurrences.
-// +link=component://docs/backend.md#按源码位置查询
+// +link=component://docs/backend/README.md#按源码位置查询
 func TestAtNestedUses(t *testing.T) {
 	const path, src = "lib.ts", "π(fn()) "
 	start := strings.Index(src, "fn")

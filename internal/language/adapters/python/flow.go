@@ -236,7 +236,7 @@ func (b *flowReader) tryStatement(s *Statement) *ir.FlowTry {
 			region.MatchSubgroups = clause.Kind == "except_group_clause"
 			// +spec=Python deletes the exception alias on every handler
 			// exit, including a jump. It does not restore an earlier binding.
-			// +link=component://docs/analysis.md#异常控制流
+			// +link=component://docs/compiler/analysis.md#异常控制流
 			if alias := clause.Target; alias.Kind == "identifier" {
 				entry := []ir.FlowAction{access(alias.Text, alias.Span, ir.StoreName)}
 				// An except* alias names a subgroup, not an instance of the filter.

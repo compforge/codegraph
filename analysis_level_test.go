@@ -8,7 +8,7 @@ import (
 
 // +case=The same immutable facts support structural, demand-driven and full
 // builds. Only work selected by the plan counts against semantic limits.
-// +link=component://docs/compiler.md#分析目标与执行计划
+// +link=component://docs/compiler/README.md#分析目标与执行计划
 func TestAnalysisLevels(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	facts := []Facts{
@@ -141,7 +141,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 
 // +case=A consumer looking for affected tests can follow Document dependencies
 // at O1, including a test's side-effect import with no symbol reference.
-// +link=component://docs/query.md#从改动文件查找候选测试
+// +link=component://docs/backend/query.md#从改动文件查找候选测试
 func TestAnalysisLevelDocumentDependents(t *testing.T) {
 	docs := []Document{
 		{Path: "math.ts", Content: []byte("export function add() {}")},
@@ -173,7 +173,7 @@ func TestAnalysisLevelDocumentDependents(t *testing.T) {
 // +case=A library call transmits repository types without fabricating a
 // declaration. The same selector on an unknown or user-defined receiver
 // keeps its own resolution in both plans.
-// +link=component://docs/compiler.md#仓内依赖与分析边界
+// +link=component://docs/compiler/README.md#仓内依赖与分析边界
 func TestRepositoryBoundary(t *testing.T) {
 	docs := []Document{
 		{Path: "package.json", Content: []byte(`{"name":"fixture"}`)},
@@ -232,7 +232,7 @@ export function run(items: Entry[], store: Store, unknownValue: any) {
 
 // +case=O1 can afford a local chain leading to a remote call without
 // spending the same type budget on unrelated property reads.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestMemberReadBudget(t *testing.T) {
 	docs := []Document{
 		{Path: "types.ts", Content: []byte(`export class Row { save() {} }`)},

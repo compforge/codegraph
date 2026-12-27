@@ -82,7 +82,7 @@ func TestTSCallLiteralOrder(t *testing.T) {
 }
 
 // +case=Destructured var escapes a block, catch and switch bindings do not.
-// +link=component://docs/analysis.md#解构与剩余绑定
+// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 func TestTSCallBindingSites(t *testing.T) {
 	const src = `function process(arg) {
   { var {value: saved} = arg }
@@ -116,7 +116,7 @@ func TestTSCallBindingSites(t *testing.T) {
 
 // +case=Only runtime object keys read properties. The name receiving
 // the value has its own lexical binding, including when the key is renamed.
-// +link=component://docs/analysis.md#解构与剩余绑定
+// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 func TestObjectBindingReads(t *testing.T) {
 	const src = `type Handler = ({ signature }: Row) => void
 declare function ambient({ declared }: Row): void
@@ -219,7 +219,7 @@ use(Inner, Types)`
 
 // +case=Only a contiguous group with one implementation has a dispatch
 // anchor. Static and instance overloads have independent SDK symbols.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func TestMethodOverloadGroups(t *testing.T) {
 	const src = `class Store {
   add(x: string): void

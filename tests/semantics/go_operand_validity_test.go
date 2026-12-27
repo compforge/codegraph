@@ -8,7 +8,7 @@ import (
 
 // +case=Only compatible and partial applications can supply callback values.
 // A rejected invocation still refers to its callee.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoOperandValidity(t *testing.T) {
 	const prefix = "package p; type S struct{}; func Run(){}; func Partial(){}; func Bad(){};"
 	const fn = "func Use(f func(),n uint8){ f() }"

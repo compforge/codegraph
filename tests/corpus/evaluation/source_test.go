@@ -34,7 +34,7 @@ func (r repository) file(name string) string {
 
 // +spec=Project names also select the output directory. A selector must
 // identify one pinned input across all languages.
-// +link=component://docs/corpus.md#仓库输入与评测范围
+// +link=component://docs/verifier/corpus.md#仓库输入与评测范围
 func repositories(projects fs.FS) ([]repository, error) {
 	dirs, err := fs.Glob(projects, "*/*")
 	if err != nil {

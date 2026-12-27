@@ -18,7 +18,7 @@ type Adapter struct{}
 // Extract uses one Go syntax tree for declarations, lexical binding and calls.
 // +spec=The parse budget applies to parsing only. go/parser cannot be interrupted,
 // so check both sides of the call and discard late or incomplete trees.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func Extract(ctx context.Context, f ir.Facts, timeout time.Duration) (ir.Facts, error) {
 	parseCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

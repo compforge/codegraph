@@ -21,7 +21,7 @@ func TestRejectInvalidLexicalParents(t *testing.T) {
 }
 
 // +case=Two reads of a literal key share its source contribution and consume one entity.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestLiteralPropertyIdentity(t *testing.T) {
 	const src = "function f(){return {x:1,y:2}}"
 	f := Facts{Path: "a.ts", Source: []byte(src), Declarations: []Declaration{{Name: "f", Parent: -1, Span: Span{End: len(src)}}}}

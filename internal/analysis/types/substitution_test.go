@@ -10,7 +10,7 @@ import (
 
 // +case=Nested substitutions consume only the selected slots. A failed
 // evaluation cannot mutate the template shared with the next caller.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func TestSubstitution(t *testing.T) {
 	outer := ir.SourceLocation{Path: "api"}
 	inner := ir.SourceLocation{Path: "lib"}
@@ -53,7 +53,7 @@ func TestSubstitution(t *testing.T) {
 
 // +case=Instantiating a default can read the explicit prefix but cannot
 // widen its scope on retry or mutate the caller's substitution.
-// +link=component://docs/analysis.md#泛型默认实参
+// +link=component://docs/compiler/analysis.md#泛型默认实参
 func TestDefaultArgument(t *testing.T) {
 	owner := ir.SourceLocation{Path: "lib", Span: ir.Span{Start: 1, End: 2}}
 	frame := ir.Substitution{Owner: owner, Defaults: &ir.DefaultRange{First: 1, End: 3}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "app"}}}

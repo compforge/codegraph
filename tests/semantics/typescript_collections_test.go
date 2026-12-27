@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Iteration consumes the yield slot, independently of the return
 // and next slots. Only for-await can consume an asynchronous iterable.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTypeScriptAsyncIteration(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class End { save() {} }`
@@ -42,7 +42,7 @@ export async function run(src: Source, pairs: AsyncIterable<[End, Row]>, queue: 
 
 // +case=Each collection call owns its type arguments. Narrowing and
 // reduction must preserve the receiver type of other callback parameters.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestTypeScriptCollectionSignatures(t *testing.T) {
 	const model = `export class Row { save() {} onlyA() {} }
 export class Other { save() {} }
@@ -91,7 +91,7 @@ export function run(xs: (Row | Other)[], rows: Row[], seed: Total, groups: { ite
 
 // +case=A container can be known before its element. The tested load
 // acquires an array shape and a separate predicate supplies the element.
-// +link=component://docs/analysis.md#部分类型信息
+// +link=component://docs/compiler/analysis.md#部分类型信息
 func TestTypeScriptPartialTypes(t *testing.T) {
 	const model = `export class Row { save() {} }`
 	const api = `import { Row } from "../model/items"
@@ -143,7 +143,7 @@ export async function run(items: unknown[], input: Input, data: Record<string, u
 
 // +case=Each branch owns its own type arguments. A member absent from
 // one result cannot be recovered from the other result alone.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestLibraryReceiverAlternatives(t *testing.T) {
 	const model = `export class Row {save() {} onlyA() {}}
 export class Other {save() {}}`
@@ -171,7 +171,7 @@ export async function use(a:ReadonlyMap<string,Row> | undefined,b:Map<string,Oth
 
 // +case=An iterable supplies the mapper input. The mapped element has its
 // own type, even when a later callback destructures a nested object.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestIterationCallbackInputs(t *testing.T) {
 	const model = `export class Row {save() {}}
 export class Other {save() {}}`
@@ -219,7 +219,7 @@ export function run(items:Row[], others:Other[], name:string, flag:boolean) {
 
 // +case=An array index needs a number on every reaching path, including
 // the loop back edge. String concatenation can select a dictionary key.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func TestNumericExpressions(t *testing.T) {
 	const model = `export class Row { save() {} }`
 	const api = `export function offset():number { return 1 }`
@@ -256,7 +256,7 @@ export function run(rows:Row[], dict:Record<string,Row>, start:number, step:numb
 
 // +case=Copying one indexed source preserves its element type for
 // enumeration. A different field or an unresolved spread can change it.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestSpreadEnumeration(t *testing.T) {
 	const model = `export class Row {save() {}}
 export class Other {save() {}}`

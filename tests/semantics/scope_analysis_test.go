@@ -8,7 +8,7 @@ import (
 )
 
 // +case=A comprehension may shadow an import in its enclosing function, but its first iterable still uses the enclosing environment.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonComprehensionScopes(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, target string
@@ -124,7 +124,7 @@ func TestTypeScriptLocalCallableIdentity(t *testing.T) {
 }
 
 // +case=A single spelling can supply the parameter type, the function value and a typeof operand without mixing their targets.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestTypeScriptLexicalSpaces(t *testing.T) {
 	const source = `interface load { title:string }
 class Item { save(){} }

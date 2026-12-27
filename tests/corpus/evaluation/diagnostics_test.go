@@ -12,7 +12,7 @@ import (
 )
 
 // +spec=Attribute a diagnostic only to the same operation at the exact UTF-8 range.
-// +link=component://docs/corpus.md#诊断归因
+// +link=component://docs/verifier/corpus.md#诊断归因
 func diagnosticGroup(o *oracle.Snapshot, d cg.Diagnostic) string {
 	id := location(d.Location).Key()
 	var use oracle.Occurrence

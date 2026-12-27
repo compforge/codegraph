@@ -12,7 +12,7 @@ import (
 
 // +case=Even the last budget charge or cancellation must preserve the
 // previous successful batch, including property evidence and omitted sites.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestExpressionBatchPublication(t *testing.T) {
 	const src = `class Row {save(){}}
 function run(first:Row, second:Row, x:Row|number){
@@ -76,7 +76,7 @@ function run(first:Row, second:Row, x:Row|number){
 
 // +case=Receiver narrowing belongs to the load. Neither an unrelated
 // declaration nor a conflicting import can supply the type of the load.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestExpressionProjection(t *testing.T) {
 	const src = "import {Item} from './model'; function run(x:unknown){ if(x instanceof Item) x.save() }"
 	const model = "export class Item { save(){} }"

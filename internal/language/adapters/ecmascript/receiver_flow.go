@@ -11,7 +11,7 @@ import (
 
 // +spec=Use the checker at the original read unless runtime writes supply
 // different operands. A present empty set vetoes the stale receiver.
-// +link=component://docs/analysis.md#局部值流
+// +link=component://docs/compiler/analysis.md#局部值流
 func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSite, limit int) (map[pkg.MemberSite][]tsprogram.Projection, error) {
 	out := map[pkg.MemberSite][]tsprogram.Projection{}
 	byPath := map[string]*receiverFlow{}
@@ -194,7 +194,7 @@ type receiverFlow struct {
 // +spec=Keep both operands of a conditional map even when structural
 // inference collapses their value types. Only the SDK can establish
 // whether get is a library lookup with a compatible key on every path.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func (p *receiverFlow) mapReceivers(call, fn Span, member string) ([]Span, error) {
 	v := p.values
 	method := v.Values[fn]
@@ -253,7 +253,7 @@ func (p *receiverFlow) mapCallback(read ir.ValueExpr) Span {
 // +spec=The checker can include unreachable returns in an inferred
 // signature. Use the shared CFG for nested exits and finally replacement.
 // The provider also validates the corresponding SDK signature declaration.
-// +link=component://docs/analysis.md#返回值来源
+// +link=component://docs/compiler/analysis.md#返回值来源
 func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bool, error) {
 	if _, spread := p.values.SpreadPrefixes[call]; spread || len(p.values.Arguments[call]) != 0 || p.values.Values[fn].Op != ir.ValueName {
 		return nil, false, nil
@@ -316,7 +316,7 @@ type reachingOperands struct {
 // +spec=Only concrete constructions that reach this read can separate
 // structurally compatible classes. A later definite assignment kills
 // earlier uncertainty. A join retaining any unknown value has no proof.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func (p *receiverFlow) instances(loc ir.SourceLocation) (reachingOperands, error) {
 	gap := reachingOperands{changed: true}
 	if err := p.prepare(); err != nil {
@@ -393,7 +393,7 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		// +spec=The SDK can retain a pre-jump guard through break or
 		// continue despite a finally assignment. Reject a stale selection
 		// only if that store reaches the read without reaching the check.
-		// +link=component://docs/analysis.md#异常控制流
+		// +link=component://docs/compiler/analysis.md#异常控制流
 		if check := p.syntax.cleanupChecks[at]; check.End != 0 {
 			if err := p.prepare(); err != nil {
 				return gap, err

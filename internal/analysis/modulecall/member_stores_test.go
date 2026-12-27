@@ -9,7 +9,7 @@ import (
 
 // +case=Checking selections with different union sizes must reject the
 // same charge even when the limit is reached between two sites.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func TestClassChangeSelectionBudget(t *testing.T) {
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
 	for i, at := range []ir.SourceLocation{

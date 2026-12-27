@@ -218,7 +218,7 @@ type goSelector struct {
 }
 
 // +spec=Only a unique shortest path promotes a member. Two paths to the same declaration are still ambiguous.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (s *goSelector) selectMember(ctx context.Context, root goSelection) ([]goSelection, error) {
 	// Collapse repeated paths by type at each depth, keeping multiplicity even
 	// when the paths differ in pointer access. Ignore deeper recursive embeds.

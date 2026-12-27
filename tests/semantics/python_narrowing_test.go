@@ -7,7 +7,7 @@ import (
 )
 
 // +case=A runtime guard constrains only paths on which it holds, even without annotations.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonNarrowing(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
@@ -80,7 +80,7 @@ func TestPythonNarrowing(t *testing.T) {
 
 // +case=A handler binds an instance only for an ordinary, uniquely resolved
 // exception filter. Reassignment, cleanup and subgroup dispatch exclude it.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func TestPythonExceptionAlias(t *testing.T) {
 	const head = "from errors import Failure as E\nimport errors\n"
 	for _, tc := range []struct {

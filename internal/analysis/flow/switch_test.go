@@ -10,7 +10,7 @@ import (
 
 // +case=The duplicate arm receives only fallthrough. A middle default
 // sees writes in a later computed label, as does an unmatched exit.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func TestSwitchDefinitions(t *testing.T) {
 	access := func(kind ir.AccessKind, i int) ir.FlowAccess {
 		return ir.FlowAccess{Variable: ir.FlowVariable{Name: "f"}, Kind: kind, Span: ir.Span{Start: i, End: i + 1}}

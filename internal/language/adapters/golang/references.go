@@ -24,7 +24,7 @@ func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, l
 			}
 		}
 		// +spec=Classify the entire callee before consulting fallback name bindings.
-		// +link=component://docs/languages.md#go
+		// +link=component://docs/frontend/go.md#语言能力与限制
 		for _, call := range f.Calls {
 			if err := ctx.Err(); err != nil {
 				return err

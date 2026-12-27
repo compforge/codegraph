@@ -62,7 +62,7 @@ func symbol(t *testing.T, g *cg.Graph, name string) cg.Node {
 
 // +spec=For each selected source and operation, compare the complete set of
 // expressions and targets. Extra candidates must fail even on a correct hit.
-// +link=component://tests/cases/README.md
+// +link=component://docs/verifier/cases.md#断言范围
 func checkRelations(t *testing.T, g *cg.Graph, content map[string]string, relations []relationSpec) {
 	type group struct {
 		source string
@@ -140,7 +140,7 @@ func checkTargets(t *testing.T, g *cg.Graph, want relationSpec, edges []cg.Relat
 
 // +case=Check each original use ID at its exact aggregate endpoints. A
 // different proof on the same file pair cannot satisfy this assertion.
-// +link=component://docs/graph.md
+// +link=component://docs/backend/graph.md
 func checkDependencies(t *testing.T, g *cg.Graph, level string, id func(string) string, expected []dependency) {
 	rows, err := g.Query(t.Context(), "MATCH (:"+level+")-[d:depends_on]->(:"+level+") RETURN d", nil)
 	if err != nil {

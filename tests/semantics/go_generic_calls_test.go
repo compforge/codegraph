@@ -9,7 +9,7 @@ import (
 
 // +case=Two open interface parameters can have identical types. Each
 // selector keeps its own implementation and original injection site.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKGenericCalls(t *testing.T) {
 	const api = `package api
 type Sink[T any] interface{Send(T)}
@@ -140,7 +140,7 @@ type Fields struct{};func(Fields)Send(Pair[[]string,int],struct{Value int;Name i
 
 // +case=The direct reference survives regardless of argument validity.
 // A known callback still flows alongside missing sibling evidence.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKCallbackCallValidity(t *testing.T) {
 	const partial = "func Use[T ~int8,V any](f func(),a,b T,v V){f()}"
 	const valid = "api.Use(Run,1,int8(2),0)"
@@ -203,7 +203,7 @@ func TestGoSDKCallbackCallValidity(t *testing.T) {
 
 // +case=An omitted generic formal leaves independent inputs visible.
 // Supplying the type declaration removes only incompatible invocations.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKPartialFormal(t *testing.T) {
 	checkGoPartialCalls(t, "[T any](f func(),s Sink,x Missing[T])", "type Missing[T any] []T",
 		"api.Use(Run,A{},[]int{1})",
@@ -213,7 +213,7 @@ func TestGoSDKPartialFormal(t *testing.T) {
 // +case=Missing constraint declarations leave compatible operands open.
 // Independently conflicting arguments never supply callback or receiver
 // evidence, even if a nested argument has an unresolved input.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKPartialConstraint(t *testing.T) {
 	checkGoPartialCalls(t, "[T ~[]Missing](f func(),s Sink,a,b T)", "type Missing = int",
 		"api.Use(Run,A{},[]int{},[]int{})",

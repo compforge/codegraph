@@ -10,7 +10,7 @@ import (
 
 // +case=Class primitive contradictions and a second lexical binding
 // never use a sibling guard. Independent reads in that file still bind.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestTSCheckerNarrowing(t *testing.T) {
 	const src = `class Row{save(){}}
 export function run(row:Row, flag:boolean) {
@@ -37,7 +37,7 @@ export function run(row:Row, flag:boolean) {
 
 // +case=A missing import on one declaration of a generic ancestor defeats
 // exclusion. Supplying that module restores the exact method declaration.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTSCheckerInheritedPresence(t *testing.T) {
 	const src = `import type {Base} from "./base"
 class Row {save(){}}
@@ -69,7 +69,7 @@ export interface Base<T> extends Extra {}`
 
 // +case=The same conditional needs a real element type before a literal
 // can omit the optional receiver. Adding the declaration restores its target.
-// +link=component://docs/analysis.md#缺失属性与类型拓宽
+// +link=component://docs/compiler/analysis.md#缺失属性与类型拓宽
 func TestTSCheckerOptionalRecovery(t *testing.T) {
 	const src = `class Row {save(){}}
 interface Page {row?: Row; entries: number[]}
@@ -94,7 +94,7 @@ function run(flag:boolean, page:Page) {
 
 // +case=Shared const aliases are traversed once. An exhausted budget
 // must stop the proof before publishing the recovered member.
-// +link=component://docs/analysis.md#缺失属性与类型拓宽
+// +link=component://docs/compiler/analysis.md#缺失属性与类型拓宽
 func TestTSCheckerOptionalAliasBudget(t *testing.T) {
 	const src = `class Row {save(){}}
 interface Page {row?: Row; entries: {items:number[]}}
@@ -131,7 +131,7 @@ function run(flag:boolean, page:Page) {
 
 // +case=Every reachable operand needs its own admitted declaration. A
 // partial set, erased binding or conflicting import cannot preserve a subset.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestTSCheckerBatch(t *testing.T) {
 	const use = "export function run(x:any){ x().save() }"
 	const model = "export class A {save(){}} export class B {save(){}} export function make(){return new B()}"
@@ -189,7 +189,7 @@ func TestTSCheckerBatch(t *testing.T) {
 
 // +case=The caller's dependency may use the same directory name as a
 // generated summary. Its generic call signatures still belong to the caller.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestCallerDeclarationPath(t *testing.T) {
 	const source = "import {make} from 'tools'; class Row {save(){}}; make<Row,number>().each(x=>x.save())"
 	const decl = "export declare const make: {<T,U>():{each(cb:(arg:T)=>void): void}}"

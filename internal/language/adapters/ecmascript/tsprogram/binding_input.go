@@ -156,7 +156,7 @@ func (b *Batch) soleTupleUse(c *checker.Checker, root, name *ast.Node) (bool, er
 
 // +spec=Read a source slot only when the SDK resolved the library
 // method and its input agrees with the binding element's checked type.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func (b *Batch) bindingInput(c *checker.Checker, d *ast.Node, declared *CheckedValue, out *Expression, rest *restRead) error {
 	if !ast.IsArrayBindingPattern(d.Parent) || (d.AsBindingElement().DotDotDotToken != nil) != (rest != nil) || d.Initializer() != nil {
 		return nil

@@ -13,7 +13,7 @@ type CompilerDebug = pkg.CompilerDebug
 // builds, compilation and checkpoint operations using the returned context.
 // Output includes source identifiers and paths. Use a separate writer per
 // concurrent compilation or share a synchronized writer.
-// +link=component://docs/pass.md#阶段验证与调试
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func WithCompilerDebug(ctx context.Context, opts CompilerDebug) context.Context {
 	return pipeline.WithDebug(ctx, opts)
 }

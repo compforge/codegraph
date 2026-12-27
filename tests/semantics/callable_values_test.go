@@ -10,7 +10,7 @@ import (
 
 // +case=Reading a method, invoking a copied value and calling through a
 // signature supply independent cross-document evidence.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func TestCallableValues(t *testing.T) {
 	const model = `export class Row { save(){} }
 export class Other { save(){} }`
@@ -135,7 +135,7 @@ export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Optio
 
 // +case=Only a complete set of value sources can turn a property read into
 // calls. A later store cannot change a function already copied out.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestMemberCallableFlow(t *testing.T) {
 	const model = `export class Row { save(){} }
 export class Other { save(){} }
@@ -254,7 +254,7 @@ export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string, one:J
 
 // +case=A copied anonymous value retains its own body and the signature
 // of the stored expression. Reassignment cannot redirect the earlier copy.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestStoredFunctionLiteral(t *testing.T) {
 	const src = `import {load,replace} from "../model/items"
 export function run(){
@@ -290,7 +290,7 @@ export function replace(){return new Row()}`
 
 // +case=Direct, deferred, concurrent and copied calls point at the func
 // keyword of their own literal. Body calls keep the closure as their owner.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func TestGoLiteralCallSites(t *testing.T) {
 	const src = `package app
 import "example.org/model"
@@ -404,7 +404,7 @@ func Run(cb func(), list []func(), flag bool){
 
 // +case=Both a call and a saved method value can take a function variable's
 // address implicitly. Its initializer cannot prove the next call target.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoLiteralPointerReceiver(t *testing.T) {
 	const src = `package app
 type F func()

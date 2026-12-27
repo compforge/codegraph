@@ -7,7 +7,7 @@ import (
 )
 
 // NarrowReceivers projects a positively tested class value to its instance.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	for _, path := range paths {
 		var instances map[ir.Span]ir.Type
@@ -43,7 +43,7 @@ func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 
 // +spec=A builtin class test can supply a missing receiver, but cannot
 // replace a more specific subclass or a value still awaiting inference.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func hasReceiverSource(g *ir.Graph, at ir.SourceLocation) bool {
 	decl := g.Names[at].ValueSite
 	flow := g.Scope.Files[decl.Path].Values

@@ -131,7 +131,7 @@ func (g projection) relativeWeight(i int, j graph.NodeID) float64 {
 
 // +spec=Measure the subgraph induced by the final members, even if an
 // internal link is assigned to another overlapping community.
-// +link=component://docs/query.md
+// +link=component://docs/backend/query.md
 func (g projection) summarize(ctx context.Context, groups []pkg.Community) error {
 	// Stamp membership once per group without clearing a full bitmap.
 	membership := make([]int, len(g.adj))

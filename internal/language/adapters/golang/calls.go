@@ -99,7 +99,7 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 
 // +spec=Preserve package contribution order and test visibility without
 // copying the entire package file list into every document's checkpoint.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func internMethodScope(in *ir.CheckedCallInputs, ns *NamespaceIndex, scopes map[packageView]int, f Facts, tests bool) int {
 	root, ok := ns.Roots[f.Path]
 	if !ok {

@@ -67,7 +67,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 
 // +case=Selected methods on every union branch already establish the call.
 // Traversing the stored-value path as well would exceed the flow allowance.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestDirectCallSelectionBudget(t *testing.T) {
 	name := ir.Span{Start: 2, End: 5}
 	f := ir.Facts{Path: "a.ts", Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "x", Targets: []ir.CallTarget{{Kind: "method"}}}},
@@ -96,7 +96,7 @@ func TestDirectCallSelectionBudget(t *testing.T) {
 
 // +case=Two namespace routes to one class consume lookup capacity before
 // deduplication. A known empty selection suppresses that lookup entirely.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestDeferredReceiverLookupLimit(t *testing.T) {
 	name := ir.Span{Start: 15, End: 18}
 	hint := ir.CallTarget{Kind: "method", Name: "run", ReceiverType: "Box", Module: "lib"}

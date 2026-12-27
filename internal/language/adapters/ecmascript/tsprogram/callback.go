@@ -12,7 +12,7 @@ import (
 // +spec=Context comes from an identifiable input. An unknown spread
 // displaces later tuple positions. A write through a union cannot use
 // one constituent's callback signature on behalf of the other branches.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func stableContext(c *checker.Checker, fn, decl *ast.Node, t *checker.Type) bool {
 	for n := fn; n.Parent != nil; n = n.Parent {
 		parent := n.Parent
@@ -63,7 +63,7 @@ func stableContext(c *checker.Checker, fn, decl *ast.Node, t *checker.Type) bool
 // +spec=The factory contract only applies to one literal key and a
 // unique callable. The SDK resolves the indexed access and substitutes
 // the callback parameter. An invalid application cannot supply an input.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func indexedFactory(c *checker.Checker, call *ast.Node) (owner *ast.Node, indexed bool) {
 	if !ast.IsCallExpression(call) {
 		return nil, false

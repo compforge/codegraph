@@ -35,7 +35,7 @@ func Resolve(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 
 // +spec=Only go/types can confirm a builtin call. A declaration in
 // another file can shadow a predeclared name after extraction.
-// +link=component://docs/languages.md#引用与类型线索
+// +link=component://docs/frontend/go.md#引用与类型线索
 func unboundCallee(q ir.CallOperand, app ir.CheckedApplication) ir.UnboundCallee {
 	switch {
 	case q.Blocked:
@@ -63,7 +63,7 @@ func methodHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints *b
 		}
 		// A selector outside the callee supplied a stored function value.
 		// The call names the local binding, even if it shares the method name.
-		// +link=component://docs/pass.md#调用解析的证据
+		// +link=component://docs/compiler/pipeline.md#调用解析的证据
 		basis := "receiver_type"
 		if selector.At != call.NameSpan {
 			basis = "callable_binding"
