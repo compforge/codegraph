@@ -143,6 +143,7 @@ import 和源码使用节点不发布。
 | 提交源码与清单、选择分析级别、分批补料 | [材料](docs/document.md) · [构图](docs/build.md) · [准入](docs/admission.md) |
 | 查询声明、文件和目录的依赖，回查源码位置 | [三层图](docs/graph.md) · [查询示例](docs/query.md) · [命名空间](docs/namespaces.md) |
 | 判断一条边表达什么、依据有多强 | [图模型与 Kind](docs/kinds.md) · [关系与证据](docs/relations.md) |
+| 区分运行时决定的目标、材料缺失和分析缺口 | [静态分析的边界](docs/static-analysis-limits.md) · [诊断分类](docs/build.md#诊断分类) |
 | 理解各语言覆盖范围，为库或平台配置文件引用 | [语言能力](docs/languages.md) · [资源引用](docs/resources.md) |
 | 跟踪一次方法调用 | [编译总览](docs/compiler.md) · [前端](docs/frontend.md) · [语义分析](docs/analysis.md) · [后端](docs/backend.md) |
 | 增加 Pass 或接入语言 | [IR](docs/ir.md) · [Pass 与 Pipeline](docs/pass.md) · [语言适配器](docs/languages.md#语言接入) · [开发约定](AGENTS.md) |

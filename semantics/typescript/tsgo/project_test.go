@@ -141,7 +141,11 @@ declare global {
 			gaps[12] = "label"
 		}
 		for _, d := range report.Diagnostics {
-			if d.Code != "unresolved_reference" && d.Code != "dynamic_call" {
+			if d.Code == "dynamic_reference" {
+				if d.Location.Line != 10 || d.Reason != "dynamic_receiver" {
+					t.Errorf("unexpected dynamic reference: %+v", d)
+				}
+			} else if d.Location.Line == 10 || d.Code != "unresolved_reference" && d.Code != "dynamic_call" {
 				continue
 			}
 			if gaps[d.Location.Line] == d.Message {

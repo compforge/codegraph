@@ -67,7 +67,7 @@ func TestUnknownReceiversDoNotBorrowMembers(t *testing.T) {
 	source := `interface Item { title: string }
 type Choice = {title: string} | {other: number}
 class Holder {static title: string}
-function unknown(x:any) {return x.title}
+function dynamic(x:any) {return x.title}
 function shadow<Item>(x:Item) {return x.title}
 function choice(x:Choice) {return x.title}
 function instance(x:Holder) {return x.title}
@@ -80,7 +80,7 @@ function cycle() {const x=y, y=x;return x.title}
 	}
 	reasons := map[int]string{}
 	for _, d := range report.Diagnostics {
-		if d.Code == "unresolved_reference" && (d.Message == "title" || d.Message == "missing") {
+		if (d.Code == "unresolved_reference" || d.Code == "dynamic_reference") && (d.Message == "title" || d.Message == "missing") {
 			reasons[d.Location.Line] = d.Reason
 		}
 	}
@@ -93,7 +93,9 @@ function cycle() {const x=y, y=x;return x.title}
 	}
 	for line := 4; line <= 9; line++ {
 		reason := "receiver_type_unknown"
-		if line == 6 || line == 7 || line == 8 {
+		if line == 4 {
+			reason = "dynamic_receiver"
+		} else if line == 6 || line == 7 || line == 8 {
 			reason = "member_not_bound"
 		}
 		if reasons[line] != reason {

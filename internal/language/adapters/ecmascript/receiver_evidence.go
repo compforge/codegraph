@@ -200,6 +200,12 @@ func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string,
 	if err != nil {
 		return err
 	}
+	if len(batch.DynamicReceivers) > 0 && g.DynamicReceivers == nil {
+		g.DynamicReceivers = make(map[ir.SourceLocation]bool)
+	}
+	for _, site := range batch.DynamicReceivers {
+		g.DynamicReceivers[ir.SourceLocation{Path: site.Path, Span: ir.Span{Start: site.StartByte, End: site.EndByte}}] = true
+	}
 	for _, i := range batch.ExternalNames {
 		g.Bindings[i].Origin = pkg.OriginExternal
 	}

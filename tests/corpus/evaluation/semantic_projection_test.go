@@ -56,7 +56,7 @@ func bindingObservation(a observed) observed {
 	out.Report.Diagnostics = append([]cg.Diagnostic(nil), a.Report.Diagnostics...)
 	for i := range out.Report.Diagnostics {
 		d := &out.Report.Diagnostics[i]
-		if d.Code == "unresolved_reference" {
+		if d.Code == "unresolved_reference" || d.Code == "dynamic_reference" {
 			d.Relation = cg.References
 		}
 	}

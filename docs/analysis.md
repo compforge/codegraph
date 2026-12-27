@@ -470,10 +470,10 @@ TS / TSX 的内嵌标准库将 `JSON.parse` 的结果声明为 `any`。连续读
 在 TypeScript Go SDK v7.1.2 中，即使检查 `typeof data.key === "string"`，`data` 为 `any` 时，
 `rows[data.key]` 中的键仍是 `any`。先把 `data.key` 保存为 `unknown` 局部变量，再检查该变量，
 checker 可以在成功路径上给出 `string`。显式类型注解和可达写入也可为后续成员提供独立证据。
-见[解码数据用例](../tests/semantics/semantic_environment_test.go)。
+见[解码数据用例](../tests/semantics/semantic_environment_test.go)和[静态分析的边界](static-analysis-limits.md)。
 
-`Dynamic` 独立描述运行时形状有待确定的模型。旧版分析在擦除静态类型时仅保留唯一的动态模型。
-普通未知值没有索引能力，带索引的字符串表也不自动获得动态模型的行为。
+`Graph.DynamicReceivers` 记录成员使用位置上已证明的动态访问，仅在成员绑定没有目标时用于解释缺口。
+该证据不赋予未知值索引能力。
 [运行时检查](#运行时类型检查)可在受保护的路径上进一步确定类型。
 若对字段有[可达写入](#成员值流)，则根据写入来源求值。例如把仓内实例赋给 `value.item` 后，
 `value.item.save()` 可以关联到实例方法。见[语义用例](../tests/semantics/semantic_environment_test.go)。

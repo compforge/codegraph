@@ -20,7 +20,7 @@ func diagnosticGroup(o *oracle.Snapshot, d cg.Diagnostic) string {
 	switch d.Code {
 	case "dynamic_call", "unresolved_call":
 		use, found = o.Calls[id]
-	case "unresolved_reference":
+	case "unresolved_reference", "dynamic_reference":
 		use, found = o.References[id]
 	}
 	scope := "unassessed"
@@ -129,6 +129,10 @@ func TestDiagnosticAttribution(t *testing.T) {
 	d.Resolution = cg.Resolution{}
 	if diagnosticGroup(o, d) != k {
 		t.Fatal("resolution metadata changed independent attribution")
+	}
+	d.Code, d.Reason = "dynamic_reference", "dynamic_receiver"
+	if group := diagnosticGroup(o, d); group != "dynamic_reference/dynamic_receiver/builtin" {
+		t.Fatal(group)
 	}
 	d.Location.EndByte++
 	if !strings.HasSuffix(diagnosticGroup(o, d), "/unassessed") {

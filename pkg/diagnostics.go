@@ -34,7 +34,7 @@ func (d Diagnostic) Category() DiagnosticCategory {
 	case "unresolved_receiver":
 		return DiagnosticInternal
 	}
-	if d.Status == StatusDynamic && d.Reason == "" {
+	if d.Status == StatusDynamic && (d.Reason == "" || d.Reason == "dynamic_receiver") {
 		return DiagnosticDynamic
 	}
 	return DiagnosticUnknown

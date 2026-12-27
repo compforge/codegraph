@@ -110,11 +110,15 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		}
 	}
 	origin := site.Origin()
-	u.Resolve(g.Index, origin, pkg.StatusUnresolved)
+	status, code := pkg.StatusUnresolved, "unresolved_reference"
+	if b != nil && b.Reason == "dynamic_receiver" {
+		status, code = pkg.StatusDynamic, "dynamic_reference"
+	}
+	u.Resolve(g.Index, origin, status)
 	// A dispatch target cannot by itself explain an unresolved lexical binding.
 	if b != nil && b.State == ir.Unresolved && !origin.OutsideRepository() && (call == nil || call.Gap == "" || len(call.Targets) > 0) {
 		g.RecordUseGap(&u, ir.Gap{
-			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: "unresolved_reference",
+			Resolution: u.Resolution, Path: f.Path, Span: r.Span, Code: code,
 			Reference: r.Name, Relation: string(r.UseKind()), Reason: b.Reason,
 			ImportFailure: importFailure(direct, b.Reason),
 		})

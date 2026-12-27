@@ -43,6 +43,7 @@ Basis 描述“如何得到这条证据”，Confidence 描述“这条证据能
 `unresolved_reference` 通过 `Diagnostic.Reason` 区分 `name_not_bound`（名称未绑定）、
 `import_target_unknown`（导入目标未知）、`receiver_type_unknown`（接收者类型未知）和
 `member_not_bound`（已有接收者类型，成员仍未绑定）。
+有[动态访问证据](static-analysis-limits.md)的成员读写单独记录为 `dynamic_reference`。
 
 confidence 不是概率，exact 也不承诺运行时行为或完整编译器类型检查。
 符号间的距离取决于所选关系：词法共同祖先、语义共同所有者和调用路径分别表达不同结构。

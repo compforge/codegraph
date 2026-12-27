@@ -38,6 +38,8 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				if len(b.Targets) > 1 && len(b.Targets) > len(use.Members) {
 					b.Targets = g.Index.UniqueBindingTargets(b.Targets)
 				}
+			} else if g.DynamicReceivers[at] {
+				b.Reason = "dynamic_receiver"
 			}
 			if err := g.Bind(f, i, b, limit); err != nil {
 				return err

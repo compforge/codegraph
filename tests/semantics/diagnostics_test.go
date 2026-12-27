@@ -57,7 +57,7 @@ export function local(task: () => void) { task() }`)},
 // +case=Keep a failed receiver lookup separate from dispatch through a callback.
 func TestDiagnosticDispatch(t *testing.T) {
 	_, report, err := cg.Build(t.Context(), "calls", []cg.Document{
-		{Path: "main.ts", Content: []byte(`function entry(x: any, cb: () => void, path: string) { x.start(); cb(); import(path) }`)},
+		{Path: "main.ts", Content: []byte(`function entry(x: unknown, cb: () => void, path: string) { x.start(); cb(); import(path) }`)},
 		{Path: "main.go", Content: []byte("package main;func(x Missing) M(){}")},
 	}, cg.Options{})
 	if err != nil {
@@ -106,6 +106,56 @@ export {absent} from "./missing"`)},
 		}
 		if len(want) > 0 {
 			t.Errorf("%s missing %v in %+v", level, want, r.Diagnostics)
+		}
+	}
+}
+
+// +case=An explicit any is dynamic only while the checker still sees it at the use site.
+// +link=component://docs/build.md#诊断分类
+func TestDynamicReceiver(t *testing.T) {
+	const src = `import {missing} from "./absent"
+interface User {id: number}
+function isUser(x: any): x is User {return true}
+function read(raw:string, explicit:any, opaque:unknown, implicit) {
+ const parsed = JSON.parse(raw)
+ const alias = parsed
+ alias.title = explicit.label;
+ (opaque as any).value
+ parsed.save()
+ if (isUser(parsed)) return parsed.id
+ missing.lost
+ implicit.untyped
+ opaque.blocked
+}
+function local(JSON: {parse(s:string): User}, raw:string) {
+ const user = JSON.parse(raw)
+ return user.id + user.absent
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		_, report, err := cg.Build(t.Context(), "dynamic", []cg.Document{{Path: "main.ts", Content: []byte(src)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"title": "dynamic_reference", "save": "dynamic_call"}
+		var other map[string]bool
+		if level == cg.O2 {
+			want["label"], want["value"] = "dynamic_reference", "dynamic_reference"
+			other = map[string]bool{"lost": true, "untyped": true, "blocked": true, "absent": true}
+		}
+		for _, d := range report.Diagnostics {
+			if code, ok := want[d.Message]; ok {
+				if d.Code != code || d.Reason != "dynamic_receiver" || d.Status != cg.StatusDynamic || d.Category() != cg.DiagnosticDynamic {
+					t.Errorf("%v: %+v", level, d)
+				}
+				delete(want, d.Message)
+			} else if d.Category() == cg.DiagnosticDynamic || d.Message == "id" {
+				t.Errorf("%v: unexpected %+v", level, d)
+			} else {
+				delete(other, d.Message)
+			}
+		}
+		if len(want)+len(other) != 0 {
+			t.Errorf("%v missing %v %v: %+v", level, want, other, report.Diagnostics)
 		}
 	}
 }
