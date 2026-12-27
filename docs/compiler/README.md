@@ -49,12 +49,12 @@ export async function run() {
 
 两次调用都能支撑同一条文件边。只检查文件边无法发现其中一次调用漏绑。
 
-[阶段测试](../../internal/pass/pipeline/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
+[阶段测试](../../internal/compiler/pipeline/passes_test.go) 检查以上事实出现的顺序，也覆盖 Go 的 `_, item := Load()`。
 返回值按位置保存，忽略第一个结果仍然要从第二个槽位取类型。接收者的类型、选中的成员和调用的可能实现各有自己的证据。
 
 ## 设计理念
 
-以类型转导出为例。只有 `export type * from "./model"` 的文件可由 [TypeScript 适配器](../../internal/language/adapters/ecmascript/adapter.go)
+以类型转导出为例。只有 `export type * from "./model"` 的文件可由 [TypeScript 适配器](../../internal/frontend/ecmascript/adapter.go)
 直接从 SDK 取得模块路径、通配符位置和类型空间限制。即使缺少 `model.ts`，这些事实也能独立缓存。
 加入目标文件后，解析出的类型依赖属于本轮快照。
 
@@ -96,7 +96,7 @@ export async function run() {
 
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
 |---|---|---|
-| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../../internal/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
+| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../../internal/compiler/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
 | Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、推导并将依赖和导航记录写入 Semantic IR |
 | Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](ir.md#共享索引) `ir.View` |
 | Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端按发布策略选择实体，把已有依赖和导航记录转换为公共节点与关系 |
@@ -192,9 +192,9 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 
 ### 语义环境
 
-[Semantic Environment](../../internal/language/module/external.go) 提供仓内声明之外的分析依据。
+[Semantic Environment](../../internal/compiler/analysis/module/external.go) 提供仓内声明之外的分析依据。
 模块语言的适配器给出清单名、全局名称所在的声明空间和本文件可见的外部名称。
-[每轮构建](../../internal/language/scope.go)结合本轮材料、显式映射和词法作用域判断来源。
+[每轮构建](../../internal/frontend/scope.go)结合本轮材料、显式映射和词法作用域判断来源。
 可复用的单文件 Facts 不保存模块是否位于仓外的结论。
 
 以 TypeScript 的 `rows.push(make()).toFixed()` 为例，`rows` 的数组类型让分析器选中
@@ -207,7 +207,7 @@ Frontend 从源码提取声明。声明构成初始候选集，后续分析还�
 例如 `client: Client` 中的 `Client` 确认来自仓外时，类型推导保留这个来源，
 `client.send(make())` 的 `send` 归为 external，`make` 继续独立绑定。
 调用方可用[声明环境](../frontend/typescript.md#声明环境)补充宿主和外部模块信息。
-[适配器](../../internal/language/adapters/ecmascript/environment.go)负责声明摘要的可见范围和外部基类查询。
+[适配器](../../internal/frontend/ecmascript/environment.go)负责声明摘要的可见范围和外部基类查询。
 例如 `client.send().save()` 需要 checker 在使用位置确认 `save` 的声明，仅知道 `send` 属于外部模块还不够。
 补入仓内模块或更新显式映射后，重新求解这些使用位置。
 分析报告按来源汇总使用位置，图中只发布有仓内端点的依赖。
@@ -247,10 +247,10 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 | 应发布哪条关系？ | 声明支持导航，当前可达的函数值提供调用证据。仅有返回类型时仍可继续推导下一级成员。 | 由图后端选择实体和关系。生成可执行代码还需确定运行时调用方式。 |
 
 [TypeScript 的数组流分析](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/flow.go#L1410-L1440)
-根据调用和数字下标写入更新元素类型。[TypeScript 适配器](../../internal/language/adapters/ecmascript/adapter.go)
+根据调用和数字下标写入更新元素类型。[TypeScript 适配器](../../internal/frontend/ecmascript/adapter.go)
 查询 checker 选中的声明。共享层不会再次求解属性写入或数组更新。
-[Python](../../internal/language/adapters/python/adapter.go) 通过到达定义与表达式推导确定接收者。
-[Go](../../internal/language/adapters/golang/passes.go) 在相同的 Pass 位置使用自己的表达式与成员规则。
+[Python](../../internal/frontend/python/adapter.go) 通过到达定义与表达式推导确定接收者。
+[Go](../../internal/frontend/golang/passes.go) 在相同的 Pass 位置使用自己的表达式与成员规则。
 新增语言接入时，可以借鉴 [MLIR 的外部接口模型](https://mlir.llvm.org/docs/Interfaces/#external-models-for-attribute-operation-and-type-interfaces)，
 让扩展把本语言的声明和操作翻译为共享事实。判断能否复用时，先检查另一种语言能否在不读取原语言语法和摘要格式的情况下消费这些事实。
 
@@ -285,7 +285,7 @@ Go 和 Python 的表达式可能通过别名、赋值互相依赖。[表达式�
 
 ## 验证边界
 
-用[阶段测试](../../internal/pass/pipeline/passes_test.go)检查每一步交付的事实，用[语义用例](../../tests/semantics)检查最终调用目标与位置。
+用[阶段测试](../../internal/compiler/pipeline/passes_test.go)检查每一步交付的事实，用[语义用例](../../tests/semantics)检查最终调用目标与位置。
 语言接入还要检查 grammar 兜底、适配器隔离、取消和预算。结构调整时固定输入、分析级别和准入策略，
 逐项比较节点、关系、诊断和[三层依赖](../verifier/corpus.md#跨文件依赖保留率)。同一文件对可能由多个调用支撑，核对文件对后还要回查符号目标。
 

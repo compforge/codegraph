@@ -9,8 +9,8 @@ import (
 	"github.com/alitto/pond/v2"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
-	"github.com/compforge/codegraph/internal/ir"
 )
 
 // session coordinates Builder document submission. Facts-only builders never

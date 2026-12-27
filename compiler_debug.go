@@ -3,7 +3,7 @@ package codegraph
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/pkg"
 )
 

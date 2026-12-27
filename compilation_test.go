@@ -11,10 +11,10 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/pass"
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/frontend"
 )
 
 // +case:id=publication_budget,desc=`Many source uses fit a small selected graph without allocating Reference nodes`
@@ -82,7 +82,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
 	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": *facts.raw})
 	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
-	input, _ := language.Prepare(scope, ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
 	index := compileView(t, config, input)
 	entities := map[ir.Ref]ir.Entity{}
 	for ref := range index.Entities() {
@@ -153,7 +153,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 			plan := pipeline.Plan(level)
 			scope := ir.NewBuildScope(files)
 			scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
-			input, _ := language.Prepare(scope, plan)
+			input, _ := frontend.Prepare(scope, plan)
 			input.Scope.DocumentTags = map[string][]Tag{}
 			for _, doc := range docs {
 				input.Scope.DocumentTags[doc.Path] = b.tagMatcher.DocumentTags(doc)
@@ -478,7 +478,7 @@ function local(){ interface Item { other:string } }`)
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		input, _ := language.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+		input, _ := frontend.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
 		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
 		return compileView(t, config, input)
 	}

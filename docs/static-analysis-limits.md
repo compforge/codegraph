@@ -31,7 +31,7 @@ TypeScript 标准库把 `JSON.parse` 的返回值声明为 `any`。参数的静�
 `Reason=dynamic_receiver`。类型守卫或有类型的解码器恢复具体类型后，后续访问重新参与正常绑定。
 
 回归用例见[读写、调用和断言](../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)、
-[别名与同名对象](../internal/language/adapters/ecmascript/tsprogram/dynamic_test.go)
+[别名与同名对象](../internal/frontend/ecmascript/tsprogram/dynamic_test.go)
 [类型守卫及缺失模块](../tests/semantics/diagnostics_test.go)和[解码后的赋值及索引](../tests/semantics/semantic_environment_test.go)。
 
 ## 能接受任意值的类型

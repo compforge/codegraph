@@ -1,0 +1,46 @@
+package golang
+
+import (
+	"context"
+
+	"github.com/compforge/codegraph/internal/compiler/ir"
+)
+
+func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	for _, path := range paths {
+		f := g.Scope.Files[path]
+		for _, i := range g.MemberUses[path] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			ref := f.References[i]
+			selected := g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}]
+			b := ir.ReferenceBinding{Basis: "receiver_type"}
+			for _, member := range selected.Members {
+				b.Targets = append(b.Targets, member.BindingTarget)
+			}
+			if err := g.Bind(f, i, b, limit); err != nil {
+				return err
+			}
+		}
+		// +spec=Classify the entire callee before consulting fallback name bindings.
+		// +link=component://docs/frontend/go.md#语言能力与限制
+		for _, call := range f.Calls {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			b := g.CalleeAt(path, call.CalleeSpan())
+			app := c.applications[ir.SourceLocation{Path: path, Span: call.Span}]
+			if b == nil && app.fun.IsType() {
+				if g.Conversions == nil {
+					g.Conversions = map[ir.SourceLocation]bool{}
+				}
+				g.Conversions[ir.SourceLocation{Path: path, Span: call.Span}] = true
+			}
+			if b != nil && (app.fun.IsType() || !validType(app.fun.Type) && len(b.Targets) == 1 && g.Index.Entities[b.Targets[0].Ref].IsType()) {
+				b.Operation = ir.TypeConversion
+			}
+		}
+	}
+	return ctx.Err()
+}

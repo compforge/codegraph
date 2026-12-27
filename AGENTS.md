@@ -19,13 +19,15 @@ Frontend 通过语言 SDK 提取事实。[Compiler](docs/compiler/README.md) 在
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
-| [语言适配器](docs/frontend/README.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
-| [IR](docs/compiler/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
-| [Pass 与 Pipeline](docs/compiler/pipeline.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
-| [Semantic Analysis](docs/compiler/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
+| [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
+| [IR](docs/compiler/ir.md) | [ir/](internal/compiler/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
+| [Pass 与 Pipeline](docs/compiler/pipeline.md) | [pass/](internal/compiler/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/compiler/pipeline) 按分析级别和语言登记安排执行顺序 |
+| [Semantic Analysis](docs/compiler/analysis.md) | [analysis/](internal/compiler/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/compiler/analysis/fixpoint) 求解 |
 | [Backend](docs/backend/README.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend/README.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 
-语言适配器负责 SDK 的输入和结果转换。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果。[目录依赖测试](internal/layers_test.go)检查分层，[Graph Store](internal/graphstore)承接发布后的只读查询。
+根包通过 [Frontend](internal/frontend) 识别材料、接收组件配置和准备编译单元。各语言在 Frontend 内部调用 SDK 并登记规则。
+[Compiler](internal/compiler) 的 Pass 契约和 Pipeline 调度分开维护。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果。
+[目录依赖测试](internal/layers_test.go)检查分层，[Graph Store](internal/graphstore)承接发布后的只读查询。
 
 ## 从源码到图
 
@@ -50,7 +52,7 @@ Semantic IR（ir.Result）
 | 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
 | [Facts](facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
-| [Semantic IR](internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 按快照生成，可保存、加载和重复发布 |
+| [Semantic IR](internal/compiler/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 按快照生成，可保存、加载和重复发布 |
 | [Graph](docs/backend/graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
 公共图的 Symbol 层记录被选中的声明及其依赖。例如，局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
@@ -59,8 +61,8 @@ Semantic IR（ir.Result）
 
 [Extractor](extractor.go) 逐份处理 Document。[Builder](builder.go) 持有同一快照接纳的材料。
 [一次构建](compilation.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
-[Frontend](internal/language/scope.go) 按编译单元准备[外部依赖](docs/build.md#仓内目标与外部依赖)的判定环境。
-[pass.Input](internal/pass/pass.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
+[Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/build.md#仓内目标与外部依赖)的判定环境。
+[pass.Input](internal/compiler/pass/pass.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
 预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
 绑定和调用分类完成后，适配器提供调用操作数，依赖准备阶段结合成员证据和可见导入，确定[依赖发现的输入](docs/compiler/pipeline.md#依赖发现的输入)。
 此时可写入[检查点](docs/compiler/ir.md#恢复依赖分析)，在另一个进程中解析直接调用、绑定实参、分派接口和回调，再完成发现、细化与依赖生成。
@@ -93,7 +95,7 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
 
 例如解析 TypeScript 的 `item.save()` 时，先检查 checker 选中了哪个声明，
 再检查该声明是否能通过本轮接纳的路径和源码范围映射到 IR。
-[ECMAScript 适配器](internal/language/adapters/ecmascript/receiver_evidence.go)根据本轮输入和导入约束查询 SDK，
+[ECMAScript 适配器](internal/frontend/ecmascript/receiver_evidence.go)根据本轮输入和导入约束查询 SDK，
 核对函数身份和声明位置，将源码目标或外部来源写入共享 IR。只有提供方给出接收者而缺少成员声明时，才调用共享的成员查找规则。
 
 新增或移除 SDK 补充逻辑时同步更新[语言专题](docs/frontend/README.md#语言专题)。

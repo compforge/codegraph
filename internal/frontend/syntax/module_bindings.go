@@ -1,7 +1,7 @@
 package syntax
 
 import (
-	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 )
 
 func BindModuleReferences(f *Facts) {

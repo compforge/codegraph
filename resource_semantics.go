@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 )
 
 // ResourceReferenceRule declares an API that forms a file URL from a relative

@@ -1,4 +1,4 @@
-// Package frontend extracts reusable facts from individual snapshot documents.
+// Package frontend extracts document facts and prepares language units for the compiler.
 package frontend
 
 import (
@@ -6,8 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 )
 
 // DocumentOnly records source locations for a document without parsing it.
@@ -26,9 +25,9 @@ func Extract(ctx context.Context, name string, source []byte, timeout time.Durat
 	if err := ctx.Err(); err != nil {
 		return f, err
 	}
-	f.Language = language.Detect(name)
+	f.Language = Detect(name)
 	if f.Language == "" {
 		return f, fmt.Errorf("no language adapter for %s", name)
 	}
-	return language.Lookup(f.Language).Extractor(ctx, f, timeout)
+	return Lookup(f.Language).Extractor(ctx, f, timeout)
 }

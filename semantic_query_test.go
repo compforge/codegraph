@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/frontend"
 )
 
 // +case=Adding the missing module rebinds just the imported call. The shadowed
@@ -150,7 +150,7 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 	plan := pipeline.Plan(level)
 	scope := ir.NewBuildScope(files)
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/app")
-	input, _ := language.Prepare(scope, plan)
+	input, _ := frontend.Prepare(scope, plan)
 	config := pipeline.Config{
 
 		Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000},

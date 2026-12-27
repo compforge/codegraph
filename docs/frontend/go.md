@@ -17,11 +17,11 @@ func Use(q lib.Queue) {
 
 ## SDK 能回答什么
 
-[单文件提取](../../internal/language/adapters/golang/extractor.go)用 `go/parser` 和 `go/ast` 确定声明、表达式形状和词法位置。
+[单文件提取](../../internal/frontend/golang/extractor.go)用 `go/parser` 和 `go/ast` 确定声明、表达式形状和词法位置。
 `token.Pos` 只在相应的 `FileSet` 里有意义，写入 [IR](../compiler/ir.md) 前要换成原始文档内的字节范围。
 看到 `q.Send` 可以记录选择器和接收者，单看这个语法节点还无法区分字段、方法值和方法表达式。
 
-[包级检查器](../../internal/language/adapters/golang/checker.go)为本轮编译创建自己的 `FileSet` 和包视图。
+[包级检查器](../../internal/frontend/golang/checker.go)为本轮编译创建自己的 `FileSet` 和包视图。
 `go/types.Info` 中的 `Defs`、`Uses` 连接标识符和对象，`Selections` 描述成员选择，`Instances` 记录泛型实例化。
 例如 `q.Send` 绑定了接收者，`lib.Queue.Send` 需要将接收者作为显式实参传入。
 两者的函数类型不同，方法声明身份相同。
@@ -30,17 +30,17 @@ func Use(q lib.Queue) {
 
 | 来源 | IR 中保留的事实 | 仍待回答的问题 |
 |---|---|---|
-| [函数和方法声明](../../internal/language/adapters/golang/extract.go) | `Declaration` 记录声明、名称、签名范围以及接收者线索 | 接收者类型可能在同包的另一份文件中 |
-| [调用语法](../../internal/language/adapters/golang/extract_calls.go) | `Call` 保留被调用位置、表达式和类型实参范围 | `T(x)` 是类型转换还是一次调用 |
+| [函数和方法声明](../../internal/frontend/golang/extract.go) | `Declaration` 记录声明、名称、签名范围以及接收者线索 | 接收者类型可能在同包的另一份文件中 |
+| [调用语法](../../internal/frontend/golang/extract_calls.go) | `Call` 保留被调用位置、表达式和类型实参范围 | `T(x)` 是类型转换还是一次调用 |
 | 包内对象与选择器 | 按路径和声明名称位置映射到 `Ref`，成员选择保留接收者和候选 | 接口方法在该位置可能由谁实现 |
-| [函数值绑定](../../internal/language/adapters/golang/callables.go) | 保存可达声明和绑定依据 | 当前写入能否唯一解释读取位置的函数值 |
+| [函数值绑定](../../internal/frontend/golang/callables.go) | 保存可达声明和绑定依据 | 当前写入能否唯一解释读取位置的函数值 |
 
 CodeGraph 在包导入器里执行输入边界。只有本轮已接纳且唯一匹配的生产包能满足导入。测试包视图可以包含测试文件，
 其他包导入它时仍只看到生产声明。这样，补入一个同包文件可以改变绑定，单文件缓存中的旧事实仍可复用。
 
 ## 如何参与 Pipeline
 
-[Go 的 Pass 计划](../../internal/language/adapters/golang/passes.go)为每个编译单元创建独立的 checker。
+[Go 的 Pass 计划](../../internal/frontend/golang/passes.go)为每个编译单元创建独立的 checker。
 `Link` 先处理导入、接收者归属和类型关系。`Bind` 再核对契约、名称、签名、函数值和成员。
 `PrepareCalls` 将后续需要的检查结果交给共享调用解析，后续步骤不再依赖 Go AST 指针。
 
@@ -51,7 +51,7 @@ CodeGraph 在包导入器里执行输入边界。只有本轮已接纳且唯一�
 ## 验证与维护
 
 运行 `make test-cases CASE=go/calls/method-values`，同时检查目标和证据。
-若目标丢失，先在 [Go 模块与包配置](../../internal/language/adapters/golang/manifest.go)确认输入，再看 checker 的对象是否能映射回源码。
+若目标丢失，先在 [Go 模块与包配置](../../internal/frontend/golang/manifest.go)确认输入，再看 checker 的对象是否能映射回源码。
 快照准入、测试视图和跨调用传播属于 CodeGraph。若同一份合法包直接交给 `go/types` 也得到错误的选择器，再提炼成标准库复现。
 更多边界见 [Go 能力说明](#语言能力与限制)。
 
@@ -188,7 +188,7 @@ Partial Compilation 只检查本轮接纳的包。未得到可用的选择结果
 解析静态同包函数及模块内导入函数调用；显式接收者、局部初始化和函数/方法别名可提出调用候选。
 重赋值保留可能目标，不作语句流判定。接收者未知时仅在同包按方法名提出候选，不匹配普通函数。
 
-对已解析的定长包函数调用，[Go 适配器](../../internal/language/adapters/golang/interface_arguments.go)按实例化后的签名检查传给具名接口的 `T{}` 和 `&T{}`。
+对已解析的定长包函数调用，[Go 适配器](../../internal/frontend/golang/interface_arguments.go)按实例化后的签名检查传给具名接口的 `T{}` 和 `&T{}`。
 只有实际表达式可赋给形参且方法映射完整时，[共享分派](../compiler/analysis.md#接口实参分派)才在原接口调用之外增加 speculative / interface_argument，
 证据指向注入位置。值实参不会自动取址。嵌入接口与提升方法保留原声明，接口身份和类型实参共同限定候选。
 接收者类型已具体化时，不同对象可共享同一接口候选。
@@ -212,12 +212,12 @@ speculative / method_name_set 类型候选。若 SDK 仍保留泛型实例或匿
 
 ## Go 成员选择
 
-[Go 适配器](../../internal/language/adapters/golang/checker.go)在 imports 完成后对每个包视图运行一次 `go/types`。
+[Go 适配器](../../internal/frontend/golang/checker.go)在 imports 完成后对每个包视图运行一次 `go/types`。
 只向 importer 提供能唯一定位到本轮生产包的导入。普通文件使用生产视图，包内测试文件使用包含测试的视图，
 导入其他包始终读取生产视图。适配器按物理文件和字节位置索引 `Defs`、`Uses`、`Implicits`、
 `Types`、`Instances` 和 `Selections`。这些 SDK 对象随编译计划释放，补料重建时只复用脱离 AST 的单文件事实。
 
-[位置索引](../../internal/language/adapters/golang/sites.go)区分已绑定、明确排除和证据不足。
+[位置索引](../../internal/frontend/golang/sites.go)区分已绑定、明确排除和证据不足。
 例如 `Info.Selections` 没有条目时，若接收者类型可用，按可取址性和当前包查询 `LookupFieldOrMethod`。
 歧义、私有成员和不可取址的指针方法会留下已知的空选择，阻止同名回退。缺失导入、重复声明和无法唯一映射的
 源码位置仍可使用局部的语法线索。其他位置的检查结果继续有效。函数签名提供参数与结果，运行时目标仍需独立的值来源。

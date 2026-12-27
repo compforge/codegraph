@@ -13,9 +13,8 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
 )
 
 // Builder collects complete Facts for one source snapshot and publishes a new
@@ -313,50 +312,11 @@ type ImportResolution struct {
 // +spec=Component roots select evidence without restricting cross-component edges.
 // +link=component://docs/build.md
 func compileResolution(components []Component, imports []ImportResolution, limit int) (ir.ResolutionContext, error) {
-	out := ir.ResolutionContext{Components: map[string]Component{}, GoModules: map[string]string{}, Imports: map[ir.ImportKey]ir.ImportResolution{}}
-	used := len(components)
-	for _, c := range components {
-		used += len(c.Manifests)
-		if used > limit {
-			return out, fmt.Errorf("%w: components", ErrBuildBudget)
-		}
-		if !fs.ValidPath(c.Root) || strings.ContainsRune(c.Root, '\\') {
-			return out, fmt.Errorf("invalid component root %q", c.Root)
-		}
-		if _, ok := out.Components[c.Root]; ok {
-			return out, fmt.Errorf("duplicate component root %q", c.Root)
-		}
-		c.Manifests = append([]string(nil), c.Manifests...)
-		for _, name := range c.Manifests {
-			if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || path.Dir(name) != c.Root {
-				return out, fmt.Errorf("invalid manifest %q for component %q", name, c.Root)
-			}
-		}
-		if c.GoModule != "" {
-			if strings.TrimSpace(c.GoModule) == "" {
-				return out, fmt.Errorf("invalid Go module for %q", c.Root)
-			}
-			out.GoModules[c.Root] = c.GoModule
-		}
-		if c.TypeScriptLibrary != nil && c.TypeScriptProvider != nil {
-			return out, fmt.Errorf("component %q supplies both TypeScriptLibrary and TypeScriptProvider", c.Root)
-		}
-		var cost int
-		var err error
-		if c.TypeScriptLibrary != nil {
-			c.TypeScriptLibrary, cost, err = ecmascript.CopyLibrary(c.TypeScriptLibrary, limit-used)
-			if err != nil {
-				return out, fmt.Errorf("component %q: %w", c.Root, err)
-			}
-			used += cost
-		}
-		c.TypeScriptDeclarations, cost, err = ecmascript.CopyDeclarations(c.TypeScriptDeclarations, limit-used)
-		if err != nil {
-			return out, fmt.Errorf("component %q: %w", c.Root, err)
-		}
-		used += cost
-		out.Components[c.Root] = c
+	out, used, err := frontend.PrepareComponents(components, limit)
+	if err != nil {
+		return out, err
 	}
+	out.Imports = map[ir.ImportKey]ir.ImportResolution{}
 	for _, entry := range imports {
 		used += 1 + len(entry.Targets)
 		if used > limit {

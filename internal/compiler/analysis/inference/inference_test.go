@@ -1,0 +1,286 @@
+package inference
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/compiler/ir"
+)
+
+// +case=An independent seed can reach both sides of a cycle. Repeated proofs neither duplicate nor promote a candidate.
+func TestValueGraphFixedPoint(t *testing.T) {
+	a, b, c := ir.ExpressionKey{Path: "a"}, ir.ExpressionKey{Path: "b"}, ir.ExpressionKey{Path: "c"}
+	x, y := ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, ir.SymbolID{Anchor: ir.DeclarationRef("lib", 1)}
+	flow := ir.NewValueGraph(100)
+	rule := func(e ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		switch e {
+		case a:
+			return append(ir.TypeSet{{Symbol: x, Confidence: ir.Speculative}}, read(b)...), nil
+		case b:
+			set := append(ir.TypeSet(nil), read(a)...)
+			return append(set, read(c)...), nil
+		default:
+			return ir.TypeSet{{Symbol: x, Confidence: ir.Constrained}, {Symbol: y, Confidence: ir.Exact}}, nil
+		}
+	}
+	err := Solve(t.Context(), &flow, a, rule)
+	got := flow.Read(a)
+	if err != nil || len(got) != 2 || got[0].Symbol != x || got[0].Confidence != ir.Constrained || got[1].Symbol != y {
+		t.Fatalf("fixed point %+v: %v", got, err)
+	}
+	steps := flow.Steps
+	err = Solve(t.Context(), &flow, b, rule)
+	other := flow.Read(b)
+	if err != nil || flow.Steps != steps || len(other) != 2 || other[0].Confidence != ir.Constrained {
+		t.Fatalf("cached %+v: %v", other, err)
+	}
+}
+
+func TestUnknownCycleAndAtomicTypeBudget(t *testing.T) {
+	a, b := ir.ExpressionKey{Path: "a"}, ir.ExpressionKey{Path: "b"}
+	rule := func(e ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		if e == a {
+			return read(b), nil
+		}
+		return read(a), nil
+	}
+	flow := ir.NewValueGraph(2)
+	err := Solve(t.Context(), &flow, a, rule)
+	got := flow.Read(a)
+	if err != nil || len(got) != 0 || flow.Steps != 2 || flow.Len() != 2 {
+		t.Fatalf("unsupported cycle %v %v", got, err)
+	}
+	small := ir.NewValueGraph(1)
+	var limit *ir.LimitError
+	if err := Solve(t.Context(), &small, a, rule); !errors.As(err, &limit) || limit.Resource != "TypeSteps" || small.Len() != 0 {
+		t.Fatalf("budget: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := Solve(ctx, &flow, a, rule); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+// +case=Applications of the same interface in different files can carry different type arguments at identical offsets.
+func TestTypeSetKeepsApplicationSites(t *testing.T) {
+	task := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, TypeReference: ir.TypeReference{Application: ir.SourceLocation{Path: "one"}}, Confidence: ir.Constrained}
+	other := task
+	other.Application.Path = "two"
+	var set ir.TypeSet
+	if !set.Merge(task) || !set.Merge(other) || set.Merge(task) || len(set) != 2 {
+		t.Fatalf("unexpected type applications: %+v", set)
+	}
+}
+
+// +case=Filters are part of the inferred type. Repeated extraction of a restriction must not create an extra candidate.
+func TestTypeSetKeepsMemberFilters(t *testing.T) {
+	var set ir.TypeSet
+	with := func(include bool, name string) ir.Type {
+		return ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("api", 0)}, MemberRules: ir.MemberRules{Filters: []ir.MemberFilter{{Include: include, Names: []string{name}}}}, Confidence: ir.Constrained}
+	}
+	if !set.Merge(with(true, "run")) || set.Merge(with(true, "run")) || !set.Merge(with(false, "run")) || !set.Merge(with(true, "stop")) || len(set) != 3 {
+		t.Fatalf("unexpected member filters: %+v", set)
+	}
+}
+
+// +case=Repeated reads of an already solved input preserve a single dependency, even without a type proof.
+func TestValueDependenciesSurviveCacheHits(t *testing.T) {
+	graph := ir.NewValueGraph(10)
+	input, root := ir.ExpressionKey{Path: "lib"}, ir.ExpressionKey{Path: "app"}
+	rule := func(site ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		if site == root {
+			read(input)
+			return read(input), nil
+		}
+		return nil, nil
+	}
+	for _, key := range []ir.ExpressionKey{input, root} {
+		if err := Solve(t.Context(), &graph, key, rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value, ok := graph.Lookup(root)
+	if !ok || len(value.Types) != 0 || !slices.Equal(value.Inputs, []ir.ExpressionKey{input}) {
+		t.Fatal(value, ok)
+	}
+	if _, ok := graph.Lookup(ir.ExpressionKey{Path: "unvisited"}); ok {
+		t.Fatal("unvisited value became a fact")
+	}
+}
+
+// +case=Cancellation in the last rule must not turn a tentative result into a cache hit.
+// +link=component://docs/compiler/README.md#固定点求解
+func TestValueGraphCancellationAtConvergence(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	root := ir.ExpressionKey{Path: "main"}
+	graph := ir.NewValueGraph(10)
+	err := Solve(ctx, &graph, root, func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) {
+		cancel()
+		return ir.TypeSet{{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Exact}}, nil
+	})
+	if _, known := graph.Lookup(root); known || !errors.Is(err, context.Canceled) {
+		t.Fatal(known, err)
+	}
+}
+
+// +case=Resolve a repeated selector only after the cycle reaches its
+// strongest proof. Unrelated inputs and cached receivers stay reusable.
+// +link=component://docs/compiler/README.md#固定点求解
+func TestConvergedReceiver(t *testing.T) {
+	receiver, alias, other := ir.ExpressionKey{Path: "app"}, ir.ExpressionKey{Path: "alias"}, ir.ExpressionKey{Path: "other"}
+	key := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 3, End: 6}, Name: "run"}
+	seed := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Speculative}
+	g := &ir.Graph{Values: ir.NewValueGraph(32), Selections: map[ir.SourceLocation]ir.Selection{}}
+	var lookups []ir.Confidence
+	visits := 0
+	rule := func(site ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		switch site {
+		case other:
+			visits++
+			return nil, nil
+		case alias:
+			if len(read(receiver)) == 0 {
+				return nil, nil
+			}
+			t := seed
+			t.Confidence = ir.Exact
+			return ir.TypeSet{t}, nil
+		default:
+			read(other)
+			read(alias)
+			return append(ir.TypeSet{seed}, read(alias)...), nil
+		}
+	}
+	member := func(t ir.Type, name string) (ir.Selection, error) {
+		lookups = append(lookups, t.Confidence)
+		return ir.Selection{Receiver: t, Known: true}, nil
+	}
+	if err := SolveMembers(t.Context(), g, []MemberKey{key, key}, rule, member); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lookups, []ir.Confidence{ir.Exact}) || visits != 1 || g.Selections[key.site()].Receiver.Confidence != ir.Exact || g.Values.Read(receiver)[0].Confidence != ir.Exact {
+		t.Fatalf("lookups=%v visits=%d selection=%+v types=%v", lookups, visits, g.Selections, g.Values.Read(receiver))
+	}
+	steps := g.Values.Steps
+	if err := SolveMembers(t.Context(), g, []MemberKey{key}, rule, member); err != nil || g.Values.Steps != steps {
+		t.Fatalf("repeated selector: %v, steps=%d want %d", err, g.Values.Steps, steps)
+	}
+	second := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 9, End: 12}, Name: "get"}
+	if err := SolveMembers(t.Context(), g, []MemberKey{second}, rule, member); err != nil || !g.Selections[second.site()].Known || g.Values.Steps != steps+1 {
+		t.Fatalf("cached receiver: %v, steps=%d want %d", err, g.Values.Steps, steps+1)
+	}
+}
+
+// +case=The last member candidate or cancellation can fail a solve after the
+// receiver converged. Neither analysis may leave behind a cache entry.
+// +link=component://docs/compiler/README.md#固定点求解
+func TestMemberBatchAtomicity(t *testing.T) {
+	key := MemberKey{Receiver: ir.ExpressionKey{Path: "app"}, Selector: ir.Span{End: 1}, Name: "m"}
+	for _, cause := range []string{"budget", "cancel", "empty"} {
+		t.Run(cause, func(t *testing.T) {
+			g := &ir.Graph{Values: ir.NewValueGraph(4), Selections: map[ir.SourceLocation]ir.Selection{}}
+			first := MemberKey{Receiver: key.Receiver, Selector: ir.Span{Start: 2, End: 3}, Name: "first"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			rule := func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) {
+				return ir.TypeSet{{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("lib", 0)}, Confidence: ir.Exact}}, nil
+			}
+			member := func(t ir.Type, name string) (ir.Selection, error) {
+				if name == key.Name {
+					switch cause {
+					case "budget":
+						return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{}}}, nil
+					case "cancel":
+						cancel()
+					}
+				}
+				return ir.Selection{Receiver: t, Known: true}, nil
+			}
+			err := SolveMembers(ctx, g, []MemberKey{first, key}, rule, member)
+			if cause == "empty" {
+				if s := g.Selections[key.site()]; err != nil || !g.Selections[first.site()].Known || !s.Known || len(s.Members) != 0 {
+					t.Fatalf("known absence: %v %+v", err, s)
+				}
+				return
+			}
+			var limit *ir.LimitError
+			if cause == "budget" && (!errors.As(err, &limit) || limit.Resource != "TypeSteps") || cause == "cancel" && !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			if g.Values.Len() != 0 || len(g.Selections) != 0 {
+				t.Fatal("partial inference escaped")
+			}
+		})
+	}
+}
+
+// +case=One composite receiver retains both branches. Failure on the second
+// constituent publishes neither the receiver nor a partial selection.
+// +link=component://docs/compiler/analysis.md#固定点求解
+func TestCompoundInferenceBudget(t *testing.T) {
+	key := MemberKey{Receiver: ir.ExpressionKey{Path: "use"}, Selector: ir.Span{Start: 1, End: 2}, Name: "value"}
+	makeType := func(kind ir.CompositionKind) ir.Type {
+		return ir.Type{Compound: &ir.Composition[ir.Type]{Kind: kind, Parts: []ir.Type{
+			{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("a", 0)}, Confidence: ir.Exact},
+			{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("b", 0)}, Confidence: ir.Exact},
+		}}, Confidence: ir.Constrained}
+	}
+	receiver := makeType(ir.Union)
+	if !receiver.SameType(makeType(ir.Union)) || receiver.SameType(makeType(ir.Intersection)) {
+		t.Fatal("composition identity lost")
+	}
+	run := func(budget int) (ir.ValueGraph, map[ir.SourceLocation]ir.Selection, error) {
+		g := &ir.Graph{Values: ir.NewValueGraph(budget), Selections: map[ir.SourceLocation]ir.Selection{}}
+		rule := func(ir.ExpressionKey, ReadType) (ir.TypeSet, error) { return ir.TypeSet{receiver}, nil }
+		member := func(t ir.Type, _ string) (ir.Selection, error) {
+			return ir.Selection{Receiver: t, Known: true, Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}}}, nil
+		}
+		err := SolveMembers(t.Context(), g, []MemberKey{key}, rule, member)
+		return g.Values, g.Selections, err
+	}
+	values, selected, err := run(0)
+	if err != nil || len(values.Read(key.Receiver)) != 1 || len(selected[key.site()].Parts) != 2 {
+		t.Fatalf("values=%v selections=%v err=%v", values, selected, err)
+	}
+	partial, selected, err := run(values.Steps - 1)
+	var limit *ir.LimitError
+	if !errors.As(err, &limit) || limit.Resource != "TypeSteps" || partial.Len() != 0 || len(selected) != 0 {
+		t.Fatalf("partial publication: %v %v %v", partial, selected, err)
+	}
+}
+
+// +case=Repeated reads of a large array retain each input once and in source order.
+// A budget failure leaves both the array and its individual operands unpublished.
+// +link=component://docs/compiler/analysis.md#数组元素类型
+func TestArrayDependencies(t *testing.T) {
+	root := ir.ExpressionKey{Path: "app.ts"}
+	var inputs []ir.ExpressionKey
+	for i := 1; i <= 64; i++ {
+		inputs = append(inputs, ir.ExpressionKey{Path: root.Path, Span: ir.Span{Start: i, End: i + 1}})
+	}
+	rule := func(key ir.ExpressionKey, read ReadType) (ir.TypeSet, error) {
+		if key != root {
+			return ir.TypeSet{{Intrinsic: ir.Number, Confidence: ir.Exact}}, nil
+		}
+		for _, input := range inputs {
+			read(input)
+		}
+		return read(inputs[0]), nil
+	}
+	g := ir.NewValueGraph(0)
+	if err := Solve(t.Context(), &g, root, rule); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := g.Lookup(root); !ok || !slices.Equal(v.Inputs, inputs) || len(v.Types) != 1 {
+		t.Fatal(v)
+	}
+	limited := ir.NewValueGraph(g.Steps - 1)
+	var limit *ir.LimitError
+	if err := Solve(t.Context(), &limited, root, rule); !errors.As(err, &limit) || limit.Resource != "TypeSteps" || limited.Len() != 0 {
+		t.Fatal(err, limited.Len())
+	}
+}

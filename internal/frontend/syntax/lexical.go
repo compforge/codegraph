@@ -1,6 +1,6 @@
 package syntax
 
-import "github.com/compforge/codegraph/internal/ir"
+import "github.com/compforge/codegraph/internal/compiler/ir"
 
 // CollectLexicalImports installs projected aliases and inline uses before scope analysis.
 func CollectLexicalImports(l *ir.ScopeFacts, f *Facts) {

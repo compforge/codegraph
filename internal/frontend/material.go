@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"path"
 	"strings"
-
-	"github.com/compforge/codegraph/internal/language"
 )
 
 // BinaryFormat recognizes common binary formats without requiring the body.
@@ -38,7 +36,7 @@ func BinaryFormat(name string, content []byte) (binary, archive bool) {
 // MaterialTag classifies recognized file formats independently of grammar support.
 // An unrecognized format carries no material tag; it is not assumed to be source.
 func MaterialTag(name string) string {
-	switch language.Detect(name) {
+	switch Detect(name) {
 	case "go", "python", "javascript", "typescript", "tsx":
 		return "source"
 	case "gomod", "toml", "json":

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript"
+	"github.com/compforge/codegraph/internal/frontend/ecmascript"
 )
 
 // +case=The same cached syntax can be rebound after adding or removing
