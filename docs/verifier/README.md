@@ -4,6 +4,14 @@
 [语言案例](cases.md)固定可逐条审定的答案，[真实仓库](corpus.md)用于发现遗漏、误连和成本变化。
 两类材料共用公共构图 API。阶段验证和独立参照分别检查中间事实与最终目标。
 
+| 目录 | 职责 |
+|---|---|
+| [tests/cases](../../tests/cases/) | 最小项目、手写断言和可选的独立参照配置。默认测试只依赖主 Go 模块 |
+| [tests/corpus](../../tests/corpus/) | 固定项目清单、评测范围、人工审定答案及历史实测记录 |
+| [tests/verifier](../../tests/verifier/) | 独立 Go 模块。两类输入共用[语言参照](../../tests/verifier/oracle/)、[公共 API 观测](../../tests/verifier/evaluation/observation_test.go)和[评分](../../tests/verifier/evaluation/evaluate_test.go) |
+
+案例报告以完整案例路径区分输入，真实仓库报告按项目名汇总。两者独立计分，新增语言案例不会改变真实项目的评分分母。
+
 ## 按问题选择验证方式
 
 | 要回答的问题 | 验证入口 | 重点检查 |
@@ -12,7 +20,7 @@
 | 某个阶段是否交付了下游需要的事实 | [IR 校验](../../internal/compiler/ir/verify_phases.go)与[阶段测试](../../internal/compiler/pipeline/verification_test.go) | 声明、绑定、操作数、调用目标和最终索引是否满足阶段约束 |
 | 语言特性是否生成了预期的图 | [tests/cases](cases.md#断言范围) | 使用位置、完整目标集合、证据、诊断和两级聚合 |
 | 补料、预算或恢复是否改变结果 | [公共 API 测试](../../tests/semantics/)、[Builder](../../builder_test.go) 与[检查点](../../semantic_checkpoint_test.go) | 控制构建顺序和选项，检查旧图、失败行为与恢复结果 |
-| 与独立答案是否一致 | [固定语义场景](cases.md#固定语义场景) | 四组导入与遮蔽案例对照编译器或人工审定的答案，另测提交顺序与并发 |
+| 与独立答案是否一致 | [固定语义场景](cases.md#固定语义场景) | 按案例选择编译器或人工审定的答案，另测提交顺序与并发 |
 | 在真实工程中是否仍然成立 | [tests/corpus](corpus.md) · [Go](go.md) · [Python](python.md) · [TypeScript](typescript.md) | 固定输入和评分口径，比较命中、误连、未评估项、依赖保留和成本 |
 
 ## 以一次重载调用为例

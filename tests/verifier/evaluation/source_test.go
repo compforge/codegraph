@@ -19,6 +19,8 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
+const projectsDir = "../../corpus/projects"
+
 type repository struct {
 	Name          string `json:"name" toml:"-"`
 	Repository    string `json:"repository"`
@@ -29,7 +31,7 @@ type repository struct {
 }
 
 func (r repository) file(name string) string {
-	return filepath.Join("..", "projects", r.Language, r.Name, name)
+	return filepath.Join(projectsDir, r.Language, r.Name, name)
 }
 
 // +spec=Project names also select the output directory. A selector must

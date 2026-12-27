@@ -35,3 +35,7 @@ source = "src/main.js#shadow"
 kind = "calls"
 expression = "run()"
 targets = ["src/main.js#shadow.run"]
+
+[oracle]
+calls = 4
+checkShadowing = true

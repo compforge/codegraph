@@ -23,8 +23,7 @@ make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolu
 ```
 
 常规 `go test ./...` 也会运行这些案例。需要对照编译器时，首次执行 `make setup-typescript-corpus`，
-再运行 `make test-case-oracles`。它复用四种语言的 `imports/alias-shadowing` 项目，
-另外检查独立参照和六种提交顺序与并发组合。结果写入 `.case-results/`，可用 `CASE_REPORT_DIR` 指定其他位置。
+再运行 `make test-case-oracles`。它使用相同的 `CASE` 和 `LANGUAGE` 筛选规则，只运行[启用独立参照的案例](#固定语义场景)。
 
 需要控制构建顺序、补料、预算或分析级别时，使用
 [公共 API 测试](../../tests/semantics/)。真实项目见[仓库评测](corpus.md)，选择验证方式见[验证策略](README.md)。
@@ -32,7 +31,7 @@ make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolu
 ## 添加案例
 
 1. 在 `tests/cases/testdata/<language>/<feature>/<case>/` 建目录。语言使用 `go`、`python`、`javascript` 或 `typescript`，TSX 放在 `typescript` 下。
-2. 写能复现行为的最小源码项目。除根目录的 `case.toml` 外，所有普通文件都以相对路径送入 `Build`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
+2. 写能复现行为的最小源码项目。除了根目录的 `case.toml` 和已启用的 `oracle/` 配置，所有普通文件都以相对路径送入 `Build`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
 3. 写明 `description` 和至少一项断言。用 `make test-cases CASE=…` 验证。目录自动发现，未知字段会报错。
 
 例如，[Python 多继承](../../tests/cases/testdata/python/calls/multiple-bases/)要求调用保留两个独立来源。
@@ -64,18 +63,44 @@ confidence = "constrained"
 
 ## 固定语义场景
 
-`make test-case-oracles` 从 [案例目录](../../tests/cases/testdata/) 复用 Go、Python、TypeScript 与 JavaScript 的
-`imports/alias-shadowing` 源码，单独运行 [TestCaseOracles](../../tests/corpus/evaluation/case_oracles_test.go)。
-[参照配置](../../tests/corpus/evaluation/testdata/) 提供 Python 人工绑定和 TypeScript 编译器的分析范围。
-检查组织结构和绑定目标时，还会注入跨 namespace 同名错误目标，验证组织正确不会掩盖绑定错误。
+[Verifier](../../tests/verifier/evaluation/case_oracles_test.go) 与快速测试使用[同一个案例加载器](../../tests/cases/loader.go)。
+要增加独立对照，在 `case.toml` 末尾添加 `[oracle]`。例如 [Go 方法值](../../tests/cases/testdata/go/calls/method-values/case.toml) 使用下面的配置。
 
-默认写入 `.case-results/summary.md`、`summary.json` 及各语言的独立参照、实际图和评分。
-`make test` 也检查这些场景，默认不写报告。`make eval` 和 `make test-corpus` 只运行真实仓库。
-语言案例源码和审定的场景配置不参与真实项目的评测器摘要。
+```toml
+[oracle]
+calls = 1
+```
 
-Go 场景显式选择三个 module root，通过编译器加载它们的源码与类型信息。生产侧仅接收 Documents
-和调用方提供的 `Component.GoModule`，不扫描仓库。TS 编译器参照的 `includeJavaScript` profile 显式纳入 JS，
-既有 TypeScript 仓库 profile 不因此扩大输入。
+该案例有四次调用。Go 类型检查器能直接确认 `q.Send()` 的声明，另三次通过方法值或函数变量调用，
+静态参照将其归入运行时分派。快速测试仍对四个目标逐一断言。独立参照只对一个可判定位置计分，
+另外三个位置各计一次未评估，即使图上有多条候选边。
+
+| 字段 | 含义 |
+|---|---|
+| `calls` | 必填。独立参照确定的仓内静态调用位置数，可为零。分母变化、错误候选或未审定的遗漏会使对照失败 |
+| `propertyTargets` | 可选。检查属性目标总数、命中数和多余目标，见 [TypeScript 案例](../../tests/cases/testdata/typescript/imports/alias-shadowing/case.toml) |
+| `checkShadowing` | 可选。打开后注入另一个 namespace 的同名错误目标，确认评分器能识别误连。案例须有这样的声明对 |
+
+### 各语言的参照输入
+
+- Go 从案例内的 `go.mod` 取得模块根和模块路径。参照通过 `go/packages` 加载各模块，CodeGraph 接收选中的文档与对应的 `Component.GoModule`。
+- Python 使用 CPython 提取结构，在 [oracle/bindings.json](../../tests/cases/testdata/python/imports/alias-shadowing/oracle/bindings.json) 中记录人工审定的位置和目标。源码根是案例根目录。
+- TypeScript 和 JavaScript 使用 [oracle/profile.json](../../tests/cases/testdata/javascript/imports/alias-shadowing/oracle/profile.json) 指定项目配置和源码范围。JavaScript 需开启 `includeJavaScript`。项目自身的 `tsconfig.json` 放在源码中。
+
+`oracle/` 中的配置和答案留在案例目录，编译器在临时目录读取复制的源码。CodeGraph 只分析本次参照选中的文档。
+
+### 执行与结果
+
+```sh
+make test-case-oracles
+make test-case-oracles LANGUAGE=go
+make test-case-oracles CASE=go/calls/method-values
+```
+
+若选定范围中没有开启对照的案例，命令会失败。默认在 `.case-results/` 写入 `summary.md` 和 `summary.json`。
+每个案例有自己的目录，如 `go/calls/method-values/`，包含 `oracle.json`、`graph.json` 和 `result.json`。
+可用 `CASE_REPORT_DIR` 指定其他位置。`make test` 也运行独立对照，默认不写报告。
+`make eval` 和 `make test-corpus` 只运行真实仓库。案例配置和源码不参与真实项目的评测器摘要。
 
 每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
 Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。这是构建一致性检查，独立参照才负责
@@ -83,6 +108,6 @@ Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。�
 
 `contracts=passed` 表示组织、绑定和构建行为符合场景契约，不表示每个静态目标都已解析。
 Go 场景要求结构体的提升方法命中原声明。JS 和 TS 场景要求 `fn: () => run()` 中的 `run()` 命中导入的函数。
-可选的 `known-call-gaps.json` 按唯一源码表达式记录尚未解析的调用。缺口仍保留在召回分母中，必须有对应局部诊断。
+可选的 `oracle/known-call-gaps.json` 按唯一源码表达式记录尚未解析的调用。缺口仍保留在召回分母中，必须有对应局部诊断。
 新增遗漏、静默遗漏和错误目标都会失败。缺口被修复后须审定并删除对应记录。
 动态目标另列未评估，不加入这份缺口清单。

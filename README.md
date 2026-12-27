@@ -144,7 +144,7 @@ Run `make test-cases` to check small source projects with the public graph API.
 Use `make test-cases CASE=go/calls` to focus on one feature. See the
 [case guide](docs/verifier/cases.md) for examples and the assertion format.
 
-Use `make test-case-oracles` to compare the four alias and shadowing cases with compiler answers.
+Use `make test-case-oracles` for cases with an `[oracle]` section. Select one with `make test-case-oracles CASE=go/calls/method-values`.
 Run `make setup-typescript-corpus` before the first compiler check.
 
 ## Evaluate real projects

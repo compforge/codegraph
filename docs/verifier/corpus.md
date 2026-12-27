@@ -5,7 +5,7 @@
 - [依赖覆盖](#依赖覆盖)用独立参照检查使用位置和目标。目标漏绑时，同一对文件间的其他证据仍可能支撑聚合边。
 - [依赖保留](#跨文件依赖保留率)在相同材料上比较分析级别和发布策略。即使保留率达到 100%，两次构建也可能漏掉同一条依赖。
 
-[tests/corpus](../../tests/corpus/) 通过公共 API 观察结果。运行方式见[执行与证据](#执行与证据)，本地案例与独立参照见[固定语义场景](cases.md#固定语义场景)。
+[Verifier](../../tests/verifier/) 按 [Corpus](../../tests/corpus/) 中的项目清单准备输入，通过公共 API 观察结果。运行方式见[执行与证据](#执行与证据)，本地案例与独立参照见[固定语义场景](cases.md#固定语义场景)。
 
 ## 项目目录
 
@@ -14,8 +14,8 @@
 | 目录 | 职责 |
 |---|---|
 | [projects/](../../tests/corpus/projects/) | 仓库、完整提交、归档摘要和分析范围 |
-| [oracle/](../../tests/corpus/oracle/) | Go 编译器、CPython 和 TypeScript Compiler API 提供的独立参照 |
-| [evaluation/](../../tests/corpus/evaluation/) | 输入校验、公共 API 观测、评分、基线对比与报告 |
+| [verifier/oracle/](../../tests/verifier/oracle/) | Go 编译器、CPython 和 TypeScript Compiler API 提供的独立参照 |
+| [verifier/evaluation/](../../tests/verifier/evaluation/) | 输入校验、公共 API 观测、评分、基线对比与报告 |
 | [history/](../../tests/corpus/history/) | 已发布版本的评测记录 |
 
 ## 添加项目
@@ -37,8 +37,8 @@
 | [Python](python.md) | 指定源码根下的 Python 源码 | CPython AST 和人工审定的有限绑定清单 |
 | [TypeScript](typescript.md#输入与独立参照) | 源码和从 workspace 清单提取的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
 
-[仓库评测入口](../../tests/corpus/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
-清单字段由[格式参照](../../tests/corpus/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../../tests/semantics/external_imports_test.go)验证。
+[仓库评测入口](../../tests/verifier/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
+清单字段由[格式参照](../../tests/verifier/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../../tests/semantics/external_imports_test.go)验证。
 排查 `unresolved_import` 时先核对实际提供的[项目上下文](../build.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
 
 ## 依赖覆盖
@@ -71,7 +71,7 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 未知目标、动态派发和无法比较的声明（例如对象字面量的键）不进入精确率分母。
 `Other targets` 表示与参照不一致、需核实的候选，`Unassessed` 记录缺少参照或目标位置的候选。
 
-[符号对评测](../../tests/corpus/evaluation/symbol_pairs_test.go)从独立参照的仓内调用和引用出发，
+[符号对评测](../../tests/verifier/evaluation/symbol_pairs_test.go)从独立参照的仓内调用和引用出发，
 取包围使用位置的最内层可识别声明作为来源。来源和目标都接纳有独立名称位置的属性声明、参数属性和方法签名。
 这些成员可以超出原有声明范围评分契约，因此符号对与下方按位置计分的指标分母不同。普通对象字面量的键不单独拥有初始化表达式中的引用。
 顶层语句、并列且无法唯一确定的来源另计。导入、包含关系和同文件中的另一个调用者都不能替代期望的边。
@@ -82,7 +82,7 @@ workspace 内跨文件。其他语料统一列出跨文件。文件内部单列�
 例如 `a.reader.load(load)` 的调用目标只能回填到选择器 `load`，实参按自己的绑定计分。
 间接调用中，函数变量、形参或字段的名称绑定由其读取证据提供，调用关系单独保留实际目标。
 旧产物没有名称位置时，评测只采用调用范围内名称及接收者均匹配的唯一引用。
-读取、写入等其他角色由独立语义用例验证。见[绑定评测](../../tests/corpus/evaluation/semantic_projection_test.go)和[分层用例](../../tests/corpus/evaluation/boundary_test.go)。
+读取、写入等其他角色由独立语义用例验证。见[绑定评测](../../tests/verifier/evaluation/semantic_projection_test.go)和[分层用例](../../tests/verifier/evaluation/boundary_test.go)。
 
 同一批仓内引用与调用还提供两层独立的检查。
 
@@ -107,7 +107,7 @@ Analysis admission 保留率另行比较完整图与裁剪图，不参与参照�
 
 每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](../build.md#诊断分类)。
 `evaluation.diagnosticCategories` 直接统计本次构建的诊断，包含零值，分类不读取独立参照。
-[归因](../../tests/corpus/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
+[归因](../../tests/verifier/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
 再按文件、UTF-8 字节范围和操作匹配独立参照。未匹配的位置归入 `unassessed`。
 TypeScript 使用引用声明或调用签名区分同文件、跨文件、标准库、外部库、支持文件、混合与未知。
 仓内调用再区分有函数体和仅有签名。签名可解释诊断，无法单独证明运行时目标。
@@ -213,7 +213,7 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 在准备好 TypeScript 参照后，以下命令用固定的 Doctor 材料比较三个分析级别的成本。
 
 ```sh
-go -C tests/corpus/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^O[012]$' -benchtime=3x -benchmem -count=3 -corpus=doctor
+go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^O[012]$' -benchtime=3x -benchmem -count=3 -corpus=doctor
 ```
 
 计时从创建 Builder、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
@@ -223,7 +223,7 @@ go -C tests/corpus/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^
 最后一份 Facts 的 `Add` 和随后的 `Build`，包含本轮全部 578 份文档的分析与发布。
 
 ```sh
-go -C tests/corpus/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^SupplementO1$' -benchtime=1x -benchmem -count=1 -corpus=doctor
+go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^SupplementO1$' -benchtime=1x -benchmem -count=1 -corpus=doctor
 ```
 
 1.13.13 在 Doctor `2c6dd6edaf045ce126f3ad176d5036e68407561c` 的 578 份文档上使用相同的 workspace 解析上下文，

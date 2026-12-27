@@ -16,41 +16,41 @@ fmt:
 	gofmt -w $(GO_FILES)
 
 fix: fmt
-	ruff check --fix tests/corpus/oracle/python
-	ruff format tests/corpus/oracle/python
+	ruff check --fix tests/verifier/oracle/python
+	ruff format tests/verifier/oracle/python
 
 lint:
-	$(NODE) --check tests/corpus/oracle/typescript/oracle.mjs
-	$(NODE) --check tests/corpus/oracle/typescript/oracle.test.mjs
-	ruff check tests/corpus/oracle/python
-	ruff format --check tests/corpus/oracle/python
+	$(NODE) --check tests/verifier/oracle/typescript/oracle.mjs
+	$(NODE) --check tests/verifier/oracle/typescript/oracle.test.mjs
+	ruff check tests/verifier/oracle/python
+	ruff format --check tests/verifier/oracle/python
 	@test -z "$$(gofmt -l $(GO_FILES))"
 	go vet ./...
-	cd tests/corpus && go vet ./...
+	cd tests/verifier && go vet ./...
 
 test:
-	$(NODE) --test tests/corpus/oracle/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
-	$(PYTHON) -m unittest discover -s tests/corpus/oracle/python -p 'test_*.py'
+	$(NODE) --test tests/verifier/oracle/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
+	$(PYTHON) -m unittest discover -s tests/verifier/oracle/python -p 'test_*.py'
 	go test -race -count=1 ./...
-	cd tests/corpus && go test -race -count=1 ./...
+	cd tests/verifier && go test -race -count=1 ./...
 
 build:
 	go build ./...
-	cd tests/corpus && go test -run '^$$' ./...
+	cd tests/verifier && go test -run '^$$' ./...
 
 test-cases:
 	go test -count=1 -v ./tests/cases -args -language "$(LANGUAGE)" -case "$(CASE)" \
 		-trace-passes=$(or $(CASE_TRACE),false) -dump-after "$(DUMP_AFTER)" -dump-path "$(DUMP_PATH)"
 
 test-case-oracles:
-	cd tests/corpus/evaluation && go test -v -run '^TestCaseOracles$$' -count=1 -python='$(PYTHON)' -node='$(NODE)' -case-report-dir='$(CASE_REPORT_DIR)'
+	cd tests/verifier/evaluation && go test -v -run '^TestCaseOracles$$' -count=1 -python='$(PYTHON)' -node='$(NODE)' -case-report-dir='$(CASE_REPORT_DIR)' -case="$(CASE)" -language="$(LANGUAGE)"
 
 # Evaluate all selected languages and print their shared scorecard.
 eval: test-corpus
 
 # Explicit network corpus; ordinary test runs only the evaluator's local contracts.
 test-corpus:
-	cd tests/corpus/evaluation && go test -v -run '^TestRepositories$$' -count=1 -timeout=20m -python='$(PYTHON)' -node='$(NODE)' -corpus='$(CORPUS)' -report-dir='$(CORPUS_REPORT_DIR)' -baseline-dir='$(CORPUS_BASELINE_DIR)' -reevaluate-dir='$(CORPUS_REEVALUATE_DIR)'
+	cd tests/verifier/evaluation && go test -v -run '^TestRepositories$$' -count=1 -timeout=20m -python='$(PYTHON)' -node='$(NODE)' -corpus='$(CORPUS)' -report-dir='$(CORPUS_REPORT_DIR)' -baseline-dir='$(CORPUS_BASELINE_DIR)' -reevaluate-dir='$(CORPUS_REEVALUATE_DIR)'
 
 # Pure source analysis: no package imports, application execution or services.
 test-python-corpus:
@@ -58,7 +58,7 @@ test-python-corpus:
 
 # Install only the pinned compiler oracle; never install target application code.
 setup-typescript-corpus:
-	cd tests/corpus/oracle/typescript && npm ci --ignore-scripts --no-audit --no-fund
+	cd tests/verifier/oracle/typescript && npm ci --ignore-scripts --no-audit --no-fund
 
 test-typescript-corpus:
 	$(MAKE) test-corpus CORPUS=doctor

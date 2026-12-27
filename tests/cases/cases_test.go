@@ -1,10 +1,8 @@
-package cases_test
+package cases
 
 import (
 	"flag"
-	"io/fs"
 	"os"
-	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -20,26 +18,13 @@ var (
 
 func TestCases(t *testing.T) {
 	root := os.DirFS("testdata")
-	cases, err := fs.Glob(root, "*/*/*")
+	selected, err := Select(root, *language, *selection)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix := strings.TrimSuffix(*selection, "/")
-	matched := 0
-	for _, id := range cases {
-		if *language != "" && !strings.HasPrefix(id, *language+"/") {
-			continue
-		}
-		if prefix != "" && id != prefix && !strings.HasPrefix(id, prefix+"/") {
-			continue
-		}
-		matched++
-		t.Run(id, func(t *testing.T) {
-			dir, err := fs.Sub(root, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			spec, docs, err := loadCase(dir)
+	for _, spec := range selected {
+		t.Run(spec.ID, func(t *testing.T) {
+			docs, err := spec.LoadDocuments(root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,14 +39,11 @@ func TestCases(t *testing.T) {
 				debug.Path = *dumpPath
 			}
 			ctx := cg.WithCompilerDebug(t.Context(), debug)
-			g, report, err := cg.Build(ctx, id, docs, cg.Options{})
+			g, report, err := cg.Build(ctx, spec.ID, docs, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			checkCase(t, spec, docs, g, report)
 		})
-	}
-	if matched == 0 {
-		t.Fatalf("no matching cases for language=%q case=%q", *language, *selection)
 	}
 }

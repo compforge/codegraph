@@ -1,4 +1,4 @@
-module github.com/compforge/codegraph/tests/corpus
+module github.com/compforge/codegraph/tests/verifier
 
 go 1.27
 

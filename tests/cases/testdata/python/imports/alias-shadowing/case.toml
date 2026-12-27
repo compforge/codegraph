@@ -17,3 +17,7 @@ source = "pkg/sub/main.py#shadow"
 kind = "calls"
 expression = "alias()"
 targets = ["pkg/sub/main.py#shadow.alias"]
+
+[oracle]
+calls = 3
+checkShadowing = true

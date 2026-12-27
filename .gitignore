@@ -2,4 +2,4 @@
 .corpus-results/
 __pycache__/
 .ruff_cache/
-tests/corpus/**/node_modules/
+tests/verifier/**/node_modules/

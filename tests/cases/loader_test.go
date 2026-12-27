@@ -1,67 +1,52 @@
-package cases_test
+package cases
 
 import (
-	"bytes"
-	"fmt"
-	"io/fs"
-
-	cg "github.com/compforge/codegraph"
-	"github.com/pelletier/go-toml/v2"
+	"strings"
+	"testing"
+	"testing/fstest"
 )
 
-type caseSpec struct {
-	Description string
-	Symbols     []struct {
-		Name string
-		Kind cg.NodeKind
+// +case=Selecting an SDK case keeps reference inputs out of the analyzed snapshot.
+// +link=component://docs/verifier/cases.md#固定语义场景
+func TestCaseInputs(t *testing.T) {
+	const id = "typescript/imports/demo"
+	f := fstest.MapFS{
+		id + "/case.toml": {Data: []byte(`description = "sample"
+diagnostics = []
+[oracle]
+calls = 0
+propertyTargets = 2
+`)},
+		id + "/main.ts":                      {Data: []byte("export const x=1")},
+		id + "/oracle/profile.json":          {Data: []byte("{}")},
+		"typescript/imports/demo2/case.toml": {Data: []byte("ignored")},
 	}
-	Relations              []relationSpec
-	Diagnostics            []string
-	Documents, Directories []dependency
-}
-
-type relationSpec struct {
-	Source, Expression string
-	Kind               cg.RelationKind
-	Targets            []string
-	Basis              string
-	Confidence         cg.Confidence
-}
-
-type dependency struct {
-	Source, Target string
-	Absent         bool
-}
-
-func loadCase(dir fs.FS) (caseSpec, []cg.Document, error) {
-	var spec caseSpec
-	data, err := fs.ReadFile(dir, "case.toml")
+	selected, err := Select(f, "typescript", id+"/")
 	if err != nil {
-		return spec, nil, err
+		t.Fatal(err)
 	}
-	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&spec); err != nil {
-		return spec, nil, fmt.Errorf("case.toml: %w", err)
+	if len(selected) != 1 || selected[0].ID != id {
+		t.Fatalf("selection: %+v", selected)
 	}
-	if spec.Description == "" || len(spec.Symbols)+len(spec.Relations)+len(spec.Documents)+len(spec.Directories) == 0 && spec.Diagnostics == nil {
-		return spec, nil, fmt.Errorf("case.toml requires a description and at least one assertion")
+	c := selected[0]
+	if c.Oracle == nil || *c.Oracle.Calls != 0 || c.Oracle.PropertyTargets == nil || *c.Oracle.PropertyTargets != 2 {
+		t.Fatalf("oracle: %+v", c.Oracle)
 	}
-	var docs []cg.Document
-	err = fs.WalkDir(dir, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || name == "case.toml" {
-			return err
+	docs, err := c.LoadDocuments(f)
+	if err != nil || len(docs) != 1 || docs[0].Path != "main.ts" {
+		t.Fatalf("inputs=%v err=%v", docs, err)
+	}
+	if _, err := Select(f, "go", id); err == nil {
+		t.Fatal("conflicting language matched")
+	}
+}
+
+func TestOracleContract(t *testing.T) {
+	for _, body := range []string{"", "calls=-1", "calls=1\npropertyTargets=-1", "calls=1\nunknown=42"} {
+		data := []byte("description='demo'\ndiagnostics=[]\n[oracle]\n" + body)
+		const name = "go/calls/x/case.toml"
+		if _, err := Select(fstest.MapFS{name: {Data: data}}, "", ""); err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatalf("oracle %q: %v", body, err)
 		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("expected a regular file: %s", name)
-		}
-		content, err := fs.ReadFile(dir, name)
-		if err != nil {
-			return err
-		}
-		docs = append(docs, cg.Document{Path: name, Content: content})
-		return nil
-	})
-	if err == nil && len(docs) == 0 {
-		err = fmt.Errorf("case has no input documents")
 	}
-	return spec, docs, err
 }

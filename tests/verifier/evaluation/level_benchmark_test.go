@@ -13,7 +13,7 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 	if *corpusNames != "doctor" {
 		b.Skip("requires -corpus=doctor")
 	}
-	repos, err := repositories(os.DirFS("../projects"))
+	repos, err := repositories(os.DirFS(projectsDir))
 	if err != nil {
 		b.Fatal(err)
 	}

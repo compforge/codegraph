@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -14,71 +14,66 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/corpus/oracle"
+	"github.com/compforge/codegraph/tests/cases"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
+	"golang.org/x/mod/modfile"
 )
 
+const caseRoot = "../../cases/testdata"
+
+var caseLanguage = flag.String("language", "", "select one language directory")
+var caseSelector = flag.String("case", "", "select a case or directory under testdata")
 var caseReportDir = flag.String("case-report-dir", "", "optional evidence for compiler checks on language cases")
 
 // +case=`Namespace ownership and binding are verified together against independent source answers; submission schedules preserve the entire published graph`
 func TestCaseOracles(t *testing.T) {
-	results := []fixtureResult{{Language: "go", Status: "not_run"}, {Language: "python", Status: "not_run"}, {Language: "typescript", Status: "not_run"}, {Language: "javascript", Status: "not_run"}}
-	writeFixtureSummary(t, results, "running")
+	rootFS := os.DirFS(caseRoot)
+	selected, err := cases.Select(rootFS, *caseLanguage, *caseSelector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected = slices.DeleteFunc(selected, func(c cases.Case) bool { return c.Oracle == nil })
+	if len(selected) == 0 {
+		t.Fatalf("no cases with [oracle] for language=%q case=%q", *caseLanguage, *caseSelector)
+	}
+	results := make([]fixtureResult, len(selected))
+	for i, c := range selected {
+		language, _, _ := strings.Cut(c.ID, "/")
+		results[i] = fixtureResult{ID: c.ID, Language: language, Status: "not_run"}
+	}
+	writeFixtureSummary(t, *caseReportDir, results, "running")
 	t.Cleanup(func() {
 		status := "measured"
 		if t.Failed() {
 			status = "failed"
 		}
-		writeFixtureSummary(t, results, status)
+		writeFixtureSummary(t, *caseReportDir, results, status)
 	})
-	for i := range results {
-		language := results[i].Language
-		t.Run(language, func(t *testing.T) {
+	for i, spec := range selected {
+		t.Run(spec.ID, func(t *testing.T) {
 			result := &results[i]
 			result.Status = "error"
-			root := copySemanticFixture(t, language)
-			ctx := context.Background()
-			var o *oracle.Snapshot
-			var docs []cg.Document
-			var err error
-			opts := cg.Options{}
-			switch language {
-			case "go":
-				o, docs, _, err = oracle.LoadGo(ctx, root, ".", "nested", "peer")
-				opts.Components = []cg.Component{{Root: ".", GoModule: "example.org/root"}, {Root: "nested", GoModule: "example.org/root/child"}, {Root: "peer", GoModule: "example.org/peer"}}
-			case "python":
-				o, docs, _, _, err = loadPythonOracle(ctx, root, ".", filepath.Join("testdata", language, "bindings.json"))
-			default:
-				o, docs, _, _, err = loadTypeScriptOracle(ctx, root, filepath.Join("testdata", language, "profile.json"))
-			}
+			root, inputs, opts := prepareCase(t, spec, result.Language)
+			ctx := t.Context()
+			o, docs, _, _, err := inputs.load(ctx, root)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if len(docs) == 0 {
+				t.Fatal("oracle selected no source documents")
 			}
 			if len(o.Diagnostics) != 0 {
 				t.Fatalf("fixture compiler diagnostics: %+v", o.Diagnostics)
 			}
-			b, err := cg.NewBuilder("semantic-fixture", opts)
+			b, err := cg.NewBuilder(spec.ID, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := b.AddDocuments(ctx, docs...); err != nil {
-				t.Fatal(err)
-			}
-			report, err := b.Wait(ctx)
+			a, err := observeSources(ctx, b, docs)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := observed{Nodes: b.Result().Nodes(), Relations: b.Result().Relations(), Report: report}
-			for _, doc := range docs {
-				facts, err := b.Extract(ctx, doc)
-				if err != nil {
-					t.Fatal(err)
-				}
-				a.Facts = append(a.Facts, facts)
-			}
-			e := evaluate(o, a)
-			result.Documents = len(docs)
-			result.Evaluation = &e
-			result.Status = "measured"
+			e := result.measure(o, a, len(docs))
 			result.Contracts = "running"
 			t.Cleanup(func() {
 				result.Contracts = "passed"
@@ -86,7 +81,7 @@ func TestCaseOracles(t *testing.T) {
 					result.Contracts = "failed"
 				}
 				if *caseReportDir != "" {
-					dir := filepath.Join(*caseReportDir, language)
+					dir := filepath.Join(*caseReportDir, spec.ID)
 					if err := os.MkdirAll(dir, 0755); err != nil {
 						t.Fatal(err)
 					}
@@ -98,7 +93,7 @@ func TestCaseOracles(t *testing.T) {
 			// Every missing static call must match an explicitly reviewed source gap.
 			// Gaps stay in the denominator and never permit alternate targets.
 			calls := e.Bindings[cg.Calls]
-			if calls.Expected != map[string]int{"go": 5, "python": 3, "typescript": 4, "javascript": 4}[language] || calls.otherTargets() != 0 || e.Verdict == "failed" {
+			if calls.Expected != *spec.Oracle.Calls || calls.otherTargets() != 0 || e.Verdict == "failed" {
 				t.Errorf("binding: %+v; findings=%+v", calls, e.Findings)
 			}
 			for name, m := range e.Measurements {
@@ -108,49 +103,54 @@ func TestCaseOracles(t *testing.T) {
 					}
 				}
 			}
-			if language == "typescript" {
+			if expected := spec.Oracle.PropertyTargets; expected != nil {
 				m := e.Measurements["property_targets/all"]
-				if m == nil || m.Expected != 9 || m.Found != 9 || m.Unexpected != 0 {
+				if m == nil || m.Expected != *expected || m.Found != *expected || m.Unexpected != 0 {
 					t.Errorf("compiler property targets: %+v", m)
 				}
 			}
-			assertKnownCallGaps(t, root, o, e)
-			assertWrongPackageRejected(t, o, a)
+			assertKnownCallGaps(t, root, inputs.ConfigDir, o, e)
+			if spec.Oracle.CheckShadowing {
+				assertWrongPackageRejected(t, o, a)
+			}
 			assertSubmissionSchedules(t, docs, opts, a)
-			t.Logf("%s: %s; 6 submission schedules; reviewed fixtures, separate from repository scorecard", language, summary(e))
+			t.Logf("%s: %s; 6 submission schedules; reviewed fixtures, separate from repository scorecard", spec.ID, summary(e))
 		})
 	}
 }
 
-func copySemanticFixture(t *testing.T, language string) string {
+func prepareCase(t *testing.T, spec cases.Case, language string) (string, oracleInputs, cg.Options) {
 	t.Helper()
-	root := t.TempDir()
-	source := filepath.Join("../../cases/testdata", language, "imports", "alias-shadowing")
-	err := filepath.WalkDir(source, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(source, name)
-		if err != nil {
-			return err
-		}
-		dest := filepath.Join(root, rel)
-		if rel == "case.toml" {
-			return nil
-		}
-		if entry.IsDir() {
-			return os.MkdirAll(dest, 0755)
-		}
-		data, err := os.ReadFile(name)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(dest, data, 0644)
-	})
+	sources, err := spec.LoadDocuments(os.DirFS(caseRoot))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root
+	root := t.TempDir()
+	inputs := oracleInputs{Language: language, ConfigDir: filepath.Join(caseRoot, spec.ID, "oracle"), SourceRoot: "."}
+	opts := cg.Options{}
+	for _, doc := range sources {
+		dest := filepath.Join(root, doc.Path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dest, doc.Content, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if inputs.Language == "go" && path.Base(doc.Path) == "go.mod" {
+			module := modfile.ModulePath(doc.Content)
+			if module == "" {
+				t.Fatalf("%s: missing module path", doc.Path)
+			}
+			dir := path.Dir(doc.Path)
+			inputs.ModuleRoots = append(inputs.ModuleRoots, dir)
+			opts.Components = append(opts.Components, cg.Component{Root: dir, GoModule: module})
+		}
+	}
+	if inputs.Language == "go" && len(inputs.ModuleRoots) == 0 {
+		t.Fatal("Go oracle requires go.mod")
+	}
+
+	return root, inputs, opts
 }
 
 func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options, want observed) {
@@ -175,7 +175,7 @@ func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options
 					})
 				}
 				opts.BuildConcurrency = concurrency
-				b, err := cg.NewBuilder("semantic-fixture", opts)
+				b, err := cg.NewBuilder(want.Report.Snapshot, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -267,10 +267,10 @@ func assertWrongPackageRejected(t *testing.T, o *oracle.Snapshot, a observed) {
 
 // Known limitations are matched by source occurrence, never by an allowed count.
 // An unrelated regression cannot replace a documented gap and keep this green.
-func assertKnownCallGaps(t *testing.T, root string, o *oracle.Snapshot, e evaluation) {
+func assertKnownCallGaps(t *testing.T, root, configDir string, o *oracle.Snapshot, e evaluation) {
 	t.Helper()
 	var gaps []struct{ Path, Expression, Context, Reason string }
-	data, err := os.ReadFile(filepath.Join(root, "known-call-gaps.json"))
+	data, err := os.ReadFile(filepath.Join(configDir, "known-call-gaps.json"))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
@@ -325,19 +325,31 @@ func assertKnownCallGaps(t *testing.T, root string, o *oracle.Snapshot, e evalua
 // Fixture measurements are intentionally separate from real repository rates.
 // A passed regression contract may still have explicitly documented static gaps.
 type fixtureResult struct {
-	Language   string      `json:"language"`
-	Status     string      `json:"status"`
-	Contracts  string      `json:"contracts,omitempty"`
-	Documents  int         `json:"documents"`
-	Evaluation *evaluation `json:"evaluation,omitempty"`
+	UnassessedCalls int         `json:"unassessedCalls"`
+	ID              string      `json:"id"`
+	Language        string      `json:"language"`
+	Status          string      `json:"status"`
+	Contracts       string      `json:"contracts,omitempty"`
+	Documents       int         `json:"documents"`
+	Evaluation      *evaluation `json:"evaluation,omitempty"`
 }
 
-func writeFixtureSummary(t *testing.T, results []fixtureResult, status string) {
+func (r *fixtureResult) measure(o *oracle.Snapshot, a observed, documents int) evaluation {
+	e := evaluate(o, a)
+	r.Documents = documents
+	r.Status = "measured"
+	r.Evaluation = &e
+	// Count source sites once. Unresolved graph edges can describe those
+	// same sites, including multiple candidates for a single call.
+	r.UnassessedCalls = len(o.Calls) - e.Bindings[cg.Calls].Expected
+	return e
+}
+
+func writeFixtureSummary(t *testing.T, dir string, results []fixtureResult, status string) {
 	t.Helper()
-	if *caseReportDir == "" {
+	if dir == "" {
 		return
 	}
-	dir := *caseReportDir
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -346,23 +358,48 @@ func writeFixtureSummary(t *testing.T, results []fixtureResult, status string) {
 		Fixtures []fixtureResult `json:"fixtures"`
 	}{status, results})
 	var text strings.Builder
-	fmt.Fprintf(&text, "# Semantic fixtures\n\nStatus: %s. Fixed examples, separate from repository accuracy. Passing contracts do not erase known call gaps.\n\n| Language | State | Contracts | Call targets | Localized missing | Unknown/dynamic/external calls | Evidence |\n|---|---|---|---|---|---|---|\n", status)
+	fmt.Fprintf(&text, "# Semantic fixtures\n\nStatus: %s. Fixed examples, separate from repository accuracy. Passing contracts do not erase known call gaps.\n\n| Case | State | Contracts | Call targets | Localized missing | Unassessed call sites | Evidence |\n|---|---|---|---|---|---|---|\n", status)
 	for _, r := range results {
 		if r.Evaluation == nil {
-			fmt.Fprintf(&text, "| %s | %s | — | — | — | — | — |\n", r.Language, r.Status)
+			fmt.Fprintf(&text, "| %s | %s | — | — | — | — | — |\n", r.ID, r.Status)
 			continue
 		}
 		b := r.Evaluation.Bindings[cg.Calls]
-		unassessed := 0
-		for key, n := range r.Evaluation.Unassessed {
-			if strings.HasPrefix(key, "calls/") {
-				unassessed += n
-			}
-		}
-		fmt.Fprintf(&text, "| %s | %s | %s | %d/%d | %d | %d | [%s](%s/result.json) |\n", r.Language, r.Status, r.Contracts, b.Hit, b.Expected, b.LocalizedMissing, unassessed, r.Language, r.Language)
+		fmt.Fprintf(&text, "| %s | %s | %s | %d/%d | %d | %d | [%s](%s/result.json) |\n", r.ID, r.Status, r.Contracts, b.Hit, b.Expected, b.LocalizedMissing, r.UnassessedCalls, r.ID, r.ID)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "summary.md"), []byte(text.String()), 0644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// +case=The summary counts one dynamic source site even when two candidate
+// edges are unassessed, and distinguishes fixtures of the same language.
+// +link=component://docs/verifier/cases.md#固定语义场景
+func TestCaseEvidence(t *testing.T) {
+	site := oracle.Site{Path: "main.go", Start: 12, End: 15}
+	o := &oracle.Snapshot{Calls: map[string]oracle.Occurrence{site.Key(): {Site: site, Class: "runtime_dispatch"}}}
+	a := observed{}
+	for _, target := range []string{"one", "two"} {
+		a.Relations = append(a.Relations, cg.Relation{Source: "caller", Target: target, Kind: cg.Calls, Confidence: cg.Constrained, Location: cg.Location{Path: site.Path, StartByte: site.Start, EndByte: site.End}})
+	}
+	results := []fixtureResult{{ID: "go/calls/first", Language: "go"}, {ID: "go/calls/second", Language: "go"}}
+	for i := range results {
+		r := &results[i]
+		e := r.measure(o, a, 1)
+		if r.UnassessedCalls != 1 || e.Unassessed["calls/unresolved_oracle"] != 2 {
+			t.Fatalf("sites=%d unassessed=%v", r.UnassessedCalls, e.Unassessed)
+		}
+	}
+	dir := t.TempDir()
+	writeFixtureSummary(t, dir, results, "measured")
+	data, err := os.ReadFile(filepath.Join(dir, "summary.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range results {
+		if !strings.Contains(string(data), "| 1 | ["+r.ID+"]("+r.ID+"/result.json)") {
+			t.Fatalf("missing case evidence for %s: %s", r.ID, data)
+		}
 	}
 }
 

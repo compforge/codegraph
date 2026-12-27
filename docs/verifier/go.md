@@ -20,7 +20,7 @@ testdata、嵌套 module 等不混入已评估分母。此 profile 不代表所�
 参照加载或类型检查失败会保留 error 报告并使命令失败，不把残缺参照当成完整空答案。
 参照目标使用源码路径与标识符字节位置，比较时不依赖 CodeGraph 生成的 ID。
 
-[标识符绑定观测](../../tests/corpus/evaluation/semantic_projection_test.go)保留完整调用，再对照名称位置。
+[标识符绑定观测](../../tests/verifier/evaluation/semantic_projection_test.go)保留完整调用，再对照名称位置。
 普通直接调用可同时证明名称绑定。经函数别名调用时，`calls` 指向函数，`reads` 指向别名。
 当全部证据来自 `callable_binding` 或 `callable_argument` 时，评测不把调用目标再投影为名称引用。
 例如 `cfg.Load()` 中的 `Load` 引用字段，实参提供的函数只计入调用目标。有独立直接绑定证据时仍按名称位置计分。
