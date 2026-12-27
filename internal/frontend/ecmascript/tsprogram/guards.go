@@ -776,6 +776,14 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	if present := g.c.GetNonNullableType(g.declared); !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
 		return true
 	}
+	// A previous guard may already have selected a single variant.
+	// Rechecking its field does not select a variant or establish a call.
+	if g.propertyRead && g.matches(n, g.read.Parent) {
+		before := g.c.GetTypeAtLocation(base)
+		if !before.IsUnion() && before == g.c.GetTypeAtLocation(g.read) {
+			return true
+		}
+	}
 	if used, name := MemberOperand(g.read.Parent); used == g.read && name.Text() != key.Text() {
 		if p := g.c.GetPropertyOfType(g.declared, name.Text()); p != nil && p.Flags()&ast.SymbolFlagsOptional != 0 {
 			// A required discriminant selects a field declaration without

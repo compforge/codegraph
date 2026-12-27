@@ -1,0 +1,64 @@
+description = "Locate array element properties inside callbacks on optional chains"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#labels"
+kind = "reads"
+expression = "active"
+targets = ["model/row.ts#Row.active"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#labels"
+kind = "reads"
+expression = "label"
+targets = ["model/row.ts#Row.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#anyActive"
+kind = "reads"
+expression = "active"
+targets = ["model/row.ts#Row.active"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#first"
+kind = "reads"
+expression = "active"
+targets = ["model/row.ts#Row.active"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#allActive"
+kind = "reads"
+expression = "active"
+targets = ["model/row.ts#Row.active"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#collect"
+kind = "reads"
+expression = "label"
+targets = ["model/row.ts#Row.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#visit"
+kind = "reads"
+expression = "label"
+targets = ["model/row.ts#Row.label"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/row.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+references = 6
+calls = 0
+propertyTargets = 7

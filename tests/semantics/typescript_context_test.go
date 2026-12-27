@@ -105,6 +105,12 @@ function run(side: Left | Right, args: any[]) {
   overloaded(k => k.label)
   overloaded(({ label }) => label)
   new Overloaded().visit(l => l.label)
+}
+interface OptionalVisitor { visit?: (fn: (x: Item) => void) => void }
+function optional(rows?: Item[], visitor?: OptionalVisitor, values?: any[]) {
+  (rows?.map)(row => row.label)
+  visitor?.visit(item => item.label)
+  values?.map(value => value.label)
 }`
 	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
 	if err != nil {

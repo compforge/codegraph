@@ -52,15 +52,15 @@ function infer() { return make() }
 type Local = Row
 type Mapped = ThroughConfig
 type Derived = ReturnType<typeof infer>
-function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:ThroughConfig, rows:Row[], maybe: Row | null) {
+function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:ThroughConfig, rows:Row[], maybe: Row | null, items?: readonly Row[]) {
  const copy=x
- return [plain.label, remote.label, derived.label, x.label, y.label, z.label, copy.label, make().label, pick(1).label, infer().label, rows.map(row=>row.label), maybe?.label]
+ return [plain.label, remote.label, derived.label, x.label, y.label, z.label, copy.label, make().label, pick(1).label, infer().label, rows.map(row=>row.label), items?.map(item=>item.label), maybe?.label]
 }`
 	project := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src, "model.ts": model}, Workspace: map[string]string{"mapped": "model.ts"}}
 	batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{}}
 	var sites []pkg.MemberSite
 	expected := map[pkg.MemberSite]bool{}
-	for _, recv := range []string{"plain", "remote", "derived", "x", "y", "z", "copy", "make()", "pick(1)", "infer()", "row", "maybe?"} {
+	for _, recv := range []string{"plain", "remote", "derived", "x", "y", "z", "copy", "make()", "pick(1)", "infer()", "row", "item", "maybe?"} {
 		start := strings.Index(src, recv+".label")
 		at := start + len(recv) + 1
 		site := pkg.MemberSite{Path: "app.ts", Name: "label", StartByte: at, EndByte: at + 5, ReceiverStartByte: start, ReceiverEndByte: start + len(strings.TrimSuffix(recv, "?"))}
