@@ -28,11 +28,43 @@ lint:
 	go vet ./...
 	cd tests/verifier && go vet ./...
 
+NODE_TESTS := tests/verifier/oracle/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
+PYTHON_TESTS := tests/verifier/oracle/python/test_*.py
+TEST_PATHS := $(patsubst ./%,%,$(strip $(TEST_FILES)))
+
+# Fixture sources belong to their case, including .go files and nested go.mod files.
+CASE_ROOT := tests/cases/testdata
+CASE_DIRS := $(dir $(wildcard $(CASE_ROOT)/*/*/*/case.toml))
+CASE_INPUTS := $(filter $(addsuffix %,$(CASE_DIRS)),$(TEST_PATHS))
+CASE_IDS := $(foreach dir,$(CASE_DIRS),$(if $(filter $(dir)%,$(CASE_INPUTS)),$(patsubst $(CASE_ROOT)/%/,%,$(dir))))
+GO_INPUTS := $(filter-out $(CASE_ROOT)/%,$(filter %.go,$(TEST_PATHS)))
+UNKNOWN_INPUTS := $(filter-out $(CASE_INPUTS) $(GO_INPUTS) $(NODE_TESTS) $(wildcard $(PYTHON_TESTS)),$(TEST_PATHS))
+
+# Empty or unrecognized selections keep the complete suite.
+FOCUSED_TESTS := $(if $(UNKNOWN_INPUTS),,$(TEST_PATHS))
+
 test:
-	$(NODE) --test tests/verifier/oracle/typescript/oracle.test.mjs semantics/typescript/declarations.test.mjs
+ifeq ($(FOCUSED_TESTS),)
+	$(NODE) --test $(NODE_TESTS)
 	$(PYTHON) -m unittest discover -s tests/verifier/oracle/python -p 'test_*.py'
 	go test -race -count=1 ./...
 	cd tests/verifier && go test -race -count=1 ./...
+else
+ifneq ($(filter $(NODE_TESTS),$(TEST_PATHS)),)
+	$(NODE) --test $(filter $(NODE_TESTS),$(TEST_PATHS))
+endif
+ifneq ($(filter $(wildcard $(PYTHON_TESTS)),$(TEST_PATHS)),)
+	$(PYTHON) -m unittest discover -s tests/verifier/oracle/python -p 'test_*.py'
+endif
+ifneq ($(GO_INPUTS),)
+	GO_TEST_SYMBOLS='$(TEST_SYMBOLS)' go run ./tests/testfiles $(GO_INPUTS)
+endif
+ifneq ($(strip $(CASE_IDS)),)
+	@set -e; for id in $(CASE_IDS); do \
+		go test -race -count=1 -v ./tests/cases -args -case "$$id"; \
+	done
+endif
+endif
 
 build:
 	go build ./...

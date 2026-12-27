@@ -203,3 +203,36 @@ func TestCallerDeclarationPath(t *testing.T) {
 		}
 	}
 }
+
+// +case=An outer assignment need not preserve the captured value to
+// preserve the declared field. Only reads can use this evidence.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestDeclaredCaptureEvidence(t *testing.T) {
+	const src = `interface Entry { value: string }
+function reader(input: Entry) {
+  let current: Entry | undefined
+  function read() {
+    if (current) return current.value
+  }
+  current = input
+  return read
+}`
+	at := strings.Index(src, "current.value")
+	start := at + len("current.")
+	site := pkg.MemberSite{Path: "app.ts", Name: "value", ReceiverStartByte: at, ReceiverEndByte: start - 1, StartByte: start, EndByte: start + len("value")}
+	project := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}
+	for _, use := range []pkg.RelationKind{pkg.Reads, pkg.Writes, pkg.Calls} {
+		b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: use}}
+		got, err := (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, &b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if use == pkg.Reads {
+			if got[site].Member.StartByte != strings.Index(src, "value") {
+				t.Errorf("missing declared field: %v", got)
+			}
+		} else if len(got) != 0 || len(b.Results[site]) != 0 {
+			t.Errorf("unexpected %s evidence: %v %v", use, got, b.Results)
+		}
+	}
+}

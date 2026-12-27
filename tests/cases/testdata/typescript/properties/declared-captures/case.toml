@@ -1,0 +1,53 @@
+description = "Read the declared field of a nullable local across closure writes"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#selected"
+kind = "reads"
+expression = "row"
+targets = ["model/entry.ts#Entry.row"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#selected"
+kind = "reads"
+expression = "id"
+targets = ["model/entry.ts#Row.id"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#selected"
+kind = "reads"
+expression = "current"
+targets = ["app/main.ts#selected.current"]
+
+[[relations]]
+source = "app/main.ts#selected"
+kind = "reads"
+expression = "clear"
+targets = ["app/main.ts#selected.clear"]
+
+[[relations]]
+source = "app/main.ts#readers.peek"
+kind = "reads"
+expression = "current"
+targets = ["app/main.ts#readers.current"]
+
+[[relations]]
+source = "app/main.ts#readers.peek"
+kind = "reads"
+expression = "row"
+targets = ["model/entry.ts#Entry.row"]
+
+[[documents]]
+source = "app/main.ts"
+target = "model/entry.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 13
+propertyTargets = 3

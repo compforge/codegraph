@@ -427,6 +427,14 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 即使 `seat` 是可选属性，`ticket.zone` 和 `ticket["seat"]` 也能指向 `Ticket` 中的声明。
 若条件允许接收者为空，或后续写入使原先的收窄失效，则不能沿用该结论。
 当去掉空值后仍有多个对象类型时，[可选标签](../../tests/semantics/typescript_filtering_test.go)无法单独证明某一分支。
+
+[闭包和外层函数共享局部变量](../../tests/cases/testdata/typescript/properties/declared-captures/)时，
+另一处赋值可能改变读取到的值。对于显式标注的 `let current: Result | null`，
+如果 checker 沿读取路径只排除了空值，仍可按声明确定 `current.row.id` 引用的字段。
+若 `Result` 是联合类型，所有非空分支必须共用同一处 `row` 声明。
+若还要从 `row` 的多个类型中选出一个分支，外层变量的注解不足以确定 `id` 的来源。
+这条规则仅适用于读取，写入和方法调用仍需各自的证据。
+
 [重复读取可选字段的案例](../../tests/cases/testdata/typescript/properties/variant-field/)先用必选标签 `entry.kind` 选定 `Detail`。
 在 `entry["note"] ? [entry.note] : []` 中，checker 在条件和分支中都给出同一个 `Detail`。
 即使 `note` 可选，两处读取也都指向 `Detail.note`。这条规则只确定属性声明，不证明属性值可调用。
