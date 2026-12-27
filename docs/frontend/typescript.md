@@ -914,8 +914,10 @@ JS / TS / TSX 的方法调用与属性读取共用接收者范围。项目 check
 对象字面量中，标识符键直接接收箭头函数、函数表达式或生成器函数时，该 `Property` 形成 callable 边界。
 例如 `function make() { return { run: () => work() } }` 中，`make.run` 持有指向 `work` 的 `calls`。
 属性名不引入词法变量。TS 和 TSX 的[属性调用](../compiler/analysis.md#属性中的函数值)分别检查声明和函数体。
-无显式构造器实现的类可以用 `readonly` 实例字段的直接箭头函数或函数表达式初始化器提供调用目标。
-可变字段、静态字段、getter 和单独的接口属性签名都不提供这条证明。
+类字段的箭头函数和函数表达式各自形成 `Function`。例如 `#close = async () => { release() }` 中，
+`#close.=>` 持有对 `release` 的调用。字段可写时，后续 `this.#close()` 可能调用另一个函数。
+只有无显式构造器实现的 `readonly` 实例字段可以直接用初始化值证明调用目标。
+静态字段、getter 和单独的接口属性签名也不提供这条证明。见[字段初始化用例](../../tests/cases/testdata/typescript/calls/field-initializers/case.toml)。
 若同步函数只把一个形参写入另一个形参的静态属性，且该次调用是读取前唯一可达的写入，可沿[同一次调用的实参](../compiler/analysis.md#属性中的函数值)恢复目标。
 
 其余函数表达式独立形成 `Function`。例如 `function make() { return () => work() }` 中，

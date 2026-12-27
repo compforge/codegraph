@@ -103,6 +103,12 @@ func TestCaseOracles(t *testing.T) {
 					}
 				}
 			}
+			if expected := spec.Oracle.References; expected != nil {
+				refs := e.Bindings[cg.References]
+				if refs.Expected != *expected || refs.Hit != *expected || refs.otherTargets() != 0 {
+					t.Errorf("reference targets: %+v", refs)
+				}
+			}
 			if expected := spec.Oracle.PropertyTargets; expected != nil {
 				m := e.Measurements["property_targets/all"]
 				if m == nil || m.Expected != *expected || m.Found != *expected || m.Unexpected != 0 {

@@ -103,7 +103,7 @@ export function analyze(root, profile) {
   root = fs.realpathSync(root);
   if (!profile.projects?.length) throw new Error("profile requires projects");
   linkWorkspaces(root, profile.workspaces ?? []);
-  const oracle = { organizations: {}, module: "", declarations: {}, references: {}, calls: {}, imports: {}, excludedReferences: {} };
+  const oracle = { organizations: {}, owners: {}, module: "", declarations: {}, references: {}, calls: {}, imports: {}, excludedReferences: {} };
   // JavaScript is an explicit profile choice; existing TS corpus denominators stay fixed.
   const sourceFiles = walk(root).filter((p) => sourceExtension.test(p) || profile.includeJavaScript === true && /\.(?:js|jsx|mjs|cjs)$/.test(p));
   const inputs = new Map();
@@ -180,6 +180,16 @@ export function analyze(root, profile) {
         if (ts.isComputedPropertyName(declarationName)) { supported = false; reason = "computed_name"; }
         const name = declarationName.text ?? declarationName.getText(sf);
         oracle.declarations[key(nameSite)] = { name, kind, nameSite, span: site(sf, declarationStart(node, sf), node.end), supported, ...(supported ? {} : { reason }) };
+        // A class field can own an initializer body even though field
+        // declarations are outside the full declaration-span contract.
+        if (anchor) {
+          let value = node;
+          while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+          const field = value.parent;
+          if (ts.isPropertyDeclaration(field) && field.initializer === value && !ts.isComputedPropertyName(field.name)) {
+            oracle.owners[key(nameSite)] = key(site(sf, field.name.getStart(sf), field.name.end));
+          }
+        }
         // The parameter and the class member share the declaration token.
         if (ts.isParameterPropertyDeclaration(node, node.parent)) oracle.declarations[key(nameSite)].parameterProperty = true;
         if (!ts.isShorthandPropertyAssignment(node)) declarationNames.add(key(nameSite));

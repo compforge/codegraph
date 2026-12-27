@@ -29,6 +29,7 @@ type Case struct {
 // from compiler or reviewed answers, never from the graph assertions.
 type Oracle struct {
 	Calls           *int
+	References      *int
 	PropertyTargets *int
 	CheckShadowing  bool
 }
@@ -76,6 +77,9 @@ func Select(root fs.FS, language, prefix string) ([]Case, error) {
 		if o := c.Oracle; o != nil {
 			if o.Calls == nil || *o.Calls < 0 {
 				return nil, fmt.Errorf("%s: oracle requires a non-negative calls count", name)
+			}
+			if o.References != nil && *o.References < 0 {
+				return nil, fmt.Errorf("%s: invalid oracle references", name)
 			}
 			if o.PropertyTargets != nil && *o.PropertyTargets < 0 {
 				return nil, fmt.Errorf("%s: invalid oracle propertyTargets", name)

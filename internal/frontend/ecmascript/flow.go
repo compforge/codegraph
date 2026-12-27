@@ -302,8 +302,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 			}
 		}
 	case ast.KindPropertyDeclaration:
-		if ast.IsIdentifier(n.Name()) && ast.HasSyntacticModifier(n, ast.ModifierFlagsReadonly) && !ast.HasStaticModifier(n) &&
-			ast.IsClassLike(n.Parent) && ast.GetFirstConstructorWithBody(n.Parent) == nil && n.Initializer() != nil && ast.IsIdentifier(n.Initializer()) {
+		if ast.IsIdentifier(n.Name()) && stableFieldInitializer(n) && ast.IsIdentifier(n.Initializer()) {
 			out = r.actions(out, n.Initializer())
 			r.write(r.span(n.Name()), r.span(n.Initializer()))
 			return out
@@ -565,4 +564,10 @@ func (r *flowReader) selection(out []ir.FlowAction, s *ast.SwitchStatement) []ir
 		sw.Clauses = append(sw.Clauses, c)
 	}
 	return append(out, sw)
+}
+
+// A constructor can replace a readonly instance field before it escapes.
+func stableFieldInitializer(field *ast.Node) bool {
+	return field.Initializer() != nil && ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) &&
+		!ast.HasStaticModifier(field) && ast.IsClassLike(field.Parent) && ast.GetFirstConstructorWithBody(field.Parent) == nil
 }

@@ -1,0 +1,59 @@
+description = "Keep class field function bodies even when their initial values cannot prove dispatch"
+
+[[symbols]]
+name = "src/main.ts#Session.#close.=>"
+kind = "Function"
+
+[[symbols]]
+name = "src/main.ts#Session.start.init"
+kind = "Function"
+
+[[symbols]]
+name = "src/main.ts#Session.reset.=>"
+kind = "Function"
+
+[[relations]]
+source = "src/main.ts#Session.#close.=>"
+kind = "calls"
+expression = "record()"
+targets = ["src/main.ts#record"]
+
+[[relations]]
+source = "src/main.ts#Session.start.init"
+kind = "calls"
+expression = "record()"
+targets = ["src/main.ts#record"]
+
+[[relations]]
+source = "src/main.ts#Session.reset.=>"
+kind = "calls"
+expression = "record()"
+targets = ["src/main.ts#record"]
+
+[[relations]]
+source = "src/main.ts#Session.dispose"
+kind = "calls"
+expression = "this.#close()"
+targets = []
+
+[[relations]]
+source = "src/main.ts#Session.dispose"
+kind = "calls"
+expression = "this.start()"
+targets = []
+
+[[relations]]
+source = "src/main.ts#Session.dispose"
+kind = "calls"
+expression = "Session.reset()"
+targets = []
+
+[[relations]]
+source = "src/main.ts#execute"
+kind = "calls"
+expression = "task.run()"
+targets = ["src/main.ts#Stable.run.=>"]
+
+[oracle]
+calls = 4
+references = 7
