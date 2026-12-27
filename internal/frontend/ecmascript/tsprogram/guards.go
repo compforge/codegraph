@@ -70,6 +70,9 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 			return false, err
 		}
 	}
+	// Walk back to the binding. An annotation on box cannot justify
+	// box.item.field if resolving field selected a variant of item.
+	declaredPath := propertyRead
 	for n := ast.SkipParentheses(recv); ; {
 		if ast.IsAwaitExpression(n) {
 			return b.stableAwait(c, n)
@@ -119,6 +122,8 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 						return false, nil
 					}
 					g := guardedRead{c: c, read: n, declared: declared, propertyRead: propertyRead && n == recv}
+					declaredPath = declaredPath && actual == c.GetNonNullableType(declared)
+					g.declaredField = declaredPath && g.hasDeclaredField(s, actual)
 					if ok, err := g.check(ctx, b); err != nil || !ok {
 						return false, err
 					}
@@ -408,11 +413,39 @@ func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.
 }
 
 type guardedRead struct {
-	c            *checker.Checker
-	read         *ast.Node
-	declared     *checker.Type
-	propertyRead bool
-	numericIndex bool
+	c             *checker.Checker
+	read          *ast.Node
+	declared      *checker.Type
+	propertyRead  bool
+	declaredField bool
+	numericIndex  bool
+}
+
+// +spec=When narrowing only removes null and undefined, an annotated
+// local keeps its declared fields across assignments. A union must
+// share the same field declaration across all remaining alternatives.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (g guardedRead) hasDeclaredField(s *ast.Symbol, actual *checker.Type) bool {
+	if !ast.IsIdentifier(g.read) {
+		return false
+	}
+	d := uniqueValueDeclaration(s)
+	if d == nil || !ast.IsVariableDeclaration(d) || d.Type() == nil {
+		return false
+	}
+	if !actual.IsUnion() {
+		return true
+	}
+	_, name := MemberOperand(g.read.Parent)
+	if name == nil {
+		return false
+	}
+	field := g.c.GetPropertyOfType(actual, name.Text())
+	if field == nil {
+		return false
+	}
+	roots := g.c.GetRootSymbols(field)
+	return len(roots) == 1 && len(roots[0].Declarations()) == 1
 }
 
 func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
@@ -436,7 +469,7 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 		if writer == body || body != nil && ast.IsFunctionExpressionOrArrowFunction(body) && writer == ast.GetContainingFunction(body) && write.End() <= body.Pos() {
 			continue
 		}
-		if g.matches(g.read, write) || g.mutates(write) {
+		if !g.declaredField && g.matches(g.read, write) || g.mutates(write) {
 			return false, nil
 		}
 	}
@@ -773,7 +806,7 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	// +spec=An optional field can establish that its receiver exists.
 	// Only choosing between distinct variants requires a discriminant.
 	// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
-	if present := g.c.GetNonNullableType(g.declared); !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
+	if present := g.c.GetNonNullableType(g.declared); g.declaredField || !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
 		return true
 	}
 	// A previous guard may already have selected a single variant.

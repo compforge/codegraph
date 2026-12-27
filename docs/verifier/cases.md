@@ -28,6 +28,21 @@ make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolu
 需要控制构建顺序、补料、预算或分析级别时，使用
 [公共 API 测试](../../tests/semantics/)。真实项目见[仓库评测](corpus.md)，选择验证方式见[验证策略](README.md)。
 
+## 增量测试
+
+`make test TEST_FILES="..."` 接受以空格分隔的仓库相对路径，保留 Go 的 race 检查。
+`tests/cases/testdata/` 内的任一文件都选择所属案例，同一案例只运行一次。
+日常迭代也可以直接用 `make test-cases CASE=...`。
+
+```sh
+make test TEST_FILES="tests/cases/testdata/typescript/properties/declared-captures/app/main.ts"
+make test TEST_FILES="tests/semantics/typescript_flow_test.go"
+```
+
+Go 测试按所属包编译。纯测试文件按顶层测试名运行，RepoCLI 还可通过 `TEST_SYMBOLS` 指定文件中的测试。
+源码、共享辅助函数或无法确认的测试名会回退到所属包。文件列表为空或有无法识别的文件类型时运行完整套件。
+`repocli validate --plan` 可查看实际选中的测试。若计划未包含改动的示例，用 `CASE` 单独验证。
+
 ## 添加案例
 
 1. 在 `tests/cases/testdata/<language>/<feature>/<case>/` 建目录。语言使用 `go`、`python`、`javascript` 或 `typescript`，TSX 放在 `typescript` 下。

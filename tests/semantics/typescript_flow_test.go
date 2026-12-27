@@ -576,3 +576,57 @@ export function use(x:unknown, y:unknown, flag:boolean, raw:string, rows:Record<
 		})
 	}
 }
+
+// +case=The nullable annotation determines field declarations even when
+// the closure runs later. It cannot distinguish variants or select a method.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestDeclaredCaptureReads(t *testing.T) {
+	const model = `export interface Row { id: string }
+export interface Entry { kind: "entry"; row: Row; save(): void }
+export interface Other { kind: "other"; row: Row }
+export interface Fields { row: Row }
+export type Result = Fields & ({ kind: "ok"; detail: string } | { kind: "empty"; detail?: string })`
+	const use = `import type { Entry, Other, Result } from "./model"
+export function shared(input: Result) {
+  let result: Result | undefined
+  result = input
+  const size = result.detail?.length
+  return { size, row: result.row }
+}
+export function reader(first: Entry) {
+  let current: Entry | undefined
+  function read() {
+    if (!current) return
+    current.save()
+    return current.row.id
+  }
+  current = first
+  return read
+}
+export function nested(input: { item: Entry | Other }) {
+  let box: { item: Entry | Other } | undefined
+  function read() {
+    if (box?.item.kind === "entry") return box.item.row
+  }
+  box = input
+  return read
+}
+export function replace(input: Entry, other: Other) {
+  let choice: Entry | Other | undefined
+  function read() {
+    if (choice?.kind === "entry") return choice.row
+  }
+  function ambiguous() {
+    if (choice) return choice.row
+  }
+  choice = input
+  choice = other
+  return { read, ambiguous }
+}`
+	checkMemberReads(t, model, use, "row", map[string]string{
+		"current.row": "Entry.row",
+		"result.row":  "Fields.row",
+	}, cg.Constrained)
+	checkMemberReads(t, model, use, "id", map[string]string{"current.row.id": "Row.id"}, cg.Constrained)
+	checkMemberReads(t, model, use, "save", nil, cg.Constrained)
+}
