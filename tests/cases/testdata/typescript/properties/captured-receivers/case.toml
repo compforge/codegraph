@@ -1,0 +1,80 @@
+description = "Read fields through captured bindings and checked assignments"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#labels"
+kind = "reads"
+expression = "row"
+targets = ["app/main.ts#labels.row"]
+
+[[relations]]
+source = "app/main.ts#labels"
+kind = "reads"
+expression = "id"
+targets = ["model/row.ts#Row.id"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#notes"
+kind = "reads"
+expression = "row"
+targets = ["model/row.ts#Entry.row"]
+
+[[relations]]
+source = "app/main.ts#notes"
+kind = "reads"
+expression = "note"
+targets = ["model/row.ts#Row.note"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#label"
+kind = "reads"
+expression = "row"
+targets = ["model/row.ts#Entry.row"]
+
+[[relations]]
+source = "app/main.ts#label.=>"
+kind = "reads"
+expression = "id"
+targets = ["model/row.ts#Row.id"]
+confidence = "exact"
+
+[[relations]]
+source = "app/main.ts#selectedNote"
+kind = "reads"
+expression = "current"
+targets = ["app/main.ts#selectedNote.current"]
+
+[[relations]]
+source = "app/main.ts#selectedNote"
+kind = "reads"
+expression = "note"
+targets = ["model/row.ts#Row.note"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#loadedId.=>"
+kind = "reads"
+expression = "row"
+targets = ["app/main.ts#loadedId.row"]
+
+[[relations]]
+source = "app/main.ts#loadedId.=>"
+kind = "reads"
+expression = "id"
+targets = ["model/row.ts#Row.id"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/row.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 13
+propertyTargets = 7

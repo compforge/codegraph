@@ -32,6 +32,20 @@ func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
 	return len(property.Declarations()) == 1 && property.Declarations()[0] == d
 }
 
+// +spec=A field or method signature proves a read, never presence or dispatch.
+// Apply the same declaration check to a direct read and to each reaching value.
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
+func optionalReadDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Node {
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
+		return nil
+	}
+	d := roots[0].Declarations()[0]
+	if !optionalPropertyOrigin(property, d) {
+		return nil
+	}
+	return d
+}
+
 // +spec=An ordinary field use may refer to several declarations. Every
 // alternative must support the use. These are property origins only and
 // never supply runtime call targets.
@@ -69,11 +83,8 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	roots := c.GetRootSymbols(property)
 	optional := property.Flags()&ast.SymbolFlagsOptional != 0
-	// +spec=A field or method signature proves a read, never presence or dispatch.
-	// +link=component://docs/frontend/typescript.md#联合与交叉类型
-	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations()) == 1 {
-		d := roots[0].Declarations()[0]
-		if optionalPropertyOrigin(property, d) {
+	if use == pkg.Reads && optional {
+		if d := optionalReadDeclaration(property, roots); d != nil {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
 			if !ok {
 				return nil, nil

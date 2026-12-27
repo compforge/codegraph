@@ -561,3 +561,55 @@ export function update(row: Entry, value: unknown) {
 		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Diagnostics)
 	}
 }
+
+// +case=An optional field may have one source across assignments. A replacement
+// property, an unchecked nullable operand or a later write breaks that proof.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestProjectedFieldReads(t *testing.T) {
+	const model = `export interface Row { note?: string; notify?(): void }`
+	const use = `import type { Row } from "./model"
+export function read(first: Row, other: Row, maybe: Row | undefined, change: boolean) {
+  let current = first
+  if (change) current = other
+  const note = current.note
+  current.notify?.()
+
+  let mixed = first
+  if (change) mixed = { ...first, note: "replacement" }
+  const conflict = mixed.note
+
+  let unchecked
+  unchecked = maybe
+  const unsafe = unchecked.note
+  const asserted = unchecked!.note
+  if (!unchecked) return
+  const guarded = unchecked.note
+
+  let captured = first
+  const later = () => captured.note
+  captured = other
+}`
+	checkMemberReads(t, model, use, "note", map[string]string{
+		"current.note":             "Row.note",
+		"unchecked!.note":          "Row.note",
+		"guarded = unchecked.note": "Row.note",
+	}, cg.Constrained)
+	checkMemberReads(t, model, use, "notify", nil, cg.Constrained)
+}
+
+// +case=A cache miss introduces a second field declaration alongside the
+// interface field. Narrowing the entry cannot establish a common origin.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestCacheEntryFieldOrigins(t *testing.T) {
+	const model = `export interface Group { entries: string[] }`
+	const use = `import type { Group } from "./model"
+export function store(cache: Map<string, Group>, key: string) {
+  let group = cache.get(key)
+  if (!group) {
+    group = { entries: [] }
+    cache.set(key, group)
+  }
+  return group.entries
+}`
+	checkMemberReads(t, model, use, "entries", nil, cg.Constrained)
+}

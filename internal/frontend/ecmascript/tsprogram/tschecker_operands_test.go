@@ -102,3 +102,37 @@ function run(rows:Row[], flag:boolean, custom:Custom){
 		})
 	}
 }
+
+// +case=Guards and non-null assertions expose the same declared field.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestProjectedReadNarrowing(t *testing.T) {
+	const head = `interface Row { note?: string }
+function read(input: Row | undefined) {
+ let row
+ row = input
+ `
+	for _, tc := range []struct {
+		expr, receiver string
+		want           bool
+	}{
+		{"row.note", "row", false},
+		{"row!.note", "row!", true},
+		{"if (row) row.note", "row", true},
+		{"if (row) row!.note", "row!", true},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			src := head + tc.expr + "}"
+			at := strings.LastIndex(src, tc.receiver)
+			end := at + len(tc.receiver)
+			site := pkg.MemberSite{Path: "app.ts", Name: "note", ReceiverStartByte: at, ReceiverEndByte: end, StartByte: end + 1, EndByte: end + 5}
+			start := strings.LastIndex(src, "input")
+			operand := pkg.Location{Path: "app.ts", StartByte: start, EndByte: start + 5}
+			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: {{Operand: operand}}}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+			proofs := b.Results[site]
+			if err != nil || len(got) > 0 || (len(proofs) == 1) != tc.want || len(proofs) > 1 || tc.want && proofs[0].Member.StartByte != strings.Index(src, "note") {
+				t.Fatalf("got %v projections %v err %v", got, proofs, err)
+			}
+		})
+	}
+}
