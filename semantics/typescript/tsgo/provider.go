@@ -4,7 +4,7 @@ package tsgo
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/pkg"
 )
 

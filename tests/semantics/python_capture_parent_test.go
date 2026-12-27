@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Captured bindings from one assignment remain sibling declarations regardless of capture order.
-// +link=component://internal/language/adapters/python/captures.go
+// +link=component://internal/frontend/python/captures.go
 func TestPythonCapturedAssignmentSiblings(t *testing.T) {
 	for _, tc := range []struct{ name, assignment, result string }{
 		{"tuple", "first, second = 1, 2", "first, second"},

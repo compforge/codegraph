@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/frontend"
 )
 
 // Document is one source unit, symlink, or opaque gitlink supplied for graph construction.
@@ -126,11 +126,11 @@ func validateDocumentBoundaries(documents map[string]Document) error {
 // Capabilities reports only implemented SDK and manifest adapters.
 func Capabilities(languages ...string) []Capability {
 	if len(languages) == 0 {
-		languages = language.Registered()
+		languages = frontend.Registered()
 	}
 	var out []Capability
 	for _, name := range languages {
-		adapter := language.Lookup(name)
+		adapter := frontend.Lookup(name)
 		if adapter.Describe == nil {
 			continue
 		}
@@ -160,10 +160,10 @@ func Capabilities(languages ...string) []Capability {
 }
 
 // Languages lists the supported source and manifest adapters.
-func Languages() []string { names := language.Registered(); sort.Strings(names); return names }
+func Languages() []string { names := frontend.Registered(); sort.Strings(names); return names }
 
 // Language returns the selected adapter, or an empty string for other documents.
-func Language(name string) string { return language.Detect(name) }
+func Language(name string) string { return frontend.Detect(name) }
 
 type Capability struct {
 	// Documentation reports support for declaration documentation. Language-specific

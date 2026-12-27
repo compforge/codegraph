@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
-	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 )
 
 // +case=A process with only the analyzed artifact reconstructs the original

@@ -9,9 +9,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/analysis/dependency"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 )
 
 func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Options) []byte {

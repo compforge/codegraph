@@ -9,9 +9,9 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/frontend"
 )
 
 // compilation owns one analysis attempt for Build or Compile.
@@ -75,7 +75,7 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	scope := ir.NewBuildScope(c.files)
 	scope.Resolution = c.resolution.WithGoModule(c.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
-	prepared, issues := language.Prepare(scope, plan)
+	prepared, issues := frontend.Prepare(scope, plan)
 	scope = prepared.Scope
 	for _, p := range report.Documents {
 		f := scope.Files[p]

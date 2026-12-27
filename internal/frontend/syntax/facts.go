@@ -1,6 +1,6 @@
 package syntax
 
-import "github.com/compforge/codegraph/internal/ir"
+import "github.com/compforge/codegraph/internal/compiler/ir"
 
 type Span = ir.Span
 type Declaration = ir.Declaration

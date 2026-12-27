@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/pass/pipeline"
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 )
 
 const checkpointMagic = "CodeGraph Before Call Resolution\x00\x04"

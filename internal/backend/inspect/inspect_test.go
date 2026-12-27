@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
-	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 

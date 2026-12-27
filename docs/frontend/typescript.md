@@ -23,16 +23,16 @@ class Store {
 
 ## SDK 的三个层次
 
-1. **Parser** 按文档生成 AST。[提取器](../../internal/language/adapters/ecmascript/extract.go)给两个签名和一个实现分别登记名称、声明范围、参数作用域和引用。
-2. **Binder** 提供同一文件里的符号归属。[单文件投影](../../internal/language/adapters/ecmascript/syntax.go)按符号检查声明组。
+1. **Parser** 按文档生成 AST。[提取器](../../internal/frontend/ecmascript/extract.go)给两个签名和一个实现分别登记名称、声明范围、参数作用域和引用。
+2. **Binder** 提供同一文件里的符号归属。[单文件投影](../../internal/frontend/ecmascript/syntax.go)按符号检查声明组。
    相同的拼写可能来自另一个类、静态侧或实例侧，不能单独证明它们共用实现。
 3. **Program 与 checker** 结合项目输入在使用位置回答名称、类型、签名和成员问题。
-   [虚拟项目](../../internal/language/adapters/ecmascript/tsprogram/provider.go)把已提供的仓内源码和依赖声明分别放在 `/src/` 与 `/node_modules/`，
+   [虚拟项目](../../internal/frontend/ecmascript/tsprogram/provider.go)把已提供的仓内源码和依赖声明分别放在 `/src/` 与 `/node_modules/`，
    再加入 SDK 自带的标准库。宿主只暴露本次输入。补入一份声明后，原来的 AST 位置可以得到不同的类型证据。
 
 ## 如何转换为 Compiler IR
 
-[重载检查](../../internal/language/adapters/ecmascript/tsprogram/member.go)要求同一类中的签名连续出现，最后只有一个方法体。
+[重载检查](../../internal/frontend/ecmascript/tsprogram/member.go)要求同一类中的签名连续出现，最后只有一个方法体。
 前端把实现序号放在 `Facts.DeclarationGroups` 首位，后面保留各签名的序号。[符号索引](../compiler/ir.md#声明与符号身份)由此得到一个逻辑符号、三个可导航声明。
 共享成员查找和方法名候选查找只把实现交给分派。接口里只有多个签名时，这条规则无法给出实现。
 
@@ -41,14 +41,14 @@ class Store {
 | `store.add("one")` | `Store.add` 的方法体 | checker 选中的签名返回 `Single`，可以继续选择 `inspect` |
 | `context.store.add(["two", "three"])` | 同一个方法体 | checker 选中的签名返回 `Batch`，可以继续选择 `flush` |
 
-[接收者适配](../../internal/language/adapters/ecmascript/receiver_evidence.go)把 SDK 给出的源码位置映射到本轮声明引用。
+[接收者适配](../../internal/frontend/ecmascript/receiver_evidence.go)把 SDK 给出的源码位置映射到本轮声明引用。
 类型空间、值空间和命名空间分别检查。例如 `import type` 可以解释注解，不能证明运行时构造调用。
-对于调用方提供的依赖，[外部声明检查](../../internal/language/adapters/ecmascript/tsprogram/ambient.go)可以确认来源，
+对于调用方提供的依赖，[外部声明检查](../../internal/frontend/ecmascript/tsprogram/ambient.go)可以确认来源，
 直接调用还要核对调用方式和签名。外部来源不会创建仓内声明节点。
 
 ## 如何参与 Pipeline
 
-[ECMAScript 计划](../../internal/language/adapters/ecmascript/adapter.go)同时服务 [JavaScript](javascript.md) 和 [TSX](tsx.md)。
+[ECMAScript 计划](../../internal/frontend/ecmascript/adapter.go)同时服务 [JavaScript](javascript.md) 和 [TSX](tsx.md)。
 `Prepare` 提交模块目标和导出，跨文件链接后由 `Link` 绑定导入与继承。
 `Bind` 先建立名称绑定，再按成员位置批量查询 checker，把结果写入选择和引用。
 `PrepareCalls` 准备写入、可达定义和接收者操作数。
@@ -60,8 +60,8 @@ class Store {
 可用 `DUMP_AFTER="call resolution"` 查看调用阶段的结果。
 
 重载到源码端点的选择属于 CodeGraph。检查 SDK 恢复行为时，可以单独构造含未知输入的 `Promise.all([missing, pending])`，
-对照固定元组的输入与输出槽位。[当前补充](../../internal/language/adapters/ecmascript/tsprogram/binding_input.go)只在选中内嵌元组重载并能独立确认槽位时使用，
-不推广到任意同名函数。若 SDK 能直接保留这些槽位，先用[参数测试](../../internal/pass/pipeline/arguments_test.go)验证再删除补充。
+对照固定元组的输入与输出槽位。[当前补充](../../internal/frontend/ecmascript/tsprogram/binding_input.go)只在选中内嵌元组重载并能独立确认槽位时使用，
+不推广到任意同名函数。若 SDK 能直接保留这些槽位，先用[参数测试](../../internal/compiler/pipeline/arguments_test.go)验证再删除补充。
 更多边界见[声明环境](#声明环境)和[静态分析的边界](../static-analysis-limits.md)。
 
 ## SDK 与语法节点
@@ -91,8 +91,8 @@ JavaScript、TypeScript 和 TSX 在 [inference](../compiler/pipeline.md#编译�
 TypeScript 和 TSX 的[方法契约](#方法契约)候选也进入这次查询。仅有方法候选时也会查询。
 `O1` 先按构建目标筛选读取位置，`O2` 覆盖全部候选。适配器把 SDK 选中的声明映射为
 共享 IR 的 `Selection`，供后续引用和调用绑定使用。只有接收者类型时，仍可通过已知的类层次或库模型查找成员。
-[tsgo](../../semantics/typescript/tsgo/provider.go) 负责冻结调用方配置，和内置适配器共用 [tsprogram](../../internal/language/adapters/ecmascript/tsprogram/provider.go) 对 `github.com/buke/typescript-go-internal/v7` 的封装。
-默认适配器在同一次查询里核对实际到达的[操作数](../../internal/language/adapters/ecmascript/tsprogram/projection.go)。
+[tsgo](../../semantics/typescript/tsgo/provider.go) 负责冻结调用方配置，和内置适配器共用 [tsprogram](../../internal/frontend/ecmascript/tsprogram/provider.go) 对 `github.com/buke/typescript-go-internal/v7` 的封装。
+默认适配器在同一次查询里核对实际到达的[操作数](../../internal/frontend/ecmascript/tsprogram/projection.go)。
 例如，`x.row` 在两个分支分别写入不同的工厂结果，`x.row.save()` 要在两个结果上各自核对 `save` 的声明。
 若任一路径缺少证据，适配器保留缺口。对写入后再调用的函数，须在实际调用位置核对参数及签名，才能用返回类型查找下一跳成员。
 例如 `job.run = save` 后，`job.run().id` 不能沿用旧方法的返回类型。`run` 的声明可供导航，`calls` 的目标由[到达的函数值](../compiler/analysis.md#属性中的函数值)确定。
@@ -119,7 +119,7 @@ Builder 接收配置时复制声明项目。每次有待查成员时，适配器
 解析冲突时仍由下述检查拒绝证据。配置推导的依赖保持 `Constrained`，不会因此升级为 `Exact`。
 [补料测试](../../semantics/typescript/tsgo/provider_test.go)覆盖缺清单、补入清单和同名包冲突。
 
-[编译器宿主](../../internal/language/adapters/ecmascript/tsprogram/program.go)使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
+[编译器宿主](../../internal/frontend/ecmascript/tsprogram/program.go)使用 strict、bundler 模块解析和内嵌 ES2023 声明，不读取工作区或启动 Node。
 [标准库事实](#标准库类型模型)从独立的空程序按需提取一次。项目查询按当前快照创建程序，补料或调用
 `SetInputs` 后，下次构建会重新查询。`O0` 或没有待查成员时跳过项目 checker。
 `tsconfig.json` 由 SDK 独立解析，只为输出路径映射提供事实，项目查询的编译选项保持固定。
@@ -374,7 +374,7 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 不同声明提供同名属性、键被重命名或键范围仍未确定时，不据此选择目标。
 这份证据只说明声明位置，无法保证运行时一定有值，也不用于推导写入或回调目标。
 
-默认适配器可为 `x.id` 保留多个[普通属性来源](../../internal/language/adapters/ecmascript/tsprogram/tscall_properties.go)。
+默认适配器可为 `x.id` 保留多个[普通属性来源](../../internal/frontend/ecmascript/tsprogram/tscall_properties.go)。
 各分支的 `id` 都须是不可调用且可定位的仓内属性。对于[含可选字段的联合类型](../../tests/cases/testdata/typescript/properties/union-origin/)，
 每个分支都显式声明了该字段时，读取会分别指向这些声明。按必选判别字段收窄后，只保留选中分支的声明。
 缺少字段的分支不能靠其他分支的同名声明补齐。写入 `x.id = value` 还要求每个属性都必选、可写且能接受 `value`。
@@ -491,7 +491,7 @@ TS 和 TSX 的 `catch` 接收保护体抛出的所有异常，参数受本地作
 假路径排除必选该属性的分支。可选属性在两边都可能出现。
 接口的继承链能完整解析时，`in` 和[条件类型](../compiler/analysis.md#联合类型筛选)都考虑继承属性。
 同一符号的多个接口声明可以共同提供完整属性表。若基接口无法解析、存在继承环或开放索引，
-[适配器](../../internal/language/adapters/ecmascript/tsprogram/guards.go)不能凭属性缺失排除该分支。
+[适配器](../../internal/frontend/ecmascript/tsprogram/guards.go)不能凭属性缺失排除该分支。
 在 `Meta & (Success | Failure)` 中，若只有 `Success` 提供该属性，真路径保留 `Meta & Success`。
 多个交叉项都可能提供该属性时，无法唯一确定来源。测试只接受静态字符串键，动态键不参与筛选。
 
@@ -505,7 +505,7 @@ TS 和 TSX 中，无注解的 `let` 可通过初始化和后续简单赋值获�
 `cache ??= load()` 的表达式结果合并缓存中已有的非空值和右侧结果。
 例如 `const [, row] = await Promise.all([other(), cache ??= load()])` 中，`row` 对应第二个输入位置。
 若缓存和新值的 Promise 载荷来自两个结构相容的类，checker 可能只保留其中一个类型。
-[适配器](../../internal/language/adapters/ecmascript/tsprogram/tuple_sources.go)分别核对缓存的非空值和新写入的值，
+[适配器](../../internal/frontend/ecmascript/tsprogram/tuple_sources.go)分别核对缓存的非空值和新写入的值，
 两者都能证明 `row` 上的方法调用时，才保留各自的目标。
 这里保留表达式的结果类型，后续独立读取仍遵循局部写入规则。
 其他复合赋值、跨函数改写和 `var` 提升不提供这项推导。
@@ -706,7 +706,7 @@ opts.Components = []codegraph.Component{{Root: "app", TypeScriptDeclarations: &e
 ```
 
 `Root` 限定可引入这些声明的 TS / TSX 文档目录，`.` 覆盖没有更深组件的路径。
-`NewBuilder` 和 `SetInputs` 交给[适配器](../../internal/language/adapters/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
+`NewBuilder` 和 `SetInputs` 交给[适配器](../../internal/frontend/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
 `MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
 显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
 
@@ -715,12 +715,12 @@ opts.Components = []codegraph.Component{{Root: "app", TypeScriptDeclarations: &e
 纯类型路径允许注解和 `typeof` 类型查询，不能据此推导运行时调用。来源冲突、名称缺失或无法枚举的外部星号导出
 保留诊断。见[转导出测试](../../tests/semantics/declaration_environment_test.go)。
 
-[适配器](../../internal/language/adapters/ecmascript/environment.go)按文档限制全局名和模块导出的可见范围。
+[适配器](../../internal/frontend/ecmascript/environment.go)按文档限制全局名和模块导出的可见范围。
 `Root: "app"` 包含 `app/view.tsx`，不包含 `application/view.tsx`。JS 文档不使用 TS 声明摘要。
-只传摘要时，[默认适配器](../../internal/language/adapters/ecmascript/tscall_summary.go)按需生成内存中的 `.d.ts`，让同一轮 checker 查询外部类型、属性、构造结果、函数和方法的参数及返回值。
+只传摘要时，[默认适配器](../../internal/frontend/ecmascript/tscall_summary.go)按需生成内存中的 `.d.ts`，让同一轮 checker 查询外部类型、属性、构造结果、函数和方法的参数及返回值。
 没有形参记录时，已知返回值仍可使用，不能据此断定调用只接受零个实参。转换和查询计入 `TypeSteps`。
 
-SDK 的路径映射对整个 Program 生效，无法按导入文件限定摘要。[编译器宿主](../../internal/language/adapters/ecmascript/tsprogram/program.go)在绑定前按文档和源码位置核对静态导入，只将获准的模块名指向私有声明。
+SDK 的路径映射对整个 Program 生效，无法按导入文件限定摘要。[编译器宿主](../../internal/frontend/ecmascript/tsprogram/program.go)在绑定前按文档和源码位置核对静态导入，只将获准的模块名指向私有声明。
 全局名还须有外部来源、没有词法遮蔽且与源码拼写一致。宿主只为独立引用和对应声明设置私有标识，保留属性名、对象简写的键、原始源码和字节位置。
 例如在 `Root: "app"` 下，`app/use.ts` 可使用 `tools` 的摘要，同名导入出现在 `other/use.ts` 或 `app/use.js` 时，不会取消前者的直接导入证据，也不会把摘要授予后两者。
 动态导入、命名空间绑定和星号转导出不提供这条证明。具名的纯类型转导出还要求本轮参与查询的文档都能使用该模块摘要。
@@ -807,16 +807,16 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 若 `source.send` 接收 `Row`，则 `select(source, "send").handle(x => x.save())` 中的 `x` 也接收 `Row`。
 生成器在工厂上记录 `indexedResult`，在方法形参与返回类型的唯一类型实参一致时记录 `receiverArgument`。
 默认适配器将这两项记录写成上面的索引访问和单参数接口。工厂结果类型含联合分支或另有 `receiverResults` 映射时，跳过这项转换。
-[checker](../../internal/language/adapters/ecmascript/tsprogram/callback.go)按调用位置实例化 `T[K]`，保留接收者已有的泛型绑定。
+[checker](../../internal/frontend/ecmascript/tsprogram/callback.go)按调用位置实例化 `T[K]`，保留接收者已有的泛型绑定。
 目标须为必选成员，具有唯一来源和单一调用签名。模块命名空间按导出值查找，字符串键本身不产生调用边。
 
 这条规则要求单一工厂签名、两个位置实参和不含转义的非空字符串键。也支持标准库
 `Extract<T[K], (...args: any[]) => any>` 对可调用成员的筛选。更窄的条件、展开、显式类型实参、
 动态键和缺少证明的成员不提供这条上下文。旧摘要缺少这两项信息时仍可读取，重新生成后才能启用推导。
 
-[默认适配器](../../internal/language/adapters/ecmascript/tscall_summary.go)支持的 `overloads` 记录包括参数数目有上限的非泛型重载组，以及返回第一个类型参数的单一泛型签名。
+[默认适配器](../../internal/frontend/ecmascript/tscall_summary.go)支持的 `overloads` 记录包括参数数目有上限的非泛型重载组，以及返回第一个类型参数的单一泛型签名。
 若另有非空的 `parameters` 记录、含 rest 参数或任一候选无法表示，整组跳过。未记录类型的参数按 `unknown` 处理。
-[调用点检查](../../internal/language/adapters/ecmascript/tsprogram/tscall_signatures.go)核对 checker 选中的声明、实参数量和可赋值性。
+[调用点检查](../../internal/frontend/ecmascript/tsprogram/tscall_signatures.go)核对 checker 选中的声明、实参数量和可赋值性。
 只要另一条签名也适用，就不采用该结果。交换声明顺序不能消除歧义。见[冲突与别名测试](../../tests/semantics/tscall_test.go)。
 
 - 重载返回类型不一致时，按实参数量筛选。若省略可选尾参时已有同一声明块内更早的签名接受完全相同的参数类型，
@@ -839,11 +839,11 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 
 ### 标准库类型模型
 
-[语义环境](../compiler/README.md#语义环境)与项目查询共用 [TypeScript Go SDK 宿主](../../internal/language/adapters/ecmascript/tsprogram/program.go)和编译选项。
-[适配器](../../internal/language/adapters/ecmascript/builtins.go)在空源文件上查询内嵌 ES2023 声明，进程内只缓存三类独立于项目的事实。
+[语义环境](../compiler/README.md#语义环境)与项目查询共用 [TypeScript Go SDK 宿主](../../internal/frontend/ecmascript/tsprogram/program.go)和编译选项。
+[适配器](../../internal/frontend/ecmascript/builtins.go)在空源文件上查询内嵌 ES2023 声明，进程内只缓存三类独立于项目的事实。
 
 - 全局名称所在的类型空间和值空间。比如 `Record` 可用于类型位置，调用 `Record()` 仍需要值绑定。
-- `Map`、`ReadonlyMap`、`Set`、`ReadonlySet` 各自的形参数量，用于[校验声明摘要](../../internal/language/adapters/ecmascript/declaration_types.go)。
+- `Map`、`ReadonlyMap`、`Set`、`ReadonlySet` 各自的形参数量，用于[校验声明摘要](../../internal/frontend/ecmascript/declaration_types.go)。
 - 仅提供接收者时，`string`、`number`、`boolean` 和 `?[]` 的必选具名成员以及成员是否为方法。`?[]` 表示元素类型未知的数组。
 
 项目 checker 按各自快照解析链式调用和重载，直接给出选中的声明或成员来源。
@@ -930,9 +930,9 @@ JS / TS / TSX 的方法调用与属性读取共用接收者范围。项目 check
 TS / TSX 分别记录显式类型关系和方法契约。具名基类与显式接口的 `extends` / `implements`
 在唯一语法绑定时为 `exact`，有多个候选时为 `constrained`。方法不匹配时仍保留这些类型关系。
 
-对类直接声明的方法，[层次查找](../../internal/language/adapters/ecmascript/method_contracts.go)
+对类直接声明的方法，[层次查找](../../internal/frontend/ecmascript/method_contracts.go)
 沿 `extends` 选择最近的同名基类方法，沿显式 `implements` 查找接口或其父接口的同名方法。
-[项目 checker](../../internal/language/adapters/ecmascript/tsprogram/contracts.go) 对每条子句上的实际类型查询成员，
+[项目 checker](../../internal/frontend/ecmascript/tsprogram/contracts.go) 对每条子句上的实际类型查询成员，
 按 TypeScript 可赋值规则比较实现和实例化后的签名，包括方法类型参数和推断返回值。
 例如 `Mid<T> extends Base<T[]>`，`Impl implements Mid<number>` 时，
 `Impl.take` 要满足 `Base<number[]>.take`，目标仍指向声明 `Base.take`。

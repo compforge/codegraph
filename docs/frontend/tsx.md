@@ -17,24 +17,24 @@ export function Page() { return <Badge title={label()} /> }
 
 ## SDK 如何选择语法
 
-[文件注册](../../internal/language/registry.go)把 `.tsx` 标记为 `tsx`，把 `.jsx` 交给 [JavaScript](javascript.md)。
+[文件注册](../../internal/frontend/registry.go)把 `.tsx` 标记为 `tsx`，把 `.jsx` 交给 [JavaScript](javascript.md)。
 二者与 [TypeScript](typescript.md) 共用编译单元，脚本种类仍按文件路径选择。
 例如泛型箭头函数的尖括号也可能被当成 JSX 的开始，`const id = <T,>(x: T) => x` 用逗号明确类型参数列表。
 
-[单文件提取器](../../internal/language/adapters/ecmascript/adapter.go)优先采用 TSX 解析结果。
+[单文件提取器](../../internal/frontend/ecmascript/adapter.go)优先采用 TSX 解析结果。
 如果 TSX 解析有语法诊断且时间预算尚有剩余，适配器会尝试普通 TS 语法，只有整份文件解析成功才采用备选树。
 这是局部输入的接纳策略。文档身份、原始字节和项目 checker 的文件路径保持不变。
 
 ## 如何转换为 Compiler IR
 
-[引用提取](../../internal/language/adapters/ecmascript/extract.go)分别记录标签标识符、属性表达式中的标识符及调用范围。
+[引用提取](../../internal/frontend/ecmascript/extract.go)分别记录标签标识符、属性表达式中的标识符及调用范围。
 `Badge` 的读取和 `label()` 的调用都由 `Page` 拥有。两处使用各有位置和目标，后端可以将它们汇总到同一对文档，同时保留两份证据。
 SDK 的 JSX 编译设置供语义检查使用，CodeGraph 不靠编译生成的运行时辅助调用补边。
 
 ## 如何参与 Pipeline
 
-[项目宿主](../../internal/language/adapters/ecmascript/tsprogram/program.go)在同一虚拟文件系统中提供 `.ts` 和 `.tsx` 源码。
-[ECMAScript 计划](../../internal/language/adapters/ecmascript/adapter.go)在 `Prepare` 提交模块和导出，在 `Link` 绑定导入与基类。
+[项目宿主](../../internal/frontend/ecmascript/tsprogram/program.go)在同一虚拟文件系统中提供 `.ts` 和 `.tsx` 源码。
+[ECMAScript 计划](../../internal/frontend/ecmascript/adapter.go)在 `Prepare` 提交模块和导出，在 `Link` 绑定导入与基类。
 `Bind` 分别为读取和被调用名称求证，`PrepareCalls` 和后续分派只处理已经提取的调用。
 标签属性中的显式调用也沿用这条路径。
 

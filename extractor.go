@@ -11,9 +11,8 @@ import (
 
 	"github.com/alitto/pond/v2"
 
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
-	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/internal/language"
 )
 
 // ExtractionOptions controls parser work independently of any graph snapshot.
@@ -193,7 +192,7 @@ func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ir.
 	var facts ir.Facts
 	if document.isLink() {
 		facts = documentFacts(document)
-	} else if language.Detect(document.Path) == "" {
+	} else if frontend.Detect(document.Path) == "" {
 		facts = frontend.DocumentOnly(document.Path, bytes.Clone(document.Content))
 		facts.Issues = append(facts.Issues, ir.Issue{Code: "unsupported_language", Message: "no language adapter for file", Subject: "document", Span: ir.Span{End: len(document.Content)}})
 	} else {

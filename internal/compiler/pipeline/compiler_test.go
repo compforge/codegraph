@@ -1,0 +1,369 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/frontend/adapters"
+)
+
+func fixedPasses(plan pass.Plan) func() pass.Plan {
+	return func() pass.Plan { return plan }
+}
+
+// +case=Structure-only compilation never initializes a language analysis.
+// +link=component://docs/compiler/pipeline.md
+func TestStructureWithoutAnalysis(t *testing.T) {
+	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
+	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
+	lookup := func(string) adapters.Adapter {
+		return adapters.Adapter{Passes: func() pass.Plan { t.Fatal("initialized analysis during O0"); return pass.Plan{} }}
+	}
+	input, _ := frontend.Registry(lookup).Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
+	g, err := config.compile(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Discovery != nil {
+		t.Fatal("allocated discovery inputs at O0")
+	}
+}
+
+// +case=Preparation applies the language rules even without call passes and
+// selects references in documents without a language plan.
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
+func TestDiscoveryWithoutCallPasses(t *testing.T) {
+	files := map[string]ir.Facts{
+		"a": {Path: "a", Language: "typed", References: []ir.Reference{{Name: "Item", Owner: -1}}},
+		"b": {Path: "b", Language: "plain", References: []ir.Reference{{Name: "value", Owner: -1}}},
+	}
+	rules := ir.DiscoveryRules{TypeOnlyDeclarations: true}
+	config := Config{
+		Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10},
+	}
+	lookup := func(language string) adapters.Adapter {
+		if language == "typed" {
+			return adapters.Adapter{Passes: fixedPasses(pass.Plan{DiscoveryRules: rules})}
+		}
+		return adapters.Adapter{}
+	}
+	input, _ := frontend.Registry(lookup).Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	g, err := config.Begin(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]ir.DiscoveryRules{"a": rules, "b": {}} {
+		in := g.Discovery[path]
+		if in == nil || in.Rules != want || len(in.References) != 1 || !in.References[0].Included || len(g.Uses[path]) != 0 {
+			t.Fatalf("%s: unexpected discovery inputs %+v", path, in)
+		}
+	}
+	if err := Finish(t.Context(), g, config.Limits); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Discovery) != 0 || len(g.Uses["a"]) != 1 || len(g.Uses["b"]) != 1 {
+		t.Fatal("discovery did not consume both documents")
+	}
+}
+
+type organizerFunc func(context.Context, ir.BuildScope) (ir.Organization, error)
+
+func (f organizerFunc) Organize(c context.Context, s ir.BuildScope) (ir.Organization, error) {
+	return f(c, s)
+}
+
+// A synthetic language participates through the same contracts as built-ins.
+// Its out-of-line member is visible to both languages after the receivers pass.
+func TestLanguageStagesAndSharedMembership(t *testing.T) {
+	files := map[string]ir.Facts{
+		"a.probe": {Path: "a.probe", Language: "alpha", Declarations: []ir.Declaration{
+			{Name: "N", Kind: "namespace", Parent: -1, Span: ir.Span{End: 30}}, {Name: "C", Kind: "class", Parent: 0, Span: ir.Span{Start: 2, End: 20}},
+		}},
+		"b.probe": {Path: "b.probe", Language: "beta", Declarations: []ir.Declaration{
+			{Name: "run", Kind: "method", Parent: -1, Receiver: "C"},
+		}},
+	}
+	owner, member := ir.DeclarationRef("a.probe", 1), ir.DeclarationRef("b.probe", 0)
+	var events []string
+	lookup := func(name string) adapters.Adapter {
+		run := func(id string) pass.Step {
+			return pass.Step{Name: id, Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+				events = append(events, id+":"+name)
+				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
+					t.Fatal("missing language scope or shared organization")
+				}
+				if id == "receivers" && name == "beta" {
+					g.Index.Add(ir.Edge{Source: owner, Target: member, Kind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
+				}
+				if id == "contracts" {
+					if got := g.Index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []ir.Ref{member}) {
+						t.Fatalf("receiver member unavailable: %v", got)
+					}
+				}
+				return nil
+			}}
+		}
+		passes := pass.Plan{
+			Prepare:      []pass.Step{run("prepare")},
+			Link:         []pass.Step{run("receivers")},
+			Bind:         []pass.Step{run("contracts"), run("custom " + name)},
+			PrepareCalls: []pass.Step{run("calls")},
+		}
+		return adapters.Adapter{
+			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
+				events = append(events, "organize:"+name)
+				p := s.Names[0]
+				key := "package:" + name
+				return ir.Organization{Entities: []ir.Entity{{Ref: ir.SyntheticRef(key), Kind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Path: p}}}, nil
+			}),
+			Passes: fixedPasses(passes),
+		}
+	}
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 20, 20, 100, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := model.Index
+	want := []string{
+		"organize:alpha", "organize:beta", "prepare:alpha", "prepare:beta",
+		"receivers:alpha", "receivers:beta", "contracts:alpha", "custom alpha:alpha",
+		"contracts:beta", "custom beta:beta", "calls:alpha", "calls:beta",
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("pass barriers: %v", events)
+	}
+	ns := ir.DeclarationRef("a.probe", 0)
+	if got := index.Namespace(ir.SyntheticRef("package:alpha")).Members("N"); !reflect.DeepEqual(got, []ir.Ref{ns}) {
+		t.Fatalf("declared namespace membership: %v", got)
+	}
+	if got := index.Namespace(ns).Members("C"); !reflect.DeepEqual(got, []ir.Ref{owner}) {
+		t.Fatalf("class membership: %v", got)
+	}
+	if len(index.Namespace(ir.DocumentRef("a.probe")).Members("N")) != 0 {
+		t.Fatal("source ownership became semantic containment")
+	}
+	methods := model.Hierarchy
+	found, err := methods.Lookup(context.Background(), []ir.BindingTarget{{Ref: owner, Confidence: ir.Exact}}, "run", func(ir.Ref) bool { return true }, 2)
+	if err != nil || len(found) != 1 || found[0].Ref != member {
+		t.Fatalf("method lookup did not use shared membership: %v %v", found, err)
+	}
+}
+
+func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
+	failure := errors.New("adapter failed")
+	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
+	for _, id := range []string{"organize", "prepare", "link", "bind", "calls", "cancel", "nodes", "edges"} {
+		t.Run(id, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			nodes, edges := 10, 10
+			expected := failure
+			if id == "nodes" {
+				nodes = 1
+				expected = ir.ErrEntityLimit
+			}
+			if id == "edges" {
+				edges = 0
+				expected = ir.ErrEdgeLimit
+			}
+			if id == "cancel" {
+				cancel()
+				expected = context.Canceled
+			}
+			lookup := func(string) adapters.Adapter {
+				fail := []pass.Step{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
+				plan := map[string]pass.Plan{
+					"prepare": {Prepare: fail},
+					"link":    {Link: fail},
+					"bind":    {Bind: fail},
+					"calls":   {PrepareCalls: fail},
+				}[id]
+				return adapters.Adapter{
+					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
+						if id == "organize" {
+							return ir.Organization{}, failure
+						}
+						return ir.Organization{}, nil
+					}),
+					Passes: fixedPasses(plan),
+				}
+			}
+			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
+			if id == "bind" && (err == nil || !strings.Contains(err.Error(), "binding and inference: probe step: probe: adapter failed")) {
+				t.Fatalf("missing phase, pass or language context: %v", err)
+			}
+			if index != nil || !errors.Is(err, expected) {
+				t.Fatalf("index=%v error=%v want=%v", index, err, expected)
+			}
+		})
+	}
+}
+
+// +case=`A declared namespace may be the semantic root; its members can be registered by a later language batch`
+func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
+	files := map[string]ir.Facts{
+		"a.probe": {Path: "a.probe", Language: "alpha", Declarations: []ir.Declaration{
+			{Name: "N", Kind: "namespace", Parent: -1, Span: ir.Span{End: 30}},
+			{Name: "C", Kind: "class", Parent: -1},
+		}},
+		"b.probe": {Path: "b.probe", Language: "beta"},
+	}
+	root, child := ir.DeclarationRef("a.probe", 0), ir.SyntheticRef("module:b")
+	lookup := func(name string) adapters.Adapter {
+		return adapters.Adapter{Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
+			if name == "alpha" {
+				return ir.Organization{Roots: map[string]ir.Ref{"a.probe": root}, Edges: []ir.Edge{
+					{Source: root, Target: child, Kind: "contains", Path: "a.probe"},
+				}}, nil
+			}
+			return ir.Organization{Entities: []ir.Entity{{Ref: child, Kind: "Module", Name: "B", Language: name}}, Roots: map[string]ir.Ref{"b.probe": child}, Edges: []ir.Edge{
+				{Source: ir.DocumentRef("b.probe"), Target: child, Kind: "declares", Path: "b.probe"},
+			}}, nil
+		})}
+	}
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 5, 9, 100, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := model.Index
+	if len(index.Entities) != 5 {
+		t.Fatalf("namespace view duplicated entities: %v", index.Entities)
+	}
+	ns := index.Namespace(root)
+	if !reflect.DeepEqual(ns.Members("C"), []ir.Ref{ir.DeclarationRef("a.probe", 1)}) || !reflect.DeepEqual(ns.Members("B"), []ir.Ref{child}) {
+		t.Fatalf("declared and synthetic members diverged: %v %v", ns.Members("C"), ns.Members("B"))
+	}
+	if len(ns.Members("N")) != 0 {
+		t.Fatal("semantic root contains itself")
+	}
+	if contributions := ns.Contributions(); len(contributions) != 1 || contributions[0].Path != "a.probe" {
+		t.Fatalf("lost declared namespace provenance: %v", contributions)
+	}
+	if len(index.Namespace(child).Contributions()) != 1 || len(index.Namespace(child).Members("C")) != 0 {
+		t.Fatal("empty module inherited ancestor members")
+	}
+	roots := map[ir.Ref]ir.Ref{}
+	for _, e := range index.Edges {
+		if e.Kind == "in_namespace" {
+			roots[e.Source] = e.Target
+		}
+		if e.Kind == "contains" && e.Source.IsDocument() {
+			t.Fatal("source material became a member owner")
+		}
+	}
+	if roots[ir.DocumentRef("a.probe")] != root || roots[ir.DocumentRef("b.probe")] != child {
+		t.Fatal("document roots not published", roots)
+	}
+}
+
+func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
+	files := map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}, "b": {Path: "b", Language: "fixture"}}
+	imports := func(_ context.Context, g *ir.Graph, _ []string, limit int) error {
+		if limit < 2 {
+			return ir.ErrEvidenceLimit
+		}
+		e := ir.Edge{Source: ir.DocumentRef("a"), Target: ir.DocumentRef("b"), Kind: "imports", Path: "a", Basis: "first", Confidence: "constrained"}
+		other := e
+		other.Basis = "second"
+		return g.RecordRelations([]ir.Edge{e, other}, nil, nil)
+	}
+	checks := 0
+	check := func(_ context.Context, _ *ir.Graph, _ []string, limit int) error {
+		checks++
+		if limit != 0 {
+			t.Fatalf("stale evidence allowance %d", limit)
+		}
+		return nil
+	}
+	lookup := func(string) adapters.Adapter {
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Link: []pass.Step{
+			{Name: "imports", Run: imports},
+			{Name: "check allowance", Run: check},
+		}})}
+	}
+	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 2, lookup)
+	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
+		t.Fatal(model, err)
+	}
+	if _, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 1, lookup); err == nil {
+		t.Fatal("evidence budget ignored")
+	}
+	if checks != 1 {
+		t.Fatalf("expected the second step only on success, ran %d times", checks)
+	}
+}
+
+// +case=A language can consume facts from other languages without running any binding pass.
+// +link=component://docs/compiler/README.md
+func TestCallPreparationOnlyAdapter(t *testing.T) {
+	files := map[string]ir.Facts{
+		"a": {Path: "a", Language: "consumer"},
+		"b": {Path: "b", Language: "producer"},
+	}
+	source, target := ir.DocumentRef("b"), ir.DocumentRef("a")
+	var observed bool
+	lookup := func(language string) adapters.Adapter {
+		if language == "producer" {
+			return adapters.Adapter{Passes: fixedPasses(pass.Plan{Link: []pass.Step{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+				g.Index.Add(ir.Edge{Source: source, Target: target, Kind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
+				return nil
+			}}}})}
+		}
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{PrepareCalls: []pass.Step{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
+			return nil
+		}}}})}
+	}
+	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files), 5, 5, 5, lookup); err != nil || !observed {
+		t.Fatalf("observed=%v err=%v", observed, err)
+	}
+}
+
+func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup frontend.Registry) (*ir.Graph, error) {
+	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}}
+	input, _ := lookup.Prepare(scope, ir.AnalysisPlan{})
+	return config.compile(ctx, input)
+}
+
+func (a Config) compile(ctx context.Context, input pass.Input) (*ir.Graph, error) {
+	g, err := a.Begin(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	return g, Finish(ctx, g, a.Limits)
+}
+
+// +case=An adapter can compose module lookup and argument binding without
+// registering a language in the pipeline. A consumer cannot precede lookup.
+// +link=component://docs/compiler/pipeline.md#编译顺序
+func TestCallOperationComposition(t *testing.T) {
+	scope := ir.NewBuildScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
+	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
+	registry := frontend.Registry(func(string) adapters.Adapter {
+		return adapters.Adapter{Passes: fixedPasses(pass.Plan{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}
+	})
+	input, _ := registry.Prepare(scope, ir.AnalysisPlan{})
+	g, err := config.Begin(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.CallInputs.Plans) != 1 || !reflect.DeepEqual(g.CallInputs.Plans[0].Operations, input.Units[0].Passes.Calls) {
+		t.Fatalf("call plans=%v", g.CallInputs.Plans)
+	}
+	if err := Finish(t.Context(), g, config.Limits); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g.CallInputs, ir.CallInputs{}) {
+		t.Fatal("retained call inputs")
+	}
+	input.Units[0].Passes.Calls = []ir.CallOperation{ir.BindArguments}
+	if _, err := config.Begin(t.Context(), input); err == nil || !strings.Contains(err.Error(), "fixture") {
+		t.Fatalf("invalid plan error=%v", err)
+	}
+}

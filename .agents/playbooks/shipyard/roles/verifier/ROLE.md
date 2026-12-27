@@ -141,7 +141,7 @@ identical consumer source. Only the matching supplement should add `take`.
 The independent `ok` must remain in all three. The probe uses fresh builds.
 Run `TestTypeScriptContractSupplement` in `./tests/semantics` for incremental
 builds and supporting document and directory edges, and
-`TestTypeScriptContractBatch` in `./internal/pass/pipeline` for a custom
+`TestTypeScriptContractBatch` in `./internal/compiler/pipeline` for a custom
 provider's ordinary reads, omissions and wrong targets.
 
 ### TypeScript callable values
