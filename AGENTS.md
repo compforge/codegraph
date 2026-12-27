@@ -127,8 +127,9 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
 
 ## 验证与版本
 
-1. 在 `internal` 验证中间事实与阶段顺序，在 [tests/cases](docs/verifier/cases.md) 用最小源码项目验证语言行为。
-   运行 `make test-cases CASE=go/calls` 可聚焦单项能力。需要多次构建、补料或预算控制时，在 [tests/semantics](tests/semantics) 编写公共 API 测试。
+1. 每次新增或修复语言能力，都要在 [tests/cases](docs/verifier/cases.md#添加案例) 新增或扩展一个可读的最小示例，直接断言预期行为。
+   用 `make test-cases CASE=go/calls` 等命令运行相关案例。在 `internal` 验证中间事实与阶段顺序，
+   在 [tests/semantics](tests/semantics) 补充源码位置、多次构建、补料或预算控制等公共 API 断言。
    语言能力变化同步更新注册声明与契约测试，区分 grammar、声明提取和引用绑定。
 2. 根包验证公共模型、补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
 3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。

@@ -420,9 +420,9 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 即使 `seat` 是可选属性，`ticket.zone` 和 `ticket["seat"]` 也能指向 `Ticket` 中的声明。
 若条件允许接收者为空，或后续写入使原先的收窄失效，则不能沿用该结论。
 当去掉空值后仍有多个对象类型时，[可选标签](../../tests/semantics/typescript_filtering_test.go)无法单独证明某一分支。
-若先用必选标签 `entry.kind` 选定 `Detail`，再判断 `entry.note ? [entry.note] : []`，
-checker 在条件和分支中都给出同一个 `Detail`。两处读取都指向 `Detail.note`，
-即使 `note` 本身可选。这条规则只确定属性声明，不证明属性值可调用。
+[重复读取可选字段的案例](../../tests/cases/testdata/typescript/properties/variant-field/)先用必选标签 `entry.kind` 选定 `Detail`。
+在 `entry["note"] ? [entry.note] : []` 中，checker 在条件和分支中都给出同一个 `Detail`。
+即使 `note` 可选，两处读取也都指向 `Detail.note`。这条规则只确定属性声明，不证明属性值可调用。
 
 以下保留历史设计和回归目标。
 
