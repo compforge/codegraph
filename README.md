@@ -166,5 +166,6 @@ The topic guides are in Chinese.
 | Distinguish dynamic access from missing inputs and analysis gaps | [Limits of static analysis](docs/static-analysis-limits.md) · [Diagnostics](docs/build.md#诊断分类) |
 | Check language coverage or configure file references for a library | [Languages](docs/languages.md) · [Resources](docs/resources.md) |
 | Trace a method call | [Compiler overview](docs/compiler.md) · [Frontend](docs/frontend.md) · [Semantic analysis](docs/analysis.md) · [Backend](docs/backend.md) |
+| Trace SDK facts through the compiler IR and pipeline | [Go](docs/go.md) · [Python](docs/python.md) · [JavaScript](docs/javascript.md) · [TypeScript](docs/typescript.md) · [TSX](docs/tsx.md) |
 | Add a pass or a language adapter | [IR](docs/ir.md) · [Passes and pipeline](docs/pass.md) · [Language adapters](docs/languages.md#语言接入) · [Contributor guide](AGENTS.md) |
 | Measure cross-file binding accuracy and dependency retention | [Evaluation](docs/corpus.md) · [Python](docs/corpus/python.md) · [TypeScript](docs/corpus/typescript.md) |

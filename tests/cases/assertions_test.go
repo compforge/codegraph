@@ -3,6 +3,7 @@ package cases_test
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,7 +43,17 @@ func symbol(t *testing.T, g *cg.Graph, name string) cg.Node {
 	if file == "" || qualified == "" {
 		t.Fatalf("expected path#qualifiedName, got %q", name)
 	}
+	file, line, located := strings.Cut(file, ":")
 	nodes := g.Find(file, "", qualified)
+	if located {
+		number, err := strconv.Atoi(line)
+		if err != nil || number < 1 {
+			t.Fatalf("%s: expected a positive declaration line", name)
+		}
+		nodes = slices.DeleteFunc(nodes, func(n cg.Node) bool {
+			return n.NameLocation == nil || n.NameLocation.Line != number
+		})
+	}
 	if len(nodes) != 1 {
 		t.Fatalf("%s: expected one declaration, got %d", name, len(nodes))
 	}

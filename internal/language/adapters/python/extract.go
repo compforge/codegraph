@@ -102,11 +102,6 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 		if prefix := decoratorsOf(body[0]); len(prefix) > 0 {
 			first = d.decoratorSpan(prefix[0])
 		}
-		if expr, ok := body[0].(*ast.ExprStmt); ok {
-			if _, ok := expr.Value.(*ast.Constant); ok {
-				first = d.literal(first)
-			}
-		}
 	}
 	if len(body) > 0 && first.Start >= s.NameSpan.End && first.Start < s.End {
 		header := bytes.TrimSpace(d.f.Source[s.Start:first.Start])
@@ -592,7 +587,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		return e
 	case *ast.Attribute:
 		e.Kind, e.Text = "attribute", n.Attr
-		receiver := d.memberReceiver(n.Value, &e.Span)
+		receiver := d.span(n.Value.Position())
 		if root, ok := n.Value.(*ast.Name); ok {
 			valueFlow(d.f).Values[receiver] = ir.ValueExpr{Op: ir.ValueName, Name: root.Id}
 		}
@@ -613,7 +608,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		case *ast.Attribute:
 			c.Name = fn.Attr
 			c.NameSpan.Start = max(at.Start, at.End-len(fn.Attr))
-			c.Receiver = d.text(d.memberReceiver(fn.Value, &e.Span))
+			c.Receiver = d.text(d.span(fn.Value.Position()))
 			if _, simple := fn.Value.(*ast.Name); !simple {
 				c.Targets = []ir.CallTarget{{Kind: "method", Name: c.Name, Basis: "receiver_binding"}}
 			}
@@ -657,7 +652,6 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.List:
 		e.Kind = "list"
 	case *ast.Constant:
-		e.Span = d.literal(e.Span)
 		e.Kind = "integer"
 		switch v := n.Value.(type) {
 		case nil:

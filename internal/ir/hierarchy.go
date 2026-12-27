@@ -92,7 +92,7 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 		// of the entire symbol, including bases declared in a different part.
 		for _, part := range symbol.Declarations {
 			for _, target := range h.index.Namespace(part).Members(name) {
-				if !target.IsDeclaration() || !eligible(target) {
+				if !target.IsDeclaration() || h.index.IsOverloadSignature(target) || !eligible(target) {
 					continue
 				}
 				found = true

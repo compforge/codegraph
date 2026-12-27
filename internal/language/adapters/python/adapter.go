@@ -6,6 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamnd/gopy/ast"
+	"github.com/tamnd/gopy/parser"
+
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/analysis/types"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
@@ -26,15 +29,13 @@ func Extract(ctx context.Context, f Facts, timeout time.Duration) (Facts, error)
 		return f, context.DeadlineExceeded
 	}
 	start := time.Now()
-	// Gopy file mode expects a final NEWLINE even for a partial buffer.
-	source := string(f.Source)
-	if !strings.HasSuffix(source, "\n") {
-		source += "\n"
-	}
-	mod, err := parseModule(source, f.Path)
+	// Use the same byte input as the token pass. Gopy handles the BOM
+	// and supplies a final newline in file mode.
+	node, err := parser.ParseBytes(f.Source, f.Path, parser.ModeFile)
 	if err != nil {
 		return f, fmt.Errorf("parse %s: %w", f.Path, err)
 	}
+	mod := node.(*ast.Module)
 	d := Dialect{f: &f, layout: ir.NewScopeFacts(len(f.Source)), blocks: compileScopes(f, mod), scopes: compilerScopes{}, namedValues: map[Span]Span{}}
 	f.MemberReceivers = map[Span]Span{}
 	d.tokens()

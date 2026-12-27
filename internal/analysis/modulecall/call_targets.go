@@ -77,7 +77,11 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 				// A signature or an unrelated object literal cannot supply
 				// an implementation by spelling alone.
 				if d.Kind == "method" && d.Name == hint.Name && d.Parent >= 0 && f.Declarations[d.Parent].Kind == "class" && !binding.IsStatic(f, d) {
-					target := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ir.SourceRef(f.Path, i), Confidence: ir.Speculative}}
+					ref := ir.SourceRef(f.Path, i)
+					if g.Index.IsOverloadSignature(ref) {
+						continue
+					}
+					target := ir.MethodTarget{BindingTarget: ir.BindingTarget{Ref: ref, Confidence: ir.Speculative}}
 					if err := offer(target); err != nil {
 						return err
 					}

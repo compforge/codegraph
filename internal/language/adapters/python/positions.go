@@ -16,14 +16,13 @@ import (
 // must index the original document, including a BOM and CRLF pairs.
 // +link=component://docs/frontend.md#语法事实与语言规则
 type sourcePositions struct {
-	bom          int
-	crlf         []int
-	lines        []int
-	tokenEnds    []int
-	names        []Span
-	stringsByEnd map[int]Span
-	markers      map[int][]ir.Comment
-	decorators   map[int]int
+	bom        int
+	crlf       []int
+	lines      []int
+	tokenEnds  []int
+	names      []Span
+	markers    map[int][]ir.Comment
+	decorators map[int]int
 }
 
 func (s *sourcePositions) original(offset int) int {
@@ -40,18 +39,12 @@ func (d *Dialect) tokens() {
 			d.crlf = append(d.crlf, i-d.bom-len(d.crlf))
 		}
 	}
-	d.stringsByEnd = map[int]Span{}
 	d.markers = map[int][]ir.Comment{}
 	d.decorators = map[int]int{}
-	var literal Span
-	it := lexer.FromString(string(src), lexer.ModeFile)
+	it := lexer.FromBytes(src, lexer.ModeFile)
 	it.SetExtraTokens(true)
 	for {
 		t := it.Get()
-		// Adjacent string tokens form one literal, even across a continued line.
-		if t.Kind != token.STRING && t.Kind != token.NL && t.Kind != token.COMMENT {
-			literal = Span{}
-		}
 		switch t.Kind {
 		case token.ENDMARKER, token.ERRORTOKEN:
 			return
@@ -66,6 +59,11 @@ func (d *Dialect) tokens() {
 		for len(d.lines) < t.End.Line {
 			d.lines = append(d.lines, 0)
 		}
+		// A multiline docstring may be the first token after indentation.
+		// No preceding code token then supplies its opening line's offset.
+		if t.Start.Line > 0 && t.Start.Line < t.End.Line {
+			d.lines[t.Start.Line-1] = t.StartOffset - t.Start.Col
+		}
 		start := t.EndOffset - t.End.Col
 		d.lines[t.End.Line-1] = start
 		// +why=A single-line suite can end at column zero of the next
@@ -77,11 +75,10 @@ func (d *Dialect) tokens() {
 		if at.End > len(src) {
 			continue
 		}
-		// Gopy emits punctuation as OP before the parser classifies it.
-		if t.Kind == token.OP && string(t.Bytes) == ";" {
+		if t.Kind == token.SEMI {
 			continue
 		}
-		decorator := t.Kind == token.OP && string(t.Bytes) == "@"
+		decorator := t.Kind == token.AT
 		if decorator || t.Kind == token.COMMENT {
 			if from := d.original(start); from >= 0 && from <= at.Start && len(bytes.TrimSpace(src[from:at.Start])) == 0 {
 				if decorator {
@@ -96,13 +93,6 @@ func (d *Dialect) tokens() {
 		}
 		if t.Kind == token.NAME {
 			d.names = append(d.names, at)
-		}
-		if t.Kind == token.STRING {
-			if literal.End == 0 {
-				literal.Start = at.Start
-			}
-			literal.End = at.End
-			d.stringsByEnd[at.End] = literal
 		}
 		// Only the last code token on each line can end a suite.
 		if n := len(d.tokenEnds); n > 0 && d.tokenEnds[n-1] > d.original(start) {
@@ -161,26 +151,4 @@ func (d *Dialect) decoratorSpan(e ast.Expr) Span {
 		at.Start = prefix
 	}
 	return at
-}
-
-func (d *Dialect) literal(at Span) Span {
-	if s, ok := d.stringsByEnd[at.End]; ok {
-		return s
-	}
-	return at
-}
-
-// +tmp:text=`Gopy v0.12.3 can propagate a string's line-one start into an attribute and its call.`,until=`Gopy preserves string receiver start lines`
-// +link=component://docs/frontend.md#语法事实与语言规则
-func (d *Dialect) memberReceiver(node ast.Expr, enclosing *Span) Span {
-	at := d.span(node.Position())
-	if _, ok := node.(*ast.Constant); !ok {
-		return at
-	}
-	receiver := d.literal(at)
-	// Parentheses can give the enclosing expression its own start.
-	if enclosing.Start == at.Start {
-		enclosing.Start = receiver.Start
-	}
-	return receiver
 }

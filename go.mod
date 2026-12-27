@@ -7,7 +7,7 @@ require (
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/buke/typescript-go-internal/v7 v7.1.2
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/tamnd/gopy v0.12.3
+	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50
 	golang.org/x/mod v0.43.0
 )
 

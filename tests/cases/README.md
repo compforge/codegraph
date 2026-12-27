@@ -52,7 +52,7 @@ confidence = "constrained"
 
 ## 断言范围
 
-- `[[symbols]]` 的 `name` 使用 `文件相对路径#限定名`，`kind` 使用公共节点类型，如 `Method`。所有符号引用必须唯一定位一份声明。
+- `[[symbols]]` 的 `name` 使用 `文件相对路径#限定名`，`kind` 使用公共节点类型，如 `Method`。所有符号引用必须唯一定位一份声明。同名声明可用名称所在的行号区分，例如[方法重载](testdata/typescript/calls/method-overloads/)中的 `api/store.ts:4#Store.add`。
 - `[[relations]]` 用 `source` 和 `kind` 选定一个来源声明的一种直接依赖，如 `calls` 或 `reads`。列全该组的所有表达式及各自的目标。遗漏、重复、多余目标都会失败。其他组不受约束。
 - `expression` 按关系位置对应的源码原文匹配。调用包含实参列表，属性读取通常只写属性名。同组内用不同表达式区分位置，重复的相同写法可拆到不同函数。`targets = []` 断言此处没有目标，见 [implements](testdata/typescript/calls/implements/)。
 - 可选的 `basis` 要求每条命中关系恰有一条对应依据，`confidence` 检查关系的置信度。见 [Go 方法值](testdata/go/calls/method-values/)。

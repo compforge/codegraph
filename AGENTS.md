@@ -51,8 +51,9 @@ Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts
 | 声明依赖如何支持文件、目录或组织查询 | [三层图](docs/graph.md) · [命名空间](docs/namespaces.md) · [资源引用](docs/resources.md) |
 | 如何核对消费者看到的结果 | [查询与回查](docs/query.md) · [真实仓库评测](docs/corpus.md) |
 
-定位到语义分析缺口后，按[如何扩展语义分析能力](docs/compiler.md#如何扩展语义分析能力)依次检查
-IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language Adapter 的语言规则和已有实现的覆盖范围。
+新增或修复 case 时，按[缺口定位步骤](docs/compiler.md#如何扩展语义分析能力)对照 SDK 原始结果、适配后的 Facts、阶段 IR 和图上的目标。
+说明最早缺失的事实和对应证据，区分 SDK 能力、适配遗漏、IR 表达、共享分析、Pipeline 时序与发布问题。
+Frontend 尽量只适配 SDK。能在 SDK 独立复现的问题先核对上游，新增或移除补充逻辑时同步更新[语言专题](docs/languages.md#语言专题)。
 
 ## 开发约定
 

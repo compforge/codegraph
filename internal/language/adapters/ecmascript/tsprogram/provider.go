@@ -729,6 +729,12 @@ func sourceMember(c *checker.Checker, t *checker.Type, recv *ast.Node, roots []*
 	if len(roots) == 0 {
 		return pkg.ReceiverType{}, false
 	}
+	if len(roots) == 1 && len(roots[0].Declarations()) > 1 {
+		if body := OverloadImplementation(roots[0]); body != nil {
+			return sourceMemberDeclaration(c, t, recv, body)
+		}
+		return pkg.ReceiverType{}, false
+	}
 	var d *ast.Node
 	for _, root := range roots {
 		if len(root.Declarations()) != 1 || root.Flags()&ast.SymbolFlagsOptional != 0 || d != nil && d != root.Declarations()[0] {

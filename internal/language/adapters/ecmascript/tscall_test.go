@@ -1,6 +1,7 @@
 package ecmascript
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,5 +214,31 @@ use(Inner, Types)`
 	}
 	if fields != 1 {
 		t.Fatal(f.Declarations)
+	}
+}
+
+// +case=Only a contiguous group with one implementation has a dispatch
+// anchor. Static and instance overloads have independent SDK symbols.
+// +link=component://docs/ir.md#声明与符号身份
+func TestMethodOverloadGroups(t *testing.T) {
+	const src = `class Store {
+  add(x: string): void
+  add(x: number): void
+  add(x: string | number) {}
+  static add(x: string): void
+  static add(x: string) {}
+}
+class Duplicate { run(): void; run() {} run() {} }
+class Split { run(): void; other() {} run() {} }
+class Mixed { private run(): void; run() {} }
+declare class Ambient { run(): void; run(x: number): void }
+interface Contract { run(): void; run(x: number): void }`
+	f, err := Extract(t.Context(), Facts{Path: "store.ts", Source: []byte(src)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := f.DeclarationGroups
+	if len(groups) != 2 || !slices.Equal(groups[0], []int{3, 1, 2}) || !slices.Equal(groups[1], []int{5, 4}) {
+		t.Fatalf("unexpected method groups: %v", groups)
 	}
 }

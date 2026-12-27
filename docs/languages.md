@@ -3,6 +3,19 @@
 本篇说明语言适配器能从已提供源码中建立哪些证据，以及哪些行为仍缺少静态依据。
 组织身份见 [命名空间组织](namespaces.md)，接入新语言见[适配器契约](#语言接入)和[语言 Pass 登记](pass.md#语言如何选择-pass)。
 
+## 语言专题
+
+各篇从一个源码案例出发，说明 SDK 提供的事实、向 [Compiler IR](ir.md) 的转换、[Compiler Pipeline](pass.md) 中的使用位置和 CodeGraph 补充的分析。
+新增 case 时按[缺口定位步骤](compiler.md#如何扩展语义分析能力)核对各层证据。
+
+| 入口 | SDK | 案例 |
+|---|---|---|
+| [Go](go.md) | `go/parser`、`go/ast`、`go/types` | 直接调用、方法值和方法表达式 |
+| [Python](python.md) | Gopy parser、lexer、symtable | 名称遮蔽、模式捕获和多继承 |
+| [JavaScript](javascript.md) | TypeScript Go SDK 的 JS 解析及项目检查 | 转导出、函数值读取和调用 |
+| [TypeScript](typescript.md) | TypeScript Go SDK 的 binder 和 checker | 重载签名、唯一实现与返回类型 |
+| [TSX](tsx.md) | 同一 SDK 的 TSX 解析及项目检查 | 组件读取和属性表达式中的调用 |
+
 ## 查询能力
 
 自 1.14.4 起，源码前端只支持 Go、Python 和 TypeScript 系列（含 TSX、JavaScript）。
@@ -271,9 +284,8 @@ import 指向 Module / Package，from-import 与 alias 可连接已加载声明�
 离开这些区域时保守处理可能改写的名称。分析器不推断模式穷尽性、动态匹配协议或上下文管理器抑制异常的结果。
 见[控制流与捕获回归](../tests/semantics/python_sdk_flow_test.go)。
 
-Gopy v0.12.3 生成的 `MatchMapping` 和 `MatchClass` 会丢失部分嵌套模式。
-[适配器](../internal/language/adapters/python/patterns.go)从同一次解析的缓存中恢复映射项、类关键字项和可核对的 `|` 分支。
-当上游 AST 完整保留这些子模式和分组时即可移除此处理。
+Gopy 在文件模式下直接生成映射项、类关键字项和 `|` 分支。[Python 适配器](python.md)使用同一份字节输入提取 AST 和 token，
+在构建符号表前保留原始子模式，按源码位置绑定捕获名。
 延迟执行的函数体不根据定义位置推断外层写入的先后顺序。
 模块作用域里的普通绑定也能用于注解，例如 `T = TypeVar('T')` 经包转导出后，`value: T` 仍指向原声明。
 `from . import name` / `from .. import name` 保留相对包锚点，可沿已提供的包 initializer 转导出绑定。
@@ -1056,6 +1068,15 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 项目 checker 按各自快照解析链式调用和重载，直接给出选中的声明或成员来源。
 例如 [DataView、TypedArray 和 TypeError 的测试](../semantics/typescript/tsgo/provider_test.go)区分内建属性和方法。
 缓存不持有项目源码、SDK 符号或 checker 实例。默认环境不加载 DOM、Node.js 或第三方类型包。
+
+#### 类方法重载
+
+[方法重载示例](../tests/cases/testdata/typescript/calls/method-overloads/)中，`store.add("one")` 返回 `Single`，
+`context.store.add(["two", "three"])` 返回 `Batch`。checker 用各次调用选中的签名确定下一次成员访问的类型。
+两条 `calls` 边都指向 `Store.add` 的实现，签名仍可单独导航。
+
+前端根据 SDK 符号核对同一类内连续的签名和紧随其后的唯一方法体，组成[声明组](ir.md#声明与符号身份)。
+静态方法与实例方法分别处理。接口签名、环境声明和有多个实现的方法不能由这条规则确定调用目标。
 
 #### 回调的上下文类型
 

@@ -6,6 +6,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/internal/language/adapters/ecmascript/tsprogram"
 )
 
 // moduleSyntax lives for one extraction. Use SDK identities within the file
@@ -27,7 +28,7 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 	for i, d := range f.Declarations {
 		m.declarations[d.NameSpan] = i
 	}
-	var interfaces []*ast.Node
+	var interfaces, signatures []*ast.Node
 	var visit ast.Visitor
 	visit = func(n *ast.Node) bool {
 		switch n.Kind {
@@ -43,6 +44,10 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 			}
 		case ast.KindInterfaceDeclaration:
 			interfaces = append(interfaces, n)
+		case ast.KindMethodDeclaration:
+			if n.Body() == nil && ast.IsClassLike(n.Parent) {
+				signatures = append(signatures, n)
+			}
 		case ast.KindModuleDeclaration:
 			m.namespaces = append(m.namespaces, n)
 		}
@@ -52,15 +57,16 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 		return n.ForEachChild(visit)
 	}
 	m.file.ForEachChild(visit)
-	if len(interfaces) > 1 {
+	if len(interfaces) > 1 || len(signatures) > 0 {
+		binder.BindSourceFile(m.file)
 		m.mergeInterfaces(f, interfaces)
+		m.groupOverloads(f, signatures)
 	}
 }
 
 // +spec=Only the file binder can establish a shared interface symbol.
 // +link=component://docs/languages.md
 func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
-	binder.BindSourceFile(m.file)
 	seen := map[*ast.Symbol]bool{}
 	for _, n := range nodes {
 		s := n.Symbol()
@@ -77,6 +83,38 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 			}
 		}
 		if len(group) > 1 {
+			f.DeclarationGroups = append(f.DeclarationGroups, group)
+		}
+	}
+}
+
+// +spec=Anchor a method group at its implementation. Each overload
+// retains its own declaration, scope, and source dependencies.
+// +link=component://docs/ir.md#声明与符号身份
+func (m *moduleSyntax) groupOverloads(f *Facts, signatures []*ast.Node) {
+	for _, n := range signatures {
+		s := n.Symbol()
+		if s == nil || len(s.Declarations()) < 2 || s.Declarations()[0] != n {
+			continue
+		}
+		body := tsprogram.OverloadImplementation(s)
+		if body == nil {
+			continue
+		}
+		impl, ok := m.declarations[m.span(body.Name())]
+		if !ok {
+			continue
+		}
+		decls := s.Declarations()
+		group := []int{impl}
+		for _, d := range decls[:len(decls)-1] {
+			i, ok := m.declarations[m.span(d.Name())]
+			if !ok {
+				break
+			}
+			group = append(group, i)
+		}
+		if len(group) == len(decls) {
 			f.DeclarationGroups = append(f.DeclarationGroups, group)
 		}
 	}

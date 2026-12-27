@@ -1,4 +1,4 @@
-# Pass 与 Semantic Analysis Pipeline
+# Compiler Pipeline · Pass 与执行顺序
 
 [Pass](../internal/pass/pass.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
 单文件提取和能力查询独立于这套调度。语言适配器直接转换 SDK 已经提供的事实。
@@ -12,6 +12,32 @@
 
 编排 Pass 和设计 Pass 内的查询时，先满足事实依赖，再[优先获取低成本的证据](compiler.md#分析能力如何演进)。
 如果当前证据足以回答目标问题，就可以省去更昂贵的推导。
+
+## 按阶段定位缺口
+
+[Compiler IR](ir.md#什么时候需要扩展-ir)描述程序事实。[Pipeline](../internal/pass/pipeline/pipeline.go)规定哪些生产者在消费者之前完成。
+当相同材料下的单步查询有正确答案，完整构图却漏边时，要找出哪一步第一次读到了缺失、过早或过期的输入。
+
+以[方法重载案例](../tests/cases/testdata/typescript/calls/method-overloads/)为例，固定调用文档，分别查看两次阶段输出。
+
+```sh
+make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="binding and inference" DUMP_PATH=app/main.ts
+make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resolution" DUMP_PATH=app/main.ts
+```
+
+1. 在第一份输出中对照 `bind` 与 `select`。两次 `add` 都应选中实现 `Store.add[3]`，后续成员分别是 `Single.inspect` 和 `Batch.flush`。方括号内是该文件的声明序号，源码行号见 `case.toml`。
+2. 在第二份输出中核对调用候选。若成员正确而调用又多出两份签名，检查调用规则使用的候选来源。若规则单独运行已有正确结果，再核对其输入是否在当前阶段就绪。
+3. 若调用候选正确而公共边缺失，沿 `discover uses`、`roles`、`finalize dependencies` 检查到 [Backend](backend.md) 的选择和发布。阶段输出中的调用候选和最终的 `calls` 边有不同的生成时间。
+
+### 各语言如何使用同一条 Pipeline
+
+| 编译单元 | 适配器提供的输入 | 共享执行依赖 |
+|---|---|---|
+| [Go](go.md) | 包视图、选择器、实例化、检查过的调用与方法对应 | 直接调用先于接口实参绑定和接口分派 |
+| [Python](python.md) | 作用域分类、语句控制流、条件和模块导出 | 导出前需要到达定义，成员推导前需要类型收窄 |
+| [JavaScript](javascript.md)、[TypeScript](typescript.md)、[TSX](tsx.md) | 导入配置、SDK 的成员位置、函数值操作数 | 导出链接先于导入绑定，处理可变成员后再传递实参并分派函数值 |
+
+适配器在已有步骤内能交付所需事实时，沿用现有调度。只有输入必须跨单元同步、阶段需要独立校验或已有顺序无法满足依赖时，才考虑[增加一个 Pass](#增加一个-pass)。
 
 ## 分析目标与执行计划
 

@@ -98,3 +98,16 @@ func TestPythonLiteralCalls(t *testing.T) {
 		}
 	}
 }
+
+// +case=A multiline token can supply both the opening and closing offsets
+// of a docstring in a file with a BOM and CRLF line endings.
+// +link=component://docs/python.md
+func TestMultilineDocstringOffsets(t *testing.T) {
+	const doc = "r\"\"\"first\r\n    末行\"\"\""
+	source := "\ufeffclass Note:\r\n    " + doc + "\r\n"
+	f := extractPython(t, source)
+	got := f.Declarations[0].Documentation
+	if len(got) != 1 || got[0].Text != doc || source[got[0].Start:got[0].End] != doc {
+		t.Fatalf("docstring: %+v", got)
+	}
+}

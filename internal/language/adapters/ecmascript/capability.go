@@ -29,6 +29,7 @@ func Describe(language string) adapters.Capability {
 			"Type queries can follow type-only re-exports to a value declaration. Runtime calls require a value binding.",
 			"Declaration summaries are scoped to TS and TSX documents under Root. External overload resolution requires declaration files.",
 			"Local namespace selectors require explicit exports on a single SDK namespace declaration.",
+			"Class method overloads require consecutive signatures followed by a single implementation in the same class.",
 			"Method contracts require explicit heritage, unique source declarations and a checked, assignable signature.")
 	}
 	return cap
