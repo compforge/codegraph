@@ -47,6 +47,28 @@ TypeScript 标准库把 `JSON.parse` 的返回值声明为 `any`。参数的静�
 
 类型能接受的值域和成员的绑定方式是两个独立问题。只凭类型名称或宽泛的值域，无法判定动态访问。
 
+## 第三方接口与仓内实现
+
+同一份第三方接口可以由依赖库或仓内代码实现。以库里声明的
+`type Client = Record<"send", (data: string) => void>` 为例。
+
+```ts
+import { connect, type Client } from "transport"
+
+function remote(): Client { return connect() }
+function local(): Client { return { send: save } }
+
+remote().send("one")
+local().send("two")
+```
+
+`remote` 和 `local` 都是仓内函数。前者转发库的返回值，若库声明能证明 `send` 的调用签名，
+这次成员调用可归为外部来源。后者自行构造对象，返回类型只约束形状。
+分析器仍要追踪 `save` 的仓内绑定，证据不足时保留诊断。
+同样，若调用方把 `client.send` 替换为仓内函数，后续调用应优先使用可达写入。
+
+见[语言规则](languages.md#声明环境)和[函数属性与写入用例](../semantics/typescript/tsgo/callable_property_test.go)。
+
 ## 动态导入和回调
 
 - `import(path)` 的路径取决于运行时参数。无法提取静态路径时保留 `dynamic_specifier`。

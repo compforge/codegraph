@@ -334,8 +334,11 @@ func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string,
 			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" {
 				// Origin alone does not establish a typed receiver. In particular,
 				// a callback property must keep its unresolved dispatch reason.
-				indexed := batch.Properties[s] == tsprogram.IndexRead
-				g.Selections[at] = ir.Selection{Known: indexed, ExternalProperty: indexed, MemberOrigin: proof.MemberOrigin, ExternalCallable: proof.Method}
+				property := batch.Properties[s] == tsprogram.IndexRead || proof.CallableProperty
+				g.Selections[at] = ir.Selection{
+					Known: property, ExternalProperty: property,
+					MemberOrigin: proof.MemberOrigin, ExternalCallable: proof.Method || proof.CallableProperty,
+				}
 				if len(batch.SummaryTypes) > 0 {
 					targets.recordExpression(g, s, &batch)
 				}

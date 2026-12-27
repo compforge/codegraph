@@ -323,6 +323,9 @@ Builder 接收配置时复制声明项目。每次有待查成员时，适配器
 编译器还可以单独证明成员来源。例如，虚拟依赖声明 `interface Client { size: number; send(): void; callback: () => void }`。
 当接收者类型无法映射到共享 IR 时，`client.size` 的读取和 `client.send()` 的调用仍可归入外部依赖。
 `client.callback` 的属性读取有来源，但调用目标仍需独立证据。调用实参照常绑定。
+`ReceiverType.CallableProperty` 表示提供方已检查这个位置的函数属性调用。
+它和方法声明分别进入成员选择，`ExternalCallable` 表示可确认调用来源。
+分析调用时，若发现属性已被写入，撤销该调用的外部来源，继续按可达写入解析。
 所有根声明须一致来自内嵌标准库或本轮提供的外部声明。属性冲突或混有仓内声明时保留缺口。
 仓内可选字段的[读写证据](languages.md#联合与交叉类型)按操作分别检查。默认适配器对[声明摘要](languages.md#声明环境)中的可选属性单独核对读取和可选调用。
 `ir.Selection.MemberOrigin` 记录来源。来源本身不能推出返回类型，也不增加图的端点。

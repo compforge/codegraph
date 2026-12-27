@@ -22,6 +22,12 @@ func (b *Batch) stableLiteralFactory(ctx context.Context, body *ast.Node) (bool,
 			return false, nil
 		}
 	}
+	return b.checkFactoryBody(ctx, body, func(n *ast.Node) bool {
+		return ast.IsFunctionLike(n) || ast.IsCallExpression(n) || ast.IsAssignmentExpression(n, true) || ast.IsDeleteExpression(n) || ast.IsComputedPropertyName(n) || ast.IsTaggedTemplateExpression(n) || ast.IsNewExpression(n) && len(n.Arguments()) != 0
+	})
+}
+
+func (b *Batch) checkFactoryBody(ctx context.Context, body *ast.Node, reject func(*ast.Node) bool) (bool, error) {
 	var err error
 	var unsafe func(*ast.Node) bool
 	unsafe = func(n *ast.Node) bool {
@@ -31,7 +37,7 @@ func (b *Batch) stableLiteralFactory(ctx context.Context, body *ast.Node) (bool,
 		if err = b.charge(); err != nil {
 			return true
 		}
-		if ast.IsFunctionLike(n) || ast.IsCallExpression(n) || ast.IsAssignmentExpression(n, true) || ast.IsDeleteExpression(n) || ast.IsComputedPropertyName(n) || ast.IsTaggedTemplateExpression(n) || ast.IsNewExpression(n) && len(n.Arguments()) != 0 {
+		if reject(n) {
 			return true
 		}
 		return n.ForEachChild(unsafe)

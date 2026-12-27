@@ -31,12 +31,15 @@ type ReceiverProject struct {
 // expression in the file containing that call, including for copied results.
 // MemberOrigin and Builtin are alternatives for non-repository members.
 type ReceiverType struct {
-	MemberOrigin    TargetOrigin
-	Method          bool
-	Builtin         string
-	Class, Function Location
-	Member          Location
-	CalleeEndByte   int
+	MemberOrigin TargetOrigin
+	Method       bool
+	// CallableProperty proves an invocation of an outside function-valued
+	// property at this site. It does not make the property a method.
+	CallableProperty bool
+	Builtin          string
+	Class, Function  Location
+	Member           Location
+	CalleeEndByte    int
 }
 
 // ReceiverProvider checks unresolved members against the current admitted
