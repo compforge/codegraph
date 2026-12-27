@@ -890,6 +890,13 @@ opts.Components = []codegraph.Component{{
 [联合分析测试](../semantics/typescript/tsgo/project_test.go)同时核对外部成员、仓内属性读取、跨文件调用和同名变量遮蔽。
 自定义 `TypeScriptProvider` 自行管理输入，不能与 `TypeScriptLibrary` 同时指定。
 
+**第三方函数属性。** 对 `factory().send(data)`，checker 必须在第三方声明里找到必需属性
+和唯一、与实参相符的调用签名。有限映射生成的属性（如外部类型别名里的 `Record<Keys, Handler>`）
+通过映射对应的别名验证来源。开放索引、可选属性和联合接收者不使用这条规则。
+适配器沿 `const` 别名、单个返回表达式的函数声明、条件表达式和 `??` 查找工厂结果。
+所有分支均须来自依赖调用。仓内包装函数有属性赋值或删除时保留不确定性。
+见[静态分析的边界](static-analysis-limits.md#第三方接口与仓内实现)和[回归用例](../semantics/typescript/tsgo/callable_property_test.go)。
+
 **重载解析。** 需要完整参数类型或泛型约束时，通过 `TypeScriptLibrary` 给 checker 提供声明文件。
 只传 `TypeScriptDeclarations` 时，默认适配器把支持的摘要签名按记录顺序写入本轮虚拟声明，由 checker 选择签名并实例化。
 摘要只保留部分输入约束。推导结果说明调用成立时可能返回什么，无法证明实参满足原声明的全部要求。

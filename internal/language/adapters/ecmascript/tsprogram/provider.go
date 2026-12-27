@@ -170,7 +170,12 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 	projected := map[pkg.MemberSite]*ast.Node{}
 	flow := flowChecks{Batch: batch, writes: map[*ast.SourceFile][]*ast.Node{}, constructors: map[*ast.Node]constructorWrites{}}
 	out := map[pkg.MemberSite]pkg.ReceiverType{}
-	origins := receiverOrigins{signatureFiles: batch.SignatureFiles, copies: map[*ast.Node]receiverOrigin{}, results: map[*ast.Node]pkg.Location{}}
+	origins := receiverOrigins{
+		signatureFiles:    batch.SignatureFiles,
+		copies:            map[*ast.Node]receiverOrigin{},
+		results:           map[*ast.Node]pkg.Location{},
+		dependencyResults: map[*ast.Node]bool{},
+	}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -320,6 +325,13 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				}
 				if err := batch.recordProperty(c, match.site, typ, match.recv, match.name); err != nil {
 					return nil, err
+				}
+				if !typ.Method && (typ.MemberOrigin == pkg.OriginExternal || batch.Properties[match.site] == IndexRead) {
+					if ok, err := batch.dependencyPropertyCall(ctx, c, origins, match.typ, match.recv, match.name); err != nil {
+						return nil, err
+					} else if ok {
+						out[match.site] = pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, CallableProperty: true}
+					}
 				}
 				if typ.Member.Path == "" && len(batch.SummaryTypes) == 0 && !(typ.Builtin != "" && ast.IsElementAccessExpression(match.recv)) {
 					continue
@@ -752,9 +764,10 @@ func sourceMemberDeclaration(c *checker.Checker, t *checker.Type, recv, d *ast.N
 // A copied call result still depends on the callee that produced it. Cache
 // the SDK initializer chain in this Program only. A nil origin cuts a cycle.
 type receiverOrigins struct {
-	signatureFiles map[string]bool
-	copies         map[*ast.Node]receiverOrigin
-	results        map[*ast.Node]pkg.Location
+	signatureFiles    map[string]bool
+	copies            map[*ast.Node]receiverOrigin
+	results           map[*ast.Node]pkg.Location
+	dependencyResults map[*ast.Node]bool
 }
 
 type receiverOrigin struct {
@@ -836,25 +849,30 @@ func (origins receiverOrigins) constructedClass(ctx context.Context, c *checker.
 	return pkg.Location{}
 }
 
+func singleReturn(fn *ast.Node) *ast.Node {
+	body := fn.Body()
+	if body == nil || !ast.IsBlock(body) {
+		return body
+	}
+	var ret *ast.Node
+	multiple := ast.ForEachReturnStatement(body, func(n *ast.Node) bool {
+		if ret != nil {
+			return true
+		}
+		ret = n
+		return false
+	})
+	if multiple || ret == nil {
+		return nil
+	}
+	return ret.Expression()
+}
+
 func (origins receiverOrigins) returnedClass(ctx context.Context, c *checker.Checker, fn *ast.Node) pkg.Location {
 	if cls, ok := origins.results[fn]; ok {
 		return cls
 	}
-	expr := fn.Body()
-	if expr != nil && ast.IsBlock(expr) {
-		var ret *ast.Node
-		multiple := ast.ForEachReturnStatement(expr, func(n *ast.Node) bool {
-			if ret != nil {
-				return true
-			}
-			ret = n
-			return false
-		})
-		expr = nil
-		if !multiple && ret != nil {
-			expr = ret.Expression()
-		}
-	}
+	expr := singleReturn(fn)
 	cls := origins.constructedClass(ctx, c, expr)
 	origins.results[fn] = cls
 	return cls

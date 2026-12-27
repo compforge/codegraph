@@ -6,6 +6,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/analysis/flow"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 type Span = ir.Span
@@ -98,6 +99,10 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 			expr := f.Values.Values[call.Span]
 			if expr.Op != ir.CallResult {
 				continue
+			}
+			// An outside property signature cannot explain dispatch after a store.
+			if site.Origin == pkg.OriginExternal && g.Selections[ir.SourceLocation{Path: path, Span: call.CalleeSpan()}].ExternalProperty && r.Changed(path, expr.Input) {
+				site.Origin = pkg.OriginUnknown
 			}
 			q := operand{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
 			if call.Receiver != "" && call.Imported && !g.MemberCallee(path, call).Known {
