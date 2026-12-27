@@ -10,7 +10,7 @@ import (
 func RelationKey(r Relation) string { b, _ := json.Marshal(r); return string(b) }
 
 // Complete source contribution/member edges from oracle-owned spans. Receiver
-// ownership overrides come from go/types; nested ownership uses independent AST
+// and initializer ownership come from the language SDKs. Other nesting uses AST
 // declaration containment. Neither production facts nor graph IDs are inputs.
 func CompleteOrganizations(o *Snapshot) {
 	if o.Organizations == nil {

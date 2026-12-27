@@ -38,4 +38,5 @@ targets = ["src/main.js#shadow.run"]
 
 [oracle]
 calls = 4
+references = 10
 checkShadowing = true

@@ -38,5 +38,6 @@ targets = ["src/main.ts#shadow.run"]
 
 [oracle]
 calls = 4
+references = 19
 checkShadowing = true
 propertyTargets = 9

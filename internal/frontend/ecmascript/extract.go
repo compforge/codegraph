@@ -82,14 +82,11 @@ func (d *Dialect) visit(n *ast.Node, scope, owner int) {
 	n.ForEachChild(func(child *ast.Node) bool { d.visit(child, scope, owner); return false })
 }
 
-// +spec=A readonly initializer owns a function body. A constructor can
-// replace the value even when callers cannot assign the field.
+// +spec=Field initializers own their function bodies independently of
+// whether later reads can be resolved to the original value.
 // +link=component://docs/compiler/analysis.md#属性中的函数值
 func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	field := ast.WalkUpParenthesizedExpressions(n.Parent)
-	readonly := owner >= 0 && ast.IsPropertyDeclaration(field) && field.Initializer() != nil && ast.SkipParentheses(field.Initializer()) == n &&
-		ast.HasSyntacticModifier(field, ast.ModifierFlagsReadonly) && !ast.HasStaticModifier(field) &&
-		ast.IsClassLike(field.Parent) && ast.GetFirstConstructorWithBody(field.Parent) == nil && d.f.Declarations[owner].Kind == "field"
 	// +spec=Inline argument callbacks retain their lexical scope, but static
 	// dependencies inside them belong to the enclosing declaration. An IIFE
 	// instead supplies a separate callee.
@@ -97,7 +94,7 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	if ast.IsCallOrNewExpression(field) && ast.SkipParentheses(field.Expression()) != n {
 		return owner
 	}
-	if !readonly && (ast.IsPropertyDeclaration(field) || ast.IsVariableDeclaration(field) && ast.IsIdentifier(field.Name())) {
+	if ast.IsVariableDeclaration(field) && ast.IsIdentifier(field.Name()) {
 		return owner
 	}
 	at := d.span(n)
@@ -128,7 +125,8 @@ func (d *Dialect) functionExpression(n *ast.Node, owner int) int {
 	d.f.RecordFunctionLiteral(i)
 	values := d.f.Values
 	values.Values[at] = ir.ValueExpr{Op: ir.FunctionType, Input: d.f.Declarations[i].Span}
-	if readonly {
+	if owner >= 0 && d.f.Declarations[owner].Kind == "field" && ast.IsPropertyDeclaration(field) &&
+		stableFieldInitializer(field) && ast.SkipParentheses(field.Initializer()) == n {
 		values.RecordWrite(d.f.Declarations[owner].NameSpan, at, values.Values[at])
 	}
 	return i

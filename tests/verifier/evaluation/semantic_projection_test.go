@@ -29,6 +29,7 @@ func bindingObservation(a observed) observed {
 		out.Relations = append(out.Relations, r)
 	}
 	names := calleeLocations(a.Facts)
+	properties := directProperties(a)
 	for _, r := range a.Relations {
 		switch r.Kind {
 		case cg.Uses, cg.Reads, cg.Writes, cg.UsesType:
@@ -39,7 +40,14 @@ func bindingObservation(a observed) observed {
 			// A separate use binds the token to the class, variable,
 			// parameter or field that supplies the invoked function.
 			if len(r.Evidence) > 0 && !slices.ContainsFunc(r.Evidence, func(e cg.Evidence) bool {
-				return e.Basis != "callable_binding" && e.Basis != "callable_argument" && e.Basis != "constructor_implementation"
+				switch e.Basis {
+				case "callable_binding":
+					return r.Target != "" && properties[r.Location] == r.Target
+				case "callable_argument", "constructor_implementation":
+					return false
+				default:
+					return true
+				}
 			}) {
 				continue
 			}
@@ -61,6 +69,63 @@ func bindingObservation(a observed) observed {
 		}
 	}
 	return out
+}
+
+// +spec=A callable property can be both the selector binding and the
+// invoked body. Require a read of its owner at the receiver span so an
+// alias or a different object's same-named property cannot earn a hit.
+// +link=component://docs/verifier/typescript.md#评分与边界
+func directProperties(a observed) map[cg.Location]string {
+	names := map[string]string{}
+	for _, n := range a.Nodes {
+		if n.Kind == cg.Property {
+			names[n.ID] = n.Name
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+
+	type member struct{ owner, name string }
+	properties := map[member]string{}
+	reads := map[oracle.Site]string{}
+	for _, r := range a.Relations {
+		switch r.Kind {
+		case cg.Contains:
+			if name, ok := names[r.Target]; ok {
+				recordUniqueTarget(properties, member{r.Source, name}, r.Target)
+			}
+		case cg.Reads:
+			recordUniqueTarget(reads, location(r.Location), r.Target)
+		}
+	}
+	direct := map[cg.Location]string{}
+	for _, f := range a.Facts {
+		for _, call := range f.Calls {
+			if call.Receiver == "" || call.NameLocation == nil {
+				continue
+			}
+			// An annotated object can read an interface member while
+			// invoking the concrete property that implements it.
+			if _, bound := reads[location(*call.NameLocation)]; bound {
+				continue
+			}
+			receiver := location(call.Location)
+			receiver.End = receiver.Start + len(call.Receiver)
+			if id := properties[member{reads[receiver], call.Name}]; id != "" {
+				direct[call.Location] = id
+			}
+		}
+	}
+	return direct
+}
+
+// Keep ambiguous sites empty even if a later edge repeats one candidate.
+func recordUniqueTarget[K comparable](index map[K]string, key K, target string) {
+	if prev, ok := index[key]; ok && prev != target {
+		target = ""
+	}
+	index[key] = target
 }
 
 // +spec=Only the callee token denotes the invocation target. Receiver text
@@ -109,6 +174,45 @@ func TestCallableObservation(t *testing.T) {
 	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
 		t.Fatal(out.Relations)
 	}
+}
+
+// +case=Calling a copied function value does not bind the selector to its original key.
+// +link=component://docs/verifier/typescript.md#评分与边界
+func TestCallablePropertyObservation(t *testing.T) {
+	expr := cg.Location{Path: "a.ts", StartByte: 0, EndByte: 8} // obj.fn()
+	name := cg.Location{Path: expr.Path, StartByte: 4, EndByte: 6}
+	receiver := cg.Location{Path: expr.Path, EndByte: 3}
+	call := cg.FactCall{Name: "fn", Receiver: "obj", Location: expr, NameLocation: &name}
+	a := observed{
+		Facts: []cg.Facts{{Path: expr.Path, Calls: []cg.FactCall{call}}},
+		Nodes: []cg.Node{{ID: "key", Kind: cg.Property, Name: "fn"}},
+		Relations: []cg.Relation{
+			{Kind: cg.Calls, Location: expr, Target: "key", Evidence: []cg.Evidence{{Basis: "callable_binding"}}},
+			{Kind: cg.Contains, Source: "owner", Target: "key"},
+			{Kind: cg.Reads, Location: receiver, Target: "owner"},
+		},
+	}
+	check := func(want bool) {
+		t.Helper()
+		got := bindingObservation(a)
+		found := slices.ContainsFunc(got.Relations, func(r cg.Relation) bool {
+			return r.Kind == cg.References && r.Location == name && r.Target == "key"
+		})
+		if found != want {
+			t.Fatalf("selector binding = %t, want %t: %v", found, want, got.Relations)
+		}
+	}
+	check(true)
+	a.Relations = append(a.Relations, cg.Relation{Kind: cg.Reads, Location: name, Target: "interfaceMember"})
+	check(false)
+	a.Relations = a.Relations[:len(a.Relations)-1]
+	a.Nodes[0].Name = "other"
+	check(false)
+	a.Nodes[0].Name = "fn"
+	a.Relations[2].Target = "copy"
+	check(false)
+	a.Relations = append(a.Relations, cg.Relation{Kind: cg.Reads, Location: receiver, Target: "owner"})
+	check(false)
 }
 
 // +case=A callback argument contributes a call target without changing

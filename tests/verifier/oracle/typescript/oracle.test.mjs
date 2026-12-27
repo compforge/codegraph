@@ -190,6 +190,16 @@ test("deferred functions have independent anchors without duplicating named or i
   assert.equal(anchors[3].nameSite.start, source.indexOf("=> 6"));
 });
 
+test("a field owns its initializer function, which owns nested functions", (t) => {
+  const source = "class Task { #run = (() => () => 1); }";
+  const root = fixture(t, { "tsconfig.json": config, "src/main.ts": source });
+  const { oracle } = analyze(root, profile);
+  const [outer, inner] = Object.values(oracle.declarations).filter(d => d.kind === "Function");
+  const owner = oracle.owners[keyForTest(outer.nameSite)];
+  assert.equal(oracle.declarations[owner].name, "#run");
+  assert.equal(oracle.owners[keyForTest(inner.nameSite)], undefined);
+});
+
 test("diagnostic scope preserves signatures separately from call target scoring", (t) => {
   const root = fixture(t, {
     "tsconfig.json": config,

@@ -15,6 +15,7 @@ func TestCaseInputs(t *testing.T) {
 diagnostics = []
 [oracle]
 calls = 0
+references = 3
 propertyTargets = 2
 `)},
 		id + "/main.ts":                      {Data: []byte("export const x=1")},
@@ -29,7 +30,8 @@ propertyTargets = 2
 		t.Fatalf("selection: %+v", selected)
 	}
 	c := selected[0]
-	if c.Oracle == nil || *c.Oracle.Calls != 0 || c.Oracle.PropertyTargets == nil || *c.Oracle.PropertyTargets != 2 {
+	if c.Oracle == nil || *c.Oracle.Calls != 0 || c.Oracle.References == nil || *c.Oracle.References != 3 ||
+		c.Oracle.PropertyTargets == nil || *c.Oracle.PropertyTargets != 2 {
 		t.Fatalf("oracle: %+v", c.Oracle)
 	}
 	docs, err := c.LoadDocuments(f)
@@ -42,7 +44,7 @@ propertyTargets = 2
 }
 
 func TestOracleContract(t *testing.T) {
-	for _, body := range []string{"", "calls=-1", "calls=1\npropertyTargets=-1", "calls=1\nunknown=42"} {
+	for _, body := range []string{"", "calls=-1", "calls=1\nreferences=-1", "calls=1\npropertyTargets=-1", "calls=1\nunknown=42"} {
 		data := []byte("description='demo'\ndiagnostics=[]\n[oracle]\n" + body)
 		const name = "go/calls/x/case.toml"
 		if _, err := Select(fstest.MapFS{name: {Data: data}}, "", ""); err == nil || !strings.Contains(err.Error(), name) {
