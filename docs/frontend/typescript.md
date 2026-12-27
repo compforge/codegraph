@@ -307,13 +307,20 @@ checker 在调用位置推导签名的类型实参。接口有基类型时，直
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，
 精度最高为 `constrained`。`View<Row>` 还可以将 `Row` 传递给 `value`，`View<T>` 中未确定的 `T` 则继续保留。
 
-SDK 提供类型别名、泛型实参、联合类型分支及字符串字面量。CodeGraph 在类型书写处绑定名称。
+### 泛型别名的成员
 
-未被遮蔽的 `Pick` 和 `Omit` 可以按成员名限制查找。例如 `type Public<T> = Omit<Job<T>, "reset">`
-保留 `Job.run` 的契约，排除 `reset`。跨文件别名链上的每一层限制都要满足，置信度最高为 `constrained`。
-键可以经过跨文件别名和泛型替换。求值后必须是无转义的字符串字面量或完全由这类字面量组成的联合类型。
-例如 `Omit<T, Hidden | "debug">` 需要先解析 `Hidden` 的所有分支。开放的 `string`、未绑定的类型参数、
-`keyof T`、循环别名和不完整语法都会停止推导。局部同名声明仍按普通类型绑定。
+在[泛型成员案例](../../tests/cases/testdata/typescript/properties/generic-members/)中，
+`Job<T> = Omit<JobSpec<T>, "prepare">` 的键集合已经确定。即使 `T` 未知，`job.name` 和 `job.run()`
+也能指向 `JobSpec` 中的声明，置信度为 `constrained`。`prepare` 已被排除，`run()` 的返回类型仍为 `T`。
+对于 `Result<T> = Metadata & (Success<T> | Failure)`，只要所有分支指向同一声明，
+就能定位 `Metadata` 的共有字段，包括可选字段。
+
+Frontend 通过 SDK 的 `MappedType.ResolveComponents` 检查映射类型的键约束和 `as` 子句。
+联合和交叉类型中的每个映射分支都要满足检查。若 `Pick<JobSpec<T>, K>` 的 `K` 仍是未确定的类型参数，
+即使 `K extends keyof JobSpec<T>`，也无法证明 `name` 一定保留。别名、转义字面量和局部同名声明由 checker 解析。
+
+读取可选方法 `job.render` 可以指向它的签名。仅凭签名无法确定实际调用的函数，
+尤其是调用方传入了具体实现时。方法读取与调用分别取证。
 
 ### 类型断言与上下文
 

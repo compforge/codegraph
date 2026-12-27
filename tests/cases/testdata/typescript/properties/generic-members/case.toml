@@ -1,0 +1,67 @@
+description = "Resolve fixed members of generic views and shared result fields while respecting open and excluded keys"
+
+[[relations]]
+source = "app/main.ts#execute"
+kind = "reads"
+expression = "name"
+targets = ["model/job.ts#JobSpec.name"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#execute"
+kind = "calls"
+expression = "job.run()"
+targets = ["model/job.ts#JobSpec.run"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "summary"
+targets = ["model/job.ts#Metadata.summary"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#describe"
+kind = "reads"
+expression = "id"
+targets = ["model/job.ts#Metadata.id"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#renderer"
+kind = "reads"
+expression = "render"
+targets = ["model/job.ts#JobSpec.render"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#unchecked"
+kind = "calls"
+expression = "job.render(value)"
+targets = []
+
+[[relations]]
+source = "app/main.ts#selected"
+kind = "reads"
+expression = "name"
+targets = []
+
+[[relations]]
+source = "app/main.ts#excluded"
+kind = "calls"
+expression = "job.prepare()"
+targets = []
+
+[[documents]]
+source = "app/main.ts"
+target = "model/job.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 9
+propertyTargets = 3
