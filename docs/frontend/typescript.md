@@ -908,7 +908,6 @@ JS / TS / TSX 的方法调用与属性读取共用接收者范围。项目 check
 如果接收者类型已知，缺少目标方法时停止。`this`、局部实例初始化及显式导入的类也可提供方法候选。
 只有缺少类型证据的简单接收者标识符才尝试同文件的同名类实例方法，置信度为 `speculative`。
 接口签名和其他对象字面量中的同名方法不参与这种推测。链式访问不会仅凭末尾方法名确定目标。
-构造调用指向 Class。
 
 函数值声明拥有自身函数体中的调用。作为实参直接传入的内联回调，其函数体中的静态调用依赖归属到
 外围声明，例如 `items.map(x => format(x))` 保留对 `format` 的依赖。该关系不保证回调在运行时执行。
@@ -924,6 +923,20 @@ JS / TS / TSX 的方法调用与属性读取共用接收者范围。项目 check
 匿名函数以 `=>` 或 `function` 关键字定位，同一作用域中同名的函数由各自的源码位置区分。
 具名函数表达式以内部名字定位，该名字只在函数体内可见。计算键与字符串键下的函数也能独立承载依赖，
 但无法仅凭键确定外部调用的目标。
+
+### 构造器
+
+JS、TS 和 TSX 共用构造器提取逻辑。SDK 的 `ConstructorDeclaration` 有实现体时，
+以 `constructor` 关键字定位 `Constructor`，签名保留访问修饰符和参数。
+类通过 `contains` 和 `encloses` 关联构造器，构造器持有函数体中的调用。
+`constructor(readonly value: string)` 同时引入局部参数和类字段。裸名 `value` 在参数作用域绑定，
+`this.value` 指向 `Box.value`。无实现体的重载签名和环境声明不单独发布构造器节点。
+
+`new Box()` 的 `uses_type` 指向类。调用解析从已绑定的类查找它直接声明的构造器，
+有唯一实现时，`calls` 以 `constructor_implementation` 为依据指向 `Box.constructor`。
+否则保留 `constructor_syntax` 指向类，不沿继承链猜测实现，也不为隐式构造器建节点。
+重载调用能定位到唯一的实现体。后续成员访问仍需独立的接收者类型证据。
+见[跨文件构造器用例](../../tests/cases/testdata/typescript/calls/constructors/case.toml)。
 
 ## 方法契约
 

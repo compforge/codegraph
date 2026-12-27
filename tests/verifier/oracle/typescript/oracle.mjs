@@ -61,7 +61,7 @@ function declarationShape(node) {
   if (ts.isTypeAliasDeclaration(node)) return ["TypeAlias", true, ""];
   if (ts.isEnumDeclaration(node)) return ["Enum", true, ""];
   if (ts.isModuleDeclaration(node)) return ["Module", true, ""];
-  if (ts.isConstructorDeclaration(node)) return ["Method", !!node.body, "constructor_signature"];
+  if (ts.isConstructorDeclaration(node)) return ["Constructor", !!node.body, "constructor_signature"];
   if (ts.isMethodDeclaration(node)) return ["Method", !!node.body, "method_signature"];
   if (ts.isMethodSignature(node)) return ["Method", false, "method_signature"];
   if (ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)) return ["Method", true, ""];
@@ -77,6 +77,12 @@ function declarationShape(node) {
   if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) return ["Property", false, "object_property"];
   if (ts.isFunctionExpression(node) || ts.isClassExpression(node)) return ["ExpressionName", false, "expression_name"];
   return null;
+}
+
+function declarationToken(node, sf) {
+  return ts.isConstructorDeclaration(node)
+    ? node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ConstructorKeyword || ts.isStringLiteral(child))
+    : node.name;
 }
 
 function declarationStart(node, sf) {
@@ -167,7 +173,7 @@ export function analyze(root, profile) {
     const visit = (node) => {
       const anchor = literalAnchor(node, sf);
       const shape = anchor ? ["Function", true, ""] : declarationShape(node);
-      const declarationName = anchor ?? (ts.isConstructorDeclaration(node) ? node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ConstructorKeyword) : node.name);
+      const declarationName = anchor ?? declarationToken(node, sf);
       if (shape && declarationName && !ts.isObjectBindingPattern(declarationName) && !ts.isArrayBindingPattern(declarationName)) {
         const nameSite = site(sf, declarationName.getStart(sf), declarationName.end);
         let [kind, supported, reason] = shape;
@@ -202,7 +208,7 @@ export function analyze(root, profile) {
       }));
       return scopes.size === 1 ? [...scopes][0] : scopes.size ? "mixed" : "unknown";
     };
-    const targetOf = (symbol) => {
+    const targetOf = (symbol, construct = false) => {
       if (!symbol) return { class: "unknown", reason: "unresolved_symbol" };
       if (symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
       const declarations = symbol?.declarations ?? [];
@@ -216,8 +222,14 @@ export function analyze(root, profile) {
         // measured graph. Unresolved imports never enter this branch.
         return { class: "external" };
       }
-      if (!declaration.name || !ts.isIdentifier(declaration.name) && !ts.isStringLiteral(declaration.name) && !ts.isNumericLiteral(declaration.name)) return { class: "unknown", reason: "unnamed_declaration" };
-      const target = key(site(sf, declaration.name.getStart(sf), declaration.name.end));
+      // The identifier denotes the class even when new invokes its explicit implementation.
+      let name = declaration.name;
+      if (!name || !ts.isIdentifier(name) && !ts.isStringLiteral(name) && !ts.isNumericLiteral(name)) return { class: "unknown", reason: "unnamed_declaration" };
+      if (construct && ts.isClassDeclaration(declaration)) {
+        const bodies = declaration.members.filter((m) => ts.isConstructorDeclaration(m) && m.body);
+        if (bodies.length === 1) name = declarationToken(bodies[0], sf) ?? name;
+      }
+      const target = key(site(sf, name.getStart(sf), name.end));
       const truth = oracle.declarations[target];
       if (!truth) return { class: "unknown", reason: "outside_inventory" };
       return { class: truth.supported ? "internal" : "outside_contract", target };
@@ -252,7 +264,7 @@ export function analyze(root, profile) {
           if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
           const declarations = symbol?.declarations ?? [];
           const direct = declarations.some((d) => ts.isFunctionDeclaration(d) && !!d.body || ts.isNewExpression(node) && ts.isClassDeclaration(d));
-          const target = targetOf(symbol);
+          const target = targetOf(symbol, ts.isNewExpression(node));
           // A resolved method/callback signature does not prove a runtime target.
           const binding = direct || target.class === "unknown" || target.class === "external" ? target : { class: "runtime_dispatch" };
           const declaration = checker.getResolvedSignature(node)?.declaration;

@@ -85,10 +85,25 @@ test("constructors and computed names remain in the independent declaration inve
   const { oracle } = analyze(root, profile);
   const declarations = Object.values(oracle.declarations);
   const constructor = declarations.find((d) => d.name === "constructor");
-  assert.equal(constructor.kind, "Method");
+  assert.equal(constructor.kind, "Constructor");
   assert.equal(constructor.supported, true);
   assert.ok(declarations.some((d) => d.reason === "computed_name" && d.name === "[Symbol.iterator]"));
   assert.ok(declarations.some((d) => d.name === "value" && d.reason === "parameter"));
+});
+
+test("new names the class and invokes its own constructor implementation", (t) => {
+  const root = fixture(t, {
+    "tsconfig.json": config,
+    "src/main.ts": 'class Box { constructor(x: string); constructor(x: string) {} } class Sub extends Box {} new Box("x"); new Sub("y");',
+  });
+  const { oracle } = analyze(root, profile);
+  const [box, sub] = Object.values(oracle.calls);
+  const implementation = oracle.declarations[box.target];
+  assert.equal(implementation.kind, "Constructor");
+  assert.equal(implementation.supported, true);
+  assert.equal(oracle.declarations[sub.target].name, "Sub");
+  const ref = Object.values(oracle.references).find((r) => r.name === "Box" && r.site.start > box.site.start);
+  assert.equal(oracle.declarations[ref.target].kind, "Class");
 });
 
 test("file module identities and imports come from compiler sources", (t) => {

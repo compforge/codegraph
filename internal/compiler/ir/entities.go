@@ -76,6 +76,7 @@ type Index struct {
 	EvidenceCount int
 
 	members       map[Ref]map[string][]Ref
+	constructors  map[Ref][]Ref
 	contributions map[Ref][]int
 	imports       map[Ref][]Ref
 	// Occurrences stays nil until dependency finalization succeeds.
@@ -135,6 +136,9 @@ func (x *Index) indexEdge(id int) {
 	}
 }
 
+// Constructors lists source implementations declared directly by the class.
+func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
+
 // ImportTargets returns the resolved endpoints of one source item or document.
 func (x *Index) ImportTargets(source Ref) []Ref { return x.imports[source] }
 
@@ -164,6 +168,13 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 				return fmt.Errorf("%s: unsupported declaration kind %q", p, d.Kind)
 			}
 			ref := DeclarationRef(p, i)
+			if kind == pkg.Constructor && d.Parent >= 0 {
+				if x.constructors == nil {
+					x.constructors = make(map[Ref][]Ref)
+				}
+				parent := DeclarationRef(p, d.Parent)
+				x.constructors[parent] = append(x.constructors[parent], ref)
+			}
 			e := Entity{Ref: ref, Kind: kind, Entrypoint: d.Entrypoint, Name: d.Name, QualifiedName: d.QualifiedName, Language: f.Language, Location: &SourceLocation{Path: p, Span: d.Span}, Comments: d.Comments, Documentation: d.Documentation}
 			e.Callable = d.IsCallable()
 			if !e.Callable && (kind == pkg.Variable || kind == pkg.Constant) {

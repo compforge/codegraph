@@ -52,7 +52,13 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 		}
 		if hint.Kind == "constructor" {
 			for _, class := range classes {
-				if err := offer(ir.MethodTarget{BindingTarget: class}); err != nil {
+				// +spec=Only a unique constructor body can refine the class target.
+				// +link=component://docs/frontend/typescript.md#构造器
+				target, basis := class, hint.Basis
+				if ctors := g.Index.Constructors(class.Ref); len(ctors) == 1 {
+					target.Ref, basis = ctors[0], "constructor_implementation"
+				}
+				if err := hints.Add(ir.MethodTarget{BindingTarget: target}, basis, ceiling); err != nil {
 					return err
 				}
 			}
