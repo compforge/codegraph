@@ -14,6 +14,7 @@ import (
 type NameUse struct {
 	Binding int
 	Space   ir.BindingSpace
+	Callee  bool
 }
 
 func dependencyFile(file *ast.SourceFile) bool {
@@ -21,10 +22,20 @@ func dependencyFile(file *ast.SourceFile) bool {
 }
 
 // +spec=Check the identifier at its exact location and in its requested
-// namespace. Local declarations, aliases and recovery symbols stay unresolved.
+// namespace. A global import alias and its target must both come from
+// dependencies. Type-only aliases cannot establish a runtime value.
 // +link=component://docs/languages.md#声明环境
 func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool {
 	s := c.GetSymbolAtLocation(n)
+	if s != nil && s.Flags()&ast.SymbolFlagsAlias != 0 {
+		if !dependencyDeclaration(s) || !ast.IsImportEqualsDeclaration(s.Declarations()[0]) {
+			return false
+		}
+		if space == ir.ValueSpace && c.GetTypeOnlyAliasDeclaration(s) != nil {
+			return false
+		}
+		s = c.GetAliasedSymbol(s)
+	}
 	if s == nil || s.Flags()&ast.SymbolFlagsAlias != 0 || len(s.Declarations()) == 0 {
 		return false
 	}
@@ -57,9 +68,58 @@ func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool
 	return variables < 2 || sameAmbientVariable(c, s)
 }
 
+// +spec=Check the requested namespace export independently of its
+// global alias. An invocation also needs a matching external signature.
+// +link=component://docs/languages.md#声明环境
+func (b *Batch) namespaceExport(c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
+	if len(b.Names) == 0 || !ast.IsIdentifier(recv) {
+		return pkg.ReceiverType{}, false
+	}
+	use, ok := b.Names[sourceToken(recv)]
+	if !ok {
+		return pkg.ReceiverType{}, false
+	}
+	s := c.GetSymbolAtLocation(recv)
+	if s == nil || s.Flags()&ast.SymbolFlagsAlias == 0 || !dependencyName(c, recv, use.Space) ||
+		c.GetAliasedSymbol(s).Flags()&ast.SymbolFlagsModule == 0 {
+		return pkg.ReceiverType{}, false
+	}
+	access := name.Parent
+	space := ir.ValueSpace
+	if ast.IsQualifiedName(access) && !ast.IsPartOfTypeQuery(access) {
+		space = ir.TypeSpace
+	}
+	if !dependencyName(c, name, space) {
+		return pkg.ReceiverType{}, false
+	}
+	return pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: dependencyInvocation(c, access)}, true
+}
+
+// +spec=Match the invocation kind as well as the arguments. The checker
+// can recover a new expression with a call signature.
+// +link=component://docs/languages.md#声明环境
+func dependencyInvocation(c *checker.Checker, expr *ast.Node) bool {
+	call := expr.Parent
+	if !(ast.IsNewExpression(call) || ast.IsCallExpression(call)) || call.Expression() != expr {
+		return false
+	}
+	sig := c.GetResolvedSignature(call)
+	if sig == nil || sig.Declaration() == nil {
+		return false
+	}
+	d := sig.Declaration()
+	construct := ast.IsConstructSignatureDeclaration(d) || ast.IsConstructorDeclaration(d) || ast.IsConstructorTypeNode(d)
+	if ast.IsNewExpression(call) != construct {
+		return false
+	}
+	file := ast.GetSourceFileOfNode(d)
+	return dependencyFile(file) && !HasBindingError(file, d) &&
+		len(call.TypeArguments()) <= len(d.TypeParameters()) && consistentArguments(c, call, sig)
+}
+
 // +spec=Ambient var declarations can merge across dependency files, including
-// a namespace of the same name. Require the identical resolved object type
-// on every variable, since the checker can recover using just the first one.
+// an interface or namespace of the same name. Check every variable's object
+// type since the checker can recover using just the first declaration.
 // +link=component://docs/languages.md#声明环境
 func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
 	if symbol.Flags()&ast.SymbolFlagsVariable == 0 {
@@ -71,7 +131,7 @@ func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
 		if !dependencyFile(file) {
 			return false
 		}
-		if ast.IsModuleDeclaration(d) {
+		if ast.IsModuleDeclaration(d) || ast.IsInterfaceDeclaration(d) {
 			continue
 		}
 		if !ast.IsVariableDeclaration(d) || ast.IsBlockOrCatchScoped(d) || d.Initializer() != nil || d.Type() == nil {

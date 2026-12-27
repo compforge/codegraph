@@ -268,6 +268,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 `SingleCallee` 只筛选目标，签名、槽位和调用有效性仍由各项分析检查。
 
 [调用分类](../internal/analysis/dependency/calls.go)按原始语法序号生成 `CallSite`，排除类型转换。
+语言适配器为调用位置核实的外部来源随被调用名称的绑定传给 `CallSite`。该调用仍参与分派，仓内目标优先。
 完成输入准备后，[ResolveCalls](../internal/analysis/binding/calls.go) 依次访问仓内候选。调用规则按需从 IR 读取[直接调用证据](../internal/ir/direct_calls.go)，
 共享分析按以下顺序确定目标。
 

@@ -234,3 +234,72 @@ func TestComponentLibraries(t *testing.T) {
 		}
 	}
 }
+
+// +case=Global namespace aliases and merged interfaces retain their dependency
+// origin. An erased import, a missing module or conflicting variables cannot
+// establish a runtime value.
+// +link=component://docs/languages.md#声明环境
+func TestAmbientDependencyNames(t *testing.T) {
+	const src = `export const api = Runtime
+export type Options = Runtime.Options
+export const version = Runtime.version
+export type Instance = Service
+export const service = Service
+export const active = Service.active
+export const erased = TypesOnly
+export const missing = Missing
+export const conflicting = Conflict
+new Service()
+new Service(42)
+Service()
+new Conflict()
+Runtime.start()
+Runtime.start(42)
+Runtime.missing
+new Runtime.start()
+export const mixed = Mixed
+export function shadow(Runtime: {}) { return Runtime.version }`
+	lib := &cg.TypeScriptLibrary{
+		Files: map[string]string{
+			"runtime/index.d.ts": `export interface Options { debug: boolean }
+export declare const version: string
+export declare function start(): void`,
+			"env/globals.d.ts": `import * as API from "runtime"
+import type * as Types from "runtime"
+import * as Absent from "absent"
+declare global {
+  export import Runtime = API
+  export import TypesOnly = Types
+  export import Missing = Absent
+  interface Service { start(): void }
+  var Service: Factory
+  interface Conflict {}
+  var Conflict: Factory
+}`,
+			"env/host.d.ts": `interface Factory { new(): Service; active: boolean }
+interface Service { stop(): void }
+declare var Service: Factory
+declare var Mixed: Factory
+declare var Conflict: { different: string }`,
+		},
+		Roots: []string{"env/globals.d.ts", "env/host.d.ts"},
+	}
+	docs := []cg.Document{
+		{Path: "app.ts", Content: []byte(src)},
+		{Path: "local.ts", Content: []byte("interface Mixed { local: number }")},
+	}
+	_, report, err := cg.Build(t.Context(), "globals", docs, cg.Options{
+		Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: lib}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gaps []int
+	for _, d := range report.Diagnostics {
+		gaps = append(gaps, d.Location.Line)
+	}
+	slices.Sort(gaps)
+	if !slices.Equal(gaps, []int{7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19}) {
+		t.Fatalf("unexpected global gaps on lines %v: %+v", gaps, report.Diagnostics)
+	}
+}
