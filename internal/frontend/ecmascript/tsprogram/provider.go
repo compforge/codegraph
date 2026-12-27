@@ -388,6 +388,18 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				continue
 			}
 		}
+		var read *projectedRead
+		if batch.PropertyUses[site] == pkg.Reads && len(inputs) > 0 {
+			read = &projectedRead{}
+			id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
+			if ast.IsIdentifier(id) {
+				if ok, err := flow.acceptsFlow(ctx, c, id, true); err != nil {
+					return nil, err
+				} else if ok {
+					read.narrowed = c.GetTypeAtLocation(id)
+				}
+			}
+		}
 		local := annotatedLocal(c, recv)
 		var all []pkg.ReceiverType
 		for _, input := range inputs {
@@ -408,7 +420,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				all = nil
 				break
 			}
-			proof, ok := origins.project(ctx, c, site.Name, recv, operand, input)
+			proof, ok := origins.project(ctx, c, site.Name, read, recv, operand, input)
 			instance := ast.IsIdentifier(recv) && ast.IsNewExpression(ast.SkipParentheses(operand)) && input.Property == "" && !input.Call && !input.MapCallback && !input.ArrayElement
 			if !ok || (instance || local != nil && len(batch.Projections[site]) > 1) && !origins.assignedInstance(ctx, c, recv, local, operand, proof) {
 				all = nil
@@ -422,6 +434,11 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			all = append(all, proof)
 		}
 		if len(all) > 0 {
+			if read != nil && read.requireAgreement && slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool {
+				return p.Member != all[0].Member
+			}) {
+				continue
+			}
 			if inputs[0].Factory.Path != "" {
 				if ok, err := batch.returnedField(ctx, c, origins, site, recv, positions, all); err != nil {
 					return nil, err

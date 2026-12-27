@@ -422,7 +422,15 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		if v.CapturedWrites[decl.Span] {
 			return gap, nil
 		}
-		if p.syntax.captures[at] && v.Values[decl.Span].Op != ir.AliasValue || v.Reassigned[decl.Span] {
+		// +spec=An iteration binding or destructured parameter can have
+		// a checker type without an initializer to project. A capture
+		// alone does not supply a replacement value.
+		// +link=component://docs/compiler/analysis.md#闭包捕获
+		input := v.WriteSources[decl.Span]
+		if input.End == 0 && v.Values[decl.Span].Op == ir.MemberValue {
+			input = decl.Span
+		}
+		if v.Reassigned[decl.Span] || p.syntax.captures[at] && input.End != 0 && v.Values[decl.Span].Op != ir.AliasValue {
 			if err := p.prepare(); err != nil {
 				return gap, err
 			}
@@ -431,10 +439,6 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 				return gap, nil
 			}
 			return p.fromStores(defs.Sites, Span{}, Span{}, call)
-		}
-		input := v.WriteSources[decl.Span]
-		if input.End == 0 && v.Values[decl.Span].Op == ir.MemberValue {
-			input = decl.Span
 		}
 		if input.End != 0 {
 			next, err := p.read(input, call)

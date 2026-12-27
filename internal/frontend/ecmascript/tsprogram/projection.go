@@ -80,10 +80,19 @@ func (b *Batch) charge() error {
 	return nil
 }
 
+// +spec=The checker can narrow a nullable operand at the read. Reading an optional
+// member can locate its declaration without proving presence. In both
+// cases all reaching values must agree on the declaration.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+type projectedRead struct {
+	narrowed         *checker.Type
+	requireAgreement bool
+}
+
 // +spec=Resolve an actual reaching operand at its own location. Its member
 // must have one admitted declaration. A bare signature never proves a call.
 // +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
-func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, name string, recv, operand *ast.Node, input Projection) (pkg.ReceiverType, bool) {
+func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, name string, read *projectedRead, recv, operand *ast.Node, input Projection) (pkg.ReceiverType, bool) {
 	if input.ArgumentField != "" && (input.Call || input.MapCallback || input.Return || input.Property != "" || !argumentField(c, ast.SkipParentheses(recv), input.ArgumentField)) {
 		return pkg.ReceiverType{}, false
 	}
@@ -189,18 +198,33 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 		}
 		t = c.GetReturnTypeOfSignature(sigs[0])
 	}
-	if t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 ||
-		c.IsNullableType(t) && !ast.IsOptionalChainRoot(recv.Parent) {
+	if t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
 		return pkg.ReceiverType{}, false
 	}
-	// The successful optional operation observes the non-null branch.
-	// Use that same instance for the member and its owning class.
+	if c.IsNullableType(t) && !ast.IsOptionalChainRoot(recv.Parent) {
+		if read == nil || read.narrowed != c.GetNonNullableType(t) {
+			return pkg.ReceiverType{}, false
+		}
+		read.requireAgreement = true
+	}
 	t = c.GetNonNullableType(t)
 	sym := c.GetPropertyOfType(t, name)
-	if sym == nil || sym.Flags()&ast.SymbolFlagsOptional != 0 || sym.CheckFlags()&ast.CheckFlagsPartial != 0 {
+	if sym == nil || sym.CheckFlags()&ast.CheckFlagsPartial != 0 {
 		return pkg.ReceiverType{}, false
 	}
-	proof, ok := sourceMember(c, t, operand, c.GetRootSymbols(sym))
+	roots := c.GetRootSymbols(sym)
+	var proof pkg.ReceiverType
+	var ok bool
+	if sym.Flags()&ast.SymbolFlagsOptional != 0 {
+		d := optionalReadDeclaration(sym, roots)
+		if read == nil || d == nil {
+			return pkg.ReceiverType{}, false
+		}
+		read.requireAgreement = true
+		proof, ok = sourceMemberDeclaration(c, t, operand, d)
+	} else {
+		proof, ok = sourceMember(c, t, operand, roots)
+	}
 	if !ok {
 		return pkg.ReceiverType{}, false
 	}
