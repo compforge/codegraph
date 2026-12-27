@@ -622,13 +622,30 @@ func sourceToken(token *ast.Node) pkg.Location {
 	return pkg.Location{Path: strings.TrimPrefix(file.FileName().AsString(), "/src/"), StartByte: scanner.GetTokenPosOfNode(token, file, false), EndByte: token.End()}
 }
 
-// An open key set cannot prove that the property survived a mapped
-// type. For contextually typed parameters, require agreement across overloads.
-func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
-	for _, arg := range t.Alias().TypeArguments() {
-		if openOperand(arg) {
-			return false
+// +spec=An unbound value type can change a member's signature without
+// changing its declaration. Only an open key set or key remapping can
+// change which members survive a mapped type.
+// +link=component://docs/frontend/typescript.md#泛型别名的成员
+func openMappedKeys(c *checker.Checker, t *checker.Type) bool {
+	if t.IsUnion() || t.IsIntersection() {
+		for _, part := range t.Types() {
+			if openMappedKeys(c, part) {
+				return true
+			}
 		}
+		return false
+	}
+	if t.Flags()&checker.TypeFlagsObject == 0 || t.ObjectFlags()&checker.ObjectFlagsMapped == 0 {
+		return false
+	}
+	mapped := t.AsMappedType()
+	mapped.ResolveComponents(c, t)
+	return openOperand(mapped.ConstraintType()) || mapped.NameType() != nil && openOperand(mapped.NameType())
+}
+
+func stableReceiver(c *checker.Checker, t *checker.Type, recv *ast.Node) bool {
+	if openMappedKeys(c, t) {
+		return false
 	}
 	if ast.IsCallExpression(recv) && slices.ContainsFunc(recv.Arguments(), ast.IsSpreadElement) {
 		return false

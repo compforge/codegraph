@@ -22,7 +22,8 @@ func declaredField(field *ast.Symbol) bool {
 // so require the mapped symbol itself to link to the same declaration.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
-	if property.CheckFlags()&ast.CheckFlagsSynthetic != 0 || !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) {
+	if property.CheckFlags()&ast.CheckFlagsSynthetic != 0 ||
+		!(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d) || ast.IsMethodSignatureDeclaration(d)) {
 		return false
 	}
 	if property.CheckFlags()&ast.CheckFlagsMapped == 0 {
@@ -68,7 +69,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	roots := c.GetRootSymbols(property)
 	optional := property.Flags()&ast.SymbolFlagsOptional != 0
-	// +spec=One declared origin proves a read, never presence or dispatch.
+	// +spec=A field or method signature proves a read, never presence or dispatch.
 	// +link=component://docs/frontend/typescript.md#联合与交叉类型
 	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations()) == 1 {
 		d := roots[0].Declarations()[0]
@@ -98,21 +99,6 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			return nil, nil
 		}
 	} else if len(roots) < 2 {
-		if len(roots) == 1 && use == pkg.Reads && ast.IsIdentifier(recv) && t.ObjectFlags()&checker.ObjectFlagsReference != 0 {
-			// +spec=An open value parameter does not obscure a fixed property
-			// declaration. Preserve only the read, never a callable or result.
-			// +link=component://docs/compiler/analysis.md#泛型实例化
-			param := uniqueValueDeclaration(c.GetSymbolAtLocation(recv))
-			d := declaredDataProperty(c, t, site.Name)
-			if param == nil || !ast.IsParameterDeclaration(param) || param.Type() == nil || d == nil ||
-				len(roots[0].Declarations()) != 1 || roots[0].Declarations()[0] != d {
-				return nil, nil
-			}
-			value := c.GetTypeOfPropertyOfType(t, site.Name)
-			if member := sourceName(d); member.Path != "" && value != nil && value.IsTypeParameter() {
-				return []pkg.ReceiverType{{Member: member}}, nil
-			}
-		}
 		return nil, nil
 	}
 	var assigned *checker.Type

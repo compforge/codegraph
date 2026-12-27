@@ -12,8 +12,9 @@ import (
 func TestTSOpenProperty(t *testing.T) {
 	const model = "export interface Box<T> { current:T; other:T }; export type Alias<T> = Box<T>"
 	const src = `import {Alias} from "./model"
-function run<T, K extends keyof Alias<T>>(box: Alias<T>, pick: Pick<Alias<T>, K>) {
+function run<T, K extends keyof Alias<T>>(box: Alias<T>, fixed: Pick<Alias<T>, "current">, pick: Pick<Alias<T>, K>) {
   box.current.save()
+  fixed.current.save()
   pick.current.save()
 }`
 	p := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src, "model.ts": model}}
@@ -23,7 +24,7 @@ function run<T, K extends keyof Alias<T>>(box: Alias<T>, pick: Pick<Alias<T>, K>
 		}
 		b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{}}
 		var sites []pkg.MemberSite
-		for _, recv := range []string{"box", "pick"} {
+		for _, recv := range []string{"box", "fixed", "pick"} {
 			start := strings.Index(src, recv+".current")
 			key := start + len(recv) + 1
 			s := pkg.MemberSite{Path: "app.ts", Name: "current", StartByte: key, EndByte: key + len("current"), ReceiverStartByte: start, ReceiverEndByte: key - 1}
@@ -31,12 +32,23 @@ function run<T, K extends keyof Alias<T>>(box: Alias<T>, pick: Pick<Alias<T>, K>
 			sites = append(sites, s)
 		}
 		got, err := (Project{}).Receivers(t.Context(), p, sites, &b)
-		if err != nil || len(got) != 0 || len(b.Results[sites[1]]) != 0 {
+		if err != nil || len(b.Results) != 0 {
 			t.Fatal(blocked, err, got, b.Results)
 		}
-		read := b.Results[sites[0]]
-		if blocked && len(read) != 0 || !blocked && (len(read) != 1 || read[0].Member.Path != "model.ts" || read[0].Member.StartByte != strings.Index(model, "current")) {
-			t.Fatal(blocked, read)
+		if blocked {
+			if len(got) != 0 {
+				t.Fatalf("conflicting import: %v", got)
+			}
+			continue
+		}
+		if len(got) != 2 {
+			t.Fatalf("expected only the two fixed keys: %v", got)
+		}
+		for _, site := range sites[:2] {
+			read := got[site].Member
+			if read.Path != "model.ts" || read.StartByte != strings.Index(model, "current") {
+				t.Errorf("wrong declaration for %v: %v", site, read)
+			}
 		}
 	}
 }
