@@ -188,3 +188,22 @@ export function run(item?: Item, choice?: Item | Other) {`
 	checkModelCalls(t, model, "", head+`if (item?.kind) item.save()}`, []string{"Item.save"})
 	checkModelCalls(t, model, "", head+`if (choice?.kind === "item") choice.save()}`, nil)
 }
+
+// +case=The required tag selects the variant before the callback checks
+// an optional field. The second read still belongs to that same variant.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestCallbackVariantField(t *testing.T) {
+	const model = `export interface Detail { kind: "detail"; note?: string }
+export type Entry = Detail | { kind: "empty" }`
+	const use = `import type {Entry} from "./model"
+export function notes(entries: readonly Entry[]) {
+  return entries.flatMap(entry => {
+    if (entry.kind !== "detail") return [];
+    return entry.note ? [entry.note] : [];
+  });
+}`
+	checkMemberReads(t, model, use, "note", map[string]string{
+		"return entry.note": "Detail.note",
+		"[entry.note":       "Detail.note",
+	}, cg.Constrained)
+}

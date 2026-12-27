@@ -505,15 +505,22 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 	return blocked
 }
 
+// +spec=The short-circuit marker belongs to the chain, not to the
+// receiver or callable on the path that reaches the next operation.
+// Preserve a declared undefined and the boundary of a parenthesized chain.
+// +link=component://docs/frontend/typescript.md#可选链中的回调参数
+func chainOperandType(c *checker.Checker, expr *ast.Node, t *checker.Type) *checker.Type {
+	if t != nil && ast.IsOptionalChain(expr) && !ast.IsOutermostOptionalChain(expr) {
+		return c.GetNonOptionalType(t)
+	}
+	return t
+}
+
 // +spec=All declarations behind a member must agree on its origin. A
 // property can establish a read even when its value has no known type.
 // +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (b *Batch) receiverType(ctx context.Context, p *compiler.Program, c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, origins receiverOrigins, t *checker.Type) (pkg.ReceiverType, bool) {
-	if t != nil && ast.IsOptionalChain(recv) && !ast.IsOutermostOptionalChain(recv) {
-		// A continuing optional chain carries the SDK's short-circuit
-		// marker. Preserve any actual undefined in the property type.
-		t = c.GetNonOptionalType(t)
-	}
+	t = chainOperandType(c, recv, t)
 	if t == nil || t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 ||
 		c.IsNullableType(t) && !ast.IsOptionalChainRoot(name.Parent) || conflictingReceiver(c, recv) ||
 		t.IsUnion() && slices.ContainsFunc(t.Types(), func(v *checker.Type) bool { return v.Flags()&checker.TypeFlagsVoid != 0 }) {
@@ -663,7 +670,8 @@ func stableParameter(c *checker.Checker, decl *ast.Node, t *checker.Type) bool {
 	if slices.ContainsFunc(call.Arguments(), ast.IsSpreadElement) {
 		return false
 	}
-	signatures := c.GetCallSignatures(c.GetTypeAtLocation(call.Expression()))
+	callee := call.Expression()
+	signatures := c.GetCallSignatures(chainOperandType(c, callee, c.GetTypeAtLocation(callee)))
 	if len(signatures) <= 1 {
 		return len(signatures) == 1 && compatibleImplementation(c, call, fn, decl, t, signatures[0])
 	}

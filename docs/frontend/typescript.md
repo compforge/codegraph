@@ -420,6 +420,9 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 即使 `seat` 是可选属性，`ticket.zone` 和 `ticket["seat"]` 也能指向 `Ticket` 中的声明。
 若条件允许接收者为空，或后续写入使原先的收窄失效，则不能沿用该结论。
 当去掉空值后仍有多个对象类型时，[可选标签](../../tests/semantics/typescript_filtering_test.go)无法单独证明某一分支。
+若先用必选标签 `entry.kind` 选定 `Detail`，再判断 `entry.note ? [entry.note] : []`，
+checker 在条件和分支中都给出同一个 `Detail`。两处读取都指向 `Detail.note`，
+即使 `note` 本身可选。这条规则只确定属性声明，不证明属性值可调用。
 
 以下保留历史设计和回归目标。
 
@@ -849,6 +852,16 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 项目 checker 按各自快照解析链式调用和重载，直接给出选中的声明或成员来源。
 例如 [DataView、TypedArray 和 TypeError 的测试](../../semantics/typescript/tsgo/provider_test.go)区分内建属性和方法。
 缓存不持有项目源码、SDK 符号或 checker 实例。默认环境不加载 DOM、Node.js 或第三方类型包。
+
+### 可选链中的回调参数
+
+在 [`rows?.filter(row => row.active).map(row => row.label)`](../../tests/cases/testdata/typescript/properties/array-callbacks/)
+中，只有 `rows` 存在时才会调用 `filter` 和 `map`。SDK 会给同一条可选链中的中间结果附加短路标记。
+读取成员和查询调用签名时，frontend 用 `GetNonOptionalType` 去掉这个标记，
+再按原有签名检查确定回调参数的类型。两个 `row` 都指向 `Row`，无需按数组方法名推断。
+
+括号会结束可选链。`(rows?.map)(fn)` 的调用和 `visitor?.visit(fn)` 中声明为可选的
+`visit` 都必须保留实际的 `undefined`，无法据此确定回调参数的类型。
 
 ### 类方法重载
 
