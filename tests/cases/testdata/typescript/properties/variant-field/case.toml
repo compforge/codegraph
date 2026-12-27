@@ -1,4 +1,4 @@
-description = "Keep both reads of an optional field on the variant selected by a required tag"
+description = "Read optional fields on the variant selected by a required tag"
 diagnostics = []
 
 [[relations]]
@@ -21,6 +21,26 @@ expression = "note"
 targets = ["model/entry.ts#Detail.note"]
 confidence = "constrained"
 
+[[relations]]
+source = "app/main.ts#author"
+kind = "reads"
+expression = "kind"
+targets = ["model/entry.ts#Detail.kind", "model/entry.ts#Empty.kind"]
+
+[[relations]]
+source = "app/main.ts#author"
+kind = "reads"
+expression = "note"
+targets = ["model/entry.ts#Detail.note"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#author"
+kind = "reads"
+expression = "author"
+targets = ["model/entry.ts#Detail.author"]
+confidence = "constrained"
+
 [[documents]]
 source = "app/main.ts"
 target = "model/entry.ts"
@@ -31,5 +51,5 @@ target = "model"
 
 [oracle]
 calls = 0
-references = 3
-propertyTargets = 1
+references = 4
+propertyTargets = 3

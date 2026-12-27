@@ -1,6 +1,7 @@
 export interface Detail {
   kind: "detail";
   note?: string;
+  author?: string;
 }
 
 export interface Empty {

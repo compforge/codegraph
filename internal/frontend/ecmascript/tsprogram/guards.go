@@ -121,7 +121,7 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 					if declared.IsClass() && actual.IsIntersection() && slices.ContainsFunc(actual.Types(), func(t *checker.Type) bool { return t.Flags()&checker.TypeFlagsPrimitive != 0 }) {
 						return false, nil
 					}
-					g := guardedRead{c: c, read: n, declared: declared, propertyRead: propertyRead && n == recv}
+					g := guardedRead{c: c, read: n, declared: declared, propertyRead: propertyRead}
 					declaredPath = declaredPath && actual == c.GetNonNullableType(declared)
 					g.declaredField = declaredPath && g.hasDeclaredField(s, actual)
 					if ok, err := g.check(ctx, b); err != nil || !ok {
@@ -809,11 +809,10 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	if present := g.c.GetNonNullableType(g.declared); g.declaredField || !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
 		return true
 	}
-	// A previous guard may already have selected a single variant.
-	// Rechecking its field does not select a variant or establish a call.
-	if g.propertyRead && g.matches(n, g.read.Parent) {
-		before := g.c.GetTypeAtLocation(base)
-		if !before.IsUnion() && before == g.c.GetTypeAtLocation(g.read) {
+	// The guard may only inspect a field of an already selected variant.
+	if g.propertyRead {
+		actual := g.c.GetTypeAtLocation(g.read)
+		if !actual.IsUnion() && (g.c.GetTypeAtLocation(base) == actual || g.exclusiveField(key.Text(), actual)) {
 			return true
 		}
 	}
@@ -846,6 +845,33 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 		}
 	}
 	return true
+}
+
+// +spec=In a pair of alternatives, an explicit optional never field
+// excludes a value supplied by the required field on the other side.
+// Only the checker can select the surviving alternative.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (g guardedRead) exclusiveField(name string, actual *checker.Type) bool {
+	parts := g.declared.Types()
+	if len(parts) != 2 || !slices.Contains(parts, actual) {
+		return false
+	}
+	var excluded bool
+	for _, part := range parts {
+		field := g.c.GetPropertyOfType(part, name)
+		if field == nil {
+			return false
+		}
+		if field.Flags()&ast.SymbolFlagsOptional == 0 {
+			continue
+		}
+		d := uniqueValueDeclaration(field)
+		if excluded || d == nil || !ast.IsPropertySignatureDeclaration(d) || !ast.HasQuestionToken(d) || d.Type() == nil || d.Type().Kind != ast.KindNeverKeyword {
+			return false
+		}
+		excluded = true
+	}
+	return excluded
 }
 
 // A recovered any on the discriminant does not establish a variant

@@ -8,6 +8,36 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +case=Only the explicit never field is a witness of exclusion.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestExclusiveFieldGuard(t *testing.T) {
+	for _, tc := range []struct {
+		optional string
+		want     bool
+	}{
+		{"never", true},
+		{"false", false},
+		{"undefined", false},
+		{"Missing", false},
+	} {
+		t.Run(tc.optional, func(t *testing.T) {
+			src := `interface Full { preview: true; title: string }
+interface Empty { preview?: ` + tc.optional + `; caption: string }
+function show(page: Full | Empty) {
+  if (page.preview) return page.title
+}`
+			at := strings.LastIndex(src, "page.title")
+			site := pkg.MemberSite{Path: "app.ts", Name: "title", ReceiverStartByte: at, ReceiverEndByte: at + 4, StartByte: at + 5, EndByte: at + 10}
+			b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+			proof, ok := got[site]
+			if err != nil || ok != tc.want || len(b.Results[site]) != 0 || ok && proof.Member.StartByte != strings.Index(src, "title") {
+				t.Fatalf("got %v, projections %v, err %v", got, b.Results, err)
+			}
+		})
+	}
+}
+
 // +case=Class primitive contradictions and a second lexical binding
 // never use a sibling guard. Independent reads in that file still bind.
 // +link=component://docs/compiler/analysis.md#控制流与类型收窄
