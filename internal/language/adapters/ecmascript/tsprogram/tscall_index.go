@@ -22,7 +22,7 @@ const (
 
 // +spec=A merged interface still owns a unique direct property. Inherited
 // properties and declarations from different receiver types stay constrained.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func (b *Batch) recordProperty(c *checker.Checker, site pkg.MemberSite, result pkg.ReceiverType, recv, name *ast.Node) error {
 	var proof PropertyProof
 	switch {
@@ -59,7 +59,7 @@ func missingKeyDomain(t *checker.Type) bool {
 
 // +spec=An index signature can explain a read without a named declaration.
 // A finite mapped key has a synthetic symbol. An open index has none.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func indexedRead(c *checker.Checker, t *checker.Type, name *ast.Node, sym *ast.Symbol) bool {
 	if !ast.IsPropertyAccessExpression(name.Parent) && !ast.IsElementAccessExpression(name.Parent) ||
 		ast.IsAssignmentTarget(name.Parent) || ast.IsDeleteExpression(name.Parent.Parent) {
@@ -83,7 +83,7 @@ func indexedRead(c *checker.Checker, t *checker.Type, name *ast.Node, sym *ast.S
 
 // +spec=Recovery any is not a key type. Only an opaque package key
 // permits a conditional read from a single open string index.
-// +link=component://docs/languages.md#索引签名
+// +link=component://docs/frontend/typescript.md#索引签名
 func validIndexKey(c *checker.Checker, access *ast.Node) bool {
 	table := c.GetNonNullableType(c.GetTypeAtLocation(access.Expression()))
 	if missingKeyDomain(table) {

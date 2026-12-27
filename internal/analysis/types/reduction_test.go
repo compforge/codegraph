@@ -8,7 +8,7 @@ import (
 
 // +case=An impossible alternative disappears from a union. A missing
 // input blocks it. A container with no possible elements still exists.
-// +link=component://docs/analysis.md#类型归约
+// +link=component://docs/compiler/analysis.md#类型归约
 func TestNeverReduction(t *testing.T) {
 	empty := ir.Type{Intrinsic: ir.Never, Confidence: ir.Speculative}
 	value := ir.Type{Intrinsic: ir.Number, Confidence: ir.Exact}
@@ -30,7 +30,7 @@ func TestNeverReduction(t *testing.T) {
 
 // +case=Explicit top can pass through a generic application, but an
 // absent solver input cannot take part in a join.
-// +link=component://docs/analysis.md#部分类型信息
+// +link=component://docs/compiler/analysis.md#部分类型信息
 func TestUnknownReduction(t *testing.T) {
 	top := ir.Type{Intrinsic: ir.Unknown, Confidence: ir.Speculative}
 	bottom := ir.Type{Intrinsic: ir.Never, Confidence: ir.Exact}

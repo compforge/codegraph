@@ -10,7 +10,7 @@ import (
 )
 
 // +case=A diamond with a back edge and multiple strengths converges independently of registration order.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestLinkExportRoutes(t *testing.T) {
 	api := ir.ExportKey{Path: "api", Name: "load"}
 	source := ir.ExportKey{Path: "lib", Name: "fetch"}
@@ -73,7 +73,7 @@ func TestExportBudget(t *testing.T) {
 
 // +case=A later, stronger route revisits an already propagated export
 // without paying for a second copy of the fact or moving the candidate.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
 	first, second := ir.DeclarationRef("lib", 0), ir.DeclarationRef("lib", 1)
 	source := ir.ExportKey{Path: "lib", Name: "f"}
@@ -138,7 +138,7 @@ func TestExportBoundaries(t *testing.T) {
 }
 
 // +case=Re-export paths keep their original name and independent value permission.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func TestExternalExportPaths(t *testing.T) {
 	source := ir.ExportKey{Path: "bridge", Name: "open"}
 	alias := ir.ExportKey{Path: "api", Name: "load"}

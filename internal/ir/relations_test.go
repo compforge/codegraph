@@ -88,7 +88,7 @@ func TestBindingRoutesAndAmbiguity(t *testing.T) {
 }
 
 // +case=Multiple callable targets consume one atomic evidence budget.
-// +link=component://docs/ir.md#共享索引
+// +link=component://docs/compiler/ir.md#共享索引
 func TestCallableEvidenceBudget(t *testing.T) {
 	g := NewGraph(BuildScope{}, Limits{})
 	at := SourceLocation{Path: "main.go", Span: Span{Start: 15, End: 16}}

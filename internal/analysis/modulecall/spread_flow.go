@@ -10,7 +10,7 @@ type copyReader struct {
 // +spec=A copy used inside cleanup can observe an implicit exception.
 // Only a subsequent direct call from the same top-level block can rule
 // out abrupt exits, and only for its unique reaching assignment.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func (r *Resolver) copyFor(q operand) copyReader {
 	reader := copyReader{Resolver: r}
 	read := q.path.read

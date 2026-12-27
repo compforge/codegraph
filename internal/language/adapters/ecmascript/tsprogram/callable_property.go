@@ -9,7 +9,7 @@ import (
 
 // +spec=A factory can expose a callable property through a dependency type.
 // Both the property and the invoked signature need external evidence.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (b *Batch) dependencyPropertyCall(ctx context.Context, c *checker.Checker, origins receiverOrigins, t *checker.Type, recv, name *ast.Node) (bool, error) {
 	access := name.Parent
 	call := access.Parent

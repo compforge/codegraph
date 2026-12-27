@@ -8,7 +8,7 @@ import (
 
 // +case=An inline callback keeps the enclosing caller, a returned closure owns
 // its invocation, and a catch parameter shadows the imported tag only locally.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestTSCallTaggedCallbackOwners(t *testing.T) {
 	const src = "import {tag} from '../lib/tag'; export function run() { try {} catch (tag) { tag() } queue(() => tag`now`); return () => tag`later` }"
 	for _, ext := range []string{".ts", ".tsx", ".js"} {
@@ -45,7 +45,7 @@ func TestTSCallTaggedCallbackOwners(t *testing.T) {
 
 // +case=An unrelated import must neither revoke the eligible consumer's
 // declaration nor acquire access via a guessed virtual file path.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallMixedSummaryScopes(t *testing.T) {
 	const use = `import {Row} from "../lib/model"
 import {data} from "tools"
@@ -116,7 +116,7 @@ export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.k
 // +case=One exact repository import does not grant that target to a
 // different consumer or revoke its external declaration. An empty override
 // still vetoes the affected occurrence on a rebuild.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallMixedImportMapping(t *testing.T) {
 	const code = `import {create} from "tools"; export function run(){create().text()}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
@@ -176,7 +176,7 @@ func TestTSCallMixedImportMapping(t *testing.T) {
 
 // +case=Globals follow each reference's language, scope and lexical
 // binding, including when more than one consumer uses the same spelling.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallMixedGlobals(t *testing.T) {
 	const src = `import {Row} from "../lib/model"
 export function use(table:Record<string,Row>){
@@ -224,7 +224,7 @@ export function use(table:Record<string,Row>){
 // +case=Only a uniquely supported SDK result can feed a key read.
 // Changing declaration order must preserve both the valid alias and
 // every conflicting, dynamic or recovered result's lack of evidence.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallSummaryOverloadConflicts(t *testing.T) {
 	const src = `import {pick,identity,fixed} from "tools"
 import {Row} from "../lib/model"
@@ -308,7 +308,7 @@ export function use(rows:Record<string,Row>, mode:string, input:any, args:any[],
 
 // +case=The receiver argument is defined for Pair itself. Access through
 // a subclass, even via a copy or binding element, cannot borrow its slot.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallProjectedOwner(t *testing.T) {
 	const src = `import {Pair} from "tools"
  import {Row} from "../lib/model"
@@ -350,7 +350,7 @@ func TestTSCallProjectedOwner(t *testing.T) {
 
 // +case=Only the scoped library supplies a typed callback key. The model
 // Row never denotes the repository class, even after rebinding the snapshot.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallSummaryScope(t *testing.T) {
 	const src = `import {Row} from "../lib/model"
 import {data} from "tools"

@@ -102,11 +102,6 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 		if prefix := decoratorsOf(body[0]); len(prefix) > 0 {
 			first = d.decoratorSpan(prefix[0])
 		}
-		if expr, ok := body[0].(*ast.ExprStmt); ok {
-			if _, ok := expr.Value.(*ast.Constant); ok {
-				first = d.literal(first)
-			}
-		}
 	}
 	if len(body) > 0 && first.Start >= s.NameSpan.End && first.Start < s.End {
 		header := bytes.TrimSpace(d.f.Source[s.Start:first.Start])
@@ -198,7 +193,7 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 				// +spec=An unchanged instance parameter supplies the same type
 				// for a bound method read and a call. Resolve the class at its
 				// definition, outside the method's local scope.
-				// +link=component://docs/languages.md#python
+				// +link=component://docs/frontend/python.md#语言能力与限制
 				class := d.f.Declarations[owner]
 				valueFlow(d.f).Values[at] = ir.ValueExpr{Op: ir.NamedType, Name: class.Name, Input: class.NameSpan}
 				b.Hints = []ir.CallTarget{{Kind: "method", Basis: "lexical_receiver", ReceiverType: class.Name}}
@@ -220,7 +215,7 @@ func (d *Dialect) definition(node ast.Stmt, s *Statement, scope, owner int) []St
 
 // +spec=Positional defaults belong to the last N positional arguments across
 // the slash. Keyword-only defaults have one slot per argument, including nil.
-// +link=component://docs/languages.md#词法绑定与调用
+// +link=component://docs/frontend/python.md#词法绑定与调用
 func (d *Dialect) parameters(args *ast.Arguments, visit func(*ast.Arg, Span, ast.Expr)) {
 	add := func(arg *ast.Arg, value ast.Expr) {
 		if arg == nil {
@@ -592,7 +587,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		return e
 	case *ast.Attribute:
 		e.Kind, e.Text = "attribute", n.Attr
-		receiver := d.memberReceiver(n.Value, &e.Span)
+		receiver := d.span(n.Value.Position())
 		if root, ok := n.Value.(*ast.Name); ok {
 			valueFlow(d.f).Values[receiver] = ir.ValueExpr{Op: ir.ValueName, Name: root.Id}
 		}
@@ -613,7 +608,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 		case *ast.Attribute:
 			c.Name = fn.Attr
 			c.NameSpan.Start = max(at.Start, at.End-len(fn.Attr))
-			c.Receiver = d.text(d.memberReceiver(fn.Value, &e.Span))
+			c.Receiver = d.text(d.span(fn.Value.Position()))
 			if _, simple := fn.Value.(*ast.Name); !simple {
 				c.Targets = []ir.CallTarget{{Kind: "method", Name: c.Name, Basis: "receiver_binding"}}
 			}
@@ -657,7 +652,6 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 	case *ast.List:
 		e.Kind = "list"
 	case *ast.Constant:
-		e.Span = d.literal(e.Span)
 		e.Kind = "integer"
 		switch v := n.Value.(type) {
 		case nil:
@@ -750,7 +744,7 @@ func (d *Dialect) expression(node ast.Expr, scope, owner int, kind pkg.RelationK
 
 // +spec=Only the first iterable executes in the enclosing block. Its own
 // nested functions and comprehensions must also have that block as parent.
-// +link=component://docs/languages.md#词法绑定与调用
+// +link=component://docs/frontend/python.md#词法绑定与调用
 func (d *Dialect) comprehension(node ast.Expr, outer, owner int, loops ast.Seq[*ast.Comprehension], results ...ast.Expr) Expression {
 	e := Expression{Kind: "comprehension", Span: d.span(node.Position())}
 	if _, ok := node.(*ast.GeneratorExp); ok {

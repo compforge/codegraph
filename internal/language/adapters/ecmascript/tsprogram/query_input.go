@@ -12,7 +12,7 @@ import (
 
 // +spec=The queried function need not be imported as a runtime value.
 // Require the SDK signature and the named source declaration to agree.
-// +link=component://docs/analysis.md#按需读取签名
+// +link=component://docs/compiler/analysis.md#按需读取签名
 func querySignature(c *checker.Checker, query *ast.Node) (*checker.Signature, pkg.Location) {
 	if !ast.IsTypeQueryNode(query) || !ast.IsIdentifier(query.AsTypeQueryNode().ExprName) || len(query.TypeArguments()) != 0 {
 		return nil, pkg.Location{}

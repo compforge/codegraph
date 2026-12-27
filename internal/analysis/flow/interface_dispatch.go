@@ -9,7 +9,7 @@ import (
 // DispatchInterfaces joins observed method sets with direct contract calls.
 // +spec=Keep the contract target. An argument makes its implementation possible
 // without proving which concrete value reached this call.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func DispatchInterfaces(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	input := g.InterfaceDispatch
 	g.InterfaceDispatch = ir.InterfaceDispatch{}

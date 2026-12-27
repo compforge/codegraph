@@ -19,7 +19,7 @@ type CallRules struct {
 
 // ResolveCalls only visits classified applications. Preserve the lexical
 // binding for navigation even when another declaration provides the body.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, limit int, rules CallRules) error {
 	var hints CallHints
 	for _, path := range paths {
@@ -77,7 +77,7 @@ func ResolveCalls(ctx context.Context, g *ir.Graph, paths []string, limit int, r
 // +spec=A known member selection is authoritative even when empty. Only
 // its own stored value can supply a missing implementation. Other hints
 // precede value flow, which may charge work even if it finds no target.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func (r CallRules) targets(q ir.CallOperand, call ir.DirectCall, hints *CallHints, limit int) ([]ir.UseBinding, error) {
 	if call.Lookup == ir.SelectedMember {
 		if len(call.Methods) == 0 {

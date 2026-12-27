@@ -79,7 +79,7 @@ func (r *flowReader) arrayCall(out []ir.FlowAction, n *ast.Node) []ir.FlowAction
 
 // +spec=An insertion depends on the previous contents, including loop
 // back edges. An unknown mutation invalidates every subsequent snapshot.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func (r *flowReader) arrayChange(out []ir.FlowAction, a *arrayHistory, at Span, items []arrayInput) []ir.FlowAction {
 	if !contains(r.body, a.slot.Receiver) {
 		a.escaped = true

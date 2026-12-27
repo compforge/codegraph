@@ -11,7 +11,7 @@ import (
 
 // +case=The checker resolves both callback results. Passing a function
 // to map never creates a direct call to the callback.
-// +link=component://docs/analysis.md#回调返回类型
+// +link=component://docs/compiler/analysis.md#回调返回类型
 func TestArrayCallbackDependencies(t *testing.T) {
 	const src = `import { list, project } from "./api"
 export function run() {
@@ -57,7 +57,7 @@ export function project(entry: Entry) { return entry.row }`
 
 // +case=The library call and array operations remain external. Selecting
 // the element reopens repository lookup even when the chain starts at Object.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestLibraryResultBoundary(t *testing.T) {
 	const src = `import { Row } from "./model"
 export function run(table: Record<string, Row>) {
@@ -125,7 +125,7 @@ export function run(table: Record<string, Row>) {
 
 // +case=Each read depends on its own insertions. A pending element does
 // not erase array shape or allow a partial element proof.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func TestArrayInsertionInputs(t *testing.T) {
 	const src = `import {make} from "./api"
 export function run(){
@@ -164,7 +164,7 @@ export function run(){
 
 // +case=Inline declaration arguments survive the outer Promise and
 // supply independent model slots to iteration and callback signatures.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationCollectionOperands(t *testing.T) {
 	const src = `async function run(){
   const rows = await load()

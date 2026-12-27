@@ -30,7 +30,7 @@ func declarationOptions() cg.Options {
 
 // +case=Receiver-only proofs use the declared base inside its root.
 // A local override keeps its cross-file call and wins over that base.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationReceiverScope(t *testing.T) {
 	const model = `import {Tool} from "tools"
 export class Local extends Tool { text() {} }`
@@ -83,7 +83,7 @@ export function use(x: Local) { x.text(); x.add() }`
 
 // +case=External calls can return another receiver without publishing an
 // external symbol. An independent argument and indexed result stay local.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironment(t *testing.T) {
 	const model = `export class Row { save() {} }
 export function make(): Row { return new Row() }`
@@ -145,7 +145,7 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
 
 // +case=A wrapper passes the selected method's signature to its callback.
 // The key alone cannot manufacture an edge to the selected method.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestIndexedCallbackContext(t *testing.T) {
 	const model = `export class Row {save(){}}
 export class Other {save(){}}
@@ -209,7 +209,7 @@ export function run(source:Source<Row>, key:string) {
 
 // +case=Each declaration has a project and lexical scope. Uncertain returns
 // and unknown members do not license another step in a chain.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentBoundaries(t *testing.T) {
 	const src = `import {Tool} from 'tools'
 export function run(x: Tool) {
@@ -247,7 +247,7 @@ function generic<Signal>(s:Signal) { s.check() }`
 // +case=The declared result may be an instance of the base, the actual
 // receiver, or the type parameter bound at this call. Only the latter two
 // can reach a member defined exclusively by the local subclass.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentPropagation(t *testing.T) {
 	const model = `import {Tool as Base} from 'tools'
  export class Parent extends Base { local() {} }
@@ -311,7 +311,7 @@ export function run(c:Child, row:Row, args:string[]){
 
 // +case=External optional properties are visible on reads. A nullable key
 // needs a guard before it can identify a local receiver through an index.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestOptionalDeclarationReads(t *testing.T) {
 	const src = `import {type Tool, disabled} from "tools/api"
 import {Row} from "../model"
@@ -370,7 +370,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 
 // +case=Only a proven option tag can recover a local call through an
 // external result. Dynamic keys, spreads and conflicting tags stay unknown.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationLiteralOptions(t *testing.T) {
 	const use = `import {pick} from "tools"
 import {Row} from "../model"
@@ -425,7 +425,7 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
 
 // +case=An annotated implementation and a direct argument use the same
 // external contract. Unknown slots and explicit annotations stay independent.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationContextParameters(t *testing.T) {
 	const src = `import {type Task, install, registry} from "tools"
 import {Row} from "../model"
@@ -489,7 +489,7 @@ export function use(rows: Record<string,Row>) {
 
 // +case=A required member and a call can both yield nullable values.
 // Only a proven key can reach the local method through a record.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationNullableResults(t *testing.T) {
 	const use = `import {lookup, type Tool} from "tools"
 import {Row} from "../model"
@@ -537,7 +537,7 @@ export function run(tool: Tool, table: Record<string,Row>) {
 
 // +case=A renamed external contract survives a barrel. A local argument and
 // the result of a repository index lookup still have repository targets.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestForwardedDeclarations(t *testing.T) {
 	const bridge = `import {create as factory} from 'tools'
 export {factory as build}
@@ -612,7 +612,7 @@ func TestForwardedDeclarationBoundaries(t *testing.T) {
 
 // +case=An external tag selects a branch at the guarded load only. The
 // selected field can supply the key for an independent repository call.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationUnionNarrowing(t *testing.T) {
 	const use = `import type {Row} from '../model'
 import {read} from 'tools'
@@ -670,7 +670,7 @@ export function run(rows: Record<string, Row>) {
 
 // +case=An external carrier can expose a local type without supplying
 // a repository endpoint. Every call must keep its own receiver substitution.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationReceiverResults(t *testing.T) {
 	const model = `export class Row {save(){}}
 export class Other {save(){}}`
@@ -740,7 +740,7 @@ export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
 
 // +case=An external collection supplies the key of a local record.
 // Only the record lookup has evidence for the repository method.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationCollectionCallbacks(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Key { open() {} }`

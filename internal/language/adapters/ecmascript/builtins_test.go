@@ -8,7 +8,7 @@ import (
 
 // +case=Only the receiver-only protocol needs a detached member inventory.
 // Results and overloads of other builtins stay with the project checker.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/frontend/typescript.md#标准库类型模型
 func TestStandardInstances(t *testing.T) {
 	env := standard()
 	for _, tc := range []struct {
@@ -33,7 +33,7 @@ func TestStandardInstances(t *testing.T) {
 }
 
 // +case=The SDK supplies the arity of mutable and readonly applications.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/frontend/typescript.md#标准库类型模型
 func TestStandardCollections(t *testing.T) {
 	for _, tc := range []struct {
 		name, args, wrong string

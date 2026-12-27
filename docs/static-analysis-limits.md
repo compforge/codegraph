@@ -36,7 +36,7 @@ TypeScript 标准库把 `JSON.parse` 的返回值声明为 `any`。参数的静�
 
 ## 能接受任意值的类型
 
-判断依据是语言允许对这个值执行什么操作。下表对比语言语义，实际接入范围见[语言能力](languages.md)。
+判断依据是语言允许对这个值执行什么操作。下表对比语言语义，实际接入范围见[语言能力](frontend/README.md)。
 
 | 类型 | 访问成员时的静态约束 | 能帮助恢复目标的证据 |
 |---|---|---|
@@ -67,7 +67,7 @@ local().send("two")
 分析器仍要追踪 `save` 的仓内绑定，证据不足时保留诊断。
 同样，若调用方把 `client.send` 替换为仓内函数，后续调用应优先使用可达写入。
 
-见[语言规则](languages.md#声明环境)和[函数属性与写入用例](../semantics/typescript/tsgo/callable_property_test.go)。
+见[语言规则](frontend/typescript.md#声明环境)和[函数属性与写入用例](../semantics/typescript/tsgo/callable_property_test.go)。
 
 ## 动态导入和回调
 
@@ -85,4 +85,4 @@ local().send("two")
 
 从一个最小使用位置出发，写明可见声明、依赖运行时的信息、当前处理及恢复静态绑定的条件。
 同时保留一个证据充分的对照用例。若声明已在材料中且可沿静态规则定位，
-应检查[前端提取](frontend.md)和[语义分析](analysis.md)在哪一步丢失了事实。
+应检查[前端提取](frontend/README.md)和[语义分析](compiler/analysis.md)在哪一步丢失了事实。

@@ -26,7 +26,7 @@ func compileScopes(f Facts, mod ast.Mod) map[any]*symtable.Entry {
 
 // +spec=A function-local store shadows an outer import throughout the block,
 // even if no source declaration can be emitted for the local name.
-// +link=component://docs/compiler.md#局部编译
+// +link=component://docs/compiler/README.md#局部编译
 // +case=component://tests/semantics/scope_analysis_test.go
 func (scopes compilerScopes) apply(t *ir.SymbolTable) {
 	for i := range t.Scopes {

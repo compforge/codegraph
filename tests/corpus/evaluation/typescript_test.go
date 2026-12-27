@@ -148,7 +148,7 @@ func TestDirectoryImportPropertyOwner(t *testing.T) {
 
 // +case=Only selected literal properties are published. The compiler owns
 // the denominator and the complete declaration range for every key.
-// +link=component://docs/corpus.md#依赖覆盖
+// +link=component://docs/verifier/corpus.md#依赖覆盖
 func TestLiteralPropertyDeclarations(t *testing.T) {
 	root := fixtureRoot(t, map[string]string{
 		"tsconfig.json": `{"include":["src"]}`,

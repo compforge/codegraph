@@ -104,7 +104,7 @@ func TestSourceMappingRebuild(t *testing.T) {
 
 // +case=The compiler matches nested directory globs and chooses the output
 // extension. An explicit file still wins over an exclusion.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestTypeScriptOutputSources(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	cfg := extractTestFacts(t, e, "app/tsconfig.json", `{
@@ -133,7 +133,7 @@ func TestTypeScriptOutputSources(t *testing.T) {
 }
 
 // +case=Only relative emit layouts in the snapshot supply source mappings.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestTSConfigBoundaries(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	for _, source := range []string{

@@ -47,14 +47,14 @@ type Use struct {
 }
 
 // +spec=A diagnostic belongs to the use that emitted it, even when several uses share a span.
-// +link=component://docs/ir.md#共享索引
+// +link=component://docs/compiler/ir.md#共享索引
 func (g *Graph) RecordUseGap(u *Use, gap Gap) {
 	g.Gaps = append(g.Gaps, gap)
 	u.GapID = len(g.Gaps)
 }
 
 // +spec=Multiple declarations or proofs of one symbol resolve a single use.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func (u *Use) Resolve(x *Index, origin pkg.TargetOrigin, status pkg.ResolutionStatus) {
 	if len(u.Bindings) > 0 {
 		origin, status = pkg.OriginRepository, x.repositoryStatus(u.Bindings)

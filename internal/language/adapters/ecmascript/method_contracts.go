@@ -81,7 +81,7 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 }
 
 // +spec=The provider must confirm the same unique declaration as hierarchy lookup.
-// +link=component://docs/languages.md#方法契约
+// +link=component://docs/frontend/typescript.md#方法契约
 func recordMethods(ctx context.Context, g *ir.Graph, candidates []methodCandidate, results map[pkg.MemberSite]pkg.ReceiverType) error {
 	var edges []ir.Edge
 	for _, m := range candidates {

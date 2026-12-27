@@ -24,7 +24,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 				b = ir.CallableBinding{Basis: "callable_binding"}
 				// +spec=A literal binds by expression identity, never by its
 				// shared func spelling or the last selector inside its body.
-				// +link=component://docs/analysis.md#函数值绑定
+				// +link=component://docs/compiler/analysis.md#函数值绑定
 				if literal := usage(call.Extension).Literal; literal.End != 0 && f.Values != nil {
 					if i, ok := f.Values.FunctionLiterals[literal]; ok {
 						b.Targets = append(b.Targets, ir.BindingTarget{Ref: ir.DeclarationRef(path, i), Confidence: ir.Constrained})

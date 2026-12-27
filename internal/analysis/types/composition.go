@@ -77,7 +77,7 @@ func ArrayOf(t ir.Type) ir.Type {
 // +spec=Join consumes resolved alternatives. An empty literal contributes
 // no element when all other branches are arrays. An unknown branch still
 // blocks inference, and a non-array branch remains part of the union.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func Join(parts []ir.Type) ir.Type {
 	if len(parts) == 0 {
 		return ir.Type{}

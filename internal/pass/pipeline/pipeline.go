@@ -36,7 +36,7 @@ func (p *phase) add(c *compilation, name string, paths []string, steps []pass.St
 }
 
 // +spec=All units publish their inputs before a shared operation consumes them.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func (c *compilation) preparationPhases() []phase {
 	phases := []phase{{name: "declaration analysis", verify: c.VerifyDeclarations, passes: []step{
 		{name: "declarations", run: c.declare},
@@ -67,7 +67,7 @@ func (c *compilation) preparationPhases() []phase {
 }
 
 // +spec=Only shared operations run after the checkpoint. A resumed compilation has no language units.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func (c *compilation) resolutionPhases() []phase {
 	if c.Plan.StructureOnly {
 		return nil

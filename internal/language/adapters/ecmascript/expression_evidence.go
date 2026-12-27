@@ -60,7 +60,7 @@ func (targets sourceMembers) recordReturnedField(g *ir.Graph, site pkg.MemberSit
 
 // +spec=Only an admitted member selection can publish its SDK receiver
 // evidence. A missing type stays unknown even when a name is bound.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, batch *tsprogram.Batch) {
 	at := pkg.Location{Path: site.Path, StartByte: site.ReceiverStartByte, EndByte: site.ReceiverEndByte}
 	expr, ok := batch.Expressions[at]

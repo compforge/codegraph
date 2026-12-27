@@ -83,7 +83,7 @@ func TestDestructuringPropertyDoesNotBindLocalName(t *testing.T) {
 
 // +case=A nested signature cannot contribute a second binding for the
 // outer array that supplies a generic argument and a callback receiver.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptSignatureParameterScope(t *testing.T) {
 	const model = `export class Item {save(){}}
 export class Other {save(){}}
@@ -112,7 +112,7 @@ export function run(owner: `
 }
 
 // +case=The name in an index signature neither reads nor shadows a value.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptIndexParameterScope(t *testing.T) {
 	const src = `export interface Table { [key: string]: number }
 export function read(key: string, table: Table) { return table[key] }`

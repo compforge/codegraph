@@ -29,7 +29,7 @@ func MemberOperand(n *ast.Node) (*ast.Node, *ast.Node) {
 	}
 	// +spec=The checker types each pattern from the argument or iteration
 	// element. A default initializer alone cannot represent that input.
-	// +link=component://docs/analysis.md#解构与剩余绑定
+	// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 	root := ast.GetRootDeclaration(n)
 	switch {
 	case ast.IsParameterDeclaration(root):
@@ -58,4 +58,31 @@ func HasBindingError(file *ast.SourceFile, d *ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// +spec=Only consecutive signatures and one final body on the same class
+// form a method implementation. Use the SDK symbol's declarations in order.
+// +link=component://docs/compiler/ir.md#声明与符号身份
+func OverloadImplementation(symbol *ast.Symbol) *ast.Node {
+	decls := symbol.Declarations()
+	if len(decls) < 2 || symbol.Flags()&ast.SymbolFlagsOptional != 0 {
+		return nil
+	}
+	body := decls[len(decls)-1]
+	if !ast.IsMethodDeclaration(body) || !ast.IsClassLike(body.Parent) || !ast.NodeIsPresent(body.Body()) {
+		return nil
+	}
+	file := ast.GetSourceFileOfNode(body)
+	const modifiers = ast.ModifierFlagsStatic | ast.ModifierFlagsPrivate | ast.ModifierFlagsProtected
+	flags := ast.GetCombinedModifierFlags(body) & modifiers
+	for i, d := range decls {
+		if !ast.IsMethodDeclaration(d) || d.Parent != body.Parent || ast.GetCombinedModifierFlags(d)&modifiers != flags ||
+			d.Flags&ast.NodeFlagsAmbient != 0 || ast.HasAbstractModifier(d) || ast.HasQuestionToken(d) || HasBindingError(file, d) {
+			return nil
+		}
+		if d != body && (d.Body() != nil || d.End() != decls[i+1].Pos()) {
+			return nil
+		}
+	}
+	return body
 }

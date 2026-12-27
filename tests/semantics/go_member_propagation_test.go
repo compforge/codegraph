@@ -169,7 +169,7 @@ func TestGoGenericMethodExpressionAcrossFiles(t *testing.T) {
 
 // +case=The same field declaration projects independent receiver arguments,
 // including arguments forwarded through aliases, embedding and containers.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoGenericFieldProjection(t *testing.T) {
 	const use = `package app
 import (

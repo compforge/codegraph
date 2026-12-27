@@ -267,7 +267,7 @@ func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {
 	}{
 		{"app.ts", `import * as lib from './base';class Child extends lib.Base<string> implements lib.Contract {}`, `export class Base<T> {} export interface Contract {}`, 2},
 		// +case=Interface heritage retains the qualified type and its arguments.
-		// +link=component://docs/languages.md#sdk-迁移范围
+		// +link=component://docs/frontend/typescript.md#sdk-与语法节点
 		{"app.ts", `import type * as lib from './base';interface Child extends lib.Base<string> {}`, `export interface Base<T> {}`, 1},
 		{"app.py", "import base as lib\nclass Child(lib.Base): pass\n", "class Base: pass\n", 1},
 		{"app.js", `class Base {} function make(Base) { class Child extends Base {} }`, "", 0},
@@ -347,7 +347,7 @@ func TestNestedTypeRelationOwner(t *testing.T) {
 
 // +case=An embedded requirement belongs to its original declaration, as
 // does a promoted implementation, even when one uses an imported alias.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKMethodSets(t *testing.T) {
 	checkContracts(t, []codegraph.Document{
 		{Path: "go.mod", Content: []byte("module example.org/app\n")},

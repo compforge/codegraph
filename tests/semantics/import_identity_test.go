@@ -7,7 +7,7 @@ import (
 )
 
 // +case=A function-local import shadows the module import even when both files export the same name.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonImportIdentity(t *testing.T) {
 	for _, tc := range []struct{ name, outer, inner, use string }{
 		{"direct", "from first import run", "from second import run", "run"},

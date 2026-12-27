@@ -23,7 +23,7 @@ type flowChecks struct {
 // +spec=A class narrowed into a primitive cannot be re-selected by
 // the location-independent annotation fallback. Publish a negative
 // proof only for that binding and the SDK's exact source class.
-// +link=component://docs/languages.md#成员选择与调用证据
+// +link=component://docs/frontend/typescript.md#成员选择与调用证据
 func (b *Batch) rejectedClass(c *checker.Checker, site pkg.MemberSite, recv *ast.Node, actual *checker.Type) bool {
 	if b.Expressions == nil || !ast.IsIdentifier(recv) || actual == nil || actual.Flags()&checker.TypeFlagsAnyOrUnknown != 0 {
 		return false
@@ -58,7 +58,7 @@ func (b *Batch) rejectedClass(c *checker.Checker, site pkg.MemberSite, recv *ast
 // +spec=Only the checker selects a narrowed type. Inspect its antecedents
 // for evidence that cannot justify a repository edge, including a guard on
 // an erased value or a write to the discriminant through an alias.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *ast.Node, propertyRead bool) (bool, error) {
 	if len(b.SignatureFiles) > 0 {
 		if ok, err := b.acceptsSummaryPath(ctx, c, recv); err != nil || !ok {
@@ -142,7 +142,7 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 // +spec=The checker can fold a literal into a named type using an error
 // type in a sibling field. Only an omitted optional member depends on
 // that compatibility proof. An explicitly provided member stands alone.
-// +link=component://docs/analysis.md#缺失属性与类型拓宽
+// +link=component://docs/compiler/analysis.md#缺失属性与类型拓宽
 func (b flowChecks) optionalSource(c *checker.Checker, base *ast.Node, name string) (bool, error) {
 	type source struct {
 		node   *ast.Node
@@ -224,7 +224,7 @@ func invalidLibraryCall(c *checker.Checker, call *ast.Node) bool {
 
 // +spec=A summary receiver slot belongs to the declaring interface.
 // It cannot select an argument from a subclass with a different owner.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (b flowChecks) receiverOwner(c *checker.Checker, n *ast.Node) (bool, error) {
 	for n != nil {
 		if err := b.charge(); err != nil {
@@ -345,7 +345,7 @@ type constructorWrites struct {
 
 // +spec=Only a readonly instance initializer survives to an unannotated
 // field read. The receiver of a library callback also depends on it.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.Symbol) (bool, error) {
 	d := s.ValueDeclaration()
 	if d != nil && ast.IsParameterDeclaration(d) && d.Type() == nil && d.Parent != nil && d.Parent.Parent != nil && ast.IsCallExpression(d.Parent.Parent) {
@@ -546,7 +546,7 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 
 // +spec=A declared number can survive a conflicting assignment in the
 // checker's recovery type. Check the store itself, including loop updates.
-// +link=component://docs/analysis.md#表达式类型
+// +link=component://docs/compiler/analysis.md#表达式类型
 func (g guardedRead) numericStore(n *ast.Node) bool {
 	update := n.Parent
 	if ast.IsBinaryExpression(update) && update.AsBinaryExpression().OperatorToken.Kind == ast.KindEqualsToken {
@@ -683,7 +683,7 @@ func (g guardedRead) condition(n *ast.Node) bool {
 // +spec=An ambient interface can extend the instance type without
 // replacing the library value used by instanceof. Only this guard
 // depends solely on the constructor. Members retain their own origins.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func augmentedLibraryConstructor(s *ast.Symbol) bool {
 	value := uniqueValueDeclaration(s)
 	if value == nil || !ast.IsVariableDeclaration(value) || s.Flags()&ast.SymbolFlagsAlias != 0 {
@@ -711,7 +711,7 @@ func bundledSymbol(s *ast.Symbol) bool {
 // +spec=An omitted base can hide the property tested by 'in'. The checker
 // appends resolved bases across all declarations of a merged interface.
 // Check that same total at every ancestor before trusting exclusion.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func (g guardedRead) presence(ctx context.Context, b flowChecks, expr *ast.BinaryExpression) (bool, error) {
 	if !g.matches(g.read, ast.SkipParentheses(expr.Right)) {
 		return true, nil
@@ -772,7 +772,7 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	}
 	// +spec=An optional field can establish that its receiver exists.
 	// Only choosing between distinct variants requires a discriminant.
-	// +link=component://docs/languages.md#联合类型的条件收窄
+	// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 	if present := g.c.GetNonNullableType(g.declared); !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
 		return true
 	}

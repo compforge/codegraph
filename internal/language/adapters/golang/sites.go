@@ -36,7 +36,7 @@ type application struct {
 // +spec=For a type parameter, go/types checks the common signature of
 // the type set. It records the call (even a void call), while the operand
 // still has the constraint interface as its underlying type.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (a application) blocksTarget() bool {
 	// Indexed elements have results but never identify their container
 	// or index as the runtime target.
@@ -72,7 +72,7 @@ func signatureOf(t types.Type) *types.Signature {
 
 // +spec=Only the file's own package view may publish its bindings. Test
 // files can use production declarations without replacing their objects.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File, diagnostics diagnosticPositions) {
 	path := c.site(file.Name).Path
 	b := goBindings{fset: c.fset}

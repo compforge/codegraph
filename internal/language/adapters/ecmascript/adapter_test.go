@@ -11,7 +11,7 @@ import (
 
 // +case=Early receiver queries and the regular call passes share one
 // analysis per file, including empty bodies and exact work limits.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func TestEarlyReceiverFlow(t *testing.T) {
 	name := ir.FlowVariable{Name: "run"}
 	store := ir.FlowAccess{Variable: name, Kind: ir.StoreName, Span: ir.Span{Start: 1, End: 4}}

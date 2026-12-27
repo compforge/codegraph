@@ -1,58 +1,110 @@
 # 在 CodeGraph 中开发
 
 CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一快照的代码编译为可查询的依赖图。
-多语言共享 [Semantic IR](docs/compiler.md#编译阶段与术语)，由 `ir.Graph` 承载，共用一条默认的 Semantic Analysis Pipeline。
+多语言共享 [Semantic IR](docs/compiler/README.md#编译阶段与术语)，由 `ir.Graph` 承载，共用一条默认的 Semantic Analysis Pipeline。
 语言适配器预先声明参与哪些 Pass、提供哪些规则。每个 Pass 读取已有事实，把下一步需要的事实写回图中。
 从真实用例定位缺失的语义事实，参考不同编译器的表示、求解与调度方式，结合构图所需的证据和预算，
-[提炼共享语义](docs/compiler.md#从用例提炼共享语义)。用中间事实和最终依赖共同验证，语言特有规则留在适配器中。
+[提炼共享语义](docs/compiler/README.md#从用例提炼共享语义)。用中间事实和最终依赖共同验证，语言特有规则留在适配器中。
 
 图是编译产物。影响分析、社区发现和 Coding RAG 共享带源码证据的依赖，各自选择遍历、分组和排序策略。
 优先保证**仓内跨 Document 的 Symbol 依赖**，尤其是跨 package 或 module 的依赖。
 例如 `client.Send()` 的目标在另一份文件中，就要追踪局部变量 `client` 的来源。
 先判断局部细节是否影响跨声明依赖，再决定分析深度和是否发布独立节点。
-快速上手见 [README](README.zh-CN.md)，完整例子见[追踪一次方法调用](docs/compiler.md#追踪一次方法调用)。
+快速上手见 [README](README.zh-CN.md)，完整例子见[追踪一次方法调用](docs/compiler/README.md#追踪一次方法调用)。
 
-## 编译核心
+## 模型与职责
+
+Frontend 通过语言 SDK 提取事实。[Compiler](docs/compiler/README.md) 在共享 IR 上运行分析，Backend 将分析结果发布为 Symbol Graph，并聚合出 Document Graph 和 Directory Graph。
 
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
-| [Frontend](docs/frontend.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
-| [Semantic Analysis](docs/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
-| [Backend](docs/backend.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
-| [IR](docs/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
-| [Pass 与 Pipeline](docs/pass.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
-| [语言适配器](docs/languages.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/analysis.md#泛型实例化) |
+| [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
+| [语言适配器](docs/frontend/README.md#语言接入) | [language/](internal/language) | 提供语法提取与语言规则。多语言共享的类型运算放在 [types/](internal/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
+| [IR](docs/compiler/ir.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
+| [Pass 与 Pipeline](docs/compiler/pipeline.md) | [pass/](internal/pass) | 约定 Pass 的输入和参与方式。[pipeline/](internal/pass/pipeline) 按分析级别和语言登记安排执行顺序 |
+| [Semantic Analysis](docs/compiler/analysis.md) | [analysis/](internal/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/analysis/fixpoint) 求解 |
+| [Backend](docs/backend/README.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend/README.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 
-详见[模型与职责](docs/compiler.md#模型与职责)。移动规则时一起检查[目录依赖](internal/layers_test.go)。
+语言适配器负责 SDK 的输入和结果转换。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果。[目录依赖测试](internal/layers_test.go)检查分层，[Graph Store](internal/graphstore)承接发布后的只读查询。
 
-## 一次构建
+## 从源码到图
 
-| 边界 | 负责的工作 | 代码入口 |
+以 `item.save()` 为例。解析器可以识别调用语法。要确定目标声明，还需要知道 `item` 来自哪次赋值、
+这次赋值的表达式返回什么类型、该类型有哪些成员。每个答案都可以成为下一步的输入。
+最终，调用者可以从图中查到这条依赖及其依据。
+
+```text
+同一快照的 Document（源码、清单、配置等）
+    ↓ Frontend 提取单文件事实
+Facts + 本轮解析上下文
+    ↓ Frontend 按适配器准备快照与编译单元
+pass.Input
+    ↓ Compiler 在 ir.Graph 上运行 Pipeline，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
+Semantic IR（ir.Result）
+    ↓ 图后端通过 ir.View 读取结果，依次执行 Selection → Emission
+公共 Node、Relation 和证据
+    ↓ 构建 Symbol / Document / Directory 索引，原子发布
+只读 Graph
+```
+
+| 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
-| 调用方 → Document | 获取同一快照的仓内源码、清单和配置，指定候选范围及可用的解析上下文 | [材料契约](docs/document.md) · [局部构图](local.go) |
-| Document → Facts | 按材料策略接纳文件，提取脱离语法树、可复用的单文件事实 | [Extractor](extractor.go) · [Frontend](internal/frontend/extract.go) · [语言注册](internal/language/registry.go) |
-| Facts → Semantic Graph | 按分析目标推导声明、绑定与使用。`O1`、`O2` 在流水线末尾生成直接依赖和导航记录 | [构建协调](compilation.go) · [Pipeline](internal/pass/pipeline/pipeline.go) · [依赖分析](internal/analysis/dependency) |
-| Semantic Graph → Graph | 从同一只读视图选择实体并生成公共节点和关系，再建立三层索引 | [Selection](internal/backend/selection) · [Emission](internal/backend/emission) · [分层](levels.go) |
-| Graph → 消费者 | 查询 Symbol、Document、Directory 依赖及原始证据 | [只读图](graph.go) · [Cypher](cypher.go) · [社区发现](internal/community) |
+| [Facts](facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
+| [Semantic IR](internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 按快照生成，可保存、加载和重复发布 |
+| [Graph](docs/backend/graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
+
+公共图的 Symbol 层记录被选中的声明及其依赖。例如，局部绑定可以参与类型推导，最终只需发布调用者到方法的依赖。
+源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
+[三层图](docs/backend/graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
+
+[Extractor](extractor.go) 逐份处理 Document。[Builder](builder.go) 持有同一快照接纳的材料。
+[一次构建](compilation.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
+[Frontend](internal/language/scope.go) 按编译单元准备[外部依赖](docs/build.md#仓内目标与外部依赖)的判定环境。
+[pass.Input](internal/pass/pass.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
+预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
+绑定和调用分类完成后，适配器提供调用操作数，依赖准备阶段结合成员证据和可见导入，确定[依赖发现的输入](docs/compiler/pipeline.md#依赖发现的输入)。
+此时可写入[检查点](docs/compiler/ir.md#恢复依赖分析)，在另一个进程中解析直接调用、绑定实参、分派接口和回调，再完成发现、细化与依赖生成。
 
 Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
 取消、执行失败和预算超限保留上一次成功结果。局部缺口通过诊断表达，已发布的 Graph 保持只读。
 
-## 修改前先定位缺口
+## 如何扩展语义分析能力
 
-从一个具体使用位置和预期目标开始，沿数据流找出**最早缺失或出错的事实**。
+先用[最小案例](docs/verifier/cases.md)固定输入、使用位置、期望目标和不应出现的目标。
+检查文档、清单、依赖声明、分析级别与发布策略，排除材料或查询范围的差异。
+用相同输入对照 SDK 的原始结果、提取后的 Facts、有关阶段的 IR 和最终依赖，找出最早出错的事实。
 
-| 要检查的问题 | 责任边界与专题 |
-|---|---|
-| 目标文件及所属模块是否参与本轮构建 | [构建与补料](docs/build.md) · [外部依赖](docs/build.md#仓内目标与外部依赖) · [材料准入](docs/admission.md#材料准入) |
-| 语法事实是否齐全，语言规则是否适用 | [前端提取](docs/frontend.md) · [适配器](internal/language/adapters) · [语言接入](docs/languages.md#语言接入) |
-| 推导所需的事实何时可用 | [编译顺序](docs/pass.md#编译顺序) · [共享索引](docs/ir.md#共享索引) · [固定点求解](docs/analysis.md#固定点求解) |
-| 绑定已有目标，为什么没有期望的边 | [图生成](docs/backend.md) · [Kind](docs/kinds.md) · [证据](docs/relations.md) · [发布范围](docs/admission.md#发布实体选择) |
-| 声明依赖如何支持文件、目录或组织查询 | [三层图](docs/graph.md) · [命名空间](docs/namespaces.md) · [资源引用](docs/resources.md) |
-| 如何核对消费者看到的结果 | [查询与回查](docs/query.md) · [真实仓库评测](docs/corpus.md) |
+| 可复核的观察 | 归属 | 下一步 |
+|---|---|---|
+| 使用相同脚本种类、源码和配置，直接调用 SDK 就缺少它承诺提供的语法、绑定或类型事实 | Language SDK | 缩成不依赖 CodeGraph 的复现，核对锁定版本和上游主线。上游已修复时升级并删除补充逻辑，仍可复现时优先向上游提交测试与修复 |
+| SDK 已有答案，适配器漏了节点、查询位置、名称空间或声明映射 | [Frontend 与语言适配器](docs/frontend/README.md) | 修正 SDK 输入或事实转换，检查原始字节位置和作用域，保留语言特有规则 |
+| 两个应有不同结果的案例，在忠实转换后仍无法用现有身份、操作数或证据区分 | [Compiler IR](docs/compiler/ir.md#什么时候需要扩展-ir) | 补足最小的共享表示和校验，说明生命周期 |
+| 输入在使用前已经齐全，分析仍无法推出应有结论 | [Analysis](docs/compiler/analysis.md) | 修正绑定、类型或数据流规则。跨语言可复用的推导放在共享分析中 |
+| 正确的输入在消费后才产生，或只在某个计划、恢复路径中缺失 | [Compiler Pipeline](docs/compiler/pipeline.md#按阶段定位缺口) | 对比阶段输出，检查执行计划、交接顺序和检查点。相互依赖的事实可以在一个 Pass 内[求解到固定点](docs/compiler/README.md#固定点求解) |
+| IR 的使用、目标和证据正确，公共边或聚合依赖不同 | [Backend](docs/backend/README.md) | 检查端点选择、关系生成和聚合依据 |
 
-定位到语义分析缺口后，按[如何扩展语义分析能力](docs/compiler.md#如何扩展语义分析能力)依次检查
-IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language Adapter 的语言规则和已有实现的覆盖范围。
+SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界。
+例如 Gopy 的模式节点曾丢失子模式，可以只用解析器复现，见 [Python](docs/frontend/python.md)。
+而同一方法的三个声明如何成为一个调用目标，属于 CodeGraph 的[声明身份和分派规则](docs/frontend/typescript.md)。
+凡是需要运行时数据才能区分的结果，按[静态分析边界](docs/static-analysis-limits.md)保留不确定性。
+
+修复时，在最早出错的位置验证中间事实，再断言实际调用或引用目标。若只能临时补充 SDK 的缺口，
+记录对应版本、最小复现和删除条件。Frontend 尽量只做 SDK 输入准备和事实转换，避免在单文件遍历中重写类型检查或跨文件求解。
+
+例如解析 TypeScript 的 `item.save()` 时，先检查 checker 选中了哪个声明，
+再检查该声明是否能通过本轮接纳的路径和源码范围映射到 IR。
+[ECMAScript 适配器](internal/language/adapters/ecmascript/receiver_evidence.go)根据本轮输入和导入约束查询 SDK，
+核对函数身份和声明位置，将源码目标或外部来源写入共享 IR。只有提供方给出接收者而缺少成员声明时，才调用共享的成员查找规则。
+
+新增或移除 SDK 补充逻辑时同步更新[语言专题](docs/frontend/README.md#语言专题)。
+
+## 文档与代码
+
+- [Frontend](docs/frontend/README.md) 收录通用适配契约和各语言专题。[Compiler](docs/compiler/README.md) 分开说明 IR、Pipeline 和分析规则。[Backend](docs/backend/README.md) 说明图生成、公共模型和查询。
+
+- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。跨语言的[静态分析边界](docs/static-analysis-limits.md)和[资源引用](docs/resources.md)放在 `docs/` 根目录。
+
+- [Verifier](docs/verifier/README.md) 说明验证策略、[语言案例](docs/verifier/cases.md)、[真实项目评测](docs/verifier/corpus.md)和差异归因。
 
 ## 开发约定
 
@@ -73,11 +125,11 @@ IR 的表达能力、Analysis 的推导能力、Pass 的执行时序、Language 
 
 ## 验证与版本
 
-1. 在 `internal` 验证中间事实与阶段顺序，在 [tests/cases](tests/cases/README.md) 用最小源码项目验证语言行为。
+1. 在 `internal` 验证中间事实与阶段顺序，在 [tests/cases](docs/verifier/cases.md) 用最小源码项目验证语言行为。
    运行 `make test-cases CASE=go/calls` 可聚焦单项能力。需要多次构建、补料或预算控制时，在 [tests/semantics](tests/semantics) 编写公共 API 测试。
    语言能力变化同步更新注册声明与契约测试，区分 grammar、声明提取和引用绑定。
 2. 根包验证公共模型、补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
 3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。
-   真实仓库评测运行 `make eval`。用 `make test-case-oracles` 单独核对四组语言案例与编译器答案，见[环境准备与证据](docs/corpus.md#执行与证据)。
+   真实仓库评测运行 `make eval`。用 `make test-case-oracles` 单独核对四组语言案例与编译器答案，见[环境准备与证据](docs/verifier/corpus.md#执行与证据)。
 4. 代码改动在同一提交更新 [VERSION](VERSION)。专题契约放在对应的 `docs/` 文档，保留源码 marker 引用的章节锚点。
 5. 数据格式按当前需求设计，开发时无需兼容历史数据。

@@ -17,7 +17,7 @@ func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
 
 // +spec=Group dialects once. Apply every project configuration before
 // preparing any binding environment, independently of unit name order.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
 	groups := map[string][]string{}
 	// Resolve each dialect and its compiler once for this snapshot.

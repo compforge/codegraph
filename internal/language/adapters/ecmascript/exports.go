@@ -23,7 +23,7 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 		}
 		// +spec=Exports preserve the SDK's lexical meanings. In particular,
 		// a namespace containing only types cannot be queried as a value.
-		// +link=component://docs/languages.md#可见性与类型关系
+		// +link=component://docs/frontend/typescript.md#可见性与类型关系
 		spaces := make(map[int]ir.BindingSpace)
 		for _, local := range f.Lexical.Bindings {
 			if local.Scope == 0 && local.Target >= 0 {

@@ -12,7 +12,7 @@ const declarationFile = /\.d\.[cm]?ts$/;
 
 // +spec=Compare only the external member model. Keep checker identities for
 // declarations, and share a result only within an overlapping overload set.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function shareOverloadResults(types, groups) {
   if (!groups.length) return;
 
@@ -71,7 +71,7 @@ function shareOverlappingResults(group, resultKey) {
 
 // +spec=Only the requested public specifier selects a declaration. Use the
 // compiler's import conditions and reject fallbacks into another package.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function packageEntry(specifier, manifest, options, host) {
   if (!host.fileExists(manifest)) throw new Error("Missing package manifest " + manifest);
   const { name, exports } = JSON.parse(host.readFile(manifest));
@@ -103,7 +103,7 @@ function packageEntry(specifier, manifest, options, host) {
 // +spec=At the minimum arity, a later optional tail cannot change the
 // result if the earlier overload saw exactly the same parameter types.
 // Merged declarations and specialized signatures can reorder candidates.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function refineInputs(checker, signatures, alternatives) {
   const inputs = signatures.map((s, i) => {
     const decl = s.getDeclaration();
@@ -160,7 +160,7 @@ function diagnosticError(file, diagnostic) {
 
 // +spec=The project's root files are the entire search space. Reading
 // literal module names must not resolve imports or execute source code.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function projectImports(projects, selected, environment) {
   const files = new Set();
   for (const project of new Set(projects.map(path => resolve(path)))) {
@@ -215,7 +215,7 @@ const packagePattern = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/;
 
 // +spec=Only a direct package name may select a manifest under the supplied
 // root. Subpaths belong to packageEntry, never to filesystem discovery.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function installedManifest(root, name) {
   if (!packagePattern.test(name)) return;
   const dir = resolve(root.path, name);
@@ -298,7 +298,7 @@ export function declarations(entries, selection = {}) {
 
 // +spec=The checker receives only the declarations and package metadata
 // read by this compilation under the explicit installation directory.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 function checkerProject(host, options, selection) {
   const roots = selection["node-modules"];
   if (roots?.length !== 1) throw new Error("--environment requires one --node-modules directory");
@@ -432,7 +432,7 @@ function compileDeclarations(entries, selection) {
 
   // +spec=Only an unaugmented global from the default library supplies
   // collection slots. Aliases preserve its identity, local names do not.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   const collections = new Map();
   for (const [name, width] of [["Map", 2], ["ReadonlyMap", 2], ["Set", 1], ["ReadonlySet", 1]]) {
     const symbol = checker.resolveName(name, undefined, ts.SymbolFlags.Type, false);
@@ -449,7 +449,7 @@ function compileDeclarations(entries, selection) {
 
   // +spec=Preserve the union when the non-null types differ. A checker
   // constraint alone can discard an any branch or depend on inference.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   function ref(t, depth = 0, position = "value") {
     let alternatives;
     if (t.isUnion()) {
@@ -475,7 +475,7 @@ function compileDeclarations(entries, selection) {
 
   // +spec=The checker supplies common union members and the combined
   // intersection surface. Every constituent must be a declared object.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   function declaredObject(t) {
     if (t.isUnionOrIntersection()) return t.types.every(declaredObject);
     return (t.flags & ts.TypeFlags.Object) && t.symbol && external(t.symbol);
@@ -491,7 +491,7 @@ function compileDeclarations(entries, selection) {
     if (ids.has(t)) return ids.get(t);
     // +spec=A single container wraps a reference without adding a member
     // traversal. At the expansion limit its element may still be a known ID.
-    // +link=component://docs/languages.md#声明环境
+    // +link=component://docs/frontend/typescript.md#声明环境
     if (position === "value" && checker.isArrayType(t)) {
       const element = checker.getTypeArguments(t)[0];
       return element ? ref(element, depth, "element") + "[]" : "?";
@@ -506,7 +506,7 @@ function compileDeclarations(entries, selection) {
       if (args.length !== width) return "?";
       // +spec=An opaque application cannot consume another declaration's
       // expansion budget. Only newly queued arguments belong to this attempt.
-      // +link=component://docs/languages.md#声明环境
+      // +link=component://docs/frontend/typescript.md#声明环境
       const start = pending.length;
       const refs = args.map(a => ref(a, depth, "argument"));
       if (!refs.includes("?")) return t.symbol.name + "<" + refs.join(",") + ">";
@@ -525,7 +525,7 @@ function compileDeclarations(entries, selection) {
     if (depth > 2 || !declaredObject(t)) return "?";
     // +spec=Bound new member instantiations per declaration before asking
     // the checker to expand them. Root types and known IDs always survive.
-    // +link=component://docs/languages.md#声明环境
+    // +link=component://docs/frontend/typescript.md#声明环境
     const owner = t.aliasSymbol ?? t.symbol;
     const count = admitted.get(owner) ?? 0;
     if (depth > 0 && count >= typesPerDeclaration) {
@@ -578,7 +578,7 @@ function compileDeclarations(entries, selection) {
 
   // +spec=Context flows into an implementation before its body is typed.
   // Check the original parameter types, before erasing literals and aliases.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   function contextParameters(signatures, depth, keepCallable = false, receiverArgument) {
     const width = signatures[0].getParameters().length;
     if (signatures.some(s => !s.getDeclaration() || s.typeParameters?.length ||
@@ -596,7 +596,7 @@ function compileDeclarations(entries, selection) {
 
   // +spec=Carry the selected member through a single result type argument.
   // The consuming method must use that same instantiated checker type.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   const indexedResults = new Map();
   function indexedResult(signature) {
     const decl = signature.getDeclaration();
@@ -683,7 +683,7 @@ function compileDeclarations(entries, selection) {
   // +spec=Only a parameter owned by the open declaration can refer
   // to a receiver slot. Instantiated arguments and method-local parameters
   // must never acquire that meaning from their spelling or constraint.
-  // +link=component://docs/languages.md#声明环境
+  // +link=component://docs/frontend/typescript.md#声明环境
   function receiverResult(slots, value) {
     if (!slots?.length) return;
     const parts = value.isUnion() ? value.types : [value];

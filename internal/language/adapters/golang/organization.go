@@ -99,7 +99,7 @@ func (x *NamespaceIndex) ScopeFiles(f ir.Facts) []string {
 }
 
 // +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 	if imports, ok := x.byFile[f.Path]; ok {
 		return imports

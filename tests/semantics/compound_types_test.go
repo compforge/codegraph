@@ -10,7 +10,7 @@ import (
 // +case=Compose the result of each member before selecting the next one, even
 // when two different instantiations share the same property declaration.
 // A shared result field can have two reads even when the method has no unique target.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestCompoundMemberChains(t *testing.T) {
 	const model = `export interface Left { label: string; first: string }
 export interface Right { label: number; second: number }

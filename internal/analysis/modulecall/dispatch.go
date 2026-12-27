@@ -59,7 +59,7 @@ type Resolver struct {
 
 // +spec=Only direct, unambiguous calls supply factory bodies. Dispatch
 // candidates from one query must never become another query's inputs.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	r := NewResolver(ctx, g)
 	for _, path := range paths {
@@ -84,7 +84,7 @@ func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 
 // +spec=Direct copies and stored implementations bind during calls.
 // An actual argument or factory result needs the later application index.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 	ctx, g := r.ctx, r.graph
 	for _, path := range paths {
@@ -316,7 +316,7 @@ func (r *Resolver) read(q operand) (callbackSource, error) {
 // +spec=An observed member write invalidates every possible source.
 // Reads instead require a complete join. Both traverse the same aliases,
 // including the application that produced a returned object.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func (r *Resolver) invalidate(q operand, key string) error {
 	guard := cycleKey(q)
 	if q.End == 0 || r.activeWrites[guard] {
@@ -589,7 +589,7 @@ func (r *Resolver) parameter(q operand, effect bool) (callbackSource, error) {
 
 // +spec=Only complete synchronous returns can establish a callable.
 // Recursive applications cannot prove themselves.
-// +link=component://docs/analysis.md#返回值来源
+// +link=component://docs/compiler/analysis.md#返回值来源
 func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 	ref, ok := r.calls[q.SourceLocation]
 	if !ok {

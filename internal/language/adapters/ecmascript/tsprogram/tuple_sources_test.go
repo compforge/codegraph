@@ -9,7 +9,7 @@ import (
 
 // +case=The SDK merges compatible promise types, but the selected slot
 // still identifies both cache outcomes. A failed invocation proves neither.
-// +link=component://docs/languages.md#局部值的来源
+// +link=component://docs/frontend/typescript.md#局部值的来源
 func TestTupleCacheOrigins(t *testing.T) {
 	for _, tc := range []struct {
 		rhs   string

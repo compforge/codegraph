@@ -27,7 +27,7 @@ func hasManifest(scope ir.BuildScope, f ir.Facts, manifest string) bool {
 
 // Environment describes names visible in one document. The adapter
 // scopes its declarations before module resolution checks shadowing.
-// +link=component://docs/compiler.md#语义环境
+// +link=component://docs/compiler/README.md#语义环境
 type Environment struct {
 	Globals  map[string]pkg.DeclarationBinding
 	Modules  map[string]map[string]pkg.DeclarationBinding
@@ -152,7 +152,7 @@ func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
 }
 
 // +spec=Only a proven external import supplies an opaque receiver.
-// +link=component://docs/compiler.md#语义环境
+// +link=component://docs/compiler/README.md#语义环境
 func (v *valueResolver) externalType(f ir.Facts, expr ir.ValueExpr, space ir.BindingSpace) bool {
 	external := v.graph.Scope.Resolution.External[f.Path]
 	if external == nil {

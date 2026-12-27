@@ -46,7 +46,7 @@ func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, l
 
 // +spec=Only selected uses and annotations seed receiver inference. A selector
 // and its enclosing expression share the same receiver proof at the use.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
 		return err
@@ -96,7 +96,7 @@ type valueResolver struct {
 
 // +spec=Only solve explicit value operands from the adapter. Missing
 // operands stay unknown. SDK-selected declarations arrive as selections.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 	f := v.files[site.Path]
 	if t := v.graph.Narrowed[site.Path][site.Span]; site.Role == ir.ExpressionType && t.Known() {
@@ -152,7 +152,7 @@ func (v *valueResolver) joinWrites(path string, sites []ir.Span, read inference.
 
 // +spec=A unique callee supplies either a constructed class or the result
 // of a function. Resolve its annotation in the defining file and scope.
-// +link=component://docs/languages.md#模块与导入
+// +link=component://docs/frontend/python.md#模块与导入
 func (v *valueResolver) instance(f ir.Facts, expr ir.ValueExpr, read inference.ReadType) (ir.TypeSet, error) {
 	space := ir.TypeSpace
 	var targets []bindingTarget

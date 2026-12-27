@@ -9,7 +9,7 @@ import (
 
 // +case=Declaration IDs remain distinct from opaque imports and primitives.
 // A declaration summary can identify an element without a repository node.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentTypes(t *testing.T) {
 	for _, tc := range []struct {
 		ref, id   string
@@ -31,7 +31,7 @@ func TestDeclarationEnvironmentTypes(t *testing.T) {
 }
 
 // +case=Nullability of the container does not change its element identity.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestNullableDeclarationTypes(t *testing.T) {
 	for _, ref := range []string{"string", "t1", "t1[]", "Promise<t1>", "?[]"} {
 		want := declarationType(ref)

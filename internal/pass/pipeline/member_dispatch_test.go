@@ -9,7 +9,7 @@ import (
 
 // +case=The member load is ordered independently from assignment to a
 // destructured name. A branch preserves both the initial and stored value.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestMemberDispatchStages(t *testing.T) {
 	const app = "app.tsx"
 	const src = "import {load,save} from './operations';export function start(flag:boolean){const o={run:load};const pair={o};const before=o.run;if(flag)pair.o.run=save;const {run:after}=o;before();after()}"

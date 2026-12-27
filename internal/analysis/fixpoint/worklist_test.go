@@ -9,7 +9,7 @@ import (
 
 // +case=A back edge can revisit the active task. Notifications of tasks
 // still pending preserve their original FIFO positions.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestScheduleDuringSolve(t *testing.T) {
 	var work Worklist[int]
 	tasks := [3]Task[int]{{State: 0}, {State: 1}, {State: 2}}

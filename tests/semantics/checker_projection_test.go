@@ -11,7 +11,7 @@ import (
 // +case=TypeScript owns instantiation, projection and narrowing. The selected
 // declaration must survive lowering at both analysis levels. Unknown and
 // ambiguous operands must not pick a same-named repository method.
-// +link=component://docs/analysis.md#表达式值类型与绑定
+// +link=component://docs/compiler/analysis.md#表达式值类型与绑定
 func TestCheckerMemberProjection(t *testing.T) {
 	const model = `export class Item { save() {} }
 export class Other { save() {} }

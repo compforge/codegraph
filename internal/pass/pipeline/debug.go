@@ -75,7 +75,7 @@ func (c *compilation) runStep(ctx context.Context, trace io.Writer, phase string
 
 // +spec=Render detached source identities and evidence only. Never expose
 // a mutable graph, SDK object or file body to an observer.
-// +link=component://docs/pass.md#阶段验证与调试
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path string) error {
 	w := bufio.NewWriter(out)
 	fmt.Fprintf(w, "--- %s ---\n", phase)

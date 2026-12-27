@@ -34,7 +34,7 @@ func newInterfaceProjection(in *ir.CheckedCallInputs, limit int) interfaceProjec
 
 // +spec=The function binding is necessary for a checked injection. A
 // selector can still take precedence when the direct call is resolved.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.CheckedApplication, q ir.CallOperand, app application) {
 	b := g.Callables[q.CalleeLocation()]
 	if len(b.Targets) != 1 || b.Basis != "imported_function" && b.Basis != "package_function" {
@@ -103,7 +103,7 @@ func (p *interfaceProjection) internMethods(actual, param ir.Ref, pairs []ir.Met
 // alone must fail. Each specialization needs at least one implementation
 // per distinct requirement in its first complete set. Later injections
 // may collapse with it. Only argument binding knows the actual allowance.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func (p *interfaceProjection) exceedsAllowance(slot ir.InterfaceSlot) bool {
 	p.slots++
 	key := parameterSpecialization{slot.ParameterInstance, slot.OpenParameterType, slot.ParameterOrigin}
@@ -204,7 +204,7 @@ func (c *checker) interfaceReceivers(f Facts, call ir.Call, instances *dispatchT
 // +spec=Project a test receiver into the production checker by declaration
 // position. The SDK compares the resulting types, including aliases and
 // nested type arguments, independently of where an injection was observed.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (c *checker) productionType(t types.Type) types.Type {
 	t = types.Unalias(t)
 	if typ := c.productionTypes[t]; typ != nil {

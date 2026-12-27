@@ -39,7 +39,7 @@ func builtin(name string, space ir.BindingSpace) bool {
 
 // +spec=Only detached library facts are shared. No workspace declaration
 // participates in the standard program or survives in the process cache.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/frontend/typescript.md#标准库类型模型
 func loadStandard() standardEnvironment {
 	const source = "/src/standard.ts"
 	ctx := context.Background()

@@ -158,7 +158,7 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 
 // +case=The result belongs to the callee's scope. Async, generator and
 // decorated calls do not necessarily return the annotated instance.
-// +link=component://docs/languages.md#模块与导入
+// +link=component://docs/frontend/python.md#模块与导入
 func TestPythonResultAnnotations(t *testing.T) {
 	const factory = `import lib.model as lib
 def make() -> lib.Clock:
@@ -258,7 +258,7 @@ func TestPythonReassignedReceiver(t *testing.T) {
 }
 
 // +case=Resolving an import does not establish the receiver of an unrelated dynamic call.
-// +link=component://docs/compiler.md#从源码到图
+// +link=component://AGENTS.md#从源码到图
 func TestPythonPartialKnowledge(t *testing.T) {
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 		for _, annotation := range []string{"", ": Clock"} {
@@ -294,7 +294,7 @@ func TestPythonPartialKnowledge(t *testing.T) {
 
 // +case=Definition-site annotations and values reaching a method call
 // rebind against the current snapshot at both analysis levels.
-// +link=component://docs/languages.md#模块与导入
+// +link=component://docs/frontend/python.md#模块与导入
 func TestPythonSDKPartialCompilation(t *testing.T) {
 	const source = `import lib.service as sdk
 def run(item: sdk.Client, unknown):

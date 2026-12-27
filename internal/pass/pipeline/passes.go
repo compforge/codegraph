@@ -50,7 +50,7 @@ func (c *compilation) structure(ctx context.Context) error {
 }
 
 // +spec=Every document participates, even if its language has no call passes.
-// +link=component://docs/pass.md#依赖发现的输入
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func (c *compilation) prepareDiscovery(ctx context.Context) error {
 	for _, unit := range c.units {
 		for _, path := range unit.Paths {

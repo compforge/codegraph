@@ -71,7 +71,7 @@ func (g projection) arcScale(ctx context.Context) (int, error) {
 }
 
 // +spec=A refinement must reduce net connectivity cost, preserve source connectivity and never increase the weight of cut links. Nets do not create links.
-// +link=component://docs/query.md
+// +link=component://docs/backend/query.md
 func vertexCommunities(ctx context.Context, nodes []string, g projection, labels []int, policy pkg.CommunityPolicy) (pkg.CommunityResult, error) {
 	adj := g.adj
 	var result pkg.CommunityResult

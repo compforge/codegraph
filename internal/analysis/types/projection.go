@@ -6,7 +6,7 @@ import (
 
 // +spec=An unknown sibling does not shift a tuple slot. Written operands
 // resolve in the original application before any outer substitutions.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func argument(ref ir.TypeReference, slot int, read func(ir.ExpressionKey) (ir.Type, error)) (ir.Type, error) {
 	if slot < 0 {
 		return ir.Type{}, nil

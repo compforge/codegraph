@@ -81,7 +81,7 @@ function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:Thr
 
 // +case=The same mapped field has one source location or an external
 // origin depending on the admitted project. An open key proves neither.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestMappedOptionalRead(t *testing.T) {
 	const model = "export interface Options { label: string; size: number }"
 	const src = `import type { Options } from "options"
@@ -123,7 +123,7 @@ function run<K extends keyof Options>(patch: Partial<Options>, open: Pick<Partia
 
 // +case=The checker can flatten union properties to local roots even if
 // one branch has no direct declaration. Never publish a partial set.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestOptionalUnionFieldEvidence(t *testing.T) {
 	const src = `import type { Other } from "library"
 interface Item { label: string }

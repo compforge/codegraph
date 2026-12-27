@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Only a closed instantiated tag can eliminate a union branch.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestTypeScriptGenericDiscriminants(t *testing.T) {
 	const model = `export class A { save() {} }
 export type Success = "ok" | "ready"
@@ -57,7 +57,7 @@ export function run(e: Event) { if (e.kind !== "err") e.row.save() }`
 }
 
 // +case=Each inherited property and method consumes its own base arguments.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func TestTypeScriptInheritedSubstitution(t *testing.T) {
 	checkModelCalls(t, `export class A { save() {} }
 export class Box<T> { row: T; get(): T { return this.row } }`, `import { Box, A } from "../model/items"
@@ -69,7 +69,7 @@ export function run(r: Rows) { r.row.save(); r.get().save() }`, []string{"A.save
 // +case=Two comparisons narrow the positive branch to A. The checker
 // retains A | B on the negative branch when both tags belong to one
 // instance, but leaves only B when each tag has its own instance.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestTypeScriptDiscriminantInstances(t *testing.T) {
 	const model = `export class A { onlyA() {} }
 export class B { save() {} }
@@ -97,7 +97,7 @@ export function run(x: Items, y: Flags, z: Codes) {
 
 // +case=The switch selector is tested before specializing the receiver.
 // Fallthrough and return summaries both contribute cross-document evidence.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func TestTypeScriptSwitchResults(t *testing.T) {
 	checkModelCalls(t, `export class A { save() {} }
 export interface Tag<K> { kind: K }`, `import { A, Tag } from "../model/items"
@@ -123,7 +123,7 @@ export function run(x: Result) {
 
 // +case=Resolve a named tag at its own binding site. Comparisons use the
 // initialized value, so duplicate values cannot distinguish two variants.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptEnumDiscriminant(t *testing.T) {
 	const model = `export class A { save() {} }
 export enum Kind { First="a", Second="b", Third="c", Same="a", Unknown=compute() }`
@@ -162,7 +162,7 @@ export function use(e: Event<unknown>) { `
 
 // +case=A filtered tag must be evaluated before testing a nested
 // receiver. Unknown or optional alternatives cannot be eliminated.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptFilteredDiscriminant(t *testing.T) {
 	const model = `export class A { save() {} }
 export type Modes = "read" | "write" | "append"`
@@ -195,7 +195,7 @@ export function run(state:State) { if(state.plan.mode==="read") state.plan.row.s
 
 // +case=An object assignment can select a declared variant. Only a
 // surviving, known tag reaches the read, including after a branch join.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptObjectDiscriminant(t *testing.T) {
 	const model = `export class A { save() {} }
 export enum Kind { Ready = "ready" }`
@@ -235,7 +235,7 @@ export function run(row:A, other:Event, flag:boolean) { `
 
 // +case=An open index cannot change a declared tag during Extract.
 // Check the field edge itself, since a later value join can discard never.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestTypeScriptNestedTagProjection(t *testing.T) {
 	const model = `interface Meta { version:number }
 export interface Payload { label:string }

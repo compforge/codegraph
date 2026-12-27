@@ -55,7 +55,7 @@ type summaryHost struct {
 // GetSourceFile returns a fresh, unbound tree. Change only decoded
 // keys, preserving the source text and all byte offsets.
 // +tmp:text=`SDK path mappings apply program-wide`,until=`the SDK accepts per-import resolution and scoped global bindings`
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (h summaryHost) GetSourceFile(opts ast.SourceFileParseOptions) *ast.SourceFile {
 	f := h.CompilerHost.GetSourceFile(opts)
 	if f == nil {

@@ -9,7 +9,7 @@ import (
 )
 
 // +case=Library returns feed the next lookup while the argument and element keep their repository identities.
-// +link=component://docs/compiler.md#语义环境
+// +link=component://docs/compiler/README.md#语义环境
 func TestSemanticEnvironment(t *testing.T) {
 	const model = `export class Row { save() {} }
 export function make(): Row { return new Row() }`
@@ -79,7 +79,7 @@ export function run(rows: Row[], dict: Record<string, Row>, text: string, map: M
 
 // +case=An array operation with a fixed result needs no element proof.
 // A method named map alone does not establish an array result.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func TestArrayShape(t *testing.T) {
 	const model = `export class Row { save() {} }
 export class Custom { join(): Row { return new Row() } }
@@ -318,7 +318,7 @@ export function run(c: Client) { c.send() }`)}
 }
 
 // +case=An exact bare-package mapping belongs only to its importer.
-// +link=component://docs/languages.md#外部接收者
+// +link=component://docs/frontend/typescript.md#外部接收者
 func TestExternalEnvironmentScopedMapping(t *testing.T) {
 	const src = "import {Client} from 'sdk'\nexport function run(c: Client) { c.send() }"
 	doc := cg.Document{Path: "app/use.ts", Content: []byte(src)}
@@ -353,7 +353,7 @@ func TestExternalEnvironmentScopedMapping(t *testing.T) {
 
 // +case=An inline import type and a named import can share a package.
 // A dependent file must retain both property targets when the two mappings agree.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestInlineTypeImportResolution(t *testing.T) {
 	ctx := t.Context()
 	model := cg.Document{Path: "model/job.ts", Content: []byte(`import type { Result } from "sdk"
@@ -412,7 +412,7 @@ export function read(job: Job) { return [job.result.label, job.input.size] }`)},
 }
 
 // +case=A repository extension of an opaque type still owns its declared fields.
-// +link=component://docs/compiler.md#语义环境
+// +link=component://docs/compiler/README.md#语义环境
 func TestExternalEnvironmentIntersection(t *testing.T) {
 	docs := []cg.Document{
 		{Path: "package.json", Content: []byte(`{"name":"app"}`)},
@@ -443,7 +443,7 @@ export function run(job: Job) { return job.config.label.trim() }`)},
 }
 
 // +case=Only a proven branch supplies a builtin receiver. A later write or an alternative path loses that evidence.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestEnvironmentInstanceGuards(t *testing.T) {
 	const src = `export function guarded(x: unknown) {
     if (x instanceof Date) return x.toISOString()
@@ -499,7 +499,7 @@ export function run(x:Row){if (x instanceof Error) x.save()}`, []string{"Row.sav
 
 // +case=A matching key explains the lookup, not the value's callability or
 // the existence of a named field. Preserve navigation after the lookup.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestTypeScriptIndexReadResolution(t *testing.T) {
 	const use = `import { Row } from "./row"
 export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
@@ -561,7 +561,7 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
 
 // +case=Decoded keys alone cannot dispatch. A later write or a checked
 // key can independently establish a repository target.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestDecodedDataReads(t *testing.T) {
 	const use = `import {Row} from "../model/row"
 export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
@@ -630,7 +630,7 @@ export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
 
 // +case=The builtin call has no result member proof. A shadowed JSON
 // parameter needs a real declaration to resolve either parse or its result.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestDecodedDataRequiresStandardCall(t *testing.T) {
 	const src = `export function read(raw:string) {
   const a = JSON.parse(raw, (_, x) => x)
@@ -739,7 +739,7 @@ func checkDecodedGaps(t *testing.T, file string, got []cg.Diagnostic, want []dec
 
 // +case=Projected fields use their type document's imports, including a
 // generic argument supplied from a third document. Local gaps stay visible.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoProjectedReceiverOrigins(t *testing.T) {
 	docs := []cg.Document{
 		{Path: "app/use.go", Content: []byte(`package app
@@ -832,7 +832,7 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 }
 
 // +case=A proven standard result can supply a repository index without creating a library target.
-// +link=component://docs/languages.md#标准库类型模型
+// +link=component://docs/frontend/typescript.md#标准库类型模型
 func TestStandardInstanceChains(t *testing.T) {
 	const model = `export class Row { save() {} }`
 	const head = `import {Row} from '../model/items'

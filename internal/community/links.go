@@ -149,7 +149,7 @@ func endpointSimilarity(x, y []neighbor) float64 {
 
 // +spec=Merge only above the overlap limit. Recheck the union against all
 // previous groups because each may share different members with the union.
-// +link=component://docs/query.md
+// +link=component://docs/backend/query.md
 func mergeOverlaps(ctx context.Context, groups []pkg.Community, limit float64) ([]pkg.Community, error) {
 	// Process groups in canonical link order. Only earlier groups that share
 	// a member can be candidates. No pairwise similarity matrix is needed.

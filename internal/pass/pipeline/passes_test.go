@@ -18,7 +18,7 @@ import (
 )
 
 // +case=An interface argument adds a possible target only after calls bind. Finalization preserves both proofs.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestSemanticGraphPasses(t *testing.T) {
 	for _, level := range []pkg.AnalysisLevel{pkg.O2, pkg.O1} {
 		t.Run(string(level), func(t *testing.T) {
@@ -208,7 +208,7 @@ func TestCompositeKeyNeedsBinding(t *testing.T) {
 }
 
 // +case=The JS importer runs before the TS re-export, yet both see the complete module graph.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestModuleTargetsAcrossLanguages(t *testing.T) {
 	files := map[string]ir.Facts{}
 	for path, src := range map[string]string{
@@ -299,7 +299,7 @@ func TestLanguagePassPlans(t *testing.T) {
 }
 
 // +case=The value of a lexical alias is known before references and calls bind.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 	const src = "import { Client } from './client'; export function run(client: Client) { const alias = client; alias.send() }"
 	c := startProgram(t, map[string]string{"app.ts": src, "client.ts": "export class Client { send() {} }"})
@@ -353,7 +353,7 @@ func TestReceiverValueFeedsBindingAndCalls(t *testing.T) {
 }
 
 // +case=An imported static factory can return a type shadowed by a class in the caller.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestFactorySelectionAndSignature(t *testing.T) {
 	const src = "import { Factory } from './model'; class Session {} export async function run(){ const item = await Factory.open(); item.save() }"
 	const model = "export class Session { save() {} } export class Factory { static async open(): Promise<Session> { throw 0 } }"
@@ -462,7 +462,7 @@ func TestGoSignatureResultSlot(t *testing.T) {
 
 // +case=The SDK substitutes the receiver argument before the result
 // flows through a callable whose own declaration is unavailable.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoSelectedResultIdentity(t *testing.T) {
 	const src = "package p; func use(c Client[Item]){var load Factory = c.Open; _, v := load(); v.Save()}"
 	c := startProgram(t, map[string]string{
@@ -490,7 +490,7 @@ func TestGoSelectedResultIdentity(t *testing.T) {
 
 // +case=Two applications of one function retain independent result
 // identities through a local copy, even without the callable type file.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInstanceResultIdentity(t *testing.T) {
 	const src = `package p
 func use(){
@@ -526,7 +526,7 @@ func use(){
 
 // +case=Instantiated method results keep the second argument in slot one.
 // The unavailable first argument does not shift a later field binding.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoAppliedResultIdentity(t *testing.T) {
 	const src = "package p; func use(c Client[Item]){var load Factory=c.Open; load().Value.Save()}"
 	c := startProgram(t, map[string]string{
@@ -556,7 +556,7 @@ func TestGoAppliedResultIdentity(t *testing.T) {
 
 // +case=An invalid alias body leaves the two applications of the same
 // declaration independent, even when both calls go through local copies.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInvalidInstanceBindings(t *testing.T) {
 	const src = `package p
 func use(){
@@ -592,7 +592,7 @@ func use(){
 
 // +case=Both a defined receiver with fixed arguments and an interface
 // method retain the second argument through an incomplete nested alias.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoNestedResultSelection(t *testing.T) {
 	const src = "package p; func use(c Local, l Loader[Other,Item]){var f Factory=c.Load; f()[0][1].Value.Save(); l.Open()[0][1].Value.Save()}"
 	c := startProgram(t, map[string]string{
@@ -624,7 +624,7 @@ func TestGoNestedResultSelection(t *testing.T) {
 
 // +case=Two paths to a generic interface name one method declaration.
 // Its two instances may disagree only after projecting the shared field.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoMergedResultSelection(t *testing.T) {
 	const src = "package p;func use(c Both[A,B]){f:=c.Load;f().Value.Save()}"
 	for _, embed := range []string{"Left[X];Right[Y]", "Right[Y];Left[X]", "Right[X];Left[X]"} {
@@ -659,7 +659,7 @@ func TestGoMergedResultSelection(t *testing.T) {
 
 // +case=The SDK selects the same field for two defined types, but
 // their underlying applications bind different result arguments.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoDefinedFieldResultIdentity(t *testing.T) {
 	const src = `package p
 func use(c Outer[A,B], d Defined[B,A]){
@@ -694,7 +694,7 @@ func use(c Outer[A,B], d Defined[B,A]){
 }
 
 // +case=A test-only method shadows a promoted method only at test sites.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoSelectionViews(t *testing.T) {
 	const prod = "package p; type Base struct{}; func(Base) Save(){}; type Item struct{Base}; func use(v Item){v.Save()}"
 	const test = "package p; func(Item) Save(){}; func check(v Item){v.Save()}"
@@ -720,7 +720,7 @@ func TestGoSelectionViews(t *testing.T) {
 
 // +case=The expression type and the declaring type of a promoted
 // member have separate identities, including through a pointer alias.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoCheckedReceiverIdentity(t *testing.T) {
 	const src = "package p; func use(in <-chan Alias){ (<-in).Save() }"
 	c := startProgram(t, map[string]string{
@@ -781,7 +781,7 @@ func prepareProgram(t *testing.T, sources map[string]string) pass.Input {
 }
 
 // +case=An alias retains its own identity when the SDK selects a result member before dispatch.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestCallableBeforeResultSelection(t *testing.T) {
 	const src = "import { fetchItem } from './model'; export function run() { const load = fetchItem; load().save() }"
 	const model = "export class Item { save() {} } export function fetchItem(): Item { throw 0 }"
@@ -824,7 +824,7 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 
 // +case=Control flow supplies reachable return operands. Inference solves the
 // result only when a caller needs its type.
-// +link=component://docs/analysis.md#函数摘要
+// +link=component://docs/compiler/analysis.md#函数摘要
 func TestFunctionSummary(t *testing.T) {
 	const factory = `import { Item } from "./item"
 export function load() { return new Item(); return unknown() }
@@ -875,7 +875,7 @@ func (c *compilation) passes() []step {
 }
 
 // +case=Binding establishes both targets before the plan selects role precision.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func TestUseRefinementPasses(t *testing.T) {
 	for _, level := range []pkg.AnalysisLevel{pkg.O0, pkg.O1, pkg.O2} {
 		c := startProgram(t, map[string]string{"a.go": "package p\nvar local = 0\nfunc get() int {return local + remote}", "b.go": "package p\nvar remote = 1"})
@@ -924,7 +924,7 @@ func TestUseRefinementPasses(t *testing.T) {
 
 // +case=Only a demanded callback binding consumes its expected type.
 // Its method receiver and the enclosing call share one selection.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestExpectedType(t *testing.T) {
 	const api = `export class Item { save() {} }
 export class Store { visit(cb: (item: Item) => void) {} }
@@ -966,7 +966,7 @@ export function run() {
 
 // +case=A direct load and a re-export in another document read the same
 // declaration fact. Unused declarations cost no inference steps.
-// +link=component://docs/analysis.md#声明类型
+// +link=component://docs/compiler/analysis.md#声明类型
 func TestDeclarationType(t *testing.T) {
 	const lib = `import { Service } from "./model"
 export const client = new Service()
@@ -1024,7 +1024,7 @@ export function use() { remote.run(); api.client.run() }`
 
 // +case=Demand one property through a spread. Sibling values and writes
 // hidden by a later direct field stay outside the inference closure.
-// +link=component://docs/analysis.md#对象字面量
+// +link=component://docs/compiler/analysis.md#对象字面量
 func TestObjectPropertyDemand(t *testing.T) {
 	const api = `class Row { save() {} }
 export function make() {
@@ -1065,7 +1065,7 @@ export function make() {
 
 // +case=Conditional copies preserve only the reachable writers of a key.
 // The enclosing object is a single receiver even when its field has two origins.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func TestReceiverOrigins(t *testing.T) {
 	const api = `class Row { save() {} }
 export function get(flag:boolean) {
@@ -1107,7 +1107,7 @@ export function get(flag:boolean) {
 }
 
 // +case=An object method and its arrow share the contextual receiver before dispatch.
-// +link=component://docs/analysis.md#接收者绑定
+// +link=component://docs/compiler/analysis.md#接收者绑定
 func TestReceiverBindingInputs(t *testing.T) {
 	const method = `run(){this.save();return ()=>this.save()}`
 	const literal = `{...seed,` + method + `}`
@@ -1134,7 +1134,7 @@ export function build(seed:Omit<Job,"run">):Job {return ` + literal + `}`
 
 // +case=The expected type of a literal depends on the bound, not its own
 // inferred type. An async return or assignment can feed the same parameter.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestCallbackContextInputs(t *testing.T) {
 	const api = `export class Row { save() {} }
 export type Handler = (x:Row)=>void
@@ -1220,7 +1220,7 @@ func inferDeclarationContext(t *testing.T, src, root string, env *pkg.TypeScript
 
 // +case=The result references its application before the callback requests
 // the selected signature. A callback must never infer its own input.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestIndexedDeclarationOperand(t *testing.T) {
 	const src = `class Source {send(text:string){}}
 export function run(owner:Source){select(owner,"send").handle(value=>value.trim())}`
@@ -1259,7 +1259,7 @@ export function run(owner:Source){select(owner,"send").handle(value=>value.trim(
 
 // +case=An external callback parameter consumes its expected signature,
 // including nullability, without reading the implementing expression.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationCallbackInputs(t *testing.T) {
 	const src = "start({ run: input => input?.trim() })"
 	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
@@ -1287,7 +1287,7 @@ func TestDeclarationCallbackInputs(t *testing.T) {
 
 // +case=The SDK declares JSON.parse as returning any, with or without a
 // reviver. Only the call is builtin. A typed shadow has its own target.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestDecodedDataOperands(t *testing.T) {
 	const src = `import {Decoder} from "./decoder"
 export function read(raw:string) {
@@ -1348,7 +1348,7 @@ export function custom(raw:string, JSON:Decoder) {
 
 // +case=Read the requested argument at its type application. A pending
 // sibling slot must not prevent projection or become a solver input.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationReceiverInputs(t *testing.T) {
 	const src = "function run(p:Pair<Missing,string>){p.item.trim()}"
 	c := inferDeclarationContext(t, src, ".", &pkg.TypeScriptDeclarations{
@@ -1376,7 +1376,7 @@ func TestDeclarationReceiverInputs(t *testing.T) {
 
 // +case=The Go frontend binds lexical parameter slots before projection.
 // The signature preserves the application document and original operand order.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func TestGoGenericFieldSlots(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"pair.go":    "package p; type Pair[A,B any] struct{Item B}",
@@ -1419,7 +1419,7 @@ func TestGoGenericFieldSlots(t *testing.T) {
 
 // +case=Compiler evidence reaches ordinary member selection before reference
 // binding, without publishing a declaration or trusting extra keys.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 	const source = "export function use(x: any) { x.trim(); x.missing(); }"
 	const local = "class Local { trim() {} } export function run(x: Local) { x.trim() }"
@@ -1499,7 +1499,7 @@ func TestReceiverEvidenceBeforeReferences(t *testing.T) {
 }
 
 // +case=An impossible receive has a known empty selection before call binding.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoProjectionEvidence(t *testing.T) {
 	const src = "package p; func use(s chan<- Item){v:=<-s; v.Save(); u:=<-unknown(); u.Save()}"
 	c := startProgram(t, map[string]string{"use.go": src, "item.go": "package p;type Item struct{};func(Item) Save(){}"})
@@ -1622,7 +1622,7 @@ func TestTypeScriptContractBatch(t *testing.T) {
 }
 
 // +case=Local annotations and imported heritage clauses retain both exact declaration proofs.
-// +link=component://docs/ir.md#声明与符号身份
+// +link=component://docs/compiler/ir.md#声明与符号身份
 func TestMergedInterfaceUses(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"item.ts": "export interface Item {title:string}; export interface Item {id:number}; function local(x:Item){}",

@@ -11,7 +11,7 @@ import (
 
 // +spec=Only a bound external import explains a recovery any. Follow
 // the SDK's declaration identities, never the spelling of a package or type.
-// +link=component://docs/languages.md#外部接收者
+// +link=component://docs/frontend/typescript.md#外部接收者
 type externalSource struct {
 	*checker.Checker
 	flowChecks
@@ -155,7 +155,7 @@ type MissingMember struct {
 
 // +spec=An absent property is evidence only for an unambiguous source
 // receiver. Open index signatures and incomplete bases cannot prove absence.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func (b *Batch) missingMember(c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node) (bool, error) {
 	if b.Expressions == nil || !ast.IsIdentifier(recv) || !ast.IsPropertyAccessExpression(name.Parent) || ast.IsAssignmentTarget(name.Parent) {
 		return false, nil

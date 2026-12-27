@@ -9,7 +9,7 @@ import (
 )
 
 // +case=A failed branch expansion cannot publish a partial CFG.
-// +link=component://docs/analysis.md#结构化控制流
+// +link=component://docs/compiler/analysis.md#结构化控制流
 func TestLoweringLimits(t *testing.T) {
 	selector := &ir.FlowBranch{Condition: &ir.BranchCondition{Actions: []ir.FlowAction{ir.FlowAccess{Kind: ir.LoadName}}}}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{selector}}}}

@@ -112,7 +112,7 @@ func TestValueDependenciesSurviveCacheHits(t *testing.T) {
 }
 
 // +case=Cancellation in the last rule must not turn a tentative result into a cache hit.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestValueGraphCancellationAtConvergence(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -129,7 +129,7 @@ func TestValueGraphCancellationAtConvergence(t *testing.T) {
 
 // +case=Resolve a repeated selector only after the cycle reaches its
 // strongest proof. Unrelated inputs and cached receivers stay reusable.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestConvergedReceiver(t *testing.T) {
 	receiver, alias, other := ir.ExpressionKey{Path: "app"}, ir.ExpressionKey{Path: "alias"}, ir.ExpressionKey{Path: "other"}
 	key := MemberKey{Receiver: receiver, Selector: ir.Span{Start: 3, End: 6}, Name: "run"}
@@ -177,7 +177,7 @@ func TestConvergedReceiver(t *testing.T) {
 
 // +case=The last member candidate or cancellation can fail a solve after the
 // receiver converged. Neither analysis may leave behind a cache entry.
-// +link=component://docs/compiler.md#固定点求解
+// +link=component://docs/compiler/README.md#固定点求解
 func TestMemberBatchAtomicity(t *testing.T) {
 	key := MemberKey{Receiver: ir.ExpressionKey{Path: "app"}, Selector: ir.Span{End: 1}, Name: "m"}
 	for _, cause := range []string{"budget", "cancel", "empty"} {
@@ -220,7 +220,7 @@ func TestMemberBatchAtomicity(t *testing.T) {
 
 // +case=One composite receiver retains both branches. Failure on the second
 // constituent publishes neither the receiver nor a partial selection.
-// +link=component://docs/analysis.md#固定点求解
+// +link=component://docs/compiler/analysis.md#固定点求解
 func TestCompoundInferenceBudget(t *testing.T) {
 	key := MemberKey{Receiver: ir.ExpressionKey{Path: "use"}, Selector: ir.Span{Start: 1, End: 2}, Name: "value"}
 	makeType := func(kind ir.CompositionKind) ir.Type {
@@ -255,7 +255,7 @@ func TestCompoundInferenceBudget(t *testing.T) {
 
 // +case=Repeated reads of a large array retain each input once and in source order.
 // A budget failure leaves both the array and its individual operands unpublished.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func TestArrayDependencies(t *testing.T) {
 	root := ir.ExpressionKey{Path: "app.ts"}
 	var inputs []ir.ExpressionKey

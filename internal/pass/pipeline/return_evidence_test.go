@@ -9,7 +9,7 @@ import (
 
 // +case=Only one proven reachable constructor supplies a result type.
 // A local guard cannot narrow a shared result for the next caller.
-// +link=component://docs/analysis.md#函数摘要
+// +link=component://docs/compiler/analysis.md#函数摘要
 func TestReturnEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

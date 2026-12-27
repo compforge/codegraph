@@ -13,7 +13,7 @@ import (
 
 // +case=Module adapters publish the final call proof once. A missing
 // import in Partial Compilation must not leave a callable candidate.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func TestModuleCallableDispatch(t *testing.T) {
 	for _, tc := range []struct{ ext, app, lib string }{
 		{"ts", `import {work} from "./lib"; export function run(){ work() }`, `export function work() {}`},
@@ -63,7 +63,7 @@ func TestModuleCallableDispatch(t *testing.T) {
 
 // +case=An extracted method depends on its receiver before calls are
 // published. A signature-only parameter supplies a result without a target.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func TestCallableValueInference(t *testing.T) {
 	const src = `import {Service, Row} from "./model"
 export function run(s:Service<Row>, task:()=>Row) {
@@ -112,7 +112,7 @@ export class Row{save(){}}`
 
 // +case=One selector keeps the original property for navigation and the
 // last assignment for both its result and its eventual call target.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestStoredCallableStages(t *testing.T) {
 	t.Run("literal", func(t *testing.T) { checkStoredCallableStages(t, "const task={execute:missing}", false) })
 	t.Run("method", func(t *testing.T) { checkStoredCallableStages(t, "const task=new Task()", true) })
@@ -179,7 +179,7 @@ export function run(){
 
 // +case=Only a uniquely bound synchronous setter can replace a literal
 // property. The final call must identify the argument supplied by the caller.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func TestMemberFlowStages(t *testing.T) {
 	const model = `export function change(box, fn){box.run=fn}
 export function maybe(box, fn){if(fn)box.run=fn}
@@ -218,7 +218,7 @@ export function use(){
 
 // +case=A computed callee and the last call inside its body have distinct
 // callable bindings before application classification.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func TestGoLiteralCallableBinding(t *testing.T) {
 	const src = "package p; func work(){}; func run(){ f:=func(){work()}; alias:=f; (func(){alias()})() }"
 	c := startProgram(t, map[string]string{"app.go": src})
@@ -251,7 +251,7 @@ func TestGoLiteralCallableBinding(t *testing.T) {
 
 // +case=The same predeclared name can denote a builtin, a local function
 // or a dynamic parameter. A conversion never contributes a call.
-// +link=component://docs/languages.md#引用与类型线索
+// +link=component://docs/frontend/go.md#引用与类型线索
 func TestGoBuiltinCallOrigin(t *testing.T) {
 	const src = `package p
 func Size(s string) int { return (len)(s) }

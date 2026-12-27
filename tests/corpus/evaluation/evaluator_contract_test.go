@@ -99,7 +99,7 @@ var A,B = 1,2
 
 // +case=Each Go literal owns its own generic call. Swapping the callers
 // must fail occurrence matching even if target recall stays perfect.
-// +link=component://docs/corpus.md#go-评分口径
+// +link=component://docs/verifier/go.md#go-评分口径
 func TestGoLiteralCallOwners(t *testing.T) {
 	root := fixtureRoot(t, map[string]string{
 		"target.go": "package corpus\nfunc convert[T any](x T) T {return x}",

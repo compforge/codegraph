@@ -405,7 +405,7 @@ async function other(Promise) {
 }
 
 // +case=A value and a type can share a public spelling through a cyclic barrel.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestExportSpacesAcrossCycle(t *testing.T) {
 	g, _, err := codegraph.Build(t.Context(), "exports", []codegraph.Document{
 		{Path: "app.ts", Content: []byte("import {load} from './a'; export function run(arg:load){load().save(); return arg.title}")},
@@ -432,7 +432,7 @@ func TestExportSpacesAcrossCycle(t *testing.T) {
 }
 
 // +case=typeof resolves the value side of a public name even through a type-only import.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestImportedTypeQuery(t *testing.T) {
 	const src = "import type {load} from './lib'; export type Args = Parameters<typeof load>; export function bad(){ load() }"
 	g, _, err := codegraph.Build(t.Context(), "type-query", []codegraph.Document{
@@ -487,7 +487,7 @@ func TestPythonAnnotationViaReExport(t *testing.T) {
 
 // +case=The SDK preserves the type-only wildcard and its source token. The
 // barrel forwards interface evidence without publishing a runtime function.
-// +link=component://docs/languages.md#模块绑定
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestSDKTypeOnlyBarrel(t *testing.T) {
 	const barrel = `// α🙂
 export type /* forward */ * from './model';`

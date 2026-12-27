@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Interface and class heritage supply the same argument to inference through their bound extends edges.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestAppliedTypes(t *testing.T) {
 	const model = `interface Row { title: string }
 interface Box<T> { rows: T[] }

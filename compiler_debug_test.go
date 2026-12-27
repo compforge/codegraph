@@ -11,7 +11,7 @@ import (
 
 // +case=Tracing a direct build and replaying its checkpoint expose the
 // same call evidence. The observer never becomes part of the artifact.
-// +link=component://docs/pass.md#阶段验证与调试
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func TestCompilerDebug(t *testing.T) {
 	docs := []Document{
 		{Path: "caller.go", Content: []byte("package p; func Main(){Run()} // private comment")},

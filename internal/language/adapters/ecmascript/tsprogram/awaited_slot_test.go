@@ -9,7 +9,7 @@ import (
 
 // +case=The SDK can retain the input tuple while erasing the result to
 // Promise<any>. Only an independently typed input at the exact slot helps.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestAwaitedTupleSlot(t *testing.T) {
 	for _, tc := range []struct {
 		name, setup, values string

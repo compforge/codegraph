@@ -170,7 +170,7 @@ func TestGoResultTypeDeclarationContext(t *testing.T) {
 
 // +case=A callable's written result stays local while its source is
 // missing. Admitting that source adds the method without losing local edges.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoTypedMethodValuePartialCompilation(t *testing.T) {
 	const src = `package app
 import ("vendor.example/sdk"; "example.org/model")
@@ -235,7 +235,7 @@ func Use(ext sdk.Client) {
 
 // +case=An absent function type does not erase the instantiated signature
 // of its initializer. Adding the declaration clears only the type gap.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoPartialCallableSignatures(t *testing.T) {
 	const src = `package app
 import ("example.org/factory"; "example.org/model")
@@ -316,7 +316,7 @@ func Open()(int,*model.Local){panic(0)}`)},
 
 // +case=The SDK instance is attached to the function identifier. A
 // missing alias must not lose the key and value declarations of its result.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInstantiatedFunctionResults(t *testing.T) {
 	const src = `package app
 import ("example.org/factory"; "example.org/key"; "example.org/model")
@@ -386,7 +386,7 @@ func Use(){
 
 // +case=Receiving from a generic function result uses the instantiated
 // element type. A same-package namesake must not supply the call target.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInstantiatedChannelResult(t *testing.T) {
 	const src = `package app
 import "example.org/model"
@@ -426,7 +426,7 @@ func Use(){
 
 // +case=Each map component keeps its own SDK evidence. Missing branches
 // can still use a concrete declaration in the factory's import scope.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoPartialMapComponents(t *testing.T) {
 	for _, tc := range []struct{ result, use, owner string }{
 		{"map[any]*T", "for _, x := range load(){ x.Save(); _=x.Name }", "Item"},
@@ -476,7 +476,7 @@ func Use(){ var load Factory = Open[model.Item]
 
 // +case=An applied argument may live in a third package, independently of
 // the generic result and factory. Hidden fields must stay package-local.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoAppliedResultArguments(t *testing.T) {
 	const src = `package app
 import ("example.org/model"; "example.org/factory")
@@ -524,7 +524,7 @@ func Open[T any]() Results[T]{panic(0)}`)},
 
 // +case=The missing sibling remains a diagnostic until it is supplied.
 // Admitting it preserves dependencies obtained from the other argument.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoIncompleteApplication(t *testing.T) {
 	const factory = `package factory
 import . "example.org/model"
@@ -553,7 +553,7 @@ func use(c *Client[int,model.Item]){
 `
 	// +case=Promoted fields bind the embedded type's reordered arguments.
 	// A test-only caller retains its bindings when production adds a selector.
-	// +link=component://docs/compiler.md#不完整的泛型结果
+	// +link=component://docs/frontend/go.md#不完整的泛型结果
 	for _, tc := range []struct{ path, header, callee string }{
 		{"app/use.go", imported, "factory.Open[int,model.Item]"},
 		{"app/use.go", imported, "c.Method"},
@@ -627,7 +627,7 @@ func use(c *Client[int,model.Item]){
 
 // +case=A field from an unavailable external package keeps the import
 // scope of its declaration. A local namesake cannot supply the target.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoPartialFieldOrigin(t *testing.T) {
 	const src = `package app
 import ("example.org/factory";"example.org/model")
@@ -675,7 +675,7 @@ func use(){
 
 // +case=An absent local function type leaves the SDK's original signature
 // available, including the defining file's dot import and the second slot.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoCallableSourceResults(t *testing.T) {
 	const factory = `package factory
 import . "example.org/model"
@@ -708,7 +708,7 @@ func use(callback factory.Loader){
 
 // +case=Recover one nested argument without losing an SDK-bound sibling.
 // A same-package test may be the only caller of the production signature.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoNestedApplicationResults(t *testing.T) {
 	const factory = `package factory
 import . "example.org/holder"
@@ -762,7 +762,7 @@ func use(c Client[Item]){
 
 // +case=Embedding order must not select one conflicting result, or hide
 // a usable branch while an alias is missing. Shared fields survive both.
-// +link=component://docs/compiler.md#不完整的泛型结果
+// +link=component://docs/frontend/go.md#不完整的泛型结果
 func TestGoMergedInterfaceResults(t *testing.T) {
 	const factory = `package factory
 import "example.org/model"

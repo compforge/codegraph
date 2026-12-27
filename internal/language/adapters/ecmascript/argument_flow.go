@@ -10,7 +10,7 @@ import (
 
 // +spec=Snapshot a single written field at argument evaluation. A later
 // mutation cannot change the operand passed to this application.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func (r *flowReader) snapshotArgument(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	if len(n.Arguments()) != 1 || len(n.TypeArguments()) != 0 || !ast.IsIdentifier(n.Expression()) || ast.IsOptionalChain(n) {
 		return out
@@ -45,7 +45,7 @@ func (r *flowReader) snapshotArgument(out []ir.FlowAction, n *ast.Node) []ir.Flo
 // +spec=Keep concrete return expressions separate when the checker can
 // collapse structurally compatible classes. The SDK verifies the actual
 // signature, library declaration and array layer before using any result.
-// +link=component://docs/analysis.md#回调返回类型
+// +link=component://docs/compiler/analysis.md#回调返回类型
 func (r *flowReader) callbackInputs(n *ast.Node) {
 	if len(n.Arguments()) != 1 || len(n.TypeArguments()) != 0 || ast.IsOptionalChain(n) {
 		return

@@ -1,0 +1,46 @@
+description = "Keep both overload signatures for navigation and call only the class method body"
+diagnostics = []
+
+[[symbols]]
+name = "api/store.ts:2#Store.add"
+kind = "Method"
+
+[[symbols]]
+name = "api/store.ts:3#Store.add"
+kind = "Method"
+
+[[symbols]]
+name = "api/store.ts:4#Store.add"
+kind = "Method"
+
+[[relations]]
+source = "app/main.ts#save"
+kind = "calls"
+expression = 'store.add("one")'
+targets = ["api/store.ts:4#Store.add"]
+
+[[relations]]
+source = "app/main.ts#save"
+kind = "calls"
+expression = 'context.store.add(["two", "three"])'
+targets = ["api/store.ts:4#Store.add"]
+
+[[relations]]
+source = "app/main.ts#save"
+kind = "calls"
+expression = 'store.add("one").inspect()'
+targets = ["api/store.ts#Single.inspect"]
+
+[[relations]]
+source = "app/main.ts#save"
+kind = "calls"
+expression = 'context.store.add(["two", "three"]).flush()'
+targets = ["api/store.ts#Batch.flush"]
+
+[[documents]]
+source = "app/main.ts"
+target = "api/store.ts"
+
+[[directories]]
+source = "app"
+target = "api"

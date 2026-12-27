@@ -31,7 +31,7 @@ func memberOf(n *ast.Node, object, property string) bool {
 
 // +spec=Only a statically selected key reads an awaited namespace export.
 // The destructured local keeps its own lexical identity.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func (m *moduleSyntax) bindDynamicImports(f *Facts) {
 	if len(m.dynamicImports) == 0 {
 		return

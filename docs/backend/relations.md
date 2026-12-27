@@ -43,7 +43,7 @@ Basis 描述“如何得到这条证据”，Confidence 描述“这条证据能
 `unresolved_reference` 通过 `Diagnostic.Reason` 区分 `name_not_bound`（名称未绑定）、
 `import_target_unknown`（导入目标未知）、`receiver_type_unknown`（接收者类型未知）和
 `member_not_bound`（已有接收者类型，成员仍未绑定）。
-有[动态访问证据](static-analysis-limits.md)的成员读写单独记录为 `dynamic_reference`。
+有[动态访问证据](../static-analysis-limits.md)的成员读写单独记录为 `dynamic_reference`。
 
 confidence 不是概率，exact 也不承诺运行时行为或完整编译器类型检查。
 符号间的距离取决于所选关系：词法共同祖先、语义共同所有者和调用路径分别表达不同结构。
@@ -73,7 +73,7 @@ confidence 不是概率，exact 也不承诺运行时行为或完整编译器类
 资源的 `Resource.Expression` 保留路径表达式，`Resource.Path` 保留可证明的快照相对路径。
 补料后 ResourceUse 通过 `binds_to` 连接 Document，所属声明通过 `uses_resource` 连接同一目标。
 它不证明读取、写入或执行文件。核心不内置平台 API 名称，规则由调用方显式提供。
-详见 [资源引用](resources.md)。
+详见 [资源引用](../resources.md)。
 
 Import / Export 保存每项的名称、位置和 `ModuleBinding`。`specifier` 保存源码中的模块说明符，
 `importedName`、`localName`、`exportedName` 分别记录导入名、本地名和公开名。`typeOnly` 记录纯类型限制。
@@ -81,7 +81,7 @@ Import / Export 保存每项的名称、位置和 `ModuleBinding`。`specifier` 
 侧效应导入和通配转导出没有本地名。`aliases` 连接解析出的目标。
 
 例如 ECMAScript 的 `import Work from "./lib"` 是 `default`，`import {default as Work} from "./lib"` 是 `named`。
-Python 的 `from .lib import default as Work` 也是 `named`。查询[模块导出表](analysis.md#模块导出表)时，
+Python 的 `from .lib import default as Work` 也是 `named`。查询[模块导出表](../compiler/analysis.md#模块导出表)时，
 ECMAScript 的具名字符串 `"*"`、`""` 都按名称查找。显式导出优先于通配转导出，`export *` 不传播 `default`。
 Go 未显式命名的 import 只有获得唯一包身份后才补出 localName，不能从路径末段猜包名。
 
@@ -97,7 +97,7 @@ Go 未显式命名的 import 只有获得唯一包身份后才补出 localName�
 
 方法级 overrides 和 implements 从派生类或实现类型的方法指向契约方法。关系位置指向源方法名，
 Evidence.Location 指向目标方法名。它们属于静态依赖（IsDependency），不产生额外的 TypeUse 或 Calls。
-同一对类型的显式关系和方法对应关系各自保留证据与精度。匹配规则见[语言能力](languages.md)。
+同一对类型的显式关系和方法对应关系各自保留证据与精度。匹配规则见[语言能力](../frontend/README.md)。
 
 使用和模块项不是声明，不进入 declares / encloses / contains 构成的声明结构，因而不污染 outline。
 源码存在和目标可绑定相互独立；同一个绑定链中的局部 binds_to 可以是 exact，而跨模块 aliases
@@ -111,4 +111,4 @@ Evidence.Location 指向目标方法名。它们属于静态依赖（IsDependenc
 ## 材料引用
 
 `links_to` 从 symlink Document 指向快照内直接引用的 Document 或 Directory，保留链接链及环。
-它不合并节点、不表达源码名称 aliases，也不保证成功解引用；路径及诊断契约见 [Document](document.md#symlink-材料与关系)。
+它不合并节点、不表达源码名称 aliases，也不保证成功解引用；路径及诊断契约见 [Document](../document.md#symlink-材料与关系)。

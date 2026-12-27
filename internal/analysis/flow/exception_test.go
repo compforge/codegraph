@@ -10,7 +10,7 @@ import (
 
 // +case=The handler sees the entry and both writes. Its return must
 // pass through cleanup without contributing to the normal file exit.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func TestExceptionReachingDefinitions(t *testing.T) {
 	name := ir.FlowVariable{Name: "f"}
 	access := func(kind ir.AccessKind, i int) ir.FlowAccess {
@@ -46,7 +46,7 @@ func TestExceptionReachingDefinitions(t *testing.T) {
 
 // +case=An abrupt completion can execute the cleanup read without
 // reaching a use after the try. Both projections consume evidence.
-// +link=component://docs/analysis.md#异常控制流
+// +link=component://docs/compiler/analysis.md#异常控制流
 func TestNormalCleanupSnapshot(t *testing.T) {
 	root := ir.Span{Start: 1, End: 2}
 	slot := ir.FlowVariable{Name: "cb", Receiver: root}
@@ -91,7 +91,7 @@ func TestNormalCleanupSnapshot(t *testing.T) {
 
 // +case=One source read in finally observes two different object slots
 // and the lexical binding. Only the conditionally written slot can be absent.
-// +link=component://docs/analysis.md#到达定义
+// +link=component://docs/compiler/analysis.md#到达定义
 func TestSharedReadSnapshots(t *testing.T) {
 	site := ir.Span{Start: 10, End: 11}
 	root := ir.Span{Start: 1, End: 2}
@@ -132,7 +132,7 @@ func TestSharedReadSnapshots(t *testing.T) {
 
 // +case=The same detached call can gain or lose a write as project
 // bindings change. Exceptional control can see both sides of that write.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func TestCallEffectReaching(t *testing.T) {
 	slot := ir.FlowVariable{Name: "row", Receiver: ir.Span{Start: 1, End: 2}}
 	initial := ir.FlowAccess{Kind: ir.StoreName, Variable: slot, Span: ir.Span{Start: 3, End: 4}}

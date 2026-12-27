@@ -13,7 +13,7 @@ import (
 
 // +case=Adding the missing module rebinds just the imported call. The shadowed
 // call stays dynamic and the previous view retains its diagnostic.
-// +link=component://docs/backend.md#按源码位置查询
+// +link=component://docs/backend/README.md#按源码位置查询
 func TestSemanticQueryRebinding(t *testing.T) {
 	const goSource = `package app
 import renamed "example.org/app/lib"
@@ -160,7 +160,7 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 
 // +case=Supplementing a base rebinds the clause in the new view only.
 // Its direct import and source identity survive independently of its target.
-// +link=component://docs/backend.md#按源码位置查询
+// +link=component://docs/backend/README.md#按源码位置查询
 func TestSemanticQueryHeritage(t *testing.T) {
 	const js = "import {Base as Parent} from './base'; class Child extends Parent {}"
 	extractor := newTestExtractor(t, nil)

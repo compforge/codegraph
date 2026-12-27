@@ -8,7 +8,7 @@ import (
 // InterfaceDispatch holds two independent inputs for one compilation unit.
 // The adapter proves method correspondence and receiver identity. Only the
 // dispatch pass combines them into possible call targets.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 type InterfaceDispatch struct {
 	Arguments      []InterfaceArgument
 	Calls          map[string][]InterfaceCall
@@ -26,7 +26,7 @@ type InterfaceCandidate struct {
 
 // +spec=Bound distinct candidates as each complete method set arrives.
 // Only binding a call spends evidence.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func (d *InterfaceDispatch) AddArgument(ctx context.Context, arg InterfaceArgument, remaining int) error {
 	if d.ByMethod == nil {
 		d.ByMethod = make(map[Ref][]InterfaceCandidate)

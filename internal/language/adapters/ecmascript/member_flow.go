@@ -120,7 +120,7 @@ func (r *flowReader) memberStore(recv *ast.Node) ir.MemberStore {
 // +spec=Copies of an object share its slots. A copied function reads the
 // slot at the copy site. The entry definition represents the initial value,
 // distinct from an unknown write on one incoming branch.
-// +link=component://docs/analysis.md#属性中的函数值
+// +link=component://docs/compiler/analysis.md#属性中的函数值
 func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) []ir.FlowAction {
 	v := r.f.Values
 	expr := v.Values[site]

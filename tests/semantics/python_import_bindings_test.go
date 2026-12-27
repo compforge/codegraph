@@ -9,7 +9,7 @@ import (
 )
 
 // +case=Every Python import item has a source identity. The final definite store supplies the local and exported value.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonImportStores(t *testing.T) {
 	for _, tc := range []struct{ stmt, local, want string }{
 		{"from lib import run, run", "run", "run"},
@@ -120,7 +120,7 @@ func TestPythonImportStatementBoundary(t *testing.T) {
 }
 
 // +case=Each use sees the import that reaches it.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonReachingImports(t *testing.T) {
 	for _, tc := range []struct{ name, first, second, call string }{
 		{"named", "from first import run as x", "from second import run as x", "x()"},
@@ -156,7 +156,7 @@ func TestPythonReachingImports(t *testing.T) {
 
 // +case=Before a function's first import, the local name is unbound and shadows the outer name.
 // +case=The definition position of a nested function does not determine when it reads its enclosing scope.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestPythonImportExecutionOrder(t *testing.T) {
 	for _, tc := range []struct{ name, source, want string }{
 		{"before local import", "from lib import outer as x\ndef local():\n    x()\n    from lib import first as x\n", ""},

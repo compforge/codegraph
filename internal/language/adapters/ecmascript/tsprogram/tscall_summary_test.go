@@ -9,7 +9,7 @@ import (
 
 // +case=Only the approved occurrence is visible to the binder. Shorthand
 // object keys, string literals, source text and a later parse stay intact.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallSummaryHost(t *testing.T) {
 	const text = `import {data} from "tools"
  export const obj={runtime}; export const key=runtime.label; export const other=import("tools")`

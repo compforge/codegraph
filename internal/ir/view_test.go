@@ -11,7 +11,7 @@ import (
 
 // +case=A retained view keeps exactly the syntax of the durable artifact.
 // Neither retaining nor publishing may erase the original file's analysis inputs.
-// +link=component://docs/ir.md#事实的生命周期
+// +link=component://docs/compiler/ir.md#事实的生命周期
 func TestRetainedView(t *testing.T) {
 	g := mergedGraph(t)
 	const path = "types.ts"
@@ -54,7 +54,7 @@ func TestRetainedView(t *testing.T) {
 
 // +case=A consumer can change every nested result it receives without
 // changing a later consumer's target, source spelling or proof.
-// +link=component://docs/ir.md#共享索引
+// +link=component://docs/compiler/ir.md#共享索引
 func TestViewIsolatesConsumers(t *testing.T) {
 	const path = "app.ts"
 	ref := DeclarationRef(path, 0)

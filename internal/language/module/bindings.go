@@ -83,7 +83,7 @@ func (b moduleBinder) lookupExports(paths []string, confidence ir.Confidence, na
 
 // +spec=Select the visible source item before looking through its linked exports.
 // +case=component://tests/semantics/import_identity_test.go
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (b moduleBinder) useImportTargets(f ir.Facts, name, receiver string, span ir.Span, space lookupSpace) ([]bindingTarget, ir.MatchState, error) {
 	local := name
 	if receiver != "" {
@@ -206,7 +206,7 @@ func (b moduleBinder) bindImport(f ir.Facts, item ir.ModuleItem) (ir.BoundImport
 }
 
 // +spec=A repository re-export is evidence of a route, not of a repository target.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func (b moduleBinder) exportFailure(path string, binding ir.ExportBinding) string {
 	switch binding.Boundary {
 	case ir.ExportExternal:

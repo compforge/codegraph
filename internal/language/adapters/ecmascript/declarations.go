@@ -16,7 +16,7 @@ import (
 
 // CopyLibrary accepts only type evidence. Runtime sources must be admitted
 // as Documents to participate in repository bindings.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func CopyLibrary(src *pkg.TypeScriptLibrary, limit int) (*pkg.TypeScriptLibrary, int, error) {
 	cost := len(src.Files) + len(src.Roots) + len(src.Paths)
 	for _, targets := range src.Paths {

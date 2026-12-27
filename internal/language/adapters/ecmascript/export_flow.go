@@ -9,7 +9,7 @@ import (
 
 // +spec=A local selector can supply a downstream receiver or an
 // exported function value. O1 needs its proof but omits the use.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func appendOperandSelectors(ctx context.Context, g *ir.Graph, paths []string, sites []pkg.MemberSite) ([]pkg.MemberSite, error) {
 	if len(g.OmittedMemberReads) == 0 {
 		return sites, nil

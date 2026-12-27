@@ -1,0 +1,88 @@
+# 语言案例
+
+[tests/cases](../../tests/cases/) 中的每个案例用一组源码和一份 `case.toml` 说明 CodeGraph 应该产生的结果。案例通过公共 API 构图，
+使用默认 `Options`。Go 依赖已就绪后可以离线运行，无需安装示例项目的依赖、启动解释器或下载真实仓库。
+
+## 运行
+
+从仓库根目录执行。`CASE` 匹配完整目录段，两个条件同时提供时取交集。没有匹配项会失败。
+
+```sh
+make test-cases
+make test-cases LANGUAGE=python
+make test-cases CASE=go/calls
+make test-cases CASE=go/calls/method-values
+```
+
+语言案例默认开启[阶段验证](../compiler/pipeline.md#阶段验证与调试)。调试单个案例时，`CASE_TRACE=1` 输出各 Pass 的耗时和工作量增量，
+`DUMP_AFTER` 选择阶段，`DUMP_PATH` 可选填案例内的源文件路径。例如，下面的命令可以看到 `q.Send()` 通过接收者类型解析到 `Queue.Send`，
+而 `copy()` 通过可调用值绑定指向同一方法。
+
+```sh
+make test-cases CASE=go/calls/method-values CASE_TRACE=1 DUMP_AFTER="call resolution" DUMP_PATH=app/use.go
+```
+
+常规 `go test ./...` 也会运行这些案例。需要对照编译器时，首次执行 `make setup-typescript-corpus`，
+再运行 `make test-case-oracles`。它复用四种语言的 `imports/alias-shadowing` 项目，
+另外检查独立参照和六种提交顺序与并发组合。结果写入 `.case-results/`，可用 `CASE_REPORT_DIR` 指定其他位置。
+
+需要控制构建顺序、补料、预算或分析级别时，使用
+[公共 API 测试](../../tests/semantics/)。真实项目见[仓库评测](corpus.md)，选择验证方式见[验证策略](README.md)。
+
+## 添加案例
+
+1. 在 `tests/cases/testdata/<language>/<feature>/<case>/` 建目录。语言使用 `go`、`python`、`javascript` 或 `typescript`，TSX 放在 `typescript` 下。
+2. 写能复现行为的最小源码项目。除根目录的 `case.toml` 外，所有普通文件都以相对路径送入 `Build`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
+3. 写明 `description` 和至少一项断言。用 `make test-cases CASE=…` 验证。目录自动发现，未知字段会报错。
+
+例如，[Python 多继承](../../tests/cases/testdata/python/calls/multiple-bases/)要求调用保留两个独立来源。
+
+```toml
+description = "Keep both declarations from independent bases"
+diagnostics = []
+
+[[relations]]
+source = "main.py#Child.entry"
+kind = "calls"
+expression = "self.run()"
+targets = ["main.py#A.run", "main.py#B.run"]
+basis = "inherited_method"
+confidence = "constrained"
+```
+
+## 断言范围
+
+- `[[symbols]]` 的 `name` 使用 `文件相对路径#限定名`，`kind` 使用公共节点类型，如 `Method`。所有符号引用必须唯一定位一份声明。同名声明可用名称所在的行号区分，例如[方法重载](../../tests/cases/testdata/typescript/calls/method-overloads/)中的 `api/store.ts:4#Store.add`。
+- `[[relations]]` 用 `source` 和 `kind` 选定一个来源声明的一种直接依赖，如 `calls` 或 `reads`。列全该组的所有表达式及各自的目标。遗漏、重复、多余目标都会失败。其他组不受约束。
+- `expression` 按关系位置对应的源码原文匹配。调用包含实参列表，属性读取通常只写属性名。同组内用不同表达式区分位置，重复的相同写法可拆到不同函数。`targets = []` 断言此处没有目标，见 [implements](../../tests/cases/testdata/typescript/calls/implements/)。
+- 可选的 `basis` 要求每条命中关系恰有一条对应依据，`confidence` 检查关系的置信度。见 [Go 方法值](../../tests/cases/testdata/go/calls/method-values/)。
+- 顶层 `diagnostics` 列出完整诊断代码，顺序无关，保留重复次数。空数组要求没有诊断，省略则不检查。见[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)。
+- `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。
+
+每个案例还会自动检查能定位到两端源码的直接依赖。跨文件时，文件依赖必须包含原始关系 ID；
+跨目录时，两端文件所在的直接父目录也必须保留该 ID。同一文件或同一目录内的使用不能产生对应层的自依赖。
+
+## 固定语义场景
+
+`make test-case-oracles` 从 [案例目录](../../tests/cases/testdata/) 复用 Go、Python、TypeScript 与 JavaScript 的
+`imports/alias-shadowing` 源码，单独运行 [TestCaseOracles](../../tests/corpus/evaluation/case_oracles_test.go)。
+[参照配置](../../tests/corpus/evaluation/testdata/) 提供 Python 人工绑定和 TypeScript 编译器的分析范围。
+检查组织结构和绑定目标时，还会注入跨 namespace 同名错误目标，验证组织正确不会掩盖绑定错误。
+
+默认写入 `.case-results/summary.md`、`summary.json` 及各语言的独立参照、实际图和评分。
+`make test` 也检查这些场景，默认不写报告。`make eval` 和 `make test-corpus` 只运行真实仓库。
+语言案例源码和审定的场景配置不参与真实项目的评测器摘要。
+
+Go 场景显式选择三个 module root，通过编译器加载它们的源码与类型信息。生产侧仅接收 Documents
+和调用方提供的 `Component.GoModule`，不扫描仓库。TS 编译器参照的 `includeJavaScript` profile 显式纳入 JS，
+既有 TypeScript 仓库 profile 不因此扩大输入。
+
+每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
+Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。这是构建一致性检查，独立参照才负责
+语义正确性。失败重试、取消、预算及跨快照拒绝由根包的 Extractor、Session、Builder 契约测试覆盖。
+
+`contracts=passed` 表示组织、绑定和构建行为符合场景契约，不表示每个静态目标都已解析。
+Go 场景要求结构体的提升方法命中原声明。JS 和 TS 场景要求 `fn: () => run()` 中的 `run()` 命中导入的函数。
+可选的 `known-call-gaps.json` 按唯一源码表达式记录尚未解析的调用。缺口仍保留在召回分母中，必须有对应局部诊断。
+新增遗漏、静默遗漏和错误目标都会失败。缺口被修复后须审定并删除对应记录。
+动态目标另列未评估，不加入这份缺口清单。

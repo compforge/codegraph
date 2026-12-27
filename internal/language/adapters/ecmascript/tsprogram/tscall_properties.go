@@ -20,7 +20,7 @@ func declaredField(field *ast.Symbol) bool {
 // +spec=A mapped property can become optional even when its source was
 // required. The checker retains a synthetic origin across key remapping,
 // so require the mapped symbol itself to link to the same declaration.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
 	if property.CheckFlags()&ast.CheckFlagsSynthetic != 0 || !(ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)) {
 		return false
@@ -34,7 +34,7 @@ func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
 // +spec=An ordinary field use may refer to several declarations. Every
 // alternative must support the use. These are property origins only and
 // never supply runtime call targets.
-// +link=component://docs/languages.md#联合与交叉类型
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
 func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv, name *ast.Node) ([]pkg.ReceiverType, error) {
 	use := b.PropertyUses[site]
 	if use != pkg.Reads && use != pkg.Writes {
@@ -69,7 +69,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	roots := c.GetRootSymbols(property)
 	optional := property.Flags()&ast.SymbolFlagsOptional != 0
 	// +spec=One declared origin proves a read, never presence or dispatch.
-	// +link=component://docs/languages.md#联合与交叉类型
+	// +link=component://docs/frontend/typescript.md#联合与交叉类型
 	if use == pkg.Reads && optional && len(roots) == 1 && len(roots[0].Declarations()) == 1 {
 		d := roots[0].Declarations()[0]
 		if optionalPropertyOrigin(property, d) {
@@ -86,7 +86,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	// +spec=An optional assignment needs one explicit field. The write
 	// checks below also require a writable target and an assignable value.
-	// +link=component://docs/languages.md#联合与交叉类型
+	// +link=component://docs/frontend/typescript.md#联合与交叉类型
 	optionalWrite := optional && use == pkg.Writes
 	if optionalWrite {
 		if t.IsUnion() || len(roots) != 1 || !declaredField(property) ||
@@ -101,7 +101,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if len(roots) == 1 && use == pkg.Reads && ast.IsIdentifier(recv) && t.ObjectFlags()&checker.ObjectFlagsReference != 0 {
 			// +spec=An open value parameter does not obscure a fixed property
 			// declaration. Preserve only the read, never a callable or result.
-			// +link=component://docs/analysis.md#泛型实例化
+			// +link=component://docs/compiler/analysis.md#泛型实例化
 			param := uniqueValueDeclaration(c.GetSymbolAtLocation(recv))
 			d := declaredDataProperty(c, t, site.Name)
 			if param == nil || !ast.IsParameterDeclaration(param) || param.Type() == nil || d == nil ||
@@ -128,7 +128,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	// +spec=An optional union read needs a declared field on every branch.
 	// Flattened roots alone can omit a branch with no source declaration.
-	// +link=component://docs/languages.md#联合与交叉类型
+	// +link=component://docs/frontend/typescript.md#联合与交叉类型
 	declaredUnion := optional && len(roots) > 1
 	for _, alt := range t.Distributed() {
 		if err := b.charge(); err != nil {

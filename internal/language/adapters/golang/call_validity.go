@@ -27,7 +27,7 @@ func (d diagnosticPositions) within(expr ast.Expr) bool {
 
 // +spec=Only a rejected call excludes its operands from callback and
 // interface argument flow. Unknown inputs retain independent evidence.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func (c *checker) callValidity(pkg *types.Package, info *types.Info, call *ast.CallExpr, sig *types.Signature, diagnostics diagnosticPositions) callValidity {
 	if !diagnostics.within(call) {
 		return callAccepted

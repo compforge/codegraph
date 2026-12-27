@@ -12,7 +12,7 @@ import (
 
 // +spec=A later insertion can widen a collection without changing an
 // earlier read. Retain only the input sites that reach this subscript.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func (b *Batch) arrayLoad(ctx context.Context, c *checker.Checker, site pkg.MemberSite, read *ast.Node, positions map[pkg.Location]*ast.Node) error {
 	inputs := b.Projections[site]
 	if b.Expressions == nil || len(inputs) == 0 || !inputs[0].ArrayElement {

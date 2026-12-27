@@ -63,7 +63,7 @@ func TestExtractStrictParseRoutes(t *testing.T) {
 }
 
 // +case=Only declarations of the same SDK symbol form an interface group.
-// +link=component://docs/languages.md#模块绑定
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestTypeScriptInterfaceSymbols(t *testing.T) {
 	const src = `interface Item { a: string }
 namespace Local { export interface Item { b: number } }
@@ -84,7 +84,7 @@ interface Item { c: boolean }`
 
 // +case=Type queries and runtime typeof keep separate facts at their operands.
 // The exported selector binds at its own token even across comments and parentheses.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func TestTypeScriptNamespaceOperandFacts(t *testing.T) {
 	const src = `namespace Api { export function run(){} }
 type Result = typeof Api.run

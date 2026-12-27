@@ -83,7 +83,7 @@ Use targeted tests with race detection for changed Go behavior. Check the
 scope actually executed by RepoCLI. Report skipped checks explicitly. For
 full validation use the repository's lint, test and build targets, including
 the separate tests/corpus module. Distinguish local fixture tests from the
-networked corpus evaluation described in docs/corpus.md. Run that evaluation
+networked corpus evaluation described in docs/verifier/corpus.md. Run that evaluation
 when it is part of the agreed scope.
 
 Compare failures by package and test or subtest identity against a matching

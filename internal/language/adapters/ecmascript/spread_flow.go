@@ -12,7 +12,7 @@ import (
 
 // +spec=Snapshot only the written slots of the object being spread.
 // The lexical read of the source remains independent of its property reads.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func (r *flowReader) literal(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	v := r.f.Values
 	at := r.span(n)
@@ -53,7 +53,7 @@ func (r *flowReader) literal(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 // +spec=Only the surviving writers of an imported factory's returned
 // literal are operands of a property read. The first location identifies
 // the function so the SDK can validate the same application and each RHS.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func (operands receiverOperands) factoryPropertyInputs(ctx context.Context, g *ir.Graph, site pkg.MemberSite) ([]pkg.Location, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

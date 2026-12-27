@@ -1,7 +1,7 @@
 # 构图与局部材料扩展
 
 一次构建分析同一快照内的仓库材料。调用方提供源码、相关清单与配置，CodeGraph 在这批材料中绑定依赖并发布只读图。
-[局部编译](compiler.md#局部编译)适用于所有入口。已选好文件时直接用 `Build`，需要从候选中按依赖选择文件时再用 `BuildLocal`。
+[局部编译](compiler/README.md#局部编译)适用于所有入口。已选好文件时直接用 `Build`，需要从候选中按依赖选择文件时再用 `BuildLocal`。
 
 | 输入和目标 | 入口 |
 |---|---|
@@ -10,7 +10,7 @@
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Builder.Build`](#独立提取与构图) |
 | 分批提交材料并查看最新结果 | [`AddDocuments` 与 `Wait`](#异步构建与补料) |
 
-所有入口共用同一套[语义编译流程](compiler.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](graph.md)。
+所有入口共用同一套[语义编译流程](compiler/README.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](backend/graph.md)。
 
 ## 选择分析目标
 
@@ -20,7 +20,7 @@
 | 消费目标 | 建议起点 | 需要的事实 |
 |---|---|---|
 | 展示文件大纲 | `O0` | 声明、归属和嵌套 |
-| [从改动文件查找候选测试](query.md#从改动文件查找候选测试) | `O1` | Document 之间的有向 `depends_on`，包括导入和跨文件符号依赖 |
+| [从改动文件查找候选测试](backend/query.md#从改动文件查找候选测试) | `O1` | Document 之间的有向 `depends_on`，包括导入和跨文件符号依赖 |
 | 导航到文件内的读写和调用位置 | `O2` | 完整的局部关系和源码使用节点 |
 
 例如优先分析跨文件依赖时，可使用下列配置。
@@ -36,7 +36,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 若还要排除部分输入或只发布部分声明，再配置 [Admission](admission.md)，此时跨文件关系也可能随端点被过滤。
 
 三个级别共享提取过程。比较计划时可向不同 Builder 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
-详见[分析目标与执行计划](pass.md#分析目标与执行计划)。
+详见[分析目标与执行计划](compiler/pipeline.md#分析目标与执行计划)。
 
 ## 准备材料
 
@@ -59,7 +59,7 @@ documents := []codegraph.Document{
 `lib.Work()` 可以绑定到 `lib/work.go` 中的声明。分析 `fmt.Println(lib.Work())` 时，无需提供 `fmt` 的源码。
 
 `Extract` 提取单 Document 事实而不发布图状态，适合构图前探索 import 或其他线索。
-这些 Facts 用于生产侧选择材料和提供组件和导入证据，语句线索的语言覆盖见 [语言能力](languages.md)。
+这些 Facts 用于生产侧选择材料和提供组件和导入证据，语句线索的语言覆盖见 [语言能力](frontend/README.md)。
 同内容的后续构建复用提取缓存。消费侧从已发布 Graph 的 Node + Relation 读取代码事实；
 outline、声明文档展示和调用链等结果均从图生成。
 
@@ -100,7 +100,7 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 | 语言 | 判断依据 | 仍需尝试仓内绑定的情况 |
 |---|---|---|
 | [Go](../internal/language/adapters/golang/external.go) | 导入方的模块已知时，检查本轮全部 `go.mod` 和模块提示 | 其他已提供模块、相对导入、属于仓内模块但尚缺文件的路径 |
-| [JS / TS / TSX](../internal/language/adapters/ecmascript/module_resolver.go) | 所在目录或祖先的 `package.json`、仓内包名和入口映射。TS / TSX 也可用[声明环境](languages.md#声明环境)中的精确模块名。`node:` 可直接识别 | 相对路径、仓内 workspace 包、显式映射及尚不能排除的路径别名 |
+| [JS / TS / TSX](../internal/language/adapters/ecmascript/module_resolver.go) | 所在目录或祖先的 `package.json`、仓内包名和入口映射。TS / TSX 也可用[声明环境](frontend/typescript.md#声明环境)中的精确模块名。`node:` 可直接识别 | 相对路径、仓内 workspace 包、显式映射及尚不能排除的路径别名 |
 | [Python](../internal/language/adapters/python/external.go) | 所在目录或祖先的 `pyproject.toml` 和本轮可见的顶层模块、包 | 相对导入、已有模块或包、显式映射和已提供的 gitlink 边界 |
 
 只跳过能归为外部的使用。`fmt.Println(lib.Work())` 仍要解析实参里的 `lib.Work()`。
@@ -109,7 +109,7 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 
 完整图可保留外部 `Import` 和 `CallSite` 的源码位置，既不创建外部声明，也不将已识别的外部目标计为未解析缺口。
 外部调用、引用与类型关系计入 `RawUses`，被排除的语义候选不消耗 `Uses`。
-导航记录是否发布由[分析计划](pass.md#分析目标与执行计划)和[发布策略](admission.md#发布实体选择)共同决定。
+导航记录是否发布由[分析计划](compiler/pipeline.md#分析目标与执行计划)和[发布策略](admission.md#发布实体选择)共同决定。
 
 ## 按种子 Document 构建局部图
 
@@ -152,7 +152,7 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 **范围与成本。** 调用方提供同一快照的种子和有界候选集。可以利用导入解析、包成员清单或反向索引
 准备候选。CodeGraph 不读取磁盘，未提供的文件无法补入。未发现上游仅说明本轮材料中缺少证据。
 探索阶段对种子和候选一起构图，所有准入候选都可能被解析，候选集不宜直接使用整个仓库。
-无需探索时直接走 `Build`。如调用方已有覆盖这些文件的图，可以直接使用[Cypher 查询](query.md#查询三层图)。
+无需探索时直接走 `Build`。如调用方已有覆盖这些文件的图，可以直接使用[Cypher 查询](backend/query.md#查询三层图)。
 
 **证据与预算。** `report.Exploration` 记录探索图的范围和诊断，`Added` 记录按策略选中的非种子路径。
 缩小范围后复用提取缓存并重新绑定，最终关系以返回的 Graph 为准。两次构图分别遵守相同的准入和预算，
@@ -313,7 +313,7 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 - 候选去重不等于事实遗漏；已有导入、声明和无关关系继续可用。
 
 CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播影响或扩大检查范围由消费者决定。
-判断语言能力时同时阅读 [语言能力](languages.md) 与本次报告，不能只看诊断总数。
+判断语言能力时同时阅读 [语言能力](frontend/README.md) 与本次报告，不能只看诊断总数。
 
 ### 诊断分类
 
@@ -333,7 +333,7 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 补入模块后，若仍找不到导出，记录 `export_not_bound`。只有直接绑定到同一个导入项的失败引用和调用
 才能沿用这份证据。同名局部变量不继承导入失败。两种情况都不推定最终目标存在。
 导入路径无法静态提取时，`dynamic_specifier` 将它与缺少模块的情况分开。
-仓内模块也能[转导出](analysis.md#模块导出表)外部名称。唯一来源命中[声明摘要](languages.md#声明环境)时，
+仓内模块也能[转导出](compiler/analysis.md#模块导出表)外部名称。唯一来源命中[声明摘要](frontend/typescript.md#声明环境)时，
 导入项可直接使用外部契约。只知道外部边界时，`external_reexport` 归入 `external`，
 模块候选不唯一或转导出链无法判明来源时保留 `unknown`。
 
@@ -376,12 +376,12 @@ opts := codegraph.Options{
 | `RawUses` | 已接纳材料的调用、引用、类型关系及资源引用，包含外部使用 |
 | `Uses` | [实际参与语义解析的候选](../internal/ir/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
 | `Entities`、`Relations`、`Evidence` | 本轮语义图的实体、关系和证据。语言 Pass 展开候选时使用剩余证据额度 |
-| `TypeSteps` | 名称操作数求解、[接收者查询](compiler.md#编译器提供的接收者类型)、类型推导任务与候选处理的工作量 |
-| `FlowSteps` | [控制流与数据流](analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
+| `TypeSteps` | 名称操作数求解、[接收者查询](frontend/typescript.md#编译器提供的接收者类型)、类型推导任务与候选处理的工作量 |
+| `FlowSteps` | [控制流与数据流](compiler/analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
 `BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
 `Selection` 记录选择理由与步数，`Publication` 统计公共值生成和索引建立的成本。
-`O0` 跳过依赖分析，声明仍经过[实体选择和图生成](backend.md#图生成与准入)。
+`O0` 跳过依赖分析，声明仍经过[实体选择和图生成](backend/README.md#图生成与准入)。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、
 诊断及规模计数。查询额度独立于构图预算。

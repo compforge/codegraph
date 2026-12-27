@@ -9,7 +9,7 @@ import (
 
 // +spec=Resolve a class annotation at its definition site, outside the
 // function body. Imports and actual targets belong to the current snapshot.
-// +link=component://docs/languages.md#模块与导入
+// +link=component://docs/frontend/python.md#模块与导入
 func (d *Dialect) annotation(node ast.Expr) (ir.ValueExpr, bool) {
 	at := d.span(node.Position())
 	typ := ir.ValueExpr{Op: ir.NamedType, Input: at}
@@ -30,7 +30,7 @@ func (d *Dialect) annotation(node ast.Expr) (ir.ValueExpr, bool) {
 
 // +spec=Only an undecorated synchronous function can directly supply
 // its declared result. A generator call returns an iterator.
-// +link=component://docs/languages.md#模块与导入
+// +link=component://docs/frontend/python.md#模块与导入
 func (d *Dialect) recordResult(fn *ast.FunctionDef, name Span) {
 	block := d.blocks[fn]
 	if fn.Returns == nil || len(fn.DecoratorList) != 0 || block == nil || block.Generator {
@@ -50,7 +50,7 @@ func (d *Dialect) recordResult(fn *ast.FunctionDef, name Span) {
 // +spec=The right-hand side belongs to this write. A later store can
 // replace it without changing earlier copies. Binding identifies the
 // callee before inference consults its result.
-// +link=component://docs/analysis.md#局部值流
+// +link=component://docs/compiler/analysis.md#局部值流
 func (d *Dialect) assignment(target, value Expression) {
 	if (target.Kind == "tuple" || target.Kind == "list") && (value.Kind == "tuple" || value.Kind == "list") && len(target.Children) == len(value.Children) {
 		for i, t := range target.Children {
@@ -100,7 +100,7 @@ func valueFlow(f *Facts) *ir.ValueFlow {
 }
 
 // +spec=A single local named assignment may supply a callable candidate. A generator binds the name without proving that its body has run.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func (d *Dialect) bindNamedValues(f *Facts) {
 	if len(d.namedValues) == 0 {
 		return

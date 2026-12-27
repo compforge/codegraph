@@ -9,7 +9,7 @@ import (
 )
 
 // +case=Read and exit definitions are available before any import is linked.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 	const src = "from a import run as x\nif flag:\n    from b import run as x\n    x()\nx()\n"
 	c := startProgram(t, map[string]string{"app.py": src, "a.py": "def run(): pass", "b.py": "def run(): pass"})
@@ -48,7 +48,7 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 
 // +case=The checker narrows only the outer parameter. The later shared
 // CFG preserves the exact stores without solving either receiver again.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func TestTypeScriptFlowStages(t *testing.T) {
 	const src = "import { Event } from './lib'; function send(x: unknown) { if (!(x instanceof Event)) return; { let x = other; x.send() } x.send() }"
 	token := func(pos int) ir.Span { return ir.Span{Start: pos, End: pos + 1} }
@@ -132,7 +132,7 @@ func TestTypeScriptFlowStages(t *testing.T) {
 }
 
 // +case=The final read sees both continuing writes, never the overwritten initializer.
-// +link=component://docs/analysis.md#到达定义
+// +link=component://docs/compiler/analysis.md#到达定义
 func TestReassignedReceiverDefinitions(t *testing.T) {
 	const src = "function f(flag:boolean){let x = old; x = first; if(flag) x = second; x.save()}"
 	token := func(text string) ir.Span { p := strings.Index(src, text); return ir.Span{Start: p, End: p + 1} }
@@ -162,7 +162,7 @@ func TestReassignedReceiverDefinitions(t *testing.T) {
 
 // +case=Value sources are available before linking and keep each operand's
 // original site. A partially initialized read has no complete source set.
-// +link=component://docs/analysis.md#局部值流
+// +link=component://docs/compiler/analysis.md#局部值流
 func TestLocalValueSources(t *testing.T) {
 	const src = `function run(flag: boolean) {
 		let x

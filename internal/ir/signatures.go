@@ -2,7 +2,7 @@ package ir
 
 // Signature belongs to the declaring symbol, even when a call crosses a file
 // boundary. Preserve unknown slots so positional arguments and results align.
-// +link=component://docs/analysis.md#按需读取签名
+// +link=component://docs/compiler/analysis.md#按需读取签名
 type Signature struct {
 	Parameters []Type // fixed positions
 	Results    []Type

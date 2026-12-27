@@ -4,7 +4,7 @@ import "testing"
 
 // +case=Across a module boundary, the chosen slot alone determines the
 // method target, even if the key and the value share the same method name.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTypeScriptIteration(t *testing.T) {
 	const model = `export class Key { save() {} }
 export class Item { save() {} }`
@@ -80,7 +80,7 @@ export function run(key: Key, i: number, pair: Pair<Item>, store: Store) {
 }
 
 // +case=Rest bindings keep declaration evidence for copied keys and rebase remaining tuple positions.
-// +link=component://docs/analysis.md#解构与剩余绑定
+// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 func TestTypeScriptRestBinding(t *testing.T) {
 	const model = `export class Item { save() {} }
 export class Key { save() {} }
@@ -138,7 +138,7 @@ export function use(row:Row<Item>, pair:Pair<Item>, items:Item[], records:Iterab
 
 // +case=Collecting asynchronous results preserves positions. Flattening
 // removes array nesting without awaiting the elements.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestTypeScriptCollectionTransforms(t *testing.T) {
 	const model = `export class Item {save(){}}
 export class Other {save(){}}`
@@ -229,7 +229,7 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 		{"flat twice", `cube.flat().flat()[0].save()`, item},
 		{"flat promise", `pending.flat()[0].save()`, nil},
 		// +case=Flattened array access has no particular tuple slot.
-		// +link=component://docs/analysis.md#迭代与位置投影
+		// +link=component://docs/compiler/analysis.md#迭代与位置投影
 		{"flat tuple", `const x: [Item,Other][] = missing; x.flat()[0].save()`, nil},
 		{"flat tuple common member", `const x: [Item,Item][] = [[item,item]]; x.flat()[0].save()`, item},
 		{"consume tuple", `for(const x of [item,other] as const) x.save()`, []string{"Item.save", "Other.save"}},
@@ -242,7 +242,7 @@ export async function run(item:Item, other:Other, pending:Promise<Item>[], strea
 
 // +case=The cache expression can return an existing promise or the value
 // just assigned. Await each alternative at its own tuple position.
-// +link=component://docs/languages.md#联合类型的条件收窄
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestTypeScriptPromiseCached(t *testing.T) {
 	const model = `export class A { save() {} }
 export class B { save() {} }`

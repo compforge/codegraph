@@ -125,7 +125,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			}
 			// +spec=Keep the written type and the original callable site.
 			// Either declaration may be missing from a partial snapshot.
-			// +link=component://docs/compiler.md#go-成员选择
+			// +link=component://docs/frontend/go.md#go-成员选择
 			switch src := assignments.stableSource(id).(type) {
 			case *ast.Ident:
 				// Instances are keyed by the original identifier, while
@@ -161,7 +161,7 @@ func goMemberReceiverTypes(expr ast.Expr, assignments goBindings, describe func(
 			operand := &GoType{Kind: "function_ref", Site: site, Declared: declared, Name: fn.Sel.Name, Target: -1}
 			if qualifier != nil && qualifier.Obj == nil {
 				// +spec=Only the unshadowed standard library slices.Clone returns S for Clone[S ~[]E, E any](s S).
-				// +link=component://docs/languages.md#go
+				// +link=component://docs/frontend/go.md#语言能力与限制
 				if fn.Sel.Name == "Clone" && slot == 0 && len(call.Args) == 1 && assignments.importsSlices(qualifier.Name) {
 					if len(args) > 0 {
 						return []*GoType{describe(args[0])}

@@ -8,7 +8,7 @@ import (
 // +spec=The library getter is instantiated separately on each branch.
 // User-defined getters keep the ordinary checker result. A mixed pair
 // or a key accepted by only one receiver cannot supply a lookup.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func mapBranches(c *checker.Checker, call *ast.Node) *ast.ConditionalExpression {
 	if !ast.IsCallExpression(call) || len(call.Arguments()) != 1 || len(call.TypeArguments()) != 0 || !ast.IsOptionalChainRoot(call.Parent) {
 		return nil

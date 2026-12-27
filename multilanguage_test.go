@@ -37,7 +37,7 @@ func TestMultilanguageGraph(t *testing.T) {
 }
 
 // +case=Unsupported files leave declarations from admitted SDK files intact.
-// +link=component://docs/frontend.md
+// +link=component://docs/frontend/README.md
 func TestUnsupportedLanguageAlongsideGo(t *testing.T) {
 	for _, path := range []string{"Main.java", "main.rs", "main.c", "main.cpp", "main.rb", "Makefile", "unknown.cgtest"} {
 		t.Run(path, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestMultilanguageExpansionBudget(t *testing.T) {
 }
 
 // +case=Partial Compilation rebinds SDK facts when a missing peer arrives at either analysis level.
-// +link=component://docs/compiler.md#局部编译
+// +link=component://docs/compiler/README.md#局部编译
 func TestSDKPartialCompilation(t *testing.T) {
 	for _, tc := range []struct{ language, entry, source, peer, definition string }{
 		{"go", "entry.go", "package p\nfunc Entry(){Work()}", "model.go", "package p\nfunc Work(){}"},

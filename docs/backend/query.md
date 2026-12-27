@@ -1,7 +1,7 @@
 # 查询 Graph
 
-所有查询读取一次成功发布的快照。需要其他材料时，先通过 [Builder 补料](build.md#异步构建与补料)，
-再从新结果查询。[分析级别](build.md#选择分析目标)控制推导深度，[图层](graph.md)决定查询的端点和关系。
+所有查询读取一次成功发布的快照。需要其他材料时，先通过 [Builder 补料](../build.md#异步构建与补料)，
+再从新结果查询。[分析级别](../build.md#选择分析目标)控制推导深度，[图层](graph.md)决定查询的端点和关系。
 
 | 想查什么 | 从哪里开始 |
 |---|---|
@@ -46,7 +46,7 @@ RETURN s, r, t
 只关注声明间依赖时再加 `AND r.level = 'symbol'`。仅凭导入也可建立的文件依赖用 `depends_on` 查询。
 
 精确匹配 `[:uses]` 或 `r.kind = 'uses'` 只返回尚未细化的依赖。若要查调用，直接使用 `[:calls]`。
-[关系细化](analysis.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
+[关系细化](../compiler/analysis.md#依赖发现与细化)后，一次调用对同一目标只存一条 `calls` 边。
 
 ### 从改动文件查找候选测试
 
@@ -70,7 +70,7 @@ for _, row := range rows {
 ```
 
 例如 `add.test.ts → helper.ts → math.ts`。先反查再筛选，才能经过普通源码文件 `helper.ts` 找到测试。
-[回归用例](../analysis_level_test.go)覆盖了测试只通过副作用导入依赖辅助文件的情况。
+[回归用例](../../analysis_level_test.go)覆盖了测试只通过副作用导入依赖辅助文件的情况。
 
 调用方根据项目选择跳数和测试发现规则。文件路径只证明静态依赖，无法保证覆盖所有运行时行为。
 需要检查同一文件内的符号使用点时再选 `O2`。缺少测试文件或中间依赖时应先补充材料。
@@ -229,7 +229,7 @@ RETURN modifier, declaration, definition
 签名使用原始语法，不进行格式化、类型求值或兼容性判断。
 
 Cypher 可读取 `n.signature`、`n.signatureStartByte`、`n.signatureEndByte` 和相应行列属性；
-`RETURN n` 与直接节点访问返回相同文本和位置。具体声明覆盖见 [语言能力](languages.md)。
+`RETURN n` 与直接节点访问返回相同文本和位置。具体声明覆盖见 [语言能力](../frontend/README.md)。
 
 ## 读取声明文档
 
@@ -250,7 +250,7 @@ for _, node := range g.Find("work.go", codegraph.Function, "Work") {
 
 普通文档与显式 `+doc` marker 分别读取。支持范围由 `Capability.Documentation` 和
 `Limitations` 声明；空列表只表示当前规则没有提取到文档。各语言的归属规则见
-[语言能力](languages.md#声明文档)。
+[语言能力](../frontend/README.md#声明文档)。
 
 ## 定位声明与成员
 
@@ -320,7 +320,7 @@ Path 的节点顺序表示遍历方向，关系保留存储方向。返回值与
 | 原始关系 | id、kind、source、target、confidence、bases、evidenceData 及发生位置 |
 | 聚合关系 | id、kind、source、target、level、confidence、sourceKinds、sourceRelationIds |
 
-Node.Kind 对应具体标签。完整类别见 [NodeKind](../model.go)，某语言实际支持的类别见 Capabilities。
+Node.Kind 对应具体标签。完整类别见 [NodeKind](../../model.go)，某语言实际支持的类别见 Capabilities。
 复杂结构提供便于筛选的属性与完整 JSON，返回实体时还原为结构化值。
 
 Relation.Evidence 保存各条 Basis、Confidence 和可选支撑位置；r.bases 用于过滤推导规则，
@@ -352,7 +352,7 @@ Relation、Path、Subgraph 与 `r.confidence` 都保留同一派生值，`r.evid
 // +spec=`Calls must preserve source locations`
 // +case:id=parallel,expect=`Preserve both call sites`
 // +rule=`Do not merge relations by endpoints`
-// +link=docs/relations.md
+// +link=docs/backend/relations.md
 // +doc=`Entry function`
 func Entry() { Work(); Work() }
 ```
@@ -383,7 +383,7 @@ RETURN use.resourceExpression, use.resourcePath, file.path
 
 目标未提供时，查询 ResourceUse 的 `resourcePath`，由调用方获取材料并 `AddDocuments` / `Wait`。
 未知路径为空；CodeGraph 不自行读取文件。精简图保留声明到文件的 uses_resource。
-规则、支持范围和自定义 API 示例见 [资源引用](resources.md)。
+规则、支持范围和自定义 API 示例见 [资源引用](../resources.md)。
 
 ## 从选定关系发现社区
 

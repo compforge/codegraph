@@ -45,7 +45,7 @@ maxTargets 独立统计每个 occurrence 的目标集合规模，不因分级拆
   弱证据不投票升级、低档备选不产生 exact 冲突、查询往返、目标集合独立计量和历史重评来源。
 
 复用保留的 0.8 图时，先以 `CORPUS_REEVALUATE_DIR` 显式重评，再以该输出作为
-`CORPUS_BASELINE_DIR` 执行当前实现；具体命令见 docs/corpus.md。
+`CORPUS_BASELINE_DIR` 执行当前实现；具体命令见 docs/verifier/corpus.md。
 
 Python 目标分母仍仅覆盖人工审定绑定；动态分派、外部依赖和未审定目标保持未评估。
 既有静默缺口及 oracle 差异继续保留。这次验证说明固定输入下拓扑没有退化，不能证明语言解析完备，

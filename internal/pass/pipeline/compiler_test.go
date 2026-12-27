@@ -18,7 +18,7 @@ func fixedPasses(plan pass.Plan) func() pass.Plan {
 }
 
 // +case=Structure-only compilation never initializes a language analysis.
-// +link=component://docs/pass.md
+// +link=component://docs/compiler/pipeline.md
 func TestStructureWithoutAnalysis(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
@@ -37,7 +37,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 
 // +case=Preparation applies the language rules even without call passes and
 // selects references in documents without a language plan.
-// +link=component://docs/pass.md#依赖发现的输入
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	files := map[string]ir.Facts{
 		"a": {Path: "a", Language: "typed", References: []ir.Reference{{Name: "Item", Owner: -1}}},
@@ -300,7 +300,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 }
 
 // +case=A language can consume facts from other languages without running any binding pass.
-// +link=component://docs/compiler.md
+// +link=component://docs/compiler/README.md
 func TestCallPreparationOnlyAdapter(t *testing.T) {
 	files := map[string]ir.Facts{
 		"a": {Path: "a", Language: "consumer"},
@@ -341,7 +341,7 @@ func (a Config) compile(ctx context.Context, input pass.Input) (*ir.Graph, error
 
 // +case=An adapter can compose module lookup and argument binding without
 // registering a language in the pipeline. A consumer cannot precede lookup.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func TestCallOperationComposition(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}

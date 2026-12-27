@@ -31,7 +31,7 @@ const (
 
 // +spec=A unit may stop after any stage. Each operation can consume only
 // inputs established by preceding operations in this unit.
-// +link=component://docs/pass.md#编译顺序
+// +link=component://docs/compiler/pipeline.md#编译顺序
 func (p CallPlan) Valid() bool {
 	var previous CallOperation
 	for _, op := range p.Operations {

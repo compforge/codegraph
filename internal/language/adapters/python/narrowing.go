@@ -35,7 +35,7 @@ func nonNoneOperand(e Expression) (Expression, bool) {
 
 // +spec=Only a non-None path through an unchanged T | None parameter
 // identifies T. Its class operand belongs to the signature scope.
-// +link=component://docs/languages.md#词法绑定与调用
+// +link=component://docs/frontend/python.md#词法绑定与调用
 func (b *flowReader) nonNoneTest(e *Expression) *ir.BranchTest {
 	obj, ok := nonNoneOperand(*e)
 	if !ok || obj.Kind != "identifier" {

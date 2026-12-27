@@ -11,7 +11,7 @@ import (
 // and records direct imports once reaching definitions are available.
 // +spec=Repository proofs outrank external origins. A checked call origin
 // takes precedence over selector and lexical evidence.
-// +link=component://docs/pass.md#依赖发现的输入
+// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 	for i := range g.Bindings {
 		if err := ctx.Err(); err != nil {

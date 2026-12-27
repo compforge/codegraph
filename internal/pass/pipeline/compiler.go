@@ -60,7 +60,7 @@ func (a Config) Begin(ctx context.Context, input pass.Input) (*ir.Graph, error) 
 	}
 	// +spec=Call resolution and publication consume only prepared facts.
 	// Release the language environments on both views of the build.
-	// +link=component://docs/ir.md#事实的生命周期
+	// +link=component://docs/compiler/ir.md#事实的生命周期
 	c.Scope.Resolution = ir.ResolutionContext{}
 	c.Index.Resolution = ir.ResolutionContext{}
 	return c.Graph, nil

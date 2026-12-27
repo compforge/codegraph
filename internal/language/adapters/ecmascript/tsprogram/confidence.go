@@ -12,7 +12,7 @@ import (
 
 // +spec=An exact data access requires the checked receiver to reach an
 // explicit annotation through projections that preserve its identity.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 // +case=component://tests/semantics/value_binding_test.go
 func (b *Batch) directProperty(c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, member pkg.Location) (PropertyProof, error) {
 	if b.PropertyUses[site] == "" || !ast.IsAccessExpression(name.Parent) || ast.IsOptionalChain(name.Parent) {

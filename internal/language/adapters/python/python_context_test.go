@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tamnd/gopy/parser"
-
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -101,10 +99,9 @@ func TestPythonNestedPatternOwners(t *testing.T) {
 
 func TestPythonMatchParseErrors(t *testing.T) {
 	for _, src := range []string{"match x:\n    case {'bad':}: pass\n", "# match\ndef missing(:\n", "match = )\n"} {
-		_, want := parser.ParseString(src, "bad.py", parser.ModeFile)
-		_, got := parseModule(src, "bad.py")
-		if got == nil || want == nil || got.Error() != want.Error() {
-			t.Errorf("%q: got %v, want %v", src, got, want)
+		_, err := Extract(t.Context(), Facts{Path: "bad.py", Source: []byte(src)}, time.Minute)
+		if err == nil || !strings.Contains(err.Error(), "parse bad.py") {
+			t.Errorf("%q: expected a parse error with document path, got %v", src, err)
 		}
 	}
 }

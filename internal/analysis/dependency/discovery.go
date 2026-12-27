@@ -9,7 +9,7 @@ import (
 
 // DiscoverUses consumes the per-document facts produced by PrepareDiscovery.
 // A bare name can already identify a dependency before its role is known.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 	for _, path := range g.Scope.Names {
 		if err := ctx.Err(); err != nil {

@@ -13,7 +13,7 @@ type AnalysisPlan struct {
 // callable can be omitted. Keep selectors for subsequent demand planning.
 // +why=An operand may still be needed for inference even when the reference
 // itself has no independent consumer outside the document.
-// +link=component://docs/compiler.md#分析目标与执行计划
+// +link=component://docs/compiler/README.md#分析目标与执行计划
 func (p AnalysisPlan) OmitReference(f Facts, r Reference, target int, state MatchState) bool {
 	if !p.DemandDriven || state != Bound || r.Member || r.Receiver != "" || r.BindingRoot != "" {
 		return false
@@ -28,7 +28,7 @@ func (p AnalysisPlan) OmitReference(f Facts, r Reference, target int, state Matc
 }
 
 // +spec=Refine all candidates together when any target crosses a document.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func (p AnalysisPlan) DeferName(path string, u Use) bool {
 	return p.DemandDriven && u.Form == NameUse && !u.crossesDocument(path)
 }

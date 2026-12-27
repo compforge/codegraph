@@ -5,7 +5,7 @@ import "context"
 // MemberDocuments summarizes possible endpoints of named property reads.
 // An absent key has no endpoint. An empty path means multiple documents.
 // It never chooses a target or supplies binding evidence.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 type MemberDocuments map[string]string
 
 func (m MemberDocuments) add(name, path string) {

@@ -45,7 +45,7 @@ func (r *flowReader) seed(slot ir.FlowVariable) {
 
 // +spec=Read a captured value when the outermost intervening expression
 // creates its closure. A hoisted function has no such evaluation point.
-// +link=component://docs/analysis.md#闭包捕获
+// +link=component://docs/compiler/analysis.md#闭包捕获
 func (r *flowReader) capture(root Span, a ir.FlowAccess) {
 	r.syntax.captures[a.Span] = true
 	for ; r != nil && r.parent != nil && r.deferred; r = r.parent {
@@ -137,7 +137,7 @@ func stableCapture(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, sta
 
 // +spec=Receiver inference and later invocation checks read the same
 // object operands. Retain slot scopes and literal order without syntax.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	if g.CallInputs.Modules.Objects == nil {
 		g.CallInputs.Modules.Objects = map[string]ir.ObjectFlow{}

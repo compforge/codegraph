@@ -9,7 +9,7 @@ import (
 )
 
 // +case=The body sees the bound, while every caller keeps its own concrete result.
-// +link=component://docs/analysis.md#泛型上界与成员查找
+// +link=component://docs/compiler/analysis.md#泛型上界与成员查找
 func TestTypeScriptTypeBounds(t *testing.T) {
 	const model = `export interface Entity { save(): void }
 export class Row { save() {} }

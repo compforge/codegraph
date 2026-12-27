@@ -10,7 +10,7 @@ import (
 
 // +case=A call result alone supplies no value binding. The same document
 // can contain both an admitted invocation and an unrelated use of the name.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDirectSummaryCall(t *testing.T) {
 	const src = "fetchLabel().trim(); const alias=fetchLabel; alias().trim(); fetchLabel`text`.trim(); new fetchLabel().trim(); obj.fetchLabel().trim(); function f(fetchLabel:any){ fetchLabel().trim() }"
 	for _, root := range []string{".", "other"} {

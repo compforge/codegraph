@@ -9,7 +9,7 @@ import (
 )
 
 // +case=The same body can return different callables to different callers.
-// +link=component://docs/analysis.md#返回值来源
+// +link=component://docs/compiler/analysis.md#返回值来源
 func TestReturnedCallable(t *testing.T) {
 	const model = "export function load(){}; export function save(){}"
 	const pre = "import {load,save} from '../impl/op'; type F=()=>void; type Job={execute:F}; "
@@ -88,7 +88,7 @@ func TestReturnedCallable(t *testing.T) {
 
 // +case=Creating a closure and invoking it are separate operations.
 // A caller may forward a returned value into another function's parameter.
-// +link=component://docs/analysis.md#返回值来源
+// +link=component://docs/compiler/analysis.md#返回值来源
 func TestReturnedClosure(t *testing.T) {
 	const factory = "export function make():()=>void { return ()=>work() }; function work(){}"
 	const use = "import {make} from '../api/create'; export function run(){const f=make();apply(f);make()} function apply(fn:()=>void){fn()}"

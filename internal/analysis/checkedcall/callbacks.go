@@ -110,7 +110,7 @@ func (r *callbackSources) read(q callbackRead) (callbackSource, error) {
 		}
 		// +spec=An omitted field of a complete keyed literal is a known
 		// zero value. An unknown input prevents the entire join.
-		// +link=component://docs/analysis.md#跨函数值流
+		// +link=component://docs/compiler/analysis.md#跨函数值流
 		field, ok := v.Literals[q.Span].Fields[q.key]
 		if !ok {
 			return callbackSource{Kind: ir.CallbackEmpty}, nil

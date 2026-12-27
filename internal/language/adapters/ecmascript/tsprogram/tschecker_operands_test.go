@@ -9,7 +9,7 @@ import (
 
 // +case=Both actual map operands are required, including in a partially
 // compiled file. A duplicated source or a recovered key is not a pair.
-// +link=component://docs/analysis.md#库签名实例化
+// +link=component://docs/compiler/analysis.md#库签名实例化
 func TestTSCheckerMap(t *testing.T) {
 	const head = `class A{save(){}} class B{save(){}}
 async function load(k:string):Promise<Map<string,B>>{throw 0}
@@ -62,7 +62,7 @@ async function run(flag:boolean,x:ReadonlyMap<string,A>,y:Map<string,B>,z:Map<st
 
 // +case=Validate flow operands against the original SDK operation even
 // when their standalone type has the requested method.
-// +link=component://docs/analysis.md#回调返回类型
+// +link=component://docs/compiler/analysis.md#回调返回类型
 func TestTSCheckerOperands(t *testing.T) {
 	const head = `class Row {save(){}}
 class Service { load(){ return new Row() } }

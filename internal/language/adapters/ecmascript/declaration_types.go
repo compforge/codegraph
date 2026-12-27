@@ -30,7 +30,7 @@ func splitDeclarationType(ref string) (id string, layer ir.TypeLayer, nullable b
 //
 // +spec=Only registered models accept a complete set of atomic arguments.
 // Inline operands bind model slots without a synthetic application site.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func declarationType(ref string) ir.Type {
 	id, layer, nullable := splitDeclarationType(ref)
 	var t ir.Type

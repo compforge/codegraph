@@ -8,7 +8,7 @@ import (
 
 // +case=Two uses of one declaration can disagree on optionality. The
 // outer use takes precedence without changing a previous specialization.
-// +link=component://docs/analysis.md#成员可选性
+// +link=component://docs/compiler/analysis.md#成员可选性
 func TestMemberRules(t *testing.T) {
 	base := ir.Type{Symbol: ir.SymbolID{Anchor: ir.DeclarationRef("model", 0)}, Confidence: ir.Exact}
 	makeOptional := ir.Type{MemberRules: ir.MemberRules{Presence: ir.OptionalMembers}}

@@ -8,7 +8,7 @@ import (
 // ModuleCallInputs preserves the lexical and object facts consulted by
 // module calls. Receiver lookup, joins and application-specific writes
 // consume these inputs only when their operands are demanded.
-// +link=component://docs/pass.md#调用解析的证据
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 type ModuleCallInputs struct {
 	Shadowed    map[SourceLocation]bool
 	Annotations map[SourceLocation][]BindingTarget

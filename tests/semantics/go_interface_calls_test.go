@@ -77,7 +77,7 @@ func TestGoInterfaceArgumentCalls(t *testing.T) {
 
 // +case=The same embedded declaration serves different instantiated
 // interfaces. An injection must agree with the receiver and every method.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKInterfaceInjection(t *testing.T) {
 	docs := []codegraph.Document{
 		{Path: "api/service.go", Content: []byte(`package api
@@ -128,7 +128,7 @@ func TestGoSDKInterfaceInjection(t *testing.T) {
 
 // +case=Internal tests observe production injections for the same
 // instantiated interface. Test-only arguments cannot reach production.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKInjectionViews(t *testing.T) {
 	docs := []codegraph.Document{
 		{Path: "p/prod.go", Content: []byte(`package p
@@ -212,7 +212,7 @@ func TestGoSDKInjectionViews(t *testing.T) {
 
 // +case=A type parameter can itself be the receiver. Two slots instantiated
 // with the same interface contribute separate implementations.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestGoInterfaceTypeParameterDispatch(t *testing.T) {
 	docs := []codegraph.Document{
 		{Path: "api/run.go", Content: []byte(`package api

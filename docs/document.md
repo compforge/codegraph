@@ -13,7 +13,7 @@ CodeGraph 只分析显式提供的材料，使相同输入的结果不受本机 
 ## 材料类别与语法格式
 
 Document、Directory 在图中分别使用 `Document`、`Directory` NodeKind，联系由 RelationKind 表达。
-物料分类统一保存于 Tags。[图投影](graph.md) 的 DocumentKind 和 DirectoryKind 只描述视图节点。Language 记录语言适配器名称，Gitlink
+物料分类统一保存于 Tags。[图投影](backend/graph.md) 的 DocumentKind 和 DirectoryKind 只描述视图节点。Language 记录语言适配器名称，Gitlink
 保存调用方提供的子模块 commit，Symlink 保存原始目标路径。两种链接分别带 gitlink / symlink 标签，
 跳过格式分类和语法解析，不因路径类似源码而带 source 标签；直接路径角色标签仍然累加。
 
@@ -77,7 +77,7 @@ Support 和 Oppose 分别提供支持与反对的依据，具体组合由每个 
 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md` 在任意目录下带 tooling 标签，并保留 Markdown 的 documentation 标签。
 `ConfigTag`（`config`）覆盖 `.dockerignore`、`.gitignore`、`.ignore`、`.gitattributes`、`.editorconfig`、
 `.env`、`.env.*` 和 `tsconfig.json`。配置标签描述文件角色。TypeScript 适配器还使用
-`tsconfig.json` 中的静态输出配置参与[模块绑定](languages.md#模块绑定)，不会建立项目身份。
+`tsconfig.json` 中的静态输出配置参与[模块绑定](frontend/javascript.md#模块绑定)，不会建立项目身份。
 `ManifestTag`（`manifest`）覆盖 `go.mod`、`go.work`、`pyproject.toml` 和 `package.json`。
 `go.work` 在这里仅按路径标注为 workspace 清单，不因此解析 `use` / `replace` 或加载本地模块。
 `LockfileTag`（`lockfile`）标注依赖解析结果：`go.sum` / `go.work.sum`、`uv.lock` / `poetry.lock` /
@@ -221,7 +221,7 @@ codegraph.Document{
 
 Extractor 统一分类与提取材料，返回可独立传给 Builder 的 Facts。
 Facts 保留完整只读构图材料，可跨快照复用；公开字段用于生产侧检查与依赖探索。
-消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [查询示例](query.md#从-graph-读取文件结构)。
+消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [查询示例](backend/query.md#从-graph-读取文件结构)。
 
 调用方可用 `ExtractionOptions.Cache` 在共享 Extractor 内复用单文件事实，
 Builder 的材料提交接口也支持 `Options.ExtractionCache`。缓存身份包含逻辑路径、
@@ -301,7 +301,7 @@ Package、Module 等实体通过 contains 组织直接成员。路径层级通�
 Document 的来源身份与 Namespace 的成员身份各有职责，允许多个文件贡献同一个组织。
 
 gitlink 只保留材料边界及指向它的导入证据，不产生内部声明。
-组织的身份、嵌套和贡献位置见 [命名空间组织](namespaces.md)，节点与关系词汇见 [图模型](kinds.md)。
+组织的身份、嵌套和贡献位置见 [命名空间组织](backend/namespaces.md)，节点与关系词汇见 [图模型](backend/kinds.md)。
 
 ### 共享分类与消费策略
 

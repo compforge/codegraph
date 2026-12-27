@@ -9,7 +9,7 @@ import (
 
 // +case=An empty array has no element candidate. An unresolved operand
 // blocks the join, and a scalar remains a distinct union constituent.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func TestArrayJoin(t *testing.T) {
 	empty := ir.Type{Intrinsic: ir.EmptyArray, Confidence: ir.Constrained}
 	number := ir.Type{Intrinsic: ir.Number, Confidence: ir.Exact}

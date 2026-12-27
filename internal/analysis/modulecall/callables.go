@@ -12,7 +12,7 @@ func newCallableResolver(ctx context.Context, g *ir.Graph) callableResolver {
 
 // +spec=Resolve only classified calls after member selection. A copied
 // method can supply a target without replacing the lexical callee.
-// +link=component://docs/analysis.md#函数值绑定
+// +link=component://docs/compiler/analysis.md#函数值绑定
 func (r *callableResolver) callable(call ir.CallOperand) (ir.CallableBinding, error) {
 	at := call.CalleeLocation()
 	callee := call.Callee

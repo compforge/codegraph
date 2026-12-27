@@ -8,7 +8,7 @@ import (
 )
 
 // +case=Only the imported slices.Clone preserves the element type. Keep the original selector role and the package variable's defining scope.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoCrossFileReceiverValues(t *testing.T) {
 	const src = `package app
 import copySlice "slices"
@@ -64,7 +64,7 @@ var active *Item`)}}
 }
 
 // +case=Returned closures can use typed parameters. A default value supplies an inferred parameter type only without an explicit annotation.
-// +link=component://docs/languages.md#javascript--typescript--tsx
+// +link=component://docs/frontend/javascript.md#模块绑定
 func TestTypeScriptParameterReceivers(t *testing.T) {
 	const lib = `export class Item { save() {} }
 export interface Context { item: Item }

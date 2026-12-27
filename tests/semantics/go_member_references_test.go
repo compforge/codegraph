@@ -159,7 +159,7 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 }
 
 // +case=Only a unique shortest embedding path binds a selector, even when two paths lead to the same declaration.
-// +link=component://docs/languages.md
+// +link=component://docs/frontend/README.md
 func TestGoPromotedFieldSelection(t *testing.T) {
 	for _, tc := range []struct{ name, fields, target string }{
 		{"pointer", "*Base", "Base.Value"},
@@ -261,7 +261,7 @@ func Entry(x any) {
 // +case=A channel receive needs the checker to select the right method.
 // Rebuilding with its missing package must also bind the copied method,
 // without consulting test-only declarations or a same-named local type.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoCheckerPartialCompilation(t *testing.T) {
 	const app = `package app
 import m "example.org/lib"
@@ -327,7 +327,7 @@ func Use(in <-chan m.Job){
 
 // +case=An unavailable import does not erase independent selections.
 // Charging both selector sites is required even when they name one method.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoCheckerSelectionBudget(t *testing.T) {
 	const src = `package app
 import _ "example.org/missing"
@@ -353,7 +353,7 @@ func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
 
 // +case=The SDK flattens a method set. Every contributing declaration
 // must still have a cross-file dependency for both a call and a value.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInterfaceMethodOrigins(t *testing.T) {
 	for _, tc := range []struct {
 		name, bases, receiver string
@@ -419,7 +419,7 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 
 // +case=Admitting another interface adds one source to the same selection.
 // An exhausted budget must preserve the previous publication.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInterfaceOriginBudget(t *testing.T) {
 	const use = "package app; type A interface{Run()}; type Both interface{A; B}; func Use(in <-chan Both){ (<-in).Run() }"
 	late := codegraph.Document{Path: "b.go", Content: []byte("package app; type B interface{Run()}")}
@@ -451,7 +451,7 @@ func TestGoInterfaceOriginBudget(t *testing.T) {
 
 // +case=Anonymous methods with no declaration in the graph do not
 // exhaust the evidence available for the one mapped interface method.
-// +link=component://docs/compiler.md#go-成员选择
+// +link=component://docs/frontend/go.md#go-成员选择
 func TestGoInterfaceOriginEvidence(t *testing.T) {
 	const prefix = "package app; type A interface{Run()}; type Both interface{A;"
 	const suffix = "}; func Use(x Both){x.Run()}"

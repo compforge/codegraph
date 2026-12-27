@@ -9,7 +9,7 @@ import (
 
 // +case=Quoted names survive both import and forwarding. Only a star
 // clause can expose an unrelated export from the same module.
-// +link=component://docs/analysis.md#模块导出表
+// +link=component://docs/compiler/analysis.md#模块导出表
 func TestModuleStringNames(t *testing.T) {
 	const src = `function run(){} export {run as "*",run as "other",run as ""}; export function Extra(){}`
 	for _, tc := range []struct{ name, route, clause, want string }{

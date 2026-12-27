@@ -4,7 +4,7 @@ import "slices"
 
 // +spec=Bound the exported statement context independently of declarations,
 // imports and structured flow. A truncated assignment must not change exports.
-// +link=component://docs/languages.md#单文件语句事实
+// +link=component://docs/frontend/python.md#单文件语句事实
 func limitContext(f *Facts) {
 	budget := contextBudget{remaining: 10000}
 	f.Statements = budget.statements(f.Statements, 0)

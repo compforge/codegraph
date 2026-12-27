@@ -40,7 +40,7 @@ func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding,
 // +spec=A type path can select a constant only from an already bound
 // enum declaration. The qualifier's full range distinguishes ns.State
 // from a same-named lexical binding or a value expression.
-// +link=component://docs/languages.md#可见性与类型关系
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
 func (v moduleBinder) enumMember(owner bindingTarget, name string) (ir.ReferenceBinding, error) {
 	result := ir.ReferenceBinding{Operation: pkg.UsesType, Basis: "typed_member", Reason: "member_not_bound"}
 	for _, target := range v.namespaces.Namespace(owner.Ref).Members(name) {

@@ -217,7 +217,7 @@ func (g *session) submitExtractions(ctx context.Context, documents []Document) (
 }
 
 // A failed parse produces a diagnostic and consumes no admitted source budget.
-// +link=component://docs/ir.md#跨进程复用
+// +link=component://docs/compiler/ir.md#跨进程复用
 func (entry documentTask) collect(parseFailures map[string]error, prepared map[string]ir.Facts) error {
 	facts, err := entry.task.Wait()
 	if err != nil {

@@ -5,7 +5,7 @@ import "github.com/compforge/codegraph/internal/ir"
 // +spec=Only the exact application of a synchronous single-store function
 // supplies a definite write. Preserve the receiver and value as evaluated
 // in their own argument slots, including when the caller permutes them.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func SetterStore(g *ir.Graph, path string, site Span, ref ir.Ref) (ir.FlowVariable, Span) {
 	var none ir.FlowVariable
 	if !ref.IsDeclaration() {
@@ -32,7 +32,7 @@ func SetterStore(g *ir.Graph, path string, site Span, ref ir.Ref) (ir.FlowVariab
 
 // +spec=For a property invocation recover the supplied function only when
 // the sole reaching store is the same application that modified this slot.
-// +link=component://docs/analysis.md#成员值流
+// +link=component://docs/compiler/analysis.md#成员值流
 func (r *Resolver) assignedByCall(at ir.SourceLocation, expr ir.ValueExpr) ir.SourceLocation {
 	defs := r.Definitions(at)
 	if defs.MayBeUnbound || len(defs.Sites) != 1 {

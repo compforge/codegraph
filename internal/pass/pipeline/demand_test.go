@@ -10,7 +10,7 @@ import (
 
 // +case=A scalar read has no downstream identity consumer. Reading a
 // local as a callback, a captured name or an alias still needs a source.
-// +link=component://docs/pass.md#分析目标与执行计划
+// +link=component://docs/compiler/pipeline.md#分析目标与执行计划
 func TestLocalOperandDemand(t *testing.T) {
 	const source = `import {send} from "./model"
 export function run() {
@@ -56,7 +56,7 @@ export function run() {
 
 // +case=Only a standalone read can stop before typing its receiver. A local
 // property and a dictionary key must still carry a value to a remote method.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestMemberReadDemand(t *testing.T) {
 	const app = `import { Row, table, make } from "./model"
 interface Panel { current: Row; title: string }
@@ -119,7 +119,7 @@ export function make() { return { remote: 1 } }`
 
 // +case=An unrelated matching name can only require lookup. It cannot
 // authorize a binding. A mixed site keeps both local and remote targets.
-// +link=component://docs/pass.md#成员读取的推导需求
+// +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func TestMemberDemandAcrossDocuments(t *testing.T) {
 	const app = `import {Remote} from "./types"
 interface Local { label:string }
@@ -158,7 +158,7 @@ export function render(item:Local | Remote, other:Local) {
 
 // +case=Explicit and inferred type arguments select methods in another
 // file without building a second signature table for TypeScript.
-// +link=component://docs/analysis.md#按需读取签名
+// +link=component://docs/compiler/analysis.md#按需读取签名
 func TestSignatureDemand(t *testing.T) {
 	const api = `export class Row { save() {} }
 export class Other { store() {} }
@@ -200,7 +200,7 @@ export function run(row: Row, other: Other) {
 
 // +case=A pending alias cannot authorize a generic default. An unrelated,
 // unresolved parameter cannot erase evidence for another slot.
-// +link=component://docs/analysis.md#按需读取签名
+// +link=component://docs/compiler/analysis.md#按需读取签名
 func TestSignatureInputDependencies(t *testing.T) {
 	const api = `export class Row { save() {} }
 export class Other { save() {} }

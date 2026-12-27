@@ -24,7 +24,7 @@ type MemberRule func(ir.Type, string) (ir.Selection, error)
 
 // +spec=Resolve each selector once on stable receivers. A failed lookup
 // publishes neither the pending operands nor earlier selections in the batch.
-// +link=component://docs/analysis.md#固定点求解
+// +link=component://docs/compiler/analysis.md#固定点求解
 func SolveMembers(ctx context.Context, g *ir.Graph, roots []MemberKey, rule TypeRule, member MemberRule) error {
 	run := expressions{values: &g.Values}
 	for _, root := range roots {
@@ -90,7 +90,7 @@ func Select(values *ir.ValueGraph, t ir.Type, name string, member MemberRule) (i
 
 // +spec=Every constituent lookup consumes the same type budget as a plain receiver.
 // A failed lookup cannot publish a partial set of branches.
-// +link=component://docs/analysis.md#固定点求解
+// +link=component://docs/compiler/analysis.md#固定点求解
 func lookup(values *ir.ValueGraph, t ir.Type, name string, member MemberRule) (ir.Selection, error) {
 	s := ir.Selection{Receiver: t, Known: true}
 	// An array of alternative elements has one outer receiver. Only

@@ -115,7 +115,7 @@ func TestSourceMappingBoundaries(t *testing.T) {
 
 // +case=An explicit resolution, even an empty one, takes priority over
 // treating an import as an opaque package key.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestManifestIndexKey(t *testing.T) {
 	docs := []cg.Document{
 		{Path: "app.ts", Content: []byte(`import {key} from "external-sdk"

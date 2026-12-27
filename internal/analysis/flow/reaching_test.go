@@ -91,7 +91,7 @@ func TestReachingFixedPoint(t *testing.T) {
 
 // +case=Reusing an immutable list avoids a second scan. The other path
 // can still make the binding incomplete, even with identical sites.
-// +link=component://docs/analysis.md#到达定义
+// +link=component://docs/compiler/analysis.md#到达定义
 func TestSharedDefinitionsAtJoin(t *testing.T) {
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
 	x := ir.FlowVariable{Name: "x"}
@@ -111,7 +111,7 @@ func TestSharedDefinitionsAtJoin(t *testing.T) {
 
 // +case=Local definitions survive sparse propagation, but a separate
 // function entry cannot inherit a value from its enclosing body.
-// +link=component://docs/analysis.md#闭包捕获
+// +link=component://docs/compiler/analysis.md#闭包捕获
 func TestIndependentDefinitions(t *testing.T) {
 	const path = "file"
 	var cfg ir.ControlFlow
@@ -162,7 +162,7 @@ func TestIndependentDefinitions(t *testing.T) {
 
 // +case=Replaying a store on the first branch leaves the last branch's
 // input intact. Transferring ownership still charges both edges in full.
-// +link=component://docs/compiler.md#数据流求解
+// +link=component://docs/compiler/README.md#数据流求解
 func TestReachingSiblingInputs(t *testing.T) {
 	var flow ir.ControlFlow
 	entry := flow.Entry()

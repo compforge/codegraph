@@ -71,7 +71,7 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 
 // +case=Only an unambiguous extends path supplies type arguments, in
 // base-to-receiver order. Budget exhaustion cannot yield a partial path.
-// +link=component://docs/analysis.md#泛型实例化
+// +link=component://docs/compiler/analysis.md#泛型实例化
 func TestGenericBasePath(t *testing.T) {
 	child, left, right, base := SyntheticRef("child"), SyntheticRef("left"), SyntheticRef("right"), SyntheticRef("base")
 	for _, tc := range []struct {
@@ -114,7 +114,7 @@ func TestGenericBasePath(t *testing.T) {
 }
 
 // +case=Only a unique chain of extends clauses inherits an external instance model.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 	base, mid, child := DeclarationRef("a", 0), DeclarationRef("a", 1), DeclarationRef("a", 2)
 	contract, branch := DeclarationRef("a", 3), DeclarationRef("a", 4)

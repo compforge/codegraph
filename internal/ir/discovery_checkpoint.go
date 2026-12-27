@@ -11,7 +11,7 @@ import (
 // fileInputRecord carries call and discovery inputs in one
 // document. Syntax and bindings are shared through graphRecord. Original
 // ordinals distinguish sites sharing a span.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 type fileInputRecord struct {
 	Path                          string
 	Rules                         DiscoveryRules
@@ -51,7 +51,7 @@ type referenceRecord struct {
 // EncodeCheckpoint writes the semantic graph, then streams inputs
 // one document at a time in scope order.
 // +spec=Never serialize the adapter, lexical indexes or callee pointers.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.ParameterInputs) != 0 || len(g.InterfaceDispatch.Arguments) != 0 || len(g.InterfaceDispatch.Calls) != 0 {
 		return fmt.Errorf("expected graph before call resolution")
@@ -117,7 +117,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 
 // DecodeCheckpoint restores call and discovery inputs and the indexes needed to finish analysis.
 // +spec=Existing edges retain their original IDs and consume budget exactly once.
-// +link=component://docs/ir.md#恢复依赖分析
+// +link=component://docs/compiler/ir.md#恢复依赖分析
 func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, limits Limits) (*Graph, error) {
 	result, err := decodeGraph(ctx, dec)
 	if err != nil {

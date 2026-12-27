@@ -10,7 +10,7 @@ import (
 
 // +case=A TSX call supplies the second parameter of a TS function.
 // Its entry definition and input are available before dispatch.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestParameterInputs(t *testing.T) {
 	const api = "export function run(n:number,fn:()=>void){fn()}"
 	const app = "import {run} from './api'; function save(){}; export function main(){run(1,save)}"
@@ -48,7 +48,7 @@ func TestParameterInputs(t *testing.T) {
 
 // +case=The same entry parameter has two callers. A result consumes
 // only its own call, and a returned member can also identify the read.
-// +link=component://docs/analysis.md#返回值来源
+// +link=component://docs/compiler/analysis.md#返回值来源
 func TestReturnedCallableStages(t *testing.T) {
 	const factory = "export function wrap(fn:()=>void):()=>void{return fn};export function job():Missing{return {run:()=>42}}"
 	const use = "import {wrap,job} from './factory'; function load(){};function save(){};export function run(){const f=wrap(load);wrap(save);f();job().run()}"
@@ -113,7 +113,7 @@ func TestReturnedCallableStages(t *testing.T) {
 
 // +case=Grouped Go parameters keep their original slots. A captured alias
 // reaches the parameter, while the evidence belongs to the caller's copy.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoParameterInputs(t *testing.T) {
 	const api = "package p; func run(first, second func()){copy:=second; defer func(){copy()}()}"
 	const app = "package p; func load(){};func save(){};func main(){alias:=save;run(load,alias)}"
@@ -149,7 +149,7 @@ func TestGoParameterInputs(t *testing.T) {
 
 // +case=Dispatch consumes a keyed literal from its own argument site.
 // The callee token continues to resolve to the field after dispatch.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoFieldInputs(t *testing.T) {
 	const src = "package p;type Job struct{Run func()};func load(){};func use(j Job){j.Run()};func main(){use(Job{Run:load})}"
 	c := startProgram(t, map[string]string{"app.go": src})
@@ -193,7 +193,7 @@ func TestGoFieldInputs(t *testing.T) {
 
 // +case=A cached parameter supplies two injections at each invocation.
 // With one proof left, the second invocation must remain untouched.
-// +link=component://docs/analysis.md#跨函数值流
+// +link=component://docs/compiler/analysis.md#跨函数值流
 func TestGoCallbackEvidenceBudget(t *testing.T) {
 	const src = "package p;func Work(){};func Run(cb func()){cb();cb()};func Main(){Run(Work);Run(Work)}"
 	injections := []int{strings.Index(src, "Run(Work)") + len("Run("), strings.LastIndex(src, "Work")}

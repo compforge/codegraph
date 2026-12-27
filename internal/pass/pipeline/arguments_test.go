@@ -10,7 +10,7 @@ import (
 )
 
 // +case=The checker selects a member of the inferred generic result before dispatch.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestTypeArgumentBeforeDispatch(t *testing.T) {
 	const src = `import { id } from "./api"
 class Item { save() {} }
@@ -41,7 +41,7 @@ export function run(item: Item, draft: Draft) { id(item).save(); id(draft).save(
 }
 
 // +case=Only a demanded receiver follows the chain U -> T -> Entity.
-// +link=component://docs/analysis.md#泛型上界与成员查找
+// +link=component://docs/compiler/analysis.md#泛型上界与成员查找
 func TestTypeBoundInputs(t *testing.T) {
 	const src = `import type { Entity } from "./model"
 export function keep<T extends Entity, U extends T, V extends Entity>(x: U): U {
@@ -88,7 +88,7 @@ export function keep<T extends Entity, U extends T, V extends Entity>(x: U): U {
 
 // +case=The signature can point forward to another document. A callback
 // consumes the referenced parameter before any calls are published.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestTypeQuerySignature(t *testing.T) {
 	const use = `export async function main(){
    const { visit: invoke } = await import("./api")
@@ -174,7 +174,7 @@ export function handle<T extends Row>(input: T) {}`,
 }
 
 // +case=Skipping a key in a Map entry demands only the value slot.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestIterationInputs(t *testing.T) {
 	const src = `import type { Item } from "./model"
 export function run(xs: Map<unknown, Item>) {
@@ -211,7 +211,7 @@ export function run(xs: Map<unknown, Item>) {
 
 // +case=A call's expected result can specialize a nested callback before
 // dispatch. The enclosing object, call and parameter have separate facts.
-// +link=component://docs/analysis.md#上下文类型
+// +link=component://docs/compiler/analysis.md#上下文类型
 func TestExpectedResultBeforeDispatch(t *testing.T) {
 	const src = `import { Row, Spec, wrap } from "./api"
 const cfg:Spec<Row> = { run: wrap(row => row.save()) }`
@@ -252,7 +252,7 @@ export function wrap<T>(fn:(item:T)=>string):(item:T)=>string {return fn}`
 }
 
 // +case=The checker follows U's default through T to the imported class.
-// +link=component://docs/analysis.md#泛型默认实参
+// +link=component://docs/compiler/analysis.md#泛型默认实参
 func TestDefaultTypeInputs(t *testing.T) {
 	const src = `import { choose } from "./api"
 export function use() { choose().save() }`
@@ -267,7 +267,7 @@ export function choose<T=Item,U=T,V=Item>():U {throw 0}`,
 }
 
 // +case=The checker infers the callback parameter from a sibling field.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestPropertyInferenceInputs(t *testing.T) {
 	t.Run("inline", func(t *testing.T) {
 		checkPropertyInferenceInputs(t, `export function choose<T>(o: {render: (x:T) => void; choices: readonly T[]}) {}`)
@@ -293,7 +293,7 @@ export interface Menu<V> {render: (x:V) => void; choices: readonly V[]}`,
 }
 
 // +case=An entry suffix keeps the original map slots lazy until indexed.
-// +link=component://docs/analysis.md#解构与剩余绑定
+// +link=component://docs/compiler/analysis.md#解构与剩余绑定
 func TestRestBindingInputs(t *testing.T) {
 	const src = `import type { Item } from "./model"
 export function run(xs: Map<unknown, Item>) {
@@ -331,7 +331,7 @@ export function run(xs: Map<unknown, Item>) {
 
 // +case=Awaiting a collection does not demand its siblings or change the
 // input tuple. The binding depends on the original promise at slot one.
-// +link=component://docs/analysis.md#迭代与位置投影
+// +link=component://docs/compiler/analysis.md#迭代与位置投影
 func TestCollectionSlotInputs(t *testing.T) {
 	const src = `import type { Item } from "./model"
 export async function run(pending:Promise<Item>) {
@@ -370,7 +370,7 @@ export async function run(pending:Promise<Item>) {
 }
 
 // +case=Nested construction reads just the demanded value slot before call classification.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestConstructorArgumentsBeforeDispatch(t *testing.T) {
 	const src = `import { Box } from "./api"
 class Item { save() {} }
@@ -408,7 +408,7 @@ export function run(item: Item, key: unknown) {
 
 // +case=The checker resolves the callback result through an array of objects.
 // Reading the result must not introduce a callback call.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func TestNestedCallbackProjection(t *testing.T) {
 	const call = `collect([{load:async ()=>[new Row()]}])`
 	const src = `import {collect} from "./api"
@@ -449,7 +449,7 @@ export async function use(){ (await ` + call + `)[0].save() }`
 
 // +case=The index result depends on both operands. The dictionary supplies a
 // nullable candidate without manufacturing a type for the imported key.
-// +link=component://docs/analysis.md#索引签名
+// +link=component://docs/compiler/analysis.md#索引签名
 func TestOpaqueIndexInputs(t *testing.T) {
 	const src = `import { key } from "external-sdk"
 import type { Row } from "./model"
@@ -482,7 +482,7 @@ export function run(rows: Record<string, Row>) { const item = rows[key]; item?.s
 
 // +case=The SDK selects the contract before dispatch. A literal injection
 // specializes only its own parameter, and callbacks need a checked call.
-// +link=component://docs/languages.md#go
+// +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"api.go": `package p
@@ -547,7 +547,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 
 // +case=Repeated pointer literals share a checked method set. Conversions
 // occupy syntax ordinals but no slots in the classified call table.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestGoInterfaceDispatchInputs(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"api.go": `package p
@@ -597,7 +597,7 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 
 // +case=Method candidates can exhaust the allowance while argument slots
 // still fit. Stop projection before building the remaining specializations.
-// +link=component://docs/analysis.md#接口实参分派
+// +link=component://docs/compiler/analysis.md#接口实参分派
 func TestGoInterfaceProjectionBudget(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"api.go": `package p

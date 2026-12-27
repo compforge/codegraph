@@ -9,7 +9,7 @@ import (
 
 // +case=The same cached syntax can be rebound after adding or removing
 // declaration evidence. An explicit repository mapping wins over a package.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	app := extractTestFacts(t, e, "app.ts", `import {make} from "tools"
@@ -69,7 +69,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 }
 
 // +case=Snapshot ownership and evidence limits include each call alternative.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
 	call := []DeclarationSignature{{Min: 1, Max: 1, Result: "?", TypeParameter: 1, Identity: true}}
 	method := []DeclarationSignature{{Min: 1, Max: -1, Result: "this"}}
@@ -102,7 +102,7 @@ func TestDeclarationEnvironmentSignatureOwnership(t *testing.T) {
 }
 
 // +case=Optional properties share the snapshot and budget of required members.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestOptionalDeclarationProperties(t *testing.T) {
 	optional := map[string]string{"key": "string"}
 	model := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"item": {
@@ -130,7 +130,7 @@ func TestOptionalDeclarationProperties(t *testing.T) {
 }
 
 // +case=Overload options belong to the snapshot and consume evidence.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationOptionOwnership(t *testing.T) {
 	option := DeclarationOption{Property: "rich", Kind: "boolean", Value: "true"}
 	options := []DeclarationOption{option}
@@ -160,7 +160,7 @@ func TestDeclarationOptionOwnership(t *testing.T) {
 
 // +case=An external call and an object implementation have independent
 // copies of their input contracts. Even an unknown position consumes evidence.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationParameterOwnership(t *testing.T) {
 	inputs := []DeclarationParameter{{Type: "?"}, {Type: "string", Nullable: true}}
 	methods := map[string][]DeclarationParameter{"run": inputs}
@@ -193,7 +193,7 @@ func TestDeclarationParameterOwnership(t *testing.T) {
 }
 
 // +case=The declaration format supports only whole-value nullability.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationNullableReferences(t *testing.T) {
 	for _, ref := range []string{"Nullable<?>", "Nullable<missing>", "Nullable<>", "Nullable<string", "Nullable<Nullable<string>>", "Nullable<string>[]", "Promise<Nullable<string>>"} {
 		model := &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"read": {Call: ref}}}
@@ -247,7 +247,7 @@ func TestDeclarationVariants(t *testing.T) {
 }
 
 // +case=Receiver projections belong to the same frozen inventory as the members.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationProjectionOwnership(t *testing.T) {
 	results := map[string]DeclarationProjection{"item": {TypeParameter: 2}}
 	env := &TypeScriptDeclarations{Types: map[string]DeclarationMembers{"box": {Properties: map[string]string{"item": "?", "title": "string"}, ReceiverResults: results}}}
@@ -272,7 +272,7 @@ func TestDeclarationProjectionOwnership(t *testing.T) {
 
 // +case=Application arguments consume snapshot evidence. A malformed
 // reference cannot introduce a library model or occupy a receiver slot.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func TestDeclarationApplications(t *testing.T) {
 	model := &TypeScriptDeclarations{
 		Globals: map[string]DeclarationBinding{"rows": {Value: "Nullable<Promise<Map<string,row>>>"}},

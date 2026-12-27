@@ -86,7 +86,7 @@ func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts)
 }
 
 // +spec=`A standalone script can load a sibling as a top-level module. A package member needs an explicit relative import or a known search root.`
-// +link=component://docs/languages.md#python
+// +link=component://docs/frontend/python.md#语言能力与限制
 func siblingModule(importer, module string, candidates []string, files map[string]ir.Facts) string {
 	dir := path.Dir(importer)
 	if dir == "." || module == "" || module == "__init__" {

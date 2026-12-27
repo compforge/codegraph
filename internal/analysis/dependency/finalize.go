@@ -13,7 +13,7 @@ import (
 // Finalize records canonical edges and their navigation occurrences.
 // +spec=Explicit heritage clauses keep their existing edges at every
 // navigation level. Refined uses contribute just their proven roles.
-// +link=component://docs/compiler.md#依赖发现与细化
+// +link=component://docs/compiler/README.md#依赖发现与细化
 func Finalize(ctx context.Context, g *ir.Graph) error {
 	if err := ctx.Err(); err != nil {
 		return err

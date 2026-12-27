@@ -14,7 +14,7 @@ import (
 // +spec=At a join, constructor writes must supply actual instances of
 // the declared union. Structural assignability alone does not identify
 // a constructor or its implementation of a method.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func annotatedLocal(c *checker.Checker, read *ast.Node) *ast.Node {
 	read = ast.SkipParentheses(read)
 	if !ast.IsIdentifier(read) {
@@ -82,7 +82,7 @@ func (b *Batch) charge() error {
 
 // +spec=Resolve an actual reaching operand at its own location. Its member
 // must have one admitted declaration. A bare signature never proves a call.
-// +link=component://docs/compiler.md#编译器提供的接收者类型
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
 func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, name string, recv, operand *ast.Node, input Projection) (pkg.ReceiverType, bool) {
 	if input.ArgumentField != "" && (input.Call || input.MapCallback || input.Return || input.Property != "" || !argumentField(c, ast.SkipParentheses(recv), input.ArgumentField)) {
 		return pkg.ReceiverType{}, false
@@ -215,7 +215,7 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 // +spec=For a reassigned receiver the original signature may belong to
 // its previous value. Require the exact zero-argument operation and a
 // single concrete implementation on the reaching object.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func methodResult(c *checker.Checker, call *ast.Node, obj *checker.Type, property string, d *ast.Node) *checker.Type {
 	if !ast.IsCallExpression(call) || len(call.Arguments()) != 0 || len(call.TypeArguments()) != 0 || !ast.IsMethodDeclaration(d) || d.Body() == nil || ast.IsAsyncFunction(d) || d.BodyData().AsteriskToken != nil {
 		return nil
@@ -392,7 +392,7 @@ type Projection struct {
 // +spec=Flow determines which insertions reach the read. Verify the
 // numeric operation and the actual library method on each input in
 // the same Program. Lookalike methods cannot supply array elements.
-// +link=component://docs/analysis.md#数组元素类型
+// +link=component://docs/compiler/analysis.md#数组元素类型
 func arrayInput(c *checker.Checker, read, value *ast.Node, spread bool) bool {
 	if !ast.IsElementAccessExpression(read) || c.GetTypeAtLocation(read.AsElementAccessExpression().ArgumentExpression).Flags()&checker.TypeFlagsNumberLike == 0 {
 		return false
@@ -459,7 +459,7 @@ func genericResult(c *checker.Checker, call *ast.Node) *checker.Signature {
 
 // +spec=A field's reaching value constrains a call only when the
 // SDK declares exactly one required field of the result parameter T.
-// +link=component://docs/analysis.md#泛型实参推导
+// +link=component://docs/compiler/analysis.md#泛型实参推导
 func argumentField(c *checker.Checker, call *ast.Node, key string) bool {
 	sig := genericResult(c, call)
 	if sig == nil || !ast.IsIdentifier(ast.SkipParentheses(call.Arguments()[0])) {
@@ -482,7 +482,7 @@ func argumentField(c *checker.Checker, call *ast.Node, key string) bool {
 // +spec=Shared flow chooses the reachable returns, including finally.
 // Verify that every submitted expression belongs to the particular
 // synchronous implementation selected at this call.
-// +link=component://docs/analysis.md#控制流与类型收窄
+// +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func directReturn(c *checker.Checker, call, operand *ast.Node) bool {
 	if !ast.IsCallExpression(call) || len(call.Arguments()) != 0 || len(call.TypeArguments()) != 0 {
 		return false
@@ -534,7 +534,7 @@ func mappedRead(c *checker.Checker, recv *ast.Node) *ast.Node {
 // +spec=Concrete callback results may have distinct declarations even
 // when inference chooses a single structural type. Check the same T at
 // the input and output, and permit one array layer only for flatMap.
-// +link=component://docs/analysis.md#回调返回类型
+// +link=component://docs/compiler/analysis.md#回调返回类型
 func callbackResult(c *checker.Checker, recv, result *ast.Node, spread bool) bool {
 	fn := ast.GetContainingFunction(result)
 	if fn == nil || !ast.IsFunctionExpressionOrArrowFunction(fn) || fn.Type() != nil || ast.IsAsyncFunction(fn) || fn.BodyData().AsteriskToken != nil {

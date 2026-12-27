@@ -12,7 +12,7 @@ import (
 // +spec=Ignore SDK error recovery for an incomplete contract. Only the
 // signature selected by the SDK may contribute a result. A second viable
 // signature vetoes that evidence, regardless of declaration order.
-// +link=component://docs/languages.md#声明环境
+// +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) acceptsSummaryCall(c *checker.Checker, call *ast.Node) (bool, error) {
 	chosen := c.GetResolvedSignature(call)
 	if chosen == nil || chosen.Declaration() == nil {

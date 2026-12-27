@@ -102,7 +102,7 @@ func compareBaseline(base, current runReport) ([]string, error) {
 		return nil, fmt.Errorf("baseline evaluator identity mismatch")
 	}
 	// +spec=Another recovered reference must not cancel a lost use site.
-	// +link=component://docs/corpus.md#回归与语料维护
+	// +link=component://docs/verifier/corpus.md#回归与语料维护
 	type missingDependency struct {
 		kind   string
 		site   oracle.Site
@@ -130,7 +130,7 @@ func compareBaseline(base, current runReport) ([]string, error) {
 		now := current.Evaluation.Measurements[key]
 		// +spec=Call evidence is conditional on a correct call. The call
 		// denominator stays fixed, but newly recovered calls need evidence too.
-		// +link=component://docs/corpus.md#回归与语料维护
+		// +link=component://docs/verifier/corpus.md#回归与语料维护
 		if prefix, ok := strings.CutSuffix(key, "/call_evidence"); ok {
 			before, after := base.Evaluation.Measurements[prefix+"/calls"], current.Evaluation.Measurements[prefix+"/calls"]
 			if before == nil || after == nil || now == nil || prior.Expected != before.Found || now.Expected != after.Found || prior.Found > prior.Expected || now.Found > now.Expected {

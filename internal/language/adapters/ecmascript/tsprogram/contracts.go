@@ -47,7 +47,7 @@ func checkContracts(ctx context.Context, c *checker.Checker, sf *ast.SourceFile,
 // the declaration identity comes from the root symbol.
 // +why=A missing sibling member can invalidate the class without changing
 // this method's signature or the substitution inherited from a base.
-// +link=component://docs/languages.md#方法契约
+// +link=component://docs/frontend/typescript.md#方法契约
 func contractMethod(ctx context.Context, c *checker.Checker, impl, base *ast.Node) pkg.Location {
 	name := impl.Name()
 	sym := c.GetSymbolAtLocation(name)

@@ -34,7 +34,7 @@ func parameter(t *checker.Type) (ir.TypeParameter, *ast.Node) {
 
 // +spec=Only a consumed type parameter demands its bound. Ask the
 // checker for both the final constraint and each direct provenance edge.
-// +link=component://docs/analysis.md#泛型上界与成员查找
+// +link=component://docs/compiler/analysis.md#泛型上界与成员查找
 func (b *Batch) constrainedReceiver(c *checker.Checker, t *checker.Type, expression *Expression) error {
 	p, fn := parameter(t)
 	if !p.Valid() {

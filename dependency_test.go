@@ -7,7 +7,7 @@ import (
 )
 
 // +case=The same uses query finds a local name before and after refinement.
-// +link=component://docs/query.md#按依赖查询
+// +link=component://docs/backend/query.md#按依赖查询
 func TestDependencyRefinement(t *testing.T) {
 	docs := []Document{
 		{Path: "run.go", Content: []byte("package p\nvar limit = 1\nfunc run() int { send(); return limit + remote }")},
