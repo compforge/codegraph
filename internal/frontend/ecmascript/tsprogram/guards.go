@@ -70,8 +70,8 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 			return false, err
 		}
 	}
-	// Walk back to the binding. An annotation on box cannot justify
-	// box.item.field if resolving field selected a variant of item.
+	// Walk back to the binding. A variant-dependent field needs its
+	// own evidence before we can use the outer local's annotation.
 	declaredPath := propertyRead
 	for n := ast.SkipParentheses(recv); ; {
 		if ast.IsAwaitExpression(n) {
@@ -122,7 +122,13 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 						return false, nil
 					}
 					g := guardedRead{c: c, read: n, declared: declared, propertyRead: propertyRead}
-					declaredPath = declaredPath && actual == c.GetNonNullableType(declared)
+					if declaredPath && actual != c.GetNonNullableType(declared) {
+						var err error
+						declaredPath, err = g.nestedField(ctx, b, recv, actual)
+						if err != nil {
+							return false, err
+						}
+					}
 					g.declaredField = declaredPath && g.hasDeclaredField(s, actual)
 					if ok, err := g.check(ctx, b); err != nil || !ok {
 						return false, err
@@ -755,6 +761,82 @@ func (g guardedRead) presence(ctx context.Context, b flowChecks, expr *ast.Binar
 	if !g.declared.IsUnion() {
 		return true, nil
 	}
+	return g.completeAlternatives(ctx, b)
+}
+
+// +spec=Only the checker selects a variant. If the other alternatives
+// can also supply the field, require a fresh local discriminant check.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (g guardedRead) nestedField(ctx context.Context, b flowChecks, recv *ast.Node, actual *checker.Type) (bool, error) {
+	if g.read != recv || !ast.IsAccessExpression(recv) || !g.declared.IsUnion() || !slices.Contains(g.declared.Types(), actual) {
+		return false, nil
+	}
+	base, key := MemberOperand(recv.Parent)
+	if base != recv || key == nil {
+		return false, nil
+	}
+	field := g.c.GetPropertyOfType(actual, key.Text())
+	if field == nil || field.Flags()&ast.SymbolFlagsOptional != 0 {
+		return false, nil
+	}
+	roots := g.c.GetRootSymbols(field)
+	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
+		return false, nil
+	}
+	if ok, err := g.completeAlternatives(ctx, b); err != nil || !ok {
+		return false, err
+	}
+	for _, part := range g.declared.Types() {
+		if part != actual && g.c.GetPropertyOfType(part, key.Text()) != nil {
+			return g.assignedDiscriminant(ctx, b)
+		}
+	}
+	return true, nil
+}
+
+// The read must follow the positive tag test directly. Before the
+// test only walk straight-line assignments in this function.
+func (g guardedRead) assignedDiscriminant(ctx context.Context, b flowChecks) (bool, error) {
+	flow := g.read.FlowNodeData().FlowNode
+	if flow == nil || flow.Flags&ast.FlowFlagsTrueCondition == 0 || !ast.IsBinaryExpression(flow.Node) {
+		return false, nil
+	}
+	test := flow.Node.AsBinaryExpression()
+	if test.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || !ast.IsStringLiteralLike(test.Right) {
+		return false, nil
+	}
+	base, key := MemberOperand(test.Left)
+	if base == nil || !g.matches(g.read, base) {
+		return false, nil
+	}
+	tag := g.c.GetPropertyOfType(g.declared, key.Text())
+	if tag == nil || tag.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral != ast.CheckFlagsNonUniformAndLiteral {
+		return false, nil
+	}
+	local := g.read.Expression()
+	if !ast.IsIdentifier(local) {
+		return false, nil
+	}
+	body := ast.GetContainingFunction(g.read)
+	for store := flow.Antecedent; store != nil && store.Flags&ast.FlowFlagsAssignment != 0; store = store.Antecedent {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		n := store.Node
+		if !ast.IsIdentifier(n) || !ast.IsAssignmentExpression(n.Parent, true) || ast.GetContainingFunction(n) != body {
+			break
+		}
+		if g.matches(local, n) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (g guardedRead) completeAlternatives(ctx context.Context, b flowChecks) (bool, error) {
 	pending := slices.Clone(g.declared.Types())
 	seen := map[*checker.Type]bool{}
 	for len(pending) > 0 {

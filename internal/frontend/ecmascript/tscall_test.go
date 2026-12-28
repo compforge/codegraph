@@ -242,3 +242,26 @@ interface Contract { run(): void; run(x: number): void }`
 		t.Fatalf("unexpected method groups: %v", groups)
 	}
 }
+
+// +case=AST meta-properties and jump labels cannot capture identically named locals.
+// +link=component://docs/frontend/typescript.md#sdk-与语法节点
+func TestSyntaxNames(t *testing.T) {
+	const src = `export function read(meta, target, outer) {
+  outer: while (outer) { if (target) break outer; continue outer }
+  return [import.meta, new.target, meta]
+}`
+	for _, path := range []string{"app.ts", "app.tsx", "app.js"} {
+		f, err := Extract(t.Context(), Facts{Path: path, Source: []byte(src)}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, r := range f.References {
+			got = append(got, r.Start)
+		}
+		want := []int{strings.Index(src, "outer) { if"), strings.Index(src, "target) break"), strings.LastIndex(src, "meta")}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: refs %v, want %v", path, got, want)
+		}
+	}
+}

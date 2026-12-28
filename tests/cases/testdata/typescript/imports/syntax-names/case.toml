@@ -1,0 +1,14 @@
+description = "Meta-properties and statement labels do not read local bindings"
+diagnostics = []
+
+[[relations]]
+source = "main.ts#inspect"
+kind = "reads"
+expression = "meta"
+targets = ["main.ts#meta"]
+
+[[relations]]
+source = "main.ts#inspect"
+kind = "reads"
+expression = "item"
+targets = ["main.ts#inspect.item"]

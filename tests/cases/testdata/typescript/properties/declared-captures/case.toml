@@ -49,5 +49,5 @@ target = "model"
 
 [oracle]
 calls = 0
-references = 13
-propertyTargets = 3
+references = 22
+propertyTargets = 6

@@ -266,3 +266,42 @@ function reader(input: Entry) {
 		}
 	}
 }
+
+// +case=The local assignment and tag select the correct reason even
+// when both variants have one. Open or incomplete shapes stay unknown.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestNestedVariantRead(t *testing.T) {
+	for _, tc := range []struct {
+		name, other, beforeRead string
+		want                    bool
+	}{
+		{"unique", `interface Other { kind: "ok" }`, "", true},
+		{"duplicate", `interface Other { kind: "ok"; reason: string }`, "", true},
+		{"intervening call", `interface Other { kind: "ok"; reason: string }`, "clear();", false},
+		{"replacement", `interface Other { kind: "ok"; reason: string }`, "current = undefined;", false},
+		{"index", `interface Other { kind: "ok"; [key: string]: string }`, "", false},
+		{"incomplete", `interface Other extends Missing { kind: "ok" }`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.other + `
+interface Failure { kind: "failed"; reason: string }
+interface Response { outcome: Failure | Other }
+function message(input: Response) {
+  let current: Response | undefined
+  let label: string
+  function clear(){ current = undefined }
+  current = input
+  label = "result"
+  if (current.outcome.kind === "failed") { ` + tc.beforeRead + ` return current.outcome.reason }
+}`
+			end := strings.LastIndex(src, ".reason")
+			site := pkg.MemberSite{Path: "app.ts", Name: "reason", ReceiverStartByte: end - len("current.outcome"), ReceiverEndByte: end, StartByte: end + 1, EndByte: end + len(".reason")}
+			b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+			proof, ok := got[site]
+			if err != nil || ok != tc.want || len(b.Results[site]) != 0 || ok && proof.Member.StartByte != strings.LastIndex(src, "reason:") {
+				t.Fatalf("got %v alternatives %v err %v", got, b.Results, err)
+			}
+		})
+	}
+}

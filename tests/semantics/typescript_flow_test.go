@@ -582,7 +582,7 @@ export function use(x:unknown, y:unknown, flag:boolean, raw:string, rows:Record<
 // +link=component://docs/frontend/typescript.md#联合类型的条件收窄
 func TestDeclaredCaptureReads(t *testing.T) {
 	const model = `export interface Row { id: string }
-export interface Entry { kind: "entry"; row: Row; save(): void }
+export interface Entry { kind: "entry"; row: Row; note: string; save(): void }
 export interface Other { kind: "other"; row: Row }
 export interface Fields { row: Row }
 export type Result = Fields & ({ kind: "ok"; detail: string } | { kind: "empty"; detail?: string })`
@@ -606,7 +606,7 @@ export function reader(first: Entry) {
 export function nested(input: { item: Entry | Other }) {
   let box: { item: Entry | Other } | undefined
   function read() {
-    if (box?.item.kind === "entry") return box.item.row
+    if (box?.item.kind === "entry") return [box.item.row, box.item.note]
   }
   box = input
   return read
@@ -628,5 +628,6 @@ export function replace(input: Entry, other: Other) {
 		"result.row":  "Fields.row",
 	}, cg.Constrained)
 	checkMemberReads(t, model, use, "id", map[string]string{"current.row.id": "Row.id"}, cg.Constrained)
+	checkMemberReads(t, model, use, "note", map[string]string{"box.item.note": "Entry.note"}, cg.Constrained)
 	checkMemberReads(t, model, use, "save", nil, cg.Constrained)
 }
