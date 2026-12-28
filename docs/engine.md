@@ -1,5 +1,8 @@
 # Engine · 一次构建的生命周期
 
+CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号依赖聚合到 [Document Graph 和 Directory Graph](backend/graph.md)。
+当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
+
 调用方提交同一快照的 Document 和 Component。根包负责串起各阶段，决定何时交付产物。
 [Builder](../builder.go) 持有可以继续补充的材料，[Engine](../engine.go) 只处理一次获准参与构建的快照。
 [Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
@@ -18,17 +21,17 @@ Document → Frontend → ir.Facts
 
 ## 为什么 Frontend 在编译期间仍要参与分析
 
-CodeGraph 的目标始终是让不同语言共享语义表示和分析算法，找出有源码依据的跨文件符号依赖。
-各语言可以有自己的类型判断规则，类型关系的表示、传播和求解尽量共享。
-
 早期，CodeGraph 用 gotreesitter 解析源码，用 Canopy 提取声明、签名和调用等事实，再由共享 Pipeline 分析。
 后来，Frontend 接入各语言的 SDK，将符号表、类型检查器等提供的事实也写入共享 IR。
 
 现在，[Frontend](frontend/README.md) 通过 [IR](ir/README.md) 交付已知事实，通过 [Extension](extension/README.md) 参与本轮分析。
 以 [`item.save()`](compiler/README.md#追踪一次方法调用) 为例，单文件提取时就知道接收者和成员名的位置。
 要确定 `save` 指向哪份声明，还要先绑定跨文件导入，再确定 `item` 的来源。
-Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员查询，由 SDK 核对声明。后续分析仍需独立判断实际调用目标。
+Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员查询，由 SDK 核对声明。
+在这个例子中，确认调用目标后，Symbol Graph 中就有了从 `run` 到 `Session.save` 的 `calls` 边。
+这条边也是 `app.ts` 依赖 `model.ts` 的依据之一。
 
+各语言可以有自己的类型判断规则，类型关系的表示、传播和求解尽量共享。
 语言适配器可以选择参与哪些 Pass，安排阶段内的局部顺序。例如 Python 在分析模块导出前就需要到达定义，
 而 TypeScript 可以在成员推导时按需提前计算，剩余部分留到调用准备阶段。
 [Compiler](compiler/pipeline.md#各语言如何使用同一条-pipeline) 负责组装完整流程，统一控制分析级别、跨单元同步和阶段校验。
