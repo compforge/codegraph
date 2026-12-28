@@ -5,3 +5,13 @@ function entry(raw: string, input: any) {
   input.save()
   return (JSON.parse(raw) as User).id
 }
+
+function decode(raw: string) { return JSON.parse(raw) }
+
+function fields(raw: string) {
+  const data = decode(raw)
+  for (const row of data.rows) {
+    row.save()
+  }
+  return data["title"]
+}

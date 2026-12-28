@@ -1,5 +1,6 @@
 description = "Dynamic access has no static target until an assertion restores the receiver type"
-diagnostics = ["dynamic_reference", "dynamic_reference", "dynamic_call"]
+diagnostics = ["dynamic_reference", "dynamic_reference", "dynamic_call",
+               "dynamic_reference", "dynamic_call", "dynamic_reference"]
 
 [[relations]]
 source = "main.ts#entry"
@@ -24,3 +25,15 @@ source = "main.ts#entry"
 kind = "reads"
 expression = "id"
 targets = ["main.ts#User.id"]
+
+[[relations]]
+source = "main.ts#fields.data"
+kind = "calls"
+expression = "decode(raw)"
+targets = ["main.ts#decode"]
+
+[[relations]]
+source = "main.ts#fields"
+kind = "calls"
+expression = "row.save()"
+targets = []

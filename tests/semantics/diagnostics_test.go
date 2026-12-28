@@ -159,3 +159,50 @@ function local(JSON: {parse(s:string): User}, raw:string) {
 		}
 	}
 }
+
+// +case=Only the wrapper that returns the decoded value carries its
+// dynamic origin. The wrapper call itself still has a repository target.
+// +link=component://docs/static-analysis-limits.md#反序列化与显式-any
+func TestDynamicDecodeResult(t *testing.T) {
+	const lib = `export function read(raw: string) { return JSON.parse(raw) }
+export function typed(raw: string) { return JSON.parse(raw) as { id: number } }`
+	const app = `import { read, typed } from "./lib"
+export function run(raw: string) {
+  const value = read(raw)
+  value["title"]
+  for (const row of value.rows) row.save()
+  return typed(raw).id
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, report, err := cg.Build(t.Context(), "decoded", []cg.Document{{Path: "app.ts", Content: []byte(app)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bool{"save": true}
+		if level == cg.O2 {
+			want["title"], want["rows"] = true, true
+		}
+		for _, d := range report.Diagnostics {
+			if d.Location.Path != "app.ts" || !want[d.Message] || d.Reason != "dynamic_receiver" || d.Category() != cg.DiagnosticDynamic {
+				t.Errorf("%v unexpected diagnostic: %+v", level, d)
+			}
+			delete(want, d.Message)
+		}
+		if len(want) != 0 {
+			t.Errorf("%v missing dynamic diagnostics %v", level, want)
+		}
+		calls := 0
+		for _, r := range g.Relations() {
+			if r.Kind == cg.Calls && r.Location.Path == "app.ts" {
+				target, _ := g.Node(r.Target)
+				if target.Location.Path != "lib.ts" || (target.Name != "read" && target.Name != "typed") {
+					t.Errorf("unexpected call target %v", target)
+				}
+				calls++
+			}
+		}
+		if calls != 2 {
+			t.Errorf("%v got %d calls", level, calls)
+		}
+	}
+}
