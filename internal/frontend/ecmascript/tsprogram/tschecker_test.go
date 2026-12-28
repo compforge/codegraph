@@ -31,8 +31,8 @@ function show(page: Full | Empty) {
 			b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
 			proof, ok := got[site]
-			if err != nil || ok != tc.want || len(b.Results[site]) != 0 || ok && proof.Member.StartByte != strings.Index(src, "title") {
-				t.Fatalf("got %v, projections %v, err %v", got, b.Results, err)
+			if err != nil || ok != tc.want || len(b.Evidence) != 0 || ok && proof.Member.StartByte != strings.Index(src, "title") {
+				t.Fatalf("got %v, projections %v, err %v", got, b.Evidence, err)
 			}
 		})
 	}
@@ -203,7 +203,7 @@ func TestTSCheckerBatch(t *testing.T) {
 			if (tc.limit != 0 && !errors.Is(err, exhausted)) || tc.limit == 0 && err != nil || len(got) > 0 {
 				t.Fatalf("unexpected default result %v, %v", got, err)
 			}
-			proofs := batch.Results[site]
+			proofs := batch.Evidence[site].Operands
 			if tc.name != "both" {
 				if len(proofs) != 0 {
 					t.Fatalf("partial results %v", proofs)
@@ -261,8 +261,8 @@ function reader(input: Entry) {
 			if got[site].Member.StartByte != strings.Index(src, "value") {
 				t.Errorf("missing declared field: %v", got)
 			}
-		} else if len(got) != 0 || len(b.Results[site]) != 0 {
-			t.Errorf("unexpected %s evidence: %v %v", use, got, b.Results)
+		} else if len(got) != 0 || len(b.Evidence) != 0 {
+			t.Errorf("unexpected %s evidence: %v %v", use, got, b.Evidence)
 		}
 	}
 }
@@ -299,8 +299,8 @@ function message(input: Response) {
 			b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
 			proof, ok := got[site]
-			if err != nil || ok != tc.want || len(b.Results[site]) != 0 || ok && proof.Member.StartByte != strings.LastIndex(src, "reason:") {
-				t.Fatalf("got %v alternatives %v err %v", got, b.Results, err)
+			if err != nil || ok != tc.want || len(b.Evidence) != 0 || ok && proof.Member.StartByte != strings.LastIndex(src, "reason:") {
+				t.Fatalf("got %v alternatives %v err %v", got, b.Evidence, err)
 			}
 		})
 	}
@@ -386,9 +386,9 @@ interface Empty { id: number }
 		site := pkg.MemberSite{Path: "app.ts", Name: "label", ReceiverStartByte: start, ReceiverEndByte: start + len("box.row"), StartByte: at, EndByte: at + 5}
 		b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: tc.use}, Projections: map[pkg.MemberSite][]Projection{site: nil}}
 		got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
-		proofs := b.Results[site]
+		proofs := b.Evidence[site].PropertyOrigins
 		_, veto := b.Projections[site]
-		if err != nil || len(got) > 0 || veto == tc.want || len(proofs) != 0 && !tc.want ||
+		if err != nil || len(got) > 0 || !veto || len(b.Evidence[site].Operands) != 0 || len(proofs) != 0 && !tc.want ||
 			tc.want && (len(proofs) != 1 || proofs[0].Member.StartByte != strings.Index(src, "label")) {
 			t.Errorf("%+v: got %v, proofs %v, veto %t, err %v", tc, got, proofs, veto, err)
 		}

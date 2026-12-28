@@ -1,0 +1,46 @@
+description = "Distinguish an overwritten method from the same method on a fresh instance"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#Box.overrideMethod"
+kind = "writes"
+expression = "run"
+targets = ["model/item.ts#Item.run"]
+
+[[relations]]
+source = "app/main.ts#Box.overrideMethod"
+kind = "calls"
+expression = "this.item.run()"
+targets = ["model/item.ts#replacement"]
+
+[[relations]]
+source = "app/main.ts#Box.replaceInstance"
+kind = "calls"
+expression = "new Item()"
+targets = ["model/item.ts#Item"]
+
+[[relations]]
+source = "app/main.ts#Box.replaceInstance"
+kind = "calls"
+expression = "this.item.run()"
+targets = ["model/item.ts#Item.run"]
+
+[[relations]]
+source = "app/main.ts#Box.initialize"
+kind = "calls"
+expression = "new Item()"
+targets = ["model/item.ts#Item"]
+
+[[relations]]
+source = "app/main.ts#Box.initialize"
+kind = "calls"
+expression = "this.lazy.run()"
+targets = ["model/item.ts#Item.run"]
+
+[[documents]]
+source = "app/main.ts"
+target = "model/item.ts"
+
+[[directories]]
+source = "app"
+target = "model"

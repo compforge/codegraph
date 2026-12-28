@@ -9,6 +9,8 @@ import (
 // Keep the SDK tree local to extraction. Scope lookup distinguishes two
 // bindings with the same spelling before their loads enter the shared CFG.
 type flowReader struct {
+	constructedFields   map[*ast.Node]map[string]bool
+	instance            *instanceFlow
 	constructedBindings map[Span]bool
 	destructuredConsts  map[Span]bool
 	unreadInstances     map[Span]bool
@@ -111,6 +113,12 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 	r = &nested
 	r.returnCount, r.hasCleanup = 0, false
 	r.body, r.seeds, r.slots, r.repeated = r.span(n), nil, map[ir.FlowVariable]Span{}, false
+	if !ast.IsArrowFunction(n) {
+		r.instance = nil
+		if fields := r.constructedFields[n.Parent]; len(fields) != 0 && !ast.HasStaticModifier(n) {
+			r.instance = &instanceFlow{owner: r.body, fields: fields, roots: map[string]Span{}}
+		}
+	}
 	body := ir.FlowBody{ResultSite: r.bodies[n], DeclaredResult: n.Type() != nil, Async: ast.IsAsyncFunction(n)}
 	if n.BodyData().AsteriskToken != nil {
 		body.ResultSite = Span{}
@@ -214,6 +222,11 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	}
 	v := r.f.Values
 	switch n.Kind {
+	case ast.KindThisKeyword:
+		if r.instance != nil {
+			r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.instance.owner}
+		}
+		return out
 	case ast.KindIfStatement:
 		s := n.AsIfStatement()
 		return append(out, &ir.FlowBranch{

@@ -217,6 +217,16 @@ func (r *Resolver) IndexWrites(paths []string) error {
 				if f.Values.Evaluations[site].Ordinal != 0 {
 					q.effectAt = ir.SourceLocation{Path: path, Span: site}
 				}
+				// +spec=An unordered write through an alias also affects the
+				// object it denotes, even when no initializer supplies its value.
+				// +link=component://docs/compiler/analysis.md#属性中的函数值
+				if origin := f.Values.Origins[expr.Input]; origin.Root.End != 0 && origin.Root != expr.Input {
+					object := q
+					object.Span = origin.Root
+					if err := r.invalidate(object, expr.Name); err != nil {
+						return err
+					}
+				}
 				if err := r.invalidate(q, expr.Name); err != nil {
 					return err
 				}

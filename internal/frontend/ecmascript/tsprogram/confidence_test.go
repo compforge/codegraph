@@ -33,8 +33,8 @@ function run<T, K extends keyof Alias<T>>(box: Alias<T>, fixed: Pick<Alias<T>, "
 			sites = append(sites, s)
 		}
 		got, err := (Project{}).Receivers(t.Context(), p, sites, &b)
-		if err != nil || len(b.Results) != 0 {
-			t.Fatal(blocked, err, got, b.Results)
+		if err != nil || len(b.Evidence) != 0 {
+			t.Fatal(blocked, err, got, b.Evidence)
 		}
 		if blocked {
 			if len(got) != 0 {
@@ -125,14 +125,14 @@ function run<K extends keyof Options>(patch: Partial<Options>, open: Pick<Partia
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := got[sites[1]]; ok || len(batch.Results[sites[1]]) != 0 {
-			t.Fatalf("open key: %v %v", got, batch.Results)
+		if _, ok := got[sites[1]]; ok || len(batch.Evidence[sites[1]].PropertyOrigins) != 0 {
+			t.Fatalf("open key: %v %v", got, batch.Evidence)
 		}
 		if external {
-			if got[sites[0]] != (pkg.ReceiverType{MemberOrigin: pkg.OriginExternal}) || len(batch.Results[sites[0]]) != 0 {
-				t.Fatalf("external: %v %v", got, batch.Results)
+			if got[sites[0]] != (pkg.ReceiverType{MemberOrigin: pkg.OriginExternal}) || len(batch.Evidence[sites[0]].PropertyOrigins) != 0 {
+				t.Fatalf("external: %v %v", got, batch.Evidence)
 			}
-		} else if read := batch.Results[sites[0]]; len(read) != 1 || read[0].Member.Path != "model.ts" || read[0].Member.StartByte != strings.Index(model, "label") || len(got) != 0 {
+		} else if read := batch.Evidence[sites[0]].PropertyOrigins; len(read) != 1 || read[0].Member.Path != "model.ts" || read[0].Member.StartByte != strings.Index(model, "label") || len(got) != 0 {
 			t.Fatalf("local: %v %v", got, read)
 		}
 	}
@@ -169,7 +169,7 @@ function update(row: Settings, value: Limit) { row.count = value }`
 			if err != nil {
 				t.Fatal(err)
 			}
-			writes := batch.Results[site]
+			writes := batch.Evidence[site].PropertyOrigins
 			if len(got) != 0 || len(writes) != 0 && !tc.want {
 				t.Fatalf("receivers %v, writes %v", got, writes)
 			}
@@ -207,8 +207,8 @@ function read(pair: Item | Draft, mixed: Item | Draft | Other,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 || len(batch.Results) != 1 || len(batch.Results[sites[0]]) != 2 {
-		t.Fatalf("receivers %v, property origins %v", got, batch.Results)
+	if len(got) != 0 || len(batch.Evidence) != 1 || len(batch.Evidence[sites[0]].PropertyOrigins) != 2 {
+		t.Fatalf("receivers %v, property origins %v", got, batch.Evidence)
 	}
 }
 
@@ -245,11 +245,11 @@ class Second {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 || len(batch.Results) != len(want) {
-		t.Fatalf("receivers %v, property origins %v", got, batch.Results)
+	if len(got) != 0 || len(batch.Evidence) != len(want) {
+		t.Fatalf("receivers %v, property origins %v", got, batch.Evidence)
 	}
 	for s, at := range want {
-		if proofs := batch.Results[s]; len(proofs) != 1 || proofs[0].Member.StartByte != at {
+		if proofs := batch.Evidence[s].PropertyOrigins; len(proofs) != 1 || proofs[0].Member.StartByte != at {
 			t.Fatalf("site %v got %v, want field at %d", s, proofs, at)
 		}
 	}

@@ -11,6 +11,137 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// Resolve all reaching operands before publishing evidence for the site.
+// A failed projection can still prove a property declaration for navigation.
+func (flow flowChecks) resolveProjection(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv *ast.Node, positions map[pkg.Location]*ast.Node) error {
+	// Flow supplies the concrete values. Only the checker at this
+	// read can exclude a missing property on another branch.
+	if slices.ContainsFunc(flow.Projections[site], func(p Projection) bool { return p.RequirePresent }) {
+		if err := flow.charge(); err != nil {
+			return err
+		}
+		if !presentRead(c, recv) {
+			return nil
+		}
+		if ok, err := flow.acceptsFlow(ctx, c, recv, false); err != nil {
+			return err
+		} else if !ok {
+			return nil
+		}
+	}
+	inputs := flow.Projections[site]
+	if len(inputs) > 0 && inputs[0].Property == "get" && inputs[0].Call && ast.IsCallExpression(recv) && len(recv.Arguments()) == 1 {
+		if err := flow.charge(); err != nil {
+			return err
+		}
+		choice := mapBranches(c, recv)
+		if choice == nil || len(inputs) != 2 || !inputs[1].Call || inputs[1].Property != "get" || positions[inputs[0].Operand] != choice.WhenTrue || positions[inputs[1].Operand] != choice.WhenFalse {
+			return nil
+		}
+	}
+	var read *projectedRead
+	use := flow.PropertyUses[site]
+	if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && ast.IsIdentifier(recv)) {
+		read = &projectedRead{}
+		id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
+		if ast.IsIdentifier(id) {
+			if ok, err := flow.acceptsFlow(ctx, c, id, true); err != nil {
+				return err
+			} else if ok {
+				read.narrowed = c.GetTypeAtLocation(id)
+			}
+		}
+	}
+	all, err := flow.projectOperands(ctx, c, origins, site, recv, read, positions)
+	if err != nil {
+		return err
+	}
+	if len(all) > 0 {
+		evidence := MemberEvidence{Operands: all}
+		if read != nil {
+			member := all[0].Member
+			agree := !slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool { return p.Member != member })
+			switch {
+			case use == ir.CallTargetUse && read.requireAgreement:
+				if !agree || !read.matchesSignature(c, site.Name, member) {
+					return nil
+				}
+				evidence.ReadDeclaration = member
+			case use == pkg.Reads && !agree:
+				if field := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); field.Path != "" {
+					evidence.ReadDeclaration = field
+				} else if read.requireAgreement {
+					return nil
+				}
+			}
+		}
+		if inputs[0].Factory.Path != "" {
+			if ok, err := flow.returnedField(ctx, c, origins, site, recv, positions, all); err != nil {
+				return err
+			} else if !ok {
+				return nil
+			}
+		}
+		flow.Evidence[site] = evidence
+	} else {
+		var proof pkg.ReceiverType
+		var ok bool
+		switch {
+		case ast.IsIdentifier(recv):
+			proof, ok, err = flow.narrowedField(ctx, c, site, recv, inputs, positions)
+		case use == pkg.Reads && ast.IsAccessExpression(recv):
+			if proof, ok = nestedFieldDeclaration(c, recv, site.Name); ok {
+				ok, err = flow.declaredSlot(ctx, c, recv, inputs, positions)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if ok {
+			flow.Evidence[site] = MemberEvidence{PropertyOrigins: []pkg.ReceiverType{proof}}
+			return nil
+		}
+	}
+	return flow.arrayLoad(ctx, c, site, recv, positions)
+}
+
+// Every incoming value must support the selection. A partial list would
+// turn operand order into a choice of call target.
+func (flow flowChecks) projectOperands(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv *ast.Node, read *projectedRead, positions map[pkg.Location]*ast.Node) ([]pkg.ReceiverType, error) {
+	local := annotatedLocal(c, recv)
+	inputs := flow.Projections[site]
+	var all []pkg.ReceiverType
+	for _, input := range inputs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := flow.charge(); err != nil {
+			return nil, err
+		}
+		operand := positions[input.Operand]
+		if operand == nil {
+			return nil, nil
+		}
+		if valid, err := flow.acceptsFlow(ctx, c, operand, false); err != nil {
+			return nil, err
+		} else if !valid {
+			return nil, nil
+		}
+		proof, ok := origins.project(ctx, c, site.Name, read, recv, operand, input)
+		instance := ast.IsIdentifier(recv) && ast.IsNewExpression(ast.SkipParentheses(operand)) && input.Property == "" && !input.Call && !input.MapCallback && !input.ArrayElement
+		if !ok || (instance || local != nil && len(inputs) > 1) && !origins.assignedInstance(ctx, c, recv, local, operand, proof) {
+			return nil, nil
+		}
+		if input.Return && len(inputs) == 1 && flow.Expressions != nil {
+			if err := flow.recordReturn(ctx, c, origins, site, operand, input, proof); err != nil {
+				return nil, err
+			}
+		}
+		all = append(all, proof)
+	}
+	return all, nil
+}
+
 // +spec=At a join, constructor writes must supply actual instances of
 // the declared union. Structural assignability alone does not identify
 // a constructor or its implementation of a method.
@@ -716,6 +847,16 @@ func mapperSignature(c *checker.Checker, resolved *checker.Signature) *checker.S
 	return params[0]
 }
 
+// MemberEvidence separates navigation from the values reaching a use.
+// PropertyOrigins alone never select a callable. A projection pairs each
+// input with one operand proof and can also identify a shared declaration.
+// +link=component://docs/frontend/typescript.md#被调用成员的声明
+type MemberEvidence struct {
+	PropertyOrigins []pkg.ReceiverType
+	Operands        []pkg.ReceiverType
+	ReadDeclaration pkg.Location
+}
+
 // Batch adds runtime operand queries for the default adapter. A missing key
 // uses the original receiver. An empty slice explicitly rules that proof out.
 type Batch struct {
@@ -738,9 +879,6 @@ type Batch struct {
 
 	Properties  map[pkg.MemberSite]PropertyProof
 	Projections map[pkg.MemberSite][]Projection
-	// ReadDeclarations records the selected declaration separately from
-	// Results, which retain one proof per reaching value.
-	ReadDeclarations map[pkg.MemberSite]pkg.Location
-	Results          map[pkg.MemberSite][]pkg.ReceiverType
-	Charge           func(int) error
+	Evidence    map[pkg.MemberSite]MemberEvidence
+	Charge      func(int) error
 }

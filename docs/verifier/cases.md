@@ -45,6 +45,10 @@ Go 测试按所属包编译。纯测试文件按顶层测试名运行，RepoCLI 
 
 ## 添加案例
 
+从真实仓库提炼案例时，保留决定语义的最少条件。先写出应该出现的目标，再只改变一个条件，检查旧目标是否消失。
+例如[实例字段调用](../../tests/cases/testdata/typescript/calls/instance-fields/)只在两次操作之间增加一次实例替换。
+一组正反例既能防止漏报，也能防止规则放宽后误连。设计依据见 [Compiler 的能力积累](../compiler/README.md#分析能力如何演进)。
+
 1. 在 `tests/cases/testdata/<language>/<feature>/<case>/` 建目录。语言使用 `go`、`python`、`javascript` 或 `typescript`，TSX 放在 `typescript` 下。
 2. 写能复现行为的最小源码项目。除了根目录的 `case.toml` 和已启用的 `oracle/` 配置，所有普通文件都以相对路径送入 `Build`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
 3. 写明 `description` 和至少一项断言。用 `make test-cases CASE=…` 验证。目录自动发现，未知字段会报错。

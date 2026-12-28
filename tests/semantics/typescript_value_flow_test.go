@@ -190,6 +190,45 @@ export function use(flag:boolean, key:string) { `
 	}
 }
 
+// +case=Field declarations identify the slot. The last reaching write to
+// the object at that slot determines the callable, including through aliases.
+// +link=component://docs/compiler/analysis.md#属性中的函数值
+func TestInstanceFieldCalls(t *testing.T) {
+	const model = `export class A { save() {} }
+export class B { save() {} }`
+	const head = `import { A, B } from "../model/items"
+class Session {
+  private item = new A()
+  #other = new A()
+  run(flag: boolean, unknown: any) {
+    const next = new B()
+    `
+	a, b := []string{"A.save"}, []string{"B.save"}
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"overwrite", "this.item.save = next.save; this.item.save()", b},
+		{"private slot", "this.#other.save = next.save; this.#other.save()", b},
+		{"independent fields", "this.item.save = next.save; this.#other.save()", a},
+		{"alias", "const item = this.item; item.save = next.save; this.item.save()", b},
+		{"receiver alias", "const self = this; self.item.save = next.save; this.item.save()", b},
+		{"unknown alias type", "const self: any = this; self.item = new B(); this.item.save()", b},
+		{"destructure", "this.item.save = next.save; const {item} = this; item.save()", b},
+		{"fresh receiver", "this.item.save = next.save; this.item = new A(); this.item.save()", a},
+		{"old receiver", "const copy = this.item; this.item.save = next.save; this.item = new A(); copy.save()", b},
+		{"arrow after write", "this.item.save = next.save; return () => this.item.save()", b},
+		{"arrow before write", "const read = () => this.item.save(); this.item.save = next.save; return read", nil},
+		{"arrow mutation", "const set = () => { this.item.save = next.save }; set(); this.item.save()", nil},
+		{"unknown write", "this.item.save = unknown; this.item.save()", nil},
+		{"conditional", "if (flag) this.item.save = next.save; this.item.save()", []string{"A.save", "B.save"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkModelCalls(t, model, "", head+tc.body+" } }", tc.want)
+		})
+	}
+}
+
 // +case=A closure can reuse the definitions at creation only while its
 // captured storage remains stable on all continuations.
 // +link=component://docs/compiler/analysis.md#闭包捕获

@@ -1219,6 +1219,9 @@ saved().save()
 `PropertyReferences` 中的声明，缺少独立声明时再使用 `Selections`。值传播和调用解析仍使用各条路径的选择结果。
 对[更新后的字段](../../tests/cases/testdata/typescript/properties/spread-update/)，图保留实际提供值的字面量键及其声明和归属边，读取只绑定到共享的字段声明。
 要把调用指向具体函数体，还需要能验证的函数值来源。
+[JavaScript 的别名写入](../../tests/cases/testdata/javascript/calls/instance-fields/)与
+[TypeScript 的实例替换](../../tests/cases/testdata/typescript/calls/instance-fields/)复用同一条规则。
+调用点先找到当前接收者，再检查能到达该点的成员写入。已知覆盖发生但无法确定新值时，保留声明依赖，停止沿旧方法传播。
 例如 `class Task { readonly run = () => work() }` 中，TS 适配器记录字段、初始化表达式与函数体，
 [调用解析](../../internal/compiler/analysis/modulecall/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
 适配器用 `FunctionLiterals` 记录函数体归属。即使可变字段、静态字段或构造器中的赋值使初始化值无法证明后续调用，

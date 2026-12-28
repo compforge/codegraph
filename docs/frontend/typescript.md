@@ -704,6 +704,11 @@ TypeScript 和 TSX 将对象表达式交给[结构类型的成员查找](../comp
 且新实例的类型必须能赋给初始类型。仅结构相同、来源不明或删除字段时放弃推导。
 动态键写入可能覆盖 TypeScript 的 `private` 属性，无法访问 ECMAScript 的 `#` 私有槽。
 
+字段的类型只能说明成员在哪里声明。[方法被覆盖](../../tests/cases/testdata/typescript/calls/instance-fields/)时，
+`this.item.run = replacement` 仍写入 `Item.run` 对应的属性，随后在同一对象上的调用改为指向 `replacement`。
+对直接用 `new` 初始化的实例字段，Frontend 在每个实例方法内记录对象来源，箭头函数沿用外围的 `this`。
+按需初始化的字段（如 `this.lazy ??= new Item()`）仍由 checker 在读取位置判断类型。
+
 参数、属性和返回值中的内联对象类型以定义文件和语法范围区分，只有直接成员参与查找。
 按外层到内层记录数组（包括 `readonly`、`Array`、`ReadonlyArray`）和 `Promise`、`PromiseLike`。
 例如 `Promise<Item[]>` 先 `await` 再取下标，`Promise<Item>[]` 则先取下标再 `await`。

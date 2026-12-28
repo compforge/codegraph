@@ -35,7 +35,7 @@ class C{
 			if err != nil {
 				t.Fatal(err)
 			}
-			proofs := batch.Results[site]
+			proofs := batch.Evidence[site].Operands
 			if len(actual) > 0 || !tc.valid && len(proofs) > 0 {
 				t.Fatal(actual, proofs)
 			}

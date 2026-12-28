@@ -184,8 +184,20 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		evidence := batch.Evidence[s]
+		if origins := evidence.PropertyOrigins; len(origins) > 0 {
+			sel, err := targets.propertySelection(ctx, g, s, origins, operands)
+			if err != nil {
+				return err
+			}
+			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
+			if sel.Known {
+				recordReference(at, sel)
+			}
+			continue
+		}
 		if inputs, projected := batch.Projections[s]; projected {
-			sel, err := targets.projectedSelection(ctx, g, s, inputs, batch.Results[s], operands)
+			sel, err := targets.projectedSelection(ctx, g, s, inputs, evidence.Operands, operands)
 			if err != nil {
 				return err
 			}
@@ -195,7 +207,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 					sel = ir.Selection{Known: true}
 				}
 			}
-			if member, ok := batch.ReadDeclarations[s]; ok && sel.ProjectedOperand {
+			if member := evidence.ReadDeclaration; member.Path != "" && sel.ProjectedOperand {
 				if declaration, found := targets.selection(g, s.Name, pkg.ReceiverType{Member: member}); found {
 					recordReference(at, declaration)
 				}
@@ -207,17 +219,6 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 			recordArrayLoad(g, batch.Arrays[s], sel)
 			if sel.ProjectedOperand && len(inputs) == 1 && inputs[0].Return {
 				targets.recordExpression(g, s, &batch)
-			}
-			continue
-		}
-		if origins := batch.Results[s]; len(origins) > 0 {
-			sel, err := targets.propertySelection(ctx, g, s, origins, operands)
-			if err != nil {
-				return err
-			}
-			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
-			if sel.Known {
-				recordReference(at, sel)
 			}
 			continue
 		}
@@ -401,8 +402,11 @@ func indexSourceMembers(ctx context.Context, g *ir.Graph, paths []string, result
 			}
 		}
 	}
-	for _, proofs := range batch.Results {
-		for _, proof := range proofs {
+	for _, evidence := range batch.Evidence {
+		for _, proof := range evidence.PropertyOrigins {
+			add(proof)
+		}
+		for _, proof := range evidence.Operands {
 			add(proof)
 		}
 	}
