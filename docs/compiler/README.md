@@ -9,6 +9,17 @@ Compiler 接收 [Frontend](../frontend/README.md) 准备的单文件事实和编
 | [Pipeline](pipeline.md) | 各 Pass 在什么条件下执行，如何检查阶段产物 |
 | [Analysis](analysis.md) | 名称、类型、值流和依赖如何推导 |
 
+## 局部分析与跨单元求解
+
+局部计算需要保留到什么程度，取决于下一阶段要证明哪条仓内依赖。可以参考
+[LLVM 的 Pass 分组](https://llvm.org/docs/NewPassManager.html)和
+[Clang SSAF 的摘要提取](https://clang.llvm.org/docs/ScalableStaticAnalysis/user-docs/SummaryExtraction.html)。
+例如返回回调的工厂要保留可达返回值及其来源。仅保存被调用者集合会丢失每次调用的位置和实际传入的函数。
+
+在 [Pipeline](pipeline.md#编译顺序) 中，语言规则确定声明身份和可见性，共享分析链接导出、建立类型层次，
+再用[函数摘要](../ir/README.md#事实的生命周期)和调用点的实参求解跨文件依赖。相互依赖的事实在各自的求解器内迭代。
+对接新的语言时，优先检查现有摘要能否保留需要的证据，并用直接构建和检查点恢复核对相同的目标与位置。
+
 ## 追踪一次方法调用
 
 ```ts

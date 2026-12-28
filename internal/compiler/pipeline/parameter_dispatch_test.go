@@ -65,7 +65,7 @@ func TestReturnedCallableStages(t *testing.T) {
 		}
 		switch step.name {
 		case "control flow":
-			summary := c.Flow[name.Path].Functions[name.Span]
+			summary := c.FunctionSummaries[name.Path][name.Span]
 			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 {
 				t.Fatalf("summary: %+v", summary)
 			}

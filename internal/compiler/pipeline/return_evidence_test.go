@@ -44,7 +44,7 @@ func TestReturnEvidence(t *testing.T) {
 				if !ok {
 					continue
 				}
-				exits := c.Flow[key.Path].Functions[key.Span]
+				exits := c.FunctionSummaries[key.Path][key.Span]
 				if len(exits.Returns) != 1 || exits.Returns[0] != want || exits.MayOmitValue || len(value.Inputs) != 1 || value.Inputs[0].Path != key.Path || value.Inputs[0].Span != want || len(value.Types) != 1 || value.Types[0].Symbol.Anchor != ir.DeclarationRef(key.Path, 0) {
 					t.Fatalf("%s: exits %+v, result %+v", step.name, exits, value)
 				}

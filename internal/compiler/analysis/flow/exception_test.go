@@ -202,7 +202,7 @@ func TestNestedCleanupBudget(t *testing.T) {
 	if err := Lower(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.Flow["src"].Functions[owner].Returns; !slices.Equal(got, []ir.Span{result}) {
+	if got := g.FunctionSummaries["src"][owner].Returns; !slices.Equal(got, []ir.Span{result}) {
 		t.Fatal(got)
 	}
 }

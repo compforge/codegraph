@@ -127,10 +127,6 @@ func (b ArgumentBinding) Operand(g *Graph) SourceLocation {
 	return SourceLocation{Path: b.Site.Path, Span: args[b.Slot]}
 }
 
-func (b ArgumentBinding) Parameter(g *Graph) Type {
-	return g.Signatures[b.Callee].Parameter(b.Slot)
-}
-
 func (s *CallSite) Invokes(target Ref) bool {
 	if s != nil {
 		for _, p := range s.Targets {

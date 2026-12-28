@@ -59,7 +59,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 	g.Values = NewValueGraph(l.TypeSteps)
 	g.proofs, g.Values.Steps, g.FlowSteps = r.Proofs, r.TypeSteps, r.FlowSteps
 	g.Selections = make(map[SourceLocation]Selection)
-	g.Flow = make(map[string]ControlFlow)
+	g.FunctionSummaries = make(map[string]map[Span]FunctionSummary)
 	x.Reaching = make(map[string]ReachingDefinitions)
 	return nil
 }

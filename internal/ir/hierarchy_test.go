@@ -129,7 +129,7 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 		{Source: branch, Target: contract, Kind: "extends"},
 		{Source: cycle, Target: cycle, Kind: "extends"},
 	}
-	g := &Graph{Result: Result{Index: idx}, DeclarationBases: map[Ref]string{base: "tool"}}
+	g := &Graph{Result: Result{Index: idx}, Preparation: Preparation{DeclarationBases: map[Ref]string{base: "tool"}}}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}

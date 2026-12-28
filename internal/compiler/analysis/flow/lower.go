@@ -29,6 +29,7 @@ func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, e
 			continue
 		}
 		b := builder{ctx: ctx, graph: g, path: path, effect: effect}
+		var summaries map[ir.Span]ir.FunctionSummary
 		for i, body := range program {
 			var returns returnExits
 			b.incomplete = false
@@ -40,10 +41,10 @@ func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, e
 				b.Exit = end
 			}
 			if body.ResultSite.End != 0 && !b.incomplete && len(returns.results) > 0 {
-				if b.Functions == nil {
-					b.Functions = map[ir.Span]ir.FunctionSummary{}
+				if summaries == nil {
+					summaries = map[ir.Span]ir.FunctionSummary{}
 				}
-				b.Functions[body.ResultSite] = ir.FunctionSummary{
+				summaries[body.ResultSite] = ir.FunctionSummary{
 					Async: body.Async, Returns: returns.uniqueResults(),
 					DeclaredResult: body.DeclaredResult, MayOmitValue: end >= 0 || returns.missing,
 				}
@@ -51,6 +52,9 @@ func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, e
 		}
 		if g.Plan.DemandDriven {
 			restrictToConsumers(&b.ControlFlow, g.Scope.Files[path])
+		}
+		if summaries != nil {
+			g.FunctionSummaries[path] = summaries
 		}
 		g.Flow[path] = b.ControlFlow
 	}

@@ -120,9 +120,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	stats := &report.Analysis
 	stats.Duration = time.Since(started)
 	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
-	for _, omitted := range g.OmittedMemberReads {
-		stats.OmittedMemberReads += len(omitted)
-	}
+	stats.OmittedMemberReads = g.OmittedReadCount
 	for _, i := range issues {
 		report.RecordGap(emission.GapDiagnostic(e.files[i.Path], i))
 	}

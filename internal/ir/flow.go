@@ -4,11 +4,10 @@ package ir
 // definitions. Each body owns a contiguous range starting at its entry.
 // Within a body, only edges determine execution order.
 type ControlFlow struct {
-	Functions map[Span]FunctionSummary // declaration name or inline callback span → reachable result operands
-	Entries   []int
-	Blocks    []BasicBlock
-	Exit      int                // normal file exit, or -1 when all paths terminate
-	Operands  map[Span]ValueExpr // runtime operands required by guards
+	Entries  []int
+	Blocks   []BasicBlock
+	Exit     int                // normal file exit, or -1 when all paths terminate
+	Operands map[Span]ValueExpr // runtime operands required by guards
 }
 
 // FunctionSummary describes value-producing exits for one callable. Inference

@@ -93,7 +93,7 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 				if err := lowerValueFlow(ctx, g, []string{p.path}, limit); err != nil {
 					return nil, err
 				}
-				exits := g.Flow[p.path].Functions[name]
+				exits := g.FunctionSummaries[p.path][name]
 				if !exits.MayOmitValue && len(exits.Returns) > 0 {
 					call = false
 					result = reachingOperands{changed: true, sites: exits.Returns}
@@ -278,7 +278,7 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if err := lowerValueFlow(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
 		return nil, false, err
 	}
-	summary := p.graph.Flow[t.Path].Functions[d.NameSpan]
+	summary := p.graph.FunctionSummaries[t.Path][d.NameSpan]
 	if summary.MayOmitValue {
 		return nil, !p.optional, nil
 	}
