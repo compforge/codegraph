@@ -105,3 +105,11 @@ export function rejectCallback(job: Job) {
 export function clear(job: Job) {
   job.notify = undefined
 }
+
+export function fallback(job: Job) {
+  job.label ||= "default"
+}
+
+export function replaceExisting(job: Job) {
+  job.label &&= "updated"
+}

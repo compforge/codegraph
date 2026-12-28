@@ -550,6 +550,9 @@ export function update(row: Entry, value: unknown) {
  row.immutable ??= "invalid"
  row.count ??= value
  row.count ??= "invalid"
+ row.immutable ||= "invalid"
+ row.count &&= value
+ row.count ||= "invalid"
 }`
 	g, report, err := cg.Build(t.Context(), "field-writes", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
@@ -570,7 +573,7 @@ export function update(row: Entry, value: unknown) {
 			writes = append(writes, edge.Location.Line)
 		}
 	}
-	if !slices.Equal(gaps, []int{3, 4, 5, 7, 8, 9}) || !slices.Equal(writes, []int{6}) {
+	if !slices.Equal(gaps, []int{3, 4, 5, 7, 8, 9, 10, 11, 12}) || !slices.Equal(writes, []int{6}) {
 		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Gaps())
 	}
 }
@@ -579,13 +582,22 @@ export function update(row: Entry, value: unknown) {
 // property, an unchecked nullable operand or a later write breaks that proof.
 // +link=component://docs/frontend/typescript.md#局部值的来源
 func TestProjectedFieldReads(t *testing.T) {
-	const model = `export interface Row { note?: string; notify?(): void }`
-	const use = `import type { Row } from "./model"
-export function read(first: Row, other: Row, maybe: Row | undefined, change: boolean) {
+	const model = `export interface Row { note?: string; notify?(): void }
+export interface Other { notify?(): void }`
+	const use = `import type { Row, Other } from "./model"
+export function read(first: Row, other: Row, maybe: Row | undefined, change: boolean, alternate: Other) {
   let current = first
   if (change) current = other
   const note = current.note
   current.notify?.()
+
+  let copy = first
+  if (change) copy = { ...copy }
+  copy.notify?.()
+
+  let distinct = first
+  if (change) distinct = alternate
+  distinct.notify?.()
 
   let mixed = first
   if (change) mixed = { ...first, note: "replacement" }
@@ -607,7 +619,10 @@ export function read(first: Row, other: Row, maybe: Row | undefined, change: boo
 		"unchecked!.note":          "Row.note",
 		"guarded = unchecked.note": "Row.note",
 	}, cg.Constrained)
-	checkMemberReads(t, model, use, "notify", nil, cg.Constrained)
+	checkMemberReads(t, model, use, "notify", map[string]string{
+		"current.notify": "Row.notify",
+		"copy.notify":    "Row.notify",
+	}, cg.Constrained)
 }
 
 // +case=A cache miss introduces a second field declaration alongside the

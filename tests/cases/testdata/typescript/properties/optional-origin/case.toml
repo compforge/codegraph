@@ -216,3 +216,31 @@ source = "app/connect.ts#connect"
 kind = "calls"
 expression = "ctx.client?.open()"
 targets = []
+
+[[relations]]
+source = "app/main.ts#fallback"
+kind = "reads"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#fallback"
+kind = "writes"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#replaceExisting"
+kind = "reads"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#replaceExisting"
+kind = "writes"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"

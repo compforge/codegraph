@@ -89,6 +89,21 @@ type projectedRead struct {
 	requireAgreement bool
 }
 
+// +spec=The callee can read a common signature even when its value is
+// optional. A signature alone never establishes dispatch.
+// +link=component://docs/frontend/typescript.md#被调用成员的声明
+func (read projectedRead) matchesSignature(c *checker.Checker, name string, member pkg.Location) bool {
+	if read.narrowed == nil {
+		return false
+	}
+	field := c.GetPropertyOfType(read.narrowed, name)
+	if field == nil || len(field.Declarations()) != 1 {
+		return false
+	}
+	d := field.Declarations()[0]
+	return (ast.IsMethodSignatureDeclaration(d) || ast.IsPropertySignatureDeclaration(d)) && sourceName(d) == member
+}
+
 // +spec=Contextually typed updates can supply different values for one
 // field declaration. Keep the original operand proofs for value flow.
 // +link=component://docs/frontend/typescript.md#局部值的来源

@@ -395,7 +395,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		}
 		var read *projectedRead
 		use := batch.PropertyUses[site]
-		if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && len(inputs) == 1 && ast.IsIdentifier(recv)) {
+		if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && ast.IsIdentifier(recv)) {
 			read = &projectedRead{}
 			id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
 			if ast.IsIdentifier(id) {
@@ -440,25 +440,21 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			all = append(all, proof)
 		}
 		if len(all) > 0 {
-			if use == ir.CallTargetUse && read != nil && read.requireAgreement {
-				// A guarded receiver can establish the method signature
-				// without establishing which function will run.
-				if read.narrowed == nil {
-					continue
-				}
-				field := c.GetPropertyOfType(read.narrowed, site.Name)
-				if field == nil || len(field.Declarations()) != 1 || !ast.IsMethodSignatureDeclaration(field.Declarations()[0]) || sourceName(field.Declarations()[0]) != all[0].Member {
-					continue
-				}
-				batch.ReadDeclarations[site] = all[0].Member
-			}
-			if read != nil && slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool {
-				return p.Member != all[0].Member
-			}) {
-				if member := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); member.Path != "" {
+			if read != nil {
+				member := all[0].Member
+				agree := !slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool { return p.Member != member })
+				switch {
+				case use == ir.CallTargetUse && read.requireAgreement:
+					if !agree || !read.matchesSignature(c, site.Name, member) {
+						continue
+					}
 					batch.ReadDeclarations[site] = member
-				} else if read.requireAgreement {
-					continue
+				case use == pkg.Reads && !agree:
+					if field := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); field.Path != "" {
+						batch.ReadDeclarations[site] = field
+					} else if read.requireAgreement {
+						continue
+					}
 				}
 			}
 			if inputs[0].Factory.Path != "" {
