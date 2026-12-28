@@ -14,7 +14,8 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 
 ## 模型与职责
 
-Frontend 贡献语义事实（IR）、分析过程（Pass）和语义能力（Resolver）。Compiler 负责统一编排与求解。Backend 将语义分析结果转化为 Symbol Graph 及其衍生图。
+Frontend 贡献语义事实（IR）、分析过程（Pass）和语义能力（Resolver）。Frontend 可以保留语言特有的中间语义，在各阶段将已有证据转换为[共享 IR](docs/ir/README.md#语言特有语义何时进入共享-ir)。
+Compiler 统一编排各语言的分析过程，负责通用分析与求解。Backend 将求解结果转化为 Symbol Graph 及其衍生图。
 
 [Engine](docs/engine.md) 负责一次构建的生命周期。Frontend 与 Compiler 通过 [IR](docs/ir/README.md) 交换事实，通过 [Extension](docs/extension/README.md) 约定 Pass 和 Resolver 的参与方式。
 语言可以特化类型关系的判断规则。关系的表示、传播和求解尽量跨语言共享。

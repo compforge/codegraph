@@ -193,6 +193,10 @@ function schedule(flag: boolean) {
 TypeScript 的 `save` 目标由 checker 查询。共享层不把闭包创建点当作调用点，
 也不把外层的路径条件直接复制给另一个函数体。
 
+ECMAScript Frontend 将捕获位置映射到闭包创建时的读取，由 [MayWriteAfter](../../internal/compiler/analysis/flow/writes.go)
+从这次读取之后沿控制流查询同一存储的写入。循环回边可以重新经过读取前的赋值，无法排除写入的屏障也会阻止复用。
+[对照案例](../../tests/cases/testdata/typescript/calls/captured-binding/)中，只有所有后续路径都能排除改写时，Frontend 才保留这次读取供到达定义分析使用。
+
 见[独立入口测试](../../internal/compiler/analysis/flow/reaching_test.go)和[跨文件调用用例](../../tests/semantics/typescript_value_flow_test.go)。
 
 ### 控制流与类型收窄

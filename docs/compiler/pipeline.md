@@ -170,6 +170,10 @@ def poll(c):
 直接编译在 `call preparation` 结束前检查 checked 和 module 两类输入，恢复时在解码检查点时检查。
 例如，缺失 checked application 会在进入调用解析前报错。缺少可证明的调用目标仍允许保留为未解析状态。
 
+在 `binding and inference` 阶段，[成员证据转换](../../internal/frontend/ecmascript/member_lowering.go)分别记录属性声明和分派依据。
+`PropertyReferences` 的每个分支都要指向源码声明或对象字面量的键。`Selections` 可以保留已知为空的结果来阻止按名称猜测。
+只有验证了到达使用点的操作数并取得结果，才能标记 `ProjectedOperand`。例如，能跳转到方法声明仍不足以确定该方法被覆盖后的调用目标。
+
 需要定位一条丢失的调用边时，可以给本次编译打开[调试选项](../../compiler_debug.go)。
 
 ```go

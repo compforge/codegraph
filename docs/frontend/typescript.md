@@ -41,7 +41,9 @@ class Store {
 | `store.add("one")` | `Store.add` 的方法体 | checker 选中的签名返回 `Single`，可以继续选择 `inspect` |
 | `context.store.add(["two", "three"])` | 同一个方法体 | checker 选中的签名返回 `Batch`，可以继续选择 `flush` |
 
-[接收者适配](../../internal/frontend/ecmascript/receiver_evidence.go)把 SDK 给出的源码位置映射到本轮声明引用。
+[接收者适配](../../internal/frontend/ecmascript/receiver_evidence.go)准备项目输入，批量查询 checker 或调用方提供的类型服务。
+[成员证据转换](../../internal/frontend/ecmascript/member_lowering.go)先将直接选中的成员映射到本轮声明，再处理依赖这些声明的值流投影。
+投影缺少任何一条路径的证明时，保留已知为空的选择，阻止退回到赋值前的目标。
 类型空间、值空间和命名空间分别检查。例如 `import type` 可以解释注解，不能证明运行时构造调用。
 对于调用方提供的依赖，[外部声明检查](../../internal/frontend/ecmascript/tsprogram/ambient.go)可以确认来源，
 直接调用还要核对调用方式和签名。外部来源不会创建仓内声明节点。
