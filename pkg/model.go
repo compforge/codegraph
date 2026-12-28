@@ -281,9 +281,10 @@ type Marker struct {
 // unrelated graph facts or prescribe a consumer's fallback policy.
 // +spec=`Candidate relations and local gaps remain usable analysis results`
 type BuildReport struct {
-	Snapshot         string       `json:"snapshot"`
-	Documents        []string     `json:"documents"`
-	Diagnostics      []Diagnostic `json:"diagnostics"`
+	Snapshot         string          `json:"snapshot"`
+	Documents        []string        `json:"documents"`
+	Diagnostics      []Diagnostic    `json:"diagnostics"`
+	Remarks          AnalysisRemarks `json:"remarks"`
 	Nodes, Relations int
 	Materials        MaterialReport    `json:"materials"`
 	Analysis         AnalysisReport    `json:"analysis"`

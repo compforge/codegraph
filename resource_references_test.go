@@ -103,13 +103,13 @@ func TestResourceReferenceUnknownPathsAndBindings(t *testing.T) {
 			}
 			uses := resourceUses(g)
 			if len(uses) != tc.refs {
-				t.Fatalf("uses=%+v diagnostics=%+v", uses, report.Diagnostics)
+				t.Fatalf("uses=%+v diagnostics=%+v", uses, report.Gaps())
 			}
 			for _, use := range uses {
 				if use.Resource.Path != tc.target {
 					t.Fatal(use)
 				}
-				if tc.target == "" && (len(g.RelationsFrom(use.ID, BindsTo)) != 0 || !slices.ContainsFunc(report.Diagnostics, func(d Diagnostic) bool { return d.Code == "unresolved_resource" })) {
+				if tc.target == "" && (len(g.RelationsFrom(use.ID, BindsTo)) != 0 || !slices.ContainsFunc(report.Gaps(), func(d Diagnostic) bool { return d.Code == "unresolved_resource" })) {
 					t.Fatal("lost gap or invented target", report)
 				}
 			}
@@ -136,8 +136,8 @@ func TestResourceReferenceSupplement(t *testing.T) {
 	if len(uses) != 1 || uses[0].Resource.Path != "template.html" || len(before.RelationsFrom(uses[0].ID, BindsTo)) != 0 {
 		t.Fatal(uses)
 	}
-	if !slices.ContainsFunc(report.Diagnostics, func(d Diagnostic) bool { return d.Code == "resource_not_loaded" && d.Relation == UsesResource }) {
-		t.Fatal(report.Diagnostics)
+	if !slices.ContainsFunc(report.Gaps(), func(d Diagnostic) bool { return d.Code == "resource_not_loaded" && d.Relation == UsesResource }) {
+		t.Fatal(report.Gaps())
 	}
 	if _, ok := before.Node(DocumentID("template.html")); ok {
 		t.Fatal("fabricated target")
@@ -154,8 +154,8 @@ func TestResourceReferenceSupplement(t *testing.T) {
 	if len(updated) != 1 || updated[0].ID != uses[0].ID || len(after.RelationsFrom(updated[0].ID, BindsTo)) != 1 || len(before.RelationsFrom(uses[0].ID, BindsTo)) != 0 {
 		t.Fatal(updated)
 	}
-	if slices.ContainsFunc(report.Diagnostics, func(d Diagnostic) bool { return d.Code == "resource_not_loaded" }) {
-		t.Fatal(report.Diagnostics)
+	if slices.ContainsFunc(report.Gaps(), func(d Diagnostic) bool { return d.Code == "resource_not_loaded" }) {
+		t.Fatal(report.Gaps())
 	}
 }
 
@@ -195,7 +195,7 @@ func TestResourceReferenceCacheAndRuleIsolation(t *testing.T) {
 	if err != nil || len(resourceUses(without)) != 0 {
 		t.Fatal(without, err)
 	}
-	if slices.ContainsFunc(report.Diagnostics, func(d Diagnostic) bool { return d.Code == "resource_not_loaded" }) {
+	if slices.ContainsFunc(report.Gaps(), func(d Diagnostic) bool { return d.Code == "resource_not_loaded" }) {
 		t.Fatal("rules leaked into cached facts")
 	}
 	for _, rules := range [][]ResourceReferenceRule{{{}}, {assetRules()[0], assetRules()[0]}} {

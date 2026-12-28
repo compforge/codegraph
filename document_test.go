@@ -50,11 +50,11 @@ func TestDocumentsResolveAcrossBatchesAndInputForms(t *testing.T) {
 		t.Fatalf("explicit batch must not discover dependencies: %+v, %v", r, err)
 	}
 	r, err = g.addDocumentsSync(ctx, Document{Path: "lib/work.go", Content: source["lib/work.go"].Data})
-	if err != nil || (len(r.Diagnostics) == 0) {
+	if err != nil || len(r.Diagnostics) != 0 || len(r.Remarks.Missed) != 1 || r.Remarks.Missed[0].Message != "helper" {
 		t.Fatal(r, err)
 	}
 	r, err = g.addDocumentsSync(ctx, Document{Path: "helper.go", Content: source["helper.go"].Data})
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	if got := query(t, g.Result(), `MATCH (:Function {name:'Entry'})-[:calls]->(n:Function {name:'Work'}) RETURN n`, nil); len(got) != 2 {

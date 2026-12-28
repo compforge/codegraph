@@ -171,7 +171,7 @@ func TestGoBuiltinRebinding(t *testing.T) {
 			}
 			before := b.Result()
 			builtin := ResolutionCount{Resolution: Resolution{Origin: OriginBuiltin, Status: StatusResolved}, Count: 1}
-			if len(r.Diagnostics) != 0 || r.Analysis.Uses != 1 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{builtin}) {
+			if len(r.Gaps()) != 0 || r.Analysis.Uses != 1 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{builtin}) {
 				t.Fatalf("builtin: %+v", r)
 			}
 			if level == O1 && r.Publication.References != 0 || level == O2 && r.Publication.References != 1 {
@@ -183,7 +183,7 @@ func TestGoBuiltinRebinding(t *testing.T) {
 			}
 			after := b.Result()
 			rebound := ResolutionCount{Resolution: Resolution{Origin: OriginRepository, Status: StatusResolved}, Count: 1, CrossDocument: 1}
-			if len(r.Diagnostics) != 0 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{rebound}) {
+			if len(r.Gaps()) != 0 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{rebound}) {
 				t.Fatalf("rebound: %+v", r)
 			}
 			entry := after.Find(app.Path, Function, "Size")[0].ID

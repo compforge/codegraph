@@ -223,7 +223,7 @@ func TestSemanticIRReselect(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) || !reflect.DeepEqual(got.Report().Diagnostics, want.Report().Diagnostics) {
+		if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) || !reflect.DeepEqual(got.Report().Gaps(), want.Report().Gaps()) {
 			t.Fatalf("policy %+v: publication mismatch", policy)
 		}
 		if policy != nil {
@@ -339,6 +339,66 @@ func TestSemanticIRAdmission(t *testing.T) {
 					!reflect.DeepEqual(semanticReport(got.Report()), semanticReport(report)) || got.limits != want.limits || got.timeout != want.timeout {
 					t.Fatalf("admission mismatch: got %+v, want %+v", got.Report(), report)
 				}
+			}
+		})
+	}
+}
+
+// +case=A successful binding, a missed target and a dynamic boundary coexist.
+// The on-demand success list must survive serialization and match the summary.
+// +link=component://docs/build.md#分析备注
+func TestAnalysisRemarks(t *testing.T) {
+	docs := []Document{
+		{Path: "lib.ts", Content: []byte(`export function work() {}`)},
+		{Path: "app.ts", Content: []byte(`import {work} from "./lib"
+export function run(input: any) { work(); input.save(); missing() }`)},
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			ir, err := Compile(t.Context(), "remarks", docs, Options{Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := DecodeSemanticIR(t.Context(), bytes.NewReader(encodeIR(t, ir)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph, err := decoded.Publish(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := graph.Report()
+			var passed int
+			for _, path := range report.Documents {
+				uses := slices.Collect(decoded.Passed(path))
+				if !slices.Equal(uses, slices.Collect(ir.Passed(path))) {
+					t.Fatal("resolved sites changed in transit")
+				}
+				for _, u := range uses {
+					if u.Location.Path != path || u.Status != StatusResolved {
+						t.Fatal(u)
+					}
+					passed++
+				}
+			}
+			r := report.Remarks
+			if passed != r.Passed || len(report.Diagnostics) != 0 {
+				t.Fatalf("resolved %d, report %+v", passed, report)
+			}
+			if level == O0 {
+				if passed != 0 || len(report.Gaps()) != 0 {
+					t.Fatal(report)
+				}
+				return
+			}
+			if passed == 0 || len(r.Missed) != 1 || r.Missed[0].Message != "missing" ||
+				len(r.Analysis) != 1 || r.Analysis[0].Reason != "dynamic_receiver" {
+				t.Fatalf("remarks %+v", r)
+			}
+			r.Missed[0].Message = ""
+			r.Analysis[0].Message = ""
+			if next := graph.Report(); next.Remarks.Missed[0].Message == "" || next.Remarks.Analysis[0].Message == "" {
+				t.Fatal("report shares remarks with graph")
 			}
 		})
 	}

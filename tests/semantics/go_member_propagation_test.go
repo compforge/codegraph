@@ -74,7 +74,7 @@ func TestGoMemberTypePropagation(t *testing.T) {
 					t.Fatal("unknown type guessed a target")
 				}
 				gap := false
-				for _, d := range g.Report().Diagnostics {
+				for _, d := range g.Report().Gaps() {
 					if d.Code == "unresolved_reference" && d.Location.StartByte == start {
 						gap = true
 					}
@@ -242,7 +242,7 @@ func(*Row) Save(){}`)},
 				delete(want, line)
 			}
 			if len(want) > 0 || len(nested) != 0 {
-				t.Fatalf("missing %v, nested reads %v, diagnostics %v", want, nested, r.Diagnostics)
+				t.Fatalf("missing %v, nested reads %v, diagnostics %v", want, nested, r.Gaps())
 			}
 		})
 	}
@@ -282,6 +282,6 @@ func Entry(p Pair[Missing,Row], q Pair[Row,Missing], r Pair[Row], b Both, m Box[
 		}
 	}
 	if len(want) > 0 {
-		t.Fatalf("missing %v, diagnostics %v", want, r.Diagnostics)
+		t.Fatalf("missing %v, diagnostics %v", want, r.Gaps())
 	}
 }

@@ -27,8 +27,8 @@ export function run() {
 		t.Run(shape, func(t *testing.T) {
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				g, report := buildClient(t, shape, src, level)
-				if len(report.Diagnostics) != 0 {
-					t.Errorf("%s unexpected diagnostics: %+v", level, report.Diagnostics)
+				if len(report.Gaps()) != 0 {
+					t.Errorf("%s unexpected diagnostics: %+v", level, report.Gaps())
 				}
 				var calls []string
 				for _, r := range g.Relations() {
@@ -73,10 +73,10 @@ func TestDependencyCallableGaps(t *testing.T) {
 import {identity, other, type Client} from "transport"
 export function run(flag: boolean, replacement: (data:string)=>void) { ` + tc.statement + " }"
 		_, report := buildClient(t, tc.shape, src, cg.O2)
-		if !slices.ContainsFunc(report.Diagnostics, func(d cg.Diagnostic) bool {
+		if !slices.ContainsFunc(report.Gaps(), func(d cg.Diagnostic) bool {
 			return d.Relation == cg.Calls && (d.Message == "send" || d.Message == "missing")
 		}) {
-			t.Errorf("%s: %s lost gap: %+v", tc.shape, tc.statement, report.Diagnostics)
+			t.Errorf("%s: %s lost gap: %+v", tc.shape, tc.statement, report.Gaps())
 		}
 	}
 }
@@ -93,7 +93,7 @@ export function run() {
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		g, report := buildClient(t, "Record<Key, Handler>", src, level)
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Relation == cg.Calls {
 				t.Errorf("%s: %+v", level, d)
 			}

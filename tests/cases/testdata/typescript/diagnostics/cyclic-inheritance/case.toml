@@ -1,5 +1,5 @@
 description = "A cycle cannot supply a missing method"
-diagnostics = ["dynamic_call"]
+missed = ["dynamic_call"]
 
 [[relations]]
 source = "main.ts#entry"

@@ -62,7 +62,7 @@ export function invalid() { value.label.noSuchMethod() }
 
 		gaps := map[string]int{}
 		shadow := false
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Path == "app.tsx" {
 				gaps[source[d.Location.StartByte:d.Location.EndByte]]++
 				if d.Location.StartByte == strings.LastIndex(source, "value.label.trim()") && d.Code == "dynamic_call" {
@@ -121,13 +121,13 @@ func TestProjectInputsAndFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 		gap := false
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Message == "toFixed" {
 				gap = true
 			}
 		}
 		if gap != (doc.Path == "use.ts") {
-			t.Fatalf("after %s: %v", doc.Path, report.Diagnostics)
+			t.Fatalf("after %s: %v", doc.Path, report.Gaps())
 		}
 		last = g
 	}
@@ -162,7 +162,7 @@ export function use() { output.label.trim(); valid.trim() }`
 			t.Fatal(err)
 		}
 		var gaps []string
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Code == "dynamic_call" {
 				gaps = append(gaps, source[d.Location.StartByte:d.Location.EndByte])
 			}
@@ -232,7 +232,7 @@ func TestExplicitImportTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 		var gaps []string
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Message == "toFixed" {
 				gaps = append(gaps, d.Location.Path)
 			}
@@ -294,7 +294,7 @@ func TestPartialCompilationClass(t *testing.T) {
 			save++
 		}
 		if (i == 1 && save != 1) || (i != 1 && save != 0) {
-			t.Fatalf("build %d calls=%d diagnostics=%+v", i, save, report.Diagnostics)
+			t.Fatalf("build %d calls=%d diagnostics=%+v", i, save, report.Gaps())
 		}
 	}
 }
@@ -395,13 +395,13 @@ func TestWorkspaceReceiver(t *testing.T) {
 			t.Fatal(err)
 		}
 		known := true
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Path == "app.tsx" && d.Message == "toFixed" {
 				known = false
 			}
 		}
 		if known != want {
-			t.Errorf("%s known=%v diagnostics=%+v", name, known, report.Diagnostics)
+			t.Errorf("%s known=%v diagnostics=%+v", name, known, report.Gaps())
 		}
 	}
 	rc := cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}}
@@ -503,13 +503,13 @@ func TestExternalMemberDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gaps []string
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
 			gaps = append(gaps, d.Message)
 		}
 	}
 	if len(gaps) != 1 || gaps[0] != "callback" {
-		t.Fatalf("dispatch gaps: %+v", report.Diagnostics)
+		t.Fatalf("dispatch gaps: %+v", report.Gaps())
 	}
 	calls := 0
 	for _, edge := range g.Relations() {

@@ -64,7 +64,7 @@ func TestGoChainedCallIdentity(t *testing.T) {
 	for _, outer := range []string{"Make().Next()", "Make().Next().Next()", "maker().Next()"} {
 		start := strings.Index(source, outer)
 		covered := false
-		for _, d := range g.Report().Diagnostics {
+		for _, d := range g.Report().Gaps() {
 			if d.Relation == codegraph.Calls && d.Location.StartByte == start && d.Location.EndByte == start+len(outer) {
 				covered = true
 			}
@@ -156,7 +156,7 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 					t.Fatalf("unknown key guessed a target: %v", rows)
 				}
 				gap := false
-				for _, d := range g.Report().Diagnostics {
+				for _, d := range g.Report().Gaps() {
 					if d.Code == "unresolved_reference" && d.Location.StartByte == keyStart {
 						gap = true
 					}

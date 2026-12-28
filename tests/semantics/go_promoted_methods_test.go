@@ -229,7 +229,7 @@ func Use(s Sender, ch chan Item){
 			t.Fatal(err)
 		}
 		gaps := map[int]bool{8: true, 9: true, 10: true}
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Code == "dynamic_call" {
 				delete(gaps, d.Location.Line)
 			}
@@ -253,7 +253,7 @@ func Use(s Sender, ch chan Item){
 			}
 		}
 		if len(gaps) > 0 || unknown == 0 || valid != 1 {
-			t.Fatal(level, gaps, unknown, valid, r.Diagnostics)
+			t.Fatal(level, gaps, unknown, valid, r.Gaps())
 		}
 	}
 }

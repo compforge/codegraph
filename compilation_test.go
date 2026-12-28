@@ -289,7 +289,7 @@ func TestSymbolOnlyPolicyPreservesFailureContextByPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Diagnostics) != 1 {
+		if len(r.Gaps()) != 1 {
 			t.Fatal(r)
 		}
 		for _, n := range g.Nodes() {
@@ -608,8 +608,8 @@ func TestSupplementCapacity(t *testing.T) {
 				t.Fatal(err)
 			}
 			old, before, err := b.Build(ctx)
-			if err != nil || len(before.Diagnostics) <= len(want.Diagnostics) || len(want.Diagnostics) == 0 {
-				t.Fatalf("initial diagnostics %v, full %v, err=%v", before.Diagnostics, want.Diagnostics, err)
+			if err != nil || len(before.Gaps()) <= len(want.Gaps()) || len(want.Gaps()) == 0 {
+				t.Fatalf("initial diagnostics %v, full %v, err=%v", before.Gaps(), want.Gaps(), err)
 			}
 			nodes, relations := old.Nodes(), old.Relations()
 			if err := b.Add(target); err != nil {

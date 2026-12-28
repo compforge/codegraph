@@ -181,6 +181,9 @@ func TestRepositories(t *testing.T) {
 			}
 			writeJSON(t, filepath.Join(dir, "graph.json"), a)
 			e := evaluate(o, a)
+			if r.Projection != nil {
+				r.Projection.Assessments[cg.O2] = assess(cg.O2, e)
+			}
 			if control != nil {
 				if control.Verdict == "failed" {
 					e.Verdict = "failed"
@@ -264,7 +267,7 @@ func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string,
 			return observed{}, nil, nil, err
 		}
 	}
-	projection, err := measureProjection(ctx, opts, snapshot, a)
+	projection, err := measureProjection(ctx, opts, snapshot, a, o)
 	return a, control, projection, err
 }
 

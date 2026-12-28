@@ -98,7 +98,7 @@ func TestSourceUsesSurviveMissingTargets(t *testing.T) {
 					t.Fatal(r)
 				}
 			}
-			if len(report.Diagnostics) == 0 {
+			if len(report.Gaps()) == 0 {
 				t.Fatal("missing binding limitations")
 			}
 		})

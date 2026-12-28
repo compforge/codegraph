@@ -43,7 +43,7 @@ export function run(rows: Row[], dict: Record<string, Row>, text: string, map: M
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				t.Errorf("%s %s unexpected diagnostic %+v", level, path, d)
 			}
 			var calls []string
@@ -130,8 +130,8 @@ func TestEnvironmentRuntimeNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(report.Diagnostics) != 0 {
-			t.Fatalf("%s: %+v", path, report.Diagnostics)
+		if len(report.Gaps()) != 0 {
+			t.Fatalf("%s: %+v", path, report.Gaps())
 		}
 	}
 }
@@ -165,7 +165,7 @@ export function run(row: Record, opts: domain.Partial) { new Date().toISOString(
 			checkDependencyEvidence(t, g, edge.ID)
 		}
 	}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Location.Path != "app/unknown.ts" {
 			t.Errorf("unexpected gap %+v", d)
 		}
@@ -205,7 +205,7 @@ export function run(x: Handle, list: lib.Client[], direct: import("sdk").Client,
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			t.Errorf("%s unexpected diagnostic %+v", level, d)
 		}
 		var calls []string
@@ -261,14 +261,14 @@ export function run(c: Client) { c.unclassified() }`)},
 		t.Fatal(err)
 	}
 	var gaps []string
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
 			gaps = append(gaps, d.Message)
 		}
 	}
 	slices.Sort(gaps)
 	if !slices.Equal(gaps, []string{"ambiguous", "missing", "notAnArrayMethod", "opaque", "replaced", "unchecked", "unclassified", "untyped"}) {
-		t.Errorf("gaps %v: %+v", gaps, report.Diagnostics)
+		t.Errorf("gaps %v: %+v", gaps, report.Gaps())
 	}
 }
 
@@ -281,8 +281,8 @@ export function run(c: Client) { c.send() }`)}
 		doc, {Path: "app/package.json", Content: []byte(`{"name":"app"}`)},
 		{Path: "lib/client.ts", Content: []byte(`export class Client { send() {} }`)},
 	}, cg.Options{Level: cg.O2})
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatal(err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatal(err, report.Gaps())
 	}
 	facts, err := b.Extract(ctx, doc)
 	if err != nil {
@@ -294,15 +294,15 @@ export function run(c: Client) { c.send() }`)}
 	}
 	_, report, err = b.Build(ctx)
 	if err != nil || !hasDiagnostic(report, "dynamic_call") {
-		t.Fatal(err, report.Diagnostics)
+		t.Fatal(err, report.Gaps())
 	}
 	resolution.Targets = []string{"lib/client.ts"}
 	if err := b.SetInputs(nil, []cg.ImportResolution{resolution}); err != nil {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(ctx)
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatal(err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatal(err, report.Gaps())
 	}
 	for _, edge := range g.Relations() {
 		if edge.Kind == cg.Calls {
@@ -340,8 +340,8 @@ func TestExternalEnvironmentScopedMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(t.Context())
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatal(err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatal(err, report.Gaps())
 	}
 	target := g.Find("lib/client.ts", cg.Method, "Client.send")[0]
 	calls := g.RelationsTo(target.ID, cg.Calls)
@@ -423,8 +423,8 @@ export function run(job: Job) { return job.config.label.trim() }`)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		g, report, err := cg.Build(t.Context(), "extension", docs, cg.Options{Level: level})
-		if err != nil || len(report.Diagnostics) != 0 {
-			t.Fatal(level, err, report.Diagnostics)
+		if err != nil || len(report.Gaps()) != 0 {
+			t.Fatal(level, err, report.Gaps())
 		}
 		var reads []string
 		for _, edge := range g.Relations() {
@@ -471,7 +471,7 @@ export function check(x: unknown, y: unknown) {
 				t.Fatal(err)
 			}
 			var lines []int
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
 					lines = append(lines, d.Location.Line)
 				} else if d.Location.Line < 10 {
@@ -480,7 +480,7 @@ export function check(x: unknown, y: unknown) {
 			}
 			slices.Sort(lines)
 			if !slices.Equal(lines, []int{10, 11, 12}) {
-				t.Fatalf("%s gaps %+v", level, report.Diagnostics)
+				t.Fatalf("%s gaps %+v", level, report.Gaps())
 			}
 		}
 	}
@@ -535,7 +535,7 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
 			}
 		}
 		if calls != 3 {
-			t.Fatalf("%s: got %d calls, diagnostics: %+v", level, calls, report.Diagnostics)
+			t.Fatalf("%s: got %d calls, diagnostics: %+v", level, calls, report.Gaps())
 		}
 		if level == cg.O2 {
 			var builtin int
@@ -548,12 +548,12 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
 				t.Errorf("missing index read proofs: %+v", report.Analysis.Resolutions)
 			}
 			var gaps []string
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				gaps = append(gaps, d.Message)
 			}
 			slices.Sort(gaps)
 			if !slices.Equal(gaps, []string{"absent", "changed", "index_signature", "invalid", "invoke", "missing", "value"}) {
-				t.Errorf("unexpected gaps: %+v", report.Diagnostics)
+				t.Errorf("unexpected gaps: %+v", report.Gaps())
 			}
 		}
 	}
@@ -623,7 +623,7 @@ export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
 					{15, 33, cg.Reads, "unproven", cg.DiagnosticDynamic}, {18, 32, cg.Reads, "key", cg.DiagnosticDynamic},
 				}...)
 			}
-			checkDecodedGaps(t, file, report.Diagnostics, want)
+			checkDecodedGaps(t, file, report.Gaps(), want)
 		}
 	}
 }
@@ -702,7 +702,7 @@ export function custom(raw:string, JSON:Decoder) {
 					{15, 5, cg.Reads, "explicit", cg.DiagnosticUnknown}, {16, 5, cg.Reads, "empty", cg.DiagnosticUnknown},
 				}...)
 			}
-			checkDecodedGaps(t, file, report.Diagnostics, want)
+			checkDecodedGaps(t, file, report.Gaps(), want)
 		}
 	}
 }
@@ -790,14 +790,14 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 			t.Fatal(err)
 		}
 		var gaps []int
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Location.Path == "app/use.go" {
 				gaps = append(gaps, d.Location.Line)
 			}
 		}
 		slices.Sort(gaps)
 		if !slices.Equal(gaps, []int{9, 10}) {
-			t.Errorf("%s gaps %v: %+v", level, gaps, r.Diagnostics)
+			t.Errorf("%s gaps %v: %+v", level, gaps, r.Gaps())
 		}
 		// Each call and field access keeps a resolved external use.
 		external := 0

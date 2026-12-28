@@ -34,7 +34,7 @@ func TestPublicationParity(t *testing.T) {
 					Nodes       []Node
 					Relations   []Relation
 					Diagnostics []Diagnostic
-				}{g.Nodes(), g.Relations(), r.Diagnostics})
+				}{g.Nodes(), g.Relations(), r.Gaps()})
 				if err != nil {
 					t.Fatal(err)
 				}

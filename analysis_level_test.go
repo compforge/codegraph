@@ -194,8 +194,8 @@ export function run(items: Entry[], store: Store, unknownValue: any) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Diagnostics) != 1 || r.Diagnostics[0].Code != "dynamic_call" || r.Diagnostics[0].Location.Line != 7 || r.Diagnostics[0].Origin != OriginUnknown || r.Diagnostics[0].Status != StatusDynamic {
-			t.Fatalf("%s: %+v", level, r.Diagnostics)
+		if len(r.Gaps()) != 1 || r.Gaps()[0].Code != "dynamic_call" || r.Gaps()[0].Location.Line != 7 || r.Gaps()[0].Origin != OriginUnknown || r.Gaps()[0].Status != StatusDynamic {
+			t.Fatalf("%s: %+v", level, r.Gaps())
 		}
 		targets := map[string]int{}
 		for _, rel := range g.Relations() {
@@ -255,8 +255,8 @@ export function render(unused: Page, page: Page) {
 		t.Fatal(err)
 	}
 	a, b := report.Analysis, full.Analysis
-	if a.OmittedMemberReads != 2 || b.OmittedMemberReads != 0 || a.TypeSteps <= 0 || a.TypeSteps >= b.TypeSteps || len(report.Diagnostics) != 0 {
-		t.Fatalf("O1=%+v O2=%+v diagnostics=%+v", a, b, report.Diagnostics)
+	if a.OmittedMemberReads != 2 || b.OmittedMemberReads != 0 || a.TypeSteps <= 0 || a.TypeSteps >= b.TypeSteps || len(report.Gaps()) != 0 {
+		t.Fatalf("O1=%+v O2=%+v diagnostics=%+v", a, b, report.Gaps())
 	}
 	var found bool
 	for _, rel := range cross.Relations() {

@@ -24,14 +24,15 @@ func work(r cg.BuildReport) levelWork {
 }
 
 type projectionReport struct {
-	Levels                map[cg.AnalysisLevel]levelWork `json:"levels"`
-	MatchedDocumentPairs  int                            `json:"matchedDocumentPairs"`
-	MatchedDirectoryPairs int                            `json:"matchedDirectoryPairs"`
-	MatchedRelations      int                            `json:"matchedRelations"`
-	FullNodes             int                            `json:"fullNodes"`
-	Nodes                 int                            `json:"nodes"`
-	Total                 int                            `json:"total"`
-	Retained              int                            `json:"retained"`
+	Assessments           map[cg.AnalysisLevel]assessment `json:"assessments"`
+	Levels                map[cg.AnalysisLevel]levelWork  `json:"levels"`
+	MatchedDocumentPairs  int                             `json:"matchedDocumentPairs"`
+	MatchedDirectoryPairs int                             `json:"matchedDirectoryPairs"`
+	MatchedRelations      int                             `json:"matchedRelations"`
+	FullNodes             int                             `json:"fullNodes"`
+	Nodes                 int                             `json:"nodes"`
+	Total                 int                             `json:"total"`
+	Retained              int                             `json:"retained"`
 }
 
 // Initializer ownership can move to an enclosing callable. Match the actual
@@ -172,14 +173,23 @@ func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []c
 // +spec=With identical inputs and admission, O1 must preserve
 // both endpoints, occurrence identity, confidence and evidence. A projection
 // with a different admission policy is measured separately.
-func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a observed) (*projectionReport, error) {
+func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a observed, o *oracle.Snapshot) (*projectionReport, error) {
 	want := crossFileRelations(a.Nodes, a.Relations)
+	// Score the graphs built for each level. Projection parity alone cannot
+	// identify a target missed by both builds.
+	opts.Level = cg.O0
+	structure, structureReport, err := buildFacts(ctx, opts, snapshot, a.Facts)
+	if err != nil {
+		return nil, err
+	}
+	structureScore := assess(cg.O0, evaluate(o, observed{Nodes: structure.Nodes(), Report: structureReport}))
 	opts.Level = cg.O1
 	cross, report, err := buildFacts(ctx, opts, snapshot, a.Facts)
 	if err != nil {
 		return nil, err
 	}
-	got := crossFileRelations(cross.Nodes(), cross.Relations())
+	crossGraph := observed{Nodes: cross.Nodes(), Relations: cross.Relations(), Facts: a.Facts, Report: report}
+	got := crossFileRelations(crossGraph.Nodes, crossGraph.Relations)
 	for id, edge := range want {
 		if !reflect.DeepEqual(got[id], edge) {
 			return nil, fmt.Errorf("O1 changed %s at %s:%d: want %+v, got %+v", id, edge.Location.Path, edge.Location.Line, edge, got[id])
@@ -230,7 +240,11 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 	}
 	selected := crossFileUses(admitted)
 	p := &projectionReport{
-		Levels:                map[cg.AnalysisLevel]levelWork{a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
+		Assessments: map[cg.AnalysisLevel]assessment{
+			cg.O0: structureScore,
+			cg.O1: assess(cg.O1, evaluate(o, crossGraph)),
+		},
+		Levels:                map[cg.AnalysisLevel]levelWork{cg.O0: work(structureReport), a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
 		MatchedDocumentPairs:  documentPairs,
 		MatchedDirectoryPairs: len(edges) - documentPairs,
 		MatchedRelations:      len(want),
@@ -259,7 +273,7 @@ export function render(){ const row=load(); const text=row.label; return text }`
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := measureProjection(ctx, corpusOptions(""), "sites", a)
+	p, err := measureProjection(ctx, corpusOptions(""), "sites", a, &oracle.Snapshot{})
 	if err != nil {
 		t.Fatal(err)
 	}

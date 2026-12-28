@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
@@ -86,7 +85,7 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		}
 		report.Analysis.RawUses += raw
 		for _, issue := range f.Issues {
-			report.Diagnostics = append(report.Diagnostics, emission.ExtractionDiagnostic(f, issue))
+			report.RecordGap(emission.ExtractionDiagnostic(f, issue))
 		}
 		if plan.StructureOnly {
 			continue
@@ -123,7 +122,7 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		stats.OmittedMemberReads += len(omitted)
 	}
 	for _, i := range issues {
-		report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(c.files[i.Path], i))
+		report.RecordGap(emission.GapDiagnostic(c.files[i.Path], i))
 	}
 	input := c.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
@@ -158,9 +157,14 @@ func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
 		stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
 		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Entities), len(g.Index.Edges), g.Index.EvidenceCount
 		stats.Resolutions = g.ResolutionCounts()
+		for _, count := range stats.Resolutions {
+			if count.Status == StatusResolved {
+				report.Remarks.Passed += count.Count
+			}
+		}
 		stats.Duration += time.Since(started)
 		for _, gap := range g.Gaps {
-			report.Diagnostics = append(report.Diagnostics, emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
+			report.RecordGap(emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -214,19 +218,7 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 	}
 	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
 	report.Publication.References = out.References
-	sort.Slice(report.Diagnostics, func(i, j int) bool {
-		a, b := report.Diagnostics[i], report.Diagnostics[j]
-		if a.Location.Path != b.Location.Path {
-			return a.Location.Path < b.Location.Path
-		}
-		if a.Location.StartByte != b.Location.StartByte {
-			return a.Location.StartByte < b.Location.StartByte
-		}
-		if a.Code != b.Code {
-			return a.Code < b.Code
-		}
-		return a.Message < b.Message
-	})
+	report.SortFindings()
 	report.Nodes, report.Relations = len(out.Nodes), len(out.Relations)
 	g, err := newGraph(ctx, report.Snapshot, query, out.Nodes, out.Relations, report)
 	if err != nil {

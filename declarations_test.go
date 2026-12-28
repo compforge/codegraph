@@ -37,8 +37,8 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	delete(model.Types["host"].Properties, "label")
 	delete(model.Types["tool"].Methods, "text")
 	first, report, err := b.Build(t.Context())
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatalf("%v %+v", err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatalf("%v %+v", err, report.Gaps())
 	}
 	frozen := b.resolution.Components["."].TypeScriptDeclarations
 	if err := b.SetInputs([]Component{{Root: ".", TypeScriptDeclarations: &TypeScriptDeclarations{Globals: map[string]DeclarationBinding{"runtime": {Value: "absent"}}}}}, nil); err == nil {
@@ -52,8 +52,8 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, report, err := b.Build(t.Context())
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatalf("%v %+v", err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatalf("%v %+v", err, report.Gaps())
 	}
 	calls := g.RelationsFrom(g.Find("app.ts", Function, "run")[0].ID, Calls)
 	if len(calls) != 2 {
@@ -63,8 +63,8 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, report, err = b.Build(t.Context())
-	if err != nil || len(report.Diagnostics) == 0 || len(first.Report().Diagnostics) != 0 {
-		t.Fatalf("%v %+v", err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) == 0 || len(first.Report().Gaps()) != 0 {
+		t.Fatalf("%v %+v", err, report.Gaps())
 	}
 }
 

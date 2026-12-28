@@ -68,7 +68,7 @@ export function run() {
 				delete(want, at)
 			}
 			for at, target := range want {
-				t.Errorf("missing %s -> %s, diagnostics: %d", use[at:at+8], target, len(report.Diagnostics))
+				t.Errorf("missing %s -> %s, diagnostics: %d", use[at:at+8], target, len(report.Gaps()))
 			}
 		})
 	}

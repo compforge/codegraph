@@ -181,6 +181,7 @@ const (
 )
 
 type Diagnostic = pkg.Diagnostic
+type AnalysisRemarks = pkg.AnalysisRemarks
 type DiagnosticCategory = pkg.DiagnosticCategory
 
 const (
@@ -242,6 +243,8 @@ func cloneReport(r BuildReport) BuildReport {
 	r.Analysis.Resolutions = append([]ResolutionCount(nil), r.Analysis.Resolutions...)
 	r.Documents = append([]string(nil), r.Documents...)
 	r.Diagnostics = cloneDiagnostics(r.Diagnostics)
+	r.Remarks.Missed = cloneDiagnostics(r.Remarks.Missed)
+	r.Remarks.Analysis = cloneDiagnostics(r.Remarks.Analysis)
 	return r
 }
 

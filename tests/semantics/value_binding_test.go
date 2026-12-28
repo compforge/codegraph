@@ -59,7 +59,7 @@ export function run(xs: Items, m: Merged, b: Box) {
 		}
 	}
 	if len(want) > 0 {
-		t.Errorf("missing %v, diagnostics %+v", want, report.Diagnostics)
+		t.Errorf("missing %v, diagnostics %+v", want, report.Gaps())
 	}
 }
 
@@ -79,7 +79,7 @@ function cycle() {const x=y, y=x;return x.title}
 		t.Fatal(err)
 	}
 	reasons := map[int]string{}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if (d.Code == "unresolved_reference" || d.Code == "dynamic_reference") && (d.Message == "title" || d.Message == "missing") {
 			reasons[d.Location.Line] = d.Reason
 		}
@@ -141,7 +141,7 @@ export function value(){return {color: 1, [color]: 2, color}}`
 		if len(sites) != 2 || !sites[strings.Index(source, "[color")+1] || !sites[strings.LastIndex(source, "color")] {
 			t.Error(ext, sites)
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Message == "color" {
 				t.Error(d)
 			}
@@ -245,7 +245,7 @@ async function f(items: Array<Item>, groups: Group[], store: Store, pending: Pro
 						}
 					}
 					if count != tc.count {
-						t.Errorf("label targets %d want %d, diagnostics %+v", count, tc.count, report.Diagnostics)
+						t.Errorf("label targets %d want %d, diagnostics %+v", count, tc.count, report.Gaps())
 					}
 				})
 			}
@@ -387,7 +387,7 @@ function cycle(x:A){return x[0].label}
 			delete(expected, at)
 		}
 		if len(expected) > 0 {
-			t.Errorf("%s missing %v, diagnostics %+v", ext, expected, report.Diagnostics)
+			t.Errorf("%s missing %v, diagnostics %+v", ext, expected, report.Gaps())
 		}
 	}
 }
@@ -440,9 +440,9 @@ export function render(rows: Rows, input: Input) {
 			delete(want, site)
 		}
 		if len(want) > 0 {
-			t.Errorf("%s missing %v; gaps %+v", ext, want, report.Diagnostics)
+			t.Errorf("%s missing %v; gaps %+v", ext, want, report.Gaps())
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Message == "save" {
 				t.Errorf("resolved selector still reported: %+v", d)
 			}
@@ -601,7 +601,7 @@ export class Session { public readonly store = (new Cache()) }`)},
 				delete(want, at)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 			rows := query(t, g, "MATCH (:Document {path:'app/use"+ext+"'})-[:depends_on]->(:Document {path:'model/store.ts'}) RETURN 1 AS hit", nil)
 			if len(rows) != 1 {
@@ -709,7 +709,7 @@ export async function read(m: Maybe, c: Catalog | null, i: undefined | /* absent
 				delete(want, at)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}
@@ -734,14 +734,14 @@ function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A |
 		}
 	}
 	reasons := map[string]int{}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Message == "label" {
 			reasons[d.Reason]++
 		}
 	}
 	// Both A | B and "null" | A have known alternatives without a shared label.
 	if reasons["member_not_bound"] != 2 || reasons["receiver_type_unknown"] != 3 {
-		t.Fatalf("expected two missing shared members and three unknown receivers, got %+v", report.Diagnostics)
+		t.Fatalf("expected two missing shared members and three unknown receivers, got %+v", report.Gaps())
 	}
 }
 
@@ -838,7 +838,7 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 				delete(want, at)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}
@@ -895,7 +895,7 @@ register({ run(d) { d.store.save() } })`
 				delete(want, at)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}
@@ -994,7 +994,7 @@ export async function run(instance: Contract) {
 				delete(want, expr)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}
@@ -1133,7 +1133,7 @@ export function run() {
 				t.Fatal(err)
 			}
 			if hasDiagnostic(report, "unsupported_declaration") {
-				t.Fatal(report.Diagnostics)
+				t.Fatal(report.Gaps())
 			}
 			for _, n := range g.Nodes() {
 				if n.Kind == cg.Variable && (n.Name == "outer" || n.Name == "item") {
@@ -1577,7 +1577,7 @@ export function nested() {
 				delete(want, at)
 				checkDependencyEvidence(t, g, edge.ID)
 			}
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				if d.Location.Path == path && (d.Location.Line <= 8 || d.Location.Line == 10) {
 					t.Errorf("%s %s line %d: %s %s", level, path, d.Location.Line, d.Message, d.Reason)
 				}
@@ -1634,7 +1634,7 @@ func checkMemberReads(t *testing.T, model, use, name string, expressions map[str
 			delete(want, at)
 		}
 		if len(want) > 0 {
-			t.Errorf("%s missing %v, diagnostics %+v", level, want, report.Diagnostics)
+			t.Errorf("%s missing %v, diagnostics %+v", level, want, report.Gaps())
 		}
 	}
 }

@@ -110,10 +110,10 @@ func TestPythonDottedImportIdentity(t *testing.T) {
 			t.Errorf("unexpected binding to lib.tools: %+v", edge)
 		}
 	}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Message == "run" && d.Reason == "import_target_unknown" {
 			return
 		}
 	}
-	t.Fatal("missing unresolved namespace member", report.Diagnostics)
+	t.Fatal("missing unresolved namespace member", report.Gaps())
 }

@@ -309,8 +309,8 @@ func Run(){
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, r, err := cg.Build(t.Context(), "literals", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
-			if err != nil || len(r.Diagnostics) > 0 {
-				t.Fatal(err, r.Diagnostics)
+			if err != nil || len(r.Gaps()) > 0 {
+				t.Fatal(err, r.Gaps())
 			}
 			at := func(fragment string) int { return strings.Index(src, fragment) }
 			makeRow := at("func() model.Row")
@@ -391,14 +391,14 @@ func Run(cb func(), list []func(), flag bool){
 		}
 	}
 	var gaps []int
-	for _, d := range r.Diagnostics {
+	for _, d := range r.Gaps() {
 		if d.Code == "dynamic_call" {
 			gaps = append(gaps, d.Location.Line)
 		}
 	}
 	slices.Sort(gaps)
 	if !slices.Equal(gaps, []int{7, 11, 14, 15, 16}) {
-		t.Fatalf("dynamic calls: %v, diagnostics %v", gaps, r.Diagnostics)
+		t.Fatalf("dynamic calls: %v, diagnostics %v", gaps, r.Gaps())
 	}
 }
 
@@ -432,14 +432,14 @@ func Run(cb func()){
 			}
 		}
 		var gaps []int
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Code == "dynamic_call" {
 				gaps = append(gaps, d.Location.StartByte)
 			}
 		}
 		slices.Sort(gaps)
 		if !slices.Equal(gaps, []int{strings.Index(src, "direct()"), strings.Index(src, "saved()")}) {
-			t.Fatalf("%s: dynamic calls %v, diagnostics %v", level, gaps, r.Diagnostics)
+			t.Fatalf("%s: dynamic calls %v, diagnostics %v", level, gaps, r.Gaps())
 		}
 	}
 }

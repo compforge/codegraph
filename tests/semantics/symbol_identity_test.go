@@ -19,7 +19,7 @@ func TestMergedInterfaceAcrossDocuments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				if d.Code == "conflicting_binding" {
 					t.Error(d)
 				}

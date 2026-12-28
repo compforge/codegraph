@@ -70,8 +70,8 @@ func TestPythonEscapedStringGraph(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "def sink():\n    pass\ndef target():\n    pass\ndef entry():\n    text = " + tc.literal + "\n    sink()\n    return target\n"
 			g, report, err := codegraph.Build(context.Background(), "escapes", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
-			if err != nil || len(report.Diagnostics) != 0 {
-				t.Fatalf("build: %v, diagnostics: %+v", err, report.Diagnostics)
+			if err != nil || len(report.Gaps()) != 0 {
+				t.Fatalf("build: %v, diagnostics: %+v", err, report.Gaps())
 			}
 			assertPythonParserGraph(t, g, source, "sink", "sink()")
 		})

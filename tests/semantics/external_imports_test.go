@@ -104,7 +104,7 @@ func TestLocalPackageBoundaries(t *testing.T) {
 		t.Fatal(report)
 	}
 	var missing []string
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "unresolved_import" {
 			missing = append(missing, d.Message)
 		}

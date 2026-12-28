@@ -17,7 +17,7 @@ func TestMultilanguageGraph(t *testing.T) {
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-			if err != nil || len(r.Diagnostics) != 0 {
+			if err != nil || len(r.Gaps()) != 0 {
 				t.Fatal(r, err)
 			}
 			rows := query(t, g, `MATCH (a:Function {name:'entry'})-[r:calls]->(b:Function {name:'work'}) RETURN a,r,b`, nil)
@@ -72,7 +72,7 @@ func TestModuleImportExpansion(t *testing.T) {
 				t.Fatal(r, err)
 			}
 			r, err = g.addDocumentsSync(context.Background(), documents(fs, tc.target)...)
-			if err != nil || len(r.Diagnostics) != 0 {
+			if err != nil || len(r.Gaps()) != 0 {
 				t.Fatal(r, err)
 			}
 			q := `MATCH (a:Document)-[r:imports]->(b:Module)<-[:declares]-(:Document {path:$path}) RETURN a,r,b`
@@ -81,7 +81,7 @@ func TestModuleImportExpansion(t *testing.T) {
 				t.Fatal(rows)
 			}
 			g2, r, err := Build(context.Background(), "rev", documents(fs, tc.entry, tc.target), Options{})
-			if err != nil || len(r.Diagnostics) != 0 || !reflect.DeepEqual(g.Result().Nodes(), g2.Nodes()) || !reflect.DeepEqual(g.Result().Relations(), g2.Relations()) {
+			if err != nil || len(r.Gaps()) != 0 || !reflect.DeepEqual(g.Result().Nodes(), g2.Nodes()) || !reflect.DeepEqual(g.Result().Relations(), g2.Relations()) {
 				t.Fatal(r, err)
 			}
 		})
@@ -99,7 +99,7 @@ func TestModuleUncertainty(t *testing.T) {
 		{"app.ts", "function work(){} function entry(){return function(work: () => void){work()}}"},
 	} {
 		g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-		if err != nil || (len(r.Diagnostics) == 0) || !hasDiagnostic(r, "dynamic_call") {
+		if err != nil || (len(r.Gaps()) == 0) || !hasDiagnostic(r, "dynamic_call") {
 			t.Fatal(r, err)
 		}
 		if len(query(t, g, `MATCH ()-[:calls]->() RETURN 1`, nil)) != 0 {
@@ -111,7 +111,7 @@ func TestModuleUncertainty(t *testing.T) {
 func TestMixedLanguageIsolationAndRollback(t *testing.T) {
 	fs := fstest.MapFS{"a.go": {Data: []byte("package p; func Work(){}; func Entry(){Work()}")}, "a.py": {Data: []byte("def Work():\n    pass\ndef Entry():\n    Work()\n")}}
 	g, r, err := buildTestBuilder(context.Background(), "rev", documents(fs, "a.go", "a.py"), Options{})
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	for _, row := range query(t, g.Result(), `MATCH (a)-[:calls]->(b) RETURN a,b`, nil) {
@@ -145,7 +145,7 @@ func TestModuleDeclarationsAndMarkers(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-			if err != nil || len(r.Diagnostics) != 0 {
+			if err != nil || len(r.Gaps()) != 0 {
 				t.Fatal(r, err)
 			}
 			got := map[string]NodeKind{}
@@ -174,7 +174,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 		"src/lib.js": {Data: []byte("export function run(){}")},
 	}
 	g, r, err := Build(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{})
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	rows := query(t, g, `MATCH (:Document)-[r:imports]->() RETURN r`, nil)
@@ -187,7 +187,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 		}
 	}
 	g, r, err = Build(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{Scope: []string{"src/app.ts"}})
-	if err != nil || (len(r.Diagnostics) == 0) || len(g.Nodes()) != 5 || !hasDiagnostic(r, "out_of_scope") {
+	if err != nil || (len(r.Gaps()) == 0) || len(g.Nodes()) != 5 || !hasDiagnostic(r, "out_of_scope") {
 		t.Fatal(r, err)
 	}
 }
@@ -201,7 +201,7 @@ func TestUnsupportedAndMalformedLanguages(t *testing.T) {
 		{"app.js", "import(target)", "dynamic_import"},
 	} {
 		_, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-		if err != nil || (len(r.Diagnostics) == 0) || !hasDiagnostic(r, tc.code) {
+		if err != nil || (len(r.Gaps()) == 0) || !hasDiagnostic(r, tc.code) {
 			t.Fatal(tc.path, r, err)
 		}
 	}
@@ -286,11 +286,11 @@ func TestSDKPartialCompilation(t *testing.T) {
 					}
 					entry := g.Find(tc.entry, Function, "Entry")
 					if len(entry) != 1 {
-						t.Fatalf("%v missing caller: %+v", level, report.Diagnostics)
+						t.Fatalf("%v missing caller: %+v", level, report.Gaps())
 					}
 					calls := g.RelationsFrom(entry[0].ID, Calls)
 					if len(calls) != i {
-						t.Fatalf("%v expected %d calls, got %+v with %+v", level, i, calls, report.Diagnostics)
+						t.Fatalf("%v expected %d calls, got %+v with %+v", level, i, calls, report.Gaps())
 					}
 					if i == 1 {
 						target, ok := g.Node(calls[0].Target)

@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"io"
+	"iter"
 	"path"
 	"slices"
 	"time"
@@ -21,6 +22,31 @@ import (
 type SemanticIR struct {
 	view  ir.View
 	input publicationInput
+}
+
+// ResolvedUse is a successful semantic use before publication filtering.
+// Origin can identify a builtin or external boundary without a local target.
+type ResolvedUse struct {
+	Resolution
+	Name     string
+	Location Location
+}
+
+// Passed yields resolved uses in one document on demand. Like ResolutionCounts,
+// it counts each use once, excluding structural inheritance clauses.
+// +link=component://docs/build.md#分析备注
+func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
+	return func(yield func(ResolvedUse) bool) {
+		for u := range s.view.Uses(path) {
+			if u.IsHeritage() || u.Status != StatusResolved {
+				continue
+			}
+			name, _, span := s.view.Syntax(path, u.UseSite)
+			if !yield(ResolvedUse{Resolution: u.Resolution, Name: name, Location: emission.Location(s.view.File(path), span)}) {
+				return
+			}
+		}
+	}
 }
 
 // Store the results of classification, never the callbacks or the whole Options.

@@ -159,7 +159,7 @@ func TestFactsImportEvidenceIsSnapshotOwned(t *testing.T) {
 		t.Helper()
 		calls := g.RelationsFrom(g.Find("caller.py", Function, "caller")[0].ID, Calls)
 		if len(calls) != 1 {
-			t.Fatalf("calls: %+v; gaps: %+v", calls, g.Report().Diagnostics)
+			t.Fatalf("calls: %+v; gaps: %+v", calls, g.Report().Gaps())
 		}
 		target, _ := g.Node(calls[0].Target)
 		if target.Location.Path != path || calls[0].Confidence != Speculative {

@@ -71,7 +71,7 @@ func TestDestructuringPropertyDoesNotBindLocalName(t *testing.T) {
 		}
 	}
 	localized := false
-	for _, d := range g.Report().Diagnostics {
+	for _, d := range g.Report().Gaps() {
 		if d.Code == "dynamic_reference" && d.Reason == "dynamic_receiver" && d.Location.StartByte == property {
 			localized = true
 		}
@@ -122,7 +122,7 @@ export function read(key: string, table: Table) { return table[key] }`
 			t.Fatal(err)
 		}
 		at := strings.Index(src, "key")
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Location.StartByte == at {
 				t.Fatalf("%s unexpected diagnostic on index name: %+v", file, d)
 			}

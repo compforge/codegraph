@@ -235,7 +235,7 @@ func TestGraphOutlineCoverage(t *testing.T) {
 			if tc.diagnostic != "" && !hasDiagnostic(report, tc.diagnostic) {
 				t.Fatal(report)
 			}
-			if tc.diagnostic == "" && len(report.Diagnostics) != 0 {
+			if tc.diagnostic == "" && len(report.Gaps()) != 0 {
 				t.Fatal(report)
 			}
 		})

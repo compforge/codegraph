@@ -73,7 +73,7 @@ confidence = "constrained"
   重复的写法可拆到不同函数。若必须保留在同一函数中，可在 [tests/semantics](../../tests/semantics/typescript_filtering_test.go) 补充逐位置断言。
   `targets = []` 断言此处没有目标，见 [implements](../../tests/cases/testdata/typescript/calls/implements/)。
 - 可选的 `basis` 要求每条命中关系恰有一条对应依据，`confidence` 检查关系的置信度。见 [Go 方法值](../../tests/cases/testdata/go/calls/method-values/)。
-- 顶层 `diagnostics` 列出完整诊断代码，顺序无关，保留重复次数。空数组要求没有诊断，省略则不检查。见[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)。
+- 顶层 `diagnostics`、`missed`、`analysis` 分别断言诊断、未完成的绑定和已知分析边界。设置任一项即检查三组完整代码，未列出的组应为空。顺序无关，保留重复次数。全部省略则跳过检查。对照[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)和[动态接收者](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)。
 - `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。
 
 每个案例还会自动检查能定位到两端源码的直接依赖。跨文件时，文件依赖必须包含原始关系 ID；
