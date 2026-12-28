@@ -626,3 +626,35 @@ export function store(cache: Map<string, Group>, key: string) {
 }`
 	checkMemberReads(t, model, use, "entries", nil, cg.Constrained)
 }
+
+// +case=Only a checked update of the same binding preserves the field
+// declaration. A replacement, incompatible value or optional key does not.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestSpreadUpdateReads(t *testing.T) {
+	const model = `export interface Entry { labels: string[]; note?: string }`
+	const use = `import type { Entry } from "./model"
+export async function read(load: () => Promise<Entry | undefined>, other: Entry, change: boolean, value: any) {
+  let entry = await load()
+  if (!entry) return
+  if (change) entry = { ...entry, labels: ["new"], note: "updated" }
+  const labels = entry.labels
+  const note = entry.note
+
+  let copy = await load()
+  if (!copy) return
+  if (change) copy = { ...other, labels: [] }
+  const replaced = copy.labels
+
+  let invalid = await load()
+  if (!invalid) return
+  if (change) invalid = { ...invalid, labels: 42 }
+  const incompatible = invalid.labels
+
+  let dynamic = await load()
+  if (!dynamic) return
+  if (change) dynamic = { ...dynamic, labels: value }
+  const unchecked = dynamic.labels
+}`
+	checkMemberReads(t, model, use, "labels", map[string]string{"entry.labels": "Entry.labels"}, cg.Constrained)
+	checkMemberReads(t, model, use, "note", nil, cg.Constrained)
+}

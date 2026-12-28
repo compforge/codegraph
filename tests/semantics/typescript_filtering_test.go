@@ -235,3 +235,25 @@ export function display(page: Page) {
 	checkMemberReads(t, model, use, "title", map[string]string{"page.title": "Full.title", "fallback = page.title": "Empty.title"}, cg.Constrained)
 	checkMemberReads(t, model, use, "save", nil, cg.Constrained)
 }
+
+// +case=Optional guards from a previous iteration do not apply to
+// a fresh binding. Writes through aliases in this iteration still do.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestIterationFieldGuards(t *testing.T) {
+	const model = `interface Item { label?: string }
+export type Entry = Item & (
+  { kind: "file"; path?: never } | { kind: "file"; path: string } | { kind: "other" }
+)`
+	const use = `import type { Entry } from "./model"
+export function read(items: readonly Entry[]) {
+  for (const entry of items) {
+    if (entry.kind !== "file") continue
+    const before = entry.label
+    const alias = entry
+    alias.kind = "other"
+    const after = entry.label
+    if (entry.path?.length) break
+  }
+}`
+	checkMemberReads(t, model, use, "label", map[string]string{"before = entry.label": "Item.label"}, cg.Constrained)
+}

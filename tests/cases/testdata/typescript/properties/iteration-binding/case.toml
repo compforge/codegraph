@@ -1,0 +1,15 @@
+description = "A guard on the previous iteration cannot invalidate a fresh binding"
+diagnostics = []
+
+[[documents]]
+source = "app/main.ts"
+target = "model/entry.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 14
+propertyTargets = 3

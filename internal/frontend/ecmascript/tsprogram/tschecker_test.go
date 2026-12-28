@@ -305,3 +305,27 @@ function message(input: Response) {
 		})
 	}
 }
+
+// +case=The optional guard in the skipped branch can only reach this
+// read through the loop's next binding.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestIterationBinding(t *testing.T) {
+	const src = `interface Entry { kind: "entry"; label: string }
+interface Stop { kind: "stop"; done?: boolean }
+function collect(rows: (Stop | Entry)[]) {
+  for (const row of rows) {
+    if (row.kind === "stop") {
+      if (row.done) break
+      continue
+    }
+    row.label
+  }
+}`
+	at := strings.Index(src, "row.label")
+	site := pkg.MemberSite{Path: "app.ts", Name: "label", ReceiverStartByte: at, ReceiverEndByte: at + 3, StartByte: at + 4, EndByte: at + 9}
+	b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
+	got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+	if err != nil || got[site].Member.StartByte != strings.Index(src, "label") {
+		t.Fatalf("got %v, err %v", got, err)
+	}
+}

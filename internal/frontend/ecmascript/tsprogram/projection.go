@@ -89,6 +89,70 @@ type projectedRead struct {
 	requireAgreement bool
 }
 
+// +spec=A spread update can change the stored value while preserving
+// the required field read from the same local. Keep each operand's own
+// factory evidence and require an independent origin for the declaration.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func (read projectedRead) unifyUpdates(c *checker.Checker, name string, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType) bool {
+	if read.narrowed == nil || !ast.IsIdentifier(recv) {
+		return false
+	}
+	field := c.GetPropertyOfType(read.narrowed, name)
+	if !declaredField(field) || field.Flags()&ast.SymbolFlagsOptional != 0 || !ast.IsPropertySignatureDeclaration(field.Declarations()[0]) {
+		return false
+	}
+	member := sourceName(field.Declarations()[0])
+	local := uniqueValueDeclaration(c.GetSymbolAtLocation(recv))
+	if member.Path == "" || local == nil || !ast.IsVariableDeclaration(local) {
+		return false
+	}
+	original := false
+	for i, proof := range proofs {
+		if proof.Member == member {
+			original = true
+			continue
+		}
+		if !read.checkedUpdate(c, local, positions[inputs[i].Operand], name) {
+			return false
+		}
+		proofs[i].Member = member
+	}
+	return original
+}
+
+func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node, name string) bool {
+	if !ast.IsObjectLiteralExpression(obj) || !ast.IsAssignmentExpression(obj.Parent, true) || obj.Parent.AsBinaryExpression().Right != obj {
+		return false
+	}
+	sameLocal := func(n *ast.Node) bool {
+		return ast.IsIdentifier(n) && uniqueValueDeclaration(c.GetSymbolAtLocation(n)) == local
+	}
+	props := obj.Properties()
+	if !sameLocal(obj.Parent.AsBinaryExpression().Left) || len(props) == 0 || !ast.IsSpreadAssignment(props[0]) {
+		return false
+	}
+	base := ast.SkipParentheses(props[0].Expression())
+	if !sameLocal(base) || c.GetTypeAtLocation(base) != read.narrowed {
+		return false
+	}
+	target := c.GetContextualType(obj, checker.ContextFlagsNone)
+	actual := c.GetTypeAtLocation(obj)
+	if target == nil || c.GetNonNullableType(target) != read.narrowed || !c.IsTypeAssignableTo(actual, read.narrowed) {
+		return false
+	}
+	field := c.GetPropertyOfType(actual, name)
+	if field == nil || len(field.Declarations()) != 1 {
+		return false
+	}
+	d := field.Declarations()[0]
+	if d.Parent != obj || !ast.IsPropertyAssignment(d) && !ast.IsShorthandPropertyAssignment(d) {
+		return false
+	}
+	value := c.GetTypeOfPropertyOfType(actual, name)
+	return value != nil && value.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) == 0 &&
+		len(c.GetCallSignatures(value)) == 0 && len(c.GetConstructSignatures(value)) == 0
+}
+
 // +spec=Resolve an actual reaching operand at its own location. Its member
 // must have one admitted declaration. A bare signature never proves a call.
 // +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
