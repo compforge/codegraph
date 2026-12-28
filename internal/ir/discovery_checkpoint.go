@@ -78,7 +78,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			return fmt.Errorf("%s: missing dependency inputs", path)
 		}
 		d := fileInputRecord{
-			Values: checkpointValues(f.Values), Functions: g.Flow[path].Functions, Reaching: g.Index.Reaching[path],
+			Values: checkpointValues(f.Values), Functions: g.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
 			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
@@ -230,7 +230,9 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	}
 	f.Values = d.Values
 	g.Scope.Files[f.Path] = f
-	g.Flow[f.Path] = ControlFlow{Functions: d.Functions}
+	if d.Functions != nil {
+		g.FunctionSummaries[f.Path] = d.Functions
+	}
 	g.Index.Reaching[f.Path] = d.Reaching
 	for at, r := range d.Selections {
 		if !inSource(at, f.Source) {

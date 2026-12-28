@@ -613,7 +613,7 @@ func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 			return callbackSource{}, nil
 		}
 	}
-	summary := r.graph.Flow[ref.Path].Functions[name]
+	summary := r.graph.FunctionSummaries[ref.Path][name]
 	if summary.Async || len(summary.Returns) == 0 {
 		return callbackSource{}, nil
 	}

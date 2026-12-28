@@ -88,11 +88,17 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 
 ## 事实的生命周期
 
+例如工厂返回回调时，调用者需要知道哪些返回表达式可达、是否存在无值出口。
+`FunctionSummaries` 用文档和声明位置标识函数，保留这些结论。完整 CFG、守卫和表达式缓存
+在进入调用解析前释放。直接构建和检查点恢复共用这个边界，释放缓存不重置已经消耗的分析步数。
+
 | 持有者 | 保存的内容 | 复用边界 |
 |---|---|---|
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
-| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 BuildScope、分析计划、控制流、类型推导和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 BuildScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.Preparation`](../../internal/ir/graph.go) | 局部 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
+| [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
 | [`ir.CallInputs`](../../internal/ir/call_plan.go) | 编译单元的调用操作序列、检查器证据与模块操作数 | 可以跨检查点，完成分析后释放 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |

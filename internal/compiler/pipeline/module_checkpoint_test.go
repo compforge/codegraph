@@ -49,6 +49,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
 		t.Fatal("call resolution retained an adapter environment or changed the input scope")
 	}
+	if g.Flow != nil || g.Conditions != nil || g.Narrowed != nil || g.MemberUses != nil || len(g.FunctionSummaries["impl.ts"]) == 0 {
+		t.Fatal("expected only prepared function summaries after language analysis")
+	}
 	var data bytes.Buffer
 	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&data)); err != nil {
 		t.Fatal(err)
@@ -58,6 +61,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		r, err := ir.DecodeCheckpoint(ctx, gob.NewDecoder(bytes.NewReader(data.Bytes())), input.Plan, limits)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if r.Flow != nil || len(r.FunctionSummaries["impl.ts"]) == 0 {
+			t.Fatal("restored CFG or missing function summaries")
 		}
 		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {
 			t.Fatal("restored an adapter environment")
@@ -117,7 +123,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	}
 	changed := restore(cfg.Limits)
 	clear(changed.CallInputs.Modules.Objects["impl.ts"].Setters)
-	clear(changed.Flow["impl.ts"].Functions)
+	clear(changed.FunctionSummaries["impl.ts"])
 	clear(changed.CallInputs.Modules.Names)
 	delete(want, "use.py:Child()")
 	delete(want, "use.js:box.run()")

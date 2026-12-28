@@ -843,7 +843,7 @@ export function unused() { return new Item() }`
 		}
 		switch step.name {
 		case "control flow":
-			summary := c.Flow["factory.ts"].Functions[load]
+			summary := c.FunctionSummaries["factory.ts"][load]
 			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)
 			}
