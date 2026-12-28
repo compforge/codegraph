@@ -42,6 +42,9 @@ func TestMemberQueries(t *testing.T) {
 				Resolve: func(_ context.Context, _ *ir.Graph, q extension.MemberQuery, _ int) error {
 					for _, site := range q.Sites {
 						names = append(names, site.Name)
+						if site.Name == "save" && q.PropertyUses[site] != ir.CallTargetUse {
+							t.Fatal("callee query lost the distinction between a reference and dispatch")
+						}
 						standalone := q.PropertyUses[site] == pkg.Reads
 						if site.Name == "item" && standalone == tc.demand {
 							t.Fatal("operand and standalone read must stay distinct")

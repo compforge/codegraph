@@ -78,7 +78,7 @@ func collectMembers(ctx context.Context, g *ir.Graph, q *extension.MemberQuery) 
 				switch use := ref.UseKind(); use {
 				case ir.NameUse, pkg.Reads:
 					q.PropertyUses[site] = pkg.Reads
-				case pkg.Writes, ir.ReadWriteUse:
+				case pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse:
 					q.PropertyUses[site] = use
 				}
 			}

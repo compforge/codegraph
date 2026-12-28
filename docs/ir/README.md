@@ -366,8 +366,8 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 到修饰器目标的绑定证据，只供内部使用。`Occurrence.Kind` 保留 `pkg.Decorates`，便于后端从应用位置分别生成
 [修饰关系与目标绑定](../backend/relations.md#源码使用与目标绑定)。
 
-对于联合类型中有多个来源的非调用属性，`Graph.PropertyReferences` 单独保留各分量经 SDK 验证的声明。
-[引用绑定](../../internal/compiler/analysis/module/references.go)只在该位置没有直接选择时用它解析属性读写。
+`Graph.PropertyReferences` 单独保留经 SDK 验证的属性或方法声明，包括联合类型的多个属性来源。
+[引用绑定](../../internal/compiler/analysis/module/references.go)只在该位置没有直接选择时用它解析属性读写，包括[被调用成员的读取](../frontend/typescript.md#被调用成员的声明)。
 已有的空选择仍然有效。调用分派不能从这份记录推断运行时目标。
 
 `ir.Selection` 表达一次成员选择的结果。[后端的 Selection](../backend/README.md#selection) 决定哪些实体在公共图中可见。

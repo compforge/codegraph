@@ -339,8 +339,16 @@ Frontend 通过 SDK 的 `MappedType.ResolveComponents` 检查映射类型的键�
 联合和交叉类型中的每个映射分支都要满足检查。若 `Pick<JobSpec<T>, K>` 的 `K` 仍是未确定的类型参数，
 即使 `K extends keyof JobSpec<T>`，也无法证明 `name` 一定保留。别名、转义字面量和局部同名声明由 checker 解析。
 
-读取可选方法 `job.render` 可以指向它的签名。仅凭签名无法确定实际调用的函数，
-尤其是调用方传入了具体实现时。方法读取与调用分别取证。
+### 被调用成员的声明
+
+`runner.setup?.()` 先读取 `setup`，再根据它的值决定是否调用。[可选成员案例](../../tests/cases/testdata/typescript/calls/optional-members/)
+同时覆盖方法签名 `setup?(): void` 和函数属性 `notify?: () => void`。两者都能为成员名提供 `constrained` 的
+`reads` 边。只有 `any` 接收者时，仓内同名成员无法提供这种证据。
+
+[成员查询](../../internal/compiler/analysis/inference/queries.go)保留 `CallTargetUse` 角色。
+默认 checker 在[查找属性声明](../../internal/frontend/ecmascript/tsprogram/tscall_properties.go)时按读取核对这个位置。
+结果写入 `PropertyReferences`，与分派使用的 `Selections` 分开。
+若只有可选声明，调用保留 `dynamic_call` 分析备注。只有独立证据能确定调用目标时才生成 `calls`。
 
 ### 类型断言与上下文
 
