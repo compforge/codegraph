@@ -56,8 +56,8 @@ func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (exten
 			if a.Prepare != nil {
 				a.Prepare(&scope, unit.Paths)
 			}
-			if a.Passes != nil {
-				units[i].Passes = a.Passes()
+			if a.Pipeline != nil {
+				units[i].Pipeline = a.Pipeline()
 			}
 		}
 	}

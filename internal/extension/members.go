@@ -7,18 +7,18 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// MemberProvider contributes proofs during inference, before reference
+// MemberResolver contributes proofs during inference, before reference
 // binding. The adapter declares whether it can use intermediate selectors
 // in this component. The compiler decides which selectors are necessary.
 // +link=component://docs/extension/README.md
-type MemberProvider struct {
+type MemberResolver struct {
 	NeedsOperands func(pkg.Component) bool
 	Resolve       func(context.Context, *ir.Graph, MemberQuery, int) error
 }
 
 // MemberQuery describes missing proofs for one component. Paths are its
 // owned documents. Imported declarations may come from the wider build.
-// A provider can also contribute method contracts and names in the same
+// A resolver can also contribute method contracts and names in the same
 // batch, even when all member selections are already known.
 type MemberQuery struct {
 	Component    pkg.Component

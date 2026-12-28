@@ -57,7 +57,7 @@ func (c *compilation) prepareDiscovery(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			c.DiscoveryFor(path).Rules = unit.Passes.DiscoveryRules
+			c.DiscoveryFor(path).Rules = unit.Pipeline.DiscoveryRules
 		}
 	}
 	return dependency.PrepareDiscovery(ctx, c.Graph)

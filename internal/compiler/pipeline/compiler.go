@@ -41,7 +41,7 @@ func (a Config) start(input extension.Input) *compilation {
 	c.Index.PreallocateEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
 		for _, u := range c.units {
-			c.CallInputs.Plans = append(c.CallInputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Passes.Calls})
+			c.CallInputs.Plans = append(c.CallInputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
 		}
 	}
 	return c

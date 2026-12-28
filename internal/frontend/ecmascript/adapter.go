@@ -92,24 +92,24 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 
-func Passes() extension.Plan {
+func Pipeline() extension.Pipeline {
 	rules := module.Rules{Policy: Adapter{}}
-	return extension.Plan{
-		Prepare: []extension.Step{
+	return extension.Pipeline{
+		Prepare: []extension.Pass{
 			{Name: "module targets", Run: rules.ModuleTargets},
 			{Name: "exports", Run: exports},
 		},
-		Link: []extension.Step{
+		Link: []extension.Pass{
 			{Name: "imports", Run: rules.Imports},
 			{Name: "heritage", Run: heritage(rules)},
 		},
-		Bind: []extension.Step{
+		Bind: []extension.Pass{
 			{Name: "object operands", Run: objectOperands},
 			{Name: "names", Run: rules.Names},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},
 		},
-		PrepareCalls: []extension.Step{
+		PrepareCalls: []extension.Pass{
 			{Name: "control flow", Run: lowerValueFlow},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "receiver operands", Run: rules.PrepareCalls},
@@ -128,8 +128,8 @@ func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int)
 	return flow.FindReachingDefinitions(ctx, g, paths, limit)
 }
 
-func inferMembers(rules module.Rules) extension.Func {
-	return inference.QueryMembers(extension.MemberProvider{
+func inferMembers(rules module.Rules) extension.PassFunc {
+	return inference.QueryMembers(extension.MemberResolver{
 		// Only the built-in checker models intermediate receiver projections.
 		NeedsOperands: func(c pkg.Component) bool { return c.TypeScriptProvider == nil },
 		Resolve: func(ctx context.Context, g *ir.Graph, query extension.MemberQuery, limit int) error {

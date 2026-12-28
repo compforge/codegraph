@@ -271,7 +271,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 }
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
-func TestLanguagePassPlans(t *testing.T) {
+func TestLanguagePipelines(t *testing.T) {
 	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
 	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "control flow", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
@@ -284,15 +284,15 @@ func TestLanguagePassPlans(t *testing.T) {
 	} {
 		input, _ := frontend.Prepare(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}), ir.AnalysisPlan{})
 		c := Config{}.start(input)
-		plan := c.units[0].Passes
+		pipeline := c.units[0].Pipeline
 		var got []string
-		for _, steps := range [][]extension.Step{plan.Prepare, plan.Link, plan.Bind, plan.PrepareCalls, callSteps(plan.Calls)} {
-			for _, step := range steps {
-				got = append(got, step.Name)
+		for _, passes := range [][]extension.Pass{pipeline.Prepare, pipeline.Link, pipeline.Bind, pipeline.PrepareCalls, callPasses(pipeline.Calls)} {
+			for _, pass := range passes {
+				got = append(got, pass.Name)
 			}
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("%s steps %v, want %v", lang, got, want)
+			t.Errorf("%s passes %v, want %v", lang, got, want)
 		}
 	}
 }
