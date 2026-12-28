@@ -8,7 +8,7 @@ import (
 )
 
 // +case=One imported type use resolves to both declaration sites and reads a property from each.
-// +link=component://docs/compiler/ir.md#声明与符号身份
+// +link=component://docs/ir/README.md#声明与符号身份
 func TestMergedInterfaceAcrossDocuments(t *testing.T) {
 	const model = "export interface Item { title:string }\nexport interface Item { id:number }"
 	const app = "import {Item} from '../model/item'\nexport function run(v:Item){return [v.title,v.id]}"

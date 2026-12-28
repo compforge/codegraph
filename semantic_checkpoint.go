@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 const checkpointMagic = "CodeGraph Before Call Resolution\x00\x04"
@@ -20,7 +20,7 @@ type checkpointHeader struct {
 // WriteSemanticCheckpoint prepares O1 or O2 inputs for call resolution and writes
 // a trusted, source-bearing checkpoint. Discard partial output on error.
 // +spec=Call resolution, discovery and all later passes run only on resume.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, documents []Document, opts Options) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -43,7 +43,7 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 // ResumeSemanticIR finishes one trusted checkpoint without reading workspace
 // files or invoking language adapters. Encode the result for later publication.
 // +spec=Resuming uses the original plan, evidence and remaining analysis budgets.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

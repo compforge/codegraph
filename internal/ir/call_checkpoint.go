@@ -10,7 +10,7 @@ import (
 // resolutionRecord contains operands that may cross document boundaries.
 // +spec=Only explicit hierarchy clauses participate in lookup. Contract
 // edges added later by binding are not bases, even if they also say implements.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 type resolutionRecord struct {
 	CallInputs
 	Clauses                      map[Ref][]int

@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (c *checker) methodSet(t types.Type) *types.MethodSet {

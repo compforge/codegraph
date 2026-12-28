@@ -4,7 +4,7 @@ import (
 	"go/types"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type interfaceAssignment struct{ actual, parameter ir.DispatchTypeID }

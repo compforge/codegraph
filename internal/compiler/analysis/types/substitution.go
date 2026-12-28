@@ -4,7 +4,7 @@ package types
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Read an argument at its application site, then interpret it under

@@ -8,8 +8,8 @@ import (
 	"github.com/tamnd/gopy/parser/lexer"
 	"github.com/tamnd/gopy/token"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Gopy counts bytes in its normalized buffer. All published spans

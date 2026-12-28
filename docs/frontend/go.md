@@ -18,7 +18,7 @@ func Use(q lib.Queue) {
 ## SDK 能回答什么
 
 [单文件提取](../../internal/frontend/golang/extractor.go)用 `go/parser` 和 `go/ast` 确定声明、表达式形状和词法位置。
-`token.Pos` 只在相应的 `FileSet` 里有意义，写入 [IR](../compiler/ir.md) 前要换成原始文档内的字节范围。
+`token.Pos` 只在相应的 `FileSet` 里有意义，写入 [IR](../ir/README.md) 前要换成原始文档内的字节范围。
 看到 `q.Send` 可以记录选择器和接收者，单看这个语法节点还无法区分字段、方法值和方法表达式。
 
 [包级检查器](../../internal/frontend/golang/checker.go)为本轮编译创建自己的 `FileSet` 和包视图。
@@ -26,7 +26,7 @@ func Use(q lib.Queue) {
 例如 `q.Send` 绑定了接收者，`lib.Queue.Send` 需要将接收者作为显式实参传入。
 两者的函数类型不同，方法声明身份相同。
 
-## 如何转换为 Compiler IR
+## 如何转换为 Semantic IR
 
 | 来源 | IR 中保留的事实 | 仍待回答的问题 |
 |---|---|---|
@@ -37,6 +37,22 @@ func Use(q lib.Queue) {
 
 CodeGraph 在包导入器里执行输入边界。只有本轮已接纳且唯一匹配的生产包能满足导入。测试包视图可以包含测试文件，
 其他包导入它时仍只看到生产声明。这样，补入一个同包文件可以改变绑定，单文件缓存中的旧事实仍可复用。
+
+## 解码目标与字段
+
+```go
+type User struct { ID int }
+
+func read(raw []byte) int {
+    var u User
+    if err := json.Unmarshal(raw, &u); err != nil { return 0 }
+    return u.ID
+}
+```
+
+`u.ID` 的声明证据来自 `var u User`。即使缺少 `encoding/json` 的声明，字段读取也可以绑定到 `User.ID`。
+换成 `var obj map[string]any` 和 `obj["ID"]`，这里读的是键。键名和字段同名无法证明它们共享一个声明。
+是否收到 ID、解码是否成功都留给运行时。
 
 ## 如何参与 Pipeline
 

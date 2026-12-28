@@ -1,6 +1,6 @@
 # Backend · 从语义事实生成图
 
-[图后端](../../internal/backend)通过 `ir.View` 读取本轮[语义索引](../compiler/ir.md#共享索引)，生成带源码证据的节点、关系和诊断。
+[图后端](../../internal/backend)通过 `ir.View` 读取本轮[语义索引](../ir/README.md#共享索引)，生成带源码证据的节点、关系和诊断。
 [语义分析](../compiler/analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
 
 | 专题 | 核心问题 |
@@ -12,7 +12,7 @@
 
 ## 图生成与准入
 
-[构建协调器](../../compilation.go)在 [Pipeline](../compiler/pipeline.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
+[构建协调器](../../engine.go)在 [Pipeline](../compiler/pipeline.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
 
 1. [Selection](../../internal/backend/selection) 按准入策略选择实体，保留所需的跨文件依赖端点，并确定初始化依赖的发布来源。
 2. [Emission](../../internal/backend/emission) 根据入选实体和依赖归属生成公共 ID、节点、关系与证据。
@@ -83,7 +83,7 @@ run → send                 calls               calls
 
 ## 索引与发布
 
-[构建协调器](../../compilation.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Builder 一次发布。
+[构建协调器](../../engine.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Builder 一次发布。
 [Graph Store](../../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
 
 回到 [`item.save()`](../compiler/README.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，

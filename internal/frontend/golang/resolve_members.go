@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A selector may implicitly take the address of a variable or follow a pointer

@@ -4,7 +4,7 @@ import (
 	"context"
 	"go/types"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Go preserves the position of every result, including unsupported slots.

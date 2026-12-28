@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Interface and class heritage supply the same argument to inference through their bound extends edges.

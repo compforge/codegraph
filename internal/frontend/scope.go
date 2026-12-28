@@ -4,21 +4,21 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend/adapters"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Registry func(string) adapters.Adapter
 
-func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
+func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 	return Registry(Lookup).Prepare(scope, plan)
 }
 
 // +spec=Group dialects once. Apply every project configuration before
 // preparing any binding environment, independently of unit name order.
 // +link=component://docs/frontend/README.md
-func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.Input, []ir.Gap) {
+func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 	groups := map[string][]string{}
 	// Resolve each dialect and its compiler once for this snapshot.
 	adaptersByName := map[string]adapters.Adapter{}
@@ -40,14 +40,14 @@ func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.
 	}
 
 	var gaps []ir.Gap
-	var units []pass.Unit
+	var units []extension.Unit
 	for _, name := range slices.Sorted(maps.Keys(groups)) {
 		a := adapterFor(name)
 		paths := groups[name]
 		if a.Configure != nil {
 			gaps = append(gaps, a.Configure(&scope, paths)...)
 		}
-		units = append(units, pass.Unit{Name: name, Paths: paths, Organizer: a.Organizer})
+		units = append(units, extension.Unit{Name: name, Paths: paths, Organizer: a.Organizer})
 	}
 	if !plan.StructureOnly {
 		scope.Resolution.External = make(map[string]ir.ExternalUses)
@@ -61,5 +61,5 @@ func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (pass.
 			}
 		}
 	}
-	return pass.Input{Scope: scope, Plan: plan, Units: units}, gaps
+	return extension.Input{Scope: scope, Plan: plan, Units: units}, gaps
 }

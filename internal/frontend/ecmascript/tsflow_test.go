@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Inline callback results use the actual exits even without an

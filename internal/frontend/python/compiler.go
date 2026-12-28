@@ -5,7 +5,7 @@ import (
 	"github.com/tamnd/gopy/future"
 	"github.com/tamnd/gopy/symtable"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Gopy keys blocks by AST node identity. Keep that mapping private to

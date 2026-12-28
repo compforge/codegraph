@@ -3,8 +3,7 @@
 English | [简体中文](README.zh-CN.md)
 
 CodeGraph is a multilingual static semantic analyzer for Go applications. It compiles a source snapshot into a queryable dependency graph.
-The [frontend](docs/frontend/README.md) extracts reusable facts from each document. Languages share a graph-based [Semantic IR](docs/compiler/ir.md) and a default [semantic analysis pipeline](docs/compiler/pipeline.md#编译顺序). Adapters register the passes they participate in
-and supply language-specific rules. The [analysis level](docs/compiler/pipeline.md#分析目标与执行计划) determines how far to refine the facts.
+The [frontend](docs/frontend/README.md) extracts reusable facts from each document. Languages share a graph-based [Semantic IR](docs/ir/README.md) and a default [semantic analysis pipeline](docs/compiler/pipeline.md#编译顺序). The [engine](docs/engine.md) coordinates each build. Adapters register [extensions](docs/extension/README.md) for language rules and on-demand queries. The [analysis level](docs/compiler/pipeline.md#分析目标与执行计划) determines how far to refine the facts.
 [Semantic analysis](docs/compiler/analysis.md#依赖发现与细化) derives dependencies from bindings and their roles. The [backend](docs/backend/README.md) reads the results through a read-only view, selects entities and emits graph nodes and relations with source evidence.
 Supply all or part of a snapshot and query the result at symbol, document and directory levels.
 
@@ -168,5 +167,5 @@ The topic guides are in Chinese.
 | Check language coverage or configure file references for a library | [Languages](docs/frontend/README.md) · [Resources](docs/resources.md) |
 | Trace a method call | [Compiler overview](docs/compiler/README.md) · [Frontend](docs/frontend/README.md) · [Semantic analysis](docs/compiler/analysis.md) · [Backend](docs/backend/README.md) |
 | Trace SDK facts through the compiler IR and pipeline | [Go](docs/frontend/go.md) · [Python](docs/frontend/python.md) · [JavaScript](docs/frontend/javascript.md) · [TypeScript](docs/frontend/typescript.md) · [TSX](docs/frontend/tsx.md) |
-| Add a pass or a language adapter | [IR](docs/compiler/ir.md) · [Passes and pipeline](docs/compiler/pipeline.md) · [Language adapters](docs/frontend/README.md#语言接入) · [Contributor guide](AGENTS.md) |
+| Add a pass or a language adapter | [IR](docs/ir/README.md) · [Passes and pipeline](docs/compiler/pipeline.md) · [Language adapters](docs/frontend/README.md#语言接入) · [Contributor guide](AGENTS.md) |
 | Check language behavior and cross-file dependencies | [Verification strategy](docs/verifier/README.md) · [Cases](docs/verifier/cases.md) · [Corpus](docs/verifier/corpus.md) |

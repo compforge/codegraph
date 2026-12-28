@@ -7,8 +7,8 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // AdmissionPolicy separates material selection from graph publication. NodeKinds

@@ -14,12 +14,12 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=A process with only the analyzed artifact reconstructs the original
 // publication, source queries and all three levels, without running a parser.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func TestSemanticIRRoundTrip(t *testing.T) {
 	if stage := os.Getenv("CODEGRAPH_IR_CHILD"); stage != "" {
 		parseObserver = func(name string) { t.Errorf("unexpected parse of %s", name) }
@@ -293,7 +293,7 @@ func TestSemanticIRErrors(t *testing.T) {
 
 // +case=Failed parses retain their diagnostics without consuming admission
 // capacity, even when earlier documents have already exhausted the budget.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func TestSemanticIRAdmission(t *testing.T) {
 	good := Document{Path: "a.go", Content: []byte("package a\nfunc Work() {}\n")}
 	bad := Document{Path: "bad.ts", Content: []byte("function {")}

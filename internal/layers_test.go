@@ -17,7 +17,7 @@ import (
 // +spec=The analysis pipeline finishes all dependency proofs before the backend runs.
 // +link=component://AGENTS.md#模型与职责
 func TestSemanticLayers(t *testing.T) {
-	for _, dir := range []string{"frontend", "compiler", "backend"} {
+	for _, dir := range []string{"frontend", "ir", "extension", "compiler", "backend"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -55,7 +55,8 @@ func checkImports(t *testing.T, path, from string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (strings.HasPrefix(from, "compiler/") || strings.HasPrefix(from, "backend/")) && languageSDK(name) {
+		layer, _, _ := strings.Cut(from, "/")
+		if (layer == "ir" || layer == "extension" || layer == "compiler" || layer == "backend") && languageSDK(name) {
 			t.Errorf("%s imports language SDK %s outside the frontend", path, name)
 		}
 		if dep, ok := strings.CutPrefix(name, root); ok && !permittedImport(from, dep) {
@@ -71,24 +72,25 @@ func languageSDK(name string) bool {
 }
 
 func permittedImport(from, dep string) bool {
-	if dep == "compiler/ir" || from == dep {
+	if dep == "ir" || from == dep {
 		return true
+	}
+	if dep == "extension" {
+		return from == "frontend" || strings.HasPrefix(from, "frontend/") || from == "compiler/pipeline" || from == "compiler/analysis/inference"
 	}
 	analysis := strings.HasPrefix(dep, "compiler/analysis/")
 	switch from {
 	case ".":
 		return dep == "frontend" || dep == "compiler/pipeline" || strings.HasPrefix(dep, "backend/") || dep == "graphstore" || dep == "community"
 	case "frontend":
-		return strings.HasPrefix(dep, "frontend/") || dep == "compiler/pass"
-	case "frontend/adapters":
-		return dep == "compiler/pass"
+		return strings.HasPrefix(dep, "frontend/")
 	case "frontend/golang", "frontend/python", "frontend/ecmascript", "frontend/project":
 		if from == "frontend/ecmascript" && (dep == "frontend/ecmascript/tsprogram" || dep == "frontend/project") {
 			return true
 		}
-		return dep == "frontend/adapters" || dep == "frontend/syntax" || dep == "compiler/pass" || analysis
+		return dep == "frontend/adapters" || dep == "frontend/syntax" || analysis
 	case "compiler/pipeline":
-		return dep == "compiler/pass" || analysis
+		return analysis
 	case "backend/emission":
 		return dep == "backend/selection"
 	}

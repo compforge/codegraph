@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // +spec=Directives apply to the entire block. A named expression binds outside all enclosing comprehensions, up to the first function or module.
 // +why=An enclosing binding may follow the nested function that names it.

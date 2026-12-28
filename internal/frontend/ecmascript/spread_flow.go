@@ -6,7 +6,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 

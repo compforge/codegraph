@@ -3,7 +3,7 @@ package modulecall
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func newCallableResolver(ctx context.Context, g *ir.Graph) callableResolver {

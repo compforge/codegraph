@@ -1,6 +1,6 @@
 package modulecall
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // +spec=Only the exact application of a synchronous single-store function
 // supplies a definite write. Preserve the receiver and value as evaluated

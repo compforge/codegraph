@@ -12,7 +12,7 @@ import (
 
 // +case=Reject incomplete discovery tables before any pass can index the
 // wrong syntax table or silently drop a dependency.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointDiscoveryInputs(t *testing.T) {
 	const path = "types.ts"
 	target := DeclarationRef(path, 0)
@@ -95,7 +95,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 
 // +case=Each document occurs once in the ordered program. Bad operands,
 // spent work and a precomputed result are rejected at the boundary.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointCallPlan(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = nil

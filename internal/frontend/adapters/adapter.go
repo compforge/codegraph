@@ -5,8 +5,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Extractor owns parsing a document. Only detached single-file facts may escape.
@@ -21,14 +21,14 @@ type Capability struct {
 }
 type Adapter struct {
 	Extractor Extractor
-	Organizer pass.Organizer
+	Organizer extension.Organizer
 	// Configure contributes project metadata even at O0. Prepare runs once
 	// per active unit with the complete snapshot and its owned paths.
 	Configure func(*ir.BuildScope, []string) []ir.Gap
 	Prepare   func(*ir.BuildScope, []string)
 	// Passes supplies optional snapshot analyses. Extraction and structure-only
 	// builds need no analysis state.
-	Passes func() pass.Plan
+	Passes func() extension.Plan
 	// CompileAs groups dialects under a registered compiler without changing
 	// the language of the extracted documents.
 	CompileAs string

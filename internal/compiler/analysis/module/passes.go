@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Rules capture only the language policy. Each invocation receives the graph

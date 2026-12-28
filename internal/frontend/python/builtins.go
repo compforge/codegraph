@@ -2,7 +2,7 @@ package python
 
 import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func Environment() module.Environment {

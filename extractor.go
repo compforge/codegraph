@@ -11,8 +11,8 @@ import (
 
 	"github.com/alitto/pond/v2"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ExtractionOptions controls parser work independently of any graph snapshot.

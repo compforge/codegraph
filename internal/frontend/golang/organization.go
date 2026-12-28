@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func ImportDir(module, imp string) (string, bool) {

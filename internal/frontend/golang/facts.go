@@ -1,6 +1,6 @@
 package golang
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 type Span = ir.Span
 type Declaration = ir.Declaration

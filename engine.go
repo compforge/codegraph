@@ -8,15 +8,17 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
-// compilation owns one analysis attempt for Build or Compile.
+// engine coordinates one admitted snapshot. It prepares the frontend,
+// hands IR and extensions to the compiler, and selects graph publication
+// for Build. Compile and checkpoint writers stop before the backend.
 // +spec=Failure or cancellation discards this attempt without changing the last Graph.
-// +link=component://docs/build.md
-type compilation struct {
+// +link=component://docs/engine.md
+type engine struct {
 	snapshot    string
 	opts        Options
 	resolution  ir.ResolutionContext
@@ -37,24 +39,24 @@ type pendingAnalysis struct {
 	input  publicationInput
 }
 
-func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
-	report := BuildReport{Snapshot: c.snapshot, Documents: sortedFiles(c.files), Diagnostics: c.diagnostics}
-	plan := pipeline.Plan(c.opts.Level)
-	report.Analysis.Level = c.opts.Level
+func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
+	report := BuildReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
+	plan := pipeline.Plan(e.opts.Level)
+	report.Analysis.Level = e.opts.Level
 	if !plan.StructureOnly {
-		files, err := applyResourceRules(ctx, c.files, c.opts.ResourceReferences)
+		files, err := applyResourceRules(ctx, e.files, e.opts.ResourceReferences)
 		if err != nil {
 			return nil, err
 		}
-		c.files = files
+		e.files = files
 	}
-	report.Materials.Submitted = len(c.files) + len(c.failures) + len(c.diagnostics)
-	report.Materials.Accepted = len(c.files)
-	report.Materials.Excluded = len(c.diagnostics)
+	report.Materials.Submitted = len(e.files) + len(e.failures) + len(e.diagnostics)
+	report.Materials.Accepted = len(e.files)
+	report.Materials.Excluded = len(e.diagnostics)
 	failures := map[string]Diagnostic{}
-	for name, d := range c.failures {
-		if p := c.opts.Admission; p != nil {
-			if tag := c.tags.ExcludedBy(Document{Path: name}, p.ExcludedTags); tag != "" {
+	for name, d := range e.failures {
+		if p := e.opts.Admission; p != nil {
+			if tag := e.tags.ExcludedBy(Document{Path: name}, p.ExcludedTags); tag != "" {
 				report.Materials.Excluded++
 				d.Code = "excluded_material"
 				d.Message = name + " excluded by " + string(tag) + " material or ancestor tag"
@@ -71,17 +73,17 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := ir.NewBuildScope(c.files)
-	scope.Resolution = c.resolution.WithGoModule(c.opts.ModulePath)
+	scope := ir.NewBuildScope(e.files)
+	scope.Resolution = e.resolution.WithGoModule(e.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	prepared, issues := frontend.Prepare(scope, plan)
 	scope = prepared.Scope
 	for _, p := range report.Documents {
 		f := scope.Files[p]
-		scope.DocumentTags[p] = c.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
+		scope.DocumentTags[p] = e.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
-		if raw > c.opts.Analysis.RawUses-report.Analysis.RawUses {
-			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: c.opts.Analysis.RawUses}
+		if raw > e.opts.Analysis.RawUses-report.Analysis.RawUses {
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: e.opts.Analysis.RawUses}
 		}
 		report.Analysis.RawUses += raw
 		for _, issue := range f.Issues {
@@ -100,14 +102,14 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		for range scope.Resolution.CandidateReferences(f, plan) {
 			uses++
 		}
-		if uses > c.opts.Analysis.Uses-report.Analysis.Uses {
-			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: c.opts.Analysis.Uses}
+		if uses > e.opts.Analysis.Uses-report.Analysis.Uses {
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: e.opts.Analysis.Uses}
 		}
 		report.Analysis.Uses += uses
 	}
-	limits := c.opts.Analysis
+	limits := e.opts.Analysis
 	config := pipeline.Config{
-		EdgeCapacity: c.edgeCapacity,
+		EdgeCapacity: e.edgeCapacity,
 		Limits:       limits.irLimits(),
 	}
 	started := time.Now()
@@ -122,9 +124,9 @@ func (c *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 		stats.OmittedMemberReads += len(omitted)
 	}
 	for _, i := range issues {
-		report.RecordGap(emission.GapDiagnostic(c.files[i.Path], i))
+		report.RecordGap(emission.GapDiagnostic(e.files[i.Path], i))
 	}
-	input := c.opts.publicationInput(report)
+	input := e.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
 	return &pendingAnalysis{graph: g, limits: config.Limits, input: input}, nil
 }
@@ -231,19 +233,18 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 	return g, nil
 }
 
-func (b *Builder) compilation(files map[string]ir.Facts, failures map[string]Diagnostic) *compilation {
+func (b *Builder) newEngine(files map[string]ir.Facts, failures map[string]Diagnostic) *engine {
 	files, excluded := b.admittedFiles(files)
-	work := compilation{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
+	e := engine{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	previous := &b.Result().report
-	work.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Analysis.Relations)
-	work.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.MaxNodes)
-	work.relationCapacity = rebuildCapacity(previous.Relations, b.opts.MaxRelations)
-	return &work
+	e.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Analysis.Relations)
+	e.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.MaxNodes)
+	e.relationCapacity = rebuildCapacity(previous.Relations, b.opts.MaxRelations)
+	return &e
 }
 
-func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failures map[string]Diagnostic) (*Graph, error) {
-	work := b.compilation(files, failures)
-	pending, err := work.begin(ctx)
+func (e *engine) build(ctx context.Context) (*Graph, error) {
+	pending, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -251,8 +252,8 @@ func (b *Builder) assemble(ctx context.Context, files map[string]ir.Facts, failu
 	if err != nil {
 		return nil, err
 	}
-	opts := b.opts.emissionOptions(b.tagMatcher, compiled.input.DocumentTags)
-	opts.NodeCapacity, opts.RelationCapacity = work.nodeCapacity, work.relationCapacity
+	opts := e.opts.emissionOptions(e.tags, compiled.input.DocumentTags)
+	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity
 	return compiled.publish(ctx, compiled.input.Policy, opts)
 }
 

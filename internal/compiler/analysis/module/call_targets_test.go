@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {

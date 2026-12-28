@@ -4,7 +4,7 @@ import (
 	"context"
 	"path"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func goCompositeKeyTargets(ctx context.Context, f ir.Facts, ref ir.Reference, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]Ref, bool, error) {

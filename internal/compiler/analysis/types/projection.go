@@ -1,7 +1,7 @@
 package types
 
 import (
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=An unknown sibling does not shift a tuple slot. Written operands

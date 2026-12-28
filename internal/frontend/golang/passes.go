@@ -1,26 +1,26 @@
 package golang
 
 import (
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Create one checker per Go unit. Shared adapter registrations and
 // detached extraction facts must never retain a FileSet or package view.
 // +link=component://docs/compiler/pipeline.md#编译顺序
-func Passes() pass.Plan {
+func Passes() extension.Plan {
 	c := newChecker()
-	return pass.Plan{
+	return extension.Plan{
 		// +spec=Go type declarations cannot provide runtime values, even
 		// when an incomplete package leaves a name without an SDK object.
 		// +link=component://docs/compiler/pipeline.md#依赖发现的输入
 		DiscoveryRules: ir.DiscoveryRules{TypeOnlyDeclarations: true, QualifyCallDiagnostics: true},
-		Link: []pass.Step{
+		Link: []extension.Step{
 			{Name: "imports", Run: bindImports},
 			{Name: "receivers", Run: c.bindReceivers},
 			{Name: "heritage", Run: c.bindHeritage},
 		},
-		Bind: []pass.Step{
+		Bind: []extension.Step{
 			{Name: "contracts", Run: c.contracts},
 			{Name: "names", Run: c.names},
 			{Name: "signatures", Run: c.signatures},
@@ -29,7 +29,7 @@ func Passes() pass.Plan {
 			{Name: "members", Run: c.members},
 			{Name: "references", Run: c.references},
 		},
-		PrepareCalls: []pass.Step{{Name: "prepare Go calls", Run: c.prepareCalls}},
+		PrepareCalls: []extension.Step{{Name: "prepare Go calls", Run: c.prepareCalls}},
 		Calls:        []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks},
 	}
 }

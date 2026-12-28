@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 

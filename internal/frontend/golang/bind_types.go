@@ -5,7 +5,7 @@ import (
 	"go/types"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts, namespaces *NamespaceIndex) []bindingTarget {

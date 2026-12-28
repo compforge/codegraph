@@ -13,7 +13,7 @@ import (
 // View shares the completed index without exposing its mutable tables.
 // +spec=After analysis, each backend may project the same facts repeatedly.
 // Pointers and slices returned to callers are detached from the index.
-// +link=component://docs/compiler/ir.md#共享索引
+// +link=component://docs/ir/README.md#共享索引
 type View struct {
 	index    *Index
 	bindings []ReferenceBinding
@@ -28,7 +28,7 @@ func (g *Result) View() View {
 // Retain keeps a completed view beyond the lifetime of its compilation.
 // +spec=Share immutable results, but never retain the working index or
 // mutate a file that the builder may reuse for a later snapshot.
-// +link=component://docs/compiler/ir.md#事实的生命周期
+// +link=component://docs/ir/README.md#事实的生命周期
 func (v View) Retain(ctx context.Context) (View, error) {
 	x := v.index
 	out := &Index{

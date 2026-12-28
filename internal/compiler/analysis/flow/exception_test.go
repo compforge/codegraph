@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=The handler sees the entry and both writes. Its return must

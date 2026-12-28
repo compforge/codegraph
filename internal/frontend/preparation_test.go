@@ -6,14 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/frontend/adapters"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=The same extraction can be external in one snapshot and local in
 // another. Package shadowing adds references only to the second snapshot.
-// +link=component://docs/compiler/ir.md#事实的生命周期
+// +link=component://docs/ir/README.md#事实的生命周期
 func TestSnapshotResolution(t *testing.T) {
 	extract := func(path, src string) ir.Facts {
 		t.Helper()
@@ -109,7 +109,7 @@ func TestPrepareUnits(t *testing.T) {
 }
 
 // +case=An isolated go.mod overrides the caller hint and contributes a module at O0.
-// +link=component://docs/compiler/ir.md#事实的生命周期
+// +link=component://docs/ir/README.md#事实的生命周期
 func TestManifestOnlyScope(t *testing.T) {
 	f, err := frontend.Extract(t.Context(), "go.mod", []byte("module example.org/actual\n"), time.Second)
 	if err != nil {

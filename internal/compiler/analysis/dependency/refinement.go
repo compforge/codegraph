@@ -3,7 +3,7 @@ package dependency
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // RefineUses adds implicit reads and lexical captures after language rules.

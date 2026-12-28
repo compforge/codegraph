@@ -4,7 +4,7 @@ import (
 	"context"
 	"go/types"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (c *checker) projectFields(ctx context.Context, g *ir.Graph, f Facts, ns *NamespaceIndex) error {

@@ -17,7 +17,7 @@
 | 要回答的问题 | 验证入口 | 重点检查 |
 |---|---|---|
 | 语言 SDK 的事实是否完整 | [语言专题](../frontend/README.md#语言专题)与[适配器测试](../../internal/frontend/) | 同一源码、脚本种类和配置下，比较 SDK 原始结果、声明身份、作用域与字节范围 |
-| 某个阶段是否交付了下游需要的事实 | [IR 校验](../../internal/compiler/ir/verify_phases.go)与[阶段测试](../../internal/compiler/pipeline/verification_test.go) | 声明、绑定、操作数、调用目标和最终索引是否满足阶段约束 |
+| 某个阶段是否交付了下游需要的事实 | [IR 校验](../../internal/ir/verify_phases.go)与[阶段测试](../../internal/compiler/pipeline/verification_test.go) | 声明、绑定、操作数、调用目标和最终索引是否满足阶段约束 |
 | 语言特性是否生成了预期的图 | [tests/cases](cases.md#断言范围) | 使用位置、完整目标集合、证据、诊断和两级聚合 |
 | 补料、预算或恢复是否改变结果 | [公共 API 测试](../../tests/semantics/)、[Builder](../../builder_test.go) 与[检查点](../../semantic_checkpoint_test.go) | 控制构建顺序和选项，检查旧图、失败行为与恢复结果 |
 | 与独立答案是否一致 | [固定语义场景](cases.md#固定语义场景) | 按案例选择编译器或人工审定的答案，另测提交顺序与并发 |
@@ -33,7 +33,7 @@ make test-cases CASE=typescript/calls/method-overloads
 make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resolution" DUMP_PATH=app/main.ts
 ```
 
-1. 对照 [SDK 和 IR](../frontend/typescript.md#如何转换为-compiler-ir)，确认三个声明都可导航，且实现是同一符号的锚点。
+1. 对照 [SDK 和 IR](../frontend/typescript.md#如何转换为-semantic-ir)，确认三个声明都可导航，且实现是同一符号的锚点。
 2. 在[阶段输出](../compiler/pipeline.md#阶段验证与调试)里检查两次 `add` 的目标，再对照 [case.toml](../../tests/cases/testdata/typescript/calls/method-overloads/case.toml) 检查链式调用。只要多连一个签名，目标集合就不再相等。
 3. 回查文件与目录关系的原始证据。把实现错连到同文件中的签名，仍可能得到相同的 `app → api`。阶段校验通过也只说明 IR 满足结构约束。
 

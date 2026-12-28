@@ -5,7 +5,7 @@ import (
 	"maps"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Transfer mutates a private copy of the block input. Join grows a may

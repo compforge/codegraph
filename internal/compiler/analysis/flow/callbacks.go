@@ -3,7 +3,7 @@ package flow
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // CallbackRules projects one read at a time. Argument carries the current

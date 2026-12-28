@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=The first iterable uses the class body, while comprehension and method bodies skip it. A nonlocal directive can target a later binding.

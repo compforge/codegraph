@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Adding the missing module rebinds just the imported call. The shadowed

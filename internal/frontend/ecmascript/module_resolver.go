@@ -10,8 +10,8 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfsmatch"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/project"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ModuleResolver indexes declarations in one snapshot. A duplicate provider

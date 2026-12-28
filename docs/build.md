@@ -390,7 +390,7 @@ opts := codegraph.Options{
 | 预算 | 计量口径 |
 |---|---|
 | `RawUses` | 已接纳材料的调用、引用、类型关系及资源引用，包含外部使用 |
-| `Uses` | [实际参与语义解析的候选](../internal/compiler/ir/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
+| `Uses` | [实际参与语义解析的候选](../internal/ir/candidates.go)与资源引用。未绑定的候选也计费，已排除的外部使用不计费 |
 | `Entities`、`Relations`、`Evidence` | 本轮语义图的实体、关系和证据。语言 Pass 展开候选时使用剩余证据额度 |
 | `TypeSteps` | 名称操作数求解、[接收者查询](frontend/typescript.md#编译器提供的接收者类型)、类型推导任务与候选处理的工作量 |
 | `FlowSteps` | [控制流与数据流](compiler/analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |

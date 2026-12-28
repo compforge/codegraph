@@ -3,14 +3,14 @@ package dependency
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // BindHeritage records explicit bases before hierarchy lookup and method contracts.
 // +spec=Each source clause keeps its original ordinal, including unsupported
 // and external bases. Derived contracts have no source use.
-// +link=component://docs/compiler/ir.md#使用位置与候选证据
+// +link=component://docs/ir/README.md#使用位置与候选证据
 func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, lookup func(ir.Facts, ir.TypeRelation, int) ([]ir.BindingTarget, error)) error {
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {

@@ -3,7 +3,7 @@ package ecmascript
 import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Dialect struct {

@@ -5,8 +5,8 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/binder"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // moduleSyntax lives for one extraction. Use SDK identities within the file
@@ -90,7 +90,7 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 
 // +spec=Anchor a method group at its implementation. Each overload
 // retains its own declaration, scope, and source dependencies.
-// +link=component://docs/compiler/ir.md#声明与符号身份
+// +link=component://docs/ir/README.md#声明与符号身份
 func (m *moduleSyntax) groupOverloads(f *Facts, signatures []*ast.Node) {
 	for _, n := range signatures {
 		s := n.Symbol()

@@ -3,7 +3,7 @@ package module
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Keep the lexical inputs of receiver hints independently of the

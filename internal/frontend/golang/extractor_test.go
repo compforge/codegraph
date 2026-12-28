@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=One AST supplies import identity, grouped declarations, type arguments

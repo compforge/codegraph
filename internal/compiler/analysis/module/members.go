@@ -2,7 +2,7 @@ package module
 
 import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/binding"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Static and instance members shadow inherited names independently.

@@ -1,6 +1,6 @@
 package flow
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // +spec=Keep every write, deletion and invalidation of a demanded name,
 // even if it occurs after the read on a loop back edge.

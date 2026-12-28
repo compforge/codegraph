@@ -11,10 +11,12 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
+	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 type Adapter struct{}
@@ -90,24 +92,24 @@ func (Adapter) ImportConfidence(imp ir.Import, n int) ir.Confidence {
 
 func (Adapter) NestedImport(imp ir.Import) bool { return false }
 
-func Passes() pass.Plan {
+func Passes() extension.Plan {
 	rules := module.Rules{Policy: Adapter{}}
-	return pass.Plan{
-		Prepare: []pass.Step{
+	return extension.Plan{
+		Prepare: []extension.Step{
 			{Name: "module targets", Run: rules.ModuleTargets},
 			{Name: "exports", Run: exports},
 		},
-		Link: []pass.Step{
+		Link: []extension.Step{
 			{Name: "imports", Run: rules.Imports},
 			{Name: "heritage", Run: heritage(rules)},
 		},
-		Bind: []pass.Step{
+		Bind: []extension.Step{
 			{Name: "object operands", Run: objectOperands},
 			{Name: "names", Run: rules.Names},
 			{Name: "inference", Run: inferMembers(rules)},
 			{Name: "references", Run: rules.References},
 		},
-		PrepareCalls: []pass.Step{
+		PrepareCalls: []extension.Step{
 			{Name: "control flow", Run: lowerValueFlow},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "receiver operands", Run: rules.PrepareCalls},
@@ -126,8 +128,12 @@ func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int)
 	return flow.FindReachingDefinitions(ctx, g, paths, limit)
 }
 
-func inferMembers(rules module.Rules) pass.Func {
-	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-		return projectMembers(ctx, g, paths, limit, rules)
-	}
+func inferMembers(rules module.Rules) extension.Func {
+	return inference.QueryMembers(extension.MemberProvider{
+		// Only the built-in checker models intermediate receiver projections.
+		NeedsOperands: func(c pkg.Component) bool { return c.TypeScriptProvider == nil },
+		Resolve: func(ctx context.Context, g *ir.Graph, query extension.MemberQuery, limit int) error {
+			return componentMembers(ctx, g, query, limit, rules)
+		},
+	})
 }

@@ -5,7 +5,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (x *extraction) gomod() error {

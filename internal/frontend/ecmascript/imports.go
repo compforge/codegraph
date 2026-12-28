@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=The specifiers . and .. denote directories even when the directory name has a file extension.

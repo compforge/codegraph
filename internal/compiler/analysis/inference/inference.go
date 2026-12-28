@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A rule reads the current approximation of its inputs. It must be monotone

@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 

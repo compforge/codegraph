@@ -1,12 +1,23 @@
 # Frontend · 从 Document 提取 Facts
 
-[前端](../../internal/frontend)一次处理一份 Document，把语法树上的信息转换为可复用的 [Facts](../../internal/compiler/ir/facts.go)。
+[前端](../../internal/frontend)一次处理一份 Document，把语法树上的信息转换为可复用的 [Facts](../../internal/ir/facts.go)。
 以 [`item.save()`](../compiler/README.md#追踪一次方法调用) 为例，前端记录 `item` 在哪里声明、接收者和方法名的范围、调用所属函数。
 `save` 最终指向哪个跨文件声明，要等[语义分析](../compiler/analysis.md)结合本轮材料才能确定。
 
+## 静态证据和运行时边界
+
+先问使用点需要什么证明。解码器的身份、结果的静态类型、字段声明和运行时字段值可以各有不同的答案。
+[Go](go.md#解码目标与字段)、[Python](python.md#从解码值恢复对象身份)、[JavaScript](javascript.md#动态键与函数值)、
+[TypeScript](typescript.md#解码结果与断言) 和 [TSX](tsx.md#动态属性与组件身份) 分别给出例子。
+
+- 单个文件能够确定的源码事实进入 [IR](../ir/README.md)。需要当前项目的判断通过 [Extension](../extension/README.md) 在相应阶段补充。
+- 能列出有限候选时保留依据。只有运行时才能决定的值或执行路径到此为止，其他子表达式继续分析。
+- 缺少材料、SDK 未提供证明或规则尚未实现时，保留对应缺口。将其归为动态行为需要正面证据。
+  详见[静态分析边界](../static-analysis-limits.md)与[分析备注](../build.md#分析备注)。
+
 ## 语言专题
 
-各篇从一个源码案例出发，说明 SDK 提供的事实、向 [Compiler IR](../compiler/ir.md) 的转换、[Compiler Pipeline](../compiler/pipeline.md) 中的使用位置和 CodeGraph 补充的分析。
+各篇从一个源码案例出发，说明 SDK 提供的事实、向 [Semantic IR](../ir/README.md) 的转换、[Compiler Pipeline](../compiler/pipeline.md) 中的使用位置和 CodeGraph 补充的分析。
 新增 case 时按[缺口定位步骤](../../AGENTS.md#如何扩展语义分析能力)核对各层证据。
 
 | 入口 | SDK | 案例 |
@@ -47,7 +58,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
    [Go](../../internal/frontend/golang/scope.go) 遇到跨文件遮蔽时复制受影响的引用表，
    [Python](../../internal/frontend/python/scope.go) 判断模块来源，
    [ECMAScript](../../internal/frontend/ecmascript/scope.go) 根据项目配置解析导入。
-3. [编译输入](../../internal/compiler/pass/pass.go)携带本轮作用域及每个单元的路径、组织规则和分析步骤。
+3. [编译输入](../../internal/extension/plan.go)携带本轮作用域及每个单元的路径、组织规则和分析步骤。
    参与预算计数、组织和绑定的文档来自同一次分组。快照环境随本轮编译释放。
 
 ## 解析与提取
@@ -80,7 +91,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
 ## 单文件作用域分析
 
 Python 与 TypeScript 适配器分别遍历各自的 AST，将作用域和绑定位置写入
-[ScopeFacts](../../internal/compiler/ir/scope.go)。[共享辅助函数](../../internal/frontend/syntax)登记导入和引用，
+[ScopeFacts](../../internal/ir/scope.go)。[共享辅助函数](../../internal/frontend/syntax)登记导入和引用，
 每个适配器用自己的 `AnalyzeScopes` 生成符号表。
 
 收集阶段记录绑定出现的位置，完整的符号表由分析阶段生成。[Python](../../internal/frontend/python/scopes.go) 处理类体可见性、
@@ -101,7 +112,7 @@ Python 与 TypeScript 适配器分别遍历各自的 AST，将作用域和绑定
 ## 缓存与补料
 
 同一份源码的单文件 Facts 可以在补料或切换分析级别时复用。跨文件目标、可达定义与类型候选属于本轮
-[Semantic Graph](../compiler/ir.md)，补入目标文件后重新求解。调用方如何提交和复用提取结果见[独立提取与构图](../build.md#独立提取与构图)。
+[Semantic Graph](../ir/README.md)，补入目标文件后重新求解。调用方如何提交和复用提取结果见[独立提取与构图](../build.md#独立提取与构图)。
 
 ## 文件结构
 
@@ -189,13 +200,13 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 ## 语言接入
 
 [Adapter](../../internal/frontend/adapters/adapter.go) 负责选择编译器、组织输入、投影单文件与项目事实，并声明能力边界。
-在 [pass.Plan](../../internal/compiler/pass/pass.go) 中安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
+在 [extension.Plan](../../internal/extension/plan.go) 中安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
 [Go](../../internal/frontend/golang)、[Python](../../internal/frontend/python) 和 [ECMAScript](../../internal/frontend/ecmascript) 分别提供语言规则。
 [清单读取器](../../internal/frontend/project)提取项目元数据，Go 前端据此[组织模块](../../internal/frontend/golang/manifest.go)。
 根包通过 Frontend [准备组件](../../internal/frontend/components.go)和[查询导入候选](../../internal/frontend/imports.go)。
 共用的语法提取在 [frontend/syntax](../../internal/frontend/syntax)，模块绑定在 [compiler/analysis/module](../../internal/compiler/analysis/module)。
 [注册项](../../internal/frontend/registry.go)声明实际能力、限制和[参与的 Pass](../compiler/pipeline.md#语言如何选择-pass)，
-不保存跨快照可变状态。适配器在[提取](#解析与提取)时借用语法树，分析时将结果写入本轮 [IR](../compiler/ir.md)。
+不保存跨快照可变状态。适配器在[提取](#解析与提取)时借用语法树，分析时将结果写入本轮 [IR](../ir/README.md)。
 
 语言识别、清单文件名和扩展名由 CodeGraph 注册表统一选择。
 

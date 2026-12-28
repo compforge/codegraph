@@ -8,79 +8,18 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // +spec=Batch contract checks and missing receiver proofs before reference binding.
 // Known selections and existing types keep their original meaning.
 // +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
-func projectMembers(ctx context.Context, g *ir.Graph, paths []string, limit int, rules module.Rules) error {
-	if err := inference.PlanMemberReads(ctx, g, paths); err != nil {
-		return err
-	}
-	// Keep the snapshot available for imported sources. Only owned paths are
-	// checker roots and query sites, so sibling scripts cannot add ambient names.
-	groups := map[string][]string{}
-	var roots []string
-	for _, name := range paths {
-		root := g.Scope.Resolution.Owner(name).Root
-		if groups[root] == nil {
-			roots = append(roots, root)
-		}
-		groups[root] = append(groups[root], name)
-	}
-	for _, root := range roots {
-		if err := componentMembers(ctx, g, groups[root], paths, g.Scope.Resolution.Components[root], limit, rules); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string, component pkg.Component, limit int, rules module.Rules) error {
-	var sites []pkg.MemberSite
-	var propertyUses map[pkg.MemberSite]pkg.RelationKind
-	if component.TypeScriptProvider == nil {
-		propertyUses = map[pkg.MemberSite]pkg.RelationKind{}
-	}
-	for _, path := range paths {
-		f := g.Scope.Files[path]
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		for _, i := range g.MemberUses[path] {
-			ref := f.References[i]
-			recv, ok := f.MemberReceivers[ref.Span]
-			if !ok || g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}].Known {
-				continue
-			}
-			if len(g.Values.Read(ir.ExpressionKey{Path: path, Span: recv})) != 0 {
-				continue
-			}
-			site := pkg.MemberSite{
-				Path: path, Name: ref.Name, StartByte: ref.Start, EndByte: ref.End,
-				ReceiverStartByte: recv.Start, ReceiverEndByte: recv.End,
-			}
-			sites = append(sites, site)
-			if propertyUses != nil && !ref.TypeQuery {
-				switch use := ref.UseKind(); use {
-				case ir.NameUse, pkg.Reads:
-					propertyUses[site] = pkg.Reads
-				case pkg.Writes, ir.ReadWriteUse:
-					propertyUses[site] = use
-				}
-			}
-		}
-	}
-	if g.Plan.DemandDriven && component.TypeScriptProvider == nil {
-		var err error
-		sites, err = appendOperandSelectors(ctx, g, paths, sites)
-		if err != nil {
-			return err
-		}
-	}
+func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQuery, limit int, rules module.Rules) error {
+	paths, sources, component := query.Paths, query.Sources, query.Component
+	sites := query.Sites
 	methods, err := methodCandidates(ctx, g, paths, limit)
 	if err != nil {
 		return err
@@ -171,7 +110,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string,
 				}
 			}
 		}
-		batch.PropertyUses = propertyUses
+		batch.PropertyUses = query.PropertyUses
 		batch.Expressions = make(map[pkg.Location]tsprogram.Expression)
 		batch.Projections, err = receiverProjections(ctx, g, sites, limit)
 		if err != nil {

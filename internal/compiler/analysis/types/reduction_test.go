@@ -3,7 +3,7 @@ package types
 import (
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=An impossible alternative disappears from a union. A missing

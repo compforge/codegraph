@@ -8,8 +8,8 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type step struct {
@@ -24,7 +24,7 @@ type phase struct {
 	verify func(context.Context) error
 }
 
-func (p *phase) add(c *compilation, name string, paths []string, steps []pass.Step) {
+func (p *phase) add(c *compilation, name string, paths []string, steps []extension.Step) {
 	for _, s := range steps {
 		p.passes = append(p.passes, step{name: s.Name, unit: name, run: func(ctx context.Context) error {
 			if err := s.Run(ctx, c.Graph, paths, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
@@ -92,7 +92,7 @@ func (c *compilation) shared(name string, run func(context.Context, *ir.Graph) e
 }
 
 // Resuming only needs the operations declared in the checkpoint.
-var callOperations = [...]pass.Step{
+var callOperations = [...]extension.Step{
 	ir.ResolveChecked:         {Name: "calls", Run: checkedcall.Resolve},
 	ir.ResolveModule:          {Name: "calls", Run: modulecall.Resolve},
 	ir.ResolveMutableMembers:  {Name: "calls", Run: modulecall.ResolveMutableMembers},
@@ -103,8 +103,8 @@ var callOperations = [...]pass.Step{
 	ir.DispatchValues:         {Name: "dispatch", Run: modulecall.Dispatch},
 }
 
-func callSteps(ops []ir.CallOperation) []pass.Step {
-	steps := make([]pass.Step, len(ops))
+func callSteps(ops []ir.CallOperation) []extension.Step {
+	steps := make([]extension.Step, len(ops))
 	for i, op := range ops {
 		steps[i] = callOperations[op]
 	}

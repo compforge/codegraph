@@ -13,7 +13,7 @@ import (
 
 // +case=Two uses at one byte range retain distinct diagnostics. A synthetic
 // identity can carry a path even when it has no declaration ordinal.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func TestArtifactIdentity(t *testing.T) {
 	const path = "types.ts"
 	g := mergedGraph(t)
@@ -100,7 +100,7 @@ func TestArtifactInvalidReferences(t *testing.T) {
 }
 
 // +case=Restoring the edge index preserves ordinals and charges only additional proofs.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointIndex(t *testing.T) {
 	g := mergedGraph(t)
 	site := g.Uses["types.ts"][0].UseSite

@@ -3,7 +3,7 @@ package types
 import (
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Rebuilding a type after substitution, projection or bound lookup must

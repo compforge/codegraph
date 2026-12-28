@@ -1,6 +1,6 @@
 package module
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // ForwardExport uses the defining document's resolved targets and confidence.
 // A namespace export retains its own source item without flattening members.

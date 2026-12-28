@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // DocumentOnly records source locations for a document without parsing it.

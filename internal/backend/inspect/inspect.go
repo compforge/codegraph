@@ -5,7 +5,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Match keeps the semantic owner, before any publication policy folds a

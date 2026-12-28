@@ -3,7 +3,7 @@ package project
 import (
 	toml "github.com/pelletier/go-toml/v2/unstable"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (x *extraction) section(keys []string) {

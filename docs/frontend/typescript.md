@@ -30,10 +30,10 @@ class Store {
    [虚拟项目](../../internal/frontend/ecmascript/tsprogram/provider.go)把已提供的仓内源码和依赖声明分别放在 `/src/` 与 `/node_modules/`，
    再加入 SDK 自带的标准库。宿主只暴露本次输入。补入一份声明后，原来的 AST 位置可以得到不同的类型证据。
 
-## 如何转换为 Compiler IR
+## 如何转换为 Semantic IR
 
 [重载检查](../../internal/frontend/ecmascript/tsprogram/member.go)要求同一类中的签名连续出现，最后只有一个方法体。
-前端把实现序号放在 `Facts.DeclarationGroups` 首位，后面保留各签名的序号。[符号索引](../compiler/ir.md#声明与符号身份)由此得到一个逻辑符号、三个可导航声明。
+前端把实现序号放在 `Facts.DeclarationGroups` 首位，后面保留各签名的序号。[符号索引](../ir/README.md#声明与符号身份)由此得到一个逻辑符号、三个可导航声明。
 共享成员查找和方法名候选查找只把实现交给分派。接口里只有多个签名时，这条规则无法给出实现。
 
 | 使用位置 | 调用目标 | 后续成员依据 |
@@ -45,6 +45,21 @@ class Store {
 类型空间、值空间和命名空间分别检查。例如 `import type` 可以解释注解，不能证明运行时构造调用。
 对于调用方提供的依赖，[外部声明检查](../../internal/frontend/ecmascript/tsprogram/ambient.go)可以确认来源，
 直接调用还要核对调用方式和签名。外部来源不会创建仓内声明节点。
+
+## 解码结果与断言
+
+```ts
+interface User { id: number }
+function read(raw: string) {
+  const data = JSON.parse(raw)
+  const user = data as User
+  return [data.id, user.id]
+}
+```
+
+同一对象的两次读取具有不同的静态证据。标准签名的 `any` 可以解释 `data.id` 的动态访问。
+`user.id` 在断言位置之后能定位到 `User.id`。断言不检查输入内容，不能证明运行时存在这个字段。
+应核对 checker 选中的签名，避免把同名的仓内函数识别成标准库。见[反序列化案例](../static-analysis-limits.md#反序列化与显式-any)。
 
 ## 如何参与 Pipeline
 
@@ -910,7 +925,7 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 `context.store.add(["two", "three"])` 返回 `Batch`。checker 用各次调用选中的签名确定下一次成员访问的类型。
 两条 `calls` 边都指向 `Store.add` 的实现，签名仍可单独导航。
 
-前端根据 SDK 符号核对同一类内连续的签名和紧随其后的唯一方法体，组成[声明组](../compiler/ir.md#声明与符号身份)。
+前端根据 SDK 符号核对同一类内连续的签名和紧随其后的唯一方法体，组成[声明组](../ir/README.md#声明与符号身份)。
 静态方法与实例方法分别处理。接口签名、环境声明和有多个实现的方法不能由这条规则确定调用目标。
 
 ### 回调的上下文类型

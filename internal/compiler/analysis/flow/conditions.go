@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Every continuing predecessor must support the fact reaching a load.

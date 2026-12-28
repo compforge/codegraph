@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -32,10 +32,10 @@ type Config struct {
 type compilation struct {
 	*ir.Graph
 	limits ir.Limits
-	units  []pass.Unit
+	units  []extension.Unit
 }
 
-func (a Config) start(input pass.Input) *compilation {
+func (a Config) start(input extension.Input) *compilation {
 	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
 	c.Plan = input.Plan
 	c.Index.PreallocateEdges(a.EdgeCapacity)
@@ -48,7 +48,7 @@ func (a Config) start(input pass.Input) *compilation {
 }
 
 // Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
-func (a Config) Begin(ctx context.Context, input pass.Input) (*ir.Graph, error) {
+func (a Config) Begin(ctx context.Context, input extension.Input) (*ir.Graph, error) {
 	c := a.start(input)
 	if !c.Plan.StructureOnly {
 		if err := c.CallInputs.VerifyPlans(c.Scope.Files); err != nil {
@@ -60,7 +60,7 @@ func (a Config) Begin(ctx context.Context, input pass.Input) (*ir.Graph, error) 
 	}
 	// +spec=Call resolution and publication consume only prepared facts.
 	// Release the language environments on both views of the build.
-	// +link=component://docs/compiler/ir.md#事实的生命周期
+	// +link=component://docs/ir/README.md#事实的生命周期
 	c.Scope.Resolution = ir.ResolutionContext{}
 	c.Index.Resolution = ir.ResolutionContext{}
 	return c.Graph, nil

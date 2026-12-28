@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ImportResolver applies manifest-backed mappings before source admission.
