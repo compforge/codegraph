@@ -17,16 +17,22 @@ func checkCase(t *testing.T, spec Case, docs []cg.Document, g *cg.Graph, report 
 			t.Errorf("%s: got %s, want %s", want.Name, n.Kind, want.Kind)
 		}
 	}
-	if spec.Diagnostics != nil {
-		var codes []string
-		for _, d := range report.Diagnostics {
-			codes = append(codes, d.Code)
+	if spec.Diagnostics != nil || spec.Missed != nil || spec.Analysis != nil {
+		check := func(channel string, records []cg.Diagnostic, want []string) {
+			t.Helper()
+			var codes []string
+			for _, d := range records {
+				codes = append(codes, d.Code)
+			}
+			slices.Sort(codes)
+			slices.Sort(want)
+			if !slices.Equal(codes, want) {
+				t.Errorf("%s: got %q, want %q", channel, codes, want)
+			}
 		}
-		slices.Sort(codes)
-		slices.Sort(spec.Diagnostics)
-		if !slices.Equal(codes, spec.Diagnostics) {
-			t.Errorf("diagnostics: got %q, want %q", codes, spec.Diagnostics)
-		}
+		check("diagnostics", report.Diagnostics, spec.Diagnostics)
+		check("missed", report.Remarks.Missed, spec.Missed)
+		check("analysis", report.Remarks.Analysis, spec.Analysis)
 	}
 	content := map[string]string{}
 	for _, doc := range docs {

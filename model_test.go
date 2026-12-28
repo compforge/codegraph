@@ -91,11 +91,11 @@ func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 		{Path: "lib.ts", Content: []byte("export function work() {}")},
 		{Path: "lib.js", Content: []byte("export function work() {}")},
 	}, Options{})
-	report.Diagnostics = withoutReferenceDiagnostics(report.Diagnostics)
-	if err != nil || len(report.Diagnostics) != 2 {
+	gaps := withoutReferenceDiagnostics(report.Gaps())
+	if err != nil || len(gaps) != 2 {
 		t.Fatal(report, err)
 	}
-	for _, d := range report.Diagnostics {
+	for _, d := range gaps {
 		if d.Subject != RelationsSubject || d.Location.Path != "app.ts" || d.Location.EndByte <= d.Location.StartByte {
 			t.Fatalf("unlocalized relation gap: %+v", d)
 		}

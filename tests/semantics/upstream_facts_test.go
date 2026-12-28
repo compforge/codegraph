@@ -218,13 +218,13 @@ func TestUpstreamDynamicConstructor(t *testing.T) {
 			t.Fatal(path, edges)
 		}
 		found := false
-		for _, diag := range report.Diagnostics {
+		for _, diag := range report.Gaps() {
 			if diag.Code == "dynamic_call" && source[diag.Location.StartByte:diag.Location.EndByte] == "new (factory())(x)" {
 				found = true
 			}
 		}
 		if !found {
-			t.Fatal(path, report.Diagnostics)
+			t.Fatal(path, report.Gaps())
 		}
 	}
 }

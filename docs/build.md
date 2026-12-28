@@ -315,15 +315,31 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播影响或扩大检查范围由消费者决定。
 判断语言能力时同时阅读 [语言能力](frontend/README.md) 与本次报告，不能只看诊断总数。
 
+### 分析备注
+
+`BuildReport.Diagnostics` 列出需要检查的输入、语法、支持范围和资源问题。构建预算耗尽等致命错误仍通过 `error` 返回。
+`BuildReport.Remarks` 解释语义分析的结果，保留失败位置的 Code、Reason、ImportFailure 和源码范围。
+
+| 读取方式 | 含义 |
+|---|---|
+| `report.Remarks.Passed` | 在发布裁剪前得到 `resolved` 的语义使用数。外部和内建使用可以解析到边界。与 `Analysis.Resolutions` 一样排除继承结构子句，同一使用只计一次 |
+| `report.Remarks.Missed` | 没有完成的引用、调用、类型关系、导入项或资源匹配。未能证明的接收者仍属此项 |
+| `report.Remarks.Analysis` | 已能解释的动态访问或外部边界，例如显式 `any` 上的读取 |
+| `report.Gaps()` | 按源码顺序合并 Diagnostics、Missed 和 Analysis，适合核对所有缺口 |
+
+普通构图只保留 Passed 计数。通过 `Compile` 得到 Semantic IR 后，可用 `for use := range compiled.Passed("app.ts")`
+按文档读取已解析使用的名称、位置和来源。计数单位是语义使用或缺口记录，不能相加推算总关系数。
+`Missed` 不能直接证明漏边，`Passed` 也不能证明目标正确。请用[独立参照](verifier/levels.md)检查。
+
 ### 诊断分类
 
-用 `report.DiagnosticCounts()` 查看六类计数，用 `d.Category()` 筛选原始诊断。
+`report.DiagnosticCounts()` 只统计 Diagnostics。用 `d.Category()` 查看任意缺口记录的证据来源，包括两组备注。
 每条诊断只计一次。同一个导入可能影响多个引用，计数保留每个位置，不能直接换算成缺失的依赖数。
 
 | 分类 | 当前构建掌握的证据 |
 |---|---|
 | `internal` | 已定位到仓内的绑定问题，例如已加载的模块找不到具名导出，或 Go 方法缺少包内接收者声明 |
-| `external` | 诊断明确指向内建或外部目标。已解析到这些边界的正常使用只计入 `Analysis.Resolutions` |
+| `external` | 记录明确指向内建或外部目标。正常解析到这些边界的使用计入 `Analysis.Resolutions` 和 `Remarks.Passed` |
 | `environment` | 当前没有可用的静态导入目标、资源或材料，或模块上下文冲突。仍需检查路径、配置和准入范围 |
 | `dynamic` | 动态导入、已证实的动态成员访问，以及没有更具体绑定失败原因的动态调用 |
 | `unsupported` | 提取或分析能力受限，例如仅能提供声明大纲 |

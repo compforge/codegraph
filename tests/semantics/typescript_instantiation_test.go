@@ -84,7 +84,7 @@ export function test<T>(box:Alias<A>, other:Alias<T>, item:B){
 		}
 		for file, missing := range expected {
 			if len(missing) > 0 {
-				t.Errorf("%s %s missing %v diagnostics %+v", level, file, missing, r.Diagnostics)
+				t.Errorf("%s %s missing %v diagnostics %+v", level, file, missing, r.Gaps())
 			}
 		}
 		for _, label := range []string{"Document", "Directory"} {

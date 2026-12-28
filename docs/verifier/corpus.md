@@ -105,6 +105,8 @@ Analysis admission 保留率另行比较完整图与裁剪图，不参与参照�
 
 ## 诊断归因
 
+[级别验收](levels.md)使用独立参照的声明、符号对和使用位置。`evaluation.remarks` 分别统计 Passed、Missed 和 Analysis。`diagnosticGroups` 保留诊断和两类有位置的备注，便于追溯未命中的原因。
+
 每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](../build.md#诊断分类)。
 `evaluation.diagnosticCategories` 直接统计本次构建的诊断，包含零值，分类不读取独立参照。
 [归因](../../tests/verifier/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，

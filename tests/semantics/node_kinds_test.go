@@ -40,7 +40,7 @@ func Work(){}
 func (u *User) Save(){ Work() }
 `)}}
 	g, report, err := codegraph.Build(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
-	if err != nil || len(report.Diagnostics) != 0 {
+	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(report, err)
 	}
 	want := map[string]codegraph.NodeKind{
@@ -125,12 +125,12 @@ func Local(){ type Box struct{} }
 `)},
 	}
 	g, r, err := buildTestBuilder(ctx, "rev", documents(source, "methods.go"), codegraph.Options{})
-	if err != nil || (len(r.Diagnostics) == 0) || !hasDiagnostic(r, "unresolved_receiver") {
+	if err != nil || (len(r.Gaps()) == 0) || !hasDiagnostic(r, "unresolved_receiver") {
 		t.Fatal(r, err)
 	}
 	before := query(t, g.Result(), `MATCH (m:Method) RETURN m`, nil)[0]["m"].(codegraph.Node)
 	r, err = addDocumentsSync(g, ctx, documents(source, "types.go")...)
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	rows := query(t, g.Result(), `MATCH (b:Struct)-[r:contains]->(m:Method {name:'Run'}) RETURN b,r,m`, nil)
@@ -178,7 +178,7 @@ func TestReceiverOwnershipUncertainty(t *testing.T) {
 				tc.targetPath: {Data: []byte(tc.targetSource)},
 			}
 			g, r, err := codegraph.Build(context.Background(), "rev", documents(source, "a.go", tc.targetPath), codegraph.Options{})
-			if err != nil || (tc.code == "" && len(r.Diagnostics) != 0) || (tc.code != "" && !hasDiagnostic(r, tc.code)) {
+			if err != nil || (tc.code == "" && len(r.Gaps()) != 0) || (tc.code != "" && !hasDiagnostic(r, tc.code)) {
 				t.Fatal(r, err)
 			}
 			rows := query(t, g, `MATCH (:Struct)-[r:contains]->(:Method) RETURN r`, nil)
@@ -211,13 +211,13 @@ func TestConcreteKindsBudgetRollback(t *testing.T) {
 }
 
 func hasDiagnostic(r codegraph.BuildReport, code string) bool {
-	return slices.ContainsFunc(r.Diagnostics, func(d codegraph.Diagnostic) bool { return d.Code == code })
+	return slices.ContainsFunc(r.Gaps(), func(d codegraph.Diagnostic) bool { return d.Code == code })
 }
 
 func TestGroupedBlankFieldsHaveDistinctIdentities(t *testing.T) {
 	source := fstest.MapFS{"types.go": {Data: []byte("package p; type Padding struct { _, _ int }")}}
 	g, r, err := codegraph.Build(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	rows := query(t, g, `MATCH (:Struct)-[:contains]->(f:Field) RETURN f`, nil)

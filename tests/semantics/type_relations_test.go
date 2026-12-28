@@ -429,7 +429,7 @@ func TestTypeScriptContractSupplement(t *testing.T) {
 		}
 		opts := codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()}
 		b, report, err := buildTestBuilder(t.Context(), "contracts", docs, opts)
-		if err != nil || len(report.Diagnostics) == 0 {
+		if err != nil || len(report.Gaps()) == 0 {
 			t.Fatal(err, report)
 		}
 		check := func(g *codegraph.Graph, complete bool) {

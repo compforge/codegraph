@@ -53,7 +53,7 @@ func TestPythonSignatureReferences(t *testing.T) {
 				}
 				rows := query(t, g, `MATCH (source)-[r:reads|uses_type|calls]->(:Class {name:'Model'}) WHERE source.kind <> 'Reference' RETURN r`, nil)
 				if len(rows) != tc.want {
-					t.Fatalf("references=%d want=%d rows=%v diagnostics=%v", len(rows), tc.want, rows, g.Report().Diagnostics)
+					t.Fatalf("references=%d want=%d rows=%v diagnostics=%v", len(rows), tc.want, rows, g.Report().Gaps())
 				}
 				for _, row := range rows {
 					if row["r"].(codegraph.Relation).Confidence != confidence {
@@ -104,7 +104,7 @@ func TestPythonDefaultCallsAndBodyShadowing(t *testing.T) {
 		}
 		rows := query(t, g, `MATCH ()-[r:calls]->(:Function {name:'target'}) RETURN r`, nil)
 		if len(rows) != 1 || rows[0]["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
-			t.Fatalf("source=%s calls=%v diagnostics=%v", source, rows, g.Report().Diagnostics)
+			t.Fatalf("source=%s calls=%v diagnostics=%v", source, rows, g.Report().Gaps())
 		}
 	}
 }
@@ -141,7 +141,7 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 			rows := query(t, g, `MATCH (:Function {name:'poll'})-[r:calls]->(target:Method {name:'tick'}) RETURN target,r`, nil)
 			if tc.target == "" {
 				if len(rows) != 0 || !hasDiagnostic(report, "dynamic_call") {
-					t.Fatalf("expected an unresolved call; rows=%v diagnostics=%v", rows, report.Diagnostics)
+					t.Fatalf("expected an unresolved call; rows=%v diagnostics=%v", rows, report.Gaps())
 				}
 				return
 			}
@@ -273,16 +273,16 @@ func TestPythonPartialKnowledge(t *testing.T) {
 			files := query(t, g, `MATCH (:Document {path:'app.py'})-[r:depends_on]->(:Document {path:'clocks.py'}) RETURN r`, nil)
 			methods := query(t, g, `MATCH (:Function {name:'poll'})-[r]->(:Method {name:'tick'}) WHERE r.uses = true RETURN r`, nil)
 			if len(files) != 1 {
-				t.Fatalf("%s %q lost import dependency: %v", level, annotation, report.Diagnostics)
+				t.Fatalf("%s %q lost import dependency: %v", level, annotation, report.Gaps())
 			}
 			if annotation == "" {
 				if len(methods) != 0 || !hasDiagnostic(report, "dynamic_call") {
-					t.Fatalf("%s invented a target or lost the gap: %v %v", level, methods, report.Diagnostics)
+					t.Fatalf("%s invented a target or lost the gap: %v %v", level, methods, report.Gaps())
 				}
 				continue
 			}
 			if len(methods) != 1 {
-				t.Fatalf("%s missing call: %v %v", level, methods, report.Diagnostics)
+				t.Fatalf("%s missing call: %v %v", level, methods, report.Gaps())
 			}
 			r := methods[0]["r"].(codegraph.Relation)
 			if r.Kind != codegraph.Calls || r.Confidence != codegraph.Constrained {

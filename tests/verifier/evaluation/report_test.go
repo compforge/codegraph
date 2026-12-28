@@ -18,9 +18,10 @@ func renderSummary(r runReport) string {
 		fmt.Fprintf(&b, "\nError: %s\n", r.Error)
 	}
 	if p := r.Projection; p != nil {
+		renderAssessments(&b, p.Assessments)
 		fmt.Fprintf(&b, "\nO1 and analysis admission preserved %d cross-file dependencies with evidence, %d directed document pairs and %d directed directory pairs.\n\n", p.MatchedRelations, p.MatchedDocumentPairs, p.MatchedDirectoryPairs)
 		b.WriteString("| Analysis level | Uses | Flow steps | Type steps | Nodes | Relations | Build stages (ms) |\n|---|---:|---:|---:|---:|---:|---:|\n")
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
 			c := p.Levels[level]
 			fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %.2f |\n", level, c.Uses, c.FlowSteps, c.TypeSteps, c.Nodes, c.Relations, float64(c.StageMicros)/1000)
 		}
@@ -28,7 +29,7 @@ func renderSummary(r runReport) string {
 	}
 	if r.Evaluation != nil {
 		e := r.Evaluation
-		fmt.Fprintf(&b, "- Verdict: **%s** (measurement is not completeness certification)\n- Included source documents: %d\n\n", e.Verdict, r.Documents)
+		fmt.Fprintf(&b, "The evaluation status is **%s** for %d source documents. Level checks are independent of regression gates.\n\n", e.Verdict, r.Documents)
 		renderSymbolPairs(&b, e)
 		renderBoundaries(&b, e)
 		renderDiagnostics(&b, e, r.Delta)

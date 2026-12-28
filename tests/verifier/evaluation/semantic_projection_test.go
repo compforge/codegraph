@@ -61,13 +61,19 @@ func bindingObservation(a observed) observed {
 			add(r)
 		}
 	}
-	out.Report.Diagnostics = append([]cg.Diagnostic(nil), a.Report.Diagnostics...)
-	for i := range out.Report.Diagnostics {
-		d := &out.Report.Diagnostics[i]
-		if d.Code == "unresolved_reference" || d.Code == "dynamic_reference" {
-			d.Relation = cg.References
+	normalize := func(records []cg.Diagnostic) []cg.Diagnostic {
+		records = slices.Clone(records)
+		for i := range records {
+			d := &records[i]
+			if d.Code == "unresolved_reference" || d.Code == "dynamic_reference" {
+				d.Relation = cg.References
+			}
 		}
+		return records
 	}
+	out.Report.Diagnostics = normalize(a.Report.Diagnostics)
+	out.Report.Remarks.Missed = normalize(a.Report.Remarks.Missed)
+	out.Report.Remarks.Analysis = normalize(a.Report.Remarks.Analysis)
 	return out
 }
 

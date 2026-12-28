@@ -86,7 +86,7 @@ func TestGoDeclaredResultTypes(t *testing.T) {
 					t.Fatal("unknown result guessed a target")
 				}
 				gap := false
-				for _, d := range g.Report().Diagnostics {
+				for _, d := range g.Report().Gaps() {
 					if d.Code == "unresolved_reference" && d.Location.StartByte == start {
 						gap = true
 					}
@@ -217,7 +217,7 @@ func Use(ext sdk.Client) {
 			if len(want) != 0 || loaded != open {
 				t.Fatalf("%s loaded=%v missing=%v Open=%v", level, loaded, want, open)
 			}
-			gaps := g.Report().Diagnostics
+			gaps := g.Report().Gaps()
 			if len(gaps) != 1 || gaps[0].Code != "dynamic_call" || gaps[0].Location.Line != 8 {
 				t.Fatal(level, gaps)
 			}
@@ -280,7 +280,7 @@ func Open()(int,*model.Local){panic(0)}`)},
 					checkDependencyEvidence(t, g, edge.ID)
 					delete(want, key)
 				}
-				gaps := g.Report().Diagnostics
+				gaps := g.Report().Gaps()
 				var missingType, missingMember bool
 				for _, gap := range gaps {
 					if gap.Location.Path != "app/use.go" {
@@ -358,7 +358,7 @@ func Use(){
 				delete(want, key)
 			}
 			var absent, missing bool
-			for _, d := range g.Report().Diagnostics {
+			for _, d := range g.Report().Gaps() {
 				if d.Location.Path != "app/use.go" {
 					continue
 				}
@@ -372,7 +372,7 @@ func Use(){
 				}
 			}
 			if len(want) > 0 || absent == loaded || !missing {
-				t.Fatalf("%s loaded=%v missing=%v diagnostics=%+v", level, loaded, want, g.Report().Diagnostics)
+				t.Fatalf("%s loaded=%v missing=%v diagnostics=%+v", level, loaded, want, g.Report().Gaps())
 			}
 		}
 		check(false)
@@ -419,7 +419,7 @@ func Use(){
 			hits++
 		}
 		if hits != 1 {
-			t.Fatal(level, hits, g.Report().Diagnostics)
+			t.Fatal(level, hits, g.Report().Gaps())
 		}
 	}
 }
@@ -468,7 +468,7 @@ func Use(){ var load Factory = Open[model.Item]
 				delete(want, key)
 			}
 			if len(want) != 0 {
-				t.Fatal(level, tc.result, want, g.Report().Diagnostics)
+				t.Fatal(level, tc.result, want, g.Report().Gaps())
 			}
 		}
 	}
@@ -517,7 +517,7 @@ func Open[T any]() Results[T]{panic(0)}`)},
 			delete(want, key)
 		}
 		if len(want) != 0 {
-			t.Fatal(level, want, r.Diagnostics)
+			t.Fatal(level, want, r.Gaps())
 		}
 	}
 }
@@ -598,7 +598,7 @@ func use(c *Client[int,model.Item]){
 					delete(want, key)
 				}
 				missing := false
-				for _, d := range g.Report().Diagnostics {
+				for _, d := range g.Report().Gaps() {
 					if d.Location.Path == "factory/open.go" && d.Message == "Missing" && d.Code == "unresolved_reference" {
 						missing = true
 					}
@@ -607,7 +607,7 @@ func use(c *Client[int,model.Item]){
 					}
 				}
 				if len(want) > 0 || missing == loaded {
-					t.Fatal(level, tc.callee, loaded, want, g.Report().Diagnostics)
+					t.Fatal(level, tc.callee, loaded, want, g.Report().Gaps())
 				}
 			}
 			check(false)
@@ -662,13 +662,13 @@ func use(){
 			checkDependencyEvidence(t, g, e.ID)
 			hits++
 		}
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Location.Path == "app/use.go" && (d.Location.Line == 9 || d.Location.Line == 10) {
 				t.Fatal(level, d)
 			}
 		}
 		if hits != 1 {
-			t.Fatal(level, hits, r.Diagnostics)
+			t.Fatal(level, hits, r.Gaps())
 		}
 	}
 }
@@ -747,13 +747,13 @@ func use(c Client[Item]){
 					"calls Item.Save": "model/item.go", "reads Item.Name": "model/item.go", "calls Remote.Check": "holder/box.go",
 				})
 				missing := false
-				for _, d := range b.Report().Diagnostics {
+				for _, d := range b.Report().Gaps() {
 					if d.Location.Path == "factory/open.go" && d.Code == "unresolved_reference" && d.Message == "Missing" {
 						missing = true
 					}
 				}
 				if missing == loaded {
-					t.Fatal(source, level, loaded, b.Report().Diagnostics)
+					t.Fatal(source, level, loaded, b.Report().Gaps())
 				}
 			}
 		}
@@ -839,6 +839,6 @@ func checkGoResultEdges(t *testing.T, g *codegraph.Graph, path string, line int,
 		delete(want, key)
 	}
 	if len(want) != 0 {
-		t.Fatal(want, g.Report().Diagnostics)
+		t.Fatal(want, g.Report().Gaps())
 	}
 }

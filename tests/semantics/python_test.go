@@ -101,7 +101,7 @@ func TestGoEmbedIssue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !hasDiagnostic(g.Report(), "unsupported_resource") {
-		t.Fatalf("build report = %+v", g.Report().Diagnostics)
+		t.Fatalf("build report = %+v", g.Report().Gaps())
 	}
 }
 

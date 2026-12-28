@@ -8,7 +8,7 @@ import (
 )
 
 func hasDiagnostic(r BuildReport, code string) bool {
-	return slices.ContainsFunc(r.Diagnostics, func(d Diagnostic) bool { return d.Code == code })
+	return slices.ContainsFunc(r.Gaps(), func(d Diagnostic) bool { return d.Code == code })
 }
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
@@ -44,7 +44,7 @@ func built(t *testing.T, opts Options) *Graph {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Diagnostics) != 0 {
+	if len(r.Gaps()) != 0 {
 		t.Fatalf("partial: %+v", r)
 	}
 	return g

@@ -98,11 +98,11 @@ func TestExtendAndSnapshotIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Diagnostics) == 0 {
+	if len(r.Gaps()) == 0 {
 		t.Fatal("unloaded imports/calls reported complete")
 	}
 	r, err = g.addDocumentsSync(ctx, documents(source, "helper.go", "lib/work.go")...)
-	if err != nil || len(r.Diagnostics) != 0 {
+	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
 	nodes, edges := g.Result().Nodes(), g.Result().Relations()
@@ -143,7 +143,7 @@ func TestExpansionAndScope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(r.Documents) != tc.files || (len(r.Diagnostics) == 0) != tc.complete {
+			if len(r.Documents) != tc.files || (len(r.Gaps()) == 0) != tc.complete {
 				t.Fatal(r)
 			}
 			if len(g.Nodes()) == 0 {
@@ -161,7 +161,7 @@ func TestBuildFailuresAndBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (len(r.Diagnostics) == 0) || len(r.Diagnostics) != 2 {
+	if (len(r.Gaps()) == 0) || len(r.Gaps()) != 2 {
 		t.Fatal(r)
 	}
 	if _, err := g.addDocumentsSync(ctx, Document{Path: "../outside.go", Content: []byte("package p")}); err == nil {
@@ -190,7 +190,7 @@ func TestShadowingAndAmbiguity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Diagnostics) == 0 {
+	if len(r.Gaps()) == 0 {
 		t.Fatal(r)
 	}
 	if len(query(t, g, `MATCH (:Function {name:'Entry'})-[:calls]->(n) RETURN n`, nil)) != 0 {
@@ -319,8 +319,8 @@ func Entry(){ callback:=func(){ Work[int]() }; callback() }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Diagnostics) != 0 {
-		t.Fatalf("unexpected diagnostics: %+v", r.Diagnostics)
+	if len(r.Gaps()) != 0 {
+		t.Fatalf("unexpected diagnostics: %+v", r.Gaps())
 	}
 	rows := query(t, g, `MATCH (n:Method {qualifiedName:'Box.Run'}) RETURN n`, nil)
 	if len(rows) != 1 || len(rows[0]["n"].(Node).Markers) != 1 {
@@ -375,7 +375,7 @@ func run() {
 		delete(want, site)
 	}
 	if len(want) != 0 {
-		t.Fatalf("missing calls %v; diagnostics %+v", want, report.Diagnostics)
+		t.Fatalf("missing calls %v; diagnostics %+v", want, report.Gaps())
 	}
 }
 
@@ -386,7 +386,7 @@ func (b Box) Run() { Work(); Work() }
 func Work() {}
 `)}}
 	g, report, err := Build(context.Background(), "rev", documents(source, "main.go"), Options{})
-	if err != nil || len(report.Diagnostics) != 0 {
+	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(report, err)
 	}
 	methods := g.Find("main.go", Method, "Box.Run")

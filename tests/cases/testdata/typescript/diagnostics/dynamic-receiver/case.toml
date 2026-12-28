@@ -1,5 +1,5 @@
 description = "Dynamic access has no static target until an assertion restores the receiver type"
-diagnostics = ["dynamic_reference", "dynamic_reference", "dynamic_call",
+analysis = ["dynamic_reference", "dynamic_reference", "dynamic_call",
                "dynamic_reference", "dynamic_call", "dynamic_reference"]
 
 [[relations]]

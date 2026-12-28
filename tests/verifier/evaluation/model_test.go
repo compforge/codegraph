@@ -32,6 +32,7 @@ type finding struct {
 }
 
 type evaluation struct {
+	Remarks              map[string]int                `json:"remarks"`
 	DiagnosticCategories map[cg.DiagnosticCategory]int `json:"diagnosticCategories,omitempty"`
 	DiagnosticGroups     map[string]int                `json:"diagnosticGroups,omitempty"`
 	Resolutions          []cg.ResolutionCount          `json:"resolutions,omitempty"`

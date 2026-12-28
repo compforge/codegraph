@@ -23,7 +23,7 @@ func TestTypeScriptGenericExpressions(t *testing.T) {
 				}
 				// Unbound generic parameters and external names are existing semantic
 				// gaps; they must not hide parser or outline failures.
-				for _, diagnostic := range report.Diagnostics {
+				for _, diagnostic := range report.Gaps() {
 					if diagnostic.Code != "unresolved_reference" && diagnostic.Code != "unresolved_call" {
 						t.Fatalf("unexpected diagnostic: %+v", diagnostic)
 					}
@@ -67,7 +67,7 @@ func entry() *int { return new(value()) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "parse_error" {
 			t.Fatal(d)
 		}

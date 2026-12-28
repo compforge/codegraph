@@ -25,10 +25,22 @@ func evaluate(o *oracle.Snapshot, a observed) evaluation {
 	e := evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}, Diagnostics: map[string]int{}, Verdict: "measured"}
 	e.Resolutions = a.Report.Analysis.Resolutions
 	e.DiagnosticCategories = a.Report.DiagnosticCounts()
+	e.Remarks = map[string]int{"passed": a.Report.Remarks.Passed, "missed": len(a.Report.Remarks.Missed), "analysis": len(a.Report.Remarks.Analysis)}
 	e.DiagnosticGroups = map[string]int{}
 	for _, d := range a.Report.Diagnostics {
 		e.Diagnostics[d.Code]++
+	}
+	for _, d := range a.Report.Gaps() {
 		e.DiagnosticGroups[diagnosticGroup(o, d)]++
+	}
+	type declarationKey struct {
+		name string
+		kind cg.NodeKind
+		span oracle.Site
+	}
+	declarations := make(map[declarationKey]string, len(o.Declarations))
+	for k, d := range o.Declarations {
+		declarations[declarationKey{d.Name, d.Kind, d.Span}] = k
 	}
 	nodeKeys := map[string]string{}
 	found := map[string]bool{}
@@ -53,13 +65,7 @@ func evaluate(o *oracle.Snapshot, a observed) evaluation {
 		if n.Kind == cg.DocumentNodeKind {
 			continue
 		}
-		key := ""
-		for k, d := range o.Declarations {
-			if n.Name == d.Name && n.Kind == d.Kind && n.Location.Path == d.Span.Path && n.Location.StartByte == d.Span.Start && n.Location.EndByte == d.Span.End {
-				key = k
-				break
-			}
-		}
+		key := declarations[declarationKey{n.Name, n.Kind, location(*n.Location)}]
 		if key == "" {
 			e.metric("declarations/all").Unexpected++
 			e.Findings = append(e.Findings, finding{Category: "unexpected_declaration", Site: location(*n.Location), Actual: n.Name})
@@ -85,6 +91,9 @@ func evaluate(o *oracle.Snapshot, a observed) evaluation {
 		if !found[key] {
 			e.Findings = append(e.Findings, finding{Category: "missing_declaration/" + gap(a.Report.Diagnostics, d.Span, ""), Site: d.NameSite, Expected: string(d.Kind) + " " + d.Name})
 		}
+	}
+	if a.Report.Analysis.Level == cg.O0 {
+		return e
 	}
 	compareOrganizations(&e, o, a, nodeKeys)
 	indexMemberSites(o, a, nodeKeys)
@@ -240,6 +249,7 @@ func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle.Snapshot, no
 	for _, set := range candidates {
 		b.MaxTargets = max(b.MaxTargets, len(set))
 	}
+	gaps := a.Report.Gaps()
 	for k, r := range truth {
 		if r.Class != "internal" {
 			e.Unassessed[string(kind)+"/"+r.Class]++
@@ -250,7 +260,7 @@ func compareBindings(e *evaluation, kind cg.RelationKind, o *oracle.Snapshot, no
 			b.Hit++
 			continue
 		}
-		g := gap(a.Report.Diagnostics, r.Site, kind)
+		g := gap(gaps, r.Site, kind)
 		switch g {
 		case "localized":
 			b.LocalizedMissing++

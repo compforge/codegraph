@@ -47,7 +47,7 @@ func TestManifestImports(t *testing.T) {
 				}
 			}
 			if !call || !proof || hasDiagnostic(r, "unresolved_import_binding") {
-				t.Fatalf("call=%t proof=%t gaps=%+v", call, proof, r.Diagnostics)
+				t.Fatalf("call=%t proof=%t gaps=%+v", call, proof, r.Gaps())
 			}
 		})
 	}
@@ -102,7 +102,7 @@ func TestSourceMappingBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !hasDiagnostic(r, "unresolved_import") {
-				t.Fatalf("lost unresolved import: %+v", r.Diagnostics)
+				t.Fatalf("lost unresolved import: %+v", r.Gaps())
 			}
 			for _, edge := range g.Relations() {
 				if edge.Kind == cg.Calls {

@@ -66,7 +66,7 @@ func (Item) Save() {}`, "Make", "Item.Save"},
 				t.Error("missing lexical read of load")
 			}
 			if len(want) > 0 {
-				t.Errorf("missing %v, diagnostics %+v", want, report.Diagnostics)
+				t.Errorf("missing %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}
@@ -161,7 +161,7 @@ export function run(flag: boolean, options: { pick?: () => Row }) {
 				checkDependencyEvidence(t, g, edge.ID)
 			}
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Code == "dynamic_call" || d.Code == "unresolved_call" {
 				gaps = append(gaps, source[d.Location.StartByte:d.Location.EndByte])
 			}
@@ -187,8 +187,8 @@ func TestComputedCalleeSourceSite(t *testing.T) {
 class Client { send() {} }`
 	doc := cg.Document{Path: "app.ts", Content: []byte(src)}
 	b, report, err := buildTestBuilder(t.Context(), "callee", []cg.Document{doc}, cg.Options{Level: cg.O2})
-	if err != nil || len(report.Diagnostics) != 0 {
-		t.Fatal(err, report.Diagnostics)
+	if err != nil || len(report.Gaps()) != 0 {
+		t.Fatal(err, report.Gaps())
 	}
 	facts, err := b.Extract(t.Context(), doc)
 	if err != nil {
@@ -252,7 +252,7 @@ export function Run(){Work();const saved=Work;saved()}`, "export function Work()
 					checkDependencyEvidence(t, g, edge.ID)
 				}
 				if len(want) > 0 {
-					t.Fatalf("%s: missing %v, diagnostics %+v", level, want, report.Diagnostics)
+					t.Fatalf("%s: missing %v, diagnostics %+v", level, want, report.Gaps())
 				}
 			}
 		})

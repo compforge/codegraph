@@ -146,7 +146,7 @@ func TestTSCallMixedImportMapping(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				if d.Location.Path == "app/external.ts" {
 					t.Fatalf("%s external lost: %+v", level, d)
 				}

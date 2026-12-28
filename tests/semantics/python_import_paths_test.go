@@ -22,7 +22,7 @@ func TestPythonAbsoluteImportsBelowSnapshotRoot(t *testing.T) {
 			}
 			rows := query(t, g, `MATCH (:Function {name:'entry'})-[r:calls]->(target:Function {name:'work'}) RETURN r,target`, nil)
 			if len(rows) != 2 {
-				t.Fatalf("calls=%v diagnostics=%v", rows, g.Report().Diagnostics)
+				t.Fatalf("calls=%v diagnostics=%v", rows, g.Report().Gaps())
 			}
 			for _, row := range rows {
 				if row["r"].(codegraph.Relation).Confidence != codegraph.Constrained || row["target"].(codegraph.Node).Location.Path != prefix+"pkg/lib.py" {
@@ -146,7 +146,7 @@ func TestPythonSiblingBindings(t *testing.T) {
 	}
 	calls := query(t, g, `MATCH (f:Function)-[r:calls]->(target:Function {name:'work'}) RETURN f, r, target`, nil)
 	if len(calls) != 2 {
-		t.Fatalf("calls=%v diagnostics=%v", calls, g.Report().Diagnostics)
+		t.Fatalf("calls=%v diagnostics=%v", calls, g.Report().Gaps())
 	}
 	for _, row := range calls {
 		if row["f"].(codegraph.Node).Name != "entry" || row["target"].(codegraph.Node).Location.Path != "tools/jobs.py" || row["r"].(codegraph.Relation).Confidence != codegraph.Constrained {
@@ -225,6 +225,6 @@ func TestPythonSiblingRebindAfterPackageAdmission(t *testing.T) {
 	}
 	const calls = `MATCH (:Function {name:'entry'})-[:calls]->(:Function {name:'work'}) RETURN 1`
 	if len(query(t, before, calls, nil)) != 1 || len(query(t, b.Result(), calls, nil)) != 0 || !hasDiagnostic(report, "unresolved_import") {
-		t.Fatalf("package boundary did not revise the binding: %v", report.Diagnostics)
+		t.Fatalf("package boundary did not revise the binding: %v", report.Gaps())
 	}
 }

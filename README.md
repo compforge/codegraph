@@ -65,8 +65,9 @@ graph. Previously returned graphs stay unchanged.
 
 **Evidence and diagnostics tell you what conclusions a result supports.** Each relationship retains its
 derivation and confidence. Some targets are established within the supplied materials; others are
-candidates constrained by names, imports, or type information. Local diagnostics can identify unresolved internal targets
-and gaps in language support. A candidate may warrant further inspection, and an absent relationship does
+candidates constrained by names, imports, or type information. Inspect `report.Diagnostics` for input and support issues.
+[Analysis remarks](docs/build.md#分析备注) count resolved uses and distinguish missed bindings from known dynamic or external boundaries.
+[Level checks](docs/verifier/levels.md) compare graph targets with independent observations. A candidate may warrant further inspection, and an absent relationship does
 not prove that no connection exists elsewhere in the repository.
 
 Go, Python, JavaScript, TypeScript, and TSX have language-specific name binding and relationship analysis.

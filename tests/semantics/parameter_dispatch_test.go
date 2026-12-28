@@ -189,8 +189,8 @@ func Load(){};func Main(){
 			{Path: "jobs/task.go", Content: []byte("package jobs;func Load(){};func Save(){}")},
 			{Path: "app/app_test.go", Content: []byte("package app;import \"example.org/api\";func Fake(){};func TestRun(){api.Run(Fake)}")},
 		}, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
-		if err != nil || len(r.Diagnostics) != 0 {
-			t.Fatal(err, r.Diagnostics)
+		if err != nil || len(r.Gaps()) != 0 {
+			t.Fatal(err, r.Gaps())
 		}
 		want := map[int]int{5: 1, 7: 1, 8: 8, 10: 9}
 		edges := 0
@@ -276,13 +276,13 @@ func TestGoParameterDispatchGuards(t *testing.T) {
 					t.Fatalf("unexpected target %+v", target)
 				}
 			}
-			for _, d := range r.Diagnostics {
+			for _, d := range r.Gaps() {
 				if d.Code == "dynamic_call" && d.Location.StartByte == at {
 					gaps++
 				}
 			}
 			if tc.bound && (calls != 1 || gaps != 0) || !tc.bound && (calls != 0 || gaps != 1) {
-				t.Fatalf("calls=%d gaps=%d diagnostics=%+v", calls, gaps, r.Diagnostics)
+				t.Fatalf("calls=%d gaps=%d diagnostics=%+v", calls, gaps, r.Gaps())
 			}
 		})
 	}
@@ -315,8 +315,8 @@ func Main(){
 			{Path: "jobs/jobs.go", Content: []byte("package jobs;func Load(){};func Save(){};func Ignore(){}")},
 			{Path: "app/main_test.go", Content: []byte("package app;import \"example.org/api\";func Fake(){};func TestUse(){api.Use(api.Config{Run:Fake})}")},
 		}, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
-		if err != nil || len(r.Diagnostics) != 0 {
-			t.Fatal(err, r.Diagnostics)
+		if err != nil || len(r.Gaps()) != 0 {
+			t.Fatal(err, r.Gaps())
 		}
 		want := map[string]string{"Load": "cfg", "func": "api.Config{Run:func(){jobs.Ignore()}}", "Save": "jobs.Save"}
 		read := false
@@ -368,8 +368,8 @@ func Main(){
  Item{Run:func(){B()}}.Run()
 }`
 	g, r, err := cg.Build(t.Context(), "local", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
-	if err != nil || len(r.Diagnostics) != 0 {
-		t.Fatal(err, r.Diagnostics)
+	if err != nil || len(r.Gaps()) != 0 {
+		t.Fatal(err, r.Gaps())
 	}
 	want := map[int]string{strings.Index(src, "copy.Run()"): "A", strings.Index(src, "run()"): "B", strings.Index(src, "Item{Run:func()"): "func"}
 	for _, edge := range g.Relations() {
@@ -411,8 +411,8 @@ func Main(){
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		g, r, err := cg.Build(t.Context(), "field-argument", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
-		if err != nil || len(r.Diagnostics) != 0 {
-			t.Fatal(err, r.Diagnostics)
+		if err != nil || len(r.Gaps()) != 0 {
+			t.Fatal(err, r.Gaps())
 		}
 		want := map[string]cg.Confidence{"j.Run()": cg.Constrained, "f()": cg.Speculative}
 		for _, edge := range g.Relations() {
@@ -488,12 +488,12 @@ func Load(){}
 					t.Fatalf("unproven target %+v", edge)
 				}
 			}
-			for _, d := range r.Diagnostics {
+			for _, d := range r.Gaps() {
 				if d.Location.StartByte == at && d.Code == "dynamic_call" {
 					return
 				}
 			}
-			t.Fatalf("expected dynamic call, got %+v", r.Diagnostics)
+			t.Fatalf("expected dynamic call, got %+v", r.Gaps())
 		})
 	}
 }
@@ -509,8 +509,8 @@ func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 			{Path: "api.go", Content: []byte(api)},
 			{Path: "main.go", Content: []byte(app)},
 		}, cg.Options{Level: level})
-		if err != nil || len(r.Diagnostics) != 0 {
-			t.Fatal(level, err, r.Diagnostics)
+		if err != nil || len(r.Gaps()) != 0 {
+			t.Fatal(level, err, r.Gaps())
 		}
 		want := map[string]struct {
 			basis      string
@@ -563,13 +563,13 @@ func TestTypeScriptCallableSupplement(t *testing.T) {
 			t.Fatal(err)
 		}
 		gap := false
-		for _, diag := range report.Diagnostics {
+		for _, diag := range report.Gaps() {
 			if diag.Code == "unresolved_call" && diag.Location.Path == "lib/api.ts" && diag.Location.StartByte == strings.Index(api, "copy()") {
 				gap = true
 			}
 		}
 		if !gap {
-			t.Fatal("missing unresolved callback", report.Diagnostics)
+			t.Fatal("missing unresolved callback", report.Gaps())
 		}
 		check := func(g *cg.Graph, complete bool) {
 			t.Helper()

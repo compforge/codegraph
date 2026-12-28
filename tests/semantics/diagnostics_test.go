@@ -29,7 +29,7 @@ export function local(task: () => void) { task() }`)},
 			t.Helper()
 			want := map[string]bool{"unresolved_import_binding": true, "unresolved_reference": true, "unresolved_call": true}
 			shadowed := false
-			for _, d := range r.Diagnostics {
+			for _, d := range r.Gaps() {
 				if d.Location.Line == 3 {
 					shadowed = true
 					if d.ImportFailure != "" || d.Category() != cg.DiagnosticDynamic {
@@ -46,7 +46,7 @@ export function local(task: () => void) { task() }`)},
 				delete(want, d.Code)
 			}
 			if !shadowed || len(want) > 0 {
-				t.Errorf("%s shadowed=%v missing %v in %+v", level, shadowed, want, r.Diagnostics)
+				t.Errorf("%s shadowed=%v missing %v in %+v", level, shadowed, want, r.Gaps())
 			}
 		}
 		check(before, "module_not_loaded", cg.DiagnosticEnvironment)
@@ -64,7 +64,7 @@ func TestDiagnosticDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]cg.DiagnosticCategory{"start": cg.DiagnosticUnknown, "cb": cg.DiagnosticDynamic, "path": cg.DiagnosticDynamic, "Missing": cg.DiagnosticInternal}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code != "dynamic_call" && d.Code != "unresolved_import" && d.Code != "unresolved_receiver" {
 			continue
 		}
@@ -76,7 +76,7 @@ func TestDiagnosticDispatch(t *testing.T) {
 		}
 	}
 	if len(want) > 0 {
-		t.Fatalf("missing %v in %+v", want, report.Diagnostics)
+		t.Fatalf("missing %v in %+v", want, report.Gaps())
 	}
 }
 
@@ -95,7 +95,7 @@ export {absent} from "./missing"`)},
 			t.Fatal(err)
 		}
 		want := map[string]cg.DiagnosticCategory{"read": cg.DiagnosticExternal, "absent": cg.DiagnosticEnvironment, "maybe": cg.DiagnosticUnknown}
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			if d.Location.Path != "main.ts" || d.Code != "unresolved_reference" {
 				continue
 			}
@@ -105,7 +105,7 @@ export {absent} from "./missing"`)},
 			delete(want, d.Message)
 		}
 		if len(want) > 0 {
-			t.Errorf("%s missing %v in %+v", level, want, r.Diagnostics)
+			t.Errorf("%s missing %v in %+v", level, want, r.Gaps())
 		}
 	}
 }
@@ -142,7 +142,7 @@ function local(JSON: {parse(s:string): User}, raw:string) {
 			want["label"], want["value"] = "dynamic_reference", "dynamic_reference"
 			other = map[string]bool{"lost": true, "untyped": true, "blocked": true, "absent": true}
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if code, ok := want[d.Message]; ok {
 				if d.Code != code || d.Reason != "dynamic_receiver" || d.Status != cg.StatusDynamic || d.Category() != cg.DiagnosticDynamic {
 					t.Errorf("%v: %+v", level, d)
@@ -155,7 +155,7 @@ function local(JSON: {parse(s:string): User}, raw:string) {
 			}
 		}
 		if len(want)+len(other) != 0 {
-			t.Errorf("%v missing %v %v: %+v", level, want, other, report.Diagnostics)
+			t.Errorf("%v missing %v %v: %+v", level, want, other, report.Gaps())
 		}
 	}
 }
@@ -182,7 +182,7 @@ export function run(raw: string) {
 		if level == cg.O2 {
 			want["title"], want["rows"] = true, true
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Path != "app.ts" || !want[d.Message] || d.Reason != "dynamic_receiver" || d.Category() != cg.DiagnosticDynamic {
 				t.Errorf("%v unexpected diagnostic: %+v", level, d)
 			}

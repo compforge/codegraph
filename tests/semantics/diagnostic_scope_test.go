@@ -20,7 +20,7 @@ func TestNestedCallGaps(t *testing.T) {
 				t.Fatal(err)
 			}
 			var calls, refs int
-			for _, d := range r.Diagnostics {
+			for _, d := range r.Gaps() {
 				switch d.Code {
 				case "unresolved_call":
 					calls++
@@ -57,7 +57,7 @@ function shadow(Error:()=>void){Error()}`, "package.json", `{"name":"app"}`, "Er
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Analysis.RawUses < 5 || r.Analysis.Uses != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Message != tc.shadow {
+			if r.Analysis.RawUses < 5 || r.Analysis.Uses != 1 || len(r.Gaps()) != 1 || r.Gaps()[0].Message != tc.shadow {
 				t.Fatal(r)
 			}
 		})
@@ -77,7 +77,7 @@ function unsafe(x:PromiseSettledResult<number>){return x.value}
 		t.Fatal(err)
 	}
 	var missing int
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code != "unresolved_reference" {
 			continue
 		}
@@ -89,7 +89,7 @@ function unsafe(x:PromiseSettledResult<number>){return x.value}
 		}
 	}
 	if missing != 1 {
-		t.Fatal(report.Diagnostics)
+		t.Fatal(report.Gaps())
 	}
 }
 
@@ -106,7 +106,7 @@ func entry(){yaml.Decode();toml.Decode();lib.Run()}
 `)},
 		{Path: "other/lib.go", Content: []byte("package lib; func Run(){}")},
 	}, codegraph.Options{ModulePath: "local.dev/app"})
-	if err != nil || len(r.Diagnostics) != 0 || len(query(t, g, `MATCH ()-[:calls]->(:Function {name:'Run'}) RETURN 1`, nil)) != 1 {
+	if err != nil || len(r.Gaps()) != 0 || len(query(t, g, `MATCH ()-[:calls]->(:Function {name:'Run'}) RETURN 1`, nil)) != 1 {
 		t.Fatal(err, r)
 	}
 }

@@ -357,7 +357,7 @@ func TestDynamicImportBindings(t *testing.T) {
 				delete(want, at)
 			}
 			if len(want) != 0 {
-				t.Fatalf("missing reads %v, diagnostics %+v", want, report.Diagnostics)
+				t.Fatalf("missing reads %v, diagnostics %+v", want, report.Gaps())
 			}
 		})
 	}

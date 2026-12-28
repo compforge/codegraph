@@ -22,6 +22,7 @@ type Case struct {
 	}
 	Relations              []relationSpec
 	Diagnostics            []string
+	Missed, Analysis       []string
 	Documents, Directories []dependency
 }
 
@@ -71,7 +72,7 @@ func Select(root fs.FS, language, prefix string) ([]Case, error) {
 		if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&c); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		if c.Description == "" || len(c.Symbols)+len(c.Relations)+len(c.Documents)+len(c.Directories) == 0 && c.Diagnostics == nil {
+		if c.Description == "" || len(c.Symbols)+len(c.Relations)+len(c.Documents)+len(c.Directories) == 0 && c.Diagnostics == nil && c.Missed == nil && c.Analysis == nil {
 			return nil, fmt.Errorf("%s requires a description and at least one assertion", name)
 		}
 		if o := c.Oracle; o != nil {

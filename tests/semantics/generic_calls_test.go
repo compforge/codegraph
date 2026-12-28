@@ -53,7 +53,7 @@ func Pick[T any](v T) T {return v}`)},
 		}
 		for expr, n := range want {
 			if n != 0 {
-				t.Errorf("%s missed %d x %s: %+v", level, n, expr, report.Diagnostics)
+				t.Errorf("%s missed %d x %s: %+v", level, n, expr, report.Gaps())
 			}
 		}
 	}
@@ -92,7 +92,7 @@ async function local(load: any){ return await load<number>(1) }`
 				delete(want, expr)
 			}
 			if len(want) > 0 {
-				t.Errorf("%s %s missing %v: %+v", ext, level, want, report.Diagnostics)
+				t.Errorf("%s %s missing %v: %+v", ext, level, want, report.Gaps())
 			}
 		}
 	}

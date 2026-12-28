@@ -117,20 +117,20 @@ export function use(flag:boolean, rest:unknown) {
 			delete(want, at)
 		}
 		if len(want) != 0 {
-			t.Fatalf("%s missing %v, diagnostics %+v", level, want, report.Diagnostics)
+			t.Fatalf("%s missing %v, diagnostics %+v", level, want, report.Gaps())
 		}
 		gaps := map[int]string{
 			strings.Index(use, "item.run()"):                  "dynamic_call",
 			strings.Index(use, "mixed.row") + len("mixed."):   "unresolved_reference",
 			strings.Index(use, "hidden.row") + len("hidden."): "unresolved_reference",
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Path == "app/use.ts" && gaps[d.Location.StartByte] == d.Code {
 				delete(gaps, d.Location.StartByte)
 			}
 		}
 		if len(gaps) != 0 {
-			t.Fatalf("%s missing diagnostics %v, got %+v", level, gaps, report.Diagnostics)
+			t.Fatalf("%s missing diagnostics %v, got %+v", level, gaps, report.Gaps())
 		}
 	}
 }
@@ -341,7 +341,7 @@ export function run(flag:boolean){get(flag).item?.save()}`
 			delete(want, r.Location.StartByte)
 		}
 		if len(want) > 0 {
-			t.Fatalf("%s missing %v: %+v", level, want, report.Diagnostics)
+			t.Fatalf("%s missing %v: %+v", level, want, report.Gaps())
 		}
 	}
 }
@@ -549,7 +549,7 @@ export function update(row: Entry, value: unknown) {
 		t.Fatal(err)
 	}
 	var gaps, writes []int
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "unresolved_reference" {
 			gaps = append(gaps, d.Location.Line)
 		}
@@ -564,7 +564,7 @@ export function update(row: Entry, value: unknown) {
 		}
 	}
 	if !slices.Equal(gaps, []int{3, 4, 5, 7, 8, 9}) || !slices.Equal(writes, []int{6}) {
-		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Diagnostics)
+		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Gaps())
 	}
 }
 

@@ -75,7 +75,7 @@ export async function use() { ` + tc.body + " }"
 					}
 					slices.Sort(got)
 					if !slices.Equal(got, tc.want) {
-						t.Fatalf("%s %s got %v want %v, diagnostics: %+v", level, path, got, tc.want, report.Diagnostics)
+						t.Fatalf("%s %s got %v want %v, diagnostics: %+v", level, path, got, tc.want, report.Gaps())
 					}
 				}
 			}

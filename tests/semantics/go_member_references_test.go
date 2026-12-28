@@ -74,7 +74,7 @@ func TestGoMemberReferenceReceivers(t *testing.T) {
 					t.Fatal(rows)
 				}
 				localized := false
-				for _, gap := range g.Report().Diagnostics {
+				for _, gap := range g.Report().Gaps() {
 					if gap.Code == "unresolved_reference" && gap.Location.StartByte == selectorStart {
 						localized = true
 					}
@@ -194,7 +194,7 @@ func Entry(b Box) { _ = b.Value }
 				if len(rows) != 0 {
 					t.Fatal(rows)
 				}
-				for _, d := range g.Report().Diagnostics {
+				for _, d := range g.Report().Gaps() {
 					if d.Code == "unresolved_reference" && d.Location.StartByte == strings.LastIndex(source, "Value") {
 						return
 					}
@@ -320,7 +320,7 @@ func Use(in <-chan m.Job){
 			checkDependencyEvidence(t, g, edge.ID)
 		}
 		if len(want) > 0 {
-			t.Fatalf("%s missing %v: %v", level, want, g.Report().Diagnostics)
+			t.Fatalf("%s missing %v: %v", level, want, g.Report().Gaps())
 		}
 	}
 }

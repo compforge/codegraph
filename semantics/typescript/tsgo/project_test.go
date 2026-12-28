@@ -50,7 +50,7 @@ export function run(): Row { return {id: 1} }`)},
 			t.Fatal(report.Documents)
 		}
 		var opaque bool
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Path == "use.ts" && d.Location.Line <= 3 {
 				t.Errorf("%v: unexpected gap: %+v", level, d)
 			}
@@ -59,7 +59,7 @@ export function run(): Row { return {id: 1} }`)},
 			}
 		}
 		if !opaque {
-			t.Fatalf("shadowed receiver lost its diagnostic: %+v", report.Diagnostics)
+			t.Fatalf("shadowed receiver lost its diagnostic: %+v", report.Gaps())
 		}
 		for _, n := range g.Nodes() {
 			if n.Location != nil && !slices.Contains(report.Documents, n.Location.Path) {
@@ -140,7 +140,7 @@ declare global {
 			gaps[10] = "settings"
 			gaps[12] = "label"
 		}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Code == "dynamic_reference" {
 				if d.Location.Line != 10 || d.Reason != "dynamic_receiver" {
 					t.Errorf("unexpected dynamic reference: %+v", d)
@@ -155,7 +155,7 @@ declare global {
 			}
 		}
 		if len(gaps) != 0 {
-			t.Errorf("%v missing gaps %v, got %+v", level, gaps, report.Diagnostics)
+			t.Errorf("%v missing gaps %v, got %+v", level, gaps, report.Gaps())
 		}
 		for _, n := range g.Nodes() {
 			if n.Location != nil && n.Location.Path != "app.ts" {
@@ -183,13 +183,13 @@ export function run(buildID: number) { return buildID }`
 		t.Fatal(err)
 	}
 	var gaps []string
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "unresolved_reference" {
 			gaps = append(gaps, d.Message)
 		}
 	}
 	if !slices.Equal(gaps, []string{"RuntimeInfo", "unknownID"}) {
-		t.Fatalf("unexpected name gaps: %+v", report.Diagnostics)
+		t.Fatalf("unexpected name gaps: %+v", report.Gaps())
 	}
 }
 
@@ -217,7 +217,7 @@ func TestComponentLibraries(t *testing.T) {
 			t.Fatal(err)
 		}
 		missing := map[string]string{"app/a.ts": "toFixed", "app/nested/b.ts": "trim"}
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Message == "trim" || d.Message == "toFixed" {
 				if missing[d.Location.Path] != d.Message {
 					t.Errorf("wrong library: %+v", d)
@@ -226,7 +226,7 @@ func TestComponentLibraries(t *testing.T) {
 			}
 		}
 		if len(missing) != 0 {
-			t.Errorf("missing diagnostics %v: %+v", missing, report.Diagnostics)
+			t.Errorf("missing diagnostics %v: %+v", missing, report.Gaps())
 		}
 		targets := g.Find("model.ts", cg.Function, "shared")
 		if len(targets) != 1 || len(g.RelationsTo(targets[0].ID, cg.Calls)) != 2 || len(report.Documents) != len(docs) {
@@ -295,11 +295,11 @@ declare var Conflict: { different: string }`,
 		t.Fatal(err)
 	}
 	var gaps []int
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		gaps = append(gaps, d.Location.Line)
 	}
 	slices.Sort(gaps)
 	if !slices.Equal(gaps, []int{7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19}) {
-		t.Fatalf("unexpected global gaps on lines %v: %+v", gaps, report.Diagnostics)
+		t.Fatalf("unexpected global gaps on lines %v: %+v", gaps, report.Gaps())
 	}
 }

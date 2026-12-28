@@ -69,13 +69,13 @@ export function use(x: Local) { x.text(); x.add() }`
 				calls++
 			}
 			gap := false
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				if d.Location.Path == app && d.Location.StartByte >= strings.Index(src, "x.add") {
 					gap = true
 				}
 			}
 			if calls != 1 || gap != (root != "app") {
-				t.Errorf("%s %s: calls=%d diagnostics=%+v", level, root, calls, report.Diagnostics)
+				t.Errorf("%s %s: calls=%d diagnostics=%+v", level, root, calls, report.Gaps())
 			}
 		}
 	}
@@ -112,7 +112,7 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, d := range report.Diagnostics {
+			for _, d := range report.Gaps() {
 				t.Errorf("%s %s line %d %s %s", level, file, d.Location.Line, d.Message, d.Reason)
 			}
 			var calls []string
@@ -234,7 +234,7 @@ function generic<Signal>(s:Signal) { s.check() }`
 			t.Fatal(err)
 		}
 		var got []string
-		for _, d := range r.Diagnostics {
+		for _, d := range r.Gaps() {
 			got = append(got, d.Message)
 		}
 		slices.Sort(got)
@@ -300,7 +300,7 @@ export function run(c:Child, row:Row, args:string[]){
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("%s %s calls %v, want %v", level, file, got, want)
 			}
-			for _, gap := range r.Diagnostics {
+			for _, gap := range r.Gaps() {
 				if gap.Location.Path != file || gap.Location.Line < 11 {
 					t.Errorf("%s %s line %d %s %s", level, gap.Location.Path, gap.Location.Line, gap.Message, gap.Reason)
 				}
@@ -340,7 +340,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 			t.Fatal(err)
 		}
 		var got []string
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			got = append(got, d.Message)
 		}
 		slices.Sort(got)
@@ -349,7 +349,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 			want = []string{"data", "missing", "save", "save", "unknown"}
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("%s diagnostics %+v", level, report.Diagnostics)
+			t.Errorf("%s diagnostics %+v", level, report.Gaps())
 		}
 		calls := 0
 		for _, rel := range g.Relations() {
@@ -415,7 +415,7 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
 		if !slices.Equal(calls, []int{4, 5}) {
 			t.Errorf("%s calls %v", level, calls)
 		}
-		for _, diag := range report.Diagnostics {
+		for _, diag := range report.Gaps() {
 			if diag.Location.Line < 6 {
 				t.Errorf("%s line %d %s", level, diag.Location.Line, diag.Message)
 			}
@@ -479,7 +479,7 @@ export function use(rows: Record<string,Row>) {
 		if !slices.Equal(calls, []int{4, 5, 6, 7}) {
 			t.Errorf("%s calls %v", level, calls)
 		}
-		for _, diag := range report.Diagnostics {
+		for _, diag := range report.Gaps() {
 			if diag.Location.Line < 9 {
 				t.Errorf("%s line %d %s %s", level, diag.Location.Line, diag.Message, diag.Reason)
 			}
@@ -524,13 +524,13 @@ export function run(tool: Tool, table: Record<string,Row>) {
 			checkDependencyEvidence(t, g, r.ID)
 			calls = append(calls, r.Location.Line)
 		}
-		for _, gap := range report.Diagnostics {
+		for _, gap := range report.Gaps() {
 			gaps = append(gaps, gap.Location.Line)
 		}
 		slices.Sort(calls)
 		slices.Sort(gaps)
 		if !slices.Equal(calls, []int{5, 8}) || !slices.Equal(gaps, []int{4, 7}) {
-			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Diagnostics)
+			t.Errorf("%s calls %v, diagnostics %+v", level, calls, report.Gaps())
 		}
 	}
 }
@@ -562,8 +562,8 @@ export function run(a:Client, b:import('./api').Client, rows:Record<string,Row>)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(r.Diagnostics) != 0 {
-			t.Errorf("%s: %+v", level, r.Diagnostics)
+		if len(r.Gaps()) != 0 {
+			t.Errorf("%s: %+v", level, r.Gaps())
 		}
 		var calls []string
 		for _, rel := range g.Relations() {
@@ -600,12 +600,12 @@ func TestForwardedDeclarationBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, d := range r.Diagnostics {
+			for _, d := range r.Gaps() {
 				if d.Location.Path == "app/main.ts" && d.Message == "text" {
 					return
 				}
 			}
-			t.Fatalf("unexpected receiver resolution: %+v", r.Diagnostics)
+			t.Fatalf("unexpected receiver resolution: %+v", r.Gaps())
 		})
 	}
 }
@@ -643,7 +643,7 @@ export function run(rows: Record<string, Row>) {
 		}
 		// O1 follows the call. O2 also reports the unbound property read.
 		var gaps []string
-		for _, d := range report.Diagnostics {
+		for _, d := range report.Gaps() {
 			if d.Location.Line != 10 {
 				t.Errorf("%s: unexpected diagnostic %+v", level, d)
 			}
@@ -655,7 +655,7 @@ export function run(rows: Record<string, Row>) {
 		}
 		slices.Sort(gaps)
 		if !slices.Equal(gaps, want) {
-			t.Errorf("%s: unexpected diagnostics %+v", level, report.Diagnostics)
+			t.Errorf("%s: unexpected diagnostics %+v", level, report.Gaps())
 		}
 		calls := g.RelationsFrom(g.Find("app/index.ts", cg.Function, "run")[0].ID, cg.Calls)
 		if len(calls) != 1 || calls[0].Location.Line != 6 {

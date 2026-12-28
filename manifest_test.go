@@ -26,8 +26,8 @@ func TestManifest(t *testing.T) {
 	} {
 		t.Run(tc.path+"/"+tc.name+"/"+tc.source, func(t *testing.T) {
 			g, report, err := Build(context.Background(), "snapshot", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-			if err != nil || len(report.Diagnostics) != 0 {
-				t.Fatalf("%v %+v", err, report.Diagnostics)
+			if err != nil || len(report.Gaps()) != 0 {
+				t.Fatalf("%v %+v", err, report.Gaps())
 			}
 			d, ok := g.Document(tc.path)
 			if !ok || d.Kind != DocumentNodeKind || !slices.Contains(d.Tags, ManifestTag) || d.Manifest == nil {
@@ -64,7 +64,7 @@ func TestManifestTOMLSectionIdentity(t *testing.T) {
 		{"build-system.requires=[]\ntool.uv.workspace.members=[]\n", false, true, true},
 	} {
 		g, r, err := Build(context.Background(), "s", []Document{{Path: "pyproject.toml", Content: []byte(tc.source)}}, Options{})
-		if err != nil || len(r.Diagnostics) != 0 {
+		if err != nil || len(r.Gaps()) != 0 {
 			t.Fatal(err, r)
 		}
 		d, _ := g.Document("pyproject.toml")
@@ -120,7 +120,7 @@ func TestManifestInvalidMetadata(t *testing.T) {
 		{"go.mod", "go 1.24\n"},
 	} {
 		g, r, err := Build(context.Background(), "s", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
-		if err != nil || len(r.Diagnostics) == 0 {
+		if err != nil || len(r.Gaps()) == 0 {
 			t.Fatalf("%s: %v %+v", tc.source, err, r)
 		}
 		d, ok := g.Document(tc.path)

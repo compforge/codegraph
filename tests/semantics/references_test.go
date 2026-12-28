@@ -75,7 +75,7 @@ func TestReferenceCandidatesAndUnresolved(t *testing.T) {
 		}
 	}
 	found := false
-	for _, d := range g.Report().Diagnostics {
+	for _, d := range g.Report().Gaps() {
 		if d.Code == "unresolved_reference" && d.Message == "missing" && d.Relation == codegraph.Reads {
 			found = true
 		}
@@ -158,7 +158,7 @@ func TestReferencesRebuildAndBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range report.Diagnostics {
+	for _, d := range report.Gaps() {
 		if d.Code == "unresolved_reference" && d.Message == "Value" {
 			t.Fatal(report)
 		}

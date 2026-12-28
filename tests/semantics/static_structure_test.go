@@ -38,7 +38,7 @@ func TestNamespaceBindingsAndCoverage(t *testing.T) {
 				}
 			}
 			if len(calls) != tc.calls {
-				t.Fatalf("calls=%+v diagnostics=%+v", calls, report.Diagnostics)
+				t.Fatalf("calls=%+v diagnostics=%+v", calls, report.Gaps())
 			}
 			if tc.gap != "" && !hasDiagnostic(report, tc.gap) {
 				t.Fatal(report)

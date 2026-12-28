@@ -78,6 +78,9 @@ func changes(base, current runReport) *evaluationDelta {
 }
 
 func renderDiagnostics(b *strings.Builder, e *evaluation, delta *evaluationDelta) {
+	if len(e.Remarks) > 0 {
+		fmt.Fprintf(b, "Analysis remarks — %d passed, %d missed, %d analysis.\n\n", e.Remarks["passed"], e.Remarks["missed"], e.Remarks["analysis"])
+	}
 	if len(e.Resolutions) > 0 {
 		b.WriteString("| Origin | Resolution | Semantic uses | With cross-document targets |\n|---|---|---:|---:|\n")
 		for _, r := range e.Resolutions {
@@ -107,7 +110,7 @@ func renderDiagnostics(b *strings.Builder, e *evaluation, delta *evaluationDelta
 	if len(groups) == 0 {
 		return
 	}
-	b.WriteString("| Diagnostic / reason / oracle scope | Count | Change |\n|---|---:|---:|\n")
+	b.WriteString("| Gap / reason / oracle scope | Count | Change |\n|---|---:|---:|\n")
 	for _, k := range slices.Sorted(maps.Keys(groups)) {
 		diff := "—"
 		if delta != nil {

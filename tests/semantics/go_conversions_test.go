@@ -31,7 +31,7 @@ func Shadow(Local func(string)) { Local("c") }
 	}
 	gaps := map[string]string{}
 	var count int
-	for _, d := range r.Diagnostics {
+	for _, d := range r.Gaps() {
 		if d.Relation == codegraph.Calls {
 			count++
 			gaps[d.Message] = d.Code
@@ -70,7 +70,7 @@ func TestGoConversionRebind(t *testing.T) {
 	}
 	before := b.Result()
 	if !hasDiagnostic(r, "unresolved_call") {
-		t.Fatal(r.Diagnostics)
+		t.Fatal(r.Gaps())
 	}
 	r, err = addDocumentsSync(b, ctx, codegraph.Document{Path: "id.go", Content: []byte("package p\ntype ID int")})
 	if err != nil {
@@ -78,7 +78,7 @@ func TestGoConversionRebind(t *testing.T) {
 	}
 	const sites = `MATCH (c:CallSite {name:'ID'}) RETURN c`
 	if hasDiagnostic(r, "unresolved_call") || len(query(t, b.Result(), sites, nil)) != 0 || len(query(t, before, sites, nil)) != 1 {
-		t.Fatalf("unexpected call after rebinding: %v", r.Diagnostics)
+		t.Fatalf("unexpected call after rebinding: %v", r.Gaps())
 	}
 }
 
