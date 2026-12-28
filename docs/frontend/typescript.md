@@ -482,6 +482,20 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 将 `"b"` 和 `"c"` 分成两个独立的联合分支时，checker 可以逐个排除它们，留下 `A`。
 [判别字段用例](../../tests/semantics/typescript_flow_test.go)分别检查这两种声明。
 
+[可变局部变量](../../tests/cases/testdata/typescript/properties/narrowed-fields/app/main.ts)的每次赋值都可能给出整个联合类型。
+例如 `entry` 先后取自 `entries[0]` 和 `entries[1]`，两次赋值的类型都是 `Draft | Published`。
+Compiler 提供可以到达使用位置的赋值，Frontend 用 `GetTypeAtLocation` 核对每个来源去掉空值后是否仍是同一联合类型。
+如果 `entry.kind === "draft"` 后 checker 选中了 `Draft`，且 `text` 只有一个声明来源，
+`entry.text += "!"` 就能记录对 `Draft.text` 的读取和写入。复合赋值按运算结果检查写入类型。
+未知赋值、开放索引、缺失基类和判别字段被改写都会阻止这条推导。字段声明只供绑定使用，不能证明方法分派。
+
+先前对可选字段的检查可能不足以区分分支。紧接着一次必选标签的严格相等检查，
+若真分支的字段读取能定位到唯一声明，可独立采用这次收窄。期间仍检查判别字段的写入。
+
+`super(...)` 在 AST 中是调用表达式，传入的回调参数类型来自基类的构造签名。
+适配器通过 `GetConstructSignatures` 核对唯一签名及实参与形参的兼容性。
+例如 `Preview extends View<Entry>` 中，回调参数的上下文类型是 `Entry`，分支内仍由 checker 收窄。
+
 对[可空接收者](../../tests/cases/testdata/typescript/properties/nullable-receiver/)，
 `ticket: Ticket | null | undefined` 经过 `if (!ticket?.seat) return` 后，checker 在读取位置只保留 `Ticket`。
 即使 `seat` 是可选属性，`ticket.zone` 和 `ticket["seat"]` 也能指向 `Ticket` 中的声明。
@@ -511,7 +525,8 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 [字段存在性检查](../../tests/cases/testdata/typescript/properties/field-presence/)中，先前对 `value.output` 的检查无法证明 `value.reason` 的来源。
 但在 `"reason" in value ? value.reason : undefined` 的真分支里，检查和读取访问同一对象的同一字段。
 当联合类型的分支已知，且所有声明了该字段的分支均指向 checker 选中的同一声明时，可以绑定这次读取。
-开放索引、不同的声明或对其他字段的检查都无法提供这项证据。
+索引签名需要覆盖被检查的键才会造成歧义。例如 `"output" in value` 中，数组的数字索引不能提供 `output`。
+数字字符串键仍可能落在数字索引中。开放字符串索引、不同的声明或对其他字段的检查都无法提供这项证据。
 
 [循环中的字段读取](../../tests/cases/testdata/typescript/properties/iteration-binding/)还要区分每次迭代的绑定。
 `for (const item of items)` 每一轮都初始化新的 `item`。沿 SDK 控制流回溯时，在这个声明处停止，

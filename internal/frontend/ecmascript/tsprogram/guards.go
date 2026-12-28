@@ -7,6 +7,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 	"github.com/buke/typescript-go-internal/v7/pkg/bundled"
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
+	"github.com/buke/typescript-go-internal/v7/pkg/jsnum"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
 	"github.com/compforge/codegraph/pkg"
@@ -550,6 +551,12 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 				}
 			} else if !g.condition(condition) {
 				return false, nil
+			} else if flow == g.read.FlowNodeData().FlowNode && flow.Flags&ast.FlowFlagsTrueCondition != 0 && g.propertyRead && g.guardsVariant(condition) {
+				closed, err := g.completeAlternatives(ctx, b, nil)
+				if err != nil {
+					return false, err
+				}
+				g.declaredField = closed
 			}
 		case flow.Flags&ast.FlowFlagsSwitchClause != 0:
 			stmt := n.AsFlowSwitchClauseData().SwitchStatement.AsSwitchStatement()
@@ -766,13 +773,14 @@ func (g guardedRead) presence(ctx context.Context, b flowChecks, expr *ast.Binar
 	if !g.matches(g.read, ast.SkipParentheses(expr.Right)) {
 		return true, nil
 	}
-	if !ast.IsStringOrNumericLiteralLike(ast.SkipParentheses(expr.Left)) {
+	key := ast.SkipParentheses(expr.Left)
+	if !ast.IsStringOrNumericLiteralLike(key) {
 		return false, nil
 	}
 	if !g.declared.IsUnion() {
 		return true, nil
 	}
-	return g.completeAlternatives(ctx, b)
+	return g.completeAlternatives(ctx, b, key)
 }
 
 // +spec=A positive literal "key" in value test immediately guarding
@@ -788,13 +796,44 @@ func (g guardedRead) guardsReadField(expr *ast.BinaryExpression) bool {
 	if base != g.read || !ast.IsStringLiteralLike(name) || name.Text() != key.Text() {
 		return false
 	}
-	selected := g.c.GetPropertyOfType(g.c.GetTypeAtLocation(g.read), key.Text())
+	return g.uniqueField(key.Text())
+}
+
+// +spec=A fresh tag test can select a field after an earlier check
+// of an optional sibling. Only the checker chooses the union variant.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (g guardedRead) guardsVariant(condition *ast.Node) bool {
+	if !g.declared.IsUnion() || !g.testsDiscriminant(condition) {
+		return false
+	}
+	recv, member := MemberOperand(g.read.Parent)
+	return recv == g.read && slices.Contains(g.declared.Types(), g.c.GetTypeAtLocation(g.read)) && g.uniqueField(member.Text())
+}
+
+func (g guardedRead) testsDiscriminant(condition *ast.Node) bool {
+	if !ast.IsBinaryExpression(condition) {
+		return false
+	}
+	test := condition.AsBinaryExpression()
+	if test.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || !ast.IsStringLiteralLike(test.Right) {
+		return false
+	}
+	base, key := MemberOperand(test.Left)
+	if base == nil || !g.matches(g.read, base) {
+		return false
+	}
+	tag := g.c.GetPropertyOfType(g.c.GetNonNullableType(g.declared), key.Text())
+	return tag != nil && tag.Flags()&ast.SymbolFlagsOptional == 0 && tag.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral == ast.CheckFlagsNonUniformAndLiteral
+}
+
+func (g guardedRead) uniqueField(name string) bool {
+	selected := g.c.GetPropertyOfType(g.c.GetTypeAtLocation(g.read), name)
 	if !declaredField(selected) {
 		return false
 	}
 	found := false
 	for _, alt := range g.declared.Types() {
-		field := g.c.GetPropertyOfType(alt, key.Text())
+		field := g.c.GetPropertyOfType(alt, name)
 		if field == nil {
 			continue
 		}
@@ -825,7 +864,7 @@ func (g guardedRead) nestedField(ctx context.Context, b flowChecks, recv *ast.No
 	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return false, nil
 	}
-	if ok, err := g.completeAlternatives(ctx, b); err != nil || !ok {
+	if ok, err := g.completeAlternatives(ctx, b, nil); err != nil || !ok {
 		return false, err
 	}
 	for _, part := range g.declared.Types() {
@@ -840,19 +879,7 @@ func (g guardedRead) nestedField(ctx context.Context, b flowChecks, recv *ast.No
 // test only walk straight-line assignments in this function.
 func (g guardedRead) assignedDiscriminant(ctx context.Context, b flowChecks) (bool, error) {
 	flow := g.read.FlowNodeData().FlowNode
-	if flow == nil || flow.Flags&ast.FlowFlagsTrueCondition == 0 || !ast.IsBinaryExpression(flow.Node) {
-		return false, nil
-	}
-	test := flow.Node.AsBinaryExpression()
-	if test.OperatorToken.Kind != ast.KindEqualsEqualsEqualsToken || !ast.IsStringLiteralLike(test.Right) {
-		return false, nil
-	}
-	base, key := MemberOperand(test.Left)
-	if base == nil || !g.matches(g.read, base) {
-		return false, nil
-	}
-	tag := g.c.GetPropertyOfType(g.declared, key.Text())
-	if tag == nil || tag.CheckFlags()&ast.CheckFlagsNonUniformAndLiteral != ast.CheckFlagsNonUniformAndLiteral {
+	if flow == nil || flow.Flags&ast.FlowFlagsTrueCondition == 0 || !g.testsDiscriminant(flow.Node) {
 		return false, nil
 	}
 	local := g.read.Expression()
@@ -878,7 +905,8 @@ func (g guardedRead) assignedDiscriminant(ctx context.Context, b flowChecks) (bo
 	return false, nil
 }
 
-func (g guardedRead) completeAlternatives(ctx context.Context, b flowChecks) (bool, error) {
+func (g guardedRead) completeAlternatives(ctx context.Context, b flowChecks, key *ast.Node) (bool, error) {
+	named := key != nil && ast.IsStringLiteralLike(key) && !jsnum.IsNumericLiteralName(key.Text())
 	pending := slices.Clone(g.declared.Types())
 	seen := map[*checker.Type]bool{}
 	for len(pending) > 0 {
@@ -897,7 +925,14 @@ func (g guardedRead) completeAlternatives(ctx context.Context, b flowChecks) (bo
 		if err := b.charge(); err != nil {
 			return false, err
 		}
-		if len(g.c.GetIndexInfosOfType(t)) > 0 || incompleteBase(g.c, t) {
+		// A numeric index cannot supply an unrelated literal property.
+		// Other index signatures remain open.
+		for _, index := range g.c.GetIndexInfosOfType(t) {
+			if !named || index.KeyType().Flags() != checker.TypeFlagsNumber {
+				return false, nil
+			}
+		}
+		if incompleteBase(g.c, t) {
 			return false, nil
 		}
 		if t.IsIntersection() {

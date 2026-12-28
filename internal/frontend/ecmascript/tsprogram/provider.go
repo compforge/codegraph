@@ -465,17 +465,25 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				}
 			}
 			batch.Results[site] = all
-		} else if batch.PropertyUses[site] == pkg.Reads && ast.IsAccessExpression(recv) {
-			if proof, ok := nestedFieldDeclaration(c, recv, site.Name); ok {
-				valid, err := flow.declaredSlot(ctx, c, recv, inputs, positions)
-				if err != nil {
-					return nil, err
+		} else {
+			var proof pkg.ReceiverType
+			var ok bool
+			var err error
+			switch {
+			case ast.IsIdentifier(recv):
+				proof, ok, err = flow.narrowedField(ctx, c, site, recv, inputs, positions)
+			case use == pkg.Reads && ast.IsAccessExpression(recv):
+				if proof, ok = nestedFieldDeclaration(c, recv, site.Name); ok {
+					ok, err = flow.declaredSlot(ctx, c, recv, inputs, positions)
 				}
-				if valid {
-					delete(batch.Projections, site)
-					batch.Results[site] = []pkg.ReceiverType{proof}
-					continue
-				}
+			}
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				delete(batch.Projections, site)
+				batch.Results[site] = []pkg.ReceiverType{proof}
+				continue
 			}
 		}
 		if err := batch.arrayLoad(ctx, c, site, recv, positions); err != nil {
@@ -760,6 +768,14 @@ func stableParameter(c *checker.Checker, decl *ast.Node, t *checker.Type) bool {
 		return false
 	}
 	callee := call.Expression()
+	// +spec=super(...) contextually types its callbacks through the
+	// base constructor, even though its syntax is a call expression.
+	// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+	if callee.Kind == ast.KindSuperKeyword {
+		signatures := c.GetConstructSignatures(c.GetTypeAtLocation(callee))
+		resolved := c.GetResolvedSignature(call)
+		return len(signatures) == 1 && resolved != nil && resolved.Declaration() == signatures[0].Declaration() && consistentArguments(c, call, resolved)
+	}
 	signatures := c.GetCallSignatures(chainOperandType(c, callee, c.GetTypeAtLocation(callee)))
 	if len(signatures) <= 1 {
 		return len(signatures) == 1 && compatibleImplementation(c, call, fn, decl, t, signatures[0])

@@ -264,8 +264,9 @@ export function read(items: readonly Entry[]) {
 func TestPresenceFieldAfterSibling(t *testing.T) {
 	const model = `export interface Done { output: string }
 export interface Failed { output?: string; reason?: string; detail?: string }
-export interface Open { [key: string]: unknown }`
-	const use = `import type {Done, Failed, Open} from "./model"
+export interface Open { [key: string]: unknown }
+export interface Numeric { "0": number; reason: string }`
+	const use = `import type {Done, Failed, Open, Numeric} from "./model"
 export function message(value: Done | Failed, stop: boolean) {
   if (value.output !== undefined && stop) return
   return "reason" in value ? value.reason : undefined
@@ -276,6 +277,76 @@ export function sibling(value: Done | Failed, stop: boolean) {
 }
 export function open(value: Failed | Open) {
   return "reason" in value ? value.reason : undefined
+}
+export function numeric(input: Numeric | readonly string[]) {
+  return "0" in input ? input.reason : undefined
 }`
 	checkMemberReads(t, model, use, "reason", map[string]string{"value.reason": "Failed.reason"}, cg.Constrained)
+}
+
+// +case=A direct tag can select a field shared by all reaching union
+// inputs. A foreign store or an intervening tag mutation invalidates it.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestReassignedUnionFields(t *testing.T) {
+	const model = `export interface Draft { kind: "draft"; text: string; readonly locked: string }
+export type Entry = Draft | { kind: "empty" }`
+	const use = `import type { Entry } from "./model"
+export function update(values: Entry[], change: boolean, unknown: any) {
+  let entry = values[0]
+  if (change) entry = values[1]
+  if (entry.kind === "draft") {
+    entry.text += "!"
+    entry.text = 1
+    entry.locked = "no"
+    entry.kind = "empty"
+    entry.text = "no"
+  }
+  let mixed = values[0]
+  if (change) mixed = unknown
+  if (mixed.kind === "draft") mixed.text = "no"
+}`
+	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		g, _, err := cg.Build(t.Context(), "updates", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := map[cg.RelationKind]int{}
+		for _, edge := range g.Relations() {
+			if edge.Kind != cg.Reads && edge.Kind != cg.Writes {
+				continue
+			}
+			target, _ := g.Node(edge.Target)
+			if target.Name != "text" && target.Name != "locked" {
+				continue
+			}
+			if target.QualifiedName != "Draft.text" || edge.Location.Line != 6 || edge.Confidence != cg.Constrained {
+				t.Errorf("%s: unexpected %s %s at %v", level, edge.Kind, target.QualifiedName, edge.Location)
+			}
+			counts[edge.Kind]++
+		}
+		if counts[cg.Reads] != 1 || counts[cg.Writes] != 1 {
+			t.Errorf("%s: text uses %v", level, counts)
+		}
+	}
+}
+
+// +case=Only a unique base constructor can give a callback its input.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestSuperCallbackField(t *testing.T) {
+	const model = `export interface Data { kind: "data"; payload: string }
+export type Event = Data | {kind: "end"}`
+	const use = `import type {Event} from "./model"
+class Sink<T> { constructor(read: (event:T) => string) {} }
+class Single extends Sink<Event> {
+  constructor() { super(item => item.kind === "data" ? item.payload : "") }
+}
+class Multiple {
+  constructor(read: (event:Event) => string)
+  constructor(read: (event:Event) => string, mode: number)
+  constructor(read: (event:Event) => string, mode?: number) {}
+}
+class Ambiguous extends Multiple {
+  constructor() { super(other => other.kind === "data" ? other.payload : "") }
+}`
+	checkMemberReads(t, model, use, "payload", map[string]string{"item.payload": "Data.payload"}, cg.Constrained)
 }

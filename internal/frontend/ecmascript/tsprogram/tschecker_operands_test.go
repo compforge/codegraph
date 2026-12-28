@@ -223,3 +223,49 @@ function run(first: Hooks, next: ` + replacement + `, swap: boolean) {
 		}
 	}
 }
+
+// +case=The member comes from the narrowed receiver only if every
+// reaching operand supplies the same union. A missing store blocks it.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestNarrowedFieldOperands(t *testing.T) {
+	const src = `interface Draft { kind: "draft"; text: string }
+type Entry = Draft | { kind: "empty" }
+function edit(items: Entry[], retry: boolean) {
+  let item = items[0]
+  if (retry) item = items[1]
+  if (item.kind === "draft") item.text += "!"
+}`
+	at := strings.LastIndex(src, "item.text")
+	site := pkg.MemberSite{Path: "edit.ts", Name: "text", ReceiverStartByte: at, ReceiverEndByte: at + len("item"), StartByte: at + len("item."), EndByte: at + len("item.text")}
+	input := func(name string) Projection {
+		pos := strings.Index(src, name)
+		return Projection{Operand: pkg.Location{Path: site.Path, StartByte: pos, EndByte: pos + len(name)}}
+	}
+	first, next := input("items[0]"), input("items[1]")
+	for _, tc := range []struct {
+		inputs []Projection
+		want   bool
+	}{
+		{[]Projection{first, next}, true},
+		{[]Projection{next, first}, true},
+		{[]Projection{first, {}}, false},
+		{nil, false},
+	} {
+		batch := Batch{Projections: map[pkg.MemberSite][]Projection{site: tc.inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: ir.ReadWriteUse}}
+		got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{site.Path: src}}, []pkg.MemberSite{site}, &batch)
+		proofs := batch.Results[site]
+		_, projected := batch.Projections[site]
+		if err != nil || len(got) != 0 {
+			t.Fatalf("inputs %v: unexpected receiver %v, error %v", tc.inputs, got, err)
+		}
+		if !tc.want {
+			if !projected || len(proofs) != 0 {
+				t.Fatalf("incomplete inputs %v yielded field evidence %v", tc.inputs, proofs)
+			}
+			continue
+		}
+		if projected || len(proofs) != 1 || proofs[0].Member.StartByte != strings.Index(src, "text") {
+			t.Fatalf("inputs %v: field proofs %v, projected %t", tc.inputs, proofs, projected)
+		}
+	}
+}

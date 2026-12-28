@@ -2,6 +2,7 @@ package tsprogram
 
 import (
 	"context"
+	"slices"
 
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
@@ -139,7 +140,7 @@ func assignedValue(c *checker.Checker, property *ast.Symbol, access *ast.Node) *
 // Recovery establishes no value or dispatch evidence. Explicit any and
 // unknown still fail the write check, as do known incompatible operands.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
-func supportsOptionalWrite(c *checker.Checker, receiver *checker.Type, property, root *ast.Symbol, assigned *checker.Type) bool {
+func supportsFieldWrite(c *checker.Checker, receiver *checker.Type, property, root *ast.Symbol, assigned *checker.Type) bool {
 	if receiver.IsUnion() || !declaredField(root) || c.IsReadonlySymbol(root) {
 		return false
 	}
@@ -217,7 +218,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	if optional {
 		if d := optionalDeclaration(property, roots); d != nil {
-			if writing && !supportsOptionalWrite(c, t, property, roots[0], assigned) {
+			if writing && !supportsFieldWrite(c, t, property, roots[0], assigned) {
 				return nil, nil
 			}
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
@@ -308,4 +309,63 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		}
 	}
 	return proofs, nil
+}
+
+// +spec=A local can receive the same union from several stores. Only
+// the checker selects the variant. A field proof supplies no dispatch.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (b flowChecks) narrowedField(ctx context.Context, c *checker.Checker, site pkg.MemberSite, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node) (pkg.ReceiverType, bool, error) {
+	use := b.PropertyUses[site]
+	if len(inputs) == 0 || !ast.IsAccessExpression(recv.Parent) || use != pkg.Reads && use != pkg.Writes && use != ir.ReadWriteUse {
+		return pkg.ReceiverType{}, false, nil
+	}
+	local := c.GetSymbolAtLocation(recv)
+	if local == nil || conflictingReceiver(c, recv) {
+		return pkg.ReceiverType{}, false, nil
+	}
+	union := c.GetNonNullableType(c.GetTypeOfSymbol(local))
+	actual := c.GetTypeAtLocation(recv)
+	if !union.IsUnion() || !slices.Contains(union.Types(), actual) {
+		return pkg.ReceiverType{}, false, nil
+	}
+	g := guardedRead{c: c, read: recv, declared: union}
+	if !g.uniqueField(site.Name) {
+		return pkg.ReceiverType{}, false, nil
+	}
+	if ok, err := g.completeAlternatives(ctx, b, nil); err != nil || !ok {
+		return pkg.ReceiverType{}, false, err
+	}
+	if ok, err := b.acceptsFlow(ctx, c, recv, use == pkg.Reads); err != nil || !ok {
+		return pkg.ReceiverType{}, false, err
+	}
+	for _, input := range inputs {
+		if err := b.charge(); err != nil {
+			return pkg.ReceiverType{}, false, err
+		}
+		value := positions[input.Operand]
+		if value == nil || input != (Projection{Operand: input.Operand}) || conflictingReceiver(c, value) || c.GetNonNullableType(c.GetTypeAtLocation(value)) != union {
+			return pkg.ReceiverType{}, false, nil
+		}
+		if ok, err := b.acceptsFlow(ctx, c, value, false); err != nil || !ok {
+			return pkg.ReceiverType{}, false, err
+		}
+	}
+	field := c.GetPropertyOfType(actual, site.Name)
+	if use != pkg.Reads {
+		access := recv.Parent
+		assigned := assignedValue(c, field, access)
+		if assigned == nil && use == ir.ReadWriteUse && !ast.IsOptionalChain(access) && ast.IsAssignmentExpression(access.Parent, false) {
+			// For compound updates the expression result, not the right
+			// operand, is the type stored in the selected field.
+			expr := access.Parent.AsBinaryExpression()
+			if expr.Left == access && ast.IsCompoundAssignment(expr.OperatorToken.Kind) {
+				assigned = c.GetTypeAtLocation(access.Parent)
+			}
+		}
+		if assigned == nil || !supportsFieldWrite(c, actual, field, field, assigned) {
+			return pkg.ReceiverType{}, false, nil
+		}
+	}
+	proof, ok := sourceMemberDeclaration(c, actual, recv, field.Declarations()[0])
+	return proof, ok, nil
 }
