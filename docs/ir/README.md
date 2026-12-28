@@ -7,6 +7,16 @@ Frontend 在 `ir.Facts` 中记录源码事实，Compiler 在同一套表示中�
 [IR 包](../../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](../compiler/pipeline.md) 约定何时能读取这些事实，
 [Analysis](../compiler/analysis.md) 负责推导，[Backend](../backend/README.md) 决定哪些事实进入公共图。
 
+## 语言特有语义何时进入共享 IR
+
+每当共享分析需要一项事实时，Frontend 就将已有的语言证据转换成该阶段能直接使用的表示（lowering）。
+单文件提取时，只有脱离 SDK 的语法证据可以随 `Facts` 复用，例如 ECMAScript 的闭包捕获位置。
+`ir.Extension` 中的私有数据由所属适配器解释。依赖本轮项目的 checker 和查询结果只在本次编译中使用。
+
+以[闭包捕获](../compiler/analysis.md#闭包捕获)为例，Frontend 确定闭包创建时读取哪份存储，Compiler 在共享控制流图上查询后续写入。
+两者共同决定能否复用创建点的值。对[成员调用](../frontend/typescript.md#成员选择与调用证据)，Frontend 可以先确定属性声明，
+待值流和 checker 提供足够证据后再确定分派候选。声明已知、调用目标未知也是合法结果。
+
 ## 哪些语义可以共享
 
 判断类型关系时，语言可以各自规定什么叫实现接口、成员可见或调用签名适用。

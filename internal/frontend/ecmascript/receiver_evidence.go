@@ -2,11 +2,9 @@ package ecmascript
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
 	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
@@ -53,41 +51,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 		return err
 	}
 	operands := make(receiverOperands)
-	project := pkg.ReceiverProject{
-		Sources:   make(map[string]string, len(sources)),
-		Imports:   make(map[string]map[string]string),
-		Workspace: make(map[string]string),
-	}
-	for _, path := range sources {
-		f := g.Scope.Files[path]
-		project.Sources[path] = string(f.Source)
-		for _, imp := range f.Imports {
-			resolution, ok := g.Scope.Resolution.Import(f, imp)
-			if !ok {
-				continue
-			}
-			targets := project.Imports[path]
-			if targets == nil {
-				targets = make(map[string]string)
-				project.Imports[path] = targets
-			}
-			target := ""
-			if (resolution.Confidence == ir.Exact || resolution.ProjectWide) && len(resolution.Targets) == 1 {
-				target = resolution.Targets[0]
-				if resolution.ProjectWide {
-					project.Workspace[imp.Path] = target
-				} else if component.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
-					!strings.HasPrefix(imp.Path, "/") && !strings.ContainsAny(imp.Path, "*:\\") && g.Scope.Files[target].Path != "" {
-					// An explicit bare import constrains just this occurrence.
-					batch.BindImport(path, imp.End, imp.Path, "/src/"+target)
-				}
-			}
-			if prev, seen := targets[imp.Path]; seen && prev != target {
-				target = ""
-			}
-			targets[imp.Path] = target
-		}
-	}
+	project := receiverProject(g, sources, component, &batch)
 	provider := component.TypeScriptProvider
 	queries := slices.Clone(sites)
 	for _, m := range methods {
@@ -139,206 +103,51 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 	if err != nil {
 		return err
 	}
-	if len(batch.DynamicReceivers) > 0 && g.DynamicReceivers == nil {
-		g.DynamicReceivers = make(map[ir.SourceLocation]bool)
+	lowering := memberLowering{
+		operands: operands, batch: &batch, results: results,
+		lookup:      memberLookup(g, rules.MemberLookup(ctx, g, limit)),
+		usesChecker: provider == nil,
 	}
-	for _, site := range batch.DynamicReceivers {
-		g.DynamicReceivers[ir.SourceLocation{Path: site.Path, Span: ir.Span{Start: site.StartByte, End: site.EndByte}}] = true
+	return lowering.apply(ctx, g, query, methods)
+}
+
+func receiverProject(g *ir.Graph, sources []string, component pkg.Component, batch *tsprogram.Batch) pkg.ReceiverProject {
+	project := pkg.ReceiverProject{
+		Sources:   make(map[string]string, len(sources)),
+		Imports:   make(map[string]map[string]string),
+		Workspace: make(map[string]string),
 	}
-	for _, i := range batch.ExternalNames {
-		g.Bindings[i].Origin = pkg.OriginExternal
-	}
-	if err := recordMethods(ctx, g, methods, results); err != nil {
-		return err
-	}
-	if len(sites) == 0 {
-		return ctx.Err()
-	}
-	targets, err := indexSourceMembers(ctx, g, sources, results, &batch)
-	if err != nil {
-		return err
-	}
-	lookup := memberLookup(g, rules.MemberLookup(ctx, g, limit))
-	// Validate original declarations first. A reaching callable may point
-	// to a different selector in another file in this same program.
-	if len(batch.Projections) > 0 {
-		slices.SortStableFunc(sites, func(a, b pkg.MemberSite) int {
-			_, pa := batch.Projections[a]
-			_, pb := batch.Projections[b]
-			if pa == pb {
-				return 0
-			}
-			if pa {
-				return 1
-			}
-			return -1
-		})
-	}
-	recordReference := func(at ir.SourceLocation, sel ir.Selection) {
-		if g.PropertyReferences == nil {
-			g.PropertyReferences = make(map[ir.SourceLocation]ir.Selection)
-		}
-		g.PropertyReferences[at] = sel
-	}
-	for _, s := range sites {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		evidence := batch.Evidence[s]
-		if origins := evidence.PropertyOrigins; len(origins) > 0 {
-			sel, err := targets.propertySelection(ctx, g, s, origins, operands)
-			if err != nil {
-				return err
-			}
-			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
-			if sel.Known {
-				recordReference(at, sel)
-			}
-			continue
-		}
-		if inputs, projected := batch.Projections[s]; projected {
-			sel, err := targets.projectedSelection(ctx, g, s, inputs, evidence.Operands, operands)
-			if err != nil {
-				return err
-			}
-			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
-			if sel.ProjectedOperand && inputs[0].Factory.Path != "" {
-				if !targets.recordReturnedField(g, s, &batch) {
-					sel = ir.Selection{Known: true}
-				}
-			}
-			if member := evidence.ReadDeclaration; member.Path != "" && sel.ProjectedOperand {
-				if declaration, found := targets.selection(g, s.Name, pkg.ReceiverType{Member: member}); found {
-					recordReference(at, declaration)
-				}
-				if batch.PropertyUses[s] == ir.CallTargetUse {
-					sel = ir.Selection{Known: true}
-				}
-			}
-			g.Selections[at] = sel
-			recordArrayLoad(g, batch.Arrays[s], sel)
-			if sel.ProjectedOperand && len(inputs) == 1 && inputs[0].Return {
-				targets.recordExpression(g, s, &batch)
-			}
-			continue
-		}
-		proof, ok := results[s]
-		if !ok {
-			if e := batch.Expressions[pkg.Location{Path: s.Path, StartByte: s.ReceiverStartByte, EndByte: s.ReceiverEndByte}]; e.Value.MayBeUndefined {
-				targets.recordExpression(g, s, &batch)
-			}
-			if missing, found := batch.Missing[s]; found {
-				owner, admitted := targets.types[sourceLocation(missing.Owner)]
-				at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}}
-				if (!admitted && !missing.Composite) || g.Names[at].ValueSite != sourceLocation(missing.Binding) {
-					continue
-				}
-				match, err := matchesReceiver(ctx, g, s, pkg.ReceiverType{}, false, false, operands)
-				if err != nil {
-					return err
-				}
-				if match {
-					selector := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
-					sel := ir.Selection{Known: true}
-					if !missing.Composite {
-						sel.Receiver = ir.Type{Symbol: g.Index.SymbolOf(owner).ID, Confidence: ir.Constrained}
-					}
-					g.Selections[selector] = sel
-				}
-			}
-			continue
-		}
-		factory := proof.Function.Path != "" || proof.CalleeEndByte != 0
-		if factory || proof.Member.Path != "" || proof.Class.Path != "" {
-			matches, err := matchesReceiver(ctx, g, s, proof, factory, false, operands)
-			if err != nil {
-				return err
-			}
-			if proof.MemberOrigin != "" || proof.Builtin != "" || !matches {
+	for _, path := range sources {
+		f := g.Scope.Files[path]
+		project.Sources[path] = string(f.Source)
+		for _, imp := range f.Imports {
+			resolution, ok := g.Scope.Resolution.Import(f, imp)
+			if !ok {
 				continue
 			}
-		}
-		at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
-		if proof.Member.Path != "" {
-			if proof.MemberOrigin != "" || proof.Builtin != "" {
-				continue
+			targets := project.Imports[path]
+			if targets == nil {
+				targets = make(map[string]string)
+				project.Imports[path] = targets
 			}
-			if sel, ok := targets.selection(g, s.Name, proof); ok {
-				if evidence := batch.Properties[s]; provider == nil && len(sel.Members) == 1 && !sel.Members[0].Inherited && (evidence == tsprogram.DirectProperty || evidence == tsprogram.MergedProperty) {
-					ref := sel.Members[0].Ref
-					parent := g.Scope.Files[ref.Path].Declarations[ref.Declaration].Parent
-					if merged := len(g.Index.SymbolOf(ir.DeclarationRef(ref.Path, parent)).Declarations) > 1; merged == (evidence == tsprogram.MergedProperty) {
-						sel.Members[0].Confidence, sel.Receiver.Confidence = ir.Exact, ir.Exact
-					}
-				}
-				if err := g.Values.Charge(1); err != nil {
-					return err
-				}
-				g.Selections[at] = sel
-				if provider == nil {
-					targets.recordExpression(g, s, &batch)
+			target := ""
+			if (resolution.Confidence == ir.Exact || resolution.ProjectWide) && len(resolution.Targets) == 1 {
+				target = resolution.Targets[0]
+				if resolution.ProjectWide {
+					project.Workspace[imp.Path] = target
+				} else if component.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
+					!strings.HasPrefix(imp.Path, "/") && !strings.ContainsAny(imp.Path, "*:\\") && g.Scope.Files[target].Path != "" {
+					// An explicit bare import constrains just this occurrence.
+					batch.BindImport(path, imp.End, imp.Path, "/src/"+target)
 				}
 			}
-			continue
-		}
-		if proof.MemberOrigin != "" {
-			if proof.MemberOrigin.OutsideRepository() && proof.Builtin == "" && proof.Class.Path == "" {
-				// Origin alone does not establish a typed receiver. In particular,
-				// a callback property must keep its unresolved dispatch reason.
-				property := batch.Properties[s] == tsprogram.IndexRead || proof.CallableProperty
-				g.Selections[at] = ir.Selection{
-					Known: property, ExternalProperty: property,
-					MemberOrigin: proof.MemberOrigin, ExternalCallable: proof.Method || proof.CallableProperty,
-				}
-				if len(batch.SummaryTypes) > 0 {
-					targets.recordExpression(g, s, &batch)
-				}
+			if prev, seen := targets[imp.Path]; seen && prev != target {
+				target = ""
 			}
-			continue
-		}
-		var t ir.Type
-		switch proof.Builtin {
-		case "string", "number", "boolean", "?[]":
-			if proof.Class.Path != "" {
-				continue
-			}
-			t = declarationType(proof.Builtin)
-		case "":
-			ref, found := targets.classes[sourceLocation(proof.Class)]
-			if !found {
-				continue
-			}
-			t = ir.Type{Symbol: g.Index.SymbolOf(ref).ID, Confidence: ir.Constrained}
-		default:
-			continue
-		}
-		key := ir.ExpressionKey{Path: s.Path, Span: ir.Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}}
-		// The SDK has proved an array, even if its element type is
-		// unavailable. A shape-only read must not imply an element result.
-		if provider == nil && proof.Builtin == "?[]" && (s.Name == "join" || s.Name == "length") {
-			key.Role = ir.ArrayReceiver
-		}
-		v, _ := g.Values.Lookup(key)
-		if len(v.Types) > 0 && !v.Types[0].SameType(t) {
-			return fmt.Errorf("conflicting receiver types in %s at byte %d", key.Path, key.Start)
-		}
-		sel, err := inference.Select(&g.Values, t, s.Name, lookup)
-		if err != nil {
-			return err
-		}
-		if provider == nil && key.Role != ir.ArrayReceiver {
-			targets.recordExpression(g, s, &batch)
-			if proved, ok := g.Values.Lookup(key); ok && len(proved.Types) == 1 && proved.Types[0].Intrinsic == t.Intrinsic {
-				v.Inputs = proved.Inputs
-			}
-		}
-		v.Types = ir.TypeSet{t}
-		g.Values.Record(key, v)
-		if sel.Known {
-			g.Selections[at] = sel
+			targets[imp.Path] = target
 		}
 	}
-	return ctx.Err()
+	return project
 }
 
 // Restore only declarations and literal keys recorded by the single-file

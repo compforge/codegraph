@@ -122,3 +122,39 @@ func TestVerify(t *testing.T) {
 		})
 	}
 }
+
+// +case=A declaration can coexist with a blocked dispatch at the same site.
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
+func TestVerifyMemberEvidence(t *testing.T) {
+	g := mergedGraph(t)
+	at := SourceLocation{Path: "types.ts"}
+	declaration := Selection{Known: true, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DeclarationRef(at.Path, 0), Confidence: Exact}}}}
+	blocked := Selection{Known: true}
+	g.PropertyReferences = map[SourceLocation]Selection{at: declaration}
+	g.Selections[at] = blocked
+	if err := g.VerifyBindings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	projected := declaration
+	projected.ProjectedOperand = true
+	for name, invalid := range map[string]Selection{
+		"unknown":    {},
+		"empty":      blocked,
+		"dispatch":   projected,
+		"incomplete": {Known: true, Parts: []Selection{declaration, blocked}},
+	} {
+		g.PropertyReferences[at] = invalid
+		if err := g.VerifyBindings(t.Context()); err == nil || !strings.Contains(err.Error(), "declaration-only") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	g.PropertyReferences[at] = declaration
+	g.Selections[at] = projected
+	if err := g.VerifyBindings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	g.Selections[at] = Selection{Known: true, ProjectedOperand: true}
+	if err := g.VerifyBindings(t.Context()); err == nil || !strings.Contains(err.Error(), "projected selection") {
+		t.Errorf("empty projection: %v", err)
+	}
+}

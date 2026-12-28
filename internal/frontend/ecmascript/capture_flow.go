@@ -86,11 +86,11 @@ func lowerValueFlow(ctx context.Context, g *ir.Graph, paths []string, limit int)
 			keep := b.Accesses[:0]
 			for j, a := range b.Accesses {
 				if a.Kind == ir.LoadName && s.captures[a.Span] {
-					stable, err := stableCapture(ctx, g, blocks, i, j+1, a.Variable)
+					mayWrite, err := flow.MayWriteAfter(ctx, g, blocks, i, j)
 					if err != nil {
 						return err
 					}
-					if !stable {
+					if mayWrite {
 						continue
 					}
 				}
@@ -100,39 +100,6 @@ func lowerValueFlow(ctx context.Context, g *ir.Graph, paths []string, limit int)
 		}
 	}
 	return ctx.Err()
-}
-
-// +spec=Any reachable subsequent store invalidates the capture, including
-// a loop back edge or a cleanup on a return path.
-func stableCapture(ctx context.Context, g *ir.Graph, blocks []ir.BasicBlock, start, offset int, variable ir.FlowVariable) (bool, error) {
-	queue := []int{start}
-	seen := map[int]bool{}
-	for len(queue) > 0 {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		b := blocks[queue[0]]
-		queue = queue[1:]
-		if err := g.ChargeFlow(1 + len(b.Accesses) - offset + len(b.Successors)); err != nil {
-			return false, err
-		}
-		if b.Barrier != ir.NoBarrier {
-			return false, nil
-		}
-		for _, a := range b.Accesses[offset:] {
-			if a.Variable == variable && a.Kind != ir.LoadName {
-				return false, nil
-			}
-		}
-		offset = 0
-		for _, edge := range b.Successors {
-			if !seen[edge.To] {
-				seen[edge.To] = true
-				queue = append(queue, edge.To)
-			}
-		}
-	}
-	return true, nil
 }
 
 // +spec=Receiver inference and later invocation checks read the same

@@ -78,28 +78,42 @@ func (g *Graph) VerifyBindings(ctx context.Context) error {
 	if err := g.verifyReferences(ctx); err != nil {
 		return err
 	}
-	for _, table := range []map[SourceLocation]Selection{g.Selections, g.PropertyReferences} {
-		for at, selection := range table {
-			if !g.Index.validLocation(&at) {
-				return fmt.Errorf("invalid selection site %v", at)
-			}
-			if err := g.Index.verifySelectionTree(ctx, selection); err != nil {
-				return fmt.Errorf("selection at %v: %w", at, err)
-			}
+	if err := g.Index.verifySelections(ctx, g.Selections, false); err != nil {
+		return err
+	}
+	return g.Index.verifySelections(ctx, g.PropertyReferences, true)
+}
+
+func (x *Index) verifySelections(ctx context.Context, table map[SourceLocation]Selection, declarationOnly bool) error {
+	for at, selection := range table {
+		if !x.validLocation(&at) {
+			return fmt.Errorf("invalid selection site %v", at)
+		}
+		if err := x.verifySelectionTree(ctx, selection, declarationOnly); err != nil {
+			return fmt.Errorf("selection at %v: %w", at, err)
 		}
 	}
 	return ctx.Err()
 }
 
-func (x *Index) verifySelectionTree(ctx context.Context, s Selection) error {
+// +spec=Declaration references require a source target. Dispatch may have
+// a known empty selection, but cannot claim a checked operand without evidence.
+// +link=component://docs/compiler/pipeline.md#阶段验证与调试
+func (x *Index) verifySelectionTree(ctx context.Context, s Selection, declarationOnly bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if declarationOnly && (!s.Known || s.ProjectedOperand || s.Property == nil && len(s.Members) == 0 && len(s.Parts) == 0) {
+		return fmt.Errorf("invalid declaration-only selection")
+	}
+	if s.ProjectedOperand && (!s.Known || !s.HasResult()) {
+		return fmt.Errorf("projected selection without a known result")
 	}
 	if err := x.verifySelection(s); err != nil {
 		return err
 	}
 	for _, part := range s.Parts {
-		if err := x.verifySelectionTree(ctx, part); err != nil {
+		if err := x.verifySelectionTree(ctx, part, declarationOnly); err != nil {
 			return err
 		}
 	}

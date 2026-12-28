@@ -1,0 +1,13 @@
+description = "A reachable write after closure creation invalidates the captured call target"
+
+[[relations]]
+source = "app/main.ts#stable.later"
+kind = "calls"
+expression = "item.save()"
+targets = ["model/item.ts#Item.save"]
+
+[[relations]]
+source = "app/main.ts#reassigned.later"
+kind = "calls"
+expression = "item.save()"
+targets = []
