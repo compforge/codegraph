@@ -8,8 +8,8 @@ import (
 	"path"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/adapters"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func Extract(ctx context.Context, f ir.Facts, budget time.Duration) (ir.Facts, error) {

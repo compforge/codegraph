@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=IR alone can explain dispatch. Change only the receiver or its

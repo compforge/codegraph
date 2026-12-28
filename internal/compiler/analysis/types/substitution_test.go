@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Nested substitutions consume only the selected slots. A failed

@@ -4,7 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A bracket on a known value selects an element. Only a name or a

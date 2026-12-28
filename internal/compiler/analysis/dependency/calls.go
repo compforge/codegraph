@@ -3,7 +3,7 @@ package dependency
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Only an application's own callee binding can reclassify it as a conversion.

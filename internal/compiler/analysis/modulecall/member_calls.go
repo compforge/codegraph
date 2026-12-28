@@ -5,7 +5,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/binding"
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Keep the SDK selection for navigation. A replaced method cannot

@@ -6,7 +6,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/binding"
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (c *compilation) linkExports(ctx context.Context) error {

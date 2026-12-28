@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type classWrite struct {
@@ -49,7 +49,7 @@ func (r *Resolver) indexClassChanges(sets map[string]map[classWrite]bool) error 
 	}
 	// +spec=The first matching write stops the search. Order each deduplicated
 	// set by declaration identity, independent of member store collection order.
-	// +link=component://docs/compiler/ir.md#恢复依赖分析
+	// +link=component://docs/ir/README.md#恢复依赖分析
 	writes := make(map[string][]classWrite, len(sets))
 	for name, set := range sets {
 		if err := r.ctx.Err(); err != nil {

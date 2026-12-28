@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Early receiver queries and the regular call passes share one

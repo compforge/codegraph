@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Declaration IDs remain distinct from opaque imports and primitives.

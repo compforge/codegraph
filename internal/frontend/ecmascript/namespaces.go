@@ -5,8 +5,8 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/binder"
 	"github.com/buke/typescript-go-internal/v7/pkg/core"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=A namespace selector starts at its visible value symbol and follows

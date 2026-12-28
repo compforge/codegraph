@@ -20,7 +20,7 @@ AST 给出函数、赋值目标、模式、调用和语句嵌套。[编译器作
 符号表按 AST 节点身份标记代码块，能区分局部名、显式全局名、闭包单元和自由变量。
 这些身份只在这次解析内有效。某个条件分支最终是否执行，仍要通过值流分析判断。
 
-## 如何转换为 Compiler IR
+## 如何转换为 Semantic IR
 
 | Gopy 提供的事实 | CodeGraph 写入的事实 |
 |---|---|
@@ -28,6 +28,19 @@ AST 给出函数、赋值目标、模式、调用和语句嵌套。[编译器作
 | 代码块及名字分类 | 对应到 `ir.SymbolTable` 的作用域编号。`global` 指向模块，自由变量指向外层闭包单元，缺少可发布声明的局部存储仍阻断向外查找 |
 | 赋值、删除、循环、异常及模式分支 | [结构化控制流](../../internal/frontend/python/flow.go)保留写入和路径，供共享分析判断哪些定义能到达使用点 |
 | 导入、属性和调用 | 保存源码范围、所属声明和接收者操作数。模块身份由本轮材料与[模块规则](../../internal/frontend/python/imports.go)确定 |
+
+## 从解码值恢复对象身份
+
+```python
+def read(raw):
+    data = json.loads(raw)
+    user = User(data["id"])
+    user.save()
+```
+
+`data["id"]` 的值取决于输入。若本轮可见的 `User` 类定义了 `save`，构造表达式和局部赋值仍为
+`user.save()` 提供接收者证据。无需推断键对应哪个类，也不能假定解码必定成功。
+带返回注解的工厂还可以直接提供类型线索，见[返回类型案例](../../tests/cases/testdata/python/calls/annotated-results/)。
 
 ## 如何参与 Pipeline
 

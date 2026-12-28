@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/frontend/golang"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -286,7 +286,7 @@ func TestLanguagePassPlans(t *testing.T) {
 		c := Config{}.start(input)
 		plan := c.units[0].Passes
 		var got []string
-		for _, steps := range [][]pass.Step{plan.Prepare, plan.Link, plan.Bind, plan.PrepareCalls, callSteps(plan.Calls)} {
+		for _, steps := range [][]extension.Step{plan.Prepare, plan.Link, plan.Bind, plan.PrepareCalls, callSteps(plan.Calls)} {
 			for _, step := range steps {
 				got = append(got, step.Name)
 			}
@@ -765,7 +765,7 @@ func startProgram(t *testing.T, sources map[string]string) *compilation {
 	return Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(prepareProgram(t, sources))
 }
 
-func prepareProgram(t *testing.T, sources map[string]string) pass.Input {
+func prepareProgram(t *testing.T, sources map[string]string) extension.Input {
 	t.Helper()
 	files := map[string]ir.Facts{}
 	for path, src := range sources {
@@ -1621,7 +1621,7 @@ func TestTypeScriptContractBatch(t *testing.T) {
 }
 
 // +case=Local annotations and imported heritage clauses retain both exact declaration proofs.
-// +link=component://docs/compiler/ir.md#声明与符号身份
+// +link=component://docs/ir/README.md#声明与符号身份
 func TestMergedInterfaceUses(t *testing.T) {
 	c := startProgram(t, map[string]string{
 		"item.ts": "export interface Item {title:string}; export interface Item {id:number}; function local(x:Item){}",

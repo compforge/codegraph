@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // MemberKey identifies a lookup before filtering by read, write or call.

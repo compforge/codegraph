@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=The member load is ordered independently from assignment to a

@@ -5,7 +5,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (r *flowReader) recordSetter(name, site, rhs Span) {

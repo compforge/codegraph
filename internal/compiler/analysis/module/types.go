@@ -1,6 +1,6 @@
 package module
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 func (v moduleBinder) heritageTargets(f ir.Facts, h ir.TypeRelation, limit int) ([]bindingTarget, error) {
 	v.limit = limit

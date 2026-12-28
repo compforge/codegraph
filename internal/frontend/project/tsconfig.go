@@ -15,7 +15,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 	"github.com/buke/typescript-go-internal/v7/pkg/vfs/vfstest"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // TSConfig contains only the detached per-file emit layout. RootDir,

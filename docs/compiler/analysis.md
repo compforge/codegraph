@@ -27,7 +27,7 @@
 | `save` 的定义在哪里 | `Selections`、`Bindings`、`Calls` | [成员选择与调用](#成员选择与调用) |
 | 表达式之间的依赖成环时如何收敛 | 各任务读取的事实及变化 | [固定点求解](#固定点求解) |
 
-[共享索引](ir.md#共享索引)给出各类事实的身份与生命周期。分析规则只读取本轮材料与已有证据。
+[共享索引](../ir/README.md#共享索引)给出各类事实的身份与生命周期。分析规则只读取本轮材料与已有证据。
 [依赖发现与细化](#依赖发现与细化)按使用位置汇集候选，分别判断每个目标的使用角色。
 
 ## 控制流与绑定
@@ -38,8 +38,8 @@ Python 的 `guard operands` 将测试中的名称绑定到运行时类。后续�
 
 ### 结构化控制流
 
-[Python 和 ECMAScript 适配器](../frontend/README.md#语言接入)按求值顺序记录[结构化控制流](../../internal/compiler/ir/structured_flow.go)。
-`control flow` Pass 通过[共享 Lowering](../../internal/compiler/analysis/flow/lower.go)生成本轮[控制流图](../../internal/compiler/ir/flow.go)（CFG）。
+[Python 和 ECMAScript 适配器](../frontend/README.md#语言接入)按求值顺序记录[结构化控制流](../../internal/ir/structured_flow.go)。
+`control flow` Pass 通过[共享 Lowering](../../internal/compiler/analysis/flow/lower.go)生成本轮[控制流图](../../internal/ir/flow.go)（CFG）。
 每个函数体都有独立入口。`FlowVariable` 同时记录名称和所属作用域，区分同一函数内的块级绑定。
 
 | 结构 | 如何连接基本块 |
@@ -107,7 +107,7 @@ def choose(flag):
 上例第一次调用只读到第二个导入项，第二次调用可以读到两个。若去掉第一次导入，`flag` 为假时 `f` 尚未赋值。
 汇合结果用 `MayBeUnbound` 保留这一信息，名称解析不会据此认定 `second.run` 是确定目标。
 
-同一个展开位置可以同时读取对象及其多个属性。[属性快照](../../internal/compiler/ir/reaching.go)用 `Snapshots` 分别保存每个槽位当时的定义。
+同一个展开位置可以同时读取对象及其多个属性。[属性快照](../../internal/ir/reaching.go)用 `Snapshots` 分别保存每个槽位当时的定义。
 对象的普通读取仍按原位置查询。经过 `finally` 时，同一槽位各路径的定义汇合，其他槽位和对象本身的定义分别保留。
 每个保留的定义占用一份 `Evidence`。
 
@@ -247,7 +247,7 @@ export function run() { return load() }
 ECMAScript 的[本地导出](../../internal/compiler/analysis/module/source_items.go)以同一规则确定可导入的声明和 `aliases` 的目标。
 函数表达式的私有名称不会参与模块级同名导出。直接导出的匿名函数按名称标记的源码区间匹配。
 
-适配器按语法区分具名项与通配项。[导出键](../../internal/compiler/ir/exports.go)用 `Wildcard` 标记通配规则，`Name` 可以是空字符串。
+适配器按语法区分具名项与通配项。[导出键](../../internal/ir/exports.go)用 `Wildcard` 标记通配规则，`Name` 可以是空字符串。
 例如 `export { "*" as Work } from "./lib"` 只转发名称为 `"*"` 的目标。即使 `lib` 还导出了 `Extra`，这条语句也不会公开它。
 `export { "" as Work }` 同样只选一个名称。换成 `export * from "./lib"` 时，才按星号规则传播符合条件的名称。
 [跨文件测试](../../tests/semantics/module_string_names_test.go)覆盖直接导入、转导出和补料后的目标。
@@ -320,9 +320,9 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 
 ## 表达式、值、类型与绑定
 
-名称绑定、成员选择、签名和表达式值分别索引，字段与身份见 [IR](ir.md#表达式值类型与绑定)。
+名称绑定、成员选择、签名和表达式值分别索引，字段与身份见 [IR](../ir/README.md#表达式值类型与绑定)。
 
-提取阶段的 [ValueFlow](../../internal/compiler/ir/expressions.go) 保存单文件的操作数、写入来源和字面量位置。
+提取阶段的 [ValueFlow](../../internal/ir/expressions.go) 保存单文件的操作数、写入来源和字面量位置。
 类型修饰由 `Type` 保存。TypeScript 直接把 checker 给出的声明映射为 `Selection`。
 求值规则沿词法绑定、导入和类型层次推导候选。值之间的依赖只表达类型计算读过哪些输入，
 不能证明运行时对象流向，也不会自动生成公共依赖边。
@@ -763,7 +763,7 @@ function make(fields: Fields): View {
 - 对象展开只允许必选成员确定覆盖先前的同名写入。可选成员可能缺失。如果它是唯一可能的来源，仍可将读取连到声明。若它可能覆盖先前的写入，来源保持未知。
 - 分支收窄在每个联合分支上读取当前使用点的可选性。
   `"key" in x` 为假时，可选成员仍有可能。只有必选标签的完整字面量集合才可用来排除分支。
-- 实例化与[类型判等](../../internal/compiler/ir/values.go)保留这些差异，避免使用点之间相互影响。
+- 实例化与[类型判等](../../internal/ir/values.go)保留这些差异，避免使用点之间相互影响。
 
 ### 泛型实例化
 
@@ -780,7 +780,7 @@ function create<V>(item: V): View<V> { return {current: item} }
 create<Item>(item).current.save()
 ```
 
-1. 名称绑定用声明位置和槽位标识[类型形参](../../internal/compiler/ir/values.go)。`Box`、`View` 和 `create` 可以使用同名形参，内层绑定优先。
+1. 名称绑定用声明位置和槽位标识[类型形参](../../internal/ir/values.go)。`Box`、`View` 和 `create` 可以使用同名形参，内层绑定优先。
 2. 读取函数返回签名时，调用点提供显式或推导出的类型实参，别名保留它自身的应用位置。
    `Box.current` 仍是同一份声明。成员查找沿 `T → U → V → Item` 逐层取实参，每一步都在实参书写处解释名称。
 3. [Substitute](../../internal/compiler/analysis/types/substitution.go) 按需读取 `TypeArgument` 事实，保留数组、Promise、成员限制和复合类型的结构。
@@ -793,7 +793,7 @@ Go 前端已把显式实参提取为带词法绑定的结构类型，适配器�
 嵌套应用先在外层环境中解释实参，再按内层声明建立绑定。结构类型携带剩余绑定，直到读取字段或容器元素。
 共享运算只处理形参身份、实参与替换。嵌入路径、可寻址性和指针方法集由 Go 适配器判断。
 
-继承成员分两步解析。先按成员名找到声明，再沿[唯一的继承路径](../../internal/compiler/ir/hierarchy.go)从声明所在的基类回到接收者。
+继承成员分两步解析。先按成员名找到声明，再沿[唯一的继承路径](../../internal/ir/hierarchy.go)从声明所在的基类回到接收者。
 例如 `Pair<T, U> extends Box<U>` 且 `Rows extends Pair<number, Item>`，读取 `Rows.current` 时，
 `Box` 的第一个形参指向 `Pair` 的第二个形参，后者在 `Rows` 的基类子句中绑定为 `Item`。
 多条路径即使指向同一声明，也可能提供不同实参。此时保留成员身份，停止依赖该路径的类型替换。
@@ -955,7 +955,7 @@ ApparentType 保留具名应用的实参，遇到 `T[]` 先保留数组层，
 
 ### 按需读取签名
 
-[Signature](../../internal/compiler/ir/signatures.go) 按原位置保存形参与结果，未知槽位不会改变后面参数或结果的序号。
+[Signature](../../internal/ir/signatures.go) 按原位置保存形参与结果，未知槽位不会改变后面参数或结果的序号。
 `Parameter` 读取固定形参，`Result` 只在恰有一个结果时返回它。多返回值调用可以按原位置选择。
 TS / TSX 的调用点推导由 checker 完成。默认适配器在 `inference` 阶段按需[查询签名](../../internal/frontend/ecmascript/tsprogram/query_input.go)。
 直接的 `typeof handle` 回调参数可通过类型导入关联到唯一签名，回调的期望类型记录该查询为输入。
@@ -981,7 +981,7 @@ TS / TSX 使用 checker 在调用位置实例化的签名。`rows` 约束 `T` �
 
 以下记录共享签名约束的求解过程。
 
-1. `signatures` 在声明环境中把 `items: readonly T[]` 编译成[签名约束](../../internal/compiler/ir/signatures.go)。
+1. `signatures` 在声明环境中把 `items: readonly T[]` 编译成[签名约束](../../internal/ir/signatures.go)。
    要求解 `T`，读取第一个值实参并去掉一层数组。对于 `Box<T[]>`，先核对 `Box` 的声明身份，
    再读取它的第一个类型实参，最后去掉数组层。别名沿定义环境展开，重复的应用位置终止当前路径。
 2. `inference` 通过调用点找到唯一的函数、方法或构造签名。
@@ -1094,7 +1094,7 @@ define<Row>({ run: item => item.save() })
 再在 `define` 的声明环境中读取默认表达式 `Input`，最终由这次调用提供 `Row`。
 另一处 `define<Row, Other>` 直接采用 `Other`。两个调用共享符号声明，各自保存替换环境。
 
-1. 旧版适配器按声明和位置记录类型默认实参。[签名](../../internal/compiler/ir/signatures.go)保持符号形式，
+1. 旧版适配器按声明和位置记录类型默认实参。[签名](../../internal/ir/signatures.go)保持符号形式，
    直到某个位置需要默认值，求解器才用 `TypeDefault` 读取模板。类型中引用的名字在声明文件中绑定。
 2. 调用点区分省略和未知。显式类型实参列表只允许后续省略的位置使用默认值。
    没有显式列表时，先检查实际传入的值和期望结果提供的推导约束。任何被选中的来源仍在求解或存在冲突时，都保留未知。
@@ -1267,7 +1267,7 @@ func Boot() { Apply[Sink](A{}, B{}) }
 2. 准备阶段只按必然占用的槽位和方法候选数下界限制展开。下界已超额时保留首个越界组，停止后续方法集匹配。
    最终是否接纳实参由[调用解析](pipeline.md#调用解析的证据)决定。截断的输入无法在提高额度后继续使用。
 3. [实参绑定](../../internal/compiler/analysis/checkedcall/arguments.go)只处理确认为唯一包函数或导入函数的调用。
-   槽位数受本阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制[候选索引](../../internal/compiler/ir/interface_dispatch.go)。
+   槽位数受本阶段入口的证据额度限制。绑定回调实参后，用剩余额度限制[候选索引](../../internal/ir/interface_dispatch.go)。
    同一契约、实现、形参特化和可见范围只保留首个注入位置。
 4. [共享分派](../../internal/compiler/analysis/flow/interface_dispatch.go)按直接调用目标查找候选。
    具体接收者要求实例相同，开放接收者还要与原始类型和形参来源一致。测试调用可以使用投影到生产视图的接收者，
@@ -1302,7 +1302,7 @@ Document 与 Directory 的依赖都能回查这条 Symbol 关系。若另一个�
 
 #### 回调来源求解
 
-[CallbackSolver](../../internal/compiler/analysis/flow/callbacks.go)从一次读取出发，按需从调用规则取得一步 [CallbackSource](../../internal/compiler/ir/callbacks.go)。
+[CallbackSolver](../../internal/compiler/analysis/flow/callbacks.go)从一次读取出发，按需从调用规则取得一步 [CallbackSource](../../internal/ir/callbacks.go)。
 规则根据 IR 判断这次读取是否有效，并给出直接绑定或下一步的输入。求解器负责沿输入递归、检测循环、合并候选和确定证据位置。
 
 | 单步来源 | 求解方式 |
@@ -1388,7 +1388,7 @@ checker 先选出成员声明。进入调用解析后，共享控制流和到达
 1. 旧版适配器为表达式记录直接上下文。注解提供起点，调用实参、属性、
    数组元素、形参和返回表达式各自保留一步投影。括号与条件分支沿用外层期望类型。
 2. 调用位置通过 `CallableBinding` 或成员选择确定唯一声明。
-   [ArgumentBinding](../../internal/compiler/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
+   [ArgumentBinding](../../internal/ir/calls.go) 用调用位置、声明和槽位查找形参类型。
    此时尚未发布调用边。Go 的 `arguments` 在调用分类后复用相同的槽位模型，另存[接口分派](#接口实参分派)需要的具体实参证据。
 3. `row.save()` 需要接收者时，`row` 的绑定读取 `ExpectedTypeKey`。
    上下文规则 在签名定义处解释回调形参类型。
@@ -1500,7 +1500,7 @@ TS 和 TSX 由 checker 处理链式表达式，适配器将成员声明的位置
 
 ## 函数摘要
 
-TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函数的 [FunctionSummary](../../internal/compiler/ir/flow.go)。
+TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函数的 [FunctionSummary](../../internal/ir/flow.go)。
 表达式箭头函数有一个隐式返回。嵌套函数有独立控制流入口，异常退出没有返回值。
 包含可达的不透明控制转移时，函数体不给出摘要。显式返回注解继续由 `signatures` 解析。
 
@@ -1629,7 +1629,7 @@ TS / TSX 的 `for` 在 `continue` 后仍执行更新表达式，`do … while` �
 
 ## 依赖发现与细化
 
-一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。[使用与绑定模型](ir.md#使用位置与候选证据)分别记录目标、角色和证据。
+一个名称指向谁、它如何使用这个目标、证据有多强，可以分别回答。[使用与绑定模型](../ir/README.md#使用位置与候选证据)分别记录目标、角色和证据。
 
 显式继承与实现子句在建立类型层次时就需要目标。[BindHeritage](../../internal/compiler/analysis/dependency/heritage.go)
 按源码顺序处理子句，适配器负责查找合法的基类或接口。共享逻辑用同一份候选证据记录 `Use` 和结构边，

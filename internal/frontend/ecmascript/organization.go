@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A file module identifies a supplied source unit. It does not assert runtime

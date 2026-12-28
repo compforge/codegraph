@@ -1,6 +1,6 @@
 package module
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 type Ref = ir.Ref
 type Edge = ir.Edge

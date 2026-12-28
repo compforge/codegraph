@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type valueSyntax struct {

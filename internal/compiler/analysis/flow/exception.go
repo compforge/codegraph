@@ -1,6 +1,6 @@
 package flow
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // Return operands are evaluated before cleanup. They contribute to the
 // summary only if cleanup can finish without replacing the return.

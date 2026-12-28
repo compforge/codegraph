@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=A failed branch expansion cannot publish a partial CFG.

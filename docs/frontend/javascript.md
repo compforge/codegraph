@@ -25,7 +25,7 @@ export function load() { return run }
 SDK 在当前程序内选择声明。CodeGraph 还要记录导入途经的文件、导入项的本地名字、值的写入，以及这些证据适用于哪次读取。
 例如把 `run` 作为返回值读出，并不意味着当前函数执行了 `work`。
 
-## 如何转换为 Compiler IR
+## 如何转换为 Semantic IR
 
 1. [模块提取](../../internal/frontend/ecmascript/syntax.go)保留导入说明符、原名、别名和各自范围。
    `api/index.js` 中的导出项可以独立导航，直接导入的文档目标仍是 `api/index.js`。
@@ -33,6 +33,22 @@ SDK 在当前程序内选择声明。CodeGraph 还要记录导入途经的文件
    `start` 中的 `Call` 和 `load` 中的 `Reference` 使用同一目标，分别产生 `calls` 和 `reads`。
 3. [值流提取](../../internal/frontend/ecmascript/flow.go)记录表达式的输入，保留函数值经过局部变量或对象属性的路径。
    例如 `obj.send = replacement` 之后再执行 `obj.send()`，属性声明可以解释属性名，调用目标还取决于能到达该位置的写入。
+
+## 动态键与函数值
+
+```js
+function save() {}
+function read(raw) {
+  const data = JSON.parse(raw)
+  const actions = {save}
+  actions.save()
+  actions[data.action]()
+}
+```
+
+第一个调用从对象字面量得到函数值。第二个调用的键来自输入，无法证明运行时一定选择 `save`。
+即使当前只看到一个自有属性，也不能据此生成确定调用。保留 `actions` 和 `data` 的读取。
+键能被静态约束时，可以继续走成员选择。
 
 ## 如何参与 Pipeline
 

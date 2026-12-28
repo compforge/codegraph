@@ -7,7 +7,7 @@ import (
 	"path"
 
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 

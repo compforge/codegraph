@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/binding"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints *binding.CallHints) error {

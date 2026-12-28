@@ -3,8 +3,8 @@ package ecmascript
 import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // A later reassignment or a write in a nested closure can invalidate a

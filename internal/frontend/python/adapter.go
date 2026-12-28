@@ -12,9 +12,9 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
 	"github.com/compforge/codegraph/internal/compiler/analysis/types"
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend/syntax"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Adapter struct{}
@@ -66,20 +66,20 @@ func (Adapter) NestedImport(imp ir.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
 
-func Passes() pass.Plan {
+func Passes() extension.Plan {
 	rules := module.Rules{Policy: Adapter{}}
-	return pass.Plan{
-		Prepare: []pass.Step{
+	return extension.Plan{
+		Prepare: []extension.Step{
 			{Name: "control flow", Run: flow.Lower},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "module targets", Run: rules.ModuleTargets},
 			{Name: "exports", Run: exports},
 		},
-		Link: []pass.Step{
+		Link: []extension.Step{
 			{Name: "imports", Run: rules.Imports},
 			{Name: "heritage", Run: rules.Heritage},
 		},
-		Bind: []pass.Step{
+		Bind: []extension.Step{
 			{Name: "names", Run: rules.Names},
 			{Name: "guard operands", Run: rules.GuardOperands},
 			{Name: "flow conditions", Run: flow.FindConditions},
@@ -87,7 +87,7 @@ func Passes() pass.Plan {
 			{Name: "inference", Run: rules.Inference},
 			{Name: "references", Run: rules.References},
 		},
-		PrepareCalls: []pass.Step{{Name: "receiver operands", Run: rules.PrepareCalls}},
+		PrepareCalls: []extension.Step{{Name: "receiver operands", Run: rules.PrepareCalls}},
 		Calls:        []ir.CallOperation{ir.ResolveModule},
 	}
 }

@@ -9,8 +9,8 @@ import (
 	"github.com/alitto/pond/v2"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // session coordinates Builder document submission. Facts-only builders never
@@ -217,7 +217,7 @@ func (g *session) submitExtractions(ctx context.Context, documents []Document) (
 }
 
 // A failed parse produces a diagnostic and consumes no admitted source budget.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func (entry documentTask) collect(parseFailures map[string]error, prepared map[string]ir.Facts) error {
 	facts, err := entry.task.Wait()
 	if err != nil {
@@ -631,7 +631,7 @@ func (g *session) addPrepared(ctx context.Context, parseFailures map[string]erro
 	if err := g.stageDocuments(ctx, documents, staged, failures, total, parseFailures, prepared); err != nil {
 		return g.Report(), err
 	}
-	result, err := g.assemble(ctx, staged, failures)
+	result, err := g.newEngine(staged, failures).build(ctx)
 	if err != nil {
 		return g.Report(), err
 	}

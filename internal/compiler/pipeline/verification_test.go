@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
+	"github.com/compforge/codegraph/internal/extension"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -30,14 +30,14 @@ func TestVerifyCallPreparation(t *testing.T) {
 				plan.PrepareCalls = nil
 				want = "call preparation: verify call inputs: missing checked application"
 			case "module":
-				plan.PrepareCalls = append(plan.PrepareCalls, pass.Step{Name: "bad operand", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+				plan.PrepareCalls = append(plan.PrepareCalls, extension.Step{Name: "bad operand", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 					g.CallInputs.Modules.Shadowed = map[ir.SourceLocation]bool{{Path: "missing.ts"}: true}
 					return nil
 				}})
 				want = "call preparation: verify call inputs: missing.ts: invalid shadowed callee"
 			case "binding":
 				ctx = WithDebug(ctx, pkg.CompilerDebug{VerifyPhases: true})
-				plan.Bind = append(plan.Bind, pass.Step{Name: "bad selection", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+				plan.Bind = append(plan.Bind, extension.Step{Name: "bad selection", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 					g.Selections[ir.SourceLocation{Path: "a.go"}] = ir.Selection{Parts: []ir.Selection{{Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: ir.DocumentRef("a.go"), Confidence: ir.Exact}}}}}}
 					return nil
 				}})

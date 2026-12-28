@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 type Span = ir.Span
 type ImportBinding = ir.ImportBinding

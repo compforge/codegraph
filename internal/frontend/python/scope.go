@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 func Prepare(scope *ir.BuildScope, paths []string) {
 	modules := NewModuleIndex(scope.Files)

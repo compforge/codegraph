@@ -3,7 +3,7 @@ package checkedcall
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func DispatchCallbacks(ctx context.Context, g *ir.Graph, paths []string, limit int) error {

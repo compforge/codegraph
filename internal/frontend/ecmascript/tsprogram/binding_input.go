@@ -8,7 +8,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func expressionKey(path string, n *ast.Node, role ir.ExpressionRole) ir.ExpressionKey {

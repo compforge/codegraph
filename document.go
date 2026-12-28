@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Document is one source unit, symlink, or opaque gitlink supplied for graph construction.

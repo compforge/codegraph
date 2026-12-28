@@ -1,10 +1,11 @@
-# Compiler · 从 Facts 到 Semantic IR
+# Compiler · 在共享 IR 上推导语义
 
 Compiler 接收 [Frontend](../frontend/README.md) 准备的单文件事实和编译单元，在本轮快照内解析声明、使用和依赖。[Backend](../backend/README.md) 通过 `ir.View` 读取结果。全局分层见[模型与职责](../../AGENTS.md#模型与职责)。
 
 | 专题 | 核心问题 |
 |---|---|
-| [Semantic IR](ir.md) | 一个声明、使用位置或候选目标如何表示，哪些事实随快照失效 |
+| [Semantic IR](../ir/README.md) | 一个声明、使用位置或候选目标如何表示，哪些事实随快照失效 |
+| [Extension](../extension/README.md) | 何时调用语言规则，如何请求还缺少的 SDK 证据 |
 | [Pipeline](pipeline.md) | 各 Pass 在什么条件下执行，如何检查阶段产物 |
 | [Analysis](analysis.md) | 名称、类型、值流和依赖如何推导 |
 
@@ -62,7 +63,7 @@ export async function run() {
 当前各语言的 SDK 接入深度不同。[共享分析](pipeline.md)仍为未直接取得的绑定、控制流、值和调用目标提供推导，
 并完成跨文档链接。迁移一类事实时，用声明身份、源码位置、补料前后的绑定和后端图验证替代路径，随后移除重复规则和空置的调度点。
 
-**Semantic IR（语义中间表示）** 是语义分析与后端之间共享的程序表示。
+**[Semantic IR（语义中间表示）](../ir/README.md)** 是 Frontend、Compiler 和 Backend 共享的程序表示。提取时，`ir.Facts` 保存单文件事实。
 编译期间，`ir.Graph` 组织作用域、控制流、类型和绑定。分析完成后，`ir.Result` 中的索引、引用绑定、使用点和缺口构成可查询的语义结果。
 当前的[图后端](../backend/README.md)从中选择有源码证据的关系，生成只读的公共 `Graph`。
 其中的 **Symbol Graph** 表达已发布声明之间的关系，Document Graph 和 Directory Graph
@@ -96,9 +97,9 @@ export async function run() {
 
 | 阶段 | LLVM 中的术语 | CodeGraph 中的职责 |
 |---|---|---|
-| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../../internal/compiler/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
+| Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../../internal/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
 | Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、推导并将依赖和导航记录写入 Semantic IR |
-| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](ir.md#共享索引) `ir.View` |
+| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](../ir/README.md#共享索引) `ir.View` |
 | Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端按发布策略选择实体，把已有依赖和导航记录转换为公共节点与关系 |
 | 输出 | 汇编或目标文件，目标文件可参与链接 | 当前输出带源码证据的公共 Graph，支持符号、文件和目录查询 |
 
@@ -127,7 +128,7 @@ CodeGraph 共享的是事实的表示、Pass 的输入输出和接入规则。�
 ### 符号与关系的逐步求精
 
 **共享能力可以持续积累，每次构建只推导当前目标需要的事实。** 多语言共享 Semantic IR。
-Pipeline 负责跨编译单元同步。Language Adapter 通过 [pass.Plan](pipeline.md#编译顺序) 编排本单元的 SDK 查询和语义步骤。
+Pipeline 负责跨编译单元同步。Language Adapter 通过 [extension.Plan](pipeline.md#编译顺序) 编排本单元的 SDK 查询和语义步骤。
 同一套符号身份、作用域、控制流、值来源、类型和证据模型支撑不同深度的分析。
 
 在 `const item = factory.open(); item.save()` 中，符号解析和关系分析相互促进。

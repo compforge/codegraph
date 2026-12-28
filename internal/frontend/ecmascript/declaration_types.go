@@ -3,7 +3,7 @@ package ecmascript
 import (
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // splitDeclarationType separates nullability of the whole value from

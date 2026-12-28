@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Facts owns the complete immutable extraction artifact for one document

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Two open parameters share a checked method set across 64

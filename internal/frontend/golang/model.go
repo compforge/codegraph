@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 type Ref = ir.Ref

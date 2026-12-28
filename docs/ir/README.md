@@ -1,16 +1,65 @@
-# Compiler IR · Semantic IR
+# IR · 跨语言共享的语义表示
 
-[Semantic IR](README.md#编译阶段与术语) 是本轮语义分析产生的程序表示。它的图结构称为 Semantic Graph，
+Frontend 在 `ir.Facts` 中记录源码事实，Compiler 在同一套表示中补全绑定、类型和依赖。它的图结构称为 Semantic Graph，
 编译中的工作图为 `ir.Graph`，供后端读取的结果由 `ir.Result` 承载。例如跨文件转导出可以指向一份外部声明摘要。这个来源能帮助推导调用结果，
 即使公共图中没有对应的外部声明节点。
 
-[IR 包](../../internal/compiler/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](pipeline.md) 约定何时能读取这些事实，
-[Analysis](analysis.md) 负责推导，[Backend](../backend/README.md) 决定哪些事实进入公共图。
+[IR 包](../../internal/ir) 定义各阶段可以共享的事实、身份和索引。[Pass](../compiler/pipeline.md) 约定何时能读取这些事实，
+[Analysis](../compiler/analysis.md) 负责推导，[Backend](../backend/README.md) 决定哪些事实进入公共图。
+
+## 哪些语义可以共享
+
+判断类型关系时，语言可以各自规定什么叫实现接口、成员可见或调用签名适用。
+一旦有了带身份、位置和依据的关系，共享分析就可以沿关系传播。类型来自内建、库还是仓内声明，
+与能否在某个位置确定类型是两个问题。一个仓内函数可以返回动态值，库的返回签名也可以指向仓内类型参数的实例。
+
+| 问题 | 共享表示与算法 | 语言需要说明的规则 |
+|---|---|---|
+| 名称指向哪个声明 | 作用域、声明身份、绑定、导入与导出 | 声明提升、遮蔽、模块查找 |
+| 表达式使用了什么 | `ValueExpr`、操作数、写入和源码位置 | 求值顺序、解构、隐式操作 |
+| 哪次赋值可以到达这里 | `StructuredFlow`、CFG、到达定义与路径条件 | 短路、循环出口、异常与清理语义 |
+| 对象有哪些成员 | `Type`、符号层次、实例化、成员选择 | 类型兼容、方法集、继承查找顺序 |
+| 调用可能执行谁 | 调用位置、实参绑定、候选及其证据 | 重载选择、隐式接收者、分派规则 |
+
+每种语言按需贡献这些事实。已有 SDK 能证明成员身份时，记录该证明即可。
+需要快照内的其他材料时，使用[本轮扩展](../extension/README.md)。只有运行时才知道的目标遵循[静态分析边界](../static-analysis-limits.md)。
+
+### 同一条循环回边
+
+`send()` 在源码中写在重新赋值之前。它第一次执行使用 `first`，下一轮可能使用另一个函数。
+
+```python
+def run(items):
+    send = first
+    for item in items:
+        send()
+        send = next_item
+```
+
+```js
+function run(items) {
+  let send = first
+  for (const item of items) {
+    send()
+    send = nextItem
+  }
+}
+```
+
+假设这些函数都有可见声明。两个前端都保留赋值、循环和读取顺序。
+[共享控制流分析](../compiler/analysis.md#结构化控制流)把循环体末尾连回循环头。
+[到达定义](../compiler/analysis.md#到达定义)在入口和回边汇合，得到两个候选。
+程序实际执行几轮无需预测。若第二个赋值后直接 `return`，该路径不再回到读取点。
+见 [Python 分支与回边测试](../../tests/semantics/python_reaching_test.go) 和 [TypeScript 控制流测试](../../tests/semantics/typescript_flow_test.go)。
+
+这里可参考 Douglas Thain 的《Introduction to Compilers and Language Design》第 8 章对表达式和 CFG 的区分，
+以及 Jeremy G. Siek 的《Essentials of Compilation》第 6 章对循环与数据流求解的讨论。
+CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使用位置。
 
 ## 什么时候需要扩展 IR
 
 看两段期望结果不同的源码，在 SDK 提供的事实转换为 IR 后，能否继续区分它们。
-比较时保持材料、分析级别和发布策略一致。若差异仍然存在，先检查读取它的[分析规则](analysis.md)与[执行时机](pipeline.md#按阶段定位缺口)。
+比较时保持材料、分析级别和发布策略一致。若差异仍然存在，先检查读取它的[分析规则](../compiler/analysis.md)与[执行时机](../compiler/pipeline.md#按阶段定位缺口)。
 
 以 [TypeScript 方法重载](../frontend/typescript.md) 为例，`Store.add` 有三个声明。图上需要同时回答三个问题。
 
@@ -31,12 +80,12 @@
 
 | 持有者 | 保存的内容 | 复用边界 |
 |---|---|---|
-| [`ir.Facts`](../../internal/compiler/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
-| [`ir.ResolutionContext`](../../internal/compiler/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
-| [`ir.Graph`](../../internal/compiler/ir/graph.go) | 本轮 BuildScope、分析计划、控制流、类型推导和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
-| [`ir.CallInputs`](../../internal/compiler/ir/call_plan.go) | 编译单元的调用操作序列、检查器证据与模块操作数 | 可以跨检查点，完成分析后释放 |
-| [`ir.Result`](../../internal/compiler/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
-| [`ir.DiscoveryInputs`](../../internal/compiler/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
+| [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
+| [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
+| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 BuildScope、分析计划、控制流、类型推导和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.CallInputs`](../../internal/ir/call_plan.go) | 编译单元的调用操作序列、检查器证据与模块操作数 | 可以跨检查点，完成分析后释放 |
+| [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
+| [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | `ir.View` | 本轮语义索引的只读视图，供[位置查询](../backend/README.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
 | [公共 Graph](../backend/graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
@@ -49,7 +98,7 @@ Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引�
 实体、边和证据，按原序号保留发布与导航所需的语法字段。词法作用域、语言扩展、值流、
 到达定义和建图时的去重索引随本轮编译结束释放。Builder 仍可独立缓存单文件事实用于补料。
 
-以 [`item.save()`](README.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
+以 [`item.save()`](../compiler/README.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
 
 ## 跨进程复用
@@ -86,7 +135,7 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 每次发布重新构建三层索引，通过 `Graph.Report()` 读取编译诊断和本次发布的统计。
 发布取消或超限后仍可复用原 IR。
 
-[产物](../../internal/compiler/ir/artifact.go)保留实体、声明组、绑定、Use、缺口、导航记录、边及其逐条证据。
+[产物](../../internal/ir/artifact.go)保留实体、声明组、绑定、Use、缺口、导航记录、边及其逐条证据。
 语法表和边保持原序，确保同一位置的多次使用各自关联正确的诊断和边。
 解码时校验路径、范围、引用和表下标，重建行表和符号反向索引，供位置查询和发布共享。
 文档和祖先目录的标签、语言回退值以及解析失败信息随产物保存。恢复无需源码目录、语言 SDK、标签回调或运行时缓存。
@@ -97,7 +146,7 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 
 ## 恢复依赖分析
 
-[`WriteSemanticCheckpoint`](../../semantic_checkpoint.go) 在[调用解析](pipeline.md#调用解析的证据)前保存检查点。
+[`WriteSemanticCheckpoint`](../../semantic_checkpoint.go) 在[调用解析](../compiler/pipeline.md#调用解析的证据)前保存检查点。
 例如 `Run(Work)` 的名称绑定已经指向声明，`Run` 中的 `f()` 仍没有调用目标。恢复后先解析 `Run`，
 再沿形参位置连接实参 `Work`，最后为 `f()` 生成指向 `Work` 的调用证明，证据位置保留在注入点。
 
@@ -117,7 +166,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 }
 ```
 
-`ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算执行[调用解析和依赖分析](pipeline.md#编译顺序)。
+`ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算执行[调用解析和依赖分析](../compiler/pipeline.md#编译顺序)。
 恢复时按已有边的顺序重建索引并统计已用证据。显式继承子句的导航记录复用原边，新增边和证据各自占用预算。
 同一批次的语言单元共享分析预算，按 Pass 的实际执行顺序计量。例如，TypeScript 的控制流准备先于 Go 的调用解析。
 超限时，[预算错误](../build.md#构建预算)中的 `Used` 是首个被拒操作之前的用量，`Adding` 是该操作申请的增量。
@@ -126,23 +175,23 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 
 ### 调用解析前的保存点
 
-完整产物与检查点共用 [`graphRecord`](../../internal/compiler/ir/artifact.go)，保存源码、语法表、声明、绑定、资源引用、已有边与缺口。
+完整产物与检查点共用 [`graphRecord`](../../internal/ir/artifact.go)，保存源码、语法表、声明、绑定、资源引用、已有边与缺口。
 类型层次建立时已为显式继承和实现子句生成 `Use` 和结构边。此时调用、引用和资源尚未生成 `Use`，
 也没有最终的导航记录。不能根据 `Use` 是否为空判断阶段。
 
-[`resolutionRecord`](../../internal/compiler/ir/call_checkpoint.go) 保存[编译单元和调用操作序列](../../internal/compiler/ir/call_plan.go)、
-名称和函数值绑定、显式类型子句的边序号，以及[经过类型检查的应用](../../internal/compiler/ir/checked_calls.go)和[模块语言](../../internal/compiler/ir/module_calls.go)的调用操作数。
+[`resolutionRecord`](../../internal/ir/call_checkpoint.go) 保存[编译单元和调用操作序列](../../internal/ir/call_plan.go)、
+名称和函数值绑定、显式类型子句的边序号，以及[经过类型检查的应用](../../internal/ir/checked_calls.go)和[模块语言](../../internal/ir/module_calls.go)的调用操作数。
 按边序重建成员索引时，只有原类型层次中的子句可以参与基类查找。保存的工作量区分绑定证明、边证据、类型步数和数据流步数。
 文档标签随发布输入保存，恢复实参绑定前交回分析作用域，以区分测试代码与生产代码。
 
-[逐文档记录](../../internal/compiler/ir/discovery_checkpoint.go)按路径顺序写入，每次只需为一份文档整理输入。
+[逐文档记录](../../internal/ir/discovery_checkpoint.go)按路径顺序写入，每次只需为一份文档整理输入。
 
 - 调用保留原序号、所属声明、名称和计算表达式区间、语法线索、仓外准入判定与来源。类型转换会使序号跳号，另存排除数量核对完整性。
-  恢复时从原绑定表重建 `BindingIndices`，按文档和区间将 [CallSite.Callee](../../internal/compiler/ir/calls.go) 指向同一份词法绑定。
+  恢复时从原绑定表重建 `BindingIndices`，按文档和区间将 [CallSite.Callee](../../internal/ir/calls.go) 指向同一份词法绑定。
 - 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入、到达定义和函数返回摘要。
   直接目标、调用缺口、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
-- [直接导入](../../internal/compiler/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
+- [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
   调用和引用只记录唯一可见的导入项及其失败原因。资源目标由恢复后的 `BindResources` 在同一批文档中查找。
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
@@ -157,17 +206,17 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 
 | 概念 | 本轮身份 | 负责的事实 |
 |---|---|---|
-| [Declaration](../../internal/compiler/ir/facts.go) | `DeclarationRef(文件路径, 声明序号)` | 一个源码声明及其名称、范围与词法归属，作为导航和证据端点 |
-| [Symbol](../../internal/compiler/ir/symbols.go) | `SymbolID.Anchor` 取声明组的首个 Ref，独立声明以自身为锚点 | 一个逻辑目标和它的全部声明，供绑定判等、具名类型和成员查找使用 |
-| [Use](../../internal/compiler/ir/use.go) | 文件路径、语法表与原始序号 | 一次使用及其所属声明、直接导入项、解析状态和逐条绑定证据 |
+| [Declaration](../../internal/ir/facts.go) | `DeclarationRef(文件路径, 声明序号)` | 一个源码声明及其名称、范围与词法归属，作为导航和证据端点 |
+| [Symbol](../../internal/ir/symbols.go) | `SymbolID.Anchor` 取声明组的首个 Ref，独立声明以自身为锚点 | 一个逻辑目标和它的全部声明，供绑定判等、具名类型和成员查找使用 |
+| [Use](../../internal/ir/use.go) | 文件路径、语法表与原始序号 | 一次使用及其所属声明、直接导入项、解析状态和逐条绑定证据 |
 
 [TypeScript 前端](../../internal/frontend/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
-`Facts.DeclarationGroups`。[Index](../../internal/compiler/ir/entities.go) 登记声明时建立反向索引。
+`Facts.DeclarationGroups`。[Index](../../internal/ir/entities.go) 登记声明时建立反向索引。
 不同作用域的同名接口仍然独立。查找 `v.title` 时先查所有声明的直接成员，再沿基类查找，
 因此一段声明里的直接属性可以遮蔽另一段引入的继承属性。
 
 TypeScript 类方法的重载签名和唯一实现也共用一个符号。[前端](../../internal/frontend/ecmascript/syntax.go)把实现放在声明组首位，签名按源码顺序跟在后面。
-每个签名仍保留自己的源码范围、参数作用域和类型依赖。[成员查找](../../internal/compiler/ir/hierarchy.go)和按方法名查找候选时只使用实现。
+每个签名仍保留自己的源码范围、参数作用域和类型依赖。[成员查找](../../internal/ir/hierarchy.go)和按方法名查找候选时只使用实现。
 这种锚点约定仅用于方法组，合并接口的各段声明仍各自提供成员。
 
 在每个查找空间内，绑定按逻辑目标判定歧义，导入项、导出项等独立实体沿用各自的 Ref。
@@ -180,29 +229,29 @@ TypeScript 类方法的重载签名和唯一实现也共用一个符号。[前�
 显式注解下唯一的直接数据属性可以获得 `exact` 读取证据。转导出、混合声明和继承属性不适用这条规则。
 
 声明组至少含两个有效序号，每个序号只能出现一次。注册时拒绝越界、重复或交叠的声明组。
-[Graph.Verify](../../internal/compiler/ir/verify.go) 在交出只读视图前核对符号锚点和反向索引、使用位置、绑定目标和关系端点，
+[Graph.Verify](../../internal/ir/verify.go) 在交出只读视图前核对符号锚点和反向索引、使用位置、绑定目标和关系端点，
 并检查仓内解析状态是否与独立目标数一致。外部和内建使用没有仓内绑定。
 校验只检查分析计划保留的事实，允许未解析使用和空角色集合。失败或取消时不发布本轮结果。
 
 ## 分支与路径条件
 
-[StructuredFlow](../../internal/compiler/ir/structured_flow.go) 属于 `Facts`。第一项是模块，后续各项是独立执行的函数或类体。
+[StructuredFlow](../../internal/ir/structured_flow.go) 属于 `Facts`。第一项是模块，后续各项是独立执行的函数或类体。
 每项按求值顺序保存读写、分支、循环、异常处理、跳转和失效操作。
 `FlowTry` 保存保护体、有序的处理分支、正常完成分支和清理操作。`MatchSubgroups` 区分按子组处理与首次匹配。
 `FlowHandler` 保存筛选动作、分支体及是否接收所有剩余异常。`FlowAssume` 在已选中的路径上引入谓词，不生成额外的真假分支。
-[ControlFlow](../../internal/compiler/ir/flow.go) 属于本轮 `Graph`。共享的[建图算法](analysis.md#结构化控制流)为这些操作分配基本块，
+[ControlFlow](../../internal/ir/flow.go) 属于本轮 `Graph`。共享的[建图算法](../compiler/analysis.md#结构化控制流)为这些操作分配基本块，
 按执行路径连接边，并保存可达的返回值位置。后续分析只读取 CFG。
 
-[Guard](../../internal/compiler/ir/flow.go) 记录词法绑定、类表达式位置和 [InstanceTest](../../internal/compiler/ir/conditions.go)。
+[Guard](../../internal/ir/flow.go) 记录词法绑定、类表达式位置和 [InstanceTest](../../internal/ir/conditions.go)。
 `Positive` 表示该路径肯定或否定类测试。`Target` 在本轮绑定完成后指向已解析的类。
-只有已绑定的测试参与[路径条件](analysis.md#控制流与类型收窄)传播。
+只有已绑定的测试参与[路径条件](../compiler/analysis.md#控制流与类型收窄)传播。
 
 `FlowCondition` 保存到达一次读取的所有路径共同证明的测试。`Graph.Conditions` 按文件与读取位置保存这些事实。
 Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使用点选中的声明。
 
 ## 共享索引
 
-[Compile](../../internal/compiler/pipeline/compiler.go) 完成所有阶段并通过 [IR 校验](#声明与符号身份)后，返回本轮统计和 [ir.View](../../internal/compiler/ir/view.go)。
+[Compile](../../internal/compiler/pipeline/compiler.go) 完成所有阶段并通过 [IR 校验](#声明与符号身份)后，返回本轮统计和 [ir.View](../../internal/ir/view.go)。
 视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
 按文件遍历 `Uses` 可以检查全部使用，通过 `Syntax` 读取原文位置。`UseSpans` 只扫描指定文件的范围，
 命中后再用 `Use` 复制该条记录和分析时关联的诊断。扫描返回的编号仅在当前视图的该文件内有效，
@@ -217,12 +266,12 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 
 `BuildScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
 `Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
-[登记源码声明](../../internal/compiler/ir/entities.go)时，IR 根据声明签名记录 `Entity.Callable`，并结合词法作用域和声明归属，
+[登记源码声明](../../internal/ir/entities.go)时，IR 根据声明签名记录 `Entity.Callable`，并结合词法作用域和声明归属，
 为普通变量和常量确定 `Entity.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
 `InitializerOwner` 只为局部变量或常量提供可调用的直接父声明。是否把初始化依赖归给它，由[发布策略](../admission.md#局部绑定与依赖归属)决定。
 
 语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。
-[`ModuleItems`](../../internal/compiler/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
+[`ModuleItems`](../../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
 `ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
@@ -240,8 +289,8 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 
 ## 表达式、值、类型与绑定
 
-[ValueExpr](../../internal/compiler/ir/expressions.go) 只记录适配器提供的操作、输入位置、选择器位置、名称和限定名。
-[Type](../../internal/compiler/ir/values.go) 独立表示类型，保存可空性、容器层次和成员过滤条件。
+[ValueExpr](../../internal/ir/expressions.go) 只记录适配器提供的操作、输入位置、选择器位置、名称和限定名。
+[Type](../../internal/ir/values.go) 独立表示类型，保存可空性、容器层次和成员过滤条件。
 分析器替换或投影类型时，直接沿用外层类型的修饰信息。缺少表达式操作也可以有成员选择。
 
 | 适配器 | 交给共享层的值信息 |
@@ -256,39 +305,39 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 
 | 概念 | 身份与作用 |
 |---|---|
-| [ExpressionKey](../../internal/compiler/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
-| [FunctionSummary](analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
-| [CallOperand 与 DirectCall](../../internal/compiler/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](pipeline.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
-| [ArgumentBinding](analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
-| [CallbackSource](../../internal/compiler/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
-| [InterfaceDispatch](../../internal/compiler/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](analysis.md#接口实参分派) 之间有效。 |
-| [Value](../../internal/compiler/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
+| [ExpressionKey](../../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
+| [FunctionSummary](../compiler/analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
+| [CallOperand 与 DirectCall](../../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](../compiler/pipeline.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
+| [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
+| [CallbackSource](../../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](../compiler/analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
+| [InterfaceDispatch](../../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](../compiler/analysis.md#接口实参分派) 之间有效。 |
+| [Value](../../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |
-| [部分类型信息](analysis.md#部分类型信息) | `Unknown` 表示显式的顶类型。`Known()` 表示已有类型事实，`IsUnknown()` 只识别没有外层的顶类型。`Unknown` 携带 `ArrayLayer` 时可以迭代，取出的元素仍是 `Unknown`。 |
-| [MemberRules](analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
-| [AssertedValue](analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
-| [ObjectLiteral](analysis.md#对象字面量) | 按字面量位置记录直接写入的键及源码范围。Go 保存带键初始化值的位置和结构体类型。TypeScript 通过 checker 选择源属性。 |
-| [TypeReference](analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。未决条件可以用已实例化的分支替换槽位 0，其他槽位仍从书写处读取。 |
-| [TypeMapper](analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。分配条件类型时，单槽位替换只覆盖被检查的形参。实例化结果保留所需环境，原声明可复用。 |
-| [Tuple](analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`TupleView` 保留[形参列表](analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`。若库签名提供 `CollectedElement`，再将当前结果代入其第一个类型参数，输入元组保持不变。 |
-| [TypeExpression](analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，槽位 1 为 `Pick` 与 `Omit` 提供键集合，为 [`ConditionalType`](analysis.md#条件类型求值)提供目标类型。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
+| [部分类型信息](../compiler/analysis.md#部分类型信息) | `Unknown` 表示显式的顶类型。`Known()` 表示已有类型事实，`IsUnknown()` 只识别没有外层的顶类型。`Unknown` 携带 `ArrayLayer` 时可以迭代，取出的元素仍是 `Unknown`。 |
+| [MemberRules](../compiler/analysis.md#成员可选性) | `Filters` 决定可以选择哪些成员，`Presence` 决定已声明成员是否必选。规则随使用点参与实例化和判等。 |
+| [AssertedValue](../compiler/analysis.md#表达式类型) | `Input` 记录原始操作数，槽位 0 提供目标类型。只提供上下文的表达式沿用 `AliasValue`，期望类型单独记录。 |
+| [ObjectLiteral](../compiler/analysis.md#对象字面量) | 按字面量位置记录直接写入的键及源码范围。Go 保存带键初始化值的位置和结构体类型。TypeScript 通过 checker 选择源属性。 |
+| [TypeReference](../compiler/analysis.md#泛型实例化) | 实参有两种来源。`Application` 定位调用点或类型书写处，`Operands` 保存分析合成的有序类型。未决条件可以用已实例化的分支替换槽位 0，其他槽位仍从书写处读取。 |
+| [TypeMapper](../compiler/analysis.md#泛型实例化) | 由内向外排列的替换环境。每一层把形参的声明位置关联到一组 `TypeReference` 实参。分配条件类型时，单槽位替换只覆盖被检查的形参。实例化结果保留所需环境，原声明可复用。 |
+| [Tuple](../compiler/analysis.md#迭代与位置投影) | 书写的元组用 `Application` 定位各个 `TypeArgument`，常量元组按槽位读取原始值表达式，合成的元组用 `Operands` 保存有序类型。`TupleView` 保留[形参列表](../compiler/analysis.md#形参位置与剩余参数)的固定部分、尾部和起始位置，按需投影元素。`AwaitElements` 在替换所选槽位的类型参数后应用 `Awaited`。若库签名提供 `CollectedElement`，再将当前结果代入其第一个类型参数，输入元组保持不变。 |
+| [TypeExpression](../compiler/analysis.md#类型求值) | 保留运算符和静态选择条件。`Application` 指向书写处，槽位 0 对应运算的输入，槽位 1 为 `Pick` 与 `Omit` 提供键集合，为 [`ConditionalType`](../compiler/analysis.md#条件类型求值)提供目标类型。`Bindings` 保存该使用点的替换环境。运算和选择条件一起参与类型判等。 |
 | `TypeBranch` | 条件的真、假分支可以读取槽位 2、3，也可以直接选择当前输入或 `Never`。`Distributive` 控制分配，`CheckedParameter` 标识需要重绑定的形参。 |
-| [`Never`](analysis.md#类型归约) | 内建的空类型。`IsNever()` 只识别没有外层容器和可空标记的 `Never`。未决表达式和缺失的分析事实各自保留原有表示。 |
-| [Binding](../../internal/compiler/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
-| [ValueFlow](../../internal/compiler/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](analysis.md#局部值流)来源。 |
-| [DefinitionSet](../../internal/compiler/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
-| [NameBinding](../../internal/compiler/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../../internal/compiler/ir/bindings.go) | 记录[函数值来源](analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后按需提供给共享解析器。 |
-| [TypeQuery](../../internal/compiler/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](analysis.md#上下文类型)按位置读取其 `Signature`。 |
-| [TypeParameter](../../internal/compiler/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
-| [TypeDefault](analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |
-| [Signature](../../internal/compiler/ir/signatures.go) | 按声明索引的[形参与结果类型](analysis.md#按需读取签名)，保留未知槽位及原始顺序。 |
-| [Selection](../../internal/compiler/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。当适配器能确定接收者操作非法或没有合法成员时，设置 `Known=true` 并保留空的 `Members`，禁止按名猜测。`Known=false` 表示证据不足。 |
-| [ReferenceBinding](../../internal/compiler/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
+| [`Never`](../compiler/analysis.md#类型归约) | 内建的空类型。`IsNever()` 只识别没有外层容器和可空标记的 `Never`。未决表达式和缺失的分析事实各自保留原有表示。 |
+| [Binding](../../internal/ir/scope.go) | 词法作用域中的名称和声明位置。缺少声明目标的绑定仍可以遮蔽外层名称。 |
+| [ValueFlow](../../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](../compiler/analysis.md#局部值流)来源。 |
+| [DefinitionSet](../../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
+| [NameBinding](../../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
+| [CallableBinding](../../internal/ir/bindings.go) | 记录[函数值来源](../compiler/analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后按需提供给共享解析器。 |
+| [TypeQuery](../../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](../compiler/analysis.md#上下文类型)按位置读取其 `Signature`。 |
+| [TypeParameter](../../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
+| [TypeDefault](../compiler/analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |
+| [Signature](../../internal/ir/signatures.go) | 按声明索引的[形参与结果类型](../compiler/analysis.md#按需读取签名)，保留未知槽位及原始顺序。 |
+| [Selection](../../internal/ir/bindings.go) | 按文件与成员 token 范围索引，保留选中的声明和继承证据。对象字面量的 `Property` 标识键的源码位置，`Receiver` 保留其泛型环境。`MemberOrigin` 标记成员来源。`ExternalProperty` 表示外部属性有读取依据，`ExternalCallable` 表示有证据把调用归于仓外。属性存在本身不能证明调用目标。当适配器能确定接收者操作非法或没有合法成员时，设置 `Known=true` 并保留空的 `Members`，禁止按名猜测。`Known=false` 表示证据不足。 |
+| [ReferenceBinding](../../internal/ir/bindings.go) | 本轮对某个引用位置的解释。按文档与引用序号记录操作、候选目标、依据及未解析原因。 |
 
 ## 使用位置与候选证据
 
-[`UseSite`](../../internal/compiler/ir/use.go) 通过所属文件、语法形式和原始序号找回源码位置。`Direct` 可以指向本地导入项。
+[`UseSite`](../../internal/ir/use.go) 通过所属文件、语法形式和原始序号找回源码位置。`Direct` 可以指向本地导入项。
 同一次使用的 `Use.Bindings` 保存零个或多个目标。每个 `UseBinding` 独立记录目标、角色集合、依据、置信度和证据位置。
 
 显式 `extends`、`implements` 和 Go 接口嵌入各有独立的 `Use`，其中接口嵌入采用 `extends`。
@@ -304,14 +353,14 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 `BuildReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
 `CrossDocument` 统计至少有一个跨文件目标的位置。调用与名称读取可各有一个位置，
 已被调用覆盖的声明读取不重复记录。该口径包含资源使用，导入和继承子句单独处理。
-`OmittedMemberReads` 单独统计[成员读取计划](pipeline.md#成员读取的推导需求)省去的独立读取。它们已经参与名称绑定，
+`OmittedMemberReads` 单独统计[成员读取计划](../compiler/pipeline.md#成员读取的推导需求)省去的独立读取。它们已经参与名称绑定，
 计入 `RawUses` 和预算计数 `Uses`，省去的读取不计入 `Resolutions`，也不会产生未解析诊断。
 与解析有关的诊断携带归属和状态，
 不适用的材料级诊断可以省略两者。
 
 例如 `x += y` 只出现一次 `x`，同一目标同时有读和写两个角色。若只有目标证据，角色集合可以为空。
 若连目标也没有，仍然可以记录使用位置，供诊断和导航使用。
-[`dependency.Finalize`](analysis.md#依赖发现与细化) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
+[`dependency.Finalize`](../compiler/analysis.md#依赖发现与细化) 按角色生成边，`Occurrence` 引用已登记的边，避免重复记录证据。
 
 对修饰器，`UseSite.Decorated` 标识被修饰声明。`ir.DecoratorBinding` 记录使用位置的所属声明或 Document
 到修饰器目标的绑定证据，只供内部使用。`Occurrence.Kind` 保留 `pkg.Decorates`，便于后端从应用位置分别生成

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Const assertions preserve the operand's member reference without
@@ -219,7 +219,7 @@ use(Inner, Types)`
 
 // +case=Only a contiguous group with one implementation has a dispatch
 // anchor. Static and instance overloads have independent SDK symbols.
-// +link=component://docs/compiler/ir.md#声明与符号身份
+// +link=component://docs/ir/README.md#声明与符号身份
 func TestMethodOverloadGroups(t *testing.T) {
 	const src = `class Store {
   add(x: string): void

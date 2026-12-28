@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=The checker selects a member of the inferred generic result before dispatch.

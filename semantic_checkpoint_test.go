@@ -10,8 +10,9 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
 )
 
 func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Options) []byte {
@@ -24,7 +25,7 @@ func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Option
 }
 
 // +case=The writer has enough budget for the language passes but only the reader charges the last direct dependency.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointBudget(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{{Path: "a.go", Content: []byte("package a\nvar x int\nfunc caller(){x++; x++; x++}")}}
@@ -54,7 +55,7 @@ func TestCheckpointBudget(t *testing.T) {
 // +case=TypeScript flow preparation and Go callback dispatch share one
 // allowance. Both entry points reject the same operation on either side
 // of the checkpoint and finish at the same exact limit.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointSharedFlowBudget(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{
@@ -172,7 +173,7 @@ func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
 }
 
 // +case=The writer stops before discovery. Resuming discovers uses and refines only unclassified bindings.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointRefinement(t *testing.T) {
 	docs := []Document{
 		{Path: "a.go", Content: []byte("package p\nfunc get() int { return Item{N:remote}.N }")},
@@ -214,7 +215,7 @@ func TestCheckpointRefinement(t *testing.T) {
 
 // +case=Only heritage uses exist in the checkpoint. Missing import diagnostics
 // and resource uses appear on resume, with the original source item and gap IDs.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointBeforeDiscovery(t *testing.T) {
 	const main = "page.ts"
 	docs := []Document{
@@ -292,7 +293,7 @@ export function run(s:string) {
 
 // +case=The writer records value sources and the lexical callee. Only the
 // reader connects the positional argument and pays for resolving the callback.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointBeforeCallResolution(t *testing.T) {
 	docs := []Document{
 		{Path: "caller.go", Content: []byte("package p; func Work(){}; func Main(){Run(Work)}")},
@@ -336,7 +337,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 // +case=Subclasses share a method but only three prototypes replace it.
 // Replaying the same bytes must charge the same lookup work, including
 // the operation that first exceeds a tight budget.
-// +link=component://docs/compiler/ir.md#恢复依赖分析
+// +link=component://docs/ir/README.md#恢复依赖分析
 func TestCheckpointClassWriteBudget(t *testing.T) {
 	const run = `import {A,B,C,D,replacement} from '../api/model'
 export function run() {
@@ -412,5 +413,46 @@ export class D extends Base {}`)},
 				}
 			}
 		})
+	}
+}
+
+// +case=Language queries finish before the checkpoint. Resuming and publishing
+// the same facts twice require no live provider or SDK.
+// +link=component://docs/engine.md
+func TestEngineExtensionLifetime(t *testing.T) {
+	ctx := t.Context()
+	docs := []Document{{Path: "app.ts", Content: []byte("export function run(x: any) { x.save() }")}}
+	var batches int
+	provider := func(_ context.Context, _ pkg.ReceiverProject, sites []pkg.MemberSite) (map[pkg.MemberSite]pkg.ReceiverType, error) {
+		batches++
+		if len(sites) != 1 || sites[0].Name != "save" {
+			return nil, errors.New("expected a single query for save")
+		}
+		return map[pkg.MemberSite]pkg.ReceiverType{sites[0]: {MemberOrigin: pkg.OriginExternal}}, nil
+	}
+	opts := Options{Level: O0, Components: []Component{{Root: ".", TypeScriptProvider: provider}}}
+	if _, _, err := Build(ctx, "structure", docs, opts); err != nil || batches != 0 {
+		t.Fatalf("O0 batches=%d error=%v", batches, err)
+	}
+	for _, level := range []AnalysisLevel{O1, O2} {
+		batches = 0
+		opts.Level = level
+		data := writeCheckpoint(t, "checked", docs, opts)
+		if batches != 1 {
+			t.Fatalf("%s queried %d times", level, batches)
+		}
+		compiled, err := ResumeSemanticIR(ctx, bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			graph, err := compiled.Publish(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if batches != 1 || graph.Report().Analysis.Level != level {
+				t.Fatalf("%s publication queried %d times", level, batches)
+			}
+		}
 	}
 }

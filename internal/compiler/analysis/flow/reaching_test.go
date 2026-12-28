@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=A join preserves a missing value, and a later store begins a new definition.

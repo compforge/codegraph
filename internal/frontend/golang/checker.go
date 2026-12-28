@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Only detached source identities leave this build. The extraction cache

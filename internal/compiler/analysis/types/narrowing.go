@@ -3,7 +3,7 @@ package types
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // NarrowReceivers projects a positively tested class value to its instance.

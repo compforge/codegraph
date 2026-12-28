@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // exports binds ECMAScript export items in the defining module.

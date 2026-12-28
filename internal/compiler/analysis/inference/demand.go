@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=O1 can omit a standalone read only after lexical and import binding

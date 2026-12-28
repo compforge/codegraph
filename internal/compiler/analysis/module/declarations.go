@@ -2,7 +2,7 @@ package module
 
 import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=All readers depend on the type at the original binding. Apply

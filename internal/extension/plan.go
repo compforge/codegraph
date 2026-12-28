@@ -1,10 +1,11 @@
-// Package pass defines the language-specific contributions to a compilation.
-package pass
+// Package extension defines the per-compilation contract between the
+// frontend and the compiler. Providers are never part of persisted IR.
+package extension
 
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Input is the complete front-end contribution for a single compilation.
@@ -27,7 +28,7 @@ type Organizer interface {
 	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
 }
 
-// Plan declares the steps and discovery rules contributed by one compiler.
+// Plan declares the steps and discovery rules contributed by one language adapter.
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
 // +link=component://docs/compiler/pipeline.md#编译顺序
 type Plan struct {

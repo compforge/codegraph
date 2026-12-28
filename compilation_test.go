@@ -11,10 +11,10 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/compiler/ir"
-	"github.com/compforge/codegraph/internal/compiler/pass"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case:id=publication_budget,desc=`Many source uses fit a small selected graph without allocating Reference nodes`
@@ -660,7 +660,7 @@ func TestPublishedRelationIDs(t *testing.T) {
 	}
 }
 
-func compileView(t *testing.T, config pipeline.Config, input pass.Input) ir.View {
+func compileView(t *testing.T, config pipeline.Config, input extension.Input) ir.View {
 	t.Helper()
 	g, err := config.Begin(t.Context(), input)
 	if err != nil {

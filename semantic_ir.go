@@ -13,12 +13,12 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // SemanticIR is the immutable result of analyzing one snapshot, before node
 // selection. It can be encoded or published repeatedly, including concurrently.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 type SemanticIR struct {
 	view  ir.View
 	input publicationInput
@@ -65,7 +65,7 @@ type publicationInput struct {
 
 // Compile analyzes the same explicit batch as Build and stops before selection.
 // +spec=Material admission, analysis and diagnostics are fixed at compile time.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func Compile(ctx context.Context, snapshot string, documents []Document, opts Options) (*SemanticIR, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pe
 	if err := session.stageBatch(ctx, documents); err != nil {
 		return nil, err
 	}
-	s, err := b.compilation(b.documents, b.failures).begin(ctx)
+	s, err := b.newEngine(b.documents, b.failures).begin(ctx)
 	if err != nil {
 		return nil, err
 	}

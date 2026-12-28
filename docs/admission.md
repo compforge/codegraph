@@ -64,7 +64,7 @@ Builder.Extract、AddDocument 与 AddDocuments 在解析前应用同一材料规
 - 数据声明：模块、包或 namespace 作用域的 Variable、Constant。
 - 结构上下文：Document、Directory、Module、Package、Namespace。
 
-`GlobalVariablesOnly` 根据 [IR 登记的局部性](compiler/ir.md#共享索引)将普通局部变量和常量排除在初始选择之外，
+`GlobalVariablesOnly` 根据 [IR 登记的局部性](ir/README.md#共享索引)将普通局部变量和常量排除在初始选择之外，
 包括匿名函数内部、块级和类型内部的声明。上游签名明确识别的函数值声明仍可保留其原有 Variable 类别。
 Import、Export、occurrence 在预设图中不发布，仍按当前计划参与解析与绑定。
 局部 Variable / Constant 及 Field / Property 默认不作为核心节点。

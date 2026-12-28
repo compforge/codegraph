@@ -4,7 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func (b goBindings) declareSpecs(f *Facts, group *ast.GenDecl, params map[*ast.Object]*ir.TypeParameter, functions map[Span]functionSyntax) {

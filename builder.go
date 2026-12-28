@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Builder collects complete Facts for one source snapshot and publishes a new
@@ -185,7 +185,7 @@ func (b *Builder) Build(ctx context.Context) (*Graph, BuildReport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, b.Report(), err
 	}
-	result, err := b.assemble(ctx, b.documents, b.failures)
+	result, err := b.newEngine(b.documents, b.failures).build(ctx)
 	if err != nil {
 		return nil, b.Report(), err
 	}

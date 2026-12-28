@@ -5,7 +5,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error {

@@ -3,7 +3,7 @@ package types
 import (
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Two uses of one declaration can disagree on optionality. The

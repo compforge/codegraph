@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +spec=Only a checked assignment to a unique package function supplies

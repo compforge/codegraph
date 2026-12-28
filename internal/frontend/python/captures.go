@@ -1,6 +1,6 @@
 package python
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // retainCapturedLocals promotes only lexical storage needed by a nested callable.
 // Ordinary unsupported locals remain binding evidence; a capture needs a stable

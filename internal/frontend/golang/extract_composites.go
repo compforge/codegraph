@@ -4,7 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func goCompositeKeys(f *Facts, file *ast.File, fset *token.FileSet, describe func(ast.Expr) *GoType) map[*ast.Ident]*GoType {

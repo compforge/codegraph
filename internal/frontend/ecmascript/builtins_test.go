@@ -3,7 +3,7 @@ package ecmascript
 import (
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=Only the receiver-only protocol needs a detached member inventory.

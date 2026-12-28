@@ -13,7 +13,7 @@ import (
 
 // Keep the syntax needed by shared dependency passes and View. Store each table in its
 // original order so omitted uses never renumber the retained ones.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 type fileRecord struct {
 	Path, Language, Gitlink, Symlink string
 	Source                           []byte
@@ -140,7 +140,7 @@ func (r *fileRecord) facts() (Facts, error) {
 
 // DecodeView rebuilds symbol lookup against the saved declaration ordinals.
 // +spec=Never re-run analysis or reinsert edges: occurrence IDs refer to the original edge order.
-// +link=component://docs/compiler/ir.md#跨进程复用
+// +link=component://docs/ir/README.md#跨进程复用
 func DecodeView(ctx context.Context, dec *gob.Decoder) (View, error) {
 	g, err := decodeGraph(ctx, dec)
 	if err != nil {

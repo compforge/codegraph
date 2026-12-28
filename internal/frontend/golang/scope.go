@@ -3,7 +3,7 @@ package golang
 import (
 	"maps"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 func Prepare(scope *ir.BuildScope, paths []string) {

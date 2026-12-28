@@ -1,10 +1,10 @@
 # Compiler Pipeline · Pass 与执行顺序
 
-[Pass](../../internal/compiler/pass/pass.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
-单文件提取和能力查询独立于这套调度。语言适配器直接转换 SDK 已经提供的事实。
+[Pass](../../internal/extension/plan.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
+单文件提取和静态能力声明独立于这套调度。语言适配器直接转换 SDK 已经提供的事实。
 [构建计划](../../internal/compiler/pipeline/compiler.go)仅在需要补充分析时加载语言 Pass。
 `O0` 只运行共享的声明结构步骤，仍使用语言提供的组织方式。
-[Pipeline](../../internal/compiler/pipeline/pipeline.go) 负责安排顺序。每一步直接读取 [IR](ir.md) 中已经建立的事实，
+[Pipeline](../../internal/compiler/pipeline/pipeline.go) 负责安排顺序。每一步直接读取 [IR](../ir/README.md) 中已经建立的事实，
 把新结果交给下游。这里列出每步的输入与产物，具体推导规则见[语义分析](analysis.md)。
 
 以 [`item.save()`](README.md#追踪一次方法调用) 为例，`imports` 要等 `link exports` 汇总导出表，
@@ -15,7 +15,7 @@
 
 ## 按阶段定位缺口
 
-[Compiler IR](ir.md#什么时候需要扩展-ir)描述程序事实。[Pipeline](../../internal/compiler/pipeline/pipeline.go)规定哪些生产者在消费者之前完成。
+[Semantic IR](../ir/README.md#什么时候需要扩展-ir)描述程序事实。[Pipeline](../../internal/compiler/pipeline/pipeline.go)规定哪些生产者在消费者之前完成。
 当相同材料下的单步查询有正确答案，完整构图却漏边时，要找出哪一步第一次读到了缺失、过早或过期的输入。
 
 以[方法重载案例](../../tests/cases/testdata/typescript/calls/method-overloads/)为例，固定调用文档，分别查看两次阶段输出。
@@ -42,7 +42,7 @@ make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resoluti
 ## 分析目标与执行计划
 
 [编译器](../../internal/compiler/pipeline/compiler.go)把一次构建的 `Options.Level`
-转换为 [Analysis Plan](../../internal/compiler/ir/plan.go)。计划决定哪些 Phase 参与执行，也控制各 Pass 处理的事实范围。
+转换为 [Analysis Plan](../../internal/ir/plan.go)。计划决定哪些 Phase 参与执行，也控制各 Pass 处理的事实范围。
 语言适配器仍按同一份登记表提供规则。计划只影响本轮编译，提取缓存和单文件 Facts 可供不同目标复用。
 
 `AnalysisLevel` 用大写字母 O 和数字表示分析深度。级别越高，要求推导的语义事实越多。
@@ -76,20 +76,27 @@ make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resoluti
 [Admission](../admission.md) 在提取前选择材料，在分析后决定可见端点。需要对比两个计划时，保持材料、解析上下文和准入策略一致。
 [语料评测](../verifier/corpus.md#跨文件依赖保留率)逐条核对跨文件依赖，独立参照另行检验目标是否正确。
 
+### 按需查询语言证据
+
+[扩展契约](../extension/README.md)让适配器注册语言规则和按需查询。
+在 ECMAScript 的 `inference` 步骤中，Compiler 读取现有 IR，按组件向 Frontend 请求缺少的成员证据。
+Frontend 选择 SDK 并把答案映射回同一工作图，`references` 随后消费这些事实。
+查询只能使用本轮获准的材料。它不会重新启动单文件提取或递归启动 Pipeline。
+
 ### 成员读取的推导需求
 
 对 `panel.current.save()`，要分别决定是否发布 `current` 的读取，以及是否需要它的类型来解析 `save`。
 [成员读取计划](../../internal/compiler/analysis/inference/demand.go)在名称和导入绑定完成后，处理仍需按接收者查找的普通成员。
 Python、JavaScript、TypeScript 和 TSX 在 `inference` 中使用这套规则。
 
-- 先从[命名空间成员、结构类型和对象字面量](../../internal/compiler/ir/member_documents.go)汇总每个键可能指向的文档。
+- 先从[命名空间成员、结构类型和对象字面量](../../internal/ir/member_documents.go)汇总每个键可能指向的文档。
   这个索引只能排除不可能的跨文件读取。同名键出现在其他文件时，仍要检查接收者。没有接收者证据就不能连边。
 - `O1` 遇到仅在本文件有目标或没有仓内端点的普通读取时，省去这次独立查找。调用目标、写入和类型使用继续求解。
   一处读取只要可能跨文件，就保留整个查找过程，包括同一位置的本地候选。
 - TypeScript checker 能在分析整条表达式时使用中间成员。`current` 只在本文件声明时，`save` 仍能通过它找到仓内方法。
   字典的索引签名也能为某个没有独立声明的键提供值类型。
   若后续接收者或其他文件引用的导出值需要中间选择作为证据，
-  [默认适配器](../../internal/frontend/ecmascript/export_flow.go)会把相应位置补入同一次 SDK 查询。
+  [Compiler](../../internal/compiler/analysis/inference/queries.go) 会根据适配器声明的能力把相应位置补入同一次 SDK 查询。
   同一位置只补一次，追踪输入和实际查询均计费。`O1` 仍省去原本不需要的独立读取。
 
 JS / TS / TSX 在引用绑定前将 [checker 给出的成员声明](../frontend/typescript.md#编译器提供的接收者类型)映射为同一份成员选择。
@@ -127,7 +134,7 @@ def poll(c):
 ## 编译顺序
 
 [共享 Pipeline](../../internal/compiler/pipeline/pipeline.go) 负责声明结构、跨编译单元的同步以及直接依赖和导航记录的生成。
-每个适配器通过 [pass.Plan](../../internal/compiler/pass/pass.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
+每个适配器通过 [extension.Plan](../../internal/extension/plan.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
 同一个区间内，各单元按编译器名称排序，依次完成自己的步骤。跨单元读取只能依赖前一个同步点已经提交的事实。
 
 例如，JS、TS 和 TSX 的模块目标与导出规则由同一单元准备。等所有单元完成 `Prepare` 后，
@@ -151,8 +158,8 @@ def poll(c):
 | Dependency Finalization | [finalize dependencies](analysis.md#依赖发现与细化) | 有证据的符号依赖及导航记录 |
 
 在 O1 和 O2 下，[`Begin`](../../internal/compiler/pipeline/compiler.go) 执行到 Dependency Preparation 结束。
-此时可写入[检查点](ir.md#恢复依赖分析)。直接构建和跨进程恢复共用 `Finish`。
-它按 [CallPlan](../../internal/compiler/ir/call_plan.go) 的单元顺序和文档分组运行[调用解析](#调用解析的证据)，再依次执行
+此时可写入[检查点](../ir/README.md#恢复依赖分析)。直接构建和跨进程恢复共用 `Finish`。
+它按 [CallPlan](../../internal/ir/call_plan.go) 的单元顺序和文档分组运行[调用解析](#调用解析的证据)，再依次执行
 [`DiscoverUses`](../../internal/compiler/analysis/dependency/discovery.go)、[`BindResources`](../../internal/compiler/analysis/dependency/resources.go)、
 [`RefineUses`](../../internal/compiler/analysis/dependency/refinement.go) 与 [`Finalize`](../../internal/compiler/analysis/dependency/finalize.go)，
 收集绑定冲突并校验语义图。这个阶段只读取检查点能保存的语义事实和重建的索引，语言 SDK 的工作在 `Begin` 返回前完成。
@@ -200,7 +207,7 @@ JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中
 普通 checker 缩窄只依赖 SDK 项目。已求解的文件在同一张语义图内复用 CFG 和到达定义，
 `FlowSteps` 和证据预算只结算一次。[阶段测试](../../internal/frontend/ecmascript/adapter_test.go)核对两种执行顺序的结果和预算。
 
-适配器用 `pass.Plan.Calls` 声明一组有序的 [CallOperation](../../internal/compiler/ir/call_plan.go)。
+适配器用 `extension.Plan.Calls` 声明一组有序的 [CallOperation](../../internal/ir/call_plan.go)。
 例如 Python 只需要 `ResolveModule`。ECMAScript 在 `ResolveMutableMembers` 后依次运行 `BindArguments` 和 `DispatchValues`。
 Go 从 `ResolveChecked` 开始，`BindInterfaceArguments` 同时绑定普通实参和接口槽位，随后执行接口与回调分派。
 直接编译与检查点恢复都会校验操作的顺序和前置条件。已有操作可以[重新组合](../../internal/compiler/pipeline/compiler_test.go)，无需在 Pipeline 添加语言分支。
@@ -226,7 +233,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 
 ## 各 Pass 的输入与产物
 
-各 Pass 的中间状态都属于本轮 Semantic Graph。[共享索引](ir.md#共享索引)记录事实如何标识和查找。
+各 Pass 的中间状态都属于本轮 Semantic Graph。[共享索引](../ir/README.md#共享索引)记录事实如何标识和查找。
 
 [默认顺序](#编译顺序)由事实何时可用决定。先计算到达定义，Python 的导出规则才能按模块正常出口选择可见名称。
 先绑定测试中的类值，再沿 CFG 传播路径条件。实例类型可以立即收窄，成员条件则等到接收者推导时使用。
@@ -288,14 +295,14 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 |---|---|
 | 源码在读谁 | `CallSite.Callee` 保留 `saved` 的词法绑定，供名称导航使用。 |
 | 调用了谁 | `CallSite.Targets` 指向库中的 `Work`，依据为 `callable_binding`。两次调用有各自的位置和依赖证据。 |
-| 可以沿哪个目标传播实参或返回值 | [SingleCallee](../../internal/compiler/ir/direct_calls.go) 要求输入恰好一条证明，目标是声明，置信度不为 `speculative`。本例选中 `Work`。两条证明即使指向同一声明也不能通过。 |
+| 可以沿哪个目标传播实参或返回值 | [SingleCallee](../../internal/ir/direct_calls.go) 要求输入恰好一条证明，目标是声明，置信度不为 `speculative`。本例选中 `Work`。两条证明即使指向同一声明也不能通过。 |
 
 词法引用可能尚未解析，也可能没有登记，此时 `Callee` 可以为空。已有的词法绑定是否生成导航关系还取决于分析级别和发布策略。
 `SingleCallee` 只筛选目标，签名、槽位和调用有效性仍由各项分析检查。
 
 [调用分类](../../internal/compiler/analysis/dependency/calls.go)按原始语法序号生成 `CallSite`，排除类型转换。
 语言适配器为调用位置核实的外部来源随被调用名称的绑定传给 `CallSite`。该调用仍参与分派，仓内目标优先。
-完成输入准备后，[ResolveCalls](../../internal/compiler/analysis/binding/calls.go) 依次访问仓内候选。调用规则按需从 IR 读取[直接调用证据](../../internal/compiler/ir/direct_calls.go)，
+完成输入准备后，[ResolveCalls](../../internal/compiler/analysis/binding/calls.go) 依次访问仓内候选。调用规则按需从 IR 读取[直接调用证据](../../internal/ir/direct_calls.go)，
 共享分析按以下顺序确定目标。
 
 1. 若检查结果已经排除目标，记录 `dynamic_call`。对于模块语言的已知成员选择，优先使用适用于调用的方法。
@@ -307,7 +314,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
    直接调用 `q.Send()` 时，选择器就在调用点，记录 `receiver_type` 或 `inherited_method`。
    [保存方法值或方法表达式](../../tests/cases/testdata/go/calls/method-values/)后再调用，如 `send := q.Send; send()`，
    调用目标仍是方法声明，依据为 `callable_binding`。即使方法来自嵌入类型，调用点的 `send` 也只指代局部变量。
-4. [BindCall](../../internal/compiler/ir/calls.go) 写入证明并扣除证据额度。若 ECMAScript 存在成员写入，
+4. [BindCall](../../internal/ir/calls.go) 写入证明并扣除证据额度。若 ECMAScript 存在成员写入，
    [写入分析](../../internal/compiler/analysis/modulecall/member_calls.go)先用临时调用和实参索引检查接收者与结果是否仍有效，
    延后写入待核实的目标。后续实参绑定与工厂分析只读取已接受的证明。
 5. 缺少目标时根据操作数区分 `dynamic_call`、`unresolved_call` 和已确认的内建来源。
@@ -332,15 +339,15 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 ## 依赖发现的输入
 
 例如 `import {load} from "vendor"` 后调用 `load()`。若清单证明目标在仓外，
-[候选筛选](../../internal/compiler/ir/candidates.go)可以跳过仓内查找，名称也就可能没有 `ReferenceBinding`。
-但调用和名称引用仍各有一个使用位置。[构建前的计数](../../compilation.go)用于限制查找工作量，
+[候选筛选](../../internal/ir/candidates.go)可以跳过仓内查找，名称也就可能没有 `ReferenceBinding`。
+但调用和名称引用仍各有一个使用位置。[构建前的计数](../../engine.go)用于限制查找工作量，
 此后[导入绑定](../../internal/compiler/analysis/module/declaration_environment.go)还可能补入转导出的外部声明，成员选择和分派也可能提供新的目标。
 
-全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `pass.Plan.DiscoveryRules` 按值交给各文档。
+全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Plan.DiscoveryRules` 按值交给各文档。
 [PrepareDiscovery](../../internal/compiler/analysis/dependency/prepare.go) 处理本轮所有文档，包括没有调用或没有登记 `Calls` 的文档。
-它结合仓内绑定、[本轮解析上下文](../../internal/compiler/ir/resolution.go)中每份文档的 `ExternalUses` 和 `Selections` 判断使用来源。
+它结合仓内绑定、[本轮解析上下文](../../internal/ir/resolution.go)中每份文档的 `ExternalUses` 和 `Selections` 判断使用来源。
 成员证据不足时沿用词法判断。之后调用解析可以补充内建来源，依赖发现始终优先采用仓内目标。
-例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/compiler/ir/discovery.go)，
+例如内建属性可读并不保证可调用。结果按文档写入 `CallSite.Origin` 和 [DiscoveryInputs](../../internal/ir/discovery.go)，
 分别沿用调用表和引用表的原始序号。引用是否参与发现由局部归属、成员省略和计划共同决定。
 此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项及失败原因。
 发现完成后逐文件释放临时输入，补料时重新计算。
@@ -350,12 +357,12 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 `discover uses` 只为尚无显式角色的普通名称或复合字面量键逐目标检查类型，遵守 O1 对文件内普通名称的延后规则。
 TS 的类同时提供类型和值，读取类值仍可产生 `reads`。
 [阶段测试](../../internal/compiler/pipeline/discovery_test.go)在这里移除语言环境、词法与导入索引，再核对来源、角色、导入及诊断。
-[跨进程检查点](ir.md#恢复依赖分析)保存相同的发现输入，恢复后才生成调用、引用和资源的使用记录。
+[跨进程检查点](../ir/README.md#恢复依赖分析)保存相同的发现输入，恢复后才生成调用、引用和资源的使用记录。
 
 ## 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。在语言适配器的 `pass.Plan` 中按执行顺序添加 [pass.Step](../../internal/compiler/pass/pass.go)。
+第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。在语言适配器的 `extension.Plan` 中按执行顺序添加 [extension.Step](../../internal/extension/plan.go)。
 步骤名称用于诊断和阶段测试。比如 Python 可以在 `Bind` 内先计算路径条件，再进行接收者收窄。
 只有需要新的跨单元同步点时才调整共享 Pipeline。多个步骤共用的事实和索引放在 `ir`。
 存在循环依赖的分析先确定任务、合并规则和收敛条件，再使用[固定点求解](analysis.md#固定点求解)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。

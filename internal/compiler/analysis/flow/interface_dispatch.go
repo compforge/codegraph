@@ -3,7 +3,7 @@ package flow
 import (
 	"context"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // DispatchInterfaces joins observed method sets with direct contract calls.

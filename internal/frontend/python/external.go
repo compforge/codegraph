@@ -4,7 +4,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // ModuleIndex includes known Python roots and submodules of this snapshot.

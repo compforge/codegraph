@@ -1,6 +1,6 @@
 package module
 
-import "github.com/compforge/codegraph/internal/compiler/ir"
+import "github.com/compforge/codegraph/internal/ir"
 
 // lexicalReferenceTargets keeps each visible declaration as a navigation target.
 // Ambiguous retained bindings are candidates; an unrepresented binding blocks

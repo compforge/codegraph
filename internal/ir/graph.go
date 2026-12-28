@@ -3,7 +3,7 @@ package ir
 
 // Result contains the semantic facts exposed through View. It can be
 // verified and loaded without creating any compiler working state.
-// +link=component://docs/compiler/ir.md#事实的生命周期
+// +link=component://docs/ir/README.md#事实的生命周期
 type Result struct {
 	Index    *Index
 	Bindings []ReferenceBinding

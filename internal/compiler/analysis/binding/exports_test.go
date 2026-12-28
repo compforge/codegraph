@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // +case=A diamond with a back edge and multiple strengths converges independently of registration order.

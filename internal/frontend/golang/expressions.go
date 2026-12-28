@@ -5,7 +5,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/inference"
 	"github.com/compforge/codegraph/internal/compiler/analysis/types"
-	"github.com/compforge/codegraph/internal/compiler/ir"
+	"github.com/compforge/codegraph/internal/ir"
 )
 
 // Shapes retain the document in which names and imports were written.

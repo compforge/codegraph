@@ -25,11 +25,23 @@ export function Page() { return <Badge title={label()} /> }
 如果 TSX 解析有语法诊断且时间预算尚有剩余，适配器会尝试普通 TS 语法，只有整份文件解析成功才采用备选树。
 这是局部输入的接纳策略。文档身份、原始字节和项目 checker 的文件路径保持不变。
 
-## 如何转换为 Compiler IR
+## 如何转换为 Semantic IR
 
 [引用提取](../../internal/frontend/ecmascript/extract.go)分别记录标签标识符、属性表达式中的标识符及调用范围。
 `Badge` 的读取和 `label()` 的调用都由 `Page` 拥有。两处使用各有位置和目标，后端可以将它们汇总到同一对文档，同时保留两份证据。
 SDK 的 JSX 编译设置供语义检查使用，CodeGraph 不靠编译生成的运行时辅助调用补边。
+
+## 动态属性与组件身份
+
+```tsx
+function read(raw: string) {
+  const data = JSON.parse(raw)
+  return <Badge title={data.title} />
+}
+```
+
+沿用上面的 `Badge` 声明。`data.title` 可以缺少静态字段目标，标签上的 `Badge` 仍然有明确的读取目标。
+属性期望接收字符串，也不能用它反推输入对象有一个仓内的 `title` 声明。渲染器是否执行组件由运行时决定。
 
 ## 如何参与 Pipeline
 

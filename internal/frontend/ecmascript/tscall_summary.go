@@ -13,8 +13,8 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/module"
-	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
