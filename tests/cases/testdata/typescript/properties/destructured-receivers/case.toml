@@ -1,0 +1,51 @@
+description = "Read members of const object bindings captured by callbacks and object methods"
+diagnostics = []
+analysis = ["dynamic_call"]
+
+[[relations]]
+source = "app/main.ts#callback"
+kind = "reads"
+expression = "hooks"
+targets = ["model/types.ts#Context.hooks"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#callback.=>"
+kind = "reads"
+expression = "notify"
+targets = ["model/types.ts#Hooks.notify"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#callback.=>"
+kind = "reads"
+expression = "delay"
+targets = ["model/types.ts#Hooks.delay"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#counter"
+kind = "reads"
+expression = "meter"
+targets = ["model/types.ts#Context.meter"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#counter.increment"
+kind = "calls"
+expression = "requests.add(1)"
+targets = ["model/types.ts#Meter.add"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/types.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 4
+propertyTargets = 4

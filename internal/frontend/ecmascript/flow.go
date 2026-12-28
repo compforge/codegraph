@@ -10,6 +10,7 @@ import (
 // bindings with the same spelling before their loads enter the shared CFG.
 type flowReader struct {
 	constructedBindings map[Span]bool
+	destructuredConsts  map[Span]bool
 	unreadInstances     map[Span]bool
 	arrays              map[Span]*arrayHistory
 	cleanupBindings     map[Span]bool
@@ -80,7 +81,8 @@ func (r *flowReader) access(out []ir.FlowAction, n *ast.Node, kind ir.AccessKind
 		a := ir.FlowAccess{Variable: variable, Span: at, Kind: kind}
 		if kind == ir.LoadName {
 			decl := r.binding(n)
-			if decl.End != 0 && !contains(r.body, decl) && !r.parameters[decl] && r.f.Values.Values[decl].Op != ir.AliasValue {
+			if decl.End != 0 && !contains(r.body, decl) && !r.parameters[decl] &&
+				!r.destructuredConsts[decl] && r.f.Values.Values[decl].Op != ir.AliasValue {
 				r.capture(decl, a)
 				return out
 			}
