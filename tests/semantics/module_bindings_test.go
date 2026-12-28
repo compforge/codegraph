@@ -524,3 +524,56 @@ export type /* forward */ * from './model';`
 		t.Error("type export supplied a value")
 	}
 }
+
+// +case=A type-only path can name fields and methods without creating
+// runtime calls. Each qualifier belongs to the original declaration.
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
+func TestTypeQueryMembers(t *testing.T) {
+	const model = `export interface Reader { open(): string; hint?: string }
+export interface Library { reader: Reader }
+export declare const library: Library`
+	const use = `import type { lib } from "./api"
+export type Open = ReturnType<typeof lib.reader.open>
+export type Hint = typeof lib.reader.hint
+export function invalid() { return lib.reader.open() }`
+	docs := []codegraph.Document{
+		{Path: "model.ts", Content: []byte(model)},
+		{Path: "api.ts", Content: []byte(`export type {library as lib} from "./model"`)},
+		{Path: "app.ts", Content: []byte(use)},
+	}
+	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		g, _, err := codegraph.Build(t.Context(), "query", docs, codegraph.Options{Level: level})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[int]string{
+			strings.Index(use, "reader.open"): "Library.reader",
+			strings.Index(use, "reader.hint"): "Library.reader",
+			strings.Index(use, "open>"):       "Reader.open",
+			strings.Index(use, "hint"):        "Reader.hint",
+		}
+		for _, r := range g.Relations() {
+			if r.Location.Path != "app.ts" {
+				continue
+			}
+			if r.Kind == codegraph.Calls {
+				t.Errorf("%s: type-only import supplied a call: %+v", level, r)
+			}
+			if r.Kind != codegraph.UsesType && r.Kind != codegraph.Reads {
+				continue
+			}
+			target, _ := g.Node(r.Target)
+			if target.Name != "reader" && target.Name != "open" && target.Name != "hint" {
+				continue
+			}
+			at := r.Location.StartByte
+			if r.Kind != codegraph.UsesType || target.Location.Path != "model.ts" || target.QualifiedName != want[at] {
+				t.Errorf("%s: unexpected %s at %d to %s", level, r.Kind, at, target.QualifiedName)
+			}
+			delete(want, at)
+		}
+		if len(want) != 0 {
+			t.Errorf("%s: missing type query members %v", level, want)
+		}
+	}
+}

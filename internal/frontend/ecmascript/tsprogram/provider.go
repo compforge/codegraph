@@ -217,7 +217,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				checkContracts(ctx, c, sf, path, n, wanted, out)
 			}
 			recv, name := MemberOperand(n)
-			if ast.IsQualifiedName(n) && len(batch.Names) > 0 {
+			if ast.IsQualifiedName(n) {
 				recv, name = n.AsQualifiedName().Left, n.AsQualifiedName().Right
 			}
 			if recv != nil {
@@ -234,6 +234,9 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 							return n.ForEachChild(visit)
 						}
 						if ast.IsQualifiedName(n) {
+							if proof, ok := queriedMember(c, recv, name); ok {
+								out[site] = proof
+							}
 							return n.ForEachChild(visit)
 						}
 					}
@@ -447,6 +450,18 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 				}
 			}
 			batch.Results[site] = all
+		} else if batch.PropertyUses[site] == pkg.Reads && ast.IsAccessExpression(recv) {
+			if proof, ok := nestedFieldDeclaration(c, recv, site.Name); ok {
+				valid, err := flow.declaredSlot(ctx, c, recv, inputs, positions)
+				if err != nil {
+					return nil, err
+				}
+				if valid {
+					delete(batch.Projections, site)
+					batch.Results[site] = []pkg.ReceiverType{proof}
+					continue
+				}
+			}
 		}
 		if err := batch.arrayLoad(ctx, c, site, recv, positions); err != nil {
 			return nil, err
@@ -520,6 +535,31 @@ func conflictingImports(program *compiler.Program, imports map[string]map[string
 		pending = append(pending, users[name]...)
 	}
 	return blocked
+}
+
+// +spec=typeof selects the declaration in value space, including through
+// type-only imports. No runtime receiver or dispatch is required.
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
+func queriedMember(c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
+	if !ast.IsPartOfTypeQuery(name) {
+		return pkg.ReceiverType{}, false
+	}
+	t := c.GetTypeAtLocation(recv)
+	if t == nil || t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 || c.IsNullableType(t) {
+		return pkg.ReceiverType{}, false
+	}
+	sym := c.GetSymbolAtLocation(name)
+	if sym == nil || sym.CheckFlags()&ast.CheckFlagsPartial != 0 {
+		return pkg.ReceiverType{}, false
+	}
+	roots := c.GetRootSymbols(sym)
+	if sym.Flags()&ast.SymbolFlagsOptional != 0 {
+		if d := optionalDeclaration(sym, roots); d != nil {
+			return sourceMemberDeclaration(c, t, recv, d)
+		}
+		return pkg.ReceiverType{}, false
+	}
+	return sourceMember(c, t, recv, roots)
 }
 
 // +spec=The short-circuit marker belongs to the chain, not to the
