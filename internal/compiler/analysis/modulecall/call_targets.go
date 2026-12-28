@@ -79,6 +79,12 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 				}
 			}
 		} else if hint.Basis == "method_name" {
+			// +spec=A bound member identifies what is read, even when its
+			// implementation is unknown. Spelling alone cannot supply a body.
+			// +link=component://docs/compiler/pipeline.md#调用解析的证据
+			if call.Callee != nil && len(call.Callee.Targets) > 0 {
+				continue
+			}
 			for i, d := range f.Declarations {
 				// A signature or an unrelated object literal cannot supply
 				// an implementation by spelling alone.

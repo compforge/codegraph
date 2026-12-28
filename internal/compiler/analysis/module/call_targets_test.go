@@ -9,6 +9,9 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// +case=Binding the callee excludes only the spelling-based hint, leaving
+// the full proof budget available for a typed receiver in either order.
+// +link=component://docs/compiler/pipeline.md#调用解析的证据
 func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	f := ir.Facts{Path: "a.ts", Declarations: []ir.Declaration{
 		{Name: "Box", Kind: "class", Parent: -1, Span: ir.Span{End: 30}},
@@ -17,7 +20,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	f.Lexical = ir.NewScopeFacts(30).BeginAnalysis()
 	f.Lexical.Add(ir.Binding{Name: "Box", Target: 0, Span: f.Declarations[0].Span})
 	files := map[string]ir.Facts{f.Path: f}
-	build := func(hints []ir.CallTarget) ir.Edge {
+	build := func(hints []ir.CallTarget, callee *ir.ReferenceBinding, want int) ir.Edge {
 		t.Helper()
 		x := ir.NewIndex(files)
 		if err := x.AddSources(context.Background(), []string{f.Path}); err != nil {
@@ -34,13 +37,13 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		call := ir.Call{Name: "run", Span: ir.Span{Start: 10, End: 20}, Targets: hints}
 		f.Calls = []ir.Call{call}
 		g.Scope.Files[f.Path] = f
-		g.Calls = map[string][]ir.CallSite{f.Path: {{Owner: 0}}}
+		g.Calls = map[string][]ir.CallSite{f.Path: {{Owner: 0, Callee: callee}}}
 		if err := (Rules{}).PrepareCalls(t.Context(), g, []string{f.Path}, 10); err != nil {
 			t.Fatal(err)
 		}
-		err := modulecall.Resolve(t.Context(), g, []string{f.Path}, 10)
+		err := modulecall.Resolve(t.Context(), g, []string{f.Path}, want)
 		proofs := g.Calls[f.Path][0].Targets
-		if err != nil || len(proofs) != 2 {
+		if err != nil || len(proofs) != want {
 			t.Fatal(proofs, err)
 		}
 		for _, e := range proofs {
@@ -48,7 +51,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		}
 		for _, e := range x.Edges {
 			if e.Kind == "calls" {
-				if e.Confidence != ir.Constrained || len(e.Evidence) != 2 {
+				if e.Confidence != ir.Constrained || len(e.Evidence) != want {
 					t.Fatal(e)
 				}
 				return e
@@ -59,9 +62,16 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 	}
 	name := ir.CallTarget{Name: "run", Kind: "method", Basis: "method_name"}
 	typed := ir.CallTarget{Name: "run", Kind: "method", ReceiverType: "Box", Basis: "receiver_type"}
-	a, b := build([]ir.CallTarget{name, typed}), build([]ir.CallTarget{typed, name})
-	if !reflect.DeepEqual(a, b) {
-		t.Fatal(a, b)
+	bound := &ir.ReferenceBinding{State: ir.Candidates, Targets: []ir.BindingTarget{{Ref: ir.DeclarationRef(f.Path, 1), Confidence: ir.Constrained}}}
+	for _, tc := range []struct {
+		callee *ir.ReferenceBinding
+		want   int
+	}{{nil, 2}, {bound, 1}} {
+		a := build([]ir.CallTarget{name, typed}, tc.callee, tc.want)
+		b := build([]ir.CallTarget{typed, name}, tc.callee, tc.want)
+		if !reflect.DeepEqual(a, b) {
+			t.Fatal(a, b)
+		}
 	}
 }
 

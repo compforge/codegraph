@@ -1,0 +1,34 @@
+description = "A declared optional member excludes unrelated same-name methods"
+analysis = ["dynamic_call", "dynamic_reference"]
+
+[[relations]]
+source = "main.ts#known"
+kind = "reads"
+expression = "run"
+targets = ["main.ts#Handler.run"]
+confidence = "constrained"
+basis = "typed_member"
+
+[[relations]]
+source = "main.ts#known"
+kind = "reads"
+expression = "handler"
+targets = ["main.ts#known.handler"]
+
+[[relations]]
+source = "main.ts#known"
+kind = "calls"
+expression = "handler.run?.()"
+targets = []
+
+[[relations]]
+source = "main.ts#unknown"
+kind = "calls"
+expression = "handler.run?.()"
+targets = ["main.ts#Local.run"]
+confidence = "speculative"
+basis = "method_name"
+
+[oracle]
+calls = 0
+references = 2
