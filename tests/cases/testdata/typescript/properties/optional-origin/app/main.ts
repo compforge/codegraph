@@ -54,7 +54,7 @@ export function invalid(job: Job) {
   job.label = 42
 }
 
-export function frozen(job: Readonly<Job>) {
+export function frozen(job: Readonly<Partial<Job>>) {
   job.label = "new"
 }
 
@@ -84,4 +84,24 @@ export function ensure(job: Job) {
 
 export function incompatible(job: Job) {
   job.label ??= 42
+}
+
+export function patchSize(job: Partial<Job>) {
+  job.size = 12
+}
+
+export function rejectSize(job: Partial<Job>) {
+  job.size = "large"
+}
+
+export function rejectRename(job: Rename<Job>) {
+  job.copy_label = "new"
+}
+
+export function rejectCallback(job: Job) {
+  job.notify = (text: string) => {}
+}
+
+export function clear(job: Job) {
+  job.notify = undefined
 }

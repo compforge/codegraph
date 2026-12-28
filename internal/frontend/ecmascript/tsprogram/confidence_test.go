@@ -138,6 +138,48 @@ function run<K extends keyof Options>(patch: Partial<Options>, open: Pick<Partia
 	}
 }
 
+// +case=Missing library types leave the field declaration intact. Supplying
+// the type can disprove the write. Neither result supplies a runtime target.
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
+func TestOptionalFieldWriteEvidence(t *testing.T) {
+	const src = `import type { Limit } from "limits"
+interface Settings { count?: number }
+function update(row: Settings, value: Limit) { row.count = value }`
+	start := strings.Index(src, "row.count")
+	key := start + len("row.")
+	site := pkg.MemberSite{Path: "main.ts", Name: "count", StartByte: key, EndByte: key + len("count"), ReceiverStartByte: start, ReceiverEndByte: key - 1}
+	project := pkg.ReceiverProject{Sources: map[string]string{"main.ts": src}}
+	for _, tc := range []struct {
+		name, declaration string
+		want              bool
+	}{
+		{"unavailable", "", true},
+		{"compatible", "export type Limit = number", true},
+		{"incompatible", "export type Limit = string", false},
+		{"dynamic", "export type Limit = any", false},
+		{"unknown", "export type Limit = unknown", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sdk Project
+			if tc.declaration != "" {
+				sdk.Files = map[string]string{"limits/index.d.ts": tc.declaration}
+			}
+			batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Writes}}
+			got, err := sdk.Receivers(t.Context(), project, []pkg.MemberSite{site}, &batch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writes := batch.Results[site]
+			if len(got) != 0 || len(writes) != 0 && !tc.want {
+				t.Fatalf("receivers %v, writes %v", got, writes)
+			}
+			if tc.want && (len(writes) != 1 || writes[0].Member.Path != site.Path || writes[0].Member.StartByte != strings.Index(src, "count")) {
+				t.Fatalf("expected Settings.count, got %v", writes)
+			}
+		})
+	}
+}
+
 // +case=The checker can flatten union properties to local roots even if
 // one branch has no direct declaration. Never publish a partial set.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
