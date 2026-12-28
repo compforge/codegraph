@@ -398,22 +398,28 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 例如 [Job 和 Task](../../tests/cases/testdata/typescript/properties/optional-origin/) 分别通过交叉类型引入同一份 `Options.label`，
 因此从 `Job` 或 `Job | Task` 读取 `label` 都能找到该声明。JavaScript 读取 TypeScript 导出的对象时沿用此规则。
 
-对显式声明的可选数据字段，`job.label = "done"` 和 `job["label"] = "done"` 可以产生 `constrained` 的 `writes`。
-默认 checker 须在非联合接收者上定位到唯一可写的仓内声明，并确认右值类型可赋给该字段。
+对[可选字段](../../tests/cases/testdata/typescript/properties/optional-origin/)，`job.label = "done"` 和 `job["label"] = "done"` 可以产生 `constrained` 的 `writes`。
+默认 checker 须在非联合接收者上定位到唯一可写的仓内字段。读写共用声明定位规则，写入还要核对字段和右值的类型。
+例如 `job.notify = fn` 允许把签名兼容的函数写入回调字段。可选方法签名只提供读取证据。
+
 对 `this.#label`，checker 先按访问位置的词法作用域确定私有标识符，再核对接收者类型。
 其他类的同名私有字段和字符串键 `"#label"` 各有独立的声明身份。
 
 [空值合并赋值](../../tests/cases/testdata/typescript/properties/optional-origin/) `job.label ??= "default"`
 读取旧值，只有旧值为 `null` 或 `undefined` 时才把右侧值写入原字段。通过赋值检查后，Compiler 在同一位置记录
 `reads` 和 `writes`，两条边都指向该字段。算术复合赋值需要另外判断运算结果的类型。
-只读字段、映射产生的可选键、回调字段以及类型为 `any` 或 `unknown` 的右值保留写入缺口。
-写入关系只记录这次赋值的目标，后续读取仍需独立判断值是否存在。
+只读字段、类型不兼容的赋值以及显式的 `any` 或 `unknown` 保留写入缺口。
+
+例如 [Connection.client](../../tests/cases/testdata/typescript/properties/optional-origin/model/connection.ts) 声明在仓内，
+字段类型却来自未提供声明的依赖。在[赋值位置](../../tests/cases/testdata/typescript/properties/optional-origin/app/connect.ts)，
+checker 可能用错误恢复类型表示字段或右值。此时仍可记录对该声明的写入，类型恢复本身不能证明第三方来源、赋值兼容性或调用目标。
+补入声明后，checker 重新检查类型是否兼容。`PropertyReferences` 只供引用绑定，后续读取和分派独立取证。
 
 映射类型中的可选属性也能保留字段来源。例如在 `Partial<Job>` 上读取 `label`，或在
 `Readonly<Partial<Pick<Job, "size">>>` 上读取原本必选的 `size`，checker 必须将映射属性和原始符号
 关联到同一个字段声明。仓内字段产生 `constrained` 的 `reads`，依赖声明只提供外部来源。
 不同声明提供同名属性、键被重命名或键范围仍未确定时，不据此选择目标。
-这份证据只说明声明位置，无法保证运行时一定有值，也不用于推导写入或回调目标。
+例如 `Partial<Job>` 中的 `size` 可写，赋值时按映射后的字段类型检查。`Readonly<Partial<Job>>` 保留相同的声明来源，但只允许读取。
 
 默认适配器可为 `x.id` 保留多个[普通属性来源](../../internal/frontend/ecmascript/tsprogram/tscall_properties.go)。
 各分支的 `id` 都须是不可调用且可定位的仓内属性。对于[含可选字段的联合类型](../../tests/cases/testdata/typescript/properties/union-origin/)，

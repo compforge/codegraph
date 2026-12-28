@@ -33,10 +33,10 @@ func optionalPropertyOrigin(property *ast.Symbol, d *ast.Node) bool {
 	return len(property.Declarations()) == 1 && property.Declarations()[0] == d
 }
 
-// +spec=A field or method signature proves a read, never presence or dispatch.
-// Apply the same declaration check to a direct read and to each reaching value.
+// +spec=A single origin identifies the declaration. The access role determines
+// whether that declaration can support the use.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
-func optionalReadDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Node {
+func optionalDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Node {
 	if len(roots) != 1 || len(roots[0].Declarations()) != 1 {
 		return nil
 	}
@@ -45,6 +45,41 @@ func optionalReadDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Nod
 		return nil
 	}
 	return d
+}
+
+// +spec=Simple assignment and the write branch of ??= store the right
+// operand unchanged. Arithmetic updates need a separate result type.
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
+func assignedValue(c *checker.Checker, property *ast.Symbol, access *ast.Node) *checker.Type {
+	expr := access.Parent
+	if ast.IsOptionalChain(access) || !ast.IsAssignmentExpression(expr, false) || c.IsReadonlySymbol(property) {
+		return nil
+	}
+	binary := expr.AsBinaryExpression()
+	if binary.Left != access || binary.OperatorToken.Kind != ast.KindEqualsToken && binary.OperatorToken.Kind != ast.KindQuestionQuestionEqualsToken {
+		return nil
+	}
+	return c.GetTypeAtLocation(binary.Right)
+}
+
+// +spec=An unresolved type can leave the writable field unambiguous.
+// Recovery establishes no value or dispatch evidence. Explicit any and
+// unknown still fail the write check, as do known incompatible operands.
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
+func supportsOptionalWrite(c *checker.Checker, receiver *checker.Type, property, root *ast.Symbol, assigned *checker.Type) bool {
+	if receiver.IsUnion() || !declaredField(root) || c.IsReadonlySymbol(root) {
+		return false
+	}
+	field := c.GetTypeOfPropertyOfType(receiver, property.Name())
+	recovered := false
+	for _, t := range []*checker.Type{field, assigned} {
+		if recoveredType(c, t) {
+			recovered = true
+		} else if t == nil || t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
+			return false
+		}
+	}
+	return recovered || c.IsTypeAssignableTo(assigned, field)
 }
 
 // +spec=An ordinary field use may refer to several declarations. Every
@@ -97,8 +132,21 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	roots := c.GetRootSymbols(property)
 	optional := property.Flags()&ast.SymbolFlagsOptional != 0
-	if reading && optional {
-		if d := optionalReadDeclaration(property, roots); d != nil {
+	if !optional && len(roots) < 2 {
+		return nil, nil
+	}
+	var assigned *checker.Type
+	if writing {
+		assigned = assignedValue(c, property, name.Parent)
+		if assigned == nil {
+			return nil, nil
+		}
+	}
+	if optional {
+		if d := optionalDeclaration(property, roots); d != nil {
+			if writing && !supportsOptionalWrite(c, t, property, roots[0], assigned) {
+				return nil, nil
+			}
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
 			if !ok {
 				return nil, nil
@@ -109,40 +157,12 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			}
 			return []pkg.ReceiverType{proof}, nil
 		}
+		if writing || !t.IsUnion() {
+			return nil, nil
+		}
 	}
-	// +spec=An optional assignment needs one explicit field. The write
-	// checks below also require a writable target and an assignable value.
-	// +link=component://docs/frontend/typescript.md#联合与交叉类型
-	optionalWrite := optional && writing
-	if optionalWrite {
-		if t.IsUnion() || len(roots) != 1 || !declaredField(property) ||
-			!ast.HasQuestionToken(property.Declarations()[0]) || ast.IsOptionalChain(name.Parent) {
-			return nil, nil
-		}
-	} else if optional {
-		if !t.IsUnion() {
-			return nil, nil
-		}
-	} else if len(roots) < 2 {
+	if assigned != nil && assigned.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
 		return nil, nil
-	}
-	var assigned *checker.Type
-	if writing {
-		expr := name.Parent.Parent
-		if !ast.IsAssignmentExpression(expr, false) || expr.AsBinaryExpression().Left != name.Parent || c.IsReadonlySymbol(property) {
-			return nil, nil
-		}
-		// +spec=The write branch of ??= stores the right operand unchanged.
-		// Arithmetic updates require a separate result type check.
-		// +link=component://docs/frontend/typescript.md#联合与交叉类型
-		op := expr.AsBinaryExpression().OperatorToken.Kind
-		if op != ast.KindEqualsToken && op != ast.KindQuestionQuestionEqualsToken {
-			return nil, nil
-		}
-		assigned = c.GetTypeAtLocation(expr.AsBinaryExpression().Right)
-		if assigned.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
-			return nil, nil
-		}
 	}
 	// +spec=An optional union read needs a declared field on every branch.
 	// Flattened roots alone can omit a branch with no source declaration.
@@ -170,8 +190,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	// The checker widens {item: value} | {} with a synthetic optional
 	// item: undefined. Keep only real keys of a guarded read.
-	declaredOptional := optionalWrite || declaredUnion
-	widened := optional && !declaredOptional
+	widened := optional && !declaredUnion
 	if widened {
 		next := name.Parent.Parent
 		if !ast.IsAccessExpression(next) || next.Expression() != name.Parent || !ast.IsOptionalChainRoot(next) {
@@ -187,7 +206,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		if err := b.charge(); err != nil {
 			return nil, err
 		}
-		if len(root.Declarations()) != 1 || !declaredOptional && root.Flags()&ast.SymbolFlagsOptional != 0 {
+		if len(root.Declarations()) != 1 || !declaredUnion && root.Flags()&ast.SymbolFlagsOptional != 0 {
 			return nil, nil
 		}
 		d := root.Declarations()[0]

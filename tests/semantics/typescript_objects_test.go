@@ -461,7 +461,7 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 }
 
 // +case=An optional field has a stable declaration even when absent at runtime.
-// A checked assignment records a write. Reading a callback cannot prove its implementation.
+// The write survives missing type declarations. A callback read alone cannot prove dispatch.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func TestOptionalPropertyAccess(t *testing.T) {
 	const model = `export interface Options { label?: string; notify?: () => void }
@@ -476,7 +476,11 @@ export function run(o: Options, either: Options | Other) {
   o.label = "new"
   return [first, second, callback, either.label]
 }
-export function ensure(o: Options) { return o.label ??= "default" }`
+export function ensure(o: Options) { return o.label ??= "default" }
+export function configure(p: Partial<Options>, text: import("remote-sdk").Text) {
+  p.label = text
+  p.notify = () => {}
+}`
 	const js = `import {defaults} from "../model/options"
 export function title() { return defaults.label }`
 	docs := []cg.Document{
@@ -496,6 +500,8 @@ export function title() { return defaults.label }`
 		}
 		label, other := strings.Index(model, "label"), strings.LastIndex(model, "label")
 		want := map[site]string{
+			{"app/use.ts", strings.Index(app, "label = text"), label, cg.Writes}:                       "label",
+			{"app/use.ts", strings.Index(app, "notify ="), strings.Index(model, "notify"), cg.Writes}:  "notify",
 			{"app/use.ts", strings.Index(app, `label = "new"`), label, cg.Writes}:                      "label",
 			{"app/use.ts", strings.Index(app, "label"), label, cg.Reads}:                               "label",
 			{"app/use.ts", strings.Index(app, `"label"`), label, cg.Reads}:                             "label",

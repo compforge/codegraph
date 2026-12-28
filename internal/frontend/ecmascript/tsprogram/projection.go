@@ -216,7 +216,7 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 	var proof pkg.ReceiverType
 	var ok bool
 	if sym.Flags()&ast.SymbolFlagsOptional != 0 {
-		d := optionalReadDeclaration(sym, roots)
+		d := optionalDeclaration(sym, roots)
 		if read == nil || d == nil {
 			return pkg.ReceiverType{}, false
 		}

@@ -1,4 +1,4 @@
-description = "Track reads and checked assignments to optional fields with a single declared origin"
+description = "Track reads and writes to optional fields independently of runtime values"
 
 [[relations]]
 source = "app/main.ts#title"
@@ -57,7 +57,8 @@ targets = []
 source = "app/main.ts#change"
 kind = "writes"
 expression = "label"
-targets = []
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
 
 [[relations]]
 source = "app/main.ts#change"
@@ -107,7 +108,8 @@ targets = []
 source = "app/main.ts#replace"
 kind = "writes"
 expression = "notify"
-targets = []
+targets = ["model/options.ts#Options.notify"]
+confidence = "constrained"
 
 [[relations]]
 source = "app/main.ts#compound"
@@ -161,4 +163,56 @@ confidence = "constrained"
 source = "app/main.ts#incompatible"
 kind = "writes"
 expression = "label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#patchSize"
+kind = "writes"
+expression = "size"
+targets = ["model/options.ts#Options.size"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#rejectSize"
+kind = "writes"
+expression = "size"
+targets = []
+
+[[relations]]
+source = "app/main.ts#rejectRename"
+kind = "writes"
+expression = "copy_label"
+targets = []
+
+[[relations]]
+source = "app/main.ts#rejectCallback"
+kind = "writes"
+expression = "notify"
+targets = []
+
+[[relations]]
+source = "app/main.ts#clear"
+kind = "writes"
+expression = "notify"
+targets = ["model/options.ts#Options.notify"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/connect.ts#connect"
+kind = "writes"
+expression = "client"
+targets = ["model/connection.ts#Connection.client"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/connect.ts#connect"
+kind = "writes"
+expression = "endpoint"
+targets = ["model/connection.ts#Connection.endpoint"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/connect.ts#connect"
+kind = "calls"
+expression = "ctx.client?.open()"
 targets = []
