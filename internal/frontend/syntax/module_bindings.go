@@ -14,6 +14,14 @@ func BindModuleReferences(f *Facts) {
 		if c.Blocked {
 			continue
 		}
+		// +spec=An inline import already identifies the callee at its
+		// selector. It has no lexical receiver to look up or dispatch on.
+		// +link=component://docs/frontend/javascript.md#模块绑定
+		if _, ok := f.Lexical.InlineImport(c.NameSpan); ok {
+			c.Imported = true
+			c.Targets = nil
+			continue
+		}
 		name := c.Receiver
 		if name == "" {
 			name = c.Name

@@ -98,13 +98,22 @@ TypeScript Go SDK 直接解析 `tsconfig.json`，支持 JSONC 注释和尾逗号
 不求值 tsconfig alias、CommonJS 导出表达式和动态属性，
 namespace 转导出的嵌套属性仍可能未解析。Module 不证明 ESM/CommonJS 运行时加载模式。
 
+[直接读取导出](../../tests/cases/testdata/typescript/imports/awaited-members/)时，`(await import("./api")).label`
+已经给出模块路径和成员名。Frontend 把成员位置登记为 `InlineImport`，只在这个位置选择导出。
+`(await import("./api")).run()` 沿同一绑定解析调用，无需在局部作用域引入 `run`。
+[字符串字面量键](../../tests/cases/testdata/javascript/imports/awaited-members/)与点号访问遵循同一规则。
+
+`import("./api").run()` 在 Promise 上访问成员。运行时决定的路径或键也无法静态确定导出。
+赋值和删除不提供读取证据。若继续读取 `(await import("./api")).config.name`，只有 `config` 直接来自模块，
+`name` 仍需从接收者的值或类型求解。
+
 对于 `const {run: start} = await import("./api")`，在解构键 `run` 的位置沿模块导出和转导出查找声明。
 `start` 保留为局部绑定。在 TypeScript 和 TSX 中，若该成员唯一绑定到导出函数，
 `start(...)` 可以沿这条绑定取得调用目标和回调签名。
 模块命名空间可以先保存在 `const` 中，再通过静态键解构。
 例如 `const [, api] = await Promise.all([other, import("./api")])` 后的 `const {run} = api` 也能定位到同一声明。
 只按未被遮蔽的 `Promise.all` 和数组字面量的已知位置建立关联。空位占用下标，展开项及其后续位置不推断。
-非字面量路径、可变别名、计算键、默认值和剩余绑定不提供这种依据。
+非字面量路径、可变别名、解构中的计算键、默认值和剩余绑定不提供这种依据。
 
 TypeScript 和 TSX 中的 `import("./api").Profile` 只在该使用位置选择模块导出的 `Profile`，
 可以沿转导出找到声明，不在当前作用域引入同名绑定。模块或导出缺失时保留导入与使用位置。

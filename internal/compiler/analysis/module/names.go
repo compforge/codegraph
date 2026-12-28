@@ -8,8 +8,16 @@ import (
 )
 
 func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding, error) {
-	if _, ok := f.Lexical.InlineImport(r.Span); ok {
-		targets, _, err := v.useImportTargets(f, r.Name, "", r.Span, allDeclarations)
+	if item, ok := f.Lexical.InlineImport(r.Span); ok {
+		// +spec=A runtime import can only read value exports. A type
+		// import may also name a declaration erased at runtime.
+		// +link=component://docs/compiler/analysis.md#从导入项到使用位置
+		ref := item.Ref(f.Path)
+		space := valueDeclarations
+		if v.namespaces.BoundImports[ref].TypeOnly {
+			space = allDeclarations
+		}
+		targets, _, err := v.itemTargets(ref, r.Name, false, space)
 		return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
 	if targets := v.lexicalReferenceTargets(f, r); len(targets) > 0 {

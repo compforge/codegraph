@@ -1,0 +1,34 @@
+description = "Read and call exports directly on an awaited module namespace"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#status"
+kind = "reads"
+expression = "label"
+targets = ["api/worker.ts#label"]
+basis = "imported_binding"
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "reads"
+expression = "start"
+targets = []
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "calls"
+expression = '(await import("../api/worker")).start()'
+targets = ["api/worker.ts#start"]
+basis = "imported_binding"
+
+[[documents]]
+source = "app/main.ts"
+target = "api/worker.ts"
+
+[[directories]]
+source = "app"
+target = "api"
+
+[oracle]
+calls = 1
+references = 3

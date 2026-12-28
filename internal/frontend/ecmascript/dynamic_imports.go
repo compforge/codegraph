@@ -3,6 +3,7 @@ package ecmascript
 import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 
+	"github.com/compforge/codegraph/internal/frontend/ecmascript/tsprogram"
 	"github.com/compforge/codegraph/internal/ir"
 )
 
@@ -18,11 +19,42 @@ func (m *moduleSyntax) importCall(f *Facts, n *ast.Node) {
 		return
 	}
 	if imp := m.addImport(f, args[0]); imp.Form != ir.FormDynamic {
+		if key := awaitedImportKey(n); key != nil {
+			imp.Bindings = []ir.ImportBinding{m.importKey(key)}
+			return
+		}
 		if m.dynamicImports == nil {
 			m.dynamicImports = map[*ast.Node]int{}
 		}
 		m.dynamicImports[n] = len(f.Imports) - 1
 	}
+}
+
+// +spec=The namespace itself must be awaited before selecting an export.
+// Parentheses preserve that identity, further calls and accesses do not.
+// +link=component://docs/frontend/javascript.md#模块绑定
+func awaitedImportKey(call *ast.Node) *ast.Node {
+	await := ast.WalkUpParenthesizedExpressions(call.Parent)
+	if !ast.IsAwaitExpression(await) {
+		return nil
+	}
+	access := ast.WalkUpParenthesizedExpressions(await.Parent)
+	if !ast.IsAccessExpression(access) || ast.IsAssignmentTarget(access) {
+		return nil
+	}
+	if ast.IsDeleteExpression(ast.WalkUpParenthesizedExpressions(access.Parent)) {
+		return nil
+	}
+	recv, key := tsprogram.MemberOperand(access)
+	if key == nil || ast.IsPrivateIdentifier(key) || ast.SkipParentheses(recv) != await {
+		return nil
+	}
+	return key
+}
+
+func (m *moduleSyntax) importKey(key *ast.Node) ir.ImportBinding {
+	at := m.span(key)
+	return ir.ImportBinding{Form: ir.FormNamed, Name: key.Text(), NameSpan: at, Span: at}
 }
 
 func memberOf(n *ast.Node, object, property string) bool {
@@ -31,7 +63,7 @@ func memberOf(n *ast.Node, object, property string) bool {
 
 // +spec=Only a statically selected key reads an awaited namespace export.
 // The destructured local keeps its own lexical identity.
-// +link=component://docs/frontend/README.md
+// +link=component://docs/frontend/javascript.md#模块绑定
 func (m *moduleSyntax) bindDynamicImports(f *Facts) {
 	if len(m.dynamicImports) == 0 {
 		return
@@ -52,9 +84,9 @@ func (m *moduleSyntax) bindDynamicImports(f *Facts) {
 			if binding.DotDotDotToken != nil || binding.Initializer != nil || !ast.IsIdentifier(item.Name()) || !ast.IsIdentifier(key) {
 				continue
 			}
-			at := m.span(key)
-			f.Lexical.AddInlineImport(at, i, len(imp.Bindings))
-			imp.Bindings = append(imp.Bindings, ir.ImportBinding{Form: ir.FormNamed, Name: key.Text(), NameSpan: at, Span: at})
+			member := m.importKey(key)
+			f.Lexical.AddInlineImport(member.NameSpan, i, len(imp.Bindings))
+			imp.Bindings = append(imp.Bindings, member)
 		}
 	}
 	for _, decl := range m.constants {

@@ -267,6 +267,35 @@ declare function ambient(x: number): void;`
 	}
 }
 
+// +case=Only a direct read of the awaited namespace creates an inline item.
+// +link=component://docs/frontend/javascript.md#模块绑定
+func TestAwaitedImportSelectors(t *testing.T) {
+	const src = `async function load(key: string) {
+  (await import("./lib")).run();
+  (await import("./lib")).run = replacement;
+  delete (await import("./lib")).run;
+  (await import("./lib"))[key]();
+  import("./lib").run();
+  (await import(key)).run();
+}`
+	f, err := Extract(t.Context(), Facts{Path: "use.ts", Source: []byte(src)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Imports) != 6 || len(f.Imports[0].Bindings) != 1 {
+		t.Fatalf("unexpected imports: %+v", f.Imports)
+	}
+	at := f.Imports[0].Bindings[0].NameSpan
+	if item, ok := f.Lexical.InlineImport(at); !ok || item.Import != 0 || item.Binding != 0 || at.Start != strings.Index(src, "run()") {
+		t.Fatalf("unexpected inline import at %+v: %+v", at, item)
+	}
+	for _, imp := range f.Imports[1:] {
+		if len(imp.Bindings) != 0 {
+			t.Errorf("unexpected member binding: %+v", imp)
+		}
+	}
+}
+
 // +case=AST meta-properties and jump labels cannot capture identically named locals.
 // +link=component://docs/frontend/typescript.md#sdk-与语法节点
 func TestSyntaxNames(t *testing.T) {

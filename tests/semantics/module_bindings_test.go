@@ -363,6 +363,81 @@ func TestDynamicImportBindings(t *testing.T) {
 	}
 }
 
+// +case=Only the direct, statically named selector on an awaited namespace
+// binds an export. The selector must not create a local binding.
+// +link=component://docs/frontend/javascript.md#模块绑定
+func TestAwaitedImportMembers(t *testing.T) {
+	const source = `function start() {}
+export async function run(path, key) {
+    const value = (await import("./api")).label;
+    ((await (import("./api"))))["start"]();
+    start();
+    import("./api").start();
+    (await import(path)).start();
+    (await import("./api"))[key]();
+    (await import("./api")).absent.start();
+    return value
+}`
+	for _, ext := range []string{".js", ".ts", ".tsx"} {
+		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			t.Run(ext+"/"+string(level), func(t *testing.T) {
+				file := "use" + ext
+				g, _, err := codegraph.Build(t.Context(), "awaited", []codegraph.Document{
+					{Path: file, Content: []byte(source)},
+					{Path: "api.js", Content: []byte(`export { begin as start, label } from "./lib"`)},
+					{Path: "lib.js", Content: []byte(`export function begin() {} export const label = "ok"`)},
+				}, codegraph.Options{Level: level})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[int]string{
+					strings.Index(source, "label"):    "reads lib.js/label",
+					strings.Index(source, "((await"):  "calls lib.js/begin",
+					strings.Index(source, "start();"): "calls " + file + "/start",
+				}
+				for _, r := range g.Relations() {
+					if r.Location.Path != file || r.Kind != codegraph.Calls && r.Kind != codegraph.Reads {
+						continue
+					}
+					n, _ := g.Node(r.Target)
+					if n.Name != "begin" && n.Name != "start" && n.Name != "label" {
+						continue
+					}
+					at := r.Location.StartByte
+					if got := string(r.Kind) + " " + n.Location.Path + "/" + n.Name; got != want[at] {
+						t.Errorf("at %d: got %s, want %s", at, got, want[at])
+					}
+					delete(want, at)
+				}
+				if len(want) > 0 {
+					t.Errorf("missing %v", want)
+				}
+			})
+		}
+	}
+}
+
+// +case=Type-only exports cannot be read or invoked on a runtime namespace.
+// +link=component://docs/frontend/javascript.md#模块绑定
+func TestAwaitedImportTypeOnly(t *testing.T) {
+	g, _, err := codegraph.Build(t.Context(), "awaited", []codegraph.Document{
+		{Path: "lib.ts", Content: []byte(`export function start() {}`)},
+		{Path: "api.ts", Content: []byte(`export type { start } from "./lib"; export interface Token {}`)},
+		{Path: "use.ts", Content: []byte(`export async function run() {
+			(await import("./api")).start();
+			return (await import("./api")).Token;
+		}`)},
+	}, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range g.Relations() {
+		if r.Location.Path == "use.ts" && (r.Kind == codegraph.Reads || r.Kind == codegraph.Calls) {
+			t.Errorf("type-only export used as a value: %+v", r)
+		}
+	}
+}
+
 // +case=Unproven positions, shadowed names and mutable namespace aliases cannot identify an export.
 func TestDynamicImportBoundaries(t *testing.T) {
 	const source = `async function run(path, xs) {

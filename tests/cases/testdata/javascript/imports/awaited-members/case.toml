@@ -1,0 +1,20 @@
+description = "A literal key selects the export without shadowing a local function"
+
+[[relations]]
+source = "src/main.js#run"
+kind = "calls"
+expression = '(await import("./jobs"))["start"]()'
+targets = ["src/jobs.js#start"]
+basis = "imported_binding"
+
+[[relations]]
+source = "src/main.js#run"
+kind = "calls"
+expression = '(await import("./jobs"))[key]()'
+targets = []
+
+[[relations]]
+source = "src/main.js#run"
+kind = "calls"
+expression = "start()"
+targets = ["src/main.js#start"]
