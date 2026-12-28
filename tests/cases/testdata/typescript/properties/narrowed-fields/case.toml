@@ -1,0 +1,68 @@
+description = "Keep the field declaration selected by a tag across local assignments and contextual callbacks"
+
+[[relations]]
+source = "app/main.ts#revise"
+kind = "writes"
+expression = "entry"
+targets = ["app/main.ts#revise.entry"]
+
+[[relations]]
+source = "app/main.ts#revise"
+kind = "writes"
+expression = "text"
+targets = ["model/types.ts#Draft.text"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#revise"
+kind = "writes"
+expression = "marked"
+targets = ["model/types.ts#Draft.marked"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#title"
+kind = "reads"
+expression = "title"
+targets = ["model/types.ts#Published.title"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#title"
+kind = "reads"
+expression = "kind"
+targets = ["model/types.ts#Draft.kind", "model/types.ts#Published.kind"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Preview.constructor"
+kind = "reads"
+expression = "title"
+targets = ["model/types.ts#Published.title"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Preview.constructor"
+kind = "reads"
+expression = "kind"
+targets = ["model/types.ts#Draft.kind", "model/types.ts#Published.kind"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#title"
+kind = "reads"
+expression = "marked"
+targets = ["model/types.ts#Draft.marked"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#title"
+kind = "reads"
+expression = '"kind"'
+targets = ["model/types.ts#Draft.kind", "model/types.ts#Published.kind"]
+confidence = "constrained"
+
+[oracle]
+calls = 0
+references = 10
+propertyTargets = 5

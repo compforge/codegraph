@@ -14,6 +14,13 @@ expression = "reason"
 targets = ["model/types.ts#Failed.reason"]
 confidence = "constrained"
 
+[[relations]]
+source = "app/main.ts#output"
+kind = "reads"
+expression = "output"
+targets = ["model/types.ts#Done.output"]
+confidence = "constrained"
+
 [[documents]]
 source = "app/main.ts"
 target = "model/types.ts"
@@ -24,5 +31,5 @@ target = "model"
 
 [oracle]
 calls = 0
-references = 2
-propertyTargets = 1
+references = 3
+propertyTargets = 2
