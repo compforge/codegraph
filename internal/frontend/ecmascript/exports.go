@@ -57,7 +57,7 @@ func exports(ctx context.Context, g *ir.Graph, paths []string, limit int) error 
 				continue
 			}
 			for _, ref := range scope.Members(b.LocalName) {
-				if !ref.IsDeclaration() || ref.Path != path || !module.MatchesLocalExport(f, item, ref.Declaration) {
+				if !ref.IsDeclaration() || ref.Path != path || g.Index.IsOverloadSignature(ref) || !module.MatchesLocalExport(f, item, ref.Declaration) {
 					continue
 				}
 				space := spaces[ref.Declaration]

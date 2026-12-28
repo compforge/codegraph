@@ -5,51 +5,51 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/tests/verifier/oracle"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 var nodeExecutable = flag.String("node", "node", "Node executable for the fixed TypeScript compiler oracle")
 
-func loadTypeScriptOracle(ctx context.Context, root, profile string) (*oracle.Snapshot, []cg.Document, []oracle.InputFile, string, error) {
+func loadTypeScriptOracle(ctx context.Context, root, profile string) (*oracle.Snapshot, []cg.Document, inputMetadata, error) {
 	cmd := exec.CommandContext(ctx, *nodeExecutable, "../oracle/typescript/oracle.mjs", root, profile)
 	out, err := cmd.Output()
 	if err != nil {
 		if failure, ok := err.(*exec.ExitError); ok {
-			return nil, nil, nil, "", fmt.Errorf("TypeScript oracle: %w: %s", err, failure.Stderr)
+			return nil, nil, inputMetadata{}, fmt.Errorf("TypeScript oracle: %w: %s", err, failure.Stderr)
 		}
-		return nil, nil, nil, "", fmt.Errorf("TypeScript oracle: %w", err)
+		return nil, nil, inputMetadata{}, fmt.Errorf("TypeScript oracle: %w", err)
 	}
 	var result struct {
-		Oracle      *oracle.Snapshot    `json:"oracle"`
-		Inputs      []oracle.InputFile  `json:"inputs"`
-		Toolchain   string              `json:"toolchain"`
+		Oracle *oracle.Snapshot `json:"oracle"`
+		inputMetadata
 		Diagnostics []oracle.Diagnostic `json:"diagnostics"`
 	}
 	if err = json.Unmarshal(out, &result); err != nil {
-		return nil, nil, nil, "", err
+		return nil, nil, inputMetadata{}, err
 	}
 	if result.Oracle == nil || result.Toolchain == "" {
-		return nil, nil, nil, "", fmt.Errorf("TypeScript oracle omitted required evidence")
+		return nil, nil, inputMetadata{}, fmt.Errorf("TypeScript oracle omitted required evidence")
 	}
 	result.Oracle.Diagnostics = result.Diagnostics
 	var docs []cg.Document
-	for _, input := range result.Inputs {
+	for _, input := range result.Files {
 		if input.State != "included" {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(root, input.Path))
 		if err != nil {
-			return nil, nil, nil, result.Toolchain, err
+			return nil, nil, result.inputMetadata, err
 		}
 		docs = append(docs, cg.Document{Path: input.Path, Content: data})
 	}
 	oracle.CompleteOrganizations(result.Oracle)
-	return result.Oracle, docs, result.Inputs, result.Toolchain, nil
+	return result.Oracle, docs, result.inputMetadata, nil
 }
 
 // +case=`Compiler-bound aliases are independent of graph output; callbacks and missing dependencies remain unassessed`
@@ -63,12 +63,12 @@ func TestTypeScriptOracleScoring(t *testing.T) {
 	if err := os.WriteFile(profile, []byte(`{"projects":[{"config":"tsconfig.json","sourceRoot":"src"}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	o, docs, _, version, err := loadTypeScriptOracle(context.Background(), root, profile)
+	o, docs, metadata, err := loadTypeScriptOracle(context.Background(), root, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version == "" || len(docs) != 2 {
-		t.Fatal(version, len(docs))
+	if metadata.Toolchain == "" || len(docs) != 2 {
+		t.Fatal(metadata.Toolchain, len(docs))
 	}
 	a, err := observe(context.Background(), "", "fixture", docs)
 	if err != nil {
@@ -97,7 +97,7 @@ func TestTypeScriptOracleScoring(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "src/lib.ts"), []byte("export function {"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, _, err = loadTypeScriptOracle(context.Background(), root, profile); err == nil {
+	if _, _, _, err = loadTypeScriptOracle(context.Background(), root, profile); err == nil {
 		t.Fatal("accepted compiler parse failure")
 	}
 }
@@ -113,7 +113,7 @@ func TestDirectoryImportPropertyOwner(t *testing.T) {
 	if err := os.WriteFile(profile, []byte(`{"projects":[{"config":"tsconfig.json","sourceRoot":"src"}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	o, docs, _, _, err := loadTypeScriptOracle(t.Context(), root, profile)
+	o, docs, _, err := loadTypeScriptOracle(t.Context(), root, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestLiteralPropertyDeclarations(t *testing.T) {
 	if err := os.WriteFile(profile, []byte(`{"projects":[{"config":"tsconfig.json","sourceRoot":"src"}]}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	o, docs, _, _, err := loadTypeScriptOracle(t.Context(), root, profile)
+	o, docs, _, err := loadTypeScriptOracle(t.Context(), root, profile)
 	if err != nil {
 		t.Fatal(err)
 	}

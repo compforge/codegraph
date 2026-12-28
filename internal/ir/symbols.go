@@ -20,12 +20,16 @@ func (x *Index) SymbolOf(r Ref) Symbol {
 	return Symbol{ID: SymbolID{Anchor: r}, Declarations: []Ref{r}}
 }
 
-// IsOverloadSignature distinguishes a navigable signature from its method
+// IsOverloadSignature distinguishes a navigable signature from its callable
 // group's implementation, which is the only dispatch target.
 // +link=component://docs/ir/README.md#声明与符号身份
 func (x *Index) IsOverloadSignature(r Ref) bool {
 	group := x.groups[r]
-	return group != nil && group.ID.Anchor != r && x.Files[r.Path].Declarations[r.Declaration].Kind == "method"
+	if group == nil || group.ID.Anchor == r {
+		return false
+	}
+	kind := x.Files[r.Path].Declarations[r.Declaration].Kind
+	return kind == "method" || kind == "function"
 }
 
 // +spec=Only declarations grouped by the frontend share a target. Keep the

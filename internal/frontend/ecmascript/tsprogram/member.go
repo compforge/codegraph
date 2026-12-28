@@ -60,8 +60,8 @@ func HasBindingError(file *ast.SourceFile, d *ast.Node) bool {
 	return false
 }
 
-// +spec=Only consecutive signatures and one final body on the same class
-// form a method implementation. Use the SDK symbol's declarations in order.
+// +spec=Only consecutive signatures followed by one implementation in
+// the same scope can share a callable. Use the SDK symbol's declaration order.
 // +link=component://docs/ir/README.md#声明与符号身份
 func OverloadImplementation(symbol *ast.Symbol) *ast.Node {
 	decls := symbol.Declarations()
@@ -69,14 +69,17 @@ func OverloadImplementation(symbol *ast.Symbol) *ast.Node {
 		return nil
 	}
 	body := decls[len(decls)-1]
-	if !ast.IsMethodDeclaration(body) || !ast.IsClassLike(body.Parent) || !ast.NodeIsPresent(body.Body()) {
+	if !ast.IsFunctionDeclaration(body) && !(ast.IsMethodDeclaration(body) && ast.IsClassLike(body.Parent)) {
+		return nil
+	}
+	if body.Name() == nil || !ast.NodeIsPresent(body.Body()) {
 		return nil
 	}
 	file := ast.GetSourceFileOfNode(body)
-	const modifiers = ast.ModifierFlagsStatic | ast.ModifierFlagsPrivate | ast.ModifierFlagsProtected
+	const modifiers = ast.ModifierFlagsStatic | ast.ModifierFlagsPrivate | ast.ModifierFlagsProtected | ast.ModifierFlagsExport | ast.ModifierFlagsDefault
 	flags := ast.GetCombinedModifierFlags(body) & modifiers
 	for i, d := range decls {
-		if !ast.IsMethodDeclaration(d) || d.Parent != body.Parent || ast.GetCombinedModifierFlags(d)&modifiers != flags ||
+		if d.Kind != body.Kind || d.Parent != body.Parent || ast.GetCombinedModifierFlags(d)&modifiers != flags ||
 			d.Flags&ast.NodeFlagsAmbient != 0 || ast.HasAbstractModifier(d) || ast.HasQuestionToken(d) || HasBindingError(file, d) {
 			return nil
 		}

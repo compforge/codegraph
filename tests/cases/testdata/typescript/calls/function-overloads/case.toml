@@ -1,0 +1,38 @@
+description = "Keep function signatures navigable and bind local and imported calls to the implementation"
+diagnostics = []
+
+[[symbols]]
+name = "api/format.ts:1#format"
+kind = "Function"
+
+[[symbols]]
+name = "api/format.ts:2#format"
+kind = "Function"
+
+[[symbols]]
+name = "api/format.ts:3#format"
+kind = "Function"
+
+[[relations]]
+source = "api/format.ts#local"
+kind = "calls"
+expression = "format(42)"
+targets = ["api/format.ts:3#format"]
+
+[[relations]]
+source = "app/main.ts#display"
+kind = "calls"
+expression = 'format("ok")'
+targets = ["api/format.ts:3#format"]
+
+[[documents]]
+source = "app/main.ts"
+target = "api/format.ts"
+
+[[directories]]
+source = "app"
+target = "api"
+
+[oracle]
+calls = 2
+references = 2

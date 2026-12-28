@@ -26,9 +26,23 @@ func declarationSpace(n *ast.Node) ir.BindingSpace {
 
 // AnalyzeScopes hoists var, including loop bindings, to the nearest variable
 // environment. Block declarations keep their written scope.
-func (*Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
+func (d *Dialect) AnalyzeScopes(facts *ir.ScopeFacts) *ir.SymbolTable {
 	table := facts.BeginAnalysis()
+	// +spec=Overload signatures own their parameter scopes, but only
+	// the implementation introduces the function value in the outer scope.
+	// +link=component://docs/frontend/typescript.md#函数与方法重载
+	signatures := map[int]bool{}
+	for _, group := range d.f.DeclarationGroups {
+		if d.f.Declarations[group[0]].Kind == "function" {
+			for _, ordinal := range group[1:] {
+				signatures[ordinal] = true
+			}
+		}
+	}
 	for _, b := range facts.Sites {
+		if signatures[b.Target] {
+			continue
+		}
 		switch b.Kind {
 		case "import":
 			// Export linking determines which meanings an alias supplies.

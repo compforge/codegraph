@@ -19,7 +19,7 @@ class Store {
 |---|---|
 | 名称来自哪个模块，外部类型是否可见 | [模块绑定](javascript.md#模块绑定) · [声明环境](#声明环境) · [标准库类型模型](#标准库类型模型) |
 | 调用位置能看到哪些成员 | [接收者类型](#编译器提供的接收者类型) · [可见性](#可见性与类型关系) · [联合类型收窄](#联合类型的条件收窄) |
-| 一个方法调用如何落到具体声明 | [类方法重载](#类方法重载) · [调用证据](#成员选择与调用证据) · [方法契约](#方法契约) |
+| 一个方法调用如何落到具体声明 | [函数与方法重载](#函数与方法重载) · [调用证据](#成员选择与调用证据) · [方法契约](#方法契约) |
 
 ## SDK 的三个层次
 
@@ -32,7 +32,7 @@ class Store {
 
 ## 如何转换为 Semantic IR
 
-[重载检查](../../internal/frontend/ecmascript/tsprogram/member.go)要求同一类中的签名连续出现，最后只有一个方法体。
+[重载检查](../../internal/frontend/ecmascript/tsprogram/member.go)要求同一作用域中的签名连续出现，最后只有一个实现。
 前端把实现序号放在 `Facts.DeclarationGroups` 首位，后面保留各签名的序号。[符号索引](../ir/README.md#声明与符号身份)由此得到一个逻辑符号、三个可导航声明。
 共享成员查找和方法名候选查找只把实现交给分派。接口里只有多个签名时，这条规则无法给出实现。
 
@@ -969,7 +969,12 @@ declare function select<T, K extends keyof T>(owner: T, key: K): Channel<T[K]>
 括号会结束可选链。`(rows?.map)(fn)` 的调用和 `visitor?.visit(fn)` 中声明为可选的
 `visit` 都必须保留实际的 `undefined`，无法据此确定回调参数的类型。
 
-### 类方法重载
+### 函数与方法重载
+
+[普通函数重载示例](../../tests/cases/testdata/typescript/calls/function-overloads/)中，两个签名和一个实现共享 SDK 符号。
+Frontend 要求签名连续、修饰符一致，且同一作用域内最后一条声明提供唯一的函数体。
+签名保留自己的参数作用域和源码位置。外层作用域与模块导出只提供实现对应的函数值。
+因此同文件调用和跨文件导入调用都指向同一个实现。
 
 [方法重载示例](../../tests/cases/testdata/typescript/calls/method-overloads/)中，`store.add("one")` 返回 `Single`，
 `context.store.add(["two", "three"])` 返回 `Batch`。checker 用各次调用选中的签名确定下一次成员访问的类型。

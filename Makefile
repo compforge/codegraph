@@ -93,4 +93,4 @@ setup-typescript-corpus:
 	cd tests/verifier/oracle/typescript && npm ci --ignore-scripts --no-audit --no-fund
 
 test-typescript-corpus:
-	$(MAKE) test-corpus CORPUS=doctor
+	$(MAKE) test-corpus CORPUS=doctor,pi

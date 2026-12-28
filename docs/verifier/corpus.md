@@ -35,7 +35,7 @@
 |---|---|---|
 | [Go](go.md#go-语料与参照) | 所选 Go 源码和 `ModulePath` | Go 工具链使用原仓库的模块配置 |
 | [Python](python.md) | 指定源码根下的 Python 源码 | CPython AST 和人工审定的有限绑定清单 |
-| [TypeScript](typescript.md#输入与独立参照) | 源码和从 workspace 清单提取的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
+| [TypeScript](typescript.md#输入与独立参照) | 源码及 workspace 清单和共享 tsconfig 给出的显式入口映射，另设纯源码对照 | TypeScript Compiler API 按原始 tsconfig 建立 Program |
 
 [仓库评测入口](../../tests/verifier/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
 清单字段由[格式参照](../../tests/verifier/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../../tests/semantics/external_imports_test.go)验证。
@@ -154,14 +154,14 @@ make lint test build                     # 库测试和评测器本地契约；�
 make eval                                # 三语言统一评分表与证据；所有固定仓库
 make test-corpus                         # 同一评测入口，允许下载源码及 Go 依赖
 make test-python-corpus                  # python-stdx、agentue、pydump-analyzer，仅静态分析源码
-make test-typescript-corpus              # Doctor，仅静态分析源码
+make test-typescript-corpus              # Doctor 与 Pi，仅静态分析源码
 make test-corpus CORPUS=go-stdx,agentgo    # 精确选择语料
 ```
 
 只加载源码、类型检查和构图，不执行目标仓库的 init、业务测试或服务。每仓最多运行五分钟；构图与
 查询有显式预算。无需模型凭据、数据库或 Kubernetes 环境。普通 Go 测试仍需要其正常的模块依赖缓存。评测器的 Python 契约测试需要 CPython 3.11+；
 `make fix` / `make lint` 还需要 PATH 中的 Ruff。`PYTHON` 可指定解释器路径。TypeScript 参照契约需要
-Node.js 20+、npm 和锁定的 TypeScript 5.6.3；安装入口只安装评测器依赖，不安装目标应用依赖。
+Node.js 20+、npm 和锁定的 TypeScript 5.9.3；安装入口只安装评测器依赖，不安装目标应用依赖。
 
 `make eval` 复用同一 corpus 评测，支持 `CORPUS`、`PYTHON`、`NODE` 和基线参数。
 终端及 `.corpus-results/summary.md` 按语言并列展示三个维度，`summary.json` 保留分项计数与比率：

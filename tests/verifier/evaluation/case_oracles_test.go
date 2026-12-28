@@ -55,7 +55,7 @@ func TestCaseOracles(t *testing.T) {
 			result.Status = "error"
 			root, inputs, opts := prepareCase(t, spec, result.Language)
 			ctx := t.Context()
-			o, docs, _, _, err := inputs.load(ctx, root)
+			o, docs, _, err := inputs.load(ctx, root)
 			if err != nil {
 				t.Fatal(err)
 			}
