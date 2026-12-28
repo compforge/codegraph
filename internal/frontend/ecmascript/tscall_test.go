@@ -243,6 +243,30 @@ interface Contract { run(): void; run(x: number): void }`
 	}
 }
 
+// +case=An overload set has one function value, even with multiple
+// exported signatures. Invalid and ambient groups have no implementation.
+// +link=component://docs/frontend/typescript.md#函数与方法重载
+func TestFunctionOverloadGroups(t *testing.T) {
+	const src = `export function pick(x: string): string;
+export function pick(x: number): string;
+export function pick(x: string | number) { return String(x) }
+function split(): void;
+const other = true;
+function split() {}
+function duplicate(): void;
+function duplicate() {}
+function duplicate() {}
+declare function ambient(): void;
+declare function ambient(x: number): void;`
+	f, err := Extract(t.Context(), Facts{Path: "pick.ts", Source: []byte(src)}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.DeclarationGroups) != 1 || !slices.Equal(f.DeclarationGroups[0], []int{2, 0, 1}) {
+		t.Fatalf("unexpected function groups: %v", f.DeclarationGroups)
+	}
+}
+
 // +case=AST meta-properties and jump labels cannot capture identically named locals.
 // +link=component://docs/frontend/typescript.md#sdk-与语法节点
 func TestSyntaxNames(t *testing.T) {

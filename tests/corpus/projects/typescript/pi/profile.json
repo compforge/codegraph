@@ -1,0 +1,9 @@
+{
+  "projects": [
+    {"config": "tsconfig.json", "sourceRoot": "packages/agent/src"},
+    {"config": "tsconfig.json", "sourceRoot": "packages/ai/src"},
+    {"config": "tsconfig.json", "sourceRoot": "packages/schema/src"},
+    {"config": "tsconfig.json", "sourceRoot": "packages/telemetry/src"}
+  ],
+  "workspaces": ["packages/agent", "packages/ai", "packages/schema", "packages/telemetry"]
+}

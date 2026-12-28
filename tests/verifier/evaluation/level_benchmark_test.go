@@ -32,11 +32,11 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 		b.Fatal(err)
 	}
 	profile := repo.file("profile.json")
-	o, docs, _, _, err := loadTypeScriptOracle(ctx, root, profile)
+	o, docs, metadata, err := loadTypeScriptOracle(ctx, root, profile)
 	if err != nil {
 		b.Fatal(err)
 	}
-	_, entries, err := workspaceEntries(root, profile, docs)
+	_, entries, err := workspaceEntries(root, profile, docs, metadata.WorkspacePaths)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -50,10 +50,11 @@ test("source workspace exports resolve natively; excluded files remain inventori
     "tests/ignored.ts": "throw new Error('must not execute')",
     "src/support.d.ts": "declare const support: string;",
     "lib/package.json": JSON.stringify({ name: "@fixture/lib", type: "module", exports: { ".": "./src/index.ts" } }),
-    "lib/tsconfig.json": config,
+    "lib/tsconfig.json": JSON.stringify({compilerOptions: {paths: {lib: ["./src/index.ts"]}}, include: ["src"]}),
     "lib/src/index.ts": "export function work() {}",
   });
   const result = analyze(root, { projects: [...profile.projects, { config: "lib/tsconfig.json", sourceRoot: "lib/src" }], workspaces: ["lib"] });
+  assert.deepEqual(result.workspacePaths, {}); // A package-local alias cannot affect the caller's config.
   const call = occurrences(result.oracle, "calls", "work")[0];
   assert.equal(call.class, "internal");
   assert.equal(result.oracle.declarations[call.target].nameSite.path, "lib/src/index.ts");

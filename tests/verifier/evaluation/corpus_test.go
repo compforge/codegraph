@@ -153,19 +153,22 @@ func TestRepositories(t *testing.T) {
 				t.Fatal(err)
 			}
 			inputs := oracleInputs{Language: repo.Language, SourceRoot: repo.SourceRoot, ConfigDir: repo.file("")}
-			o, docs, inventory, version, err := inputs.load(ctx, root)
-			if version != "" {
-				r.Evaluator.Toolchain += "; " + version
+			o, docs, metadata, err := inputs.load(ctx, root)
+			if metadata.Toolchain != "" {
+				r.Evaluator.Toolchain += "; " + metadata.Toolchain
 			}
-			var entries map[string]string
+			var entries map[string]workspaceEntry
 			if err == nil && repo.Language == "typescript" {
-				o.Workspaces, entries, err = workspaceEntries(root, repo.file("profile.json"), docs)
+				o.Workspaces, entries, err = workspaceEntries(root, repo.file("profile.json"), docs, metadata.WorkspacePaths)
+				if len(metadata.WorkspacePaths) > 0 {
+					r.Input.Profile += "; shared tsconfig paths"
+				}
 			}
 			if err != nil {
 				r.Error = err.Error()
 				t.Fatal(err)
 			}
-			r.Input.Files, r.Documents = inventory, len(docs)
+			r.Input.Files, r.Documents = metadata.Files, len(docs)
 			r.OracleDiagnostics = len(o.Diagnostics)
 			writeJSON(t, filepath.Join(dir, "oracle.json"), o)
 			var a observed
@@ -247,7 +250,7 @@ func corpusOptions(module string) cg.Options {
 	return cg.Options{ModulePath: module, MaxDocuments: 2000, MaxNodes: 250000, MaxRelations: 500000, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
 }
 
-func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string, docs []cg.Document, entries map[string]string) (observed, *evaluation, *projectionReport, error) {
+func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string, docs []cg.Document, entries map[string]workspaceEntry) (observed, *evaluation, *projectionReport, error) {
 	opts := corpusOptions(o.Module)
 	b, err := cg.NewBuilder(snapshot, opts)
 	if err != nil {

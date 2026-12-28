@@ -215,9 +215,9 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 不同作用域的同名接口仍然独立。查找 `v.title` 时先查所有声明的直接成员，再沿基类查找，
 因此一段声明里的直接属性可以遮蔽另一段引入的继承属性。
 
-TypeScript 类方法的重载签名和唯一实现也共用一个符号。[前端](../../internal/frontend/ecmascript/syntax.go)把实现放在声明组首位，签名按源码顺序跟在后面。
+TypeScript 函数和类方法的重载签名和唯一实现也共用一个符号。[前端](../../internal/frontend/ecmascript/syntax.go)把实现放在声明组首位，签名按源码顺序跟在后面。
 每个签名仍保留自己的源码范围、参数作用域和类型依赖。[成员查找](../../internal/ir/hierarchy.go)和按方法名查找候选时只使用实现。
-这种锚点约定仅用于方法组，合并接口的各段声明仍各自提供成员。
+[普通函数](../../tests/cases/testdata/typescript/calls/function-overloads/)在词法作用域和模块导出中只绑定实现。合并接口的各段声明仍各自提供成员。
 
 在每个查找空间内，绑定按逻辑目标判定歧义，导入项、导出项等独立实体沿用各自的 Ref。
 到达同一 Ref 的多条路径取最强证据。不同声明分别保留置信度和预算开销，共用符号不会补强较弱的路径。

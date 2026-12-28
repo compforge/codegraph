@@ -19,18 +19,25 @@ type oracleInputs struct {
 	ModuleRoots []string
 }
 
-func (in oracleInputs) load(ctx context.Context, root string) (*oracle.Snapshot, []cg.Document, []oracle.InputFile, string, error) {
+// Project metadata is independent of the reference compiler's symbol bindings.
+type inputMetadata struct {
+	Files          []oracle.InputFile `json:"inputs"`
+	Toolchain      string             `json:"toolchain"`
+	WorkspacePaths map[string]string  `json:"workspacePaths"`
+}
+
+func (in oracleInputs) load(ctx context.Context, root string) (*oracle.Snapshot, []cg.Document, inputMetadata, error) {
 	switch in.Language {
 	case "go":
 		o, docs, files, err := oracle.LoadGo(ctx, root, in.ModuleRoots...)
-		return o, docs, files, "", err
+		return o, docs, inputMetadata{Files: files}, err
 	case "python":
 		o, docs, files, version, err := loadPythonOracle(ctx, root, in.SourceRoot, filepath.Join(in.ConfigDir, "bindings.json"))
-		return o, docs, files, "CPython " + version, err
+		return o, docs, inputMetadata{Files: files, Toolchain: "CPython " + version}, err
 	case "javascript", "typescript":
 		return loadTypeScriptOracle(ctx, root, filepath.Join(in.ConfigDir, "profile.json"))
 	default:
-		return nil, nil, nil, "", fmt.Errorf("unsupported oracle language %q", in.Language)
+		return nil, nil, inputMetadata{}, fmt.Errorf("unsupported oracle language %q", in.Language)
 	}
 }
 

@@ -13,8 +13,15 @@ import (
 	cg "github.com/compforge/codegraph"
 )
 
-// +spec=Only unconditional root exports of named source workspaces supply module targets. Compiler-bound symbols never enter the graph.
-func workspaceEntries(root, profile string, docs []cg.Document) (map[string]string, map[string]string, error) {
+type workspaceEntry struct {
+	Path  string
+	Basis string
+}
+
+// +spec=Only admitted files owned by the named workspace can supply an entry.
+// An explicit tsconfig path takes precedence over the package's published entry.
+// +link=component://docs/verifier/typescript.md#输入与独立参照
+func workspaceEntries(root, profile string, docs []cg.Document, paths map[string]string) (map[string]string, map[string]workspaceEntry, error) {
 	var config struct{ Workspaces []string }
 	data, err := os.ReadFile(profile)
 	if err != nil {
@@ -24,7 +31,7 @@ func workspaceEntries(root, profile string, docs []cg.Document) (map[string]stri
 		return nil, nil, err
 	}
 	owners := map[string]string{}
-	entries := map[string]string{}
+	entries := map[string]workspaceEntry{}
 	for _, dir := range config.Workspaces {
 		if !fs.ValidPath(dir) {
 			return nil, nil, fmt.Errorf("invalid workspace %q", dir)
@@ -35,6 +42,7 @@ func workspaceEntries(root, profile string, docs []cg.Document) (map[string]stri
 			}
 		}
 	}
+	seen := map[string]bool{}
 	for _, dir := range config.Workspaces {
 		var pkg struct {
 			Name    string
@@ -47,6 +55,21 @@ func workspaceEntries(root, profile string, docs []cg.Document) (map[string]stri
 		if err = json.Unmarshal(data, &pkg); err != nil {
 			return nil, nil, err
 		}
+		if pkg.Name == "" {
+			continue
+		}
+		if seen[pkg.Name] {
+			return nil, nil, fmt.Errorf("duplicate workspace package %q", pkg.Name)
+		}
+		seen[pkg.Name] = true
+		for name, file := range paths {
+			if (name == pkg.Name || strings.HasPrefix(name, pkg.Name+"/")) && owners[file] == dir {
+				entries[name] = workspaceEntry{Path: file, Basis: "tsconfig_paths"}
+			}
+		}
+		if _, ok := paths[pkg.Name]; ok {
+			continue
+		}
 		exp := pkg.Exports
 		if obj, ok := exp.(map[string]any); ok {
 			exp = obj["."]
@@ -56,22 +79,19 @@ func workspaceEntries(root, profile string, docs []cg.Document) (map[string]stri
 			continue
 		}
 		target := path.Join(dir, file)
-		if pkg.Name != "" && owners[target] == dir {
-			if _, exists := entries[pkg.Name]; exists {
-				return nil, nil, fmt.Errorf("duplicate workspace package %q", pkg.Name)
-			}
-			entries[pkg.Name] = target
+		if owners[target] == dir {
+			entries[pkg.Name] = workspaceEntry{Path: target, Basis: "workspace_manifest"}
 		}
 	}
 	return owners, entries, nil
 }
 
-func workspaceResolution(entries map[string]string, facts []cg.Facts) []cg.ImportResolution {
+func workspaceResolution(entries map[string]workspaceEntry, facts []cg.Facts) []cg.ImportResolution {
 	var rc []cg.ImportResolution
 	for _, f := range facts {
 		for _, imp := range f.Imports {
-			if target := entries[imp.Path]; target != "" && !imp.Dynamic {
-				rc = append(rc, cg.ImportResolution{Document: f.Path, Import: imp, Targets: []string{target}, Confidence: cg.Exact, Basis: "workspace_manifest"})
+			if target, ok := entries[imp.Path]; ok && !imp.Dynamic {
+				rc = append(rc, cg.ImportResolution{Document: f.Path, Import: imp, Targets: []string{target.Path}, Confidence: cg.Exact, Basis: target.Basis})
 			}
 		}
 	}
@@ -99,8 +119,8 @@ func TestWorkspaceResolution(t *testing.T) {
 		"external/package.json": `{"name":"external","exports":{".":{"import":"./index.ts"}}}`,
 	})
 	docs := []cg.Document{{Path: "app/src.ts", Content: []byte(`import {go as run} from "lib"; export function use(){ run() }`)}, {Path: "app/lib/index.ts", Content: []byte(`export function go(){}`)}, {Path: "external/index.ts", Content: []byte(`export const x=1`)}}
-	owners, entries, err := workspaceEntries(root, path.Join(root, "profile.json"), docs)
-	if err != nil || owners["app/lib/index.ts"] != "app/lib" || len(entries) != 2 || entries["lib"] != "app/lib/index.ts" {
+	owners, entries, err := workspaceEntries(root, path.Join(root, "profile.json"), docs, nil)
+	if err != nil || owners["app/lib/index.ts"] != "app/lib" || len(entries) != 2 || entries["lib"].Path != "app/lib/index.ts" {
 		t.Fatal(err, owners, entries)
 	}
 	ctx := context.Background()
@@ -118,5 +138,39 @@ func TestWorkspaceResolution(t *testing.T) {
 	}
 	if len(crossFileRelations(a.Nodes, a.Relations)) != 0 || len(crossFileRelations(b.Nodes, b.Relations)) == 0 {
 		t.Fatal("expected dependency through explicit workspace entry only")
+	}
+}
+
+// +case=One shared config supplies literal source paths for the named package
+// and subpaths. Only submitted files inside that workspace can be targets.
+// +link=component://docs/verifier/typescript.md#输入与独立参照
+func TestSharedWorkspacePaths(t *testing.T) {
+	root := fixtureRoot(t, map[string]string{
+		"profile.json": `{"workspaces":["app","lib"],"projects":[
+			{"config":"tsconfig.json","sourceRoot":"app/src"},
+			{"config":"tsconfig.json","sourceRoot":"lib/src"}]}`,
+		"base.json": `{"compilerOptions":{"target":"ES2024","erasableSyntaxOnly":true,"paths":{
+			"lib":["./lib/src/index.ts"],"lib/util":["./lib/src/util.ts"],
+			"lib/*":["./lib/src/*"],"lib/test":["./lib/test.ts"],
+			"lib/fallback":["./missing.ts","./lib/src/util.ts"],
+			"lib/other":["./app/src/main.ts"]}}}`,
+		"tsconfig.json":    `{"extends":"./base.json","include":["app","lib"]}`,
+		"app/package.json": `{"name":"app"}`,
+		"app/src/main.ts":  `import { run } from "lib"; import { add } from "lib/util"; export const result = run() + add()`,
+		"lib/package.json": `{"name":"lib","exports":{".":{"import":"./dist/index.js"}}}`,
+		"lib/src/index.ts": `export function run() { return 1 }`,
+		"lib/src/util.ts":  `export function add() { return 2 }`,
+		"lib/test.ts":      `export const ignored = 1`,
+	})
+	profile := path.Join(root, "profile.json")
+	_, docs, meta, err := loadTypeScriptOracle(t.Context(), root, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, entries, err := workspaceEntries(root, profile, docs, meta.WorkspacePaths)
+	if err != nil || len(docs) != 3 || len(entries) != 2 ||
+		entries["lib"] != (workspaceEntry{"lib/src/index.ts", "tsconfig_paths"}) ||
+		entries["lib/util"] != (workspaceEntry{"lib/src/util.ts", "tsconfig_paths"}) {
+		t.Fatalf("documents=%d entries=%v err=%v", len(docs), entries, err)
 	}
 }

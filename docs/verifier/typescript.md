@@ -8,6 +8,11 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 [控制语句绑定复测](../../tests/corpus/history/typescript/control-bindings.md)，剩余声明缺口的修复见
 [生成器与私有方法声明复测](../../tests/corpus/history/typescript/callable-declarations.md)。
 
+第二个语料 [Pi](../../tests/corpus/projects/typescript/pi/project.toml) 使用一个根配置关联多个源码目录。
+[评测范围](../../tests/corpus/projects/typescript/pi/profile.json)包括 agent、ai、schema 和 telemetry 四个包。
+它们通过包名和子路径相互引用，发布入口可能指向尚未构建的 `dist`。
+[首次测量](../../tests/corpus/history/typescript/pi.md)比较了提供源码路径前后的依赖覆盖。
+
 ## 成员目标
 
 内联类型导入修复前后的跨文件命中与多声明候选核对见[属性复测](../../tests/corpus/history/typescript/inline-type-imports.md)。
@@ -22,20 +27,25 @@ Agent SDK 和示例插件，覆盖跨 workspace 导入、类型与值引用、�
 
 ## 输入与独立参照
 
-参照使用官方 TypeScript 5.6.3 Compiler API，版本及 npm 完整性摘要由独立 package-lock 固定，
-不调用 CodeGraph 的解析与绑定实现。每个项目读取原始 tsconfig，分别建立 Program；
+参照使用官方 TypeScript 5.9.3 Compiler API，版本及 npm 完整性摘要由独立 package-lock 固定，
+不调用 CodeGraph 的解析与绑定实现。每份原始 tsconfig 建立一个 Program，使用同一配置的多个源码根共享该 Program。
 只将配置包含且位于指定 sourceRoot 下的源码传给 CodeGraph。文件清单保留摘要与排除原因，
 `.d.ts` 作为编译器支持材料，不作为图输入。源码 package.json 的 workspace 名称链接到临时快照中，
 模块 exports、路径和条件由 TypeScript 自己解析。
 
-CodeGraph 对同一批已提取材料构图两次。纯源码对照组不提供模块候选，主评测从 profile 列出的
-workspace 读取 `package.json`，只将包名和明确指向已纳入源码的无条件根入口（`exports` 字符串
-或 `exports["."]` 字符串）通过 `Options.Imports` 提供给构图及裁剪评测。子路径与条件导出不作猜测。
-这一步不读取编译器的绑定答案，生产库仍由调用方提供工程上下文。
+纯源码对照组不提供模块候选。主评测通过 `Options.Imports` 补充两类入口，使用同一批提取结果重新构图。
+
+- 从 workspace 的 `package.json` 读取包名和无条件根入口，即 `exports` 字符串或 `exports["."]` 字符串。
+- 所有源码根共用一份 tsconfig 时，读取其 `compilerOptions.paths`，允许包名和包子路径。
+  只接受单一、无通配符、直接指向已纳入源码的映射。文件必须归属该包。这样的显式入口优先于发布入口。
+  多份配置中的局部别名、候选列表、动态导入和条件导出都不据此推测。
+
+例如 Pi 的 `@earendil-works/pi-ai` 由根配置映射到 `packages/ai/src/index.ts`。
+这份上下文只来自配置，验证器在创建 checker 前提取路径，不向 CodeGraph 传递参照解析出的符号或调用目标。
 [依赖覆盖](corpus.md#依赖覆盖)在主评测和 `source_only/` 对照中分别计分。
 `graph.json` 保存主评测图，重评时只使用保留的图。
 
-这是**源码限定 profile**：不安装 Doctor 的第三方依赖、不运行其脚本、测试或业务代码。
+评测只读取源码和配置，不安装目标仓库的第三方依赖，也不执行其脚本、测试或业务代码。
 缺少外部类型信息可能影响推断。语义诊断完整记录在 oracle.json；只有已加载且能唯一定位的源码
 声明才进入内部目标评分，不能解析或存在多个声明的绑定保留 unknown 原因，不猜测答案。
 原始配置或语法解析失败则直接使评测失败，不生成空参照。
@@ -110,13 +120,14 @@ Doctor 固定在 `2c6dd6edaf04`，共 578 个源码文件。用同一版参照�
 ```sh
 make setup-typescript-corpus
 make test-typescript-corpus
+make test-corpus CORPUS=pi
 make test-typescript-corpus \
   CORPUS_BASELINE_DIR=/path/to/reviewed-report \
   CORPUS_REPORT_DIR=/path/to/new-report
 ```
 
-默认产物为 `.corpus-results/doctor/{summary.md,report.json,oracle.json,graph.json}`。
-`make test-corpus` 评测项目清单中的所有仓库；`make test` 只跑本地参照器和库契约，不下载 Doctor。
+默认报告分别写入 `.corpus-results/doctor/` 和 `.corpus-results/pi/`，包含 `summary.md`、`report.json`、`oracle.json` 和 `graph.json`。
+`make test-corpus` 评测项目清单中的所有仓库；`make test` 只跑本地参照器和库契约，不下载真实项目。
 `make test-corpus NODE=/path/to/node` 可指定参照器的 Node。
 
 参照契约覆盖别名、重导出、workspace exports、简写属性、UTF-8 位置、构造函数、计算属性、

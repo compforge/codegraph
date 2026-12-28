@@ -5,7 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-const pinnedVersion = "5.6.3";
+const pinnedVersion = "5.9.3";
 const key = (s) => `${s.path}:${s.start}:${s.end}`;
 const sourceExtension = /\.(?:ts|tsx|mts|cts)$/;
 const declarationExtension = /\.d\.(?:ts|mts|cts)$/;
@@ -116,11 +116,19 @@ export function analyze(root, profile) {
   for (const file of sourceFiles) hashInput(file, declarationExtension.test(file) ? "declaration_support" : "outside_source_roots");
   for (const file of walk(root)) if (["package.json", "tsconfig.json"].includes(path.basename(file))) hashInput(file, "configuration");
   const programs = [];
+  const workspacePaths = new Map();
   const diagnostics = [];
-  for (const project of profile.projects) {
-    const config = path.resolve(root, project.config);
-    const sourceRoot = path.resolve(root, project.sourceRoot);
-    if (!within(root, config) || !within(root, sourceRoot)) throw new Error("project escapes root");
+  // A monorepo can use one compiler configuration for several source roots.
+  const projects = new Map();
+  for (const { config, sourceRoot } of profile.projects) {
+    const file = path.resolve(root, config);
+    const dir = path.resolve(root, sourceRoot);
+    if (!within(root, file) || !within(root, dir)) throw new Error("project escapes root");
+    if (!projects.has(file)) projects.set(file, []);
+    projects.get(file).push(dir);
+  }
+  for (const [config, roots] of projects) {
+    const projectConfig = slash(path.relative(root, config));
     const read = (name) => {
       if (fs.existsSync(name) && within(root, name) && name.endsWith(".json")) hashInput(name, "configuration");
       return within(root, name) ? ts.sys.readFile(name) : undefined;
@@ -130,11 +138,25 @@ export function analyze(root, profile) {
     const parsed = ts.parseJsonConfigFileContent(configFile.config, { ...ts.sys, readFile: read }, path.dirname(config));
     if (parsed.errors.length) throw new Error(ts.formatDiagnosticsWithColorAndContext(parsed.errors, { getCanonicalFileName: (n) => n, getCurrentDirectory: () => root, getNewLine: () => "\n" }));
     const allowed = new Set(parsed.fileNames.map((f) => path.resolve(f)));
-    const names = sourceFiles.filter((f) => within(sourceRoot, f) && !declarationExtension.test(f) && allowed.has(f));
-    if (!names.length) throw new Error(`no source files in ${project.sourceRoot}`);
+    const names = roots.flatMap((dir) => {
+      const files = sourceFiles.filter((f) => within(dir, f) && !declarationExtension.test(f) && allowed.has(f));
+      if (!files.length) throw new Error(`no source files in ${slash(path.relative(root, dir))}`);
+      return files;
+    });
     for (const name of names) {
       if (included.has(name)) throw new Error(`overlapping project input: ${name}`);
       included.add(name); hashInput(name, "included");
+    }
+    // +spec=Only a shared config can supply repository-wide path mappings.
+    // Read literal paths before creating the checker. Never use its resolutions.
+    // +link=component://docs/verifier/typescript.md#输入与独立参照
+    if (projects.size === 1 && profile.workspaces?.length) {
+      const { paths, baseUrl, pathsBasePath } = parsed.options;
+      for (const [name, targets] of Object.entries(paths ?? {})) {
+        if (name.includes("*") || targets.length !== 1 || targets[0].includes("*")) continue;
+        const file = path.resolve(baseUrl ?? pathsBasePath ?? path.dirname(config), targets[0]);
+        if (included.has(file)) workspacePaths.set(name, slash(path.relative(root, file)));
+      }
     }
     const host = ts.createCompilerHost(parsed.options);
     // Ignore unrelated ambient packages in parent directories and on the host.
@@ -144,8 +166,8 @@ export function analyze(root, profile) {
     host.readFile = (name) => within(root, name) || within(compilerLib, name) ? originalRead(name) : undefined;
     host.fileExists = (name) => (within(root, name) || within(compilerLib, name)) && ts.sys.fileExists(name);
     const program = ts.createProgram({ rootNames: [...names, ...parsed.fileNames.filter((f) => declarationExtension.test(f))], options: { ...parsed.options, noEmit: true }, host });
-    if (program.getSyntacticDiagnostics().length) throw new Error(`TypeScript syntax diagnostics in ${project.config}: ${program.getSyntacticDiagnostics().map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")).join("; ")}`);
-    programs.push({ program, names, checker: program.getTypeChecker(), config: project.config });
+    if (program.getSyntacticDiagnostics().length) throw new Error(`TypeScript syntax diagnostics in ${projectConfig}: ${program.getSyntacticDiagnostics().map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")).join("; ")}`);
+    programs.push({ program, names, checker: program.getTypeChecker(), config: projectConfig });
   }
   const byteTables = new Map();
   const site = (sf, start, end) => {
@@ -297,7 +319,7 @@ export function analyze(root, profile) {
       visit(sf);
     }
   }
-  return { oracle, inputs: [...inputs.values()].sort((a, b) => a.path.localeCompare(b.path)), toolchain: `Node ${process.version}; TypeScript ${ts.version}`, diagnostics };
+  return { oracle, workspacePaths: Object.fromEntries(workspacePaths), inputs: [...inputs.values()].sort((a, b) => a.path.localeCompare(b.path)), toolchain: `Node ${process.version}; TypeScript ${ts.version}`, diagnostics };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

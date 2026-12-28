@@ -44,8 +44,8 @@ func (m *moduleSyntax) projectModule(f *Facts) {
 			}
 		case ast.KindInterfaceDeclaration:
 			interfaces = append(interfaces, n)
-		case ast.KindMethodDeclaration:
-			if n.Body() == nil && ast.IsClassLike(n.Parent) {
+		case ast.KindFunctionDeclaration, ast.KindMethodDeclaration:
+			if n.Body() == nil && n.Name() != nil && (ast.IsFunctionDeclaration(n) || ast.IsClassLike(n.Parent)) {
 				signatures = append(signatures, n)
 			}
 		case ast.KindModuleDeclaration:
@@ -88,7 +88,7 @@ func (m *moduleSyntax) mergeInterfaces(f *Facts, nodes []*ast.Node) {
 	}
 }
 
-// +spec=Anchor a method group at its implementation. Each overload
+// +spec=Anchor an overload group at its implementation. Each overload
 // retains its own declaration, scope, and source dependencies.
 // +link=component://docs/ir/README.md#声明与符号身份
 func (m *moduleSyntax) groupOverloads(f *Facts, signatures []*ast.Node) {
