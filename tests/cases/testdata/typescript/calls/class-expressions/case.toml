@@ -1,0 +1,26 @@
+description = "Keep the variable, anonymous class and explicit constructor distinct"
+
+[[symbols]]
+name = "src/main.ts#Box"
+kind = "Variable"
+
+[[symbols]]
+name = "src/main.ts#Box.class"
+kind = "Class"
+
+[[symbols]]
+name = "src/main.ts#Box.class.constructor"
+kind = "Constructor"
+
+[[symbols]]
+name = "src/main.ts#Box.class.value"
+kind = "Field"
+
+[[relations]]
+source = "src/main.ts#Box.class.constructor"
+kind = "calls"
+expression = "track(value)"
+targets = ["src/main.ts#track"]
+
+[oracle]
+calls = 1

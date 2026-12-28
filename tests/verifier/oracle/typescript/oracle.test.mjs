@@ -92,6 +92,19 @@ test("constructors and computed names remain in the independent declaration inve
   assert.ok(declarations.some((d) => d.name === "value" && d.reason === "parameter"));
 });
 
+test("class expressions keep their own declaration sites apart from the variable", (t) => {
+  const source = "const A = class /* name */ { constructor() {} }; const B = class Inner {};";
+  const root = fixture(t, { "tsconfig.json": config, "src/main.ts": source });
+  const { oracle } = analyze(root, profile);
+  const declarations = Object.values(oracle.declarations);
+  const classes = declarations.filter((d) => d.kind === "Class" && d.supported);
+  assert.deepEqual(classes.map((d) => d.name), ["class", "Inner"]);
+  assert.equal(classes[0].nameSite.start, source.indexOf("class"));
+  assert.equal(classes[0].nameSite.end, source.indexOf("class") + "class".length);
+  assert.equal(source.slice(classes[0].span.start, classes[0].span.end), "class /* name */ { constructor() {} }");
+  assert.deepEqual(declarations.filter((d) => d.kind === "Variable").map((d) => d.name), ["A", "B"]);
+});
+
 test("new names the class and invokes its own constructor implementation", (t) => {
   const root = fixture(t, {
     "tsconfig.json": config,

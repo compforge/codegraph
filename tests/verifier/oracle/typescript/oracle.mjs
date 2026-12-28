@@ -56,7 +56,7 @@ function literalAnchor(node, sf) {
 
 function declarationShape(node) {
   if (ts.isFunctionDeclaration(node)) return ["Function", !!node.body, "overload_or_ambient"];
-  if (ts.isClassDeclaration(node)) return ["Class", true, ""];
+  if (ts.isClassLike(node)) return ["Class", true, ""];
   if (ts.isInterfaceDeclaration(node)) return ["Interface", true, ""];
   if (ts.isTypeAliasDeclaration(node)) return ["TypeAlias", true, ""];
   if (ts.isEnumDeclaration(node)) return ["Enum", true, ""];
@@ -75,11 +75,14 @@ function declarationShape(node) {
   if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name) &&
       (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) return ["Property", true, ""];
   if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) return ["Property", false, "object_property"];
-  if (ts.isFunctionExpression(node) || ts.isClassExpression(node)) return ["ExpressionName", false, "expression_name"];
+  if (ts.isFunctionExpression(node)) return ["ExpressionName", false, "expression_name"];
   return null;
 }
 
 function declarationToken(node, sf) {
+  if (ts.isClassExpression(node) && !node.name) {
+    return node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ClassKeyword);
+  }
   return ts.isConstructorDeclaration(node)
     ? node.getChildren(sf).find((child) => child.kind === ts.SyntaxKind.ConstructorKeyword || ts.isStringLiteral(child))
     : node.name;

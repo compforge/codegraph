@@ -34,6 +34,9 @@ SDK 在当前程序内选择声明。CodeGraph 还要记录导入途经的文件
 3. [值流提取](../../internal/frontend/ecmascript/flow.go)记录表达式的输入，保留函数值经过局部变量或对象属性的路径。
    例如 `obj.send = replacement` 之后再执行 `obj.send()`，属性声明可以解释属性名，调用目标还取决于能到达该位置的写入。
 
+[类表达式](../../tests/cases/testdata/javascript/calls/class-expressions/)与 TypeScript 共用[构造器提取规则](typescript.md#构造器)。
+例如 `const Box = class { constructor() { track() } }` 中，调用 `track` 的是 `Box.class.constructor`。
+
 ## 动态键与函数值
 
 ```js

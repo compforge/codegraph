@@ -1058,6 +1058,12 @@ JS / TS / TSX 的方法调用与属性读取共用接收者范围。项目 check
 JS、TS 和 TSX 共用构造器提取逻辑。SDK 的 `ConstructorDeclaration` 有实现体时，
 以 `constructor` 关键字定位 `Constructor`，签名保留访问修饰符和参数。
 类通过 `contains` 和 `encloses` 关联构造器，构造器持有函数体中的调用。
+
+[匿名类表达式](../../tests/cases/testdata/typescript/calls/class-expressions/)以 `class` 关键字定位类声明。
+在 `const Box = class extends Base { ... }` 中，`Box` 绑定变量，`Box.class` 持有继承关系和成员。
+显式构造器的限定名是 `Box.class.constructor`。同一作用域中的多个匿名类按源码位置区分。
+具名表达式 `const Box = class Inner { ... }` 的 `Inner` 只在类内部可见。
+
 `constructor(readonly value: string)` 同时引入局部参数和类字段。裸名 `value` 在参数作用域绑定，
 `this.value` 指向 `Box.value`。无实现体的重载签名和环境声明不单独发布构造器节点。
 
