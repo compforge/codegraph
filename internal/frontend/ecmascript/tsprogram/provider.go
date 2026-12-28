@@ -18,7 +18,6 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 
-	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -151,8 +150,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		pending.Projections = maps.Clone(batch.Projections)
 		batch = &pending
 	}
-	batch.ReadDeclarations = make(map[pkg.MemberSite]pkg.Location)
-	batch.Results = make(map[pkg.MemberSite][]pkg.ReceiverType)
+	batch.Evidence = make(map[pkg.MemberSite]MemberEvidence)
 	positions := map[pkg.Location]*ast.Node{}
 	ends := map[string]map[int]bool{}
 	for _, site := range sites {
@@ -300,7 +298,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 						return true
 					} else if len(proofs) > 0 {
 						checked = append(checked, match)
-						batch.Results[site] = proofs
+						batch.Evidence[site] = MemberEvidence{PropertyOrigins: proofs}
 					} else if match.optional {
 						checked = append(checked, match)
 					}
@@ -314,13 +312,13 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		}
 		for _, match := range checked {
 			propertyRead := batch.PropertyUses[match.site] == pkg.Reads &&
-				(out[match.site].Member.Path != "" || len(batch.Results[match.site]) > 0)
+				(out[match.site].Member.Path != "" || len(batch.Evidence[match.site].PropertyOrigins) > 0)
 			if ok, err := flow.acceptsFlow(ctx, c, match.recv, propertyRead); err != nil {
 				return nil, err
 			} else if !ok {
 				delete(out, match.site)
 				delete(batch.Missing, match.site)
-				delete(batch.Results, match.site)
+				delete(batch.Evidence, match.site)
 				continue
 			}
 			if unmatched[match.site] {
@@ -374,125 +372,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		if recv == nil {
 			continue
 		}
-		// Flow supplies the concrete values. Only the checker at this
-		// read can exclude a missing property on another branch.
-		if slices.ContainsFunc(batch.Projections[site], func(p Projection) bool { return p.RequirePresent }) {
-			if err := batch.charge(); err != nil {
-				return nil, err
-			}
-			if !presentRead(c, recv) {
-				continue
-			}
-			if ok, err := flow.acceptsFlow(ctx, c, recv, false); err != nil {
-				return nil, err
-			} else if !ok {
-				continue
-			}
-		}
-		inputs := batch.Projections[site]
-		if len(inputs) > 0 && inputs[0].Property == "get" && inputs[0].Call && ast.IsCallExpression(recv) && len(recv.Arguments()) == 1 {
-			if err := batch.charge(); err != nil {
-				return nil, err
-			}
-			choice := mapBranches(c, recv)
-			if choice == nil || len(inputs) != 2 || !inputs[1].Call || inputs[1].Property != "get" || positions[inputs[0].Operand] != choice.WhenTrue || positions[inputs[1].Operand] != choice.WhenFalse {
-				continue
-			}
-		}
-		var read *projectedRead
-		use := batch.PropertyUses[site]
-		if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && ast.IsIdentifier(recv)) {
-			read = &projectedRead{}
-			id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
-			if ast.IsIdentifier(id) {
-				if ok, err := flow.acceptsFlow(ctx, c, id, true); err != nil {
-					return nil, err
-				} else if ok {
-					read.narrowed = c.GetTypeAtLocation(id)
-				}
-			}
-		}
-		local := annotatedLocal(c, recv)
-		var all []pkg.ReceiverType
-		for _, input := range inputs {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if err := batch.charge(); err != nil {
-				return nil, err
-			}
-			operand := positions[input.Operand]
-			if operand == nil {
-				all = nil
-				break
-			}
-			if valid, err := flow.acceptsFlow(ctx, c, operand, false); err != nil {
-				return nil, err
-			} else if !valid {
-				all = nil
-				break
-			}
-			proof, ok := origins.project(ctx, c, site.Name, read, recv, operand, input)
-			instance := ast.IsIdentifier(recv) && ast.IsNewExpression(ast.SkipParentheses(operand)) && input.Property == "" && !input.Call && !input.MapCallback && !input.ArrayElement
-			if !ok || (instance || local != nil && len(batch.Projections[site]) > 1) && !origins.assignedInstance(ctx, c, recv, local, operand, proof) {
-				all = nil
-				break
-			}
-			if input.Return && len(batch.Projections[site]) == 1 && batch.Expressions != nil {
-				if err := batch.recordReturn(ctx, c, origins, site, operand, input, proof); err != nil {
-					return nil, err
-				}
-			}
-			all = append(all, proof)
-		}
-		if len(all) > 0 {
-			if read != nil {
-				member := all[0].Member
-				agree := !slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool { return p.Member != member })
-				switch {
-				case use == ir.CallTargetUse && read.requireAgreement:
-					if !agree || !read.matchesSignature(c, site.Name, member) {
-						continue
-					}
-					batch.ReadDeclarations[site] = member
-				case use == pkg.Reads && !agree:
-					if field := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); field.Path != "" {
-						batch.ReadDeclarations[site] = field
-					} else if read.requireAgreement {
-						continue
-					}
-				}
-			}
-			if inputs[0].Factory.Path != "" {
-				if ok, err := batch.returnedField(ctx, c, origins, site, recv, positions, all); err != nil {
-					return nil, err
-				} else if !ok {
-					continue
-				}
-			}
-			batch.Results[site] = all
-		} else {
-			var proof pkg.ReceiverType
-			var ok bool
-			var err error
-			switch {
-			case ast.IsIdentifier(recv):
-				proof, ok, err = flow.narrowedField(ctx, c, site, recv, inputs, positions)
-			case use == pkg.Reads && ast.IsAccessExpression(recv):
-				if proof, ok = nestedFieldDeclaration(c, recv, site.Name); ok {
-					ok, err = flow.declaredSlot(ctx, c, recv, inputs, positions)
-				}
-			}
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				delete(batch.Projections, site)
-				batch.Results[site] = []pkg.ReceiverType{proof}
-				continue
-			}
-		}
-		if err := batch.arrayLoad(ctx, c, site, recv, positions); err != nil {
+		if err := flow.resolveProjection(ctx, c, origins, site, recv, positions); err != nil {
 			return nil, err
 		}
 	}

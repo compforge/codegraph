@@ -150,6 +150,20 @@ Compiler Pipeline 负责跨编译单元同步。语言适配器通过 [extension
 
 ### 分析能力如何演进
 
+Compiler 的长期价值体现在两方面。
+
+1. **接入下一门语言、支持下一个特性时，需要新写的分析代码越来越少。** 共享 IR 表达声明、值的来源和使用位置，
+   Pipeline 复用名称绑定、控制流与值传播。Frontend 把语言特有的事实和判断规则接入这些分析。
+   如果每门语言都要重写同一种传播算法，先检查 IR 缺了什么事实、Pipeline 缺了哪个求解步骤。
+   如果差异只在语言怎样判定类型关系，就把判断留给语言扩展。
+2. **每个真实项目都能留下可独立阅读的语言正反例。** 从 [corpus](../verifier/corpus.md) 中抽出触发问题的语法和依赖关系，
+   去掉业务概念，放到 [cases](../verifier/cases.md#添加案例)。只改变一个关键条件，展示何时应当建立依赖、
+   何时应当换目标或停止推导。随着项目增加，这套示例也记录了各语言的能力和分析边界。
+
+以[实例字段中的方法](../../tests/cases/testdata/typescript/calls/instance-fields/)为例。Frontend 识别方法内的
+`this` 和箭头函数捕获的实例，Compiler 沿用[到达定义](analysis.md#属性中的函数值)追踪写入。
+同一实例的方法被覆盖后，调用指向新函数。若调用前换成了新实例，原先的覆盖就不能决定这次调用。
+
 **越基础、获取成本越低的语义事实，越应优先建立。** 事实之间的依赖决定哪些分析可以先做。
 在前提已经满足的分析中，优先使用成本低、可复用的证据。只有这些证据还不足以回答当前问题时，才继续投入推导。
 
@@ -249,7 +263,7 @@ TypeScript 可以借此推导 `item.save()` 的接收者类型，Python 可以�
 
 [TypeScript 的数组流分析](https://github.com/microsoft/TypeScript/blob/936387e23bdb49cda89ab1bd81b8e04b2a7eb077/tsc/internal/checker/flow.go#L1410-L1440)
 根据调用和数字下标写入更新元素类型。[TypeScript 适配器](../../internal/frontend/ecmascript/adapter.go)
-查询 checker 选中的声明。共享层不会再次求解属性写入或数组更新。
+查询 checker 选中的声明。共享层沿 IR 中的值流判断哪些写入能够到达调用点。
 [Python](../../internal/frontend/python/adapter.go) 通过到达定义与表达式推导确定接收者。
 [Go](../../internal/frontend/golang/passes.go) 在相同的 Pass 位置使用自己的表达式与成员规则。
 新增语言接入时，可以借鉴 [MLIR 的外部接口模型](https://mlir.llvm.org/docs/Interfaces/#external-models-for-attribute-operation-and-type-interfaces)，

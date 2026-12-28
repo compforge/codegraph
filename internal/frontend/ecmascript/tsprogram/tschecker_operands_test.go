@@ -44,7 +44,7 @@ async function run(flag:boolean,x:ReadonlyMap<string,A>,y:Map<string,B>,z:Map<st
 			}
 			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: pair}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"a.ts": src}}, []pkg.MemberSite{site}, &b)
-			proofs := b.Results[site]
+			proofs := b.Evidence[site].Operands
 			if err != nil || len(got) > 0 || !tc.want && len(proofs) != 0 || tc.want && len(proofs) != 2 {
 				t.Fatal(got, proofs, err)
 			}
@@ -96,7 +96,7 @@ function run(rows:Row[], flag:boolean, custom:Custom){
 			input.Operand = pkg.Location{Path: "app.ts", StartByte: from, EndByte: from + len(tc.value)}
 			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: {input}}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
-			proofs := b.Results[site]
+			proofs := b.Evidence[site].Operands
 			if err != nil || len(got) > 0 || (len(proofs) == 1) != tc.ok || len(proofs) > 1 || tc.ok && proofs[0].Member.StartByte != strings.Index(src, "save") {
 				t.Fatalf("got %v projections %v err %v", got, proofs, err)
 			}
@@ -130,7 +130,7 @@ function read(input: Row | undefined) {
 			operand := pkg.Location{Path: "app.ts", StartByte: start, EndByte: start + 5}
 			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: {{Operand: operand}}}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: pkg.Reads}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
-			proofs := b.Results[site]
+			proofs := b.Evidence[site].Operands
 			if err != nil || len(got) > 0 || (len(proofs) == 1) != tc.want || len(proofs) > 1 || tc.want && proofs[0].Member.StartByte != strings.Index(src, "note") {
 				t.Fatalf("got %v projections %v err %v", got, proofs, err)
 			}
@@ -160,18 +160,18 @@ function read(input: Entry | undefined, change: boolean) {
 		for _, use := range []pkg.RelationKind{pkg.Reads, pkg.Writes, pkg.Calls} {
 			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: use}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
-			proofs := b.Results[site]
+			proofs := b.Evidence[site].Operands
 			if err != nil || len(got) > 0 || use != pkg.Reads && len(proofs) != 0 {
 				t.Fatalf("%s: got %v, projections %v, err %v", use, got, proofs, err)
 			}
 			if use != pkg.Reads {
-				if len(b.ReadDeclarations) != 0 {
+				if b.Evidence[site].ReadDeclaration.Path != "" {
 					t.Fatalf("%s acquired a read declaration", use)
 				}
 				continue
 			}
-			if len(proofs) != 2 || b.ReadDeclarations[site].StartByte != strings.Index(src, "label") {
-				t.Fatalf("expected one field and two operands, got %v %v", b.ReadDeclarations, proofs)
+			if len(proofs) != 2 || b.Evidence[site].ReadDeclaration.StartByte != strings.Index(src, "label") {
+				t.Fatalf("expected one field and two operands, got %v %v", b.Evidence[site].ReadDeclaration, proofs)
 			}
 			for i, input := range inputs {
 				want := strings.Index(src, "label")
@@ -212,12 +212,13 @@ function run(first: Hooks, next: ` + replacement + `, swap: boolean) {
 			if err != nil || len(got) != 0 {
 				t.Fatal(got, err)
 			}
-			member, ok := batch.ReadDeclarations[site]
+			member := batch.Evidence[site].ReadDeclaration
+			ok := member.Path != ""
 			if replacement == "Other" {
-				if ok || len(batch.Results[site]) != 0 {
+				if ok || len(batch.Evidence[site].Operands) != 0 {
 					t.Fatalf("different declarations merged: %v", inputs)
 				}
-			} else if !ok || member.StartByte != strings.Index(src, "start") || len(batch.Results[site]) != 2 {
+			} else if !ok || member.StartByte != strings.Index(src, "start") || len(batch.Evidence[site].Operands) != 2 {
 				t.Fatalf("lost common signature for %v: %v", inputs, member)
 			}
 		}
@@ -253,18 +254,18 @@ function edit(items: Entry[], retry: boolean) {
 	} {
 		batch := Batch{Projections: map[pkg.MemberSite][]Projection{site: tc.inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: ir.ReadWriteUse}}
 		got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{site.Path: src}}, []pkg.MemberSite{site}, &batch)
-		proofs := batch.Results[site]
+		proofs := batch.Evidence[site].PropertyOrigins
 		_, projected := batch.Projections[site]
-		if err != nil || len(got) != 0 {
+		if err != nil || len(got) != 0 || len(batch.Evidence[site].Operands) != 0 || !projected {
 			t.Fatalf("inputs %v: unexpected receiver %v, error %v", tc.inputs, got, err)
 		}
 		if !tc.want {
-			if !projected || len(proofs) != 0 {
+			if len(proofs) != 0 {
 				t.Fatalf("incomplete inputs %v yielded field evidence %v", tc.inputs, proofs)
 			}
 			continue
 		}
-		if projected || len(proofs) != 1 || proofs[0].Member.StartByte != strings.Index(src, "text") {
+		if len(proofs) != 1 || proofs[0].Member.StartByte != strings.Index(src, "text") {
 			t.Fatalf("inputs %v: field proofs %v, projected %t", tc.inputs, proofs, projected)
 		}
 	}

@@ -36,7 +36,7 @@ func (b *Batch) arrayLoad(ctx context.Context, c *checker.Checker, site pkg.Memb
 		if !input.ArrayElement || value == nil || input.Operand.Path != site.Path {
 			return nil
 		}
-		if len(b.Results[site]) == 0 {
+		if len(b.Evidence[site].Operands) == 0 {
 			// Failed member selection alone cannot prove an unknown element.
 			if err := b.charge(); err != nil {
 				return err
@@ -50,7 +50,7 @@ func (b *Batch) arrayLoad(ctx context.Context, c *checker.Checker, site pkg.Memb
 		}
 		sources = append(sources, expressionKey(site.Path, value, ir.ExpressionType))
 	}
-	if len(b.Results[site]) == 0 && !unknown {
+	if len(b.Evidence[site].Operands) == 0 && !unknown {
 		return nil
 	}
 	if b.Arrays == nil {

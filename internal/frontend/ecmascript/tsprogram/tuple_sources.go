@@ -123,7 +123,8 @@ func (b *Batch) projectTuple(ctx context.Context, c *checker.Checker, origins re
 		inputs = append(inputs, Projection{Operand: sourceToken(v.node)})
 		proofs = append(proofs, proof)
 	}
-	b.Projections[site], b.Results[site] = inputs, proofs
+	b.Projections[site] = inputs
+	b.Evidence[site] = MemberEvidence{Operands: proofs}
 	return true, nil
 }
 

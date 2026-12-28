@@ -1,0 +1,13 @@
+description = "Follow a method write through an alias only when its value is known"
+
+[[relations]]
+source = "src/main.js#Box.known"
+kind = "calls"
+expression = "this.#item.run()"
+targets = ["src/main.js#replacement"]
+
+[[relations]]
+source = "src/main.js#Box.unknown"
+kind = "calls"
+expression = "this.#item.run()"
+targets = []

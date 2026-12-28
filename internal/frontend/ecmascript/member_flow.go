@@ -7,9 +7,30 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// A method and its arrows share one implicit receiver. Only a direct
+// construction supplies a field object at entry. In particular a lazy
+// initialization such as this.item ??= new Item() still needs the checker.
+// +link=component://docs/frontend/typescript.md#其他接收者类型
+type instanceFlow struct {
+	owner  Span
+	fields map[string]bool
+	roots  map[string]Span
+}
+
 // A later reassignment or a write in a nested closure can invalidate a
 // receiver identity even when its initializer is syntactically unique.
 func (r *flowReader) indexWrites(n *ast.Node) bool {
+	if ast.IsPropertyDeclaration(n) && !ast.HasStaticModifier(n) && n.Initializer() != nil && ast.IsNewExpression(ast.SkipParentheses(n.Initializer())) {
+		if key, ok := ast.TryGetTextOfPropertyName(n.Name()); ok {
+			if r.constructedFields == nil {
+				r.constructedFields = map[*ast.Node]map[string]bool{}
+			}
+			if r.constructedFields[n.Parent] == nil {
+				r.constructedFields[n.Parent] = map[string]bool{}
+			}
+			r.constructedFields[n.Parent][key] = true
+		}
+	}
 	if (ast.IsVariableDeclaration(n) || ast.IsBindingElement(n)) && n.Name() != nil && ast.IsIdentifier(n.Name()) {
 		decl := ast.GetRootDeclaration(n)
 		if ast.IsVariableDeclaration(decl) && decl.Initializer() != nil && ast.IsNewExpression(ast.SkipParentheses(decl.Initializer())) {
@@ -126,12 +147,32 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 	expr := v.Values[site]
 	receiver := r.origins[expr.Input]
 	root := receiver.Root
-	local := root.End != 0 && contains(r.body, root)
+	instance := r.instance != nil && root == r.instance.owner
+	if instance && !r.instance.fields[expr.Name] {
+		return out
+	}
+	// An incoming field can first appear inside an arrow. Its lifetime
+	// belongs to the enclosing method even when its first use does not.
+	owner := root
+	if r.instance != nil && root.End != 0 && receiver.Read.End != 0 && r.instance.roots[v.Values[receiver.Read].Name] == root {
+		owner = r.instance.owner
+	}
+	local := owner.End != 0 && contains(r.body, owner)
 	path := ir.MemberPath{Receiver: receiver.Read}
 	if kind != ir.StoreName {
 		// Keep the object observed by an earlier alias. A subsequent
 		// straight-line RHS is a candidate until the CFG confirms it.
 		field := r.origins[v.Literals[root].Fields[expr.Name].Value]
+		// +spec=Each method starts with its own instance field values.
+		// An arrow captures those slots. A later store replaces only the
+		// selected slot, leaving earlier copies on their original object.
+		// +link=component://docs/compiler/analysis.md#属性中的函数值
+		if instance {
+			if r.instance.roots[expr.Name].End == 0 {
+				r.instance.roots[expr.Name] = expr.Selector
+			}
+			field.Root = r.instance.roots[expr.Name]
+		}
 		stable := !r.keys[expr.Name]
 		if !stable && local && !r.repeated {
 			store := r.slots[r.slot(root, expr.Name)]
@@ -158,7 +199,7 @@ func (r *flowReader) member(out []ir.FlowAction, site Span, kind ir.AccessKind) 
 	v.MemberRoots[site] = root
 	if !local {
 		if r.keys[expr.Name] || r.passed[root] {
-			r.capture(root, ir.FlowAccess{Variable: r.slot(root, expr.Name), Span: site, Kind: ir.LoadName})
+			r.capture(owner, ir.FlowAccess{Variable: r.slot(root, expr.Name), Span: site, Kind: ir.LoadName})
 		}
 		return out
 	}
