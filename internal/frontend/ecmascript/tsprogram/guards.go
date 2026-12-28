@@ -541,8 +541,12 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 				test = guardOperand(source)
 			}
 			if ast.IsBinaryExpression(test) && test.AsBinaryExpression().OperatorToken.Kind == ast.KindInKeyword {
-				if ok, err := g.presence(ctx, b, test.AsBinaryExpression()); err != nil || !ok {
+				expr := test.AsBinaryExpression()
+				if ok, err := g.presence(ctx, b, expr); err != nil || !ok {
 					return false, err
+				}
+				if flow == g.read.FlowNodeData().FlowNode && flow.Flags&ast.FlowFlagsTrueCondition != 0 && test == condition && g.guardsReadField(expr) {
+					g.declaredField = true
 				}
 			} else if !g.condition(condition) {
 				return false, nil
@@ -769,6 +773,37 @@ func (g guardedRead) presence(ctx context.Context, b flowChecks, expr *ast.Binar
 		return true, nil
 	}
 	return g.completeAlternatives(ctx, b)
+}
+
+// +spec=A positive literal "key" in value test immediately guarding
+// value.key can establish its unique declaration independently of older
+// tests on sibling fields. Presence has already checked the union is closed.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func (g guardedRead) guardsReadField(expr *ast.BinaryExpression) bool {
+	if !g.propertyRead || !g.declared.IsUnion() || !g.matches(g.read, expr.Right) {
+		return false
+	}
+	base, key := MemberOperand(g.read.Parent)
+	name := ast.SkipParentheses(expr.Left)
+	if base != g.read || !ast.IsStringLiteralLike(name) || name.Text() != key.Text() {
+		return false
+	}
+	selected := g.c.GetPropertyOfType(g.c.GetTypeAtLocation(g.read), key.Text())
+	if !declaredField(selected) {
+		return false
+	}
+	found := false
+	for _, alt := range g.declared.Types() {
+		field := g.c.GetPropertyOfType(alt, key.Text())
+		if field == nil {
+			continue
+		}
+		if !declaredField(field) || field.Declarations()[0] != selected.Declarations()[0] {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 // +spec=Only the checker selects a variant. If the other alternatives

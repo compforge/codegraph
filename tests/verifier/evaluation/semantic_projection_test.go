@@ -43,7 +43,7 @@ func bindingObservation(a observed) observed {
 				switch e.Basis {
 				case "callable_binding":
 					return r.Target != "" && properties[r.Location] == r.Target
-				case "callable_argument", "constructor_implementation":
+				case "callable_argument", "callable_result", "constructor_implementation":
 					return false
 				default:
 					return true
@@ -169,14 +169,22 @@ func TestCallableObservation(t *testing.T) {
 	token := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 14}
 	expr := cg.Location{Path: "app.ts", StartByte: 10, EndByte: 16}
 	f := cg.Facts{Path: expr.Path, References: []cg.FactReference{{Name: "load", Location: token}}, Calls: []cg.FactCall{{Name: "load", Location: expr}}}
-	call := cg.Relation{Kind: cg.Calls, Location: expr, Target: "function", Evidence: []cg.Evidence{{Basis: "callable_binding"}}}
+	call := cg.Relation{Kind: cg.Calls, Location: expr, Target: "function"}
 	read := cg.Relation{Kind: cg.Reads, Location: token, Target: "alias"}
-	out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}})
-	if len(out.Relations) != 2 || out.Relations[0].Kind != cg.Calls || out.Relations[0].Target != "function" || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "alias" {
-		t.Fatal(out.Relations)
+	for _, basis := range []string{"callable_binding", "callable_argument", "callable_result"} {
+		call.Evidence = []cg.Evidence{{Basis: basis}}
+		out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}})
+		if len(out.Relations) != 2 || out.Relations[0].Kind != cg.Calls || out.Relations[0].Target != "function" || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "alias" {
+			t.Errorf("%s: %v", basis, out.Relations)
+		}
+		// Removing the lexical read must leave a missing reference.
+		out = bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
+		if len(out.Relations) != 1 || out.Relations[0].Kind != cg.Calls {
+			t.Errorf("%s: %v", basis, out.Relations)
+		}
 	}
-	call.Evidence = []cg.Evidence{{Basis: "imported_binding"}}
-	out = bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
+	call.Evidence = []cg.Evidence{{Basis: "callable_result"}, {Basis: "imported_binding"}}
+	out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
 	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
 		t.Fatal(out.Relations)
 	}

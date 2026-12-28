@@ -280,3 +280,24 @@ func TestTypeScriptMemberParentReplacement(t *testing.T) {
 		})
 	}
 }
+
+// +case=The method token can refer to an interface even when its
+// implementation is dynamic. An unchecked receiver supplies neither.
+// +link=component://docs/frontend/typescript.md#被调用成员的声明
+func TestGuardedMethodDeclaration(t *testing.T) {
+	const model = `export interface Session { close(): void }
+export declare function connect(): Promise<Session | undefined>`
+	const use = `import { connect } from "./model"
+export async function run() {
+  let session
+  session = await connect()
+  if (!session) return
+  session.close()
+}
+export async function unchecked() {
+  let other
+  other = await connect()
+  other.close()
+}`
+	checkMemberReads(t, model, use, "close", map[string]string{"session.close": "Session.close"}, cg.Constrained)
+}

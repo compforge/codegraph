@@ -89,22 +89,21 @@ type projectedRead struct {
 	requireAgreement bool
 }
 
-// +spec=A spread update can change the stored value while preserving
-// the required field read from the same local. Keep each operand's own
-// factory evidence and require an independent origin for the declaration.
+// +spec=Contextually typed updates can supply different values for one
+// field declaration. Keep the original operand proofs for value flow.
 // +link=component://docs/frontend/typescript.md#局部值的来源
-func (read projectedRead) unifyUpdates(c *checker.Checker, name string, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType) bool {
+func (read projectedRead) fieldDeclaration(c *checker.Checker, name string, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType) pkg.Location {
 	if read.narrowed == nil || !ast.IsIdentifier(recv) {
-		return false
+		return pkg.Location{}
 	}
 	field := c.GetPropertyOfType(read.narrowed, name)
-	if !declaredField(field) || field.Flags()&ast.SymbolFlagsOptional != 0 || !ast.IsPropertySignatureDeclaration(field.Declarations()[0]) {
-		return false
+	if !declaredField(field) || !ast.IsPropertySignatureDeclaration(field.Declarations()[0]) {
+		return pkg.Location{}
 	}
 	member := sourceName(field.Declarations()[0])
 	local := uniqueValueDeclaration(c.GetSymbolAtLocation(recv))
 	if member.Path == "" || local == nil || !ast.IsVariableDeclaration(local) {
-		return false
+		return pkg.Location{}
 	}
 	original := false
 	for i, proof := range proofs {
@@ -113,11 +112,13 @@ func (read projectedRead) unifyUpdates(c *checker.Checker, name string, recv *as
 			continue
 		}
 		if !read.checkedUpdate(c, local, positions[inputs[i].Operand], name) {
-			return false
+			return pkg.Location{}
 		}
-		proofs[i].Member = member
 	}
-	return original
+	if !original {
+		return pkg.Location{}
+	}
+	return member
 }
 
 func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node, name string) bool {
@@ -128,11 +129,16 @@ func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node
 		return ast.IsIdentifier(n) && uniqueValueDeclaration(c.GetSymbolAtLocation(n)) == local
 	}
 	props := obj.Properties()
-	if !sameLocal(obj.Parent.AsBinaryExpression().Left) || len(props) == 0 || !ast.IsSpreadAssignment(props[0]) {
+	if !sameLocal(obj.Parent.AsBinaryExpression().Left) || len(props) == 0 {
 		return false
 	}
-	base := ast.SkipParentheses(props[0].Expression())
-	if !sameLocal(base) || c.GetTypeAtLocation(base) != read.narrowed {
+	if ast.IsSpreadAssignment(props[0]) {
+		base := ast.SkipParentheses(props[0].Expression())
+		if !sameLocal(base) || c.GetTypeAtLocation(base) != read.narrowed {
+			return false
+		}
+	} else if read.requireAgreement || slices.ContainsFunc(props, ast.IsSpreadAssignment) {
+		// A fresh object cannot establish that an absent slot was present.
 		return false
 	}
 	target := c.GetContextualType(obj, checker.ContextFlagsNone)
@@ -717,6 +723,9 @@ type Batch struct {
 
 	Properties  map[pkg.MemberSite]PropertyProof
 	Projections map[pkg.MemberSite][]Projection
-	Results     map[pkg.MemberSite][]pkg.ReceiverType
-	Charge      func(int) error
+	// ReadDeclarations records the selected declaration separately from
+	// Results, which retain one proof per reaching value.
+	ReadDeclarations map[pkg.MemberSite]pkg.Location
+	Results          map[pkg.MemberSite][]pkg.ReceiverType
+	Charge           func(int) error
 }

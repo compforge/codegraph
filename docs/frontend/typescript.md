@@ -357,6 +357,11 @@ Frontend 通过 SDK 的 `MappedType.ResolveComponents` 检查映射类型的键�
 结果写入 `PropertyReferences`，与分派使用的 `Selections` 分开。
 若只有可选声明，调用保留 `dynamic_call` 分析备注。只有独立证据能确定调用目标时才生成 `calls`。
 
+[判空后调用方法](../../tests/cases/testdata/typescript/calls/guarded-method/)时，赋值和判空可能在同一条语句中完成。
+例如 `if (!(connection = await connect())) return` 之后，checker 确认 `connection` 的类型是返回值排除空值后的 `Connection`。
+当唯一可达来源和读取位置指向同一方法签名时，`connection.close()` 中的 `close` 绑定到 `Connection.close`。
+具体实现仍然未知，图中保留 `dynamic_call`。
+
 ### 类型断言与上下文
 
 TS 适配器把下列表达式降为[表达式类型](../compiler/analysis.md#表达式类型)和上下文约束。
@@ -495,6 +500,11 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 即使 `note` 可选，两处读取也都指向 `Detail.note`。
 检查 `entry.note` 前后若始终是同一分支，`entry.author` 也可指向 `Detail.author`。这条规则只确定属性声明，不证明属性值可调用。
 
+[字段存在性检查](../../tests/cases/testdata/typescript/properties/field-presence/)中，先前对 `value.output` 的检查无法证明 `value.reason` 的来源。
+但在 `"reason" in value ? value.reason : undefined` 的真分支里，检查和读取访问同一对象的同一字段。
+当联合类型的分支已知，且所有声明了该字段的分支均指向 checker 选中的同一声明时，可以绑定这次读取。
+开放索引、不同的声明或对其他字段的检查都无法提供这项证据。
+
 [循环中的字段读取](../../tests/cases/testdata/typescript/properties/iteration-binding/)还要区分每次迭代的绑定。
 `for (const item of items)` 每一轮都初始化新的 `item`。沿 SDK 控制流回溯时，在这个声明处停止，
 避免把上一轮的可选链当成本轮的判别条件。当前迭代仍检查通过别名对判别字段的写入。
@@ -603,9 +613,10 @@ Frontend 通过 `PropertyReferences` 提供读取证据。如果有条件赋值�
 
 [对象展开更新](../../tests/cases/testdata/typescript/properties/spread-update/)展示了字段声明和字段值的区别。
 `entry` 排除空值后，某个分支执行 `entry = { ...entry, labels: selected }`。
-原值和新对象都可能到达 `entry.labels`。当原值指向唯一的必选字段声明、展开和赋值引用同一个局部绑定，
-且 checker 确认展开处、赋值上下文和读取处的非空类型一致、新对象可赋给该类型时，读取仍可指向 `Entry.labels`。
-每条路径保留自己的值来源。来自其他对象的替换、可选字段、显式 `any` 或不兼容的更新不提供这项证据。
+原值和新对象都可能到达 `entry.labels`。原值提供接口字段声明，checker 核对每次更新的赋值上下文、
+新对象的可赋值性和读取位置的类型。展开和赋值指向同一个局部变量时，显式写入的可选字段 `note` 也能绑定到 `Entry.note`。
+若接收者无需排除空值且字段必选，直接赋给该变量的新对象也可以提供字段值。
+每条路径保留自己的值来源。展开其他对象、写入 `any` 或类型不兼容时，不能据此合并声明。
 
 箭头函数和函数表达式可以在创建处建立[闭包捕获](../compiler/analysis.md#闭包捕获)事实，嵌套闭包沿词法作用域找到存储所属的函数。
 提升的函数声明不能用声明所在位置推断创建时的值。参数默认值、解构赋值和循环目标都可能改写外层绑定。

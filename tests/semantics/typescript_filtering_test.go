@@ -257,3 +257,25 @@ export function read(items: readonly Entry[]) {
 }`
 	checkMemberReads(t, model, use, "label", map[string]string{"before = entry.label": "Item.label"}, cg.Constrained)
 }
+
+// +case=A direct presence test can select a unique optional field after a
+// sibling test. Open alternatives and tests of another key remain ambiguous.
+// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+func TestPresenceFieldAfterSibling(t *testing.T) {
+	const model = `export interface Done { output: string }
+export interface Failed { output?: string; reason?: string; detail?: string }
+export interface Open { [key: string]: unknown }`
+	const use = `import type {Done, Failed, Open} from "./model"
+export function message(value: Done | Failed, stop: boolean) {
+  if (value.output !== undefined && stop) return
+  return "reason" in value ? value.reason : undefined
+}
+export function sibling(value: Done | Failed, stop: boolean) {
+  if (value.output !== undefined && stop) return
+  return "detail" in value ? value.reason : undefined
+}
+export function open(value: Failed | Open) {
+  return "reason" in value ? value.reason : undefined
+}`
+	checkMemberReads(t, model, use, "reason", map[string]string{"value.reason": "Failed.reason"}, cg.Constrained)
+}

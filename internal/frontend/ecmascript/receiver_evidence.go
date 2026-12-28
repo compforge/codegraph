@@ -174,6 +174,12 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 			return -1
 		})
 	}
+	recordReference := func(at ir.SourceLocation, sel ir.Selection) {
+		if g.PropertyReferences == nil {
+			g.PropertyReferences = make(map[ir.SourceLocation]ir.Selection)
+		}
+		g.PropertyReferences[at] = sel
+	}
 	for _, s := range sites {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -186,6 +192,14 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
 			if sel.ProjectedOperand && inputs[0].Factory.Path != "" {
 				if !targets.recordReturnedField(g, s, &batch) {
+					sel = ir.Selection{Known: true}
+				}
+			}
+			if member, ok := batch.ReadDeclarations[s]; ok && sel.ProjectedOperand {
+				if declaration, found := targets.selection(g, s.Name, pkg.ReceiverType{Member: member}); found {
+					recordReference(at, declaration)
+				}
+				if batch.PropertyUses[s] == ir.CallTargetUse {
 					sel = ir.Selection{Known: true}
 				}
 			}
@@ -203,10 +217,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 			}
 			at := ir.SourceLocation{Path: s.Path, Span: ir.Span{Start: s.StartByte, End: s.EndByte}}
 			if sel.Known {
-				if g.PropertyReferences == nil {
-					g.PropertyReferences = make(map[ir.SourceLocation]ir.Selection)
-				}
-				g.PropertyReferences[at] = sel
+				recordReference(at, sel)
 			}
 			continue
 		}

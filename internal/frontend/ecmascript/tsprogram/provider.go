@@ -18,6 +18,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/scanner"
 	"github.com/buke/typescript-go-internal/v7/pkg/tspath"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -150,6 +151,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		pending.Projections = maps.Clone(batch.Projections)
 		batch = &pending
 	}
+	batch.ReadDeclarations = make(map[pkg.MemberSite]pkg.Location)
 	batch.Results = make(map[pkg.MemberSite][]pkg.ReceiverType)
 	positions := map[pkg.Location]*ast.Node{}
 	ends := map[string]map[int]bool{}
@@ -392,7 +394,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			}
 		}
 		var read *projectedRead
-		if batch.PropertyUses[site] == pkg.Reads && len(inputs) > 0 {
+		use := batch.PropertyUses[site]
+		if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && len(inputs) == 1 && ast.IsIdentifier(recv)) {
 			read = &projectedRead{}
 			id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
 			if ast.IsIdentifier(id) {
@@ -437,10 +440,26 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			all = append(all, proof)
 		}
 		if len(all) > 0 {
-			if read != nil && read.requireAgreement && slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool {
+			if use == ir.CallTargetUse && read != nil && read.requireAgreement {
+				// A guarded receiver can establish the method signature
+				// without establishing which function will run.
+				if read.narrowed == nil {
+					continue
+				}
+				field := c.GetPropertyOfType(read.narrowed, site.Name)
+				if field == nil || len(field.Declarations()) != 1 || !ast.IsMethodSignatureDeclaration(field.Declarations()[0]) || sourceName(field.Declarations()[0]) != all[0].Member {
+					continue
+				}
+				batch.ReadDeclarations[site] = all[0].Member
+			}
+			if read != nil && slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool {
 				return p.Member != all[0].Member
-			}) && !read.unifyUpdates(c, site.Name, recv, inputs, positions, all) {
-				continue
+			}) {
+				if member := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); member.Path != "" {
+					batch.ReadDeclarations[site] = member
+				} else if read.requireAgreement {
+					continue
+				}
 			}
 			if inputs[0].Factory.Path != "" {
 				if ok, err := batch.returnedField(ctx, c, origins, site, recv, positions, all); err != nil {
