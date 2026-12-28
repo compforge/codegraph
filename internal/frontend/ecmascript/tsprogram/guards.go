@@ -17,8 +17,9 @@ import (
 // in another function body, outside the SDK flow graph for that reference.
 type flowChecks struct {
 	*Batch
-	writes       map[*ast.SourceFile][]*ast.Node
-	constructors map[*ast.Node]constructorWrites
+	writes        map[*ast.SourceFile][]*ast.Node
+	constructors  map[*ast.Node]constructorWrites
+	privateFields map[*ast.Node]bool
 }
 
 // +spec=A class narrowed into a primitive cannot be re-selected by
@@ -112,7 +113,7 @@ func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *a
 					return false, err
 				}
 			}
-			if ok, err := b.stableField(ctx, c, s); err != nil || !ok {
+			if ok, err := b.stableField(ctx, c, s, n); err != nil || !ok {
 				return false, err
 			}
 			declared := c.GetTypeOfSymbol(s)
@@ -355,10 +356,10 @@ type constructorWrites struct {
 	dynamic bool
 }
 
-// +spec=Only a readonly instance initializer survives to an unannotated
+// +spec=Check writes before using the inferred type of an unannotated
 // field read. The receiver of a library callback also depends on it.
 // +link=component://docs/frontend/javascript.md#模块绑定
-func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.Symbol) (bool, error) {
+func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.Symbol, read *ast.Node) (bool, error) {
 	d := s.ValueDeclaration()
 	if d != nil && ast.IsParameterDeclaration(d) && d.Type() == nil && d.Parent != nil && d.Parent.Parent != nil && ast.IsCallExpression(d.Parent.Parent) {
 		base, key := MemberOperand(d.Parent.Parent.Expression())
@@ -380,8 +381,20 @@ func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.
 		return true, nil
 	}
 	key, ok := ast.TryGetTextOfPropertyName(d.Name())
-	if !ok || ast.HasStaticModifier(d) || !ast.HasModifier(d, ast.ModifierFlagsReadonly) {
+	if !ok || ast.HasStaticModifier(d) {
 		return false, nil
+	}
+	if !ast.HasModifier(d, ast.ModifierFlagsReadonly) {
+		private := ast.IsPrivateIdentifier(d.Name()) || ast.HasModifier(d, ast.ModifierFlagsPrivate)
+		if !private || !ast.IsNodeDescendantOf(read, d.Parent) {
+			return false, nil
+		}
+		if stable, known := b.privateFields[d]; known {
+			return stable, nil
+		}
+		stable, err := b.privateFieldType(ctx, c, d, key)
+		b.privateFields[d] = stable
+		return stable, err
 	}
 	writes, done := b.constructors[d.Parent]
 	if !done {
@@ -417,6 +430,69 @@ func (b flowChecks) stableField(ctx context.Context, c *checker.Checker, s *ast.
 		b.constructors[d.Parent] = writes
 	}
 	return !writes.dynamic && !writes.keys[key], nil
+}
+
+// +spec=A private field may hold different instances of the same class.
+// Structural compatibility alone cannot identify the method declaration.
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
+func (b flowChecks) privateFieldType(ctx context.Context, c *checker.Checker, d *ast.Node, key string) (bool, error) {
+	initial := constructedType(c, d.Initializer())
+	if initial == nil {
+		return false, nil
+	}
+	for _, write := range b.writes[ast.GetSourceFileOfNode(d)] {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		if !ast.IsAccessExpression(write) {
+			continue
+		}
+		_, name := MemberOperand(write)
+		if name != nil && name.Text() != key {
+			continue
+		}
+		var field *ast.Symbol
+		if ast.IsPrivateIdentifier(d.Name()) {
+			// Computed keys cannot address an ECMAScript private slot.
+			if name == nil || !ast.IsPrivateIdentifier(name) {
+				continue
+			}
+			field = c.GetSymbolAtLocation(name)
+		} else {
+			base := ast.SkipOuterExpressions(write.Expression(), ast.OEKParentheses|ast.OEKAssertions)
+			field = c.GetPropertyOfType(c.GetTypeAtLocation(base), key)
+		}
+		if field == nil || field.ValueDeclaration() != d {
+			continue
+		}
+		if name == nil || !ast.IsAssignmentExpression(write.Parent, true) {
+			return false, nil
+		}
+		next := constructedType(c, write.Parent.AsBinaryExpression().Right)
+		if next == nil || next.Symbol() != initial.Symbol() || !c.IsTypeAssignableTo(next, initial) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func constructedType(c *checker.Checker, value *ast.Node) *checker.Type {
+	value = ast.SkipParentheses(value)
+	if !ast.IsNewExpression(value) || invalidConstruction(c, value) {
+		return nil
+	}
+	ctor := runtimeTarget(c, c.GetSymbolAtLocation(value.Expression()))
+	if ctor == nil || ctor.Flags()&ast.SymbolFlagsClass == 0 {
+		return nil
+	}
+	t := c.GetTypeAtLocation(value)
+	if t.Symbol() != ctor {
+		return nil
+	}
+	return t
 }
 
 type guardedRead struct {

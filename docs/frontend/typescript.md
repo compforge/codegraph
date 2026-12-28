@@ -694,9 +694,15 @@ TypeScript 和 TSX 将对象表达式交给[结构类型的成员查找](../comp
 只有唯一定位到 Class 时，才沿实例类型继续查找成员，置信度最高为 `constrained`。
 例如其他文件里的 `session.store.list()` 可以据此关联到 `Store.list`。
 显式类型注解优先，即使注解暂时无法解析，也不使用初始化表达式覆盖它。
-可变字段和静态字段不通过初始化值推导实例成员。只读实例字段也保留 `new Map` 和 `new Set` 的构造位置。
+公开或受保护的可变字段以及静态字段不通过初始化值推导实例成员。只读实例字段也保留 `new Map` 和 `new Set` 的构造位置。
 构造函数直接改写字段时，初始值无法证明后续读取的类型。写入 `this.#name` 只影响该私有字段，
 写入无法确定键名的 `this[key]` 会让其他只读字段的初始值也失去证明力。
+
+类内读取[可变私有实例字段](../../tests/cases/testdata/typescript/properties/private-receivers/)时，成员声明可以在实例替换后保持稳定。
+例如 `#archive = new Queue<string>()` 重置为同类的新实例后，`this.#archive.add(value)` 仍可指向 `Queue.add`，
+置信度为 `constrained`。Frontend 按字段声明核对当前文件内的写入。初始化和每次赋值都要能定位到同一个类的构造，
+且新实例的类型必须能赋给初始类型。仅结构相同、来源不明或删除字段时放弃推导。
+动态键写入可能覆盖 TypeScript 的 `private` 属性，无法访问 ECMAScript 的 `#` 私有槽。
 
 参数、属性和返回值中的内联对象类型以定义文件和语法范围区分，只有直接成员参与查找。
 按外层到内层记录数组（包括 `readonly`、`Array`、`ReadonlyArray`）和 `Promise`、`PromiseLike`。

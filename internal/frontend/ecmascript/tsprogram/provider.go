@@ -170,7 +170,12 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		}
 	}
 	projected := map[pkg.MemberSite]*ast.Node{}
-	flow := flowChecks{Batch: batch, writes: map[*ast.SourceFile][]*ast.Node{}, constructors: map[*ast.Node]constructorWrites{}}
+	flow := flowChecks{
+		Batch:         batch,
+		writes:        map[*ast.SourceFile][]*ast.Node{},
+		constructors:  map[*ast.Node]constructorWrites{},
+		privateFields: map[*ast.Node]bool{},
+	}
 	out := map[pkg.MemberSite]pkg.ReceiverType{}
 	origins := receiverOrigins{
 		signatureFiles:    batch.SignatureFiles,
@@ -212,7 +217,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 					positions[at] = n
 				}
 			}
-			if (ast.IsIdentifier(n) || ast.IsAccessExpression(n)) && ast.IsAssignmentTarget(n) {
+			if (ast.IsIdentifier(n) || ast.IsAccessExpression(n)) && ast.IsAssignmentTarget(n) ||
+				ast.IsAccessExpression(n) && ast.IsDeleteExpression(ast.WalkUpParenthesizedExpressions(n.Parent)) {
 				flow.writes[sf] = append(flow.writes[sf], n)
 			}
 			if ast.IsMethodDeclaration(n) && ast.IsClassDeclaration(n.Parent) {

@@ -1,0 +1,50 @@
+description = "Resolve members through private fields across a same-class reset"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#Inbox.hasPending"
+kind = "reads"
+expression = "pending"
+targets = ["app/main.ts#Inbox.pending"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Inbox.hasPending"
+kind = "reads"
+expression = "size"
+targets = ["model/queue.ts#Queue.size"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Inbox.archive"
+kind = "calls"
+expression = "this.pending.take()"
+targets = ["model/queue.ts#Queue.take"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Inbox.archive"
+kind = "calls"
+expression = "this.#archive.add(message)"
+targets = ["model/queue.ts#Queue.add"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Inbox.reset"
+kind = "writes"
+expression = "#archive"
+targets = ["app/main.ts#Inbox.#archive"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/queue.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 3
+references = 6
+propertyTargets = 5
