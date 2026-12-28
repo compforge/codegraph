@@ -243,6 +243,15 @@ func (r *flowReader) destructure(out []ir.FlowAction, pattern *ast.Node, input S
 			out = r.destructure(out, name, at)
 		} else if ast.IsIdentifier(name) {
 			site := r.span(name)
+			// +spec=A const binding holds the member read at destructuring.
+			// Capturing it does not read the original property again.
+			// +link=component://docs/frontend/typescript.md#局部值的来源
+			if ast.IsVarConst(ast.GetRootDeclaration(item)) {
+				if r.destructuredConsts == nil {
+					r.destructuredConsts = map[Span]bool{}
+				}
+				r.destructuredConsts[site] = true
+			}
 			if site != at {
 				r.write(site, at)
 				r.origins[site] = r.origins[at]

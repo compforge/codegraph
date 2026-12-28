@@ -647,6 +647,11 @@ Frontend 通过 `PropertyReferences` 提供读取证据。如果有条件赋值�
 [闭包读取循环变量或解构参数](../../tests/cases/testdata/typescript/properties/captured-receivers/)时，
 若绑定没有被改写，即使没有独立的初始化表达式，也可以使用 checker 提供的接收者类型。
 
+[闭包读取对象解构得到的 `const` 绑定](../../tests/cases/testdata/typescript/properties/destructured-receivers/)时，
+`const { meter: requests } = ctx` 在解构处读取一次 `ctx.meter`。此前的写入可以决定 `requests` 的值，
+此后替换 `ctx.meter` 不会改变这个绑定。闭包内的 `requests.add(1)` 可以用 checker 在使用处给出的成员声明。
+这条规则同样适用于简写绑定。它只固定局部绑定，对象本身的属性仍可写，`let` 的重新赋值仍需分析到达定义。
+
 ### 跨模块的值类型
 
 TS 和 TSX 的 `const` 声明在公共图中仍为 Variable。绑定不能重新赋值，因此导入方可以读取

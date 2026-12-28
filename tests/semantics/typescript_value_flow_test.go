@@ -240,6 +240,9 @@ export async function use(flag:boolean) { `
 		{"hoisted parent", "let x=a(); function later(){return ()=>x.save()}", nil},
 		{"cleanup", "let x=a(); try{return ()=>x.save()}finally{x=b()}", nil},
 		{"member", "const x={row:a()}; x.row=b(); const later=()=>x.row.save()", b},
+		{"destructured before store", "const x={row:a()}; const {row}=x; x.row=b(); return ()=>row.save()", a},
+		{"destructured after store", "const x={row:a()}; x.row=b(); const {row:item}=x; return {later(){item.save()}}", b},
+		{"destructured later write", "const x={row:a()}; let {row}=x; const later=()=>row.save(); row=b()", nil},
 		{"member later write", "const x={row:a()}; const later=()=>x.row.save(); x.row=b()", nil},
 		{"unreachable creation", "let x=a(); return; const later=()=>x.save()", nil},
 	} {
