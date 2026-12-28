@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -47,43 +46,27 @@ func (l *graphLevels) relationLevel(r Relation) string {
 	return ""
 }
 
-// +spec=Cypher indexes each direct dependency once per level. Its proofs are original relation IDs, never inferred paths.
-// +link=component://docs/backend/graph.md
 func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, level graphLevel[N, R], facts map[string]Relation, name string) error {
-	for source, edges := range level.outgoing {
-		for edge, proofs := range edges {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if RelationKind(edge.kind) != DependsOn {
-				continue
-			}
-			ids := slices.Clone(proofs)
-			slices.Sort(ids)
-			r := Relation{
-				ID:     "dependency:" + emission.Identity(source, DependsOn, edge.target),
-				Source: source, Target: edge.target, Kind: DependsOn,
-				SourceRelationIDs: ids,
-			}
-			var kinds []string
-			for _, id := range ids {
-				fact := facts[id]
-				r.Confidence = r.Confidence.Stronger(fact.Confidence)
-				kind := string(fact.Kind)
-				if !slices.Contains(kinds, kind) {
-					kinds = append(kinds, kind)
-				}
-			}
-			slices.Sort(kinds)
-			props := map[string]any{
-				"id": r.ID, "kind": string(r.Kind), "source": source, "target": edge.target,
-				"level": name, "confidence": string(r.Confidence), "sourceRelationIds": ids, "sourceKinds": kinds,
-			}
-			if err := index.AddEdge(source, edge.target, string(r.Kind), props); err != nil {
-				return fmt.Errorf("index %s dependency %s -> %s: %w", name, source, edge.target, err)
-			}
-			index.dependencies[r.ID] = r
+	for r := range level.dependencies(facts) {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		var kinds []string
+		for _, id := range r.SourceRelationIDs {
+			kind := string(facts[id].Kind)
+			if !slices.Contains(kinds, kind) {
+				kinds = append(kinds, kind)
+			}
+		}
+		slices.Sort(kinds)
+		props := map[string]any{
+			"id": r.ID, "kind": string(r.Kind), "source": r.Source, "target": r.Target,
+			"level": name, "confidence": string(r.Confidence), "sourceRelationIds": r.SourceRelationIDs, "sourceKinds": kinds,
+		}
+		if err := index.AddEdge(r.Source, r.Target, string(r.Kind), props); err != nil {
+			return fmt.Errorf("index %s dependency %s -> %s: %w", name, r.Source, r.Target, err)
+		}
+		index.dependencies[r.ID] = r
 	}
 	return nil
 }

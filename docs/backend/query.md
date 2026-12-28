@@ -12,7 +12,12 @@
 
 ## 查询三层图
 
-三层共用 `g.Query(ctx, cypher, params)`。调用方按以下顺序把业务问题映射到查询。
+读取完整的图层投影时，使用 `g.SymbolIDs()`、`g.DocumentDependencies()` 和 `g.DirectoryDependencies()`。
+它们直接遍历发布索引，按 ID 排序并返回独立副本，和 `Nodes()`、`Relations()` 一样受构图规模约束。
+依赖关系的 `SourceRelationIDs` 可用于回查证据。只需要这些结果时无需创建 Cypher 索引。
+
+过滤、路径和属性查询使用 `g.Query(ctx, cypher, params)`。首次调用时构建 Cypher 索引，
+结果行数、字节数和超时由查询预算控制。调用方按以下顺序把业务问题映射到查询。
 
 1. **选层级**。需要连续调用链时选 Symbol，关注文件或目录之间是否可达时选 Document 或 Directory。
 2. **选 Kind**。根据下表确定这一层的节点类别和关系类型。跨层取证时显式写出各端点的类别。
