@@ -14,8 +14,10 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 
 ## 模型与职责
 
-[Engine](docs/engine.md) 负责一次构建的生命周期。Frontend 与 Compiler 通过 [IR](docs/ir/README.md) 交换事实，通过 [Extension](docs/extension/README.md) 提供本轮可调用的语言能力。
-语言可以特化类型关系的判断规则。关系的表示、传播和求解尽量跨语言共享。Backend 将只读结果发布为 Symbol Graph，并聚合出 Document Graph 和 Directory Graph。
+Frontend 贡献语义事实（IR）、分析过程（Pass）和语义能力（Resolver）。Compiler 负责统一编排与求解。Backend 将语义分析结果转化为 Symbol Graph 及其衍生图。
+
+[Engine](docs/engine.md) 负责一次构建的生命周期。Frontend 与 Compiler 通过 [IR](docs/ir/README.md) 交换事实，通过 [Extension](docs/extension/README.md) 约定 Pass 和 Resolver 的参与方式。
+语言可以特化类型关系的判断规则。关系的表示、传播和求解尽量跨语言共享。
 
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
@@ -28,7 +30,7 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 | [Backend](docs/backend/README.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend/README.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 
 根包通过 [Frontend](internal/frontend) 识别材料、接收组件配置和准备编译单元。各语言在 Frontend 内部调用 SDK 并登记规则。
-[Compiler](internal/compiler) 的 Pass 契约和 Pipeline 调度分开维护。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果。
+[Compiler](internal/compiler) 的 Pass 契约和 Pipeline 调度分开维护。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果，并将符号依赖聚合到 [Document Graph 和 Directory Graph](docs/backend/graph.md)。
 [目录依赖测试](internal/layers_test.go)检查分层，[Graph Store](internal/graphstore)承接发布后的只读查询。
 
 ## 从源码到图
