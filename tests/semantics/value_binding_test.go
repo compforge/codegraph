@@ -611,7 +611,45 @@ export class Session { public readonly store = (new Cache()) }`)},
 	}
 }
 
-// +case=An initializer cannot override an explicit type or prove a mutable field, shadowed constructor or computed target.
+// +case=Only resets to the same class preserve an inferred private field
+// receiver. A structural match or unknown store cannot justify dispatch.
+// +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
+func TestPrivateFieldReceivers(t *testing.T) {
+	const model = `export class A { save() {} }
+export class B { save() {} }`
+	const head = `import { A, B } from "../model/items"
+class Session {
+  private store = new A()
+  #cache = new A()
+  reset(key: string, input: any) { `
+	a := []string{"A.save"}
+	for _, tc := range []struct {
+		name, write, read string
+		want              []string
+	}{
+		{"same class", "this.store = new A()", "this.store", a},
+		{"same private name", "this.#cache = new A()", "this.#cache", a},
+		{"structural match", "this.store = new B()", "this.store", nil},
+		{"private replacement", "this.#cache = new B()", "this.#cache", nil},
+		{"unknown", "this.store = input", "this.store", nil},
+		{"alias", "const other = this; other.store = input", "this.store", nil},
+		{"computed", "this[key] = input", "this.store", nil},
+		{"computed alias", "const other = this; other[key] = input", "this.store", nil},
+		{"string key", "this['store'] = input", "this.store", nil},
+		{"erased receiver", "(this as any).store = input", "this.store", nil},
+		{"unrelated class", "class Other { private store = new B(); set() { this.store = input } }", "this.store", a},
+		{"constructor assertion", "this.store = new (input as typeof A)()", "this.store", nil},
+		{"delete", "delete this.store", "this.store", nil},
+		{"private slot", "this[key] = input", "this.#cache", a},
+		{"unrelated write", "this.store = input", "this.#cache", a},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkModelCalls(t, model, "", head+tc.write+" } read() { "+tc.read+".save() } }", tc.want)
+		})
+	}
+}
+
+// +case=An initializer cannot override an explicit type or prove a public mutable field, shadowed constructor or computed target.
 func TestConstructorValueBoundaries(t *testing.T) {
 	const source = `import { Store } from "./store"
 interface View { size: number }
