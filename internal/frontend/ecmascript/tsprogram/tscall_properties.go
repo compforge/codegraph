@@ -18,6 +18,79 @@ func declaredField(field *ast.Symbol) bool {
 	return ast.IsPropertySignatureDeclaration(d) || ast.IsPropertyDeclaration(d)
 }
 
+// +spec=An unknown store prevents projecting a value. A nested read
+// can still name a field when the slot's declared type and the checker
+// at the read agree after removing nullish alternatives.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func nestedFieldDeclaration(c *checker.Checker, recv *ast.Node, name string) (pkg.ReceiverType, bool) {
+	base, key := MemberOperand(recv)
+	if base == nil || !ast.IsIdentifier(base) || conflictingReceiver(c, recv) {
+		return pkg.ReceiverType{}, false
+	}
+	owner := c.GetSymbolAtLocation(base)
+	if owner == nil {
+		return pkg.ReceiverType{}, false
+	}
+	t := c.GetNonNullableType(c.GetTypeOfSymbol(owner))
+	slot := c.GetPropertyOfType(t, key.Text())
+	var declared *checker.Type
+	if indexedRead(c, t, key, slot) {
+		declared = c.GetStringIndexType(t)
+	} else if slot != nil {
+		roots := c.GetRootSymbols(slot)
+		if len(roots) == 1 && declaredField(roots[0]) {
+			declared = c.GetTypeOfPropertyOfType(t, key.Text())
+		}
+	}
+	actual := c.GetTypeAtLocation(recv)
+	if declared == nil || c.IsNullableType(actual) && !ast.IsOptionalChainRoot(recv.Parent) {
+		return pkg.ReceiverType{}, false
+	}
+	actual = c.GetNonNullableType(actual)
+	if actual != c.GetNonNullableType(declared) || actual.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
+		return pkg.ReceiverType{}, false
+	}
+	field := c.GetPropertyOfType(actual, name)
+	if !declaredField(field) {
+		return pkg.ReceiverType{}, false
+	}
+	return sourceMemberDeclaration(c, actual, recv, field.Declarations()[0])
+}
+
+// A conditional write can leave the original slot in the reaching set.
+// Check each replacement against that same non-null type. The slot itself
+// may have changed, so validate the owner separately from these stores.
+func (b flowChecks) declaredSlot(ctx context.Context, c *checker.Checker, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node) (bool, error) {
+	if len(inputs) == 0 {
+		return b.acceptsFlow(ctx, c, recv, true)
+	}
+	original := false
+	t := c.GetNonNullableType(c.GetTypeAtLocation(recv))
+	for _, input := range inputs {
+		if err := b.charge(); err != nil {
+			return false, err
+		}
+		operand := positions[input.Operand]
+		if operand == nil || input != (Projection{Operand: input.Operand}) {
+			return false, nil
+		}
+		if operand == recv {
+			original = true
+			continue
+		}
+		if conflictingReceiver(c, operand) || c.GetNonNullableType(c.GetTypeAtLocation(operand)) != t {
+			return false, nil
+		}
+		if ok, err := b.acceptsFlow(ctx, c, operand, false); err != nil || !ok {
+			return false, err
+		}
+	}
+	if !original {
+		return false, nil
+	}
+	return b.acceptsFlow(ctx, c, recv.Expression(), true)
+}
+
 // +spec=A mapped property can become optional even when its source was
 // required. The checker retains a synthetic origin across key remapping,
 // so require the mapped symbol itself to link to the same declaration.

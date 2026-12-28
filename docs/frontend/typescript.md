@@ -206,6 +206,13 @@ TypeScript 的接口和类型别名提供类型，函数、变量和参数提供
 导入的 `load` 通过 `uses_type` 指向原始值声明。`import type` 和 `export type` 允许这类查询，
 运行时的 `typeof load` 与 `load()` 仍需值导入。循环转导出复用同一份导出表，
 多条路径指向同一声明时合并，指向不同声明时保留受约束的候选。
+
+[多级类型查询](../../tests/cases/testdata/typescript/properties/type-query/)中，
+`ReturnType<typeof catalog.files.reader.open>` 依次引用 `Catalog.files`、`Files.reader` 和 `Reader.open`。
+Frontend 保留每个限定名的接收者范围和 `TypeQuery` 标记，向 checker 查询对应的值声明。
+Compiler 在绑定成员时为每个选择器生成 `uses_type`。这里没有调用 `open`，也不需要沿运行时赋值推断它的实现。
+末尾的可选字段可以指向唯一声明。中间接收者可空、根声明冲突或导入解析不一致时，后续成员保留缺口。
+
 当接口与 `const` 工厂同名时，成员调用还需核对实际调用的工厂、其唯一返回值与构造器声明。
 不可变副本可以传递这项证据，重复值声明、可写的同名绑定和擦除的导入会中断证明。
 限定类型名的前缀按命名空间查找。例如 `type T = S.Ready` 的 `S` 可以指向外层枚举，
@@ -587,6 +594,12 @@ TS 和 TSX 中，无注解的 `let` 可通过初始化和后续简单赋值获�
 赋值时接收者可能为空，读取字段时若 checker 已将标识符收窄到该来源的非空类型，可以沿用非空分支的成员声明。
 判空分支和非空断言 `!` 都可以提供该类型。依赖这种收窄或沿赋值来源读取可选成员时，
 所有可达来源必须指向同一声明。读取证据不能证明可选方法一定存在或被调用。
+
+[嵌套字段读取](../../tests/cases/testdata/typescript/properties/nested-field/)可以单独保留字段声明。
+例如 `copy.message?.text` 中，展开复制可能让分析无法确定当前的 `message` 对象。
+当对象字段或字符串索引声明的类型与读取处类型去掉空值后一致，且 `text` 有唯一字段声明时，
+Frontend 通过 `PropertyReferences` 提供读取证据。如果有条件赋值，还要逐一核对原字段和可达写入的非空类型。
+这条证据只用于引用绑定。方法分派、写入和下一跳的值推导仍需独立证据。
 
 [对象展开更新](../../tests/cases/testdata/typescript/properties/spread-update/)展示了字段声明和字段值的区别。
 `entry` 排除空值后，某个分支执行 `entry = { ...entry, labels: selected }`。

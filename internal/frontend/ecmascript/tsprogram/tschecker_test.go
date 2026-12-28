@@ -329,3 +329,68 @@ function collect(rows: (Stop | Entry)[]) {
 		t.Fatalf("got %v, err %v", got, err)
 	}
 }
+
+// +case=An imported value may be queried through an erased alias. A
+// namespace path, a nullable intermediate or a conflicting import cannot
+// supply the same evidence.
+// +link=component://docs/frontend/typescript.md#可见性与类型关系
+func TestQualifiedTypeQuery(t *testing.T) {
+	const model = `interface Reader { open(): string }
+export declare const lib: { reader: Reader; optional?: Reader }`
+	for _, tc := range []struct {
+		receiver, prefix string
+		blocked, want    bool
+	}{
+		{"lib.reader", "typeof ", false, true},
+		{"lib.reader", "", false, false},
+		{"lib.optional", "typeof ", false, false},
+		{"lib.reader", "typeof ", true, false},
+	} {
+		src := `import type {lib} from "./model"
+type Query = ` + tc.prefix + tc.receiver + ".open"
+		end := strings.Index(src, ".open")
+		site := pkg.MemberSite{Path: "app.ts", Name: "open", ReceiverStartByte: end - len(tc.receiver), ReceiverEndByte: end, StartByte: end + 1, EndByte: end + 5}
+		project := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src, "model.ts": model}}
+		if tc.blocked {
+			project.Imports = map[string]map[string]string{"app.ts": {"./model": ""}}
+		}
+		got, err := (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, &Batch{})
+		proof, ok := got[site]
+		if err != nil || ok != tc.want || ok && (proof.Member.Path != "model.ts" || proof.Member.StartByte != strings.Index(model, "open")) {
+			t.Errorf("%+v: got %v, err %v", tc, got, err)
+		}
+	}
+}
+
+// +case=Without a reaching value a declaration can support a read only.
+// Keep the veto when the declared slot and narrowed receiver disagree.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestNestedFieldDeclaration(t *testing.T) {
+	const head = `interface Row { label: string }
+interface Empty { id: number }
+`
+	for _, tc := range []struct {
+		slot, body string
+		use        pkg.RelationKind
+		want       bool
+	}{
+		{"row?: Row", "box.row?.label", pkg.Reads, true},
+		{"row?: Row", "box.row.label", pkg.Reads, false},
+		{"row: Row", "box.row.label", pkg.Writes, false},
+		{"row: Row | Empty", "if ('label' in box.row) box.row.label", pkg.Reads, false},
+		{"[name: string]: Row", "box.row.label", pkg.Reads, true},
+	} {
+		src := head + "function read(box: {" + tc.slot + "}) { " + tc.body + " }"
+		start := strings.LastIndex(src, "box.row")
+		at := strings.LastIndex(src, "label")
+		site := pkg.MemberSite{Path: "app.ts", Name: "label", ReceiverStartByte: start, ReceiverEndByte: start + len("box.row"), StartByte: at, EndByte: at + 5}
+		b := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: tc.use}, Projections: map[pkg.MemberSite][]Projection{site: nil}}
+		got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+		proofs := b.Results[site]
+		_, veto := b.Projections[site]
+		if err != nil || len(got) > 0 || veto == tc.want || len(proofs) != 0 && !tc.want ||
+			tc.want && (len(proofs) != 1 || proofs[0].Member.StartByte != strings.Index(src, "label")) {
+			t.Errorf("%+v: got %v, proofs %v, veto %t, err %v", tc, got, proofs, veto, err)
+		}
+	}
+}

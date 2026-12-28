@@ -1,0 +1,43 @@
+description = "Resolve each member of a type query through a type-only import"
+diagnostics = []
+
+[[relations]]
+source = "app/main.ts#Content"
+kind = "uses_type"
+expression = "catalog"
+targets = ["model/catalog.ts#catalog"]
+confidence = "exact"
+
+[[relations]]
+source = "app/main.ts#Content"
+kind = "uses_type"
+expression = "files"
+targets = ["model/catalog.ts#Catalog.files"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Content"
+kind = "uses_type"
+expression = "reader"
+targets = ["model/catalog.ts#Files.reader"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Content"
+kind = "uses_type"
+expression = "open"
+targets = ["model/catalog.ts#Reader.open"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/catalog.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 4
+propertyTargets = 2

@@ -27,6 +27,11 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
 			if selected.Known {
 				b = ir.ReferenceBinding{Basis: "typed_member", Reason: "member_not_bound"}
+				// A type query looks up the value declaration, but this
+				// selector contributes only a type dependency.
+				if ref.TypeQuery {
+					b.Operation = pkg.UsesType
+				}
 				use := binding.SelectUse(g.Scope.Files, selected, ref.UseKind())
 				for _, match := range use.Members {
 					b.Targets = append(b.Targets, match.BindingTarget)

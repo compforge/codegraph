@@ -658,3 +658,40 @@ export async function read(load: () => Promise<Entry | undefined>, other: Entry,
 	checkMemberReads(t, model, use, "labels", map[string]string{"entry.labels": "Entry.labels"}, cg.Constrained)
 	checkMemberReads(t, model, use, "note", nil, cg.Constrained)
 }
+
+// +case=A spread, captured store or guarded assignment can preserve
+// a field declaration independently of the current object identity.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestNestedFieldReads(t *testing.T) {
+	const model = `export interface Row { label: string; save(): void }
+export interface Box { row?: Row }
+export function load(): Row | undefined { return undefined }`
+	const use = `import { load, type Box, type Row } from "./model"
+export async function copy(fetch: () => Promise<Box>) {
+  const result = await fetch()
+  const copy = { ...result, ready: true }
+  return copy.row?.label
+}
+export function capture(input: Row) {
+  const box: Box = {}
+  const later = () => box.row?.label
+  box.row = input
+  return later
+}
+export function fill(input: Box, change: boolean) {
+  if (change) input.row = load()
+  if (input.row) return input.row.label
+}
+export function replace(first: Row, second: Row) {
+  const box = { row: first }
+  const later = () => box.row.save()
+  box.row = second
+  return later
+}`
+	checkMemberReads(t, model, use, "label", map[string]string{
+		"copy.row?.label": "Row.label",
+		"box.row?.label":  "Row.label",
+		"input.row.label": "Row.label",
+	}, cg.Constrained)
+	checkMemberReads(t, model, use, "save", nil, cg.Constrained)
+}

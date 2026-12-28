@@ -1,0 +1,36 @@
+description = "Read a declared optional field after a spread or conditional assignment"
+diagnostics = []
+analysis = ["dynamic_call"]
+
+[[relations]]
+source = "app/main.ts#preview"
+kind = "reads"
+expression = "copy"
+targets = ["app/main.ts#preview.copy"]
+
+[[relations]]
+source = "app/main.ts#preview"
+kind = "reads"
+expression = "message"
+targets = ["model/packet.ts#Packet.message"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#preview"
+kind = "reads"
+expression = "text"
+targets = ["model/packet.ts#Message.text"]
+confidence = "constrained"
+
+[[documents]]
+source = "app/main.ts"
+target = "model/packet.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 6
+propertyTargets = 7
