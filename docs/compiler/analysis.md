@@ -285,6 +285,11 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 单文件作用域分析用 `ImportSite` 记录导入语句和语句内的项序号。即使两个局部名称相同，
 或者多个名称共享一段语句范围，每个绑定仍能指回自己的源码项。单文件 Facts 不保存跨文件目标。
 
+[内联导入](../frontend/javascript.md#模块绑定)直接将使用位置关联到 `ImportSite`，可以跳过局部名称查找。
+[名称绑定](../../internal/compiler/analysis/module/names.go)根据导入项的 `TypeOnly` 区分类型与运行时读取。
+运行时读取只选择导出表中的值。直接调用已绑定的导出函数时，`calls` 记录 `imported_binding` 证据，
+函数名与被调用目标相同的情况下不再重复生成 `reads` 边。
+
 Python 按源码顺序处理同一条导入语句中的各项。以 `from lib import run as x, other as x` 为例，
 符号表保留两个绑定。控制流记录两次写入，第二次覆盖第一次。
 [exports](../../internal/frontend/python/exports.go) 读取模块出口的定义，
