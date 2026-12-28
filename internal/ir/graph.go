@@ -37,7 +37,8 @@ type Graph struct {
 	Selections map[SourceLocation]Selection
 	// DynamicReceivers records use-site evidence for otherwise unbound selectors.
 	DynamicReceivers map[SourceLocation]bool
-	// PropertyReferences retains complete static alternatives for reads and writes only.
+	// PropertyReferences records declaration evidence for reads (including
+	// callee tokens) and writes independently of dispatch.
 	// These sources cannot select a runtime operand or a call target.
 	PropertyReferences map[SourceLocation]Selection
 	CallInputs         CallInputs

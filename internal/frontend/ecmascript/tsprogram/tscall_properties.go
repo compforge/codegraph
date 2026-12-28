@@ -53,8 +53,12 @@ func optionalReadDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Nod
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv, name *ast.Node) ([]pkg.ReceiverType, error) {
 	use := b.PropertyUses[site]
+	// +spec=Looking up a callee reads the declaration even if the function
+	// value is optional. This proof belongs only to the reference binding.
+	// +link=component://docs/frontend/typescript.md#被调用成员的声明
+	reading := use == pkg.Reads || use == ir.CallTargetUse
 	writing := use == pkg.Writes || use == ir.ReadWriteUse
-	if use != pkg.Reads && !writing {
+	if !reading && !writing {
 		return nil, nil
 	}
 	if !(ast.IsAccessExpression(name.Parent) || ast.IsBindingElement(name.Parent)) || conflictingReceiver(c, recv) {
@@ -93,7 +97,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	}
 	roots := c.GetRootSymbols(property)
 	optional := property.Flags()&ast.SymbolFlagsOptional != 0
-	if use == pkg.Reads && optional {
+	if reading && optional {
 		if d := optionalReadDeclaration(property, roots); d != nil {
 			proof, ok := sourceMemberDeclaration(c, t, recv, d)
 			if !ok {

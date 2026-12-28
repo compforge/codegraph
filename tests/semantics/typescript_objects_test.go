@@ -496,15 +496,16 @@ export function title() { return defaults.label }`
 		}
 		label, other := strings.Index(model, "label"), strings.LastIndex(model, "label")
 		want := map[site]string{
-			{"app/use.ts", strings.Index(app, `label = "new"`), label, cg.Writes}:                  "label",
-			{"app/use.ts", strings.Index(app, "label"), label, cg.Reads}:                           "label",
-			{"app/use.ts", strings.Index(app, `"label"`), label, cg.Reads}:                         "label",
-			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify"), cg.Reads}: "notify",
-			{"app/use.ts", strings.Index(app, "label]"), label, cg.Reads}:                          "label",
-			{"app/use.ts", strings.Index(app, "label]"), other, cg.Reads}:                          "label",
-			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Reads}:                       "label",
-			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Writes}:                      "label",
-			{"app/title.js", strings.Index(js, "label"), label, cg.Reads}:                          "label",
+			{"app/use.ts", strings.Index(app, `label = "new"`), label, cg.Writes}:                      "label",
+			{"app/use.ts", strings.Index(app, "label"), label, cg.Reads}:                               "label",
+			{"app/use.ts", strings.Index(app, `"label"`), label, cg.Reads}:                             "label",
+			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify"), cg.Reads}:     "notify",
+			{"app/use.ts", strings.Index(app, "notify?.()"), strings.Index(model, "notify"), cg.Reads}: "notify",
+			{"app/use.ts", strings.Index(app, "label]"), label, cg.Reads}:                              "label",
+			{"app/use.ts", strings.Index(app, "label]"), other, cg.Reads}:                              "label",
+			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Reads}:                           "label",
+			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Writes}:                          "label",
+			{"app/title.js", strings.Index(js, "label"), label, cg.Reads}:                              "label",
 		}
 		for _, edge := range g.Relations() {
 			if edge.Kind != cg.Reads && edge.Kind != cg.Writes && edge.Kind != cg.Calls {

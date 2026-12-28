@@ -1,0 +1,53 @@
+description = "Read a declared optional method or callback without assuming an implementation"
+analysis = ["dynamic_call", "dynamic_call", "dynamic_call"]
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "reads"
+expression = "setup"
+targets = ["model/runner.ts#Runner.setup"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "reads"
+expression = "notify"
+targets = ["model/runner.ts#Runner.notify"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "calls"
+expression = "runner.setup?.()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "calls"
+expression = "runner.notify?.()"
+targets = []
+
+[[relations]]
+source = "app/main.ts#unknown"
+kind = "reads"
+expression = "setup"
+targets = []
+
+[[relations]]
+source = "app/main.ts#unknown"
+kind = "calls"
+expression = "runner.setup?.()"
+targets = []
+
+[[documents]]
+source = "app/main.ts"
+target = "model/runner.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 1
+propertyTargets = 1

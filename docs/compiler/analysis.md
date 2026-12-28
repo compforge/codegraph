@@ -372,7 +372,7 @@ function saveFirst(input: unknown) {
 
 [Go](../../internal/frontend/golang/expressions.go) 对调用结果、成员、下标和 range 等需要传播的接收者求值。
 [模块层](../../internal/compiler/analysis/module/expressions.go)读取 Python 参数注解和运行时类型测试的类操作数。
-JS / TS / TSX 的默认适配器将[联合属性](../frontend/typescript.md#联合与交叉类型)的多份声明写入 `PropertyReferences`，仅供[引用绑定](../../internal/compiler/analysis/module/references.go)读取。
+JS / TS / TSX 的默认适配器将[联合属性](../frontend/typescript.md#联合与交叉类型)和[可选成员](../frontend/typescript.md#被调用成员的声明)的声明证据写入 `PropertyReferences`，仅供[引用绑定](../../internal/compiler/analysis/module/references.go)读取。
 若到达定义提供多个接收者，适配器逐个核对成员，全部通过后才合并为 `Selection`。
 没有值线索的文档跳过求值。每种语言决定哪些证据允许传播，例如未能收窄的联合类型可以保留未知。
 
