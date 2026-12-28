@@ -557,6 +557,13 @@ func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 				}
 			}
 		case flow.Flags&ast.FlowFlagsAssignment != 0:
+			// +spec=Each iteration initializes a fresh const binding. A guard
+			// reached through the back edge belongs to the previous value.
+			// +link=component://docs/frontend/typescript.md#联合类型的条件收窄
+			if g.propertyRead && ast.IsVariableDeclaration(n) && ast.IsVarConst(n) && ast.IsForOfStatement(n.Parent.Parent) &&
+				ast.IsIdentifier(g.read) && uniqueValueDeclaration(g.c.GetSymbolAtLocation(g.read)) == n {
+				continue
+			}
 			if ast.IsIdentifier(n) && n.Pos() > g.read.End() && g.matches(g.read, n) {
 				backWrite = true
 			}
@@ -891,10 +898,11 @@ func (g guardedRead) validTag(n *ast.Node) bool {
 	if present := g.c.GetNonNullableType(g.declared); g.declaredField || !present.IsUnion() && present == g.c.GetTypeAtLocation(g.read) {
 		return true
 	}
-	// The guard may only inspect a field of an already selected variant.
+	// A guard that leaves the receiver type unchanged does not select
+	// between the remaining variants, even if there are several.
 	if g.propertyRead {
 		actual := g.c.GetTypeAtLocation(g.read)
-		if !actual.IsUnion() && (g.c.GetTypeAtLocation(base) == actual || g.exclusiveField(key.Text(), actual)) {
+		if g.c.GetTypeAtLocation(base) == actual || !actual.IsUnion() && g.exclusiveField(key.Text(), actual) {
 			return true
 		}
 	}

@@ -436,7 +436,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		if len(all) > 0 {
 			if read != nil && read.requireAgreement && slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool {
 				return p.Member != all[0].Member
-			}) {
+			}) && !read.unifyUpdates(c, site.Name, recv, inputs, positions, all) {
 				continue
 			}
 			if inputs[0].Factory.Path != "" {

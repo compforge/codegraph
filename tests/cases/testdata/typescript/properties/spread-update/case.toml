@@ -1,0 +1,15 @@
+description = "A checked spread update preserves the required field declaration"
+diagnostics = []
+
+[[documents]]
+source = "app/main.ts"
+target = "model/entry.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 5
+propertyTargets = 1

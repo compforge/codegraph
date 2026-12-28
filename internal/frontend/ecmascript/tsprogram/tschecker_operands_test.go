@@ -136,3 +136,36 @@ function read(input: Row | undefined) {
 		})
 	}
 }
+
+// +case=The declaration survives either operand order. The same evidence
+// cannot justify a write or a call.
+// +link=component://docs/frontend/typescript.md#局部值的来源
+func TestProjectedUpdate(t *testing.T) {
+	const src = `interface Entry { label: string }
+function read(input: Entry | undefined, change: boolean) {
+  let row = input
+  if (!row) return
+  if (change) row = { ...row, label: "new" }
+  return row.label
+}`
+	at := strings.Index(src, "row.label")
+	site := pkg.MemberSite{Path: "app.ts", Name: "label", ReceiverStartByte: at, ReceiverEndByte: at + 3, StartByte: at + 4, EndByte: at + 9}
+	operand := func(text string) Projection {
+		start := strings.LastIndex(src, text)
+		return Projection{Operand: pkg.Location{Path: "app.ts", StartByte: start, EndByte: start + len(text)}}
+	}
+	first, update := operand("input"), operand(`{ ...row, label: "new" }`)
+	for _, inputs := range [][]Projection{{first, update}, {update, first}} {
+		for _, use := range []pkg.RelationKind{pkg.Reads, pkg.Writes, pkg.Calls} {
+			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: use}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
+			proofs := b.Results[site]
+			if err != nil || len(got) > 0 || use != pkg.Reads && len(proofs) != 0 {
+				t.Fatalf("%s: got %v, projections %v, err %v", use, got, proofs, err)
+			}
+			if use == pkg.Reads && (len(proofs) != 2 || proofs[0].Member != proofs[1].Member || proofs[0].Member.StartByte != strings.Index(src, "label")) {
+				t.Fatalf("expected the same declaration for both inputs, got %v", proofs)
+			}
+		}
+	}
+}
