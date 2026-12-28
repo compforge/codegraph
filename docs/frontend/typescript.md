@@ -73,6 +73,9 @@ TypeScript Go SDK v7.1.2 要求 Go 1.27 或以上版本。源码和配置解析�
 JavaScript、TypeScript 和 TSX 共用[模块绑定](javascript.md#模块绑定)。下文按使用位置说明 checker 提供的证据、适配器的投影和已知限制。
 
 单文件声明、导入、显式导出、具名引用和调用优先使用 SDK 语法节点。
+[元属性与语句标签](../../tests/cases/testdata/typescript/imports/syntax-names/)中的名字不参与词法值查找。
+`import.meta` 与 `new.target` 由 SDK 的 `MetaProperty` 表示，`ast.IsLabelName` 同时识别标签定义和跳转目标。
+普通变量和后续的属性访问仍各自提取引用。
 JS、TS 和 TSX 的成员推导由 [TypeScript checker](#编译器提供的接收者类型) 负责。
 Partial Compilation 只使用本轮接纳的文件和显式提供的依赖。无法在当前快照定位声明时，保留未解析的使用位置。
 
@@ -432,7 +435,10 @@ TS / TSX 使用 checker 在读取位置保留的分支。例如 `A.kind` 为 `"a
 另一处赋值可能改变读取到的值。对于显式标注的 `let current: Result | null`，
 如果 checker 沿读取路径只排除了空值，仍可按声明确定 `current.row.id` 引用的字段。
 若 `Result` 是联合类型，所有非空分支必须共用同一处 `row` 声明。
-若还要从 `row` 的多个类型中选出一个分支，外层变量的注解不足以确定 `id` 的来源。
+读取 `current.outcome.reason` 时，若 checker 已选定失败分支，且只有该分支声明了必选的 `reason`，就能确定字段来源。
+若其他分支也声明了 `reason`，还要核对 SDK 控制流。在同一函数的连续赋值中找到 `current = input`，
+然后检查 `current.outcome.kind === "failed"`，真分支紧接着读取的 `reason` 才能沿这条路径指向失败分支。
+遇到索引签名、缺失基类或中间写入时，保留不确定性。
 这条规则仅适用于读取，写入和方法调用仍需各自的证据。
 
 在[互斥字段案例](../../tests/cases/testdata/typescript/properties/exclusive-fields/)中，

@@ -420,6 +420,11 @@ func (d *Dialect) computedReceiver(n *ast.Node) bool {
 
 func (d *Dialect) reference(n *ast.Node, owner int) {
 	p := n.Parent
+	// +spec=Meta-property names and labels do not refer to lexical values.
+	// +link=component://docs/frontend/typescript.md#sdk-与语法节点
+	if ast.IsMetaProperty(p) || ast.IsLabelName(n) {
+		return
+	}
 	if ast.IsTypeReferenceNode(p) && p.Parent != nil && ast.IsConstAssertion(p.Parent) {
 		return
 	}
