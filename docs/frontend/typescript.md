@@ -377,7 +377,13 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 
 对显式声明的可选数据字段，`job.label = "done"` 和 `job["label"] = "done"` 可以产生 `constrained` 的 `writes`。
 默认 checker 须在非联合接收者上定位到唯一可写的仓内声明，并确认右值类型可赋给该字段。
-只读字段、映射产生的可选键、回调字段、复合赋值以及类型为 `any` 或 `unknown` 的右值保留缺口。
+对 `this.#label`，checker 先按访问位置的词法作用域确定私有标识符，再核对接收者类型。
+其他类的同名私有字段和字符串键 `"#label"` 各有独立的声明身份。
+
+[空值合并赋值](../../tests/cases/testdata/typescript/properties/optional-origin/) `job.label ??= "default"`
+读取旧值，只有旧值为 `null` 或 `undefined` 时才把右侧值写入原字段。通过赋值检查后，Compiler 在同一位置记录
+`reads` 和 `writes`，两条边都指向该字段。算术复合赋值需要另外判断运算结果的类型。
+只读字段、映射产生的可选键、回调字段以及类型为 `any` 或 `unknown` 的右值保留写入缺口。
 写入关系只记录这次赋值的目标，后续读取仍需独立判断值是否存在。
 
 映射类型中的可选属性也能保留字段来源。例如在 `Partial<Job>` 上读取 `label`，或在

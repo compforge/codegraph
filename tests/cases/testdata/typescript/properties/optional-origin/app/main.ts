@@ -69,3 +69,19 @@ export function replace(job: Job) {
 export function compound(job: Job) {
   job.label += "!"
 }
+
+export class Cache {
+  #label?: string
+
+  set() { this.#label = "ready" }
+  get() { return this.#label }
+  ensure() { return this.#label ??= "default" }
+}
+
+export function ensure(job: Job) {
+  return job.label ??= "default"
+}
+
+export function incompatible(job: Job) {
+  job.label ??= 42
+}

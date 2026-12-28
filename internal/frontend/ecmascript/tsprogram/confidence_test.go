@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -64,6 +65,7 @@ function infer() { return make() }
 type Local = Row
 type Mapped = ThroughConfig
 type Derived = ReturnType<typeof infer>
+function update(target: Row) { target.label += "!" }
 function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:ThroughConfig, rows:Row[], maybe: Row | null, items?: readonly Row[]) {
  const copy=x
  return [plain.label, remote.label, derived.label, x.label, y.label, z.label, copy.label, make().label, pick(1).label, infer().label, rows.map(row=>row.label), items?.map(item=>item.label), maybe?.label]
@@ -72,12 +74,15 @@ function read(plain:Local, remote:Mapped, derived:Derived, x:Row, y:Child, z:Thr
 	batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{}}
 	var sites []pkg.MemberSite
 	expected := map[pkg.MemberSite]bool{}
-	for _, recv := range []string{"plain", "remote", "derived", "x", "y", "z", "copy", "make()", "pick(1)", "infer()", "row", "item", "maybe?"} {
+	for _, recv := range []string{"plain", "remote", "derived", "x", "y", "z", "copy", "make()", "pick(1)", "infer()", "row", "item", "maybe?", "target"} {
 		start := strings.Index(src, recv+".label")
 		at := start + len(recv) + 1
 		site := pkg.MemberSite{Path: "app.ts", Name: "label", StartByte: at, EndByte: at + 5, ReceiverStartByte: start, ReceiverEndByte: start + len(strings.TrimSuffix(recv, "?"))}
 		sites = append(sites, site)
 		batch.PropertyUses[site] = pkg.Reads
+		if recv == "target" {
+			batch.PropertyUses[site] = ir.ReadWriteUse
+		}
 		expected[site] = recv == "plain" || recv == "x" || recv == "copy" || recv == "make()"
 	}
 	proofs, err := (Project{}).Receivers(t.Context(), project, sites, &batch)
@@ -162,5 +167,48 @@ function read(pair: Item | Draft, mixed: Item | Draft | Other,
 	}
 	if len(got) != 0 || len(batch.Results) != 1 || len(batch.Results[sites[0]]) != 2 {
 		t.Fatalf("receivers %v, property origins %v", got, batch.Results)
+	}
+}
+
+// +case=The same spelling can name a public key and two unrelated private
+// fields. Only a receiver with the lexical class's private field qualifies.
+// +link=component://docs/frontend/typescript.md#联合与交叉类型
+func TestOptionalPrivateField(t *testing.T) {
+	const src = `class First { #tag?: string }
+class Second {
+  #tag?: string
+  "#tag"?: number
+  read(other: First) { return [this.#tag, other.#tag, this["#tag"]] }
+  write() { this.#tag = "ok" }
+}`
+	batch := Batch{PropertyUses: map[pkg.MemberSite]pkg.RelationKind{}}
+	var sites []pkg.MemberSite
+	site := func(expr, key string, use pkg.RelationKind) pkg.MemberSite {
+		start := strings.Index(src, expr)
+		at := start + strings.Index(expr, key)
+		s := pkg.MemberSite{Path: "main.ts", Name: "#tag", StartByte: at, EndByte: at + len(key), ReceiverStartByte: start, ReceiverEndByte: at - 1}
+		sites = append(sites, s)
+		batch.PropertyUses[s] = use
+		return s
+	}
+	private := strings.LastIndex(src, "#tag?:")
+	want := map[pkg.MemberSite]int{
+		site("this.#tag", "#tag", pkg.Reads):      private,
+		site("this.#tag =", "#tag", pkg.Writes):   private,
+		site(`this["#tag"]`, `"#tag"`, pkg.Reads): strings.Index(src, `"#tag"?:`),
+	}
+	site("other.#tag", "#tag", pkg.Reads)
+	project := pkg.ReceiverProject{Sources: map[string]string{"main.ts": src}}
+	got, err := (Project{}).Receivers(t.Context(), project, sites, &batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 || len(batch.Results) != len(want) {
+		t.Fatalf("receivers %v, property origins %v", got, batch.Results)
+	}
+	for s, at := range want {
+		if proofs := batch.Results[s]; len(proofs) != 1 || proofs[0].Member.StartByte != at {
+			t.Fatalf("site %v got %v, want field at %d", s, proofs, at)
+		}
 	}
 }

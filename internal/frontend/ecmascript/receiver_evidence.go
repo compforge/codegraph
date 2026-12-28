@@ -65,11 +65,11 @@ func componentMembers(ctx context.Context, g *ir.Graph, paths, sources []string,
 			}
 			sites = append(sites, site)
 			if propertyUses != nil && !ref.TypeQuery {
-				switch ref.UseKind() {
+				switch use := ref.UseKind(); use {
 				case ir.NameUse, pkg.Reads:
 					propertyUses[site] = pkg.Reads
-				case pkg.Writes:
-					propertyUses[site] = pkg.Writes
+				case pkg.Writes, ir.ReadWriteUse:
+					propertyUses[site] = use
 				}
 			}
 		}

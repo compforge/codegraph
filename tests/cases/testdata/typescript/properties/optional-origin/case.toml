@@ -114,3 +114,51 @@ source = "app/main.ts#compound"
 kind = "writes"
 expression = "label"
 targets = []
+
+[[relations]]
+source = "app/main.ts#Cache.set"
+kind = "writes"
+expression = "#label"
+targets = ["app/main.ts#Cache.#label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Cache.get"
+kind = "reads"
+expression = "#label"
+targets = ["app/main.ts#Cache.#label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Cache.ensure"
+kind = "reads"
+expression = "#label"
+targets = ["app/main.ts#Cache.#label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#Cache.ensure"
+kind = "writes"
+expression = "#label"
+targets = ["app/main.ts#Cache.#label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#ensure"
+kind = "reads"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#ensure"
+kind = "writes"
+expression = "label"
+targets = ["model/options.ts#Options.label"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#incompatible"
+kind = "writes"
+expression = "label"
+targets = []
