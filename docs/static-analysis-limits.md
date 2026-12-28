@@ -27,6 +27,12 @@ TypeScript 标准库把 `JSON.parse` 的返回值声明为 `any`。参数的静�
 
 语言适配器检查使用点的类型，沿同一文件中较早的 `const` 初始化、成员访问等追溯到显式
 `any` 注解、断言或返回签名。可变变量的初始值无法单独证明后续读取的来源。
+
+对于 `const read = (raw: string) => JSON.parse(raw)`，checker 推断出 `read` 的返回类型为 `any`。
+适配器核对调用实参，并从 checker 选中的实现追踪唯一的返回表达式。这样 `read(raw).title`
+仍可追溯到解码签名，指向 `read` 的调用边也会保留。递归环、多个返回语句或缺失声明不能提供这项证据。
+`for (const item of data.rows)` 中，若 `data.rows` 自身可追溯到显式 `any`，`item` 的动态访问也有同一来源。
+仅凭数组元素被推断成 `any` 不足以作出该判断。
 语义 IR 仅在相应成员位置记录动态证据。绑定优先保留已有目标，剩余动态访问带有
 `Reason=dynamic_receiver`。类型守卫或有类型的解码器恢复具体类型后，后续访问重新参与正常绑定。
 

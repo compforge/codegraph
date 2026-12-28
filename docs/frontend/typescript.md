@@ -62,6 +62,8 @@ class Store {
 重载到源码端点的选择属于 CodeGraph。检查 SDK 恢复行为时，可以单独构造含未知输入的 `Promise.all([missing, pending])`，
 对照固定元组的输入与输出槽位。[当前补充](../../internal/frontend/ecmascript/tsprogram/binding_input.go)只在选中内嵌元组重载并能独立确认槽位时使用，
 不推广到任意同名函数。若 SDK 能直接保留这些槽位，先用[参数测试](../../internal/compiler/pipeline/arguments_test.go)验证再删除补充。
+对于返回类型由 checker 推断的解码函数，适配器沿选中的实现核对唯一返回表达式。
+[动态接收者案例](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)同时验证函数调用、只读循环绑定和字段访问。
 更多边界见[声明环境](#声明环境)和[静态分析的边界](../static-analysis-limits.md)。
 
 ## SDK 与语法节点
