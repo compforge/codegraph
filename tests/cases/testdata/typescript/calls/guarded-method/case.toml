@@ -1,0 +1,39 @@
+description = "Bind the guarded method declaration while dispatch remains dynamic"
+analysis = ["dynamic_call"]
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "reads"
+expression = "close"
+targets = ["model/types.ts#Connection.close"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "reads"
+expression = "connection"
+targets = ["app/main.ts#run.connection"]
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "calls"
+expression = "connect()"
+targets = ["model/types.ts#connect"]
+
+[[relations]]
+source = "app/main.ts#run"
+kind = "calls"
+expression = "connection.close()"
+targets = []
+
+[[documents]]
+source = "app/main.ts"
+target = "model/types.ts"
+
+[[directories]]
+source = "app"
+target = "model"
+
+[oracle]
+calls = 0
+references = 3

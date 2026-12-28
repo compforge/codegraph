@@ -1,5 +1,30 @@
-description = "A checked spread update preserves the required field declaration"
+description = "Checked updates preserve field declarations and separate value origins"
 diagnostics = []
+
+[[symbols]]
+name = "app/main.ts:6#labels"
+kind = "Property"
+
+[[symbols]]
+name = "app/main.ts:6#note"
+kind = "Property"
+
+[[symbols]]
+name = "app/main.ts:12#labels"
+kind = "Property"
+
+[[relations]]
+source = "app/main.ts#rename"
+kind = "reads"
+expression = "labels"
+targets = ["model/entry.ts#Entry.labels"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#rename"
+kind = "reads"
+expression = "current"
+targets = ["app/main.ts#rename.current"]
 
 [[documents]]
 source = "app/main.ts"
@@ -11,5 +36,5 @@ target = "model"
 
 [oracle]
 calls = 0
-references = 5
-propertyTargets = 1
+references = 9
+propertyTargets = 3

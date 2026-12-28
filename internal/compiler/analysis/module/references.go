@@ -17,11 +17,20 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 			}
 			ref := f.References[i]
 			at := ir.SourceLocation{Path: path, Span: ref.Span}
-			selected, exists := g.Selections[at]
-			if !exists {
-				switch ref.UseKind() {
-				case ir.NameUse, pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse:
-					selected = g.PropertyReferences[at]
+			// +spec=The selector names a declaration even when several
+			// different values reach it. Dispatch still uses Selections.
+			// +link=component://docs/compiler/analysis.md#属性中的函数值
+			selected := g.Selections[at]
+			switch ref.UseKind() {
+			case ir.NameUse, pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse:
+				if declaration, ok := g.PropertyReferences[at]; ok {
+					// Keep demanded literal keys as declarations even when
+					// only the shared field is a reference target.
+					if selected.ProjectedOperand {
+						values := binding.SelectUse(g.Scope.Files, selected, ref.UseKind())
+						materializeProperties(g.Index, values, ref.Name, nil)
+					}
+					selected = declaration
 				}
 			}
 			b := ir.ReferenceBinding{Reason: "receiver_type_unknown"}
@@ -36,7 +45,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				for _, match := range use.Members {
 					b.Targets = append(b.Targets, match.BindingTarget)
 				}
-				b.Targets = appendProperties(g.Index, use, ref.Name, b.Targets)
+				materializeProperties(g.Index, use, ref.Name, &b.Targets)
 				if err := g.Index.Err(); err != nil {
 					return err
 				}
@@ -56,15 +65,17 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 
 // Materialize only after every required union branch has passed binding.SelectUse.
 // Different instantiations or spreads can lead back to the same key.
-func appendProperties(index *ir.Index, s ir.Selection, name string, targets []ir.BindingTarget) []ir.BindingTarget {
+func materializeProperties(index *ir.Index, s ir.Selection, name string, targets *[]ir.BindingTarget) {
 	if s.Property != nil {
-		targets = append(targets, ir.BindingTarget{
-			Ref:        index.LiteralProperty(*s.Property, name),
-			Confidence: s.Receiver.Confidence.Weaker(ir.Constrained),
-		})
+		ref := index.LiteralProperty(*s.Property, name)
+		if targets != nil {
+			*targets = append(*targets, ir.BindingTarget{
+				Ref:        ref,
+				Confidence: s.Receiver.Confidence.Weaker(ir.Constrained),
+			})
+		}
 	}
 	for _, part := range s.Parts {
-		targets = appendProperties(index, part, name, targets)
+		materializeProperties(index, part, name, targets)
 	}
-	return targets
 }

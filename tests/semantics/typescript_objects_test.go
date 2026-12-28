@@ -627,8 +627,8 @@ export function store(cache: Map<string, Group>, key: string) {
 	checkMemberReads(t, model, use, "entries", nil, cg.Constrained)
 }
 
-// +case=Only a checked update of the same binding preserves the field
-// declaration. A replacement, incompatible value or optional key does not.
+// +case=An explicit update can preserve a required or optional field.
+// Copying a different object or assigning an unchecked value cannot.
 // +link=component://docs/frontend/typescript.md#局部值的来源
 func TestSpreadUpdateReads(t *testing.T) {
 	const model = `export interface Entry { labels: string[]; note?: string }`
@@ -639,6 +639,10 @@ export async function read(load: () => Promise<Entry | undefined>, other: Entry,
   if (change) entry = { ...entry, labels: ["new"], note: "updated" }
   const labels = entry.labels
   const note = entry.note
+
+  let current = other
+  if (change) current = { labels: ["fresh"] }
+  const updated = current.labels
 
   let copy = await load()
   if (!copy) return
@@ -655,8 +659,11 @@ export async function read(load: () => Promise<Entry | undefined>, other: Entry,
   if (change) dynamic = { ...dynamic, labels: value }
   const unchecked = dynamic.labels
 }`
-	checkMemberReads(t, model, use, "labels", map[string]string{"entry.labels": "Entry.labels"}, cg.Constrained)
-	checkMemberReads(t, model, use, "note", nil, cg.Constrained)
+	checkMemberReads(t, model, use, "labels", map[string]string{
+		"entry.labels":   "Entry.labels",
+		"current.labels": "Entry.labels",
+	}, cg.Constrained)
+	checkMemberReads(t, model, use, "note", map[string]string{"entry.note": "Entry.note"}, cg.Constrained)
 }
 
 // +case=A spread, captured store or guarded assignment can preserve

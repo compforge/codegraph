@@ -1210,7 +1210,10 @@ saved().save()
 
 ### 属性中的函数值
 
-成员声明可以支撑导航。要把调用指向具体函数体，还需要能验证的函数值来源。
+同一个成员名可以同时有声明证据和多个可达值。[引用绑定](../../internal/compiler/analysis/module/references.go)优先使用
+`PropertyReferences` 中的声明，缺少独立声明时再使用 `Selections`。值传播和调用解析仍使用各条路径的选择结果。
+对[更新后的字段](../../tests/cases/testdata/typescript/properties/spread-update/)，图保留实际提供值的字面量键及其声明和归属边，读取只绑定到共享的字段声明。
+要把调用指向具体函数体，还需要能验证的函数值来源。
 例如 `class Task { readonly run = () => work() }` 中，TS 适配器记录字段、初始化表达式与函数体，
 [调用解析](../../internal/compiler/analysis/modulecall/calls.go)沿这些位置确认目标。仅有函数类型注解无法证明实现。
 适配器用 `FunctionLiterals` 记录函数体归属。即使可变字段、静态字段或构造器中的赋值使初始化值无法证明后续调用，

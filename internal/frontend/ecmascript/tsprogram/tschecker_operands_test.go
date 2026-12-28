@@ -163,8 +163,23 @@ function read(input: Entry | undefined, change: boolean) {
 			if err != nil || len(got) > 0 || use != pkg.Reads && len(proofs) != 0 {
 				t.Fatalf("%s: got %v, projections %v, err %v", use, got, proofs, err)
 			}
-			if use == pkg.Reads && (len(proofs) != 2 || proofs[0].Member != proofs[1].Member || proofs[0].Member.StartByte != strings.Index(src, "label")) {
-				t.Fatalf("expected the same declaration for both inputs, got %v", proofs)
+			if use != pkg.Reads {
+				if len(b.ReadDeclarations) != 0 {
+					t.Fatalf("%s acquired a read declaration", use)
+				}
+				continue
+			}
+			if len(proofs) != 2 || b.ReadDeclarations[site].StartByte != strings.Index(src, "label") {
+				t.Fatalf("expected one field and two operands, got %v %v", b.ReadDeclarations, proofs)
+			}
+			for i, input := range inputs {
+				want := strings.Index(src, "label")
+				if input == update {
+					want = strings.LastIndex(src, "label:")
+				}
+				if proofs[i].Member.StartByte != want {
+					t.Fatalf("operand %v: lost original field at %d: %v", input, want, proofs)
+				}
 			}
 		}
 	}
