@@ -20,7 +20,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 			selected, exists := g.Selections[at]
 			if !exists {
 				switch ref.UseKind() {
-				case ir.NameUse, pkg.Reads, pkg.Writes:
+				case ir.NameUse, pkg.Reads, pkg.Writes, ir.ReadWriteUse:
 					selected = g.PropertyReferences[at]
 				}
 			}

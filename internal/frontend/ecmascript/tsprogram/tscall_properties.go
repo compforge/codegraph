@@ -6,6 +6,7 @@ import (
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
 	"github.com/buke/typescript-go-internal/v7/pkg/checker"
 
+	"github.com/compforge/codegraph/internal/compiler/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -52,7 +53,8 @@ func optionalReadDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Nod
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv, name *ast.Node) ([]pkg.ReceiverType, error) {
 	use := b.PropertyUses[site]
-	if use != pkg.Reads && use != pkg.Writes {
+	writing := use == pkg.Writes || use == ir.ReadWriteUse
+	if use != pkg.Reads && !writing {
 		return nil, nil
 	}
 	if !(ast.IsAccessExpression(name.Parent) || ast.IsBindingElement(name.Parent)) || conflictingReceiver(c, recv) {
@@ -77,7 +79,15 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	if t.Flags()&(checker.TypeFlagsAnyOrUnknown|checker.TypeFlagsNever) != 0 {
 		return nil, nil
 	}
-	property := c.GetPropertyOfType(t, site.Name)
+	// +spec=Resolve #field in its lexical class. The public key "#field"
+	// may refer to an entirely different declaration on the same object.
+	// +link=component://docs/frontend/typescript.md#联合与交叉类型
+	var property *ast.Symbol
+	if ast.IsPrivateIdentifier(name) {
+		property = c.GetPrivateIdentifierPropertyOfType(t, site.Name, name)
+	} else {
+		property = c.GetPropertyOfType(t, site.Name)
+	}
 	if property == nil || property.CheckFlags()&ast.CheckFlagsPartial != 0 {
 		return nil, nil
 	}
@@ -99,7 +109,7 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 	// +spec=An optional assignment needs one explicit field. The write
 	// checks below also require a writable target and an assignable value.
 	// +link=component://docs/frontend/typescript.md#联合与交叉类型
-	optionalWrite := optional && use == pkg.Writes
+	optionalWrite := optional && writing
 	if optionalWrite {
 		if t.IsUnion() || len(roots) != 1 || !declaredField(property) ||
 			!ast.HasQuestionToken(property.Declarations()[0]) || ast.IsOptionalChain(name.Parent) {
@@ -113,9 +123,16 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 		return nil, nil
 	}
 	var assigned *checker.Type
-	if use == pkg.Writes {
+	if writing {
 		expr := name.Parent.Parent
-		if !ast.IsAssignmentExpression(expr, true) || expr.AsBinaryExpression().Left != name.Parent || c.IsReadonlySymbol(property) {
+		if !ast.IsAssignmentExpression(expr, false) || expr.AsBinaryExpression().Left != name.Parent || c.IsReadonlySymbol(property) {
+			return nil, nil
+		}
+		// +spec=The write branch of ??= stores the right operand unchanged.
+		// Arithmetic updates require a separate result type check.
+		// +link=component://docs/frontend/typescript.md#联合与交叉类型
+		op := expr.AsBinaryExpression().OperatorToken.Kind
+		if op != ast.KindEqualsToken && op != ast.KindQuestionQuestionEqualsToken {
 			return nil, nil
 		}
 		assigned = c.GetTypeAtLocation(expr.AsBinaryExpression().Right)
@@ -132,9 +149,9 @@ func (b *Batch) propertyOrigins(ctx context.Context, c *checker.Checker, origins
 			return nil, err
 		}
 		if declaredUnion {
-			declaredUnion = declaredField(c.GetPropertyOfType(alt, site.Name))
+			declaredUnion = declaredField(c.GetPropertyOfType(alt, property.Name()))
 		}
-		value := c.GetTypeOfPropertyOfType(alt, site.Name)
+		value := c.GetTypeOfPropertyOfType(alt, property.Name())
 		if value == nil || value.Flags()&checker.TypeFlagsAnyOrUnknown != 0 || assigned != nil && !c.IsTypeAssignableTo(assigned, value) {
 			return nil, nil
 		}

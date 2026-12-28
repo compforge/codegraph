@@ -15,7 +15,8 @@ import (
 // +link=component://docs/frontend/typescript.md#可见性与类型关系
 // +case=component://tests/semantics/value_binding_test.go
 func (b *Batch) directProperty(c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, member pkg.Location) (PropertyProof, error) {
-	if b.PropertyUses[site] == "" || !ast.IsAccessExpression(name.Parent) || ast.IsOptionalChain(name.Parent) {
+	use := b.PropertyUses[site]
+	if use != pkg.Reads && use != pkg.Writes || !ast.IsAccessExpression(name.Parent) || ast.IsOptionalChain(name.Parent) {
 		return 0, nil
 	}
 	t := c.GetTypeAtLocation(recv)

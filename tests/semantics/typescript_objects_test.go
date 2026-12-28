@@ -475,7 +475,8 @@ export function run(o: Options, either: Options | Other) {
   o.notify?.()
   o.label = "new"
   return [first, second, callback, either.label]
-}`
+}
+export function ensure(o: Options) { return o.label ??= "default" }`
 	const js = `import {defaults} from "../model/options"
 export function title() { return defaults.label }`
 	docs := []cg.Document{
@@ -499,8 +500,10 @@ export function title() { return defaults.label }`
 			{"app/use.ts", strings.Index(app, "label"), label, cg.Reads}:                           "label",
 			{"app/use.ts", strings.Index(app, `"label"`), label, cg.Reads}:                         "label",
 			{"app/use.ts", strings.Index(app, "notify"), strings.Index(model, "notify"), cg.Reads}: "notify",
-			{"app/use.ts", strings.LastIndex(app, "label"), label, cg.Reads}:                       "label",
-			{"app/use.ts", strings.LastIndex(app, "label"), other, cg.Reads}:                       "label",
+			{"app/use.ts", strings.Index(app, "label]"), label, cg.Reads}:                          "label",
+			{"app/use.ts", strings.Index(app, "label]"), other, cg.Reads}:                          "label",
+			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Reads}:                       "label",
+			{"app/use.ts", strings.Index(app, "label ??="), label, cg.Writes}:                      "label",
 			{"app/title.js", strings.Index(js, "label"), label, cg.Reads}:                          "label",
 		}
 		for _, edge := range g.Relations() {
@@ -537,6 +540,9 @@ export function update(row: Entry, value: unknown) {
  row.count = value
  row.count = "invalid"
  row.count = 7
+ row.immutable ??= "invalid"
+ row.count ??= value
+ row.count ??= "invalid"
 }`
 	g, report, err := cg.Build(t.Context(), "field-writes", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
@@ -557,7 +563,7 @@ export function update(row: Entry, value: unknown) {
 			writes = append(writes, edge.Location.Line)
 		}
 	}
-	if !slices.Equal(gaps, []int{3, 4, 5}) || !slices.Equal(writes, []int{6}) {
+	if !slices.Equal(gaps, []int{3, 4, 5, 7, 8, 9}) || !slices.Equal(writes, []int{6}) {
 		t.Fatalf("writes %v, gaps %v: %+v", writes, gaps, report.Diagnostics)
 	}
 }
