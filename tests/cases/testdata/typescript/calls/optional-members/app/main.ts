@@ -8,3 +8,9 @@ export function run(runner: Runner) {
 export function unknown(runner: any) {
   runner.setup?.()
 }
+
+export function refresh(initial: Runner, copy: boolean) {
+  let active = initial
+  if (copy) active = { ...initial }
+  active.notify?.()
+}

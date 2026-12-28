@@ -359,8 +359,14 @@ Frontend 通过 SDK 的 `MappedType.ResolveComponents` 检查映射类型的键�
 
 [判空后调用方法](../../tests/cases/testdata/typescript/calls/guarded-method/)时，赋值和判空可能在同一条语句中完成。
 例如 `if (!(connection = await connect())) return` 之后，checker 确认 `connection` 的类型是返回值排除空值后的 `Connection`。
-当唯一可达来源和读取位置指向同一方法签名时，`connection.close()` 中的 `close` 绑定到 `Connection.close`。
+当所有可达来源和读取位置指向同一方法签名时，`connection.close()` 中的 `close` 绑定到 `Connection.close`。
 具体实现仍然未知，图中保留 `dynamic_call`。
+
+[接收者被重新赋值](../../tests/cases/testdata/typescript/calls/optional-members/app/main.ts)时，
+`active.notify?.()` 可能读到初始对象，也可能读到展开复制的对象。Compiler 提供到达此处的各个赋值来源，
+Frontend 逐一查询成员声明，再用 `GetPropertyOfType` 核对调用位置的接收者类型。
+如果每条路径和该位置都指向同一个方法签名或函数属性签名，`notify` 可以保留一条 `constrained` 的 `reads`。
+两个接口即使结构相容，同名属性也可能有不同的声明位置。此时不能用 checker 在汇合点选出的单一类型代替各条路径的证据。
 
 ### 类型断言与上下文
 
@@ -417,9 +423,11 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 对 `this.#label`，checker 先按访问位置的词法作用域确定私有标识符，再核对接收者类型。
 其他类的同名私有字段和字符串键 `"#label"` 各有独立的声明身份。
 
-[空值合并赋值](../../tests/cases/testdata/typescript/properties/optional-origin/) `job.label ??= "default"`
-读取旧值，只有旧值为 `null` 或 `undefined` 时才把右侧值写入原字段。通过赋值检查后，Compiler 在同一位置记录
-`reads` 和 `writes`，两条边都指向该字段。算术复合赋值需要另外判断运算结果的类型。
+[逻辑赋值](../../tests/cases/testdata/typescript/properties/optional-origin/)先读取旧值，再决定是否写入。
+`??=` 在旧值为空值时写入，`||=` 在旧值为假值时写入，`&&=` 在旧值为真值时写入。
+SDK 的 `IsLogicalOrCoalescingAssignmentOperator` 识别这三种运算符。写入分支都直接保存右值，
+因此 Frontend 可以复用普通赋值的类型检查。检查通过后，Compiler 在同一位置记录 `reads` 和 `writes`，
+两条边都指向该字段。算术复合赋值需要另外判断运算结果的类型。
 只读字段、类型不兼容的赋值以及显式的 `any` 或 `unknown` 保留写入缺口。
 
 例如 [Connection.client](../../tests/cases/testdata/typescript/properties/optional-origin/model/connection.ts) 声明在仓内，

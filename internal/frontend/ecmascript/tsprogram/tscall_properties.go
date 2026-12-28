@@ -120,8 +120,8 @@ func optionalDeclaration(property *ast.Symbol, roots []*ast.Symbol) *ast.Node {
 	return d
 }
 
-// +spec=Simple assignment and the write branch of ??= store the right
-// operand unchanged. Arithmetic updates need a separate result type.
+// +spec=Simple and logical assignments store the right operand unchanged
+// when they write. Arithmetic updates need a separate result type.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func assignedValue(c *checker.Checker, property *ast.Symbol, access *ast.Node) *checker.Type {
 	expr := access.Parent
@@ -129,7 +129,7 @@ func assignedValue(c *checker.Checker, property *ast.Symbol, access *ast.Node) *
 		return nil
 	}
 	binary := expr.AsBinaryExpression()
-	if binary.Left != access || binary.OperatorToken.Kind != ast.KindEqualsToken && binary.OperatorToken.Kind != ast.KindQuestionQuestionEqualsToken {
+	if binary.Left != access || binary.OperatorToken.Kind != ast.KindEqualsToken && !ast.IsLogicalOrCoalescingAssignmentOperator(binary.OperatorToken.Kind) {
 		return nil
 	}
 	return c.GetTypeAtLocation(binary.Right)

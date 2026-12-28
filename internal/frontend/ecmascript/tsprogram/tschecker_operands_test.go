@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -180,6 +181,44 @@ function read(input: Entry | undefined, change: boolean) {
 				if proofs[i].Member.StartByte != want {
 					t.Fatalf("operand %v: lost original field at %d: %v", input, want, proofs)
 				}
+			}
+		}
+	}
+}
+
+// +case=Reaching operands can agree on a callback signature without
+// identifying a function to invoke. Operand order cannot break a tie.
+// +link=component://docs/frontend/typescript.md#被调用成员的声明
+func TestProjectedCallbackSignature(t *testing.T) {
+	for _, replacement := range []string{"Hooks", "Other"} {
+		src := `interface Hooks { start?: () => void }
+interface Other { start?: () => void }
+function run(first: Hooks, next: ` + replacement + `, swap: boolean) {
+  let active = first
+  if (swap) active = next
+  active.start?.()
+}`
+		at := strings.LastIndex(src, "active")
+		name := strings.LastIndex(src, "start")
+		site := pkg.MemberSite{Path: "app.ts", Name: "start", ReceiverStartByte: at, ReceiverEndByte: at + len("active"), StartByte: name, EndByte: name + len("start")}
+		operand := func(id string) Projection {
+			pos := strings.LastIndex(src, id)
+			return Projection{Operand: pkg.Location{Path: site.Path, StartByte: pos, EndByte: pos + len(id)}}
+		}
+		first, next := operand("first"), operand("next")
+		for _, inputs := range [][]Projection{{first, next}, {next, first}} {
+			batch := Batch{Projections: map[pkg.MemberSite][]Projection{site: inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: ir.CallTargetUse}}
+			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{site.Path: src}}, []pkg.MemberSite{site}, &batch)
+			if err != nil || len(got) != 0 {
+				t.Fatal(got, err)
+			}
+			member, ok := batch.ReadDeclarations[site]
+			if replacement == "Other" {
+				if ok || len(batch.Results[site]) != 0 {
+					t.Fatalf("different declarations merged: %v", inputs)
+				}
+			} else if !ok || member.StartByte != strings.Index(src, "start") || len(batch.Results[site]) != 2 {
+				t.Fatalf("lost common signature for %v: %v", inputs, member)
 			}
 		}
 	}
