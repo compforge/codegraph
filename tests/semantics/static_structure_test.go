@@ -99,6 +99,45 @@ func TestConstructorOwnership(t *testing.T) {
 	}
 }
 
+// +case=At O0 each anonymous class owns its constructor even when two
+// expressions share the same enclosing function and have no variable name.
+// +link=component://docs/frontend/typescript.md#构造器
+func TestAnonymousClassOwnership(t *testing.T) {
+	const src = `function choose(flag) {
+  return flag ? class { constructor() {} } : class { constructor() {} }
+}`
+	for _, path := range []string{"choose.js", "choose.ts", "choose.tsx"} {
+		t.Run(path, func(t *testing.T) {
+			g, _, err := cg.Build(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: cg.O0})
+			if err != nil {
+				t.Fatal(err)
+			}
+			classes := g.Find(path, cg.Class, "choose.class")
+			ctors := g.Find(path, cg.Constructor, "choose.class.constructor")
+			if len(classes) != 2 || len(ctors) != 2 {
+				t.Fatal(classes, ctors)
+			}
+			for _, class := range classes {
+				site := class.NameLocation
+				if site == nil || src[site.StartByte:site.EndByte] != "class" {
+					t.Fatal(class)
+				}
+				edges := g.RelationsFrom(class.ID, cg.Contains)
+				if len(edges) != 1 {
+					t.Fatal(edges)
+				}
+				ctor, ok := g.Node(edges[0].Target)
+				if !ok || ctor.Kind != cg.Constructor || ctor.Location == nil || class.Location == nil {
+					t.Fatal(class, ctor)
+				}
+				if ctor.Location.StartByte < class.Location.StartByte || ctor.Location.EndByte > class.Location.EndByte {
+					t.Fatal(class, ctor)
+				}
+			}
+		})
+	}
+}
+
 func TestDeclarationMapping(t *testing.T) {
 	for _, tc := range []struct {
 		path, source string

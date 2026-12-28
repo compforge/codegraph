@@ -183,6 +183,7 @@ func TestTSCallDeclarationMeanings(t *testing.T) {
 const Store = class Inner {
   constructor(readonly row: Types.Row, arg: number) { use(row, arg, Inner) }
 }
+const Crate = class { static self() { return Crate } }
 use(Inner, Types)`
 	f, err := Extract(t.Context(), Facts{Path: "app.ts", Source: []byte(src)}, time.Minute)
 	if err != nil {
@@ -194,6 +195,10 @@ use(Inner, Types)`
 	outside := strings.LastIndex(src, "Inner")
 	if len(lookup("Inner", outside, ir.ValueSpace)) != 0 || len(lookup("Inner", strings.Index(src, "Inner)"), ir.ValueSpace)) != 1 {
 		t.Fatal("class expression name escaped its scope or lost its self binding")
+	}
+	crate := lookup("Crate", strings.LastIndex(src, "Crate"), ir.ValueSpace)
+	if len(crate) != 1 || crate[0].Target < 0 || f.Declarations[crate[0].Target].Kind != "variable" {
+		t.Fatalf("anonymous class shadowed its variable: %v", crate)
 	}
 	types := strings.LastIndex(src, "Types")
 	if len(lookup("Types", types, ir.ValueSpace)) != 0 || len(lookup("Types", types, ir.NamespaceSpace)) != 1 {

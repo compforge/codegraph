@@ -187,7 +187,7 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 	var kind, binding string
 	switch n.Kind {
 	case ast.KindConstructor:
-		if !ast.NodeIsPresent(n.Body()) || n.Parent.Name() == nil || owner < 0 || d.f.Declarations[owner].Kind != "class" {
+		if !ast.NodeIsPresent(n.Body()) || owner < 0 || d.f.Declarations[owner].Kind != "class" {
 			return owner
 		}
 		kind = "constructor"
@@ -273,8 +273,9 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 			return owner
 		}
 		site = d.span(name)
-	} else if ast.IsConstructorDeclaration(n) {
-		// +spec=Use the constructor token after modifiers and trivia as the name site.
+	} else if ast.IsClassExpression(n) || ast.IsConstructorDeclaration(n) {
+		// +spec=An anonymous class owns its members at the class keyword.
+		// Its enclosing variable keeps the lexical binding.
 		// +link=component://docs/frontend/typescript.md#构造器
 		pos := at.Start
 		if mods := n.Modifiers(); mods != nil {
@@ -282,7 +283,7 @@ func (d *Dialect) declaration(n *ast.Node, scope, owner int) int {
 		}
 		token := scanner.GetRangeOfTokenAtPosition(d.file, pos)
 		site = Span{Start: token.Pos(), End: token.End()}
-		text = "constructor"
+		text = kind
 	} else if ast.IsFunctionDeclaration(n) && ast.HasSyntacticModifier(n, ast.ModifierFlagsDefault) {
 		token := scanner.GetRangeOfTokenAtPosition(d.file, n.Modifiers().End())
 		site = Span{Start: token.Pos(), End: token.End()}

@@ -1,0 +1,22 @@
+description = "Keep constructor calls on their class expression"
+
+[[symbols]]
+name = "src/main.js#Box.class"
+kind = "Class"
+
+[[symbols]]
+name = "src/main.js#Box.class.constructor"
+kind = "Constructor"
+
+[[symbols]]
+name = "src/main.js#Empty.class"
+kind = "Class"
+
+[[relations]]
+source = "src/main.js#Box.class.constructor"
+kind = "calls"
+expression = "track()"
+targets = ["src/main.js#track"]
+
+[oracle]
+calls = 1
