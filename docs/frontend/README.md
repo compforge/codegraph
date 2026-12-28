@@ -58,7 +58,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
    [Go](../../internal/frontend/golang/scope.go) 遇到跨文件遮蔽时复制受影响的引用表，
    [Python](../../internal/frontend/python/scope.go) 判断模块来源，
    [ECMAScript](../../internal/frontend/ecmascript/scope.go) 根据项目配置解析导入。
-3. [编译输入](../../internal/extension/plan.go)携带本轮作用域及每个单元的路径、组织规则和分析步骤。
+3. [编译输入](../../internal/extension/pipeline.go)携带本轮作用域、分析计划及每个单元的路径、组织规则和语言级 Pipeline。
    参与预算计数、组织和绑定的文档来自同一次分组。快照环境随本轮编译释放。
 
 ## 解析与提取
@@ -200,7 +200,7 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 ## 语言接入
 
 [Adapter](../../internal/frontend/adapters/adapter.go) 负责选择编译器、组织输入、投影单文件与项目事实，并声明能力边界。
-在 [extension.Plan](../../internal/extension/plan.go) 中安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
+通过 `Adapter.Pipeline` 提供 [extension.Pipeline](../../internal/extension/pipeline.go)，安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
 [Go](../../internal/frontend/golang)、[Python](../../internal/frontend/python) 和 [ECMAScript](../../internal/frontend/ecmascript) 分别提供语言规则。
 [清单读取器](../../internal/frontend/project)提取项目元数据，Go 前端据此[组织模块](../../internal/frontend/golang/manifest.go)。
 根包通过 Frontend [准备组件](../../internal/frontend/components.go)和[查询导入候选](../../internal/frontend/imports.go)。

@@ -13,8 +13,8 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func fixedPasses(plan extension.Plan) func() extension.Plan {
-	return func() extension.Plan { return plan }
+func fixedPipeline(pipeline extension.Pipeline) func() extension.Pipeline {
+	return func() extension.Pipeline { return pipeline }
 }
 
 // +case=Structure-only compilation never initializes a language analysis.
@@ -23,7 +23,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
 	lookup := func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: func() extension.Plan { t.Fatal("initialized analysis during O0"); return extension.Plan{} }}
+		return adapters.Adapter{Pipeline: func() extension.Pipeline { t.Fatal("initialized analysis during O0"); return extension.Pipeline{} }}
 	}
 	input, _ := frontend.Registry(lookup).Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
 	g, err := config.compile(t.Context(), input)
@@ -36,7 +36,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 }
 
 // +case=Preparation applies the language rules even without call passes and
-// selects references in documents without a language plan.
+// selects references in documents without a language pipeline.
 // +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	files := map[string]ir.Facts{
@@ -49,7 +49,7 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	}
 	lookup := func(lang string) adapters.Adapter {
 		if lang == "typed" {
-			return adapters.Adapter{Passes: fixedPasses(extension.Plan{DiscoveryRules: rules})}
+			return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{DiscoveryRules: rules})}
 		}
 		return adapters.Adapter{}
 	}
@@ -92,8 +92,8 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	owner, member := ir.DeclarationRef("a.probe", 1), ir.DeclarationRef("b.probe", 0)
 	var events []string
 	lookup := func(name string) adapters.Adapter {
-		run := func(id string) extension.Step {
-			return extension.Step{Name: id, Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+		run := func(id string) extension.Pass {
+			return extension.Pass{Name: id, Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 				events = append(events, id+":"+name)
 				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
 					t.Fatal("missing language scope or shared organization")
@@ -109,11 +109,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 				return nil
 			}}
 		}
-		passes := extension.Plan{
-			Prepare:      []extension.Step{run("prepare")},
-			Link:         []extension.Step{run("receivers")},
-			Bind:         []extension.Step{run("contracts"), run("custom " + name)},
-			PrepareCalls: []extension.Step{run("calls")},
+		pipeline := extension.Pipeline{
+			Prepare:      []extension.Pass{run("prepare")},
+			Link:         []extension.Pass{run("receivers")},
+			Bind:         []extension.Pass{run("contracts"), run("custom " + name)},
+			PrepareCalls: []extension.Pass{run("calls")},
 		}
 		return adapters.Adapter{
 			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
@@ -122,7 +122,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 				key := "package:" + name
 				return ir.Organization{Entities: []ir.Entity{{Ref: ir.SyntheticRef(key), Kind: "Package", Name: name, Language: name}}, Roots: map[string]ir.Ref{p: ir.SyntheticRef(key)}, Edges: []ir.Edge{{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Path: p}}}, nil
 			}),
-			Passes: fixedPasses(passes),
+			Pipeline: fixedPipeline(pipeline),
 		}
 	}
 	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 20, 20, 100, lookup)
@@ -177,8 +177,8 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				expected = context.Canceled
 			}
 			lookup := func(string) adapters.Adapter {
-				fail := []extension.Step{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
-				plan := map[string]extension.Plan{
+				fail := []extension.Pass{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
+				pipeline := map[string]extension.Pipeline{
 					"prepare": {Prepare: fail},
 					"link":    {Link: fail},
 					"bind":    {Bind: fail},
@@ -191,7 +191,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 						}
 						return ir.Organization{}, nil
 					}),
-					Passes: fixedPasses(plan),
+					Pipeline: fixedPipeline(pipeline),
 				}
 			}
 			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
@@ -282,7 +282,7 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 		return nil
 	}
 	lookup := func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: fixedPasses(extension.Plan{Link: []extension.Step{
+		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Link: []extension.Pass{
 			{Name: "imports", Run: imports},
 			{Name: "check allowance", Run: check},
 		}})}
@@ -310,12 +310,12 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 	var observed bool
 	lookup := func(lang string) adapters.Adapter {
 		if lang == "producer" {
-			return adapters.Adapter{Passes: fixedPasses(extension.Plan{Link: []extension.Step{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+			return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Link: []extension.Pass{{Name: "imports", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 				g.Index.Add(ir.Edge{Source: source, Target: target, Kind: "imports", Path: "b", Basis: "fixture", Confidence: ir.Exact})
 				return nil
 			}}}})}
 		}
-		return adapters.Adapter{Passes: fixedPasses(extension.Plan{PrepareCalls: []extension.Step{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{PrepareCalls: []extension.Pass{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
 			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
 			return nil
 		}}}})}
@@ -346,14 +346,14 @@ func TestCallOperationComposition(t *testing.T) {
 	scope := ir.NewBuildScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
 	registry := frontend.Registry(func(string) adapters.Adapter {
-		return adapters.Adapter{Passes: fixedPasses(extension.Plan{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}
+		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}
 	})
 	input, _ := registry.Prepare(scope, ir.AnalysisPlan{})
 	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.CallInputs.Plans) != 1 || !reflect.DeepEqual(g.CallInputs.Plans[0].Operations, input.Units[0].Passes.Calls) {
+	if len(g.CallInputs.Plans) != 1 || !reflect.DeepEqual(g.CallInputs.Plans[0].Operations, input.Units[0].Pipeline.Calls) {
 		t.Fatalf("call plans=%v", g.CallInputs.Plans)
 	}
 	if err := Finish(t.Context(), g, config.Limits); err != nil {
@@ -362,7 +362,7 @@ func TestCallOperationComposition(t *testing.T) {
 	if !reflect.DeepEqual(g.CallInputs, ir.CallInputs{}) {
 		t.Fatal("retained call inputs")
 	}
-	input.Units[0].Passes.Calls = []ir.CallOperation{ir.BindArguments}
+	input.Units[0].Pipeline.Calls = []ir.CallOperation{ir.BindArguments}
 	if _, err := config.Begin(t.Context(), input); err == nil || !strings.Contains(err.Error(), "fixture") {
 		t.Fatalf("invalid plan error=%v", err)
 	}

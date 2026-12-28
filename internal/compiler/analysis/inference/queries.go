@@ -9,9 +9,9 @@ import (
 )
 
 // +spec=Only unresolved selectors that need receiver evidence reach the
-// provider. A known empty selection is a result, not a missing proof.
+// resolver. A known empty selection is a result, not a missing proof.
 // +link=component://docs/compiler/pipeline.md#按需查询语言证据
-func QueryMembers(provider extension.MemberProvider) extension.Func {
+func QueryMembers(resolver extension.MemberResolver) extension.PassFunc {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 		if err := PlanMemberReads(ctx, g, paths); err != nil {
 			return err
@@ -41,12 +41,12 @@ func QueryMembers(provider extension.MemberProvider) extension.Func {
 			if err := collectMembers(ctx, g, &q); err != nil {
 				return err
 			}
-			if provider.NeedsOperands != nil && provider.NeedsOperands(q.Component) {
+			if resolver.NeedsOperands != nil && resolver.NeedsOperands(q.Component) {
 				if err := includeOperands(ctx, g, &q); err != nil {
 					return err
 				}
 			}
-			if err := provider.Resolve(ctx, g, q, limit); err != nil {
+			if err := resolver.Resolve(ctx, g, q, limit); err != nil {
 				return err
 			}
 		}

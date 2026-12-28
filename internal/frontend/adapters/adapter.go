@@ -26,9 +26,9 @@ type Adapter struct {
 	// per active unit with the complete snapshot and its owned paths.
 	Configure func(*ir.BuildScope, []string) []ir.Gap
 	Prepare   func(*ir.BuildScope, []string)
-	// Passes supplies optional snapshot analyses. Extraction and structure-only
-	// builds need no analysis state.
-	Passes func() extension.Plan
+	// Pipeline supplies the passes for this unit. Extraction and structure-only
+	// builds skip it.
+	Pipeline func() extension.Pipeline
 	// CompileAs groups dialects under a registered compiler without changing
 	// the language of the extracted documents.
 	CompileAs string

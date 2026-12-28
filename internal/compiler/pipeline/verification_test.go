@@ -22,22 +22,22 @@ func TestVerifyCallPreparation(t *testing.T) {
 	for _, name := range []string{"checked", "module", "binding"} {
 		t.Run(name, func(t *testing.T) {
 			input := prepareProgram(t, map[string]string{"a.go": "package p; func Run(){Missing()}"})
-			plan := &input.Units[0].Passes
+			pipeline := &input.Units[0].Pipeline
 			ctx := t.Context()
 			var want string
 			switch name {
 			case "checked":
-				plan.PrepareCalls = nil
+				pipeline.PrepareCalls = nil
 				want = "call preparation: verify call inputs: missing checked application"
 			case "module":
-				plan.PrepareCalls = append(plan.PrepareCalls, extension.Step{Name: "bad operand", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+				pipeline.PrepareCalls = append(pipeline.PrepareCalls, extension.Pass{Name: "bad operand", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 					g.CallInputs.Modules.Shadowed = map[ir.SourceLocation]bool{{Path: "missing.ts"}: true}
 					return nil
 				}})
 				want = "call preparation: verify call inputs: missing.ts: invalid shadowed callee"
 			case "binding":
 				ctx = WithDebug(ctx, pkg.CompilerDebug{VerifyPhases: true})
-				plan.Bind = append(plan.Bind, extension.Step{Name: "bad selection", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
+				pipeline.Bind = append(pipeline.Bind, extension.Pass{Name: "bad selection", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
 					g.Selections[ir.SourceLocation{Path: "a.go"}] = ir.Selection{Parts: []ir.Selection{{Members: []ir.MethodTarget{{BindingTarget: ir.BindingTarget{Ref: ir.DocumentRef("a.go"), Confidence: ir.Exact}}}}}}
 					return nil
 				}})

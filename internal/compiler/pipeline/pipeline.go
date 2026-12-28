@@ -24,10 +24,10 @@ type phase struct {
 	verify func(context.Context) error
 }
 
-func (p *phase) add(c *compilation, name string, paths []string, steps []extension.Step) {
-	for _, s := range steps {
-		p.passes = append(p.passes, step{name: s.Name, unit: name, run: func(ctx context.Context) error {
-			if err := s.Run(ctx, c.Graph, paths, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
+func (p *phase) add(c *compilation, name string, paths []string, passes []extension.Pass) {
+	for _, pass := range passes {
+		p.passes = append(p.passes, step{name: pass.Name, unit: name, run: func(ctx context.Context) error {
+			if err := pass.Run(ctx, c.Graph, paths, c.limits.Evidence-c.Index.EvidenceCount); err != nil {
 				return fmt.Errorf("%s: %w", name, c.contributionError(err))
 			}
 			return nil
@@ -52,10 +52,10 @@ func (c *compilation) preparationPhases() []phase {
 	bind := phase{name: "binding and inference", verify: c.VerifyBindings}
 	calls := phase{name: "call preparation"}
 	for _, u := range c.units {
-		prepare.add(c, u.Name, u.Paths, u.Passes.Prepare)
-		link.add(c, u.Name, u.Paths, u.Passes.Link)
-		bind.add(c, u.Name, u.Paths, u.Passes.Bind)
-		calls.add(c, u.Name, u.Paths, u.Passes.PrepareCalls)
+		prepare.add(c, u.Name, u.Paths, u.Pipeline.Prepare)
+		link.add(c, u.Name, u.Paths, u.Pipeline.Link)
+		bind.add(c, u.Name, u.Paths, u.Pipeline.Bind)
+		calls.add(c, u.Name, u.Paths, u.Pipeline.PrepareCalls)
 	}
 	prepare.passes = append(prepare.passes, step{name: "link exports", run: c.linkExports})
 	link.passes = append(link.passes, step{name: "hierarchy", run: c.IndexHierarchy})
@@ -74,7 +74,7 @@ func (c *compilation) resolutionPhases() []phase {
 	}
 	calls := phase{name: "call resolution", verify: c.VerifyCalls}
 	for _, plan := range c.CallInputs.Plans {
-		calls.add(c, plan.Name, plan.Paths, callSteps(plan.Operations))
+		calls.add(c, plan.Name, plan.Paths, callPasses(plan.Operations))
 	}
 	return []phase{
 		calls,
@@ -92,7 +92,7 @@ func (c *compilation) shared(name string, run func(context.Context, *ir.Graph) e
 }
 
 // Resuming only needs the operations declared in the checkpoint.
-var callOperations = [...]extension.Step{
+var callOperations = [...]extension.Pass{
 	ir.ResolveChecked:         {Name: "calls", Run: checkedcall.Resolve},
 	ir.ResolveModule:          {Name: "calls", Run: modulecall.Resolve},
 	ir.ResolveMutableMembers:  {Name: "calls", Run: modulecall.ResolveMutableMembers},
@@ -103,10 +103,10 @@ var callOperations = [...]extension.Step{
 	ir.DispatchValues:         {Name: "dispatch", Run: modulecall.Dispatch},
 }
 
-func callSteps(ops []ir.CallOperation) []extension.Step {
-	steps := make([]extension.Step, len(ops))
+func callPasses(ops []ir.CallOperation) []extension.Pass {
+	passes := make([]extension.Pass, len(ops))
 	for i, op := range ops {
-		steps[i] = callOperations[op]
+		passes[i] = callOperations[op]
 	}
-	return steps
+	return passes
 }

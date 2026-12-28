@@ -24,7 +24,7 @@ func Environment(f ir.Facts, d *pkg.TypeScriptDeclarations) module.Environment {
 
 // Keep an external constructor's instance model without manufacturing
 // a repository edge. The shared hierarchy propagates its opaque ID.
-func heritage(rules module.Rules) extension.Func {
+func heritage(rules module.Rules) extension.PassFunc {
 	return func(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 		for _, path := range paths {
 			if g.Scope.Resolution.Owner(path).TypeScriptDeclarations != nil {

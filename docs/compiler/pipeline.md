@@ -1,6 +1,6 @@
 # Compiler Pipeline · Pass 与执行顺序
 
-[Pass](../../internal/extension/plan.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
+[Pass](../../internal/extension/pipeline.go) 是当前快照分析的执行单元，Phase 把服务于同一语义目标的 Pass 组织在一起。
 单文件提取和静态能力声明独立于这套调度。语言适配器直接转换 SDK 已经提供的事实。
 [构建计划](../../internal/compiler/pipeline/compiler.go)仅在需要补充分析时加载语言 Pass。
 `O0` 只运行共享的声明结构步骤，仍使用语言提供的组织方式。
@@ -134,14 +134,14 @@ def poll(c):
 ## 编译顺序
 
 [共享 Pipeline](../../internal/compiler/pipeline/pipeline.go) 负责声明结构、跨编译单元的同步以及直接依赖和导航记录的生成。
-每个适配器通过 [extension.Plan](../../internal/extension/plan.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
+每个适配器通过 [extension.Pipeline](../../internal/extension/pipeline.go) 决定在哪些同步点之间运行哪些步骤，以及单元内的执行顺序。
 同一个区间内，各单元按编译器名称排序，依次完成自己的步骤。跨单元读取只能依赖前一个同步点已经提交的事实。
 
 例如，JS、TS 和 TSX 的模块目标与导出规则由同一单元准备。等所有单元完成 `Prepare` 后，
 共享的 `link exports` 一次性链接导出表，`Link` 才能解析穿过 JS、TS 和 TSX 的重导出链。
 [跨语言测试](../../internal/compiler/pipeline/passes_test.go)同时检查链接前的模块目标、链接后的声明和最终调用目标。
 
-`O0` 只执行声明分析，随后进入 Selection 与 Emission。`O1` 和 `O2` 加载当前快照的语言计划。
+`O0` 只执行声明分析，随后进入 Selection 与 Emission。`O1` 和 `O2` 加载各单元的语言级 Pipeline。
 未提供的区间为空。每个步骤仍独立检查取消与预算，失败时保留阶段、步骤和编译单元的名称。
 
 | Phase | 执行顺序 | 交付的语义事实 |
@@ -195,7 +195,7 @@ graph, report, err := codegraph.Build(debugCtx, snapshot, docs, opts)
 
 [语言注册表](../../internal/frontend/registry.go) 通过 `CompileAs` 指定共用编译器的方言。
 JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中使用完整的已接纳路径集合，文档和声明仍保留原语言。
-每个语言步骤接收上下文、本轮语义图、编译单元的文档路径和剩余证据额度。
+每个语言 Pass 通过 `extension.PassFunc` 接收上下文、本轮语义图、编译单元的文档路径和剩余证据额度。
 
 | 语言 | 参与的语言 Pass |
 |---|---|
@@ -207,12 +207,12 @@ JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中
 普通 checker 缩窄只依赖 SDK 项目。已求解的文件在同一张语义图内复用 CFG 和到达定义，
 `FlowSteps` 和证据预算只结算一次。[阶段测试](../../internal/frontend/ecmascript/adapter_test.go)核对两种执行顺序的结果和预算。
 
-适配器用 `extension.Plan.Calls` 声明一组有序的 [CallOperation](../../internal/ir/call_plan.go)。
+适配器用 `extension.Pipeline.Calls` 声明一组有序的 [CallOperation](../../internal/ir/call_plan.go)。
 例如 Python 只需要 `ResolveModule`。ECMAScript 在 `ResolveMutableMembers` 后依次运行 `BindArguments` 和 `DispatchValues`。
 Go 从 `ResolveChecked` 开始，`BindInterfaceArguments` 同时绑定普通实参和接口槽位，随后执行接口与回调分派。
 直接编译与检查点恢复都会校验操作的顺序和前置条件。已有操作可以[重新组合](../../internal/compiler/pipeline/compiler_test.go)，无需在 Pipeline 添加语言分支。
 
-语言可以只参与 calls。供其他阶段消费的语义事实写回图。每次编译创建独立的语言计划，计划可持有本轮私有的 SDK 对象。
+语言可以只参与 calls。供其他阶段消费的语义事实写回图。语言级 Pipeline 中的 Pass 可以持有本轮私有的 SDK 对象。
 模块语言登记各自的 exports 实现。共用的 link exports 等待所有语言提交规则，随后一次性生成[导出表](analysis.md#模块导出表)。
 Go 在 imports 绑定到 Package。receivers 根据已绑定的导入建立本轮 [Go 包视图](../frontend/go.md#go-成员选择)，后续步骤复用同一次检查的结果。O0 跳过这些语言步骤。
 
@@ -343,7 +343,7 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 但调用和名称引用仍各有一个使用位置。[构建前的计数](../../engine.go)用于限制查找工作量，
 此后[导入绑定](../../internal/compiler/analysis/module/declaration_environment.go)还可能补入转导出的外部声明，成员选择和分派也可能提供新的目标。
 
-全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Plan.DiscoveryRules` 按值交给各文档。
+全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Pipeline.DiscoveryRules` 按值交给各文档。
 [PrepareDiscovery](../../internal/compiler/analysis/dependency/prepare.go) 处理本轮所有文档，包括没有调用或没有登记 `Calls` 的文档。
 它结合仓内绑定、[本轮解析上下文](../../internal/ir/resolution.go)中每份文档的 `ExternalUses` 和 `Selections` 判断使用来源。
 成员证据不足时沿用词法判断。之后调用解析可以补充内建来源，依赖发现始终优先采用仓内目标。
@@ -352,7 +352,7 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 此时到达定义已经就绪，可以为显式继承子句补齐直接导入项，并按调用或引用序号保留唯一可见的导入项及失败原因。
 发现完成后逐文件释放临时输入，补料时重新计算。
 
-[Go 适配器](../../internal/frontend/golang/passes.go)在语言计划里声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。
+[Go 适配器](../../internal/frontend/golang/passes.go)在语言级 Pipeline 中声明两条规则。类型声明不能作运行时值，调用诊断保留接收者名。
 当 go/types 已提供 `TypeName` 时，`names` 可以直接标记类型用途，调用目标另由转换分类处理。缺少 SDK 对象时，
 `discover uses` 只为尚无显式角色的普通名称或复合字面量键逐目标检查类型，遵守 O1 对文件内普通名称的延后规则。
 TS 的类同时提供类型和值，读取类值仍可产生 `reads`。
@@ -362,7 +362,7 @@ TS 的类同时提供类型和值，读取类值仍可产生 `reads`。
 ## 增加一个 Pass
 
 从下一阶段缺少的事实出发。先给事实定义身份、输入依据和适用范围，再在最后一个前置条件满足后、
-第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。在语言适配器的 `extension.Plan` 中按执行顺序添加 [extension.Step](../../internal/extension/plan.go)。
+第一个消费者运行前插入 Pass。通用规则直接操作 `ir.Graph`。在语言适配器的 `extension.Pipeline` 中按执行顺序添加 [extension.Pass](../../internal/extension/pipeline.go)。
 步骤名称用于诊断和阶段测试。比如 Python 可以在 `Bind` 内先计算路径条件，再进行接收者收窄。
 只有需要新的跨单元同步点时才调整共享 Pipeline。多个步骤共用的事实和索引放在 `ir`。
 存在循环依赖的分析先确定任务、合并规则和收敛条件，再使用[固定点求解](analysis.md#固定点求解)。记录候选时遵守证据预算，失败或取消会丢弃本轮结果。

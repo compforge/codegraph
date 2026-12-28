@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// +case=Only the selector feeding the call is needed at O1. A provider
+// +case=Only the selector feeding the call is needed at O1. A resolver
 // can request that operand without promoting it to a standalone use.
 // +link=component://docs/extension/README.md
 func TestMemberQueries(t *testing.T) {
@@ -37,7 +37,7 @@ func TestMemberQueries(t *testing.T) {
 			g.Plan.DemandDriven = tc.demand
 			g.MemberUses[path] = []int{0, 1, 2}
 			var names []string
-			run := QueryMembers(extension.MemberProvider{
+			run := QueryMembers(extension.MemberResolver{
 				NeedsOperands: func(pkg.Component) bool { return tc.operands },
 				Resolve: func(_ context.Context, _ *ir.Graph, q extension.MemberQuery, _ int) error {
 					for _, site := range q.Sites {
@@ -63,7 +63,7 @@ func TestMemberQueries(t *testing.T) {
 	}
 }
 
-// +case=Batch only missing proofs by component. A failed provider stops the next batch.
+// +case=Batch only missing proofs by component. A failed resolver stops the next batch.
 func TestMemberQueryScope(t *testing.T) {
 	paths := []string{"a/one", "a/two", "b/one"}
 	files := map[string]ir.Facts{}
@@ -79,10 +79,10 @@ func TestMemberQueryScope(t *testing.T) {
 	}
 	g.Selections[ir.SourceLocation{Path: paths[0], Span: token}] = ir.Selection{Known: true}
 	g.Values.Record(ir.ExpressionKey{Path: paths[1], Span: recv}, ir.Value{Types: ir.TypeSet{{Intrinsic: ir.Unknown}}})
-	failed := errors.New("provider failed")
+	failed := errors.New("resolver failed")
 	for _, result := range []error{nil, failed} {
 		var roots []string
-		run := QueryMembers(extension.MemberProvider{Resolve: func(_ context.Context, _ *ir.Graph, q extension.MemberQuery, limit int) error {
+		run := QueryMembers(extension.MemberResolver{Resolve: func(_ context.Context, _ *ir.Graph, q extension.MemberQuery, limit int) error {
 			roots = append(roots, q.Component.Root)
 			if limit != 23 || !slices.Equal(q.Sources, paths) {
 				t.Fatal("lost unit scope or budget")

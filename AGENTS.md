@@ -22,8 +22,8 @@ CodeGraph 是可嵌入 Go 程序的多语言静态语义分析器。它把同一
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
 | [IR](docs/ir/README.md) | [ir/](internal/ir) | 定义事实、身份与索引。IR 不依赖分析实现或语言适配器 |
-| [Extension](docs/extension/README.md) | [extension/](internal/extension) | 定义单元计划、阶段扩展与按需查询契约。SDK 实现留在 Frontend |
-| [Pipeline](docs/compiler/pipeline.md) | [pipeline/](internal/compiler/pipeline) | 按分析级别和单元计划调度 Pass，消费和补全同一套 IR |
+| [Extension](docs/extension/README.md) | [extension/](internal/extension) | 定义语言级 Pipeline、Pass 与按需查询契约。SDK 实现留在 Frontend |
+| [Pipeline](docs/compiler/pipeline.md) | [pipeline/](internal/compiler/pipeline) | 按分析级别组装各编译单元的 Pipeline，调度 Pass，消费和补全同一套 IR |
 | [Semantic Analysis](docs/compiler/analysis.md) | [analysis/](internal/compiler/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/compiler/analysis/fixpoint) 求解 |
 | [Backend](docs/backend/README.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend/README.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 
@@ -64,7 +64,7 @@ Semantic IR（ir.Result）
 [Extractor](extractor.go) 逐份处理 Document。[Builder](builder.go) 持有同一快照接纳的材料。
 [一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
 [Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/build.md#仓内目标与外部依赖)的判定环境。
-[extension.Input](internal/extension/plan.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
+[extension.Input](internal/extension/pipeline.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
 预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
 绑定和调用分类完成后，适配器提供调用操作数，依赖准备阶段结合成员证据和可见导入，确定[依赖发现的输入](docs/compiler/pipeline.md#依赖发现的输入)。
 此时可写入[检查点](docs/ir/README.md#恢复依赖分析)，在另一个进程中解析直接调用、绑定实参、分派接口和回调，再完成发现、细化与依赖生成。

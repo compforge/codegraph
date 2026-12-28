@@ -66,20 +66,20 @@ func (Adapter) NestedImport(imp ir.Import) bool {
 	return imp.Alias == "" && strings.Contains(imp.Path, ".")
 }
 
-func Passes() extension.Plan {
+func Pipeline() extension.Pipeline {
 	rules := module.Rules{Policy: Adapter{}}
-	return extension.Plan{
-		Prepare: []extension.Step{
+	return extension.Pipeline{
+		Prepare: []extension.Pass{
 			{Name: "control flow", Run: flow.Lower},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "module targets", Run: rules.ModuleTargets},
 			{Name: "exports", Run: exports},
 		},
-		Link: []extension.Step{
+		Link: []extension.Pass{
 			{Name: "imports", Run: rules.Imports},
 			{Name: "heritage", Run: rules.Heritage},
 		},
-		Bind: []extension.Step{
+		Bind: []extension.Pass{
 			{Name: "names", Run: rules.Names},
 			{Name: "guard operands", Run: rules.GuardOperands},
 			{Name: "flow conditions", Run: flow.FindConditions},
@@ -87,7 +87,7 @@ func Passes() extension.Plan {
 			{Name: "inference", Run: rules.Inference},
 			{Name: "references", Run: rules.References},
 		},
-		PrepareCalls: []extension.Step{{Name: "receiver operands", Run: rules.PrepareCalls}},
+		PrepareCalls: []extension.Pass{{Name: "receiver operands", Run: rules.PrepareCalls}},
 		Calls:        []ir.CallOperation{ir.ResolveModule},
 	}
 }

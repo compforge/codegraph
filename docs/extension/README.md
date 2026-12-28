@@ -8,10 +8,14 @@
 
 | 需求 | 契约 | 例子 |
 |---|---|---|
-| 在某个阶段执行语言规则 | [`Plan` 和 `Step`](../../internal/extension/plan.go) | [Go](../../internal/frontend/golang/passes.go) 在绑定阶段让本轮 checker 提供签名 |
-| 通用分析在特定位置需要更多证据 | [`MemberProvider` 和 `MemberQuery`](../../internal/extension/members.go) | [ECMAScript](../../internal/frontend/ecmascript/adapter.go) 注册成员查询，Compiler 收集缺少证明的位置后调用它 |
+| 在某个阶段执行语言规则 | [`Pipeline` 和 `Pass`](../../internal/extension/pipeline.go) | [Go](../../internal/frontend/golang/passes.go) 在绑定阶段让本轮 checker 提供签名 |
+| 通用分析在特定位置需要更多证据 | [`MemberResolver` 和 `MemberQuery`](../../internal/extension/members.go) | [ECMAScript](../../internal/frontend/ecmascript/adapter.go) 注册成员查询，Compiler 收集缺少证明的位置后调用它 |
 
-前者确定执行顺序，后者确定一次查询的输入。成员查询在 `inference` 步骤内完成。
+[语言适配器](../../internal/frontend/adapters/adapter.go)通过 `Adapter.Pipeline` 为编译单元提供 `extension.Pipeline`。
+每个 `Pass` 有一个名称，`Run` 字段用 `PassFunc` 表达执行逻辑。适配器决定阶段内的 Pass 顺序。
+[Compiler Pipeline](../compiler/pipeline.md#编译顺序) 将各单元的 Pass 组装到对应阶段，负责跨单元同步和阶段校验。
+例如 ECMAScript 的 `inference` Pass 使用 `MemberResolver` 回答 Compiler 按需发出的 `MemberQuery`。
+
 `O0` 可以按语言组织声明，不初始化分析步骤。`O1` 和 `O2` 根据目标选择[所需位置](../compiler/pipeline.md#按需查询语言证据)。
 
 ## 查询一次成员
@@ -27,7 +31,8 @@
 
 ## 生命周期
 
-`frontend.Prepare` 为每个单元创建本轮计划。SDK 实例可由闭包持有，缓存的单文件事实中不能保存 checker、回调或项目对象。
+需要语义分析时，`frontend.Prepare` 将适配器提供的流程放入 `Unit.Pipeline`。无状态的定义可以复用。
+持有 SDK 实例的闭包只在本轮有效，缓存的单文件事实中不能保存 checker、回调或项目对象。
 只使用调用方提供的材料。查询沿用当前上下文与剩余预算，错误沿 Pass 返回。
 [检查点](../ir/README.md#恢复依赖分析)保留后续分析需要的证据和操作编号。恢复、发布和查询图都不依赖扩展。
 
