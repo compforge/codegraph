@@ -27,6 +27,9 @@ Directory Graph     . ────depends_on──────▶ lib
 读图时可以从目录依赖 `. → lib` 找到文件依赖 `api.go → lib/work.go`，
 再用 `SourceRelationIDs` [回查聚合证据](query.md#回查聚合证据)，定位 `Entry` 调用 `Work` 的源码位置。
 
+[原生查询](query.md#查询三层图)与 Cypher 共用同一套依赖投影。每个有向端点对保留一条直接依赖，
+取原始证据中最高的置信度，并按 ID 排列支持这条依赖的原始关系。两条路径都只读已发布的图。
+
 ## 由外向内理解依赖
 
 对于仓库中的一个声明，CodeGraph 优先查明**其他文件中的哪些声明直接使用了它，以及如何使用**。
