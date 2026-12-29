@@ -4,13 +4,36 @@ import (
 	"context"
 	"path"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 type entry struct{ Path, Gitlink, Symlink string }
 
+// +spec=Every published symbol with a published document has one physical
+// parent, independent of lexical nesting and semantic ownership.
+// +link=component://docs/backend/kinds.md#物理归属
+func (a *emitter) locate(child, parent, basis string) error {
+	return a.addRelation(pkg.Relation{
+		Source: child, Target: parent, Kind: pkg.LocatedIn, Confidence: pkg.Exact,
+		Evidence: []pkg.Evidence{{Basis: basis, Confidence: pkg.Exact}},
+	})
+}
+
 // +why=Path structure is independent of semantic member ownership and admission.
 func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[string]pkg.Diagnostic) error {
+	if a.selected.Permits(pkg.DocumentNodeKind) {
+		for _, n := range a.nodes {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if n.IsSymbol() {
+				if err := a.locate(n.ID, a.ids[ir.DocumentRef(n.Location.Path)], "declaration_location"); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	a.stage = "directory"
 	documents := map[string]entry{}
 	for p := range a.index.Paths() {
@@ -46,7 +69,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 					return err
 				}
 			}
-			if err := a.addRelation(pkg.Relation{Source: child, Target: id, Kind: pkg.InDirectory, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "document_path", Confidence: pkg.Exact}}}); err != nil {
+			if err := a.locate(child, id, "document_path"); err != nil {
 				return err
 			}
 			if exists || parent == "." {

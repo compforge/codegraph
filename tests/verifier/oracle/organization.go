@@ -59,7 +59,7 @@ func CompleteOrganizations(o *Snapshot) {
 	}
 	// Independent occurrence oracle also keeps references and calls at the same
 	// source/target as distinct kinds, and repeated calls as distinct locations.
-	for kind, uses := range map[cg.RelationKind]map[string]Occurrence{cg.Calls: o.Calls, cg.References: o.References} {
+	for kind, uses := range map[cg.RelationKind]map[string]Occurrence{cg.Calls: o.Calls, References: o.References} {
 		for _, u := range uses {
 			if u.Class != "internal" {
 				continue

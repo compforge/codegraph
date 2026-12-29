@@ -328,8 +328,10 @@ func TestSourceUseCapabilities(t *testing.T) {
 		if (c.Language == "javascript" || c.Language == "typescript" || c.Language == "tsx") != slices.Contains(c.SourceItems, Export) {
 			t.Fatal(c)
 		}
-		if slices.Contains(c.Declarations, Reference) {
-			t.Fatal(c)
+		for _, kind := range c.Declarations {
+			if !kind.IsDeclaration() {
+				t.Fatal(c)
+			}
 		}
 	}
 	if caps := Capabilities("rust", "java"); len(caps) != 0 {

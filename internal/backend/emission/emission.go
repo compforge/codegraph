@@ -93,7 +93,7 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 	if _, ok := a.nodes[r.Target]; !ok {
 		return nil
 	}
-	if r.Kind == pkg.InDirectory {
+	if r.Kind == pkg.LocatedIn {
 		r.ID = Identity(r.Source, r.Target, r.Kind)
 	} else {
 		r.ID = Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)

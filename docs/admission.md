@@ -31,8 +31,7 @@ Builder 创建时复制准入配置。
 已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，tsconfig.json 也保留构图所需的输出配置。
 未解析的普通材料保留 Document 与目录结构，不产生符号或 unsupported_language 诊断。
 
-Document、Directory 的物料分类统一使用 Tags；图中仍分别是 Document、Directory NodeKind，
-in_directory、declares 等 RelationKind 保持原义，不另设物料 Kind。
+Document 和 Directory 用 Tags 表达物料分类。[物理归属](backend/kinds.md#物理归属)只连接已发布的节点。
 `ExcludedTags` 匹配文件的格式及路径标签和每一级祖先目录的路径标签；命中后既不解析，也不进入发布图。
 例如规则 `^vendor$` 只给目录打标签，但其子树仍被准入规则排除。节点自身的 Tags 保存格式分类和直接路径匹配，
 不把祖先标签复制到子节点。`excluded_material` 诊断记录排除路径与原因，表示主动选择的范围边界。

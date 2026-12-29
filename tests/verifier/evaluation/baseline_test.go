@@ -217,9 +217,9 @@ func TestBaselineDetectsLostReferenceSite(t *testing.T) {
 		o.References[s.Key()] = oracle.Occurrence{Site: s, Target: "item", Class: "internal"}
 	}
 	report := func(hit oracle.Site) runReport {
-		a := observed{Relations: []cg.Relation{{Kind: cg.References, Location: cg.Location{Path: hit.Path, StartByte: hit.Start, EndByte: hit.End}, Target: "node", Confidence: cg.Exact}}}
+		a := observed{Relations: []cg.Relation{{Kind: oracle.References, Location: cg.Location{Path: hit.Path, StartByte: hit.Start, EndByte: hit.End}, Target: "node", Confidence: cg.Exact}}}
 		e := &evaluation{Measurements: map[string]*measurement{}, Bindings: map[cg.RelationKind]*bindings{}, Unassessed: map[string]int{}}
-		refs := compareBindings(e, cg.References, o, map[string]string{"node": "item"}, a)
+		refs := compareBindings(e, oracle.References, o, map[string]string{"node": "item"}, a)
 		measureBoundaries(e, o, refs, nil, map[dependency]bool{{hit.Path, "item"}: true}, nil)
 		return runReport{Status: "measured", Evaluation: e}
 	}

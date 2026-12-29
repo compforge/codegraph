@@ -114,8 +114,7 @@ func (s *entitySelector) collect(ctx context.Context) (selection, error) {
 			continue
 		}
 		reason := coreSelection
-		switch pkg.NodeKind(e.Kind) {
-		case pkg.DocumentNodeKind, pkg.Module, pkg.Package, pkg.Namespace, pkg.Import, pkg.Export, pkg.CallSite, pkg.ReadSite, pkg.WriteSite, pkg.TypeUse, pkg.CaptureSite, pkg.ResourceUse, pkg.DecoratorUse:
+		if kind := pkg.NodeKind(e.Kind); !kind.IsDeclaration() || kind.IsOrganization() {
 			reason = contextSelection
 		}
 		s.selected[ref] = reason

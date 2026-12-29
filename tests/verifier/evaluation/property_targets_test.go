@@ -22,7 +22,7 @@ func comparePropertyTargets(e *evaluation, o *oracle.Snapshot, a observed, nodeK
 	m.Expected = len(expected)
 	found := map[string]bool{}
 	for _, r := range a.Relations {
-		if r.Kind != cg.References {
+		if r.Kind != oracle.References {
 			continue
 		}
 		at := location(r.Location)

@@ -65,3 +65,21 @@ func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Doc
 	report, err := b.Wait(ctx)
 	return b, report, err
 }
+
+// Size the first publication exactly so an extra document exercises rollback
+// even when the graph vocabulary changes.
+func builderAtRelationLimit(t *testing.T, doc codegraph.Document) *codegraph.Builder {
+	t.Helper()
+	docs := []codegraph.Document{doc}
+	_, first, err := codegraph.Build(t.Context(), "budget", docs, codegraph.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := buildTestBuilder(t.Context(), "budget", docs, codegraph.Options{
+		Resources: codegraph.ResourcePolicy{MaxRelations: first.Relations},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

@@ -24,7 +24,6 @@ type NodeKind = pkg.NodeKind
 const (
 	DocumentNodeKind  = pkg.DocumentNodeKind
 	DirectoryNodeKind = pkg.DirectoryNodeKind
-	Reference         = pkg.Reference
 	Import            = pkg.Import
 	Export            = pkg.Export
 	Struct            = pkg.Struct
@@ -105,7 +104,7 @@ type ModuleBinding = pkg.ModuleBinding
 type RelationKind = pkg.RelationKind
 
 const (
-	InDirectory = pkg.InDirectory
+	LocatedIn   = pkg.LocatedIn
 	InNamespace = pkg.InNamespace
 	Encloses    = pkg.Encloses
 	Contains    = pkg.Contains
@@ -113,7 +112,6 @@ const (
 	DependsOn   = pkg.DependsOn
 	Imports     = pkg.Imports
 	Calls       = pkg.Calls
-	References  = pkg.References
 	Extends     = pkg.Extends
 	Implements  = pkg.Implements
 	Overrides   = pkg.Overrides
