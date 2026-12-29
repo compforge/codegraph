@@ -11,6 +11,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/identity"
 )
 
 // Document is one source unit, symlink, or opaque gitlink supplied for graph construction.
@@ -38,9 +39,21 @@ type Document struct {
 }
 
 // Identifiable has a stable identity within one Graph snapshot.
-type Identifiable interface {
-	ID() string
+type Identifiable = identity.Identity
+
+// MaterialKey identifies the exact input to single-document extraction.
+// Path participates in language detection and source locations. Digest
+// covers the material kind and payload, independently of the path.
+type MaterialKey struct {
+	Path   string
+	Digest [sha256.Size]byte
 }
+
+var (
+	_ identity.Identity           = Document{}
+	_ identity.Keyed[MaterialKey] = Document{}
+	_ identity.Keyed[MaterialKey] = Facts{}
+)
 
 // ID is the Document node identity for this source document.
 func (d Document) ID() string { return DocumentID(d.Path) }
@@ -88,7 +101,10 @@ func (d Document) isLink() bool { return d.Gitlink != "" || d.Symlink != "" }
 
 func (d Document) size() int64 { return int64(len(d.Content) + len(d.Gitlink) + len(d.Symlink)) }
 
-func (d Document) digest() [32]byte {
+// Key computes the current material identity without retaining the caller's bytes.
+// +spec=The same document ID can refer to different materials across snapshots.
+// +link=component://docs/document.md#定位与身份
+func (d Document) Key() MaterialKey {
 	// Include each payload separately so another material type or link target at
 	// the same path can never reuse an extraction from another snapshot.
 	h := sha256.New()
@@ -97,9 +113,9 @@ func (d Document) digest() [32]byte {
 	h.Write([]byte(d.Gitlink))
 	h.Write([]byte{0})
 	h.Write(d.Content)
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-	return sum
+	key := MaterialKey{Path: d.Path}
+	h.Sum(key.Digest[:0])
+	return key
 }
 
 // Links occupy a single entry. Descendants cannot also be supplied under that

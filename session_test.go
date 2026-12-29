@@ -13,8 +13,6 @@ import (
 	"github.com/alitto/pond/v2"
 )
 
-var _ Identifiable = Document{}
-
 func TestAsyncDocumentAndSymbolWithoutWait(t *testing.T) {
 	ctx := context.Background()
 	g, err := newTestSession("rev", Options{})

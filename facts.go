@@ -315,11 +315,14 @@ func (f Facts) View() (Facts, error) {
 	return projectFacts(*f.raw)
 }
 
-// Digest identifies source bytes and material kind/version, independently of
-// a graph snapshot. The logical path is available in View and is part of cache identity.
-func (f Facts) Digest() [32]byte {
+// Key uses the original extraction input. Edits to the inspection view
+// cannot change the material identity used by the builder.
+func (f Facts) Key() MaterialKey {
 	if f.raw == nil {
-		return [32]byte{}
+		return MaterialKey{}
 	}
-	return (Document{Path: f.raw.Path, Content: f.raw.Source, Gitlink: f.raw.Gitlink, Symlink: f.raw.Symlink}).digest()
+	return (Document{Path: f.raw.Path, Content: f.raw.Source, Gitlink: f.raw.Gitlink, Symlink: f.raw.Symlink}).Key()
 }
+
+// Digest identifies the material kind and payload independently of its path.
+func (f Facts) Digest() [32]byte { return f.Key().Digest }
