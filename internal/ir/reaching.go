@@ -72,7 +72,14 @@ func (x *Index) VisibleBindings(f Facts, name string, at Span, space BindingSpac
 	if defs.MayBeUnbound && HasImport(bs) {
 		return nil
 	}
-	selected := bs[:0]
+	// LookupIn can borrow the shared lexical table across concurrent builds.
+	if len(bs) == 1 {
+		if defs.Contains(bs[0]) {
+			return bs
+		}
+		return nil
+	}
+	var selected []Binding
 	for _, b := range bs {
 		if defs.Contains(b) {
 			selected = append(selected, b)

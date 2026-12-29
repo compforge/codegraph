@@ -2,6 +2,27 @@ package ir
 
 import "testing"
 
+// +case=Collecting multiple matches must not overwrite an intervening
+// declaration in another binding space.
+func TestDeclaredBindingSpaces(t *testing.T) {
+	facts := NewScopeFacts(20)
+	table := facts.BeginAnalysis()
+	for i, space := range []BindingSpace{ValueSpace, TypeSpace, ValueSpace} {
+		table.Add(Binding{Name: "item", Span: Span{Start: i, End: i + 1}, Space: space, Target: i})
+	}
+	values := table.Declared(0, "item", ValueSpace)
+	if len(values) != 2 || values[0].Target != 0 || values[1].Target != 2 {
+		t.Fatalf("values = %+v", values)
+	}
+	types := table.Declared(0, "item", TypeSpace)
+	if len(types) != 1 || cap(types) != 1 || types[0].Target != 1 {
+		t.Fatalf("type = %+v, capacity = %d", types, cap(types))
+	}
+	if got := table.Declared(0, "item", NamespaceSpace); len(got) != 0 {
+		t.Fatalf("unexpected namespace bindings: %+v", got)
+	}
+}
+
 // +case:id=unsupported_shadow,desc=`A binding without a publishable declaration still shadows the enclosing name`
 func TestSymbolTablePreservesUnsupportedShadow(t *testing.T) {
 	facts := NewScopeFacts(100)

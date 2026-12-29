@@ -31,12 +31,12 @@ func (n Namespace) AllMembers(yield func(string, Ref) bool) {
 
 // Contributions preserves each source location, including repeated contributions
 // from one document. It does not infer provenance from membership descendants.
-func (n Namespace) Contributions() []Edge {
-	var out []Edge
+func (n Namespace) Contributions(yield func(Edge) bool) {
 	for _, i := range n.index.contributions[n.Owner] {
-		out = append(out, n.index.Edges[i])
+		if !yield(n.index.Edges[i]) {
+			return
+		}
 	}
-	return out
 }
 
 // AttachNamespaces publishes the organizer's document context as a graph fact.

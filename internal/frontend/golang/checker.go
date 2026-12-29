@@ -463,7 +463,7 @@ func (c *checker) check(view packageView) *types.Package {
 	c.packages[view] = nil
 	var files []*ast.File
 	imports := packageImports{checker: c, roots: map[string]Ref{}}
-	for _, entry := range c.index.Namespace(view.root).Contributions() {
+	for entry := range c.index.Namespace(view.root).Contributions {
 		if c.ctx.Err() != nil {
 			return nil
 		}

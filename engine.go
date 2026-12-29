@@ -81,6 +81,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	scope = prepared.Scope
 	e.files = nil
 	e.resolution = ir.ResolutionContext{}
+	var references int
 	for _, p := range report.Documents {
 		f := scope.Files[p]
 		scope.DocumentTags[p] = e.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
@@ -103,6 +104,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 			uses++
 		}
 		for range scope.Resolution.CandidateReferences(f, plan) {
+			references++
 			uses++
 		}
 		if uses > e.opts.Resources.Analysis.Uses-report.Analysis.Uses {
@@ -112,8 +114,9 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	}
 	limits := e.opts.Resources.Analysis
 	config := pipeline.Config{
-		EdgeCapacity: e.edgeCapacity,
-		Limits:       limits.irLimits(),
+		BindingCapacity: references,
+		EdgeCapacity:    e.edgeCapacity,
+		Limits:          limits.irLimits(),
 	}
 	started := time.Now()
 	g, err := config.Begin(ctx, prepared)
