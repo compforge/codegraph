@@ -18,6 +18,24 @@ type ReachingDefinitions struct {
 	NoNormalExit bool
 }
 
+// ReachingCache shares solutions only between prefixes of one request.
+// Each path identifies one immutable document under one analysis plan.
+type ReachingCache map[string]ReachingSolution
+
+// ReachingSolution records the call writes that can change the fixed point.
+// Its result has no cross-document targets. Replaying its logical costs
+// keeps the same limits effective regardless of publication order.
+type ReachingSolution struct {
+	Effects       []CallWrite
+	Result        ReachingDefinitions
+	Steps, Proofs int
+}
+
+type CallWrite struct {
+	Site  Span
+	Write FlowAccess
+}
+
 func (g *Graph) RecordReaching(path string, result ReachingDefinitions, proofs int) {
 	if g.Index.Reaching == nil {
 		g.Index.Reaching = make(map[string]ReachingDefinitions)

@@ -43,10 +43,48 @@ if err != nil { return err }
 `local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
 
 - `Options.Scope` 限制整场会话可访问的路径。请求的 `SearchScope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
-- `Roots` 必填。显式根必须在范围内，去重后按路径读取。`AllDocuments()` 单独使用，选中范围内全部文档。未知路径、未知组件和超出文档数预算的请求会在首次读取前失败。
-- `Level` 控制本轮分析深度，省略时继承会话配置。读取前检查文件数，读取过程中检查单文件和累计字节上限。读取失败、取消和超限都不会发布部分图。
+- `Roots` 必填。显式根必须在范围内，去重后保留首次出现的顺序。`AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
+- `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
 - 会话串行处理请求，只共享原始 Facts 和快照上下文。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
+
+## 分批发布
+
+`Session.Analyze` 按请求顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
+可以用 `InitialBatchSize` 指定首批大小，例如把需要一起解释的文件放在显式根列表开头，并在同一批提交。
+零值采用默认策略，负值无效。下例先交付入口文件的图，再补入声明文件重新解析调用。
+
+```go
+graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Roots: []codegraph.Root{
+        codegraph.DocumentRoot("app/main.go"),
+        codegraph.DocumentRoot("lib/store.go"),
+    },
+    OnPublish: func(g *codegraph.Graph, r codegraph.SessionReport) {
+        fmt.Println(r.Status, r.Documents, r.Pending)
+    },
+})
+if err != nil && graph == nil { return err }
+fmt.Println(graph.Snapshot(), report.Status, report.Pending)
+return err
+```
+
+每批成功后同步调用一次可选的 `OnPublish`，回调返回后才读取下一批。回调可以保留只读图和独立的报告副本，
+也可以取消请求上下文来停止后续批次。回调中不要重入同一 Session 的 `Analyze` 或 `Release`，它们需要等待本次请求退出。
+
+| 返回的 `SessionReport.Status` | Graph | error |
+|---|---|---|
+| `AnalysisComplete` | 本次全部材料的结果，空范围也有一张空图 | nil |
+| `AnalysisPartial` | 本次最近一批成功发布的累计结果 | 中断原因 |
+| `AnalysisFailed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
+
+回调中的 `AnalysisPartial` 表示仍有后续批次。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
+`Pending` 包含尚未发布的全部路径，包括失败批次内已经读取的路径。请求校验失败时尚无有效的路径列表。
+报告内嵌的 `AnalysisReport` 与本次图对应。已处理但被准入规则排除或产生解析诊断的文件计入 `Materials`，
+不会反复加入 `Pending`。覆盖完整不保证每个使用位置都能解析到目标。
+
+`MaxDocuments` 和 `MaxSourceBytes` 限制本次请求累计读取的材料。分析和发布上限分别检查每一张累计图，
+不能通过拆小批次绕过。调用方已经持有全部材料且只需一次发布时可直接用包级 `Analyze`。
 
 ## 选择分析目标
 

@@ -77,47 +77,39 @@ func (s *Session) Release() {
 	s.seen = nil
 }
 
-// Analyze resolves the request against the session snapshot. Only a successful
-// analysis publishes a graph. The session never retains a request's bindings.
-// +link=component://docs/analysis.md#同一快照上的多次请求
-func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, AnalysisReport, error) {
+// Analyze publishes cumulative graphs. On interruption it returns the last
+// publication of this request together with the error, or nil before the first.
+// +link=component://docs/analysis.md#分批发布
+func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, SessionReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	failed := SessionReport{Status: AnalysisFailed}
 	if err := ctx.Err(); err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, failed, err
 	}
 	if s.source == nil {
-		return nil, AnalysisReport{}, errors.New("analysis session released")
+		return nil, failed, errors.New("analysis session released")
+	}
+	if req.InitialBatchSize < 0 {
+		return nil, failed, errors.New("initial batch size must not be negative")
 	}
 	config := s.config
 	if req.Level != "" {
 		if err := validateLevel(req.Level); err != nil {
-			return nil, AnalysisReport{}, err
+			return nil, failed, err
 		}
 		config.opts.Level = req.Level
 	}
 	names, err := s.selectDocuments(ctx, req)
 	if err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, failed, err
 	}
 	b, err := config.newBatch()
 	if err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, failed, err
 	}
-	docs := make([]Document, 0, len(names))
-	var size int64
-	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			return nil, b.Report(), err
-		}
-		doc, err := s.readDocument(ctx, name, config.opts.MaxSourceBytes-size)
-		if err != nil {
-			return nil, b.Report(), err
-		}
-		size += doc.size()
-		docs = append(docs, doc)
-	}
-	return b.analyzeDocuments(ctx, docs)
+	e := evaluator{session: s, batch: b, pending: names}
+	return e.run(ctx, req)
 }
 
 // A cached extraction includes the original immutable material. Remember

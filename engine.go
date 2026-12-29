@@ -26,6 +26,7 @@ type engine struct {
 	files       map[string]ir.Facts
 	failures    map[string]Diagnostic
 	diagnostics []Diagnostic
+	reaching    ir.ReachingCache
 
 	edgeCapacity     int
 	nodeCapacity     int
@@ -115,6 +116,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	limits := e.opts.Resources.Analysis
 	config := pipeline.Config{
 		BindingCapacity: references,
+		Reaching:        e.reaching,
 		EdgeCapacity:    e.edgeCapacity,
 		Limits:          limits.irLimits(),
 	}

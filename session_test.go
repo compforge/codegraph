@@ -49,6 +49,7 @@ func TestSessionScope(t *testing.T) {
 	for _, req := range []AnalysisRequest{
 		{},
 		{Roots: AllDocuments(), Level: "O3"},
+		{Roots: AllDocuments(), InitialBatchSize: -1},
 		{Roots: AllDocuments(), Scope: SearchScope{Components: []string{"lib", "unknown"}}},
 		{Roots: AllDocuments(), Scope: SearchScope{Documents: []string{"missing.go"}}},
 		{Roots: append(AllDocuments(), DocumentRoot("lib/a.go"))},
@@ -60,9 +61,6 @@ func TestSessionScope(t *testing.T) {
 		if g, _, err := s.Analyze(t.Context(), req); err == nil || g != nil {
 			t.Fatalf("accepted invalid request %+v", req)
 		}
-	}
-	if _, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()}); !errors.Is(err, ErrBuildBudget) {
-		t.Fatal(err)
 	}
 	if len(src.reads) != 0 {
 		t.Fatalf("premature reads %v", src.reads)
@@ -156,8 +154,159 @@ func TestSessionSourceBudget(t *testing.T) {
 		src.files[name] = Document{Path: name, Content: []byte("package p")}
 	}
 	s := openSession(t, Snapshot{ID: "v1", Documents: []string{"c.go", "b.go", "a.go"}}, src, Options{MaxSourceBytes: 12})
-	g, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
-	if g != nil || !errors.Is(err, ErrBuildBudget) || !slices.Equal(src.reads, []string{"a.go", "b.go"}) {
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	if g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Pending, []string{"b.go", "c.go"}) || !errors.Is(err, ErrBuildBudget) || !slices.Equal(src.reads, []string{"a.go", "b.go"}) {
 		t.Fatalf("reads %v err %v", src.reads, err)
+	}
+}
+
+// +case=Each publication covers a complete prefix. Rebinding a former gap
+// must not change a graph already observed by the caller.
+// +link=component://docs/analysis.md#分批发布
+func TestSessionPublishesPrefixes(t *testing.T) {
+	src := &recordingSource{files: map[string]Document{
+		"run.go":  {Path: "run.go", Content: []byte("package demo\nfunc Run(){Save()}")},
+		"save.go": {Path: "save.go", Content: []byte("package demo\nfunc Save(){}")},
+		"a.py":    {Path: "a.py", Content: []byte("def work(x):\n    y = x\n    return y()\n")},
+		"b.ts":    {Path: "b.ts", Content: []byte("export function f(x: number) { let y = x; return y }")},
+	}}
+	names := []string{"run.go", "a.py", "save.go", "b.ts"}
+	var docs []Document
+	for _, name := range names {
+		docs = append(docs, src.files[name])
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			src.reads = nil
+			cache, err := NewExtractionCache(1, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := openSession(t, Snapshot{ID: "v1", Documents: names}, src, Options{Level: level, ExtractionCache: cache, Resources: ResourcePolicy{Concurrency: 1}})
+			var graphs []*Graph
+			var parsed []string
+			parseObserver = func(path string) { parsed = append(parsed, path) }
+			defer func() { parseObserver = nil }()
+			req := AnalysisRequest{Roots: []Root{DocumentRoot("run.go"), DocumentRoot("a.py"), DocumentRoot("run.go"), DocumentRoot("save.go"), DocumentRoot("b.ts")}}
+			req.OnPublish = func(g *Graph, r SessionReport) {
+				graphs = append(graphs, g)
+				n := []int{1, 3, 4}[len(graphs)-1]
+				if !slices.Equal(src.reads, names[:n]) || !slices.Equal(r.Pending, names[n:]) || r.Materials.Submitted != n || (r.Status == AnalysisComplete) != (n == len(names)) {
+					t.Fatalf("reads=%v pending=%v status=%v", src.reads, r.Pending, r.Status)
+				}
+				if len(r.Pending) > 0 {
+					r.Pending[0] = "changed"
+				}
+				r.Documents[0] = "changed"
+			}
+			g, r, err := s.Analyze(t.Context(), req)
+			parseObserver = nil
+			if err != nil || len(graphs) != 3 || g != graphs[2] || r.Status != AnalysisComplete || len(r.Pending) != 0 {
+				t.Fatalf("publications=%d status=%v err=%v", len(graphs), r.Status, err)
+			}
+			slices.Sort(parsed)
+			if !slices.Equal(parsed, []string{"a.py", "b.ts", "run.go", "save.go"}) {
+				t.Fatalf("parsed %v", parsed)
+			}
+			if level == O2 {
+				run := graphs[0].Find("run.go", Function, "Run")
+				if len(run) != 1 || len(graphs[0].RelationsFrom(run[0].ID, Calls)) != 0 || len(g.RelationsFrom(run[0].ID, Calls)) != 1 {
+					t.Fatal("bad cross-batch binding")
+				}
+			}
+			want, report, err := Analyze(t.Context(), "v1", docs, Options{Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			other, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments(), InitialBatchSize: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, actual := range []*Graph{g, other} {
+				if !reflect.DeepEqual(actual.Nodes(), want.Nodes()) || !reflect.DeepEqual(actual.Relations(), want.Relations()) || !reflect.DeepEqual(semanticReport(actual.Report()), semanticReport(report)) {
+					t.Fatal("cumulative graph differs from one-shot result")
+				}
+			}
+		})
+	}
+}
+
+// +case=Cancellation, read errors and publication limits keep the previous
+// publication of this request and report every uncommitted document.
+// +link=component://docs/analysis.md#分批发布
+func TestSessionInterrupted(t *testing.T) {
+	a := Document{Path: "a.go", Content: []byte("package p\nfunc A(){}")}
+	b := Document{Path: "b.go", Content: []byte("package p\nfunc B(){ A(); A() }")}
+	_, first, err := Analyze(t.Context(), "v1", []Document{a}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		opts Options
+		want error
+	}{
+		{"cancel", Options{}, context.Canceled},
+		{"read", Options{}, fs.ErrNotExist},
+		{"compile", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{RawUses: 1}}}, ErrBuildBudget},
+		{"publish", Options{Resources: ResourcePolicy{MaxNodes: first.Nodes}}, ErrBuildBudget},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &recordingSource{files: map[string]Document{a.Path: a, b.Path: b}}
+			if tc.name == "read" {
+				delete(src.files, b.Path)
+			}
+			s := openSession(t, Snapshot{ID: "v1", Documents: []string{a.Path, b.Path}}, src, tc.opts)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var published []*Graph
+			g, r, err := s.Analyze(ctx, AnalysisRequest{Roots: AllDocuments(), OnPublish: func(g *Graph, _ SessionReport) {
+				published = append(published, g)
+				if tc.name == "cancel" {
+					cancel()
+				}
+			}})
+			if !errors.Is(err, tc.want) || len(published) != 1 || g != published[0] || r.Status != AnalysisPartial || !slices.Equal(r.Pending, []string{b.Path}) || !reflect.DeepEqual(r.AnalysisReport, g.Report()) {
+				t.Fatalf("publications=%d status=%v pending=%v err=%v", len(published), r.Status, r.Pending, err)
+			}
+			if tc.name == "cancel" && len(src.reads) != 1 {
+				t.Fatalf("reads after cancel %v", src.reads)
+			}
+			if tc.name == "read" {
+				g, r, err = s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot(b.Path)}})
+				if g != nil || r.Status != AnalysisFailed || !errors.Is(err, fs.ErrNotExist) {
+					t.Fatal("leaked graph from previous request")
+				}
+				src.files[b.Path] = b
+				g, r, err = s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+				if g == nil || r.Status != AnalysisComplete || err != nil {
+					t.Fatal("retry did not finish", err)
+				}
+			}
+		})
+	}
+}
+
+func TestSessionDocumentLimit(t *testing.T) {
+	src := &recordingSource{files: map[string]Document{}}
+	names := []string{"a.go", "b.go", "c.go", "d.go"}
+	for _, path := range names {
+		src.files[path] = Document{Path: path, Content: []byte("package demo")}
+	}
+	s := openSession(t, Snapshot{ID: "v1", Documents: names}, src, Options{MaxDocuments: 2})
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Documents, names[:2]) || !slices.Equal(r.Pending, names[2:]) || !slices.Equal(src.reads, names[:2]) {
+		t.Fatalf("reads=%v covered=%v pending=%v err=%v", src.reads, r.Documents, r.Pending, err)
+	}
+}
+
+func TestSessionEmptyScope(t *testing.T) {
+	src := &recordingSource{}
+	s := openSession(t, Snapshot{ID: "v1", Components: []Component{{Root: "empty"}}}, src, Options{})
+	var calls int
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments(), Scope: SearchScope{Components: []string{"empty"}}, OnPublish: func(*Graph, SessionReport) { calls++ }})
+	if err != nil || g == nil || calls != 1 || r.Status != AnalysisComplete || len(src.reads) > 0 || len(r.Pending) > 0 {
+		t.Fatalf("empty request: calls=%d status=%s err=%v", calls, r.Status, err)
 	}
 }

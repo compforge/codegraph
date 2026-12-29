@@ -275,7 +275,7 @@ func (g *batchQueue) stageBatch(ctx context.Context, documents []Document) error
 			return err
 		}
 	}
-	return g.stageDocuments(ctx, g.pending, g.documents, g.failures, 0, parseFailures, prepared)
+	return g.stageDocuments(ctx, g.pending, g.documents, g.failures, g.sourceBytes, parseFailures, prepared)
 }
 
 // buildQueued continuously consumes admitted batches. Parsing remains bounded
