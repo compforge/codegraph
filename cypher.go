@@ -17,7 +17,7 @@ type queryIndex struct {
 }
 
 func (l *graphLevels) nodeKind(id string) (string, string) {
-	if k, ok := l.symbols.nodes[id]; ok {
+	if k, ok := l.symbols[id]; ok {
 		return "symbol", string(k)
 	}
 	if k, ok := l.documents.nodes[id]; ok {
@@ -29,26 +29,7 @@ func (l *graphLevels) nodeKind(id string) (string, string) {
 	return "", ""
 }
 
-func (l *graphLevel[N, R]) hasDirect(r Relation) bool {
-	_, ok := l.outgoing[r.Source][directEdge[R]{target: r.Target, kind: R(r.Kind)}]
-	return ok
-}
-
-// Cross-level facts such as Document -> Directory remain available without a level.
-func (l *graphLevels) relationLevel(r Relation) string {
-	if l.symbols.hasDirect(r) {
-		return "symbol"
-	}
-	if l.documents.hasDirect(r) {
-		return "document"
-	}
-	if l.directories.hasDirect(r) {
-		return "directory"
-	}
-	return ""
-}
-
-func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, level graphLevel[N, R], facts emission.EdgeTable, name string) error {
+func indexDependencies[N ~string](ctx context.Context, index *queryIndex, level dependencyLevel[N], facts emission.EdgeTable, name string) error {
 	for r := range level.dependencies(facts) {
 		if err := ctx.Err(); err != nil {
 			return err
