@@ -263,3 +263,21 @@ const (
 	CallResult
 	MethodResult
 )
+
+// Keep operands shared by direct and resumed resolution. Detach inference
+// syntax without clearing anything owned by an extraction cache.
+func resolutionValues(v *ValueFlow) *ValueFlow {
+	if v == nil {
+		return nil
+	}
+	out := *v
+	out.Syntax = nil
+	out.ResultAnnotations = nil // Inference has already selected the members.
+	if v.Literals != nil {
+		out.Literals = make(map[Span]ObjectLiteral, len(v.Literals))
+		for at, literal := range v.Literals {
+			out.Literals[at] = ObjectLiteral{Fields: literal.Fields}
+		}
+	}
+	return &out
+}

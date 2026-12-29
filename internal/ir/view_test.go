@@ -27,6 +27,9 @@ func TestRetainedView(t *testing.T) {
 	g.Index.Files[path] = f
 	g.Index.Reaching = map[string]ReachingDefinitions{path: {}}
 	borrowed := g.View()
+	if borrowed.index == g.Index || borrowed.index.Reaching != nil || borrowed.index.edgeIDs != nil {
+		t.Fatal("publication holds working indexes")
+	}
 	record := borrowed.fileRecord(path)
 	want, err := record.facts()
 	if err != nil {

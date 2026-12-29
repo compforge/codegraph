@@ -162,3 +162,19 @@ func TestGoSDKSelectionGaps(t *testing.T) {
 		t.Fatal(want)
 	}
 }
+
+// +case=After call preparation the remaining passes need only checked IR.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestCheckerLifetime(t *testing.T) {
+	c, view := testChecker(t, map[string]string{"a.go": "package p; func Run() {}"})
+	if c.check(view) == nil || len(c.files) == 0 {
+		t.Fatal("missing checked package")
+	}
+	g := ir.NewGraph(ir.NewBuildScope(c.index.Files), ir.Limits{})
+	if err := c.prepareCalls(t.Context(), g, g.Scope.Names, 10); err != nil {
+		t.Fatal(err)
+	}
+	if c.fset != nil || c.files != nil || c.packages != nil || c.index != nil {
+		t.Fatal("Go pass retained SDK state after preparing call inputs")
+	}
+}

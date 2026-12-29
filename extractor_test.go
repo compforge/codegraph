@@ -533,3 +533,40 @@ func TestSharedExtractionCacheConcurrentSnapshotsMatchFreshGraphs(t *testing.T) 
 		}
 	}
 }
+
+// +case=An outline must not consume the statements or flow needed by another
+// reader of the same cached document.
+// +link=component://docs/ir/README.md#事实的生命周期
+func TestBatchExtractionLifetime(t *testing.T) {
+	doc := Document{Path: "mod.py", Content: []byte("def run(x):\n    if x:\n        return x()\n")}
+	cache, err := NewExtractionCache(1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		b, err := documentBuilder("snapshot", []Document{doc}, Options{Level: level, ExtractionCache: cache})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := b.batchEngine(t.Context(), []Document{doc, doc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := e.files[doc.Path]
+		if f.Statements != nil || (len(f.StructuredFlow) == 0) != (level == O0) {
+			t.Fatalf("%s: statements=%d, flow bodies=%d", level, len(f.Statements), len(f.StructuredFlow))
+		}
+		s, err := e.begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f = s.graph.Scope.Files[doc.Path]
+		if f.Lexical != nil || f.StructuredFlow != nil || len(f.Declarations) == 0 {
+			t.Fatalf("%s: unexpected resolution inputs", level)
+		}
+		raw, ok := cache.get(extractionKey{path: doc.Path, digest: doc.digest()})
+		if !ok || len(raw.Statements) == 0 || len(raw.StructuredFlow) == 0 || raw.Lexical == nil {
+			t.Fatalf("%s: cached extraction lost its analysis inputs", level)
+		}
+	}
+}

@@ -113,21 +113,3 @@ func (r selectionRecord) restore(x *Index) (Selection, error) {
 	}
 	return s, nil
 }
-
-// Detach the two syntax extensions on a shallow copy. Other value tables
-// contain source identities and scalars, and can be streamed as they stand.
-func checkpointValues(v *ValueFlow) *ValueFlow {
-	if v == nil {
-		return nil
-	}
-	out := *v
-	out.Syntax = nil
-	out.ResultAnnotations = nil // Inference has already selected the members.
-	if v.Literals != nil {
-		out.Literals = make(map[Span]ObjectLiteral, len(v.Literals))
-		for at, literal := range v.Literals {
-			out.Literals[at] = ObjectLiteral{Fields: literal.Fields}
-		}
-	}
-	return &out
-}

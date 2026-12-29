@@ -95,6 +95,14 @@ func (g *Graph) FinishPreparation() {
 	g.Values.known = nil
 	g.Scope.Resolution = ResolutionContext{}
 	g.Index.Resolution = ResolutionContext{}
+
+	// A builder or extraction cache can own the original map and its slices.
+	// Retain only the file tables read by resolution, verification and publication.
+	files := make(map[string]Facts, len(g.Scope.Files))
+	for path, f := range g.Scope.Files {
+		files[path] = f.resolutionFacts()
+	}
+	g.Scope.Files, g.Index.Files = files, files
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.
