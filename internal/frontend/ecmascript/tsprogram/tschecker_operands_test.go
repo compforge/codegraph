@@ -138,8 +138,9 @@ function read(input: Row | undefined) {
 	}
 }
 
-// +case=The declaration survives either operand order. The same evidence
-// cannot justify a write or a call.
+// +case=The declaration survives either operand order and remains
+// distinct from the literal even if only the update reaches a read.
+// The same read cannot justify a write or a call.
 // +link=component://docs/frontend/typescript.md#局部值的来源
 func TestProjectedUpdate(t *testing.T) {
 	const src = `interface Entry { label: string }
@@ -156,22 +157,22 @@ function read(input: Entry | undefined, change: boolean) {
 		return Projection{Operand: pkg.Location{Path: "app.ts", StartByte: start, EndByte: start + len(text)}}
 	}
 	first, update := operand("input"), operand(`{ ...row, label: "new" }`)
-	for _, inputs := range [][]Projection{{first, update}, {update, first}} {
+	for _, inputs := range [][]Projection{{first, update}, {update, first}, {update}} {
 		for _, use := range []pkg.RelationKind{pkg.Reads, pkg.Writes, pkg.Calls} {
 			b := Batch{Projections: map[pkg.MemberSite][]Projection{site: inputs}, PropertyUses: map[pkg.MemberSite]pkg.RelationKind{site: use}}
 			got, err := (Project{}).Receivers(t.Context(), pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}, []pkg.MemberSite{site}, &b)
 			proofs := b.Evidence[site].Operands
-			if err != nil || len(got) > 0 || use != pkg.Reads && len(proofs) != 0 {
+			if err != nil || len(got) > 0 || use != pkg.Reads && len(inputs) > 1 && len(proofs) != 0 {
 				t.Fatalf("%s: got %v, projections %v, err %v", use, got, proofs, err)
 			}
 			if use != pkg.Reads {
-				if b.Evidence[site].ReadDeclaration.Path != "" {
-					t.Fatalf("%s acquired a read declaration", use)
+				if b.Evidence[site].Declaration.Path != "" {
+					t.Fatalf("%s acquired a declaration from a read", use)
 				}
 				continue
 			}
-			if len(proofs) != 2 || b.Evidence[site].ReadDeclaration.StartByte != strings.Index(src, "label") {
-				t.Fatalf("expected one field and two operands, got %v %v", b.Evidence[site].ReadDeclaration, proofs)
+			if len(proofs) != len(inputs) || b.Evidence[site].Declaration.StartByte != strings.Index(src, "label") {
+				t.Fatalf("expected one field and %d operands, got %v %v", len(inputs), b.Evidence[site].Declaration, proofs)
 			}
 			for i, input := range inputs {
 				want := strings.Index(src, "label")
@@ -212,7 +213,7 @@ function run(first: Hooks, next: ` + replacement + `, swap: boolean) {
 			if err != nil || len(got) != 0 {
 				t.Fatal(got, err)
 			}
-			member := batch.Evidence[site].ReadDeclaration
+			member := batch.Evidence[site].Declaration
 			ok := member.Path != ""
 			if replacement == "Other" {
 				if ok || len(batch.Evidence[site].Operands) != 0 {

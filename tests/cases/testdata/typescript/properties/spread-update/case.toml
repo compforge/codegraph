@@ -13,6 +13,10 @@ kind = "Property"
 name = "app/main.ts:12#labels"
 kind = "Property"
 
+[[symbols]]
+name = "app/main.ts:19#labels"
+kind = "Property"
+
 [[relations]]
 source = "app/main.ts#rename"
 kind = "reads"
@@ -26,6 +30,32 @@ kind = "reads"
 expression = "current"
 targets = ["app/main.ts#rename.current"]
 
+[[relations]]
+source = "app/main.ts#initialize"
+kind = "reads"
+expression = "labels"
+targets = ["model/entry.ts#Entry.labels"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#reset"
+kind = "writes"
+expression = "labels"
+targets = ["model/entry.ts#Entry.labels"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#initialize"
+kind = "reads"
+expression = "entry"
+targets = ["app/main.ts#initialize.entry"]
+
+[[relations]]
+source = "app/main.ts#reset"
+kind = "writes"
+expression = "entry"
+targets = ["app/main.ts#reset.entry"]
+
 [[documents]]
 source = "app/main.ts"
 target = "model/entry.ts"
@@ -36,5 +66,5 @@ target = "model"
 
 [oracle]
 calls = 0
-references = 9
-propertyTargets = 3
+references = 16
+propertyTargets = 5

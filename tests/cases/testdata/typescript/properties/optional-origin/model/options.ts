@@ -2,6 +2,7 @@ export interface Options {
   label?: string
   size: number
   notify?: () => void
+  start?(id: number): void
 }
 
 export type Job = Options & { id: number }

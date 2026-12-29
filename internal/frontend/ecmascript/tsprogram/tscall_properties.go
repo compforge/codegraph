@@ -141,7 +141,8 @@ func assignedValue(c *checker.Checker, property *ast.Symbol, access *ast.Node) *
 // unknown still fail the write check, as do known incompatible operands.
 // +link=component://docs/frontend/typescript.md#联合与交叉类型
 func supportsFieldWrite(c *checker.Checker, receiver *checker.Type, property, root *ast.Symbol, assigned *checker.Type) bool {
-	if receiver.IsUnion() || !declaredField(root) || c.IsReadonlySymbol(root) {
+	method := len(root.Declarations()) == 1 && ast.IsMethodSignatureDeclaration(root.Declarations()[0]) && ast.HasQuestionToken(root.Declarations()[0])
+	if receiver.IsUnion() || (!declaredField(root) && !method) || c.IsReadonlySymbol(root) {
 		return false
 	}
 	field := c.GetTypeOfPropertyOfType(receiver, property.Name())
@@ -153,7 +154,10 @@ func supportsFieldWrite(c *checker.Checker, receiver *checker.Type, property, ro
 			return false
 		}
 	}
-	return recovered || c.IsTypeAssignableTo(assigned, field)
+	if recovered {
+		return !method
+	}
+	return c.IsTypeAssignableTo(assigned, field)
 }
 
 // +spec=An ordinary field use may refer to several declarations. Every

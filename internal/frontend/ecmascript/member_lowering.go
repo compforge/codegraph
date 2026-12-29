@@ -186,7 +186,7 @@ func (l *memberLowering) lowerProjection(ctx context.Context, g *ir.Graph, s pkg
 	if sel.ProjectedOperand && inputs[0].Factory.Path != "" && !targets.recordReturnedField(g, s, batch) {
 		sel = ir.Selection{Known: true}
 	}
-	if member := evidence.ReadDeclaration; member.Path != "" && sel.ProjectedOperand {
+	if member := evidence.Declaration; member.Path != "" && sel.ProjectedOperand {
 		if declaration, found := targets.selection(g, s.Name, pkg.ReceiverType{Member: member}); found {
 			recordPropertyReference(g, at, declaration)
 		}

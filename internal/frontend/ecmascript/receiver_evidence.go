@@ -214,6 +214,9 @@ func indexSourceMembers(ctx context.Context, g *ir.Graph, paths []string, result
 		}
 	}
 	for _, evidence := range batch.Evidence {
+		if evidence.Declaration.Path != "" {
+			wanted[sourceLocation(evidence.Declaration)] = true
+		}
 		for _, proof := range evidence.PropertyOrigins {
 			add(proof)
 		}

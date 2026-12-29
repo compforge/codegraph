@@ -40,39 +40,41 @@ func (flow flowChecks) resolveProjection(ctx context.Context, c *checker.Checker
 			return nil
 		}
 	}
-	var read *projectedRead
+	var access *projectedAccess
 	use := flow.PropertyUses[site]
-	if len(inputs) > 0 && (use == pkg.Reads || use == ir.CallTargetUse && ast.IsIdentifier(recv)) {
-		read = &projectedRead{}
+	if len(inputs) > 0 && (use == pkg.Reads || (use == pkg.Writes || use == ir.CallTargetUse) && ast.IsIdentifier(recv)) {
+		access = &projectedAccess{}
 		id := ast.SkipOuterExpressions(recv, ast.OEKParentheses|ast.OEKNonNullAssertions)
 		if ast.IsIdentifier(id) {
-			if ok, err := flow.acceptsFlow(ctx, c, id, true); err != nil {
+			if ok, err := flow.acceptsFlow(ctx, c, id, use != pkg.Writes); err != nil {
 				return err
 			} else if ok {
-				read.narrowed = c.GetTypeAtLocation(id)
+				access.narrowed = c.GetTypeAtLocation(id)
 			}
 		}
 	}
-	all, err := flow.projectOperands(ctx, c, origins, site, recv, read, positions)
+	all, err := flow.projectOperands(ctx, c, origins, site, recv, access, positions)
 	if err != nil {
 		return err
 	}
 	if len(all) > 0 {
 		evidence := MemberEvidence{Operands: all}
-		if read != nil {
+		if access != nil {
 			member := all[0].Member
 			agree := !slices.ContainsFunc(all[1:], func(p pkg.ReceiverType) bool { return p.Member != member })
 			switch {
-			case use == ir.CallTargetUse && read.requireAgreement:
-				if !agree || !read.matchesSignature(c, site.Name, member) {
+			case use == ir.CallTargetUse && access.requireAgreement:
+				if !agree || !access.matchesSignature(c, site.Name, member) {
 					return nil
 				}
-				evidence.ReadDeclaration = member
-			case use == pkg.Reads && !agree:
-				if field := read.fieldDeclaration(c, site.Name, recv, inputs, positions, all); field.Path != "" {
-					evidence.ReadDeclaration = field
-				} else if read.requireAgreement {
+				evidence.Declaration = member
+			case use == pkg.Reads || use == pkg.Writes:
+				field := access.fieldDeclaration(c, site.Name, recv, inputs, positions, all, use)
+				if access.requireAgreement && (use == pkg.Writes || !agree) && field.Path == "" {
 					return nil
+				}
+				if !agree || field != member {
+					evidence.Declaration = field
 				}
 			}
 		}
@@ -108,7 +110,7 @@ func (flow flowChecks) resolveProjection(ctx context.Context, c *checker.Checker
 
 // Every incoming value must support the selection. A partial list would
 // turn operand order into a choice of call target.
-func (flow flowChecks) projectOperands(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv *ast.Node, read *projectedRead, positions map[pkg.Location]*ast.Node) ([]pkg.ReceiverType, error) {
+func (flow flowChecks) projectOperands(ctx context.Context, c *checker.Checker, origins receiverOrigins, site pkg.MemberSite, recv *ast.Node, access *projectedAccess, positions map[pkg.Location]*ast.Node) ([]pkg.ReceiverType, error) {
 	local := annotatedLocal(c, recv)
 	inputs := flow.Projections[site]
 	var all []pkg.ReceiverType
@@ -128,7 +130,7 @@ func (flow flowChecks) projectOperands(ctx context.Context, c *checker.Checker, 
 		} else if !valid {
 			return nil, nil
 		}
-		proof, ok := origins.project(ctx, c, site.Name, read, recv, operand, input)
+		proof, ok := origins.project(ctx, c, site.Name, access, recv, operand, input)
 		instance := ast.IsIdentifier(recv) && ast.IsNewExpression(ast.SkipParentheses(operand)) && input.Property == "" && !input.Call && !input.MapCallback && !input.ArrayElement
 		if !ok || (instance || local != nil && len(inputs) > 1) && !origins.assignedInstance(ctx, c, recv, local, operand, proof) {
 			return nil, nil
@@ -212,11 +214,11 @@ func (b *Batch) charge() error {
 	return nil
 }
 
-// +spec=The checker can narrow a nullable operand at the read. Reading an optional
-// member can locate its declaration without proving presence. In both
-// cases all reaching values must agree on the declaration.
+// +spec=The checker can narrow a nullable operand at a member access.
+// Reading an optional member can locate its declaration without proving
+// presence. A write also needs a compatible assignment.
 // +link=component://docs/frontend/typescript.md#局部值的来源
-type projectedRead struct {
+type projectedAccess struct {
 	narrowed         *checker.Type
 	requireAgreement bool
 }
@@ -224,11 +226,11 @@ type projectedRead struct {
 // +spec=The callee can read a common signature even when its value is
 // optional. A signature alone never establishes dispatch.
 // +link=component://docs/frontend/typescript.md#被调用成员的声明
-func (read projectedRead) matchesSignature(c *checker.Checker, name string, member pkg.Location) bool {
-	if read.narrowed == nil {
+func (access projectedAccess) matchesSignature(c *checker.Checker, name string, member pkg.Location) bool {
+	if access.narrowed == nil {
 		return false
 	}
-	field := c.GetPropertyOfType(read.narrowed, name)
+	field := c.GetPropertyOfType(access.narrowed, name)
 	if field == nil || len(field.Declarations()) != 1 {
 		return false
 	}
@@ -236,14 +238,15 @@ func (read projectedRead) matchesSignature(c *checker.Checker, name string, memb
 	return (ast.IsMethodSignatureDeclaration(d) || ast.IsPropertySignatureDeclaration(d)) && sourceName(d) == member
 }
 
-// +spec=Contextually typed updates can supply different values for one
-// field declaration. Keep the original operand proofs for value flow.
+// +spec=The declared field can outlive the last value of a local.
+// Check each replacement against the contextual type and preserve
+// the literal member separately as the operand for value flow.
 // +link=component://docs/frontend/typescript.md#局部值的来源
-func (read projectedRead) fieldDeclaration(c *checker.Checker, name string, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType) pkg.Location {
-	if read.narrowed == nil || !ast.IsIdentifier(recv) {
+func (access projectedAccess) fieldDeclaration(c *checker.Checker, name string, recv *ast.Node, inputs []Projection, positions map[pkg.Location]*ast.Node, proofs []pkg.ReceiverType, use pkg.RelationKind) pkg.Location {
+	if access.narrowed == nil || !ast.IsIdentifier(recv) {
 		return pkg.Location{}
 	}
-	field := c.GetPropertyOfType(read.narrowed, name)
+	field := c.GetPropertyOfType(access.narrowed, name)
 	if !declaredField(field) || !ast.IsPropertySignatureDeclaration(field.Declarations()[0]) {
 		return pkg.Location{}
 	}
@@ -252,23 +255,25 @@ func (read projectedRead) fieldDeclaration(c *checker.Checker, name string, recv
 	if member.Path == "" || local == nil || !ast.IsVariableDeclaration(local) {
 		return pkg.Location{}
 	}
-	original := false
-	for i, proof := range proofs {
-		if proof.Member == member {
-			original = true
-			continue
-		}
-		if !read.checkedUpdate(c, local, positions[inputs[i].Operand], name) {
+	if use == pkg.Writes {
+		assigned := assignedValue(c, field, recv.Parent)
+		if assigned == nil || !supportsFieldWrite(c, access.narrowed, field, field, assigned) {
 			return pkg.Location{}
 		}
 	}
-	if !original {
-		return pkg.Location{}
+	for i, proof := range proofs {
+		if proof.Member == member {
+			continue
+		}
+		if !access.checkedUpdate(c, local, positions[inputs[i].Operand], field) {
+			return pkg.Location{}
+		}
 	}
 	return member
 }
 
-func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node, name string) bool {
+func (access projectedAccess) checkedUpdate(c *checker.Checker, local, obj *ast.Node, declaration *ast.Symbol) bool {
+	name := declaration.Name()
 	if !ast.IsObjectLiteralExpression(obj) || !ast.IsAssignmentExpression(obj.Parent, true) || obj.Parent.AsBinaryExpression().Right != obj {
 		return false
 	}
@@ -281,16 +286,16 @@ func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node
 	}
 	if ast.IsSpreadAssignment(props[0]) {
 		base := ast.SkipParentheses(props[0].Expression())
-		if !sameLocal(base) || c.GetTypeAtLocation(base) != read.narrowed {
+		if !sameLocal(base) || c.GetTypeAtLocation(base) != access.narrowed {
 			return false
 		}
-	} else if read.requireAgreement || slices.ContainsFunc(props, ast.IsSpreadAssignment) {
+	} else if declaration.Flags()&ast.SymbolFlagsOptional != 0 || slices.ContainsFunc(props, ast.IsSpreadAssignment) {
 		// A fresh object cannot establish that an absent slot was present.
 		return false
 	}
 	target := c.GetContextualType(obj, checker.ContextFlagsNone)
 	actual := c.GetTypeAtLocation(obj)
-	if target == nil || c.GetNonNullableType(target) != read.narrowed || !c.IsTypeAssignableTo(actual, read.narrowed) {
+	if target == nil || c.GetNonNullableType(target) != access.narrowed || !c.IsTypeAssignableTo(actual, access.narrowed) {
 		return false
 	}
 	field := c.GetPropertyOfType(actual, name)
@@ -309,7 +314,7 @@ func (read projectedRead) checkedUpdate(c *checker.Checker, local, obj *ast.Node
 // +spec=Resolve an actual reaching operand at its own location. Its member
 // must have one admitted declaration. A bare signature never proves a call.
 // +link=component://docs/frontend/typescript.md#编译器提供的接收者类型
-func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, name string, read *projectedRead, recv, operand *ast.Node, input Projection) (pkg.ReceiverType, bool) {
+func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, name string, access *projectedAccess, recv, operand *ast.Node, input Projection) (pkg.ReceiverType, bool) {
 	if input.ArgumentField != "" && (input.Call || input.MapCallback || input.Return || input.Property != "" || !argumentField(c, ast.SkipParentheses(recv), input.ArgumentField)) {
 		return pkg.ReceiverType{}, false
 	}
@@ -419,10 +424,10 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 		return pkg.ReceiverType{}, false
 	}
 	if c.IsNullableType(t) && !ast.IsOptionalChainRoot(recv.Parent) {
-		if read == nil || read.narrowed != c.GetNonNullableType(t) {
+		if access == nil || access.narrowed != c.GetNonNullableType(t) {
 			return pkg.ReceiverType{}, false
 		}
-		read.requireAgreement = true
+		access.requireAgreement = true
 	}
 	t = c.GetNonNullableType(t)
 	sym := c.GetPropertyOfType(t, name)
@@ -434,10 +439,10 @@ func (origins receiverOrigins) project(ctx context.Context, c *checker.Checker, 
 	var ok bool
 	if sym.Flags()&ast.SymbolFlagsOptional != 0 {
 		d := optionalDeclaration(sym, roots)
-		if read == nil || d == nil {
+		if access == nil || d == nil {
 			return pkg.ReceiverType{}, false
 		}
-		read.requireAgreement = true
+		access.requireAgreement = true
 		proof, ok = sourceMemberDeclaration(c, t, operand, d)
 	} else {
 		proof, ok = sourceMember(c, t, operand, roots)
@@ -855,7 +860,7 @@ func mapperSignature(c *checker.Checker, resolved *checker.Signature) *checker.S
 type MemberEvidence struct {
 	PropertyOrigins []pkg.ReceiverType
 	Operands        []pkg.ReceiverType
-	ReadDeclaration pkg.Location
+	Declaration     pkg.Location
 }
 
 // Queries holds inputs used only while constructing and querying an SDK program.

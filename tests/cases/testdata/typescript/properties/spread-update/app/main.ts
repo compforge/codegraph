@@ -12,3 +12,18 @@ export function rename(input: Entry, name?: string) {
   if (name) current = { labels: [name] };
   return current.labels;
 }
+
+export function initialize(input: Entry | undefined) {
+  let entry = input;
+  if (!input) {
+    entry = { labels: ["new"] };
+    return entry.labels;
+  }
+  return [];
+}
+
+export function reset(input: Entry | undefined) {
+  let entry = input;
+  if (!entry) entry = { labels: [] };
+  entry.labels = ["reset"];
+}

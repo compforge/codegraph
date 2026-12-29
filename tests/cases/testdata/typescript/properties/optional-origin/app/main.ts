@@ -113,3 +113,15 @@ export function fallback(job: Job) {
 export function replaceExisting(job: Job) {
   job.label &&= "updated"
 }
+
+export function install(job: Job) {
+  job.start = (id: number) => {}
+}
+
+export function incompatibleMethod(job: Job) {
+  job.start = (id: string) => {}
+}
+
+export function readonlyMethod(job: Readonly<Job>) {
+  job.start = () => {}
+}
