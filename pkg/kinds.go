@@ -25,14 +25,39 @@ const (
 	DecoratorUse NodeKind = "DecoratorUse"
 )
 
-// IsPublic reports membership in the graph vocabulary. The string type remains
-// open so internal analysis may extend it without exporting those intermediate kinds.
-func (k NodeKind) IsPublic() bool {
+// IsOrganization reports a language-defined scope that may span files.
+func (k NodeKind) IsOrganization() bool {
+	return k == Module || k == Package || k == Namespace
+}
+
+// IsDeclaration includes named organizations. A specific node also needs
+// a single source location to participate in the symbol graph.
+func (k NodeKind) IsDeclaration() bool {
 	switch k {
-	case DocumentNodeKind, DirectoryNodeKind, Import, Export, Struct, Interface,
-		Field, Method, Function, Type, TypeAlias, Class, Constructor, Variable, Constant,
-		Module, Package, Enum, Record, Namespace, Property, Trait, Macro, Union,
-		CallSite, ReadSite, WriteSite, TypeUse, CaptureSite, ResourceUse, DecoratorUse:
+	case Struct, Interface, Field, Method, Function, Type, TypeAlias, Class, Constructor,
+		Variable, Constant, Enum, Record, Property, Trait, Macro, Union:
+		return true
+	}
+	return k.IsOrganization()
+}
+
+// IsSymbol is shared by source lookup, physical placement and level indexing.
+// +link=component://docs/backend/kinds.md#nodekind-与-relationkind
+func (n Node) IsSymbol() bool {
+	return n.Location != nil && n.Kind.IsDeclaration()
+}
+
+// IsPublic reports membership in the graph vocabulary.
+func (k NodeKind) IsPublic() bool {
+	return k == DocumentNodeKind || k == DirectoryNodeKind || k == Import || k == Export ||
+		k.IsDeclaration() || k.IsOccurrence()
+}
+
+// IsStructural separates physical location, contribution, lexical nesting
+// and semantic membership from dependency traversal.
+func (k RelationKind) IsStructural() bool {
+	switch k {
+	case LocatedIn, Declares, Encloses, Contains, InNamespace:
 		return true
 	}
 	return false
@@ -40,12 +65,10 @@ func (k NodeKind) IsPublic() bool {
 
 func (k RelationKind) IsPublic() bool {
 	switch k {
-	case Uses, DependsOn, InDirectory, InNamespace, Encloses, Contains, Declares, Imports, Calls,
-		Reads, Writes, UsesType, Captures, UsesResource, Extends, Implements, Overrides, OccursIn,
-		Aliases, LinksTo, Exports, Decorates, BindsTo:
+	case Imports, Exports, OccursIn, Aliases, LinksTo, Decorates, BindsTo:
 		return true
 	}
-	return false
+	return k.IsStructural() || k.IsDependency()
 }
 
 // IsDependency includes aggregated edges. An import requires a resolved

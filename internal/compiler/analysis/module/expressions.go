@@ -21,14 +21,14 @@ func (r Rules) MemberLookup(ctx context.Context, g *ir.Graph, limit int) inferen
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	resolver := r.values(ctx, g, limit)
 	for _, path := range paths {
-		for site := range g.Flow[path].Operands {
+		for site := range g.Preparation.GuardFlows[path].Operands {
 			if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: path, Span: site}, resolver.infer); err != nil {
 				return err
 			}
 		}
 		// Bind before joining paths. Two different spellings or source sites
 		// may test the same class, while a shadowed name may not.
-		for _, block := range g.Flow[path].Blocks {
+		for _, block := range g.Preparation.GuardFlows[path].Blocks {
 			for _, edge := range block.Successors {
 				guard := edge.Guard
 				if guard == nil || guard.Operand.End == 0 {
@@ -54,7 +54,7 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 	resolver := r.values(ctx, g, limit)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		if f.Values == nil && len(g.Narrowed[path]) == 0 {
+		if f.Values == nil && len(g.Preparation.Narrowed[path]) == 0 {
 			continue
 		}
 		var roots []inference.MemberKey
@@ -63,12 +63,12 @@ func (r Rules) Inference(ctx context.Context, g *ir.Graph, paths []string, limit
 			if !ok {
 				return
 			}
-			if _, narrowed := g.Narrowed[path][span]; !narrowed && !f.Values.HasOperand(span) {
+			if _, narrowed := g.Preparation.Narrowed[path][span]; !narrowed && !f.Values.HasOperand(span) {
 				return
 			}
 			roots = append(roots, inference.MemberKey{Receiver: ir.ExpressionKey{Path: f.Path, Span: span}, Selector: token, Name: name})
 		}
-		for _, i := range g.MemberUses[path] {
+		for _, i := range g.Preparation.MemberUses[path] {
 			ref := f.References[i]
 			demand(ref.Span, ref.Name)
 		}
@@ -99,10 +99,10 @@ type valueResolver struct {
 // +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (ir.TypeSet, error) {
 	f := v.files[site.Path]
-	if t := v.graph.Narrowed[site.Path][site.Span]; site.Role == ir.ExpressionType && t.Known() {
+	if t := v.graph.Preparation.Narrowed[site.Path][site.Span]; site.Role == ir.ExpressionType && t.Known() {
 		return ir.TypeSet{t}, nil
 	}
-	guard, guarded := v.graph.Flow[site.Path].Operands[site.Span]
+	guard, guarded := v.graph.Preparation.GuardFlows[site.Path].Operands[site.Span]
 	var expr ir.ValueExpr
 	switch {
 	case site.Role == ir.ExpressionType && guarded:
@@ -117,7 +117,7 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (i
 	switch expr.Op {
 	case ir.ValueName:
 		at := ir.SourceLocation{Path: site.Path, Span: site.Span}
-		b := v.graph.Names[at]
+		b := v.graph.Resolution.Names[at]
 		if b.ValueSite.Path == site.Path && !f.Values.HasOperand(b.ValueSite.Span) {
 			if sources := v.graph.ValueSources(at); len(sources) > 0 {
 				return v.joinWrites(site.Path, sources, read)
@@ -158,7 +158,7 @@ func (v *valueResolver) instance(f ir.Facts, expr ir.ValueExpr, read inference.R
 	var targets []bindingTarget
 	if expr.Op == ir.CallResult {
 		space = ir.ValueSpace
-		targets = v.graph.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
+		targets = v.graph.Resolution.Names[ir.SourceLocation{Path: f.Path, Span: expr.Input}].Targets
 	} else {
 		b, err := v.resolveName(f, expr.Name, expr.Qualifier, expr.Input, typeDeclarations)
 		if err != nil {

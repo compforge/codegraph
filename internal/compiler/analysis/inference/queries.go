@@ -60,7 +60,7 @@ func collectMembers(ctx context.Context, g *ir.Graph, q *extension.MemberQuery) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, i := range g.MemberUses[path] {
+		for _, i := range g.Preparation.MemberUses[path] {
 			ref := f.References[i]
 			recv, ok := f.MemberReceivers[ref.Span]
 			if !ok || g.Selections[ir.SourceLocation{Path: path, Span: ref.Span}].Known {
@@ -92,13 +92,13 @@ func collectMembers(ctx context.Context, g *ir.Graph, q *extension.MemberQuery) 
 // +link=component://docs/compiler/pipeline.md#成员读取的推导需求
 func includeOperands(ctx context.Context, g *ir.Graph, q *extension.MemberQuery) error {
 	sites := q.Sites
-	if len(g.OmittedMemberReads) == 0 {
+	if len(g.Preparation.OmittedMemberReads) == 0 {
 		return nil
 	}
 	wanted := map[ir.SourceLocation]bool{}
 	seen := map[ir.SourceLocation]bool{}
 	walk := func(path string, input ir.Span) error {
-		if len(g.OmittedMemberReads[path]) == 0 {
+		if len(g.Preparation.OmittedMemberReads[path]) == 0 {
 			return nil
 		}
 		v := g.Scope.Files[path].Values
@@ -133,9 +133,9 @@ func includeOperands(ctx context.Context, g *ir.Graph, q *extension.MemberQuery)
 			return err
 		}
 	}
-	for at, binding := range g.Names {
+	for at, binding := range g.Resolution.Names {
 		decl := binding.ValueSite
-		if decl.Path == at.Path || decl.End == 0 || len(g.OmittedMemberReads[decl.Path]) == 0 {
+		if decl.Path == at.Path || decl.End == 0 || len(g.Preparation.OmittedMemberReads[decl.Path]) == 0 {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -156,7 +156,7 @@ func includeOperands(ctx context.Context, g *ir.Graph, q *extension.MemberQuery)
 		return nil
 	}
 	for _, path := range q.Paths {
-		if len(g.OmittedMemberReads[path]) == 0 {
+		if len(g.Preparation.OmittedMemberReads[path]) == 0 {
 			continue
 		}
 		f := g.Scope.Files[path]
@@ -165,7 +165,7 @@ func includeOperands(ctx context.Context, g *ir.Graph, q *extension.MemberQuery)
 				return err
 			}
 			at := ir.SourceLocation{Path: path, Span: ref.Span}
-			if !g.OmittedMemberReads[path][i] || !wanted[at] {
+			if !g.Preparation.OmittedMemberReads[path][i] || !wanted[at] {
 				continue
 			}
 			recv := f.MemberReceivers[ref.Span]

@@ -31,9 +31,17 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 
 ## NodeKind 与 RelationKind
 
-NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留哪些事实。评估模型时，既要检查
-职责是否清楚，也要检查这些分类是否全面、语义是否合理：只靠现有节点与关系，消费者能否还原
-所需的程序结构，能否区分含义不同的联系。消费需求暴露的信息缺口应回到这一层审视。
+**NodeKind 和 RelationKind 是我们对 Compiler IR 理解程度的一种外在体现。**
+NodeKind 说明哪些对象需要独立身份，RelationKind 说明哪些联系可以从 [Compiler IR](../ir/README.md) 的证据中区分出来。
+
+例如 Go 在 `types.go` 中定义 `Box`，在 `methods.go` 中定义方法 `func (b Box) Run()`。
+仅提供方法文件时，已经知道它贡献了 `Run` 的声明（`declares`），也知道方法在文件顶层（`encloses`）。
+补入类型文件并绑定接收者后，才能确认 `Box` 拥有这个方法（`contains`）。
+[跨文件方法测试](../../source_structure_test.go)验证了补料只增加语义归属，原有词法结构保持不变。
+
+图缺少一项区分时，先检查 Frontend 是否提供了证据，IR 能否分别表达这些事实，Pass 有没有求出关系，
+最后检查 Backend 的选择和投影是否保留了区别。只有消费者需要独立查询的对象或联系才值得增加 Kind。
+例如求解时可以通过到达定义分析追踪局部变量，发布调用边后仍可通过源码位置和证据解释结果，无需为求解状态增加节点。
 
 当前节点按所表达的代码对象分组如下；分组用于解释语义，不增加图标签或新的节点身份。
 完整枚举见 [pkg/model.go](../../pkg/model.go) 和[公共词表](../../pkg/kinds.go)，各语言实际提取范围见 [语言能力](../frontend/README.md)。
@@ -54,7 +62,7 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 | 联系 | 当前 RelationKind 与方向 | 保留的区别 |
 |---|---|---|
 | 聚合依赖 | `Document ─depends_on→ Document`、`Directory ─depends_on→ Directory` | 由直接依赖聚合，保留原始关系 ID |
-| 路径归属 | `Document / Directory ─in_directory→ Directory` | 直接父目录，与 namespace 归属独立 |
+| [物理归属](#物理归属) | `Symbol → Document → Directory → Directory`，每一步都用 `located_in` | 只指向直接上一级，与语义成员归属独立 |
 | 源码贡献 | `Document ─declares→ 声明或组织` | 哪份材料贡献了该实体 |
 | 词法嵌套 | `Document / 声明 ─encloses→ 声明` | 同一文件内最近的已保留声明层级 |
 | 文件组织上下文 | `Document ─in_namespace→ 组织根` | 语言确定的 document 组织归属，根可以是源码声明或合成节点 |
@@ -92,6 +100,29 @@ NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留
 图保留导入项、导出及转导出、修饰应用、未解析基类与接口位置。参数、类型参数、枚举成员的
 独立身份，以及 type_of、returns、instantiates 等关系仍属覆盖检查项；签名文本不能
 替代这些关系，也不能将尚未实现的类别列为当前能力。具体语法支持由语言注册项和测试约束。
+
+## 物理归属
+
+`located_in` 从细粒度节点指向其直接物理容器。以下三条边可以沿同一个关系名连续查询。
+
+```text
+Method(Box.Run)
+    └── located_in → Document(src/model/methods.go)
+                         └── located_in → Directory(src/model)
+                                              └── located_in → Directory(src)
+```
+
+Backend 根据已发布 Symbol 的 `Location.Path` 找到 Document，再由材料路径逐级找到根目录 `.`。
+根目录没有父节点。只发布两端都可见的边，隐藏 Document 后不把 Symbol 改挂到 Directory。
+`Node.IsSymbol()` 与 `Find`、Symbol Graph 共用同一判定。导入导出项和使用点通过 `occurs_in` 表达归属。
+
+例如 `Box` 的定义可以位于另一个文件，`Box.Run` 仍位于方法文件。
+`declares` 记录每一处声明贡献及其范围。多个文件共同贡献的包没有唯一源码位置，
+可以有多条 `declares` 入边，无需指定某份文件作为它的物理父节点。
+
+`located_in` 的身份由两个端点和关系种类确定，证据来自声明位置或材料路径。
+它计入发布的关系和证据预算。`RelationKind.IsStructural()` 还包括 `declares`、`encloses`、
+`contains` 和 `in_namespace`。这些结构关系都不会单独产生 `depends_on`。
 
 ## 从分析事实到公共关系
 
@@ -134,7 +165,7 @@ Captures 与读写证据共存，admission 保留捕获的存储目标。Python 
 
 查询语义依赖时使用 `RelationKind.IsUse()` 或[通用依赖筛选](query.md#按依赖查询)。
 `IsDependency()` 还包含 `depends_on`。文件依赖可以来自已定位到文件的导入，见[模块导入和声明使用](graph.md#模块导入和声明使用)。
-源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。兼容常量 `Reference` 和 `References` 不在[公共词表](../../pkg/kinds.go)中。
+源码导航使用 `BindsTo`、`Aliases` 和发生点的 `ReferenceKind`。验证器按标识符绑定汇总不同的使用角色，见[验证策略](../verifier/README.md)。
 
 [依赖覆盖](../verifier/corpus.md#依赖覆盖)按使用位置和目标检验绑定，具体角色由[语义用例](../../tests/semantics)核对。
 历史测量见[源码使用关系的固定基线验证](../../tests/corpus/history/occurrence-baseline.md)。

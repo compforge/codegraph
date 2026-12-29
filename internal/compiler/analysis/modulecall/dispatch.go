@@ -42,17 +42,13 @@ type callbackSource = ir.CallbackSource[operand]
 // Resolver tracks the stores and callable values observed in one analysis.
 // Receiver inference and call dispatch each use their own instance.
 type Resolver struct {
-	ctx          context.Context
-	graph        *ir.Graph
-	calls        map[ir.SourceLocation]ir.Ref
-	inputs       map[ir.SourceLocation][]ir.ArgumentBinding
-	callbacks    *flow.CallbackSolver[operand]
-	writes       map[mutation]ir.SourceLocation
-	lastWrite    map[mutation]ir.SourceLocation
-	local        map[mutation]bool
-	classChanges map[ir.SourceLocation]bool
+	ctx       context.Context
+	graph     *ir.Graph
+	calls     map[ir.SourceLocation]ir.Ref
+	inputs    map[ir.SourceLocation][]ir.ArgumentBinding
+	callbacks *flow.CallbackSolver[operand]
+	writeFacts
 	changes      map[ir.SourceLocation]bool
-	prior        map[ir.SourceLocation]ir.DefinitionSet
 	activeWrites map[operand]bool
 	paths        map[selector]*selector
 }
@@ -61,7 +57,8 @@ type Resolver struct {
 // candidates from one query must never become another query's inputs.
 // +link=component://docs/compiler/analysis.md#跨函数值流
 func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	r := NewResolver(ctx, g)
+	writes := NewWriteIndex(g, paths)
+	writes.calls = make(map[ir.SourceLocation]ir.Ref)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {
@@ -72,14 +69,15 @@ func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 				return err
 			}
 			if target, ok := ir.SingleCallee(site.Targets); ok {
-				r.calls[ir.SourceLocation{Path: path, Span: call.Span}] = target
+				writes.calls[ir.SourceLocation{Path: path, Span: call.Span}] = target
 			}
 		}
 	}
-	if err := r.IndexWrites(paths); err != nil {
+	if err := writes.Analyze(ctx); err != nil {
 		return err
 	}
-	return r.bindValues(paths, limit, false)
+	defer writes.Release()
+	return writes.Resolver(ctx).bindValues(paths, limit, false)
 }
 
 // +spec=Direct copies and stored implementations bind during calls.
@@ -107,13 +105,13 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 			q := operand{SourceLocation: ir.SourceLocation{Path: path, Span: expr.Input}}
 			if call.Receiver != "" && call.Imported && !g.MemberCallee(path, call).Known {
 				// Only a uniquely bound immutable export supplies an initializer.
-				decl := g.Names[q.SourceLocation].ValueSite
+				decl := g.Resolution.Names[q.SourceLocation].ValueSite
 				if decl.End == 0 || decl.Path == path {
 					continue
 				}
 				q.SourceLocation = decl
 			}
-			candidates, err := r.callbacks.Resolve(q)
+			candidates, err := r.solver().Resolve(q)
 			if err != nil {
 				return err
 			}
@@ -147,11 +145,17 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 
 func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 	r := &Resolver{
-		ctx: ctx, graph: g, inputs: g.ParameterInputs, calls: map[ir.SourceLocation]ir.Ref{},
-		writes: map[mutation]ir.SourceLocation{}, lastWrite: map[mutation]ir.SourceLocation{}, local: map[mutation]bool{}, changes: map[ir.SourceLocation]bool{},
-		activeWrites: map[operand]bool{}, paths: map[selector]*selector{},
+		ctx: ctx, graph: g, inputs: g.Resolution.ParameterInputs,
+		changes: map[ir.SourceLocation]bool{}, paths: map[selector]*selector{},
 	}
-	r.callbacks = flow.NewCallbackSolver(ctx, g, flow.CallbackRules[operand]{
+	return r
+}
+
+func (r *Resolver) solver() *flow.CallbackSolver[operand] {
+	if r.callbacks != nil {
+		return r.callbacks
+	}
+	r.callbacks = flow.NewCallbackSolver(r.ctx, r.graph, flow.CallbackRules[operand]{
 		Admit: r.canRead,
 		Read:  r.read,
 		Argument: func(q operand, at ir.SourceLocation) operand {
@@ -161,14 +165,18 @@ func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 		CycleKey:        cycleKey,
 		ChargeCacheHits: true,
 	})
-	return r
+	return r.callbacks
 }
 
 func (r *Resolver) Candidates(at ir.SourceLocation) ([]ir.CallbackCandidate, error) {
-	return r.callbacks.Resolve(operand{SourceLocation: at})
+	return r.solver().Resolve(operand{SourceLocation: at})
 }
 
-func (r *Resolver) IndexWrites(paths []string) error {
+func (r *Resolver) indexWrites(paths []string) error {
+	r.writes = make(map[mutation]ir.SourceLocation)
+	r.lastWrite = make(map[mutation]ir.SourceLocation)
+	r.local = make(map[mutation]bool)
+	r.activeWrites = make(map[operand]bool)
 	g := r.graph
 	classWrites := map[string]map[classWrite]bool{}
 	redirected, err := r.redirectStores(paths)
@@ -276,7 +284,7 @@ func (r *Resolver) read(q operand) (callbackSource, error) {
 			// Revisit the actual receiver instead of its original allocation.
 			break
 		}
-		binding := g.Names[q.SourceLocation]
+		binding := g.Resolution.Names[q.SourceLocation]
 		if binding.ValueSite.Path == q.Path && v.CapturedWrites[binding.ValueSite.Span] {
 			return callbackSource{}, nil
 		}
@@ -304,7 +312,7 @@ func (r *Resolver) read(q operand) (callbackSource, error) {
 					if d.Accessor != "" {
 						return callbackSource{}, nil
 					}
-					if g.CallInputs.Modules.Objects[q.Path].Order[v.MemberRoots[q.Span]] == nil && (q.initial || len(r.Definitions(q.SourceLocation).Sites) == 0) {
+					if g.Resolution.Inputs.Modules.Objects[q.Path].Order[v.MemberRoots[q.Span]] == nil && (q.initial || len(r.Definitions(q.SourceLocation).Sites) == 0) {
 						if d.Kind == "method" {
 							return callbackSource{Kind: ir.CallbackBinding, Target: target, At: q.SourceLocation}, nil
 						}
@@ -410,7 +418,7 @@ func (r *Resolver) Replaced(q ir.SourceLocation, expr ir.ValueExpr) bool {
 	if r.local[mutation{root, expr.Name}] && len(r.Definitions(q).Sites) == 0 {
 		return true
 	}
-	decl := r.graph.Names[base].ValueSite
+	decl := r.graph.Resolution.Names[base].ValueSite
 	if !r.Mutated(root, expr.Name, q) && !r.Mutated(base, expr.Name, q) && !r.Mutated(decl, expr.Name, q) {
 		return false
 	}
@@ -489,7 +497,7 @@ func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 			}
 			return src, nil
 		}
-		if g.CallInputs.Modules.Objects[q.Path].Order[q.Span] != nil {
+		if g.Resolution.Inputs.Modules.Objects[q.Path].Order[q.Span] != nil {
 			values, err := r.copyFor(q).copiedField(q.Path, q.Span, q.path.name, Span{}, map[Span]bool{})
 			if err != nil || !effect && (values.Unknown || values.Absent) {
 				return callbackSource{}, err
@@ -511,7 +519,7 @@ func (r *Resolver) sources(q operand, effect bool) (callbackSource, error) {
 		if (!defs.MayBeUnbound || effect) && len(defs.Sites) > 0 {
 			return r.alternatives(q, defs.Sites)
 		}
-		binding := g.Names[q.SourceLocation]
+		binding := g.Resolution.Names[q.SourceLocation]
 		if effect && binding.ValueSite.End != 0 {
 			q.SourceLocation, q.frame = binding.ValueSite, nil
 			return callbackSource{Kind: ir.CallbackAlternatives, Inputs: []operand{q}}, nil
@@ -613,7 +621,7 @@ func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 			return callbackSource{}, nil
 		}
 	}
-	summary := r.graph.FunctionSummaries[ref.Path][name]
+	summary := r.graph.Resolution.FunctionSummaries[ref.Path][name]
 	if summary.Async || len(summary.Returns) == 0 {
 		return callbackSource{}, nil
 	}

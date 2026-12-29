@@ -38,10 +38,10 @@ type compilation struct {
 func (a Config) start(input extension.Input) *compilation {
 	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
 	c.Plan = input.Plan
-	c.Index.PreallocateEdges(a.EdgeCapacity)
+	c.Index.GrowEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
 		for _, u := range c.units {
-			c.CallInputs.Plans = append(c.CallInputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
+			c.Resolution.Inputs.Plans = append(c.Resolution.Inputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
 		}
 	}
 	return c
@@ -50,8 +50,13 @@ func (a Config) start(input extension.Input) *compilation {
 // Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
 func (a Config) Begin(ctx context.Context, input extension.Input) (*ir.Graph, error) {
 	c := a.start(input)
+	for _, unit := range c.units {
+		if state := unit.Pipeline.State; state != nil {
+			defer state.Release()
+		}
+	}
 	if !c.Plan.StructureOnly {
-		if err := c.CallInputs.VerifyPlans(c.Scope.Files); err != nil {
+		if err := c.Resolution.Inputs.VerifyPlans(c.Scope.Files); err != nil {
 			return nil, err
 		}
 	}
@@ -68,7 +73,6 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 	if err := c.run(ctx, c.resolutionPhases()); err != nil {
 		return err
 	}
-	g.CallInputs = ir.CallInputs{}
 	g.Gaps = append(g.Gaps, g.Index.Conflicts()...)
 	if debug(ctx).VerifyPhases {
 		if err := g.VerifyFinal(ctx); err != nil {
@@ -80,25 +84,37 @@ func Finish(ctx context.Context, g *ir.Graph, limits ir.Limits) error {
 }
 
 func (c *compilation) run(ctx context.Context, phases []phase) error {
-	opts := debug(ctx)
 	for _, phase := range phases {
-		for _, p := range phase.passes {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := c.runStep(ctx, opts.Trace, phase.name, p); err != nil {
-				return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
-			}
+		if err := c.runPhase(ctx, phase); err != nil {
+			return err
 		}
-		if opts.VerifyPhases && phase.verify != nil {
-			if err := phase.verify(ctx); err != nil {
-				return fmt.Errorf("%s: verify: %w", phase.name, err)
-			}
+		ObserveStage(ctx, phase.name)
+	}
+	return ctx.Err()
+}
+
+func (c *compilation) runPhase(ctx context.Context, phase phase) error {
+	// Validation and dumps may still read the phase inputs.
+	if phase.state != nil {
+		defer phase.state.Release()
+	}
+	opts := debug(ctx)
+	for _, p := range phase.passes {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if opts.Dump != nil && (opts.DumpAfter == "" || opts.DumpAfter == phase.name) {
-			if err := c.dump(ctx, opts.Dump, phase.name, opts.Path); err != nil {
-				return fmt.Errorf("%s: dump: %w", phase.name, err)
-			}
+		if err := c.runStep(ctx, opts.Trace, phase.name, p); err != nil {
+			return fmt.Errorf("%s: %s: %w", phase.name, p.name, err)
+		}
+	}
+	if opts.VerifyPhases && phase.verify != nil {
+		if err := phase.verify(ctx); err != nil {
+			return fmt.Errorf("%s: verify: %w", phase.name, err)
+		}
+	}
+	if opts.Dump != nil && (opts.DumpAfter == "" || opts.DumpAfter == phase.name) {
+		if err := c.dump(ctx, opts.Dump, phase.name, opts.Path); err != nil {
+			return fmt.Errorf("%s: dump: %w", phase.name, err)
 		}
 	}
 	return ctx.Err()

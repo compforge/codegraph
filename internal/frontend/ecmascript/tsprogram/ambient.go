@@ -72,10 +72,10 @@ func dependencyName(c *checker.Checker, n *ast.Node, space ir.BindingSpace) bool
 // global alias. An invocation also needs a matching external signature.
 // +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) namespaceExport(c *checker.Checker, recv, name *ast.Node) (pkg.ReceiverType, bool) {
-	if len(b.Names) == 0 || !ast.IsIdentifier(recv) {
+	if len(b.Queries.Names) == 0 || !ast.IsIdentifier(recv) {
 		return pkg.ReceiverType{}, false
 	}
-	use, ok := b.Names[sourceToken(recv)]
+	use, ok := b.Queries.Names[sourceToken(recv)]
 	if !ok {
 		return pkg.ReceiverType{}, false
 	}
@@ -151,7 +151,7 @@ func sameAmbientVariable(c *checker.Checker, symbol *ast.Symbol) bool {
 // +link=component://docs/frontend/typescript.md#声明环境
 func (b *Batch) optionalDependency(c *checker.Checker, site pkg.MemberSite, recv, name *ast.Node, t *checker.Type, sym *ast.Symbol) (pkg.ReceiverType, bool) {
 	read := b.PropertyUses[site] == pkg.Reads
-	if !read && len(b.summaries) == 0 || c.GetNonNullableType(t).IsUnion() {
+	if !read && len(b.Queries.summaries) == 0 || c.GetNonNullableType(t).IsUnion() {
 		return pkg.ReceiverType{}, false
 	}
 	roots := c.GetRootSymbols(sym)
@@ -163,7 +163,7 @@ func (b *Batch) optionalDependency(c *checker.Checker, site pkg.MemberSite, recv
 	if !dependencyFile(file) || HasBindingError(file, d) {
 		return pkg.ReceiverType{}, false
 	}
-	if len(b.summaries) > 0 && strings.HasPrefix(file.FileName().AsString(), "/node_modules/.codegraph/") && ast.IsPropertySignatureDeclaration(d) {
+	if len(b.Queries.summaries) > 0 && strings.HasPrefix(file.FileName().AsString(), "/node_modules/.codegraph/") && ast.IsPropertySignatureDeclaration(d) {
 		call := name.Parent.Parent
 		invoked := call != nil && ast.IsCallExpression(call) && call.Expression() == name.Parent && ast.IsOptionalChainRoot(call)
 		if invoked {

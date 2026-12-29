@@ -24,27 +24,27 @@ type summaryImport struct {
 
 type summaryImports map[string]map[int]summaryImport
 
-func (b *Batch) BindSummary(path string, end int, spec, file string) {
-	b.BindImport(path, end, spec, "/node_modules/"+file)
+func (q *Queries) BindSummary(path string, end int, spec, file string) {
+	q.BindImport(path, end, spec, "/node_modules/"+file)
 }
 
-func (b *Batch) BindImport(path string, end int, spec, target string) {
-	b.bindUse(path, end, summaryImport{spec: spec, target: target})
+func (q *Queries) BindImport(path string, end int, spec, target string) {
+	q.bindUse(path, end, summaryImport{spec: spec, target: target})
 }
 
-func (b *Batch) BindGlobal(path string, start, end int, name string) {
-	b.bindUse(path, end, summaryImport{spec: name, start: start, global: true})
+func (q *Queries) BindGlobal(path string, start, end int, name string) {
+	q.bindUse(path, end, summaryImport{spec: name, start: start, global: true})
 }
 
-func (b *Batch) bindUse(path string, end int, use summaryImport) {
-	if b.summaries == nil {
-		b.summaries = summaryImports{}
+func (q *Queries) bindUse(path string, end int, use summaryImport) {
+	if q.summaries == nil {
+		q.summaries = summaryImports{}
 	}
 	key := "/src/" + path
-	if b.summaries[key] == nil {
-		b.summaries[key] = map[int]summaryImport{}
+	if q.summaries[key] == nil {
+		q.summaries[key] = map[int]summaryImport{}
 	}
-	b.summaries[key][end] = use
+	q.summaries[key][end] = use
 }
 
 type summaryHost struct {

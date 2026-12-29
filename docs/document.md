@@ -36,7 +36,8 @@ Directory 的 Path 是快照相对路径，不带末尾斜杠；其身份为 `Di
 `g.Directory(path)` 返回同一图节点的类型化视图。目录存在只证明它是已提供材料的祖先，
 不证明内容完整，也不触发文件系统扫描。没有输入材料时不生成目录；gitlink 自身仍是 Document。
 
-Document 和子 Directory 通过 `in_directory` 指向直接父 Directory。它表达路径结构；
+可定位的 Symbol 通过 [`located_in`](backend/kinds.md#物理归属) 指向源码 Document，
+Document 和子 Directory 通过同一关系指向直接父 Directory。
 语言 Package、Module 等节点由适配器组织，namespace 查询继续使用语义关系。
 Directory 不具有源码 Location，其路径可通过 Node.Path 或 Cypher 的 path 属性查询。
 
@@ -136,7 +137,7 @@ Builder 与消费者在材料预算之前共用这两个入口；Directory 节�
 是否根据 dependency 或 generated 跳过评审由消费者决定。
 
 ```cypher
-MATCH (d:Document)-[:in_directory]->(p:Directory)
+MATCH (d:Document)-[:located_in]->(p:Directory)
 WHERE 'generated' IN d.tags
 RETURN d.path, d.tags, p.path
 ```
@@ -289,14 +290,14 @@ RETURN source.path, gitlink.path, gitlink.gitlink, r.confidence
 提取缓存同样包含材料类型和内容身份，避免跨材料或跨版本复用错误事实。
 
 材料接纳和构建受有限预算约束。gitlink commit 字节计入材料容量，Document 和 Node 数量
-沿用构建预算；Directory、in_directory 及其证据也计入节点、关系与证据预算，不增加 Document 计数。
+沿用构建预算；Directory、located_in 及其证据也计入节点、关系与证据预算，不增加 Document 计数。
 不会触发额外读取或下载。失败批次不发布部分图，构建与等待的取消语义见[取消与容量](build.md#取消与容量)。
 
 ## 图中表达
 
 每份材料对应一个 Document 节点，Go 常量为 DocumentNodeKind，Cypher 标签为 Document。
 源码通过 declares 连接声明或组织贡献，通过 in_namespace 连接语言确定的组织根；
-Package、Module 等实体通过 contains 组织直接成员。路径层级通过 in_directory 连接到 Directory，
+Package、Module 等实体通过 contains 组织直接成员。路径层级通过 located_in 连接到 Directory，
 路径对应的语言语义由语言适配器解释。
 Document 的来源身份与 Namespace 的成员身份各有职责，允许多个文件贡献同一个组织。
 

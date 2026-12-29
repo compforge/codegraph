@@ -28,7 +28,7 @@ type dependency struct{ document, target string }
 func directUses(relations []cg.Relation, nodeKeys map[string]string) map[dependency]bool {
 	uses := map[dependency]bool{}
 	for _, r := range relations {
-		if target := nodeKeys[r.Target]; target != "" && (r.Kind.IsUse() || r.Kind == cg.References) {
+		if target := nodeKeys[r.Target]; target != "" && (r.Kind.IsUse() || r.Kind == oracle.References) {
 			uses[dependency{r.Location.Path, target}] = true
 		}
 	}
@@ -59,7 +59,7 @@ func measureBoundaries(e *evaluation, o *oracle.Snapshot, refs, calls map[string
 		kind   cg.RelationKind
 		truth  map[string]oracle.Occurrence
 		scores map[string]targetScore
-	}{{cg.References, o.References, refs}, {cg.Calls, o.Calls, calls}} {
+	}{{oracle.References, o.References, refs}, {cg.Calls, o.Calls, calls}} {
 		for key, use := range group.truth {
 			if use.Class != "internal" {
 				continue

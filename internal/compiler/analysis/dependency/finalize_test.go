@@ -167,7 +167,10 @@ func TestHeritageIdentity(t *testing.T) {
 	if len(g.Gaps) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
 		t.Fatal(g.Gaps, g.ResolutionCounts(), g.Index.Occurrences)
 	}
-	v := g.View()
+	v, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	uses := slices.Collect(v.Uses(f.Path))
 	if len(uses) != 3 || uses[1].Status != pkg.StatusAmbiguous || len(uses[1].Bindings) != 2 {
 		t.Fatal(uses)
@@ -194,5 +197,35 @@ func TestFinalizeMissingHeritageEdge(t *testing.T) {
 	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
 	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {
 		t.Fatal("missing clause linked to unrelated edge zero")
+	}
+}
+
+// +case=Navigation storage follows the analysis level. Multiple proofs of
+// one role share a site, while unresolved read/write syntax still has two.
+// +link=component://docs/resource.md#关系存储
+func TestFinalizeNavigationCapacity(t *testing.T) {
+	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x"}, {Name: "y"}, {Name: "z"}}}
+	b := ir.UseBinding{Target: ir.DeclarationRef("a", 0), Roles: ir.RoleRead | ir.RoleWrite, Basis: "first", Confidence: ir.Exact}
+	other := b
+	other.Basis = "second"
+	for _, demand := range []bool{false, true} {
+		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
+		g.Plan.DemandDriven = demand
+		g.Uses["a"] = []ir.Use{
+			{UseSite: ir.UseSite{Form: ir.ReadWriteUse, Owner: -1}, Bindings: []ir.UseBinding{b, other}},
+			{UseSite: ir.UseSite{Form: ir.ReadWriteUse, Ordinal: 1, Owner: -1}},
+			{UseSite: ir.UseSite{Form: ir.CallTargetUse, Ordinal: 2, Owner: -1}},
+		}
+		if err := Finalize(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		sites := g.Index.Occurrences["a"]
+		want := 4
+		if demand {
+			want = 0
+		}
+		if len(sites) != want || cap(sites) != want || len(g.Index.Edges) != 2 || g.Index.EvidenceCount != 4 {
+			t.Fatalf("demand=%v sites=%v capacity=%d edges=%v", demand, sites, cap(sites), g.Index.Edges)
+		}
 	}
 }

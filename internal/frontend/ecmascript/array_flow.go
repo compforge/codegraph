@@ -141,7 +141,7 @@ func (p *receiverFlow) arrayElements(at Span, a *arrayHistory) ([]tsprogram.Proj
 	}
 	items := a.literal
 	if a.slot.Receiver.End != 0 {
-		if err := p.prepare(); err != nil {
+		if err := p.prepareWrites(); err != nil {
 			return nil, err
 		}
 		queue := []Span{at}

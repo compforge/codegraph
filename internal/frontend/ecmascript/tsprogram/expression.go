@@ -162,7 +162,7 @@ func (b *Batch) expressionInputs(c *checker.Checker, recv *ast.Node, expr *Expre
 	}
 	name := recv
 	if ast.IsPropertyAccessExpression(recv) {
-		if len(b.ReceiverSlots) > 0 {
+		if len(b.Queries.ReceiverSlots) > 0 {
 			if err := b.projectedProperty(c, recv, expr); err != nil {
 				return err
 			}

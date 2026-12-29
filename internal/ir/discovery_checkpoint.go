@@ -53,10 +53,16 @@ type referenceRecord struct {
 // +spec=Never serialize the adapter, lexical indexes or callee pointers.
 // +link=component://docs/ir/README.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
-	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.ParameterInputs) != 0 || len(g.InterfaceDispatch.Arguments) != 0 || len(g.InterfaceDispatch.Calls) != 0 {
+	dispatch := &g.Resolution.InterfaceDispatch
+	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.Resolution.ParameterInputs) != 0 ||
+		len(dispatch.Arguments) != 0 || len(dispatch.Calls) != 0 {
 		return fmt.Errorf("expected graph before call resolution")
 	}
-	if err := encodeGraph(ctx, enc, g.View()); err != nil {
+	v, err := g.View(ctx)
+	if err != nil {
+		return err
+	}
+	if err := encodeGraph(ctx, enc, v); err != nil {
 		return err
 	}
 	if err := enc.Encode(g.resolutionRecord()); err != nil {
@@ -78,7 +84,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			return fmt.Errorf("%s: missing dependency inputs", path)
 		}
 		d := fileInputRecord{
-			Values: checkpointValues(f.Values), Functions: g.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
+			Values: f.Values, Functions: g.Resolution.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
 			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
@@ -134,7 +140,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	}
 	x.members = make(map[Ref]map[string][]Ref)
 	x.contributions = make(map[Ref][]int)
-	x.edgeIDs = make(map[edgeKey]int, len(x.Edges))
+	x.edgeIDs = make(map[uint64]int, len(x.Edges))
 	for id, edge := range x.Edges {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -143,11 +149,11 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.UsesResource, pkg.Decorates, DecoratorBinding:
 			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.Kind)
 		}
-		key := edge.identity()
-		if _, exists := x.edgeIDs[key]; exists {
+		slot, _, exists := x.edgeSlot(edge.identity())
+		if exists {
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}
-		x.edgeIDs[key] = id
+		x.edgeIDs[slot] = id
 		x.indexEdge(id)
 		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
 			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
@@ -231,7 +237,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	f.Values = d.Values
 	g.Scope.Files[f.Path] = f
 	if d.Functions != nil {
-		g.FunctionSummaries[f.Path] = d.Functions
+		g.Resolution.FunctionSummaries[f.Path] = d.Functions
 	}
 	g.Index.Reaching[f.Path] = d.Reaching
 	for at, r := range d.Selections {

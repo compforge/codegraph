@@ -58,7 +58,7 @@ func measureSymbolPairs(e *evaluation, o *oracle.Snapshot, relations []cg.Relati
 	}
 	actual := map[dependencyEdge]cg.Confidence{}
 	for _, r := range relations {
-		if !r.Kind.IsUse() && r.Kind != cg.References {
+		if !r.Kind.IsUse() && r.Kind != oracle.References {
 			continue
 		}
 		pair := dependencyEdge{keys[r.Source], keys[r.Target]}
@@ -136,7 +136,7 @@ func renderSymbolPairs(b *strings.Builder, e *evaluation) {
 	}
 	fmt.Fprintf(b, "\nCross-document sites without a unique source declaration: %d.\n\n", e.Unassessed["symbol_pairs/no_unique_owner"])
 	b.WriteString("| Cross-document targets | Oracle-match precision | Site recall | Other targets | Unassessed |\n|---|---:|---:|---:|---:|\n")
-	for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+	for _, kind := range []cg.RelationKind{oracle.References, cg.Calls} {
 		key := "symbol_targets/cross_document/" + string(kind)
 		if m := e.Measurements[key]; m != nil {
 			fmt.Fprintf(b, "| %s | %s | %s | %d | %d |\n", kind, percentage(m.Found, m.Found+m.Unexpected), percentage(m.Found, m.Expected), m.Unexpected, e.Unassessed[key])
@@ -207,7 +207,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 	}
 	candidates := map[oracle.Site]map[string]bool{hit: {"B": true, "B2": true, "C": true, "A": true}, local: {"B": true}, unknown: {"B": true}}
 	e := evaluation{Measurements: map[string]*measurement{}, Unassessed: map[string]int{}}
-	measureSymbolTargets(&e, o, cg.References, truth, candidates, map[string]string{"B": "field", "B2": "field", "A": "local"}, map[string]string{"A": "a.ts", "B": "b.ts", "B2": "b.ts", "C": "c.ts"})
+	measureSymbolTargets(&e, o, oracle.References, truth, candidates, map[string]string{"B": "field", "B2": "field", "A": "local"}, map[string]string{"A": "a.ts", "B": "b.ts", "B2": "b.ts", "C": "c.ts"})
 	key := "symbol_targets/cross_document/references"
 	if m := e.metric(key); *m != (measurement{Expected: 2, Found: 1, Unexpected: 2}) || e.Unassessed[key] != 1 {
 		t.Fatal(e)

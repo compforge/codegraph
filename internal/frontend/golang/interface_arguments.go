@@ -36,7 +36,7 @@ func newInterfaceProjection(in *ir.CheckedCallInputs, limit int) interfaceProjec
 // selector can still take precedence when the direct call is resolved.
 // +link=component://docs/compiler/analysis.md#接口实参分派
 func (c *checker) projectSlots(g *ir.Graph, p *interfaceProjection, input *ir.CheckedApplication, q ir.CallOperand, app application) {
-	b := g.Callables[q.CalleeLocation()]
+	b := g.Resolution.Callables[q.CalleeLocation()]
 	if len(b.Targets) != 1 || b.Basis != "imported_function" && b.Basis != "package_function" {
 		return
 	}

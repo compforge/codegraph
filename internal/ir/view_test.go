@@ -26,29 +26,37 @@ func TestRetainedView(t *testing.T) {
 	f.ResourceReferences = []ResourceReference{{Name: "page"}}
 	g.Index.Files[path] = f
 	g.Index.Reaching = map[string]ReachingDefinitions{path: {}}
-	borrowed := g.View()
-	record := borrowed.fileRecord(path)
+	index, err := g.EmitIndex(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(index, got.EmitIndex) || got.groups == nil || len(got.uses[path]) == 0 {
+		t.Fatal("direct build and semantic view disagree")
+	}
+	record := got.fileRecord(path)
 	want, err := record.facts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := borrowed.Retain(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.index == g.Index || got.index.Reaching != nil || got.index.edgeIDs != nil {
-		t.Fatal("retained analysis indexes")
-	}
-	if !reflect.DeepEqual(got.index.Files[path], want) || !reflect.DeepEqual(got.fileRecord(path), record) {
+	if !reflect.DeepEqual(index.files[path], want.emitFile()) {
 		t.Fatal("retained view and artifact disagree")
 	}
 	if !reflect.DeepEqual(g.Index.Files[path], f) || len(f.Calls[0].Targets) != 1 || f.Declarations[0].Name != "Item" {
-		t.Fatal("retaining a view changed cached facts")
+		t.Fatal("projecting a view changed cached facts")
+	}
+	f.Calls[0].Name = "changed"
+	f.Declarations[0].Parent = 42
+	if !reflect.DeepEqual(got.files[path], want.emitFile()) || !reflect.DeepEqual(index.files[path], want.emitFile()) {
+		t.Fatal("backend retained mutable syntax")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if v, err := borrowed.Retain(ctx); err != context.Canceled || v.index != nil {
-		t.Fatalf("canceled retention returned view=%t err=%v", v.index != nil, err)
+	if v, err := g.View(ctx); err != context.Canceled || v.files != nil {
+		t.Fatalf("canceled projection returned view=%t err=%v", v.files != nil, err)
 	}
 }
 
@@ -71,7 +79,10 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
 	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
 		Bindings: []ReferenceBinding{{Targets: []BindingTarget{{Ref: ref}}}}, Gaps: []Gap{{Path: path}}}
-	v := g.View()
+	v, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	e := v.Entity(ref)
 	e.Binding.LocalName = ""
 	e.Location.Path, e.NameLocation.Path, e.SignatureLocation.Path = "", "", ""

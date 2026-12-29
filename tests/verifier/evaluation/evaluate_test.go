@@ -135,14 +135,14 @@ func evaluate(o *oracle.Snapshot, a observed) evaluation {
 	compareFacts(&e, "call_expressions", o.Calls, calls)
 	compareFacts(&e, "import_facts", o.Imports, imports)
 	comparePropertyTargets(&e, o, a, nodeKeys)
-	refs := compareBindings(&e, cg.References, o, nodeKeys, a)
+	refs := compareBindings(&e, oracle.References, o, nodeKeys, a)
 	callScores := compareBindings(&e, cg.Calls, o, nodeKeys, a)
 	measureBoundaries(&e, o, refs, callScores, directUses(raw, nodeKeys), a.Dependencies)
 	measureSymbolPairs(&e, o, raw, nodeKeys)
 	// Imports, containment and type edges stay in the raw graph. Their semantic
 	// comparison is not implemented by this profile and cannot count as passes.
 	for _, r := range a.Relations {
-		if o.Organizations == nil && r.Kind != cg.References && r.Kind != cg.Calls {
+		if o.Organizations == nil && r.Kind != oracle.References && r.Kind != cg.Calls {
 			e.Unassessed["relation/"+string(r.Kind)]++
 		}
 	}
@@ -318,7 +318,7 @@ func summary(e evaluation) string {
 		}
 	}
 	lines = append(lines, fmtRatio("contract declarations", found, expected))
-	for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+	for _, kind := range []cg.RelationKind{oracle.References, cg.Calls} {
 		b := e.Bindings[kind]
 		lines = append(lines, fmtRatio(string(kind)+" target hits", b.Hit, b.Expected))
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/resource"
 )
 
 // Resolve all reaching operands before publishing evidence for the site.
@@ -207,8 +208,8 @@ func presentRead(c *checker.Checker, recv *ast.Node) bool {
 }
 
 func (b *Batch) charge() error {
-	if b.Charge != nil {
-		return b.Charge(1)
+	if b.Queries.Charge != nil {
+		return b.Queries.Charge(1)
 	}
 	return nil
 }
@@ -862,28 +863,40 @@ type MemberEvidence struct {
 	Declaration     pkg.Location
 }
 
-// Batch adds runtime operand queries for the default adapter. A missing key
-// uses the original receiver. An empty slice explicitly rules that proof out.
-type Batch struct {
+// Queries holds inputs used only while constructing and querying an SDK program.
+type Queries struct {
 	// SourceRoots restricts script globals while imported sources remain available.
 	SourceRoots     []string
 	Names           map[pkg.Location]NameUse
-	ExternalNames   []int
 	SignatureFiles  map[string]bool
 	ExternalImports map[pkg.Location]bool
-	SummaryTypes    map[string]map[string]string
 	ReceiverSlots   map[string]map[int]bool
 	summaries       summaryImports
-	Arrays          map[pkg.MemberSite]CheckedValue
-	declarations    map[ir.ExpressionKey][]CheckedValue
-	PropertyUses    map[pkg.MemberSite]pkg.RelationKind
-	Missing         map[pkg.MemberSite]MissingMember
-	Expressions     map[pkg.Location]Expression
+	Charge          func(int) error
+}
+
+var _ resource.Resource = (*Queries)(nil)
+
+func (q *Queries) Release() {
+	*q = Queries{}
+}
+
+// Batch retains detached evidence and the operands needed for lowering.
+// A missing projection uses the original receiver. An empty slice rules it out.
+type Batch struct {
+	Queries Queries
+
+	ExternalNames []int
+	SummaryTypes  map[string]map[string]string
+	Arrays        map[pkg.MemberSite]CheckedValue
+	declarations  map[ir.ExpressionKey][]CheckedValue
+	PropertyUses  map[pkg.MemberSite]pkg.RelationKind
+	Missing       map[pkg.MemberSite]MissingMember
+	Expressions   map[pkg.Location]Expression
 	// DynamicReceivers keeps fallback evidence separate from resolved targets.
 	DynamicReceivers []pkg.MemberSite
 
 	Properties  map[pkg.MemberSite]PropertyProof
 	Projections map[pkg.MemberSite][]Projection
 	Evidence    map[pkg.MemberSite]MemberEvidence
-	Charge      func(int) error
 }

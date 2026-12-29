@@ -1,6 +1,8 @@
 // Package ir defines the facts, identities and derived relations of one compilation.
 package ir
 
+import "github.com/compforge/codegraph/pkg/resource"
+
 // Result contains the semantic facts exposed through View. It can be
 // verified and loaded without creating any compiler working state.
 // +link=component://docs/ir/README.md#事实的生命周期
@@ -21,7 +23,8 @@ type Preparation struct {
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
-	Flow       map[string]ControlFlow
+	// Only guard-bearing CFGs outlive document-local definition analysis.
+	GuardFlows map[string]ControlFlow
 	Conditions map[string]map[Span]FlowCondition
 	Narrowed   map[string]map[Span]Type
 	// DynamicReceivers records use-site evidence for otherwise unbound selectors.
@@ -32,34 +35,29 @@ type Preparation struct {
 	PropertyReferences map[SourceLocation]Selection
 }
 
+var _ resource.Resource = (*Preparation)(nil)
+
+func (p *Preparation) Release() {
+	*p = Preparation{}
+}
+
 // Graph is the working IR for one build. Binding, classification and
 // dispatch add facts to it before projection creates the public graph.
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/compiler/README.md
 type Graph struct {
 	Result
-	Preparation
-	// FunctionSummaries are keyed by document and declaration or callback span.
-	// Dispatch needs reachable return operands, but no control-flow blocks.
-	FunctionSummaries map[string]map[Span]FunctionSummary
-	OmittedReadCount  int
-	Plan              AnalysisPlan
-	Scope             BuildScope
-	Hierarchy         *TypeHierarchy
-	Names             map[SourceLocation]NameBinding
-	Callables         map[SourceLocation]CallableBinding
-	FlowSteps         int
-	Values            ValueGraph
-	Selections        map[SourceLocation]Selection
-	CallInputs        CallInputs
-	Calls             map[string][]CallSite
-	Conversions       map[SourceLocation]bool // proven type applications without a bindable callee token
-	InterfaceDispatch InterfaceDispatch
-	// ParameterInputs indexes observed calls by the parameter's entry definition.
-	ParameterInputs map[SourceLocation][]ArgumentBinding
-	Discovery       map[string]*DiscoveryInputs
-	proofs          int
-	callees         map[SourceLocation]int
+	Preparation      Preparation
+	Resolution       CallResolution
+	OmittedReadCount int
+	Plan             AnalysisPlan
+	Scope            BuildScope
+	FlowSteps        int
+	Values           ValueGraph
+	Selections       map[SourceLocation]Selection
+	Calls            map[string][]CallSite
+	Discovery        map[string]*DiscoveryInputs
+	proofs           int
 }
 
 func NewGraph(scope BuildScope, limits Limits) *Graph {
@@ -70,17 +68,19 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 		Scope:  scope,
 		Values: NewValueGraph(limits.TypeSteps),
 		Preparation: Preparation{
-			Flow:               make(map[string]ControlFlow),
+			GuardFlows:         make(map[string]ControlFlow),
 			Conditions:         make(map[string]map[Span]FlowCondition),
 			Narrowed:           make(map[string]map[Span]Type),
 			Signatures:         make(map[Ref]Signature),
 			OmittedMemberReads: make(map[string]map[int]bool),
 			MemberUses:         make(map[string][]int),
 		},
-		FunctionSummaries: make(map[string]map[Span]FunctionSummary),
-		Selections:        make(map[SourceLocation]Selection),
-		Names:             make(map[SourceLocation]NameBinding),
-		Calls:             make(map[string][]CallSite),
+		Resolution: CallResolution{
+			FunctionSummaries: make(map[string]map[Span]FunctionSummary),
+			Names:             make(map[SourceLocation]NameBinding),
+		},
+		Selections: make(map[SourceLocation]Selection),
+		Calls:      make(map[string][]CallSite),
 	}
 }
 
@@ -88,13 +88,29 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 // resumed builds. Discard inference caches without resetting work counters.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishPreparation() {
-	for _, reads := range g.OmittedMemberReads {
+	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}
-	g.Preparation = Preparation{}
+	g.Preparation.Release()
 	g.Values.known = nil
 	g.Scope.Resolution = ResolutionContext{}
 	g.Index.Resolution = ResolutionContext{}
+
+	// A builder or extraction cache can own the original map and its slices.
+	// Retain only the file tables read by resolution, verification and publication.
+	files := make(map[string]Facts, len(g.Scope.Files))
+	for path, f := range g.Scope.Files {
+		if g.Plan.StructureOnly {
+			f.Values = nil
+		}
+		files[path] = f.resolutionFacts()
+	}
+	g.Scope.Files, g.Index.Files = files, files
+	if g.Plan.StructureOnly {
+		g.Resolution.Release()
+		return
+	}
+	g.Resolution.documents = g.Index.documentIndex
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.

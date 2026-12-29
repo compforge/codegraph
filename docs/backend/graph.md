@@ -1,10 +1,10 @@
 # Graph 与三个观察层次
 
 一次构建发布一张只读 Graph。原始 Node 和 Relation 保存声明、组织、源码项、依赖及证据。
-Symbol、Document、Directory 是这张图上的三层直接关系索引。查询可以在一层内遍历，也可以回到原始关系核对依据。
+Symbol、Document、Directory 是同一张图的三个观察层次。查询可以在一层内遍历，也可以回到原始关系核对依据。
 
 [Semantic IR](../compiler/README.md#编译阶段与术语) 以图结构保存编译期间推导所需的作用域、值和候选。
-Symbol Graph 只索引已发布声明之间的关系。例如导入项参与名称绑定，调用者通过 `calls` 直接连接目标声明。
+Symbol Graph 只呈现已发布声明之间的关系。例如导入项参与名称绑定，调用者通过 `calls` 直接连接目标声明。
 [能定位到文件的导入](#模块导入和声明使用)还可以独立贡献文件依赖。
 
 从细到粗聚合依赖的过程称为 **Graph Coarsening（图粗化）**。例如，把跨文件调用的两端投影到
@@ -13,6 +13,8 @@ Symbol Graph 只索引已发布声明之间的关系。例如导入项参与名�
 
 [分析深度](../compiler/pipeline.md#分析目标与执行计划)决定本轮推导哪些事实，图的层次决定如何查询这些事实。
 例如 O1 可以构建文件依赖，再从文件依赖追溯到跨文件调用。未推导的文件内角色需要用 O2 重新分析才能补充。
+
+物理归属与原始依赖的保存方式见[关系存储](../resource.md#关系存储)。
 
 全仓材料和局部材料共用这个模型。材料覆盖范围决定能证明哪些关系。
 
@@ -64,14 +66,14 @@ Symbol 的建模价值取决于其影响能跨越多大的声明边界。跨文�
 
 ## 节点与关系
 
-三层共享只读 [Cypher 查询](query.md#查询三层图)。各层索引确定直接关系，调用方选择遍历的关系与路径长度。
+三层共享只读 [Cypher 查询](query.md#查询三层图)。调用方选择遍历的关系与路径长度。
 `depends_on` 只连接文件对或目录对。Symbol 路径保留每一步的具体关系。
 
 | 层级 | 节点类型 | 关系类型 | 直接关系 |
 |---|---|---|---|
 | Symbol | `SymbolKind`，与 `Find` 一致的声明 | `SymbolRelationKind` | 直接调用、读写、类型使用、捕获、继承、实现、覆写、成员和词法嵌套 |
 | Document | `DocumentKind`，普通文件、symlink、gitlink | `DocumentRelationKind` | 跨文件依赖 `DocumentDependsOn`、文件链接 `DocumentLinksTo` |
-| Directory | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryInDirectory` |
+| Directory | `DirectoryKind`，已发布目录 | `DirectoryRelationKind` | 跨目录依赖 `DirectoryDependsOn`、子目录到直接父目录的 `DirectoryLocatedIn` |
 
 三个层次使用[独立的枚举](../../pkg/levels.go)，节点沿用 Graph 的 ID。Symbol 取可定位的声明，
 保留函数、类型和成员等具体类别。导入项、使用位置和没有唯一源码位置的合成组织节点可从原图读取。
@@ -85,10 +87,14 @@ Directory 取已提供材料的祖先目录，根目录为 `.`。包和模块的
 2. Symbol Graph 记录声明间的直接依赖与包含关系，保留自递归。Document Graph 依据声明的
    源码位置或已有 Document 端点，聚合跨文件的语义依赖。文件顶层调用、已定位到文件的模块导入和资源引用
    可以提供文件关系证据，即使它们没有两个声明端点。
-3. Directory Graph 沿已发布的 `in_directory` 找到文件的直接父目录，聚合跨目录的文件依赖。
+3. Directory Graph 沿已发布的 `located_in` 找到文件的直接父目录，聚合跨目录的文件依赖。
    同一文件或目录内部的依赖保留在更细的层次。目录依赖不自动传播到所有祖先。
 
-每层按源 ID、目标 ID 和关系类型分组，索引保存原始 Relation ID。两次调用可以共同支撑一条
+原始关系由种类和两端节点共同确定层次。例如递归调用的两端都是 Symbol，顶层调用的来源是 Document。
+前者带有 `level='symbol'`，后者仍可跨层查询。指向文件的 `links_to` 属于 Document 层，指向目录的同类关系跨层。
+只有目录之间的 `located_in` 属于 Directory 层。
+
+只有派生的 `depends_on` 按源 ID 和目标 ID 分组，索引保存原始 Relation ID。两次调用可以共同支撑一条
 文件依赖，每次调用的位置、置信度与 Evidence 仍可分别追溯。原始词表见 [图模型与 Kind](kinds.md)，
 证据合并与精度规则见[关系与证据](relations.md)。
 
@@ -119,9 +125,9 @@ Go 导入只能定位到 Package 时保留包关系，即使快照里恰好只�
 
 ## 原生关系和聚合关系
 
-文件符号链接 `links_to` 和目录父子关系 `in_directory` 直接来自材料结构。它们只在两端都属于
+文件符号链接 `links_to` 和目录父子关系 `located_in` 直接来自材料结构。它们只在两端都属于
 同一层时进入该层。指向目录的文件链接、文件到父目录的归属仍可在原图查询。
-同一对子目录和父目录可以同时存在 `in_directory` 和 `depends_on`，分别回答归属和依赖问题。
+同一对子目录和父目录可以同时存在 `located_in` 和 `depends_on`，分别回答归属和依赖问题。
 
 直接关系在[构图](../build.md)时建立，路径由[查询](query.md)按端点和跳数计算。
 文件依赖的可达性不能单独证明函数之间存在连续调用链。

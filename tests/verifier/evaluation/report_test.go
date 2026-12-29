@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 func renderSummary(r runReport) string {
@@ -59,12 +60,12 @@ func renderSummary(r runReport) string {
 			fmt.Fprintf(&b, "| %s | %d / %d | %d |\n", key, m.Found, m.Expected, m.Unexpected)
 		}
 		b.WriteString("\n| Relation | Internal target hits | Max targets per occurrence | Silent missing targets |\n|---|---:|---:|---:|\n")
-		for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+		for _, kind := range []cg.RelationKind{oracle.References, cg.Calls} {
 			v := e.Bindings[kind]
 			fmt.Fprintf(&b, "| %s | %d / %d | %d | %d |\n", kind, v.Hit, v.Expected, v.MaxTargets, v.SilentMissing)
 		}
 		b.WriteString("\n| Relation | Confidence | Hit | Other target | Unassessed |\n|---|---|---:|---:|---:|\n")
-		for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+		for _, kind := range []cg.RelationKind{oracle.References, cg.Calls} {
 			for _, c := range []cg.Confidence{cg.Exact, cg.Constrained, cg.Speculative, legacyCandidate} {
 				v := e.Bindings[kind].ByConfidence[c]
 				if v != nil {

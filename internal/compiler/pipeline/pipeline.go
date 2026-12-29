@@ -10,6 +10,7 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/modulecall"
 	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/resource"
 )
 
 type step struct {
@@ -22,6 +23,7 @@ type phase struct {
 	name   string
 	passes []step
 	verify func(context.Context) error
+	state  resource.Resource
 }
 
 func (p *phase) add(c *compilation, name string, paths []string, passes []extension.Pass) {
@@ -72,8 +74,8 @@ func (c *compilation) resolutionPhases() []phase {
 	if c.Plan.StructureOnly {
 		return nil
 	}
-	calls := phase{name: "call resolution", verify: c.VerifyCalls}
-	for _, plan := range c.CallInputs.Plans {
+	calls := phase{name: "call resolution", verify: c.VerifyCalls, state: &c.Resolution}
+	for _, plan := range c.Resolution.Inputs.Plans {
 		calls.add(c, plan.Name, plan.Paths, callPasses(plan.Operations))
 	}
 	return []phase{

@@ -213,7 +213,8 @@ func (g *Graph) namespacePath(id string, found map[string]namespaceVisit) Path {
 	for i := len(reverse) - 1; i >= 0; i-- {
 		path.Nodes = append(path.Nodes, cloneNode(g.nodes[reverse[i]]))
 		if i < len(reverse)-1 {
-			path.Relations = append(path.Relations, cloneRelation(g.relations[found[reverse[i]].relation]))
+			id := found[reverse[i]].relation
+			path.Relations = append(path.Relations, cloneRelation(g.relations[id].Relation(id)))
 		}
 	}
 	return path

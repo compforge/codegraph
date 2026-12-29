@@ -95,7 +95,7 @@ func inlineResult(n *ast.Node) bool {
 }
 
 func (p *receiverFlow) genericApplication(fn Span) (known, stable bool) {
-	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
+	targets := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
 	if len(targets) != 1 || !targets[0].IsDeclaration() || targets[0].Confidence != ir.Exact {
 		return false, false
 	}
@@ -119,7 +119,7 @@ func (p *receiverFlow) argumentValues(fn Span, access ir.FlowAccess) ([]tsprogra
 	if !stable {
 		return nil, known, nil
 	}
-	if err := p.prepare(); err != nil {
+	if err := p.prepareWrites(); err != nil {
 		return nil, false, err
 	}
 	defs := p.graph.Index.Reaching[p.path].Snapshots[access]
@@ -127,7 +127,7 @@ func (p *receiverFlow) argumentValues(fn Span, access ir.FlowAccess) ([]tsprogra
 	if len(defs.Sites) == 1 && defs.Sites[0] == root && !defs.MayBeUnbound {
 		return nil, false, nil
 	}
-	if defs.MayBeUnbound || p.Mutated(ir.SourceLocation{Path: p.path, Span: root}, key, ir.SourceLocation{Path: p.path, Span: access.Span}) || p.uncertain[ir.FlowVariable{Receiver: root, Name: key}] {
+	if defs.MayBeUnbound || p.reader().Mutated(ir.SourceLocation{Path: p.path, Span: root}, key, ir.SourceLocation{Path: p.path, Span: access.Span}) || p.uncertain[ir.FlowVariable{Receiver: root, Name: key}] {
 		return nil, true, nil
 	}
 	var inputs []Span

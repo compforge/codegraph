@@ -57,14 +57,14 @@ func (b NameBinding) DeclarationSite(files map[string]Facts) SourceLocation {
 
 // BindName charges each retained operand once, including ambiguous targets.
 func (g *Graph) BindName(at SourceLocation, b NameBinding, limit int) error {
-	if _, exists := g.Names[at]; exists {
+	if _, exists := g.Resolution.Names[at]; exists {
 		return nil
 	}
 	if len(b.Targets) > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
 	b.ValueSite = b.DeclarationSite(g.Scope.Files)
-	g.Names[at] = b
+	g.Resolution.Names[at] = b
 	g.proofs += len(b.Targets)
 	return nil
 }
@@ -105,7 +105,7 @@ func (s Selection) HasResult() bool {
 // DeferSelector leaves a reference for type-directed lookup. Qualified
 // imports have already been handled by name binding.
 func (g *Graph) DeferSelector(path string, ordinal int) {
-	g.MemberUses[path] = append(g.MemberUses[path], ordinal)
+	g.Preparation.MemberUses[path] = append(g.Preparation.MemberUses[path], ordinal)
 }
 
 // ReferenceBinding identifies an occurrence by document and ordinal. A
@@ -144,10 +144,10 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 // The syntax identifies a callee even if binding later classifies a conversion.
 func (out *Graph) indexCallee(path string, r Reference, id int) {
 	if r.UseKind() == CallTargetUse {
-		if out.callees == nil {
-			out.callees = map[SourceLocation]int{}
+		if out.Resolution.callees == nil {
+			out.Resolution.callees = map[SourceLocation]int{}
 		}
-		out.callees[SourceLocation{Path: path, Span: r.Span}] = id
+		out.Resolution.callees[SourceLocation{Path: path, Span: r.Span}] = id
 	}
 }
 
@@ -162,16 +162,16 @@ type CallableBinding struct {
 
 func (g *Graph) BindCallable(at SourceLocation, b CallableBinding, limit int) error {
 	cost := len(b.Targets)
-	if _, exists := g.Callables[at]; exists || cost == 0 {
+	if _, exists := g.Resolution.Callables[at]; exists || cost == 0 {
 		return nil
 	}
 	if cost > g.Remaining(limit) {
 		return ErrEvidenceLimit
 	}
-	if g.Callables == nil {
-		g.Callables = make(map[SourceLocation]CallableBinding)
+	if g.Resolution.Callables == nil {
+		g.Resolution.Callables = make(map[SourceLocation]CallableBinding)
 	}
-	g.Callables[at] = b
+	g.Resolution.Callables[at] = b
 	g.proofs += cost
 	return nil
 }

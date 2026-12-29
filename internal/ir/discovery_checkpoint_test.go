@@ -59,8 +59,12 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
 			g.Uses = nil
+			v, err := g.View(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			graph := graphRecord{
-				Files: []fileRecord{g.View().fileRecord(path)},
+				Files: []fileRecord{v.fileRecord(path)},
 				Edges: g.Index.Edges, Entities: slices.Collect(maps.Values(g.Index.Entities)),
 			}
 			f := &graph.Files[0]
@@ -99,7 +103,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 func TestCheckpointCallPlan(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = nil
-	g.CallInputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	g.DiscoveryFor("types.ts")
 	g.Index.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
 	for name, damage := range map[string]func(*resolutionRecord){

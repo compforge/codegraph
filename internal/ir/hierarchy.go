@@ -32,12 +32,12 @@ func (g *Graph) IndexHierarchy(ctx context.Context) error {
 			h.clauses[e.Source] = append(h.clauses[e.Source], i)
 		}
 	}
-	if len(g.DeclarationBases) > 0 {
-		if err := h.inheritDeclarations(ctx, g.DeclarationBases); err != nil {
+	if len(g.Preparation.DeclarationBases) > 0 {
+		if err := h.inheritDeclarations(ctx, g.Preparation.DeclarationBases); err != nil {
 			return err
 		}
 	}
-	g.Hierarchy = h
+	g.Resolution.Hierarchy = h
 	return nil
 }
 

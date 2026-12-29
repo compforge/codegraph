@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/resource"
 )
 
 // Input is the complete front-end contribution for a single compilation.
@@ -32,6 +33,9 @@ type Organizer interface {
 // +spec=The adapter owns local order. Only the shared operations synchronize units.
 // +link=component://docs/compiler/pipeline.md#编译顺序
 type Pipeline struct {
+	// State is shared by passes in this unit. Its last consumer may release
+	// it early. The compiler also releases it when preparation exits.
+	State          resource.Resource
 	Prepare        []Pass // before export linking
 	Link           []Pass // before hierarchy indexing
 	Bind           []Pass // before application classification

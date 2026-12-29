@@ -75,6 +75,7 @@ func TestCypherLevelKinds(t *testing.T) {
 	docs := []Document{
 		{Path: "src/file.go", Content: []byte("package demo\nfunc Entry(){Save()}\nfunc Save(){}\n")},
 		{Path: "alias", Symlink: "src/file.go"},
+		{Path: "alias-dir", Symlink: "src"},
 		{Path: "module", Gitlink: gitlinkCommit},
 	}
 	g, _, err := Build(t.Context(), "kinds", docs, Options{})
@@ -82,17 +83,26 @@ func TestCypherLevelKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for q, want := range map[string]string{
-		`MATCH (a:Function {level:'symbol'})-[r:calls {level:'symbol'}]->(b:Function) RETURN b.levelKind AS k`:                "Function",
-		`MATCH (a:Document {levelKind:'symlink'})-[r:links_to {level:'document'}]->(b:Document) RETURN b.levelKind AS k`:      "file",
-		`MATCH (a:Directory {level:'directory'})-[r:in_directory {level:'directory'}]->(b:Directory) RETURN b.levelKind AS k`: "Directory",
-		`MATCH (a:Document {levelKind:'gitlink'})-[:in_directory]->(b:Directory) RETURN b.levelKind AS k`:                     "Directory",
+		`MATCH (a:Function {level:'symbol'})-[r:calls {level:'symbol'}]->(b:Function) RETURN b.levelKind AS k`:              "Function",
+		`MATCH (a:Document {levelKind:'symlink'})-[r:links_to {level:'document'}]->(b:Document) RETURN b.levelKind AS k`:    "file",
+		`MATCH (a:Directory {level:'directory'})-[r:located_in {level:'directory'}]->(b:Directory) RETURN b.levelKind AS k`: "Directory",
+		`MATCH (a:Document {levelKind:'gitlink'})-[:located_in]->(b:Directory) RETURN b.levelKind AS k`:                     "Directory",
 	} {
 		rows := query(t, g, q, nil)
 		if len(rows) != 1 || rows[0]["k"] != want {
 			t.Fatalf("%s: %v", q, rows)
 		}
 	}
-	if rows := query(t, g, `MATCH (:Document)-[r:in_directory {level:'directory'}]->() RETURN r`, nil); len(rows) != 0 {
+	if rows := query(t, g, `MATCH (:Document)-[r:links_to]->(:Directory) RETURN r`, nil); len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	if rows := query(t, g, `MATCH (:Document)-[r:links_to {level:'document'}]->(:Directory) RETURN r`, nil); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	if rows := query(t, g, `MATCH (:Function)-[r:located_in {level:'symbol'}]->() RETURN r`, nil); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	if rows := query(t, g, `MATCH (:Document)-[r:located_in {level:'directory'}]->() RETURN r`, nil); len(rows) != 0 {
 		t.Fatal(rows)
 	}
 	if rows := query(t, g, `MATCH ()-[r:depends_on]->() RETURN r`, nil); len(rows) != 0 {
@@ -236,5 +246,28 @@ func TestCypherRecursionAndBudget(t *testing.T) {
 	tiny := built(t, Options{MaxResultBytes: 1})
 	if rows, err := tiny.Query(t.Context(), `MATCH (:Directory)-[r:depends_on]->(:Directory) RETURN r`, nil); rows != nil || !errors.Is(err, ErrQueryBudget) {
 		t.Fatal(rows, err)
+	}
+}
+
+// +case=Self calls keep both occurrences at the symbol level. A top-level
+// call into the same declaration has a document source and no symbol level.
+// +link=component://docs/backend/graph.md#直接关系如何形成
+func TestSymbolRelationEndpoints(t *testing.T) {
+	docs := []Document{{Path: "app.ts", Content: []byte("function run() { run(); run() }\nrun()")}}
+	g, _, err := Build(t.Context(), "recursive", docs, Options{Level: O2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := query(t, g, "MATCH ()-[r:calls]->() RETURN r", nil)
+	symbols := query(t, g, "MATCH ()-[r:calls {level:'symbol'}]->() RETURN r", nil)
+	if len(all) != 3 || len(symbols) != 2 {
+		t.Fatalf("all=%v symbols=%v", all, symbols)
+	}
+	a, b := symbols[0]["r"].(Relation), symbols[1]["r"].(Relation)
+	if a.ID == b.ID || a.Source != a.Target || b.Source != b.Target || a.Source != b.Source {
+		t.Fatal(symbols)
+	}
+	if len(g.DocumentDependencies()) != 0 || len(g.DirectoryDependencies()) != 0 {
+		t.Fatal("recursive calls crossed a material boundary")
 	}
 }

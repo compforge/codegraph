@@ -17,7 +17,7 @@
 
 1. Builder 按材料和祖先目录的标签决定排除、保留 Document 或提取源码 Facts。
 2. 对接纳的材料按本轮执行计划推导语义事实。局部变量、字段和导入项都可以参与绑定。
-3. 通过 `ir.View` 读取分析结果，选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
+3. 通过 `ir.EmitIndex` 读取分析结果，选择核心实体、结构上下文，并按策略补入依赖路径上的 bridge。
 4. 按发布时的依赖归属装配公开节点、两端入选的关系及所需的源码使用位置。校验端点和发布预算后，Builder 原子发布只读 Graph。
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
@@ -31,8 +31,7 @@ Builder 创建时复制准入配置。
 已识别的 go.mod、package.json、pyproject.toml 仍提取清单元数据，tsconfig.json 也保留构图所需的输出配置。
 未解析的普通材料保留 Document 与目录结构，不产生符号或 unsupported_language 诊断。
 
-Document、Directory 的物料分类统一使用 Tags；图中仍分别是 Document、Directory NodeKind，
-in_directory、declares 等 RelationKind 保持原义，不另设物料 Kind。
+Document 和 Directory 用 Tags 表达物料分类。[物理归属](backend/kinds.md#物理归属)只连接已发布的节点。
 `ExcludedTags` 匹配文件的格式及路径标签和每一级祖先目录的路径标签；命中后既不解析，也不进入发布图。
 例如规则 `^vendor$` 只给目录打标签，但其子树仍被准入规则排除。节点自身的 Tags 保存格式分类和直接路径匹配，
 不把祖先标签复制到子节点。`excluded_material` 诊断记录排除路径与原因，表示主动选择的范围边界。

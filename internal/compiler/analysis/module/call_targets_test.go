@@ -120,12 +120,12 @@ func TestDeferredReceiverLookupLimit(t *testing.T) {
 		g.Index.Exports[ir.ExportKey{Path: path, Name: "Box"}] = ir.ExportBinding{Values: []ir.BindingTarget{{Ref: ir.DeclarationRef("model.ts", 0), Confidence: ir.Exact}}}
 	}
 	for _, limit := range []int{1, 2} {
-		g.CallInputs.Modules = ir.ModuleCallInputs{}
+		g.Resolution.Inputs.Modules = ir.ModuleCallInputs{}
 		if err := (Rules{}).PrepareCalls(t.Context(), g, g.Scope.Names, limit); err != nil {
 			t.Fatal(err)
 		}
 		key, _ := hint.ReceiverName(f.Path, name)
-		b := g.CallInputs.Modules.Names[key]
+		b := g.Resolution.Inputs.Modules.Names[key]
 		if b.LookupWidth != 2 || b.Truncated != (limit == 1) || limit == 2 && len(b.Targets) != 1 {
 			t.Fatal(b)
 		}

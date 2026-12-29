@@ -76,14 +76,14 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			if got := c.Calls["api.go"][0].Targets; len(got) != 1 || got[0].Target.Path != "api.go" {
 				t.Fatalf("direct targets: %v", got)
 			}
-			if len(c.InterfaceDispatch.Arguments) != 0 {
+			if len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
 				t.Fatal("arguments inferred before their pass")
 			}
 		case "arguments":
-			if len(c.InterfaceDispatch.Arguments) != 1 {
-				t.Fatalf("arguments: %v", c.InterfaceDispatch.Arguments)
+			if len(c.Resolution.InterfaceDispatch.Arguments) != 1 {
+				t.Fatalf("arguments: %v", c.Resolution.InterfaceDispatch.Arguments)
 			}
-			a := c.InterfaceDispatch.Arguments[0]
+			a := c.Resolution.InterfaceDispatch.Arguments[0]
 			injection = a.Site
 			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Entities[a.ParameterType].Name != "Sink" || c.Index.Entities[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
@@ -246,8 +246,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		switch step.name {
 		case "exports":
-			if len(c.ExportRules) == 0 || len(c.Index.Exports) != 0 {
-				t.Fatalf("expected unlinked rules: %+v", c.ExportRules)
+			if len(c.Preparation.ExportRules) == 0 || len(c.Index.Exports) != 0 {
+				t.Fatalf("expected unlinked rules: %+v", c.Preparation.ExportRules)
 			}
 		case "link exports":
 			b := c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}]
@@ -259,7 +259,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			}
 		case "imports":
 			b := c.Index.BoundImports[ir.ImportItemRef("app.js", 0, 0)]
-			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Names) != 0 {
+			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Resolution.Names) != 0 {
 				t.Fatalf("expected bound item before name resolution: %+v", b)
 			}
 		}
@@ -272,8 +272,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePipelines(t *testing.T) {
-	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
-	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "control flow", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
+	python := []string{"reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
 		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "prepare Go calls", "calls", "arguments", "interface dispatch", "callback dispatch"},
 		"python":     python,
@@ -381,12 +381,12 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Names[site("Factory")]
-			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Signatures) != 0 {
+			b := c.Resolution.Names[site("Factory")]
+			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Preparation.Signatures) != 0 {
 				t.Fatalf("factory binding: %+v", b)
 			}
 		case "signatures":
-			results := c.Signatures[open].Results
+			results := c.Preparation.Signatures[open].Results
 			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {
 				t.Fatalf("declared return: %+v", results)
 			}
@@ -441,18 +441,18 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("function: %+v", b)
 			}
 			load = b.Targets[0].Ref
-			binding := c.Names[ir.SourceLocation{Path: "app.go", Span: site("Load")}]
+			binding := c.Resolution.Names[ir.SourceLocation{Path: "app.go", Span: site("Load")}]
 			if len(binding.Targets) != 1 || binding.Targets[0].Ref != load {
 				t.Fatalf("callable: %+v", binding)
 			}
 		case "signatures":
-			out := c.Signatures[load].Results
+			out := c.Preparation.Signatures[load].Results
 			if len(out) != 2 || c.Index.Entities[out[1].Symbol.Anchor].Name != "Item" {
 				t.Fatalf("slots: %+v", out)
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || s.Receiver.Symbol != c.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Preparation.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
@@ -796,12 +796,12 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Names[load]
-			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
+			b := c.Resolution.Names[load]
+			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Resolution.Callables) != 0 {
 				t.Fatalf("local binding: %+v", b)
 			}
 		case "inference":
-			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+			if len(c.Calls) != 0 || len(c.Resolution.Callables) != 0 {
 				t.Fatal("eager call binding")
 			}
 			checkSourceMember(t, c, "app.ts", site("save").Start, "model.ts", "Item", "save")
@@ -842,8 +842,8 @@ export function unused() { return new Item() }`
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
-		case "control flow":
-			summary := c.FunctionSummaries["factory.ts"][load]
+		case "reaching definitions":
+			summary := c.Resolution.FunctionSummaries["factory.ts"][load]
 			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)
 			}
@@ -994,7 +994,7 @@ export function use() { remote.run(); api.client.run() }`
 		}
 		if step.name == "names" {
 			for _, at := range uses {
-				if source := c.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
+				if source := c.Resolution.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
 					t.Fatalf("value source of %+v: %+v", at, source)
 				}
 			}
@@ -1401,7 +1401,7 @@ func TestGoGenericFieldSlots(t *testing.T) {
 		if step.name != "signatures" {
 			continue
 		}
-		for ref, sig := range c.Signatures {
+		for ref, sig := range c.Preparation.Signatures {
 			if c.Index.Entities[ref].Name != "Make" {
 				continue
 			}

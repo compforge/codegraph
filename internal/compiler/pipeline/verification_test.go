@@ -31,7 +31,7 @@ func TestVerifyCallPreparation(t *testing.T) {
 				want = "call preparation: verify call inputs: missing checked application"
 			case "module":
 				pipeline.PrepareCalls = append(pipeline.PrepareCalls, extension.Pass{Name: "bad operand", Run: func(_ context.Context, g *ir.Graph, _ []string, _ int) error {
-					g.CallInputs.Modules.Shadowed = map[ir.SourceLocation]bool{{Path: "missing.ts"}: true}
+					g.Resolution.Inputs.Modules.Shadowed = map[ir.SourceLocation]bool{{Path: "missing.ts"}: true}
 					return nil
 				}})
 				want = "call preparation: verify call inputs: missing.ts: invalid shadowed callee"
@@ -63,7 +63,7 @@ func preparedCallGraph(t *testing.T) *ir.Graph {
 func TestVerifyRestoredCallInputs(t *testing.T) {
 	ctx := t.Context()
 	g := preparedCallGraph(t)
-	g.CallInputs.Checked.Applications = nil
+	g.Resolution.Inputs.Checked.Applications = nil
 	var buf bytes.Buffer
 	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)

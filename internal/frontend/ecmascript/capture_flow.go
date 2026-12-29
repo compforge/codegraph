@@ -59,45 +59,33 @@ func (r *flowReader) capture(root Span, a ir.FlowAccess) {
 	}
 }
 
-func lowerValueFlow(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
+func refineCaptures(ctx context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
+	v := g.Scope.Files[path].Values
+	if v == nil {
+		return nil
+	}
+	s, ok := v.Syntax.(*valueSyntax)
+	if !ok || len(s.captures) == 0 {
+		return nil
+	}
+	for i, b := range blocks {
+		if err := g.ChargeFlow(1 + len(b.Accesses)); err != nil {
 			return err
 		}
-		if _, ok := g.Flow[path]; ok {
-			continue
-		}
-		if err := flow.LowerWithEffects(ctx, g, []string{path}, limit, setterEffect(g)); err != nil {
-			return err
-		}
-		v := g.Scope.Files[path].Values
-		if v == nil {
-			continue
-		}
-		s, ok := v.Syntax.(*valueSyntax)
-		if !ok || len(s.captures) == 0 {
-			continue
-		}
-		blocks := g.Flow[path].Blocks
-		for i, b := range blocks {
-			if err := g.ChargeFlow(1 + len(b.Accesses)); err != nil {
-				return err
-			}
-			keep := b.Accesses[:0]
-			for j, a := range b.Accesses {
-				if a.Kind == ir.LoadName && s.captures[a.Span] {
-					mayWrite, err := flow.MayWriteAfter(ctx, g, blocks, i, j)
-					if err != nil {
-						return err
-					}
-					if mayWrite {
-						continue
-					}
+		keep := b.Accesses[:0]
+		for j, a := range b.Accesses {
+			if a.Kind == ir.LoadName && s.captures[a.Span] {
+				mayWrite, err := flow.MayWriteAfter(ctx, g, blocks, i, j)
+				if err != nil {
+					return err
 				}
-				keep = append(keep, a)
+				if mayWrite {
+					continue
+				}
 			}
-			blocks[i].Accesses = keep
+			keep = append(keep, a)
 		}
+		blocks[i].Accesses = keep
 	}
 	return ctx.Err()
 }
@@ -106,8 +94,8 @@ func lowerValueFlow(ctx context.Context, g *ir.Graph, paths []string, limit int)
 // object operands. Retain slot scopes and literal order without syntax.
 // +link=component://docs/compiler/analysis.md#成员值流
 func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
-	if g.CallInputs.Modules.Objects == nil {
-		g.CallInputs.Modules.Objects = map[string]ir.ObjectFlow{}
+	if g.Resolution.Inputs.Modules.Objects == nil {
+		g.Resolution.Inputs.Modules.Objects = map[string]ir.ObjectFlow{}
 	}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -132,7 +120,7 @@ func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) err
 				o.Order[root] = parts
 			}
 		}
-		g.CallInputs.Modules.Objects[path] = o
+		g.Resolution.Inputs.Modules.Objects[path] = o
 	}
 	return ctx.Err()
 }

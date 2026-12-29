@@ -3,6 +3,8 @@ package ir
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 	"path"
 	"sort"
 
@@ -57,22 +59,21 @@ func NewBuildScope(files map[string]Facts) BuildScope {
 // Index owns all entities and relation evidence for one build. Namespace views
 // and source contributions are projections of these same relations.
 type Index struct {
+	*documentIndex
 	groups        map[Ref]*Symbol
 	limits        Limits
 	err           error
 	Resolution    ResolutionContext
-	Reaching      map[string]ReachingDefinitions
 	ModuleItems   map[string][]ModuleItem
 	DirectImports map[SourceLocation]Ref // compiler-resolved import uses, including implicit namespace names
 	Modules       map[ImportKey]ModuleMatch
 	Exports       map[ExportKey]ExportBinding
 	BoundImports  map[Ref]BoundImport
-	Files         map[string]Facts
 	Entities      map[Ref]Entity
 	Roots         map[string]Ref
 	Gitlinks      map[string]Ref
 	Edges         []Edge
-	edgeIDs       map[edgeKey]int
+	edgeIDs       map[uint64]int
 	EvidenceCount int
 
 	members       map[Ref]map[string][]Ref
@@ -86,8 +87,18 @@ type Index struct {
 	memberDocuments MemberDocuments
 }
 
+// documentIndex shares the current document tables with call resolution.
+// Only the compilation's private copy can release per-document flow inputs.
+type documentIndex struct {
+	Files    map[string]Facts
+	Reaching map[string]ReachingDefinitions
+}
+
+func (x *documentIndex) Paths() iter.Seq[string]     { return maps.Keys(x.Files) }
+func (x *documentIndex) File(path string) SourceFile { return x.Files[path].SourceFile() }
+
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds
@@ -232,21 +243,6 @@ func localDeclaration(f Facts, i int, scopes []*Scope) bool {
 		parent = d.Parent
 	}
 	return false
-}
-
-// InitializerOwner identifies only an immediate enclosing callable.
-// Capture and publication determine whether a dependency uses this owner.
-// +link=component://docs/admission.md#局部绑定与依赖归属
-func (x *Index) InitializerOwner(ref Ref) (Ref, bool) {
-	if !ref.IsDeclaration() || !x.Entities[ref].Local {
-		return Ref{}, false
-	}
-	decls := x.Files[ref.Path].Declarations
-	parent := decls[ref.Declaration].Parent
-	if parent < 0 || parent >= len(decls) || !decls[parent].IsCallable() {
-		return Ref{}, false
-	}
-	return DeclarationRef(ref.Path, parent), true
 }
 
 // PropertySite separates the declaration range from the navigation token.

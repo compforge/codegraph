@@ -70,7 +70,6 @@ func Pipeline() extension.Pipeline {
 	rules := module.Rules{Policy: Adapter{}}
 	return extension.Pipeline{
 		Prepare: []extension.Pass{
-			{Name: "control flow", Run: flow.Lower},
 			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
 			{Name: "module targets", Run: rules.ModuleTargets},
 			{Name: "exports", Run: exports},

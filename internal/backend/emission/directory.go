@@ -2,15 +2,54 @@ package emission
 
 import (
 	"context"
+	"fmt"
 	"path"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
 type entry struct{ Path, Gitlink, Symlink string }
 
+// +spec=Every published symbol with a published document has one physical
+// parent, independent of lexical nesting and semantic ownership.
+// +link=component://docs/backend/kinds.md#物理归属
+func (a *emitter) locate(child, parent string) error {
+	c, ok := a.nodes[child]
+	if !ok {
+		return nil
+	}
+	p, ok := a.nodes[parent]
+	if !ok {
+		return nil
+	}
+	if old, exists := a.parents[child]; exists {
+		if old != parent {
+			return fmt.Errorf("conflicting physical parents of %s: %s and %s", child, old, parent)
+		}
+		return nil
+	}
+	if err := a.reserveRelation(1); err != nil {
+		return err
+	}
+	a.parents[c.ID] = p.ID
+	return nil
+}
+
 // +why=Path structure is independent of semantic member ownership and admission.
 func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[string]pkg.Diagnostic) error {
+	if a.selected.Permits(pkg.DocumentNodeKind) {
+		for _, n := range a.nodes {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if n.IsSymbol() {
+				if err := a.locate(n.ID, a.ids[ir.DocumentRef(n.Location.Path)]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	a.stage = "directory"
 	documents := map[string]entry{}
 	for p := range a.index.Paths() {
@@ -46,7 +85,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 					return err
 				}
 			}
-			if err := a.addRelation(pkg.Relation{Source: child, Target: id, Kind: pkg.InDirectory, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "document_path", Confidence: pkg.Exact}}}); err != nil {
+			if err := a.locate(child, id); err != nil {
 				return err
 			}
 			if exists || parent == "." {

@@ -62,12 +62,12 @@ func (b *Batch) rejectedClass(c *checker.Checker, site pkg.MemberSite, recv *ast
 // an erased value or a write to the discriminant through an alias.
 // +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func (b flowChecks) acceptsFlow(ctx context.Context, c *checker.Checker, recv *ast.Node, propertyRead bool) (bool, error) {
-	if len(b.SignatureFiles) > 0 {
+	if len(b.Queries.SignatureFiles) > 0 {
 		if ok, err := b.acceptsSummaryPath(ctx, c, recv); err != nil || !ok {
 			return false, err
 		}
 	}
-	if len(b.ReceiverSlots) > 0 {
+	if len(b.Queries.ReceiverSlots) > 0 {
 		if ok, err := b.receiverOwner(c, recv); err != nil || !ok {
 			return false, err
 		}
@@ -277,7 +277,7 @@ func (b flowChecks) receiverOwner(c *checker.Checker, n *ast.Node) (bool, error)
 			for _, root := range c.GetRootSymbols(s) {
 				for _, d := range root.Declarations() {
 					f := ast.GetSourceFileOfNode(d)
-					if f == nil || !b.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
+					if f == nil || !b.Queries.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
 						continue
 					}
 					if t.Symbol() == nil || !slices.Contains(t.Symbol().Declarations(), d.Parent) {

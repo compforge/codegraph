@@ -16,15 +16,15 @@ func TestTSCallSummaryHost(t *testing.T) {
 	const path = "/src/app.ts"
 	opts := ast.SourceFileParseOptions{FileName: path, PathKey: path}
 	var batch Batch
-	batch.BindSummary("app.ts", strings.Index(text, "\n"), "tools", ".codegraph/0.d.ts")
+	batch.Queries.BindSummary("app.ts", strings.Index(text, "\n"), "tools", ".codegraph/0.d.ts")
 	// Even with a matching per-use mapping, a runtime import is not a type import.
-	batch.BindImport("app.ts", strings.LastIndex(text, ")"), "tools", "/src/tools.ts")
+	batch.Queries.BindImport("app.ts", strings.LastIndex(text, ")"), "tools", "/src/tools.ts")
 	first, last := strings.Index(text, "runtime"), strings.LastIndex(text, "runtime")
 	for _, pos := range []int{first, last} {
-		batch.BindGlobal("app.ts", pos, pos+len("runtime"), "runtime")
+		batch.Queries.BindGlobal("app.ts", pos, pos+len("runtime"), "runtime")
 	}
 	host := Host(map[string]string{path: text})
-	scoped := summaryHost{host, batch.summaries}
+	scoped := summaryHost{host, batch.Queries.summaries}
 	f := scoped.GetSourceFile(opts)
 	if f.Text() != text || len(f.Imports()) != 2 || f.Imports()[0].Text() != "/node_modules/.codegraph/0.d.ts" || f.Imports()[1].Text() != "tools" {
 		t.Fatal("unexpected module scope")

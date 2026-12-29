@@ -14,7 +14,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 				return err
 			}
 			at := ir.SourceLocation{Path: path, Span: call.CalleeSpan()}
-			b := ir.CallableBinding{Basis: "package_function", Targets: g.Names[at].Targets}
+			b := ir.CallableBinding{Basis: "package_function", Targets: g.Resolution.Names[at].Targets}
 			if len(b.Targets) > 0 && g.Index.Entities[b.Targets[0].Ref].IsType() {
 				continue
 			}
@@ -34,7 +34,7 @@ func callables(ctx context.Context, g *ir.Graph, paths []string, limit int) erro
 					if hint.Kind != "function" {
 						continue
 					}
-					for _, t := range g.Names[ir.SourceLocation{Path: path, Span: hint.NameSpan}].Targets {
+					for _, t := range g.Resolution.Names[ir.SourceLocation{Path: path, Span: hint.NameSpan}].Targets {
 						if g.Index.Entities[t.Ref].IsType() {
 							continue
 						}

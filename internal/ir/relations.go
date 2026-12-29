@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"hash/maphash"
 	"sort"
 
 	"github.com/compforge/codegraph/pkg"
@@ -27,12 +28,26 @@ func proofIdentity(e Evidence) proofKey {
 	return k
 }
 
-// PreallocateEdges sizes the empty occurrence table and its identity index.
-// registerEdge still charges each new relation and its evidence.
-func (x *Index) PreallocateEdges(capacity int) {
-	if len(x.Edges) == 0 && capacity > cap(x.Edges) {
-		x.Edges = make([]Edge, 0, capacity)
-		x.edgeIDs = make(map[edgeKey]int, capacity)
+// GrowEdges reserves space for likely additions without charging them.
+// +spec=Only registration knows whether a proof adds a new edge. Preserve
+// existing IDs and never reserve beyond the remaining relation or evidence budget.
+// +link=component://docs/resource.md#关系存储
+func (x *Index) GrowEdges(extra int) {
+	if x.limits.Relations > 0 {
+		extra = min(extra, x.limits.Relations-len(x.Edges))
+	}
+	if x.limits.Evidence > 0 {
+		extra = min(extra, x.limits.Evidence-x.EvidenceCount)
+	}
+	if extra <= cap(x.Edges)-len(x.Edges) {
+		return
+	}
+	capacity := len(x.Edges) + extra
+	edges := make([]Edge, len(x.Edges), capacity)
+	copy(edges, x.Edges)
+	x.Edges = edges
+	if len(edges) == 0 {
+		x.edgeIDs = make(map[uint64]int, capacity)
 	}
 }
 
@@ -40,15 +55,29 @@ func (e Edge) identity() edgeKey {
 	return edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
 }
 
+var edgeSeed = maphash.MakeSeed()
+
+// +spec=The append-only edge table owns identity. A hash selects the first
+// slot, never the result. Probe past collisions until the full key matches
+// or a vacant slot proves absence. No slots are removed during a build.
+// +link=component://docs/resource.md#关系存储
+func (x *Index) edgeSlot(key edgeKey) (uint64, int, bool) {
+	for slot := maphash.Comparable(edgeSeed, key); ; slot++ {
+		id, ok := x.edgeIDs[slot]
+		if !ok || x.Edges[id].identity() == key {
+			return slot, id, ok
+		}
+	}
+}
+
 func (x *Index) registerEdge(e Edge) bool {
-	key := e.identity()
-	i, exists := x.edgeIDs[key]
+	slot, i, exists := x.edgeSlot(e.identity())
 	if !exists {
 		if !x.reserve("Relations", len(x.Edges), 1, x.limits.Relations) {
 			return false
 		}
 		i = len(x.Edges)
-		x.edgeIDs[key] = i
+		x.edgeIDs[slot] = i
 		c := e
 		c.Evidence = nil
 		x.Edges = append(x.Edges, c)
@@ -79,30 +108,32 @@ func (x *Index) registerEdge(e Edge) bool {
 		r.Evidence = append(r.Evidence, proof)
 		x.EvidenceCount++
 	}
-	sort.Slice(r.Evidence, func(i, j int) bool {
-		a, b := proofIdentity(r.Evidence[i]), proofIdentity(r.Evidence[j])
-		if a.Basis != b.Basis {
-			return a.Basis < b.Basis
-		}
-		if a.Confidence != b.Confidence {
-			return b.Confidence.AtLeast(a.Confidence)
-		}
-		if a.Located != b.Located {
-			return !a.Located
-		}
-		if a.Location.Path != b.Location.Path {
-			return a.Location.Path < b.Location.Path
-		}
-		if a.Location.Start != b.Location.Start {
-			return a.Location.Start < b.Location.Start
-		}
-		return a.Location.End < b.Location.End
-	})
+	r.Basis = "" // Aggregate relations have no single privileged derivation.
+	if len(r.Evidence) > 1 {
+		sort.Slice(r.Evidence, func(i, j int) bool {
+			a, b := proofIdentity(r.Evidence[i]), proofIdentity(r.Evidence[j])
+			if a.Basis != b.Basis {
+				return a.Basis < b.Basis
+			}
+			if a.Confidence != b.Confidence {
+				return b.Confidence.AtLeast(a.Confidence)
+			}
+			if a.Located != b.Located {
+				return !a.Located
+			}
+			if a.Location.Path != b.Location.Path {
+				return a.Location.Path < b.Location.Path
+			}
+			if a.Location.Start != b.Location.Start {
+				return a.Location.Start < b.Location.Start
+			}
+			return a.Location.End < b.Location.End
+		})
+	}
 	r.Confidence = ""
 	for _, proof := range r.Evidence {
 		r.Confidence = r.Confidence.Stronger(proof.Confidence)
 	}
-	r.Basis = "" // Aggregate relations have no single privileged derivation.
 	return !exists
 }
 
@@ -134,6 +165,6 @@ func (x *Index) Conflicts() []Gap {
 
 // EdgeID returns the canonical index of a successfully recorded edge.
 func (x *Index) EdgeID(e Edge) (int, bool) {
-	id, ok := x.edgeIDs[e.identity()]
+	_, id, ok := x.edgeSlot(e.identity())
 	return id, ok
 }

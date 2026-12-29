@@ -52,7 +52,7 @@ func (g *Graph) AddExport(rule ExportRule, limit int) error {
 	if g.Remaining(limit) <= 0 {
 		return ErrEvidenceLimit
 	}
-	g.ExportRules = append(g.ExportRules, rule)
+	g.Preparation.ExportRules = append(g.Preparation.ExportRules, rule)
 	g.proofs++
 	return nil
 }

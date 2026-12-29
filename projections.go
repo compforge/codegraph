@@ -11,7 +11,7 @@ import (
 
 // SymbolIDs returns the published symbol IDs in ascending order.
 func (g *Graph) SymbolIDs() []string {
-	return slices.Sorted(maps.Keys(g.levels.symbols.nodes))
+	return slices.Sorted(maps.Keys(g.levels.symbols))
 }
 
 // DocumentDependencies returns direct document dependencies in relation ID order.
@@ -32,16 +32,13 @@ func sortedDependencies(edges iter.Seq[Relation]) []Relation {
 
 // +spec=Native projections and Cypher share edge identity, strongest confidence and the ordered original proofs.
 // +link=component://docs/backend/graph.md
-func (l graphLevel[N, R]) dependencies(facts map[string]Relation) iter.Seq[Relation] {
+func (l dependencyLevel[N]) dependencies(facts emission.EdgeTable) iter.Seq[Relation] {
 	return func(yield func(Relation) bool) {
 		for source, edges := range l.outgoing {
-			for edge, proofs := range edges {
-				if RelationKind(edge.kind) != DependsOn {
-					continue
-				}
+			for target, proofs := range edges {
 				r := Relation{
-					ID:     "dependency:" + emission.Identity(source, DependsOn, edge.target),
-					Source: source, Target: edge.target, Kind: DependsOn,
+					ID:     "dependency:" + emission.Identity(source, DependsOn, target),
+					Source: source, Target: target, Kind: DependsOn,
 					SourceRelationIDs: slices.Clone(proofs),
 				}
 				slices.Sort(r.SourceRelationIDs)

@@ -48,7 +48,7 @@ const (
 	DocumentDependsOn DocumentRelationKind = DocumentRelationKind(DependsOn)
 	DocumentLinksTo                        = DocumentRelationKind(LinksTo)
 
-	DirectoryVertex                            = DirectoryKind(DirectoryNodeKind)
-	DirectoryDependsOn   DirectoryRelationKind = DirectoryRelationKind(DependsOn)
-	DirectoryInDirectory                       = DirectoryRelationKind(InDirectory)
+	DirectoryVertex                          = DirectoryKind(DirectoryNodeKind)
+	DirectoryDependsOn DirectoryRelationKind = DirectoryRelationKind(DependsOn)
+	DirectoryLocatedIn                       = DirectoryRelationKind(LocatedIn)
 )

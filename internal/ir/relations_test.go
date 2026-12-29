@@ -93,10 +93,57 @@ func TestCallableEvidenceBudget(t *testing.T) {
 	g := NewGraph(BuildScope{}, Limits{})
 	at := SourceLocation{Path: "main.go", Span: Span{Start: 15, End: 16}}
 	b := CallableBinding{Targets: []BindingTarget{{Ref: DeclarationRef("api.go", 0), Confidence: Constrained}, {Ref: DeclarationRef("api.go", 1), Confidence: Constrained}}}
-	if err := g.BindCallable(at, b, 1); err != ErrEvidenceLimit || g.ProofCount() != 0 || len(g.Callables) != 0 {
-		t.Fatalf("partial binding: %v %+v", err, g.Callables)
+	if err := g.BindCallable(at, b, 1); err != ErrEvidenceLimit || g.ProofCount() != 0 || len(g.Resolution.Callables) != 0 {
+		t.Fatalf("partial binding: %v %+v", err, g.Resolution.Callables)
 	}
 	if err := g.BindCallable(at, b, 2); err != nil || g.ProofCount() != 2 {
 		t.Fatalf("binding cost: %v %d", err, g.ProofCount())
+	}
+}
+
+// +case=Even if the first slot is occupied by another identity, lookup,
+// registration and subsequent proof aggregation agree on the exact edge.
+// +link=component://docs/resource.md#关系存储
+func TestEdgeIdentityCollision(t *testing.T) {
+	x := NewIndex(nil)
+	x.GrowEdges(2)
+	a := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Path: "a", Confidence: Constrained, Basis: "name"}
+	b := a
+	b.Target = DocumentRef("c")
+	x.Add(a)
+	slot, _, _ := x.edgeSlot(b.identity())
+	x.edgeIDs[slot] = 0 // Force the first probe for b to land on a.
+	if _, ok := x.EdgeID(b); ok {
+		t.Fatal("unregistered edge matched another target")
+	}
+	x.Add(b)
+	b.Confidence, b.Basis = Exact, "binding"
+	x.Add(b)
+	x.Add(b)
+	if id, ok := x.EdgeID(b); !ok || id != 1 || len(x.Edges) != 2 || x.EvidenceCount != 3 ||
+		x.Edges[0].Confidence != Constrained || x.Edges[1].Confidence != Exact {
+		t.Fatalf("collision changed identity or proofs: %+v", x.Edges)
+	}
+}
+
+// +case=Growing a partially populated edge table preserves canonical IDs
+// and reserves only the budget left after merging multiple proofs.
+// +link=component://docs/resource.md#关系存储
+func TestGrowEdges(t *testing.T) {
+	for _, limits := range []Limits{{Relations: 3}, {Evidence: 4}} {
+		x := NewBoundedIndex(nil, limits)
+		e := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Basis: "name", Confidence: Constrained}
+		x.Add(e)
+		e.Basis = "binding"
+		x.Add(e)
+		x.GrowEdges(100)
+		if id, ok := x.EdgeID(e); !ok || id != 0 || cap(x.Edges) != 3 || len(x.Edges) != 1 || len(x.Edges[0].Evidence) != 2 || x.EvidenceCount != 2 || x.Err() != nil {
+			t.Fatalf("limits=%+v id=%d found=%t capacity=%d edges=%+v evidence=%d err=%v", limits, id, ok, cap(x.Edges), x.Edges, x.EvidenceCount, x.Err())
+		}
+		first := &x.Edges[0]
+		x.GrowEdges(1)
+		if first != &x.Edges[0] {
+			t.Fatal("reallocated despite spare capacity")
+		}
 	}
 }

@@ -40,7 +40,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		if err := complete(full); err != nil {
 			t.Fatal(err)
 		}
-		if len(full.Flow) != 3 || len(full.Index.Reaching) != 3 || full.Remaining(2) != 0 {
+		if len(full.Preparation.GuardFlows) != 0 || len(full.Index.Reaching) != 3 || full.Remaining(2) != 0 {
 			t.Fatalf("demand=%v baseline definitions %+v", demand, full.Index.Reaching)
 		}
 		g := ir.NewGraph(scope, ir.Limits{FlowSteps: full.FlowSteps})
@@ -49,7 +49,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		if err := ensureReaching(t.Context(), g, early, 2); err != nil {
 			t.Fatal(err)
 		}
-		if len(g.Flow) != 2 || len(g.Index.Reaching) != 2 || g.Remaining(2) != 1 {
+		if len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || g.Remaining(2) != 1 {
 			t.Fatalf("unexpected partial work %+v", g.Index.Reaching)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -60,7 +60,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		if err := complete(g); err != nil {
 			t.Fatal(err)
 		}
-		if g.FlowSteps != full.FlowSteps || g.Remaining(2) != 0 || !reflect.DeepEqual(g.Index.Reaching, full.Index.Reaching) {
+		if len(g.Preparation.GuardFlows) != 0 || g.FlowSteps != full.FlowSteps || g.Remaining(2) != 0 || !reflect.DeepEqual(g.Index.Reaching, full.Index.Reaching) {
 			t.Fatalf("demand=%v steps %d want %d definitions %+v", demand, g.FlowSteps, full.FlowSteps, g.Index.Reaching)
 		}
 		limited := ir.NewGraph(scope, ir.Limits{FlowSteps: full.FlowSteps - 1})

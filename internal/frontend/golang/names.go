@@ -140,7 +140,7 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 		}
 		bindFunction := func(at Span, symbol, qualifier string) error {
 			site := ir.SourceLocation{Path: name, Span: at}
-			if _, ok := result.Names[site]; ok {
+			if _, ok := result.Resolution.Names[site]; ok {
 				return nil
 			}
 			var refs []Ref

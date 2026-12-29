@@ -51,7 +51,7 @@ Facts + 本轮解析上下文
 extension.Input
     ↓ Compiler 在 ir.Graph 上运行 Pipeline，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
 Semantic IR（ir.Result）
-    ↓ 图后端通过 ir.View 读取结果，依次执行 Selection → Emission
+    ↓ 图后端通过 ir.EmitIndex 读取结果，依次执行 Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
 只读 Graph
@@ -112,7 +112,8 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
 
 - [Frontend](docs/frontend/README.md) 收录通用适配契约和各语言专题。[IR](docs/ir/README.md) 说明共享表示，[Extension](docs/extension/README.md) 说明语言能力。[Compiler](docs/compiler/README.md) 说明 Pipeline 和分析规则。[Backend](docs/backend/README.md) 说明图生成、公共模型和查询。
 
-- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。跨语言的[静态分析边界](docs/static-analysis-limits.md)和[资源引用](docs/resources.md)放在 `docs/` 根目录。
+- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。[构图的资源管理](docs/resource.md)说明中间数据的保留与重算原则。
+- 跨语言专题包括[静态分析边界](docs/static-analysis-limits.md)和[文件资源引用](docs/resources.md)。
 
 - [Verifier](docs/verifier/README.md) 说明验证策略、[语言案例](docs/verifier/cases.md)、[真实项目评测](docs/verifier/corpus.md)和差异归因。
 
@@ -125,9 +126,10 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
   保留有依据的仓内候选、遮蔽和独立实参。适配器不读工作区、不操作图存储。库与平台的资源规则由 `semantics/` 或调用方显式提供。
 - **区分四个选择。** 材料准入决定可用证据，`AnalysisLevel` 决定推导深度，发布策略决定可见实体，预算限制工作量。
   预算超限返回错误。发布节点的裁剪不能代替分析计划，降低分析级别也不能补足缺失材料。
+- **按消费范围管理工作数据。** [pkg/resource](pkg/resource) 约定按需分析与释放。实现时明确最后一个借用者和结果归属，见[计算与释放契约](docs/resource.md#计算与释放契约)。
 - **保持公共模型独立。** 公共值和 Kind 定义在 [pkg](pkg)，根包组合生命周期，`internal` 不依赖根包。
   中间 Kind 在发布前映射到公共词表。AST 与引擎对象留在实现内部。消费者从 Node 和 Relation 读取事实。
-- **区分身份和组织。** `declares`、`encloses`、`contains` 分别表达源码贡献、词法嵌套和成员归属。
+- **区分身份和组织。** [`located_in`](docs/backend/kinds.md#物理归属) 表达直接物理归属。 `declares`、`encloses`、`contains` 分别表达源码贡献、词法嵌套和成员归属。
   Scope 与 Binding 决定可见性。导入导出形式由适配器按语法记录，名称与形式分别传递。Directory 表达路径，Namespace 遵循语言规则。材料用可叠加的 Tags 分类，祖先标签不复制。
 - **保留不确定性。** 源码项有独立身份，缺少目标时不造占位符号。关系身份包含端点、种类和发生位置，与执行顺序及引擎编号无关。
   独立证据取最高档，必要推导链取最低档。Confidence 表达静态证据强度。

@@ -37,7 +37,7 @@ func (m *methodIndex) visitSelectors(ctx context.Context, paths []string, consum
 			seen[at] = true
 			return consume(f, at, name, hints)
 		}
-		for _, i := range m.graph.MemberUses[path] {
+		for _, i := range m.graph.Preparation.MemberUses[path] {
 			ref := f.References[i]
 			receivers := usage(ref.Extension).Receivers
 			if !ref.Member && ref.Receiver != "" {

@@ -48,10 +48,10 @@ func recordDeclarationBases(g *ir.Graph, f ir.Facts) {
 		if id == "" {
 			continue
 		}
-		if g.DeclarationBases == nil {
-			g.DeclarationBases = map[ir.Ref]string{}
+		if g.Preparation.DeclarationBases == nil {
+			g.Preparation.DeclarationBases = map[ir.Ref]string{}
 		}
-		g.DeclarationBases[ir.DeclarationRef(f.Path, h.Owner)] = id
+		g.Preparation.DeclarationBases[ir.DeclarationRef(f.Path, h.Owner)] = id
 	}
 }
 
@@ -64,7 +64,7 @@ func memberLookup(g *ir.Graph, local inference.MemberRule) inference.MemberRule 
 		if err != nil || len(s.Members) != 0 || !t.AllowsMember(name) {
 			return s, err
 		}
-		if id := g.DeclarationBases[t.Symbol.Anchor]; id != "" && len(t.Layers) == 0 {
+		if id := g.Preparation.DeclarationBases[t.Symbol.Anchor]; id != "" && len(t.Layers) == 0 {
 			shape := g.Scope.Resolution.Owner(t.Symbol.Anchor.Path).TypeScriptDeclarations.Types[id]
 			_, method := shape.Methods[name]
 			_, property := shape.Properties[name]

@@ -10,6 +10,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/resource"
 )
 
 // Policy controls graph membership after semantic analysis.
@@ -19,25 +20,40 @@ type Policy struct {
 	IncludeDependencyBridges bool
 }
 
-// Result preserves both membership and effective dependency owners for emission.
-type Result struct {
+var (
+	_ resource.Analyzer = (*Plan)(nil)
+	_ resource.Resource = (*Plan)(nil)
+)
+
+// Plan selects graph members and dependency owners for one view and policy.
+// Emission borrows its results until Release.
+type Plan struct {
+	index  ir.EmitIndex
+	policy Policy
+	limit  int
+
 	Report   pkg.SelectionReport
 	selected selection
 	owners   dependencyOwners
-	policy   Policy
 }
 
-func (r Result) Refs() iter.Seq[ir.Ref]         { return maps.Keys(r.selected) }
-func (r Result) Source(ref ir.Ref) ir.Ref       { return r.owners.source(ref) }
-func (r Result) Permits(kind pkg.NodeKind) bool { return r.policy.Permits(kind) }
+func New(index ir.EmitIndex, policy Policy, limit int) *Plan {
+	return &Plan{index: index, policy: policy, limit: limit}
+}
 
-// Select computes the visible entities and dependency owners for this build.
-func Select(ctx context.Context, index ir.View, policy Policy, limit int) (Result, error) {
+func (p *Plan) Refs() iter.Seq[ir.Ref]         { return maps.Keys(p.selected) }
+func (p *Plan) Source(ref ir.Ref) ir.Ref       { return p.owners.source(ref) }
+func (p *Plan) Permits(kind pkg.NodeKind) bool { return p.policy.Permits(kind) }
+
+func (p *Plan) Analyze(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || p.selected != nil {
+		return err
+	}
 	started := time.Now()
-	selector := entitySelector{index: index, policy: policy, limit: limit}
+	selector := entitySelector{index: p.index, policy: p.policy, limit: p.limit}
 	selected, err := selector.collect(ctx)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	report := pkg.SelectionReport{Steps: selector.steps, Duration: time.Since(started)}
 	for _, reason := range selected {
@@ -50,7 +66,15 @@ func Select(ctx context.Context, index ir.View, policy Policy, limit int) (Resul
 			report.Context++
 		}
 	}
-	return Result{Report: report, selected: selected, owners: selector.owners, policy: policy}, nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	p.selected, p.owners, p.Report = selected, selector.owners, report
+	return nil
+}
+
+func (p *Plan) Release() {
+	p.selected, p.owners, p.Report = nil, nil, pkg.SelectionReport{}
 }
 
 type selectionReason uint8
@@ -77,7 +101,7 @@ func (owners dependencyOwners) source(ref ir.Ref) ir.Ref {
 // entitySelector selects semantic entities without constructing public Nodes.
 type entitySelector struct {
 	owners       dependencyOwners
-	index        ir.View
+	index        ir.EmitIndex
 	policy       Policy
 	selected     selection
 	steps, limit int
@@ -114,8 +138,7 @@ func (s *entitySelector) collect(ctx context.Context) (selection, error) {
 			continue
 		}
 		reason := coreSelection
-		switch pkg.NodeKind(e.Kind) {
-		case pkg.DocumentNodeKind, pkg.Module, pkg.Package, pkg.Namespace, pkg.Import, pkg.Export, pkg.CallSite, pkg.ReadSite, pkg.WriteSite, pkg.TypeUse, pkg.CaptureSite, pkg.ResourceUse, pkg.DecoratorUse:
+		if kind := pkg.NodeKind(e.Kind); !kind.IsDeclaration() || kind.IsOrganization() {
 			reason = contextSelection
 		}
 		s.selected[ref] = reason

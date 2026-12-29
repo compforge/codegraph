@@ -129,8 +129,8 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 }
 
 func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
-	c.ctx, c.index = ctx, g.Index
 	index := g.Index
+	c.init(ctx, index)
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err

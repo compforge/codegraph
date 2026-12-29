@@ -26,9 +26,6 @@ func TestExceptionReachingDefinitions(t *testing.T) {
 	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{a, region, after}}}}
 	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
 	paths := []string{"src"}
-	if err := Lower(t.Context(), g, paths, 100); err != nil {
-		t.Fatal(err)
-	}
 	if err := FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +65,6 @@ func TestNormalCleanupSnapshot(t *testing.T) {
 		scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
 		g := ir.NewGraph(scope, ir.Limits{})
 		paths := []string{"src"}
-		if err := Lower(t.Context(), g, paths, 10); err != nil {
-			t.Fatal(err)
-		}
 		want := 2
 		if jump == nil {
 			want++
@@ -112,9 +106,6 @@ func TestSharedReadSnapshots(t *testing.T) {
 		g := ir.NewGraph(scope, ir.Limits{})
 		g.Plan.DemandDriven = demand
 		paths := []string{"src"}
-		if err := Lower(t.Context(), g, paths, 3); err != nil {
-			t.Fatal(err)
-		}
 		if err := FindReachingDefinitions(t.Context(), g, paths, 2); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Index.Reaching) != 0 {
 			t.Fatalf("partial snapshot with low budget: %v %+v", err, g.Index.Reaching)
 		}
@@ -153,18 +144,15 @@ func TestCallEffectReaching(t *testing.T) {
 	}
 	g := ir.NewGraph(scope, ir.Limits{})
 	fail := func(string, ir.Span) (ir.FlowAccess, bool, error) { return ir.FlowAccess{}, false, ir.ErrEvidenceLimit }
-	if err := LowerWithEffects(t.Context(), g, paths, 100, fail); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Flow) != 0 {
-		t.Fatal(err, g.Flow)
+	if err := (DefinitionPass{Effect: fail}).Run(t.Context(), g, paths, 100); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Preparation.GuardFlows) != 0 {
+		t.Fatal(err, g.Preparation.GuardFlows)
 	}
 	for _, effect := range []CallEffect{write, nil} {
 		g = ir.NewGraph(scope, ir.Limits{})
-		if err := LowerWithEffects(t.Context(), g, paths, 100, effect); err != nil {
+		if err := (DefinitionPass{Effect: effect}).Run(t.Context(), g, paths, 100); err != nil {
 			t.Fatal(err)
 		}
-		if err := LowerWithEffects(t.Context(), g, paths, 100, fail); err != nil {
-			t.Fatal(err)
-		}
-		if err := FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
+		if err := (DefinitionPass{Effect: fail}).Run(t.Context(), g, paths, 100); err != nil {
 			t.Fatal(err)
 		}
 		catchSites, normalSite := []ir.Span{initial.Span}, initial.Span
@@ -192,17 +180,18 @@ func TestNestedCleanupBudget(t *testing.T) {
 	owner := ir.Span{Start: 3, End: 4}
 	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{}, {Actions: actions, ResultSite: owner}}}
 	scope := ir.NewBuildScope(map[string]ir.Facts{"src": facts})
-	paths := []string{"src"}
+
 	g := ir.NewGraph(scope, ir.Limits{FlowSteps: 25})
 	var limit *ir.LimitError
-	if err := Lower(t.Context(), g, paths, 100); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(g.Flow) != 0 {
-		t.Fatal(err, g.Flow)
+	if _, summaries, err := lower(t.Context(), g, "src", nil); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(summaries) != 0 {
+		t.Fatal(err, summaries)
 	}
 	g = ir.NewGraph(scope, ir.Limits{FlowSteps: 500})
-	if err := Lower(t.Context(), g, paths, 100); err != nil {
+	_, summaries, err := lower(t.Context(), g, "src", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := g.FunctionSummaries["src"][owner].Returns; !slices.Equal(got, []ir.Span{result}) {
+	if got := summaries[owner].Returns; !slices.Equal(got, []ir.Span{result}) {
 		t.Fatal(got)
 	}
 }

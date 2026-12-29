@@ -2,48 +2,49 @@ package codegraph
 
 import "context"
 
-// A level stores one entry per directed edge and kind. Its proofs are IDs
-// in the same publication. Relation locations and Evidence stay in Graph.
-type graphLevel[N, R ~string] struct {
+// Only depends_on groups multiple published relations by endpoint pair.
+// The original edge table owns their locations and evidence.
+type dependencyLevel[N ~string] struct {
 	nodes    map[string]N
-	outgoing map[string]map[directEdge[R]][]string
+	outgoing map[string]map[string][]string
 }
 
-type directEdge[R ~string] struct {
-	target string
-	kind   R
+func newDependencyLevel[N ~string]() dependencyLevel[N] {
+	return dependencyLevel[N]{nodes: make(map[string]N), outgoing: make(map[string]map[string][]string)}
 }
 
-func newLevel[N, R ~string]() graphLevel[N, R] {
-	return graphLevel[N, R]{
-		nodes: make(map[string]N), outgoing: make(map[string]map[directEdge[R]][]string),
-	}
-}
-
-func (l *graphLevel[N, R]) link(source, target string, kind R, id string) {
-	if l.nodes[source] == "" || l.nodes[target] == "" {
+// +spec=Derived dependencies need two distinct published endpoints.
+// +case=component://document_dependencies_test.go
+// +link=component://docs/backend/graph.md
+func (l *dependencyLevel[N]) link(source, target string, ids ...string) {
+	if source == target || l.nodes[source] == "" || l.nodes[target] == "" {
 		return
 	}
 	if l.outgoing[source] == nil {
-		l.outgoing[source] = make(map[directEdge[R]][]string)
+		l.outgoing[source] = make(map[string][]string)
 	}
-	edge := directEdge[R]{target, kind}
-	l.outgoing[source][edge] = append(l.outgoing[source][edge], id)
+	l.outgoing[source][target] = append(l.outgoing[source][target], ids...)
 }
 
 type graphLevels struct {
-	symbols     graphLevel[SymbolKind, SymbolRelationKind]
-	documents   graphLevel[DocumentKind, DocumentRelationKind]
-	directories graphLevel[DirectoryKind, DirectoryRelationKind]
+	symbols     map[string]SymbolKind
+	documents   dependencyLevel[DocumentKind]
+	directories dependencyLevel[DirectoryKind]
 }
 
-// +spec=Document dependencies preserve the original proof and exclude self edges.
-// +case=component://document_dependencies_test.go
-// +link=component://docs/backend/graph.md
-func (l *graphLevels) documentDependency(source, target, id string) {
-	if source != target {
-		l.documents.link(source, target, DocumentDependsOn, id)
+// +spec=Classify a published relation from its kind and both admitted
+// endpoints. Cross-level edges remain queryable without a level.
+// +link=component://docs/backend/graph.md#直接关系如何形成
+func (l *graphLevels) relationLevel(r Relation) string {
+	switch {
+	case isSymbolRelation(r.Kind) && l.symbols[r.Source] != "" && l.symbols[r.Target] != "":
+		return "symbol"
+	case r.Kind == LinksTo && l.documents.nodes[r.Source] != "" && l.documents.nodes[r.Target] != "":
+		return "document"
+	case r.Kind == LocatedIn && l.directories.nodes[r.Source] != "" && l.directories.nodes[r.Target] != "":
+		return "directory"
 	}
+	return ""
 }
 
 func isSymbolRelation(kind RelationKind) bool {
@@ -68,11 +69,10 @@ func documentKind(n Node) DocumentKind {
 // +spec=All three levels use only admitted nodes and relations from this build. A directory edge needs published membership.
 // +link=component://docs/backend/graph.md
 func (g *Graph) buildLevels(ctx context.Context) error {
-	parent := make(map[string]string)
 	l := graphLevels{
-		symbols:     newLevel[SymbolKind, SymbolRelationKind](),
-		documents:   newLevel[DocumentKind, DocumentRelationKind](),
-		directories: newLevel[DirectoryKind, DirectoryRelationKind](),
+		symbols:     make(map[string]SymbolKind),
+		documents:   newDependencyLevel[DocumentKind](),
+		directories: newDependencyLevel[DirectoryKind](),
 	}
 	for id, n := range g.nodes {
 		if err := ctx.Err(); err != nil {
@@ -84,8 +84,8 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 		case DirectoryNodeKind:
 			l.directories.nodes[id] = DirectoryVertex
 		default:
-			if isSymbol(n) {
-				l.symbols.nodes[id] = SymbolKind(n.Kind)
+			if n.IsSymbol() {
+				l.symbols[id] = SymbolKind(n.Kind)
 			}
 		}
 	}
@@ -94,9 +94,6 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			return err
 		}
 		switch r.Kind {
-		case InDirectory:
-			parent[r.Source] = r.Target
-			l.directories.link(r.Source, r.Target, DirectoryInDirectory, id)
 		case Imports:
 			// Only the document's direct module resolution can prove a file
 			// dependency. Item navigation and terminal names are separate facts.
@@ -105,40 +102,29 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			}
 			switch g.nodes[r.Target].Kind {
 			case DocumentNodeKind:
-				l.documentDependency(r.Source, r.Target, id)
+				l.documents.link(r.Source, r.Target, id)
 			case Module, Package:
 				for _, proof := range r.Evidence {
 					if proof.Location != nil {
-						l.documentDependency(r.Source, DocumentID(proof.Location.Path), id)
+						l.documents.link(r.Source, DocumentID(proof.Location.Path), id)
 					}
 				}
 			}
-		case LinksTo:
-			l.documents.link(r.Source, r.Target, DocumentLinksTo, id)
 		default:
-			if isSymbolRelation(r.Kind) {
-				l.symbols.link(r.Source, r.Target, SymbolRelationKind(r.Kind), id)
-			}
 			if !r.Kind.IsDependency() {
 				continue
 			}
-			l.documentDependency(g.documentEndpoint(r.Source), g.documentEndpoint(r.Target), id)
+			l.documents.link(g.documentEndpoint(r.Source), g.documentEndpoint(r.Target), id)
 		}
 	}
-	// Aggregate after all memberships are known. Only code dependencies roll
-	// up; a symlink is a material reference, not a directory dependency.
+	// Only code dependencies roll up to the immediate parent directories.
 	for source, edges := range l.documents.outgoing {
-		a := parent[source]
-		for edge, ids := range edges {
+		parent := g.parents[source]
+		for target, ids := range edges {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			b := parent[edge.target]
-			if edge.kind == DocumentDependsOn && a != b {
-				for _, id := range ids {
-					l.directories.link(a, b, DirectoryDependsOn, id)
-				}
-			}
+			l.directories.link(parent, g.parents[target], ids...)
 		}
 	}
 	if err := ctx.Err(); err != nil {

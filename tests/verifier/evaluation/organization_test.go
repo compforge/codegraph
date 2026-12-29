@@ -101,6 +101,9 @@ func compareSemanticRelations(e *evaluation, o *oracle.Snapshot, a observed, nod
 	}
 	found := map[string]bool{}
 	for _, r := range a.Relations {
+		if r.Kind == cg.LocatedIn {
+			continue // Physical paths are independent of language organization.
+		}
 		// This oracle compares declaration-level relations, not source-item projections.
 		if sourceItems[r.Source] {
 			e.Unassessed["source_relation/"+string(r.Kind)]++
@@ -144,9 +147,9 @@ func compareSemanticRelations(e *evaluation, o *oracle.Snapshot, a observed, nod
 				}
 			}
 		}
-		if r.Kind == cg.Calls || r.Kind == cg.References {
+		if r.Kind == cg.Calls || r.Kind == oracle.References {
 			uses := o.Calls
-			if r.Kind == cg.References {
+			if r.Kind == oracle.References {
 				uses = o.References
 			}
 			assessed = uses[at.Key()].Class == "internal"

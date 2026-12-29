@@ -1,6 +1,8 @@
 package ecmascript
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,7 @@ func TestTSFlowCallbackExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{f.Path: f}}, ir.Limits{})
-	if err := lowerValueFlow(t.Context(), g, []string{f.Path}, 100); err != nil {
+	if err := ensureReaching(t.Context(), g, []string{f.Path}, 100); err != nil {
 		t.Fatal(err)
 	}
 	callbacks := f.Values.Syntax.(*valueSyntax).callbackBodies
@@ -26,7 +28,7 @@ func TestTSFlowCallbackExits(t *testing.T) {
 		t.Fatal(callbacks)
 	}
 	for _, name := range callbacks {
-		exits := g.FunctionSummaries[f.Path][name]
+		exits := g.Resolution.FunctionSummaries[f.Path][name]
 		if exits.MayOmitValue || len(exits.Returns) != 1 || src[exits.Returns[0].Start:exits.Returns[0].End] != "second()" {
 			t.Fatal(exits)
 		}
@@ -67,9 +69,6 @@ func TestTSFlowUpdate(t *testing.T) {
 	}
 	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{path: f}}, ir.Limits{})
 	paths := []string{path}
-	if err := flow.Lower(t.Context(), g, paths, 100); err != nil {
-		t.Fatal(err)
-	}
 	if err := flow.FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +76,51 @@ func TestTSFlowUpdate(t *testing.T) {
 	sites := g.ValueSources(ir.SourceLocation{Path: path, Span: Span{Start: start, End: start + 1}})
 	if len(sites) != 2 || src[sites[0].Start:sites[0].End] != "a" || src[sites[1].Start:sites[1].End] != "b" {
 		t.Fatalf("loop operands %v", sites)
+	}
+}
+
+// +case=Setter indexing can fail after write analysis succeeds. Retrying
+// the request must report the exhausted budget again, never a cache hit.
+// +link=component://docs/resource.md#计算与释放契约
+func TestReceiverAnalysisLifetime(t *testing.T) {
+	syntax := &valueSyntax{calls: []Span{{End: 1}, {Start: 2, End: 3}}}
+	v := &ir.ValueFlow{Syntax: syntax}
+	scope := ir.NewBuildScope(map[string]ir.Facts{"a.ts": {Values: v}})
+	flowFor := func(budget int) *receiverAnalysis {
+		return &receiverAnalysis{graph: ir.NewGraph(scope, ir.Limits{FlowSteps: budget}), path: "a.ts", syntax: syntax, values: v}
+	}
+	p := flowFor(1)
+	for range 2 {
+		var limit *ir.LimitError
+		if err := p.Analyze(t.Context()); !errors.As(err, &limit) || p.writes != nil || p.setters != nil || p.uncertain != nil {
+			t.Fatal("incomplete setter analysis", err)
+		}
+	}
+	p = flowFor(0)
+	for range 2 {
+		before := p.graph.FlowSteps
+		first, end := context.WithCancel(t.Context())
+		err := p.Analyze(first)
+		end()
+		if err != nil || p.writes == nil || p.setters == nil {
+			t.Fatal("missing analysis", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := p.Analyze(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if err := p.Analyze(t.Context()); err != nil || p.graph.FlowSteps-before != len(syntax.calls) {
+			t.Fatal("unexpected work", err, p.graph.FlowSteps)
+		}
+		run := receiverFlow{receiverAnalysis: p, ctx: t.Context()}
+		if _, err := run.reader().CopiedField("a.ts", Span{End: 1}, "x", Span{End: 2}); err != nil {
+			t.Fatal("cached writes retained the first context", err)
+		}
+		p.Release()
+		p.Release()
+		if p.writes != nil || p.setters != nil || p.uncertain != nil {
+			t.Fatal("retained receiver data")
+		}
 	}
 }

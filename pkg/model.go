@@ -12,8 +12,7 @@ const (
 	DocumentNodeKind NodeKind = "Document"
 	// DirectoryNodeKind represents an ancestor path of supplied documents.
 	DirectoryNodeKind NodeKind = "Directory"
-	// Deprecated: use a concrete occurrence kind. Builders no longer emit Reference.
-	Reference NodeKind = "Reference"
+
 	Import    NodeKind = "Import"
 	Export    NodeKind = "Export"
 	Struct    NodeKind = "Struct"
@@ -133,9 +132,9 @@ type ModuleBinding struct {
 type RelationKind string
 
 const (
-	// InDirectory connects a Document or Directory to its direct parent Directory.
-	// It is path structure, independent of language namespace membership.
-	InDirectory RelationKind = "in_directory"
+	// LocatedIn points from a symbol to its source document or from a
+	// document or directory to its direct parent directory.
+	LocatedIn RelationKind = "located_in"
 	// DependsOn is the aggregated dependency between documents or directories in Cypher.
 	DependsOn RelationKind = "depends_on"
 	// InNamespace connects a Document to its language-defined organization root.
@@ -146,11 +145,13 @@ const (
 	Encloses RelationKind = "encloses"
 	// Contains records semantic membership, including cross-file owners.
 	Contains RelationKind = "contains"
+
+	// Declares records each source contribution, including those to
+	// organizations with no unique physical location.
 	Declares RelationKind = "declares"
-	Imports  RelationKind = "imports"
-	Calls    RelationKind = "calls"
-	// Deprecated: use a concrete semantic dependency kind. Builders never emit References.
-	References RelationKind = "references"
+
+	Imports    RelationKind = "imports"
+	Calls      RelationKind = "calls"
 	Extends    RelationKind = "extends"
 	Implements RelationKind = "implements"
 	// Overrides connects a derived method to the base method it replaces.

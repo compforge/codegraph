@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -19,7 +20,8 @@ type Graph struct {
 	snapshot       string
 	levels         graphLevels
 	nodes          map[string]Node
-	relations      map[string]Relation
+	relations      emission.EdgeTable // Excludes located_in, held by parents.
+	parents        map[string]string
 	report         BuildReport
 	limits         graphstore.Limits
 	timeout        time.Duration
@@ -41,10 +43,27 @@ func (g *Graph) Nodes() []Node {
 	return out
 }
 
+// +spec=Reconstruct physical facts from the published endpoints alone.
+// The returned proof is owned by the caller.
+// +link=component://docs/resource.md#关系存储
+func (g *Graph) locatedIn(child, parent string) Relation {
+	basis := "document_path"
+	if g.nodes[parent].Kind == DocumentNodeKind {
+		basis = "declaration_location"
+	}
+	return Relation{
+		ID: emission.Identity(child, parent, LocatedIn), Source: child, Target: parent,
+		Kind: LocatedIn, Confidence: Exact, Evidence: []Evidence{{Basis: basis, Confidence: Exact}},
+	}
+}
+
 func (g *Graph) Relations() []Relation {
-	out := make([]Relation, 0, len(g.relations))
-	for _, r := range g.relations {
-		out = append(out, cloneRelation(r))
+	out := make([]Relation, 0, len(g.relations)+len(g.parents))
+	for child, parent := range g.parents {
+		out = append(out, g.locatedIn(child, parent))
+	}
+	for id, edge := range g.relations {
+		out = append(out, cloneRelation(edge.Relation(id)))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
@@ -52,10 +71,6 @@ func (g *Graph) Relations() []Relation {
 
 func (g *Graph) Report() BuildReport {
 	return cloneReport(g.report)
-}
-
-func isSymbol(n Node) bool {
-	return n.Location != nil && n.Kind != DocumentNodeKind && !n.Kind.IsOccurrence() && n.Kind != Import && n.Kind != Export
 }
 
 // Find returns declaration nodes in source order. An empty kind matches every
@@ -66,7 +81,7 @@ func isSymbol(n Node) bool {
 func (g *Graph) Find(path string, kind NodeKind, qualifiedName string) []Node {
 	out := make([]Node, 0)
 	for _, node := range g.nodes {
-		if !isSymbol(node) || node.Location.Path != path {
+		if !node.IsSymbol() || node.Location.Path != path {
 			continue
 		}
 		if kind != "" && node.Kind != kind {
@@ -112,14 +127,27 @@ func matchesRelation(k RelationKind, kinds []RelationKind) bool {
 
 func (g *Graph) adjacent(id string, incoming bool, kinds ...RelationKind) []Relation {
 	var relations []Relation
-	for _, relation := range g.relations {
-		if incoming && relation.Target != id || !incoming && relation.Source != id {
-			continue
+	if matchesRelation(LocatedIn, kinds) {
+		if incoming {
+			for child, parent := range g.parents {
+				if parent == id {
+					relations = append(relations, g.locatedIn(child, parent))
+				}
+			}
+		} else if parent, ok := g.parents[id]; ok {
+			relations = append(relations, g.locatedIn(id, parent))
 		}
-		if !matchesRelation(relation.Kind, kinds) {
-			continue
+	}
+	if len(kinds) != 1 || kinds[0] != LocatedIn {
+		for edgeID, relation := range g.relations {
+			if incoming && relation.Target != id || !incoming && relation.Source != id {
+				continue
+			}
+			if !matchesRelation(relation.Kind, kinds) {
+				continue
+			}
+			relations = append(relations, cloneRelation(relation.Relation(edgeID)))
 		}
-		relations = append(relations, cloneRelation(relation))
 	}
 	sort.Slice(relations, func(i, j int) bool {
 		if relations[i].Location.Path != relations[j].Location.Path {
@@ -146,7 +174,7 @@ func (g *Graph) Query(ctx context.Context, q string, params map[string]any) ([]m
 	// no index, so a later query can retry against the same immutable snapshot.
 	g.storeMu.Lock()
 	if g.store == nil {
-		store, err := g.materialize(ctx, g.nodes, g.relations)
+		store, err := g.materialize(ctx)
 		if err != nil {
 			g.storeMu.Unlock()
 			return nil, err
@@ -178,10 +206,13 @@ func (g *Graph) project(v any) (any, error) {
 	switch v := v.(type) {
 	case graphstore.Entity:
 		if v.Relation {
-			r, ok := g.relations[v.ID]
-			if !ok {
-				r, ok = g.store.dependencies[v.ID]
+			if edge, ok := g.relations[v.ID]; ok {
+				return cloneRelation(edge.Relation(v.ID)), nil
 			}
+			if child, ok := g.store.locationSources[v.ID]; ok {
+				return g.locatedIn(child, g.parents[child]), nil
+			}
+			r, ok := g.store.dependencies[v.ID]
 			if !ok {
 				return nil, fmt.Errorf("unknown relation %s", v.ID)
 			}
@@ -232,9 +263,9 @@ func (g *Graph) project(v any) (any, error) {
 	}
 }
 
-func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relations map[string]Relation) (*queryIndex, error) {
-	s := &queryIndex{Store: graphstore.New(g.limits), dependencies: make(map[string]Relation)}
-	for _, n := range nodes {
+func (g *Graph) materialize(ctx context.Context) (*queryIndex, error) {
+	s := &queryIndex{Store: graphstore.New(g.limits), dependencies: make(map[string]Relation), locationSources: make(map[string]string, len(g.parents))}
+	for _, n := range g.nodes {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -332,9 +363,9 @@ func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relation
 			return nil, err
 		}
 	}
-	for _, r := range relations {
+	add := func(r Relation) error {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		props := map[string]any{"id": r.ID, "kind": string(r.Kind), "source": r.Source, "target": r.Target, "confidence": string(r.Confidence), "bases": evidenceBases(r), "evidenceData": evidenceJSON(r), "path": r.Location.Path, "line": r.Location.Line, "column": r.Location.Column, "startByte": r.Location.StartByte, "endByte": r.Location.EndByte}
 		if r.Kind.IsUse() {
@@ -343,14 +374,24 @@ func (g *Graph) materialize(ctx context.Context, nodes map[string]Node, relation
 		if level := g.levels.relationLevel(r); level != "" {
 			props["level"] = level
 		}
-		if err := s.AddEdge(r.Source, r.Target, string(r.Kind), props); err != nil {
+		return s.AddEdge(r.Source, r.Target, string(r.Kind), props)
+	}
+	for id, edge := range g.relations {
+		if err := add(edge.Relation(id)); err != nil {
 			return nil, err
 		}
 	}
-	if err := indexDependencies(ctx, s, g.levels.documents, relations, "document"); err != nil {
+	for child, parent := range g.parents {
+		r := g.locatedIn(child, parent)
+		if err := add(r); err != nil {
+			return nil, err
+		}
+		s.locationSources[r.ID] = child
+	}
+	if err := indexDependencies(ctx, s, g.levels.documents, g.relations, "document"); err != nil {
 		return nil, err
 	}
-	if err := indexDependencies(ctx, s, g.levels.directories, relations, "directory"); err != nil {
+	if err := indexDependencies(ctx, s, g.levels.directories, g.relations, "directory"); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -371,9 +412,9 @@ func evidenceBases(r Relation) []string {
 func evidenceJSON(r Relation) string { b, _ := json.Marshal(r.Evidence); return string(b) }
 
 // newGraph takes ownership of the completed values; callers must not mutate them.
-func newGraph(ctx context.Context, snapshot string, opts Options, nodes map[string]Node, relations map[string]Relation, report BuildReport) (*Graph, error) {
+func newGraph(ctx context.Context, snapshot string, opts Options, out emission.Output, report BuildReport) (*Graph, error) {
 	g := &Graph{
-		snapshot: snapshot, nodes: nodes, relations: relations, report: report,
+		snapshot: snapshot, nodes: out.Nodes, relations: out.Relations, parents: out.Parents, report: report,
 		limits:  graphstore.Limits{Rows: opts.MaxResultRows, Bytes: opts.MaxResultBytes, Hops: opts.MaxQueryHops},
 		timeout: opts.QueryTimeout,
 	}

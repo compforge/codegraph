@@ -7,58 +7,40 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+// CallEffect supplies a proven store at an invocation site.
+type CallEffect func(path string, site ir.Span) (ir.FlowAccess, bool, error)
+
 // +spec=Every body has independent jump targets. Only reachable exits
 // contribute to a result, and only the module supplies the file exit.
 // +link=component://docs/compiler/analysis.md#结构化控制流
-func Lower(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	return LowerWithEffects(ctx, g, paths, limit, nil)
-}
-
-type CallEffect func(path string, site ir.Span) (ir.FlowAccess, bool, error)
-
-// +spec=A call can supply one proven store. Resolve the effect at
-// invocation and route the store through the same exception edges.
-// +link=component://docs/compiler/analysis.md#属性中的函数值
-func LowerWithEffects(ctx context.Context, g *ir.Graph, paths []string, _ int, effect CallEffect) error {
-	for _, path := range paths {
-		if _, ready := g.Flow[path]; ready {
-			continue
+func lower(ctx context.Context, g *ir.Graph, path string, effect CallEffect) (ir.ControlFlow, map[ir.Span]ir.FunctionSummary, error) {
+	program := g.Scope.Files[path].StructuredFlow
+	b := builder{ctx: ctx, graph: g, path: path, effect: effect}
+	var summaries map[ir.Span]ir.FunctionSummary
+	for i, body := range program {
+		var returns returnExits
+		b.incomplete = false
+		end := b.sequence(b.Entry(), body.Actions, targets{returns: &returns})
+		if b.err != nil {
+			return ir.ControlFlow{}, nil, b.err
 		}
-		program := g.Scope.Files[path].StructuredFlow
-		if len(program) == 0 {
-			continue
+		if i == 0 {
+			b.Exit = end
 		}
-		b := builder{ctx: ctx, graph: g, path: path, effect: effect}
-		var summaries map[ir.Span]ir.FunctionSummary
-		for i, body := range program {
-			var returns returnExits
-			b.incomplete = false
-			end := b.sequence(b.Entry(), body.Actions, targets{returns: &returns})
-			if b.err != nil {
-				return b.err
+		if body.ResultSite.End != 0 && !b.incomplete && len(returns.results) > 0 {
+			if summaries == nil {
+				summaries = map[ir.Span]ir.FunctionSummary{}
 			}
-			if i == 0 {
-				b.Exit = end
-			}
-			if body.ResultSite.End != 0 && !b.incomplete && len(returns.results) > 0 {
-				if summaries == nil {
-					summaries = map[ir.Span]ir.FunctionSummary{}
-				}
-				summaries[body.ResultSite] = ir.FunctionSummary{
-					Async: body.Async, Returns: returns.uniqueResults(),
-					DeclaredResult: body.DeclaredResult, MayOmitValue: end >= 0 || returns.missing,
-				}
+			summaries[body.ResultSite] = ir.FunctionSummary{
+				Async: body.Async, Returns: returns.uniqueResults(),
+				DeclaredResult: body.DeclaredResult, MayOmitValue: end >= 0 || returns.missing,
 			}
 		}
-		if g.Plan.DemandDriven {
-			restrictToConsumers(&b.ControlFlow, g.Scope.Files[path])
-		}
-		if summaries != nil {
-			g.FunctionSummaries[path] = summaries
-		}
-		g.Flow[path] = b.ControlFlow
 	}
-	return ctx.Err()
+	if g.Plan.DemandDriven {
+		restrictToConsumers(&b.ControlFlow, g.Scope.Files[path])
+	}
+	return b.ControlFlow, summaries, ctx.Err()
 }
 
 type builder struct {

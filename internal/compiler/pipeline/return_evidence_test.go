@@ -33,7 +33,7 @@ func TestReturnEvidence(t *testing.T) {
 				if err := step.run(t.Context()); err != nil {
 					t.Fatalf("%s: %v", step.name, err)
 				}
-				if step.name != "inference" && step.name != "control flow" {
+				if step.name != "inference" && step.name != "reaching definitions" {
 					continue
 				}
 				seen++
@@ -44,13 +44,13 @@ func TestReturnEvidence(t *testing.T) {
 				if !ok {
 					continue
 				}
-				exits := c.FunctionSummaries[key.Path][key.Span]
+				exits := c.Resolution.FunctionSummaries[key.Path][key.Span]
 				if len(exits.Returns) != 1 || exits.Returns[0] != want || exits.MayOmitValue || len(value.Inputs) != 1 || value.Inputs[0].Path != key.Path || value.Inputs[0].Span != want || len(value.Types) != 1 || value.Types[0].Symbol.Anchor != ir.DeclarationRef(key.Path, 0) {
 					t.Fatalf("%s: exits %+v, result %+v", step.name, exits, value)
 				}
 			}
 			if seen != 2 {
-				t.Fatal("missing inference or control flow")
+				t.Fatal("missing inference or reaching definitions")
 			}
 		})
 	}

@@ -30,6 +30,7 @@ func TestStructureWithoutAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkResolutionReleased(t, g)
 	if g.Discovery != nil {
 		t.Fatal("allocated discovery inputs at O0")
 	}
@@ -93,7 +94,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	var events []string
 	lookup := func(name string) adapters.Adapter {
 		run := func(id string) extension.Pass {
-			return extension.Pass{Name: id, Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
+			return extension.Pass{Name: id, Run: func(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 				events = append(events, id+":"+name)
 				if len(paths) != 1 || g.Scope.Files[paths[0]].Language != name || len(g.Index.Roots) != 2 {
 					t.Fatal("missing language scope or shared organization")
@@ -102,6 +103,11 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 					g.Index.Add(ir.Edge{Source: owner, Target: member, Kind: "contains", Path: "b.probe", Confidence: "exact", Basis: "receiver_declaration"})
 				}
 				if id == "contracts" {
+					methods := g.Resolution.Hierarchy
+					found, err := methods.Lookup(ctx, []ir.BindingTarget{{Ref: owner, Confidence: ir.Exact}}, "run", func(ir.Ref) bool { return true }, 2)
+					if err != nil || len(found) != 1 || found[0].Ref != member {
+						t.Fatalf("method lookup did not use shared membership: %v %v", found, err)
+					}
 					if got := g.Index.Namespace(owner).Members("run"); !reflect.DeepEqual(got, []ir.Ref{member}) {
 						t.Fatalf("receiver member unavailable: %v", got)
 					}
@@ -148,13 +154,14 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	if len(index.Namespace(ir.DocumentRef("a.probe")).Members("N")) != 0 {
 		t.Fatal("source ownership became semantic containment")
 	}
-	methods := model.Hierarchy
-	found, err := methods.Lookup(context.Background(), []ir.BindingTarget{{Ref: owner, Confidence: ir.Exact}}, "run", func(ir.Ref) bool { return true }, 2)
-	if err != nil || len(found) != 1 || found[0].Ref != member {
-		t.Fatalf("method lookup did not use shared membership: %v %v", found, err)
-	}
 }
 
+type unitState struct{ released bool }
+
+func (s *unitState) Release() { s.released = true }
+
+// +case=Even an interruption before the final adapter pass releases unit state.
+// +link=component://docs/resource.md#计算与释放契约
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
@@ -176,6 +183,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				cancel()
 				expected = context.Canceled
 			}
+			state := &unitState{}
 			lookup := func(string) adapters.Adapter {
 				fail := []extension.Pass{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
 				pipeline := map[string]extension.Pipeline{
@@ -184,6 +192,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					"bind":    {Bind: fail},
 					"calls":   {PrepareCalls: fail},
 				}[id]
+				pipeline.State = state
 				return adapters.Adapter{
 					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
 						if id == "organize" {
@@ -195,6 +204,9 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				}
 			}
 			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
+			if !state.released {
+				t.Fatal("failed compilation retained adapter state")
+			}
 			if id == "bind" && (err == nil || !strings.Contains(err.Error(), "binding and inference: probe step: probe: adapter failed")) {
 				t.Fatalf("missing phase, pass or language context: %v", err)
 			}
@@ -353,17 +365,75 @@ func TestCallOperationComposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(g.CallInputs.Plans) != 1 || !reflect.DeepEqual(g.CallInputs.Plans[0].Operations, input.Units[0].Pipeline.Calls) {
-		t.Fatalf("call plans=%v", g.CallInputs.Plans)
+	if len(g.Resolution.Inputs.Plans) != 1 || !reflect.DeepEqual(g.Resolution.Inputs.Plans[0].Operations, input.Units[0].Pipeline.Calls) {
+		t.Fatalf("call plans=%v", g.Resolution.Inputs.Plans)
 	}
 	if err := Finish(t.Context(), g, config.Limits); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(g.CallInputs, ir.CallInputs{}) {
+	if !reflect.DeepEqual(g.Resolution.Inputs, ir.CallInputs{}) {
 		t.Fatal("retained call inputs")
 	}
 	input.Units[0].Pipeline.Calls = []ir.CallOperation{ir.BindArguments}
 	if _, err := config.Begin(t.Context(), input); err == nil || !strings.Contains(err.Error(), "fixture") {
 		t.Fatalf("invalid plan error=%v", err)
+	}
+}
+
+// +case=The checkpoint needs value flow. Discovery only needs the resolved
+// calls. Cancellation also releases the working copy and preserves the input.
+// +link=component://docs/resource.md#计算与释放契约
+func TestCallResolutionLifetime(t *testing.T) {
+	const path = "app.ts"
+	for _, canceled := range []bool{false, true} {
+		c := startProgram(t, map[string]string{path: "function save() {} function run() { const f = save; f() }"})
+		original := c.Scope.Files
+		values := original[path].Values
+		if err := c.run(t.Context(), c.preparationPhases()); err != nil {
+			t.Fatal(err)
+		}
+		c.FinishPreparation()
+		if !reflect.DeepEqual(c.Preparation, ir.Preparation{}) || len(c.Resolution.Inputs.Plans) == 0 {
+			t.Fatal("invalid state at checkpoint")
+		}
+		if values == nil || c.Scope.Files[path].Values == nil || len(c.Index.Reaching) == 0 {
+			t.Fatal("missing value flow or reaching definitions before resolution")
+		}
+		phases := c.resolutionPhases()
+		ctx, cancel := context.WithCancel(t.Context())
+		if canceled {
+			cancel()
+		}
+		err := c.run(ctx, phases[:1])
+		cancel()
+		var want error
+		if canceled {
+			want = context.Canceled
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("resolution returned %v, want %v", err, want)
+		}
+		checkResolutionReleased(t, c.Graph)
+		c.Resolution.Release()
+		if original[path].Values != values || len(values.Values) == 0 {
+			t.Fatal("released the caller's extraction facts")
+		}
+		if !canceled {
+			if err := c.run(t.Context(), phases[1:]); err != nil || len(c.Uses[path]) == 0 {
+				t.Fatal("dependency discovery lost resolved calls", err)
+			}
+		}
+	}
+}
+
+func checkResolutionReleased(t *testing.T, g *ir.Graph) {
+	t.Helper()
+	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Index.Reaching != nil {
+		t.Fatal("retained call resolution state")
+	}
+	for path, file := range g.Scope.Files {
+		if file.Values != nil || g.Index.Files[path].Values != nil {
+			t.Fatalf("%s retained value flow", path)
+		}
 	}
 }

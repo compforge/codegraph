@@ -31,16 +31,16 @@ export function run() { read().save() }`
 		case "signatures":
 			t.Fatal("unexpected eager signature pass")
 		case "names":
-			if _, ok := c.Values.Lookup(result); ok || len(c.Signatures) != 0 || len(c.Calls) != 0 {
+			if _, ok := c.Values.Lookup(result); ok || len(c.Preparation.Signatures) != 0 || len(c.Calls) != 0 {
 				t.Fatal("premature query evaluation")
 			}
 		case "inference":
-			for id := range c.Signatures {
+			for id := range c.Preparation.Signatures {
 				if id.Path == "api.ts" && c.Scope.Files[id.Path].Declarations[id.Declaration].Name == "read" {
 					ref = id
 				}
 			}
-			sig := c.Signatures[ref]
+			sig := c.Preparation.Signatures[ref]
 			if len(sig.Results) != 1 || sig.Results[0].Expression == nil || sig.Results[0].Expression.Operator != ir.ReturnType {
 				t.Fatalf("signature: %+v", sig)
 			}
@@ -67,7 +67,7 @@ export function run() { read().save() }`
 				t.Fatalf("result: %+v, inputs: %+v", ts, value.Inputs)
 			}
 			checkSourceMember(t, c, "app.ts", start+len("read()."), "model.ts", "Row", "save")
-			if len(c.Calls) != 0 || c.Signatures[ref].Results[0].Expression == nil {
+			if len(c.Calls) != 0 || c.Preparation.Signatures[ref].Results[0].Expression == nil {
 				t.Fatal("query changed dispatch or signature")
 			}
 		case "dispatch":

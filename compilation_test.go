@@ -100,11 +100,11 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	}
 	var previous SelectionReport
 	for i := 0; i < 10; i++ {
-		selected, err := selection.Select(ctx, index, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
-		if err != nil {
+		selected := selection.New(index.EmitIndex, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
+		if err := selected.Analyze(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
+		if _, err := emission.Emit(ctx, index.EmitIndex, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
 			t.Fatal(err)
 		}
 		for ref, entity := range entities {
@@ -116,6 +116,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 			t.Fatal("publication mutated semantics")
 		}
 		current := SelectionReport{Steps: selected.Report.Steps}
+		selected.Release()
 		if i > 0 && current != previous {
 			t.Fatal("selection work depends on map traversal order")
 		}
@@ -172,11 +173,12 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				query := inspect.At(index, path, offset)
 				*query[0].Direct = ir.Ref{}
 				query[0].Bindings[0].Target = ir.Ref{}
-				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
-				if err != nil {
+				selected := selection.New(index.EmitIndex, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
+				if err := selected.Analyze(ctx); err != nil {
 					t.Fatal(err)
 				}
-				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
+				out, err := emission.Emit(ctx, index.EmitIndex, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
+				selected.Release()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -184,8 +186,8 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !reflect.DeepEqual(out.Nodes, want.nodes) || !reflect.DeepEqual(out.Relations, want.relations) || out.References != report.Publication.References {
-					t.Fatalf("round %d differs from a fresh build: %d nodes, %d relations, %d references", round, len(out.Nodes), len(out.Relations), out.References)
+				if !reflect.DeepEqual(out.Nodes, want.nodes) || !reflect.DeepEqual(out.Relations, want.relations) || !reflect.DeepEqual(out.Parents, want.parents) || out.References != report.Publication.References {
+					t.Fatalf("round %d differs from a fresh build: %d nodes, %d relations, %d references", round, len(out.Nodes), out.RelationCount(), out.References)
 				}
 				if round == 0 {
 					for _, n := range out.Nodes {
@@ -636,7 +638,7 @@ func TestSupplementCapacity(t *testing.T) {
 }
 
 // +case=Both dependency and navigation IDs use the final published
-// endpoints. Directory membership has no occurrence coordinates.
+// endpoints. Physical location has no occurrence coordinates.
 // +link=component://docs/build.md#统一发布三层图
 func TestPublishedRelationIDs(t *testing.T) {
 	seen := map[RelationKind]bool{}
@@ -645,7 +647,7 @@ func TestPublishedRelationIDs(t *testing.T) {
 		switch r.Kind {
 		case Calls, BindsTo:
 			want = emission.Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
-		case InDirectory:
+		case LocatedIn:
 			want = emission.Identity(r.Source, r.Target, r.Kind)
 		default:
 			continue
@@ -655,7 +657,7 @@ func TestPublishedRelationIDs(t *testing.T) {
 		}
 		seen[r.Kind] = true
 	}
-	if !seen[Calls] || !seen[BindsTo] || !seen[InDirectory] {
+	if !seen[Calls] || !seen[BindsTo] || !seen[LocatedIn] {
 		t.Fatalf("missing relation coverage: %v", seen)
 	}
 }
@@ -669,5 +671,9 @@ func compileView(t *testing.T, config pipeline.Config, input extension.Input) ir
 	if err := pipeline.Finish(t.Context(), g, config.Limits); err != nil {
 		t.Fatal(err)
 	}
-	return g.View()
+	v, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

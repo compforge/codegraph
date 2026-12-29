@@ -38,6 +38,10 @@ type checker struct {
 	methodSets      map[types.Type]*types.MethodSet
 }
 
+func (c *checker) Release() {
+	*c = checker{}
+}
+
 type mergedMethod struct {
 	methods  []*types.Func
 	conflict bool
@@ -71,8 +75,12 @@ type packageView struct {
 	tests bool
 }
 
-func newChecker() *checker {
-	return &checker{
+// Receiver binding is the first pass that needs SDK data.
+// +link=component://docs/resource.md#计算与释放契约
+func (c *checker) init(ctx context.Context, index *ir.Index) {
+	*c = checker{
+		ctx:             ctx,
+		index:           index,
 		fset:            token.NewFileSet(),
 		files:           map[string]*ast.File{},
 		decls:           map[token.Pos]Ref{},

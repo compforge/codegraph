@@ -235,14 +235,14 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 	var bridge func(string, []Relation) error
 	bridge = func(start string, proof []Relation) error {
 		current := proof[len(proof)-1].Target
-		if g.levels.symbols.nodes[current] == "" {
+		if g.levels.symbols[current] == "" {
 			return nil
 		}
 		for _, id := range next[current] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			r := g.relations[id]
+			r := g.relations[id].Relation(id)
 			target := g.documentEndpoint(r.Target)
 			if seeds[target] {
 				if target == start {
@@ -272,11 +272,8 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for edge, ids := range edges {
-			if edge.kind != DocumentDependsOn {
-				continue
-			}
-			seed, candidate := source, edge.target
+		for target, ids := range edges {
+			seed, candidate := source, target
 			if expand.Policy == DirectDependents {
 				seed, candidate = candidate, seed
 			}
@@ -287,7 +284,7 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				r := g.relations[id]
+				r := g.relations[id].Relation(id)
 				if !accepts(r.Kind) {
 					continue
 				}

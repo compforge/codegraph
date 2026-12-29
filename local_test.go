@@ -101,7 +101,7 @@ func TestLocalSeedsAndGaps(t *testing.T) {
 			t.Fatalf("seeds: %+v %v", r, err)
 		}
 	}
-	for _, opts := range []DocumentExpansion{{Policy: "invalid"}, {Policy: BetweenSeeds, MaxAdded: -1}, {Policy: DirectDependents, MaxHops: 2}, {Policy: BetweenSeeds, SourceKinds: []RelationKind{InDirectory}}} {
+	for _, opts := range []DocumentExpansion{{Policy: "invalid"}, {Policy: BetweenSeeds, MaxAdded: -1}, {Policy: DirectDependents, MaxHops: 2}, {Policy: BetweenSeeds, SourceKinds: []RelationKind{LocatedIn}}} {
 		if g, _, err := BuildLocal(t.Context(), "scope", seeds, opts, Options{}); err == nil || g != nil {
 			t.Fatal("invalid strategy accepted", opts)
 		}

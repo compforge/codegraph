@@ -166,7 +166,7 @@ func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+	if err := h.Metadata.checkInput(ctx, reader, g.Index); err != nil {
 		t.Fatal(err)
 	}
 	return h, g
@@ -204,7 +204,11 @@ func TestCheckpointRefinement(t *testing.T) {
 				t.Fatalf("%s roles %v, want remote=%v and Item=type", level, seen, want)
 			}
 		}
-		check(g.View(), 0)
+		v, err := g.View(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(v, 0)
 		s, err := ResumeSemanticIR(t.Context(), bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
@@ -243,7 +247,7 @@ export function run(s:string) {
 		if len(g.Calls[main]) != 3 || g.Calls[main][0].Callee == nil || g.Calls[main][0].Callee.Reason != "import_target_unknown" {
 			t.Fatalf("%s: missing callee binding: %+v", level, g.Calls[main])
 		}
-		if g.Scope.Resolution.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || len(g.ParameterInputs) > 0 {
+		if g.Scope.Resolution.External != nil || f.Lexical != nil || f.Values == nil || f.Values.Syntax != nil || g.Index.BoundImports != nil || len(g.Resolution.ParameterInputs) > 0 {
 			t.Fatal("invalid call resolution inputs")
 		}
 		for _, site := range g.Calls[main] {
@@ -308,8 +312,8 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		}
 		steps := report.Analysis.FlowSteps
 		h, g := decodeDiscovery(t, writeCheckpoint(t, "call", docs, opts))
-		if len(g.CallInputs.Plans) != 1 || !slices.Equal(g.CallInputs.Plans[0].Operations, []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks}) || len(g.ParameterInputs) != 0 || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
-			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.CallInputs.Plans, g.FlowSteps, steps)
+		if len(g.Resolution.Inputs.Plans) != 1 || !slices.Equal(g.Resolution.Inputs.Plans[0].Operations, []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks}) || len(g.Resolution.ParameterInputs) != 0 || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
+			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.Resolution.Inputs.Plans, g.FlowSteps, steps)
 		}
 		for path, sites := range g.Calls {
 			if len(sites[0].Targets) != 0 || sites[0].Gap != "" {

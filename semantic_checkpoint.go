@@ -32,11 +32,12 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 	if b.opts.Level == O0 {
 		return fmt.Errorf("semantic checkpoint requires O1 or O2")
 	}
+	h := checkpointHeader{Level: b.opts.Level, Limits: b.opts.Resources.Analysis}
 	pending, err := b.beginDocuments(ctx, documents)
 	if err != nil {
 		return err
 	}
-	h := checkpointHeader{Metadata: pending.input.header(), Level: b.opts.Level, Limits: b.opts.Resources.Analysis}
+	h.Metadata = pending.input.header()
 	return writeArtifact(ctx, w, checkpointMagic, h, pending.graph.EncodeCheckpoint)
 }
 
@@ -61,7 +62,7 @@ func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode semantic checkpoint: %w", err)
 	}
-	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+	if err := h.Metadata.checkInput(ctx, reader, g.Index); err != nil {
 		return nil, err
 	}
 	a := h.Metadata.Input.Report.Analysis

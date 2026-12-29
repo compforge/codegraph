@@ -16,7 +16,7 @@ Document → Frontend → ir.Facts
                 │                 ↕ 本轮 Extension
                 │            Frontend 的语言规则和 SDK
                 ↓
-            ir.Result → ir.View → Backend → Symbol → Document → Directory
+            ir.Result → ir.EmitIndex → Backend → Symbol → Document → Directory
 ```
 
 ## 分析深度与资源
@@ -25,7 +25,7 @@ Document → Frontend → ir.Facts
 ResourcePolicy.Resolve() 返回填入有限默认值后的独立副本，便于调用方将实际用量与上限一起展示。
 并发只控制文档提取，默认取 GOMAXPROCS 和 4 的较小值。材料上限和查询限制分别作用于输入和查询阶段。
 预算不足时返回包含阶段、资源名、用量和上限的 BuildBudgetError，Engine 不会调低 Level 或截断后发布。
-各项计量口径见[构建预算](build.md#构建预算)。
+各项计量口径见[构建预算](build.md#构建预算)。如何安排中间数据的生成、释放和重算，见[构图的资源管理](resource.md)。
 
 ## 为什么 Frontend 在编译期间仍要参与分析
 

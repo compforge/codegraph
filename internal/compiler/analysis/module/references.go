@@ -11,7 +11,7 @@ import (
 func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		for _, i := range g.MemberUses[path] {
+		for _, i := range g.Preparation.MemberUses[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -23,7 +23,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 			selected := g.Selections[at]
 			switch ref.UseKind() {
 			case ir.NameUse, pkg.Reads, pkg.Writes, ir.ReadWriteUse, ir.CallTargetUse:
-				if declaration, ok := g.PropertyReferences[at]; ok {
+				if declaration, ok := g.Preparation.PropertyReferences[at]; ok {
 					// Keep demanded literal keys as declarations even when
 					// only the shared field is a reference target.
 					if selected.ProjectedOperand {
@@ -52,7 +52,7 @@ func (r Rules) References(ctx context.Context, g *ir.Graph, paths []string, limi
 				if len(b.Targets) > 1 && len(b.Targets) > len(use.Members) {
 					b.Targets = g.Index.UniqueBindingTargets(b.Targets)
 				}
-			} else if g.DynamicReceivers[at] {
+			} else if g.Preparation.DynamicReceivers[at] {
 				b.Reason = "dynamic_receiver"
 			}
 			if err := g.Bind(f, i, b, limit); err != nil {

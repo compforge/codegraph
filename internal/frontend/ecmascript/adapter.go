@@ -110,22 +110,19 @@ func Pipeline() extension.Pipeline {
 			{Name: "references", Run: rules.References},
 		},
 		PrepareCalls: []extension.Pass{
-			{Name: "control flow", Run: lowerValueFlow},
-			{Name: "reaching definitions", Run: flow.FindReachingDefinitions},
+			{Name: "reaching definitions", Run: ensureReaching},
 			{Name: "receiver operands", Run: rules.PrepareCalls},
 		},
 		Calls: []ir.CallOperation{ir.ResolveMutableMembers, ir.BindArguments, ir.DispatchValues},
 	}
 }
 
-// +spec=Only requests for runtime operands need definitions before reference
-// binding. The regular call passes complete the other files once per graph.
+// +spec=Receiver queries can request return summaries and definitions
+// early. Call preparation solves only the remaining files.
 // +link=component://docs/compiler/pipeline.md#编译顺序
 func ensureReaching(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	if err := lowerValueFlow(ctx, g, paths, limit); err != nil {
-		return err
-	}
-	return flow.FindReachingDefinitions(ctx, g, paths, limit)
+	pass := flow.DefinitionPass{Effect: setterEffect(g), Refine: refineCaptures}
+	return pass.Run(ctx, g, paths, limit)
 }
 
 func inferMembers(rules module.Rules) extension.PassFunc {
