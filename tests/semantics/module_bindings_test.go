@@ -120,7 +120,7 @@ func TestModuleBindingCandidatesCyclesAndIncremental(t *testing.T) {
 	if err != nil || !hasDiagnostic(report, "unresolved_import_binding") {
 		t.Fatal(report, err)
 	}
-	limited, err := codegraph.NewBuilder("budget", codegraph.Options{MaxRelations: 4})
+	limited, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 4}})
 	if err != nil {
 		t.Fatal(err)
 	}

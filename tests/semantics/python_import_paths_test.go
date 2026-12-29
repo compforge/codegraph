@@ -118,7 +118,7 @@ func TestPythonPackageLayoutStubsAndRelativeImports(t *testing.T) {
 
 func TestPythonPackageLayoutBudgetIsAtomic(t *testing.T) {
 	ctx := context.Background()
-	g, err := codegraph.NewBuilder("budget", codegraph.Options{MaxRelations: 1})
+	g, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

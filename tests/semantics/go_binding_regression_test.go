@@ -214,7 +214,7 @@ func TestGoCompositeKeyRelationBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limited, err := codegraph.NewBuilder("limited-keys", codegraph.Options{MaxRelations: len(complete.Relations()) - 1})
+	limited, err := codegraph.NewBuilder("limited-keys", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(complete.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

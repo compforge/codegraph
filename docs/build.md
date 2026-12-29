@@ -285,6 +285,10 @@ fmt.Println(g.Snapshot(), report.Diagnostics)
 后台构建自行解析和发布，不依赖 Wait 触发。构建期间通过 Builder.Result 查询上一已发布批次；后续提交可能与等待中的
 工作共享一次发布。GetDocument 对未提交 ID 返回 ErrDocumentNotFound。
 
+提取任务只保存编译所需的原始 IR。单纯调用 Build 或 AddDocuments 时，无需为每份文档构造公开的 Facts。
+调用者等待 AddDocument 或 GetDocument 返回的任务时才生成独立的 Facts，重复等待复用同一份提取结果。
+修改一次返回的声明或源码位置不会影响后续读取和后台发布。
+
 补充依赖后可以再次提交并等待，关系会基于全部已加载材料重新解析。
 before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnapshotChanged。
 
@@ -299,7 +303,7 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 - 预算失败、快照冲突及构建取消阻止整个失败批次发布；查询错误不返回部分行。
 - Options 为材料、分析、发布及查询分别提供有限预算；MaxEvidence 与 MaxRelations 分别限制公开证据及关系发生数。
 - 用 `errors.Is(err, ErrBuildBudget)` 判断构建预算失败。分析、实体选择、目录结构和源码使用节点发布阶段返回 `*BuildBudgetError`，可用 `errors.As` 读取 `Stage`、`Resource`（对应发布额度或 Analysis 中的资源）、`Used`、`Adding` 和 `Limit`，无需解析错误文本；其他阶段可能只提供错误类别。
-- ExtractionOptions.Concurrency 限制共享 Extractor 的提取并发；Builder 的材料提交接口使用 Options.BuildConcurrency。
+- ExtractionOptions.Concurrency 限制共享 Extractor 的提取并发；Builder 的材料提交接口使用 Options.Resources.Concurrency。
 
 配置字段及默认值见 [Options](../builder.go)。材料接纳与内存所有权见 [Document 契约](document.md)。
 
@@ -368,7 +372,7 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
 `AnalysisAdmission()` 在装配前选择实体，省略的 occurrence 不再消耗发布额度。
-`Options.Analysis` 独立限制本轮计划的工作量，超过上限时构建失败，保留上一次发布的结果。
+`Options.Resources.Analysis` 独立限制本轮计划的工作量，超过上限时构建失败，保留上一次发布的结果。
 同一 Builder 再次构建时，沿用上一次成功构建的 IR 关系数和发布的节点、关系数估算初始容量。
 每轮重新绑定全部材料，各项预算按当轮实际工作量和发布数量独立计算。
 即使使用 `O0`，提取到的原始使用记录仍占用 `RawUses` 额度。此时 `Uses`、`TypeSteps` 和 `FlowSteps` 均为零。
@@ -376,11 +380,13 @@ MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系
 ```go
 opts := codegraph.Options{
     Admission: codegraph.AnalysisAdmission(),
-    MaxNodes: 250000, MaxRelations: 1000000,
-    Analysis: codegraph.AnalysisLimits{
-        Entities: 250000, RawUses: 4000000, Uses: 1000000,
-        Relations: 1000000, Evidence: 2000000,
-        TypeSteps: 4000000, FlowSteps: 4000000, SelectionSteps: 10000000,
+    Resources: codegraph.ResourcePolicy{
+        MaxNodes: 250000, MaxRelations: 1000000,
+        Analysis: codegraph.AnalysisLimits{
+            Entities: 250000, RawUses: 4000000, Uses: 1000000,
+            Relations: 1000000, Evidence: 2000000,
+            TypeSteps: 4000000, FlowSteps: 4000000, SelectionSteps: 10000000,
+        },
     },
 }
 ```

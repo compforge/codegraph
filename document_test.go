@@ -121,7 +121,7 @@ func TestDocumentsRollback(t *testing.T) {
 		{name: "file count", opts: Options{MaxDocuments: 1}, documents: []Document{added}, wantErr: ErrBuildBudget},
 		{name: "file bytes", opts: Options{MaxDocumentBytes: int64(len(seed.Content))}, documents: []Document{added}, wantErr: ErrBuildBudget},
 		{name: "source bytes", opts: Options{MaxSourceBytes: int64(len(seed.Content) + len(added.Content) - 1)}, documents: []Document{added}, wantErr: ErrBuildBudget},
-		{name: "node count", opts: Options{MaxNodes: 4}, documents: []Document{added}, wantErr: ErrBuildBudget},
+		{name: "node count", opts: Options{Resources: ResourcePolicy{MaxNodes: 4}}, documents: []Document{added}, wantErr: ErrBuildBudget},
 		{name: "invalid path", documents: []Document{added, {Path: "../escape.go", Content: seed.Content}}},
 		{name: "canceled", documents: []Document{added}, wantErr: context.Canceled, cancel: true},
 	} {
@@ -433,7 +433,7 @@ func TestGitlinkBatchAndBudgets(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(g.Result().Nodes(), all.Nodes()) || !reflect.DeepEqual(g.Result().Relations(), all.Relations()) {
 		t.Fatal("batch order changed graph", err)
 	}
-	for _, options := range []Options{{MaxDocumentBytes: 39}, {MaxSourceBytes: 79}, {MaxDocuments: 1}, {MaxNodes: 1}} {
+	for _, options := range []Options{{MaxDocumentBytes: 39}, {MaxSourceBytes: 79}, {MaxDocuments: 1}, {Resources: ResourcePolicy{MaxNodes: 1}}} {
 		g, err := NewBuilder("limited", options)
 		if err != nil {
 			t.Fatal(err)

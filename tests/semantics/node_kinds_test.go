@@ -196,7 +196,7 @@ func TestReceiverOwnershipUncertainty(t *testing.T) {
 
 func TestConcreteKindsBudgetRollback(t *testing.T) {
 	source := fstest.MapFS{"types.go": {Data: []byte("package p; type Box struct{ X, Y int }; func (b Box) Run(){}")}}
-	for _, opts := range []codegraph.Options{{MaxNodes: 4}, {MaxRelations: 4}} {
+	for _, opts := range []codegraph.Options{{Resources: codegraph.ResourcePolicy{MaxNodes: 4}}, {Resources: codegraph.ResourcePolicy{MaxRelations: 4}}} {
 		g, err := codegraph.NewBuilder("rev", opts)
 		if err != nil {
 			t.Fatal(err)

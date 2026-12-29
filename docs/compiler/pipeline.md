@@ -72,7 +72,7 @@ make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resoluti
 5. **依赖与导航**。保留跨文件目标所在位置的导航记录和全部候选，包括同文件候选。继承、实现和资源使用也保留导航。
    其他操作可省略使用节点，已推导的局部依赖仍可连接声明。缺少使用节点不能推出源码没有该使用。
 
-`Options.Analysis` 限制计划实际执行的工作量。预算耗尽时构建失败，编译器不会自动切换到较低精度。
+`Options.Resources.Analysis` 限制计划实际执行的工作量。预算耗尽时构建失败，编译器不会自动切换到较低精度。
 [Admission](../admission.md) 在提取前选择材料，在分析后决定可见端点。需要对比两个计划时，保持材料、解析上下文和准入策略一致。
 [语料评测](../verifier/corpus.md#跨文件依赖保留率)逐条核对跨文件依赖，独立参照另行检验目标是否正确。
 

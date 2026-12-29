@@ -123,7 +123,7 @@ func TestGoResultTypeCallTargets(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	limited, err := codegraph.NewBuilder("result-budget", codegraph.Options{MaxRelations: len(g.Relations()) - 1})
+	limited, err := codegraph.NewBuilder("result-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

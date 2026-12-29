@@ -212,7 +212,7 @@ func TestSymlinkInvalidBoundariesAndBudgets(t *testing.T) {
 		}
 	}
 	docs := []Document{link, {Path: "target", Symlink: "alias"}}
-	for _, opts := range []Options{{MaxDocumentBytes: 5}, {MaxSourceBytes: 10}, {MaxRelations: 2}, {MaxEvidence: 2}} {
+	for _, opts := range []Options{{MaxDocumentBytes: 5}, {MaxSourceBytes: 10}, {Resources: ResourcePolicy{MaxRelations: 2}}, {Resources: ResourcePolicy{MaxEvidence: 2}}} {
 		b, _ := NewBuilder("budget", opts)
 		err := b.AddDocuments(ctx, docs...)
 		if err == nil {

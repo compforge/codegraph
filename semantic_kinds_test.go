@@ -93,7 +93,7 @@ func TestCapturedValueDependency(t *testing.T) {
 
 func TestRawUseBudgetPreservesShadowing(t *testing.T) {
 	doc := Document{Path: "a.go", Content: []byte("package app\nfunc target(){}\nfunc entry(target int){" + strings.Repeat("_ = target;", 100) + "}")}
-	g, r, err := Build(context.Background(), "raw", []Document{doc}, Options{Admission: AnalysisAdmission(), Analysis: AnalysisLimits{Uses: 1}})
+	g, r, err := Build(context.Background(), "raw", []Document{doc}, Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestRawUseBudgetPreservesShadowing(t *testing.T) {
 			t.Fatalf("shadowed outer target leaked: %+v", e)
 		}
 	}
-	_, _, err = Build(context.Background(), "raw", []Document{doc}, Options{Analysis: AnalysisLimits{RawUses: 50}})
+	_, _, err = Build(context.Background(), "raw", []Document{doc}, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{RawUses: 50}}})
 	var budget *BuildBudgetError
 	if !errors.As(err, &budget) || budget.Resource != "RawUses" {
 		t.Fatalf("raw work must remain bounded: %v", err)

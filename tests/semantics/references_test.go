@@ -166,7 +166,7 @@ func TestReferencesRebuildAndBudget(t *testing.T) {
 	if len(g.Result().RelationsFrom(g.Result().Find("use.go", codegraph.Function, "use")[0].ID, codegraph.Reads)) != 1 {
 		t.Fatal(g.Result().Relations())
 	}
-	limited, err := codegraph.NewBuilder("budget", codegraph.Options{MaxRelations: 2})
+	limited, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}

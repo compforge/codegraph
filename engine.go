@@ -82,8 +82,8 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 		f := scope.Files[p]
 		scope.DocumentTags[p] = e.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
 		raw := len(f.Calls) + len(f.References) + len(f.TypeRelations) + len(f.ResourceReferences)
-		if raw > e.opts.Analysis.RawUses-report.Analysis.RawUses {
-			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: e.opts.Analysis.RawUses}
+		if raw > e.opts.Resources.Analysis.RawUses-report.Analysis.RawUses {
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "RawUses", Used: report.Analysis.RawUses, Adding: raw, Limit: e.opts.Resources.Analysis.RawUses}
 		}
 		report.Analysis.RawUses += raw
 		for _, issue := range f.Issues {
@@ -102,12 +102,12 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 		for range scope.Resolution.CandidateReferences(f, plan) {
 			uses++
 		}
-		if uses > e.opts.Analysis.Uses-report.Analysis.Uses {
-			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: e.opts.Analysis.Uses}
+		if uses > e.opts.Resources.Analysis.Uses-report.Analysis.Uses {
+			return nil, &BuildBudgetError{Stage: "analysis", Resource: "Uses", Used: report.Analysis.Uses, Adding: uses, Limit: e.opts.Resources.Analysis.Uses}
 		}
 		report.Analysis.Uses += uses
 	}
-	limits := e.opts.Analysis
+	limits := e.opts.Resources.Analysis
 	config := pipeline.Config{
 		EdgeCapacity: e.edgeCapacity,
 		Limits:       limits.irLimits(),
@@ -190,8 +190,8 @@ func analysisError(err error, evidence int) error {
 
 func (o Options) publicationInput(report BuildReport) publicationInput {
 	return publicationInput{
-		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Analysis.SelectionSteps,
-		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
+		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Resources.Analysis.SelectionSteps,
+		MaxNodes: o.Resources.MaxNodes, MaxRelations: o.Resources.MaxRelations, MaxEvidence: o.Resources.MaxEvidence,
 		QueryTimeout: o.QueryTimeout, MaxQueryHops: o.MaxQueryHops,
 		MaxResultRows: o.MaxResultRows, MaxResultBytes: o.MaxResultBytes,
 	}
@@ -235,9 +235,9 @@ func (b *Builder) newEngine(files map[string]ir.Facts, failures map[string]Diagn
 	files, excluded := b.admittedFiles(files)
 	e := engine{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	previous := &b.Result().report
-	e.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Analysis.Relations)
-	e.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.MaxNodes)
-	e.relationCapacity = rebuildCapacity(previous.Relations, b.opts.MaxRelations)
+	e.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Resources.Analysis.Relations)
+	e.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.Resources.MaxNodes)
+	e.relationCapacity = rebuildCapacity(previous.Relations, b.opts.Resources.MaxRelations)
 	return &e
 }
 
@@ -267,7 +267,7 @@ func rebuildCapacity(previous, limit int) int {
 
 func (o Options) emissionOptions(tags *TagMatcher, documents map[string][]Tag) emission.Options {
 	return emission.Options{
-		MaxNodes: o.MaxNodes, MaxRelations: o.MaxRelations, MaxEvidence: o.MaxEvidence,
+		MaxNodes: o.Resources.MaxNodes, MaxRelations: o.Resources.MaxRelations, MaxEvidence: o.Resources.MaxEvidence,
 		Language: Language, DirectoryTags: tags.DirectoryTags,
 		DocumentTags: func(name string) []Tag {
 			if labels, ok := documents[name]; ok {

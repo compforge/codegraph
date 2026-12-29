@@ -20,16 +20,19 @@ func query(t *testing.T, g *codegraph.Graph, q string, params map[string]any) []
 
 func checkDependencyEvidence(t *testing.T, g *codegraph.Graph, proof string) {
 	t.Helper()
-	for _, label := range []string{"Document", "Directory"} {
-		rows := query(t, g, "MATCH (:"+label+")-[d:depends_on]->(:"+label+") RETURN d", nil)
+	// +case=Each resolution contributes exactly one proof at each published dependency level.
+	for _, level := range []struct {
+		name  string
+		edges []codegraph.Relation
+	}{{"Document", g.DocumentDependencies()}, {"Directory", g.DirectoryDependencies()}} {
 		found := 0
-		for _, row := range rows {
-			if slices.Contains(row["d"].(codegraph.Relation).SourceRelationIDs, proof) {
+		for _, edge := range level.edges {
+			if slices.Contains(edge.SourceRelationIDs, proof) {
 				found++
 			}
 		}
 		if found != 1 {
-			t.Fatalf("%s projections of %s: %d", label, proof, found)
+			t.Fatalf("%s projections of %s: %d", level.name, proof, found)
 		}
 	}
 }

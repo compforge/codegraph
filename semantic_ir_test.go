@@ -250,7 +250,7 @@ func TestSemanticIRErrors(t *testing.T) {
 	}
 
 	// The duplicate only consumes one slot. Publication may fail independently.
-	s, err := Compile(ctx, "limited", []Document{doc, doc}, Options{MaxDocuments: 1, MaxNodes: 1})
+	s, err := Compile(ctx, "limited", []Document{doc, doc}, Options{MaxDocuments: 1, Resources: ResourcePolicy{MaxNodes: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 		{"empty", nil, Options{Level: O1, MaxQueryHops: 2, MaxResultRows: 3, MaxResultBytes: 128}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.opts.BuildConcurrency = 1
+			tc.opts.Resources.Concurrency = 1
 			want, report, err := Build(t.Context(), "admission", tc.docs, tc.opts)
 			if err != nil {
 				t.Fatal(err)

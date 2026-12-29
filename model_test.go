@@ -142,7 +142,7 @@ func withoutReferenceDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 }
 
 func TestEvidenceBudgetIsAtomic(t *testing.T) {
-	g, _ := NewBuilder("budget", Options{MaxEvidence: 1})
+	g, _ := NewBuilder("budget", Options{Resources: ResourcePolicy{MaxEvidence: 1}})
 	if err := g.AddDocuments(context.Background(), Document{Path: "a.go", Content: []byte("package a;func f(){}")}); err != nil {
 		t.Fatal(err)
 	}

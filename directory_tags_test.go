@@ -160,7 +160,7 @@ func TestTagRuleValidation(t *testing.T) {
 
 func TestDirectoryBudgetRollback(t *testing.T) {
 	ctx := context.Background()
-	for _, opts := range []Options{{MaxNodes: 2}, {MaxRelations: 1}, {MaxEvidence: 1}} {
+	for _, opts := range []Options{{Resources: ResourcePolicy{MaxNodes: 2}}, {Resources: ResourcePolicy{MaxRelations: 1}}, {Resources: ResourcePolicy{MaxEvidence: 1}}} {
 		b, err := NewBuilder("s", opts)
 		if err != nil {
 			t.Fatal(err)

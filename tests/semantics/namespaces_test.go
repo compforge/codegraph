@@ -135,7 +135,7 @@ func TestNamespaceSameNamesAndStubCandidates(t *testing.T) {
 
 func TestNamespaceBudgetsAndDetachedLocations(t *testing.T) {
 	doc := codegraph.Document{Path: "a.go", Content: []byte("package p\nfunc A(){}\n")}
-	for _, opts := range []codegraph.Options{{MaxNodes: 2}, {MaxRelations: 2}} {
+	for _, opts := range []codegraph.Options{{Resources: codegraph.ResourcePolicy{MaxNodes: 2}}, {Resources: codegraph.ResourcePolicy{MaxRelations: 2}}} {
 		g, err := codegraph.NewBuilder("budget", opts)
 		if err != nil {
 			t.Fatal(err)

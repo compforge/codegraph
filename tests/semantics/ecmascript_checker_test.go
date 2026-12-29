@@ -274,7 +274,7 @@ export function run(unknown){
 					t.Fatal(want, report.Analysis)
 				}
 				if level != cg.O0 {
-					opts.Analysis.TypeSteps = report.Analysis.TypeSteps - 1
+					opts.Resources.Analysis.TypeSteps = report.Analysis.TypeSteps - 1
 					partial, _, err := cg.Build(t.Context(), "budget", docs, opts)
 					var budget *cg.BuildBudgetError
 					if partial != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {

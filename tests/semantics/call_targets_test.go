@@ -169,7 +169,7 @@ func TestCallTargetsPreserveClosureAndCallbackGaps(t *testing.T) {
 			}
 		})
 	}
-	g, err := codegraph.NewBuilder("budget", codegraph.Options{MaxRelations: 3})
+	g, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}

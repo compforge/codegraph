@@ -20,7 +20,7 @@ type session struct {
 
 	extractor      *Extractor
 	asyncMu        sync.Mutex
-	asyncPool      pond.ResultPool[Facts]
+	asyncPool      pond.ResultPool[ir.Facts]
 	building       bool
 	pending        []Document
 	pendingWorkers *sync.WaitGroup
@@ -32,7 +32,7 @@ type session struct {
 }
 
 func newSession(b *Builder) (*session, error) {
-	e, err := NewExtractor(ExtractionOptions{Concurrency: b.opts.BuildConcurrency, MaxDocumentBytes: b.opts.MaxDocumentBytes, ParseTimeout: b.opts.ParseTimeout, Cache: b.opts.ExtractionCache})
+	e, err := NewExtractor(ExtractionOptions{Concurrency: b.opts.Resources.Concurrency, MaxDocumentBytes: b.opts.MaxDocumentBytes, ParseTimeout: b.opts.ParseTimeout, Cache: b.opts.ExtractionCache})
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func newSession(b *Builder) (*session, error) {
 type documentTask struct {
 	document Document
 	ctx      context.Context
-	task     pond.ResultTask[Facts]
+	task     pond.ResultTask[ir.Facts]
 	failed   bool
 }
 
@@ -72,6 +72,17 @@ func (t mappedTask[A, B]) Wait() (B, error) {
 	return t.project(value)
 }
 
+// A public task preserves the pooled task identity across repeated lookups.
+type factsTask struct{ pond.ResultTask[ir.Facts] }
+
+func (t factsTask) Wait() (Facts, error) {
+	raw, err := t.ResultTask.Wait()
+	if err != nil {
+		return Facts{}, err
+	}
+	return projectFacts(raw)
+}
+
 // AddDocument queues one source document and returns its detached extraction
 // result. The graph builds independently; Wait observes publication when a
 // caller needs a complete report for the submitted workset.
@@ -80,7 +91,7 @@ func (g *session) AddDocument(ctx context.Context, document Document) pond.Resul
 	if err != nil {
 		return completedTask[Facts]{Err: err}
 	}
-	return tasks[0]
+	return factsTask{tasks[0]}
 }
 
 // GetDocument returns the extraction task for an already submitted Document ID.
@@ -94,7 +105,7 @@ func (g *session) GetDocument(id string) (pond.ResultTask[Facts], error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, id)
 	}
-	return entry.task, nil
+	return factsTask{entry.task}, nil
 }
 
 // FindAsync projects declarations from an already submitted document as soon
@@ -111,20 +122,18 @@ func (g *session) FindAsync(path string, kind NodeKind, qualifiedName string) (p
 			if kind != "" && d.Kind != kind || qualifiedName != "" && d.QualifiedName != qualifiedName {
 				continue
 			}
-			// The pooled task reuses its Facts value across waits; detach every
-			// mutable node field before handing it to an async consumer.
-			nodes = append(nodes, cloneNode(Node{
+			nodes = append(nodes, Node{
 				ID:   emission.DeclarationID(path, d.Kind, d.QualifiedName, d.Location.StartByte),
 				Kind: d.Kind, Name: d.Name, QualifiedName: d.QualifiedName,
 				Language: facts.Language, Location: &d.Location, NameLocation: d.NameLocation,
 				Markers: d.Markers, Documentation: d.Documentation, Signature: d.Signature, SignatureLocation: d.SignatureLocation,
-			}))
+			})
 		}
 		return nodes, nil
 	}}, true
 }
 
-func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) ([]pond.ResultTask[Facts], error) {
+func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) ([]pond.ResultTask[ir.Facts], error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -150,7 +159,7 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 
 // submitExtractions validates the entire batch and queues one task per new
 // document. The caller owns the session or holds asyncMu.
-func (g *session) submitExtractions(ctx context.Context, documents []Document) ([]pond.ResultTask[Facts], error) {
+func (g *session) submitExtractions(ctx context.Context, documents []Document) ([]pond.ResultTask[ir.Facts], error) {
 	seen := make(map[string]Document, len(documents))
 	g.mu.RLock()
 	for _, document := range documents {
@@ -190,14 +199,14 @@ func (g *session) submitExtractions(ctx context.Context, documents []Document) (
 		return nil, boundaryErr
 	}
 
-	tasks := make([]pond.ResultTask[Facts], 0, len(documents))
+	tasks := make([]pond.ResultTask[ir.Facts], 0, len(documents))
 	for _, document := range documents {
 		if old, ok := g.documentTasks[document.ID()]; ok && !old.failed {
 			tasks = append(tasks, old.task)
 			continue
 		}
 		if g.asyncPool == nil {
-			g.asyncPool = pond.NewResultPool[Facts](g.opts.BuildConcurrency, pond.WithQueueSize(2*g.opts.BuildConcurrency))
+			g.asyncPool = pond.NewResultPool[ir.Facts](g.opts.Resources.Concurrency, pond.WithQueueSize(2*g.opts.Resources.Concurrency))
 		}
 		if g.pendingWorkers == nil {
 			g.pendingWorkers = &sync.WaitGroup{}
@@ -205,9 +214,9 @@ func (g *session) submitExtractions(ctx context.Context, documents []Document) (
 		owned := Document{Path: document.Path, Content: bytes.Clone(document.Content), Gitlink: document.Gitlink, Symlink: document.Symlink}
 		workers := g.pendingWorkers
 		workers.Add(1)
-		task := g.asyncPool.SubmitErr(func() (Facts, error) {
+		task := g.asyncPool.SubmitErr(func() (ir.Facts, error) {
 			defer workers.Done()
-			return g.Extract(ctx, owned)
+			return g.extract(ctx, owned)
 		})
 		g.documentTasks[owned.ID()] = documentTask{document: owned, ctx: ctx, task: task}
 		g.pending = append(g.pending, owned)
@@ -224,7 +233,7 @@ func (entry documentTask) collect(parseFailures map[string]error, prepared map[s
 		parseFailures[entry.document.Path] = err
 		return entry.ctx.Err()
 	}
-	prepared[entry.document.Path] = *facts.raw
+	prepared[entry.document.Path] = facts
 	return nil
 }
 
@@ -417,45 +426,55 @@ type factCacheEntry struct {
 // Links yield only their path and target or commit, without attempting language parsing.
 // +spec=`Exploration extraction never reparses identical snapshot content`
 func (g *session) Extract(ctx context.Context, document Document) (Facts, error) {
-	if err := ctx.Err(); err != nil {
+	facts, err := g.extract(ctx, document)
+	if err != nil {
 		return Facts{}, err
+	}
+	return projectFacts(facts)
+}
+
+// +spec=Build tasks retain only the frontend IR. Each public Wait projects a fresh, detached view.
+// +link=component://docs/build.md
+func (g *session) extract(ctx context.Context, document Document) (ir.Facts, error) {
+	if err := ctx.Err(); err != nil {
+		return ir.Facts{}, err
 	}
 	if err := document.validate(); err != nil {
-		return Facts{}, err
+		return ir.Facts{}, err
 	}
 	if g.excludedMaterial(document) != "" {
-		return projectFacts(documentFacts(document))
+		return documentFacts(document), nil
 	}
 	if document.size() > g.opts.MaxDocumentBytes {
-		return Facts{}, fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, document.Path)
+		return ir.Facts{}, fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, document.Path)
 	}
 	if !g.parsesDocument(document) {
-		return projectFacts(documentFacts(document))
+		return documentFacts(document), nil
 	}
 	hash := document.digest()
 	g.factCacheMu.Lock()
 	entry, cached := g.factCache[document.Path]
 	g.factCacheMu.Unlock()
 	if cached && entry.hash == hash {
-		return projectFacts(entry.facts)
+		return entry.facts, nil
 	}
 	g.mu.RLock()
 	staged, loaded := g.documents[document.Path]
 	g.mu.RUnlock()
 	if loaded && document.matches(staged) {
-		return projectFacts(staged)
+		return staged, nil
 	}
 	facts, err := g.extractor.extract(ctx, document)
 	if err != nil {
-		return Facts{}, err
+		return ir.Facts{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return Facts{}, err
+		return ir.Facts{}, err
 	}
 	g.factCacheMu.Lock()
 	g.factCache[document.Path] = factCacheEntry{hash: hash, facts: facts}
 	g.factCacheMu.Unlock()
-	return projectFacts(facts)
+	return facts, nil
 }
 
 // cachedFacts returns a cached extraction for identical content and consumes
@@ -481,9 +500,9 @@ func (g *session) cachedFacts(document Document) (ir.Facts, bool) {
 // +spec=`Workers own independent extraction results and never mutate graph maps`
 func (g *session) stageDocuments(ctx context.Context, documents []Document, staged map[string]ir.Facts, failures map[string]Diagnostic, total int64, parseFailures map[string]error, prepared map[string]ir.Facts) error {
 	for next := 0; next < len(documents); {
-		batch := make([]Document, 0, min(g.opts.BuildConcurrency, len(documents)-next))
+		batch := make([]Document, 0, min(g.opts.Resources.Concurrency, len(documents)-next))
 		var reserved int64
-		for next < len(documents) && len(batch) < g.opts.BuildConcurrency {
+		for next < len(documents) && len(batch) < g.opts.Resources.Concurrency {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

@@ -18,7 +18,7 @@ func TestDirectoryBuildBudgetError(t *testing.T) {
 	for _, edge := range full.Relations() {
 		evidence += len(edge.Evidence)
 	}
-	if _, _, err := Build(ctx, "directory-budget", []Document{doc}, Options{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}); err != nil {
+	if _, _, err := Build(ctx, "directory-budget", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
 		t.Fatal("exact directory budget rejected", err)
 	}
 	for _, tc := range []struct {
@@ -26,9 +26,9 @@ func TestDirectoryBuildBudgetError(t *testing.T) {
 		limit    int
 		opts     Options
 	}{
-		{"MaxNodes", report.Nodes - 1, Options{MaxNodes: report.Nodes - 1}},
-		{"MaxRelations", report.Relations - 1, Options{MaxRelations: report.Relations - 1}},
-		{"MaxEvidence", evidence - 1, Options{MaxEvidence: evidence - 1}},
+		{"MaxNodes", report.Nodes - 1, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}}},
+		{"MaxRelations", report.Relations - 1, Options{Resources: ResourcePolicy{MaxRelations: report.Relations - 1}}},
+		{"MaxEvidence", evidence - 1, Options{Resources: ResourcePolicy{MaxEvidence: evidence - 1}}},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {
 			b, err := NewBuilder("directory-budget", tc.opts)

@@ -247,7 +247,7 @@ func corpusOptions(module string) cg.Options {
 	// The pinned TypeScript corpus alone has about 90k reference sites plus
 	// declarations and other source items. Budget the published graph, not just
 	// declarations; these evaluation limits do not change library defaults.
-	return cg.Options{ModulePath: module, MaxDocuments: 2000, MaxNodes: 250000, MaxRelations: 500000, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
+	return cg.Options{ModulePath: module, MaxDocuments: 2000, Resources: cg.ResourcePolicy{MaxNodes: 250000, MaxRelations: 500000}, MaxSourceBytes: 64 << 20, MaxResultRows: 500000, MaxResultBytes: 256 << 20}
 }
 
 func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string, docs []cg.Document, entries map[string]workspaceEntry) (observed, *evaluation, *projectionReport, error) {
