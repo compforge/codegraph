@@ -205,7 +205,7 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 		MaxResultRows: s.input.MaxResultRows, MaxResultBytes: s.input.MaxResultBytes,
 	}
 	if s.input.Report.Analysis.Level == "" {
-		return newGraph(ctx, s.input.Report.Snapshot, query, map[string]Node{}, map[string]Relation{}, s.input.Report)
+		return newGraph(ctx, s.input.Report.Snapshot, query, emission.Output{}, s.input.Report)
 	}
 	selected, err := selection.Select(ctx, s.view, policy, s.input.SelectionSteps)
 	if err != nil {
@@ -221,8 +221,8 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
 	report.Publication.References = out.References
 	report.SortFindings()
-	report.Nodes, report.Relations = len(out.Nodes), len(out.Relations)
-	g, err := newGraph(ctx, report.Snapshot, query, out.Nodes, out.Relations, report)
+	report.Nodes, report.Relations = len(out.Nodes), out.RelationCount()
+	g, err := newGraph(ctx, report.Snapshot, query, out, report)
 	if err != nil {
 		return nil, err
 	}
@@ -236,10 +236,11 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 func (b *Builder) newEngine(files map[string]ir.Facts, failures map[string]Diagnostic) *engine {
 	files, excluded := b.admittedFiles(files)
 	e := engine{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
-	previous := &b.Result().report
+	published := b.Result()
+	previous := &published.report
 	e.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Resources.Analysis.Relations)
 	e.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.Resources.MaxNodes)
-	e.relationCapacity = rebuildCapacity(previous.Relations, b.opts.Resources.MaxRelations)
+	e.relationCapacity = rebuildCapacity(len(published.relations), b.opts.Resources.MaxRelations)
 	return &e
 }
 

@@ -32,7 +32,7 @@ func sortedDependencies(edges iter.Seq[Relation]) []Relation {
 
 // +spec=Native projections and Cypher share edge identity, strongest confidence and the ordered original proofs.
 // +link=component://docs/backend/graph.md
-func (l graphLevel[N, R]) dependencies(facts map[string]Relation) iter.Seq[Relation] {
+func (l graphLevel[N, R]) dependencies(facts emission.EdgeTable) iter.Seq[Relation] {
 	return func(yield func(Relation) bool) {
 		for source, edges := range l.outgoing {
 			for edge, proofs := range edges {

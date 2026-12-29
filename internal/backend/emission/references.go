@@ -61,17 +61,17 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 		}
 		a.references++
 		if err := addRelation(pkg.Relation{Source: id, Target: parent, Kind: pkg.OccursIn, Location: loc,
-			Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "source_occurrence", Confidence: pkg.Exact}}}); err != nil {
+			Confidence: pkg.Exact, Evidence: a.singleProof("source_occurrence", pkg.Exact)}); err != nil {
 			return err
 		}
 		if decorated := use.Decorated; kind == pkg.Decorates && decorated >= 0 {
-			if err := addRelation(pkg.Relation{Source: id, Target: ids[ir.DeclarationRef(f.Path, decorated)], Kind: pkg.Decorates, Location: loc, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "source_modifier", Confidence: pkg.Exact}}}); err != nil {
+			if err := addRelation(pkg.Relation{Source: id, Target: ids[ir.DeclarationRef(f.Path, decorated)], Kind: pkg.Decorates, Location: loc, Confidence: pkg.Exact, Evidence: a.singleProof("source_modifier", pkg.Exact)}); err != nil {
 				return err
 			}
 		}
 		if use.Direct != nil {
 			target := ids[*use.Direct]
-			return addRelation(pkg.Relation{Source: id, Target: target, Kind: pkg.BindsTo, Location: loc, Confidence: pkg.Exact, Evidence: []pkg.Evidence{{Basis: "local_import_binding", Confidence: pkg.Exact}}})
+			return addRelation(pkg.Relation{Source: id, Target: target, Kind: pkg.BindsTo, Location: loc, Confidence: pkg.Exact, Evidence: a.singleProof("local_import_binding", pkg.Exact)})
 		}
 		for _, edgeID := range use.Edges {
 			binding := a.index.Edge(edgeID)

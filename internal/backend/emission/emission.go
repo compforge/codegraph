@@ -22,7 +22,9 @@ type emitter struct {
 
 	ids                  map[ir.Ref]string
 	nodes                map[string]pkg.Node
-	relations            map[string]pkg.Relation
+	relations            EdgeTable
+	parents              map[string]string
+	singleProofs         map[pkg.Evidence][]pkg.Evidence
 	evidence, references int
 	diagnostics          []pkg.Diagnostic
 	stage                string
@@ -37,21 +39,27 @@ type Options struct {
 	DirectoryTags                       func(string) []pkg.Tag
 }
 
-// Output owns public values ready for indexing by the graph store.
+// Output owns the immutable records for one publication.
 type Output struct {
 	Nodes       map[string]pkg.Node
-	Relations   map[string]pkg.Relation
+	Relations   EdgeTable
+	Parents     map[string]string // LocatedIn, keyed by child node ID.
 	Diagnostics []pkg.Diagnostic
 	References  int
 }
+
+// RelationCount includes physical edges even when no query materializes them.
+func (o Output) RelationCount() int { return len(o.Relations) + len(o.Parents) }
 
 // Emit materializes a selection without mutating the semantic index.
 func Emit(ctx context.Context, index ir.View, selected selection.Result, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
 	a := &emitter{
 		selected: selected, stage: "publication", index: index, opts: opts,
-		ids:       map[ir.Ref]string{},
-		nodes:     make(map[string]pkg.Node, opts.NodeCapacity),
-		relations: make(map[string]pkg.Relation, opts.RelationCapacity),
+		ids:          map[ir.Ref]string{},
+		nodes:        make(map[string]pkg.Node, opts.NodeCapacity),
+		relations:    make(EdgeTable, opts.RelationCapacity),
+		parents:      make(map[string]string),
+		singleProofs: make(map[pkg.Evidence][]pkg.Evidence),
 	}
 	for ref := range selected.Refs() {
 		if err := ctx.Err(); err != nil {
@@ -70,7 +78,7 @@ func Emit(ctx context.Context, index ir.View, selected selection.Result, opts Op
 	if err := a.emit(ctx, failures); err != nil {
 		return Output{}, err
 	}
-	return Output{Nodes: a.nodes, Relations: a.relations, Diagnostics: a.diagnostics, References: a.references}, nil
+	return Output{Nodes: a.nodes, Relations: a.relations, Parents: a.parents, Diagnostics: a.diagnostics, References: a.references}, nil
 }
 
 func (a *emitter) addNode(n pkg.Node) error {
@@ -87,34 +95,61 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 	if !r.Kind.IsPublic() {
 		return fmt.Errorf("cannot publish internal relation kind %q", r.Kind)
 	}
-	if _, ok := a.nodes[r.Source]; !ok {
+	source, ok := a.nodes[r.Source]
+	if !ok {
 		return nil
 	}
-	if _, ok := a.nodes[r.Target]; !ok {
+	target, ok := a.nodes[r.Target]
+	if !ok {
 		return nil
 	}
-	if r.Kind == pkg.LocatedIn {
-		r.ID = Identity(r.Source, r.Target, r.Kind)
-	} else {
-		r.ID = Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
-	}
+	r.ID = Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
 	if _, exists := a.relations[r.ID]; exists {
 		return nil
 	}
-	if len(a.relations) >= a.opts.MaxRelations {
-		return &pkg.BuildBudgetError{Stage: a.stage, Resource: "MaxRelations", Used: len(a.relations), Adding: 1, Limit: a.opts.MaxRelations}
+	if err := a.reserveRelation(len(r.Evidence)); err != nil {
+		return err
 	}
-	if len(r.Evidence) > a.opts.MaxEvidence-a.evidence {
-		return &pkg.BuildBudgetError{Stage: a.stage, Resource: "MaxEvidence", Used: a.evidence, Adding: len(r.Evidence), Limit: a.opts.MaxEvidence}
+	a.relations[r.ID] = &Edge{
+		Source: source.ID, Target: target.ID, Kind: r.Kind, Confidence: r.Confidence,
+		Evidence: r.Evidence, Location: edgeLocation(r.Location, source.Location, target.Location),
 	}
-	a.relations[r.ID] = r
-	a.evidence += len(r.Evidence)
 	return nil
 }
+
+// Charge logical relations and proofs, independent of the storage layout.
+func (a *emitter) reserveRelation(proofs int) error {
+	if used := len(a.relations) + len(a.parents); used >= a.opts.MaxRelations {
+		return &pkg.BuildBudgetError{Stage: a.stage, Resource: "MaxRelations", Used: used, Adding: 1, Limit: a.opts.MaxRelations}
+	}
+	if proofs > a.opts.MaxEvidence-a.evidence {
+		return &pkg.BuildBudgetError{Stage: a.stage, Resource: "MaxEvidence", Used: a.evidence, Adding: proofs, Limit: a.opts.MaxEvidence}
+	}
+	a.evidence += proofs
+	return nil
+}
+
+// +spec=Only immutable, unlocated proofs are shared within a publication.
+// Capacity one makes appending another proof allocate an independent list.
+// +link=component://docs/resource.md#关系存储
+func (a *emitter) singleProof(basis string, confidence pkg.Confidence) []pkg.Evidence {
+	key := pkg.Evidence{Basis: basis, Confidence: confidence}
+	if proofs, ok := a.singleProofs[key]; ok {
+		return proofs
+	}
+	proofs := []pkg.Evidence{key}
+	a.singleProofs[key] = proofs
+	return proofs
+}
+
 func (a *emitter) relation(e ir.EdgeView) pkg.Relation {
 	loc := Location(a.index.File(e.Path), e.Span)
 	r := pkg.Relation{Source: a.ids[e.Source], Target: a.ids[e.Target], Kind: e.Kind, Confidence: pkg.Confidence(e.Confidence), Location: loc}
 	for proof := range e.Evidence() {
+		if len(r.Evidence) == 0 && proof.Location == nil {
+			r.Evidence = a.singleProof(proof.Basis, proof.Confidence)
+			continue
+		}
 		evidence := pkg.Evidence{Basis: proof.Basis, Confidence: pkg.Confidence(proof.Confidence)}
 		if proof.Location != nil {
 			evidence.Location = LocationPtr(a.index.File(proof.Location.Path), proof.Location.Span)

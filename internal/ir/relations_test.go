@@ -100,3 +100,28 @@ func TestCallableEvidenceBudget(t *testing.T) {
 		t.Fatalf("binding cost: %v %d", err, g.ProofCount())
 	}
 }
+
+// +case=Even if the first slot is occupied by another identity, lookup,
+// registration and subsequent proof aggregation agree on the exact edge.
+// +link=component://docs/resource.md#关系存储
+func TestEdgeIdentityCollision(t *testing.T) {
+	x := NewIndex(nil)
+	x.PreallocateEdges(2)
+	a := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Path: "a", Confidence: Constrained, Basis: "name"}
+	b := a
+	b.Target = DocumentRef("c")
+	x.Add(a)
+	slot, _, _ := x.edgeSlot(b.identity())
+	x.edgeIDs[slot] = 0 // Force the first probe for b to land on a.
+	if _, ok := x.EdgeID(b); ok {
+		t.Fatal("unregistered edge matched another target")
+	}
+	x.Add(b)
+	b.Confidence, b.Basis = Exact, "binding"
+	x.Add(b)
+	x.Add(b)
+	if id, ok := x.EdgeID(b); !ok || id != 1 || len(x.Edges) != 2 || x.EvidenceCount != 3 ||
+		x.Edges[0].Confidence != Constrained || x.Edges[1].Confidence != Exact {
+		t.Fatalf("collision changed identity or proofs: %+v", x.Edges)
+	}
+}

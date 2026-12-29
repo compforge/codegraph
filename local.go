@@ -242,7 +242,7 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			r := g.relations[id]
+			r := g.relations[id].Relation(id)
 			target := g.documentEndpoint(r.Target)
 			if seeds[target] {
 				if target == start {
@@ -287,7 +287,7 @@ func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expan
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				r := g.relations[id]
+				r := g.relations[id].Relation(id)
 				if !accepts(r.Kind) {
 					continue
 				}

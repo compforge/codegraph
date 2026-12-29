@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -27,6 +28,15 @@ func TestSourceGraph(t *testing.T) {
 	}
 	if a.Confidence != Exact || a.Evidence[0].Basis != "imported_function" {
 		t.Fatal(a)
+	}
+	a.Evidence[0].Basis = "changed"
+	if b.Evidence[0].Basis != "imported_function" {
+		t.Fatal("call results share mutable evidence")
+	}
+	for _, call := range g.RelationsFrom(a.Source, Calls) {
+		if call.ID == a.ID && call.Evidence[0].Basis != "imported_function" {
+			t.Fatal("query modified stored evidence")
+		}
 	}
 	if rows[0]["f"].(Node).Kind != DocumentNodeKind || rows[0]["b"].(Node).Name != "Work" {
 		t.Fatal(rows)
@@ -433,8 +443,8 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 	// Supporting evidence is optional; inject one to exercise pointer ownership.
 	proofLocation := original.Location
 	original.Evidence[0].Location = &proofLocation
-	g.relations[original.ID] = cloneRelation(original)
-	g.store, err = g.materialize(ctx, g.nodes, g.relations)
+	g.relations[original.ID] = fixtureEdge(original)
+	g.store, err = g.materialize(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +477,7 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 			}
 		}
 	}
-	if !reflect.DeepEqual(g.relations[original.ID], original) {
+	if !reflect.DeepEqual(g.relations[original.ID].Relation(original.ID), original) {
 		t.Fatal("evidence alias escaped")
 	}
 	rows, err = g.Query(ctx, "MATCH ()-[r:calls]->() RETURN r.evidenceData AS evidence", nil)
@@ -509,10 +519,61 @@ func TestSnapshotLazyQueryIndex(t *testing.T) {
 	}
 }
 
+func fixtureEdge(r Relation) *emission.Edge {
+	r = cloneRelation(r)
+	return &emission.Edge{Source: r.Source, Target: r.Target, Kind: r.Kind, Confidence: r.Confidence, Evidence: r.Evidence, Location: &r.Location}
+}
+
 func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report BuildReport, limits graphstore.Limits, timeout time.Duration) *Graph {
-	g, err := newGraph(context.Background(), snapshot, Options{MaxResultRows: limits.Rows, MaxResultBytes: limits.Bytes, MaxQueryHops: limits.Hops, QueryTimeout: timeout}, nodes, relations, report)
+	edges := emission.EdgeTable{}
+	for id, r := range relations {
+		edges[id] = fixtureEdge(r)
+	}
+	g, err := newGraph(context.Background(), snapshot, Options{MaxResultRows: limits.Rows, MaxResultBytes: limits.Bytes, MaxQueryHops: limits.Hops, QueryTimeout: timeout}, emission.Output{Nodes: nodes, Relations: edges}, report)
 	if err != nil {
 		panic(err)
 	}
 	return g
+}
+
+// +case=Enumeration, both adjacency directions and Cypher expose the same physical edge with independent evidence.
+// +link=component://docs/resource.md#关系存储
+func TestPlacementViews(t *testing.T) {
+	g := built(t, Options{})
+	all := g.Relations()
+	if len(all) != g.Report().Relations || len(all) != len(g.relations)+len(g.parents) {
+		t.Fatal("publication count disagrees with graph")
+	}
+	for _, r := range all {
+		if r.Kind != LocatedIn || g.nodes[r.Target].Kind != DocumentNodeKind {
+			continue
+		}
+		if r.ID != emission.Identity(r.Source, r.Target, LocatedIn) || len(r.Evidence) != 1 || r.Evidence[0].Basis != "declaration_location" {
+			t.Fatalf("invalid placement: %+v", r)
+		}
+		out := g.RelationsFrom(r.Source, LocatedIn)
+		if len(out) != 1 || !reflect.DeepEqual(out[0], r) {
+			t.Fatal(out)
+		}
+		out[0].Evidence[0].Basis = "changed"
+		found := false
+		for _, in := range g.RelationsTo(r.Target, LocatedIn, Calls) {
+			if reflect.DeepEqual(in, r) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("incoming placement missing")
+		}
+		rows := query(t, g, "MATCH ()-[r:located_in]->() WHERE r.id = $id RETURN r", map[string]any{"id": r.ID})
+		if len(rows) != 1 || !reflect.DeepEqual(rows[0]["r"], r) {
+			t.Fatal(rows)
+		}
+		rows[0]["r"].(Relation).Evidence[0].Basis = "changed"
+		if !reflect.DeepEqual(g.RelationsFrom(r.Source, LocatedIn), []Relation{r}) {
+			t.Fatal("placement evidence escaped")
+		}
+		return
+	}
+	t.Fatal("no symbol placement")
 }

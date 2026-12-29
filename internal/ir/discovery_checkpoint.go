@@ -134,7 +134,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	}
 	x.members = make(map[Ref]map[string][]Ref)
 	x.contributions = make(map[Ref][]int)
-	x.edgeIDs = make(map[edgeKey]int, len(x.Edges))
+	x.edgeIDs = make(map[uint64]int, len(x.Edges))
 	for id, edge := range x.Edges {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -143,11 +143,11 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.UsesResource, pkg.Decorates, DecoratorBinding:
 			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.Kind)
 		}
-		key := edge.identity()
-		if _, exists := x.edgeIDs[key]; exists {
+		slot, _, exists := x.edgeSlot(edge.identity())
+		if exists {
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}
-		x.edgeIDs[key] = id
+		x.edgeIDs[slot] = id
 		x.indexEdge(id)
 		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
 			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)

@@ -72,7 +72,7 @@ type Index struct {
 	Roots         map[string]Ref
 	Gitlinks      map[string]Ref
 	Edges         []Edge
-	edgeIDs       map[edgeKey]int
+	edgeIDs       map[uint64]int
 	EvidenceCount int
 
 	members       map[Ref]map[string][]Ref
@@ -87,7 +87,7 @@ type Index struct {
 }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[edgeKey]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, Files: files, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds

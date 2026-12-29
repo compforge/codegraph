@@ -68,7 +68,6 @@ func documentKind(n Node) DocumentKind {
 // +spec=All three levels use only admitted nodes and relations from this build. A directory edge needs published membership.
 // +link=component://docs/backend/graph.md
 func (g *Graph) buildLevels(ctx context.Context) error {
-	parent := make(map[string]string)
 	l := graphLevels{
 		symbols:     newLevel[SymbolKind, SymbolRelationKind](),
 		documents:   newLevel[DocumentKind, DocumentRelationKind](),
@@ -89,19 +88,19 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			}
 		}
 	}
+	for child := range l.directories.nodes {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if parent, ok := g.parents[child]; ok {
+			l.directories.link(child, parent, DirectoryLocatedIn, g.locatedIn(child, parent).ID)
+		}
+	}
 	for id, r := range g.relations {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		switch r.Kind {
-		case LocatedIn:
-			// Symbol placement already has a source location. Only document
-			// parents are needed to aggregate file dependencies.
-			if l.documents.nodes[r.Source] != "" {
-				parent[r.Source] = r.Target
-			} else if l.directories.nodes[r.Source] != "" {
-				l.directories.link(r.Source, r.Target, DirectoryLocatedIn, id)
-			}
 		case Imports:
 			// Only the document's direct module resolution can prove a file
 			// dependency. Item navigation and terminal names are separate facts.
@@ -133,12 +132,12 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 	// Aggregate after all memberships are known. Only code dependencies roll
 	// up; a symlink is a material reference, not a directory dependency.
 	for source, edges := range l.documents.outgoing {
-		a := parent[source]
+		a := g.parents[source]
 		for edge, ids := range edges {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			b := parent[edge.target]
+			b := g.parents[edge.target]
 			if edge.kind == DocumentDependsOn && a != b {
 				for _, id := range ids {
 					l.directories.link(a, b, DirectoryDependsOn, id)
