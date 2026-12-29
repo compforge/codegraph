@@ -84,7 +84,7 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 		case DirectoryNodeKind:
 			l.directories.nodes[id] = DirectoryVertex
 		default:
-			if isSymbol(n) {
+			if n.IsSymbol() {
 				l.symbols.nodes[id] = SymbolKind(n.Kind)
 			}
 		}
@@ -94,9 +94,14 @@ func (g *Graph) buildLevels(ctx context.Context) error {
 			return err
 		}
 		switch r.Kind {
-		case InDirectory:
-			parent[r.Source] = r.Target
-			l.directories.link(r.Source, r.Target, DirectoryInDirectory, id)
+		case LocatedIn:
+			// Symbol placement already has a source location. Only document
+			// parents are needed to aggregate file dependencies.
+			if l.documents.nodes[r.Source] != "" {
+				parent[r.Source] = r.Target
+			} else if l.directories.nodes[r.Source] != "" {
+				l.directories.link(r.Source, r.Target, DirectoryLocatedIn, id)
+			}
 		case Imports:
 			// Only the document's direct module resolution can prove a file
 			// dependency. Item navigation and terminal names are separate facts.

@@ -135,7 +135,7 @@ func TestDirectoryIsOutsideLanguageOrganizationOracle(t *testing.T) {
 		{ID: "m", Kind: cg.Module, Name: "m", QualifiedName: "m"},
 		{ID: "dir", Kind: cg.DirectoryNodeKind, Path: "src"},
 		{ID: "root", Kind: cg.DirectoryNodeKind, Path: "."},
-	}, Relations: []cg.Relation{{Source: "dir", Target: "root", Kind: cg.InDirectory}}}
+	}, Relations: []cg.Relation{{Source: "dir", Target: "root", Kind: cg.LocatedIn}}}
 	e := evaluate(o, a)
 	if e.Measurements["organizations/Directory"] != nil || len(e.Findings) != 0 {
 		t.Fatal("directory counted as language organization", e)

@@ -20,7 +20,7 @@ func bindingObservation(a observed) observed {
 	seen := map[string]bool{}
 	add := func(r cg.Relation) {
 		key := fmt.Sprintf("%s/%s/%s/%s/%d/%d", r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
-		if r.Kind == cg.References {
+		if r.Kind == oracle.References {
 			if seen[key] {
 				return
 			}
@@ -33,7 +33,7 @@ func bindingObservation(a observed) observed {
 	for _, r := range a.Relations {
 		switch r.Kind {
 		case cg.Uses, cg.Reads, cg.Writes, cg.UsesType:
-			r.Kind = cg.References
+			r.Kind = oracle.References
 			add(r)
 		case cg.Calls:
 			add(r)
@@ -52,7 +52,7 @@ func bindingObservation(a observed) observed {
 				continue
 			}
 			if at, ok := names[r.Location]; ok {
-				r.Kind = cg.References
+				r.Kind = oracle.References
 				r.Location = at
 				add(r)
 			}
@@ -66,7 +66,7 @@ func bindingObservation(a observed) observed {
 		for i := range records {
 			d := &records[i]
 			if d.Code == "unresolved_reference" || d.Code == "dynamic_reference" {
-				d.Relation = cg.References
+				d.Relation = oracle.References
 			}
 		}
 		return records
@@ -174,7 +174,7 @@ func TestCallableObservation(t *testing.T) {
 	for _, basis := range []string{"callable_binding", "callable_argument", "callable_result"} {
 		call.Evidence = []cg.Evidence{{Basis: basis}}
 		out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}})
-		if len(out.Relations) != 2 || out.Relations[0].Kind != cg.Calls || out.Relations[0].Target != "function" || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "alias" {
+		if len(out.Relations) != 2 || out.Relations[0].Kind != cg.Calls || out.Relations[0].Target != "function" || out.Relations[1].Kind != oracle.References || out.Relations[1].Target != "alias" {
 			t.Errorf("%s: %v", basis, out.Relations)
 		}
 		// Removing the lexical read must leave a missing reference.
@@ -185,7 +185,7 @@ func TestCallableObservation(t *testing.T) {
 	}
 	call.Evidence = []cg.Evidence{{Basis: "callable_result"}, {Basis: "imported_binding"}}
 	out := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call}})
-	if len(out.Relations) != 2 || out.Relations[1].Kind != cg.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
+	if len(out.Relations) != 2 || out.Relations[1].Kind != oracle.References || out.Relations[1].Target != "function" || out.Relations[1].Location != token {
 		t.Fatal(out.Relations)
 	}
 }
@@ -210,7 +210,7 @@ func TestCallablePropertyObservation(t *testing.T) {
 		t.Helper()
 		got := bindingObservation(a)
 		found := slices.ContainsFunc(got.Relations, func(r cg.Relation) bool {
-			return r.Kind == cg.References && r.Location == name && r.Target == "key"
+			return r.Kind == oracle.References && r.Location == name && r.Target == "key"
 		})
 		if found != want {
 			t.Fatalf("selector binding = %t, want %t: %v", found, want, got.Relations)
@@ -240,12 +240,12 @@ func TestCallbackFieldObservation(t *testing.T) {
 	read := cg.Relation{Kind: cg.Reads, Location: token, Target: "field"}
 	raw := observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{call, read}}
 	got := bindingObservation(raw).Relations
-	if len(got) != 2 || got[0].Kind != cg.Calls || got[0].Target != "function" || got[1].Kind != cg.References || got[1].Target != "field" || got[1].Location != token || raw.Relations[1].Kind != cg.Reads {
+	if len(got) != 2 || got[0].Kind != cg.Calls || got[0].Target != "function" || got[1].Kind != oracle.References || got[1].Target != "field" || got[1].Location != token || raw.Relations[1].Kind != cg.Reads {
 		t.Fatal(got)
 	}
 	raw.Relations[0].Evidence = append(raw.Relations[0].Evidence, cg.Evidence{Basis: "imported_binding"})
 	got = bindingObservation(raw).Relations
-	if len(got) != 3 || got[1].Kind != cg.References || got[1].Target != "function" || got[1].Location != token || got[2].Target != "field" {
+	if len(got) != 3 || got[1].Kind != oracle.References || got[1].Target != "function" || got[1].Location != token || got[2].Target != "field" {
 		t.Fatal(got)
 	}
 }
@@ -258,7 +258,7 @@ func TestSelectorObservation(t *testing.T) {
 	f := cg.Facts{Path: call.Path, Calls: []cg.FactCall{{Name: "load", Receiver: "obj.reader", Location: call, NameLocation: &name}},
 		References: []cg.FactReference{{Name: "load", Location: name}, {Name: "load", Location: arg}}}
 	a := bindingObservation(observed{Facts: []cg.Facts{f}, Relations: []cg.Relation{{Kind: cg.Calls, Location: call, Target: "method"}, {Kind: cg.Uses, Location: arg, Target: "variable"}}})
-	if len(a.Relations) != 3 || a.Relations[1].Kind != cg.References || a.Relations[1].Location != name || a.Relations[1].Target != "method" || a.Relations[2].Kind != cg.References || a.Relations[2].Target != "variable" {
+	if len(a.Relations) != 3 || a.Relations[1].Kind != oracle.References || a.Relations[1].Location != name || a.Relations[1].Target != "method" || a.Relations[2].Kind != oracle.References || a.Relations[2].Target != "variable" {
 		t.Fatal(a.Relations)
 	}
 }
@@ -285,7 +285,7 @@ func run(job Job){job.reader.Load()}`
 		t.Fatalf("missing token in %+v", call)
 	}
 	for _, r := range bindingObservation(a).Relations {
-		if r.Kind == cg.References && location(r.Location) == want {
+		if r.Kind == oracle.References && location(r.Location) == want {
 			for _, n := range a.Nodes {
 				if n.ID == r.Target && n.QualifiedName == "Reader.Load" {
 					return

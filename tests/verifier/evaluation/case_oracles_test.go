@@ -104,7 +104,7 @@ func TestCaseOracles(t *testing.T) {
 				}
 			}
 			if expected := spec.Oracle.References; expected != nil {
-				refs := e.Bindings[cg.References]
+				refs := e.Bindings[oracle.References]
 				if refs.Expected != *expected || refs.Hit != *expected || refs.otherTargets() != 0 {
 					t.Errorf("reference targets: %+v", refs)
 				}

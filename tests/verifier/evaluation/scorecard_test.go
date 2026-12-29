@@ -10,6 +10,7 @@ import (
 	"time"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 type corpusScorecard struct {
@@ -184,7 +185,7 @@ func renderScorecard(s corpusScorecard) string {
 	}
 	b.WriteString("\n## Cross-document targets\n\nPrecision scores emitted cross-file candidates at independently resolved sites, including sites with a local expected target. Recall scores sites with a cross-file expected target.\n\n| Language | Relation | Oracle-match precision | Site recall | Other targets | Unassessed |\n|---|---|---:|---:|---:|---:|\n")
 	for _, l := range s.Languages {
-		for _, kind := range []cg.RelationKind{cg.References, cg.Calls} {
+		for _, kind := range []cg.RelationKind{oracle.References, cg.Calls} {
 			key := "symbol_targets/cross_document/" + string(kind)
 			m := l.Facts[key]
 			fmt.Fprintf(&b, "| %s | %s | %s | %s | %d | %d |\n", l.Language, kind, percentage(m.Found, m.Found+m.Unexpected), percentage(m.Found, m.Expected), m.Unexpected, l.Unassessed[key])
@@ -233,7 +234,7 @@ func renderScorecard(s corpusScorecard) string {
 	b.WriteString("\n## Call and reference targets\n\nTarget recall counts internal source occurrences with a correct target. Exact precision counts assessed exact edges; unknown targets are excluded and shown separately. Python target scores cover reviewed bindings only.\n\n")
 	b.WriteString("| Language | Relation | Target recall | Exact precision | Wrong exact | Unknown / runtime / external occurrences | Unassessed emitted edges |\n|---|---|---:|---:|---:|---:|---:|\n")
 	for _, l := range s.Languages {
-		for _, kind := range []cg.RelationKind{cg.Calls, cg.References} {
+		for _, kind := range []cg.RelationKind{cg.Calls, oracle.References} {
 			v := l.Bindings[kind]
 			if v == nil {
 				v = &bindings{}

@@ -157,7 +157,7 @@ func TestAdmissionExternalFactsAndPolicyIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy.ExcludedTags[0] = "changed"
-	policy.NodeKinds[0] = Reference
+	policy.NodeKinds[0] = ReadSite
 	if err = b.Add(f); err != nil {
 		t.Fatal(err)
 	}

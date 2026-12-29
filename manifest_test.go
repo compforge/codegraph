@@ -128,7 +128,7 @@ func TestManifestInvalidMetadata(t *testing.T) {
 			t.Fatal(d)
 		}
 		for _, r := range g.Relations() {
-			if r.Kind != InDirectory {
+			if r.Kind != LocatedIn {
 				t.Fatal("invalid identity produced semantic relation", r)
 			}
 		}

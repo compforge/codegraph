@@ -30,10 +30,15 @@
 |---|---|---|
 | `symbol` | `Function`、`Method`、`Class` 等具体声明，levelKind 与标签一致 | `uses`、`calls`、`reads`、`writes`、`uses_type`、`captures`、`extends`、`implements`、`overrides`、`contains`、`encloses` |
 | `document` | `Document`，按材料分为 `file`、`symlink`、`gitlink` | `depends_on`、`links_to` |
-| `directory` | `Directory`，levelKind 为 `Directory` | `depends_on`、`in_directory` |
+| `directory` | `Directory`，levelKind 为 `Directory` | `depends_on`、`located_in` |
 
-跨层关系和未进入三层的其他原始事实仍可查询，省略 `level`。例如 `Document` 到父目录的
-`in_directory` 是跨层关系，两个目录之间的 `in_directory` 才属于目录层。
+[物理归属](kinds.md#物理归属)可以跨层查询。Symbol 到 Document、Document 到 Directory 的边都省略 `level`。
+子目录到直接父目录的边带 `level='directory'`。例如查找某个方法所在的文件、目录和上一级目录。
+
+```cypher
+MATCH (:Method {name:'Run'})-[:located_in]->(d:Document)-[:located_in]->(p:Directory)-[:located_in]->(parent:Directory)
+RETURN d.path AS file, p.path AS dir, parent.path AS parent
+```
 
 ### 按依赖查询
 

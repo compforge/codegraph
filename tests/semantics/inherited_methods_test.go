@@ -40,18 +40,15 @@ func TestInheritedMethodImportedBaseIncremental(t *testing.T) {
 
 func TestInheritedMethodBudgetRollback(t *testing.T) {
 	ctx := context.Background()
-	g, _, err := buildTestBuilder(ctx, "budget", []codegraph.Document{{Path: "base.js", Content: []byte("export class Base {run(){}}")}}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 12}})
-	if err != nil {
+	g := builderAtRelationLimit(t, codegraph.Document{Path: "base.js", Content: []byte("export class Base {run(){}}")})
+	before := g.Result()
+	if err := g.AddDocuments(ctx, codegraph.Document{Path: "child.js", Content: []byte("import {Base} from './base';class Child extends Base {entry(){this.run()}}")}); err != nil {
 		t.Fatal(err)
 	}
-	before := len(g.Result().Nodes())
-	if err = g.AddDocuments(ctx, codegraph.Document{Path: "child.js", Content: []byte("import {Base} from './base';class Child extends Base {entry(){this.run()}}")}); err != nil {
+	if _, err := g.Wait(ctx); !errors.Is(err, codegraph.ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	if _, err = g.Wait(ctx); !errors.Is(err, codegraph.ErrBuildBudget) {
-		t.Fatal(err)
-	}
-	if len(g.Result().Nodes()) != before {
+	if g.Result() != before {
 		t.Fatal("failed batch published")
 	}
 }

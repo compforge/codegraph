@@ -241,3 +241,88 @@ func TestGraphOutlineCoverage(t *testing.T) {
 		})
 	}
 }
+
+// +case=A method's physical document is independent of its receiver's file.
+// Shared organizations and occurrence nodes have no physical parent.
+// +link=component://docs/backend/kinds.md#物理归属
+func TestPhysicalLocation(t *testing.T) {
+	docs := []Document{
+		{Path: "src/model/types.go", Content: []byte("package model\ntype Box struct{}\n")},
+		{Path: "src/model/methods.go", Content: []byte("package model\nfunc (b Box) Run() { work() }\nfunc work() {}\n")},
+	}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		t.Run(string(level), func(t *testing.T) {
+			g, _, err := Build(t.Context(), "physical", docs, Options{Level: level})
+			if err != nil {
+				t.Fatal(err)
+			}
+			methods := g.Find(docs[1].Path, Method, "Box.Run")
+			if len(methods) != 1 {
+				t.Fatal(methods)
+			}
+			rows := query(t, g, `MATCH (:Method {name:'Run'})-[:located_in]->(d:Document)-[:located_in]->(p:Directory)-[:located_in]->(parent:Directory)
+				RETURN d.path AS file, p.path AS dir, parent.path AS parent`, nil)
+			if len(rows) != 1 || rows[0]["file"] != docs[1].Path || rows[0]["dir"] != "src/model" || rows[0]["parent"] != "src" {
+				t.Fatal(rows)
+			}
+			id := methods[0].ID
+			for _, parent := range []string{docs[1].ID(), DirectoryID("src/model"), DirectoryID("src"), DirectoryID(".")} {
+				edges := g.RelationsFrom(id, LocatedIn)
+				if len(edges) != 1 || edges[0].Target != parent || edges[0].Confidence != Exact || len(edges[0].Evidence) != 1 {
+					t.Fatalf("physical parent of %s: got %v, want %s", id, edges, parent)
+				}
+				id = parent
+			}
+			for _, n := range g.Nodes() {
+				edges := g.RelationsFrom(n.ID, LocatedIn)
+				switch {
+				case n.Kind == DocumentNodeKind, n.Kind == DirectoryNodeKind && n.Path != ".":
+					continue
+				case n.IsSymbol():
+					if len(edges) != 1 || edges[0].Target != DocumentID(n.Location.Path) || len(edges[0].Evidence) != 1 || edges[0].Evidence[0].Basis != "declaration_location" {
+						t.Fatalf("symbol %s has wrong location: %v", n.ID, edges)
+					}
+				default:
+					if len(edges) != 0 {
+						t.Fatalf("unexpected location for %s: %v", n.ID, edges)
+					}
+				}
+			}
+			if got := g.RelationsTo(methods[0].ID, Declares); len(got) != 1 || got[0].Source != docs[1].ID() {
+				t.Fatal("missing declaration contribution", got)
+			}
+			if !LocatedIn.IsStructural() || LocatedIn.IsDependency() || len(g.DirectoryDependencies()) != 0 {
+				t.Fatal("physical location introduced a dependency")
+			}
+			deps := g.DocumentDependencies()
+			if level == O0 {
+				if len(deps) != 0 {
+					t.Fatal(deps)
+				}
+				return
+			}
+			// The receiver type is the only cross-file use.
+			if len(deps) != 1 || deps[0].Source != docs[1].ID() || deps[0].Target != docs[0].ID() || len(deps[0].SourceRelationIDs) == 0 {
+				t.Fatal(deps)
+			}
+			for _, proof := range deps[0].SourceRelationIDs {
+				if r := g.relations[proof]; r.Kind != UsesType {
+					t.Fatalf("unexpected dependency evidence: %+v", r)
+				}
+			}
+		})
+	}
+}
+
+// +case=Omitting a document never promotes its symbols to its parent directory.
+func TestPhysicalLocationWithoutDocument(t *testing.T) {
+	doc := Document{Path: "src/run.py", Content: []byte("def run(): pass\n")}
+	g, _, err := Build(t.Context(), "selected", []Document{doc}, Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{Function, DirectoryNodeKind}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := g.SymbolIDs()
+	if len(ids) != 1 || len(g.RelationsFrom(ids[0], LocatedIn)) != 0 || len(g.RelationsFrom(DirectoryID("src"), LocatedIn)) != 1 {
+		t.Fatal(ids, g.Relations())
+	}
+}

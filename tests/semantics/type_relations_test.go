@@ -2,6 +2,7 @@ package semantics_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/compforge/codegraph"
@@ -308,18 +309,15 @@ func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {
 }
 
 func TestTypeRelationBudgetRollback(t *testing.T) {
-	g, _, err := buildTestBuilder(context.Background(), "budget", []codegraph.Document{{Path: "base.ts", Content: []byte("export class Base {}")}}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 9}})
-	if err != nil {
+	g := builderAtRelationLimit(t, codegraph.Document{Path: "base.ts", Content: []byte("export class Base {}")})
+	before := g.Result()
+	if err := g.AddDocuments(context.Background(), codegraph.Document{Path: "child.ts", Content: []byte("import {Base} from './base';class Child extends Base {}")}); err != nil {
 		t.Fatal(err)
 	}
-	before := len(g.Result().Nodes())
-	if err = g.AddDocuments(context.Background(), codegraph.Document{Path: "child.ts", Content: []byte("import {Base} from './base';class Child extends Base {}")}); err != nil {
-		t.Fatal(err)
+	if _, err := g.Wait(context.Background()); !errors.Is(err, codegraph.ErrBuildBudget) {
+		t.Fatal("expected relation budget failure", err)
 	}
-	if _, err = g.Wait(context.Background()); err == nil {
-		t.Fatal("expected relation budget failure")
-	}
-	if len(g.Result().Nodes()) != before {
+	if g.Result() != before {
 		t.Fatal("failed batch published", g.Result().Nodes())
 	}
 }

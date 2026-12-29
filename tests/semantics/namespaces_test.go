@@ -35,6 +35,9 @@ func TestNamespaceGoPackages(t *testing.T) {
 	if len(query(t, g, `MATCH (:Document)-[:declares]->(p:Package {id:$id}) RETURN p`, map[string]any{"id": p.ID})) != 2 {
 		t.Fatal("package must have two source contributions")
 	}
+	if p.IsSymbol() || len(g.RelationsFrom(p.ID, codegraph.LocatedIn)) != 0 {
+		t.Fatal("a shared package cannot have a unique source document")
+	}
 	if len(query(t, g, `MATCH (:Package {id:$id})-[:contains]->(n) RETURN n`, map[string]any{"id": p.ID})) != 2 {
 		t.Fatal("only direct package members; receiver methods belong to the type")
 	}

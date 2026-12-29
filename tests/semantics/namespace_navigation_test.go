@@ -82,7 +82,7 @@ func TestGoModuleOrganizationAndNavigation(t *testing.T) {
 				t.Fatal("invented module source or hierarchy", n)
 			}
 		}
-		if n.Kind == cg.Import || n.Kind == cg.Reference && n.Location.Path == "app/a.go" {
+		if n.Kind == cg.Import || n.Kind.IsOccurrence() && n.Location.Path == "app/a.go" {
 			if got := ancestorNames(t, g, n.ID, cg.NamespaceOptions{}); !reflect.DeepEqual(got, []string{"example.org/root/app", "example.org/root"}) {
 				t.Fatal("source ownership followed target", n, got)
 			}

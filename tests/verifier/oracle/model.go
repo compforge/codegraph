@@ -7,6 +7,10 @@ import (
 	cg "github.com/compforge/codegraph"
 )
 
+// References groups identifier bindings for scoring independently of their
+// concrete read, write or type-use role in a published graph.
+const References cg.RelationKind = "references"
+
 type InputFile struct {
 	Path   string `json:"path"`
 	State  string `json:"state"`

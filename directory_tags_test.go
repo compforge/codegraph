@@ -53,11 +53,11 @@ func TestDirectoryPathsAndIndependentTags(t *testing.T) {
 			t.Fatal("tagged symbol", n)
 		}
 	}
-	rows := query(t, old, `MATCH (d:Document)-[:in_directory]->(p:Directory) WHERE 'custom' IN d.tags RETURN d, p.path AS parent`, nil)
+	rows := query(t, old, `MATCH (d:Document)-[:located_in]->(p:Directory) WHERE 'custom' IN d.tags RETURN d, p.path AS parent`, nil)
 	if len(rows) != 1 || rows[0]["parent"] != "fixtures" || !reflect.DeepEqual(rows[0]["d"], d.Node) {
 		t.Fatal(rows)
 	}
-	rows = query(t, old, `MATCH (:Directory {path:'fixtures'})-[:in_directory]->(p:Directory) RETURN p.path AS parent`, nil)
+	rows = query(t, old, `MATCH (:Directory {path:'fixtures'})-[:located_in]->(p:Directory) RETURN p.path AS parent`, nil)
 	if len(rows) != 1 || rows[0]["parent"] != "." {
 		t.Fatal(rows)
 	}

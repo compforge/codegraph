@@ -636,7 +636,7 @@ func TestSupplementCapacity(t *testing.T) {
 }
 
 // +case=Both dependency and navigation IDs use the final published
-// endpoints. Directory membership has no occurrence coordinates.
+// endpoints. Physical location has no occurrence coordinates.
 // +link=component://docs/build.md#统一发布三层图
 func TestPublishedRelationIDs(t *testing.T) {
 	seen := map[RelationKind]bool{}
@@ -645,7 +645,7 @@ func TestPublishedRelationIDs(t *testing.T) {
 		switch r.Kind {
 		case Calls, BindsTo:
 			want = emission.Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
-		case InDirectory:
+		case LocatedIn:
 			want = emission.Identity(r.Source, r.Target, r.Kind)
 		default:
 			continue
@@ -655,7 +655,7 @@ func TestPublishedRelationIDs(t *testing.T) {
 		}
 		seen[r.Kind] = true
 	}
-	if !seen[Calls] || !seen[BindsTo] || !seen[InDirectory] {
+	if !seen[Calls] || !seen[BindsTo] || !seen[LocatedIn] {
 		t.Fatalf("missing relation coverage: %v", seen)
 	}
 }

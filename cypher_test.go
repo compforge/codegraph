@@ -82,17 +82,20 @@ func TestCypherLevelKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for q, want := range map[string]string{
-		`MATCH (a:Function {level:'symbol'})-[r:calls {level:'symbol'}]->(b:Function) RETURN b.levelKind AS k`:                "Function",
-		`MATCH (a:Document {levelKind:'symlink'})-[r:links_to {level:'document'}]->(b:Document) RETURN b.levelKind AS k`:      "file",
-		`MATCH (a:Directory {level:'directory'})-[r:in_directory {level:'directory'}]->(b:Directory) RETURN b.levelKind AS k`: "Directory",
-		`MATCH (a:Document {levelKind:'gitlink'})-[:in_directory]->(b:Directory) RETURN b.levelKind AS k`:                     "Directory",
+		`MATCH (a:Function {level:'symbol'})-[r:calls {level:'symbol'}]->(b:Function) RETURN b.levelKind AS k`:              "Function",
+		`MATCH (a:Document {levelKind:'symlink'})-[r:links_to {level:'document'}]->(b:Document) RETURN b.levelKind AS k`:    "file",
+		`MATCH (a:Directory {level:'directory'})-[r:located_in {level:'directory'}]->(b:Directory) RETURN b.levelKind AS k`: "Directory",
+		`MATCH (a:Document {levelKind:'gitlink'})-[:located_in]->(b:Directory) RETURN b.levelKind AS k`:                     "Directory",
 	} {
 		rows := query(t, g, q, nil)
 		if len(rows) != 1 || rows[0]["k"] != want {
 			t.Fatalf("%s: %v", q, rows)
 		}
 	}
-	if rows := query(t, g, `MATCH (:Document)-[r:in_directory {level:'directory'}]->() RETURN r`, nil); len(rows) != 0 {
+	if rows := query(t, g, `MATCH (:Function)-[r:located_in {level:'symbol'}]->() RETURN r`, nil); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	if rows := query(t, g, `MATCH (:Document)-[r:located_in {level:'directory'}]->() RETURN r`, nil); len(rows) != 0 {
 		t.Fatal(rows)
 	}
 	if rows := query(t, g, `MATCH ()-[r:depends_on]->() RETURN r`, nil); len(rows) != 0 {
