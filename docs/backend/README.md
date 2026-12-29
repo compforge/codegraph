@@ -1,6 +1,6 @@
 # Backend · 从语义事实生成图
 
-[图后端](../../internal/backend)通过 `ir.View` 读取本轮[语义索引](../ir/README.md#共享索引)，生成带源码证据的节点、关系和诊断。
+[图后端](../../internal/backend)通过 `ir.PublicationView` 读取本轮[语义索引](../ir/README.md#共享索引)，生成带源码证据的节点、关系和诊断。
 [语义分析](../compiler/analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
 
 | 专题 | 核心问题 |
@@ -21,7 +21,7 @@
 
 ## 按源码位置查询
 
-内部查询 [inspect.At](../../internal/backend/inspect) 直接读取同一份 `ir.View`，无需生成公共图。
+内部查询 [inspect.At](../../internal/backend/inspect) 读取含有使用记录和诊断的完整 `ir.View`，无需生成公共图。
 传入文档路径和从零开始的 UTF-8 字节偏移，返回范围 `[Start, End)` 覆盖该位置的所有 `Use`。
 例如在 `fn(Work())` 的 `W` 上，若分析记录了两个调用，结果先列出 `Work()`，再列出外层调用。
 更短的范围排在前面，等长时保留分析顺序。

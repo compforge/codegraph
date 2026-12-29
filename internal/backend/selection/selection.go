@@ -28,7 +28,7 @@ var (
 // Plan selects graph members and dependency owners for one view and policy.
 // Emission borrows its results until Release.
 type Plan struct {
-	index  ir.View
+	index  ir.PublicationView
 	policy Policy
 	limit  int
 
@@ -37,7 +37,7 @@ type Plan struct {
 	owners   dependencyOwners
 }
 
-func New(index ir.View, policy Policy, limit int) *Plan {
+func New(index ir.PublicationView, policy Policy, limit int) *Plan {
 	return &Plan{index: index, policy: policy, limit: limit}
 }
 
@@ -101,7 +101,7 @@ func (owners dependencyOwners) source(ref ir.Ref) ir.Ref {
 // entitySelector selects semantic entities without constructing public Nodes.
 type entitySelector struct {
 	owners       dependencyOwners
-	index        ir.View
+	index        ir.PublicationView
 	policy       Policy
 	selected     selection
 	steps, limit int

@@ -38,7 +38,7 @@ type compilation struct {
 func (a Config) start(input extension.Input) *compilation {
 	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
 	c.Plan = input.Plan
-	c.Index.PreallocateEdges(a.EdgeCapacity)
+	c.Index.GrowEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
 		for _, u := range c.units {
 			c.Resolution.Inputs.Plans = append(c.Resolution.Inputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})

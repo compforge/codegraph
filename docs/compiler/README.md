@@ -1,6 +1,6 @@
 # Compiler · 在共享 IR 上推导语义
 
-Compiler 接收 [Frontend](../frontend/README.md) 准备的单文件事实和编译单元，在本轮快照内解析声明、使用和依赖。[Backend](../backend/README.md) 通过 `ir.View` 读取结果。全局分层见[模型与职责](../../AGENTS.md#模型与职责)。
+Compiler 接收 [Frontend](../frontend/README.md) 准备的单文件事实和编译单元，在本轮快照内解析声明、使用和依赖。[Backend](../backend/README.md) 通过 `ir.PublicationView` 读取结果。全局分层见[模型与职责](../../AGENTS.md#模型与职责)。
 
 | 专题 | 核心问题 |
 |---|---|
@@ -110,7 +110,7 @@ export async function run() {
 |---|---|---|
 | Frontend | Clang 从 AST 生成 LLVM IR | 适配器调用语言 SDK，将可缓存的单文件结果投影到 [Facts](../../internal/ir/facts.go)，保留源码位置，按快照准备编译单元和语言环境 |
 | Middle-end | 分析和变换 Pass 在 LLVM IR 上工作 | 适配器提供本轮编译证据，共享分析按需链接、推导并将依赖和导航记录写入 Semantic IR |
-| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](../ir/README.md#共享索引) `ir.View` |
+| Backend 输入 | 一份 LLVM IR module，由 `llvm::Module` 承载 | 本轮语义索引的[只读视图](../ir/README.md#共享索引) `ir.PublicationView` |
 | Backend 内部 | 指令选择等阶段使用 Machine IR（MIR） | 图后端按发布策略选择实体，把已有依赖和导航记录转换为公共节点与关系 |
 | 输出 | 汇编或目标文件，目标文件可参与链接 | 当前输出带源码证据的公共 Graph，支持符号、文件和目录查询 |
 

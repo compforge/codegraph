@@ -100,11 +100,11 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	}
 	var previous SelectionReport
 	for i := 0; i < 10; i++ {
-		selected := selection.New(index, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
+		selected := selection.New(index.PublicationView, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
 		if err := selected.Analyze(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
+		if _, err := emission.Emit(ctx, index.PublicationView, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
 			t.Fatal(err)
 		}
 		for ref, entity := range entities {
@@ -173,11 +173,11 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				query := inspect.At(index, path, offset)
 				*query[0].Direct = ir.Ref{}
 				query[0].Bindings[0].Target = ir.Ref{}
-				selected := selection.New(index, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
+				selected := selection.New(index.PublicationView, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
 				if err := selected.Analyze(ctx); err != nil {
 					t.Fatal(err)
 				}
-				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
+				out, err := emission.Emit(ctx, index.PublicationView, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
 				selected.Release()
 				if err != nil {
 					t.Fatal(err)

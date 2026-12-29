@@ -131,29 +131,30 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	return &pendingAnalysis{graph: g, limits: config.Limits, input: input}, nil
 }
 
-// Compile and ResumeSemanticIR return long-lived results. Build publishes
-// immediately and borrows only completed result tables for that operation.
 func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
-	s, err := a.finish(ctx)
+	result, err := a.finish(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.view, err = s.view.Retain(ctx)
+	view, err := result.View().Retain(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s, nil
+	return &SemanticIR{view: view, input: a.input}, nil
 }
 
-func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
+// finish consumes the pending graph. The caller chooses which completed
+// tables to keep after all diagnostics and resolution counts are recorded.
+func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 	g, report := a.graph, &a.input.Report
+	a.graph = nil
+	if err := ctx.Err(); err != nil {
+		return ir.Result{}, err
+	}
 	if report.Analysis.Level != "" {
 		started := time.Now()
 		if err := pipeline.Finish(ctx, g, a.limits); err != nil {
-			return nil, analysisError(err, a.limits.Evidence)
+			return ir.Result{}, analysisError(err, a.limits.Evidence)
 		}
 		stats := &report.Analysis
 		stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
@@ -170,9 +171,9 @@ func (a *pendingAnalysis) finish(ctx context.Context) (*SemanticIR, error) {
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return ir.Result{}, err
 	}
-	return &SemanticIR{view: g.View(), input: a.input}, nil
+	return g.Result, nil
 }
 
 func (l AnalysisLimits) irLimits() ir.Limits {
@@ -199,22 +200,22 @@ func (o Options) publicationInput(report BuildReport) publicationInput {
 	}
 }
 
-func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts emission.Options) (*Graph, error) {
+func (p *publicationInput) publish(ctx context.Context, view ir.PublicationView, policy selection.Policy, opts emission.Options) (*Graph, error) {
 	query := Options{
-		QueryTimeout: s.input.QueryTimeout, MaxQueryHops: s.input.MaxQueryHops,
-		MaxResultRows: s.input.MaxResultRows, MaxResultBytes: s.input.MaxResultBytes,
+		QueryTimeout: p.QueryTimeout, MaxQueryHops: p.MaxQueryHops,
+		MaxResultRows: p.MaxResultRows, MaxResultBytes: p.MaxResultBytes,
 	}
-	if s.input.Report.Analysis.Level == "" {
-		return newGraph(ctx, s.input.Report.Snapshot, query, emission.Output{}, s.input.Report)
+	if p.Report.Analysis.Level == "" {
+		return newGraph(ctx, p.Report.Snapshot, query, emission.Output{}, p.Report)
 	}
-	selected := selection.New(s.view, policy, s.input.SelectionSteps)
+	selected := selection.New(view, policy, p.SelectionSteps)
 	if err := selected.Analyze(ctx); err != nil {
 		return nil, err
 	}
-	report := cloneReport(s.input.Report)
+	report := cloneReport(p.Report)
 	report.Selection = selected.Report
 	started := time.Now()
-	out, err := emission.Emit(ctx, s.view, selected, opts, s.input.Failures)
+	out, err := emission.Emit(ctx, view, selected, opts, p.Failures)
 	selected.Release()
 	if err != nil {
 		return nil, err
@@ -250,13 +251,13 @@ func (e *engine) build(ctx context.Context) (*Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := pending.finish(ctx)
+	result, err := pending.finish(ctx)
 	if err != nil {
 		return nil, err
 	}
-	opts := e.opts.emissionOptions(e.tags, compiled.input.DocumentTags)
+	opts := e.opts.emissionOptions(e.tags, pending.input.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity
-	return compiled.publish(ctx, compiled.input.Policy, opts)
+	return pending.input.publish(ctx, result.PublicationView(), pending.input.Policy, opts)
 }
 
 // +spec=Only counts from the last successful publication size fresh storage.

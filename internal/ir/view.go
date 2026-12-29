@@ -15,18 +15,29 @@ import (
 // Pointers and slices returned to callers are detached from the index.
 // +link=component://docs/ir/README.md#共享索引
 type View struct {
-	index    *Index
+	PublicationView
 	bindings []ReferenceBinding
 	uses     map[string][]Use
 	gaps     []Gap
 }
 
-func (g *Result) View() View {
-	// Publication borrows immutable tables only. Holding the entire working
-	// index here would also retain reaching definitions and edge lookup maps.
+// PublicationView borrows just the tables needed for selection and emission.
+// +spec=Direct builds can drop semantic queries and working indexes after
+// recording resolution counts and diagnostics, before allocating graph nodes.
+// +link=component://docs/resource.md#关系存储
+type PublicationView struct {
+	index *Index
+}
+
+func (g *Result) PublicationView() PublicationView {
 	x := g.Index
-	index := &Index{Files: x.Files, Entities: x.Entities, Edges: x.Edges, Occurrences: x.Occurrences, groups: x.groups}
-	return View{index: index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+	return PublicationView{index: &Index{Files: x.Files, Entities: x.Entities, Edges: x.Edges, Occurrences: x.Occurrences}}
+}
+
+func (g *Result) View() View {
+	v := g.PublicationView()
+	v.index.groups = g.Index.groups
+	return View{PublicationView: v, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
 }
 
 // Retain keeps a completed view beyond the lifetime of its compilation.
@@ -167,9 +178,9 @@ func (e Entity) info() EntityInfo {
 	return info
 }
 
-func (v View) Info(ref Ref) EntityInfo { return v.index.Entities[ref].info() }
+func (v PublicationView) Info(ref Ref) EntityInfo { return v.index.Entities[ref].info() }
 
-func (v View) Entities() iter.Seq2[Ref, EntityInfo] {
+func (v PublicationView) Entities() iter.Seq2[Ref, EntityInfo] {
 	return func(yield func(Ref, EntityInfo) bool) {
 		for r, e := range v.index.Entities {
 			if !yield(r, e.info()) {
@@ -179,8 +190,8 @@ func (v View) Entities() iter.Seq2[Ref, EntityInfo] {
 	}
 }
 
-func (v View) HasEntity(ref Ref) bool { _, ok := v.index.Entities[ref]; return ok }
-func (v View) Entity(ref Ref) Entity {
+func (v PublicationView) HasEntity(ref Ref) bool { _, ok := v.index.Entities[ref]; return ok }
+func (v PublicationView) Entity(ref Ref) Entity {
 	e := v.index.Entities[ref]
 	e.Binding = detached(e.Binding)
 	e.Location = detached(e.Location)
@@ -191,7 +202,7 @@ func (v View) Entity(ref Ref) Entity {
 	return e
 }
 
-func (v View) InitializerOwner(ref Ref) (Ref, bool) { return v.index.InitializerOwner(ref) }
+func (v PublicationView) InitializerOwner(ref Ref) (Ref, bool) { return v.index.InitializerOwner(ref) }
 
 // EdgeView keeps proofs on the canonical edge, including when reached
 // through a navigation occurrence. Selection never needs to copy proofs.
@@ -204,12 +215,12 @@ type EdgeView struct {
 	proofs         []Evidence
 }
 
-func (v View) Edge(id int) EdgeView {
+func (v PublicationView) Edge(id int) EdgeView {
 	e := v.index.Edges[id]
 	return EdgeView{Source: e.Source, Target: e.Target, Kind: e.Kind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
 }
 
-func (v View) Edges() iter.Seq[EdgeView] {
+func (v PublicationView) Edges() iter.Seq[EdgeView] {
 	return func(yield func(EdgeView) bool) {
 		for id := range v.index.Edges {
 			if !yield(v.Edge(id)) {
@@ -239,7 +250,7 @@ type Site struct {
 	Resource ResourceReference
 }
 
-func (v View) Occurrences(path string) iter.Seq[Site] {
+func (v PublicationView) Occurrences(path string) iter.Seq[Site] {
 	return func(yield func(Site) bool) {
 		f := v.index.Files[path]
 		for _, u := range v.index.Occurrences[path] {
@@ -257,8 +268,8 @@ func (v View) Occurrences(path string) iter.Seq[Site] {
 	}
 }
 
-func (v View) Paths() iter.Seq[string]     { return maps.Keys(v.index.Files) }
-func (v View) File(path string) SourceFile { return v.index.Files[path].SourceFile() }
+func (v PublicationView) Paths() iter.Seq[string]     { return maps.Keys(v.index.Files) }
+func (v PublicationView) File(path string) SourceFile { return v.index.Files[path].SourceFile() }
 
 // SourceFile offers source coordinates and text without lending out buffers.
 type SourceFile struct {
