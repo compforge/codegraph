@@ -2,15 +2,13 @@ package golang
 
 import (
 	"context"
-	"encoding/json"
 	"path"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func moduleEntity(root, name string) ir.Entity {
-	data, _ := json.Marshal([]string{"go", "Module", root, name})
-	return ir.Entity{Ref: ir.SyntheticRef(string(data)), Kind: "Module", Name: name, QualifiedName: name, Language: "go"}
+func moduleKey(root, name string) ir.NamespaceKey {
+	return ir.NamespaceKey{Language: "go", Kind: "Module", Anchor: root, Name: name}
 }
 
 // ConfigureModules applies supplied source declarations before organization
@@ -51,7 +49,7 @@ func (ModuleOrganizer) Organize(ctx context.Context, scope ir.BuildScope) (ir.Or
 		if f.Manifest == nil || f.Manifest.Format != "gomod" || f.Manifest.Name == "" {
 			continue
 		}
-		owner := moduleEntity(path.Dir(p), f.Manifest.Name)
+		owner := moduleKey(path.Dir(p), f.Manifest.Name).Entity(f.Manifest.Name)
 		out.Entities = append(out.Entities, owner)
 		out.Roots[p] = owner.Ref
 		out.Edges = append(out.Edges, ir.Edge{Source: ir.DocumentRef(p), Target: owner.Ref, Kind: "declares", Confidence: "exact", Basis: "source_manifest", Path: p, Span: f.Manifest.NameSpan})

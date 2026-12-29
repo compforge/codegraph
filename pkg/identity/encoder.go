@@ -30,6 +30,10 @@ func (e Encoder) AppendInt(n int) Encoder {
 	return e
 }
 
+// Key freezes the exact field encoding as a comparable binary string.
+// It may contain arbitrary bytes. Use Sum when a printable ID is needed.
+func (e Encoder) Key() string { return string(e.buf) }
+
 // Sum returns prefix followed by the lowercase SHA-256 digest of the key.
 func (e Encoder) Sum(prefix string) string {
 	sum := sha256.Sum256(e.buf)

@@ -8,7 +8,10 @@ import (
 	"github.com/compforge/codegraph/pkg/identity"
 )
 
-var _ identity.Keyed[EdgeKey] = Edge{}
+var (
+	_ identity.Keyed[EdgeKey]     = Edge{}
+	_ identity.Keyed[EvidenceKey] = Evidence{}
+)
 
 // EdgeKey identifies a semantic edge within one compilation. Independent
 // proofs contribute to the same edge.
@@ -20,15 +23,18 @@ type EdgeKey struct {
 	Span           Span
 }
 
-type proofKey struct {
+// EvidenceKey compares locations by value and distinguishes absent locations
+// from an explicit zero-width span.
+// +link=component://docs/resource.md#结构化身份与图-id
+type EvidenceKey struct {
 	Basis      string
 	Confidence Confidence
 	Location   SourceLocation
 	Located    bool
 }
 
-func proofIdentity(e Evidence) proofKey {
-	k := proofKey{Basis: e.Basis, Confidence: e.Confidence}
+func (e Evidence) Key() EvidenceKey {
+	k := EvidenceKey{Basis: e.Basis, Confidence: e.Confidence}
 	if e.Location != nil {
 		k.Location, k.Located = *e.Location, true
 	}
@@ -95,9 +101,10 @@ func (x *Index) registerEdge(e Edge) bool {
 	}
 	r := &x.Edges[i]
 	for _, proof := range proofs {
+		key := proof.Key()
 		duplicate := false
 		for _, old := range r.Evidence {
-			if proofIdentity(old) == proofIdentity(proof) {
+			if old.Key() == key {
 				duplicate = true
 				break
 			}
@@ -118,7 +125,7 @@ func (x *Index) registerEdge(e Edge) bool {
 	r.Basis = "" // Aggregate relations have no single privileged derivation.
 	if len(r.Evidence) > 1 {
 		sort.Slice(r.Evidence, func(i, j int) bool {
-			a, b := proofIdentity(r.Evidence[i]), proofIdentity(r.Evidence[j])
+			a, b := r.Evidence[i].Key(), r.Evidence[j].Key()
 			if a.Basis != b.Basis {
 				return a.Basis < b.Basis
 			}

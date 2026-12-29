@@ -2,7 +2,6 @@ package ir
 
 import (
 	"cmp"
-	"fmt"
 	"strings"
 
 	"github.com/compforge/codegraph/pkg"
@@ -46,13 +45,6 @@ type ModuleItem struct {
 
 func (site ImportSite) Ref(path string) Ref {
 	return ImportItemRef(path, site.Import, site.Binding)
-}
-
-func ImportItemRef(path string, imp, binding int) Ref {
-	return SyntheticRef(fmt.Sprintf("import-item:%q:%d:%d", path, imp, binding))
-}
-func ExportItemRef(path string, item int) Ref {
-	return SyntheticRef(fmt.Sprintf("export-item:%q:%d", path, item))
 }
 
 // ModuleItems keeps each imported/exported source item even without an endpoint.
