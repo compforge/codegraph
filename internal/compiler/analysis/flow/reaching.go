@@ -56,7 +56,7 @@ func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path st
 		g.FunctionSummaries[path] = flow.summaries
 	}
 	if flow.cfg.HasGuards() {
-		g.GuardFlows[path] = flow.cfg
+		g.Preparation.GuardFlows[path] = flow.cfg
 	}
 	return nil
 }

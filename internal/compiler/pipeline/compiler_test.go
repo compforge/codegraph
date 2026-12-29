@@ -378,3 +378,41 @@ func TestCallOperationComposition(t *testing.T) {
 		t.Fatalf("invalid plan error=%v", err)
 	}
 }
+
+// +case=The checkpoint keeps call inputs intact. No dependency pass needs
+// them after call resolution, including when resolution exits early.
+// +link=component://docs/resource.md#计算与释放契约
+func TestCallInputLifetime(t *testing.T) {
+	for _, canceled := range []bool{false, true} {
+		c := startProgram(t, map[string]string{"a.go": "package p\nfunc run() { save() }; func save() {}"})
+		if err := c.run(t.Context(), c.preparationPhases()); err != nil {
+			t.Fatal(err)
+		}
+		c.FinishPreparation()
+		if !reflect.DeepEqual(c.Preparation, ir.Preparation{}) || len(c.CallInputs.Plans) == 0 {
+			t.Fatal("invalid state at checkpoint")
+		}
+		phases := c.resolutionPhases()
+		ctx, cancel := context.WithCancel(t.Context())
+		if canceled {
+			cancel()
+		}
+		err := c.run(ctx, phases[:1])
+		cancel()
+		var want error
+		if canceled {
+			want = context.Canceled
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("resolution returned %v, want %v", err, want)
+		}
+		if !reflect.DeepEqual(c.CallInputs, ir.CallInputs{}) {
+			t.Fatal("call inputs survived resolution")
+		}
+		if !canceled {
+			if err := c.run(t.Context(), phases[1:]); err != nil || len(c.Uses["a.go"]) == 0 {
+				t.Fatal("dependency discovery lost resolved calls", err)
+			}
+		}
+	}
+}

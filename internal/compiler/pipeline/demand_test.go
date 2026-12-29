@@ -183,7 +183,7 @@ export function run(row: Row, other: Other) {
 				t.Fatalf("%s: %v", step.name, err)
 			}
 		}
-		if len(c.Signatures) != 0 {
+		if len(c.Preparation.Signatures) != 0 {
 			t.Fatal("TypeScript populated shared generic signatures")
 		}
 		calls := map[string]int{}

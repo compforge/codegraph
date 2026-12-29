@@ -110,7 +110,7 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 				return err
 			}
 		}
-		if f.Values != nil || len(g.GuardFlows[path].Operands) > 0 {
+		if f.Values != nil || len(g.Preparation.GuardFlows[path].Operands) > 0 {
 			if err := binder.bindOperands(g, f, limit); err != nil {
 				return err
 			}
@@ -181,7 +181,7 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 				return err
 			}
 			lookup := site
-			if _, guard := g.GuardFlows[f.Path].Operands[site]; guard {
+			if _, guard := g.Preparation.GuardFlows[f.Path].Operands[site]; guard {
 				lookup = expr.Input
 			}
 			b, err = binder.resolveName(f, expr.Name, expr.Qualifier, lookup, valueDeclarations)
@@ -191,7 +191,7 @@ func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) erro
 		}
 		return g.BindName(at, b, limit)
 	}
-	for span, expr := range g.GuardFlows[f.Path].Operands {
+	for span, expr := range g.Preparation.GuardFlows[f.Path].Operands {
 		if err := record(span, expr); err != nil {
 			return err
 		}

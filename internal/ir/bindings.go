@@ -105,7 +105,7 @@ func (s Selection) HasResult() bool {
 // DeferSelector leaves a reference for type-directed lookup. Qualified
 // imports have already been handled by name binding.
 func (g *Graph) DeferSelector(path string, ordinal int) {
-	g.MemberUses[path] = append(g.MemberUses[path], ordinal)
+	g.Preparation.MemberUses[path] = append(g.Preparation.MemberUses[path], ordinal)
 }
 
 // ReferenceBinding identifies an occurrence by document and ordinal. A

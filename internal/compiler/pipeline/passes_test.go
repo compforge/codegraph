@@ -246,8 +246,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		switch step.name {
 		case "exports":
-			if len(c.ExportRules) == 0 || len(c.Index.Exports) != 0 {
-				t.Fatalf("expected unlinked rules: %+v", c.ExportRules)
+			if len(c.Preparation.ExportRules) == 0 || len(c.Index.Exports) != 0 {
+				t.Fatalf("expected unlinked rules: %+v", c.Preparation.ExportRules)
 			}
 		case "link exports":
 			b := c.Index.Exports[ir.ExportKey{Path: "bridge.ts", Name: "run"}]
@@ -382,11 +382,11 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		switch step.name {
 		case "names":
 			b := c.Names[site("Factory")]
-			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Signatures) != 0 {
+			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Preparation.Signatures) != 0 {
 				t.Fatalf("factory binding: %+v", b)
 			}
 		case "signatures":
-			results := c.Signatures[open].Results
+			results := c.Preparation.Signatures[open].Results
 			if len(results) != 1 || results[0].Symbol.Anchor != session || !slices.Equal(results[0].Layers, []ir.TypeLayer{ir.PromiseLayer}) {
 				t.Fatalf("declared return: %+v", results)
 			}
@@ -446,13 +446,13 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("callable: %+v", binding)
 			}
 		case "signatures":
-			out := c.Signatures[load].Results
+			out := c.Preparation.Signatures[load].Results
 			if len(out) != 2 || c.Index.Entities[out[1].Symbol.Anchor].Name != "Item" {
 				t.Fatalf("slots: %+v", out)
 			}
 		case "members":
 			s := c.Selections[ir.SourceLocation{Path: "app.go", Span: site("Save")}]
-			if !s.Known || s.Receiver.Symbol != c.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
+			if !s.Known || s.Receiver.Symbol != c.Preparation.Signatures[load].Results[1].Symbol || len(s.Members) != 1 || c.Index.Entities[s.Members[0].Ref].Name != "Save" {
 				t.Fatalf("selector: %+v", s)
 			}
 		}
@@ -1401,7 +1401,7 @@ func TestGoGenericFieldSlots(t *testing.T) {
 		if step.name != "signatures" {
 			continue
 		}
-		for ref, sig := range c.Signatures {
+		for ref, sig := range c.Preparation.Signatures {
 			if c.Index.Entities[ref].Name != "Make" {
 				continue
 			}

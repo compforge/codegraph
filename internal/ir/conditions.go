@@ -11,6 +11,6 @@ type InstanceTest struct {
 type FlowCondition []InstanceTest
 
 func (g *Graph) RecordConditions(path string, conditions map[Span]FlowCondition) {
-	g.Conditions[path] = conditions
+	g.Preparation.Conditions[path] = conditions
 	g.proofs += len(conditions)
 }

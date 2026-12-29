@@ -61,7 +61,8 @@ type Resolver struct {
 // candidates from one query must never become another query's inputs.
 // +link=component://docs/compiler/analysis.md#跨函数值流
 func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	r := NewResolver(ctx, g)
+	writes := NewWriteIndex(g, paths)
+	writes.calls = make(map[ir.SourceLocation]ir.Ref)
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		if f.Values == nil {
@@ -72,14 +73,15 @@ func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 				return err
 			}
 			if target, ok := ir.SingleCallee(site.Targets); ok {
-				r.calls[ir.SourceLocation{Path: path, Span: call.Span}] = target
+				writes.calls[ir.SourceLocation{Path: path, Span: call.Span}] = target
 			}
 		}
 	}
-	if err := r.IndexWrites(paths); err != nil {
+	if err := writes.Analyze(ctx); err != nil {
 		return err
 	}
-	return r.bindValues(paths, limit, false)
+	defer writes.Release()
+	return writes.Resolver.bindValues(paths, limit, false)
 }
 
 // +spec=Direct copies and stored implementations bind during calls.
@@ -147,9 +149,8 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 
 func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 	r := &Resolver{
-		ctx: ctx, graph: g, inputs: g.ParameterInputs, calls: map[ir.SourceLocation]ir.Ref{},
-		writes: map[mutation]ir.SourceLocation{}, lastWrite: map[mutation]ir.SourceLocation{}, local: map[mutation]bool{}, changes: map[ir.SourceLocation]bool{},
-		activeWrites: map[operand]bool{}, paths: map[selector]*selector{},
+		ctx: ctx, graph: g, inputs: g.ParameterInputs,
+		changes: map[ir.SourceLocation]bool{}, paths: map[selector]*selector{},
 	}
 	r.callbacks = flow.NewCallbackSolver(ctx, g, flow.CallbackRules[operand]{
 		Admit: r.canRead,
@@ -168,7 +169,11 @@ func (r *Resolver) Candidates(at ir.SourceLocation) ([]ir.CallbackCandidate, err
 	return r.callbacks.Resolve(operand{SourceLocation: at})
 }
 
-func (r *Resolver) IndexWrites(paths []string) error {
+func (r *Resolver) indexWrites(paths []string) error {
+	r.writes = make(map[mutation]ir.SourceLocation)
+	r.lastWrite = make(map[mutation]ir.SourceLocation)
+	r.local = make(map[mutation]bool)
+	r.activeWrites = make(map[operand]bool)
 	g := r.graph
 	classWrites := map[string]map[classWrite]bool{}
 	redirected, err := r.redirectStores(paths)

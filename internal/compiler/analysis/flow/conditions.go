@@ -13,7 +13,7 @@ import (
 // +case=component://internal/compiler/analysis/flow/conditions_test.go
 func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
-		flow := g.GuardFlows[path]
+		flow := g.Preparation.GuardFlows[path]
 		flow.Entries = flow.GuardedEntries()
 		if len(flow.Entries) == 0 {
 			continue
@@ -54,7 +54,7 @@ func FindConditions(ctx context.Context, g *ir.Graph, paths []string, limit int)
 		g.RecordConditions(path, conditions)
 		// Expression inference can still request an operand, but the last
 		// consumer of block topology has completed.
-		g.GuardFlows[path] = ir.ControlFlow{Operands: flow.Operands}
+		g.Preparation.GuardFlows[path] = ir.ControlFlow{Operands: flow.Operands}
 	}
 	return ctx.Err()
 }

@@ -31,8 +31,8 @@ func TestSwitchDefinitions(t *testing.T) {
 		paths := []string{"src"}
 		g := ir.NewGraph(scope, ir.Limits{FlowSteps: len(actions)})
 		var limit *ir.LimitError
-		if err := FindReachingDefinitions(t.Context(), g, paths, 100); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(g.GuardFlows) != 0 {
-			t.Fatal(err, g.GuardFlows)
+		if err := FindReachingDefinitions(t.Context(), g, paths, 100); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(g.Preparation.GuardFlows) != 0 {
+			t.Fatal(err, g.Preparation.GuardFlows)
 		}
 		g = ir.NewGraph(scope, ir.Limits{})
 		if err := FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {

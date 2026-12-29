@@ -27,7 +27,7 @@ func TestPythonNarrowingStages(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
-			flow := c.GuardFlows["app.py"]
+			flow := c.Preparation.GuardFlows["app.py"]
 			if flow.Operands[guard.Span].Name != "Event" || len(c.Names) != 0 {
 				t.Fatalf("flow: %+v", flow)
 			}
@@ -37,19 +37,19 @@ func TestPythonNarrowingStages(t *testing.T) {
 			}
 		case "guard operands":
 			types := c.Values.Read(ir.ExpressionKey{Path: guard.Path, Span: guard.Span})
-			if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ir.ClassValueLayer || len(c.Narrowed) != 0 {
+			if len(types) != 1 || len(types[0].Layers) != 1 || types[0].Layers[0] != ir.ClassValueLayer || len(c.Preparation.Narrowed) != 0 {
 				t.Fatalf("guard type: %+v", types)
 			}
 		case "flow conditions":
-			if c.GuardFlows["app.py"].Blocks != nil || c.GuardFlows["app.py"].Operands[guard.Span].Name != "Event" {
+			if c.Preparation.GuardFlows["app.py"].Blocks != nil || c.Preparation.GuardFlows["app.py"].Operands[guard.Span].Name != "Event" {
 				t.Fatal("only operands should survive condition solving")
 			}
-			cond := c.Conditions["app.py"][receiver]
-			if len(cond) != 1 || !cond[0].Positive || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Narrowed) != 0 {
+			cond := c.Preparation.Conditions["app.py"][receiver]
+			if len(cond) != 1 || !cond[0].Positive || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Preparation.Narrowed) != 0 {
 				t.Fatalf("expected bound condition before narrowing: %+v", cond)
 			}
 		case "type narrowing":
-			typ := c.Narrowed["app.py"][receiver]
+			typ := c.Preparation.Narrowed["app.py"][receiver]
 			if typ.Symbol.Anchor != class || len(typ.Layers) != 0 || len(c.Selections) != 0 {
 				t.Fatalf("instance: %+v", typ)
 			}
@@ -96,7 +96,7 @@ export type Both = A | B`
 		// only unique members, so the query has no selection here.
 		at := site("kind")
 		requested := false
-		for _, i := range c.MemberUses[at.Path] {
+		for _, i := range c.Preparation.MemberUses[at.Path] {
 			if c.Scope.Files[at.Path].References[i].Span == at.Span {
 				requested = true
 				break
@@ -142,7 +142,7 @@ func checkSelections(t *testing.T, sources map[string]string, check func(*compil
 				t.Fatalf("%s: %v", step.name, err)
 			}
 			if step.name == "inference" {
-				if len(c.Calls) != 0 || len(c.GuardFlows) != 0 {
+				if len(c.Calls) != 0 || len(c.Preparation.GuardFlows) != 0 {
 					t.Fatalf("unexpected shared flow or early calls, demand=%v", demand)
 				}
 				check(c)

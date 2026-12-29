@@ -107,7 +107,7 @@ func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, 
 			for _, p := range sig.Parameters {
 				s.Parameters = append(s.Parameters, resolve(p))
 			}
-			g.Signatures[ref] = s
+			g.Preparation.Signatures[ref] = s
 		}
 	}
 	record := func(f tsprogram.CheckedValue) {

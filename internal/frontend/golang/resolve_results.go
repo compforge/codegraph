@@ -123,7 +123,7 @@ func (c *checker) declaredResults(f ir.Facts, result *GoType, methods *methodInd
 			return nil
 		}
 		seen[target] = true
-		if sig, ok := methods.graph.Signatures[target]; ok {
+		if sig, ok := methods.graph.Preparation.Signatures[target]; ok {
 			if result.Result < len(sig.Results) && sig.Results[result.Result].Structural.Shape != nil {
 				out = append(out, sig.Results[result.Result])
 			}

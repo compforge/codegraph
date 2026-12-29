@@ -20,7 +20,7 @@ func (b *Batch) acceptsSummaryCall(c *checker.Checker, call *ast.Node) (bool, er
 	}
 	decl := chosen.Declaration()
 	file := ast.GetSourceFileOfNode(decl)
-	if file == nil || !b.SignatureFiles[file.FileName().AsString()] || (!ast.IsCallSignatureDeclaration(decl) && !ast.IsMethodSignatureDeclaration(decl)) {
+	if file == nil || !b.Queries.SignatureFiles[file.FileName().AsString()] || (!ast.IsCallSignatureDeclaration(decl) && !ast.IsMethodSignatureDeclaration(decl)) {
 		return true, nil
 	}
 	candidates := c.GetCallSignatures(c.GetTypeAtLocation(call.Expression()))
@@ -122,7 +122,7 @@ func (b flowChecks) acceptsSummaryPath(ctx context.Context, c *checker.Checker, 
 			if ok, err := b.acceptsSummaryCall(c, n); err != nil || !ok {
 				return false, err
 			}
-			if len(n.Arguments()) == 1 && summaryIdentity(c, c.GetResolvedSignature(n), b.SignatureFiles) {
+			if len(n.Arguments()) == 1 && summaryIdentity(c, c.GetResolvedSignature(n), b.Queries.SignatureFiles) {
 				pending = append(pending, source{n.Arguments()[0], key})
 			}
 			pending = append(pending, source{n.Expression(), nil})

@@ -61,13 +61,13 @@ func (c *exportClosure) offer(f exportFact, confidence ir.Confidence) error {
 // +spec=Link exports after every language has contributed. Propagate a proof only when it is new or stronger.
 // +link=component://docs/compiler/README.md
 func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
-	if len(g.ExportRules) == 0 {
+	if len(g.Preparation.ExportRules) == 0 {
 		return ctx.Err()
 	}
 	explicit := map[ir.ExportKey]bool{}
 	routes := map[ir.ExportKey][]ir.ExportRule{}
 	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: g.Remaining(limit)}
-	for _, r := range g.ExportRules {
+	for _, r := range g.Preparation.ExportRules {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

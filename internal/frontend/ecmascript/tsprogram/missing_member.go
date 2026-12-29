@@ -32,7 +32,7 @@ func (x *externalSource) imported(id *ast.Node, value bool) bool {
 		return false
 	}
 	imp := ast.FindAncestorKind(d, ast.KindImportDeclaration)
-	return imp != nil && x.ExternalImports[sourceToken(ast.GetExternalModuleName(imp))]
+	return imp != nil && x.Queries.ExternalImports[sourceToken(ast.GetExternalModuleName(imp))]
 }
 
 func (x *externalSource) external(n *ast.Node, element bool) bool {
@@ -85,7 +85,7 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 	case ast.KindImportType:
 		t := n.AsImportTypeNode()
 		return !element && !t.IsTypeOf && t.Qualifier != nil && ast.IsIdentifier(t.Qualifier) &&
-			ast.IsLiteralTypeNode(t.Argument) && x.ExternalImports[sourceToken(t.Argument.AsLiteralTypeNode().Literal)]
+			ast.IsLiteralTypeNode(t.Argument) && x.Queries.ExternalImports[sourceToken(t.Argument.AsLiteralTypeNode().Literal)]
 	case ast.KindUnionType:
 		for _, part := range n.AsUnionTypeNode().Types.Nodes {
 			if !x.external(part, element) {

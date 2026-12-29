@@ -11,7 +11,7 @@ import (
 func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	for _, path := range paths {
 		var instances map[ir.Span]ir.Type
-		for site, cond := range g.Conditions[path] {
+		for site, cond := range g.Preparation.Conditions[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -35,7 +35,7 @@ func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 			}
 		}
 		if len(instances) > 0 {
-			g.Narrowed[path] = instances
+			g.Preparation.Narrowed[path] = instances
 		}
 	}
 	return ctx.Err()

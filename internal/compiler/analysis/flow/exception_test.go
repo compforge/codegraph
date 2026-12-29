@@ -144,8 +144,8 @@ func TestCallEffectReaching(t *testing.T) {
 	}
 	g := ir.NewGraph(scope, ir.Limits{})
 	fail := func(string, ir.Span) (ir.FlowAccess, bool, error) { return ir.FlowAccess{}, false, ir.ErrEvidenceLimit }
-	if err := (DefinitionPass{Effect: fail}).Run(t.Context(), g, paths, 100); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.GuardFlows) != 0 {
-		t.Fatal(err, g.GuardFlows)
+	if err := (DefinitionPass{Effect: fail}).Run(t.Context(), g, paths, 100); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Preparation.GuardFlows) != 0 {
+		t.Fatal(err, g.Preparation.GuardFlows)
 	}
 	for _, effect := range []CallEffect{write, nil} {
 		g = ir.NewGraph(scope, ir.Limits{})

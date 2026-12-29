@@ -19,14 +19,15 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 			break
 		}
 	}
-	r := NewResolver(ctx, g)
 	if !hasWrites {
 		if err := Resolve(ctx, g, paths, limit); err != nil {
 			return err
 		}
-		return r.bindValues(paths, limit, true)
+		return NewResolver(ctx, g).bindValues(paths, limit, true)
 	}
-	r.inputs = map[ir.SourceLocation][]ir.ArgumentBinding{}
+	writes := NewWriteIndex(g, paths)
+	writes.calls = make(map[ir.SourceLocation]ir.Ref)
+	writes.inputs = make(map[ir.SourceLocation][]ir.ArgumentBinding)
 	type pending struct {
 		at     ir.SourceLocation
 		site   *ir.CallSite
@@ -41,9 +42,9 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 			return false, nil
 		}
 		if target, ok := ir.SingleCallee(proofs); ok {
-			r.calls[at] = target
+			writes.calls[at] = target
 			if err := flow.VisitArguments(g, at, target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
-				r.inputs[entry] = append(r.inputs[entry], b)
+				writes.inputs[entry] = append(writes.inputs[entry], b)
 				return nil
 			}); err != nil {
 				return false, err
@@ -58,9 +59,11 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 	if err := binding.ResolveCalls(ctx, g, paths, limit, direct); err != nil {
 		return err
 	}
-	if err := r.IndexWrites(paths); err != nil {
+	if err := writes.Analyze(ctx); err != nil {
 		return err
 	}
+	defer writes.Release()
+	r := writes.Resolver
 	for _, m := range members {
 		if err := ctx.Err(); err != nil {
 			return err

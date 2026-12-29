@@ -49,7 +49,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
 		t.Fatal("call resolution retained an adapter environment or changed the input scope")
 	}
-	if g.GuardFlows != nil || g.Conditions != nil || g.Narrowed != nil || g.MemberUses != nil || len(g.FunctionSummaries["impl.ts"]) == 0 {
+	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || len(g.FunctionSummaries["impl.ts"]) == 0 {
 		t.Fatal("expected only prepared function summaries after language analysis")
 	}
 	var data bytes.Buffer
@@ -62,7 +62,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.GuardFlows != nil || len(r.FunctionSummaries["impl.ts"]) == 0 {
+		if r.Preparation.GuardFlows != nil || len(r.FunctionSummaries["impl.ts"]) == 0 {
 			t.Fatal("restored CFG or missing function summaries")
 		}
 		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {

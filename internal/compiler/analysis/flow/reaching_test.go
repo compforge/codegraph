@@ -197,7 +197,7 @@ func TestDefinitionLifetime(t *testing.T) {
 	var visited []string
 	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
 		visited = append(visited, path)
-		if len(blocks) != 2 || len(g.GuardFlows) != 0 {
+		if len(blocks) != 2 || len(g.Preparation.GuardFlows) != 0 {
 			t.Fatal("expected only this document's blocks")
 		}
 		if len(visited) == 1 {
@@ -213,7 +213,7 @@ func TestDefinitionLifetime(t *testing.T) {
 	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
+	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
 		t.Fatalf("unexpected lifetime: %v %+v", visited, g.FunctionSummaries)
 	}
 	if charged == 0 || g.FlowSteps <= charged {

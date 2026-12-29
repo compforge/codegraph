@@ -31,7 +31,7 @@ function run(first:Row, second:Row, x:Row|number){
 	project := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}
 	batch := Batch{Expressions: map[pkg.Location]Expression{}}
 	total := 0
-	batch.Charge = func(n int) error { total += n; return nil }
+	batch.Queries.Charge = func(n int) error { total += n; return nil }
 	run := func(ctx context.Context) (map[pkg.MemberSite]pkg.ReceiverType, error) {
 		return (Project{}).Receivers(ctx, project, sites, &batch)
 	}
@@ -50,7 +50,7 @@ function run(first:Row, second:Row, x:Row|number){
 			want = context.Canceled
 		}
 		left := total
-		batch.Charge = func(n int) error {
+		batch.Queries.Charge = func(n int) error {
 			left -= n
 			if left > 0 {
 				return nil
@@ -68,7 +68,7 @@ function run(first:Row, second:Row, x:Row|number){
 			t.Fatalf("cancel=%v result=%v err=%v batch=%+v", cancelled, got, err, batch)
 		}
 	}
-	batch.Charge = nil
+	batch.Queries.Charge = nil
 	if _, err = run(t.Context()); err != nil || len(batch.Missing) != 1 || len(batch.Properties) != 0 {
 		t.Fatal(batch, err)
 	}
@@ -92,10 +92,15 @@ func TestExpressionProjection(t *testing.T) {
 		t.Fatal(plain, err)
 	}
 	steps := 0
-	batch := Batch{Expressions: map[pkg.Location]Expression{}, Charge: func(n int) error { steps += n; return nil }}
+	batch := Batch{Expressions: map[pkg.Location]Expression{}, Queries: Queries{Charge: func(n int) error { steps += n; return nil }}}
 	got, err := run(&batch)
 	if err != nil || got[site] != plain[site] || steps == 0 {
 		t.Fatal(got, steps, err)
+	}
+	batch.Queries.Release()
+	batch.Queries.Release()
+	if batch.Queries.Charge != nil {
+		t.Fatal("retained SDK charge callback")
 	}
 	e := batch.Expressions[at]
 	if len(batch.Expressions) != 1 || e.Value.Declaration.Path != "model.ts" || e.Value.Declaration.StartByte != strings.Index(model, "Item") || len(e.Inputs) != 1 ||
@@ -103,13 +108,13 @@ func TestExpressionProjection(t *testing.T) {
 		t.Fatalf("projected declaration and use: %+v", e)
 	}
 	exhausted := errors.New("expression budget")
-	limited := Batch{Expressions: map[pkg.Location]Expression{}, Charge: func(n int) error {
+	limited := Batch{Expressions: map[pkg.Location]Expression{}, Queries: Queries{Charge: func(n int) error {
 		steps -= n
 		if steps <= 0 {
 			return exhausted
 		}
 		return nil
-	}}
+	}}}
 	if got, err := run(&limited); !errors.Is(err, exhausted) || got != nil || len(limited.Expressions) != 0 {
 		t.Fatal(got, err, limited.Expressions)
 	}
