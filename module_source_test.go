@@ -357,7 +357,7 @@ func TestSourceModuleBudgets(t *testing.T) {
 	for _, r := range full.Relations() {
 		evidence += len(r.Evidence)
 	}
-	for name, opts := range map[string]Options{"nodes": {MaxNodes: report.Nodes - 1}, "relations": {MaxRelations: report.Relations - 1}, "evidence": {MaxEvidence: evidence - 1}} {
+	for name, opts := range map[string]Options{"nodes": {Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}}, "relations": {Resources: ResourcePolicy{MaxRelations: report.Relations - 1}}, "evidence": {Resources: ResourcePolicy{MaxEvidence: evidence - 1}}} {
 		t.Run(name, func(t *testing.T) {
 			b, err := NewBuilder("budget", opts)
 			if err != nil {

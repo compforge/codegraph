@@ -107,7 +107,7 @@ export async function use() {
 				}
 			})
 		}
-		opts.Analysis.TypeSteps = 1
+		opts.Resources.Analysis.TypeSteps = 1
 		var limit *cg.BuildBudgetError
 		partial, _, err := cg.Build(t.Context(), "checker-budget", docs, opts)
 		if partial != nil || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {

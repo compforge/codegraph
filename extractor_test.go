@@ -344,7 +344,7 @@ func TestSharedExtractionCacheRebindsEachSnapshot(t *testing.T) {
 	defer func() { parseObserver = nil }()
 	build := func(snapshot string, docs []Document, c *ExtractionCache) *session {
 		t.Helper()
-		g, err := newTestSession(snapshot, Options{ExtractionCache: c, BuildConcurrency: 1})
+		g, err := newTestSession(snapshot, Options{ExtractionCache: c, Resources: ResourcePolicy{Concurrency: 1}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +386,7 @@ func TestSharedExtractionCacheBoundsDoNotChangeGraphBudgets(t *testing.T) {
 			parseObserver = func(string) { parsed++ }
 			defer func() { parseObserver = nil }()
 			for _, snapshot := range []string{"before", "after"} {
-				g, err := newTestSession(snapshot, Options{ExtractionCache: cache, BuildConcurrency: 1})
+				g, err := newTestSession(snapshot, Options{ExtractionCache: cache, Resources: ResourcePolicy{Concurrency: 1}})
 				if err != nil {
 					t.Fatal(err)
 				}

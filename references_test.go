@@ -261,13 +261,13 @@ func TestSourceUseBudgetsPreservePublication(t *testing.T) {
 		evidence += len(r.Evidence)
 	}
 	// Exactly filling every budget succeeds; only the next addition fails.
-	if _, _, err := Build(ctx, "snapshot", docs, Options{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}); err != nil {
+	if _, _, err := Build(ctx, "snapshot", docs, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
 		t.Fatal("exact budget rejected", err)
 	}
 	for name, opts := range map[string]Options{
-		"nodes":     {MaxNodes: report.Nodes - 1},
-		"relations": {MaxRelations: report.Relations - 1},
-		"evidence":  {MaxEvidence: evidence - 1},
+		"nodes":     {Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}},
+		"relations": {Resources: ResourcePolicy{MaxRelations: report.Relations - 1}},
+		"evidence":  {Resources: ResourcePolicy{MaxEvidence: evidence - 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, err := NewBuilder("snapshot", opts)
@@ -282,12 +282,12 @@ func TestSourceUseBudgetsPreservePublication(t *testing.T) {
 			if !errors.Is(err, ErrBuildBudget) {
 				t.Fatal("source uses escaped budget", err)
 			}
-			limit, option := opts.MaxNodes, "MaxNodes"
+			limit, option := opts.Resources.MaxNodes, "MaxNodes"
 			switch name {
 			case "relations":
-				limit, option = opts.MaxRelations, "MaxRelations"
+				limit, option = opts.Resources.MaxRelations, "MaxRelations"
 			case "evidence":
-				limit, option = opts.MaxEvidence, "MaxEvidence"
+				limit, option = opts.Resources.MaxEvidence, "MaxEvidence"
 			}
 			var budget *BuildBudgetError
 			wrapped := fmt.Errorf("build graph: %w", err)

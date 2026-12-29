@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -44,7 +43,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	if err := defaults(&opts); err != nil {
 		return nil, err
 	}
-	resolution, err := compileResolution(opts.Components, opts.Imports, opts.MaxEvidence)
+	resolution, err := compileResolution(opts.Components, opts.Imports, opts.Resources.MaxEvidence)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +51,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateResourceRules(opts.ResourceReferences, opts.Analysis.Evidence); err != nil {
+	if err := validateResourceRules(opts.ResourceReferences, opts.Resources.Analysis.Evidence); err != nil {
 		return nil, err
 	}
 	opts.ResourceReferences = append([]ResourceReferenceRule(nil), opts.ResourceReferences...)
@@ -226,20 +225,14 @@ type Options struct {
 	// ExtractionCache optionally shares raw facts across snapshots; graph budgets
 	// and relationship binding still apply independently to each Graph.
 	ExtractionCache *ExtractionCache
-	// BuildConcurrency bounds parallel document extraction within a batch.
-	// Zero selects min(GOMAXPROCS, 4); one extracts serially.
-	BuildConcurrency int
+	// Resources bounds extraction, analysis and publication at any level.
+	Resources ResourcePolicy
 	// ModulePath supplies the root Go module identity for package organization
 	// and import resolution. More specific component modules win;
 	// supplied go.mod declarations override same-root hints with diagnostics.
-	ModulePath string
-	Scope      []string
-	// MaxNodes / MaxRelations / MaxEvidence bound publication. MaxEvidence also
-	// caps the resolution context, including external declaration summaries.
-	MaxDocuments, MaxNodes, MaxRelations int
-	MaxEvidence                          int
-	// Analysis independently bounds internal work before publication (since v0.16).
-	Analysis                         AnalysisLimits
+	ModulePath                       string
+	Scope                            []string
+	MaxDocuments                     int
 	MaxDocumentBytes, MaxSourceBytes int64
 	ParseTimeout, QueryTimeout       time.Duration
 	MaxQueryHops, MaxResultRows      int
@@ -254,13 +247,15 @@ func defaults(o *Options) error {
 	default:
 		return fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", o.Level)
 	}
-	if err := o.Analysis.defaults(); err != nil {
+	resources, err := o.Resources.Resolve()
+	if err != nil {
 		return err
 	}
+	o.Resources = resources
 	for _, pair := range []struct {
 		v   *int
 		def int
-	}{{&o.BuildConcurrency, min(runtime.GOMAXPROCS(0), 4)}, {&o.MaxDocuments, 256}, {&o.MaxNodes, 50000}, {&o.MaxRelations, 100000}, {&o.MaxEvidence, 1000000}, {&o.MaxQueryHops, 8}, {&o.MaxResultRows, 1000}} {
+	}{{&o.MaxDocuments, 256}, {&o.MaxQueryHops, 8}, {&o.MaxResultRows, 1000}} {
 		if *pair.v < 0 {
 			return errors.New("limits must not be negative")
 		}
@@ -348,7 +343,7 @@ func compileResolution(components []Component, imports []ImportResolution, limit
 // SetInputs replaces all component and import evidence for the next Build.
 // An invalid update leaves the previous inputs and published graph intact.
 func (b *Builder) SetInputs(components []Component, imports []ImportResolution) error {
-	resolution, err := compileResolution(components, imports, b.opts.MaxEvidence)
+	resolution, err := compileResolution(components, imports, b.opts.Resources.MaxEvidence)
 	if err != nil {
 		return err
 	}

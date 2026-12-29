@@ -198,7 +198,7 @@ func TestGoManifestOrganizesAndBindsAcrossBatches(t *testing.T) {
 	for i, j := 0, len(docs)-1; i < j; i, j = i+1, j-1 {
 		docs[i], docs[j] = docs[j], docs[i]
 	}
-	reverse, _, err := Build(ctx, "s", docs, Options{BuildConcurrency: 1})
+	reverse, _, err := Build(ctx, "s", docs, Options{Resources: ResourcePolicy{Concurrency: 1}})
 	if err != nil || !reflect.DeepEqual(g.Nodes(), reverse.Nodes()) || !reflect.DeepEqual(g.Relations(), reverse.Relations()) {
 		t.Fatalf("order-dependent graph: %v", err)
 	}

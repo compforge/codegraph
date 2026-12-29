@@ -76,7 +76,8 @@ func TestAsyncSymbolNameLocationDetached(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := Document{Path: "main.go", Content: []byte("package p\nfunc Entry(){}\n")}
-	facts, err := b.AddDocument(ctx, doc).Wait()
+	docTask := b.AddDocument(ctx, doc)
+	facts, err := docTask.Wait()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +86,13 @@ func TestAsyncSymbolNameLocationDetached(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// +case=Waiting for public facts projects an independent copy from the shared extraction.
+	facts.Declarations[0].NameLocation.StartByte = 999
+	fresh, err := docTask.Wait()
+	if err != nil || fresh.Declarations[0].NameLocation.StartByte == 999 {
+		t.Fatalf("document task reused mutable facts: %v", err)
+	}
+	facts = fresh
 	task, ok := b.FindAsync(doc.Path, Function, "Entry")
 	if !ok {
 		t.Fatal("missing symbol task")
@@ -336,7 +344,7 @@ func TestParallelDocumentsEquivalent(t *testing.T) {
 	)
 	var baseline *session
 	for _, concurrency := range []int{1, 2, 4, 8} {
-		g, _, err := buildTestSession(context.Background(), "rev", docs, Options{BuildConcurrency: concurrency, ModulePath: "example.org/demo"})
+		g, _, err := buildTestSession(context.Background(), "rev", docs, Options{Resources: ResourcePolicy{Concurrency: concurrency}, ModulePath: "example.org/demo"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -354,7 +362,7 @@ func TestParallelFailedParseReleasesBudget(t *testing.T) {
 		{Path: "a.go", Content: good}, {Path: "b.go", Content: good}}
 	for _, concurrency := range []int{1, 4} {
 		g, report, err := buildTestSession(context.Background(), "rev", docs, Options{
-			BuildConcurrency: concurrency, MaxDocuments: 2, MaxSourceBytes: int64(2 * len(good)),
+			Resources: ResourcePolicy{Concurrency: concurrency}, MaxDocuments: 2, MaxSourceBytes: int64(2 * len(good)),
 		})
 		if err != nil || len(report.Documents) != 2 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "parse_error" {
 			t.Fatalf("concurrency %d: %+v, %v", concurrency, report, err)
@@ -393,7 +401,7 @@ func TestParallelExtractionBoundAndAtomicPublication(t *testing.T) {
 				<-release
 			}
 			defer func() { parseObserver = nil }()
-			g, _, err := buildTestSession(ctx, "rev", []Document{{Path: "seed.go", Content: []byte("package p\nfunc Seed() {}")}}, Options{BuildConcurrency: 3})
+			g, _, err := buildTestSession(ctx, "rev", []Document{{Path: "seed.go", Content: []byte("package p\nfunc Seed() {}")}}, Options{Resources: ResourcePolicy{Concurrency: 3}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -464,14 +472,14 @@ func BenchmarkDocumentBuild(b *testing.B) {
 	}
 	// Grammar loading is process-wide and lazy; warm every language before
 	// comparing worker counts so the first configuration does not pay alone.
-	if _, _, err := buildTestSession(context.Background(), "warmup", docs, Options{BuildConcurrency: 1}); err != nil {
+	if _, _, err := buildTestSession(context.Background(), "warmup", docs, Options{Resources: ResourcePolicy{Concurrency: 1}}); err != nil {
 		b.Fatal(err)
 	}
 	for _, concurrency := range []int{1, 2, 4, 8} {
 		b.Run(fmt.Sprintf("workers=%d", concurrency), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				_, report, err := buildTestSession(context.Background(), "bench", docs, Options{BuildConcurrency: concurrency})
+				_, report, err := buildTestSession(context.Background(), "bench", docs, Options{Resources: ResourcePolicy{Concurrency: concurrency}})
 				if err != nil || len(report.Diagnostics) != 0 {
 					b.Fatalf("%+v, %v", report, err)
 				}

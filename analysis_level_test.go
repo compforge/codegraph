@@ -23,7 +23,7 @@ export function use(item: unknown, other: unknown) {
 	}
 	build := func(opts Options) *Graph { return buildTestFacts(t, "levels", opts, facts...) }
 	full := build(Options{})
-	outline := build(Options{Level: O0, Analysis: AnalysisLimits{Uses: 1, TypeSteps: 1, FlowSteps: 1}})
+	outline := build(Options{Level: O0, Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1, TypeSteps: 1, FlowSteps: 1}}})
 	cross := build(Options{Level: O1})
 	a, b, c := full.Report().Analysis, outline.Report().Analysis, cross.Report().Analysis
 	if a.Level != "O2" || b.Level != "O0" || c.Level != "O1" {
@@ -58,7 +58,7 @@ export function use(item: unknown, other: unknown) {
 	if calls != 1 {
 		t.Fatalf("wanted one cross-file call, got %d", calls)
 	}
-	build(Options{Level: O1, Analysis: AnalysisLimits{FlowSteps: c.FlowSteps, TypeSteps: c.TypeSteps, Uses: c.Uses}})
+	build(Options{Level: O1, Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: c.FlowSteps, TypeSteps: c.TypeSteps, Uses: c.Uses}}})
 	again := build(Options{Level: O2})
 	if !reflect.DeepEqual(full.Nodes(), again.Nodes()) || !reflect.DeepEqual(full.Relations(), again.Relations()) {
 		t.Fatal("analysis leaked into detached facts")
@@ -80,7 +80,7 @@ func TestLevelLimits(t *testing.T) {
 		{O0, AnalysisLimits{RawUses: 1}, "RawUses"},
 		{O1, AnalysisLimits{FlowSteps: 1}, "FlowSteps"},
 	} {
-		g, _, err := Build(t.Context(), "level", docs, Options{Level: tc.level, Analysis: tc.limits})
+		g, _, err := Build(t.Context(), "level", docs, Options{Level: tc.level, Resources: ResourcePolicy{Analysis: tc.limits}})
 		var budget *BuildBudgetError
 		if g != nil || !errors.As(err, &budget) || budget.Resource != tc.resource {
 			t.Fatalf("%s: %v", tc.level, err)
@@ -244,7 +244,7 @@ export function render(unused: Page, page: Page) {
 }`)},
 	}
 	build := func(level AnalysisLevel, steps int) (*Graph, BuildReport, error) {
-		return Build(t.Context(), "page", docs, Options{Level: level, Analysis: AnalysisLimits{TypeSteps: steps}})
+		return Build(t.Context(), "page", docs, Options{Level: level, Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps}}})
 	}
 	_, full, err := build(O2, 0)
 	if err != nil {
@@ -275,5 +275,36 @@ export function render(unused: Page, page: Page) {
 	var budget *BuildBudgetError
 	if g, _, err := build(O2, a.TypeSteps); g != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
 		t.Fatalf("expected a type limit failure, got %v", err)
+	}
+}
+
+// +case=Resource defaults and worker count do not select a different plan or change graph evidence.
+// +link=component://docs/build.md#构建预算
+func TestResourcePolicy(t *testing.T) {
+	requested := ResourcePolicy{Concurrency: 1, Analysis: AnalysisLimits{FlowSteps: 1000}}
+	resolved, err := requested.Resolve()
+	if err != nil || resolved.Analysis.FlowSteps != 1000 || resolved.Concurrency != 1 || resolved.MaxNodes <= 0 || requested.MaxNodes != 0 {
+		t.Fatalf("resolve %+v: %+v, %v", requested, resolved, err)
+	}
+	for _, invalid := range []ResourcePolicy{{Concurrency: -1}, {MaxRelations: -1}, {Analysis: AnalysisLimits{FlowSteps: -1}}} {
+		if _, err := invalid.Resolve(); err == nil {
+			t.Fatalf("accepted %+v", invalid)
+		}
+	}
+	docs := []Document{{Path: "a.go", Content: []byte("package p\nfunc A(){ B() }")}, {Path: "b.go", Content: []byte("package p\nfunc B(){}")}}
+	for _, level := range []AnalysisLevel{O0, O1, O2} {
+		build := func(policy ResourcePolicy) *Graph {
+			g, r, err := Build(t.Context(), "policy", docs, Options{Level: level, Resources: policy})
+			if err != nil || r.Analysis.Level != level {
+				t.Fatalf("%s: %+v, %v", level, r, err)
+			}
+			return g
+		}
+		parallel := resolved
+		parallel.Concurrency = 2
+		a, b := build(requested), build(parallel)
+		if !reflect.DeepEqual(a.Nodes(), b.Nodes()) || !reflect.DeepEqual(a.Relations(), b.Relations()) || !reflect.DeepEqual(semanticReport(a.Report()), semanticReport(b.Report())) {
+			t.Fatalf("worker-dependent output at %s", level)
+		}
 	}
 }

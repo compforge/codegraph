@@ -180,7 +180,7 @@ func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options
 						return main(a) - main(b)
 					})
 				}
-				opts.BuildConcurrency = concurrency
+				opts.Resources.Concurrency = concurrency
 				b, err := cg.NewBuilder(want.Report.Snapshot, opts)
 				if err != nil {
 					t.Fatal(err)

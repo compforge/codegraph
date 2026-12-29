@@ -116,7 +116,7 @@ func TestTypeScriptMemberSupplement(t *testing.T) {
 				t.Fatalf("%s got %v, want %v", level, got, want)
 			}
 		}
-		opts.Analysis.FlowSteps = report.Analysis.FlowSteps - 1
+		opts.Resources.Analysis.FlowSteps = report.Analysis.FlowSteps - 1
 		g, _, err := cg.Build(t.Context(), "limit", docs, opts)
 		var limit *cg.BuildBudgetError
 		if g != nil || !errors.As(err, &limit) || limit.Resource != "FlowSteps" {

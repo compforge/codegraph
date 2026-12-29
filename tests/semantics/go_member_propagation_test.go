@@ -134,7 +134,7 @@ func TestGoMemberPropagationBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limited, err := codegraph.NewBuilder("limited", codegraph.Options{MaxRelations: len(full.Relations()) - 1})
+	limited, err := codegraph.NewBuilder("limited", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(full.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

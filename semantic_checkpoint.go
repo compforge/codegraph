@@ -36,7 +36,7 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 	if err != nil {
 		return err
 	}
-	h := checkpointHeader{Metadata: pending.input.header(), Level: b.opts.Level, Limits: b.opts.Analysis}
+	h := checkpointHeader{Metadata: pending.input.header(), Level: b.opts.Level, Limits: b.opts.Resources.Analysis}
 	return writeArtifact(ctx, w, checkpointMagic, h, pending.graph.EncodeCheckpoint)
 }
 

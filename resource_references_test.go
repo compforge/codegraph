@@ -228,7 +228,7 @@ func TestResourceReferenceAdmissionAndBudgets(t *testing.T) {
 	for _, r := range full.Relations() {
 		evidence += len(r.Evidence)
 	}
-	for name, options := range map[string]Options{"nodes": {MaxNodes: report.Nodes - 1}, "relations": {MaxRelations: report.Relations - 1}, "evidence": {MaxEvidence: evidence - 1}, "uses": {Analysis: AnalysisLimits{Uses: report.Analysis.Uses - 1}}} {
+	for name, options := range map[string]Options{"nodes": {Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}}, "relations": {Resources: ResourcePolicy{MaxRelations: report.Relations - 1}}, "evidence": {Resources: ResourcePolicy{MaxEvidence: evidence - 1}}, "uses": {Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: report.Analysis.Uses - 1}}}} {
 		t.Run(name, func(t *testing.T) {
 			options.ResourceReferences = assetRules()
 			g, _, err := Build(context.Background(), name, docs, options)

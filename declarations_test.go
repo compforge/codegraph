@@ -22,7 +22,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 		Types:   map[string]DeclarationMembers{"host": {Properties: map[string]string{"label": "string"}}, "tool": {Methods: map[string]string{"text": "string"}}},
 	}
 	rc := Options{Components: []Component{{Root: ".", TypeScriptDeclarations: model}}}
-	if _, err := NewBuilder("small", Options{Components: rc.Components, MaxEvidence: 3}); !errors.Is(err, ErrBuildBudget) {
+	if _, err := NewBuilder("small", Options{Components: rc.Components, Resources: ResourcePolicy{MaxEvidence: 3}}); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
 	b, err := NewBuilder("app", rc)

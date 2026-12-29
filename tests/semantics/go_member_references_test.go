@@ -146,7 +146,7 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	limited, err := codegraph.NewBuilder("member-budget", codegraph.Options{MaxRelations: len(g.Relations()) - 1})
+	limited, err := codegraph.NewBuilder("member-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
 	if rows := query(t, g, "MATCH (:Function {name:'Use'})-[:calls]->(:Method {name:'Run'}) RETURN 1", nil); len(rows) != 2 {
 		t.Fatalf("calls=%d", len(rows))
 	}
-	opts.Analysis.TypeSteps = 2 // Enough for one query and its candidate.
+	opts.Resources.Analysis.TypeSteps = 2 // Enough for one query and its candidate.
 	g, _, err = codegraph.Build(t.Context(), "limited", docs, opts)
 	var limit *codegraph.BuildBudgetError
 	if g != nil || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
@@ -426,7 +426,7 @@ func TestGoInterfaceOriginBudget(t *testing.T) {
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 		for _, steps := range []int{2, 3} {
 			opts := codegraph.Options{Level: level}
-			opts.Analysis.TypeSteps = steps
+			opts.Resources.Analysis.TypeSteps = steps
 			b, _, err := buildTestBuilder(t.Context(), "partial", []codegraph.Document{{Path: "use.go", Content: []byte(use)}}, opts)
 			if err != nil {
 				t.Fatal(err)
@@ -458,7 +458,7 @@ func TestGoInterfaceOriginEvidence(t *testing.T) {
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
 		docs := []codegraph.Document{{Path: "app/app.go", Content: []byte(prefix + suffix)}}
-		opts.Analysis.Evidence = 24 // Includes headroom for temporary candidates during binding.
+		opts.Resources.Analysis.Evidence = 24 // Includes headroom for temporary candidates during binding.
 		_, baseline, err := codegraph.Build(t.Context(), "single", docs, opts)
 		if err != nil {
 			t.Fatal(err)

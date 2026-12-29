@@ -196,11 +196,11 @@ func TestFactsNestedGoModuleContext(t *testing.T) {
 }
 
 func TestBuildConcurrencyOptions(t *testing.T) {
-	if _, err := NewBuilder("rev", Options{BuildConcurrency: -1}); err == nil {
+	if _, err := NewBuilder("rev", Options{Resources: ResourcePolicy{Concurrency: -1}}); err == nil {
 		t.Fatal("negative concurrency accepted")
 	}
 	g, err := NewBuilder("rev", Options{})
-	if err != nil || g.opts.BuildConcurrency != min(runtime.GOMAXPROCS(0), 4) {
+	if err != nil || g.opts.Resources.Concurrency != min(runtime.GOMAXPROCS(0), 4) {
 		t.Fatalf("automatic concurrency: %v, %v", g, err)
 	}
 }
@@ -209,7 +209,7 @@ func TestBuildConcurrencyOptions(t *testing.T) {
 // +link=component://docs/build.md
 func TestComponentInputs(t *testing.T) {
 	c := Component{Root: "app", Manifests: []string{"app/package.json"}}
-	b, err := NewBuilder("snapshot", Options{Components: []Component{c}, MaxEvidence: 3})
+	b, err := NewBuilder("snapshot", Options{Components: []Component{c}, Resources: ResourcePolicy{MaxEvidence: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}

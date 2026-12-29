@@ -92,7 +92,7 @@ func TestProjectInputs(t *testing.T) {
 			t.Fatal("accepted invalid project", rc)
 		}
 	}
-	opts := cg.Options{MaxEvidence: 2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Globals: map[string]cg.DeclarationBinding{"runtime": {Value: "?"}}}}}}
+	opts := cg.Options{Resources: cg.ResourcePolicy{MaxEvidence: 2}, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Globals: map[string]cg.DeclarationBinding{"runtime": {Value: "?"}}}}}}
 	if _, err := cg.NewBuilder("budget", opts); !errors.Is(err, cg.ErrBuildBudget) {
 		t.Fatal(err)
 	}

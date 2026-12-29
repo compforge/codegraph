@@ -24,7 +24,7 @@ func run(t *testing.T){ os.Exit(dep.Code); t.Fatal(dep.New().Value) }
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			docs := []codegraph.Document{{Path: tc.file, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}
-			g, report, err := codegraph.Build(context.Background(), "external", docs, codegraph.Options{Analysis: codegraph.AnalysisLimits{Uses: 1}})
+			g, report, err := codegraph.Build(context.Background(), "external", docs, codegraph.Options{Resources: codegraph.ResourcePolicy{Analysis: codegraph.AnalysisLimits{Uses: 1}}})
 			if err != nil {
 				t.Fatal(err)
 			}

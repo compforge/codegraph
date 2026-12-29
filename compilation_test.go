@@ -26,7 +26,7 @@ func TestPublicationBudgetExcludesUnselectedUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := AnalysisAdmission()
-	graph, report, err := Build(ctx, "analysis", []Document{doc}, Options{Admission: policy, MaxNodes: 5})
+	graph, report, err := Build(ctx, "analysis", []Document{doc}, Options{Admission: policy, Resources: ResourcePolicy{MaxNodes: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestPublicationBudgetExcludesUnselectedUses(t *testing.T) {
 			t.Fatal("unselected use was materialized")
 		}
 	}
-	if _, _, err := Build(ctx, "full", []Document{doc}, Options{MaxNodes: 5}); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := Build(ctx, "full", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: 5}}); !errors.Is(err, ErrBuildBudget) {
 		t.Fatalf("full graph should exhaust publication: %v", err)
 	}
 }
@@ -59,7 +59,7 @@ func TestAnalysisBudgetsPreservePublication(t *testing.T) {
 		{"SelectionSteps", AnalysisLimits{SelectionSteps: 1}, "selection"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, err := NewBuilder("budget", Options{Admission: AnalysisAdmission(), Analysis: tc.limits})
+			b, err := NewBuilder("budget", Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: tc.limits}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +100,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	}
 	var previous SelectionReport
 	for i := 0; i < 10; i++ {
-		selected, err := selection.Select(ctx, index, opts.Admission.selectionPolicy(), opts.Analysis.SelectionSteps)
+		selected, err := selection.Select(ctx, index, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +172,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				query := inspect.At(index, path, offset)
 				*query[0].Direct = ir.Ref{}
 				query[0].Bindings[0].Target = ir.Ref{}
-				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Analysis.SelectionSteps)
+				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -443,7 +443,7 @@ func TestResolverBudgetPreservesClassification(t *testing.T) {
 	ctx := context.Background()
 	extractor := newTestExtractor(t, nil)
 	facts := extractTestFacts(t, extractor, "main.go", "package p\nfunc F(){}\nfunc G(){F();F();F();F();F();}\n")
-	b, err := NewBuilder("budget", Options{Analysis: AnalysisLimits{Evidence: 8}})
+	b, err := NewBuilder("budget", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{Evidence: 8}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ def title(v: Item):
 			if steps < 2 {
 				t.Fatalf("no inferred candidate: %d steps", steps)
 			}
-			_, _, err = Build(t.Context(), "types", docs, Options{Analysis: AnalysisLimits{TypeSteps: steps - 1}})
+			_, _, err = Build(t.Context(), "types", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps - 1}}})
 			var budget *BuildBudgetError
 			if !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
 				t.Fatalf("expected type budget exhaustion: %v", err)
@@ -572,7 +572,7 @@ func TestFlowBudget(t *testing.T) {
 	if steps < 2 {
 		t.Fatalf("missing flow work: %d", steps)
 	}
-	graph, _, err := Build(t.Context(), "flow", docs, Options{Analysis: AnalysisLimits{FlowSteps: steps - 1}})
+	graph, _, err := Build(t.Context(), "flow", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: steps - 1}}})
 	var budget *BuildBudgetError
 	if graph != nil || !errors.As(err, &budget) || budget.Resource != "FlowSteps" {
 		t.Fatalf("expected flow budget exhaustion without publication, got %v, %v", graph, err)
@@ -589,15 +589,15 @@ func TestSupplementCapacity(t *testing.T) {
 	target := extractTestFacts(t, e, "app/target.go", "package app\nfunc Target(){}\n")
 	full := buildTestFacts(t, "rev", Options{}, caller, target)
 	want := full.Report()
-	exact := Options{MaxNodes: want.Nodes, MaxRelations: want.Relations, Analysis: AnalysisLimits{Relations: want.Analysis.Relations}}
+	exact := Options{Resources: ResourcePolicy{MaxNodes: want.Nodes, MaxRelations: want.Relations, Analysis: AnalysisLimits{Relations: want.Analysis.Relations}}}
 	for _, tc := range []struct {
 		name string
 		opts Options
 	}{
 		{"exact", exact},
-		{"Relations", Options{Analysis: AnalysisLimits{Relations: want.Analysis.Relations - 1}}},
-		{"MaxNodes", Options{MaxNodes: want.Nodes - 1}},
-		{"MaxRelations", Options{MaxRelations: want.Relations - 1}},
+		{"Relations", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{Relations: want.Analysis.Relations - 1}}}},
+		{"MaxNodes", Options{Resources: ResourcePolicy{MaxNodes: want.Nodes - 1}}},
+		{"MaxRelations", Options{Resources: ResourcePolicy{MaxRelations: want.Relations - 1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := NewBuilder("rev", tc.opts)

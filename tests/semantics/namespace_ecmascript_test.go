@@ -74,10 +74,10 @@ func TestNamespaceECMAScriptModules(t *testing.T) {
 func TestNamespaceECMAScriptBudgetRollback(t *testing.T) {
 	ctx := context.Background()
 	doc := codegraph.Document{Path: "empty.ts", Content: []byte("")}
-	if _, _, err := codegraph.Build(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{MaxNodes: 1}); !errors.Is(err, codegraph.ErrBuildBudget) {
+	if _, _, err := codegraph.Build(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxNodes: 1}}); !errors.Is(err, codegraph.ErrBuildBudget) {
 		t.Fatalf("module not included in node budget: %v", err)
 	}
-	g, _, err := buildTestBuilder(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{MaxNodes: 3})
+	g, _, err := buildTestBuilder(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxNodes: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}

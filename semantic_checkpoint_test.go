@@ -35,7 +35,7 @@ func TestCheckpointBudget(t *testing.T) {
 	}
 	n, e := report.Analysis.Relations, report.Analysis.Evidence
 	for _, limits := range []AnalysisLimits{{Relations: n - 1}, {Evidence: e - 1}, {Relations: n, Evidence: e}} {
-		opts := Options{Analysis: limits}
+		opts := Options{Resources: ResourcePolicy{Analysis: limits}}
 		_, _, want := Build(ctx, "budget", docs, opts)
 		data := writeCheckpoint(t, "budget", docs, opts)
 		got, err := ResumeSemanticIR(ctx, bytes.NewReader(data))
@@ -70,7 +70,7 @@ func TestCheckpointSharedFlowBudget(t *testing.T) {
 		}
 		total := s.input.Report.Analysis.FlowSteps
 		for _, limit := range []int{1, total - 1, total} {
-			opts.Analysis.FlowSteps = limit
+			opts.Resources.Analysis.FlowSteps = limit
 			direct, directErr := Compile(ctx, "mixed", docs, opts)
 			var buf bytes.Buffer
 			var restored *SemanticIR
@@ -108,7 +108,7 @@ func TestCheckpointErrors(t *testing.T) {
 	if err := WriteSemanticCheckpoint(cancelled, &out, "test", docs, Options{}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
 		t.Fatal(err)
 	}
-	if err := WriteSemanticCheckpoint(ctx, &out, "test", docs, Options{Analysis: AnalysisLimits{Entities: 1}}); !errors.Is(err, ErrBuildBudget) || out.Len() != 0 {
+	if err := WriteSemanticCheckpoint(ctx, &out, "test", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{Entities: 1}}}); !errors.Is(err, ErrBuildBudget) || out.Len() != 0 {
 		t.Fatal(err)
 	}
 	data := writeCheckpoint(t, "test", docs, Options{})
@@ -323,7 +323,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		if len(got) != 1 || got[0].Basis != "callable_argument" || got[0].Location == nil || got[0].Location.Path != "caller.go" || g.FlowSteps != steps {
 			t.Fatalf("%s: unexpected callback %+v, steps %d/%d", level, got, g.FlowSteps, steps)
 		}
-		opts.Analysis.FlowSteps = steps - 1
+		opts.Resources.Analysis.FlowSteps = steps - 1
 		data := writeCheckpoint(t, "call", docs, opts)
 		_, _, direct := Build(ctx, "call", docs, opts)
 		result, resumed := ResumeSemanticIR(ctx, bytes.NewReader(data))
@@ -384,7 +384,7 @@ export class D extends Base {}`)},
 			}
 			check(baseline)
 			for _, limit := range []int{total, total - 1} {
-				opts.Analysis.FlowSteps = limit
+				opts.Resources.Analysis.FlowSteps = limit
 				data := writeCheckpoint(t, "prototype", docs, opts)
 				direct, err := Compile(ctx, "prototype", docs, opts)
 				var want *BuildBudgetError

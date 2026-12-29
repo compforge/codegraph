@@ -291,7 +291,7 @@ func TestAllBuildBudgetsRollback(t *testing.T) {
 		"b/b.go":  {Data: []byte("package b\nfunc End(){}")},
 	}
 	for _, opts := range []Options{
-		{MaxDocumentBytes: 10}, {MaxSourceBytes: 10}, {MaxNodes: 1}, {MaxRelations: 1},
+		{MaxDocumentBytes: 10}, {MaxSourceBytes: 10}, {Resources: ResourcePolicy{MaxNodes: 1}}, {Resources: ResourcePolicy{MaxRelations: 1}},
 	} {
 		g, err := NewBuilder("rev", opts)
 		if err != nil {

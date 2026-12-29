@@ -124,7 +124,7 @@ func TestMixedLanguageIsolationAndRollback(t *testing.T) {
 	if _, err = g.addDocumentsSync(context.Background(), documents(fs, "a.py")...); !errors.Is(err, ErrSnapshotChanged) || !reflect.DeepEqual(before, g.Result().Nodes()) {
 		t.Fatal(err)
 	}
-	g, err = NewBuilder("rev", Options{MaxNodes: 2})
+	g, err = NewBuilder("rev", Options{Resources: ResourcePolicy{MaxNodes: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
 
 func TestMultilanguageExpansionBudget(t *testing.T) {
 	fs := fstest.MapFS{"a.js": {Data: []byte("import './b.js';")}, "b.js": {Data: []byte("import './c.js';")}, "c.js": {Data: []byte("function work(){}")}}
-	for _, opts := range []Options{{MaxDocuments: 2}, {MaxRelations: 1}} {
+	for _, opts := range []Options{{MaxDocuments: 2}, {Resources: ResourcePolicy{MaxRelations: 1}}} {
 		g, err := NewBuilder("rev", opts)
 		if err != nil {
 			t.Fatal(err)
