@@ -123,7 +123,7 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		}
 		files[path] = f
 	}
-	scope := ir.NewBuildScope(files)
+	scope := ir.NewAnalysisScope(files)
 	org, err := (Adapter{}).Organize(ctx, scope)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	if c.fset != nil || c.files != nil || c.packages != nil {
 		t.Fatal("initialized SDK during pipeline construction")
 	}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a.go": {Path: "a.go", Language: "go"}}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a.go": {Path: "a.go", Language: "go"}}), ir.Limits{})
 	if err := c.bindReceivers(t.Context(), g, g.Scope.Names, 10); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestCheckerLifetime(t *testing.T) {
 	if c.check(view) == nil || len(c.files) == 0 {
 		t.Fatal("missing checked package")
 	}
-	g := ir.NewGraph(ir.NewBuildScope(c.index.Files), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(c.index.Files), ir.Limits{})
 	if err := c.prepareCalls(t.Context(), g, g.Scope.Names, 10); err != nil {
 		t.Fatal(err)
 	}

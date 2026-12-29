@@ -342,7 +342,7 @@ func TestSharedExtractionCacheRebindsEachSnapshot(t *testing.T) {
 	parsed := map[string]int{}
 	parseObserver = func(path string) { parsed[path]++ }
 	defer func() { parseObserver = nil }()
-	build := func(snapshot string, docs []Document, c *ExtractionCache) *session {
+	build := func(snapshot string, docs []Document, c *ExtractionCache) *batchQueue {
 		t.Helper()
 		g, err := newTestSession(snapshot, Options{ExtractionCache: c, Resources: ResourcePolicy{Concurrency: 1}})
 		if err != nil {
@@ -508,7 +508,7 @@ func TestSharedExtractionCacheConcurrentSnapshotsMatchFreshGraphs(t *testing.T) 
 			t.Fatal(err)
 		}
 		var workers sync.WaitGroup
-		results := make(chan *session, 4)
+		results := make(chan *batchQueue, 4)
 		failures := make(chan error, 4)
 		for i := 0; i < 4; i++ {
 			workers.Go(func() {
@@ -544,7 +544,7 @@ func TestBatchExtractionLifetime(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
-		b, err := documentBuilder("snapshot", []Document{doc}, Options{Level: level, ExtractionCache: cache})
+		b, err := newDocumentBatch("snapshot", []Document{doc}, Options{Level: level, ExtractionCache: cache})
 		if err != nil {
 			t.Fatal(err)
 		}

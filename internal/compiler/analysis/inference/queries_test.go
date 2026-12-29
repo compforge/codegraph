@@ -33,7 +33,7 @@ func TestMemberQueries(t *testing.T) {
 		{"O2", false, true, []string{"item", "save", "note"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{path: f}), ir.Limits{})
+			g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
 			g.Plan.DemandDriven = tc.demand
 			g.Preparation.MemberUses[path] = []int{0, 1, 2}
 			var names []string
@@ -71,7 +71,7 @@ func TestMemberQueryScope(t *testing.T) {
 	for _, path := range paths {
 		files[path] = ir.Facts{Path: path, References: []ir.Reference{{Span: token, Name: "x"}}, MemberReceivers: map[ir.Span]ir.Span{token: recv}}
 	}
-	scope := ir.NewBuildScope(files)
+	scope := ir.NewAnalysisScope(files)
 	scope.Resolution.Components = map[string]pkg.Component{"a": {Root: "a"}, "b": {Root: "b"}}
 	g := ir.NewGraph(scope, ir.Limits{})
 	for _, path := range paths {

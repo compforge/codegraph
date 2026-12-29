@@ -44,7 +44,7 @@ func TestGoInterfaceArgumentCalls(t *testing.T) {
  func setup() { observer.Other(unrelated{}); observer.New(0, ` + tc.argument + `).Poll() }
 `)},
 			}
-			g, _, err := codegraph.Build(context.Background(), "interface-argument", docs, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "interface-argument", docs, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestGoSDKInterfaceInjection(t *testing.T) {
  `)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "interfaces", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		g, _, err := codegraph.Analyze(t.Context(), "interfaces", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func TestGoSDKInjectionViews(t *testing.T) {
  `)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "views", docs, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
+		g, _, err := codegraph.Analyze(t.Context(), "views", docs, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +227,7 @@ func Boot() { api.Apply[api.Sink](impl.A{}, impl.B{}) }`)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O0, codegraph.O1, codegraph.O2} {
 		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
-		g, _, err := codegraph.Build(t.Context(), "type-param", docs, opts)
+		g, _, err := codegraph.Analyze(t.Context(), "type-param", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}

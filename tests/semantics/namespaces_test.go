@@ -20,7 +20,7 @@ func TestNamespaceGoPackages(t *testing.T) {
 		{Path: "lib/work_test.go", Content: []byte("package library_test\nfunc TestOnly(){}\n")},
 		{Path: "other/a.go", Content: []byte("package library\nfunc Other(){}\n")},
 	}
-	g, _, err := codegraph.Build(context.Background(), "packages", docs, codegraph.Options{ModulePath: "example"})
+	g, _, err := codegraph.Analyze(context.Background(), "packages", docs, codegraph.Options{ModulePath: "example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestNamespacePythonNestingAndReload(t *testing.T) {
 	}
 	docs := append([]codegraph.Document{leaf}, parents...)
 	slices.Reverse(docs)
-	full, _, err := codegraph.Build(ctx, "nested", docs, codegraph.Options{})
+	full, _, err := codegraph.Analyze(ctx, "nested", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestNamespacePythonNestingAndReload(t *testing.T) {
 }
 
 func TestNamespaceSameNamesAndStubCandidates(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "variants", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "variants", []codegraph.Document{
 		{Path: "a/__init__.py", Content: []byte("")}, {Path: "b/__init__.py", Content: []byte("")},
 		{Path: "a/model.py", Content: []byte("class Model: pass\n")}, {Path: "b/model.py", Content: []byte("class Model: pass\n")},
 		{Path: "a/model.pyi", Content: []byte("class Model: ...\n")},
@@ -139,7 +139,7 @@ func TestNamespaceSameNamesAndStubCandidates(t *testing.T) {
 func TestNamespaceBudgetsAndDetachedLocations(t *testing.T) {
 	doc := codegraph.Document{Path: "a.go", Content: []byte("package p\nfunc A(){}\n")}
 	for _, opts := range []codegraph.Options{{Resources: codegraph.ResourcePolicy{MaxNodes: 2}}, {Resources: codegraph.ResourcePolicy{MaxRelations: 2}}} {
-		g, err := codegraph.NewBuilder("budget", opts)
+		g, err := codegraph.NewBatch("budget", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func assertContainsAcyclic(t *testing.T, g *codegraph.Graph) {
 }
 
 func TestNamespaceIsNotAClassOrCallable(t *testing.T) {
-	g, report, err := codegraph.Build(context.Background(), "module-kind", []codegraph.Document{
+	g, report, err := codegraph.Analyze(context.Background(), "module-kind", []codegraph.Document{
 		{Path: "pkg/api.py", Content: []byte("class Type: pass\n")},
 		{Path: "pkg/use.py", Content: []byte("from . import api\nimport pkg.api as ns\nclass Bad(ns): pass\ndef use(value: ns):\n    ns()\n    return ns\n")},
 	}, codegraph.Options{})

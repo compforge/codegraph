@@ -17,7 +17,7 @@ func TestTypeScriptGenericExpressions(t *testing.T) {
 		} {
 			t.Run(path+"/"+expression, func(t *testing.T) {
 				source := expression + "export function after() { return 1; }\n"
-				g, report, err := codegraph.Build(context.Background(), "generic", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+				g, report, err := codegraph.Analyze(context.Background(), "generic", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -63,7 +63,7 @@ var n = new(42)
 func value() int { return 1 }
 func entry() *int { return new(value()) }
 `
-	g, report, err := codegraph.Build(context.Background(), "new-expression", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, report, err := codegraph.Analyze(context.Background(), "new-expression", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ export function shadow(value: any) { value.label.trim() }
 export function opaque(input: unknown) { input.trim() }
 export function invalid() { value.label.noSuchMethod() }
 `
-	b, err := cg.NewBuilder("project", cg.Options{})
+	b, err := cg.NewBatch("project", cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ export function invalid() { value.label.noSuchMethod() }
 				t.Fatal(err)
 			}
 		}
-		g, report, err := b.Build(t.Context())
+		g, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ export function invalid() { value.label.noSuchMethod() }
 // project cannot displace that build's published graph.
 func TestProjectInputsAndFailure(t *testing.T) {
 	provider := tsgo.New(tsgo.Project{})
-	b, err := cg.NewBuilder("inputs", cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
+	b, err := cg.NewBatch("inputs", cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestProjectInputsAndFailure(t *testing.T) {
 		if err := b.Add(f); err != nil {
 			t.Fatal(err)
 		}
-		g, report, err := b.Build(t.Context())
+		g, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +139,7 @@ func TestProjectInputsAndFailure(t *testing.T) {
 		if err := b.SetInputs([]cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(project)}}, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := b.Build(t.Context()); err == nil || b.Result() != last {
+		if _, _, err := b.Analyze(t.Context()); err == nil || b.Result() != last {
 			t.Fatalf("invalid project %+v: %v", project, err)
 		}
 	}
@@ -156,7 +156,7 @@ export function use() { output.label.trim(); valid.trim() }`
 		"export declare const output: {label:string}; export declare const output: {label:number}",
 	} {
 		p := tsgo.Project{Files: map[string]string{"model/index.d.ts": declarations + "; export declare const valid: string"}}
-		_, report, err := cg.Build(t.Context(), "declarations", []cg.Document{{Path: "app.ts", Content: []byte(source)}},
+		_, report, err := cg.Analyze(t.Context(), "declarations", []cg.Document{{Path: "app.ts", Content: []byte(source)}},
 			cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(p)}}})
 		if err != nil {
 			t.Fatal(err)
@@ -215,7 +215,7 @@ func TestExplicitImportTargets(t *testing.T) {
 		{Path: "use.ts", Content: []byte("import {read} from './bridge'; export const price=read().toFixed()")},
 		{Path: "independent.ts", Content: []byte("import {read} from './source'; export const other=read().toFixed()")},
 	}
-	b, err := cg.NewBuilder("targets", cg.Options{})
+	b, err := cg.NewBatch("targets", cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestExplicitImportTargets(t *testing.T) {
 		rc := cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: tsgo.New(tsgo.Project{})}}, Imports: []cg.ImportResolution{{
 			Document: "bridge.ts", Import: f.Imports[0], Targets: targets, Confidence: cg.Exact, Basis: "fixture",
 		}}}
-		_, report, err := cg.Build(t.Context(), "targets", docs, rc)
+		_, report, err := cg.Analyze(t.Context(), "targets", docs, rc)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -251,7 +251,7 @@ func TestExplicitImportTargets(t *testing.T) {
 func TestPartialCompilationClass(t *testing.T) {
 	const use = "import { load } from './model'; class Item { save(){} } export function run(){ load().save() }"
 	const model = "// 名称\nexport class Item { save(){} } type Value<T> = T extends { item: infer R } ? R : never; export declare function load(): Value<{item: Item}>"
-	b, err := cg.NewBuilder("partial", cg.Options{})
+	b, err := cg.NewBatch("partial", cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestPartialCompilationClass(t *testing.T) {
 		} else if err = b.SetInputs(nil, []cg.ImportResolution{{Document: "app.tsx", Import: imp, Confidence: cg.Exact, Basis: "fixture"}}); err != nil {
 			t.Fatal(err)
 		}
-		g, report, err := b.Build(t.Context())
+		g, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +301,7 @@ func TestPartialCompilationClass(t *testing.T) {
 
 // +case=An erased import cannot prove a runtime call through a recovered type.
 func TestTypeOnlyFactory(t *testing.T) {
-	g, _, err := cg.Build(t.Context(), "erased", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "erased", []cg.Document{
 		{Path: "app.ts", Content: []byte("import type {load} from './model'; export function run(){load().save()}")},
 		{Path: "model.ts", Content: []byte("export class Item { save(){} } type Unbox<T> = T extends {x:infer X} ? X : never; export declare function load(): Unbox<{x:Item}>")},
 	}, cg.Options{})
@@ -333,7 +333,7 @@ func TestAmbiguousFactory(t *testing.T) {
 		{fromBridge, "export {load} from './model'; export {load} from './other';", 0},
 		{fromBridge, "export {load} from './other'; export {load} from './model';", 0},
 	} {
-		g, _, err := cg.Build(t.Context(), "imports", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "imports", []cg.Document{
 			{Path: "app.ts", Content: []byte(tc.imports + run)},
 			{Path: "model.ts", Content: []byte("export class Item { save(){} } type Value<T> = T extends { item: infer R } ? R : never; export declare function load(): Value<{item: Item}>")},
 			{Path: "other.ts", Content: []byte("export declare function load():number")},
@@ -363,7 +363,7 @@ func TestWorkspaceReceiver(t *testing.T) {
 	const manifest = `{"name":"@demo/core","exports":{"./api":"./api.ts"}}`
 	const source = "import {read} from '@demo/core/api'; export function run(){ return read().toFixed() }"
 	const api = "type Amount<T> = T extends {amount: infer R} ? R : never; export declare function read(): Amount<{amount:number}>"
-	b, err := cg.NewBuilder("workspace", cg.Options{})
+	b, err := cg.NewBatch("workspace", cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestWorkspaceReceiver(t *testing.T) {
 		if err := b.SetInputs(rc.Components, rc.Imports); err != nil {
 			t.Fatal(err)
 		}
-		_, report, err := b.Build(t.Context())
+		_, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -495,7 +495,7 @@ func TestExternalMemberDispatch(t *testing.T) {
  import {arg} from "./lib"
  export function run() { client.send(arg()); client.callback(arg()) }`
 	provider := tsgo.New(tsgo.Project{Files: map[string]string{"sdk/index.d.ts": "export declare const client: {send(n:number):void; callback:(n:number)=>void}"}})
-	g, report, err := cg.Build(t.Context(), "members", []cg.Document{
+	g, report, err := cg.Analyze(t.Context(), "members", []cg.Document{
 		{Path: "main.ts", Content: []byte(source)},
 		{Path: "lib.ts", Content: []byte("export function arg(){return 1}")},
 	}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
@@ -595,7 +595,7 @@ func TestSourceMemberLocation(t *testing.T) {
 			}
 			return got, nil
 		}
-		g, _, err := cg.Build(t.Context(), "proof", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "proof", []cg.Document{
 			{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte("export function read(v:any){return v.left}")},
 		}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 		if err != nil {
@@ -647,7 +647,7 @@ const alias=make; export const result=(alias)();`
 			}
 			return out, err
 		}
-		g, _, err := cg.Build(t.Context(), "locations", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "locations", []cg.Document{
 			{Path: path, Content: []byte(model)}, {Path: "app.js", Content: []byte(use)},
 		}, cg.Options{Components: []cg.Component{{Root: ".", TypeScriptProvider: provider}}})
 		if err != nil {

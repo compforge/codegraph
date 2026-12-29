@@ -72,7 +72,7 @@ func TestTargetDirectoryEvidenceInBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	with := m.WithLookup(cg.SnapshotTagLookup(docs))
-	g, _, err := cg.Build(context.Background(), "target-test", docs, cg.Options{})
+	g, _, err := cg.Analyze(context.Background(), "target-test", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

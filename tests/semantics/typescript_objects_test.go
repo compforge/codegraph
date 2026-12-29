@@ -82,7 +82,7 @@ export function use(flag:boolean, rest:unknown) {
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
-		g, report, err := cg.Build(t.Context(), "properties", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, report, err := cg.Analyze(t.Context(), "properties", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func checkPropertyOrigins(t *testing.T, model, use, first string) {
 	t.Helper()
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
-		g, _, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "origins", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +223,7 @@ export function use(view:View,flag:boolean) {
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
-		g, _, err := cg.Build(t.Context(), "copies", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "copies", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ export function get(flag:boolean){return flag?{item:new Row()}:{} }`
 export function run(flag:boolean){get(flag).item?.save()}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
-		g, report, err := cg.Build(t.Context(), "optional", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, report, err := cg.Analyze(t.Context(), "optional", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -429,7 +429,7 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 			src := head + tc.body + "\n}"
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				for _, path := range []string{"use.ts", "use.tsx"} {
-					g, _, err := cg.Build(t.Context(), "common", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: level})
+					g, _, err := cg.Analyze(t.Context(), "common", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: level})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -489,7 +489,7 @@ export function title() { return defaults.label }`
 		{Path: "app/title.js", Content: []byte(js)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "optional-access", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "optional-access", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -554,7 +554,7 @@ export function update(row: Entry, value: unknown) {
  row.count &&= value
  row.count ||= "invalid"
 }`
-	g, report, err := cg.Build(t.Context(), "field-writes", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
+	g, report, err := cg.Analyze(t.Context(), "field-writes", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

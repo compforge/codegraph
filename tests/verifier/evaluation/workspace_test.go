@@ -99,11 +99,11 @@ func workspaceResolution(entries map[string]workspaceEntry, facts []cg.Facts) []
 }
 
 // Rebind the same admitted documents, including any local extraction failures.
-func observeWorkspace(ctx context.Context, b *cg.Builder, a observed, rc []cg.ImportResolution) (observed, error) {
+func observeWorkspace(ctx context.Context, b *cg.Batch, a observed, rc []cg.ImportResolution) (observed, error) {
 	if err := b.SetInputs(nil, rc); err != nil {
 		return observed{}, err
 	}
-	g, report, err := b.Build(ctx)
+	g, report, err := b.Analyze(ctx)
 	if err != nil {
 		return observed{}, err
 	}
@@ -124,7 +124,7 @@ func TestWorkspaceResolution(t *testing.T) {
 		t.Fatal(err, owners, entries)
 	}
 	ctx := context.Background()
-	builder, err := cg.NewBuilder("control", corpusOptions(""))
+	builder, err := cg.NewBatch("control", corpusOptions(""))
 	if err != nil {
 		t.Fatal(err)
 	}

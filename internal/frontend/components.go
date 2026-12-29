@@ -13,7 +13,7 @@ import (
 
 // PrepareComponents snapshots caller-owned inputs and reports the evidence
 // already charged before per-import mappings are added.
-// +link=component://docs/build.md#仓内目标与外部依赖
+// +link=component://docs/analysis.md#仓内目标与外部依赖
 func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionContext, int, error) {
 	out := ir.ResolutionContext{Components: map[string]pkg.Component{}, GoModules: map[string]string{}}
 	used := len(components)

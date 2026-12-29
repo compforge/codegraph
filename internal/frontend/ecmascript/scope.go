@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func Prepare(scope *ir.BuildScope, paths []string) {
+func Prepare(scope *ir.AnalysisScope, paths []string) {
 	files := scope.Files
 	resolver := NewModuleResolver(func(path string) (string, bool) {
 		f, ok := files[path]

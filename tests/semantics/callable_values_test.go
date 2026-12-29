@@ -104,7 +104,7 @@ export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Optio
 						{Path: "api/list.ts", Content: []byte(api)},
 						{Path: path, Content: []byte(head + tc.use + "\n}")},
 					}
-					g, _, err := cg.Build(t.Context(), "values", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+					g, _, err := cg.Analyze(t.Context(), "values", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -223,7 +223,7 @@ export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string, one:J
 			slices.Sort(tc.want)
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
-					g, _, err := cg.Build(t.Context(), "dispatch", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "dispatch", []cg.Document{
 						{Path: "model/items.ts", Content: []byte(model)},
 						{Path: path, Content: []byte(head + tc.body + "\n}")},
 					}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -268,7 +268,7 @@ export function run(){
 export function load(){throw 0}
 export function replace(){return new Row()}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "literal", []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src)}}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "literal", []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src)}}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,7 +308,7 @@ func Run(){
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		t.Run(string(level), func(t *testing.T) {
-			g, r, err := cg.Build(t.Context(), "literals", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+			g, r, err := cg.Analyze(t.Context(), "literals", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 			if err != nil || len(r.Gaps()) > 0 {
 				t.Fatal(err, r.Gaps())
 			}
@@ -381,7 +381,7 @@ func Run(cb func(), list []func(), flag bool){
  global()
  cb()
 }`
-	g, r, err := cg.Build(t.Context(), "unknown", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+	g, r, err := cg.Analyze(t.Context(), "unknown", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func Run(cb func()){
  saved()
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "implicit", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{Level: level})
+		g, r, err := cg.Analyze(t.Context(), "implicit", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

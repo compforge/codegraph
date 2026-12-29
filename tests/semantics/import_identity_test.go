@@ -16,7 +16,7 @@ func TestPythonImportIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := tc.outer + "\ndef outer(): return " + tc.use + "()\ndef inner():\n    " + tc.inner + "\n    return " + tc.use + "()\ndef after(): return " + tc.use + "\n"
-			g, _, err := cg.Build(t.Context(), "import", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "import", []cg.Document{
 				{Path: "app.py", Content: []byte(src)},
 				{Path: "first.py", Content: []byte("def run(): return 1\n")},
 				{Path: "second.py", Content: []byte("def run(): return 2\n")},
@@ -57,7 +57,7 @@ func TestShadowedHeritageImport(t *testing.T) {
 		`import * as lib from './base'; function make(lib: any) { class Child extends lib.Base {} }`,
 		`import {Base} from './base'; function make(Base: any) { class Child extends Base {} }`,
 	} {
-		g, _, err := cg.Build(t.Context(), "shadow", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "shadow", []cg.Document{
 			{Path: "app.ts", Content: []byte(src)},
 			{Path: "base.ts", Content: []byte("export class Base {}")},
 		}, cg.Options{})
@@ -74,7 +74,7 @@ func TestShadowedHeritageImport(t *testing.T) {
 
 // +case=An imported constructor hides a module-level class with the same name.
 func TestPythonImportedConstructor(t *testing.T) {
-	g, _, err := cg.Build(t.Context(), "shadow", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "shadow", []cg.Document{
 		{Path: "app.py", Content: []byte("class Box: pass\ndef make():\n    from lib import Box\n    return Box()\n")},
 		{Path: "lib.py", Content: []byte("class Box: pass\n")},
 	}, cg.Options{Admission: cg.AnalysisAdmission()})
@@ -95,7 +95,7 @@ func TestPythonImportedConstructor(t *testing.T) {
 
 // +case=Loading a Python submodule does not bind the parent name to that submodule.
 func TestPythonDottedImportIdentity(t *testing.T) {
-	g, report, err := cg.Build(t.Context(), "dotted", []cg.Document{
+	g, report, err := cg.Analyze(t.Context(), "dotted", []cg.Document{
 		{Path: "app.py", Content: []byte("import lib.tools\ndef parent(): return lib\ndef member(): return lib.run\n")},
 		{Path: "lib/tools.py", Content: []byte("def run(): pass\n")},
 	}, cg.Options{})

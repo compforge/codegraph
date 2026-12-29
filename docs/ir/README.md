@@ -99,7 +99,7 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 |---|---|---|
 | [`ir.Facts`](../../internal/ir/facts.go) | 单文件声明、作用域、表达式与源码范围 | 同一份材料可跨构建复用 |
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
-| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 BuildScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
+| [`ir.Graph`](../../internal/ir/graph.go) | 本轮 AnalysisScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后释放 |
@@ -114,24 +114,24 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引用，缓存中的原始引用序号保持不变。
 
 一次性构建在完成文档提取后放开任务和原始输入副本。提取结果中的语句树供探索接口读取，
-构建只使用从中提取的控制流。O0 还可提前放开结构化控制流和值流。共享提取缓存和增量 Builder 仍保留完整的单文件事实。
+构建只使用从中提取的控制流。O0 还可提前放开结构化控制流和值流。共享提取缓存和增量 Batch 仍保留完整的单文件事实。
 
 准备结束时，直接求解与写入检查点共用一份精简过的文件表。两者都保留声明和引用序号，放开词法表、
 结构化控制流和类型推导语法。调用解析退出时，`Graph.Resolution` 同时放开本轮文件表中的值流和索引中的到达定义。
-后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。`Build` 和 `Compile` 都从 `Result` 构造 `EmitIndex`。
+后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。`Analyze` 和 `Compile` 都从 `Result` 构造 `EmitIndex`。
 `Emit` 指图后端生成节点和关系的任务，`Index` 指按文档路径、实体引用和边序号读取的已求解结果。
 它与持久化格式共用精简的声明和使用位置记录，后端无需回调求解器，也不会通过完整 `Facts` 留住语言扩展。
 `Compile` 和 `ResumeSemanticIR` 返回的 `SemanticIR` 可以长期持有。它们与分析结果共享不可变的源码、
-实体、边和证据，按原序号保留发布与导航所需的语法字段。建图时的关系去重索引随本轮编译结束释放。Builder 仍可独立缓存单文件事实用于补料。
+实体、边和证据，按原序号保留发布与导航所需的语法字段。建图时的关系去重索引随本轮编译结束释放。Batch 仍可独立缓存单文件事实用于补料。
 
 以 [`item.save()`](../compiler/README.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
 
 ## 跨进程复用
 
-需要在另一个进程中发布同一份分析结果时，用 [`Compile`](../../semantic_ir.go) 接收与 `Build` 相同的快照、文档和选项。
+需要在另一个进程中发布同一份分析结果时，用 [`Compile`](../../semantic_ir.go) 接收与 `Analyze` 相同的快照、文档和选项。
 两者共享文档校验和提取流程。解析失败保留诊断，不占用已接纳的文件数和源码总字节预算。
-空批次沿用初始空图的报告，分析级别为空。`Compile` 在分析、依赖投影和诊断收集完成后返回只读的 `*SemanticIR`。普通 `Build` 直接进入
+空批次沿用初始空图的报告，分析级别为空。`Compile` 在分析、依赖投影和诊断收集完成后返回只读的 `*SemanticIR`。普通 `Analyze` 直接进入
 [Selection 和 Emission](../backend/README.md)，无需编码。
 
 ```go
@@ -195,7 +195,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 `ResumeSemanticIR` 读取单份以 EOF 结束的检查点，按原分析级别和剩余预算执行[调用解析和依赖分析](../compiler/pipeline.md#编译顺序)。
 恢复时按已有边的顺序重建索引并统计已用证据。显式继承子句的导航记录复用原边，新增边和证据各自占用预算。
 同一批次的语言单元共享分析预算，按 Pass 的实际执行顺序计量。例如，TypeScript 的控制流准备先于 Go 的调用解析。
-超限时，[预算错误](../build.md#构建预算)中的 `Used` 是首个被拒操作之前的用量，`Adding` 是该操作申请的增量。
+超限时，[预算错误](../analysis.md#构建预算)中的 `Used` 是首个被拒操作之前的用量，`Adding` 是该操作申请的增量。
 取消、校验失败或超限时丢弃本轮结果，可以重新读取检查点。修改分析级别或预算需要重新生成检查点。
 `O0` 仅构建声明结构，写入检查点会返回错误，可直接用 `Compile` 生成完整产物。
 
@@ -290,7 +290,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
 词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
 
-`BuildScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
+`AnalysisScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
 `Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
 [登记源码声明](../../internal/ir/entities.go)时，IR 根据声明签名记录 `Entity.Callable`，并结合词法作用域和声明归属，
 为普通变量和常量确定 `Entity.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
@@ -376,7 +376,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 同一目标的多条证据只算一个候选。仅确定外部或内建边界也可以结束本次解析，
 此时没有仓内端点可供建立直接依赖。单个候选仍可能只有 `constrained` 置信度。
 
-`BuildReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
+`AnalysisReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
 `CrossDocument` 统计至少有一个跨文件目标的位置。调用与名称读取可各有一个位置，
 已被调用覆盖的声明读取不重复记录。该口径包含资源使用，导入和继承子句单独处理。
 `OmittedMemberReads` 单独统计[成员读取计划](../compiler/pipeline.md#成员读取的推导需求)省去的独立读取。它们已经参与名称绑定，

@@ -80,11 +80,11 @@ run → send                 calls               calls
 
 [诊断转换](../../internal/backend/emission/diagnostics.go)保留位置与原因，内部使用形式映射到公共关系种类。
 [目录](../../internal/backend/emission/directory.go)和[符号链接](../../internal/backend/emission/symlink.go)依据已提供的材料生成。
-公共节点、关系与证据分别受[发布预算](../build.md#构建预算)限制。失败时整批结果丢弃。
+公共节点、关系与证据分别受[发布预算](../analysis.md#构建预算)限制。失败时整批结果丢弃。
 
 ## 索引与发布
 
-[构建协调器](../../engine.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Builder 一次发布。
+[构建协调器](../../engine.go)取得公共值后[建立三层索引](../../levels.go)，成功后由 Batch 一次发布。
 [Graph Store](../../internal/graphstore) 为只读查询提供存储与执行能力。后端无需了解查询引擎。
 
 回到 [`item.save()`](../compiler/README.md#追踪一次方法调用)。可以沿 `run → Session.save` 查声明依赖，

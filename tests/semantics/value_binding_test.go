@@ -26,7 +26,7 @@ export function run(xs: Items, m: Merged, b: Box) {
     return [first.id, m.second, b.value.title]
 }
 `
-	g, report, err := cg.Build(context.Background(), "binding", []cg.Document{{Path: "app.ts", Content: []byte(source)}, {Path: "lib.ts", Content: []byte(defs)}}, cg.Options{})
+	g, report, err := cg.Analyze(context.Background(), "binding", []cg.Document{{Path: "app.ts", Content: []byte(source)}, {Path: "lib.ts", Content: []byte(defs)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ function instance(x:Holder) {return x.title}
 function absent(x:Item) {return x.missing}
 function cycle() {const x=y, y=x;return x.title}
 `
-	g, report, err := cg.Build(context.Background(), "binding", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
+	g, report, err := cg.Analyze(context.Background(), "binding", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ function cycle() {const x=y, y=x;return x.title}
 
 func TestTypeParameterPreservesValueNamespace(t *testing.T) {
 	code := `function Item(){} function run<Item>(x:Item){Item()}`
-	g, _, err := cg.Build(context.Background(), "generic", []cg.Document{{Path: "a.ts", Content: []byte(code)}}, cg.Options{})
+	g, _, err := cg.Analyze(context.Background(), "generic", []cg.Document{{Path: "a.ts", Content: []byte(code)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestLiteralKeysAndValueUses(t *testing.T) {
 	for _, ext := range []string{"js", "ts", "tsx"} {
 		source := `const color = "red"
 export function value(){return {color: 1, [color]: 2, color}}`
-		g, report, err := cg.Build(context.Background(), "key", []cg.Document{{Path: "a." + ext, Content: []byte(source)}}, cg.Options{})
+		g, report, err := cg.Analyze(context.Background(), "key", []cg.Document{{Path: "a." + ext, Content: []byte(source)}}, cg.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +162,7 @@ def outer():
     item = 2
     return add, bump
 `
-	g, _, err := cg.Build(context.Background(), "scope", []cg.Document{{Path: "scope.py", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(context.Background(), "scope", []cg.Document{{Path: "scope.py", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ export async function load(): Promise<readonly Group[]> { throw 0 }
 async function f(items: Array<Item>, groups: Group[], store: Store, pending: Promise<Item>[], opaque:any) {
     return ` + tc.expr + `
 }`
-					g, report, err := cg.Build(t.Context(), "flow", []cg.Document{{Path: "lib.ts", Content: []byte(defs)}, {Path: "app." + ext, Content: []byte(src)}}, cg.Options{})
+					g, report, err := cg.Analyze(t.Context(), "flow", []cg.Document{{Path: "lib.ts", Content: []byte(defs)}, {Path: "app." + ext, Content: []byte(src)}}, cg.Options{})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -270,7 +270,7 @@ async function f(p:Promise<Item>, a:Array<Item>, x:Item) {
 }
 function g<Array>(xs:Array){ xs.map(x=>x.label) }
 `
-	g, _, err := cg.Build(t.Context(), "shadow", []cg.Document{{Path: "a.ts", Content: []byte(src)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "shadow", []cg.Document{{Path: "a.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestMergedInterfaceOverridesBaseAcrossDeclarations(t *testing.T) {
 		"interface Item { title: 'new' }\ninterface Item extends Base {}",
 	} {
 		src := "interface Base { title:string; id:string }\n" + decls + "\nfunction f(v:Item){return [v.title,v.id]}"
-		graph, _, err := cg.Build(t.Context(), "merged", []cg.Document{{Path: "item.ts", Content: []byte(src)}}, cg.Options{})
+		graph, _, err := cg.Analyze(t.Context(), "merged", []cg.Document{{Path: "item.ts", Content: []byte(src)}}, cg.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +355,7 @@ type B=A
 function cycle(x:A){return x[0].label}
 `
 	for _, ext := range []string{".ts", ".tsx"} {
-		g, report, err := cg.Build(context.Background(), "binding", []cg.Document{{Path: "use" + ext, Content: []byte(source)}, {Path: "model.ts", Content: []byte(defs)}}, cg.Options{})
+		g, report, err := cg.Analyze(context.Background(), "binding", []cg.Document{{Path: "use" + ext, Content: []byte(source)}, {Path: "model.ts", Content: []byte(defs)}}, cg.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -413,7 +413,7 @@ export function render(rows: Rows, input: Input) {
 }
 `
 	for _, ext := range []string{".ts", ".tsx"} {
-		g, report, err := cg.Build(context.Background(), "members", []cg.Document{{Path: "model.ts", Content: []byte(defs)}, {Path: "use" + ext, Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
+		g, report, err := cg.Analyze(context.Background(), "members", []cg.Document{{Path: "model.ts", Content: []byte(defs)}, {Path: "use" + ext, Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -461,7 +461,7 @@ function deferred(){return ()=>work()}
 function build(){const saved=work(); const inner=()=>saved;return inner()}
 const handle=()=>work()
 `
-		g, _, err := cg.Build(context.Background(), "callbacks", []cg.Document{{Path: "app" + ext, Content: []byte(src)}, {Path: "lib" + ext, Content: []byte("export function work(){return 1}")}}, cg.Options{Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(context.Background(), "callbacks", []cg.Document{{Path: "app" + ext, Content: []byte(src)}, {Path: "lib" + ext, Content: []byte("export function work(){return 1}")}}, cg.Options{Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -518,7 +518,7 @@ func TestCallbackMemberDependencies(t *testing.T) {
  export function multi():Ambiguous{return {start:z=>z.store.save()}}
  export function shadow():Generic{return {start:a=>a.store.save()}}
  export function read(s:Service){s.store.save(); s.method.save(); s.store()}`
-	g, _, err := cg.Build(context.Background(), "callbacks", []cg.Document{{Path: "app.ts", Content: []byte(src)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{})
+	g, _, err := cg.Analyze(context.Background(), "callbacks", []cg.Document{{Path: "app.ts", Content: []byte(src)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +570,7 @@ export function read(s: Session) {
 }`
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
-			g, report, err := cg.Build(t.Context(), "constructors", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "constructors", []cg.Document{
 				{Path: "model/index.ts", Content: []byte(`export { Store } from "./store"`)},
 				{Path: "model/store.ts", Content: []byte(`export class Store { size = 0; list() {} }`)},
 				{Path: "app/session.ts", Content: []byte(`import {Store as Cache} from "../model"
@@ -674,7 +674,7 @@ function shadow(Store: any) {
     other.list()
     return other.size
 }`
-	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{
 		{Path: "app.ts", Content: []byte(source)},
 		{Path: "store.ts", Content: []byte(`export class Store { size = 0; part: any; list() {} }`)},
 	}, cg.Options{})
@@ -717,7 +717,7 @@ export async function read(m: Maybe, c: Catalog | null, i: undefined | /* absent
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "app/use" + ext
-			g, report, err := cg.Build(t.Context(), "nullable", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "nullable", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)},
 				{Path: path, Content: []byte(use)},
 			}, cg.Options{Admission: cg.AnalysisAdmission()})
@@ -760,7 +760,7 @@ interface B { other: string }
 function read(a: A | B | null, b: A | Missing | undefined, c: "null" | A, d: A | void, e: null | undefined) {
     return [a?.label, b?.label, c.label, d?.label, e?.label]
 }`
-	g, report, err := cg.Build(t.Context(), "unions", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
+	g, report, err := cg.Analyze(t.Context(), "unions", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,7 +789,7 @@ func TestOptionalCallReceiver(t *testing.T) {
     client?.send()
     return () => client?.send()
 }`
-	b, err := cg.NewBuilder("optional", cg.Options{})
+	b, err := cg.NewBatch("optional", cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -831,7 +831,7 @@ export async function read(page: Page<string, Row>, pages: Promise<lib.Page<stri
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "use" + ext
-			g, report, err := cg.Build(t.Context(), "generic", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "generic", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)},
 				{Path: path, Content: []byte(use)},
 			}, cg.Options{Admission: cg.AnalysisAdmission()})
@@ -903,7 +903,7 @@ register({ run(d) { d.store.save() } })`
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "use" + ext
-			g, report, err := cg.Build(t.Context(), "tasks", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "tasks", []cg.Document{
 				{Path: "api.ts", Content: []byte(api)},
 				{Path: "jobs.ts", Content: []byte(aliases)},
 				{Path: path, Content: []byte(use)},
@@ -955,7 +955,7 @@ const computed: Concrete = { ["run"](x) { x.title } }
 const overload: Choice = { run(x) { x.title } }
 const unresolved: Generic<unknown> = { run(x) { x.title } }
 const cycle: A = { run(x) { x.title } }`
-	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,7 +996,7 @@ export async function run(instance: Contract) {
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "use" + ext
-			g, report, err := cg.Build(t.Context(), "static", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "static", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)},
 				{Path: "index.ts", Content: []byte(`export { Factory as Source } from "./model"`)},
 				{Path: path, Content: []byte(use)},
@@ -1057,7 +1057,7 @@ function check(obj: Factory, local: Local) {
     return Factory.create().ready
 }
 function shadow(Factory: unknown, Local: unknown) { Factory.create(); Local.build() }`
-	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{
 		{Path: "use.ts", Content: []byte(use)},
 		{Path: "model.ts", Content: []byte(`export class Factory { static create(): Promise<Factory> { throw 0 }; close() {}; ready = true }`)},
 		{Path: "types.ts", Content: []byte(`export type { Factory as Hidden } from "./model"
@@ -1094,7 +1094,7 @@ class Child extends Base {
     static fromClass() { this.pick() }
     fromInstance() { this.pick() }
 }`
-	g, _, err := cg.Build(t.Context(), "lexical", []cg.Document{{Path: "entry.ts", Content: []byte(src)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "lexical", []cg.Document{{Path: "entry.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1125,7 +1125,7 @@ interface T { label: string }
 export function build<T>(): View<T> {
     return {run(ctx, value) { return [ctx.label, value.label] }}
 }`
-	g, _, err := cg.Build(t.Context(), "aliases", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "aliases", []cg.Document{
 		{Path: "model.ts", Content: []byte(model)},
 		{Path: "use.ts", Content: []byte(use)},
 	}, cg.Options{Admission: cg.AnalysisAdmission()})
@@ -1163,7 +1163,7 @@ export function run() {
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "use" + ext
-			g, report, err := cg.Build(t.Context(), "bindings", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "bindings", []cg.Document{
 				{Path: "source" + ext, Content: []byte("export function load() { throw 0 }")},
 				{Path: path, Content: []byte(use)},
 			}, cg.Options{})
@@ -1228,7 +1228,7 @@ const excluded: Omit<Info, "run"> = { run(ctx) { ctx.store.save() } }`
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
 			path := "use" + ext
-			g, _, err := cg.Build(t.Context(), "projections", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "projections", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)},
 				{Path: "aliases.ts", Content: []byte(aliases)},
 				{Path: path, Content: []byte(use)},
@@ -1285,7 +1285,7 @@ namespace inner {
     type Pick<T,K> = { different: string }
     function shadow(x: Pick<Model, "visible">) { return x.visible }
 }`
-	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1316,7 +1316,7 @@ func TestProjectedMemberShadowedImport(t *testing.T) {
 export interface Model { visible: string }`
 	const use = `import type { Pick, Model } from "./model"
 function read(input: Pick<Model, "visible">) { return [input.own, input.visible] }`
-	g, _, err := cg.Build(t.Context(), "shadowed", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "shadowed", []cg.Document{
 		{Path: "model.ts", Content: []byte(model)},
 		{Path: "use.ts", Content: []byte(use)},
 	}, cg.Options{})
@@ -1361,7 +1361,7 @@ function outside(){run()}
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
-				g, _, err := cg.Build(t.Context(), "callbacks", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "callbacks", []cg.Document{
 					{Path: "app" + ext, Content: []byte(src)},
 					{Path: "lib" + ext, Content: []byte("export function work(){} export class Job {}")},
 				}, cg.Options{Level: level, Admission: policy})
@@ -1409,7 +1409,7 @@ export const hooks = {
 }
 const local = work
 `
-	g, _, err := cg.Build(t.Context(), "shadows", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "shadows", []cg.Document{
 		{Path: "app.ts", Content: []byte(source)},
 		{Path: "lib.ts", Content: []byte("export function work(){}")},
 	}, cg.Options{})
@@ -1438,7 +1438,7 @@ func TestCallbackExportIsolation(t *testing.T) {
 	const source = `export function run() {}
 export default {run: () => run()}
 `
-	g, _, err := cg.Build(t.Context(), "exports", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "exports", []cg.Document{
 		{Path: "app.ts", Content: []byte("import {run} from './lib'; run()")},
 		{Path: "lib.ts", Content: []byte(source)},
 	}, cg.Options{})
@@ -1474,7 +1474,7 @@ export function make() {
 `
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-			g, _, err := cg.Build(t.Context(), "deferred", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "deferred", []cg.Document{
 				{Path: "app" + ext, Content: []byte(src)},
 				{Path: "lib" + ext, Content: []byte("export function work(){}")},
 			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -1512,7 +1512,7 @@ other = () => 0
 other = function run() {}
 export function run() {}
 export default () => 1`
-	g, _, err := cg.Build(t.Context(), "exports", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "exports", []cg.Document{
 		{Path: "lib.ts", Content: []byte(lib)},
 		{Path: "app.ts", Content: []byte("import fn, {run} from './lib'; fn(); run()")},
 	}, cg.Options{})
@@ -1587,7 +1587,7 @@ export function nested() {
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
-			g, report, err := cg.Build(t.Context(), "enum", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "enum", []cg.Document{
 				{Path: "model/state.ts", Content: []byte(model)},
 				{Path: "api/public.ts", Content: []byte("export type { State, Other } from '../model/state'")},
 				{Path: path, Content: []byte(use)},
@@ -1649,7 +1649,7 @@ func checkMemberReads(t *testing.T, model, use, name string, expressions map[str
 	t.Helper()
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		docs := []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}
-		g, report, err := cg.Build(t.Context(), "members", docs, cg.Options{Level: level})
+		g, report, err := cg.Analyze(t.Context(), "members", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

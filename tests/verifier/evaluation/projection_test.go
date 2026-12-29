@@ -19,7 +19,7 @@ type levelWork struct {
 	Relations   int   `json:"relations"`
 }
 
-func work(r cg.BuildReport) levelWork {
+func work(r cg.AnalysisReport) levelWork {
 	return levelWork{StageMicros: (r.Analysis.Duration + r.Selection.Duration + r.Publication.Duration).Microseconds(), Uses: r.Analysis.Uses, TypeSteps: r.Analysis.TypeSteps, FlowSteps: r.Analysis.FlowSteps, Nodes: r.Nodes, Relations: r.Relations}
 }
 
@@ -159,15 +159,15 @@ func checkDependencyPairs(label string, want, got []dependencyEdge) error {
 	return nil
 }
 
-func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []cg.Facts) (*cg.Graph, cg.BuildReport, error) {
-	b, err := cg.NewBuilder(snapshot, opts)
+func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []cg.Facts) (*cg.Graph, cg.AnalysisReport, error) {
+	b, err := cg.NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, cg.BuildReport{}, err
+		return nil, cg.AnalysisReport{}, err
 	}
 	if err = b.Add(facts...); err != nil {
-		return nil, cg.BuildReport{}, err
+		return nil, cg.AnalysisReport{}, err
 	}
-	return b.Build(ctx)
+	return b.Analyze(ctx)
 }
 
 // +spec=With identical inputs and admission, O1 must preserve

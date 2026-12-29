@@ -18,7 +18,7 @@ func TestPythonCapturedAssignmentSiblings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "def outer():\n    " + tc.assignment + "\n    def inner():\n        return " + tc.result + "\n    return inner\n"
-			g, _, err := codegraph.Build(context.Background(), tc.name, []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), tc.name, []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

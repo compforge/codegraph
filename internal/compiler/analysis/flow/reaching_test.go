@@ -36,7 +36,7 @@ func TestReachingDefinitions(t *testing.T) {
 			if tc.want == context.Canceled {
 				cancel()
 			}
-			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: tc.steps})
+			g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: tc.steps})
 
 			err := solveDefinitions(ctx, g, "file", flow, tc.limit)
 			if want, check := tc.want.(*ir.LimitError); check {
@@ -78,7 +78,7 @@ func TestReachingFixedPoint(t *testing.T) {
 	flow.Connect(dead, head)
 	flow.Connect(head, head)
 	flow.Exit = -1
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 100})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 100})
 
 	if err := solveDefinitions(t.Context(), g, "app", flow, 2); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestReachingFixedPoint(t *testing.T) {
 // can still make the binding incomplete, even with identical sites.
 // +link=component://docs/compiler/analysis.md#到达定义
 func TestSharedDefinitionsAtJoin(t *testing.T) {
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 1})
 	x := ir.FlowVariable{Name: "x"}
 	sites := []ir.Span{{Start: 1, End: 2}}
 	left := definitionState{x: {Sites: sites}}
@@ -131,7 +131,7 @@ func TestIndependentDefinitions(t *testing.T) {
 	cfg.Access(cfg.Exit, x, outer, ir.LoadName)
 	cfg.Access(cfg.Entry(), x, deferred, ir.LoadName)
 	values := &ir.ValueFlow{WriteSources: map[ir.Span]ir.Span{write: rhs}}
-	scope := ir.BuildScope{Files: map[string]ir.Facts{path: {Path: path, Values: values}}}
+	scope := ir.AnalysisScope{Files: map[string]ir.Facts{path: {Path: path, Values: values}}}
 	g := ir.NewGraph(scope, ir.Limits{FlowSteps: 200})
 
 	if err := solveDefinitions(t.Context(), g, path, cfg, 2); err != nil {
@@ -176,7 +176,7 @@ func TestReachingSiblingInputs(t *testing.T) {
 	flow.Exit = right
 
 	// Six exposure steps, six block steps, two edges and one replay copy.
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 15})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 15})
 
 	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestReachingSiblingInputs(t *testing.T) {
 	if g.FlowSteps != 15 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
 		t.Fatalf("right branch: %+v, steps=%d", got, g.FlowSteps)
 	}
-	bounded := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 14})
+	bounded := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 14})
 	var limit *ir.LimitError
 	err := solveDefinitions(t.Context(), bounded, "file", flow, 1)
 	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
@@ -206,7 +206,7 @@ func TestReadOnlyFlowJoin(t *testing.T) {
 	flow.Access(flow.Exit, x, read, ir.LoadName)
 
 	// Five blocks and two accesses for exposure and transfer, plus five edges.
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 19})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 19})
 	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestReachingSharedJoin(t *testing.T) {
 	flow.Access(right, x, second, ir.StoreName)
 	flow.Exit = flow.Join(left, right)
 	flow.Access(flow.Exit, x, after, ir.LoadName)
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	if err := solveDefinitions(t.Context(), g, "file", flow, 3); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestReachingSharedJoin(t *testing.T) {
 func TestDefinitionLifetime(t *testing.T) {
 	site, result := ir.Span{Start: 1, End: 2}, ir.Span{Start: 3, End: 4}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{}, {ResultSite: site, Actions: []ir.FlowAction{ir.FlowJump{Kind: ir.Return, Result: result}}}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
 	var visited []string
 	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
 		visited = append(visited, path)

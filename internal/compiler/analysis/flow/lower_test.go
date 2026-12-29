@@ -13,7 +13,7 @@ import (
 func TestLoweringLimits(t *testing.T) {
 	selector := &ir.FlowBranch{Condition: &ir.BranchCondition{Actions: []ir.FlowAction{ir.FlowAccess{Kind: ir.LoadName}}}}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{selector}}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"src": f})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	g := ir.NewGraph(scope, ir.Limits{FlowSteps: 1})
@@ -37,7 +37,7 @@ func TestDocumentFlowLifetime(t *testing.T) {
 	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{
 		ir.FlowAccess{Kind: ir.LoadName},
 	}}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
 	f := documentFlow{graph: g, path: "src"}
 	attempts := 0
 	failure := errors.New("refinement failed")

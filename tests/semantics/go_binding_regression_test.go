@@ -115,7 +115,7 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 			if tc.extra != "" {
 				docs = append(docs, codegraph.Document{Path: "types.go", Content: []byte(tc.extra)})
 			}
-			g, _, err := codegraph.Build(context.Background(), "keys", docs, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "keys", docs, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,11 +211,11 @@ func TestGoCompositeKeyImportedTypeAndReload(t *testing.T) {
 func TestGoCompositeKeyRelationBudget(t *testing.T) {
 	ctx := context.Background()
 	doc := codegraph.Document{Path: "app.go", Content: []byte("package app; type S struct { Key int }; func Entry(){ _ = S{Key: 1} }")}
-	complete, _, err := codegraph.Build(ctx, "complete-keys", []codegraph.Document{doc}, codegraph.Options{})
+	complete, _, err := codegraph.Analyze(ctx, "complete-keys", []codegraph.Document{doc}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	limited, err := codegraph.NewBuilder("limited-keys", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(complete.Relations()) - 1}})
+	limited, err := codegraph.NewBatch("limited-keys", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(complete.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestGoCompositePredeclaredKeyContexts(t *testing.T) {
   _ = S{nil: 1, len: 2}
  }
  `)
-	g, err := codegraph.NewBuilder("predeclared-keys", codegraph.Options{})
+	g, err := codegraph.NewBatch("predeclared-keys", codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

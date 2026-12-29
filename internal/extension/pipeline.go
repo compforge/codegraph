@@ -13,7 +13,7 @@ import (
 // +spec=The pipeline needs neither a registry nor the original file dialects.
 // +link=component://AGENTS.md#模型与职责
 type Input struct {
-	Scope ir.BuildScope
+	Scope ir.AnalysisScope
 	Plan  ir.AnalysisPlan
 	Units []Unit
 }
@@ -26,7 +26,7 @@ type Unit struct {
 }
 
 type Organizer interface {
-	Organize(context.Context, ir.BuildScope) (ir.Organization, error)
+	Organize(context.Context, ir.AnalysisScope) (ir.Organization, error)
 }
 
 // Pipeline declares the passes and discovery rules contributed by one language adapter.

@@ -27,7 +27,7 @@ func TestMayWriteAfter(t *testing.T) {
 		{"barrier", ir.BasicBlock{Barrier: ir.InvalidateAll}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+			g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 			blocks := []ir.BasicBlock{
 				{Accesses: []ir.FlowAccess{store, read}, Successors: []ir.FlowEdge{{To: 1}, {To: 2}}},
 				tc.next, {},
@@ -37,7 +37,7 @@ func TestMayWriteAfter(t *testing.T) {
 			}
 		})
 	}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 1})
 	blocks := []ir.BasicBlock{{Accesses: []ir.FlowAccess{read, store}}}
 	var limit *ir.LimitError
 	if _, err := MayWriteAfter(t.Context(), g, blocks, 0, 0); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {

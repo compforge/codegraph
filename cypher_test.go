@@ -17,7 +17,7 @@ func TestCypherLevelPaths(t *testing.T) {
 				{Path: "b.go", Content: []byte("package demo\nfunc Forward(){Save()}\nfunc Other(){}\n")},
 				{Path: "c.go", Content: []byte("package demo\nfunc Save(){}\n")},
 			}
-			g, _, err := Build(t.Context(), "paths", docs, Options{})
+			g, _, err := Analyze(t.Context(), "paths", docs, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -39,7 +39,7 @@ func TestCypherLevelPaths(t *testing.T) {
 }
 
 func TestCypherLevelBudgets(t *testing.T) {
-	g, _, err := Build(t.Context(), "budget", documents(fixture(), "main.go", "helper.go", "lib/work.go"), Options{ModulePath: "example.org/demo", MaxResultRows: 1})
+	g, _, err := Analyze(t.Context(), "budget", documents(fixture(), "main.go", "helper.go", "lib/work.go"), Options{ModulePath: "example.org/demo", MaxResultRows: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestCypherLevelBudgets(t *testing.T) {
 
 // +case=Each ordered endpoint pair has one dependency with both original call sites.
 func TestCypherDependencyProofs(t *testing.T) {
-	g, _, err := Build(t.Context(), "proofs", documents(fixture(), "main.go", "lib/work.go"), Options{ModulePath: "example.org/demo"})
+	g, _, err := Analyze(t.Context(), "proofs", documents(fixture(), "main.go", "lib/work.go"), Options{ModulePath: "example.org/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestCypherLevelKinds(t *testing.T) {
 		{Path: "alias-dir", Symlink: "src"},
 		{Path: "module", Gitlink: gitlinkCommit},
 	}
-	g, _, err := Build(t.Context(), "kinds", docs, Options{})
+	g, _, err := Analyze(t.Context(), "kinds", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCypherLevelKinds(t *testing.T) {
 }
 
 func TestCypherDependencyRoundTrip(t *testing.T) {
-	g, _, err := Build(t.Context(), "snapshot", documents(fixture(), "main.go", "lib/work.go"), Options{ModulePath: "example.org/demo"})
+	g, _, err := Analyze(t.Context(), "snapshot", documents(fixture(), "main.go", "lib/work.go"), Options{ModulePath: "example.org/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestCypherMixedDependencyKinds(t *testing.T) {
 		{Path: "client.go", Content: []byte("package demo\nfunc Entry(v Value){Save(v)}\n")},
 		{Path: "store.go", Content: []byte("package demo\ntype Value struct{}\nfunc Save(v Value){}\n")},
 	}
-	g, _, err := Build(t.Context(), "mixed", docs, Options{})
+	g, _, err := Analyze(t.Context(), "mixed", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestCypherCallDirections(t *testing.T) {
 		{Path: "c/c.go", Content: []byte("package c\nfunc C(){}")},
 		{Path: "d/d.go", Content: []byte("package d\nfunc D(){}")},
 	}
-	g, _, err := Build(t.Context(), "impact", docs, Options{ModulePath: "example.org/m"})
+	g, _, err := Analyze(t.Context(), "impact", docs, Options{ModulePath: "example.org/m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestCypherHierarchyAndAdmission(t *testing.T) {
 		{Path: "app.go", Content: []byte(`package app; import "example.org/lib"; type Child interface{lib.Base}`)},
 		{Path: "lib/base.go", Content: []byte(`package lib;type Base interface{Run()}`)},
 	}
-	g, _, err := Build(t.Context(), "rev", docs, Options{ModulePath: "example.org", Admission: AnalysisAdmission()})
+	g, _, err := Analyze(t.Context(), "rev", docs, Options{ModulePath: "example.org", Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestCypherRecursionAndBudget(t *testing.T) {
 // +link=component://docs/backend/graph.md#直接关系如何形成
 func TestSymbolRelationEndpoints(t *testing.T) {
 	docs := []Document{{Path: "app.ts", Content: []byte("function run() { run(); run() }\nrun()")}}
-	g, _, err := Build(t.Context(), "recursive", docs, Options{Level: O2})
+	g, _, err := Analyze(t.Context(), "recursive", docs, Options{Level: O2})
 	if err != nil {
 		t.Fatal(err)
 	}

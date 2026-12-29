@@ -218,7 +218,7 @@ const (
 
 type Marker = pkg.Marker
 
-type BuildReport = pkg.BuildReport
+type AnalysisReport = pkg.AnalysisReport
 
 type MaterialReport = pkg.MaterialReport
 
@@ -231,13 +231,13 @@ const (
 	O2 = pkg.O2 // Full analysis and navigation (default).
 )
 
-type AnalysisReport = pkg.AnalysisReport
+type CompilerReport = pkg.CompilerReport
 
 type SelectionReport = pkg.SelectionReport
 
 type PublicationReport = pkg.PublicationReport
 
-func cloneReport(r BuildReport) BuildReport {
+func cloneReport(r AnalysisReport) AnalysisReport {
 	r.Analysis.Resolutions = append([]ResolutionCount(nil), r.Analysis.Resolutions...)
 	r.Documents = append([]string(nil), r.Documents...)
 	r.Diagnostics = cloneDiagnostics(r.Diagnostics)

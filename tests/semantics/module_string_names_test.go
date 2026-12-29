@@ -55,7 +55,7 @@ func TestModuleStringNames(t *testing.T) {
 						t.Fatal(err)
 					}
 					g := b.Result()
-					full, _, err := cg.Build(t.Context(), "names", append(docs, lib), opts)
+					full, _, err := cg.Analyze(t.Context(), "names", append(docs, lib), opts)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -86,7 +86,7 @@ func TestModuleStringNames(t *testing.T) {
 // +case=Python has no default-import syntax.
 func TestPythonNamedDefault(t *testing.T) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "named", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "named", []cg.Document{
 			{Path: "pkg/app.py", Content: []byte("from .lib import default as Work\ndef Entry(): Work()\n")},
 			{Path: "pkg/lib.py", Content: []byte("def default(): pass\n")},
 		}, cg.Options{Level: level})

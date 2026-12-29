@@ -45,7 +45,7 @@ func TestCallbackProvenance(t *testing.T) {
 		at(21): {Kind: ir.CallbackAlternatives, Inputs: []ir.SourceLocation{entry, at(22)}},
 		at(19): {Kind: ir.CallbackAlias, At: at(19), Next: entry},
 	}
-	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{"app": {Values: values}}}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{Files: map[string]ir.Facts{"app": {Values: values}}}, ir.Limits{})
 	rules := CallbackRules[ir.SourceLocation]{
 		Admit: func(q ir.SourceLocation) bool { return q.End != 0 },
 		Read: func(q ir.SourceLocation) (source, error) {
@@ -101,7 +101,7 @@ func TestCallbackFlowLimit(t *testing.T) {
 			steps++
 		}
 		for _, limit := range []int{steps - 1, steps} {
-			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: limit})
+			g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: limit})
 			reads := 0
 			s := NewCallbackSolver(t.Context(), g, CallbackRules[int]{
 				ChargeCacheHits: charge,
@@ -140,7 +140,7 @@ func TestCallbackFlowLimit(t *testing.T) {
 func TestCallbackGrowingSelector(t *testing.T) {
 	type query struct{ site, path int }
 	type source = ir.CallbackSource[query]
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 3})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 3})
 	s := NewCallbackSolver(t.Context(), g, CallbackRules[query]{
 		Admit:    func(query) bool { return true },
 		CycleKey: func(q query) query { return query{site: q.site} },

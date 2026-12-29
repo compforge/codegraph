@@ -40,7 +40,7 @@ export function run() {
 }`
 	for _, path := range []string{"use.ts", "use.tsx"} {
 		t.Run(path, func(t *testing.T) {
-			g, report, err := cg.Build(t.Context(), "context", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "context", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)},
 				{Path: "api.ts", Content: []byte(api)},
 				{Path: path, Content: []byte(use)},
@@ -112,7 +112,7 @@ function optional(rows?: Item[], visitor?: OptionalVisitor, values?: any[]) {
   visitor?.visit(item => item.label)
   values?.map(value => value.label)
 }`
-	g, _, err := cg.Build(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
+	g, _, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ export async function load(path: string) {
 			{Path: "api/ui.ts", Content: []byte(api)},
 			{Path: "model/options.ts", Content: []byte(model)},
 		}
-		g, _, err := cg.Build(t.Context(), "type-query", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "type-query", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -223,7 +223,7 @@ const missing: typeof notHere = d => d.name
 const extra: typeof handle = (x,e) => e.name
 const array: (typeof handle)[] = f => f.name
 const picked: Pick<typeof handle, "x"> = g => g.name`
-	g, _, err := cg.Build(t.Context(), "query-boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
+	g, _, err := cg.Analyze(t.Context(), "query-boundaries", []cg.Document{{Path: "use.ts", Content: []byte(src)}}, cg.Options{Admission: cg.AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}

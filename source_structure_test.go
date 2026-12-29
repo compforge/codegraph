@@ -21,14 +21,14 @@ func TestGraphSourceStructure(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
 			facts := extractTestFacts(t, newTestExtractor(t, nil), tc.path, tc.source)
-			builder, err := NewBuilder("structure", Options{})
+			builder, err := NewBatch("structure", Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err = builder.Add(facts); err != nil {
 				t.Fatal(err)
 			}
-			g, _, err := builder.Build(context.Background())
+			g, _, err := builder.Analyze(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,12 +113,12 @@ func graphOutline(t *testing.T, g *Graph, path string) string {
 func TestSourceStructureIndependentOfBinding(t *testing.T) {
 	ctx := context.Background()
 	method := Document{Path: "methods.go", Content: []byte("package p\nfunc (b Box) Run() {}\n")}
-	b, _ := NewBuilder("same-snapshot", Options{})
+	b, _ := NewBatch("same-snapshot", Options{})
 	f := extractTestFacts(t, newTestExtractor(t, nil), method.Path, string(method.Content))
 	if err := b.Add(f); err != nil {
 		t.Fatal(err)
 	}
-	before, _, err := b.Build(ctx)
+	before, _, err := b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestSourceStructureIndependentOfBinding(t *testing.T) {
 	if err := b.Add(typ); err != nil {
 		t.Fatal(err)
 	}
-	after, _, err := b.Build(ctx)
+	after, _, err := b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestGraphOutlineCoverage(t *testing.T) {
 		{Document{Path: "data.json", Content: []byte(`{"x":1}`)}, "unsupported_language"},
 	} {
 		t.Run(tc.doc.Path, func(t *testing.T) {
-			g, report, err := Build(context.Background(), "coverage", []Document{tc.doc}, Options{})
+			g, report, err := Analyze(context.Background(), "coverage", []Document{tc.doc}, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -252,7 +252,7 @@ func TestPhysicalLocation(t *testing.T) {
 	}
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
 		t.Run(string(level), func(t *testing.T) {
-			g, _, err := Build(t.Context(), "physical", docs, Options{Level: level})
+			g, _, err := Analyze(t.Context(), "physical", docs, Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -317,7 +317,7 @@ func TestPhysicalLocation(t *testing.T) {
 // +case=Omitting a document never promotes its symbols to its parent directory.
 func TestPhysicalLocationWithoutDocument(t *testing.T) {
 	doc := Document{Path: "src/run.py", Content: []byte("def run(): pass\n")}
-	g, _, err := Build(t.Context(), "selected", []Document{doc}, Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{Function, DirectoryNodeKind}}})
+	g, _, err := Analyze(t.Context(), "selected", []Document{doc}, Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{Function, DirectoryNodeKind}}})
 	if err != nil {
 		t.Fatal(err)
 	}

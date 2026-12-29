@@ -7,13 +7,13 @@ import (
 	"testing/fstest"
 )
 
-func hasDiagnostic(r BuildReport, code string) bool {
+func hasDiagnostic(r AnalysisReport, code string) bool {
 	return slices.ContainsFunc(r.Gaps(), func(d Diagnostic) bool { return d.Code == code })
 }
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func (g *Builder) addDocumentsSync(ctx context.Context, docs ...Document) (BuildReport, error) {
+func (g *Batch) addDocumentsSync(ctx context.Context, docs ...Document) (AnalysisReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
@@ -40,7 +40,7 @@ func documents(source fstest.MapFS, paths ...string) []Document {
 func built(t *testing.T, opts Options) *Graph {
 	t.Helper()
 	opts.ModulePath = "example.org/demo"
-	g, r, err := Build(context.Background(), "rev-A", documents(fixture(), "main.go", "helper.go", "lib/work.go", "entry_test.go"), opts)
+	g, r, err := Analyze(context.Background(), "rev-A", documents(fixture(), "main.go", "helper.go", "lib/work.go", "entry_test.go"), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func query(t *testing.T, g *Graph, q string, params map[string]any) []map[string
 	return rows
 }
 
-func querySession(t *testing.T, g *session, q string, params map[string]any) []map[string]any {
+func querySession(t *testing.T, g *batchQueue, q string, params map[string]any) []map[string]any {
 	t.Helper()
 	rows, err := g.Result().Query(context.Background(), q, params)
 	if err != nil {
@@ -70,25 +70,25 @@ func querySession(t *testing.T, g *session, q string, params map[string]any) []m
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func (g *session) addDocumentsSync(ctx context.Context, docs ...Document) (BuildReport, error) {
+func (g *batchQueue) addDocumentsSync(ctx context.Context, docs ...Document) (AnalysisReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
 	return g.Wait(ctx)
 }
 
-func newTestSession(snapshot string, opts Options) (*session, error) {
-	b, err := NewBuilder(snapshot, opts)
+func newTestSession(snapshot string, opts Options) (*batchQueue, error) {
+	b, err := NewBatch(snapshot, opts)
 	if err != nil {
 		return nil, err
 	}
-	return newSession(b)
+	return newBatchQueue(b)
 }
 
-func buildTestSession(ctx context.Context, snapshot string, docs []Document, opts Options) (*session, BuildReport, error) {
+func buildTestSession(ctx context.Context, snapshot string, docs []Document, opts Options) (*batchQueue, AnalysisReport, error) {
 	s, err := newTestSession(snapshot, opts)
 	if err != nil {
-		return nil, BuildReport{}, err
+		return nil, AnalysisReport{}, err
 	}
 	if err := s.AddDocuments(ctx, docs...); err != nil {
 		return nil, s.Report(), err
@@ -97,10 +97,10 @@ func buildTestSession(ctx context.Context, snapshot string, docs []Document, opt
 	return s, r, err
 }
 
-func buildTestBuilder(ctx context.Context, snapshot string, docs []Document, opts Options) (*Builder, BuildReport, error) {
-	b, err := NewBuilder(snapshot, opts)
+func buildTestBuilder(ctx context.Context, snapshot string, docs []Document, opts Options) (*Batch, AnalysisReport, error) {
+	b, err := NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, BuildReport{}, err
+		return nil, AnalysisReport{}, err
 	}
 	if err := b.AddDocuments(ctx, docs...); err != nil {
 		return b, b.Report(), err
@@ -109,7 +109,7 @@ func buildTestBuilder(ctx context.Context, snapshot string, docs []Document, opt
 	return b, report, err
 }
 
-func builtBuilder(t *testing.T, opts Options) *Builder {
+func builtBuilder(t *testing.T, opts Options) *Batch {
 	t.Helper()
 	opts.ModulePath = "example.org/demo"
 	b, _, err := buildTestBuilder(context.Background(), "rev-A", documents(fixture(), "main.go", "helper.go", "lib/work.go", "entry_test.go"), opts)
@@ -120,7 +120,7 @@ func builtBuilder(t *testing.T, opts Options) *Builder {
 }
 
 // Timings describe an execution; all semantic counters and diagnostics must match.
-func semanticReport(r BuildReport) BuildReport {
+func semanticReport(r AnalysisReport) AnalysisReport {
 	r.Analysis.Duration = 0
 	r.Selection.Duration = 0
 	r.Publication.Duration = 0

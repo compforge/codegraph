@@ -52,7 +52,7 @@ export function use(x: Local) { x.text(); x.add() }`
 				}
 				return out, nil
 			}
-			g, report, err := cg.Build(t.Context(), "root", []cg.Document{{Path: app, Content: []byte(src)}, {Path: local, Content: []byte(model)}}, opts)
+			g, report, err := cg.Analyze(t.Context(), "root", []cg.Document{{Path: app, Content: []byte(src)}, {Path: local, Content: []byte(model)}}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
 			opts := declarationOptions()
 			opts.Level = level
 			opts.Admission = cg.AnalysisAdmission()
-			g, report, err := cg.Build(t.Context(), "decl", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: file, Content: []byte(use)}}, opts)
+			g, report, err := cg.Analyze(t.Context(), "decl", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: file, Content: []byte(use)}}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +180,7 @@ export function run(source:Source<Row>, key:string) {
 					Methods:    map[string]string{"handle": "this"},
 					Parameters: map[string][]cg.DeclarationParameter{"handle": {{Type: "?", ReceiverArgument: true}}},
 				}
-				g, _, err := cg.Build(t.Context(), "callback", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "callback", []cg.Document{
 					{Path: "model.ts", Content: []byte(model)},
 					{Path: "app/run.tsx", Content: []byte(head + tc.body + "\n}")},
 				}, opts)
@@ -229,7 +229,7 @@ function generic<Signal>(s:Signal) { s.check() }`
 		{"app2/run.ts", "runtime.label.trim()", []string{"label", "runtime", "trim"}},
 		{"app/run.js", "runtime.label.trim()", []string{"label", "runtime", "trim"}},
 	} {
-		_, r, err := cg.Build(t.Context(), "decl", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, declarationOptions())
+		_, r, err := cg.Analyze(t.Context(), "decl", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, declarationOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -280,7 +280,7 @@ export function run(c:Child, row:Row, args:string[]){
 				"label":  {{Min: 0, Max: 0, Result: "string"}, {Min: 1, Max: 2, Result: "this"}},
 				"choice": {{Min: 0, Max: 1, Result: "this"}, {Min: 1, Max: 2, Result: "tool"}},
 			}}
-			g, r, err := cg.Build(t.Context(), "propagation", []cg.Document{{Path: "app/lib/model.ts", Content: []byte(model)}, {Path: file, Content: []byte(use)}}, opts)
+			g, r, err := cg.Analyze(t.Context(), "propagation", []cg.Document{{Path: "app/lib/model.ts", Content: []byte(model)}, {Path: file, Content: []byte(use)}}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -335,7 +335,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 			"key": "string", "child": "host", "data": "?",
 		}}
 		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
-		g, report, err := cg.Build(t.Context(), "decl", docs, opts)
+		g, report, err := cg.Analyze(t.Context(), "decl", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -396,7 +396,7 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
 			{Min: 2, Max: 2, Result: "host", Options: []cg.DeclarationOption{rich}},
 			{Min: 2, Max: 2, Result: "?", Options: []cg.DeclarationOption{rich, {Argument: 1, Property: "mode", Kind: "string", Value: "raw", Required: true}}},
 		}}
-		g, report, err := cg.Build(t.Context(), "options", []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/index.ts", Content: []byte(use)}}, opts)
+		g, report, err := cg.Analyze(t.Context(), "options", []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/index.ts", Content: []byte(use)}}, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -459,7 +459,7 @@ export function use(rows: Record<string,Row>) {
 		d.Modules["tools"]["Task"] = cg.DeclarationBinding{Type: "task"}
 		d.Modules["tools"]["install"] = cg.DeclarationBinding{Value: "?", Call: "?", Parameters: params}
 		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(src)}}
-		g, report, err := cg.Build(t.Context(), "context", docs, opts)
+		g, report, err := cg.Analyze(t.Context(), "context", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -508,7 +508,7 @@ export function run(tool: Tool, table: Record<string,Row>) {
 		d.Types["tool"] = cg.DeclarationMembers{Properties: map[string]string{"key": "Nullable<string>", "next": "Nullable<host>"}}
 		d.Modules["tools"]["lookup"] = cg.DeclarationBinding{Value: "?", Call: "Nullable<string>"}
 		docs := []cg.Document{{Path: "model.ts", Content: []byte("export class Row { save() {} }")}, {Path: "app/use.ts", Content: []byte(use)}}
-		g, report, err := cg.Build(t.Context(), "nullable", docs, opts)
+		g, report, err := cg.Analyze(t.Context(), "nullable", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -553,7 +553,7 @@ export function run(a:Client, b:import('./api').Client, rows:Record<string,Row>)
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := declarationOptions()
 		opts.Level = level
-		g, r, err := cg.Build(t.Context(), "forwarded", []cg.Document{
+		g, r, err := cg.Analyze(t.Context(), "forwarded", []cg.Document{
 			{Path: "app/bridge.ts", Content: []byte(bridge)},
 			{Path: "app/api.ts", Content: []byte(`export * from './bridge'`)},
 			{Path: "app/model/items.ts", Content: []byte(`export class Row { save(){} } export function input(){return 1}`)},
@@ -591,7 +591,7 @@ func TestForwardedDeclarationBoundaries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			opts := declarationOptions()
 			opts.Components[0].TypeScriptDeclarations.Modules["other"] = map[string]cg.DeclarationBinding{"create": {Value: "?", Call: "tool"}}
-			_, r, err := cg.Build(t.Context(), "boundaries", []cg.Document{
+			_, r, err := cg.Analyze(t.Context(), "boundaries", []cg.Document{
 				{Path: "app/a.ts", Content: []byte(`export {create as make} from 'tools'`)},
 				{Path: "app/b.ts", Content: []byte(`export {create as make} from 'other'`)},
 				{Path: "app/api.ts", Content: []byte(tc.api)},
@@ -634,7 +634,7 @@ export function run(rows: Record<string, Row>) {
 		env.Types["result"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string"}, Variants: []string{"ok", "failed"}}
 		env.Types["ok"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string", "key": "string"}, Literals: map[string]string{"kind": "ok"}}
 		env.Types["failed"] = cg.DeclarationMembers{Properties: map[string]string{"kind": "string", "message": "string"}, Literals: map[string]string{"kind": "failed"}}
-		g, report, err := cg.Build(t.Context(), "decl", []cg.Document{
+		g, report, err := cg.Analyze(t.Context(), "decl", []cg.Document{
 			{Path: "model.ts", Content: []byte("export class Row { save() {} }")},
 			{Path: "app/index.ts", Content: []byte(use)},
 		}, opts)
@@ -710,7 +710,7 @@ export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
 					slots = nil
 				}
 				env.Types["pair"] = cg.DeclarationMembers{Properties: map[string]string{"item": "?", "values": "?[]"}, OptionalProperties: map[string]string{"first": "?"}, Methods: map[string]string{"read": "?", "load": "Promise<?>"}, ReceiverResults: slots}
-				g, _, err := cg.Build(t.Context(), "receiver", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "app/run.tsx", Content: []byte(head + tc.body + "\n}")}}, opts)
+				g, _, err := cg.Analyze(t.Context(), "receiver", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "app/run.tsx", Content: []byte(head + tc.body + "\n}")}}, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -776,7 +776,7 @@ export async function run(table:Record<string,Row>, local:Map<Key,Row>){
 						Methods:    map[string]string{"load": "Promise<ReadonlyMap<string,Row>>"},
 					}
 					env.Types["Row"] = cg.DeclarationMembers{Properties: map[string]string{"id": "string"}, Methods: map[string]string{"save": "?"}}
-					g, _, err := cg.Build(t.Context(), "collections", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "collections", []cg.Document{
 						{Path: "model.ts", Content: []byte(model)}, {Path: path, Content: []byte(head + tc.body + "\n}")},
 					}, opts)
 					if err != nil {

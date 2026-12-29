@@ -42,7 +42,7 @@ export async function read(b: Both, e: Either, m: Masked, one: import("./model")
 	for _, ext := range []string{".ts", ".tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			path := "use" + ext
-			g, _, err := cg.Build(t.Context(), "compound", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "compound", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)}, {Path: "api.ts", Content: []byte(api)}, {Path: path, Content: []byte(use)},
 			}, cg.Options{Level: level})
 			if err != nil {
@@ -106,7 +106,7 @@ export function run(b:B, mix:A|B, partial:A|C, missing:A|Missing, loop:Loop) {
  missing.shared
  loop.shared
 }`
-	g, _, err := cg.Build(t.Context(), "ops", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "ops", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

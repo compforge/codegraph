@@ -14,7 +14,7 @@ GOMAXPROCS=4 make measure-resources RESOURCE_ROOT=/path/to/project LEVEL=O1 < fi
 
 | 字段 | 采样方式 | 适合回答的问题 |
 |---|---|---|
-| `build_ns` | 普通进程只计 `Build` 调用时间 | 同一输入构图需要多久 |
+| `build_ns` | 普通进程只计 `Analyze` 调用时间 | 同一输入构图需要多久 |
 | `peak_rss_bytes` | 普通进程在构图返回后读取进程 RSS 高水位，包含进程启动和读文件。macOS 和 Linux 支持，无法读取时省略 | 构建时进程达到多大的驻留内存 |
 | `stages[].heap_bytes` | 采样进程在阶段边界主动 GC 后读取整个 Go 堆的 `HeapAlloc` | 到下一阶段时仍有什么量级的数据存活 |
 | `stages[].allocated_bytes` | 相邻采样点的 `TotalAlloc` 之差，首次输入采样为零 | 哪一段分配量大，即使临时对象已被回收 |
@@ -22,7 +22,7 @@ GOMAXPROCS=4 make measure-resources RESOURCE_ROOT=/path/to/project LEVEL=O1 < fi
 
 `input` 持有文档，`extraction` 已完成提取。Compiler 沿用 Pipeline 的阶段名，在阶段清理结束后采样。
 `preparation complete` 已释放准备阶段的临时数据。`emit index` 在 Selection 之前，`emission` 在释放选择工作表之后。
-`graph` 在 `Build` 返回后保活图，`export` 同时保活节点、关系、符号 ID、文档依赖和目录依赖的导出副本。
+`graph` 在 `Analyze` 返回后保活图，`export` 同时保活节点、关系、符号 ID、文档依赖和目录依赖的导出副本。
 小样本的堆差值可能受运行时噪声影响。阶段差值包含整个区间的变化，不能直接归因于一个对象。
 主动 GC 会改变耗时和进程峰值，所以这些指标取自普通进程。阶段采样可能漏掉阶段内部的短时峰值。
 

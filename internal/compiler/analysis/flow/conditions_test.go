@@ -34,7 +34,7 @@ func TestFlowConditions(t *testing.T) {
 			if tc.want == context.Canceled {
 				cancel()
 			}
-			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: tc.budget})
+			g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: tc.budget})
 			g.Preparation.GuardFlows["app"] = cfg
 			err := FindConditions(ctx, g, []string{"app"}, tc.limit)
 			if _, ok := tc.want.(*ir.LimitError); ok {
@@ -72,7 +72,7 @@ func TestInstanceJoin(t *testing.T) {
 	strong := ir.InstanceTest{Positive: true, Target: class(0, ir.Exact)}
 	weak := ir.InstanceTest{Positive: true, Target: class(0, ir.Constrained)}
 	other := ir.InstanceTest{Positive: true, Target: class(1, ir.Exact)}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	left, right := conditionState{x: {strong, other}}, conditionState{x: {weak}}
 	before := left[x]
 	for _, want := range []bool{true, false} {
@@ -81,7 +81,7 @@ func TestInstanceJoin(t *testing.T) {
 			t.Fatalf("join: %v %v %v", left, changed, err)
 		}
 	}
-	limited := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
+	limited := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 1})
 	var limit *ir.LimitError
 	if _, err := left.join(right, limited); !errors.As(err, &limit) || limit.Resource != "FlowSteps" || left[x][0] != weak {
 		t.Fatal(err, left)
@@ -98,7 +98,7 @@ func TestInstanceJoin(t *testing.T) {
 func TestInstanceAssumptions(t *testing.T) {
 	env := conditionState{}
 	guard := ir.Guard{Variable: ir.FlowVariable{Name: "x"}}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	if err := env.assume(&guard, g); err != nil || len(env) != 0 {
 		t.Fatal(err, env)
 	}
@@ -133,7 +133,7 @@ func TestGuardedEntries(t *testing.T) {
 	site := ir.Span{Start: 1, End: 2}
 	cfg.Access(yes, x, site, ir.LoadName)
 	addPlain()
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 20})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 20})
 	g.Preparation.GuardFlows["app"] = cfg
 	if err := FindConditions(t.Context(), g, []string{"app"}, 10); err != nil {
 		t.Fatal(err)

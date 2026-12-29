@@ -87,7 +87,7 @@ local().send("two")
 - `x.start()` 即使产生 `dynamic_call`，当原因是 `receiver_type_unknown` 时仍归入 `unknown`。
   缺失依赖、检查器错误恢复和隐式 `any` 都可能导致类型证据缺失。
 
-见[导入和调用分类用例](../tests/semantics/diagnostics_test.go)及[诊断分类契约](build.md#诊断分类)。
+见[导入和调用分类用例](../tests/semantics/diagnostics_test.go)及[诊断分类契约](analysis.md#诊断分类)。
 诊断分类描述本次构建掌握的证据，补充材料后可能改变。
 
 ## 补充案例

@@ -17,7 +17,7 @@ other = function run() {}
 export function run() {}
 export default () => 1`
 	for _, ext := range []string{".ts", ".tsx", ".js"} {
-		g, _, err := cg.Build(t.Context(), "aliases", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "aliases", []cg.Document{
 			{Path: "lib" + ext, Content: []byte(lib)},
 			{Path: "app.ts", Content: []byte("import fn, {run} from './lib'; fn(); run()")},
 		}, cg.Options{})
@@ -66,7 +66,7 @@ export function invalid(){ return load() }`
 			{Path: "app/use.tsx", Content: []byte(src)},
 		}
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-			g, _, err := cg.Build(t.Context(), "cycle", docs, cg.Options{Level: level})
+			g, _, err := cg.Analyze(t.Context(), "cycle", docs, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}

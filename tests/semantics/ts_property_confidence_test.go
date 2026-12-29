@@ -32,7 +32,7 @@ func TestTSPropertyProviderConfidence(t *testing.T) {
 					return out, nil
 				}
 			}
-			g, _, err := cg.Build(t.Context(), "confidence", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "model.ts", Content: []byte(model)}}, opts)
+			g, _, err := cg.Analyze(t.Context(), "confidence", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "model.ts", Content: []byte(model)}}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}

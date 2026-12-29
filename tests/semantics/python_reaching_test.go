@@ -52,7 +52,7 @@ func TestPythonReachingCalls(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
-				g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{
 					{Path: "app.py", Content: []byte(tc.src + "\n")},
 					{Path: "first.py", Content: []byte("def run(): pass\n")},
 					{Path: "second.py", Content: []byte("def run(): pass\n")},
@@ -95,7 +95,7 @@ func TestPythonReachingExports(t *testing.T) {
 		{"replaced declaration", "def run(): pass\nfrom second import run\n", []string{"second.py"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "exports", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "exports", []cg.Document{
 				{Path: "app.py", Content: []byte("from bridge import run\ndef main(): run()\n")},
 				{Path: "bridge.py", Content: []byte(tc.src)},
 				{Path: "first.py", Content: []byte("def run(): pass\n")},
@@ -122,7 +122,7 @@ func TestPythonReachingExports(t *testing.T) {
 
 // +case=The class operand and the narrowed method use the same reaching import.
 func TestPythonReachingGuard(t *testing.T) {
-	g, _, err := cg.Build(t.Context(), "guard", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "guard", []cg.Document{
 		{Path: "app.py", Content: []byte("def choose(x, flag):\n    import first as lib\n    if flag:\n        import second as lib\n        if isinstance(x, lib.Event): x.send()\n")},
 		{Path: "first.py", Content: []byte("class Event:\n    def send(self): pass\n")},
 		{Path: "second.py", Content: []byte("class Event:\n    def send(self): pass\n")},
@@ -138,7 +138,7 @@ func TestPythonReachingGuard(t *testing.T) {
 
 // +case=Binding an import token does not also read the imported name.
 func TestPythonImportNameIsDefinition(t *testing.T) {
-	g, _, err := cg.Build(t.Context(), "future", []cg.Document{{Path: "app.py", Content: []byte("from __future__ import annotations\n")}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "future", []cg.Document{{Path: "app.py", Content: []byte("from __future__ import annotations\n")}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ export function render(
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
 		t.Run(string(level), func(t *testing.T) {
 			opts := Options{Level: level, ResourceReferences: assetRules(), TagRules: append(BuiltinTagRules(), TagRule{Name: "custom", Pattern: "^(src|bad|bad/broken.go)$"})}
-			want, _, err := Build(t.Context(), "roundtrip", docs, opts)
+			want, _, err := Analyze(t.Context(), "roundtrip", docs, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ export function render(
 				t.Fatal(err)
 			}
 			if !bytes.Equal(expected, publicationBytes(t, direct, s.view)) {
-				t.Fatal("retained SemanticIR and immediate Build published different graphs")
+				t.Fatal("retained SemanticIR and immediate Analyze published different graphs")
 			}
 			check := func(data []byte) {
 				t.Helper()
@@ -219,7 +219,7 @@ func TestSemanticIRReselect(t *testing.T) {
 		if policy != nil {
 			wantOpts.Admission = &AdmissionPolicy{NodeKinds: policy.NodeKinds, GlobalVariablesOnly: policy.GlobalVariablesOnly, IncludeDependencyBridges: policy.IncludeDependencyBridges}
 		}
-		want, _, err := Build(t.Context(), "select", docs, wantOpts)
+		want, _, err := Analyze(t.Context(), "select", docs, wantOpts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +311,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.opts.Resources.Concurrency = 1
-			want, report, err := Build(t.Context(), "admission", tc.docs, tc.opts)
+			want, report, err := Analyze(t.Context(), "admission", tc.docs, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -346,7 +346,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 
 // +case=A successful binding, a missed target and a dynamic boundary coexist.
 // The on-demand success list must survive serialization and match the summary.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/analysis.md#分析备注
 func TestAnalysisRemarks(t *testing.T) {
 	docs := []Document{
 		{Path: "lib.ts", Content: []byte(`export function work() {}`)},

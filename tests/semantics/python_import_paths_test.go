@@ -13,7 +13,7 @@ import (
 func TestPythonAbsoluteImportsBelowSnapshotRoot(t *testing.T) {
 	for _, prefix := range []string{"", "src/", "sdks/python/source/"} {
 		t.Run(prefix, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "layout", []codegraph.Document{
+			g, _, err := codegraph.Analyze(context.Background(), "layout", []codegraph.Document{
 				{Path: prefix + "pkg/app.py", Content: []byte("from pkg.lib import work as run\nimport pkg.lib as api\ndef entry():\n    run()\n    api.work()\ndef shadow(run):\n    run()\n")},
 				{Path: prefix + "pkg/lib.py", Content: []byte("def work(): pass\n")},
 			}, codegraph.Options{})
@@ -67,7 +67,7 @@ func TestPythonPackageLayoutReExportAndReload(t *testing.T) {
 }
 
 func TestPythonPackageLayoutAmbiguityAndBoundaries(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "ambiguous", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "ambiguous", []codegraph.Document{
 		{Path: "src/pkg/app.py", Content: []byte("from pkg.lib import work\nfrom external.lib import missing\ndef entry():\n    work()\n    missing()\n")},
 		{Path: "pkg/lib.py", Content: []byte("def work(): pass\n")},
 		{Path: "src/pkg/lib.py", Content: []byte("def work(): pass\n")},
@@ -94,7 +94,7 @@ func TestPythonPackageLayoutAmbiguityAndBoundaries(t *testing.T) {
 func TestPythonPackageLayoutStubsAndRelativeImports(t *testing.T) {
 	for _, ext := range []string{".py", ".pyi"} {
 		t.Run(ext, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "forms", []codegraph.Document{
+			g, _, err := codegraph.Analyze(context.Background(), "forms", []codegraph.Document{
 				{Path: "sdk/pkg/app.py", Content: []byte("from .lib import work as relative\nfrom pkg.lib import work as absolute\ndef entry():\n    relative()\n    absolute()\n")},
 				{Path: "sdk/pkg/lib" + ext, Content: []byte("def work(): ...\n")},
 			}, codegraph.Options{})
@@ -118,7 +118,7 @@ func TestPythonPackageLayoutStubsAndRelativeImports(t *testing.T) {
 
 func TestPythonPackageLayoutBudgetIsAtomic(t *testing.T) {
 	ctx := context.Background()
-	g, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 1}})
+	g, err := codegraph.NewBatch("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestPythonPackageLayoutBudgetIsAtomic(t *testing.T) {
 // +case:id=python-sibling-binding,expect=`Standalone modules bind explicit imports to sibling declarations and preserve lexical shadowing`
 func TestPythonSiblingBindings(t *testing.T) {
 	const app = "tools/client.py"
-	g, _, err := codegraph.Build(t.Context(), "siblings", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "siblings", []codegraph.Document{
 		{Path: app, Content: []byte("from jobs import work as run\nimport jobs as api\ndef entry():\n    run()\n    api.work()\ndef shadow(run): return run()\n")},
 		{Path: "tools/jobs.py", Content: []byte("def work(): pass\n")},
 		{Path: "other/jobs.py", Content: []byte("def work(): pass\n")},
@@ -190,7 +190,7 @@ func TestPythonSiblingBoundaries(t *testing.T) {
 				}
 				opts.Imports = []codegraph.ImportResolution{{Document: facts.Path, Import: facts.Imports[0], Confidence: codegraph.Exact}}
 			}
-			g, _, err := codegraph.Build(t.Context(), "boundary", docs, opts)
+			g, _, err := codegraph.Analyze(t.Context(), "boundary", docs, opts)
 			if err != nil {
 				t.Fatal(err)
 			}

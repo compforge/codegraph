@@ -32,7 +32,7 @@ func TestPythonComprehensionScopes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "from other import run\ndef local(): return 42\ndef entry():\n    " + tc.body + "\n"
-			g, _, err := cg.Build(t.Context(), "scopes", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "scopes", []cg.Document{
 				{Path: "entry.py", Content: []byte(source)},
 				{Path: "other.py", Content: []byte("def run(): return []\n")},
 			}, cg.Options{})
@@ -66,7 +66,7 @@ function loop() { for (var run of items) {} run(); }
 function block() { { let run = unknown; run(); } run(); }
 function nested() { function child() { var run = unknown; } run(); }
 function staticBlocks() { class Example { static { var run = unknown; } } run(); }`
-		g, _, err := cg.Build(t.Context(), "scopes", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "scopes", []cg.Document{
 			{Path: "entry." + ext, Content: []byte(source)},
 			{Path: "other." + ext, Content: []byte("export function run() {}")},
 		}, cg.Options{})
@@ -92,7 +92,7 @@ def entry():
     [(run := work) for item in [1]]
     return run()
 `
-	g, _, err := cg.Build(t.Context(), "shadow", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "shadow", []cg.Document{
 		{Path: "entry.py", Content: []byte(source)},
 		{Path: "other.py", Content: []byte("def work(): return 42\n")},
 	}, cg.Options{})
@@ -108,7 +108,7 @@ def entry():
 // +case=An arrow function keeps its own declaration identity when it shadows a top-level function.
 func TestTypeScriptLocalCallableIdentity(t *testing.T) {
 	const source = "function work(){} function entry(){const work=()=>{}; work()}"
-	g, _, err := cg.Build(t.Context(), "scope", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "scope", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ function fetch():Item {return new Item()}
 const load = fetch
 function run(arg:load){load().save(); return arg.title}
 type Action = typeof load`
-	g, _, err := cg.Build(t.Context(), "meanings", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "meanings", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

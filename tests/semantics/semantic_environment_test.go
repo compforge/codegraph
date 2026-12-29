@@ -36,7 +36,7 @@ export function run(rows: Row[], dict: Record<string, Row>, text: string, map: M
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
-			g, report, err := cg.Build(t.Context(), "environment", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "environment", []cg.Document{
 				{Path: "lib/model.ts", Content: []byte(model)},
 				{Path: path, Content: []byte(use)},
 			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -124,7 +124,7 @@ export function run(rows: Row[], dict: Record<string,Row>, factory:Factory) {
 // +case=Explicit runtime globals survive regeneration of the ES declaration inventory.
 func TestEnvironmentRuntimeNames(t *testing.T) {
 	for _, path := range []string{"app.js", "app.ts"} {
-		_, report, err := cg.Build(t.Context(), "runtime", []cg.Document{
+		_, report, err := cg.Analyze(t.Context(), "runtime", []cg.Document{
 			{Path: path, Content: []byte(`function run(input) { WebAssembly.compile(input); Iterator.from(input) }`)},
 		}, cg.Options{Level: cg.O2})
 		if err != nil {
@@ -147,7 +147,7 @@ import type * as domain from "../lib/types"
 export function run(row: Record, opts: domain.Partial) { new Date().toISOString(); row.push(); return row.length }`)},
 		{Path: "app/unknown.ts", Content: []byte(`export function use(x: unknown) { Record(); x.push(); return x.length }`)},
 	}
-	g, report, err := cg.Build(t.Context(), "shadow", docs, cg.Options{Level: cg.O2})
+	g, report, err := cg.Analyze(t.Context(), "shadow", docs, cg.Options{Level: cg.O2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ export function run(x: Handle, list: lib.Client[], direct: import("sdk").Client,
 }`)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "external", docs, cg.Options{Level: level})
+		g, report, err := cg.Analyze(t.Context(), "external", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +256,7 @@ export function erase(c: Client, other: unknown, u: any) {
 		{Path: "outside/use.ts", Content: []byte(`import {Client} from "sdk"
 export function run(c: Client) { c.unclassified() }`)},
 	}
-	_, report, err := cg.Build(t.Context(), "boundaries", docs, cg.Options{Level: cg.O2})
+	_, report, err := cg.Analyze(t.Context(), "boundaries", docs, cg.Options{Level: cg.O2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ export function run(c: Client) { c.send() }`)}
 	if err := b.SetInputs(nil, []cg.ImportResolution{resolution}); err != nil {
 		t.Fatal(err)
 	}
-	_, report, err = b.Build(ctx)
+	_, report, err = b.Analyze(ctx)
 	if err != nil || !hasDiagnostic(report, "dynamic_call") {
 		t.Fatal(err, report.Gaps())
 	}
@@ -300,7 +300,7 @@ export function run(c: Client) { c.send() }`)}
 	if err := b.SetInputs(nil, []cg.ImportResolution{resolution}); err != nil {
 		t.Fatal(err)
 	}
-	g, report, err := b.Build(ctx)
+	g, report, err := b.Analyze(ctx)
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(err, report.Gaps())
 	}
@@ -339,7 +339,7 @@ func TestExternalEnvironmentScopedMapping(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	g, report, err := b.Build(t.Context())
+	g, report, err := b.Analyze(t.Context())
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(err, report.Gaps())
 	}
@@ -386,7 +386,7 @@ export function read(job: Job) { return [job.result.label, job.input.size] }`)},
 		if err := b.SetInputs(nil, rc); err != nil {
 			t.Fatal(err)
 		}
-		g, _, err := b.Build(ctx)
+		g, _, err := b.Analyze(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -422,7 +422,7 @@ export interface Job { config: Options & { label: string } }`)},
 export function run(job: Job) { return job.config.label.trim() }`)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "extension", docs, cg.Options{Level: level})
+		g, report, err := cg.Analyze(t.Context(), "extension", docs, cg.Options{Level: level})
 		if err != nil || len(report.Gaps()) != 0 {
 			t.Fatal(level, err, report.Gaps())
 		}
@@ -464,7 +464,7 @@ export function check(x: unknown, y: unknown) {
 	}
 	for _, project := range []*cg.TypeScriptLibrary{nil, augmented} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-			_, report, err := cg.Build(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{
+			_, report, err := cg.Analyze(t.Context(), "guards", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{
 				Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: project}},
 			})
 			if err != nil {
@@ -517,7 +517,7 @@ export function run(dict: Record<string, Row>, keys: Record<"one"|"two", Row>,
   data.changed = 1
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "index-reads", []cg.Document{
+		g, report, err := cg.Analyze(t.Context(), "index-reads", []cg.Document{
 			{Path: "row.ts", Content: []byte("export class Row { save() {} }")},
 			{Path: "use.ts", Content: []byte(use)},
 		}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -586,7 +586,7 @@ export function use(raw:string, row:Row, key:string, rows:Record<string,Row>) {
 
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		for _, file := range []string{"src/main.ts", "src/main.tsx"} {
-			g, report, err := cg.Build(t.Context(), "data", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "data", []cg.Document{
 				{Path: "model/row.ts", Content: []byte("export class Row { save() {} }")},
 				{Path: file, Content: []byte(use)},
 			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -661,7 +661,7 @@ export function custom(raw:string, JSON:Decoder) {
 	const model = "export class Item {fake:string = ''}; export class Decoder {parse(raw:string):Item {throw 0}}"
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		for _, file := range []string{"src/use.ts", "src/use.tsx"} {
-			g, report, err := cg.Build(t.Context(), "data", []cg.Document{
+			g, report, err := cg.Analyze(t.Context(), "data", []cg.Document{
 				{Path: file, Content: []byte(src)},
 				{Path: "model/decoder.ts", Content: []byte(model)},
 			}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
@@ -785,7 +785,7 @@ func Make() box.Box[svc.Item]{panic(0)}`)},
 		{Path: "local/item.go", Content: []byte("package local; type Item struct{}; func(Item) Save(){}")},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+		g, r, err := cg.Analyze(t.Context(), "origins", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

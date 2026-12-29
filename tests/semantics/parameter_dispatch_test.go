@@ -54,7 +54,7 @@ func TestParameterDispatch(t *testing.T) {
 					{Path: "api/job.ts", Content: []byte(head + "export " + tc.api)},
 					{Path: "app/main.tsx", Content: []byte("import {run} from '../api/job'; import {load,save} from '../impl/tasks'; export function main(flag:boolean){" + tc.use + "}")},
 				}
-				g, _, err := cg.Build(t.Context(), "argument", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+				g, _, err := cg.Analyze(t.Context(), "argument", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -96,7 +96,7 @@ func TestParameterDispatchTestInputs(t *testing.T) {
 		{"disabled", "app/entry.spec.ts", []cg.TagRule{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "inputs", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "inputs", []cg.Document{
 				{Path: "api/run.ts", Content: []byte(api)},
 				{Path: "prod/main.ts", Content: []byte("import {run} from '../api/run';function load(){};export function main(){run(load)}")},
 				{Path: tc.path, Content: []byte("import {run} from '../api/run';function fake(){};export function test(){run(fake)}")},
@@ -129,7 +129,7 @@ func TestParameterDispatchTestInputs(t *testing.T) {
 func TestParameterDispatchEvidence(t *testing.T) {
 	const body = "export function run(job:{execute:()=>void}){job.execute()}"
 	const app = "import {run} from '../api/job'; function load(){}; export function main(){\nrun({execute:load})\nrun({execute:load})\nrun({execute:()=>load()})\n}"
-	g, _, err := cg.Build(t.Context(), "locations", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "locations", []cg.Document{
 		{Path: "api/job.ts", Content: []byte(body)},
 		{Path: "app/main.ts", Content: []byte(app)},
 	}, cg.Options{})
@@ -183,7 +183,7 @@ func Load(){};func Main(){
  api.Run(local)
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "callbacks", []cg.Document{
+		g, r, err := cg.Analyze(t.Context(), "callbacks", []cg.Document{
 			{Path: "api/run.go", Content: []byte(api)},
 			{Path: "app/app.go", Content: []byte(app)},
 			{Path: "jobs/task.go", Content: []byte("package jobs;func Load(){};func Save(){}")},
@@ -261,7 +261,7 @@ func TestGoParameterDispatchGuards(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "package p;type T struct{};func load(){};func save(){};" + tc.decl + "\nfunc Main(cb func()){" + tc.use + "}"
-			g, r, err := cg.Build(t.Context(), "inputs", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+			g, r, err := cg.Analyze(t.Context(), "inputs", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,7 +309,7 @@ func Main(){
  Wrap(jobs.Save)
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "field", []cg.Document{
+		g, r, err := cg.Analyze(t.Context(), "field", []cg.Document{
 			{Path: "api/run.go", Content: []byte(api)},
 			{Path: "app/main.go", Content: []byte(app)},
 			{Path: "jobs/jobs.go", Content: []byte("package jobs;func Load(){};func Save(){};func Ignore(){}")},
@@ -367,7 +367,7 @@ func Main(){
  run()
  Item{Run:func(){B()}}.Run()
 }`
-	g, r, err := cg.Build(t.Context(), "local", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+	g, r, err := cg.Analyze(t.Context(), "local", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
 	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(err, r.Gaps())
 	}
@@ -410,7 +410,7 @@ func Main(){
  Use(copy)
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "field-argument", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
+		g, r, err := cg.Analyze(t.Context(), "field-argument", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil || len(r.Gaps()) != 0 {
 			t.Fatal(err, r.Gaps())
 		}
@@ -478,7 +478,7 @@ func Load(){}
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := prefix + tc.decl + "\nfunc Main(input Job,cb Hook){" + tc.body + "}"
-			g, r, err := cg.Build(t.Context(), "guard", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
+			g, r, err := cg.Analyze(t.Context(), "guard", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -505,7 +505,7 @@ func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 	const api = "package p; type Job struct{ Run func() }; func Use(j Job){j.Run()}"
 	const app = "package p; func Load(){}; func Main(){f:=Load; x:=Job{Run:f}; Use(x); x.Run()}"
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, r, err := cg.Build(t.Context(), "alias", []cg.Document{
+		g, r, err := cg.Analyze(t.Context(), "alias", []cg.Document{
 			{Path: "api.go", Content: []byte(api)},
 			{Path: "main.go", Content: []byte(app)},
 		}, cg.Options{Level: level})
@@ -600,7 +600,7 @@ func TestTypeScriptCallableSupplement(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(builder.Result(), true)
-		fresh, _, err := cg.Build(t.Context(), "flow", append(docs, more), opts)
+		fresh, _, err := cg.Analyze(t.Context(), "flow", append(docs, more), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -636,7 +636,7 @@ export function Main(){Forward(Work)}`, `export function Other(f){Forward(f)}`},
 					if unknown {
 						main += "\n" + tc.other
 					}
-					g, _, err := cg.Build(t.Context(), "forward", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "forward", []cg.Document{
 						{Path: api, Content: []byte(tc.api)}, {Path: app, Content: []byte(main)},
 					}, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
 					if err != nil {

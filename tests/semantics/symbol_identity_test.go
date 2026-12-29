@@ -15,7 +15,7 @@ func TestMergedInterfaceAcrossDocuments(t *testing.T) {
 	docs := []cg.Document{{Path: "model/item.ts", Content: []byte(model)}, {Path: "app/run.ts", Content: []byte(app)}}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		t.Run(string(level), func(t *testing.T) {
-			g, report, err := cg.Build(t.Context(), "merged", docs, cg.Options{Level: level})
+			g, report, err := cg.Analyze(t.Context(), "merged", docs, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestAmbiguousInterfaceExports(t *testing.T) {
 		{Path: "both.ts", Content: []byte("export * from './first'; export * from './second'")},
 		{Path: "app.ts", Content: []byte("import {Item} from './both'; export function run(v:Item){}")},
 	}
-	g, report, err := cg.Build(t.Context(), "ambiguous", docs, cg.Options{})
+	g, report, err := cg.Analyze(t.Context(), "ambiguous", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestMergedPropertyEvidence(t *testing.T) {
 				{Path: "api.ts", Content: []byte("export { Item } from './model'")},
 				{Path: "app.ts", Content: []byte("import {Item} from './" + tc.route + "'; export function run(v:Item){return v.title}")},
 			}
-			g, _, err := cg.Build(t.Context(), "member", docs, cg.Options{})
+			g, _, err := cg.Analyze(t.Context(), "member", docs, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

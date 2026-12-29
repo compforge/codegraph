@@ -65,7 +65,7 @@ func TestCaseOracles(t *testing.T) {
 			if len(o.Diagnostics) != 0 {
 				t.Fatalf("fixture compiler diagnostics: %+v", o.Diagnostics)
 			}
-			b, err := cg.NewBuilder(spec.ID, opts)
+			b, err := cg.NewBatch(spec.ID, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options
 					})
 				}
 				opts.Resources.Concurrency = concurrency
-				b, err := cg.NewBuilder(want.Report.Snapshot, opts)
+				b, err := cg.NewBatch(want.Report.Snapshot, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -189,7 +189,7 @@ func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options
 					graph     *cg.Graph
 					nodes     []cg.Node
 					relations []cg.Relation
-					report    cg.BuildReport
+					report    cg.AnalysisReport
 				}
 				var history []publication
 				for i := 0; i < len(ordered); {
@@ -409,7 +409,7 @@ func TestCaseEvidence(t *testing.T) {
 	}
 }
 
-func semanticBuildReport(r cg.BuildReport) cg.BuildReport {
+func semanticBuildReport(r cg.AnalysisReport) cg.AnalysisReport {
 	r.Analysis.Duration = 0
 	r.Selection.Duration = 0
 	r.Publication.Duration = 0

@@ -61,7 +61,7 @@ func cloneAdmission(p *AdmissionPolicy) *AdmissionPolicy {
 	return &out
 }
 
-func (b *Builder) excludedMaterial(d Document) string {
+func (b *Batch) excludedMaterial(d Document) string {
 	p := b.opts.Admission
 	if p == nil {
 		return ""
@@ -72,7 +72,7 @@ func (b *Builder) excludedMaterial(d Document) string {
 	return ""
 }
 
-func (b *Builder) parsesDocument(d Document) bool {
+func (b *Batch) parsesDocument(d Document) bool {
 	if !b.allowed(d.Path) || b.excludedMaterial(d) != "" {
 		return false
 	}
@@ -91,8 +91,8 @@ func documentFacts(d Document) ir.Facts {
 }
 
 // admittedFiles also enforces material policy for externally extracted Facts.
-// Raw extraction cache entries stay complete and independent of Builder policy.
-func (b *Builder) admittedFiles(files map[string]ir.Facts) (map[string]ir.Facts, []Diagnostic) {
+// Raw extraction cache entries stay complete and independent of Batch policy.
+func (b *Batch) admittedFiles(files map[string]ir.Facts) (map[string]ir.Facts, []Diagnostic) {
 	if b.opts.Admission == nil {
 		return files, nil
 	}

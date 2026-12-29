@@ -1,20 +1,56 @@
-# 构图与局部材料扩展
+# 分析请求、输入与结果
 
-一次构建分析同一快照内的仓库材料。调用方提供源码、相关清单与配置，CodeGraph 在这批材料中绑定依赖并发布只读图。
-[局部编译](compiler/README.md#局部编译)适用于所有入口。已选好文件时直接用 `Build`，需要从候选中按依赖选择文件时再用 `BuildLocal`。
+一次分析只读取同一快照内的材料。调用方提供源码、相关清单与配置，CodeGraph 在这批材料中绑定依赖并发布只读图。
+[局部编译](compiler/README.md#局部编译)适用于所有入口。按路径请求材料时用 `Session.Analyze`，手头已有全部内容时可直接用 `Analyze`。
 
 | 输入和目标 | 入口 |
 |---|---|
-| 已确定同一快照的全部或部分 Document | `Build` |
-| 给定种子和候选，按依赖选择补充文件 | [`BuildLocal`](#按种子-document-构建局部图) |
-| 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Builder.Build`](#独立提取与构图) |
+| 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
+| 已确定同一快照的全部或部分 Document | `Analyze` |
+| 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
+| 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
 | 分批提交材料并查看最新结果 | [`AddDocuments` 与 `Wait`](#异步构建与补料) |
 
 所有入口共用同一套[语义编译流程](compiler/README.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](backend/graph.md)。
 
+## 同一快照上的多次请求
+
+调用方用 `Snapshot` 登记版本、路径和组件，实现 `DocumentSource.ReadDocument(ctx, path)` 提供对应版本的内容。
+[Session](../session.go) 创建时只索引路径并准备解析上下文。组件清单的路径可用于判断归属，读取清单内容仍需将它列入本轮材料。
+
+```go
+snapshot := codegraph.Snapshot{
+    ID: "revision-1",
+    Documents: []string{"app/main.go", "lib/store.go", "tools/gen.go"},
+    Components: []codegraph.Component{{Root: "app"}, {Root: "lib"}, {Root: "tools"}},
+}
+session, err := codegraph.NewSession(snapshot, source, codegraph.Options{})
+if err != nil { return err }
+defer session.Release()
+
+scope := codegraph.SearchScope{Components: []string{"app", "lib"}}
+local, _, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Scope: scope, Roots: []codegraph.Root{codegraph.DocumentRoot("app/main.go")}, Level: codegraph.O0,
+})
+if err != nil { return err }
+full, _, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Scope: scope, Roots: codegraph.AllDocuments(), Level: codegraph.O2,
+})
+if err != nil { return err }
+```
+
+第一次只读 `app/main.go`。第二次可复用该文件的提取结果，再读取 `lib/store.go`，两次都不会读 `tools/gen.go`。
+`local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
+
+- `Options.Scope` 限制整场会话可访问的路径。请求的 `SearchScope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
+- `Roots` 必填。显式根必须在范围内，去重后按路径读取。`AllDocuments()` 单独使用，选中范围内全部文档。未知路径、未知组件和超出文档数预算的请求会在首次读取前失败。
+- `Level` 控制本轮分析深度，省略时继承会话配置。读取前检查文件数，读取过程中检查单文件和累计字节上限。读取失败、取消和超限都不会发布部分图。
+- 会话串行处理请求，只共享原始 Facts 和快照上下文。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
+- 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
+
 ## 选择分析目标
 
-`Options.Level` 在创建 Builder 时确定。省略该字段或使用空字符串时，默认执行 `O2` 完整分析。
+`Options.Level` 提供默认深度。`Session.Analyze` 可用 `AnalysisRequest.Level` 为单次请求指定深度。两处都省略时执行 `O2` 完整分析。
 按消费方所需的事实选择分析级别。三个级别都会发布三层图，各层可查询的事实取决于本轮分析。
 
 | 消费目标 | 建议起点 | 需要的事实 |
@@ -26,7 +62,7 @@
 例如优先分析跨文件依赖时，可使用下列配置。
 
 ```go
-graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Options{
+graph, report, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{
     Level: codegraph.O1,
 })
 ```
@@ -35,7 +71,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 仍会推导跨文件调用所依赖的局部接收者和函数值。只需改变计算范围时可保持 `Admission` 为空。
 若还要排除部分输入或只发布部分声明，再配置 [Admission](admission.md)，此时跨文件关系也可能随端点被过滤。
 
-三个级别共享提取过程。比较计划时可向不同 Builder 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
+三个级别共享提取过程。比较计划时可向不同 Batch 提交同一份 Facts，再核对 `Uses`、`FlowSteps`、`TypeSteps` 和目标关系的证据。
 详见[分析目标与执行计划](compiler/pipeline.md#分析目标与执行计划)。
 
 ## 准备材料
@@ -113,11 +149,11 @@ CodeGraph 不下载依赖。若候选集已经包含依赖源码，由调用方�
 
 ## 按种子 Document 构建局部图
 
-`Build` 已支持仅提交部分 Document。需要从一批候选材料中挑选补充文件时，用 `BuildLocal`。
+`Analyze` 已支持仅提交部分 Document。需要从一批候选材料中挑选补充文件时，用 `AnalyzeLocal`。
 例如调用方掌握同一快照的 doc1、doc2 和一些可能相关的文件，想保留两者之间的调用路径。
 
 ```go
-g, report, err := codegraph.BuildLocal(ctx, snapshot, []codegraph.Document{doc1, doc2},
+g, report, err := codegraph.AnalyzeLocal(ctx, snapshot, []codegraph.Document{doc1, doc2},
     codegraph.DocumentExpansion{
         Policy: codegraph.BetweenSeeds,
         Candidates: candidates,
@@ -152,42 +188,42 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 **范围与成本。** 调用方提供同一快照的种子和有界候选集。可以利用导入解析、包成员清单或反向索引
 准备候选。CodeGraph 不读取磁盘，未提供的文件无法补入。未发现上游仅说明本轮材料中缺少证据。
 探索阶段对种子和候选一起构图，所有准入候选都可能被解析，候选集不宜直接使用整个仓库。
-无需探索时直接走 `Build`。如调用方已有覆盖这些文件的图，可以直接使用[Cypher 查询](backend/query.md#查询三层图)。
+无需探索时直接走 `Analyze`。如调用方已有覆盖这些文件的图，可以直接使用[Cypher 查询](backend/query.md#查询三层图)。
 
 **证据与预算。** `report.Exploration` 记录探索图的范围和诊断，`Added` 记录按策略选中的非种子路径。
 缩小范围后复用提取缓存并重新绑定，最终关系以返回的 Graph 为准。两次构图分别遵守相同的准入和预算，
-探索时跳数按原始关系计算，行数按符合条件的证据路径计算，字节数按路径的 JSON 大小计量。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.BuildReport`。
+探索时跳数按原始关系计算，行数按符合条件的证据路径计算，字节数按路径的 JSON 大小计量。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.AnalysisReport`。
 
 ## 提取、缓存与快照发布
 
 Document 提供逻辑路径及内容或 gitlink；材料身份、标签与清单契约见 [Document](document.md)。
 Extractor 负责有界解析并产出脱离 AST 的 Facts，包括词法线索、语言证据、候选关系与局部诊断。
-解析的复用单位是 Facts，关系绑定的单位是 Builder 当前接纳的材料集合；Facts 的公开检查视图
+解析的复用单位是 Facts，关系绑定的单位是 Batch 当前接纳的材料集合；Facts 的公开检查视图
 服务生产侧依赖探索，修改该视图不会改变内部构图材料。
 
 Extractor 限制并发、单文件字节和解析时间；共享 Extractor 可统一多个快照的解析容量。
 调用方持有有界 ExtractionCache，缓存身份包含路径、材料类型及内容，容量不足时照常提取。
 显式传递 Facts 不依赖缓存命中；缓存契约见 [源码材料](document.md#源码材料)。
 
-Builder 接纳 Facts 和快照专属的组件和导入证据；后者承载调用方已获得的模块根与导入路径证据，
+Batch 接纳 Facts 和快照专属的组件和导入证据；后者承载调用方已获得的模块根与导入路径证据，
 其精度限制后续绑定。新增、删除或重命名依赖，以及模块上下文变化，都需要对本轮全部材料重新组织与绑定。
 语言适配器解释显式材料中的清单；文件获取、工程边界与探索范围由调用方负责。
 
 构建成功后才替换 Result；取消和执行失败保留上一次成功结果，生产侧可用 AddFailure 记录单文件解析缺口。
 补料可以修订已有归属、候选目标及证据，已返回的 Graph 保持不变。Graph 只提供查询，
 不持有生产会话或返回解析材料，Cypher 索引在首次查询时建立。
-异步补料由 Builder 按需创建的私有 session 协调；Wait 只等待既有工作，取消等待不会取消构建。
-包级 Build 与 Builder.Build 返回相同的不可变结果；调用示例见[异步构建与补料](#异步构建与补料)。
+Batch 按需创建任务队列。Wait 只等待既有工作，取消等待不会取消构建。
+包级 Analyze 与 Batch.Analyze 返回相同的不可变结果；调用示例见[异步构建与补料](#异步构建与补料)。
 
 ## 统一发布三层图
 
 [Engine](../engine.go) 完成实体选择和公共图装配后创建 Graph。发布前，`buildLevels`
 登记各层节点、按文件聚合依赖，再根据目录归属聚合目录依赖。两种派生依赖按端点对索引，
-证据引用原始 Relation ID。原始边直接按关系类型与端点判层。`BuildLocal` 仅在种子间补料时临时索引后续依赖，沿连续声明搜索。
+证据引用原始 Relation ID。原始边直接按关系类型与端点判层。`AnalyzeLocal` 仅在种子间补料时临时索引后续依赖，沿连续声明搜索。
 存储量随发布的节点和关系线性增长，构建期间不枚举多跳路径。
 
-三层索引就绪后 Builder 才替换 Result。已发布的旧图和索引保持只读，补料时新图按本轮绑定重新建立。
-取消、预算失败和材料冲突保留上一次成功结果。`BuildReport.Publication.Duration` 包含建立三层索引的耗时。
+三层索引就绪后 Batch 才替换 Result。已发布的旧图和索引保持只读，补料时新图按本轮绑定重新建立。
+取消、预算失败和材料冲突保留上一次成功结果。`AnalysisReport.Publication.Duration` 包含建立三层索引的耗时。
 Nodes 和 Relations 统计原始发布对象，索引不重复计数。查询的路径数和字节上限在读取时生效。
 Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
 
@@ -200,10 +236,10 @@ extractor, err := codegraph.NewExtractor(codegraph.ExtractionOptions{})
 if err != nil { return err }
 facts, err := extractor.Extract(ctx, document)
 if err != nil { return err }
-builder, err := codegraph.NewBuilder("revision-1", codegraph.Options{})
+batch, err := codegraph.NewBatch("revision-1", codegraph.Options{})
 if err != nil { return err }
-if err := builder.Add(facts); err != nil { return err }
-g, report, err := builder.Build(ctx)
+if err := batch.Add(facts); err != nil { return err }
+g, report, err := batch.Analyze(ctx)
 if err != nil { return err }
 _ = g
 _ = report
@@ -211,15 +247,15 @@ _ = report
 
 `Extractor.Submit` 有界异步提取并复制输入，任务的每次 Wait 返回独立检查视图。
 Facts 内部持有完整只读材料，公开字段用于检查；修改字段不改变构图输入，`View` 可重新取得视图。
-`Builder.Add` 原子接纳一个 Facts 批次；同路径不同内容需要另建 Builder。
-`Build` 返回只读 Graph，后续补充材料或替换组件和导入证据 不改变既有结果。
-失败构建保留 `Builder.Result`。单文件解析错误可用 `AddFailure` 保留材料身份与诊断，
+`Batch.Add` 原子接纳一个 Facts 批次；同路径不同内容需要另建 Batch。
+`Analyze` 返回只读 Graph，后续补充材料或替换组件和导入证据 不改变既有结果。
+失败构建保留 `Batch.Result`。单文件解析错误可用 `AddFailure` 保留材料身份与诊断，
 取消和预算失败应直接返回。
 
 调用方通过 `Options.Components` 提供快照内的组件。`Root` 是仓库相对目录，仓库根写作 `.`。
 同根重复输入会报错。文档选择最深的匹配根，未归属的文档仍参与分析。
 `Manifests` 列出组件根下的仓库相对路径，供 JS / TS 与 Python 判断包边界。
-路径只提供存在性证据。要解析清单内容，仍须把对应 Document 交给 Builder。
+路径只提供存在性证据。要解析清单内容，仍须把对应 Document 交给 Batch。
 CodeGraph 不扫描工作区、安装依赖或创建 Component 图节点。
 
 ```go
@@ -232,30 +268,30 @@ opts.Components = []codegraph.Component{
 `Component.GoModule` 提供模块根映射；ModulePath 填充缺省根，显式 `.` 映射优先，
 已提供的 go.mod 声明优先于同根提示并报告冲突，包组织与导入解析使用同一份模块上下文。`Imports` 提供具体导入位置的模块候选、
 精度上限和依据。省略的导入沿用语言规则，显式空候选表示已知未解析。
-上下文在接纳时复制，可用 `Builder.SetInputs(components, imports)` 在下一次 Build 前替换。
+上下文在接纳时复制，可用 `Batch.SetInputs(components, imports)` 在下一次 Analyze 前替换。
 
 跨快照共享 Extractor，并通过其 `ExtractionOptions.Cache` 配置有界缓存；
 也可直接复用已持有的 Facts。两种方式都不复用绑定关系，不绕过构图预算。
 
 ## 异步构建与补料
 
-一次性处理材料可使用 Build；需要逐批提供材料时，先 NewBuilder，再 AddDocuments。
+一次性处理材料可使用 Analyze；需要逐批提供材料时，先 NewBatch，再 AddDocuments。
 以下片段放在已引入 context、fmt、codegraph 的调用方函数中，ctx 为该操作的上下文：
 
 ```go
-builder, err := codegraph.NewBuilder("revision-1", codegraph.Options{})
+batch, err := codegraph.NewBatch("revision-1", codegraph.Options{})
 if err != nil {
     return err
 }
 main := codegraph.Document{
     Path: "main.go", Content: []byte("package demo\nfunc Entry(){ Work() }"),
 }
-if err := builder.AddDocuments(ctx, main,
+if err := batch.AddDocuments(ctx, main,
     codegraph.Document{Path: "work.go", Content: []byte("package demo\nfunc Work(){}")},
 ); err != nil {
     return err
 }
-task, err := builder.GetDocument(main.ID())
+task, err := batch.GetDocument(main.ID())
 if err != nil {
     return err
 }
@@ -264,11 +300,11 @@ if err != nil {
     return err
 }
 _ = facts // 可用于发现依赖，不表示跨文件关系已经发布。
-report, err := builder.Wait(ctx)
+report, err := batch.Wait(ctx)
 if err != nil {
     return err
 }
-g := builder.Result() // 此后补料不会改变 g。
+g := batch.Result() // 此后补料不会改变 g。
 fmt.Println(g.Snapshot(), report.Diagnostics)
 ```
 
@@ -282,18 +318,18 @@ fmt.Println(g.Snapshot(), report.Diagnostics)
 | FindAsync | 从已提交材料的单文件结果中提前查声明 |
 | Wait | 等待调用前已提交工作完成，并取得构建报告 |
 
-后台构建自行解析和发布，不依赖 Wait 触发。构建期间通过 Builder.Result 查询上一已发布批次；后续提交可能与等待中的
+后台构建自行解析和发布，不依赖 Wait 触发。构建期间通过 Batch.Result 查询上一已发布批次；后续提交可能与等待中的
 工作共享一次发布。GetDocument 对未提交 ID 返回 ErrDocumentNotFound。
 
-提取任务只保存编译所需的原始 IR。单纯调用 Build 或 AddDocuments 时，无需为每份文档构造公开的 Facts。
+提取任务只保存编译所需的原始 IR。单纯调用 Analyze 或 AddDocuments 时，无需为每份文档构造公开的 Facts。
 调用者等待 AddDocument 或 GetDocument 返回的任务时才生成独立的 Facts，重复等待复用同一份提取结果。
 修改一次返回的声明或源码位置不会影响后续读取和后台发布。
 
 补充依赖后可以再次提交并等待，关系会基于全部已加载材料重新解析。
-before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnapshotChanged。
+before / after 应使用不同 Batch；同路径不同内容会产生 ErrSnapshotChanged。
 
 重复分析相邻快照时，可创建 `NewExtractionCache(maxDocuments, maxSourceBytes)`，
-将同一个缓存通过 `Options.ExtractionCache` 传给两个 Builder，复用未变文件的提取结果。
+将同一个缓存通过 `Options.ExtractionCache` 传给两个 Batch，复用未变文件的提取结果。
 缓存只保留单文件事实，不复用已绑定关系；容量与生命周期见 [Document 契约](document.md)。
 
 ### 取消与容量
@@ -303,13 +339,13 @@ before / after 应使用不同 Builder；同路径不同内容会产生 ErrSnaps
 - 预算失败、快照冲突及构建取消阻止整个失败批次发布；查询错误不返回部分行。
 - Options 为材料、分析、发布及查询分别提供有限预算；MaxEvidence 与 MaxRelations 分别限制公开证据及关系发生数。
 - 用 `errors.Is(err, ErrBuildBudget)` 判断构建预算失败。分析、实体选择、目录结构和源码使用节点发布阶段返回 `*BuildBudgetError`，可用 `errors.As` 读取 `Stage`、`Resource`（对应发布额度或 Analysis 中的资源）、`Used`、`Adding` 和 `Limit`，无需解析错误文本；其他阶段可能只提供错误类别。
-- ExtractionOptions.Concurrency 限制共享 Extractor 的提取并发；Builder 的材料提交接口使用 Options.Resources.Concurrency。
+- ExtractionOptions.Concurrency 限制共享 Extractor 的提取并发；Batch 的材料提交接口使用 Options.Resources.Concurrency。
 
-配置字段及默认值见 [Options](../builder.go)。材料接纳与内存所有权见 [Document 契约](document.md)。
+配置字段及默认值见 [Options](../batch.go)。材料接纳与内存所有权见 [Document 契约](document.md)。
 
 ## 理解构建结果
 
-先检查 `error`。构建成功后，结合 `BuildReport.Diagnostics` 判断局部事实的适用范围。
+先检查 `error`。构建成功后，结合 `AnalysisReport.Diagnostics` 判断局部事实的适用范围。
 
 - 多个候选各自保留证据。缺少仓内目标时检查导入上下文、能力和诊断。已识别的外部使用可有源码位置而没有未解析诊断。
 - 诊断标记受影响的 subject、源码范围和已知的关系类别，便于按本次任务筛选缺口。
@@ -321,8 +357,8 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 
 ### 分析备注
 
-`BuildReport.Diagnostics` 列出需要检查的输入、语法、支持范围和资源问题。构建预算耗尽等致命错误仍通过 `error` 返回。
-`BuildReport.Remarks` 解释语义分析的结果，保留失败位置的 Code、Reason、ImportFailure 和源码范围。
+`AnalysisReport.Diagnostics` 列出需要检查的输入、语法、支持范围和资源问题。构建预算耗尽等致命错误仍通过 `error` 返回。
+`AnalysisReport.Remarks` 解释语义分析的结果，保留失败位置的 Code、Reason、ImportFailure 和源码范围。
 
 | 读取方式 | 含义 |
 |---|---|
@@ -373,7 +409,7 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
 `AnalysisAdmission()` 在装配前选择实体，省略的 occurrence 不再消耗发布额度。
 `Options.Resources.Analysis` 独立限制本轮计划的工作量，超过上限时构建失败，保留上一次发布的结果。
-同一 Builder 再次构建时，沿用上一次成功构建的 IR 关系数、发布节点数和普通关系数估算初始容量。
+同一 Batch 再次构建时，沿用上一次成功构建的 IR 关系数、发布节点数和普通关系数估算初始容量。
 物理归属单独[存储](resource.md#关系存储)，不计入普通关系表的初始容量。
 每轮重新绑定全部材料，各项预算按当轮实际工作量和发布数量独立计算。
 即使使用 `O0`，提取到的原始使用记录仍占用 `RawUses` 额度。此时 `Uses`、`TypeSteps` 和 `FlowSteps` 均为零。
@@ -403,7 +439,7 @@ opts := codegraph.Options{
 | `FlowSteps` | [控制流与数据流](compiler/analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
-`BuildReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
+`AnalysisReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
 `Selection` 记录选择理由与步数，`Publication` 统计公共值生成和索引建立的成本。
 `O0` 跳过依赖分析，声明仍经过[实体选择和图生成](backend/README.md#图生成与准入)。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、

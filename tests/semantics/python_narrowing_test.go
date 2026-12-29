@@ -45,7 +45,7 @@ func TestPythonNarrowing(t *testing.T) {
 				{Level: cg.O1, Admission: cg.AnalysisAdmission()},
 				{Level: cg.O2, Admission: cg.AnalysisAdmission()},
 			} {
-				g, _, err := cg.Build(t.Context(), "guards", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "guards", []cg.Document{
 					{Path: "app.py", Content: []byte(src)},
 					{Path: "lib.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
 					{Path: "other.py", Content: []byte("class Message:\n    def encode(self): pass\n")},
@@ -96,7 +96,7 @@ func TestPythonExceptionAlias(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-				g, _, err := cg.Build(t.Context(), "handlers", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "handlers", []cg.Document{
 					{Path: "app.py", Content: []byte(head + tc.body + "\n")},
 					{Path: "errors.py", Content: []byte("class Failure(Exception):\n    def log(self): pass\n")},
 					{Path: "other.py", Content: []byte("class Failure(Exception):\n    def log(self): pass\n")},

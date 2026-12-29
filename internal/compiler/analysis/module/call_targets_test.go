@@ -30,7 +30,7 @@ func TestReceiverEvidenceSurvivesEarlierNameMatch(t *testing.T) {
 		if err := x.AttachDeclarations(context.Background(), []string{f.Path}); err != nil {
 			t.Fatal(err)
 		}
-		g := &ir.Graph{Result: ir.Result{Index: x}, Scope: ir.NewBuildScope(files)}
+		g := &ir.Graph{Result: ir.Result{Index: x}, Scope: ir.NewAnalysisScope(files)}
 		if err := g.IndexHierarchy(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +82,7 @@ func TestDirectCallSelectionBudget(t *testing.T) {
 	name := ir.Span{Start: 2, End: 5}
 	f := ir.Facts{Path: "a.ts", Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "x", Targets: []ir.CallTarget{{Kind: "method"}}}},
 		Declarations: []ir.Declaration{{Kind: "method", Name: "run"}, {Kind: "method", Name: "run"}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{FlowSteps: 1})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{FlowSteps: 1})
 	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
 	s := ir.Selection{Known: true}
 	for i := range f.Declarations {
@@ -112,7 +112,7 @@ func TestDeferredReceiverLookupLimit(t *testing.T) {
 	hint := ir.CallTarget{Kind: "method", Name: "run", ReceiverType: "Box", Module: "lib"}
 	f := ir.Facts{Path: "use.ts", Lexical: ir.NewScopeFacts(30).BeginAnalysis(), Calls: []ir.Call{{Name: "run", NameSpan: name, Receiver: "box", Targets: []ir.CallTarget{hint}}}}
 	f.Lexical.Add(ir.Binding{Name: "lib", Kind: "import", Target: -1, Span: ir.Span{Start: 1, End: 4}})
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 	g.Calls[f.Path] = []ir.CallSite{{Owner: -1}}
 	g.Index.BoundImports = map[ir.Ref]ir.BoundImport{ir.ImportItemRef(f.Path, 0, 0): {Namespace: true, MemberModules: []string{"a.ts", "b.ts"}, Confidence: ir.Exact}}
 	g.Index.Exports = map[ir.ExportKey]ir.ExportBinding{}

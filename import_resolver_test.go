@@ -3,7 +3,7 @@ package codegraph
 import "testing"
 
 // +case=`Only admitted documents become endpoints of imports proposed during exploration.`
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func TestSourceMappingExploration(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	use := extractTestFacts(t, e, "ui/tests/use.mjs", "import {work} from '../out/index.js'; export function run(){work()}")
@@ -36,14 +36,14 @@ func TestSourceMappingExploration(t *testing.T) {
 		t.Fatal("fabricated facts")
 	}
 	// Candidate names alone cannot provide graph endpoints.
-	b, err := NewBuilder("sparse", Options{Imports: []ImportResolution{match}})
+	b, err := NewBatch("sparse", Options{Imports: []ImportResolution{match}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Add(use); err != nil {
 		t.Fatal(err)
 	}
-	before, _, err := b.Build(t.Context())
+	before, _, err := b.Analyze(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestSourceMappingExploration(t *testing.T) {
 	if err := b.Add(src); err != nil {
 		t.Fatal(err)
 	}
-	after, _, err := b.Build(t.Context())
+	after, _, err := b.Analyze(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestSourceMappingExploration(t *testing.T) {
 // +case=`A newly supplied config rebinds cached imports, and a real emitted file takes precedence on later publication.`
 func TestSourceMappingRebuild(t *testing.T) {
 	e := newTestExtractor(t, nil)
-	b, err := NewBuilder("same", Options{})
+	b, err := NewBatch("same", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestSourceMappingRebuild(t *testing.T) {
 		if err := b.Add(facts...); err != nil {
 			t.Fatal(err)
 		}
-		g, _, err := b.Build(t.Context())
+		g, _, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}

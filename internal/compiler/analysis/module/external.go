@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func hasManifest(scope ir.BuildScope, f ir.Facts, manifest string) bool {
+func hasManifest(scope ir.AnalysisScope, f ir.Facts, manifest string) bool {
 	owner := scope.Resolution.Owner(f.Path)
 
 	for dir := path.Dir(f.Path); ; dir = path.Dir(dir) {
@@ -42,7 +42,7 @@ type externalUses struct {
 	environment Environment
 }
 
-func (env Environment) ExternalUses(scope ir.BuildScope, f ir.Facts, isExternal func(string, bool) bool) ir.ExternalUses {
+func (env Environment) ExternalUses(scope ir.AnalysisScope, f ir.Facts, isExternal func(string, bool) bool) ir.ExternalUses {
 	project := hasManifest(scope, f, env.Manifest)
 	ext := externalUses{ExternalImports: ir.ExternalImports{}, lexical: f.Lexical, environment: env}
 	for i, imp := range f.Imports {

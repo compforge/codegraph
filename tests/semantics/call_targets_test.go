@@ -83,7 +83,7 @@ func TestModuleReceiverCandidates(t *testing.T) {
 		{"app.py", "class Box:\n    def run(self):\n        pass\ndef entry():\n    box=Box()\n    box.run()\n"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "module-calls", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "module-calls", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,7 +101,7 @@ func TestImportedClassConstructorAndMethod(t *testing.T) {
 		{"pkg/app.py", "from .lib import Box as Worker\ndef entry():\n    box=Worker()\n    box.run()\n", "pkg/lib.py", "class Box:\n    def run(self):\n        pass\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "class", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "class", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestImportedClassConstructorAndMethod(t *testing.T) {
 }
 
 func TestUnknownReceiverRetainsCandidatesAndIsolation(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "candidates", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "candidates", []codegraph.Document{
 		{Path: "app.ts", Content: []byte("class A {run(){}} class B {run(){}} function entry(obj: unknown){obj.run();}")},
 		{Path: "other.py", Content: []byte("class Other:\n    def run(self):\n        pass\n")},
 	}, codegraph.Options{})
@@ -169,7 +169,7 @@ func TestCallTargetsPreserveClosureAndCallbackGaps(t *testing.T) {
 			}
 		})
 	}
-	g, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 3}})
+	g, err := codegraph.NewBatch("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestCallTargetsPreserveClosureAndCallbackGaps(t *testing.T) {
 }
 
 func TestGoCallableReassignmentCandidates(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "reassigned", []codegraph.Document{{Path: "app.go", Content: []byte("package app\nfunc A(){}\nfunc B(){}\nfunc Entry(){ cb:=A; cb=B; cb() }\n")}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "reassigned", []codegraph.Document{{Path: "app.go", Content: []byte("package app\nfunc A(){}\nfunc B(){}\nfunc Entry(){ cb:=A; cb=B; cb() }\n")}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestConstructorShadowing(t *testing.T) {
 		{"app.py", "class Box:\n    pass\ndef entry(Box):\n    return Box()\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "shadowed-class", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "shadowed-class", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +216,7 @@ func TestConstructorShadowing(t *testing.T) {
 }
 
 func TestGoMethodExpressionsAndUnqualifiedPackageName(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "expression", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "expression", []codegraph.Document{
 		{Path: "app.go", Content: []byte("package app\nimport \"example.org/worker\"\ntype Box struct{}\nfunc (b Box) Run(){}\nfunc Entry(){Box.Run(Box{})}\nfunc Imported(b *actual.Box){b.Run()}\n")},
 		{Path: "worker/box.go", Content: []byte("package actual\ntype Box struct{}\nfunc (b *Box) Run(){}\n")},
 	}, codegraph.Options{ModulePath: "example.org"})
@@ -232,7 +232,7 @@ func TestGoMethodExpressionsAndUnqualifiedPackageName(t *testing.T) {
 }
 
 func TestGoUnknownReceiverMethodCandidates(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "unknown-method", []codegraph.Document{{Path: "app.go", Content: []byte("package app\ntype A struct{}\ntype B struct{}\nfunc (a A) Run(){}\nfunc (b B) Run(){}\nfunc Entry(x interface{Run()}){x.Run()}\n")}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "unknown-method", []codegraph.Document{{Path: "app.go", Content: []byte("package app\ntype A struct{}\ntype B struct{}\nfunc (a A) Run(){}\nfunc (b B) Run(){}\nfunc Entry(x interface{Run()}){x.Run()}\n")}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

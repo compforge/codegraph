@@ -17,7 +17,7 @@ def build():
     return local
 `
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "defaults", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "defaults", []cg.Document{
 			{Path: "app/main.py", Content: []byte(src)},
 			{Path: "lib/jobs.py", Content: []byte("def run(): pass\n")},
 		}, cg.Options{Level: level})
@@ -57,7 +57,7 @@ func TestPythonSDKDefaultPatternScope(t *testing.T) {
 				src := "from lib.jobs import load, mode\ndef outer(obj):\n    " + form.declaration +
 					"\n    match obj:\n        case {'shadow': " + capture + "}: pass\n    return local\n"
 				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-					g, _, err := cg.Build(t.Context(), "defaults", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "defaults", []cg.Document{
 						{Path: "app/main.py", Content: []byte(src)},
 						{Path: "lib/jobs.py", Content: []byte("def load(): pass\ndef mode(): pass\n")},
 					}, cg.Options{Level: level})
@@ -105,7 +105,7 @@ func TestPythonSDKControlBindings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				src := "async def entry(items):\n    from lib.jobs import run\n    " + tc.body + "\n"
-				g, _, err := cg.Build(t.Context(), "control", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "control", []cg.Document{
 					{Path: "app/main.py", Content: []byte(src)},
 					{Path: "lib/jobs.py", Content: []byte("def run(): pass\n")},
 				}, cg.Options{Level: level})
@@ -133,7 +133,7 @@ func TestPythonSDKCapturedBindings(t *testing.T) {
                     return arg, resource, value, rest
                 return inner
 `
-	g, _, err := cg.Build(t.Context(), "capture", []cg.Document{{Path: "entry.py", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "capture", []cg.Document{{Path: "entry.py", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ def entry(x: Item, flag, other):
         x.save()
 `
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "conditions", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "conditions", []cg.Document{
 			{Path: "app/main.py", Content: []byte(source)},
 			{Path: "lib/models.py", Content: []byte("class Item:\n    def save(self): pass\n")},
 		}, cg.Options{Level: level})
@@ -185,7 +185,7 @@ func TestPythonSDKPatternAlternatives(t *testing.T) {
 	for _, pattern := range []string{"{'a': 1 | 2, 'b': run}", "{'a': [run] | (run,)}", "Point(value=[run] | (run,))"} {
 		t.Run(pattern, func(t *testing.T) {
 			src := "from lib.jobs import run\ndef entry(obj):\n    match obj:\n        case " + pattern + ":\n            run()\n            def inner(): return run\n            return inner\n"
-			g, _, err := cg.Build(t.Context(), "alternatives", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "alternatives", []cg.Document{
 				{Path: "app/main.py", Content: []byte(src)},
 				{Path: "lib/jobs.py", Content: []byte("def run(): pass\n")},
 			}, cg.Options{})
@@ -220,7 +220,7 @@ func TestPythonSDKPatternOperands(t *testing.T) {
 	} {
 		t.Run(tc.pattern, func(t *testing.T) {
 			src := "from lib.models import A, B, C\ndef entry(obj):\n    match obj:\n        case " + tc.pattern + ":\n            return x\n"
-			g, _, err := cg.Build(t.Context(), "pattern", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "pattern", []cg.Document{
 				{Path: "app/main.py", Content: []byte(src)},
 				{Path: "lib/models.py", Content: []byte("class A: pass\nclass B: pass\nclass C: pass\n")},
 			}, cg.Options{})
@@ -254,7 +254,7 @@ func TestPythonSDKSharedCell(t *testing.T) {
 	} {
 		t.Run(body, func(t *testing.T) {
 			src := "def entry(obj):\n    " + body + "\n    def inner(): return x\n    return inner\n"
-			g, _, err := cg.Build(t.Context(), "cell", []cg.Document{{Path: "entry.py", Content: []byte(src)}}, cg.Options{})
+			g, _, err := cg.Analyze(t.Context(), "cell", []cg.Document{{Path: "entry.py", Content: []byte(src)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -292,7 +292,7 @@ func TestPythonSDKNamedValueCell(t *testing.T) {
 			}
 			src := "from lib.jobs import work\ndef entry(obj):\n" + body + "    clear()\n    return run()\n"
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-				g, _, err := cg.Build(t.Context(), "cell", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "cell", []cg.Document{
 					{Path: "app/main.py", Content: []byte(src)},
 					{Path: "lib/jobs.py", Content: []byte("def work(): pass\n")},
 				}, cg.Options{Level: level})
@@ -328,7 +328,7 @@ func TestPythonSDKNamedValueOverwritten(t *testing.T) {
 	} {
 		t.Run(write, func(t *testing.T) {
 			src := "from lib.jobs import work\ndef entry(obj):\n    [(run := work) for i in obj]\n    " + write + "\n    return run()\n"
-			g, _, err := cg.Build(t.Context(), "overwrite", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "overwrite", []cg.Document{
 				{Path: "app/main.py", Content: []byte(src)},
 				{Path: "lib/jobs.py", Content: []byte("def work(): pass\n")},
 			}, cg.Options{})
@@ -367,7 +367,7 @@ class Worker(Base):
 		{Path: "app/main.py", Content: []byte(src)},
 		{Path: "lib/base.py", Content: []byte("class Base:\n    def run(self): pass\n")},
 	}
-	g, _, err := cg.Build(t.Context(), "callbacks", docs, cg.Options{Admission: cg.AnalysisAdmission()})
+	g, _, err := cg.Analyze(t.Context(), "callbacks", docs, cg.Options{Admission: cg.AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}

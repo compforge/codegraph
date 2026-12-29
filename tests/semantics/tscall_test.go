@@ -18,7 +18,7 @@ func TestTSCallTaggedCallbackOwners(t *testing.T) {
 				{Path: path, Content: []byte(src)},
 				{Path: "lib/tag" + ext, Content: []byte("export function tag(parts) {}")},
 			}
-			g, _, err := cg.Build(t.Context(), "owners", docs, cg.Options{Level: level})
+			g, _, err := cg.Analyze(t.Context(), "owners", docs, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +67,7 @@ export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.k
 		}
 		// A direct package key can already satisfy Record's domain without
 		// a declaration. Only the typed callback distinguishes the summary.
-		plain, _, err := cg.Build(t.Context(), "plain", append(docs, cg.Document{Path: "other/direct.ts", Content: []byte(`import {data} from "tools"; import {Row} from "../lib/model"; export function run(rows:Record<string,Row>){rows[data.key].save()}`)}), cg.Options{Level: level})
+		plain, _, err := cg.Analyze(t.Context(), "plain", append(docs, cg.Document{Path: "other/direct.ts", Content: []byte(`import {data} from "tools"; import {Row} from "../lib/model"; export function run(rows:Record<string,Row>){rows[data.key].save()}`)}), cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.k
 		if opaque != 1 {
 			t.Fatalf("%s got %d opaque-key calls", level, opaque)
 		}
-		g, _, err := cg.Build(t.Context(), "mixed", docs, opts)
+		g, _, err := cg.Analyze(t.Context(), "mixed", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestTSCallMixedImportMapping(t *testing.T) {
 			if err := b.SetInputs(ctx.Components, ctx.Imports); err != nil {
 				t.Fatal(err)
 			}
-			g, report, err := b.Build(t.Context())
+			g, report, err := b.Analyze(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,7 +196,7 @@ export function use(table:Record<string,Row>){
 			{Path: "app/extra.js", Content: []byte("export const other=data")},
 			{Path: "lib/model.ts", Content: []byte("export class Row {save(){}}")},
 		}
-		g, _, err := cg.Build(t.Context(), "global", docs, opts)
+		g, _, err := cg.Analyze(t.Context(), "global", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,7 +283,7 @@ export function use(rows:Record<string,Row>, mode:string, input:any, args:any[],
 			tools["pick"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: group}
 			tools["identity"] = cg.DeclarationBinding{Value: "?", Call: "?", Overloads: []cg.DeclarationSignature{{Min: 1, Max: 1, Result: "?", TypeParameter: 1, Identity: true}}}
 			tools["fixed"] = cg.DeclarationBinding{Value: "?", Call: "host"}
-			g, _, err := cg.Build(t.Context(), "options", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte("export class Row{save(){}}")}}, opts)
+			g, _, err := cg.Analyze(t.Context(), "options", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte("export class Row{save(){}}")}}, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -326,7 +326,7 @@ func TestTSCallProjectedOwner(t *testing.T) {
 		env := opts.Components[0].TypeScriptDeclarations
 		env.Modules["tools"]["Pair"] = cg.DeclarationBinding{Value: "?", Type: "pair", Construct: "pair"}
 		env.Types["pair"] = cg.DeclarationMembers{Properties: map[string]string{"item": "?"}, Methods: map[string]string{"read": "?"}, ReceiverResults: map[string]cg.DeclarationProjection{"item": {TypeParameter: 2}, "read": {TypeParameter: 2}}}
-		g, _, err := cg.Build(t.Context(), "owners", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte("export class Row {save(){}}")}}, opts)
+		g, _, err := cg.Analyze(t.Context(), "owners", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte("export class Row {save(){}}")}}, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,7 +397,7 @@ export function run(table:Record<string,Row>){
 			if err := b.SetInputs(context.Components, context.Imports); err != nil {
 				t.Fatal(err)
 			}
-			g, _, err := b.Build(t.Context())
+			g, _, err := b.Analyze(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -419,7 +419,7 @@ export function run(x:A|B) { x.id; x.id="ok"; x.a; x.fn(); x.fn; x.locked="x" }`
 	const model = `export interface A {id:string; a:number; fn:()=>void; readonly locked:string}
 export interface B {id:string; fn:()=>void; locked:string}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "static", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte(model)}}, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "static", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte(model)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,7 +456,7 @@ export type Check = [typeof Types, typeof Values]`
 			{Path: "app/use.ts", Content: []byte(src)},
 			{Path: "lib/model.ts", Content: []byte(model)},
 		}
-		g, _, err := cg.Build(t.Context(), "exports", docs, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "exports", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -487,7 +487,7 @@ func TestTSCallReceiverBoundaries(t *testing.T) {
 }
 function run(b: Box, k: string) { Box.save(); b[k](); b["save"]() }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "receiver", []cg.Document{{Path: "box.ts", Content: []byte(src)}}, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "receiver", []cg.Document{{Path: "box.ts", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

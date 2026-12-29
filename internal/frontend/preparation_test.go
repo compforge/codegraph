@@ -28,9 +28,9 @@ func TestSnapshotResolution(t *testing.T) {
 import "example.org/lib"
 func run(){ lib.Run(len("abc")) }`)
 	files := map[string]ir.Facts{path: app, "go.mod": extract("go.mod", "module example.org/app\n")}
-	prepare := func(files map[string]ir.Facts) ir.BuildScope {
+	prepare := func(files map[string]ir.Facts) ir.AnalysisScope {
 		t.Helper()
-		input, issues := frontend.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+		input, issues := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
 		if len(issues) != 0 {
 			t.Fatal(issues)
 		}
@@ -43,7 +43,7 @@ func run(){ lib.Run(len("abc")) }`)
 	expanded["shadow.go"] = extract("shadow.go", "package app; func len(string) int { return 1 }")
 	after := prepare(expanded)
 
-	canResolveRun := func(scope ir.BuildScope) bool {
+	canResolveRun := func(scope ir.AnalysisScope) bool {
 		for call := range scope.Resolution.CandidateCalls(app) {
 			if call.Name == "Run" {
 				return true
@@ -51,7 +51,7 @@ func run(){ lib.Run(len("abc")) }`)
 		}
 		return false
 	}
-	for _, scope := range []ir.BuildScope{before, prepare(files)} {
+	for _, scope := range []ir.AnalysisScope{before, prepare(files)} {
 		if !scope.Resolution.ExternalImport(path, 0) || canResolveRun(scope) {
 			t.Fatal("missing module should stay outside repository lookup")
 		}
@@ -71,7 +71,7 @@ func run(){ lib.Run(len("abc")) }`)
 // sorts last. Dialects share one environment while retaining their tags.
 // +link=component://docs/frontend/README.md
 func TestPrepareUnits(t *testing.T) {
-	scope := ir.NewBuildScope(map[string]ir.Facts{
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{
 		"a": {Language: "dialect"}, "b": {Language: "base"}, "z": {Language: "project"},
 	})
 	for _, structure := range []bool{true, false} {
@@ -81,12 +81,12 @@ func TestPrepareUnits(t *testing.T) {
 			case "dialect":
 				return adapters.Adapter{CompileAs: "base"}
 			case "project":
-				return adapters.Adapter{Configure: func(_ *ir.BuildScope, paths []string) []ir.Gap {
+				return adapters.Adapter{Configure: func(_ *ir.AnalysisScope, paths []string) []ir.Gap {
 					events = append(events, paths...)
 					return nil
 				}}
 			case "base":
-				return adapters.Adapter{Prepare: func(s *ir.BuildScope, paths []string) {
+				return adapters.Adapter{Prepare: func(s *ir.AnalysisScope, paths []string) {
 					if s.Files["a"].Language != "dialect" || len(s.Files) != 3 {
 						t.Fatal("missing snapshot or dialect")
 					}
@@ -115,7 +115,7 @@ func TestManifestOnlyScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := ir.NewBuildScope(map[string]ir.Facts{f.Path: f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f})
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/hint")
 	input, gaps := frontend.Prepare(scope, ir.AnalysisPlan{StructureOnly: true})
 	if len(gaps) != 1 || gaps[0].Code != "conflicting_module_context" || input.Scope.Resolution.GoModules["."] != "example.org/actual" || scope.Resolution.GoModules["."] != "example.org/hint" {

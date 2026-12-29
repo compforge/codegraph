@@ -15,7 +15,7 @@ func TestDependencyRefinement(t *testing.T) {
 	}
 	var before Relation
 	for _, level := range []AnalysisLevel{O1, O2} {
-		g, _, err := Build(t.Context(), "snapshot", docs, Options{Level: level})
+		g, _, err := Analyze(t.Context(), "snapshot", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func TestUseExpansion(t *testing.T) {
 		{Path: "init.ts", Content: []byte("export const value = 1")},
 		{Path: "lib.ts", Content: []byte("export function run() {}")},
 	}}
-	_, report, err := BuildLocal(t.Context(), "snapshot", seeds, expansion, Options{Level: O1})
+	_, report, err := AnalyzeLocal(t.Context(), "snapshot", seeds, expansion, Options{Level: O1})
 	if err != nil || !slices.Equal(report.Added, []string{"lib.ts"}) {
 		t.Fatal(report.Added, err)
 	}

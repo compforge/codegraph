@@ -39,7 +39,7 @@
 
 [仓库评测入口](../../tests/verifier/evaluation/corpus_test.go)没有统一把原始清单作为 Document 提交。
 清单字段由[格式参照](../../tests/verifier/evaluation/manifest_oracle_test.go)验证，外部使用、遮蔽和补料由[语义用例](../../tests/semantics/external_imports_test.go)验证。
-排查 `unresolved_import` 时先核对实际提供的[项目上下文](../build.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
+排查 `unresolved_import` 时先核对实际提供的[项目上下文](../analysis.md#仓内目标与外部依赖)，不能把诊断总数直接计作仓内漏绑数。
 
 ## 依赖覆盖
 
@@ -107,7 +107,7 @@ Analysis admission 保留率另行比较完整图与裁剪图，不参与参照�
 
 [级别验收](levels.md)使用独立参照的声明、符号对和使用位置。`evaluation.remarks` 分别统计 Passed、Missed 和 Analysis。`diagnosticGroups` 保留诊断和两类有位置的备注，便于追溯未命中的原因。
 
-每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](../build.md#诊断分类)。
+每个仓库的 `summary.md` 和 `report.json` 同时给出语义使用统计与[诊断分类](../analysis.md#诊断分类)。
 `evaluation.diagnosticCategories` 直接统计本次构建的诊断，包含零值，分类不读取独立参照。
 [归因](../../tests/verifier/evaluation/diagnostics_test.go)按诊断码和原因分组，分析器自身的目标归属与解析状态单独统计，
 再按文件、UTF-8 字节范围和操作匹配独立参照。未匹配的位置归入 `unassessed`。
@@ -218,11 +218,11 @@ Go 适配器与参照侧共用标准库编译器组件，评分衡量的是图�
 go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^O[012]$' -benchtime=3x -benchmem -count=3 -corpus=doctor
 ```
 
-计时从创建 Builder、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
+计时从创建 Batch、提交已提取的 Facts 到完成三层图发布。`analysis-ns/op` 只计编译器执行时间，
 `B/op` 计每次构图的累计分配字节数。材料准备、解析、独立参照和查询均在计时范围外。
 
-单独测量 O1 补料时，每次迭代先用新的 Builder 构建前 577 份文档。计时和分配统计只覆盖
-最后一份 Facts 的 `Add` 和随后的 `Build`，包含本轮全部 578 份文档的分析与发布。
+单独测量 O1 补料时，每次迭代先用新的 Batch 构建前 577 份文档。计时和分配统计只覆盖
+最后一份 Facts 的 `Add` 和随后的 `Analyze`，包含本轮全部 578 份文档的分析与发布。
 
 ```sh
 go -C tests/verifier/evaluation test -run '^$' -bench '^BenchmarkAnalysisLevels$/^SupplementO1$' -benchtime=1x -benchmem -count=1 -corpus=doctor
@@ -242,7 +242,7 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
 
 从 1.13.16 起，`TypeSteps` 也包含[联合推导](../compiler/analysis.md#固定点求解)中的成员分析任务和成员候选。
-升级时，若设置了自定义上限，应在同一批材料上重新测量 `BuildReport.Analysis.TypeSteps`。
+升级时，若设置了自定义上限，应在同一批材料上重新测量 `AnalysisReport.Analysis.TypeSteps`。
 跨版本比较耗时请使用上面的基准命令。
 
 **发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。
@@ -334,5 +334,5 @@ AnalysisAdmission、500000 节点和 1000000 关系额度，独立进程顺序�
 将发布节点额度改为 10000 时，旧实现触限，新实现仍发布相同的 9163 个节点且不生成 occurrence。
 新实现分析了 25185 个内部实体、114981 条使用记录及 111442 条关系。
 
-累计分配覆盖 Build；峰值 RSS 通过 macOS time -l 记录，包含输入加载及结果摘要计算。
+累计分配覆盖 Analyze；峰值 RSS 通过 macOS time -l 记录，包含输入加载及结果摘要计算。
 这些数值只描述该固定语料和本机测量，不是跨机器性能承诺；图语义仍由独立参照与回归验证。

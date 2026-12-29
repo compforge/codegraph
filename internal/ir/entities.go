@@ -40,20 +40,20 @@ type Organization struct {
 	Roots    map[string]Ref
 	Edges    []Edge
 }
-type BuildScope struct {
+type AnalysisScope struct {
 	DocumentTags map[string][]pkg.Tag
 	Resolution   ResolutionContext
 	Files        map[string]Facts
 	Names        []string
 }
 
-func NewBuildScope(files map[string]Facts) BuildScope {
+func NewAnalysisScope(files map[string]Facts) AnalysisScope {
 	names := make([]string, 0, len(files))
 	for p := range files {
 		names = append(names, p)
 	}
 	sort.Strings(names)
-	return BuildScope{Files: files, Names: names}
+	return AnalysisScope{Files: files, Names: names}
 }
 
 // Index owns all entities and relation evidence for one build. Namespace views

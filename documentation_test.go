@@ -160,14 +160,14 @@ function unmarked() {}
 			if !reflect.DeepEqual(seen, tt.want) {
 				t.Errorf("documentation = %#v; want %#v", seen, tt.want)
 			}
-			builder, err := NewBuilder("revision", Options{})
+			builder, err := NewBatch("revision", Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := builder.Add(facts); err != nil {
 				t.Fatal(err)
 			}
-			graph, _, err := builder.Build(ctx)
+			graph, _, err := builder.Analyze(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,14 +209,14 @@ func TestDocumentationOwnershipAndQuery(t *testing.T) {
 	facts := extractTestFacts(t, extractor, "a.go", source)
 	original := facts.Declarations[0].Documentation[0]
 	facts.Declarations[0].Documentation[0].Text = "corrupted"
-	builder, err := NewBuilder("first", Options{})
+	builder, err := NewBatch("first", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := builder.Add(facts); err != nil {
 		t.Fatal(err)
 	}
-	graph, _, err := builder.Build(ctx)
+	graph, _, err := builder.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

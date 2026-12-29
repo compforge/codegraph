@@ -41,7 +41,7 @@ func TestTypeScriptMemberDispatch(t *testing.T) {
 					src := pre + tc.body + "}"
 					path := "app/start." + ext
 					docs := []cg.Document{{Path: "api/tasks.ts", Content: []byte(api)}, {Path: path, Content: []byte(src)}}
-					g, _, err := cg.Build(t.Context(), "members", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+					g, _, err := cg.Analyze(t.Context(), "members", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -87,14 +87,14 @@ func TestTypeScriptMemberSupplement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		before, _, err := b.Build(t.Context())
+		before, _, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := addDocumentsSync(b, t.Context(), docs[2]); err != nil {
 			t.Fatal(err)
 		}
-		after, report, err := b.Build(t.Context())
+		after, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestTypeScriptMemberSupplement(t *testing.T) {
 			}
 		}
 		opts.Resources.Analysis.FlowSteps = report.Analysis.FlowSteps - 1
-		g, _, err := cg.Build(t.Context(), "limit", docs, opts)
+		g, _, err := cg.Analyze(t.Context(), "limit", docs, opts)
 		var limit *cg.BuildBudgetError
 		if g != nil || !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
 			t.Fatalf("%s graph=%v err=%v", level, g, err)
@@ -150,7 +150,7 @@ func TestTypeScriptMemberSetterSnapshot(t *testing.T) {
 					path := "app/start." + ext
 					src := head + tc.body + ";box.run();box.other()}"
 					docs := []cg.Document{{Path: path, Content: []byte(src)}, {Path: "api/set.ts", Content: []byte(api)}, {Path: "impl/tasks.ts", Content: []byte("export function run(){};export function save(){}")}}
-					g, _, err := cg.Build(t.Context(), "setter", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+					g, _, err := cg.Analyze(t.Context(), "setter", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -242,7 +242,7 @@ func TestTypeScriptMemberParentReplacement(t *testing.T) {
 					path := "app/start." + ext
 					src := head + tc.body + "}"
 					docs := []cg.Document{{Path: path, Content: []byte(src)}, {Path: "api/set.ts", Content: []byte(api)}, {Path: "impl/tasks.ts", Content: []byte("export function run(){};export function save(){};export function more(){}")}}
-					g, _, err := cg.Build(t.Context(), "parent", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+					g, _, err := cg.Analyze(t.Context(), "parent", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 					if err != nil {
 						t.Fatal(err)
 					}

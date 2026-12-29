@@ -64,7 +64,7 @@ export async function run(
 			{Path: "lib/api.ts", Content: []byte(lib)},
 			{Path: "model/items.ts", Content: []byte(model)},
 		}
-		g, _, err := cg.Build(t.Context(), "type-arguments", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "type-arguments", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +381,7 @@ export function identity<T>(v:T):T{return v}
 export class Base {save(){}}
 export class Item extends Base {}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		b, err := cg.NewBuilder("members", cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		b, err := cg.NewBatch("members", cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -401,7 +401,7 @@ export class Item extends Base {}`
 		}
 		check := func(want int) {
 			t.Helper()
-			g, _, err := b.Build(t.Context())
+			g, _, err := b.Analyze(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}

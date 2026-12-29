@@ -24,7 +24,7 @@ export declare function expect<T>(actual:T): Match<T>`
 			TypeScriptDeclarations: &cg.TypeScriptDeclarations{Modules: map[string]map[string]cg.DeclarationBinding{
 				"checks": {"expect": {Value: "?", Call: "?"}},
 			}}}}}
-		b, err := cg.NewBuilder("snapshot", opts)
+		b, err := cg.NewBatch("snapshot", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ export function run(): Row { return {id: 1} }`)},
 				t.Fatal(err)
 			}
 		}
-		g, report, err := b.Build(t.Context())
+		g, report, err := b.Analyze(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,12 +88,12 @@ func TestProjectInputs(t *testing.T) {
 		{Root: ".", TypeScriptLibrary: p, TypeScriptProvider: tsgo.New(*p)},
 		{Root: "../app", TypeScriptLibrary: p},
 	} {
-		if _, err := cg.NewBuilder("invalid", cg.Options{Components: []cg.Component{rc}}); err == nil {
+		if _, err := cg.NewBatch("invalid", cg.Options{Components: []cg.Component{rc}}); err == nil {
 			t.Fatal("accepted invalid project", rc)
 		}
 	}
 	opts := cg.Options{Resources: cg.ResourcePolicy{MaxEvidence: 2}, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p, TypeScriptDeclarations: &cg.TypeScriptDeclarations{Globals: map[string]cg.DeclarationBinding{"runtime": {Value: "?"}}}}}}
-	if _, err := cg.NewBuilder("budget", opts); !errors.Is(err, cg.ErrBuildBudget) {
+	if _, err := cg.NewBatch("budget", opts); !errors.Is(err, cg.ErrBuildBudget) {
 		t.Fatal(err)
 	}
 }
@@ -129,7 +129,7 @@ declare global {
 		}, Roots: []string{"env/globals.d.ts", "env/extensions.d.ts"},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project}}})
+		g, report, err := cg.Analyze(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,7 +178,7 @@ export function run(buildID: number) { return buildID }`
 		Files: map[string]string{"env/index.d.ts": "declare const buildID: string; interface RuntimeInfo { label: string }"},
 		Roots: []string{"env/index.d.ts"},
 	}
-	_, report, err := cg.Build(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p}}})
+	_, report, err := cg.Analyze(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ export function run(buildID: number) { return buildID }`
 
 // +case=Nested components may resolve the same global to different types
 // while retaining calls into an imported repository document.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func TestComponentLibraries(t *testing.T) {
 	component := func(root, result string) cg.Component {
 		return cg.Component{Root: root, TypeScriptLibrary: &cg.TypeScriptLibrary{
@@ -212,7 +212,7 @@ func TestComponentLibraries(t *testing.T) {
 		{component("app", "string"), component("app/nested", "number")},
 		{component("app/nested", "number"), component("app", "string")},
 	} {
-		g, report, err := cg.Build(t.Context(), "roots", docs, cg.Options{Components: components})
+		g, report, err := cg.Analyze(t.Context(), "roots", docs, cg.Options{Components: components})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,7 +288,7 @@ declare var Conflict: { different: string }`,
 		{Path: "app.ts", Content: []byte(src)},
 		{Path: "local.ts", Content: []byte("interface Mixed { local: number }")},
 	}
-	_, report, err := cg.Build(t.Context(), "globals", docs, cg.Options{
+	_, report, err := cg.Analyze(t.Context(), "globals", docs, cg.Options{
 		Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: lib}},
 	})
 	if err != nil {

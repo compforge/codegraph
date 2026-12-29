@@ -44,7 +44,7 @@ func TestPublicationParity(t *testing.T) {
 	for _, tc := range cases {
 		for _, policy := range policies {
 			t.Run(tc.name+"/"+policy.name, func(t *testing.T) {
-				g, r, err := Build(context.Background(), "parity", tc.docs, Options{Admission: policy.p})
+				g, r, err := Analyze(context.Background(), "parity", tc.docs, Options{Admission: policy.p})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -71,7 +71,7 @@ func TestPublicationIdentityAcrossBuilds(t *testing.T) {
 	docs := documents(fixture(), "main.go", "helper.go", "lib/work.go")
 	build := func(level AnalysisLevel, workers int) *Graph {
 		t.Helper()
-		g, _, err := Build(t.Context(), "identity", docs, Options{
+		g, _, err := Analyze(t.Context(), "identity", docs, Options{
 			Level: level, ModulePath: "example.org/demo", Resources: ResourcePolicy{Concurrency: workers},
 		})
 		if err != nil {

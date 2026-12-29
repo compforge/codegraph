@@ -51,7 +51,7 @@ type Graph struct {
 	Resolution       CallResolution
 	OmittedReadCount int
 	Plan             AnalysisPlan
-	Scope            BuildScope
+	Scope            AnalysisScope
 	FlowSteps        int
 	Values           ValueGraph
 	Selections       map[SourceLocation]Selection
@@ -60,7 +60,7 @@ type Graph struct {
 	proofs           int
 }
 
-func NewGraph(scope BuildScope, limits Limits) *Graph {
+func NewGraph(scope AnalysisScope, limits Limits) *Graph {
 	index := NewBoundedIndex(scope.Files, limits)
 	index.Resolution = scope.Resolution
 	return &Graph{
@@ -96,7 +96,7 @@ func (g *Graph) FinishPreparation() {
 	g.Scope.Resolution = ResolutionContext{}
 	g.Index.Resolution = ResolutionContext{}
 
-	// A builder or extraction cache can own the original map and its slices.
+	// A batch or extraction cache can own the original map and its slices.
 	// Retain only the file tables read by resolution, verification and publication.
 	files := make(map[string]Facts, len(g.Scope.Files))
 	for path, f := range g.Scope.Files {

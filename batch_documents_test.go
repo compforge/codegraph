@@ -8,7 +8,7 @@ import (
 )
 
 func TestGetDocumentRequiresSubmission(t *testing.T) {
-	g, err := NewBuilder("rev", Options{})
+	g, err := NewBatch("rev", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

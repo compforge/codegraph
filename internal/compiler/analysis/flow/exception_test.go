@@ -24,7 +24,7 @@ func TestExceptionReachingDefinitions(t *testing.T) {
 		Finally:  []ir.FlowAction{cleanup},
 	}
 	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{a, region, after}}}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
 	paths := []string{"src"}
 	if err := FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestNormalCleanupSnapshot(t *testing.T) {
 			}
 		}
 		f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{first, action}}}}
-		scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
+		scope := ir.NewAnalysisScope(map[string]ir.Facts{"src": f})
 		g := ir.NewGraph(scope, ir.Limits{})
 		paths := []string{"src"}
 		want := 2
@@ -101,7 +101,7 @@ func TestSharedReadSnapshots(t *testing.T) {
 	region := &ir.FlowTry{Body: []ir.FlowAction{branch}, Finally: []ir.FlowAction{obj, a, b}}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{store(obj, root), first, region}}}}
 	f.Calls = []ir.Call{{Name: "x"}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"src": f})
 	for _, demand := range []bool{false, true} {
 		g := ir.NewGraph(scope, ir.Limits{})
 		g.Plan.DemandDriven = demand
@@ -132,7 +132,7 @@ func TestCallEffectReaching(t *testing.T) {
 	after := ir.FlowAccess{Kind: ir.LoadName, Variable: slot, Span: ir.Span{Start: 13, End: 14}}
 	region := &ir.FlowTry{Body: []ir.FlowAction{call}, Handlers: []ir.FlowHandler{{CatchAll: true, Body: []ir.FlowAction{handler, ir.FlowJump{Kind: ir.Return}}}}}
 	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{initial, region, after}}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"src": f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"src": f})
 	paths := []string{"src"}
 	calls := 0
 	write := func(path string, site ir.Span) (ir.FlowAccess, bool, error) {
@@ -179,7 +179,7 @@ func TestNestedCleanupBudget(t *testing.T) {
 	}
 	owner := ir.Span{Start: 3, End: 4}
 	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{}, {Actions: actions, ResultSite: owner}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"src": facts})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"src": facts})
 
 	g := ir.NewGraph(scope, ir.Limits{FlowSteps: 25})
 	var limit *ir.LimitError

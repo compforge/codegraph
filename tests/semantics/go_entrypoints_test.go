@@ -36,7 +36,7 @@ func main[T any]() {}
 `)},
 		{Path: "tool.py", Content: []byte("def main(): pass\n")},
 	}
-	g, _, err := codegraph.Build(context.Background(), "runtime-entries", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "runtime-entries", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func TestResourceReferenceCustomAPI(t *testing.T) {
 			t.Run(ext+"/"+tc.name, func(t *testing.T) {
 				source := tc.imports + ` function render(){ return arbitrarySink(` + tc.call + `(0,'./template.html',import.meta.url)); }`
 				docs := []Document{{Path: "src/view." + ext, Content: []byte(source)}, {Path: "src/template.html", Content: []byte("hello")}}
-				g, _, err := Build(context.Background(), "resource", docs, assetOptions())
+				g, _, err := Analyze(context.Background(), "resource", docs, assetOptions())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -97,7 +97,7 @@ func TestResourceReferenceUnknownPathsAndBindings(t *testing.T) {
 		{"normalized", `import {locate} from 'asset-kit';locate(0,'./sub/../template.html',import.meta.url)`, 1, "src/template.html"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, report, err := Build(context.Background(), "unknown", []Document{{Path: "src/view.ts", Content: []byte(tc.source)}, {Path: "src/template.html", Content: []byte("hello")}}, assetOptions())
+			g, report, err := Analyze(context.Background(), "unknown", []Document{{Path: "src/view.ts", Content: []byte(tc.source)}, {Path: "src/template.html", Content: []byte("hello")}}, assetOptions())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestResourceReferenceUnknownPathsAndBindings(t *testing.T) {
 // +case:id=resource_reference_rebinding,desc=`The target Document arrives after its reference`,expect=`Stable occurrence identity and immutable previous graph`
 func TestResourceReferenceSupplement(t *testing.T) {
 	ctx := context.Background()
-	b, err := NewBuilder("snapshot", assetOptions())
+	b, err := NewBatch("snapshot", assetOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestResourceReferenceCacheAndRuleIsolation(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	opts := assetOptions()
-	enabled, err := NewBuilder("enabled", opts)
+	enabled, err := NewBatch("enabled", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,18 +180,18 @@ func TestResourceReferenceCacheAndRuleIsolation(t *testing.T) {
 	if err = enabled.Add(facts); err != nil {
 		t.Fatal(err)
 	}
-	with, _, err := enabled.Build(context.Background())
+	with, _, err := enabled.Analyze(context.Background())
 	if err != nil || len(resourceUses(with)) != 1 {
 		t.Fatal(with, err)
 	}
-	disabled, err := NewBuilder("disabled", Options{})
+	disabled, err := NewBatch("disabled", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = disabled.Add(facts); err != nil {
 		t.Fatal(err)
 	}
-	without, report, err := disabled.Build(context.Background())
+	without, report, err := disabled.Analyze(context.Background())
 	if err != nil || len(resourceUses(without)) != 0 {
 		t.Fatal(without, err)
 	}
@@ -199,7 +199,7 @@ func TestResourceReferenceCacheAndRuleIsolation(t *testing.T) {
 		t.Fatal("rules leaked into cached facts")
 	}
 	for _, rules := range [][]ResourceReferenceRule{{{}}, {assetRules()[0], assetRules()[0]}} {
-		if _, err := NewBuilder("bad", Options{ResourceReferences: rules}); err == nil {
+		if _, err := NewBatch("bad", Options{ResourceReferences: rules}); err == nil {
 			t.Fatal("accepted invalid rules", rules)
 		}
 	}
@@ -209,7 +209,7 @@ func TestResourceReferenceAdmissionAndBudgets(t *testing.T) {
 	docs := []Document{{Path: "src/view.ts", Content: []byte(`import {locate} from 'asset-kit';function render(){const content=locate(0,'template.html',import.meta.url);return content}`)}, {Path: "src/template.html", Content: []byte("hello")}}
 	opts := assetOptions()
 	opts.Admission = AnalysisAdmission()
-	g, _, err := Build(context.Background(), "admission", docs, opts)
+	g, _, err := Analyze(context.Background(), "admission", docs, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestResourceReferenceAdmissionAndBudgets(t *testing.T) {
 	if len(values) != 1 || !slices.ContainsFunc(g.RelationsFrom(values[0].ID, UsesResource), func(r Relation) bool { return r.Target == DocumentID("src/template.html") }) {
 		t.Fatal("lost resource dependency", g.Nodes())
 	}
-	full, report, err := Build(context.Background(), "full", docs, assetOptions())
+	full, report, err := Analyze(context.Background(), "full", docs, assetOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestResourceReferenceAdmissionAndBudgets(t *testing.T) {
 	for name, options := range map[string]Options{"nodes": {Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}}, "relations": {Resources: ResourcePolicy{MaxRelations: report.Relations - 1}}, "evidence": {Resources: ResourcePolicy{MaxEvidence: evidence - 1}}, "uses": {Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: report.Analysis.Uses - 1}}}} {
 		t.Run(name, func(t *testing.T) {
 			options.ResourceReferences = assetRules()
-			g, _, err := Build(context.Background(), name, docs, options)
+			g, _, err := Analyze(context.Background(), name, docs, options)
 			if g != nil || !errors.Is(err, ErrBuildBudget) {
 				t.Fatal(g, err)
 			}
@@ -250,7 +250,7 @@ func TestResourceReferenceSharedExtractionCache(t *testing.T) {
 		if enabled {
 			opts.ResourceReferences = assetRules()
 		}
-		g, _, err := Build(context.Background(), "cached", docs, opts)
+		g, _, err := Analyze(context.Background(), "cached", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}

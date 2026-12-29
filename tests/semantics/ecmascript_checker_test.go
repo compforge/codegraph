@@ -27,7 +27,7 @@ func TestECMAScriptFactoryAliases(t *testing.T) {
 		}
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
-				g, _, err := cg.Build(t.Context(), "factory", docs, cg.Options{Level: level})
+				g, _, err := cg.Analyze(t.Context(), "factory", docs, cg.Options{Level: level})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -161,7 +161,7 @@ func checkECMAScriptSites(t *testing.T, path, source string, deps []cg.Document,
 	docs := append(deps, cg.Document{Path: path, Content: []byte(source)})
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		t.Run(path+"/"+string(level), func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "origins", docs, cg.Options{Level: level})
+			g, _, err := cg.Analyze(t.Context(), "origins", docs, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +200,7 @@ func TestECMAScriptFactoryConflicts(t *testing.T) {
 	} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
-				g, _, err := cg.Build(t.Context(), "conflict", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "conflict", []cg.Document{
 					{Path: "app/use.ts", Content: []byte(tc.preamble + ` export function use(){ load().save() }`)},
 					{Path: "api/defs.ts", Content: []byte(defs)},
 					{Path: "api/other.ts", Content: []byte(`export {second as first} from './defs'`)},
@@ -238,7 +238,7 @@ export function run(unknown){
 		for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
 			t.Run(pair.use+"-"+pair.model+"/"+string(level), func(t *testing.T) {
 				opts := cg.Options{Level: level}
-				g, report, err := cg.Build(t.Context(), "mixed", docs, opts)
+				g, report, err := cg.Analyze(t.Context(), "mixed", docs, opts)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -275,7 +275,7 @@ export function run(unknown){
 				}
 				if level != cg.O0 {
 					opts.Resources.Analysis.TypeSteps = report.Analysis.TypeSteps - 1
-					partial, _, err := cg.Build(t.Context(), "budget", docs, opts)
+					partial, _, err := cg.Analyze(t.Context(), "budget", docs, opts)
 					var budget *cg.BuildBudgetError
 					if partial != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
 						t.Fatal(partial, err)

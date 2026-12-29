@@ -131,7 +131,7 @@ library := &codegraph.TypeScriptLibrary{
 opts.Components = []codegraph.Component{{Root: "app", TypeScriptLibrary: library}}
 ```
 
-Builder 接收配置时复制声明项目。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
+Batch 接收配置时复制声明项目。每次有待查成员时，适配器把本轮接纳的 JS、TS 和 TSX 源码放到虚拟目录
 `/src`，每个有查询的组件使用独立的单线程 Program，启用 `allowJs`。仅本组件源码作为根文件，跨组件导入可继续访问同一快照中的源码。`Files` 提供 `/node_modules` 下的文件，`Roots` 可指定其中要主动加载的声明文件。
 两者都使用相对路径。`Paths` 的映射以 `/src` 为基准。
 
@@ -863,7 +863,7 @@ opts.Components = []codegraph.Component{{Root: "app", TypeScriptDeclarations: &e
 ```
 
 `Root` 限定可引入这些声明的 TS / TSX 文档目录，`.` 覆盖没有更深组件的路径。
-`NewBuilder` 和 `SetInputs` 交给[适配器](../../internal/frontend/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
+`NewBatch` 和 `SetInputs` 交给[适配器](../../internal/frontend/ecmascript/declarations.go)复制并检查摘要。全局名、模块、导出、类型、成员、单独保存的签名、每条选项约束及每个形参位置各占一项
 `MaxEvidence` 预算，与已有模块和导入映射合计。更换摘要后可复用提取的 Facts 重新构图。
 显式导入映射、仓内包和词法遮蔽优先。外部声明不会成为仓内图的节点或关系端点。
 

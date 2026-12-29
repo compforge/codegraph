@@ -11,15 +11,15 @@ import (
 )
 
 // +case=Both submission routes publish the three levels before any query, even if a result budget is smaller than the graph.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func TestBuildPublishesGraphLevels(t *testing.T) {
 	opts := Options{ModulePath: "example.org/demo", MaxResultRows: 1}
 	docs := documents(fixture(), "main.go", "lib/work.go", "helper.go")
-	batch, _, err := Build(t.Context(), "levels", docs, opts)
+	batch, _, err := Analyze(t.Context(), "levels", docs, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := NewBuilder("levels", opts)
+	b, err := NewBatch("levels", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestBuildPublishesGraphLevels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	explicit, _, err := b.Build(t.Context())
+	explicit, _, err := b.Analyze(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestBuildPublishesGraphLevels(t *testing.T) {
 
 // +case=Additional documents rebind every level in the next publication without changing an earlier snapshot.
 func TestLevelsAcrossPublications(t *testing.T) {
-	b, err := NewBuilder("versions", Options{ModulePath: "example.org/demo"})
+	b, err := NewBatch("versions", Options{ModulePath: "example.org/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestIndexedDirectAndIndirectEvidence(t *testing.T) {
 		{Path: "b/b.go", Content: []byte("package b\nimport \"example.org/m/c\"\nfunc B(){next()}\nfunc next(){c.C()}")},
 		{Path: "c/c.go", Content: []byte("package c\nfunc C(){}")},
 	}
-	g, _, err := Build(t.Context(), "paths", docs, Options{ModulePath: "example.org/m"})
+	g, _, err := Analyze(t.Context(), "paths", docs, Options{ModulePath: "example.org/m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 			{Path: "app/use.ts", Content: []byte("import {read} from '../api/read'; export function run(){ const r=read(); if(" + guard + ") return r.value; return r.error }")},
 		}
 		for _, level := range []AnalysisLevel{O1, O2} {
-			g, _, err := Build(t.Context(), "flow", docs, Options{Level: level, Admission: AnalysisAdmission()})
+			g, _, err := Analyze(t.Context(), "flow", docs, Options{Level: level, Admission: AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}

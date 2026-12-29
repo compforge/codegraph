@@ -17,7 +17,7 @@ type Config struct {
 var primary, secondary struct { Enabled bool }
 type Alias = Config
 `
-	g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ type Alias = Config
 // +case:id=upstream-python-bindings,expect=`Module unpacking names and class fields retain source identity and bindings`
 func TestUpstreamPythonDeclarationBindings(t *testing.T) {
 	source := "first, second = 1, 2\nclass Settings:\n    enabled: bool = True\n\ndef use():\n    return first + second\n"
-	g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ import "example.org/lib"
 type Box struct { *actual.Base }
 func Entry(box Box) { _ = box.Base.Name }
 `
-	g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{
 		{Path: "app.go", Content: []byte(source)},
 		{Path: "lib/base.go", Content: []byte("package actual; type Base struct { Name string }")},
 	}, codegraph.Options{ModulePath: "example.org"})
@@ -118,7 +118,7 @@ type Pair struct {
     }
 }
 `
-	g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ type Pair struct {
 func TestUpstreamGoAliasHeaders(t *testing.T) {
 	for _, body := range []string{"struct { Value int }", "struct { Value string }", "interface { Run() }"} {
 		source := "package app; type Literal = " + body
-		g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+		g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ const work = () => { const startedAt = 1; return startedAt; };
 function outer() { interface Local { value: number } type Token = string; }
 `
 	for _, path := range []string{"app.ts", "app.tsx"} {
-		g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,7 +176,7 @@ function outer() { interface Local { value: number } type Token = string; }
 func TestUpstreamUnboundParameterShadowing(t *testing.T) {
 	for _, path := range []string{"app.js", "app.ts", "app.tsx"} {
 		source := "function target() {}\nfunction entry() { return (target) => target; }"
-		g, _, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, _, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func TestUpstreamUnboundParameterShadowing(t *testing.T) {
 func TestUpstreamComputedMemberGap(t *testing.T) {
 	source := "class Box { [Symbol.asyncIterator]() { const value = 1; return value; } }"
 	for _, path := range []string{"app.js", "app.ts", "app.tsx"} {
-		g, report, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, report, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func TestUpstreamComputedMemberGap(t *testing.T) {
 func TestUpstreamDynamicConstructor(t *testing.T) {
 	const source = "function factory() {}\nfunction entry(x) { new (factory())(x); }"
 	for _, path := range []string{"app.js", "app.ts", "app.tsx"} {
-		g, report, err := codegraph.Build(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, report, err := codegraph.Analyze(context.Background(), "upstream", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

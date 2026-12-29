@@ -15,7 +15,7 @@ func TestNestedCallGaps(t *testing.T) {
 		{"app.go", "package app; func entry(){outer(inner(missing), outer)}"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, r, err := codegraph.Build(context.Background(), "nested", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, r, err := codegraph.Analyze(context.Background(), "nested", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +53,7 @@ function entry(){return JSON.stringify(new Error(vendor.tools.read()))}
 function shadow(Error:()=>void){Error()}`, "package.json", `{"name":"app"}`, "Error"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			_, r, err := codegraph.Build(context.Background(), "globals", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}, codegraph.Options{})
+			_, r, err := codegraph.Analyze(context.Background(), "globals", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +66,7 @@ function shadow(Error:()=>void){Error()}`, "package.json", `{"name":"app"}`, "Er
 
 // +case=Only properties proven on every remaining alternative belong to the library.
 func TestSettledPropertyDiagnostics(t *testing.T) {
-	_, report, err := codegraph.Build(t.Context(), "settled", []codegraph.Document{{Path: "app.ts", Content: []byte(`
+	_, report, err := codegraph.Analyze(t.Context(), "settled", []codegraph.Document{{Path: "app.ts", Content: []byte(`
 function read(x:PromiseSettledResult<number>){
 	if(x.status==="fulfilled") return x.value
 	return x.reason
@@ -94,7 +94,7 @@ function unsafe(x:PromiseSettledResult<number>){return x.value}
 }
 
 func TestGoPackageSpelling(t *testing.T) {
-	g, r, err := codegraph.Build(context.Background(), "aliases", []codegraph.Document{
+	g, r, err := codegraph.Analyze(context.Background(), "aliases", []codegraph.Document{
 		{Path: "main.go", Content: []byte(`package app
 import (
     "gopkg.in/yaml.v3"
@@ -119,7 +119,7 @@ func TestProjectImportTargets(t *testing.T) {
 		{"app.ts", "import {work} from './lib.js'; function entry(){work()}", "lib.js", "lib.ts", "export function work(){}"},
 	} {
 		t.Run(tc.target, func(t *testing.T) {
-			g, r, err := codegraph.Build(context.Background(), "project", []codegraph.Document{
+			g, r, err := codegraph.Analyze(context.Background(), "project", []codegraph.Document{
 				{Path: tc.app, Content: []byte(tc.source)}, {Path: tc.target, Content: []byte(tc.lib)}, {Path: tc.other, Content: []byte(tc.lib)},
 				{Path: "pkg/pyproject.toml", Content: []byte("[project]\nname='sample'\n")},
 			}, codegraph.Options{})

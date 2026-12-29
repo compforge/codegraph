@@ -34,7 +34,7 @@ type ResolvedUse struct {
 
 // Passed yields resolved uses in one document on demand. Like ResolutionCounts,
 // it counts each use once, excluding structural inheritance clauses.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/analysis.md#分析备注
 func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
 	return func(yield func(ResolvedUse) bool) {
 		for u := range s.view.Uses(path) {
@@ -51,7 +51,7 @@ func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
 
 // Store the results of classification, never the callbacks or the whole Options.
 type publicationInput struct {
-	Report                              BuildReport
+	Report                              AnalysisReport
 	Failures                            map[string]Diagnostic
 	DocumentTags, DirectoryTags         map[string][]Tag
 	Languages                           map[string]string
@@ -63,14 +63,14 @@ type publicationInput struct {
 	MaxResultBytes                      int64
 }
 
-// Compile analyzes the same explicit batch as Build and stops before selection.
+// Compile analyzes the same explicit batch as Analyze and stops before selection.
 // +spec=Material admission, analysis and diagnostics are fixed at compile time.
 // +link=component://docs/ir/README.md#跨进程复用
 func Compile(ctx context.Context, snapshot string, documents []Document, opts Options) (*SemanticIR, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	b, err := documentBuilder(snapshot, documents, opts)
+	b, err := newDocumentBatch(snapshot, documents, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -81,11 +81,11 @@ func Compile(ctx context.Context, snapshot string, documents []Document, opts Op
 	return pending.snapshot(ctx)
 }
 
-func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pendingAnalysis, error) {
-	// An empty admission returns the initial Builder result without running
+func (b *Batch) beginDocuments(ctx context.Context, documents []Document) (*pendingAnalysis, error) {
+	// An empty admission returns the initial Batch result without running
 	// any stages. Its report has no analysis level, even with an explicit Level.
 	if len(documents) == 0 {
-		return &pendingAnalysis{graph: ir.NewGraph(ir.BuildScope{}, ir.Limits{}), input: b.opts.publicationInput(b.Report())}, nil
+		return &pendingAnalysis{graph: ir.NewGraph(ir.AnalysisScope{}, ir.Limits{}), input: b.opts.publicationInput(b.Report())}, nil
 	}
 	e, err := b.batchEngine(ctx, documents)
 	if err != nil {

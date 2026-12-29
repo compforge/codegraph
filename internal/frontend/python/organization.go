@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
 	files := scope.Files
 	units := make([]ir.Entity, len(scope.Names))
 	roots := map[string]ir.Ref{}

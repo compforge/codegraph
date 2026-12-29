@@ -35,7 +35,7 @@ func edgeTo(t *testing.T, g *Graph, from, to Node, kind RelationKind) Relation {
 // +case=Partial imports keep names; supplementation connects every source alias without renaming old nodes.
 func TestSourceImportExportChain(t *testing.T) {
 	ctx := context.Background()
-	b, err := NewBuilder("chain", Options{})
+	b, err := NewBatch("chain", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSourceImportExportChain(t *testing.T) {
 	if original.Binding.LocalName != "localFoo" {
 		t.Fatal(original)
 	}
-	full, _, err := Build(ctx, "chain", []Document{impl, app, facade}, Options{})
+	full, _, err := Analyze(ctx, "chain", []Document{impl, app, facade}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSourceImportExportChain(t *testing.T) {
 // forwarded name is empty. The default clause has separate syntax.
 // +link=component://docs/compiler/analysis.md#模块导出表
 func TestSourceModuleStringAliases(t *testing.T) {
-	g, _, err := Build(t.Context(), "names", []Document{
+	g, _, err := Analyze(t.Context(), "names", []Document{
 		{Path: "lib.ts", Content: []byte(`function run(){} export {run as "*"}; export default run`)},
 		{Path: "api.ts", Content: []byte(`export {"*" as ""} from "./lib"`)},
 		{Path: "app.ts", Content: []byte(`import {"" as Work} from "./api"; import Main, {default as Alias} from "./lib"; Work()`)},
@@ -134,7 +134,7 @@ func TestSourceModuleStringAliases(t *testing.T) {
 
 func TestSourceModuleFormsAndTypeOnly(t *testing.T) {
 	source := `import './side'; import type { A as B, C } from './types'; import * as ns from './lib'; export * from './lib'; export * as publicNS from './lib'; export /* public API */ type { B as PublicB };`
-	g, _, err := Build(context.Background(), "forms", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "forms", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestSourceTypeScriptRequireImport(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			docs := []Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: "lib.ts", Content: []byte("export function work(){}")}}
-			g, _, err := Build(context.Background(), "require", docs, Options{})
+			g, _, err := Analyze(context.Background(), "require", docs, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +209,7 @@ func TestSourceTypeAndDecoratorRoles(t *testing.T) {
 		{"a.js", "@route('/users')\nclass Child extends Unknown {}"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := Build(context.Background(), "roles", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, _, err := Analyze(context.Background(), "roles", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -241,7 +241,7 @@ func TestSourceTypeAndDecoratorRoles(t *testing.T) {
 
 func TestSourceDecoratorBindingAndDynamicBase(t *testing.T) {
 	source := "def route(x):\n    pass\n@route('x')\nclass Child(factory(Base)):\n    pass\n"
-	g, _, err := Build(context.Background(), "decorator", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "decorator", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestSourceDecoratorBindingAndDynamicBase(t *testing.T) {
 
 func TestSourceItemsPreserveOpaqueSyntaxAndNestedExports(t *testing.T) {
 	source := `import type Default from './types'; import type * as ns from './types'; export type { Item } from './types'; import(modulePath); export default makeValue(); namespace N { export const member = 1; }`
-	g, _, err := Build(context.Background(), "syntax", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "syntax", []Document{{Path: "a.ts", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestSourceItemsPreserveOpaqueSyntaxAndNestedExports(t *testing.T) {
 
 func TestSourcePythonImportItemLocations(t *testing.T) {
 	source := "from external import first as one, first as two\nimport alpha as a, beta as b\n"
-	g, _, err := Build(context.Background(), "imports", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "imports", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestSourceDecoratorShadowing(t *testing.T) {
 		{Path: "lib.py", Content: []byte("def route(x):\n    pass\n")},
 		{Path: "app.py", Content: []byte("import lib\ndef outer(lib):\n    @lib.route\n    def child():\n        pass\n")},
 	}
-	g, _, err := Build(context.Background(), "shadow", docs, Options{})
+	g, _, err := Analyze(context.Background(), "shadow", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestSourceGoImportPackageName(t *testing.T) {
 		{Path: "app.go", Content: []byte("package app\nimport (\"example/oddpath\"; ext \"external/mod\"; . \"external/dot\"; _ \"external/init\")\nfunc run(){ actual.Run(); ext.Work() }\n")},
 		{Path: "oddpath/lib.go", Content: []byte("package actual\nfunc Run(){}")},
 	}
-	g, _, err := Build(context.Background(), "go-import", docs, Options{ModulePath: "example"})
+	g, _, err := Analyze(context.Background(), "go-import", docs, Options{ModulePath: "example"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestSourceGoImportPackageName(t *testing.T) {
 func TestSourceModuleBudgets(t *testing.T) {
 	ctx := context.Background()
 	docs := []Document{{Path: "lib.ts", Content: []byte("export function f(){}")}, {Path: "app.ts", Content: []byte("import { f as local } from './lib'; export { local as publicName }; local()")}}
-	full, report, err := Build(ctx, "budget", docs, Options{})
+	full, report, err := Analyze(ctx, "budget", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestSourceModuleBudgets(t *testing.T) {
 	}
 	for name, opts := range map[string]Options{"nodes": {Resources: ResourcePolicy{MaxNodes: report.Nodes - 1}}, "relations": {Resources: ResourcePolicy{MaxRelations: report.Relations - 1}}, "evidence": {Resources: ResourcePolicy{MaxEvidence: evidence - 1}}} {
 		t.Run(name, func(t *testing.T) {
-			b, err := NewBuilder("budget", opts)
+			b, err := NewBatch("budget", opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -385,7 +385,7 @@ func TestSourceWildcardPrecedenceAndCycles(t *testing.T) {
 		{Path: "cycle.ts", Content: []byte("export * from './facade';")},
 		{Path: "app.ts", Content: []byte("import {foo} from './facade'; import absentDefault from './facade'; foo();")},
 	}
-	g, _, err := Build(context.Background(), "wildcard", docs, Options{})
+	g, _, err := Analyze(context.Background(), "wildcard", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

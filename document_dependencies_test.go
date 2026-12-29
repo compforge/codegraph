@@ -16,7 +16,7 @@ func TestDocumentImportProjection(t *testing.T) {
 	}
 	var first map[string]Relation
 	for _, admission := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
-		g, _, err := Build(t.Context(), "imports", docs, Options{Admission: admission})
+		g, _, err := Analyze(t.Context(), "imports", docs, Options{Admission: admission})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestDocumentImportEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, a := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
-				g, _, err := Build(t.Context(), "evidence", []Document{{Path: tc.path, Content: []byte(tc.src)}, {Path: tc.target, Content: []byte(tc.body)}}, Options{Admission: a, ModulePath: "example.org/app"})
+				g, _, err := Analyze(t.Context(), "evidence", []Document{{Path: tc.path, Content: []byte(tc.src)}, {Path: tc.target, Content: []byte(tc.body)}}, Options{Admission: a, ModulePath: "example.org/app"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -107,7 +107,7 @@ func TestLocalImportExpansion(t *testing.T) {
 		{DirectDependents, []Document{lib}, []string{bridge.Path}},
 		{BetweenSeeds, []Document{app, lib}, nil},
 	} {
-		_, report, err := BuildLocal(t.Context(), "local", tc.seeds, DocumentExpansion{Policy: tc.policy, Candidates: []Document{bridge}, SourceKinds: []RelationKind{Imports}}, Options{Admission: AnalysisAdmission()})
+		_, report, err := AnalyzeLocal(t.Context(), "local", tc.seeds, DocumentExpansion{Policy: tc.policy, Candidates: []Document{bridge}, SourceKinds: []RelationKind{Imports}}, Options{Admission: AnalysisAdmission()})
 		if err != nil || !slices.Equal(report.Added, tc.want) {
 			t.Fatalf("%s: added %v, err %v", tc.policy, report.Added, err)
 		}
@@ -123,7 +123,7 @@ func TestDocumentMixedImportProofs(t *testing.T) {
 		{"", []any{"imports"}},
 		{"export function start(){run()}", []any{"calls", "imports"}},
 	} {
-		g, _, err := Build(t.Context(), "mixed", []Document{
+		g, _, err := Analyze(t.Context(), "mixed", []Document{
 			{Path: "app.ts", Content: []byte("import {run} from './lib';" + tc.suffix)},
 			{Path: "lib.ts", Content: []byte("export function run() {}")},
 		}, Options{})
@@ -146,7 +146,7 @@ func TestAppliedTypeDependency(t *testing.T) {
 		{Path: "data/row.ts", Content: []byte("export interface Row { title: string }")},
 	}
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
-		g, _, err := Build(t.Context(), "applied", docs, Options{Level: level})
+		g, _, err := Analyze(t.Context(), "applied", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +237,7 @@ func TestDeclarationTypeDependency(t *testing.T) {
 func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 	t.Helper()
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
-		g, _, err := Build(t.Context(), "compound", docs, Options{Level: level})
+		g, _, err := Analyze(t.Context(), "compound", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

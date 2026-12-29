@@ -265,7 +265,7 @@ func Convert(n int) int { return int(n) }`
 	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			plan := Plan(level)
-			input, _ := frontend.Prepare(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), plan)
+			input, _ := frontend.Prepare(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), plan)
 			config := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}
 			g, err := config.compile(t.Context(), input)
 			if err != nil {

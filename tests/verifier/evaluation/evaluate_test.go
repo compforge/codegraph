@@ -11,11 +11,11 @@ import (
 
 type observed struct {
 	// nil means the retained graph predates collection of projected dependencies.
-	Dependencies []dependencyEdge `json:"dependencies"`
-	Nodes        []cg.Node        `json:"nodes"`
-	Relations    []cg.Relation    `json:"relations"`
-	Facts        []cg.Facts       `json:"facts"`
-	Report       cg.BuildReport   `json:"report"`
+	Dependencies []dependencyEdge  `json:"dependencies"`
+	Nodes        []cg.Node         `json:"nodes"`
+	Relations    []cg.Relation     `json:"relations"`
+	Facts        []cg.Facts        `json:"facts"`
+	Report       cg.AnalysisReport `json:"report"`
 }
 
 // +spec=`Corpus scoring uses independent source identities and preserves unknown ground truth`

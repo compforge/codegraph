@@ -19,7 +19,7 @@ func TestBinaryMaterialAdmission(t *testing.T) {
 		{Path: "bundle", Content: []byte("\x1f\x8b\x08")},
 		{Path: "assets/script.py", Content: []byte("print(1)")},
 	}
-	g, report, err := cg.Build(t.Context(), "formats", docs, cg.Options{
+	g, report, err := cg.Analyze(t.Context(), "formats", docs, cg.Options{
 		TagRules: []cg.TagRule{}, MaxDocuments: 1,
 		Admission: &cg.AdmissionPolicy{ExcludedTags: []cg.Tag{cg.BinaryTag}},
 	})
@@ -30,7 +30,7 @@ func TestBinaryMaterialAdmission(t *testing.T) {
 		t.Fatal(report)
 	}
 	// Consumers can keep binary documents as context and exclude only archives.
-	g, _, err = cg.Build(t.Context(), "formats", docs, cg.Options{
+	g, _, err = cg.Analyze(t.Context(), "formats", docs, cg.Options{
 		Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{cg.SourceTag}, ExcludedTags: []cg.Tag{cg.ArchiveTag}},
 	})
 	if err != nil {
@@ -67,7 +67,7 @@ func TestTagMatcherRulesAndGraphParity(t *testing.T) {
 			if got := m.Match("vendor/lib/go.mod"); !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("tags = %v, want %v", got, tt.want)
 			}
-			g, _, err := cg.Build(context.Background(), "s", []cg.Document{
+			g, _, err := cg.Analyze(context.Background(), "s", []cg.Document{
 				{Path: "vendor/lib/go.mod", Content: []byte("module example.org/lib\n")},
 				{Path: "fixtures/input.txt"},
 				{Path: "dist/app.min.js"},
@@ -272,7 +272,7 @@ func TestLockfileDocumentTags(t *testing.T) {
 			t.Errorf("unrelated path %s", name)
 		}
 	}
-	graph, _, err := cg.Build(context.Background(), "locks", docs, cg.Options{})
+	graph, _, err := cg.Analyze(context.Background(), "locks", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestGoModuleAndWorkspaceDocumentTags(t *testing.T) {
 			docs = append(docs, doc)
 		}
 	}
-	graph, _, err := cg.Build(context.Background(), "go-workspace", docs, cg.Options{})
+	graph, _, err := cg.Analyze(context.Background(), "go-workspace", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestVersionAndDocumentationTags(t *testing.T) {
 			t.Errorf("unrelated version path %s", name)
 		}
 	}
-	graph, _, err := cg.Build(context.Background(), "version-documents", documents, cg.Options{})
+	graph, _, err := cg.Analyze(context.Background(), "version-documents", documents, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestUnknownDocumentTags(t *testing.T) {
 	}
 	for _, excluded := range [][]cg.Tag{nil, {cg.UnknownTag}} {
 		inputs := append(slices.Clone(documents), cg.Document{Path: "nested/main.go", Content: []byte("package main\n")})
-		graph, _, err := cg.Build(context.Background(), "unknown-tags", inputs, cg.Options{Admission: &cg.AdmissionPolicy{ExcludedTags: excluded}})
+		graph, _, err := cg.Analyze(context.Background(), "unknown-tags", inputs, cg.Options{Admission: &cg.AdmissionPolicy{ExcludedTags: excluded}})
 		if err != nil {
 			t.Fatal(err)
 		}

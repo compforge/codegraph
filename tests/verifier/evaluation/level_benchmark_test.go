@@ -41,7 +41,7 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 		b.Fatal(err)
 	}
 	opts := corpusOptions(o.Module)
-	extractor, err := cg.NewBuilder(repo.Commit, opts)
+	extractor, err := cg.NewBatch(repo.Commit, opts)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -81,21 +81,21 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 		var analysis int64
 		for b.Loop() {
 			b.StopTimer()
-			builder, err := cg.NewBuilder(repo.Commit, config)
+			builder, err := cg.NewBatch(repo.Commit, config)
 			if err != nil {
 				b.Fatal(err)
 			}
 			if err := builder.Add(facts[:last]...); err != nil {
 				b.Fatal(err)
 			}
-			if _, _, err := builder.Build(ctx); err != nil {
+			if _, _, err := builder.Analyze(ctx); err != nil {
 				b.Fatal(err)
 			}
 			b.StartTimer()
 			if err := builder.Add(facts[last]); err != nil {
 				b.Fatal(err)
 			}
-			_, r, err := builder.Build(ctx)
+			_, r, err := builder.Analyze(ctx)
 			if err != nil {
 				b.Fatal(err)
 			}
