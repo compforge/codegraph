@@ -2,7 +2,6 @@ package ecmascript
 
 import (
 	"context"
-	"encoding/json"
 	"path"
 	"strings"
 
@@ -19,11 +18,11 @@ func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organizati
 		}
 		f := scope.Files[p]
 		name := strings.TrimSuffix(path.Base(p), path.Ext(p))
-		key, _ := json.Marshal([]string{f.Language, "Module", p, name})
-		ref := ir.SyntheticRef(string(key))
-		result.Entities = append(result.Entities, ir.Entity{Ref: ref, Kind: "Module", Name: name, QualifiedName: strings.TrimSuffix(p, path.Ext(p)), Language: f.Language})
-		result.Roots[p] = ref
-		result.Edges = append(result.Edges, ir.Edge{Source: ir.DocumentRef(p), Target: ref, Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: ir.Span{End: len(f.Source)}})
+		key := ir.NamespaceKey{Language: f.Language, Kind: "Module", Anchor: p, Name: name}
+		module := key.Entity(strings.TrimSuffix(p, path.Ext(p)))
+		result.Entities = append(result.Entities, module)
+		result.Roots[p] = module.Ref
+		result.Edges = append(result.Edges, ir.Edge{Source: ir.DocumentRef(p), Target: module.Ref, Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: ir.Span{End: len(f.Source)}})
 	}
 	return result, nil
 }

@@ -150,3 +150,22 @@ func TestGrowEdges(t *testing.T) {
 		}
 	}
 }
+
+// +case=Evidence identity uses the optional location value, independent of
+// pointer identity. Distinct confidence levels are separate proofs.
+// +link=component://docs/resource.md#结构化身份与图-id
+func TestEvidenceKey(t *testing.T) {
+	a := Evidence{Basis: "binding", Confidence: Exact, Location: &SourceLocation{Path: "a"}}
+	b := a
+	b.Location = &SourceLocation{Path: "a"}
+	if a.Key() != b.Key() {
+		t.Fatal("equal evidence has different keys")
+	}
+	b.Confidence = Constrained
+	if a.Key() == b.Key() {
+		t.Fatal("confidence lost")
+	}
+	if (Evidence{}).Key() == (Evidence{Location: &SourceLocation{}}).Key() {
+		t.Fatal("missing location treated as zero location")
+	}
+}

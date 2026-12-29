@@ -90,10 +90,10 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
 		}
 		var strongest Confidence
-		seen := make(map[proofKey]bool)
+		seen := make(map[EvidenceKey]bool)
 		for _, proof := range e.Evidence {
 			if len(e.Evidence) > 1 {
-				key := proofIdentity(proof)
+				key := proof.Key()
 				if seen[key] {
 					return fmt.Errorf("duplicate evidence for edge %d", i)
 				}

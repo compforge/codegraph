@@ -2,7 +2,6 @@ package golang
 
 import (
 	"context"
-	"encoding/json"
 	"go/token"
 	"go/types"
 	"path"
@@ -36,7 +35,7 @@ type NamespaceIndex struct {
 }
 
 func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
-	units := map[string]ir.Entity{}
+	units := map[ir.NamespaceKey]ir.Entity{}
 	roots := map[string]ir.Ref{}
 	var edges []Edge
 	for _, p := range scope.Names {
@@ -48,17 +47,19 @@ func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organizati
 			continue
 		}
 		anchor := path.Dir(p)
-		qualified := scope.Resolution.GoPackage(anchor, f.Package)
-		data, _ := json.Marshal([]string{f.Language, "Package", anchor, f.Package})
-		key := string(data)
-		u := units[key]
-		if u.Kind == "" {
-			u = ir.Entity{Ref: ir.SyntheticRef(key), Kind: "Package", Name: f.Package, QualifiedName: qualified, Language: f.Language}
+		key := ir.NamespaceKey{Language: f.Language, Kind: "Package", Anchor: anchor, Name: f.Package}
+		u, ok := units[key]
+		if !ok {
+			u = key.Entity(scope.Resolution.GoPackage(anchor, f.Package))
+			units[key] = u
 		}
 		if root, module, ok := scope.Resolution.GoModule(anchor); ok {
-			owner := moduleEntity(root, module)
-			moduleKey := owner.Ref.SyntheticKey()
-			units[moduleKey] = owner
+			mk := moduleKey(root, module)
+			owner, found := units[mk]
+			if !found {
+				owner = mk.Entity(module)
+				units[mk] = owner
+			}
 			// A manifest declaration supplies ownership evidence when present;
 			// caller context remains usable for deliberately partial source graphs.
 			edge := Edge{Source: owner.Ref, Target: u.Ref, Kind: "contains", Confidence: "exact", Basis: "module_context", Path: p, Span: f.PackageSpan}
@@ -69,18 +70,13 @@ func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organizati
 			edges = append(edges, edge)
 		}
 		roots[p] = u.Ref
-		units[key] = u
-		edges = append(edges, Edge{Source: ir.DocumentRef(p), Target: ir.SyntheticRef(key), Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
+		edges = append(edges, Edge{Source: ir.DocumentRef(p), Target: u.Ref, Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
 	}
-	keys := make([]string, 0, len(units))
-	for k := range units {
-		keys = append(keys, k)
+	out := make([]ir.Entity, 0, len(units))
+	for _, unit := range units {
+		out = append(out, unit)
 	}
-	sort.Strings(keys)
-	out := make([]ir.Entity, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, units[k])
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Ref.SyntheticKey() < out[j].Ref.SyntheticKey() })
 	return ir.Organization{Entities: out, Roots: roots, Edges: edges}, nil
 }
 func (x *NamespaceIndex) ScopeFiles(f ir.Facts) []string {
