@@ -373,7 +373,8 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
 `AnalysisAdmission()` 在装配前选择实体，省略的 occurrence 不再消耗发布额度。
 `Options.Resources.Analysis` 独立限制本轮计划的工作量，超过上限时构建失败，保留上一次发布的结果。
-同一 Builder 再次构建时，沿用上一次成功构建的 IR 关系数和发布的节点、关系数估算初始容量。
+同一 Builder 再次构建时，沿用上一次成功构建的 IR 关系数、发布节点数和普通关系数估算初始容量。
+物理归属单独[存储](resource.md#关系存储)，不计入普通关系表的初始容量。
 每轮重新绑定全部材料，各项预算按当轮实际工作量和发布数量独立计算。
 即使使用 `O0`，提取到的原始使用记录仍占用 `RawUses` 额度。此时 `Uses`、`TypeSteps` 和 `FlowSteps` 均为零。
 

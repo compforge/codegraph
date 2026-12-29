@@ -63,7 +63,7 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
 	b.resolution = resolution
 	b.tagMatcher = tagMatcher
-	b.result, err = newGraph(context.Background(), snapshot, opts, map[string]Node{}, map[string]Relation{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
+	b.result, err = newGraph(context.Background(), snapshot, opts, emission.Output{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
 	return b, err
 }
 

@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
 // Exercise query policy on graph values alone, including DAGs and cyclic input.
 func namespaceQueryGraph() *Graph {
-	g := &Graph{nodes: map[string]Node{}, relations: map[string]Relation{}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
+	g := &Graph{nodes: map[string]Node{}, relations: emission.EdgeTable{}, timeout: time.Second, limits: graphstore.Limits{Hops: 8, Rows: 100, Bytes: 1 << 20}}
 	for _, n := range []Node{
 		{ID: "root", Kind: Module}, {ID: "a", Kind: Namespace}, {ID: "b", Kind: Namespace},
 		{ID: "class", Kind: Class, Location: &Location{Path: "a.ts"}, Markers: []Marker{{Text: "original"}}},
@@ -29,7 +30,7 @@ func namespaceQueryGraph() *Graph {
 		{ID: "cf", Source: "class", Target: "f", Kind: Contains, Confidence: Exact},
 		{ID: "ag", Source: "a", Target: "g", Kind: Contains, Confidence: Exact},
 	} {
-		g.relations[r.ID] = r
+		g.relations[r.ID] = fixtureEdge(r)
 	}
 	return g
 }
@@ -104,7 +105,7 @@ func TestNamespaceQueriesBudgetsCancellationAndCycles(t *testing.T) {
 	}
 	g = namespaceQueryGraph()
 	g.limits.Hops = 3
-	g.relations["cycle"] = Relation{ID: "cycle", Source: "class", Target: "root", Kind: Contains, Confidence: Exact}
+	g.relations["cycle"] = fixtureEdge(Relation{ID: "cycle", Source: "class", Target: "root", Kind: Contains, Confidence: Exact})
 	after, err := g.NamespaceAncestors(context.Background(), "f", NamespaceOptions{})
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal(after, err)
@@ -116,8 +117,8 @@ func TestDocumentNamespaceIsExplicit(t *testing.T) {
 	g.nodes["doc"] = Node{ID: "doc", Kind: DocumentNodeKind}
 	// The declared class has a source location, yet the language can select it
 	// as its document root. An unrelated synthetic contribution is not a root.
-	g.relations["org"] = Relation{ID: "org", Source: "doc", Target: "class", Kind: InNamespace, Confidence: Exact, Evidence: []Evidence{{Basis: "document_namespace", Confidence: Exact, Location: &Location{Path: "a.ts"}}}}
-	g.relations["unrelated"] = Relation{ID: "unrelated", Source: "doc", Target: "b", Kind: Declares, Confidence: Exact}
+	g.relations["org"] = fixtureEdge(Relation{ID: "org", Source: "doc", Target: "class", Kind: InNamespace, Confidence: Exact, Evidence: []Evidence{{Basis: "document_namespace", Confidence: Exact, Location: &Location{Path: "a.ts"}}}})
+	g.relations["unrelated"] = fixtureEdge(Relation{ID: "unrelated", Source: "doc", Target: "b", Kind: Declares, Confidence: Exact})
 	got, err := g.NamespaceAncestors(context.Background(), "doc", NamespaceOptions{})
 	if err != nil || len(got) != 3 || got[0].Node.ID != "class" || got[0].Depth != 1 {
 		t.Fatal(got, err)
@@ -137,7 +138,7 @@ func TestNamespaceProofConfidenceAndCache(t *testing.T) {
 	g := namespaceQueryGraph()
 	// A weaker direct route is shorter than the exact route via a. The result
 	// must explain the selected route, not borrow confidence from a longer one.
-	g.relations["shortcut"] = Relation{ID: "shortcut", Source: "root", Target: "class", Kind: Contains, Confidence: Constrained}
+	g.relations["shortcut"] = fixtureEdge(Relation{ID: "shortcut", Source: "root", Target: "class", Kind: Contains, Confidence: Constrained})
 	ctx := context.Background()
 	for _, tc := range []struct {
 		minimum    Confidence
@@ -183,7 +184,7 @@ func TestNamespaceEqualDistanceUsesStrongerProof(t *testing.T) {
 func TestNamespaceRoleComesFromMembership(t *testing.T) {
 	g := namespaceQueryGraph()
 	g.nodes["outer"] = Node{ID: "outer", Kind: Function}
-	g.relations["local"] = Relation{ID: "local", Source: "outer", Target: "f", Kind: Contains, Confidence: Exact}
+	g.relations["local"] = fixtureEdge(Relation{ID: "local", Source: "outer", Target: "f", Kind: Contains, Confidence: Exact})
 	matches, err := g.NamespaceAncestors(context.Background(), "f", NamespaceOptions{Kinds: []NodeKind{Function}})
 	if err != nil || len(matches) != 1 || matches[0].Node.ID != "outer" {
 		t.Fatal(matches, err)

@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/internal/backend/emission"
 )
 
 // +case=Both submission routes publish the three levels before any query, even if a result budget is smaller than the graph.
@@ -82,7 +84,7 @@ func TestLevelsAcrossPublications(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if g, err := newGraph(ctx, after.snapshot, b.opts, after.nodes, after.relations, after.report); !errors.Is(err, context.Canceled) || g != nil {
+	if g, err := newGraph(ctx, after.snapshot, b.opts, emission.Output{Nodes: after.nodes, Relations: after.relations, Parents: after.parents}, after.report); !errors.Is(err, context.Canceled) || g != nil {
 		t.Fatalf("canceled assembly: %v %v", g, err)
 	}
 	if _, err := b.addDocumentsSync(t.Context(), Document{Path: "main.go", Content: []byte("package other")}); !errors.Is(err, ErrSnapshotChanged) || b.Result() != after {

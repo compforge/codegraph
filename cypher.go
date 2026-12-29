@@ -5,13 +5,15 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
 // The engine and the identities needed to decode its derived edges are published together.
 type queryIndex struct {
 	*graphstore.Store
-	dependencies map[string]Relation
+	dependencies    map[string]Relation
+	locationSources map[string]string // located_in ID to child
 }
 
 func (l *graphLevels) nodeKind(id string) (string, string) {
@@ -46,7 +48,7 @@ func (l *graphLevels) relationLevel(r Relation) string {
 	return ""
 }
 
-func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, level graphLevel[N, R], facts map[string]Relation, name string) error {
+func indexDependencies[N, R ~string](ctx context.Context, index *queryIndex, level graphLevel[N, R], facts emission.EdgeTable, name string) error {
 	for r := range level.dependencies(facts) {
 		if err := ctx.Err(); err != nil {
 			return err

@@ -51,7 +51,7 @@ func (a *emitter) publishSymlinks(ctx context.Context, documents map[string]entr
 			targetID = DocumentID(target)
 		}
 		if err := a.addRelation(pkg.Relation{Source: DocumentID(name), Target: targetID, Kind: pkg.LinksTo, Confidence: pkg.Exact,
-			Evidence: []pkg.Evidence{{Basis: "symlink_target", Confidence: pkg.Exact}}}); err != nil {
+			Evidence: a.singleProof("symlink_target", pkg.Exact)}); err != nil {
 			return err
 		}
 	}
