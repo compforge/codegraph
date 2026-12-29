@@ -1,4 +1,130 @@
-# 构图与局部材料扩展
+# CodeGraph 使用手册
+
+[README](../README.zh-CN.md#快速开始) 用单个文件演示了怎样查询函数的调用方。本手册从一次跨包改动开始，介绍如何选择输入、构图、核对依赖证据，以及在材料不完整时继续分析。
+
+| 我想做什么 | 从这里开始 |
+|---|---|
+| 查一个库函数被哪些文件调用 | [从文件依赖追到调用位置](#从文件依赖追到调用位置) |
+| 核对符号绑定、查看路径或查找调用方 | [选择查询方式](#选择查询方式) · [查询示例](backend/query.md) |
+| 生成大纲、选择候选测试或做源码导航 | [选择分析目标](#选择分析目标) · [选择构图入口](#选择构图入口) |
+| 让跨包导入指向仓内代码 | [准备材料](#准备材料) · [清单与构图上下文](#清单与构图上下文) · [仓内目标与外部依赖](#仓内目标与外部依赖) |
+| 只分析部分文件，后续按需补齐 | [按种子扩展](#按种子-document-构建局部图) · [复用提取结果](#独立提取与构图) · [异步补料](#异步构建与补料) |
+| 解释缺失的边或失败的构建 | [理解构建结果](#理解构建结果) · [诊断分类](#诊断分类) · [构建预算](#构建预算) |
+
+## 从文件依赖追到调用位置
+
+假设你要改动 `lib.Work`，需要找出直接调用它的源码位置。这个项目只有三个文件。
+`go.mod` 给出模块名，`app/run.go` 导入库，`lib/work.go` 声明函数。三份内容都在内存中，路径相对于同一个快照根目录。
+
+在已有的 Go 模块中执行 `go get github.com/compforge/codegraph`，把下面的程序保存为 `main.go`，运行 `go run main.go`。
+Go 版本要求见 [go.mod](../go.mod)。示例里的 `rev-1` 是调用方给这批材料的标识。
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+
+    "github.com/compforge/codegraph"
+)
+
+func main() {
+    ctx := context.Background()
+    docs := []codegraph.Document{
+        {Path: "go.mod", Content: []byte("module example.org/demo\n")},
+        {Path: "app/run.go", Content: []byte(`package app
+import "example.org/demo/lib"
+func Run() { lib.Work() }
+`)},
+        {Path: "lib/work.go", Content: []byte("package lib\nfunc Work() {}\n")},
+    }
+    g, report, err := codegraph.Build(ctx, "rev-1", docs, codegraph.Options{
+        Level: codegraph.O1,
+        Components: []codegraph.Component{{Root: ".", Manifests: []string{"go.mod"}}},
+    })
+    if err != nil {
+        panic(err)
+    }
+    for _, d := range report.Diagnostics {
+        fmt.Println(d.Location.Path, d.Code)
+    }
+
+    calls := make(map[string]codegraph.Relation)
+    for _, r := range g.Relations() {
+        if r.Kind == codegraph.Calls {
+            calls[r.ID] = r
+        }
+    }
+    for _, dep := range g.DocumentDependencies() {
+        if dep.Target != codegraph.DocumentID("lib/work.go") {
+            continue
+        }
+        for _, id := range dep.SourceRelationIDs {
+            call, ok := calls[id]
+            if !ok {
+                continue
+            }
+            from, _ := g.Node(call.Source)
+            to, _ := g.Node(call.Target)
+            fmt.Printf("%s:%d  %s → %s  %s\n",
+                call.Location.Path, call.Location.Line, from.Name, to.Name, call.Confidence)
+        }
+    }
+}
+```
+
+输出如下。
+
+```text
+app/run.go:3  Run → Work  exact
+```
+
+这里的 `Document` 提供实际文件，`Component` 把模块根与已提交的清单关联起来。清单路径不会触发文件读取。
+如果只有这个 Go 模块，直接提供这三份 `Document` 也能从 `go.mod` 取得模块身份。
+
+读这行结果时，先看依赖方向，再看证据。
+
+1. **找到使用方。** 文件依赖从使用方指向被依赖方。查谁依赖 `lib/work.go`，就筛选 `Target` 等于该文件 ID 的边。查这个文件依赖谁，则筛选 `Source`。
+2. **核对关系。** 一个文件可以导入库却没有调用 `Work`。上面的程序用 `SourceRelationIDs` 回查同一张图的原始关系，只展示 `calls`。若库中有多个函数，还要核对目标声明的 ID。可用 [Cypher 查询](backend/query.md) 按名称、文件或路径缩小范围。
+3. **返回源码。** `call.Location` 标记调用位置，`to.Location` 标记目标声明。输出中的第 3 行属于调用方。要展示源码片段，按路径取回对应快照的原始字节，用 `[StartByte:EndByte]` 切片。
+
+试着在 `Run` 里再调用一次 `lib.Work()`。同一对文件仍只有一条直接依赖，原始调用位置会增加一个。
+若要汇总目录之间的影响，使用 `g.DirectoryDependencies()`，它聚合文件所在的直接父目录。逐个查看发布的符号可用 `g.SymbolIDs()` 和 `g.Node(id)`。
+三个层级的端点和证据见[图模型](backend/graph.md)。
+
+**没看到预期的调用时**，先确认目标文件和导入它的文件都在本轮材料里，检查模块名和相对路径，再检查分析级别与[准入策略](admission.md)。
+最后查看 [`report.Gaps()`](#分析备注)，区分材料缺失、静态分析能力和运行时才能决定的目标。部分材料中的空查询结果无法证明整个仓库没有调用方。
+
+## 选择查询方式
+
+如果工具要保存整张文件依赖表，用上面的原生接口就够了。要查特定函数、过滤关系或沿调用链走多跳，可以在同一张图上执行 Cypher。
+例如在示例的 `main` 函数末尾加入下面的代码，直接按函数名反查调用方。
+
+```go
+rows, err := g.Query(ctx, `
+    MATCH (caller:Function)-[:calls]->(:Function {name:$name})
+    RETURN caller.name AS caller`, map[string]any{"name": "Work"})
+if err != nil {
+    panic(err)
+}
+for _, row := range rows {
+    fmt.Println(row["caller"])
+}
+```
+
+本例输出 `Run`。如果仓库里有多个同名函数，这条查询会命中多个声明。做精确导航时，先[定位声明](backend/query.md#读取调用与引用位置)，再用同一张图中的节点 ID 限定端点。
+
+| 要回答的问题 | 建议 |
+|---|---|
+| 函数 A 是否沿调用链到达函数 B | 沿 Symbol 层的 `calls` 查询，限制最大跳数。两个文件互相依赖，并不意味着文件内任意两个函数互相调用 |
+| 改动某个文件后先跑哪些测试 | 在 Document 层[反查候选测试](backend/query.md#从改动文件查找候选测试)，再回看原始关系，由调用方决定选测范围 |
+| 哪些目录之间存在直接依赖 | 读取 Directory 层的有向边，再按[聚合证据](backend/query.md#回查聚合证据)定位具体文件和符号 |
+
+**如何理解 `exact`？** 在提供的材料和支持的静态语义下，这处调用的绑定已确定。`constrained` 表示候选受已知证据约束，
+`speculative` 表示证据较弱，例如只有名字匹配。聚合边保留最强的置信度，判断某一次调用时要看原始关系自身的[证据](backend/relations.md#relation-与-evidence)。
+
+## 选择构图入口
 
 一次构建分析同一快照内的仓库材料。调用方提供源码、相关清单与配置，CodeGraph 在这批材料中绑定依赖并发布只读图。
 [局部编译](compiler/README.md#局部编译)适用于所有入口。已选好文件时直接用 `Build`，需要从候选中按依赖选择文件时再用 `BuildLocal`。
@@ -173,23 +299,15 @@ Builder 接纳 Facts 和快照专属的组件和导入证据；后者承载调�
 其精度限制后续绑定。新增、删除或重命名依赖，以及模块上下文变化，都需要对本轮全部材料重新组织与绑定。
 语言适配器解释显式材料中的清单；文件获取、工程边界与探索范围由调用方负责。
 
-构建成功后才替换 Result；取消和执行失败保留上一次成功结果，生产侧可用 AddFailure 记录单文件解析缺口。
-补料可以修订已有归属、候选目标及证据，已返回的 Graph 保持不变。Graph 只提供查询，
-不持有生产会话或返回解析材料，Cypher 索引在首次查询时建立。
-异步补料由 Builder 按需创建的私有 session 协调；Wait 只等待既有工作，取消等待不会取消构建。
-包级 Build 与 Builder.Build 返回相同的不可变结果；调用示例见[异步构建与补料](#异步构建与补料)。
-
 ## 统一发布三层图
 
-`compilation.Run` 在完成绑定、实体选择和公共图装配后创建 Graph。发布前，`buildLevels`
-登记各层节点和原生边、按文件聚合依赖，再根据完整的目录归属聚合目录依赖。每层出边按源节点索引，
-证据引用原始 Relation ID。`BuildLocal` 仅在种子间补料时临时索引后续依赖，沿连续声明搜索。
-存储量随发布的节点和关系线性增长，构建期间不枚举多跳路径。
+包级 `Build` 和 `Builder.Build` 都会返回一份只读的 Graph。Symbol、Document 和 Directory 三层索引全部就绪后，
+Builder 才替换上一次成功的 Result。补料会重新绑定依赖，已返回的图仍可查询。取消、预算耗尽或材料冲突时，
+继续使用上一次成功的图，并向使用方说明它对应的快照。单个文件提取失败时，可用 `AddFailure` 记录缺口。
 
-三层索引就绪后 Builder 才替换 Result。已发布的旧图和索引保持只读，补料时新图按本轮绑定重新建立。
-取消、预算失败和材料冲突保留上一次成功结果。`BuildReport.Publication.Duration` 包含建立三层索引的耗时。
-Nodes 和 Relations 统计原始发布对象，索引不重复计数。查询的路径数和字节上限在读取时生效。
-Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
+`BuildReport.Publication.Duration` 包含建立三层索引的耗时。节点与关系统计不重复计算索引。
+[原生接口](backend/query.md)可以直接读取文件和目录依赖。首次执行 Cypher 时会额外建立查询索引，
+查询结果的行数和字节上限在读取时生效。内部实现见 [Engine 的发布流程](engine.md#输出和失败)。
 
 ## 独立提取与构图
 
@@ -369,6 +487,9 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 此时归入 `unknown`。分类不改变绑定、关系置信度或发布策略。
 
 ## 构建预算
+
+如果要控制进程内存，请同时测量实际占用。下列额度按材料、操作和发布对象计量，无法直接换算为峰值内存。
+中间数据的保留、释放与重算见[构图的资源管理](resource.md)。
 
 MaxNodes / MaxRelations / MaxEvidence 分别限制实际发布的节点、关系和证据数量。
 `AnalysisAdmission()` 在装配前选择实体，省略的 occurrence 不再消耗发布额度。

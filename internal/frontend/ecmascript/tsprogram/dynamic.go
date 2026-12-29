@@ -7,7 +7,7 @@ import (
 
 // +spec=Only an explicit any surviving at the use site proves dynamic access.
 // +why=The checker also uses any for recovery and missing contextual types.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/manual.md#诊断分类
 func (b *Batch) dynamicReceiver(c *checker.Checker, n *ast.Node, t *checker.Type) (bool, error) {
 	seen := map[*ast.Node]bool{}
 	for t != nil && t.Flags()&checker.TypeFlagsAny != 0 && !recoveredType(c, t) {

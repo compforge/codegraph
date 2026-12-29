@@ -3,7 +3,7 @@ package codegraph
 import "testing"
 
 // +case=`Only admitted documents become endpoints of imports proposed during exploration.`
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func TestSourceMappingExploration(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	use := extractTestFacts(t, e, "ui/tests/use.mjs", "import {work} from '../out/index.js'; export function run(){work()}")

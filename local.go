@@ -47,7 +47,7 @@ type LocalReport struct {
 // BuildLocal builds from seeds plus evidence-backed additions. The caller owns
 // candidate discovery and source access. Both phases obey Options independently.
 // +spec=Candidate relationships guide material selection only. Publish bindings from the final input set.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func BuildLocal(ctx context.Context, snapshot string, seeds []Document, expand DocumentExpansion, opts Options) (*Graph, LocalReport, error) {
 	var report LocalReport
 	if err := expand.normalize(opts); err != nil {
@@ -141,7 +141,7 @@ type expansionPath struct {
 }
 
 // +spec=Admit every missing document of a dependency path together. Seeds and shared documents never consume extra slots.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func selectExpansion(paths []expansionPath, limit int) (added, omitted []string) {
 	selected := map[string]bool{}
 	if limit > 0 {
@@ -187,7 +187,7 @@ func selectExpansion(paths []expansionPath, limit int) (added, omitted []string)
 }
 
 // +spec=Only eligible dependencies crossing the seed boundary count toward the exploration budget. A bridge must follow the same intermediate declaration.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expand DocumentExpansion) ([]expansionPath, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()

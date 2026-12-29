@@ -257,7 +257,7 @@ func (e *engine) build(ctx context.Context) (*Graph, error) {
 
 // +spec=Only counts from the last successful publication size fresh storage.
 // Leave modest room for a small addition without reserving the entire budget.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/manual.md#构建预算
 func rebuildCapacity(previous, limit int) int {
 	if previous == 0 {
 		return 0

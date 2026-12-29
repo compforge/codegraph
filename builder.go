@@ -305,7 +305,7 @@ type ImportResolution struct {
 }
 
 // +spec=Component roots select evidence without restricting cross-component edges.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func compileResolution(components []Component, imports []ImportResolution, limit int) (ir.ResolutionContext, error) {
 	out, used, err := frontend.PrepareComponents(components, limit)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 
 // AnalysisRemarks describe successful resolutions, missed bindings and known
 // analysis boundaries. Passed details are available on demand from SemanticIR.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/manual.md#分析备注
 type AnalysisRemarks struct {
 	Passed   int          `json:"passed"`
 	Missed   []Diagnostic `json:"missed,omitempty"`
@@ -16,7 +16,7 @@ type AnalysisRemarks struct {
 
 // +spec=An unresolved receiver is a missed binding even when the enclosing
 // call is dynamic. Only positive boundary evidence explains a dynamic use.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/manual.md#分析备注
 func (r *BuildReport) RecordGap(d Diagnostic) {
 	switch d.Category() {
 	case DiagnosticExternal, DiagnosticDynamic:
@@ -76,7 +76,7 @@ const (
 
 // Category identifies what to investigate. It does not certify a missing edge.
 // +spec=An unresolved callee binding takes precedence over a dynamic dispatch fallback.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/manual.md#诊断分类
 func (d Diagnostic) Category() DiagnosticCategory {
 	switch {
 	case d.Status == StatusUnsupported || d.Code == "context_limit":

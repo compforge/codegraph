@@ -346,7 +346,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 
 // +case=A successful binding, a missed target and a dynamic boundary coexist.
 // The on-demand success list must survive serialization and match the summary.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/manual.md#分析备注
 func TestAnalysisRemarks(t *testing.T) {
 	docs := []Document{
 		{Path: "lib.ts", Content: []byte(`export function work() {}`)},

@@ -581,7 +581,7 @@ func TestFlowBudget(t *testing.T) {
 
 // +case=Supplementing a missing target must produce the same publication
 // and diagnostics as supplying both files together, even at the exact limits.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/manual.md#构建预算
 func TestSupplementCapacity(t *testing.T) {
 	ctx := t.Context()
 	e := newTestExtractor(t, nil)
@@ -637,7 +637,7 @@ func TestSupplementCapacity(t *testing.T) {
 
 // +case=Both dependency and navigation IDs use the final published
 // endpoints. Directory membership has no occurrence coordinates.
-// +link=component://docs/build.md#统一发布三层图
+// +link=component://docs/manual.md#统一发布三层图
 func TestPublishedRelationIDs(t *testing.T) {
 	seen := map[RelationKind]bool{}
 	for _, r := range built(t, Options{}).Relations() {

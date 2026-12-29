@@ -7,7 +7,7 @@ import (
 
 // ResourcePolicy bounds a build independently of its analysis level.
 // Zero values select finite defaults. Limits are ceilings, not reservations.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/manual.md#构建预算
 type ResourcePolicy struct {
 	// Concurrency bounds parallel document extraction. One extracts serially.
 	Concurrency int

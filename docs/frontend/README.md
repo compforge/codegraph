@@ -13,7 +13,7 @@
 - 单个文件能够确定的源码事实进入 [IR](../ir/README.md)。需要当前项目的判断通过 [Extension](../extension/README.md) 在相应阶段补充。
 - 能列出有限候选时保留依据。只有运行时才能决定的值或执行路径到此为止，其他子表达式继续分析。
 - 缺少材料、SDK 未提供证明或规则尚未实现时，保留对应缺口。将其归为动态行为需要正面证据。
-  详见[静态分析边界](../static-analysis-limits.md)与[分析备注](../build.md#分析备注)。
+  详见[静态分析边界](../static-analysis-limits.md)与[分析备注](../manual.md#分析备注)。
 
 ## 语言专题
 
@@ -33,7 +33,7 @@
 源码前端支持 Go、Python 和 TypeScript 系列（含 TSX、JavaScript）。
 `Language(path)` 返回匹配的适配器名，未知路径返回空字符串。`Languages()` 同时列出清单读取器。
 `Capabilities()` 描述可产生的事实类别。未注册的语言没有能力条目。
-能力声明描述适配器可能提供的证据。判断一次构建的覆盖范围，还要检查[输入材料](../document.md)和[分析报告](../build.md#诊断分类)。
+能力声明描述适配器可能提供的证据。判断一次构建的覆盖范围，还要检查[输入材料](../document.md)和[分析报告](../manual.md#诊断分类)。
 
 ## Manifest 格式
 
@@ -112,7 +112,7 @@ Python 与 TypeScript 适配器分别遍历各自的 AST，将作用域和绑定
 ## 缓存与补料
 
 同一份源码的单文件 Facts 可以在补料或切换分析级别时复用。跨文件目标、可达定义与类型候选属于本轮
-[Semantic Graph](../ir/README.md)，补入目标文件后重新求解。调用方如何提交和复用提取结果见[独立提取与构图](../build.md#独立提取与构图)。
+[Semantic Graph](../ir/README.md)，补入目标文件后重新求解。调用方如何提交和复用提取结果见[独立提取与构图](../manual.md#独立提取与构图)。
 
 ## 文件结构
 
@@ -154,7 +154,7 @@ Go、Python、JS / TS / TSX 共同登记 `calls`、`reads`、`writes`、`uses_ty
 
 使用位置按[分析级别](../compiler/pipeline.md#分析目标与执行计划)和[发布范围](../admission.md#发布实体选择)保留。
 `referenceKind` 表示使用角色，`occurs_in` 指向所属声明或 Document。
-目标未知时可保留位置。识别为[外部依赖](../build.md#仓内目标与外部依赖)时，无需创建外部符号。
+目标未知时可保留位置。识别为[外部依赖](../manual.md#仓内目标与外部依赖)时，无需创建外部符号。
 
 动态基类表达式保留角色与原文，不求值；未解析基类/接口的角色不依赖目标是否入图。
 非字面量动态导入保存 dynamic 项和原文；默认导出表达式没有已保留声明时保存 Export 和诊断。

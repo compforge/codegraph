@@ -34,7 +34,7 @@ type ResolvedUse struct {
 
 // Passed yields resolved uses in one document on demand. Like ResolutionCounts,
 // it counts each use once, excluding structural inheritance clauses.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/manual.md#分析备注
 func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
 	return func(yield func(ResolvedUse) bool) {
 		for u := range s.view.Uses(path) {

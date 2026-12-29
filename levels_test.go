@@ -9,7 +9,7 @@ import (
 )
 
 // +case=Both submission routes publish the three levels before any query, even if a result budget is smaller than the graph.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func TestBuildPublishesGraphLevels(t *testing.T) {
 	opts := Options{ModulePath: "example.org/demo", MaxResultRows: 1}
 	docs := documents(fixture(), "main.go", "lib/work.go", "helper.go")

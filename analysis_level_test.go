@@ -279,7 +279,7 @@ export function render(unused: Page, page: Page) {
 }
 
 // +case=Resource defaults and worker count do not select a different plan or change graph evidence.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/manual.md#构建预算
 func TestResourcePolicy(t *testing.T) {
 	requested := ResourcePolicy{Concurrency: 1, Analysis: AnalysisLimits{FlowSteps: 1000}}
 	resolved, err := requested.Resolve()

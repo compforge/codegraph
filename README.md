@@ -45,14 +45,14 @@ Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 obtained from memory, a working tree, or a Git revision. The path need not exist on disk, but all materials
 in one graph must belong to the same snapshot. You supply the files. CodeGraph analyzes them without scanning
 repositories or downloading dependencies. Include manifests and configuration files to resolve
-[imports across local modules](docs/build.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
+[imports across local modules](docs/manual.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
 
 **[Partial compilation](docs/compiler/README.md#局部编译).** Start with a single file. CodeGraph can retain a call site
 when its target is missing and resolve it when you supply more files. `Build` accepts an explicit set of documents.
 `BuildLocal` can add intermediate files or direct neighbors from supplied candidates.
 
 **Build once and query at three levels.** Read-only Cypher queries can follow symbol relationships or traverse `depends_on` between
-files or directories. Each aggregate edge points back to the original relationship IDs. See [building](docs/build.md), [the graph model](docs/backend/graph.md) and [queries](docs/backend/query.md).
+files or directories. Each aggregate edge points back to the original relationship IDs. See [building](docs/manual.md), [the graph model](docs/backend/graph.md) and [queries](docs/backend/query.md).
 
 Functions, types, and fields are symbol nodes. When `Entry()` calls `Work()`, follow `Entry ─calls→ Work`
 in either direction to find callees or callers. Imports help bind names and can independently establish
@@ -65,7 +65,7 @@ graph. Previously returned graphs stay unchanged.
 **Evidence and diagnostics tell you what conclusions a result supports.** Each relationship retains its
 derivation and confidence. Some targets are established within the supplied materials; others are
 candidates constrained by names, imports, or type information. Inspect `report.Diagnostics` for input and support issues.
-[Analysis remarks](docs/build.md#分析备注) count resolved uses and distinguish missed bindings from known dynamic or external boundaries.
+[Analysis remarks](docs/manual.md#分析备注) count resolved uses and distinguish missed bindings from known dynamic or external boundaries.
 [Level checks](docs/verifier/levels.md) compare graph targets with independent observations. A candidate may warrant further inspection, and an absent relationship does
 not prove that no connection exists elsewhere in the repository.
 
@@ -136,7 +136,8 @@ func main() {
 ```
 
 Output: `Entry`. Successful construction may still report local analysis gaps; callers decide
-which gaps matter to their task. More executable examples are in [example_test.go](example_test.go).
+which gaps matter to their task. Follow the [user manual](docs/manual.md#从文件依赖追到调用位置) to trace a cross-package dependency back to its call site.
+More executable examples are in [example_test.go](example_test.go).
 
 ## Language cases
 
@@ -160,10 +161,10 @@ The topic guides are in Chinese.
 
 | Task | Guides |
 |---|---|
-| Supply source and manifests, choose an analysis level, or add files in batches | [Documents](docs/document.md) · [Build](docs/build.md) · [Admission](docs/admission.md) |
+| Supply source and manifests, choose an analysis level, or add files in batches | [Documents](docs/document.md) · [User manual](docs/manual.md) · [Admission](docs/admission.md) |
 | Query dependencies and trace them to source locations | [Graph levels](docs/backend/graph.md) · [Queries](docs/backend/query.md) · [Namespaces](docs/backend/namespaces.md) |
 | Interpret an edge and its evidence | [Graph model and kinds](docs/backend/kinds.md) · [Relations and evidence](docs/backend/relations.md) |
-| Distinguish dynamic access from missing inputs and analysis gaps | [Limits of static analysis](docs/static-analysis-limits.md) · [Diagnostics](docs/build.md#诊断分类) |
+| Distinguish dynamic access from missing inputs and analysis gaps | [Limits of static analysis](docs/static-analysis-limits.md) · [Diagnostics](docs/manual.md#诊断分类) |
 | Check language coverage or configure file references for a library | [Languages](docs/frontend/README.md) · [Resources](docs/resources.md) |
 | Trace a method call | [Compiler overview](docs/compiler/README.md) · [Frontend](docs/frontend/README.md) · [Semantic analysis](docs/compiler/analysis.md) · [Backend](docs/backend/README.md) |
 | Trace SDK facts through the compiler IR and pipeline | [Go](docs/frontend/go.md) · [Python](docs/frontend/python.md) · [JavaScript](docs/frontend/javascript.md) · [TypeScript](docs/frontend/typescript.md) · [TSX](docs/frontend/tsx.md) |

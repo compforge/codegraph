@@ -8,7 +8,7 @@
 | 排除文件或只保留文件身份 | [`ExcludedTags`、`ParseTags`](#材料准入) | 改变本轮可用的绑定依据 |
 | 减少局部语义推导 | [`Options.Level`](compiler/pipeline.md#分析目标与执行计划) | `O1` 优先求出跨文件目标，保留必要的局部推导 |
 | 精简节点并保留依赖 | [`NodeKinds`、局部归属和 bridge 规则](#发布实体选择) | 从计划已有的依赖中选择来源和可见端点 |
-| 设置工作量上限 | [构建预算](build.md#构建预算) | 超限时本轮构建失败 |
+| 设置工作量上限 | [构建预算](manual.md#构建预算) | 超限时本轮构建失败 |
 
 `AnalysisAdmission()` 同时配置材料过滤和实体选择，可以与任何分析级别组合。
 仅需降低跨文件分析成本时，先单独试 `O1`。
@@ -22,7 +22,7 @@
 
 补料后，Builder 可复用单文件 Facts，并对当前材料重新绑定。同一材料集合及配置的最终结果与提交顺序无关。
 新增材料可以修订已有目标和证据。构建失败或取消时，调用方仍可读取上一份成功发布的 Graph。
-阶段职责与调用示例见[构图流程](build.md)。
+阶段职责与调用示例见[构图流程](manual.md)。
 
 ## 材料准入
 
@@ -148,7 +148,7 @@ graph, report, err := codegraph.Build(ctx, snapshot, documents, codegraph.Option
 
 比较两种发布策略时，先核对 `BuildReport.Materials` 和 `Analysis`，确认可用材料与推导结果相同。
 再用 `Selection` 解释核心实体、上下文和 bridge 的数量，用 `Publication` 核对发布成本。
-例如省略 `CallSite` 可以降低发布成本，分析调用目标的工作仍计入[构建预算](build.md#构建预算)。
+例如省略 `CallSite` 可以降低发布成本，分析调用目标的工作仍计入[构建预算](manual.md#构建预算)。
 [跨文件依赖保留率](verifier/corpus.md#跨文件依赖保留率)按原始证据检查这些选择对三层结果的影响。
 
 ## 验证边界

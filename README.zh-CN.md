@@ -40,7 +40,7 @@ Documents → Build / BuildLocal → Graph → Symbol / Document / Directory
 **Document 是输入材料。** 通常由一个逻辑路径和完整源码组成，可来自内存、工作区或 Git 中的某个
 版本。路径不必在磁盘存在，但同一张图的材料必须属于同一份快照。调用方负责选择并读取材料，
 CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
-将相关清单和配置与源码一起提交，帮助解析[仓内跨模块依赖](docs/build.md#仓内目标与外部依赖)。无需提供第三方库或标准库源码。
+将相关清单和配置与源码一起提交，帮助解析[仓内跨模块依赖](docs/manual.md#仓内目标与外部依赖)。无需提供第三方库或标准库源码。
 
 **[局部编译](docs/compiler/README.md#局部编译)。** 从一个文件就能开始。缺少定义时可以保留调用位置，补入文件后重新解析目标。
 `Build` 接受已选定的材料，`BuildLocal` 还可以从候选材料中补入
@@ -48,7 +48,7 @@ CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 
 **一次构建，三层查询。** 通过只读 Cypher 查询声明的调用、继承和实现，或沿 `depends_on` 查询文件与目录依赖。
 聚合边保留原始关系 ID，可回查每个发生位置。
-见[构图与补料](docs/build.md)、[三层模型](docs/backend/graph.md)和[查询示例](docs/backend/query.md)。
+见[构图与补料](docs/manual.md)、[三层模型](docs/backend/graph.md)和[查询示例](docs/backend/query.md)。
 
 函数、类型、字段等声明构成符号节点。`Entry()` 调用 `Work()` 时，沿 `Entry ─calls→ Work`
 可以查找被调用方，也可以反查调用者。导入项参与名称绑定，能定位到文件时还可直接支撑[文件依赖](docs/backend/graph.md#模块导入和声明使用)。
@@ -57,7 +57,7 @@ CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 补入依赖后，新图重新计算目标和证据。先前返回的图保持不变。
 
 **证据和诊断说明结果能支持什么判断。** 一条关系保留建立它的依据与置信等级；有些目标可以在当前
-材料中确定，有些只能提出受名称、导入或类型线索约束的候选。`report.Diagnostics` 定位输入和能力问题，[分析备注](docs/build.md#分析备注)区分已解析的使用、尚未完成的绑定和已知分析边界。[级别验收](docs/verifier/levels.md)用独立参照核对目标。
+材料中确定，有些只能提出受名称、导入或类型线索约束的候选。`report.Diagnostics` 定位输入和能力问题，[分析备注](docs/manual.md#分析备注)区分已解析的使用、尚未完成的绑定和已知分析边界。[级别验收](docs/verifier/levels.md)用独立参照核对目标。
 因此，查到候选值得进一步核实，未查到关系也不能直接解释为仓库中没有关联。
 
 各语言的 SDK 能力和已知缺口见[语言能力与限制](docs/frontend/README.md)。
@@ -110,6 +110,7 @@ func main() {
 ```
 
 输出为 `Entry`。构建成功仍可能伴随局部分析缺口，由调用方判断其与当前任务的关系。
+接下来可以按[使用手册](docs/manual.md#从文件依赖追到调用位置)从一条跨包依赖追到调用位置。
 更多可执行示例见 [example_test.go](example_test.go)。
 
 Document、Directory 的图身份由 NodeKind 表达，物料分类统一使用 Tags；Language 与 Gitlink 分别保存语法格式和子模块引用。
@@ -143,10 +144,10 @@ import 和源码使用节点不发布。
 
 | 要解决的问题 | 专题 |
 |---|---|
-| 提交源码与清单、选择分析级别、分批补料 | [材料](docs/document.md) · [构图](docs/build.md) · [准入](docs/admission.md) |
+| 提交源码与清单、选择分析级别、分批补料 | [材料](docs/document.md) · [使用手册](docs/manual.md) · [准入](docs/admission.md) |
 | 查询声明、文件和目录的依赖，回查源码位置 | [三层图](docs/backend/graph.md) · [查询示例](docs/backend/query.md) · [命名空间](docs/backend/namespaces.md) |
 | 判断一条边表达什么、依据有多强 | [图模型与 Kind](docs/backend/kinds.md) · [关系与证据](docs/backend/relations.md) |
-| 区分运行时决定的目标、材料缺失和分析缺口 | [静态分析的边界](docs/static-analysis-limits.md) · [诊断分类](docs/build.md#诊断分类) |
+| 区分运行时决定的目标、材料缺失和分析缺口 | [静态分析的边界](docs/static-analysis-limits.md) · [诊断分类](docs/manual.md#诊断分类) |
 | 理解各语言覆盖范围，为库或平台配置文件引用 | [语言能力](docs/frontend/README.md) · [资源引用](docs/resources.md) |
 | 跟踪一次方法调用 | [编译总览](docs/compiler/README.md) · [前端](docs/frontend/README.md) · [语义分析](docs/compiler/analysis.md) · [后端](docs/backend/README.md) |
 | 追踪语言 SDK 如何接入 Semantic IR 和 Pipeline | [Go](docs/frontend/go.md) · [Python](docs/frontend/python.md) · [JavaScript](docs/frontend/javascript.md) · [TypeScript](docs/frontend/typescript.md) · [TSX](docs/frontend/tsx.md) |

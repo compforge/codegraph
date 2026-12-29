@@ -206,7 +206,7 @@ func TestBuildConcurrencyOptions(t *testing.T) {
 }
 
 // +case=Invalid components fail atomically. Component evidence shares one budget.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func TestComponentInputs(t *testing.T) {
 	c := Component{Root: "app", Manifests: []string{"app/package.json"}}
 	b, err := NewBuilder("snapshot", Options{Components: []Component{c}, Resources: ResourcePolicy{MaxEvidence: 3}})

@@ -195,7 +195,7 @@ export function run(buildID: number) { return buildID }`
 
 // +case=Nested components may resolve the same global to different types
 // while retaining calls into an imported repository document.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func TestComponentLibraries(t *testing.T) {
 	component := func(root, result string) cg.Component {
 		return cg.Component{Root: root, TypeScriptLibrary: &cg.TypeScriptLibrary{

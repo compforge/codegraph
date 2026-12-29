@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Adding a module changes the import failure only for uses of the original import.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/manual.md#诊断分类
 func TestDiagnosticImportEvidence(t *testing.T) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		b, before, err := buildTestBuilder(t.Context(), "imports", []cg.Document{
@@ -111,7 +111,7 @@ export {absent} from "./missing"`)},
 }
 
 // +case=An explicit any is dynamic only while the checker still sees it at the use site.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/manual.md#诊断分类
 func TestDynamicReceiver(t *testing.T) {
 	const src = `import {missing} from "./absent"
 interface User {id: number}

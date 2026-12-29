@@ -434,7 +434,7 @@ func (g *session) Extract(ctx context.Context, document Document) (Facts, error)
 }
 
 // +spec=Build tasks retain only the frontend IR. Each public Wait projects a fresh, detached view.
-// +link=component://docs/build.md
+// +link=component://docs/manual.md
 func (g *session) extract(ctx context.Context, document Document) (ir.Facts, error) {
 	if err := ctx.Err(); err != nil {
 		return ir.Facts{}, err
