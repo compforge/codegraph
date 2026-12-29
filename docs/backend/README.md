@@ -5,6 +5,7 @@
 
 | 专题 | 核心问题 |
 |---|---|
+| [图 ID](../resource.md#结构化身份与图-id) | 声明、使用位置和关系的身份由哪些字段决定 |
 | [三层图](graph.md) | Symbol 依赖如何聚合到 Document 和 Directory |
 | [Kind](kinds.md) · [关系与证据](relations.md) | 节点和关系如何分类，如何保留每次使用的依据 |
 | [命名空间](namespaces.md) | package、module 和路径如何组织 |

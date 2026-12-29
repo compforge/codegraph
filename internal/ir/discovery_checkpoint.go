@@ -149,7 +149,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.UsesResource, pkg.Decorates, DecoratorBinding:
 			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.Kind)
 		}
-		slot, _, exists := x.edgeSlot(edge.identity())
+		slot, _, exists := x.edgeSlot(edge.Key())
 		if exists {
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}

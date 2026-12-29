@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -46,11 +47,11 @@ func (a *emitter) publishSymlinks(ctx context.Context, documents map[string]entr
 				Location: pkg.Location{Path: name}, Message: "symlink target " + doc.Symlink + ": " + reason})
 			continue
 		}
-		targetID := DirectoryID(target)
+		targetID := identity.DirectoryKey(target).ID()
 		if _, ok := documents[target]; ok {
-			targetID = DocumentID(target)
+			targetID = identity.DocumentKey(target).ID()
 		}
-		if err := a.addRelation(pkg.Relation{Source: DocumentID(name), Target: targetID, Kind: pkg.LinksTo, Confidence: pkg.Exact,
+		if err := a.addRelation(pkg.Relation{Source: identity.DocumentKey(name).ID(), Target: targetID, Kind: pkg.LinksTo, Confidence: pkg.Exact,
 			Evidence: a.singleProof("symlink_target", pkg.Exact)}); err != nil {
 			return err
 		}

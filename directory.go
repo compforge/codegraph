@@ -1,7 +1,7 @@
 package codegraph
 
 import (
-	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 )
 
 // DirectoryNode is a detached typed view of the same Directory node in Graph.
@@ -17,4 +17,4 @@ func (g *Graph) Directory(path string) (DirectoryNode, bool) {
 }
 
 // DirectoryID identifies a directory by its snapshot-relative path. "." is root.
-func DirectoryID(path string) string { return emission.DirectoryID(path) }
+func DirectoryID(path string) string { return identity.DirectoryKey(path).ID() }

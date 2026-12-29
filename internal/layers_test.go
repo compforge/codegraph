@@ -92,7 +92,7 @@ func permittedImport(from, dep string) bool {
 	case "compiler/pipeline":
 		return analysis
 	case "backend/emission":
-		return dep == "backend/selection"
+		return dep == "backend/selection" || dep == "backend/identity"
 	}
 	return strings.HasPrefix(from, "compiler/analysis/") && analysis
 }

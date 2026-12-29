@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -548,7 +549,7 @@ func TestPlacementViews(t *testing.T) {
 		if r.Kind != LocatedIn || g.nodes[r.Target].Kind != DocumentNodeKind {
 			continue
 		}
-		if r.ID != emission.Identity(r.Source, r.Target, LocatedIn) || len(r.Evidence) != 1 || r.Evidence[0].Basis != "declaration_location" {
+		if r.ID != (identity.ContainmentKey{Child: r.Source, Parent: r.Target}).ID() || len(r.Evidence) != 1 || r.Evidence[0].Basis != "declaration_location" {
 			t.Fatalf("invalid placement: %+v", r)
 		}
 		out := g.RelationsFrom(r.Source, LocatedIn)

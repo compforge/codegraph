@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
@@ -646,9 +647,9 @@ func TestPublishedRelationIDs(t *testing.T) {
 		var want string
 		switch r.Kind {
 		case Calls, BindsTo:
-			want = emission.Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
+			want = identity.RelationKey{Source: r.Source, Target: r.Target, Kind: r.Kind, Path: r.Location.Path, Start: r.Location.StartByte, End: r.Location.EndByte}.ID()
 		case LocatedIn:
-			want = emission.Identity(r.Source, r.Target, r.Kind)
+			want = identity.ContainmentKey{Child: r.Source, Parent: r.Target}.ID()
 		default:
 			continue
 		}

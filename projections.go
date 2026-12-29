@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 )
 
 // SymbolIDs returns the published symbol IDs in ascending order.
@@ -37,7 +38,7 @@ func (l dependencyLevel[N]) dependencies(facts emission.EdgeTable) iter.Seq[Rela
 		for source, edges := range l.outgoing {
 			for target, proofs := range edges {
 				r := Relation{
-					ID:     "dependency:" + emission.Identity(source, DependsOn, target),
+					ID:     identity.DependencyKey{Source: source, Target: target}.ID(),
 					Source: source, Target: target, Kind: DependsOn,
 					SourceRelationIDs: slices.Clone(proofs),
 				}
