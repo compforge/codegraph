@@ -22,11 +22,11 @@ func TestAnalysisAdmissionBindings(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			full, _, err := Build(context.Background(), tc.name, tc.docs, Options{})
+			full, _, err := Analyze(context.Background(), tc.name, tc.docs, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			g, report, err := Build(context.Background(), tc.name, tc.docs, Options{Admission: AnalysisAdmission()})
+			g, report, err := Analyze(context.Background(), tc.name, tc.docs, Options{Admission: AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestAnalysisMaterialAdmission(t *testing.T) {
 		{Path: "assets/data.json", Content: []byte("invalid json")},
 		{Path: "go.mod", Content: []byte("module example.com/app\ngo 1.26\n")},
 	}
-	g, report, err := Build(context.Background(), "material", docs, Options{Admission: AnalysisAdmission(), TagRules: rules})
+	g, report, err := Analyze(context.Background(), "material", docs, Options{Admission: AnalysisAdmission(), TagRules: rules})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestAdmissionExternalFactsAndPolicyIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := AnalysisAdmission()
-	b, err := NewBuilder("filtered", Options{Admission: policy, ExtractionCache: cache})
+	b, err := NewBatch("filtered", Options{Admission: policy, ExtractionCache: cache})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,21 +161,21 @@ func TestAdmissionExternalFactsAndPolicyIsolation(t *testing.T) {
 	if err = b.Add(f); err != nil {
 		t.Fatal(err)
 	}
-	g, _, err := b.Build(ctx)
+	g, _, err := b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(g.Nodes()) != 0 {
 		t.Fatal(g.Nodes())
 	}
-	all, err := NewBuilder("all", Options{})
+	all, err := NewBatch("all", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = all.Add(f); err != nil {
 		t.Fatal(err)
 	}
-	g, _, err = all.Build(ctx)
+	g, _, err = all.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ namespace Space { export const value = GLOBAL; }
 { let block = 1; }
 class Box { field = 1; method() { let localMethod = 1; } }
 `)}
-	g, _, err := Build(context.Background(), "scopes", []Document{doc}, Options{Admission: AnalysisAdmission()})
+	g, _, err := Analyze(context.Background(), "scopes", []Document{doc}, Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ class Box { field = 1; method() { let localMethod = 1; } }
 		}
 	}
 	p := &AdmissionPolicy{NodeKinds: []NodeKind{Function}}
-	only, _, err := Build(context.Background(), "kinds", []Document{doc}, Options{Admission: p})
+	only, _, err := Analyze(context.Background(), "kinds", []Document{doc}, Options{Admission: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ class Box { field = 1; method() { let localMethod = 1; } }
 		}
 	}
 	bridges := &AdmissionPolicy{NodeKinds: []NodeKind{Function}, IncludeDependencyBridges: true}
-	withBridge, _, err := Build(context.Background(), "custom-bridge", []Document{{Path: "app.ts", Content: []byte("function target(){} function caller(){const local=target();}")}}, Options{Admission: bridges})
+	withBridge, _, err := Analyze(context.Background(), "custom-bridge", []Document{{Path: "app.ts", Content: []byte("function target(){} function caller(){const local=target();}")}}, Options{Admission: bridges})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ class Box { field = 1; method() { let localMethod = 1; } }
 		t.Fatal("custom policy lost local bridge")
 	}
 
-	empty, _, err := Build(context.Background(), "empty", []Document{doc}, Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{}}})
+	empty, _, err := Analyze(context.Background(), "empty", []Document{doc}, Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ class Box { field = 1; method() { let localMethod = 1; } }
 // +case:id=admission_rebuild,desc=`Supplementing material rebinds complete facts before projection`,expect=`Old graph immutable and local facts retained`
 func TestAdmissionSupplementAndFacts(t *testing.T) {
 	ctx := context.Background()
-	b, err := NewBuilder("supplement", Options{Admission: AnalysisAdmission()})
+	b, err := NewBatch("supplement", Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestAdmissionSupplementAndFacts(t *testing.T) {
 }
 
 func TestAdmissionFieldDependency(t *testing.T) {
-	g, _, err := Build(context.Background(), "field", []Document{{Path: "app.go", Content: []byte("package app\ntype Box struct { Value int }\nfunc Read(b Box) int { return b.Value }\n")}}, Options{Admission: AnalysisAdmission()})
+	g, _, err := Analyze(context.Background(), "field", []Document{{Path: "app.go", Content: []byte("package app\ntype Box struct { Value int }\nfunc Read(b Box) int { return b.Value }\n")}}, Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,12 +345,12 @@ func TestAdmissionDocumentOrder(t *testing.T) {
 		{Path: "other.ts", Content: []byte("export function run(){return 2;}")},
 	}
 	ctx := context.Background()
-	want, _, err := Build(ctx, "order", docs, Options{Admission: AnalysisAdmission()})
+	want, _, err := Analyze(ctx, "order", docs, Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, order := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
-		b, err := NewBuilder("order", Options{Admission: AnalysisAdmission()})
+		b, err := NewBatch("order", Options{Admission: AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -372,7 +372,7 @@ func TestAdmissionDocumentOrder(t *testing.T) {
 // +case:id=parse_tags,desc=`Material tags control parsing and exclusion`,expect=`Classification survives skipped parsing and manifests retain metadata`
 func TestAdmissionParseTags(t *testing.T) {
 	docs := []Document{{Path: "app.go", Content: []byte("package app\nfunc Run() {}\n")}, {Path: "go.mod", Content: []byte("module example.org/app\ngo 1.26\n")}}
-	g, _, err := Build(context.Background(), "tags", docs, Options{Admission: &AdmissionPolicy{ParseTags: []Tag{}}})
+	g, _, err := Analyze(context.Background(), "tags", docs, Options{Admission: &AdmissionPolicy{ParseTags: []Tag{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +387,7 @@ func TestAdmissionParseTags(t *testing.T) {
 	if m.Manifest == nil || m.Manifest.Name != "example.org/app" {
 		t.Fatal(m)
 	}
-	g, _, err = Build(context.Background(), "exclude-source", docs, Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
+	g, _, err = Analyze(context.Background(), "exclude-source", docs, Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ class View {
 export function fetchItem(): Item { throw 0 }
 export function count(): number { return 1 }`
 	docs := []Document{{Path: "view.ts", Content: []byte(source)}, {Path: "model.ts", Content: []byte(defs)}}
-	g, _, err := Build(context.Background(), "uses", docs, Options{Admission: AnalysisAdmission()})
+	g, _, err := Analyze(context.Background(), "uses", docs, Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,11 +455,11 @@ export class Counter {value=0; spare=0}`)},
 		{Path: "app.ts", Content: []byte(`import {Entry,Counter} from "./model"
 export function render(row:Entry, c:Counter){const text=row.label; c.value=1; return text}`)},
 	}
-	full, _, err := Build(context.Background(), "members", docs, Options{})
+	full, _, err := Analyze(context.Background(), "members", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, _, err := Build(context.Background(), "members", docs, Options{Admission: AnalysisAdmission()})
+	g, _, err := Analyze(context.Background(), "members", docs, Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,13 +505,13 @@ export function render(row: Entry) {
 }
 export function encode(input: {args: {detail: Detail}}) {return 0}`)},
 	}
-	full, _, err := Build(context.Background(), "endpoints", docs, Options{})
+	full, _, err := Analyze(context.Background(), "endpoints", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, level := range []AnalysisLevel{O1, O2} {
 		t.Run(string(level), func(t *testing.T) {
-			g, _, err := Build(context.Background(), "endpoints", docs, Options{Admission: AnalysisAdmission(), Level: level})
+			g, _, err := Analyze(context.Background(), "endpoints", docs, Options{Admission: AnalysisAdmission(), Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}

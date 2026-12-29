@@ -42,7 +42,7 @@ Directory 没有文件格式分类，仅应用路径规则，也不追加 unknow
 
 ## Directory 与路径标签
 
-Builder 根据已接纳 Document 的路径补齐祖先 Directory，包括根目录 `.`，同一路径只创建一个节点。
+Batch 根据已接纳 Document 的路径补齐祖先 Directory，包括根目录 `.`，同一路径只创建一个节点。
 Directory 的 Path 是快照相对路径，不带末尾斜杠；其身份为 `DirectoryID(path)`。
 `g.Directory(path)` 返回同一图节点的类型化视图。目录存在只证明它是已提供材料的祖先，
 不证明内容完整，也不触发文件系统扫描。没有输入材料时不生成目录；gitlink 自身仍是 Document。
@@ -64,8 +64,8 @@ Support 和 Oppose 分别提供支持与反对的依据，具体组合由每个 
 只有 yes 加入直接标签。Kind 只限定规则的适用对象。普通路径规则命中即确认，Decision 可以查询依据。
 目录过滤读取祖先自己的标签，Document 自身保留直接分类。
 
-规则通过 TagMaterial.Lookup 查询调用方提供的稳定快照路径信息。Build 自动索引本批 Document 的路径，
-增量 Builder 可通过 Options.TagLookup 提供整个快照的视图。目录名 target 单独只能提供支持信号。
+规则通过 TagMaterial.Lookup 查询调用方提供的稳定快照路径信息。Analyze 自动索引本批 Document 的路径，
+增量 Batch 可通过 Options.TagLookup 提供整个快照的视图。目录名 target 单独只能提供支持信号。
 相邻 Cargo 或 Maven 清单及其对应产物布局可以共同确认 build_output。缺失的快照材料不产生反对信号。
 
 `GeneratedTag`（`generated`）使用明确的生成产物命名约定：
@@ -113,7 +113,7 @@ rules := append(codegraph.BuiltinTagRules(), codegraph.TagRule{
     Name:    codegraph.Tag("test_support"),
     Pattern: `(^|/)tests?(/|$)`,
 })
-builder, err := codegraph.NewBuilder("revision", codegraph.Options{TagRules: rules})
+batch, err := codegraph.NewBatch("revision", codegraph.Options{TagRules: rules})
 ```
 
 只需要路径分类时，可以独立创建匹配器，无需提供 Document 或构图：
@@ -126,7 +126,7 @@ if err != nil {
 tags := matcher.Match("tests/input.pb.go")
 ```
 
-`NewTagMatcher` 校验并编译规则，nil、空集合和替换规则的含义与 Builder 一致。
+`NewTagMatcher` 校验并编译规则，nil、空集合和替换规则的含义与 Batch 一致。
 匹配器创建后固定，可以并发复用；调用方后续修改规则或返回的标签不会影响它。
 `Match` 接收规范化的快照相对路径，使用 `/` 分隔、目录无末尾斜杠、根目录为 `.`。
 `DocumentTags(Document)` 在直接路径匹配上补入材料或格式标签。只传路径时仅使用路径证据；
@@ -135,7 +135,7 @@ tags := matcher.Match("tests/input.pb.go")
 禁用路径规则和零值 matcher 仍保留材料、格式标签及 unknown 兜底。
 一旦格式或路径规则提供标签，就不自动追加 unknown。它只表示当前分类未识别，不表示解析失败或影响分析不完整。
 `ExcludedBy(Document, excludedTags)` 检查材料标签及每一级祖先目录，返回命中的排除标签。
-Builder 与消费者在材料预算之前共用这两个入口；Directory 节点使用 `Match`。
+Batch 与消费者在材料预算之前共用这两个入口；Directory 节点使用 `Match`。
 
 所有匹配结果累加，同名标签去重并按名称排序；
 规则顺序不影响结果。正则默认允许部分匹配，完整匹配需要显式添加 `^` 和 `$`。
@@ -143,8 +143,8 @@ Builder 与消费者在材料预算之前共用这两个入口；Directory 节�
 `(^|/)vendor(/|$)` 则分别匹配目录与其后代材料。
 
 标签分类不进入原始提取缓存；标签自身不控制 parser 或材料排除。
-显式设置 `Options.Admission` 后，Builder 在解析前消费标签进行准入，见 [分析材料与图准入](admission.md)。
-同一份 Facts 可以在不同 Builder 中使用不同标签规则；未知格式和解析失败的 Document 仍保留路径标签。
+显式设置 `Options.Admission` 后，Batch 在解析前消费标签进行准入，见 [分析材料与图准入](admission.md)。
+同一份 Facts 可以在不同 Batch 中使用不同标签规则；未知格式和解析失败的 Document 仍保留路径标签。
 是否根据 dependency 或 generated 跳过评审由消费者决定。
 
 ```cypher
@@ -184,7 +184,7 @@ LinksTo 不属于源码语义的 IsDependency 集合，材料依赖消费者显�
 调用方以带有 `Path` 和 `Content` 的 `Document` 提交清单，和源码共用快照、路径及冲突规则。
 文件中的显式声明可随 Document 发布。用于解析导入的入口和输出布局由本轮编译消费。
 例如 `package.json` 提供项目名和入口，`tsconfig.json` 可以提供输出布局。`manifest` 标签只描述路径分类。
-清单如何影响绑定与外部依赖判断见[构图上下文](build.md#清单与构图上下文)。
+清单如何影响绑定与外部依赖判断见[构图上下文](analysis.md#清单与构图上下文)。
 
 `go.mod`、`pyproject.toml` 和 `package.json` 分别使用 `x/mod/modfile`、`go-toml/v2` 和 `encoding/json`。
 格式适配器从语法树提取脱离 parser 的元数据，发布到 Document 的 Manifest 属性，保留名称与版本的
@@ -200,7 +200,7 @@ LinksTo 不属于源码语义的 IsDependency 集合，材料依赖消费者显�
 
 显式提供的 go.mod 声明优先于同根的 ModulePath / Component.GoModule 提示，冲突发布
 conflicting_module_context 诊断。不同根按最近模块边界组织，嵌套 module 是独立所有者。
-补充清单会在下一次 Build 重新组织和绑定；同一快照中替换清单内容仍属于材料冲突。
+补充清单会在下一次 Analyze 重新组织和绑定；同一快照中替换清单内容仍属于材料冲突。
 默认规则按路径添加 manifest 标签，解析失败仍保留该标签；失败清单不发布猜测的元数据或声明。
 修改标签规则不会改变格式识别与清单解析；为普通文件添加 manifest 标签也不会使其产生清单语义。
 
@@ -231,12 +231,12 @@ codegraph.Document{
 保留路径结构，不产生语言声明与语义关系。是否纳入非代码材料由调用方选择。
 源码解析失败同样保留材料身份及文档级诊断，不补造声明。
 
-Extractor 统一分类与提取材料，返回可独立传给 Builder 的 Facts。
+Extractor 统一分类与提取材料，返回可独立传给 Batch 的 Facts。
 Facts 保留完整只读构图材料，可跨快照复用；公开字段用于生产侧检查与依赖探索。
 消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [查询示例](backend/query.md#从-graph-读取文件结构)。
 
 调用方可用 `ExtractionOptions.Cache` 在共享 Extractor 内复用单文件事实，
-Builder 的材料提交接口也支持 `Options.ExtractionCache`。会话只保留每个路径最近一次探索的材料，
+Batch 的材料提交接口也支持 `Options.ExtractionCache`。会话只保留每个路径最近一次探索的材料，
 共享缓存可同时保留同一路径的多个版本。两者在同一次提取中复用 `MaterialKey`，未启用缓存的一次性构图跳过摘要计算。
 缓存只保留独立于 parser 的原始事实，各快照仍按自身的 Component 和解析规则组织并绑定关系。
 缓存由调用方限定生命周期、文档版本数和源码字节容量，达到容量后正常提取而不新增缓存。
@@ -303,7 +303,7 @@ RETURN source.path, gitlink.path, gitlink.gitlink, r.confidence
 
 材料接纳和构建受有限预算约束。gitlink commit 字节计入材料容量，Document 和 Node 数量
 沿用构建预算；Directory、located_in 及其证据也计入节点、关系与证据预算，不增加 Document 计数。
-不会触发额外读取或下载。失败批次不发布部分图，构建与等待的取消语义见[取消与容量](build.md#取消与容量)。
+不会触发额外读取或下载。失败批次不发布部分图，构建与等待的取消语义见[取消与容量](analysis.md#取消与容量)。
 
 ## 图中表达
 

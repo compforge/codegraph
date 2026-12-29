@@ -36,7 +36,7 @@ func (Item) Save() {}`, "Make", "Item.Save"},
 			if tc.path == "app.ts" {
 				docs = append(docs, cg.Document{Path: "barrel.ts", Content: []byte(`export {fetchItem as fetch} from './model'`)})
 			}
-			g, report, err := cg.Build(t.Context(), "aliases", docs, cg.Options{ModulePath: "example.org"})
+			g, report, err := cg.Analyze(t.Context(), "aliases", docs, cg.Options{ModulePath: "example.org"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ let mutable = fetch; mutable = unknown; mutable()
 const first = second, second = first; second()
 const missing = fetchItem; missing()
 fetchItem(); new Box()`
-	g, _, err := cg.Build(t.Context(), "unknown", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "unknown", []cg.Document{
 		{Path: "app.tsx", Content: []byte(src)},
 		{Path: "model.ts", Content: []byte("export function fetchItem() {} export class Box {}")},
 	}, cg.Options{})
@@ -99,7 +99,7 @@ fetchItem(); new Box()`
 func TestClosureResultBinding(t *testing.T) {
 	const src = "import { load } from './model'; export function run() { return () => load().title }"
 	const model = "export interface Item {title: string} export function load(): Item { throw 0 }"
-	g, _, err := cg.Build(t.Context(), "closure", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "closure", []cg.Document{
 		{Path: "app.ts", Content: []byte(src)}, {Path: "model.ts", Content: []byte(model)},
 	}, cg.Options{})
 	if err != nil {
@@ -142,7 +142,7 @@ export function run(flag: boolean, options: { pick?: () => Row }) {
     (missing ?? load)();
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "computed", []cg.Document{
+		g, report, err := cg.Analyze(t.Context(), "computed", []cg.Document{
 			{Path: "lib/api.ts", Content: []byte(api)},
 			{Path: "app/main.ts", Content: []byte(source)},
 		}, cg.Options{Level: level})
@@ -226,7 +226,7 @@ export function Run(){Work();const saved=Work;saved()}`, "export function Work()
 			app, lib := "app/main."+tc.ext, "lib/jobs."+tc.ext
 			for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
 				docs := []cg.Document{{Path: app, Content: []byte(tc.source)}, {Path: lib, Content: []byte(tc.lib)}}
-				g, report, err := cg.Build(t.Context(), "copy", docs, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
+				g, report, err := cg.Analyze(t.Context(), "copy", docs, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}

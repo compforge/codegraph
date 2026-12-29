@@ -61,7 +61,7 @@ func TestReturnedCallable(t *testing.T) {
 					{Path: "api/factory.ts", Content: []byte(pre + "export " + tc.api)},
 					{Path: "app/use.tsx", Content: []byte(caller + "export function run(flag:boolean){" + tc.body + "}")},
 				}
-				g, _, err := cg.Build(t.Context(), "return", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+				g, _, err := cg.Analyze(t.Context(), "return", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,7 +93,7 @@ func TestReturnedClosure(t *testing.T) {
 	const factory = "export function make():()=>void { return ()=>work() }; function work(){}"
 	const use = "import {make} from '../api/create'; export function run(){const f=make();apply(f);make()} function apply(fn:()=>void){fn()}"
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "closure", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "closure", []cg.Document{
 			{Path: "api/create.ts", Content: []byte(factory)},
 			{Path: "app/run.tsx", Content: []byte(use)},
 		}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})

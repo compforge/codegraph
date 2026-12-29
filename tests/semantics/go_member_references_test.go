@@ -48,7 +48,7 @@ func TestGoMemberReferenceReceivers(t *testing.T) {
  func Make() Box{return Box{}}
  func Entry(box *Box, unknown any){ ` + tc.setup + ` _ = ` + tc.expr + ` }
  `
-			g, _, err := codegraph.Build(context.Background(), "members", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "members", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,7 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 		{Path: "other/box.go", Content: []byte("package other; type Box struct{ Value int }")},
 		{Path: "extra_test.go", Content: []byte("package app; type Box struct{ Value int }")},
 	}
-	g, _, err := codegraph.Build(context.Background(), "ambiguous-members", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "ambiguous-members", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestGoMemberReferencesScopeAndAmbiguity(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	limited, err := codegraph.NewBuilder("member-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
+	limited, err := codegraph.NewBatch("member-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func (WithMethod) Value() {}
 type Box struct { ` + tc.fields + ` }
 func Entry(b Box) { _ = b.Value }
 `
-			g, _, err := codegraph.Build(context.Background(), "embedding", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "embedding", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -232,7 +232,7 @@ func Entry(x any) {
 	_ = m.Box{Child: 0}
 }
 `
-	g, _, err := codegraph.Build(context.Background(), "switch", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "switch", []codegraph.Document{
 		{Path: "app.go", Content: []byte(source)},
 		{Path: "model/base.go", Content: []byte("package model; type hidden struct { Child Leaf; private int }; type Leaf struct { Value int }")},
 		{Path: "model/types.go", Content: []byte("package model; type Box struct { *hidden }; type Alias = Box; type Other struct { Child int }; type Third struct { Child int }")},
@@ -336,7 +336,7 @@ func (Job) Run(){}
 func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
 	docs := []codegraph.Document{{Path: "app.go", Content: []byte(src)}}
 	opts := codegraph.Options{ModulePath: "example.org"}
-	g, _, err := codegraph.Build(t.Context(), "partial", docs, opts)
+	g, _, err := codegraph.Analyze(t.Context(), "partial", docs, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func Use(in <-chan Job){ (<-in).Run(); (<-in).Run() }`
 		t.Fatalf("calls=%d", len(rows))
 	}
 	opts.Resources.Analysis.TypeSteps = 2 // Enough for one query and its candidate.
-	g, _, err = codegraph.Build(t.Context(), "limited", docs, opts)
+	g, _, err = codegraph.Analyze(t.Context(), "limited", docs, opts)
 	var limit *codegraph.BuildBudgetError
 	if g != nil || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
 		t.Fatalf("expected atomic type budget failure, got %v", err)
@@ -381,7 +381,7 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 				{Path: "app/use.go", Content: []byte("package app; import \"example.org/lib\"; func Use(in <-chan " + tc.receiver + "){ x := <-in; x.Run(1); _ = x.Run }")},
 			}
 			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-				g, _, err := codegraph.Build(t.Context(), "origins", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+				g, _, err := codegraph.Analyze(t.Context(), "origins", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -459,12 +459,12 @@ func TestGoInterfaceOriginEvidence(t *testing.T) {
 		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
 		docs := []codegraph.Document{{Path: "app/app.go", Content: []byte(prefix + suffix)}}
 		opts.Resources.Analysis.Evidence = 24 // Includes headroom for temporary candidates during binding.
-		_, baseline, err := codegraph.Build(t.Context(), "single", docs, opts)
+		_, baseline, err := codegraph.Analyze(t.Context(), "single", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		docs[0].Content = []byte(prefix + strings.Repeat("interface{Run()};", 12) + suffix)
-		g, report, err := codegraph.Build(t.Context(), "embedded", docs, opts)
+		g, report, err := codegraph.Analyze(t.Context(), "embedded", docs, opts)
 		if err != nil {
 			t.Fatal(level, err)
 		}

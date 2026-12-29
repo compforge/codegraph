@@ -14,7 +14,7 @@ func moduleKey(root, name string) ir.NamespaceKey {
 // ConfigureModules applies supplied source declarations before organization
 // and binding. It copies context so another build or old Graph cannot be changed.
 // +spec=`A supplied go.mod declaration wins over conflicting caller hints, with a diagnostic`
-func ConfigureModules(scope *ir.BuildScope, paths []string) []ir.Gap {
+func ConfigureModules(scope *ir.AnalysisScope, paths []string) []ir.Gap {
 	resolution := &scope.Resolution
 	modules := make(map[string]string, len(resolution.GoModules))
 	for root, name := range resolution.GoModules {
@@ -39,7 +39,7 @@ func ConfigureModules(scope *ir.BuildScope, paths []string) []ir.Gap {
 // ModuleOrganizer contributes module identities even when no Go source is admitted.
 type ModuleOrganizer struct{}
 
-func (ModuleOrganizer) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+func (ModuleOrganizer) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
 	out := ir.Organization{Roots: map[string]ir.Ref{}}
 	for _, p := range scope.Names {
 		if err := ctx.Err(); err != nil {

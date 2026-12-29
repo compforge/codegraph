@@ -22,10 +22,10 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 		Types:   map[string]DeclarationMembers{"host": {Properties: map[string]string{"label": "string"}}, "tool": {Methods: map[string]string{"text": "string"}}},
 	}
 	rc := Options{Components: []Component{{Root: ".", TypeScriptDeclarations: model}}}
-	if _, err := NewBuilder("small", Options{Components: rc.Components, Resources: ResourcePolicy{MaxEvidence: 3}}); !errors.Is(err, ErrBuildBudget) {
+	if _, err := NewBatch("small", Options{Components: rc.Components, Resources: ResourcePolicy{MaxEvidence: 3}}); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	b, err := NewBuilder("app", rc)
+	b, err := NewBatch("app", rc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	delete(model.Modules["tools"], "make")
 	delete(model.Types["host"].Properties, "label")
 	delete(model.Types["tool"].Methods, "text")
-	first, report, err := b.Build(t.Context())
+	first, report, err := b.Analyze(t.Context())
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatalf("%v %+v", err, report.Gaps())
 	}
@@ -51,7 +51,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	if err := b.SetInputs(mapped.Components, mapped.Imports); err != nil {
 		t.Fatal(err)
 	}
-	g, report, err := b.Build(t.Context())
+	g, report, err := b.Analyze(t.Context())
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatalf("%v %+v", err, report.Gaps())
 	}
@@ -62,7 +62,7 @@ func TestDeclarationEnvironmentRebuild(t *testing.T) {
 	if err := b.SetInputs(nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, report, err = b.Build(t.Context())
+	_, report, err = b.Analyze(t.Context())
 	if err != nil || len(report.Gaps()) == 0 || len(first.Report().Gaps()) != 0 {
 		t.Fatalf("%v %+v", err, report.Gaps())
 	}

@@ -7,7 +7,7 @@ import (
 
 // AnalysisRemarks describe successful resolutions, missed bindings and known
 // analysis boundaries. Passed details are available on demand from SemanticIR.
-// +link=component://docs/build.md#分析备注
+// +link=component://docs/analysis.md#分析备注
 type AnalysisRemarks struct {
 	Passed   int          `json:"passed"`
 	Missed   []Diagnostic `json:"missed,omitempty"`
@@ -16,8 +16,8 @@ type AnalysisRemarks struct {
 
 // +spec=An unresolved receiver is a missed binding even when the enclosing
 // call is dynamic. Only positive boundary evidence explains a dynamic use.
-// +link=component://docs/build.md#分析备注
-func (r *BuildReport) RecordGap(d Diagnostic) {
+// +link=component://docs/analysis.md#分析备注
+func (r *AnalysisReport) RecordGap(d Diagnostic) {
 	switch d.Category() {
 	case DiagnosticExternal, DiagnosticDynamic:
 		r.Remarks.Analysis = append(r.Remarks.Analysis, d)
@@ -48,7 +48,7 @@ func compareDiagnostic(a, b Diagnostic) int {
 }
 
 // SortFindings orders each channel independently for reproducible publication.
-func (r *BuildReport) SortFindings() {
+func (r *AnalysisReport) SortFindings() {
 	for _, records := range [][]Diagnostic{r.Diagnostics, r.Remarks.Missed, r.Remarks.Analysis} {
 		slices.SortFunc(records, compareDiagnostic)
 	}
@@ -56,7 +56,7 @@ func (r *BuildReport) SortFindings() {
 
 // Gaps returns all localized diagnostic and remark records in source order.
 // Verifiers use this view to distinguish explained gaps from silent misses.
-func (r BuildReport) Gaps() []Diagnostic {
+func (r AnalysisReport) Gaps() []Diagnostic {
 	gaps := slices.Concat(r.Diagnostics, r.Remarks.Missed, r.Remarks.Analysis)
 	slices.SortFunc(gaps, compareDiagnostic)
 	return gaps
@@ -76,7 +76,7 @@ const (
 
 // Category identifies what to investigate. It does not certify a missing edge.
 // +spec=An unresolved callee binding takes precedence over a dynamic dispatch fallback.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/analysis.md#诊断分类
 func (d Diagnostic) Category() DiagnosticCategory {
 	switch {
 	case d.Status == StatusUnsupported || d.Code == "context_limit":
@@ -104,7 +104,7 @@ func (d Diagnostic) Category() DiagnosticCategory {
 
 // DiagnosticCounts excludes analysis remarks and counts each diagnostic once at its
 // source location. The returned map is independent of the report.
-func (r BuildReport) DiagnosticCounts() map[DiagnosticCategory]int {
+func (r AnalysisReport) DiagnosticCounts() map[DiagnosticCategory]int {
 	counts := map[DiagnosticCategory]int{
 		DiagnosticInternal: 0, DiagnosticExternal: 0, DiagnosticEnvironment: 0,
 		DiagnosticDynamic: 0, DiagnosticUnsupported: 0, DiagnosticUnknown: 0,

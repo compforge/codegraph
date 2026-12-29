@@ -23,7 +23,7 @@ func TestGoBlankValueDeclarations(t *testing.T) {
   return kept + limit
  }
  `
-	g, _, err := codegraph.Build(context.Background(), "blank-values", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "blank-values", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

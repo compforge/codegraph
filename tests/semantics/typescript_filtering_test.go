@@ -306,7 +306,7 @@ export function update(values: Entry[], change: boolean, unknown: any) {
   if (mixed.kind === "draft") mixed.text = "no"
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "updates", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "updates", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

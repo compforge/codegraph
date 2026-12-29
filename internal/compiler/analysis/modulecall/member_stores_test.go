@@ -12,7 +12,7 @@ import (
 // same charge even when the limit is reached between two sites.
 // +link=component://docs/ir/README.md#恢复依赖分析
 func TestClassChangeSelectionBudget(t *testing.T) {
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 1})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{FlowSteps: 1})
 	for i, at := range []ir.SourceLocation{
 		{Path: "b.js", Span: Span{Start: 1, End: 2}},
 		{Path: "a.js", Span: Span{Start: 2, End: 3}},
@@ -41,7 +41,7 @@ func TestWriteIndexLifetime(t *testing.T) {
 		MemberRoots:  map[Span]Span{site: root},
 		Values:       map[Span]ir.ValueExpr{site: {Name: "save"}},
 	}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": {Values: v}}), ir.Limits{FlowSteps: 2})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": {Values: v}}), ir.Limits{FlowSteps: 2})
 	w := NewWriteIndex(g, []string{"a"})
 	key := mutation{ir.SourceLocation{Path: "a", Span: root}, "save"}
 	for i := 1; i <= 2; i++ {
@@ -73,7 +73,7 @@ func TestWriteIndexLifetime(t *testing.T) {
 // the cached writes. Each reader still observes its own cancellation.
 // +link=component://docs/resource.md#计算与释放契约
 func TestWriteIndexReaderContext(t *testing.T) {
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": {Values: &ir.ValueFlow{}}}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": {Values: &ir.ValueFlow{}}}), ir.Limits{})
 	w := NewWriteIndex(g, []string{"a"})
 	defer w.Release()
 	ctx, cancel := context.WithCancel(t.Context())

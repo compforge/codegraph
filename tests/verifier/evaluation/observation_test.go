@@ -41,7 +41,7 @@ func (in oracleInputs) load(ctx context.Context, root string) (*oracle.Snapshot,
 	}
 }
 
-func observeSources(ctx context.Context, builder *cg.Builder, docs []cg.Document) (observed, error) {
+func observeSources(ctx context.Context, builder *cg.Batch, docs []cg.Document) (observed, error) {
 	if err := builder.AddDocuments(ctx, docs...); err != nil {
 		return observed{}, err
 	}

@@ -1,694 +1,159 @@
 package codegraph
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"sync"
-
-	"github.com/alitto/pond/v2"
-
-	"github.com/compforge/codegraph/internal/backend/emission"
-	"github.com/compforge/codegraph/internal/backend/identity"
-	"github.com/compforge/codegraph/internal/frontend"
-	"github.com/compforge/codegraph/internal/ir"
 )
 
-// session coordinates Builder document submission. Facts-only builders never
-// allocate its parser, task pool, pending batches or exploration cache.
-type session struct {
-	*Builder
-
-	extractor      *Extractor
-	asyncMu        sync.Mutex
-	asyncPool      pond.ResultPool[ir.Facts]
-	building       bool
-	pending        []Document
-	pendingWorkers *sync.WaitGroup
-	pendingWorks   []*buildWork
-	latestWork     *buildWork
-	documentTasks  map[string]documentTask
-	factCacheMu    sync.Mutex
-	factCache      map[string]factCacheEntry
+// Snapshot lists the material accessible through one DocumentSource.
+// Paths are slash-separated and relative to the checkout. Components
+// supply ownership and language context even before their files are read.
+type Snapshot struct {
+	ID         string
+	Documents  []string
+	Components []Component
 }
 
-func newSession(b *Builder) (*session, error) {
-	e, err := NewExtractor(ExtractionOptions{Concurrency: b.opts.Resources.Concurrency, MaxDocumentBytes: b.opts.MaxDocumentBytes, ParseTimeout: b.opts.ParseTimeout, Cache: b.opts.ExtractionCache})
-	if err != nil {
-		return nil, err
+// DocumentSource reads a single immutable snapshot. A successful result
+// must match the requested path. Returned bytes must stay immutable until Analyze returns.
+type DocumentSource interface {
+	ReadDocument(context.Context, string) (Document, error)
+}
+
+// Session shares extraction facts across independent analyses of one snapshot.
+// Each request binds its own input set. Release waits for an active analysis.
+type Session struct {
+	mu      sync.Mutex
+	config  analysisConfig
+	source  DocumentSource
+	catalog snapshotPaths
+	seen    map[string]MaterialKey
+}
+
+// NewSession indexes paths without reading source bytes. Options.Scope is
+// a fixed upper bound. An AnalysisRequest may further restrict that scope.
+func NewSession(snapshot Snapshot, source DocumentSource, opts Options) (*Session, error) {
+	if source == nil {
+		return nil, errors.New("document source is required")
 	}
-	return &session{Builder: b, extractor: e, documentTasks: map[string]documentTask{}, factCache: map[string]factCacheEntry{}}, nil
-}
-
-// documentTask retains the submitted bytes so repeated paths cannot silently
-// change the source snapshot while their extraction is in flight.
-type documentTask struct {
-	document Document
-	ctx      context.Context
-	task     pond.ResultTask[ir.Facts]
-	failed   bool
-}
-
-// buildWork is a completion barrier for one admission. A coordinator may
-// combine several admissions into one atomic graph publication.
-type buildWork struct {
-	done   chan struct{}
-	report BuildReport
-	err    error
-}
-
-type mappedTask[A, B any] struct {
-	source  pond.ResultTask[A]
-	project func(A) (B, error)
-}
-
-func (t mappedTask[A, B]) Done() <-chan struct{} { return t.source.Done() }
-
-func (t mappedTask[A, B]) Wait() (B, error) {
-	value, err := t.source.Wait()
-	if err != nil {
-		var zero B
-		return zero, err
+	if len(opts.Components) != 0 {
+		return nil, errors.New("supply session components in Snapshot")
 	}
-	return t.project(value)
-}
-
-// A public task preserves the pooled task identity across repeated lookups.
-type factsTask struct{ pond.ResultTask[ir.Facts] }
-
-func (t factsTask) Wait() (Facts, error) {
-	raw, err := t.ResultTask.Wait()
-	if err != nil {
-		return Facts{}, err
-	}
-	return projectFacts(raw)
-}
-
-// AddDocument queues one source document and returns its detached extraction
-// result. The graph builds independently; Wait observes publication when a
-// caller needs a complete report for the submitted workset.
-func (g *session) AddDocument(ctx context.Context, document Document) pond.ResultTask[Facts] {
-	tasks, err := g.enqueueDocuments(ctx, document)
-	if err != nil {
-		return completedTask[Facts]{Err: err}
-	}
-	return factsTask{tasks[0]}
-}
-
-// GetDocument returns the extraction task for an already submitted Document ID.
-// It reports ErrDocumentNotFound when no result exists for the ID; it never
-// starts extraction implicitly. The task can be awaited without waiting for
-// the complete graph.
-func (g *session) GetDocument(id string) (pond.ResultTask[Facts], error) {
-	g.asyncMu.Lock()
-	defer g.asyncMu.Unlock()
-	entry, ok := g.documentTasks[id]
-	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, id)
-	}
-	return factsTask{entry.task}, nil
-}
-
-// FindAsync projects declarations from an already submitted document as soon
-// as its extraction completes. These detached nodes do not imply that cross-
-// document relations or the queryable graph have been published.
-func (g *session) FindAsync(path string, kind NodeKind, qualifiedName string) (pond.ResultTask[[]Node], bool) {
-	task, err := g.GetDocument(DocumentID(path))
-	if err != nil {
-		return nil, false
-	}
-	return mappedTask[Facts, []Node]{source: task, project: func(facts Facts) ([]Node, error) {
-		nodes := make([]Node, 0)
-		for _, d := range facts.Declarations {
-			if kind != "" && d.Kind != kind || qualifiedName != "" && d.QualifiedName != qualifiedName {
-				continue
-			}
-			nodes = append(nodes, Node{
-				ID:   identity.DeclarationKey{Path: path, Kind: d.Kind, QualifiedName: d.QualifiedName, Start: d.Location.StartByte}.ID(),
-				Kind: d.Kind, Name: d.Name, QualifiedName: d.QualifiedName,
-				Language: facts.Language, Location: &d.Location, NameLocation: d.NameLocation,
-				Markers: d.Markers, Documentation: d.Documentation, Signature: d.Signature, SignatureLocation: d.SignatureLocation,
-			})
+	opts.Components = snapshot.Components
+	catalog := make(snapshotPaths, len(snapshot.Documents))
+	for _, name := range snapshot.Documents {
+		if !fs.ValidPath(name) || name == "." || catalog[name] == DocumentNodeKind {
+			return nil, fmt.Errorf("invalid or duplicate document path %q", name)
 		}
-		return nodes, nil
-	}}, true
-}
-
-func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) ([]pond.ResultTask[ir.Facts], error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+		catalog.add(name)
 	}
-	g.asyncMu.Lock()
-	defer g.asyncMu.Unlock()
-
-	previous := len(g.pending)
-	tasks, err := g.submitExtractions(ctx, documents, g.extract)
+	if opts.TagLookup == nil {
+		opts.TagLookup = catalog.lookup
+	}
+	config, err := prepareAnalysis(snapshot.ID, opts)
 	if err != nil {
 		return nil, err
 	}
-	if len(g.pending) > previous {
-		work := &buildWork{done: make(chan struct{})}
-		g.pendingWorks = append(g.pendingWorks, work)
-		g.latestWork = work
-		if !g.building {
-			g.building = true
-			go g.buildQueued()
-		}
-	}
-	return tasks, nil
-}
-
-// submitExtractions validates the entire batch and queues one task per new
-// document. The caller owns the session or holds asyncMu.
-func (g *session) submitExtractions(ctx context.Context, documents []Document, extract func(context.Context, Document) (ir.Facts, error)) ([]pond.ResultTask[ir.Facts], error) {
-	seen := make(map[string]Document, len(documents))
-	g.mu.RLock()
-	for _, document := range documents {
-		if err := document.validate(); err != nil {
-			g.mu.RUnlock()
+	if config.opts.ExtractionCache == nil {
+		config.opts.ExtractionCache, err = NewExtractionCache(config.opts.MaxDocuments, config.opts.MaxSourceBytes)
+		if err != nil {
 			return nil, err
 		}
-		if old, ok := seen[document.Path]; ok && !document.same(old) {
-			g.mu.RUnlock()
-			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
-		}
-		if old, ok := g.documentTasks[document.ID()]; ok && !old.failed && !document.same(old.document) {
-			g.mu.RUnlock()
-			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
-		}
-		if old, ok := g.documents[document.Path]; ok && !document.matches(old) {
-			g.mu.RUnlock()
-			return nil, fmt.Errorf("%w: %s", ErrSnapshotChanged, document.Path)
-		}
-		seen[document.Path] = document
 	}
-	boundaries := make(map[string]Document, len(g.documents)+len(g.documentTasks)+len(seen))
-	for p, f := range g.documents {
-		boundaries[p] = Document{Path: p, Gitlink: f.Gitlink, Symlink: f.Symlink}
-	}
-	for _, task := range g.documentTasks {
-		if !task.failed {
-			boundaries[task.document.Path] = task.document
-		}
-	}
-	for p, d := range seen {
-		boundaries[p] = d
-	}
-	boundaryErr := validateDocumentBoundaries(boundaries)
-	g.mu.RUnlock()
-	if boundaryErr != nil {
-		return nil, boundaryErr
-	}
-
-	tasks := make([]pond.ResultTask[ir.Facts], 0, len(documents))
-	for _, document := range documents {
-		if old, ok := g.documentTasks[document.ID()]; ok && !old.failed {
-			tasks = append(tasks, old.task)
-			continue
-		}
-		if g.asyncPool == nil {
-			g.asyncPool = pond.NewResultPool[ir.Facts](g.opts.Resources.Concurrency, pond.WithQueueSize(2*g.opts.Resources.Concurrency))
-		}
-		if g.pendingWorkers == nil {
-			g.pendingWorkers = &sync.WaitGroup{}
-		}
-		owned := Document{Path: document.Path, Content: bytes.Clone(document.Content), Gitlink: document.Gitlink, Symlink: document.Symlink}
-		workers := g.pendingWorkers
-		workers.Add(1)
-		task := g.asyncPool.SubmitErr(func() (ir.Facts, error) {
-			defer workers.Done()
-			return extract(ctx, owned)
-		})
-		g.documentTasks[owned.ID()] = documentTask{document: owned, ctx: ctx, task: task}
-		g.pending = append(g.pending, owned)
-		tasks = append(tasks, task)
-	}
-	return tasks, nil
+	return &Session{config: config, source: source, catalog: catalog, seen: make(map[string]MaterialKey)}, nil
 }
 
-// A failed parse produces a diagnostic and consumes no admitted source budget.
-// +link=component://docs/ir/README.md#跨进程复用
-func (entry documentTask) collect(parseFailures map[string]error, prepared map[string]ir.Facts) error {
-	facts, err := entry.task.Wait()
-	if err != nil {
-		parseFailures[entry.document.Path] = err
-		return entry.ctx.Err()
-	}
-	prepared[entry.document.Path] = facts
-	return nil
+// Release drops session-owned references. Caller-owned caches and published
+// graphs remain valid. A released session cannot start another analysis.
+func (s *Session) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.config = analysisConfig{}
+	s.source = nil
+	s.catalog = nil
+	s.seen = nil
 }
 
-// A private batch has no exploration readers. Trim the returned value only,
-// leaving the extractor's shared cache available for other analysis levels.
-// +link=component://docs/ir/README.md#事实的生命周期
-func (g *session) extractForBuild(ctx context.Context, doc Document) (ir.Facts, error) {
-	if g.excludedMaterial(doc) != "" || !g.parsesDocument(doc) {
-		return documentFacts(doc), nil
-	}
-	f, err := g.extractor.extract(ctx, extractionInput{document: doc})
-	if err != nil {
-		return ir.Facts{}, err
-	}
-	f.Statements = nil
-	if g.opts.Level == O0 {
-		f.StructuredFlow = nil
-		f.Values = nil
-		f.MemberReceivers = nil
-		f.Predeclared = nil
-	}
-	return f, nil
-}
-
-// stageBatch joins one private batch for Build, Compile or a checkpoint.
-func (g *session) stageBatch(ctx context.Context, documents []Document) error {
-	if _, err := g.submitExtractions(ctx, documents, g.extractForBuild); err != nil {
-		return err
-	}
-	if g.asyncPool == nil {
-		return ctx.Err()
-	}
-	g.asyncPool.StopAndWait()
-	parseFailures := make(map[string]error)
-	prepared := make(map[string]ir.Facts, len(g.pending))
-	for _, doc := range g.pending {
-		if err := g.documentTasks[doc.ID()].collect(parseFailures, prepared); err != nil {
-			return err
-		}
-	}
-	return g.stageDocuments(ctx, g.pending, g.documents, g.failures, 0, parseFailures, prepared)
-}
-
-// buildQueued continuously consumes admitted batches. Parsing remains bounded
-// by one pool; only the coordinator assembles and publishes graph state.
-func (g *session) buildQueued() {
-	for {
-		g.asyncMu.Lock()
-		if len(g.pending) == 0 {
-			// All admitted workers have been joined before their build completes.
-			// Stop the idle pool while admission is locked, then release it.
-			if g.asyncPool != nil {
-				g.asyncPool.StopAndWait()
-				g.asyncPool = nil
-			}
-			g.building = false
-			g.asyncMu.Unlock()
-			return
-		}
-		g.asyncMu.Unlock()
-
-		report, err, works := g.buildAvailable()
-		for _, work := range works {
-			work.report, work.err = cloneReport(report), err
-			close(work.done)
-		}
-	}
-}
-
-// buildAvailable joins the current extraction work and any admissions that
-// arrive while it is running. This coalesces bursts of AddDocument calls
-// without making Wait responsible for triggering or batching graph builds.
-func (g *session) buildAvailable() (BuildReport, error, []*buildWork) {
-	var documents []Document
-	var works []*buildWork
-	parseFailures := make(map[string]error)
-	prepared := make(map[string]ir.Facts)
-	var canceled error
-	var ctx context.Context
-	var cancel context.CancelFunc
-	var stops []func() bool
-	defer func() {
-		for _, stop := range stops {
-			stop()
-		}
-	}()
-
-	for {
-		g.asyncMu.Lock()
-		if len(g.pending) == 0 {
-			g.asyncMu.Unlock()
-			break
-		}
-		batch := g.pending
-		workers := g.pendingWorkers
-		works = append(works, g.pendingWorks...)
-		tasks := make([]documentTask, len(batch))
-		for i, document := range batch {
-			tasks[i] = g.documentTasks[document.ID()]
-		}
-		g.pending, g.pendingWorkers, g.pendingWorks = nil, nil, nil
-		g.asyncMu.Unlock()
-
-		if ctx == nil {
-			// Wait's context is only a wait deadline. Source contexts own
-			// cancellation of the atomic background publication.
-			ctx, cancel = context.WithCancel(context.WithoutCancel(tasks[0].ctx))
-			defer cancel()
-		}
-		for _, entry := range tasks {
-			stops = append(stops, context.AfterFunc(entry.ctx, cancel))
-		}
-		documents = append(documents, batch...)
-		for _, entry := range tasks {
-			if err := entry.collect(parseFailures, prepared); err != nil {
-				canceled = err
-			}
-		}
-		// ResultTask can resolve on cancellation before its parser exits.
-		workers.Wait()
-		// A steady producer must not postpone publication indefinitely.
-		// Never split one AddDocuments admission across publications.
-		if len(documents) >= g.opts.MaxDocuments {
-			break
-		}
-	}
+// Analyze resolves the request against the session snapshot. Only a successful
+// analysis publishes a graph. The session never retains a request's bindings.
+// +link=component://docs/analysis.md#同一快照上的多次请求
+func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, AnalysisReport, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		g.markFailedTasks(documents)
-		return g.Report(), err, works
+		return nil, AnalysisReport{}, err
 	}
-	if canceled != nil {
-		g.markFailedTasks(documents)
-		return g.Report(), canceled, works
+	if s.source == nil {
+		return nil, AnalysisReport{}, errors.New("analysis session released")
 	}
-	report, err := g.addPrepared(ctx, parseFailures, prepared, documents...)
+	config := s.config
+	if req.Level != "" {
+		if err := validateLevel(req.Level); err != nil {
+			return nil, AnalysisReport{}, err
+		}
+		config.opts.Level = req.Level
+	}
+	names, err := s.selectDocuments(ctx, req)
 	if err != nil {
-		g.markFailedTasks(documents)
-		return report, err, works
+		return nil, AnalysisReport{}, err
 	}
-	g.markFailedPaths(parseFailures)
-	return report, nil, works
-}
-
-// Wait waits for graph publication of all documents admitted before the call.
-// Later admissions may share that publication and appear in its report. Wait
-// never starts extraction, assembly or publication; canceling ctx only ends
-// this wait.
-// +spec=`Submission drives graph construction; Wait only waits for its completion`
-func (g *session) Wait(ctx context.Context) (BuildReport, error) {
-	if err := ctx.Err(); err != nil {
-		return g.Report(), err
+	b, err := config.newBatch()
+	if err != nil {
+		return nil, AnalysisReport{}, err
 	}
-	g.asyncMu.Lock()
-	work := g.latestWork
-	g.asyncMu.Unlock()
-	if work == nil {
-		return g.Report(), nil
-	}
-	select {
-	case <-ctx.Done():
-		return g.Report(), ctx.Err()
-	case <-work.done:
+	docs := make([]Document, 0, len(names))
+	var size int64
+	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return g.Report(), err
+			return nil, b.Report(), err
 		}
-		return cloneReport(work.report), work.err
+		doc, err := s.readDocument(ctx, name, config.opts.MaxSourceBytes-size)
+		if err != nil {
+			return nil, b.Report(), err
+		}
+		size += doc.size()
+		docs = append(docs, doc)
 	}
+	return b.analyzeDocuments(ctx, docs)
 }
 
-func (g *session) markFailedTasks(documents []Document) {
-	g.asyncMu.Lock()
-	defer g.asyncMu.Unlock()
-	for _, document := range documents {
-		entry := g.documentTasks[document.ID()]
-		entry.failed = true
-		g.documentTasks[document.ID()] = entry
+// A cached extraction includes the original immutable material. Remember
+// only its key when the cache declines admission.
+func (s *Session) readDocument(ctx context.Context, name string, remaining int64) (Document, error) {
+	key, known := s.seen[name]
+	if known {
+		if f, ok := s.config.opts.ExtractionCache.get(key); ok {
+			d := Document{Path: name, Content: f.Source, Symlink: f.Symlink, Gitlink: f.Gitlink}
+			if d.size() > remaining {
+				return Document{}, fmt.Errorf("%w: %s exceeds source byte limit", ErrBuildBudget, name)
+			}
+			return d, nil
+		}
 	}
-}
 
-func (g *session) markFailedPaths(failures map[string]error) {
-	g.asyncMu.Lock()
-	defer g.asyncMu.Unlock()
-	for path := range failures {
-		id := DocumentID(path)
-		entry := g.documentTasks[id]
-		entry.failed = true
-		g.documentTasks[id] = entry
-	}
-}
-
-// AddDocuments validates a batch before submission and starts background construction.
-func (g *session) AddDocuments(ctx context.Context, documents ...Document) error {
-	_, err := g.enqueueDocuments(ctx, documents...)
-	return err
-}
-
-// factCacheEntry keys extracted facts by content identity, so a cache hit
-// cannot confuse two different sources sharing one logical path.
-type factCacheEntry struct {
-	key   MaterialKey
-	facts ir.Facts
-}
-
-// Extract returns detached source facts for one document without publishing
-// graph state. Results are cached by path and content identity: a later
-// AddDocuments of the same path and content reuses them instead of parsing
-// again, and facts of already loaded documents are projected without parsing.
-// Source documents without a registered adapter yield file-level facts carrying an
-// unsupported_language issue, mirroring how AddDocuments records them.
-// Links yield only their path and target or commit, without attempting language parsing.
-// +spec=`Exploration extraction never reparses identical snapshot content`
-func (g *session) Extract(ctx context.Context, document Document) (Facts, error) {
-	facts, err := g.extract(ctx, document)
+	d, err := s.source.ReadDocument(ctx, name)
 	if err != nil {
-		return Facts{}, err
-	}
-	return projectFacts(facts)
-}
-
-// +spec=Build tasks retain only the frontend IR. Each public Wait projects a fresh, detached view.
-// +link=component://docs/build.md
-func (g *session) extract(ctx context.Context, document Document) (ir.Facts, error) {
-	if err := ctx.Err(); err != nil {
-		return ir.Facts{}, err
-	}
-	if err := document.validate(); err != nil {
-		return ir.Facts{}, err
-	}
-	if g.excludedMaterial(document) != "" {
-		return documentFacts(document), nil
-	}
-	if document.size() > g.opts.MaxDocumentBytes {
-		return ir.Facts{}, fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, document.Path)
-	}
-	if !g.parsesDocument(document) {
-		return documentFacts(document), nil
-	}
-	input := extractionInput{document: document}
-	key := input.Key()
-	g.factCacheMu.Lock()
-	entry, cached := g.factCache[document.Path]
-	g.factCacheMu.Unlock()
-	if cached && entry.key == key {
-		return entry.facts, nil
-	}
-	g.mu.RLock()
-	staged, loaded := g.documents[document.Path]
-	g.mu.RUnlock()
-	if loaded && document.matches(staged) {
-		return staged, nil
-	}
-	facts, err := g.extractor.extract(ctx, input)
-	if err != nil {
-		return ir.Facts{}, err
+		return Document{}, fmt.Errorf("read document %q: %w", name, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return ir.Facts{}, err
+		return Document{}, err
 	}
-	g.factCacheMu.Lock()
-	g.factCache[document.Path] = factCacheEntry{key: key, facts: facts}
-	g.factCacheMu.Unlock()
-	return facts, nil
-}
-
-// cachedFacts returns a cached extraction for identical content and consumes
-// the entry: once staged, the graph's retained facts become the authoritative
-// copy, so the cache stays bounded to explored-but-not-yet-added documents.
-func (g *session) cachedFacts(document Document) (ir.Facts, bool) {
-	g.factCacheMu.Lock()
-	defer g.factCacheMu.Unlock()
-	entry, ok := g.factCache[document.Path]
-	// The path already selected the entry. Compare the owned payload
-	// directly instead of hashing a second time during admission.
-	if !ok || !document.matches(entry.facts) {
-		return ir.Facts{}, false
+	if d.Path != name {
+		return Document{}, fmt.Errorf("%w: requested %q, got %q", ErrSnapshotChanged, name, d.Path)
 	}
-	delete(g.factCache, document.Path)
-	return entry.facts, true
-}
-
-// stageDocuments reserves capacity for each extraction window before starting
-// workers. Failed parses release their reservations before the next window, so
-// parallelism does not change which documents fit the existing source budget.
-// Documents without a registered adapter are staged as file-level facts without
-// parsing; the file still enters the graph and the coverage gap stays visible
-// as an unsupported_language issue on that file.
-// +spec=`Workers own independent extraction results and never mutate graph maps`
-func (g *session) stageDocuments(ctx context.Context, documents []Document, staged map[string]ir.Facts, failures map[string]Diagnostic, total int64, parseFailures map[string]error, prepared map[string]ir.Facts) error {
-	for next := 0; next < len(documents); {
-		batch := make([]Document, 0, min(g.opts.Resources.Concurrency, len(documents)-next))
-		var reserved int64
-		for next < len(documents) && len(batch) < g.opts.Resources.Concurrency {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			document := documents[next]
-			name, data := document.Path, document.Content
-			issue := func(code, message string) {
-				failures[name] = Diagnostic{Code: code, Message: message, Subject: DocumentSubject,
-					Location: emission.Location(frontend.DocumentOnly(name, data).SourceFile(), ir.Span{End: len(data)})}
-			}
-			if !g.allowed(name) {
-				issue("out_of_scope", "file is outside allowed scope")
-				next++
-				continue
-			}
-			if reason := g.excludedMaterial(document); reason != "" {
-				issue("excluded_material", reason)
-				next++
-				continue
-			}
-			if document.size() > g.opts.MaxDocumentBytes {
-				return fmt.Errorf("%w: file %s exceeds byte limit", ErrBuildBudget, name)
-			}
-			if old, exists := staged[name]; exists {
-				if !document.matches(old) {
-					return fmt.Errorf("%w: %s", ErrSnapshotChanged, name)
-				}
-				delete(failures, name)
-				next++
-				continue
-			}
-			if parseErr, failed := parseFailures[name]; failed {
-				issue("parse_error", parseErr.Error())
-				next++
-				continue
-			}
-			var budgetErr error
-			if len(staged)+len(batch) >= g.opts.MaxDocuments {
-				budgetErr = fmt.Errorf("%w: file limit %d", ErrBuildBudget, g.opts.MaxDocuments)
-			} else if document.size() > g.opts.MaxSourceBytes-total-reserved {
-				budgetErr = fmt.Errorf("%w: source byte limit", ErrBuildBudget)
-			}
-			if budgetErr != nil {
-				if len(batch) == 0 {
-					return budgetErr
-				}
-				// Pending parses may fail and free capacity. Finish them before
-				// deciding whether this document exceeds the batch's budget.
-				break
-			}
-			// Extraction results are passed directly across the phase boundary.
-			facts, ok := prepared[name]
-			if !ok {
-				facts, ok = g.cachedFacts(document)
-			} else {
-				g.cachedFacts(document) // Release exploration retention after admission.
-			}
-			if ok {
-				staged[name] = facts
-				total += document.size()
-				next++
-				continue
-			}
-			batch = append(batch, document)
-			reserved += document.size()
-			next++
-		}
-		results := g.extractBatch(ctx, batch)
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		// Merge in input order, independent of worker completion order. Assembly
-		// and cross-document resolution only begin after all windows finish.
-		for i, result := range results {
-			name := batch[i].Path
-			if result.err != nil {
-				failures[name] = Diagnostic{Code: "parse_error", Message: result.err.Error(), Subject: DocumentSubject,
-					Location: emission.Location(frontend.DocumentOnly(name, batch[i].Content).SourceFile(), ir.Span{End: len(batch[i].Content)})}
-				continue
-			}
-			staged[name] = result.facts
-			total += int64(len(result.facts.Source) + len(result.facts.Gitlink) + len(result.facts.Symlink))
-			delete(failures, name)
-		}
+	if err := d.validate(); err != nil {
+		return Document{}, err
 	}
-	return ctx.Err()
-}
-
-type extractionResult struct {
-	facts ir.Facts
-	err   error
-}
-
-func (g *session) extractBatch(ctx context.Context, documents []Document) []extractionResult {
-	results := make([]extractionResult, len(documents))
-	run := func(i int) {
-		if err := ctx.Err(); err != nil {
-			results[i].err = err
-			return
-		}
-		document := documents[i]
-		if !g.parsesDocument(document) {
-			results[i].facts = documentFacts(document)
-			return
-		}
-		results[i].facts, results[i].err = g.extractor.extract(ctx, extractionInput{document: document})
+	if d.size() > s.config.opts.MaxDocumentBytes || d.size() > remaining {
+		return Document{}, fmt.Errorf("%w: %s exceeds source byte limit", ErrBuildBudget, name)
 	}
-	if len(documents) == 1 {
-		run(0)
-		return results
+	current := d.Key()
+	if known && key != current {
+		return Document{}, fmt.Errorf("%w: %s", ErrSnapshotChanged, name)
 	}
-	var workers sync.WaitGroup
-	for i := range documents {
-		workers.Go(func() { run(i) })
-	}
-	// Parsers have individual timeouts. Join workers even on cancellation so no
-	// parser, AST or source copy outlives this extraction window.
-	workers.Wait()
-	return results
-}
-
-// addPrepared publishes one explicit document batch atomically. Successful
-// asynchronous extractions are supplied explicitly; parse failures are
-// supplied separately so the background builder does not retry them.
-func (g *session) addPrepared(ctx context.Context, parseFailures map[string]error, prepared map[string]ir.Facts, documents ...Document) (BuildReport, error) {
-	g.buildMu.Lock()
-	defer g.buildMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return g.Report(), err
-	}
-	for _, document := range documents {
-		if err := document.validate(); err != nil {
-			return g.Report(), err
-		}
-	}
-	staged := make(map[string]ir.Facts, len(g.documents))
-	var total int64
-	for p, f := range g.documents {
-		staged[p] = f
-		total += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
-	}
-	failures := map[string]Diagnostic{}
-	for p, d := range g.failures {
-		failures[p] = d
-	}
-	if err := g.stageDocuments(ctx, documents, staged, failures, total, parseFailures, prepared); err != nil {
-		return g.Report(), err
-	}
-	result, err := g.newEngine(staged, failures).build(ctx)
-	if err != nil {
-		return g.Report(), err
-	}
-	if err := ctx.Err(); err != nil {
-		return g.Report(), err
-	}
-	// Publish only after the complete batch, including all edge properties, exists.
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.documents, g.failures = staged, failures
-	g.sourceBytes = 0
-	for _, f := range staged {
-		g.sourceBytes += int64(len(f.Source) + len(f.Gitlink) + len(f.Symlink))
-	}
-	g.result = result
-	return result.Report(), nil
+	s.seen[name] = current
+	return d, nil
 }

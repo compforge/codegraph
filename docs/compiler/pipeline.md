@@ -189,14 +189,14 @@ debugCtx := codegraph.WithCompilerDebug(ctx, codegraph.CompilerDebug{
     DumpAfter:    "call resolution",
     Path:         "app/use.go",
 })
-graph, report, err := codegraph.Build(debugCtx, snapshot, docs, opts)
+graph, report, err := codegraph.Analyze(debugCtx, snapshot, docs, opts)
 ```
 
 - `VerifyPhases` 在各阶段检查已交付的事实，包括声明身份、绑定与成员选择、依赖发现输入、调用与实参、使用位置和最终导航索引。错误带上阶段名称。
 - `Trace` 为每个 Pass 输出一行，记录阶段、单元、耗时、执行结果和工作量增量。`calls` 统计调用位置，`targets` 统计这些位置的候选目标。阶段验证与快照输出耗时单独排除在 Pass 计时之外。
 - `Dump` 输出阶段结束时的文本快照。`DumpAfter` 精确匹配上表阶段名的小写形式，留空选择所有实际运行的阶段。`Path` 限定事实来源文件，跨文件目标仍保留。可先在 `binding and inference` 查找 `bind` 和 `select`，再在 `call resolution` 对照 `call` 的目标与依据，最后在 `dependency finalization` 核对 `use` 和 `edge`。
 
-三项默认关闭，可独立使用。`Build`、`Compile`、`WriteSemanticCheckpoint` 和 `ResumeSemanticIR` 均读取传入的 context。
+三项默认关闭，可独立使用。`Analyze`、`Compile`、`WriteSemanticCheckpoint` 和 `ResumeSemanticIR` 均读取传入的 context。
 检查点不保存调试设置，恢复时只追踪后续阶段。输出同步写入，写入失败会中止编译。调用方管理 writer 的生命周期与并发访问。
 输出包含文件路径和符号名，分享前请检查内容。可用[语言案例](../verifier/cases.md#运行)直接复现。
 

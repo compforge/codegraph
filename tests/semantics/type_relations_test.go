@@ -20,7 +20,7 @@ func TestExplicitTypeRelations(t *testing.T) {
 		{"main.tsx", "interface Base {}\nclass Box implements Base {}", 0, 1},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, report, err := codegraph.Build(context.Background(), "type-relations", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, report, err := codegraph.Analyze(context.Background(), "type-relations", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,7 +122,7 @@ func TestGoMethodSetCandidates(t *testing.T) {
 
 func checkContracts(t *testing.T, docs []codegraph.Document, want map[string]string) {
 	t.Helper()
-	g, _, err := codegraph.Build(context.Background(), "contracts", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "contracts", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func (Wrong) Get(Other) string {return ""}
 }
 
 func TestGoUnresolvedMethodTypesStaySpeculative(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "unknown", []codegraph.Document{{Path: "a.go", Content: []byte(`package app
+	g, _, err := codegraph.Analyze(context.Background(), "unknown", []codegraph.Document{{Path: "a.go", Content: []byte(`package app
 type Sink interface { Write(Missing) }
 type T struct{}
 func (T) Write(Missing) {}
@@ -286,7 +286,7 @@ func TestTypeRelationsGenericsNamespaceAndShadowing(t *testing.T) {
 			if tc.dependency != "" {
 				docs = append(docs, codegraph.Document{Path: dep, Content: []byte(tc.dependency)})
 			}
-			g, report, err := codegraph.Build(context.Background(), "types", docs, codegraph.Options{})
+			g, report, err := codegraph.Analyze(context.Background(), "types", docs, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -323,7 +323,7 @@ func TestTypeRelationBudgetRollback(t *testing.T) {
 }
 
 func TestNestedTypeRelationOwner(t *testing.T) {
-	g, report, err := codegraph.Build(context.Background(), "nested", []codegraph.Document{{Path: "main.py", Content: []byte("class Outer:\n    class Base: pass\n    class Child(Base): pass\n")}}, codegraph.Options{})
+	g, report, err := codegraph.Analyze(context.Background(), "nested", []codegraph.Document{{Path: "main.py", Content: []byte("class Outer:\n    class Base: pass\n    class Child(Base): pass\n")}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,7 +466,7 @@ func TestTypeScriptContractSupplement(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(b.Result(), true)
-		fresh, _, err := codegraph.Build(t.Context(), "contracts", append(docs, row), opts)
+		fresh, _, err := codegraph.Analyze(t.Context(), "contracts", append(docs, row), opts)
 		if err != nil {
 			t.Fatal(err)
 		}

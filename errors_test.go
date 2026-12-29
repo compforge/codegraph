@@ -10,7 +10,7 @@ import (
 func TestDirectoryBuildBudgetError(t *testing.T) {
 	ctx := context.Background()
 	doc := Document{Path: "a/b/data.txt", Content: []byte("data")}
-	full, report, err := Build(ctx, "directory-budget", []Document{doc}, Options{})
+	full, report, err := Analyze(ctx, "directory-budget", []Document{doc}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +18,7 @@ func TestDirectoryBuildBudgetError(t *testing.T) {
 	for _, edge := range full.Relations() {
 		evidence += len(edge.Evidence)
 	}
-	if _, _, err := Build(ctx, "directory-budget", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
+	if _, _, err := Analyze(ctx, "directory-budget", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
 		t.Fatal("exact directory budget rejected", err)
 	}
 	for _, tc := range []struct {
@@ -31,7 +31,7 @@ func TestDirectoryBuildBudgetError(t *testing.T) {
 		{"MaxEvidence", evidence - 1, Options{Resources: ResourcePolicy{MaxEvidence: evidence - 1}}},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {
-			b, err := NewBuilder("directory-budget", tc.opts)
+			b, err := NewBatch("directory-budget", tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}

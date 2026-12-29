@@ -252,7 +252,7 @@ func corpusOptions(module string) cg.Options {
 
 func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string, docs []cg.Document, entries map[string]workspaceEntry) (observed, *evaluation, *projectionReport, error) {
 	opts := corpusOptions(o.Module)
-	b, err := cg.NewBuilder(snapshot, opts)
+	b, err := cg.NewBatch(snapshot, opts)
 	if err != nil {
 		return observed{}, nil, nil, err
 	}
@@ -275,7 +275,7 @@ func observeRepository(ctx context.Context, o *oracle.Snapshot, snapshot string,
 }
 
 func observe(ctx context.Context, module, snapshot string, docs []cg.Document) (observed, error) {
-	builder, err := cg.NewBuilder(snapshot, corpusOptions(module))
+	builder, err := cg.NewBatch(snapshot, corpusOptions(module))
 	if err != nil {
 		return observed{}, err
 	}

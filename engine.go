@@ -15,7 +15,7 @@ import (
 
 // engine coordinates one admitted snapshot. It prepares the frontend,
 // hands IR and extensions to the compiler, and selects graph publication
-// for Build. Compile and checkpoint writers stop before the backend.
+// for Analyze. Compile and checkpoint writers stop before the backend.
 // +spec=Failure or cancellation discards this attempt without changing the last Graph.
 // +link=component://docs/engine.md
 type engine struct {
@@ -40,7 +40,7 @@ type pendingAnalysis struct {
 }
 
 func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
-	report := BuildReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
+	report := AnalysisReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
 	plan := pipeline.Plan(e.opts.Level)
 	report.Analysis.Level = e.opts.Level
 	if !plan.StructureOnly {
@@ -73,7 +73,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 		failures[name] = d
 		report.Diagnostics = append(report.Diagnostics, d)
 	}
-	scope := ir.NewBuildScope(e.files)
+	scope := ir.NewAnalysisScope(e.files)
 	scope.Resolution = e.resolution.WithGoModule(e.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	pipeline.ObserveStage(ctx, "extraction")
@@ -196,7 +196,7 @@ func analysisError(err error, evidence int) error {
 	return err
 }
 
-func (o Options) publicationInput(report BuildReport) publicationInput {
+func (o Options) publicationInput(report AnalysisReport) publicationInput {
 	return publicationInput{
 		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Resources.Analysis.SelectionSteps,
 		MaxNodes: o.Resources.MaxNodes, MaxRelations: o.Resources.MaxRelations, MaxEvidence: o.Resources.MaxEvidence,
@@ -243,7 +243,7 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 	return g, nil
 }
 
-func (b *Builder) newEngine(files map[string]ir.Facts, failures map[string]Diagnostic) *engine {
+func (b *Batch) newEngine(files map[string]ir.Facts, failures map[string]Diagnostic) *engine {
 	files, excluded := b.admittedFiles(files)
 	e := engine{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
 	published := b.Result()
@@ -254,7 +254,7 @@ func (b *Builder) newEngine(files map[string]ir.Facts, failures map[string]Diagn
 	return &e
 }
 
-func (e *engine) build(ctx context.Context) (*Graph, error) {
+func (e *engine) analyze(ctx context.Context) (*Graph, error) {
 	pending, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -274,7 +274,7 @@ func (e *engine) build(ctx context.Context) (*Graph, error) {
 
 // +spec=Only counts from the last successful publication size fresh storage.
 // Leave modest room for a small addition without reserving the entire budget.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/analysis.md#构建预算
 func rebuildCapacity(previous, limit int) int {
 	if previous == 0 {
 		return 0

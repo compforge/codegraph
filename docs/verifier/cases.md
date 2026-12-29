@@ -50,7 +50,7 @@ Go 测试按所属包编译。纯测试文件按顶层测试名运行，RepoCLI 
 一组正反例既能防止漏报，也能防止规则放宽后误连。设计依据见 [Compiler 的能力积累](../compiler/README.md#分析能力如何演进)。
 
 1. 在 `tests/cases/testdata/<language>/<feature>/<case>/` 建目录。语言使用 `go`、`python`、`javascript` 或 `typescript`，TSX 放在 `typescript` 下。
-2. 写能复现行为的最小源码项目。除了根目录的 `case.toml` 和已启用的 `oracle/` 配置，所有普通文件都以相对路径送入 `Build`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
+2. 写能复现行为的最小源码项目。除了根目录的 `case.toml` 和已启用的 `oracle/` 配置，所有普通文件都以相对路径送入 `Analyze`，包括 `go.mod` 等清单。保留语法错误用例的原始内容，避免加入生成物和缓存。
 3. 写明 `description` 和至少一项断言。用 `make test-cases CASE=…` 验证。目录自动发现，未知字段会报错。
 
 例如，[Python 多继承](../../tests/cases/testdata/python/calls/multiple-bases/)要求调用保留两个独立来源。
@@ -127,7 +127,7 @@ make test-case-oracles CASE=go/calls/method-values
 
 每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
 Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。这是构建一致性检查，独立参照才负责
-语义正确性。失败重试、取消、预算及跨快照拒绝由根包的 Extractor、Session、Builder 契约测试覆盖。
+语义正确性。失败重试、取消、预算及跨快照拒绝由根包的 Extractor、Session、Batch 契约测试覆盖。
 
 `contracts=passed` 表示组织、绑定和构建行为符合场景契约，不表示每个静态目标都已解析。
 Go 场景要求结构体的提升方法命中原声明。JS 和 TS 场景要求 `fn: () => run()` 中的 `run()` 命中导入的函数。

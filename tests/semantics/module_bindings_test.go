@@ -25,7 +25,7 @@ func TestModuleSymbolBindings(t *testing.T) {
 		{"py_namespace", "app.py", "import lib as helper\ndef entry():\n    return helper.work()\n", "lib.py", "def work():\n    pass\n", codegraph.Constrained},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "bindings", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "bindings", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +52,7 @@ func TestModuleReExportChains(t *testing.T) {
 		"export * from './middle';",
 	} {
 		t.Run(forward, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "reexport", []codegraph.Document{
+			g, _, err := codegraph.Analyze(context.Background(), "reexport", []codegraph.Document{
 				{Path: "app.ts", Content: []byte("import {publicWork as run} from './barrel'; export function entry(){ return run(); }")},
 				{Path: "barrel.ts", Content: []byte(forward)},
 				{Path: "middle.ts", Content: []byte("export {work as publicWork} from './lib';")},
@@ -77,7 +77,7 @@ func TestModuleBindingShadowingAndVisibility(t *testing.T) {
 		{"app.ts", "import {work} from './lib'; function entry(){ work(); }", "lib.ts", "function work() {}"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "shadow", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "shadow", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}, {Path: tc.libPath, Content: []byte(tc.lib)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func TestModuleBindingCandidatesCyclesAndIncremental(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	_, report, err = codegraph.Build(ctx, "cycle", []codegraph.Document{
+	_, report, err = codegraph.Analyze(ctx, "cycle", []codegraph.Document{
 		{Path: "app.ts", Content: []byte("import {work} from './a'; function entry(){ work(); }")},
 		{Path: "a.ts", Content: []byte("export {work} from './b';")},
 		{Path: "b.ts", Content: []byte("export {work} from './a';")},
@@ -120,7 +120,7 @@ func TestModuleBindingCandidatesCyclesAndIncremental(t *testing.T) {
 	if err != nil || !hasDiagnostic(report, "unresolved_import_binding") {
 		t.Fatal(report, err)
 	}
-	limited, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 4}})
+	limited, err := codegraph.NewBatch("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 4}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestModuleBindingCandidatesCyclesAndIncremental(t *testing.T) {
 
 func TestImportBindingFactsDetached(t *testing.T) {
 	ctx := context.Background()
-	g, err := codegraph.NewBuilder("facts", codegraph.Options{})
+	g, err := codegraph.NewBatch("facts", codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestImportBindingFactsDetached(t *testing.T) {
 }
 
 func TestExplicitExportOverridesStarAndPreservesNamespace(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "override", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "override", []codegraph.Document{
 		{Path: "app.ts", Content: []byte("import * as api from './barrel'; function entry(){ api.work(); }")},
 		{Path: "barrel.ts", Content: []byte("export * from './lib'; export function work() {}")},
 		{Path: "lib.ts", Content: []byte("export function work() {}")},
@@ -180,7 +180,7 @@ func TestExplicitExportOverridesStarAndPreservesNamespace(t *testing.T) {
 }
 
 func TestPythonConstrainedImportAndReExport(t *testing.T) {
-	g, _, err := codegraph.Build(context.Background(), "python", []codegraph.Document{
+	g, _, err := codegraph.Analyze(context.Background(), "python", []codegraph.Document{
 		{Path: "pkg/app.py", Content: []byte("def entry():\n    from .barrel import public as run\n    return run()\ndef unrelated():\n    return run()\n")},
 		{Path: "pkg/barrel.py", Content: []byte("from .lib import work as public\n")},
 		{Path: "pkg/lib.py", Content: []byte("def work():\n    pass\n")},
@@ -200,7 +200,7 @@ func TestPythonConstrainedImportAndReExport(t *testing.T) {
 
 func TestStarDoesNotForwardDefaultOrNamespaceMembers(t *testing.T) {
 	for _, forward := range []string{"export * from './lib';", "export * as api from './lib';"} {
-		g, report, err := codegraph.Build(context.Background(), "limits", []codegraph.Document{
+		g, report, err := codegraph.Analyze(context.Background(), "limits", []codegraph.Document{
 			{Path: "app.ts", Content: []byte("import run from './barrel'; import {work} from './barrel'; function entry(){ run(); work(); }")},
 			{Path: "barrel.ts", Content: []byte(forward)},
 			{Path: "lib.ts", Content: []byte("export default function defaultWork() {} export function work() {}")},
@@ -240,7 +240,7 @@ func TestDirectoryIndexImports(t *testing.T) {
 					docs = append(docs, codegraph.Document{Path: name, Content: []byte("export function work(){}")})
 				}
 			}
-			g, _, err := codegraph.Build(t.Context(), "directory-import", docs, codegraph.Options{})
+			g, _, err := codegraph.Analyze(t.Context(), "directory-import", docs, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -262,7 +262,7 @@ func TestDirectoryIndexImports(t *testing.T) {
 func TestInlineTypeImport(t *testing.T) {
 	for _, ext := range []string{".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "inline", []codegraph.Document{
+			g, _, err := codegraph.Analyze(context.Background(), "inline", []codegraph.Document{
 				{Path: "app/use" + ext, Content: []byte(`
 					import type {Profile} from "../other";
 					export function run<Profile>(p?: import("../lib").Profile) {}
@@ -326,7 +326,7 @@ func TestDynamicImportBindings(t *testing.T) {
 }`
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
 		t.Run(ext, func(t *testing.T) {
-			g, report, err := codegraph.Build(t.Context(), "dynamic", []codegraph.Document{
+			g, report, err := codegraph.Analyze(t.Context(), "dynamic", []codegraph.Document{
 				{Path: "use" + ext, Content: []byte(source)},
 				{Path: "index.js", Content: []byte(`export { begin as start } from "./impl"`)},
 				{Path: "impl.js", Content: []byte(`export function begin() {}`)},
@@ -382,7 +382,7 @@ export async function run(path, key) {
 		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 			t.Run(ext+"/"+string(level), func(t *testing.T) {
 				file := "use" + ext
-				g, _, err := codegraph.Build(t.Context(), "awaited", []codegraph.Document{
+				g, _, err := codegraph.Analyze(t.Context(), "awaited", []codegraph.Document{
 					{Path: file, Content: []byte(source)},
 					{Path: "api.js", Content: []byte(`export { begin as start, label } from "./lib"`)},
 					{Path: "lib.js", Content: []byte(`export function begin() {} export const label = "ok"`)},
@@ -420,7 +420,7 @@ export async function run(path, key) {
 // +case=Type-only exports cannot be read or invoked on a runtime namespace.
 // +link=component://docs/frontend/javascript.md#模块绑定
 func TestAwaitedImportTypeOnly(t *testing.T) {
-	g, _, err := codegraph.Build(t.Context(), "awaited", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "awaited", []codegraph.Document{
 		{Path: "lib.ts", Content: []byte(`export function start() {}`)},
 		{Path: "api.ts", Content: []byte(`export type { start } from "./lib"; export interface Token {}`)},
 		{Path: "use.ts", Content: []byte(`export async function run() {
@@ -456,7 +456,7 @@ async function other(Promise) {
     const [mod] = await Promise.all([import("./lib")])
     const { start } = mod
 }`
-	g, _, err := codegraph.Build(t.Context(), "dynamic", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "dynamic", []codegraph.Document{
 		{Path: "use.ts", Content: []byte(source)},
 		{Path: "lib.ts", Content: []byte("export function start() {}")},
 	}, codegraph.Options{})
@@ -482,7 +482,7 @@ async function other(Promise) {
 // +case=A value and a type can share a public spelling through a cyclic barrel.
 // +link=component://docs/compiler/README.md
 func TestExportSpacesAcrossCycle(t *testing.T) {
-	g, _, err := codegraph.Build(t.Context(), "exports", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "exports", []codegraph.Document{
 		{Path: "app.ts", Content: []byte("import {load} from './a'; export function run(arg:load){load().save(); return arg.title}")},
 		{Path: "a.ts", Content: []byte("export * from './b'; export * from './model'")},
 		{Path: "b.ts", Content: []byte("export * from './a'; export * from './model'")},
@@ -510,7 +510,7 @@ func TestExportSpacesAcrossCycle(t *testing.T) {
 // +link=component://docs/compiler/README.md
 func TestImportedTypeQuery(t *testing.T) {
 	const src = "import type {load} from './lib'; export type Args = Parameters<typeof load>; export function bad(){ load() }"
-	g, _, err := codegraph.Build(t.Context(), "type-query", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "type-query", []codegraph.Document{
 		{Path: "lib.ts", Content: []byte("export interface load { id:string } export function load(id:string){}")},
 		{Path: "app.ts", Content: []byte(src)},
 	}, codegraph.Options{})
@@ -541,7 +541,7 @@ func TestImportedTypeQuery(t *testing.T) {
 
 // +case=Python module variables remain valid annotation targets through a re-export.
 func TestPythonAnnotationViaReExport(t *testing.T) {
-	g, _, err := codegraph.Build(t.Context(), "annotation", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "annotation", []codegraph.Document{
 		{Path: "pkg/model.py", Content: []byte("from typing import TypeVar\nT = TypeVar('T')\n")},
 		{Path: "pkg/bridge.py", Content: []byte("from .model import T as Item\n")},
 		{Path: "pkg/app.py", Content: []byte("from .bridge import Item\ndef use(value: Item):\n    return value\n")},
@@ -566,7 +566,7 @@ func TestPythonAnnotationViaReExport(t *testing.T) {
 func TestSDKTypeOnlyBarrel(t *testing.T) {
 	const barrel = `// α🙂
 export type /* forward */ * from './model';`
-	g, _, err := codegraph.Build(t.Context(), "barrel", []codegraph.Document{
+	g, _, err := codegraph.Analyze(t.Context(), "barrel", []codegraph.Document{
 		{Path: "lib/model.ts", Content: []byte("export interface Item {} export function load() {}")},
 		{Path: "lib/index.ts", Content: []byte(barrel)},
 		{Path: "app/use.ts", Content: []byte("import {Item,load} from '../lib'; export function run(x: Item){load()}")},
@@ -617,7 +617,7 @@ export function invalid() { return lib.reader.open() }`
 		{Path: "app.ts", Content: []byte(use)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "query", docs, codegraph.Options{Level: level})
+		g, _, err := codegraph.Analyze(t.Context(), "query", docs, codegraph.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,14 +11,14 @@ import (
 
 type Registry func(string) adapters.Adapter
 
-func Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+func Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 	return Registry(Lookup).Prepare(scope, plan)
 }
 
 // +spec=Group dialects once. Apply every project configuration before
 // preparing any binding environment, independently of unit name order.
 // +link=component://docs/frontend/README.md
-func (lookup Registry) Prepare(scope ir.BuildScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
+func (lookup Registry) Prepare(scope ir.AnalysisScope, plan ir.AnalysisPlan) (extension.Input, []ir.Gap) {
 	groups := map[string][]string{}
 	// Resolve each dialect and its compiler once for this snapshot.
 	adaptersByName := map[string]adapters.Adapter{}

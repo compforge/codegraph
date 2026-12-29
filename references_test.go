@@ -30,7 +30,7 @@ func TestSourceUsesSurviveMissingTargets(t *testing.T) {
 		{"app.tsx", "function entry(){ remote.Work(); remote.Work(); }"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, report, err := Build(context.Background(), "partial", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, report, err := Analyze(context.Background(), "partial", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestSourceUsesSurviveMissingTargets(t *testing.T) {
 }
 
 func TestSourceUseOwnershipAndBindingEvidence(t *testing.T) {
-	g, _, err := Build(context.Background(), "uses", []Document{
+	g, _, err := Analyze(context.Background(), "uses", []Document{
 		{Path: "a.go", Content: []byte("package p\ntype Box struct{}\nfunc (Box) Run(){}\nfunc target(){}\nfunc entry(b Box){ target(); b.Run() }")},
 		{Path: "a.py", Content: []byte("def target():\n    pass\ndef outer():\n    def inner():\n        target()\n    return inner\ntarget()\n")},
 		{Path: "a.ts", Content: []byte("class Box { run() {} }; function entry(x: any) { x.run(); }")},
@@ -172,7 +172,7 @@ func TestSourceUseOwnershipAndBindingEvidence(t *testing.T) {
 // +case=Adding documents updates previous target sets and confidence without changing source-use identity or previous publications.
 func TestSourceUsesRebindOnAddedDocuments(t *testing.T) {
 	ctx := context.Background()
-	b, err := NewBuilder("snapshot", Options{})
+	b, err := NewBatch("snapshot", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestSourceUsesRebindOnAddedDocuments(t *testing.T) {
 		t.Fatal("supplementation mutated old publications")
 	}
 	// Material order and duplicate submission cannot alter published facts.
-	reverse, _, err := Build(ctx, "snapshot", []Document{
+	reverse, _, err := Analyze(ctx, "snapshot", []Document{
 		{Path: "other.go", Content: []byte("package p\nfunc Work(){}")},
 		{Path: "work.go", Content: []byte("package p\nfunc Work(){}")},
 		{Path: "entry.go", Content: []byte("package p\nfunc entry(){ Work() }")},
@@ -252,7 +252,7 @@ func TestSourceUseBudgetsPreservePublication(t *testing.T) {
 		{Path: "base.go", Content: []byte("package p\nfunc target(){}")},
 		{Path: "entry.go", Content: []byte("package p\nfunc entry(){ target(); missing() }")},
 	}
-	complete, report, err := Build(ctx, "snapshot", docs, Options{})
+	complete, report, err := Analyze(ctx, "snapshot", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestSourceUseBudgetsPreservePublication(t *testing.T) {
 		evidence += len(r.Evidence)
 	}
 	// Exactly filling every budget succeeds; only the next addition fails.
-	if _, _, err := Build(ctx, "snapshot", docs, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
+	if _, _, err := Analyze(ctx, "snapshot", docs, Options{Resources: ResourcePolicy{MaxNodes: report.Nodes, MaxRelations: report.Relations, MaxEvidence: evidence}}); err != nil {
 		t.Fatal("exact budget rejected", err)
 	}
 	for name, opts := range map[string]Options{
@@ -270,7 +270,7 @@ func TestSourceUseBudgetsPreservePublication(t *testing.T) {
 		"evidence":  {Resources: ResourcePolicy{MaxEvidence: evidence - 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			b, err := NewBuilder("snapshot", opts)
+			b, err := NewBatch("snapshot", opts)
 			if err != nil {
 				t.Fatal(err)
 			}

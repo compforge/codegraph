@@ -33,7 +33,7 @@ type Items []Item
 var defaults = &Item{}
 var active *Item`)}}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "values", docs, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "values", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ function shadow(load:any,item=load()){item.save()}`
 	for _, ext := range []string{"ts", "tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			path := "app." + ext
-			g, _, err := cg.Build(t.Context(), "params", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
+			g, _, err := cg.Analyze(t.Context(), "params", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}

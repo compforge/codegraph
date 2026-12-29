@@ -9,7 +9,7 @@ import (
 // +case=Only the callee binding can distinguish a Go conversion from a nested call or a shadowing callback.
 // +link=component://docs/frontend/go.md#语言能力与限制
 func TestGoConversionTargets(t *testing.T) {
-	g, r, err := codegraph.Build(t.Context(), "conversions", []codegraph.Document{
+	g, r, err := codegraph.Analyze(t.Context(), "conversions", []codegraph.Document{
 		{Path: "go.mod", Content: []byte("module example.org/app\n")},
 		{Path: "model/id.go", Content: []byte("package model\ntype ID string")},
 		{Path: "types.go", Content: []byte("package app\ntype Alias = string\ntype List[T any] []T")},
@@ -70,7 +70,7 @@ func TestGoRejectedConversionReceiver(t *testing.T) {
 import "example.org/id"
 func Invalid(){ id.Label(true).Good() }`)},
 	}
-	g, _, err := codegraph.Build(t.Context(), "invalid-conversion", docs, codegraph.Options{ModulePath: "example.org"})
+	g, _, err := codegraph.Analyze(t.Context(), "invalid-conversion", docs, codegraph.Options{ModulePath: "example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestGoSDKApplicationKinds(t *testing.T) {
  `)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "kinds", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+		g, _, err := codegraph.Analyze(t.Context(), "kinds", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -39,7 +39,7 @@ const first, second = 1, 2
 func use() int { return first + second }`, codegraph.Constant, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "multi-name", []codegraph.Document{{Path: "app.go", Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "multi-name", []codegraph.Document{{Path: "app.go", Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +86,7 @@ func use() {
 }
 func parameter(first string) { _ = first }
 `
-	g, _, err := codegraph.Build(context.Background(), "shadowing", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "shadowing", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

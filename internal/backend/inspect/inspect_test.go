@@ -63,7 +63,7 @@ func TestAtCoincidentUses(t *testing.T) {
 	f := ir.Facts{Path: path, Source: []byte("load()"), ResourceReferences: []ir.ResourceReference{
 		{Name: "first", Span: span}, {Name: "second", Span: span}, {Name: "third", Span: span},
 	}}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{path: f}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{path: f}), ir.Limits{})
 	for i, code := range []string{"resource_not_loaded", "unresolved_resource", ""} {
 		u := ir.Use{UseSite: ir.UseSite{Form: pkg.UsesResource, Ordinal: i, Owner: -1}}
 		if code != "" {

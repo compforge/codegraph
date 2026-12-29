@@ -277,18 +277,18 @@ type Marker struct {
 	Location Location   `json:"location"`
 }
 
-// BuildReport describes the published graph and its local information gaps.
-// Build/Wait errors describe execution failures; diagnostics do not invalidate
+// AnalysisReport describes the published graph and its local information gaps.
+// Analyze/Wait errors describe execution failures; diagnostics do not invalidate
 // unrelated graph facts or prescribe a consumer's fallback policy.
 // +spec=`Candidate relations and local gaps remain usable analysis results`
-type BuildReport struct {
+type AnalysisReport struct {
 	Snapshot         string          `json:"snapshot"`
 	Documents        []string        `json:"documents"`
 	Diagnostics      []Diagnostic    `json:"diagnostics"`
 	Remarks          AnalysisRemarks `json:"remarks"`
 	Nodes, Relations int
 	Materials        MaterialReport    `json:"materials"`
-	Analysis         AnalysisReport    `json:"analysis"`
+	Analysis         CompilerReport    `json:"analysis"`
 	Selection        SelectionReport   `json:"selection"`
 	Publication      PublicationReport `json:"publication"`
 }
@@ -312,7 +312,7 @@ const (
 	O2 AnalysisLevel = "O2"
 )
 
-type AnalysisReport struct {
+type CompilerReport struct {
 	// OmittedMemberReads counts selectors that did not seed standalone
 	// inference after name binding. They can still supply other operands.
 	OmittedMemberReads int

@@ -131,7 +131,7 @@ func TestExtendAndSnapshotIdentity(t *testing.T) {
 	if !reflect.DeepEqual(nodes, g.Result().Nodes()) {
 		t.Fatal("failed batch changed graph")
 	}
-	fresh, _, err := Build(ctx, "rev-B", documents(source, "main.go"), Options{})
+	fresh, _, err := Analyze(ctx, "rev-B", documents(source, "main.go"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestExpansionAndScope(t *testing.T) {
 		{"local", nil, 3, true}, {"restricted", []string{"main.go", "helper.go"}, 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, r, err := Build(context.Background(), "rev", documents(fixture(), "main.go", "helper.go", "lib/work.go"), Options{ModulePath: "example.org/demo", Scope: tc.scope})
+			g, r, err := Analyze(context.Background(), "rev", documents(fixture(), "main.go", "helper.go", "lib/work.go"), Options{ModulePath: "example.org/demo", Scope: tc.scope})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +178,7 @@ func TestBuildFailuresAndBudget(t *testing.T) {
 	if _, err := g.addDocumentsSync(ctx, Document{Path: "../outside.go", Content: []byte("package p")}); err == nil {
 		t.Fatal("path traversal accepted")
 	}
-	g2, err := NewBuilder("rev", Options{MaxDocuments: 1})
+	g2, err := NewBatch("rev", Options{MaxDocuments: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestBuildFailuresAndBudget(t *testing.T) {
 
 func TestShadowingAndAmbiguity(t *testing.T) {
 	source := fstest.MapFS{"a.go": {Data: []byte("package p\nfunc Target(){}\nfunc Entry(Target func()){Target()}\nfunc Invoke(){Dup()}\nfunc Dup(){}")}, "b.go": {Data: []byte("package p\nfunc Dup(){}")}}
-	g, r, err := Build(context.Background(), "rev", documents(source, "a.go", "b.go"), Options{})
+	g, r, err := Analyze(context.Background(), "rev", documents(source, "a.go", "b.go"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,13 +281,13 @@ func TestConcurrentReadersAndExtension(t *testing.T) {
 }
 
 func TestOptions(t *testing.T) {
-	if _, err := NewBuilder("", Options{}); err == nil {
+	if _, err := NewBatch("", Options{}); err == nil {
 		t.Fatal("empty snapshot accepted")
 	}
-	if _, err := NewBuilder("x", Options{MaxDocuments: -1}); err == nil {
+	if _, err := NewBatch("x", Options{MaxDocuments: -1}); err == nil {
 		t.Fatal("negative limit accepted")
 	}
-	if _, err := NewBuilder("x", Options{Scope: []string{"../"}}); err == nil {
+	if _, err := NewBatch("x", Options{Scope: []string{"../"}}); err == nil {
 		t.Fatal("invalid scope accepted")
 	}
 	if !fs.ValidPath("main.go") || !strings.HasPrefix(DocumentID("main.go"), "document:") {
@@ -304,7 +304,7 @@ func TestAllBuildBudgetsRollback(t *testing.T) {
 	for _, opts := range []Options{
 		{MaxDocumentBytes: 10}, {MaxSourceBytes: 10}, {Resources: ResourcePolicy{MaxNodes: 1}}, {Resources: ResourcePolicy{MaxRelations: 1}},
 	} {
-		g, err := NewBuilder("rev", opts)
+		g, err := NewBatch("rev", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +326,7 @@ func (b *Box[T]) Run(){ Work[int]() }
 func Work[T any](){}
 func Entry(){ callback:=func(){ Work[int]() }; callback() }
 `)}}
-	g, r, err := Build(context.Background(), "rev", documents(source, "source.go"), Options{})
+	g, r, err := Analyze(context.Background(), "rev", documents(source, "source.go"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func run() {
 	withCallback(func() { inspect(); withCallback(func() { inspect() }) })
 	withCallback(func() { inspect() })
 }`)}}
-	g, report, err := Build(context.Background(), "rev", documents(source, "app.go"), Options{Admission: AnalysisAdmission()})
+	g, report, err := Analyze(context.Background(), "rev", documents(source, "app.go"), Options{Admission: AnalysisAdmission()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ type Box struct{}
 func (b Box) Run() { Work(); Work() }
 func Work() {}
 `)}}
-	g, report, err := Build(context.Background(), "rev", documents(source, "main.go"), Options{})
+	g, report, err := Analyze(context.Background(), "rev", documents(source, "main.go"), Options{})
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(report, err)
 	}
@@ -432,7 +432,7 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 	loc := Location{Path: "a.go", Line: 1, Column: 1}
 	nodes := map[string]Node{"a": {ID: "a", Kind: Function, Name: "entry", Location: &loc}, "b": {ID: "b", Kind: Function, Name: "target", Location: &loc}}
 	relations := map[string]Relation{"r": {ID: "r", Source: "a", Target: "b", Kind: Calls, Confidence: Exact, Evidence: []Evidence{{Basis: "call", Confidence: Exact}}, Location: loc}}
-	g := newGraphFixture("proofs", nodes, relations, BuildReport{Snapshot: "proofs"}, graphstore.Limits{Rows: 100, Bytes: 1 << 20, Hops: 8}, time.Second)
+	g := newGraphFixture("proofs", nodes, relations, AnalysisReport{Snapshot: "proofs"}, graphstore.Limits{Rows: 100, Bytes: 1 << 20, Hops: 8}, time.Second)
 	var err error
 	var original Relation
 	for _, r := range g.Relations() {
@@ -496,7 +496,7 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 // Typed navigation never needs the query index. A canceled first query must
 // leave index construction retryable for later, concurrent readers.
 func TestSnapshotLazyQueryIndex(t *testing.T) {
-	g := newGraphFixture("lazy", map[string]Node{"a": {ID: "a", Kind: Function, Name: "A", QualifiedName: "A", Location: &Location{Path: "a.go"}}}, nil, BuildReport{Snapshot: "lazy"}, graphstore.Limits{Rows: 10, Bytes: 1 << 20, Hops: 8}, time.Second)
+	g := newGraphFixture("lazy", map[string]Node{"a": {ID: "a", Kind: Function, Name: "A", QualifiedName: "A", Location: &Location{Path: "a.go"}}}, nil, AnalysisReport{Snapshot: "lazy"}, graphstore.Limits{Rows: 10, Bytes: 1 << 20, Hops: 8}, time.Second)
 	if len(g.Nodes()) != 1 || len(g.Find("a.go", Function, "A")) != 1 || g.store != nil {
 		t.Fatal("typed navigation allocated query storage")
 	}
@@ -525,7 +525,7 @@ func fixtureEdge(r Relation) *emission.Edge {
 	return &emission.Edge{Source: r.Source, Target: r.Target, Kind: r.Kind, Confidence: r.Confidence, Evidence: r.Evidence, Location: &r.Location}
 }
 
-func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report BuildReport, limits graphstore.Limits, timeout time.Duration) *Graph {
+func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report AnalysisReport, limits graphstore.Limits, timeout time.Duration) *Graph {
 	edges := emission.EdgeTable{}
 	for id, r := range relations {
 		edges[id] = fixtureEdge(r)

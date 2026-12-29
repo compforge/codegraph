@@ -20,7 +20,7 @@ func TestLexicalControlBoundaries(t *testing.T) {
 		{"destructure", "function work(){} function entry({work}:any){work();}", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), tc.name, []codegraph.Document{{Path: "a.ts", Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), tc.name, []codegraph.Document{{Path: "a.ts", Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +38,7 @@ func TestLexicalControlBoundaries(t *testing.T) {
 }
 func TestReceiverHintsFollowVisibleBinding(t *testing.T) {
 	source := "class A{run(){}} class B{run(){}} function entry(){let x=new A(); {let x=new B(); x.run();} x.run();}"
-	g, _, err := codegraph.Build(context.Background(), "receiver", []codegraph.Document{{Path: "a.ts", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "receiver", []codegraph.Document{{Path: "a.ts", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestReceiverHintsFollowVisibleBinding(t *testing.T) {
 
 func TestDestructuringPropertyDoesNotBindLocalName(t *testing.T) {
 	source := "function entry(input:any){const {target:local}=input; const target=1;return target}"
-	g, _, err := codegraph.Build(context.Background(), "pattern", []codegraph.Document{{Path: "a.ts", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "pattern", []codegraph.Document{{Path: "a.ts", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestTypeScriptIndexParameterScope(t *testing.T) {
 	const src = `export interface Table { [key: string]: number }
 export function read(key: string, table: Table) { return table[key] }`
 	for _, file := range []string{"app.ts", "app.tsx"} {
-		g, r, err := codegraph.Build(t.Context(), "index", []codegraph.Document{{Path: file, Content: []byte(src)}}, codegraph.Options{Level: codegraph.O2, Admission: codegraph.AnalysisAdmission()})
+		g, r, err := codegraph.Analyze(t.Context(), "index", []codegraph.Document{{Path: file, Content: []byte(src)}}, codegraph.Options{Level: codegraph.O2, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

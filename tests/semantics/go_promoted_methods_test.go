@@ -76,7 +76,7 @@ func TestGoPromotedMethods(t *testing.T) {
   ` + tc.expr + `
  }
  `
-			g, report, err := codegraph.Build(context.Background(), "promotion", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			g, report, err := codegraph.Analyze(context.Background(), "promotion", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -118,7 +118,7 @@ func TestGoPromotedMethodResults(t *testing.T) {
  }
  `)},
 	}
-	g, _, err := codegraph.Build(context.Background(), "method-results", docs, codegraph.Options{ModulePath: "example.org"})
+	g, _, err := codegraph.Analyze(context.Background(), "method-results", docs, codegraph.Options{ModulePath: "example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestGoPromotedMethodExpressionsAcrossFiles(t *testing.T) {
  }
  `)},
 	}
-	g, _, err := codegraph.Build(context.Background(), "expressions", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "expressions", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestGoMethodFallbackNeedsUnknownReceiver(t *testing.T) {
  }
  `)},
 	}
-	g, _, err := codegraph.Build(context.Background(), "fallback", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "fallback", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func Use(s Sender, ch chan Item){
  good:=<-ch; good.Save()
 }`
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, r, err := codegraph.Build(t.Context(), "projection", []codegraph.Document{{Path: "app.go", Content: []byte(src)}}, codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
+		g, r, err := codegraph.Analyze(t.Context(), "projection", []codegraph.Document{{Path: "app.go", Content: []byte(src)}}, codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

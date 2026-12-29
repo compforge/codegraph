@@ -80,7 +80,7 @@ func TestECMAScriptControlBindingDeclarations(t *testing.T) {
 func TestTypeScriptCatchAnnotationSpan(t *testing.T) {
 	const source = "function run() { try {} catch (error: unknown) { consume(error); } }"
 	for _, path := range []string{"app.ts", "app.tsx"} {
-		g, report, err := codegraph.Build(context.Background(), "typed-catch", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, report, err := codegraph.Analyze(context.Background(), "typed-catch", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil || hasDiagnostic(report, "outline_incomplete") {
 			t.Fatal(report, err)
 		}
@@ -110,7 +110,7 @@ for (const scoped of items) { consume(scoped); }
 consume(scoped);
 `
 	for _, path := range []string{"app.js", "app.ts", "app.tsx"} {
-		g, _, err := codegraph.Build(context.Background(), "shadow", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
+		g, _, err := codegraph.Analyze(context.Background(), "shadow", []codegraph.Document{{Path: path, Content: []byte(source)}}, codegraph.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

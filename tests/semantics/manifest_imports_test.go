@@ -28,7 +28,7 @@ func TestManifestImports(t *testing.T) {
 			if tc.config != "" {
 				docs = append(docs, cg.Document{Path: tc.config, Content: []byte(`{"compilerOptions":{"rootDir":"src","outDir":"dist"},"include":["src/**/*.ts"]}`)})
 			}
-			g, r, err := cg.Build(t.Context(), "repo", docs, cg.Options{Admission: cg.AnalysisAdmission()})
+			g, r, err := cg.Analyze(t.Context(), "repo", docs, cg.Options{Admission: cg.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestSourceMappingBoundaries(t *testing.T) {
 				}
 				opts.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
 			}
-			g, r, err := cg.Build(t.Context(), "boundaries", docs, opts)
+			g, r, err := cg.Analyze(t.Context(), "boundaries", docs, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ export function run(rows:Record<string,Row>){rows[key]?.save()}`)},
 		if mapped {
 			opts.Imports = []cg.ImportResolution{{Document: f.Path, Import: f.Imports[0], Confidence: cg.Exact}}
 		}
-		g, _, err := cg.Build(t.Context(), "index", docs, opts)
+		g, _, err := cg.Analyze(t.Context(), "index", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}

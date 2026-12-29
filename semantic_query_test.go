@@ -148,7 +148,7 @@ func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View 
 		files[input.Path] = *input.raw
 	}
 	plan := pipeline.Plan(level)
-	scope := ir.NewBuildScope(files)
+	scope := ir.NewAnalysisScope(files)
 	scope.Resolution = scope.Resolution.WithGoModule("example.org/app")
 	input, _ := frontend.Prepare(scope, plan)
 	config := pipeline.Config{

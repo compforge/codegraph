@@ -39,7 +39,7 @@ func TestTestDocumentTags(t *testing.T) {
 	if !slices.Contains(custom.Match("checks/custom.ts"), cg.TestTag) {
 		t.Fatal("custom test rule lost")
 	}
-	g, _, err := cg.Build(context.Background(), "tags", docs, cg.Options{Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{}}})
+	g, _, err := cg.Analyze(context.Background(), "tags", docs, cg.Options{Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +59,14 @@ func TestTestDocumentTags(t *testing.T) {
 
 func TestTestTagAdmissionIsExplicit(t *testing.T) {
 	docs := []cg.Document{{Path: "app.ts", Content: []byte("export function work() {}")}, {Path: "app.test.mts", Content: []byte("export function check() {}")}}
-	g, _, err := cg.Build(context.Background(), "all", docs, cg.Options{})
+	g, _, err := cg.Analyze(context.Background(), "all", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := g.Document("app.test.mts"); !ok {
 		t.Fatal("test tag excluded source by default")
 	}
-	g, _, err = cg.Build(context.Background(), "exclude", docs, cg.Options{Admission: &cg.AdmissionPolicy{ExcludedTags: []cg.Tag{cg.TestTag}}})
+	g, _, err = cg.Analyze(context.Background(), "exclude", docs, cg.Options{Admission: &cg.AdmissionPolicy{ExcludedTags: []cg.Tag{cg.TestTag}}})
 	if err != nil {
 		t.Fatal(err)
 	}

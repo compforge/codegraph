@@ -10,7 +10,7 @@ import (
 
 // A file module identifies a supplied source unit. It does not assert runtime
 // loader mode, global-script sharing, or dependency configuration.
-func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
 	result := ir.Organization{Roots: map[string]ir.Ref{}}
 	for _, p := range scope.Names {
 		if err := ctx.Err(); err != nil {

@@ -24,7 +24,7 @@ func run(t *testing.T){ os.Exit(dep.Code); t.Fatal(dep.New().Value) }
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			docs := []codegraph.Document{{Path: tc.file, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}
-			g, report, err := codegraph.Build(context.Background(), "external", docs, codegraph.Options{Resources: codegraph.ResourcePolicy{Analysis: codegraph.AnalysisLimits{Uses: 1}}})
+			g, report, err := codegraph.Analyze(context.Background(), "external", docs, codegraph.Options{Resources: codegraph.ResourcePolicy{Analysis: codegraph.AnalysisLimits{Uses: 1}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestExternalImportShadow(t *testing.T) {
 		{"app.py", "from vendor import run\ndef shadow(run):\n    run()\n", "pyproject.toml", "[project]\nname = 'sample'\n"},
 		{"app.ts", "import {run} from 'vendor'; function shadow(run:()=>void){run()}", "package.json", `{"name":"sample"}`},
 	} {
-		_, report, err := codegraph.Build(context.Background(), "shadow", []codegraph.Document{{Path: tc.file, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}, codegraph.Options{})
+		_, report, err := codegraph.Analyze(context.Background(), "shadow", []codegraph.Document{{Path: tc.file, Content: []byte(tc.source)}, {Path: tc.manifest, Content: []byte(tc.metadata)}}, codegraph.Options{})
 		if err != nil || report.Analysis.Uses == 0 || (!hasDiagnostic(report, "dynamic_call") && !hasDiagnostic(report, "unresolved_call")) || hasDiagnostic(report, "unresolved_import") {
 			t.Fatal(tc.file, report, err)
 		}
@@ -89,7 +89,7 @@ func TestExternalImportShadow(t *testing.T) {
 
 // +case:id=local-package-boundaries,expect=Repository package names and gitlink targets stay in scope
 func TestLocalPackageBoundaries(t *testing.T) {
-	g, report, err := codegraph.Build(context.Background(), "local", []codegraph.Document{
+	g, report, err := codegraph.Analyze(context.Background(), "local", []codegraph.Document{
 		{Path: "pyproject.toml", Content: []byte("[project]\nname = 'app'\n")},
 		{Path: "app.py", Content: []byte("import sdk.client\n")},
 		{Path: "sdk", Gitlink: "0123456789012345678901234567890123456789"},

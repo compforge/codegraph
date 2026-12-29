@@ -112,7 +112,7 @@ export function run() {
 	}
 }
 
-func buildClient(t *testing.T, shape, src string, level cg.AnalysisLevel) (*cg.Graph, cg.BuildReport) {
+func buildClient(t *testing.T, shape, src string, level cg.AnalysisLevel) (*cg.Graph, cg.AnalysisReport) {
 	t.Helper()
 	lib := `type Key = "send" | "receive"
 interface Handler { (data:string):void }
@@ -129,7 +129,7 @@ export declare function connect():Client`
 			"current": {Value: "?", Call: "?"}, "connect": {Value: "?", Call: "?"}, "Client": {Type: "?"},
 		},
 	}}}
-	g, r, err := cg.Build(t.Context(), "client", []cg.Document{
+	g, r, err := cg.Analyze(t.Context(), "client", []cg.Document{
 		{Path: "factory.ts", Content: []byte(`import {connect, current, type Client} from "transport"
 const fallback = connect()
 export function open(flag?:boolean):Client {return flag ? connect() : (current() ?? fallback)}

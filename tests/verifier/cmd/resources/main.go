@@ -164,7 +164,7 @@ func measure(ctx context.Context, docs []cg.Document, level cg.AnalysisLevel, pr
 		record("input")
 	}
 	start := time.Now()
-	g, report, err := cg.Build(ctx, "resources", docs, opts)
+	g, report, err := cg.Analyze(ctx, "resources", docs, opts)
 	elapsed := time.Since(start)
 	if err != nil {
 		return result{}, err

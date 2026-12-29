@@ -27,7 +27,7 @@ func TestPythonImportStores(t *testing.T) {
 				{Path: "app.py", Content: []byte("from bridge import " + tc.local + "\ndef caller(): return " + tc.local + "()\n")},
 			}
 			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
-				g, _, err := cg.Build(t.Context(), "imports", docs, cg.Options{Admission: policy})
+				g, _, err := cg.Analyze(t.Context(), "imports", docs, cg.Options{Admission: policy})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -71,7 +71,7 @@ func TestPythonImportStores(t *testing.T) {
 // +case=An unresolved final import hides the earlier target in local and downstream lookups.
 func TestPythonUnresolvedFinalImport(t *testing.T) {
 	for _, separator := range []string{", ", "\nfrom lib import "} {
-		g, _, err := cg.Build(t.Context(), "imports", []cg.Document{
+		g, _, err := cg.Analyze(t.Context(), "imports", []cg.Document{
 			{Path: "lib.py", Content: []byte("def run(): pass\n")},
 			{Path: "bridge.py", Content: []byte("from lib import run as x" + separator + "missing as x\ndef local(): return x()\n")},
 			{Path: "app.py", Content: []byte("from bridge import x\ndef caller(): return x()\n")},
@@ -98,7 +98,7 @@ func TestPythonImportStatementBoundary(t *testing.T) {
 		{"different branches", "if flag:\n        import first as lib\n    else:\n        import second as lib", "first.py,second.py"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "imports", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "imports", []cg.Document{
 				{Path: "app.py", Content: []byte("def choose(flag):\n    " + tc.body + "\n    return lib.run()\n")},
 				{Path: "first.py", Content: []byte("def run(): pass\n")},
 				{Path: "second.py", Content: []byte("def run(): pass\n")},
@@ -128,7 +128,7 @@ func TestPythonReachingImports(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "def local():\n    " + tc.first + "\n    " + tc.call + "\n    " + tc.second + "\n    " + tc.call + "\n"
-			g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{
 				{Path: "app.py", Content: []byte(src)},
 				{Path: "first.py", Content: []byte("def run(): pass\n")},
 				{Path: "second.py", Content: []byte("def run(): pass\n")},
@@ -164,7 +164,7 @@ func TestPythonImportExecutionOrder(t *testing.T) {
 		{"deferred", "def local():\n    from lib import first as x\n    def deferred(): return x()\n    from lib import second as x\n    return deferred\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{
 				{Path: "app.py", Content: []byte(tc.source)},
 				{Path: "lib.py", Content: []byte("def outer(): pass\ndef first(): pass\ndef second(): pass\n")},
 			}, cg.Options{})

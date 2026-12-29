@@ -50,20 +50,22 @@ func (m *TagMatcher) WithLookup(lookup TagLookup) *TagMatcher {
 
 // SnapshotTagLookup indexes supplied paths and their ancestors without retaining document bytes.
 func SnapshotTagLookup(documents []Document) TagLookup {
-	known := map[string]NodeKind{}
+	known := make(snapshotPaths, len(documents))
 	for _, d := range documents {
-		known[d.Path] = DocumentNodeKind
-		for parent := path.Dir(d.Path); ; parent = path.Dir(parent) {
-			if known[parent] != "" {
-				break
-			}
-			known[parent] = DirectoryNodeKind
-			if parent == "." || parent == "/" {
-				break
-			}
-		}
+		known.add(d.Path)
 	}
-	return func(name string) NodeKind { return known[name] }
+	return known.lookup
+}
+
+type snapshotPaths map[string]NodeKind
+
+func (known snapshotPaths) lookup(name string) NodeKind { return known[name] }
+
+func (known snapshotPaths) add(name string) {
+	known[name] = DocumentNodeKind
+	for parent := path.Dir(name); known[parent] == ""; parent = path.Dir(parent) {
+		known[parent] = DirectoryNodeKind
+	}
 }
 
 func targetEvidence(dir TagMaterial) []TagEvidence {

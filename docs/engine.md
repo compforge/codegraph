@@ -4,7 +4,7 @@ CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号�
 当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
 
 调用方提交同一快照的 Document 和 Component。根包负责串起各阶段，决定何时交付产物。
-[Builder](../builder.go) 持有可以继续补充的材料，[Engine](../engine.go) 只处理一次获准参与构建的快照。
+[Batch](../batch.go) 持有可以继续补充的材料，[Engine](../engine.go) 只处理一次获准参与构建的快照。
 [Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
 
 ```text
@@ -19,13 +19,20 @@ Document → Frontend → ir.Facts
             ir.Result → ir.EmitIndex → Backend → Symbol → Document → Directory
 ```
 
+## 会话与单次分析
+
+[Session](../session.go) 在一次快照上复用路径索引、组件解析上下文和有界提取缓存。
+[分析请求](analysis.md#同一快照上的多次请求)确定这一轮允许读取的材料和分析深度。
+每轮单独创建 Batch，沿用相同的提取、编译和发布流程。上一轮绑定和已发布图都不参与下一轮求解。
+Session 串行处理请求，Release 等待正在进行的分析结束并放开引用。调用方仍可使用已经取得的图。
+
 ## 分析深度与资源
 
 调用方用 `Options.Level` 选择分析目标，用 `Options.Resources` 设置提取并发、分析工作量和发布容量。
 ResourcePolicy.Resolve() 返回填入有限默认值后的独立副本，便于调用方将实际用量与上限一起展示。
 并发只控制文档提取，默认取 GOMAXPROCS 和 4 的较小值。材料上限和查询限制分别作用于输入和查询阶段。
 预算不足时返回包含阶段、资源名、用量和上限的 BuildBudgetError，Engine 不会调低 Level 或截断后发布。
-各项计量口径见[构建预算](build.md#构建预算)。如何安排中间数据的生成、释放和重算，见[构图的资源管理](resource.md)。
+各项计量口径见[构建预算](analysis.md#构建预算)。如何安排中间数据的生成、释放和重算，见[构图的资源管理](resource.md)。
 
 ## 为什么 Frontend 在编译期间仍要参与分析
 
@@ -52,9 +59,9 @@ Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员�
 | `Extract` | 取得单份文档的事实 | 复用提取结果，结合其他材料重新分析 |
 | `WriteSemanticCheckpoint` | 完成语言扩展、调用操作数与依赖输入的准备 | `ResumeSemanticIR` 只运行检查点后的通用分析 |
 | `Compile` | 完成语义分析并保留只读视图 | `SemanticIR.Publish` 可按不同发布策略生成图 |
-| `Build` | 直接从本轮视图生成图和索引 | Builder 可补充材料，启动新一轮分析 |
+| `Analyze` | 直接从本轮视图生成图和索引 | Batch 可补充材料，启动新一轮分析 |
 
-[单文件提取](frontend/README.md)可以由 Builder 提前或并发执行。Engine 接手这些事实，调用
+[单文件提取](frontend/README.md)可以由 Batch 提前或并发执行。Engine 接手这些事实，调用
 `frontend.Prepare` 配置本轮上下文和[扩展](extension/README.md)，再将 `extension.Input` 交给
 `pipeline.Config.Begin`。`pipeline.Finish` 只需要工作图和预算。普通构建直接借用结果，
 需要跨进程或反复发布时才保留[独立视图](ir/README.md#跨进程复用)。
@@ -65,6 +72,6 @@ Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员�
 文件和目录依赖由同一份语义结果聚合。选用 O1 或 O2 会改变分析工作量，发布策略只改变可见结果。
 若缺少必要材料，补入文档后要重做快照分析。只调整显示范围时可以复用已编译的 IR。
 
-取消、超出预算或扩展返回错误时终止本轮，Builder 保留前一次成功发布的图。
-单个位置证据不足时按[报告契约](build.md#分析备注)记录局部缺口，其他位置继续分析。
+取消、超出预算或扩展返回错误时终止本轮，Batch 保留前一次成功发布的图。
+单个位置证据不足时按[报告契约](analysis.md#分析备注)记录局部缺口，其他位置继续分析。
 [生命周期测试](../semantic_checkpoint_test.go)检查 O0、恢复和重复发布不会调用成员查询。

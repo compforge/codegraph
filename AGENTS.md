@@ -67,15 +67,16 @@ Semantic IR（ir.Result）
 源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
 [三层图](docs/backend/graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
 
-[Extractor](extractor.go) 逐份处理 Document。[Builder](builder.go) 持有同一快照接纳的材料。
-[一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `BuildScope`。
-[Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/build.md#仓内目标与外部依赖)的判定环境。
+[Session](session.go) 按[请求](request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
+[Extractor](extractor.go) 逐份处理 Document。[Batch](batch.go) 持有同一快照接纳的材料。
+[一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `AnalysisScope`。
+[Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/analysis.md#仓内目标与外部依赖)的判定环境。
 [extension.Input](internal/extension/pipeline.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
 预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
 绑定和调用分类完成后，适配器提供调用操作数，依赖准备阶段结合成员证据和可见导入，确定[依赖发现的输入](docs/compiler/pipeline.md#依赖发现的输入)。
 此时可写入[检查点](docs/ir/README.md#恢复依赖分析)，在另一个进程中解析直接调用、绑定实参、分派接口和回调，再完成发现、细化与依赖生成。
 
-Builder 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
+Batch 只在三层索引就绪后替换结果。补料可复用单文件 Facts，必须按本轮材料重新绑定。
 取消、执行失败和预算超限保留上一次成功结果。局部缺口通过诊断表达，已发布的 Graph 保持只读。
 
 ## 如何扩展语义分析能力
@@ -112,7 +113,7 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
 
 - [Frontend](docs/frontend/README.md) 收录通用适配契约和各语言专题。[IR](docs/ir/README.md) 说明共享表示，[Extension](docs/extension/README.md) 说明语言能力。[Compiler](docs/compiler/README.md) 说明 Pipeline 和分析规则。[Backend](docs/backend/README.md) 说明图生成、公共模型和查询。
 
-- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。[构图的资源管理](docs/resource.md)说明中间数据的保留与重算原则。
+- 公共输入和构建契约见 [Document](docs/document.md)、[分析请求](docs/analysis.md)和[准入](docs/admission.md)。[构图的资源管理](docs/resource.md)说明中间数据的保留与重算原则。
 - 跨语言专题包括[静态分析边界](docs/static-analysis-limits.md)和[文件资源引用](docs/resources.md)。
 
 - [Verifier](docs/verifier/README.md) 说明验证策略、[语言案例](docs/verifier/cases.md)、[真实项目评测](docs/verifier/corpus.md)和差异归因。

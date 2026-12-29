@@ -65,7 +65,7 @@ export function load(): Promise<A> {throw 0}`
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				for _, ext := range []string{".ts", ".tsx"} {
 					path := "use" + ext
-					g, _, err := cg.Build(t.Context(), "returns", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "returns", []cg.Document{
 						{Path: "model.ts", Content: []byte(model)},
 						{Path: "factory" + ext, Content: []byte(head + tc.lib)},
 						{Path: path, Content: []byte(`import {make} from "./factory";export async function use(arg:any){` + tc.use + "}")},

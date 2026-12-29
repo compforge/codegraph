@@ -12,7 +12,7 @@ import (
 // All tiers must survive publication, properties, relation values and paths.
 func TestConfidencePublicationAndQuery(t *testing.T) {
 	ctx := context.Background()
-	g, _, err := Build(ctx, "tiers", []Document{
+	g, _, err := Analyze(ctx, "tiers", []Document{
 		{Path: "a.go", Content: []byte("package a;type I interface { Run(Missing) };type Box struct{};func(Box) Run(Missing){};func work(){};func entry(b Box){work();b.Run(nil)}")},
 		{Path: "a.ts", Content: []byte("class Box { run() {} };function entry(x: any) { x.run(); }")},
 	}, Options{})
@@ -86,7 +86,7 @@ func TestConfidencePublicationAndQuery(t *testing.T) {
 // +case=`Constrained edges coexist with exact edges and locally unresolved references`
 func TestCandidateEvidenceAndUnresolvedLocations(t *testing.T) {
 	source := "import './lib';\nimport './missing';\nfunction target() {}\nfunction entry() { target(); unknown(); }\n"
-	g, report, err := Build(context.Background(), "rev", []Document{
+	g, report, err := Analyze(context.Background(), "rev", []Document{
 		{Path: "app.ts", Content: []byte(source)},
 		{Path: "lib.ts", Content: []byte("export function work() {}")},
 		{Path: "lib.js", Content: []byte("export function work() {}")},
@@ -142,7 +142,7 @@ func withoutReferenceDiagnostics(diagnostics []Diagnostic) []Diagnostic {
 }
 
 func TestEvidenceBudgetIsAtomic(t *testing.T) {
-	g, _ := NewBuilder("budget", Options{Resources: ResourcePolicy{MaxEvidence: 1}})
+	g, _ := NewBatch("budget", Options{Resources: ResourcePolicy{MaxEvidence: 1}})
 	if err := g.AddDocuments(context.Background(), Document{Path: "a.go", Content: []byte("package a;func f(){}")}); err != nil {
 		t.Fatal(err)
 	}

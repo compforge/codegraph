@@ -28,7 +28,7 @@ func TestLinkExportRoutes(t *testing.T) {
 		{Key: ir.ExportKey{Path: "types", Wildcard: true}, From: ir.ExportKey{Path: "b", Wildcard: true}, Confidence: ir.Exact, TypeOnly: true},
 	}
 	for _, reverse := range []bool{false, true} {
-		g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+		g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 		if reverse {
 			slices.Reverse(rules)
 		}
@@ -53,7 +53,7 @@ func TestLinkExportRoutes(t *testing.T) {
 
 // +case=Cancellation and proof limits never publish an incomplete export table.
 func TestExportBudget(t *testing.T) {
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	rule := ir.ExportRule{Key: ir.ExportKey{Path: "lib", Name: "f"}, Item: ir.ExportItemRef("lib", 0), Declaration: ir.DeclarationRef("lib", 0), Space: ir.ValueSpace}
 	if err := g.AddExport(rule, 1); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
 	}
 	const facts = 4 * 2 // Two targets for each of four keys.
 	limit := len(rules) + facts
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	for _, r := range rules {
 		if err := g.AddExport(r, limit); err != nil {
 			t.Fatal(err)
@@ -112,7 +112,7 @@ func TestExportStrengtheningAtEvidenceLimit(t *testing.T) {
 func TestExportBoundaries(t *testing.T) {
 	key := ir.ExportKey{Path: "a", Name: "read"}
 	alias := ir.ExportKey{Path: "b", Name: "load"}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	for _, r := range []ir.ExportRule{
 		{Key: key, Boundary: ir.ExportExternal, Confidence: ir.Exact},
 		{Key: alias, Boundary: ir.ExportUnavailable, Confidence: ir.Exact},
@@ -143,7 +143,7 @@ func TestExternalExportPaths(t *testing.T) {
 	source := ir.ExportKey{Path: "bridge", Name: "open"}
 	alias := ir.ExportKey{Path: "api", Name: "load"}
 	original := ir.ExternalSymbol{Module: "tools", Name: "create"}
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{}, ir.Limits{})
 	for _, rule := range []ir.ExportRule{
 		{Key: source, Boundary: ir.ExportExternal, External: original, Confidence: ir.Exact},
 		{Key: alias, From: source, TypeOnly: true, Confidence: ir.Exact},

@@ -21,7 +21,7 @@ func fixedPipeline(pipeline extension.Pipeline) func() extension.Pipeline {
 // +case=Structure-only compilation never initializes a language analysis.
 // +link=component://docs/compiler/pipeline.md
 func TestStructureWithoutAnalysis(t *testing.T) {
-	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"app.ts": {Path: "app.ts", Language: "typescript"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
 	lookup := func(string) adapters.Adapter {
 		return adapters.Adapter{Pipeline: func() extension.Pipeline { t.Fatal("initialized analysis during O0"); return extension.Pipeline{} }}
@@ -55,7 +55,7 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 		}
 		return adapters.Adapter{}
 	}
-	input, _ := frontend.Registry(lookup).Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Registry(lookup).Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
 	g, err := config.Begin(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -74,9 +74,9 @@ func TestDiscoveryWithoutCallPasses(t *testing.T) {
 	}
 }
 
-type organizerFunc func(context.Context, ir.BuildScope) (ir.Organization, error)
+type organizerFunc func(context.Context, ir.AnalysisScope) (ir.Organization, error)
 
-func (f organizerFunc) Organize(c context.Context, s ir.BuildScope) (ir.Organization, error) {
+func (f organizerFunc) Organize(c context.Context, s ir.AnalysisScope) (ir.Organization, error) {
 	return f(c, s)
 }
 
@@ -123,7 +123,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			PrepareCalls: []extension.Pass{run("calls")},
 		}
 		return adapters.Adapter{
-			Organizer: organizerFunc(func(ctx context.Context, s ir.BuildScope) (ir.Organization, error) {
+			Organizer: organizerFunc(func(ctx context.Context, s ir.AnalysisScope) (ir.Organization, error) {
 				events = append(events, "organize:"+name)
 				p := s.Names[0]
 				key := "package:" + name
@@ -132,7 +132,7 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 			Pipeline: fixedPipeline(pipeline),
 		}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 20, 20, 100, lookup)
+	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 20, 20, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				}[id]
 				pipeline.State = state
 				return adapters.Adapter{
-					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
+					Organizer: organizerFunc(func(context.Context, ir.AnalysisScope) (ir.Organization, error) {
 						if id == "organize" {
 							return ir.Organization{}, failure
 						}
@@ -204,7 +204,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					Pipeline: fixedPipeline(pipeline),
 				}
 			}
-			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
+			index, err := buildFixture(ctx, ir.NewAnalysisScope(files), nodes, edges, 100, lookup)
 			if !state.released {
 				t.Fatal("failed compilation retained adapter state")
 			}
@@ -229,7 +229,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	}
 	root, child := ir.DeclarationRef("a.probe", 0), ir.SyntheticRef("module:b")
 	lookup := func(name string) adapters.Adapter {
-		return adapters.Adapter{Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
+		return adapters.Adapter{Organizer: organizerFunc(func(context.Context, ir.AnalysisScope) (ir.Organization, error) {
 			if name == "alpha" {
 				return ir.Organization{Roots: map[string]ir.Ref{"a.probe": root}, Edges: []ir.Edge{
 					{Source: root, Target: child, Kind: "contains", Path: "a.probe"},
@@ -240,7 +240,7 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 			}}, nil
 		})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 5, 9, 100, lookup)
+	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 5, 9, 100, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,11 +300,11 @@ func TestRelationAndEvidenceBudgetsAreSeparate(t *testing.T) {
 			{Name: "check allowance", Run: check},
 		}})}
 	}
-	model, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 2, lookup)
+	model, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 2, 1, 2, lookup)
 	if err != nil || len(model.Index.Edges) != 1 || model.Index.EvidenceCount != 2 {
 		t.Fatal(model, err)
 	}
-	if _, err := buildFixture(context.Background(), ir.NewBuildScope(files), 2, 1, 1, lookup); err == nil {
+	if _, err := buildFixture(context.Background(), ir.NewAnalysisScope(files), 2, 1, 1, lookup); err == nil {
 		t.Fatal("evidence budget ignored")
 	}
 	if checks != 1 {
@@ -333,12 +333,12 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 			return nil
 		}}}})}
 	}
-	if _, err := buildFixture(t.Context(), ir.NewBuildScope(files), 5, 5, 5, lookup); err != nil || !observed {
+	if _, err := buildFixture(t.Context(), ir.NewAnalysisScope(files), 5, 5, 5, lookup); err != nil || !observed {
 		t.Fatalf("observed=%v err=%v", observed, err)
 	}
 }
 
-func buildFixture(ctx context.Context, scope ir.BuildScope, nodes, edges, evidence int, lookup frontend.Registry) (*ir.Graph, error) {
+func buildFixture(ctx context.Context, scope ir.AnalysisScope, nodes, edges, evidence int, lookup frontend.Registry) (*ir.Graph, error) {
 	config := Config{Limits: ir.Limits{Entities: nodes, Relations: edges, Evidence: evidence}}
 	input, _ := lookup.Prepare(scope, ir.AnalysisPlan{})
 	return config.compile(ctx, input)
@@ -356,7 +356,7 @@ func (a Config) compile(ctx context.Context, input extension.Input) (*ir.Graph, 
 // registering a language in the pipeline. A consumer cannot precede lookup.
 // +link=component://docs/compiler/pipeline.md#编译顺序
 func TestCallOperationComposition(t *testing.T) {
-	scope := ir.NewBuildScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"a": {Path: "a", Language: "fixture"}})
 	config := Config{Limits: ir.Limits{Entities: 10, Relations: 10, Evidence: 10}}
 	registry := frontend.Registry(func(string) adapters.Adapter {
 		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{Calls: []ir.CallOperation{ir.ResolveModule, ir.BindArguments}})}

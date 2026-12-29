@@ -52,7 +52,7 @@ export function test<T>(box:Alias<A>, other:Alias<T>, item:B){
  create<unknown>(item).current.save()
 }`)},
 		}
-		g, r, err := cg.Build(t.Context(), "generic", docs, cg.Options{Level: level})
+		g, r, err := cg.Analyze(t.Context(), "generic", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

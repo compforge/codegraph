@@ -77,7 +77,7 @@ export async function use() {
 	docs := []cg.Document{{Path: "lib/model.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src.String())}}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		opts := cg.Options{Level: level, Admission: cg.AnalysisAdmission()}
-		g, _, err := cg.Build(t.Context(), "checker-projection", docs, opts)
+		g, _, err := cg.Analyze(t.Context(), "checker-projection", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ export async function use() {
 		}
 		opts.Resources.Analysis.TypeSteps = 1
 		var limit *cg.BuildBudgetError
-		partial, _, err := cg.Build(t.Context(), "checker-budget", docs, opts)
+		partial, _, err := cg.Analyze(t.Context(), "checker-budget", docs, opts)
 		if partial != nil || !errors.As(err, &limit) || limit.Resource != "TypeSteps" {
 			t.Fatalf("%v: expected atomic type budget failure, got %v", level, err)
 		}

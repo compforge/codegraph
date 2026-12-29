@@ -54,7 +54,7 @@ func TestTypeScriptFlow(t *testing.T) {
 				const head = "import { Message as Event } from './model'; import * as events from './model'; import type { Message as OnlyType } from './model'; export function use(x: unknown,y:unknown,flag:boolean) { "
 				src := head + tc.body + " }"
 				path := "app." + ext
-				g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+				g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{
 					{Path: path, Content: []byte(src)},
 					{Path: "model.ts", Content: []byte("export class Message { send() {} }")},
 				}, cg.Options{})
@@ -119,7 +119,7 @@ func TestTypeScriptReachingCalls(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const head = "import {a,b} from './model'; export function use(flag:boolean) { "
 			src := head + tc.body + " }"
-			g, _, err := cg.Build(t.Context(), "reach", []cg.Document{
+			g, _, err := cg.Analyze(t.Context(), "reach", []cg.Document{
 				{Path: "app.tsx", Content: []byte(src)},
 				{Path: "model.ts", Content: []byte("export function a() {} export function b() {}")},
 			}, cg.Options{})
@@ -147,7 +147,7 @@ func TestTypeScriptReachingCalls(t *testing.T) {
 
 func TestTSXGuardInJSX(t *testing.T) {
 	const src = "import {Message} from './model'; export function View(x:unknown) { return <div>{x instanceof Message ? x.render() : null}</div> }"
-	g, _, err := cg.Build(t.Context(), "jsx", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "jsx", []cg.Document{
 		{Path: "app.tsx", Content: []byte(src)},
 		{Path: "model.ts", Content: []byte("export class Message { render() {} }")},
 	}, cg.Options{})
@@ -225,7 +225,7 @@ export function run(x:Row|number, y:Row|string|boolean, box:{item:Row|number}, o
 // +case=The receiver of a field read is narrowed only on the continuing path.
 func TestTypeScriptNarrowedRead(t *testing.T) {
 	const src = "export class Problem { code = 0 } export function code(x:unknown) { if (!(x instanceof Problem)) return; return x.code }"
-	g, _, err := cg.Build(t.Context(), "field", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "field", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 				for _, ext := range []string{".ts", ".tsx"} {
 					path := "read" + ext
-					g, _, err := cg.Build(t.Context(), "flow", []cg.Document{
+					g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{
 						{Path: "tags.ts", Content: []byte(`export type Tag = "b" | "c"`)},
 						{Path: "model.ts", Content: []byte(model)},
 						{Path: path, Content: []byte(head + tc.body + "}")},

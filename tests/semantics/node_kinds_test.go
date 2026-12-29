@@ -39,7 +39,7 @@ var Current = Limit
 func Work(){}
 func (u *User) Save(){ Work() }
 `)}}
-	g, report, err := codegraph.Build(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
+	g, report, err := codegraph.Analyze(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(report, err)
 	}
@@ -177,7 +177,7 @@ func TestReceiverOwnershipUncertainty(t *testing.T) {
 				"a.go":        {Data: []byte("package p; type Box struct{}; func (b *" + receiver + ") Run(){}")},
 				tc.targetPath: {Data: []byte(tc.targetSource)},
 			}
-			g, r, err := codegraph.Build(context.Background(), "rev", documents(source, "a.go", tc.targetPath), codegraph.Options{})
+			g, r, err := codegraph.Analyze(context.Background(), "rev", documents(source, "a.go", tc.targetPath), codegraph.Options{})
 			if err != nil || (tc.code == "" && len(r.Gaps()) != 0) || (tc.code != "" && !hasDiagnostic(r, tc.code)) {
 				t.Fatal(r, err)
 			}
@@ -197,7 +197,7 @@ func TestReceiverOwnershipUncertainty(t *testing.T) {
 func TestConcreteKindsBudgetRollback(t *testing.T) {
 	source := fstest.MapFS{"types.go": {Data: []byte("package p; type Box struct{ X, Y int }; func (b Box) Run(){}")}}
 	for _, opts := range []codegraph.Options{{Resources: codegraph.ResourcePolicy{MaxNodes: 4}}, {Resources: codegraph.ResourcePolicy{MaxRelations: 4}}} {
-		g, err := codegraph.NewBuilder("rev", opts)
+		g, err := codegraph.NewBatch("rev", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,13 +210,13 @@ func TestConcreteKindsBudgetRollback(t *testing.T) {
 	}
 }
 
-func hasDiagnostic(r codegraph.BuildReport, code string) bool {
+func hasDiagnostic(r codegraph.AnalysisReport, code string) bool {
 	return slices.ContainsFunc(r.Gaps(), func(d codegraph.Diagnostic) bool { return d.Code == code })
 }
 
 func TestGroupedBlankFieldsHaveDistinctIdentities(t *testing.T) {
 	source := fstest.MapFS{"types.go": {Data: []byte("package p; type Padding struct { _, _ int }")}}
-	g, r, err := codegraph.Build(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
+	g, r, err := codegraph.Analyze(context.Background(), "rev", documents(source, "types.go"), codegraph.Options{})
 	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}

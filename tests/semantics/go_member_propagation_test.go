@@ -49,7 +49,7 @@ func TestGoMemberTypePropagation(t *testing.T) {
  func Make() Leaf{return Leaf{}}
  func Entry(box *Box,unknown any){ ` + tc.setup + ` _ = ` + tc.expr + `; ` + tc.suffix + ` }
  `
-			g, _, err := codegraph.Build(context.Background(), "propagation", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "propagation", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,11 +130,11 @@ func TestGoMemberPropagationDeclarationContext(t *testing.T) {
 func TestGoMemberPropagationBudget(t *testing.T) {
 	ctx := context.Background()
 	doc := codegraph.Document{Path: "app.go", Content: []byte("package app;type Leaf struct{Value int};type Box struct{Item Leaf};func Entry(b Box){_=b.Item.Value}")}
-	full, _, err := codegraph.Build(ctx, "full", []codegraph.Document{doc}, codegraph.Options{})
+	full, _, err := codegraph.Analyze(ctx, "full", []codegraph.Document{doc}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	limited, err := codegraph.NewBuilder("limited", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(full.Relations()) - 1}})
+	limited, err := codegraph.NewBatch("limited", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(full.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestGoGenericMethodExpressionAcrossFiles(t *testing.T) {
 		{Path: "local.go", Content: []byte("package app;type Local[T any] struct{};func(Local[T]) Work(){}")},
 		{Path: "lib/type.go", Content: []byte("package lib;type Generic[T any] struct{};func(Generic[T]) Work(){}")},
 	}
-	g, _, err := codegraph.Build(context.Background(), "generic", docs, codegraph.Options{ModulePath: "example.org"})
+	g, _, err := codegraph.Analyze(context.Background(), "generic", docs, codegraph.Options{ModulePath: "example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func(*Row) Save(){}`)},
 	}
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
 		t.Run(string(level), func(t *testing.T) {
-			g, r, err := codegraph.Build(t.Context(), "generic", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
+			g, r, err := codegraph.Analyze(t.Context(), "generic", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func Entry(p Pair[Missing,Row], q Pair[Row,Missing], r Pair[Row], b Both, m Box[
  m.Values["key"].Save()
  ptr.Values["key"].Save()
 }`
-	g, r, err := codegraph.Build(t.Context(), "limits", []codegraph.Document{{Path: "a.go", Content: []byte(source)}}, codegraph.Options{})
+	g, r, err := codegraph.Analyze(t.Context(), "limits", []codegraph.Document{{Path: "a.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

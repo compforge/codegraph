@@ -27,7 +27,7 @@ func TestNamespaceBindingsAndCoverage(t *testing.T) {
 		{"dotted", `namespace N.M { export function f() {} } function g(){ f(); }`, 0, "unsupported_declaration"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, report, err := cg.Build(context.Background(), "fixture", []cg.Document{{Path: "a.ts", Content: []byte(tc.source)}}, cg.Options{})
+			g, report, err := cg.Analyze(context.Background(), "fixture", []cg.Document{{Path: "a.ts", Content: []byte(tc.source)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestConstructorOwnership(t *testing.T) {
 	for _, path := range []string{"box.js", "box.ts", "box.tsx"} {
 		t.Run(path, func(t *testing.T) {
 			const src = `class Box { constructor(value) { this.value = value } }`
-			g, _, err := cg.Build(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{})
+			g, _, err := cg.Analyze(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestAnonymousClassOwnership(t *testing.T) {
 }`
 	for _, path := range []string{"choose.js", "choose.ts", "choose.tsx"} {
 		t.Run(path, func(t *testing.T) {
-			g, _, err := cg.Build(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: cg.O0})
+			g, _, err := cg.Analyze(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: cg.O0})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +151,7 @@ func TestDeclarationMapping(t *testing.T) {
 		{"a.ts", "const {a, b} = source; interface X { [key: string]: number }", map[string]cg.NodeKind{"X": cg.Interface}, "unsupported_declaration"},
 	} {
 		t.Run(tc.path+tc.source, func(t *testing.T) {
-			g, report, err := cg.Build(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
+			g, report, err := cg.Analyze(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -196,7 +196,7 @@ func TestSignatureContractAndProjection(t *testing.T) {
 		t.Run(tc.path, func(t *testing.T) {
 			build := func(source string) (*cg.Graph, cg.Node) {
 				t.Helper()
-				g, _, err := cg.Build(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(source)}}, cg.Options{})
+				g, _, err := cg.Analyze(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(source)}}, cg.Options{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -234,7 +234,7 @@ func TestSignatureIncludesDeclarationModifiers(t *testing.T) {
 		{"a.ts", "export async function f(x: number): Promise<number> { return x; }", "export async function f(x: number): Promise<number>"},
 		{"a.py", "@decorate\ndef f(x: int) -> int:\n    return x\n", "@decorate\ndef f(x: int) -> int:"},
 	} {
-		g, _, err := cg.Build(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
+		g, _, err := cg.Analyze(context.Background(), "fixture", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

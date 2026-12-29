@@ -16,7 +16,7 @@ func TestSemanticUseKinds(t *testing.T) {
 		{"app.py", "count = 0\nclass Model: pass\ndef handler(): pass\ndef register(f): pass\ndef entry(m: Model):\n    count = 0\n    handler()\n    register(handler)\n    count += 1\n    count = 2\n    return count\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := Build(context.Background(), "semantic", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, _, err := Analyze(context.Background(), "semantic", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +72,7 @@ func TestCapturedValueDependency(t *testing.T) {
 		{"a.py", "def outer():\n    value = 1\n    def inner():\n        return value\n    return inner\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := Build(context.Background(), "capture", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{Admission: AnalysisAdmission()})
+			g, _, err := Analyze(context.Background(), "capture", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{Admission: AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestCapturedValueDependency(t *testing.T) {
 
 func TestRawUseBudgetPreservesShadowing(t *testing.T) {
 	doc := Document{Path: "a.go", Content: []byte("package app\nfunc target(){}\nfunc entry(target int){" + strings.Repeat("_ = target;", 100) + "}")}
-	g, r, err := Build(context.Background(), "raw", []Document{doc}, Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1}}})
+	g, r, err := Analyze(context.Background(), "raw", []Document{doc}, Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestRawUseBudgetPreservesShadowing(t *testing.T) {
 			t.Fatalf("shadowed outer target leaked: %+v", e)
 		}
 	}
-	_, _, err = Build(context.Background(), "raw", []Document{doc}, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{RawUses: 50}}})
+	_, _, err = Analyze(context.Background(), "raw", []Document{doc}, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{RawUses: 50}}})
 	var budget *BuildBudgetError
 	if !errors.As(err, &budget) || budget.Resource != "RawUses" {
 		t.Fatalf("raw work must remain bounded: %v", err)
@@ -114,7 +114,7 @@ func TestRawUseBudgetPreservesShadowing(t *testing.T) {
 
 func TestPythonModuleWrites(t *testing.T) {
 	source := "count = 0\ncount += 1\ncount = 2\nprint(count)\n"
-	g, _, err := Build(context.Background(), "writes", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "writes", []Document{{Path: "a.py", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestPythonModuleWrites(t *testing.T) {
 // +case:id=composite_key_shadow,expect=`A same-spelled local value does not shadow the field key in a composite literal`
 func TestCompositeKeyIsNotShadowOnly(t *testing.T) {
 	source := "package app\ntype Box struct{ value int }\nfunc entry(){ value:=1; _ = Box{value:value} }"
-	g, _, err := Build(context.Background(), "key", []Document{{Path: "a.go", Content: []byte(source)}}, Options{})
+	g, _, err := Analyze(context.Background(), "key", []Document{{Path: "a.go", Content: []byte(source)}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

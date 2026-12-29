@@ -9,10 +9,10 @@ import (
 
 // Facts owns the complete immutable extraction artifact for one document
 // version for graph production. Graph consumers read Node and Relation values;
-// Facts are inputs for dependency exploration, resolution and Builder.Add.
+// Facts are inputs for dependency exploration, resolution and Batch.Add.
 // Copying it shares immutable material, including language-specific
 // evidence needed for binding. Exported fields are detached inspection views:
-// changing them does not change what Builder.Add consumes. Use View for a fresh
+// changing them does not change what Batch.Add consumes. Use View for a fresh
 // projection. Only extraction APIs can produce valid Facts.
 type Facts struct {
 	raw                     *ir.Facts
@@ -316,7 +316,7 @@ func (f Facts) View() (Facts, error) {
 }
 
 // Key uses the original extraction input. Edits to the inspection view
-// cannot change the material identity used by the builder.
+// cannot change the material identity used by the batch.
 func (f Facts) Key() MaterialKey {
 	if f.raw == nil {
 		return MaterialKey{}

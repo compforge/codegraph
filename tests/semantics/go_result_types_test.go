@@ -61,7 +61,7 @@ func TestGoDeclaredResultTypes(t *testing.T) {
  func(b Box)Pair()(Other,Leaf){return Pair()}
  func Entry(box Box,api API,callback func()Leaf,unknown any){ ` + tc.setup + ` _ = ` + tc.expr + ` }
  `
-			g, _, err := codegraph.Build(context.Background(), "results", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "results", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +110,7 @@ func TestGoResultTypeCallTargets(t *testing.T) {
  func Pair()(Other,Leaf){return Other{},Leaf{}}
  func Entry(box Box){Make().Run();_,item:=Pair();item.Run();box.Child.Run();box.Factory().Run()}
  `
-	g, _, err := codegraph.Build(context.Background(), "result-calls", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "result-calls", []codegraph.Document{{Path: "app.go", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestGoResultTypeCallTargets(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	limited, err := codegraph.NewBuilder("result-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
+	limited, err := codegraph.NewBatch("result-budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: len(g.Relations()) - 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func Use(){
  v.Save()
 }`
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "receive", []codegraph.Document{
+		g, _, err := codegraph.Analyze(t.Context(), "receive", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "model/item.go", Content: []byte("package model; type Item struct{}; func(*Item) Save(){}")},
 		}, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
@@ -442,7 +442,7 @@ import "example.org/model"
 func Use(){ var load Factory = Open[model.Item]
 ` + tc.use + "}"
 			decl := `package app; import m "example.org/model"; func Open[T any]() ` + tc.result + ` { panic(0) }`
-			g, _, err := codegraph.Build(t.Context(), "partial-map", []codegraph.Document{
+			g, _, err := codegraph.Analyze(t.Context(), "partial-map", []codegraph.Document{
 				{Path: "app/use.go", Content: []byte(src)},
 				{Path: "app/open.go", Content: []byte(decl)},
 				{Path: "app/aliases.go", Content: []byte(`package app; import b "example.org/model"; type Boxes = map[int]b.Box[b.Item]; type Keys[A any] = map[b.Box[A]]int`)},
@@ -488,7 +488,7 @@ func Use(){
  x.hidden.Save()
 }`
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, r, err := codegraph.Build(t.Context(), "applied", []codegraph.Document{
+		g, r, err := codegraph.Analyze(t.Context(), "applied", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "factory/open.go", Content: []byte(`package factory
 import "example.org/holder"
@@ -642,7 +642,7 @@ func use(){
  x.Local.Save()
 }`
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, r, err := codegraph.Build(t.Context(), "partial-fields", []codegraph.Document{
+		g, r, err := codegraph.Analyze(t.Context(), "partial-fields", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "factory/open.go", Content: []byte(`package factory;import svc "vendor.example/sdk";func Open[T any]() *struct{Remote svc.Item;Local *T}{panic(0)}`)},
 			{Path: "model/item.go", Content: []byte("package model;type Item struct{};func(*Item) Save(){}")},
@@ -693,7 +693,7 @@ func use(callback factory.Loader){
  x.Save()
  _=x.Name
 }`
-			g, _, err := codegraph.Build(t.Context(), "callable", []codegraph.Document{
+			g, _, err := codegraph.Analyze(t.Context(), "callable", []codegraph.Document{
 				{Path: "app/use.go", Content: []byte(src)},
 				{Path: "factory/open.go", Content: []byte(factory)},
 				{Path: "model/item.go", Content: []byte("package model; type Item struct{Name string};func(*Item)Save(){};type Other struct{Name int};func(*Other)Save(){}")},

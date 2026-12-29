@@ -67,7 +67,7 @@ export function use(item: unknown, other: unknown) {
 
 func TestLevelLimits(t *testing.T) {
 	for _, level := range []AnalysisLevel{"00", "O3", "invalid"} {
-		if _, err := NewBuilder("bad", Options{Level: level}); err == nil {
+		if _, err := NewBatch("bad", Options{Level: level}); err == nil {
 			t.Fatalf("unknown level %q accepted", level)
 		}
 	}
@@ -80,7 +80,7 @@ func TestLevelLimits(t *testing.T) {
 		{O0, AnalysisLimits{RawUses: 1}, "RawUses"},
 		{O1, AnalysisLimits{FlowSteps: 1}, "FlowSteps"},
 	} {
-		g, _, err := Build(t.Context(), "level", docs, Options{Level: tc.level, Resources: ResourcePolicy{Analysis: tc.limits}})
+		g, _, err := Analyze(t.Context(), "level", docs, Options{Level: tc.level, Resources: ResourcePolicy{Analysis: tc.limits}})
 		var budget *BuildBudgetError
 		if g != nil || !errors.As(err, &budget) || budget.Resource != tc.resource {
 			t.Fatalf("%s: %v", tc.level, err)
@@ -115,7 +115,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 			for _, admission := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
 				var want []Relation
 				for _, level := range []AnalysisLevel{O2, O1} {
-					g, _, err := Build(t.Context(), "calls", tc.docs, Options{Level: level, Admission: admission})
+					g, _, err := Analyze(t.Context(), "calls", tc.docs, Options{Level: level, Admission: admission})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -150,7 +150,7 @@ func TestAnalysisLevelDocumentDependents(t *testing.T) {
 		{Path: "other.test.ts", Content: []byte("export function other() {}")},
 	}
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
-		g, _, err := Build(t.Context(), "tests", docs, Options{Level: level})
+		g, _, err := Analyze(t.Context(), "tests", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +190,7 @@ export function run(items: Entry[], store: Store, unknownValue: any) {
 }`)},
 	}
 	for _, level := range []AnalysisLevel{O1, O2} {
-		g, r, err := Build(t.Context(), "boundary", docs, Options{Level: level})
+		g, r, err := Analyze(t.Context(), "boundary", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -243,8 +243,8 @@ export function render(unused: Page, page: Page) {
   page.item.save()
 }`)},
 	}
-	build := func(level AnalysisLevel, steps int) (*Graph, BuildReport, error) {
-		return Build(t.Context(), "page", docs, Options{Level: level, Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps}}})
+	build := func(level AnalysisLevel, steps int) (*Graph, AnalysisReport, error) {
+		return Analyze(t.Context(), "page", docs, Options{Level: level, Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps}}})
 	}
 	_, full, err := build(O2, 0)
 	if err != nil {
@@ -279,7 +279,7 @@ export function render(unused: Page, page: Page) {
 }
 
 // +case=Resource defaults and worker count do not select a different plan or change graph evidence.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/analysis.md#构建预算
 func TestResourcePolicy(t *testing.T) {
 	requested := ResourcePolicy{Concurrency: 1, Analysis: AnalysisLimits{FlowSteps: 1000}}
 	resolved, err := requested.Resolve()
@@ -294,7 +294,7 @@ func TestResourcePolicy(t *testing.T) {
 	docs := []Document{{Path: "a.go", Content: []byte("package p\nfunc A(){ B() }")}, {Path: "b.go", Content: []byte("package p\nfunc B(){}")}}
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
 		build := func(policy ResourcePolicy) *Graph {
-			g, r, err := Build(t.Context(), "policy", docs, Options{Level: level, Resources: policy})
+			g, r, err := Analyze(t.Context(), "policy", docs, Options{Level: level, Resources: policy})
 			if err != nil || r.Analysis.Level != level {
 				t.Fatalf("%s: %+v, %v", level, r, err)
 			}

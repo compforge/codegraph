@@ -116,7 +116,7 @@ type Wrong struct{};func(Wrong)Send(Pair[[]string,string],struct{Value int;Name 
 type Foreign struct{};func(Foreign)Send(Other[[]string,int],struct{Value int;Name string}){}
 type Fields struct{};func(Fields)Send(Pair[[]string,int],struct{Value int;Name int}){}`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, _, err := cg.Build(t.Context(), "partial", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
+		g, _, err := cg.Analyze(t.Context(), "partial", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +162,7 @@ func TestGoSDKCallbackCallValidity(t *testing.T) {
 		}
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			t.Run(tc.id+"/"+string(level), func(t *testing.T) {
-				g, _, err := cg.Build(t.Context(), "validity", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+				g, _, err := cg.Analyze(t.Context(), "validity", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}

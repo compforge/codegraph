@@ -16,7 +16,7 @@ func TestMultilanguageGraph(t *testing.T) {
 		{"app.tsx", "// +spec=Entry contract\nfunction entry(){ work() }\nfunction work(){}", "tsx"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
-			g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, r, err := Analyze(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil || len(r.Gaps()) != 0 {
 				t.Fatal(r, err)
 			}
@@ -41,7 +41,7 @@ func TestMultilanguageGraph(t *testing.T) {
 func TestUnsupportedLanguageAlongsideGo(t *testing.T) {
 	for _, path := range []string{"Main.java", "main.rs", "main.c", "main.cpp", "main.rb", "Makefile", "unknown.cgtest"} {
 		t.Run(path, func(t *testing.T) {
-			g, r, err := Build(context.Background(), "rev", []Document{{Path: path, Content: []byte("class Unexpected {}")}, {Path: "ok.go", Content: []byte("package p\nfunc Work() {}")}}, Options{})
+			g, r, err := Analyze(context.Background(), "rev", []Document{{Path: path, Content: []byte("class Unexpected {}")}, {Path: "ok.go", Content: []byte("package p\nfunc Work() {}")}}, Options{})
 			if err != nil || !hasDiagnostic(r, "unsupported_language") {
 				t.Fatal(r, err)
 			}
@@ -80,7 +80,7 @@ func TestModuleImportExpansion(t *testing.T) {
 			if len(rows) != 1 || rows[0]["r"].(Relation).Confidence != Exact {
 				t.Fatal(rows)
 			}
-			g2, r, err := Build(context.Background(), "rev", documents(fs, tc.entry, tc.target), Options{})
+			g2, r, err := Analyze(context.Background(), "rev", documents(fs, tc.entry, tc.target), Options{})
 			if err != nil || len(r.Gaps()) != 0 || !reflect.DeepEqual(g.Result().Nodes(), g2.Nodes()) || !reflect.DeepEqual(g.Result().Relations(), g2.Relations()) {
 				t.Fatal(r, err)
 			}
@@ -98,7 +98,7 @@ func TestModuleUncertainty(t *testing.T) {
 		{"app.js", "function work(){} function entry(){return work => work()}"},
 		{"app.ts", "function work(){} function entry(){return function(work: () => void){work()}}"},
 	} {
-		g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+		g, r, err := Analyze(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 		if err != nil || (len(r.Gaps()) == 0) || !hasDiagnostic(r, "dynamic_call") {
 			t.Fatal(r, err)
 		}
@@ -124,7 +124,7 @@ func TestMixedLanguageIsolationAndRollback(t *testing.T) {
 	if _, err = g.addDocumentsSync(context.Background(), documents(fs, "a.py")...); !errors.Is(err, ErrSnapshotChanged) || !reflect.DeepEqual(before, g.Result().Nodes()) {
 		t.Fatal(err)
 	}
-	g, err = NewBuilder("rev", Options{Resources: ResourcePolicy{MaxNodes: 2}})
+	g, err = NewBatch("rev", Options{Resources: ResourcePolicy{MaxNodes: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestModuleDeclarationsAndMarkers(t *testing.T) {
 		{"app.js", "// +rule=Export contract\nexport function entry() {}", map[string]NodeKind{"entry": Function}, "entry"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, r, err := Analyze(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil || len(r.Gaps()) != 0 {
 				t.Fatal(r, err)
 			}
@@ -173,7 +173,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 		"src/lib.ts": {Data: []byte("export function run(){}")},
 		"src/lib.js": {Data: []byte("export function run(){}")},
 	}
-	g, r, err := Build(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{})
+	g, r, err := Analyze(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{})
 	if err != nil || len(r.Gaps()) != 0 {
 		t.Fatal(r, err)
 	}
@@ -186,7 +186,7 @@ func TestImportCandidatesAndScope(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	g, r, err = Build(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{Scope: []string{"src/app.ts"}})
+	g, r, err = Analyze(context.Background(), "rev", documents(fs, "src/app.ts", "src/lib.ts", "src/lib.js"), Options{Scope: []string{"src/app.ts"}})
 	if err != nil || (len(r.Gaps()) == 0) || len(g.Nodes()) != 5 || !hasDiagnostic(r, "out_of_scope") {
 		t.Fatal(r, err)
 	}
@@ -200,7 +200,7 @@ func TestUnsupportedAndMalformedLanguages(t *testing.T) {
 		{"unknown.cg-unrecognized", "text", "unsupported_language"},
 		{"app.js", "import(target)", "dynamic_import"},
 	} {
-		_, r, err := Build(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+		_, r, err := Analyze(context.Background(), "rev", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 		if err != nil || (len(r.Gaps()) == 0) || !hasDiagnostic(r, tc.code) {
 			t.Fatal(tc.path, r, err)
 		}
@@ -248,7 +248,7 @@ func TestLanguageDiscoveryAndCapabilities(t *testing.T) {
 func TestMultilanguageExpansionBudget(t *testing.T) {
 	fs := fstest.MapFS{"a.js": {Data: []byte("import './b.js';")}, "b.js": {Data: []byte("import './c.js';")}, "c.js": {Data: []byte("function work(){}")}}
 	for _, opts := range []Options{{MaxDocuments: 2}, {Resources: ResourcePolicy{MaxRelations: 1}}} {
-		g, err := NewBuilder("rev", opts)
+		g, err := NewBatch("rev", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +268,7 @@ func TestSDKPartialCompilation(t *testing.T) {
 	} {
 		t.Run(tc.language, func(t *testing.T) {
 			for _, level := range []AnalysisLevel{O1, O2} {
-				b, err := NewBuilder("partial", Options{Level: level})
+				b, err := NewBatch("partial", Options{Level: level})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -280,7 +280,7 @@ func TestSDKPartialCompilation(t *testing.T) {
 					if err := b.Add(f); err != nil {
 						t.Fatal(err)
 					}
-					g, report, err := b.Build(t.Context())
+					g, report, err := b.Analyze(t.Context())
 					if err != nil {
 						t.Fatal(err)
 					}

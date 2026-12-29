@@ -25,7 +25,7 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	b, err := documentBuilder(snapshot, documents, opts)
+	b, err := newDocumentBatch(snapshot, documents, opts)
 	if err != nil {
 		return err
 	}

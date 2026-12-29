@@ -10,7 +10,7 @@ import (
 func TestReferenceFactsAndRelations(t *testing.T) {
 	ctx := context.Background()
 	source := []byte("package app\nconst Limit = 3\nfunc target() {}\nfunc use() { _ = Limit; _ = Limit; callback := target; callback() }\n")
-	g, err := codegraph.NewBuilder("references", codegraph.Options{})
+	g, err := codegraph.NewBatch("references", codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestReferenceFactsAndRelations(t *testing.T) {
 
 func TestReferenceCandidatesAndUnresolved(t *testing.T) {
 	ctx := context.Background()
-	g, _, err := codegraph.Build(ctx, "candidates", []codegraph.Document{
+	g, _, err := codegraph.Analyze(ctx, "candidates", []codegraph.Document{
 		{Path: "use.go", Content: []byte("package app\nfunc use(){ _ = Value; _ = missing }\n")},
 		{Path: "a.go", Content: []byte("package app\nconst Value = 1\n")},
 		{Path: "b.go", Content: []byte("package app\nconst Value = 2\n")},
@@ -92,7 +92,7 @@ func TestModuleReferenceFacts(t *testing.T) {
 		{"app.js", "function target() {}\nfunction use() { return target; }\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "module", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "module", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +111,7 @@ func TestReferenceShadowing(t *testing.T) {
 		{"app.ts", "function target() {}\nfunction use(target: unknown) { return target; }\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			g, _, err := codegraph.Build(context.Background(), "shadow", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
+			g, _, err := codegraph.Analyze(context.Background(), "shadow", []codegraph.Document{{Path: tc.path, Content: []byte(tc.source)}}, codegraph.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -125,7 +125,7 @@ func TestReferenceShadowing(t *testing.T) {
 
 func TestReferenceImportedNameAndShadowedReceiver(t *testing.T) {
 	ctx := context.Background()
-	g, _, err := codegraph.Build(ctx, "imported", []codegraph.Document{
+	g, _, err := codegraph.Analyze(ctx, "imported", []codegraph.Document{
 		{Path: "app.go", Content: []byte("package app\nimport lib \"example.org/lib\"\nfunc use(){ _ = lib.Value }\nfunc shadow(lib struct{ Value int }) { _ = lib.Value }\n")},
 		{Path: "lib/lib.go", Content: []byte("package lib\nconst Value = 1\n")},
 	}, codegraph.Options{ModulePath: "example.org"})
@@ -166,7 +166,7 @@ func TestReferencesRebuildAndBudget(t *testing.T) {
 	if len(g.Result().RelationsFrom(g.Result().Find("use.go", codegraph.Function, "use")[0].ID, codegraph.Reads)) != 1 {
 		t.Fatal(g.Result().Relations())
 	}
-	limited, err := codegraph.NewBuilder("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 2}})
+	limited, err := codegraph.NewBatch("budget", codegraph.Options{Resources: codegraph.ResourcePolicy{MaxRelations: 2}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestReferencesRebuildAndBudget(t *testing.T) {
 }
 
 func TestReferenceFactsExcludeBindingNamesAndText(t *testing.T) {
-	g, err := codegraph.NewBuilder("lexical", codegraph.Options{})
+	g, err := codegraph.NewBatch("lexical", codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

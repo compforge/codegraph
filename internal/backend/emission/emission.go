@@ -14,7 +14,7 @@ import (
 
 // emitter owns public object registration and publication budgets.
 // +spec=Only selected entities are materialized; every relation has published endpoints.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 type emitter struct {
 	selected *selection.Plan
 	index    ir.EmitIndex

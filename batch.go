@@ -16,43 +16,57 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-// Builder collects complete Facts for one source snapshot and publishes a new
-// immutable Graph on each successful Build. Failed builds leave Result intact.
+// Batch collects complete Facts for one source snapshot and publishes a new
+// immutable Graph on each successful Analyze. Failed attempts leave Result intact.
 // Snapshot-specific binding is never cached in Facts or Extractor.
-type Builder struct {
-	tagMatcher  *TagMatcher
-	resolution  ir.ResolutionContext
+type Batch struct {
+	analysisConfig
 	mu          sync.RWMutex
 	buildMu     sync.Mutex
-	snapshot    string
-	opts        Options
 	documents   map[string]ir.Facts
 	sourceBytes int64
 	failures    map[string]Diagnostic
 	result      *Graph
 	// Document extraction scheduling has an independent, lazy lifetime.
-	sessionOnce sync.Once
-	session     *session
-	sessionErr  error
+	queueOnce sync.Once
+	queue     *batchQueue
+	queueErr  error
 }
 
-func NewBuilder(snapshot string, opts Options) (*Builder, error) {
+// NewBatch collects material supplied explicitly by the caller.
+func NewBatch(snapshot string, opts Options) (*Batch, error) {
+	config, err := prepareAnalysis(snapshot, opts)
+	if err != nil {
+		return nil, err
+	}
+	return config.newBatch()
+}
+
+// analysisConfig detaches mutable input from the caller once per snapshot.
+type analysisConfig struct {
+	snapshot   string
+	opts       Options
+	tagMatcher *TagMatcher
+	resolution ir.ResolutionContext
+}
+
+func prepareAnalysis(snapshot string, opts Options) (analysisConfig, error) {
 	if snapshot == "" {
-		return nil, errors.New("snapshot identity is required")
+		return analysisConfig{}, errors.New("snapshot identity is required")
 	}
 	if err := defaults(&opts); err != nil {
-		return nil, err
+		return analysisConfig{}, err
 	}
 	resolution, err := compileResolution(opts.Components, opts.Imports, opts.Resources.MaxEvidence)
 	if err != nil {
-		return nil, err
+		return analysisConfig{}, err
 	}
 	tagMatcher, err := NewTagMatcher(opts.TagRules)
 	if err != nil {
-		return nil, err
+		return analysisConfig{}, err
 	}
 	if err := validateResourceRules(opts.ResourceReferences, opts.Resources.Analysis.Evidence); err != nil {
-		return nil, err
+		return analysisConfig{}, err
 	}
 	opts.ResourceReferences = append([]ResourceReferenceRule(nil), opts.ResourceReferences...)
 	opts.Admission = cloneAdmission(opts.Admission)
@@ -60,17 +74,20 @@ func NewBuilder(snapshot string, opts Options) (*Builder, error) {
 	opts.TagLookup = nil
 	opts.TagRules = nil // Only the detached compiled rules are used after construction.
 	opts.Components, opts.Imports = nil, nil
-	b := &Builder{snapshot: snapshot, opts: opts, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
-	b.resolution = resolution
-	b.tagMatcher = tagMatcher
-	b.result, err = newGraph(context.Background(), snapshot, opts, emission.Output{}, BuildReport{Snapshot: snapshot, Documents: []string{}})
+	return analysisConfig{snapshot: snapshot, opts: opts, tagMatcher: tagMatcher, resolution: resolution}, nil
+}
+
+func (c analysisConfig) newBatch() (*Batch, error) {
+	b := &Batch{analysisConfig: c, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
+	var err error
+	b.result, err = newGraph(context.Background(), c.snapshot, c.opts, emission.Output{}, AnalysisReport{Snapshot: c.snapshot, Documents: []string{}})
 	return b, err
 }
 
 // Add atomically admits extracted material. No parser or query engine runs here.
-// Identical versions are idempotent; changing a path's content requires a new builder.
+// Identical versions are idempotent; changing a path's content requires a new batch.
 // +spec=Material exclusion cannot hide identity changes to admitted or staged paths.
-func (b *Builder) Add(facts ...Facts) error {
+func (b *Batch) Add(facts ...Facts) error {
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
 	b.mu.Lock()
@@ -149,7 +166,7 @@ func (b *Builder) Add(facts ...Facts) error {
 
 // AddFailure retains a document-local extraction gap without inventing facts.
 // The caller must not pass context cancellation as a local parse failure.
-func (b *Builder) AddFailure(doc Document, failure error) error {
+func (b *Batch) AddFailure(doc Document, failure error) error {
 	if err := doc.validate(); err != nil {
 		return err
 	}
@@ -176,15 +193,15 @@ func (b *Builder) AddFailure(doc Document, failure error) error {
 	return nil
 }
 
-// Build runs Organize, Bind and Resolve using only admitted facts. A caller can
+// Analyze runs Organize, Bind and Resolve using only admitted facts. A caller can
 // keep older results while adding more facts and publishing another result.
-func (b *Builder) Build(ctx context.Context) (*Graph, BuildReport, error) {
+func (b *Batch) Analyze(ctx context.Context) (*Graph, AnalysisReport, error) {
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, b.Report(), err
 	}
-	result, err := b.newEngine(b.documents, b.failures).build(ctx)
+	result, err := b.newEngine(b.documents, b.failures).analyze(ctx)
 	if err != nil {
 		return nil, b.Report(), err
 	}
@@ -198,9 +215,9 @@ func (b *Builder) Build(ctx context.Context) (*Graph, BuildReport, error) {
 }
 
 // Result is the last successful publication (initially an empty graph).
-func (b *Builder) Result() *Graph { b.mu.RLock(); defer b.mu.RUnlock(); return b.result }
+func (b *Batch) Result() *Graph { b.mu.RLock(); defer b.mu.RUnlock(); return b.result }
 
-func (b *Builder) Report() BuildReport { return b.Result().Report() }
+func (b *Batch) Report() AnalysisReport { return b.Result().Report() }
 
 // Options bounds a graph's build and query work. Zero values select finite defaults.
 // Scope contains snapshot-relative, slash-separated document paths or directory prefixes.
@@ -239,13 +256,21 @@ type Options struct {
 	MaxResultBytes                   int64
 }
 
-func defaults(o *Options) error {
-	switch o.Level {
-	case "":
-		o.Level = O2
+func validateLevel(level AnalysisLevel) error {
+	switch level {
 	case O0, O1, O2:
+		return nil
 	default:
-		return fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", o.Level)
+		return fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", level)
+	}
+}
+
+func defaults(o *Options) error {
+	if o.Level == "" {
+		o.Level = O2
+	}
+	if err := validateLevel(o.Level); err != nil {
+		return err
 	}
 	resources, err := o.Resources.Resolve()
 	if err != nil {
@@ -305,7 +330,7 @@ type ImportResolution struct {
 }
 
 // +spec=Component roots select evidence without restricting cross-component edges.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func compileResolution(components []Component, imports []ImportResolution, limit int) (ir.ResolutionContext, error) {
 	out, used, err := frontend.PrepareComponents(components, limit)
 	if err != nil {
@@ -340,9 +365,9 @@ func compileResolution(components []Component, imports []ImportResolution, limit
 	return out, nil
 }
 
-// SetInputs replaces all component and import evidence for the next Build.
+// SetInputs replaces all component and import evidence for the next Analyze.
 // An invalid update leaves the previous inputs and published graph intact.
-func (b *Builder) SetInputs(components []Component, imports []ImportResolution) error {
+func (b *Batch) SetInputs(components []Component, imports []ImportResolution) error {
 	resolution, err := compileResolution(components, imports, b.opts.Resources.MaxEvidence)
 	if err != nil {
 		return err
@@ -353,7 +378,7 @@ func (b *Builder) SetInputs(components []Component, imports []ImportResolution) 
 	return nil
 }
 
-func (g *Builder) allowed(p string) bool {
+func (g *analysisConfig) allowed(p string) bool {
 	for _, s := range g.opts.Scope {
 		if s == "." || p == s || strings.HasPrefix(p, s+"/") {
 			return true
@@ -362,7 +387,7 @@ func (g *Builder) allowed(p string) bool {
 	return len(g.opts.Scope) == 0
 }
 
-func (g *Builder) allowedDir(p string) bool { return g.allowed(p) }
+func (g *Batch) allowedDir(p string) bool { return g.allowed(p) }
 
 func sortedFiles(files map[string]ir.Facts) []string {
 	out := make([]string, 0, len(files))

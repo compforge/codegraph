@@ -47,7 +47,7 @@ func TestPythonSignatureReferences(t *testing.T) {
 					docs = append(docs, codegraph.Document{Path: "pkg/models.py", Content: []byte("class Model: pass\n")})
 				}
 				docs = append(docs, codegraph.Document{Path: "pkg/app.py", Content: []byte(prelude + tc.source)})
-				g, _, err := codegraph.Build(context.Background(), "signature", docs, codegraph.Options{})
+				g, _, err := codegraph.Analyze(context.Background(), "signature", docs, codegraph.Options{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -67,7 +67,7 @@ func TestPythonSignatureReferences(t *testing.T) {
 
 func TestPythonParameterBindingFacts(t *testing.T) {
 	source := []byte("def use(a, b: Model, c=Model, d: Model=Model, /, *args: Model, e: Model=Model, **kwargs: Model) -> Model:\n    return a, b, c, d, args, e, kwargs\n")
-	g, err := codegraph.NewBuilder("facts", codegraph.Options{})
+	g, err := codegraph.NewBatch("facts", codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestPythonDefaultCallsAndBodyShadowing(t *testing.T) {
 		"def use(value=target()):\n    target = value\n    target()\n",
 		"use = lambda target=target(): target()\n",
 	} {
-		g, _, err := codegraph.Build(context.Background(), "defaults", []codegraph.Document{
+		g, _, err := codegraph.Analyze(context.Background(), "defaults", []codegraph.Document{
 			{Path: "pkg/lib.py", Content: []byte("def target(): pass\n")},
 			{Path: "pkg/app.py", Content: []byte("from pkg.lib import target\n" + source)},
 		}, codegraph.Options{})
@@ -134,7 +134,7 @@ func TestPythonAnnotatedReceiverCalls(t *testing.T) {
 				{Path: "clocks.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
 				{Path: ".venv/lib/site-packages/external.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
 			}
-			g, report, err := codegraph.Build(context.Background(), "annotations", docs, codegraph.Options{Admission: codegraph.AnalysisAdmission()})
+			g, report, err := codegraph.Analyze(context.Background(), "annotations", docs, codegraph.Options{Admission: codegraph.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -214,7 +214,7 @@ def overwritten(item: Timer | None, replacement):
 `
 	const model = "class Clock:\n    def tick(self): pass\nclass Other:\n    def tick(self): pass\n"
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		g, _, err := codegraph.Build(t.Context(), "result", []codegraph.Document{
+		g, _, err := codegraph.Analyze(t.Context(), "result", []codegraph.Document{
 			{Path: "app.py", Content: []byte(app)},
 			{Path: "factory.py", Content: []byte(factory)},
 			{Path: "lib/model.py", Content: []byte(model)},
@@ -247,7 +247,7 @@ def overwritten(item: Timer | None, replacement):
 // +case=A rebound parameter cannot provide constrained evidence for the incoming class.
 func TestPythonReassignedReceiver(t *testing.T) {
 	source := "class Clock:\n    def tick(self): pass\ndef poll(c: Clock, unknown):\n    c = unknown\n    c.tick()\n"
-	g, _, err := codegraph.Build(context.Background(), "rebound", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
+	g, _, err := codegraph.Analyze(context.Background(), "rebound", []codegraph.Document{{Path: "app.py", Content: []byte(source)}}, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestPythonPartialKnowledge(t *testing.T) {
 				{Path: "app.py", Content: []byte("from clocks import Clock\ndef poll(c" + annotation + "):\n    c.tick()\n")},
 				{Path: "clocks.py", Content: []byte("class Clock:\n    def tick(self): pass\n")},
 			}
-			g, report, err := codegraph.Build(t.Context(), "partial", docs, codegraph.Options{Level: level})
+			g, report, err := codegraph.Analyze(t.Context(), "partial", docs, codegraph.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -310,7 +310,7 @@ def create(unknown):
 `
 	const model = "class Client:\n    def send(self): pass\n"
 	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
-		b, err := codegraph.NewBuilder("python", codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
+		b, err := codegraph.NewBatch("python", codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +326,7 @@ def create(unknown):
 			if err = b.Add(f); err != nil {
 				t.Fatal(err)
 			}
-			g, _, err := b.Build(t.Context())
+			g, _, err := b.Analyze(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}

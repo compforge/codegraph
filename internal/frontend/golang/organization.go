@@ -34,7 +34,7 @@ type NamespaceIndex struct {
 	byFile map[string]map[string][]string
 }
 
-func (Adapter) Organize(ctx context.Context, scope ir.BuildScope) (ir.Organization, error) {
+func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
 	units := map[ir.NamespaceKey]ir.Entity{}
 	roots := map[string]ir.Ref{}
 	var edges []Edge

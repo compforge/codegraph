@@ -51,7 +51,7 @@ func run(before report, compare bool, language string) (report, bool) {
 				if compare && old.Input != input {
 					fail("incompatible baseline case " + key)
 				}
-				graph, build, err := cg.Build(context.Background(), "probe", f.docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
+				graph, build, err := cg.Analyze(context.Background(), "probe", f.docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					fail(fmt.Errorf("%s: %w", key, err))
 				}

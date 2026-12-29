@@ -14,7 +14,7 @@ import (
 // +link=component://docs/frontend/typescript.md#成员选择与调用证据
 func TestMemberLoweringEmptyProjection(t *testing.T) {
 	f := ir.Facts{Path: "a.ts", Source: []byte("a.x; b.x")}
-	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 	blocked := pkg.MemberSite{Path: f.Path, Name: "x", StartByte: 2, EndByte: 3, ReceiverEndByte: 1}
 	pending := pkg.MemberSite{Path: f.Path, Name: "x", StartByte: 7, EndByte: 8, ReceiverStartByte: 5, ReceiverEndByte: 6}
 	query := extension.MemberQuery{Sites: []pkg.MemberSite{blocked, pending}, Sources: []string{f.Path}}

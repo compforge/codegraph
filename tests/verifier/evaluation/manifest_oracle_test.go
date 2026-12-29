@@ -62,7 +62,7 @@ func TestManifestNativeOracles(t *testing.T) {
 
 func readManifest(t *testing.T, path, source string) *cg.Manifest {
 	t.Helper()
-	g, r, err := cg.Build(context.Background(), "oracle", []cg.Document{{Path: path, Content: []byte(source)}}, cg.Options{})
+	g, r, err := cg.Analyze(context.Background(), "oracle", []cg.Document{{Path: path, Content: []byte(source)}}, cg.Options{})
 	if err != nil || len(r.Diagnostics) != 0 {
 		t.Fatalf("%v %+v", err, r)
 	}

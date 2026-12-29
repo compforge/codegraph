@@ -37,18 +37,18 @@ type DocumentExpansion struct {
 // LocalReport separates exploratory coverage and diagnostics from the final
 // publication. Added lists non-seed paths selected for the final build.
 type LocalReport struct {
-	BuildReport
-	Exploration *BuildReport `json:"exploration,omitempty"`
-	Added       []string     `json:"added,omitempty"`
+	AnalysisReport
+	Exploration *AnalysisReport `json:"exploration,omitempty"`
+	Added       []string        `json:"added,omitempty"`
 	// Omitted lists eligible paths left out by MaxAdded, not unrelated candidates.
 	Omitted []string `json:"omitted,omitempty"`
 }
 
-// BuildLocal builds from seeds plus evidence-backed additions. The caller owns
+// AnalyzeLocal builds from seeds plus evidence-backed additions. The caller owns
 // candidate discovery and source access. Both phases obey Options independently.
 // +spec=Candidate relationships guide material selection only. Publish bindings from the final input set.
-// +link=component://docs/build.md
-func BuildLocal(ctx context.Context, snapshot string, seeds []Document, expand DocumentExpansion, opts Options) (*Graph, LocalReport, error) {
+// +link=component://docs/analysis.md
+func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand DocumentExpansion, opts Options) (*Graph, LocalReport, error) {
 	var report LocalReport
 	if err := expand.normalize(opts); err != nil {
 		return nil, report, err
@@ -58,8 +58,8 @@ func BuildLocal(ctx context.Context, snapshot string, seeds []Document, expand D
 		seedIDs[d.ID()] = true
 	}
 	if expand.Policy == SeedsOnly || len(expand.Candidates) == 0 || len(seedIDs) == 0 || (expand.Policy == BetweenSeeds && (len(seedIDs) < 2 || expand.MaxHops == 1)) {
-		g, r, err := Build(ctx, snapshot, seeds, opts)
-		return g, LocalReport{BuildReport: r}, err
+		g, r, err := Analyze(ctx, snapshot, seeds, opts)
+		return g, LocalReport{AnalysisReport: r}, err
 	}
 
 	all := slices.Concat(seeds, expand.Candidates)
@@ -75,7 +75,7 @@ func BuildLocal(ctx context.Context, snapshot string, seeds []Document, expand D
 		}
 		opts.ExtractionCache = cache
 	}
-	exploration, r, err := Build(ctx, snapshot, all, opts)
+	exploration, r, err := Analyze(ctx, snapshot, all, opts)
 	report.Exploration = &r
 	if err != nil {
 		return nil, report, fmt.Errorf("explore documents: %w", err)
@@ -94,11 +94,11 @@ func BuildLocal(ctx context.Context, snapshot string, seeds []Document, expand D
 		selected = append(selected, byPath[name])
 	}
 	if len(selected) == len(all) {
-		report.BuildReport = exploration.Report()
+		report.AnalysisReport = exploration.Report()
 		return exploration, report, nil
 	}
-	g, final, err := Build(ctx, snapshot, selected, opts)
-	report.BuildReport = final
+	g, final, err := Analyze(ctx, snapshot, selected, opts)
+	report.AnalysisReport = final
 	return g, report, err
 }
 
@@ -141,7 +141,7 @@ type expansionPath struct {
 }
 
 // +spec=Admit every missing document of a dependency path together. Seeds and shared documents never consume extra slots.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func selectExpansion(paths []expansionPath, limit int) (added, omitted []string) {
 	selected := map[string]bool{}
 	if limit > 0 {
@@ -187,7 +187,7 @@ func selectExpansion(paths []expansionPath, limit int) (added, omitted []string)
 }
 
 // +spec=Only eligible dependencies crossing the seed boundary count toward the exploration budget. A bridge must follow the same intermediate declaration.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func (g *Graph) expansionPaths(ctx context.Context, seeds map[string]bool, expand DocumentExpansion) ([]expansionPath, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()

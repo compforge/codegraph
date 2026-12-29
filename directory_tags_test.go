@@ -17,7 +17,7 @@ func TestDirectoryPathsAndIndependentTags(t *testing.T) {
 		{Name: GeneratedTag, Pattern: `^fixtures/`},
 		{Name: "custom", Pattern: `^fixtures/a\.pb\.go$`},
 	}
-	b, err := NewBuilder("s", Options{TagRules: rules})
+	b, err := NewBatch("s", Options{TagRules: rules})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestBuiltinTagsAndReplacement(t *testing.T) {
 		{Path: ".cache/data.txt"}, {Path: "node_modules/pkg/a.min.css"},
 		{Path: "__snapshots__/result.txt"}, {Path: ".next/server.js"},
 	}
-	g, _, err := Build(context.Background(), "s", docs, Options{})
+	g, _, err := Analyze(context.Background(), "s", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestBuiltinTagsAndReplacement(t *testing.T) {
 		t.Fatal("shared builtin rules")
 	}
 	for _, rules := range [][]TagRule{{}, {{Name: "custom", Pattern: `go\.mod$`}}} {
-		custom, _, err := Build(context.Background(), "s", docs[:1], Options{TagRules: rules})
+		custom, _, err := Analyze(context.Background(), "s", docs[:1], Options{TagRules: rules})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,7 +140,7 @@ func TestBuiltinTagsAndReplacement(t *testing.T) {
 			t.Fatal(n.Tags)
 		}
 	}
-	arbitrary, _, err := Build(context.Background(), "s", []Document{{Path: "notes.txt"}}, Options{TagRules: []TagRule{{Name: ManifestTag, Pattern: `.*`}}})
+	arbitrary, _, err := Analyze(context.Background(), "s", []Document{{Path: "notes.txt"}}, Options{TagRules: []TagRule{{Name: ManifestTag, Pattern: `.*`}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestBuiltinTagsAndReplacement(t *testing.T) {
 
 func TestTagRuleValidation(t *testing.T) {
 	for _, rule := range []TagRule{{Name: "test", Pattern: "["}, {Name: " ", Pattern: ".*"}} {
-		if _, err := NewBuilder("s", Options{TagRules: []TagRule{rule}}); err == nil {
+		if _, err := NewBatch("s", Options{TagRules: []TagRule{rule}}); err == nil {
 			t.Fatal("invalid rule accepted", rule)
 		}
 	}
@@ -161,7 +161,7 @@ func TestTagRuleValidation(t *testing.T) {
 func TestDirectoryBudgetRollback(t *testing.T) {
 	ctx := context.Background()
 	for _, opts := range []Options{{Resources: ResourcePolicy{MaxNodes: 2}}, {Resources: ResourcePolicy{MaxRelations: 1}}, {Resources: ResourcePolicy{MaxEvidence: 1}}} {
-		b, err := NewBuilder("s", opts)
+		b, err := NewBatch("s", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -181,7 +181,7 @@ func TestDirectoryBudgetRollback(t *testing.T) {
 func TestDirectoryForGitlinkAndDeterministicAdmission(t *testing.T) {
 	docs := []Document{{Path: "a/sdk", Gitlink: strings.Repeat("a", 40)}, {Path: "a/b/data.txt"}, {Path: "a/other.txt"}}
 	ctx := context.Background()
-	first, _, err := Build(ctx, "s", docs, Options{})
+	first, _, err := Analyze(ctx, "s", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestDirectoryForGitlinkAndDeterministicAdmission(t *testing.T) {
 	}
 	slices.Reverse(docs)
 	e := newTestExtractor(t, nil)
-	b, _ := NewBuilder("s", Options{})
+	b, _ := NewBatch("s", Options{})
 	for _, doc := range docs {
 		facts, err := e.Extract(ctx, doc)
 		if err != nil {
@@ -203,7 +203,7 @@ func TestDirectoryForGitlinkAndDeterministicAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	second, _, err := b.Build(ctx)
+	second, _, err := b.Analyze(ctx)
 	if err != nil || !reflect.DeepEqual(first.Nodes(), second.Nodes()) || !reflect.DeepEqual(first.Relations(), second.Relations()) {
 		t.Fatal("admission order or API changed graph", err)
 	}

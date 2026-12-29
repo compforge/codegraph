@@ -7,9 +7,9 @@ import (
 	"github.com/compforge/codegraph"
 )
 
-func ExampleBuild() {
+func ExampleAnalyze() {
 	documents := []codegraph.Document{{Path: "main.go", Content: []byte("package demo\nfunc Entry(){Work()}\nfunc Work(){}")}}
-	g, report, err := codegraph.Build(context.Background(), "revision-1", documents, codegraph.Options{})
+	g, report, err := codegraph.Analyze(context.Background(), "revision-1", documents, codegraph.Options{})
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -23,8 +23,8 @@ func ExampleBuild() {
 	// Output: 0 Entry
 }
 
-func ExampleBuilder_AddDocuments() {
-	g, err := codegraph.NewBuilder("revision-1", codegraph.Options{})
+func ExampleBatch_AddDocuments() {
+	g, err := codegraph.NewBatch("revision-1", codegraph.Options{})
 	if err != nil {
 		fmt.Println(err)
 		return

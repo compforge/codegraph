@@ -18,7 +18,7 @@ func TestNamespaceECMAScriptModules(t *testing.T) {
 		{Path: "other/lib.js", Content: []byte("export function work() {}")},
 		{Path: "src/empty.tsx", Content: []byte("")},
 	}
-	g, _, err := codegraph.Build(ctx, "modules", docs, codegraph.Options{})
+	g, _, err := codegraph.Analyze(ctx, "modules", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestNamespaceECMAScriptModules(t *testing.T) {
 func TestNamespaceECMAScriptBudgetRollback(t *testing.T) {
 	ctx := context.Background()
 	doc := codegraph.Document{Path: "empty.ts", Content: []byte("")}
-	if _, _, err := codegraph.Build(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxNodes: 1}}); !errors.Is(err, codegraph.ErrBuildBudget) {
+	if _, _, err := codegraph.Analyze(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxNodes: 1}}); !errors.Is(err, codegraph.ErrBuildBudget) {
 		t.Fatalf("module not included in node budget: %v", err)
 	}
 	g, _, err := buildTestBuilder(ctx, "budget", []codegraph.Document{doc}, codegraph.Options{Resources: codegraph.ResourcePolicy{MaxNodes: 3}})

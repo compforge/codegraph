@@ -55,7 +55,7 @@ export function test(row: Row, opaque: unknown) {
 			{Path: "api/lib.ts", Content: []byte(api)},
 			{Path: "app/use.tsx", Content: []byte(app)},
 		}
-		g, _, err := cg.Build(t.Context(), "type-bounds", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+		g, _, err := cg.Analyze(t.Context(), "type-bounds", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -25,7 +25,7 @@ func TestManifest(t *testing.T) {
 		{"package.json", `{"name":"dem\u006f","version":"1.0"}`, "package_json", "demo", "1.0", true, false, false},
 	} {
 		t.Run(tc.path+"/"+tc.name+"/"+tc.source, func(t *testing.T) {
-			g, report, err := Build(context.Background(), "snapshot", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+			g, report, err := Analyze(context.Background(), "snapshot", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 			if err != nil || len(report.Gaps()) != 0 {
 				t.Fatalf("%v %+v", err, report.Gaps())
 			}
@@ -63,7 +63,7 @@ func TestManifestTOMLSectionIdentity(t *testing.T) {
 		{"[project.urls]\nhomepage='https://example.org'\n", true, false, false},
 		{"build-system.requires=[]\ntool.uv.workspace.members=[]\n", false, true, true},
 	} {
-		g, r, err := Build(context.Background(), "s", []Document{{Path: "pyproject.toml", Content: []byte(tc.source)}}, Options{})
+		g, r, err := Analyze(context.Background(), "s", []Document{{Path: "pyproject.toml", Content: []byte(tc.source)}}, Options{})
 		if err != nil || len(r.Gaps()) != 0 {
 			t.Fatal(err, r)
 		}
@@ -85,7 +85,7 @@ func TestDocumentTagsAndParseFailures(t *testing.T) {
 		{Path: "readme.unknown", Content: []byte("data")},
 		{Path: "vendor/sdk", Gitlink: strings.Repeat("a", 40)},
 	}
-	g, report, err := Build(context.Background(), "snapshot", docs, Options{})
+	g, report, err := Analyze(context.Background(), "snapshot", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestManifestInvalidMetadata(t *testing.T) {
 		{"go.mod", "module example.org/one\nmodule example.org/two\n"},
 		{"go.mod", "go 1.24\n"},
 	} {
-		g, r, err := Build(context.Background(), "s", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
+		g, r, err := Analyze(context.Background(), "s", []Document{{Path: tc.path, Content: []byte(tc.source)}}, Options{})
 		if err != nil || len(r.Gaps()) == 0 {
 			t.Fatalf("%s: %v %+v", tc.source, err, r)
 		}
@@ -144,7 +144,7 @@ func TestGoManifestOrganizesAndBindsAcrossBatches(t *testing.T) {
 		{Path: "nested/go.mod", Content: []byte("module example.org/nested\n")},
 		{Path: "nested/item.go", Content: []byte("package nested\nfunc Item(){}\n")},
 	}
-	b, err := NewBuilder("s", Options{})
+	b, err := NewBatch("s", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestGoManifestOrganizesAndBindsAcrossBatches(t *testing.T) {
 	for i, j := 0, len(docs)-1; i < j; i, j = i+1, j-1 {
 		docs[i], docs[j] = docs[j], docs[i]
 	}
-	reverse, _, err := Build(ctx, "s", docs, Options{Resources: ResourcePolicy{Concurrency: 1}})
+	reverse, _, err := Analyze(ctx, "s", docs, Options{Resources: ResourcePolicy{Concurrency: 1}})
 	if err != nil || !reflect.DeepEqual(g.Nodes(), reverse.Nodes()) || !reflect.DeepEqual(g.Relations(), reverse.Relations()) {
 		t.Fatalf("order-dependent graph: %v", err)
 	}

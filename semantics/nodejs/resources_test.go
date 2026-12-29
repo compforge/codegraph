@@ -33,7 +33,7 @@ func TestURLReferencesDoNotDependOnReaderAPIs(t *testing.T) {
 						opts.ResourceReferences = nodejs.ResourceReferences()
 						want = tc.refs
 					}
-					g, _, err := cg.Build(context.Background(), "fixture", docs, opts)
+					g, _, err := cg.Analyze(context.Background(), "fixture", docs, opts)
 					if err != nil {
 						t.Fatal(err)
 					}

@@ -257,7 +257,7 @@ func (m *TagMatcher) resolve(tag Tag, evidence []TagEvidence) TagDecision {
 // ExcludedBy returns the first matching exclusion tag on the document or an
 // ancestor directory, or empty when admitted. It does not inherit directory tags
 // into DocumentTags. Document paths must be normalized snapshot-relative paths.
-// +spec=Consumers and Builder apply the same material exclusions before parsing and document budgets.
+// +spec=Consumers and Batch apply the same material exclusions before parsing and document budgets.
 func (m *TagMatcher) ExcludedBy(d Document, excluded []Tag) Tag {
 	if len(excluded) == 0 {
 		return ""

@@ -30,7 +30,7 @@ func TestLocalDocumentPolicies(t *testing.T) {
 	} {
 		t.Run(string(tc.policy), func(t *testing.T) {
 			expansion := DocumentExpansion{Policy: tc.policy, Candidates: candidates, SourceKinds: []RelationKind{Calls}}
-			g, r, err := BuildLocal(t.Context(), "rev", seeds, expansion, Options{})
+			g, r, err := AnalyzeLocal(t.Context(), "rev", seeds, expansion, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +71,7 @@ func TestLocalExpansionBounds(t *testing.T) {
 	opts := DocumentExpansion{Policy: BetweenSeeds, Candidates: candidates}
 	for _, hops := range []int{2, 3} {
 		opts.MaxHops = hops
-		_, r, err := BuildLocal(t.Context(), "rev", seeds, opts, Options{})
+		_, r, err := AnalyzeLocal(t.Context(), "rev", seeds, opts, Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,11 +79,11 @@ func TestLocalExpansionBounds(t *testing.T) {
 			t.Fatalf("%d: %v", hops, r.Added)
 		}
 	}
-	if g, _, err := BuildLocal(t.Context(), "rev", seeds, opts, Options{MaxDocuments: 3}); g != nil || !errors.Is(err, ErrBuildBudget) {
+	if g, _, err := AnalyzeLocal(t.Context(), "rev", seeds, opts, Options{MaxDocuments: 3}); g != nil || !errors.Is(err, ErrBuildBudget) {
 		t.Fatalf("budget: %v %v", g, err)
 	}
 	opts.Candidates = []Document{{Path: "a.go", Content: []byte("package other")}}
-	if g, _, err := BuildLocal(t.Context(), "rev", seeds, opts, Options{}); g != nil || !errors.Is(err, ErrSnapshotChanged) {
+	if g, _, err := AnalyzeLocal(t.Context(), "rev", seeds, opts, Options{}); g != nil || !errors.Is(err, ErrSnapshotChanged) {
 		t.Fatalf("mixed snapshot: %v %v", g, err)
 	}
 }
@@ -96,13 +96,13 @@ func TestLocalSeedsAndGaps(t *testing.T) {
 		{Policy: BetweenSeeds, Candidates: []Document{{Path: "b.go", Content: []byte("package p\nfunc B(){ C() }")}}, SourceKinds: []RelationKind{Reads}},
 		{Policy: BetweenSeeds, Candidates: []Document{{Path: "b.go", Content: []byte("package p\nfunc B(){ C() }")}}, MaxHops: 1},
 	} {
-		g, r, err := BuildLocal(t.Context(), "scope", seeds, opts, Options{})
+		g, r, err := AnalyzeLocal(t.Context(), "scope", seeds, opts, Options{})
 		if err != nil || len(r.Added) != 0 || !slices.Equal(g.Report().Documents, []string{"a.go", "c.go"}) {
 			t.Fatalf("seeds: %+v %v", r, err)
 		}
 	}
 	for _, opts := range []DocumentExpansion{{Policy: "invalid"}, {Policy: BetweenSeeds, MaxAdded: -1}, {Policy: DirectDependents, MaxHops: 2}, {Policy: BetweenSeeds, SourceKinds: []RelationKind{LocatedIn}}} {
-		if g, _, err := BuildLocal(t.Context(), "scope", seeds, opts, Options{}); err == nil || g != nil {
+		if g, _, err := AnalyzeLocal(t.Context(), "scope", seeds, opts, Options{}); err == nil || g != nil {
 			t.Fatal("invalid strategy accepted", opts)
 		}
 	}
@@ -136,7 +136,7 @@ func TestLocalMaxAdded(t *testing.T) {
 			if tc.policy == BetweenSeeds {
 				opts.MaxHops = 3
 			}
-			g, r, err := BuildLocal(t.Context(), "rev", seeds, opts, Options{})
+			g, r, err := AnalyzeLocal(t.Context(), "rev", seeds, opts, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -169,7 +169,7 @@ func TestSelectExpansionSharedFiles(t *testing.T) {
 }
 
 // +case=Direct local expansion only spends the result budget on seed neighbors.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func TestLocalDirectExpansionIgnoresUnrelatedEdges(t *testing.T) {
 	seeds := []Document{{Path: "a.go", Content: []byte("package p\nfunc A(){ B() }")}}
 	candidates := []Document{
@@ -177,7 +177,7 @@ func TestLocalDirectExpansionIgnoresUnrelatedEdges(t *testing.T) {
 		{Path: "c.go", Content: []byte("package p\nfunc C(){ D() }")},
 		{Path: "d.go", Content: []byte("package p\nfunc D(){}")},
 	}
-	_, report, err := BuildLocal(t.Context(), "local", seeds, DocumentExpansion{
+	_, report, err := AnalyzeLocal(t.Context(), "local", seeds, DocumentExpansion{
 		Policy: DirectDependencies, Candidates: candidates, SourceKinds: []RelationKind{Calls},
 	}, Options{MaxResultRows: 1})
 	if err != nil || !slices.Equal(report.Added, []string{"b.go"}) {
@@ -190,7 +190,7 @@ func TestLocalExpansionProofBudget(t *testing.T) {
 	candidates := []Document{{Path: "b.go", Content: []byte("package p;func B(){C()}")}}
 	for _, policy := range []ExpansionPolicy{DirectDependencies, BetweenSeeds} {
 		for _, opts := range []Options{{MaxResultRows: 1}, {MaxResultBytes: 1}} {
-			g, _, err := BuildLocal(t.Context(), "budget", seeds, DocumentExpansion{Policy: policy, Candidates: candidates}, opts)
+			g, _, err := AnalyzeLocal(t.Context(), "budget", seeds, DocumentExpansion{Policy: policy, Candidates: candidates}, opts)
 			if g != nil || !errors.Is(err, ErrQueryBudget) {
 				t.Fatalf("%s: %v, %v", policy, g, err)
 			}

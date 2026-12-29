@@ -29,14 +29,14 @@ func extractTestFacts(t *testing.T, e *Extractor, path, source string) Facts {
 
 func buildTestFacts(t *testing.T, snapshot string, opts Options, facts ...Facts) *Graph {
 	t.Helper()
-	b, err := NewBuilder(snapshot, opts)
+	b, err := NewBatch(snapshot, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Add(facts...); err != nil {
 		t.Fatal(err)
 	}
-	g, _, err := b.Build(context.Background())
+	g, _, err := b.Analyze(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,35 +69,35 @@ func TestFactsOwnCompleteMaterialAndDetachedViews(t *testing.T) {
 	if err != nil || view.Path != "caller.go" || view.Declarations[0].Name != "Caller" {
 		t.Fatalf("view aliases caller edits: %+v %v", view, err)
 	}
-	b, _ := NewBuilder("invalid", Options{})
+	b, _ := NewBatch("invalid", Options{})
 	if err := b.Add(Facts{Path: "fabricated.go"}); err == nil {
 		t.Fatal("partial public projection accepted as material")
 	}
 }
 
-// +spec=`Builder publishes immutable results and never reparses admitted Facts`
+// +spec=`Batch publishes immutable results and never reparses admitted Facts`
 func TestBuilderPublicationBudgetsAndLazyQueries(t *testing.T) {
 	e := newTestExtractor(t, nil)
 	a := extractTestFacts(t, e, "a.go", "package app\nfunc A(){}\n")
 	b := extractTestFacts(t, e, "b.go", "package app\nfunc B(){}\n")
 	parseObserver = func(string) { t.Error("build reparsed a Facts artifact") }
 	defer func() { parseObserver = nil }()
-	builder, _ := NewBuilder("snapshot", Options{MaxDocuments: 2})
+	builder, _ := NewBatch("snapshot", Options{MaxDocuments: 2})
 	if err := builder.Add(a); err != nil {
 		t.Fatal(err)
 	}
-	first, _, err := builder.Build(context.Background())
+	first, _, err := builder.Analyze(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := builder.Add(b); err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := builder.Build(context.Background())
+	second, _, err := builder.Analyze(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if builder.Result() != second || builder.session != nil {
+	if builder.Result() != second || builder.queue != nil {
 		t.Fatal("facts-only build created document scheduling state or an extra publication")
 	}
 	if first.store != nil || second.store != nil {
@@ -108,7 +108,7 @@ func TestBuilderPublicationBudgetsAndLazyQueries(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := builder.Build(canceled); !errors.Is(err, context.Canceled) || builder.Result() != second {
+	if _, _, err := builder.Analyze(canceled); !errors.Is(err, context.Canceled) || builder.Result() != second {
 		t.Fatal("canceled build changed publication")
 	}
 	if _, err := first.Query(canceled, "MATCH (n) RETURN n", nil); !errors.Is(err, context.Canceled) {
@@ -124,11 +124,11 @@ func TestBuilderPublicationBudgetsAndLazyQueries(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	limited, _ := NewBuilder("limited", Options{MaxDocuments: 1})
+	limited, _ := NewBatch("limited", Options{MaxDocuments: 1})
 	if err := limited.Add(a, b); !errors.Is(err, ErrBuildBudget) {
 		t.Fatal(err)
 	}
-	empty, _, err := limited.Build(context.Background())
+	empty, _, err := limited.Analyze(context.Background())
 	if err != nil || len(empty.Nodes()) != 0 {
 		t.Fatal("failed admission left partial material")
 	}
@@ -143,7 +143,7 @@ func TestFactsImportEvidenceIsSnapshotOwned(t *testing.T) {
 		return []ImportResolution{{Document: "caller.py", Import: caller.Imports[0], Targets: []string{target}, Confidence: Speculative, Basis: "catalog_candidate"}}
 	}
 	resolution := contextFor("v1.py")
-	builder, err := NewBuilder("before", Options{Imports: resolution})
+	builder, err := NewBatch("before", Options{Imports: resolution})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestFactsImportEvidenceIsSnapshotOwned(t *testing.T) {
 	if err := builder.Add(caller, one, two); err != nil {
 		t.Fatal(err)
 	}
-	first, _, err := builder.Build(context.Background())
+	first, _, err := builder.Analyze(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestFactsImportEvidenceIsSnapshotOwned(t *testing.T) {
 	if err := builder.SetInputs(nil, contextFor("v2.py")); err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := builder.Build(context.Background())
+	second, _, err := builder.Analyze(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,20 +196,20 @@ func TestFactsNestedGoModuleContext(t *testing.T) {
 }
 
 func TestBuildConcurrencyOptions(t *testing.T) {
-	if _, err := NewBuilder("rev", Options{Resources: ResourcePolicy{Concurrency: -1}}); err == nil {
+	if _, err := NewBatch("rev", Options{Resources: ResourcePolicy{Concurrency: -1}}); err == nil {
 		t.Fatal("negative concurrency accepted")
 	}
-	g, err := NewBuilder("rev", Options{})
+	g, err := NewBatch("rev", Options{})
 	if err != nil || g.opts.Resources.Concurrency != min(runtime.GOMAXPROCS(0), 4) {
 		t.Fatalf("automatic concurrency: %v, %v", g, err)
 	}
 }
 
 // +case=Invalid components fail atomically. Component evidence shares one budget.
-// +link=component://docs/build.md
+// +link=component://docs/analysis.md
 func TestComponentInputs(t *testing.T) {
 	c := Component{Root: "app", Manifests: []string{"app/package.json"}}
-	b, err := NewBuilder("snapshot", Options{Components: []Component{c}, Resources: ResourcePolicy{MaxEvidence: 3}})
+	b, err := NewBatch("snapshot", Options{Components: []Component{c}, Resources: ResourcePolicy{MaxEvidence: 3}})
 	if err != nil {
 		t.Fatal(err)
 	}

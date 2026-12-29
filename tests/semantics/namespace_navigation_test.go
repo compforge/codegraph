@@ -52,7 +52,7 @@ func TestGoModuleOrganizationAndNavigation(t *testing.T) {
 			t.Fatal("identity changed", n)
 		}
 	}
-	full, _, err := cg.Build(ctx, "modules", docs, opts)
+	full, _, err := cg.Analyze(ctx, "modules", docs, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestGoModuleOrganizationAndNavigation(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	without, _, err := cg.Build(ctx, "no-context", docs[:1], cg.Options{})
+	without, _, err := cg.Analyze(ctx, "no-context", docs[:1], cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestPythonNamespaceQueriesAfterSupplement(t *testing.T) {
 
 func TestTypeScriptNamespaceQueries(t *testing.T) {
 	ctx := context.Background()
-	g, _, err := cg.Build(ctx, "ts-navigation", []cg.Document{
+	g, _, err := cg.Analyze(ctx, "ts-navigation", []cg.Document{
 		{Path: "src/a.ts", Content: []byte("export namespace API { export class Service { run() {} } }")},
 		{Path: "src/b.ts", Content: []byte("export function work() {}")},
 	}, cg.Options{})
@@ -191,7 +191,7 @@ func TestGoModuleContextReorganizesStablePackages(t *testing.T) {
 	if err := b.SetInputs([]cg.Component{{Root: ".", GoModule: "example.org/root"}, {Root: "a", GoModule: "example.org/child"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	after, _, err := b.Build(ctx)
+	after, _, err := b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestGoModuleContextReorganizesStablePackages(t *testing.T) {
 	if err := b.SetInputs(nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	restored, _, err := b.Build(ctx)
+	restored, _, err := b.Analyze(ctx)
 	if err != nil || !reflect.DeepEqual(restored.Nodes(), before.Nodes()) || !reflect.DeepEqual(restored.Relations(), before.Relations()) {
 		t.Fatal("obsolete context retained", err)
 	}
@@ -225,7 +225,7 @@ func TestDocumentPathUsesLanguageOrganization(t *testing.T) {
 	} {
 		t.Run(tc.extension, func(t *testing.T) {
 			path := "a/b/c/d." + tc.extension
-			g, _, err := cg.Build(context.Background(), tc.extension, []cg.Document{{Path: path, Content: []byte(tc.source)}}, cg.Options{})
+			g, _, err := cg.Analyze(context.Background(), tc.extension, []cg.Document{{Path: path, Content: []byte(tc.source)}}, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

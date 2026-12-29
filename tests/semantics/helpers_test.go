@@ -39,7 +39,7 @@ func checkDependencyEvidence(t *testing.T, g *codegraph.Graph, proof string) {
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func addDocumentsSync(g *codegraph.Builder, ctx context.Context, docs ...codegraph.Document) (codegraph.BuildReport, error) {
+func addDocumentsSync(g *codegraph.Batch, ctx context.Context, docs ...codegraph.Document) (codegraph.AnalysisReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
@@ -54,10 +54,10 @@ func documents(source fstest.MapFS, paths ...string) []codegraph.Document {
 	return out
 }
 
-func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Document, opts codegraph.Options) (*codegraph.Builder, codegraph.BuildReport, error) {
-	b, err := codegraph.NewBuilder(snapshot, opts)
+func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Document, opts codegraph.Options) (*codegraph.Batch, codegraph.AnalysisReport, error) {
+	b, err := codegraph.NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, codegraph.BuildReport{}, err
+		return nil, codegraph.AnalysisReport{}, err
 	}
 	if err := b.AddDocuments(ctx, docs...); err != nil {
 		return b, b.Report(), err
@@ -68,10 +68,10 @@ func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Doc
 
 // Size the first publication exactly so an extra document exercises rollback
 // even when the graph vocabulary changes.
-func builderAtRelationLimit(t *testing.T, doc codegraph.Document) *codegraph.Builder {
+func builderAtRelationLimit(t *testing.T, doc codegraph.Document) *codegraph.Batch {
 	t.Helper()
 	docs := []codegraph.Document{doc}
-	_, first, err := codegraph.Build(t.Context(), "budget", docs, codegraph.Options{})
+	_, first, err := codegraph.Analyze(t.Context(), "budget", docs, codegraph.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

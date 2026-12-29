@@ -42,11 +42,11 @@ func TestSymlinkMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := NewBuilder("snapshot", Options{})
+	b, _ := NewBatch("snapshot", Options{})
 	if err := b.Add(link, target); err != nil {
 		t.Fatal(err)
 	}
-	g, report, err := b.Build(ctx)
+	g, report, err := b.Analyze(ctx)
 	if err != nil || len(report.Diagnostics) != 0 {
 		t.Fatal(report, err)
 	}
@@ -97,7 +97,7 @@ func TestSymlinkTargets(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			docs := append(slices.Clone(base), Document{Path: "alias", Symlink: tc.target})
-			g, report, err := Build(context.Background(), "snapshot", docs, Options{})
+			g, report, err := Analyze(context.Background(), "snapshot", docs, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +111,7 @@ func TestSymlinkTargets(t *testing.T) {
 			}
 		})
 	}
-	g, report, err := Build(context.Background(), "cycle", []Document{{Path: "a", Symlink: "b"}, {Path: "b", Symlink: "a"}}, Options{})
+	g, report, err := Analyze(context.Background(), "cycle", []Document{{Path: "a", Symlink: "b"}, {Path: "b", Symlink: "a"}}, Options{})
 	if err != nil || len(report.Diagnostics) != 0 || len(g.RelationsFrom(DocumentID("a"), LinksTo)) != 1 || len(g.RelationsFrom(DocumentID("b"), LinksTo)) != 1 {
 		t.Fatal(report, err)
 	}
@@ -121,7 +121,7 @@ func TestSymlinkBatchesAndAdmission(t *testing.T) {
 	ctx := context.Background()
 	link := Document{Path: "nested/alias.go", Symlink: "../target.go"}
 	target := Document{Path: "target.go", Content: []byte("package app")}
-	b, _ := NewBuilder("snapshot", Options{Admission: &AdmissionPolicy{ParseTags: []Tag{SourceTag}}})
+	b, _ := NewBatch("snapshot", Options{Admission: &AdmissionPolicy{ParseTags: []Tag{SourceTag}}})
 	if err := b.AddDocuments(ctx, link); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSymlinkBatchesAndAdmission(t *testing.T) {
 		{ExcludedTags: []Tag{SymlinkTag}},
 		{NodeKinds: []NodeKind{DirectoryNodeKind}},
 	} {
-		g, _, err := Build(ctx, "admission", []Document{link, target}, Options{Admission: policy})
+		g, _, err := Analyze(ctx, "admission", []Document{link, target}, Options{Admission: policy})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestSymlinkInvalidBoundariesAndBudgets(t *testing.T) {
 		if _, err := extractor.Extract(ctx, doc); err == nil {
 			t.Fatal("invalid link accepted", doc)
 		}
-		b, _ := NewBuilder("invalid", Options{})
+		b, _ := NewBatch("invalid", Options{})
 		if err := b.AddDocuments(ctx, Document{Path: "ok.go"}, doc); err == nil {
 			t.Fatal("invalid batch accepted")
 		}
@@ -182,11 +182,11 @@ func TestSymlinkInvalidBoundariesAndBudgets(t *testing.T) {
 	link := Document{Path: "alias", Symlink: "target"}
 	child := Document{Path: "alias/child.go", Content: []byte("package app")}
 	for _, docs := range [][]Document{{link, child}, {child, link}} {
-		b, _ := NewBuilder("batch", Options{})
+		b, _ := NewBatch("batch", Options{})
 		if err := b.AddDocuments(ctx, docs...); err == nil {
 			t.Fatal("boundary accepted")
 		}
-		b, _ = NewBuilder("facts", Options{})
+		b, _ = NewBatch("facts", Options{})
 		for i, doc := range docs {
 			f, err := extractor.Extract(ctx, doc)
 			if err != nil {
@@ -197,7 +197,7 @@ func TestSymlinkInvalidBoundariesAndBudgets(t *testing.T) {
 				t.Fatal("fact boundary", i, err)
 			}
 		}
-		b, _ = NewBuilder("async", Options{})
+		b, _ = NewBatch("async", Options{})
 		if err := b.AddDocuments(ctx, docs[0]); err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +213,7 @@ func TestSymlinkInvalidBoundariesAndBudgets(t *testing.T) {
 	}
 	docs := []Document{link, {Path: "target", Symlink: "alias"}}
 	for _, opts := range []Options{{MaxDocumentBytes: 5}, {MaxSourceBytes: 10}, {Resources: ResourcePolicy{MaxRelations: 2}}, {Resources: ResourcePolicy{MaxEvidence: 2}}} {
-		b, _ := NewBuilder("budget", opts)
+		b, _ := NewBatch("budget", opts)
 		err := b.AddDocuments(ctx, docs...)
 		if err == nil {
 			_, err = b.Wait(ctx)

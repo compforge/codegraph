@@ -20,7 +20,7 @@ func TestEarlyReceiverFlow(t *testing.T) {
 		return ir.Facts{Path: path, Language: "typescript", Calls: []ir.Call{{Name: "run"}},
 			StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{store, read}}}}
 	}
-	scope := ir.NewBuildScope(map[string]ir.Facts{
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{
 		"a.ts": facts("a.ts"), "b.ts": facts("b.ts"),
 		"empty.ts": {Path: "empty.ts", StructuredFlow: ir.StructuredFlow{{}}},
 		"none.ts":  {Path: "none.ts"},

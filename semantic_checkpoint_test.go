@@ -29,14 +29,14 @@ func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Option
 func TestCheckpointBudget(t *testing.T) {
 	ctx := t.Context()
 	docs := []Document{{Path: "a.go", Content: []byte("package a\nvar x int\nfunc caller(){x++; x++; x++}")}}
-	_, report, err := Build(ctx, "budget", docs, Options{})
+	_, report, err := Analyze(ctx, "budget", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	n, e := report.Analysis.Relations, report.Analysis.Evidence
 	for _, limits := range []AnalysisLimits{{Relations: n - 1}, {Evidence: e - 1}, {Relations: n, Evidence: e}} {
 		opts := Options{Resources: ResourcePolicy{Analysis: limits}}
-		_, _, want := Build(ctx, "budget", docs, opts)
+		_, _, want := Analyze(ctx, "budget", docs, opts)
 		data := writeCheckpoint(t, "budget", docs, opts)
 		got, err := ResumeSemanticIR(ctx, bytes.NewReader(data))
 		if limits.Relations == n && limits.Evidence == e {
@@ -306,7 +306,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 	for _, level := range []AnalysisLevel{O1, O2} {
 		opts := Options{Level: level}
 		ctx := t.Context()
-		_, report, err := Build(ctx, "call", docs, opts)
+		_, report, err := Analyze(ctx, "call", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +329,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		}
 		opts.Resources.Analysis.FlowSteps = steps - 1
 		data := writeCheckpoint(t, "call", docs, opts)
-		_, _, direct := Build(ctx, "call", docs, opts)
+		_, _, direct := Analyze(ctx, "call", docs, opts)
 		result, resumed := ResumeSemanticIR(ctx, bytes.NewReader(data))
 		var a, b *BuildBudgetError
 		if result != nil || !errors.As(direct, &a) || !errors.As(resumed, &b) || *a != *b || a.Resource != "FlowSteps" {
@@ -435,7 +435,7 @@ func TestEngineExtensionLifetime(t *testing.T) {
 		return map[pkg.MemberSite]pkg.ReceiverType{sites[0]: {MemberOrigin: pkg.OriginExternal}}, nil
 	}
 	opts := Options{Level: O0, Components: []Component{{Root: ".", TypeScriptProvider: provider}}}
-	if _, _, err := Build(ctx, "structure", docs, opts); err != nil || batches != 0 {
+	if _, _, err := Analyze(ctx, "structure", docs, opts); err != nil || batches != 0 {
 		t.Fatalf("O0 batches=%d error=%v", batches, err)
 	}
 	for _, level := range []AnalysisLevel{O1, O2} {

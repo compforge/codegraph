@@ -60,7 +60,7 @@ func TestGeneratedDocumentTags(t *testing.T) {
 	if !slices.Contains(custom.Match("custom/output.rs"), cg.GeneratedTag) {
 		t.Fatal("custom generated rule lost")
 	}
-	g, _, err := cg.Build(context.Background(), "tags", docs, cg.Options{Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{}}})
+	g, _, err := cg.Analyze(context.Background(), "tags", docs, cg.Options{Admission: &cg.AdmissionPolicy{ParseTags: []cg.Tag{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestGeneratedSuffixAdmission(t *testing.T) {
 		if exclude {
 			opts.Admission = cg.AnalysisAdmission()
 		}
-		g, _, err := cg.Build(context.Background(), "generated", docs, opts)
+		g, _, err := cg.Analyze(context.Background(), "generated", docs, opts)
 		if err != nil {
 			t.Fatal(err)
 		}

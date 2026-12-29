@@ -39,7 +39,7 @@ func TestCases(t *testing.T) {
 				debug.Path = *dumpPath
 			}
 			ctx := cg.WithCompilerDebug(t.Context(), debug)
-			g, report, err := cg.Build(ctx, spec.ID, docs, cg.Options{})
+			g, report, err := cg.Analyze(ctx, spec.ID, docs, cg.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

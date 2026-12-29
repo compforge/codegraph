@@ -21,11 +21,11 @@ func TestDocumentsMatchFilesystem(t *testing.T) {
 	}
 	ctx := context.Background()
 	opts := Options{ModulePath: "example.org/demo"}
-	want, _, err := Build(ctx, "rev", documents(source, paths...), opts)
+	want, _, err := Analyze(ctx, "rev", documents(source, paths...), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := NewBuilder("rev", opts)
+	g, err := NewBatch("rev", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestDocumentsMatchFilesystem(t *testing.T) {
 func TestDocumentsResolveAcrossBatchesAndInputForms(t *testing.T) {
 	ctx := context.Background()
 	source := fixture()
-	g, err := NewBuilder("rev", Options{ModulePath: "example.org/demo"})
+	g, err := NewBatch("rev", Options{ModulePath: "example.org/demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestDocumentsOwnContent(t *testing.T) {
 	ctx := context.Background()
 	content := []byte("package app\nfunc Entry(){ Work() }\n")
 	original := bytes.Clone(content)
-	g, err := NewBuilder("rev", Options{})
+	g, err := NewBatch("rev", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestDocumentsRollback(t *testing.T) {
 		{name: "canceled", documents: []Document{added}, wantErr: context.Canceled, cancel: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, err := NewBuilder("rev", tc.opts)
+			g, err := NewBatch("rev", tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -151,7 +151,7 @@ func TestDocumentsRollback(t *testing.T) {
 }
 
 func TestDocumentsPartialCoverage(t *testing.T) {
-	g, err := NewBuilder("rev", Options{Scope: []string{"src"}})
+	g, err := NewBatch("rev", Options{Scope: []string{"src"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestDocumentsPartialCoverage(t *testing.T) {
 }
 
 func TestDocumentOnlyDocumentsEnterGraph(t *testing.T) {
-	g, r, err := Build(context.Background(), "rev", []Document{
+	g, r, err := Analyze(context.Background(), "rev", []Document{
 		{Path: "main.go", Content: []byte("package app\nfunc Entry(){}\n")},
 		{Path: "notes.cg-unrecognized", Content: []byte("plain text notes\n")},
 	}, Options{})
@@ -209,7 +209,7 @@ func TestDocumentOnlyDocumentsEnterGraph(t *testing.T) {
 
 func TestDocumentOnlyDocumentsIdentity(t *testing.T) {
 	ctx := context.Background()
-	g, err := NewBuilder("rev", Options{})
+	g, err := NewBatch("rev", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestDocumentOnlyDocumentsIdentity(t *testing.T) {
 func TestDocumentOnlyDocumentsOwnContent(t *testing.T) {
 	ctx := context.Background()
 	content := []byte("original notes")
-	g, err := NewBuilder("rev", Options{})
+	g, err := NewBatch("rev", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestDocumentOnlyDocumentsBudget(t *testing.T) {
 		{"source bytes", Options{MaxSourceBytes: int64(len(seed.Content) + len(notes.Content) - 1)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, err := NewBuilder("rev", tc.opts)
+			g, err := NewBatch("rev", tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +288,7 @@ const gitlinkCommit = "0123456789abcdef0123456789abcdef01234567"
 // +case=`A supplied gitlink is one versioned Document, regardless of filename or checkout availability`
 func TestGitlinkDocumentIdentity(t *testing.T) {
 	ctx := context.Background()
-	g, err := NewBuilder("parent", Options{})
+	g, err := NewBatch("parent", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestGitlinkImports(t *testing.T) {
 		t.Run(tc.path, func(t *testing.T) {
 			source := Document{Path: tc.path, Content: []byte(tc.source)}
 			gitlink := Document{Path: tc.root, Gitlink: gitlinkCommit}
-			g, report, err := Build(context.Background(), "parent", []Document{source, gitlink}, tc.opts)
+			g, report, err := Analyze(context.Background(), "parent", []Document{source, gitlink}, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -393,7 +393,7 @@ func TestGitlinkImports(t *testing.T) {
 }
 
 func TestGitlinkImportPathBoundaries(t *testing.T) {
-	g, report, err := Build(context.Background(), "parent", []Document{
+	g, report, err := Analyze(context.Background(), "parent", []Document{
 		{Path: "app.ts", Content: []byte("import './sdk-extra/a'; import '@example/sdk'; import './sdk/a'; import './sdk/b';")},
 		{Path: "sdk", Gitlink: gitlinkCommit},
 	}, Options{})
@@ -429,12 +429,12 @@ func TestGitlinkBatchAndBudgets(t *testing.T) {
 	if _, err = g.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	all, _, err := Build(ctx, "parent", []Document{gitlink, source}, Options{})
+	all, _, err := Analyze(ctx, "parent", []Document{gitlink, source}, Options{})
 	if err != nil || !reflect.DeepEqual(g.Result().Nodes(), all.Nodes()) || !reflect.DeepEqual(g.Result().Relations(), all.Relations()) {
 		t.Fatal("batch order changed graph", err)
 	}
 	for _, options := range []Options{{MaxDocumentBytes: 39}, {MaxSourceBytes: 79}, {MaxDocuments: 1}, {Resources: ResourcePolicy{MaxNodes: 1}}} {
-		g, err := NewBuilder("limited", options)
+		g, err := NewBatch("limited", options)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,7 +456,7 @@ func TestGitlinkInvalidAndOverlappingMaterials(t *testing.T) {
 		{Path: "sdk", Gitlink: strings.Repeat("z", 40)},
 		{Path: "sdk", Gitlink: gitlinkCommit, Content: []byte("source")},
 	} {
-		g, _ := NewBuilder("invalid", Options{})
+		g, _ := NewBatch("invalid", Options{})
 		if _, err := g.Extract(ctx, bad); err == nil {
 			t.Fatal("invalid extraction accepted", bad)
 		}
@@ -470,7 +470,7 @@ func TestGitlinkInvalidAndOverlappingMaterials(t *testing.T) {
 	link := Document{Path: "sdk", Gitlink: gitlinkCommit}
 	child := Document{Path: "sdk/api.ts", Content: []byte("export function work(){}")}
 	for _, docs := range [][]Document{{link, child}, {child, link}, {link, {Path: "sdk/nested", Gitlink: gitlinkCommit}}} {
-		g, _ := NewBuilder("overlap", Options{})
+		g, _ := NewBatch("overlap", Options{})
 		if err := g.AddDocuments(ctx, docs...); err == nil {
 			t.Fatal("mixed snapshots admitted", err)
 		}
@@ -481,7 +481,7 @@ func TestGitlinkInvalidAndOverlappingMaterials(t *testing.T) {
 		}
 	}
 	for _, docs := range [][]Document{{link, child}, {child, link}} {
-		g, _ := NewBuilder("batches", Options{})
+		g, _ := NewBatch("batches", Options{})
 		if err := g.AddDocuments(ctx, docs[0]); err != nil {
 			t.Fatal(err)
 		}

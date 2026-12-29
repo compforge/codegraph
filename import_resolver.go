@@ -7,7 +7,7 @@ import (
 )
 
 // ImportResolver provides configuration-derived import targets for callers
-// selecting a bounded workset before Build. Build applies these rules directly
+// selecting a bounded workset before Analyze. Analyze applies these rules directly
 // to its admitted facts. Ordinary relative imports still use language defaults.
 type ImportResolver struct {
 	resolver frontend.ImportResolver

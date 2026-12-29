@@ -29,7 +29,7 @@ func Pair[T,U any](v T) T {return v}
 func Pick[T any](v T) T {return v}`)},
 	}
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "generic", docs, cg.Options{Level: level, ModulePath: "example.org"})
+		g, report, err := cg.Analyze(t.Context(), "generic", docs, cg.Options{Level: level, ModulePath: "example.org"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +75,7 @@ async function local(load: any){ return await load<number>(1) }`
 	for _, ext := range []string{".ts", ".tsx"} {
 		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 			path := "app" + ext
-			g, report, err := cg.Build(t.Context(), "await", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
+			g, report, err := cg.Analyze(t.Context(), "await", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func entry(Run []func(int), index int) {
 	Run[index](1)
 }
 `
-	g, _, err := cg.Build(t.Context(), "index", []cg.Document{{Path: "app.go", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(t.Context(), "index", []cg.Document{{Path: "app.go", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

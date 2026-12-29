@@ -19,7 +19,7 @@ func TestTSFlowCallbackExits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{f.Path: f}}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{Files: map[string]ir.Facts{f.Path: f}}, ir.Limits{})
 	if err := ensureReaching(t.Context(), g, []string{f.Path}, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestTSFlowUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{path: f}}, ir.Limits{})
+	g := ir.NewGraph(ir.AnalysisScope{Files: map[string]ir.Facts{path: f}}, ir.Limits{})
 	paths := []string{path}
 	if err := flow.FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestTSFlowUpdate(t *testing.T) {
 func TestReceiverAnalysisLifetime(t *testing.T) {
 	syntax := &valueSyntax{calls: []Span{{End: 1}, {Start: 2, End: 3}}}
 	v := &ir.ValueFlow{Syntax: syntax}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"a.ts": {Values: v}})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"a.ts": {Values: v}})
 	flowFor := func(budget int) *receiverAnalysis {
 		return &receiverAnalysis{graph: ir.NewGraph(scope, ir.Limits{FlowSteps: budget}), path: "a.ts", syntax: syntax, values: v}
 	}

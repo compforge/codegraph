@@ -6,7 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func Prepare(scope *ir.BuildScope, paths []string) {
+func Prepare(scope *ir.AnalysisScope, paths []string) {
 	packages := NewPackageIndex(scope.Files)
 	var projected map[string]ir.Facts
 	for _, p := range paths {

@@ -6,7 +6,7 @@ import (
 )
 
 func TestDiagnosticCounts(t *testing.T) {
-	r := BuildReport{Diagnostics: []Diagnostic{
+	r := AnalysisReport{Diagnostics: []Diagnostic{
 		{Resolution: Resolution{Origin: OriginRepository, Status: StatusAmbiguous}},
 		{Resolution: Resolution{Origin: OriginExternal}},
 		{Resolution: Resolution{Origin: OriginBuiltin}},
@@ -26,7 +26,7 @@ func TestDiagnosticCounts(t *testing.T) {
 }
 
 func TestGapChannels(t *testing.T) {
-	var report BuildReport
+	var report AnalysisReport
 	for _, d := range []Diagnostic{
 		{Code: "unresolved_import", ImportFailure: "module_not_loaded"},
 		{Code: "parse_error"},

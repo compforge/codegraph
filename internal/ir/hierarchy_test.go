@@ -51,7 +51,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 
 // +case=Only extends permits inherited member lookup. Contracts derived later cannot change the hierarchy.
 func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
-	g := NewGraph(NewBuildScope(map[string]Facts{}), Limits{})
+	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 	class, contract, method := SyntheticRef("C"), SyntheticRef("I"), SyntheticRef("send")
 	g.Index.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "send"}}})
 	g.Index.Add(Edge{Source: contract, Target: method, Kind: "contains", Confidence: Exact})
@@ -85,7 +85,7 @@ func TestGenericBasePath(t *testing.T) {
 		{"unrelated base", []Edge{{Source: child, Target: right, Kind: "extends"}}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := NewGraph(NewBuildScope(map[string]Facts{}), Limits{})
+			g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 			outer := Edge{Source: child, Target: left, Kind: "extends"}
 			inner := Edge{Source: left, Target: base, Kind: "extends"}
 			g.Index.Add(outer)

@@ -7,7 +7,7 @@ import (
 )
 
 // +case=Adding a module changes the import failure only for uses of the original import.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/analysis.md#诊断分类
 func TestDiagnosticImportEvidence(t *testing.T) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
 		b, before, err := buildTestBuilder(t.Context(), "imports", []cg.Document{
@@ -25,7 +25,7 @@ export function local(task: () => void) { task() }`)},
 		if err != nil {
 			t.Fatal(err)
 		}
-		check := func(r cg.BuildReport, failure string, category cg.DiagnosticCategory) {
+		check := func(r cg.AnalysisReport, failure string, category cg.DiagnosticCategory) {
 			t.Helper()
 			want := map[string]bool{"unresolved_import_binding": true, "unresolved_reference": true, "unresolved_call": true}
 			shadowed := false
@@ -56,7 +56,7 @@ export function local(task: () => void) { task() }`)},
 
 // +case=Keep a failed receiver lookup separate from dispatch through a callback.
 func TestDiagnosticDispatch(t *testing.T) {
-	_, report, err := cg.Build(t.Context(), "calls", []cg.Document{
+	_, report, err := cg.Analyze(t.Context(), "calls", []cg.Document{
 		{Path: "main.ts", Content: []byte(`function entry(x: unknown, cb: () => void, path: string) { x.start(); cb(); import(path) }`)},
 		{Path: "main.go", Content: []byte("package main;func(x Missing) M(){}")},
 	}, cg.Options{})
@@ -83,7 +83,7 @@ func TestDiagnosticDispatch(t *testing.T) {
 // +case=Only a named re-export proves an outside boundary. A wildcard alone cannot name a target.
 func TestDiagnosticReexportBoundary(t *testing.T) {
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		_, r, err := cg.Build(t.Context(), "exports", []cg.Document{
+		_, r, err := cg.Analyze(t.Context(), "exports", []cg.Document{
 			{Path: "main.ts", Content: []byte(`import {read, absent, maybe} from "./api"
 export function entry(){ return [read, absent, maybe] }`)},
 			{Path: "api.ts", Content: []byte(`export * from "./bridge"
@@ -111,7 +111,7 @@ export {absent} from "./missing"`)},
 }
 
 // +case=An explicit any is dynamic only while the checker still sees it at the use site.
-// +link=component://docs/build.md#诊断分类
+// +link=component://docs/analysis.md#诊断分类
 func TestDynamicReceiver(t *testing.T) {
 	const src = `import {missing} from "./absent"
 interface User {id: number}
@@ -132,7 +132,7 @@ function local(JSON: {parse(s:string): User}, raw:string) {
  return user.id + user.absent
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		_, report, err := cg.Build(t.Context(), "dynamic", []cg.Document{{Path: "main.ts", Content: []byte(src)}}, cg.Options{Level: level})
+		_, report, err := cg.Analyze(t.Context(), "dynamic", []cg.Document{{Path: "main.ts", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ export function run(raw: string) {
   return typed(raw).id
 }`
 	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
-		g, report, err := cg.Build(t.Context(), "decoded", []cg.Document{{Path: "app.ts", Content: []byte(app)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{Level: level})
+		g, report, err := cg.Analyze(t.Context(), "decoded", []cg.Document{{Path: "app.ts", Content: []byte(app)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}

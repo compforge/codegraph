@@ -48,7 +48,7 @@ export * from "./api"`
 class Service {run() {}}
 class Client {save() {}}
 export async function use() { ` + tc.body + " }"
-					g, report, err := cg.Build(t.Context(), "values", []cg.Document{
+					g, report, err := cg.Analyze(t.Context(), "values", []cg.Document{
 						{Path: "model.ts", Content: []byte(model)},
 						{Path: "api.ts", Content: []byte(api)},
 						{Path: "barrel.ts", Content: []byte(barrel)},
@@ -101,7 +101,7 @@ function run(client: unknown) {
   client.save(); typeOnly.save(); opaque.save(); mutable.save()
   typed.save(); cycle.save(); shared.save()
 }`
-	g, _, err := cg.Build(t.Context(), "unknown", []cg.Document{
+	g, _, err := cg.Analyze(t.Context(), "unknown", []cg.Document{
 		{Path: "model.ts", Content: []byte(`export class Client { save() {} }`)},
 		{Path: "api.ts", Content: []byte(api)},
 		{Path: "other.ts", Content: []byte(`import { cycle } from "./api"; import { Client } from "./model"; export const loop = cycle; export const shared = new Client()`)},
@@ -135,7 +135,7 @@ func TestImportedValueRebuild(t *testing.T) {
 	if _, err = addDocumentsSync(b, t.Context(), docs[2]); err != nil {
 		t.Fatal(err)
 	}
-	full, _, err := cg.Build(t.Context(), "values", docs, cg.Options{})
+	full, _, err := cg.Analyze(t.Context(), "values", docs, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

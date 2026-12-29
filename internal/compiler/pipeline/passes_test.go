@@ -39,7 +39,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewBuildScope(files), plan)
+	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), plan)
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	var injection ir.SourceLocation
 	var finalized bool
@@ -128,7 +128,7 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 // +case=An extra call proof is charged before it can change the graph.
 func TestProofBudgetAcrossPasses(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Kind: ir.CallTargetUse}}, Calls: []ir.Call{{}}}
-	graph := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
+	graph := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	target := ir.DocumentRef("b")
 	if err := graph.Bind(f, 0, ir.ReferenceBinding{Targets: []ir.BindingTarget{{Ref: target}}}, 1); err != nil {
 		t.Fatal(err)
@@ -147,7 +147,7 @@ func TestCallAndReferenceGaps(t *testing.T) {
 	token := ir.Span{Start: 2, End: 5}
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "run", Kind: ir.CallTargetUse, Span: token, Owner: -1}}, Calls: []ir.Call{{Name: "run", NameSpan: token, Span: ir.Span{Start: 0, End: 7}}}}
 	for _, candidate := range []bool{true, false} {
-		g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f}), ir.Limits{})
+		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 		if err := g.Bind(f, 0, ir.ReferenceBinding{Reason: "member_not_bound"}, 2); err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,7 @@ func TestCallAndReferenceGaps(t *testing.T) {
 // +case=An unresolved composite key may still be a value expression. Only a proven field is a write.
 func TestCompositeKeyNeedsBinding(t *testing.T) {
 	f := ir.Facts{Path: "a.go", Language: "go", References: []ir.Reference{{Kind: ir.CompositeKeyUse, Name: "Key", Owner: -1}}}
-	scope := ir.NewBuildScope(map[string]ir.Facts{f.Path: f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f})
 	for _, resolved := range []bool{false, true} {
 		g := ir.NewGraph(scope, ir.Limits{})
 		b := ir.ReferenceBinding{Operation: pkg.Writes, Basis: "composite_field"}
@@ -221,7 +221,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)
 	for _, step := range c.passes() {
 		// Each compiler prepares its own export rules. All module targets must
@@ -282,7 +282,7 @@ func TestLanguagePipelines(t *testing.T) {
 		"tsx":        typed,
 		"gomod":      nil,
 	} {
-		input, _ := frontend.Prepare(ir.NewBuildScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}), ir.AnalysisPlan{})
+		input, _ := frontend.Prepare(ir.NewAnalysisScope(map[string]ir.Facts{"input": {Path: "input", Language: lang}}), ir.AnalysisPlan{})
 		c := Config{}.start(input)
 		pipeline := c.units[0].Pipeline
 		var got []string
@@ -775,7 +775,7 @@ func prepareProgram(t *testing.T, sources map[string]string) extension.Input {
 		}
 		files[path] = f
 	}
-	input, _ := frontend.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
 	return input
 }
 
@@ -1202,7 +1202,7 @@ func inferDeclarationContext(t *testing.T, src, root string, env *pkg.TypeScript
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := ir.NewBuildScope(map[string]ir.Facts{"use.ts": f})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"use.ts": f})
 	scope.Resolution.Components = map[string]pkg.Component{root: {Root: root, TypeScriptDeclarations: env}}
 	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
 	c := Config{Limits: ir.Limits{Entities: 100, Relations: 200, Evidence: 300}}.start(input)

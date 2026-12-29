@@ -22,12 +22,12 @@ import (
 func TestPublicationBudgetExcludesUnselectedUses(t *testing.T) {
 	ctx := context.Background()
 	doc := Document{Path: "app.ts", Content: []byte("function run() {}\nfunction handle() {\n" + strings.Repeat("run();\n", 100) + "}\n")}
-	full, _, err := Build(ctx, "full", []Document{doc}, Options{})
+	full, _, err := Analyze(ctx, "full", []Document{doc}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	policy := AnalysisAdmission()
-	graph, report, err := Build(ctx, "analysis", []Document{doc}, Options{Admission: policy, Resources: ResourcePolicy{MaxNodes: 5}})
+	graph, report, err := Analyze(ctx, "analysis", []Document{doc}, Options{Admission: policy, Resources: ResourcePolicy{MaxNodes: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestPublicationBudgetExcludesUnselectedUses(t *testing.T) {
 			t.Fatal("unselected use was materialized")
 		}
 	}
-	if _, _, err := Build(ctx, "full", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: 5}}); !errors.Is(err, ErrBuildBudget) {
+	if _, _, err := Analyze(ctx, "full", []Document{doc}, Options{Resources: ResourcePolicy{MaxNodes: 5}}); !errors.Is(err, ErrBuildBudget) {
 		t.Fatalf("full graph should exhaust publication: %v", err)
 	}
 }
@@ -60,7 +60,7 @@ func TestAnalysisBudgetsPreservePublication(t *testing.T) {
 		{"SelectionSteps", AnalysisLimits{SelectionSteps: 1}, "selection"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, err := NewBuilder("budget", Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: tc.limits}})
+			b, err := NewBatch("budget", Options{Admission: AnalysisAdmission(), Resources: ResourcePolicy{Analysis: tc.limits}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +81,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	ctx := context.Background()
 	extractor := newTestExtractor(t, nil)
 	facts := extractTestFacts(t, extractor, "app.ts", "function run(){}\nfunction handle(){const local=run();return local;}")
-	scope := ir.NewBuildScope(map[string]ir.Facts{"app.ts": *facts.raw})
+	scope := ir.NewAnalysisScope(map[string]ir.Facts{"app.ts": *facts.raw})
 	config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
 	input, _ := frontend.Prepare(scope, ir.AnalysisPlan{})
 	index := compileView(t, config, input)
@@ -148,12 +148,12 @@ func TestSemanticProjectionReplay(t *testing.T) {
 	for _, level := range []AnalysisLevel{O1, O2} {
 		t.Run(string(level), func(t *testing.T) {
 			ctx := t.Context()
-			b, err := NewBuilder("replay", Options{Level: level, ModulePath: "example.org/app"})
+			b, err := NewBatch("replay", Options{Level: level, ModulePath: "example.org/app"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			plan := pipeline.Plan(level)
-			scope := ir.NewBuildScope(files)
+			scope := ir.NewAnalysisScope(files)
 			scope.Resolution = b.resolution.WithGoModule(b.opts.ModulePath)
 			input, _ := frontend.Prepare(scope, plan)
 			input.Scope.DocumentTags = map[string][]Tag{}
@@ -183,7 +183,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want, report, err := Build(ctx, "replay", docs, Options{Level: level, ModulePath: b.opts.ModulePath, Admission: policy})
+				want, report, err := Analyze(ctx, "replay", docs, Options{Level: level, ModulePath: b.opts.ModulePath, Admission: policy})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -233,7 +233,7 @@ def entry(): pass
 `
 	docs := []Document{{Path: path, Content: []byte(src)}, {Path: "pkg/lib.py", Content: []byte("def exported(fn): return fn\n")}}
 	for _, level := range []AnalysisLevel{O1, O2} {
-		g, _, err := Build(t.Context(), "decorators", docs, Options{Level: level})
+		g, _, err := Analyze(t.Context(), "decorators", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,14 +281,14 @@ def entry(): pass
 
 func TestSymbolOnlyPolicyPreservesFailureContextByPolicy(t *testing.T) {
 	for _, kind := range []NodeKind{DocumentNodeKind, DirectoryNodeKind, Function} {
-		b, err := NewBuilder("failure", Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{kind}}})
+		b, err := NewBatch("failure", Options{Admission: &AdmissionPolicy{NodeKinds: []NodeKind{kind}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := b.AddFailure(Document{Path: "sub/bad.ts", Content: []byte("bad")}, errors.New("fixture failure")); err != nil {
 			t.Fatal(err)
 		}
-		g, r, err := b.Build(context.Background())
+		g, r, err := b.Analyze(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,7 +307,7 @@ func TestExcludedMaterialDoesNotConsumeAdmissionBudget(t *testing.T) {
 	ctx := context.Background()
 	docs := []Document{{Path: "node_modules/dependency.ts", Content: []byte("function dependency(){}")}, {Path: "app.ts", Content: []byte("function app(){}")}}
 	for _, external := range []bool{false, true} {
-		b, err := NewBuilder("excluded", Options{Admission: AnalysisAdmission(), MaxDocuments: 1, MaxSourceBytes: int64(len(docs[1].Content))})
+		b, err := NewBatch("excluded", Options{Admission: AnalysisAdmission(), MaxDocuments: 1, MaxSourceBytes: int64(len(docs[1].Content))})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +319,7 @@ func TestExcludedMaterialDoesNotConsumeAdmissionBudget(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, _, err := b.Build(ctx); err != nil {
+			if _, _, err := b.Analyze(ctx); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -339,7 +339,7 @@ func TestExcludedMaterialDoesNotConsumeAdmissionBudget(t *testing.T) {
 // +case:id=material_outcomes,desc=`Scope exclusions and parse failures reconcile with submitted materials`
 func TestMaterialOutcomesReconcile(t *testing.T) {
 	ctx := context.Background()
-	_, report, err := Build(ctx, "scope", []Document{
+	_, report, err := Analyze(ctx, "scope", []Document{
 		{Path: "src/main.go", Content: []byte("package p\nfunc F(){}\n")},
 		{Path: "outside.go", Content: []byte("package p\n")},
 	}, Options{Scope: []string{"src"}})
@@ -352,14 +352,14 @@ func TestMaterialOutcomesReconcile(t *testing.T) {
 	if !hasDiagnostic(report, "out_of_scope") {
 		t.Fatal("scope diagnostic lost")
 	}
-	b, err := NewBuilder("failed", Options{})
+	b, err := NewBatch("failed", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := b.AddFailure(Document{Path: "bad.go"}, errors.New("parser failed")); err != nil {
 		t.Fatal(err)
 	}
-	_, report, err = b.Build(ctx)
+	_, report, err = b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestExcludedMaterialPreservesSnapshotIdentity(t *testing.T) {
 	}
 	source := extractTestFacts(t, extractor, "main.go", "package p\nfunc F(){}\n")
 	for _, batch := range []bool{false, true} {
-		b, err := NewBuilder("identity", Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
+		b, err := NewBatch("identity", Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -386,7 +386,7 @@ func TestExcludedMaterialPreservesSnapshotIdentity(t *testing.T) {
 			if err := b.Add(link); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := b.Build(ctx); err != nil {
+			if _, _, err := b.Analyze(ctx); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -402,7 +402,7 @@ func TestExcludedMaterialPreservesSnapshotIdentity(t *testing.T) {
 		if b.Result() != previous {
 			t.Fatal("rejected admission replaced the graph")
 		}
-		_, report, err := b.Build(ctx)
+		_, report, err := b.Analyze(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -425,14 +425,14 @@ func TestAdmittedMaterialReplacesExcludedOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := NewBuilder("outcome", Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
+	b, err := NewBatch("outcome", Options{Admission: &AdmissionPolicy{ExcludedTags: []Tag{SourceTag}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Add(source, link); err != nil {
 		t.Fatal(err)
 	}
-	_, report, err := b.Build(ctx)
+	_, report, err := b.Analyze(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestResolverBudgetPreservesClassification(t *testing.T) {
 	ctx := context.Background()
 	extractor := newTestExtractor(t, nil)
 	facts := extractTestFacts(t, extractor, "main.go", "package p\nfunc F(){}\nfunc G(){F();F();F();F();F();}\n")
-	b, err := NewBuilder("budget", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{Evidence: 8}}})
+	b, err := NewBatch("budget", Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{Evidence: 8}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +454,7 @@ func TestResolverBudgetPreservesClassification(t *testing.T) {
 	if err := b.Add(facts); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = b.Build(ctx)
+	_, _, err = b.Analyze(ctx)
 	var budget *BuildBudgetError
 	if !errors.Is(err, ErrBuildBudget) || !errors.As(err, &budget) {
 		t.Fatalf("resolver lost budget classification: %v", err)
@@ -481,7 +481,7 @@ function local(){ interface Item { other:string } }`)
 		if withLib {
 			files["lib.ts"] = *lib.raw
 		}
-		input, _ := frontend.Prepare(ir.NewBuildScope(files), ir.AnalysisPlan{})
+		input, _ := frontend.Prepare(ir.NewAnalysisScope(files), ir.AnalysisPlan{})
 		config := pipeline.Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000}}
 		return compileView(t, config, input)
 	}
@@ -547,7 +547,7 @@ def title(v: Item):
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			docs := []Document{{Path: tc.path, Content: []byte(tc.source)}}
-			_, report, err := Build(t.Context(), "types", docs, Options{})
+			_, report, err := Analyze(t.Context(), "types", docs, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -555,7 +555,7 @@ def title(v: Item):
 			if steps < 2 {
 				t.Fatalf("no inferred candidate: %d steps", steps)
 			}
-			_, _, err = Build(t.Context(), "types", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps - 1}}})
+			_, _, err = Analyze(t.Context(), "types", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps - 1}}})
 			var budget *BuildBudgetError
 			if !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
 				t.Fatalf("expected type budget exhaustion: %v", err)
@@ -567,7 +567,7 @@ def title(v: Item):
 // +case=Flow work is bounded separately from expression evaluation.
 func TestFlowBudget(t *testing.T) {
 	docs := []Document{{Path: "app.ts", Content: []byte("function use(x: unknown, flag: boolean) { while (flag) { x = flag } return x }")}}
-	_, report, err := Build(t.Context(), "flow", docs, Options{})
+	_, report, err := Analyze(t.Context(), "flow", docs, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestFlowBudget(t *testing.T) {
 	if steps < 2 {
 		t.Fatalf("missing flow work: %d", steps)
 	}
-	graph, _, err := Build(t.Context(), "flow", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: steps - 1}}})
+	graph, _, err := Analyze(t.Context(), "flow", docs, Options{Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: steps - 1}}})
 	var budget *BuildBudgetError
 	if graph != nil || !errors.As(err, &budget) || budget.Resource != "FlowSteps" {
 		t.Fatalf("expected flow budget exhaustion without publication, got %v, %v", graph, err)
@@ -584,7 +584,7 @@ func TestFlowBudget(t *testing.T) {
 
 // +case=Supplementing a missing target must produce the same publication
 // and diagnostics as supplying both files together, even at the exact limits.
-// +link=component://docs/build.md#构建预算
+// +link=component://docs/analysis.md#构建预算
 func TestSupplementCapacity(t *testing.T) {
 	ctx := t.Context()
 	e := newTestExtractor(t, nil)
@@ -603,14 +603,14 @@ func TestSupplementCapacity(t *testing.T) {
 		{"MaxRelations", Options{Resources: ResourcePolicy{MaxRelations: want.Relations - 1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b, err := NewBuilder("rev", tc.opts)
+			b, err := NewBatch("rev", tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := b.Add(caller); err != nil {
 				t.Fatal(err)
 			}
-			old, before, err := b.Build(ctx)
+			old, before, err := b.Analyze(ctx)
 			if err != nil || len(before.Gaps()) <= len(want.Gaps()) || len(want.Gaps()) == 0 {
 				t.Fatalf("initial diagnostics %v, full %v, err=%v", before.Gaps(), want.Gaps(), err)
 			}
@@ -618,7 +618,7 @@ func TestSupplementCapacity(t *testing.T) {
 			if err := b.Add(target); err != nil {
 				t.Fatal(err)
 			}
-			got, report, err := b.Build(ctx)
+			got, report, err := b.Analyze(ctx)
 			if !reflect.DeepEqual(old.Report(), before) || !reflect.DeepEqual(old.Nodes(), nodes) || !reflect.DeepEqual(old.Relations(), relations) {
 				t.Fatal("supplement mutated the previous publication")
 			}
@@ -640,7 +640,7 @@ func TestSupplementCapacity(t *testing.T) {
 
 // +case=Both dependency and navigation IDs use the final published
 // endpoints. Physical location has no occurrence coordinates.
-// +link=component://docs/build.md#统一发布三层图
+// +link=component://docs/analysis.md#统一发布三层图
 func TestPublishedRelationIDs(t *testing.T) {
 	seen := map[RelationKind]bool{}
 	for _, r := range built(t, Options{}).Relations() {

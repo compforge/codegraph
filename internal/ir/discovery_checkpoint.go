@@ -160,7 +160,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		}
 		x.EvidenceCount += len(edge.Evidence)
 	}
-	g := &Graph{Result: *result, Scope: NewBuildScope(x.Files), Plan: plan}
+	g := &Graph{Result: *result, Scope: NewAnalysisScope(x.Files), Plan: plan}
 	var r resolutionRecord
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("decode call resolution inputs: %w", err)

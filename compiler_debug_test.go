@@ -20,13 +20,13 @@ func TestCompilerDebug(t *testing.T) {
 	for _, level := range []AnalysisLevel{O0, O1, O2} {
 		t.Run(string(level), func(t *testing.T) {
 			opts := Options{Level: level}
-			plain, report, err := Build(t.Context(), "debug", docs, opts)
+			plain, report, err := Analyze(t.Context(), "debug", docs, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var trace, dump bytes.Buffer
 			ctx := WithCompilerDebug(t.Context(), CompilerDebug{VerifyPhases: true, Trace: &trace, Dump: &dump, DumpAfter: "call resolution", Path: "caller.go"})
-			direct, traced, err := Build(ctx, "debug", docs, opts)
+			direct, traced, err := Analyze(ctx, "debug", docs, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +76,7 @@ func (failingDebugWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPip
 func TestCompilerDebugOutputFailure(t *testing.T) {
 	for _, cfg := range []CompilerDebug{{Trace: failingDebugWriter{}}, {Dump: failingDebugWriter{}}} {
 		ctx := WithCompilerDebug(t.Context(), cfg)
-		g, _, err := Build(ctx, "debug", []Document{{Path: "a.py", Content: []byte("f()")}}, Options{})
+		g, _, err := Analyze(ctx, "debug", []Document{{Path: "a.py", Content: []byte("f()")}}, Options{})
 		if g != nil || !errors.Is(err, io.ErrClosedPipe) || !strings.Contains(err.Error(), "declaration analysis") {
 			t.Fatalf("graph=%v err=%v", g, err)
 		}

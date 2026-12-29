@@ -161,7 +161,7 @@ func checkModelCalls(t *testing.T, model, api, use string, want []string) {
 				{Path: "api/list.ts", Content: []byte(api)},
 				{Path: path, Content: []byte(use)},
 			}
-			g, _, err := cg.Build(t.Context(), "model", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
+			g, _, err := cg.Analyze(t.Context(), "model", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
 			}
