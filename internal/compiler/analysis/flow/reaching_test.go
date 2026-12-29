@@ -161,7 +161,7 @@ func TestIndependentDefinitions(t *testing.T) {
 }
 
 // +case=Replaying a store on the first branch leaves the last branch's
-// input intact. Transferring ownership still charges both edges in full.
+// input intact. Only the writing branch needs a private copy.
 // +link=component://docs/compiler/README.md#数据流求解
 func TestReachingSiblingInputs(t *testing.T) {
 	var flow ir.ControlFlow
@@ -175,15 +175,67 @@ func TestReachingSiblingInputs(t *testing.T) {
 	flow.Access(right, x, read, ir.LoadName)
 	flow.Exit = right
 
-	// Six exposure steps, eight transfer steps and four edge steps.
-	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 18})
+	// Six exposure steps, six block steps, two edges and one replay copy.
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 15})
 
 	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
 	}
 	got := g.Index.Reaching["file"].Uses[read]
-	if g.FlowSteps != 18 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
+	if g.FlowSteps != 15 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
 		t.Fatalf("right branch: %+v, steps=%d", got, g.FlowSteps)
+	}
+	bounded := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 14})
+	var limit *ir.LimitError
+	err := solveDefinitions(t.Context(), bounded, "file", flow, 1)
+	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
+		t.Fatalf("partial result after replay budget failure: %v, %v", err, bounded.Index.Reaching)
+	}
+}
+
+// +case=Read-only branches of different lengths reach the same join with
+// one snapshot. The join neither scans that snapshot nor runs twice.
+func TestReadOnlyFlowJoin(t *testing.T) {
+	var flow ir.ControlFlow
+	x := ir.FlowVariable{Name: "x"}
+	store, read := ir.Span{Start: 1, End: 2}, ir.Span{Start: 3, End: 4}
+	entry := flow.Entry()
+	flow.Access(entry, x, store, ir.StoreName)
+	left, right := flow.Split(entry, ir.Span{}, nil, true)
+	flow.Exit = flow.Join(left, flow.Next(right))
+	flow.Access(flow.Exit, x, read, ir.LoadName)
+
+	// Five blocks and two accesses for exposure and transfer, plus five edges.
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 19})
+	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.Index.Reaching["file"].Uses[read]; got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{store}) {
+		t.Fatal(got)
+	}
+}
+
+// +case=A join that first receives the unchanged state must detach before
+// adding a second path's write. The first arm still reads only the original.
+func TestReachingSharedJoin(t *testing.T) {
+	var flow ir.ControlFlow
+	x := ir.FlowVariable{Name: "x"}
+	first, second := ir.Span{Start: 1, End: 2}, ir.Span{Start: 5, End: 6}
+	before, after := ir.Span{Start: 3, End: 4}, ir.Span{Start: 7, End: 8}
+	entry := flow.Entry()
+	flow.Access(entry, x, first, ir.StoreName)
+	left, right := flow.Split(entry, ir.Span{}, nil, true)
+	flow.Access(left, x, before, ir.LoadName)
+	flow.Access(right, x, second, ir.StoreName)
+	flow.Exit = flow.Join(left, right)
+	flow.Access(flow.Exit, x, after, ir.LoadName)
+	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{})
+	if err := solveDefinitions(t.Context(), g, "file", flow, 3); err != nil {
+		t.Fatal(err)
+	}
+	uses := g.Index.Reaching["file"].Uses
+	if !slices.Equal(uses[before].Sites, []ir.Span{first}) || !slices.Equal(uses[after].Sites, []ir.Span{first, second}) {
+		t.Fatal(uses)
 	}
 }
 
