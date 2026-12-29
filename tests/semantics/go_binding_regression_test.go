@@ -161,8 +161,9 @@ func TestGoCompositeKeyBinding(t *testing.T) {
 						gap = true
 					}
 				}
-				if !gap {
-					t.Fatalf("unknown key lost without diagnostic: %+v", g.Report())
+				// The anonymous key binds locally. The other cases are invalid or missing.
+				if want := tc.name != "anonymous"; gap != want {
+					t.Fatalf("key gap=%v, want %v: %+v", gap, want, g.Report())
 				}
 			}
 		})

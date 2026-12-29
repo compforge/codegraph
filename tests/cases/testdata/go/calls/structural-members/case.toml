@@ -1,0 +1,8 @@
+description = "An anonymous field has no graph target but carries a named receiver"
+diagnostics = []
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "row.Item.Save()"
+targets = ["main.go#Item.Save"]

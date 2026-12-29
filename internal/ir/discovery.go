@@ -59,8 +59,9 @@ type DirectImport struct {
 
 // Keep this table pointer-free. Even omitted references retain an ordinal.
 type ReferenceInput struct {
-	Included bool
-	origin   uint8
+	Included  bool
+	NonSymbol bool // The language bound this use to a value without a graph declaration.
+	origin    uint8
 }
 
 // Checkpoints store the index in this table. Zero means no known origin.

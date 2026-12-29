@@ -82,6 +82,7 @@ func (c *checker) members(ctx context.Context, g *ir.Graph, paths []string, limi
 			return err
 		}
 		if len(selection.Members) == 0 && methods.externalProjection(f.Path, receivers) {
+			selection.Known = true
 			selection.Receiver = ir.Type{Intrinsic: ir.External, Confidence: ir.Constrained}
 		}
 		site := ir.SourceLocation{Path: f.Path, Span: at}

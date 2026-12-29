@@ -1,0 +1,14 @@
+description = "An external method result excludes an unrelated local namesake"
+diagnostics = []
+
+[[relations]]
+source = "main.go#Entry"
+kind = "calls"
+expression = "q.Get(\"key\")"
+targets = []
+
+[[relations]]
+source = "main.go#LocalCall"
+kind = "calls"
+expression = "l.Get(\"key\")"
+targets = ["main.go#Local.Get"]

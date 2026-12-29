@@ -220,8 +220,8 @@ func (e externalUses) TypeRelationOrigin(h ir.TypeRelation) pkg.TargetOrigin {
 }
 
 // +spec=Only classify a projected receiver after inference, using the
-// imports of the document that supplied its type. A missing projection or
-// a mixture of origins cannot prove that a selector is external.
+// imports of the document that supplied its type. An unavailable method
+// signature may inherit its receiver origin, never a mixture of origins.
 // +link=component://docs/frontend/go.md#语言能力与限制
 func (m *methodIndex) externalProjection(path string, hints []*GoType) bool {
 	for _, hint := range hints {
@@ -235,7 +235,21 @@ func (m *methodIndex) externalProjection(path string, hints []*GoType) bool {
 		}
 		values := m.receiverValues(path, hint)
 		if len(values) == 0 {
-			return false
+			// A method chain can lose its signature at the external boundary.
+			// Keep the origin only for a single receiver, after local result
+			// inference had a chance to supply a more precise type.
+			if hint.Kind != "result" {
+				return false
+			}
+			fn := hint.Inputs[0]
+			if fn.Kind != "function_ref" || fn.Declared != nil || len(fn.Inputs) != 1 {
+				return false
+			}
+			ext, ok := m.graph.Scope.Resolution.External[path].(externalUses)
+			if !(ok && ext.receivers(fn.Inputs)) && !m.externalProjection(path, fn.Inputs) {
+				return false
+			}
+			continue
 		}
 		for _, value := range values {
 			ext, ok := m.graph.Scope.Resolution.External[value.Structural.Path].(externalUses)
