@@ -23,6 +23,7 @@ type Preparation struct {
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
+	ReachingCache ReachingCache
 	// Only guard-bearing CFGs outlive document-local definition analysis.
 	GuardFlows map[string]ControlFlow
 	Conditions map[string]map[Span]FlowCondition

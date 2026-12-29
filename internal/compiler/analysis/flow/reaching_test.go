@@ -272,3 +272,49 @@ func TestDefinitionLifetime(t *testing.T) {
 		t.Fatal("rebuilding lost the original flow charge")
 	}
 }
+
+// +case=The same document may acquire a setter effect after a new declaration
+// is loaded. Only an unchanged write sequence can reuse the fixed point.
+// +link=component://docs/resource.md#跨批次复用到达定义
+func TestIncrementalDefinitions(t *testing.T) {
+	first, call, read := ir.Span{Start: 1, End: 2}, ir.Span{Start: 3, End: 4}, ir.Span{Start: 5, End: 6}
+	name := ir.FlowVariable{Name: "value"}
+	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{
+		ir.FlowAccess{Span: first, Variable: name, Kind: ir.StoreName}, ir.FlowCall{Span: call}, ir.FlowAccess{Span: read, Variable: name, Kind: ir.LoadName},
+	}}}}
+	cache := ir.ReachingCache{}
+	run := func(write bool, steps, proofs int) (*ir.Graph, error) {
+		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{FlowSteps: steps})
+		g.Preparation.ReachingCache = cache
+		pass := DefinitionPass{Effect: func(string, ir.Span) (ir.FlowAccess, bool, error) {
+			return ir.FlowAccess{Span: call, Variable: name, Kind: ir.StoreName}, write, nil
+		}}
+		return g, pass.Run(t.Context(), g, []string{"a"}, proofs)
+	}
+	initial, err := run(false, 100, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites := initial.Index.Reaching["a"].Uses[read].Sites
+	if !slices.Equal(sites, []ir.Span{first}) {
+		t.Fatalf("initial %v", sites)
+	}
+	next, err := run(false, initial.FlowSteps, 1)
+	if err != nil || next.FlowSteps != initial.FlowSteps || next.Remaining(1) != 0 || &next.Index.Reaching["a"].Uses[read].Sites[0] != &sites[0] {
+		t.Fatal("fixed point was not shared or charged", err)
+	}
+	if _, err := run(false, initial.FlowSteps-1, 1); err == nil {
+		t.Fatal("reuse bypassed flow limit")
+	}
+	if _, err := run(false, 100, 0); !errors.Is(err, ir.ErrEvidenceLimit) {
+		t.Fatal("reuse bypassed evidence limit", err)
+	}
+	changed, err := run(true, 100, 1)
+	if err != nil || !slices.Equal(changed.Index.Reaching["a"].Uses[read].Sites, []ir.Span{call}) {
+		t.Fatal("stale result after setter appeared", err)
+	}
+	restored, err := run(false, 100, 1)
+	if err != nil || !slices.Equal(restored.Index.Reaching["a"].Uses[read].Sites, []ir.Span{first}) {
+		t.Fatal("stale result after setter disappeared", err)
+	}
+}

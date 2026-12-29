@@ -23,11 +23,13 @@ func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
 	}
 }
 
-// Config configures the compiler. All mutable state belongs to a single run.
+// Config configures the compiler. Only Reaching may be shared by successive
+// runs on growing prefixes of one request. It is nil for one-shot analysis.
 type Config struct {
 	Limits          ir.Limits
 	EdgeCapacity    int
 	BindingCapacity int
+	Reaching        ir.ReachingCache
 }
 
 type compilation struct {
@@ -39,6 +41,7 @@ type compilation struct {
 func (a Config) start(input extension.Input) *compilation {
 	c := &compilation{Graph: ir.NewGraph(input.Scope, a.Limits), limits: a.Limits, units: input.Units}
 	c.Plan = input.Plan
+	c.Preparation.ReachingCache = a.Reaching
 	c.Index.GrowEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
 		// Reuse the engine's candidate count. A deferred selector can bind

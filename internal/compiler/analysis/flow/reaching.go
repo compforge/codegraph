@@ -14,6 +14,8 @@ type definitionState map[ir.FlowVariable]ir.DefinitionSet
 // call effects and refine the resulting accesses before solving.
 type DefinitionPass struct {
 	Effect CallEffect
+	// Refinement must depend only on this document and the lowered blocks.
+	// Cross-document effects enter through Effect.
 	Refine func(context.Context, *ir.Graph, string, []ir.BasicBlock) error
 }
 
@@ -48,7 +50,7 @@ func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path st
 		return err
 	}
 	defer flow.Release()
-	if err := solveDefinitions(ctx, g, path, flow.cfg, limit); err != nil {
+	if err := flow.solve(ctx, limit); err != nil {
 		return err
 	}
 	// Only the summaries and still-needed guards outlive this document.
@@ -71,6 +73,7 @@ type documentFlow struct {
 	path  string
 	pass  DefinitionPass
 
+	effects   []ir.CallWrite
 	cfg       ir.ControlFlow
 	summaries map[ir.Span]ir.FunctionSummary
 	ready     bool
@@ -80,7 +83,18 @@ func (f *documentFlow) Analyze(ctx context.Context) error {
 	if err := ctx.Err(); err != nil || f.ready {
 		return err
 	}
-	cfg, summaries, err := lower(ctx, f.graph, f.path, f.pass.Effect)
+	var effects []ir.CallWrite
+	effect := f.pass.Effect
+	if effect != nil && f.graph.Preparation.ReachingCache != nil {
+		effect = func(path string, site ir.Span) (ir.FlowAccess, bool, error) {
+			write, found, err := f.pass.Effect(path, site)
+			if found {
+				effects = append(effects, ir.CallWrite{Site: site, Write: write})
+			}
+			return write, found, err
+		}
+	}
+	cfg, summaries, err := lower(ctx, f.graph, f.path, effect)
 	if err != nil {
 		return err
 	}
@@ -92,12 +106,43 @@ func (f *documentFlow) Analyze(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	f.cfg, f.summaries, f.ready = cfg, summaries, true
+	f.cfg, f.summaries, f.effects, f.ready = cfg, summaries, effects, true
 	return nil
 }
 
 func (f *documentFlow) Release() {
-	f.cfg, f.summaries, f.ready = ir.ControlFlow{}, nil, false
+	f.cfg, f.summaries, f.effects, f.ready = ir.ControlFlow{}, nil, nil, false
+}
+
+// solve reuses the document-local fixed point within one growing request.
+// +spec=Recheck all call effects after rebinding. Identical effects on immutable
+// document facts at the same level give the same definition problem.
+// +link=component://docs/resource.md#跨批次复用到达定义
+func (f *documentFlow) solve(ctx context.Context, limit int) error {
+	g, path := f.graph, f.path
+	cache := g.Preparation.ReachingCache
+	if cache == nil {
+		return solveDefinitions(ctx, g, path, f.cfg, limit)
+	}
+	if prior, ok := cache[path]; ok && slices.Equal(prior.Effects, f.effects) {
+		if err := g.ChargeFlow(prior.Steps); err != nil {
+			return err
+		}
+		if prior.Proofs > g.Remaining(limit) {
+			return ir.ErrEvidenceLimit
+		}
+		g.RecordReaching(path, prior.Result, prior.Proofs)
+		return nil
+	}
+	before, remaining := g.FlowSteps, g.Remaining(limit)
+	if err := solveDefinitions(ctx, g, path, f.cfg, limit); err != nil {
+		return err
+	}
+	cache[path] = ir.ReachingSolution{
+		Effects: f.effects, Result: g.Index.Reaching[path],
+		Steps: g.FlowSteps - before, Proofs: remaining - g.Remaining(limit),
+	}
+	return nil
 }
 
 // +spec=A store replaces all earlier definitions of the name. At a join take

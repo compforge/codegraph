@@ -4,16 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 )
 
+// AnalysisStatus describes coverage of a request, independently of diagnostics.
+type AnalysisStatus string
+
+const (
+	AnalysisComplete AnalysisStatus = "complete"
+	AnalysisPartial  AnalysisStatus = "partial"
+	AnalysisFailed   AnalysisStatus = "failed"
+)
+
+// SessionReport pairs one publication with the remaining work in this request.
+// Pending includes the whole uncommitted batch. It is unknown for invalid requests.
+type SessionReport struct {
+	AnalysisReport
+	Status  AnalysisStatus `json:"status"`
+	Pending []string       `json:"pending,omitempty"`
+}
+
 // AnalysisRequest selects the starting documents and the depth of analysis.
-// Level defaults to the session level. Roots must be explicit.
+// Level defaults to the session level. Individual roots are read in first
+// occurrence order. AllDocuments uses snapshot-relative path order.
 type AnalysisRequest struct {
 	Scope SearchScope
 	Roots []Root
 	Level AnalysisLevel
+	// InitialBatchSize defaults to one. Later batches double in size.
+	InitialBatchSize int
+	// OnPublish runs synchronously before the next read. It may retain the
+	// graph and report but must not call Analyze or Release on this session.
+	OnPublish func(*Graph, SessionReport)
 }
 
 // SearchScope restricts the snapshot by component root and exact document path.
@@ -59,7 +81,7 @@ func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]s
 		}
 		documents[name] = DocumentNodeKind
 	}
-	selected := make(map[string]bool)
+	var ordered []string
 	if len(req.Roots) == 1 && req.Roots[0].all {
 		candidates := s.catalog
 		if len(documents) > 0 {
@@ -70,32 +92,32 @@ func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]s
 				return nil, err
 			}
 			if kind == DocumentNodeKind && allowed(name) {
-				selected[name] = true
-			}
-			if len(selected) > s.config.opts.MaxDocuments {
-				return nil, fmt.Errorf("%w: request exceeds %d documents", ErrBuildBudget, s.config.opts.MaxDocuments)
+				ordered = append(ordered, name)
 			}
 		}
-	} else {
-		for _, root := range req.Roots {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if root.all {
-				return nil, errors.New("AllDocuments cannot be combined with individual roots")
-			}
-			name := root.path
-			if s.catalog[name] != DocumentNodeKind {
-				return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
-			}
-			if !allowed(name) || len(documents) > 0 && documents[name] != DocumentNodeKind {
-				return nil, fmt.Errorf("root %q is outside search scope", name)
-			}
-			selected[name] = true
-			if len(selected) > s.config.opts.MaxDocuments {
-				return nil, fmt.Errorf("%w: request exceeds %d documents", ErrBuildBudget, s.config.opts.MaxDocuments)
-			}
+		slices.Sort(ordered)
+		return ordered, nil
+	}
+
+	seen := make(map[string]bool)
+	for _, root := range req.Roots {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if root.all {
+			return nil, errors.New("AllDocuments cannot be combined with individual roots")
+		}
+		name := root.path
+		if s.catalog[name] != DocumentNodeKind {
+			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
+		}
+		if !allowed(name) || len(documents) > 0 && documents[name] != DocumentNodeKind {
+			return nil, fmt.Errorf("root %q is outside search scope", name)
+		}
+		if !seen[name] {
+			ordered = append(ordered, name)
+			seen[name] = true
 		}
 	}
-	return slices.Sorted(maps.Keys(selected)), nil
+	return ordered, nil
 }
