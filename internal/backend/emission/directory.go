@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -62,7 +63,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 		}
 	}
 	for p := range documents {
-		docID := DocumentID(p)
+		docID := identity.DocumentKey(p).ID()
 		if n, ok := a.nodes[docID]; ok {
 			n.Path = p
 			n.Tags = a.opts.DocumentTags(p)
@@ -78,7 +79,7 @@ func (a *emitter) publishDocumentStructure(ctx context.Context, failures map[str
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			id := DirectoryID(parent)
+			id := identity.DirectoryKey(parent).ID()
 			_, exists := a.nodes[id]
 			if !exists {
 				if err := a.addNode(pkg.Node{ID: id, Kind: pkg.DirectoryNodeKind, Name: path.Base(parent), Path: parent, Tags: a.opts.DirectoryTags(parent)}); err != nil {

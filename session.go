@@ -9,6 +9,7 @@ import (
 	"github.com/alitto/pond/v2"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -123,7 +124,7 @@ func (g *session) FindAsync(path string, kind NodeKind, qualifiedName string) (p
 				continue
 			}
 			nodes = append(nodes, Node{
-				ID:   emission.DeclarationID(path, d.Kind, d.QualifiedName, d.Location.StartByte),
+				ID:   identity.DeclarationKey{Path: path, Kind: d.Kind, QualifiedName: d.QualifiedName, Start: d.Location.StartByte}.ID(),
 				Kind: d.Kind, Name: d.Name, QualifiedName: d.QualifiedName,
 				Language: facts.Language, Location: &d.Location, NameLocation: d.NameLocation,
 				Markers: d.Markers, Documentation: d.Documentation, Signature: d.Signature, SignatureLocation: d.SignatureLocation,

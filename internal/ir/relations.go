@@ -5,14 +5,21 @@ import (
 	"sort"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/identity"
 )
 
-type edgeKey struct {
+var _ identity.Keyed[EdgeKey] = Edge{}
+
+// EdgeKey identifies a semantic edge within one compilation. Independent
+// proofs contribute to the same edge.
+// +link=component://docs/resource.md#结构化身份与图-id
+type EdgeKey struct {
 	Source, Target Ref
 	Kind           pkg.RelationKind
 	Path           string
 	Span           Span
 }
+
 type proofKey struct {
 	Basis      string
 	Confidence Confidence
@@ -51,8 +58,8 @@ func (x *Index) GrowEdges(extra int) {
 	}
 }
 
-func (e Edge) identity() edgeKey {
-	return edgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
+func (e Edge) Key() EdgeKey {
+	return EdgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
 }
 
 var edgeSeed = maphash.MakeSeed()
@@ -61,17 +68,17 @@ var edgeSeed = maphash.MakeSeed()
 // slot, never the result. Probe past collisions until the full key matches
 // or a vacant slot proves absence. No slots are removed during a build.
 // +link=component://docs/resource.md#关系存储
-func (x *Index) edgeSlot(key edgeKey) (uint64, int, bool) {
+func (x *Index) edgeSlot(key EdgeKey) (uint64, int, bool) {
 	for slot := maphash.Comparable(edgeSeed, key); ; slot++ {
 		id, ok := x.edgeIDs[slot]
-		if !ok || x.Edges[id].identity() == key {
+		if !ok || x.Edges[id].Key() == key {
 			return slot, id, ok
 		}
 	}
 }
 
 func (x *Index) registerEdge(e Edge) bool {
-	slot, i, exists := x.edgeSlot(e.identity())
+	slot, i, exists := x.edgeSlot(e.Key())
 	if !exists {
 		if !x.reserve("Relations", len(x.Edges), 1, x.limits.Relations) {
 			return false
@@ -165,6 +172,6 @@ func (x *Index) Conflicts() []Gap {
 
 // EdgeID returns the canonical index of a successfully recorded edge.
 func (x *Index) EdgeID(e Edge) (int, bool) {
-	_, id, ok := x.edgeSlot(e.identity())
+	_, id, ok := x.edgeSlot(e.Key())
 	return id, ok
 }

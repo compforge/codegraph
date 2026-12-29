@@ -3,9 +3,9 @@ package emission
 import (
 	"context"
 	"fmt"
-
 	"slices"
 
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -38,14 +38,15 @@ func (a *emitter) publishReferences(ctx context.Context) error {
 		}
 		// Source identity depends on this occurrence, never on available targets
 		// or precision, so supplementing documents does not rename existing uses.
-		role := string(kind)
 		var resource *pkg.ResourceReference
 		if kind == pkg.UsesResource {
 			r := use.Resource
 			resource = &pkg.ResourceReference{Expression: r.Expression, Path: r.Path}
-			role = "resource"
 		}
-		id := "node:" + Identity(f.Path, nodeKind, role, span.Start, span.End, name, receiver)
+		id := identity.OccurrenceKey{
+			Path: f.Path, Kind: nodeKind, Role: kind, Start: span.Start, End: span.End,
+			Name: name, Receiver: receiver,
+		}.ID()
 		if _, exists := nodes[id]; exists {
 			return nil
 		}

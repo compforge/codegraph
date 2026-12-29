@@ -15,6 +15,9 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	otherKind.Kind = "references"
 	otherSite := edge
 	otherSite.Span = Span{5, 7}
+	if edge.Key() != exact.Key() || edge.Key() == otherKind.Key() || edge.Key() == otherSite.Key() {
+		t.Fatal("edge key must distinguish roles and occurrences, independent of proof")
+	}
 	run := func(input []Edge) *Index {
 		x := NewIndex(nil)
 		for _, e := range input {
@@ -111,7 +114,7 @@ func TestEdgeIdentityCollision(t *testing.T) {
 	b := a
 	b.Target = DocumentRef("c")
 	x.Add(a)
-	slot, _, _ := x.edgeSlot(b.identity())
+	slot, _, _ := x.edgeSlot(b.Key())
 	x.edgeIDs[slot] = 0 // Force the first probe for b to land on a.
 	if _, ok := x.EdgeID(b); ok {
 		t.Fatal("unregistered edge matched another target")

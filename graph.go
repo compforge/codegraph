@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/graphstore"
 )
 
@@ -52,7 +53,7 @@ func (g *Graph) locatedIn(child, parent string) Relation {
 		basis = "declaration_location"
 	}
 	return Relation{
-		ID: emission.Identity(child, parent, LocatedIn), Source: child, Target: parent,
+		ID: identity.ContainmentKey{Child: child, Parent: parent}.ID(), Source: child, Target: parent,
 		Kind: LocatedIn, Confidence: Exact, Evidence: []Evidence{{Basis: basis, Confidence: Exact}},
 	}
 }

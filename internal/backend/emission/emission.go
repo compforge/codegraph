@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
@@ -67,12 +68,12 @@ func Emit(ctx context.Context, index ir.EmitIndex, selected *selection.Plan, opt
 		}
 		switch {
 		case ref.IsDocument():
-			a.ids[ref] = DocumentID(ref.Path)
+			a.ids[ref] = identity.DocumentKey(ref.Path).ID()
 		case ref.IsDeclaration():
 			e := index.Info(ref)
-			a.ids[ref] = DeclarationID(ref.Path, pkg.NodeKind(e.Kind), e.QualifiedName, e.Start)
+			a.ids[ref] = identity.DeclarationKey{Path: ref.Path, Kind: e.Kind, QualifiedName: e.QualifiedName, Start: e.Start}.ID()
 		default:
-			a.ids[ref] = "node:" + Identity(ref.SyntheticKey())
+			a.ids[ref] = identity.SyntheticKey(ref.SyntheticKey()).ID()
 		}
 	}
 	if err := a.emit(ctx, failures); err != nil {
@@ -103,7 +104,10 @@ func (a *emitter) addRelation(r pkg.Relation) error {
 	if !ok {
 		return nil
 	}
-	r.ID = Identity(r.Source, r.Target, r.Kind, r.Location.Path, r.Location.StartByte, r.Location.EndByte)
+	r.ID = identity.RelationKey{
+		Source: r.Source, Target: r.Target, Kind: r.Kind,
+		Path: r.Location.Path, Start: r.Location.StartByte, End: r.Location.EndByte,
+	}.ID()
 	if _, exists := a.relations[r.ID]; exists {
 		return nil
 	}
@@ -204,7 +208,7 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 	for _, d := range failures {
 		if d.Code == "parse_error" && a.selected.Permits(pkg.DocumentNodeKind) {
 			loc := d.Location
-			if err := a.addNode(pkg.Node{ID: DocumentID(loc.Path), Kind: pkg.DocumentNodeKind, Name: path.Base(loc.Path), Language: a.opts.Language(loc.Path), Location: &loc}); err != nil {
+			if err := a.addNode(pkg.Node{ID: identity.DocumentKey(loc.Path).ID(), Kind: pkg.DocumentNodeKind, Name: path.Base(loc.Path), Language: a.opts.Language(loc.Path), Location: &loc}); err != nil {
 				return err
 			}
 		}

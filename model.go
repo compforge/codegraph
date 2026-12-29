@@ -3,7 +3,7 @@ package codegraph
 import (
 	"fmt"
 
-	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
@@ -277,4 +277,4 @@ const (
 )
 
 // DocumentID identifies a document node by its snapshot-relative logical path.
-func DocumentID(name string) string { return emission.DocumentID(name) }
+func DocumentID(name string) string { return identity.DocumentKey(name).ID() }
