@@ -29,3 +29,46 @@ func TestLoweringLimits(t *testing.T) {
 		t.Fatal(err, cfg)
 	}
 }
+
+// +case=Only a completed refinement can be reused. Rebuilding a released
+// document charges the same flow budget again.
+// +link=component://docs/resource.md#计算与释放契约
+func TestDocumentFlowLifetime(t *testing.T) {
+	facts := ir.Facts{StructuredFlow: ir.StructuredFlow{{Actions: []ir.FlowAction{
+		ir.FlowAccess{Kind: ir.LoadName},
+	}}}}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"src": facts}), ir.Limits{})
+	f := documentFlow{graph: g, path: "src"}
+	attempts := 0
+	failure := errors.New("refinement failed")
+	f.pass.Refine = func(context.Context, *ir.Graph, string, []ir.BasicBlock) error {
+		attempts++
+		if attempts == 1 {
+			return failure
+		}
+		return nil
+	}
+	if err := f.Analyze(t.Context()); !errors.Is(err, failure) || f.ready || f.cfg.Blocks != nil {
+		t.Fatal("partial refinement", err)
+	}
+	if err := f.Analyze(t.Context()); err != nil || !f.ready || len(f.cfg.Blocks) == 0 {
+		t.Fatal("retry", err)
+	}
+	steps := g.FlowSteps
+	if err := f.Analyze(t.Context()); err != nil || attempts != 2 || g.FlowSteps != steps {
+		t.Fatal("repeated refinement", err, attempts, g.FlowSteps)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.Analyze(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	f.Release()
+	f.Release()
+	if f.ready || f.cfg.Blocks != nil || f.summaries != nil {
+		t.Fatal("released document kept flow data")
+	}
+	if err := f.Analyze(t.Context()); err != nil || attempts != 3 || g.FlowSteps <= steps {
+		t.Fatal("rebuild", err, attempts, g.FlowSteps)
+	}
+}

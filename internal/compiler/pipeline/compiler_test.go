@@ -155,6 +155,12 @@ func TestLanguageStagesAndSharedMembership(t *testing.T) {
 	}
 }
 
+type unitState struct{ released bool }
+
+func (s *unitState) Release() { s.released = true }
+
+// +case=Even an interruption before the final adapter pass releases unit state.
+// +link=component://docs/resource.md#计算与释放契约
 func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 	failure := errors.New("adapter failed")
 	files := map[string]ir.Facts{"x": {Path: "x", Language: "probe", Declarations: []ir.Declaration{{Name: "f", Kind: "function", Parent: -1}}}}
@@ -176,6 +182,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				cancel()
 				expected = context.Canceled
 			}
+			state := &unitState{}
 			lookup := func(string) adapters.Adapter {
 				fail := []extension.Pass{{Name: "probe step", Run: func(context.Context, *ir.Graph, []string, int) error { return failure }}}
 				pipeline := map[string]extension.Pipeline{
@@ -184,6 +191,7 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 					"bind":    {Bind: fail},
 					"calls":   {PrepareCalls: fail},
 				}[id]
+				pipeline.State = state
 				return adapters.Adapter{
 					Organizer: organizerFunc(func(context.Context, ir.BuildScope) (ir.Organization, error) {
 						if id == "organize" {
@@ -195,6 +203,9 @@ func TestStageFailureAndBudgetReturnNoIndex(t *testing.T) {
 				}
 			}
 			index, err := buildFixture(ctx, ir.NewBuildScope(files), nodes, edges, 100, lookup)
+			if !state.released {
+				t.Fatal("failed compilation retained adapter state")
+			}
 			if id == "bind" && (err == nil || !strings.Contains(err.Error(), "binding and inference: probe step: probe: adapter failed")) {
 				t.Fatalf("missing phase, pass or language context: %v", err)
 			}

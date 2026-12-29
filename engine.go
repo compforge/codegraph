@@ -207,14 +207,15 @@ func (s *SemanticIR) publish(ctx context.Context, policy selection.Policy, opts 
 	if s.input.Report.Analysis.Level == "" {
 		return newGraph(ctx, s.input.Report.Snapshot, query, emission.Output{}, s.input.Report)
 	}
-	selected, err := selection.Select(ctx, s.view, policy, s.input.SelectionSteps)
-	if err != nil {
+	selected := selection.New(s.view, policy, s.input.SelectionSteps)
+	if err := selected.Analyze(ctx); err != nil {
 		return nil, err
 	}
 	report := cloneReport(s.input.Report)
 	report.Selection = selected.Report
 	started := time.Now()
 	out, err := emission.Emit(ctx, s.view, selected, opts, s.input.Failures)
+	selected.Release()
 	if err != nil {
 		return nil, err
 	}
