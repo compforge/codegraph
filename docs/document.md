@@ -8,7 +8,18 @@ CodeGraph 只分析显式提供的材料，使相同输入的结果不受本机 
 
 路径使用快照相对、斜杠分隔的逻辑名称，满足 fs.ValidPath，不是绝对路径或 URL。
 路径不必在磁盘存在，用于材料身份、语言识别、相对导入上下文及源码位置。
-快照身份由 Graph 持有；Document.ID 与对应 Document 节点 ID 一致。
+快照身份由 Graph 持有。图中按路径找到文档，缓存还需要判断这份文档的材料是否相同。
+
+| 接口 | 依据 | 使用范围 |
+|---|---|---|
+| `Document.ID()` | 逻辑路径 | 定位对应的 Document 节点，同一路径在不同快照中可有不同内容 |
+| `Document.Key()`、`Facts.Key()` | `MaterialKey{Path, Digest}` | 复用单文档提取结果。路径参与语言识别、相对引用和源码定位 |
+| `Facts.Digest()` | 材料种类和原始内容、符号链接目标或 gitlink 提交 | 比较与路径无关的材料摘要 |
+
+例如重命名 `a.ts` 为 `b.ts` 后，未修改的源码仍有相同的 Digest，图 ID 和材料 Key 都会变化。
+同一路径修改源码后，图 ID 保持稳定，材料 Key 改变。`Document.Key()` 读取当前材料，
+`Facts.Key()` 从提取时保留的原始事实计算，修改公开的查看字段不影响结果。零值 `Facts` 返回零值 Key。
+[结构化身份与图 ID](resource.md#结构化身份与图-id)说明编译和发布阶段各自的身份范围。
 
 ## 材料类别与语法格式
 
@@ -225,8 +236,9 @@ Facts 保留完整只读构图材料，可跨快照复用；公开字段用于�
 消费侧通过 Document 节点及其 declares、encloses 关系读取文件结构，见 [查询示例](backend/query.md#从-graph-读取文件结构)。
 
 调用方可用 `ExtractionOptions.Cache` 在共享 Extractor 内复用单文件事实，
-Builder 的材料提交接口也支持 `Options.ExtractionCache`。缓存身份包含逻辑路径、
-材料类型及内容摘要，保留独立于 parser 的原始事实；每个快照仍重新组织和绑定关系。
+Builder 的材料提交接口也支持 `Options.ExtractionCache`。会话只保留每个路径最近一次探索的材料，
+共享缓存可同时保留同一路径的多个版本。两者在同一次提取中复用 `MaterialKey`，未启用缓存的一次性构图跳过摘要计算。
+缓存只保留独立于 parser 的原始事实，各快照仍按自身的 Component 和解析规则组织并绑定关系。
 缓存由调用方限定生命周期、文档版本数和源码字节容量，达到容量后正常提取而不新增缓存。
 缓存命中不绕过 Graph 的范围、接纳及构建预算；语言注册表只读。
 

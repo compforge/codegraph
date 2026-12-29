@@ -564,9 +564,43 @@ func TestBatchExtractionLifetime(t *testing.T) {
 		if f.Lexical != nil || f.StructuredFlow != nil || len(f.Declarations) == 0 {
 			t.Fatalf("%s: unexpected resolution inputs", level)
 		}
-		raw, ok := cache.get(extractionKey{path: doc.Path, digest: doc.digest()})
+		raw, ok := cache.get(doc.Key())
 		if !ok || len(raw.Statements) == 0 || len(raw.StructuredFlow) == 0 || raw.Lexical == nil {
 			t.Fatalf("%s: cached extraction lost its analysis inputs", level)
 		}
+	}
+}
+
+// +case=The session retains one version per path. The shared cache can
+// supply an earlier version after another extraction at that path.
+// +link=component://docs/document.md#定位与身份
+func TestSessionMaterialVersions(t *testing.T) {
+	cache := extractionCache(t, 0, 0)
+	g, err := newTestSession("rev", Options{ExtractionCache: cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parses := 0
+	parseObserver = func(string) { parses++ }
+	defer func() { parseObserver = nil }()
+	doc := Document{Path: "a.go", Content: []byte("package example\nfunc A(){}\n")}
+	for _, name := range []byte{'A', 'B', 'A'} {
+		doc.Content[len("package example\nfunc ")] = name
+		f, err := g.Extract(t.Context(), doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Key() != doc.Key() || g.factCache[doc.Path].key != doc.Key() || len(g.factCache) != 1 {
+			t.Fatalf("wrong material after %c", name)
+		}
+	}
+	if parses != 2 || len(cache.entries) != 2 {
+		t.Fatal(parses, len(cache.entries))
+	}
+	if _, err := g.addDocumentsSync(t.Context(), doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.factCache) != 0 || parses != 2 {
+		t.Fatal("admission should consume the session entry", parses)
 	}
 }

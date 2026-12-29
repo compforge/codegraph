@@ -496,3 +496,43 @@ func TestGitlinkInvalidAndOverlappingMaterials(t *testing.T) {
 		}
 	}
 }
+
+// +case=Graph identity follows the path. Extraction identity also depends
+// on the material kind and payload, including the exact link target.
+// +link=component://docs/document.md#定位与身份
+func TestMaterialKey(t *testing.T) {
+	const path = "entry"
+	body := strings.Repeat("a", 40)
+	source := Document{Path: path, Content: []byte(body)}
+	renamed := Document{Path: "other", Content: source.Content}
+	if source.ID() == renamed.ID() || source.Key() == renamed.Key() || source.Key().Digest != renamed.Key().Digest {
+		t.Fatal("rename changed the digest or retained a path identity")
+	}
+	e, err := NewExtractor(ExtractionOptions{Cache: extractionCache(t, 0, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[MaterialKey]bool{}
+	for _, d := range []Document{
+		source, {Path: path}, {Path: path, Content: []byte("changed")},
+		{Path: path, Symlink: body}, {Path: path, Symlink: "../other"},
+		{Path: path, Gitlink: body}, {Path: path, Gitlink: strings.Repeat("b", 40)},
+	} {
+		key := d.Key()
+		if seen[key] || d.ID() != source.ID() {
+			t.Fatal("invalid document identity", d, key)
+		}
+		seen[key] = true
+		f, err := e.Extract(t.Context(), d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Path, f.Symlink, f.Gitlink = "edited", "edited", "edited"
+		if f.Key() != key || f.Digest() != key.Digest {
+			t.Fatal("facts lost original material", d, key, f.Key())
+		}
+	}
+	if (Facts{}).Key() != (MaterialKey{}) {
+		t.Fatal("unexpected key for empty facts")
+	}
+}

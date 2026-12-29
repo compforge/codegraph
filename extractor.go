@@ -65,16 +65,30 @@ func (e *Extractor) acquire(ctx context.Context, doc Document) error {
 	}
 }
 
-func (e *Extractor) extract(ctx context.Context, doc Document) (ir.Facts, error) {
-	if err := e.acquire(ctx, doc); err != nil {
+// extractionInput lives for one request. Only cache users need to hash the
+// source. A session lookup and a shared cache lookup reuse the same key.
+type extractionInput struct {
+	document Document
+	key      MaterialKey
+}
+
+func (in *extractionInput) Key() MaterialKey {
+	if in.key.Path == "" {
+		in.key = in.document.Key()
+	}
+	return in.key
+}
+
+func (e *Extractor) extract(ctx context.Context, input extractionInput) (ir.Facts, error) {
+	if err := e.acquire(ctx, input.document); err != nil {
 		return ir.Facts{}, err
 	}
 	defer func() { <-e.slots }()
-	return e.extractMaterial(ctx, doc)
+	return e.extractMaterial(ctx, input)
 }
 
 func (e *Extractor) Extract(ctx context.Context, doc Document) (Facts, error) {
-	raw, err := e.extract(ctx, doc)
+	raw, err := e.extract(ctx, extractionInput{document: doc})
 	if err != nil {
 		return Facts{}, err
 	}
@@ -109,7 +123,7 @@ func (e *Extractor) Submit(ctx context.Context, doc Document) pond.ResultTask[Fa
 	go func() {
 		defer close(task.done)
 		defer func() { <-e.slots }()
-		task.raw, task.err = e.extractMaterial(ctx, doc)
+		task.raw, task.err = e.extractMaterial(ctx, extractionInput{document: doc})
 	}()
 	return task
 }
@@ -122,14 +136,9 @@ func (e *Extractor) Submit(ctx context.Context, doc Document) pond.ResultTask[Fa
 // heap usage. A full cache skips new entries without changing build behavior.
 type ExtractionCache struct {
 	mu                          sync.Mutex
-	entries                     map[extractionKey]ir.Facts
+	entries                     map[MaterialKey]ir.Facts
 	maxDocuments                int
 	maxSourceBytes, sourceBytes int64
-}
-
-type extractionKey struct {
-	path   string
-	digest [32]byte
 }
 
 // NewExtractionCache creates a bounded, in-memory extraction cache. Zero limits
@@ -144,23 +153,17 @@ func NewExtractionCache(maxDocuments int, maxSourceBytes int64) (*ExtractionCach
 	if maxSourceBytes == 0 {
 		maxSourceBytes = 32 << 20
 	}
-	return &ExtractionCache{entries: map[extractionKey]ir.Facts{}, maxDocuments: maxDocuments, maxSourceBytes: maxSourceBytes}, nil
+	return &ExtractionCache{entries: map[MaterialKey]ir.Facts{}, maxDocuments: maxDocuments, maxSourceBytes: maxSourceBytes}, nil
 }
 
-func (c *ExtractionCache) get(key extractionKey) (ir.Facts, bool) {
-	if c == nil {
-		return ir.Facts{}, false
-	}
+func (c *ExtractionCache) get(key MaterialKey) (ir.Facts, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	facts, ok := c.entries[key]
 	return facts, ok
 }
 
-func (c *ExtractionCache) put(key extractionKey, facts ir.Facts) {
-	if c == nil {
-		return
-	}
+func (c *ExtractionCache) put(key MaterialKey, facts ir.Facts) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, exists := c.entries[key]; exists {
@@ -178,14 +181,13 @@ func (c *ExtractionCache) put(key extractionKey, facts ir.Facts) {
 
 // extractMaterial owns classification and raw extraction only. Callers own
 // admission, scheduling, and atomic publication.
-func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ir.Facts, error) {
+func (g *Extractor) extractMaterial(ctx context.Context, input extractionInput) (ir.Facts, error) {
 	if err := ctx.Err(); err != nil {
 		return ir.Facts{}, err
 	}
-	var key extractionKey
+	document := input.document
 	if g.opts.Cache != nil {
-		key = extractionKey{path: document.Path, digest: document.digest()}
-		if facts, ok := g.opts.Cache.get(key); ok {
+		if facts, ok := g.opts.Cache.get(input.Key()); ok {
 			return facts, ctx.Err()
 		}
 	}
@@ -208,7 +210,9 @@ func (g *Extractor) extractMaterial(ctx context.Context, document Document) (ir.
 	if err := ctx.Err(); err != nil {
 		return ir.Facts{}, err
 	}
-	g.opts.Cache.put(key, facts)
+	if g.opts.Cache != nil {
+		g.opts.Cache.put(input.Key(), facts)
+	}
 	return facts, nil
 }
 

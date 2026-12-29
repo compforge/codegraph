@@ -245,7 +245,7 @@ func (g *session) extractForBuild(ctx context.Context, doc Document) (ir.Facts, 
 	if g.excludedMaterial(doc) != "" || !g.parsesDocument(doc) {
 		return documentFacts(doc), nil
 	}
-	f, err := g.extractor.extract(ctx, doc)
+	f, err := g.extractor.extract(ctx, extractionInput{document: doc})
 	if err != nil {
 		return ir.Facts{}, err
 	}
@@ -434,7 +434,7 @@ func (g *session) AddDocuments(ctx context.Context, documents ...Document) error
 // factCacheEntry keys extracted facts by content identity, so a cache hit
 // cannot confuse two different sources sharing one logical path.
 type factCacheEntry struct {
-	hash  [32]byte
+	key   MaterialKey
 	facts ir.Facts
 }
 
@@ -472,11 +472,12 @@ func (g *session) extract(ctx context.Context, document Document) (ir.Facts, err
 	if !g.parsesDocument(document) {
 		return documentFacts(document), nil
 	}
-	hash := document.digest()
+	input := extractionInput{document: document}
+	key := input.Key()
 	g.factCacheMu.Lock()
 	entry, cached := g.factCache[document.Path]
 	g.factCacheMu.Unlock()
-	if cached && entry.hash == hash {
+	if cached && entry.key == key {
 		return entry.facts, nil
 	}
 	g.mu.RLock()
@@ -485,7 +486,7 @@ func (g *session) extract(ctx context.Context, document Document) (ir.Facts, err
 	if loaded && document.matches(staged) {
 		return staged, nil
 	}
-	facts, err := g.extractor.extract(ctx, document)
+	facts, err := g.extractor.extract(ctx, input)
 	if err != nil {
 		return ir.Facts{}, err
 	}
@@ -493,7 +494,7 @@ func (g *session) extract(ctx context.Context, document Document) (ir.Facts, err
 		return ir.Facts{}, err
 	}
 	g.factCacheMu.Lock()
-	g.factCache[document.Path] = factCacheEntry{hash: hash, facts: facts}
+	g.factCache[document.Path] = factCacheEntry{key: key, facts: facts}
 	g.factCacheMu.Unlock()
 	return facts, nil
 }
@@ -505,7 +506,9 @@ func (g *session) cachedFacts(document Document) (ir.Facts, bool) {
 	g.factCacheMu.Lock()
 	defer g.factCacheMu.Unlock()
 	entry, ok := g.factCache[document.Path]
-	if !ok || entry.hash != document.digest() {
+	// The path already selected the entry. Compare the owned payload
+	// directly instead of hashing a second time during admission.
+	if !ok || !document.matches(entry.facts) {
 		return ir.Facts{}, false
 	}
 	delete(g.factCache, document.Path)
@@ -628,7 +631,7 @@ func (g *session) extractBatch(ctx context.Context, documents []Document) []extr
 			results[i].facts = documentFacts(document)
 			return
 		}
-		results[i].facts, results[i].err = g.extractor.extract(ctx, document)
+		results[i].facts, results[i].err = g.extractor.extract(ctx, extractionInput{document: document})
 	}
 	if len(documents) == 1 {
 		run(0)

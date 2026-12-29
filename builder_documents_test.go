@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-var _ Identifiable = Document{}
-
 func TestGetDocumentRequiresSubmission(t *testing.T) {
 	g, err := NewBuilder("rev", Options{})
 	if err != nil {
