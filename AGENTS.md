@@ -112,7 +112,8 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
 
 - [Frontend](docs/frontend/README.md) 收录通用适配契约和各语言专题。[IR](docs/ir/README.md) 说明共享表示，[Extension](docs/extension/README.md) 说明语言能力。[Compiler](docs/compiler/README.md) 说明 Pipeline 和分析规则。[Backend](docs/backend/README.md) 说明图生成、公共模型和查询。
 
-- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。跨语言的[静态分析边界](docs/static-analysis-limits.md)和[资源引用](docs/resources.md)放在 `docs/` 根目录。
+- 公共输入和构建契约见 [Document](docs/document.md)、[构建](docs/build.md)和[准入](docs/admission.md)。[构图的资源管理](docs/resource.md)说明中间数据的保留与重算原则。
+- 跨语言专题包括[静态分析边界](docs/static-analysis-limits.md)和[文件资源引用](docs/resources.md)。
 
 - [Verifier](docs/verifier/README.md) 说明验证策略、[语言案例](docs/verifier/cases.md)、[真实项目评测](docs/verifier/corpus.md)和差异归因。
 
