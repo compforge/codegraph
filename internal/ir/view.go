@@ -22,7 +22,11 @@ type View struct {
 }
 
 func (g *Result) View() View {
-	return View{index: g.Index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
+	// Publication borrows immutable tables only. Holding the entire working
+	// index here would also retain reaching definitions and edge lookup maps.
+	x := g.Index
+	index := &Index{Files: x.Files, Entities: x.Entities, Edges: x.Edges, Occurrences: x.Occurrences, groups: x.groups}
+	return View{index: index, bindings: g.Bindings, uses: g.Uses, gaps: g.Gaps}
 }
 
 // Retain keeps a completed view beyond the lifetime of its compilation.
@@ -31,13 +35,8 @@ func (g *Result) View() View {
 // +link=component://docs/ir/README.md#事实的生命周期
 func (v View) Retain(ctx context.Context) (View, error) {
 	x := v.index
-	out := &Index{
-		Files:       make(map[string]Facts, len(x.Files)),
-		Entities:    x.Entities,
-		Edges:       x.Edges,
-		Occurrences: x.Occurrences,
-		groups:      x.groups,
-	}
+	out := *x
+	out.Files = make(map[string]Facts, len(x.Files))
 	for path, f := range x.Files {
 		if err := ctx.Err(); err != nil {
 			return View{}, err
@@ -47,7 +46,7 @@ func (v View) Retain(ctx context.Context) (View, error) {
 	if err := ctx.Err(); err != nil {
 		return View{}, err
 	}
-	v.index = out
+	v.index = &out
 	return v, nil
 }
 

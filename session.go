@@ -141,7 +141,7 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 	defer g.asyncMu.Unlock()
 
 	previous := len(g.pending)
-	tasks, err := g.submitExtractions(ctx, documents)
+	tasks, err := g.submitExtractions(ctx, documents, g.extract)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +159,7 @@ func (g *session) enqueueDocuments(ctx context.Context, documents ...Document) (
 
 // submitExtractions validates the entire batch and queues one task per new
 // document. The caller owns the session or holds asyncMu.
-func (g *session) submitExtractions(ctx context.Context, documents []Document) ([]pond.ResultTask[ir.Facts], error) {
+func (g *session) submitExtractions(ctx context.Context, documents []Document, extract func(context.Context, Document) (ir.Facts, error)) ([]pond.ResultTask[ir.Facts], error) {
 	seen := make(map[string]Document, len(documents))
 	g.mu.RLock()
 	for _, document := range documents {
@@ -216,7 +216,7 @@ func (g *session) submitExtractions(ctx context.Context, documents []Document) (
 		workers.Add(1)
 		task := g.asyncPool.SubmitErr(func() (ir.Facts, error) {
 			defer workers.Done()
-			return g.extract(ctx, owned)
+			return extract(ctx, owned)
 		})
 		g.documentTasks[owned.ID()] = documentTask{document: owned, ctx: ctx, task: task}
 		g.pending = append(g.pending, owned)
@@ -237,10 +237,30 @@ func (entry documentTask) collect(parseFailures map[string]error, prepared map[s
 	return nil
 }
 
-// stageBatch joins a single private Compile batch. Build joins the same
-// tasks in buildAvailable, where multiple admissions may be coalesced.
+// A private batch has no exploration readers. Trim the returned value only,
+// leaving the extractor's shared cache available for other analysis levels.
+// +link=component://docs/ir/README.md#事实的生命周期
+func (g *session) extractForBuild(ctx context.Context, doc Document) (ir.Facts, error) {
+	if g.excludedMaterial(doc) != "" || !g.parsesDocument(doc) {
+		return documentFacts(doc), nil
+	}
+	f, err := g.extractor.extract(ctx, doc)
+	if err != nil {
+		return ir.Facts{}, err
+	}
+	f.Statements = nil
+	if g.opts.Level == O0 {
+		f.StructuredFlow = nil
+		f.Values = nil
+		f.MemberReceivers = nil
+		f.Predeclared = nil
+	}
+	return f, nil
+}
+
+// stageBatch joins one private batch for Build, Compile or a checkpoint.
 func (g *session) stageBatch(ctx context.Context, documents []Document) error {
-	if _, err := g.submitExtractions(ctx, documents); err != nil {
+	if _, err := g.submitExtractions(ctx, documents, g.extractForBuild); err != nil {
 		return err
 	}
 	if g.asyncPool == nil {

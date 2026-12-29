@@ -103,6 +103,8 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 	if err != nil {
 		return err
 	}
+	// Only detached answers and projection inputs are read during lowering.
+	batch.ReleaseQueries()
 	lowering := memberLowering{
 		operands: operands, batch: &batch, results: results,
 		lookup:      memberLookup(g, rules.MemberLookup(ctx, g, limit)),

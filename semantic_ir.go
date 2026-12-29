@@ -87,14 +87,11 @@ func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pe
 	if len(documents) == 0 {
 		return &pendingAnalysis{graph: ir.NewGraph(ir.BuildScope{}, ir.Limits{}), input: b.opts.publicationInput(b.Report())}, nil
 	}
-	session, err := b.documentSession()
+	e, err := b.batchEngine(ctx, documents)
 	if err != nil {
 		return nil, err
 	}
-	if err := session.stageBatch(ctx, documents); err != nil {
-		return nil, err
-	}
-	s, err := b.newEngine(b.documents, b.failures).begin(ctx)
+	s, err := e.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +101,7 @@ func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pe
 	p := &s.input
 	for name, d := range p.Failures {
 		if d.Code == "parse_error" {
-			p.DocumentTags[name] = b.tagMatcher.DocumentTags(Document{Path: name})
+			p.DocumentTags[name] = e.tags.DocumentTags(Document{Path: name})
 		}
 	}
 	p.DirectoryTags = map[string][]Tag{}
@@ -118,7 +115,7 @@ func (b *Builder) beginDocuments(ctx context.Context, documents []Document) (*pe
 			if _, ok := p.DirectoryTags[parent]; ok {
 				break
 			}
-			p.DirectoryTags[parent] = b.tagMatcher.DirectoryTags(parent)
+			p.DirectoryTags[parent] = e.tags.DirectoryTags(parent)
 			if parent == "." {
 				break
 			}

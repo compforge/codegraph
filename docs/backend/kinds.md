@@ -31,9 +31,17 @@ Graph 是输入代码在给定快照和分析范围内的静态表示。可以�
 
 ## NodeKind 与 RelationKind
 
-NodeKind 与 RelationKind 是代码到图的映射词汇，定义模型能保留哪些事实。评估模型时，既要检查
-职责是否清楚，也要检查这些分类是否全面、语义是否合理：只靠现有节点与关系，消费者能否还原
-所需的程序结构，能否区分含义不同的联系。消费需求暴露的信息缺口应回到这一层审视。
+**NodeKind 和 RelationKind 是我们对 Compiler IR 理解程度的一种外在体现。**
+NodeKind 说明哪些对象需要独立身份，RelationKind 说明哪些联系可以从 [Compiler IR](../ir/README.md) 的证据中区分出来。
+
+例如 Go 在 `types.go` 中定义 `Box`，在 `methods.go` 中定义方法 `func (b Box) Run()`。
+仅提供方法文件时，已经知道它贡献了 `Run` 的声明（`declares`），也知道方法在文件顶层（`encloses`）。
+补入类型文件并绑定接收者后，才能确认 `Box` 拥有这个方法（`contains`）。
+[跨文件方法测试](../../source_structure_test.go)验证了补料只增加语义归属，原有词法结构保持不变。
+
+图缺少一项区分时，先检查 Frontend 是否提供了证据，IR 能否分别表达这些事实，Pass 有没有求出关系，
+最后检查 Backend 的选择和投影是否保留了区别。只有消费者需要独立查询的对象或联系才值得增加 Kind。
+例如求解时可以通过到达定义分析追踪局部变量，发布调用边后仍可通过源码位置和证据解释结果，无需为求解状态增加节点。
 
 当前节点按所表达的代码对象分组如下；分组用于解释语义，不增加图标签或新的节点身份。
 完整枚举见 [pkg/model.go](../../pkg/model.go) 和[公共词表](../../pkg/kinds.go)，各语言实际提取范围见 [语言能力](../frontend/README.md)。

@@ -10,18 +10,39 @@ import (
 // selection and source loading belong to the caller; this entrypoint never
 // discovers additional files implicitly.
 func Build(ctx context.Context, snapshot string, documents []Document, opts Options) (*Graph, BuildReport, error) {
-	g, err := documentBuilder(snapshot, documents, opts)
+	b, err := documentBuilder(snapshot, documents, opts)
 	if err != nil {
 		return nil, BuildReport{}, err
 	}
-	if err := g.AddDocuments(ctx, documents...); err != nil {
-		return nil, g.Report(), err
+	initial := b.Result()
+	if err := ctx.Err(); err != nil {
+		return nil, initial.Report(), err
 	}
-	r, err := g.Wait(ctx)
+	if len(documents) == 0 {
+		return initial, initial.Report(), nil
+	}
+	e, err := b.batchEngine(ctx, documents)
 	if err != nil {
-		return nil, r, err
+		return nil, initial.Report(), err
 	}
-	return g.Result(), r, nil
+	graph, err := e.build(ctx)
+	if err != nil {
+		return nil, initial.Report(), err
+	}
+	return graph, graph.Report(), nil
+}
+
+// +spec=One-shot builds finish extraction before analysis. Only an incremental Builder retains document tasks for later reads.
+// +link=component://docs/engine.md
+func (b *Builder) batchEngine(ctx context.Context, documents []Document) (*engine, error) {
+	session, err := b.documentSession()
+	if err != nil {
+		return nil, err
+	}
+	if err := session.stageBatch(ctx, documents); err != nil {
+		return nil, err
+	}
+	return b.newEngine(b.documents, b.failures), nil
 }
 
 func documentBuilder(snapshot string, documents []Document, opts Options) (*Builder, error) {

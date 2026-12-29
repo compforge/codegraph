@@ -882,3 +882,14 @@ type Batch struct {
 	Evidence    map[pkg.MemberSite]MemberEvidence
 	Charge      func(int) error
 }
+
+// ReleaseQueries drops inputs used only to construct and query this Program.
+func (b *Batch) ReleaseQueries() {
+	b.SourceRoots = nil
+	b.Names = nil
+	b.SignatureFiles = nil
+	b.ExternalImports = nil
+	b.ReceiverSlots = nil
+	b.summaries = nil
+	b.Charge = nil
+}

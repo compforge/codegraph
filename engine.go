@@ -78,6 +78,8 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
 	prepared, issues := frontend.Prepare(scope, plan)
 	scope = prepared.Scope
+	e.files = nil
+	e.resolution = ir.ResolutionContext{}
 	for _, p := range report.Documents {
 		f := scope.Files[p]
 		scope.DocumentTags[p] = e.tags.DocumentTags(Document{Path: p, Content: f.Source, Gitlink: f.Gitlink, Symlink: f.Symlink})
@@ -122,7 +124,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
 	stats.OmittedMemberReads = g.OmittedReadCount
 	for _, i := range issues {
-		report.RecordGap(emission.GapDiagnostic(e.files[i.Path], i))
+		report.RecordGap(emission.GapDiagnostic(scope.Files[i.Path], i))
 	}
 	input := e.opts.publicationInput(report)
 	input.Failures, input.DocumentTags = failures, scope.DocumentTags
@@ -130,7 +132,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 }
 
 // Compile and ResumeSemanticIR return long-lived results. Build publishes
-// immediately and can borrow the working index for that one operation.
+// immediately and borrows only completed result tables for that operation.
 func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
 	s, err := a.finish(ctx)
 	if err != nil {
