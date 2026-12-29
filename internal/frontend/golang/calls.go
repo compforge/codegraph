@@ -11,8 +11,8 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 	// This is the last Go pass. Other pass closures still reference c until
 	// dependency preparation finishes, but the SDK state is no longer needed.
 	defer c.Release()
-	ns := &NamespaceIndex{Index: g.Index, names: g.Names}
-	in := &g.CallInputs.Checked
+	ns := &NamespaceIndex{Index: g.Index, names: g.Resolution.Names}
+	in := &g.Resolution.Inputs.Checked
 	in.Applications = make(map[ir.SourceLocation]ir.CheckedApplication)
 	in.MethodScopes = make(map[string]int)
 	scopes := make(map[packageView]int)
@@ -55,7 +55,7 @@ func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string,
 			}
 			// A nonempty callable binding costs at least one direct
 			// proof even if a selected method takes precedence.
-			if !input.Disallowed && len(g.Callables[ir.SourceLocation{Path: path, Span: call.CalleeSpan()}].Targets) > 0 {
+			if !input.Disallowed && len(g.Resolution.Callables[ir.SourceLocation{Path: path, Span: call.CalleeSpan()}].Targets) > 0 {
 				allowance--
 				if len(app.arguments) > 0 {
 					literals = append(literals, ir.CallOperand{Path: path, Call: &f.Calls[site.Ordinal]})

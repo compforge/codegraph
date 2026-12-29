@@ -206,15 +206,15 @@ func TestDefinitionLifetime(t *testing.T) {
 		return nil
 	}}
 	paths := []string{"a", "b", "a"}
-	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.FunctionSummaries) != 0 || len(g.Index.Reaching) != 0 {
+	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Resolution.FunctionSummaries) != 0 || len(g.Index.Reaching) != 0 {
 		t.Fatalf("failed refinement leaked results: %v", err)
 	}
 	charged := g.FlowSteps
 	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
-		t.Fatalf("unexpected lifetime: %v %+v", visited, g.FunctionSummaries)
+	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.Resolution.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
+		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Resolution.FunctionSummaries)
 	}
 	if charged == 0 || g.FlowSteps <= charged {
 		t.Fatal("rebuilding lost the original flow charge")

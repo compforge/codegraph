@@ -53,7 +53,7 @@ func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path st
 	}
 	// Only the summaries and still-needed guards outlive this document.
 	if flow.summaries != nil {
-		g.FunctionSummaries[path] = flow.summaries
+		g.Resolution.FunctionSummaries[path] = flow.summaries
 	}
 	if flow.cfg.HasGuards() {
 		g.Preparation.GuardFlows[path] = flow.cfg

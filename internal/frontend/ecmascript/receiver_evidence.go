@@ -455,7 +455,7 @@ func matchesReceiver(ctx context.Context, g *ir.Graph, site pkg.MemberSite, proo
 				name, read = base.Name, expr.Input
 			}
 			bs := f.Lexical.LookupIn(name, read, ir.ValueSpace)
-			b := g.Names[at]
+			b := g.Resolution.Names[at]
 			imported := ir.HasImport(bs)
 			if imported && (len(bs) != 1 || v.Reassigned[bs[0].NameSite] || len(b.Targets) != 1) {
 				return false, nil

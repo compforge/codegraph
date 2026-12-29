@@ -9,10 +9,10 @@ import (
 // compilation and after checkpoint restoration.
 // +link=component://docs/compiler/pipeline.md#阶段验证与调试
 func (g *Graph) VerifyCallInputs(ctx context.Context) error {
-	if err := g.CallInputs.Checked.Validate(ctx, g); err != nil {
+	if err := g.Resolution.Inputs.Checked.Validate(ctx, g); err != nil {
 		return err
 	}
-	return g.CallInputs.Modules.Validate(ctx, g)
+	return g.Resolution.Inputs.Modules.Validate(ctx, g)
 }
 
 func (g *Graph) VerifyDeclarations(ctx context.Context) error {
@@ -37,7 +37,7 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 
 func (g *Graph) verifyNames(ctx context.Context) error {
 	x := g.Index
-	for site, b := range g.Names {
+	for site, b := range g.Resolution.Names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -45,7 +45,7 @@ func (g *Graph) verifyNames(ctx context.Context) error {
 			return fmt.Errorf("invalid name operand at %v", site)
 		}
 	}
-	for site, b := range g.Callables {
+	for site, b := range g.Resolution.Callables {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 	}
 	// Missing actuals are legal. Only the formal slot and the call that
 	// selected its declaration are required to exist.
-	for entry, args := range g.ParameterInputs {
+	for entry, args := range g.Resolution.ParameterInputs {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -179,7 +179,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 			}
 		}
 	}
-	d := &g.InterfaceDispatch
+	d := &g.Resolution.InterfaceDispatch
 	for path, calls := range d.Calls {
 		for _, call := range calls {
 			if call.CallIndex < 0 || call.CallIndex >= len(g.Calls[path]) {

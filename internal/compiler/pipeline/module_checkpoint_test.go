@@ -49,7 +49,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
 		t.Fatal("call resolution retained an adapter environment or changed the input scope")
 	}
-	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || len(g.FunctionSummaries["impl.ts"]) == 0 {
+	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || len(g.Resolution.FunctionSummaries["impl.ts"]) == 0 {
 		t.Fatal("expected only prepared function summaries after language analysis")
 	}
 	var data bytes.Buffer
@@ -62,7 +62,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Preparation.GuardFlows != nil || len(r.FunctionSummaries["impl.ts"]) == 0 {
+		if r.Preparation.GuardFlows != nil || len(r.Resolution.FunctionSummaries["impl.ts"]) == 0 {
 			t.Fatal("restored CFG or missing function summaries")
 		}
 		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {
@@ -81,7 +81,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 			r.Scope.Files[path] = f
 			r.Index.Files[path] = f
 		}
-		if len(r.ParameterInputs) != 0 {
+		if len(r.Resolution.ParameterInputs) != 0 {
 			t.Fatal("premature arguments")
 		}
 		return r
@@ -91,6 +91,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		if err := Finish(ctx, r, cfg.Limits); err != nil {
 			t.Fatal(err)
 		}
+		checkResolutionReleased(t, r)
 		got := map[string]string{}
 		for _, path := range []string{"use.js", "use.py"} {
 			for _, site := range r.Calls[path] {
@@ -122,9 +123,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		t.Fatalf("restored: %v, flow %d/%d, proofs %d/%d", got, restored.FlowSteps, g.FlowSteps, restored.ProofCount(), g.ProofCount())
 	}
 	changed := restore(cfg.Limits)
-	clear(changed.CallInputs.Modules.Objects["impl.ts"].Setters)
-	clear(changed.FunctionSummaries["impl.ts"])
-	clear(changed.CallInputs.Modules.Names)
+	clear(changed.Resolution.Inputs.Modules.Objects["impl.ts"].Setters)
+	clear(changed.Resolution.FunctionSummaries["impl.ts"])
+	clear(changed.Resolution.Inputs.Modules.Names)
 	delete(want, "use.py:Child()")
 	delete(want, "use.js:box.run()")
 	delete(want, "use.js:f()")
@@ -134,7 +135,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	short := cfg.Limits
 	short.FlowSteps = g.FlowSteps - 1
 	var limit *ir.LimitError
-	if err := Finish(ctx, restore(short), short); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
+	limited := restore(short)
+	if err := Finish(ctx, limited, short); !errors.As(err, &limit) || limit.Resource != "FlowSteps" {
 		t.Fatalf("expected call resolution flow limit, got %v", err)
 	}
+	checkResolutionReleased(t, limited)
 }

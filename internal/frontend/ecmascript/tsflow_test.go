@@ -28,7 +28,7 @@ func TestTSFlowCallbackExits(t *testing.T) {
 		t.Fatal(callbacks)
 	}
 	for _, name := range callbacks {
-		exits := g.FunctionSummaries[f.Path][name]
+		exits := g.Resolution.FunctionSummaries[f.Path][name]
 		if exits.MayOmitValue || len(exits.Returns) != 1 || src[exits.Returns[0].Start:exits.Returns[0].End] != "second()" {
 			t.Fatal(exits)
 		}

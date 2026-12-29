@@ -27,7 +27,7 @@ function run(p:Page, c:Catalog){return [p.rows[0].title, c.item.title]}`
 		f := c.Scope.Files["model.ts"]
 		bases := map[string]string{}
 		for i, d := range f.Declarations {
-			for _, e := range c.Hierarchy.Clauses(ir.DeclarationRef(f.Path, i)) {
+			for _, e := range c.Resolution.Hierarchy.Clauses(ir.DeclarationRef(f.Path, i)) {
 				if !e.Target.IsDeclaration() || e.Target.Path != f.Path {
 					t.Fatal(e)
 				}

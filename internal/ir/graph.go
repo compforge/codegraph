@@ -47,28 +47,17 @@ func (p *Preparation) Release() {
 // +link=component://docs/compiler/README.md
 type Graph struct {
 	Result
-	Preparation Preparation
-	// FunctionSummaries are keyed by document and declaration or callback span.
-	// Dispatch needs reachable return operands, but no control-flow blocks.
-	FunctionSummaries map[string]map[Span]FunctionSummary
-	OmittedReadCount  int
-	Plan              AnalysisPlan
-	Scope             BuildScope
-	Hierarchy         *TypeHierarchy
-	Names             map[SourceLocation]NameBinding
-	Callables         map[SourceLocation]CallableBinding
-	FlowSteps         int
-	Values            ValueGraph
-	Selections        map[SourceLocation]Selection
-	CallInputs        CallInputs
-	Calls             map[string][]CallSite
-	Conversions       map[SourceLocation]bool // proven type applications without a bindable callee token
-	InterfaceDispatch InterfaceDispatch
-	// ParameterInputs indexes observed calls by the parameter's entry definition.
-	ParameterInputs map[SourceLocation][]ArgumentBinding
-	Discovery       map[string]*DiscoveryInputs
-	proofs          int
-	callees         map[SourceLocation]int
+	Preparation      Preparation
+	Resolution       CallResolution
+	OmittedReadCount int
+	Plan             AnalysisPlan
+	Scope            BuildScope
+	FlowSteps        int
+	Values           ValueGraph
+	Selections       map[SourceLocation]Selection
+	Calls            map[string][]CallSite
+	Discovery        map[string]*DiscoveryInputs
+	proofs           int
 }
 
 func NewGraph(scope BuildScope, limits Limits) *Graph {
@@ -86,10 +75,12 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 			OmittedMemberReads: make(map[string]map[int]bool),
 			MemberUses:         make(map[string][]int),
 		},
-		FunctionSummaries: make(map[string]map[Span]FunctionSummary),
-		Selections:        make(map[SourceLocation]Selection),
-		Names:             make(map[SourceLocation]NameBinding),
-		Calls:             make(map[string][]CallSite),
+		Resolution: CallResolution{
+			FunctionSummaries: make(map[string]map[Span]FunctionSummary),
+			Names:             make(map[SourceLocation]NameBinding),
+		},
+		Selections: make(map[SourceLocation]Selection),
+		Calls:      make(map[string][]CallSite),
 	}
 }
 
@@ -109,9 +100,17 @@ func (g *Graph) FinishPreparation() {
 	// Retain only the file tables read by resolution, verification and publication.
 	files := make(map[string]Facts, len(g.Scope.Files))
 	for path, f := range g.Scope.Files {
+		if g.Plan.StructureOnly {
+			f.Values = nil
+		}
 		files[path] = f.resolutionFacts()
 	}
 	g.Scope.Files, g.Index.Files = files, files
+	if g.Plan.StructureOnly {
+		g.Resolution.Release()
+		return
+	}
+	g.Resolution.index = g.Index
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.

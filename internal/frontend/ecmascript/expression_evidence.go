@@ -68,7 +68,7 @@ func (targets sourceMembers) recordExpression(g *ir.Graph, site pkg.MemberSite, 
 		return
 	}
 	if inputs := expr.Value.Inputs; len(inputs) > 0 && inputs[0].Role == ir.DeclarationType {
-		binding := g.Names[sourceLocation(at)].ValueSite
+		binding := g.Resolution.Names[sourceLocation(at)].ValueSite
 		if binding.Path != inputs[0].Path || binding.Span != inputs[0].Span {
 			return
 		}

@@ -11,8 +11,8 @@ import (
 // without proving which concrete value reached this call.
 // +link=component://docs/compiler/analysis.md#接口实参分派
 func DispatchInterfaces(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	input := g.InterfaceDispatch
-	g.InterfaceDispatch = ir.InterfaceDispatch{}
+	input := g.Resolution.InterfaceDispatch
+	g.Resolution.InterfaceDispatch = ir.InterfaceDispatch{}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

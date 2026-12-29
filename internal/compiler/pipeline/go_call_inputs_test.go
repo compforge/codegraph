@@ -57,8 +57,8 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 					var budget *ir.LimitError
 					switch {
 					case tc.reject:
-						if err != nil || len(c.InterfaceDispatch.Arguments) != 2 || c.InterfaceDispatch.CandidateCount != 2*methods {
-							t.Fatalf("remaining valid injection: %v, %+v", err, c.InterfaceDispatch)
+						if err != nil || len(c.Resolution.InterfaceDispatch.Arguments) != 2 || c.Resolution.InterfaceDispatch.CandidateCount != 2*methods {
+							t.Fatalf("remaining valid injection: %v, %+v", err, c.Resolution.InterfaceDispatch)
 						}
 					case tc.relax:
 						if err == nil || errors.As(err, &budget) {
@@ -67,7 +67,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 					case !errors.As(err, &budget) || budget.Resource != "Evidence":
 						t.Fatalf("expected evidence limit during arguments, got %v", err)
 					}
-					if err != nil && len(c.InterfaceDispatch.Arguments) != 0 {
+					if err != nil && len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
 						t.Fatal("partial interface dispatch")
 					}
 					return
@@ -78,7 +78,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 				if step.name != "prepare Go calls" {
 					continue
 				}
-				in := c.CallInputs.Checked
+				in := c.Resolution.Inputs.Checked
 				if err := in.Validate(t.Context(), c.Graph); err != nil {
 					t.Fatal(err)
 				}
@@ -135,7 +135,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(restored.InterfaceDispatch.Arguments) != 0 || len(restored.ParameterInputs) != 0 || len(restored.CallInputs.Checked.MethodSets) != 1 {
+			if len(restored.Resolution.InterfaceDispatch.Arguments) != 0 || len(restored.Resolution.ParameterInputs) != 0 || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
 				t.Fatal("expected independent method evidence before argument binding")
 			}
 			for path, f := range restored.Scope.Files {
@@ -145,9 +145,9 @@ func TestGoCheckpointOperands(t *testing.T) {
 			}
 			switch tc.name {
 			case "no callable":
-				restored.Callables = nil
+				restored.Resolution.Callables = nil
 			case "no literal type":
-				restored.CallInputs.Checked.LiteralTypes = nil
+				restored.Resolution.Inputs.Checked.LiteralTypes = nil
 			}
 			if err := Finish(ctx, restored, cfg.Limits); err != nil {
 				t.Fatal(err)
@@ -187,7 +187,7 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := r.CallInputs.Checked
+	in := r.Resolution.Inputs.Checked
 	if len(in.ScopeFiles) != 2 || len(in.MethodScopes) != 3 || in.MethodScopes["a.go"] != in.MethodScopes["b.go"] || in.MethodScopes["a.go"] == in.MethodScopes["c_test.go"] {
 		t.Fatalf("scope indexes=%v, files=%v", in.MethodScopes, in.ScopeFiles)
 	}

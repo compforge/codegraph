@@ -27,11 +27,11 @@ func TestParameterInputs(t *testing.T) {
 		}
 		switch step.name {
 		case "calls":
-			if len(c.ParameterInputs) > 0 || c.Calls["api.ts"][0].Gap != "dynamic_call" {
+			if len(c.Resolution.ParameterInputs) > 0 || c.Calls["api.ts"][0].Gap != "dynamic_call" {
 				t.Fatal("premature dispatch")
 			}
 		case "arguments":
-			inputs := c.ParameterInputs[entry]
+			inputs := c.Resolution.ParameterInputs[entry]
 			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Callee.Path != "api.ts" || inputs[0].Operand(c.Graph) != actual || len(c.Calls["api.ts"][0].Targets) != 0 {
 				t.Fatalf("inputs: %+v", inputs)
 			}
@@ -65,7 +65,7 @@ func TestReturnedCallableStages(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
-			summary := c.FunctionSummaries[name.Path][name.Span]
+			summary := c.Resolution.FunctionSummaries[name.Path][name.Span]
 			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 {
 				t.Fatalf("summary: %+v", summary)
 			}
@@ -128,7 +128,7 @@ func TestGoParameterInputs(t *testing.T) {
 		}
 		switch step.name {
 		case "arguments":
-			inputs := c.ParameterInputs[entry]
+			inputs := c.Resolution.ParameterInputs[entry]
 			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Operand(c.Graph) != actual {
 				t.Fatalf("inputs: %+v", inputs)
 			}
@@ -167,7 +167,7 @@ func TestGoFieldInputs(t *testing.T) {
 			}
 			expr := f.Values.Values[call.Span]
 			entry := f.Values.Values[expr.Input].Input
-			inputs := c.ParameterInputs[ir.SourceLocation{Path: f.Path, Span: entry}]
+			inputs := c.Resolution.ParameterInputs[ir.SourceLocation{Path: f.Path, Span: entry}]
 			if expr.Op != ir.MethodResult || len(inputs) != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Entities[site.Callee.Targets[0].Ref].Name != "Run" {
 				t.Fatalf("expr %+v inputs %+v callee %+v", expr, inputs, site.Callee)
 			}

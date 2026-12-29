@@ -74,8 +74,8 @@ func (c *compilation) resolutionPhases() []phase {
 	if c.Plan.StructureOnly {
 		return nil
 	}
-	calls := phase{name: "call resolution", verify: c.VerifyCalls, state: &c.CallInputs}
-	for _, plan := range c.CallInputs.Plans {
+	calls := phase{name: "call resolution", verify: c.VerifyCalls, state: &c.Resolution}
+	for _, plan := range c.Resolution.Inputs.Plans {
 		calls.add(c, plan.Name, plan.Paths, callPasses(plan.Operations))
 	}
 	return []phase{

@@ -121,7 +121,7 @@ func (p *receiverFlow) project(s pkg.MemberSite, out map[pkg.MemberSite][]tsprog
 			if err := ensureReaching(ctx, g, []string{p.path}, limit); err != nil {
 				return err
 			}
-			exits := g.FunctionSummaries[p.path][name]
+			exits := g.Resolution.FunctionSummaries[p.path][name]
 			if !exits.MayOmitValue && len(exits.Returns) > 0 {
 				call = false
 				result = reachingOperands{changed: true, sites: exits.Returns}
@@ -131,7 +131,7 @@ func (p *receiverFlow) project(s pkg.MemberSite, out map[pkg.MemberSite][]tsprog
 	if !result.changed && call && !callback {
 		at := Span{Start: s.ReceiverStartByte, End: s.ReceiverEndByte}
 		if method := p.values.Values[recv]; method.Op == ir.MemberValue && method.Name != "" && len(p.values.Arguments[at]) == 0 && len(p.values.MemberWrites) == 0 && len(p.syntax.calls) == 0 {
-			base := p.graph.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
+			base := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
 			if base.Path == p.path && p.values.Reassigned[base.Span] && !p.syntax.annotated[base.Span] {
 				value, err := p.read(method.Input, false)
 				if err != nil {
@@ -231,7 +231,7 @@ func (p *receiverFlow) mapReceivers(call, fn Span, member string) ([]Span, error
 	if _, spread := v.SpreadPrefixes[call]; spread || len(p.syntax.calls) != 0 {
 		return nil, nil
 	}
-	base := p.graph.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
+	base := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: method.Input}].ValueSite
 	if base.Path != p.path || v.Reassigned[base.Span] || p.syntax.annotated[base.Span] || v.Values[base.Span].Op != ir.AliasValue {
 		return nil, nil
 	}
@@ -285,7 +285,7 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if _, spread := p.values.SpreadPrefixes[call]; spread || len(p.values.Arguments[call]) != 0 || p.values.Values[fn].Op != ir.ValueName {
 		return nil, false, nil
 	}
-	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
+	targets := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: fn}].Targets
 	if len(targets) != 1 || targets[0].Confidence != ir.Exact || !targets[0].IsDeclaration() {
 		return nil, false, nil
 	}
@@ -305,7 +305,7 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if err := ensureReaching(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
 		return nil, false, err
 	}
-	summary := p.graph.FunctionSummaries[t.Path][d.NameSpan]
+	summary := p.graph.Resolution.FunctionSummaries[t.Path][d.NameSpan]
 	if summary.MayOmitValue {
 		return nil, !p.optional, nil
 	}
@@ -459,7 +459,7 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			return next, err
 		}
 	case ir.ValueName:
-		decl := p.graph.Names[loc].ValueSite
+		decl := p.graph.Resolution.Names[loc].ValueSite
 		// +spec=The SDK can retain a pre-jump guard through break or
 		// continue despite a finally assignment. Reject a stale selection
 		// only if that store reaches the read without reaching the check.
@@ -562,7 +562,7 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		if !call && v.Literals[root].Shape != nil {
 			// A discriminated annotation still owns the selected variant.
 			// A surviving sibling initializer cannot override a later tag.
-			owner := p.graph.Names[ir.SourceLocation{Path: p.path, Span: expr.Input}].ValueSite
+			owner := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: expr.Input}].ValueSite
 			if owner.Path == p.path && p.syntax.annotated[owner.Span] {
 				return original, nil
 			}
@@ -631,7 +631,7 @@ func (p *receiverFlow) spreadFallback(root Span, key string) (Span, reachingOper
 	if err != nil || !suffix.Absent || suffix.Unknown || len(suffix.Sites) == 0 {
 		return Span{}, reachingOperands{}, err
 	}
-	targets := p.graph.Names[ir.SourceLocation{Path: p.path, Span: factory.Input}].Targets
+	targets := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: factory.Input}].Targets
 	gap := reachingOperands{changed: true}
 	if len(targets) != 1 || !targets[0].IsDeclaration() || targets[0].Confidence != ir.Exact {
 		return Span{}, gap, nil
@@ -648,7 +648,7 @@ func (p *receiverFlow) spreadFallback(root Span, key string) (Span, reachingOper
 
 func (p *receiverFlow) conditionalObject(at Span) bool {
 	if p.values.Values[at].Op == ir.ValueName {
-		decl := p.graph.Names[ir.SourceLocation{Path: p.path, Span: at}].ValueSite
+		decl := p.graph.Resolution.Names[ir.SourceLocation{Path: p.path, Span: at}].ValueSite
 		if decl.Path != p.path || p.values.Reassigned[decl.Span] {
 			return false
 		}

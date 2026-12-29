@@ -41,7 +41,7 @@ func (a Config) start(input extension.Input) *compilation {
 	c.Index.PreallocateEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
 		for _, u := range c.units {
-			c.CallInputs.Plans = append(c.CallInputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
+			c.Resolution.Inputs.Plans = append(c.Resolution.Inputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
 		}
 	}
 	return c
@@ -56,7 +56,7 @@ func (a Config) Begin(ctx context.Context, input extension.Input) (*ir.Graph, er
 		}
 	}
 	if !c.Plan.StructureOnly {
-		if err := c.CallInputs.VerifyPlans(c.Scope.Files); err != nil {
+		if err := c.Resolution.Inputs.VerifyPlans(c.Scope.Files); err != nil {
 			return nil, err
 		}
 	}

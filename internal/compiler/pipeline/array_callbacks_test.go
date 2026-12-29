@@ -37,7 +37,7 @@ export function project(entry: Entry) { return entry.row }`
 		}
 		switch step.name {
 		case "inference":
-			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+			if len(c.Calls) != 0 || len(c.Resolution.Callables) != 0 {
 				t.Fatal("premature call binding")
 			}
 			for _, start := range []int{strings.Index(src, "save"), strings.LastIndex(src, "save")} {

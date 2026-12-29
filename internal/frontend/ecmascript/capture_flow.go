@@ -94,8 +94,8 @@ func refineCaptures(ctx context.Context, g *ir.Graph, path string, blocks []ir.B
 // object operands. Retain slot scopes and literal order without syntax.
 // +link=component://docs/compiler/analysis.md#成员值流
 func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
-	if g.CallInputs.Modules.Objects == nil {
-		g.CallInputs.Modules.Objects = map[string]ir.ObjectFlow{}
+	if g.Resolution.Inputs.Modules.Objects == nil {
+		g.Resolution.Inputs.Modules.Objects = map[string]ir.ObjectFlow{}
 	}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
@@ -120,7 +120,7 @@ func objectOperands(ctx context.Context, g *ir.Graph, paths []string, _ int) err
 				o.Order[root] = parts
 			}
 		}
-		g.CallInputs.Modules.Objects[path] = o
+		g.Resolution.Inputs.Modules.Objects[path] = o
 	}
 	return ctx.Err()
 }

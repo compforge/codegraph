@@ -21,7 +21,7 @@ func (r *callableResolver) callable(call ir.CallOperand) (ir.CallableBinding, er
 	if call.CalleeExpression.End != 0 {
 		// The last token of a computed callee represents only one operand.
 		targets, err = r.operand(at)
-	} else if direct := functions(r.graph, r.graph.Names[at]); len(direct) > 0 {
+	} else if direct := functions(r.graph, r.graph.Resolution.Names[at]); len(direct) > 0 {
 		basis := "lexical_binding"
 		if callee != nil && (callee.Basis == "imported_binding" || callee.Basis == "lexical_binding") {
 			basis = callee.Basis
@@ -58,14 +58,14 @@ type callableResolver struct {
 // A copy reads its source at the assignment, before later writes. Only
 // reaching definitions can authorize following mutable initializers.
 func (r *callableResolver) copies(at ir.SourceLocation) ([]ir.BindingTarget, error) {
-	decl := r.graph.Names[at].ValueSite
+	decl := r.graph.Resolution.Names[at].ValueSite
 	if v := r.graph.Scope.Files[at.Path].Values; v != nil && decl.Path == at.Path && v.CapturedWrites[decl.Span] {
 		return nil, nil
 	}
 	sites := r.graph.ValueSources(at)
 	if len(sites) == 0 {
 		// An immutable alias may live outside this CFG, e.g. an exported constant.
-		return r.operand(r.graph.Names[at].ValueSite)
+		return r.operand(r.graph.Resolution.Names[at].ValueSite)
 	}
 	if len(sites) == 1 {
 		return r.operand(ir.SourceLocation{Path: at.Path, Span: sites[0]})
@@ -118,8 +118,8 @@ func (r *callableResolver) operand(at ir.SourceLocation) ([]ir.BindingTarget, er
 	case ir.ValueName, ir.MemberValue:
 		// A namespace selector can be copied just like a named import.
 		// Only the module binder supplies a name for a qualified operand.
-		name := r.graph.Names[at]
-		if _, tracked := r.graph.CallInputs.Modules.Objects[at.Path]; expr.Op == ir.MemberValue && tracked && len(name.Targets) == 0 {
+		name := r.graph.Resolution.Names[at]
+		if _, tracked := r.graph.Resolution.Inputs.Modules.Objects[at.Path]; expr.Op == ir.MemberValue && tracked && len(name.Targets) == 0 {
 			// Member stores require the adapter's own complete source proof.
 			return nil, nil
 		}

@@ -26,7 +26,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 		}
 		var roots []ir.BindingTarget
 		if hint.Annotation.End > hint.Annotation.Start {
-			roots = g.CallInputs.Modules.Annotations[ir.SourceLocation{Path: f.Path, Span: hint.Annotation}]
+			roots = g.Resolution.Inputs.Modules.Annotations[ir.SourceLocation{Path: f.Path, Span: hint.Annotation}]
 		} else if key, ok := hint.ReceiverName(f.Path, call.NameSpan); ok {
 			if hint.Basis == "lexical_receiver" {
 				for owner := call.Owner; owner >= 0; owner = f.Declarations[owner].Parent {
@@ -37,7 +37,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 					}
 				}
 			} else {
-				b := g.CallInputs.Modules.Names[key]
+				b := g.Resolution.Inputs.Modules.Names[key]
 				if b.LookupWidth > hints.Remaining() || b.Truncated {
 					return ir.ErrEdgeLimit
 				}
@@ -66,7 +66,7 @@ func receiverHints(ctx context.Context, g *ir.Graph, call ir.CallOperand, hints 
 			// A lexical this in a static member denotes the class. Other
 			// receiver hints describe instances (annotations or new).
 			static := hint.Basis == "lexical_receiver" && call.Owner >= 0 && binding.IsStatic(f, f.Declarations[call.Owner])
-			found, err := g.Hierarchy.Lookup(ctx, classes, hint.Name, func(r ir.Ref) bool {
+			found, err := g.Resolution.Hierarchy.Lookup(ctx, classes, hint.Name, func(r ir.Ref) bool {
 				target := files[r.Path]
 				return binding.IsStatic(target, target.Declarations[r.Declaration]) == static
 			}, hints.Remaining())

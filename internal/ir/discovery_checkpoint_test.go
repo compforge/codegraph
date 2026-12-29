@@ -99,7 +99,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 func TestCheckpointCallPlan(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = nil
-	g.CallInputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
 	g.DiscoveryFor("types.ts")
 	g.Index.limits = Limits{Entities: 100, Relations: 100, Evidence: 100, TypeSteps: 10, FlowSteps: 10}
 	for name, damage := range map[string]func(*resolutionRecord){

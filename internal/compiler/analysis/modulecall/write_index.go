@@ -25,7 +25,7 @@ type WriteIndex struct {
 }
 
 func NewWriteIndex(g *ir.Graph, paths []string) *WriteIndex {
-	return &WriteIndex{graph: g, paths: paths, inputs: g.ParameterInputs}
+	return &WriteIndex{graph: g, paths: paths, inputs: g.Resolution.ParameterInputs}
 }
 
 func (w *WriteIndex) Analyze(ctx context.Context) error {

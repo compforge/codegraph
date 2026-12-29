@@ -158,11 +158,11 @@ func (c *checker) declaredResults(f ir.Facts, result *GoType, methods *methodInd
 				return nil
 			}
 			at := ir.SourceLocation{Path: source.Path, Span: hint.Site}
-			targets := methods.graph.Callables[at].Targets
+			targets := methods.graph.Resolution.Callables[at].Targets
 			// A copied package function has a name binding at the selector
 			// but the call itself is registered at the local alias.
 			if hint.Module != "" && len(targets) == 0 {
-				targets = methods.graph.Names[at].Targets
+				targets = methods.graph.Resolution.Names[at].Targets
 			}
 			if len(targets) != 0 {
 				for _, target := range targets {

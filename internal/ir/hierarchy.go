@@ -37,7 +37,7 @@ func (g *Graph) IndexHierarchy(ctx context.Context) error {
 			return err
 		}
 	}
-	g.Hierarchy = h
+	g.Resolution.Hierarchy = h
 	return nil
 }
 

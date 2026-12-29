@@ -45,7 +45,7 @@ func NarrowReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) er
 // replace a more specific subclass or a value still awaiting inference.
 // +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func hasReceiverSource(g *ir.Graph, at ir.SourceLocation) bool {
-	decl := g.Names[at].ValueSite
+	decl := g.Resolution.Names[at].ValueSite
 	flow := g.Scope.Files[decl.Path].Values
 	return flow.HasOperand(decl.Span) || len(g.ValueSources(at)) != 0
 }

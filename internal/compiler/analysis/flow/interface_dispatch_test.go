@@ -59,12 +59,12 @@ func TestDispatchInterfaces(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &ir.Graph{
 				Calls: map[string][]ir.CallSite{path: {{Ordinal: 1, Targets: []ir.UseBinding{direct}}}},
-				InterfaceDispatch: ir.InterfaceDispatch{
-					Calls: map[string][]ir.InterfaceCall{path: {{InTest: tc.test, Receivers: tc.receivers}}},
-				},
+			}
+			g.Resolution.InterfaceDispatch.Calls = map[string][]ir.InterfaceCall{
+				path: {{InTest: tc.test, Receivers: tc.receivers}},
 			}
 			for _, arg := range []ir.InterfaceArgument{a, b, c, testArg, testMethod, duplicate, wrong, argument(6, 0, ir.ParameterOrigin{})} {
-				if err := g.InterfaceDispatch.AddArgument(t.Context(), arg, 10); err != nil {
+				if err := g.Resolution.InterfaceDispatch.AddArgument(t.Context(), arg, 10); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -100,11 +100,12 @@ func TestInterfaceDispatchLimits(t *testing.T) {
 		receiver := []ir.InterfaceReceiver{{Instance: 1}}
 		g := &ir.Graph{
 			Calls: map[string][]ir.CallSite{"use": {call, call}},
-			InterfaceDispatch: ir.InterfaceDispatch{
-				Calls: map[string][]ir.InterfaceCall{"use": {{Receivers: receiver}, {CallIndex: 1, Receivers: receiver}}}},
+		}
+		g.Resolution.InterfaceDispatch.Calls = map[string][]ir.InterfaceCall{
+			"use": {{Receivers: receiver}, {CallIndex: 1, Receivers: receiver}},
 		}
 		for range 2 {
-			if err := g.InterfaceDispatch.AddArgument(t.Context(), arg, 1); err != nil {
+			if err := g.Resolution.InterfaceDispatch.AddArgument(t.Context(), arg, 1); err != nil {
 				t.Fatal(err)
 			}
 		}

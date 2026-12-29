@@ -15,7 +15,7 @@ func (r *Resolver) copyFor(q operand) copyReader {
 	reader := copyReader{Resolver: r}
 	read := q.path.read
 	v := r.graph.Scope.Files[q.Path].Values
-	s, ok := r.graph.CallInputs.Modules.Objects[q.Path]
+	s, ok := r.graph.Resolution.Inputs.Modules.Objects[q.Path]
 	if !ok || read.Path != q.Path || q.frame != nil {
 		return reader
 	}
@@ -54,7 +54,7 @@ func (r copyReader) copiedField(path string, at Span, key string, spread Span, s
 	defer delete(seen, at)
 	f := r.graph.Scope.Files[path]
 	v := f.Values
-	s := r.graph.CallInputs.Modules.Objects[path]
+	s := r.graph.Resolution.Inputs.Modules.Objects[path]
 	if s.Nullish[at] {
 		return FieldValues{Absent: true}, nil
 	}
@@ -63,7 +63,7 @@ func (r copyReader) copiedField(path string, at Span, key string, spread Span, s
 		return r.copiedField(path, expr.Input, key, spread, seen)
 	}
 	if expr.Op == ir.ValueName {
-		decl := r.graph.Names[ir.SourceLocation{Path: path, Span: at}].ValueSite
+		decl := r.graph.Resolution.Names[ir.SourceLocation{Path: path, Span: at}].ValueSite
 		if decl.Path != path || v.Reassigned[decl.Span] {
 			return gap, nil
 		}

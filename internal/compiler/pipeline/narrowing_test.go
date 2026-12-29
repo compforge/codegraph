@@ -28,11 +28,11 @@ func TestPythonNarrowingStages(t *testing.T) {
 		switch step.name {
 		case "reaching definitions":
 			flow := c.Preparation.GuardFlows["app.py"]
-			if flow.Operands[guard.Span].Name != "Event" || len(c.Names) != 0 {
+			if flow.Operands[guard.Span].Name != "Event" || len(c.Resolution.Names) != 0 {
 				t.Fatalf("flow: %+v", flow)
 			}
 		case "names":
-			if targets := c.Names[guard].Targets; len(targets) != 1 || targets[0].Ref != class {
+			if targets := c.Resolution.Names[guard].Targets; len(targets) != 1 || targets[0].Ref != class {
 				t.Fatalf("test operand: %+v", targets)
 			}
 		case "guard operands":

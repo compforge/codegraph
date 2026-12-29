@@ -93,8 +93,8 @@ func TestCallableEvidenceBudget(t *testing.T) {
 	g := NewGraph(BuildScope{}, Limits{})
 	at := SourceLocation{Path: "main.go", Span: Span{Start: 15, End: 16}}
 	b := CallableBinding{Targets: []BindingTarget{{Ref: DeclarationRef("api.go", 0), Confidence: Constrained}, {Ref: DeclarationRef("api.go", 1), Confidence: Constrained}}}
-	if err := g.BindCallable(at, b, 1); err != ErrEvidenceLimit || g.ProofCount() != 0 || len(g.Callables) != 0 {
-		t.Fatalf("partial binding: %v %+v", err, g.Callables)
+	if err := g.BindCallable(at, b, 1); err != ErrEvidenceLimit || g.ProofCount() != 0 || len(g.Resolution.Callables) != 0 {
+		t.Fatalf("partial binding: %v %+v", err, g.Resolution.Callables)
 	}
 	if err := g.BindCallable(at, b, 2); err != nil || g.ProofCount() != 2 {
 		t.Fatalf("binding cost: %v %d", err, g.ProofCount())

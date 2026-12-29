@@ -21,11 +21,11 @@ type resolutionRecord struct {
 
 func (g *Graph) resolutionRecord() resolutionRecord {
 	r := resolutionRecord{
-		CallInputs: g.CallInputs, Names: g.Names, Callables: g.Callables,
+		CallInputs: g.Resolution.Inputs, Names: g.Resolution.Names, Callables: g.Resolution.Callables,
 		Proofs: g.proofs, TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps,
 	}
-	if g.Hierarchy != nil {
-		r.Clauses = g.Hierarchy.clauses
+	if g.Resolution.Hierarchy != nil {
+		r.Clauses = g.Resolution.Hierarchy.clauses
 	}
 	return r
 }
@@ -50,16 +50,20 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 			}
 		}
 	}
-	g.Hierarchy = &TypeHierarchy{index: x, clauses: r.Clauses}
-	g.CallInputs = r.CallInputs
-	g.Names, g.Callables = r.Names, r.Callables
+	g.Resolution = CallResolution{
+		index:             x,
+		Inputs:            r.CallInputs,
+		Hierarchy:         &TypeHierarchy{index: x, clauses: r.Clauses},
+		Names:             r.Names,
+		Callables:         r.Callables,
+		FunctionSummaries: make(map[string]map[Span]FunctionSummary),
+	}
 	if err := g.verifyNames(ctx); err != nil {
 		return err
 	}
 	g.Values = NewValueGraph(l.TypeSteps)
 	g.proofs, g.Values.Steps, g.FlowSteps = r.Proofs, r.TypeSteps, r.FlowSteps
 	g.Selections = make(map[SourceLocation]Selection)
-	g.FunctionSummaries = make(map[string]map[Span]FunctionSummary)
 	x.Reaching = make(map[string]ReachingDefinitions)
 	return nil
 }
