@@ -10,7 +10,7 @@ import (
 func (c *checker) prepareCalls(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	// This is the last Go pass. Other pass closures still reference c until
 	// dependency preparation finishes, but the SDK state is no longer needed.
-	defer func() { *c = checker{} }()
+	defer c.Release()
 	ns := &NamespaceIndex{Index: g.Index, names: g.Names}
 	in := &g.CallInputs.Checked
 	in.Applications = make(map[ir.SourceLocation]ir.CheckedApplication)

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/resource"
 )
 
 type definitionState map[ir.FlowVariable]ir.DefinitionSet
@@ -34,26 +35,69 @@ func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string,
 		if len(g.Scope.Files[path].StructuredFlow) == 0 {
 			continue
 		}
-		cfg, summaries, err := lower(ctx, g, path, pass.Effect)
-		if err != nil {
+		if err := pass.runDocument(ctx, g, path, limit); err != nil {
 			return err
-		}
-		if pass.Refine != nil {
-			if err := pass.Refine(ctx, g, path, cfg.Blocks); err != nil {
-				return err
-			}
-		}
-		if err := solveDefinitions(ctx, g, path, cfg, limit); err != nil {
-			return err
-		}
-		if summaries != nil {
-			g.FunctionSummaries[path] = summaries
-		}
-		if cfg.HasGuards() {
-			g.GuardFlows[path] = cfg
 		}
 	}
 	return ctx.Err()
+}
+
+func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path string, limit int) error {
+	flow := documentFlow{graph: g, path: path, pass: pass}
+	if err := flow.Analyze(ctx); err != nil {
+		return err
+	}
+	defer flow.Release()
+	if err := solveDefinitions(ctx, g, path, flow.cfg, limit); err != nil {
+		return err
+	}
+	// Only the summaries and still-needed guards outlive this document.
+	if flow.summaries != nil {
+		g.FunctionSummaries[path] = flow.summaries
+	}
+	if flow.cfg.HasGuards() {
+		g.GuardFlows[path] = flow.cfg
+	}
+	return nil
+}
+
+var (
+	_ resource.Analyzer = (*documentFlow)(nil)
+	_ resource.Resource = (*documentFlow)(nil)
+)
+
+type documentFlow struct {
+	graph *ir.Graph
+	path  string
+	pass  DefinitionPass
+
+	cfg       ir.ControlFlow
+	summaries map[ir.Span]ir.FunctionSummary
+	ready     bool
+}
+
+func (f *documentFlow) Analyze(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || f.ready {
+		return err
+	}
+	cfg, summaries, err := lower(ctx, f.graph, f.path, f.pass.Effect)
+	if err != nil {
+		return err
+	}
+	if refine := f.pass.Refine; refine != nil {
+		if err := refine(ctx, f.graph, f.path, cfg.Blocks); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.cfg, f.summaries, f.ready = cfg, summaries, true
+	return nil
+}
+
+func (f *documentFlow) Release() {
+	f.cfg, f.summaries, f.ready = ir.ControlFlow{}, nil, false
 }
 
 // +spec=A store replaces all earlier definitions of the name. At a join take

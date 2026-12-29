@@ -128,8 +128,8 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newChecker()
-	c.ctx, c.index = ctx, ir.NewIndex(files)
+	c := &checker{}
+	c.init(ctx, ir.NewIndex(files))
 	c.index.RegisterEntities(org)
 	for _, e := range org.Edges {
 		c.index.Add(e)
@@ -160,6 +160,27 @@ func TestGoSDKSelectionGaps(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Fatal(want)
+	}
+}
+
+// +case=Constructing the Go pipeline before admission allocates no SDK state.
+// +link=component://docs/resource.md#计算与释放契约
+func TestCheckerStartsAtReceiverBinding(t *testing.T) {
+	unit := Pipeline()
+	c := unit.State.(*checker)
+	if c.fset != nil || c.files != nil || c.packages != nil {
+		t.Fatal("initialized SDK during pipeline construction")
+	}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a.go": {Path: "a.go", Language: "go"}}), ir.Limits{})
+	if err := c.bindReceivers(t.Context(), g, g.Scope.Names, 10); err != nil {
+		t.Fatal(err)
+	}
+	if c.fset == nil || c.packages == nil || c.index != g.Index {
+		t.Fatal("missing checker at receiver binding")
+	}
+	unit.State.Release()
+	if c.fset != nil || c.packages != nil || c.index != nil {
+		t.Fatal("unit retained checker after early exit")
 	}
 }
 

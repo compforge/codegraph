@@ -50,6 +50,11 @@ func (a Config) start(input extension.Input) *compilation {
 // Begin prepares inputs for call resolution for O1 and O2. No adapter state is needed to finish.
 func (a Config) Begin(ctx context.Context, input extension.Input) (*ir.Graph, error) {
 	c := a.start(input)
+	for _, unit := range c.units {
+		if state := unit.Pipeline.State; state != nil {
+			defer state.Release()
+		}
+	}
 	if !c.Plan.StructureOnly {
 		if err := c.CallInputs.VerifyPlans(c.Scope.Files); err != nil {
 			return nil, err

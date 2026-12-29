@@ -100,8 +100,8 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	}
 	var previous SelectionReport
 	for i := 0; i < 10; i++ {
-		selected, err := selection.Select(ctx, index, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
-		if err != nil {
+		selected := selection.New(index, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
+		if err := selected.Analyze(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := emission.Emit(ctx, index, selected, opts.emissionOptions(tags, scope.DocumentTags), nil); err != nil {
@@ -116,6 +116,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 			t.Fatal("publication mutated semantics")
 		}
 		current := SelectionReport{Steps: selected.Report.Steps}
+		selected.Release()
 		if i > 0 && current != previous {
 			t.Fatal("selection work depends on map traversal order")
 		}
@@ -172,11 +173,12 @@ func TestSemanticProjectionReplay(t *testing.T) {
 				query := inspect.At(index, path, offset)
 				*query[0].Direct = ir.Ref{}
 				query[0].Bindings[0].Target = ir.Ref{}
-				selected, err := selection.Select(ctx, index, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
-				if err != nil {
+				selected := selection.New(index, policy.selectionPolicy(), b.opts.Resources.Analysis.SelectionSteps)
+				if err := selected.Analyze(ctx); err != nil {
 					t.Fatal(err)
 				}
 				out, err := emission.Emit(ctx, index, selected, b.opts.emissionOptions(b.tagMatcher, input.Scope.DocumentTags), nil)
+				selected.Release()
 				if err != nil {
 					t.Fatal(err)
 				}

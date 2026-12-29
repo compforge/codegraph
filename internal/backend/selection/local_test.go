@@ -1,6 +1,7 @@
 package selection
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -43,14 +44,20 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 33},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := Select(t.Context(), (&ir.Result{Index: x}).View(), tc.policy, tc.steps)
+			view := (&ir.Result{Index: x}).View()
+			result := New(view, tc.policy, tc.steps)
+			err := result.Analyze(t.Context())
 			if err != nil || result.Report.Steps != tc.steps {
 				t.Fatal(result.Report, err)
 			}
-			_, err = Select(t.Context(), (&ir.Result{Index: x}).View(), tc.policy, tc.steps-1)
+			limited := New(view, tc.policy, tc.steps-1)
+			err = limited.Analyze(t.Context())
 			var budget *pkg.BuildBudgetError
 			if !errors.As(err, &budget) || budget.Resource != "SelectionSteps" || budget.Used != tc.steps-1 || budget.Adding != 1 {
 				t.Fatal(err)
+			}
+			if limited.selected != nil || limited.owners != nil || limited.Report != (pkg.SelectionReport{}) {
+				t.Fatal("published incomplete selection")
 			}
 			if result.Source(ref(2)) != ref(2) || result.Source(ref(4)) != ref(4) {
 				t.Fatal("folded an anonymous or captured local")
@@ -63,5 +70,32 @@ func TestLocalAdmissionSteps(t *testing.T) {
 				t.Fatal("unexpected owner")
 			}
 		})
+	}
+}
+
+// +case=An empty selection is complete, reusable and safe to rebuild.
+// +link=component://docs/resource.md#计算与释放契约
+func TestPlanLifetime(t *testing.T) {
+	view := (&ir.Result{Index: ir.NewIndex(nil)}).View()
+	plan := New(view, Policy{}, 0)
+	if err := plan.Analyze(t.Context()); err != nil || plan.selected == nil {
+		t.Fatal("empty selection", err)
+	}
+	report := plan.Report
+	if err := plan.Analyze(t.Context()); err != nil || plan.Report != report {
+		t.Fatal("repeated selection", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := plan.Analyze(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	plan.Release()
+	plan.Release()
+	if plan.selected != nil || plan.owners != nil || plan.Report != (pkg.SelectionReport{}) {
+		t.Fatal("released plan retained selection")
+	}
+	if err := plan.Analyze(t.Context()); err != nil || plan.selected == nil {
+		t.Fatal("rebuild", err)
 	}
 }
