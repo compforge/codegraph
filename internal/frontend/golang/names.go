@@ -10,6 +10,28 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
+// +spec=A checked structural member can supply a type without being an
+// independent symbol. Keep selection, dispatch and argument analysis intact.
+// +link=component://docs/frontend/go.md#引用与类型线索
+func (c *checker) structuralMember(site ir.SourceLocation, obj types.Object) bool {
+	switch member := obj.(type) {
+	case *types.Var:
+		if !member.IsField() {
+			return false
+		}
+	case *types.Func:
+		if member.Signature().Recv() == nil || len(c.merged[site].methods) != 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	// Grouped declarations can share a position with an ambiguous identity.
+	// Missing or illegal selections must still be diagnosed.
+	_, represented := c.decls[obj.Pos()]
+	return !represented && obj.Pos().IsValid() && (c.selected[site] != nil || c.keys[site].direct)
+}
+
 func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, limit int) error {
 	files, ns := result.Scope.Files, &NamespaceIndex{Index: result.Index}
 	bind := func(path string, ordinal int, targets []Ref, c ir.Confidence, basis string, kind pkg.RelationKind) error {
@@ -33,6 +55,9 @@ func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, l
 			confidence, basis := ir.Constrained, "lexical_name"
 			site := ir.SourceLocation{Path: name, Span: r.Span}
 			obj := c.uses[site]
+			if c.structuralMember(site, obj) {
+				result.DiscoveryFor(name).References[ordinal].NonSymbol = true
+			}
 			if r.Member || c.selectionGaps[site] != 0 || c.selected[site] != nil {
 				result.DeferSelector(name, ordinal)
 				continue

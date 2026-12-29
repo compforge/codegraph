@@ -19,6 +19,7 @@ const (
 
 type literalKey struct {
 	field  bool
+	direct bool
 	target Ref
 }
 
@@ -167,6 +168,7 @@ func (c *checker) indexFile(pkg *types.Package, info *types.Info, file *ast.File
 				// callback provenance, including on SDKs that accept promotion.
 				if v, ok := info.Uses[id].(*types.Var); fields && ok && v.IsField() {
 					if _, index, _ := types.LookupFieldOrMethod(t, false, pkg, id.Name); len(index) == 1 {
+						key.direct = true
 						key.target = c.decls[v.Origin().Pos()]
 					}
 				}
