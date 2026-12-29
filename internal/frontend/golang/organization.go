@@ -85,7 +85,7 @@ func (x *NamespaceIndex) ScopeFiles(f ir.Facts) []string {
 		return []string{f.Path}
 	}
 	var out []string
-	for _, contribution := range x.Namespace(root).Contributions() {
+	for contribution := range x.Namespace(root).Contributions {
 		p := contribution.Path
 		if f.Language != "go" || !strings.HasSuffix(p, "_test.go") || strings.HasSuffix(f.Path, "_test.go") {
 			out = append(out, p)
@@ -114,7 +114,7 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 			if alias == "" {
 				alias = x.Entities[target].Name
 			}
-			for _, e := range x.Namespace(target).Contributions() {
+			for e := range x.Namespace(target).Contributions {
 				if !strings.HasSuffix(e.Path, "_test.go") {
 					imports[alias] = append(imports[alias], e.Path)
 				}

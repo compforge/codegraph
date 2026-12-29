@@ -227,15 +227,18 @@ func (l *SymbolTable) Redirect(scope int, name string, destination int) {
 }
 
 // Declared reads only this scope, ignoring redirects and outer bindings.
+// Lookup results are read-only. Clip the first match so appending another
+// declaration cannot overwrite a neighboring binding in the shared table.
 func (l *SymbolTable) Declared(scope int, name string, space BindingSpace) []Binding {
-	ids := l.names[scope][name]
-	if len(ids) == 0 {
-		return nil
-	}
-	result := make([]Binding, 0, len(ids))
-	for _, i := range ids {
-		if b := l.Bindings[i]; b.Space&space != 0 {
-			result = append(result, b)
+	var result []Binding
+	for _, i := range l.names[scope][name] {
+		if l.Bindings[i].Space&space == 0 {
+			continue
+		}
+		if result == nil {
+			result = l.Bindings[i : i+1 : i+1]
+		} else {
+			result = append(result, l.Bindings[i])
 		}
 	}
 	return result

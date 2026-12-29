@@ -25,8 +25,9 @@ func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
 
 // Config configures the compiler. All mutable state belongs to a single run.
 type Config struct {
-	Limits       ir.Limits
-	EdgeCapacity int
+	Limits          ir.Limits
+	EdgeCapacity    int
+	BindingCapacity int
 }
 
 type compilation struct {
@@ -40,6 +41,11 @@ func (a Config) start(input extension.Input) *compilation {
 	c.Plan = input.Plan
 	c.Index.GrowEdges(a.EdgeCapacity)
 	if !c.Plan.StructureOnly {
+		// Reuse the engine's candidate count. A deferred selector can bind
+		// in a later pass and a language may skip a candidate altogether.
+		if a.BindingCapacity > 0 {
+			c.Bindings = make([]ir.ReferenceBinding, 0, a.BindingCapacity)
+		}
 		for _, u := range c.units {
 			c.Resolution.Inputs.Plans = append(c.Resolution.Inputs.Plans, ir.CallPlan{Name: u.Name, Paths: u.Paths, Operations: u.Pipeline.Calls})
 		}

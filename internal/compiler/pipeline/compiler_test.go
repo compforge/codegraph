@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -254,10 +255,10 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	if len(ns.Members("N")) != 0 {
 		t.Fatal("semantic root contains itself")
 	}
-	if contributions := ns.Contributions(); len(contributions) != 1 || contributions[0].Path != "a.probe" {
+	if contributions := slices.Collect(ns.Contributions); len(contributions) != 1 || contributions[0].Path != "a.probe" {
 		t.Fatalf("lost declared namespace provenance: %v", contributions)
 	}
-	if len(index.Namespace(child).Contributions()) != 1 || len(index.Namespace(child).Members("C")) != 0 {
+	if len(slices.Collect(index.Namespace(child).Contributions)) != 1 || len(index.Namespace(child).Members("C")) != 0 {
 		t.Fatal("empty module inherited ancestor members")
 	}
 	roots := map[ir.Ref]ir.Ref{}
