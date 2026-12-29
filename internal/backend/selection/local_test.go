@@ -44,7 +44,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		{"fold", Policy{GlobalVariablesOnly: true, IncludeDependencyBridges: true, NodeKinds: []pkg.NodeKind{pkg.Function}}, 33},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			view := (&ir.Result{Index: x}).View()
+			view := (&ir.Result{Index: x}).PublicationView()
 			result := New(view, tc.policy, tc.steps)
 			err := result.Analyze(t.Context())
 			if err != nil || result.Report.Steps != tc.steps {
@@ -76,7 +76,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 // +case=An empty selection is complete, reusable and safe to rebuild.
 // +link=component://docs/resource.md#计算与释放契约
 func TestPlanLifetime(t *testing.T) {
-	view := (&ir.Result{Index: ir.NewIndex(nil)}).View()
+	view := (&ir.Result{Index: ir.NewIndex(nil)}).PublicationView()
 	plan := New(view, Policy{}, 0)
 	if err := plan.Analyze(t.Context()); err != nil || plan.selected == nil {
 		t.Fatal("empty selection", err)

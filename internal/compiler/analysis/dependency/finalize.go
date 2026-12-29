@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"math/bits"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -25,7 +26,10 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 		return nil
 	}
 	// A failed run cannot expose a partially populated navigation table.
-	out := make(map[string][]ir.Occurrence)
+	out, err := prepareOutput(ctx, g)
+	if err != nil {
+		return err
+	}
 	for _, path := range g.Scope.Names {
 		f := g.Scope.Files[path]
 		for _, u := range g.Uses[path] {
@@ -42,6 +46,46 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 	}
 	g.Index.Occurrences = out
 	return nil
+}
+
+// +why=One binding can contribute several roles. Proofs may share an
+// edge, and candidates at a site share one occurrence per navigable role.
+// These estimates only size the tables. recordUse determines their contents.
+// +link=component://docs/resource.md#关系存储
+func prepareOutput(ctx context.Context, g *ir.Graph) (map[string][]ir.Occurrence, error) {
+	out := make(map[string][]ir.Occurrence)
+	edges := 0
+	for _, path := range g.Scope.Names {
+		sites := 0
+		for _, u := range g.Uses[path] {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if u.IsHeritage() {
+				// Heritage edges were registered before resolution.
+				sites++
+				continue
+			}
+			var roles ir.Role
+			for _, b := range u.Bindings {
+				edges += max(1, bits.OnesCount16(uint16(b.Roles)))
+				roles |= b.Roles
+			}
+			if !g.Plan.Navigation(path, u) {
+				continue
+			}
+			if len(u.Bindings) == 0 {
+				sites += len(unresolvedKinds(u.Form))
+			} else {
+				sites += bits.OnesCount16(uint16(roles))
+			}
+		}
+		if sites > 0 {
+			out[path] = make([]ir.Occurrence, 0, sites)
+		}
+	}
+	g.Index.GrowEdges(edges)
+	return out, nil
 }
 
 func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[string][]ir.Occurrence) error {
@@ -64,14 +108,8 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 	}
 	// Unresolved syntax can still be navigated. It cannot prove an edge.
 	if len(u.Bindings) == 0 {
-		switch u.Form {
-		case ir.NameUse, ir.CompositeKeyUse:
-			record(pkg.Reads, -1)
-		case ir.ReadWriteUse:
-			record(pkg.Reads, -1)
-			record(pkg.Writes, -1)
-		default:
-			record(u.Form, -1)
+		for _, kind := range unresolvedKinds(u.Form) {
+			record(kind, -1)
 		}
 		if len(occurrences) > start {
 			out[f.Path] = occurrences
@@ -108,6 +146,19 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 		out[f.Path] = occurrences
 	}
 	return nil
+}
+
+func unresolvedKinds(form pkg.RelationKind) []pkg.RelationKind {
+	switch form {
+	case ir.NameUse, ir.CompositeKeyUse:
+		return []pkg.RelationKind{pkg.Reads}
+	case ir.ReadWriteUse:
+		return []pkg.RelationKind{pkg.Reads, pkg.Writes}
+	}
+	if form.OccurrenceKind() == "" {
+		return nil
+	}
+	return []pkg.RelationKind{form}
 }
 
 func kinds(roles ir.Role) iter.Seq[pkg.RelationKind] {

@@ -105,7 +105,8 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后释放 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
-| `ir.View` | 本轮语义索引的只读视图，供[位置查询](../backend/README.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
+| `ir.PublicationView` | Selection 和 Emission 共用的文件、实体、边和导航记录 | 直接构图时借用到发布完成 |
+| `ir.View` | 发布视图以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
 | [公共 Graph](../backend/graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
 同一份单文件事实可以同时参与不同快照。例如一个快照把 `lib.Run()` 识别为仓外调用，
@@ -274,7 +275,7 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 ## 共享索引
 
-[Compile](../../internal/compiler/pipeline/compiler.go) 完成所有阶段并通过 [IR 校验](#声明与符号身份)后，返回本轮统计和 [ir.View](../../internal/ir/view.go)。
+[Pipeline](../../internal/compiler/pipeline/compiler.go) 完成全部阶段并通过 [IR 校验](#声明与符号身份)后，Engine 汇总统计和诊断，按产物选择[只读视图](../../internal/ir/view.go)。
 视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
 按文件遍历 `Uses` 可以检查全部使用，通过 `Syntax` 读取原文位置。`UseSpans` 只扫描指定文件的范围，
 命中后再用 `Use` 复制该条记录和分析时关联的诊断。扫描返回的编号仅在当前视图的该文件内有效，

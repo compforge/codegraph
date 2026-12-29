@@ -143,7 +143,7 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*G
 	if override != nil {
 		policy = override.selectionPolicy()
 	}
-	return s.publish(ctx, policy, emission.Options{
+	return p.publish(ctx, s.view.PublicationView, policy, emission.Options{
 		MaxNodes: p.MaxNodes, MaxRelations: p.MaxRelations, MaxEvidence: p.MaxEvidence,
 		Language:      func(name string) string { return p.Languages[name] },
 		DocumentTags:  func(name string) []Tag { return slices.Clone(p.DocumentTags[name]) },

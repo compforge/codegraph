@@ -26,9 +26,16 @@ func TestRetainedView(t *testing.T) {
 	f.ResourceReferences = []ResourceReference{{Name: "page"}}
 	g.Index.Files[path] = f
 	g.Index.Reaching = map[string]ReachingDefinitions{path: {}}
+	publication := g.PublicationView()
+	if !reflect.DeepEqual(publication.index, &Index{Files: g.Index.Files, Entities: g.Index.Entities, Edges: g.Index.Edges, Occurrences: g.Index.Occurrences}) {
+		t.Fatal("direct publication retained analysis or query indexes")
+	}
 	borrowed := g.View()
 	if borrowed.index == g.Index || borrowed.index.Reaching != nil || borrowed.index.edgeIDs != nil {
 		t.Fatal("publication holds working indexes")
+	}
+	if publication.index.groups != nil || borrowed.index.groups == nil || len(borrowed.uses[path]) == 0 {
+		t.Fatal("query state must be confined to the full semantic view")
 	}
 	record := borrowed.fileRecord(path)
 	want, err := record.facts()

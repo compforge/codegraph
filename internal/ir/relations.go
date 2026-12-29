@@ -28,11 +28,25 @@ func proofIdentity(e Evidence) proofKey {
 	return k
 }
 
-// PreallocateEdges sizes the empty occurrence table and its identity index.
-// registerEdge still charges each new relation and its evidence.
-func (x *Index) PreallocateEdges(capacity int) {
-	if len(x.Edges) == 0 && capacity > cap(x.Edges) {
-		x.Edges = make([]Edge, 0, capacity)
+// GrowEdges reserves space for likely additions without charging them.
+// +spec=Only registration knows whether a proof adds a new edge. Preserve
+// existing IDs and never reserve beyond the remaining relation or evidence budget.
+// +link=component://docs/resource.md#关系存储
+func (x *Index) GrowEdges(extra int) {
+	if x.limits.Relations > 0 {
+		extra = min(extra, x.limits.Relations-len(x.Edges))
+	}
+	if x.limits.Evidence > 0 {
+		extra = min(extra, x.limits.Evidence-x.EvidenceCount)
+	}
+	if extra <= cap(x.Edges)-len(x.Edges) {
+		return
+	}
+	capacity := len(x.Edges) + extra
+	edges := make([]Edge, len(x.Edges), capacity)
+	copy(edges, x.Edges)
+	x.Edges = edges
+	if len(edges) == 0 {
 		x.edgeIDs = make(map[uint64]int, capacity)
 	}
 }

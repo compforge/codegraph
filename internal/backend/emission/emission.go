@@ -16,7 +16,7 @@ import (
 // +link=component://docs/build.md
 type emitter struct {
 	selected *selection.Plan
-	index    ir.View
+	index    ir.PublicationView
 
 	opts Options
 
@@ -52,7 +52,7 @@ type Output struct {
 func (o Output) RelationCount() int { return len(o.Relations) + len(o.Parents) }
 
 // Emit materializes a selection without mutating the semantic index.
-func Emit(ctx context.Context, index ir.View, selected *selection.Plan, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
+func Emit(ctx context.Context, index ir.PublicationView, selected *selection.Plan, opts Options, failures map[string]pkg.Diagnostic) (Output, error) {
 	a := &emitter{
 		selected: selected, stage: "publication", index: index, opts: opts,
 		ids:          map[ir.Ref]string{},

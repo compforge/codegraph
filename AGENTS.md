@@ -51,7 +51,7 @@ Facts + 本轮解析上下文
 extension.Input
     ↓ Compiler 在 ir.Graph 上运行 Pipeline，O1 和 O2 由 dependency.Finalize 生成依赖和导航记录
 Semantic IR（ir.Result）
-    ↓ 图后端通过 ir.View 读取结果，依次执行 Selection → Emission
+    ↓ 图后端通过 ir.PublicationView 读取结果，依次执行 Selection → Emission
 公共 Node、Relation 和证据
     ↓ 构建 Symbol / Document / Directory 索引，原子发布
 只读 Graph
