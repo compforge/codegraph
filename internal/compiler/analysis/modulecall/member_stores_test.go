@@ -45,26 +45,57 @@ func TestWriteIndexLifetime(t *testing.T) {
 	w := NewWriteIndex(g, []string{"a"})
 	key := mutation{ir.SourceLocation{Path: "a", Span: root}, "save"}
 	for i := 1; i <= 2; i++ {
-		if err := w.Analyze(t.Context()); err != nil || !w.Resolver.local[key] {
+		if err := w.Analyze(t.Context()); err != nil || !w.facts.local[key] {
 			t.Fatal("missing write", err)
 		}
-		first := w.Resolver
+		first := w.facts
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		if err := w.Analyze(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
-		if err := w.Analyze(t.Context()); err != nil || w.Resolver != first || g.FlowSteps != i {
+		if err := w.Analyze(t.Context()); err != nil || w.facts != first || g.FlowSteps != i {
 			t.Fatal("did not reuse index", err, g.FlowSteps)
 		}
 		w.Release()
 		w.Release()
-		if w.Resolver != nil {
+		if w.facts != nil {
 			t.Fatal("retained resolver after release")
 		}
 	}
 	var limit *ir.LimitError
-	if err := w.Analyze(t.Context()); !errors.As(err, &limit) || w.Resolver != nil {
+	if err := w.Analyze(t.Context()); !errors.As(err, &limit) || w.facts != nil {
 		t.Fatal("published partial write index", err)
+	}
+}
+
+// +case=Canceling the first execution cannot poison the next reader of
+// the cached writes. Each reader still observes its own cancellation.
+// +link=component://docs/resource.md#计算与释放契约
+func TestWriteIndexReaderContext(t *testing.T) {
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": {Values: &ir.ValueFlow{}}}), ir.Limits{})
+	w := NewWriteIndex(g, []string{"a"})
+	defer w.Release()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := w.Analyze(ctx); err != nil {
+		t.Fatal(err)
+	}
+	old := w.Resolver(ctx)
+	cancel()
+	if err := w.Analyze(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	at := ir.SourceLocation{Path: "a", Span: Span{End: 1}}
+	for _, tc := range []struct {
+		reader *Resolver
+		want   error
+	}{{old, context.Canceled}, {w.Resolver(t.Context()), nil}} {
+		if _, err := tc.reader.CopiedField("a", at.Span, "field", Span{End: 2}); !errors.Is(err, tc.want) {
+			t.Fatalf("copied field: %v", err)
+		}
+		if _, err := tc.reader.Candidates(at); !errors.Is(err, tc.want) {
+			t.Fatalf("callback: %v", err)
+		}
 	}
 }

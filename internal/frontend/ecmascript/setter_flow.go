@@ -1,6 +1,7 @@
 package ecmascript
 
 import (
+	"context"
 	"slices"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/flow"
@@ -39,14 +40,15 @@ func setterEffect(g *ir.Graph) flow.CallEffect {
 
 // Effects in another body or through an ambiguous callable have no
 // unique ordering at this read. Do not fall back to the initial field.
-func (p *receiverFlow) indexSetters() error {
+func (p *receiverAnalysis) indexSetters(ctx context.Context) error {
 	if len(p.syntax.calls) == 0 {
 		return nil
 	}
+	reader := p.writes.Resolver(ctx)
 	p.setters = map[Span]Span{}
 	p.uncertain = map[ir.FlowVariable]bool{}
 	for _, site := range p.syntax.calls {
-		if err := p.ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := p.graph.ChargeFlow(1); err != nil {
@@ -65,7 +67,7 @@ func (p *receiverFlow) indexSetters() error {
 				continue
 			}
 		}
-		possible, err := p.writes.Resolver.Candidates(fn)
+		possible, err := reader.Candidates(fn)
 		if err != nil {
 			return err
 		}

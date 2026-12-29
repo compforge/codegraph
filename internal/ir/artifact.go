@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
-
-	"github.com/compforge/codegraph/pkg"
 )
 
 // Keep the syntax needed by shared dependency passes and View. Store each table in its
@@ -26,18 +24,6 @@ type fileRecord struct {
 	Occurrences                      []Occurrence
 }
 
-type declarationRecord struct {
-	Kind     string
-	Parent   int
-	Callable bool
-}
-
-type syntaxRecord struct {
-	Name, Receiver string
-	Kind           pkg.RelationKind
-	Span           Span
-}
-
 // graphRecord preserves semantic facts shared by checkpoints and completed
 // artifacts. Only a completed graph contains navigation occurrences.
 type graphRecord struct {
@@ -49,24 +35,12 @@ type graphRecord struct {
 }
 
 func (v View) fileRecord(path string) fileRecord {
-	f := v.index.Files[path]
-	out := fileRecord{
-		Path: path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Source: f.Source, Manifest: f.Manifest,
-		DeclarationGroups: f.DeclarationGroups, ResourceReferences: f.ResourceReferences, Uses: v.uses[path], Occurrences: v.index.Occurrences[path],
+	f := v.files[path]
+	return fileRecord{
+		Path: path, Language: f.Language, Gitlink: f.Gitlink, Symlink: f.Symlink, Source: f.source, Manifest: f.manifest,
+		DeclarationGroups: v.declarationGroups[path], ResourceReferences: f.resources, Uses: v.uses[path], Occurrences: v.occurrences[path],
+		Declarations: f.declarations, Calls: f.calls, References: f.references, TypeRelations: f.typeRelations,
 	}
-	for _, d := range f.Declarations {
-		out.Declarations = append(out.Declarations, declarationRecord{d.Kind, d.Parent, d.Callable})
-	}
-	for _, c := range f.Calls {
-		out.Calls = append(out.Calls, syntaxRecord{Name: c.Name, Receiver: c.Receiver, Span: c.Span})
-	}
-	for _, r := range f.References {
-		out.References = append(out.References, syntaxRecord{r.Name, r.Receiver, r.Kind, r.Span})
-	}
-	for _, h := range f.TypeRelations {
-		out.TypeRelations = append(out.TypeRelations, syntaxRecord{h.Name, h.Module, pkg.RelationKind(h.Kind), h.Span})
-	}
-	return out
 }
 
 // Encode writes the completed semantic graph for the backend.
@@ -76,14 +50,14 @@ func (v View) Encode(ctx context.Context, enc *gob.Encoder) error {
 
 // Encode only durable facts. Adapters and runtime indexes stay in memory.
 func encodeGraph(ctx context.Context, enc *gob.Encoder, v View) error {
-	data := graphRecord{Edges: v.index.Edges, Bindings: v.bindings, Gaps: v.gaps}
+	data := graphRecord{Edges: v.edges, Bindings: v.bindings, Gaps: v.gaps}
 	for path := range v.Paths() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		data.Files = append(data.Files, v.fileRecord(path))
 	}
-	data.Entities = slices.Collect(maps.Values(v.index.Entities))
+	data.Entities = slices.Collect(maps.Values(v.entities))
 	if err := enc.Encode(&data); err != nil {
 		return fmt.Errorf("encode semantic IR: %w", err)
 	}
@@ -146,7 +120,7 @@ func DecodeView(ctx context.Context, dec *gob.Decoder) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return g.View(), nil
+	return g.View(ctx)
 }
 
 func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Result, error) {
@@ -162,7 +136,7 @@ func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Result, error) {
 
 func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 	x := &Index{
-		Files: make(map[string]Facts, len(d.Files)), Entities: make(map[Ref]Entity, len(d.Entities)),
+		documentIndex: &documentIndex{Files: make(map[string]Facts, len(d.Files))}, Entities: make(map[Ref]Entity, len(d.Entities)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
 	}
 	g := Result{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}

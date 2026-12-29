@@ -143,7 +143,7 @@ func (s *SemanticIR) Publish(ctx context.Context, override *AdmissionPolicy) (*G
 	if override != nil {
 		policy = override.selectionPolicy()
 	}
-	return p.publish(ctx, s.view.PublicationView, policy, emission.Options{
+	return p.publish(ctx, s.view.EmitIndex, policy, emission.Options{
 		MaxNodes: p.MaxNodes, MaxRelations: p.MaxRelations, MaxEvidence: p.MaxEvidence,
 		Language:      func(name string) string { return p.Languages[name] },
 		DocumentTags:  func(name string) []Tag { return slices.Clone(p.DocumentTags[name]) },
@@ -223,7 +223,10 @@ func readHeader(ctx context.Context, r io.Reader, magic string, header any) (*bu
 	return reader, dec, nil
 }
 
-func (h *artifactHeader) checkInput(ctx context.Context, reader *bufio.Reader, view ir.View) error {
+func (h *artifactHeader) checkInput(ctx context.Context, reader *bufio.Reader, view interface {
+	Paths() iter.Seq[string]
+	File(string) ir.SourceFile
+}) error {
 	if _, err := reader.ReadByte(); err != io.EOF {
 		if err != nil {
 			return err

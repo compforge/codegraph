@@ -18,6 +18,21 @@ import (
 // deliberately does not retain writers or settings for the next process.
 type debugKey struct{}
 
+type observerKey struct{}
+
+// WithStageObserver enables synchronous verifier samples for one build.
+// The observer receives no compiler state and cannot retain the working IR.
+// +link=component://docs/verifier/resources.md
+func WithStageObserver(ctx context.Context, observe func(string)) context.Context {
+	return context.WithValue(ctx, observerKey{}, observe)
+}
+
+func ObserveStage(ctx context.Context, stage string) {
+	if observe, _ := ctx.Value(observerKey{}).(func(string)); observe != nil {
+		observe(stage)
+	}
+}
+
 func WithDebug(ctx context.Context, opts pkg.CompilerDebug) context.Context {
 	return context.WithValue(ctx, debugKey{}, opts)
 }

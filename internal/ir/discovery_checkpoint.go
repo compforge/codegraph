@@ -58,7 +58,11 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 		len(dispatch.Arguments) != 0 || len(dispatch.Calls) != 0 {
 		return fmt.Errorf("expected graph before call resolution")
 	}
-	if err := encodeGraph(ctx, enc, g.View()); err != nil {
+	v, err := g.View(ctx)
+	if err != nil {
+		return err
+	}
+	if err := encodeGraph(ctx, enc, v); err != nil {
 		return err
 	}
 	if err := enc.Encode(g.resolutionRecord()); err != nil {

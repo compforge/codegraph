@@ -86,8 +86,8 @@ func TestReceiverAnalysisLifetime(t *testing.T) {
 	syntax := &valueSyntax{calls: []Span{{End: 1}, {Start: 2, End: 3}}}
 	v := &ir.ValueFlow{Syntax: syntax}
 	scope := ir.NewBuildScope(map[string]ir.Facts{"a.ts": {Values: v}})
-	flowFor := func(budget int) *receiverFlow {
-		return &receiverFlow{graph: ir.NewGraph(scope, ir.Limits{FlowSteps: budget}), path: "a.ts", syntax: syntax, values: v, ctx: t.Context()}
+	flowFor := func(budget int) *receiverAnalysis {
+		return &receiverAnalysis{graph: ir.NewGraph(scope, ir.Limits{FlowSteps: budget}), path: "a.ts", syntax: syntax, values: v}
 	}
 	p := flowFor(1)
 	for range 2 {
@@ -97,8 +97,12 @@ func TestReceiverAnalysisLifetime(t *testing.T) {
 		}
 	}
 	p = flowFor(0)
-	for i := 1; i <= 2; i++ {
-		if err := p.Analyze(t.Context()); err != nil || p.writes == nil || p.setters == nil {
+	for range 2 {
+		before := p.graph.FlowSteps
+		first, end := context.WithCancel(t.Context())
+		err := p.Analyze(first)
+		end()
+		if err != nil || p.writes == nil || p.setters == nil {
 			t.Fatal("missing analysis", err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -106,12 +110,16 @@ func TestReceiverAnalysisLifetime(t *testing.T) {
 		if err := p.Analyze(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
-		if err := p.Analyze(t.Context()); err != nil || p.graph.FlowSteps != i*len(syntax.calls) {
+		if err := p.Analyze(t.Context()); err != nil || p.graph.FlowSteps-before != len(syntax.calls) {
 			t.Fatal("unexpected work", err, p.graph.FlowSteps)
+		}
+		run := receiverFlow{receiverAnalysis: p, ctx: t.Context()}
+		if _, err := run.reader().CopiedField("a.ts", Span{End: 1}, "x", Span{End: 2}); err != nil {
+			t.Fatal("cached writes retained the first context", err)
 		}
 		p.Release()
 		p.Release()
-		if p.writes != nil || p.setters != nil || p.uncertain != nil || p.fallback != nil {
+		if p.writes != nil || p.setters != nil || p.uncertain != nil {
 			t.Fatal("retained receiver data")
 		}
 	}

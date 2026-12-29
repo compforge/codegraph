@@ -62,7 +62,7 @@ func ResumeSemanticIR(ctx context.Context, r io.Reader) (*SemanticIR, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode semantic checkpoint: %w", err)
 	}
-	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+	if err := h.Metadata.checkInput(ctx, reader, g.Index); err != nil {
 		return nil, err
 	}
 	a := h.Metadata.Input.Report.Analysis

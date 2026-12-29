@@ -42,17 +42,13 @@ type callbackSource = ir.CallbackSource[operand]
 // Resolver tracks the stores and callable values observed in one analysis.
 // Receiver inference and call dispatch each use their own instance.
 type Resolver struct {
-	ctx          context.Context
-	graph        *ir.Graph
-	calls        map[ir.SourceLocation]ir.Ref
-	inputs       map[ir.SourceLocation][]ir.ArgumentBinding
-	callbacks    *flow.CallbackSolver[operand]
-	writes       map[mutation]ir.SourceLocation
-	lastWrite    map[mutation]ir.SourceLocation
-	local        map[mutation]bool
-	classChanges map[ir.SourceLocation]bool
+	ctx       context.Context
+	graph     *ir.Graph
+	calls     map[ir.SourceLocation]ir.Ref
+	inputs    map[ir.SourceLocation][]ir.ArgumentBinding
+	callbacks *flow.CallbackSolver[operand]
+	writeFacts
 	changes      map[ir.SourceLocation]bool
-	prior        map[ir.SourceLocation]ir.DefinitionSet
 	activeWrites map[operand]bool
 	paths        map[selector]*selector
 }
@@ -81,7 +77,7 @@ func Dispatch(ctx context.Context, g *ir.Graph, paths []string, limit int) error
 		return err
 	}
 	defer writes.Release()
-	return writes.Resolver.bindValues(paths, limit, false)
+	return writes.Resolver(ctx).bindValues(paths, limit, false)
 }
 
 // +spec=Direct copies and stored implementations bind during calls.
@@ -115,7 +111,7 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 				}
 				q.SourceLocation = decl
 			}
-			candidates, err := r.callbacks.Resolve(q)
+			candidates, err := r.solver().Resolve(q)
 			if err != nil {
 				return err
 			}
@@ -152,7 +148,14 @@ func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 		ctx: ctx, graph: g, inputs: g.Resolution.ParameterInputs,
 		changes: map[ir.SourceLocation]bool{}, paths: map[selector]*selector{},
 	}
-	r.callbacks = flow.NewCallbackSolver(ctx, g, flow.CallbackRules[operand]{
+	return r
+}
+
+func (r *Resolver) solver() *flow.CallbackSolver[operand] {
+	if r.callbacks != nil {
+		return r.callbacks
+	}
+	r.callbacks = flow.NewCallbackSolver(r.ctx, r.graph, flow.CallbackRules[operand]{
 		Admit: r.canRead,
 		Read:  r.read,
 		Argument: func(q operand, at ir.SourceLocation) operand {
@@ -162,11 +165,11 @@ func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 		CycleKey:        cycleKey,
 		ChargeCacheHits: true,
 	})
-	return r
+	return r.callbacks
 }
 
 func (r *Resolver) Candidates(at ir.SourceLocation) ([]ir.CallbackCandidate, error) {
-	return r.callbacks.Resolve(operand{SourceLocation: at})
+	return r.solver().Resolve(operand{SourceLocation: at})
 }
 
 func (r *Resolver) indexWrites(paths []string) error {

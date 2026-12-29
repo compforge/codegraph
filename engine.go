@@ -76,6 +76,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	scope := ir.NewBuildScope(e.files)
 	scope.Resolution = e.resolution.WithGoModule(e.opts.ModulePath)
 	scope.DocumentTags = make(map[string][]Tag, len(scope.Files))
+	pipeline.ObserveStage(ctx, "extraction")
 	prepared, issues := frontend.Prepare(scope, plan)
 	scope = prepared.Scope
 	e.files = nil
@@ -119,6 +120,7 @@ func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
 	if err != nil {
 		return nil, analysisError(err, limits.Evidence)
 	}
+	pipeline.ObserveStage(ctx, "preparation complete")
 	stats := &report.Analysis
 	stats.Duration = time.Since(started)
 	stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
@@ -136,7 +138,7 @@ func (a *pendingAnalysis) snapshot(ctx context.Context) (*SemanticIR, error) {
 	if err != nil {
 		return nil, err
 	}
-	view, err := result.View().Retain(ctx)
+	view, err := result.View(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +202,7 @@ func (o Options) publicationInput(report BuildReport) publicationInput {
 	}
 }
 
-func (p *publicationInput) publish(ctx context.Context, view ir.PublicationView, policy selection.Policy, opts emission.Options) (*Graph, error) {
+func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, policy selection.Policy, opts emission.Options) (*Graph, error) {
 	query := Options{
 		QueryTimeout: p.QueryTimeout, MaxQueryHops: p.MaxQueryHops,
 		MaxResultRows: p.MaxResultRows, MaxResultBytes: p.MaxResultBytes,
@@ -208,10 +210,12 @@ func (p *publicationInput) publish(ctx context.Context, view ir.PublicationView,
 	if p.Report.Analysis.Level == "" {
 		return newGraph(ctx, p.Report.Snapshot, query, emission.Output{}, p.Report)
 	}
+	pipeline.ObserveStage(ctx, "emit index")
 	selected := selection.New(view, policy, p.SelectionSteps)
 	if err := selected.Analyze(ctx); err != nil {
 		return nil, err
 	}
+	pipeline.ObserveStage(ctx, "selection")
 	report := cloneReport(p.Report)
 	report.Selection = selected.Report
 	started := time.Now()
@@ -220,6 +224,7 @@ func (p *publicationInput) publish(ctx context.Context, view ir.PublicationView,
 	if err != nil {
 		return nil, err
 	}
+	pipeline.ObserveStage(ctx, "emission")
 	report.Diagnostics = append(report.Diagnostics, out.Diagnostics...)
 	report.Publication.References = out.References
 	report.SortFindings()
@@ -257,7 +262,11 @@ func (e *engine) build(ctx context.Context) (*Graph, error) {
 	}
 	opts := e.opts.emissionOptions(e.tags, pending.input.DocumentTags)
 	opts.NodeCapacity, opts.RelationCapacity = e.nodeCapacity, e.relationCapacity
-	return pending.input.publish(ctx, result.PublicationView(), pending.input.Policy, opts)
+	index, err := result.EmitIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pending.input.publish(ctx, index, pending.input.Policy, opts)
 }
 
 // +spec=Only counts from the last successful publication size fresh storage.

@@ -14,7 +14,8 @@ type Resource interface {
 
 // Analyzer prepares a typed result for fixed inputs. A successful result,
 // even an empty one, is reused until released. Cancellation is checked
-// even on a cache hit. Failed attempts never expose partial results.
+// even on a cache hit. Cached results must not retain a request's context.
+// Failed attempts never expose partial results.
 // An Analyzer that also implements Resource can recompute after Release
 // while its inputs remain valid.
 type Analyzer interface {

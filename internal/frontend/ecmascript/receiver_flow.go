@@ -44,7 +44,7 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 			if !ok {
 				continue
 			}
-			p = &receiverFlow{ctx: ctx, graph: g, path: s.Path, values: v, syntax: syntax, limit: limit}
+			p = &receiverFlow{ctx: ctx, receiverAnalysis: &receiverAnalysis{graph: g, path: s.Path, values: v, syntax: syntax, limit: limit}}
 			byPath[s.Path] = p
 		}
 		if err := p.project(s, out); err != nil {
@@ -201,21 +201,26 @@ func (p *receiverFlow) project(s pkg.MemberSite, out map[pkg.MemberSite][]tsprog
 	return nil
 }
 
+// receiverFlow is a single execution over the document's analysis.
 type receiverFlow struct {
+	*receiverAnalysis
+	ctx            context.Context
+	resolver       *modulecall.Resolver
 	writtenMembers map[string]bool
 	use            Span
-	writes         *modulecall.WriteIndex
-	fallback       *modulecall.Resolver
-	ctx            context.Context
-	graph          *ir.Graph
-	path           string
-	values         *ir.ValueFlow
-	syntax         *valueSyntax
-	limit          int
 	active         map[Span]bool
 	optional       bool
-	setters        map[Span]Span
-	uncertain      map[ir.FlowVariable]bool
+}
+
+type receiverAnalysis struct {
+	graph     *ir.Graph
+	path      string
+	values    *ir.ValueFlow
+	syntax    *valueSyntax
+	limit     int
+	writes    *modulecall.WriteIndex
+	setters   map[Span]Span
+	uncertain map[ir.FlowVariable]bool
 }
 
 // +spec=Keep both operands of a conditional map even when structural
@@ -320,25 +325,37 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 }
 
 var (
-	_ resource.Analyzer = (*receiverFlow)(nil)
-	_ resource.Resource = (*receiverFlow)(nil)
+	_ resource.Analyzer = (*receiverAnalysis)(nil)
+	_ resource.Resource = (*receiverAnalysis)(nil)
 )
 
 // Simple copies can be read without solving control flow or indexing writes.
 func (p *receiverFlow) reader() *modulecall.Resolver {
+	if p.resolver == nil {
+		if p.writes == nil {
+			p.resolver = modulecall.NewResolver(p.ctx, p.graph)
+		} else {
+			p.resolver = p.writes.Resolver(p.ctx)
+		}
+	}
+	return p.resolver
+}
+
+func (p *receiverFlow) prepareWrites() error {
 	if p.writes != nil {
-		return p.writes.Resolver
+		return p.ctx.Err()
 	}
-	if p.fallback == nil {
-		p.fallback = modulecall.NewResolver(p.ctx, p.graph)
+	if err := p.receiverAnalysis.Analyze(p.ctx); err != nil {
+		return err
 	}
-	return p.fallback
+	p.resolver = nil // Discard a reader created before writes were needed.
+	return nil
 }
 
 // +spec=Publish a document's write and setter indexes together. A failed
 // setter lookup must never make a later request appear ready.
 // +link=component://docs/resource.md#计算与释放契约
-func (p *receiverFlow) Analyze(ctx context.Context) error {
+func (p *receiverAnalysis) Analyze(ctx context.Context) error {
 	if err := ctx.Err(); err != nil || p.writes != nil {
 		return err
 	}
@@ -351,8 +368,8 @@ func (p *receiverFlow) Analyze(ctx context.Context) error {
 		return err
 	}
 	pending := *p
-	pending.ctx, pending.writes = ctx, writes
-	if err := pending.indexSetters(); err != nil {
+	pending.writes = writes
+	if err := pending.indexSetters(ctx); err != nil {
 		writes.Release()
 		return err
 	}
@@ -361,17 +378,15 @@ func (p *receiverFlow) Analyze(ctx context.Context) error {
 		return err
 	}
 	p.writes, p.setters, p.uncertain = writes, pending.setters, pending.uncertain
-	p.fallback = nil
 	return nil
 }
 
-func (p *receiverFlow) Release() {
+func (p *receiverAnalysis) Release() {
 	if p.writes != nil {
 		p.writes.Release()
 	}
-	p.writes, p.fallback = nil, nil
+	p.writes = nil
 	p.setters, p.uncertain = nil, nil
-	p.active, p.writtenMembers = nil, nil
 }
 
 type reachingOperands struct {
@@ -386,10 +401,10 @@ type reachingOperands struct {
 // +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func (p *receiverFlow) instances(loc ir.SourceLocation) (reachingOperands, error) {
 	gap := reachingOperands{changed: true}
-	if err := p.Analyze(p.ctx); err != nil {
+	if err := p.prepareWrites(); err != nil {
 		return gap, err
 	}
-	defs := p.writes.Resolver.Definitions(loc)
+	defs := p.reader().Definitions(loc)
 	if defs.MayBeUnbound || len(defs.Sites) == 0 {
 		return gap, nil
 	}
@@ -465,11 +480,11 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		// only if that store reaches the read without reaching the check.
 		// +link=component://docs/compiler/analysis.md#异常控制流
 		if check := p.syntax.cleanupChecks[at]; check.End != 0 {
-			if err := p.Analyze(p.ctx); err != nil {
+			if err := p.prepareWrites(); err != nil {
 				return gap, err
 			}
-			before := p.writes.Resolver.Definitions(ir.SourceLocation{Path: p.path, Span: check})
-			after := p.writes.Resolver.Definitions(loc)
+			before := p.reader().Definitions(ir.SourceLocation{Path: p.path, Span: check})
+			after := p.reader().Definitions(loc)
 			if err := p.graph.ChargeFlow(len(before.Sites) + len(after.Sites)); err != nil {
 				return gap, err
 			}
@@ -501,10 +516,10 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 			input = decl.Span
 		}
 		if v.Reassigned[decl.Span] || p.syntax.captures[at] && input.End != 0 && v.Values[decl.Span].Op != ir.AliasValue {
-			if err := p.Analyze(p.ctx); err != nil {
+			if err := p.prepareWrites(); err != nil {
 				return gap, err
 			}
-			defs := p.writes.Resolver.Definitions(loc)
+			defs := p.reader().Definitions(loc)
 			if defs.MayBeUnbound || len(defs.Sites) == 0 {
 				return gap, nil
 			}
@@ -525,16 +540,16 @@ func (p *receiverFlow) read(at Span, call bool) (reachingOperands, error) {
 		}
 		root := v.MemberRoots[at]
 		if len(v.MemberWrites) > 0 || len(p.syntax.calls) > 0 && root.End != 0 {
-			if err := p.Analyze(p.ctx); err != nil {
+			if err := p.prepareWrites(); err != nil {
 				return gap, err
 			}
 			if p.uncertain[ir.FlowVariable{Receiver: root, Name: expr.Name}] {
 				return gap, nil
 			}
-			if p.writes.Resolver.Replaced(loc, expr) {
+			if p.reader().Replaced(loc, expr) {
 				return gap, nil
 			}
-			defs := p.writes.Resolver.Definitions(loc)
+			defs := p.reader().Definitions(loc)
 			if p.syntax.captures[at] && len(defs.Sites) == 0 {
 				return gap, nil
 			}
