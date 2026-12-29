@@ -36,15 +36,14 @@ func TestBuildPublishesGraphLevels(t *testing.T) {
 	for _, g := range []*Graph{batch, explicit} {
 		entry := g.Find("main.go", Function, "Entry")[0].ID
 		work := g.Find("lib/work.go", Function, "Work")[0].ID
-		symbols := g.levels.symbols.outgoing[entry][directEdge[SymbolRelationKind]{work, SymbolCalls}]
-		files := g.levels.documents.outgoing[DocumentID("main.go")][directEdge[DocumentRelationKind]{DocumentID("lib/work.go"), DocumentDependsOn}]
-		dirs := g.levels.directories.outgoing[DirectoryID(".")][directEdge[DirectoryRelationKind]{DirectoryID("lib"), DirectoryDependsOn}]
-		if len(symbols) != 2 || !reflect.DeepEqual(symbols, files) || !reflect.DeepEqual(files, dirs) {
-			t.Fatalf("parallel proofs not shared: %v %v %v", symbols, files, dirs)
+		files := g.levels.documents.outgoing[DocumentID("main.go")][DocumentID("lib/work.go")]
+		dirs := g.levels.directories.outgoing[DirectoryID(".")][DirectoryID("lib")]
+		if len(files) != 2 || files[0] == files[1] || !slices.Equal(files, dirs) {
+			t.Fatalf("parallel proofs not shared: %v %v", files, dirs)
 		}
 		for _, id := range dirs {
-			r := g.relations[id]
-			if r.Kind != Calls || r.Source != entry || r.Target != work {
+			r := g.relations[id].Relation(id)
+			if r.Kind != Calls || r.Source != entry || r.Target != work || g.levels.relationLevel(r) != "symbol" {
 				t.Fatal("missing publication evidence", id)
 			}
 		}
@@ -74,7 +73,7 @@ func TestLevelsAcrossPublications(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := b.Result()
-	if len(after.levels.symbols.nodes) <= len(before.levels.symbols.nodes) ||
+	if len(after.levels.symbols) <= len(before.levels.symbols) ||
 		len(query(t, after, files, nil)) != len(old)+1 ||
 		len(query(t, after, dirs, nil)) != 1 {
 		t.Fatal("incomplete second publication")
@@ -145,10 +144,9 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 					continue
 				}
 				found[target.Name]++
-				symbols := g.levels.symbols.outgoing[r.Source][directEdge[SymbolRelationKind]{r.Target, SymbolReads}]
-				files := g.levels.documents.outgoing[DocumentID("app/use.ts")][directEdge[DocumentRelationKind]{DocumentID(dir + "/result.ts"), DocumentDependsOn}]
-				dirs := g.levels.directories.outgoing[DirectoryID("app")][directEdge[DirectoryRelationKind]{DirectoryID(dir), DirectoryDependsOn}]
-				if r.Confidence != Constrained || !slices.Contains(symbols, id) || !slices.Contains(files, id) || !slices.Contains(dirs, id) {
+				files := g.levels.documents.outgoing[DocumentID("app/use.ts")][DocumentID(dir+"/result.ts")]
+				dirs := g.levels.directories.outgoing[DirectoryID("app")][DirectoryID(dir)]
+				if r.Confidence != Constrained || g.levels.relationLevel(r.Relation(id)) != "symbol" || !slices.Contains(files, id) || !slices.Contains(dirs, id) {
 					t.Fatalf("%s %s missing shared evidence for %v", level, guard, r)
 				}
 			}
@@ -194,10 +192,9 @@ func TestGoBuiltinRebinding(t *testing.T) {
 			if len(calls) != 1 || calls[0].Target != target || !slices.Equal(calls[0].Evidence, []Evidence{{Basis: "package_function", Confidence: Exact}}) {
 				t.Fatalf("rebound call: %+v", calls)
 			}
-			files := after.levels.documents.outgoing[DocumentID(app.Path)][directEdge[DocumentRelationKind]{DocumentID(def.Path), DocumentDependsOn}]
-			symbols := after.levels.symbols.outgoing[entry][directEdge[SymbolRelationKind]{target, SymbolCalls}]
-			if !slices.Equal(symbols, []string{calls[0].ID}) || !slices.Equal(files, symbols) || len(after.levels.directories.outgoing) != 0 {
-				t.Fatalf("same-package dependency: symbols %v, files %v, directories %v", symbols, files, after.levels.directories.outgoing)
+			files := after.levels.documents.outgoing[DocumentID(app.Path)][DocumentID(def.Path)]
+			if after.levels.relationLevel(calls[0]) != "symbol" || !slices.Equal(files, []string{calls[0].ID}) || len(after.levels.directories.outgoing) != 0 {
+				t.Fatalf("same-package dependency: calls %v, files %v, directories %v", calls, files, after.levels.directories.outgoing)
 			}
 			if !slices.Equal(before.Report().Analysis.Resolutions, []ResolutionCount{builtin}) || len(before.RelationsFrom(entry, Calls)) != 0 ||
 				len(before.levels.documents.outgoing) != 0 || len(before.Find(def.Path, Function, "len")) != 0 {
