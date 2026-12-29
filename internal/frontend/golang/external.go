@@ -45,7 +45,8 @@ func NewPackageIndex(files map[string]ir.Facts) PackageIndex {
 
 type externalUses struct {
 	ir.ExternalImports
-	names map[string]bool
+	names   map[string]bool
+	modeled map[string]bool
 }
 
 // +spec=Retain potentially shadowed predeclared names for the SDK without
@@ -84,7 +85,7 @@ func (packages PackageIndex) ExternalUses(f Facts, resolution ir.ResolutionConte
 	if _, _, known := resolution.GoModule(path.Dir(f.Path)); !known {
 		return nil
 	}
-	ext := externalUses{ir.ExternalImports{}, map[string]bool{}}
+	ext := externalUses{ExternalImports: ir.ExternalImports{}, names: map[string]bool{}}
 	local := map[string]bool{}
 	for i, imp := range f.Imports {
 		name := imp.Alias
@@ -106,6 +107,12 @@ func (packages PackageIndex) ExternalUses(f Facts, resolution ir.ResolutionConte
 		ext.ExternalImports[i] = true
 		if name != "." && name != "_" {
 			ext.names[name] = true
+			if librarySignatures[imp.Path] != "" {
+				if ext.modeled == nil {
+					ext.modeled = make(map[string]bool)
+				}
+				ext.modeled[name] = true
+			}
 			if imp.Alias == "" {
 				ext.names[packageName(imp.Path)] = true
 			}
@@ -156,7 +163,10 @@ func (e externalUses) receivers(types []*GoType) bool {
 	for _, t := range types {
 		// An external callable can have a locally declared result.
 		// Leave that projection to the signature solver.
-		if t == nil || t.Declared != nil || !e.names[t.Module] && !e.receivers(t.Inputs) {
+		if t == nil || t.Declared != nil || t.Kind == "function_ref" && e.modeled[t.Module] {
+			return false
+		}
+		if !e.names[t.Module] && !e.receivers(t.Inputs) {
 			return false
 		}
 	}

@@ -1,0 +1,37 @@
+description = "Use conversion destinations and generics across iterator boundaries"
+
+[[relations]]
+source = "app/main.go#Converted"
+kind = "calls"
+expression = "model.Label(v).Good()"
+targets = ["model/model.go#Label.Good"]
+
+[[relations]]
+source = "app/main.go#Batches"
+kind = "reads"
+expression = "Value"
+targets = ["model/model.go#Row.Value"]
+
+[[relations]]
+source = "app/main.go#Shadow"
+kind = "reads"
+expression = "Value"
+targets = ["model/model.go#Other.Value"]
+
+[[relations]]
+source = "app/main.go#Clone"
+kind = "writes"
+expression = "Value"
+targets = ["model/model.go#Row.Value"]
+
+[[relations]]
+source = "app/main.go#Keys"
+kind = "reads"
+expression = "Value"
+targets = ["model/model.go#Row.Value"]
+
+[[relations]]
+source = "app/main.go#Collect"
+kind = "reads"
+expression = "Value"
+targets = ["model/model.go#Row.Value"]

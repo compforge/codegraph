@@ -281,6 +281,17 @@ Go SDK 展开别名后，具名结果仍保留声明身份和 `Named.TypeArgs()`
 且没有未决路径，求解结束后将后续成员选择标为 `Known` 并保留空目标，阻止按名猜测。
 若操作数类型未知，仍允许保留推测候选。
 
+### 标准库签名
+
+`go/types` 可以仅凭函数签名完成类型实参推断、返回类型实例化和 range 变量绑定。
+[签名表](../../internal/frontend/golang/library.go)按导入路径提供 `iter.Seq`、`maps.Clone`、`maps.Values`、`maps.Keys`、
+`slices.Collect`、`slices.Chunk` 和 `slices.Clone` 的声明。仅在本次检查遇到对应导入时加载，
+随 checker 释放。快照内的包优先。签名表不读取宿主 Go 安装，也不向图中添加库声明。
+未建模的函数仍按缺失签名处理。只有需要恢复仓内符号关系时才补充签名。
+
+对于显式类型转换，当输入类型因缺少依赖而未知时，保留已绑定的目标类型。
+已知输入发生非法转换时不做这种恢复。[最小案例](../../tests/cases/testdata/go/calls/result-types/)
+
 ### 不完整的泛型结果
 
 缺少 `Missing` 的声明时，Go SDK 可能把 `Pair[Missing, *T]` 整体标为 `invalid type`。

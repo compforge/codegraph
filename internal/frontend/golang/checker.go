@@ -22,6 +22,7 @@ type checker struct {
 	files           map[string]*ast.File
 	decls           map[token.Pos]Ref
 	packages        map[packageView]*types.Package
+	libraries       map[string]*types.Package
 	selected        map[ir.SourceLocation]*types.Selection
 	merged          map[ir.SourceLocation]mergedMethod
 	instances       map[ir.SourceLocation]types.Instance
@@ -85,6 +86,7 @@ func (c *checker) init(ctx context.Context, index *ir.Index) {
 		files:           map[string]*ast.File{},
 		decls:           map[token.Pos]Ref{},
 		packages:        map[packageView]*types.Package{},
+		libraries:       map[string]*types.Package{},
 		selected:        map[ir.SourceLocation]*types.Selection{},
 		merged:          map[ir.SourceLocation]mergedMethod{},
 		instances:       map[ir.SourceLocation]types.Instance{},
@@ -413,8 +415,8 @@ func (c *checker) resultShape(t types.Type) *GoType {
 	return shape
 }
 
-// +spec=An import must resolve to one admitted production package. Neither
-// the host toolchain nor a test-only declaration supplies missing source.
+// +spec=Admitted production packages take precedence over signature models.
+// Never load host packages or test declarations to fill missing source.
 // +link=component://docs/frontend/go.md#语言能力与限制
 type packageImports struct {
 	checker *checker
@@ -426,6 +428,8 @@ func (i packageImports) Import(path string) (*types.Package, error) {
 		if pkg := i.checker.check(packageView{root: root}); pkg != nil {
 			return pkg, nil
 		}
+	} else if src := librarySignatures[path]; src != "" {
+		return i.checker.library(path, src)
 	}
 	return nil, fmt.Errorf("package %q unavailable in snapshot", path)
 }

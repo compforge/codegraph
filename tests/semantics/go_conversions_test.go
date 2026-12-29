@@ -61,6 +61,24 @@ func Shadow(Local func(string)) { Local("c") }
 	}
 }
 
+// +case=An invalid conversion of a known operand supplies no selector evidence.
+// +link=component://docs/frontend/go.md#标准库签名
+func TestGoRejectedConversionReceiver(t *testing.T) {
+	docs := []codegraph.Document{
+		{Path: "id/id.go", Content: []byte("package id; type Label string; func (Label) Good() {}")},
+		{Path: "main.go", Content: []byte(`package p
+import "example.org/id"
+func Invalid(){ id.Label(true).Good() }`)},
+	}
+	g, _, err := codegraph.Build(t.Context(), "invalid-conversion", docs, codegraph.Options{ModulePath: "example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(query(t, g, "MATCH (:Function {name:'Invalid'})-[:calls]->(:Method {name:'Good'}) RETURN 1", nil)) != 0 {
+		t.Fatal("invalid conversion supplied a method receiver")
+	}
+}
+
 // +case=Adding a declaration reclassifies an unresolved call without changing the published partial graph.
 func TestGoConversionRebind(t *testing.T) {
 	ctx := t.Context()
