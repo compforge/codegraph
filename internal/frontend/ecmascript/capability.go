@@ -17,7 +17,7 @@ func Describe(language string) adapters.Capability {
 		"Partial Compilation uses only admitted documents. Computed declarations, callbacks and flow-sensitive type inference have partial coverage.",
 		"JS, TS and TSX share one checker. A factory result requires a callee binding consistent with the checked signature, including through immutable aliases.",
 		"With the default checker, union property origins support reads and writes only. Every alternative must support the operation.",
-		"An optional method or callback declaration can establish a callee read. Dispatch requires independent evidence.",
+		"An optional method or callback declaration can establish a callee read. Replacing an optional method requires a writable signature and a compatible value. Dispatch requires independent evidence.",
 		"Optional field writes require one writable declaration. Unresolved value types can preserve the write without proving value flow.",
 		"An optional property check can exclude null and undefined from one receiver type. It cannot select a variant by an optional tag.",
 		"Object bindings read static property keys from initializers, implemented parameters and for-of elements. Rest names do not identify a source property.",

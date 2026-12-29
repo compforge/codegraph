@@ -420,7 +420,8 @@ TypeScript 和 TSX 的成员选择先解析完整的接收者类型，再按操�
 
 对[可选字段](../../tests/cases/testdata/typescript/properties/optional-origin/)，`job.label = "done"` 和 `job["label"] = "done"` 可以产生 `constrained` 的 `writes`。
 默认 checker 须在非联合接收者上定位到唯一可写的仓内字段。读写共用声明定位规则，写入还要核对字段和右值的类型。
-例如 `job.notify = fn` 允许把签名兼容的函数写入回调字段。可选方法签名只提供读取证据。
+例如 `job.notify = fn` 允许把签名兼容的函数写入回调字段。`job.start = fn` 可以替换可选方法 `start?(id: number): void`。
+可选方法需要唯一、可写的签名和类型兼容的右值。签名本身不能确定调用时安装了哪个函数。
 
 对 `this.#label`，checker 先按访问位置的词法作用域确定私有标识符，再核对接收者类型。
 其他类的同名私有字段和字符串键 `"#label"` 各有独立的声明身份。
@@ -638,9 +639,12 @@ Frontend 通过 `PropertyReferences` 提供读取证据。如果有条件赋值�
 
 [对象展开更新](../../tests/cases/testdata/typescript/properties/spread-update/)展示了字段声明和字段值的区别。
 `entry` 排除空值后，某个分支执行 `entry = { ...entry, labels: selected }`。
-原值和新对象都可能到达 `entry.labels`。原值提供接口字段声明，checker 核对每次更新的赋值上下文、
-新对象的可赋值性和读取位置的类型。展开和赋值指向同一个局部变量时，显式写入的可选字段 `note` 也能绑定到 `Entry.note`。
-若接收者无需排除空值且字段必选，直接赋给该变量的新对象也可以提供字段值。
+原值和新对象都可能到达 `entry.labels`。checker 核对每次更新的赋值上下文、新对象的可赋值性和访问位置的类型。
+展开和赋值指向同一个局部变量时，显式写入的可选字段 `note` 也能绑定到 `Entry.note`。
+
+若 `entry` 的类型是 `Entry | undefined`，空值分支可以用 `entry = { labels: [] }` 初始化它。
+此时只有新对象可达，`entry.labels` 仍引用 `Entry.labels`，字面量的 `labels` 提供当前值。
+分支汇合后，必选字段仍可沿用该声明。写入还需核对字段可写且右值可赋给它。
 每条路径保留自己的值来源。展开其他对象、写入 `any` 或类型不兼容时，不能据此合并声明。
 
 箭头函数和函数表达式可以在创建处建立[闭包捕获](../compiler/analysis.md#闭包捕获)事实，嵌套闭包沿词法作用域找到存储所属的函数。

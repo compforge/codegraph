@@ -625,8 +625,8 @@ export function read(first: Row, other: Row, maybe: Row | undefined, change: boo
 	}, cg.Constrained)
 }
 
-// +case=A cache miss introduces a second field declaration alongside the
-// interface field. Narrowing the entry cannot establish a common origin.
+// +case=A cache miss can initialize the same required field. The
+// replacement still needs a checked value on the miss path.
 // +link=component://docs/frontend/typescript.md#局部值的来源
 func TestCacheEntryFieldOrigins(t *testing.T) {
 	const model = `export interface Group { entries: string[] }`
@@ -638,8 +638,13 @@ export function store(cache: Map<string, Group>, key: string) {
     cache.set(key, group)
   }
   return group.entries
+}
+export function unchecked(cache: Map<string, Group>, key: string, value: any) {
+  let item = cache.get(key)
+  if (!item) item = { entries: value }
+  return item.entries
 }`
-	checkMemberReads(t, model, use, "entries", nil, cg.Constrained)
+	checkMemberReads(t, model, use, "entries", map[string]string{"group.entries": "Group.entries"}, cg.Constrained)
 }
 
 // +case=An explicit update can preserve a required or optional field.

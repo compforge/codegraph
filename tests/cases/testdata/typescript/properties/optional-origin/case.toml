@@ -244,3 +244,22 @@ kind = "writes"
 expression = "label"
 targets = ["model/options.ts#Options.label"]
 confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#install"
+kind = "writes"
+expression = "start"
+targets = ["model/options.ts#Options.start"]
+confidence = "constrained"
+
+[[relations]]
+source = "app/main.ts#incompatibleMethod"
+kind = "writes"
+expression = "start"
+targets = []
+
+[[relations]]
+source = "app/main.ts#readonlyMethod"
+kind = "writes"
+expression = "start"
+targets = []
