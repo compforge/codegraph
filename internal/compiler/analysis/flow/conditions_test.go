@@ -35,7 +35,7 @@ func TestFlowConditions(t *testing.T) {
 				cancel()
 			}
 			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: tc.budget})
-			g.Flow["app"] = cfg
+			g.GuardFlows["app"] = cfg
 			err := FindConditions(ctx, g, []string{"app"}, tc.limit)
 			if _, ok := tc.want.(*ir.LimitError); ok {
 				var limit *ir.LimitError
@@ -116,7 +116,7 @@ func TestInstanceAssumptions(t *testing.T) {
 }
 
 // +case=A guard in one function does not make independent bodies inputs
-// to condition solving. Other analyses still see every entry.
+// to condition solving. Release the blocks without modifying the original CFG.
 // +link=component://docs/compiler/analysis.md#控制流与类型收窄
 func TestGuardedEntries(t *testing.T) {
 	x := ir.FlowVariable{Name: "value"}
@@ -134,12 +134,12 @@ func TestGuardedEntries(t *testing.T) {
 	cfg.Access(yes, x, site, ir.LoadName)
 	addPlain()
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 20})
-	g.Flow["app"] = cfg
+	g.GuardFlows["app"] = cfg
 	if err := FindConditions(t.Context(), g, []string{"app"}, 10); err != nil {
 		t.Fatal(err)
 	}
 	conditions := g.Conditions["app"][site]
-	if len(conditions) != 1 || conditions[0].Target != guard.Target || !conditions[0].Positive || len(g.Flow["app"].Entries) != 3 {
-		t.Fatal(conditions, g.Flow["app"].Entries)
+	if len(conditions) != 1 || conditions[0].Target != guard.Target || !conditions[0].Positive || len(cfg.Entries) != 3 || g.GuardFlows["app"].Blocks != nil {
+		t.Fatal(conditions, g.GuardFlows["app"].Entries)
 	}
 }

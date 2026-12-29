@@ -37,8 +37,8 @@ func TestReachingDefinitions(t *testing.T) {
 				cancel()
 			}
 			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: tc.steps})
-			g.Flow["file"] = flow
-			err := FindReachingDefinitions(ctx, g, []string{"file"}, tc.limit)
+
+			err := solveDefinitions(ctx, g, "file", flow, tc.limit)
 			if want, check := tc.want.(*ir.LimitError); check {
 				var limit *ir.LimitError
 				if !errors.As(err, &limit) || limit.Resource != want.Resource {
@@ -79,8 +79,8 @@ func TestReachingFixedPoint(t *testing.T) {
 	flow.Connect(head, head)
 	flow.Exit = -1
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 100})
-	g.Flow["app"] = flow
-	if err := FindReachingDefinitions(t.Context(), g, []string{"app"}, 2); err != nil {
+
+	if err := solveDefinitions(t.Context(), g, "app", flow, 2); err != nil {
 		t.Fatal(err)
 	}
 	got := g.Index.Reaching["app"]
@@ -133,8 +133,8 @@ func TestIndependentDefinitions(t *testing.T) {
 	values := &ir.ValueFlow{WriteSources: map[ir.Span]ir.Span{write: rhs}}
 	scope := ir.BuildScope{Files: map[string]ir.Facts{path: {Path: path, Values: values}}}
 	g := ir.NewGraph(scope, ir.Limits{FlowSteps: 200})
-	g.Flow[path] = cfg
-	if err := FindReachingDefinitions(t.Context(), g, []string{path}, 2); err != nil {
+
+	if err := solveDefinitions(t.Context(), g, path, cfg, 2); err != nil {
 		t.Fatal(err)
 	}
 	if got := g.ValueSources(ir.SourceLocation{Path: path, Span: outer}); !slices.Equal(got, []ir.Span{rhs}) {
@@ -148,9 +148,9 @@ func TestIndependentDefinitions(t *testing.T) {
 	}
 	// Exhaust the budget on the last propagation step.
 	bounded := ir.NewGraph(scope, ir.Limits{FlowSteps: g.FlowSteps - 1})
-	bounded.Flow[path] = cfg
+
 	var limit *ir.LimitError
-	err := FindReachingDefinitions(t.Context(), bounded, []string{path}, 2)
+	err := solveDefinitions(t.Context(), bounded, path, cfg, 2)
 	if !errors.As(err, &limit) || limit.Resource != "FlowSteps" || len(bounded.Index.Reaching) != 0 {
 		t.Fatalf("partial definitions on exhaustion: %v, %v", err, bounded.Index.Reaching)
 	}
@@ -177,12 +177,46 @@ func TestReachingSiblingInputs(t *testing.T) {
 
 	// Six exposure steps, eight transfer steps and four edge steps.
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 18})
-	g.Flow["file"] = flow
-	if err := FindReachingDefinitions(t.Context(), g, []string{"file"}, 1); err != nil {
+
+	if err := solveDefinitions(t.Context(), g, "file", flow, 1); err != nil {
 		t.Fatal(err)
 	}
 	got := g.Index.Reaching["file"].Uses[read]
 	if g.FlowSteps != 18 || got.MayBeUnbound || !slices.Equal(got.Sites, []ir.Span{original}) {
 		t.Fatalf("right branch: %+v, steps=%d", got, g.FlowSteps)
+	}
+}
+
+// +case=A failed refinement cannot publish summaries. Rebuild from the same
+// structured input on retry, then serve later requests from the solved facts.
+// +link=component://docs/resource.md#控制流图的生命周期
+func TestDefinitionLifetime(t *testing.T) {
+	site, result := ir.Span{Start: 1, End: 2}, ir.Span{Start: 3, End: 4}
+	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{}, {ResultSite: site, Actions: []ir.FlowAction{ir.FlowJump{Kind: ir.Return, Result: result}}}}}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
+	var visited []string
+	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
+		visited = append(visited, path)
+		if len(blocks) != 2 || len(g.GuardFlows) != 0 {
+			t.Fatal("expected only this document's blocks")
+		}
+		if len(visited) == 1 {
+			return ir.ErrEvidenceLimit
+		}
+		return nil
+	}}
+	paths := []string{"a", "b", "a"}
+	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.FunctionSummaries) != 0 || len(g.Index.Reaching) != 0 {
+		t.Fatalf("failed refinement leaked results: %v", err)
+	}
+	charged := g.FlowSteps
+	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
+		t.Fatalf("unexpected lifetime: %v %+v", visited, g.FunctionSummaries)
+	}
+	if charged == 0 || g.FlowSteps <= charged {
+		t.Fatal("rebuilding lost the original flow charge")
 	}
 }

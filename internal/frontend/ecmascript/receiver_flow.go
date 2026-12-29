@@ -90,7 +90,7 @@ func receiverProjections(ctx context.Context, g *ir.Graph, sites []pkg.MemberSit
 		}
 		if callback {
 			if name := p.syntax.callbackBodies[recv]; name.End != 0 {
-				if err := lowerValueFlow(ctx, g, []string{p.path}, limit); err != nil {
+				if err := ensureReaching(ctx, g, []string{p.path}, limit); err != nil {
 					return nil, err
 				}
 				exits := g.FunctionSummaries[p.path][name]
@@ -275,7 +275,7 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if f.Values.Reassigned[d.NameSpan] {
 		return nil, true, nil
 	}
-	if err := lowerValueFlow(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
+	if err := ensureReaching(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
 		return nil, false, err
 	}
 	summary := p.graph.FunctionSummaries[t.Path][d.NameSpan]

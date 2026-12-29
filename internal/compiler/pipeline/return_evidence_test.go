@@ -33,7 +33,7 @@ func TestReturnEvidence(t *testing.T) {
 				if err := step.run(t.Context()); err != nil {
 					t.Fatalf("%s: %v", step.name, err)
 				}
-				if step.name != "inference" && step.name != "control flow" {
+				if step.name != "inference" && step.name != "reaching definitions" {
 					continue
 				}
 				seen++
@@ -50,7 +50,7 @@ func TestReturnEvidence(t *testing.T) {
 				}
 			}
 			if seen != 2 {
-				t.Fatal("missing inference or control flow")
+				t.Fatal("missing inference or reaching definitions")
 			}
 		})
 	}

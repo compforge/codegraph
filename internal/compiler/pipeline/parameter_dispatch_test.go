@@ -64,7 +64,7 @@ func TestReturnedCallableStages(t *testing.T) {
 			t.Fatal(step.name, err)
 		}
 		switch step.name {
-		case "control flow":
+		case "reaching definitions":
 			summary := c.FunctionSummaries[name.Path][name.Span]
 			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 {
 				t.Fatalf("summary: %+v", summary)
