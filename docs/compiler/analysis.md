@@ -39,7 +39,7 @@ Python 的 `guard operands` 将测试中的名称绑定到运行时类。后续�
 ### 结构化控制流
 
 [Python 和 ECMAScript 适配器](../frontend/README.md#语言接入)按求值顺序记录[结构化控制流](../../internal/ir/structured_flow.go)。
-`control flow` Pass 通过[共享 Lowering](../../internal/compiler/analysis/flow/lower.go)生成本轮[控制流图](../../internal/ir/flow.go)（CFG）。
+`reaching definitions` Pass 逐文档通过[共享 Lowering](../../internal/compiler/analysis/flow/lower.go)生成本轮[控制流图](../../internal/ir/flow.go)（CFG）。
 每个函数体都有独立入口。`FlowVariable` 同时记录名称和所属作用域，区分同一函数内的块级绑定。
 
 | 结构 | 如何连接基本块 |

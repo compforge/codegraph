@@ -21,7 +21,8 @@ type Preparation struct {
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
-	Flow       map[string]ControlFlow
+	// Only guard-bearing CFGs outlive document-local definition analysis.
+	GuardFlows map[string]ControlFlow
 	Conditions map[string]map[Span]FlowCondition
 	Narrowed   map[string]map[Span]Type
 	// DynamicReceivers records use-site evidence for otherwise unbound selectors.
@@ -70,7 +71,7 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 		Scope:  scope,
 		Values: NewValueGraph(limits.TypeSteps),
 		Preparation: Preparation{
-			Flow:               make(map[string]ControlFlow),
+			GuardFlows:         make(map[string]ControlFlow),
 			Conditions:         make(map[string]map[Span]FlowCondition),
 			Narrowed:           make(map[string]map[Span]Type),
 			Signatures:         make(map[Ref]Signature),

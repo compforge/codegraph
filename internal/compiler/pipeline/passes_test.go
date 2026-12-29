@@ -272,8 +272,8 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 
 // +case=Each built-in declares the passes it participates in before any files are bound.
 func TestLanguagePipelines(t *testing.T) {
-	python := []string{"control flow", "reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
-	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "control flow", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
+	python := []string{"reaching definitions", "module targets", "exports", "imports", "heritage", "names", "guard operands", "flow conditions", "type narrowing", "inference", "references", "receiver operands", "calls"}
+	typed := []string{"module targets", "exports", "imports", "heritage", "object operands", "names", "inference", "references", "reaching definitions", "receiver operands", "calls", "arguments", "dispatch"}
 	for lang, want := range map[string][]string{
 		"go":         {"imports", "receivers", "heritage", "contracts", "names", "signatures", "callables", "inference", "members", "references", "prepare Go calls", "calls", "arguments", "interface dispatch", "callback dispatch"},
 		"python":     python,
@@ -842,7 +842,7 @@ export function unused() { return new Item() }`
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
-		case "control flow":
+		case "reaching definitions":
 			summary := c.FunctionSummaries["factory.ts"][load]
 			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)

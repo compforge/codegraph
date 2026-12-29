@@ -21,14 +21,14 @@ func (r Rules) MemberLookup(ctx context.Context, g *ir.Graph, limit int) inferen
 func (r Rules) GuardOperands(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	resolver := r.values(ctx, g, limit)
 	for _, path := range paths {
-		for site := range g.Flow[path].Operands {
+		for site := range g.GuardFlows[path].Operands {
 			if err := inference.Solve(ctx, &g.Values, ir.ExpressionKey{Path: path, Span: site}, resolver.infer); err != nil {
 				return err
 			}
 		}
 		// Bind before joining paths. Two different spellings or source sites
 		// may test the same class, while a shadowed name may not.
-		for _, block := range g.Flow[path].Blocks {
+		for _, block := range g.GuardFlows[path].Blocks {
 			for _, edge := range block.Successors {
 				guard := edge.Guard
 				if guard == nil || guard.Operand.End == 0 {
@@ -102,7 +102,7 @@ func (v *valueResolver) infer(site ir.ExpressionKey, read inference.ReadType) (i
 	if t := v.graph.Narrowed[site.Path][site.Span]; site.Role == ir.ExpressionType && t.Known() {
 		return ir.TypeSet{t}, nil
 	}
-	guard, guarded := v.graph.Flow[site.Path].Operands[site.Span]
+	guard, guarded := v.graph.GuardFlows[site.Path].Operands[site.Span]
 	var expr ir.ValueExpr
 	switch {
 	case site.Role == ir.ExpressionType && guarded:

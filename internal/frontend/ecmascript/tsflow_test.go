@@ -18,7 +18,7 @@ func TestTSFlowCallbackExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{f.Path: f}}, ir.Limits{})
-	if err := lowerValueFlow(t.Context(), g, []string{f.Path}, 100); err != nil {
+	if err := ensureReaching(t.Context(), g, []string{f.Path}, 100); err != nil {
 		t.Fatal(err)
 	}
 	callbacks := f.Values.Syntax.(*valueSyntax).callbackBodies
@@ -67,9 +67,6 @@ func TestTSFlowUpdate(t *testing.T) {
 	}
 	g := ir.NewGraph(ir.BuildScope{Files: map[string]ir.Facts{path: f}}, ir.Limits{})
 	paths := []string{path}
-	if err := flow.Lower(t.Context(), g, paths, 100); err != nil {
-		t.Fatal(err)
-	}
 	if err := flow.FindReachingDefinitions(t.Context(), g, paths, 100); err != nil {
 		t.Fatal(err)
 	}

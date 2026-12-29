@@ -26,8 +26,8 @@ func TestPythonNarrowingStages(t *testing.T) {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
-		case "control flow":
-			flow := c.Flow["app.py"]
+		case "reaching definitions":
+			flow := c.GuardFlows["app.py"]
 			if flow.Operands[guard.Span].Name != "Event" || len(c.Names) != 0 {
 				t.Fatalf("flow: %+v", flow)
 			}
@@ -41,6 +41,9 @@ func TestPythonNarrowingStages(t *testing.T) {
 				t.Fatalf("guard type: %+v", types)
 			}
 		case "flow conditions":
+			if c.GuardFlows["app.py"].Blocks != nil || c.GuardFlows["app.py"].Operands[guard.Span].Name != "Event" {
+				t.Fatal("only operands should survive condition solving")
+			}
 			cond := c.Conditions["app.py"][receiver]
 			if len(cond) != 1 || !cond[0].Positive || cond[0].Target == nil || cond[0].Target.Symbol.Anchor != class || len(c.Narrowed) != 0 {
 				t.Fatalf("expected bound condition before narrowing: %+v", cond)
@@ -139,7 +142,7 @@ func checkSelections(t *testing.T, sources map[string]string, check func(*compil
 				t.Fatalf("%s: %v", step.name, err)
 			}
 			if step.name == "inference" {
-				if len(c.Calls) != 0 || len(c.Flow) != 0 {
+				if len(c.Calls) != 0 || len(c.GuardFlows) != 0 {
 					t.Fatalf("unexpected shared flow or early calls, demand=%v", demand)
 				}
 				check(c)

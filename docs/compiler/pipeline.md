@@ -209,11 +209,11 @@ JavaScript、TypeScript 和 TSX 共用一个编译单元，在同一轮查询中
 | 语言 | 参与的语言 Pass |
 |---|---|
 | [Go](../../internal/frontend/golang/passes.go) | imports、receivers、heritage、contracts、names、signatures、callables、inference、members、references、prepare Go calls，恢复后运行 calls、arguments、interface dispatch、callback dispatch |
-| [Python](../../internal/frontend/python/adapter.go) | 提供结构化控制流，复用 control flow 和 reaching definitions，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference，以 receiver operands 保留接收者线索，调用解析只运行 calls |
-| [JavaScript、TypeScript、TSX](../../internal/frontend/ecmascript/adapter.go) | 使用[共享模块规则](../../internal/compiler/analysis/module/passes.go)和显式导出规则。在 object operands 保留对象操作数，在 inference 共用一个 SDK Program。准备调用时补齐 control flow、reaching definitions 和 receiver operands，调用解析运行 calls、arguments、dispatch |
+| [Python](../../internal/frontend/python/adapter.go) | 提供结构化控制流，用 reaching definitions 逐文档生成 CFG 并求解，在 exports 按模块出口登记成员与导入，复用模块规则、guard operands、flow conditions、type narrowing 和 inference，以 receiver operands 保留接收者线索，调用解析只运行 calls |
+| [JavaScript、TypeScript、TSX](../../internal/frontend/ecmascript/adapter.go) | 使用[共享模块规则](../../internal/compiler/analysis/module/passes.go)和显式导出规则。在 object operands 保留对象操作数，在 inference 共用一个 SDK Program。准备调用时补齐 reaching definitions 和 receiver operands，调用解析运行 calls、arguments、dispatch |
 
 当成员接收者的实际来源取决于写入顺序时，ECMAScript 的 `inference` 可提前请求相关文件的[到达定义](analysis.md#到达定义)。
-普通 checker 缩窄只依赖 SDK 项目。已求解的文件在同一张语义图内复用 CFG 和到达定义，
+普通 checker 缩窄只依赖 SDK 项目。已求解的文件在同一张语义图内复用函数摘要和到达定义，[释放 CFG](../resource.md#控制流图的生命周期)，
 `FlowSteps` 和证据预算只结算一次。[阶段测试](../../internal/frontend/ecmascript/adapter_test.go)核对两种执行顺序的结果和预算。
 
 适配器用 `extension.Pipeline.Calls` 声明一组有序的 [CallOperation](../../internal/ir/call_plan.go)。
@@ -252,8 +252,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | declarations | Document 和声明事实 | 实体身份、声明组、声明来源及导入导出项 |
 | organization | 语言和模块上下文 | Package、Module 等组织实体及根 |
 | structure | 声明、组织根 | 名称空间、词法嵌套、直接成员索引 |
-| control flow | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 基本块、分支与汇合、名称读写、类型测试操作数和可达的返回表达式 |
-| reaching definitions | 基本块、控制流边和有序的读写 | 各读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、可达基本块和唯一的闭包创建位置 |
+| reaching definitions | [StructuredFlow](analysis.md#结构化控制流) 中的执行体、读写、分支、异常处理和跳转 | 读取位置和模块出口的定义集合（含[稳定闭包捕获](analysis.md#闭包捕获)）、可能未赋值的路径、函数摘要和路径条件所需的 CFG |
 | module targets | 导入说明符、解析上下文和本轮材料 | Python 和 JS/TS/TSX 的候选文档及 gitlink 边界 |
 | exports | 直接成员、导入导出项、已定位的模块、模块出口定义 | 每种语言登记的公开名称、局部声明与转导出规则 |
 | link exports | 全部语言的导出规则 | 以文档和公开名称为键的导出表，区分导航、类型、值及类型查询 |

@@ -22,11 +22,10 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		switch step.name {
-		case "control flow":
-			if len(c.Flow["app.py"].Blocks) == 0 || len(x.Reaching) != 0 {
-				t.Fatal("expected only control flow")
-			}
 		case "reaching definitions":
+			if len(c.GuardFlows) != 0 {
+				t.Fatal("unguarded control flow retained after solving")
+			}
 			rd := x.Reaching["app.py"]
 			if len(c.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Names) != 0 {
 				t.Fatal("linked names before definitions")
@@ -79,8 +78,8 @@ func TestTypeScriptFlowStages(t *testing.T) {
 				}
 			case "inference":
 				steps = c.Values.Steps
-				if steps == 0 || len(c.Flow) != 0 || len(c.Index.Reaching) != 0 || len(c.Calls) != 0 {
-					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.Flow, c.Index.Reaching, c.Calls)
+				if steps == 0 || len(c.GuardFlows) != 0 || len(c.Index.Reaching) != 0 || len(c.Calls) != 0 {
+					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.GuardFlows, c.Index.Reaching, c.Calls)
 				}
 				checkSourceMember(t, c, "app.ts", method(outer).Start, "lib.ts", "Event", "send")
 				typ := c.Values.Read(ir.ExpressionKey{Path: "app.ts", Span: outer})
@@ -88,19 +87,18 @@ func TestTypeScriptFlowStages(t *testing.T) {
 				if len(typ) != 1 || typ[0].Symbol.Anchor != owner || c.Selections[method(outer)].Receiver.Symbol.Anchor != owner || c.Selections[method(inner)].HasResult() {
 					t.Fatalf("crossed receiver identities: %v %+v", typ, c.Selections)
 				}
-			case "classify applications", "control flow", "reaching definitions":
+			case "classify applications", "reaching definitions":
 				if sites := c.Calls["app.ts"]; len(sites) != 2 || len(sites[0].Targets) != 0 || len(sites[1].Targets) != 0 {
 					t.Fatalf("%s prematurely resolved calls %+v", step.name, sites)
 				}
 				if step.name == "classify applications" {
-					if len(c.Flow) != 0 || len(c.Index.Reaching) != 0 {
+					if len(c.GuardFlows) != 0 || len(c.Index.Reaching) != 0 {
 						t.Fatal("unexpected early control flow")
 					}
-				} else if step.name == "control flow" {
-					if len(c.Flow["app.ts"].Blocks) == 0 || len(c.Index.Reaching) != 0 {
-						t.Fatal("expected control flow before reaching definitions")
-					}
 				} else {
+					if len(c.GuardFlows) != 0 {
+						t.Fatal("retained CFG after computing reaching definitions")
+					}
 					uses := c.Index.Reaching["app.ts"].Uses
 					if uses[inner].MayBeUnbound || uses[outer].MayBeUnbound || !slices.Equal(uses[inner].Sites, []ir.Span{variable}) || !slices.Equal(uses[outer].Sites, []ir.Span{param}) {
 						t.Fatalf("wrong definitions %v", uses)
@@ -125,7 +123,7 @@ func TestTypeScriptFlowStages(t *testing.T) {
 			}
 			stages = append(stages, step.name)
 		}
-		if !slices.Equal(stages, []string{"names", "inference", "classify applications", "control flow", "reaching definitions", "calls"}) {
+		if !slices.Equal(stages, []string{"names", "inference", "classify applications", "reaching definitions", "calls"}) {
 			t.Fatal(stages)
 		}
 	}

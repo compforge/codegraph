@@ -9,75 +9,116 @@ import (
 
 type definitionState map[ir.FlowVariable]ir.DefinitionSet
 
+// DefinitionPass solves one document at a time. Languages may supply
+// call effects and refine the resulting accesses before solving.
+type DefinitionPass struct {
+	Effect CallEffect
+	Refine func(context.Context, *ir.Graph, string, []ir.BasicBlock) error
+}
+
+func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	return DefinitionPass{}.Run(ctx, g, paths, limit)
+}
+
+// +spec=The reaching result, including an empty result, is the completion
+// marker. A CFG is temporary unless guard binding still needs its edges.
+// +link=component://docs/resource.md#控制流图的生命周期
+func (pass DefinitionPass) Run(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, ready := g.Index.Reaching[path]; ready {
+			continue
+		}
+		if len(g.Scope.Files[path].StructuredFlow) == 0 {
+			continue
+		}
+		cfg, summaries, err := lower(ctx, g, path, pass.Effect)
+		if err != nil {
+			return err
+		}
+		if pass.Refine != nil {
+			if err := pass.Refine(ctx, g, path, cfg.Blocks); err != nil {
+				return err
+			}
+		}
+		if err := solveDefinitions(ctx, g, path, cfg, limit); err != nil {
+			return err
+		}
+		if summaries != nil {
+			g.FunctionSummaries[path] = summaries
+		}
+		if cfg.HasGuards() {
+			g.GuardFlows[path] = cfg
+		}
+	}
+	return ctx.Err()
+}
+
 // +spec=A store replaces all earlier definitions of the name. At a join take
 // the union of definitions from continuing paths, including absent values.
 // +link=component://docs/compiler/README.md
 // +case=component://tests/semantics/python_import_bindings_test.go
-func FindReachingDefinitions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	for _, path := range paths {
-		if _, ready := g.Index.Reaching[path]; ready {
-			continue
-		}
-		flow := g.Flow[path]
-		if len(flow.Blocks) == 0 {
-			continue
-		}
-		exposed, err := exposedReads(g, flow)
-		if err != nil {
-			return err
-		}
-		inputs, err := solveForward(ctx, g, flow, forwardAnalysis[definitionState]{
-			transfer: func(s definitionState, b ir.BasicBlock) { s.apply(b, exposed, nil) },
-			join:     definitionState.join,
-		})
-		if err != nil {
-			return err
-		}
-		result := ir.ReachingDefinitions{Uses: make(map[ir.Span]ir.DefinitionSet)}
-		remaining := g.Remaining(limit)
-		proofs := 0
-		for at, state := range inputs {
-			if state == nil {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			state.apply(flow.Blocks[at], nil, func(a ir.FlowAccess, defs ir.DefinitionSet) {
-				if a.Snapshot {
-					if result.Snapshots == nil {
-						result.Snapshots = make(map[ir.FlowAccess]ir.DefinitionSet)
-					}
-					result.Snapshots[a] = defs
-				} else {
-					result.Uses[a.Span] = defs
-				}
-			})
-			if at == flow.Exit {
-				result.Exit = make(map[string]ir.DefinitionSet)
-				for variable, defs := range state {
-					if variable.Scope == 0 && variable.Receiver.End == 0 {
-						result.Exit[variable.Name] = defs
-					}
-				}
-			}
-		}
-		for _, defs := range result.Uses {
-			proofs += len(defs.Sites)
-			if proofs > remaining {
-				return ir.ErrEvidenceLimit
-			}
-		}
-		for _, defs := range result.Snapshots {
-			proofs += len(defs.Sites)
-			if proofs > remaining {
-				return ir.ErrEvidenceLimit
-			}
-		}
-		result.NoNormalExit = result.Exit == nil
-		g.RecordReaching(path, result, proofs)
+func solveDefinitions(ctx context.Context, g *ir.Graph, path string, flow ir.ControlFlow, limit int) error {
+	exposed, err := exposedReads(g, flow)
+	if err != nil {
+		return err
 	}
-	return ctx.Err()
+	inputs, err := solveForward(ctx, g, flow, forwardAnalysis[definitionState]{
+		transfer: func(s definitionState, b ir.BasicBlock) { s.apply(b, exposed, nil) },
+		join:     definitionState.join,
+	})
+	if err != nil {
+		return err
+	}
+	result := ir.ReachingDefinitions{Uses: make(map[ir.Span]ir.DefinitionSet)}
+	remaining := g.Remaining(limit)
+	proofs := 0
+	for at, state := range inputs {
+		if state == nil {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		state.apply(flow.Blocks[at], nil, func(a ir.FlowAccess, defs ir.DefinitionSet) {
+			if a.Snapshot {
+				if result.Snapshots == nil {
+					result.Snapshots = make(map[ir.FlowAccess]ir.DefinitionSet)
+				}
+				result.Snapshots[a] = defs
+			} else {
+				result.Uses[a.Span] = defs
+			}
+		})
+		if at == flow.Exit {
+			result.Exit = make(map[string]ir.DefinitionSet)
+			for variable, defs := range state {
+				if variable.Scope == 0 && variable.Receiver.End == 0 {
+					result.Exit[variable.Name] = defs
+				}
+			}
+		}
+	}
+	for _, defs := range result.Uses {
+		proofs += len(defs.Sites)
+		if proofs > remaining {
+			return ir.ErrEvidenceLimit
+		}
+	}
+	for _, defs := range result.Snapshots {
+		proofs += len(defs.Sites)
+		if proofs > remaining {
+			return ir.ErrEvidenceLimit
+		}
+	}
+	result.NoNormalExit = result.Exit == nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.RecordReaching(path, result, proofs)
+	return nil
 }
 
 // +spec=Only upward-exposed reads need incoming definitions. A load
