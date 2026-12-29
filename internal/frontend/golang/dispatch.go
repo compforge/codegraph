@@ -31,7 +31,7 @@ func (c *checker) projectFields(ctx context.Context, g *ir.Graph, f Facts, ns *N
 			refs = goNamedTypeRefs(f, typeShape(obj.Shape), g.Scope.Files, ns)
 		}
 		if len(refs) == 1 {
-			g.CallInputs.Checked.LiteralTypes[site] = refs[0]
+			g.Resolution.Inputs.Checked.LiteralTypes[site] = refs[0]
 		}
 	}
 	for _, expr := range f.Values.Values {
@@ -57,7 +57,7 @@ func (c *checker) projectFields(ctx context.Context, g *ir.Graph, f Facts, ns *N
 			callable = functionField(g.Scope.Files[field.Path], typeShape(decl.Extension), g.Scope.Files, ns)
 		}
 		if callable {
-			g.CallInputs.Checked.CallableFields[at] = field
+			g.Resolution.Inputs.Checked.CallableFields[at] = field
 		}
 	}
 	return ctx.Err()

@@ -27,7 +27,7 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 				t.Fatal("unguarded control flow retained after solving")
 			}
 			rd := x.Reaching["app.py"]
-			if len(c.Preparation.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Names) != 0 {
+			if len(c.Preparation.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Resolution.Names) != 0 {
 				t.Fatal("linked names before definitions")
 			}
 			if !slices.Equal(rd.Uses[inside].Sites, []ir.Span{second}) || !slices.Equal(rd.Uses[after].Sites, []ir.Span{first, second}) || !slices.Equal(rd.Exit["x"].Sites, rd.Uses[after].Sites) {
@@ -35,7 +35,7 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 			}
 		case "names":
 			for span, n := range map[ir.Span]int{inside: 1, after: 2} {
-				if got := c.Names[ir.SourceLocation{Path: "app.py", Span: span}].Targets; len(got) != n {
+				if got := c.Resolution.Names[ir.SourceLocation{Path: "app.py", Span: span}].Targets; len(got) != n {
 					t.Errorf("name %v: %v, want %d", span, got, n)
 				}
 			}
@@ -73,8 +73,8 @@ func TestTypeScriptFlowStages(t *testing.T) {
 			case "type narrowing":
 				t.Fatal("unexpected second narrowing pass")
 			case "names":
-				if c.Names[at(inner)].ValueSite != at(variable) || c.Names[at(outer)].ValueSite != at(param) {
-					t.Fatalf("lexical identities: %v", c.Names)
+				if c.Resolution.Names[at(inner)].ValueSite != at(variable) || c.Resolution.Names[at(outer)].ValueSite != at(param) {
+					t.Fatalf("lexical identities: %v", c.Resolution.Names)
 				}
 			case "inference":
 				steps = c.Values.Steps

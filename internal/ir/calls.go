@@ -41,7 +41,7 @@ type CallSite struct {
 
 // CalleeAt exposes the name binding before applications are classified.
 func (g *Graph) CalleeAt(path string, at Span) *ReferenceBinding {
-	if i, ok := g.callees[SourceLocation{Path: path, Span: at}]; ok {
+	if i, ok := g.Resolution.callees[SourceLocation{Path: path, Span: at}]; ok {
 		return &g.Bindings[i]
 	}
 	return nil
@@ -99,10 +99,10 @@ func (g *Graph) BindArgument(param SourceLocation, b ArgumentBinding, limit int)
 	if g.Remaining(limit) < 1 {
 		return ErrEvidenceLimit
 	}
-	if g.ParameterInputs == nil {
-		g.ParameterInputs = make(map[SourceLocation][]ArgumentBinding)
+	if g.Resolution.ParameterInputs == nil {
+		g.Resolution.ParameterInputs = make(map[SourceLocation][]ArgumentBinding)
 	}
-	g.ParameterInputs[param] = append(g.ParameterInputs[param], b)
+	g.Resolution.ParameterInputs[param] = append(g.Resolution.ParameterInputs[param], b)
 	g.proofs++
 	return nil
 }

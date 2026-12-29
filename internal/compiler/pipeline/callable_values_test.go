@@ -32,7 +32,7 @@ func TestModuleCallableDispatch(t *testing.T) {
 					if err := step.run(t.Context()); err != nil {
 						t.Fatal(step.name, err)
 					}
-					if len(c.Callables) != 0 {
+					if len(c.Resolution.Callables) != 0 {
 						t.Fatal("unexpected intermediate callable", step.name)
 					}
 					if step.name != "calls" {
@@ -83,7 +83,7 @@ export class Row{save(){}}`
 		}
 		switch step.name {
 		case "inference":
-			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+			if len(c.Calls) != 0 || len(c.Resolution.Callables) != 0 {
 				t.Fatal("premature call binding")
 			}
 			checkSourceMember(t, c, "app.ts", site("load").Start, "model.ts", "Service", "load")
@@ -238,7 +238,7 @@ func TestGoLiteralCallableBinding(t *testing.T) {
 		}
 		for use, literal := range map[string]string{"alias": "func(){work()}", "func(){alias()}": "func(){alias()}"} {
 			i, ok := f.Values.FunctionLiterals[span(literal)]
-			b := c.Callables[ir.SourceLocation{Path: f.Path, Span: span(use)}]
+			b := c.Resolution.Callables[ir.SourceLocation{Path: f.Path, Span: span(use)}]
 			if !ok || len(b.Targets) != 1 || b.Targets[0].Ref != ir.DeclarationRef(f.Path, i) || f.Declarations[i].Span != span(literal) || b.Basis != "callable_binding" {
 				t.Fatalf("use %q bound to %+v, want %q", use, b, literal)
 			}

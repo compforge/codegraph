@@ -46,7 +46,7 @@ type InterfaceSlot struct {
 func (in *CheckedCallInputs) Validate(ctx context.Context, g *Graph) error {
 	x := g.Index
 	decl := func(r Ref) bool { return r.IsDeclaration() && x.validRef(r) }
-	for _, plan := range g.CallInputs.Plans {
+	for _, plan := range g.Resolution.Inputs.Plans {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

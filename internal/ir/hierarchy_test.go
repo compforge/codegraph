@@ -27,7 +27,7 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	m := g.Hierarchy
+	m := g.Resolution.Hierarchy
 	lookup := func(roots []BindingTarget) []MethodTarget {
 		t.Helper()
 		got, err := m.Lookup(context.Background(), roots, "run", func(Ref) bool { return true }, 10)
@@ -60,10 +60,10 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Index.Add(Edge{Source: method, Target: contract, Kind: "implements", Confidence: Constrained})
-	for range g.Hierarchy.Clauses(method) {
+	for range g.Resolution.Hierarchy.Clauses(method) {
 		t.Fatal("derived contract became a type clause")
 	}
-	found, err := g.Hierarchy.LookupMember(t.Context(), []BindingTarget{{class, Exact}}, "send", func(Ref) bool { return true }, 10)
+	found, err := g.Resolution.Hierarchy.LookupMember(t.Context(), []BindingTarget{{class, Exact}}, "send", func(Ref) bool { return true }, 10)
 	if err != nil || len(found) != 0 {
 		t.Fatalf("implements exposed an inherited member: %v %v", found, err)
 	}
@@ -97,11 +97,11 @@ func TestGenericBasePath(t *testing.T) {
 				t.Fatal(err)
 			}
 			budget := NewValueGraph(1)
-			if got, err := g.Hierarchy.BasePath(t.Context(), child, base, budget.Charge); err == nil || got != nil {
+			if got, err := g.Resolution.Hierarchy.BasePath(t.Context(), child, base, budget.Charge); err == nil || got != nil {
 				t.Fatal(got, err)
 			}
 			budget = NewValueGraph(8)
-			got, err := g.Hierarchy.BasePath(t.Context(), child, base, budget.Charge)
+			got, err := g.Resolution.Hierarchy.BasePath(t.Context(), child, base, budget.Charge)
 			var want []Edge
 			if tc.unique {
 				want = []Edge{g.Index.Edges[1], g.Index.Edges[0]}

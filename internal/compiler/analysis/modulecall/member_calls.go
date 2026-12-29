@@ -118,7 +118,7 @@ func (r *Resolver) memberChanged(path string, site Span) bool {
 	if len(members) == 1 && r.graph.Scope.Files[members[0].Path].Declarations[members[0].Declaration].Accessor != "" {
 		return false
 	}
-	if r.graph.CallInputs.Modules.Objects[path].Order[v.MemberRoots[site]] != nil && v.Literals[v.MemberRoots[site]].Fields[expr.Name].Value.End == 0 {
+	if r.graph.Resolution.Inputs.Modules.Objects[path].Order[v.MemberRoots[site]] != nil && v.Literals[v.MemberRoots[site]].Fields[expr.Name].Value.End == 0 {
 		return true
 	}
 	if r.Replaced(ir.SourceLocation{Path: path, Span: site}, expr) {

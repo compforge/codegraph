@@ -102,7 +102,7 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 | [`ir.Graph`](../../internal/ir/graph.go) | 本轮 BuildScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
 | [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
-| [`ir.CallInputs`](../../internal/ir/call_plan.go) | 编译单元的调用操作序列、检查器证据与模块操作数 | 可以跨检查点，完成分析后释放 |
+| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后释放 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | `ir.View` | 本轮语义索引的只读视图，供[位置查询](../backend/README.md#按源码位置查询)、Selection 和 Emission 共享 | 同一份分析结果可以按不同准入策略重复使用 |
@@ -116,10 +116,10 @@ Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引�
 构建只使用从中提取的控制流。O0 还可提前放开结构化控制流和值流。共享提取缓存和增量 Builder 仍保留完整的单文件事实。
 
 准备结束时，直接求解与写入检查点共用一份精简过的文件表。两者都保留声明和引用序号，放开词法表、
-结构化控制流和类型推导语法。普通 `Build` 发布时借用只读结果表，关系去重和到达定义等工作索引到此结束。
+结构化控制流和类型推导语法。调用解析退出时，`Graph.Resolution` 同时放开本轮文件表中的值流和索引中的到达定义。
+后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。普通 `Build` 发布时借用只读结果表。
 `Compile` 和 `ResumeSemanticIR` 返回的 `SemanticIR` 可以长期持有。它们与分析结果共享不可变的源码、
-实体、边和证据，按原序号保留发布与导航所需的语法字段。词法作用域、语言扩展、值流、
-到达定义和建图时的去重索引随本轮编译结束释放。Builder 仍可独立缓存单文件事实用于补料。
+实体、边和证据，按原序号保留发布与导航所需的语法字段。建图时的关系去重索引随本轮编译结束释放。Builder 仍可独立缓存单文件事实用于补料。
 
 以 [`item.save()`](../compiler/README.md#追踪一次方法调用) 为例，只有调用方时就能记录调用位置。
 补入 `model.ts` 后，同一位置可以绑定到 `Session.save`。位置没有改变，目标和证据随本轮材料变化。
@@ -297,7 +297,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 [`ModuleItems`](../../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
 模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
-`ir.Graph.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
+`ir.Graph.Resolution.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](../frontend/README.md#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
 普通函数调用复用名称绑定结果。即使未提取到词法父级，也不能据此推断名称在顶层可见。
 未知局部绑定仍需阻止同名回退，未证明的动态行为以局部缺口表达。
@@ -331,7 +331,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ExpressionKey](../../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [FunctionSummary](../compiler/analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
 | [CallOperand 与 DirectCall](../../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](../compiler/pipeline.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
-| [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.ParameterInputs` 按入口定义索引本轮调用。 |
+| [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.Resolution.ParameterInputs` 按入口定义索引本轮调用。 |
 | [CallbackSource](../../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](../compiler/analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
 | [InterfaceDispatch](../../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](../compiler/analysis.md#接口实参分派) 之间有效。 |
 | [Value](../../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
@@ -350,7 +350,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ValueFlow](../../internal/ir/expressions.go) | `WriteSources` 记录文件内写入到右值的映射。`Graph.ValueSources` 结合本轮到达定义，按读取位置取得[局部值流](../compiler/analysis.md#局部值流)来源。 |
 | [DefinitionSet](../../internal/ir/reaching.go) | 按文件内的源码范围标识可能到达的写入，另行记录是否有路径未赋值。 |
 | [NameBinding](../../internal/ir/bindings.go) | `Targets` 保存导航所需的候选声明，`ValueSite` 记录本次求值可以依赖的定义位置。类型专用导入不提供值。 |
-| [CallableBinding](../../internal/ir/bindings.go) | 记录[函数值来源](../compiler/analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Callables`。模块语言在调用分类后按需提供给共享解析器。 |
+| [CallableBinding](../../internal/ir/bindings.go) | 记录[函数值来源](../compiler/analysis.md#函数值绑定)的目标和依据。Go 在结果推导前将其按调用位置写入 `Graph.Resolution.Callables`。模块语言在调用分类后按需提供给共享解析器。 |
 | [TypeQuery](../../internal/ir/expressions.go) | 在类型位置查询值声明。函数查询以 `SymbolID` 保留声明身份，[回调推导](../compiler/analysis.md#上下文类型)按位置读取其 `Signature`。 |
 | [TypeParameter](../../internal/ir/values.go) | 声明位置与槽位共同标识类型形参。类型替换由 `TypeMapper` 表示。 |
 | [TypeDefault](../compiler/analysis.md#泛型默认实参) | `TypeParameter.DefaultKey()` 用声明位置和槽位构造 `TypeDefault` 求值键。`Substitution.Defaults` 用 `DefaultRange` 限定可读取的默认实参区间。 |

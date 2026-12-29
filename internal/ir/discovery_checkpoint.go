@@ -53,7 +53,9 @@ type referenceRecord struct {
 // +spec=Never serialize the adapter, lexical indexes or callee pointers.
 // +link=component://docs/ir/README.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
-	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.ParameterInputs) != 0 || len(g.InterfaceDispatch.Arguments) != 0 || len(g.InterfaceDispatch.Calls) != 0 {
+	dispatch := &g.Resolution.InterfaceDispatch
+	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.Resolution.ParameterInputs) != 0 ||
+		len(dispatch.Arguments) != 0 || len(dispatch.Calls) != 0 {
 		return fmt.Errorf("expected graph before call resolution")
 	}
 	if err := encodeGraph(ctx, enc, g.View()); err != nil {
@@ -78,7 +80,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			return fmt.Errorf("%s: missing dependency inputs", path)
 		}
 		d := fileInputRecord{
-			Values: f.Values, Functions: g.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
+			Values: f.Values, Functions: g.Resolution.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
 			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
@@ -231,7 +233,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	f.Values = d.Values
 	g.Scope.Files[f.Path] = f
 	if d.Functions != nil {
-		g.FunctionSummaries[f.Path] = d.Functions
+		g.Resolution.FunctionSummaries[f.Path] = d.Functions
 	}
 	g.Index.Reaching[f.Path] = d.Reaching
 	for at, r := range d.Selections {

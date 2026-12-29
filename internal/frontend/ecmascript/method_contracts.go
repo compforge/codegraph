@@ -44,12 +44,12 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 				continue
 			}
 			source := ir.DeclarationRef(path, i)
-			for _, parent := range g.Hierarchy.Clauses(owner) {
+			for _, parent := range g.Resolution.Hierarchy.Clauses(owner) {
 				if parent.Source == parent.Target || parent.Kind == pkg.Extends && index.Entities[parent.Target].Kind != pkg.Class {
 					continue
 				}
 				root := ir.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
-				targets, err := g.Hierarchy.Lookup(ctx, []ir.BindingTarget{root}, d.Name, func(ir.Ref) bool { return true }, limit-len(candidates))
+				targets, err := g.Resolution.Hierarchy.Lookup(ctx, []ir.BindingTarget{root}, d.Name, func(ir.Ref) bool { return true }, limit-len(candidates))
 				if err != nil {
 					return nil, err
 				}

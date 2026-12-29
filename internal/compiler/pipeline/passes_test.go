@@ -76,14 +76,14 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			if got := c.Calls["api.go"][0].Targets; len(got) != 1 || got[0].Target.Path != "api.go" {
 				t.Fatalf("direct targets: %v", got)
 			}
-			if len(c.InterfaceDispatch.Arguments) != 0 {
+			if len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
 				t.Fatal("arguments inferred before their pass")
 			}
 		case "arguments":
-			if len(c.InterfaceDispatch.Arguments) != 1 {
-				t.Fatalf("arguments: %v", c.InterfaceDispatch.Arguments)
+			if len(c.Resolution.InterfaceDispatch.Arguments) != 1 {
+				t.Fatalf("arguments: %v", c.Resolution.InterfaceDispatch.Arguments)
 			}
-			a := c.InterfaceDispatch.Arguments[0]
+			a := c.Resolution.InterfaceDispatch.Arguments[0]
 			injection = a.Site
 			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Entities[a.ParameterType].Name != "Sink" || c.Index.Entities[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
@@ -259,7 +259,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			}
 		case "imports":
 			b := c.Index.BoundImports[ir.ImportItemRef("app.js", 0, 0)]
-			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Names) != 0 {
+			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || len(c.Resolution.Names) != 0 {
 				t.Fatalf("expected bound item before name resolution: %+v", b)
 			}
 		}
@@ -381,7 +381,7 @@ func TestFactorySelectionAndSignature(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Names[site("Factory")]
+			b := c.Resolution.Names[site("Factory")]
 			if len(b.Targets) != 1 || b.Targets[0].Ref != factory || len(c.Selections) != 0 || len(c.Preparation.Signatures) != 0 {
 				t.Fatalf("factory binding: %+v", b)
 			}
@@ -441,7 +441,7 @@ func TestGoSignatureResultSlot(t *testing.T) {
 				t.Fatalf("function: %+v", b)
 			}
 			load = b.Targets[0].Ref
-			binding := c.Names[ir.SourceLocation{Path: "app.go", Span: site("Load")}]
+			binding := c.Resolution.Names[ir.SourceLocation{Path: "app.go", Span: site("Load")}]
 			if len(binding.Targets) != 1 || binding.Targets[0].Ref != load {
 				t.Fatalf("callable: %+v", binding)
 			}
@@ -796,12 +796,12 @@ func TestCallableBeforeResultSelection(t *testing.T) {
 		}
 		switch step.name {
 		case "names":
-			b := c.Names[load]
-			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Callables) != 0 {
+			b := c.Resolution.Names[load]
+			if b.ValueSite.Path != "app.ts" || b.ValueSite.Start != strings.Index(src, "load") || len(c.Resolution.Callables) != 0 {
 				t.Fatalf("local binding: %+v", b)
 			}
 		case "inference":
-			if len(c.Calls) != 0 || len(c.Callables) != 0 {
+			if len(c.Calls) != 0 || len(c.Resolution.Callables) != 0 {
 				t.Fatal("eager call binding")
 			}
 			checkSourceMember(t, c, "app.ts", site("save").Start, "model.ts", "Item", "save")
@@ -843,7 +843,7 @@ export function unused() { return new Item() }`
 		}
 		switch step.name {
 		case "reaching definitions":
-			summary := c.FunctionSummaries["factory.ts"][load]
+			summary := c.Resolution.FunctionSummaries["factory.ts"][load]
 			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)
 			}
@@ -994,7 +994,7 @@ export function use() { remote.run(); api.client.run() }`
 		}
 		if step.name == "names" {
 			for _, at := range uses {
-				if source := c.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
+				if source := c.Resolution.Names[at].ValueSite; source.Path != decl.Path || source.Span != decl.Span {
 					t.Fatalf("value source of %+v: %+v", at, source)
 				}
 			}

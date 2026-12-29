@@ -29,7 +29,7 @@ export function run(item: Item, draft: Draft) { id(item).save(); id(draft).save(
 		}
 		for _, tc := range []struct{ call, owner string }{{"id(item)", "Item"}, {"id(draft)", "Draft"}} {
 			start := strings.Index(src, tc.call)
-			targets := c.Names[ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + 2}}].Targets
+			targets := c.Resolution.Names[ir.SourceLocation{Path: "app.ts", Span: ir.Span{Start: start, End: start + 2}}].Targets
 			if len(targets) != 1 || targets[0].Path != "api.ts" {
 				t.Fatalf("expected imported callee for %s, got %+v", tc.call, targets)
 			}
@@ -503,12 +503,12 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 		}
 		switch step.name {
 		case "arguments":
-			args := c.InterfaceDispatch.Arguments
+			args := c.Resolution.InterfaceDispatch.Arguments
 			if len(args) != 2 || args[0].Slot != 0 || args[1].Slot != 1 || c.Index.Entities[args[1].Callee].Name != "Pair" {
 				t.Fatal(args)
 			}
 			injection = args[1].Site
-			receivers := c.InterfaceDispatch.Calls["api.go"]
+			receivers := c.Resolution.InterfaceDispatch.Calls["api.go"]
 			if len(receivers) != 1 || len(receivers[0].Receivers) != 1 ||
 				args[0].ParameterInstance == 0 || args[0].ParameterInstance != args[1].ParameterInstance ||
 				args[0].OpenParameterType == 0 || args[0].OpenParameterType != args[1].OpenParameterType ||
@@ -525,7 +525,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			}
 		case "interface dispatch":
 			calls := c.Calls["api.go"]
-			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 0 || c.InterfaceDispatch.Arguments != nil || c.InterfaceDispatch.Calls != nil {
+			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 0 || c.Resolution.InterfaceDispatch.Arguments != nil || c.Resolution.InterfaceDispatch.Calls != nil {
 				t.Fatal(calls)
 			}
 		case "callback dispatch":
@@ -568,7 +568,7 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 		}
 		switch step.name {
 		case "arguments":
-			args := c.InterfaceDispatch.Arguments
+			args := c.Resolution.InterfaceDispatch.Arguments
 			if len(args) != 3 || len(args[0].Methods) != 1 || len(args[1].Methods) != 1 || len(args[2].Methods) != 1 {
 				t.Fatal(args)
 			}
@@ -576,7 +576,7 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 				t.Fatal(args)
 			}
 			injection = args[0].Site
-			calls := c.InterfaceDispatch.Calls["api.go"]
+			calls := c.Resolution.InterfaceDispatch.Calls["api.go"]
 			if len(calls) != 1 || calls[0].CallIndex != 0 || c.Calls["api.go"][0].Ordinal != 1 || len(calls[0].Receivers) != 1 || calls[0].Receivers[0].Instance != args[0].ParameterInstance {
 				t.Fatal(calls, c.Calls["api.go"])
 			}
@@ -628,7 +628,7 @@ func Boot(){ Accept[int](Worker{}, Run); Accept[string](Worker{}, Run); Accept[b
 		if left := c.Remaining(c.limits.Evidence - c.Index.EvidenceCount); left != 3 {
 			t.Fatalf("remaining evidence = %d, want 3", left)
 		}
-		if len(c.InterfaceDispatch.Arguments) != 0 {
+		if len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
 			t.Fatal("published a partial interface projection")
 		}
 		return

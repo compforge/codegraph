@@ -30,7 +30,7 @@ func (v *valueResolver) lookupMembers(t ir.Type, name string) ([]ir.MethodTarget
 		return nil, nil
 	}
 	roots := []bindingTarget{{Ref: t.Symbol.Anchor, Confidence: t.Confidence}}
-	return v.graph.Hierarchy.LookupMember(v.ctx, roots, name, func(r Ref) bool {
+	return v.graph.Resolution.Hierarchy.LookupMember(v.ctx, roots, name, func(r Ref) bool {
 		f := v.files[r.Path]
 		d := f.Declarations[r.Declaration]
 		if enum {
