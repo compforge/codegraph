@@ -1,6 +1,7 @@
 package modulecall
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -28,5 +29,42 @@ func TestClassChangeSelectionBudget(t *testing.T) {
 	var got *ir.LimitError
 	if !errors.As(err, &got) || *got != want {
 		t.Fatalf("got %v, want %v", err, &want)
+	}
+}
+
+// +case=Only a complete index is reusable. Rebuilding it consumes work again.
+// +link=component://docs/resource.md#计算与释放契约
+func TestWriteIndexLifetime(t *testing.T) {
+	root, site := Span{End: 1}, Span{Start: 2, End: 3}
+	v := &ir.ValueFlow{
+		MemberWrites: map[Span]ir.MemberStore{site: {}},
+		MemberRoots:  map[Span]Span{site: root},
+		Values:       map[Span]ir.ValueExpr{site: {Name: "save"}},
+	}
+	g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{"a": {Values: v}}), ir.Limits{FlowSteps: 2})
+	w := NewWriteIndex(g, []string{"a"})
+	key := mutation{ir.SourceLocation{Path: "a", Span: root}, "save"}
+	for i := 1; i <= 2; i++ {
+		if err := w.Analyze(t.Context()); err != nil || !w.Resolver.local[key] {
+			t.Fatal("missing write", err)
+		}
+		first := w.Resolver
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := w.Analyze(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if err := w.Analyze(t.Context()); err != nil || w.Resolver != first || g.FlowSteps != i {
+			t.Fatal("did not reuse index", err, g.FlowSteps)
+		}
+		w.Release()
+		w.Release()
+		if w.Resolver != nil {
+			t.Fatal("retained resolver after release")
+		}
+	}
+	var limit *ir.LimitError
+	if err := w.Analyze(t.Context()); !errors.As(err, &limit) || w.Resolver != nil {
+		t.Fatal("published partial write index", err)
 	}
 }

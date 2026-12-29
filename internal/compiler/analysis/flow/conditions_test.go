@@ -35,7 +35,7 @@ func TestFlowConditions(t *testing.T) {
 				cancel()
 			}
 			g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: tc.budget})
-			g.GuardFlows["app"] = cfg
+			g.Preparation.GuardFlows["app"] = cfg
 			err := FindConditions(ctx, g, []string{"app"}, tc.limit)
 			if _, ok := tc.want.(*ir.LimitError); ok {
 				var limit *ir.LimitError
@@ -45,7 +45,7 @@ func TestFlowConditions(t *testing.T) {
 			} else if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v want %v", err, tc.want)
 			}
-			cond := g.Conditions["app"]
+			cond := g.Preparation.Conditions["app"]
 			if tc.want != nil {
 				if cond != nil || g.ProofCount() != 0 {
 					t.Fatal("published partial conditions")
@@ -134,12 +134,12 @@ func TestGuardedEntries(t *testing.T) {
 	cfg.Access(yes, x, site, ir.LoadName)
 	addPlain()
 	g := ir.NewGraph(ir.BuildScope{}, ir.Limits{FlowSteps: 20})
-	g.GuardFlows["app"] = cfg
+	g.Preparation.GuardFlows["app"] = cfg
 	if err := FindConditions(t.Context(), g, []string{"app"}, 10); err != nil {
 		t.Fatal(err)
 	}
-	conditions := g.Conditions["app"][site]
-	if len(conditions) != 1 || conditions[0].Target != guard.Target || !conditions[0].Positive || len(cfg.Entries) != 3 || g.GuardFlows["app"].Blocks != nil {
-		t.Fatal(conditions, g.GuardFlows["app"].Entries)
+	conditions := g.Preparation.Conditions["app"][site]
+	if len(conditions) != 1 || conditions[0].Target != guard.Target || !conditions[0].Positive || len(cfg.Entries) != 3 || g.Preparation.GuardFlows["app"].Blocks != nil {
+		t.Fatal(conditions, g.Preparation.GuardFlows["app"].Entries)
 	}
 }

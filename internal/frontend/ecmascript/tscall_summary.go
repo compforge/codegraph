@@ -149,7 +149,7 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, compon
 					if err := g.Values.Charge(1); err != nil {
 						return project, err
 					}
-					batch.BindGlobal(site.Path, site.Span.Start, site.Span.End, name)
+					batch.Queries.BindGlobal(site.Path, site.Span.Start, site.Span.End, name)
 				}
 			} else {
 				m.WriteString("export {" + slot + " as " + quotedName(name) + "};\n")
@@ -193,10 +193,10 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, compon
 		}
 		project.Files[file] = m.String()
 		if m.hasSignatures {
-			if batch.SignatureFiles == nil {
-				batch.SignatureFiles = map[string]bool{}
+			if batch.Queries.SignatureFiles == nil {
+				batch.Queries.SignatureFiles = map[string]bool{}
 			}
-			batch.SignatureFiles["/node_modules/"+file] = true
+			batch.Queries.SignatureFiles["/node_modules/"+file] = true
 		}
 		if len(m.ids) > 0 {
 			if batch.SummaryTypes == nil {
@@ -209,16 +209,16 @@ func declarationProject(ctx context.Context, g *ir.Graph, paths []string, compon
 			batch.SummaryTypes["/node_modules/"+file] = names
 		}
 		if len(m.projected) > 0 {
-			if batch.ReceiverSlots == nil {
-				batch.ReceiverSlots = map[string]map[int]bool{}
+			if batch.Queries.ReceiverSlots == nil {
+				batch.Queries.ReceiverSlots = map[string]map[int]bool{}
 			}
-			batch.ReceiverSlots["/node_modules/"+file] = m.projected
+			batch.Queries.ReceiverSlots["/node_modules/"+file] = m.projected
 		}
 		if spec == "" {
 			project.Roots = append(project.Roots, file)
 		} else {
 			for _, use := range uses[spec] {
-				batch.BindSummary(use.Path, use.Span.End, spec, file)
+				batch.Queries.BindSummary(use.Path, use.Span.End, spec, file)
 			}
 		}
 	}

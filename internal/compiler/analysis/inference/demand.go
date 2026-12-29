@@ -24,19 +24,19 @@ func PlanMemberReads(ctx context.Context, g *ir.Graph, paths []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(g.MemberUses[path]) == 0 {
+		if len(g.Preparation.MemberUses[path]) == 0 {
 			continue
 		}
 		f := g.Scope.Files[path]
-		g.MemberUses[path] = slices.DeleteFunc(g.MemberUses[path], func(i int) bool {
+		g.Preparation.MemberUses[path] = slices.DeleteFunc(g.Preparation.MemberUses[path], func(i int) bool {
 			r := f.References[i]
 			if r.UseKind() != ir.NameUse || r.Name == "" || docs.MayCross(path, r.Name) {
 				return false
 			}
-			if g.OmittedMemberReads[path] == nil {
-				g.OmittedMemberReads[path] = make(map[int]bool)
+			if g.Preparation.OmittedMemberReads[path] == nil {
+				g.Preparation.OmittedMemberReads[path] = make(map[int]bool)
 			}
-			g.OmittedMemberReads[path][i] = true
+			g.Preparation.OmittedMemberReads[path][i] = true
 			return true
 		})
 	}

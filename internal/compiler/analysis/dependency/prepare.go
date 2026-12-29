@@ -49,7 +49,7 @@ func PrepareDiscovery(ctx context.Context, g *ir.Graph) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if g.OmittedMemberReads[path][i] {
+			if g.Preparation.OmittedMemberReads[path][i] {
 				continue
 			}
 			target, local := f.Local(r)

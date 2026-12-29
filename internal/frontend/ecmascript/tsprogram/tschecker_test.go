@@ -141,13 +141,13 @@ function run(flag:boolean, page:Page) {
 	exhausted := errors.New("exhausted")
 	for _, limit := range []int{4, 64} {
 		steps := 0
-		batch := Batch{Charge: func(n int) error {
+		batch := Batch{Queries: Queries{Charge: func(n int) error {
 			steps += n
 			if steps > limit {
 				return exhausted
 			}
 			return nil
-		}}
+		}}}
 		got, err := (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, &batch)
 		if limit == 4 {
 			if !errors.Is(err, exhausted) || len(got) != 0 || steps != limit+1 {
@@ -192,13 +192,13 @@ func TestTSCheckerBatch(t *testing.T) {
 			}
 			steps := 0
 			exhausted := errors.New("exhausted")
-			batch := Batch{Projections: map[pkg.MemberSite][]Projection{site: tc.values}, Charge: func(n int) error {
+			batch := Batch{Projections: map[pkg.MemberSite][]Projection{site: tc.values}, Queries: Queries{Charge: func(n int) error {
 				steps += n
 				if tc.limit != 0 && steps > tc.limit {
 					return exhausted
 				}
 				return nil
-			}}
+			}}}
 			got, err := (Project{}).Receivers(t.Context(), project, []pkg.MemberSite{site}, &batch)
 			if (tc.limit != 0 && !errors.Is(err, exhausted)) || tc.limit == 0 && err != nil || len(got) > 0 {
 				t.Fatalf("unexpected default result %v, %v", got, err)

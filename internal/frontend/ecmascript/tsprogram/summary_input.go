@@ -169,7 +169,7 @@ func (b *Batch) projectedProperty(c *checker.Checker, n *ast.Node, expr *Express
 		return nil
 	}
 	f := ast.GetSourceFileOfNode(d)
-	if !b.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
+	if !b.Queries.ReceiverSlots[f.FileName().AsString()][scanner.GetTokenPosOfNode(d, f, false)] {
 		return nil
 	}
 	if err := b.charge(); err != nil {

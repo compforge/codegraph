@@ -1,6 +1,8 @@
 package ecmascript
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +76,43 @@ func TestTSFlowUpdate(t *testing.T) {
 	sites := g.ValueSources(ir.SourceLocation{Path: path, Span: Span{Start: start, End: start + 1}})
 	if len(sites) != 2 || src[sites[0].Start:sites[0].End] != "a" || src[sites[1].Start:sites[1].End] != "b" {
 		t.Fatalf("loop operands %v", sites)
+	}
+}
+
+// +case=Setter indexing can fail after write analysis succeeds. Retrying
+// the request must report the exhausted budget again, never a cache hit.
+// +link=component://docs/resource.md#计算与释放契约
+func TestReceiverAnalysisLifetime(t *testing.T) {
+	syntax := &valueSyntax{calls: []Span{{End: 1}, {Start: 2, End: 3}}}
+	v := &ir.ValueFlow{Syntax: syntax}
+	scope := ir.NewBuildScope(map[string]ir.Facts{"a.ts": {Values: v}})
+	flowFor := func(budget int) *receiverFlow {
+		return &receiverFlow{graph: ir.NewGraph(scope, ir.Limits{FlowSteps: budget}), path: "a.ts", syntax: syntax, values: v, ctx: t.Context()}
+	}
+	p := flowFor(1)
+	for range 2 {
+		var limit *ir.LimitError
+		if err := p.Analyze(t.Context()); !errors.As(err, &limit) || p.writes != nil || p.setters != nil || p.uncertain != nil {
+			t.Fatal("incomplete setter analysis", err)
+		}
+	}
+	p = flowFor(0)
+	for i := 1; i <= 2; i++ {
+		if err := p.Analyze(t.Context()); err != nil || p.writes == nil || p.setters == nil {
+			t.Fatal("missing analysis", err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := p.Analyze(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if err := p.Analyze(t.Context()); err != nil || p.graph.FlowSteps != i*len(syntax.calls) {
+			t.Fatal("unexpected work", err, p.graph.FlowSteps)
+		}
+		p.Release()
+		p.Release()
+		if p.writes != nil || p.setters != nil || p.uncertain != nil || p.fallback != nil {
+			t.Fatal("retained receiver data")
+		}
 	}
 }

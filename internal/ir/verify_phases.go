@@ -81,7 +81,7 @@ func (g *Graph) VerifyBindings(ctx context.Context) error {
 	if err := g.Index.verifySelections(ctx, g.Selections, false); err != nil {
 		return err
 	}
-	return g.Index.verifySelections(ctx, g.PropertyReferences, true)
+	return g.Index.verifySelections(ctx, g.Preparation.PropertyReferences, true)
 }
 
 func (x *Index) verifySelections(ctx context.Context, table map[SourceLocation]Selection, declarationOnly bool) error {

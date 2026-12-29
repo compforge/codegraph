@@ -130,7 +130,7 @@ func TestVerifyMemberEvidence(t *testing.T) {
 	at := SourceLocation{Path: "types.ts"}
 	declaration := Selection{Known: true, Members: []MethodTarget{{BindingTarget: BindingTarget{Ref: DeclarationRef(at.Path, 0), Confidence: Exact}}}}
 	blocked := Selection{Known: true}
-	g.PropertyReferences = map[SourceLocation]Selection{at: declaration}
+	g.Preparation.PropertyReferences = map[SourceLocation]Selection{at: declaration}
 	g.Selections[at] = blocked
 	if err := g.VerifyBindings(t.Context()); err != nil {
 		t.Fatal(err)
@@ -143,12 +143,12 @@ func TestVerifyMemberEvidence(t *testing.T) {
 		"dispatch":   projected,
 		"incomplete": {Known: true, Parts: []Selection{declaration, blocked}},
 	} {
-		g.PropertyReferences[at] = invalid
+		g.Preparation.PropertyReferences[at] = invalid
 		if err := g.VerifyBindings(t.Context()); err == nil || !strings.Contains(err.Error(), "declaration-only") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	g.PropertyReferences[at] = declaration
+	g.Preparation.PropertyReferences[at] = declaration
 	g.Selections[at] = projected
 	if err := g.VerifyBindings(t.Context()); err != nil {
 		t.Fatal(err)

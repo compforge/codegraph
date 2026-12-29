@@ -134,7 +134,7 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[Ref]string{base: "tool", mid: "tool", child: "tool"}
-	if !reflect.DeepEqual(g.DeclarationBases, want) {
-		t.Fatalf("bases = %v, want %v", g.DeclarationBases, want)
+	if !reflect.DeepEqual(g.Preparation.DeclarationBases, want) {
+		t.Fatalf("bases = %v, want %v", g.Preparation.DeclarationBases, want)
 	}
 }

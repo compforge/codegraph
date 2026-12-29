@@ -35,7 +35,7 @@ func TestMemberQueries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			g := ir.NewGraph(ir.NewBuildScope(map[string]ir.Facts{path: f}), ir.Limits{})
 			g.Plan.DemandDriven = tc.demand
-			g.MemberUses[path] = []int{0, 1, 2}
+			g.Preparation.MemberUses[path] = []int{0, 1, 2}
 			var names []string
 			run := QueryMembers(extension.MemberResolver{
 				NeedsOperands: func(pkg.Component) bool { return tc.operands },
@@ -56,8 +56,8 @@ func TestMemberQueries(t *testing.T) {
 			if err := run(t.Context(), g, []string{path}, 12); err != nil {
 				t.Fatal(err)
 			}
-			if !slices.Equal(names, tc.want) || g.OmittedMemberReads[path][0] != tc.demand {
-				t.Fatalf("requested %v, omitted %v", names, g.OmittedMemberReads)
+			if !slices.Equal(names, tc.want) || g.Preparation.OmittedMemberReads[path][0] != tc.demand {
+				t.Fatalf("requested %v, omitted %v", names, g.Preparation.OmittedMemberReads)
 			}
 		})
 	}
@@ -75,7 +75,7 @@ func TestMemberQueryScope(t *testing.T) {
 	scope.Resolution.Components = map[string]pkg.Component{"a": {Root: "a"}, "b": {Root: "b"}}
 	g := ir.NewGraph(scope, ir.Limits{})
 	for _, path := range paths {
-		g.MemberUses[path] = []int{0}
+		g.Preparation.MemberUses[path] = []int{0}
 	}
 	g.Selections[ir.SourceLocation{Path: paths[0], Span: token}] = ir.Selection{Known: true}
 	g.Values.Record(ir.ExpressionKey{Path: paths[1], Span: recv}, ir.Value{Types: ir.TypeSet{{Intrinsic: ir.Unknown}}})

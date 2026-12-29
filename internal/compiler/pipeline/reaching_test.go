@@ -23,11 +23,11 @@ func TestReachingDefinitionsBeforeLinking(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
-			if len(c.GuardFlows) != 0 {
+			if len(c.Preparation.GuardFlows) != 0 {
 				t.Fatal("unguarded control flow retained after solving")
 			}
 			rd := x.Reaching["app.py"]
-			if len(c.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Names) != 0 {
+			if len(c.Preparation.ExportRules) != 0 || len(x.BoundImports) != 0 || len(c.Names) != 0 {
 				t.Fatal("linked names before definitions")
 			}
 			if !slices.Equal(rd.Uses[inside].Sites, []ir.Span{second}) || !slices.Equal(rd.Uses[after].Sites, []ir.Span{first, second}) || !slices.Equal(rd.Exit["x"].Sites, rd.Uses[after].Sites) {
@@ -78,8 +78,8 @@ func TestTypeScriptFlowStages(t *testing.T) {
 				}
 			case "inference":
 				steps = c.Values.Steps
-				if steps == 0 || len(c.GuardFlows) != 0 || len(c.Index.Reaching) != 0 || len(c.Calls) != 0 {
-					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.GuardFlows, c.Index.Reaching, c.Calls)
+				if steps == 0 || len(c.Preparation.GuardFlows) != 0 || len(c.Index.Reaching) != 0 || len(c.Calls) != 0 {
+					t.Fatalf("inference steps=%d flow=%v reaching=%v calls=%v", steps, c.Preparation.GuardFlows, c.Index.Reaching, c.Calls)
 				}
 				checkSourceMember(t, c, "app.ts", method(outer).Start, "lib.ts", "Event", "send")
 				typ := c.Values.Read(ir.ExpressionKey{Path: "app.ts", Span: outer})
@@ -92,11 +92,11 @@ func TestTypeScriptFlowStages(t *testing.T) {
 					t.Fatalf("%s prematurely resolved calls %+v", step.name, sites)
 				}
 				if step.name == "classify applications" {
-					if len(c.GuardFlows) != 0 || len(c.Index.Reaching) != 0 {
+					if len(c.Preparation.GuardFlows) != 0 || len(c.Index.Reaching) != 0 {
 						t.Fatal("unexpected early control flow")
 					}
 				} else {
-					if len(c.GuardFlows) != 0 {
+					if len(c.Preparation.GuardFlows) != 0 {
 						t.Fatal("retained CFG after computing reaching definitions")
 					}
 					uses := c.Index.Reaching["app.ts"].Uses

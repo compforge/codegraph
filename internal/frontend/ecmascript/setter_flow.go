@@ -65,7 +65,7 @@ func (p *receiverFlow) indexSetters() error {
 				continue
 			}
 		}
-		possible, err := p.Candidates(fn)
+		possible, err := p.writes.Resolver.Candidates(fn)
 		if err != nil {
 			return err
 		}

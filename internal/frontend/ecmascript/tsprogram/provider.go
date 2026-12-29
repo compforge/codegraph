@@ -109,8 +109,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 	var sourceRoots []string
 	var summaries summaryImports
 	if batch != nil {
-		summaries = batch.summaries
-		sourceRoots = batch.SourceRoots
+		summaries = batch.Queries.summaries
+		sourceRoots = batch.Queries.SourceRoots
 	}
 	program, err := p.program(ctx, project, sourceRoots, summaries)
 	if err != nil {
@@ -129,7 +129,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 		files[site.Path] = true
 	}
 	if batch != nil {
-		for at := range batch.Names {
+		for at := range batch.Queries.Names {
 			files[at.Path] = true
 		}
 	}
@@ -176,7 +176,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 	}
 	out := map[pkg.MemberSite]pkg.ReceiverType{}
 	origins := receiverOrigins{
-		signatureFiles:    batch.SignatureFiles,
+		signatureFiles:    batch.Queries.SignatureFiles,
 		copies:            map[*ast.Node]receiverOrigin{},
 		results:           map[*ast.Node]pkg.Location{},
 		dependencyResults: map[*ast.Node]bool{},
@@ -202,9 +202,9 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			if ctx.Err() != nil {
 				return true
 			}
-			if len(batch.Names) > 0 && ast.IsIdentifier(n) {
+			if len(batch.Queries.Names) > 0 && ast.IsIdentifier(n) {
 				at := pkg.Location{Path: path, StartByte: scanner.GetTokenPosOfNode(n, sf, false), EndByte: n.End()}
-				if use, ok := batch.Names[at]; ok && dependencyName(c, n, use.Space) &&
+				if use, ok := batch.Queries.Names[at]; ok && dependencyName(c, n, use.Space) &&
 					(!use.Callee || dependencyInvocation(c, n)) {
 					batch.ExternalNames = append(batch.ExternalNames, use.Binding)
 				}
@@ -285,7 +285,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 					if typ, ok := batch.receiverType(ctx, program, c, site, recv, name, origins, t); ok {
 						checked = append(checked, match)
 						out[site] = typ
-					} else if len(batch.ExternalImports) != 0 && t != nil && t.Flags()&checker.TypeFlagsAny != 0 {
+					} else if len(batch.Queries.ExternalImports) != 0 && t != nil && t.Flags()&checker.TypeFlagsAny != 0 {
 						unmatched[site] = true
 						checked = append(checked, match)
 					} else if absent, missingErr := batch.missingMember(c, site, recv, name); missingErr != nil {

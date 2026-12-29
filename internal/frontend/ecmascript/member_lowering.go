@@ -25,11 +25,11 @@ type memberLowering struct {
 func (l *memberLowering) apply(ctx context.Context, g *ir.Graph, query extension.MemberQuery, methods []methodCandidate) error {
 	batch, results := l.batch, l.results
 	sites := query.Sites
-	if len(batch.DynamicReceivers) > 0 && g.DynamicReceivers == nil {
-		g.DynamicReceivers = make(map[ir.SourceLocation]bool)
+	if len(batch.DynamicReceivers) > 0 && g.Preparation.DynamicReceivers == nil {
+		g.Preparation.DynamicReceivers = make(map[ir.SourceLocation]bool)
 	}
 	for _, site := range batch.DynamicReceivers {
-		g.DynamicReceivers[ir.SourceLocation{Path: site.Path, Span: ir.Span{Start: site.StartByte, End: site.EndByte}}] = true
+		g.Preparation.DynamicReceivers[ir.SourceLocation{Path: site.Path, Span: ir.Span{Start: site.StartByte, End: site.EndByte}}] = true
 	}
 	for _, i := range batch.ExternalNames {
 		g.Bindings[i].Origin = pkg.OriginExternal
@@ -68,10 +68,10 @@ func (l *memberLowering) apply(ctx context.Context, g *ir.Graph, query extension
 }
 
 func recordPropertyReference(g *ir.Graph, at ir.SourceLocation, sel ir.Selection) {
-	if g.PropertyReferences == nil {
-		g.PropertyReferences = make(map[ir.SourceLocation]ir.Selection)
+	if g.Preparation.PropertyReferences == nil {
+		g.Preparation.PropertyReferences = make(map[ir.SourceLocation]ir.Selection)
 	}
-	g.PropertyReferences[at] = sel
+	g.Preparation.PropertyReferences[at] = sel
 }
 
 func (l *memberLowering) lowerSite(ctx context.Context, g *ir.Graph, s pkg.MemberSite, projected bool) error {

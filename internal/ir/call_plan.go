@@ -10,6 +10,10 @@ type CallInputs struct {
 	Modules ModuleCallInputs
 }
 
+func (in *CallInputs) Release() {
+	*in = CallInputs{}
+}
+
 type CallPlan struct {
 	Name       string
 	Paths      []string

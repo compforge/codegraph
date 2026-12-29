@@ -9,7 +9,7 @@ import (
 func (c *checker) references(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	for _, path := range paths {
 		f := g.Scope.Files[path]
-		for _, i := range g.MemberUses[path] {
+		for _, i := range g.Preparation.MemberUses[path] {
 			if err := ctx.Err(); err != nil {
 				return err
 			}

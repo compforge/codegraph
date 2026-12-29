@@ -1,6 +1,8 @@
 // Package ir defines the facts, identities and derived relations of one compilation.
 package ir
 
+import "github.com/compforge/codegraph/pkg/resource"
+
 // Result contains the semantic facts exposed through View. It can be
 // verified and loaded without creating any compiler working state.
 // +link=component://docs/ir/README.md#事实的生命周期
@@ -33,13 +35,19 @@ type Preparation struct {
 	PropertyReferences map[SourceLocation]Selection
 }
 
+var _ resource.Resource = (*Preparation)(nil)
+
+func (p *Preparation) Release() {
+	*p = Preparation{}
+}
+
 // Graph is the working IR for one build. Binding, classification and
 // dispatch add facts to it before projection creates the public graph.
 // +spec=Only detached file facts survive a rebuild. No partial graph is published.
 // +link=component://docs/compiler/README.md
 type Graph struct {
 	Result
-	Preparation
+	Preparation Preparation
 	// FunctionSummaries are keyed by document and declaration or callback span.
 	// Dispatch needs reachable return operands, but no control-flow blocks.
 	FunctionSummaries map[string]map[Span]FunctionSummary
@@ -89,10 +97,10 @@ func NewGraph(scope BuildScope, limits Limits) *Graph {
 // resumed builds. Discard inference caches without resetting work counters.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishPreparation() {
-	for _, reads := range g.OmittedMemberReads {
+	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
 	}
-	g.Preparation = Preparation{}
+	g.Preparation.Release()
 	g.Values.known = nil
 	g.Scope.Resolution = ResolutionContext{}
 	g.Index.Resolution = ResolutionContext{}

@@ -22,9 +22,9 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 	if err != nil {
 		return err
 	}
-	batch := tsprogram.Batch{Charge: g.Values.Charge, SourceRoots: paths}
+	batch := tsprogram.Batch{Queries: tsprogram.Queries{Charge: g.Values.Charge, SourceRoots: paths}}
 	if component.TypeScriptProvider == nil && component.TypeScriptLibrary != nil {
-		batch.Names = make(map[pkg.Location]tsprogram.NameUse)
+		batch.Queries.Names = make(map[pkg.Location]tsprogram.NameUse)
 		for i, b := range g.Bindings {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -41,13 +41,13 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 				continue
 			}
 			at := pkg.Location{Path: b.Path, StartByte: ref.Start, EndByte: ref.End}
-			batch.Names[at] = tsprogram.NameUse{Binding: i, Space: ref.Space(), Callee: ref.UseKind() == ir.CallTargetUse}
+			batch.Queries.Names[at] = tsprogram.NameUse{Binding: i, Space: ref.Space(), Callee: ref.UseKind() == ir.CallTargetUse}
 		}
 	}
-	if len(sites)+len(methods)+len(batch.Names) == 0 {
+	if len(sites)+len(methods)+len(batch.Queries.Names) == 0 {
 		return nil
 	}
-	if err := g.Values.Charge(len(sites) + len(methods) + len(batch.Names)); err != nil {
+	if err := g.Values.Charge(len(sites) + len(methods) + len(batch.Queries.Names)); err != nil {
 		return err
 	}
 	operands := make(receiverOperands)
@@ -61,7 +61,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 	if provider != nil {
 		results, err = provider(ctx, project, queries)
 	} else {
-		batch.ExternalImports = map[pkg.Location]bool{}
+		batch.Queries.ExternalImports = map[pkg.Location]bool{}
 		for _, path := range sources {
 			f := g.Scope.Files[path]
 			external := g.Scope.Resolution.External[path]
@@ -70,7 +70,7 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 			}
 			for i, imp := range f.Imports {
 				if external.Import(i) {
-					batch.ExternalImports[pkg.Location{Path: path, StartByte: imp.Start, EndByte: imp.End}] = true
+					batch.Queries.ExternalImports[pkg.Location{Path: path, StartByte: imp.Start, EndByte: imp.End}] = true
 				}
 			}
 		}
@@ -100,11 +100,11 @@ func componentMembers(ctx context.Context, g *ir.Graph, query extension.MemberQu
 		}
 		results, err = sdk.Receivers(ctx, project, queries, &batch)
 	}
+	// Only detached answers and projection inputs are read during lowering.
+	batch.Queries.Release()
 	if err != nil {
 		return err
 	}
-	// Only detached answers and projection inputs are read during lowering.
-	batch.ReleaseQueries()
 	lowering := memberLowering{
 		operands: operands, batch: &batch, results: results,
 		lookup:      memberLookup(g, rules.MemberLookup(ctx, g, limit)),
@@ -140,7 +140,7 @@ func receiverProject(g *ir.Graph, sources []string, component pkg.Component, bat
 				} else if component.TypeScriptProvider == nil && imp.Form != ir.FormDynamic && !strings.HasPrefix(imp.Path, ".") &&
 					!strings.HasPrefix(imp.Path, "/") && !strings.ContainsAny(imp.Path, "*:\\") && g.Scope.Files[target].Path != "" {
 					// An explicit bare import constrains just this occurrence.
-					batch.BindImport(path, imp.End, imp.Path, "/src/"+target)
+					batch.Queries.BindImport(path, imp.End, imp.Path, "/src/"+target)
 				}
 			}
 			if prev, seen := targets[imp.Path]; seen && prev != target {

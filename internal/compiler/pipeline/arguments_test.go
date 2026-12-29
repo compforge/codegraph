@@ -76,7 +76,7 @@ export function keep<T extends Entity, U extends T, V extends Entity>(x: U): U {
 		if !selected.Known || len(selected.Members) != 1 || selected.Members[0].Ref.Path != "model.ts" || selected.Receiver.Confidence != ir.Constrained {
 			t.Fatalf("selection: %+v", selected)
 		}
-		for ref, sig := range c.Signatures {
+		for ref, sig := range c.Preparation.Signatures {
 			if ref.Path == "api.ts" && len(sig.Parameters) == 1 && sig.Parameters[0].Parameter == u && len(sig.Results) == 1 && sig.Results[0].Parameter == u {
 				return
 			}
@@ -117,18 +117,18 @@ export function handle<T extends Row>(input: T) {}`,
 		case "signatures":
 			t.Fatal("unexpected eager signature pass")
 		case "names":
-			if _, ok := c.Values.Lookup(expected); ok || len(c.Signatures) != 0 || len(c.Calls) != 0 {
+			if _, ok := c.Values.Lookup(expected); ok || len(c.Preparation.Signatures) != 0 || len(c.Calls) != 0 {
 				t.Fatal("premature query evaluation")
 			}
 		case "inference":
-			for ref, sig := range c.Signatures {
+			for ref, sig := range c.Preparation.Signatures {
 				if ref.Path == "api.ts" && c.Scope.Files[ref.Path].Declarations[ref.Declaration].Name == "visit" {
 					target := sig.Parameter(0).Symbol.Anchor
 					if target.Path != "model.ts" || !target.IsDeclaration() || c.Scope.Files[target.Path].Declarations[target.Declaration].Name != "handle" {
 						t.Fatalf("signature target: %+v", target)
 					}
 					queried = target
-					parameter = c.Signatures[target].Parameter(0)
+					parameter = c.Preparation.Signatures[target].Parameter(0)
 				}
 			}
 			if parameter.Parameter.Owner.Path != "model.ts" {
