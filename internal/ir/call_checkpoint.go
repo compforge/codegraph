@@ -51,7 +51,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 		}
 	}
 	g.Resolution = CallResolution{
-		index:             x,
+		documents:         x.documentIndex,
 		Inputs:            r.CallInputs,
 		Hierarchy:         &TypeHierarchy{index: x, clauses: r.Clauses},
 		Names:             r.Names,

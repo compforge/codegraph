@@ -1,6 +1,6 @@
 # Backend · 从语义事实生成图
 
-[图后端](../../internal/backend)通过 `ir.PublicationView` 读取本轮[语义索引](../ir/README.md#共享索引)，生成带源码证据的节点、关系和诊断。
+[图后端](../../internal/backend)通过 `ir.EmitIndex` 读取本轮[语义索引](../ir/README.md#共享索引)，生成带源码证据的节点、关系和诊断。
 [语义分析](../compiler/analysis.md#依赖发现与细化)已经确定直接依赖和导航记录。同一份分析结果可以按不同发布策略重复投影。
 
 | 专题 | 核心问题 |

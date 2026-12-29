@@ -16,7 +16,7 @@ Document → Frontend → ir.Facts
                 │                 ↕ 本轮 Extension
                 │            Frontend 的语言规则和 SDK
                 ↓
-            ir.Result → ir.PublicationView → Backend → Symbol → Document → Directory
+            ir.Result → ir.EmitIndex → Backend → Symbol → Document → Directory
 ```
 
 ## 分析深度与资源

@@ -14,7 +14,11 @@ type Symbol struct {
 }
 
 func (x *Index) SymbolOf(r Ref) Symbol {
-	if group := x.groups[r]; group != nil {
+	return symbolOf(x.groups, r)
+}
+
+func symbolOf(groups map[Ref]*Symbol, r Ref) Symbol {
+	if group := groups[r]; group != nil {
 		return *group
 	}
 	return Symbol{ID: SymbolID{Anchor: r}, Declarations: []Ref{r}}

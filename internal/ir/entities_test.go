@@ -48,10 +48,14 @@ func TestDeclarationLocality(t *testing.T) {
 	if err := x.AddSources(t.Context(), []string{f.Path}); err != nil {
 		t.Fatal(err)
 	}
+	index, err := (&Result{Index: x}).EmitIndex(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, tc := range cases {
 		ref := DeclarationRef(f.Path, i)
 		entity := x.Entities[ref]
-		owner, ok := x.InitializerOwner(ref)
+		owner, ok := index.InitializerOwner(ref)
 		if entity.Local != tc.local || entity.Callable != (tc.callable || i == 0) || ok != (tc.owner >= 0) || ok && owner != DeclarationRef(f.Path, tc.owner) {
 			t.Errorf("%s local=%v callable=%v owner=%v found=%v", tc.name, entity.Local, entity.Callable, owner, ok)
 		}

@@ -110,7 +110,7 @@ func (g *Graph) FinishPreparation() {
 		g.Resolution.Release()
 		return
 	}
-	g.Resolution.index = g.Index
+	g.Resolution.documents = g.Index.documentIndex
 }
 
 // RecordRelations installs a language pass's structural facts in the shared index.

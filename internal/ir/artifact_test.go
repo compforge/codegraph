@@ -29,7 +29,10 @@ func TestArtifactIdentity(t *testing.T) {
 		g.Uses[path] = append(g.Uses[path], u)
 	}
 	g.Index.Files[path] = f
-	want := g.View()
+	want, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var buf bytes.Buffer
 	if err := want.Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)
@@ -81,7 +84,11 @@ func TestArtifactInvalidReferences(t *testing.T) {
 			g.Index.Occurrences = make(map[string][]Occurrence)
 			g.Index.Occurrences["types.ts"] = []Occurrence{{UseSite: g.Uses["types.ts"][0].UseSite, Kind: pkg.UsesType}}
 			var buf bytes.Buffer
-			if err := g.View().Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
+			v, err := g.View(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := v.Encode(t.Context(), gob.NewEncoder(&buf)); err != nil {
 				t.Fatal(err)
 			}
 			var d graphRecord

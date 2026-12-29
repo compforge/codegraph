@@ -167,7 +167,10 @@ func TestHeritageIdentity(t *testing.T) {
 	if len(g.Gaps) != 2 || len(g.ResolutionCounts()) != 0 || g.Index.Occurrences != nil {
 		t.Fatal(g.Gaps, g.ResolutionCounts(), g.Index.Occurrences)
 	}
-	v := g.View()
+	v, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	uses := slices.Collect(v.Uses(f.Path))
 	if len(uses) != 3 || uses[1].Status != pkg.StatusAmbiguous || len(uses[1].Bindings) != 2 {
 		t.Fatal(uses)

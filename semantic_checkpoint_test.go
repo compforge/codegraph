@@ -166,7 +166,7 @@ func decodeDiscovery(t *testing.T, data []byte) (checkpointHeader, *ir.Graph) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Metadata.checkInput(ctx, reader, g.View()); err != nil {
+	if err := h.Metadata.checkInput(ctx, reader, g.Index); err != nil {
 		t.Fatal(err)
 	}
 	return h, g
@@ -204,7 +204,11 @@ func TestCheckpointRefinement(t *testing.T) {
 				t.Fatalf("%s roles %v, want remote=%v and Item=type", level, seen, want)
 			}
 		}
-		check(g.View(), 0)
+		v, err := g.View(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(v, 0)
 		s, err := ResumeSemanticIR(t.Context(), bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)

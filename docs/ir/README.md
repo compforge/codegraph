@@ -105,8 +105,8 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后释放 |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
-| `ir.PublicationView` | Selection 和 Emission 共用的文件、实体、边和导航记录 | 直接构图时借用到发布完成 |
-| `ir.View` | 发布视图以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
+| [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
+| `ir.View` | `EmitIndex` 以及[位置查询](../backend/README.md#按源码位置查询)和序列化所需的声明组、绑定、使用记录和诊断 | 随 `SemanticIR` 保留，可按不同准入策略重复发布 |
 | [公共 Graph](../backend/graph.md) | 已发布的节点、关系、证据和三层索引 | 每次成功构建独立发布，后续构建保留旧结果 |
 
 同一份单文件事实可以同时参与不同快照。例如一个快照把 `lib.Run()` 识别为仓外调用，
@@ -118,7 +118,9 @@ Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引�
 
 准备结束时，直接求解与写入检查点共用一份精简过的文件表。两者都保留声明和引用序号，放开词法表、
 结构化控制流和类型推导语法。调用解析退出时，`Graph.Resolution` 同时放开本轮文件表中的值流和索引中的到达定义。
-后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。普通 `Build` 发布时借用只读结果表。
+后续 Pass 读取已求解的调用目标和引用绑定，分析计数继续累计。`Build` 和 `Compile` 都从 `Result` 构造 `EmitIndex`。
+`Emit` 指图后端生成节点和关系的任务，`Index` 指按文档路径、实体引用和边序号读取的已求解结果。
+它与持久化格式共用精简的声明和使用位置记录，后端无需回调求解器，也不会通过完整 `Facts` 留住语言扩展。
 `Compile` 和 `ResumeSemanticIR` 返回的 `SemanticIR` 可以长期持有。它们与分析结果共享不可变的源码、
 实体、边和证据，按原序号保留发布与导航所需的语法字段。建图时的关系去重索引随本轮编译结束释放。Builder 仍可独立缓存单文件事实用于补料。
 

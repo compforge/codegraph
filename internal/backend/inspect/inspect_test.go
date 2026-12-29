@@ -23,11 +23,14 @@ func TestAtNestedUses(t *testing.T) {
 		Calls:      []ir.Call{{Name: "π", Span: outer}, {Name: "fn", Span: inner}},
 		References: []ir.Reference{{Name: "fn", Span: name}},
 	}
-	v := (&ir.Result{Index: ir.NewIndex(map[string]ir.Facts{path: f}), Uses: map[string][]ir.Use{path: {
+	v, err := (&ir.Result{Index: ir.NewIndex(map[string]ir.Facts{path: f}), Uses: map[string][]ir.Use{path: {
 		{UseSite: ir.UseSite{Form: pkg.Calls, Owner: -1}},
 		{UseSite: ir.UseSite{Form: pkg.Calls, Ordinal: 1, Owner: -1}},
 		{UseSite: ir.UseSite{Form: ir.CallTargetUse, Owner: -1}},
-	}}}).View()
+	}}}).View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		offset int
 		want   []ir.Span
@@ -70,7 +73,10 @@ func TestAtCoincidentUses(t *testing.T) {
 		}
 		g.Uses[path] = append(g.Uses[path], u)
 	}
-	v := g.View()
+	v, err := g.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		got := inspect.At(v, path, 2)
 		if len(got) != 3 || got[0].Gap == nil || got[0].Gap.Code != "resource_not_loaded" || got[1].Gap == nil || got[1].Gap.Code != "unresolved_resource" || got[2].Gap != nil {

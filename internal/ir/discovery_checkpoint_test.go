@@ -59,8 +59,12 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g := mergedGraph(t)
 			g.Uses = nil
+			v, err := g.View(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
 			graph := graphRecord{
-				Files: []fileRecord{g.View().fileRecord(path)},
+				Files: []fileRecord{v.fileRecord(path)},
 				Edges: g.Index.Edges, Entities: slices.Collect(maps.Values(g.Index.Entities)),
 			}
 			f := &graph.Files[0]

@@ -18,7 +18,7 @@ type CallResolution struct {
 	callees         map[SourceLocation]int
 
 	// Attached only after detaching the file table or decoding a checkpoint.
-	index *Index
+	documents *documentIndex
 }
 
 var _ resource.Resource = (*CallResolution)(nil)
@@ -28,7 +28,7 @@ var _ resource.Resource = (*CallResolution)(nil)
 // extraction facts can still belong to a builder or another compilation.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (r *CallResolution) Release() {
-	if x := r.index; x != nil {
+	if x := r.documents; x != nil {
 		x.Reaching = nil
 		for path, file := range x.Files {
 			if file.Values != nil {

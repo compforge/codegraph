@@ -63,7 +63,7 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 		return err
 	}
 	defer writes.Release()
-	r := writes.Resolver
+	r := writes.Resolver(ctx)
 	for _, m := range members {
 		if err := ctx.Err(); err != nil {
 			return err

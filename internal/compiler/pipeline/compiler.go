@@ -88,6 +88,7 @@ func (c *compilation) run(ctx context.Context, phases []phase) error {
 		if err := c.runPhase(ctx, phase); err != nil {
 			return err
 		}
+		ObserveStage(ctx, phase.name)
 	}
 	return ctx.Err()
 }

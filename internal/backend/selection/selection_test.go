@@ -77,7 +77,11 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 		index.Add(ir.Edge{Source: ir.SyntheticRef(e.Source), Target: ir.SyntheticRef(e.Target), Kind: e.Kind})
 	}
 	// The backend reads the completed edge table.
-	selector := entitySelector{index: (&ir.Result{Index: index}).PublicationView(), selected: core, limit: 100000}
+	emit, err := (&ir.Result{Index: index}).EmitIndex(ctx)
+	if err != nil {
+		return err
+	}
+	selector := entitySelector{index: emit, selected: core, limit: 100000}
 	if err := selector.bridges(ctx); err != nil {
 		return err
 	}
