@@ -213,6 +213,13 @@ func (c *checker) missingEmbedding(t types.Type, seen map[types.Type]bool) bool 
 
 func (c *checker) checkedApplication(pkg *types.Package, info *types.Info, n *ast.CallExpr, diagnostics diagnosticPositions) application {
 	app := application{fun: info.Types[n.Fun], result: info.TypeOf(n)}
+	// +spec=An unavailable operand does not change the explicit destination
+	// of a conversion. Never recover a conversion rejected for a known input.
+	// +link=component://docs/frontend/go.md#标准库签名
+	if app.fun.IsType() && len(n.Args) == 1 && !n.Ellipsis.IsValid() &&
+		!validType(app.result) && !validType(info.TypeOf(n.Args[0])) {
+		app.result = app.fun.Type
+	}
 	app.signature = signatureOf(app.fun.Type)
 	if index, ok := ast.Unparen(n.Fun).(*ast.IndexExpr); ok && !app.fun.IsType() {
 		// Failed inference can leave a generic function without an

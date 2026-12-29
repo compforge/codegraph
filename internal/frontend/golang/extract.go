@@ -10,7 +10,7 @@ import (
 )
 
 func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
-	b := goAssignments(file, fset, f.Imports)
+	b := goAssignments(file, fset)
 	parameters := map[*ast.Object]*ir.TypeParameter{}
 	functions := map[Span]functionSyntax{}
 	var calls []*ast.CallExpr
