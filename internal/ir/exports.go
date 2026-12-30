@@ -39,13 +39,14 @@ type ExportRule struct {
 }
 
 // ExportTable shares a solved export with all its importers. Relinking an
-// affected document replaces its entries, including any derived target sets.
+// affected key replaces its entry, including any derived target sets.
 type ExportTable map[ExportKey]*ExportBinding
 
 // ExportBinding preserves navigation independently of terminal lookup.
 // Type queries can inspect values across type-only boundaries. Runtime
 // value uses require at least one unrestricted route to the declaration.
 type ExportBinding struct {
+	Proofs   int // distinct facts before projection into overlapping lookup spaces
 	Boundary ExportBoundary
 	External []ExternalSymbol
 	BindingTargets
@@ -101,11 +102,11 @@ func (x *Index) ImportTargets(b *ExportBinding, confidence Confidence) *BindingT
 }
 
 // ExportSolution borrows the last successful pass's immutable rules and
-// bindings. Proof counts preserve the evidence budget for reused documents.
+// bindings. Reusing the whole table charges the original proof count.
 type ExportSolution struct {
 	Rules    []ExportRule
 	Bindings ExportTable
-	Proofs   map[string]int
+	Proofs   int
 }
 
 func (g *Graph) AddExport(rule ExportRule, limit int) error {

@@ -27,7 +27,7 @@ func namedImport(path string) ir.Facts {
 func TestIncrementalImportTargets(t *testing.T) {
 	key := ir.ExportKey{Path: "api.ts", Name: "run"}
 	api := ir.ExportRule{Key: key, Declaration: ir.DeclarationRef(key.Path, 0), Space: ir.TypeSpace | ir.ValueSpace}
-	spare := ir.ExportRule{Key: ir.ExportKey{Path: "other.ts", Name: "unused"}, Declaration: ir.DeclarationRef("other.ts", 0), Space: ir.ValueSpace}
+	spare := ir.ExportRule{Key: ir.ExportKey{Path: key.Path, Name: "unused"}, Declaration: ir.DeclarationRef(key.Path, 2), Space: ir.ValueSpace}
 	state := new(ir.ExportSolution)
 	f := namedImport("app.ts")
 	item := ir.ModuleItems(f)[0]
