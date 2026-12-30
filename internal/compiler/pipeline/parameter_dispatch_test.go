@@ -27,12 +27,12 @@ func TestParameterInputs(t *testing.T) {
 		}
 		switch step.name {
 		case "calls":
-			if len(c.Resolution.ParameterInputs) > 0 || c.Calls["api.ts"][0].TargetGap() != ir.MissingTarget {
+			if !c.Resolution.Arguments.Empty() || c.Calls["api.ts"][0].TargetGap() != ir.MissingTarget {
 				t.Fatal("premature dispatch")
 			}
 		case "arguments":
-			inputs := c.Resolution.ParameterInputs[entry]
-			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Callee.Path != "api.ts" || inputs[0].Operand(c.Graph) != actual || len(c.Calls["api.ts"][0].Targets) != 0 {
+			inputs := c.Resolution.Arguments.Lookup(entry)
+			if inputs.Len() != 1 || inputs.At(0).Slot != 1 || inputs.At(0).Callee.Path != "api.ts" || inputs.At(0).Operand(c.Graph) != actual || len(c.Calls["api.ts"][0].Targets) != 0 {
 				t.Fatalf("inputs: %+v", inputs)
 			}
 		case "dispatch":
@@ -128,8 +128,8 @@ func TestGoParameterInputs(t *testing.T) {
 		}
 		switch step.name {
 		case "arguments":
-			inputs := c.Resolution.ParameterInputs[entry]
-			if len(inputs) != 1 || inputs[0].Slot != 1 || inputs[0].Operand(c.Graph) != actual {
+			inputs := c.Resolution.Arguments.Lookup(entry)
+			if inputs.Len() != 1 || inputs.At(0).Slot != 1 || inputs.At(0).Operand(c.Graph) != actual {
 				t.Fatalf("inputs: %+v", inputs)
 			}
 		case "callback dispatch":
@@ -167,11 +167,11 @@ func TestGoFieldInputs(t *testing.T) {
 			}
 			expr := f.Values.Values[call.Span]
 			entry := f.Values.Values[expr.Input].Input
-			inputs := c.Resolution.ParameterInputs[ir.SourceLocation{Path: f.Path, Span: entry}]
-			if expr.Op != ir.MethodResult || len(inputs) != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Nodes[site.Callee.Targets[0].Ref].Name != "Run" {
+			inputs := c.Resolution.Arguments.Lookup(ir.SourceLocation{Path: f.Path, Span: entry})
+			if expr.Op != ir.MethodResult || inputs.Len() != 1 || site.Callee == nil || len(site.Callee.Targets) != 1 || c.Index.Nodes[site.Callee.Targets[0].Ref].Name != "Run" {
 				t.Fatalf("expr %+v inputs %+v callee %+v", expr, inputs, site.Callee)
 			}
-			at := inputs[0].Operand(c.Graph)
+			at := inputs.At(0).Operand(c.Graph)
 			field := f.Values.Literals[at.Span].Fields["Run"]
 			if f.Values.Values[at.Span].Op != ir.ObjectValue || src[field.Value.Start:field.Value.End] != "load" {
 				t.Fatal(at, field)

@@ -109,18 +109,6 @@ type ArgumentBinding struct {
 	Slot   int
 }
 
-func (g *Graph) BindArgument(param SourceLocation, b ArgumentBinding, limit int) error {
-	if g.Remaining(limit) < 1 {
-		return ErrEvidenceLimit
-	}
-	if g.Resolution.ParameterInputs == nil {
-		g.Resolution.ParameterInputs = make(map[SourceLocation][]ArgumentBinding)
-	}
-	g.Resolution.ParameterInputs[param] = append(g.Resolution.ParameterInputs[param], b)
-	g.proofs++
-	return nil
-}
-
 // Operand returns no site when an omitted or spread argument obscures the slot.
 func (b ArgumentBinding) Operand(g *Graph) SourceLocation {
 	v := g.Scope.Files[b.Site.Path].Values

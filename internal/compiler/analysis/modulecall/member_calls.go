@@ -27,7 +27,8 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 	}
 	writes := NewWriteIndex(g, paths)
 	writes.calls = make(map[ir.SourceLocation]ir.Ref)
-	writes.inputs = make(map[ir.SourceLocation][]ir.ArgumentBinding)
+	// Tentative member calls may be invalidated by a write before dispatch.
+	writes.inputs = &ir.ArgumentIndex{}
 	type pending struct {
 		at     ir.SourceLocation
 		site   *ir.CallSite
@@ -43,12 +44,11 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 		}
 		if target, ok := ir.SingleCallee(proofs); ok {
 			writes.calls[at] = target
-			if err := flow.VisitArguments(g, at, target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
-				writes.inputs[entry] = append(writes.inputs[entry], b)
-				return nil
-			}); err != nil {
+			params, err := flow.CallParameters(g, at, target)
+			if err != nil {
 				return false, err
 			}
+			writes.inputs.Add(target, at, params)
 		}
 		if call.Receiver != "" && (!call.Imported || lookup == ir.SelectedMember) && f.Values.Values[at.Span].Op == ir.CallResult {
 			members = append(members, pending{at, site, proofs})

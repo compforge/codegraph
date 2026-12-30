@@ -193,7 +193,7 @@ func (r *Resolver) installations(paths []string) (installations, error) {
 					direct: v.Evaluations[site].Direct,
 				})
 			}
-			if len(r.inputs[root]) != 0 {
+			if r.inputs.Lookup(root).Len() != 0 {
 				if err := r.forwardStore(all, expr.Name, formalPair{root, rhs, store.Setter}); err != nil {
 					return nil, err
 				}
@@ -217,8 +217,8 @@ func (r *Resolver) forwardStore(all installations, key string, seed formalPair) 
 	for len(queue) > 0 {
 		pair := queue[0]
 		queue = queue[1:]
-		args := r.inputs[pair.receiver]
-		if err := r.graph.ChargeFlow(1 + len(args)); err != nil {
+		args := r.inputs.Lookup(pair.receiver)
+		if err := r.graph.ChargeFlow(1 + args.Len()); err != nil {
 			return err
 		}
 		if err := r.ctx.Err(); err != nil {
@@ -226,7 +226,8 @@ func (r *Resolver) forwardStore(all installations, key string, seed formalPair) 
 		}
 		owner := r.graph.Scope.Files[pair.receiver.Path]
 		rhs := owner.Values.Origins[pair.rhs].Root
-		for _, b := range args {
+		for i := range args.Len() {
+			b := args.At(i)
 			arg := r.argument(b, true)
 			if arg.End == 0 {
 				continue
@@ -256,7 +257,7 @@ func (r *Resolver) forwardStore(all installations, key string, seed formalPair) 
 				next.direct = pair.direct && b.Operand(r.graph).End != 0 && event.Direct
 				value := ir.SourceLocation{Path: arg.Path, Span: caller.Origins[next.value.Span].Root}
 				up := formalPair{root, value.Span, next.direct && event.Forwarder}
-				if !seen[up] && len(r.inputs[root]) != 0 && len(r.inputs[value]) != 0 {
+				if !seen[up] && r.inputs.Lookup(root).Len() != 0 && r.inputs.Lookup(value).Len() != 0 {
 					seen[up] = true
 					queue = append(queue, up)
 				}

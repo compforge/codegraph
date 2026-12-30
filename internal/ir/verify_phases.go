@@ -162,22 +162,40 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 			}
 		}
 	}
-	// Missing actuals are legal. Only the formal slot and the call that
-	// selected its declaration are required to exist.
-	for entry, args := range g.Resolution.ParameterInputs {
-		if err := ctx.Err(); err != nil {
-			return err
+	// Verify each call and parameter once. A missing actual remains legal.
+	args := &g.Resolution.Arguments
+	countSlots := 0
+	for target, callers := range args.callers {
+		f := g.Scope.Files[target.Path]
+		if !target.IsDeclaration() || !x.validRef(target) || f.Values == nil || callers.callee != target || len(callers.sites) == 0 {
+			return fmt.Errorf("invalid argument target %v", target)
 		}
-		for _, arg := range args {
-			f := g.Scope.Files[arg.Callee.Path]
-			if !arg.Callee.IsDeclaration() || !x.validRef(arg.Callee) || f.Values == nil || sites[arg.Site] == nil || !Invokes(sites[arg.Site].Targets, arg.Callee) {
-				return fmt.Errorf("invalid argument at %v for %v", arg.Site, entry)
+		for _, at := range callers.sites {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			params := f.Values.ParameterSites[f.Declarations[arg.Callee.Declaration].NameSpan]
-			if arg.Slot < 0 || arg.Slot >= len(params) || entry.Path != arg.Callee.Path || params[arg.Slot] != entry.Span {
-				return fmt.Errorf("invalid argument slot %d for %v", arg.Slot, entry)
+			if sites[at] == nil || !Invokes(sites[at].Targets, target) {
+				return fmt.Errorf("invalid argument at %v for %v", at, target)
 			}
 		}
+		slots := 0
+		for slot, param := range f.Values.ParameterSites[f.Declarations[target.Declaration].NameSpan] {
+			if param.End == 0 {
+				continue
+			}
+			entry := SourceLocation{Path: target.Path, Span: param}
+			if src := args.Lookup(entry); src.callers != callers || src.slot != slot {
+				return fmt.Errorf("invalid argument slot %d for %v", slot, entry)
+			}
+			slots++
+		}
+		if slots != callers.slots {
+			return fmt.Errorf("invalid parameter count for %v", target)
+		}
+		countSlots += slots
+	}
+	if countSlots != len(args.parameters) {
+		return fmt.Errorf("invalid argument index size %d, expected %d", len(args.parameters), countSlots)
 	}
 	d := &g.Resolution.InterfaceDispatch
 	for path, calls := range d.Calls {

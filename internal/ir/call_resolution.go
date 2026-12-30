@@ -11,8 +11,7 @@ type CallResolution struct {
 	Names             map[SourceLocation]NameBinding
 	Callables         map[SourceLocation]CallableBinding
 	InterfaceDispatch InterfaceDispatch
-	// ParameterInputs indexes observed calls by the parameter's entry definition.
-	ParameterInputs map[SourceLocation][]ArgumentBinding
+	Arguments         ArgumentIndex
 
 	// Attached only after detaching the file table or decoding a checkpoint.
 	documents *documentIndex

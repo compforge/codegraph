@@ -1350,6 +1350,11 @@ function Run(cb: () => void) { cb() }
 `callable_argument` 证据指向 `Main` 写下的实参 `Work`。`Run(f)` 只是转发，不能覆盖最初的注入位置。
 Document 与 Directory 的依赖都能回查这条 Symbol 关系。若另一个调用者传入来源未知的函数，合并就会失败。
 
+[Go](../../tests/cases/testdata/go/calls/forwarded-callbacks/) 和 [TypeScript](../../tests/cases/testdata/typescript/calls/forwarded-callbacks/) 示例中，
+两个调用者分别传入 `forward(skip, load)` 和 `forward(skip, save)`。
+`forward` 只转发第二个形参。沿[反向调用索引](../ir/README.md#反向调用索引)读取槽位 1，可得到 `load` 和 `save`。
+每次调用按可追踪的形参数量计入 `Evidence`，额度不足时整次调用都不写入索引。
+
 #### 回调来源求解
 
 [CallbackSolver](../../internal/compiler/analysis/flow/callbacks.go)从一次读取出发，按需从调用规则取得一步 [CallbackSource](../../internal/ir/callbacks.go)。
@@ -1389,7 +1394,7 @@ func Start() {
 1. [Go 适配器](../../internal/frontend/golang/extract_calls.go)按 AST 词法对象确认稳定来源，
    将调用、复制和入口形参分别记录为 `CallResult`、`AliasValue` 和 `ParameterSites`。
 2. [实参绑定](../../internal/compiler/analysis/flow/arguments.go)读取唯一绑定且置信度至少为 `constrained` 的调用。
-   按被调声明和位置，把调用点登记到形参的入口定义。固定参数表要求实参数与槽位数一致。
+   按被调声明登记一次调用位置，各形参入口按槽位读取。固定参数表要求实参数与槽位数一致。
    无法对齐的调用保留为未知输入，避免只采信其他调用方。
 3. [Go 回调分派](../../internal/compiler/analysis/checkedcall/callbacks.go)检查尚有缺口的调用。
    SDK 的调用有效性、字段归属与接收者逃逸决定哪些来源可以交给共享求解器。

@@ -95,7 +95,7 @@ export function use() { return choose(true) }`,
 			r.Scope.Files[path] = f
 			r.Index.Files[path] = f
 		}
-		if len(r.Resolution.ParameterInputs) != 0 {
+		if !r.Resolution.Arguments.Empty() {
 			t.Fatal("premature arguments")
 		}
 		return r

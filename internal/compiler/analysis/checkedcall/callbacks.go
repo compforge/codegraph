@@ -24,7 +24,7 @@ type callbackRead struct {
 
 func (r *callbackSources) dispatch(paths []string, limit int) error {
 	g := r.graph
-	if len(g.Resolution.ParameterInputs) == 0 && len(r.owners) == 0 {
+	if g.Resolution.Arguments.Empty() && len(r.owners) == 0 {
 		return r.ctx.Err()
 	}
 	solver := flow.NewCallbackSolver(r.ctx, g, flow.CallbackRules[callbackRead]{
@@ -90,7 +90,7 @@ type callbackSource = ir.CallbackSource[callbackRead]
 
 func (r *callbackSources) read(q callbackRead) (callbackSource, error) {
 	g := r.graph
-	if inputs := g.Resolution.ParameterInputs[q.SourceLocation]; len(inputs) > 0 {
+	if inputs := g.Resolution.Arguments.Lookup(q.SourceLocation); inputs.Len() > 0 {
 		return callbackSource{Kind: ir.CallbackArguments, Arguments: inputs}, nil
 	}
 	v := g.Scope.Files[q.Path].Values

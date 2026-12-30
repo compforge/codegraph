@@ -1,0 +1,24 @@
+description = "Join only the forwarded second slot from both callers and keep an incomplete input unknown"
+
+[[relations]]
+source = "api.ts#forward"
+kind = "calls"
+expression = "invoke(second)"
+targets = ["api.ts#invoke"]
+
+[[relations]]
+source = "api.ts#invoke"
+kind = "calls"
+expression = "cb()"
+targets = ["app.ts#load", "app.ts#save"]
+basis = "callable_argument"
+
+[[relations]]
+source = "api.ts#uncertain"
+kind = "calls"
+expression = "cb?.()"
+targets = []
+
+[[documents]]
+source = "api.ts"
+target = "app.ts"

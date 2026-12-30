@@ -429,6 +429,17 @@ Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成
 不同种类或源码位置的边分别保留。同一条边可以有多份独立证据。语言阶段提供单条贡献时可用
 内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
 
+### 反向调用索引
+
+Semantic Graph 保存语义事实，索引用于加速查询。可从已有事实推导的关系尽量在使用时计算。
+例如，`CallSite.Targets` 给出调用目标，`ValueFlow.ParameterSites` 保留形参入口与原始槽位，
+`ValueFlow.Arguments` 保留调用位置的实参。回调分派只需要反向找到同一声明的调用者。
+
+[ArgumentIndex](../../internal/ir/arguments.go) 按声明 `Ref` 汇集调用位置，每个可追踪的形参入口指向这份列表和自己的槽位。
+一个函数有 P 个可追踪的形参、C 个符合条件的直接调用，索引保存 P 个入口和 C 个位置。
+`Lookup(entry)` 借用调用列表，`At(i)` 组合出第 i 次调用的 `ArgumentBinding`，读到该实参时才查询原始表达式。
+分派结束后随 `CallResolution` 释放。局部形参和实参没有新增公共节点。
+
 ## 表达式、值、类型与绑定
 
 [ValueExpr](../../internal/ir/expressions.go) 只记录适配器提供的操作、输入位置、选择器位置、名称和限定名。
@@ -450,7 +461,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [ExpressionKey](../../internal/ir/values.go) | 标识一次求值的对象。`Role` 区分同一位置的声明类型、表达式类型、函数返回类型、接收者类型和期望类型。内联回调的 `FunctionResult` 以函数表达式的范围为键。TS 和 Python 使用文件与字节范围，Go 使用定义文件和本轮不可变的类型或表达式结构。 |
 | [FunctionSummary](../compiler/analysis.md#返回值来源) | 按函数记录可达返回表达式、异步边界、显式注解与可能缺值的出口。 |
 | [CallOperand 与 DirectCall](../../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](../compiler/pipeline.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
-| [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。`ValueFlow.ParameterSites` 记录形参入口位置，`Graph.Resolution.ParameterInputs` 按入口定义索引本轮调用。 |
+| [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。[反向调用索引](#反向调用索引)按形参入口提供对应的调用位置和槽位。 |
 | [CallbackSource](../../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](../compiler/analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
 | [InterfaceDispatch](../../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](../compiler/analysis.md#接口实参分派) 之间有效。 |
 | [Value](../../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |

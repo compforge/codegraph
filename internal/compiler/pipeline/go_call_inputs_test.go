@@ -137,7 +137,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkNoSignatures(t, restored)
-			if len(restored.Resolution.InterfaceDispatch.Arguments) != 0 || len(restored.Resolution.ParameterInputs) != 0 || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
+			if len(restored.Resolution.InterfaceDispatch.Arguments) != 0 || !restored.Resolution.Arguments.Empty() || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
 				t.Fatal("expected independent method evidence before argument binding")
 			}
 			for path, f := range restored.Scope.Files {
