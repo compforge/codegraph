@@ -11,13 +11,13 @@ import (
 
 // Discovery can consult the scoped catalog before a file is admitted.
 // Only the evaluator reads source and submits it for extraction.
-func (s *Session) dependencies(files map[string]ir.Facts, allowed func(string) bool) *frontend.Dependencies {
+func (v *searchScope) dependencies(files map[string]ir.Facts) *frontend.Dependencies {
 	var directories map[string][]string
 	directory := func(dir string) []string {
 		if directories == nil {
 			directories = make(map[string][]string)
-			for name := range s.catalog {
-				if allowed(name) {
+			for name := range v.candidates {
+				if v.allows(name) {
 					parent := path.Dir(name)
 					directories[parent] = append(directories[parent], name)
 				}
@@ -30,12 +30,12 @@ func (s *Session) dependencies(files map[string]ir.Facts, allowed func(string) b
 		if f := loaded(name); f.Present {
 			return f
 		}
-		if !allowed(name) {
+		if !v.allows(name) {
 			return ir.ModuleFile{}
 		}
 		return ir.ModuleFile{Present: true, Language: frontend.Detect(name)}
 	}
-	return frontend.NewDependencies(lookup, directory, s.config.resolution.WithGoModule(s.config.opts.ModulePath))
+	return frontend.NewDependencies(lookup, directory, v.session.config.resolution.WithGoModule(v.session.config.opts.ModulePath))
 }
 
 func (e *evaluator) discover(ctx context.Context, added []string) error {
@@ -56,7 +56,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 		}
 		owner := e.batch.resolution.Owner(name).Root
 		var demand ir.ImportDemand
-		if name == e.schedule.Goal().Path() {
+		if name == e.subject.Path() {
 			demand = e.demand
 		}
 		if err := e.dependencies.Visit(ctx, f, demand, func(dep frontend.Dependency) {
@@ -68,7 +68,7 @@ func (e *evaluator) discover(ctx context.Context, added []string) error {
 				p.Import = scheduler.Site{Path: name, Start: dep.Import.Start}
 				// A back edge can consume a different export of the root.
 				// Revisit its facts once with all imports enabled.
-				if e.demand != nil && dep.Path == e.schedule.Goal().Path() {
+				if e.demand != nil && dep.Path == e.subject.Path() {
 					e.demand = nil
 					paths = append(paths, dep.Path)
 				}

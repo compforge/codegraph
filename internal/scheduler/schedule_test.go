@@ -11,7 +11,7 @@ import (
 // publishing the declaration, but cannot finish until search has closed.
 // +link=component://docs/engine.md#按分析请求调度文档
 func TestScheduleCoverage(t *testing.T) {
-	all := New(analysis.Request{Roots: analysis.AllDocuments()}, nil, nil, 4)
+	all := New(analysis.Request{Goal: analysis.AllDocuments}, nil, nil, 4)
 	if all.Next() != Compile || len(all.Wave()) != 0 {
 		t.Fatal("missing empty publication")
 	}
@@ -20,7 +20,7 @@ func TestScheduleCoverage(t *testing.T) {
 		t.Fatal("empty scope did not finish")
 	}
 
-	s := New(analysis.Request{Goal: analysis.CallersAt("api.ts", 0)}, []string{"api.ts"}, func(string) bool { return true }, 2)
+	s := New(analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("api.ts", 0)}}, []string{"api.ts"}, func(string) bool { return true }, 2)
 	if s.Next() != Compile || !slices.Equal(s.Wave(), []string{"api.ts"}) {
 		t.Fatal("missing declaration")
 	}
@@ -44,7 +44,7 @@ func TestScheduleCoverage(t *testing.T) {
 // +link=component://docs/engine.md#按分析请求调度文档
 func TestScheduleBudget(t *testing.T) {
 	paths := []string{"a", "b", "c", "d", "e"}
-	s := New(analysis.Request{Roots: analysis.AllDocuments()}, slices.Clone(paths), nil, 4)
+	s := New(analysis.Request{Goal: analysis.AllDocuments}, slices.Clone(paths), nil, 4)
 	for _, want := range [][]string{paths[:1], paths[1:3], paths[3:4]} {
 		if s.Next() != Compile || !slices.Equal(s.Wave(), want) || len(s.Wave()) != 0 {
 			t.Fatalf("want %v pending %v", want, s.Pending())
@@ -60,7 +60,7 @@ func TestScheduleBudget(t *testing.T) {
 // larger compilations with further scanning. Only the end closes coverage.
 // +link=component://docs/engine.md#反向查找调用者
 func TestScheduleIncrementalSearch(t *testing.T) {
-	s := New(analysis.Request{Goal: analysis.CallersAt("lib", 0)}, []string{"lib"}, func(string) bool { return true }, 20)
+	s := New(analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib", 0)}}, []string{"lib"}, func(string) bool { return true }, 20)
 	s.Wave()
 	s.Commit(nil)
 	batches := [][]string{{"a"}, {"b", "c"}, {"d", "e", "f", "g"}, {"h"}}

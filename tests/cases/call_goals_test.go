@@ -41,12 +41,12 @@ func checkCallGoals(ctx context.Context, t *testing.T, spec Case, docs []cg.Docu
 				t.Fatal(err)
 			}
 			defer s.Release()
-			goalAt, edges := analysis.CalleesAt, (*cg.Graph).RelationsFrom
+			goal, edges := analysis.Callees, (*cg.Graph).RelationsFrom
 			if incoming {
-				goalAt, edges = analysis.CallersAt, (*cg.Graph).RelationsTo
+				goal, edges = analysis.Callers, (*cg.Graph).RelationsTo
 			}
-			goal := goalAt(n.NameLocation.Path, n.NameLocation.StartByte)
-			g, r, err := s.Analyze(ctx, analysis.Request{Goal: goal})
+			root := analysis.SymbolRoot(n.NameLocation.Path, n.NameLocation.StartByte)
+			g, r, err := s.Analyze(ctx, analysis.Request{Goal: goal, Roots: []analysis.Root{root}})
 			if err != nil || r.Status != analysis.Complete || r.SubjectID != n.ID {
 				t.Fatalf("status=%s subject=%s want=%s err=%v", r.Status, r.SubjectID, n.ID, err)
 			}

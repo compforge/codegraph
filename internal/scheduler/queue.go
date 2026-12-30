@@ -3,9 +3,11 @@
 package scheduler
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // queue keeps staged documents pending until their batch is published.
@@ -20,8 +22,22 @@ type queue struct {
 
 // allDocuments takes ownership of unique, in-scope catalog paths. Exhaustive
 // requests need no candidate index.
-func allDocuments(paths []string) *queue {
-	slices.Sort(paths)
+func allDocuments(paths []string, roots []analysis.Root) *queue {
+	if len(roots) == 0 {
+		slices.Sort(paths)
+	} else {
+		// Store priorities only for explicit roots. Unranked paths follow
+		// all roots in snapshot-relative order.
+		rank := make(map[string]int, len(roots))
+		for i, root := range roots {
+			if _, ok := rank[root.Path()]; !ok {
+				rank[root.Path()] = i - len(roots)
+			}
+		}
+		slices.SortFunc(paths, func(a, b string) int {
+			return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(a, b))
+		})
+	}
 	return &queue{pending: paths, roots: len(paths)}
 }
 
