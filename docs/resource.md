@@ -75,7 +75,11 @@
 对象自带键时可以实现 `graph.Node`，它复用 `identity.Keyed`。基本块由容器赋予下标，块本身无需保存编号。
 需要读取端点的算法可以约束边实现 `graph.Edge`。边的语义、权重、证据仍由具体视图提供。
 
-例如 [Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
+[类型层次](../internal/ir/hierarchy.go)只投影显式绑定的 `extends` 和 `implements`。成员查找与泛型基类路径沿 `extends` 出边遍历，
+前驱和歧义标记只属于本次查询。存在外部声明模型时，传播过程临时建立入边索引，从基类找到派生类，
+只沿唯一的 `extends` 子句传播。传播结束即释放入边索引，出边索引随调用解析状态释放。
+
+[Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
 先确定局部初始化依赖归属，再为可达性分析投影边。每条投影边只记录两个节点序号和原始边下标，源码位置和证据仍由 `EmitIndex` 持有。
 正反向遍历共用投影边表，索引只保存行偏移和边在投影中的位置。每个候选节点在每个方向最多传播两个不同的核心节点标签。
 遍历结束后释放索引，Emission 只需借用选择结果和依赖归属表。再次选择时按新的发布策略重新投影。

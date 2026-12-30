@@ -10,7 +10,7 @@ import (
 )
 
 // ProjectedEdge uses node numbers local to a projection. EdgeID refers to
-// the original EmitIndex edge, even when the projection changes its source.
+// the original semantic edge, even when the projection changes its source.
 type ProjectedEdge struct {
 	From, To int
 	EdgeID   int
@@ -22,8 +22,12 @@ func (e ProjectedEdge) TargetKey() int { return e.To }
 // Adjacency borrows a fixed projection of semantic edges. Single queries can
 // scan it directly. Analyze prepares both directions for repeated traversal.
 type Adjacency struct {
-	nodes              int
-	edges              []ProjectedEdge
+	nodes   int
+	edges   []ProjectedEdge
+	out, in adjacencyRows
+}
+
+type adjacencyRows struct {
 	offsets, positions []int
 }
 
@@ -56,23 +60,19 @@ func (a *Adjacency) incident(node int, incoming bool) iter.Seq[ProjectedEdge] {
 		if node < 0 || node >= a.nodes {
 			return
 		}
-		if a.offsets == nil {
+		rows := a.out
+		if incoming {
+			rows = a.in
+		}
+		if rows.offsets == nil {
 			for _, e := range a.edges {
-				endpoint := e.From
-				if incoming {
-					endpoint = e.To
-				}
-				if endpoint == node && !yield(e) {
+				if e.endpoint(incoming) == node && !yield(e) {
 					return
 				}
 			}
 			return
 		}
-		row := node
-		if incoming {
-			row += a.nodes
-		}
-		for _, pos := range a.positions[a.offsets[row]:a.offsets[row+1]] {
+		for _, pos := range rows.positions[rows.offsets[node]:rows.offsets[node+1]] {
 			if !yield(a.edges[pos]) {
 				return
 			}
@@ -84,44 +84,69 @@ func (a *Adjacency) incident(node int, incoming bool) iter.Seq[ProjectedEdge] {
 // positions are indexed, so parallel sites keep their own original evidence.
 // +link=component://docs/resource.md#图视图与邻接索引
 func (a *Adjacency) Analyze(ctx context.Context) error {
-	if err := ctx.Err(); err != nil || a.offsets != nil {
+	// Publish both directions together, even when cancellation interrupts the second.
+	out, err := a.indexRows(ctx, false)
+	if err != nil {
 		return err
 	}
-	// Outgoing rows precede incoming rows in one contiguous buffer.
-	offsets := make([]int, 2*a.nodes+1)
-	for _, e := range a.edges {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if e.From < 0 || e.From >= a.nodes || e.To < 0 || e.To >= a.nodes {
-			return fmt.Errorf("semantic edge %d projects to %d -> %d outside %d nodes", e.EdgeID, e.From, e.To, a.nodes)
-		}
-		offsets[e.From]++
-		offsets[a.nodes+e.To]++
-	}
-	for i := 1; i < len(offsets); i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		offsets[i] += offsets[i-1]
-	}
-	positions := make([]int, len(a.edges)*2)
-	// Reverse fill turns each end offset into its row's start.
-	for i := len(a.edges) - 1; i >= 0; i-- {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		e := a.edges[i]
-		offsets[e.From]--
-		positions[offsets[e.From]] = i
-		offsets[a.nodes+e.To]--
-		positions[offsets[a.nodes+e.To]] = i
-	}
-	if err := ctx.Err(); err != nil {
+	in, err := a.indexRows(ctx, true)
+	if err != nil {
 		return err
 	}
-	a.offsets, a.positions = offsets, positions
+	a.out, a.in = out, in
 	return nil
 }
 
-func (a *Adjacency) Release() { a.offsets, a.positions = nil, nil }
+func (a *Adjacency) analyzeOutgoing(ctx context.Context) error {
+	out, err := a.indexRows(ctx, false)
+	if err == nil {
+		a.out = out
+	}
+	return err
+}
+
+func (a *Adjacency) indexRows(ctx context.Context, incoming bool) (adjacencyRows, error) {
+	rows := a.out
+	if incoming {
+		rows = a.in
+	}
+	if err := ctx.Err(); err != nil || rows.offsets != nil {
+		return rows, err
+	}
+	storage := make([]int, a.nodes+1+len(a.edges))
+	offsets, positions := storage[:a.nodes+1], storage[a.nodes+1:]
+	for _, e := range a.edges {
+		if err := ctx.Err(); err != nil {
+			return adjacencyRows{}, err
+		}
+		if e.From < 0 || e.From >= a.nodes || e.To < 0 || e.To >= a.nodes {
+			return adjacencyRows{}, fmt.Errorf("semantic edge %d projects to %d -> %d outside %d nodes", e.EdgeID, e.From, e.To, a.nodes)
+		}
+		offsets[e.endpoint(incoming)]++
+	}
+	for i := 1; i < len(offsets); i++ {
+		if err := ctx.Err(); err != nil {
+			return adjacencyRows{}, err
+		}
+		offsets[i] += offsets[i-1]
+	}
+	// Reverse fill turns each end offset into its row's start.
+	for i := len(a.edges) - 1; i >= 0; i-- {
+		if err := ctx.Err(); err != nil {
+			return adjacencyRows{}, err
+		}
+		node := a.edges[i].endpoint(incoming)
+		offsets[node]--
+		positions[offsets[node]] = i
+	}
+	return adjacencyRows{offsets, positions}, ctx.Err()
+}
+
+func (e ProjectedEdge) endpoint(incoming bool) int {
+	if incoming {
+		return e.To
+	}
+	return e.From
+}
+
+func (a *Adjacency) Release() { a.out, a.in = adjacencyRows{}, adjacencyRows{} }

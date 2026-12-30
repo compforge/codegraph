@@ -206,9 +206,13 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 也没有最终的导航记录。不能根据 `Use` 是否为空判断阶段。
 
 [`resolutionRecord`](../../internal/ir/call_checkpoint.go) 保存[编译单元和调用操作序列](../../internal/ir/call_plan.go)、
-名称和函数值绑定、显式类型子句的边序号，以及[经过类型检查的应用](../../internal/ir/checked_calls.go)和[模块语言](../../internal/ir/module_calls.go)的调用操作数。
-按边序重建成员索引时，只有原类型层次中的子句可以参与基类查找。保存的工作量区分绑定证明、边证据、类型步数和数据流步数。
+名称和函数值绑定，以及[经过类型检查的应用](../../internal/ir/checked_calls.go)和[模块语言](../../internal/ir/module_calls.go)的调用操作数。
+保存的工作量区分绑定证明、边证据、类型步数和数据流步数。
 文档标签随发布输入保存，恢复实参绑定前交回分析作用域，以区分测试代码与生产代码。
+
+直接编译与恢复共用[类型层次投影](../../internal/ir/hierarchy.go)。从显式子句的 `Use` 读取所属声明和绑定目标，
+按子句序号取回源码区间，定位原始边。多个证明可以指向同一条边，不同位置的子句按原边序分别保留。
+方法契约推导出的 `implements` 没有对应的子句，不能参与基类查找。检查点省去这一层可重建的邻接索引。
 
 [逐文档记录](../../internal/ir/discovery_checkpoint.go)按路径顺序写入，每次只需为一份文档整理输入。
 
