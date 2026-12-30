@@ -19,6 +19,13 @@ type Expression struct {
 	Inputs     []CheckedValue
 }
 
+// A later receiver can be the first one admitted to the graph. Replay
+// the signatures supplying its type queries together with the value inputs.
+type declarationInputs struct {
+	values     []CheckedValue
+	signatures []CheckedSignature
+}
+
 type CheckedValue struct {
 	ReturnQuery    bool
 	MayBeUndefined bool
@@ -188,11 +195,12 @@ func (b *Batch) expressionInputs(c *checker.Checker, recv *ast.Node, expr *Expre
 	if len(b.SummaryTypes) > 0 && (ast.IsVariableDeclaration(d) || ast.IsParameterDeclaration(d)) && d.Type() != nil && ast.IsTypeReferenceNode(d.Type()) && len(d.Type().TypeArguments()) > 0 && b.summaryID(c.GetTypeAtLocation(recv)) != "" && c.GetTypeFromTypeNode(d.Type()) == c.GetTypeAtLocation(recv) {
 		expr.Value.Application = ir.SourceLocation{Path: loc.Path, Span: expressionKey(loc.Path, d.Type(), ir.ExpressionType).Span}
 	}
-	if values, ok := b.declarations[key]; ok {
-		expr.Inputs = append(expr.Inputs, values...)
+	if cached, ok := b.declarations[key]; ok {
+		expr.Inputs = append(expr.Inputs, cached.values...)
+		expr.Signatures = append(expr.Signatures, cached.signatures...)
 		return nil
 	}
-	first := len(expr.Inputs)
+	first, firstSignature := len(expr.Inputs), len(expr.Signatures)
 	if err := b.charge(); err != nil {
 		return err
 	}
@@ -240,8 +248,8 @@ func (b *Batch) expressionInputs(c *checker.Checker, recv *ast.Node, expr *Expre
 	}
 	expr.Inputs = append(expr.Inputs, declared)
 	if b.declarations == nil {
-		b.declarations = map[ir.ExpressionKey][]CheckedValue{}
+		b.declarations = map[ir.ExpressionKey]declarationInputs{}
 	}
-	b.declarations[key] = expr.Inputs[first:]
+	b.declarations[key] = declarationInputs{values: expr.Inputs[first:], signatures: expr.Signatures[firstSignature:]}
 	return nil
 }

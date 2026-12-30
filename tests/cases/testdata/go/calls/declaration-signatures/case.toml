@@ -1,0 +1,24 @@
+description = "Resolve identically named methods from separate result slots across documents"
+diagnostics = []
+
+[[relations]]
+source = "app.go#Run"
+kind = "calls"
+expression = "Load()"
+targets = ["api.go#Load"]
+
+[[relations]]
+source = "app.go#Run"
+kind = "calls"
+expression = "draft.Save()"
+targets = ["api.go#Draft.Save"]
+
+[[relations]]
+source = "app.go#Run"
+kind = "calls"
+expression = "row.Save()"
+targets = ["api.go#Row.Save"]
+
+[[documents]]
+source = "app.go"
+target = "api.go"

@@ -55,7 +55,7 @@ func (c *checker) signatures(ctx context.Context, g *ir.Graph, paths []string, l
 				if sig := signatureOf(t); sig != nil {
 					params, results = sig.Params(), sig.Results()
 				}
-				g.Preparation.Signatures[ref] = ir.Signature{Parameters: slots(shape.Parameters, params), Results: slots(shape.Results, results)}
+				g.Index.RecordSignature(ref, ir.Signature{Parameters: slots(shape.Parameters, params), Results: slots(shape.Results, results)})
 			}
 		}
 	}

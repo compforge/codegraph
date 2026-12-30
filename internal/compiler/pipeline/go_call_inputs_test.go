@@ -118,6 +118,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkNoSignatures(t, g)
 	var buf bytes.Buffer
 	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)
@@ -135,6 +136,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			checkNoSignatures(t, restored)
 			if len(restored.Resolution.InterfaceDispatch.Arguments) != 0 || len(restored.Resolution.ParameterInputs) != 0 || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
 				t.Fatal("expected independent method evidence before argument binding")
 			}
@@ -179,6 +181,7 @@ func TestGoCheckpointMethodScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkNoSignatures(t, g)
 	var buf bytes.Buffer
 	if err := g.EncodeCheckpoint(ctx, gob.NewEncoder(&buf)); err != nil {
 		t.Fatal(err)

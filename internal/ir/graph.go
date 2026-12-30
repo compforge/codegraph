@@ -37,7 +37,6 @@ type Preparation struct {
 	DeclarationBases map[Ref]string // Instance models supplied by external base constructors.
 	ExportRules      []ExportRule
 	MemberUses       map[string][]int // reference ordinals requiring type-directed selection
-	Signatures       map[Ref]Signature
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
@@ -91,7 +90,6 @@ func NewGraph(scope AnalysisScope, limits Limits) *Graph {
 			GuardFlows:         make(map[string]ControlFlow),
 			Conditions:         make(map[string]map[Span]FlowCondition),
 			Narrowed:           make(map[string]map[Span]Type),
-			Signatures:         make(map[Ref]Signature),
 			OmittedMemberReads: make(map[string]map[int]bool),
 			MemberUses:         make(map[string][]int),
 		},
@@ -110,6 +108,14 @@ func (g *Graph) FinishPreparation() {
 	g.refreshBindings()
 	for _, reads := range g.Preparation.OmittedMemberReads {
 		g.OmittedReadCount += len(reads)
+	}
+	if !g.Plan.StructureOnly {
+		for ref, n := range g.Index.Nodes {
+			if n.signature != nil {
+				n.signature = nil
+				g.Index.Nodes[ref] = n
+			}
+		}
 	}
 	g.Preparation.Release()
 	g.Values.known = nil

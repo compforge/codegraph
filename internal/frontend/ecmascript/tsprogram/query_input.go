@@ -63,7 +63,6 @@ func (b *Batch) parameterQuery(c *checker.Checker, d, fn, call *ast.Node, expect
 	}
 	key := expressionKey(site.Path, query, ir.ExpressionType)
 	input := CheckedValue{Key: key, Declaration: loc}
-	out.Inputs = append(out.Inputs, input)
 	callback.Inputs = append(callback.Inputs, key)
 	out.Signatures = append(out.Signatures, CheckedSignature{Owner: site, Parameters: []CheckedValue{input}, Result: checkedValue(ir.ExpressionKey{}, c.GetReturnTypeOfSignature(sig))})
 	return nil

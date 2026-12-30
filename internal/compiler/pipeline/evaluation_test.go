@@ -20,7 +20,6 @@ export function run() { read().save() }`
 	c := startProgram(t, map[string]string{"app.ts": app, "api.ts": api, "model.ts": "export class Row { save() {} }"})
 	start := strings.LastIndex(api, "build")
 	result := ir.ResultKey("api.ts", ir.Span{Start: start, End: start + len("build")})
-	var ref ir.Ref
 	var queried ir.Ref
 	var stages []string
 	for _, step := range c.passes() {
@@ -31,16 +30,12 @@ export function run() { read().save() }`
 		case "signatures":
 			t.Fatal("unexpected eager signature pass")
 		case "names":
-			if _, ok := c.Values.Lookup(result); ok || len(c.Preparation.Signatures) != 0 || len(c.Calls) != 0 {
+			checkNoSignatures(t, c.Graph)
+			if _, ok := c.Values.Lookup(result); ok || len(c.Calls) != 0 {
 				t.Fatal("premature query evaluation")
 			}
 		case "inference":
-			for id := range c.Preparation.Signatures {
-				if id.Path == "api.ts" && c.Scope.Files[id.Path].Declarations[id.Declaration].Name == "read" {
-					ref = id
-				}
-			}
-			sig := c.Preparation.Signatures[ref]
+			sig := declaredSignature(t, c.Graph, "api.ts", "read")
 			if len(sig.Results) != 1 || sig.Results[0].Expression == nil || sig.Results[0].Expression.Operator != ir.ReturnType {
 				t.Fatalf("signature: %+v", sig)
 			}
@@ -67,7 +62,7 @@ export function run() { read().save() }`
 				t.Fatalf("result: %+v, inputs: %+v", ts, value.Inputs)
 			}
 			checkSourceMember(t, c, "app.ts", start+len("read()."), "model.ts", "Row", "save")
-			if len(c.Calls) != 0 || c.Preparation.Signatures[ref].Results[0].Expression == nil {
+			if len(c.Calls) != 0 || sig.Result(0).Expression == nil {
 				t.Fatal("query changed dispatch or signature")
 			}
 		case "dispatch":

@@ -124,3 +124,35 @@ func TestExpressionProjection(t *testing.T) {
 		t.Fatal(got, err, blocked.Expressions)
 	}
 }
+
+// +case=Both receivers read the same callback parameter. Either selection
+// must carry the typeof query even if the other one is discarded.
+// +link=component://docs/compiler/analysis.md#按需读取签名
+func TestCachedSignatureQuery(t *testing.T) {
+	const src = `interface Row { save(): void; close(): void }
+function handle<T extends Row>(x: T) {}
+function visit(fn: typeof handle) {}
+visit(row => { row.save(); row.close() })`
+	project := pkg.ReceiverProject{Sources: map[string]string{"app.ts": src}}
+	var sites []pkg.MemberSite
+	for _, name := range []string{"save", "close"} {
+		start := strings.Index(src, "row."+name)
+		sites = append(sites, pkg.MemberSite{Path: "app.ts", Name: name, StartByte: start + 4, EndByte: start + 4 + len(name), ReceiverStartByte: start, ReceiverEndByte: start + 3})
+	}
+	batch := Batch{Expressions: map[pkg.Location]Expression{}}
+	if _, err := (Project{}).Receivers(t.Context(), project, sites, &batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range sites {
+		at := pkg.Location{Path: site.Path, StartByte: site.ReceiverStartByte, EndByte: site.ReceiverEndByte}
+		found := false
+		for _, sig := range batch.Expressions[at].Signatures {
+			if src[sig.Owner.StartByte:sig.Owner.EndByte] == "visit" && len(sig.Parameters) == 1 && sig.Parameters[0].Key.Path == "app.ts" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s missing callback signature", site.Name)
+		}
+	}
+}

@@ -23,6 +23,7 @@ type Node struct {
 	Local                         bool
 	Binding                       *ModuleBinding
 	Alias                         *AliasBinding
+	signature                     *Signature       // Preparation only. Structural types can carry frontend data.
 	Summary                       *FunctionSummary // Only through call resolution.
 	Name, QualifiedName, Language string
 	Location                      *SourceLocation
