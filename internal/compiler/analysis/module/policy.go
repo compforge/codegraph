@@ -9,7 +9,7 @@ import (
 )
 
 type Policy interface {
-	ImportPaths(ir.Facts, ir.Import, map[string]ir.Facts) []string
+	ImportPaths(ir.Facts, ir.Import, ir.ModuleLookup) []string
 	Compatible(string) bool
 	ImportConfidence(ir.Import, int) ir.Confidence
 	NestedImport(ir.Import) bool
@@ -53,6 +53,7 @@ type NamespaceIndex struct {
 // +link=component://docs/compiler/README.md
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
+	lookup := ir.AdmittedModules(x.Files)
 	if x.Modules == nil {
 		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
 	}
@@ -69,7 +70,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 			resolved, supplied := x.Resolution.Import(f, imp)
 			candidates := resolved.Targets
 			if !supplied {
-				candidates = r.Policy.ImportPaths(f, imp, x.Files)
+				candidates = r.Policy.ImportPaths(f, imp, lookup)
 			}
 			match := ir.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
 			limit -= len(match.Gitlinks)

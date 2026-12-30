@@ -48,6 +48,38 @@ if err != nil { return err }
 - 会话串行处理请求，只共享原始 Facts 和快照上下文。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
+## 按静态导入补充文档
+
+只知道入口文件时，在 `AnalysisRequest` 上设置 `FollowImports: true`。例如 `run.ts` 从 `api.ts` 导入 `load`，
+`api.ts` 又从 `lib/index.ts` 重新导出它。只要这三个路径都在快照和搜索范围内，就可以从入口找到后两份文档。
+
+```go
+graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Roots: []codegraph.Root{codegraph.DocumentRoot("run.ts")},
+    FollowImports: true,
+    Level: codegraph.O1,
+})
+```
+
+按默认批次，首次发布覆盖 `run.ts`，此时 `OnPublish` 收到的报告中 `Pending` 只有 `api.ts`。
+第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
+显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
+每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
+关闭 `FollowImports` 时只读取显式根。`AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
+
+| 语言 | 补入的材料 |
+|---|---|
+| Go | 同目录的 Go 源码和最近的 `go.mod`，再按模块映射查找仓内导入包。测试文件作为根时才补入同目录测试文件 |
+| Python | 当前目录的包初始化文件、最近的 `pyproject.toml` 和模块解析规则给出的源码或存根候选 |
+| JS、TS、TSX | 最近的 `package.json`、`tsconfig.json`，以及相对导入、重导出和已知项目配置指向的源码 |
+
+所有候选都受 `Options.Scope` 和 `SearchScope` 约束，包括清单。清单位于导入方祖先目录之外时，
+可将它也列为根，例如另一个包的 `package.json`。对 JS、TS 和 Python，调用方为某次导入提供的
+`Options.Imports` 优先，空目标也有效。运行时才能确定的模块名不会触发读取。
+
+`AnalysisComplete` 表示已处理范围内按上述规则发现的全部路径。缺少目标、范围外的文件和反向调用方仍可能影响查询答案。
+中断时 `Pending` 只包含已发现且尚未发布的路径，尚未读取的文档还可能引出更多依赖。见[分批发布](#分批发布)。
+
 ## 分批发布
 
 `Session.Analyze` 按请求顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
@@ -79,7 +111,7 @@ return err
 | `AnalysisFailed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
 
 回调中的 `AnalysisPartial` 表示仍有后续批次。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
-`Pending` 包含尚未发布的全部路径，包括失败批次内已经读取的路径。请求校验失败时尚无有效的路径列表。
+`Pending` 包含已调度且尚未发布的全部路径，包括失败批次内已经读取的路径。请求校验失败时尚无有效的路径列表。
 报告内嵌的 `AnalysisReport` 与本次图对应。已处理但被准入规则排除或产生解析诊断的文件计入 `Materials`，
 不会反复加入 `Pending`。覆盖完整不保证每个使用位置都能解析到目标。
 

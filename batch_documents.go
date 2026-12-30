@@ -39,14 +39,18 @@ func (b *Batch) analyzeDocuments(ctx context.Context, documents []Document) (*Gr
 // +spec=One-shot builds finish extraction before analysis. Only an incremental Batch retains document tasks for later reads.
 // +link=component://docs/engine.md
 func (b *Batch) batchEngine(ctx context.Context, documents []Document) (*engine, error) {
-	queue, err := newBatchQueue(b)
-	if err != nil {
-		return nil, err
-	}
-	if err := queue.stageBatch(ctx, documents); err != nil {
+	if err := b.stageBatch(ctx, documents); err != nil {
 		return nil, err
 	}
 	return b.newEngine(b.documents, b.failures), nil
+}
+
+func (b *Batch) stageBatch(ctx context.Context, documents []Document) error {
+	queue, err := newBatchQueue(b)
+	if err != nil {
+		return err
+	}
+	return queue.stageBatch(ctx, documents)
 }
 
 func newDocumentBatch(snapshot string, documents []Document, opts Options) (*Batch, error) {
