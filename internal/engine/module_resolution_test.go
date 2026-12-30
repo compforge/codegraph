@@ -15,7 +15,7 @@ import (
 // +link=component://docs/resource.md#跨批次复用模块匹配
 func TestModuleCacheScope(t *testing.T) {
 	s, _ := dependencySession(t, map[string]string{
-		"app.ts":   "import './lib.js'; import './outside'",
+		"app.ts":   "import './lib.js'; import './outside'; export function start() {}",
 		"lib.js":   "export const value = 1",
 		"other.ts": "", "more.ts": "", "outside.ts": "",
 	}, nil, Options{Level: analysis.O1})
@@ -32,12 +32,23 @@ func TestModuleCacheScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache := b.resolution.ModuleCache
-	if cache == nil || s.config.resolution.ModuleCache != nil {
-		t.Fatal("expected a request-local module cache")
+	cache := e.incremental.Modules
+	other, err := s.newEvaluator(t.Context(), req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exports := e.incremental.Exports
+	if cache == nil || cache == other.incremental.Modules || exports == nil || exports == other.incremental.Exports {
+		t.Fatal("expected request-local module and export solutions")
 	}
 	var first *ir.ModuleSolution
+	var start *ir.BindingTarget
 	_, _, err = e.run(t.Context(), func(_ *graph.Graph, report analysis.Report) {
+		values := exports.Bindings[ir.ExportKey{Path: "app.ts", Name: "start"}].Values
+		if len(values) != 1 || start != nil && start != &values[0] {
+			t.Fatal("unchanged export was lost or recomputed")
+		}
+		start = &values[0]
 		entries := cache.ByFile["app.ts"]
 		if len(entries) != 2 || entries[0] == nil || entries[1] == nil || len(entries[1].Missing) != 0 {
 			t.Fatalf("unexpected scoped entries %v", entries)
@@ -72,6 +83,21 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 		paths   []string
 		sources []string
 	}{
+		{"reexport-cycle", []string{"app.ts", "api.ts", "mid.ts", "impl.ts"}, []string{
+			"import {run} from './api'; export function start(){run()}",
+			"export * from './mid'", "export * from './api'; export * from './impl'", "export function run() {}",
+		}},
+		{"ambiguous-star", []string{"app.ts", "api.ts", "one.ts", "two.ts"}, []string{
+			"import {run} from './api'; export function start(){run()}",
+			"export * from './one'; export * from './two'", "export function run() {}", "export function run() {}",
+		}},
+		{"replaced-source", []string{"app.ts", "api.ts", "impl.ts", "impl.js"}, []string{
+			"import {run} from './api'; export function start(){run()}",
+			"export {run} from './impl.js'", "export function run() {}", "export function run() {}",
+		}},
+		{"python-reexport", []string{"app.py", "api.py", "bridge.py", "impl.py"}, []string{
+			"from api import run\nrun()\n", "from bridge import run\n", "from impl import run\n", "def run(): pass\n",
+		}},
 		{"typescript", []string{"app.ts", "api.ts", "unrelated.ts", "api.js"}, []string{
 			"import {run} from './api.js'; export function start(){run()}",
 			"export function run() {}", "export const spare = 1", "export function run() {}",

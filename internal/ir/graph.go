@@ -13,6 +13,23 @@ type Result struct {
 	Gaps     []Gap
 }
 
+// IncrementalState shares completed solutions between successive graphs of
+// one append-only request. Its zero value selects independent compilation.
+// +link=component://docs/resource.md#跨批次复用导出绑定
+type IncrementalState struct {
+	Modules  *ModuleCache
+	Exports  *ExportSolution
+	Reaching ReachingCache
+}
+
+func NewIncrementalState(mayAdmit func(string) bool) IncrementalState {
+	return IncrementalState{
+		Modules:  &ModuleCache{MayAdmit: mayAdmit},
+		Exports:  &ExportSolution{},
+		Reaching: make(ReachingCache),
+	}
+}
+
 // Preparation holds local analysis state until all language passes and
 // dependency preparation have finished. It never crosses a checkpoint.
 type Preparation struct {
@@ -23,7 +40,7 @@ type Preparation struct {
 	// Reference ordinals omitted as standalone roots, still available as operands.
 	OmittedMemberReads map[string]map[int]bool
 
-	ReachingCache ReachingCache
+	Incremental IncrementalState
 	// Only guard-bearing CFGs outlive document-local definition analysis.
 	GuardFlows map[string]ControlFlow
 	Conditions map[string]map[Span]FlowCondition
@@ -44,7 +61,7 @@ func (p *Preparation) Release() {
 
 // Graph is the working IR for one build. Binding, classification and
 // dispatch add facts to it before projection creates the public graph.
-// +spec=Only detached file facts survive a rebuild. No partial graph is published.
+// +spec=Incremental inputs are detached at the end of preparation. No partial graph is published.
 // +link=component://docs/compiler/README.md
 type Graph struct {
 	Result

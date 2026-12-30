@@ -85,7 +85,7 @@ func (f *documentFlow) Analyze(ctx context.Context) error {
 	}
 	var effects []ir.CallWrite
 	effect := f.pass.Effect
-	if effect != nil && f.graph.Preparation.ReachingCache != nil {
+	if effect != nil && f.graph.Preparation.Incremental.Reaching != nil {
 		effect = func(path string, site ir.Span) (ir.FlowAccess, bool, error) {
 			write, found, err := f.pass.Effect(path, site)
 			if found {
@@ -120,7 +120,7 @@ func (f *documentFlow) Release() {
 // +link=component://docs/resource.md#跨批次复用到达定义
 func (f *documentFlow) solve(ctx context.Context, limit int) error {
 	g, path := f.graph, f.path
-	cache := g.Preparation.ReachingCache
+	cache := g.Preparation.Incremental.Reaching
 	if cache == nil {
 		return solveDefinitions(ctx, g, path, f.cfg, limit)
 	}

@@ -106,11 +106,10 @@ func (imports ExternalImports) Import(i int) bool { return imports[i] }
 type ResolutionContext struct {
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
-	External    map[string]ExternalUses
-	Components  map[string]pkg.Component
-	GoModules   map[string]string
-	Imports     map[ImportKey]ImportResolution
-	ModuleCache *ModuleCache
+	External   map[string]ExternalUses
+	Components map[string]pkg.Component
+	GoModules  map[string]string
+	Imports    map[ImportKey]ImportResolution
 }
 
 // Owner returns the deepest component. An unowned document has no caller hints.

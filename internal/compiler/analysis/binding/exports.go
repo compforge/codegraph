@@ -2,6 +2,7 @@ package binding
 
 import (
 	"context"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/compiler/analysis/fixpoint"
 	"github.com/compforge/codegraph/internal/ir"
@@ -61,15 +62,93 @@ func (c *exportClosure) offer(f exportFact, confidence ir.Confidence) error {
 // +spec=Link exports after every language has contributed. Propagate a proof only when it is new or stronger.
 // +link=component://docs/compiler/README.md
 func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
-	if len(g.Preparation.ExportRules) == 0 {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	rules, previous := g.Preparation.ExportRules, g.Preparation.Incremental.Exports
+	if len(rules) == 0 {
+		if previous != nil {
+			*previous = ir.ExportSolution{}
+		}
+		return nil
+	}
+	var plan exportPlan
+	retained := 0
+	if previous != nil && len(previous.Rules) > 0 {
+		if slices.Equal(previous.Rules, rules) {
+			for _, count := range previous.Proofs {
+				retained += count
+			}
+			if retained > g.Remaining(limit) {
+				return ir.ErrEvidenceLimit
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			g.RecordExports(previous.Bindings, retained)
+			return nil
+		}
+		var err error
+		plan, err = planExports(ctx, previous.Rules, rules)
+		if err != nil {
+			return err
+		}
+		for path, count := range previous.Proofs {
+			if !plan[path].needed {
+				retained += count
+			}
+		}
+		if retained > g.Remaining(limit) {
+			return ir.ErrEvidenceLimit
+		}
+	}
+	closure, err := solveExports(ctx, rules, plan, g.Remaining(limit)-retained)
+	if err != nil {
+		return err
+	}
+	var proofs map[string]int
+	if previous != nil {
+		proofs = make(map[string]int)
+	}
+	table, err := closure.bindings(ctx, g.Index, plan, proofs)
+	if err != nil {
+		return err
+	}
+	if plan != nil {
+		for key, b := range previous.Bindings {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !plan[key.Path].changed {
+				table[key] = b
+			}
+		}
+		for path, count := range previous.Proofs {
+			if !plan[path].changed {
+				proofs[path] = count
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if previous != nil {
+		*previous = ir.ExportSolution{Rules: rules, Bindings: table, Proofs: proofs}
+	}
+	g.RecordExports(table, retained+len(closure.order))
+	return nil
+}
+
+func solveExports(ctx context.Context, rules []ir.ExportRule, plan exportPlan, limit int) (*exportClosure, error) {
 	explicit := map[ir.ExportKey]bool{}
 	routes := map[ir.ExportKey][]ir.ExportRule{}
-	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: g.Remaining(limit)}
-	for _, r := range g.Preparation.ExportRules {
+	closure := exportClosure{byFact: make(map[exportFact]*fixpoint.Task[exportProof]), limit: limit}
+	for _, r := range rules {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
+		}
+		if plan != nil && !plan[r.Key.Path].needed {
+			continue
 		}
 		if !r.Key.Wildcard {
 			explicit[r.Key] = true
@@ -82,21 +161,21 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 			origin.TypeOnly = r.Boundary == ir.ExportExternal && r.TypeOnly
 			fact := exportFact{key: r.Key, kind: exportBoundary, boundary: r.Boundary, external: origin}
 			if err := closure.offer(fact, r.Confidence); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if r.Item != (ir.Ref{}) {
 			if err := closure.offer(exportFact{key: r.Key, kind: exportItem, target: r.Item}, ir.Exact); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if r.Declaration != (ir.Ref{}) {
 			if err := closure.offer(exportFact{key: r.Key, kind: exportDeclaration, target: r.Declaration, space: r.Space}, ir.Exact); err != nil {
-				return err
+				return nil, err
 			}
 			if !r.TypeOnly && r.Space&ir.ValueSpace != 0 {
 				if err := closure.offer(exportFact{key: r.Key, kind: exportValue, target: r.Declaration}, ir.Exact); err != nil {
-					return err
+					return nil, err
 				}
 			}
 		}
@@ -138,24 +217,22 @@ func LinkExports(ctx context.Context, g *ir.Graph, limit int) error {
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	table, err := closure.bindings(ctx, g.Index)
-	if err != nil {
-		return err
-	}
-	g.RecordExports(table, len(closure.order))
-	return nil
+	return &closure, err
 }
 
 // Count ambiguity within each lookup space only after convergence.
-func (c *exportClosure) bindings(ctx context.Context, index *ir.Index) (map[ir.ExportKey]ir.ExportBinding, error) {
+func (c *exportClosure) bindings(ctx context.Context, index *ir.Index, plan exportPlan, proofs map[string]int) (map[ir.ExportKey]ir.ExportBinding, error) {
 	table := make(map[ir.ExportKey]ir.ExportBinding)
 	for _, proof := range c.order {
 		f := proof.fact
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if plan != nil && !plan[f.key.Path].changed {
+			continue
+		}
+		if proofs != nil {
+			proofs[f.key.Path]++
 		}
 		b := table[f.key]
 		t := ir.BindingTarget{Ref: f.target, Confidence: proof.confidence}

@@ -285,7 +285,7 @@ func TestIncrementalDefinitions(t *testing.T) {
 	cache := ir.ReachingCache{}
 	run := func(write bool, steps, proofs int) (*ir.Graph, error) {
 		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{FlowSteps: steps})
-		g.Preparation.ReachingCache = cache
+		g.Preparation.Incremental.Reaching = cache
 		pass := DefinitionPass{Effect: func(string, ir.Span) (ir.FlowAccess, bool, error) {
 			return ir.FlowAccess{Span: call, Variable: name, Kind: ir.StoreName}, write, nil
 		}}
