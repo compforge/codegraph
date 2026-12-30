@@ -24,12 +24,13 @@ import (
 // Snapshot-specific binding is never cached in Facts or Extractor.
 type Batch struct {
 	analysisConfig
-	mu          sync.RWMutex
-	buildMu     sync.Mutex
-	documents   map[string]ir.Facts
-	sourceBytes int64
-	failures    map[string]pkg.Diagnostic
-	result      *graph.Graph
+	mu            sync.RWMutex
+	buildMu       sync.Mutex
+	documents     map[string]ir.Facts
+	cacheReadOnly bool
+	sourceBytes   int64
+	failures      map[string]pkg.Diagnostic
+	result        *graph.Graph
 	// Document extraction scheduling has an independent, lazy lifetime.
 	queueOnce sync.Once
 	queue     *batchQueue

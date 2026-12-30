@@ -69,7 +69,7 @@ func (e *Extractor) acquire(ctx context.Context, doc Document) error {
 // extractionInput lives for one request. Only cache users need to hash the
 // source. A session lookup and a shared cache lookup reuse the same key.
 type extractionInput struct {
-	transient bool // Scan-only facts can use cache hits without displacing compiler inputs.
+	transient bool // Read cache hits without admitting new facts.
 	document  Document
 	key       MaterialKey
 }

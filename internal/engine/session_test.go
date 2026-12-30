@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -151,6 +152,81 @@ func TestSessionRebinds(t *testing.T) {
 	}
 	if !slices.Equal(src.reads, []string{a.Path, b.Path}) {
 		t.Fatalf("reads %v", src.reads)
+	}
+}
+
+// +case=All reuses a warm root. Only an explicit cache retains the cold
+// document for another request. Re-reading a miss checks snapshot identity.
+// +link=component://docs/analysis.md#同一快照上的多次请求
+func TestSessionAllCache(t *testing.T) {
+	defer func() { parseObserver = nil }()
+	for _, explicit := range []bool{false, true} {
+		opts := Options{Resources: ResourcePolicy{Concurrency: 1}}
+		if explicit {
+			opts.ExtractionCache = extractionCache(t, 2, 1024)
+		}
+		s, src := dependencySession(t, map[string]string{
+			"a.go": "package p; func Run(){ Save() }",
+			"b.go": "package p; func Save(){}",
+		}, nil, opts)
+		var parsed []string
+		parseObserver = func(path string) { parsed = append(parsed, path) }
+		root := analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("a.go")}, Level: analysis.O0}
+		all := analysis.Request{Goal: analysis.All, Level: analysis.O2}
+		for _, req := range []analysis.Request{root, all, all, root} {
+			if _, r, err := s.Analyze(t.Context(), req); err != nil || r.Status != analysis.Complete {
+				t.Fatalf("explicit=%t goal=%v: status=%v err=%v", explicit, req.Goal, r.Status, err)
+			}
+		}
+		want := []string{"a.go", "b.go"}
+		if !explicit {
+			want = append(want, "b.go")
+		}
+		if !slices.Equal(src.reads, want) || !slices.Equal(parsed, want) {
+			t.Fatalf("explicit=%t reads=%v parses=%v want=%v", explicit, src.reads, parsed, want)
+		}
+		if !explicit {
+			src.files["b.go"] = Document{Path: "b.go", Content: []byte("package changed")}
+			if _, r, err := s.Analyze(t.Context(), all); !errors.Is(err, ErrSnapshotChanged) || r.Status != analysis.Partial {
+				t.Fatalf("changed document: status=%v err=%v", r.Status, err)
+			}
+		}
+	}
+}
+
+// +case=An import discovered in the first wave keeps the workset alive.
+// The final solve can consume it before emission, even with an empty cache.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func TestSessionWorksetLifetime(t *testing.T) {
+	s, _ := dependencySession(t, map[string]string{
+		"app.ts": "import {run} from './lib'; run()",
+		"lib.ts": "export function run() {}",
+	}, nil, Options{ExtractionCache: extractionCache(t, 1, 1)})
+	b, err := s.config.newBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := analysis.Request{Goal: analysis.Dependencies, Roots: []analysis.Root{analysis.DocumentRoot("app.ts")}}
+	e, err := s.newEvaluator(t.Context(), req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stages int
+	ctx := pipeline.WithStageObserver(t.Context(), func(stage string) {
+		if stage != "emit index" {
+			return
+		}
+		stages++
+		if stages == 1 && (len(b.documents) != 1 || e.dependencies == nil) {
+			t.Fatal("lost the importer before reading its dependency")
+		}
+		if stages == 2 && (b.documents != nil || e.dependencies != nil || e.incremental.Modules != nil) {
+			t.Fatal("retained the workset during final emission")
+		}
+	})
+	_, report, err := e.run(ctx, nil)
+	if err != nil || report.Status != analysis.Complete || len(report.Documents) != 2 || stages != 2 {
+		t.Fatalf("stages=%d documents=%v status=%v err=%v", stages, report.Documents, report.Status, err)
 	}
 }
 

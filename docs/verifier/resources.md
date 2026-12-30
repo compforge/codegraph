@@ -50,8 +50,8 @@ GOMAXPROCS=4 make measure-resources RESOURCE_MODE=compare RESOURCE_ROOT=/path/to
 按 `stages[].batch`（从 1 开始）查看每批的编译和发布阶段。对照以下采样点判断数据的生命周期。
 
 - `emission` 时新图正在生成，Engine 还持有上次成功发布的图，以便失败时返回。
-- `published` 时新图已经提交，请求仍持有跨批次的工作数据。
-- `session` 时 `Stream` 已返回，Session 仍持有文档来源和可复用的提取缓存。
+- `published` 时新图已经提交。中间批保留累计文档，末批在编译时已[移交文档表](../resource.md#文档顺序与资源开销)。
+- `session` 时 `Stream` 已返回。Session 仍持有文档来源和快照身份。测量使用新建会话，`All` 默认不会把新提取的 Facts 放进会话缓存。
 - `graph` 时 Session 已释放。与 `session` 的差值反映释放整个会话后减少的存活堆，包含输入来源等开销。
 
 工具以输入总量设置文档数和源码字节预算，图上限为 100 万节点、400 万关系、400 万证据。

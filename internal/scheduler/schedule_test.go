@@ -76,6 +76,9 @@ func TestScheduleIncrementalSearch(t *testing.T) {
 		if s.Next() != Compile || !slices.Equal(s.Wave(), batch) {
 			t.Fatalf("expected batch %v", batch)
 		}
+		if s.FinalBatch() != (i == len(batches)-1) {
+			t.Fatalf("batch %v final=%t while scanning=%t", batch, s.FinalBatch(), s.NeedsIndex())
+		}
 		s.Commit(nil)
 	}
 	if s.Next() != Complete {
@@ -120,9 +123,12 @@ func TestScheduleFinalBatch(t *testing.T) {
 		}
 		s := New(input)
 		offset := 0
-		for _, n := range tc.batches {
+		for i, n := range tc.batches {
 			if s.Next() != Compile || !slices.Equal(s.Wave(), paths[offset:offset+n]) || len(s.Wave()) != 0 {
 				t.Fatalf("%+v: expected batch of %d, pending=%v", tc, n, s.Pending())
+			}
+			if s.FinalBatch() != (i == len(tc.batches)-1) {
+				t.Fatalf("%+v: batch %d final=%t", tc, i, s.FinalBatch())
 			}
 			offset += n
 			s.Commit(nil)
