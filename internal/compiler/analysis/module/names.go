@@ -7,7 +7,7 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding, error) {
+func (v moduleBinder) bindName(f ir.Facts, r ir.Reference, local ir.LexicalMatch) (ir.ReferenceBinding, error) {
 	if item, ok := f.Lexical.InlineImport(r.Span); ok {
 		// +spec=A runtime import can only read value exports. A type
 		// import may also name a declaration erased at runtime.
@@ -20,10 +20,10 @@ func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding,
 		targets, _, err := v.itemTargets(ref, r.Name, false, space)
 		return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 	}
-	if targets := v.lexicalReferenceTargets(f, r); len(targets) > 0 {
+	if targets := v.lexicalReferenceTargets(f, local); len(targets) > 0 {
 		return ir.ReferenceBinding{Basis: "lexical_binding", Targets: targets}, nil
 	}
-	if _, state := f.Local(r); state == ir.NotApplicable {
+	if local.State == ir.NotApplicable {
 		space := valueDeclarations
 		switch {
 		case r.TypeQuery:
@@ -33,7 +33,14 @@ func (v moduleBinder) bindName(f ir.Facts, r ir.Reference) (ir.ReferenceBinding,
 		case r.UseKind() == pkg.UsesType:
 			space = typeDeclarations
 		}
-		targets, state, err := v.useImportTargets(f, r.Name, r.Receiver, r.Span, space)
+		var targets []bindingTarget
+		var state ir.MatchState
+		var err error
+		if r.Receiver != "" || r.Member {
+			targets, state, err = v.useImportTargets(f, r.Name, r.Receiver, r.Span, space)
+		} else {
+			targets, state, err = v.importTargets(f, local.Bindings, r.Name, false, space)
+		}
 		if err != nil || state != ir.NotApplicable {
 			return ir.ReferenceBinding{Targets: targets, Basis: "imported_binding", Reason: "import_target_unknown"}, err
 		}
@@ -68,7 +75,8 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		var enums map[ir.Span]bindingTarget
-		for i, ref := range g.Scope.Resolution.CandidateReferences(f, g.Plan) {
+		for i, local := range g.Scope.Resolution.CandidateReferences(f, g.Plan) {
+			ref := f.References[i]
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -79,7 +87,10 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 			if owner, ok := enums[receiver]; ok && (ref.TypeQuery || ref.UseKind() == pkg.UsesType) {
 				b, err = binder.enumMember(owner, ref.Name)
 			} else {
-				b, err = binder.bindName(f, ref)
+				if len(local.Bindings) > 0 {
+					local.Bindings = g.Index.ReachingBindings(f, ref.Name, ref.Span, local.Bindings)
+				}
+				b, err = binder.bindName(f, ref, local)
 			}
 			if err != nil {
 				return err
@@ -107,6 +118,9 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 				continue
 			}
 			if err := g.Bind(f, i, b, limit); err != nil {
+				return err
+			}
+			if err := bindReferenceOperand(g, f, ref, local, b, limit); err != nil {
 				return err
 			}
 		}
@@ -144,6 +158,38 @@ func (r Rules) Names(ctx context.Context, g *ir.Graph, paths []string, limit int
 		}
 	}
 	return ctx.Err()
+}
+
+// +spec=A bare value read and its reference can share one target slice.
+// A guard reads at its own input and a type query can see type-only imports.
+// +link=component://docs/compiler/analysis.md#从导入项到使用位置
+func bindReferenceOperand(g *ir.Graph, f ir.Facts, ref ir.Reference, local ir.LexicalMatch, b ir.ReferenceBinding, limit int) error {
+	if f.Values == nil || len(local.Bindings) != 1 || len(b.Targets) == 0 || ref.TypeQuery || ref.Space() != ir.ValueSpace {
+		return nil
+	}
+	expr := f.Values.Values[ref.Span]
+	if expr.Op != ir.ValueName || expr.Name != ref.Name || expr.Qualifier != "" || g.Plan.DemandDriven && expr.LocalScalar {
+		return nil
+	}
+	if _, guard := g.Preparation.GuardFlows[f.Path].Operands[ref.Span]; guard {
+		return nil
+	}
+	at := ir.SourceLocation{Path: f.Path, Span: ref.Span}
+	if _, exists := g.Resolution.Names[at]; exists {
+		return nil
+	}
+	if err := g.Values.Charge(1); err != nil {
+		return err
+	}
+	decl := local.Bindings[0]
+	if decl.BeforeInitialization(f.Lexical, ref.Span) {
+		return g.BindName(at, ir.NameBinding{}, limit)
+	}
+	operand := ir.NameBinding{Targets: b.Targets}
+	if decl.Kind != "import" {
+		operand.ValueSite = ir.SourceLocation{Path: f.Path, Span: decl.NameSite}
+	}
+	return g.BindName(at, operand, limit)
 }
 
 func (binder moduleBinder) bindOperands(g *ir.Graph, f ir.Facts, limit int) error {
