@@ -13,7 +13,7 @@ import (
 
 // +case=Two open parameters share a checked method set across 64
 // specializations. Stop before expanding all of them, but retain enough
-// inputs to fail the real argument pass after direct calls are bound.
+// inputs to fail interface dispatch after direct calls are bound.
 // +link=component://docs/compiler/analysis.md#接口实参分派
 func TestGoCheckedSlotBudget(t *testing.T) {
 	const methods, instances = 24, 64
@@ -52,23 +52,20 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 				if step.name == "prepare Go calls" {
 					c.limits.Evidence = c.Index.EvidenceCount + c.ProofCount() + allowance
 				}
-				if step.name == "arguments" {
+				if step.name == "interface dispatch" {
 					err := step.run(t.Context())
 					var budget *ir.LimitError
 					switch {
 					case tc.reject:
-						if err != nil || len(c.Resolution.InterfaceDispatch.Arguments) != 2 || c.Resolution.InterfaceDispatch.CandidateCount != 2*methods {
-							t.Fatalf("remaining valid injection: %v, %+v", err, c.Resolution.InterfaceDispatch)
+						if err != nil {
+							t.Fatalf("remaining valid injection: %v", err)
 						}
 					case tc.relax:
 						if err == nil || errors.As(err, &budget) {
 							t.Fatalf("expected inconsistent truncated inputs, got %v", err)
 						}
 					case !errors.As(err, &budget) || budget.Resource != "Evidence":
-						t.Fatalf("expected evidence limit during arguments, got %v", err)
-					}
-					if err != nil && len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
-						t.Fatal("partial interface dispatch")
+						t.Fatalf("expected evidence limit during interface dispatch, got %v", err)
 					}
 					return
 				}
@@ -97,7 +94,7 @@ func TestGoCheckedSlotBudget(t *testing.T) {
 					c.limits.Evidence = 10000
 				}
 			}
-			t.Fatal("missing arguments pass")
+			t.Fatal("missing interface dispatch")
 		})
 	}
 }
@@ -137,7 +134,7 @@ func TestGoCheckpointOperands(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkNoSignatures(t, restored)
-			if len(restored.Resolution.InterfaceDispatch.Arguments) != 0 || !restored.Resolution.Arguments.Empty() || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
+			if !restored.Resolution.Arguments.Empty() || len(restored.Resolution.Inputs.Checked.MethodSets) != 1 {
 				t.Fatal("expected independent method evidence before argument binding")
 			}
 			for path, f := range restored.Scope.Files {

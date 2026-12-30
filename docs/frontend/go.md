@@ -77,7 +77,7 @@ func read(raw []byte) int {
 `PrepareCalls` 将后续需要的检查结果交给共享调用解析，后续步骤不再依赖 Go AST 指针。
 
 在[调用解析](../compiler/pipeline.md#调用解析的证据)中，`ResolveChecked` 先消费已检查的直接调用。
-`BindInterfaceArguments` 和 `DispatchInterfaces` 结合实参判断接口分派，`DispatchCallbacks` 处理回调。
+`BindArguments` 绑定直接调用的实参。`DispatchInterfaces` 从图上的槽位和接收者推导接口调用目标，`DispatchCallbacks` 处理回调。
 上例的 `q.Send()` 使用 `receiver_type`，`copy()` 使用 `callable_binding`。仅知道某个参数类型是 `func()` 无法推出它指向 `Queue.Send`。
 
 ## 验证与维护

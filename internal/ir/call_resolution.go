@@ -6,12 +6,11 @@ import "github.com/compforge/codegraph/pkg/resource"
 // dispatch operation. Completed call sites, bindings and work counters belong
 // to Graph and remain available to dependency discovery and diagnostics.
 type CallResolution struct {
-	Inputs            CallInputs
-	Hierarchy         *TypeHierarchy
-	Names             map[SourceLocation]NameBinding
-	Callables         map[SourceLocation]CallableBinding
-	InterfaceDispatch InterfaceDispatch
-	Arguments         ArgumentIndex
+	Inputs    CallInputs
+	Hierarchy *TypeHierarchy
+	Names     map[SourceLocation]NameBinding
+	Callables map[SourceLocation]CallableBinding
+	Arguments ArgumentIndex
 
 	// Attached only after detaching the file table or decoding a checkpoint.
 	documents *documentIndex

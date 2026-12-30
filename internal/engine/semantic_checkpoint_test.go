@@ -316,7 +316,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		}
 		steps := report.Analysis.FlowSteps
 		h, g := decodeDiscovery(t, writeCheckpoint(t, "call", docs, opts))
-		if len(g.Resolution.Inputs.Plans) != 1 || !slices.Equal(g.Resolution.Inputs.Plans[0].Operations, []ir.CallOperation{ir.ResolveChecked, ir.BindInterfaceArguments, ir.DispatchInterfaces, ir.DispatchCallbacks}) || !g.Resolution.Arguments.Empty() || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
+		if len(g.Resolution.Inputs.Plans) != 1 || !slices.Equal(g.Resolution.Inputs.Plans[0].Operations, []ir.CallOperation{ir.ResolveChecked, ir.BindArguments, ir.DispatchInterfaces, ir.DispatchCallbacks}) || !g.Resolution.Arguments.Empty() || len(g.Calls["caller.go"]) != 1 || len(g.Calls["api.go"]) != 1 || g.FlowSteps >= steps-1 {
 			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.Resolution.Inputs.Plans, g.FlowSteps, steps)
 		}
 		for path, sites := range g.Calls {

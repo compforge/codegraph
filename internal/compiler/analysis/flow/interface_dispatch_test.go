@@ -19,27 +19,6 @@ func TestDispatchInterfaces(t *testing.T) {
 	direct := ir.UseBinding{Target: contract, Confidence: ir.Constrained, Roles: ir.RoleCall}
 	left := ir.ParameterOrigin{Path: path, Offset: 10}
 	right := ir.ParameterOrigin{Path: path, Offset: 20}
-	argument := func(method int, instance ir.DispatchTypeID, param ir.ParameterOrigin) ir.InterfaceArgument {
-		arg := ir.InterfaceArgument{
-			ArgumentBinding:   ir.ArgumentBinding{Site: ir.SourceLocation{Path: "setup", Span: ir.Span{Start: method, End: method + 1}}},
-			ParameterInstance: instance, ParameterOrigin: param,
-			Methods: []ir.MethodImplementation{{Requirement: contract, Implementation: ir.DeclarationRef("impl", method)}},
-		}
-		if param.Path != "" {
-			arg.OpenParameterType = 3
-		}
-		return arg
-	}
-	a, b := argument(0, 1, left), argument(1, 1, right)
-	c := argument(2, 2, ir.ParameterOrigin{})
-	testArg := argument(3, 1, right)
-	testArg.TestOnly = true
-	testMethod := argument(4, 1, right)
-	testMethod.Methods[0].TestOnly = true
-	duplicate := b
-	duplicate.Site.Path = "later"
-	wrong := argument(5, 1, right)
-	wrong.Methods[0].Requirement = unrelated
 	for _, tc := range []struct {
 		name      string
 		test      bool
@@ -57,18 +36,26 @@ func TestDispatchInterfaces(t *testing.T) {
 		{"production has no projection", false, []ir.InterfaceReceiver{{ProductionInstance: 1}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g := &ir.Graph{
-				Calls: map[string][]ir.CallSite{path: {{Ordinal: 1, Targets: []ir.UseBinding{direct}}}},
-			}
-			g.Resolution.InterfaceDispatch.Calls = map[string][]ir.InterfaceCall{
-				path: {{InTest: tc.test, Receivers: tc.receivers}},
-			}
-			for _, arg := range []ir.InterfaceArgument{a, b, c, testArg, testMethod, duplicate, wrong, argument(6, 0, ir.ParameterOrigin{})} {
-				if err := g.Resolution.InterfaceDispatch.AddArgument(t.Context(), arg, 10); err != nil {
-					t.Fatal(err)
+			g := newDispatchGraph()
+			addCheckedCall(g, path, ir.CheckedApplication{InTest: tc.test, Receivers: tc.receivers}, direct)
+			inject := func(method int, instance ir.DispatchTypeID, param ir.ParameterOrigin, testArg, testMethod bool, requirement ir.Ref) {
+				in := &g.Resolution.Inputs.Checked
+				slot := ir.InterfaceSlot{ParameterInstance: instance, ParameterOrigin: param, MethodSet: len(in.MethodSets)}
+				if param.Path != "" {
+					slot.OpenParameterType = 3
 				}
+				in.MethodSets = append(in.MethodSets, []ir.MethodImplementation{{Requirement: requirement, Implementation: ir.DeclarationRef("impl", method), TestOnly: testMethod}})
+				addCheckedCall(g, "setup", ir.CheckedApplication{InTest: testArg, Slots: []ir.InterfaceSlot{slot}}, packageCall)
 			}
-			if err := DispatchInterfaces(t.Context(), g, []string{path}, 10); err != nil {
+			inject(0, 1, left, false, false, contract)
+			inject(1, 1, right, false, false, contract)
+			inject(2, 2, ir.ParameterOrigin{}, false, false, contract)
+			inject(3, 1, right, true, false, contract)
+			inject(4, 1, right, false, true, contract)
+			inject(5, 1, right, false, false, unrelated)
+			inject(6, 0, ir.ParameterOrigin{}, false, false, contract)
+			inject(1, 1, right, false, false, contract)
+			if err := DispatchInterfaces(t.Context(), g, []string{path, "setup"}, 10); err != nil {
 				t.Fatal(err)
 			}
 			proofs := g.Calls[path][0].Targets
@@ -94,36 +81,85 @@ func TestDispatchInterfaces(t *testing.T) {
 // +link=component://docs/compiler/analysis.md#接口实参分派
 func TestInterfaceDispatchLimits(t *testing.T) {
 	contract := ir.DeclarationRef("api", 0)
-	arg := ir.InterfaceArgument{ParameterInstance: 1, Methods: []ir.MethodImplementation{{Requirement: contract, Implementation: ir.DeclarationRef("impl", 0)}}}
 	build := func() *ir.Graph {
-		call := ir.CallSite{Targets: []ir.UseBinding{{Target: contract}}}
-		receiver := []ir.InterfaceReceiver{{Instance: 1}}
-		g := &ir.Graph{
-			Calls: map[string][]ir.CallSite{"use": {call, call}},
-		}
-		g.Resolution.InterfaceDispatch.Calls = map[string][]ir.InterfaceCall{
-			"use": {{Receivers: receiver}, {CallIndex: 1, Receivers: receiver}},
-		}
+		g := newDispatchGraph()
 		for range 2 {
-			if err := g.Resolution.InterfaceDispatch.AddArgument(t.Context(), arg, 1); err != nil {
-				t.Fatal(err)
-			}
+			addCheckedCall(g, "setup", ir.CheckedApplication{Slots: []ir.InterfaceSlot{{ParameterInstance: 1}}}, packageCall)
+			addCheckedCall(g, "use", ir.CheckedApplication{Receivers: []ir.InterfaceReceiver{{Instance: 1}}}, ir.UseBinding{Target: contract})
 		}
 		return g
 	}
-	paths := []string{"use"}
+	paths := []string{"setup", "use"}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := DispatchInterfaces(ctx, build(), paths, 0); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if err := DispatchInterfaces(t.Context(), build(), paths, 0); !errors.Is(err, ir.ErrEdgeLimit) {
+	overflow := build()
+	overflow.Resolution.Inputs.Checked.MethodSets[0] = append(overflow.Resolution.Inputs.Checked.MethodSets[0],
+		ir.MethodImplementation{Requirement: contract, Implementation: ir.DeclarationRef("impl", 1)})
+	if err := DispatchInterfaces(t.Context(), overflow, paths, 1); !errors.Is(err, ir.ErrEdgeLimit) {
 		t.Fatal(err)
+	}
+	if got := overflow.Calls["use"][0].Targets; len(got) != 1 || got[0].Target != contract || overflow.ProofCount() != 0 {
+		t.Fatalf("partial dispatch after candidate overflow: %v", got)
 	}
 	if err := DispatchInterfaces(t.Context(), build(), paths, 1); !errors.Is(err, ir.ErrEvidenceLimit) {
 		t.Fatal(err)
 	}
 	if err := DispatchInterfaces(t.Context(), build(), paths, 2); err != nil {
 		t.Fatal(err)
+	}
+}
+
+var packageCall = ir.UseBinding{Target: ir.DeclarationRef("api", 1), Basis: "package_function", Confidence: ir.Exact}
+
+func newDispatchGraph() *ir.Graph {
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{}), ir.Limits{})
+	g.Resolution.Inputs.Checked.Applications = make(map[ir.SourceLocation]ir.CheckedApplication)
+	g.Resolution.Inputs.Checked.MethodSets = [][]ir.MethodImplementation{{{Requirement: ir.DeclarationRef("api", 0), Implementation: ir.DeclarationRef("impl", 0)}}}
+	return g
+}
+
+func addCheckedCall(g *ir.Graph, path string, app ir.CheckedApplication, targets ...ir.UseBinding) {
+	f := g.Scope.Files[path]
+	f.Path = path
+	i := len(f.Calls)
+	at := ir.SourceLocation{Path: path, Span: ir.Span{Start: i, End: i + 1}}
+	f.Calls = append(f.Calls, ir.Call{Span: at.Span})
+	g.Scope.Files[path] = f
+	g.Calls[path] = append(g.Calls[path], ir.CallSite{Ordinal: i, Targets: targets})
+	g.Resolution.Inputs.Checked.Applications[at] = app
+}
+
+// +case=Repeated injections each need a slot even when they share a
+// candidate. Only the current, unambiguous function target can supply it.
+// +link=component://docs/compiler/analysis.md#接口实参分派
+func TestInterfaceSlotAllowance(t *testing.T) {
+	g := newDispatchGraph()
+	paths := []string{"setup"}
+	contract := ir.DeclarationRef("api", 0)
+	app := ir.CheckedApplication{Slots: []ir.InterfaceSlot{{ParameterInstance: 1}}}
+	addCheckedCall(g, "setup", app, packageCall, packageCall)
+	addCheckedCall(g, "setup", app, ir.UseBinding{Target: contract, Basis: "receiver_type"})
+	rejected := app
+	rejected.Rejected = true
+	addCheckedCall(g, "setup", rejected, packageCall)
+	addCheckedCall(g, "setup", app, packageCall)
+	addCheckedCall(g, "setup", app, packageCall)
+	if err := BindArguments(t.Context(), g, paths, 1); !errors.Is(err, ir.ErrEdgeLimit) {
+		t.Fatal(err)
+	}
+	if err := BindArguments(t.Context(), g, paths, 2); err != nil {
+		t.Fatal(err)
+	}
+	index, err := interfaceCandidates(t.Context(), g, paths, 1)
+	if err != nil || len(index[contract]) != 1 || index[contract][0].injection.Start != 3 {
+		t.Fatal(index, err)
+	}
+	g.Calls["setup"][3].Targets = nil
+	index, err = interfaceCandidates(t.Context(), g, paths, 1)
+	if err != nil || len(index[contract]) != 1 || index[contract][0].injection.Start != 4 {
+		t.Fatal(index, err)
 	}
 }

@@ -1,0 +1,11 @@
+description = "Keep the interface method and only the implementation passed to the second generic parameter"
+
+[[relations]]
+source = "api.go#Apply"
+kind = "calls"
+expression = "second.Send()"
+targets = ["api.go#Sink.Send", "app.go#B.Send"]
+
+[[documents]]
+source = "api.go"
+target = "app.go"

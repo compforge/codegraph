@@ -87,16 +87,14 @@ func checkSemanticGraphPasses(t *testing.T, plan ir.AnalysisPlan) {
 			if got := c.Calls["api.go"][0].Targets; len(got) != 1 || got[0].Target.Path != "api.go" {
 				t.Fatalf("direct targets: %v", got)
 			}
-			if len(c.Resolution.InterfaceDispatch.Arguments) != 0 {
-				t.Fatal("arguments inferred before their pass")
-			}
 		case "arguments":
-			if len(c.Resolution.InterfaceDispatch.Arguments) != 1 {
-				t.Fatalf("arguments: %v", c.Resolution.InterfaceDispatch.Arguments)
+			at, app := checkedApplication(t, c, "client.go", 0)
+			injection = at
+			if len(app.Slots) != 1 || len(c.Calls["api.go"][0].Targets) != 1 {
+				t.Fatal(app.Slots, c.Calls["api.go"])
 			}
-			a := c.Resolution.InterfaceDispatch.Arguments[0]
-			injection = a.Site
-			if a.Slot != 0 || a.Site.Path != "client.go" || c.Index.Nodes[a.ParameterType].Name != "Sink" || c.Index.Nodes[a.ArgumentType].Name != "Client" {
+			a := app.Slots[0]
+			if a.Slot != 0 || c.Index.Nodes[a.ParameterType].Name != "Sink" || c.Index.Nodes[a.ArgumentType].Name != "Client" {
 				t.Fatal(a)
 			}
 		case "interface dispatch":

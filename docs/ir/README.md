@@ -210,7 +210,7 @@ Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler �
 | [`ir.Node.Signature()`](#声明签名) | 声明的形参和结果槽位 | 完成依赖输入准备后释放 |
 | [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
-| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
+| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、反向调用索引，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
 | [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
@@ -463,7 +463,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 | [CallOperand 与 DirectCall](../../internal/ir/direct_calls.go) | `CallOperand` 借用原调用语法及词法绑定，保留调用位置与被调用表达式的不同区间。`DirectCall` 描述本次查找可以使用的证据来源及已选方法或字段值。[直接调用解析](../compiler/pipeline.md#调用解析的证据)逐个消费这些输入，检查点只保存构造这些输入所需的操作数。 |
 | [ArgumentBinding](../compiler/analysis.md#跨函数值流) | 调用位置、被调声明和槽位共同标识一次实参绑定。[反向调用索引](#反向调用索引)按形参入口提供对应的调用位置和槽位。 |
 | [CallbackSource](../../internal/ir/callbacks.go) | 单次读取的直接声明、后继读取、实参槽位或分支输入。调用规则按需提供一步，[求解器](../compiler/analysis.md#回调来源求解)按完整读取身份缓存 `CallbackCandidate`。候选包含目标、证据位置和依据。写到 `CallSite` 的证明独立持有位置，临时来源与缓存均不入档。 |
-| [InterfaceDispatch](../../internal/ir/interface_dispatch.go) | `Arguments` 保存调用位置与槽位、形参和实参声明、方法对应及类型实例。`ByMethod` 按契约方法索引去重后的候选。`Calls` 按文档保存接收者和分类后的调用下标。只在本轮 `arguments` 与 [interface dispatch](../compiler/analysis.md#接口实参分派) 之间有效。 |
+| [CheckedApplication](../../internal/ir/checked_calls.go) | 调用位置关联接口槽位和接收者。槽位引用共享方法集，记录具体类型实例、开放类型和形参来源。[接口分派](../compiler/analysis.md#接口实参分派)从当前直接目标和这些事实推导候选，写回 `CallSite` 的证据独立保存注入位置。 |
 | [Value](../../internal/ir/values.go) | 某个表达式的静态求值结果。`Inputs` 指向求值规则直接读取的表达式，`Types` 保存候选类型。 |
 | Type | 具名类型引用 `SymbolID`，结构类型保留定义位置。`IntrinsicType` 标识无需仓内声明的内建类型。类型判等保留内建身份、字面量、可空性、外层顺序、成员限制、应用位置和有序操作数。 |
 | [部分类型信息](../compiler/analysis.md#部分类型信息) | `Unknown` 表示显式的顶类型。`Known()` 表示已有类型事实，`IsUnknown()` 只识别没有外层的顶类型。`Unknown` 携带 `ArrayLayer` 时可以迭代，取出的元素仍是 `Unknown`。 |

@@ -197,29 +197,6 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 	if countSlots != len(args.parameters) {
 		return fmt.Errorf("invalid argument index size %d, expected %d", len(args.parameters), countSlots)
 	}
-	d := &g.Resolution.InterfaceDispatch
-	for path, calls := range d.Calls {
-		for _, call := range calls {
-			if call.CallIndex < 0 || call.CallIndex >= len(g.Calls[path]) {
-				return fmt.Errorf("%s: invalid dispatch call %d", path, call.CallIndex)
-			}
-		}
-	}
-	count := 0
-	for method, candidates := range d.ByMethod {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		for _, c := range candidates {
-			if c.ArgumentIndex < 0 || c.ArgumentIndex >= len(d.Arguments) || !x.validRef(method) || !x.validRef(c.Method) {
-				return fmt.Errorf("invalid dispatch candidate for %v", method)
-			}
-			count++
-		}
-	}
-	if count != d.CandidateCount {
-		return fmt.Errorf("dispatch index has %d candidates, expected %d", count, d.CandidateCount)
-	}
 	return ctx.Err()
 }
 

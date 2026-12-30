@@ -23,7 +23,6 @@ const (
 	ResolveModule
 	ResolveMutableMembers
 	BindArguments
-	BindInterfaceArguments
 	DispatchInterfaces
 	DispatchCallbacks
 	DispatchValues
@@ -44,16 +43,12 @@ func (p CallPlan) Valid() bool {
 			if previous != ResolveChecked && previous != ResolveModule && previous != ResolveMutableMembers {
 				return false
 			}
-		case BindInterfaceArguments:
-			if previous != ResolveChecked {
-				return false
-			}
 		case DispatchInterfaces:
-			if previous != BindInterfaceArguments {
+			if p.Operations[0] != ResolveChecked || previous != BindArguments {
 				return false
 			}
 		case DispatchCallbacks:
-			if p.Operations[0] != ResolveChecked || (previous != BindArguments && previous != BindInterfaceArguments && previous != DispatchInterfaces) {
+			if p.Operations[0] != ResolveChecked || (previous != BindArguments && previous != DispatchInterfaces) {
 				return false
 			}
 		case DispatchValues:
