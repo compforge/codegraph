@@ -1,0 +1,8 @@
+description = "A missing named export leaves the other binding in the same import usable"
+missed = ["unresolved_import_binding"]
+
+[[relations]]
+source = "main.ts#entry"
+kind = "calls"
+expression = "run()"
+targets = ["lib.ts#run"]

@@ -6,9 +6,8 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, []Issue, error) {
+func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, namespaces *NamespaceIndex, limit int) ([]Edge, error) {
 	var edges []Edge
-	var issues []Issue
 	add := func(e Edge) error {
 		if len(edges) >= limit {
 			return ErrEdgeLimit
@@ -18,22 +17,18 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 	}
 	for i, imp := range f.Imports {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		targets := namespaces.ModulePaths(f, imp)
 		gitlinks := namespaces.Modules[imp.Key(f.Path)].Gitlinks
 		count := len(targets) + len(gitlinks)
-		switch status := namespaces.ResolveModule(f, i, count); status {
-		case ir.ModuleExternal:
-			continue
-		case ir.ModuleDynamic, ir.ModuleMissing:
-			issues = append(issues, Issue{Module: status, Path: f.Path, Reference: imp.Path, Relation: "imports", Span: imp.Span})
+		if namespaces.ResolveModule(f, i, count) != ir.ModuleResolved {
 			continue
 		}
 		confidence := namespaces.ImportConfidence(f, imp, count)
 		for _, target := range gitlinks {
 			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(ir.DocumentRef(target)), RelationKind: "imports", Confidence: confidence, Basis: "gitlink_boundary", Path: f.Path, Span: imp.Span}); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		for _, target := range targets {
@@ -45,16 +40,15 @@ func bindImports(ctx context.Context, f ir.Facts, files map[string]ir.Facts, nam
 			}
 			if err := add(Edge{Edge: ir.DocumentRef(f.Path).To(namespaces.Roots[target]), RelationKind: "imports",
 				Path: f.Path, Span: imp.Span, Evidence: []ir.Evidence{proof}}); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 	}
 	binder := moduleBinder{ctx: ctx, files: files, limit: limit - len(edges), namespaces: namespaces}
-	symbolEdges, gaps, err := binder.importEdges(f)
+	symbolEdges, err := binder.importEdges(f)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	edges = append(edges, symbolEdges...)
-	issues = append(issues, gaps...)
-	return edges, issues, nil
+	return edges, nil
 }

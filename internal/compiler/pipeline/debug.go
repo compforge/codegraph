@@ -49,7 +49,10 @@ type counts struct {
 
 func (c *compilation) counts() counts {
 	n := counts{entities: len(c.Index.Nodes), edges: len(c.Index.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
-		gaps: len(c.Gaps), evidence: c.Index.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
+		evidence: c.Index.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
+	for range c.Findings() {
+		n.gaps++
+	}
 	for _, sites := range c.Calls {
 		n.calls += len(sites)
 		for i := range sites {
@@ -195,7 +198,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			fmt.Fprintf(w, "%s:%d edge %s %q -> %q %s\n", e.Path, e.Span.Start, e.RelationKind, ref(e.Source), ref(e.Target), e.Confidence)
 		}
 	}
-	for _, g := range c.Gaps {
+	for g := range c.Findings() {
 		if include(g.Path) {
 			if g.Module != 0 {
 				fmt.Fprintf(w, "%s:%d module gap %q dynamic=%t\n", g.Path, g.Span.Start, g.Reference, g.Module == ir.ModuleDynamic)

@@ -33,11 +33,7 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 				targets = packages[dir]
 				links = x.GitlinkPaths([]string{dir})
 			}
-			switch status := x.ResolveModule(f, i, len(targets)+len(links)); status {
-			case ir.ModuleExternal:
-				continue
-			case ir.ModuleDynamic, ir.ModuleMissing:
-				g.Gaps = append(g.Gaps, Gap{Module: status, Path: name, Reference: imp.Path, Relation: "imports", Span: imp.Span})
+			if x.ResolveModule(f, i, len(targets)+len(links)) != ir.ModuleResolved {
 				continue
 			}
 			item := ir.ImportItemRef(name, i, -1)

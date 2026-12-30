@@ -36,17 +36,52 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 	}
 }
 
-// MissingModules yields the document and byte offset of each static import
-// with no module target. Borrow only the gaps until the batch is committed.
-// +spec=Dynamic specifiers and missing names in resolved modules are not missing modules.
+// MissingModules borrows the import attributes until the batch is committed.
+// +spec=Only confirmed static misses can promote a candidate. Unchecked
+// statements at O0 and missing names in resolved modules do not vote.
 // +link=component://docs/engine.md#根据导入事实调度
 func (r *Result) MissingModules() iter.Seq2[string, int] {
-	gaps := r.Gaps
+	return missingModules(r.Index.imports)
+}
+
+func (v View) MissingModules() iter.Seq2[string, int] { return missingModules(v.imports) }
+
+func missingModules(imports map[string][]moduleResolution) iter.Seq2[string, int] {
 	return func(yield func(string, int) bool) {
-		for i := range gaps {
-			gap := &gaps[i]
-			if gap.Module == ModuleMissing && !yield(gap.Path, gap.Span.Start) {
+		for path, rows := range imports {
+			for i := range rows {
+				if rows[i].gap() == MissingModule && !yield(path, rows[i].Span.Start) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// Findings preserves recorded Use.GapID positions. Module findings are
+// projected once per statement, even when several names share the module.
+func (r *Result) Findings() iter.Seq[Gap] { return findings(r.Gaps, r.Index.imports) }
+
+func findings(recorded []Gap, imports map[string][]moduleResolution) iter.Seq[Gap] {
+	return func(yield func(Gap) bool) {
+		for _, gap := range recorded {
+			if !yield(gap) {
 				return
+			}
+		}
+		for path, rows := range imports {
+			for i := range rows {
+				r := &rows[i]
+				if r.gap() == MissingModule || r.Status == ModuleDynamic {
+					if !yield(Gap{Module: r.Status, Path: path, Reference: r.Reference, Relation: "imports", Span: r.Span}) {
+						return
+					}
+				}
+				for _, failure := range r.Failures {
+					if !yield(Gap{Code: "unresolved_import_binding", Path: path, Reference: failure.Name, ImportFailure: failure.Reason, Relation: "imports", Span: failure.Span}) {
+						return
+					}
+				}
 			}
 		}
 	}
