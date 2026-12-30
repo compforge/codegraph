@@ -45,10 +45,13 @@ func uniqueProvider[T any](index map[string]*T, key string, provider *T) {
 	index[key] = provider
 }
 
-func (s ModuleResolver) AddImportConfig(f ir.Facts) {
+// AddImportConfig reports whether a mapping can affect earlier imports.
+func (s ModuleResolver) AddImportConfig(f ir.Facts) bool {
+	changed := false
 	if m := f.Manifest; m != nil && m.Format == "package_json" && m.Name != "" {
 		entry, _ := f.ImportConfig.(*project.PackageJSON)
 		uniqueProvider(s.packages, m.Name, &packageEntry{entry, path.Dir(f.Path)})
+		changed = true
 	}
 	if cfg, ok := f.ImportConfig.(*project.TSConfig); ok {
 		base := tspath.RootedDirectoryPath(path.Join("/src", path.Dir(f.Path)))
@@ -64,7 +67,9 @@ func (s ModuleResolver) AddImportConfig(f ir.Facts) {
 			layout.jsx = core.JsxEmitPreserve
 		}
 		uniqueProvider(s.outputs, cfg.OutDir, layout)
+		changed = true
 	}
+	return changed
 }
 
 // +spec=An emitted path must have one admitted source and one owning layout.

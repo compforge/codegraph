@@ -11,20 +11,20 @@ import (
 // evaluator owns an append-only workset for one request. Staging can mutate
 // private state; only a complete publication advances the coverage boundary.
 type evaluator struct {
-	session *Session
-	batch   *Batch
-	*scheduler
+	session   *Session
+	batch     *Batch
+	schedule  *scheduler
 	published *Graph
 	reaching  ir.ReachingCache
 }
 
 func (e *evaluator) report() SessionReport {
-	r := SessionReport{Status: AnalysisFailed, Pending: slices.Clone(e.pending)}
+	r := SessionReport{Status: AnalysisFailed, Pending: slices.Clone(e.schedule.pending)}
 	r.Snapshot = e.batch.snapshot
 	if e.published != nil {
 		r.AnalysisReport = e.published.Report()
 		r.Status = AnalysisPartial
-		if len(e.pending) == 0 {
+		if len(e.schedule.pending) == 0 {
 			r.Status = AnalysisComplete
 		}
 	}
@@ -37,25 +37,25 @@ func (e *evaluator) report() SessionReport {
 func (e *evaluator) run(ctx context.Context, req AnalysisRequest) (*Graph, SessionReport, error) {
 	remaining := e.batch.opts.MaxDocuments
 	size := min(remaining, max(1, req.InitialBatchSize))
-	if (e.dependencies != nil || size < min(len(e.pending), remaining)) && e.batch.opts.Level != O0 {
+	if (req.FollowImports || size < min(len(e.schedule.pending), remaining)) && e.batch.opts.Level != O0 {
 		e.reaching = make(ir.ReachingCache)
 	}
 	for {
-		next, n, err := e.advance(ctx, size)
+		next, err := e.advance(ctx, size)
 		if err != nil {
-			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", len(e.pending), err)
+			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", len(e.schedule.pending), err)
 		}
 		e.published = next
-		e.pending = e.pending[n:]
+		n := e.schedule.commit(next.report.Diagnostics)
 		if req.OnPublish != nil {
 			req.OnPublish(next, e.report())
 		}
-		if len(e.pending) == 0 {
+		if len(e.schedule.pending) == 0 {
 			return next, e.report(), nil
 		}
 		remaining -= n
 		if remaining == 0 {
-			return next, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, len(e.pending))
+			return next, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, len(e.schedule.pending))
 		}
 		size = min(remaining, 2*n)
 	}
@@ -63,29 +63,24 @@ func (e *evaluator) run(ctx context.Context, req AnalysisRequest) (*Graph, Sessi
 
 // Fill a batch in waves. A chain of single imports can reveal several new
 // documents before the next full binding and publication.
-func (e *evaluator) advance(ctx context.Context, size int) (*Graph, int, error) {
+func (e *evaluator) advance(ctx context.Context, size int) (*Graph, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	if len(e.pending) == 0 {
-		return e.batch.Result(), 0, nil
+	if len(e.schedule.pending) == 0 {
+		return e.batch.Result(), nil
 	}
-	n := 0
-	for n < size && n < len(e.pending) {
-		end := min(size, len(e.pending))
-		names := e.pending[n:end]
+	for names := e.schedule.next(size); len(names) > 0; names = e.schedule.next(size) {
 		if err := e.stage(ctx, names); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
-		if err := e.discover(ctx, e.batch.documents, names); err != nil {
-			return nil, 0, err
+		if err := e.schedule.discover(ctx, e.batch.documents, names); err != nil {
+			return nil, err
 		}
-		n = end
 	}
 	engine := e.batch.newEngine(e.batch.documents, e.batch.failures)
 	engine.reaching = e.reaching
-	graph, err := engine.analyze(ctx)
-	return graph, n, err
+	return engine.analyze(ctx)
 }
 
 func (e *evaluator) stage(ctx context.Context, names []string) error {

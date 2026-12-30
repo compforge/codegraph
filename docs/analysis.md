@@ -63,6 +63,8 @@ graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
 
 按默认批次，首次发布覆盖 `run.ts`，此时 `OnPublish` 收到的报告中 `Pending` 只有 `api.ts`。
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
+显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
+每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
 关闭 `FollowImports` 时只读取显式根。`AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
 
 | 语言 | 补入的材料 |

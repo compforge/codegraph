@@ -3,6 +3,7 @@ package frontend
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/compforge/codegraph/internal/frontend/ecmascript"
@@ -14,12 +15,14 @@ import (
 // Dependencies proposes inputs to the next compilation. Only the compiler
 // turns an admitted candidate into a binding or a published relation.
 type Dependencies struct {
-	lookup     ir.ModuleLookup
-	directory  func(string) []string
-	resolution ir.ResolutionContext
-	js         ecmascript.ModuleResolver
-	configured map[string]bool
-	packages   map[string]bool
+	lookup                   ir.ModuleLookup
+	directory                func(string) []string
+	resolution               ir.ResolutionContext
+	js                       ecmascript.ModuleResolver
+	configured               map[string]bool
+	packages                 map[string]bool
+	waiting                  map[string]map[string]bool
+	goImporters, jsImporters []string
 }
 
 func NewDependencies(lookup ir.ModuleLookup, directory func(string) []string, resolution ir.ResolutionContext) *Dependencies {
@@ -28,53 +31,87 @@ func NewDependencies(lookup ir.ModuleLookup, directory func(string) []string, re
 		return file.Language, file.Present
 	})
 	return &Dependencies{lookup: lookup, directory: directory, resolution: resolution, js: js,
-		configured: make(map[string]bool), packages: make(map[string]bool)}
+		configured: make(map[string]bool), packages: make(map[string]bool), waiting: make(map[string]map[string]bool)}
 }
 
-// Configure makes newly admitted metadata available to earlier importers.
-// A rejected or malformed configuration also ends the wait for that path.
-func (d *Dependencies) Configure(files map[string]ir.Facts, added []string) bool {
+// Configure returns the added paths and importers affected by this wave.
+// Rejected metadata releases its waiters too. A project mapping can also
+// resolve earlier imports outside the manifest's own directory.
+func (d *Dependencies) Configure(files map[string]ir.Facts, added []string) []string {
 	var modules []string
-	changed := false
+	var jsChanged bool
+	var retry []string
+	js := ecmascript.Adapter{}
 	for _, name := range added {
+		f := files[name]
+		if len(f.Imports) > 0 {
+			switch {
+			case f.Language == "go":
+				d.goImporters = append(d.goImporters, name)
+			case js.Compatible(f.Language):
+				d.jsImporters = append(d.jsImporters, name)
+			}
+		}
 		if !IsManifest(name) {
 			continue
 		}
-		changed = true
+		for importer := range d.waiting[name] {
+			retry = append(retry, importer)
+		}
+		delete(d.waiting, name)
 		d.configured[name] = true
-		f := files[name]
 		if f.Language == "gomod" {
 			modules = append(modules, name)
 		}
-		d.js.AddImportConfig(f)
+		if d.js.AddImportConfig(f) {
+			jsChanged = true
+		}
 	}
 	if len(modules) > 0 {
 		scope := ir.AnalysisScope{Files: files, Resolution: d.resolution}
 		golang.ConfigureModules(&scope, modules)
 		d.resolution = scope.Resolution
+		retry = append(retry, d.goImporters...)
 	}
-	return changed
+	if jsChanged {
+		retry = append(retry, d.jsImporters...)
+	}
+	if len(retry) == 0 {
+		return added
+	}
+	retry = append(retry, added...)
+	slices.Sort(retry)
+	return slices.Compact(retry)
+}
+
+// Dependency identifies a proposed input and, for a direct import, the
+// source occurrence that can be matched to compiler feedback.
+type Dependency struct {
+	Path   string
+	Import *ir.Import
 }
 
 // +spec=Follow static IR imports and caller overrides, including explicit
 // empty resolutions. Await project metadata before selecting source paths.
 // +link=component://docs/analysis.md#按静态导入补充文档
-func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, add func(string)) error {
+func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, visit func(Dependency)) error {
+	add := func(name string) { visit(Dependency{Path: name}) }
+	ready := func(dir, config string) bool { return d.ready(f.Path, dir, config, add) }
 	dir := path.Dir(f.Path)
 	py, js := python.Adapter{}, ecmascript.Adapter{}
 	var policy modulePaths
 	switch {
 	case f.Language == "go":
 		d.goPackage(dir, strings.HasSuffix(f.Path, "_test.go"), add)
-		if !d.ready(dir, "go.mod", add) {
+		if !ready(dir, "go.mod") {
 			return nil
 		}
-		for _, imp := range f.Imports {
+		for i, imp := range f.Imports {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if target, ok := d.resolution.GoImportDir(imp.Path); ok && d.ready(target, "go.mod", add) {
-				d.goPackage(target, false, add)
+			if target, ok := d.resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
+				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: &f.Imports[i]}) })
 			}
 		}
 		return nil
@@ -82,13 +119,13 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, add func(string)) 
 		for _, init := range []string{"__init__.py", "__init__.pyi"} {
 			add(path.Join(dir, init))
 		}
-		if !d.ready(dir, "pyproject.toml", add) {
+		if !ready(dir, "pyproject.toml") {
 			return nil
 		}
 		policy = py
 	case js.Compatible(f.Language):
-		ts := d.ready(dir, "tsconfig.json", add)
-		pkg := d.ready(dir, "package.json", add)
+		ts := ready(dir, "tsconfig.json")
+		pkg := ready(dir, "package.json")
 		if !ts || !pkg {
 			return nil
 		}
@@ -96,7 +133,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, add func(string)) 
 	default:
 		return nil
 	}
-	for _, imp := range f.Imports {
+	for i, imp := range f.Imports {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -113,7 +150,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, add func(string)) 
 		}
 		for _, name := range candidates {
 			if target := d.lookup(name); target.Present && policy.Compatible(target.Language) {
-				add(name)
+				visit(Dependency{Path: name, Import: &f.Imports[i]})
 			}
 		}
 	}
@@ -125,13 +162,17 @@ type modulePaths interface {
 	ImportPaths(ir.Facts, ir.Import, ir.ModuleLookup) []string
 }
 
-func (d *Dependencies) ready(dir, config string, add func(string)) bool {
+func (d *Dependencies) ready(importer, dir, config string, add func(string)) bool {
 	for {
 		name := path.Join(dir, config)
 		if d.lookup(name).Present {
 			if d.configured[name] {
 				return true
 			}
+			if d.waiting[name] == nil {
+				d.waiting[name] = make(map[string]bool)
+			}
+			d.waiting[name][importer] = true
 			add(name)
 			return false
 		}

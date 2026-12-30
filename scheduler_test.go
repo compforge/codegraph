@@ -39,7 +39,7 @@ func TestSessionFollowImports(t *testing.T) {
 			"app/service.py":  "def load(): pass\n",
 			"app/__init__.py": "",
 			"service.py":      "def load(): pass\n",
-		}, []string{"app/main.py", "app/__init__.py", "app/service.py"}},
+		}, []string{"app/main.py", "app/service.py", "app/__init__.py"}},
 		{"go", map[string]string{
 			"cmd/main.go":         "package main\nfunc main(){ run() }",
 			"cmd/run.go":          "package main\nimport \"example.org/demo/store\"\nfunc run(){ store.Save() }",
@@ -47,7 +47,7 @@ func TestSessionFollowImports(t *testing.T) {
 			"store/store.go":      "package store\nfunc Save(){}",
 			"store/store_test.go": "package store\nfunc TestStore(){}",
 			"other/unrelated.go":  "package other",
-		}, []string{"cmd/main.go", "cmd/run.go", "go.mod", "store/store.go"}},
+		}, []string{"cmd/main.go", "go.mod", "cmd/run.go", "store/store.go"}},
 		{"output", map[string]string{
 			"use.mjs":       "import {load} from './out/api.js'; export function run(){load()}",
 			"tsconfig.json": `{"compilerOptions":{"rootDir":"src","outDir":"out"}}`,
@@ -210,5 +210,99 @@ func TestSessionLinkBoundaryAcrossBatches(t *testing.T) {
 		if err == nil || g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Pending, names[1:]) {
 			t.Fatalf("%v: pending=%v err=%v", names, r.Pending, err)
 		}
+	}
+}
+
+// +case=Compiler feedback distinguishes unresolved sites within one importer.
+// An alternative for an already resolved import remains eligible.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestSessionImportFeedback(t *testing.T) {
+	files := map[string]string{
+		"run.ts": "import './a'; import './z'",
+		"a.js":   "export const a = 1",
+		"a.ts":   "export const a = 2",
+		"z.ts":   "export const z = 3",
+	}
+	for _, tc := range []struct {
+		level AnalysisLevel
+		first string
+	}{{O0, "a.ts"}, {O1, "z.ts"}, {O2, "z.ts"}} {
+		t.Run(string(tc.level), func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, Options{})
+			_, r, err := s.Analyze(t.Context(), AnalysisRequest{
+				Roots:         []Root{DocumentRoot("run.ts"), DocumentRoot("a.js")},
+				FollowImports: true, InitialBatchSize: 2, Level: tc.level,
+				OnPublish: func(_ *Graph, r SessionReport) {
+					if r.Status == AnalysisPartial && (len(r.Pending) != 2 || r.Pending[0] != tc.first) {
+						t.Fatalf("pending=%v diagnostics=%v", r.Pending, r.Diagnostics)
+					}
+				},
+			})
+			if err != nil || r.Status != AnalysisComplete || len(src.reads) != 4 || src.reads[2] != tc.first {
+				t.Fatalf("reads=%v err=%v", src.reads, err)
+			}
+		})
+	}
+}
+
+// +case=Additional import sites reprioritize an existing candidate within
+// the document budget. Each input remains eligible only once.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestSessionImportRescore(t *testing.T) {
+	files := map[string]string{
+		"run.ts": "import './z'; import './c'; import './b'; import './a'",
+		"a.ts":   "import './z'",
+		"b.ts":   "export {}",
+		"c.ts":   "export {}",
+		"z.ts":   "export {}",
+	}
+	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 4})
+	_, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("run.ts")}, FollowImports: true})
+	if !errors.Is(err, ErrBuildBudget) || r.Status != AnalysisPartial || !slices.Equal(src.reads, []string{"run.ts", "a.ts", "b.ts", "z.ts"}) || !slices.Equal(r.Pending, []string{"c.ts"}) {
+		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
+	}
+}
+
+// +case=An explicit root stays ahead of prerequisites. A missing mapping
+// can defer discovery, but must not discard an earlier import.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestSessionDeferredImport(t *testing.T) {
+	files := map[string]string{
+		"app/run.ts":        "import {load} from './data'; export function run(){load()}",
+		"app/tsconfig.json": "{}",
+		"app/data.ts":       "export function load(){}",
+		"lib/root.ts":       "import './a'",
+		"lib/a.ts":          "export {}",
+	}
+	s, src := dependencySession(t, files, nil, Options{})
+	_, r, err := s.Analyze(t.Context(), AnalysisRequest{
+		Roots: []Root{DocumentRoot("app/run.ts"), DocumentRoot("lib/root.ts")}, FollowImports: true,
+		OnPublish: func(_ *Graph, r SessionReport) {
+			if r.Materials.Submitted == 1 && !slices.Equal(r.Pending, []string{"lib/root.ts", "app/tsconfig.json"}) {
+				t.Fatalf("waiting for configuration: %v", r.Pending)
+			}
+		},
+	})
+	want := []string{"app/run.ts", "lib/root.ts", "app/tsconfig.json", "app/data.ts", "lib/a.ts"}
+	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, want) {
+		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
+	}
+}
+
+func TestSessionComponentPriority(t *testing.T) {
+	files := map[string]string{
+		"z/run.ts": "import {a} from '../a/api'; import {z} from './api'; export function run(){a(); z()}",
+		"a/api.ts": "export function a(){}",
+		"z/api.ts": "export function z(){}",
+	}
+	components := []Component{{Root: "a"}, {Root: "z"}}
+	s, src := dependencySession(t, files, components, Options{})
+	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("z/run.ts")}, FollowImports: true})
+	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, []string{"z/run.ts", "z/api.ts", "a/api.ts"}) {
+		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
+	}
+	full, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	if err != nil || !reflect.DeepEqual(g.Nodes(), full.Nodes()) || !reflect.DeepEqual(g.Relations(), full.Relations()) {
+		t.Fatalf("component priority changed graph: %v", err)
 	}
 }

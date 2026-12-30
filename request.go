@@ -33,7 +33,8 @@ type AnalysisRequest struct {
 	Roots []Root
 	Level AnalysisLevel
 	// FollowImports expands explicit roots through static imports and
-	// language prerequisites within Scope. AllDocuments is already exhaustive.
+	// language prerequisites within Scope. Automatically discovered documents
+	// are ranked after explicit roots. AllDocuments is already exhaustive.
 	FollowImports bool
 	// InitialBatchSize defaults to one. Later batches double in size.
 	InitialBatchSize int
@@ -105,7 +106,7 @@ func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (
 		return q, nil
 	}
 
-	seen := make(map[string]bool)
+	seen := make(map[string]*documentCandidate)
 	for _, root := range req.Roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -120,13 +121,13 @@ func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (
 		if !allowed(name) {
 			return nil, fmt.Errorf("root %q is outside search scope", name)
 		}
-		if !seen[name] {
+		if _, known := seen[name]; !known {
 			q.pending = append(q.pending, name)
-			seen[name] = true
+			seen[name] = nil
 		}
 	}
 	if req.FollowImports {
-		q.allowed, q.seen = allowed, seen
+		q.allowed, q.candidates = allowed, seen
 		q.follow(s, b.documents)
 	}
 	return q, nil
