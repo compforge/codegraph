@@ -14,6 +14,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Batch collects complete Facts for one source snapshot and publishes a new
@@ -80,7 +81,7 @@ func prepareAnalysis(snapshot string, opts Options) (analysisConfig, error) {
 func (c analysisConfig) newBatch() (*Batch, error) {
 	b := &Batch{analysisConfig: c, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
 	var err error
-	b.result, err = newGraph(context.Background(), c.snapshot, c.opts, emission.Output{}, AnalysisReport{Snapshot: c.snapshot, Documents: []string{}})
+	b.result, err = newGraph(context.Background(), c.snapshot, c.opts, emission.Output{}, analysis.GraphReport{Snapshot: c.snapshot, Documents: []string{}})
 	return b, err
 }
 
@@ -202,7 +203,7 @@ func (b *Batch) AddFailure(doc Document, failure error) error {
 
 // Analyze runs Organize, Bind and Resolve using only admitted facts. A caller can
 // keep older results while adding more facts and publishing another result.
-func (b *Batch) Analyze(ctx context.Context) (*Graph, AnalysisReport, error) {
+func (b *Batch) Analyze(ctx context.Context) (*Graph, analysis.GraphReport, error) {
 	b.buildMu.Lock()
 	defer b.buildMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -224,14 +225,14 @@ func (b *Batch) Analyze(ctx context.Context) (*Graph, AnalysisReport, error) {
 // Result is the last successful publication (initially an empty graph).
 func (b *Batch) Result() *Graph { b.mu.RLock(); defer b.mu.RUnlock(); return b.result }
 
-func (b *Batch) Report() AnalysisReport { return b.Result().Report() }
+func (b *Batch) Report() analysis.GraphReport { return b.Result().Report() }
 
 // Options bounds a graph's build and query work. Zero values select finite defaults.
 // Scope contains snapshot-relative, slash-separated document paths or directory prefixes.
 // Empty Scope allows any relative path; documents are only analyzed when supplied.
 type Options struct {
 	// Level selects the analysis depth. An empty value selects O2.
-	Level AnalysisLevel
+	Level analysis.Level
 	// Admission optionally selects parsed material and the published graph.
 	// Nil preserves all supplied material and nodes produced by the chosen level.
 	Admission *AdmissionPolicy
@@ -263,20 +264,11 @@ type Options struct {
 	MaxResultBytes                   int64
 }
 
-func validateLevel(level AnalysisLevel) error {
-	switch level {
-	case O0, O1, O2:
-		return nil
-	default:
-		return fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", level)
-	}
-}
-
 func defaults(o *Options) error {
 	if o.Level == "" {
-		o.Level = O2
+		o.Level = analysis.O2
 	}
-	if err := validateLevel(o.Level); err != nil {
+	if err := o.Level.Validate(); err != nil {
 		return err
 	}
 	resources, err := o.Resources.Resolve()

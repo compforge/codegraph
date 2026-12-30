@@ -25,6 +25,7 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
+| [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 定义快照、范围、请求、查询目标、分析级别和报告。根包 Session 执行请求并发布 Graph |
 | [Scheduler](docs/engine.md#按分析请求调度文档) | [scheduler/](internal/scheduler) | 过滤候选、根据导入证据和编译反馈排序，选择下一批 Document。语言规则由 Frontend 提供，读取和发布由 Engine 负责 |
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
@@ -68,7 +69,7 @@ Semantic IR（ir.Result）
 源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
 [三层图](docs/backend/graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
 
-[Session](session.go) 按[请求](request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
+[Session](session.go) 按[请求](pkg/analysis/request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
 [Extractor](extractor.go) 逐份处理 Document。[Batch](batch.go) 持有同一快照接纳的材料。
 [一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `AnalysisScope`。
 [Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/analysis.md#仓内目标与外部依赖)的判定环境。
@@ -126,7 +127,7 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
   图存储和查询复用 GoGraph，有界调度复用 pond。
 - **守住输入边界。** 只解析显式接纳的材料，清单用于识别仓内模块和解释导入。无需抓取或建模第三方库和标准库的声明。
   保留有依据的仓内候选、遮蔽和独立实参。适配器不读工作区、不操作图存储。库与平台的资源规则由 `semantics/` 或调用方显式提供。
-- **区分四个选择。** 材料准入决定可用证据，`AnalysisLevel` 决定推导深度，发布策略决定可见实体，预算限制工作量。
+- **区分四个选择。** 材料准入决定可用证据，`analysis.Level` 决定推导深度，发布策略决定可见实体，预算限制工作量。
   预算超限返回错误。发布节点的裁剪不能代替分析计划，降低分析级别也不能补足缺失材料。
 - **明确身份的有效范围。** [pkg/identity](pkg/identity) 约定可比较的 Key 与可复现的 ID。身份字段由各层定义，见[结构化身份与图 ID](docs/resource.md#结构化身份与图-id)。
 - **按消费范围管理工作数据。** [pkg/resource](pkg/resource) 约定按需分析与释放。实现时明确最后一个借用者和结果归属，见[计算与释放契约](docs/resource.md#计算与释放契约)。

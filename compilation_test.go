@@ -16,6 +16,7 @@ import (
 	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case:id=publication_budget,desc=`Many source uses fit a small selected graph without allocating Reference nodes`
@@ -99,7 +100,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var previous SelectionReport
+	var previous analysis.SelectionReport
 	for i := 0; i < 10; i++ {
 		selected := selection.New(index.EmitIndex, opts.Admission.selectionPolicy(), opts.Resources.Analysis.SelectionSteps)
 		if err := selected.Analyze(ctx); err != nil {
@@ -116,7 +117,7 @@ func TestSelectionAndEmissionLeaveSemanticFactsUnchanged(t *testing.T) {
 		if !reflect.DeepEqual(slices.Collect(index.Edges()), edges) || !reflect.DeepEqual(facts.raw.Lexical.Bindings, bindings) {
 			t.Fatal("publication mutated semantics")
 		}
-		current := SelectionReport{Steps: selected.Report.Steps}
+		current := analysis.SelectionReport{Steps: selected.Report.Steps}
 		selected.Release()
 		if i > 0 && current != previous {
 			t.Fatal("selection work depends on map traversal order")
@@ -145,7 +146,7 @@ func TestSemanticProjectionReplay(t *testing.T) {
 	for _, doc := range docs {
 		files[doc.Path] = *extractTestFacts(t, extractor, doc.Path, string(doc.Content)).raw
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			ctx := t.Context()
 			b, err := NewBatch("replay", Options{Level: level, ModulePath: "example.org/app"})
@@ -232,14 +233,14 @@ def local(fn): return fn
 def entry(): pass
 `
 	docs := []Document{{Path: path, Content: []byte(src)}, {Path: "pkg/lib.py", Content: []byte("def exported(fn): return fn\n")}}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := Analyze(t.Context(), "decorators", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
 		uses := sourceReferences(g, Decorates, "")
 		want := 1 // Only the imported name crosses a document at O1.
-		if level == O2 {
+		if level == analysis.O2 {
 			want = 3
 		}
 		if len(uses) != want {
@@ -247,7 +248,7 @@ def entry(): pass
 		}
 		entry := sourceItem(t, g, Function, path, "entry")
 		for _, use := range uses {
-			if use.Kind != DecoratorUse || use.Location == nil || src[use.Location.StartByte:use.Location.EndByte] != "@"+use.Name || level == O1 && use.Name != "remote" {
+			if use.Kind != DecoratorUse || use.Location == nil || src[use.Location.StartByte:use.Location.EndByte] != "@"+use.Name || level == analysis.O1 && use.Name != "remote" {
 				t.Fatalf("%s decorator: %+v", level, use)
 			}
 			check := func(kind RelationKind, target Node, basis string) {
@@ -330,7 +331,7 @@ func TestExcludedMaterialDoesNotConsumeAdmissionBudget(t *testing.T) {
 		if len(b.Report().Documents) != 1 || !hasDiagnostic(b.Report(), "excluded_material") {
 			t.Fatal(b.Report())
 		}
-		if want := (MaterialReport{Submitted: 2, Accepted: 1, Excluded: 1}); b.Report().Materials != want {
+		if want := (analysis.MaterialReport{Submitted: 2, Accepted: 1, Excluded: 1}); b.Report().Materials != want {
 			t.Fatalf("material outcomes = %+v, want %+v", b.Report().Materials, want)
 		}
 	}
@@ -346,7 +347,7 @@ func TestMaterialOutcomesReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (MaterialReport{Submitted: 2, Accepted: 1, Excluded: 1}); report.Materials != want {
+	if want := (analysis.MaterialReport{Submitted: 2, Accepted: 1, Excluded: 1}); report.Materials != want {
 		t.Fatalf("scope outcomes = %+v, want %+v", report.Materials, want)
 	}
 	if !hasDiagnostic(report, "out_of_scope") {
@@ -363,7 +364,7 @@ func TestMaterialOutcomesReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (MaterialReport{Submitted: 1, Failed: 1}); report.Materials != want {
+	if want := (analysis.MaterialReport{Submitted: 1, Failed: 1}); report.Materials != want {
 		t.Fatalf("parse outcomes = %+v, want %+v", report.Materials, want)
 	}
 }
@@ -406,9 +407,9 @@ func TestExcludedMaterialPreservesSnapshotIdentity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := MaterialReport{Submitted: 1, Accepted: 1}
+		want := analysis.MaterialReport{Submitted: 1, Accepted: 1}
 		if batch {
-			want = MaterialReport{}
+			want = analysis.MaterialReport{}
 		}
 		if report.Materials != want || hasDiagnostic(report, "excluded_material") {
 			t.Fatalf("rejected batch changed materials: %+v", report)
@@ -436,7 +437,7 @@ func TestAdmittedMaterialReplacesExcludedOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Materials != (MaterialReport{Submitted: 1, Accepted: 1}) || hasDiagnostic(report, "excluded_material") {
+	if report.Materials != (analysis.MaterialReport{Submitted: 1, Accepted: 1}) || hasDiagnostic(report, "excluded_material") {
 		t.Fatalf("stale excluded outcome: %+v", report)
 	}
 }

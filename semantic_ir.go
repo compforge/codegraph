@@ -14,6 +14,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // SemanticIR is the immutable result of analyzing one snapshot, before node
@@ -51,7 +52,7 @@ func (s *SemanticIR) Passed(path string) iter.Seq[ResolvedUse] {
 
 // Store the results of classification, never the callbacks or the whole Options.
 type publicationInput struct {
-	Report                              AnalysisReport
+	Report                              analysis.GraphReport
 	Failures                            map[string]Diagnostic
 	DocumentTags, DirectoryTags         map[string][]Tag
 	Languages                           map[string]string
@@ -244,8 +245,8 @@ func (h *artifactHeader) checkInput(ctx context.Context, reader *bufio.Reader, v
 		p.Policy.NodeKinds = []NodeKind{}
 	}
 	r := p.Report
-	empty := r.Materials == (MaterialReport{}) && len(p.Failures) == 0 && r.Analysis.Level == ""
-	if r.Snapshot == "" || (!empty && r.Analysis.Level != O0 && r.Analysis.Level != O1 && r.Analysis.Level != O2) ||
+	empty := r.Materials == (analysis.MaterialReport{}) && len(p.Failures) == 0 && r.Analysis.Level == ""
+	if r.Snapshot == "" || (!empty && r.Analysis.Level.Validate() != nil) ||
 		p.SelectionSteps <= 0 || p.MaxNodes <= 0 || p.MaxRelations <= 0 || p.MaxEvidence <= 0 ||
 		p.MaxQueryHops <= 0 || p.MaxResultRows <= 0 || p.MaxResultBytes <= 0 || p.QueryTimeout <= 0 {
 		return fmt.Errorf("invalid semantic IR metadata or budgets")

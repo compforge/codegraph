@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/alitto/pond/v2"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestAsyncDocumentAndSymbolWithoutWait(t *testing.T) {
@@ -121,7 +123,7 @@ func TestAsyncSymbolNameLocationDetached(t *testing.T) {
 	}
 }
 
-func waitBackgroundBuild(t *testing.T, g *batchQueue) AnalysisReport {
+func waitBackgroundBuild(t *testing.T, g *batchQueue) analysis.GraphReport {
 	t.Helper()
 	g.asyncMu.Lock()
 	work := g.latestWork
@@ -141,7 +143,7 @@ func waitBackgroundBuild(t *testing.T, g *batchQueue) AnalysisReport {
 		return cloneReport(work.report)
 	case <-time.After(10 * time.Second):
 		t.Fatal("background graph build did not complete")
-		return AnalysisReport{}
+		return analysis.GraphReport{}
 	}
 }
 

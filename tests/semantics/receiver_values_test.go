@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Only the imported slices.Clone preserves the element type. Keep the original selector role and the package variable's defining scope.
@@ -32,7 +33,7 @@ type Item struct { Label string }
 type Items []Item
 var defaults = &Item{}
 var active *Item`)}}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "values", docs, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -78,7 +79,7 @@ function run(item=load()){
 function explicit(item: any=load()){item.save()}
 function shadow(load:any,item=load()){item.save()}`
 	for _, ext := range []string{"ts", "tsx"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			path := "app." + ext
 			g, _, err := cg.Analyze(t.Context(), "params", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 			if err != nil {

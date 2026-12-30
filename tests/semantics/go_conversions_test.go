@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Only the callee binding can distinguish a Go conversion from a nested call or a shadowing callback.
@@ -123,7 +124,7 @@ func TestGoSDKApplicationKinds(t *testing.T) {
  func Try(){Invalid(append)}
  `)},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "kinds", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)

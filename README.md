@@ -47,7 +47,7 @@ in one graph must belong to the same snapshot. You supply the files. CodeGraph a
 repositories or downloading dependencies. Include manifests and configuration files to resolve
 [imports across local modules](docs/analysis.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
 
-**[Analyze a snapshot on demand](docs/analysis.md#同一快照上的多次请求).** Give a Session the paths, components and a DocumentSource. Each request selects individual documents or all documents within its scope. Set [`FollowImports`](docs/analysis.md#按静态导入补充文档) to load local dependencies from the selected roots. Use [`CalleesAt`](docs/analysis.md#按声明查找直接调用) to request direct calls from a declaration by byte offset. Use [`CallersAt`](docs/analysis.md#按声明查找调用者) to find its callers within a scope. Requests can reuse extraction results across analysis levels.
+**[Analyze a snapshot on demand](docs/analysis.md#同一快照上的多次请求).** Give a Session the paths, components and a DocumentSource. Each [`analysis.Request`](pkg/analysis) selects individual documents or all documents within its scope. Set [`FollowImports`](docs/analysis.md#按静态导入补充文档) to load local dependencies from the selected roots. Use [`analysis.CalleesAt`](docs/analysis.md#按声明查找直接调用) to request direct calls from a declaration by byte offset. Use [`analysis.CallersAt`](docs/analysis.md#按声明查找调用者) to find its callers within a scope. Use `Session.Stream` to observe each publication. Requests can reuse extraction results across analysis levels.
 
 **[Partial compilation](docs/compiler/README.md#局部编译).** Start with a single file. CodeGraph can retain a call site
 when its target is missing and resolve it when you supply more files. `Analyze` accepts an explicit set of documents.
@@ -79,11 +79,11 @@ manifest, generated, and dependency to documents and directories; tags classify 
 See [directory and tag semantics](docs/document.md#directory-与路径标签) for customization.
 
 Choose the lowest analysis level that supplies the facts your task needs.
-For example, start with `Options{Level: codegraph.O1}` to [find candidate tests](docs/backend/query.md#从改动文件查找候选测试) through document dependencies.
+For example, start with `Options{Level: analysis.O1}` to [find candidate tests](docs/backend/query.md#从改动文件查找候选测试) through document dependencies.
 It retains local inference needed to resolve calls and members while omitting some local reads, writes and navigation records.
 A local name may yield a `uses` edge when its target is known but its role is still open.
 Query `g.RelationsFrom(id, codegraph.Uses)` for direct dependencies at any level of refinement.
-Select `codegraph.O0` for declaration structure alone. The default `codegraph.O2` runs all supported analyses.
+Select `analysis.O0` for declaration structure alone. The default `analysis.O2` runs all supported analyses.
 
 For a focused analysis graph, set `Options{Admission: codegraph.AnalysisAdmission()}`.
 Publication selects types, functions, global data declarations

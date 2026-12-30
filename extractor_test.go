@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestExtractorTaskOwnershipAndCancellation(t *testing.T) {
@@ -543,7 +545,7 @@ func TestBatchExtractionLifetime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		b, err := newDocumentBatch("snapshot", []Document{doc}, Options{Level: level, ExtractionCache: cache})
 		if err != nil {
 			t.Fatal(err)
@@ -553,7 +555,7 @@ func TestBatchExtractionLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 		f := e.files[doc.Path]
-		if f.Statements != nil || (len(f.StructuredFlow) == 0) != (level == O0) {
+		if f.Statements != nil || (len(f.StructuredFlow) == 0) != (level == analysis.O0) {
 			t.Fatalf("%s: statements=%d, flow bodies=%d", level, len(f.Statements), len(f.StructuredFlow))
 		}
 		s, err := e.begin(t.Context())

@@ -145,7 +145,7 @@ graph, report, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Opti
 消费者可修改返回的预设，例如保留生成代码时从 ExcludedTags 移除 GeneratedTag。
 同一份完整 Facts 可以供不同 Batch 发布不同节点集合；已发布 Graph 不随补料或策略对象修改而改变。
 
-比较两种发布策略时，先核对 `AnalysisReport.Materials` 和 `Analysis`，确认可用材料与推导结果相同。
+比较两种发布策略时，先核对 `analysis.GraphReport.Materials` 和 `Analysis`，确认可用材料与推导结果相同。
 再用 `Selection` 解释核心实体、上下文和 bridge 的数量，用 `Publication` 核对发布成本。
 例如省略 `CallSite` 可以降低发布成本，分析调用目标的工作仍计入[构建预算](analysis.md#构建预算)。
 [跨文件依赖保留率](verifier/corpus.md#跨文件依赖保留率)按原始证据检查这些选择对三层结果的影响。

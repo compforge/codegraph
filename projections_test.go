@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Repository projections need no Cypher store, even when the query row budget is smaller than the graph.
@@ -23,7 +25,7 @@ func TestNativeProjections(t *testing.T) {
 }
 
 func TestNativeProjectionParity(t *testing.T) {
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g := built(t, Options{Level: level})
 			var ids []string

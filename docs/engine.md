@@ -37,8 +37,9 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 | Level | 在 O0、O1 或 O2 下需要求解哪些语义事实 |
 | Scheduling | 下一批读哪些文档，何时已有足够证据结束请求 |
 
-[Session.Analyze](analysis.md#分批发布) 先校验请求。`DocumentRoot` 按调用方给出的顺序去重，
-`AllDocuments()` 按路径排序。[Evaluator](../evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
+[Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
+[Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先校验请求。`analysis.DocumentRoot` 按调用方给出的顺序去重，
+`analysis.AllDocuments()` 按路径排序。[Evaluator](../evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
 批次大小逐步翻倍，使累计图的发布次数随文档数按对数增长。
 
 每批都在已有材料上重新绑定名称和解析调用。对输入未变的文档，Compiler 可以[复用到达定义](resource.md#跨批次复用到达定义)。
@@ -78,7 +79,7 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 
 ### 按声明查找直接调用
 
-[`CalleesAt`](analysis.md#按声明查找直接调用) 将读取范围收窄到目标声明需要的材料。
+[`analysis.CalleesAt`](analysis.md#按声明查找直接调用) 将读取范围收窄到目标声明需要的材料。
 例如 `factory().save()` 的接收者类型可能来自另一个文件里定义的工厂函数。
 即使本地只出现一次方法调用，也需要保留工厂的导入及其重导出路径。
 
@@ -95,7 +96,7 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 
 ### 反向查找调用者
 
-[`CallersAt`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。Engine 将查找分成扫描与求解两步。
+[`analysis.CallersAt`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。Engine 将查找分成扫描与求解两步。
 
 1. [Engine](../callers.go) 根据快照、组件、文档范围和目标语言列出候选路径。首次发布后，先读取配置，再按路径扫描源码。
    扫描沿用材料准入和单文件提取规则。只有扫描完成才替换 Session 中的索引，覆盖中断时报告 `Unindexed`。

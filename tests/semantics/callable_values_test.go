@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Reading a method, invoking a copied value and calling through a
@@ -97,7 +98,7 @@ export function run(s:Service<Row>, second:Service<Other>, flag:boolean, o:Optio
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			slices.Sort(tc.want)
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 					docs := []cg.Document{
 						{Path: "model/items.ts", Content: []byte(model)},
@@ -221,7 +222,7 @@ export function execute(jobs:Jobs, opt:Contract, flag:boolean, key:string, one:J
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			slices.Sort(tc.want)
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 					g, _, err := cg.Analyze(t.Context(), "dispatch", []cg.Document{
 						{Path: "model/items.ts", Content: []byte(model)},
@@ -267,7 +268,7 @@ export function run(){
 	const model = `export class Row { save(){} }
 export function load(){throw 0}
 export function replace(){return new Row()}`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "literal", []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src)}}, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
@@ -306,7 +307,7 @@ func Run(){
 		{Path: "app/run.go", Content: []byte(src)},
 		{Path: "model/row.go", Content: []byte("package model;type Row struct{};func Load() Row{return Row{}};func(Row) Save(){};func Flush(){}")},
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, r, err := cg.Analyze(t.Context(), "literals", docs, cg.Options{Level: level, ModulePath: "example.org", Admission: cg.AnalysisAdmission()})
 			if err != nil || len(r.Gaps()) > 0 {
@@ -418,7 +419,7 @@ func Run(cb func()){
  swap(cb)
  saved()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := cg.Analyze(t.Context(), "implicit", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)

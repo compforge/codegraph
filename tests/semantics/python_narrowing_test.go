@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=A runtime guard constrains only paths on which it holds, even without annotations.
@@ -41,9 +42,9 @@ func TestPythonNarrowing(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "from lib import Message as Event\nimport lib\n" + tc.body + "\n"
 			for _, opts := range []cg.Options{
-				{Level: cg.O1}, {Level: cg.O2},
-				{Level: cg.O1, Admission: cg.AnalysisAdmission()},
-				{Level: cg.O2, Admission: cg.AnalysisAdmission()},
+				{Level: analysis.O1}, {Level: analysis.O2},
+				{Level: analysis.O1, Admission: cg.AnalysisAdmission()},
+				{Level: analysis.O2, Admission: cg.AnalysisAdmission()},
 			} {
 				g, _, err := cg.Analyze(t.Context(), "guards", []cg.Document{
 					{Path: "app.py", Content: []byte(src)},
@@ -95,7 +96,7 @@ func TestPythonExceptionAlias(t *testing.T) {
 		{"subgroup", "def use():\n    try: work()\n    except* E as err:\n        err.log()", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				g, _, err := cg.Analyze(t.Context(), "handlers", []cg.Document{
 					{Path: "app.py", Content: []byte(head + tc.body + "\n")},
 					{Path: "errors.py", Content: []byte("class Failure(Exception):\n    def log(self): pass\n")},

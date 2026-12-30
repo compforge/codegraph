@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The same body can return different callables to different callers.
@@ -55,7 +56,7 @@ func TestReturnedCallable(t *testing.T) {
 		{"cycle", "function make(x:boolean){if(x)return load;return make(true)}", "const a=make(flag);a()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				docs := []cg.Document{
 					{Path: "impl/op.ts", Content: []byte(model)},
 					{Path: "api/factory.ts", Content: []byte(pre + "export " + tc.api)},
@@ -92,7 +93,7 @@ func TestReturnedCallable(t *testing.T) {
 func TestReturnedClosure(t *testing.T) {
 	const factory = "export function make():()=>void { return ()=>work() }; function work(){}"
 	const use = "import {make} from '../api/create'; export function run(){const f=make();apply(f);make()} function apply(fn:()=>void){fn()}"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "closure", []cg.Document{
 			{Path: "api/create.ts", Content: []byte(factory)},
 			{Path: "app/run.tsx", Content: []byte(use)},

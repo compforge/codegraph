@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestGoDeclaredResultTypes(t *testing.T) {
@@ -181,7 +182,7 @@ func Use(ext sdk.Client) {
  _ = load().Name
  load().Missing()
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, _, err := buildTestBuilder(t.Context(), "typed", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "model/model.go", Content: []byte("package model; type Local struct{Name string};func(Local) Save(){}")},
@@ -248,7 +249,7 @@ func Use(c factory.Client[model.Local]) {
  item.Missing()
 }`
 	for _, source := range []string{"factory.Open", "c.Open", "c.Callback"} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			b, _, err := buildTestBuilder(t.Context(), "signature", []codegraph.Document{
 				{Path: "app/use.go", Content: []byte(strings.Replace(src, "SOURCE", source, 1))},
 				{Path: "factory/client.go", Content: []byte(`package factory
@@ -331,7 +332,7 @@ func Use(){
   items[0].Missing()
  }
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, _, err := buildTestBuilder(t.Context(), "instances", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "factory/open.go", Content: []byte("package factory; func Open[K comparable,T any]() (int,map[K][]*T) {panic(0)}")},
@@ -398,7 +399,7 @@ func Use(){
  v := <-stream()
  v.Save()
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "receive", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "model/item.go", Content: []byte("package model; type Item struct{}; func(*Item) Save(){}")},
@@ -436,7 +437,7 @@ func TestGoPartialMapComponents(t *testing.T) {
 		{"Boxes", "x:=load()[0]; x.Save(); _=x.Name", "Box"},
 		{"[]Keys[T]", "for x:=range load()[0]{ x.Save(); _=x.Name }", "Box"},
 	} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			src := `package app
 import "example.org/model"
 func Use(){ var load Factory = Open[model.Item]
@@ -487,7 +488,7 @@ func Use(){
  _=x.Public.Name
  x.hidden.Save()
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := codegraph.Analyze(t.Context(), "applied", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "factory/open.go", Content: []byte(`package factory
@@ -566,7 +567,7 @@ func use(c *Client[int,model.Item]){
 		{"factory/use_test.go", samePackage, "Open[int,model.Item]"},
 		{"factory/use_test.go", samePackage, "c.Method"},
 	} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			src := tc.header + ` var original Factory = ` + tc.callee + `
  load:=original
  x:=load().Value
@@ -641,7 +642,7 @@ func use(){
  _=q.Name
  x.Local.Save()
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := codegraph.Analyze(t.Context(), "partial-fields", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(src)},
 			{Path: "factory/open.go", Content: []byte(`package factory;import svc "vendor.example/sdk";func Open[T any]() *struct{Remote svc.Item;Local *T}{panic(0)}`)},
@@ -683,7 +684,7 @@ type Loader func()(int, *Item)
 var Load Loader
 func Open()(int, *Item){panic(0)}`
 	for _, source := range []string{"factory.Open", "factory.Load", "callback"} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			src := `package app
 import "example.org/factory"
 func use(callback factory.Loader){
@@ -716,7 +717,7 @@ type Row[Y any] = Box[*Remote,map[int]Pair[Missing,*Y]]
 func Open[Y any]() []Row[Y]{panic(0)}
 type Client[Y any] struct{ Load func() []Box[*Remote,map[int]Pair[Missing,*Y]] }`
 	for _, source := range []string{"Open[Item]", "c.Load"} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			src := `package factory
 import . "example.org/model"
 func use(c Client[Item]){
@@ -784,7 +785,7 @@ func Use(c factory.Both[model.A,model.B]){
 		{"Row[Y]", "Right[A,B]", true},
 	} {
 		for _, embed := range []string{"Left[A,B];" + tc.right, tc.right + ";Left[A,B]"} {
-			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				src := factory + tc.result + "};type Both[A,B any] interface{" + embed + "}"
 				b, _, err := buildTestBuilder(t.Context(), "merged", []codegraph.Document{
 					{Path: "factory/f.go", Content: []byte(src)},

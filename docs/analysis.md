@@ -6,8 +6,8 @@
 | 输入和目标 | 入口 |
 |---|---|
 | 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
-| 给定声明名的位置，查询它直接调用的符号 | [`CalleesAt`](#按声明查找直接调用) |
-| 给定声明名的位置，在限定范围内查找直接调用者 | [`CallersAt`](#按声明查找调用者) |
+| 给定声明名的位置，查询它直接调用的符号 | [`analysis.CalleesAt`](#按声明查找直接调用) |
+| 给定声明名的位置，在限定范围内查找直接调用者 | [`analysis.CallersAt`](#按声明查找调用者) |
 | 已确定同一快照的全部或部分 Document | `Analyze` |
 | 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
@@ -15,13 +15,29 @@
 
 所有入口共用同一套[语义编译流程](compiler/README.md)。每次成功发布都包含 [Symbol、Document 和 Directory 三层图](backend/graph.md)。
 
+## Analysis API
+
+[`github.com/compforge/codegraph/pkg/analysis`](../pkg/analysis) 集中定义分析请求、级别与报告。
+调用方可以先构造请求，再决定是否观察每一批图。[可运行示例](../pkg/analysis/example_test.go) 用同一份请求演示两种用法。
+
+| 所属包 | 类型和入口 | 责任 |
+|---|---|---|
+| `analysis` | `Snapshot`、`Scope` | 登记固定版本、可用文档和组件，限定本轮可见范围 |
+| `analysis` | `Request`、`Root`、[`Goal`](../pkg/analysis/goal.go) | 选择入口、调用方向和首批大小 |
+| `analysis` | [`Level`](../pkg/analysis/level.go) | 统一表示会话默认级别、请求级别与编译器实际执行的级别 |
+| `analysis` | [`GraphReport`](../pkg/analysis/report.go) | 记录单次发布的材料、诊断、分析备注和各阶段用量 |
+| `analysis` | `Report`、`Status` | 在 `GraphReport` 上补充请求覆盖进度与目标 ID |
+| `analysis` | `LocalReport` | 在 `GraphReport` 上补充局部探索报告、入选与遗漏路径 |
+| `codegraph` | `DocumentSource`、`Options`、`NewSession` | 提供材料，设定执行策略和缓存生命周期 |
+| `codegraph` | `Session.Analyze`、`Session.Stream`、`Graph` | 执行请求、发布和查询只读图 |
+
 ## 同一快照上的多次请求
 
-调用方用 `Snapshot` 登记版本、路径和组件，实现 `DocumentSource.ReadDocument(ctx, path)` 提供对应版本的内容。
+调用方用 `analysis.Snapshot` 登记版本、路径和组件，实现 `DocumentSource.ReadDocument(ctx, path)` 提供对应版本的内容。
 [Session](../session.go) 创建时只索引路径并准备解析上下文。组件清单的路径可用于判断归属，读取清单内容仍需将它列入本轮材料。
 
 ```go
-snapshot := codegraph.Snapshot{
+snapshot := analysis.Snapshot{
     ID: "revision-1",
     Documents: []string{"app/main.go", "lib/store.go", "tools/gen.go"},
     Components: []codegraph.Component{{Root: "app"}, {Root: "lib"}, {Root: "tools"}},
@@ -30,13 +46,13 @@ session, err := codegraph.NewSession(snapshot, source, codegraph.Options{})
 if err != nil { return err }
 defer session.Release()
 
-scope := codegraph.SearchScope{Components: []string{"app", "lib"}}
-local, _, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Scope: scope, Roots: []codegraph.Root{codegraph.DocumentRoot("app/main.go")}, Level: codegraph.O0,
+scope := analysis.Scope{Components: []string{"app", "lib"}}
+local, _, err := session.Analyze(ctx, analysis.Request{
+    Scope: scope, Roots: []analysis.Root{analysis.DocumentRoot("app/main.go")}, Level: analysis.O0,
 })
 if err != nil { return err }
-full, _, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Scope: scope, Roots: codegraph.AllDocuments(), Level: codegraph.O2,
+full, _, err := session.Analyze(ctx, analysis.Request{
+    Scope: scope, Roots: analysis.AllDocuments(), Level: analysis.O2,
 })
 if err != nil { return err }
 ```
@@ -44,30 +60,30 @@ if err != nil { return err }
 第一次只读 `app/main.go`。第二次可复用该文件的提取结果，再读取 `lib/store.go`，两次都不会读 `tools/gen.go`。
 `local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
 
-- `Options.Scope` 限制整场会话可访问的路径。请求的 `SearchScope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
-- 未指定 `Goal` 时必须给出 `Roots`。显式根必须在范围内，去重后保留首次出现的顺序。`AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
+- `Options.Scope` 限制整场会话可访问的路径。请求的 `analysis.Scope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
+- 未指定 `Goal` 时必须给出 `Roots`。显式根必须在范围内，去重后保留首次出现的顺序。`analysis.AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
 - `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
 - 会话串行处理请求，共享原始 Facts、快照上下文和最近一个完整的反向索引。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
 ## 按静态导入补充文档
 
-只知道入口文件时，在 `AnalysisRequest` 上设置 `FollowImports: true`。例如 `run.ts` 从 `api.ts` 导入 `load`，
+只知道入口文件时，在 `analysis.Request` 上设置 `FollowImports: true`。例如 `run.ts` 从 `api.ts` 导入 `load`，
 `api.ts` 又从 `lib/index.ts` 重新导出它。只要这三个路径都在快照和搜索范围内，就可以从入口找到后两份文档。
 
 ```go
-graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Roots: []codegraph.Root{codegraph.DocumentRoot("run.ts")},
+graph, report, err := session.Analyze(ctx, analysis.Request{
+    Roots: []analysis.Root{analysis.DocumentRoot("run.ts")},
     FollowImports: true,
-    Level: codegraph.O1,
+    Level: analysis.O1,
 })
 ```
 
-按默认批次，首次发布覆盖 `run.ts`，此时 `OnPublish` 收到的报告中 `Pending` 只有 `api.ts`。
+按默认批次，首次发布覆盖 `run.ts`，此时 `Session.Stream` 回调收到的报告中 `Pending` 只有 `api.ts`。
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
 显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
-未设置 `Goal` 和 `FollowImports` 时只读取显式根。`AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
+未设置 `Goal` 和 `FollowImports` 时只读取显式根。`analysis.AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
 
 | 语言 | 补入的材料 |
 |---|---|
@@ -75,45 +91,45 @@ graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
 | Python | 当前目录的包初始化文件、最近的 `pyproject.toml` 和模块解析规则给出的源码或存根候选 |
 | JS、TS、TSX | 最近的 `package.json`、`tsconfig.json`，以及相对导入、重导出和已知项目配置指向的源码 |
 
-所有候选都受 `Options.Scope` 和 `SearchScope` 约束，包括清单。清单位于导入方祖先目录之外时，
+所有候选都受 `Options.Scope` 和 `analysis.Scope` 约束，包括清单。清单位于导入方祖先目录之外时，
 可将它也列为根，例如另一个包的 `package.json`。对 JS、TS 和 Python，调用方为某次导入提供的
 `Options.Imports` 优先，空目标也有效。运行时才能确定的模块名不会触发读取。
 
-`AnalysisComplete` 表示已处理范围内按上述规则发现的全部路径。缺少目标、范围外的文件和反向调用方仍可能影响查询答案。
+`analysis.Complete` 表示已处理范围内按上述规则发现的全部路径。缺少目标、范围外的文件和反向调用方仍可能影响查询答案。
 中断时 `Pending` 只包含已发现且尚未发布的路径，尚未读取的文档还可能引出更多依赖。见[分批发布](#分批发布)。
 
 ## 按声明查找直接调用
 
-[`CalleesAt`](../request.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
+[`analysis.CalleesAt`](../pkg/analysis/goal.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
 例如在 [TypeScript 案例](../tests/cases/testdata/typescript/calls/callee-imports/main.ts) 中，
 `create` 和 `notify` 分别调用不同模块的函数。查询 `create` 只需读取 `main.ts` 和 `storage.ts`。
 
 ```go
-graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Goal:  codegraph.CalleesAt("main.ts", offset),
-    Level: codegraph.O1,
+graph, report, err := session.Analyze(ctx, analysis.Request{
+    Goal:  analysis.CalleesAt("main.ts", offset),
+    Level: analysis.O1,
 })
 if err != nil { return err }
 calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
 ```
 
 - 使用 O1 或 O2。目标文件自动成为第一个根，可在 `Roots` 中补充清单等材料。请求仍受快照、组件、路径和预算约束。
-  `AllDocuments()` 和 `FollowImports: true` 各自指定了不同的覆盖方式，不能与目标一起使用。
+  `analysis.AllDocuments()` 和 `FollowImports: true` 各自指定了不同的覆盖方式，不能与目标一起使用。
 - 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
-- `AnalysisComplete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
+- `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
   查询同一文件的另一个声明时重新指定目标，Session 可复用提取结果。
   [导入选择规则](engine.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
 
 ## 按声明查找调用者
 
-`CallersAt` 和 `CalleesAt` 使用相同的声明位置、级别和根路径约束。查调用者时，搜索范围应同时包含声明和可能调用它的组件。
+`analysis.CallersAt` 和 `analysis.CalleesAt` 使用相同的声明位置、级别和根路径约束。查调用者时，搜索范围应同时包含声明和可能调用它的组件。
 
 ```go
-graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Scope: codegraph.SearchScope{Components: []string{"app", "lib"}},
-    Goal:  codegraph.CallersAt("lib/store.go", offset),
-    Level: codegraph.O1,
+graph, report, err := session.Analyze(ctx, analysis.Request{
+    Scope: analysis.Scope{Components: []string{"app", "lib"}},
+    Goal:  analysis.CallersAt("lib/store.go", offset),
+    Level: analysis.O1,
 })
 if err != nil { return err }
 callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
@@ -126,42 +142,42 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 - 索引覆盖的路径集合完全相同时，下一次查询可以换目标并复用索引。常规提取缓存容量不足时，入选文件可能需要重读。
   本次请求扫描和求解的材料按路径去重，共用 `MaxDocuments` 和 `MaxSourceBytes`。
 - `Unindexed` 列出尚未完成反向索引的路径，`Pending` 列出已调度但尚未发布的路径。二者可能重叠。
-  如扫描被取消、读取失败或超出预算，保留最近发布的图和错误。只有最终状态为 `AnalysisComplete` 时，
+  如扫描被取消、读取失败或超出预算，保留最近发布的图和错误。只有最终状态为 `analysis.Complete` 时，
   才能将空入边解读为指定范围和分析级别内未发现静态调用者。动态分派和缺失的外部源码仍受[静态分析边界](static-analysis-limits.md)限制。
 
 ## 分批发布
 
-`Session.Analyze` 按请求顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
+`Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
 可以用 `InitialBatchSize` 指定首批大小，例如把需要一起解释的文件放在显式根列表开头，并在同一批提交。
 零值采用默认策略，负值无效。下例先交付入口文件的图，再补入声明文件重新解析调用。
 
 ```go
-graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
-    Roots: []codegraph.Root{
-        codegraph.DocumentRoot("app/main.go"),
-        codegraph.DocumentRoot("lib/store.go"),
+req := analysis.Request{
+    Roots: []analysis.Root{
+        analysis.DocumentRoot("app/main.go"),
+        analysis.DocumentRoot("lib/store.go"),
     },
-    OnPublish: func(g *codegraph.Graph, r codegraph.SessionReport) {
-        fmt.Println(r.Status, r.Documents, r.Pending)
-    },
+}
+graph, report, err := session.Stream(ctx, req, func(g *codegraph.Graph, r analysis.Report) {
+    fmt.Println(r.Status, r.Documents, r.Pending)
 })
 if err != nil && graph == nil { return err }
 fmt.Println(graph.Snapshot(), report.Status, report.Pending)
 return err
 ```
 
-每批成功后同步调用一次可选的 `OnPublish`，回调返回后才读取下一批。回调可以保留只读图和独立的报告副本，
-也可以取消请求上下文来停止后续批次。回调中不要重入同一 Session 的 `Analyze` 或 `Release`，它们需要等待本次请求退出。
+`Stream` 在每批成功后同步调用一次传入的回调，回调返回后才读取下一批。回调可以保留只读图和独立的报告副本，
+也可以取消请求上下文来停止后续批次。回调中不要重入同一 Session 的 `Analyze`、`Stream` 或 `Release`，它们需要等待本次请求退出。
 
-| 返回的 `SessionReport.Status` | Graph | error |
+| 返回的 `analysis.Report.Status` | Graph | error |
 |---|---|---|
-| `AnalysisComplete` | 本次全部材料的结果，空范围也有一张空图 | nil |
-| `AnalysisPartial` | 本次最近一批成功发布的累计结果 | 中断原因 |
-| `AnalysisFailed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
+| `analysis.Complete` | 本次全部材料的结果，空范围也有一张空图 | nil |
+| `analysis.Partial` | 本次最近一批成功发布的累计结果 | 中断原因 |
+| `analysis.Failed` | nil，本次尚未成功发布 | 首批或请求校验错误 |
 
-回调中的 `AnalysisPartial` 表示仍有工作。反向扫描未发现新候选时无需再发布图，以最终返回的状态为准。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
+回调中的 `analysis.Partial` 表示仍有工作。反向扫描未发现新候选时无需再发布图，以最终返回的状态为准。最终返回时可用 `errors.Is` 区分取消、预算耗尽和读取错误。
 `Pending` 包含已调度且尚未发布的全部路径，包括失败批次内已经读取的路径。请求校验失败时尚无有效的路径列表。
-报告内嵌的 `AnalysisReport` 与本次图对应。已处理但被准入规则排除或产生解析诊断的文件计入 `Materials`，
+报告内嵌的 `analysis.GraphReport` 与本次图对应。已处理但被准入规则排除或产生解析诊断的文件计入 `Materials`，
 不会反复加入 `Pending`。覆盖完整不保证每个使用位置都能解析到目标。
 
 `MaxDocuments` 和 `MaxSourceBytes` 限制本次请求累计读取的材料。分析和发布上限分别检查每一张累计图，
@@ -169,7 +185,10 @@ return err
 
 ## 选择分析目标
 
-`Options.Level` 提供默认深度。`Session.Analyze` 可用 `AnalysisRequest.Level` 为单次请求指定深度。两处都省略时执行 `O2` 完整分析。
+`analysis.Request.Validate()` 可以在不读取快照的情况下检查级别和目标组合。
+Session 会用 `Options.Level` 补齐请求中省略的级别，两处均省略时采用 `analysis.O2`。继承 `analysis.O0` 的调用查询会在读取源码前失败，
+显式指定 `analysis.O1` 或 `analysis.O2` 只影响当前请求。发布后可通过 `report.Analysis.Level` 查看实际级别。
+
 按消费方所需的事实选择分析级别。三个级别都会发布三层图，各层可查询的事实取决于本轮分析。
 
 | 消费目标 | 建议起点 | 需要的事实 |
@@ -182,7 +201,7 @@ return err
 
 ```go
 graph, report, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{
-    Level: codegraph.O1,
+    Level: analysis.O1,
 })
 ```
 
@@ -311,7 +330,7 @@ fmt.Println(report.Added, report.Omitted, g.Report().Documents)
 
 **证据与预算。** `report.Exploration` 记录探索图的范围和诊断，`Added` 记录按策略选中的非种子路径。
 缩小范围后复用提取缓存并重新绑定，最终关系以返回的 Graph 为准。两次构图分别遵守相同的准入和预算，
-探索时跳数按原始关系计算，行数按符合条件的证据路径计算，字节数按路径的 JSON 大小计量。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.AnalysisReport`。
+探索时跳数按原始关系计算，行数按符合条件的证据路径计算，字节数按路径的 JSON 大小计量。超出预算返回错误，不静默丢弃种子。最终材料和缺口见 `report.GraphReport`。
 
 ## 提取、缓存与快照发布
 
@@ -342,7 +361,7 @@ Batch 按需创建任务队列。Wait 只等待既有工作，取消等待不会
 存储量随发布的节点和关系线性增长，构建期间不枚举多跳路径。
 
 三层索引就绪后 Batch 才替换 Result。已发布的旧图和索引保持只读，补料时新图按本轮绑定重新建立。
-取消、预算失败和材料冲突保留上一次成功结果。`AnalysisReport.Publication.Duration` 包含建立三层索引的耗时。
+取消、预算失败和材料冲突保留上一次成功结果。`analysis.GraphReport.Publication.Duration` 包含建立三层索引的耗时。
 Nodes 和 Relations 统计原始发布对象，索引不重复计数。查询的路径数和字节上限在读取时生效。
 Cypher 使用的 GoGraph 索引仍在首次 Cypher 查询时建立。
 
@@ -464,7 +483,7 @@ before / after 应使用不同 Batch；同路径不同内容会产生 ErrSnapsho
 
 ## 理解构建结果
 
-先检查 `error`。构建成功后，结合 `AnalysisReport.Diagnostics` 判断局部事实的适用范围。
+先检查 `error`。构建成功后，结合 `analysis.GraphReport.Diagnostics` 判断局部事实的适用范围。
 
 - 多个候选各自保留证据。缺少仓内目标时检查导入上下文、能力和诊断。已识别的外部使用可有源码位置而没有未解析诊断。
 - 诊断标记受影响的 subject、源码范围和已知的关系类别，便于按本次任务筛选缺口。
@@ -476,8 +495,8 @@ CodeGraph 不给整个局部图作业务可用性判定。是否补料、传播�
 
 ### 分析备注
 
-`AnalysisReport.Diagnostics` 列出需要检查的输入、语法、支持范围和资源问题。构建预算耗尽等致命错误仍通过 `error` 返回。
-`AnalysisReport.Remarks` 解释语义分析的结果，保留失败位置的 Code、Reason、ImportFailure 和源码范围。
+`analysis.GraphReport.Diagnostics` 列出需要检查的输入、语法、支持范围和资源问题。构建预算耗尽等致命错误仍通过 `error` 返回。
+`analysis.GraphReport.Remarks` 解释语义分析的结果，保留失败位置的 Code、Reason、ImportFailure 和源码范围。
 
 | 读取方式 | 含义 |
 |---|---|
@@ -558,7 +577,7 @@ opts := codegraph.Options{
 | `FlowSteps` | [控制流与数据流](compiler/analysis.md#控制流与绑定)的建图、状态传播和函数值追踪工作量 |
 | `SelectionSteps` | 选择实体和传播 bridge 的工作量 |
 
-`AnalysisReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
+`analysis.GraphReport` 按预算统计工作量。`Materials` 统计材料，`Analysis` 统计语义分析写入 IR 的实体、关系和证据，包括 `dependency.Finalize` 登记的依赖及其证据。
 `Selection` 记录选择理由与步数，`Publication` 统计公共值生成和索引建立的成本。
 `O0` 跳过依赖分析，声明仍经过[实体选择和图生成](backend/README.md#图生成与准入)。
 Duration 是本次执行的实测耗时；比较两次构建的语义一致性时排除耗时，继续比较节点、关系、证据、

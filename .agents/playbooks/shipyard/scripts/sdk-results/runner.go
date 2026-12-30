@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 type fixture struct {
@@ -41,7 +42,7 @@ func run(before report, compare bool, language string) (report, bool) {
 				fail(err)
 			}
 			input := fmt.Sprintf("%x", sha256.Sum256(data))
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				group := f.group + "/" + string(level)
 				key := group + "/" + f.id
 				if _, exists := current.Results[key]; exists {

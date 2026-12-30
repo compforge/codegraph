@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func query(t *testing.T, g *codegraph.Graph, q string, params map[string]any) []map[string]any {
@@ -39,7 +40,7 @@ func checkDependencyEvidence(t *testing.T, g *codegraph.Graph, proof string) {
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func addDocumentsSync(g *codegraph.Batch, ctx context.Context, docs ...codegraph.Document) (codegraph.AnalysisReport, error) {
+func addDocumentsSync(g *codegraph.Batch, ctx context.Context, docs ...codegraph.Document) (analysis.GraphReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
@@ -54,10 +55,10 @@ func documents(source fstest.MapFS, paths ...string) []codegraph.Document {
 	return out
 }
 
-func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Document, opts codegraph.Options) (*codegraph.Batch, codegraph.AnalysisReport, error) {
+func buildTestBuilder(ctx context.Context, snapshot string, docs []codegraph.Document, opts codegraph.Options) (*codegraph.Batch, analysis.GraphReport, error) {
 	b, err := codegraph.NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, codegraph.AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	if err := b.AddDocuments(ctx, docs...); err != nil {
 		return b, b.Report(), err

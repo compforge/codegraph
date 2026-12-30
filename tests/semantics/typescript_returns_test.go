@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An unannotated function can supply a cross-file receiver only when
@@ -62,7 +63,7 @@ export function load(): Promise<A> {throw 0}`
 		{"recursive", "export function make(){return other()}function other(){return make()}", "make().run()", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, ext := range []string{".ts", ".tsx"} {
 					path := "use" + ext
 					g, _, err := cg.Analyze(t.Context(), "returns", []cg.Document{

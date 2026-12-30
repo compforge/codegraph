@@ -11,6 +11,7 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // engine coordinates one admitted snapshot. It prepares the frontend,
@@ -41,7 +42,7 @@ type pendingAnalysis struct {
 }
 
 func (e *engine) begin(ctx context.Context) (*pendingAnalysis, error) {
-	report := AnalysisReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
+	report := analysis.GraphReport{Snapshot: e.snapshot, Documents: sortedFiles(e.files), Diagnostics: e.diagnostics}
 	plan := pipeline.Plan(e.opts.Level)
 	report.Analysis.Level = e.opts.Level
 	if !plan.StructureOnly {
@@ -198,7 +199,7 @@ func analysisError(err error, evidence int) error {
 	return err
 }
 
-func (o Options) publicationInput(report AnalysisReport) publicationInput {
+func (o Options) publicationInput(report analysis.GraphReport) publicationInput {
 	return publicationInput{
 		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Resources.Analysis.SelectionSteps,
 		MaxNodes: o.Resources.MaxNodes, MaxRelations: o.Resources.MaxRelations, MaxEvidence: o.Resources.MaxEvidence,

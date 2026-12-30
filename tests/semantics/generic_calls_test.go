@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An instantiated function has one call site even when its result is assigned or returned.
@@ -28,13 +29,13 @@ type List[T any] []T
 func Pair[T,U any](v T) T {return v}
 func Pick[T any](v T) T {return v}`)},
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, report, err := cg.Analyze(t.Context(), "generic", docs, cg.Options{Level: level, ModulePath: "example.org"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]int{"coerce[int](v)": 2, "m.Pair[int, string](a)": 1, "m.Pick[int](coerce[int](v))": 1}
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			want["coerceLocal[int](b)"] = 1
 		}
 		for _, r := range g.Relations() {
@@ -43,7 +44,7 @@ func Pick[T any](v T) T {return v}`)},
 			}
 			expr := src[r.Location.StartByte:r.Location.EndByte]
 			target, _ := g.Node(r.Target)
-			if target.Location.Path == "app.go" && level == cg.O1 {
+			if target.Location.Path == "app.go" && level == analysis.O1 {
 				continue
 			}
 			if want[expr] == 0 || target.Kind != cg.Function || !strings.HasPrefix(strings.TrimPrefix(expr, "m."), target.Name+"[") {
@@ -73,7 +74,7 @@ async function run(x: number){
 }
 async function local(load: any){ return await load<number>(1) }`
 	for _, ext := range []string{".ts", ".tsx"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			path := "app" + ext
 			g, report, err := cg.Analyze(t.Context(), "await", []cg.Document{{Path: path, Content: []byte(src)}, {Path: "model.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 			if err != nil {

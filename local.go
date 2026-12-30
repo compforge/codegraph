@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // ExpansionPolicy selects additional materials from a bounded, caller-supplied
@@ -34,22 +36,12 @@ type DocumentExpansion struct {
 	MaxAdded int
 }
 
-// LocalReport separates exploratory coverage and diagnostics from the final
-// publication. Added lists non-seed paths selected for the final build.
-type LocalReport struct {
-	AnalysisReport
-	Exploration *AnalysisReport `json:"exploration,omitempty"`
-	Added       []string        `json:"added,omitempty"`
-	// Omitted lists eligible paths left out by MaxAdded, not unrelated candidates.
-	Omitted []string `json:"omitted,omitempty"`
-}
-
 // AnalyzeLocal builds from seeds plus evidence-backed additions. The caller owns
 // candidate discovery and source access. Both phases obey Options independently.
 // +spec=Candidate relationships guide material selection only. Publish bindings from the final input set.
 // +link=component://docs/analysis.md
-func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand DocumentExpansion, opts Options) (*Graph, LocalReport, error) {
-	var report LocalReport
+func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand DocumentExpansion, opts Options) (*Graph, analysis.LocalReport, error) {
+	var report analysis.LocalReport
 	if err := expand.normalize(opts); err != nil {
 		return nil, report, err
 	}
@@ -59,7 +51,7 @@ func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand
 	}
 	if expand.Policy == SeedsOnly || len(expand.Candidates) == 0 || len(seedIDs) == 0 || (expand.Policy == BetweenSeeds && (len(seedIDs) < 2 || expand.MaxHops == 1)) {
 		g, r, err := Analyze(ctx, snapshot, seeds, opts)
-		return g, LocalReport{AnalysisReport: r}, err
+		return g, analysis.LocalReport{GraphReport: r}, err
 	}
 
 	all := slices.Concat(seeds, expand.Candidates)
@@ -94,11 +86,11 @@ func AnalyzeLocal(ctx context.Context, snapshot string, seeds []Document, expand
 		selected = append(selected, byPath[name])
 	}
 	if len(selected) == len(all) {
-		report.AnalysisReport = exploration.Report()
+		report.GraphReport = exploration.Report()
 		return exploration, report, nil
 	}
 	g, final, err := Analyze(ctx, snapshot, selected, opts)
-	report.AnalysisReport = final
+	report.GraphReport = final
 	return g, report, err
 }
 

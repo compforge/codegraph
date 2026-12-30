@@ -15,6 +15,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/backend/inspect"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=A process with only the analyzed artifact reconstructs the original
@@ -78,7 +79,7 @@ export function render(
 		{Path: "bad/broken.go", Content: []byte("package app\nfunc broken( {")},
 		{Path: "package.json", Content: []byte(`{"name":"example","version":"1.0.1"}`)},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			opts := Options{Level: level, ResourceReferences: assetRules(), TagRules: append(BuiltinTagRules(), TagRule{Name: "custom", Pattern: "^(src|bad|bad/broken.go)$"})}
 			want, _, err := Analyze(t.Context(), "roundtrip", docs, opts)
@@ -89,13 +90,13 @@ export function render(
 			if err != nil {
 				t.Fatal(err)
 			}
-			if level == O2 && !slices.ContainsFunc(want.Relations(), func(r Relation) bool {
+			if level == analysis.O2 && !slices.ContainsFunc(want.Relations(), func(r Relation) bool {
 				return r.Kind == Calls && r.Location.Path == "api/job.ts" && len(r.Evidence) > 0 &&
 					r.Evidence[0].Location != nil && r.Evidence[0].Location.Path == "app/main.ts"
 			}) {
 				t.Fatal("missing cross-file call evidence")
 			}
-			if level != O0 {
+			if level != analysis.O0 {
 				for _, proof := range []struct{ path, basis string }{
 					{"src/interface.go", "interface_argument"},
 					{"src/interface.go", "callable_argument"},
@@ -128,7 +129,7 @@ export function render(
 				}
 			}
 			check(encodeIR(t, s))
-			if level != O0 {
+			if level != analysis.O0 {
 				check(runIRChild(t, "resume", writeCheckpoint(t, "roundtrip", docs, opts)))
 			}
 		})
@@ -307,7 +308,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 		{"bytes-first", []Document{bad, good}, Options{MaxSourceBytes: int64(len(good.Content))}},
 		{"bytes-last", []Document{good, bad}, Options{MaxSourceBytes: int64(len(good.Content))}},
 		{"failed-only", []Document{bad}, Options{MaxSourceBytes: 1}},
-		{"empty", nil, Options{Level: O1, MaxQueryHops: 2, MaxResultRows: 3, MaxResultBytes: 128}},
+		{"empty", nil, Options{Level: analysis.O1, MaxQueryHops: 2, MaxResultRows: 3, MaxResultBytes: 128}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.opts.Resources.Concurrency = 1
@@ -353,7 +354,7 @@ func TestAnalysisRemarks(t *testing.T) {
 		{Path: "app.ts", Content: []byte(`import {work} from "./lib"
 export function run(input: any) { work(); input.save(); missing() }`)},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			ir, err := Compile(t.Context(), "remarks", docs, Options{Level: level})
 			if err != nil {
@@ -385,7 +386,7 @@ export function run(input: any) { work(); input.save(); missing() }`)},
 			if passed != r.Passed || len(report.Diagnostics) != 0 {
 				t.Fatalf("resolved %d, report %+v", passed, report)
 			}
-			if level == O0 {
+			if level == analysis.O0 {
 				if passed != 0 || len(report.Gaps()) != 0 {
 					t.Fatal(report)
 				}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestNamespaceBindingsAndCoverage(t *testing.T) {
@@ -108,7 +109,7 @@ func TestAnonymousClassOwnership(t *testing.T) {
 }`
 	for _, path := range []string{"choose.js", "choose.ts", "choose.tsx"} {
 		t.Run(path, func(t *testing.T) {
-			g, _, err := cg.Analyze(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: cg.O0})
+			g, _, err := cg.Analyze(t.Context(), "fixture", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: analysis.O0})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/pkg/resource"
 )
 
@@ -32,7 +33,7 @@ type Plan struct {
 	policy Policy
 	limit  int
 
-	Report   pkg.SelectionReport
+	Report   analysis.SelectionReport
 	selected selection
 	owners   dependencyOwners
 }
@@ -55,7 +56,7 @@ func (p *Plan) Analyze(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	report := pkg.SelectionReport{Steps: selector.steps, Duration: time.Since(started)}
+	report := analysis.SelectionReport{Steps: selector.steps, Duration: time.Since(started)}
 	for _, reason := range selected {
 		switch reason {
 		case coreSelection:
@@ -74,7 +75,7 @@ func (p *Plan) Analyze(ctx context.Context) error {
 }
 
 func (p *Plan) Release() {
-	p.selected, p.owners, p.Report = nil, nil, pkg.SelectionReport{}
+	p.selected, p.owners, p.Report = nil, nil, analysis.SelectionReport{}
 }
 
 type selectionReason uint8

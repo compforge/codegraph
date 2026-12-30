@@ -6,11 +6,13 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func dependencySession(t *testing.T, files map[string]string, components []Component, opts Options) (*Session, *recordingSource) {
 	t.Helper()
-	snapshot := Snapshot{ID: "revision", Components: components}
+	snapshot := analysis.Snapshot{ID: "revision", Components: components}
 	src := &recordingSource{files: make(map[string]Document)}
 	for name, content := range files {
 		snapshot.Documents = append(snapshot.Documents, name)
@@ -57,15 +59,15 @@ func TestSessionFollowImports(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, src := dependencySession(t, tc.files, nil, Options{})
-			roots := []Root{DocumentRoot(tc.want[0])}
+			roots := []analysis.Root{analysis.DocumentRoot(tc.want[0])}
 			var batches []int
-			g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: roots, FollowImports: true, OnPublish: func(_ *Graph, r SessionReport) {
+			g, r, err := s.Stream(t.Context(), analysis.Request{Roots: roots, FollowImports: true}, func(_ *Graph, r analysis.Report) {
 				batches = append(batches, r.Materials.Submitted)
-				if len(batches) == 1 && (r.Status != AnalysisPartial || len(r.Pending) == 0) {
+				if len(batches) == 1 && (r.Status != analysis.Partial || len(r.Pending) == 0) {
 					t.Fatalf("first report %+v", r)
 				}
-			}})
-			if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, tc.want) {
+			})
+			if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, tc.want) {
 				t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 			}
 			if tc.name == "typescript" && !slices.Equal(batches, []int{1, 3}) {
@@ -92,7 +94,7 @@ func TestSessionFollowImports(t *testing.T) {
 			if !found {
 				t.Fatal("did not resolve the imported call")
 			}
-			_, local, err := s.Analyze(t.Context(), AnalysisRequest{Roots: roots})
+			_, local, err := s.Analyze(t.Context(), analysis.Request{Roots: roots})
 			if err != nil || !slices.Equal(local.Documents, tc.want[:1]) {
 				t.Fatalf("implicit expansion: %v err=%v", local.Documents, err)
 			}
@@ -113,17 +115,17 @@ func TestSessionImportScope(t *testing.T) {
 	}
 	components := []Component{{Root: "app"}, {Root: "lib"}, {Root: "vendor"}}
 	for _, tc := range []struct {
-		scope SearchScope
+		scope analysis.Scope
 		opts  Options
 		want  []string
 	}{
-		{SearchScope{Components: []string{"app", "lib"}}, Options{}, []string{"app/run.ts", "app/dep.ts", "lib/api.ts"}},
-		{SearchScope{Documents: []string{"app/run.ts", "lib/api.ts"}}, Options{}, []string{"app/run.ts", "lib/api.ts"}},
-		{SearchScope{}, Options{Scope: []string{"app"}}, []string{"app/run.ts", "app/dep.ts"}},
+		{analysis.Scope{Components: []string{"app", "lib"}}, Options{}, []string{"app/run.ts", "app/dep.ts", "lib/api.ts"}},
+		{analysis.Scope{Documents: []string{"app/run.ts", "lib/api.ts"}}, Options{}, []string{"app/run.ts", "lib/api.ts"}},
+		{analysis.Scope{}, Options{Scope: []string{"app"}}, []string{"app/run.ts", "app/dep.ts"}},
 	} {
 		s, src := dependencySession(t, files, components, tc.opts)
-		_, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("app/run.ts")}, Scope: tc.scope, FollowImports: true})
-		if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, tc.want) {
+		_, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("app/run.ts")}, Scope: tc.scope, FollowImports: true})
+		if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, tc.want) {
 			t.Fatalf("reads %v want %v err=%v", src.reads, tc.want, err)
 		}
 	}
@@ -135,7 +137,7 @@ func TestSessionImportOverride(t *testing.T) {
 	for _, targets := range [][]string{nil, {"mapped.ts"}} {
 		opts := Options{Imports: []ImportResolution{{Document: "main.ts", Import: facts.Imports[0], Targets: targets, Confidence: Exact}}}
 		s, src := dependencySession(t, map[string]string{"main.ts": source, "direct.ts": "export function work(){}", "mapped.ts": "export function work(){}"}, nil, opts)
-		_, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("main.ts")}, FollowImports: true})
+		_, _, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("main.ts")}, FollowImports: true})
 		if err != nil || !slices.Equal(src.reads, append([]string{"main.ts"}, targets...)) {
 			t.Fatalf("override %v reads=%v err=%v", targets, src.reads, err)
 		}
@@ -144,8 +146,8 @@ func TestSessionImportOverride(t *testing.T) {
 
 func TestSessionImportLimit(t *testing.T) {
 	s, src := dependencySession(t, map[string]string{"a.ts": "import './b'", "b.ts": "import './c'", "c.ts": "import './a'", "unused.ts": "export {}"}, nil, Options{MaxDocuments: 2})
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("a.ts")}, FollowImports: true})
-	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != AnalysisPartial || !slices.Equal(src.reads, []string{"a.ts", "b.ts"}) || !slices.Equal(r.Pending, []string{"c.ts"}) {
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("a.ts")}, FollowImports: true})
+	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"a.ts", "b.ts"}) || !slices.Equal(r.Pending, []string{"c.ts"}) {
 		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 	}
 }
@@ -157,13 +159,13 @@ func TestSessionDiscoveredReadFailure(t *testing.T) {
 	s, src := dependencySession(t, map[string]string{"a.ts": "import './b'", "b.ts": "import './c'", "c.ts": "export {}"}, nil, Options{})
 	delete(src.files, "c.ts")
 	var first *Graph
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("a.ts")}, FollowImports: true, OnPublish: func(graph *Graph, report SessionReport) {
+	g, r, err := s.Stream(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("a.ts")}, FollowImports: true}, func(graph *Graph, report analysis.Report) {
 		if first != nil || !slices.Equal(report.Pending, []string{"b.ts"}) {
 			t.Fatalf("unexpected publication: %v", report.Pending)
 		}
 		first = graph
-	}})
-	if !errors.Is(err, fs.ErrNotExist) || g == nil || g != first || r.Status != AnalysisPartial || !slices.Equal(r.Documents, []string{"a.ts"}) || !slices.Equal(r.Pending, []string{"b.ts", "c.ts"}) {
+	})
+	if !errors.Is(err, fs.ErrNotExist) || g == nil || g != first || r.Status != analysis.Partial || !slices.Equal(r.Documents, []string{"a.ts"}) || !slices.Equal(r.Pending, []string{"b.ts", "c.ts"}) {
 		t.Fatalf("published=%v pending=%v err=%v", r.Documents, r.Pending, err)
 	}
 }
@@ -175,8 +177,8 @@ func TestSessionPackageManifestRoot(t *testing.T) {
 		"lib/index.ts":           "export function work(){}",
 		"unrelated/package.json": `{"name":"other"}`,
 	}, nil, Options{})
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("app/main.ts"), DocumentRoot("lib/package.json")}, FollowImports: true})
-	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, []string{"app/main.ts", "lib/package.json", "lib/index.ts"}) {
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("app/main.ts"), analysis.DocumentRoot("lib/package.json")}, FollowImports: true})
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"app/main.ts", "lib/package.json", "lib/index.ts"}) {
 		t.Fatalf("reads=%v err=%v", src.reads, err)
 	}
 	run := g.Find("app/main.ts", Function, "run")
@@ -196,8 +198,8 @@ func TestSessionNestedModuleBoundary(t *testing.T) {
 		"nested/lib.go": "package nested\nfunc Call(){}",
 	}
 	s, src := dependencySession(t, files, nil, Options{})
-	_, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("main.go")}, FollowImports: true})
-	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, []string{"main.go", "go.mod", "nested/go.mod"}) {
+	_, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("main.go")}, FollowImports: true})
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"main.go", "go.mod", "nested/go.mod"}) {
 		t.Fatalf("reads=%v err=%v", src.reads, err)
 	}
 }
@@ -206,8 +208,8 @@ func TestSessionLinkBoundaryAcrossBatches(t *testing.T) {
 	for _, names := range [][]string{{"pkg", "pkg/a.ts"}, {"pkg/a.ts", "pkg"}} {
 		s, src := dependencySession(t, map[string]string{"pkg": "", "pkg/a.ts": "export {}"}, nil, Options{})
 		src.files["pkg"] = Document{Path: "pkg", Symlink: "other"}
-		g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot(names[0]), DocumentRoot(names[1])}})
-		if err == nil || g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Pending, names[1:]) {
+		g, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot(names[0]), analysis.DocumentRoot(names[1])}})
+		if err == nil || g == nil || r.Status != analysis.Partial || !slices.Equal(r.Pending, names[1:]) {
 			t.Fatalf("%v: pending=%v err=%v", names, r.Pending, err)
 		}
 	}
@@ -224,21 +226,20 @@ func TestSessionImportFeedback(t *testing.T) {
 		"z.ts":   "export const z = 3",
 	}
 	for _, tc := range []struct {
-		level AnalysisLevel
+		level analysis.Level
 		first string
-	}{{O0, "a.ts"}, {O1, "z.ts"}, {O2, "z.ts"}} {
+	}{{analysis.O0, "a.ts"}, {analysis.O1, "z.ts"}, {analysis.O2, "z.ts"}} {
 		t.Run(string(tc.level), func(t *testing.T) {
 			s, src := dependencySession(t, files, nil, Options{})
-			_, r, err := s.Analyze(t.Context(), AnalysisRequest{
-				Roots:         []Root{DocumentRoot("run.ts"), DocumentRoot("a.js")},
+			_, r, err := s.Stream(t.Context(), analysis.Request{
+				Roots:         []analysis.Root{analysis.DocumentRoot("run.ts"), analysis.DocumentRoot("a.js")},
 				FollowImports: true, InitialBatchSize: 2, Level: tc.level,
-				OnPublish: func(_ *Graph, r SessionReport) {
-					if r.Status == AnalysisPartial && (len(r.Pending) != 2 || r.Pending[0] != tc.first) {
-						t.Fatalf("pending=%v diagnostics=%v", r.Pending, r.Diagnostics)
-					}
-				},
+			}, func(_ *Graph, r analysis.Report) {
+				if r.Status == analysis.Partial && (len(r.Pending) != 2 || r.Pending[0] != tc.first) {
+					t.Fatalf("pending=%v diagnostics=%v", r.Pending, r.Diagnostics)
+				}
 			})
-			if err != nil || r.Status != AnalysisComplete || len(src.reads) != 4 || src.reads[2] != tc.first {
+			if err != nil || r.Status != analysis.Complete || len(src.reads) != 4 || src.reads[2] != tc.first {
 				t.Fatalf("reads=%v err=%v", src.reads, err)
 			}
 		})
@@ -257,8 +258,8 @@ func TestSessionImportRescore(t *testing.T) {
 		"z.ts":   "export {}",
 	}
 	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 4})
-	_, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("run.ts")}, FollowImports: true})
-	if !errors.Is(err, ErrBuildBudget) || r.Status != AnalysisPartial || !slices.Equal(src.reads, []string{"run.ts", "a.ts", "b.ts", "z.ts"}) || !slices.Equal(r.Pending, []string{"c.ts"}) {
+	_, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("run.ts")}, FollowImports: true})
+	if !errors.Is(err, ErrBuildBudget) || r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"run.ts", "a.ts", "b.ts", "z.ts"}) || !slices.Equal(r.Pending, []string{"c.ts"}) {
 		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 	}
 }
@@ -275,16 +276,15 @@ func TestSessionDeferredImport(t *testing.T) {
 		"lib/a.ts":          "export {}",
 	}
 	s, src := dependencySession(t, files, nil, Options{})
-	_, r, err := s.Analyze(t.Context(), AnalysisRequest{
-		Roots: []Root{DocumentRoot("app/run.ts"), DocumentRoot("lib/root.ts")}, FollowImports: true,
-		OnPublish: func(_ *Graph, r SessionReport) {
-			if r.Materials.Submitted == 1 && !slices.Equal(r.Pending, []string{"lib/root.ts", "app/tsconfig.json"}) {
-				t.Fatalf("waiting for configuration: %v", r.Pending)
-			}
-		},
+	_, r, err := s.Stream(t.Context(), analysis.Request{
+		Roots: []analysis.Root{analysis.DocumentRoot("app/run.ts"), analysis.DocumentRoot("lib/root.ts")}, FollowImports: true,
+	}, func(_ *Graph, r analysis.Report) {
+		if r.Materials.Submitted == 1 && !slices.Equal(r.Pending, []string{"lib/root.ts", "app/tsconfig.json"}) {
+			t.Fatalf("waiting for configuration: %v", r.Pending)
+		}
 	})
 	want := []string{"app/run.ts", "lib/root.ts", "app/tsconfig.json", "app/data.ts", "lib/a.ts"}
-	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, want) {
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, want) {
 		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 	}
 }
@@ -297,11 +297,11 @@ func TestSessionComponentPriority(t *testing.T) {
 	}
 	components := []Component{{Root: "a"}, {Root: "z"}}
 	s, src := dependencySession(t, files, components, Options{})
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Roots: []Root{DocumentRoot("z/run.ts")}, FollowImports: true})
-	if err != nil || r.Status != AnalysisComplete || !slices.Equal(src.reads, []string{"z/run.ts", "z/api.ts", "a/api.ts"}) {
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot("z/run.ts")}, FollowImports: true})
+	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"z/run.ts", "z/api.ts", "a/api.ts"}) {
 		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 	}
-	full, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	full, _, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments()})
 	if err != nil || !reflect.DeepEqual(g.Nodes(), full.Nodes()) || !reflect.DeepEqual(g.Relations(), full.Relations()) {
 		t.Fatalf("component priority changed graph: %v", err)
 	}

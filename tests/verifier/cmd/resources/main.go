@@ -17,6 +17,7 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 type sample struct {
@@ -26,15 +27,15 @@ type sample struct {
 }
 
 type result struct {
-	Level       cg.AnalysisLevel `json:"level"`
-	Documents   int              `json:"documents"`
-	SourceBytes int64            `json:"source_bytes"`
-	Nodes       int              `json:"nodes"`
-	Relations   int              `json:"relations"`
-	BuildNS     int64            `json:"build_ns,omitempty"`
-	PeakRSS     int64            `json:"peak_rss_bytes,omitempty"`
-	Stages      []sample         `json:"stages,omitempty"`
-	ExportDelta int64            `json:"export_heap_delta_bytes,omitempty"`
+	Level       analysis.Level `json:"level"`
+	Documents   int            `json:"documents"`
+	SourceBytes int64          `json:"source_bytes"`
+	Nodes       int            `json:"nodes"`
+	Relations   int            `json:"relations"`
+	BuildNS     int64          `json:"build_ns,omitempty"`
+	PeakRSS     int64          `json:"peak_rss_bytes,omitempty"`
+	Stages      []sample       `json:"stages,omitempty"`
+	ExportDelta int64          `json:"export_heap_delta_bytes,omitempty"`
 }
 
 func main() {
@@ -43,19 +44,18 @@ func main() {
 	mode := flag.String("worker", "", "internal measurement mode")
 	flag.Parse()
 	log.SetFlags(0)
-	if err := run(context.Background(), *root, cg.AnalysisLevel(*level), *mode); err != nil {
+	if err := run(context.Background(), *root, analysis.Level(*level), *mode); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, root string, level cg.AnalysisLevel, mode string) error {
-	levels := []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2}
-	switch level {
-	case cg.O0, cg.O1, cg.O2:
-		levels = []cg.AnalysisLevel{level}
-	case "":
-	default:
-		return fmt.Errorf("unknown analysis level %q", level)
+func run(ctx context.Context, root string, level analysis.Level, mode string) error {
+	levels := []analysis.Level{analysis.O0, analysis.O1, analysis.O2}
+	if level != "" {
+		if err := level.Validate(); err != nil {
+			return err
+		}
+		levels = []analysis.Level{level}
 	}
 	out := json.NewEncoder(os.Stdout)
 	if mode != "" {
@@ -140,7 +140,7 @@ func readDocuments(dir string, paths io.Reader) ([]cg.Document, error) {
 // Keep the graph live across both final samples so the delta measures the
 // cost of holding the exported slices alongside the graph.
 // +link=component://docs/verifier/resources.md
-func measure(ctx context.Context, docs []cg.Document, level cg.AnalysisLevel, profile bool) (result, error) {
+func measure(ctx context.Context, docs []cg.Document, level analysis.Level, profile bool) (result, error) {
 	r := result{Level: level, Documents: len(docs)}
 	for _, d := range docs {
 		r.SourceBytes += int64(len(d.Content))

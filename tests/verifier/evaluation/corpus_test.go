@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
@@ -185,7 +186,7 @@ func TestRepositories(t *testing.T) {
 			writeJSON(t, filepath.Join(dir, "graph.json"), a)
 			e := evaluate(o, a)
 			if r.Projection != nil {
-				r.Projection.Assessments[cg.O2] = assess(cg.O2, e)
+				r.Projection.Assessments[analysis.O2] = assess(analysis.O2, e)
 			}
 			if control != nil {
 				if control.Verdict == "failed" {

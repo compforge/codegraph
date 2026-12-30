@@ -45,8 +45,8 @@ make test-cases CASE=typescript/calls/method-overloads DUMP_AFTER="call resoluti
 转换为 [Analysis Plan](../../internal/ir/plan.go)。计划决定哪些 Phase 参与执行，也控制各 Pass 处理的事实范围。
 语言适配器仍按同一份登记表提供规则。计划只影响本轮编译，提取缓存和单文件 Facts 可供不同目标复用。
 
-`AnalysisLevel` 用大写字母 O 和数字表示分析深度。级别越高，要求推导的语义事实越多。
-调用方通过 `Options{Level: codegraph.O1}` 选择级别，省略该字段时默认使用 `O2`。各级保证及验证范围见[分析级别与可观察的错误](../verifier/levels.md)。
+`analysis.Level` 用大写字母 O 和数字表示分析深度。级别越高，要求推导的语义事实越多。
+调用方通过 `Options{Level: analysis.O1}` 选择级别，省略该字段时默认使用 `O2`。各级保证及验证范围见[分析级别与可观察的错误](../verifier/levels.md)。
 
 | 级别 | 分析范围 | 适用场景 |
 |---|---|---|

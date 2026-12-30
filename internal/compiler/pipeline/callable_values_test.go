@@ -8,6 +8,7 @@ import (
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Module adapters publish the final call proof once. A missing
@@ -262,7 +263,7 @@ func Convert(n int) int { return int(n) }`
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			plan := Plan(level)
 			input, _ := frontend.Prepare(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), plan)

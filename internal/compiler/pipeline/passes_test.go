@@ -14,12 +14,13 @@ import (
 	"github.com/compforge/codegraph/internal/frontend/golang"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An interface argument adds a possible target only after calls bind. Finalization preserves both proofs.
 // +link=component://docs/compiler/README.md
 func TestSemanticGraphPasses(t *testing.T) {
-	for _, level := range []pkg.AnalysisLevel{pkg.O2, pkg.O1} {
+	for _, level := range []analysis.Level{analysis.O2, analysis.O1} {
 		t.Run(string(level), func(t *testing.T) {
 			checkSemanticGraphPasses(t, Plan(level))
 		})
@@ -876,7 +877,7 @@ func (c *compilation) passes() []step {
 // +case=Binding establishes both targets before the plan selects role precision.
 // +link=component://docs/compiler/README.md#依赖发现与细化
 func TestUseRefinementPasses(t *testing.T) {
-	for _, level := range []pkg.AnalysisLevel{pkg.O0, pkg.O1, pkg.O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		c := startProgram(t, map[string]string{"a.go": "package p\nvar local = 0\nfunc get() int {return local + remote}", "b.go": "package p\nvar remote = 1"})
 		c.Plan = Plan(level)
 		var phases []string
@@ -903,7 +904,7 @@ func TestUseRefinementPasses(t *testing.T) {
 				}
 				b := u.Bindings[0]
 				var want ir.Role
-				if phase.name == "dependency refinement" && (level == pkg.O2 || b.Target.Path == "b.go") {
+				if phase.name == "dependency refinement" && (level == analysis.O2 || b.Target.Path == "b.go") {
 					want = ir.RoleRead
 				}
 				if b.Roles != want || len(c.Index.Occurrences) != 0 {
@@ -911,7 +912,7 @@ func TestUseRefinementPasses(t *testing.T) {
 				}
 			}
 		}
-		if level == pkg.O0 {
+		if level == analysis.O0 {
 			if !slices.Equal(phases, []string{"declaration analysis"}) {
 				t.Fatal(phases)
 			}

@@ -342,7 +342,7 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 每次求解在收敛后才写入结果，预算失败或取消会终止本轮编译。
 `Analysis.TypeSteps` 为表达式和成员分析的每次任务执行及每个产出候选计费。
 [模块名称绑定](../../internal/compiler/analysis/module/names.go)为表达式求解名称操作数时，按实际查询的源码位置计费。构造表达式和被调用名称共用同一个位置时只计一次。
-`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`AnalysisReport.Analysis` 分别记录实际消耗。
+`Analysis.FlowSteps` 单独限制 CFG 上的传播工作。`analysis.GraphReport.Analysis` 分别记录实际消耗。
 
 ### 部分类型信息
 

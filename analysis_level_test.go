@@ -4,6 +4,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The same immutable facts support structural, demand-driven and full
@@ -23,8 +25,8 @@ export function use(item: unknown, other: unknown) {
 	}
 	build := func(opts Options) *Graph { return buildTestFacts(t, "levels", opts, facts...) }
 	full := build(Options{})
-	outline := build(Options{Level: O0, Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1, TypeSteps: 1, FlowSteps: 1}}})
-	cross := build(Options{Level: O1})
+	outline := build(Options{Level: analysis.O0, Resources: ResourcePolicy{Analysis: AnalysisLimits{Uses: 1, TypeSteps: 1, FlowSteps: 1}}})
+	cross := build(Options{Level: analysis.O1})
 	a, b, c := full.Report().Analysis, outline.Report().Analysis, cross.Report().Analysis
 	if a.Level != "O2" || b.Level != "O0" || c.Level != "O1" {
 		t.Fatalf("unexpected levels %v %v %v", a, b, c)
@@ -58,27 +60,27 @@ export function use(item: unknown, other: unknown) {
 	if calls != 1 {
 		t.Fatalf("wanted one cross-file call, got %d", calls)
 	}
-	build(Options{Level: O1, Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: c.FlowSteps, TypeSteps: c.TypeSteps, Uses: c.Uses}}})
-	again := build(Options{Level: O2})
+	build(Options{Level: analysis.O1, Resources: ResourcePolicy{Analysis: AnalysisLimits{FlowSteps: c.FlowSteps, TypeSteps: c.TypeSteps, Uses: c.Uses}}})
+	again := build(Options{Level: analysis.O2})
 	if !reflect.DeepEqual(full.Nodes(), again.Nodes()) || !reflect.DeepEqual(full.Relations(), again.Relations()) {
 		t.Fatal("analysis leaked into detached facts")
 	}
 }
 
 func TestLevelLimits(t *testing.T) {
-	for _, level := range []AnalysisLevel{"00", "O3", "invalid"} {
+	for _, level := range []analysis.Level{"00", "O3", "invalid"} {
 		if _, err := NewBatch("bad", Options{Level: level}); err == nil {
 			t.Fatalf("unknown level %q accepted", level)
 		}
 	}
 	docs := []Document{{Path: "use.ts", Content: []byte("function use(f: any){ f(); f() }")}}
 	for _, tc := range []struct {
-		level    AnalysisLevel
+		level    analysis.Level
 		limits   AnalysisLimits
 		resource string
 	}{
-		{O0, AnalysisLimits{RawUses: 1}, "RawUses"},
-		{O1, AnalysisLimits{FlowSteps: 1}, "FlowSteps"},
+		{analysis.O0, AnalysisLimits{RawUses: 1}, "RawUses"},
+		{analysis.O1, AnalysisLimits{FlowSteps: 1}, "FlowSteps"},
 	} {
 		g, _, err := Analyze(t.Context(), "level", docs, Options{Level: tc.level, Resources: ResourcePolicy{Analysis: tc.limits}})
 		var budget *BuildBudgetError
@@ -114,7 +116,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, admission := range []*AdmissionPolicy{nil, AnalysisAdmission()} {
 				var want []Relation
-				for _, level := range []AnalysisLevel{O2, O1} {
+				for _, level := range []analysis.Level{analysis.O2, analysis.O1} {
 					g, _, err := Analyze(t.Context(), "calls", tc.docs, Options{Level: level, Admission: admission})
 					if err != nil {
 						t.Fatal(err)
@@ -128,7 +130,7 @@ func TestCrossDocumentTargets(t *testing.T) {
 					if len(got) != tc.calls {
 						t.Fatalf("%s: expected %d calls, got %v", level, tc.calls, got)
 					}
-					if level == O2 {
+					if level == analysis.O2 {
 						want = got
 					} else if !reflect.DeepEqual(want, got) {
 						t.Fatalf("calls changed: %v -> %v", want, got)
@@ -149,7 +151,7 @@ func TestAnalysisLevelDocumentDependents(t *testing.T) {
 		{Path: "add.test.ts", Content: []byte("import './helper'")},
 		{Path: "other.test.ts", Content: []byte("export function other() {}")},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		g, _, err := Analyze(t.Context(), "tests", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -161,7 +163,7 @@ func TestAnalysisLevelDocumentDependents(t *testing.T) {
 			paths = append(paths, row["path"].(string))
 		}
 		want := []string{"add.test.ts", "helper.ts"}
-		if level == O0 {
+		if level == analysis.O0 {
 			want = nil
 		}
 		if !reflect.DeepEqual(paths, want) {
@@ -189,7 +191,7 @@ export function run(items: Entry[], store: Store, unknownValue: any) {
   unknownValue.map()
 }`)},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := Analyze(t.Context(), "boundary", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -243,14 +245,14 @@ export function render(unused: Page, page: Page) {
   page.item.save()
 }`)},
 	}
-	build := func(level AnalysisLevel, steps int) (*Graph, AnalysisReport, error) {
+	build := func(level analysis.Level, steps int) (*Graph, analysis.GraphReport, error) {
 		return Analyze(t.Context(), "page", docs, Options{Level: level, Resources: ResourcePolicy{Analysis: AnalysisLimits{TypeSteps: steps}}})
 	}
-	_, full, err := build(O2, 0)
+	_, full, err := build(analysis.O2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cross, report, err := build(O1, 0)
+	cross, report, err := build(analysis.O1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,11 +271,11 @@ export function render(unused: Page, page: Page) {
 	if !found {
 		t.Fatal("missing remote call")
 	}
-	if _, _, err := build(O1, a.TypeSteps); err != nil {
+	if _, _, err := build(analysis.O1, a.TypeSteps); err != nil {
 		t.Fatal(err)
 	}
 	var budget *BuildBudgetError
-	if g, _, err := build(O2, a.TypeSteps); g != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
+	if g, _, err := build(analysis.O2, a.TypeSteps); g != nil || !errors.As(err, &budget) || budget.Resource != "TypeSteps" {
 		t.Fatalf("expected a type limit failure, got %v", err)
 	}
 }
@@ -292,7 +294,7 @@ func TestResourcePolicy(t *testing.T) {
 		}
 	}
 	docs := []Document{{Path: "a.go", Content: []byte("package p\nfunc A(){ B() }")}, {Path: "b.go", Content: []byte("package p\nfunc B(){}")}}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		build := func(policy ResourcePolicy) *Graph {
 			g, r, err := Analyze(t.Context(), "policy", docs, Options{Level: level, Resources: policy})
 			if err != nil || r.Analysis.Level != level {

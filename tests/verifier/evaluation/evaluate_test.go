@@ -6,16 +6,17 @@ import (
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
 type observed struct {
 	// nil means the retained graph predates collection of projected dependencies.
-	Dependencies []dependencyEdge  `json:"dependencies"`
-	Nodes        []cg.Node         `json:"nodes"`
-	Relations    []cg.Relation     `json:"relations"`
-	Facts        []cg.Facts        `json:"facts"`
-	Report       cg.AnalysisReport `json:"report"`
+	Dependencies []dependencyEdge     `json:"dependencies"`
+	Nodes        []cg.Node            `json:"nodes"`
+	Relations    []cg.Relation        `json:"relations"`
+	Facts        []cg.Facts           `json:"facts"`
+	Report       analysis.GraphReport `json:"report"`
 }
 
 // +spec=`Corpus scoring uses independent source identities and preserves unknown ground truth`
@@ -92,7 +93,7 @@ func evaluate(o *oracle.Snapshot, a observed) evaluation {
 			e.Findings = append(e.Findings, finding{Category: "missing_declaration/" + gap(a.Report.Diagnostics, d.Span, ""), Site: d.NameSite, Expected: string(d.Kind) + " " + d.Name})
 		}
 	}
-	if a.Report.Analysis.Level == cg.O0 {
+	if a.Report.Analysis.Level == analysis.O0 {
 		return e
 	}
 	compareOrganizations(&e, o, a, nodeKeys)

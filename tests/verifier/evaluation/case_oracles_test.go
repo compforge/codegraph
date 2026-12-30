@@ -17,6 +17,8 @@ import (
 	"github.com/compforge/codegraph/tests/cases"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 	"golang.org/x/mod/modfile"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 const caseRoot = "../../cases/testdata"
@@ -189,7 +191,7 @@ func assertSubmissionSchedules(t *testing.T, docs []cg.Document, opts cg.Options
 					graph     *cg.Graph
 					nodes     []cg.Node
 					relations []cg.Relation
-					report    cg.AnalysisReport
+					report    analysis.GraphReport
 				}
 				var history []publication
 				for i := 0; i < len(ordered); {
@@ -409,7 +411,7 @@ func TestCaseEvidence(t *testing.T) {
 	}
 }
 
-func semanticBuildReport(r cg.AnalysisReport) cg.AnalysisReport {
+func semanticBuildReport(r analysis.GraphReport) analysis.GraphReport {
 	r.Analysis.Duration = 0
 	r.Selection.Duration = 0
 	r.Publication.Duration = 0

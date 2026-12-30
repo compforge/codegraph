@@ -9,6 +9,7 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func declarationOptions() cg.Options {
@@ -36,7 +37,7 @@ func TestDeclarationReceiverScope(t *testing.T) {
 export class Local extends Tool { text() {} }`
 	const src = `import {Local} from "../lib/model"
 export function use(x: Local) { x.text(); x.add() }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, root := range []string{"app", "application"} {
 			opts := declarationOptions()
 			opts.Level = level
@@ -103,7 +104,7 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
   create().add().text().trim()
   rows[tool.text()].save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, file := range []string{"app/index.ts", "app/index.tsx"} {
 			opts := declarationOptions()
 			opts.Level = level
@@ -128,7 +129,7 @@ export async function run(tool:T, other:lib.Tool, signal:Signal, host:typeof run
 			if !slices.Equal(calls, []string{"Row.save", "make"}) {
 				t.Errorf("calls %v", calls)
 			}
-			if level == cg.O2 {
+			if level == analysis.O2 {
 				counts := map[pkg.TargetOrigin]int{}
 				for _, group := range report.Analysis.Resolutions {
 					if group.Status == pkg.StatusResolved {
@@ -171,7 +172,7 @@ export function run(source:Source<Row>, key:string) {
 		{"explicit", `select<Source<Row>,"send">(source,"send").handle(x=>x.save())`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				opts := declarationOptions()
 				opts.Level = level
 				env := opts.Components[0].TypeScriptDeclarations
@@ -269,7 +270,7 @@ export function run(c:Child, row:Row, args:string[]){
   c.get().save()
   Child.add().local()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, file := range []string{"app/use.ts", "app/use.tsx"} {
 			opts := declarationOptions()
 			opts.Level = level
@@ -324,7 +325,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
   tool.missing
   table[disabled]?.save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
 		env := opts.Components[0].TypeScriptDeclarations
@@ -345,7 +346,7 @@ export function run(tool:Tool, table:Record<string, Row>) {
 		}
 		slices.Sort(got)
 		want := []string{"data", "save", "save", "unknown"}
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			want = []string{"data", "missing", "save", "save", "unknown"}
 		}
 		if !slices.Equal(got, want) {
@@ -387,7 +388,7 @@ export function run(rows:Record<string,Row>, flag:boolean, opts:any) {
   rows[pick(1, {rich:true, m\u006fde:"raw"}).label].save()
 }`
 	rich := cg.DeclarationOption{Argument: 1, Property: "rich", Kind: "boolean", Value: "true", Required: true}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
@@ -439,7 +440,7 @@ export function use(rows: Record<string,Row>) {
  install({ run: (other, event: number) => rows[event.label].save() })
  const detached = { run: (other, event) => rows[event.label].save() }
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
@@ -501,7 +502,7 @@ export function run(tool: Tool, table: Record<string,Row>) {
   if (key) table[key].save()
   tool.next?.label.trim()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level, opts.Admission = level, cg.AnalysisAdmission()
 		d := opts.Components[0].TypeScriptDeclarations
@@ -550,7 +551,7 @@ export function run(a:Client, b:import('./api').Client, rows:Record<string,Row>)
    b.text().trim()
    rows[make().add(input()).text()].save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		g, r, err := cg.Analyze(t.Context(), "forwarded", []cg.Document{
@@ -625,7 +626,7 @@ export function run(rows: Record<string, Row>) {
   }
   rows[result.key].save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		opts.Admission = cg.AnalysisAdmission()
@@ -650,7 +651,7 @@ export function run(rows: Record<string, Row>) {
 			gaps = append(gaps, d.Message)
 		}
 		want := []string{"save"}
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			want = []string{"key", "save"}
 		}
 		slices.Sort(gaps)
@@ -700,7 +701,7 @@ export async function run(p:Pair<Row,Other>,q:Pair<Other,Row>,s:Swap<Row>){
 		{"old summary", "p.item.save()", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				opts := declarationOptions()
 				opts.Level = level
 				env := opts.Components[0].TypeScriptDeclarations
@@ -765,7 +766,7 @@ export async function run(table:Record<string,Row>, local:Map<Key,Row>){
 		{"external only", "[...result.rows.values()].map(r => r.save())", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 					opts := declarationOptions()
 					opts.Level = level

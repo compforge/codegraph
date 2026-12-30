@@ -7,6 +7,7 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=A custom provider's source location does not include the SDK's
@@ -14,7 +15,7 @@ import (
 func TestTSPropertyProviderConfidence(t *testing.T) {
 	const model = "export interface Row {label:string}"
 	const src = "import {Row} from '../model'; export function read(x:Row){ return x.label }"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, custom := range []bool{false, true} {
 			opts := cg.Options{Level: level}
 			want := cg.Exact

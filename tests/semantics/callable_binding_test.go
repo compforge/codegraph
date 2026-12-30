@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An alias call and its result selector use the same cross-file function.
@@ -141,7 +142,7 @@ export function run(flag: boolean, options: { pick?: () => Row }) {
     (() => load())().save();
     (missing ?? load)();
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, report, err := cg.Analyze(t.Context(), "computed", []cg.Document{
 			{Path: "lib/api.ts", Content: []byte(api)},
 			{Path: "app/main.ts", Content: []byte(source)},
@@ -186,7 +187,7 @@ func TestComputedCalleeSourceSite(t *testing.T) {
 	const src = `export function run(client: Client) { (() => client.send())() }
 class Client { send() {} }`
 	doc := cg.Document{Path: "app.ts", Content: []byte(src)}
-	b, report, err := buildTestBuilder(t.Context(), "callee", []cg.Document{doc}, cg.Options{Level: cg.O2})
+	b, report, err := buildTestBuilder(t.Context(), "callee", []cg.Document{doc}, cg.Options{Level: analysis.O2})
 	if err != nil || len(report.Gaps()) != 0 {
 		t.Fatal(err, report.Gaps())
 	}
@@ -224,14 +225,14 @@ export function Run(){Work();const saved=Work;saved()}`, "export function Work()
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
 			app, lib := "app/main."+tc.ext, "lib/jobs."+tc.ext
-			for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 				docs := []cg.Document{{Path: app, Content: []byte(tc.source)}, {Path: lib, Content: []byte(tc.lib)}}
 				g, report, err := cg.Analyze(t.Context(), "copy", docs, cg.Options{ModulePath: "example.org", Level: level, Admission: cg.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
 				}
 				want := map[string]string{}
-				if level != cg.O0 {
+				if level != analysis.O0 {
 					want[tc.direct] = tc.basis
 					want["saved()"] = "callable_binding"
 				}

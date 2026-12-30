@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"testing"
 	"testing/fstest"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestMultilanguageGraph(t *testing.T) {
@@ -267,7 +269,7 @@ func TestSDKPartialCompilation(t *testing.T) {
 		{"typescript", "entry.tsx", "import {Work} from './model'; export function Entry(){Work()}", "model.ts", "export function Work(){}"},
 	} {
 		t.Run(tc.language, func(t *testing.T) {
-			for _, level := range []AnalysisLevel{O1, O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				b, err := NewBatch("partial", Options{Level: level})
 				if err != nil {
 					t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Only the guarded lexical binding can supply an instance method.
@@ -355,7 +356,7 @@ function read(x:Item, y:Item, pair:Pair, flag:boolean) {
 		{"callback", `function f(xs:Item[]){return xs.map(it=>it.kind==="a"?it.onlyA:it.onlyB)}`, []string{"A.onlyA", "B.onlyB"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, ext := range []string{".ts", ".tsx"} {
 					path := "read" + ext
 					g, _, err := cg.Analyze(t.Context(), "flow", []cg.Document{

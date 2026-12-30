@@ -42,7 +42,7 @@ Documents → Analyze / AnalyzeLocal → Graph → Symbol / Document / Directory
 CodeGraph 在提供的范围内分析，不自动扫描仓库或下载依赖。
 将相关清单和配置与源码一起提交，帮助解析[仓内跨模块依赖](docs/analysis.md#仓内目标与外部依赖)。无需提供第三方库或标准库源码。
 
-**[按需分析快照](docs/analysis.md#同一快照上的多次请求)。** 向 Session 登记路径、组件和 DocumentSource。每轮请求可选择具体文件或范围内的全部文件。启用 [`FollowImports`](docs/analysis.md#按静态导入补充文档) 可沿静态导入补入仓内依赖。用 [`CalleesAt`](docs/analysis.md#按声明查找直接调用) 按声明名的字节位置查询直接调用，用 [`CallersAt`](docs/analysis.md#按声明查找调用者) 在指定范围内查找调用者。切换分析级别时可复用提取结果。
+**[按需分析快照](docs/analysis.md#同一快照上的多次请求)。** 向 Session 登记路径、组件和 DocumentSource。每轮 [`analysis.Request`](pkg/analysis) 可选择具体文件或范围内的全部文件。启用 [`FollowImports`](docs/analysis.md#按静态导入补充文档) 可沿静态导入补入仓内依赖。用 [`analysis.CalleesAt`](docs/analysis.md#按声明查找直接调用) 按声明名的字节位置查询直接调用，用 [`analysis.CallersAt`](docs/analysis.md#按声明查找调用者) 在指定范围内查找调用者。用 `Session.Stream` 观察每次发布。切换分析级别时可复用提取结果。
 
 **[局部编译](docs/compiler/README.md#局部编译)。** 从一个文件就能开始。缺少定义时可以保留调用位置，补入文件后重新解析目标。
 `Analyze` 接受已选定的材料，`AnalyzeLocal` 还可以从候选材料中补入
@@ -119,11 +119,11 @@ Document、Directory 的图身份由 NodeKind 表达，物料分类统一使用 
 ## 分析目标与图准入
 
 按任务选择能提供所需事实的最低分析级别。例如根据文件依赖[查找受改动影响的候选测试](docs/backend/query.md#从改动文件查找候选测试)，
-可从 `Options{Level: codegraph.O1}` 开始。
+可从 `Options{Level: analysis.O1}` 开始。
 它保留调用和成员解析需要的局部推导，省去部分局部读写和使用位置导航。
 部分文件内名称可以只确定依赖目标，保留为 `uses`。用 `g.RelationsFrom(id, codegraph.Uses)`
 [查询直接依赖](docs/backend/query.md#按依赖查询)时，已细化的调用、读写等关系也会返回。
-仅查看声明结构时使用 `codegraph.O0`。默认 `codegraph.O2` 执行全部支持的分析。
+仅查看声明结构时使用 `analysis.O0`。默认 `analysis.O2` 执行全部支持的分析。
 各级别的范围见[分析目标与执行计划](docs/compiler/pipeline.md#分析目标与执行计划)。
 
 面向代码阅读和影响分析时，还可设置 `Options{Admission: codegraph.AnalysisAdmission()}`。

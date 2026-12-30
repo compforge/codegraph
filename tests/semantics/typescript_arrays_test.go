@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Array joins and index proofs carry targets through an imported factory.
@@ -154,7 +155,7 @@ export async function run(flag: boolean, custom: Custom) {
 
 func checkModelCalls(t *testing.T, model, api, use string, want []string) {
 	t.Helper()
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 			docs := []cg.Document{
 				{Path: "model/items.ts", Content: []byte(model)},

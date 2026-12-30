@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=One imported type use resolves to both declaration sites and reads a property from each.
@@ -13,7 +14,7 @@ func TestMergedInterfaceAcrossDocuments(t *testing.T) {
 	const model = "export interface Item { title:string }\nexport interface Item { id:number }"
 	const app = "import {Item} from '../model/item'\nexport function run(v:Item){return [v.title,v.id]}"
 	docs := []cg.Document{{Path: "model/item.ts", Content: []byte(model)}, {Path: "app/run.ts", Content: []byte(app)}}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, report, err := cg.Analyze(t.Context(), "merged", docs, cg.Options{Level: level})
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
@@ -22,7 +23,7 @@ func renderSummary(r runReport) string {
 		renderAssessments(&b, p.Assessments)
 		fmt.Fprintf(&b, "\nO1 and analysis admission preserved %d cross-file dependencies with evidence, %d directed document pairs and %d directed directory pairs.\n\n", p.MatchedRelations, p.MatchedDocumentPairs, p.MatchedDirectoryPairs)
 		b.WriteString("| Analysis level | Uses | Flow steps | Type steps | Nodes | Relations | Build stages (ms) |\n|---|---:|---:|---:|---:|---:|---:|\n")
-		for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 			c := p.Levels[level]
 			fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %.2f |\n", level, c.Uses, c.FlowSteps, c.TypeSteps, c.Nodes, c.Relations, float64(c.StageMicros)/1000)
 		}

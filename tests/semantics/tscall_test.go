@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An inline callback keeps the enclosing caller, a returned closure owns
@@ -13,7 +14,7 @@ func TestTSCallTaggedCallbackOwners(t *testing.T) {
 	const src = "import {tag} from '../lib/tag'; export function run() { try {} catch (tag) { tag() } queue(() => tag`now`); return () => tag`later` }"
 	for _, ext := range []string{".ts", ".tsx", ".js"} {
 		path := "app/use" + ext
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			docs := []cg.Document{
 				{Path: path, Content: []byte(src)},
 				{Path: "lib/tag" + ext, Content: []byte("export function tag(parts) {}")},
@@ -51,7 +52,7 @@ func TestTSCallMixedSummaryScopes(t *testing.T) {
 import {data} from "tools"
 export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.key].save();rows[k.key].save()})}`
 	const model = "export class Row {save(){}}"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		env := opts.Components[0].TypeScriptDeclarations
@@ -119,7 +120,7 @@ export function run(rows:Record<string, Row>){data.rows.forEach((r,k)=>{rows[r.k
 // +link=component://docs/frontend/typescript.md#声明环境
 func TestTSCallMixedImportMapping(t *testing.T) {
 	const code = `import {create} from "tools"; export function run(){create().text()}`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		local := cg.Document{Path: "app/local.ts", Content: []byte(code)}
@@ -183,7 +184,7 @@ export function use(table:Record<string,Row>){
  data.rows.forEach(r=>table[r.key].save())
  {const data=missing; data.rows.forEach(r=>table[r.key].save())}
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		d := opts.Components[0].TypeScriptDeclarations
@@ -275,7 +276,7 @@ export function use(rows:Record<string,Row>, mode:string, input:any, args:any[],
 	rich := cg.DeclarationOption{Argument: 1, Property: "rich", Kind: "boolean", Value: "true", Required: true}
 	host := cg.DeclarationSignature{Min: 2, Max: 2, Result: "host", Options: []cg.DeclarationOption{rich}}
 	raw := cg.DeclarationSignature{Min: 2, Max: 2, Result: "?", Options: []cg.DeclarationOption{rich, {Argument: 1, Property: "mode", Kind: "string", Value: "raw", Required: true}}}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, group := range [][]cg.DeclarationSignature{{host, raw}, {raw, host}} {
 			opts := declarationOptions()
 			opts.Level = level
@@ -320,7 +321,7 @@ func TestTSCallProjectedOwner(t *testing.T) {
  const {item}=s;item.save()
  s.read().save()
  }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		env := opts.Components[0].TypeScriptDeclarations
@@ -357,7 +358,7 @@ import {data} from "tools"
 export function run(table:Record<string,Row>){
  data.rows.forEach((r,k)=>{table[r.key].save();table[k.key].save();r.save()})
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := declarationOptions()
 		opts.Level = level
 		env := opts.Components[0].TypeScriptDeclarations
@@ -418,7 +419,7 @@ func TestTSCallStaticProperties(t *testing.T) {
 export function run(x:A|B) { x.id; x.id="ok"; x.a; x.fn(); x.fn; x.locked="x" }`
 	const model = `export interface A {id:string; a:number; fn:()=>void; readonly locked:string}
 export interface B {id:string; fn:()=>void; locked:string}`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "static", []cg.Document{{Path: "app/use.ts", Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte(model)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -451,7 +452,7 @@ func TestTSCallExportMeanings(t *testing.T) {
 export namespace Values {export const row=1}`
 	const src = `import {Types,Values} from "../lib/model"
 export type Check = [typeof Types, typeof Values]`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{
 			{Path: "app/use.ts", Content: []byte(src)},
 			{Path: "lib/model.ts", Content: []byte(model)},
@@ -486,7 +487,7 @@ func TestTSCallReceiverBoundaries(t *testing.T) {
   call(this: unknown) { this.save(); return () => this.save() }
 }
 function run(b: Box, k: string) { Box.save(); b[k](); b["save"]() }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "receiver", []cg.Document{{Path: "box.ts", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)

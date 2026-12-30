@@ -179,7 +179,7 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 
 ## 声明到图的覆盖契约
 
-枚举值说明图能表达什么；语言能力声明说明适配器承诺什么；AnalysisReport 说明本次输入遇到了什么缺口。
+枚举值说明图能表达什么；语言能力声明说明适配器承诺什么；`analysis.GraphReport` 说明本次输入遇到了什么缺口。
 测试 [static_structure_test.go](../../tests/semantics/static_structure_test.go) 同时检查类别、名称位置、签名与关系，
 避免只验证存在同名节点。
 

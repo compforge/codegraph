@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestModuleSymbolBindings(t *testing.T) {
@@ -379,7 +380,7 @@ export async function run(path, key) {
     return value
 }`
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
-		for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(ext+"/"+string(level), func(t *testing.T) {
 				file := "use" + ext
 				g, _, err := codegraph.Analyze(t.Context(), "awaited", []codegraph.Document{
@@ -616,7 +617,7 @@ export function invalid() { return lib.reader.open() }`
 		{Path: "api.ts", Content: []byte(`export type {library as lib} from "./model"`)},
 		{Path: "app.ts", Content: []byte(use)},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "query", docs, codegraph.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)

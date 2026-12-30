@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=A factory returns a dependency API whose operations can be declared as
@@ -25,7 +26,7 @@ export function run() {
 		"Base & Record<Key, Handler>",
 	} {
 		t.Run(shape, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				g, report := buildClient(t, shape, src, level)
 				if len(report.Gaps()) != 0 {
 					t.Errorf("%s unexpected diagnostics: %+v", level, report.Gaps())
@@ -72,7 +73,7 @@ func TestDependencyCallableGaps(t *testing.T) {
 		src := `import {open} from "./factory"
 import {identity, other, type Client} from "transport"
 export function run(flag: boolean, replacement: (data:string)=>void) { ` + tc.statement + " }"
-		_, report := buildClient(t, tc.shape, src, cg.O2)
+		_, report := buildClient(t, tc.shape, src, analysis.O2)
 		if !slices.ContainsFunc(report.Gaps(), func(d cg.Diagnostic) bool {
 			return d.Relation == cg.Calls && (d.Message == "send" || d.Message == "missing")
 		}) {
@@ -91,7 +92,7 @@ export function run() {
  client.send("data")
  client.receive("data")
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, report := buildClient(t, "Record<Key, Handler>", src, level)
 		for _, d := range report.Gaps() {
 			if d.Relation == cg.Calls {
@@ -112,7 +113,7 @@ export function run() {
 	}
 }
 
-func buildClient(t *testing.T, shape, src string, level cg.AnalysisLevel) (*cg.Graph, cg.AnalysisReport) {
+func buildClient(t *testing.T, shape, src string, level analysis.Level) (*cg.Graph, analysis.GraphReport) {
 	t.Helper()
 	lib := `type Key = "send" | "receive"
 interface Handler { (data:string):void }

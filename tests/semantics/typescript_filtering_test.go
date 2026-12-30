@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Selecting a branch preserves its generic payload and the other
@@ -305,7 +306,7 @@ export function update(values: Entry[], change: boolean, unknown: any) {
   if (change) mixed = unknown
   if (mixed.kind === "draft") mixed.text = "no"
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "updates", []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)

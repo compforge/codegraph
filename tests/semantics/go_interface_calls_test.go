@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +spec=An observed concrete argument to an interface parameter supplies speculative dispatch candidates across packages.
@@ -102,7 +103,7 @@ func TestGoSDKInterfaceInjection(t *testing.T) {
  func Setup(){api.Accept[int](&Worker{});api.Accept[int](Wrong{});api.Accept[int](Missing{});api.Accept[int](Pointer{})}
  `)},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "interfaces", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
@@ -172,7 +173,7 @@ func TestGoSDKInjectionViews(t *testing.T) {
  }
  `)},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "views", docs, codegraph.Options{ModulePath: "example.org", Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
@@ -225,7 +226,7 @@ type B struct{}; func(B) Send(){}`)},
 import ("example.org/api"; "example.org/impl")
 func Boot() { api.Apply[api.Sink](impl.A{}, impl.B{}) }`)},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O0, codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
 		g, _, err := codegraph.Analyze(t.Context(), "type-param", docs, opts)
 		if err != nil {
@@ -272,7 +273,7 @@ func Boot() { api.Apply[api.Sink](impl.A{}, impl.B{}) }`)},
 			implementations++
 		}
 		want := 1
-		if level == codegraph.O0 {
+		if level == analysis.O0 {
 			want = 0
 		}
 		if implementations != want || contracts != want {

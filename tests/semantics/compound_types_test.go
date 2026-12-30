@@ -1,10 +1,12 @@
 package semantics_test
 
 import (
-	cg "github.com/compforge/codegraph"
 	"slices"
 	"strings"
 	"testing"
+
+	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Compose the result of each member before selecting the next one, even
@@ -40,7 +42,7 @@ export async function read(b: Both, e: Either, m: Masked, one: import("./model")
  one.load().first
 }`
 	for _, ext := range []string{".ts", ".tsx"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			path := "use" + ext
 			g, _, err := cg.Analyze(t.Context(), "compound", []cg.Document{
 				{Path: "model.ts", Content: []byte(model)}, {Path: "api.ts", Content: []byte(api)}, {Path: path, Content: []byte(use)},

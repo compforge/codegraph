@@ -8,9 +8,10 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-func checkCase(t *testing.T, spec Case, docs []cg.Document, g *cg.Graph, report cg.AnalysisReport) {
+func checkCase(t *testing.T, spec Case, docs []cg.Document, g *cg.Graph, report analysis.GraphReport) {
 	for _, want := range spec.Symbols {
 		n := symbol(t, g, want.Name)
 		if n.Kind != want.Kind {

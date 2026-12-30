@@ -10,7 +10,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The callee of an object copy, a setter and a returned callback
@@ -41,7 +41,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		files[path] = f
 	}
 	cfg := Config{Limits: ir.Limits{Entities: 1000, Relations: 1000, Evidence: 1000, TypeSteps: 10000, FlowSteps: 10000}}
-	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), Plan(pkg.O2))
+	input, _ := frontend.Prepare(ir.NewAnalysisScope(files), Plan(analysis.O2))
 	g, err := cfg.Begin(ctx, input)
 	if err != nil {
 		t.Fatal(err)

@@ -6,25 +6,18 @@ import (
 	"fmt"
 	"io/fs"
 	"sync"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-// Snapshot lists the material accessible through one DocumentSource.
-// Paths are slash-separated and relative to the checkout. Components
-// supply ownership and language context even before their files are read.
-type Snapshot struct {
-	ID         string
-	Documents  []string
-	Components []Component
-}
-
 // DocumentSource reads a single immutable snapshot. A successful result
-// must match the requested path. Returned bytes must stay immutable until Analyze returns.
+// must match the requested path. Returned bytes must stay immutable until the request returns.
 type DocumentSource interface {
 	ReadDocument(context.Context, string) (Document, error)
 }
 
 // Session shares extraction facts across independent analyses of one snapshot.
-// Each request binds its own input set. Release waits for an active analysis.
+// Each request binds its own input set. Release waits for an active request.
 type Session struct {
 	mu         sync.Mutex
 	config     analysisConfig
@@ -35,13 +28,13 @@ type Session struct {
 }
 
 // NewSession indexes paths without reading source bytes. Options.Scope is
-// a fixed upper bound. An AnalysisRequest may further restrict that scope.
-func NewSession(snapshot Snapshot, source DocumentSource, opts Options) (*Session, error) {
+// a fixed upper bound. An analysis.Request may further restrict that scope.
+func NewSession(snapshot analysis.Snapshot, source DocumentSource, opts Options) (*Session, error) {
 	if source == nil {
 		return nil, errors.New("document source is required")
 	}
 	if len(opts.Components) != 0 {
-		return nil, errors.New("supply session components in Snapshot")
+		return nil, errors.New("supply session components in analysis.Snapshot")
 	}
 	opts.Components = snapshot.Components
 	catalog := make(snapshotPaths, len(snapshot.Documents))
@@ -79,29 +72,36 @@ func (s *Session) Release() {
 	s.references = nil
 }
 
-// Analyze publishes cumulative graphs. On interruption it returns the last
-// publication of this request together with the error, or nil before the first.
+// Analyze returns the final graph and coverage of a request.
+// On interruption it returns the error and the last graph published by
+// this request, or nil if the first batch did not complete.
 // +link=component://docs/analysis.md#分批发布
-func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, SessionReport, error) {
+func (s *Session) Analyze(ctx context.Context, req analysis.Request) (*Graph, analysis.Report, error) {
+	return s.Stream(ctx, req, nil)
+}
+
+// Stream runs the same analysis as Analyze and invokes publish synchronously
+// after each successful batch, before reading the next one. The callback can
+// retain the graph and report. It must not reenter or release this session.
+// +link=component://docs/analysis.md#分批发布
+func (s *Session) Stream(ctx context.Context, req analysis.Request, publish func(*Graph, analysis.Report)) (*Graph, analysis.Report, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	failed := SessionReport{Status: AnalysisFailed}
+	failed := analysis.Report{Status: analysis.Failed}
 	if err := ctx.Err(); err != nil {
 		return nil, failed, err
 	}
 	if s.source == nil {
 		return nil, failed, errors.New("analysis session released")
 	}
-	if req.InitialBatchSize < 0 {
-		return nil, failed, errors.New("initial batch size must not be negative")
-	}
 	config := s.config
-	if req.Level != "" {
-		if err := validateLevel(req.Level); err != nil {
-			return nil, failed, err
-		}
-		config.opts.Level = req.Level
+	if req.Level == "" {
+		req.Level = config.opts.Level
 	}
+	if err := req.Validate(); err != nil {
+		return nil, failed, err
+	}
+	config.opts.Level = req.Level
 	b, err := config.newBatch()
 	if err != nil {
 		return nil, failed, err
@@ -110,7 +110,7 @@ func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, Ses
 	if err != nil {
 		return nil, failed, err
 	}
-	return e.run(ctx, req)
+	return e.run(ctx, req, publish)
 }
 
 // A cached extraction includes the original immutable material. Remember

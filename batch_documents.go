@@ -4,20 +4,22 @@ import (
 	"context"
 
 	"github.com/alitto/pond/v2"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Analyze creates a graph from one explicit source-document batch. Document
 // selection and source loading belong to the caller; this entrypoint never
 // discovers additional files implicitly.
-func Analyze(ctx context.Context, snapshot string, documents []Document, opts Options) (*Graph, AnalysisReport, error) {
+func Analyze(ctx context.Context, snapshot string, documents []Document, opts Options) (*Graph, analysis.GraphReport, error) {
 	b, err := newDocumentBatch(snapshot, documents, opts)
 	if err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	return b.analyzeDocuments(ctx, documents)
 }
 
-func (b *Batch) analyzeDocuments(ctx context.Context, documents []Document) (*Graph, AnalysisReport, error) {
+func (b *Batch) analyzeDocuments(ctx context.Context, documents []Document) (*Graph, analysis.GraphReport, error) {
 	initial := b.Result()
 	if err := ctx.Err(); err != nil {
 		return nil, initial.Report(), err
@@ -127,7 +129,7 @@ func (b *Batch) FindAsync(path string, kind NodeKind, name string) (pond.ResultT
 // never starts extraction, assembly or publication; canceling ctx only ends
 // this wait.
 // +spec=`Submission drives graph construction; Wait only waits for its completion`
-func (b *Batch) Wait(ctx context.Context) (AnalysisReport, error) {
+func (b *Batch) Wait(ctx context.Context) (analysis.GraphReport, error) {
 	s, err := b.documentQueue()
 	if err != nil {
 		return b.Report(), err

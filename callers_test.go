@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Every importer of a Go package contributes callers, including a sibling.
@@ -23,11 +25,11 @@ func TestSessionCallersGo(t *testing.T) {
 		"other/lib.py": "def Save(): pass",
 	}
 	s, src := dependencySession(t, files, nil, Options{})
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{Goal: CallersAt("store/lib.go", strings.Index(files["store/lib.go"], "Save"))})
-	if err != nil || r.Status != AnalysisComplete || slices.Contains(r.Documents, "other/lib.go") || slices.Contains(src.reads, "other/lib.py") {
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CallersAt("store/lib.go", strings.Index(files["store/lib.go"], "Save"))})
+	if err != nil || r.Status != analysis.Complete || slices.Contains(r.Documents, "other/lib.go") || slices.Contains(src.reads, "other/lib.py") {
 		t.Fatalf("status=%s documents=%v reads=%v error=%v", r.Status, r.Documents, src.reads, err)
 	}
-	full, _, err := s.Analyze(t.Context(), AnalysisRequest{Roots: AllDocuments()})
+	full, _, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +57,9 @@ func TestSessionCallersScope(t *testing.T) {
 	query := func(name string, count int, components ...string) {
 		t.Helper()
 		src.reads = nil
-		req := AnalysisRequest{Scope: SearchScope{Components: components}, Goal: CallersAt("lib/api.ts", strings.Index(files["lib/api.ts"], name))}
+		req := analysis.Request{Scope: analysis.Scope{Components: components}, Goal: analysis.CallersAt("lib/api.ts", strings.Index(files["lib/api.ts"], name))}
 		g, r, err := s.Analyze(t.Context(), req)
-		if err != nil || r.Status != AnalysisComplete || len(r.Unindexed) > 0 || len(g.RelationsTo(r.SubjectID, Calls)) != count || slices.Contains(r.Documents, "app/unused.ts") {
+		if err != nil || r.Status != analysis.Complete || len(r.Unindexed) > 0 || len(g.RelationsTo(r.SubjectID, Calls)) != count || slices.Contains(r.Documents, "app/unused.ts") {
 			t.Fatalf("name=%s status=%s documents=%v reads=%v err=%v", name, r.Status, r.Documents, src.reads, err)
 		}
 	}
@@ -95,11 +97,11 @@ func TestSessionCallersInterruption(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			req := AnalysisRequest{Goal: CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
+			req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
 			var first *Graph
-			req.OnPublish = func(g *Graph, r SessionReport) {
+			publish := func(g *Graph, r analysis.Report) {
 				first = g
-				if r.Status != AnalysisPartial || !slices.Equal(src.reads, []string{"a.ts"}) || len(r.Unindexed) == 0 {
+				if r.Status != analysis.Partial || !slices.Equal(src.reads, []string{"a.ts"}) || len(r.Unindexed) == 0 {
 					t.Fatalf("first=%+v reads=%v", r, src.reads)
 				}
 				r.Unindexed[len(r.Unindexed)-1] = "modified"
@@ -107,15 +109,14 @@ func TestSessionCallersInterruption(t *testing.T) {
 					cancel()
 				}
 			}
-			g, r, err := s.Analyze(ctx, req)
-			if !errors.Is(err, tc.cause) || g == nil || g != first || r.SubjectID == "" || r.Status != AnalysisPartial || !slices.Contains(r.Unindexed, "z.ts") || s.references != nil {
+			g, r, err := s.Stream(ctx, req, publish)
+			if !errors.Is(err, tc.cause) || g == nil || g != first || r.SubjectID == "" || r.Status != analysis.Partial || !slices.Contains(r.Unindexed, "z.ts") || s.references != nil {
 				t.Fatalf("status=%s unindexed=%v error=%v", r.Status, r.Unindexed, err)
 			}
 			if tc.name == "missing" {
 				src.files["z.ts"] = missing
-				req.OnPublish = nil
 				g, r, err = s.Analyze(t.Context(), req)
-				if err != nil || r.Status != AnalysisComplete || len(g.RelationsTo(r.SubjectID, Calls)) != 1 {
+				if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, Calls)) != 1 {
 					t.Fatalf("retry=%+v error=%v", r, err)
 				}
 			}
@@ -128,10 +129,10 @@ func TestSessionCallersInterruption(t *testing.T) {
 func TestSessionCallersExtraRootBudget(t *testing.T) {
 	files := map[string]string{"a.ts": "export function save(){}", "b.ts": "export function other(){}", "extra.py": "pass"}
 	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 2})
-	g, r, err := s.Analyze(t.Context(), AnalysisRequest{
-		Goal: CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Roots: []Root{DocumentRoot("extra.py")},
+	g, r, err := s.Analyze(t.Context(), analysis.Request{
+		Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Roots: []analysis.Root{analysis.DocumentRoot("extra.py")},
 	})
-	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != AnalysisPartial || !slices.Equal(r.Pending, []string{"extra.py"}) || len(r.Unindexed) > 0 || slices.Contains(src.reads, "extra.py") {
+	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{"extra.py"}) || len(r.Unindexed) > 0 || slices.Contains(src.reads, "extra.py") {
 		t.Fatalf("reads=%v pending=%v unindexed=%v err=%v", src.reads, r.Pending, r.Unindexed, err)
 	}
 }
