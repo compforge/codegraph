@@ -81,6 +81,7 @@ type Index struct {
 
 	members      map[Ref]map[string][]Ref
 	constructors map[Ref][]Ref
+	typeAliases  map[Ref]int // direct edge ordinal, negative for conflicting targets
 	// Occurrences stays nil until dependency finalization succeeds.
 	Occurrences map[string][]Occurrence
 
@@ -112,6 +113,25 @@ func (x *Index) RegisterEntities(o Organization) {
 		x.Roots[p] = root
 	}
 }
+
+// ResolveTypeAlias follows only direct name bindings. A missing link,
+// conflicting targets or a cycle cannot establish a terminal declaration.
+func (x *Index) ResolveTypeAlias(ref Ref) (Ref, bool) {
+	if x.Entities[ref].Kind != pkg.TypeAlias {
+		return Ref{}, false
+	}
+	seen := map[Ref]bool{}
+	for x.Entities[ref].Kind == pkg.TypeAlias {
+		id, ok := x.typeAliases[ref]
+		if !ok || id < 0 || seen[ref] {
+			return Ref{}, false
+		}
+		seen[ref] = true
+		ref = x.Edges[id].Target
+	}
+	return ref, x.Entities[ref].IsType()
+}
+
 func (x *Index) Add(e Edge) {
 	if x.err != nil {
 		return
@@ -119,11 +139,22 @@ func (x *Index) Add(e Edge) {
 	if !x.registerEdge(e) {
 		return
 	}
-	x.indexMember(e)
+	x.indexRelation(len(x.Edges) - 1)
 }
 
-// Rebuild membership from a recorded edge without charging it again.
-func (x *Index) indexMember(e Edge) {
+// Restore derived lookups from the canonical edges without charging them again.
+func (x *Index) indexRelation(id int) {
+	e := &x.Edges[id]
+	if e.Kind == pkg.Aliases && x.Entities[e.Source].Kind == pkg.TypeAlias {
+		if x.typeAliases == nil {
+			x.typeAliases = make(map[Ref]int)
+		}
+		if previous, ok := x.typeAliases[e.Source]; ok && (previous < 0 || x.Edges[previous].Target != e.Target) {
+			id = -1
+		}
+		x.typeAliases[e.Source] = id
+		return
+	}
 	if e.Kind != pkg.Contains {
 		return
 	}

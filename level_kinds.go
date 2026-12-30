@@ -36,6 +36,7 @@ const (
 	SymbolReads      = pkg.SymbolReads
 	SymbolWrites     = pkg.SymbolWrites
 	SymbolUsesType   = pkg.SymbolUsesType
+	SymbolAliases    = pkg.SymbolAliases
 	SymbolCaptures   = pkg.SymbolCaptures
 	SymbolExtends    = pkg.SymbolExtends
 	SymbolImplements = pkg.SymbolImplements

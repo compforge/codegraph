@@ -77,8 +77,8 @@ func checkRelations(t *testing.T, g *cg.Graph, content map[string]string, relati
 	}
 	groups := map[group]map[string]relationSpec{}
 	for _, r := range relations {
-		if !r.Kind.IsUse() || r.Targets == nil || r.Expression == "" {
-			t.Fatalf("expected a use kind, expression and explicit targets: %+v", r)
+		if (!r.Kind.IsUse() && r.Kind != cg.Aliases) || r.Targets == nil || r.Expression == "" {
+			t.Fatalf("expected a use or alias relation, expression and explicit targets: %+v", r)
 		}
 		key := group{r.Source, r.Kind}
 		if groups[key] == nil {

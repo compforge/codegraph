@@ -336,6 +336,13 @@ checker 在调用位置推导签名的类型实参。接口有基类型时，直
 若 `run(ctx: Context, value: T)` 采用对象字面量实现，可以从接口推导 `ctx` 的类型及后续成员依赖，
 精度最高为 `constrained`。`View<Row>` 还可以将 `Row` 传递给 `value`，`View<T>` 中未确定的 `T` 则继续保留。
 
+### 直接类型别名
+
+`type A = model.Entry` 把[直接别名](../../tests/cases/testdata/typescript/types/direct-alias/)标记放在 `Entry` 上，
+`model` 仅用于限定路径。通过 `import type { Entry as Imported }` 引入的 `Imported` 也沿用导入绑定的声明目标。
+`type A = Box<Entry>` 需要保留实参，`type Choice = A | B` 需要保留各分支，因此都不向其中某一个名字发出
+[`aliases` 边](../compiler/analysis.md#直接类型别名)。类型参数同样不能回退到外层的同名声明。
+
 ### 泛型别名的成员
 
 在[泛型成员案例](../../tests/cases/testdata/typescript/properties/generic-members/)中，

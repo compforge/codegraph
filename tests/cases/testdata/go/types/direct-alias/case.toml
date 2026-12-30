@@ -1,0 +1,51 @@
+description = "Navigate direct type aliases one declaration at a time and keep ordinary type dependencies"
+
+[[relations]]
+source = "api.go#Item"
+kind = "aliases"
+expression = "Entry"
+targets = ["model/model.go#Entry"]
+basis = "type_alias"
+
+[[relations]]
+source = "api.go#Item"
+kind = "uses_type"
+expression = "Entry"
+targets = ["model/model.go#Entry"]
+
+[[relations]]
+source = "api.go#Record"
+kind = "aliases"
+expression = "Item"
+targets = ["api.go#Item"]
+basis = "type_alias"
+
+[[relations]]
+source = "api.go#Record"
+kind = "uses_type"
+expression = "Item"
+targets = ["api.go#Item"]
+
+[[relations]]
+source = "api.go#Wrapped"
+kind = "aliases"
+expression = "Box"
+targets = []
+
+[[relations]]
+source = "api.go#Wrapped"
+kind = "aliases"
+expression = "Item"
+targets = []
+
+[[relations]]
+source = "api.go#Defined"
+kind = "aliases"
+expression = "Item"
+targets = []
+
+[[relations]]
+source = "api.go#Pointer"
+kind = "aliases"
+expression = "Item"
+targets = []

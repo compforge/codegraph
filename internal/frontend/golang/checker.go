@@ -220,7 +220,10 @@ func (c *checker) conflictingReceivers(path string, values ir.TypeSet, ns *Names
 			continue
 		}
 		ref := refs[0]
-		if d := c.index.Files[ref.Path].Declarations[ref.Declaration]; d.Kind == "type_alias" {
+		if target, ok := c.index.ResolveTypeAlias(ref); ok {
+			ref = target
+		} else if d := c.index.Files[ref.Path].Declarations[ref.Declaration]; d.Kind == "type_alias" {
+			// The SDK also understands aliases of pointers and instantiated types.
 			root := c.index.Roots[ref.Path]
 			view := packageView{root: root, tests: root == c.index.Roots[path] && strings.HasSuffix(path, "_test.go")}
 			pkg := c.packages[view]

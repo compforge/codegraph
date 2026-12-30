@@ -17,8 +17,18 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 	receivers := map[*ast.Ident]string{}
 	members := map[*ast.Ident][]*GoType{}
 	selectors := map[*ast.Ident]bool{}
+	aliasTargets := map[*ast.Ident]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.TypeSpec:
+			if n.Assign.IsValid() {
+				switch rhs := ast.Unparen(n.Type).(type) {
+				case *ast.Ident:
+					aliasTargets[rhs] = true
+				case *ast.SelectorExpr:
+					aliasTargets[rhs.Sel] = true
+				}
+			}
 		case *ast.ImportSpec:
 			if n.Name != nil {
 				excluded[n.Name] = true
@@ -64,7 +74,7 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 			return true
 		}
 		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
-		ref := Reference{Kind: roles[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
+		ref := Reference{Kind: roles[id], AliasTarget: aliasTargets[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
 		if types.Universe.Lookup(id.Name) != nil && id.Obj == nil && keys[id] == nil && !selectors[id] {
 			f.Predeclared = append(f.Predeclared, ref)
 			return true

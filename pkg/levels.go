@@ -35,6 +35,7 @@ const (
 	SymbolReads       = SymbolRelationKind(Reads)
 	SymbolWrites      = SymbolRelationKind(Writes)
 	SymbolUsesType    = SymbolRelationKind(UsesType)
+	SymbolAliases     = SymbolRelationKind(Aliases)
 	SymbolCaptures    = SymbolRelationKind(Captures)
 	SymbolExtends     = SymbolRelationKind(Extends)
 	SymbolImplements  = SymbolRelationKind(Implements)

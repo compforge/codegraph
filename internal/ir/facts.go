@@ -123,6 +123,7 @@ type Reference struct {
 	// TypeQuery looks up a value in a type position, as in TypeScript typeof f.
 	TypeQuery     bool
 	TypeQualifier bool // Non-terminal segment of a qualified type name.
+	AliasTarget   bool // The complete RHS is this named type, with no type arguments.
 	// Member distinguishes selectors from bare identifiers, even without type hints.
 	Member           bool
 	ComputedReceiver bool

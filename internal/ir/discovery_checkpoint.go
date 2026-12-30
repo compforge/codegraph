@@ -153,7 +153,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}
 		x.edgeIDs[slot] = id
-		x.indexMember(edge)
+		x.indexRelation(id)
 		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
 			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
 		}
