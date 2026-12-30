@@ -32,6 +32,6 @@ func (m *methodIndex) lookup(ctx context.Context, roots []Ref, name string, incl
 	return m.graph.Resolution.Hierarchy.Lookup(ctx, bindings, name, func(r Ref) bool { return includeTests || !strings.HasSuffix(r.Path, "_test.go") }, limit)
 }
 
-func methodsFor(g *ir.Graph) *methodIndex {
-	return &methodIndex{graph: g, namespaces: &NamespaceIndex{Index: g.Index, names: g.Resolution.Names}, read: g.Values.Read}
+func (c *checker) methodsFor(g *ir.Graph) *methodIndex {
+	return &methodIndex{graph: g, namespaces: &NamespaceIndex{packageIndex: c.index, names: g.Resolution.Names}, read: g.Values.Read}
 }

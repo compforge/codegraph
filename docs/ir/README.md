@@ -293,7 +293,7 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
 Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
-Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码贡献。跨文件接收者归属
+Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成员。源码贡献由 `declares` 边记录。跨文件接收者归属
 在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
 词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
 
@@ -306,7 +306,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。
 [`ModuleItems`](../../internal/ir/module_items.go) 将形式与名称分别写入 `ModuleBinding`，目标按本轮材料解析。
 `Index.Modules` 保存每条导入的模块匹配结果，`Index.Exports` 保存每个模块的公开名称及目标。
-模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。`Index.ImportTargets` 按来源索引 `imports` 边的端点。
+模块语言的 `Index.BoundImports` 按导入项区分导航、类型和值目标。[Go 前端](../frontend/go.md#声明与组织)在需要解析包时从 `imports` 边查找导入目标。
 `ir.Graph.Resolution.Hierarchy` 引用同一份结构关系，供类型使用、方法契约、引用、调用和分派查询。
 [单文件作用域分析](../frontend/README.md#单文件作用域分析)产出的 `Facts.Lexical` 供引用、调用和接收者类型线索共享。
 普通函数调用复用名称绑定结果。即使未提取到词法父级，也不能据此推断名称在顶层可见。
@@ -316,7 +316,7 @@ Package/Module、显式 Namespace 和 Class 通过相同视图查成员与源码
 再由 `dependency.Finalize` 将依赖及导航记录写入 Index。规则只作用于本轮构建，提取缓存和已发布的图保持不变。
 
 `Index.Add` 按来源、目标、关系种类与源码位置登记边，合并并排序去重后的证据，再由证据推导置信度。Organizer 的 document 根发布为 `in_namespace`，根可为源码声明
-或合成实体。路径的组织语义留在语言适配器。Namespace 的成员与源码贡献由同一登记结果投影。
+或合成实体。路径的组织语义留在语言适配器。按名称查找成员和按类查找直接构造器的索引都从 `contains` 边构建。恢复检查点时，后续求解复用同一套索引构建逻辑。
 不同种类或源码位置的边分别保留。同一条边可以有多份独立证据。语言阶段提供单条贡献时可用
 内部 Edge 的 Basis/Confidence 简写，聚合后以 Evidence 为准。
 

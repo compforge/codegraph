@@ -17,7 +17,7 @@ import (
 // never owns the FileSet or a package checked against another snapshot.
 type checker struct {
 	ctx             context.Context
-	index           *ir.Index
+	index           *packageIndex
 	fset            *token.FileSet
 	files           map[string]*ast.File
 	decls           map[token.Pos]Ref
@@ -40,6 +40,9 @@ type checker struct {
 }
 
 func (c *checker) Release() {
+	if c.index != nil {
+		c.index.Release()
+	}
 	*c = checker{}
 }
 
@@ -78,10 +81,14 @@ type packageView struct {
 
 // Receiver binding is the first pass that needs SDK data.
 // +link=component://docs/resource.md#计算与释放契约
-func (c *checker) init(ctx context.Context, index *ir.Index) {
+func (c *checker) init(ctx context.Context, index *ir.Index) error {
+	packages := &packageIndex{Index: index}
+	if err := packages.Analyze(ctx); err != nil {
+		return err
+	}
 	*c = checker{
 		ctx:             ctx,
-		index:           index,
+		index:           packages,
 		fset:            token.NewFileSet(),
 		files:           map[string]*ast.File{},
 		decls:           map[token.Pos]Ref{},
@@ -102,6 +109,7 @@ func (c *checker) init(ctx context.Context, index *ir.Index) {
 		ambiguous:       map[types.Object]bool{},
 		methodSets:      map[types.Type]*types.MethodSet{},
 	}
+	return nil
 }
 
 // +spec=Charge every selector query and each accepted
@@ -467,23 +475,24 @@ func (c *checker) check(view packageView) *types.Package {
 	c.packages[view] = nil
 	var files []*ast.File
 	imports := packageImports{checker: c, roots: map[string]Ref{}}
-	for entry := range c.index.Namespace(view.root).Contributions {
+	for path := range c.index.packageFiles(view) {
 		if c.ctx.Err() != nil {
 			return nil
 		}
-		if !view.tests && strings.HasSuffix(entry.Path, "_test.go") {
-			continue
-		}
-		f := c.index.Files[entry.Path]
+		f := c.index.Files[path]
 		file := c.parse(f)
 		if file == nil {
 			return nil
 		}
 		files = append(files, file)
 		for i, imp := range f.Imports {
-			targets := c.index.ImportTargets(ir.ImportItemRef(f.Path, i, -1))
-			if len(targets) == 1 && c.index.Entities[targets[0]].Kind == "Package" {
-				imports.roots[imp.Path] = targets[0]
+			ids := c.index.imports[ir.ImportItemRef(f.Path, i, -1)]
+			if len(ids) != 1 {
+				continue
+			}
+			target := c.index.Edges[ids[0]].Target
+			if c.index.Entities[target].Kind == "Package" {
+				imports.roots[imp.Path] = target
 			}
 		}
 	}

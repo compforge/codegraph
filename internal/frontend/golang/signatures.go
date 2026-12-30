@@ -10,7 +10,7 @@ import (
 // Go preserves the position of every result, including unsupported slots.
 // The structural type retains container shape, pointer and addressability.
 func (c *checker) signatures(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	ns := &NamespaceIndex{Index: g.Index}
+	ns := &NamespaceIndex{packageIndex: c.index}
 	for _, path := range paths {
 		f := g.Scope.Files[path]
 		slots := func(shapes []*GoType, tuple *types.Tuple) []ir.Type {

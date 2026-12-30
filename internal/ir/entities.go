@@ -79,10 +79,8 @@ type Index struct {
 	edgeIDs       map[uint64]int
 	EvidenceCount int
 
-	members       map[Ref]map[string][]Ref
-	constructors  map[Ref][]Ref
-	contributions map[Ref][]int
-	imports       map[Ref][]Ref
+	members      map[Ref]map[string][]Ref
+	constructors map[Ref][]Ref
 	// Occurrences stays nil until dependency finalization succeeds.
 	Occurrences map[string][]Occurrence
 
@@ -101,7 +99,7 @@ func (x *documentIndex) Paths() iter.Seq[string]     { return maps.Keys(x.Files)
 func (x *documentIndex) File(path string) SourceFile { return x.Files[path].SourceFile() }
 
 func NewIndex(files map[string]Facts) *Index {
-	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}, contributions: map[Ref][]int{}}
+	return &Index{ModuleItems: map[string][]ModuleItem{}, edgeIDs: map[uint64]int{}, documentIndex: &documentIndex{Files: files}, Entities: map[Ref]Entity{}, Roots: map[string]Ref{}, Gitlinks: map[string]Ref{}, members: map[Ref]map[string][]Ref{}}
 }
 
 // RegisterEntities records organization endpoints and roots. The compiler adds
@@ -121,40 +119,39 @@ func (x *Index) Add(e Edge) {
 	if !x.registerEdge(e) {
 		return
 	}
-	x.indexEdge(len(x.Edges) - 1)
+	x.indexMember(e)
 }
 
-// indexEdge rebuilds lookup tables without adding or charging the edge.
-func (x *Index) indexEdge(id int) {
-	e := x.Edges[id]
-	switch e.Kind {
-	case "imports":
-		if x.imports == nil {
-			x.imports = make(map[Ref][]Ref)
+// Rebuild membership from a recorded edge without charging it again.
+func (x *Index) indexMember(e Edge) {
+	if e.Kind != pkg.Contains {
+		return
+	}
+	member := x.Entities[e.Target]
+	name := member.Name
+	if x.members[e.Source] == nil {
+		x.members[e.Source] = map[string][]Ref{}
+	}
+	for _, ref := range x.members[e.Source][name] {
+		if ref == e.Target {
+			return
 		}
-		x.imports[e.Source] = append(x.imports[e.Source], e.Target)
-	case "declares":
-		x.contributions[e.Target] = append(x.contributions[e.Target], id)
-	case "contains":
-		name := x.Entities[e.Target].Name
-		if x.members[e.Source] == nil {
-			x.members[e.Source] = map[string][]Ref{}
+	}
+	x.members[e.Source][name] = append(x.members[e.Source][name], e.Target)
+	x.memberDocuments = nil
+	// +spec=Fresh and resumed call resolution derive constructor targets
+	// from direct membership, independently of the constructor's spelling.
+	// +link=component://docs/frontend/typescript.md#构造器
+	if member.Kind == pkg.Constructor && e.Source.IsDeclaration() {
+		if x.constructors == nil {
+			x.constructors = make(map[Ref][]Ref)
 		}
-		for _, ref := range x.members[e.Source][name] {
-			if ref == e.Target {
-				return
-			}
-		}
-		x.members[e.Source][name] = append(x.members[e.Source][name], e.Target)
-		x.memberDocuments = nil
+		x.constructors[e.Source] = append(x.constructors[e.Source], e.Target)
 	}
 }
 
 // Constructors lists source implementations declared directly by the class.
 func (x *Index) Constructors(class Ref) []Ref { return x.constructors[class] }
-
-// ImportTargets returns the resolved endpoints of one source item or document.
-func (x *Index) ImportTargets(source Ref) []Ref { return x.imports[source] }
 
 // AddSources registers source entities before any organization or membership.
 func (x *Index) AddSources(ctx context.Context, names []string) error {
@@ -182,13 +179,6 @@ func (x *Index) AddSources(ctx context.Context, names []string) error {
 				return fmt.Errorf("%s: unsupported declaration kind %q", p, d.Kind)
 			}
 			ref := DeclarationRef(p, i)
-			if kind == pkg.Constructor && d.Parent >= 0 {
-				if x.constructors == nil {
-					x.constructors = make(map[Ref][]Ref)
-				}
-				parent := DeclarationRef(p, d.Parent)
-				x.constructors[parent] = append(x.constructors[parent], ref)
-			}
 			e := Entity{Ref: ref, Kind: kind, Entrypoint: d.Entrypoint, Name: d.Name, QualifiedName: d.QualifiedName, Language: f.Language, Location: &SourceLocation{Path: p, Span: d.Span}, Comments: d.Comments, Documentation: d.Documentation}
 			e.Callable = d.IsCallable()
 			if !e.Callable && (kind == pkg.Variable || kind == pkg.Constant) {

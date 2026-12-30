@@ -41,7 +41,7 @@ func goTypeTargets(f ir.Facts, name, qualifier string, files map[string]ir.Facts
 }
 
 func (c *checker) bindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	ns := &NamespaceIndex{Index: g.Index}
+	ns := &NamespaceIndex{packageIndex: c.index}
 	return dependency.BindHeritage(ctx, g, paths, limit, func(f ir.Facts, h ir.TypeRelation, _ int) ([]bindingTarget, error) {
 		var eligible []bindingTarget
 		if obj := c.uses[ir.SourceLocation{Path: f.Path, Span: h.Operand}]; obj != nil {

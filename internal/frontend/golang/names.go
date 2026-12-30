@@ -33,7 +33,7 @@ func (c *checker) structuralMember(site ir.SourceLocation, obj types.Object) boo
 }
 
 func (c *checker) names(ctx context.Context, result *ir.Graph, names []string, limit int) error {
-	files, ns := result.Scope.Files, &NamespaceIndex{Index: result.Index}
+	files, ns := result.Scope.Files, &NamespaceIndex{packageIndex: c.index}
 	bind := func(path string, ordinal int, targets []Ref, c ir.Confidence, basis string, kind pkg.RelationKind) error {
 		if len(targets) > result.Remaining(limit) {
 			return ErrEdgeLimit

@@ -84,62 +84,86 @@ func (a *Adjacency) incident(node int, incoming bool) iter.Seq[ProjectedEdge] {
 // positions are indexed, so parallel sites keep their own original evidence.
 // +link=component://docs/resource.md#图视图与邻接索引
 func (a *Adjacency) Analyze(ctx context.Context) error {
-	// Publish both directions together, even when cancellation interrupts the second.
-	out, err := a.indexRows(ctx, false)
-	if err != nil {
-		return err
-	}
-	in, err := a.indexRows(ctx, true)
-	if err != nil {
-		return err
-	}
-	a.out, a.in = out, in
-	return nil
+	return a.analyze(ctx, true)
 }
 
 func (a *Adjacency) analyzeOutgoing(ctx context.Context) error {
-	out, err := a.indexRows(ctx, false)
-	if err == nil {
-		a.out = out
-	}
-	return err
+	return a.analyze(ctx, false)
 }
 
-func (a *Adjacency) indexRows(ctx context.Context, incoming bool) (adjacencyRows, error) {
-	rows := a.out
-	if incoming {
-		rows = a.in
+// A fresh bidirectional view counts and fills both directions together.
+// A temporary reverse lookup can still borrow existing outgoing rows.
+func (a *Adjacency) analyze(ctx context.Context, both bool) error {
+	needOut := a.out.offsets == nil
+	needIn := both && a.in.offsets == nil
+	if err := ctx.Err(); err != nil || !needOut && !needIn {
+		return err
 	}
-	if err := ctx.Err(); err != nil || rows.offsets != nil {
-		return rows, err
+	size := a.nodes + 1 + len(a.edges)
+	total := size
+	if needOut && needIn {
+		total += size
 	}
-	storage := make([]int, a.nodes+1+len(a.edges))
-	offsets, positions := storage[:a.nodes+1], storage[a.nodes+1:]
+	storage := make([]int, total)
+	var out, in adjacencyRows
+	if needOut {
+		out = adjacencyRows{storage[:a.nodes+1], storage[a.nodes+1 : size]}
+		storage = storage[size:]
+	}
+	if needIn {
+		in = adjacencyRows{storage[:a.nodes+1], storage[a.nodes+1:]}
+	}
 	for _, e := range a.edges {
 		if err := ctx.Err(); err != nil {
-			return adjacencyRows{}, err
+			return err
 		}
 		if e.From < 0 || e.From >= a.nodes || e.To < 0 || e.To >= a.nodes {
-			return adjacencyRows{}, fmt.Errorf("semantic edge %d projects to %d -> %d outside %d nodes", e.EdgeID, e.From, e.To, a.nodes)
+			return fmt.Errorf("semantic edge %d projects to %d -> %d outside %d nodes", e.EdgeID, e.From, e.To, a.nodes)
 		}
-		offsets[e.endpoint(incoming)]++
+		out.count(e.From)
+		in.count(e.To)
 	}
-	for i := 1; i < len(offsets); i++ {
-		if err := ctx.Err(); err != nil {
-			return adjacencyRows{}, err
+	for _, offsets := range [][]int{out.offsets, in.offsets} {
+		for i := 1; i < len(offsets); i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			offsets[i] += offsets[i-1]
 		}
-		offsets[i] += offsets[i-1]
 	}
 	// Reverse fill turns each end offset into its row's start.
 	for i := len(a.edges) - 1; i >= 0; i-- {
 		if err := ctx.Err(); err != nil {
-			return adjacencyRows{}, err
+			return err
 		}
-		node := a.edges[i].endpoint(incoming)
-		offsets[node]--
-		positions[offsets[node]] = i
+		e := a.edges[i]
+		out.insert(e.From, i)
+		in.insert(e.To, i)
 	}
-	return adjacencyRows{offsets, positions}, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if needOut {
+		a.out = out
+	}
+	if needIn {
+		a.in = in
+	}
+	return nil
+}
+
+// A zero row set denotes a direction that needs no work this time.
+func (r adjacencyRows) count(node int) {
+	if r.offsets != nil {
+		r.offsets[node]++
+	}
+}
+
+func (r adjacencyRows) insert(node, pos int) {
+	if r.offsets != nil {
+		r.offsets[node]--
+		r.positions[r.offsets[node]] = pos
+	}
 }
 
 func (e ProjectedEdge) endpoint(incoming bool) int {

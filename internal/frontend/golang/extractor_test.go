@@ -129,10 +129,13 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 		t.Fatal(err)
 	}
 	c := &checker{}
-	c.init(ctx, ir.NewIndex(files))
-	c.index.RegisterEntities(org)
+	index := ir.NewIndex(files)
+	index.RegisterEntities(org)
 	for _, e := range org.Edges {
-		c.index.Add(e)
+		index.Add(e)
+	}
+	if err := c.init(ctx, index); err != nil {
+		t.Fatal(err)
 	}
 	return c, packageView{root: org.Roots["a.go"]}
 }
@@ -175,10 +178,14 @@ func TestCheckerStartsAtReceiverBinding(t *testing.T) {
 	if err := c.bindReceivers(t.Context(), g, g.Scope.Names, 10); err != nil {
 		t.Fatal(err)
 	}
-	if c.fset == nil || c.packages == nil || c.index != g.Index {
+	if c.fset == nil || c.packages == nil || c.index == nil || c.index.Index != g.Index || c.index.contributions == nil {
 		t.Fatal("missing checker at receiver binding")
 	}
+	index := c.index
 	unit.State.Release()
+	if index.contributions != nil || index.imports != nil {
+		t.Fatal("retained package lookup on early exit")
+	}
 	if c.fset != nil || c.packages != nil || c.index != nil {
 		t.Fatal("unit retained checker after early exit")
 	}
