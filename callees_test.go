@@ -54,7 +54,8 @@ func TestSessionCalleesValidation(t *testing.T) {
 	goal := analysis.CalleesAt("main.ts", strings.Index(main, "goNow"))
 	for _, req := range []analysis.Request{
 		{Goal: goal, Level: analysis.O0},
-		{Goal: goal, FollowImports: true},
+		{Goal: analysis.Dependencies()},
+		{Goal: analysis.Dependencies(), Roots: analysis.AllDocuments()},
 		{Goal: goal, Roots: analysis.AllDocuments()},
 		{Goal: goal, Scope: analysis.Scope{Documents: []string{"other.ts"}}},
 		{Goal: analysis.CalleesAt("missing.ts", 0)},

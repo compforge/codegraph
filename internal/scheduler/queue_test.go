@@ -9,15 +9,15 @@ import (
 // pending until publication and cannot reenter through a cycle.
 // +link=component://docs/engine.md#根据导入事实调度
 func TestQueuePublication(t *testing.T) {
-	q := New([]string{"entry", "other", "entry"}, func(path string) bool { return path != "outside" })
-	if got := q.Next(1); !slices.Equal(got, []string{"entry"}) {
+	q := newQueue([]string{"entry", "other", "entry"}, func(path string) bool { return path != "outside" })
+	if got := q.reserve(1); !slices.Equal(got, []string{"entry"}) {
 		t.Fatalf("first wave = %v", got)
 	}
 	q.Propose(Proposal{Path: "outside", Manifest: true})
 	q.Propose(Proposal{Path: "entry"})
 	q.Propose(Proposal{Path: "source"})
 	q.Propose(Proposal{Path: "config", Manifest: true})
-	if n := q.Commit(nil); n != 1 {
+	if n := q.commit(nil); n != 1 {
 		t.Fatalf("committed %d", n)
 	}
 	snapshot := q.Pending()
@@ -25,31 +25,31 @@ func TestQueuePublication(t *testing.T) {
 		t.Fatalf("first publication = %v", snapshot)
 	}
 	snapshot[0] = "changed"
-	if got := q.Next(4); !slices.Equal(got, []string{"other", "config", "source"}) {
+	if got := q.reserve(4); !slices.Equal(got, []string{"other", "config", "source"}) {
 		t.Fatalf("second batch = %v", got)
 	}
 	q.Propose(Proposal{Path: "entry"})
 	q.Propose(Proposal{Path: "source"})
 	q.Propose(Proposal{Path: "later"})
 	q.Propose(Proposal{Path: "first", Manifest: true})
-	if got := q.Next(4); !slices.Equal(got, []string{"first"}) {
+	if got := q.reserve(4); !slices.Equal(got, []string{"first"}) {
 		t.Fatalf("new wave = %v", got)
 	}
 	if got := q.Pending(); !slices.Equal(got, []string{"other", "config", "source", "first", "later"}) {
 		t.Fatalf("before commit = %v", got)
 	}
-	if n := q.Commit(nil); n != 4 || !slices.Equal(q.Pending(), []string{"later"}) {
+	if n := q.commit(nil); n != 4 || !slices.Equal(q.Pending(), []string{"later"}) {
 		t.Fatalf("committed %d, pending %v", n, q.Pending())
 	}
 }
 
 func TestExhaustiveQueue(t *testing.T) {
-	q := All([]string{"z", "a", "b"})
+	q := allDocuments([]string{"z", "a", "b"})
 	q.Propose(Proposal{Path: "extra", Manifest: true})
-	if got := q.Next(2); !slices.Equal(got, []string{"a", "b"}) {
+	if got := q.reserve(2); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("first wave = %v", got)
 	}
-	q.Commit(nil)
+	q.commit(nil)
 	if got := q.Pending(); !slices.Equal(got, []string{"z"}) {
 		t.Fatalf("remaining paths = %v", got)
 	}

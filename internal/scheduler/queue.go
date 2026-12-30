@@ -8,9 +8,9 @@ import (
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Queue keeps staged documents pending until their batch is published.
+// queue keeps staged documents pending until their batch is published.
 // Only candidates after the staged prefix and explicit roots may move.
-type Queue struct {
+type queue struct {
 	pending       []string
 	roots, staged int
 	allowed       func(string) bool
@@ -18,17 +18,17 @@ type Queue struct {
 	candidates map[string]*candidate
 }
 
-// All takes ownership of unique, in-scope catalog paths. Exhaustive
+// allDocuments takes ownership of unique, in-scope catalog paths. Exhaustive
 // requests need no candidate index.
-func All(paths []string) *Queue {
+func allDocuments(paths []string) *queue {
 	slices.Sort(paths)
-	return &Queue{pending: paths, roots: len(paths)}
+	return &queue{pending: paths, roots: len(paths)}
 }
 
-// New takes ownership of validated roots, preserving first occurrence
+// newQueue takes ownership of validated roots, preserving first occurrence
 // order. The scope predicate applies to all later proposals.
-func New(roots []string, allowed func(string) bool) *Queue {
-	q := &Queue{pending: roots[:0], allowed: allowed, candidates: make(map[string]*candidate, len(roots))}
+func newQueue(roots []string, allowed func(string) bool) *queue {
+	q := &queue{pending: roots[:0], allowed: allowed, candidates: make(map[string]*candidate, len(roots))}
 	for _, name := range roots {
 		if _, known := q.candidates[name]; !known {
 			q.pending = append(q.pending, name)
@@ -40,19 +40,19 @@ func New(roots []string, allowed func(string) bool) *Queue {
 }
 
 // Len includes the current uncommitted batch.
-func (q *Queue) Len() int { return len(q.pending) }
+func (q *queue) Len() int { return len(q.pending) }
 
 // Pending returns a snapshot in scheduling order.
-func (q *Queue) Pending() []string { return slices.Clone(q.pending) }
+func (q *queue) Pending() []string { return slices.Clone(q.pending) }
 
-// Next reserves a wave within the batch limit, including earlier waves.
+// reserve reserves a wave within the batch limit, including earlier waves.
 // The returned slice is borrowed until the next queue operation.
-func (q *Queue) Next(limit int) []string {
+func (q *queue) reserve(limit int) []string {
 	end := min(len(q.pending), limit)
 	if q.staged > 0 && end > q.staged {
 		// The previous wave exhausted all known work. These candidates
 		// have not been through a compiler pass yet.
-		q.Rank(nil)
+		q.rank(nil)
 	}
 	names := q.pending[q.staged:end:end]
 	if q.candidates != nil {
@@ -76,7 +76,7 @@ type Proposal struct {
 // +spec=Reject out-of-scope and selected paths before scoring. Repeated
 // proposals add evidence to the same queued document.
 // +link=component://docs/engine.md#根据导入事实调度
-func (q *Queue) Propose(p Proposal) {
+func (q *queue) Propose(p Proposal) {
 	c, known := q.candidates[p.Path]
 	if !known {
 		if q.allowed == nil || !q.allowed(p.Path) {
@@ -100,13 +100,13 @@ func (q *Queue) Propose(p Proposal) {
 	}
 }
 
-// Commit advances coverage after a successful publication and returns
+// commit advances coverage after a successful publication and returns
 // the number of newly published paths.
-func (q *Queue) Commit(diagnostics []pkg.Diagnostic) int {
+func (q *queue) commit(diagnostics []pkg.Diagnostic) int {
 	n := q.staged
 	q.pending = q.pending[n:]
 	q.roots = max(0, q.roots-n)
 	q.staged = 0
-	q.Rank(diagnostics)
+	q.rank(diagnostics)
 	return n
 }

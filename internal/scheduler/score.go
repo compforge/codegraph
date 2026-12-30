@@ -19,11 +19,11 @@ type candidate struct {
 	score                      int
 }
 
-// Rank refreshes priorities after publication or reverse discovery.
+// rank refreshes priorities after publication or reverse discovery.
 // +spec=Only the unreserved dependency suffix may be reordered. A score
 // changes latency, never membership or the completion condition.
 // +link=component://docs/engine.md#根据导入事实调度
-func (q *Queue) Rank(diagnostics []pkg.Diagnostic) {
+func (q *queue) rank(diagnostics []pkg.Diagnostic) {
 	names := q.pending[max(q.roots, q.staged):]
 	if len(names) < 2 {
 		return

@@ -24,13 +24,9 @@ type Snapshot struct {
 type Request struct {
 	Scope Scope
 	Roots []Root
-	// Goal selects the discovery strategy. Roots may supply extra documents.
-	Goal  *Goal
+	// Call goals imply a first root. Roots may supply additional documents.
+	Goal  Goal
 	Level Level
-	// FollowImports expands explicit roots through static imports and
-	// language prerequisites within Scope. Automatically discovered documents
-	// are ranked after explicit roots. AllDocuments is already exhaustive.
-	FollowImports bool
 	// InitialBatchSize defaults to one. Later batches double in size.
 	InitialBatchSize int
 }
@@ -48,22 +44,21 @@ func (r Request) Validate() error {
 			return err
 		}
 	}
-	if r.Goal == nil && len(r.Roots) == 0 {
-		return errors.New("analysis requires roots")
-	}
-	if r.Goal != nil {
+	switch r.Goal.Kind() {
+	case GraphGoal, DependenciesGoal:
+		if len(r.Roots) == 0 {
+			return errors.New("graph analysis requires roots")
+		}
+	case CallersGoal, CalleesGoal:
 		if r.Goal.path == "" || r.Goal.offset < 0 {
 			return errors.New("call query requires a document path and nonnegative byte offset")
 		}
 		if r.Level == O0 {
 			return errors.New("call query requires O1 or O2")
 		}
-		if r.FollowImports {
-			return errors.New("call query already selects imports, omit FollowImports")
-		}
 	}
 	for _, root := range r.Roots {
-		if root.all && (len(r.Roots) > 1 || r.Goal != nil) {
+		if root.all && (len(r.Roots) > 1 || r.Goal.Kind() != GraphGoal) {
 			return errors.New("analysis.AllDocuments cannot be combined with individual roots or a goal")
 		}
 	}
