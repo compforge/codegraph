@@ -347,6 +347,12 @@ Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释
 例如 `Record ─aliases→ Item ─aliases→ Entry` 保留中间的 `Item`。类型位置仍生成 `uses_type`，
 文档和目录的依赖汇总只采纳后者。指向外部库、缺少声明或存在多个候选时，保留已有的引用证据。
 
+[成员查询](../../internal/ir/hierarchy.go)先在当前符号的声明中沿 `contains` 查找符合条件的成员。
+找不到时，用 `Index.DirectTypeAlias` 读取当前图中的一跳绑定，沿途保留最弱的置信度。
+`Record → Item → Entry` 中，`Entry.id` 对 `Record` 仍是直接成员。只有经过 `extends` 才算继承。
+如果直接路径与继承路径指向同一声明，合并候选时保留直接可达性和最强的路径证据。
+别名可以在层级索引建好之后才完成绑定，查询直接读本轮的边，无需重建层级或复制成员。
+
 [`Index.ResolveTypeAlias`](../../internal/ir/entities.go) 沿直接边查询终点。只有到达一个非别名的类型声明时才返回该声明。
 如果中间缺少直接边、出现冲突或形成循环，查询无法证明终点。已绑定的直接边仍可用于导航。
 例如 `type Left = Right` 与 `type Right = Left` 互相引用时，能定位两处声明，不能据此选定一个最终类型。

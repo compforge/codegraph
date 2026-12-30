@@ -247,6 +247,12 @@ speculative / method_name_set 类型候选。若 SDK 仍保留泛型实例或匿
 导入其他包始终读取生产视图。适配器按物理文件和字节位置索引 `Defs`、`Uses`、`Implicits`、
 `Types`、`Instances` 和 `Selections`。这些 SDK 对象随编译计划释放，补料重建时只复用脱离 AST 的单文件事实。
 
+SDK 证据不足时，[选择器](../../internal/frontend/golang/resolve_members.go)可以直接消费图上的类型绑定。
+在[跨文件别名案例](../../tests/cases/testdata/go/calls/alias-members/)里，`Owner = Account`，`Account = model.User`。
+沿两条 `aliases` 边到达 `User`，再沿 `contains` 找到 `ID` 和 `Save`。查找保持原有的嵌入深度和可取址性。
+`type Defined Owner` 引入新类型，只保留底层结构的字段，不能通过别名链获得 `User` 的方法。
+指针、泛型实例化和嵌入字段继续由 Go 规则处理，等深的同名提升方法仍然有歧义。
+
 [位置索引](../../internal/frontend/golang/sites.go)区分已绑定、明确排除和证据不足。
 例如 `Info.Selections` 没有条目时，若接收者类型可用，按可取址性和当前包查询 `LookupFieldOrMethod`。
 歧义、私有成员和不可取址的指针方法会留下已知的空选择，阻止同名回退。缺失导入、重复声明和无法唯一映射的

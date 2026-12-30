@@ -58,6 +58,12 @@ expression = "Record"
 targets = []
 
 [[relations]]
+source = "api.ts#read"
+kind = "reads"
+expression = "id"
+targets = ["model.ts#Entry.id"]
+
+[[relations]]
 source = "api.ts#Identity"
 kind = "aliases"
 expression = "T"

@@ -289,9 +289,18 @@ func (s *goSelector) direct(ctx context.Context, root goSelection) (matches, emb
 			continue
 		}
 		seen[key] = true
+		members := s.methods.namespaces.Namespace(item.Ref).Members(s.name)
+		// +spec=Follow a bound name at the current embedding depth before
+		// expanding Go type expressions. A direct name carries no type arguments.
+		// +link=component://docs/frontend/go.md#go-成员选择
+		if alias, ok := s.methods.namespaces.DirectTypeAlias(item.Ref); ok && len(members) == 0 {
+			item.Ref, item.frame = alias.Ref, nil
+			queue = append(queue, item)
+			continue
+		}
 		owner := s.files[item.Path]
 		decl := owner.Declarations[item.Declaration]
-		for _, member := range s.methods.namespaces.Namespace(item.Ref).Members(s.name) {
+		for _, member := range members {
 			if member.IsDeclaration() && s.files[member.Path].Declarations[member.Declaration].Kind == "field" && s.visible(member.Path) {
 				matches = append(matches, goSelection{Ref: member, frame: item.frame, addressable: item.addressable})
 			}

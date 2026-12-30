@@ -19,6 +19,51 @@ func addClause(g *Graph, e Edge) {
 		Bindings: []UseBinding{{Target: e.Target, Confidence: e.Confidence, Roles: RoleType, Basis: e.Basis}}})
 }
 
+// +case=The hierarchy exists before name binding. Later aliases can reveal
+// members without introducing bases or upgrading a weak proof.
+// +link=component://docs/compiler/analysis.md#直接类型别名
+func TestAliasMemberLookup(t *testing.T) {
+	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
+	owner, account, user := DeclarationRef("api", 0), DeclarationRef("api", 1), DeclarationRef("user", 0)
+	child, field := DeclarationRef("child", 0), DeclarationRef("user", 1)
+	g.Index.RegisterEntities(Organization{Entities: []Entity{
+		{Ref: owner, Kind: "TypeAlias"}, {Ref: account, Kind: "TypeAlias"},
+		{Ref: user, Kind: "Class"}, {Ref: field, Name: "id", Kind: "Field"},
+	}})
+	g.Index.Add(Edge{Source: user, Target: field, Kind: "contains", Confidence: Exact})
+	addClause(g, Edge{Source: child, Target: user, Kind: "extends", Confidence: Exact})
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(roots ...Ref) []MethodTarget {
+		t.Helper()
+		var inputs []BindingTarget
+		for _, root := range roots {
+			inputs = append(inputs, BindingTarget{Ref: root, Confidence: Exact})
+		}
+		got, err := g.Resolution.Hierarchy.LookupMember(t.Context(), inputs, "id", func(Ref) bool { return true }, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	g.Index.Add(Edge{Source: owner, Target: account, Kind: "aliases", Confidence: Exact})
+	if got := lookup(owner); len(got) != 0 {
+		t.Fatalf("incomplete alias yielded %v", got)
+	}
+	g.Index.Add(Edge{Source: account, Target: user, Kind: "aliases", Confidence: Constrained})
+	if got := lookup(owner); len(got) != 1 || got[0].Ref != field || got[0].Inherited || got[0].Confidence != Constrained {
+		t.Fatalf("direct alias member: %v", got)
+	}
+	if got := lookup(child, owner); len(got) != 1 || got[0].Inherited || got[0].Confidence != Exact {
+		t.Fatalf("stronger inherited route hid direct route: %v", got)
+	}
+	g.Index.Add(Edge{Source: account, Target: child, Kind: "aliases", Confidence: Exact})
+	if got := lookup(owner); len(got) != 0 {
+		t.Fatalf("conflicting aliases yielded %v", got)
+	}
+}
+
 func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	f := Facts{Path: "a", Declarations: []Declaration{{Name: "run", Kind: "method"}}}
 	method := DeclarationRef("a", 0)
