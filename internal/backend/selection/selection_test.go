@@ -3,6 +3,7 @@ package selection
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
@@ -91,4 +92,74 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 		}
 	}
 	return nil
+}
+
+// +case=Distinct anchors can occur on either side of a bridge. Parallel
+// sites consume traversal steps but cannot count as distinct anchors.
+// +link=component://docs/admission.md#dependency-bridge-规则
+func TestBridgeAnchorLabels(t *testing.T) {
+	x := ir.NewIndex(nil)
+	ref := ir.SyntheticRef
+	for _, name := range []string{"a", "b", "in", "out", "self"} {
+		local := name != "a" && name != "b"
+		kind := pkg.Function
+		if local {
+			kind = pkg.Variable
+		}
+		x.Entities[ref(name)] = ir.Entity{Ref: ref(name), Kind: kind, Local: local}
+	}
+	for i, pair := range [][2]string{
+		{"a", "in"}, {"a", "in"}, {"b", "in"}, {"in", "a"},
+		{"a", "out"}, {"out", "a"}, {"out", "b"},
+		{"a", "self"}, {"a", "self"}, {"self", "a"},
+	} {
+		x.Add(ir.Edge{Source: ref(pair[0]), Target: ref(pair[1]), Kind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}})
+	}
+	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := Policy{NodeKinds: []pkg.NodeKind{pkg.Function}, IncludeDependencyBridges: true}
+	// Five entities, two scans of ten edges and fifteen steps in each direction.
+	plan := New(view, policy, 55)
+	if err := plan.Analyze(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if plan.selected[ref("in")] != bridgeSelection || plan.selected[ref("out")] != bridgeSelection ||
+		plan.Report.Bridges != 2 || plan.Report.Steps != 55 {
+		t.Fatal(plan.selected, plan.Report)
+	}
+}
+
+// +case=Initializer attribution changes only the projected source. Each edge
+// still identifies the original call and its evidence in the emission table.
+// +link=component://docs/admission.md#局部绑定与依赖归属
+func TestProjectedInitializerCalls(t *testing.T) {
+	owner, local, target := ir.SyntheticRef("caller"), ir.SyntheticRef("temporary"), ir.SyntheticRef("callee")
+	x := ir.NewIndex(nil)
+	x.Edges = []ir.Edge{
+		{Source: owner, Target: local, Kind: pkg.Encloses},
+		{Source: local, Target: target, Kind: pkg.Calls, Span: ir.Span{Start: 2, End: 5}, Evidence: []ir.Evidence{{Basis: "first"}}},
+		{Source: local, Target: target, Kind: pkg.Calls, Span: ir.Span{Start: 8, End: 11}, Evidence: []ir.Evidence{{Basis: "second"}}},
+	}
+	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	selector := entitySelector{index: view, owners: dependencyOwners{local: owner}, limit: 3}
+	nodes := map[ir.Ref]bridgeNode{owner: {role: anchor, id: 0}, target: {role: anchor, id: 1}}
+	edges, err := selector.projectEdges(t.Context(), nodes, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edges) != 2 {
+		t.Fatal(edges)
+	}
+	for i, edge := range edges {
+		original := view.Edge(edge.EdgeID)
+		if edge.From != 0 || edge.To != 1 || edge.EdgeID != i+1 || original.Source != local || original.Target != target ||
+			original.Span != x.Edges[i+1].Span || !reflect.DeepEqual(slices.Collect(original.Evidence()), x.Edges[i+1].Evidence) {
+			t.Fatal(edge, original)
+		}
+	}
 }

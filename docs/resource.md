@@ -70,9 +70,15 @@
 | [社区投影](../internal/community/graph.go) | 已排序的节点序号 | 两个方向共用无向邻接表，按遍历方向提供端点。边权是折算置信度后的原始强度 |
 | [控制流图](../internal/ir/flow_graph.go) | 本份 CFG 中的基本块下标 | 出边直接读取后继。单次反查可以扫描所有块，重复反查前可调用 `Analyze(ctx)` |
 | [语义图](../internal/ir/emit_index.go) | 快照内的 `ir.Ref` | 单点查询扫描边表。批量处理直接遍历一次 `Edges()`，避免逐节点重复扫描 |
+| [语义图投影](../internal/ir/adjacency.go) | 投影内的连续节点序号 | `Analyze(ctx)` 按出边和入边建立索引，构建成本为 O(V + E)，单点查询只遍历对应方向的邻接边 |
 
 对象自带键时可以实现 `graph.Node`，它复用 `identity.Keyed`。基本块由容器赋予下标，块本身无需保存编号。
 需要读取端点的算法可以约束边实现 `graph.Edge`。边的语义、权重、证据仍由具体视图提供。
+
+例如 [Selection](../internal/backend/selection/selection.go) 在启用 [Dependency bridge](admission.md#dependency-bridge-规则) 时，
+先确定局部初始化依赖归属，再为可达性分析投影边。每条投影边只记录两个节点序号和原始边下标，源码位置和证据仍由 `EmitIndex` 持有。
+正反向遍历共用投影边表，索引只保存行偏移和边在投影中的位置。每个候选节点在每个方向最多传播两个不同的核心节点标签。
+遍历结束后释放索引，Emission 只需借用选择结果和依赖归属表。再次选择时按新的发布策略重新投影。
 
 控制流反向索引只保存行偏移、来源块和后继位置。准备失败或取消时不会交付半份索引。
 最后一个借用者结束遍历后可调用 `Release()` 释放索引，后续仍可从原有块重新计算。

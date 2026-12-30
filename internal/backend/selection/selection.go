@@ -155,11 +155,11 @@ func (s *entitySelector) collect(ctx context.Context) (selection, error) {
 // +spec=An existing use between published documents needs both endpoints,
 // even when neither endpoint belongs to a path between core declarations.
 // +link=component://docs/admission.md
-func (s *entitySelector) retainCrossDocumentUse(source, target ir.Ref, candidates map[ir.Ref]bool) {
+func (s *entitySelector) retainCrossDocumentUse(source, target ir.Ref, sourceCandidate, targetCandidate bool) {
 	if source.Path == target.Path || source.Path == "" || target.Path == "" {
 		return
 	}
-	if !candidates[source] && !candidates[target] {
+	if !sourceCandidate && !targetCandidate {
 		return
 	}
 	_, from := s.selected[ir.DocumentRef(source.Path)]
@@ -171,23 +171,22 @@ func (s *entitySelector) retainCrossDocumentUse(source, target ir.Ref, candidate
 	// declaration, and retaining an endpoint must not make it a new anchor.
 	_, hasSource := s.selected[source]
 	_, hasTarget := s.selected[target]
-	if (!hasSource && !candidates[source]) || (!hasTarget && !candidates[target]) {
+	if (!hasSource && !sourceCandidate) || (!hasTarget && !targetCandidate) {
 		return
 	}
-	if candidates[source] {
+	if sourceCandidate {
 		s.selected[source] = bridgeSelection
 	}
-	if candidates[target] {
+	if targetCandidate {
 		s.selected[target] = bridgeSelection
 	}
 }
 
 // +why=Bridge reachability uses the same dependency sources as publication.
 // +link=component://docs/admission.md
-// bridges retains the existing bounded two-label admission algorithm over Refs.
 // Structural ownership can enter a candidate; only dependency edges can leave it.
 func (s *entitySelector) bridges(ctx context.Context) error {
-	anchors, candidates := map[ir.Ref]bool{}, map[ir.Ref]bool{}
+	nodes := make(map[ir.Ref]bridgeNode, len(s.selected))
 	if s.policy.GlobalVariablesOnly {
 		s.owners = dependencyOwners{}
 	}
@@ -204,121 +203,125 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 			switch pkg.NodeKind(n.Kind) {
 			case pkg.DocumentNodeKind, pkg.DirectoryNodeKind, pkg.Module, pkg.Package, pkg.Namespace, pkg.Import, pkg.Export, pkg.CallSite, pkg.ReadSite, pkg.WriteSite, pkg.TypeUse, pkg.CaptureSite, pkg.ResourceUse, pkg.DecoratorUse:
 			default:
-				anchors[id] = true
+				nodes[id] = bridgeNode{role: anchor}
 			}
 		} else if n.Kind == pkg.Property && id.IsDeclaration() && s.policy.Permits(pkg.Function) && n.Callable {
 			// Function-valued properties own their bodies even when their
 			// containing object or its local initializer is omitted.
 			s.selected[id] = bridgeSelection
-			anchors[id] = true
+			nodes[id] = bridgeNode{role: anchor}
 		} else if n.Local || pkg.NodeKind(n.Kind) == pkg.Field || pkg.NodeKind(n.Kind) == pkg.Property {
-			candidates[id] = true
+			nodes[id] = bridgeNode{role: candidate}
 		}
 	}
 	// A resource Document is a dependency endpoint for a local resource initializer.
 	// Other document context remains outside dependency bridge admission.
+	edgeCapacity := 0
 	for edge := range s.index.Edges() {
 		if err := s.step(ctx); err != nil {
 			return err
+		}
+		if edge.Kind.IsDependency() || edge.Kind == pkg.Contains || edge.Kind == pkg.Encloses {
+			edgeCapacity++
 		}
 		if edge.Kind == pkg.Captures {
 			delete(s.owners, edge.Target)
 		}
 		if edge.Kind == pkg.UsesResource && edge.Target.IsDocument() {
 			if _, kept := s.selected[edge.Target]; kept {
-				anchors[edge.Target] = true
+				nodes[edge.Target] = bridgeNode{role: anchor}
 			}
 		}
 	}
 	// Anchor membership is complete now. Captures above have already kept
 	// their own identities regardless of the order of declaration registration.
 	for ref, owner := range s.owners {
-		if anchors[owner] {
-			delete(candidates, ref)
-		} else {
+		if nodes[owner].role != anchor {
 			delete(s.owners, ref)
+		} else if nodes[ref].role == candidate {
+			delete(nodes, ref)
 		}
 	}
-	forward, backward := map[ir.Ref][]ir.Ref{}, map[ir.Ref][]ir.Ref{}
-	for r := range s.index.Edges() {
-		if err := s.step(ctx); err != nil {
+
+	// Number anchors first. Retaining a candidate below does not change
+	// which nodes can seed a walk.
+	anchors, nextCandidate := 0, len(nodes)
+	for ref, n := range nodes {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if r.Kind.IsDependency() {
+		if n.role == anchor {
+			n.id = anchors
+			anchors++
+		} else {
+			nextCandidate--
+			n.id = nextCandidate
+		}
+		nodes[ref] = n
+	}
+	edges, err := s.projectEdges(ctx, nodes, edgeCapacity)
+	if err != nil {
+		return err
+	}
+	if anchors == 0 || len(edges) == 0 {
+		return nil
+	}
+	g := ir.NewAdjacency(len(nodes), edges)
+	if err := g.Analyze(ctx); err != nil {
+		return err
+	}
+	defer g.Release()
+	from, err := s.reach(ctx, g, anchors, len(nodes)-anchors, false)
+	if err != nil {
+		return err
+	}
+	to, err := s.reach(ctx, g, anchors, len(nodes)-anchors, true)
+	if err != nil {
+		return err
+	}
+	for ref, node := range nodes {
+		if node.role != candidate {
+			continue
+		}
+		i := node.id - anchors
+		if from[i].connects(to[i]) {
+			s.selected[ref] = bridgeSelection
+		}
+	}
+	return nil
+}
+
+func (s *entitySelector) projectEdges(ctx context.Context, nodes map[ir.Ref]bridgeNode, edgeCapacity int) ([]ir.ProjectedEdge, error) {
+	edges := make([]ir.ProjectedEdge, 0, edgeCapacity)
+	for id := range s.index.EdgeCount() {
+		if err := s.step(ctx); err != nil {
+			return nil, err
+		}
+		r := s.index.Edge(id)
+		dependency := r.Kind.IsDependency()
+		if dependency {
 			r.Source = s.owners.source(r.Source)
-			s.retainCrossDocumentUse(r.Source, r.Target, candidates)
+		} else if r.Kind != pkg.Encloses && r.Kind != pkg.Contains {
+			continue
+		}
+		from, to := nodes[r.Source], nodes[r.Target]
+		if dependency {
+			s.retainCrossDocumentUse(r.Source, r.Target, from.role == candidate, to.role == candidate)
+		}
+		if from.role == excluded || to.role == excluded {
+			continue
 		}
 		// +spec=A directly used member is an impact endpoint even when its type has no outgoing dependency.
-		if anchors[r.Source] && candidates[r.Target] {
+		entersCandidate := from.role == anchor && to.role == candidate
+		if entersCandidate {
 			kind := s.index.Info(r.Target).Kind
 			if r.Kind == pkg.Captures || (r.Kind == pkg.Uses || r.Kind == pkg.Reads || r.Kind == pkg.Writes) && (kind == pkg.Field || kind == pkg.Property) {
 				s.selected[r.Target] = bridgeSelection
 			}
 		}
-		if !(anchors[r.Source] || candidates[r.Source]) || !(anchors[r.Target] || candidates[r.Target]) {
-			continue
-		}
-		switch {
-		case r.Kind.IsDependency():
-		case r.Kind == pkg.Encloses || r.Kind == pkg.Contains:
-			if !anchors[r.Source] || !candidates[r.Target] {
-				continue
-			}
-		default:
-			continue
-		}
-		forward[r.Source] = append(forward[r.Source], r.Target)
-		backward[r.Target] = append(backward[r.Target], r.Source)
-	}
-	// Two distinct labels suffice to establish different endpoints. Each candidate
-	// propagates at most twice in each direction, including in cyclic graphs.
-	reach := func(adjacency map[ir.Ref][]ir.Ref) (map[ir.Ref][]ir.Ref, error) {
-		type step struct{ node, anchor ir.Ref }
-		labels := map[ir.Ref][]ir.Ref{}
-		var queue []step
-		add := func(node, anchor ir.Ref) {
-			if candidates[node] && len(labels[node]) < 2 && !slices.Contains(labels[node], anchor) {
-				labels[node] = append(labels[node], anchor)
-				queue = append(queue, step{node, anchor})
-			}
-		}
-		for anchor := range anchors {
-			for _, next := range adjacency[anchor] {
-				if err := s.step(ctx); err != nil {
-					return nil, err
-				}
-				add(next, anchor)
-			}
-		}
-		for i := 0; i < len(queue); i++ {
-			if err := s.step(ctx); err != nil {
-				return nil, err
-			}
-			for _, next := range adjacency[queue[i].node] {
-				if err := s.step(ctx); err != nil {
-					return nil, err
-				}
-				add(next, queue[i].anchor)
-			}
-		}
-		return labels, nil
-	}
-	from, err := reach(forward)
-	if err != nil {
-		return err
-	}
-	to, err := reach(backward)
-	if err != nil {
-		return err
-	}
-	for id := range candidates {
-		for _, source := range from[id] {
-			for _, target := range to[id] {
-				if source != target {
-					s.selected[id] = bridgeSelection
-				}
-			}
+		if dependency || entersCandidate {
+			edges = append(edges, ir.ProjectedEdge{From: from.id, To: to.id, EdgeID: id})
 		}
 	}
-	return nil
+	return edges, nil
 }
