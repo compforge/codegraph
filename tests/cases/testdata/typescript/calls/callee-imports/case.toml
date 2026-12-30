@@ -1,0 +1,22 @@
+description = "Only follow the import used by the selected function, including a local alias"
+diagnostics = []
+
+[[relations]]
+source = "main.ts#create"
+kind = "calls"
+expression = "store()"
+targets = ["storage.ts#save"]
+
+[[relations]]
+source = "main.ts#notify"
+kind = "calls"
+expression = "send()"
+targets = ["network.ts#send"]
+
+[[callees]]
+source = "main.ts#create"
+reads = ["main.ts", "storage.ts"]
+
+[[callees]]
+source = "main.ts#notify"
+reads = ["main.ts", "network.ts"]

@@ -47,7 +47,7 @@ in one graph must belong to the same snapshot. You supply the files. CodeGraph a
 repositories or downloading dependencies. Include manifests and configuration files to resolve
 [imports across local modules](docs/analysis.md#仓内目标与外部依赖). Third-party and standard library source files are unnecessary.
 
-**[Analyze a snapshot on demand](docs/analysis.md#同一快照上的多次请求).** Give a Session the paths, components and a DocumentSource. Each request selects individual documents or all documents within its scope. Set [`FollowImports`](docs/analysis.md#按静态导入补充文档) to load local dependencies from the selected roots. Requests can reuse extraction results across analysis levels.
+**[Analyze a snapshot on demand](docs/analysis.md#同一快照上的多次请求).** Give a Session the paths, components and a DocumentSource. Each request selects individual documents or all documents within its scope. Set [`FollowImports`](docs/analysis.md#按静态导入补充文档) to load local dependencies from the selected roots. Use [`CalleesAt`](docs/analysis.md#按声明查找直接调用) to request direct calls from a declaration by byte offset. Requests can reuse extraction results across analysis levels.
 
 **[Partial compilation](docs/compiler/README.md#局部编译).** Start with a single file. CodeGraph can retain a call site
 when its target is missing and resolve it when you supply more files. `Analyze` accepts an explicit set of documents.

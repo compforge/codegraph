@@ -78,6 +78,9 @@ confidence = "constrained"
   `targets = []` 断言此处没有目标，见 [implements](../../tests/cases/testdata/typescript/calls/implements/)。
 - 可选的 `basis` 要求每条命中关系恰有一条对应依据，`confidence` 检查关系的置信度。见 [Go 方法值](../../tests/cases/testdata/go/calls/method-values/)。
 - 顶层 `diagnostics`、`missed`、`analysis` 分别断言诊断、未完成的绑定和已知分析边界。设置任一项即检查三组完整代码，未列出的组应为空。顺序无关，保留重复次数。全部省略则跳过检查。对照[循环继承](../../tests/cases/testdata/typescript/diagnostics/cyclic-inheritance/)和[动态接收者](../../tests/cases/testdata/typescript/diagnostics/dynamic-receiver/)。
+- `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出允许且必须读取的文档。每个目标都从空缓存开始，
+  同时核对目标 ID、完整状态、实际读取顺序和与全量图相同的直接调用边及证据。
+  见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。
 - `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。
 
 每个案例还会自动检查能定位到两端源码的直接依赖。跨文件时，文件依赖必须包含原始关系 ID；

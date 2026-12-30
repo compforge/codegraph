@@ -19,11 +19,25 @@ const (
 
 // SessionReport pairs one publication with the remaining work in this request.
 // Pending includes the uncommitted batch and known queued paths. With
-// FollowImports, unread documents may reveal additional dependencies.
+// forward discovery, unread documents may reveal additional dependencies.
 type SessionReport struct {
 	AnalysisReport
 	Status  AnalysisStatus `json:"status"`
 	Pending []string       `json:"pending,omitempty"`
+	// SubjectID identifies the requested callable in this publication.
+	SubjectID string `json:"subjectID,omitempty"`
+}
+
+// AnalysisGoal selects the evidence needed for a particular query.
+type AnalysisGoal struct {
+	path   string
+	offset int
+}
+
+// CalleesAt selects the callable whose declaration name contains the
+// zero-based byte offset. Its document is the first root.
+func CalleesAt(path string, offset int) *AnalysisGoal {
+	return &AnalysisGoal{path: path, offset: offset}
 }
 
 // AnalysisRequest selects the starting documents and the depth of analysis.
@@ -32,6 +46,8 @@ type SessionReport struct {
 type AnalysisRequest struct {
 	Scope SearchScope
 	Roots []Root
+	// Goal implies forward discovery. Roots may supply extra documents.
+	Goal  *AnalysisGoal
 	Level AnalysisLevel
 	// FollowImports expands explicit roots through static imports and
 	// language prerequisites within Scope. Automatically discovered documents
@@ -64,9 +80,22 @@ func DocumentRoot(path string) Root { return Root{path: path} }
 // AllDocuments selects every document within the request's search scope.
 func AllDocuments() []Root { return []Root{{all: true}} }
 
-// +spec=Validate the entire request against the snapshot before reading any material.
+// +spec=Validate paths, scope and goal options before reading any material.
+// Matching a declaration requires the first extraction.
 // +link=component://docs/analysis.md#同一快照上的多次请求
 func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batch) (*evaluator, error) {
+	if goal := req.Goal; goal != nil {
+		if goal.path == "" || goal.offset < 0 {
+			return nil, errors.New("callees requires a document path and nonnegative byte offset")
+		}
+		if b.opts.Level == O0 {
+			return nil, errors.New("callees requires O1 or O2")
+		}
+		if req.FollowImports {
+			return nil, errors.New("callees already selects imports, omit FollowImports")
+		}
+		req.Roots = append([]Root{DocumentRoot(goal.path)}, req.Roots...)
+	}
 	if len(req.Roots) == 0 {
 		return nil, errors.New("analysis requires roots")
 	}
@@ -89,7 +118,7 @@ func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batc
 			(len(documents) == 0 || documents[name] == DocumentNodeKind) &&
 			(len(components) == 0 || components[s.config.resolution.Owner(name).Root])
 	}
-	e := &evaluator{session: s, batch: b}
+	e := &evaluator{session: s, batch: b, goal: req.Goal}
 	var paths []string
 	if len(req.Roots) == 1 && req.Roots[0].all {
 		candidates := s.catalog
@@ -126,7 +155,7 @@ func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batc
 		paths = append(paths, name)
 	}
 	e.queue = scheduler.New(paths, allowed)
-	if req.FollowImports {
+	if req.FollowImports || req.Goal != nil {
 		e.dependencies = s.dependencies(b.documents, allowed)
 	}
 	return e, nil

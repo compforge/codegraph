@@ -20,6 +20,10 @@ type Case struct {
 		Name string
 		Kind cg.NodeKind
 	}
+	Callees []struct {
+		Source string
+		Reads  []string
+	}
 	Relations              []relationSpec
 	Diagnostics            []string
 	Missed, Analysis       []string

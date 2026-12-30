@@ -94,7 +94,7 @@ type Dependency struct {
 // +spec=Follow static IR imports and caller overrides, including explicit
 // empty resolutions. Await project metadata before selecting source paths.
 // +link=component://docs/analysis.md#按静态导入补充文档
-func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, visit func(Dependency)) error {
+func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, demand ir.ImportDemand, visit func(Dependency)) error {
 	add := func(name string) { visit(Dependency{Path: name}) }
 	ready := func(dir, config string) bool { return d.ready(f.Path, dir, config, add) }
 	dir := path.Dir(f.Path)
@@ -109,6 +109,9 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, visit func(Depende
 		for i, imp := range f.Imports {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if !demand.Includes(i) {
+				continue
 			}
 			if target, ok := d.resolution.GoImportDir(imp.Path); ok && ready(target, "go.mod") {
 				d.goPackage(target, false, func(name string) { visit(Dependency{Path: name, Import: &f.Imports[i]}) })
@@ -137,7 +140,7 @@ func (d *Dependencies) Visit(ctx context.Context, f ir.Facts, visit func(Depende
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if imp.Form == ir.FormDynamic {
+		if !demand.Includes(i) || imp.Form == ir.FormDynamic {
 			continue
 		}
 		resolved, supplied := d.resolution.Import(f, imp)
