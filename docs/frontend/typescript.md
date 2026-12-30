@@ -515,6 +515,12 @@ Compiler 提供可以到达使用位置的赋值，Frontend 用 `GetTypeAtLocati
 遇到索引签名、缺失基类或中间写入时，保留不确定性。
 这条规则仅适用于读取，写入和方法调用仍需各自的证据。
 
+检查[闭包写入](../../tests/cases/testdata/typescript/properties/captured-writes/)时，Adapter 先按文件收集赋值和删除操作。
+第一次需要检查写入时，按 checker 识别的根变量建立索引。例如 `entry.kind` 和 `entry[key]` 的根都是 `entry`，
+另一个函数的同名参数有独立身份。`const copy = entry` 可能让 `copy.kind` 修改同一个对象，
+因此保留这类写入，再沿别名链核对属性路径与闭包执行位置。私有字段仍按声明检查所有可能的接收者。
+索引只服务于本次 Program，构建索引和核对候选写入都计入类型分析预算。
+
 在[互斥字段案例](../../tests/cases/testdata/typescript/properties/exclusive-fields/)中，
 `picture` 在一个分支上必选，另一个分支显式声明 `picture?: never`。
 当 checker 已选定两个分支中的一个，适配器可沿 `const text = page.text` 继续定位 `text.body` 的声明。

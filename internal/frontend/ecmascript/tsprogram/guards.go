@@ -17,7 +17,7 @@ import (
 // in another function body, outside the SDK flow graph for that reference.
 type flowChecks struct {
 	*Batch
-	writes        map[*ast.SourceFile][]*ast.Node
+	writes        map[*ast.SourceFile]*fileWrites
 	constructors  map[*ast.Node]constructorWrites
 	privateFields map[*ast.Node]bool
 }
@@ -440,7 +440,11 @@ func (b flowChecks) privateFieldType(ctx context.Context, c *checker.Checker, d 
 	if initial == nil {
 		return false, nil
 	}
-	for _, write := range b.writes[ast.GetSourceFileOfNode(d)] {
+	writes := b.writes[ast.GetSourceFileOfNode(d)]
+	if writes == nil {
+		return true, nil
+	}
+	for _, write := range writes.targets {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
@@ -533,7 +537,11 @@ func (g guardedRead) hasDeclaredField(s *ast.Symbol, actual *checker.Type) bool 
 
 func (g guardedRead) check(ctx context.Context, b flowChecks) (bool, error) {
 	body := ast.GetContainingFunction(g.read)
-	for _, write := range b.writes[ast.GetSourceFileOfNode(g.read)] {
+	writes, err := b.writesFor(ctx, g.c, g.read)
+	if err != nil {
+		return false, err
+	}
+	for write := range writes.all {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
@@ -702,11 +710,11 @@ func (g guardedRead) matches(ref, n *ast.Node) bool {
 		ref = ast.SkipParentheses(ref.Expression())
 		n = ast.SkipParentheses(base)
 	}
-	if !ast.IsIdentifier(ref) {
+	if !ast.IsIdentifier(ref) || !ast.IsIdentifier(n) {
 		return false
 	}
 	target := g.c.GetSymbolAtLocation(ref)
-	for ast.IsIdentifier(n) {
+	for n != nil {
 		s := g.c.GetSymbolAtLocation(n)
 		if s == nil {
 			return false
@@ -714,11 +722,7 @@ func (g guardedRead) matches(ref, n *ast.Node) bool {
 		if s == target {
 			return true
 		}
-		d := s.ValueDeclaration()
-		if d == nil || !ast.IsVariableDeclaration(d) || !ast.IsVarConst(d) || d.Initializer() == nil || d.End() >= n.End() {
-			return false
-		}
-		n = ast.SkipParentheses(d.Initializer())
+		n = constAlias(s, n)
 	}
 	return false
 }

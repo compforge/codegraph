@@ -39,7 +39,11 @@ func (b flowChecks) indexUpdate(ctx context.Context, c *checker.Checker, read *a
 	if !uses(index) && !(ast.IsBinaryExpression(index) && (uses(index.AsBinaryExpression().Left) || uses(index.AsBinaryExpression().Right))) {
 		return nil
 	}
-	for _, w := range b.writes[ast.GetSourceFileOfNode(read)] {
+	writes, err := b.writesFor(ctx, c, update.Left)
+	if err != nil {
+		return err
+	}
+	for w := range writes.all {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

@@ -170,7 +170,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 	projected := map[pkg.MemberSite]*ast.Node{}
 	flow := flowChecks{
 		Batch:         batch,
-		writes:        map[*ast.SourceFile][]*ast.Node{},
+		writes:        map[*ast.SourceFile]*fileWrites{},
 		constructors:  map[*ast.Node]constructorWrites{},
 		privateFields: map[*ast.Node]bool{},
 	}
@@ -195,6 +195,8 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			typ        *checker.Type
 			optional   bool
 		}
+		writes := &fileWrites{}
+		flow.writes[sf] = writes
 		var checked []checkedSite
 		unmatched := map[pkg.MemberSite]bool{}
 		var visit func(*ast.Node) bool
@@ -217,7 +219,7 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			}
 			if (ast.IsIdentifier(n) || ast.IsAccessExpression(n)) && ast.IsAssignmentTarget(n) ||
 				ast.IsAccessExpression(n) && ast.IsDeleteExpression(ast.WalkUpParenthesizedExpressions(n.Parent)) {
-				flow.writes[sf] = append(flow.writes[sf], n)
+				writes.targets = append(writes.targets, n)
 			}
 			if ast.IsMethodDeclaration(n) && ast.IsClassDeclaration(n.Parent) {
 				checkContracts(ctx, c, sf, path, n, wanted, out)
@@ -323,10 +325,10 @@ func (p Project) Receivers(ctx context.Context, project pkg.ReceiverProject, sit
 			}
 			if unmatched[match.site] {
 				x := externalSource{Checker: c, flowChecks: flow, seen: map[*ast.Node]bool{}}
-				if x.external(match.recv, false) {
+				if x.external(ctx, match.recv, false) {
 					call := match.name.Parent.Parent
 					out[match.site] = pkg.ReceiverType{MemberOrigin: pkg.OriginExternal, Method: ast.IsCallExpression(call) && call.Expression() == match.name.Parent}
-				} else if local := x.extension(match.recv); local != nil {
+				} else if local := x.extension(ctx, match.recv); local != nil {
 					if sym := c.GetPropertyOfType(local, match.site.Name); sym != nil && sym.Flags()&ast.SymbolFlagsOptional == 0 {
 						if proof, ok := sourceMember(c, local, match.recv, c.GetRootSymbols(sym)); ok {
 							out[match.site] = proof
