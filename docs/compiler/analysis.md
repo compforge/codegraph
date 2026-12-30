@@ -907,7 +907,7 @@ type Ready = Pending<B>
 可选字段或不完整的字面量集合无法提供这项证明。
 
 分配条件类型时，`(A | B) & (C | D)` 逐因子组合，每轮先排除矛盾分支并去重。
-共享层用 `TypeSteps` 限制成员查询与结果写入。[预算测试](../../analysis_level_test.go)验证耗尽时不会发布部分结果。
+共享层用 `TypeSteps` 限制成员查询与结果写入。[预算测试](../../internal/engine/analysis_level_test.go)验证耗尽时不会发布部分结果。
 
 ### 联合类型筛选
 

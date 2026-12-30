@@ -95,7 +95,7 @@ export async function run() {
 | 加入同包的 `work.go`，其中定义了 `Work` | 精确绑定到该声明（`Exact`） |
 | 再加入同包的 `other.go`，也定义了 `Work` | 两个声明都成为候选（`Constrained`），撤销原先的唯一性判断 |
 
-[补料测试](../../references_test.go)验证调用位置的身份保持稳定，旧图仍可查询。每次构建可以复用未变文件的 Facts，
+[补料测试](../../internal/engine/references_test.go)验证调用位置的身份保持稳定，旧图仍可查询。每次构建可以复用未变文件的 Facts，
 但要按本轮材料和解析上下文重新绑定。增加材料也可能使某条边消失，例如 Python 的
 [包边界变化](../../tests/semantics/python_import_paths_test.go)会改变导入目标。
 

@@ -1,10 +1,10 @@
-# Engine · 一次构建的生命周期
+# Engine · 分析请求与分批发布
 
 CodeGraph 的目标是构建有源码依据的 **Symbol Graph**，并将符号依赖聚合到 [Document Graph 和 Directory Graph](backend/graph.md)。
 当前主要采用编译器的方式理解源码。通过名称绑定、类型推导和调用解析，确定图中的符号及其关系。
 
-调用方提交同一快照的 Document 和 Component。根包负责串起各阶段，决定何时交付产物。
-[Batch](../batch.go) 持有可以继续补充的材料，[Engine](../engine.go) 只处理一次获准参与构建的快照。
+调用方通过[根包](../analysis.go)提交同一快照的 Document 和 Component。
+[Engine](../internal/engine) 管理请求、材料和发布时机。[Scheduler](../internal/scheduler) 决定下一步读取哪些文档。
 [Pipeline](compiler/pipeline.md) 决定这次编译运行哪些 Pass 及其先后顺序。
 
 ```text
@@ -21,10 +21,15 @@ Document → Frontend → ir.Facts
 
 ## 会话与单次分析
 
-[Session](../session.go) 在一次快照上复用路径索引、组件解析上下文和有界提取缓存。
+[Session](../internal/engine/session.go) 在一次快照上复用路径索引、组件解析上下文和有界提取缓存。
 [分析请求](analysis.md#同一快照上的多次请求)确定这一轮允许读取的材料和分析深度。
 每轮单独创建 Batch，沿用相同的提取、编译和发布流程。上一轮绑定和已发布图都不参与下一轮求解。
-Session 串行处理请求，Release 等待正在进行的分析结束并放开引用。调用方仍可使用已经取得的图。
+Session 串行处理请求。等待期间可以取消自己的请求，Release 等待正在进行的分析结束并放开引用。调用方仍可使用已经取得的图。
+
+[Batch](../internal/engine/batch.go) 持有同一快照已接纳的材料。显式提交给 `Analyze` 的文档组成一批，提取完即可求解。
+Session 由调度器逐批扩充工作集。两种入口和可继续补料的 Batch 都通过 [Batch.evaluate](../internal/engine/compilation.go)
+在当前材料上编译并生成一份候选图。成功后，Batch 可以替换 Result，Session 可以提交调度进度并通知调用方。
+取消或失败时，调用方仍能使用上一次已发布的图。空输入直接返回初始图。
 
 ## 按分析请求调度文档
 
@@ -41,7 +46,7 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 
 [Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
 [Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先校验请求。`analysis.DocumentRoot` 按调用方给出的顺序去重，
-`analysis.AllDocuments()` 按路径排序。[Evaluator](../evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
+`analysis.AllDocuments()` 按路径排序。[Evaluator](../internal/engine/evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
 [Schedule](../internal/scheduler/schedule.go) 为一次请求决定下一个动作。显式根按指定顺序读取，声明查询优先发布目标。
 队列按已发布文档数逐批扩大容量，并受剩余预算限制。空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
 Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交给 Backend 发布。调度器只消费路径、候选证据和编译反馈。
@@ -61,8 +66,8 @@ Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交�
 [Filter 和 Score](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)，
 把读取资格和优先级分开。
 
-[Evaluator](../evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
-[候选发现](../discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
+[Evaluator](../internal/engine/evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
+[候选发现](../internal/engine/discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
 调度包只保留排序需要的证据。每次发布成功后，Evaluator 调用 `Commit` 推进覆盖范围，
 [评分规则](../internal/scheduler/score.go)根据本轮诊断调整剩余顺序。
 
@@ -102,7 +107,7 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 
 [`analysis.CallersAt`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。冷查询交替扫描和求解，尽早发布已确认的调用边。
 
-1. [Engine](../callers.go) 按快照、组件、文档范围和目标语言列出候选路径。发布声明文件后，先读齐配置，再按路径扫描源码。
+1. [Engine](../internal/engine/callers.go) 按快照、组件、文档范围和目标语言列出候选路径。发布声明文件后，先读齐配置，再按路径扫描源码。
    扫描暂停时保留下一条路径的位置，求解期间仍可按正向依赖补充文档。
 2. [Frontend](../internal/frontend/references.go) 记录名称出现在哪些文件、哪些文件导入了某个模块。
    每次查询从目标声明出发，沿反向导入追踪调用候选。新导入一旦接通先前扫描过的模块，就沿已有边继续追踪，直到没有新模块可达。
@@ -166,4 +171,4 @@ Compiler 可以在这些输入就绪后，按需调用 Frontend 提供的成员�
 
 取消、超出预算或扩展返回错误时终止本轮，Batch 保留前一次成功发布的图。
 单个位置证据不足时按[报告契约](analysis.md#分析备注)记录局部缺口，其他位置继续分析。
-[生命周期测试](../semantic_checkpoint_test.go)检查 O0、恢复和重复发布不会调用成员查询。
+[生命周期测试](../internal/engine/semantic_checkpoint_test.go)检查 O0、恢复和重复发布不会调用成员查询。

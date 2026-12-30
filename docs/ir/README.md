@@ -129,7 +129,7 @@ Go 同包声明遮蔽预声明名时，只在本轮文件表中补入对应引�
 
 ## 跨进程复用
 
-需要在另一个进程中发布同一份分析结果时，用 [`Compile`](../../semantic_ir.go) 接收与 `Analyze` 相同的快照、文档和选项。
+需要在另一个进程中发布同一份分析结果时，用 [`Compile`](../../internal/engine/semantic_ir.go) 接收与 `Analyze` 相同的快照、文档和选项。
 两者共享文档校验和提取流程。解析失败保留诊断，不占用已接纳的文件数和源码总字节预算。
 空批次沿用初始空图的报告，分析级别为空。`Compile` 在分析、依赖投影和诊断收集完成后返回只读的 `*SemanticIR`。普通 `Analyze` 直接进入
 [Selection 和 Emission](../backend/README.md)，无需编码。
@@ -172,7 +172,7 @@ func publish(ctx context.Context, r io.Reader) (*codegraph.Graph, error) {
 
 ## 恢复依赖分析
 
-[`WriteSemanticCheckpoint`](../../semantic_checkpoint.go) 在[调用解析](../compiler/pipeline.md#调用解析的证据)前保存检查点。
+[`WriteSemanticCheckpoint`](../../internal/engine/semantic_checkpoint.go) 在[调用解析](../compiler/pipeline.md#调用解析的证据)前保存检查点。
 例如 `Run(Work)` 的名称绑定已经指向声明，`Run` 中的 `f()` 仍没有调用目标。恢复后先解析 `Run`，
 再沿形参位置连接实参 `Work`，最后为 `f()` 生成指向 `Work` 的调用证明，证据位置保留在注入点。
 
@@ -222,8 +222,8 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 
 读取端在进入共享 Pass 前核对文档、原始序号、来源、所属声明、目标和证据，拒绝阶段不符或表项损坏的输入。
 直接构建在内存中交付这些事实。恢复时不读工作区，无需语言 SDK、适配器实例、词法表或类型推导缓存。
-两条路径按相同顺序追加使用和诊断，保持 `GapID` 与使用位置的对应关系。见[阶段测试](../../semantic_checkpoint_test.go)
-和[跨进程对照](../../semantic_ir_test.go)。
+两条路径按相同顺序追加使用和诊断，保持 `GapID` 与使用位置的对应关系。见[阶段测试](../../internal/engine/semantic_checkpoint_test.go)
+和[跨进程对照](../../internal/engine/semantic_ir_test.go)。
 
 ## 声明与符号身份
 

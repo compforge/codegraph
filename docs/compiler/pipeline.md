@@ -105,7 +105,7 @@ JS / TS / TSX 在引用绑定前将 [checker 给出的成员声明](../frontend/
 Python 先求出所需的接收者类型，再批量选择成员。读取和调用继续按各自的规则校验目标。
 
 [阶段测试](../../internal/compiler/pipeline/demand_test.go)检查独立读取、嵌套选择和混合候选。
-[预算测试](../../analysis_level_test.go)对同一份输入验证提前停止与硬预算的区别。
+[预算测试](../../internal/engine/analysis_level_test.go)对同一份输入验证提前停止与硬预算的区别。
 接入新语言或新的成员解析规则时，先检查该规则可能产生的全部端点是否都受索引覆盖。
 若规则可以把一个键映射到其他名称的声明，应保留查找直到具备相应的排除依据。
 
@@ -179,7 +179,7 @@ def poll(c):
 `PropertyReferences` 的每个分支都要指向源码声明或对象字面量的键。`Selections` 可以保留已知为空的结果来阻止按名称猜测。
 只有验证了到达使用点的操作数并取得结果，才能标记 `ProjectedOperand`。例如，能跳转到方法声明仍不足以确定该方法被覆盖后的调用目标。
 
-需要定位一条丢失的调用边时，可以给本次编译打开[调试选项](../../compiler_debug.go)。
+需要定位一条丢失的调用边时，可以给本次编译打开[调试选项](../../internal/engine/compiler_debug.go)。
 
 ```go
 debugCtx := codegraph.WithCompilerDebug(ctx, codegraph.CompilerDebug{
@@ -350,7 +350,7 @@ Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver]
 
 例如 `import {load} from "vendor"` 后调用 `load()`。若清单证明目标在仓外，
 [候选筛选](../../internal/ir/candidates.go)可以跳过仓内查找，名称也就可能没有 `ReferenceBinding`。
-但调用和名称引用仍各有一个使用位置。[构建前的计数](../../engine.go)用于限制查找工作量，
+但调用和名称引用仍各有一个使用位置。[构建前的计数](../../internal/engine/compilation.go)用于限制查找工作量，
 此后[导入绑定](../../internal/compiler/analysis/module/declaration_environment.go)还可能补入转导出的外部声明，成员选择和分派也可能提供新的目标。
 
 全部编译单元完成调用准备后，[Pipeline](../../internal/compiler/pipeline/passes.go) 将 `extension.Pipeline.DiscoveryRules` 按值交给各文档。

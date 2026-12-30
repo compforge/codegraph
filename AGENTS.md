@@ -25,7 +25,8 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 
 | 设计文档 | 代码目录 | 主要职责 |
 |---|---|---|
-| [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 定义快照、范围、请求、查询目标、分析级别和报告。根包 Session 执行请求并发布 Graph |
+| [Analysis API](docs/analysis.md#analysis-api) | [pkg/analysis](pkg/analysis) | 定义快照、范围、请求、查询目标、分析级别和报告 |
+| [Engine](docs/engine.md) | [engine/](internal/engine) | 管理 Session 和 Batch，按调度结果提取材料、组织编译、发布只读图 |
 | [Scheduler](docs/engine.md#按分析请求调度文档) | [scheduler/](internal/scheduler) | 按分析目标组织探索、过滤和排序候选，决定下一批 Document 与完成条件。语言规则由 Frontend 提供，读取和发布由 Engine 负责 |
 | [Frontend](docs/frontend/README.md) | [frontend/](internal/frontend) | 识别材料、解析源码并提取脱离语法树的单文件 Facts |
 | [语言适配器](docs/frontend/README.md#语言接入) | [适配契约](internal/frontend/adapters/adapter.go) · [注册表](internal/frontend/registry.go) | 登记各语言的提取、组织和分析规则。多语言共享的类型运算放在 [types/](internal/compiler/analysis/types)，例如[泛型实例化](docs/compiler/analysis.md#泛型实例化) |
@@ -35,7 +36,7 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 | [Semantic Analysis](docs/compiler/analysis.md) | [analysis/](internal/compiler/analysis) | 名称绑定、控制流、数据流、类型运算与依赖分析。相互依赖的事实由 [fixpoint/](internal/compiler/analysis/fixpoint) 求解 |
 | [Backend](docs/backend/README.md) | [backend/](internal/backend) | 通过 `ir.View` [按源码位置查询使用记录](docs/backend/README.md#按源码位置查询)，或选择实体并生成公共图的节点、关系与证据 |
 
-根包通过 [Frontend](internal/frontend) 识别材料、接收组件配置和准备编译单元。各语言在 Frontend 内部调用 SDK 并登记规则。
+Engine 通过 [Frontend](internal/frontend) 识别材料、接收组件配置和准备编译单元。各语言在 Frontend 内部调用 SDK 并登记规则。
 [Compiler](internal/compiler) 的 Pass 契约和 Pipeline 调度分开维护。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果，并将符号依赖聚合到 [Document Graph 和 Directory Graph](docs/backend/graph.md)。
 [发布图](internal/backend/graph)接管 Emission 生成的节点、关系和物理归属表，负责三层依赖索引、Namespace 与查询。
 根包通过类型别名提供 `codegraph.Graph`，Engine 使用图的查询和统计结果，避免读取或复制底层表。
@@ -63,7 +64,7 @@ Semantic IR（ir.Result）
 
 | 产物 | 回答的问题 | 生命周期 |
 |---|---|---|
-| [Facts](facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
+| [Facts](internal/engine/facts.go) | 这一份文件写了什么，名称出现在哪个作用域 | 脱离语法树，可在补料或切换分析目标时复用 |
 | [Semantic IR](internal/ir/graph.go) | 在这批材料和解析上下文中，每个名称、表达式和调用能绑定到谁 | 按快照生成，可保存、加载和重复发布 |
 | [Graph](docs/backend/graph.md) | 消费者能查询哪些声明、源码位置、依赖及证据 | 一次成功发布的只读结果，后续构建不改变它 |
 
@@ -71,9 +72,9 @@ Semantic IR（ir.Result）
 源码导航可以另外保留 `CallSite`。能定位到文件的导入还可直接支撑 Document 依赖。
 [三层图](docs/backend/graph.md#直接关系如何形成)按发布的证据建立索引，查询无需读取编译器状态。
 
-[Session](session.go) 按[请求](pkg/analysis/request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
-[Extractor](extractor.go) 逐份处理 Document。[Batch](batch.go) 持有同一快照接纳的材料。
-[一次构建](engine.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `AnalysisScope`。
+[Session](internal/engine/session.go) 按[请求](pkg/analysis/request.go)从固定快照读取材料。请求之间可以复用原始 Facts，每轮独立绑定和发布。
+[Extractor](internal/engine/extractor.go) 逐份处理 Document。[Batch](internal/engine/batch.go) 持有同一快照接纳的材料。
+[每批编译](internal/engine/compilation.go)根据分析级别制定计划，把 Facts、清单和调用方的解析上下文组织为 `AnalysisScope`。
 [Frontend](internal/frontend/scope.go) 按编译单元准备[外部依赖](docs/analysis.md#仓内目标与外部依赖)的判定环境。
 [extension.Input](internal/extension/pipeline.go) 将准备好的快照、分析计划和有序单元交给 Compiler。
 预算计数和分析读取同一份快照。Pipeline 只调度单元声明的步骤和共享分析，无需查询语言注册表。
@@ -133,7 +134,7 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
   预算超限返回错误。发布节点的裁剪不能代替分析计划，降低分析级别也不能补足缺失材料。
 - **明确身份的有效范围。** [pkg/identity](pkg/identity) 约定可比较的 Key 与可复现的 ID。身份字段由各层定义，见[结构化身份与图 ID](docs/resource.md#结构化身份与图-id)。
 - **按消费范围管理工作数据。** [pkg/resource](pkg/resource) 约定按需分析与释放。实现时明确最后一个借用者和结果归属，见[计算与释放契约](docs/resource.md#计算与释放契约)。
-- **保持公共模型独立。** 公共值和 Kind 定义在 [pkg](pkg)，根包组合生命周期，`internal` 不依赖根包。
+- **保持公共模型独立。** 公共值和 Kind 定义在 [pkg](pkg)，根包提供 SDK，Engine 管理执行过程，`internal` 不依赖根包。
   中间 Kind 在发布前映射到公共词表。AST 与引擎对象留在实现内部。消费者从 Node 和 Relation 读取事实。
 - **区分身份和组织。** [`located_in`](docs/backend/kinds.md#物理归属) 表达直接物理归属。 `declares`、`encloses`、`contains` 分别表达源码贡献、词法嵌套和成员归属。
   Scope 与 Binding 决定可见性。导入导出形式由适配器按语法记录，名称与形式分别传递。Directory 表达路径，Namespace 遵循语言规则。材料用可叠加的 Tags 分类，祖先标签不复制。
@@ -147,7 +148,7 @@ SDK 没有提供跨调用值流或仓库依赖图，通常属于其职责边界�
    用 `make test-cases CASE=go/calls` 等命令运行相关案例。在 `internal` 验证中间事实与阶段顺序，
    在 [tests/semantics](tests/semantics) 补充源码位置、多次构建、补料或预算控制等公共 API 断言。
    语言能力变化同步更新注册声明与契约测试，区分 grammar、声明提取和引用绑定。
-2. 根包验证公共模型、补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
+2. 根包验证公共 API、请求取消和分析结果一致性。Engine 验证补料、预算、失败原子性和查询。改动依赖分析时，分别核对 Symbol 目标、文件对、目录对和原始证据。
 3. 工具链和依赖以 [go.mod](go.mod) 为准。常规检查运行 `make lint test build`，含 race。
    真实仓库评测运行 `make eval`。[独立验证模块](tests/verifier)共用语言参照和评分逻辑。用 `make test-case-oracles CASE=go/calls` 核对[启用独立参照的案例](docs/verifier/cases.md#固定语义场景)。
 4. 代码改动在同一提交更新 [VERSION](VERSION)。专题契约放在对应的 `docs/` 文档，保留源码 marker 引用的章节锚点。

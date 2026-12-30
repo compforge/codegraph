@@ -121,7 +121,7 @@ Document 层可以分别回答三个问题。
 只有模块解析明确给出目标文件时才投影导入依赖。Python 包可以指向 `__init__.py`，
 Go 导入只能定位到 Package 时保留包关系，即使快照里恰好只有一个包文件也不据此推断文件依赖。
 导入遇到 gitlink 时依赖止于该材料。外部模块、缺失目标和同文件导入不产生跨文件边。
-[投影测试](../../document_dependencies_test.go)核对两种发布范围的边、证据及局部补料结果。
+[投影测试](../../internal/engine/document_dependencies_test.go)核对两种发布范围的边、证据及局部补料结果。
 
 ## 原生关系和聚合关系
 
