@@ -1,0 +1,15 @@
+description = "Resolve a callback from an actual argument and keep an unobserved callback dynamic"
+analysis = ["dynamic_call"]
+
+[[relations]]
+source = "app.ts#invoke"
+kind = "calls"
+expression = "fn()"
+targets = ["app.ts#save"]
+basis = "callable_argument"
+
+[[relations]]
+source = "app.ts#open"
+kind = "calls"
+expression = "cb()"
+targets = []

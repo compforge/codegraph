@@ -73,7 +73,7 @@ func TestModuleCallCheckpoint(t *testing.T) {
 				t.Fatalf("%s: retained adapter state", path)
 			}
 			for _, s := range r.Calls[path] {
-				if len(s.Targets) > 0 || s.Gap != "" {
+				if len(s.Targets) > 0 || s.Unbound != ir.UncheckedCallee {
 					t.Fatalf("%s: resolved at checkpoint: %+v", path, s)
 				}
 			}

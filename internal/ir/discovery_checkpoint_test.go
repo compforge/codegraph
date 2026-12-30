@@ -136,7 +136,7 @@ func TestCheckpointCallPlan(t *testing.T) {
 			}
 		})
 	}
-	for _, site := range []CallSite{{Gap: "unresolved_call"}, {Targets: []UseBinding{{Roles: RoleCall}}}} {
+	for _, site := range []CallSite{{Unbound: UnknownCallee}, {Targets: []UseBinding{{Roles: RoleCall}}}} {
 		g.Calls["types.ts"] = []CallSite{site}
 		var buf bytes.Buffer
 		if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&buf)); err == nil {

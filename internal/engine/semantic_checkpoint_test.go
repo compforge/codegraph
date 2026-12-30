@@ -255,7 +255,7 @@ export function run(s:string) {
 			t.Fatal("invalid call resolution inputs")
 		}
 		for _, site := range g.Calls[main] {
-			if site.Gap != "" || len(site.Targets) != 0 {
+			if site.Unbound != ir.UncheckedCallee || len(site.Targets) != 0 {
 				t.Fatal("premature call resolution", site)
 			}
 		}
@@ -320,7 +320,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 			t.Fatalf("%s: unexpected plans or flow work: %+v, %d/%d", level, g.Resolution.Inputs.Plans, g.FlowSteps, steps)
 		}
 		for path, sites := range g.Calls {
-			if len(sites[0].Targets) != 0 || sites[0].Gap != "" {
+			if len(sites[0].Targets) != 0 || sites[0].TargetGap() != ir.UncheckedTarget || sites[0].Level != analysis.O0 {
 				t.Fatal(path, sites)
 			}
 		}

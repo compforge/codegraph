@@ -45,7 +45,7 @@ func (r *callbackSources) dispatch(paths []string, limit int) error {
 			if err := r.ctx.Err(); err != nil {
 				return err
 			}
-			if site.Gap == "" || g.Resolution.Inputs.Checked.Applications[ir.SourceLocation{Path: path, Span: call.Span}].Disallowed {
+			if site.TargetGap() != ir.MissingTarget {
 				continue
 			}
 			expr := f.Values.Values[call.Span]
@@ -69,7 +69,6 @@ func (r *callbackSources) dispatch(paths []string, limit int) error {
 					return err
 				}
 			}
-			site.Gap = ""
 		}
 	}
 	return r.ctx.Err()

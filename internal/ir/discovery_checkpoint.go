@@ -102,7 +102,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			}
 		}
 		for i, site := range g.Calls[path] {
-			if len(site.Targets) != 0 || site.Gap != "" {
+			if len(site.Targets) != 0 || site.Unbound != UncheckedCallee || site.dispatchComplete {
 				return fmt.Errorf("%s: call %d already resolved", path, site.Ordinal)
 			}
 			c := f.Calls[site.Ordinal]
@@ -324,6 +324,7 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 			return fmt.Errorf("invalid call origin %d", c.Ordinal)
 		}
 		calls[i] = CallSite{Ordinal: c.Ordinal, Owner: c.Owner, Origin: c.Origin, Excluded: c.Excluded, Callee: g.CalleeAt(f.Path, callee)}
+		g.EvaluateCall(&calls[i])
 	}
 	if imports != len(d.CallImports) {
 		return fmt.Errorf("direct import for missing call")

@@ -40,8 +40,10 @@ const (
 type UnboundCallee uint8
 
 const (
-	UnknownCallee UnboundCallee = iota
-	DynamicCallee
+	UncheckedCallee UnboundCallee = iota
+	UnknownCallee
+	DynamicCallee    // Value flow may still supply a callable.
+	DisallowedCallee // The checker ruled out dispatch.
 	BuiltinCallee
 	PossibleBuiltin
 )

@@ -91,7 +91,7 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if site.Gap == "" || f.Values == nil {
+			if site.TargetGap() != ir.MissingTarget || f.Values == nil {
 				continue
 			}
 			expr := f.Values.Values[call.Span]
@@ -137,7 +137,6 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 					return err
 				}
 			}
-			site.Gap = ""
 		}
 	}
 	return ctx.Err()

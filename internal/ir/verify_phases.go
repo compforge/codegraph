@@ -170,7 +170,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 		}
 		for _, arg := range args {
 			f := g.Scope.Files[arg.Callee.Path]
-			if !arg.Callee.IsDeclaration() || !x.validRef(arg.Callee) || f.Values == nil || !sites[arg.Site].Invokes(arg.Callee) {
+			if !arg.Callee.IsDeclaration() || !x.validRef(arg.Callee) || f.Values == nil || sites[arg.Site] == nil || !Invokes(sites[arg.Site].Targets, arg.Callee) {
 				return fmt.Errorf("invalid argument at %v for %v", arg.Site, entry)
 			}
 			params := f.Values.ParameterSites[f.Declarations[arg.Callee.Declaration].NameSpan]

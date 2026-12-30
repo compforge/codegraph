@@ -27,7 +27,7 @@ func TestParameterInputs(t *testing.T) {
 		}
 		switch step.name {
 		case "calls":
-			if len(c.Resolution.ParameterInputs) > 0 || c.Calls["api.ts"][0].Gap != "dynamic_call" {
+			if len(c.Resolution.ParameterInputs) > 0 || c.Calls["api.ts"][0].TargetGap() != ir.MissingTarget {
 				t.Fatal("premature dispatch")
 			}
 		case "arguments":
@@ -37,7 +37,7 @@ func TestParameterInputs(t *testing.T) {
 			}
 		case "dispatch":
 			site := c.Calls["api.ts"][0]
-			if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
+			if site.TargetGap() != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
 				t.Fatalf("site: %+v", site)
 			}
 			return
@@ -90,7 +90,7 @@ func TestReturnedCallableStages(t *testing.T) {
 					continue
 				}
 				found++
-				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Basis != "callable_result" || site.Callee == nil || len(site.Callee.Targets) != 1 {
+				if site.TargetGap() != "" || len(site.Targets) != 1 || site.Targets[0].Basis != "callable_result" || site.Callee == nil || len(site.Callee.Targets) != 1 {
 					t.Fatalf("call: %+v", site)
 				}
 				proof := site.Targets[0]
@@ -137,7 +137,7 @@ func TestGoParameterInputs(t *testing.T) {
 				if syntax.Name != "copy" {
 					continue
 				}
-				if site.Gap != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
+				if site.TargetGap() != "" || len(site.Targets) != 1 || site.Targets[0].Location == nil || *site.Targets[0].Location != actual || c.Index.Nodes[site.Targets[0].Target].Name != "save" {
 					t.Fatalf("site: %+v", site)
 				}
 				return
@@ -177,12 +177,12 @@ func TestGoFieldInputs(t *testing.T) {
 				t.Fatal(at, field)
 			}
 			if step.name == "arguments" {
-				if len(site.Targets) != 0 || site.Gap != "dynamic_call" {
+				if len(site.Targets) != 0 || site.TargetGap() != ir.MissingTarget {
 					t.Fatalf("premature dispatch %+v", site)
 				}
 				continue
 			}
-			if site.Gap != "" || len(site.Targets) != 1 || c.Index.Nodes[site.Targets[0].Target].Name != "load" || site.Targets[0].Location == nil || *site.Targets[0].Location != at {
+			if site.TargetGap() != "" || len(site.Targets) != 1 || c.Index.Nodes[site.Targets[0].Target].Name != "load" || site.Targets[0].Location == nil || *site.Targets[0].Location != at {
 				t.Fatalf("targets %+v want %+v", site.Targets, at)
 			}
 			return
@@ -226,12 +226,12 @@ func TestGoCallbackEvidenceBudget(t *testing.T) {
 				}
 				calls++
 				if calls*2 > available {
-					if site.Gap == "" || len(site.Targets) != 0 {
+					if site.TargetGap() != ir.MissingTarget || len(site.Targets) != 0 {
 						t.Fatalf("partial call: %+v", site)
 					}
 					continue
 				}
-				if site.Gap != "" || len(site.Targets) != 2 {
+				if site.TargetGap() != "" || len(site.Targets) != 2 {
 					t.Fatalf("incomplete call: %+v", site)
 				}
 				for i, proof := range site.Targets {

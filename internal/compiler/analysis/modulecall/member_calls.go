@@ -72,7 +72,7 @@ func ResolveMutableMembers(ctx context.Context, g *ir.Graph, paths []string, lim
 		v := g.Scope.Files[path].Values
 		at := v.Values[m.at.Span].Input
 		if r.Changed(path, at) || r.staleResult(path, v.Values[at]) {
-			m.site.Gap = "dynamic_call"
+			g.RecordUnbound(m.site, ir.DynamicCallee)
 			continue
 		}
 		if err := g.BindCall(m.site, limit, m.proofs...); err != nil {

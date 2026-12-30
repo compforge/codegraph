@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // +case=The checker selects a member of the inferred generic result before dispatch.
@@ -530,7 +532,7 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			}
 		case "callback dispatch":
 			calls := c.Calls["api.go"]
-			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Gap == "" {
+			if len(calls[0].Targets) != 2 || len(calls[1].Targets) != 1 || len(calls[2].Targets) != 0 || calls[2].Unbound != ir.DisallowedCallee || calls[2].TargetGap() != "" {
 				t.Fatal(calls)
 			}
 			if p := calls[0].Targets[1]; p.Basis != "interface_argument" || p.Location == nil || *p.Location != injection || c.Index.Nodes[p.Target].QualifiedName != "B.Send" {
@@ -539,7 +541,16 @@ func TestGoSDKGenericArgumentEvidence(t *testing.T) {
 			if p := calls[1].Targets[0]; p.Basis != "callable_argument" || p.Confidence != ir.Speculative || c.Index.Nodes[p.Target].Name != "Run" {
 				t.Fatal(p)
 			}
-			return
+		case "discover uses":
+			for _, u := range c.Uses["api.go"] {
+				if u.Form == pkg.Calls && u.Ordinal == 2 {
+					if u.Status != pkg.StatusDynamic || u.GapID == 0 || c.Gaps[u.GapID-1].Code != "dynamic_call" {
+						t.Fatal(u, c.Gaps)
+					}
+					return
+				}
+			}
+			t.Fatal("missing rejected application")
 		}
 	}
 	t.Fatal("missing dispatch")
@@ -585,8 +596,9 @@ func Setup(){ Accept[int](&Client[int]{}); Accept[Alias](&Client[Alias]{}); Acce
 			c.Selections = nil
 			c.Bindings = nil
 		case "interface dispatch":
-			proofs := c.Calls["api.go"][0].Targets
-			if len(proofs) != 2 || proofs[1].Location == nil || *proofs[1].Location != injection || proofs[1].Confidence != ir.Speculative {
+			site := &c.Calls["api.go"][0]
+			proofs := site.Targets
+			if site.TargetGap() != "" || site.Level != graph.O2 || len(proofs) != 2 || proofs[1].Location == nil || *proofs[1].Location != injection || proofs[1].Confidence != ir.Speculative {
 				t.Fatal(proofs)
 			}
 			return

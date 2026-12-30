@@ -161,7 +161,7 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 | [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
 | [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
-| [`ir.CallSite`](../../internal/ir/calls.go) | 调用的词法绑定、目标证据、来源和诊断线索 | 依赖发现把目标交给 `Use.Bindings`，处理完同一文档内的引用和诊断后释放 |
+| [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
 | [`ir.EmitIndex`](../../internal/ir/emit_index.go) | Selection 和 Emission 共用的精简语法、源码、实体、边和导航记录 | 直接构图时保留到 Emission 结束 |
@@ -278,7 +278,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 - 调用保留原序号、所属声明、名称和计算表达式区间、语法线索、仓外准入判定与来源。类型转换会使序号跳号，另存排除数量核对完整性。
   恢复时从原绑定表重建 `BindingIndices`，按文档和区间将 [CallSite.Callee](../../internal/ir/calls.go) 指向同一份词法绑定。
 - 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入、到达定义和函数返回摘要。
-  直接目标、调用缺口、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
+  按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
 - [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，
   调用和引用只记录唯一可见的导入项及其失败原因。资源目标由恢复后的 `BindResources` 在同一批文档中查找。

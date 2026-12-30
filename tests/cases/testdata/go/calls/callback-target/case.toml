@@ -1,0 +1,15 @@
+description = "Resolve a callback from an actual argument and keep an unobserved callback dynamic"
+analysis = ["dynamic_call"]
+
+[[relations]]
+source = "app.go#invoke"
+kind = "calls"
+expression = "fn()"
+targets = ["app.go#save"]
+basis = "callable_argument"
+
+[[relations]]
+source = "app.go#Open"
+kind = "calls"
+expression = "cb()"
+targets = []

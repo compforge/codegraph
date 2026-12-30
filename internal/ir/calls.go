@@ -4,6 +4,7 @@ import (
 	"iter"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // CalleeSpan keeps a computed call distinct from calls inside its operand.
@@ -41,12 +42,14 @@ func (g *Graph) MemberCallee(path string, c Call) Selection {
 // CallSite records one application after semantic classification. The callee
 // can bind to an interface while dispatch contributes additional targets.
 type CallSite struct {
-	Ordinal, Owner int
-	Callee         *ReferenceBinding
-	Targets        []UseBinding
-	Origin         pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.
-	Gap            string
-	Excluded       bool // External admission is independent of a selected member’s fallback origin.
+	graph.ElementState
+	Ordinal, Owner   int
+	Callee           *ReferenceBinding
+	Targets          []UseBinding
+	Origin           pkg.TargetOrigin // Checked or inferred outside origin. Repository targets take priority.
+	Unbound          UnboundCallee
+	dispatchComplete bool
+	Excluded         bool // External admission is independent of a selected member’s fallback origin.
 }
 
 // CalleeAt exposes the name binding before applications are classified.
@@ -94,6 +97,7 @@ func (g *Graph) BindCall(site *CallSite, limit int, proofs ...UseBinding) error 
 		proof.Roles = RoleCall
 		site.Targets = append(site.Targets, proof)
 	}
+	g.EvaluateCall(site)
 	return nil
 }
 
@@ -137,12 +141,10 @@ func (b ArgumentBinding) Operand(g *Graph) SourceLocation {
 	return SourceLocation{Path: b.Site.Path, Span: args[b.Slot]}
 }
 
-func (s *CallSite) Invokes(target Ref) bool {
-	if s != nil {
-		for _, p := range s.Targets {
-			if p.Target == target {
-				return true
-			}
+func Invokes(targets []UseBinding, target Ref) bool {
+	for _, p := range targets {
+		if p.Target == target {
+			return true
 		}
 	}
 	return false
