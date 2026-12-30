@@ -6,6 +6,7 @@
 | 输入和目标 | 入口 |
 |---|---|
 | 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
+| 给定声明名的位置，查询它直接调用的符号 | [`CalleesAt`](#按声明查找直接调用) |
 | 已确定同一快照的全部或部分 Document | `Analyze` |
 | 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
@@ -43,7 +44,7 @@ if err != nil { return err }
 `local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
 
 - `Options.Scope` 限制整场会话可访问的路径。请求的 `SearchScope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
-- `Roots` 必填。显式根必须在范围内，去重后保留首次出现的顺序。`AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
+- 未指定 `Goal` 时必须给出 `Roots`。显式根必须在范围内，去重后保留首次出现的顺序。`AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
 - `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
 - 会话串行处理请求，只共享原始 Facts 和快照上下文。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
@@ -65,7 +66,7 @@ graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
 显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
-关闭 `FollowImports` 时只读取显式根。`AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
+未设置 `Goal` 和 `FollowImports` 时只读取显式根。`AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
 
 | 语言 | 补入的材料 |
 |---|---|
@@ -79,6 +80,29 @@ graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
 
 `AnalysisComplete` 表示已处理范围内按上述规则发现的全部路径。缺少目标、范围外的文件和反向调用方仍可能影响查询答案。
 中断时 `Pending` 只包含已发现且尚未发布的路径，尚未读取的文档还可能引出更多依赖。见[分批发布](#分批发布)。
+
+## 按声明查找直接调用
+
+[`CalleesAt`](../request.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
+例如在 [TypeScript 案例](../tests/cases/testdata/typescript/calls/callee-imports/main.ts) 中，
+`create` 和 `notify` 分别调用不同模块的函数。查询 `create` 只需读取 `main.ts` 和 `storage.ts`。
+
+```go
+graph, report, err := session.Analyze(ctx, codegraph.AnalysisRequest{
+    Goal:  codegraph.CalleesAt("main.ts", offset),
+    Level: codegraph.O1,
+})
+if err != nil { return err }
+calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
+```
+
+- 使用 O1 或 O2。目标文件自动成为第一个根，可在 `Roots` 中补充清单等材料。请求仍受快照、组件、路径和预算约束。
+  `AllDocuments()` 和 `FollowImports: true` 各自指定了不同的覆盖方式，不能与目标一起使用。
+- 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
+  每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
+- `AnalysisComplete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
+  查询同一文件的另一个声明时重新指定目标，Session 可复用提取结果。
+  [导入选择规则](engine.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
 
 ## 分批发布
 

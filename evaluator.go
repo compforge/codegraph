@@ -3,7 +3,9 @@ package codegraph
 import (
 	"context"
 	"fmt"
+	"slices"
 
+	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
@@ -15,6 +17,9 @@ type evaluator struct {
 	session      *Session
 	batch        *Batch
 	queue        *scheduler.Queue
+	goal         *AnalysisGoal
+	demand       ir.ImportDemand
+	subjectID    string
 	dependencies *frontend.Dependencies
 	published    *Graph
 	reaching     ir.ReachingCache
@@ -25,6 +30,7 @@ func (e *evaluator) report() SessionReport {
 	r.Snapshot = e.batch.snapshot
 	if e.published != nil {
 		r.AnalysisReport = e.published.Report()
+		r.SubjectID = e.subjectID
 		r.Status = AnalysisPartial
 		if e.queue.Len() == 0 {
 			r.Status = AnalysisComplete
@@ -82,7 +88,18 @@ func (e *evaluator) advance(ctx context.Context, size int) (*Graph, error) {
 	}
 	engine := e.batch.newEngine(e.batch.documents, e.batch.failures)
 	engine.reaching = e.reaching
-	return engine.analyze(ctx)
+	g, err := engine.analyze(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if e.goal != nil {
+		id, err := e.goal.subject(g, e.subjectID)
+		if err != nil {
+			return nil, err
+		}
+		e.subjectID = id
+	}
+	return g, nil
 }
 
 func (e *evaluator) stage(ctx context.Context, names []string) error {
@@ -103,6 +120,39 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 	if err := b.stageBatch(ctx, docs); err != nil {
 		return err
 	}
+	if goal := e.goal; goal != nil && slices.Contains(names, goal.path) {
+		f, ok := b.documents[goal.path]
+		if !ok {
+			return fmt.Errorf("callee root %q unavailable: %s", goal.path, b.failures[goal.path].Message)
+		}
+		demand, err := pipeline.CalleeImports(ctx, f, goal.offset)
+		if err != nil {
+			return err
+		}
+		e.demand = demand
+	}
 	b.sourceBytes = total
 	return nil
+}
+
+// The published graph owns symbol identity, including publication policy.
+func (goal *AnalysisGoal) subject(g *Graph, previous string) (string, error) {
+	if _, ok := g.nodes[previous]; ok {
+		return previous, nil
+	}
+	var id string
+	for _, n := range g.nodes {
+		loc := n.NameLocation
+		if !n.IsSymbol() || loc == nil || loc.Path != goal.path || goal.offset < loc.StartByte || goal.offset >= loc.EndByte {
+			continue
+		}
+		if id != "" {
+			return "", fmt.Errorf("ambiguous published declaration at %s byte %d", goal.path, goal.offset)
+		}
+		id = n.ID
+	}
+	if id == "" {
+		return "", fmt.Errorf("callable at %s byte %d was not published", goal.path, goal.offset)
+	}
+	return id, nil
 }

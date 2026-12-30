@@ -19,6 +19,12 @@ const (
 	FormDynamic    = "dynamic"
 )
 
+// ImportDemand selects original import ordinals for document discovery.
+// A nil demand keeps all imports when proof is unavailable.
+type ImportDemand []bool
+
+func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal] }
+
 // ModuleBinding contains source spelling only. BoundImport belongs to a single compilation.
 type ModuleBinding struct {
 	Specifier, ImportedName, LocalName, ExportedName, Form string

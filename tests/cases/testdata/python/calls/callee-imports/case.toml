@@ -1,0 +1,22 @@
+description = "Only follow the import used by the selected function, using lexical ownership"
+diagnostics = []
+
+[[relations]]
+source = "main.py#create"
+kind = "calls"
+expression = "save()"
+targets = ["storage.py#save"]
+
+[[relations]]
+source = "main.py#notify"
+kind = "calls"
+expression = "send()"
+targets = ["network.py#send"]
+
+[[callees]]
+source = "main.py#create"
+reads = ["main.py", "storage.py"]
+
+[[callees]]
+source = "main.py#notify"
+reads = ["main.py", "network.py"]
