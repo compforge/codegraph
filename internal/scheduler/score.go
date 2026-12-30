@@ -3,8 +3,6 @@ package scheduler
 import (
 	"cmp"
 	"slices"
-
-	"github.com/compforge/codegraph/pkg"
 )
 
 // Site identifies one import occurrence across discovery and compilation.
@@ -13,8 +11,12 @@ type Site struct {
 	Start int
 }
 
+// MissingImports is borrowed during Commit. Only matching candidate sites
+// can affect order. Feedback cannot introduce new paths.
+type MissingImports map[Site]bool
+
 type candidate struct {
-	imports                    map[Site]bool
+	imports                    map[Site]bool // true when missing at the latest commit
 	manifest, local, dependent bool
 	score                      int
 }
@@ -23,20 +25,14 @@ type candidate struct {
 // +spec=Only the unreserved dependency suffix may be reordered. A score
 // changes latency, never membership or the completion condition.
 // +link=component://docs/engine.md#根据导入事实调度
-func (q *queue) rank(diagnostics []pkg.Diagnostic) {
+func (q *queue) rank() {
 	names := q.pending[max(q.roots, q.staged):]
 	if len(names) < 2 {
 		return
 	}
-	gaps := make(map[Site]bool)
-	for _, d := range diagnostics {
-		if d.Code == "unresolved_import" {
-			gaps[Site{d.Location.Path, d.Location.StartByte}] = true
-		}
-	}
 	for _, name := range names {
 		c := q.candidates[name]
-		c.score = c.priority(gaps)
+		c.score = c.priority()
 	}
 	slices.SortFunc(names, func(a, b string) int {
 		x, y := q.candidates[a], q.candidates[b]
@@ -50,15 +46,15 @@ func (q *queue) rank(diagnostics []pkg.Diagnostic) {
 	})
 }
 
-func (c *candidate) priority(gaps map[Site]bool) int {
+func (c *candidate) priority() int {
 	// Each distinct site contributes once, with an extra vote for a
 	// compiler-confirmed gap. Locality breaks ties between equal totals.
 	votes := len(c.imports)
 	if c.dependent {
 		votes++
 	}
-	for site := range c.imports {
-		if gaps[site] {
+	for _, missing := range c.imports {
+		if missing {
 			votes++
 		}
 	}

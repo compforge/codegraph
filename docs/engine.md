@@ -71,8 +71,15 @@ Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交�
 
 [Evaluator](../internal/engine/evaluator.go) 通过 `Schedule.Wave` 从[候选队列](../internal/scheduler/queue.go) 取得下一组路径，读取材料并提取事实。
 [候选发现](../internal/engine/discovery.go)把 Frontend 提出的路径、导入位置、清单标记和组件归属转换为 `scheduler.Proposal`。
-调度包只保留排序需要的证据。每次发布成功后，Evaluator 调用 `Commit` 推进覆盖范围，
-[评分规则](../internal/scheduler/score.go)根据本轮诊断调整剩余顺序。
+Semantic Graph 记录各阶段已确认的语义事实和仍然缺失的证据。Engine 根据消费者的任务交付所需的那部分状态。
+例如 [模块解析](../internal/ir/resolution.go) 区分已解析的目标、外部依赖、动态路径和当前材料中缺少目标的静态导入。
+命中 Gitlink 时已到达仓库边界。模块存在但某个导出名无法绑定，属于单独的名称绑定问题。
+
+[Engine](../internal/engine/compilation.go) 从本轮 IR 提取缺少静态模块目标的导入位置。
+[Backend](../internal/backend/emission/diagnostics.go) 将相同事实转换成面向调用方的诊断和分析备注。
+发布成功且请求的起点校验通过后，Evaluator 调用 `Commit` 推进覆盖范围，
+[Scheduler](../internal/scheduler/score.go) 对每个待选导入位置更新一个标记，供后续排序和反向扫描使用。
+下一批成功发布时覆盖全部标记，已解决的缺口随之消失。编译、发布或起点校验失败时丢弃这一批反馈。
 
 | 阶段 | 依据与动作 |
 |---|---|

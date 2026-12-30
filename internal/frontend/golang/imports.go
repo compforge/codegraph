@@ -27,17 +27,17 @@ func bindImports(ctx context.Context, g *ir.Graph, paths []string, _ int) error 
 		}
 		f := x.Files[name]
 		for i, imp := range f.Imports {
-			if x.Resolution.ExternalImport(f.Path, i) {
-				continue
-			}
 			var targets []Ref
 			var links []string
 			if dir, ok := x.Resolution.GoImportDir(imp.Path); ok {
 				targets = packages[dir]
 				links = x.GitlinkPaths([]string{dir})
 			}
-			if len(targets)+len(links) == 0 {
-				g.Gaps = append(g.Gaps, Gap{Path: name, Code: "unresolved_import", Reference: imp.Path, Relation: "imports", Span: imp.Span})
+			switch status := x.Resolution.ModuleStatus(f, i, len(targets)+len(links)); status {
+			case ir.ModuleExternal:
+				continue
+			case ir.ModuleDynamic, ir.ModuleMissing:
+				g.Gaps = append(g.Gaps, Gap{Module: status, Path: name, Reference: imp.Path, Relation: "imports", Span: imp.Span})
 				continue
 			}
 			item := ir.ImportItemRef(name, i, -1)

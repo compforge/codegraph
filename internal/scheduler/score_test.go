@@ -3,8 +3,6 @@ package scheduler
 import (
 	"slices"
 	"testing"
-
-	"github.com/compforge/codegraph/pkg"
 )
 
 // +case=Revisiting an import cannot inflate its score. Compiler feedback
@@ -18,10 +16,9 @@ func TestRankByCurrentEvidence(t *testing.T) {
 	q.Propose(a)
 	q.Propose(Proposal{Path: "b", Import: Site{Path: "entry", Start: 2}, Local: true})
 	q.Propose(Proposal{Path: "z", Import: Site{Path: "entry", Start: 3}})
-	q.commit([]pkg.Diagnostic{
-		{Code: "unresolved_import", Location: pkg.Location{Path: "entry", StartByte: 3}},
-		{Code: "unresolved_import", Location: pkg.Location{Path: "other", StartByte: 1}},
-		{Code: "unresolved_call", Location: pkg.Location{Path: "entry", StartByte: 1}},
+	q.commit(MissingImports{
+		{Path: "entry", Start: 3}: true,
+		{Path: "other", Start: 1}: true,
 	})
 	if got := q.Pending(); !slices.Equal(got, []string{"other", "z", "b", "a"}) {
 		t.Fatalf("with compiler gaps = %v", got)
@@ -42,7 +39,7 @@ func TestRankReverseImports(t *testing.T) {
 	q.Propose(Proposal{Path: "z"})
 	q.Propose(Proposal{Path: "z", Dependent: true})
 	q.Propose(Proposal{Path: "config", Manifest: true})
-	q.rank(nil)
+	q.rank()
 	if got := q.Pending(); !slices.Equal(got, []string{"config", "z", "a"}) {
 		t.Fatalf("candidates=%v", got)
 	}

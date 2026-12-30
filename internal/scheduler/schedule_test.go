@@ -29,7 +29,7 @@ func TestScheduleCoverage(t *testing.T) {
 		t.Fatal("empty queue lost reverse search")
 	}
 	s.Propose(Proposal{Path: "run.ts"})
-	s.Scanned(true, nil)
+	s.Scanned(true)
 	if s.Next() != Compile || !slices.Equal(s.Wave(), []string{"run.ts"}) {
 		t.Fatal("missing caller")
 	}
@@ -71,7 +71,7 @@ func TestScheduleIncrementalSearch(t *testing.T) {
 			}
 			s.Propose(Proposal{Path: name, Dependent: true})
 		}
-		s.Scanned(i == len(batches)-1, nil)
+		s.Scanned(i == len(batches)-1)
 		if s.Next() != Compile || !slices.Equal(s.Wave(), batch) {
 			t.Fatalf("expected batch %v", batch)
 		}
@@ -116,5 +116,24 @@ func TestScheduleFinalBatch(t *testing.T) {
 		if s.Next() != tc.end || !slices.Equal(s.Pending(), paths[tc.limit:tc.count]) {
 			t.Fatalf("%+v: end=%v pending=%v", tc, s.Next(), s.Pending())
 		}
+	}
+}
+
+// +case=Compiler feedback survives reverse discovery even when a lone
+// candidate needed no sorting at commit. Rediscovery cannot erase its vote.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestScanUsesCommittedImportSites(t *testing.T) {
+	s := New(Input{Goal: analysis.Callers, Roots: []string{"entry"}, Allowed: func(string) bool { return true }, MaxDocuments: 8})
+	s.Wave()
+	z := Proposal{Path: "z", Import: Site{Path: "entry", Start: 7}}
+	s.Propose(z)
+	missing := MissingImports{z.Import: true}
+	s.Commit(missing)
+	clear(missing)
+	s.Propose(z)
+	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
+	s.Scanned(false)
+	if got := s.Pending(); !slices.Equal(got, []string{"z", "a"}) {
+		t.Fatalf("rank after scan = %v", got)
 	}
 }

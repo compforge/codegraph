@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -307,5 +308,59 @@ func TestSessionComponentPriority(t *testing.T) {
 	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
 	if err != nil || !reflect.DeepEqual(g.Nodes(), full.Nodes()) || !reflect.DeepEqual(g.Relations(), full.Relations()) {
 		t.Fatalf("component priority changed graph: %v", err)
+	}
+}
+
+// +case=Feedback marks only static specifiers without a module target.
+// Dynamic paths, known external packages and missing named exports cannot
+// promote an unrelated document. Public diagnostics still describe each gap.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestMissingImportFeedback(t *testing.T) {
+	for _, tc := range []struct {
+		path, source, missing string
+		extra                 []Document
+	}{
+		{"app.go", "package app\nimport _ \"example.org/app/missing\"\nimport _ \"os\"\n", "example.org/app/missing",
+			[]Document{{Path: "go.mod", Content: []byte("module example.org/app\n")}}},
+		{"app.py", "from .missing import run\nimport os\n", "missing.run",
+			[]Document{{Path: "pyproject.toml", Content: []byte("[project]\nname = 'app'\n")}}},
+		{"app.ts", "import './missing'; import 'node:path'; import { absent } from './lib'; function load(path:string){return import(path)}", "./missing",
+			[]Document{{Path: "package.json", Content: []byte(`{"name":"app"}`)}, {Path: "lib.ts", Content: []byte("export const present = 1")}}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			b, err := NewBatch("imports", Options{Level: analysis.O1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs := append([]Document{{Path: tc.path, Content: []byte(tc.source)}}, tc.extra...)
+			if err := b.stageBatch(t.Context(), docs); err != nil {
+				t.Fatal(err)
+			}
+			batch := scheduledBatch{missing: make(scheduler.MissingImports)}
+			g, err := b.evaluate(t.Context(), b.documents, b.failures, &batch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var static, dynamic, binding bool
+			for _, d := range g.Report().Gaps() {
+				switch d.Code {
+				case "unresolved_import":
+					if d.ImportFailure == "dynamic_specifier" {
+						dynamic = true
+						continue
+					}
+					site := scheduler.Site{Path: d.Location.Path, Start: d.Location.StartByte}
+					if !batch.missing[site] || d.Message != tc.missing {
+						t.Fatalf("diagnostic=%+v missing=%v", d, batch.missing)
+					}
+					static = true
+				case "unresolved_import_binding":
+					binding = true
+				}
+			}
+			if !static || len(batch.missing) != 1 || tc.path == "app.ts" && (!dynamic || !binding) {
+				t.Fatalf("missing=%v diagnostics=%+v", batch.missing, g.Report().Gaps())
+			}
+		})
 	}
 }

@@ -197,6 +197,10 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 	}
 	for _, g := range c.Gaps {
 		if include(g.Path) {
+			if g.Module != 0 {
+				fmt.Fprintf(w, "%s:%d module gap %q dynamic=%t\n", g.Path, g.Span.Start, g.Reference, g.Module == ir.ModuleDynamic)
+				continue
+			}
 			fmt.Fprintf(w, "%s:%d gap %q reason=%q\n", g.Path, g.Span.Start, g.Code, g.Reason)
 		}
 	}

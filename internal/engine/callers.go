@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
@@ -190,7 +189,7 @@ func (e *evaluator) indexCallers(ctx context.Context) error {
 		return err
 	}
 	complete := c.next == len(c.paths)
-	e.schedule.Scanned(complete, graph.Diagnostics(e.published))
+	e.schedule.Scanned(complete)
 	if complete {
 		if !c.cached {
 			e.session.references = &callerIndex{paths: c.paths, refs: c.index}
