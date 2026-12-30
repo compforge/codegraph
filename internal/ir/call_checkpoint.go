@@ -3,8 +3,6 @@ package ir
 import (
 	"context"
 	"fmt"
-
-	"github.com/compforge/codegraph/pkg"
 )
 
 // resolutionRecord contains operands that may cross document boundaries.
@@ -13,21 +11,16 @@ import (
 // +link=component://docs/ir/README.md#恢复依赖分析
 type resolutionRecord struct {
 	CallInputs
-	Clauses                      map[Ref][]int
 	Names                        map[SourceLocation]NameBinding
 	Callables                    map[SourceLocation]CallableBinding
 	Proofs, TypeSteps, FlowSteps int
 }
 
 func (g *Graph) resolutionRecord() resolutionRecord {
-	r := resolutionRecord{
+	return resolutionRecord{
 		CallInputs: g.Resolution.Inputs, Names: g.Resolution.Names, Callables: g.Resolution.Callables,
 		Proofs: g.proofs, TypeSteps: g.Values.Steps, FlowSteps: g.FlowSteps,
 	}
-	if g.Resolution.Hierarchy != nil {
-		r.Clauses = g.Resolution.Hierarchy.clauses
-	}
-	return r
 }
 
 func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
@@ -39,21 +32,14 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 	if err := r.CallInputs.VerifyPlans(x.Files); err != nil {
 		return err
 	}
-	for owner, ids := range r.Clauses {
-		for i, id := range ids {
-			if id < 0 || id >= len(x.Edges) || i > 0 && ids[i-1] >= id {
-				return fmt.Errorf("invalid hierarchy edge %d", id)
-			}
-			e := x.Edges[id]
-			if e.Source != owner || e.Kind != pkg.Extends && e.Kind != pkg.Implements {
-				return fmt.Errorf("invalid hierarchy clause %d", id)
-			}
-		}
+	hierarchy, err := g.typeHierarchy(ctx)
+	if err != nil {
+		return err
 	}
 	g.Resolution = CallResolution{
 		documents:         x.documentIndex,
 		Inputs:            r.CallInputs,
-		Hierarchy:         &TypeHierarchy{index: x, clauses: r.Clauses},
+		Hierarchy:         hierarchy,
 		Names:             r.Names,
 		Callables:         r.Callables,
 		FunctionSummaries: make(map[string]map[Span]FunctionSummary),

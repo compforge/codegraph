@@ -121,10 +121,9 @@ func TestCheckpointCallPlan(t *testing.T) {
 		"wrong operands": func(r *resolutionRecord) {
 			r.Plans = []CallPlan{{Operations: []CallOperation{ResolveModule, BindInterfaceArguments}, Paths: g.Scope.Names}}
 		},
-		"hierarchy": func(r *resolutionRecord) { r.Clauses = map[Ref][]int{{}: {0}} },
-		"flow":      func(r *resolutionRecord) { r.FlowSteps = 11 },
-		"types":     func(r *resolutionRecord) { r.TypeSteps = -1 },
-		"proofs":    func(r *resolutionRecord) { r.Proofs = 101 },
+		"flow":   func(r *resolutionRecord) { r.FlowSteps = 11 },
+		"types":  func(r *resolutionRecord) { r.TypeSteps = -1 },
+		"proofs": func(r *resolutionRecord) { r.Proofs = 101 },
 		"operand": func(r *resolutionRecord) {
 			r.Names = map[SourceLocation]NameBinding{{Path: "types.ts"}: {Targets: []BindingTarget{{Ref: DeclarationRef("types.ts", 3), Confidence: Exact}}}}
 		},
@@ -143,5 +142,20 @@ func TestCheckpointCallPlan(t *testing.T) {
 		if err := g.EncodeCheckpoint(t.Context(), gob.NewEncoder(&buf)); err == nil {
 			t.Fatal("saved a resolved call")
 		}
+	}
+}
+
+func TestCheckpointRejectsMissingClauseEdge(t *testing.T) {
+	g := mergedGraph(t)
+	g.Uses = make(map[string][]Use)
+	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
+	addClause(g, Edge{Source: DeclarationRef("types.ts", 0), Target: DeclarationRef("types.ts", 1), Kind: pkg.Extends, Confidence: Exact})
+	r := g.resolutionRecord()
+	if err := r.restore(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	g.Uses["types.ts"][0].Bindings[0].Target = DeclarationRef("types.ts", 0)
+	if err := r.restore(t.Context(), g); err == nil {
+		t.Fatal("accepted binding with no clause edge")
 	}
 }

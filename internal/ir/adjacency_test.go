@@ -42,16 +42,20 @@ func TestAdjacencyLifetime(t *testing.T) {
 	check()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := g.Analyze(ctx); !errors.Is(err, context.Canceled) || g.offsets != nil || g.positions != nil {
+	if err := g.Analyze(ctx); !errors.Is(err, context.Canceled) || g.out.offsets != nil || g.in.offsets != nil {
 		t.Fatal("canceled analysis", err)
 	}
+	if err := g.analyzeOutgoing(t.Context()); err != nil || g.in.offsets != nil || g.out.offsets == nil {
+		t.Fatal("outgoing index", err)
+	}
+	check()
 	for range 2 {
 		if err := g.Analyze(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		check()
-		first := &g.positions[0]
-		if err := g.Analyze(t.Context()); err != nil || first != &g.positions[0] {
+		first := &g.out.positions[0]
+		if err := g.Analyze(t.Context()); err != nil || first != &g.out.positions[0] {
 			t.Fatal("index not reused", err)
 		}
 		if err := g.Analyze(ctx); !errors.Is(err, context.Canceled) {
@@ -59,7 +63,7 @@ func TestAdjacencyLifetime(t *testing.T) {
 		}
 		g.Release()
 		g.Release()
-		if g.offsets != nil || g.positions != nil {
+		if g.out.offsets != nil || g.in.offsets != nil {
 			t.Fatal("retained index")
 		}
 		check()
@@ -69,7 +73,7 @@ func TestAdjacencyLifetime(t *testing.T) {
 func TestAdjacencyInvalidProjection(t *testing.T) {
 	for _, invalid := range []ProjectedEdge{{-1, 0, 1}, {0, 2, 1}} {
 		g := NewAdjacency(2, []ProjectedEdge{{0, 1, 0}, invalid})
-		if err := g.Analyze(t.Context()); err == nil || g.offsets != nil || g.positions != nil {
+		if err := g.Analyze(t.Context()); err == nil || g.out.offsets != nil || g.in.offsets != nil {
 			t.Fatal("published an incomplete adjacency index", invalid, err)
 		}
 	}

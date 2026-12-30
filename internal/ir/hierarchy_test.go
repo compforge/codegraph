@@ -6,28 +6,44 @@ import (
 	"testing"
 )
 
+func addClause(g *Graph, e Edge) {
+	path := e.Source.Path
+	f := g.Index.Files[path]
+	ordinal := len(f.TypeRelations)
+	e.Path = path
+	e.Span = Span{Start: ordinal, End: ordinal + 1}
+	f.TypeRelations = append(f.TypeRelations, TypeRelation{Owner: e.Source.Declaration, Kind: string(e.Kind), Span: e.Span})
+	g.Index.Files[path] = f
+	g.Index.Add(e)
+	g.Uses[path] = append(g.Uses[path], Use{UseSite: UseSite{Owner: e.Source.Declaration, Ordinal: ordinal, Form: e.Kind},
+		Bindings: []UseBinding{{Target: e.Target, Confidence: e.Confidence, Roles: RoleType, Basis: e.Basis}}})
+}
+
 func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	f := Facts{Path: "a", Declarations: []Declaration{{Name: "run", Kind: "method"}}}
-	x := NewIndex(map[string]Facts{"a": f})
 	method := DeclarationRef("a", 0)
-	a, b, c, d := SyntheticRef("a"), SyntheticRef("b"), SyntheticRef("c"), SyntheticRef("d")
-	x.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "run"}}})
-	x.Add(Edge{Source: d, Target: method, Kind: "contains", Confidence: Exact, Basis: "member"})
+	a, b, c, d := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2), DeclarationRef("types", 3)
 	// Two routes converge; the stronger one is deliberately visited second.
-	for _, e := range []Edge{
+	edges := []Edge{
 		{Source: a, Target: b, Kind: "extends", Confidence: Exact},
 		{Source: b, Target: d, Kind: "extends", Confidence: Speculative},
 		{Source: a, Target: c, Kind: "extends", Confidence: Constrained},
 		{Source: c, Target: d, Kind: "extends", Confidence: Exact},
 		{Source: d, Target: a, Kind: "extends", Confidence: Exact},
-	} {
-		x.Add(e)
 	}
-	g := &Graph{Result: Result{Index: x}}
-	if err := g.IndexHierarchy(t.Context()); err != nil {
-		t.Fatal(err)
+	build := func() *TypeHierarchy {
+		g := NewGraph(NewAnalysisScope(map[string]Facts{"a": f}), Limits{})
+		g.Index.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "run"}}})
+		g.Index.Add(Edge{Source: d, Target: method, Kind: "contains", Confidence: Exact, Basis: "member"})
+		for _, e := range edges {
+			addClause(g, e)
+		}
+		if err := g.IndexHierarchy(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return g.Resolution.Hierarchy
 	}
-	m := g.Resolution.Hierarchy
+	m := build()
 	lookup := func(roots []BindingTarget) []MethodTarget {
 		t.Helper()
 		got, err := m.Lookup(context.Background(), roots, "run", func(Ref) bool { return true }, 10)
@@ -40,7 +56,8 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 	if first[0].Confidence != Constrained {
 		t.Fatal(first)
 	}
-	m.clauses[a][0], m.clauses[a][1] = m.clauses[a][1], m.clauses[a][0]
+	edges[0], edges[2] = edges[2], edges[0]
+	m = build()
 	if got := lookup([]BindingTarget{{a, Exact}}); !reflect.DeepEqual(first, got) {
 		t.Fatal(first, got)
 	}
@@ -52,16 +69,29 @@ func TestMethodDerivationKeepsWeakestPremiseAndStrongestRoute(t *testing.T) {
 // +case=Only extends permits inherited member lookup. Contracts derived later cannot change the hierarchy.
 func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
-	class, contract, method := SyntheticRef("C"), SyntheticRef("I"), SyntheticRef("send")
+	class, contract, method := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2)
 	g.Index.RegisterEntities(Organization{Entities: []Entity{{Ref: method, Name: "send"}}})
 	g.Index.Add(Edge{Source: contract, Target: method, Kind: "contains", Confidence: Exact})
-	g.Index.Add(Edge{Source: class, Target: contract, Kind: "implements", Confidence: Exact})
+	addClause(g, Edge{Source: class, Target: contract, Kind: "implements", Confidence: Exact})
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	g.Index.Add(Edge{Source: method, Target: contract, Kind: "implements", Confidence: Constrained})
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for range g.Resolution.Hierarchy.Clauses(method) {
 		t.Fatal("derived contract became a type clause")
+	}
+	var clauses int
+	for _, e := range g.Resolution.Hierarchy.Clauses(class) {
+		if e.Target != contract {
+			t.Fatal(e)
+		}
+		clauses++
+	}
+	if clauses != 1 {
+		t.Fatal(clauses)
 	}
 	found, err := g.Resolution.Hierarchy.LookupMember(t.Context(), []BindingTarget{{class, Exact}}, "send", func(Ref) bool { return true }, 10)
 	if err != nil || len(found) != 0 {
@@ -69,17 +99,40 @@ func TestHierarchySeparatesClausesFromMethodContracts(t *testing.T) {
 	}
 }
 
+// +case=Reordered uses and repeated proofs retain one edge per source site in edge order.
+func TestHierarchyClauseOrder(t *testing.T) {
+	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
+	owner := DeclarationRef("types", 0)
+	clause := Edge{Source: owner, Target: DeclarationRef("types", 1), Kind: "extends", Confidence: Exact}
+	addClause(g, clause)
+	addClause(g, clause)
+	uses := g.Uses["types"]
+	uses[0], uses[1] = uses[1], uses[0]
+	uses[0].Bindings = append(uses[0].Bindings, uses[0].Bindings[0])
+	if err := g.IndexHierarchy(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int
+	for id := range g.Resolution.Hierarchy.Clauses(owner) {
+		ids = append(ids, id)
+	}
+	if !reflect.DeepEqual(ids, []int{0, 1}) {
+		t.Fatal(ids)
+	}
+}
+
 // +case=Only an unambiguous extends path supplies type arguments, in
 // base-to-receiver order. Budget exhaustion cannot yield a partial path.
 // +link=component://docs/compiler/analysis.md#泛型实例化
 func TestGenericBasePath(t *testing.T) {
-	child, left, right, base := SyntheticRef("child"), SyntheticRef("left"), SyntheticRef("right"), SyntheticRef("base")
+	child, left, right, base := DeclarationRef("types", 0), DeclarationRef("types", 1), DeclarationRef("types", 2), DeclarationRef("types", 3)
 	for _, tc := range []struct {
 		name   string
 		extra  []Edge
 		unique bool
 	}{
 		{"single", []Edge{{Source: child, Target: base, Kind: "implements"}}, true},
+		{"parallel", []Edge{{Source: child, Target: left, Kind: "extends"}}, false},
 		{"diamond", []Edge{{Source: child, Target: right, Kind: "extends"}, {Source: right, Target: base, Kind: "extends"}}, false},
 		{"cycle", []Edge{{Source: left, Target: child, Kind: "extends"}}, false},
 		{"unrelated base", []Edge{{Source: child, Target: right, Kind: "extends"}}, true},
@@ -88,10 +141,10 @@ func TestGenericBasePath(t *testing.T) {
 			g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
 			outer := Edge{Source: child, Target: left, Kind: "extends"}
 			inner := Edge{Source: left, Target: base, Kind: "extends"}
-			g.Index.Add(outer)
-			g.Index.Add(inner)
+			addClause(g, outer)
+			addClause(g, inner)
 			for _, edge := range tc.extra {
-				g.Index.Add(edge)
+				addClause(g, edge)
 			}
 			if err := g.IndexHierarchy(t.Context()); err != nil {
 				t.Fatal(err)
@@ -119,8 +172,8 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 	base, mid, child := DeclarationRef("a", 0), DeclarationRef("a", 1), DeclarationRef("a", 2)
 	contract, branch := DeclarationRef("a", 3), DeclarationRef("a", 4)
 	cycle := DeclarationRef("a", 5)
-	idx := NewIndex(map[string]Facts{})
-	idx.Edges = []Edge{
+	g := NewGraph(NewAnalysisScope(map[string]Facts{}), Limits{})
+	for _, e := range []Edge{
 		{Source: child, Target: mid, Kind: "extends"},
 		{Source: mid, Target: base, Kind: "extends"},
 		{Source: mid, Target: contract, Kind: "implements"},
@@ -128,10 +181,15 @@ func TestDeclarationEnvironmentHierarchy(t *testing.T) {
 		{Source: branch, Target: mid, Kind: "extends"},
 		{Source: branch, Target: contract, Kind: "extends"},
 		{Source: cycle, Target: cycle, Kind: "extends"},
+	} {
+		addClause(g, e)
 	}
-	g := &Graph{Result: Result{Index: idx}, Preparation: Preparation{DeclarationBases: map[Ref]string{base: "tool"}}}
+	g.Preparation.DeclarationBases = map[Ref]string{base: "tool"}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if g.Resolution.Hierarchy.graph.in.offsets != nil {
+		t.Fatal("retained reverse index")
 	}
 	want := map[Ref]string{base: "tool", mid: "tool", child: "tool"}
 	if !reflect.DeepEqual(g.Preparation.DeclarationBases, want) {

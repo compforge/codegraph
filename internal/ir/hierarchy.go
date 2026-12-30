@@ -2,7 +2,9 @@ package ir
 
 import (
 	"context"
+	"fmt"
 	"iter"
+	"slices"
 
 	"github.com/compforge/codegraph/pkg"
 )
@@ -14,25 +16,109 @@ func (x *Index) ContractEdge(source, target Ref, kind pkg.RelationKind, basis st
 		Evidence: []Evidence{{Basis: basis, Confidence: confidence, Location: x.Entities[target].NameLocation}}}
 }
 
-// TypeHierarchy indexes only explicit type clauses. Later method contracts
-// can also produce implements edges, but never become bases for lookup.
-// +link=component://docs/compiler/README.md
+// HeritageEdge identifies the same source clause during binding, lookup and finalization.
+func (site UseSite) HeritageEdge(path string, span Span, b UseBinding) Edge {
+	return Edge{Source: SourceRef(path, site.Owner), Target: b.Target, Kind: site.Form,
+		Path: path, Span: span, Basis: b.Basis, Confidence: b.Confidence}
+}
+
+// TypeHierarchy projects explicit clauses onto local node numbers.
+// +spec=Only a bound source clause can introduce a base. Method contracts
+// added later can have the same relation kind, including after resume.
+// +link=component://docs/ir/README.md#恢复依赖分析
 type TypeHierarchy struct {
-	index   *Index
-	clauses map[Ref][]int
+	index *Index
+	nodes map[Ref]int
+	graph Adjacency
+}
+
+func (g *Graph) clauseIDs(ctx context.Context) ([]int, error) {
+	clauses := 0
+	for _, uses := range g.Uses {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		clauses += len(uses)
+	}
+	ids := make([]int, 0, clauses)
+	next := 0
+	for path, uses := range g.Uses {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		f := g.Index.Files[path]
+		for i := range uses {
+			u := &uses[i]
+			if !u.IsHeritage() {
+				continue
+			}
+			if !u.validSyntax(&f) {
+				return nil, fmt.Errorf("%s: invalid type clause %d", path, u.Ordinal)
+			}
+			for _, b := range u.Bindings {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				// Binding normally appends a document's clauses consecutively.
+				// Verify identity even on this fast path. Reordered and shared
+				// edges still resolve through the canonical edge table.
+				edge := u.HeritageEdge(path, f.TypeRelations[u.Ordinal].Span, b)
+				if next >= len(g.Index.Edges) || g.Index.Edges[next].Key() != edge.Key() {
+					id, ok := g.Index.EdgeID(edge)
+					if !ok {
+						return nil, fmt.Errorf("%s: missing edge for type clause %d", path, u.Ordinal)
+					}
+					next = id
+				}
+				ids = append(ids, next)
+				next++
+			}
+		}
+	}
+	// Multiple proofs can refer to one edge. Keep distinct sites in edge order.
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
+}
+
+func (g *Graph) typeHierarchy(ctx context.Context) (*TypeHierarchy, error) {
+	ids, err := g.clauseIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h := &TypeHierarchy{index: g.Index}
+	if len(ids) == 0 {
+		return h, ctx.Err()
+	}
+	h.nodes = make(map[Ref]int, len(ids)+1)
+	node := func(ref Ref) int {
+		id, ok := h.nodes[ref]
+		if !ok {
+			id = len(h.nodes)
+			h.nodes[ref] = id
+		}
+		return id
+	}
+	edges := make([]ProjectedEdge, len(ids))
+	for i, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		e := &g.Index.Edges[id]
+		edges[i] = ProjectedEdge{From: node(e.Source), To: node(e.Target), EdgeID: id}
+	}
+	h.graph = Adjacency{nodes: len(h.nodes), edges: edges}
+	if err := h.graph.analyzeOutgoing(ctx); err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 func (g *Graph) IndexHierarchy(ctx context.Context) error {
-	h := &TypeHierarchy{index: g.Index, clauses: map[Ref][]int{}}
-	for i, e := range g.Index.Edges {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if e.Kind == pkg.Extends || e.Kind == pkg.Implements {
-			h.clauses[e.Source] = append(h.clauses[e.Source], i)
-		}
+	h, err := g.typeHierarchy(ctx)
+	if err != nil {
+		return err
 	}
-	if len(g.Preparation.DeclarationBases) > 0 {
+	if len(h.nodes) > 0 && len(g.Preparation.DeclarationBases) > 0 {
 		if err := h.inheritDeclarations(ctx, g.Preparation.DeclarationBases); err != nil {
 			return err
 		}
@@ -43,8 +129,12 @@ func (g *Graph) IndexHierarchy(ctx context.Context) error {
 
 func (h *TypeHierarchy) Clauses(owner Ref) iter.Seq2[int, Edge] {
 	return func(yield func(int, Edge) bool) {
-		for _, id := range h.clauses[owner] {
-			if !yield(id, h.index.Edges[id]) {
+		node, ok := h.nodes[owner]
+		if !ok {
+			return
+		}
+		for step := range h.graph.Outgoing(node) {
+			if !yield(step.EdgeID, h.index.Edges[step.EdgeID]) {
 				return
 			}
 		}
@@ -132,39 +222,54 @@ func (h *TypeHierarchy) LookupMember(ctx context.Context, roots []BindingTarget,
 func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge func(int) error) ([]Edge, error) {
 	// Track predecessors instead of enumerating paths through a diamond.
 	// A second incoming clause invalidates that step and every path using it.
-	parents := map[Ref]int{}
-	queue := []Ref{root}
+	start, ok := h.nodes[root]
+	if !ok {
+		return nil, ctx.Err()
+	}
+	parents := map[int]int{}
+	queue := []int{start}
 	for head := 0; head < len(queue); head++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for id, e := range h.Clauses(queue[head]) {
-			if e.Kind != pkg.Extends {
+		for step := range h.graph.Outgoing(queue[head]) {
+			if h.index.Edges[step.EdgeID].Kind != pkg.Extends {
 				continue
 			}
 			if err := charge(1); err != nil {
 				return nil, err
 			}
-			if e.Target == root {
+			if step.To == start {
 				return nil, nil
 			}
-			if _, seen := parents[e.Target]; seen {
-				parents[e.Target] = -1
+			if _, seen := parents[step.To]; seen {
+				parents[step.To] = -1
 				continue
 			}
-			parents[e.Target] = id
-			queue = append(queue, e.Target)
+			parents[step.To] = step.EdgeID
+			queue = append(queue, step.To)
 		}
 	}
-	var path []Edge
+	// Reuse the finished queue to size the result before copying any edges.
+	if base == root {
+		return nil, nil
+	}
+	ids := queue[:0]
 	for base != root {
-		id, ok := parents[base]
+		node, ok := h.nodes[base]
+		if !ok {
+			return nil, nil
+		}
+		id, ok := parents[node]
 		if !ok || id < 0 {
 			return nil, nil
 		}
-		e := h.index.Edges[id]
-		path = append(path, e)
-		base = e.Source
+		ids = append(ids, id)
+		base = h.index.Edges[id].Source
+	}
+	path := make([]Edge, len(ids))
+	for i, id := range ids {
+		path[i] = h.index.Edges[id]
 	}
 	return path, nil
 }
@@ -173,39 +278,43 @@ func (h *TypeHierarchy) BasePath(ctx context.Context, root, base Ref, charge fun
 // extends clauses. A local member lookup still runs before the model.
 // +link=component://docs/frontend/typescript.md#声明环境
 func (h *TypeHierarchy) inheritDeclarations(ctx context.Context, bases map[Ref]string) error {
-	children := map[Ref][]Ref{}
-	for child := range h.clauses {
+	// Only this pass needs the reverse index. Borrow the outgoing rows.
+	graph := h.graph
+	if err := graph.Analyze(ctx); err != nil {
+		return err
+	}
+	defer graph.Release()
+	// Count extends clauses, including parallel sites, but ignore implements.
+	counts := make([]int, graph.nodes)
+	for _, step := range graph.edges {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var parent Ref
-		for _, e := range h.Clauses(child) {
-			if e.Kind != pkg.Extends {
-				continue
-			}
-			if parent.IsDeclaration() {
-				parent = Ref{}
-				break
-			}
-			parent = e.Target
-		}
-		if parent.IsDeclaration() {
-			children[parent] = append(children[parent], child)
+		if h.index.Edges[step.EdgeID].Kind == pkg.Extends {
+			counts[step.From]++
 		}
 	}
-	queue := make([]Ref, 0, len(bases))
+	queue := make([]int, 0, len(bases))
 	for base := range bases {
-		queue = append(queue, base)
+		if node, ok := h.nodes[base]; ok && base.IsDeclaration() {
+			queue = append(queue, node)
+		}
 	}
 	for i := 0; i < len(queue); i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		parent := queue[i]
-		for _, child := range children[parent] {
-			if _, seen := bases[child]; !seen {
-				bases[child] = bases[parent]
-				queue = append(queue, child)
+		for step := range graph.Incoming(queue[i]) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			edge := &h.index.Edges[step.EdgeID]
+			if edge.Kind != pkg.Extends || counts[step.From] != 1 {
+				continue
+			}
+			if _, seen := bases[edge.Source]; !seen {
+				bases[edge.Source] = bases[edge.Target]
+				queue = append(queue, step.From)
 			}
 		}
 	}

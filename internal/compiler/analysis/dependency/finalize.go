@@ -119,7 +119,7 @@ func recordUse(x *ir.Index, f ir.Facts, u ir.Use, navigation bool, out map[strin
 	_, _, at := u.Syntax(f)
 	for _, b := range u.Bindings {
 		if u.IsHeritage() {
-			id, ok := x.EdgeID(heritageEdge(f.Path, at, u.UseSite, b))
+			id, ok := x.EdgeID(u.HeritageEdge(f.Path, at, b))
 			if !ok {
 				return fmt.Errorf("%s: missing %s edge for clause %d", f.Path, u.Form, u.Ordinal)
 			}
