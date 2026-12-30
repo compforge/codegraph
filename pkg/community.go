@@ -37,8 +37,8 @@ type CommunityAlgorithm interface {
 }
 
 // Leiden finds disjoint vertex communities on the weighted projection.
-// Until GoGraph supports native weighted Leiden, effective weights must
-// be proportional to integers from 1 through 256.
+// Effective weights are normalized for partitioning only. Reported weights
+// stay in the units supplied by the caller.
 type Leiden struct{}
 
 // LinkCommunities partitions links by single linkage. The endpoints of
