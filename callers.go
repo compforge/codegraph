@@ -24,6 +24,10 @@ type callerSearch struct {
 	manifests int
 	next      int
 	cached    bool
+	index     *frontend.ReferenceIndex
+	search    *frontend.ReferenceSearch
+	resolver  *frontend.Dependencies
+	extractor *Extractor
 }
 
 func (s *Session) callerSearch(ctx context.Context, root string, allowed func(string) bool) (*callerSearch, error) {
@@ -73,78 +77,124 @@ func (e *evaluator) readDocument(ctx context.Context, name string, remaining int
 	return doc, nil
 }
 
-// +spec=Publish a reverse index only after covering the entire scoped catalog.
-// An interrupted scan leaves the last graph and an explicit unindexed suffix.
-// +link=component://docs/engine.md#反向查找调用者
-func (e *evaluator) indexCallers(ctx context.Context) error {
-	search, b := e.callers, e.batch
-	q, err := newBatchQueue(b)
-	if err != nil {
-		return err
-	}
-	manifests := make(map[string]ir.Facts, search.manifests)
-	resolver := e.session.dependencies(manifests, search.allowed)
-	index := frontend.NewReferenceIndex(search.language)
-	e.scanned = make(map[string]bool)
-	for name := range b.documents {
-		e.scanned[name] = true
-	}
-	for name := range b.failures {
-		e.scanned[name] = true
-	}
-	e.scanBytes = b.sourceBytes
-	for i, name := range search.paths {
-		if err := ctx.Err(); err != nil {
+// A search borrows its index for one request. Only completed indexes enter
+// the session, so cancellation never changes coverage for later requests.
+func (e *evaluator) startSearch(ctx context.Context) error {
+	c, b := e.callers, e.batch
+	if c.cached {
+		c.index = e.session.references.refs
+	} else {
+		c.index = frontend.NewReferenceIndex(c.language)
+		var err error
+		c.extractor, err = b.newExtractor()
+		if err != nil {
 			return err
 		}
-		f, staged := b.documents[name]
-		if failure, failed := b.failures[name]; failed {
-			if failure.Code != "excluded_material" {
-				return fmt.Errorf("index %q: %s", name, failure.Message)
-			}
-			f.Path = name
-		} else if !staged {
-			doc, err := e.readDocument(ctx, name, b.opts.MaxSourceBytes)
-			if err != nil {
-				return err
-			}
-			f, err = q.extractForAnalysis(ctx, doc)
-			if err != nil {
-				return fmt.Errorf("extract caller candidate %q: %w", name, err)
-			}
+		e.scanned = make(map[string]bool)
+		for name := range b.documents {
+			e.scanned[name] = true
 		}
-		if i < search.manifests {
-			manifests[name] = f
-			if i+1 == search.manifests {
-				resolver.Configure(manifests, search.paths[:search.manifests])
-			}
+		for name := range b.failures {
+			e.scanned[name] = true
 		}
-		if err := resolver.IndexReferences(ctx, index, f); err != nil {
-			return err
-		}
-		search.next++
+		e.scanBytes = b.sourceBytes
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	e.session.references = &callerIndex{paths: search.paths, refs: index}
-	return nil
-}
-
-func (e *evaluator) proposeCallers(ctx context.Context) error {
-	index := e.session.references
-	n := e.published.nodes[e.subjectID]
-	owner := e.batch.resolution.Owner(e.schedule.Goal().Path()).Root
-	err := index.refs.Candidates(ctx, e.schedule.Goal().Path(), n.Name, func(name string, dependent bool) {
+	goal := e.schedule.Goal()
+	owner := b.resolution.Owner(goal.Path()).Root
+	search, err := c.index.Search(ctx, goal.Path(), e.published.nodes[e.subjectID].Name, func(name string, dependent bool) {
 		e.schedule.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
-			Local: owner != "" && owner == e.batch.resolution.Owner(name).Root,
+			Local: owner != "" && owner == b.resolution.Owner(name).Root,
 		})
 	})
 	if err != nil {
 		return err
 	}
-	e.schedule.FinishScan(e.published.report.Diagnostics)
-	e.callers = nil
+	c.search = search
+	if c.cached {
+		return nil
+	}
+
+	// Resolve all configuration before interpreting a single import.
+	manifests := make(map[string]ir.Facts, c.manifests)
+	c.resolver = e.session.dependencies(manifests, c.allowed)
+	for _, name := range c.paths[:c.manifests] {
+		f, err := e.indexDocument(ctx, name)
+		if err != nil {
+			return err
+		}
+		manifests[name] = f
+		c.next++
+	}
+	c.resolver.Configure(manifests, c.paths[:c.manifests])
 	return nil
+}
+
+// +spec=Yield to compilation as soon as the scheduler requests a batch.
+// Forward discovery can still fill the batch with dependencies.
+// +link=component://docs/engine.md#反向查找调用者
+func (e *evaluator) indexCallers(ctx context.Context) error {
+	c := e.callers
+	if c.search == nil {
+		if err := e.startSearch(ctx); err != nil {
+			return err
+		}
+	}
+	for c.next < len(c.paths) && e.schedule.Next() == scheduler.Scan {
+		if _, err := e.indexDocument(ctx, c.paths[c.next]); err != nil {
+			return err
+		}
+		c.next++
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	complete := c.next == len(c.paths)
+	e.schedule.Scanned(complete, e.published.report.Diagnostics)
+	if complete {
+		if !c.cached {
+			e.session.references = &callerIndex{paths: c.paths, refs: c.index}
+		}
+		e.callers = nil
+	}
+	return nil
+}
+
+// Admit only selected facts to the extraction cache. An importer discovered
+// later through a forwarding module can be re-read with snapshot validation.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, error) {
+	if err := ctx.Err(); err != nil {
+		return ir.Facts{}, err
+	}
+	b, c := e.batch, e.callers
+	f, staged := b.documents[name]
+	extracted := false
+	if failure, failed := b.failures[name]; failed {
+		if failure.Code != "excluded_material" {
+			return ir.Facts{}, fmt.Errorf("index %q: %s", name, failure.Message)
+		}
+		f.Path = name
+	} else if !staged {
+		doc, err := e.readDocument(ctx, name, b.opts.MaxSourceBytes)
+		if err != nil {
+			return ir.Facts{}, err
+		}
+		if b.parsesDocument(doc) {
+			f, err = c.extractor.extract(ctx, extractionInput{document: doc, transient: true})
+			if err != nil {
+				return ir.Facts{}, fmt.Errorf("extract caller candidate %q: %w", name, err)
+			}
+			extracted = true
+		} else {
+			f = documentFacts(doc)
+		}
+	}
+	if err := c.search.Add(ctx, c.resolver, f); err != nil {
+		return ir.Facts{}, err
+	}
+	if extracted && e.schedule.Selected(name) {
+		b.opts.ExtractionCache.put(e.session.seen[name], f)
+	}
+	return f, nil
 }

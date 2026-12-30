@@ -29,7 +29,7 @@ func TestScheduleCoverage(t *testing.T) {
 		t.Fatal("empty queue lost reverse search")
 	}
 	s.Propose(Proposal{Path: "run.ts"})
-	s.FinishScan(nil)
+	s.Scanned(true, nil)
 	if s.Next() != Compile || !slices.Equal(s.Wave(), []string{"run.ts"}) {
 		t.Fatal("missing caller")
 	}
@@ -53,5 +53,31 @@ func TestScheduleBudget(t *testing.T) {
 	}
 	if s.Next() != Exhausted || !slices.Equal(s.Pending(), paths[4:]) {
 		t.Fatalf("lost pending %v", s.Pending())
+	}
+}
+
+// +case=A caller search yields after the first candidate, then alternates
+// larger compilations with further scanning. Only the end closes coverage.
+// +link=component://docs/engine.md#反向查找调用者
+func TestScheduleIncrementalSearch(t *testing.T) {
+	s := New(analysis.Request{Goal: analysis.CallersAt("lib", 0)}, []string{"lib"}, func(string) bool { return true }, 20)
+	s.Wave()
+	s.Commit(nil)
+	batches := [][]string{{"a"}, {"b", "c"}, {"d", "e", "f", "g"}, {"h"}}
+	for i, batch := range batches {
+		for _, name := range batch {
+			if s.Next() != Scan {
+				t.Fatalf("stopped before %s", name)
+			}
+			s.Propose(Proposal{Path: name, Dependent: true})
+		}
+		s.Scanned(i == len(batches)-1, nil)
+		if s.Next() != Compile || !slices.Equal(s.Wave(), batch) {
+			t.Fatalf("expected batch %v", batch)
+		}
+		s.Commit(nil)
+	}
+	if s.Next() != Complete {
+		t.Fatal("search did not finish")
 	}
 }

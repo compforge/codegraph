@@ -22,6 +22,7 @@ type Schedule struct {
 	goal                analysis.Goal
 	size, remaining     int
 	published, scanning bool
+	scanTarget          int
 }
 
 func New(req analysis.Request, paths []string, allowed func(string) bool, limit int) *Schedule {
@@ -49,7 +50,7 @@ func (s *Schedule) Next() Action {
 	switch {
 	case !s.published:
 		return Compile
-	case s.scanning:
+	case s.scanning && s.Len() < s.scanTarget:
 		return Scan
 	case s.Len() == 0:
 		return Complete
@@ -66,13 +67,27 @@ func (s *Schedule) Wave() []string { return s.reserve(s.size) }
 
 func (s *Schedule) Commit(diagnostics []pkg.Diagnostic) {
 	n := s.commit(diagnostics)
-	s.published = true
 	s.remaining -= n
 	s.size = min(s.remaining, 2*n)
+	// Yield on the first reverse candidate, even if the initial publication
+	// also proposed forward imports. Later scans fill a geometric batch.
+	if !s.published {
+		s.scanTarget = s.Len() + 1
+	} else {
+		s.scanTarget = max(1, s.size)
+	}
+	s.published = true
 }
 
-// FinishScan closes reverse discovery after proposing all its candidates.
-func (s *Schedule) FinishScan(diagnostics []pkg.Diagnostic) {
-	s.scanning = false
+// Scanned ranks the current candidates. Only an exhaustive pass closes
+// discovery. A partial pass can yield a batch while retaining the scan.
+func (s *Schedule) Scanned(complete bool, diagnostics []pkg.Diagnostic) {
+	s.scanning = !complete
 	s.rank(diagnostics)
+}
+
+// Selected includes explicit roots and candidates waiting for compilation.
+func (s *Schedule) Selected(path string) bool {
+	_, ok := s.candidates[path]
+	return ok
 }

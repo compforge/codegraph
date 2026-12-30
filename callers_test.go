@@ -136,3 +136,90 @@ func TestSessionCallersExtraRootBudget(t *testing.T) {
 		t.Fatalf("reads=%v pending=%v unindexed=%v err=%v", src.reads, r.Pending, r.Unindexed, err)
 	}
 }
+
+// +case=A failed later scan cannot erase a confirmed call or promote a
+// partial index. A retry must still find the previously unread caller.
+// +link=component://docs/analysis.md#按声明查找调用者
+func TestSessionCallersPublishBeforeScanEnds(t *testing.T) {
+	files := map[string]string{
+		"a.ts": "export function save(){}",
+		"b.ts": "import {save} from './a'; export function run(){save()}",
+		"z.ts": "import {save} from './a'; export function more(){save()}",
+	}
+	req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Level: analysis.O1}
+	for _, tc := range []struct {
+		name  string
+		opts  Options
+		cause error
+	}{
+		{"missing", Options{}, fs.ErrNotExist},
+		{"cancel", Options{}, context.Canceled},
+		{"documents", Options{MaxDocuments: 2}, ErrBuildBudget},
+		{"bytes", Options{MaxSourceBytes: int64(len(files["a.ts"]) + len(files["b.ts"]))}, ErrBuildBudget},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, src := dependencySession(t, files, nil, tc.opts)
+			last := src.files["z.ts"]
+			if tc.name == "missing" {
+				delete(src.files, "z.ts")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var published *Graph
+			g, r, err := s.Stream(ctx, req, func(g *Graph, r analysis.Report) {
+				if len(g.RelationsTo(r.SubjectID, Calls)) == 0 {
+					return
+				}
+				if !slices.Equal(src.reads, []string{"a.ts", "b.ts"}) || r.Status != analysis.Partial || !slices.Equal(r.Unindexed, []string{"z.ts"}) {
+					t.Fatalf("premature scan reads=%v status=%s unindexed=%v", src.reads, r.Status, r.Unindexed)
+				}
+				published = g
+				if tc.name == "cancel" {
+					cancel()
+				}
+			})
+			if !errors.Is(err, tc.cause) || published == nil || g != published || r.Status != analysis.Partial || !slices.Equal(r.Unindexed, []string{"z.ts"}) || len(g.RelationsTo(r.SubjectID, Calls)) != 1 || s.references != nil {
+				t.Fatalf("reads=%v status=%s unindexed=%v err=%v", src.reads, r.Status, r.Unindexed, err)
+			}
+			if tc.name == "missing" {
+				src.files["z.ts"] = last
+				complete, report, err := s.Analyze(t.Context(), req)
+				if err != nil || report.Status != analysis.Complete || len(complete.RelationsTo(report.SubjectID, Calls)) != 2 || len(g.RelationsTo(r.SubjectID, Calls)) != 1 {
+					t.Fatalf("retry status=%s err=%v", report.Status, err)
+				}
+			}
+		})
+	}
+}
+
+// +case=Unselected scan inputs leave names and paths in the index without
+// retaining raw facts. Repeated queries reuse the completed search.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func TestSessionCallersScanCache(t *testing.T) {
+	files := map[string]string{
+		"a.ts": "export function save(){}",
+		"b.ts": "import {save} from './a'; export function run(){save()}",
+		"c.ts": "export function idle(){}",
+	}
+	cache, err := NewExtractionCache(3, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, src := dependencySession(t, files, nil, Options{ExtractionCache: cache})
+	req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
+	for i := 0; i < 2; i++ {
+		src.reads = nil
+		g, r, err := s.Analyze(t.Context(), req)
+		if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, Calls)) != 1 || len(r.Unindexed) != 0 {
+			t.Fatalf("query %d status=%s err=%v", i, r.Status, err)
+		}
+		if (i == 0 && len(src.reads) != 3) || (i == 1 && len(src.reads) != 0) {
+			t.Fatalf("query %d reads=%v", i, src.reads)
+		}
+		for name, doc := range src.files {
+			if _, cached := cache.get(doc.Key()); cached != (name != "c.ts") {
+				t.Fatalf("%s cached=%t", name, cached)
+			}
+		}
+	}
+}

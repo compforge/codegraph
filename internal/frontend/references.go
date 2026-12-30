@@ -37,11 +37,72 @@ func NewReferenceIndex(language string) *ReferenceIndex {
 	return &ReferenceIndex{incoming: map[string][]string{}, mentions: map[string][]string{}, packages: language == "go"}
 }
 
-// IndexReferences uses the same scoped module lookup and caller overrides as
+// ReferenceSearch tracks the reverse closure for a single declaration.
+// Only the index survives the request. New edges can reach importers that
+// were scanned earlier, including aliases and forwarding modules.
+type ReferenceSearch struct {
+	index   *ReferenceIndex
+	name    string
+	reached map[string]bool
+	propose func(path string, dependent bool)
+}
+
+// Search starts with the edges already known to the index. The same walk
+// works for a completed session index and an initially empty cold scan.
+func (x *ReferenceIndex) Search(ctx context.Context, document, name string, propose func(path string, dependent bool)) (*ReferenceSearch, error) {
+	s := &ReferenceSearch{index: x, name: name, reached: make(map[string]bool), propose: propose}
+	for _, p := range x.manifests {
+		propose(p, false)
+	}
+	for _, p := range x.mentions[name] {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		propose(p, false)
+	}
+	return s, s.follow(ctx, document)
+}
+
+func (s *ReferenceSearch) key(document string) string {
+	if s.index.packages {
+		return path.Dir(document)
+	}
+	return document
+}
+
+// +spec=Follow each reachable module once. Only the compiler can confirm
+// whether a proposed file contains a call to the declaration.
+// +link=component://docs/engine.md#反向查找调用者
+func (s *ReferenceSearch) follow(ctx context.Context, document string) error {
+	key := s.key(document)
+	if s.reached[key] {
+		return ctx.Err()
+	}
+	s.reached[key] = true
+	work := []string{key}
+	for i := 0; i < len(work); i++ {
+		for _, p := range s.index.incoming[work[i]] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			s.propose(p, true)
+			k := s.key(p)
+			if !s.reached[k] {
+				s.reached[k] = true
+				work = append(work, k)
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+// Add uses the same scoped module lookup and caller overrides as
 // forward discovery. All manifests have been configured before this pass.
-func (d *Dependencies) IndexReferences(ctx context.Context, x *ReferenceIndex, f ir.Facts) error {
+func (s *ReferenceSearch) Add(ctx context.Context, d *Dependencies, f ir.Facts) error {
+	x := s.index
 	if IsManifest(f.Path) {
 		x.manifests = append(x.manifests, f.Path)
+		s.propose(f.Path, false)
 		return nil
 	}
 	// A single spelling may occur many times in a file. Detach the retained
@@ -55,6 +116,9 @@ func (d *Dependencies) IndexReferences(ctx context.Context, x *ReferenceIndex, f
 			return
 		}
 		x.mentions[strings.Clone(name)] = append(paths, f.Path)
+		if name == s.name {
+			s.propose(f.Path, false)
+		}
 	}
 	for _, r := range f.References {
 		if err := ctx.Err(); err != nil {
@@ -68,7 +132,9 @@ func (d *Dependencies) IndexReferences(ctx context.Context, x *ReferenceIndex, f
 		}
 		mention(c.Name)
 	}
+	dependent := false
 	add := func(key string) {
+		dependent = dependent || s.reached[key]
 		paths := x.incoming[key]
 		if len(paths) == 0 || paths[len(paths)-1] != f.Path {
 			x.incoming[key] = append(paths, f.Path)
@@ -83,49 +149,16 @@ func (d *Dependencies) IndexReferences(ctx context.Context, x *ReferenceIndex, f
 				add(dir)
 			}
 		}
-		return ctx.Err()
-	}
-	return d.Visit(ctx, f, nil, func(dep Dependency) {
+	} else if err := d.Visit(ctx, f, nil, func(dep Dependency) {
 		if !IsManifest(dep.Path) {
 			add(dep.Path)
 		}
-	})
-}
-
-// Candidates follows reverse imports through aliases and forwarding modules.
-// Mentions also cover methods invoked through independently typed receivers.
-// +spec=Only the compiler can confirm that a candidate calls the target.
-// +link=component://docs/engine.md#反向查找调用者
-func (x *ReferenceIndex) Candidates(ctx context.Context, document, name string, propose func(path string, dependent bool)) error {
-	for _, p := range x.manifests {
-		propose(p, false)
+	}); err != nil {
+		return err
 	}
-	for _, p := range x.mentions[name] {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		propose(p, false)
-	}
-	var work []string
-	seen := make(map[string]bool)
-	enqueue := func(key string) {
-		if x.packages {
-			key = path.Dir(key)
-		}
-		if !seen[key] {
-			seen[key] = true
-			work = append(work, key)
-		}
-	}
-	enqueue(document)
-	for i := 0; i < len(work); i++ {
-		for _, p := range x.incoming[work[i]] {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			propose(p, true)
-			enqueue(p)
-		}
+	if dependent {
+		s.propose(f.Path, true)
+		return s.follow(ctx, f.Path)
 	}
 	return ctx.Err()
 }
