@@ -1,0 +1,44 @@
+package ir
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/compforge/codegraph/pkg"
+)
+
+// +case=Navigation needs one type declaration. Ambiguous imports preserve
+// their candidates on the use without choosing an alias target.
+// +link=component://docs/compiler/analysis.md#直接类型别名
+func TestDirectAliasEvidence(t *testing.T) {
+	f := Facts{Path: "app.ts", References: []Reference{{Owner: 0, Kind: pkg.UsesType, AliasTarget: true, Span: Span{Start: 12, End: 13}}}}
+	a, b, c := DeclarationRef(f.Path, 0), DeclarationRef("b.ts", 0), DeclarationRef("c.ts", 0)
+	newGraph := func(limits Limits) *Graph {
+		g := NewGraph(NewAnalysisScope(map[string]Facts{f.Path: f}), limits)
+		g.Index.Entities[a] = Entity{Ref: a, Kind: pkg.TypeAlias}
+		g.Index.Entities[b] = Entity{Ref: b, Kind: pkg.Interface}
+		g.Index.Entities[c] = Entity{Ref: c, Kind: pkg.Class}
+		return g
+	}
+	bound := ReferenceBinding{Targets: []BindingTarget{{Ref: b, Confidence: Constrained}}}
+	g := newGraph(Limits{})
+	ambiguous := ReferenceBinding{Targets: []BindingTarget{{Ref: b, Confidence: Constrained}, {Ref: c, Confidence: Constrained}}}
+	if err := g.Bind(f, 0, ambiguous, 2); err != nil || len(g.Index.Edges) != 0 || len(g.Bindings) != 1 || len(g.Bindings[0].Targets) != 2 {
+		t.Fatalf("ambiguous import: bindings=%v edges=%v err=%v", g.Bindings, g.Index.Edges, err)
+	}
+	g = newGraph(Limits{Relations: 1, Evidence: 1})
+	if err := g.Bind(f, 0, bound, 1); err != nil || len(g.Index.Edges) != 1 || g.Index.Edges[0].Confidence != Constrained || g.Index.EvidenceCount != 1 {
+		t.Fatalf("direct alias: edges=%v err=%v", g.Index.Edges, err)
+	}
+	if got, ok := g.Index.ResolveTypeAlias(a); !ok || got != b {
+		t.Fatalf("alias resolved to %v, %v", got, ok)
+	}
+	g = newGraph(Limits{Relations: 1})
+	g.Index.Add(Edge{Source: DocumentRef(f.Path), Target: a, Kind: pkg.Declares, Confidence: Exact})
+	if err := g.Bind(f, 0, bound, 1); !errors.Is(err, ErrEdgeLimit) || len(g.Bindings) != 0 {
+		t.Fatalf("exhausted budget: bindings=%v err=%v", g.Bindings, err)
+	}
+	if _, ok := g.Index.ResolveTypeAlias(a); ok {
+		t.Fatal("exhausted budget published a target")
+	}
+}

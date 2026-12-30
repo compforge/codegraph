@@ -73,7 +73,8 @@ NodeKind 说明哪些对象需要独立身份，RelationKind 说明哪些联系�
 | 方法契约 | `Method ─overrides→ 基类方法`、`Method ─implements→ 接口方法` | 方法声明间的静态对应关系，不能据此推断调用 |
 | 使用归属 | `Occurrence / Import / Export ─occurs_in→ 声明 / Document` | 使用存在于源码中的位置与归属 |
 | 使用目标 | `Occurrence ─binds_to→ 直接目标或 Import` | 当前材料与证据支持的绑定，允许没有目标或多个候选 |
-| 名称别名 | `Import / Export ─aliases→ Export / Import / 声明 / 组织` | 保留直接绑定与转导出链；不只保存最终声明 |
+| 导入导出别名 | `Import / Export ─aliases→ Export / Import / 声明 / 组织` | 保留直接绑定与转导出链 |
+| 类型别名 | `TypeAlias ─aliases→ 类型声明` | [直接类型别名](../compiler/analysis.md#直接类型别名)逐跳导航，Symbol 层使用 `SymbolAliases`。同位置的 `uses_type` 负责依赖汇总 |
 | 公开绑定 | `Module / Namespace ─exports→ Export` | 哪个组织公开了该源码项 |
 | 文件引用 | `所属声明或 Document ─uses_resource→ Document` | 基于显式资源语义建立的文件关联；Resource 保留表达式与路径，不推断读写行为 |
 | 修饰应用 | `DecoratorUse ─decorates→ 被修饰声明` | 此处应用了修饰；修饰器定义通过 binds_to 单独连接 |

@@ -33,7 +33,7 @@ Document → Frontend → ir.Facts
 组件私有的临时数据随任务结束释放。例如 TypeScript 的[写入索引](frontend/typescript.md#联合类型的条件收窄)只服务于当前 checker 的查询。
 
 需要独立身份的对象用节点表示，需要沿端点查找的关系用边表示。例如，Go 和 TypeScript 的 `type A = B`
-都声明了可以单独导航的 `TypeAlias` 节点。函数 `f` 用 `A` 标注参数时，可以沿 `f ─uses_type→ A ─uses_type→ B`
+都声明了可以单独导航的 `TypeAlias` 节点。函数 `f` 用 `A` 标注参数时，可以沿 [`f ─uses_type→ A ─aliases→ B`](compiler/analysis.md#直接类型别名)
 找到原始声明，也保留了函数签名里实际写下的名字。TypeScript 的 `type Choice = B | C` 同样有独立节点，
 但两条 `uses_type` 边只说明类型表达式引用了哪些声明，不能据此认定 `Choice` 与其中任一类型等价。
 

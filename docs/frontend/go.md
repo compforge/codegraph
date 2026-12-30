@@ -88,6 +88,11 @@ func read(raw []byte) int {
 var/const 的空白标识符不声明节点；其类型和初始化表达式仍贡献引用及调用。Type 表达其他命名类型，TypeAlias 表达显式别名，
 不会因右侧语法而丢失别名身份。
 
+[直接别名](../../tests/cases/testdata/go/types/direct-alias/)只在 `type A = B` 或 `type A = model.B` 这类声明中标记右侧的类型名。
+`type A B` 定义新的类型。`type A = *B` 和 `type A = Box[B]` 仍声明别名，右侧类型与单独的 `B` 不同。
+比较来自多个结果的接收者时，优先沿[直接别名边](../compiler/analysis.md#直接类型别名)确认声明身份。
+需要展开指针、实例化类型等表达式时，继续使用 `go/types`。
+
 命名 struct/interface 和有归属的匿名嵌套成员保留上游提供的层级；提升成员不展开。
 同组字段各有身份并互为兄弟，内嵌结构体字段按非限定类型名命名。
 Go 函数字面量以 `func` 关键字定位，作为独立的 Function 拥有闭包体内的调用。

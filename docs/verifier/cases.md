@@ -71,7 +71,7 @@ confidence = "constrained"
 ## 断言范围
 
 - `[[symbols]]` 的 `name` 使用 `文件相对路径#限定名`，`kind` 使用公共节点类型，如 `Method`。所有符号引用必须唯一定位一份声明。同名声明可用名称所在的行号区分，例如[方法重载](../../tests/cases/testdata/typescript/calls/method-overloads/)中的 `api/store.ts:4#Store.add`。
-- `[[relations]]` 用 `source` 和 `kind` 选定一个来源声明的一种直接依赖，如 `calls` 或 `reads`。列全该组的所有表达式及各自的目标。遗漏、重复、多余目标都会失败。其他组不受约束。
+- `[[relations]]` 用 `source` 和 `kind` 选定一个来源声明的一种使用关系（如 `calls` 或 `reads`）或[类型别名关系](../../tests/cases/testdata/typescript/types/direct-alias/) `aliases`。列全该组的所有表达式及各自的目标。遗漏、重复、多余目标都会失败。其他组不受约束。
 - `expression` 按关系位置对应的源码原文匹配。调用包含实参列表，属性读取通常只写属性名。同组内用不同表达式区分位置。
   例如，[联合类型收窄](../../tests/cases/testdata/typescript/properties/variant-field/)用 `entry["note"]` 和 `entry.note` 分别断言条件和分支中的读取。
   重复的写法可拆到不同函数。若必须保留在同一函数中，可在 [tests/semantics](../../tests/semantics/typescript_filtering_test.go) 补充逐位置断言。

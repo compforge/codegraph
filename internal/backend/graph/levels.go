@@ -54,7 +54,7 @@ func (l *graphLevels) relationLevel(r pkg.Relation) string {
 
 func isSymbolRelation(kind pkg.RelationKind) bool {
 	switch kind {
-	case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.Extends, pkg.Implements, pkg.Overrides, pkg.Contains, pkg.Encloses:
+	case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Aliases, pkg.Captures, pkg.Extends, pkg.Implements, pkg.Overrides, pkg.Contains, pkg.Encloses:
 		return true
 	}
 	return false

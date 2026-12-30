@@ -337,6 +337,21 @@ Flow Conditions 在此清空路径条件。到达定义只对可能改写的名�
 Symbol 层直接表达 `run ─calls→ fetchItem`。导入和转导出链解释目标的来源，
 调用者查询无需经过这些源码项。发布范围见[实体选择](../admission.md#发布实体选择)。
 
+## 直接类型别名
+
+`type Record = Item` 和 `type Item = Entry` 分别引入一个可以导航的声明。Frontend 在右侧完整表示一个类型名称时，
+给名称末端的引用标记 `Reference.AliasTarget`。括号和路径限定符不改变这个判断，类型实参、指针、数组和联合等构造则需要独立求值。
+
+[名称绑定](../../internal/ir/bindings.go)沿用当前的作用域和导入结果。只有唯一目标是仓内类型声明时，
+才从别名声明写出一条 `aliases` 边，记录右侧名称位置、绑定置信度和 `type_alias` 依据。
+例如 `Record ─aliases→ Item ─aliases→ Entry` 保留中间的 `Item`。类型位置仍生成 `uses_type`，
+文档和目录的依赖汇总只采纳后者。指向外部库、缺少声明或存在多个候选时，保留已有的引用证据。
+
+[`Index.ResolveTypeAlias`](../../internal/ir/entities.go) 沿直接边查询终点。只有到达一个非别名的类型声明时才返回该声明。
+如果中间缺少直接边、出现冲突或形成循环，查询无法证明终点。已绑定的直接边仍可用于导航。
+例如 `type Left = Right` 与 `type Right = Left` 互相引用时，能定位两处声明，不能据此选定一个最终类型。
+[检查点恢复](../../internal/compiler/pipeline/type_aliases_test.go)从已记录的边重建查找表，无需 SDK 参与或再次计入关系预算。
+
 ## 表达式、值、类型与绑定
 
 名称绑定、成员选择、签名和表达式值分别索引，字段与身份见 [IR](../ir/README.md#表达式值类型与绑定)。

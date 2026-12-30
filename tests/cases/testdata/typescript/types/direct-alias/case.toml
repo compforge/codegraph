@@ -1,0 +1,64 @@
+description = "Navigate direct type aliases one declaration at a time and keep ordinary type dependencies"
+
+[[relations]]
+source = "api.ts#Item"
+kind = "aliases"
+expression = "Imported"
+targets = ["model.ts#Entry"]
+basis = "type_alias"
+
+[[relations]]
+source = "api.ts#Item"
+kind = "uses_type"
+expression = "Imported"
+targets = ["model.ts#Entry"]
+
+[[relations]]
+source = "api.ts#Record"
+kind = "aliases"
+expression = "Item"
+targets = ["api.ts#Item"]
+basis = "type_alias"
+
+[[relations]]
+source = "api.ts#Record"
+kind = "uses_type"
+expression = "Item"
+targets = ["api.ts#Item"]
+
+[[relations]]
+source = "api.ts#Wrapped"
+kind = "aliases"
+expression = "Box"
+targets = []
+
+[[relations]]
+source = "api.ts#Wrapped"
+kind = "aliases"
+expression = "Item"
+targets = []
+
+[[relations]]
+source = "api.ts#Qualified"
+kind = "aliases"
+expression = "Entry"
+targets = ["model.ts#Entry"]
+basis = "type_alias"
+
+[[relations]]
+source = "api.ts#Choice"
+kind = "aliases"
+expression = "Item"
+targets = []
+
+[[relations]]
+source = "api.ts#Choice"
+kind = "aliases"
+expression = "Record"
+targets = []
+
+[[relations]]
+source = "api.ts#Identity"
+kind = "aliases"
+expression = "T"
+targets = []

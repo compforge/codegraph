@@ -136,6 +136,18 @@ func (out *Graph) Bind(f Facts, ordinal int, b ReferenceBinding, limit int) erro
 	if b.State != Unresolved {
 		b.Reason = ""
 	}
+	// +spec=Preserve the named declaration on each hop. The ordinary type
+	// use still owns the occurrence and the sole dependency contribution.
+	// +link=component://docs/compiler/analysis.md#直接类型别名
+	if r.AliasTarget && b.Operation == pkg.UsesType && r.Owner >= 0 && len(b.Targets) == 1 {
+		source, target := DeclarationRef(f.Path, r.Owner), b.Targets[0]
+		if out.Index.Entities[source].Kind == pkg.TypeAlias && target.IsDeclaration() && out.Index.Entities[target.Ref].IsType() {
+			out.Index.Add(Edge{Source: source, Target: target.Ref, Kind: pkg.Aliases, Path: f.Path, Span: r.Span, Basis: "type_alias", Confidence: target.Confidence})
+			if err := out.Index.Err(); err != nil {
+				return err
+			}
+		}
+	}
 	out.Bindings = append(out.Bindings, b)
 	out.proofs += len(b.Targets)
 	return nil

@@ -419,6 +419,21 @@ func (d *Dialect) computedReceiver(n *ast.Node) bool {
 	return ast.IsCallExpression(n) || ast.IsElementAccessExpression(n) || ast.IsNewExpression(n)
 }
 
+// Only the terminal name of the entire RHS denotes a direct alias.
+func directAliasTarget(n *ast.Node) bool {
+	if p := n.Parent; ast.IsQualifiedName(p) && p.AsQualifiedName().Right == n {
+		n = p
+	}
+	t := n.Parent
+	if !ast.IsTypeReferenceNode(t) || t.AsTypeReferenceNode().TypeName != n || len(t.TypeArguments()) != 0 {
+		return false
+	}
+	for ast.IsParenthesizedTypeNode(t.Parent) {
+		t = t.Parent
+	}
+	return ast.IsTypeAliasDeclaration(t.Parent) && t.Parent.Type() == t
+}
+
 func (d *Dialect) reference(n *ast.Node, owner int) {
 	p := n.Parent
 	// +spec=Meta-property names and labels do not refer to lexical values.
@@ -455,6 +470,7 @@ func (d *Dialect) reference(n *ast.Node, owner int) {
 		r.Kind, r.TypeQualifier = pkg.UsesType, true
 	} else if ast.IsPartOfTypeNode(n) && !(ast.IsTypePredicateNode(p) && p.AsTypePredicateNode().ParameterName == n) {
 		r.Kind = pkg.UsesType
+		r.AliasTarget = directAliasTarget(n)
 	} else if ast.IsAssignmentTarget(target) {
 		r.Kind = pkg.Writes
 		if ast.IsPrefixUnaryExpression(target.Parent) || ast.IsPostfixUnaryExpression(target.Parent) || ast.IsAssignmentExpression(target.Parent, false) && !ast.IsAssignmentExpression(target.Parent, true) {
