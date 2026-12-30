@@ -1,0 +1,125 @@
+package engine
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/compforge/codegraph/internal/backend/graph"
+	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
+)
+
+// +case=Track only paths eligible for this request and keep an unchanged
+// solution until the missing module is actually admitted.
+// +link=component://docs/resource.md#跨批次复用模块匹配
+func TestModuleCacheScope(t *testing.T) {
+	s, _ := dependencySession(t, map[string]string{
+		"app.ts":   "import './lib.js'; import './outside'",
+		"lib.js":   "export const value = 1",
+		"other.ts": "", "more.ts": "", "outside.ts": "",
+	}, nil, Options{Level: analysis.O1})
+	req := analysis.Request{Goal: analysis.AllDocuments}
+	req.Scope.Documents = []string{"app.ts", "other.ts", "more.ts", "lib.js"}
+	for _, name := range req.Scope.Documents {
+		req.Roots = append(req.Roots, analysis.DocumentRoot(name))
+	}
+	b, err := s.config.newBatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.newEvaluator(t.Context(), req, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := b.resolution.ModuleCache
+	if cache == nil || s.config.resolution.ModuleCache != nil {
+		t.Fatal("expected a request-local module cache")
+	}
+	var first *ir.ModuleSolution
+	_, _, err = e.run(t.Context(), func(_ *graph.Graph, report analysis.Report) {
+		entries := cache.ByFile["app.ts"]
+		if len(entries) != 2 || entries[0] == nil || entries[1] == nil || len(entries[1].Missing) != 0 {
+			t.Fatalf("unexpected scoped entries %v", entries)
+		}
+		switch len(report.Documents) {
+		case 1:
+			first = entries[0]
+			if !slices.Equal(first.Missing, []string{"lib.js"}) {
+				t.Fatalf("missing paths %v", first.Missing)
+			}
+		case 3:
+			if entries[0] != first {
+				t.Fatal("unrelated files invalidated the match")
+			}
+		case 4:
+			if entries[0] == first || !slices.Equal(entries[0].Match.Documents, []string{"lib.js"}) {
+				t.Fatalf("stale match %+v", entries[0])
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// +case=Every publication must agree with a clean build of exactly its
+// documents, including late configuration and previously missing targets.
+// +link=component://docs/engine.md#根据导入事实调度
+func TestModuleResolutionAcrossBatches(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		paths   []string
+		sources []string
+	}{
+		{"typescript", []string{"app.ts", "api.ts", "unrelated.ts", "api.js"}, []string{
+			"import {run} from './api.js'; export function start(){run()}",
+			"export function run() {}", "export const spare = 1", "export function run() {}",
+		}},
+		{"javascript", []string{"app.js", "src/lib.ts", "other.js", "tsconfig.json"}, []string{
+			"import {run} from './out/lib.js'; export function start(){run()}",
+			"export function run() {}", "export const spare=1", `{"compilerOptions":{"rootDir":"src","outDir":"out"}}`,
+		}},
+		{"package", []string{"app.ts", "pkg/start.ts", "other.ts", "pkg/package.json"}, []string{
+			"import {run} from 'lib'; export function start(){run()}",
+			"export function run(){}", "export const spare=1", `{"name":"lib","exports":"./start.ts"}`,
+		}},
+		{"python", []string{"src/app.py", "src/lib.py", "src/__init__.py", "pyproject.toml"}, []string{
+			"import lib\nlib.run()\n", "def run(): pass\n", "", "[project]\nname = 'sample'\n",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{}
+			for i, p := range tc.paths {
+				files[p] = tc.sources[i]
+			}
+			session, source := dependencySession(t, files, nil, Options{})
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
+				for _, order := range [][]int{{0, 1, 2, 3}, {3, 0, 1, 2}} {
+					req := analysis.Request{Level: level, Goal: analysis.AllDocuments}
+					for _, i := range order {
+						req.Roots = append(req.Roots, analysis.DocumentRoot(tc.paths[i]))
+					}
+					batches := 0
+					_, _, err := session.Stream(t.Context(), req, func(g *graph.Graph, report analysis.Report) {
+						batches++
+						var docs []Document
+						for _, name := range report.Documents {
+							docs = append(docs, source.files[name])
+						}
+						want, r, err := Analyze(t.Context(), "revision", docs, Options{Level: level})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !reflect.DeepEqual(g.Nodes(), want.Nodes()) || !reflect.DeepEqual(g.Relations(), want.Relations()) || !reflect.DeepEqual(g.DocumentDependencies(), want.DocumentDependencies()) || !reflect.DeepEqual(g.DirectoryDependencies(), want.DirectoryDependencies()) || !reflect.DeepEqual(semanticReport(g.Report()), semanticReport(r)) {
+							t.Fatalf("%s order %v: different result for %v", level, order, report.Documents)
+						}
+					})
+					if err != nil || batches != 3 {
+						t.Fatalf("batches=%d, err=%v", batches, err)
+					}
+				}
+			}
+		})
+	}
+}
