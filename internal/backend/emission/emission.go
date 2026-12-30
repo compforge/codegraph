@@ -170,9 +170,11 @@ func (a *emitter) emit(ctx context.Context, failures map[string]pkg.Diagnostic) 
 		}
 		id := a.ids[ref]
 		n := pkg.Node{ID: id, Kind: pkg.NodeKind(e.NodeKind), Entrypoint: e.Entrypoint, Name: e.Name, QualifiedName: e.QualifiedName, Language: e.Language}
-		if e.Binding != nil {
-			b := pkg.ModuleBinding(*e.Binding)
-			n.Binding = &b
+		if b := e.Binding; b != nil {
+			n.Binding = &pkg.ModuleBinding{
+				Specifier: b.Specifier, ImportedName: b.ImportedName, LocalName: b.LocalName,
+				ExportedName: b.ExportedName, Form: b.Form, TypeOnly: b.TypeOnly,
+			}
 		}
 		if ref.IsDocument() {
 			f := a.index.File(ref.Path)

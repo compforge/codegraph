@@ -86,6 +86,9 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if e.Level != "" && e.Level.Validate() != nil {
+			return fmt.Errorf("invalid edge level %q at %d", e.Level, i)
+		}
 		if !x.validLocation(&SourceLocation{e.Path, e.Span}) || !e.RelationKind.IsPublic() && e.RelationKind != DecoratorBinding {
 			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
 		}

@@ -280,6 +280,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		}
 		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
 		if bound.Failure != "" {
+			b.namespaces.RecordImportFailure(f.Path, item, span, bound.Failure)
 			issues = append(issues, Issue{
 				Path: f.Path, Span: span, Code: "unresolved_import_binding", Relation: "imports",
 				Reference: item.Binding.ImportedName, ImportFailure: bound.Failure,

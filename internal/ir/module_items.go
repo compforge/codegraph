@@ -25,8 +25,10 @@ type ImportDemand []bool
 
 func (d ImportDemand) Includes(ordinal int) bool { return d == nil || d[ordinal] }
 
-// ModuleBinding contains source spelling only. BoundImport belongs to a single compilation.
+// ModuleBinding links the source spelling to this graph's import statement.
 type ModuleBinding struct {
+	Site                                                   ImportSite
+	module                                                 *moduleResolution
 	Specifier, ImportedName, LocalName, ExportedName, Form string
 	TypeOnly                                               bool
 }
@@ -108,8 +110,22 @@ func ModuleItems(f Facts) []ModuleItem {
 
 func (x *Index) addModuleItems(f Facts) {
 	x.ModuleItems[f.Path] = ModuleItems(f)
+	if len(f.Imports) > 0 {
+		if x.imports == nil {
+			x.imports = make(map[string][]moduleResolution)
+		}
+		rows := make([]moduleResolution, len(f.Imports))
+		for i, imp := range f.Imports {
+			rows[i] = moduleResolution{Reference: imp.Path, Span: imp.Span}
+		}
+		x.imports[f.Path] = rows
+	}
 	for _, item := range x.ModuleItems[f.Path] {
 		binding := item.Binding
+		binding.Site = item.Site
+		if item.Site.Import >= 0 {
+			binding.module = &x.imports[f.Path][item.Site.Import]
+		}
 		e := Node{Node: item.Ref.Node(), NodeKind: item.Kind, Name: item.Name, Language: f.Language, Location: &SourceLocation{Path: f.Path, Span: item.Span}, Binding: &binding}
 		if item.NameSpan.End > item.NameSpan.Start {
 			e.NameLocation = &SourceLocation{Path: f.Path, Span: item.NameSpan}
