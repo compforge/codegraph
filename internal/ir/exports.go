@@ -48,6 +48,14 @@ type ExportBinding struct {
 	Types, QueriedValues, Values []BindingTarget
 }
 
+// ExportSolution borrows the last successful pass's immutable rules and
+// bindings. Proof counts preserve the evidence budget for reused documents.
+type ExportSolution struct {
+	Rules    []ExportRule
+	Bindings map[ExportKey]ExportBinding
+	Proofs   map[string]int
+}
+
 func (g *Graph) AddExport(rule ExportRule, limit int) error {
 	if g.Remaining(limit) <= 0 {
 		return ErrEvidenceLimit

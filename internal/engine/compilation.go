@@ -34,7 +34,7 @@ type compilation struct {
 	files       map[string]ir.Facts
 	failures    map[string]pkg.Diagnostic
 	diagnostics []pkg.Diagnostic
-	reaching    ir.ReachingCache
+	incremental ir.IncrementalState
 
 	edgeCapacity     int
 	nodeCapacity     int
@@ -124,7 +124,7 @@ func (e *compilation) begin(ctx context.Context) (*pendingAnalysis, error) {
 	limits := e.opts.Resources.Analysis
 	config := pipeline.Config{
 		BindingCapacity: references,
-		Reaching:        e.reaching,
+		Incremental:     e.incremental,
 		EdgeCapacity:    e.edgeCapacity,
 		Limits:          limits.irLimits(),
 	}
@@ -261,11 +261,11 @@ func (b *Batch) newCompilation(files map[string]ir.Facts, failures map[string]pk
 	return &e
 }
 
-// A scheduled batch can borrow reaching definitions and collect fresh
+// A scheduled batch can borrow earlier solutions and collect fresh
 // feedback. Explicit batches need neither.
 type scheduledBatch struct {
-	reaching ir.ReachingCache
-	missing  scheduler.MissingImports
+	incremental ir.IncrementalState
+	missing     scheduler.MissingImports
 }
 
 // evaluate builds one candidate publication from the current workset. Only
@@ -279,7 +279,7 @@ func (b *Batch) evaluate(ctx context.Context, files map[string]ir.Facts, failure
 	e := b.newCompilation(files, failures)
 	var missing scheduler.MissingImports
 	if batch != nil {
-		e.reaching = batch.reaching
+		e.incremental = batch.incremental
 		missing = batch.missing
 	}
 	pending, err := e.begin(ctx)

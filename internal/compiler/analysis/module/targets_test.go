@@ -37,7 +37,7 @@ func TestIncrementalModuleTargets(t *testing.T) {
 	}}
 	run := func(ctx context.Context, limit int) (*ir.Index, error) {
 		g := ir.NewGraph(ir.NewAnalysisScope(files), ir.Limits{})
-		g.Index.Resolution.ModuleCache = cache
+		g.Preparation.Incremental.Modules = cache
 		if _, ok := files["dep"]; ok {
 			g.Index.Gitlinks["dep"] = ir.DocumentRef("dep")
 		}
@@ -84,13 +84,15 @@ func TestModuleLookupInputs(t *testing.T) {
 	files := map[string]ir.Facts{f.Path: f, "src/lib.py": {Language: "python"}}
 	policy := &countedPolicy{Policy: python.Adapter{}}
 	rules := module.Rules{Policy: policy}
-	resolution := ir.ResolutionContext{ModuleCache: &ir.ModuleCache{MayAdmit: func(string) bool { return true }}}
+	var resolution ir.ResolutionContext
+	cache := &ir.ModuleCache{MayAdmit: func(string) bool { return true }}
 	key := f.Imports[0].Key(f.Path)
 	check := func(lookups int, want ...string) {
 		t.Helper()
 		scope := ir.NewAnalysisScope(files)
 		scope.Resolution = resolution
 		g := ir.NewGraph(scope, ir.Limits{})
+		g.Preparation.Incremental.Modules = cache
 		if err := rules.ModuleTargets(t.Context(), g, []string{f.Path}, 10); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +151,7 @@ func BenchmarkModuleTargets(b *testing.B) {
 				}
 				for i, scope := range scopes {
 					g := ir.NewGraph(scope, ir.Limits{})
-					g.Index.Resolution.ModuleCache = cache
+					g.Preparation.Incremental.Modules = cache
 					if err := rules.ModuleTargets(b.Context(), g, paths[:(i+1)*width], len(paths)); err != nil {
 						b.Fatal(err)
 					}

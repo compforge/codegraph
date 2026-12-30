@@ -281,6 +281,7 @@ class 同时提供类型和值。Python 的模块变量既能被读取，也能�
 [声明环境](../frontend/typescript.md#声明环境) 可以据此提供类型信息，无需为外部目标创建仓内声明或依赖。
 无法枚举名称的星号导出只标记模块的导出集合不完整，不能证明某个具体名称来自外部。
 规则和新增证明受 Evidence 预算约束，取消或超限时不安装部分导出表。
+分批分析时按文档[复用导出绑定](../resource.md#跨批次复用导出绑定)，规则变化沿转导出传播，循环中的旧证明也可能失效。
 [编译阶段测试](../../internal/compiler/pipeline/passes_test.go)检查导入绑定开始前的表内容，
 [链接测试](../../internal/compiler/analysis/binding/exports_test.go)覆盖循环、重复路径、证据增强和失败边界。
 

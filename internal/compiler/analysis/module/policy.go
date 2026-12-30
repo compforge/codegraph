@@ -55,7 +55,7 @@ type NamespaceIndex struct {
 // +link=component://docs/compiler/README.md
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
-	matcher := moduleMatcher{policy: r.Policy, index: x, lookup: ir.AdmittedModules(x.Files)}
+	matcher := moduleMatcher{policy: r.Policy, index: x, lookup: ir.AdmittedModules(x.Files), cache: g.Preparation.Incremental.Modules}
 	if x.Modules == nil {
 		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
 	}
@@ -69,7 +69,7 @@ func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, l
 			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(name, i) {
 				continue
 			}
-			if cache := x.Resolution.ModuleCache; cache != nil && entries == nil {
+			if cache := matcher.cache; cache != nil && entries == nil {
 				entries = moduleEntries(cache, &f)
 			}
 			match, err := matcher.resolve(ctx, &f, i, entries, limit)
@@ -87,6 +87,7 @@ type moduleMatcher struct {
 	policy Policy
 	index  *ir.Index
 	lookup ir.ModuleLookup
+	cache  *ir.ModuleCache
 }
 
 func moduleEntries(cache *ir.ModuleCache, f *ir.Facts) []*ir.ModuleSolution {
@@ -132,7 +133,7 @@ func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, en
 		solution = &ir.ModuleSolution{Targets: resolved.Targets, Supplied: supplied}
 		probe = func(name string) ir.ModuleFile {
 			file := m.lookup(name)
-			if !file.Present && m.index.Resolution.ModuleCache.MayAdmit(name) {
+			if !file.Present && m.cache.MayAdmit(name) {
 				solution.Missing = append(solution.Missing, name)
 			}
 			return file

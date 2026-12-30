@@ -27,7 +27,7 @@ type evaluator struct {
 	subjectID    string
 	dependencies *frontend.Dependencies
 	published    *graph.Graph
-	reaching     ir.ReachingCache
+	incremental  ir.IncrementalState
 }
 
 func (e *evaluator) report() analysis.Report {
@@ -51,9 +51,6 @@ func (e *evaluator) report() analysis.Report {
 // paths and replaces the last immutable publication.
 // +link=component://docs/engine.md#按分析请求调度文档
 func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis.Report)) (*graph.Graph, analysis.Report, error) {
-	if e.schedule.MultipleBatches() && e.batch.opts.Level != analysis.O0 {
-		e.reaching = make(ir.ReachingCache)
-	}
 	for {
 		switch e.schedule.Next() {
 		case scheduler.Complete:
@@ -65,7 +62,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.subject.Path(), err)
 			}
 		case scheduler.Compile:
-			batch := scheduledBatch{reaching: e.reaching}
+			batch := scheduledBatch{incremental: e.incremental}
 			if e.schedule.DiscoverImports() {
 				batch.missing = make(scheduler.MissingImports)
 			}
