@@ -1,0 +1,41 @@
+description = "Check captured writes through aliases and computed keys while ignoring a shadowing parameter"
+
+[[relations]]
+source = "main.ts#independent"
+kind = "reads"
+expression = "value"
+targets = ["main.ts#Ready.value"]
+confidence = "constrained"
+
+[[relations]]
+source = "main.ts#captured"
+kind = "reads"
+expression = "value"
+targets = []
+
+[[relations]]
+source = "main.ts#independent"
+kind = "reads"
+expression = "kind"
+targets = ["main.ts#Ready.kind", "main.ts#Empty.kind"]
+confidence = "constrained"
+
+[[relations]]
+source = "main.ts#captured"
+kind = "reads"
+expression = "kind"
+targets = ["main.ts#Ready.kind", "main.ts#Empty.kind"]
+confidence = "constrained"
+
+[[relations]]
+source = "main.ts#computed"
+kind = "reads"
+expression = "value"
+targets = []
+
+[[relations]]
+source = "main.ts#computed"
+kind = "reads"
+expression = "kind"
+targets = ["main.ts#Ready.kind", "main.ts#Empty.kind"]
+confidence = "constrained"

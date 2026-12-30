@@ -1,6 +1,7 @@
 package tsprogram
 
 import (
+	"context"
 	"strings"
 
 	"github.com/buke/typescript-go-internal/v7/pkg/ast"
@@ -35,7 +36,7 @@ func (x *externalSource) imported(id *ast.Node, value bool) bool {
 	return imp != nil && x.Queries.ExternalImports[sourceToken(ast.GetExternalModuleName(imp))]
 }
 
-func (x *externalSource) external(n *ast.Node, element bool) bool {
+func (x *externalSource) external(ctx context.Context, n *ast.Node, element bool) bool {
 	if n == nil || x.seen[n] || x.err != nil {
 		return false
 	}
@@ -46,9 +47,9 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 	defer delete(x.seen, n)
 	switch n.Kind {
 	case ast.KindParenthesizedType:
-		return x.external(n.AsParenthesizedTypeNode().Type, element)
+		return x.external(ctx, n.AsParenthesizedTypeNode().Type, element)
 	case ast.KindParenthesizedExpression:
-		return x.external(n.Expression(), element)
+		return x.external(ctx, n.Expression(), element)
 	case ast.KindIdentifier:
 		s := x.GetSymbolAtLocation(n)
 		d := uniqueValueDeclaration(s)
@@ -56,15 +57,20 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 			sourceName(d).Path == "" || d.End() >= n.End() || ast.GetSourceFileOfNode(d) != ast.GetSourceFileOfNode(n) {
 			return false
 		}
-		for _, w := range x.writes[ast.GetSourceFileOfNode(d)] {
+		writes, err := x.writesFor(ctx, x.Checker, n)
+		if err != nil {
+			x.err = err
+			return false
+		}
+		for w := range writes.all {
 			if x.err = x.charge(); x.err != nil || ast.IsIdentifier(w) && x.GetSymbolAtLocation(w) == s {
 				return false
 			}
 		}
 		if d.Type() != nil {
-			return x.external(d.Type(), element)
+			return x.external(ctx, d.Type(), element)
 		}
-		return ast.IsVariableDeclaration(d) && ast.IsVarConst(d) && x.external(d.Initializer(), element)
+		return ast.IsVariableDeclaration(d) && ast.IsVarConst(d) && x.external(ctx, d.Initializer(), element)
 	case ast.KindNewExpression:
 		return !element && ast.IsIdentifier(n.Expression()) && x.imported(n.Expression(), true)
 	case ast.KindCallExpression:
@@ -75,20 +81,20 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 		sig := x.GetResolvedSignature(n)
 		d := uniqueValueDeclaration(runtimeTarget(x.Checker, x.GetSymbolAtLocation(fn)))
 		return d != nil && ast.IsFunctionDeclaration(d) && sourceName(d).Path != "" && sig != nil &&
-			sig.Declaration() == d && consistentArguments(x.Checker, n, sig) && x.external(d.Type(), element)
+			sig.Declaration() == d && consistentArguments(x.Checker, n, sig) && x.external(ctx, d.Type(), element)
 	case ast.KindElementAccessExpression:
 		key := n.AsElementAccessExpression().ArgumentExpression
 		return !element && x.GetTypeAtLocation(key).Flags()&checker.TypeFlagsNumberLike != 0 &&
-			x.IsArrayType(x.GetTypeAtLocation(n.Expression())) && x.external(n.Expression(), true)
+			x.IsArrayType(x.GetTypeAtLocation(n.Expression())) && x.external(ctx, n.Expression(), true)
 	case ast.KindArrayType:
-		return element && x.external(n.AsArrayTypeNode().ElementType, false)
+		return element && x.external(ctx, n.AsArrayTypeNode().ElementType, false)
 	case ast.KindImportType:
 		t := n.AsImportTypeNode()
 		return !element && !t.IsTypeOf && t.Qualifier != nil && ast.IsIdentifier(t.Qualifier) &&
 			ast.IsLiteralTypeNode(t.Argument) && x.Queries.ExternalImports[sourceToken(t.Argument.AsLiteralTypeNode().Literal)]
 	case ast.KindUnionType:
 		for _, part := range n.AsUnionTypeNode().Types.Nodes {
-			if !x.external(part, element) {
+			if !x.external(ctx, part, element) {
 				return false
 			}
 		}
@@ -110,14 +116,14 @@ func (x *externalSource) external(n *ast.Node, element bool) bool {
 			return false
 		}
 		d := s.Declarations()[0]
-		return ast.IsTypeAliasDeclaration(d) && len(d.TypeParameters()) == 0 && len(n.TypeArguments()) == 0 && sourceName(d).Path != "" && x.external(d.Type(), element)
+		return ast.IsTypeAliasDeclaration(d) && len(d.TypeParameters()) == 0 && len(n.TypeArguments()) == 0 && sourceName(d).Path != "" && x.external(ctx, d.Type(), element)
 	}
 	return false
 }
 
 // The checker erases the intersection when a constituent is recovery
 // any. Ask it about the explicit local type literal independently.
-func (x *externalSource) extension(n *ast.Node) *checker.Type {
+func (x *externalSource) extension(ctx context.Context, n *ast.Node) *checker.Type {
 	if !ast.IsPropertyAccessExpression(n) || x.err != nil {
 		return nil
 	}
@@ -134,13 +140,13 @@ func (x *externalSource) extension(n *ast.Node) *checker.Type {
 		for _, part := range d.Type().AsIntersectionTypeNode().Types.Nodes {
 			if ast.IsTypeLiteralNode(part) && local == nil {
 				local = x.GetTypeFromTypeNode(part)
-			} else if !x.external(part, false) {
+			} else if !x.external(ctx, part, false) {
 				return nil
 			}
 		}
 		return local
 	}
-	if base := x.extension(n.Expression()); base != nil {
+	if base := x.extension(ctx, n.Expression()); base != nil {
 		if sym := x.GetPropertyOfType(base, n.Name().Text()); sym != nil && sym.Flags()&ast.SymbolFlagsOptional == 0 {
 			return x.GetTypeOfPropertyOfType(base, n.Name().Text())
 		}
