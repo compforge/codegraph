@@ -9,7 +9,7 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
-func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts) []string {
+func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, lookup ir.ModuleLookup) []string {
 	var paths []string
 	module := imp.Path
 	if imp.From != "" {
@@ -33,7 +33,7 @@ func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts)
 		// A sibling test directory can import the project package. Only
 		// the closest declared project can contribute these search roots.
 		for dir := path.Dir(f.Path); ; dir = path.Dir(dir) {
-			if m := files[path.Join(dir, "pyproject.toml")].Manifest; m != nil && m.Format == "pyproject" {
+			if m := lookup(path.Join(dir, "pyproject.toml")).Manifest; m != nil && m.Format == "pyproject" {
 				for _, base := range []string{dir, path.Join(dir, "src")} {
 					if !slices.Contains(bases, base) {
 						bases = append(bases, base)
@@ -78,7 +78,7 @@ func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts)
 		}
 	}
 	if imp.Relative == 0 && !strings.Contains(module, ".") {
-		if sibling := siblingModule(f.Path, module, valid, files); sibling != "" {
+		if sibling := siblingModule(f.Path, module, valid, lookup); sibling != "" {
 			return []string{sibling}
 		}
 	}
@@ -87,7 +87,7 @@ func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts)
 
 // +spec=`A standalone script can load a sibling as a top-level module. A package member needs an explicit relative import or a known search root.`
 // +link=component://docs/frontend/python.md#语言能力与限制
-func siblingModule(importer, module string, candidates []string, files map[string]ir.Facts) string {
+func siblingModule(importer, module string, candidates []string, lookup ir.ModuleLookup) string {
 	dir := path.Dir(importer)
 	if dir == "." || module == "" || module == "__init__" {
 		return ""
@@ -96,7 +96,7 @@ func siblingModule(importer, module string, candidates []string, files map[strin
 	var target string
 	for _, ext := range []string{".py", ".pyi"} {
 		p := base + ext
-		if files[p].Language != "python" {
+		if lookup(p).Language != "python" {
 			continue
 		}
 		if target != "" || p == importer {
@@ -104,23 +104,23 @@ func siblingModule(importer, module string, candidates []string, files map[strin
 		}
 		target = p
 	}
-	if target == "" || files[base].Gitlink != "" {
+	if target == "" || lookup(base).Gitlink {
 		return ""
 	}
 	for _, init := range []string{"__init__.py", "__init__.pyi"} {
-		if _, ok := files[path.Join(dir, init)]; ok {
+		if lookup(path.Join(dir, init)).Present {
 			return ""
 		}
-		if _, ok := files[path.Join(base, init)]; ok {
+		if lookup(path.Join(base, init)).Present {
 			return ""
 		}
 	}
 	// Do not shadow a declared layout or cross an opaque package boundary.
 	for _, p := range candidates {
-		if _, ok := files[p]; ok {
+		if lookup(p).Present {
 			return ""
 		}
-		if files[path.Dir(p)].Gitlink != "" {
+		if lookup(path.Dir(p)).Gitlink {
 			return ""
 		}
 	}

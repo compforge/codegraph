@@ -10,13 +10,13 @@ import (
 
 // +spec=The specifiers . and .. denote directories even when the directory name has a file extension.
 // +link=component://docs/frontend/README.md
-func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, files map[string]ir.Facts) []string {
+func (Adapter) ImportPaths(f ir.Facts, imp ir.Import, lookup ir.ModuleLookup) []string {
 	directory := imp.Path == "." || imp.Path == ".."
 	if !directory && !strings.HasPrefix(imp.Path, "./") && !strings.HasPrefix(imp.Path, "../") {
 		return nil
 	}
 	name := path.Join(path.Dir(f.Path), imp.Path)
-	_, present := files[name]
+	present := lookup(name).Present
 	return sourcePaths(name, directory, !present && (f.Language == "typescript" || f.Language == "tsx"))
 }
 

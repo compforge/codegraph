@@ -124,30 +124,13 @@ func (b *Batch) Add(facts ...Facts) error {
 		staged[raw.Path] = raw
 		total += doc.size()
 	}
-	// A regular source only needs its ancestors checked. Link entries also
-	// check descendants. This keeps ordinary one-at-a-time admission linear in
-	// path depth rather than copying and sorting the growing snapshot each time.
-	for p, f := range staged {
-		for parent := path.Dir(p); ; parent = path.Dir(parent) {
-			if b.documents[parent].Gitlink != "" || staged[parent].Gitlink != "" || b.documents[parent].Symlink != "" || staged[parent].Symlink != "" {
-				return fmt.Errorf("document %s is inside link entry %s", p, parent)
-			}
-			if parent == "." {
-				break
-			}
+	for name, f := range staged {
+		link := f.Gitlink != "" || f.Symlink != ""
+		if err := checkBoundary(b.documents, name, link); err != nil {
+			return err
 		}
-		if f.Gitlink == "" && f.Symlink == "" {
-			continue
-		}
-		for name := range b.documents {
-			if strings.HasPrefix(name, p+"/") {
-				return fmt.Errorf("link %s contains document %s", p, name)
-			}
-		}
-		for name := range staged {
-			if strings.HasPrefix(name, p+"/") {
-				return fmt.Errorf("link %s contains document %s", p, name)
-			}
+		if err := checkBoundary(staged, name, link); err != nil {
+			return err
 		}
 	}
 	for p, f := range staged {
@@ -160,6 +143,30 @@ func (b *Batch) Add(facts ...Facts) error {
 	}
 	for p, d := range excluded {
 		b.failures[p] = d
+	}
+	return nil
+}
+
+// Each wave may contain only one import. Check its ancestors without
+// copying and sorting all prior inputs. Only a link can hide descendants.
+func checkBoundary(files map[string]ir.Facts, name string, link bool) error {
+	if len(files) == 0 {
+		return nil
+	}
+	for parent := path.Dir(name); ; parent = path.Dir(parent) {
+		if f, ok := files[parent]; ok && (f.Gitlink != "" || f.Symlink != "") {
+			return fmt.Errorf("document %s is inside link entry %s", name, parent)
+		}
+		if parent == "." {
+			break
+		}
+	}
+	if link {
+		for p := range files {
+			if strings.HasPrefix(p, name+"/") {
+				return fmt.Errorf("link %s contains document %s", name, p)
+			}
+		}
 	}
 	return nil
 }

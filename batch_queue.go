@@ -182,19 +182,18 @@ func (g *batchQueue) submitExtractions(ctx context.Context, documents []Document
 		}
 		seen[document.Path] = document
 	}
-	boundaries := make(map[string]Document, len(g.documents)+len(g.documentTasks)+len(seen))
-	for p, f := range g.documents {
-		boundaries[p] = Document{Path: p, Gitlink: f.Gitlink, Symlink: f.Symlink}
-	}
 	for _, task := range g.documentTasks {
 		if !task.failed {
-			boundaries[task.document.Path] = task.document
+			seen[task.document.Path] = task.document
 		}
 	}
-	for p, d := range seen {
-		boundaries[p] = d
+	for name, doc := range seen {
+		if err := checkBoundary(g.documents, name, doc.isLink()); err != nil {
+			g.mu.RUnlock()
+			return nil, err
+		}
 	}
-	boundaryErr := validateDocumentBoundaries(boundaries)
+	boundaryErr := validateDocumentBoundaries(seen)
 	g.mu.RUnlock()
 	if boundaryErr != nil {
 		return nil, boundaryErr

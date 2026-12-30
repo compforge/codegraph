@@ -21,6 +21,24 @@ type ImportResolution struct {
 	Basis       string
 }
 
+// ModuleLookup describes a candidate path without loading its source.
+// Manifest contents and opaque link boundaries are known only after admission.
+type ModuleLookup func(string) ModuleFile
+
+type ModuleFile struct {
+	Present  bool
+	Language string
+	Manifest *Manifest
+	Gitlink  bool
+}
+
+func AdmittedModules(files map[string]Facts) ModuleLookup {
+	return func(name string) ModuleFile {
+		f, ok := files[name]
+		return ModuleFile{Present: ok, Language: f.Language, Manifest: f.Manifest, Gitlink: f.Gitlink != ""}
+	}
+}
+
 // ModuleMatch contains only targets present in the snapshot. An explicit
 // resolution may have candidate paths outside it, which still affect confidence.
 type ModuleMatch struct {

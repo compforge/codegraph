@@ -17,7 +17,8 @@ const (
 )
 
 // SessionReport pairs one publication with the remaining work in this request.
-// Pending includes the whole uncommitted batch. It is unknown for invalid requests.
+// Pending includes the uncommitted batch and known queued paths. With
+// FollowImports, unread documents may reveal additional dependencies.
 type SessionReport struct {
 	AnalysisReport
 	Status  AnalysisStatus `json:"status"`
@@ -31,6 +32,9 @@ type AnalysisRequest struct {
 	Scope SearchScope
 	Roots []Root
 	Level AnalysisLevel
+	// FollowImports expands explicit roots through static imports and
+	// language prerequisites within Scope. AllDocuments is already exhaustive.
+	FollowImports bool
 	// InitialBatchSize defaults to one. Later batches double in size.
 	InitialBatchSize int
 	// OnPublish runs synchronously before the next read. It may retain the
@@ -60,7 +64,7 @@ func AllDocuments() []Root { return []Root{{all: true}} }
 
 // +spec=Validate the entire request against the snapshot before reading any material.
 // +link=component://docs/analysis.md#同一快照上的多次请求
-func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]string, error) {
+func (s *Session) schedule(ctx context.Context, req AnalysisRequest, b *Batch) (*scheduler, error) {
 	if len(req.Roots) == 0 {
 		return nil, errors.New("analysis requires roots")
 	}
@@ -71,9 +75,6 @@ func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]s
 		}
 		components[root] = true
 	}
-	allowed := func(name string) bool {
-		return s.config.allowed(name) && (len(components) == 0 || components[s.config.resolution.Owner(name).Root])
-	}
 	documents := make(snapshotPaths, len(req.Scope.Documents))
 	for _, name := range req.Scope.Documents {
 		if s.catalog[name] != DocumentNodeKind {
@@ -81,22 +82,27 @@ func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]s
 		}
 		documents[name] = DocumentNodeKind
 	}
-	var ordered []string
+	allowed := func(name string) bool {
+		return s.catalog[name] == DocumentNodeKind && s.config.allowed(name) &&
+			(len(documents) == 0 || documents[name] == DocumentNodeKind) &&
+			(len(components) == 0 || components[s.config.resolution.Owner(name).Root])
+	}
+	q := &scheduler{}
 	if len(req.Roots) == 1 && req.Roots[0].all {
 		candidates := s.catalog
 		if len(documents) > 0 {
 			candidates = documents
 		}
-		for name, kind := range candidates {
+		for name := range candidates {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if kind == DocumentNodeKind && allowed(name) {
-				ordered = append(ordered, name)
+			if allowed(name) {
+				q.pending = append(q.pending, name)
 			}
 		}
-		slices.Sort(ordered)
-		return ordered, nil
+		slices.Sort(q.pending)
+		return q, nil
 	}
 
 	seen := make(map[string]bool)
@@ -111,13 +117,17 @@ func (s *Session) selectDocuments(ctx context.Context, req AnalysisRequest) ([]s
 		if s.catalog[name] != DocumentNodeKind {
 			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
 		}
-		if !allowed(name) || len(documents) > 0 && documents[name] != DocumentNodeKind {
+		if !allowed(name) {
 			return nil, fmt.Errorf("root %q is outside search scope", name)
 		}
 		if !seen[name] {
-			ordered = append(ordered, name)
+			q.pending = append(q.pending, name)
 			seen[name] = true
 		}
 	}
-	return ordered, nil
+	if req.FollowImports {
+		q.allowed, q.seen = allowed, seen
+		q.follow(s, b.documents)
+	}
+	return q, nil
 }

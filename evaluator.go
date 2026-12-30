@@ -11,9 +11,9 @@ import (
 // evaluator owns an append-only workset for one request. Staging can mutate
 // private state; only a complete publication advances the coverage boundary.
 type evaluator struct {
-	session   *Session
-	batch     *Batch
-	pending   []string
+	session *Session
+	batch   *Batch
+	*scheduler
 	published *Graph
 	reaching  ir.ReachingCache
 }
@@ -37,14 +37,13 @@ func (e *evaluator) report() SessionReport {
 func (e *evaluator) run(ctx context.Context, req AnalysisRequest) (*Graph, SessionReport, error) {
 	remaining := e.batch.opts.MaxDocuments
 	size := min(remaining, max(1, req.InitialBatchSize))
-	if size < min(len(e.pending), remaining) && e.batch.opts.Level != O0 {
+	if (e.dependencies != nil || size < min(len(e.pending), remaining)) && e.batch.opts.Level != O0 {
 		e.reaching = make(ir.ReachingCache)
 	}
 	for {
-		n := min(size, len(e.pending))
-		next, err := e.advance(ctx, e.pending[:n])
+		next, n, err := e.advance(ctx, size)
 		if err != nil {
-			return e.published, e.report(), fmt.Errorf("analyze batch of %d documents (%d pending): %w", n, len(e.pending), err)
+			return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", len(e.pending), err)
 		}
 		e.published = next
 		e.pending = e.pending[n:]
@@ -62,32 +61,51 @@ func (e *evaluator) run(ctx context.Context, req AnalysisRequest) (*Graph, Sessi
 	}
 }
 
-func (e *evaluator) advance(ctx context.Context, names []string) (*Graph, error) {
+// Fill a batch in waves. A chain of single imports can reveal several new
+// documents before the next full binding and publication.
+func (e *evaluator) advance(ctx context.Context, size int) (*Graph, int, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if len(names) == 0 {
-		return e.batch.Result(), nil
+	if len(e.pending) == 0 {
+		return e.batch.Result(), 0, nil
 	}
+	n := 0
+	for n < size && n < len(e.pending) {
+		end := min(size, len(e.pending))
+		names := e.pending[n:end]
+		if err := e.stage(ctx, names); err != nil {
+			return nil, 0, err
+		}
+		if err := e.discover(ctx, e.batch.documents, names); err != nil {
+			return nil, 0, err
+		}
+		n = end
+	}
+	engine := e.batch.newEngine(e.batch.documents, e.batch.failures)
+	engine.reaching = e.reaching
+	graph, err := engine.analyze(ctx)
+	return graph, n, err
+}
+
+func (e *evaluator) stage(ctx context.Context, names []string) error {
 	b := e.batch
 	docs := make([]Document, 0, len(names))
 	total := b.sourceBytes
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return err
 		}
 		doc, err := e.session.readDocument(ctx, name, b.opts.MaxSourceBytes-total)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		total += doc.size()
 		docs = append(docs, doc)
 	}
-	engine, err := b.batchEngine(ctx, docs)
-	if err != nil {
-		return nil, err
+	if err := b.stageBatch(ctx, docs); err != nil {
+		return err
 	}
 	b.sourceBytes = total
-	engine.reaching = e.reaching
-	return engine.analyze(ctx)
+	return nil
 }

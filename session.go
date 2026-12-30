@@ -100,15 +100,15 @@ func (s *Session) Analyze(ctx context.Context, req AnalysisRequest) (*Graph, Ses
 		}
 		config.opts.Level = req.Level
 	}
-	names, err := s.selectDocuments(ctx, req)
-	if err != nil {
-		return nil, failed, err
-	}
 	b, err := config.newBatch()
 	if err != nil {
 		return nil, failed, err
 	}
-	e := evaluator{session: s, batch: b, pending: names}
+	schedule, err := s.schedule(ctx, req, b)
+	if err != nil {
+		return nil, failed, err
+	}
+	e := evaluator{session: s, batch: b, scheduler: schedule}
 	return e.run(ctx, req)
 }
 
