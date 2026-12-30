@@ -122,11 +122,12 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 	if err := c.init(ctx, index); err != nil {
 		return err
 	}
+	loader := c.loader()
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		c.check(packageView{root: index.Roots[path], tests: strings.HasSuffix(path, "_test.go")})
+		loader.check(packageView{root: index.Roots[path], tests: strings.HasSuffix(path, "_test.go")})
 	}
 	for _, name := range paths {
 		if err := ctx.Err(); err != nil {
