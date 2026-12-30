@@ -21,7 +21,6 @@ type fileInputRecord struct {
 	References                    []referenceRecord
 	Declarations                  []declarationInput
 	Values                        *ValueFlow
-	Functions                     map[Span]FunctionSummary
 	Reaching                      ReachingDefinitions
 	Selections                    map[Span]selectionRecord
 }
@@ -84,7 +83,7 @@ func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 			return fmt.Errorf("%s: missing dependency inputs", path)
 		}
 		d := fileInputRecord{
-			Values: f.Values, Functions: g.Resolution.FunctionSummaries[path], Reaching: g.Index.Reaching[path],
+			Values: f.Values, Reaching: g.Index.Reaching[path],
 			Declarations: make([]declarationInput, len(f.Declarations)),
 			Path:         path, Rules: inputs.Rules,
 			CallImports: inputs.CallImports, ReferenceImports: inputs.ReferenceImports,
@@ -238,9 +237,6 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 	}
 	f.Values = d.Values
 	g.Scope.Files[f.Path] = f
-	if d.Functions != nil {
-		g.Resolution.FunctionSummaries[f.Path] = d.Functions
-	}
 	g.Index.Reaching[f.Path] = d.Reaching
 	for at, r := range d.Selections {
 		if !inSource(at, f.Source) {

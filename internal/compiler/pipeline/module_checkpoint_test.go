@@ -21,6 +21,14 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	ctx := t.Context()
 	files := map[string]ir.Facts{}
 	for path, src := range map[string]string{
+		"returns.ts": `function empty() {}
+function choose(flag: boolean) { if (flag) return empty; return choose }
+function partial(flag: boolean) { if (flag) return empty }
+async function later() { return empty }
+function recur() { return recur() }
+class Box { get() { return empty } }
+function* sequence() { yield empty }
+export function use() { return choose(true) }`,
 		"impl.ts": `export function first(){}; export function last(){}
   export function make(fn:()=>void){return fn}
   export function set(o:{run:()=>void},fn:()=>void){o.run=fn}`,
@@ -49,7 +57,12 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	if len(input.Scope.Resolution.External) == 0 || g.Scope.Resolution.External != nil || g.Index.Resolution.External != nil {
 		t.Fatal("call resolution retained an adapter environment or changed the input scope")
 	}
-	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || len(g.Resolution.FunctionSummaries["impl.ts"]) == 0 {
+	checkReturnCoverage(t, g)
+	makeRef := ir.DeclarationRef("impl.ts", 2)
+	if g.Index.Nodes[makeRef].Name != "make" {
+		t.Fatal("missing make declaration")
+	}
+	if g.Preparation.GuardFlows != nil || g.Preparation.Conditions != nil || g.Preparation.Narrowed != nil || g.Preparation.MemberUses != nil || g.Index.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
 		t.Fatal("expected only prepared function summaries after language analysis")
 	}
 	var data bytes.Buffer
@@ -62,7 +75,8 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Preparation.GuardFlows != nil || len(r.Resolution.FunctionSummaries["impl.ts"]) == 0 {
+		checkReturnCoverage(t, r)
+		if r.Preparation.GuardFlows != nil || r.Index.Nodes[makeRef].Summary.Coverage() != ir.CompleteReturns {
 			t.Fatal("restored CFG or missing function summaries")
 		}
 		if r.Scope.Resolution.External != nil || r.Index.Resolution.External != nil {
@@ -124,7 +138,9 @@ func TestModuleCallCheckpoint(t *testing.T) {
 	}
 	changed := restore(cfg.Limits)
 	clear(changed.Resolution.Inputs.Modules.Objects["impl.ts"].Setters)
-	clear(changed.Resolution.FunctionSummaries["impl.ts"])
+	factory := changed.Index.Nodes[makeRef]
+	factory.Summary = nil
+	changed.Index.Nodes[makeRef] = factory
 	clear(changed.Resolution.Inputs.Modules.Names)
 	delete(want, "use.py:Child()")
 	delete(want, "use.js:box.run()")
@@ -140,4 +156,38 @@ func TestModuleCallCheckpoint(t *testing.T) {
 		t.Fatalf("expected call resolution flow limit, got %v", err)
 	}
 	checkResolutionReleased(t, limited)
+}
+
+// +case=Exit coverage survives a checkpoint independently of whether a
+// returned expression resolves to a callable. A generator has no summary.
+// +link=component://docs/ir/README.md#函数返回摘要
+func checkReturnCoverage(t *testing.T, g *ir.Graph) {
+	t.Helper()
+	const path = "returns.ts"
+	type expectation struct {
+		coverage    ir.ReturnCoverage
+		synchronous int
+		async       bool
+	}
+	want := map[string]expectation{
+		"empty":    {ir.NoValueReturns, 0, false},
+		"choose":   {ir.CompleteReturns, 2, false},
+		"partial":  {ir.PartialReturns, 0, false},
+		"later":    {ir.CompleteReturns, 0, true},
+		"recur":    {ir.CompleteReturns, 1, false},
+		"get":      {ir.CompleteReturns, 1, false},
+		"sequence": {ir.UnknownReturns, 0, false},
+	}
+	for i, d := range g.Scope.Files[path].Declarations {
+		if w, ok := want[d.Name]; ok {
+			s := g.Index.Nodes[ir.DeclarationRef(path, i)].Summary
+			if s.Coverage() != w.coverage || len(s.SynchronousReturns()) != w.synchronous || (s != nil && s.Async) != w.async {
+				t.Errorf("%s summary %+v, want %+v", d.Name, s, w)
+			}
+			delete(want, d.Name)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing declarations %v", want)
+	}
 }

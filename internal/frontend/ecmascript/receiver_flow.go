@@ -117,14 +117,19 @@ func (p *receiverFlow) project(s pkg.MemberSite, out map[pkg.MemberSite][]tsprog
 		return err
 	}
 	if callback {
-		if name := p.syntax.callbackBodies[recv]; name.End != 0 {
+		if owner, ok := p.syntax.callbackBodies[recv]; ok {
 			if err := ensureReaching(ctx, g, []string{p.path}, limit); err != nil {
 				return err
 			}
-			exits := g.Resolution.FunctionSummaries[p.path][name]
-			if !exits.MayOmitValue && len(exits.Returns) > 0 {
+			var summary *ir.FunctionSummary
+			if owner >= 0 {
+				summary = g.Index.Nodes[ir.DeclarationRef(p.path, owner)].Summary
+			} else {
+				summary = g.Preparation.InlineSummaries[ir.SourceLocation{Path: p.path, Span: recv}]
+			}
+			if exits := summary.SynchronousReturns(); len(exits) > 0 {
 				call = false
-				result = reachingOperands{changed: true, sites: exits.Returns}
+				result = reachingOperands{changed: true, sites: exits}
 			}
 		}
 	}
@@ -310,15 +315,16 @@ func (p *receiverFlow) factoryReturns(call, fn Span) ([]tsprogram.Projection, bo
 	if err := ensureReaching(p.ctx, p.graph, []string{t.Path}, p.limit); err != nil {
 		return nil, false, err
 	}
-	summary := p.graph.Resolution.FunctionSummaries[t.Path][d.NameSpan]
-	if summary.MayOmitValue {
+	summary := p.graph.Index.Nodes[t.Ref].Summary
+	if summary.Coverage() == ir.PartialReturns {
 		return nil, !p.optional, nil
 	}
-	if err := p.graph.ChargeFlow(len(summary.Returns)); err != nil {
+	returns := summary.SynchronousReturns()
+	if err := p.graph.ChargeFlow(len(returns)); err != nil {
 		return nil, false, err
 	}
 	var out []tsprogram.Projection
-	for _, site := range summary.Returns {
+	for _, site := range returns {
 		out = append(out, tsprogram.Projection{Operand: pkg.Location{Path: t.Path, StartByte: site.Start, EndByte: site.End}, Return: true})
 	}
 	return out, true, nil

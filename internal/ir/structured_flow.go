@@ -8,6 +8,7 @@ type StructuredFlow []FlowBody
 type FlowBody struct {
 	Actions        []FlowAction
 	ResultSite     Span
+	ResultOwner    int // Declaration ordinal for ResultSite, or -1 for an inline expression.
 	DeclaredResult bool
 	Async          bool
 }

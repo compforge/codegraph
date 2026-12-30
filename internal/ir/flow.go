@@ -10,17 +10,6 @@ type ControlFlow struct {
 	Operands map[Span]ValueExpr // runtime operands required by guards
 }
 
-// FunctionSummary describes value-producing exits for one callable. Inference
-// solves their joint type at ResultKey, independently of the callable value.
-type FunctionSummary struct {
-	Returns []Span
-	// A declared result owns type inference but does not hide the returned value.
-	DeclaredResult bool
-	// MayOmitValue includes reachable fallthrough, bare and nullish returns.
-	MayOmitValue bool
-	Async        bool
-}
-
 type BasicBlock struct {
 	Successors []FlowEdge
 	Accesses   []FlowAccess

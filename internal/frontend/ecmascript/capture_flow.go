@@ -30,7 +30,7 @@ type valueSyntax struct {
 	optional         map[Span]bool
 	setters          map[Span]ir.SetterSlots
 	calls            []Span
-	callbackBodies   map[Span]Span
+	callbackBodies   map[Span]int
 	rest             map[Span]Span
 }
 

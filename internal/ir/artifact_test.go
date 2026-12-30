@@ -58,6 +58,16 @@ func TestArtifactInvalidReferences(t *testing.T) {
 		"path":          func(d *graphRecord) { d.Files[0].Path = "/bad" },
 		"use level":     func(d *graphRecord) { d.Files[0].Uses[0].Level = "O3" },
 		"use boundary":  func(d *graphRecord) { d.Files[0].Uses[0].CrossDocument = true },
+		"summary owner": func(d *graphRecord) { d.Nodes[0].Summary = &FunctionSummary{} },
+		"return span": func(d *graphRecord) {
+			for j, n := range d.Nodes {
+				if n.Ref.IsDeclaration() {
+					d.Nodes[j].Callable = true
+					d.Nodes[j].Summary = &FunctionSummary{Returns: []Span{{End: 1}}}
+					return
+				}
+			}
+		},
 		"node level":    func(d *graphRecord) { d.Nodes[0].Level = "O3" },
 		"edge level":    func(d *graphRecord) { d.Edges[0].Level = "O3" },
 		"module status": func(d *graphRecord) { d.Files[0].Imports = []moduleResolution{{Status: 99}} },

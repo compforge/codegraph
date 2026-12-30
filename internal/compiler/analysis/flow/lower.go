@@ -13,10 +13,10 @@ type CallEffect func(path string, site ir.Span) (ir.FlowAccess, bool, error)
 // +spec=Every body has independent jump targets. Only reachable exits
 // contribute to a result, and only the module supplies the file exit.
 // +link=component://docs/compiler/analysis.md#结构化控制流
-func lower(ctx context.Context, g *ir.Graph, path string, effect CallEffect) (ir.ControlFlow, map[ir.Span]ir.FunctionSummary, error) {
+func lower(ctx context.Context, g *ir.Graph, path string, effect CallEffect) (ir.ControlFlow, []*ir.FunctionSummary, error) {
 	program := g.Scope.Files[path].StructuredFlow
 	b := builder{ctx: ctx, graph: g, path: path, effect: effect}
-	var summaries map[ir.Span]ir.FunctionSummary
+	var summaries []*ir.FunctionSummary
 	for i, body := range program {
 		var returns returnExits
 		b.incomplete = false
@@ -27,11 +27,11 @@ func lower(ctx context.Context, g *ir.Graph, path string, effect CallEffect) (ir
 		if i == 0 {
 			b.Exit = end
 		}
-		if body.ResultSite.End != 0 && !b.incomplete && len(returns.results) > 0 {
+		if body.ResultSite.End != 0 && !b.incomplete {
 			if summaries == nil {
-				summaries = map[ir.Span]ir.FunctionSummary{}
+				summaries = make([]*ir.FunctionSummary, len(program))
 			}
-			summaries[body.ResultSite] = ir.FunctionSummary{
+			summaries[i] = &ir.FunctionSummary{
 				Async: body.Async, Returns: returns.uniqueResults(),
 				DeclaredResult: body.DeclaredResult, MayOmitValue: end >= 0 || returns.missing,
 			}

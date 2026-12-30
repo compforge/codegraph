@@ -77,6 +77,16 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if !x.validRef(e.Ref) || !e.NodeKind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
 			return fmt.Errorf("invalid entity %+v", e.Ref)
 		}
+		if s := e.Summary; s != nil {
+			if !e.Ref.IsDeclaration() || !e.Callable {
+				return fmt.Errorf("function summary without callable declaration: %+v", e.Ref)
+			}
+			for _, at := range s.Returns {
+				if at.Start >= at.End || !inSource(at, x.Files[e.Ref.Path].Source) {
+					return fmt.Errorf("invalid return %v for %+v", at, e.Ref)
+				}
+			}
+		}
 		for _, c := range e.Comments {
 			if e.Location == nil || !inSource(c.Span, x.Files[e.Location.Path].Source) {
 				return fmt.Errorf("invalid comment for %+v", e.Ref)

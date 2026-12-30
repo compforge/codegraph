@@ -449,6 +449,11 @@ func TestCallResolutionLifetime(t *testing.T) {
 
 func checkResolutionReleased(t *testing.T, g *ir.Graph) {
 	t.Helper()
+	for ref, n := range g.Index.Nodes {
+		if n.Summary != nil {
+			t.Fatalf("%v retained return evidence", ref)
+		}
+	}
 	if !reflect.DeepEqual(g.Resolution, ir.CallResolution{}) || g.Selections != nil || g.Index.Reaching != nil {
 		t.Fatal("retained call resolution state")
 	}

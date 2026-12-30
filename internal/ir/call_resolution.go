@@ -10,7 +10,6 @@ type CallResolution struct {
 	Hierarchy         *TypeHierarchy
 	Names             map[SourceLocation]NameBinding
 	Callables         map[SourceLocation]CallableBinding
-	FunctionSummaries map[string]map[Span]FunctionSummary
 	InterfaceDispatch InterfaceDispatch
 	// ParameterInputs indexes observed calls by the parameter's entry definition.
 	ParameterInputs map[SourceLocation][]ArgumentBinding

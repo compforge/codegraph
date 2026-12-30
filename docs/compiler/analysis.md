@@ -1546,9 +1546,14 @@ TS 和 TSX 由 checker 处理链式表达式，适配器将成员声明的位置
 
 ## 函数摘要
 
-TS / TSX 在构建控制流图时记录可达的返回表达式，作为该函数的 [FunctionSummary](../../internal/ir/flow.go)。
+TS / TSX 提供函数体的声明序号和结构化控制流。Compiler 在构建控制流图时收集可达的返回表达式，
+文档的到达定义求解成功后，将 [FunctionSummary](../../internal/ir/function_summary.go) 写到对应的声明节点。
+[出口覆盖情况](../ir/README.md#函数返回摘要)与返回值的类型、调用目标分别判断。
 表达式箭头函数有一个隐式返回。嵌套函数有独立控制流入口，异常退出没有返回值。
 包含可达的不透明控制转移时，函数体不给出摘要。显式返回注解继续由 `signatures` 解析。
+
+[返回回调的工厂](../../tests/cases/testdata/typescript/calls/factory-returns/)只有在每个正常出口都返回值且函数同步时，
+才能用 `SynchronousReturns()` 追踪直接调用目标。分析可能发生的写入时，部分路径上的同步返回值也需要考虑。
 
 调用者需要返回类型时，`inference` 按需读取摘要，
 并在函数自己的作用域及控制流位置求解每个返回表达式。

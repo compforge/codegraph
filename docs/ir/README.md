@@ -166,10 +166,26 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 `aliases` 边与 `imports` 边同样检查端点和证据。`type A = B` 与 `type B = A` 的两跳都可以有证据，
 但沿环找不到最终声明。[链式查找](../compiler/analysis.md#直接类型别名)单独处理终点和环。
 
+## 函数返回摘要
+
+例如[工厂返回回调](../../tests/cases/testdata/typescript/calls/factory-returns/)时，调用者需要知道哪些返回表达式可达、是否存在无值出口。
+Frontend 用 `FlowBody.ResultOwner` 标明函数体对应的声明。Compiler 按需求解文档，成功后将
+[函数摘要](../../internal/ir/function_summary.go)写到声明节点的 `Summary`。接收者推导和调用解析通过同一个 `Ref` 读取。
+没有独立声明的内联回调只在 `Preparation` 中按表达式位置保存，供 Frontend 推导使用。
+
+| `Coverage()` | 可达出口提供的证据 |
+|---|---|
+| `UnknownReturns` | 没有摘要，例如尚未求解或存在无法建模的控制转移 |
+| `NoValueReturns` | 已分析，未找到可用的返回表达式 |
+| `PartialReturns` | 有可用的返回表达式，也有可能缺值的正常出口 |
+| `CompleteReturns` | 存在返回表达式，所有正常出口都提供值 |
+
+覆盖情况由摘要推导。即使每条路径都返回值，递归调用仍可能无法确定目标，异步函数仍有包装边界。
+这些结论只在[调用解析](../compiler/analysis.md#函数摘要)结束前有效，不能直接决定声明的分析级别。
+
 ## 事实的生命周期
 
-例如工厂返回回调时，调用者需要知道哪些返回表达式可达、是否存在无值出口。
-`FunctionSummaries` 用文档和声明位置标识函数，保留这些结论。[普通 CFG](../resource.md#控制流图的生命周期) 在求完到达定义后释放。带守卫的基本块保留到路径条件求解完成，
+[普通 CFG](../resource.md#控制流图的生命周期) 在求完到达定义后释放。带守卫的基本块保留到路径条件求解完成，
 表达式缓存在进入调用解析前释放。直接构建和检查点恢复共用这个边界，释放缓存不重置已经消耗的分析步数。
 
 | 持有者 | 保存的内容 | 复用边界 |
@@ -178,9 +194,9 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 | [`ir.ResolutionContext`](../../internal/ir/resolution.go) | 本轮模块映射、声明环境与按文档区分的仓外来源规则 | 随材料重新准备，调用解析前从工作图释放 |
 | [`ir.Graph`](../../internal/ir/graph.go) | 本轮 AnalysisScope、分析计划和正在构建的 Result | 当前编译的 Pass 共享，补料后重建 |
 | [`ir.Preparation`](../../internal/ir/graph.go) | 带守卫的 CFG、类型收窄、签名和成员查询状态 | 依赖输入准备完成后连同表达式求值缓存释放 |
-| [`ir.FunctionSummary`](../../internal/ir/flow.go) | 可达返回值、异步和无值出口 | 调用解析按声明位置读取，恢复时无需重建 CFG |
+| [`ir.Node.Summary`](#函数返回摘要) | 可达返回表达式、异步和无值出口 | 随声明节点进入检查点，调用解析结束后释放 |
 | [`ir.CallClassification`](../../internal/ir/calls.go) | 被调用名称的绑定索引、无名称绑定的类型转换位置 | `CallSite.Callee` 已直接引用绑定，分类结束或检查点恢复完成后释放索引 |
-| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、函数摘要、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
+| [`ir.CallResolution`](../../internal/ir/call_resolution.go) | 名称、类型层次、参数与接口分派工作表，以及 [调用输入](../../internal/ir/call_plan.go) | 调用解析、阶段校验和调试输出结束后，与 `Graph.Selections` 一起释放 |
 | [`ir.CallSite`](../../internal/ir/calls.go) | 词法绑定、目标、来源和[调用点完整性](../compiler/pipeline.md#调用点完整性) | 依赖发现把目标交给 `Use.Bindings`，同一文档的引用去重直接读取 `Use` |
 | [`ir.Result`](../../internal/ir/graph.go) | 语义索引、引用绑定、使用点与缺口 | 可独立校验和加载，持久化结果无需重建工作图 |
 | [`ir.DiscoveryInputs`](../../internal/ir/discovery.go) | `Graph.Discovery` 中每份文档的语言规则、引用选择与来源、直接导入项及绑定索引 | 依赖准备时生成，发现使用后逐文档释放 |
@@ -297,7 +313,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 
 - 调用保留原序号、所属声明、名称和计算表达式区间、语法线索、仓外准入判定与来源。类型转换会使序号跳号，另存排除数量核对完整性。
   恢复时从原绑定表重建 `BindingIndices`，按文档和区间将 [CallSite.Callee](../../internal/ir/calls.go) 指向同一份词法绑定。
-- 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入、到达定义和函数返回摘要。
+- 成员选择保留接收者身份、已知空选择、成员与属性、联合或交叉类型的分支。值流保留操作数、写入和到达定义。声明节点携带[函数返回摘要](#函数返回摘要)。
   按保存的来源和分析计划重新评估调用点的初始 Level。直接目标、实参索引、接口分派候选和回调缓存都由恢复后的分析产生。
 - 引用按原序号保留参与标记、来源、所属声明和修饰目标，包括没有仓内绑定的外部引用。类型用途和调用诊断规则按文档保存。
 - [直接导入](../../internal/ir/module_items.go)依赖词法作用域和到达定义。保存前为显式子句填入 `Direct`，

@@ -33,6 +33,7 @@ func NewIncrementalState(mayAdmit func(string) bool) IncrementalState {
 // Preparation holds local analysis state until all language passes and
 // dependency preparation have finished. It never crosses a checkpoint.
 type Preparation struct {
+	InlineSummaries  map[SourceLocation]*FunctionSummary
 	DeclarationBases map[Ref]string // Instance models supplied by external base constructors.
 	ExportRules      []ExportRule
 	MemberUses       map[string][]int // reference ordinals requiring type-directed selection
@@ -95,8 +96,7 @@ func NewGraph(scope AnalysisScope, limits Limits) *Graph {
 			MemberUses:         make(map[string][]int),
 		},
 		Resolution: CallResolution{
-			FunctionSummaries: make(map[string]map[Span]FunctionSummary),
-			Names:             make(map[SourceLocation]NameBinding),
+			Names: make(map[SourceLocation]NameBinding),
 		},
 		Selections: make(map[SourceLocation]Selection),
 		Calls:      make(map[string][]CallSite),
@@ -137,6 +137,12 @@ func (g *Graph) FinishPreparation() {
 // call pass, verification and dump. Discovery reads the resolved call sites.
 // +link=component://docs/ir/README.md#事实的生命周期
 func (g *Graph) FinishResolution() {
+	for ref, n := range g.Index.Nodes {
+		if n.Summary != nil {
+			n.Summary = nil
+			g.Index.Nodes[ref] = n
+		}
+	}
 	g.Selections = nil
 	g.Resolution.Release()
 }

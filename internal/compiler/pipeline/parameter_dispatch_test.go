@@ -65,8 +65,8 @@ func TestReturnedCallableStages(t *testing.T) {
 		}
 		switch step.name {
 		case "reaching definitions":
-			summary := c.Resolution.FunctionSummaries[name.Path][name.Span]
-			if !summary.DeclaredResult || summary.MayOmitValue || len(summary.Returns) != 1 {
+			summary := c.Index.Nodes[declarationAt(t, c.Graph, name.Path, name.Span)].Summary
+			if summary.Coverage() != ir.CompleteReturns || !summary.DeclaredResult || len(summary.Returns) != 1 {
 				t.Fatalf("summary: %+v", summary)
 			}
 		case "calls":

@@ -860,8 +860,8 @@ export function unused() { return new Item() }`
 		}
 		switch step.name {
 		case "reaching definitions":
-			summary := c.Resolution.FunctionSummaries["factory.ts"][load]
-			if len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
+			summary := c.Index.Nodes[declarationAt(t, c.Graph, "factory.ts", load)].Summary
+			if summary.Coverage() != ir.CompleteReturns || len(summary.Returns) != 1 || summary.Returns[0] != token(factory, "new Item()") || len(c.Values.Read(result)) != 0 {
 				t.Fatalf("summary: %+v", summary)
 			}
 		case "inference":

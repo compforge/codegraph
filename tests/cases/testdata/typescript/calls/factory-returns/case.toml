@@ -1,0 +1,27 @@
+description = "Follow returned callbacks only when all reachable value sources can be proven"
+
+[[relations]]
+source = "app.ts#run"
+kind = "calls"
+expression = "first()"
+targets = ["app.ts#save"]
+basis = "callable_result"
+
+[[relations]]
+source = "app.ts#run"
+kind = "calls"
+expression = "both()"
+targets = ["app.ts#load", "app.ts#save"]
+basis = "callable_result"
+
+[[relations]]
+source = "app.ts#run"
+kind = "calls"
+expression = "maybe?.()"
+targets = []
+
+[[relations]]
+source = "app.ts#run"
+kind = "calls"
+expression = "cycle()"
+targets = []
