@@ -39,14 +39,15 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 | 维度 | 决定什么 |
 |---|---|
 | Scope | 可以从仓库快照的哪些组件、目录和文档中取证 |
-| Roots | 从哪些文档或哪个声明开始分析 |
+| Roots | 从哪些组件入口、文档或哪个声明开始分析 |
 | Goal | 何时完成根文档、全范围、依赖、被调用者或调用者分析 |
 | Level | 在 O0、O1 或 O2 下需要求解哪些语义事实 |
 | Scheduling | 下一批读哪些文档，何时已有足够证据结束请求 |
 
 [Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
 [Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先将[请求范围](../internal/engine/request.go)与快照目录和组件归属相交。
-`analysis.DocumentRoot` 指定文档，`analysis.SymbolRoot` 在文档内定位声明。Engine 保留声明位置，调度器按路径安排读取顺序。
+`analysis.ComponentRoot` 在根列表中按顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
+Engine 保留声明位置，校验所有起点并将文档路径交给 [Scheduler](../internal/scheduler/schedule.go)。同一份入口列表用于局部探索和全量调度，语言前端无需预先读取源码。
 [Schedule](../internal/scheduler/schedule.go) 根据[分析目标](analysis.md#选择分析目标)选择下一个动作。
 `analysis.AllDocuments` 先处理显式文档根，再覆盖范围内的其余文档，按路径排序，无需建立依赖候选索引。
 [Evaluator](../internal/engine/evaluator.go) 逐批读取文档，每次将新事实加入本次请求的工作集。

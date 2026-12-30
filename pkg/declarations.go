@@ -1,10 +1,13 @@
 package pkg
 
-// Component supplies snapshot-local resolution evidence. Root and Manifests
-// are repository-relative paths. Only admitted documents become graph nodes.
+// Component supplies snapshot-local inputs. All paths are repository-relative.
+// Only admitted documents become graph nodes.
 type Component struct {
-	Root                   string
-	Manifests              []string
+	Root      string
+	Manifests []string
+	// Entrypoints lists starting documents in priority order for ComponentRoot.
+	// These paths do not mark declarations as runtime entrypoints.
+	Entrypoints            []string
 	GoModule               string
 	TypeScriptLibrary      *TypeScriptLibrary
 	TypeScriptDeclarations *TypeScriptDeclarations

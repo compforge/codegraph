@@ -36,7 +36,7 @@ type Scope struct {
 type Request struct {
 	Scope Scope
 	// Roots are visited in first occurrence order. A call goal requires a
-	// symbol first and accepts additional documents as context.
+	// symbol first and accepts additional documents or components as context.
 	Roots []Root
 	Goal  Goal
 	// Level defaults to the session level.
@@ -45,23 +45,38 @@ type Request struct {
 	InitialBatchSize int
 }
 
-// Root identifies a starting document or a declaration within it.
+type rootKind uint8
+
+const (
+	documentRoot rootKind = iota
+	componentRoot
+	symbolRoot
+)
+
+// Root identifies a component's entry documents, a document, or a declaration.
 type Root struct {
+	kind   rootKind
 	path   string
 	offset int
-	symbol bool
 }
 
+// ComponentRoot selects the named component's declared entry documents.
+// Use "." for a repository-root component. Scope independently bounds discovery.
+// +link=component://docs/analysis.md#组件入口
+func ComponentRoot(path string) Root { return Root{kind: componentRoot, path: path} }
+
 // DocumentRoot starts analysis at a snapshot-relative document.
-func DocumentRoot(path string) Root { return Root{path: path} }
+func DocumentRoot(path string) Root { return Root{kind: documentRoot, path: path} }
 
 // SymbolRoot selects a declaration by a zero-based UTF-8 byte offset in its name.
 func SymbolRoot(path string, offset int) Root {
-	return Root{path: path, offset: offset, symbol: true}
+	return Root{kind: symbolRoot, path: path, offset: offset}
 }
 
-func (r Root) Path() string   { return r.path }
-func (r Root) IsSymbol() bool { return r.symbol }
+// Path returns the component root directory or the selected document path.
+func (r Root) Path() string      { return r.path }
+func (r Root) IsComponent() bool { return r.kind == componentRoot }
+func (r Root) IsSymbol() bool    { return r.kind == symbolRoot }
 
 // Offset is meaningful only for a symbol root. Zero is a valid offset.
 func (r Root) Offset() int { return r.offset }
@@ -84,13 +99,13 @@ func (r Request) Validate() error {
 	case AllDocuments:
 	case RootsOnly, Dependencies:
 		if len(roots) == 0 {
-			return errors.New("graph analysis requires document roots")
+			return errors.New("graph analysis requires document or component roots")
 		}
 	case Callers, Callees:
 		if r.Level == O0 {
 			return errors.New("call query requires O1 or O2")
 		}
-		if len(roots) == 0 || !roots[0].symbol {
+		if len(roots) == 0 || !roots[0].IsSymbol() {
 			return errors.New("call query requires a symbol as the first root")
 		}
 		if roots[0].offset < 0 {
@@ -100,10 +115,10 @@ func (r Request) Validate() error {
 		return fmt.Errorf("unknown analysis goal %d", r.Goal)
 	}
 	for i, root := range roots {
-		if !fs.ValidPath(root.path) || root.path == "." {
-			return fmt.Errorf("invalid root document %q", root.path)
+		if !fs.ValidPath(root.path) || root.path == "." && !root.IsComponent() {
+			return fmt.Errorf("invalid root path %q", root.path)
 		}
-		if root.symbol && (i != 0 || r.Goal != Callers && r.Goal != Callees) {
+		if root.IsSymbol() && (i != 0 || r.Goal != Callers && r.Goal != Callees) {
 			return fmt.Errorf("unexpected symbol root %q", root.path)
 		}
 	}

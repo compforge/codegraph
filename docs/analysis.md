@@ -67,6 +67,37 @@ if err != nil { return err }
 - 会话串行处理请求，共享原始 Facts、快照上下文和最近一个完整的反向索引。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
+## 组件入口
+
+一个组件可以有多份入口文档。例如，服务和后台任务共用一个库，另有独立工具。调用方可以在 `Snapshot.Components` 中声明已知入口，按需从这些入口探索依赖。
+
+```go
+snapshot := analysis.Snapshot{
+    ID: "revision",
+    Documents: []string{"app/server.ts", "app/worker.ts", "app/tool.ts", "lib/shared.ts"},
+    Components: []codegraph.Component{
+        {Root: "app", Entrypoints: []string{"app/server.ts", "app/worker.ts"}},
+        {Root: "lib"},
+    },
+}
+session, err := codegraph.NewSession(snapshot, source, codegraph.Options{})
+if err != nil { return err }
+defer session.Release()
+graph, report, err := session.Analyze(ctx, analysis.Request{
+    Scope: analysis.Scope{Components: []string{"app", "lib"}},
+    Roots: []analysis.Root{analysis.ComponentRoot("app")},
+    Goal:  analysis.Dependencies,
+})
+```
+
+[示例](../pkg/analysis/example_test.go) 中两个入口都导入 `lib/shared.ts`。本次请求读三份文档，共享库仅读一次。
+改用 `analysis.RootsOnly` 只读两个入口。改用 `analysis.AllDocuments` 会先读入口，随后覆盖范围内的其余文档，包括 `app/tool.ts`。
+
+- `Scope.Components` 限定可读取的组件。`ComponentRoot("app")` 只指定从哪里出发，允许沿依赖进入范围内其他组件。`ComponentRoot(".")` 选择根组件声明的入口。
+- `Entrypoints` 按顺序列出仓库相对路径，文档必须归属该组件。多个组件根可以与文档根混用，按声明顺序展开，重复路径只保留第一次。入口列表在创建 Session 时复制，每项计入 `MaxEvidence` 输入预算。
+- 仅登记组件不会触发读取。选择未知组件、未声明入口的组件，或入口缺失、超出范围时，在读取任何文档前返回错误。只需要某个入口时可直接使用 `DocumentRoot`。
+- 入口路径由调用方提供。CodeGraph 不扫描工作区猜测入口。语言前端在读到源码后独立识别 [`Node.Entrypoint`](frontend/go.md)，例如 Go 的 `main` 和 `init`。选择入口文档不改变该标记。
+
 ## 按静态导入补充文档
 
 只知道入口文件时，在 `analysis.Request` 上设置 `Goal: analysis.Dependencies`。例如 `run.ts` 从 `api.ts` 导入 `load`，
@@ -115,7 +146,7 @@ if err != nil { return err }
 calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
 ```
 
-- 使用 O1 或 O2。第一个根必须是 `SymbolRoot`，可以在它之后用 `DocumentRoot` 补充清单等材料。请求仍受快照、组件、路径和预算约束。
+- 使用 O1 或 O2。第一个根必须是 `SymbolRoot`，可以在它之后用 `DocumentRoot` 或 `ComponentRoot` 补充上下文。请求仍受快照、组件、路径和预算约束。
 - 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
 - `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
@@ -197,11 +228,11 @@ return err
 
 | Goal | Roots | 完成条件 |
 |---|---|---|
-| `analysis.RootsOnly`（默认） | 至少一个文档 | 已处理显式文档 |
-| `analysis.AllDocuments` | 可省略，可指定优先文档 | 已处理范围内的全部文档 |
-| `analysis.Dependencies` | 至少一个文档 | 范围内没有待处理的静态依赖 |
-| `analysis.Callees` | 一个符号，可追加文档 | 已处理目标声明所需的静态依赖 |
-| `analysis.Callers` | 一个符号，可追加文档 | 已完成范围内的反向搜索并处理候选 |
+| `analysis.RootsOnly`（默认） | 至少一个文档根或组件根 | 已处理所有根展开的文档 |
+| `analysis.AllDocuments` | 可省略，可指定优先文档根或组件根 | 已处理范围内的全部文档 |
+| `analysis.Dependencies` | 至少一个文档根或组件根 | 范围内没有待处理的静态依赖 |
+| `analysis.Callees` | 一个符号，可追加文档根或组件根 | 已处理目标声明所需的静态依赖 |
+| `analysis.Callers` | 一个符号，可追加文档根或组件根 | 已完成范围内的反向搜索并处理候选 |
 
 `analysis.Request{Goal: analysis.AllDocuments}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
 有优先文档时先按指定顺序处理，剩余文档按快照相对路径排序。中断时 `Pending` 包含还没发布的文档。
@@ -414,6 +445,7 @@ Facts 内部持有完整只读材料，公开字段用于检查；修改字段�
 调用方通过 `Options.Components` 提供快照内的组件。`Root` 是仓库相对目录，仓库根写作 `.`。
 同根重复输入会报错。文档选择最深的匹配根，未归属的文档仍参与分析。
 `Manifests` 列出组件根下的仓库相对路径，供 JS / TS 与 Python 判断包边界。
+`Entrypoints` 仅由 Session 的[组件入口](#组件入口)请求展开，显式提交给 Batch 的材料集合由调用方决定。
 路径只提供存在性证据。要解析清单内容，仍须把对应 Document 交给 Batch。
 CodeGraph 不扫描工作区、安装依赖或创建 Component 图节点。
 

@@ -55,3 +55,39 @@ func ExampleRequest() {
 	// partial 0
 	// complete 1
 }
+
+// +case=Following two command entrypoints reaches their shared library but
+// leaves an independent tool out of the working set.
+// +link=component://docs/analysis.md#组件入口
+func ExampleComponentRoot() {
+	source := files{
+		"app/server.ts": "import '../lib/shared'",
+		"app/worker.ts": "import '../lib/shared'",
+		"app/tool.ts":   "export const tool=1",
+		"lib/shared.ts": "export const shared=1",
+	}
+	session, err := codegraph.NewSession(analysis.Snapshot{
+		ID:        "revision",
+		Documents: []string{"app/server.ts", "app/worker.ts", "app/tool.ts", "lib/shared.ts"},
+		Components: []codegraph.Component{
+			{Root: "app", Entrypoints: []string{"app/server.ts", "app/worker.ts"}},
+			{Root: "lib"},
+		},
+	}, source, codegraph.Options{})
+	if err != nil {
+		panic(err)
+	}
+	defer session.Release()
+	req := analysis.Request{
+		Scope: analysis.Scope{Components: []string{"app", "lib"}},
+		Roots: []analysis.Root{analysis.ComponentRoot("app")},
+		Goal:  analysis.Dependencies,
+	}
+	_, r, err := session.Analyze(context.Background(), req)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(r.Documents)
+	// Output:
+	// [app/server.ts app/worker.ts lib/shared.ts]
+}

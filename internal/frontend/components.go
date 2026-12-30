@@ -18,7 +18,7 @@ func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionCont
 	out := ir.ResolutionContext{Components: map[string]pkg.Component{}, GoModules: map[string]string{}}
 	used := len(components)
 	for _, c := range components {
-		used += len(c.Manifests)
+		used += len(c.Manifests) + len(c.Entrypoints)
 		if used > limit {
 			return out, 0, fmt.Errorf("%w: components", pkg.ErrBuildBudget)
 		}
@@ -28,6 +28,7 @@ func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionCont
 		if _, ok := out.Components[c.Root]; ok {
 			return out, 0, fmt.Errorf("duplicate component root %q", c.Root)
 		}
+		c.Entrypoints = append([]string(nil), c.Entrypoints...)
 		c.Manifests = append([]string(nil), c.Manifests...)
 		for _, name := range c.Manifests {
 			if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || path.Dir(name) != c.Root {
@@ -58,6 +59,15 @@ func PrepareComponents(components []pkg.Component, limit int) (ir.ResolutionCont
 		}
 		used += cost
 		out.Components[c.Root] = c
+	}
+	// Check ownership only after indexing all roots, including nested components.
+	// +link=component://docs/analysis.md#组件入口
+	for _, c := range components {
+		for _, name := range c.Entrypoints {
+			if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') || out.Owner(name).Root != c.Root {
+				return out, 0, fmt.Errorf("invalid entrypoint %q for component %q", name, c.Root)
+			}
+		}
 	}
 	return out, used, nil
 }
