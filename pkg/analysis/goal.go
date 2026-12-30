@@ -6,11 +6,11 @@ package analysis
 type Goal uint8
 
 const (
-	// RootsOnly publishes only the explicitly selected documents.
+	// RootsOnly publishes only the documents selected by the roots.
 	RootsOnly Goal = iota
-	// AllDocuments covers the entire scope. Optional document roots go first.
+	// AllDocuments covers the entire scope. Optional roots go first.
 	AllDocuments
-	// Dependencies follows static imports from the document roots.
+	// Dependencies follows static imports from the starting documents.
 	Dependencies
 	// Callees finds direct calls from the first root, a declaration.
 	Callees

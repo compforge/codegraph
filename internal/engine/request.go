@@ -81,33 +81,43 @@ func (v *searchScope) allows(name string) bool {
 	}
 }
 
-// Validate every explicit root before any source read. Matching a symbol
-// to a declaration requires the first extraction.
-func (v *searchScope) paths(ctx context.Context, req analysis.Request) ([]string, error) {
+// +spec=Expand component roots in place before reading any source. Missing
+// entry metadata cannot trigger a scan or silently narrow requested coverage.
+// +link=component://docs/analysis.md#组件入口
+func (v *searchScope) rootPaths(ctx context.Context, roots []analysis.Root) ([]string, error) {
 	var paths []string
-	for _, root := range req.Roots {
+	expanded := make(map[string]bool)
+	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		name := root.Path()
+		if !root.IsComponent() {
+			paths = append(paths, root.Path())
+			continue
+		}
+		dir := root.Path()
+		if expanded[dir] {
+			continue
+		}
+		c, ok := v.session.config.resolution.Components[dir]
+		if !ok {
+			return nil, fmt.Errorf("unknown component %q", dir)
+		}
+		if len(c.Entrypoints) == 0 {
+			return nil, fmt.Errorf("component %q has no declared entrypoints", dir)
+		}
+		paths = append(paths, c.Entrypoints...)
+		expanded[dir] = true
+	}
+	for _, name := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if v.session.catalog[name] != pkg.DocumentNodeKind {
 			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
 		}
 		if !v.allows(name) {
 			return nil, fmt.Errorf("root %q is outside search scope", name)
-		}
-		if req.Goal != analysis.AllDocuments {
-			paths = append(paths, name)
-		}
-	}
-	if req.Goal == analysis.AllDocuments {
-		for name := range v.candidates {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if v.allows(name) {
-				paths = append(paths, name)
-			}
 		}
 	}
 	return paths, nil
@@ -118,11 +128,28 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 	if err != nil {
 		return nil, err
 	}
-	paths, err := scope.paths(ctx, req)
+	roots, err := scope.rootPaths(ctx, req.Roots)
 	if err != nil {
 		return nil, err
 	}
-	e := &evaluator{session: s, batch: b, schedule: scheduler.New(req, paths, scope.allows, b.opts.MaxDocuments)}
+	input := scheduler.Input{
+		Goal:             req.Goal,
+		Roots:            roots,
+		Allowed:          scope.allows,
+		InitialBatchSize: req.InitialBatchSize,
+		MaxDocuments:     b.opts.MaxDocuments,
+	}
+	if req.Goal == analysis.AllDocuments {
+		for name := range scope.candidates {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if scope.allows(name) {
+				input.Documents = append(input.Documents, name)
+			}
+		}
+	}
+	e := &evaluator{session: s, batch: b, schedule: scheduler.New(input)}
 	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {
 		e.subject = req.Roots[0]
 	}

@@ -25,14 +25,30 @@ type Schedule struct {
 	scanTarget          int
 }
 
-func New(req analysis.Request, paths []string, allowed func(string) bool, limit int) *Schedule {
-	s := &Schedule{goal: req.Goal, size: min(limit, max(1, req.InitialBatchSize)), remaining: limit}
-	if req.Goal == analysis.AllDocuments {
-		s.queue = allDocuments(paths, req.Roots)
-	} else {
-		s.queue = newQueue(paths, allowed)
+// Input transfers validated document paths to the scheduler. The engine
+// resolves component and symbol roots and supplies Documents only for
+// exhaustive coverage. Other goals consult Allowed for new proposals.
+type Input struct {
+	Goal             analysis.Goal
+	Roots            []string
+	Documents        []string
+	Allowed          func(string) bool
+	InitialBatchSize int
+	MaxDocuments     int
+}
+
+func New(input Input) *Schedule {
+	s := &Schedule{
+		goal:      input.Goal,
+		size:      min(input.MaxDocuments, max(1, input.InitialBatchSize)),
+		remaining: input.MaxDocuments,
+		scanning:  input.Goal == analysis.Callers,
 	}
-	s.scanning = req.Goal == analysis.Callers
+	if input.Goal == analysis.AllDocuments {
+		s.queue = allDocuments(input.Documents, input.Roots)
+	} else {
+		s.queue = newQueue(input.Roots, input.Allowed)
+	}
 	return s
 }
 

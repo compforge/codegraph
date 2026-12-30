@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/pkg"
-	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // queue keeps staged documents pending until their batch is published.
@@ -22,7 +21,7 @@ type queue struct {
 
 // allDocuments takes ownership of unique, in-scope catalog paths. Exhaustive
 // requests need no candidate index.
-func allDocuments(paths []string, roots []analysis.Root) *queue {
+func allDocuments(paths, roots []string) *queue {
 	if len(roots) == 0 {
 		slices.Sort(paths)
 	} else {
@@ -30,8 +29,8 @@ func allDocuments(paths []string, roots []analysis.Root) *queue {
 		// all roots in snapshot-relative order.
 		rank := make(map[string]int, len(roots))
 		for i, root := range roots {
-			if _, ok := rank[root.Path()]; !ok {
-				rank[root.Path()] = i - len(roots)
+			if _, ok := rank[root]; !ok {
+				rank[root] = i - len(roots)
 			}
 		}
 		slices.SortFunc(paths, func(a, b string) int {
