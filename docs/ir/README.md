@@ -129,6 +129,23 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
 
+### 直接类型别名完整性
+
+`type Item = Entry` 需要回答一个问题，右侧的 `Entry` 指向哪里？[别名节点](../../internal/ir/type_aliases.go)
+用 `AliasBinding` 保存这一跳的结论。唯一的仓内目标通过边序号定位，目标和置信度直接从 `aliases` 边读取。
+成员查找与完整性检查共用这份绑定，恢复检查点时保留原来的边序号。
+
+| 对右侧名称的判断 | 缺口 | 节点完成度 |
+|---|---|---|
+| 唯一仓内类型 | 无 | 本轮级别 |
+| 已确认内置或外部来源 | 无，止于仓库边界 | 本轮级别 |
+| 没有可绑定的类型 | `missing_target` | O0 |
+| [多个候选](../../tests/cases/testdata/typescript/types/ambiguous-alias/) | `ambiguous_target`，保留各条 `uses_type` | O0 |
+
+规则只覆盖参与名称求解的直接别名。联合类型、带实参的类型和类型参数等没有这种绑定时保持 `Unknown`。
+`aliases` 边与 `imports` 边同样检查端点和证据。`type A = B` 与 `type B = A` 的两跳都可以有证据，
+但沿环找不到最终声明。[链式查找](../compiler/analysis.md#直接类型别名)单独处理终点和环。
+
 ## 事实的生命周期
 
 例如工厂返回回调时，调用者需要知道哪些返回表达式可达、是否存在无值出口。

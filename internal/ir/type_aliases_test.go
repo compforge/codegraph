@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // +case=Navigation needs one type declaration. Ambiguous imports preserve
@@ -40,5 +41,21 @@ func TestDirectAliasEvidence(t *testing.T) {
 	}
 	if _, ok := g.Index.ResolveTypeAlias(a); ok {
 		t.Fatal("exhausted budget published a target")
+	}
+}
+
+// +case=A checked external or builtin alias ends at its origin. No
+// synthetic declaration, local navigation or discovery gap is needed.
+// +link=component://docs/ir/README.md#直接类型别名完整性
+func TestTypeAliasBoundary(t *testing.T) {
+	ref := DeclarationRef("api.go", 0)
+	for _, origin := range []pkg.TargetOrigin{pkg.OriginBuiltin, pkg.OriginExternal} {
+		g := NewGraph(AnalysisScope{}, Limits{})
+		g.Index.Nodes[ref] = Node{Node: ref.Node(), NodeKind: pkg.TypeAlias}
+		g.CompleteTypeAlias(ref, origin)
+		n := g.Index.Nodes[ref]
+		if _, ok := g.Index.DirectTypeAlias(ref); ok || n.Level != graph.O2 || n.Alias.Origin != origin || len(g.Index.Edges) != 0 {
+			t.Fatalf("%s: binding %+v, level %q", origin, n.Alias, n.Level)
+		}
 	}
 }

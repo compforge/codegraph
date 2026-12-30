@@ -1,0 +1,13 @@
+description = "Two star exports preserve both type uses without choosing an alias target"
+
+[[relations]]
+source = "app.ts#Item"
+kind = "uses_type"
+expression = "Entry"
+targets = ["one.ts#Entry", "two.ts#Entry"]
+
+[[relations]]
+source = "app.ts#Item"
+kind = "aliases"
+expression = "Entry"
+targets = []
