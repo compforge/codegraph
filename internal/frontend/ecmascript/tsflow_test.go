@@ -27,11 +27,18 @@ func TestTSFlowCallbackExits(t *testing.T) {
 	if len(callbacks) != 1 {
 		t.Fatal(callbacks)
 	}
-	for _, name := range callbacks {
-		exits := g.Resolution.FunctionSummaries[f.Path][name]
-		if exits.MayOmitValue || len(exits.Returns) != 1 || src[exits.Returns[0].Start:exits.Returns[0].End] != "second()" {
+	for name, owner := range callbacks {
+		if owner != -1 {
+			t.Fatalf("inline callback has owner %d", owner)
+		}
+		exits := g.Preparation.InlineSummaries[ir.SourceLocation{Path: f.Path, Span: name}]
+		if exits.Coverage() != ir.CompleteReturns || len(exits.Returns) != 1 || src[exits.Returns[0].Start:exits.Returns[0].End] != "second()" {
 			t.Fatal(exits)
 		}
+	}
+	g.FinishPreparation()
+	if g.Preparation.InlineSummaries != nil {
+		t.Fatal("retained inline callback summaries")
 	}
 }
 

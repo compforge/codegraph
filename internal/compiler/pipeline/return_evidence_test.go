@@ -7,6 +7,17 @@ import (
 	"github.com/compforge/codegraph/internal/ir"
 )
 
+func declarationAt(t *testing.T, g *ir.Graph, path string, name ir.Span) ir.Ref {
+	t.Helper()
+	for i, d := range g.Scope.Files[path].Declarations {
+		if d.NameSpan == name {
+			return ir.DeclarationRef(path, i)
+		}
+	}
+	t.Fatalf("missing declaration at %s %v", path, name)
+	return ir.Ref{}
+}
+
 // +case=Only one proven reachable constructor supplies a result type.
 // A local guard cannot narrow a shared result for the next caller.
 // +link=component://docs/compiler/analysis.md#函数摘要
@@ -44,8 +55,8 @@ func TestReturnEvidence(t *testing.T) {
 				if !ok {
 					continue
 				}
-				exits := c.Resolution.FunctionSummaries[key.Path][key.Span]
-				if len(exits.Returns) != 1 || exits.Returns[0] != want || exits.MayOmitValue || len(value.Inputs) != 1 || value.Inputs[0].Path != key.Path || value.Inputs[0].Span != want || len(value.Types) != 1 || value.Types[0].Symbol.Anchor != ir.DeclarationRef(key.Path, 0) {
+				exits := c.Index.Nodes[declarationAt(t, c.Graph, key.Path, key.Span)].Summary
+				if exits.Coverage() != ir.CompleteReturns || len(exits.Returns) != 1 || exits.Returns[0] != want || len(value.Inputs) != 1 || value.Inputs[0].Path != key.Path || value.Inputs[0].Span != want || len(value.Types) != 1 || value.Types[0].Symbol.Anchor != ir.DeclarationRef(key.Path, 0) {
 					t.Fatalf("%s: exits %+v, result %+v", step.name, exits, value)
 				}
 			}

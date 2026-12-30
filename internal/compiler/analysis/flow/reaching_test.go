@@ -244,8 +244,15 @@ func TestReachingSharedJoin(t *testing.T) {
 // +link=component://docs/resource.md#控制流图的生命周期
 func TestDefinitionLifetime(t *testing.T) {
 	site, result := ir.Span{Start: 1, End: 2}, ir.Span{Start: 3, End: 4}
-	f := ir.Facts{StructuredFlow: ir.StructuredFlow{{}, {ResultSite: site, Actions: []ir.FlowAction{ir.FlowJump{Kind: ir.Return, Result: result}}}}}
+	f := ir.Facts{
+		Declarations:   []ir.Declaration{{Kind: "function", NameSpan: site, Parent: -1}},
+		StructuredFlow: ir.StructuredFlow{{}, {ResultSite: site, ResultOwner: 0, Actions: []ir.FlowAction{ir.FlowJump{Kind: ir.Return, Result: result}}}},
+	}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f, "b": f}), ir.Limits{})
+	ref := ir.DeclarationRef("a", 0)
+	if err := g.Index.AddSources(t.Context(), g.Scope.Names); err != nil {
+		t.Fatal(err)
+	}
 	var visited []string
 	pass := DefinitionPass{Refine: func(_ context.Context, g *ir.Graph, path string, blocks []ir.BasicBlock) error {
 		visited = append(visited, path)
@@ -258,15 +265,15 @@ func TestDefinitionLifetime(t *testing.T) {
 		return nil
 	}}
 	paths := []string{"a", "b", "a"}
-	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || len(g.Resolution.FunctionSummaries) != 0 || len(g.Index.Reaching) != 0 {
+	if err := pass.Run(t.Context(), g, paths, 10); !errors.Is(err, ir.ErrEvidenceLimit) || g.Index.Nodes[ref].Summary != nil || len(g.Preparation.InlineSummaries) != 0 || len(g.Index.Reaching) != 0 {
 		t.Fatalf("failed refinement leaked results: %v", err)
 	}
 	charged := g.FlowSteps
 	if err := pass.Run(t.Context(), g, paths, 10); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.Resolution.FunctionSummaries["a"][site].Returns, []ir.Span{result}) {
-		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Resolution.FunctionSummaries)
+	if !slices.Equal(visited, []string{"a", "a", "b"}) || len(g.Preparation.GuardFlows) != 0 || len(g.Index.Reaching) != 2 || !slices.Equal(g.Index.Nodes[ref].Summary.SynchronousReturns(), []ir.Span{result}) {
+		t.Fatalf("unexpected lifetime: %v %+v", visited, g.Index.Nodes[ref].Summary)
 	}
 	if charged == 0 || g.FlowSteps <= charged {
 		t.Fatal("rebuilding lost the original flow charge")

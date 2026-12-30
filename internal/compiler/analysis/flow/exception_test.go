@@ -191,7 +191,26 @@ func TestNestedCleanupBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := summaries[owner].Returns; !slices.Equal(got, []ir.Span{result}) {
+	if got := summaries[1].Returns; !slices.Equal(got, []ir.Span{result}) {
 		t.Fatal(got)
+	}
+}
+
+// +case=An opaque jump leaves coverage unknown. It does not suppress the
+// no-value summary of an independent body in the same document.
+// +link=component://docs/compiler/analysis.md#函数摘要
+func TestOpaqueReturnCoverage(t *testing.T) {
+	f := ir.Facts{StructuredFlow: ir.StructuredFlow{
+		{},
+		{ResultSite: ir.Span{End: 1}, Actions: []ir.FlowAction{ir.FlowInvalidation{MayJump: true}}},
+		{ResultSite: ir.Span{Start: 2, End: 3}},
+	}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"src": f}), ir.Limits{})
+	_, summaries, err := lower(t.Context(), g, "src", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summaries) != 3 || summaries[1].Coverage() != ir.UnknownReturns || summaries[2].Coverage() != ir.NoValueReturns {
+		t.Fatalf("unexpected exit coverage: %+v", summaries)
 	}
 }

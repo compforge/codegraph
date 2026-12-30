@@ -54,9 +54,7 @@ func (pass DefinitionPass) runDocument(ctx context.Context, g *ir.Graph, path st
 		return err
 	}
 	// Only the summaries and still-needed guards outlive this document.
-	if flow.summaries != nil {
-		g.Resolution.FunctionSummaries[path] = flow.summaries
-	}
+	g.RecordFunctionSummaries(path, flow.summaries)
 	if flow.cfg.HasGuards() {
 		g.Preparation.GuardFlows[path] = flow.cfg
 	}
@@ -75,7 +73,7 @@ type documentFlow struct {
 
 	effects   []ir.CallWrite
 	cfg       ir.ControlFlow
-	summaries map[ir.Span]ir.FunctionSummary
+	summaries []*ir.FunctionSummary
 	ready     bool
 }
 

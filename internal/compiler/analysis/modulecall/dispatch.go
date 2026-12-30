@@ -620,8 +620,13 @@ func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 			return callbackSource{}, nil
 		}
 	}
-	summary := r.graph.Resolution.FunctionSummaries[ref.Path][name]
-	if summary.Async || len(summary.Returns) == 0 {
+	summary := r.graph.Index.Nodes[ref].Summary
+	returns := summary.SynchronousReturns()
+	// Possible writes matter even if another path omits the value.
+	if effect && summary.Coverage() == ir.PartialReturns && !summary.Async {
+		returns = summary.Returns
+	}
+	if len(returns) == 0 {
 		return callbackSource{}, nil
 	}
 	for a := q.frame; a != nil; a = a.parent {
@@ -633,10 +638,7 @@ func (r *Resolver) returned(q operand, effect bool) (callbackSource, error) {
 		}
 	}
 	frame := &application{q.SourceLocation, ref, q.frame}
-	src, err := r.alternatives(operand{SourceLocation: ir.SourceLocation{Path: ref.Path}, path: q.path, frame: frame, effectAt: q.effectAt}, summary.Returns)
-	if !effect && summary.MayOmitValue {
-		return callbackSource{}, err
-	}
+	src, err := r.alternatives(operand{SourceLocation: ir.SourceLocation{Path: ref.Path}, path: q.path, frame: frame, effectAt: q.effectAt}, returns)
 	src.Kind, src.At = ir.CallbackResult, q.SourceLocation
 	return src, err
 }

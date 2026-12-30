@@ -23,6 +23,7 @@ type Node struct {
 	Local                         bool
 	Binding                       *ModuleBinding
 	Alias                         *AliasBinding
+	Summary                       *FunctionSummary // Only through call resolution.
 	Name, QualifiedName, Language string
 	Location                      *SourceLocation
 	NameLocation                  *SourceLocation

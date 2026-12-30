@@ -118,7 +118,7 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 			r.instance = &instanceFlow{owner: r.body, fields: fields, roots: map[string]Span{}}
 		}
 	}
-	body := ir.FlowBody{ResultSite: r.bodies[n], DeclaredResult: n.Type() != nil, Async: ast.IsAsyncFunction(n)}
+	body := ir.FlowBody{ResultOwner: -1, ResultSite: r.bodies[n], DeclaredResult: n.Type() != nil, Async: ast.IsAsyncFunction(n)}
 	if n.BodyData().AsteriskToken != nil {
 		body.ResultSite = Span{}
 	}
@@ -143,6 +143,9 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 		params = append(params, entry)
 	}
 	if body.ResultSite.End != 0 {
+		if owner, ok := r.declarations[body.ResultSite]; ok {
+			body.ResultOwner = owner
+		}
 		r.f.Values.ParameterSites[body.ResultSite] = params
 		if !body.Async && len(params) == 1 && ast.IsFunctionDeclaration(n) && len(n.TypeParameters()) == 1 {
 			if r.syntax.genericResults == nil {
@@ -167,9 +170,9 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 			body.ResultSite = r.span(n)
 		}
 		if r.syntax.callbackBodies == nil {
-			r.syntax.callbackBodies = map[Span]Span{}
+			r.syntax.callbackBodies = map[Span]int{}
 		}
-		r.syntax.callbackBodies[r.span(n)] = body.ResultSite
+		r.syntax.callbackBodies[r.span(n)] = body.ResultOwner
 	}
 	if !ast.IsBlock(n.Body()) {
 		body.Actions = append(body.Actions, ir.FlowJump{Kind: ir.Return, Result: r.span(n.Body())})

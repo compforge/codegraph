@@ -37,12 +37,11 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 		return err
 	}
 	g.Resolution = CallResolution{
-		documents:         x.documentIndex,
-		Inputs:            r.CallInputs,
-		Hierarchy:         hierarchy,
-		Names:             r.Names,
-		Callables:         r.Callables,
-		FunctionSummaries: make(map[string]map[Span]FunctionSummary),
+		documents: x.documentIndex,
+		Inputs:    r.CallInputs,
+		Hierarchy: hierarchy,
+		Names:     r.Names,
+		Callables: r.Callables,
 	}
 	if err := g.verifyNames(ctx); err != nil {
 		return err
