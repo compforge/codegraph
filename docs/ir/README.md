@@ -277,6 +277,9 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 
 ## 共享索引
 
+控制流和语义关系通过同一份[图视图契约](../resource.md#图视图与邻接索引)提供节点键、出边和入边。
+例如 `FlowGraph` 在遍历时为分支补上来源块，`EmitIndex` 以 `EdgeView` 提供发生位置和证据。
+
 [Pipeline](../../internal/compiler/pipeline/compiler.go) 完成全部阶段并通过 [IR 校验](#声明与符号身份)后，Engine 汇总统计和诊断，按产物选择[只读视图](../../internal/ir/view.go)。
 视图复用已完成的索引，查询返回的指针和切片与索引隔离。不同消费者可以按需遍历，不必复制整张图。
 按文件遍历 `Uses` 可以检查全部使用，通过 `Syntax` 读取原文位置。`UseSpans` 只扫描指定文件的范围，

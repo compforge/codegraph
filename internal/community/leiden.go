@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/rand/v2"
 
+	"github.com/compforge/codegraph/internal/graph/gonum"
 	"github.com/compforge/codegraph/pkg"
 	"gonum.org/v1/gonum/graph"
 	"gonum.org/v1/gonum/graph/community"
@@ -14,44 +15,34 @@ import (
 // leidenView borrows the sorted projection for one synchronous partition.
 // Node IDs are positions in the sorted input, never public graph IDs.
 type leidenView struct {
-	projection
-	ctx context.Context
+	gonum.Dense
+	links projection
+	ctx   context.Context
 }
 
 var _ graph.WeightedUndirected = leidenView{}
 
-func (g leidenView) Node(id int64) graph.Node {
-	if id < 0 || id >= int64(len(g.adj)) {
-		return nil
-	}
-	return simple.Node(id)
-}
-
-func (g leidenView) Nodes() graph.Nodes {
-	return iterator.NewImplicitNodes(0, len(g.adj), func(i int) graph.Node { return simple.Node(i) })
-}
-
 func (g leidenView) From(id int64) graph.Nodes {
 	checkLeiden(g.ctx)
-	if id < 0 || id >= int64(len(g.adj)) {
+	if !g.Contains(id) {
 		return graph.Empty
 	}
-	row := g.adj[id]
+	row := g.links.adj[id]
 	return iterator.NewImplicitNodes(0, len(row), func(i int) graph.Node { return simple.Node(row[i]) })
 }
 
 func (g leidenView) Weight(x, y int64) (float64, bool) {
-	if x < 0 || y < 0 || x >= int64(len(g.adj)) || y >= int64(len(g.adj)) {
+	if !g.Contains(x) || !g.Contains(y) {
 		return 0, false
 	}
 	if x == y {
 		return 0, true
 	}
-	w, ok := g.weights[linkAt(int(x), int(y))]
+	w, ok := g.links.weights[linkAt(int(x), int(y))]
 	if !ok {
 		return 0, false
 	}
-	return w / g.largest, true
+	return w / g.links.largest, true
 }
 
 func (g leidenView) HasEdgeBetween(x, y int64) bool {
@@ -113,7 +104,7 @@ func leidenLabels(ctx context.Context, g projection) (labels []int, err error) {
 		return labels, ctx.Err()
 	}
 	source := leidenSource{ctx, rand.NewPCG(1, 2)}
-	partition := community.Leiden(leidenView{g, ctx}, 1, source)
+	partition := community.Leiden(leidenView{Dense: gonum.Dense(len(g.adj)), links: g, ctx: ctx}, 1, source)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

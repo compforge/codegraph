@@ -28,11 +28,12 @@ func (x *Index) reserve(resource string, used, adding, limit int) bool {
 	return true
 }
 func (x *Index) registerEntity(e Entity) {
-	if _, exists := x.Entities[e.Ref]; !exists && !x.reserve("Entities", len(x.Entities), 1, x.limits.Entities) {
+	key := e.Key()
+	if _, exists := x.Entities[key]; !exists && !x.reserve("Entities", len(x.Entities), 1, x.limits.Entities) {
 		return
 	}
 	if x.err == nil {
-		x.Entities[e.Ref] = e
+		x.Entities[key] = e
 	}
 }
 

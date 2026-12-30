@@ -123,3 +123,51 @@ func TestViewIsolatesConsumers(t *testing.T) {
 		t.Fatal("navigation or proof changed")
 	}
 }
+
+// +case=Parallel calls share both endpoints and keep their own site and proof
+// in both traversal directions.
+// +link=component://docs/resource.md#图视图与邻接索引
+func TestSemanticGraphTraversal(t *testing.T) {
+	from, to, isolated := DeclarationRef("a.go", 0), DeclarationRef("b.go", 0), DocumentRef("empty.go")
+	x := NewIndex(nil)
+	for _, key := range []Ref{from, to, isolated} {
+		x.Entities[key] = Entity{Ref: key}
+	}
+	for i, kind := range []pkg.RelationKind{pkg.Calls, pkg.Calls, pkg.Reads} {
+		span := Span{Start: i * 2, End: i*2 + 1}
+		proof := Evidence{Basis: "binding", Confidence: Exact, Location: &SourceLocation{Path: from.Path, Span: span}}
+		x.Add(Edge{Source: from, Target: to, Kind: kind, Path: from.Path, Span: span, Evidence: []Evidence{proof}})
+	}
+	result := Result{Index: x}
+	v, err := result.EmitIndex(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := slices.Collect(v.Nodes())
+	if len(keys) != 3 || !slices.Contains(keys, isolated) || v.Entity(from).Key() != from {
+		t.Fatal(keys)
+	}
+	out, in := slices.Collect(v.Outgoing(from)), slices.Collect(v.Incoming(to))
+	if len(out) != 3 || !reflect.DeepEqual(out, in) {
+		t.Fatal(out, in)
+	}
+	for i, e := range out {
+		if e.SourceKey() != from || e.TargetKey() != to || e.Kind != x.Edges[i].Kind || e.Span.Start != 2*i || e.Confidence != Exact {
+			t.Fatal(e)
+		}
+		proofs := slices.Collect(e.Evidence())
+		if len(proofs) != 1 || proofs[0].Location.Span != e.Span {
+			t.Fatal(proofs)
+		}
+		proofs[0].Location.Path = "edited"
+	}
+	for e := range v.Incoming(to) {
+		if e.Span.Start != 0 || slices.Collect(e.Evidence())[0].Location.Path != from.Path {
+			t.Fatal(e)
+		}
+		break
+	}
+	if len(slices.Collect(v.Outgoing(to))) != 0 || len(slices.Collect(v.Incoming(from))) != 0 || len(slices.Collect(v.Outgoing(Ref{}))) != 0 {
+		t.Fatal("unexpected reverse or unknown endpoint")
+	}
+}

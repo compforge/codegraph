@@ -24,11 +24,11 @@ func Contract(ctx context.Context, owner map[string]string, links []pkg.Communit
 	// Sum in canonical node order so that input order and map iteration
 	// cannot change a floating-point total.
 	totals := make(map[string]map[string]float64)
-	for i, row := range g.adj {
+	for i := range g.Nodes() {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		for _, j := range row {
+		for _, j := range g.adj[i] {
 			if i >= j {
 				continue
 			}
