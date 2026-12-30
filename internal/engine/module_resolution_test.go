@@ -19,7 +19,7 @@ func TestModuleCacheScope(t *testing.T) {
 		"lib.js":   "export const value = 1",
 		"other.ts": "", "more.ts": "", "outside.ts": "",
 	}, nil, Options{Level: analysis.O1})
-	req := analysis.Request{Goal: analysis.AllDocuments}
+	req := analysis.Request{Goal: analysis.All}
 	req.Scope.Documents = []string{"app.ts", "other.ts", "more.ts", "lib.js"}
 	for _, name := range req.Scope.Documents {
 		req.Roots = append(req.Roots, analysis.DocumentRoot(name))
@@ -127,7 +127,7 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 			session, source := dependencySession(t, files, nil, Options{})
 			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, order := range [][]int{{0, 1, 2, 3}, {3, 0, 1, 2}} {
-					req := analysis.Request{Level: level, Goal: analysis.AllDocuments}
+					req := analysis.Request{Level: level, Goal: analysis.All}
 					for _, i := range order {
 						req.Roots = append(req.Roots, analysis.DocumentRoot(tc.paths[i]))
 					}

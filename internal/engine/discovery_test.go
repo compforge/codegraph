@@ -305,7 +305,7 @@ func TestSessionComponentPriority(t *testing.T) {
 	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"z/run.ts", "z/api.ts", "a/api.ts"}) {
 		t.Fatalf("reads=%v pending=%v err=%v", src.reads, r.Pending, err)
 	}
-	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 	if err != nil || !reflect.DeepEqual(g.Nodes(), full.Nodes()) || !reflect.DeepEqual(g.Relations(), full.Relations()) {
 		t.Fatalf("component priority changed graph: %v", err)
 	}

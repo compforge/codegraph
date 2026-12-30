@@ -41,7 +41,7 @@ export function notify() { send() }`
 			if err != nil || r.SubjectID == report.SubjectID || !slices.Equal(report.Documents, []string{"main.ts", "network.ts", "tsconfig.json"}) || len(other.RelationsFrom(report.SubjectID, pkg.Calls)) != 1 || !slices.Equal(src.reads[4:], []string{"network.ts"}) {
 				t.Fatalf("second request: reads=%v docs=%v err=%v", src.reads, report.Documents, err)
 			}
-			full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+			full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 			if err != nil || !reflect.DeepEqual(calls, full.RelationsFrom(r.SubjectID, pkg.Calls)) {
 				t.Fatalf("different factory calls: %v", err)
 			}

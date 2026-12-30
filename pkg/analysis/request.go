@@ -42,7 +42,8 @@ type Request struct {
 	// Level defaults to the session level.
 	Level Level
 	// InitialBatchSize defaults to one. Later batches grow geometrically.
-	// RootsOnly and AllDocuments may absorb a small final batch.
+	// All chooses the growth factor from the in-scope document count.
+	// RootsOnly and All may absorb a small final batch.
 	InitialBatchSize int
 }
 
@@ -97,7 +98,7 @@ func (r Request) Validate() error {
 	}
 	roots := r.Roots
 	switch r.Goal {
-	case AllDocuments:
+	case All:
 	case RootsOnly, Dependencies:
 		if len(roots) == 0 {
 			return errors.New("graph analysis requires document or component roots")

@@ -44,7 +44,7 @@ func TestQueuePublication(t *testing.T) {
 }
 
 func TestExhaustiveQueue(t *testing.T) {
-	q := allDocuments([]string{"z", "a", "b"}, nil)
+	q := newExhaustiveQueue([]string{"z", "a", "b"}, nil)
 	q.Propose(Proposal{Path: "extra", Manifest: true})
 	if got := q.reserve(2); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("first wave = %v", got)

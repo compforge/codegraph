@@ -8,8 +8,8 @@ type Goal uint8
 const (
 	// RootsOnly publishes only the documents selected by the roots.
 	RootsOnly Goal = iota
-	// AllDocuments covers the entire scope. Optional roots go first.
-	AllDocuments
+	// All covers every document in scope. Optional roots go first.
+	All
 	// Dependencies follows static imports from the starting documents.
 	Dependencies
 	// Callees finds direct calls from the first root, a declaration.

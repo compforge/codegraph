@@ -18,10 +18,10 @@ const (
 // for one request. The engine supplies validated paths and executes each action.
 type Schedule struct {
 	*queue
-	goal                analysis.Goal
-	size, remaining     int
-	published, scanning bool
-	scanTarget          int
+	goal                    analysis.Goal
+	size, remaining, growth int
+	published, scanning     bool
+	scanTarget              int
 }
 
 // Input transfers validated document paths to the scheduler. The engine
@@ -39,16 +39,49 @@ type Input struct {
 func New(input Input) *Schedule {
 	s := &Schedule{
 		goal:      input.Goal,
+		growth:    2,
 		size:      min(input.MaxDocuments, max(1, input.InitialBatchSize)),
 		remaining: input.MaxDocuments,
 		scanning:  input.Goal == analysis.Callers,
 	}
-	if input.Goal == analysis.AllDocuments {
-		s.queue = allDocuments(input.Documents, input.Roots)
+	if input.Goal == analysis.All {
+		s.queue = newExhaustiveQueue(input.Documents, input.Roots)
+		// Compare only complete schedules. Retain the intermediate
+		// publication on small scopes and prefer more frequent updates on ties.
+		if total := s.Len(); total <= s.remaining {
+			if fourfold := intermediateWork(total, s.size, 4); fourfold > 0 && fourfold < intermediateWork(total, s.size, 2) {
+				s.growth = 4
+			}
+		}
 	} else {
 		s.queue = newQueue(input.Roots, input.Allowed)
 	}
 	return s
+}
+
+// +spec=Each publication solves the cumulative prefix. The first and
+// last cost the same under either growth factor, so count only the
+// documents submitted to intermediate solves. No paths are read here.
+// +link=component://docs/resource.md#文档顺序与资源开销
+func intermediateWork(total, first, growth int) int {
+	work := 0
+	for covered, batch := first, first; covered < total; {
+		batch = fixedBatchSize(total-covered, growth*batch)
+		covered += batch
+		if covered < total {
+			work += covered
+		}
+	}
+	return work
+}
+
+// Fold a tail of at most one quarter of the next batch. Use the same
+// boundary when estimating work and when committing a publication.
+func fixedBatchSize(pending, size int) int {
+	if pending-size <= size/4 {
+		return pending
+	}
+	return size
 }
 
 func (s *Schedule) DiscoverImports() bool {
@@ -84,14 +117,12 @@ func (s *Schedule) Wave() []string { return s.reserve(s.size) }
 func (s *Schedule) Commit(missing MissingImports) {
 	n := s.commit(missing)
 	s.remaining -= n
-	s.size = min(s.remaining, 2*n)
+	s.size = min(s.remaining, s.growth*n)
 	// +spec=Only a fixed workset can fold a small final batch into the
 	// next publication. Keep the first publication and the document cap.
 	// +link=component://docs/resource.md#文档顺序与资源开销
 	if !s.DiscoverImports() && s.Len() <= s.remaining {
-		if tail := s.Len() - s.size; tail > 0 && tail <= s.size/4 {
-			s.size = s.Len()
-		}
+		s.size = fixedBatchSize(s.Len(), s.size)
 	}
 	// Yield on the first reverse candidate, even if the initial publication
 	// also proposed forward imports. Later scans fill a geometric batch.

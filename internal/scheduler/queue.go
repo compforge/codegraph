@@ -43,9 +43,9 @@ func OrderDocuments(paths, preferred []string) {
 	slices.Sort(paths)
 }
 
-// allDocuments takes ownership of unique, in-scope catalog paths. Exhaustive
+// newExhaustiveQueue takes ownership of unique, in-scope catalog paths. Exhaustive
 // requests need no candidate index.
-func allDocuments(paths, roots []string) *queue {
+func newExhaustiveQueue(paths, roots []string) *queue {
 	OrderDocuments(paths, roots)
 	return &queue{pending: paths, roots: len(paths)}
 }

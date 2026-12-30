@@ -33,7 +33,7 @@ func TestComponentEntryCoverage(t *testing.T) {
 	}{
 		{analysis.RootsOnly, nil},
 		{analysis.Dependencies, []string{"lib/work.ts"}},
-		{analysis.AllDocuments, []string{"app/other.ts", "lib/work.ts"}},
+		{analysis.All, []string{"app/other.ts", "lib/work.ts"}},
 	} {
 		components := []pkg.Component{
 			{Root: "app", Entrypoints: []string{"app/z.ts", "app/a.ts", "app/z.ts"}},
@@ -72,7 +72,7 @@ func TestComponentEntryValidationBeforeReads(t *testing.T) {
 		{"lib", analysis.Scope{}, "no declared entrypoints"},
 		{"missing", analysis.Scope{}, "unknown component"},
 	} {
-		req := analysis.Request{Goal: analysis.AllDocuments, Scope: tc.scope, Roots: []analysis.Root{analysis.ComponentRoot(tc.root)}}
+		req := analysis.Request{Goal: analysis.All, Scope: tc.scope, Roots: []analysis.Root{analysis.ComponentRoot(tc.root)}}
 		g, r, err := s.Analyze(t.Context(), req)
 		if err == nil || !strings.Contains(err.Error(), tc.message) || g != nil || r.Status != analysis.Failed || len(src.reads) != 0 {
 			t.Fatalf("component %s: status=%s reads=%v err=%v", tc.root, r.Status, src.reads, err)

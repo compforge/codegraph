@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 // publishing the declaration, but cannot finish until search has closed.
 // +link=component://docs/engine.md#按分析请求调度文档
 func TestScheduleCoverage(t *testing.T) {
-	all := New(Input{Goal: analysis.AllDocuments, MaxDocuments: 4})
+	all := New(Input{Goal: analysis.All, MaxDocuments: 4})
 	if all.Next() != Compile || len(all.Wave()) != 0 {
 		t.Fatal("missing empty publication")
 	}
@@ -44,7 +45,7 @@ func TestScheduleCoverage(t *testing.T) {
 // +link=component://docs/engine.md#按分析请求调度文档
 func TestScheduleBudget(t *testing.T) {
 	paths := []string{"a", "b", "c", "d", "e"}
-	s := New(Input{Goal: analysis.AllDocuments, Documents: slices.Clone(paths), MaxDocuments: 4})
+	s := New(Input{Goal: analysis.All, Documents: slices.Clone(paths), MaxDocuments: 4})
 	for _, want := range [][]string{paths[:1], paths[1:3], paths[3:4]} {
 		if s.Next() != Compile || !slices.Equal(s.Wave(), want) || len(s.Wave()) != 0 {
 			t.Fatalf("want %v pending %v", want, s.Pending())
@@ -83,34 +84,47 @@ func TestScheduleIncrementalSearch(t *testing.T) {
 }
 
 // +case=Only a known tail that fits in the document budget may be folded.
-// The first batch, open-ended discovery and larger tails keep their boundaries.
+// The All goal can skip costly prefixes, but keeps doubling if fourfold
+// growth would replay more documents, or the document limit cuts off coverage.
 // +link=component://docs/resource.md#文档顺序与资源开销
 func TestScheduleFinalBatch(t *testing.T) {
-	paths := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	paths := make([]string, 239)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("%03d", i)
+	}
 	for _, tc := range []struct {
 		goal                  analysis.Goal
 		count, initial, limit int
 		batches               []int
 		end                   Action
 	}{
-		{analysis.AllDocuments, 8, 0, 8, []int{1, 2, 5}, Complete},
+		{analysis.All, 8, 0, 8, []int{1, 2, 5}, Complete},
 		{analysis.RootsOnly, 8, 0, 8, []int{1, 2, 5}, Complete},
-		{analysis.AllDocuments, 9, 0, 9, []int{1, 2, 4, 2}, Complete},
-		{analysis.AllDocuments, 8, 7, 8, []int{7, 1}, Complete},
-		{analysis.AllDocuments, 8, 0, 7, []int{1, 2, 4}, Exhausted},
+		{analysis.All, 9, 0, 9, []int{1, 4, 4}, Complete},
+		{analysis.All, 22, 0, 22, []int{1, 4, 17}, Complete},
+		{analysis.All, 32, 0, 32, []int{1, 2, 4, 8, 17}, Complete},
+		{analysis.All, 42, 2, 42, []int{2, 8, 32}, Complete},
+		{analysis.All, 239, 0, 239, []int{1, 4, 16, 64, 154}, Complete},
+		{analysis.All, 239, 0, 20, []int{1, 2, 4, 8, 5}, Exhausted},
+		{analysis.RootsOnly, 22, 0, 22, []int{1, 2, 4, 8, 7}, Complete},
+		{analysis.Callees, 22, 0, 22, []int{1, 2, 4, 8, 7}, Complete},
+		{analysis.All, 8, 7, 8, []int{7, 1}, Complete},
+		{analysis.All, 8, 0, 7, []int{1, 2, 4}, Exhausted},
 		{analysis.Dependencies, 8, 0, 8, []int{1, 2, 4, 1}, Complete},
 	} {
 		input := Input{Goal: tc.goal, InitialBatchSize: tc.initial, MaxDocuments: tc.limit}
-		if tc.goal == analysis.AllDocuments {
+		if tc.goal == analysis.All {
 			input.Documents = slices.Clone(paths[:tc.count])
 		} else {
 			input.Roots = slices.Clone(paths[:tc.count])
 		}
 		s := New(input)
+		offset := 0
 		for _, n := range tc.batches {
-			if s.Next() != Compile || len(s.Wave()) != n || len(s.Wave()) != 0 {
+			if s.Next() != Compile || !slices.Equal(s.Wave(), paths[offset:offset+n]) || len(s.Wave()) != 0 {
 				t.Fatalf("%+v: expected batch of %d, pending=%v", tc, n, s.Pending())
 			}
+			offset += n
 			s.Commit(nil)
 		}
 		if s.Next() != tc.end || !slices.Equal(s.Pending(), paths[tc.limit:tc.count]) {

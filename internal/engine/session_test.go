@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -52,14 +53,14 @@ func TestSessionScope(t *testing.T) {
 	opts.Scope[0] = "."
 	for _, req := range []analysis.Request{
 		{},
-		{Goal: analysis.AllDocuments, Level: "O3"},
-		{Goal: analysis.AllDocuments, InitialBatchSize: -1},
-		{Goal: analysis.AllDocuments, Scope: analysis.Scope{Components: []string{"lib", "unknown"}}},
-		{Goal: analysis.AllDocuments, Scope: analysis.Scope{Documents: []string{"missing.go"}}},
-		{Goal: analysis.AllDocuments, Scope: analysis.Scope{Directories: []string{"unknown"}}},
-		{Goal: analysis.AllDocuments, Scope: analysis.Scope{Directories: []string{"lib/a.go"}}},
-		{Goal: analysis.AllDocuments, Scope: analysis.Scope{Directories: []string{"lib"}}, Roots: []analysis.Root{analysis.DocumentRoot("app/b.go")}},
-		{Goal: analysis.AllDocuments, Roots: []analysis.Root{analysis.SymbolRoot("lib/a.go", 0)}},
+		{Goal: analysis.All, Level: "O3"},
+		{Goal: analysis.All, InitialBatchSize: -1},
+		{Goal: analysis.All, Scope: analysis.Scope{Components: []string{"lib", "unknown"}}},
+		{Goal: analysis.All, Scope: analysis.Scope{Documents: []string{"missing.go"}}},
+		{Goal: analysis.All, Scope: analysis.Scope{Directories: []string{"unknown"}}},
+		{Goal: analysis.All, Scope: analysis.Scope{Directories: []string{"lib/a.go"}}},
+		{Goal: analysis.All, Scope: analysis.Scope{Directories: []string{"lib"}}, Roots: []analysis.Root{analysis.DocumentRoot("app/b.go")}},
+		{Goal: analysis.All, Roots: []analysis.Root{analysis.SymbolRoot("lib/a.go", 0)}},
 		{Roots: []analysis.Root{analysis.DocumentRoot("lib/a.go"), analysis.DocumentRoot("missing.go")}},
 		{Roots: []analysis.Root{analysis.DocumentRoot("app/sub/c.go")}, Scope: analysis.Scope{Components: []string{"app"}}},
 		{Roots: []analysis.Root{analysis.DocumentRoot("other.go")}},
@@ -72,7 +73,7 @@ func TestSessionScope(t *testing.T) {
 	if len(src.reads) != 0 {
 		t.Fatalf("premature reads %v", src.reads)
 	}
-	req := analysis.Request{Scope: analysis.Scope{Components: []string{"lib", "app", "app"}}, Goal: analysis.AllDocuments}
+	req := analysis.Request{Scope: analysis.Scope{Components: []string{"lib", "app", "app"}}, Goal: analysis.All}
 	_, r, err := s.Analyze(t.Context(), req)
 	want := []string{"app/b.go", "lib/a.go"}
 	if err != nil || !slices.Equal(r.Documents, want) || !slices.Equal(src.reads, want) {
@@ -106,7 +107,7 @@ func TestSessionCallGoalLevel(t *testing.T) {
 		if err != nil || r.Status != analysis.Complete || r.Analysis.Level != analysis.O1 || g.Report().Analysis.Level != analysis.O1 {
 			t.Fatalf("explicit O1: status=%s level=%q err=%v", r.Status, r.Analysis.Level, err)
 		}
-		_, r, err = s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+		_, r, err = s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 		if err != nil || r.Analysis.Level != analysis.O0 {
 			t.Fatalf("session level=%q err=%v", r.Analysis.Level, err)
 		}
@@ -124,7 +125,7 @@ func TestSessionRebinds(t *testing.T) {
 	if _, r, err := s.Analyze(t.Context(), local); err != nil || r.Analysis.Level != analysis.O0 || !slices.Equal(src.reads, []string{a.Path}) {
 		t.Fatalf("initial reads %v level %v err %v", src.reads, r.Analysis.Level, err)
 	}
-	full, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments, Level: analysis.O2})
+	full, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All, Level: analysis.O2})
 	if err != nil || r.Analysis.Level != analysis.O2 {
 		t.Fatalf("full level %v err %v", r.Analysis.Level, err)
 	}
@@ -160,7 +161,7 @@ func TestSessionReadFailureAndSnapshotIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openSession(t, analysis.Snapshot{ID: "v1", Documents: []string{"a.go"}}, src, Options{ExtractionCache: cache, MaxSourceBytes: 16})
-	req := analysis.Request{Goal: analysis.AllDocuments}
+	req := analysis.Request{Goal: analysis.All}
 	check := func(ctx context.Context, want error) {
 		t.Helper()
 		g, _, err := s.Analyze(ctx, req)
@@ -189,7 +190,7 @@ func TestSessionSourceBudget(t *testing.T) {
 		src.files[name] = Document{Path: name, Content: []byte("package p")}
 	}
 	s := openSession(t, analysis.Snapshot{ID: "v1", Documents: []string{"c.go", "b.go", "a.go"}}, src, Options{MaxSourceBytes: 12})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 	if g == nil || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{"b.go", "c.go"}) || !errors.Is(err, ErrBuildBudget) || !slices.Equal(src.reads, []string{"a.go", "b.go"}) {
 		t.Fatalf("reads %v err %v", src.reads, err)
 	}
@@ -254,7 +255,7 @@ func TestSessionPublishesPrefixes(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			other, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments, InitialBatchSize: 2})
+			other, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All, InitialBatchSize: 2})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -296,7 +297,7 @@ func TestSessionInterrupted(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var published []*graph.Graph
-			g, r, err := s.Stream(ctx, analysis.Request{Goal: analysis.AllDocuments}, func(g *graph.Graph, _ analysis.Report) {
+			g, r, err := s.Stream(ctx, analysis.Request{Goal: analysis.All}, func(g *graph.Graph, _ analysis.Report) {
 				published = append(published, g)
 				if tc.name == "cancel" {
 					cancel()
@@ -314,7 +315,7 @@ func TestSessionInterrupted(t *testing.T) {
 					t.Fatal("leaked graph from previous request")
 				}
 				src.files[b.Path] = b
-				g, r, err = s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+				g, r, err = s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 				if g == nil || r.Status != analysis.Complete || err != nil {
 					t.Fatal("retry did not finish", err)
 				}
@@ -330,7 +331,7 @@ func TestSessionDocumentLimit(t *testing.T) {
 		src.files[path] = Document{Path: path, Content: []byte("package demo")}
 	}
 	s := openSession(t, analysis.Snapshot{ID: "v1", Documents: names}, src, Options{MaxDocuments: 2})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != analysis.Partial || !slices.Equal(r.Documents, names[:2]) || !slices.Equal(r.Pending, names[2:]) || !slices.Equal(src.reads, names[:2]) {
 		t.Fatalf("reads=%v covered=%v pending=%v err=%v", src.reads, r.Documents, r.Pending, err)
 	}
@@ -340,7 +341,7 @@ func TestSessionEmptyScope(t *testing.T) {
 	src := &recordingSource{}
 	s := openSession(t, analysis.Snapshot{ID: "v1", Components: []pkg.Component{{Root: "empty"}}}, src, Options{})
 	var calls int
-	g, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.AllDocuments, Scope: analysis.Scope{Components: []string{"empty"}}}, func(*graph.Graph, analysis.Report) { calls++ })
+	g, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.All, Scope: analysis.Scope{Components: []string{"empty"}}}, func(*graph.Graph, analysis.Report) { calls++ })
 	if err != nil || g == nil || calls != 1 || r.Status != analysis.Complete || len(src.reads) > 0 || len(r.Pending) > 0 {
 		t.Fatalf("empty request: calls=%d status=%s err=%v", calls, r.Status, err)
 	}
@@ -349,18 +350,34 @@ func TestSessionEmptyScope(t *testing.T) {
 // +case=A failed combined final batch cannot publish its successful prefix.
 // +link=component://docs/analysis.md#分批发布
 func TestSessionFinalBatchFailure(t *testing.T) {
-	names := []string{"a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts", "g.ts", "h.ts"}
-	src := &recordingSource{files: map[string]Document{}}
-	for _, p := range names[:7] {
-		src.files[p] = Document{Path: p, Content: []byte("export {}")}
-	}
-	s := openSession(t, analysis.Snapshot{ID: "revision", Documents: names}, src, Options{})
-	var published []int
-	g, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.AllDocuments}, func(_ *graph.Graph, r analysis.Report) {
-		published = append(published, r.Materials.Submitted)
-	})
-	if !errors.Is(err, fs.ErrNotExist) || g == nil || r.Status != analysis.Partial ||
-		!slices.Equal(published, []int{1, 3}) || !slices.Equal(r.Documents, names[:3]) || !slices.Equal(r.Pending, names[3:]) {
-		t.Fatalf("published=%v documents=%v pending=%v err=%v", published, r.Documents, r.Pending, err)
+	for _, tc := range []struct {
+		total     int
+		published []int
+	}{
+		{8, []int{1, 3}},
+		{22, []int{1, 5}},
+		{239, []int{1, 5, 21, 85}},
+	} {
+		names := make([]string, tc.total)
+		src := &recordingSource{files: map[string]Document{}}
+		for i := range names {
+			p := fmt.Sprintf("%03d.ts", i)
+			names[i] = p
+			if i < tc.total-1 {
+				src.files[p] = Document{Path: p, Content: []byte("export {}")}
+			}
+		}
+		s := openSession(t, analysis.Snapshot{ID: "revision", Documents: names}, src, Options{})
+		var published []int
+		var last *graph.Graph
+		g, r, err := s.Stream(t.Context(), analysis.Request{Goal: analysis.All}, func(current *graph.Graph, r analysis.Report) {
+			published = append(published, r.Materials.Submitted)
+			last = current
+		})
+		covered := tc.published[len(tc.published)-1]
+		if !errors.Is(err, fs.ErrNotExist) || g == nil || g != last || r.Status != analysis.Partial ||
+			!slices.Equal(published, tc.published) || !slices.Equal(r.Documents, names[:covered]) || !slices.Equal(r.Pending, names[covered:]) {
+			t.Fatalf("total=%d published=%v documents=%d pending=%d err=%v", tc.total, published, len(r.Documents), len(r.Pending), err)
+		}
 	}
 }

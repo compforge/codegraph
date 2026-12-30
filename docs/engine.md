@@ -96,13 +96,14 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 `analysis.ComponentRoot` 在根列表中按顺序展开为[组件入口文档](analysis.md#组件入口)。`analysis.DocumentRoot` 指定一份文档，`analysis.SymbolRoot` 在文档内定位声明。
 Engine 保留声明位置，校验所有起点并将文档路径交给 [Scheduler](../internal/scheduler/schedule.go)。同一份入口列表用于局部探索和全量调度，语言前端无需预先读取源码。
 [Schedule](../internal/scheduler/schedule.go) 根据[分析目标](analysis.md#选择分析目标)选择下一个动作。
-`analysis.AllDocuments` 先处理显式文档根，再覆盖范围内的其余文档，按路径排序，无需建立依赖候选索引。
+`analysis.All` 先处理显式文档根，再覆盖范围内的其余文档，按路径排序，无需建立依赖候选索引。
 [Evaluator](../internal/engine/evaluator.go) 逐批读取文档，每次将新事实加入本次请求的工作集。
-队列按上批新增文档数逐批扩大容量，并受剩余预算限制。路径已确定的请求会[合并较小的最后一批](resource.md#文档顺序与资源开销)。空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
+队列按上批新增文档数逐批扩大容量，并受剩余预算限制。全范围请求按[预计重复求解的文档数](resource.md#文档顺序与资源开销)选择增长倍率。
+空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
 Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交给 Backend 发布。调度器只消费路径、候选证据和编译反馈。
 
 每批都在已有材料上重新绑定名称和解析调用。输入未变时，Compiler 可以按导入位置
-[复用模块匹配](resource.md#跨批次复用模块匹配)，按文档[复用导出绑定](resource.md#跨批次复用导出绑定)和[到达定义](resource.md#跨批次复用到达定义)。
+[复用模块匹配](resource.md#跨批次复用模块匹配)，按导出名[复用导出绑定](resource.md#跨批次复用导出绑定)，按文档复用[到达定义](resource.md#跨批次复用到达定义)。
 多个导入项还能按导出和置信度[共享导入目标](resource.md#跨批次复用导入绑定)。
 例如先读取调用方、后读取被调用方时，第一次发布的图可保留缺失目标的诊断，下一次发布的图可以补上调用边并消除该诊断。
 每批独立生成 Symbol、Document 和 Directory 三层图，调用方已取得的图保持不变。
