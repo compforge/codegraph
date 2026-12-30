@@ -12,6 +12,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // batchQueue coordinates Batch document submission. Facts-only batches never
@@ -53,7 +54,7 @@ type documentTask struct {
 // combine several admissions into one atomic graph publication.
 type buildWork struct {
 	done   chan struct{}
-	report AnalysisReport
+	report analysis.GraphReport
 	err    error
 }
 
@@ -249,7 +250,7 @@ func (g *batchQueue) extractForAnalysis(ctx context.Context, doc Document) (ir.F
 		return ir.Facts{}, err
 	}
 	f.Statements = nil
-	if g.opts.Level == O0 {
+	if g.opts.Level == analysis.O0 {
 		f.StructuredFlow = nil
 		f.Values = nil
 		f.MemberReceivers = nil
@@ -306,7 +307,7 @@ func (g *batchQueue) buildQueued() {
 // buildAvailable joins the current extraction work and any admissions that
 // arrive while it is running. This coalesces bursts of AddDocument calls
 // without making Wait responsible for triggering or batching graph builds.
-func (g *batchQueue) buildAvailable() (AnalysisReport, error, []*buildWork) {
+func (g *batchQueue) buildAvailable() (analysis.GraphReport, error, []*buildWork) {
 	var documents []Document
 	var works []*buildWork
 	parseFailures := make(map[string]error)
@@ -382,7 +383,7 @@ func (g *batchQueue) buildAvailable() (AnalysisReport, error, []*buildWork) {
 // never starts extraction, assembly or publication; canceling ctx only ends
 // this wait.
 // +spec=`Submission drives graph construction; Wait only waits for its completion`
-func (g *batchQueue) Wait(ctx context.Context) (AnalysisReport, error) {
+func (g *batchQueue) Wait(ctx context.Context) (analysis.GraphReport, error) {
 	if err := ctx.Err(); err != nil {
 		return g.Report(), err
 	}
@@ -649,7 +650,7 @@ func (g *batchQueue) extractBatch(ctx context.Context, documents []Document) []e
 // addPrepared publishes one explicit document batch atomically. Successful
 // asynchronous extractions are supplied explicitly; parse failures are
 // supplied separately so the background queue does not retry them.
-func (g *batchQueue) addPrepared(ctx context.Context, parseFailures map[string]error, prepared map[string]ir.Facts, documents ...Document) (AnalysisReport, error) {
+func (g *batchQueue) addPrepared(ctx context.Context, parseFailures map[string]error, prepared map[string]ir.Facts, documents ...Document) (analysis.GraphReport, error) {
 	g.buildMu.Lock()
 	defer g.buildMu.Unlock()
 	if err := ctx.Err(); err != nil {

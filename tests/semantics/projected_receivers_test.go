@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Receiver types must survive a local projection before a cross-file call.
@@ -45,7 +46,7 @@ func TestProjectedReceivers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			docs := []codegraph.Document{{Path: "lib." + tc.file, Content: []byte(tc.lib)}, {Path: "app." + tc.file, Content: []byte(tc.src)}}
-			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				g, _, err := codegraph.Analyze(t.Context(), "receivers", docs, codegraph.Options{Level: level})
 				if err != nil {
 					t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestLexicalControlBoundaries(t *testing.T) {
@@ -117,7 +118,7 @@ func TestTypeScriptIndexParameterScope(t *testing.T) {
 	const src = `export interface Table { [key: string]: number }
 export function read(key: string, table: Table) { return table[key] }`
 	for _, file := range []string{"app.ts", "app.tsx"} {
-		g, r, err := codegraph.Analyze(t.Context(), "index", []codegraph.Document{{Path: file, Content: []byte(src)}}, codegraph.Options{Level: codegraph.O2, Admission: codegraph.AnalysisAdmission()})
+		g, r, err := codegraph.Analyze(t.Context(), "index", []codegraph.Document{{Path: file, Content: []byte(src)}}, codegraph.Options{Level: analysis.O2, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)
 		}

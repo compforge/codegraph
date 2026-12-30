@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=File outlines are derived from graph declarations and lexical edges, without reading source or parser outlines again.
@@ -250,7 +252,7 @@ func TestPhysicalLocation(t *testing.T) {
 		{Path: "src/model/types.go", Content: []byte("package model\ntype Box struct{}\n")},
 		{Path: "src/model/methods.go", Content: []byte("package model\nfunc (b Box) Run() { work() }\nfunc work() {}\n")},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, _, err := Analyze(t.Context(), "physical", docs, Options{Level: level})
 			if err != nil {
@@ -295,7 +297,7 @@ func TestPhysicalLocation(t *testing.T) {
 				t.Fatal("physical location introduced a dependency")
 			}
 			deps := g.DocumentDependencies()
-			if level == O0 {
+			if level == analysis.O0 {
 				if len(deps) != 0 {
 					t.Fatal(deps)
 				}

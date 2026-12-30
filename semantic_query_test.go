@@ -9,6 +9,7 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Adding the missing module rebinds just the imported call. The shadowed
@@ -65,7 +66,7 @@ function Outer() {
 		path := "pkg/entry." + tc.ext
 		entry := extractTestFacts(t, extractor, path, tc.source)
 		lib := extractTestFacts(t, extractor, tc.libPath, tc.lib)
-		for _, level := range []AnalysisLevel{O1, O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(tc.ext+"/"+string(level), func(t *testing.T) {
 				one := func(v ir.View, offset int) inspect.Match {
 					t.Helper()
@@ -128,7 +129,7 @@ function Outer() {
 					t.Fatalf("capture: %+v", capture)
 				}
 				local := inspect.At(current, path, strings.LastIndex(tc.source, "saved"))
-				if level == O1 {
+				if level == analysis.O1 {
 					if len(local) != 0 {
 						t.Fatalf("omitted local read: %+v", local)
 					}
@@ -141,7 +142,7 @@ function Outer() {
 	}
 }
 
-func compileQueryIR(t *testing.T, level AnalysisLevel, inputs ...Facts) ir.View {
+func compileQueryIR(t *testing.T, level analysis.Level, inputs ...Facts) ir.View {
 	t.Helper()
 	files := make(map[string]ir.Facts, len(inputs))
 	for _, input := range inputs {
@@ -181,10 +182,10 @@ func TestSemanticQueryHeritage(t *testing.T) {
 		entry := extractTestFacts(t, extractor, path, tc.source)
 		base := extractTestFacts(t, extractor, lib, tc.base)
 		pos := entry.raw.TypeRelations[0].Start
-		if got := inspect.At(compileQueryIR(t, O0, entry, base), path, pos); len(got) != 0 {
+		if got := inspect.At(compileQueryIR(t, analysis.O0, entry, base), path, pos); len(got) != 0 {
 			t.Fatalf("%s O0: %+v", path, got)
 		}
-		for _, level := range []AnalysisLevel{O1, O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(tc.ext+"/"+string(level), func(t *testing.T) {
 				clause := func(v ir.View) inspect.Match {
 					t.Helper()
@@ -241,7 +242,7 @@ func TestSemanticQueryBaseOrigins(t *testing.T) {
 	extractor := newTestExtractor(t, nil)
 	entry := extractTestFacts(t, extractor, path, src)
 	project := extractTestFacts(t, extractor, "pyproject.toml", "[project]\nname='app'\n")
-	v := compileQueryIR(t, O2, project, entry)
+	v := compileQueryIR(t, analysis.O2, project, entry)
 	want := []Resolution{
 		{Origin: OriginExternal, Status: StatusResolved},
 		{Origin: OriginBuiltin, Status: StatusResolved},

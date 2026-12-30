@@ -4,12 +4,13 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Adding a module changes the import failure only for uses of the original import.
 // +link=component://docs/analysis.md#诊断分类
 func TestDiagnosticImportEvidence(t *testing.T) {
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, before, err := buildTestBuilder(t.Context(), "imports", []cg.Document{
 			{Path: "main.ts", Content: []byte(`import {run as task} from "./lib"
 export function entry() { task(); return task }
@@ -25,7 +26,7 @@ export function local(task: () => void) { task() }`)},
 		if err != nil {
 			t.Fatal(err)
 		}
-		check := func(r cg.AnalysisReport, failure string, category cg.DiagnosticCategory) {
+		check := func(r analysis.GraphReport, failure string, category cg.DiagnosticCategory) {
 			t.Helper()
 			want := map[string]bool{"unresolved_import_binding": true, "unresolved_reference": true, "unresolved_call": true}
 			shadowed := false
@@ -82,7 +83,7 @@ func TestDiagnosticDispatch(t *testing.T) {
 
 // +case=Only a named re-export proves an outside boundary. A wildcard alone cannot name a target.
 func TestDiagnosticReexportBoundary(t *testing.T) {
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		_, r, err := cg.Analyze(t.Context(), "exports", []cg.Document{
 			{Path: "main.ts", Content: []byte(`import {read, absent, maybe} from "./api"
 export function entry(){ return [read, absent, maybe] }`)},
@@ -131,14 +132,14 @@ function local(JSON: {parse(s:string): User}, raw:string) {
  const user = JSON.parse(raw)
  return user.id + user.absent
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		_, report, err := cg.Analyze(t.Context(), "dynamic", []cg.Document{{Path: "main.ts", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]string{"title": "dynamic_reference", "save": "dynamic_call"}
 		var other map[string]bool
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			want["label"], want["value"] = "dynamic_reference", "dynamic_reference"
 			other = map[string]bool{"lost": true, "untyped": true, "blocked": true, "absent": true}
 		}
@@ -173,13 +174,13 @@ export function run(raw: string) {
   for (const row of value.rows) row.save()
   return typed(raw).id
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, report, err := cg.Analyze(t.Context(), "decoded", []cg.Document{{Path: "app.ts", Content: []byte(app)}, {Path: "lib.ts", Content: []byte(lib)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]bool{"save": true}
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			want["title"], want["rows"] = true, true
 		}
 		for _, d := range report.Gaps() {

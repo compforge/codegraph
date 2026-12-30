@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Implementation candidates need an actual value for the right slot
@@ -48,7 +49,7 @@ func TestParameterDispatch(t *testing.T) {
 		{"no callers", "function run(fn:F){fn()}", "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				docs := []cg.Document{
 					{Path: "impl/tasks.ts", Content: []byte(model)},
 					{Path: "api/job.ts", Content: []byte(head + "export " + tc.api)},
@@ -182,7 +183,7 @@ func Load(){};func Main(){
  local:=func(){tasks.Load()}
  api.Run(local)
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := cg.Analyze(t.Context(), "callbacks", []cg.Document{
 			{Path: "api/run.go", Content: []byte(api)},
 			{Path: "app/app.go", Content: []byte(app)},
@@ -308,7 +309,7 @@ func Main(){
  api.Use(api.Config{Run:func(){jobs.Ignore()}})
  Wrap(jobs.Save)
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := cg.Analyze(t.Context(), "field", []cg.Document{
 			{Path: "api/run.go", Content: []byte(api)},
 			{Path: "app/main.go", Content: []byte(app)},
@@ -409,7 +410,7 @@ func Main(){
  copy:=j.Run
  Use(copy)
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := cg.Analyze(t.Context(), "field-argument", []cg.Document{{Path: "p.go", Content: []byte(src)}}, cg.Options{Level: level})
 		if err != nil || len(r.Gaps()) != 0 {
 			t.Fatal(err, r.Gaps())
@@ -504,7 +505,7 @@ func Load(){}
 func TestGoCallbackEvidenceThroughAlias(t *testing.T) {
 	const api = "package p; type Job struct{ Run func() }; func Use(j Job){j.Run()}"
 	const app = "package p; func Load(){}; func Main(){f:=Load; x:=Job{Run:f}; Use(x); x.Run()}"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := cg.Analyze(t.Context(), "alias", []cg.Document{
 			{Path: "api.go", Content: []byte(api)},
 			{Path: "main.go", Content: []byte(app)},
@@ -556,7 +557,7 @@ func TestTypeScriptCallableSupplement(t *testing.T) {
 		{Path: "impl/task.ts", Content: []byte("export function run(){}")},
 	}
 	more := cg.Document{Path: "extra/more.ts", Content: []byte("export function late(){}")}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := cg.Options{Level: level, Admission: cg.AnalysisAdmission()}
 		builder, report, err := buildTestBuilder(t.Context(), "flow", docs, opts)
 		if err != nil {
@@ -630,7 +631,7 @@ export function Main(){Forward(Work)}`, `export function Other(f){Forward(f)}`},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
 			api, app := "api/run."+tc.ext, "app/main."+tc.ext
-			for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 				for _, unknown := range []bool{false, true} {
 					main := tc.app
 					if unknown {
@@ -661,7 +662,7 @@ export function Main(){Forward(Work)}`, `export function Other(f){Forward(f)}`},
 						checkDependencyEvidence(t, g, edge.ID)
 					}
 					want := 0
-					if !unknown && level != cg.O0 {
+					if !unknown && level != analysis.O0 {
 						want = 1
 					}
 					if found != want {

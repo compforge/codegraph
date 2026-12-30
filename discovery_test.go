@@ -226,9 +226,9 @@ func TestSessionImportFeedback(t *testing.T) {
 		"z.ts":   "export const z = 3",
 	}
 	for _, tc := range []struct {
-		level AnalysisLevel
+		level analysis.Level
 		first string
-	}{{O0, "a.ts"}, {O1, "z.ts"}, {O2, "z.ts"}} {
+	}{{analysis.O0, "a.ts"}, {analysis.O1, "z.ts"}, {analysis.O2, "z.ts"}} {
 		t.Run(string(tc.level), func(t *testing.T) {
 			s, src := dependencySession(t, files, nil, Options{})
 			_, r, err := s.Stream(t.Context(), analysis.Request{

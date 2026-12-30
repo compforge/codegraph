@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case:id=python-signature-bindings,expect=`Parameter names bind in the body; annotations and defaults retain enclosing-scope references`
@@ -213,7 +214,7 @@ def overwritten(item: Timer | None, replacement):
         item.tick()
 `
 	const model = "class Clock:\n    def tick(self): pass\nclass Other:\n    def tick(self): pass\n"
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := codegraph.Analyze(t.Context(), "result", []codegraph.Document{
 			{Path: "app.py", Content: []byte(app)},
 			{Path: "factory.py", Content: []byte(factory)},
@@ -260,7 +261,7 @@ func TestPythonReassignedReceiver(t *testing.T) {
 // +case=Resolving an import does not establish the receiver of an unrelated dynamic call.
 // +link=component://AGENTS.md#从源码到图
 func TestPythonPartialKnowledge(t *testing.T) {
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, annotation := range []string{"", ": Clock"} {
 			docs := []codegraph.Document{
 				{Path: "app.py", Content: []byte("from clocks import Clock\ndef poll(c" + annotation + "):\n    c.tick()\n")},
@@ -309,7 +310,7 @@ def create(unknown):
     current.send()
 `
 	const model = "class Client:\n    def send(self): pass\n"
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, err := codegraph.NewBatch("python", codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)

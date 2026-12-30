@@ -7,13 +7,14 @@ import (
 
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/ir"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 const checkpointMagic = "CodeGraph Before Call Resolution\x00\x04"
 
 type checkpointHeader struct {
 	Metadata artifactHeader
-	Level    AnalysisLevel // Empty batches have no level in the public report.
+	Level    analysis.Level // Empty batches have no level in the public report.
 	Limits   AnalysisLimits
 }
 
@@ -29,7 +30,7 @@ func WriteSemanticCheckpoint(ctx context.Context, w io.Writer, snapshot string, 
 	if err != nil {
 		return err
 	}
-	if b.opts.Level == O0 {
+	if b.opts.Level == analysis.O0 {
 		return fmt.Errorf("semantic checkpoint requires O1 or O2")
 	}
 	h := checkpointHeader{Level: b.opts.Level, Limits: b.opts.Resources.Analysis}
@@ -78,7 +79,7 @@ func (h checkpointHeader) check() error {
 	p := h.Metadata.Input
 	r, l := p.Report, h.Limits
 	a := r.Analysis
-	if (h.Level != O1 && h.Level != O2) || (a.Level != "" && a.Level != h.Level) ||
+	if (h.Level != analysis.O1 && h.Level != analysis.O2) || (a.Level != "" && a.Level != h.Level) ||
 		r.Materials.Submitted != r.Materials.Accepted+r.Materials.Excluded+r.Materials.Failed ||
 		r.Materials.Excluded < 0 || r.Materials.Failed < 0 ||
 		a.Entities != 0 || a.Relations != 0 || a.Evidence != 0 || len(a.Resolutions) != 0 {

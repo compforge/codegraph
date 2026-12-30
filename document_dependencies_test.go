@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Navigation through a re-export and a direct call to its implementation prove different file edges.
@@ -145,7 +147,7 @@ func TestAppliedTypeDependency(t *testing.T) {
 		{Path: "api/result.ts", Content: []byte("import type { Row } from '../data/row'; interface Box<T> { item: T }; export type Result = Box<Row>")},
 		{Path: "data/row.ts", Content: []byte("export interface Row { title: string }")},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		g, _, err := Analyze(t.Context(), "applied", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -155,10 +157,10 @@ func TestAppliedTypeDependency(t *testing.T) {
 			`MATCH (:Directory {path:'app'})-[d:depends_on]->(:Directory {path:'data'}) RETURN d`,
 		} {
 			rows := query(t, g, q, nil)
-			if level == O0 && len(rows) == 0 {
+			if level == analysis.O0 && len(rows) == 0 {
 				continue
 			}
-			if level == O0 || len(rows) != 1 {
+			if level == analysis.O0 || len(rows) != 1 {
 				t.Fatalf("%s %s: %v", level, q, rows)
 			}
 			ids := rows[0]["d"].(Relation).SourceRelationIDs
@@ -236,7 +238,7 @@ func TestDeclarationTypeDependency(t *testing.T) {
 
 func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 	t.Helper()
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		g, _, err := Analyze(t.Context(), "compound", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -246,10 +248,10 @@ func checkCompoundDependencies(t *testing.T, docs []Document, want []string) {
 			`MATCH (:Directory {path:'app'})-[d:depends_on]->(:Directory {path:'data'}) RETURN d`,
 		} {
 			rows := query(t, g, q, nil)
-			if level == O0 && len(rows) == 0 {
+			if level == analysis.O0 && len(rows) == 0 {
 				continue
 			}
-			if level == O0 || len(rows) != 1 {
+			if level == analysis.O0 || len(rows) != 1 {
 				t.Fatalf("%s %s: %v", level, q, rows)
 			}
 			var names []string

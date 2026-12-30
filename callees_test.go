@@ -25,7 +25,7 @@ export function notify() { send() }`
 		"network.ts":    "export function send(){}",
 		"tsconfig.json": "{}",
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			s, src := dependencySession(t, files, nil, Options{Level: level})
 			g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "run()")+1)})
@@ -53,7 +53,7 @@ func TestSessionCalleesValidation(t *testing.T) {
 	s, src := dependencySession(t, map[string]string{"main.ts": main, "other.ts": "export {}"}, nil, Options{})
 	goal := analysis.CalleesAt("main.ts", strings.Index(main, "goNow"))
 	for _, req := range []analysis.Request{
-		{Goal: goal, Level: O0},
+		{Goal: goal, Level: analysis.O0},
 		{Goal: goal, FollowImports: true},
 		{Goal: goal, Roots: analysis.AllDocuments()},
 		{Goal: goal, Scope: analysis.Scope{Documents: []string{"other.ts"}}},

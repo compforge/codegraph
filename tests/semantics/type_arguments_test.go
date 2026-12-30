@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The same generic declaration serves distinct callers, including a callback
@@ -58,7 +59,7 @@ export async function run(
 }`
 	lines := strings.Split(use, "\n")
 	const callback = "visit(items, x => x.save())"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{
 			{Path: "app/use.ts", Content: []byte(use)},
 			{Path: "lib/api.ts", Content: []byte(lib)},
@@ -380,7 +381,7 @@ export interface Box<T> { current: T }
 export function identity<T>(v:T):T{return v}
 export class Base {save(){}}
 export class Item extends Base {}`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, err := cg.NewBatch("members", cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)

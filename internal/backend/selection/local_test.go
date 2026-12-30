@@ -7,6 +7,7 @@ import (
 
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Selection charges every declaration under either locality policy,
@@ -59,7 +60,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 			if !errors.As(err, &budget) || budget.Resource != "SelectionSteps" || budget.Used != tc.steps-1 || budget.Adding != 1 {
 				t.Fatal(err)
 			}
-			if limited.selected != nil || limited.owners != nil || limited.Report != (pkg.SelectionReport{}) {
+			if limited.selected != nil || limited.owners != nil || limited.Report != (analysis.SelectionReport{}) {
 				t.Fatal("published incomplete selection")
 			}
 			if result.Source(ref(2)) != ref(2) || result.Source(ref(4)) != ref(4) {
@@ -98,7 +99,7 @@ func TestPlanLifetime(t *testing.T) {
 	}
 	plan.Release()
 	plan.Release()
-	if plan.selected != nil || plan.owners != nil || plan.Report != (pkg.SelectionReport{}) {
+	if plan.selected != nil || plan.owners != nil || plan.Report != (analysis.SelectionReport{}) {
 		t.Fatal("released plan retained selection")
 	}
 	if err := plan.Analyze(t.Context()); err != nil || plan.selected == nil {

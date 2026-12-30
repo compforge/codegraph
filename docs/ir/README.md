@@ -376,7 +376,7 @@ Partial Compilation 补入依赖后重新查询，单文件事实可继续复用
 同一目标的多条证据只算一个候选。仅确定外部或内建边界也可以结束本次解析，
 此时没有仓内端点可供建立直接依赖。单个候选仍可能只有 `constrained` 置信度。
 
-`AnalysisReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
+`analysis.GraphReport.Analysis.Resolutions` 在发布筛选之前按归属和状态统计语义使用位置，
 `CrossDocument` 统计至少有一个跨文件目标的位置。调用与名称读取可各有一个位置，
 已被调用覆盖的声明读取不重复记录。该口径包含资源使用，导入和继承子句单独处理。
 `OmittedMemberReads` 单独统计[成员读取计划](../compiler/pipeline.md#成员读取的推导需求)省去的独立读取。它们已经参与名称绑定，

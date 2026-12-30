@@ -80,19 +80,47 @@ func TestSessionScope(t *testing.T) {
 	}
 }
 
+// +case=Call goals validate the effective level before reading source.
+// An override on one request must not change the session default.
+// +link=component://docs/analysis.md#选择分析目标
+func TestSessionCallGoalLevel(t *testing.T) {
+	const name = "lib.ts"
+	const prefix = "export function "
+	for _, goal := range []*analysis.Goal{analysis.CalleesAt(name, len(prefix)), analysis.CallersAt(name, len(prefix))} {
+		s, src := dependencySession(t, map[string]string{name: prefix + "run(){}"}, nil, Options{Level: analysis.O0})
+		req := analysis.Request{Goal: goal}
+		if err := req.Validate(); err != nil {
+			t.Fatalf("request before level inheritance: %v", err)
+		}
+		g, r, err := s.Analyze(t.Context(), req)
+		if err == nil || g != nil || r.Status != analysis.Failed || len(src.reads) != 0 {
+			t.Fatalf("inherited O0: status=%s reads=%v err=%v", r.Status, src.reads, err)
+		}
+		req.Level = analysis.O1
+		g, r, err = s.Analyze(t.Context(), req)
+		if err != nil || r.Status != analysis.Complete || r.Analysis.Level != analysis.O1 || g.Report().Analysis.Level != analysis.O1 {
+			t.Fatalf("explicit O1: status=%s level=%q err=%v", r.Status, r.Analysis.Level, err)
+		}
+		_, r, err = s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments()})
+		if err != nil || r.Analysis.Level != analysis.O0 {
+			t.Fatalf("session level=%q err=%v", r.Analysis.Level, err)
+		}
+	}
+}
+
 // +case=Raw material survives a level change, but a binding cannot survive removal of its target.
 // +link=component://docs/analysis.md#同一快照上的多次请求
 func TestSessionRebinds(t *testing.T) {
 	a := Document{Path: "a.go", Content: []byte("package p\nfunc Run(){ Save() }")}
 	b := Document{Path: "b.go", Content: []byte("package p\nfunc Save(){}")}
 	src := &recordingSource{files: map[string]Document{a.Path: a, b.Path: b}}
-	s := openSession(t, analysis.Snapshot{ID: "v1", Documents: []string{b.Path, a.Path}}, src, Options{Level: O0})
+	s := openSession(t, analysis.Snapshot{ID: "v1", Documents: []string{b.Path, a.Path}}, src, Options{Level: analysis.O0})
 	local := analysis.Request{Roots: []analysis.Root{analysis.DocumentRoot(a.Path), analysis.DocumentRoot(a.Path)}}
-	if _, r, err := s.Analyze(t.Context(), local); err != nil || r.Analysis.Level != O0 || !slices.Equal(src.reads, []string{a.Path}) {
+	if _, r, err := s.Analyze(t.Context(), local); err != nil || r.Analysis.Level != analysis.O0 || !slices.Equal(src.reads, []string{a.Path}) {
 		t.Fatalf("initial reads %v level %v err %v", src.reads, r.Analysis.Level, err)
 	}
-	full, r, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments(), Level: O2})
-	if err != nil || r.Analysis.Level != O2 {
+	full, r, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments(), Level: analysis.O2})
+	if err != nil || r.Analysis.Level != analysis.O2 {
 		t.Fatalf("full level %v err %v", r.Analysis.Level, err)
 	}
 	eager, _, err := Analyze(t.Context(), "v1", []Document{a, b}, Options{})
@@ -102,7 +130,7 @@ func TestSessionRebinds(t *testing.T) {
 	if !reflect.DeepEqual(full.Nodes(), eager.Nodes()) || !reflect.DeepEqual(full.Relations(), eager.Relations()) {
 		t.Fatal("session differs from explicit material")
 	}
-	local.Level = O2
+	local.Level = analysis.O2
 	narrow, _, err := s.Analyze(t.Context(), local)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +205,7 @@ func TestSessionPublishesPrefixes(t *testing.T) {
 	for _, name := range names {
 		docs = append(docs, src.files[name])
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			src.reads = nil
 			cache, err := NewExtractionCache(1, 1)
@@ -210,7 +238,7 @@ func TestSessionPublishesPrefixes(t *testing.T) {
 			if !slices.Equal(parsed, []string{"a.py", "b.ts", "run.go", "save.go"}) {
 				t.Fatalf("parsed %v", parsed)
 			}
-			if level == O2 {
+			if level == analysis.O2 {
 				run := graphs[0].Find("run.go", Function, "Run")
 				if len(run) != 1 || len(graphs[0].RelationsFrom(run[0].ID, Calls)) != 0 || len(g.RelationsFrom(run[0].ID, Calls)) != 1 {
 					t.Fatal("bad cross-batch binding")
@@ -269,7 +297,7 @@ func TestSessionInterrupted(t *testing.T) {
 					cancel()
 				}
 			})
-			if !errors.Is(err, tc.want) || len(published) != 1 || g != published[0] || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{b.Path}) || !reflect.DeepEqual(r.AnalysisReport, g.Report()) {
+			if !errors.Is(err, tc.want) || len(published) != 1 || g != published[0] || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{b.Path}) || !reflect.DeepEqual(r.GraphReport, g.Report()) {
 				t.Fatalf("publications=%d status=%v pending=%v err=%v", len(published), r.Status, r.Pending, err)
 			}
 			if tc.name == "cancel" && len(src.reads) != 1 {

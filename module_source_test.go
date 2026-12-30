@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func sourceItem(t *testing.T, g *Graph, kind NodeKind, path, name string) Node {
@@ -102,7 +104,7 @@ func TestSourceModuleStringAliases(t *testing.T) {
 		{Path: "lib.ts", Content: []byte(`function run(){} export {run as "*"}; export default run`)},
 		{Path: "api.ts", Content: []byte(`export {"*" as ""} from "./lib"`)},
 		{Path: "app.ts", Content: []byte(`import {"" as Work} from "./api"; import Main, {default as Alias} from "./lib"; Work()`)},
-	}, Options{Level: O2})
+	}, Options{Level: analysis.O2})
 	if err != nil {
 		t.Fatal(err)
 	}

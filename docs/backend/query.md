@@ -65,7 +65,7 @@ RETURN s, r, t
 下面以两跳为例，`isTestFile` 由调用方提供。
 
 ```go
-g, _, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{Level: codegraph.O1})
+g, _, err := codegraph.Analyze(ctx, snapshot, documents, codegraph.Options{Level: analysis.O1})
 if err != nil { return err }
 rows, err := g.Query(ctx, `
     MATCH (dependent:Document)-[:depends_on*1..2]->(:Document {path:$path})
@@ -186,7 +186,7 @@ ORDER BY n.startByte, n.id
 `Node.Location` 是完整声明范围，`Node.NameLocation` 是名称 token / 捕获范围，均使用零基字节
 偏移、左闭右开范围和一基行列。合成组织、Document 或提取器未提供名称位置时，NameLocation 为 nil。
 
-此视图覆盖 Graph 已保留的声明，不等于完整 AST。缺失声明仍由 AnalysisReport 的覆盖诊断说明；
+此视图覆盖 Graph 已保留的声明，不等于完整 AST。缺失声明仍由 `analysis.GraphReport` 的覆盖诊断说明；
 补入依赖可以丰富 contains / calls 等语义关系，同一文件的 encloses 结构保持不变。
 
 ## 读取调用与引用位置

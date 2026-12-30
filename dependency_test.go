@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The same uses query finds a local name before and after refinement.
@@ -14,7 +16,7 @@ func TestDependencyRefinement(t *testing.T) {
 		{Path: "lib.go", Content: []byte("package p\nvar remote = 2\nfunc send() {}")},
 	}
 	var before Relation
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := Analyze(t.Context(), "snapshot", docs, Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -30,7 +32,7 @@ func TestDependencyRefinement(t *testing.T) {
 			want := Reads
 			switch target.Name {
 			case "limit":
-				if level == O1 {
+				if level == analysis.O1 {
 					want = Uses
 					wantGeneric++
 					before = r
@@ -69,7 +71,7 @@ func TestUseExpansion(t *testing.T) {
 		{Path: "init.ts", Content: []byte("export const value = 1")},
 		{Path: "lib.ts", Content: []byte("export function run() {}")},
 	}}
-	_, report, err := AnalyzeLocal(t.Context(), "snapshot", seeds, expansion, Options{Level: O1})
+	_, report, err := AnalyzeLocal(t.Context(), "snapshot", seeds, expansion, Options{Level: analysis.O1})
 	if err != nil || !slices.Equal(report.Added, []string{"lib.ts"}) {
 		t.Fatal(report.Added, err)
 	}

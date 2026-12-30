@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case:id=admission_binding,desc=`Imports and local bindings resolve before graph projection`,expect=`Retained callers still reach retained targets`
@@ -509,7 +511,7 @@ export function encode(input: {args: {detail: Detail}}) {return 0}`)},
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, _, err := Analyze(context.Background(), "endpoints", docs, Options{Admission: AnalysisAdmission(), Level: level})
 			if err != nil {

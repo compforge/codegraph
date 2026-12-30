@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The body sees the bound, while every caller keeps its own concrete result.
@@ -49,7 +50,7 @@ export function test(row: Row, opaque: unknown) {
   keep(opaque).save()
   keep<unknown>(row).save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{
 			{Path: "model/types.ts", Content: []byte(model)},
 			{Path: "api/lib.ts", Content: []byte(api)},

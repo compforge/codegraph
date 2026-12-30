@@ -36,7 +36,7 @@ func (e *evaluator) report() analysis.Report {
 		r.Unindexed = slices.Clone(c.paths[c.next:])
 	}
 	if e.published != nil {
-		r.AnalysisReport = e.published.Report()
+		r.GraphReport = e.published.Report()
 		r.SubjectID = e.subjectID
 		r.Status = analysis.Partial
 		if e.queue.Len() == 0 && e.callers == nil {
@@ -52,7 +52,7 @@ func (e *evaluator) report() analysis.Report {
 func (e *evaluator) run(ctx context.Context, req analysis.Request, publish func(*Graph, analysis.Report)) (*Graph, analysis.Report, error) {
 	remaining := e.batch.opts.MaxDocuments
 	size := min(remaining, max(1, req.InitialBatchSize))
-	if (e.dependencies != nil || size < min(e.queue.Len(), remaining)) && e.batch.opts.Level != O0 {
+	if (e.dependencies != nil || size < min(e.queue.Len(), remaining)) && e.batch.opts.Level != analysis.O0 {
 		e.reaching = make(ir.ReachingCache)
 	}
 	for {

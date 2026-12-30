@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestExplicitTypeRelations(t *testing.T) {
@@ -420,7 +421,7 @@ class Impl extends api.Mid<string> implements api.Sink<string> {
 
 // +case=Only the signature using the missing type changes after supplementation.
 func TestTypeScriptContractSupplement(t *testing.T) {
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []codegraph.Document{
 			{Path: "api/sink.ts", Content: []byte("export interface Sink<T>{ take(x:{value:T}):void; ok():number }")},
 			{Path: "app/use.tsx", Content: []byte("import type {Row} from '../api/row';import {Sink} from '../api/sink';class Impl implements Sink<Row>{ take(x:{value:string}){} ok(){return 0} }")},

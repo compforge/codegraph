@@ -15,6 +15,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/graphstore"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestSourceGraph(t *testing.T) {
@@ -432,7 +433,7 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 	loc := Location{Path: "a.go", Line: 1, Column: 1}
 	nodes := map[string]Node{"a": {ID: "a", Kind: Function, Name: "entry", Location: &loc}, "b": {ID: "b", Kind: Function, Name: "target", Location: &loc}}
 	relations := map[string]Relation{"r": {ID: "r", Source: "a", Target: "b", Kind: Calls, Confidence: Exact, Evidence: []Evidence{{Basis: "call", Confidence: Exact}}, Location: loc}}
-	g := newGraphFixture("proofs", nodes, relations, AnalysisReport{Snapshot: "proofs"}, graphstore.Limits{Rows: 100, Bytes: 1 << 20, Hops: 8}, time.Second)
+	g := newGraphFixture("proofs", nodes, relations, analysis.GraphReport{Snapshot: "proofs"}, graphstore.Limits{Rows: 100, Bytes: 1 << 20, Hops: 8}, time.Second)
 	var err error
 	var original Relation
 	for _, r := range g.Relations() {
@@ -496,7 +497,7 @@ func TestEvidenceDetachedAcrossAccessAndQuery(t *testing.T) {
 // Typed navigation never needs the query index. A canceled first query must
 // leave index construction retryable for later, concurrent readers.
 func TestSnapshotLazyQueryIndex(t *testing.T) {
-	g := newGraphFixture("lazy", map[string]Node{"a": {ID: "a", Kind: Function, Name: "A", QualifiedName: "A", Location: &Location{Path: "a.go"}}}, nil, AnalysisReport{Snapshot: "lazy"}, graphstore.Limits{Rows: 10, Bytes: 1 << 20, Hops: 8}, time.Second)
+	g := newGraphFixture("lazy", map[string]Node{"a": {ID: "a", Kind: Function, Name: "A", QualifiedName: "A", Location: &Location{Path: "a.go"}}}, nil, analysis.GraphReport{Snapshot: "lazy"}, graphstore.Limits{Rows: 10, Bytes: 1 << 20, Hops: 8}, time.Second)
 	if len(g.Nodes()) != 1 || len(g.Find("a.go", Function, "A")) != 1 || g.store != nil {
 		t.Fatal("typed navigation allocated query storage")
 	}
@@ -525,7 +526,7 @@ func fixtureEdge(r Relation) *emission.Edge {
 	return &emission.Edge{Source: r.Source, Target: r.Target, Kind: r.Kind, Confidence: r.Confidence, Evidence: r.Evidence, Location: &r.Location}
 }
 
-func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report AnalysisReport, limits graphstore.Limits, timeout time.Duration) *Graph {
+func newGraphFixture(snapshot string, nodes map[string]Node, relations map[string]Relation, report analysis.GraphReport, limits graphstore.Limits, timeout time.Duration) *Graph {
 	edges := emission.EdgeTable{}
 	for id, r := range relations {
 		edges[id] = fixtureEdge(r)

@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case:id=publication_parity,desc=`Pin semantic publication identities across language and admission modes`
@@ -69,7 +71,7 @@ func TestPublicationParity(t *testing.T) {
 // +link=component://docs/resource.md#结构化身份与图-id
 func TestPublicationIdentityAcrossBuilds(t *testing.T) {
 	docs := documents(fixture(), "main.go", "helper.go", "lib/work.go")
-	build := func(level AnalysisLevel, workers int) *Graph {
+	build := func(level analysis.Level, workers int) *Graph {
 		t.Helper()
 		g, _, err := Analyze(t.Context(), "identity", docs, Options{
 			Level: level, ModulePath: "example.org/demo", Resources: ResourcePolicy{Concurrency: workers},
@@ -79,9 +81,9 @@ func TestPublicationIdentityAcrossBuilds(t *testing.T) {
 		}
 		return g
 	}
-	before := build(O2, 1)
+	before := build(analysis.O2, 1)
 	slices.Reverse(docs)
-	after := build(O2, 4)
+	after := build(analysis.O2, 4)
 	if !reflect.DeepEqual(before.Nodes(), after.Nodes()) || !reflect.DeepEqual(before.Relations(), after.Relations()) {
 		t.Fatal("input ordering or concurrency changed the graph")
 	}
@@ -104,14 +106,14 @@ func TestPublicationIdentityAcrossBuilds(t *testing.T) {
 	if len(want) != 2 || want[0] == want[1] {
 		t.Fatal(want)
 	}
-	for _, level := range []AnalysisLevel{O0, O1} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1} {
 		g := build(level, 2)
 		for _, id := range []string{entry[0].ID, work[0].ID} {
 			if _, ok := g.Node(id); !ok {
 				t.Fatalf("%s lost declaration %s", level, id)
 			}
 		}
-		if level == O1 && !slices.Equal(calls(g), want) {
+		if level == analysis.O1 && !slices.Equal(calls(g), want) {
 			t.Fatalf("call IDs changed at O1: %v", calls(g))
 		}
 	}

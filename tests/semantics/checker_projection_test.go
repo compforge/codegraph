@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=TypeScript owns instantiation, projection and narrowing. The selected
@@ -75,7 +76,7 @@ export async function use() {
 	}
 	src.WriteString("}")
 	docs := []cg.Document{{Path: "lib/model.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(src.String())}}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := cg.Options{Level: level, Admission: cg.AnalysisAdmission()}
 		g, _, err := cg.Analyze(t.Context(), "checker-projection", docs, opts)
 		if err != nil {

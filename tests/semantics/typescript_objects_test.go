@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=An inferred property can supply a cross-document call without
@@ -80,7 +81,7 @@ export function use(flag:boolean, rest:unknown) {
   const hidden = { ...make(), ...rest }
   return [item.row, item.nested.id, mixed.row, hidden.row]
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
 		g, report, err := cg.Analyze(t.Context(), "properties", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
@@ -171,7 +172,7 @@ export function run(flag:boolean){return get(flag).id}`
 
 func checkPropertyOrigins(t *testing.T, model, use, first string) {
 	t.Helper()
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
 		g, _, err := cg.Analyze(t.Context(), "origins", docs, cg.Options{Level: level})
 		if err != nil {
@@ -221,7 +222,7 @@ export function use(view:View,flag:boolean) {
   if (flag) current = {title: "local",hidden:"extra"}
   return [current.title,current.hidden]
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
 		g, _, err := cg.Analyze(t.Context(), "copies", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
@@ -319,7 +320,7 @@ func TestOptionalPropertyEvidence(t *testing.T) {
 export function get(flag:boolean){return flag?{item:new Row()}:{} }`
 	const use = `import {get} from "../model/items"
 export function run(flag:boolean){get(flag).item?.save()}`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{{Path: "model/items.ts", Content: []byte(model)}, {Path: "app/use.ts", Content: []byte(use)}}
 		g, report, err := cg.Analyze(t.Context(), "optional", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
@@ -427,7 +428,7 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := head + tc.body + "\n}"
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				for _, path := range []string{"use.ts", "use.tsx"} {
 					g, _, err := cg.Analyze(t.Context(), "common", []cg.Document{{Path: path, Content: []byte(src)}}, cg.Options{Level: level})
 					if err != nil {
@@ -436,7 +437,7 @@ export function use(value:{size:number,rank:number}|undefined, ids:number[], x:u
 					want := map[int]bool{}
 					// O1 omits standalone reads with only same-file targets.
 					// O2 must retain every root selected by the checker.
-					if level == cg.O2 {
+					if level == analysis.O2 {
 						for _, part := range tc.want {
 							want[strings.Index(src, part)] = true
 						}
@@ -488,7 +489,7 @@ export function title() { return defaults.label }`
 		{Path: "app/use.ts", Content: []byte(app)},
 		{Path: "app/title.js", Content: []byte(js)},
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "optional-access", docs, cg.Options{Level: level, Admission: cg.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)

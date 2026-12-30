@@ -1,8 +1,6 @@
 // Package pkg defines CodeGraph's public value model. It has no dependency on analysis or graph storage.
 package pkg
 
-import "time"
-
 // NodeKind is the concrete code category used both by Node.Kind and Cypher labels.
 // +spec=`Each node has exactly its concrete kind as a graph label; symbol is terminology, not a graph category`
 type NodeKind string
@@ -275,60 +273,4 @@ type Marker struct {
 	Kind     MarkerKind `json:"kind"`
 	Text     string     `json:"text"`
 	Location Location   `json:"location"`
-}
-
-// AnalysisReport describes the published graph and its local information gaps.
-// Analyze/Wait errors describe execution failures; diagnostics do not invalidate
-// unrelated graph facts or prescribe a consumer's fallback policy.
-// +spec=`Candidate relations and local gaps remain usable analysis results`
-type AnalysisReport struct {
-	Snapshot         string          `json:"snapshot"`
-	Documents        []string        `json:"documents"`
-	Diagnostics      []Diagnostic    `json:"diagnostics"`
-	Remarks          AnalysisRemarks `json:"remarks"`
-	Nodes, Relations int
-	Materials        MaterialReport    `json:"materials"`
-	Analysis         CompilerReport    `json:"analysis"`
-	Selection        SelectionReport   `json:"selection"`
-	Publication      PublicationReport `json:"publication"`
-}
-
-// Stage reports distinguish semantic work from the public object count.
-// MaterialReport counts current document outcomes; scope and policy rejections are excluded.
-// +spec=Submitted equals Accepted plus Excluded plus Failed.
-type MaterialReport struct{ Submitted, Accepted, Excluded, Failed int }
-
-// AnalysisLevel selects the depth of semantic analysis independently of
-// admission and resource limits. An unspecified level defaults to O2.
-type AnalysisLevel string
-
-const (
-	// O0 builds declaration structure without resolving uses.
-	O0 AnalysisLevel = "O0"
-	// O1 prioritizes cross-document dependencies. Local references and
-	// source occurrence navigation may be incomplete.
-	O1 AnalysisLevel = "O1"
-	// O2 derives all supported dependencies and source occurrences.
-	O2 AnalysisLevel = "O2"
-)
-
-type CompilerReport struct {
-	// OmittedMemberReads counts selectors that did not seed standalone
-	// inference after name binding. They can still supply other operands.
-	OmittedMemberReads int
-	Resolutions        []ResolutionCount
-	Level              AnalysisLevel
-
-	Entities, RawUses, Uses, Relations, Evidence, TypeSteps, FlowSteps int
-	Duration                                                           time.Duration
-}
-
-type SelectionReport struct {
-	Core, Bridges, Context, Steps int
-	Duration                      time.Duration
-}
-
-type PublicationReport struct {
-	References int
-	Duration   time.Duration
 }

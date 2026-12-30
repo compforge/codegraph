@@ -35,7 +35,7 @@ func ExampleRequest() {
 	defer session.Release()
 	req := analysis.Request{
 		Goal:  analysis.CalleesAt("app.ts", strings.Index(source["app.ts"], "run")),
-		Level: codegraph.O1,
+		Level: analysis.O1,
 	}
 	ctx := context.Background()
 	graph, report, err := session.Analyze(ctx, req)

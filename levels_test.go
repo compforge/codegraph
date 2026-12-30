@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Both submission routes publish the three levels before any query, even if a result budget is smaller than the graph.
@@ -128,7 +129,7 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 			{Path: "api/read.ts", Content: []byte("import type {Success} from '../ok/result'; import type {Failure} from '../fail/result'; export function read():Success|Failure { throw 0 }")},
 			{Path: "app/use.ts", Content: []byte("import {read} from '../api/read'; export function run(){ const r=read(); if(" + guard + ") return r.value; return r.error }")},
 		}
-		for _, level := range []AnalysisLevel{O1, O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			g, _, err := Analyze(t.Context(), "flow", docs, Options{Level: level, Admission: AnalysisAdmission()})
 			if err != nil {
 				t.Fatal(err)
@@ -163,7 +164,7 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 func TestGoBuiltinRebinding(t *testing.T) {
 	app := Document{Path: "app.go", Content: []byte(`package p; func Size() int { return len("abc") }`)}
 	def := Document{Path: "defs.go", Content: []byte(`package p; func len(string) int { return 7 }`)}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			b, r, err := buildTestBuilder(t.Context(), "builtin", []Document{app}, Options{Level: level})
 			if err != nil {
@@ -174,7 +175,7 @@ func TestGoBuiltinRebinding(t *testing.T) {
 			if len(r.Gaps()) != 0 || r.Analysis.Uses != 1 || !slices.Equal(r.Analysis.Resolutions, []ResolutionCount{builtin}) {
 				t.Fatalf("builtin: %+v", r)
 			}
-			if level == O1 && r.Publication.References != 0 || level == O2 && r.Publication.References != 1 {
+			if level == analysis.O1 && r.Publication.References != 0 || level == analysis.O2 && r.Publication.References != 1 {
 				t.Fatalf("builtin navigation: %+v", r.Publication)
 			}
 			r, err = b.addDocumentsSync(t.Context(), def)

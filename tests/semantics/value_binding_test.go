@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Type evidence follows imported declarations, with aliases and array elements bound at their defining sites.
@@ -1359,7 +1360,7 @@ export function make() {
 function outside(){run()}
 `
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			for _, policy := range []*cg.AdmissionPolicy{nil, cg.AnalysisAdmission()} {
 				g, _, err := cg.Analyze(t.Context(), "callbacks", []cg.Document{
 					{Path: "app" + ext, Content: []byte(src)},
@@ -1473,7 +1474,7 @@ export function make() {
 }
 `
 	for _, ext := range []string{".js", ".ts", ".tsx"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			g, _, err := cg.Analyze(t.Context(), "deferred", []cg.Document{
 				{Path: "app" + ext, Content: []byte(src)},
 				{Path: "lib" + ext, Content: []byte("export function work(){}")},
@@ -1585,7 +1586,7 @@ export function nested() {
   enum S { Ready }
   type Local = S.Ready
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, path := range []string{"app/use.ts", "app/use.tsx"} {
 			g, report, err := cg.Analyze(t.Context(), "enum", []cg.Document{
 				{Path: "model/state.ts", Content: []byte(model)},
@@ -1647,7 +1648,7 @@ function invalid(s: State) { S.Ready = 0; S.Ready(); return [State.Ready, s.Read
 
 func checkMemberReads(t *testing.T, model, use, name string, expressions map[string]string, confidence cg.Confidence) {
 	t.Helper()
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{{Path: "model.ts", Content: []byte(model)}, {Path: "use.ts", Content: []byte(use)}}
 		g, report, err := cg.Analyze(t.Context(), "members", docs, cg.Options{Level: level})
 		if err != nil {

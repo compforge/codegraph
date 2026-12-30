@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=A factory alias keeps its lexical read while the SDK's method and the
@@ -25,7 +26,7 @@ func TestECMAScriptFactoryAliases(t *testing.T) {
 			{Path: tc.path, Content: []byte(src)}, {Path: "lib/model.ts", Content: []byte(model)},
 			{Path: "bridge/index.ts", Content: []byte(`export {fetchItem as fetch} from '../lib/model'`)},
 		}
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
 				g, _, err := cg.Analyze(t.Context(), "factory", docs, cg.Options{Level: level})
 				if err != nil {
@@ -159,7 +160,7 @@ export function run(){
 func checkECMAScriptSites(t *testing.T, path, source string, deps []cg.Document, want map[string][]string) {
 	t.Helper()
 	docs := append(deps, cg.Document{Path: path, Content: []byte(source)})
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(path+"/"+string(level), func(t *testing.T) {
 			g, _, err := cg.Analyze(t.Context(), "origins", docs, cg.Options{Level: level})
 			if err != nil {
@@ -198,7 +199,7 @@ func TestECMAScriptFactoryConflicts(t *testing.T) {
 		{"ambiguous star", `import {first} from '../api/barrel'; const load=first;`},
 		{"reassigned import", imports + `first=second; const load=first;`},
 	} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
 				g, _, err := cg.Analyze(t.Context(), "conflict", []cg.Document{
 					{Path: "app/use.ts", Content: []byte(tc.preamble + ` export function use(){ load().save() }`)},
@@ -235,7 +236,7 @@ export function run(unknown){
 	for _, pair := range []struct{ use, model string }{{"js", "js"}, {"js", "tsx"}, {"ts", "js"}, {"tsx", "js"}} {
 		path, targetPath := "app/use."+pair.use, "api/model."+pair.model
 		docs := []cg.Document{{Path: path, Content: []byte(source)}, {Path: targetPath, Content: []byte(model)}}
-		for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 			t.Run(pair.use+"-"+pair.model+"/"+string(level), func(t *testing.T) {
 				opts := cg.Options{Level: level}
 				g, report, err := cg.Analyze(t.Context(), "mixed", docs, opts)
@@ -243,7 +244,7 @@ export function run(unknown){
 					t.Fatal(err)
 				}
 				want := map[int]string{}
-				if level != cg.O0 {
+				if level != analysis.O0 {
 					for site, name := range map[string]string{"ping()": "ping", "new Client()": "Client", "client.send()": "Client.send", "alias()": "make", "alias().send()": "Client.send", "unknown.send()": "Other.send"} {
 						want[strings.Index(source, site)+len(site)] = name
 					}
@@ -270,10 +271,10 @@ export function run(unknown){
 					}
 					checkDependencyEvidence(t, g, e.ID)
 				}
-				if len(want) != 0 || (report.Analysis.TypeSteps > 0) != (level != cg.O0) {
+				if len(want) != 0 || (report.Analysis.TypeSteps > 0) != (level != analysis.O0) {
 					t.Fatal(want, report.Analysis)
 				}
-				if level != cg.O0 {
+				if level != analysis.O0 {
 					opts.Resources.Analysis.TypeSteps = report.Analysis.TypeSteps - 1
 					partial, _, err := cg.Analyze(t.Context(), "budget", docs, opts)
 					var budget *cg.BuildBudgetError

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Quoted names survive both import and forwarding. Only a star
@@ -27,7 +28,7 @@ func TestModuleStringNames(t *testing.T) {
 		{"empty hidden", `export {"" as Work} from "./lib"`, "{Extra as Work}", ""},
 		{"empty via wildcard", `export * from "./lib"`, `{"" as Work}`, "run"},
 	} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			for _, ext := range []string{".ts", ".tsx", ".js"} {
 				t.Run(tc.name+"/"+string(level)+ext, func(t *testing.T) {
 					lib := cg.Document{Path: "pkg/lib" + ext, Content: []byte(src)}
@@ -85,7 +86,7 @@ func TestModuleStringNames(t *testing.T) {
 
 // +case=Python has no default-import syntax.
 func TestPythonNamedDefault(t *testing.T) {
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "named", []cg.Document{
 			{Path: "pkg/app.py", Content: []byte("from .lib import default as Work\ndef Entry(): Work()\n")},
 			{Path: "pkg/lib.py", Content: []byte("def default(): pass\n")},

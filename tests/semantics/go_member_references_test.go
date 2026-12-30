@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestGoMemberReferenceReceivers(t *testing.T) {
@@ -276,7 +277,7 @@ func Use(in <-chan m.Job){
  _ = job.Name
 }`
 	const lib = "package model; type Base struct{Name string}; func (Base) Run(){}; type Job struct{Base}"
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		b, _, err := buildTestBuilder(t.Context(), "receive", []codegraph.Document{
 			{Path: "app/use.go", Content: []byte(app)},
 			{Path: "lib/mock_test.go", Content: []byte("package model; func (Job) Run(){}")},
@@ -380,7 +381,7 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 					"type Both interface{" + tc.bases + "}\ntype Wrapper struct{Both}")},
 				{Path: "app/use.go", Content: []byte("package app; import \"example.org/lib\"; func Use(in <-chan " + tc.receiver + "){ x := <-in; x.Run(1); _ = x.Run }")},
 			}
-			for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				g, _, err := codegraph.Analyze(t.Context(), "origins", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 				if err != nil {
 					t.Fatal(err)
@@ -423,7 +424,7 @@ func TestGoInterfaceMethodOrigins(t *testing.T) {
 func TestGoInterfaceOriginBudget(t *testing.T) {
 	const use = "package app; type A interface{Run()}; type Both interface{A; B}; func Use(in <-chan Both){ (<-in).Run() }"
 	late := codegraph.Document{Path: "b.go", Content: []byte("package app; type B interface{Run()}")}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		for _, steps := range []int{2, 3} {
 			opts := codegraph.Options{Level: level}
 			opts.Resources.Analysis.TypeSteps = steps
@@ -455,7 +456,7 @@ func TestGoInterfaceOriginBudget(t *testing.T) {
 func TestGoInterfaceOriginEvidence(t *testing.T) {
 	const prefix = "package app; type A interface{Run()}; type Both interface{A;"
 	const suffix = "}; func Use(x Both){x.Run()}"
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()}
 		docs := []codegraph.Document{{Path: "app/app.go", Content: []byte(prefix + suffix)}}
 		opts.Resources.Analysis.Evidence = 24 // Includes headroom for temporary candidates during binding.

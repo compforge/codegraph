@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // An assessment is scoped to the independent oracle. An empty population
@@ -20,7 +21,7 @@ type assessment struct {
 	OtherTargets int          `json:"otherTargets"`
 }
 
-func assess(level cg.AnalysisLevel, e evaluation) assessment {
+func assess(level analysis.Level, e evaluation) assessment {
 	a := assessment{Verdict: "pass"}
 	for k, m := range e.Measurements {
 		if strings.HasPrefix(k, "declarations/contract/") {
@@ -28,10 +29,10 @@ func assess(level cg.AnalysisLevel, e evaluation) assessment {
 			a.Declarations.Found += m.Found
 		}
 	}
-	if level == cg.O2 {
+	if level == analysis.O2 {
 		a.Sites = &measurement{}
 	}
-	if level != cg.O0 {
+	if level != analysis.O0 {
 		a.Pairs = &measurement{}
 		if m := e.Measurements["symbol_pairs/cross_document/"+string(cg.Constrained)]; m != nil {
 			*a.Pairs = *m
@@ -70,7 +71,7 @@ func assess(level cg.AnalysisLevel, e evaluation) assessment {
 	return a
 }
 
-func renderAssessments(b *strings.Builder, levels map[cg.AnalysisLevel]assessment) {
+func renderAssessments(b *strings.Builder, levels map[analysis.Level]assessment) {
 	if len(levels) == 0 {
 		return
 	}
@@ -81,7 +82,7 @@ func renderAssessments(b *strings.Builder, levels map[cg.AnalysisLevel]assessmen
 		}
 		return fmt.Sprintf("%d / %d", m.Found, m.Expected)
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		if a, ok := levels[level]; ok {
 			fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %d | %d |\n", level, a.Verdict, ratio(&a.Declarations), ratio(a.Pairs), ratio(a.Sites), a.WrongExact, a.OtherTargets)
 		}
@@ -91,26 +92,26 @@ func renderAssessments(b *strings.Builder, levels map[cg.AnalysisLevel]assessmen
 
 func TestLevelAssessment(t *testing.T) {
 	e := evaluation{Measurements: map[string]*measurement{"declarations/contract/function": {Expected: 2, Found: 2}, "symbol_pairs/cross_document/constrained": {Expected: 1, Found: 1}}, Bindings: map[cg.RelationKind]*bindings{cg.Calls: {Expected: 2, Hit: 1}}, Remarks: map[string]int{"missed": 99}}
-	check := func(level cg.AnalysisLevel, want string) {
+	check := func(level analysis.Level, want string) {
 		t.Helper()
 		if got := assess(level, e); got.Verdict != want {
 			t.Fatalf("%s got %+v, want %s", level, got, want)
 		}
 	}
-	check(cg.O0, "pass")
-	check(cg.O1, "pass")
-	check(cg.O2, "fail")
+	check(analysis.O0, "pass")
+	check(analysis.O1, "pass")
+	check(analysis.O2, "fail")
 	e.Bindings[cg.Calls].Hit++
-	check(cg.O2, "pass")
+	check(analysis.O2, "pass")
 	e.Bindings[cg.Calls].tier(cg.Constrained).Other++
-	check(cg.O1, "review")
+	check(analysis.O1, "review")
 	e.Bindings[cg.Calls].tier(cg.Exact).Other++
-	check(cg.O1, "fail")
+	check(analysis.O1, "fail")
 	e.Bindings = nil
 	e.Measurements["symbol_pairs/cross_document/constrained"].Found = 0
-	check(cg.O1, "fail")
+	check(analysis.O1, "fail")
 	e.Measurements["symbol_pairs/cross_document/constrained"].Expected = 0
-	check(cg.O1, "not_evaluated")
+	check(analysis.O1, "not_evaluated")
 	e.Measurements["declarations/contract/function"].Found = 1
-	check(cg.O0, "fail")
+	check(analysis.O0, "fail")
 }

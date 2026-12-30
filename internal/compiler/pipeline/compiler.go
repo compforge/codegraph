@@ -8,15 +8,15 @@ import (
 
 	"github.com/compforge/codegraph/internal/extension"
 	"github.com/compforge/codegraph/internal/ir"
-	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Plan selects the work required by the analysis level. Budgets remain hard limits.
-func Plan(level pkg.AnalysisLevel) ir.AnalysisPlan {
+func Plan(level analysis.Level) ir.AnalysisPlan {
 	switch level {
-	case pkg.O0:
+	case analysis.O0:
 		return ir.AnalysisPlan{StructureOnly: true}
-	case pkg.O1:
+	case analysis.O1:
 		return ir.AnalysisPlan{DemandDriven: true}
 	default:
 		return ir.AnalysisPlan{}

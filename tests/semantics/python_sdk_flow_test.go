@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Only the default runs at lambda creation. An ordinary local must
@@ -16,7 +17,7 @@ def build():
     local = lambda run=run(), *, required: run()
     return local
 `
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "defaults", []cg.Document{
 			{Path: "app/main.py", Content: []byte(src)},
 			{Path: "lib/jobs.py", Content: []byte("def run(): pass\n")},
@@ -56,7 +57,7 @@ func TestPythonSDKDefaultPatternScope(t *testing.T) {
 			t.Run(form.name+"/"+capture, func(t *testing.T) {
 				src := "from lib.jobs import load, mode\ndef outer(obj):\n    " + form.declaration +
 					"\n    match obj:\n        case {'shadow': " + capture + "}: pass\n    return local\n"
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					g, _, err := cg.Analyze(t.Context(), "defaults", []cg.Document{
 						{Path: "app/main.py", Content: []byte(src)},
 						{Path: "lib/jobs.py", Content: []byte("def load(): pass\ndef mode(): pass\n")},
@@ -103,7 +104,7 @@ func TestPythonSDKControlBindings(t *testing.T) {
 		{"explicit cause", "raise items from run()", []int{3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				src := "async def entry(items):\n    from lib.jobs import run\n    " + tc.body + "\n"
 				g, _, err := cg.Analyze(t.Context(), "control", []cg.Document{
 					{Path: "app/main.py", Content: []byte(src)},
@@ -162,7 +163,7 @@ def entry(x: Item, flag, other):
     if flag or isinstance(x, Item):
         x.save()
 `
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "conditions", []cg.Document{
 			{Path: "app/main.py", Content: []byte(source)},
 			{Path: "lib/models.py", Content: []byte("class Item:\n    def save(self): pass\n")},
@@ -291,7 +292,7 @@ func TestPythonSDKNamedValueCell(t *testing.T) {
 				body = inner + bind
 			}
 			src := "from lib.jobs import work\ndef entry(obj):\n" + body + "    clear()\n    return run()\n"
-			for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+			for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 				g, _, err := cg.Analyze(t.Context(), "cell", []cg.Document{
 					{Path: "app/main.py", Content: []byte(src)},
 					{Path: "lib/jobs.py", Content: []byte("def work(): pass\n")},

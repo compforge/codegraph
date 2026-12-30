@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestGoMemberTypePropagation(t *testing.T) {
@@ -212,7 +213,7 @@ type Row struct{ Label string }
 func(*Row) Save(){}`)},
 		{Path: "other/note.go", Content: []byte("package other; type Note struct{}; func(Note) Save(){}")},
 	}
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			g, r, err := codegraph.Analyze(t.Context(), "generic", docs, codegraph.Options{Level: level, ModulePath: "example.org", Admission: codegraph.AnalysisAdmission()})
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Component supplies the analysis inputs for a repository-relative root.
@@ -179,7 +180,6 @@ const (
 )
 
 type Diagnostic = pkg.Diagnostic
-type AnalysisRemarks = pkg.AnalysisRemarks
 type DiagnosticCategory = pkg.DiagnosticCategory
 
 const (
@@ -218,26 +218,7 @@ const (
 
 type Marker = pkg.Marker
 
-type AnalysisReport = pkg.AnalysisReport
-
-type MaterialReport = pkg.MaterialReport
-
-// AnalysisLevel controls how much semantic information a build derives.
-type AnalysisLevel = pkg.AnalysisLevel
-
-const (
-	O0 = pkg.O0 // Declaration structure.
-	O1 = pkg.O1 // Dependencies, prioritizing cross-document targets.
-	O2 = pkg.O2 // Full analysis and navigation (default).
-)
-
-type CompilerReport = pkg.CompilerReport
-
-type SelectionReport = pkg.SelectionReport
-
-type PublicationReport = pkg.PublicationReport
-
-func cloneReport(r AnalysisReport) AnalysisReport {
+func cloneReport(r analysis.GraphReport) analysis.GraphReport {
 	r.Analysis.Resolutions = append([]ResolutionCount(nil), r.Analysis.Resolutions...)
 	r.Documents = append([]string(nil), r.Documents...)
 	r.Diagnostics = cloneDiagnostics(r.Diagnostics)

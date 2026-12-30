@@ -12,6 +12,7 @@ import (
 	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/internal/backend/identity"
 	"github.com/compforge/codegraph/internal/graphstore"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Graph is a read-only publication with a lazily materialized query index.
@@ -23,7 +24,7 @@ type Graph struct {
 	nodes          map[string]Node
 	relations      emission.EdgeTable // Excludes located_in, held by parents.
 	parents        map[string]string
-	report         AnalysisReport
+	report         analysis.GraphReport
 	limits         graphstore.Limits
 	timeout        time.Duration
 	storeMu        sync.Mutex
@@ -70,7 +71,7 @@ func (g *Graph) Relations() []Relation {
 	return out
 }
 
-func (g *Graph) Report() AnalysisReport {
+func (g *Graph) Report() analysis.GraphReport {
 	return cloneReport(g.report)
 }
 
@@ -413,7 +414,7 @@ func evidenceBases(r Relation) []string {
 func evidenceJSON(r Relation) string { b, _ := json.Marshal(r.Evidence); return string(b) }
 
 // newGraph takes ownership of the completed values; callers must not mutate them.
-func newGraph(ctx context.Context, snapshot string, opts Options, out emission.Output, report AnalysisReport) (*Graph, error) {
+func newGraph(ctx context.Context, snapshot string, opts Options, out emission.Output, report analysis.GraphReport) (*Graph, error) {
 	g := &Graph{
 		snapshot: snapshot, nodes: out.Nodes, relations: out.Relations, parents: out.Parents, report: report,
 		limits:  graphstore.Limits{Rows: opts.MaxResultRows, Bytes: opts.MaxResultBytes, Hops: opts.MaxQueryHops},

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Export navigation and the imported call select the same declaration,
@@ -65,7 +66,7 @@ export function invalid(){ return load() }`
 			{Path: "model/two.ts", Content: []byte(`export function load(){}`)},
 			{Path: "app/use.tsx", Content: []byte(src)},
 		}
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			g, _, err := cg.Analyze(t.Context(), "cycle", docs, cg.Options{Level: level})
 			if err != nil {
 				t.Fatal(err)

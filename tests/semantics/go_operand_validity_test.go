@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Only compatible and partial applications can supply callback values.
@@ -21,7 +22,7 @@ func TestGoOperandValidity(t *testing.T) {
 		{"literal", "", "use:=func(f func(),n uint8){ f() };", "use"},
 	} {
 		src := prefix + tc.decl + "\nfunc Entry(){" + tc.setup + tc.call + "(Run,0); " + tc.call + "(Partial,missing); " + tc.call + "(Bad,256) }"
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			t.Run(tc.name+"/"+string(level), func(t *testing.T) {
 				g, _, err := cg.Analyze(t.Context(), "operands", []cg.Document{{Path: "app.go", Content: []byte(src)}}, cg.Options{Level: level})
 				if err != nil {

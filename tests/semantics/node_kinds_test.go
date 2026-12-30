@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func TestConcreteNodeKinds(t *testing.T) {
@@ -210,7 +211,7 @@ func TestConcreteKindsBudgetRollback(t *testing.T) {
 	}
 }
 
-func hasDiagnostic(r codegraph.AnalysisReport, code string) bool {
+func hasDiagnostic(r analysis.GraphReport, code string) bool {
 	return slices.ContainsFunc(r.Gaps(), func(d codegraph.Diagnostic) bool { return d.Code == code })
 }
 

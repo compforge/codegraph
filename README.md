@@ -79,11 +79,11 @@ manifest, generated, and dependency to documents and directories; tags classify 
 See [directory and tag semantics](docs/document.md#directory-与路径标签) for customization.
 
 Choose the lowest analysis level that supplies the facts your task needs.
-For example, start with `Options{Level: codegraph.O1}` to [find candidate tests](docs/backend/query.md#从改动文件查找候选测试) through document dependencies.
+For example, start with `Options{Level: analysis.O1}` to [find candidate tests](docs/backend/query.md#从改动文件查找候选测试) through document dependencies.
 It retains local inference needed to resolve calls and members while omitting some local reads, writes and navigation records.
 A local name may yield a `uses` edge when its target is known but its role is still open.
 Query `g.RelationsFrom(id, codegraph.Uses)` for direct dependencies at any level of refinement.
-Select `codegraph.O0` for declaration structure alone. The default `codegraph.O2` runs all supported analyses.
+Select `analysis.O0` for declaration structure alone. The default `analysis.O2` runs all supported analyses.
 
 For a focused analysis graph, set `Options{Admission: codegraph.AnalysisAdmission()}`.
 Publication selects types, functions, global data declarations

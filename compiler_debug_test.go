@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Tracing a direct build and replaying its checkpoint expose the
@@ -17,7 +19,7 @@ func TestCompilerDebug(t *testing.T) {
 		{Path: "caller.go", Content: []byte("package p; func Main(){Run()} // private comment")},
 		{Path: "api.go", Content: []byte("package p; func Run(){}")},
 	}
-	for _, level := range []AnalysisLevel{O0, O1, O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			opts := Options{Level: level}
 			plain, report, err := Analyze(t.Context(), "debug", docs, opts)
@@ -36,7 +38,7 @@ func TestCompilerDebug(t *testing.T) {
 			if !strings.Contains(trace.String(), `phase="declaration analysis" pass="declarations"`) || !strings.Contains(trace.String(), "duration=") || !strings.Contains(trace.String(), "entities=+") {
 				t.Fatal(trace.String())
 			}
-			if level == O0 {
+			if level == analysis.O0 {
 				if dump.Len() != 0 || strings.Contains(trace.String(), "call resolution") {
 					t.Fatal("O0 ran call resolution")
 				}

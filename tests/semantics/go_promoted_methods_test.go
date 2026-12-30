@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Selector lookup stops at the shallowest depth before checking pointer receiver eligibility.
@@ -223,7 +224,7 @@ func Use(s Sender, ch chan Item){
  other:=<-unknown(); other.Save()
  good:=<-ch; good.Save()
 }`
-	for _, level := range []codegraph.AnalysisLevel{codegraph.O1, codegraph.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, r, err := codegraph.Analyze(t.Context(), "projection", []codegraph.Document{{Path: "app.go", Content: []byte(src)}}, codegraph.Options{Level: level, Admission: codegraph.AnalysisAdmission()})
 		if err != nil {
 			t.Fatal(err)

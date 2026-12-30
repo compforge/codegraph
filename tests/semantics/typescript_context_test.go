@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Resolve each parameter at the declaration or type application that
@@ -159,7 +160,7 @@ export async function load(path: string) {
   forward(2, async input => input.choices.map(second => second.name))
   unresolved(3, async input => input.choices.map(third => third.name))
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{
 			{Path: "app/use.tsx", Content: []byte(app)},
 			{Path: "api/ui.ts", Content: []byte(api)},

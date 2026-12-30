@@ -49,7 +49,7 @@ run → send                 calls               calls
 
 两次构建都能[按依赖查询](query.md#按依赖查询)这两个目标。具体的角色一旦明确，就无需额外发布一条 `uses`。
 关系种类参与公共 ID 的计算，跨级别对照时用源码位置和端点识别同一处使用。
-`AnalysisLevel` 决定推导哪些事实，`Role` 区分使用方式，`Confidence` 则描述每份证据的强度。三者相互独立。
+`analysis.Level` 决定推导哪些事实，`Role` 区分使用方式，`Confidence` 则描述每份证据的强度。三者相互独立。
 
 这一设计借鉴了 Clang 索引中可组合的 [SymbolRole](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/clang/include/clang/Index/IndexSymbol.h#L105-L111)
 和 LLVM [LazyCallGraph](https://github.com/llvm/llvm-project/blob/44a61626ed05a85ef2aecd336a8144af2ace9335/llvm/include/llvm/Analysis/LazyCallGraph.h#L117-L123)

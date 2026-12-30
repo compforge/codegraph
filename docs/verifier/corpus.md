@@ -242,7 +242,7 @@ TypeSteps 从 58,264 降至 58,262，说明这次主要节省了数据流传播�
 上述耗时仅代表该样本，累计分配与峰值内存是不同指标。
 
 从 1.13.16 起，`TypeSteps` 也包含[联合推导](../compiler/analysis.md#固定点求解)中的成员分析任务和成员候选。
-升级时，若设置了自定义上限，应在同一批材料上重新测量 `AnalysisReport.Analysis.TypeSteps`。
+升级时，若设置了自定义上限，应在同一批材料上重新测量 `analysis.GraphReport.Analysis.TypeSteps`。
 跨版本比较耗时请使用上面的基准命令。
 
 **发布范围**。固定 `O2`，比较完整图和 `AnalysisAdmission()`，关闭两者的材料过滤差异。

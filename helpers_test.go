@@ -5,15 +5,17 @@ import (
 	"slices"
 	"testing"
 	"testing/fstest"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-func hasDiagnostic(r AnalysisReport, code string) bool {
+func hasDiagnostic(r analysis.GraphReport, code string) bool {
 	return slices.ContainsFunc(r.Gaps(), func(d Diagnostic) bool { return d.Code == code })
 }
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func (g *Batch) addDocumentsSync(ctx context.Context, docs ...Document) (AnalysisReport, error) {
+func (g *Batch) addDocumentsSync(ctx context.Context, docs ...Document) (analysis.GraphReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
@@ -70,7 +72,7 @@ func querySession(t *testing.T, g *batchQueue, q string, params map[string]any) 
 
 // addDocumentsSync keeps existing build-contract tests focused on the final
 // published batch while production callers use AddDocuments followed by Wait.
-func (g *batchQueue) addDocumentsSync(ctx context.Context, docs ...Document) (AnalysisReport, error) {
+func (g *batchQueue) addDocumentsSync(ctx context.Context, docs ...Document) (analysis.GraphReport, error) {
 	if err := g.AddDocuments(ctx, docs...); err != nil {
 		return g.Report(), err
 	}
@@ -85,10 +87,10 @@ func newTestSession(snapshot string, opts Options) (*batchQueue, error) {
 	return newBatchQueue(b)
 }
 
-func buildTestSession(ctx context.Context, snapshot string, docs []Document, opts Options) (*batchQueue, AnalysisReport, error) {
+func buildTestSession(ctx context.Context, snapshot string, docs []Document, opts Options) (*batchQueue, analysis.GraphReport, error) {
 	s, err := newTestSession(snapshot, opts)
 	if err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	if err := s.AddDocuments(ctx, docs...); err != nil {
 		return nil, s.Report(), err
@@ -97,10 +99,10 @@ func buildTestSession(ctx context.Context, snapshot string, docs []Document, opt
 	return s, r, err
 }
 
-func buildTestBuilder(ctx context.Context, snapshot string, docs []Document, opts Options) (*Batch, AnalysisReport, error) {
+func buildTestBuilder(ctx context.Context, snapshot string, docs []Document, opts Options) (*Batch, analysis.GraphReport, error) {
 	b, err := NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	if err := b.AddDocuments(ctx, docs...); err != nil {
 		return b, b.Report(), err
@@ -120,7 +122,7 @@ func builtBuilder(t *testing.T, opts Options) *Batch {
 }
 
 // Timings describe an execution; all semantic counters and diagnostics must match.
-func semanticReport(r AnalysisReport) AnalysisReport {
+func semanticReport(r analysis.GraphReport) analysis.GraphReport {
 	r.Analysis.Duration = 0
 	r.Selection.Duration = 0
 	r.Publication.Duration = 0

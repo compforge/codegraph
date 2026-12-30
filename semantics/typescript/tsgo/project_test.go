@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 )
 
@@ -18,7 +19,7 @@ export function test() { expect(run().id).not.equal(1) }
 export function unknown(expect:any) { expect(0).not.equal(2) }`
 	const lib = `interface Match<T> { not: Match<T>; equal(value:T): void }
 export declare function expect<T>(actual:T): Match<T>`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		project := tsgo.Project{Files: map[string]string{"checks/index.d.ts": lib}}
 		opts := cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project,
 			TypeScriptDeclarations: &cg.TypeScriptDeclarations{Modules: map[string]map[string]cg.DeclarationBinding{
@@ -128,13 +129,13 @@ declare global {
 }`,
 		}, Roots: []string{"env/globals.d.ts", "env/extensions.d.ts"},
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, report, err := cg.Analyze(t.Context(), "ambient", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: level, Components: []cg.Component{{Root: ".", TypeScriptLibrary: &project}}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		gaps := map[int]string{5: "notify", 8: "label"}
-		if level == cg.O2 {
+		if level == analysis.O2 {
 			gaps[6] = "missing"
 			gaps[7] = "settings"
 			gaps[10] = "settings"
@@ -178,7 +179,7 @@ export function run(buildID: number) { return buildID }`
 		Files: map[string]string{"env/index.d.ts": "declare const buildID: string; interface RuntimeInfo { label: string }"},
 		Roots: []string{"env/index.d.ts"},
 	}
-	_, report, err := cg.Analyze(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p}}})
+	_, report, err := cg.Analyze(t.Context(), "names", []cg.Document{{Path: "app.ts", Content: []byte(src)}}, cg.Options{Level: analysis.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: p}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +290,7 @@ declare var Conflict: { different: string }`,
 		{Path: "local.ts", Content: []byte("interface Mixed { local: number }")},
 	}
 	_, report, err := cg.Analyze(t.Context(), "globals", docs, cg.Options{
-		Level: cg.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: lib}},
+		Level: analysis.O2, Components: []cg.Component{{Root: ".", TypeScriptLibrary: lib}},
 	})
 	if err != nil {
 		t.Fatal(err)

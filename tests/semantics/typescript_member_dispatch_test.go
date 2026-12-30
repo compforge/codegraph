@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=The checker identifies the declared method at the written key.
@@ -37,7 +38,7 @@ func TestTypeScriptMemberDispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, ext := range []string{"ts", "tsx"} {
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					src := pre + tc.body + "}"
 					path := "app/start." + ext
 					docs := []cg.Document{{Path: "api/tasks.ts", Content: []byte(api)}, {Path: path, Content: []byte(src)}}
@@ -81,7 +82,7 @@ func TestTypeScriptMemberDispatch(t *testing.T) {
 func TestTypeScriptMemberSupplement(t *testing.T) {
 	const src = "import {run} from '../lib/tasks';import {save} from '../extra/tasks';export function start(flag:boolean){const job={run};const pair={job};if(flag)pair.job.run=save;const {run:fn}=job;fn()}"
 	docs := []cg.Document{{Path: "app/start.tsx", Content: []byte(src)}, {Path: "lib/tasks.ts", Content: []byte("export function run(){}")}, {Path: "extra/tasks.ts", Content: []byte("export function save(){}")}}
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := cg.Options{Level: level, Admission: cg.AnalysisAdmission()}
 		b, _, err := buildTestBuilder(t.Context(), "members", docs[:2], opts)
 		if err != nil {
@@ -146,7 +147,7 @@ func TestTypeScriptMemberSetterSnapshot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, ext := range []string{"ts", "tsx"} {
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					path := "app/start." + ext
 					src := head + tc.body + ";box.run();box.other()}"
 					docs := []cg.Document{{Path: path, Content: []byte(src)}, {Path: "api/set.ts", Content: []byte(api)}, {Path: "impl/tasks.ts", Content: []byte("export function run(){};export function save(){}")}}
@@ -238,7 +239,7 @@ func TestTypeScriptMemberParentReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			slices.Sort(tc.want)
 			for _, ext := range []string{"ts", "tsx"} {
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					path := "app/start." + ext
 					src := head + tc.body + "}"
 					docs := []cg.Document{{Path: path, Content: []byte(src)}, {Path: "api/set.ts", Content: []byte(api)}, {Path: "impl/tasks.ts", Content: []byte("export function run(){};export function save(){};export function more(){}")}}

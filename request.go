@@ -2,31 +2,18 @@ package codegraph
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-// +spec=Validate paths, scope and goal options before reading any material.
+// +spec=Validate paths and scope before reading any material.
 // Matching a declaration requires the first extraction.
 // +link=component://docs/analysis.md#同一快照上的多次请求
 func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Batch) (*evaluator, error) {
 	if goal := req.Goal; goal != nil {
-		if goal.Path() == "" || goal.Offset() < 0 {
-			return nil, errors.New("call query requires a document path and nonnegative byte offset")
-		}
-		if b.opts.Level == O0 {
-			return nil, errors.New("call query requires O1 or O2")
-		}
-		if req.FollowImports {
-			return nil, errors.New("call query already selects imports, omit FollowImports")
-		}
 		req.Roots = append([]analysis.Root{analysis.DocumentRoot(goal.Path())}, req.Roots...)
-	}
-	if len(req.Roots) == 0 {
-		return nil, errors.New("analysis requires roots")
 	}
 	components := make(map[string]bool, len(req.Scope.Components))
 	for _, root := range req.Scope.Components {
@@ -70,9 +57,6 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 	for _, root := range req.Roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
-		}
-		if root.IsAll() {
-			return nil, errors.New("analysis.AllDocuments cannot be combined with individual roots")
 		}
 		name := root.Path()
 		if s.catalog[name] != DocumentNodeKind {

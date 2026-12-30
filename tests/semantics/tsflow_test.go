@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Both concrete callbacks have their own invocation evidence.
 // An unproven callback on a reachable path invalidates the entire join.
 func TestTSFlowAcrossDocuments(t *testing.T) {
 	for _, ext := range []string{"ts", "tsx", "js"} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			for _, update := range []string{"b", "missing"} {
 				src := "import {a,b} from '../lib/jobs'; export function run(flag){let f=a; for(;flag;f=" + update + "){f(); continue}}"
 				g, _, err := cg.Analyze(t.Context(), "loop", []cg.Document{
@@ -52,7 +53,7 @@ func TestTSFlowPrototypeAlternatives(t *testing.T) {
 		"export class A {save(){}} export class B {save(){}}",
 		"class Base {save(){}} export class A extends Base {} export class B extends Base {}",
 	} {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			for _, write := range []string{"", "B.prototype.save=other;"} {
 				src := "import {B,a,b,other} from '../lib/jobs';export function run(flag:boolean){const x={row:a()};if(flag)x.row=b();" + write + "x.row.save()}"
 				g, _, err := cg.Analyze(t.Context(), "prototype", []cg.Document{
@@ -98,7 +99,7 @@ func TestTSFlowCleanupSnapshot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, ext := range []string{"ts", "tsx", "js"} {
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					src := "import {a} from '../lib/a.js';import {b} from '../lib/b';export function run(key,u){let slot={cb:u};let copy;" + tc.body + "}"
 					g, _, err := cg.Analyze(t.Context(), "cleanup", []cg.Document{
 						{Path: "app/main." + ext, Content: []byte(src)},
@@ -138,7 +139,7 @@ func TestTSFlowCleanupSnapshot(t *testing.T) {
 // cannot identify a method of a dynamic constructor or one of its fields.
 func TestTSFlowConstructorFallback(t *testing.T) {
 	const source = "class Unrelated {save(){}} function run(C:any,p){ const x=new C(); const {part}=new C(); x.save();part.save();p.save() }"
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "fallback", []cg.Document{{Path: "app.ts", Content: []byte(source)}}, cg.Options{Level: level})
 		if err != nil {
 			t.Fatal(err)
@@ -278,7 +279,7 @@ export function run(){
     y.b.send()
  }
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		g, _, err := cg.Analyze(t.Context(), "spread", []cg.Document{
 			{Path: "app/run.ts", Content: []byte(src)},
 			{Path: "lib/jobs.ts", Content: []byte("export class A {save(){}} export class B {send(){}}")},

@@ -3,7 +3,11 @@
 // +link=component://docs/analysis.md
 package analysis
 
-import "github.com/compforge/codegraph/pkg"
+import (
+	"errors"
+
+	"github.com/compforge/codegraph/pkg"
+)
 
 // Snapshot lists the material available to one session.
 // Paths are slash-separated and relative to the checkout. Components
@@ -14,34 +18,6 @@ type Snapshot struct {
 	Components []pkg.Component
 }
 
-// Goal selects the evidence needed for a particular query.
-type Goal struct {
-	incoming bool
-	path     string
-	offset   int
-}
-
-// CalleesAt selects the callable whose declaration name contains the
-// zero-based byte offset. Its document is the first root.
-func CalleesAt(path string, offset int) *Goal {
-	return &Goal{path: path, offset: offset}
-}
-
-// CallersAt selects incoming calls to the declaration whose name contains
-// the zero-based byte offset. Scope bounds the caller search.
-func CallersAt(path string, offset int) *Goal {
-	return &Goal{incoming: true, path: path, offset: offset}
-}
-
-// Path returns the snapshot-relative document containing the declaration.
-func (g Goal) Path() string { return g.path }
-
-// Offset returns the zero-based UTF-8 byte offset within the declaration name.
-func (g Goal) Offset() int { return g.offset }
-
-// Incoming selects callers. Otherwise the goal selects callees.
-func (g Goal) Incoming() bool { return g.incoming }
-
 // Request selects the starting documents and the depth of analysis.
 // Level defaults to the session level. Individual roots are read in first
 // occurrence order. AllDocuments uses snapshot-relative path order.
@@ -50,13 +26,48 @@ type Request struct {
 	Roots []Root
 	// Goal selects the discovery strategy. Roots may supply extra documents.
 	Goal  *Goal
-	Level pkg.AnalysisLevel
+	Level Level
 	// FollowImports expands explicit roots through static imports and
 	// language prerequisites within Scope. Automatically discovered documents
 	// are ranked after explicit roots. AllDocuments is already exhaustive.
 	FollowImports bool
 	// InitialBatchSize defaults to one. Later batches double in size.
 	InitialBatchSize int
+}
+
+// Validate checks the request independently of a snapshot. A session fills
+// in an inherited level before validating, then checks scope and root paths.
+// +spec=Call goals select a single discovery strategy and need binding at O1 or O2.
+// +link=component://docs/analysis.md#按声明查找直接调用
+func (r Request) Validate() error {
+	if r.InitialBatchSize < 0 {
+		return errors.New("initial batch size must not be negative")
+	}
+	if r.Level != "" {
+		if err := r.Level.Validate(); err != nil {
+			return err
+		}
+	}
+	if r.Goal == nil && len(r.Roots) == 0 {
+		return errors.New("analysis requires roots")
+	}
+	if r.Goal != nil {
+		if r.Goal.path == "" || r.Goal.offset < 0 {
+			return errors.New("call query requires a document path and nonnegative byte offset")
+		}
+		if r.Level == O0 {
+			return errors.New("call query requires O1 or O2")
+		}
+		if r.FollowImports {
+			return errors.New("call query already selects imports, omit FollowImports")
+		}
+	}
+	for _, root := range r.Roots {
+		if root.all && (len(r.Roots) > 1 || r.Goal != nil) {
+			return errors.New("analysis.AllDocuments cannot be combined with individual roots or a goal")
+		}
+	}
+	return nil
 }
 
 // Scope restricts the snapshot by component root and exact document path.

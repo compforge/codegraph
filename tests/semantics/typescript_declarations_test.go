@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Use the defining module for declared and inferred types, even if
@@ -42,7 +43,7 @@ export * from "./api"`
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, ext := range []string{".ts", ".tsx"} {
-				for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+				for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 					path := "use" + ext
 					src := tc.imports + `
 class Service {run() {}}

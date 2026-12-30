@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=File reachability survives a change of callee that breaks the declaration chain.
@@ -254,7 +256,7 @@ func TestCypherRecursionAndBudget(t *testing.T) {
 // +link=component://docs/backend/graph.md#直接关系如何形成
 func TestSymbolRelationEndpoints(t *testing.T) {
 	docs := []Document{{Path: "app.ts", Content: []byte("function run() { run(); run() }\nrun()")}}
-	g, _, err := Analyze(t.Context(), "recursive", docs, Options{Level: O2})
+	g, _, err := Analyze(t.Context(), "recursive", docs, Options{Level: analysis.O2})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
@@ -51,8 +52,8 @@ func diagnosticGroup(o *oracle.Snapshot, d cg.Diagnostic) string {
 }
 
 type evaluationDelta struct {
-	Diagnostics map[string]int                 `json:"diagnosticGroups"`
-	Levels      map[cg.AnalysisLevel]levelWork `json:"levels,omitempty"`
+	Diagnostics map[string]int               `json:"diagnosticGroups"`
+	Levels      map[analysis.Level]levelWork `json:"levels,omitempty"`
 }
 
 // Only compare after the baseline identity checks. Time and diagnostics are
@@ -67,7 +68,7 @@ func changes(base, current runReport) *evaluationDelta {
 	}
 	maps.DeleteFunc(delta.Diagnostics, func(_ string, n int) bool { return n == 0 })
 	if base.Projection != nil && current.Projection != nil {
-		delta.Levels = map[cg.AnalysisLevel]levelWork{}
+		delta.Levels = map[analysis.Level]levelWork{}
 		for level, now := range current.Projection.Levels {
 			if old, ok := base.Projection.Levels[level]; ok {
 				delta.Levels[level] = levelWork{Uses: now.Uses - old.Uses, FlowSteps: now.FlowSteps - old.FlowSteps, TypeSteps: now.TypeSteps - old.TypeSteps, StageMicros: now.StageMicros - old.StageMicros, Nodes: now.Nodes - old.Nodes, Relations: now.Relations - old.Relations}
@@ -98,7 +99,7 @@ func renderDiagnostics(b *strings.Builder, e *evaluation, delta *evaluationDelta
 	groups := map[string]int{}
 	maps.Copy(groups, e.DiagnosticGroups)
 	if delta != nil {
-		for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+		for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 			if c, ok := delta.Levels[level]; ok {
 				fmt.Fprintf(b, "%s change in work, flow %+d, type %+d, stages %+.2f ms.\n\n", level, c.FlowSteps, c.TypeSteps, float64(c.StageMicros)/1000)
 			}

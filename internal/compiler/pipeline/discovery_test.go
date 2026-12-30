@@ -6,13 +6,14 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/analysis/dependency"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=After preparation the shared passes can discover unbound external sites,
 // checked builtins and shadowed names without a language environment.
 // +link=component://docs/compiler/pipeline.md#依赖发现的输入
 func TestDiscoveryWithoutLanguageState(t *testing.T) {
-	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			c := startProgram(t, map[string]string{
 				"a.go":         "package p; func run(){ _ = ID(1); _ = len(values); missing.Send() }",
@@ -79,7 +80,7 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 			find("app.ts", ir.CallTargetUse, 2, pkg.OriginBuiltin)
 			item := find("app.ts", ir.NameUse, 3, pkg.OriginRepository)
 			var want ir.Role
-			if level == pkg.O2 {
+			if level == analysis.O2 {
 				want = ir.RoleRead
 			}
 			if len(item.Bindings) != 1 || item.Bindings[0].Roles != want || item.Bindings[0].Confidence != ir.Exact {
@@ -92,7 +93,7 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 // +case=Partial binding can leave Go names unclassified. Refine only
 // implicit roles, using the full target set to decide whether O1 defers.
 func TestDiscoveryTypeRoles(t *testing.T) {
-	for _, level := range []pkg.AnalysisLevel{pkg.O1, pkg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		f := ir.Facts{Path: "a.go", References: []ir.Reference{
 			{Name: "X"}, {Name: "X"}, {Name: "X", Kind: ir.CompositeKeyUse}, {Name: "X", Kind: ir.CompositeKeyUse},
 		}}
@@ -121,7 +122,7 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		}
 		uses := g.Uses[f.Path]
 		want := ir.RoleType
-		if level == pkg.O1 {
+		if level == analysis.O1 {
 			want = 0
 		}
 		if len(uses) != 4 || uses[0].Bindings[0].Roles != want || uses[2].Bindings[0].Roles != ir.RoleType || uses[3].Bindings[0].Roles != ir.RoleWrite {

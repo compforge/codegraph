@@ -13,6 +13,7 @@ import (
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 func writeCheckpoint(t *testing.T, snapshot string, docs []Document, opts Options) []byte {
@@ -62,7 +63,7 @@ func TestCheckpointSharedFlowBudget(t *testing.T) {
 		{Path: "run.go", Content: []byte("package p; func Work(){}; func Run(f func()){f()}; func Main(){Run(Work)}")},
 		{Path: "run.ts", Content: []byte("function work() {} const saved = work; saved()")},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := Options{Level: level}
 		s, err := Compile(ctx, "mixed", docs, opts)
 		if err != nil {
@@ -102,7 +103,7 @@ func TestCheckpointErrors(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	var out bytes.Buffer
-	if err := WriteSemanticCheckpoint(ctx, &out, "test", docs, Options{Level: O0}); err == nil || out.Len() != 0 {
+	if err := WriteSemanticCheckpoint(ctx, &out, "test", docs, Options{Level: analysis.O0}); err == nil || out.Len() != 0 {
 		t.Fatal("checkpoint accepted O0")
 	}
 	if err := WriteSemanticCheckpoint(cancelled, &out, "test", docs, Options{}); !errors.Is(err, context.Canceled) || out.Len() != 0 {
@@ -133,8 +134,8 @@ func TestCheckpointErrors(t *testing.T) {
 	}
 	h, g := decodeDiscovery(t, data)
 	for name, damage := range map[string]func(*checkpointHeader){
-		"level":        func(h *checkpointHeader) { h.Level = O0 },
-		"plan":         func(h *checkpointHeader) { h.Level = O1 },
+		"level":        func(h *checkpointHeader) { h.Level = analysis.O0 },
+		"plan":         func(h *checkpointHeader) { h.Level = analysis.O1 },
 		"zero budget":  func(h *checkpointHeader) { h.Limits.Relations = 0 },
 		"spent budget": func(h *checkpointHeader) { h.Limits.Entities = 1 },
 		"counts":       func(h *checkpointHeader) { h.Metadata.Input.Report.Analysis.FlowSteps = -1 },
@@ -179,7 +180,7 @@ func TestCheckpointRefinement(t *testing.T) {
 		{Path: "a.go", Content: []byte("package p\nfunc get() int { return Item{N:remote}.N }")},
 		{Path: "b.go", Content: []byte("package p\ntype Item struct{N int}\nvar remote int")},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		data := writeCheckpoint(t, "snapshot", docs, Options{Level: level})
 		_, g := decodeDiscovery(t, data)
 		if len(g.Uses["a.go"]) != 0 || len(g.Bindings) == 0 || len(g.Index.Occurrences) != 0 {
@@ -235,7 +236,7 @@ export function run(s:string) {
   return missing
 }`)},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := Options{Level: level, ResourceReferences: assetRules()}
 		data := writeCheckpoint(t, "before discovery", docs, opts)
 		h, g := decodeDiscovery(t, data)
@@ -303,7 +304,7 @@ func TestCheckpointBeforeCallResolution(t *testing.T) {
 		{Path: "caller.go", Content: []byte("package p; func Work(){}; func Main(){Run(Work)}")},
 		{Path: "api.go", Content: []byte("package p; func Run(f func()){f()}")},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		opts := Options{Level: level}
 		ctx := t.Context()
 		_, report, err := Analyze(ctx, "call", docs, opts)
@@ -362,7 +363,7 @@ export class C extends Base {}
 export class D extends Base {}`)},
 		{Path: "app/run.js", Content: []byte(run)},
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			ctx := t.Context()
 			opts := Options{Level: level}
@@ -434,11 +435,11 @@ func TestEngineExtensionLifetime(t *testing.T) {
 		}
 		return map[pkg.MemberSite]pkg.ReceiverType{sites[0]: {MemberOrigin: pkg.OriginExternal}}, nil
 	}
-	opts := Options{Level: O0, Components: []Component{{Root: ".", TypeScriptProvider: provider}}}
+	opts := Options{Level: analysis.O0, Components: []Component{{Root: ".", TypeScriptProvider: provider}}}
 	if _, _, err := Analyze(ctx, "structure", docs, opts); err != nil || batches != 0 {
 		t.Fatalf("O0 batches=%d error=%v", batches, err)
 	}
-	for _, level := range []AnalysisLevel{O1, O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		batches = 0
 		opts.Level = level
 		data := writeCheckpoint(t, "checked", docs, opts)

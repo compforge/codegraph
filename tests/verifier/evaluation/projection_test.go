@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/tests/verifier/oracle"
 )
 
@@ -19,20 +20,20 @@ type levelWork struct {
 	Relations   int   `json:"relations"`
 }
 
-func work(r cg.AnalysisReport) levelWork {
+func work(r analysis.GraphReport) levelWork {
 	return levelWork{StageMicros: (r.Analysis.Duration + r.Selection.Duration + r.Publication.Duration).Microseconds(), Uses: r.Analysis.Uses, TypeSteps: r.Analysis.TypeSteps, FlowSteps: r.Analysis.FlowSteps, Nodes: r.Nodes, Relations: r.Relations}
 }
 
 type projectionReport struct {
-	Assessments           map[cg.AnalysisLevel]assessment `json:"assessments"`
-	Levels                map[cg.AnalysisLevel]levelWork  `json:"levels"`
-	MatchedDocumentPairs  int                             `json:"matchedDocumentPairs"`
-	MatchedDirectoryPairs int                             `json:"matchedDirectoryPairs"`
-	MatchedRelations      int                             `json:"matchedRelations"`
-	FullNodes             int                             `json:"fullNodes"`
-	Nodes                 int                             `json:"nodes"`
-	Total                 int                             `json:"total"`
-	Retained              int                             `json:"retained"`
+	Assessments           map[analysis.Level]assessment `json:"assessments"`
+	Levels                map[analysis.Level]levelWork  `json:"levels"`
+	MatchedDocumentPairs  int                           `json:"matchedDocumentPairs"`
+	MatchedDirectoryPairs int                           `json:"matchedDirectoryPairs"`
+	MatchedRelations      int                           `json:"matchedRelations"`
+	FullNodes             int                           `json:"fullNodes"`
+	Nodes                 int                           `json:"nodes"`
+	Total                 int                           `json:"total"`
+	Retained              int                           `json:"retained"`
 }
 
 // Initializer ownership can move to an enclosing callable. Match the actual
@@ -159,13 +160,13 @@ func checkDependencyPairs(label string, want, got []dependencyEdge) error {
 	return nil
 }
 
-func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []cg.Facts) (*cg.Graph, cg.AnalysisReport, error) {
+func buildFacts(ctx context.Context, opts cg.Options, snapshot string, facts []cg.Facts) (*cg.Graph, analysis.GraphReport, error) {
 	b, err := cg.NewBatch(snapshot, opts)
 	if err != nil {
-		return nil, cg.AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	if err = b.Add(facts...); err != nil {
-		return nil, cg.AnalysisReport{}, err
+		return nil, analysis.GraphReport{}, err
 	}
 	return b.Analyze(ctx)
 }
@@ -177,13 +178,13 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 	want := crossFileRelations(a.Nodes, a.Relations)
 	// Score the graphs built for each level. Projection parity alone cannot
 	// identify a target missed by both builds.
-	opts.Level = cg.O0
+	opts.Level = analysis.O0
 	structure, structureReport, err := buildFacts(ctx, opts, snapshot, a.Facts)
 	if err != nil {
 		return nil, err
 	}
-	structureScore := assess(cg.O0, evaluate(o, observed{Nodes: structure.Nodes(), Report: structureReport}))
-	opts.Level = cg.O1
+	structureScore := assess(analysis.O0, evaluate(o, observed{Nodes: structure.Nodes(), Report: structureReport}))
+	opts.Level = analysis.O1
 	cross, report, err := buildFacts(ctx, opts, snapshot, a.Facts)
 	if err != nil {
 		return nil, err
@@ -216,7 +217,7 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 			documentPairs++
 		}
 	}
-	opts.Level = cg.O2
+	opts.Level = analysis.O2
 	opts.Admission = cg.AnalysisAdmission()
 	// Hold materials constant to isolate symbol publication from file exclusions.
 	opts.Admission.ParseTags = nil
@@ -240,11 +241,11 @@ func measureProjection(ctx context.Context, opts cg.Options, snapshot string, a 
 	}
 	selected := crossFileUses(admitted)
 	p := &projectionReport{
-		Assessments: map[cg.AnalysisLevel]assessment{
-			cg.O0: structureScore,
-			cg.O1: assess(cg.O1, evaluate(o, crossGraph)),
+		Assessments: map[analysis.Level]assessment{
+			analysis.O0: structureScore,
+			analysis.O1: assess(analysis.O1, evaluate(o, crossGraph)),
 		},
-		Levels:                map[cg.AnalysisLevel]levelWork{cg.O0: work(structureReport), a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
+		Levels:                map[analysis.Level]levelWork{analysis.O0: work(structureReport), a.Report.Analysis.Level: work(a.Report), report.Analysis.Level: work(report)},
 		MatchedDocumentPairs:  documentPairs,
 		MatchedDirectoryPairs: len(edges) - documentPairs,
 		MatchedRelations:      len(want),
@@ -277,7 +278,7 @@ export function render(){ const row=load(); const text=row.label; return text }`
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Levels[cg.O2].Nodes != p.FullNodes || p.Levels[cg.O1].Nodes == 0 || p.MatchedDocumentPairs != 1 || p.MatchedDirectoryPairs != 1 || p.MatchedRelations != 2 || p.Total != 2 || p.Retained != p.Total || p.Nodes >= p.FullNodes {
+	if p.Levels[analysis.O2].Nodes != p.FullNodes || p.Levels[analysis.O1].Nodes == 0 || p.MatchedDocumentPairs != 1 || p.MatchedDirectoryPairs != 1 || p.MatchedRelations != 2 || p.Total != 2 || p.Retained != p.Total || p.Nodes >= p.FullNodes {
 		t.Fatalf("projection: %+v", p)
 	}
 }

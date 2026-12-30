@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // +case=Two instances share source declarations but produce distinct member targets.
@@ -36,7 +37,7 @@ export function run() {
  nested.current.current.save()
  right.get().save()
 }`
-	for _, level := range []cg.AnalysisLevel{cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		docs := []cg.Document{
 			{Path: "lib/box.ts", Content: []byte(lib)},
 			{Path: "api/index.ts", Content: []byte(api)},

@@ -94,16 +94,14 @@ func (s *Session) Stream(ctx context.Context, req analysis.Request, publish func
 	if s.source == nil {
 		return nil, failed, errors.New("analysis session released")
 	}
-	if req.InitialBatchSize < 0 {
-		return nil, failed, errors.New("initial batch size must not be negative")
-	}
 	config := s.config
-	if req.Level != "" {
-		if err := validateLevel(req.Level); err != nil {
-			return nil, failed, err
-		}
-		config.opts.Level = req.Level
+	if req.Level == "" {
+		req.Level = config.opts.Level
 	}
+	if err := req.Validate(); err != nil {
+		return nil, failed, err
+	}
+	config.opts.Level = req.Level
 	b, err := config.newBatch()
 	if err != nil {
 		return nil, failed, err

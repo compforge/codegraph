@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 // Compare compilation and publication over one set of detached facts.
@@ -54,31 +55,31 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 		facts = append(facts, f)
 	}
 	opts.Imports = workspaceResolution(entries, facts)
-	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+	for _, level := range []analysis.Level{analysis.O0, analysis.O1, analysis.O2} {
 		b.Run(string(level), func(b *testing.B) {
 			config := opts
 			config.Level = level
 			b.ReportAllocs()
-			var analysis int64
+			var analysisNS int64
 			for b.Loop() {
 				_, r, err := buildFacts(ctx, config, repo.Commit, facts)
 				if err != nil {
 					b.Fatal(err)
 				}
-				analysis += r.Analysis.Duration.Nanoseconds()
+				analysisNS += r.Analysis.Duration.Nanoseconds()
 			}
-			b.ReportMetric(float64(analysis)/float64(b.N), "analysis-ns/op")
+			b.ReportMetric(float64(analysisNS)/float64(b.N), "analysis-ns/op")
 		})
 	}
 	b.Run("SupplementO1", func(b *testing.B) {
 		config := opts
-		config.Level = cg.O1
+		config.Level = analysis.O1
 		last := len(facts) - 1
 		if last < 1 {
 			b.Fatal("supplement needs an initial document and an addition")
 		}
 		b.ReportAllocs()
-		var analysis int64
+		var analysisNS int64
 		for b.Loop() {
 			b.StopTimer()
 			builder, err := cg.NewBatch(repo.Commit, config)
@@ -99,8 +100,8 @@ func BenchmarkAnalysisLevels(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			analysis += r.Analysis.Duration.Nanoseconds()
+			analysisNS += r.Analysis.Duration.Nanoseconds()
 		}
-		b.ReportMetric(float64(analysis)/float64(b.N), "analysis-ns/op")
+		b.ReportMetric(float64(analysisNS)/float64(b.N), "analysis-ns/op")
 	})
 }
