@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 // UseSite identifies one source occurrence in its document by the original
@@ -40,10 +41,12 @@ func (u UseSite) Syntax(f Facts) (string, string, Span) {
 // Use keeps the whole candidate set together, including an empty set for
 // unresolved syntax. A callee token and the enclosing call have distinct sites.
 type Use struct {
+	graph.ElementState
 	pkg.Resolution
 	UseSite
-	Bindings []UseBinding
-	GapID    int // One-based index into Graph.Gaps, zero when this use emitted no gap.
+	Bindings      []UseBinding
+	CrossDocument bool // At least one candidate belongs to another document.
+	GapID         int  // One-based index into Graph.Gaps, zero when this use emitted no gap.
 }
 
 // +spec=A diagnostic belongs to the use that emitted it, even when several uses share a span.
@@ -77,7 +80,7 @@ func (x *Index) repositoryStatus(bindings []UseBinding) pkg.ResolutionStatus {
 // navigation filtering. Mixed sites count once if any target crosses files.
 func (g *Result) ResolutionCounts() []pkg.ResolutionCount {
 	counts := map[pkg.Resolution]pkg.ResolutionCount{}
-	for path, uses := range g.Uses {
+	for _, uses := range g.Uses {
 		for _, u := range uses {
 			// Structural clauses are budgeted separately from resolution statistics.
 			if u.IsHeritage() {
@@ -86,7 +89,7 @@ func (g *Result) ResolutionCounts() []pkg.ResolutionCount {
 			c := counts[u.Resolution]
 			c.Resolution = u.Resolution
 			c.Count++
-			if u.crossesDocument(path) {
+			if u.CrossDocument {
 				c.CrossDocument++
 			}
 			counts[u.Resolution] = c

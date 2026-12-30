@@ -919,12 +919,19 @@ func TestUseRefinementPasses(t *testing.T) {
 					t.Fatal(u)
 				}
 				b := u.Bindings[0]
+				remote := b.Target.Path == "b.go"
 				var want ir.Role
-				if phase.name == "dependency refinement" && (level == analysis.O2 || b.Target.Path == "b.go") {
+				wantLevel := level
+				if phase.name == "dependency discovery" {
+					wantLevel = analysis.O1
+					if remote {
+						wantLevel = analysis.O0
+					}
+				} else if level == analysis.O2 || remote {
 					want = ir.RoleRead
 				}
-				if b.Roles != want || len(c.Index.Occurrences) != 0 {
-					t.Fatal(level, phase.name, u)
+				if u.Level != wantLevel || u.CrossDocument != remote || b.Roles != want || len(c.Index.Occurrences) != 0 {
+					t.Fatalf("%s %s: got %+v, want level %s role %d", level, phase.name, u, wantLevel, want)
 				}
 			}
 		}

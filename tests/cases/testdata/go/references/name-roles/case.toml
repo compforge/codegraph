@@ -1,0 +1,18 @@
+description = "Read one name in the same document and another in a sibling document"
+diagnostics = []
+
+[[relations]]
+source = "sum.go#Sum"
+kind = "reads"
+expression = "local"
+targets = ["sum.go#local"]
+
+[[relations]]
+source = "sum.go#Sum"
+kind = "reads"
+expression = "remote"
+targets = ["value.go#remote"]
+
+[[documents]]
+source = "sum.go"
+target = "value.go"

@@ -36,7 +36,7 @@ func Finalize(ctx context.Context, g *ir.Graph) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := recordUse(g.Index, f, u, g.Plan.Navigation(path, u), out); err != nil {
+			if err := recordUse(g.Index, f, u, g.Plan.Navigation(u), out); err != nil {
 				return err
 			}
 		}
@@ -71,7 +71,7 @@ func prepareOutput(ctx context.Context, g *ir.Graph) (map[string][]ir.Occurrence
 				edges += max(1, bits.OnesCount16(uint16(b.Roles)))
 				roles |= b.Roles
 			}
-			if !g.Plan.Navigation(path, u) {
+			if !g.Plan.Navigation(u) {
 				continue
 			}
 			if len(u.Bindings) == 0 {

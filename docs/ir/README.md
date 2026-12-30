@@ -129,6 +129,26 @@ O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复
 [验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
 `Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
 
+### 使用位置完整性
+
+[Use](../../internal/ir/use_completeness.go) 表示一次源码使用。`AddUse` 在候选集确定后记录 `CrossDocument`，
+供角色细化、导航选择和解析统计共用。每份绑定有自己的 `Roles`。目标已知、角色尚未确定时，可以先证明 `uses` 关系。
+
+以 [Go 示例](../../tests/cases/testdata/go/references/name-roles/) 的 `return local + remote` 为例。
+`local` 和函数在同一个文件，`remote` 声明在相邻文件。两者都已完成名称绑定。
+
+| 普通名称 | 最早需要角色的级别 | 刚发现依赖时的完成度 | O1 细化后 | O2 细化后 |
+|---|---|---|---|---|
+| `local` | O2 | O1 | `uses` | `reads` |
+| `remote` | O1 | O0 | `reads` | `reads` |
+
+当请求覆盖所需级别时，只要有一个绑定缺少角色，就产生 `missing_role`。同一位置只要有一个目标跨文件，
+所有候选都需要在 O1 细化。已确定的读、写和类型角色保留各自的证据。闭包捕获单独检查，即使 O1 可以推迟普通名称的读取细化。
+[阶段测试](../../internal/compiler/pipeline/passes_test.go)核对细化前后的完成度。
+
+没有仓内绑定时，静态目标未解析产生 `missing_target`，当前不支持的形式产生 `missing_evidence`。
+已确认的外部、内建和动态边界无需补充仓内角色。这些完整性检查用于选择分析工作，不会额外生成用户诊断。
+
 ### 直接类型别名完整性
 
 `type Item = Entry` 需要回答一个问题，右侧的 `Entry` 指向哪里？[别名节点](../../internal/ir/type_aliases.go)

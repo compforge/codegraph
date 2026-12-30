@@ -26,7 +26,7 @@ func TestArtifactIdentity(t *testing.T) {
 		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
 		f.Calls = append(f.Calls, Call{Name: code})
 		g.RecordUseGap(&u, Gap{Path: path, Code: code})
-		g.Uses[path] = append(g.Uses[path], u)
+		g.AddUse(path, u)
 	}
 	g.Index.Files[path] = f
 	want, err := g.View(t.Context())
@@ -56,6 +56,8 @@ func TestArtifactIdentity(t *testing.T) {
 func TestArtifactInvalidReferences(t *testing.T) {
 	for name, damage := range map[string]func(*graphRecord){
 		"path":          func(d *graphRecord) { d.Files[0].Path = "/bad" },
+		"use level":     func(d *graphRecord) { d.Files[0].Uses[0].Level = "O3" },
+		"use boundary":  func(d *graphRecord) { d.Files[0].Uses[0].CrossDocument = true },
 		"node level":    func(d *graphRecord) { d.Nodes[0].Level = "O3" },
 		"edge level":    func(d *graphRecord) { d.Edges[0].Level = "O3" },
 		"module status": func(d *graphRecord) { d.Files[0].Imports = []moduleResolution{{Status: 99}} },

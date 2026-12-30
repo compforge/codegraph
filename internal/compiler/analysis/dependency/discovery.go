@@ -46,7 +46,7 @@ func DiscoverUses(ctx context.Context, g *ir.Graph) error {
 					ImportFailure: importFailure(direct, reason),
 				})
 			}
-			g.Uses[path] = append(g.Uses[path], u)
+			g.AddUse(path, u)
 		}
 		// The durable uses now own the targets and any invocation diagnostic.
 		delete(g.Calls, path)
@@ -94,13 +94,6 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		if len(b.Targets) > 0 && len(u.Bindings) == 0 {
 			return // The call already accounts for all callee targets.
 		}
-		if roles == 0 && inputs.Rules.TypeOnlyDeclarations && (u.Form == ir.NameUse || u.Form == ir.CompositeKeyUse) && !g.Plan.DeferName(f.Path, u) {
-			for j := range u.Bindings {
-				if g.Index.Nodes[u.Bindings[j].Target].IsType() {
-					u.Bindings[j].Roles = ir.RoleType
-				}
-			}
-		}
 	}
 	origin := site.Origin()
 	status, code := pkg.StatusUnresolved, "unresolved_reference"
@@ -116,7 +109,16 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 			ImportFailure: importFailure(direct, b.Reason),
 		})
 	}
-	g.Uses[f.Path] = append(g.Uses[f.Path], u)
+	use := g.AddUse(f.Path, u)
+	if inputs.Rules.TypeOnlyDeclarations && (use.Form == ir.NameUse || use.Form == ir.CompositeKeyUse) && g.Plan.NeedsRole(use) {
+		for i := range use.Bindings {
+			b := &use.Bindings[i]
+			if b.Roles == 0 && g.Index.Nodes[b.Target].IsType() {
+				b.Roles = ir.RoleType
+			}
+		}
+		g.EvaluateUse(use)
+	}
 }
 
 // +spec=Propagate an import failure only along a unique direct source binding.

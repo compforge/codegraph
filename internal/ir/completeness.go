@@ -11,6 +11,7 @@ const (
 	AmbiguousTarget graph.GapKind = "ambiguous_target"
 	MissingModule   graph.GapKind = "missing_module"
 	MissingBinding  graph.GapKind = "missing_binding"
+	MissingRole     graph.GapKind = "missing_role"
 	MissingTarget   graph.GapKind = "missing_target"
 	MissingEvidence graph.GapKind = "missing_evidence"
 	UncheckedTarget graph.GapKind = "unchecked_target"

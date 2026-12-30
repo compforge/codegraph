@@ -11,14 +11,15 @@ import (
 // +link=component://docs/compiler/README.md#依赖发现与细化
 func RefineUses(ctx context.Context, g *ir.Graph) error {
 	for _, path := range g.Scope.Names {
-		for _, u := range g.Uses[path] {
+		for j := range g.Uses[path] {
+			u := &g.Uses[path][j]
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			deferName := g.Plan.DeferName(path, u)
+			needsRole := g.Plan.NeedsRole(u)
 			for i := range u.Bindings {
 				b := &u.Bindings[i]
-				if b.Roles == 0 && !deferName {
+				if b.Roles == 0 && needsRole {
 					switch u.Form {
 					case ir.NameUse, ir.CompositeKeyUse:
 						b.Roles = ir.RoleRead
@@ -38,6 +39,9 @@ func RefineUses(ctx context.Context, g *ir.Graph) error {
 					}
 					b.Roles |= ir.RoleCapture
 				}
+			}
+			if needsRole {
+				g.EvaluateUse(u)
 			}
 		}
 	}

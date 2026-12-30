@@ -50,7 +50,7 @@ func BindHeritage(ctx context.Context, g *ir.Graph, paths []string, limit int, l
 					g.RecordUseGap(&u, ir.Gap{Resolution: u.Resolution, Path: path, Code: "unresolved_type_relation", Reference: h.Name, Relation: h.Kind, Span: h.Span})
 				}
 			}
-			g.Uses[path] = append(g.Uses[path], u)
+			g.AddUse(path, u)
 		}
 	}
 	return nil
