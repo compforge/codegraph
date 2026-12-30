@@ -233,7 +233,7 @@ func (e *evaluator) indexDocument(ctx context.Context, name string) (ir.Facts, e
 		return ir.Facts{}, err
 	}
 	if extracted && e.schedule.Selected(name) {
-		b.opts.ExtractionCache.put(e.session.seen[name], f)
+		f = b.opts.ExtractionCache.intern(e.session.seen[name], f)
 	}
 	return f, nil
 }

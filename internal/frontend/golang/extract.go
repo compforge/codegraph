@@ -43,10 +43,13 @@ func extractGo(f *Facts, file *ast.File, fset *token.FileSet) {
 				return true
 			}
 			calls = append(calls, n)
-			f.Calls = append(f.Calls, b.call(n))
 		}
 		return true
 	})
+	f.Calls = make([]Call, len(calls))
+	for i, n := range calls {
+		f.Calls[i] = b.call(n)
+	}
 	syntax.AssignDeclarationParents(f.Declarations, f.Language)
 	for i := range f.Declarations {
 		d := &f.Declarations[i]

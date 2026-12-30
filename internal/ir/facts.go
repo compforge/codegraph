@@ -144,14 +144,14 @@ type TypeRelation struct {
 // Callable is a lexical imported identity or an unshadowed global.
 type Callable struct{ Module, Name string }
 
-// Invocation keeps detached argument syntax and lexical identity, not API effects.
+// Invocation adds argument syntax and lexical identity to a call.
+// Tagged templates have a Call but no Invocation, so the two slices need not align.
 type Invocation struct {
-	Name, Receiver string
-	Target         *Callable
-	Constructor    bool
-	Arguments      []Argument
-	Span
-	Owner int
+	Ordinal     int // index in Facts.Calls
+	Owner       int
+	Target      *Callable
+	Constructor bool
+	Arguments   []Argument
 }
 
 type Argument struct {

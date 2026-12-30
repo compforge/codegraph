@@ -22,7 +22,7 @@ func (r *flowReader) snapshotArgument(out []ir.FlowAction, n *ast.Node) []ir.Flo
 	decl := r.binding(arg)
 	v := r.f.Values
 	at := r.span(arg)
-	root := r.origins[at].Root
+	root := v.Origins[at].Root
 	obj, ok := v.Literals[root]
 	if !ok || obj.Shape != nil || len(obj.Fields) != 1 || len(r.written[root]) == 0 || !contains(r.body, root) || v.Reassigned[decl] || r.syntax.annotated[decl] {
 		return out

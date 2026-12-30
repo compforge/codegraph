@@ -20,7 +20,6 @@ type flowReader struct {
 	returnCount         int
 	hasCleanup          bool
 	*Dialect
-	origins    map[Span]ir.ObjectOrigin
 	parameters map[Span]bool
 	keys       map[string]bool
 	body       Span
@@ -46,7 +45,7 @@ func (d *Dialect) projectFlow() {
 	syntax := &valueSyntax{language: d.f.Language, captures: map[Span]bool{}, annotated: map[Span]bool{}}
 	syntax.nullish, syntax.optional = map[Span]bool{}, map[Span]bool{}
 	v.Syntax = syntax
-	r := flowReader{Dialect: d, origins: v.Origins, syntax: syntax, written: map[Span][]string{},
+	r := flowReader{Dialect: d, syntax: syntax, written: map[Span][]string{},
 		parameters: map[Span]bool{}, keys: map[string]bool{}, passed: map[Span]bool{},
 		slots: map[ir.FlowVariable]Span{}, body: d.span(d.file.AsNode())}
 	r.arrays = map[Span]*arrayHistory{}
@@ -137,7 +136,7 @@ func (r *flowReader) function(n *ast.Node) []ir.FlowAction {
 			if p.Type() != nil {
 				r.syntax.annotated[entry] = true
 			}
-			r.origins[entry] = ir.ObjectOrigin{Root: entry}
+			r.f.Values.Origins[entry] = ir.ObjectOrigin{Root: entry}
 			r.parameters[entry] = true
 			body.Actions = r.access(body.Actions, p.Name(), ir.StoreName)
 		}
@@ -224,7 +223,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	switch n.Kind {
 	case ast.KindThisKeyword:
 		if r.instance != nil {
-			r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.instance.owner}
+			v.Origins[r.span(n)] = ir.ObjectOrigin{Root: r.instance.owner}
 		}
 		return out
 	case ast.KindIfStatement:
@@ -300,9 +299,10 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 				out = r.actions(out, b.Right)
 				r.write(r.span(left), r.span(b.Right))
 				if site := r.binding(left); site.End != 0 && contains(r.body, site) {
-					delete(r.origins, site)
 					if directStatement(n) && !r.repeated && !v.CapturedWrites[site] {
-						r.origins[site] = r.origins[r.span(b.Right)]
+						v.CopyOrigin(site, r.span(b.Right))
+					} else {
+						delete(v.Origins, site)
 					}
 				}
 				return r.access(out, left, ir.StoreName)
@@ -374,9 +374,9 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 				r.recordArray(at, n, x)
 				r.write(at, input)
 				if !v.Reassigned[at] || !v.CapturedWrites[at] && v.Values[input].Op == ir.ObjectValue {
-					r.origins[at] = r.origins[input]
-					if r.passed[at] && r.origins[input].Root.End != 0 {
-						r.passed[r.origins[input].Root] = true
+					v.CopyOrigin(at, input)
+					if r.passed[at] && v.Origins[input].Root.End != 0 {
+						r.passed[v.Origins[input].Root] = true
 					}
 				}
 				if ast.IsVarConst(n) {
@@ -414,8 +414,8 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 		if r.cleanupBindings[site] && r.syntax.annotated[site] {
 			r.cleanupCheck(n, site)
 		}
-		if !v.Reassigned[site] || !r.repeated && contains(r.body, site) && v.Values[r.origins[site].Root].Op == ir.ObjectValue {
-			r.origins[r.span(n)] = r.origins[site]
+		if !v.Reassigned[site] || !r.repeated && contains(r.body, site) && v.Values[v.Origins[site].Root].Op == ir.ObjectValue {
+			v.CopyOrigin(r.span(n), site)
 		}
 		v.Values[r.span(n)] = ir.ValueExpr{Op: ir.ValueName, Name: n.Text(), LocalScalar: r.localScalar(n, site)}
 		return r.access(out, n, ir.LoadName)
@@ -432,10 +432,10 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 		}
 		fresh := func(x *ast.Node) bool {
 			x = ast.SkipParentheses(x)
-			return ast.IsObjectLiteralExpression(x) || ast.IsConditionalExpression(x) && r.origins[r.span(x)].Root.End != 0
+			return ast.IsObjectLiteralExpression(x) || ast.IsConditionalExpression(x) && v.Origins[r.span(x)].Root.End != 0
 		}
 		if fresh(c.WhenTrue) && fresh(c.WhenFalse) {
-			r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
+			v.Origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
 		}
 		return append(out, branch)
 	case ast.KindNewExpression:
@@ -445,7 +445,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 			}
 			r.syntax.constructors[r.span(n)] = true
 		}
-		r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
+		v.Origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
 	case ast.KindObjectLiteralExpression:
 		return r.literal(out, n)
 	case ast.KindPropertyAccessExpression, ast.KindElementAccessExpression:
@@ -458,7 +458,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	default:
 		if ast.IsOuterExpression(n, ast.OEKParentheses|ast.OEKAssertions) {
 			out = r.actions(out, n.Expression())
-			r.origins[r.span(n)] = r.origins[r.span(n.Expression())]
+			v.CopyOrigin(r.span(n), r.span(n.Expression()))
 			v.Values[r.span(n)] = ir.ValueExpr{Op: ir.AliasValue, Input: r.span(n.Expression())}
 			return out
 		}
@@ -468,7 +468,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 		// A result assigned directly to a local can receive later stores,
 		// including through an alias that erases the checker's static type.
 		if ast.IsVariableDeclaration(n.Parent) && n.Parent.Initializer() == n && !ast.IsOptionalChain(n) && (len(n.Arguments()) == 0 && ast.IsIdentifier(n.Expression()) || ast.IsAccessExpression(n.Expression())) {
-			r.origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
+			v.Origins[r.span(n)] = ir.ObjectOrigin{Root: r.span(n)}
 		}
 		out = r.arrayCall(out, n)
 		r.callbackInputs(n)
@@ -478,7 +478,7 @@ func (r *flowReader) actions(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 		r.evaluated(r.span(n), ir.Evaluation{Direct: direct, Forwarder: direct && r.forwarder(n)})
 		if len(n.Arguments()) >= 2 && ast.IsIdentifier(n.Expression()) {
 			for _, arg := range n.Arguments() {
-				if root := r.origins[r.span(arg)].Root; root.End != 0 && r.passed[root] {
+				if root := v.Origins[r.span(arg)].Root; root.End != 0 && r.passed[root] {
 					r.syntax.calls = append(r.syntax.calls, r.span(n))
 					if ast.IsOptionalChain(n) {
 						r.syntax.optional[r.span(n)] = true

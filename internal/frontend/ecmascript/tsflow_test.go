@@ -124,3 +124,34 @@ func TestReceiverAnalysisLifetime(t *testing.T) {
 		}
 	}
 }
+
+// +case=An untracked reassignment clears a known root. A read without a
+// known root can still identify the member whose value was copied.
+func TestSparseObjectOrigins(t *testing.T) {
+	const src = "function run(input: object) { const alias = (input); let value = {}; value = unknown; return [alias, value] }"
+	f, err := Extract(t.Context(), Facts{Path: "origin.ts", Language: "typescript", Source: []byte(src)}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for site, o := range f.Values.Origins {
+		if o == (ir.ObjectOrigin{}) {
+			t.Fatalf("empty origin at %v", site)
+		}
+	}
+	site := func(name string) Span {
+		start := strings.Index(src, name)
+		return Span{Start: start, End: start + len(name)}
+	}
+	if f.Values.Origins[site("alias")].Root != site("input") {
+		t.Fatal("lost parameter origin")
+	}
+	if _, ok := f.Values.Origins[site("value")]; ok {
+		t.Fatal("stale origin after reassignment")
+	}
+	read := ir.ObjectOrigin{Read: site("alias")}
+	f.Values.Origins[site("alias")] = read
+	f.Values.CopyOrigin(site("value"), site("alias"))
+	if f.Values.Origins[site("value")] != read {
+		t.Fatal("lost member read")
+	}
+}

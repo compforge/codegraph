@@ -63,21 +63,22 @@ func applyResourceRules(ctx context.Context, files map[string]ir.Facts, rules []
 			return nil, err
 		}
 		f.ResourceReferences = nil
-		for _, call := range f.Invocations {
+		for _, inv := range f.Invocations {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if call.Target == nil {
+			if inv.Target == nil {
 				continue
 			}
-			key := resourceRuleKey{Callable{Module: call.Target.Module, Name: call.Target.Name}, call.Constructor}
+			key := resourceRuleKey{Callable{Module: inv.Target.Module, Name: inv.Target.Name}, inv.Constructor}
 			rule, ok := matched[key]
 			if !ok {
 				continue
 			}
-			ref := ir.ResourceReference{Name: call.Name, Receiver: call.Receiver, Span: call.Span, Owner: call.Owner, Basis: rule.Basis}
+			call := &f.Calls[inv.Ordinal]
+			ref := ir.ResourceReference{Name: call.Name, Receiver: call.Receiver, Span: call.Span, Owner: inv.Owner, Basis: rule.Basis}
 			positionsKnown := true
-			for i, arg := range call.Arguments {
+			for i, arg := range inv.Arguments {
 				if i > max(rule.PathArgument, rule.BaseArgument) {
 					break
 				}
@@ -86,10 +87,10 @@ func applyResourceRules(ctx context.Context, files map[string]ir.Facts, rules []
 					break
 				}
 			}
-			if rule.PathArgument < len(call.Arguments) {
-				arg := call.Arguments[rule.PathArgument]
+			if rule.PathArgument < len(inv.Arguments) {
+				arg := inv.Arguments[rule.PathArgument]
 				ref.Expression = arg.Text
-				if positionsKnown && arg.Literal != nil && rule.BaseArgument < len(call.Arguments) && call.Arguments[rule.BaseArgument].ModuleURL {
+				if positionsKnown && arg.Literal != nil && rule.BaseArgument < len(inv.Arguments) && inv.Arguments[rule.BaseArgument].ModuleURL {
 					ref.Path = moduleRelativeResource(name, *arg.Literal)
 				}
 			}

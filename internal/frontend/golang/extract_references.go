@@ -18,8 +18,22 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 	members := map[*ast.Ident][]*GoType{}
 	selectors := map[*ast.Ident]bool{}
 	aliasTargets := map[*ast.Ident]bool{}
+	var ids []*ast.Ident
+	reference := func(id *ast.Ident) Reference {
+		span := assignments.at(id)
+		return Reference{Kind: roles[id], AliasTarget: aliasTargets[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.Ident:
+			if excluded[n] || n.Name == "_" || n.Obj != nil && n.Obj.Pos() == n.Pos() {
+				return true
+			}
+			if n.Obj == nil && keys[n] == nil && !selectors[n] && types.Universe.Lookup(n.Name) != nil {
+				f.Predeclared = append(f.Predeclared, reference(n))
+			} else {
+				ids = append(ids, n)
+			}
 		case *ast.TypeSpec:
 			if n.Assign.IsValid() {
 				switch rhs := ast.Unparen(n.Type).(type) {
@@ -68,17 +82,9 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 		}
 		return true
 	})
-	ast.Inspect(file, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok || excluded[id] || id.Name == "_" || id.Obj != nil && id.Obj.Pos() == id.Pos() {
-			return true
-		}
-		span := Span{Start: fset.Position(id.Pos()).Offset, End: fset.Position(id.End()).Offset}
-		ref := Reference{Kind: roles[id], AliasTarget: aliasTargets[id], Name: id.Name, Receiver: receivers[id], Extension: usageHints{Key: keys[id]}, Span: span, Owner: syntax.ReferenceOwner(f, span)}
-		if types.Universe.Lookup(id.Name) != nil && id.Obj == nil && keys[id] == nil && !selectors[id] {
-			f.Predeclared = append(f.Predeclared, ref)
-			return true
-		}
+	f.References = make([]Reference, len(ids))
+	for idx, id := range ids {
+		ref := reference(id)
 		if keys[id] != nil {
 			ref.Kind = ir.CompositeKeyUse
 		}
@@ -111,11 +117,10 @@ func extractGoReferences(f *Facts, file *ast.File, fset *token.FileSet, assignme
 					break
 				}
 			}
-			f.RecordLocal(span, target)
+			f.RecordLocal(ref.Span, target)
 		}
-		f.References = append(f.References, ref)
-		return true
-	})
+		f.References[idx] = ref
+	}
 	return members
 }
 

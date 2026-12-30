@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -370,6 +371,31 @@ func TestSharedExtractionCacheRebindsEachSnapshot(t *testing.T) {
 	fresh := build("after", after, nil)
 	if !reflect.DeepEqual(current.Result().Nodes(), fresh.Result().Nodes()) || !reflect.DeepEqual(current.Result().Relations(), fresh.Result().Relations()) || !reflect.DeepEqual(semanticReport(current.Report()), semanticReport(fresh.Report())) {
 		t.Fatal("cached graph differs from fresh snapshot construction")
+	}
+}
+
+// +case=The first batch and later cache hits use one declaration table.
+// A rejected version keeps the caller's original storage.
+// +link=component://docs/resource.md#单文档事实的存储
+func TestExtractionCacheDeclarationStorage(t *testing.T) {
+	cache := extractionCache(t, 1, 1024)
+	key := MaterialKey{Path: "a.ts"}
+	decls := make([]ir.Declaration, 2, 8)
+	decls[0].Name, decls[1].Name = "first", "second"
+	input := ir.Facts{Path: key.Path, Declarations: decls}
+	first := cache.intern(key, input)
+	hit, ok := cache.get(key)
+	if !ok || !reflect.DeepEqual(first.Declarations, decls) || cap(first.Declarations) >= cap(decls) || &first.Declarations[0] != &hit.Declarations[0] {
+		t.Fatalf("unexpected retained declarations: len=%d cap=%d", len(first.Declarations), cap(first.Declarations))
+	}
+	again := cache.intern(key, input)
+	if &again.Declarations[0] != &first.Declarations[0] {
+		t.Fatal("duplicate admission retained another declaration table")
+	}
+	input.Path = "b.ts"
+	rejected := cache.intern(MaterialKey{Path: input.Path}, input)
+	if &rejected.Declarations[0] != &decls[0] {
+		t.Fatal("uncached declarations copied")
 	}
 }
 

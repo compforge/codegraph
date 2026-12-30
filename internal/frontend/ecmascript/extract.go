@@ -20,29 +20,58 @@ func (d *Dialect) text(n *ast.Node) string {
 	return d.file.Text()[s.Start:s.End]
 }
 
+type useSite struct {
+	node  *ast.Node
+	owner int
+}
+
+type syntaxVisitor struct {
+	*Dialect
+	references, calls []useSite
+	invocations       int
+}
+
+// Bind each use to its enclosing declaration during the syntax walk.
+// Lower the collected sites in source order into final-sized IR tables.
+func (d *Dialect) collectSyntax() {
+	v := syntaxVisitor{Dialect: d, references: make([]useSite, 0, d.file.IdentifierCount)}
+	v.visit(d.file.AsNode(), 0, -1)
+	d.f.References = make([]ir.Reference, 0, len(v.references))
+	for _, site := range v.references {
+		d.reference(site.node, site.owner)
+	}
+	d.f.Calls = make([]ir.Call, 0, len(v.calls))
+	d.f.Invocations = make([]ir.Invocation, 0, v.invocations)
+	for _, site := range v.calls {
+		d.call(site.node, site.owner)
+	}
+}
+
 // +spec=All declaration and use locations come from the SDK tree for the admitted document.
 // +link=component://docs/frontend/README.md
-func (d *Dialect) visit(n *ast.Node, scope, owner int) {
+func (d *syntaxVisitor) visit(n *ast.Node, scope, owner int) {
 	switch n.Kind {
 	case ast.KindImportDeclaration, ast.KindImportEqualsDeclaration, ast.KindExportDeclaration:
 		return
 	case ast.KindIdentifier, ast.KindPrivateIdentifier:
-		d.reference(n, owner)
+		if isReference(n) {
+			d.references = append(d.references, useSite{n, owner})
+		}
 		return
 	case ast.KindCallExpression, ast.KindNewExpression, ast.KindTaggedTemplateExpression:
-		d.call(n, owner)
+		if ast.SkipParentheses(ast.GetInvokedExpression(n)).Kind != ast.KindImportKeyword {
+			d.calls = append(d.calls, useSite{n, owner})
+			if !ast.IsTaggedTemplateExpression(n) {
+				d.invocations++
+			}
+		}
 	case ast.KindFunctionExpression, ast.KindArrowFunction:
 		owner = d.functionExpression(n, owner)
 	case ast.KindObjectLiteralExpression:
 		d.objectLiteral(n)
 	case ast.KindBindingElement, ast.KindElementAccessExpression:
-		if recv, key := tsprogram.MemberOperand(n); recv != nil {
-			at, kind := d.span(key), ir.NameUse
-			if ast.IsElementAccessExpression(n) && ast.IsAssignmentTarget(n) {
-				kind = pkg.Writes
-			}
-			d.f.References = append(d.f.References, ir.Reference{Owner: owner, Span: at, Name: key.Text(), Kind: kind, Member: true, Receiver: d.text(recv), ComputedReceiver: true})
-			d.f.MemberReceivers[at] = d.span(recv)
+		if recv, _ := tsprogram.MemberOperand(n); recv != nil {
+			d.references = append(d.references, useSite{n, owner})
 		}
 		owner = d.declaration(n, scope, owner)
 	case ast.KindHeritageClause:
@@ -434,22 +463,34 @@ func directAliasTarget(n *ast.Node) bool {
 	return ast.IsTypeAliasDeclaration(t.Parent) && t.Parent.Type() == t
 }
 
-func (d *Dialect) reference(n *ast.Node, owner int) {
+func isReference(n *ast.Node) bool {
 	p := n.Parent
 	// +spec=Meta-property names and labels do not refer to lexical values.
 	// +link=component://docs/frontend/typescript.md#sdk-与语法节点
 	if ast.IsMetaProperty(p) || ast.IsLabelName(n) {
-		return
+		return false
 	}
 	if ast.IsTypeReferenceNode(p) && p.Parent != nil && ast.IsConstAssertion(p.Parent) {
-		return
+		return false
 	}
 	if ast.IsBindingElement(p) && p.AsBindingElement().PropertyName == n {
+		return false
+	}
+	return !ast.IsDeclarationNameOrImportPropertyName(n) || ast.IsShorthandPropertyAssignment(p)
+}
+
+func (d *Dialect) reference(n *ast.Node, owner int) {
+	if ast.IsBindingElement(n) || ast.IsElementAccessExpression(n) {
+		recv, key := tsprogram.MemberOperand(n)
+		at, kind := d.span(key), ir.NameUse
+		if ast.IsElementAccessExpression(n) && ast.IsAssignmentTarget(n) {
+			kind = pkg.Writes
+		}
+		d.f.References = append(d.f.References, ir.Reference{Owner: owner, Span: at, Name: key.Text(), Kind: kind, Member: true, Receiver: d.text(recv), ComputedReceiver: true})
+		d.f.MemberReceivers[at] = d.span(recv)
 		return
 	}
-	if ast.IsDeclarationNameOrImportPropertyName(n) && !ast.IsShorthandPropertyAssignment(p) {
-		return
-	}
+	p := n.Parent
 	r := ir.Reference{Owner: owner, Span: d.span(n), Name: n.Text(), Kind: ir.NameUse, TypeQuery: ast.IsPartOfTypeQuery(n)}
 	target := n
 	if ast.IsPropertyAccessExpression(p) && p.Name() == n {
@@ -490,9 +531,6 @@ func (d *Dialect) reference(n *ast.Node, owner int) {
 
 func (d *Dialect) call(n *ast.Node, owner int) {
 	fn := ast.SkipParentheses(ast.GetInvokedExpression(n))
-	if fn.Kind == ast.KindImportKeyword {
-		return
-	}
 	c := ir.Call{Span: d.span(n), NameSpan: d.span(fn)}
 	switch {
 	case ast.IsIdentifier(fn):
@@ -544,7 +582,7 @@ func (d *Dialect) call(n *ast.Node, owner int) {
 	if ast.IsTaggedTemplateExpression(n) {
 		return
 	}
-	inv := ir.Invocation{Owner: owner, Span: c.Span, Name: c.Name, Receiver: c.Receiver, Constructor: ast.IsNewExpression(n)}
+	inv := ir.Invocation{Ordinal: len(d.f.Calls) - 1, Owner: owner, Constructor: ast.IsNewExpression(n)}
 	for _, v := range n.Arguments() {
 		arg := ir.Argument{Span: d.span(v), Text: d.text(v), Spread: ast.IsSpreadElement(v)}
 		if ast.IsStringLiteralLike(v) && !strings.Contains(arg.Text, "\\") {

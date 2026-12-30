@@ -16,7 +16,7 @@ import (
 func (r *flowReader) literal(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 	v := r.f.Values
 	at := r.span(n)
-	r.origins[at] = ir.ObjectOrigin{Root: at}
+	v.Origins[at] = ir.ObjectOrigin{Root: at}
 	v.Values[at] = ir.ValueExpr{Op: ir.ObjectValue}
 	parts, _ := v.Literals[at].Shape.(literalOrder)
 	normal := false
@@ -37,7 +37,7 @@ func (r *flowReader) literal(out []ir.FlowAction, n *ast.Node) []ir.FlowAction {
 			continue
 		}
 		entry := parts[i]
-		root := r.origins[entry.Input].Root
+		root := v.Origins[entry.Input].Root
 		for _, key := range r.written[root] {
 			read := ir.FlowAccess{Variable: r.slot(root, key), Span: entry.Site, Kind: ir.LoadName, Snapshot: true}
 			out = append(out, read)
