@@ -322,7 +322,7 @@ func TestCommunityLinkWeight(t *testing.T) {
 func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
 	ids := []string{"a", "b", "h"}
 	links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: math.Pi}, {Source: "b", Target: "h"}}
-	if got, err := cg.DiscoverCommunities(t.Context(), ids, links); err == nil || got != nil {
+	if got, err := cg.DiscoverCommunities(t.Context(), ids, links); err != nil || len(got) != 1 || got[0].InternalWeight != math.Pi+1 || got[0].Representative != "h" {
 		t.Fatal(got, err)
 	}
 	if _, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, cg.CommunityOptions{Algorithm: cg.LinkCommunities{}}); err != nil {
@@ -330,10 +330,43 @@ func TestCommunityLeidenDoesNotRoundWeights(t *testing.T) {
 	}
 }
 
+// +case=Contraction can produce ratios beyond 256 even from small integer
+// strengths. The next partition must keep the original effective weights.
+func TestCommunityLeidenAfterContraction(t *testing.T) {
+	owner := map[string]string{"a1": "a", "a2": "a", "b": "b", "c": "c", "d": "d", "e": "isolated"}
+	links := []cg.CommunityLink{
+		{Source: "a1", Target: "b", Weight: 200},
+		{Source: "a2", Target: "b", Weight: 200, Confidence: cg.Constrained},
+		{Source: "b", Target: "c"},
+		{Source: "c", Target: "d", Weight: math.Pi},
+	}
+	ids, contracted, err := cg.ContractCommunities(t.Context(), owner, links)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []cg.Community{
+		{Members: []string{"a", "b"}, Representative: "a", InternalEdges: 1, InternalWeight: 350, BoundaryEdges: 1, BoundaryWeight: 1},
+		{Members: []string{"c", "d"}, Representative: "c", InternalEdges: 1, InternalWeight: math.Pi, BoundaryEdges: 1, BoundaryWeight: 1},
+		{Members: []string{"isolated"}},
+	}
+	for range 2 {
+		got, err := cg.DiscoverCommunities(t.Context(), ids, contracted)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("communities=%+v err=%v", got, err)
+		}
+		slices.Reverse(ids)
+		slices.Reverse(contracted)
+	}
+}
+
 func TestCommunityUniformScale(t *testing.T) {
 	ids := []string{"a", "b", "h"}
 	for _, weight := range []float64{math.SmallestNonzeroFloat64, math.MaxFloat64 / 2} {
 		links := []cg.CommunityLink{{Source: "a", Target: "h", Weight: weight}, {Source: "b", Target: "h", Weight: weight}}
+		groups, err := cg.DiscoverCommunities(t.Context(), ids, links)
+		if err != nil || len(groups) != 1 || groups[0].InternalWeight != 2*weight {
+			t.Fatal(weight, groups, err)
+		}
 		opts := cg.CommunityOptions{Algorithm: cg.LinkCommunities{MinSimilarity: 1.0 / 3}}
 		got, err := cg.DiscoverCommunitiesWithOptions(t.Context(), ids, links, opts)
 		if err != nil || len(got.Communities) != 1 || got.Communities[0].InternalWeight != 2*weight || !slices.Equal(got.Communities[0].AssignedLinks, links) {

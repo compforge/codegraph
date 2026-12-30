@@ -8,12 +8,10 @@ import (
 	"math"
 	"slices"
 
-	"github.com/FlavioCFOliveira/GoGraph/graph"
 	"github.com/compforge/codegraph/pkg"
 )
 
 // Discover projects selected IDs onto a sorted, simple undirected graph.
-// Only the vertex partitioner needs a CSR or a single label per node.
 func Discover(ctx context.Context, ids []string, links []pkg.CommunityLink, opts pkg.CommunityOptions) (pkg.CommunityResult, error) {
 	if err := ctx.Err(); err != nil {
 		return pkg.CommunityResult{}, err
@@ -53,7 +51,7 @@ func project(ctx context.Context, nodes []string, links []pkg.CommunityLink) (pr
 	for i, id := range nodes {
 		index[id] = i
 	}
-	g := projection{index: index, adj: make([][]graph.NodeID, len(nodes)), weights: make(map[linkPair]float64)}
+	g := projection{index: index, adj: make([][]int, len(nodes)), weights: make(map[linkPair]float64)}
 	for _, e := range links {
 		if err := ctx.Err(); err != nil {
 			return projection{}, err
@@ -68,14 +66,14 @@ func project(ctx context.Context, nodes []string, links []pkg.CommunityLink) (pr
 			return projection{}, fmt.Errorf("invalid community link %q-%q: weight %g, confidence %q", e.Source, e.Target, e.Weight, e.Confidence)
 		}
 		g.largest = max(w, g.largest)
-		pair := linkAt(a, graph.NodeID(b))
+		pair := linkAt(a, b)
 		if prev, exists := g.weights[pair]; exists {
 			g.weights[pair] = max(w, prev)
 			continue
 		}
 		g.weights[pair] = w
-		g.adj[a] = append(g.adj[a], graph.NodeID(b))
-		g.adj[b] = append(g.adj[b], graph.NodeID(a))
+		g.adj[a] = append(g.adj[a], b)
+		g.adj[b] = append(g.adj[b], a)
 	}
 	for _, row := range g.adj {
 		slices.Sort(row)
@@ -110,22 +108,22 @@ func (g projection) partition(ctx context.Context, nodes []string, opts pkg.Comm
 
 type projection struct {
 	index   map[string]int
-	adj     [][]graph.NodeID
+	adj     [][]int
 	weights map[linkPair]float64
 	largest float64
 }
 
 type linkPair struct{ a, b int }
 
-func linkAt(i int, j graph.NodeID) linkPair {
-	return linkPair{min(i, int(j)), max(i, int(j))}
+func linkAt(i, j int) linkPair {
+	return linkPair{min(i, j), max(i, j)}
 }
 
-func (g projection) weight(i int, j graph.NodeID) float64 {
+func (g projection) weight(i, j int) float64 {
 	return g.weights[linkAt(i, j)]
 }
 
-func (g projection) relativeWeight(i int, j graph.NodeID) float64 {
+func (g projection) relativeWeight(i, j int) float64 {
 	return g.weight(i, j) / g.largest
 }
 
@@ -155,7 +153,7 @@ func (g projection) summarize(ctx context.Context, groups []pkg.Community) error
 					continue
 				}
 				strength += w
-				if i < int(j) {
+				if i < j {
 					c.InternalEdges++
 					c.InternalWeight += w
 				}

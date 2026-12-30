@@ -7,8 +7,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/FlavioCFOliveira/GoGraph/ds"
-	"github.com/FlavioCFOliveira/GoGraph/graph"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -27,18 +25,18 @@ func linkCommunities(ctx context.Context, nodes []string, g projection, algorith
 		return pkg.CommunityResult{}, fmt.Errorf("invalid link similarity threshold %g", threshold)
 	}
 
-	sets := ds.New[linkPair]()
+	sets := make(linkSets)
 	rows := closedNeighborhoods(g)
 	for i, row := range g.adj {
 		for k, a := range row {
 			if err := ctx.Err(); err != nil {
 				return pkg.CommunityResult{}, err
 			}
-			left := linkAt(i, a)
+			left := sets.root(linkAt(i, a))
 			for _, b := range row[:k] {
-				right := linkAt(i, b)
-				if !sets.Connected(left, right) && endpointSimilarity(rows[a], rows[b]) >= threshold {
-					sets.Union(left, right)
+				right := sets.root(linkAt(i, b))
+				if left != right && endpointSimilarity(rows[a], rows[b]) >= threshold {
+					sets[right] = left
 				}
 			}
 		}
@@ -47,7 +45,26 @@ func linkCommunities(ctx context.Context, nodes []string, g projection, algorith
 	return linkCover(ctx, nodes, g, sets, policy.MaxOverlapRatio)
 }
 
-func linkCover(ctx context.Context, nodes []string, g projection, sets *ds.UnionFind[linkPair], limit float64) (pkg.CommunityResult, error) {
+// Only links joined to another root need a parent. Compress paths as the
+// same link participates in the neighborhoods of both endpoints.
+type linkSets map[linkPair]linkPair
+
+func (s linkSets) root(link linkPair) linkPair {
+	root := link
+	for {
+		parent, ok := s[root]
+		if !ok {
+			break
+		}
+		root = parent
+	}
+	for link != root {
+		link, s[link] = s[link], root
+	}
+	return root
+}
+
+func linkCover(ctx context.Context, nodes []string, g projection, sets linkSets, limit float64) (pkg.CommunityResult, error) {
 	// Visit each pair once in endpoint order. A node can be incident to
 	// several groups, including groups with the same representative.
 	var groups []pkg.Community
@@ -60,10 +77,10 @@ func linkCover(ctx context.Context, nodes []string, g projection, sets *ds.Union
 			groups = append(groups, pkg.Community{Members: []string{nodes[i]}})
 		}
 		for _, j := range row {
-			if i >= int(j) {
+			if i >= j {
 				continue
 			}
-			root := sets.Find(linkAt(i, j))
+			root := sets.root(linkAt(i, j))
 			pos, found := positions[root]
 			if !found {
 				pos = len(groups)
@@ -98,7 +115,7 @@ func linkCover(ctx context.Context, nodes []string, g projection, sets *ds.Union
 }
 
 type neighbor struct {
-	id     graph.NodeID
+	id     int
 	weight float64
 }
 
@@ -111,7 +128,7 @@ func closedNeighborhoods(g projection) [][]neighbor {
 			continue
 		}
 		r := make([]neighbor, len(row)+1)
-		self, _ := slices.BinarySearch(row, graph.NodeID(i))
+		self, _ := slices.BinarySearch(row, i)
 		var mean float64
 		for k, j := range row {
 			w := g.relativeWeight(i, j)
@@ -121,7 +138,7 @@ func closedNeighborhoods(g projection) [][]neighbor {
 			}
 			r[k] = neighbor{j, w}
 		}
-		r[self] = neighbor{graph.NodeID(i), mean}
+		r[self] = neighbor{i, mean}
 		rows[i] = r
 	}
 	return rows

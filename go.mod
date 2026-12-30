@@ -9,6 +9,7 @@ require (
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50
 	golang.org/x/mod v0.43.0
+	gonum.org/v1/gonum v0.18.0
 )
 
 require (

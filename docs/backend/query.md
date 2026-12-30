@@ -410,7 +410,10 @@ link := codegraph.CommunityLink{
 strength := link.EffectiveWeight()
 ```
 
-默认调用 GoGraph 执行 Leiden。当前依赖忽略 CSR 权重，在 [GoGraph #38](https://github.com/FlavioCFOliveira/GoGraph/pull/38) 合入前，适配层用平行边表示权重比例。有效权重需要能同比例化为 1 到 256 的整数，无法表示时返回错误。这个限制只适用于 Leiden。未指定权重和置信度时沿用等权划分。
+默认使用 [Gonum Leiden](https://pkg.go.dev/gonum.org/v1/gonum/graph/community#Leiden) 对无向图做加权划分。
+算法直接读取已排序的邻接表。每对端点只保留一条边，计算时将有效权重除以最大权重，统计时保留原单位。
+节点顺序和随机种子固定，同一输入换序后得到相同划分。没有指定权重和置信度时按等权处理。
+如果归一化使正权重下溢为零，或汇总权重溢出，调用返回错误。
 
 Leiden 划分中每个 ID 恰好出现一次，孤立点各自成组。两种算法都按最终成员统计社区。内部加权度为一个节点与组内邻居之间的有效边权之和。`Representative` 取内部加权度最高的节点，并列时取 ID 最小者，单点的代表为空。等权时这一规则与按内部邻居数选择一致。
 
@@ -489,4 +492,4 @@ ids, links, err := codegraph.ContractCommunities(ctx, owner, []codegraph.Communi
 })
 ```
 
-`a-c` 的两份证据取较强的 3，另一对 `b-c` 贡献 2，因此 `X-Y` 的权重为 5。组内边、未映射的端点和自环不会生成组间边。结果按 ID 排序，孤立组 `Z` 仍在 `ids` 中。成功后可直接调用 `DiscoverCommunities(ctx, ids, links)`。输出边已经折算过置信度，下一轮无需再折算。若使用 Leiden，收缩后的权重仍受上述整数比例限制。
+`a-c` 的两份证据取较强的 3，另一对 `b-c` 贡献 2，因此 `X-Y` 的权重为 5。组内边、未映射的端点和自环不会生成组间边。结果按 ID 排序，孤立组 `Z` 仍在 `ids` 中。成功后可直接调用 `DiscoverCommunities(ctx, ids, links)`。输出边已经折算过置信度，下一轮无需再折算。

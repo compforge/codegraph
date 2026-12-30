@@ -29,7 +29,7 @@ func Contract(ctx context.Context, owner map[string]string, links []pkg.Communit
 			return nil, nil, err
 		}
 		for _, j := range row {
-			if i >= int(j) {
+			if i >= j {
 				continue
 			}
 			a, b := owner[nodes[i]], owner[nodes[j]]

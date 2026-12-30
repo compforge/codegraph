@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/FlavioCFOliveira/GoGraph/graph"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -133,8 +132,8 @@ func (g projection) candidateMoves(i int, labels []int, from int, nets []netCoun
 
 // Removing a vertex is safe if its former internal neighbours can still
 // reach each other without it. Stop as soon as all have been reached.
-func canRemove(ctx context.Context, i int, adj [][]graph.NodeID, labels []int) bool {
-	var neighbours []graph.NodeID
+func canRemove(ctx context.Context, i int, adj [][]int, labels []int) bool {
+	var neighbours []int
 	for _, j := range adj[i] {
 		if labels[j] == labels[i] {
 			neighbours = append(neighbours, j)
@@ -143,8 +142,8 @@ func canRemove(ctx context.Context, i int, adj [][]graph.NodeID, labels []int) b
 	if len(neighbours) < 2 {
 		return true
 	}
-	queue := []graph.NodeID{neighbours[0]}
-	visited := map[graph.NodeID]bool{graph.NodeID(i): true, neighbours[0]: true}
+	queue := []int{neighbours[0]}
+	visited := map[int]bool{i: true, neighbours[0]: true}
 	remaining := len(neighbours) - 1
 	for len(queue) > 0 && ctx.Err() == nil {
 		for _, j := range adj[queue[0]] {

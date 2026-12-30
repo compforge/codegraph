@@ -26,6 +26,7 @@ require (
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
+	gonum.org/v1/gonum v0.18.0 // indirect
 )
 
 replace github.com/compforge/codegraph => ../..
