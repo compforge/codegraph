@@ -33,8 +33,12 @@ type batchQueue struct {
 	factCache      map[string]factCacheEntry
 }
 
+func (b *Batch) newExtractor() (*Extractor, error) {
+	return NewExtractor(ExtractionOptions{Concurrency: b.opts.Resources.Concurrency, MaxDocumentBytes: b.opts.MaxDocumentBytes, ParseTimeout: b.opts.ParseTimeout, Cache: b.opts.ExtractionCache})
+}
+
 func newBatchQueue(b *Batch) (*batchQueue, error) {
-	e, err := NewExtractor(ExtractionOptions{Concurrency: b.opts.Resources.Concurrency, MaxDocumentBytes: b.opts.MaxDocumentBytes, ParseTimeout: b.opts.ParseTimeout, Cache: b.opts.ExtractionCache})
+	e, err := b.newExtractor()
 	if err != nil {
 		return nil, err
 	}

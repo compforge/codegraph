@@ -62,9 +62,6 @@ func (e *evaluator) run(ctx context.Context, publish func(*Graph, analysis.Repor
 			if err := e.indexCallers(ctx); err != nil {
 				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.schedule.Goal().Path(), err)
 			}
-			if err := e.proposeCallers(ctx); err != nil {
-				return e.published, e.report(), err
-			}
 		case scheduler.Compile:
 			next, err := e.advance(ctx)
 			if err != nil {
@@ -73,7 +70,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*Graph, analysis.Repor
 			e.published = next
 			e.schedule.Commit(next.report.Diagnostics)
 			if e.callers != nil && e.callers.cached {
-				if err := e.proposeCallers(ctx); err != nil {
+				if err := e.indexCallers(ctx); err != nil {
 					return next, e.report(), err
 				}
 			}

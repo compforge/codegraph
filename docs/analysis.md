@@ -139,6 +139,8 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
   [反向索引](engine.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
   例如[重导出案例](../tests/cases/testdata/typescript/calls/caller-imports/)读取五个文件，四个进入求解。
   同名的局部调用指向它自己的声明，未使用的文件只参与扫描。
+- 扫描期间即可发布调用边。例如查询 `a.ts` 中的声明，第二批已确认 `b.ts` 的调用，即使随后读取 `z.ts` 失败，
+  仍能从返回的图查到这条入边。此时状态为 `Partial`，`Unindexed` 包含 `z.ts`。
 - 索引覆盖的路径集合完全相同时，下一次查询可以换目标并复用索引。常规提取缓存容量不足时，入选文件可能需要重读。
   本次请求扫描和求解的材料按路径去重，共用 `MaxDocuments` 和 `MaxSourceBytes`。
 - `Unindexed` 列出尚未完成反向索引的路径，`Pending` 列出已调度但尚未发布的路径。二者可能重叠。
