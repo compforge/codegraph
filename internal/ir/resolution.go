@@ -1,6 +1,7 @@
 package ir
 
 import (
+	"iter"
 	"path"
 	"strings"
 
@@ -31,6 +32,22 @@ func (r ResolutionContext) ModuleStatus(f Facts, ordinal, targets int) ModuleSta
 		return ModuleResolved
 	default:
 		return ModuleMissing
+	}
+}
+
+// MissingModules yields the document and byte offset of each static import
+// with no module target. Borrow only the gaps until the batch is committed.
+// +spec=Dynamic specifiers and missing names in resolved modules are not missing modules.
+// +link=component://docs/engine.md#根据导入事实调度
+func (r *Result) MissingModules() iter.Seq2[string, int] {
+	gaps := r.Gaps
+	return func(yield func(string, int) bool) {
+		for i := range gaps {
+			gap := &gaps[i]
+			if gap.Module == ModuleMissing && !yield(gap.Path, gap.Span.Start) {
+				return
+			}
+		}
 	}
 }
 

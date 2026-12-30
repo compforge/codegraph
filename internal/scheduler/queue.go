@@ -4,6 +4,7 @@ package scheduler
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 )
 
@@ -119,29 +120,20 @@ func (q *queue) Propose(p Proposal) {
 	c.dependent = c.dependent || p.Dependent
 	if p.Import.Path != "" {
 		if c.imports == nil {
-			c.imports = make(map[Site]bool)
+			c.imports = make(map[Site]struct{})
 		}
-		if _, known := c.imports[p.Import]; !known {
-			c.imports[p.Import] = false
-		}
+		c.imports[p.Import] = struct{}{}
 	}
 }
 
 // commit advances coverage after a successful publication and returns
 // the number of newly published paths.
-func (q *queue) commit(missing MissingImports) int {
+func (q *queue) commit(missing iter.Seq2[string, int]) int {
 	n := q.staged
 	q.pending = q.pending[n:]
 	q.roots = max(0, q.roots-n)
 	q.staged = 0
-	// Keep just one bit of feedback per pending site. Reverse scans may
-	// rerank even a single remaining candidate against newly found paths.
-	for _, name := range q.pending[q.roots:] {
-		c := q.candidates[name]
-		for site := range c.imports {
-			c.imports[site] = missing[site]
-		}
-	}
+	q.scoreImports(missing)
 	q.rank()
 	return n
 }

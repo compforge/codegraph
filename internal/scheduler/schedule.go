@@ -1,6 +1,8 @@
 package scheduler
 
 import (
+	"iter"
+
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
@@ -122,7 +124,9 @@ func (s *Schedule) FinalBatch() bool {
 	return !s.scanning && (s.staged == s.Len() || s.staged == s.remaining)
 }
 
-func (s *Schedule) Commit(missing MissingImports) {
+// Commit borrows the semantic result's missing module sites during ranking.
+// Only pending proposals can gain priority. No site can add a document.
+func (s *Schedule) Commit(missing iter.Seq2[string, int]) {
 	n := s.commit(missing)
 	s.remaining -= n
 	s.size = min(s.remaining, s.growth*n)

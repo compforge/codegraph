@@ -147,9 +147,9 @@ func TestScanUsesCommittedImportSites(t *testing.T) {
 	s.Wave()
 	z := Proposal{Path: "z", Import: Site{Path: "entry", Start: 7}}
 	s.Propose(z)
-	missing := MissingImports{z.Import: true}
-	s.Commit(missing)
-	clear(missing)
+	s.Commit(func(yield func(string, int) bool) {
+		yield(z.Import.Path, z.Import.Start)
+	})
 	s.Propose(z)
 	s.Propose(Proposal{Path: "a", Dependent: true, Local: true})
 	s.Scanned(false)

@@ -62,10 +62,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.subject.Path(), err)
 			}
 		case scheduler.Compile:
-			batch := scheduledBatch{incremental: e.incremental}
-			if e.schedule.DiscoverImports() {
-				batch.missing = make(scheduler.MissingImports)
-			}
+			batch := scheduledBatch{incremental: e.incremental, discoverImports: e.schedule.DiscoverImports()}
 			next, err := e.advance(ctx, &batch)
 			if err != nil {
 				return e.published, e.report(), fmt.Errorf("analyze batch (%d pending): %w", e.schedule.Len(), err)
