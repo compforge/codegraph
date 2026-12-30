@@ -168,7 +168,8 @@ if err != nil { return err }
 callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 ```
 
-- 冷查询默认先发布声明文件，再检查范围内同一语言的源码和相关清单。JavaScript 和 TypeScript 共享范围。
+- 冷查询默认先发布声明文件，读齐范围内的相关清单，再检查兼容语言的源码。JavaScript 和 TypeScript 共享范围。
+  扫描优先检查可见的[组件入口](#组件入口)，其余源码按路径排序。入口只影响扫描顺序，提早命中后调用方可以取消后续扫描，完整查询仍需覆盖所有候选。
   [反向索引](engine.md#反向查找调用者)筛选出需要求解的候选，Compiler 在候选和依赖中确认调用。
   例如[重导出案例](../tests/cases/testdata/typescript/calls/caller-imports/)读取五个文件，四个进入求解。
   同名的局部调用指向它自己的声明，未使用的文件只参与扫描。
@@ -185,7 +186,9 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 同一 Session 串行执行请求。等待期间取消上下文或超过截止时间，当前请求返回空图指针、`analysis.Failed` 和对应的上下文错误。
 正在执行的请求继续运行。已开始执行的请求被取消时，只返回本次请求最近一次成功发布的图，首次发布前返回 `nil`。
 
-`Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
+`Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。默认第一批读一份文档，后续批次以刚发布的新增文档数的两倍为目标，受剩余文件额度限制。
+`RootsOnly` 和 `AllDocuments` 的路径集合已确定。剩余路径都在文档额度内，且下一批之后只剩该批容量的四分之一或更少时，会将余下文档并入下一批。
+例如 8 份文档按 1、2、5 分批。若最后一份读取失败，返回前 3 份的图，`Pending` 保留最后 5 份。依赖探索和调用查询沿用逐批发现的策略。
 可以用 `InitialBatchSize` 指定首批大小，例如把需要一起解释的文件放在显式根列表开头，并在同一批提交。
 零值采用默认策略，负值无效。下例先交付入口文件的图，再补入声明文件重新解析调用。
 

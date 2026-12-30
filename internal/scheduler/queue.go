@@ -19,24 +19,36 @@ type queue struct {
 	candidates map[string]*candidate
 }
 
+// OrderDocuments puts preferred documents first, in first occurrence order.
+// Only the supplied paths participate. Unranked documents keep lexical order.
+// +spec=Ordering cannot add an entry from outside the eligible set.
+// +link=component://docs/engine.md#反向查找调用者
+func OrderDocuments(paths, preferred []string) {
+	if len(preferred) > 0 {
+		rank := make(map[string]int, len(preferred))
+		for i, name := range preferred {
+			if _, ok := rank[name]; !ok {
+				rank[name] = i
+			}
+		}
+		// Partition once so sorting the ordinary suffix needs no map lookups.
+		n := 0
+		for i, name := range paths {
+			if _, ok := rank[name]; ok {
+				paths[i], paths[n] = paths[n], paths[i]
+				n++
+			}
+		}
+		slices.SortFunc(paths[:n], func(a, b string) int { return cmp.Compare(rank[a], rank[b]) })
+		paths = paths[n:]
+	}
+	slices.Sort(paths)
+}
+
 // allDocuments takes ownership of unique, in-scope catalog paths. Exhaustive
 // requests need no candidate index.
 func allDocuments(paths, roots []string) *queue {
-	if len(roots) == 0 {
-		slices.Sort(paths)
-	} else {
-		// Store priorities only for explicit roots. Unranked paths follow
-		// all roots in snapshot-relative order.
-		rank := make(map[string]int, len(roots))
-		for i, root := range roots {
-			if _, ok := rank[root]; !ok {
-				rank[root] = i - len(roots)
-			}
-		}
-		slices.SortFunc(paths, func(a, b string) int {
-			return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(a, b))
-		})
-	}
+	OrderDocuments(paths, roots)
 	return &queue{pending: paths, roots: len(paths)}
 }
 

@@ -229,3 +229,76 @@ func TestSessionCallersScanCache(t *testing.T) {
 		}
 	}
 }
+
+// +case=An eligible entry can expose a caller before unrelated files. Canceling
+// then returns the published edge but never installs an incomplete index.
+// +link=component://docs/engine.md#反向查找调用者
+func TestCallerEntryPriority(t *testing.T) {
+	files := map[string]string{
+		"lib/api.ts":     "export function save(){}",
+		"a/other.ts":     "export function unrelated(){}",
+		"a/more.ts":      "import {save} from '../lib/api'; export function more(){save()}",
+		"z/start.ts":     "import {save} from '../lib/api'; export function start(){save()}",
+		"z/tool.py":      "pass",
+		"outside/run.ts": "import {save} from '../lib/api'; export function run(){save()}",
+	}
+	components := []pkg.Component{
+		{Root: "z", Entrypoints: []string{"z/tool.py", "z/start.ts", "z/start.ts"}},
+		{Root: "outside", Entrypoints: []string{"outside/run.ts"}},
+		{Root: "lib"}, {Root: "a"},
+	}
+	s, src := dependencySession(t, files, components, Options{})
+	req := analysis.Request{
+		Scope: analysis.Scope{Components: []string{"z", "a", "lib"}},
+		Roots: []analysis.Root{analysis.SymbolRoot("lib/api.ts", strings.Index(files["lib/api.ts"], "save"))},
+		Goal:  analysis.Callers,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	g, r, err := s.Stream(ctx, req, func(g *graph.Graph, r analysis.Report) {
+		if len(g.RelationsTo(r.SubjectID, pkg.Calls)) > 0 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || r.Status != analysis.Partial || g == nil ||
+		len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 || s.references != nil ||
+		!slices.Equal(src.reads, []string{"lib/api.ts", "z/start.ts"}) || !slices.Contains(r.Unindexed, "a/more.ts") {
+		t.Fatalf("early reads=%v unindexed=%v status=%v err=%v", src.reads, r.Unindexed, r.Status, err)
+	}
+
+	full, report, err := s.Analyze(t.Context(), req)
+	if err != nil || report.Status != analysis.Complete || len(full.RelationsTo(report.SubjectID, pkg.Calls)) != 2 ||
+		!slices.Equal(src.reads, []string{"lib/api.ts", "z/start.ts", "a/more.ts", "a/other.ts"}) {
+		t.Fatalf("complete reads=%v status=%v err=%v", src.reads, report.Status, err)
+	}
+	src.reads = nil
+	cached, r, err := s.Analyze(t.Context(), req)
+	if err != nil || r.Status != analysis.Complete || len(src.reads) > 0 ||
+		!reflect.DeepEqual(cached.RelationsTo(r.SubjectID, pkg.Calls), full.RelationsTo(report.SubjectID, pkg.Calls)) {
+		t.Fatalf("cached reads=%v status=%v err=%v", src.reads, r.Status, err)
+	}
+}
+
+// +case=Manifests precede entries, entries respect component and declaration
+// order, and an unrelated entry is never a reason to compile that document.
+// +link=component://docs/engine.md#反向查找调用者
+func TestCallerScanOrder(t *testing.T) {
+	files := map[string]string{
+		"api.ts":     "export function save(){}",
+		"a/first.ts": "export const a=1", "a/second.ts": "export const b=2",
+		"z/run.ts": "export const c=3", "package.json": "{}",
+		"0.ts": "import {save} from './api'; export function run(){save()}",
+	}
+	components := []pkg.Component{
+		{Root: "z", Entrypoints: []string{"z/run.ts"}},
+		{Root: "a", Entrypoints: []string{"a/second.ts", "a/missing.ts", "a/first.ts"}},
+	}
+	s, src := dependencySession(t, files, components, Options{})
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("api.ts", strings.Index(files["api.ts"], "save"))}}
+	g, r, err := s.Analyze(t.Context(), req)
+	want := []string{"api.ts", "package.json", "a/second.ts", "a/first.ts", "z/run.ts", "0.ts"}
+	if err != nil || r.Status != analysis.Complete || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != 1 ||
+		!slices.Equal(src.reads, want) || !slices.Equal(r.Documents, []string{"0.ts", "api.ts", "package.json"}) {
+		t.Fatalf("scan reads=%v compiled=%v status=%v err=%v", src.reads, r.Documents, r.Status, err)
+	}
+}
