@@ -62,8 +62,8 @@ export function render(
 	docs := []Document{
 		{Path: "model/item.ts", Content: []byte("export interface Item { title:string }\nexport interface Item { id:number }")},
 		{Path: "src/run.ts", Content: []byte(src)},
-		{Path: "src/child.ts", Content: []byte("import {Base} from '../model/base'; export class Child extends Base {}")},
-		{Path: "model/base.ts", Content: []byte("export class Base {}")},
+		{Path: "src/child.ts", Content: []byte("import {Base} from '../model/base'; export class Child extends Base {}; export function make(){return new Base()}")},
+		{Path: "model/base.ts", Content: []byte("export class Base { constructor(){} }")},
 		{Path: "src/closure.go", Content: []byte("package src\nfunc outer() func() int { x := 2; return func() int { return x } }")},
 		{Path: "api/job.ts", Content: []byte("export function run(fn:()=>void){fn()}")},
 		{Path: "app/main.ts", Content: []byte("import {run} from '../api/job'; function load(){}; export function main(){run(load)}")},
@@ -103,6 +103,7 @@ export function render(
 					{"src/interface.go", "interface_argument"},
 					{"src/interface.go", "callable_argument"},
 					{"child.py", "inherited_method"},
+					{"src/child.ts", "constructor_implementation"},
 				} {
 					if !slices.ContainsFunc(want.Relations(), func(r pkg.Relation) bool {
 						return r.Kind == pkg.Calls && r.Location.Path == proof.path && slices.ContainsFunc(r.Evidence, func(e pkg.Evidence) bool { return e.Basis == proof.basis })
