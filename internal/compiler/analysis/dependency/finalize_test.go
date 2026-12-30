@@ -72,7 +72,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Index.Add(ir.Edge{Edge: ir.DeclarationRef(f.Path, 1).To(decorator), Path: f.Path, RelationKind: pkg.Implements, Span: modifier, Basis: "method_contract", Confidence: ir.Constrained})
-	g.Uses[f.Path] = append(g.Uses[f.Path], ir.Use{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
+	g.AddUse(f.Path, ir.Use{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "binding", Confidence: ir.Exact},
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "alias", Confidence: ir.Constrained},
 	}})
@@ -123,10 +123,10 @@ func TestMixedBoundaryUse(t *testing.T) {
 	f := ir.Facts{Path: "a", References: []ir.Reference{{Name: "x", Owner: -1}}}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
 	g.Plan.DemandDriven = true
-	g.Uses["a"] = []ir.Use{{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
+	g.AddUse("a", ir.Use{UseSite: ir.UseSite{Form: ir.NameUse, Owner: -1}, Bindings: []ir.UseBinding{
 		{Target: ir.DeclarationRef("a", 0), Confidence: ir.Constrained},
 		{Target: ir.DeclarationRef("b", 0), Confidence: ir.Constrained},
-	}}}
+	}})
 	if err := RefineUses(t.Context(), g); err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,30 @@ func TestFinalizeNavigationCapacity(t *testing.T) {
 		if len(sites) != want || cap(sites) != want || len(g.Index.Edges) != 2 || g.Index.EvidenceCount != 4 {
 			t.Fatalf("demand=%v sites=%v capacity=%d edges=%v", demand, sites, cap(sites), g.Index.Edges)
 		}
+	}
+}
+
+// +case=O1 can defer an ordinary local read, but a closure still needs
+// the capture relationship to its enclosing declaration.
+// +link=component://docs/ir/README.md#使用位置完整性
+func TestCaptureWithDeferredRole(t *testing.T) {
+	f := ir.Facts{Path: "a", Declarations: []ir.Declaration{
+		{Kind: "function", Parent: -1},
+		{Kind: "variable", Parent: 0},
+		{Kind: "function", Parent: 0},
+	}}
+	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{"a": f}), ir.Limits{})
+	g.Plan.DemandDriven = true
+	for _, owner := range []int{0, 2} {
+		u := ir.Use{UseSite: ir.UseSite{Form: ir.NameUse, Owner: owner}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef("a", 1)}}}
+		u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
+		g.AddUse("a", u)
+	}
+	if err := RefineUses(t.Context(), g); err != nil {
+		t.Fatal(err)
+	}
+	uses := g.Uses["a"]
+	if uses[0].Bindings[0].Roles != 0 || uses[1].Bindings[0].Roles != ir.RoleRead|ir.RoleCapture {
+		t.Fatal(uses)
 	}
 }

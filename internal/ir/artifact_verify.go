@@ -32,6 +32,12 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			}
 		}
 		for _, u := range g.Uses[path] {
+			if u.Level != "" && u.Level.Validate() != nil {
+				return fmt.Errorf("%s: invalid level %q for use %d", path, u.Level, u.Ordinal)
+			}
+			if u.CrossDocument != u.crossesDocument(path) {
+				return fmt.Errorf("%s: inconsistent document boundary for use %d", path, u.Ordinal)
+			}
 			if u.GapID < 0 || u.GapID > len(g.Gaps) {
 				return fmt.Errorf("%s: invalid gap ID %d", path, u.GapID)
 			}

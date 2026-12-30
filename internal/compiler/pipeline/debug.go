@@ -183,7 +183,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			fmt.Fprintf(w, "%s use %s[%d] origin=%q status=%q", p, u.Form, u.Ordinal, u.Origin, u.Status)
+			fmt.Fprintf(w, "%s use %s[%d] origin=%q status=%q level=%q", p, u.Form, u.Ordinal, u.Origin, u.Status, u.Level)
 			for _, b := range u.Bindings {
 				fmt.Fprintf(w, " -> %q %s %s roles=%d", ref(b.Target), b.Confidence, b.Basis, b.Roles)
 			}

@@ -95,7 +95,8 @@ func TestDiscoveryWithoutLanguageState(t *testing.T) {
 func TestDiscoveryTypeRoles(t *testing.T) {
 	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		f := ir.Facts{Path: "a.go", References: []ir.Reference{
-			{Name: "X"}, {Name: "X"}, {Name: "X", Kind: ir.CompositeKeyUse}, {Name: "X", Kind: ir.CompositeKeyUse},
+			{Name: "X", Owner: -1}, {Name: "X", Owner: -1},
+			{Name: "X", Owner: -1, Kind: ir.CompositeKeyUse}, {Name: "X", Owner: -1, Kind: ir.CompositeKeyUse},
 		}}
 		g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
 		g.Plan = Plan(level)
@@ -131,6 +132,15 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		mixed := uses[1].Bindings
 		if len(mixed) != 2 || mixed[0].Roles != ir.RoleType || mixed[1].Roles != 0 || mixed[1].Confidence != ir.Speculative || mixed[1].Basis != "lexical_name" {
 			t.Fatal(level, mixed)
+		}
+		if uses[1].Level != analysis.O0 || !g.Plan.NeedsRole(&uses[1]) {
+			t.Fatal("one unclassified candidate must keep the role gap open", uses[1])
+		}
+		if err := dependency.RefineUses(t.Context(), g); err != nil {
+			t.Fatal(err)
+		}
+		if uses[1].Level != level || mixed[0].Roles != ir.RoleType || mixed[1].Roles != ir.RoleRead || uses[3].Bindings[0].Roles != ir.RoleWrite {
+			t.Fatal("refinement changed an explicit role or missed a candidate", uses)
 		}
 	}
 }

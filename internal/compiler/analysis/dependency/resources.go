@@ -28,7 +28,7 @@ func BindResources(ctx context.Context, g *ir.Graph) error {
 				u.Bindings = []ir.UseBinding{{Target: target, Roles: ir.RoleResource, Confidence: ir.Exact, Basis: ref.Basis}}
 			}
 			u.Resolve(g.Index, pkg.OriginUnknown, pkg.StatusUnresolved)
-			g.Uses[name] = append(g.Uses[name], u)
+			g.AddUse(name, u)
 		}
 	}
 	return nil
