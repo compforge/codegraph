@@ -139,7 +139,6 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
 	}
 	x.members = make(map[Ref]map[string][]Ref)
-	x.contributions = make(map[Ref][]int)
 	x.edgeIDs = make(map[uint64]int, len(x.Edges))
 	for id, edge := range x.Edges {
 		if err := ctx.Err(); err != nil {
@@ -154,7 +153,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 			return nil, fmt.Errorf("duplicate edge %d", id)
 		}
 		x.edgeIDs[slot] = id
-		x.indexEdge(id)
+		x.indexMember(edge)
 		if len(edge.Evidence) > limits.Evidence-x.EvidenceCount {
 			return nil, fmt.Errorf("checkpoint exceeds evidence budget at edge %d", id)
 		}

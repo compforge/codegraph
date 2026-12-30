@@ -29,16 +29,6 @@ func (n Namespace) AllMembers(yield func(string, Ref) bool) {
 	}
 }
 
-// Contributions preserves each source location, including repeated contributions
-// from one document. It does not infer provenance from membership descendants.
-func (n Namespace) Contributions(yield func(Edge) bool) {
-	for _, i := range n.index.contributions[n.Owner] {
-		if !yield(n.index.Edges[i]) {
-			return
-		}
-	}
-}
-
 // AttachNamespaces publishes the organizer's document context as a graph fact.
 // A root may be a declaration or a synthetic entity; source-location shape is
 // not evidence of ownership. Language adapters determine roots, not path splitting.

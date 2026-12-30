@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,9 +30,8 @@ func exported(name string) bool {
 }
 
 type NamespaceIndex struct {
-	*ir.Index
-	names  map[ir.SourceLocation]ir.NameBinding
-	byFile map[string]map[string][]string
+	*packageIndex
+	names map[ir.SourceLocation]ir.NameBinding
 }
 
 func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
@@ -79,24 +79,18 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 	sort.Slice(out, func(i, j int) bool { return out[i].Ref.SyntheticKey() < out[j].Ref.SyntheticKey() })
 	return ir.Organization{Entities: out, Roots: roots, Edges: edges}, nil
 }
-func (x *NamespaceIndex) ScopeFiles(f ir.Facts) []string {
+
+func (x *packageIndex) ScopeFiles(f ir.Facts) []string {
 	root, ok := x.Roots[f.Path]
 	if !ok {
 		return []string{f.Path}
 	}
-	var out []string
-	for contribution := range x.Namespace(root).Contributions {
-		p := contribution.Path
-		if f.Language != "go" || !strings.HasSuffix(p, "_test.go") || strings.HasSuffix(f.Path, "_test.go") {
-			out = append(out, p)
-		}
-	}
-	return out
+	return slices.Collect(x.packageFiles(packageView{root: root, tests: strings.HasSuffix(f.Path, "_test.go")}))
 }
 
 // +spec=Only the imports pass resolves directories. Later passes follow bound package identities.
 // +link=component://docs/compiler/README.md
-func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
+func (x *packageIndex) importedFiles(f ir.Facts) map[string][]string {
 	if imports, ok := x.byFile[f.Path]; ok {
 		return imports
 	}
@@ -106,7 +100,8 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 	imports := map[string][]string{}
 	x.byFile[f.Path] = imports
 	for i, imp := range f.Imports {
-		for _, target := range x.ImportTargets(ir.ImportItemRef(f.Path, i, -1)) {
+		for _, id := range x.imports[ir.ImportItemRef(f.Path, i, -1)] {
+			target := x.Edges[id].Target
 			if x.Entities[target].Kind != "Package" {
 				continue
 			}
@@ -114,10 +109,8 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 			if alias == "" {
 				alias = x.Entities[target].Name
 			}
-			for e := range x.Namespace(target).Contributions {
-				if !strings.HasSuffix(e.Path, "_test.go") {
-					imports[alias] = append(imports[alias], e.Path)
-				}
+			for path := range x.packageFiles(packageView{root: target}) {
+				imports[alias] = append(imports[alias], path)
 			}
 		}
 	}
@@ -126,7 +119,9 @@ func (x *NamespaceIndex) importedFiles(f ir.Facts) map[string][]string {
 
 func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string, _ int) error {
 	index := g.Index
-	c.init(ctx, index)
+	if err := c.init(ctx, index); err != nil {
+		return err
+	}
 	for _, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return err

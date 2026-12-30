@@ -238,7 +238,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 					t.Fatalf("%s: %+v", path, match)
 				}
 			}
-			if len(c.Index.ImportTargets(ir.DocumentRef("app.js"))) != 0 {
+			if len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("module resolution already published an import")
 			}
 		}
@@ -255,7 +255,7 @@ func TestModuleTargetsAcrossLanguages(t *testing.T) {
 			if len(b.Items) != 1 || b.Items[0].Ref != ir.ImportItemRef("bridge.ts", 0, 0) || len(b.Values) != 1 || b.Values[0].Path != "impl.tsx" || !slices.Equal(b.Declarations, b.Values) {
 				t.Fatalf("navigation and terminal: %+v", b)
 			}
-			if len(c.Index.BoundImports) != 0 || len(c.Index.ImportTargets(ir.DocumentRef("app.js"))) != 0 {
+			if len(c.Index.BoundImports) != 0 || len(importTargets(c.Index, ir.DocumentRef("app.js"))) != 0 {
 				t.Fatal("linking already published an import")
 			}
 		case "imports":
@@ -1653,4 +1653,14 @@ func TestMergedInterfaceUses(t *testing.T) {
 			t.Fatalf("%s: expected one %s, got %+v", path, form, c.Uses[path])
 		}
 	}
+}
+
+func importTargets(x *ir.Index, source ir.Ref) []ir.Ref {
+	var targets []ir.Ref
+	for _, e := range x.Edges {
+		if e.Kind == pkg.Imports && e.Source == source {
+			targets = append(targets, e.Target)
+		}
+	}
+	return targets
 }

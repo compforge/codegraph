@@ -19,6 +19,25 @@ Document → Frontend → ir.Facts
             ir.Result → ir.EmitIndex → Backend → Symbol → Document → Directory
 ```
 
+## 围绕 Semantic Graph 协作
+
+**需要长期保留、跨组件共享的语义状态放在 Semantic Graph 中。各组件只维护自己在当前任务中需要的临时数据。**
+需要独立身份、会被其他事实引用的对象用节点表示，例如类与构造器。需要沿两个对象之间的关系查找时，用边表示，
+例如类直接包含构造器的 `contains` 边。源码位置、置信度和推导依据可以附在相应的节点或边上，也可以由它们引用。
+
+每加入一份 Document，Frontend 提取声明、导入和使用位置。
+Compiler 的 Pass 读取已知事实，找出仍缺少证据的绑定或调用，把能够证明的目标、依据和仍待解决的缺口写回
+[Semantic Graph](ir/README.md)。
+
+例如，`app.ts` 从 `./lib` 导入 `run` 并调用它。只读到 `app.ts` 时，调用位置已知，目标仍待确定。
+Engine 将缺少目标的导入位置反馈给 Scheduler。补入 `lib.ts` 后，Compiler 可以沿导出和导入绑定确定调用目标。
+Backend 读取本轮结果，发布有证据的调用边。Scheduler 保留候选队列，Compiler 保留求解工作表，
+Frontend 可以临时建立[包索引](frontend/go.md#声明与组织)。这些私有结构随任务结束释放。恢复检查点时，Compiler 直接从已有的 `contains` 边重建构造器索引。
+
+逐步补充文档是当前的调度方式。**跨批增量求解的目标是只重新检查受新证据影响的结论。**
+新声明也可能让原本唯一的目标变得有歧义，旧结论需要重新验证。目前每批复用单文件事实，
+在已接纳的文档集合上重新绑定，成功后再发布新结果。
+
 ## 会话与单次分析
 
 [Session](../internal/engine/session.go) 在一次快照上复用路径索引、组件解析上下文和有界提取缓存。

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -255,10 +254,19 @@ func TestDeclaredNamespaceRootAndLaterOrganization(t *testing.T) {
 	if len(ns.Members("N")) != 0 {
 		t.Fatal("semantic root contains itself")
 	}
-	if contributions := slices.Collect(ns.Contributions); len(contributions) != 1 || contributions[0].Path != "a.probe" {
+	sourceSites := func(owner ir.Ref) []ir.Edge {
+		var sites []ir.Edge
+		for _, e := range index.Edges {
+			if e.Kind == "declares" && e.Target == owner {
+				sites = append(sites, e)
+			}
+		}
+		return sites
+	}
+	if contributions := sourceSites(root); len(contributions) != 1 || contributions[0].Path != "a.probe" {
 		t.Fatalf("lost declared namespace provenance: %v", contributions)
 	}
-	if len(slices.Collect(index.Namespace(child).Contributions)) != 1 || len(index.Namespace(child).Members("C")) != 0 {
+	if len(sourceSites(child)) != 1 || len(index.Namespace(child).Members("C")) != 0 {
 		t.Fatal("empty module inherited ancestor members")
 	}
 	roots := map[ir.Ref]ir.Ref{}
@@ -329,7 +337,7 @@ func TestCallPreparationOnlyAdapter(t *testing.T) {
 			}}}})}
 		}
 		return adapters.Adapter{Pipeline: fixedPipeline(extension.Pipeline{PrepareCalls: []extension.Pass{{Name: "calls", Run: func(_ context.Context, g *ir.Graph, paths []string, _ int) error {
-			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(g.Index.ImportTargets(source), []ir.Ref{target})
+			observed = reflect.DeepEqual(paths, []string{"a"}) && reflect.DeepEqual(importTargets(g.Index, source), []ir.Ref{target})
 			return nil
 		}}}})}
 	}

@@ -87,7 +87,7 @@ func (m *methodIndex) projectedValue(path string, shape *GoType, addressable boo
 // need the worklist. Direct named receivers already carry their type.
 // +link=component://docs/compiler/README.md
 func (checker *checker) expressions(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
-	methods := methodsFor(g)
+	methods := checker.methodsFor(g)
 	methods.addressable = map[*GoType]*GoType{}
 	files := g.Scope.Files
 	methods.parameters = checker.params
