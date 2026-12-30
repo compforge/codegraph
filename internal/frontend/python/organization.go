@@ -11,7 +11,7 @@ import (
 
 func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
 	files := scope.Files
-	units := make([]ir.Entity, len(scope.Names))
+	units := make([]ir.Node, len(scope.Names))
 	roots := map[string]ir.Ref{}
 	var edges []ir.Edge
 	names := scope.Names
@@ -27,10 +27,10 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 			dir := path.Dir(p)
 			key.Kind, key.Name, key.Anchor = pkg.Package, path.Base(dir), dir+"/"+path.Ext(p)
 		}
-		unit := key.Entity(key.Name)
+		unit := key.Node(key.Name)
 		units[i] = unit
 		roots[p] = unit.Ref
-		edges = append(edges, ir.Edge{Source: ir.DocumentRef(p), Target: unit.Ref, Kind: "declares", Confidence: ir.Exact, Basis: "source_namespace", Path: p, Span: ir.Span{End: len(f.Source)}})
+		edges = append(edges, ir.Edge{Edge: ir.DocumentRef(p).To(unit.Ref), RelationKind: "declares", Confidence: ir.Exact, Basis: "source_namespace", Path: p, Span: ir.Span{End: len(f.Source)}})
 		if f.Language == "python" && key.Kind == pkg.Package {
 			dir := path.Dir(p)
 			pythonPackages[dir] = append(pythonPackages[dir], unit.Ref)
@@ -48,7 +48,7 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 			continue
 		}
 		dir := path.Dir(p)
-		if unit.Kind == pkg.Package {
+		if unit.NodeKind == pkg.Package {
 			if dir == "." {
 				continue
 			}
@@ -60,7 +60,7 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 			if len(parents) > 1 {
 				confidence = ir.Constrained
 			}
-			edges = append(edges, ir.Edge{Source: parent, Target: unit.Ref, Kind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: ir.Span{End: len(f.Source)}})
+			edges = append(edges, ir.Edge{Edge: parent.To(unit.Ref), RelationKind: "contains", Confidence: confidence, Basis: "package_child", Path: p, Span: ir.Span{End: len(f.Source)}})
 		}
 		// QualifiedName is display context, not identity. Loading a parent may enrich
 		// it while the module ID and all existing declaration IDs remain stable.
@@ -71,5 +71,5 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 		}
 		unit.QualifiedName = strings.Join(parts, ".")
 	}
-	return ir.Organization{Roots: roots, Edges: edges, Entities: units}, nil
+	return ir.Organization{Roots: roots, Edges: edges, Nodes: units}, nil
 }

@@ -31,10 +31,10 @@ func TestFinalizeByBindingRole(t *testing.T) {
 			t.Fatal(o)
 		}
 		e := index.Edges[o.Edges[0]]
-		if e.Kind != o.Kind {
+		if e.RelationKind != o.Kind {
 			t.Fatal(e, o)
 		}
-		switch e.Kind {
+		switch e.RelationKind {
 		case pkg.Reads, pkg.Writes:
 			if e.Target != x || e.Confidence != ir.Constrained {
 				t.Fatal(e)
@@ -71,7 +71,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	g.Index.Add(ir.Edge{Source: ir.DeclarationRef(f.Path, 1), Target: decorator, Path: f.Path, Kind: pkg.Implements, Span: modifier, Basis: "method_contract", Confidence: ir.Constrained})
+	g.Index.Add(ir.Edge{Edge: ir.DeclarationRef(f.Path, 1).To(decorator), Path: f.Path, RelationKind: pkg.Implements, Span: modifier, Basis: "method_contract", Confidence: ir.Constrained})
 	g.Uses[f.Path] = append(g.Uses[f.Path], ir.Use{UseSite: ir.UseSite{Form: pkg.Decorates, Owner: 0, Decorated: 1}, Bindings: []ir.UseBinding{
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "binding", Confidence: ir.Exact},
 		{Target: decorator, Roles: ir.RoleDecorator, Basis: "alias", Confidence: ir.Constrained},
@@ -92,7 +92,7 @@ func TestFinalizeOccurrencesOnce(t *testing.T) {
 			t.Fatal(use)
 		}
 		e := g.Index.Edges[use.Edges[0]]
-		if e.Kind != ir.DecoratorBinding || e.Kind == pkg.Decorates || e.Source != owner || e.Target != decorator || e.Span != modifier || len(e.Evidence) != 2 || e.Confidence != ir.Exact {
+		if e.RelationKind != ir.DecoratorBinding || e.RelationKind == pkg.Decorates || e.Source != owner || e.Target != decorator || e.Span != modifier || len(e.Evidence) != 2 || e.Confidence != ir.Exact {
 			t.Fatal(e)
 		}
 	}
@@ -193,7 +193,7 @@ func TestHeritageIdentity(t *testing.T) {
 func TestFinalizeMissingHeritageEdge(t *testing.T) {
 	f := ir.Facts{Path: "file", TypeRelations: []ir.TypeRelation{{Kind: "extends"}}}
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]ir.Facts{f.Path: f}), ir.Limits{})
-	g.Index.Add(ir.Edge{Kind: pkg.Declares, Path: f.Path, Confidence: ir.Exact})
+	g.Index.Add(ir.Edge{RelationKind: pkg.Declares, Path: f.Path, Confidence: ir.Exact})
 	g.Uses[f.Path] = []ir.Use{{UseSite: ir.UseSite{Form: pkg.Extends}, Bindings: []ir.UseBinding{{Target: ir.DeclarationRef(f.Path, 1)}}}}
 	if err := Finalize(t.Context(), g); err == nil || g.Index.Occurrences != nil {
 		t.Fatal("missing clause linked to unrelated edge zero")

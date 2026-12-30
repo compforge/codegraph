@@ -48,7 +48,7 @@ type counts struct {
 }
 
 func (c *compilation) counts() counts {
-	n := counts{entities: len(c.Index.Entities), edges: len(c.Index.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
+	n := counts{entities: len(c.Index.Nodes), edges: len(c.Index.Edges), bindings: len(c.Bindings), selections: len(c.Selections),
 		gaps: len(c.Gaps), evidence: c.Index.EvidenceCount, proofs: c.ProofCount(), types: c.Values.Steps, flow: c.FlowSteps}
 	for _, sites := range c.Calls {
 		n.calls += len(sites)
@@ -100,7 +100,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			return r.Path
 		}
 		if r.IsDeclaration() {
-			return fmt.Sprintf("%s#%s[%d]", r.Path, c.Index.Entities[r].QualifiedName, r.Declaration)
+			return fmt.Sprintf("%s#%s[%d]", r.Path, c.Index.Nodes[r].QualifiedName, r.Declaration)
 		}
 		return r.Key
 	}
@@ -192,7 +192,7 @@ func (c *compilation) dump(ctx context.Context, out io.Writer, phase, path strin
 			return err
 		}
 		if include(e.Path) {
-			fmt.Fprintf(w, "%s:%d edge %s %q -> %q %s\n", e.Path, e.Span.Start, e.Kind, ref(e.Source), ref(e.Target), e.Confidence)
+			fmt.Fprintf(w, "%s:%d edge %s %q -> %q %s\n", e.Path, e.Span.Start, e.RelationKind, ref(e.Source), ref(e.Target), e.Confidence)
 		}
 	}
 	for _, g := range c.Gaps {

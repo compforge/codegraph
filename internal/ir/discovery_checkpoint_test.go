@@ -44,7 +44,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 		"resource owner": func(v *graphRecord, _ *fileInputRecord) {
 			v.Files[0].ResourceReferences = []ResourceReference{{Owner: 3}}
 		},
-		"dependency": func(v *graphRecord, _ *fileInputRecord) { v.Edges[0].Kind = pkg.Decorates },
+		"dependency": func(v *graphRecord, _ *fileInputRecord) { v.Edges[0].RelationKind = pkg.Decorates },
 		"binding state": func(v *graphRecord, _ *fileInputRecord) {
 			v.Bindings = []ReferenceBinding{{Path: path, State: Bound}}
 		},
@@ -65,7 +65,7 @@ func TestCheckpointDiscoveryInputs(t *testing.T) {
 			}
 			graph := graphRecord{
 				Files: []fileRecord{v.fileRecord(path)},
-				Edges: g.Index.Edges, Entities: slices.Collect(maps.Values(g.Index.Entities)),
+				Edges: g.Index.Edges, Nodes: slices.Collect(maps.Values(g.Index.Nodes)),
 			}
 			f := &graph.Files[0]
 			f.Source = []byte("f();g()")
@@ -149,7 +149,7 @@ func TestCheckpointRejectsMissingClauseEdge(t *testing.T) {
 	g := mergedGraph(t)
 	g.Uses = make(map[string][]Use)
 	g.Resolution.Inputs.Plans = []CallPlan{{Name: "fixture", Paths: g.Scope.Names}}
-	addClause(g, Edge{Source: DeclarationRef("types.ts", 0), Target: DeclarationRef("types.ts", 1), Kind: pkg.Extends, Confidence: Exact})
+	addClause(g, Edge{Edge: DeclarationRef("types.ts", 0).To(DeclarationRef("types.ts", 1)), RelationKind: pkg.Extends, Confidence: Exact})
 	r := g.resolutionRecord()
 	if err := r.restore(t.Context(), g); err != nil {
 		t.Fatal(err)

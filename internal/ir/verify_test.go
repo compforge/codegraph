@@ -74,7 +74,7 @@ func TestBindingIdentity(t *testing.T) {
 			}
 		}
 	}
-	edge := Edge{Source: DocumentRef("types.ts"), Kind: pkg.UsesType, Confidence: Exact, Path: "types.ts"}
+	edge := Edge{Edge: DocumentRef("types.ts").To(Ref{}), RelationKind: pkg.UsesType, Confidence: Exact, Path: "types.ts"}
 	for _, r := range []Ref{a, b} {
 		edge.Target = r
 		x.Add(edge)

@@ -35,7 +35,7 @@ type NamespaceIndex struct {
 }
 
 func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organization, error) {
-	units := map[ir.NamespaceKey]ir.Entity{}
+	units := map[ir.NamespaceKey]ir.Node{}
 	roots := map[string]ir.Ref{}
 	var edges []Edge
 	for _, p := range scope.Names {
@@ -50,19 +50,19 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 		key := ir.NamespaceKey{Language: f.Language, Kind: "Package", Anchor: anchor, Name: f.Package}
 		u, ok := units[key]
 		if !ok {
-			u = key.Entity(scope.Resolution.GoPackage(anchor, f.Package))
+			u = key.Node(scope.Resolution.GoPackage(anchor, f.Package))
 			units[key] = u
 		}
 		if root, module, ok := scope.Resolution.GoModule(anchor); ok {
 			mk := moduleKey(root, module)
 			owner, found := units[mk]
 			if !found {
-				owner = mk.Entity(module)
+				owner = mk.Node(module)
 				units[mk] = owner
 			}
 			// A manifest declaration supplies ownership evidence when present;
 			// caller context remains usable for deliberately partial source graphs.
-			edge := Edge{Source: owner.Ref, Target: u.Ref, Kind: "contains", Confidence: "exact", Basis: "module_context", Path: p, Span: f.PackageSpan}
+			edge := Edge{Edge: owner.Ref.To(u.Ref), RelationKind: "contains", Confidence: "exact", Basis: "module_context", Path: p, Span: f.PackageSpan}
 			if manifest := scope.Files[path.Join(root, "go.mod")]; manifest.Manifest != nil && manifest.Manifest.Name == module {
 				edge.Basis = "source_manifest"
 				edge.Evidence = []ir.Evidence{{Basis: "source_manifest", Confidence: "exact", Location: &ir.SourceLocation{Path: manifest.Path, Span: manifest.Manifest.NameSpan}}}
@@ -70,14 +70,14 @@ func (Adapter) Organize(ctx context.Context, scope ir.AnalysisScope) (ir.Organiz
 			edges = append(edges, edge)
 		}
 		roots[p] = u.Ref
-		edges = append(edges, Edge{Source: ir.DocumentRef(p), Target: u.Ref, Kind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
+		edges = append(edges, Edge{Edge: ir.DocumentRef(p).To(u.Ref), RelationKind: "declares", Confidence: "exact", Basis: "source_namespace", Path: p, Span: f.PackageSpan})
 	}
-	out := make([]ir.Entity, 0, len(units))
+	out := make([]ir.Node, 0, len(units))
 	for _, unit := range units {
 		out = append(out, unit)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Ref.SyntheticKey() < out[j].Ref.SyntheticKey() })
-	return ir.Organization{Entities: out, Roots: roots, Edges: edges}, nil
+	return ir.Organization{Nodes: out, Roots: roots, Edges: edges}, nil
 }
 
 func (x *packageIndex) ScopeFiles(f ir.Facts) []string {
@@ -102,12 +102,12 @@ func (x *packageIndex) importedFiles(f ir.Facts) map[string][]string {
 	for i, imp := range f.Imports {
 		for _, id := range x.imports[ir.ImportItemRef(f.Path, i, -1)] {
 			target := x.Edges[id].Target
-			if x.Entities[target].Kind != "Package" {
+			if x.Nodes[target].NodeKind != "Package" {
 				continue
 			}
 			alias := imp.Alias
 			if alias == "" {
-				alias = x.Entities[target].Name
+				alias = x.Nodes[target].Name
 			}
 			for path := range x.packageFiles(packageView{root: target}) {
 				imports[alias] = append(imports[alias], path)
@@ -148,7 +148,7 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 				}
 			} else {
 				for _, target := range index.Namespace(index.Roots[name]).Members(d.Receiver) {
-					if target.IsDeclaration() && index.Entities[target].IsType() && (!strings.HasSuffix(target.Path, "_test.go") || strings.HasSuffix(name, "_test.go")) {
+					if target.IsDeclaration() && index.Nodes[target].IsType() && (!strings.HasSuffix(target.Path, "_test.go") || strings.HasSuffix(name, "_test.go")) {
 						targets = append(targets, target)
 					}
 				}
@@ -160,7 +160,7 @@ func (c *checker) bindReceivers(ctx context.Context, g *ir.Graph, paths []string
 				confidence = ir.Constrained
 			}
 			for _, owner := range targets {
-				index.Add(Edge{Source: owner, Target: ir.SourceRef(name, i), Kind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
+				index.Add(Edge{Edge: owner.To(ir.SourceRef(name, i)), RelationKind: "contains", Confidence: confidence, Basis: "receiver_declaration", Path: name, Span: d.Span})
 				if err := index.Err(); err != nil {
 					return err
 				}

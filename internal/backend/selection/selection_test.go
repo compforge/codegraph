@@ -69,13 +69,13 @@ func selectDependencyBridges(ctx context.Context, nodes map[string]pkg.Node, rel
 	core := selection{}
 	for id, n := range nodes {
 		ref := ir.SyntheticRef(id)
-		index.RegisterEntities(ir.Organization{Entities: []ir.Entity{{Ref: ref, Kind: n.Kind, Local: local[id]}}})
+		index.RegisterNodes(ir.Organization{Nodes: []ir.Node{{Node: ref.Node(), NodeKind: n.Kind, Local: local[id]}}})
 		if _, ok := selected[id]; ok {
 			core[ref] = coreSelection
 		}
 	}
 	for _, e := range relations {
-		index.Add(ir.Edge{Source: ir.SyntheticRef(e.Source), Target: ir.SyntheticRef(e.Target), Kind: e.Kind})
+		index.Add(ir.Edge{Edge: ir.SyntheticRef(e.Source).To(ir.SyntheticRef(e.Target)), RelationKind: e.Kind})
 	}
 	// The backend reads the completed edge table.
 	emit, err := (&ir.Result{Index: index}).EmitIndex(ctx)
@@ -106,14 +106,14 @@ func TestBridgeAnchorLabels(t *testing.T) {
 		if local {
 			kind = pkg.Variable
 		}
-		x.Entities[ref(name)] = ir.Entity{Ref: ref(name), Kind: kind, Local: local}
+		x.Nodes[ref(name)] = ir.Node{Node: ref(name).Node(), NodeKind: kind, Local: local}
 	}
 	for i, pair := range [][2]string{
 		{"a", "in"}, {"a", "in"}, {"b", "in"}, {"in", "a"},
 		{"a", "out"}, {"out", "a"}, {"out", "b"},
 		{"a", "self"}, {"a", "self"}, {"self", "a"},
 	} {
-		x.Add(ir.Edge{Source: ref(pair[0]), Target: ref(pair[1]), Kind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}})
+		x.Add(ir.Edge{Edge: ref(pair[0]).To(ref(pair[1])), RelationKind: pkg.Reads, Span: ir.Span{Start: i, End: i + 1}})
 	}
 	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
 	if err != nil {
@@ -138,9 +138,9 @@ func TestProjectedInitializerCalls(t *testing.T) {
 	owner, local, target := ir.SyntheticRef("caller"), ir.SyntheticRef("temporary"), ir.SyntheticRef("callee")
 	x := ir.NewIndex(nil)
 	x.Edges = []ir.Edge{
-		{Source: owner, Target: local, Kind: pkg.Encloses},
-		{Source: local, Target: target, Kind: pkg.Calls, Span: ir.Span{Start: 2, End: 5}, Evidence: []ir.Evidence{{Basis: "first"}}},
-		{Source: local, Target: target, Kind: pkg.Calls, Span: ir.Span{Start: 8, End: 11}, Evidence: []ir.Evidence{{Basis: "second"}}},
+		{Edge: owner.To(local), RelationKind: pkg.Encloses},
+		{Edge: local.To(target), RelationKind: pkg.Calls, Span: ir.Span{Start: 2, End: 5}, Evidence: []ir.Evidence{{Basis: "first"}}},
+		{Edge: local.To(target), RelationKind: pkg.Calls, Span: ir.Span{Start: 8, End: 11}, Evidence: []ir.Evidence{{Basis: "second"}}},
 	}
 	view, err := (&ir.Result{Index: x}).EmitIndex(t.Context())
 	if err != nil {

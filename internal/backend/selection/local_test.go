@@ -31,7 +31,7 @@ func TestLocalAdmissionSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := func(i int) ir.Ref { return ir.DeclarationRef(path, i) }
-	x.Add(ir.Edge{Source: ref(3), Target: ref(4), Kind: pkg.Captures})
+	x.Add(ir.Edge{Edge: ref(3).To(ref(4)), RelationKind: pkg.Captures})
 	// Seven entities, six declarations, four locals and seven relations.
 	// The capture takes two propagation steps under either bridge policy.
 	for _, tc := range []struct {

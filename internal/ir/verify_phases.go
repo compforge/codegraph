@@ -23,11 +23,11 @@ func (g *Graph) VerifyDeclarations(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, ok := g.Index.Entities[DocumentRef(path)]; !ok {
+		if _, ok := g.Index.Nodes[DocumentRef(path)]; !ok {
 			return fmt.Errorf("%s: missing document", path)
 		}
 		for i, d := range f.Declarations {
-			if _, ok := g.Index.Entities[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {
+			if _, ok := g.Index.Nodes[DeclarationRef(path, i)]; !ok || d.Parent < -1 || d.Parent >= len(f.Declarations) || d.Parent == i {
 				return fmt.Errorf("%s: invalid declaration %d with parent %d", path, i, d.Parent)
 			}
 		}
@@ -64,7 +64,7 @@ func (x *Index) verifySelection(s Selection) error {
 		return fmt.Errorf("invalid property %v", p)
 	}
 	for _, m := range s.Members {
-		if _, ok := x.Entities[m.Ref]; !ok || !m.IsDeclaration() || !m.Confidence.Valid() {
+		if _, ok := x.Nodes[m.Ref]; !ok || !m.IsDeclaration() || !m.Confidence.Valid() {
 			return fmt.Errorf("invalid member %v", m.Ref)
 		}
 	}
@@ -156,7 +156,7 @@ func (g *Graph) VerifyCalls(ctx context.Context) error {
 			at := SourceLocation{path, f.Calls[c.Ordinal].Span}
 			sites[at] = c
 			for _, b := range c.Targets {
-				if _, ok := x.Entities[b.Target]; !ok || !b.Confidence.Valid() || b.Roles&RoleCall == 0 || !x.validLocation(b.Location) {
+				if _, ok := x.Nodes[b.Target]; !ok || !b.Confidence.Valid() || b.Roles&RoleCall == 0 || !x.validLocation(b.Location) {
 					return fmt.Errorf("invalid call target %v at %v", b.Target, at)
 				}
 			}

@@ -56,7 +56,7 @@ func (r *resolutionRecord) restore(ctx context.Context, g *Graph) error {
 
 func (x *Index) validOperands(targets []BindingTarget) bool {
 	for _, t := range targets {
-		if _, ok := x.Entities[t.Ref]; !ok || !t.Confidence.Valid() {
+		if _, ok := x.Nodes[t.Ref]; !ok || !t.Confidence.Valid() {
 			return false
 		}
 	}

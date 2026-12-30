@@ -26,10 +26,10 @@ func TestPackageIndex(t *testing.T) {
 	})
 	root := ir.SyntheticRef("lib")
 	foreign := ir.SyntheticRef("other")
-	x.RegisterEntities(ir.Organization{Roots: map[string]Ref{lib: root, test: root, other: foreign}, Entities: []ir.Entity{{Ref: root, Kind: "Package", Name: "lib"}}})
+	x.RegisterNodes(ir.Organization{Roots: map[string]Ref{lib: root, test: root, other: foreign}, Nodes: []ir.Node{{Node: root.Node(), NodeKind: "Package", Name: "lib"}}})
 	item := ir.ImportItemRef(app, 0, -1)
 	add := func(path string, kind pkg.RelationKind, from, to Ref, at int) {
-		x.Add(Edge{Source: from, Target: to, Kind: kind, Path: path, Span: ir.Span{Start: at, End: at + 1}, Confidence: ir.Exact})
+		x.Add(Edge{Edge: from.To(to), RelationKind: kind, Path: path, Span: ir.Span{Start: at, End: at + 1}, Confidence: ir.Exact})
 	}
 	add(lib, pkg.Declares, ir.DocumentRef(lib), ir.DeclarationRef(lib, 0), 1)
 	add(lib, pkg.Declares, ir.DocumentRef(lib), root, 2)

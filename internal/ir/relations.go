@@ -65,7 +65,7 @@ func (x *Index) GrowEdges(extra int) {
 }
 
 func (e Edge) Key() EdgeKey {
-	return EdgeKey{e.Source, e.Target, e.Kind, e.Path, e.Span}
+	return EdgeKey{e.Source, e.Target, e.RelationKind, e.Path, e.Span}
 }
 
 var edgeSeed = maphash.MakeSeed()
@@ -164,12 +164,12 @@ func (x *Index) Conflicts() []Gap {
 	reported := map[site]bool{}
 	var gaps []Gap
 	for _, e := range x.Edges {
-		if e.Confidence != "exact" || (e.Kind != pkg.Uses && e.Kind != pkg.Calls && e.Kind != pkg.Reads && e.Kind != pkg.Writes && e.Kind != pkg.UsesType) {
+		if e.Confidence != "exact" || (e.RelationKind != pkg.Uses && e.RelationKind != pkg.Calls && e.RelationKind != pkg.Reads && e.RelationKind != pkg.Writes && e.RelationKind != pkg.UsesType) {
 			continue
 		}
-		k := site{e.Source, e.Kind, e.Path, e.Span}
+		k := site{e.Source, e.RelationKind, e.Path, e.Span}
 		if target, ok := seen[k]; ok && !reported[k] && !x.sameTarget(target, e.Target) {
-			gaps = append(gaps, Gap{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.Kind)})
+			gaps = append(gaps, Gap{Resolution: pkg.Resolution{Origin: pkg.OriginRepository, Status: pkg.StatusAmbiguous}, Path: e.Path, Span: e.Span, Code: "conflicting_binding", Reference: "multiple exact targets for one occurrence", Relation: string(e.RelationKind)})
 			reported[k] = true
 		}
 		seen[k] = e.Target

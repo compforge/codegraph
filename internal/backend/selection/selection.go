@@ -124,7 +124,7 @@ func (s *entitySelector) step(ctx context.Context) error {
 func (s *entitySelector) collect(ctx context.Context) (selection, error) {
 	s.selected = selection{}
 	checkLocals := s.policy.GlobalVariablesOnly || s.policy.IncludeDependencyBridges
-	for ref, e := range s.index.Entities() {
+	for ref, e := range s.index.NodeInfos() {
 		if err := s.step(ctx); err != nil {
 			return nil, err
 		}
@@ -190,7 +190,7 @@ func (s *entitySelector) bridges(ctx context.Context) error {
 	if s.policy.GlobalVariablesOnly {
 		s.owners = dependencyOwners{}
 	}
-	for id, n := range s.index.Entities() {
+	for id, n := range s.index.NodeInfos() {
 		if s.policy.GlobalVariablesOnly && n.Local {
 			if err := s.step(ctx); err != nil {
 				return err

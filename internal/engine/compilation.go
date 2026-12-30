@@ -173,7 +173,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 		}
 		stats := &report.Analysis
 		stats.TypeSteps, stats.FlowSteps = g.Values.Steps, g.FlowSteps
-		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Entities), len(g.Index.Edges), g.Index.EvidenceCount
+		stats.Entities, stats.Relations, stats.Evidence = len(g.Index.Nodes), len(g.Index.Edges), g.Index.EvidenceCount
 		stats.Resolutions = g.ResolutionCounts()
 		for _, count := range stats.Resolutions {
 			if count.Status == pkg.StatusResolved {

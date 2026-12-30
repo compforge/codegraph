@@ -101,7 +101,7 @@ export function make() { return { remote: 1 } }`
 				if e.Target.Path != "model.ts" || e.Source.Path != path {
 					continue
 				}
-				switch e.Kind {
+				switch e.RelationKind {
 				case pkg.Calls:
 					calls++
 				case pkg.Reads:
@@ -188,8 +188,8 @@ export function run(row: Row, other: Other) {
 		}
 		calls := map[string]int{}
 		for _, e := range c.Index.Edges {
-			if e.Kind == pkg.Calls && e.Target.Path == "api.ts" {
-				calls[c.Index.Entities[e.Target].Name]++
+			if e.RelationKind == pkg.Calls && e.Target.Path == "api.ts" {
+				calls[c.Index.Nodes[e.Target].Name]++
 			}
 		}
 		if calls["save"] != 3 || calls["store"] != 1 {
@@ -225,7 +225,7 @@ export function use(row:Row) {
 		}
 		var calls int
 		for _, e := range c.Index.Edges {
-			if e.Kind != pkg.Calls || e.Target.Path != "api.ts" || c.Index.Entities[e.Target].Name != "save" {
+			if e.RelationKind != pkg.Calls || e.Target.Path != "api.ts" || c.Index.Nodes[e.Target].Name != "save" {
 				continue
 			}
 			d := c.Scope.Files[e.Target.Path].Declarations[e.Target.Declaration]

@@ -127,7 +127,7 @@ func (r *callbackSources) read(q callbackRead) (callbackSource, error) {
 			target = ir.DeclarationRef(q.Path, i)
 		}
 	case ir.ValueName:
-		if names := g.Resolution.Names[q.SourceLocation].Targets; len(names) == 1 && !g.Index.Entities[names[0].Ref].IsType() {
+		if names := g.Resolution.Names[q.SourceLocation].Targets; len(names) == 1 && !g.Index.Nodes[names[0].Ref].IsType() {
 			target = names[0].Ref
 		}
 	}

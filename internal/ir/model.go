@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/compforge/codegraph/pkg"
+	"github.com/compforge/codegraph/pkg/graph"
 )
 
 type Confidence = pkg.Confidence
@@ -22,10 +23,10 @@ var ErrEdgeLimit = errors.New("relation limit reached")
 type refKind uint8
 
 const (
-	invalidEntity refKind = iota
-	documentEntity
-	declarationEntity
-	syntheticEntity
+	invalidNode refKind = iota
+	documentNode
+	declarationNode
+	syntheticNode
 )
 
 // Ref addresses an entity by document, declaration occurrence, or language-owned
@@ -40,20 +41,20 @@ type Ref struct {
 }
 
 func DocumentRef(path string) Ref {
-	return Ref{Path: path, Declaration: -1, Provenance: documentEntity}
+	return Ref{Path: path, Declaration: -1, Provenance: documentNode}
 }
 func DeclarationRef(path string, index int) Ref {
-	return Ref{Path: path, Declaration: index, Provenance: declarationEntity}
+	return Ref{Path: path, Declaration: index, Provenance: declarationNode}
 }
-func SyntheticRef(key string) Ref { return Ref{Key: key, Provenance: syntheticEntity} }
+func SyntheticRef(key string) Ref { return Ref{Key: key, Provenance: syntheticNode} }
 func SourceRef(path string, owner int) Ref {
 	if owner < 0 {
 		return DocumentRef(path)
 	}
 	return DeclarationRef(path, owner)
 }
-func (r Ref) IsDeclaration() bool  { return r.Provenance == declarationEntity }
-func (r Ref) IsDocument() bool     { return r.Provenance == documentEntity }
+func (r Ref) IsDeclaration() bool  { return r.Provenance == declarationNode }
+func (r Ref) IsDocument() bool     { return r.Provenance == documentNode }
 func (r Ref) SyntheticKey() string { return r.Key }
 
 type Evidence struct {
@@ -62,16 +63,18 @@ type Evidence struct {
 	Location   *SourceLocation
 }
 
+func (r Ref) To(target Ref) graph.Edge[Ref] { return graph.Edge[Ref]{Source: r, Target: target} }
+
 // Edge is one occurrence; producers supply a single derivation via Basis/Confidence.
 // Index canonicalizes these contributions into Evidence.
 type Edge struct {
-	Evidence       []Evidence
-	Source, Target Ref
-	Kind           pkg.RelationKind
-	Basis          string
-	Confidence     Confidence
-	Path           string
-	Span           Span
+	Evidence []Evidence
+	graph.Edge[Ref]
+	pkg.RelationKind
+	Basis      string
+	Confidence Confidence
+	Path       string
+	Span       Span
 }
 type Gap struct {
 	pkg.Resolution

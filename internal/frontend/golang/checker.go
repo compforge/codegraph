@@ -208,7 +208,7 @@ func namedReceiver(t types.Type) *types.Named {
 func (c *checker) typeIdentity(t types.Type) ir.Type {
 	if named := namedReceiver(t); named != nil && !c.ambiguous[named.Obj()] {
 		ref := c.decls[named.Obj().Pos()]
-		if ref.IsDeclaration() && c.index.Entities[ref].IsType() {
+		if ref.IsDeclaration() && c.index.Nodes[ref].IsType() {
 			return ir.Type{Symbol: c.index.SymbolOf(ref).ID, Confidence: ir.Constrained}
 		}
 	}
@@ -514,7 +514,7 @@ func (c *packageLoader) check(view packageView) *types.Package {
 				continue
 			}
 			target := c.index.Edges[ids[0]].Target
-			if c.index.Entities[target].Kind == "Package" {
+			if c.index.Nodes[target].NodeKind == "Package" {
 				imports.roots[imp.Path] = target
 			}
 		}
@@ -536,7 +536,7 @@ func (c *packageLoader) check(view packageView) *types.Package {
 			diagnostics = append(diagnostics, e.Pos)
 		}
 	}}
-	pkg, err := cfg.Check(c.index.Entities[view.root].QualifiedName, c.fset, files, &info)
+	pkg, err := cfg.Check(c.index.Nodes[view.root].QualifiedName, c.fset, files, &info)
 	if c.ctx.Err() != nil {
 		return nil
 	}

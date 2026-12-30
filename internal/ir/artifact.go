@@ -28,7 +28,7 @@ type fileRecord struct {
 // artifacts. Only a completed graph contains navigation occurrences.
 type graphRecord struct {
 	Files    []fileRecord
-	Entities []Entity
+	Nodes    []Node
 	Edges    []Edge
 	Bindings []ReferenceBinding
 	Gaps     []Gap
@@ -57,7 +57,7 @@ func encodeGraph(ctx context.Context, enc *gob.Encoder, v View) error {
 		}
 		data.Files = append(data.Files, v.fileRecord(path))
 	}
-	data.Entities = slices.Collect(maps.Values(v.entities))
+	data.Nodes = slices.Collect(maps.Values(v.nodes))
 	if err := enc.Encode(&data); err != nil {
 		return fmt.Errorf("encode semantic IR: %w", err)
 	}
@@ -136,7 +136,7 @@ func decodeGraph(ctx context.Context, dec *gob.Decoder) (*Result, error) {
 
 func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 	x := &Index{
-		documentIndex: &documentIndex{Files: make(map[string]Facts, len(d.Files))}, Entities: make(map[Ref]Entity, len(d.Entities)),
+		documentIndex: &documentIndex{Files: make(map[string]Facts, len(d.Files))}, Nodes: make(map[Ref]Node, len(d.Nodes)),
 		Edges: d.Edges, Occurrences: make(map[string][]Occurrence),
 	}
 	g := Result{Index: x, Uses: make(map[string][]Use), Gaps: d.Gaps, Bindings: d.Bindings}
@@ -160,11 +160,11 @@ func (d *graphRecord) restore(ctx context.Context) (*Result, error) {
 			x.Occurrences[f.Path] = r.Occurrences
 		}
 	}
-	for _, e := range d.Entities {
-		if _, exists := x.Entities[e.Ref]; exists {
+	for _, e := range d.Nodes {
+		if _, exists := x.Nodes[e.Ref]; exists {
 			return nil, fmt.Errorf("duplicate entity %+v", e.Ref)
 		}
-		x.Entities[e.Ref] = e
+		x.Nodes[e.Ref] = e
 	}
 	if err := g.Verify(ctx); err != nil {
 		return nil, err

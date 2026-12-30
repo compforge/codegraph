@@ -28,7 +28,7 @@ func (n Dense) Nodes() graph.Nodes {
 
 // Directed is a topology-only view over a graph with dense integer keys.
 // Parallel edges remain distinct in the source but share one neighbor here.
-type Directed[E cg.Edge[int]] struct {
+type Directed[E cg.Endpoints[int]] struct {
 	Dense
 	View cg.Graph[int, E]
 }

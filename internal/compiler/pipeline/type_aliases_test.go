@@ -38,7 +38,7 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 	}
 	for _, graph := range []*ir.Graph{g, restored} {
 		refs := map[string]ir.Ref{}
-		for ref, e := range graph.Index.Entities {
+		for ref, e := range graph.Index.Nodes {
 			if e.IsType() {
 				refs[e.Name] = ref
 			}
@@ -76,8 +76,8 @@ func TestTypeAliasCheckpoint(t *testing.T) {
 		}
 		direct := map[string]string{}
 		for _, e := range graph.Index.Edges {
-			if e.Kind == pkg.Aliases && graph.Index.Entities[e.Source].Kind == pkg.TypeAlias {
-				direct[graph.Index.Entities[e.Source].Name] = graph.Index.Entities[e.Target].Name
+			if e.RelationKind == pkg.Aliases && graph.Index.Nodes[e.Source].NodeKind == pkg.TypeAlias {
+				direct[graph.Index.Nodes[e.Source].Name] = graph.Index.Nodes[e.Target].Name
 			}
 		}
 		if len(direct) != 4 || direct["Record"] != "Item" || direct["Item"] != "Entry" || direct["Left"] != "Right" || direct["Right"] != "Left" {

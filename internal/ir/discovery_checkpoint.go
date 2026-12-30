@@ -135,7 +135,7 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 	}
 	x.Occurrences = nil
 	x.limits = limits
-	if len(x.Entities) > limits.Entities || len(x.Edges) > limits.Relations {
+	if len(x.Nodes) > limits.Entities || len(x.Edges) > limits.Relations {
 		return nil, fmt.Errorf("checkpoint exceeds entity or relation budget")
 	}
 	x.members = make(map[Ref]map[string][]Ref)
@@ -144,9 +144,9 @@ func DecodeCheckpoint(ctx context.Context, dec *gob.Decoder, plan AnalysisPlan, 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		switch edge.Kind {
+		switch edge.RelationKind {
 		case pkg.Uses, pkg.Calls, pkg.Reads, pkg.Writes, pkg.UsesType, pkg.Captures, pkg.UsesResource, pkg.Decorates, DecoratorBinding:
-			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.Kind)
+			return nil, fmt.Errorf("%s: premature %s dependency", edge.Path, edge.RelationKind)
 		}
 		slot, _, exists := x.edgeSlot(edge.Key())
 		if exists {
@@ -255,8 +255,8 @@ func (d *fileInputRecord) restore(g *Graph, f Facts) error {
 		if item == nil {
 			return false
 		}
-		e := g.Index.Entities[*item]
-		return e.Kind == pkg.Import && e.Location != nil && e.Location.Path == f.Path
+		e := g.Index.Nodes[*item]
+		return e.NodeKind == pkg.Import && e.Location != nil && e.Location.Path == f.Path
 	}
 	for i, u := range g.Uses[f.Path] {
 		if !u.IsHeritage() || u.Ordinal != i || u.Direct != nil && !validImport(u.Direct) {

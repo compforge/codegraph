@@ -102,8 +102,8 @@ func TestDiscoveryTypeRoles(t *testing.T) {
 		g.DiscoveryFor(f.Path).Rules.TypeOnlyDeclarations = true
 		local := ir.BindingTarget{Ref: ir.DeclarationRef(f.Path, 0), Confidence: ir.Constrained}
 		remote := ir.BindingTarget{Ref: ir.DeclarationRef("b.go", 0), Confidence: ir.Speculative}
-		g.Index.Entities[local.Ref] = ir.Entity{Ref: local.Ref, Kind: pkg.Struct}
-		g.Index.Entities[remote.Ref] = ir.Entity{Ref: remote.Ref, Kind: pkg.Variable}
+		g.Index.Nodes[local.Ref] = ir.Node{Node: local.Ref.Node(), NodeKind: pkg.Struct}
+		g.Index.Nodes[remote.Ref] = ir.Node{Node: remote.Ref.Node(), NodeKind: pkg.Variable}
 		for i, b := range []ir.ReferenceBinding{
 			{Targets: []ir.BindingTarget{local}},
 			{Targets: []ir.BindingTarget{local, remote}, Basis: "lexical_name"},

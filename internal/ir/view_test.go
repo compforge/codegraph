@@ -73,8 +73,8 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	if err := x.declareSymbols(file); err != nil {
 		t.Fatal(err)
 	}
-	x.Entities[ref] = Entity{Ref: ref, Binding: &ModuleBinding{LocalName: "run"}, Location: &at, NameLocation: &at, SignatureLocation: &at, Comments: []Comment{{Text: "comment"}}, Documentation: []Documentation{{Text: "doc"}}}
-	x.Add(Edge{Source: DocumentRef(path), Target: ref, Kind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
+	x.Nodes[ref] = Node{Node: ref.Node(), Binding: &ModuleBinding{LocalName: "run"}, Location: &at, NameLocation: &at, SignatureLocation: &at, Comments: []Comment{{Text: "comment"}}, Documentation: []Documentation{{Text: "doc"}}}
+	x.Add(Edge{Edge: DocumentRef(path).To(ref), RelationKind: pkg.Calls, Path: path, Span: at.Span, Evidence: []Evidence{{Location: &at, Basis: "test", Confidence: Exact}}})
 	site := UseSite{Form: pkg.Calls, Owner: -1, Direct: &ref}
 	x.Occurrences = map[string][]Occurrence{path: {{UseSite: site, Kind: pkg.Calls, Edges: []int{0}}}}
 	g := Result{Index: x, Uses: map[string][]Use{path: {{UseSite: site, Bindings: []UseBinding{{Target: ref, Location: &at}}}}},
@@ -83,7 +83,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := v.Entity(ref)
+	e := v.Node(ref)
 	e.Binding.LocalName = ""
 	e.Location.Path, e.NameLocation.Path, e.SignatureLocation.Path = "", "", ""
 	e.Comments[0].Text, e.Documentation[0].Text = "", ""
@@ -105,7 +105,7 @@ func TestViewIsolatesConsumers(t *testing.T) {
 		proof.Location.Path = ""
 	}
 
-	e = v.Entity(DeclarationRef(path, 0))
+	e = v.Node(DeclarationRef(path, 0))
 	if e.Binding.LocalName != "run" || e.Location.Path != path || e.NameLocation.Path != path || e.SignatureLocation.Path != path || e.Comments[0].Text != "comment" || e.Documentation[0].Text != "doc" || v.File(path).Manifest().Name != "app" {
 		t.Fatal("entity or source metadata shared with consumer")
 	}
@@ -131,12 +131,12 @@ func TestSemanticGraphTraversal(t *testing.T) {
 	from, to, isolated := DeclarationRef("a.go", 0), DeclarationRef("b.go", 0), DocumentRef("empty.go")
 	x := NewIndex(nil)
 	for _, key := range []Ref{from, to, isolated} {
-		x.Entities[key] = Entity{Ref: key}
+		x.Nodes[key] = Node{Node: key.Node()}
 	}
 	for i, kind := range []pkg.RelationKind{pkg.Calls, pkg.Calls, pkg.Reads} {
 		span := Span{Start: i * 2, End: i*2 + 1}
 		proof := Evidence{Basis: "binding", Confidence: Exact, Location: &SourceLocation{Path: from.Path, Span: span}}
-		x.Add(Edge{Source: from, Target: to, Kind: kind, Path: from.Path, Span: span, Evidence: []Evidence{proof}})
+		x.Add(Edge{Edge: from.To(to), RelationKind: kind, Path: from.Path, Span: span, Evidence: []Evidence{proof}})
 	}
 	result := Result{Index: x}
 	v, err := result.EmitIndex(t.Context())
@@ -144,7 +144,7 @@ func TestSemanticGraphTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := slices.Collect(v.Nodes())
-	if len(keys) != 3 || !slices.Contains(keys, isolated) || v.Entity(from).Key() != from {
+	if len(keys) != 3 || !slices.Contains(keys, isolated) || v.Node(from).Key() != from {
 		t.Fatal(keys)
 	}
 	out, in := slices.Collect(v.Outgoing(from)), slices.Collect(v.Incoming(to))
@@ -152,7 +152,7 @@ func TestSemanticGraphTraversal(t *testing.T) {
 		t.Fatal(out, in)
 	}
 	for i, e := range out {
-		if e.SourceKey() != from || e.TargetKey() != to || e.Kind != x.Edges[i].Kind || e.Span.Start != 2*i || e.Confidence != Exact {
+		if e.SourceKey() != from || e.TargetKey() != to || e.Kind != x.Edges[i].RelationKind || e.Span.Start != 2*i || e.Confidence != Exact {
 			t.Fatal(e)
 		}
 		proofs := slices.Collect(e.Evidence())

@@ -98,7 +98,7 @@ export class Row{save(){}}`
 				case site("task").Span:
 					signature = len(call.Targets) == 0
 				case site("f").Span:
-					copied = len(call.Targets) == 1 && call.Targets[0].Target.Path == "model.ts" && c.Index.Entities[call.Targets[0].Target].Name == "load"
+					copied = len(call.Targets) == 1 && call.Targets[0].Target.Path == "model.ts" && c.Index.Nodes[call.Targets[0].Target].Name == "load"
 				}
 			}
 			if !copied || !signature {
@@ -143,7 +143,7 @@ export function run(){
 		case "inference":
 			s := c.Selections[site]
 			if method {
-				if len(s.Members) != 1 || s.Members[0].Path != "model.ts" || c.Index.Entities[s.Members[0].Ref].Name != "execute" {
+				if len(s.Members) != 1 || s.Members[0].Path != "model.ts" || c.Index.Nodes[s.Members[0].Ref].Name != "execute" {
 					t.Fatalf("missing method declaration: %+v", s.Members)
 				}
 			} else if s.Property == nil || s.Property.Start != strings.Index(src, "execute") {
@@ -162,7 +162,7 @@ export function run(){
 					if c.Scope.Files["app.ts"].Calls[call.Ordinal].NameSpan != want.span {
 						continue
 					}
-					if len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Entities[call.Targets[0].Target].Name != want.name || want.name == "load" && call.Targets[0].Basis != "callable_binding" {
+					if len(call.Targets) != 1 || call.Targets[0].Target.Path != "model.ts" || c.Index.Nodes[call.Targets[0].Target].Name != want.name || want.name == "load" && call.Targets[0].Basis != "callable_binding" {
 						t.Errorf("expected %s at %v, got %+v", want.name, want.span, call)
 					}
 					found = true
@@ -207,7 +207,7 @@ export function use(){
 		}
 		if step.name == "calls" {
 			for _, call := range c.Calls["app.tsx"] {
-				if c.Scope.Files["app.tsx"].Calls[call.Ordinal].NameSpan == last("run") && len(call.Targets) == 1 && c.Index.Entities[call.Targets[0].Target].Name == "load" {
+				if c.Scope.Files["app.tsx"].Calls[call.Ordinal].NameSpan == last("run") && len(call.Targets) == 1 && c.Index.Nodes[call.Targets[0].Target].Name == "load" {
 					return
 				}
 			}
@@ -287,7 +287,7 @@ func Convert(n int) int { return int(n) }`
 			}
 			local := calls["Local"]
 			if local.Origin != pkg.OriginRepository || local.Status != pkg.StatusResolved || len(local.Bindings) != 1 ||
-				local.Bindings[0].Basis != "callable_binding" || g.Index.Entities[local.Bindings[0].Target].Name != "func" {
+				local.Bindings[0].Basis != "callable_binding" || g.Index.Nodes[local.Bindings[0].Target].Name != "func" {
 				t.Fatalf("local: %+v", local)
 			}
 			param := calls["Param"]

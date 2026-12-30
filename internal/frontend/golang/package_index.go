@@ -38,7 +38,7 @@ func (x *packageIndex) Analyze(ctx context.Context) error {
 			return err
 		}
 		e := &x.Edges[id]
-		switch e.Kind {
+		switch e.RelationKind {
 		case pkg.Declares:
 			if !e.Source.IsDocument() || x.Roots[e.Path] != e.Target || x.Files[e.Path].Language != "go" {
 				continue

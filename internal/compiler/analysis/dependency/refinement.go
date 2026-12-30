@@ -24,7 +24,7 @@ func RefineUses(ctx context.Context, g *ir.Graph) error {
 						b.Roles = ir.RoleRead
 					case ir.CallTargetUse:
 						b.Roles = ir.RoleRead
-						if g.Index.Entities[b.Target].IsType() {
+						if g.Index.Nodes[b.Target].IsType() {
 							b.Roles = ir.RoleType
 						}
 					}

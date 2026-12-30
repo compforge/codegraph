@@ -107,7 +107,7 @@ func reference(g *ir.Graph, f ir.Facts, i int, inputs *ir.DiscoveryInputs, b *ir
 		}
 		if roles == 0 && inputs.Rules.TypeOnlyDeclarations && (u.Form == ir.NameUse || u.Form == ir.CompositeKeyUse) && !g.Plan.DeferName(f.Path, u) {
 			for j := range u.Bindings {
-				if g.Index.Entities[u.Bindings[j].Target].IsType() {
+				if g.Index.Nodes[u.Bindings[j].Target].IsType() {
 					u.Bindings[j].Roles = ir.RoleType
 				}
 			}

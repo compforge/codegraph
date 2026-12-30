@@ -135,7 +135,7 @@ func testChecker(t *testing.T, sources map[string]string) (*checker, packageView
 	}
 	c := &checker{}
 	index := ir.NewIndex(files)
-	index.RegisterEntities(org)
+	index.RegisterNodes(org)
 	for _, e := range org.Edges {
 		index.Add(e)
 	}

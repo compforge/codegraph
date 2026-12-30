@@ -15,11 +15,11 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if e, ok := x.Entities[DocumentRef(path)]; !ok || e.Kind != pkg.DocumentNodeKind {
+		if e, ok := x.Nodes[DocumentRef(path)]; !ok || e.NodeKind != pkg.DocumentNodeKind {
 			return fmt.Errorf("%s: missing document", path)
 		}
 		for i := range f.Declarations {
-			if _, ok := x.Entities[DeclarationRef(path, i)]; !ok {
+			if _, ok := x.Nodes[DeclarationRef(path, i)]; !ok {
 				return fmt.Errorf("%s: missing declaration %d", path, i)
 			}
 		}
@@ -64,11 +64,11 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 			}
 		}
 	}
-	for _, e := range x.Entities {
+	for _, e := range x.Nodes {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validRef(e.Ref) || !e.Kind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
+		if !x.validRef(e.Ref) || !e.NodeKind.IsPublic() || !x.validLocation(e.Location) || !x.validLocation(e.NameLocation) || !x.validLocation(e.SignatureLocation) {
 			return fmt.Errorf("invalid entity %+v", e.Ref)
 		}
 		for _, c := range e.Comments {
@@ -86,7 +86,7 @@ func (g *Result) verifyArtifact(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if !x.validLocation(&SourceLocation{e.Path, e.Span}) || !e.Kind.IsPublic() && e.Kind != DecoratorBinding {
+		if !x.validLocation(&SourceLocation{e.Path, e.Span}) || !e.RelationKind.IsPublic() && e.RelationKind != DecoratorBinding {
 			return fmt.Errorf("invalid edge %d at %s", i, e.Path)
 		}
 		var strongest Confidence
@@ -129,7 +129,7 @@ func (g *Result) verifyReferences(ctx context.Context) error {
 			return fmt.Errorf("%s: invalid binding ordinal %d", b.Path, b.Reference)
 		}
 		for _, t := range b.Targets {
-			if _, ok := x.Entities[t.Ref]; !ok || !t.Confidence.Valid() {
+			if _, ok := x.Nodes[t.Ref]; !ok || !t.Confidence.Valid() {
 				return fmt.Errorf("%s: invalid binding target %+v", b.Path, t.Ref)
 			}
 		}
@@ -152,11 +152,11 @@ func (x *Index) validLocation(loc *SourceLocation) bool {
 func (x *Index) validRef(ref Ref) bool {
 	f, ok := x.Files[ref.Path]
 	switch ref.Provenance {
-	case documentEntity:
+	case documentNode:
 		return ok && ref == DocumentRef(ref.Path)
-	case declarationEntity:
+	case declarationNode:
 		return ok && ref.Key == "" && ref.Declaration >= 0 && ref.Declaration < len(f.Declarations)
-	case syntheticEntity:
+	case syntheticNode:
 		return ref.Key != "" && (ref.Path == "" && ref.Declaration == 0 || ok && ref.Declaration == -1)
 	}
 	return false
@@ -170,7 +170,7 @@ func (x *Index) verifyOccurrence(f *Facts, o Occurrence) error {
 		return fmt.Errorf("invalid decorated declaration %d", o.Decorated)
 	}
 	if o.Direct != nil {
-		if _, ok := x.Entities[*o.Direct]; !ok {
+		if _, ok := x.Nodes[*o.Direct]; !ok {
 			return fmt.Errorf("invalid direct binding %+v", *o.Direct)
 		}
 	}
@@ -180,7 +180,7 @@ func (x *Index) verifyOccurrence(f *Facts, o Occurrence) error {
 			return fmt.Errorf("invalid edge ID %d", id)
 		}
 		e := x.Edges[id]
-		if e.Path != f.Path || e.Span != span || e.Source != SourceRef(f.Path, o.Owner) || e.Kind != o.Kind && !(e.Kind == DecoratorBinding && o.Kind == pkg.Decorates) {
+		if e.Path != f.Path || e.Span != span || e.Source != SourceRef(f.Path, o.Owner) || e.RelationKind != o.Kind && !(e.RelationKind == DecoratorBinding && o.Kind == pkg.Decorates) {
 			return fmt.Errorf("mismatched edge %d", id)
 		}
 	}

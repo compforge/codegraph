@@ -40,12 +40,12 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 				continue
 			}
 			owner := ir.DeclarationRef(path, d.Parent)
-			if index.Entities[owner].Kind != pkg.Class || len(index.Namespace(owner).Members(d.Name)) != 1 {
+			if index.Nodes[owner].NodeKind != pkg.Class || len(index.Namespace(owner).Members(d.Name)) != 1 {
 				continue
 			}
 			source := ir.DeclarationRef(path, i)
 			for _, parent := range g.Resolution.Hierarchy.Clauses(owner) {
-				if parent.Source == parent.Target || parent.Kind == pkg.Extends && index.Entities[parent.Target].Kind != pkg.Class {
+				if parent.Source == parent.Target || parent.RelationKind == pkg.Extends && index.Nodes[parent.Target].NodeKind != pkg.Class {
 					continue
 				}
 				root := ir.BindingTarget{Ref: parent.Target, Confidence: parent.Confidence}
@@ -62,7 +62,7 @@ func methodCandidates(ctx context.Context, g *ir.Graph, paths []string, limit in
 					continue
 				}
 				kind, basis := pkg.Overrides, "base_method"
-				if parent.Kind == pkg.Implements {
+				if parent.RelationKind == pkg.Implements {
 					kind, basis = pkg.Implements, "interface_method"
 				}
 				operand, ok := operands[parent.Span]

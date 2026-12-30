@@ -18,13 +18,13 @@ func TestAliasMemberWithoutTypeShape(t *testing.T) {
 	g := ir.NewGraph(ir.NewAnalysisScope(map[string]Facts{f.Path: f}), ir.Limits{})
 	owner, user := ir.DeclarationRef(f.Path, 0), ir.DeclarationRef(f.Path, 1)
 	field, method := ir.DeclarationRef(f.Path, 2), ir.DeclarationRef(f.Path, 3)
-	g.Index.RegisterEntities(ir.Organization{Entities: []ir.Entity{
-		{Ref: owner, Kind: pkg.TypeAlias}, {Ref: user, Kind: pkg.Struct},
-		{Ref: field, Name: "ID", Kind: pkg.Field}, {Ref: method, Name: "Save", Kind: pkg.Method},
+	g.Index.RegisterNodes(ir.Organization{Nodes: []ir.Node{
+		{Node: owner.Node(), NodeKind: pkg.TypeAlias}, {Node: user.Node(), NodeKind: pkg.Struct},
+		{Node: field.Node(), Name: "ID", NodeKind: pkg.Field}, {Node: method.Node(), Name: "Save", NodeKind: pkg.Method},
 	}})
-	g.Index.Add(Edge{Source: owner, Target: user, Kind: pkg.Aliases, Confidence: ir.Exact})
+	g.Index.Add(Edge{Edge: owner.To(user), RelationKind: pkg.Aliases, Confidence: ir.Exact})
 	for _, member := range []Ref{field, method} {
-		g.Index.Add(Edge{Source: user, Target: member, Kind: pkg.Contains, Confidence: ir.Exact})
+		g.Index.Add(Edge{Edge: user.To(member), RelationKind: pkg.Contains, Confidence: ir.Exact})
 	}
 	if err := g.IndexHierarchy(t.Context()); err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ func sourceItemEdges(ctx context.Context, f ir.Facts, namespaces *NamespaceIndex
 		if len(edges) >= limit {
 			return ErrEdgeLimit
 		}
-		edges = append(edges, Edge{Source: item.Ref, Target: target, Kind: pkg.RelationKind(kind), Confidence: c, Basis: basis, Path: f.Path, Span: item.Span})
+		edges = append(edges, Edge{Edge: item.Ref.To(target), RelationKind: pkg.RelationKind(kind), Confidence: c, Basis: basis, Path: f.Path, Span: item.Span})
 		return nil
 	}
 	for _, item := range namespaces.ModuleItems[f.Path] {

@@ -30,7 +30,7 @@ func (e ControlEdge) TargetKey() int { return e.To }
 
 var (
 	_ graph.Graph[int, ControlEdge] = (*FlowGraph)(nil)
-	_ graph.Edge[int]               = ControlEdge{}
+	_ graph.Endpoints[int]          = ControlEdge{}
 	_ resource.Analyzer             = (*FlowGraph)(nil)
 	_ resource.Resource             = (*FlowGraph)(nil)
 )

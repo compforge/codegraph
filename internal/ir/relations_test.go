@@ -7,12 +7,12 @@ import (
 
 func TestRelationOccurrenceAndEvidence(t *testing.T) {
 	source, target := DocumentRef("a"), DocumentRef("b")
-	edge := Edge{Source: source, Target: target, Kind: "calls", Path: "a", Span: Span{1, 3}, Confidence: "constrained", Basis: "name"}
+	edge := Edge{Edge: source.To(target), RelationKind: "calls", Path: "a", Span: Span{1, 3}, Confidence: "constrained", Basis: "name"}
 	exact := edge
 	exact.Confidence = "exact"
 	exact.Basis = "binding"
 	otherKind := edge
-	otherKind.Kind = "references"
+	otherKind.RelationKind = "references"
 	otherSite := edge
 	otherSite.Span = Span{5, 7}
 	if edge.Key() != exact.Key() || edge.Key() == otherKind.Key() || edge.Key() == otherSite.Key() {
@@ -50,7 +50,7 @@ func TestRelationOccurrenceAndEvidence(t *testing.T) {
 func TestConfidenceDerivedFromAllEvidence(t *testing.T) {
 	for _, best := range []Confidence{Speculative, Constrained, Exact} {
 		x := NewIndex(nil)
-		e := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Confidence: Exact,
+		e := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Confidence: Exact,
 			Evidence: []Evidence{{Basis: "same_rule", Confidence: Speculative}, {Basis: "same_rule", Confidence: best}}}
 		x.Add(e)
 		// An explicit proof list is authoritative even if the edge field disagrees.
@@ -110,7 +110,7 @@ func TestCallableEvidenceBudget(t *testing.T) {
 func TestEdgeIdentityCollision(t *testing.T) {
 	x := NewIndex(nil)
 	x.GrowEdges(2)
-	a := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Path: "a", Confidence: Constrained, Basis: "name"}
+	a := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Path: "a", Confidence: Constrained, Basis: "name"}
 	b := a
 	b.Target = DocumentRef("c")
 	x.Add(a)
@@ -135,7 +135,7 @@ func TestEdgeIdentityCollision(t *testing.T) {
 func TestGrowEdges(t *testing.T) {
 	for _, limits := range []Limits{{Relations: 3}, {Evidence: 4}} {
 		x := NewBoundedIndex(nil, limits)
-		e := Edge{Source: DocumentRef("a"), Target: DocumentRef("b"), Kind: "calls", Basis: "name", Confidence: Constrained}
+		e := Edge{Edge: DocumentRef("a").To(DocumentRef("b")), RelationKind: "calls", Basis: "name", Confidence: Constrained}
 		x.Add(e)
 		e.Basis = "binding"
 		x.Add(e)

@@ -90,6 +90,19 @@ CodeGraph 还需要保留源码身份，才能把推导结果还原到具体使�
 说明哪一步产生它、哪一步读取它、缺失时能否继续分析。跨检查点的事实要同步验证直接编译与恢复结果。
 语言 SDK 的 AST 节点、对象指针和临时类型编号留在适配器内，跨阶段用文档位置、声明引用和逻辑符号标识。
 
+## 语义完整性
+
+[graph.Element](../../pkg/graph/element.go) 约定如何查询缺少的语义事实。Node 和 Edge 组合 `ElementState` 保存评估结果。
+节点以 `Ref` 标识，边用端点、关系种类和源码位置标识。Level 变化不会改变身份。不同 Kind 各自定义检查规则，
+已有事实用具体的 Go 字段表达。例如 Import 记录导入名，imports 边记录目标和解析依据。
+
+请求的 `Level` 决定要执行哪些分析。元素的 `Level` 表示在已执行范围内，当前证据连续满足到了哪一级。
+`EvaluateLevel` 以 `GapContext.Through` 为上限，每个 Gap 通过 `Required` 指出最早受阻的级别。
+例如 O2 分析中有一条 O1 要求尚未满足，元素的完成度就是 O0。即使没有缺口，O1 分析也只能确认到 O1。
+未评估或尚无规则的 Kind 保持 `Unknown`。当新证据推翻旧结论时，应当重新评估，完成度可以下降。
+
+[图遍历](../../pkg/graph/graph.go)只需要键和邻接关系。控制流、社区发现和 Gonum 适配器通过 `Endpoints` 读取边的方向。
+
 ## 事实的生命周期
 
 例如工厂返回回调时，调用者需要知道哪些返回表达式可达、是否存在无值出口。
@@ -244,7 +257,7 @@ func resume(ctx context.Context, r io.Reader, w io.Writer) error {
 | [Use](../../internal/ir/use.go) | 文件路径、语法表与原始序号 | 一次使用及其所属声明、直接导入项、解析状态和逐条绑定证据 |
 
 [TypeScript 前端](../../internal/frontend/ecmascript/syntax.go)把 SDK Binder 确认属于同一符号的接口声明序号写入
-`Facts.DeclarationGroups`。[Index](../../internal/ir/entities.go) 登记声明时建立反向索引。
+`Facts.DeclarationGroups`。[Index](../../internal/ir/nodes.go) 登记声明时建立反向索引。
 不同作用域的同名接口仍然独立。查找 `v.title` 时先查所有声明的直接成员，再沿基类查找，
 因此一段声明里的直接属性可以遮蔽另一段引入的继承属性。
 
@@ -294,16 +307,16 @@ Python 从肯定测试提取接收者实例。TS / TSX 直接由 SDK 提供使�
 与 `UseSite.Ordinal` 在原始语法表中的下标含义不同。
 生成导航节点时只需遍历 `Occurrences`，用其中的边编号回查同一份证据。补料重新编译，上一轮视图保持有效。
 
-语义图以 Entity 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
-Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Entity 的成员组织视图，
+语义图以 Node 统一登记 Document、源码声明及合成实体，并使用同一条物化路径。
+Ref 表达身份来源，与实体是否组织成员无关。Namespace 是同一 Node 的成员组织视图，
 Package/Module、显式 Namespace 和 Class 通过相同视图按名称查找成员。源码贡献由 `declares` 边记录。跨文件接收者归属
 在绑定后补入。继承查找在直接成员之上遍历已绑定的 extends。
 词法作用域、名称遮蔽和导出规则由语言实现解释，不由 contains 自动推导。
 
 `AnalysisScope` 包含本轮材料及解析上下文。`Scope` 是源码可见范围，`Binding` 是该范围的名称绑定。
 `Index.Reaching` 按文档记录各读取位置与模块出口的定义，`Facts.Lexical` 始终只保留可复用的作用域信息。
-[登记源码声明](../../internal/ir/entities.go)时，IR 根据声明签名记录 `Entity.Callable`，并结合词法作用域和声明归属，
-为普通变量和常量确定 `Entity.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
+[登记源码声明](../../internal/ir/nodes.go)时，IR 根据声明签名记录 `Node.Callable`，并结合词法作用域和声明归属，
+为普通变量和常量确定 `Node.Local`。例如 namespace 直属块中的声明可属于该 namespace，嵌套块中的普通变量则属于局部。
 `InitializerOwner` 只为局部变量或常量提供可调用的直接父声明。是否把初始化依赖归给它，由[发布策略](../admission.md#局部绑定与依赖归属)决定。
 
 语言适配器逐项记录 `ImportBinding.Form` 和 `ExportItem.Form`。没有分项的导入语句使用 `Import.Form`。

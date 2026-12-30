@@ -39,7 +39,7 @@ func (x *Index) AttachNamespaces(ctx context.Context, names []string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if edge.Kind == "declares" && edge.Source == DocumentRef(edge.Path) && x.Roots[edge.Path] == edge.Target {
+		if edge.RelationKind == "declares" && edge.Source == DocumentRef(edge.Path) && x.Roots[edge.Path] == edge.Target {
 			if _, exists := spans[edge.Path]; !exists {
 				spans[edge.Path] = edge.Span
 			}
@@ -57,7 +57,7 @@ func (x *Index) AttachNamespaces(ctx context.Context, names []string) error {
 		if !located {
 			span = Span{End: len(x.Files[p].Source)}
 		}
-		x.Add(Edge{Source: DocumentRef(p), Target: root, Kind: "in_namespace", Path: p, Span: span, Confidence: Exact, Basis: "document_namespace"})
+		x.Add(Edge{Edge: DocumentRef(p).To(root), RelationKind: "in_namespace", Path: p, Span: span, Confidence: Exact, Basis: "document_namespace"})
 	}
 	return nil
 }

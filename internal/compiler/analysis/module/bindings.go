@@ -296,7 +296,7 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 			if len(edges) >= b.limit {
 				return nil, nil, ErrEdgeLimit
 			}
-			edges = append(edges, Edge{Source: ir.SourceRef(f.Path, item.Owner), Target: target.Ref, Kind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
+			edges = append(edges, Edge{Edge: ir.SourceRef(f.Path, item.Owner).To(target.Ref), RelationKind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
 		}
 	}
 	return edges, issues, nil
