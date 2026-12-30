@@ -73,6 +73,23 @@ type ModuleMatch struct {
 	Gitlinks  []string
 }
 
+// ModuleCache is private to growing prefixes of one request. Paths and
+// import ordinals identify immutable syntax. MayAdmit only filters misses.
+// +link=component://docs/resource.md#跨批次复用模块匹配
+type ModuleCache struct {
+	MayAdmit func(string) bool
+	ByFile   map[string][]*ModuleSolution
+}
+
+// ModuleSolution retains the match and the inputs that can still change.
+// An explicitly empty mapping suppresses language fallback.
+type ModuleSolution struct {
+	Match    ModuleMatch
+	Targets  []string
+	Supplied bool
+	Missing  []string
+}
+
 // ExternalUses belongs to one build. Source facts remain available for navigation
 // and can be rebound when the caller supplies more modules.
 type ExternalUses interface {
@@ -89,10 +106,11 @@ func (imports ExternalImports) Import(i int) bool { return imports[i] }
 type ResolutionContext struct {
 	// External holds per-document origin rules for this snapshot, including
 	// forwarded imports learned during linking. It never enters cached Facts.
-	External   map[string]ExternalUses
-	Components map[string]pkg.Component
-	GoModules  map[string]string
-	Imports    map[ImportKey]ImportResolution
+	External    map[string]ExternalUses
+	Components  map[string]pkg.Component
+	GoModules   map[string]string
+	Imports     map[ImportKey]ImportResolution
+	ModuleCache *ModuleCache
 }
 
 // Owner returns the deepest component. An unowned document has no caller hints.

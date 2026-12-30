@@ -4,6 +4,8 @@ package module
 
 import (
 	"context"
+	"path"
+	"slices"
 
 	"github.com/compforge/codegraph/internal/ir"
 )
@@ -53,43 +55,125 @@ type NamespaceIndex struct {
 // +link=component://docs/compiler/README.md
 func (r Rules) ModuleTargets(ctx context.Context, g *ir.Graph, paths []string, limit int) error {
 	x := g.Index
-	lookup := ir.AdmittedModules(x.Files)
+	matcher := moduleMatcher{policy: r.Policy, index: x, lookup: ir.AdmittedModules(x.Files)}
 	if x.Modules == nil {
 		x.Modules = make(map[ir.ImportKey]ir.ModuleMatch)
 	}
-	for _, path := range paths {
-		f := x.Files[path]
+	for _, name := range paths {
+		f := x.Files[name]
+		var entries []*ir.ModuleSolution
 		for i, imp := range f.Imports {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(f.Path, i) {
+			if imp.Form == ir.FormDynamic || x.Resolution.ExternalImport(name, i) {
 				continue
 			}
-			key := imp.Key(path)
-			resolved, supplied := x.Resolution.Import(f, imp)
-			candidates := resolved.Targets
-			if !supplied {
-				candidates = r.Policy.ImportPaths(f, imp, lookup)
+			if cache := x.Resolution.ModuleCache; cache != nil && entries == nil {
+				entries = moduleEntries(cache, &f)
 			}
-			match := ir.ModuleMatch{Gitlinks: x.GitlinkPaths(candidates)}
-			limit -= len(match.Gitlinks)
-			if limit < 0 {
-				return ir.ErrEvidenceLimit
+			match, err := matcher.resolve(ctx, &f, i, entries, limit)
+			if err != nil {
+				return err
 			}
-			for _, p := range candidates {
-				if target, ok := x.Files[p]; ok && r.Policy.Compatible(target.Language) {
-					if limit == 0 {
-						return ir.ErrEvidenceLimit
-					}
-					limit--
-					match.Documents = append(match.Documents, p)
-				}
-			}
-			x.Modules[key] = match
+			limit -= len(match.Documents) + len(match.Gitlinks)
+			x.Modules[imp.Key(name)] = match
 		}
 	}
 	return nil
+}
+
+type moduleMatcher struct {
+	policy Policy
+	index  *ir.Index
+	lookup ir.ModuleLookup
+}
+
+func moduleEntries(cache *ir.ModuleCache, f *ir.Facts) []*ir.ModuleSolution {
+	if cache.ByFile == nil {
+		cache.ByFile = make(map[string][]*ir.ModuleSolution)
+	}
+	if entries := cache.ByFile[f.Path]; entries != nil {
+		return entries
+	}
+	entries := make([]*ir.ModuleSolution, len(f.Imports))
+	cache.ByFile[f.Path] = entries
+	return entries
+}
+
+// +spec=On an append-only workset admitted inputs cannot change. Recompute
+// when the effective project mapping changes or a previously absent input arrives.
+// +link=component://docs/resource.md#跨批次复用模块匹配
+func reusable(s *ir.ModuleSolution, supplied bool, targets []string, files map[string]ir.Facts) bool {
+	if s == nil || s.Supplied != supplied || !slices.Equal(s.Targets, targets) {
+		return false
+	}
+	for _, name := range s.Missing {
+		if _, ok := files[name]; ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (m moduleMatcher) resolve(ctx context.Context, f *ir.Facts, ordinal int, entries []*ir.ModuleSolution, limit int) (ir.ModuleMatch, error) {
+	imp := f.Imports[ordinal]
+	resolved, supplied := m.index.Resolution.Import(*f, imp)
+	var solution *ir.ModuleSolution
+	probe := m.lookup
+	if entries != nil {
+		if prior := entries[ordinal]; reusable(prior, supplied, resolved.Targets, m.index.Files) {
+			// A hit still consumes the current graph's evidence budget.
+			if len(prior.Match.Documents)+len(prior.Match.Gitlinks) > limit {
+				return ir.ModuleMatch{}, ir.ErrEvidenceLimit
+			}
+			return prior.Match, nil
+		}
+		solution = &ir.ModuleSolution{Targets: resolved.Targets, Supplied: supplied}
+		probe = func(name string) ir.ModuleFile {
+			file := m.lookup(name)
+			if !file.Present && m.index.Resolution.ModuleCache.MayAdmit(name) {
+				solution.Missing = append(solution.Missing, name)
+			}
+			return file
+		}
+	}
+	candidates := resolved.Targets
+	if !supplied {
+		candidates = m.policy.ImportPaths(*f, imp, probe)
+	}
+	match := ir.ModuleMatch{Gitlinks: m.index.GitlinkPaths(candidates)}
+	limit -= len(match.Gitlinks)
+	if limit < 0 {
+		return ir.ModuleMatch{}, ir.ErrEvidenceLimit
+	}
+	for _, name := range candidates {
+		if err := ctx.Err(); err != nil {
+			return ir.ModuleMatch{}, err
+		}
+		if target := probe(name); target.Present && m.policy.Compatible(target.Language) {
+			if len(match.Documents) == limit {
+				return ir.ModuleMatch{}, ir.ErrEvidenceLimit
+			}
+			match.Documents = append(match.Documents, name)
+		}
+		// An opaque ancestor can satisfy the import without admitting the candidate.
+		if solution != nil {
+			for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
+				probe(dir)
+			}
+		}
+	}
+	if solution != nil {
+		// A policy probe and several candidates can depend on the same path.
+		if len(solution.Missing) > 1 {
+			slices.Sort(solution.Missing)
+			solution.Missing = slices.Compact(solution.Missing)
+		}
+		solution.Match = match
+		entries[ordinal] = solution
+	}
+	return match, nil
 }
 
 func (x *NamespaceIndex) ModulePaths(f ir.Facts, imp ir.Import) []string {

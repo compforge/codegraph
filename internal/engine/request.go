@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
@@ -150,6 +151,9 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		}
 	}
 	e := &evaluator{session: s, batch: b, schedule: scheduler.New(input)}
+	if e.schedule.MultipleBatches() && b.opts.Level != analysis.O0 {
+		b.resolution.ModuleCache = &ir.ModuleCache{MayAdmit: scope.allows}
+	}
 	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {
 		e.subject = req.Roots[0]
 	}
