@@ -1,4 +1,4 @@
-// Command resources measures one explicit document batch in fresh processes.
+// Command resources measures direct and streamed analysis of explicit documents in fresh processes.
 package main
 
 import (
@@ -12,21 +12,30 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"runtime"
-	"time"
 
 	cg "github.com/compforge/codegraph"
-	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
 type sample struct {
+	Batch     int    `json:"batch,omitempty"`
 	Stage     string `json:"stage"`
 	Heap      uint64 `json:"heap_bytes"`
 	Allocated uint64 `json:"allocated_bytes"`
 }
 
+type publication struct {
+	Documents int    `json:"documents"`
+	ElapsedNS int64  `json:"elapsed_ns,omitempty"`
+	Heap      uint64 `json:"heap_bytes,omitempty"`
+	Allocated uint64 `json:"allocated_bytes,omitempty"`
+}
+
 type result struct {
+	Mode        string         `json:"mode"`
+	Digest      string         `json:"graph_sha256,omitempty"`
+	Batches     []publication  `json:"batches,omitempty"`
+	Allocated   uint64         `json:"allocated_bytes,omitempty"`
 	Level       analysis.Level `json:"level"`
 	Documents   int            `json:"documents"`
 	SourceBytes int64          `json:"source_bytes"`
@@ -41,15 +50,19 @@ type result struct {
 func main() {
 	root := flag.String("root", ".", "directory containing the files listed on stdin")
 	level := flag.String("level", "", "O0, O1 or O2 (default all)")
-	mode := flag.String("worker", "", "internal measurement mode")
+	mode := flag.String("mode", "direct", "direct, stream or compare")
+	worker := flag.String("worker", "", "internal measurement mode")
 	flag.Parse()
 	log.SetFlags(0)
-	if err := run(context.Background(), *root, analysis.Level(*level), *mode); err != nil {
+	if err := run(context.Background(), *root, analysis.Level(*level), *mode, *worker); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, root string, level analysis.Level, mode string) error {
+func run(ctx context.Context, root string, level analysis.Level, mode, worker string) error {
+	if mode != "direct" && mode != "stream" && (mode != "compare" || worker != "") {
+		return fmt.Errorf("invalid resource mode %q", mode)
+	}
 	levels := []analysis.Level{analysis.O0, analysis.O1, analysis.O2}
 	if level != "" {
 		if err := level.Validate(); err != nil {
@@ -58,15 +71,15 @@ func run(ctx context.Context, root string, level analysis.Level, mode string) er
 		levels = []analysis.Level{level}
 	}
 	out := json.NewEncoder(os.Stdout)
-	if mode != "" {
-		if level == "" || (mode != "build" && mode != "heap") {
+	if worker != "" {
+		if level == "" || (worker != "build" && worker != "heap") {
 			return fmt.Errorf("invalid worker configuration")
 		}
 		docs, err := readDocuments(root, os.Stdin)
 		if err != nil {
 			return err
 		}
-		r, err := measure(ctx, docs, level, mode == "heap")
+		r, err := measure(ctx, docs, level, mode, worker == "heap")
 		if err != nil {
 			return err
 		}
@@ -80,35 +93,68 @@ func run(ctx context.Context, root string, level analysis.Level, mode string) er
 	if err != nil {
 		return err
 	}
+	modes := []string{mode}
+	if mode == "compare" {
+		modes = []string{"direct", "stream"}
+	}
 	for _, l := range levels {
-		worker := func(mode string) (result, error) {
-			cmd := exec.CommandContext(ctx, exe, "-root", root, "-level", string(l), "-worker", mode)
-			cmd.Stdin, cmd.Stderr = bytes.NewReader(paths), os.Stderr
-			data, err := cmd.Output()
+		var results []result
+		for _, m := range modes {
+			r, err := runWorkers(ctx, exe, root, paths, l, m)
 			if err != nil {
-				return result{}, fmt.Errorf("%s %s: %w", l, mode, err)
+				return fmt.Errorf("%s %s: %w", l, m, err)
 			}
-			var r result
-			err = json.Unmarshal(data, &r)
-			return r, err
+			if len(results) > 0 && results[0].Digest != r.Digest {
+				return fmt.Errorf("%s: direct and streamed graphs differ (%s vs %s)", l, results[0].Digest, r.Digest)
+			}
+			results = append(results, r)
 		}
-		build, err := worker("build")
-		if err != nil {
-			return err
-		}
-		heap, err := worker("heap")
-		if err != nil {
-			return err
-		}
-		if build.Documents != heap.Documents || build.SourceBytes != heap.SourceBytes || build.Nodes != heap.Nodes || build.Relations != heap.Relations {
-			return fmt.Errorf("%s: input or graph counts changed between runs", l)
-		}
-		build.Stages, build.ExportDelta = heap.Stages, heap.ExportDelta
-		if err := out.Encode(build); err != nil {
-			return err
+		for _, r := range results {
+			if err := out.Encode(r); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func runWorkers(ctx context.Context, exe, root string, paths []byte, level analysis.Level, mode string) (result, error) {
+	worker := func(kind string) (result, error) {
+		cmd := exec.CommandContext(ctx, exe, "-root", root, "-level", string(level), "-mode", mode, "-worker", kind)
+		cmd.Stdin, cmd.Stderr = bytes.NewReader(paths), os.Stderr
+		data, err := cmd.Output()
+		if err != nil {
+			return result{}, fmt.Errorf("%s: %w", kind, err)
+		}
+		var r result
+		err = json.Unmarshal(data, &r)
+		return r, err
+	}
+	build, err := worker("build")
+	if err != nil {
+		return result{}, err
+	}
+	heap, err := worker("heap")
+	if err != nil {
+		return result{}, err
+	}
+	return combine(build, heap)
+}
+
+// +spec=Only combine measurements from runs with the same publication boundaries.
+// +link=component://docs/verifier/resources.md
+func combine(build, heap result) (result, error) {
+	if build.Documents != heap.Documents || build.SourceBytes != heap.SourceBytes || build.Nodes != heap.Nodes || build.Relations != heap.Relations || len(build.Batches) != len(heap.Batches) {
+		return result{}, fmt.Errorf("input, graph or batch counts changed between runs")
+	}
+	for i, b := range build.Batches {
+		if b.Documents != heap.Batches[i].Documents {
+			return result{}, fmt.Errorf("batch %d changed between runs (%d vs %d documents)", i+1, b.Documents, heap.Batches[i].Documents)
+		}
+		heap.Batches[i].ElapsedNS = b.ElapsedNS
+	}
+	heap.BuildNS, heap.PeakRSS = build.BuildNS, build.PeakRSS
+	return heap, nil
 }
 
 func readDocuments(dir string, paths io.Reader) ([]cg.Document, error) {
@@ -134,56 +180,4 @@ func readDocuments(dir string, paths io.Reader) ([]cg.Document, error) {
 		return nil, fmt.Errorf("expected relative document paths on stdin")
 	}
 	return docs, nil
-}
-
-// +spec=Forced collections and exported copies never affect the timed build.
-// Keep the graph live across both final samples so the delta measures the
-// cost of holding the exported slices alongside the graph.
-// +link=component://docs/verifier/resources.md
-func measure(ctx context.Context, docs []cg.Document, level analysis.Level, profile bool) (result, error) {
-	r := result{Level: level, Documents: len(docs)}
-	for _, d := range docs {
-		r.SourceBytes += int64(len(d.Content))
-	}
-	opts := cg.Options{Level: level, MaxDocuments: len(docs), MaxSourceBytes: r.SourceBytes,
-		Resources: cg.ResourcePolicy{MaxNodes: 1_000_000, MaxRelations: 4_000_000, MaxEvidence: 4_000_000}}
-	var last uint64
-	record := func(stage string) {
-		runtime.GC()
-		var m runtime.MemStats
-		runtime.ReadMemStats(&m)
-		var allocated uint64
-		if last != 0 {
-			allocated = m.TotalAlloc - last
-		}
-		r.Stages = append(r.Stages, sample{stage, m.HeapAlloc, allocated})
-		last = m.TotalAlloc
-	}
-	if profile {
-		ctx = pipeline.WithStageObserver(ctx, record)
-		record("input")
-	}
-	start := time.Now()
-	g, report, err := cg.Analyze(ctx, "resources", docs, opts)
-	elapsed := time.Since(start)
-	if err != nil {
-		return result{}, err
-	}
-	if report.Materials.Accepted != len(docs) {
-		return result{}, fmt.Errorf("accepted %d of %d documents", report.Materials.Accepted, len(docs))
-	}
-	r.Nodes, r.Relations = report.Nodes, report.Relations
-	if !profile {
-		r.BuildNS = elapsed.Nanoseconds()
-		r.PeakRSS = peakRSS()
-		return r, nil
-	}
-	record("graph")
-	export := []any{g.Nodes(), g.Relations(), g.SymbolIDs(), g.DocumentDependencies(), g.DirectoryDependencies()}
-	record("export")
-	runtime.KeepAlive(export)
-	runtime.KeepAlive(g)
-	n := len(r.Stages)
-	r.ExportDelta = int64(r.Stages[n-1].Heap) - int64(r.Stages[n-2].Heap)
-	return r, nil
 }
