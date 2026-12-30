@@ -194,3 +194,9 @@ func Sizes(g *Graph) (analysisRelations, nodes, edges int) {
 // Diagnostics borrows the immutable publication for scheduling. The public
 // Report method returns a detached copy instead.
 func Diagnostics(g *Graph) []pkg.Diagnostic { return g.report.Diagnostics }
+
+// DirectoryID identifies a directory by its snapshot-relative path. "." is root.
+func DirectoryID(path string) string { return identity.DirectoryKey(path).ID() }
+
+// DocumentID identifies a document node by its snapshot-relative logical path.
+func DocumentID(name string) string { return identity.DocumentKey(name).ID() }

@@ -1,9 +1,6 @@
 package codegraph
 
 import (
-	"fmt"
-
-	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg"
 )
 
@@ -50,13 +47,6 @@ const (
 type Location = pkg.Location
 
 type Node = pkg.Node
-
-func declarationKind(kind string) (NodeKind, error) {
-	if concrete := ir.ConcreteKind(kind); concrete != "" {
-		return NodeKind(concrete), nil
-	}
-	return "", fmt.Errorf("unsupported declaration kind %q", kind)
-}
 
 type ResourceReference = pkg.ResourceReference
 

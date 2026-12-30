@@ -132,7 +132,7 @@ make test-case-oracles CASE=go/calls/method-values
 
 每组材料在单 worker / 四 worker 下分别逆序整批、逐文件及调用方优先提交，比较完整 Node、Relation、
 Evidence 和诊断，并检查重复提交幂等与所有历史 Graph 不变。这是构建一致性检查，独立参照才负责
-语义正确性。失败重试、取消、预算及跨快照拒绝由根包的 Extractor、Session、Batch 契约测试覆盖。
+语义正确性。失败重试、取消、预算及跨快照拒绝由 Engine 的 Extractor、Session、Batch 契约测试覆盖。
 
 `contracts=passed` 表示组织、绑定和构建行为符合场景契约，不表示每个静态目标都已解析。
 Go 场景要求结构体的提升方法命中原声明。JS 和 TS 场景要求 `fn: () => run()` 中的 `run()` 命中导入的函数。

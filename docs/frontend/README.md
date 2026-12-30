@@ -45,7 +45,7 @@ go.mod 提取模块名并贡献 Module；pyproject.toml 和 package.json 提取�
 ## 未支持的语言
 
 Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时报告 `unsupported_language`。
-它们不会阻断同一快照中[其他输入的分析](../../multilanguage_test.go)。
+它们不会阻断同一快照中[其他输入的分析](../../internal/engine/multilanguage_test.go)。
 
 ## 快照准备
 
@@ -63,7 +63,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
 
 ## 解析与提取
 
-[Batch 的材料准入](../admission.md#材料准入)先决定哪些文件可以提供证据。[Extractor](../../extractor.go)管理缓存和解析任务。
+[Batch 的材料准入](../admission.md#材料准入)先决定哪些文件可以提供证据。[Extractor](../../internal/engine/extractor.go)管理缓存和解析任务。
 
 | 输入 | 行为 | 保留的信息 |
 |---|---|---|
@@ -86,7 +86,7 @@ Java、Rust、C/C++、Ruby 等文件保留文档身份。请求语义分析时�
 | 项目清单 | [专用读取器](../../internal/frontend/project)读取 go.mod、pyproject.toml、package.json、tsconfig.json | 项目身份和模块搜索规则 |
 
 同步 SDK 调用在返回后检查预算，超时结果丢弃。见[解析取消与预算测试](../../internal/frontend/extract_test.go)。
-当前没有通用语法兜底。新增语言要提供显式适配器。混合输入见[回归测试](../../multilanguage_test.go)。
+当前没有通用语法兜底。新增语言要提供显式适配器。混合输入见[回归测试](../../internal/engine/multilanguage_test.go)。
 
 ## 单文件作用域分析
 
@@ -203,7 +203,7 @@ Go、TypeScript 与 TSX 的 `TypeArguments` 按书写顺序保留显式类型实
 通过 `Adapter.Pipeline` 提供 [extension.Pipeline](../../internal/extension/pipeline.go)，安排本编译单元的 SDK 查询、绑定和 IR 写入。共用编译器的方言可以通过 `CompileAs` 合并路径，保留原始语言标记。
 [Go](../../internal/frontend/golang)、[Python](../../internal/frontend/python) 和 [ECMAScript](../../internal/frontend/ecmascript) 分别提供语言规则。
 [清单读取器](../../internal/frontend/project)提取项目元数据，Go 前端据此[组织模块](../../internal/frontend/golang/manifest.go)。
-根包通过 Frontend [准备组件](../../internal/frontend/components.go)和[查询导入候选](../../internal/frontend/imports.go)。
+Engine 通过 Frontend [准备组件](../../internal/frontend/components.go)和[查询导入候选](../../internal/frontend/imports.go)。
 共用的语法提取在 [frontend/syntax](../../internal/frontend/syntax)，模块绑定在 [compiler/analysis/module](../../internal/compiler/analysis/module)。
 [注册项](../../internal/frontend/registry.go)声明实际能力、限制和[参与的 Pass](../compiler/pipeline.md#语言如何选择-pass)，
 不保存跨快照可变状态。适配器在[提取](#解析与提取)时借用语法树，分析时将结果写入本轮 [IR](../ir/README.md)。

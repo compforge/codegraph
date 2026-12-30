@@ -13,7 +13,7 @@
 
 ## 图生成与准入
 
-[构建协调器](../../engine.go)在 [Pipeline](../compiler/pipeline.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
+[构建协调器](../../internal/engine/compilation.go)在 [Pipeline](../compiler/pipeline.md#编译顺序) 完成后，把同一个只读视图交给两个步骤。
 
 1. [Selection](../../internal/backend/selection) 按准入策略选择实体，保留所需的跨文件依赖端点，并确定初始化依赖的发布来源。
 2. [Emission](../../internal/backend/emission) 根据入选实体和依赖归属生成公共 ID、节点、关系与证据。

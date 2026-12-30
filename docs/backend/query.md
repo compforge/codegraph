@@ -80,7 +80,7 @@ for _, row := range rows {
 ```
 
 例如 `add.test.ts → helper.ts → math.ts`。先反查再筛选，才能经过普通源码文件 `helper.ts` 找到测试。
-[回归用例](../../analysis_level_test.go)覆盖了测试只通过副作用导入依赖辅助文件的情况。
+[回归用例](../../internal/engine/analysis_level_test.go)覆盖了测试只通过副作用导入依赖辅助文件的情况。
 
 调用方根据项目选择跳数和测试发现规则。文件路径只证明静态依赖，无法保证覆盖所有运行时行为。
 需要检查同一文件内的符号使用点时再选 `O2`。缺少测试文件或中间依赖时应先补充材料。

@@ -37,7 +37,7 @@ NodeKind 说明哪些对象需要独立身份，RelationKind 说明哪些联系�
 例如 Go 在 `types.go` 中定义 `Box`，在 `methods.go` 中定义方法 `func (b Box) Run()`。
 仅提供方法文件时，已经知道它贡献了 `Run` 的声明（`declares`），也知道方法在文件顶层（`encloses`）。
 补入类型文件并绑定接收者后，才能确认 `Box` 拥有这个方法（`contains`）。
-[跨文件方法测试](../../source_structure_test.go)验证了补料只增加语义归属，原有词法结构保持不变。
+[跨文件方法测试](../../internal/engine/source_structure_test.go)验证了补料只增加语义归属，原有词法结构保持不变。
 
 图缺少一项区分时，先检查 Frontend 是否提供了证据，IR 能否分别表达这些事实，Pass 有没有求出关系，
 最后检查 Backend 的选择和投影是否保留了区别。只有消费者需要独立查询的对象或联系才值得增加 Kind。

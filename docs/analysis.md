@@ -34,7 +34,7 @@
 ## 同一快照上的多次请求
 
 调用方用 `analysis.Snapshot` 登记版本、路径和组件，实现 `DocumentSource.ReadDocument(ctx, path)` 提供对应版本的内容。
-[Session](../session.go) 创建时只索引路径并准备解析上下文。组件清单的路径可用于判断归属，读取清单内容仍需将它列入本轮材料。
+[Session](../internal/engine/session.go) 创建时只索引路径并准备解析上下文。组件清单的路径可用于判断归属，读取清单内容仍需将它列入本轮材料。
 
 ```go
 snapshot := analysis.Snapshot{
@@ -148,6 +148,9 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
   才能将空入边解读为指定范围和分析级别内未发现静态调用者。动态分派和缺失的外部源码仍受[静态分析边界](static-analysis-limits.md)限制。
 
 ## 分批发布
+
+同一 Session 串行执行请求。等待期间取消上下文或超过截止时间，当前请求返回空图指针、`analysis.Failed` 和对应的上下文错误。
+正在执行的请求继续运行。已开始执行的请求被取消时，只返回本次请求最近一次成功发布的图，首次发布前返回 `nil`。
 
 `Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。默认第一批读一份文档，此后每批数量翻倍，最后一批按剩余路径和文件额度收窄。
 可以用 `InitialBatchSize` 指定首批大小，例如把需要一起解释的文件放在显式根列表开头，并在同一批提交。
@@ -357,7 +360,7 @@ Batch 按需创建任务队列。Wait 只等待既有工作，取消等待不会
 
 ## 统一发布三层图
 
-[Engine](../engine.go) 完成实体选择和公共图装配后创建 Graph。发布前，`buildLevels`
+[Engine](../internal/engine/compilation.go) 完成实体选择和公共图装配后创建 Graph。发布前，`buildLevels`
 登记各层节点、按文件聚合依赖，再根据目录归属聚合目录依赖。两种派生依赖按端点对索引，
 证据引用原始 Relation ID。原始边直接按关系类型与端点判层。`AnalyzeLocal` 仅在种子间补料时临时索引后续依赖，沿连续声明搜索。
 存储量随发布的节点和关系线性增长，构建期间不枚举多跳路径。
@@ -481,7 +484,7 @@ before / after 应使用不同 Batch；同路径不同内容会产生 ErrSnapsho
 - 用 `errors.Is(err, ErrBuildBudget)` 判断构建预算失败。分析、实体选择、目录结构和源码使用节点发布阶段返回 `*BuildBudgetError`，可用 `errors.As` 读取 `Stage`、`Resource`（对应发布额度或 Analysis 中的资源）、`Used`、`Adding` 和 `Limit`，无需解析错误文本；其他阶段可能只提供错误类别。
 - ExtractionOptions.Concurrency 限制共享 Extractor 的提取并发；Batch 的材料提交接口使用 Options.Resources.Concurrency。
 
-配置字段及默认值见 [Options](../batch.go)。材料接纳与内存所有权见 [Document 契约](document.md)。
+配置字段及默认值见 [Options](../internal/engine/batch.go)。材料接纳与内存所有权见 [Document 契约](document.md)。
 
 ## 理解构建结果
 

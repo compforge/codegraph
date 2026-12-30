@@ -1,24 +1,19 @@
 package codegraph
 
-import (
-	"errors"
-
-	"github.com/compforge/codegraph/internal/graphstore"
-	"github.com/compforge/codegraph/pkg"
-)
+import "github.com/compforge/codegraph/internal/engine"
 
 var (
 	// ErrSnapshotChanged indicates different content for an already admitted path.
-	ErrSnapshotChanged = errors.New("source changed within graph snapshot")
+	ErrSnapshotChanged = engine.ErrSnapshotChanged
 	// ErrDocumentNotFound indicates that the requested document is absent.
-	ErrDocumentNotFound = errors.New("document not found in graph")
+	ErrDocumentNotFound = engine.ErrDocumentNotFound
 	// ErrBuildBudget indicates an exhausted build limit. Use errors.Is to test it.
-	ErrBuildBudget = pkg.ErrBuildBudget
+	ErrBuildBudget = engine.ErrBuildBudget
 	// ErrQueryBudget indicates an exhausted query limit.
-	ErrQueryBudget = graphstore.ErrBudget
+	ErrQueryBudget = engine.ErrQueryBudget
 	// ErrReadOnly indicates a query that attempts a disallowed operation.
-	ErrReadOnly = graphstore.ErrReadOnly
+	ErrReadOnly = engine.ErrReadOnly
 )
 
 // BuildBudgetError describes work rejected by an analysis, selection or publication limit.
-type BuildBudgetError = pkg.BuildBudgetError
+type BuildBudgetError = engine.BuildBudgetError
