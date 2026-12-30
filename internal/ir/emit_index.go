@@ -203,6 +203,8 @@ type EdgeView struct {
 func (e EdgeView) SourceKey() Ref { return e.Source }
 func (e EdgeView) TargetKey() Ref { return e.Target }
 
+func (v EmitIndex) EdgeCount() int { return len(v.edges) }
+
 func (v EmitIndex) Edge(id int) EdgeView {
 	e := v.edges[id]
 	return EdgeView{Source: e.Source, Target: e.Target, Kind: e.Kind, Confidence: e.Confidence, Path: e.Path, Span: e.Span, proofs: e.Evidence}
