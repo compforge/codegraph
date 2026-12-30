@@ -308,7 +308,7 @@ func TestPhysicalLocation(t *testing.T) {
 				t.Fatal(deps)
 			}
 			for _, proof := range deps[0].SourceRelationIDs {
-				if r := g.relations[proof]; r.Kind != UsesType {
+				if r := proofByID(t, g, proof); r.Kind != UsesType {
 					t.Fatalf("unexpected dependency evidence: %+v", r)
 				}
 			}

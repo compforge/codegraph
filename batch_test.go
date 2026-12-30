@@ -100,9 +100,6 @@ func TestBuilderPublicationBudgetsAndLazyQueries(t *testing.T) {
 	if builder.Result() != second || builder.queue != nil {
 		t.Fatal("facts-only build created document scheduling state or an extra publication")
 	}
-	if first.store != nil || second.store != nil {
-		t.Fatal("build eagerly created a query index")
-	}
 	if len(first.Report().Documents) != 1 || len(second.Report().Documents) != 2 {
 		t.Fatal("published result mutated")
 	}

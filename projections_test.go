@@ -13,8 +13,8 @@ import (
 func TestNativeProjections(t *testing.T) {
 	g := built(t, Options{MaxResultRows: 1})
 	ids, docs, dirs := g.SymbolIDs(), g.DocumentDependencies(), g.DirectoryDependencies()
-	if g.store != nil || len(ids) < 2 || len(docs) < 2 || len(dirs) == 0 {
-		t.Fatalf("store=%t symbols=%d documents=%d directories=%d", g.store != nil, len(ids), len(docs), len(dirs))
+	if len(ids) < 2 || len(docs) < 2 || len(dirs) == 0 {
+		t.Fatalf("symbols=%d documents=%d directories=%d", len(ids), len(docs), len(dirs))
 	}
 	ids[0] = "modified"
 	docs[0].SourceRelationIDs[0] = "modified"

@@ -37,7 +37,9 @@ Compiler 统一编排各语言的分析过程，负责通用分析与求解。Ba
 
 根包通过 [Frontend](internal/frontend) 识别材料、接收组件配置和准备编译单元。各语言在 Frontend 内部调用 SDK 并登记规则。
 [Compiler](internal/compiler) 的 Pass 契约和 Pipeline 调度分开维护。共享分析只依赖 IR 和声明的规则，Backend 只读语义结果，并将符号依赖聚合到 [Document Graph 和 Directory Graph](docs/backend/graph.md)。
-[目录依赖测试](internal/layers_test.go)检查分层，[Graph Store](internal/graphstore)承接发布后的只读查询。
+[发布图](internal/backend/graph)接管 Emission 生成的节点、关系和物理归属表，负责三层依赖索引、Namespace 与查询。
+根包通过类型别名提供 `codegraph.Graph`，Engine 使用图的查询和统计结果，避免读取或复制底层表。
+[目录依赖测试](internal/layers_test.go)检查分层。发布图按需创建 [Graph Store](internal/graphstore) 执行 Cypher。
 
 ## 从源码到图
 

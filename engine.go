@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/backend/selection"
 	"github.com/compforge/codegraph/internal/compiler/pipeline"
 	"github.com/compforge/codegraph/internal/frontend"
+	"github.com/compforge/codegraph/internal/graphstore"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
@@ -199,6 +201,13 @@ func analysisError(err error, evidence int) error {
 	return err
 }
 
+func (p *publicationInput) queryOptions() graph.QueryOptions {
+	return graph.QueryOptions{
+		Limits:  graphstore.Limits{Rows: p.MaxResultRows, Bytes: p.MaxResultBytes, Hops: p.MaxQueryHops},
+		Timeout: p.QueryTimeout,
+	}
+}
+
 func (o Options) publicationInput(report analysis.GraphReport) publicationInput {
 	return publicationInput{
 		Report: report, Policy: o.Admission.selectionPolicy(), SelectionSteps: o.Resources.Analysis.SelectionSteps,
@@ -209,12 +218,8 @@ func (o Options) publicationInput(report analysis.GraphReport) publicationInput 
 }
 
 func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, policy selection.Policy, opts emission.Options) (*Graph, error) {
-	query := Options{
-		QueryTimeout: p.QueryTimeout, MaxQueryHops: p.MaxQueryHops,
-		MaxResultRows: p.MaxResultRows, MaxResultBytes: p.MaxResultBytes,
-	}
 	if p.Report.Analysis.Level == "" {
-		return newGraph(ctx, p.Report.Snapshot, query, emission.Output{}, p.Report)
+		return graph.New(ctx, emission.Output{}, p.Report, p.queryOptions(), time.Time{})
 	}
 	pipeline.ObserveStage(ctx, "emit index")
 	selected := selection.New(view, policy, p.SelectionSteps)
@@ -222,7 +227,7 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 		return nil, err
 	}
 	pipeline.ObserveStage(ctx, "selection")
-	report := cloneReport(p.Report)
+	report := p.Report.Clone()
 	report.Selection = selected.Report
 	started := time.Now()
 	out, err := emission.Emit(ctx, view, selected, opts, p.Failures)
@@ -235,25 +240,16 @@ func (p *publicationInput) publish(ctx context.Context, view ir.EmitIndex, polic
 	report.Publication.References = out.References
 	report.SortFindings()
 	report.Nodes, report.Relations = len(out.Nodes), out.RelationCount()
-	g, err := newGraph(ctx, report.Snapshot, query, out, report)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	g.report.Publication.Duration = time.Since(started)
-	return g, nil
+	return graph.New(ctx, out, report, p.queryOptions(), started)
 }
 
 func (b *Batch) newEngine(files map[string]ir.Facts, failures map[string]Diagnostic) *engine {
 	files, excluded := b.admittedFiles(files)
 	e := engine{snapshot: b.snapshot, opts: b.opts, resolution: b.resolution, tags: b.tagMatcher, files: files, failures: failures, diagnostics: excluded}
-	published := b.Result()
-	previous := &published.report
-	e.edgeCapacity = rebuildCapacity(previous.Analysis.Relations, b.opts.Resources.Analysis.Relations)
-	e.nodeCapacity = rebuildCapacity(previous.Nodes, b.opts.Resources.MaxNodes)
-	e.relationCapacity = rebuildCapacity(len(published.relations), b.opts.Resources.MaxRelations)
+	relations, nodes, edges := graph.Sizes(b.Result())
+	e.edgeCapacity = rebuildCapacity(relations, b.opts.Resources.Analysis.Relations)
+	e.nodeCapacity = rebuildCapacity(nodes, b.opts.Resources.MaxNodes)
+	e.relationCapacity = rebuildCapacity(edges, b.opts.Resources.MaxRelations)
 	return &e
 }
 

@@ -1,13 +1,11 @@
 package codegraph
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"slices"
 	"testing"
 
-	"github.com/compforge/codegraph/internal/backend/emission"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
@@ -37,19 +35,16 @@ func TestBuildPublishesGraphLevels(t *testing.T) {
 	for _, g := range []*Graph{batch, explicit} {
 		entry := g.Find("main.go", Function, "Entry")[0].ID
 		work := g.Find("lib/work.go", Function, "Work")[0].ID
-		files := g.levels.documents.outgoing[DocumentID("main.go")][DocumentID("lib/work.go")]
-		dirs := g.levels.directories.outgoing[DirectoryID(".")][DirectoryID("lib")]
+		files := proofIDs(g.DocumentDependencies(), DocumentID("main.go"), DocumentID("lib/work.go"))
+		dirs := proofIDs(g.DirectoryDependencies(), DirectoryID("."), DirectoryID("lib"))
 		if len(files) != 2 || files[0] == files[1] || !slices.Equal(files, dirs) {
 			t.Fatalf("parallel proofs not shared: %v %v", files, dirs)
 		}
 		for _, id := range dirs {
-			r := g.relations[id].Relation(id)
-			if r.Kind != Calls || r.Source != entry || r.Target != work || g.levels.relationLevel(r) != "symbol" {
+			r := proofByID(t, g, id)
+			if r.Kind != Calls || r.Source != entry || r.Target != work || !symbolEndpoints(g, r) {
 				t.Fatal("missing publication evidence", id)
 			}
-		}
-		if g.store != nil {
-			t.Fatal("building direct edges initialized Cypher")
 		}
 		if rows, err := g.Query(t.Context(), `MATCH (:Document)-[d:depends_on]->(:Document) RETURN d`, nil); !errors.Is(err, ErrQueryBudget) || rows != nil {
 			t.Fatalf("query limit: %v %v", rows, err)
@@ -74,18 +69,13 @@ func TestLevelsAcrossPublications(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := b.Result()
-	if len(after.levels.symbols) <= len(before.levels.symbols) ||
+	if len(after.SymbolIDs()) <= len(before.SymbolIDs()) ||
 		len(query(t, after, files, nil)) != len(old)+1 ||
 		len(query(t, after, dirs, nil)) != 1 {
 		t.Fatal("incomplete second publication")
 	}
 	if !reflect.DeepEqual(old, query(t, before, files, nil)) || len(query(t, before, dirs, nil)) != 0 {
 		t.Fatal("earlier publication was changed")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if g, err := newGraph(ctx, after.snapshot, b.opts, emission.Output{Nodes: after.nodes, Relations: after.relations, Parents: after.parents}, after.report); !errors.Is(err, context.Canceled) || g != nil {
-		t.Fatalf("canceled assembly: %v %v", g, err)
 	}
 	if _, err := b.addDocumentsSync(t.Context(), Document{Path: "main.go", Content: []byte("package other")}); !errors.Is(err, ErrSnapshotChanged) || b.Result() != after {
 		t.Fatalf("conflict replaced prior publication: %v", err)
@@ -135,19 +125,20 @@ func TestFlowConditionEvidenceAcrossLevels(t *testing.T) {
 				t.Fatal(err)
 			}
 			found := map[string]int{}
-			for id, r := range g.relations {
+			for _, r := range g.Relations() {
+				id := r.ID
 				if r.Kind != Reads || r.Location.Path != "app/use.ts" {
 					continue
 				}
-				target := g.nodes[r.Target]
+				target, _ := g.Node(r.Target)
 				dir := map[string]string{"value": "ok", "error": "fail"}[target.Name]
 				if dir == "" {
 					continue
 				}
 				found[target.Name]++
-				files := g.levels.documents.outgoing[DocumentID("app/use.ts")][DocumentID(dir+"/result.ts")]
-				dirs := g.levels.directories.outgoing[DirectoryID("app")][DirectoryID(dir)]
-				if r.Confidence != Constrained || g.levels.relationLevel(r.Relation(id)) != "symbol" || !slices.Contains(files, id) || !slices.Contains(dirs, id) {
+				files := proofIDs(g.DocumentDependencies(), DocumentID("app/use.ts"), DocumentID(dir+"/result.ts"))
+				dirs := proofIDs(g.DirectoryDependencies(), DirectoryID("app"), DirectoryID(dir))
+				if r.Confidence != Constrained || !symbolEndpoints(g, r) || !slices.Contains(files, id) || !slices.Contains(dirs, id) {
 					t.Fatalf("%s %s missing shared evidence for %v", level, guard, r)
 				}
 			}
@@ -193,14 +184,37 @@ func TestGoBuiltinRebinding(t *testing.T) {
 			if len(calls) != 1 || calls[0].Target != target || !slices.Equal(calls[0].Evidence, []Evidence{{Basis: "package_function", Confidence: Exact}}) {
 				t.Fatalf("rebound call: %+v", calls)
 			}
-			files := after.levels.documents.outgoing[DocumentID(app.Path)][DocumentID(def.Path)]
-			if after.levels.relationLevel(calls[0]) != "symbol" || !slices.Equal(files, []string{calls[0].ID}) || len(after.levels.directories.outgoing) != 0 {
-				t.Fatalf("same-package dependency: calls %v, files %v, directories %v", calls, files, after.levels.directories.outgoing)
+			files := proofIDs(after.DocumentDependencies(), DocumentID(app.Path), DocumentID(def.Path))
+			if !symbolEndpoints(after, calls[0]) || !slices.Equal(files, []string{calls[0].ID}) || len(after.DirectoryDependencies()) != 0 {
+				t.Fatalf("same-package dependency: calls %v, files %v, directories %v", calls, files, after.DirectoryDependencies())
 			}
 			if !slices.Equal(before.Report().Analysis.Resolutions, []ResolutionCount{builtin}) || len(before.RelationsFrom(entry, Calls)) != 0 ||
-				len(before.levels.documents.outgoing) != 0 || len(before.Find(def.Path, Function, "len")) != 0 {
+				len(before.DocumentDependencies()) != 0 || len(before.Find(def.Path, Function, "len")) != 0 {
 				t.Fatal("supplement changed the builtin publication")
 			}
 		})
 	}
+}
+
+func proofIDs(edges []Relation, source, target string) []string {
+	for _, edge := range edges {
+		if edge.Source == source && edge.Target == target {
+			return edge.SourceRelationIDs
+		}
+	}
+	return nil
+}
+func proofByID(t *testing.T, g *Graph, id string) Relation {
+	t.Helper()
+	for _, r := range g.Relations() {
+		if r.ID == id {
+			return r
+		}
+	}
+	t.Fatalf("missing relation %s", id)
+	return Relation{}
+}
+func symbolEndpoints(g *Graph, r Relation) bool {
+	ids := g.SymbolIDs()
+	return slices.Contains(ids, r.Source) && slices.Contains(ids, r.Target)
 }

@@ -1,10 +1,13 @@
-package codegraph
+package graph
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
+
+	"github.com/compforge/codegraph/internal/graphstore"
+	"github.com/compforge/codegraph/pkg"
 )
 
 // NamespaceOptions filters returned kinds and requires a minimum confidence on
@@ -12,8 +15,8 @@ import (
 // owners or prescribe a language hierarchy. Empty Kinds returns all namespace
 // roles, including graph member owners. Graph query budgets and timeout apply.
 type NamespaceOptions struct {
-	Kinds         []NodeKind
-	MinConfidence Confidence
+	Kinds         []pkg.NodeKind
+	MinConfidence pkg.Confidence
 }
 
 // NamespaceMatch includes one shortest accepted path per distinct input, in input
@@ -23,10 +26,10 @@ type NamespaceOptions struct {
 // returned proofs (Exact for identity paths), not the strongest of all possible
 // longer paths. Raise MinConfidence when only stronger proofs are acceptable.
 type NamespaceMatch struct {
-	Node       Node       `json:"node"`
-	Depth      int        `json:"depth"`
-	Confidence Confidence `json:"confidence"`
-	Paths      []Path     `json:"paths"`
+	Node       pkg.Node       `json:"node"`
+	Depth      int            `json:"depth"`
+	Confidence pkg.Confidence `json:"confidence"`
+	Paths      []pkg.Path     `json:"paths"`
 }
 
 // NamespaceAncestors returns namespaces in increasing distance, then ID order.
@@ -50,7 +53,7 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 		return nil, err
 	}
 	if opts.MinConfidence == "" {
-		opts.MinConfidence = Exact
+		opts.MinConfidence = pkg.Exact
 	}
 	if !opts.MinConfidence.Valid() {
 		return nil, fmt.Errorf("namespace query: invalid confidence %q", opts.MinConfidence)
@@ -102,7 +105,7 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 			}
 		}
 	}
-	allowed := map[NodeKind]bool{}
+	allowed := map[pkg.NodeKind]bool{}
 	for _, kind := range opts.Kinds {
 		allowed[kind] = true
 	}
@@ -117,9 +120,9 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 			continue
 		}
 		if len(out) >= g.limits.Rows {
-			return nil, fmt.Errorf("namespace query results: %w", ErrQueryBudget)
+			return nil, fmt.Errorf("namespace query results: %w", graphstore.ErrBudget)
 		}
-		match := NamespaceMatch{Node: cloneNode(node), Depth: depth, Confidence: Exact}
+		match := NamespaceMatch{Node: cloneNode(node), Depth: depth, Confidence: pkg.Exact}
 		// Charge each proof before retaining it, so large multi-input intersections
 		// cannot allocate an unbounded result before checking the byte budget.
 		for _, found := range visits {
@@ -133,7 +136,7 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 			}
 			size += int64(len(encoded)) + 1
 			if size > g.limits.Bytes {
-				return nil, fmt.Errorf("namespace query results: %w", ErrQueryBudget)
+				return nil, fmt.Errorf("namespace query results: %w", graphstore.ErrBudget)
 			}
 			match.Paths = append(match.Paths, path)
 			match.Confidence = match.Confidence.Weaker(found[id].confidence)
@@ -146,7 +149,7 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 		}
 		size += int64(len(encoded))
 		if size > g.limits.Bytes {
-			return nil, fmt.Errorf("namespace query results: %w", ErrQueryBudget)
+			return nil, fmt.Errorf("namespace query results: %w", graphstore.ErrBudget)
 		}
 		out = append(out, match)
 	}
@@ -164,13 +167,13 @@ func (g *Graph) CommonNamespaces(ctx context.Context, ids []string, opts Namespa
 
 type namespaceVisit struct {
 	depth      int
-	confidence Confidence
+	confidence pkg.Confidence
 	previous   string
 	relation   string
 }
 
-func (g *Graph) namespaceVisits(ctx context.Context, id string, index *namespaceIndex, minimum Confidence) (map[string]namespaceVisit, error) {
-	found := map[string]namespaceVisit{id: {confidence: Exact}}
+func (g *Graph) namespaceVisits(ctx context.Context, id string, index *namespaceIndex, minimum pkg.Confidence) (map[string]namespaceVisit, error) {
+	found := map[string]namespaceVisit{id: {confidence: pkg.Exact}}
 	queue := []string{id}
 	for i := 0; i < len(queue); i++ {
 		if err := ctx.Err(); err != nil {
@@ -189,7 +192,7 @@ func (g *Graph) namespaceVisits(ctx context.Context, id string, index *namespace
 				continue
 			}
 			if visit.depth >= g.limits.Hops {
-				return nil, fmt.Errorf("namespace query ancestry exceeds %d hops: %w", g.limits.Hops, ErrQueryBudget)
+				return nil, fmt.Errorf("namespace query ancestry exceeds %d hops: %w", g.limits.Hops, graphstore.ErrBudget)
 			}
 			if !exists {
 				found[step.parent] = candidate
@@ -204,12 +207,12 @@ func (g *Graph) namespaceVisits(ctx context.Context, id string, index *namespace
 	return found, nil
 }
 
-func (g *Graph) namespacePath(id string, found map[string]namespaceVisit) Path {
+func (g *Graph) namespacePath(id string, found map[string]namespaceVisit) pkg.Path {
 	var reverse []string
 	for current := id; current != ""; current = found[current].previous {
 		reverse = append(reverse, current)
 	}
-	path := Path{Nodes: make([]Node, 0, len(reverse)), Relations: make([]Relation, 0, len(reverse)-1)}
+	path := pkg.Path{Nodes: make([]pkg.Node, 0, len(reverse)), Relations: make([]pkg.Relation, 0, len(reverse)-1)}
 	for i := len(reverse) - 1; i >= 0; i-- {
 		path.Nodes = append(path.Nodes, cloneNode(g.nodes[reverse[i]]))
 		if i < len(reverse)-1 {

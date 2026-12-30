@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/compforge/codegraph/internal/backend/graph"
 )
 
 // +case=Only a continuous call chain justifies retaining a bridge between seed documents.
@@ -153,10 +155,10 @@ func TestLocalMaxAdded(t *testing.T) {
 }
 
 func TestSelectExpansionSharedFiles(t *testing.T) {
-	paths := []expansionPath{
-		{[]string{"a"}, 2, Constrained},
-		{[]string{"b"}, 2, Exact},
-		{[]string{"b", "c"}, 3, Exact},
+	paths := []graph.ExpansionPath{
+		{Files: []string{"a"}, Hops: 2, Confidence: Constrained},
+		{Files: []string{"b"}, Hops: 2, Confidence: Exact},
+		{Files: []string{"b", "c"}, Hops: 3, Confidence: Exact},
 	}
 	added, omitted := selectExpansion(paths, 1)
 	if !slices.Equal(added, []string{"b"}) || !slices.Equal(omitted, []string{"a", "c"}) {

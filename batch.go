@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compforge/codegraph/internal/backend/emission"
+	"github.com/compforge/codegraph/internal/backend/graph"
 	"github.com/compforge/codegraph/internal/frontend"
 	"github.com/compforge/codegraph/internal/ir"
 	"github.com/compforge/codegraph/pkg/analysis"
@@ -81,7 +82,8 @@ func prepareAnalysis(snapshot string, opts Options) (analysisConfig, error) {
 func (c analysisConfig) newBatch() (*Batch, error) {
 	b := &Batch{analysisConfig: c, documents: map[string]ir.Facts{}, failures: map[string]Diagnostic{}}
 	var err error
-	b.result, err = newGraph(context.Background(), c.snapshot, c.opts, emission.Output{}, analysis.GraphReport{Snapshot: c.snapshot, Documents: []string{}})
+	input := c.opts.publicationInput(analysis.GraphReport{Snapshot: c.snapshot, Documents: []string{}})
+	b.result, err = graph.New(context.Background(), emission.Output{}, input.Report, input.queryOptions(), time.Time{})
 	return b, err
 }
 

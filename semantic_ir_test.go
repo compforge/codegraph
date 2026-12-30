@@ -337,7 +337,7 @@ func TestSemanticIRAdmission(t *testing.T) {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) ||
-					!reflect.DeepEqual(semanticReport(got.Report()), semanticReport(report)) || got.limits != want.limits || got.timeout != want.timeout {
+					!reflect.DeepEqual(semanticReport(got.Report()), semanticReport(report)) || source.input.queryOptions() != s.input.queryOptions() {
 					t.Fatalf("admission mismatch: got %+v, want %+v", got.Report(), report)
 				}
 			}

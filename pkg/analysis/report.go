@@ -79,3 +79,24 @@ type PublicationReport struct {
 	References int
 	Duration   time.Duration
 }
+
+// Clone detaches all slices and optional outlines for a caller to retain.
+func (r GraphReport) Clone() GraphReport {
+	r.Analysis.Resolutions = append([]pkg.ResolutionCount(nil), r.Analysis.Resolutions...)
+	r.Documents = append([]string(nil), r.Documents...)
+	r.Diagnostics = cloneDiagnostics(r.Diagnostics)
+	r.Remarks.Missed = cloneDiagnostics(r.Remarks.Missed)
+	r.Remarks.Analysis = cloneDiagnostics(r.Remarks.Analysis)
+	return r
+}
+
+func cloneDiagnostics(in []pkg.Diagnostic) []pkg.Diagnostic {
+	out := append([]pkg.Diagnostic(nil), in...)
+	for i := range out {
+		if out[i].Outline != nil {
+			outline := *out[i].Outline
+			out[i].Outline = &outline
+		}
+	}
+	return out
+}
