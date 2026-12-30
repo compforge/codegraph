@@ -97,13 +97,19 @@ func TestIncrementalExports(t *testing.T) {
 	if first.Values[0].Confidence != ir.Exact || ambiguous.Values[0].Ref.Path != "a" {
 		t.Fatal("prior result mutated")
 	}
+	// The previous wildcard introduced api.run without a named rule.
+	// Removing the wildcard must also remove that implicit binding.
+	check(local("stable"), local("a"))
+	if prior.Bindings[key("api")] != nil {
+		t.Fatal("removed wildcard left a named export")
+	}
 	check()
-	if len(prior.Bindings) != 0 || len(prior.Rules) != 0 || len(prior.Proofs) != 0 {
+	if len(prior.Bindings) != 0 || len(prior.Rules) != 0 || prior.Proofs != 0 {
 		t.Fatal("empty export set retained stale facts")
 	}
 }
 
-// +case=Check every directed topology on three documents, including cycles
+// +case=Check every directed topology on three names, including cycles
 // and disconnected paths. A changed source invalidates all its users. The
 // solve also needs every upstream input of those users, but no siblings.
 // +link=component://docs/resource.md#跨批次复用导出绑定
@@ -113,9 +119,9 @@ func TestExportPlanReachability(t *testing.T) {
 	for mask := range 1 << len(arcs) {
 		graph := simple.NewDirectedGraph()
 		var rules []ir.ExportRule
-		for i, p := range names {
+		for i, name := range names {
 			graph.AddNode(simple.Node(i))
-			rules = append(rules, ir.ExportRule{Key: ir.ExportKey{Path: p, Name: "run"}, Declaration: ir.DeclarationRef(p, 0), Space: ir.ValueSpace})
+			rules = append(rules, ir.ExportRule{Key: ir.ExportKey{Path: "model", Name: name}, Declaration: ir.DeclarationRef("model", i), Space: ir.ValueSpace})
 		}
 		for i, arc := range arcs {
 			if mask&(1<<i) == 0 {
@@ -133,7 +139,7 @@ func TestExportPlanReachability(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for i, path := range names {
+			for i, name := range names {
 				needed := false
 				for j := range names {
 					if reaches(seed, j) && reaches(i, j) {
@@ -141,9 +147,49 @@ func TestExportPlanReachability(t *testing.T) {
 						break
 					}
 				}
-				if plan[path].changed != reaches(seed, i) || plan[path].needed != needed {
-					t.Fatalf("routes=%06b seed=%s path=%s changed=%v needed=%v", mask, names[seed], path, plan[path].changed, plan[path].needed)
+				unit := plan.unit(rules[i].Key)
+				if unit.changed != reaches(seed, i) || unit.needed != needed {
+					t.Fatalf("routes=%06b seed=%s name=%s changed=%v needed=%v", mask, names[seed], name, unit.changed, unit.needed)
 				}
+			}
+		}
+	}
+}
+
+// +case=Two names share a source and a forwarding document. Only the
+// changed name and its re-exports lose their previously solved bindings.
+// +link=component://docs/resource.md#跨批次复用导出绑定
+func TestNamedExportInvalidation(t *testing.T) {
+	user := ir.ExportKey{Path: "model", Name: "User"}
+	order := ir.ExportKey{Path: "model", Name: "Order"}
+	account := ir.ExportKey{Path: "api", Name: "Account"}
+	purchase := ir.ExportKey{Path: "api", Name: "Purchase"}
+	base := []ir.ExportRule{
+		{Key: order, Declaration: ir.DeclarationRef("model", 0), Space: ir.ValueSpace},
+		{Key: purchase, From: order, Confidence: ir.Exact},
+		{Key: account, From: user, Confidence: ir.Exact},
+	}
+	first := ir.ExportRule{Key: user, Declaration: ir.DeclarationRef("model", 1), Space: ir.TypeSpace}
+	second := ir.ExportRule{Key: user, Declaration: ir.DeclarationRef("model", 2), Space: ir.TypeSpace}
+	state := new(ir.ExportSolution)
+	for _, sources := range [][]ir.ExportRule{nil, {first}, {first, second}, {second, first}, {second}, nil} {
+		rules := append(slices.Clone(base), sources...)
+		cold := exportGraph(t, rules, nil)
+		if err := LinkExports(t.Context(), cold, 100); err != nil {
+			t.Fatal(err)
+		}
+		previous := state.Bindings
+		g := exportGraph(t, rules, state)
+		budget := 100 - cold.Remaining(100)
+		if err := LinkExports(t.Context(), g, budget); err != nil {
+			t.Fatal(err)
+		}
+		if g.Remaining(budget) != 0 || !reflect.DeepEqual(g.Index.Exports, cold.Index.Exports) {
+			t.Fatalf("different budget or bindings for %v", sources)
+		}
+		for _, k := range []ir.ExportKey{order, purchase} {
+			if previous != nil && g.Index.Exports[k] != previous[k] {
+				t.Fatalf("rebuilt unrelated %v when User changed", k)
 			}
 		}
 	}
@@ -180,11 +226,25 @@ func TestExportReuseBudget(t *testing.T) {
 // Eight growing prefixes of independent leaf → bridge → API chains.
 // Each leaf contributes a declaration and a value proof at all three sites.
 func BenchmarkLinkExports(b *testing.B) {
+	for _, shared := range []bool{false, true} {
+		b.Run(fmt.Sprintf("shared=%t", shared), func(b *testing.B) {
+			benchmarkExportChains(b, shared)
+		})
+	}
+}
+
+func benchmarkExportChains(b *testing.B, shared bool) {
 	var rules []ir.ExportRule
 	var batches [][]ir.ExportRule
 	for i := range 256 {
 		key := func(path string) ir.ExportKey { return ir.ExportKey{Path: fmt.Sprintf("%s%d", path, i), Name: "run"} }
 		leaf, bridge, api := key("leaf"), key("bridge"), key("api")
+		if shared {
+			// Independent leaves feed the same two forwarding modules.
+			name := fmt.Sprintf("run%d", i)
+			bridge = ir.ExportKey{Path: "bridge", Name: name}
+			api = ir.ExportKey{Path: "api", Name: name}
+		}
 		rules = append(rules, ir.ExportRule{Key: leaf, Declaration: ir.DeclarationRef(leaf.Path, 0), Space: ir.ValueSpace},
 			ir.ExportRule{Key: bridge, From: leaf, Confidence: ir.Exact}, ir.ExportRule{Key: api, From: bridge, Confidence: ir.Exact})
 		if (i+1)%32 == 0 {

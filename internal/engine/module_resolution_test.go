@@ -87,6 +87,11 @@ func TestModuleResolutionAcrossBatches(t *testing.T) {
 			"import {run} from './api'; export function start(){run()}",
 			"export * from './mid'", "export * from './api'; export * from './impl'", "export function run() {}",
 		}},
+		{"named-reexports", []string{"app.ts", "api.ts", "one.ts", "two.ts"}, []string{
+			"import {load, save} from './api'; export function start(){load(); save()}",
+			"export {read as load} from './one'; export {write as save} from './two'",
+			"export function read() {}", "export function write() {}",
+		}},
 		{"ambiguous-star", []string{"app.ts", "api.ts", "one.ts", "two.ts"}, []string{
 			"import {run} from './api'; export function start(){run()}",
 			"export * from './one'; export * from './two'", "export function run() {}", "export function run() {}",
