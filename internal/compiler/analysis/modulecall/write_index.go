@@ -28,12 +28,12 @@ type WriteIndex struct {
 	graph  *ir.Graph
 	paths  []string
 	calls  map[ir.SourceLocation]ir.Ref
-	inputs map[ir.SourceLocation][]ir.ArgumentBinding
+	inputs *ir.ArgumentIndex
 	facts  *writeFacts
 }
 
 func NewWriteIndex(g *ir.Graph, paths []string) *WriteIndex {
-	return &WriteIndex{graph: g, paths: paths, inputs: g.Resolution.ParameterInputs}
+	return &WriteIndex{graph: g, paths: paths, inputs: &g.Resolution.Arguments}
 }
 
 func (w *WriteIndex) Analyze(ctx context.Context) error {

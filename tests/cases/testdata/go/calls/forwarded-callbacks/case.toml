@@ -1,0 +1,24 @@
+description = "Join only the forwarded second slot from both callers and keep an incomplete input unknown"
+
+[[relations]]
+source = "api.go#forward"
+kind = "calls"
+expression = "invoke(second)"
+targets = ["api.go#invoke"]
+
+[[relations]]
+source = "api.go#invoke"
+kind = "calls"
+expression = "cb()"
+targets = ["app.go#load", "app.go#save"]
+basis = "callable_argument"
+
+[[relations]]
+source = "api.go#uncertain"
+kind = "calls"
+expression = "cb()"
+targets = []
+
+[[documents]]
+source = "api.go"
+target = "app.go"

@@ -276,7 +276,7 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | [receiver operands](../../internal/compiler/analysis/modulecall/calls.go) | 名称查找、遮蔽和注解 | 接收者线索及查找宽度 |
 | [prepare discovery](../../internal/compiler/analysis/dependency/prepare.go) | 语言规则、绑定、词法遮蔽、分析计划、外部环境、成员选择及可见导入 | 按文档登记的规则、调用与引用来源、引用参与标记、直接导入项和导入失败原因 |
 | [calls](../../internal/compiler/analysis/binding/calls.go) | 已分类的调用、Go 函数候选或模块语言的名称与[局部值流](analysis.md#局部值流)、成员选择和[初始化证据](analysis.md#属性中的函数值)、语言特有调用线索 | 直接调用目标、依据和缺口 |
-| arguments | 直接目标、槽位和实参 | 形参入口到调用点的索引。Go 另按直接目标筛选接口实参并建立候选索引 |
+| arguments | 直接目标、槽位和实参 | 各形参共享被调声明的[反向调用索引](../ir/README.md#反向调用索引)。Go 另按直接目标筛选接口实参并建立候选索引 |
 | [interface dispatch](../../internal/compiler/analysis/flow/interface_dispatch.go) | 契约调用、接口实参和接收者 | 保留契约目标，为兼容的接收者补充[可能的实现](analysis.md#接口实参分派) |
 | [callback dispatch](../../internal/compiler/analysis/checkedcall/fields.go) | Go 的未解析调用、实参和直接字段初始化值 | 按稳定值来源[追踪回调](analysis.md#跨函数值流) |
 | [dispatch](../../internal/compiler/analysis/modulecall/dispatch.go) | JS / TS / TSX 的实参、写入、回调与[返回值来源](analysis.md#返回值来源) | 按调用上下文确定可能的函数目标 |
@@ -336,8 +336,9 @@ SDK 已给出目标时，适配器把它映射到仓内声明。SDK 缺少部分
 | [JS / TS / TSX](../../internal/frontend/ecmascript/adapter.go) | [模块规则](../../internal/compiler/analysis/modulecall/calls.go)优先采用已检查的成员选择，缺少选择时查找名称和可调用值。ECMAScript 的写入分析再检查目标是否失效 | 类型实参和上下文类型可帮助定位接收者。调用实参、工厂返回值及写入顺序决定回调候选 |
 | [Python](../../internal/frontend/python/adapter.go) | 模块规则消费名称、控制流收窄和成员证据，已知为空的选择阻止同名兜底 | 注解及类型变量能提供名称线索。当前计划在 `calls` 结束，没有独立的实参转发和回调分派步骤 |
 
-Go 与 ECMAScript 共用 [BindArguments](../../internal/compiler/analysis/flow/arguments.go) 连接形参入口与调用位置。
-这个索引服务于值流，会排除测试向生产形参传入的值。接口方法分派另保留测试视图中的观察，
+Go 与 ECMAScript 共用 [BindArguments](../../internal/compiler/analysis/flow/arguments.go)，只将 `SingleCallee` 确认的直接调用按被调声明分组。
+回调和接口分派随后补充的候选不回填到这一轮输入。ECMAScript 的写入分析使用独立的临时索引，待核实的候选只参与试算。
+两份索引都排除测试向生产形参传入的值。接口方法分派另保留测试视图中的观察，
 在具体使用位置判断哪些实现可见。两种证据都依赖直接目标，在检查点之后计算。
 
 Go 的 `callback dispatch` 和 ECMAScript 的 `dispatch` 都用 [CallbackSolver](../../internal/compiler/analysis/flow/callbacks.go)

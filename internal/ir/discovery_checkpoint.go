@@ -53,7 +53,7 @@ type referenceRecord struct {
 // +link=component://docs/ir/README.md#恢复依赖分析
 func (g *Graph) EncodeCheckpoint(ctx context.Context, enc *gob.Encoder) error {
 	dispatch := &g.Resolution.InterfaceDispatch
-	if g.Plan.StructureOnly || g.Index.Occurrences != nil || len(g.Resolution.ParameterInputs) != 0 ||
+	if g.Plan.StructureOnly || g.Index.Occurrences != nil || !g.Resolution.Arguments.Empty() ||
 		len(dispatch.Arguments) != 0 || len(dispatch.Calls) != 0 {
 		return fmt.Errorf("expected graph before call resolution")
 	}

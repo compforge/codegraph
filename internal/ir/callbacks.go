@@ -6,11 +6,11 @@ package ir
 // +link=component://docs/compiler/analysis.md#跨函数值流
 type CallbackSource[Q comparable] struct {
 	Kind      CallbackSourceKind
-	At        SourceLocation    // Evidence for a binding, written alias or result.
-	Target    Ref               // Binding.
-	Next      Q                 // Alias or forward.
-	Arguments []ArgumentBinding // Observed calls at a parameter entry.
-	Inputs    []Q               // Alternative definitions or return expressions.
+	At        SourceLocation  // Evidence for a binding, written alias or result.
+	Target    Ref             // Binding.
+	Next      Q               // Alias or forward.
+	Arguments ArgumentSources // Observed calls at a parameter entry.
+	Inputs    []Q             // Alternative definitions or return expressions.
 }
 
 type CallbackSourceKind uint8

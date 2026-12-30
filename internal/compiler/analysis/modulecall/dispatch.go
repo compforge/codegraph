@@ -45,7 +45,7 @@ type Resolver struct {
 	ctx       context.Context
 	graph     *ir.Graph
 	calls     map[ir.SourceLocation]ir.Ref
-	inputs    map[ir.SourceLocation][]ir.ArgumentBinding
+	inputs    *ir.ArgumentIndex
 	callbacks *flow.CallbackSolver[operand]
 	writeFacts
 	changes      map[ir.SourceLocation]bool
@@ -144,7 +144,7 @@ func (r *Resolver) bindValues(paths []string, limit int, direct bool) error {
 
 func NewResolver(ctx context.Context, g *ir.Graph) *Resolver {
 	r := &Resolver{
-		ctx: ctx, graph: g, inputs: g.Resolution.ParameterInputs,
+		ctx: ctx, graph: g, inputs: &g.Resolution.Arguments,
 		changes: map[ir.SourceLocation]bool{}, paths: map[selector]*selector{},
 	}
 	return r
@@ -588,15 +588,16 @@ func (r *Resolver) parameter(q operand, effect bool) (callbackSource, error) {
 		}
 		return src, nil
 	}
-	inputs := r.inputs[q.SourceLocation]
-	if err := g.ChargeFlow(len(inputs)); err != nil {
+	inputs := r.inputs.Lookup(q.SourceLocation)
+	if err := g.ChargeFlow(inputs.Len()); err != nil {
 		return src, err
 	}
 	if !effect {
 		return callbackSource{Kind: ir.CallbackArguments, Arguments: inputs}, nil
 	}
 	src.Kind = ir.CallbackAlternatives
-	for _, arg := range inputs {
+	for i := range inputs.Len() {
+		arg := inputs.At(i)
 		q.effectAt = arg.Site
 		q.SourceLocation = r.argument(arg, true)
 		src.Inputs = append(src.Inputs, q)

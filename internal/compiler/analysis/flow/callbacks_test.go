@@ -21,24 +21,32 @@ func TestCallbackProvenance(t *testing.T) {
 	target := ir.DeclarationRef("jobs", 0)
 	callee := ir.DeclarationRef("api", 0)
 	values := &ir.ValueFlow{Arguments: map[ir.Span][]ir.Span{}}
-	arg := func(n int, value ir.SourceLocation) ir.ArgumentBinding {
+	arg := func(n int, value ir.SourceLocation) ir.SourceLocation {
 		site := at(n)
 		values.Arguments[site.Span] = []ir.Span{at(99).Span, value.Span}
-		return ir.ArgumentBinding{Site: site, Callee: callee, Slot: 1}
+		return site
+	}
+	arguments := func(sites ...ir.SourceLocation) ir.ArgumentSources {
+		var index ir.ArgumentIndex
+		entry := ir.SourceLocation{Path: callee.Path, Span: at(1).Span}
+		for _, site := range sites {
+			index.Add(callee, site, []ir.Span{{}, entry.Span})
+		}
+		return index.Lookup(entry)
 	}
 	first, second := arg(11, alias), arg(12, other)
-	rejected := ir.ArgumentBinding{Site: at(13)}
-	missing := ir.ArgumentBinding{Site: at(14)}
+	rejected := at(13)
+	missing := at(14)
 	sources := map[ir.SourceLocation]source{
-		entry:  {Kind: ir.CallbackArguments, Arguments: []ir.ArgumentBinding{arg(10, pass)}},
-		pass:   {Kind: ir.CallbackArguments, Arguments: []ir.ArgumentBinding{first, rejected, arg(15, at(7)), second, first}},
+		entry:  {Kind: ir.CallbackArguments, Arguments: arguments(arg(10, pass))},
+		pass:   {Kind: ir.CallbackArguments, Arguments: arguments(first, rejected, arg(15, at(7)), second, first)},
 		alias:  {Kind: ir.CallbackAlias, At: alias, Next: work},
 		work:   {Kind: ir.CallbackBinding, Target: target, At: work},
 		other:  {Kind: ir.CallbackBinding, Target: target, At: other},
 		result: {Kind: ir.CallbackResult, At: result, Inputs: []ir.SourceLocation{entry}},
 		at(7):  {Kind: ir.CallbackEmpty},
-		at(8):  {Kind: ir.CallbackArguments, Arguments: []ir.ArgumentBinding{rejected}},
-		at(9):  {Kind: ir.CallbackArguments, Arguments: []ir.ArgumentBinding{first, missing, arg(16, at(99))}},
+		at(8):  {Kind: ir.CallbackArguments, Arguments: arguments(rejected)},
+		at(9):  {Kind: ir.CallbackArguments, Arguments: arguments(first, missing, arg(16, at(99)))},
 		at(17): {Kind: ir.CallbackAlternatives, Inputs: []ir.SourceLocation{entry, at(18)}},
 		at(18): {Kind: ir.CallbackForward, Next: at(17)},
 		at(20): {Kind: ir.CallbackArguments},
@@ -55,7 +63,7 @@ func TestCallbackProvenance(t *testing.T) {
 			return sources[q], nil
 		},
 		Argument: func(_ ir.SourceLocation, actual ir.SourceLocation) ir.SourceLocation { return actual },
-		Rejected: func(site ir.SourceLocation) bool { return site == rejected.Site },
+		Rejected: func(site ir.SourceLocation) bool { return site == rejected },
 	}
 	s := NewCallbackSolver(t.Context(), g, rules)
 	check := func(q ir.SourceLocation, want []ir.CallbackCandidate) {

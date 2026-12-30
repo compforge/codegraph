@@ -105,7 +105,7 @@ func (s *CallbackSolver[Q]) solve(q Q, src ir.CallbackSource[Q]) ([]ir.CallbackC
 func (s *CallbackSolver[Q]) join(q Q, src ir.CallbackSource[Q]) ([]ir.CallbackCandidate, error) {
 	n := len(src.Inputs)
 	if src.Kind == ir.CallbackArguments {
-		n = len(src.Arguments)
+		n = src.Arguments.Len()
 	}
 	if n == 0 {
 		return nil, nil
@@ -115,7 +115,7 @@ func (s *CallbackSolver[Q]) join(q Q, src ir.CallbackSource[Q]) ([]ir.CallbackCa
 		var input Q
 		var at ir.SourceLocation
 		if src.Kind == ir.CallbackArguments {
-			arg := src.Arguments[i]
+			arg := src.Arguments.At(i)
 			if s.rules.Rejected != nil && s.rules.Rejected(arg.Site) {
 				if err := s.ctx.Err(); err != nil {
 					return nil, err

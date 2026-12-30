@@ -26,9 +26,11 @@ func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) 
 				continue
 			}
 			at := ir.SourceLocation{Path: path, Span: call.Span}
-			if err := VisitArguments(g, at, target, func(entry ir.SourceLocation, b ir.ArgumentBinding) error {
-				return g.BindArgument(entry, b, limit)
-			}); err != nil {
+			params, err := CallParameters(g, at, target)
+			if err != nil {
+				return err
+			}
+			if err := g.BindArguments(target, at, params, limit); err != nil {
 				return err
 			}
 		}
@@ -36,32 +38,19 @@ func BindArguments(ctx context.Context, g *ir.Graph, paths []string, limit int) 
 	return ctx.Err()
 }
 
-// VisitArguments applies the same positional and document rules to
+// CallParameters applies the same positional and document rules to
 // potential write effects and to published argument bindings.
-func VisitArguments(g *ir.Graph, at ir.SourceLocation, target ir.Ref, visit func(ir.SourceLocation, ir.ArgumentBinding) error) error {
+func CallParameters(g *ir.Graph, at ir.SourceLocation, target ir.Ref) ([]ir.Span, error) {
 	test := slices.Contains(g.Scope.DocumentTags[at.Path], pkg.TestTag)
 	owner := g.Scope.Files[target.Path]
 	if !target.IsDeclaration() || owner.Values == nil {
-		return nil
+		return nil, nil
 	}
 	name := owner.Declarations[target.Declaration].NameSpan
 	// Test arguments cannot inject callbacks into production code.
 	if test && !slices.Contains(g.Scope.DocumentTags[target.Path], pkg.TestTag) {
-		return nil
+		return nil, nil
 	}
 	params := owner.Values.ParameterSites[name]
-	if err := g.ChargeFlow(len(params)); err != nil {
-		return err
-	}
-	for slot, param := range params {
-		if param.End == 0 {
-			continue
-		}
-		entry := ir.SourceLocation{Path: target.Path, Span: param}
-		b := ir.ArgumentBinding{Site: at, Callee: target, Slot: slot}
-		if err := visit(entry, b); err != nil {
-			return err
-		}
-	}
-	return nil
+	return params, g.ChargeFlow(len(params))
 }
