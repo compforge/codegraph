@@ -52,7 +52,7 @@ local, _, err := session.Analyze(ctx, analysis.Request{
 })
 if err != nil { return err }
 full, _, err := session.Analyze(ctx, analysis.Request{
-    Scope: scope, Goal: analysis.AllDocuments, Level: analysis.O2,
+    Scope: scope, Goal: analysis.All, Level: analysis.O2,
 })
 if err != nil { return err }
 ```
@@ -91,7 +91,7 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 ```
 
 [示例](../pkg/analysis/example_test.go) 中两个入口都导入 `lib/shared.ts`。本次请求读三份文档，共享库仅读一次。
-改用 `analysis.RootsOnly` 只读两个入口。改用 `analysis.AllDocuments` 会先读入口，随后覆盖范围内的其余文档，包括 `app/tool.ts`。
+改用 `analysis.RootsOnly` 只读两个入口。改用 `analysis.All` 会先读入口，随后覆盖范围内的其余文档，包括 `app/tool.ts`。
 
 - `Scope.Components` 限定可读取的组件。`ComponentRoot("app")` 只指定从哪里出发，允许沿依赖进入范围内其他组件。`ComponentRoot(".")` 选择根组件声明的入口。
 - `Entrypoints` 按顺序列出仓库相对路径，文档必须归属该组件。多个组件根可以与文档根混用，按声明顺序展开，重复路径只保留第一次。入口列表在创建 Session 时复制，每项计入 `MaxEvidence` 输入预算。
@@ -115,7 +115,7 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
 显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
-默认目标只读取显式根。需要连同未被引用的文档一起分析时，选择 `analysis.AllDocuments`。
+默认目标只读取显式根。需要连同未被引用的文档一起分析时，选择 `analysis.All`。
 
 | 语言 | 补入的材料 |
 |---|---|
@@ -186,11 +186,16 @@ callers := graph.RelationsTo(report.SubjectID, codegraph.Calls)
 同一 Session 串行执行请求。等待期间取消上下文或超过截止时间，当前请求返回空图指针、`analysis.Failed` 和对应的上下文错误。
 正在执行的请求继续运行。已开始执行的请求被取消时，只返回本次请求最近一次成功发布的图，首次发布前返回 `nil`。
 
-`Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。默认第一批读一份文档，后续批次以刚发布的新增文档数的两倍为目标，受剩余文件额度限制。
-`RootsOnly` 和 `AllDocuments` 的路径集合已确定。剩余路径都在文档额度内，且下一批之后只剩该批容量的四分之一或更少时，会将余下文档并入下一批。
-例如 8 份文档按 1、2、5 分批。若最后一份读取失败，返回前 3 份的图，`Pending` 保留最后 5 份。依赖探索和调用查询沿用逐批发现的策略。
-可以用 `InitialBatchSize` 指定首批大小，例如把需要一起解释的文件放在显式根列表开头，并在同一批提交。
-零值采用默认策略，负值无效。下例先交付入口文件的图，再补入声明文件重新解析调用。
+`Session.Analyze` 返回最终结果，`Session.Stream` 还会把每一批新图交给回调。两者按相同顺序读取材料。
+默认首批读一份文档，也可以用 `InitialBatchSize` 指定首批大小（零值采用默认策略，负值无效），例如把需要一起解释的文件放在显式根列表开头。
+
+后续批次通常按上一批新增文档数的两倍增长，并受剩余文档额度限制。`analysis.All` 在范围内的文档都能放进额度时，
+会根据[累计求解量](resource.md#文档顺序与资源开销)选择两倍或四倍增长。依赖探索和调用查询仍逐批发现候选。
+`RootsOnly` 和 `All` 可以合并小尾批。剩余路径都在额度内，且下一批之后只剩该批容量的四分之一或更少时，会将余下文档并入下一批。
+
+例如 8 份文档按 1、2、5 分批。若最后一份读取失败，返回前 3 份的图，`Pending` 保留最后 5 份。
+22 份文档按 1、4、17 分批。最后一批失败时，返回覆盖前 5 份文档的图。
+下例先交付入口文件的图，再补入声明文件重新解析调用。
 
 ```go
 req := analysis.Request{
@@ -227,17 +232,17 @@ return err
 ## 选择分析目标
 
 `Scope` 限定可以读取哪些文档，`Roots` 指定从哪里开始，`Goal` 决定何时可以报告 `analysis.Complete`。
-例如在同一个组件内，从 `main.go` 跟随静态依赖可能漏掉独立工具、测试和其他入口。需要覆盖这些文件时可保留同一个起点，将目标改为 `analysis.AllDocuments`。
+例如在同一个组件内，从 `main.go` 跟随静态依赖可能漏掉独立工具、测试和其他入口。需要覆盖这些文件时可保留同一个起点，将目标改为 `analysis.All`。
 
 | Goal | Roots | 完成条件 |
 |---|---|---|
 | `analysis.RootsOnly`（默认） | 至少一个文档根或组件根 | 已处理所有根展开的文档 |
-| `analysis.AllDocuments` | 可省略，可指定优先文档根或组件根 | 已处理范围内的全部文档 |
+| `analysis.All` | 可省略，可指定优先文档根或组件根 | 已处理范围内的全部文档 |
 | `analysis.Dependencies` | 至少一个文档根或组件根 | 范围内没有待处理的静态依赖 |
 | `analysis.Callees` | 一个符号，可追加文档根或组件根 | 已处理目标声明所需的静态依赖 |
 | `analysis.Callers` | 一个符号，可追加文档根或组件根 | 已完成范围内的反向搜索并处理候选 |
 
-`analysis.Request{Goal: analysis.AllDocuments}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
+`analysis.Request{Goal: analysis.All}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
 有优先文档时先按指定顺序处理，剩余文档按快照相对路径排序。中断时 `Pending` 包含还没发布的文档。
 
 `analysis.Request.Validate()` 可以在不读取快照的情况下检查级别和目标组合。

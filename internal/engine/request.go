@@ -140,7 +140,7 @@ func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Bat
 		InitialBatchSize: req.InitialBatchSize,
 		MaxDocuments:     b.opts.MaxDocuments,
 	}
-	if req.Goal == analysis.AllDocuments {
+	if req.Goal == analysis.All {
 		for name := range scope.candidates {
 			if err := ctx.Err(); err != nil {
 				return nil, err

@@ -14,9 +14,9 @@ func TestRequestRoots(t *testing.T) {
 	symbol := analysis.SymbolRoot("api.ts", 0)
 	doc := analysis.DocumentRoot("config.json")
 	for _, req := range []analysis.Request{
-		{Goal: analysis.AllDocuments},
+		{Goal: analysis.All},
 		{Goal: analysis.Dependencies, Roots: []analysis.Root{component, doc}},
-		{Goal: analysis.AllDocuments, Roots: []analysis.Root{doc}},
+		{Goal: analysis.All, Roots: []analysis.Root{doc}},
 		{Goal: analysis.Callers, Roots: []analysis.Root{symbol, doc, component}},
 		{Goal: analysis.Callees, Roots: []analysis.Root{symbol}},
 	} {

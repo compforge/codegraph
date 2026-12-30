@@ -31,7 +31,7 @@ func TestSessionCallersGo(t *testing.T) {
 	if err != nil || r.Status != analysis.Complete || slices.Contains(r.Documents, "other/lib.go") || slices.Contains(src.reads, "other/lib.py") {
 		t.Fatalf("status=%s documents=%v reads=%v error=%v", r.Status, r.Documents, src.reads, err)
 	}
-	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
+	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.All})
 	if err != nil {
 		t.Fatal(err)
 	}

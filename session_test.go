@@ -3,6 +3,7 @@ package codegraph_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -30,7 +31,7 @@ func TestSessionCancellationWhileWaiting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := analysis.Request{Goal: analysis.AllDocuments}
+		req := analysis.Request{Goal: analysis.All}
 		entered, resume := make(chan struct{}), make(chan struct{})
 		done := make(chan error, 1)
 		go func() {
@@ -76,7 +77,7 @@ func TestSessionCancellationWhileWaiting(t *testing.T) {
 	})
 }
 
-// +case=AllDocuments converges to the explicit graph for either one or several publications.
+// +case=The All goal converges to the explicit graph for either one or several publications.
 // +link=component://docs/engine.md#会话与单次分析
 func TestSessionAndExplicitAnalysisAgree(t *testing.T) {
 	docs := []codegraph.Document{
@@ -84,8 +85,16 @@ func TestSessionAndExplicitAnalysisAgree(t *testing.T) {
 		{Path: "lib/run.go", Content: []byte("package lib\nfunc Run(){}")},
 	}
 	opts := codegraph.Options{ModulePath: "example.org/demo"}
-	snap := analysis.Snapshot{ID: "demo", Documents: []string{docs[0].Path, docs[1].Path}}
-	src := documentsByPath{docs[0].Path: docs[0], docs[1].Path: docs[1]}
+	// Keep lib.Run outside the first two publications of the larger schedule.
+	for i := range 7 {
+		docs = append(docs, codegraph.Document{Path: fmt.Sprintf("app/part%d.go", i), Content: []byte("package main")})
+	}
+	snap := analysis.Snapshot{ID: "demo"}
+	src := documentsByPath{}
+	for _, d := range docs {
+		snap.Documents = append(snap.Documents, d.Path)
+		src[d.Path] = d
+	}
 	s, err := codegraph.NewSession(snap, src, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -98,11 +107,11 @@ func TestSessionAndExplicitAnalysisAgree(t *testing.T) {
 	if len(want.DirectoryDependencies()) == 0 {
 		t.Fatal("missing cross-directory dependency")
 	}
-	for _, size := range []int{1, 2} {
-		req := analysis.Request{Goal: analysis.AllDocuments, InitialBatchSize: size}
+	for size, publications := range map[int]int{1: 3, 2: 3, len(docs): 1} {
+		req := analysis.Request{Goal: analysis.All, InitialBatchSize: size}
 		count := 0
 		got, r, err := s.Stream(t.Context(), req, func(*codegraph.Graph, analysis.Report) { count++ })
-		if err != nil || r.Status != analysis.Complete || count != len(docs)/size {
+		if err != nil || r.Status != analysis.Complete || count != publications {
 			t.Fatalf("batch size %d: publications=%d report=%+v err=%v", size, count, r, err)
 		}
 		if !reflect.DeepEqual(got.Nodes(), want.Nodes()) || !reflect.DeepEqual(got.Relations(), want.Relations()) ||
