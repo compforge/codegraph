@@ -20,7 +20,7 @@ type callerIndex struct {
 
 type callerSearch struct {
 	paths     []string
-	allowed   func(string) bool
+	scope     *searchScope
 	language  string
 	manifests int
 	next      int
@@ -31,14 +31,15 @@ type callerSearch struct {
 	extractor *Extractor
 }
 
-func (s *Session) callerSearch(ctx context.Context, root string, allowed func(string) bool) (*callerSearch, error) {
-	search := &callerSearch{allowed: allowed, language: frontend.Detect(root)}
+func (v *searchScope) callerSearch(ctx context.Context, root string) (*callerSearch, error) {
+	s := v.session
+	search := &callerSearch{scope: v, language: frontend.Detect(root)}
 	var sources []string
-	for name := range s.catalog {
+	for name := range v.candidates {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !allowed(name) || !frontend.ReferenceInput(search.language, name) {
+		if !v.allows(name) || !frontend.ReferenceInput(search.language, name) {
 			continue
 		}
 		if frontend.IsManifest(name) {
@@ -100,10 +101,10 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 		}
 		e.scanBytes = b.sourceBytes
 	}
-	goal := e.schedule.Goal()
-	owner := b.resolution.Owner(goal.Path()).Root
+	root := e.subject.Path()
+	owner := b.resolution.Owner(root).Root
 	target, _ := e.published.Node(e.subjectID)
-	search, err := c.index.Search(ctx, goal.Path(), target.Name, func(name string, dependent bool) {
+	search, err := c.index.Search(ctx, root, target.Name, func(name string, dependent bool) {
 		e.schedule.Propose(scheduler.Proposal{
 			Path: name, Manifest: frontend.IsManifest(name), Dependent: dependent,
 			Local: owner != "" && owner == b.resolution.Owner(name).Root,
@@ -119,7 +120,7 @@ func (e *evaluator) startSearch(ctx context.Context) error {
 
 	// Resolve all configuration before interpreting a single import.
 	manifests := make(map[string]ir.Facts, c.manifests)
-	c.resolver = e.session.dependencies(manifests, c.allowed)
+	c.resolver = c.scope.dependencies(manifests)
 	for _, name := range c.paths[:c.manifests] {
 		f, err := e.indexDocument(ctx, name)
 		if err != nil {

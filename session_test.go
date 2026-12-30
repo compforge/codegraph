@@ -30,7 +30,7 @@ func TestSessionCancellationWhileWaiting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req := analysis.Request{Roots: analysis.AllDocuments()}
+		req := analysis.Request{Goal: analysis.AllDocuments}
 		entered, resume := make(chan struct{}), make(chan struct{})
 		done := make(chan error, 1)
 		go func() {
@@ -99,7 +99,7 @@ func TestSessionAndExplicitAnalysisAgree(t *testing.T) {
 		t.Fatal("missing cross-directory dependency")
 	}
 	for _, size := range []int{1, 2} {
-		req := analysis.Request{Roots: analysis.AllDocuments(), InitialBatchSize: size}
+		req := analysis.Request{Goal: analysis.AllDocuments, InitialBatchSize: size}
 		count := 0
 		got, r, err := s.Stream(t.Context(), req, func(*codegraph.Graph, analysis.Report) { count++ })
 		if err != nil || r.Status != analysis.Complete || count != len(docs)/size {

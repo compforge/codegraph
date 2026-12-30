@@ -34,7 +34,8 @@ func ExampleRequest() {
 	}
 	defer session.Release()
 	req := analysis.Request{
-		Goal:  analysis.CalleesAt("app.ts", strings.Index(source["app.ts"], "run")),
+		Goal:  analysis.Callees,
+		Roots: []analysis.Root{analysis.SymbolRoot("app.ts", strings.Index(source["app.ts"], "run"))},
 		Level: analysis.O1,
 	}
 	ctx := context.Background()

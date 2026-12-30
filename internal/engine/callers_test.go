@@ -27,11 +27,11 @@ func TestSessionCallersGo(t *testing.T) {
 		"other/lib.py": "def Save(): pass",
 	}
 	s, src := dependencySession(t, files, nil, Options{})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CallersAt("store/lib.go", strings.Index(files["store/lib.go"], "Save"))})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("store/lib.go", strings.Index(files["store/lib.go"], "Save"))}})
 	if err != nil || r.Status != analysis.Complete || slices.Contains(r.Documents, "other/lib.go") || slices.Contains(src.reads, "other/lib.py") {
 		t.Fatalf("status=%s documents=%v reads=%v error=%v", r.Status, r.Documents, src.reads, err)
 	}
-	full, _, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments()})
+	full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,25 +56,29 @@ func TestSessionCallersScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, src := dependencySession(t, files, []pkg.Component{{Root: "lib"}, {Root: "app"}, {Root: "other"}}, Options{ExtractionCache: cache})
-	query := func(name string, count int, components ...string) {
+	query := func(name string, count int, scope analysis.Scope) {
 		t.Helper()
 		src.reads = nil
-		req := analysis.Request{Scope: analysis.Scope{Components: components}, Goal: analysis.CallersAt("lib/api.ts", strings.Index(files["lib/api.ts"], name))}
+		req := analysis.Request{Scope: scope, Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("lib/api.ts", strings.Index(files["lib/api.ts"], name))}}
 		g, r, err := s.Analyze(t.Context(), req)
 		if err != nil || r.Status != analysis.Complete || len(r.Unindexed) > 0 || len(g.RelationsTo(r.SubjectID, pkg.Calls)) != count || slices.Contains(r.Documents, "app/unused.ts") {
 			t.Fatalf("name=%s status=%s documents=%v reads=%v err=%v", name, r.Status, r.Documents, src.reads, err)
 		}
 	}
-	query("save", 1, "app", "lib")
+	query("save", 1, analysis.Scope{Components: []string{"app", "lib"}})
 	if slices.Contains(src.reads, "other/run.ts") || !slices.Contains(src.reads, "app/unused.ts") {
 		t.Fatalf("cold reads %v", src.reads)
 	}
-	query("load", 0, "lib", "app")
+	query("load", 0, analysis.Scope{Directories: []string{"lib", "app"}})
 	if slices.Contains(src.reads, "app/unused.ts") {
 		t.Fatalf("rescanned %v", src.reads)
 	}
-	query("save", 2)
-	query("save", 0, "lib")
+	query("save", 2, analysis.Scope{})
+	query("save", 1, analysis.Scope{Directories: []string{"lib", "other"}})
+	if slices.Contains(src.reads, "app/run.ts") || slices.Contains(src.reads, "app/unused.ts") {
+		t.Fatalf("out-of-scope reads %v", src.reads)
+	}
+	query("save", 0, analysis.Scope{Components: []string{"lib"}})
 }
 
 // +case=Only a finished scan can support an empty caller result.
@@ -99,7 +103,7 @@ func TestSessionCallersInterruption(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
+			req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("a.ts", strings.Index(files["a.ts"], "save"))}}
 			var first *graph.Graph
 			publish := func(g *graph.Graph, r analysis.Report) {
 				first = g
@@ -132,7 +136,7 @@ func TestSessionCallersExtraRootBudget(t *testing.T) {
 	files := map[string]string{"a.ts": "export function save(){}", "b.ts": "export function other(){}", "extra.py": "pass"}
 	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 2})
 	g, r, err := s.Analyze(t.Context(), analysis.Request{
-		Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Roots: []analysis.Root{analysis.DocumentRoot("extra.py")},
+		Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("a.ts", strings.Index(files["a.ts"], "save")), analysis.DocumentRoot("extra.py")},
 	})
 	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != analysis.Partial || !slices.Equal(r.Pending, []string{"extra.py"}) || len(r.Unindexed) > 0 || slices.Contains(src.reads, "extra.py") {
 		t.Fatalf("reads=%v pending=%v unindexed=%v err=%v", src.reads, r.Pending, r.Unindexed, err)
@@ -148,7 +152,7 @@ func TestSessionCallersPublishBeforeScanEnds(t *testing.T) {
 		"b.ts": "import {save} from './a'; export function run(){save()}",
 		"z.ts": "import {save} from './a'; export function more(){save()}",
 	}
-	req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save")), Level: analysis.O1}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("a.ts", strings.Index(files["a.ts"], "save"))}, Level: analysis.O1}
 	for _, tc := range []struct {
 		name  string
 		opts  Options
@@ -208,7 +212,7 @@ func TestSessionCallersScanCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, src := dependencySession(t, files, nil, Options{ExtractionCache: cache})
-	req := analysis.Request{Goal: analysis.CallersAt("a.ts", strings.Index(files["a.ts"], "save"))}
+	req := analysis.Request{Goal: analysis.Callers, Roots: []analysis.Root{analysis.SymbolRoot("a.ts", strings.Index(files["a.ts"], "save"))}}
 	for i := 0; i < 2; i++ {
 		src.reads = nil
 		g, r, err := s.Analyze(t.Context(), req)

@@ -27,18 +27,19 @@ type Schedule struct {
 
 func New(req analysis.Request, paths []string, allowed func(string) bool, limit int) *Schedule {
 	s := &Schedule{goal: req.Goal, size: min(limit, max(1, req.InitialBatchSize)), remaining: limit}
-	if len(req.Roots) == 1 && req.Roots[0].IsAll() {
-		s.queue = allDocuments(paths)
+	if req.Goal == analysis.AllDocuments {
+		s.queue = allDocuments(paths, req.Roots)
 	} else {
 		s.queue = newQueue(paths, allowed)
 	}
-	s.scanning = req.Goal.Kind() == analysis.CallersGoal
+	s.scanning = req.Goal == analysis.Callers
 	return s
 }
 
-func (s *Schedule) Goal() analysis.Goal   { return s.goal }
-func (s *Schedule) DiscoverImports() bool { return s.goal.Kind() != analysis.GraphGoal }
-func (s *Schedule) NeedsIndex() bool      { return s.scanning }
+func (s *Schedule) DiscoverImports() bool {
+	return s.goal == analysis.Dependencies || s.goal == analysis.Callees || s.goal == analysis.Callers
+}
+func (s *Schedule) NeedsIndex() bool { return s.scanning }
 func (s *Schedule) MultipleBatches() bool {
 	return s.DiscoverImports() || s.size < min(s.Len(), s.remaining)
 }

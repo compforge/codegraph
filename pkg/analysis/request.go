@@ -5,36 +5,71 @@ package analysis
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 
 	"github.com/compforge/codegraph/pkg"
 )
 
-// Snapshot lists the material available to one session.
-// Paths are slash-separated and relative to the checkout. Components
-// supply ownership and language context even before their files are read.
+// Snapshot describes one repository revision available to a session.
+// Document paths and component roots are relative to the repository root.
+// Component ownership and language context are available before any reads.
 type Snapshot struct {
 	ID         string
 	Documents  []string
 	Components []pkg.Component
 }
 
-// Request selects the starting documents and the depth of analysis.
-// Level defaults to the session level. Individual roots are read in first
-// occurrence order. AllDocuments uses snapshot-relative path order.
+// Scope restricts the repository snapshot. Entries within a field are
+// alternatives. Nonempty fields intersect. The zero value allows the whole
+// snapshot, subject to the session's fixed limits.
+type Scope struct {
+	// Components selects owners by their exact root. The deepest owner wins.
+	Components []string
+	// Directories selects physical subtrees, including nested components.
+	Directories []string
+	// Documents selects exact paths.
+	Documents []string
+}
+
+// Request selects coverage, starting points and semantic depth independently.
 type Request struct {
 	Scope Scope
+	// Roots are visited in first occurrence order. A call goal requires a
+	// symbol first and accepts additional documents as context.
 	Roots []Root
-	// Call goals imply a first root. Roots may supply additional documents.
 	Goal  Goal
+	// Level defaults to the session level.
 	Level Level
 	// InitialBatchSize defaults to one. Later batches double in size.
 	InitialBatchSize int
 }
 
-// Validate checks the request independently of a snapshot. A session fills
-// in an inherited level before validating, then checks scope and root paths.
-// +spec=Call goals select a single discovery strategy and need binding at O1 or O2.
-// +link=component://docs/analysis.md#按声明查找直接调用
+// Root identifies a starting document or a declaration within it.
+type Root struct {
+	path   string
+	offset int
+	symbol bool
+}
+
+// DocumentRoot starts analysis at a snapshot-relative document.
+func DocumentRoot(path string) Root { return Root{path: path} }
+
+// SymbolRoot selects a declaration by a zero-based UTF-8 byte offset in its name.
+func SymbolRoot(path string, offset int) Root {
+	return Root{path: path, offset: offset, symbol: true}
+}
+
+func (r Root) Path() string   { return r.path }
+func (r Root) IsSymbol() bool { return r.symbol }
+
+// Offset is meaningful only for a symbol root. Zero is a valid offset.
+func (r Root) Offset() int { return r.offset }
+
+// Validate checks the request independently of a snapshot. The session
+// applies the inherited level and validates scope membership before reading.
+// +spec=Only call goals select a symbol. They require binding at O1 or O2.
+// +link=component://docs/analysis.md#选择分析目标
 func (r Request) Validate() error {
 	if r.InitialBatchSize < 0 {
 		return errors.New("initial batch size must not be negative")
@@ -44,49 +79,33 @@ func (r Request) Validate() error {
 			return err
 		}
 	}
-	switch r.Goal.Kind() {
-	case GraphGoal, DependenciesGoal:
-		if len(r.Roots) == 0 {
-			return errors.New("graph analysis requires roots")
+	roots := r.Roots
+	switch r.Goal {
+	case AllDocuments:
+	case RootsOnly, Dependencies:
+		if len(roots) == 0 {
+			return errors.New("graph analysis requires document roots")
 		}
-	case CallersGoal, CalleesGoal:
-		if r.Goal.path == "" || r.Goal.offset < 0 {
-			return errors.New("call query requires a document path and nonnegative byte offset")
-		}
+	case Callers, Callees:
 		if r.Level == O0 {
 			return errors.New("call query requires O1 or O2")
 		}
+		if len(roots) == 0 || !roots[0].symbol {
+			return errors.New("call query requires a symbol as the first root")
+		}
+		if roots[0].offset < 0 {
+			return errors.New("symbol offset must be nonnegative")
+		}
+	default:
+		return fmt.Errorf("unknown analysis goal %d", r.Goal)
 	}
-	for _, root := range r.Roots {
-		if root.all && (len(r.Roots) > 1 || r.Goal.Kind() != GraphGoal) {
-			return errors.New("analysis.AllDocuments cannot be combined with individual roots or a goal")
+	for i, root := range roots {
+		if !fs.ValidPath(root.path) || root.path == "." {
+			return fmt.Errorf("invalid root document %q", root.path)
+		}
+		if root.symbol && (i != 0 || r.Goal != Callers && r.Goal != Callees) {
+			return fmt.Errorf("unexpected symbol root %q", root.path)
 		}
 	}
 	return nil
 }
-
-// Scope restricts the snapshot by component root and exact document path.
-// Within a field entries are alternatives. Both restrictions apply when set.
-// A document belongs to its deepest enclosing component.
-type Scope struct {
-	Components []string
-	Documents  []string
-}
-
-// Root identifies an analysis starting point. Use DocumentRoot or AllDocuments.
-type Root struct {
-	path string
-	all  bool
-}
-
-// DocumentRoot selects exactly one snapshot-relative path.
-func DocumentRoot(path string) Root { return Root{path: path} }
-
-// AllDocuments selects every document within the request's search scope.
-func AllDocuments() []Root { return []Root{{all: true}} }
-
-// Path returns the selected document, or an empty string for all documents.
-func (r Root) Path() string { return r.path }
-
-// IsAll reports whether the root selects the complete search scope.
-func (r Root) IsAll() bool { return r.all }

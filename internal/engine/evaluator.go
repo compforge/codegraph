@@ -23,6 +23,7 @@ type evaluator struct {
 	scanned      map[string]bool
 	scanBytes    int64
 	demand       ir.ImportDemand
+	subject      analysis.Root
 	subjectID    string
 	dependencies *frontend.Dependencies
 	published    *graph.Graph
@@ -61,7 +62,7 @@ func (e *evaluator) run(ctx context.Context, publish func(*graph.Graph, analysis
 			return e.published, e.report(), fmt.Errorf("%w: reached document limit %d (%d pending)", ErrBuildBudget, e.batch.opts.MaxDocuments, e.schedule.Len())
 		case scheduler.Scan:
 			if err := e.indexCallers(ctx); err != nil {
-				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.schedule.Goal().Path(), err)
+				return e.published, e.report(), fmt.Errorf("index callers of %q: %w", e.subject.Path(), err)
 			}
 		case scheduler.Compile:
 			next, err := e.advance(ctx)
@@ -104,8 +105,8 @@ func (e *evaluator) advance(ctx context.Context) (*graph.Graph, error) {
 	if err != nil {
 		return nil, err
 	}
-	if goal := e.schedule.Goal(); goal.Path() != "" {
-		id, err := graph.SymbolAt(g, goal.Path(), goal.Offset(), e.subjectID)
+	if root := e.subject; root.IsSymbol() {
+		id, err := graph.SymbolAt(g, root.Path(), root.Offset(), e.subjectID)
 		if err != nil {
 			return nil, err
 		}
@@ -132,17 +133,17 @@ func (e *evaluator) stage(ctx context.Context, names []string) error {
 	if err := b.stageBatch(ctx, docs); err != nil {
 		return err
 	}
-	if goal := e.schedule.Goal(); goal.Path() != "" && slices.Contains(names, goal.Path()) {
-		f, ok := b.documents[goal.Path()]
+	if root := e.subject; root.IsSymbol() && slices.Contains(names, root.Path()) {
+		f, ok := b.documents[root.Path()]
 		if !ok {
-			return fmt.Errorf("call query root %q unavailable: %s", goal.Path(), b.failures[goal.Path()].Message)
+			return fmt.Errorf("call query root %q unavailable: %s", root.Path(), b.failures[root.Path()].Message)
 		}
-		if goal.Kind() == analysis.CallersGoal {
-			if _, err := pipeline.CallableAt(f, goal.Offset()); err != nil {
+		if e.callers != nil {
+			if _, err := pipeline.CallableAt(f, root.Offset()); err != nil {
 				return err
 			}
 		} else {
-			demand, err := pipeline.CalleeImports(ctx, f, goal.Offset())
+			demand, err := pipeline.CalleeImports(ctx, f, root.Offset())
 			if err != nil {
 				return err
 			}

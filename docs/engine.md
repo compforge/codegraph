@@ -38,16 +38,18 @@ Full Analysis 是要求覆盖范围内全部目标的一种请求。局部请求
 
 | 维度 | 决定什么 |
 |---|---|
-| Scope | 可以从快照的哪些组件和文档中取证 |
-| Roots | 哪些文档优先进入分析 |
-| Goal | 需要根文档图、静态依赖图、直接调用还是调用者 |
+| Scope | 可以从仓库快照的哪些组件、目录和文档中取证 |
+| Roots | 从哪些文档或哪个声明开始分析 |
+| Goal | 何时完成根文档、全范围、依赖、被调用者或调用者分析 |
 | Level | 在 O0、O1 或 O2 下需要求解哪些语义事实 |
 | Scheduling | 下一批读哪些文档，何时已有足够证据结束请求 |
 
 [Analysis API](../pkg/analysis) 定义请求与覆盖报告，独立于 Compiler 的语义分析实现。
-[Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先校验请求。`analysis.DocumentRoot` 按调用方给出的顺序去重，
-`analysis.AllDocuments()` 按路径排序。[Evaluator](../internal/engine/evaluator.go) 逐批读取新文档，每次将新事实加入本次请求的工作集。
-[Schedule](../internal/scheduler/schedule.go) 为一次请求决定下一个动作。显式根按指定顺序读取，声明查询优先发布目标。
+[Session.Analyze 和 Session.Stream](analysis.md#分批发布) 先将[请求范围](../internal/engine/request.go)与快照目录和组件归属相交。
+`analysis.DocumentRoot` 指定文档，`analysis.SymbolRoot` 在文档内定位声明。Engine 保留声明位置，调度器按路径安排读取顺序。
+[Schedule](../internal/scheduler/schedule.go) 根据[分析目标](analysis.md#选择分析目标)选择下一个动作。
+`analysis.AllDocuments` 先处理显式文档根，再覆盖范围内的其余文档，按路径排序，无需建立依赖候选索引。
+[Evaluator](../internal/engine/evaluator.go) 逐批读取文档，每次将新事实加入本次请求的工作集。
 队列按已发布文档数逐批扩大容量，并受剩余预算限制。空范围也发布一次。只有已知候选全部发布且反向搜索结束，才能报告完成。
 Engine 读取和提取材料，在累计工作集上运行 Compiler，最后交给 Backend 发布。调度器只消费路径、候选证据和编译反馈。
 
@@ -88,7 +90,7 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 
 ### 按声明查找直接调用
 
-[`analysis.CalleesAt`](analysis.md#按声明查找直接调用) 将读取范围收窄到目标声明需要的材料。
+[`analysis.Callees`](analysis.md#按声明查找直接调用) 将读取范围收窄到目标声明需要的材料。
 例如 `factory().save()` 的接收者类型可能来自另一个文件里定义的工厂函数。
 即使本地只出现一次方法调用，也需要保留工厂的导入及其重导出路径。
 
@@ -105,9 +107,9 @@ Go 同一包的源码按目录一次展开，避免每个导入方都重新枚�
 
 ### 反向查找调用者
 
-[`analysis.CallersAt`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。冷查询交替扫描和求解，尽早发布已确认的调用边。
+[`analysis.Callers`](analysis.md#按声明查找调用者) 的入口声明无法列出自己的调用者。冷查询交替扫描和求解，尽早发布已确认的调用边。
 
-1. [Engine](../internal/engine/callers.go) 按快照、组件、文档范围和目标语言列出候选路径。发布声明文件后，先读齐配置，再按路径扫描源码。
+1. [Engine](../internal/engine/callers.go) 按快照、组件、目录、文档范围和目标语言列出候选路径。发布声明文件后，先读齐配置，再按路径扫描源码。
    扫描暂停时保留下一条路径的位置，求解期间仍可按正向依赖补充文档。
 2. [Frontend](../internal/frontend/references.go) 记录名称出现在哪些文件、哪些文件导入了某个模块。
    每次查询从目标声明出发，沿反向导入追踪调用候选。新导入一旦接通先前扫描过的模块，就沿已有边继续追踪，直到没有新模块可达。

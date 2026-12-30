@@ -6,8 +6,8 @@
 | 输入和目标 | 入口 |
 |---|---|
 | 已知快照路径，按请求读取一份或多份材料 | [`Session.Analyze`](#同一快照上的多次请求) |
-| 给定声明名的位置，查询它直接调用的符号 | [`analysis.CalleesAt`](#按声明查找直接调用) |
-| 给定声明名的位置，在限定范围内查找直接调用者 | [`analysis.CallersAt`](#按声明查找调用者) |
+| 给定声明名的位置，查询它直接调用的符号 | [`analysis.Callees`](#按声明查找直接调用) |
+| 给定声明名的位置，在限定范围内查找直接调用者 | [`analysis.Callers`](#按声明查找调用者) |
 | 已确定同一快照的全部或部分 Document | `Analyze` |
 | 给定种子和候选，按依赖选择补充文件 | [`AnalyzeLocal`](#按种子-document-构建局部图) |
 | 自行提取、检查 Facts 或提供解析上下文 | [`Extractor` 与 `Batch.Analyze`](#独立提取与构图) |
@@ -23,7 +23,7 @@
 | 所属包 | 类型和入口 | 责任 |
 |---|---|---|
 | `analysis` | `Snapshot`、`Scope` | 登记固定版本、可用文档和组件，限定本轮可见范围 |
-| `analysis` | `Request`、`Root`、[`Goal`](../pkg/analysis/goal.go) | 选择入口、调用方向和首批大小 |
+| `analysis` | `Request`、`Root`、[`Goal`](../pkg/analysis/goal.go) | 选择起点、完成条件和首批大小 |
 | `analysis` | [`Level`](../pkg/analysis/level.go) | 统一表示会话默认级别、请求级别与编译器实际执行的级别 |
 | `analysis` | [`GraphReport`](../pkg/analysis/report.go) | 记录单次发布的材料、诊断、分析备注和各阶段用量 |
 | `analysis` | `Report`、`Status` | 在 `GraphReport` 上补充请求覆盖进度与目标 ID |
@@ -52,7 +52,7 @@ local, _, err := session.Analyze(ctx, analysis.Request{
 })
 if err != nil { return err }
 full, _, err := session.Analyze(ctx, analysis.Request{
-    Scope: scope, Roots: analysis.AllDocuments(), Level: analysis.O2,
+    Scope: scope, Goal: analysis.AllDocuments, Level: analysis.O2,
 })
 if err != nil { return err }
 ```
@@ -60,21 +60,22 @@ if err != nil { return err }
 第一次只读 `app/main.go`。第二次可复用该文件的提取结果，再读取 `lib/store.go`，两次都不会读 `tools/gen.go`。
 `local` 与 `full` 是独立的只读图。单文件请求保留缺少目标的调用位置时，不能据此断言其他文件里没有调用者。
 
-- `Options.Scope` 限制整场会话可访问的路径。请求的 `analysis.Scope.Components` 按最深归属匹配组件根，`Documents` 精确匹配文件。每组内取并集，组间取交集。空组不限制范围。
-- 默认构图和 `analysis.Dependencies()` 要求给出 `Roots`。声明查询自动把声明文档作为第一个根。显式根必须在范围内，去重后保留首次出现的顺序。`analysis.AllDocuments()` 单独使用，选中范围内全部文档并按路径排序。未知路径或组件在首次读取前报错。
+- `Options.Scope` 给出会话固定的路径上限。`analysis.Scope` 在此基础上限定本次请求可读的文档，空范围允许整个仓库快照。每组内取并集，非空组之间取交集。显式根、依赖探索和调用者扫描遵守同一范围。
+- `Components` 按最深归属匹配组件根。`Directories` 按物理目录递归匹配，`.` 表示仓库根目录。`Documents` 精确匹配文档。例如 `app/sub` 自成组件时，目录 `app` 包含 `app/sub/main.go`，组件 `app` 不包含它。
+- `Roots` 给出起点，文档按首次出现的顺序去重。[Goal](#选择分析目标) 决定读到什么程度。未知组件、目录、文件或范围外的根在首次读取前报错。
 - `Level` 控制本轮分析深度，省略时继承会话配置。每批都使用相同的分析级别。
 - 会话串行处理请求，共享原始 Facts、快照上下文和最近一个完整的反向索引。每轮在选中的材料上重新绑定。默认缓存受文件数与源码字节上限约束，可通过 `Options.ExtractionCache` 提供独立预算。未缓存的文件重读时校验内容身份。
 - 同一版本的内容必须稳定。源码变化时创建新的 Session。调用 `Release` 释放会话持有的引用，已经返回的图和调用方提供的缓存仍然可用。
 
 ## 按静态导入补充文档
 
-只知道入口文件时，在 `analysis.Request` 上设置 `Goal: analysis.Dependencies()`。例如 `run.ts` 从 `api.ts` 导入 `load`，
+只知道入口文件时，在 `analysis.Request` 上设置 `Goal: analysis.Dependencies`。例如 `run.ts` 从 `api.ts` 导入 `load`，
 `api.ts` 又从 `lib/index.ts` 重新导出它。只要这三个路径都在快照和搜索范围内，就可以从入口找到后两份文档。
 
 ```go
 graph, report, err := session.Analyze(ctx, analysis.Request{
     Roots: []analysis.Root{analysis.DocumentRoot("run.ts")},
-    Goal: analysis.Dependencies(),
+    Goal: analysis.Dependencies,
     Level: analysis.O1,
 })
 ```
@@ -83,7 +84,7 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 第二批先读 `api.ts`，再读刚发现的 `lib/index.ts`，一起发布三份文档的结果。遇到循环导入时，每个路径在同一请求内只调度一次。
 显式根之后，[调度器](engine.md#根据导入事实调度)优先读取清单，再考虑候选能覆盖的导入位置、尚未绑定的导入和组件归属。
 每次发布时的 `Pending` 反映当时的优先级。新证据可以改变后续顺序，低分候选仍会参与分析。
-默认目标只读取显式根。`analysis.AllDocuments()` 已覆盖范围内全部文档，保持原有的路径顺序。
+默认目标只读取显式根。需要连同未被引用的文档一起分析时，选择 `analysis.AllDocuments`。
 
 | 语言 | 补入的材料 |
 |---|---|
@@ -100,35 +101,36 @@ graph, report, err := session.Analyze(ctx, analysis.Request{
 
 ## 按声明查找直接调用
 
-[`analysis.CalleesAt`](../pkg/analysis/goal.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
+[`analysis.SymbolRoot`](../pkg/analysis/request.go) 接受快照相对路径和声明名内从零开始的 UTF-8 字节偏移。
 例如在 [TypeScript 案例](../tests/cases/testdata/typescript/calls/callee-imports/main.ts) 中，
 `create` 和 `notify` 分别调用不同模块的函数。查询 `create` 只需读取 `main.ts` 和 `storage.ts`。
 
 ```go
 graph, report, err := session.Analyze(ctx, analysis.Request{
-    Goal:  analysis.CalleesAt("main.ts", offset),
+    Roots: []analysis.Root{analysis.SymbolRoot("main.ts", offset)},
+    Goal:  analysis.Callees,
     Level: analysis.O1,
 })
 if err != nil { return err }
 calls := graph.RelationsFrom(report.SubjectID, codegraph.Calls)
 ```
 
-- 使用 O1 或 O2。目标文件自动成为第一个根，可在 `Roots` 中补充清单等材料。请求仍受快照、组件、路径和预算约束。
-  `analysis.AllDocuments()` 只适用于默认的图请求，不能与声明查询或依赖探索组合。
+- 使用 O1 或 O2。第一个根必须是 `SymbolRoot`，可以在它之后用 `DocumentRoot` 补充清单等材料。请求仍受快照、组件、路径和预算约束。
 - 偏移必须落在唯一可调用声明的名称内。位置无效或发布策略移除了目标时返回错误。
   每次成功发布的 `SubjectID` 都指向该次图上的目标。预算中断时可用最近一次发布的图和 ID 查看部分结果。
 - `analysis.Complete` 表示目标所需的静态探索已结束。结果仍是已读材料的图，其他声明可能有未加载依赖的诊断。
-  查询同一文件的另一个声明时重新指定目标，Session 可复用提取结果。
+  查询同一文件的另一个声明时换用该声明的 `SymbolRoot`，Session 可复用提取结果。
   [导入选择规则](engine.md#按声明查找直接调用)只裁剪入口文件的导入，遇到缺失的词法信息时保留全部候选。
 
 ## 按声明查找调用者
 
-`analysis.CallersAt` 和 `analysis.CalleesAt` 使用相同的声明位置、级别和根路径约束。查调用者时，搜索范围应同时包含声明和可能调用它的组件。
+`analysis.Callers` 和 `analysis.Callees` 使用相同的声明位置、级别和根路径约束。查调用者时，搜索范围应同时包含声明和可能调用它的组件。
 
 ```go
 graph, report, err := session.Analyze(ctx, analysis.Request{
     Scope: analysis.Scope{Components: []string{"app", "lib"}},
-    Goal:  analysis.CallersAt("lib/store.go", offset),
+    Roots: []analysis.Root{analysis.SymbolRoot("lib/store.go", offset)},
+    Goal:  analysis.Callers,
     Level: analysis.O1,
 })
 if err != nil { return err }
@@ -189,6 +191,20 @@ return err
 不能通过拆小批次绕过。调用方已经持有全部材料且只需一次发布时可直接用包级 `Analyze`。
 
 ## 选择分析目标
+
+`Scope` 限定可以读取哪些文档，`Roots` 指定从哪里开始，`Goal` 决定何时可以报告 `analysis.Complete`。
+例如在同一个组件内，从 `main.go` 跟随静态依赖可能漏掉独立工具、测试和其他入口。需要覆盖这些文件时可保留同一个起点，将目标改为 `analysis.AllDocuments`。
+
+| Goal | Roots | 完成条件 |
+|---|---|---|
+| `analysis.RootsOnly`（默认） | 至少一个文档 | 已处理显式文档 |
+| `analysis.AllDocuments` | 可省略，可指定优先文档 | 已处理范围内的全部文档 |
+| `analysis.Dependencies` | 至少一个文档 | 范围内没有待处理的静态依赖 |
+| `analysis.Callees` | 一个符号，可追加文档 | 已处理目标声明所需的静态依赖 |
+| `analysis.Callers` | 一个符号，可追加文档 | 已完成范围内的反向搜索并处理候选 |
+
+`analysis.Request{Goal: analysis.AllDocuments}` 覆盖会话允许的整个仓库快照。限定一个或多个组件只需设置 `Scope.Components`。
+有优先文档时先按指定顺序处理，剩余文档按快照相对路径排序。中断时 `Pending` 包含还没发布的文档。
 
 `analysis.Request.Validate()` 可以在不读取快照的情况下检查级别和目标组合。
 Session 会用 `Options.Level` 补齐请求中省略的级别，两处均省略时采用 `analysis.O2`。继承 `analysis.O0` 的调用查询会在读取源码前失败，

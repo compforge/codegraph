@@ -29,7 +29,7 @@ export function notify() { send() }`
 	for _, level := range []analysis.Level{analysis.O1, analysis.O2} {
 		t.Run(string(level), func(t *testing.T) {
 			s, src := dependencySession(t, files, nil, Options{Level: level})
-			g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "run()")+1)})
+			g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()")+1)}})
 			if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"main.ts", "tsconfig.json", "api.ts", "model.ts"}) {
 				t.Fatalf("reads=%v status=%s err=%v", src.reads, r.Status, err)
 			}
@@ -37,11 +37,11 @@ export function notify() { send() }`
 			if len(calls) != 2 {
 				t.Fatalf("expected factory and save calls, got %+v", calls)
 			}
-			other, report, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "notify"))})
+			other, report, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "notify"))}})
 			if err != nil || r.SubjectID == report.SubjectID || !slices.Equal(report.Documents, []string{"main.ts", "network.ts", "tsconfig.json"}) || len(other.RelationsFrom(report.SubjectID, pkg.Calls)) != 1 || !slices.Equal(src.reads[4:], []string{"network.ts"}) {
 				t.Fatalf("second request: reads=%v docs=%v err=%v", src.reads, report.Documents, err)
 			}
-			full, _, err := s.Analyze(t.Context(), analysis.Request{Roots: analysis.AllDocuments()})
+			full, _, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.AllDocuments})
 			if err != nil || !reflect.DeepEqual(calls, full.RelationsFrom(r.SubjectID, pkg.Calls)) {
 				t.Fatalf("different factory calls: %v", err)
 			}
@@ -52,21 +52,21 @@ export function notify() { send() }`
 func TestSessionCalleesValidation(t *testing.T) {
 	const main = "export function goNow(){ return 1 }"
 	s, src := dependencySession(t, map[string]string{"main.ts": main, "other.ts": "export {}"}, nil, Options{})
-	goal := analysis.CalleesAt("main.ts", strings.Index(main, "goNow"))
+	roots := []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "goNow"))}
 	for _, req := range []analysis.Request{
-		{Goal: goal, Level: analysis.O0},
-		{Goal: analysis.Dependencies()},
-		{Goal: analysis.Dependencies(), Roots: analysis.AllDocuments()},
-		{Goal: goal, Roots: analysis.AllDocuments()},
-		{Goal: goal, Scope: analysis.Scope{Documents: []string{"other.ts"}}},
-		{Goal: analysis.CalleesAt("missing.ts", 0)},
-		{Goal: analysis.CalleesAt("main.ts", -1)},
+		{Goal: analysis.Callees, Roots: roots, Level: analysis.O0},
+		{Goal: analysis.Dependencies},
+		{Goal: analysis.Dependencies, Roots: roots},
+		{Goal: analysis.Callees, Roots: []analysis.Root{analysis.DocumentRoot("main.ts")}},
+		{Goal: analysis.Callees, Roots: roots, Scope: analysis.Scope{Documents: []string{"other.ts"}}},
+		{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("missing.ts", 0)}},
+		{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", -1)}},
 	} {
 		if g, _, err := s.Analyze(t.Context(), req); err == nil || g != nil || len(src.reads) > 0 {
 			t.Fatalf("invalid request %+v reads=%v err=%v", req, src.reads, err)
 		}
 	}
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "("))})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "("))}})
 	if err == nil || g != nil || r.Status != analysis.Failed || r.SubjectID != "" {
 		t.Fatalf("matched outside declaration name: %+v err=%v", r, err)
 	}
@@ -76,7 +76,7 @@ func TestSessionCalleesBudget(t *testing.T) {
 	const main = "import {save} from './store'; import {send} from './net'; export function run(){save()} export function other(){send()}"
 	files := map[string]string{"main.ts": main, "store.ts": "export function save(){}", "net.ts": "export function send(){}"}
 	s, src := dependencySession(t, files, nil, Options{MaxDocuments: 1})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "run"))})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run"))}})
 	if !errors.Is(err, ErrBuildBudget) || g == nil || r.Status != analysis.Partial || r.SubjectID == "" || !slices.Equal(src.reads, []string{"main.ts"}) || !slices.Equal(r.Pending, []string{"store.ts"}) {
 		t.Fatalf("reads=%v pending=%v status=%s err=%v", src.reads, r.Pending, r.Status, err)
 	}
@@ -88,7 +88,7 @@ func TestSessionCalleesBudget(t *testing.T) {
 func TestSessionCalleesConservativeImports(t *testing.T) {
 	const main = "import './init'; import {run as start} from './lib'; import {a,b} from './extra'; export function run(){start()} export function other(){a()}"
 	s, src := dependencySession(t, map[string]string{"main.ts": main, "init.ts": "export {}", "lib.ts": "export function run(){}", "extra.ts": "export function a(){} export function b(){}"}, nil, Options{})
-	_, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "run()"))})
+	_, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run()"))}})
 	if err != nil || len(src.reads) != 4 || r.Status != analysis.Complete {
 		t.Fatalf("lost side effect or missing binding: reads=%v err=%v", src.reads, err)
 	}
@@ -104,7 +104,7 @@ func TestSessionCalleesCycle(t *testing.T) {
 		"work.ts":  "import {factory} from './main'; export function work(){factory()}",
 		"model.ts": "export function build(){}",
 	}, nil, Options{})
-	_, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "start"))})
+	_, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "start"))}})
 	if err != nil || r.Status != analysis.Complete || !slices.Equal(src.reads, []string{"main.ts", "work.ts", "model.ts"}) {
 		t.Fatalf("reads=%v err=%v", src.reads, err)
 	}
@@ -118,7 +118,7 @@ func TestSessionCalleesPackage(t *testing.T) {
 		"db/save.go": "package db\nfunc Save(){}\n",
 		"other.go":   "package demo\nfunc Other(){}\n",
 	}, nil, Options{})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.go", strings.Index(main, "Run"))})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.go", strings.Index(main, "Run"))}})
 	if err != nil || r.Status != analysis.Complete || len(src.reads) != 4 || len(g.RelationsFrom(r.SubjectID, pkg.Calls)) != 1 {
 		t.Fatalf("reads=%v err=%v", src.reads, err)
 	}
@@ -130,7 +130,7 @@ import {send} from './net'
 export function run(send: () => void) { save(); send() }
 export function notify() { send() }`
 	s, src := dependencySession(t, map[string]string{"main.ts": main, "db.ts": "export function save(){}", "net.ts": "export function send(){}"}, nil, Options{})
-	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.CalleesAt("main.ts", strings.Index(main, "run("))})
+	g, r, err := s.Analyze(t.Context(), analysis.Request{Goal: analysis.Callees, Roots: []analysis.Root{analysis.SymbolRoot("main.ts", strings.Index(main, "run("))}})
 	if err != nil || !slices.Equal(src.reads, []string{"main.ts", "db.ts"}) || len(g.RelationsFrom(r.SubjectID, pkg.Calls)) != 1 {
 		t.Fatalf("shadowed name caused a spurious dependency: reads=%v err=%v", src.reads, err)
 	}

@@ -3,79 +3,138 @@ package engine
 import (
 	"context"
 	"fmt"
+	"path"
 
 	"github.com/compforge/codegraph/internal/scheduler"
 	"github.com/compforge/codegraph/pkg"
 	"github.com/compforge/codegraph/pkg/analysis"
 )
 
-// +spec=Validate paths and scope before reading any material.
-// Matching a declaration requires the first extraction.
-// +link=component://docs/analysis.md#同一快照上的多次请求
-func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Batch) (*evaluator, error) {
-	if goal := req.Goal; goal.Path() != "" {
-		req.Roots = append([]analysis.Root{analysis.DocumentRoot(goal.Path())}, req.Roots...)
-	}
-	components := make(map[string]bool, len(req.Scope.Components))
-	for _, root := range req.Scope.Components {
-		if _, ok := s.config.resolution.Components[root]; !ok {
-			return nil, fmt.Errorf("unknown component %q", root)
-		}
-		components[root] = true
-	}
-	documents := make(snapshotPaths, len(req.Scope.Documents))
-	for _, name := range req.Scope.Documents {
-		if s.catalog[name] != pkg.DocumentNodeKind {
-			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
-		}
-		documents[name] = pkg.DocumentNodeKind
-	}
-	allowed := func(name string) bool {
-		return s.catalog[name] == pkg.DocumentNodeKind && s.config.allowed(name) &&
-			(len(documents) == 0 || documents[name] == pkg.DocumentNodeKind) &&
-			(len(components) == 0 || components[s.config.resolution.Owner(name).Root])
-	}
-	e := &evaluator{session: s, batch: b}
-	var paths []string
-	if len(req.Roots) == 1 && req.Roots[0].IsAll() {
-		candidates := s.catalog
-		if len(documents) > 0 {
-			candidates = documents
-		}
-		for name := range candidates {
+// searchScope binds a request to the session's catalog. Exact document
+// selections also bound enumeration for exhaustive and reverse searches.
+type searchScope struct {
+	session                 *Session
+	candidates              snapshotPaths
+	components, directories map[string]bool
+}
+
+func (s *Session) searchScope(ctx context.Context, scope analysis.Scope) (*searchScope, error) {
+	visible := &searchScope{session: s, candidates: s.catalog}
+	if len(scope.Components) > 0 {
+		visible.components = make(map[string]bool, len(scope.Components))
+		for _, root := range scope.Components {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if allowed(name) {
-				paths = append(paths, name)
+			if _, ok := s.config.resolution.Components[root]; !ok {
+				return nil, fmt.Errorf("unknown component %q", root)
 			}
+			visible.components[root] = true
 		}
-	} else {
-		paths = make([]string, 0, len(req.Roots))
-		for _, root := range req.Roots {
+	}
+	if len(scope.Directories) > 0 {
+		visible.directories = make(map[string]bool, len(scope.Directories))
+		for _, dir := range scope.Directories {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			name := root.Path()
+			if dir != "." && s.catalog[dir] != pkg.DirectoryNodeKind {
+				return nil, fmt.Errorf("unknown directory %q", dir)
+			}
+			visible.directories[dir] = true
+		}
+	}
+	if len(scope.Documents) > 0 {
+		visible.candidates = make(snapshotPaths, len(scope.Documents))
+		for _, name := range scope.Documents {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if s.catalog[name] != pkg.DocumentNodeKind {
 				return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
 			}
-			if !allowed(name) {
-				return nil, fmt.Errorf("root %q is outside search scope", name)
-			}
+			visible.candidates[name] = pkg.DocumentNodeKind
+		}
+	}
+	return visible, nil
+}
+
+// +spec=Roots, forward imports, caller scans and exhaustive coverage all obey the same visibility rules.
+// +link=component://docs/analysis.md#同一快照上的多次请求
+func (v *searchScope) allows(name string) bool {
+	if v.candidates[name] != pkg.DocumentNodeKind || !v.session.config.allowed(name) {
+		return false
+	}
+	if len(v.components) > 0 && !v.components[v.session.config.resolution.Owner(name).Root] {
+		return false
+	}
+	if len(v.directories) == 0 {
+		return true
+	}
+	for dir := path.Dir(name); ; dir = path.Dir(dir) {
+		if v.directories[dir] {
+			return true
+		}
+		if dir == "." {
+			return false
+		}
+	}
+}
+
+// Validate every explicit root before any source read. Matching a symbol
+// to a declaration requires the first extraction.
+func (v *searchScope) paths(ctx context.Context, req analysis.Request) ([]string, error) {
+	var paths []string
+	for _, root := range req.Roots {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := root.Path()
+		if v.session.catalog[name] != pkg.DocumentNodeKind {
+			return nil, fmt.Errorf("%w: %s", ErrDocumentNotFound, name)
+		}
+		if !v.allows(name) {
+			return nil, fmt.Errorf("root %q is outside search scope", name)
+		}
+		if req.Goal != analysis.AllDocuments {
 			paths = append(paths, name)
 		}
 	}
-	e.schedule = scheduler.New(req, paths, allowed, b.opts.MaxDocuments)
+	if req.Goal == analysis.AllDocuments {
+		for name := range v.candidates {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if v.allows(name) {
+				paths = append(paths, name)
+			}
+		}
+	}
+	return paths, nil
+}
+
+func (s *Session) newEvaluator(ctx context.Context, req analysis.Request, b *Batch) (*evaluator, error) {
+	scope, err := s.searchScope(ctx, req.Scope)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := scope.paths(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	e := &evaluator{session: s, batch: b, schedule: scheduler.New(req, paths, scope.allows, b.opts.MaxDocuments)}
+	if len(req.Roots) > 0 && req.Roots[0].IsSymbol() {
+		e.subject = req.Roots[0]
+	}
 	if e.schedule.NeedsIndex() {
-		search, err := s.callerSearch(ctx, req.Goal.Path(), allowed)
+		search, err := scope.callerSearch(ctx, e.subject.Path())
 		if err != nil {
 			return nil, err
 		}
 		e.callers = search
 	}
 	if e.schedule.DiscoverImports() {
-		e.dependencies = s.dependencies(b.documents, allowed)
+		e.dependencies = scope.dependencies(b.documents)
 	}
 	return e, nil
 }
