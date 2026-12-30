@@ -24,6 +24,10 @@ type Case struct {
 		Source string
 		Reads  []string
 	}
+	Callers []struct {
+		Target           string
+		Reads, Documents []string
+	}
 	Relations              []relationSpec
 	Diagnostics            []string
 	Missed, Analysis       []string

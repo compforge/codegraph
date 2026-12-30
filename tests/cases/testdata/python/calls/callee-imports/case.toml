@@ -20,3 +20,8 @@ reads = ["main.py", "storage.py"]
 [[callees]]
 source = "main.py#notify"
 reads = ["main.py", "network.py"]
+
+[[callers]]
+target = "storage.py#save"
+reads = ["storage.py", "main.py", "network.py"]
+documents = ["main.py", "network.py", "storage.py"]

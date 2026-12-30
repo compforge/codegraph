@@ -81,6 +81,8 @@ confidence = "constrained"
 - `[[callees]]` 用 `source` 指定目标声明，`reads` 按顺序列出允许且必须读取的文档。每个目标都从空缓存开始，
   同时核对目标 ID、完整状态、实际读取顺序和与全量图相同的直接调用边及证据。
   见 [TypeScript 导入别名](../../tests/cases/testdata/typescript/calls/callee-imports/) 和 [Python 导入](../../tests/cases/testdata/python/calls/callee-imports/)。
+- `[[callers]]` 用 `target` 指定被调用声明，`reads` 检查冷查询读取顺序，`documents` 检查最终图中按路径排列的文档。
+  将目标的全部直接调用入边及证据与全量图比较。见 [TypeScript 重导出与同名遮蔽](../../tests/cases/testdata/typescript/calls/caller-imports/)。
 - `[[documents]]` 和 `[[directories]]` 通过 `source`、`target` 路径检查有向 `depends_on`。`absent = true` 要求两端存在且没有这条边。见 [JavaScript 重导出](../../tests/cases/testdata/javascript/imports/reexport/)。
 
 每个案例还会自动检查能定位到两端源码的直接依赖。跨文件时，文件依赖必须包含原始关系 ID；

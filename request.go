@@ -24,14 +24,17 @@ type SessionReport struct {
 	AnalysisReport
 	Status  AnalysisStatus `json:"status"`
 	Pending []string       `json:"pending,omitempty"`
+	// Unindexed lists paths whose reverse reference coverage is still unknown.
+	Unindexed []string `json:"unindexed,omitempty"`
 	// SubjectID identifies the requested callable in this publication.
 	SubjectID string `json:"subjectID,omitempty"`
 }
 
 // AnalysisGoal selects the evidence needed for a particular query.
 type AnalysisGoal struct {
-	path   string
-	offset int
+	incoming bool
+	path     string
+	offset   int
 }
 
 // CalleesAt selects the callable whose declaration name contains the
@@ -40,13 +43,19 @@ func CalleesAt(path string, offset int) *AnalysisGoal {
 	return &AnalysisGoal{path: path, offset: offset}
 }
 
+// CallersAt selects incoming calls to the declaration whose name contains
+// the zero-based byte offset. SearchScope bounds the caller search.
+func CallersAt(path string, offset int) *AnalysisGoal {
+	return &AnalysisGoal{incoming: true, path: path, offset: offset}
+}
+
 // AnalysisRequest selects the starting documents and the depth of analysis.
 // Level defaults to the session level. Individual roots are read in first
 // occurrence order. AllDocuments uses snapshot-relative path order.
 type AnalysisRequest struct {
 	Scope SearchScope
 	Roots []Root
-	// Goal implies forward discovery. Roots may supply extra documents.
+	// Goal selects the discovery strategy. Roots may supply extra documents.
 	Goal  *AnalysisGoal
 	Level AnalysisLevel
 	// FollowImports expands explicit roots through static imports and
@@ -86,13 +95,13 @@ func AllDocuments() []Root { return []Root{{all: true}} }
 func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batch) (*evaluator, error) {
 	if goal := req.Goal; goal != nil {
 		if goal.path == "" || goal.offset < 0 {
-			return nil, errors.New("callees requires a document path and nonnegative byte offset")
+			return nil, errors.New("call query requires a document path and nonnegative byte offset")
 		}
 		if b.opts.Level == O0 {
-			return nil, errors.New("callees requires O1 or O2")
+			return nil, errors.New("call query requires O1 or O2")
 		}
 		if req.FollowImports {
-			return nil, errors.New("callees already selects imports, omit FollowImports")
+			return nil, errors.New("call query already selects imports, omit FollowImports")
 		}
 		req.Roots = append([]Root{DocumentRoot(goal.path)}, req.Roots...)
 	}
@@ -155,6 +164,13 @@ func (s *Session) newEvaluator(ctx context.Context, req AnalysisRequest, b *Batc
 		paths = append(paths, name)
 	}
 	e.queue = scheduler.New(paths, allowed)
+	if req.Goal != nil && req.Goal.incoming {
+		search, err := s.callerSearch(ctx, req.Goal.path, allowed)
+		if err != nil {
+			return nil, err
+		}
+		e.callers = search
+	}
 	if req.FollowImports || req.Goal != nil {
 		e.dependencies = s.dependencies(b.documents, allowed)
 	}
