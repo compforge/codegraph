@@ -49,6 +49,28 @@ func TestImportLevels(t *testing.T) {
 						t.Fatalf("%s item %d: %v", source, i, gaps)
 					}
 				}
+				var modules, names, votes int
+				for gap := range s.view.Gaps() {
+					if gap.Module == ir.ModuleMissing {
+						modules++
+					}
+					if gap.Code == "unresolved_import_binding" {
+						names++
+					}
+				}
+				for range s.view.MissingModules() {
+					votes++
+				}
+				wantModules, wantNames := 0, 0
+				switch tc.status {
+				case ir.ModuleMissing:
+					wantModules, wantNames = 1, 2
+				case ir.ModuleResolved:
+					wantNames = 1
+				}
+				if modules != wantModules || votes != wantModules || names != wantNames {
+					t.Fatalf("%s: module findings=%d name failures=%d votes=%d", source, modules, names, votes)
+				}
 				linked := false
 				for e := range s.view.Edges() {
 					if e.Kind == pkg.Imports {

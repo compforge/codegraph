@@ -181,7 +181,7 @@ func (a *pendingAnalysis) finish(ctx context.Context) (ir.Result, error) {
 			}
 		}
 		stats.Duration += time.Since(started)
-		for _, gap := range g.Gaps {
+		for gap := range g.Findings() {
 			report.RecordGap(emission.GapDiagnostic(g.Index.Files[gap.Path], gap))
 		}
 	}

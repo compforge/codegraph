@@ -29,13 +29,16 @@ Frontend 提供语义事实和语言能力，Compiler 编排 Pass，
 Backend 从求解结果生成 Symbol Graph 及其衍生图。
 
 ```mermaid
-flowchart LR
-    API[Analysis API] -->|目标与范围| Scheduler
-    SG[Semantic Graph] -->|静态导入缺口| Scheduler
-    Scheduler -->|选择下一批| Doc[/Document/]
-    Doc -->|Engine 读取| Frontend
-    Frontend -->|写入源码事实| SG
-    SG <-->|读取事实并补全关系| Compiler
+flowchart TB
+    API[Analysis API] -->|目标、范围与级别| Engine
+    Engine -->|调度请求| Scheduler
+    Scheduler -->|选择| Next[/下一批文档路径/]
+    Next -->|按快照读取| Engine
+    Engine -->|文档| Frontend
+    Engine -->|运行 Pipeline| Compiler
+    Frontend -->|写入源码事实| SG[Semantic Graph]
+    Compiler <-->|读取事实并补全关系| SG
+    SG -->|静态导入缺口| Scheduler
     SG --> Backend --> Symbol[Symbol Graph]
 ```
 
@@ -151,9 +154,10 @@ Semantic Graph 记录各阶段已确认的语义事实和仍然缺失的证据�
 例如 [模块解析](../internal/ir/resolution.go) 区分已解析的目标、外部依赖、动态路径和当前材料中缺少目标的静态导入。
 命中 Gitlink 时已到达仓库边界。模块存在但某个导出名无法绑定，属于单独的名称绑定问题。
 
-Compiler 把模块解析缺口写入 `ir.Result.Gaps`。两个消费者各自读取同一份事实。
+Compiler 更新导入项共享的[模块解析状态](ir/README.md#导入完整性)，并单独记录每个导入名的绑定结果。
+一次导入只产生一份模块级判断。Scheduler 和 Backend 按各自的任务读取它。
 
-- [Backend](../internal/backend/emission/diagnostics.go) 将缺口转换成面向调用方的诊断和分析备注。
+- [Backend](../internal/backend/emission/diagnostics.go) 将模块缺口、名称绑定失败和动态边界转换成诊断和分析备注。
 - [Scheduler](../internal/scheduler/score.go) 通过 [`Result.MissingModules()`](../internal/ir/resolution.go) 读取缺少静态模块目标的文档路径和字节偏移。一次导入可以对应多个候选文档，每个候选从该位置最多获得一票额外权重。
 
 发布成功且起点校验通过后，[Evaluator](../internal/engine/evaluator.go) 才把查询交给 `Schedule.Commit`。

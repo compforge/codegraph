@@ -260,19 +260,18 @@ func (b moduleBinder) exportFailure(path string, binding *ir.ExportBinding) stri
 	return "unresolved_reexport"
 }
 
-func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
+func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, error) {
 	var edges []Edge
-	var issues []Issue
 	for _, item := range b.namespaces.ModuleItems[f.Path] {
 		if err := b.ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if item.Site.Binding < 0 || item.Binding.Form == ir.FormWildcard || b.namespaces.Resolution.ExternalImport(f.Path, item.Site.Import) {
 			continue
 		}
 		bound, err := b.bindImport(f, item)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		b.namespaces.BoundImports[item.Ref] = bound
 		if bound.Namespace != nil {
@@ -281,10 +280,6 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		span := f.Imports[item.Site.Import].Bindings[item.Site.Binding].Span
 		if bound.Failure != "" {
 			b.namespaces.RecordImportFailure(f.Path, item, span, bound.Failure)
-			issues = append(issues, Issue{
-				Path: f.Path, Span: span, Code: "unresolved_import_binding", Relation: "imports",
-				Reference: item.Binding.ImportedName, ImportFailure: bound.Failure,
-			})
 		}
 		basis := "named_import"
 		if item.Kind == "Export" {
@@ -295,10 +290,10 @@ func (b moduleBinder) importEdges(f ir.Facts) ([]Edge, []Issue, error) {
 		}
 		for _, target := range bound.Targets.Declarations {
 			if len(edges) >= b.limit {
-				return nil, nil, ErrEdgeLimit
+				return nil, ErrEdgeLimit
 			}
 			edges = append(edges, Edge{Edge: ir.SourceRef(f.Path, item.Owner).To(target.Ref), RelationKind: "imports", Confidence: target.Confidence, Basis: basis, Path: f.Path, Span: span})
 		}
 	}
-	return edges, issues, nil
+	return edges, nil
 }

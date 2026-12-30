@@ -124,6 +124,11 @@ import { foo, bar } from "./lib";
 O1 和 O2 对静态导入有相同的解析要求。加载保存的 IR 或恢复检查点时，按文档和语句序号恢复共享关系。
 加载更多文档后，新的编译结果可以重新评估这些节点，已经发布的结果保持不变。
 
+[调度查询](../../internal/ir/resolution.go)按语句查询 `missing_module`。例如上面的 `lib.ts` 未加入时，
+两个名字对应一次模块缺口。补齐模块后，即使 `bar` 仍然无法绑定，Scheduler 也会撤销这次加票。
+[验证示例](../../tests/cases/testdata/typescript/imports/partial-binding/)保留了这种部分绑定下的调用关系。
+`Result.Findings()` 在读取时生成导入诊断，并保留其他语义使用位置已有的 `GapID`。
+
 ## 事实的生命周期
 
 例如工厂返回回调时，调用者需要知道哪些返回表达式可达、是否存在无值出口。

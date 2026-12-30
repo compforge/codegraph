@@ -23,12 +23,12 @@ func (r Rules) Imports(ctx context.Context, g *ir.Graph, paths []string, limit i
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		edges, gaps, err := bindImports(ctx, files[path], files, ns, limit)
+		edges, err := bindImports(ctx, files[path], files, ns, limit)
 		if err != nil {
 			return err
 		}
 		items, err := sourceItemEdges(ctx, files[path], ns, limit-len(edges))
-		if err := g.RecordRelations(append(edges, items...), gaps, err); err != nil {
+		if err := g.RecordRelations(append(edges, items...), nil, err); err != nil {
 			return err
 		}
 		limit -= len(edges) + len(items)

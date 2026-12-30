@@ -50,7 +50,7 @@ func detached[T any](p *T) *T {
 	return &v
 }
 
-func (v View) Gaps() iter.Seq[Gap] { return slices.Values(v.gaps) }
+func (v View) Gaps() iter.Seq[Gap] { return findings(v.gaps, v.imports) }
 
 func (u Use) detached() Use {
 	u.Direct = detached(u.Direct)
